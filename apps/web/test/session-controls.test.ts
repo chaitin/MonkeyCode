@@ -35,7 +35,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
   const useAuth = Object.assign((selector: (state: unknown) => unknown) => selector(auth), { getState: () => auth })
   let apply = async () => {}
   const dependencies: Record<string, unknown> = {
-    react: { Fragment: Symbol.for('react.fragment'), useEffect: () => {}, useState: (value: unknown) => [value, () => {}] },
+    react: { Fragment: Symbol.for('react.fragment'), useEffect: () => {}, useRef: (value: unknown) => ({ current: value }), useState: (value: unknown) => [value, () => {}] },
     'react/jsx-runtime': jsx,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },

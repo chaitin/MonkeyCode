@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话 hooks、配置状态、账号状态与计费状态。
+ * [OUTPUT]: 提供 composeStores，接线跨 feature 的状态通知与清理动作。
+ * [POS]: app 的状态组合根；feature 间的联动由此注入，启动时调用一次。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { setSessionsHooks } from '@/features/sessions/hooks'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'

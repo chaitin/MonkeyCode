@@ -13,11 +13,12 @@
 - `BackgroundActivity.tsx`：展示后台任务数量，点击进入任务列表。
 - `CompactionNotice.tsx`：展示上下文压缩方式与释放用量。
 - `ComposerMenu.tsx`：组合输入区的更多操作菜单与能力子菜单。
+- `ComposerControls.tsx`：展示权限切换与上下文用量，压缩上下文等动作由输入框注入。
 - `ContinuationNotice.tsx`：说明后台任务触发的继续回复及任务来源。
-- `ConversationComposer.tsx`：组合草稿、附件、待发送编辑与提交动作；模型控件由页面传入。
+- `ConversationComposer.tsx`：组合草稿、附件与提交；首页三行、会话两行，类型和附件共用顶部内容行，Escape 按界面层级退出。
 - `ConversationOutline.tsx`：测量消息位置并展示对话导航轨，跨历史区间的定位交给消息流。
 - `DesignNextStep.tsx`：展示设计后续动作，将选择交回页面。
-- `DesignResourcePicker.tsx`：检索设计资源并展示风格建议，向调用方返回选中资源。
+- `DesignResourcePicker.tsx`：检索设计资源并展示风格建议；窄栏使用带完整提示的图标入口，选择结果交回调用方。
 - `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例。
 - `DisconnectedBanner.tsx`：展示断线原因、重连倒计时与手动重试入口。
 - `ErrorNotice.tsx`：展示转录中的错误记录。
@@ -36,11 +37,12 @@
 - `ToolProgressSummary.tsx`：展示工具批次摘要与进度。
 - `TranscriptView.tsx`：组合消息行、历史分页与贴底滚动，按消息隔离流式更新。
 - `attention.ts`：保存会话待响应状态与提醒队列。
-- `composer.css`：输入框、附件和能力菜单的基础样式；模型专属样式位于 session-controls。
+- `composer.css`：输入框、附件和能力菜单样式；普通与设计任务共用靠左的操作栏和靠右的发送按钮，导入 composer-layout。
+- `composer-layout.css`：编辑区、顶部内容行、画布外观和缩略图布局；顶部内容正常占位，展开面板与遮罩共用内容区边界。
 - `connection.ts`：维护连接纪元与指数重连排期，使过期响应失效。
 - `conversation-outline.css`：对话导航轨与轮次列表的布局样式。
 - `design-next-step.css`：设计后续动作菜单的布局样式。
-- `design-resource-picker.css`：设计资源检索与选择面板的布局样式。
+- `design-resource-picker.css`：设计资源检索与选择面板样式；按输入卡片宽度切换文字和图标入口。
 - `design-system-catalog.ts`：读取内置设计系统目录。
 - `design-system-zh.ts`：提供设计系统名称与分类的中文映射。
 - `drafts.ts`：缓存按账号与会话隔离的草稿，通过注入的写入口保存到运行时。

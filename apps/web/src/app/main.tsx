@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主账号与偏好、语言资源、路由和全局 Provider。
+ * [OUTPUT]: 挂载 Web 界面，并提供 renderStartupFailure 展示启动失败与重试入口。
+ * [POS]: app 启动入口；先接线状态，再读取宿主数据和初始化语言，最后渲染页面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 // DOM provider 支持导航入口的 flushSync，避免切换被流式外部 store 更新反复抢占。

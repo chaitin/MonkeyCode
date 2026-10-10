@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议定义的项目排序规则、项目记录与共享菜单。
+ * [OUTPUT]: 提供 ProjectSortMenu，向调用方提交排序字段和方向。
+ * [POS]: projects 的侧栏排序入口；保存偏好由调用方完成。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown02Icon, ArrowUp02Icon, Sorting03Icon } from '@hugeicons/core-free-icons'

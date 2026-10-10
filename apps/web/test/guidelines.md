@@ -23,7 +23,8 @@
 - `canvas-appearance.test.ts`：回归场景包括：canvas appearance persists per session and ignores invalid values。
 - `canvas-navigation.test.ts`：验证小地图的运行中节点波纹与已完成节点标记。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
-- `composer.test.ts`：回归场景包括：composer activity follows running and approval states while preserving the next draft。
+- `composer.test.ts`：验证草稿、附件、提交、权限、补全与队列编辑，复用共享输入框夹具。
+- `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发。
 - `connector-context.test.ts`：回归场景包括：only one valid credential is automatic; explicit selections never fall back。
 - `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；用真实仓库检查有效默认值、取消和重试，切换账号或页面时取消。
 - `conversation-outline.test.ts`：回归场景包括：outline entries put the whole-session list first, append unknown local user messages and keep their identity。
@@ -78,8 +79,8 @@
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
-- `session-controls-preview.html`：真实输入框与模型选择器的浏览器预览入口。
-- `session-controls-preview.ts`：装配示例模型、所有者与倍率，支持暗色与英文验收，偏好只写页面内存。
+- `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
+- `session-controls-preview.ts`：装配控件、首页、普通会话与设计会话；支持 sidebar 开关，覆盖类型选择、队列和内容区内展开态。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
 - `session-notifications.test.ts`：回归场景包括：header and sidebar use the same request, execution, completion and error priority。

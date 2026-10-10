@@ -1,0 +1,184 @@
+/**
+ * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
+ * [OUTPUT]: 验证输入行数、附件样式隔离、展开控制与 Escape 按层退出的行为。
+ * [POS]: 输入框布局回归入口；首页三行、会话两行，画布外观由 appearance 显式选择。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { composerCss, elements, fixture, settle, tick } from './helpers/composer.ts'
+
+test('thumbnail reset wins over file-chip padding in the actual CSS import order', () => {
+  const { JSDOM } = createRequire(import.meta.url)('jsdom')
+  const rules = composerCss.match(/\.composer-file(?:-image|:not\(\.composer-file-image\))?\s*\{[^}]*\}/g)
+  assert.ok(rules)
+  const dom = new JSDOM(`<style>${rules.join('\n')}</style><div class="composer-file composer-file-image"></div><div class="composer-file"></div>`)
+  try {
+    const image = dom.window.getComputedStyle(dom.window.document.querySelector('.composer-file-image'))
+    assert.equal(image.paddingLeft, '0px')
+    assert.equal(image.paddingRight, '0px')
+    assert.equal(image.paddingTop, '0px')
+    assert.equal(image.paddingBottom, '0px')
+    assert.equal(image.display, 'inline-flex')
+    const file = dom.window.getComputedStyle(dom.window.document.querySelector('.composer-file:not(.composer-file-image)'))
+    assert.equal(file.paddingLeft, '8px', 'text attachments retain their chip padding')
+  } finally { dom.window.close() }
+})
+
+test('image attachments match the add control without visible metadata', () => {
+  assert.match(composerCss, /\.composer-file-image\s*\{[^}]*width:\s*var\(--composer-attachment-size, 36px\)[^}]*height:\s*var\(--composer-attachment-size, 36px\)/s)
+  assert.match(composerCss, /\.composer-file-image > \.composer-file-size\s*\{\s*display:\s*none/)
+  assert.match(composerCss, /\.composer-file-image > \.composer-file-remove\s*\{[^}]*top:\s*2px[^}]*right:\s*2px[^}]*width:\s*16px[^}]*height:\s*16px/s)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-attachments\s*\{\s*padding:\s*0/)
+})
+
+test('Escape collapses expanded inputs without stopping a running turn or losing the draft', () => {
+  for (const appearance of ['default', 'canvas', 'video'] as const) {
+    let stopped = 0
+    const composer = fixture().mount(`escape-${appearance}`, { appearance, running: true, onCancel: async () => { stopped++ } })
+    composer.text('Keep my next message')
+    composer.button('composer.expandInput').props.onClick()
+    assert.equal(composer.key({ key: 'Escape', nativeEvent: { isComposing: true } }), false)
+    assert.ok(composer.button('composer.collapseInput'), 'IME cancellation must not close the expanded editor')
+
+    assert.equal(composer.key({ key: 'Escape' }), true)
+    assert.ok(composer.button('composer.expandInput'), 'Escape must collapse the editor first')
+    assert.equal(stopped, 0)
+    assert.equal(composer.input().props.value, 'Keep my next message')
+    composer.key({ key: 'Escape', repeat: true })
+    assert.equal(stopped, 0, 'holding Escape must not continue into stopping the turn')
+    composer.key({ key: 'Escape', defaultPrevented: true })
+    assert.equal(stopped, 0, 'an already handled key must not stop the turn')
+    composer.key({ key: 'Escape' })
+    assert.equal(stopped, 1, 'a separate Escape still stops from the compact input')
+  }
+})
+
+test('Escape dismisses suggestions before collapsing the expanded input', async () => {
+  for (const completion of ['skill', 'file'] as const) {
+    let stopped = 0
+    const composer = fixture().mount(`escape-${completion}`, {
+      running: true, onCancel: async () => { stopped++ },
+      skillCommands: [{ name: 'review', description: '' }],
+      searchFiles: async () => ({ entries: [{ path: 'src/main.ts', kind: 'file' }], indexed: 1, truncated: false }),
+    })
+    const draft = completion === 'skill' ? '/rev' : '@src'
+    composer.focus()
+    composer.text(draft)
+    composer.button('composer.expandInput').props.onClick()
+    await settle()
+    assert.ok(completion === 'skill' ? composer.suggestions() : composer.mentions())
+    composer.key({ key: 'Escape' })
+    assert.equal(completion === 'skill' ? composer.suggestions() : composer.mentions(), undefined)
+    assert.ok(composer.button('composer.collapseInput'), 'closing suggestions leaves the expanded editor open')
+    assert.equal(composer.input().props.value, draft)
+    assert.equal(stopped, 0)
+    composer.key({ key: 'Escape' })
+    assert.ok(composer.button('composer.expandInput'))
+    assert.equal(stopped, 0)
+  }
+})
+
+test('Escape preserves queued edits when collapsing, then cancels editing before stopping', async () => {
+  let stopped = 0, cancelledEdits = 0
+  const composer = fixture().mount('escape-queue-edit', {
+    running: true, onCancel: async () => { stopped++ },
+    onSaveQueuedMessage: async () => {}, onCancelQueuedEdit: async () => { cancelledEdits++ },
+  })
+  composer.text('Original draft')
+  await composer.edit({ id: 'queued', text: 'Queued text', attachments: [] })
+  composer.text('Keep my edits')
+  composer.button('composer.expandInput').props.onClick()
+  composer.key({ key: 'Escape' })
+  await tick()
+  assert.ok(composer.button('composer.expandInput'))
+  assert.ok(composer.button('common.save'))
+  assert.equal(composer.input().props.value, 'Keep my edits')
+  assert.equal(cancelledEdits, 0)
+  assert.equal(stopped, 0)
+  composer.key({ key: 'Escape' })
+  await tick()
+  assert.equal(composer.input().props.value, 'Original draft')
+  assert.equal(cancelledEdits, 1)
+  assert.equal(stopped, 0)
+  composer.key({ key: 'Escape' })
+  assert.equal(stopped, 1)
+})
+
+test('canvas attachment and design metadata share the header above the text input', () => {
+  const composer = fixture().mount('canvas-header', { appearance: 'canvas', headerSlot: 'Logo 设计' })
+  const header = composer.find('div').find((node: any) => node.props.className?.startsWith('composer-header '))
+  const tools = composer.find('div').find((node: any) => node.props.className === 'composer-tools')
+  assert.ok(elements(header).some(node => node.props['aria-label'] === 'composer.addAttachment'))
+  assert.equal(elements(header).find(node => node.props.className === 'composer-header-content').props.children[0], 'Logo 设计')
+  assert.ok(!elements(tools).some(node => node.props['aria-label'] === 'composer.addAttachment'))
+  assert.match(composerCss, /--composer-attachment-size:\s*36px/)
+  assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-attachment\s*\{[^}]*position:\s*absolute/s)
+  const homeCss = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
+})
+
+test('canvas composers do not clip file and skill suggestions', () => {
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-frame\s*\{[^}]*overflow:\s*visible/s)
+  assert.match(composerCss, /\[data-expanded\] \.composer-frame\s*\{[^}]*overflow:\s*hidden/s)
+})
+
+test('composer actions and hints share the input text inset', () => {
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*padding-left:\s*0/)
+  assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-toolbar-inset, var\(--composer-canvas-inset\)\) 8px/)
+})
+
+test('expand control stays in the top-right of every composer', () => {
+  const expand = composerCss.match(/\.composer-expand\s*\{[^}]*\}/s)
+  assert.ok(expand)
+  assert.match(expand[0], /position:\s*absolute/)
+  assert.match(expand[0], /top:\s*8px/)
+  assert.match(expand[0], /right:\s*8px/)
+  assert.doesNotMatch(composerCss, /\[data-canvas-layout\]\s+\.composer-expand\s*\{[^}]*position:\s*absolute/s)
+})
+
+test('ordinary and canvas composers share a single toolbar row and compact action triggers', () => {
+  assert.match(composerCss, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/)
+  assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*flex-wrap:\s*wrap/)
+  assert.match(composerCss, /\.composer-options-label,\s*\.composer-options-chevron\s*\{\s*display:\s*none/)
+})
+
+test('composer appearance selects layout while new-session behavior stays independent', () => {
+  const f = fixture()
+  const searchFiles = async () => ({ entries: [], indexed: 0, truncated: false })
+  for (const newSession of [true, false]) {
+    for (const appearance of ['default', 'canvas', 'video'] as const) {
+      const composer = f.mount(`${appearance}-${newSession}`, { appearance, newSession, searchFiles })
+      const menu = composer.find('ComposerMenu')[0]
+      const standaloneAttachments = composer.find('button').filter((node: any) => node.props['aria-label'] === 'composer.addAttachment')
+      const promotesAttachments = appearance !== 'default'
+      assert.equal(menu.props.side, 'top', `${appearance} menus open above the bottom toolbar`)
+      assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
+      assert.equal(typeof menu.props.onAddFiles, promotesAttachments ? 'undefined' : 'function', `${appearance} attachment menu placement`)
+      assert.equal(standaloneAttachments.length, promotesAttachments ? 1 : 0, `${appearance} standalone attachment placement`)
+      const root = composer.find('div').find((node: any) => node.props.className === 'conversation-composer')
+      assert.equal(Boolean(root.props['data-canvas-layout']), promotesAttachments)
+      assert.equal(composer.inputs().length, 1)
+      assert.equal(composer.input().props.rows, newSession ? 3 : 2)
+      assert.equal(composer.mainButtons().length, 1)
+      assert.ok(composer.button('composer.expandInput'), `${appearance} newSession=${newSession} 也要有展开入口`)
+    }
+  }
+
+  // 各输入变体都能展开成浮层：按钮换成收起、出现遮罩，点遮罩就收回去。
+  for (const newSession of [true, false]) {
+    for (const appearance of ['default', 'canvas', 'video'] as const) {
+      const composer = f.mount(`expanded-${appearance}-${newSession}`, { appearance, newSession, searchFiles })
+      composer.button('composer.expandInput').props.onClick()
+      assert.ok(composer.button('composer.collapseInput'), `${appearance} newSession=${newSession} 展开后按钮换成收起`)
+      const scrim = () => composer.find('div').find((node: any) => node.props.className === 'composer-scrim')
+      assert.ok(scrim(), `${appearance} newSession=${newSession} 展开后要有可以点走的遮罩`)
+      scrim().props.onClick()
+      assert.ok(composer.button('composer.expandInput'))
+      assert.equal(scrim(), undefined)
+    }
+  }
+})

@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
+ * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，输入文字和操作入口共用左右留白。
+ * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由三行文字与实际内容撑开。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .new-session-page {
   position: relative;
   display: flex;
@@ -18,9 +24,6 @@
   flex: none;
   margin: 0 auto;
   padding-block: clamp(88px, 15vh, 144px) 64px;
-}
-.new-session-main.chat-column {
-  max-width: min(100%, 60rem);
 }
 .new-session-intro {
   text-align: center;
@@ -74,17 +77,24 @@
   color: var(--foreground);
 }
 .new-session-entry {
+  --composer-home-inset: 20px;
   margin-top: 52px;
 }
+.new-session-entry .conversation-composer[data-canvas-layout] {
+  --composer-canvas-inset: var(--composer-home-inset);
+}
 .new-session-entry .composer-frame {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 28px;
+  border-radius: 16px;
   background: var(--card);
   box-shadow: 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
 }
 .new-session-entry .composer-surface {
+  flex: 1;
   border: 0;
-  border-radius: 27px;
+  border-radius: 15px;
   box-shadow: none;
   background: transparent;
 }
@@ -96,25 +106,33 @@
   border-color: color-mix(in srgb, var(--ring) 60%, var(--border));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent), 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
 }
-.new-session-entry .conversation-composer:not([data-canvas-layout]) .composer-input {
-  min-height: 122px;
-  padding: 18px 44px 18px 20px;
+.new-session-entry .conversation-composer .composer-input {
+  --composer-input-padding: 18px;
+  padding-inline: var(--composer-home-inset);
   font-size: 16px;
   line-height: 1.6;
 }
 .new-session-entry .composer-toolbar {
-  padding: 0 14px 12px;
+  --composer-toolbar-inset: var(--composer-home-inset);
+  padding: 0 var(--composer-home-inset) 12px;
 }
-.new-session-entry .composer-send {
-  border-radius: 999px;
+.new-session-entry .conversation-composer:not([data-canvas-layout]) .composer-expand {
+  right: var(--composer-home-inset);
+}
+/* -- 文字和附件为展开按钮及其间距留出空间，按钮右缘与发送按钮对齐。 -- */
+.new-session-entry .conversation-composer:not([data-canvas-layout]) :is(.composer-input, .composer-attachments, .composer-editing) {
+  padding-right: calc(var(--composer-home-inset) + 2.5rem);
+}
+.new-session-entry .conversation-composer .composer-options {
+  padding-left: 0;
 }
 .new-session-entry .composer-footnote {
   justify-content: space-between;
   gap: 12px;
   min-height: 45px;
-  padding: 5px 20px 8px;
+  padding: 5px var(--composer-home-inset) 8px;
   border-top: 1px solid var(--border);
-  border-radius: 0 0 27px 27px;
+  border-radius: 0 0 15px 15px;
   background: color-mix(in srgb, var(--muted) 36%, var(--card));
 }
 .new-session-entry .composer-project {
@@ -124,12 +142,12 @@
 }
 .new-session-entry .composer-workspace {
   max-width: 200px;
+  padding-left: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--muted-foreground);
 }
 .new-session-entry .composer-workspace:hover { color: var(--foreground); }
-.new-session-entry .composer-project-hint { font-size: 11px; }
 .new-session-entry .composer-key-hint { flex-shrink: 0; }
 
 @media (max-width: 640px) {
@@ -138,13 +156,9 @@
   .new-session-resource { margin-top: 38px; }
   .new-session-suggestions { gap: 8px; margin-top: 20px; }
   .new-session-suggestions > button { height: 32px; padding-inline: 12px; font-size: 12px; }
-  .new-session-entry { margin-top: 38px; }
-  .new-session-entry .composer-frame { border-radius: 22px; }
+  .new-session-entry { --composer-home-inset: 15px; margin-top: 38px; }
   .new-session-resource + .new-session-entry { margin-top: 0; }
-  .new-session-entry .composer-surface { border-radius: 21px; }
-  .new-session-entry .conversation-composer:not([data-canvas-layout]) .composer-input { min-height: 108px; padding: 14px 40px 14px 15px; font-size: 14px; }
-  .new-session-entry .composer-footnote { padding-inline: 12px; border-radius: 0 0 21px 21px; }
-  .new-session-entry .composer-project-hint { display: none; }
+  .new-session-entry .conversation-composer .composer-input { --composer-input-padding: 14px; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .new-session-suggestions > button { transition: none; }

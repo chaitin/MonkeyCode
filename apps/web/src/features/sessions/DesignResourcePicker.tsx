@@ -1,6 +1,14 @@
+/**
+ * [INPUT]: 依赖设计目录、内置设计系统、界面文案与共享图标。
+ * [OUTPUT]: 提供设计资源选择器、风格建议与任务类别到风格范围的映射。
+ * [POS]: sessions 的设计配置入口；窄输入栏收起按钮文字，完整名称保留在提示和可访问名称中。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Layers01Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
 import type { DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
 import { loadBundledDesignSystems } from './design-system-catalog'
 import { SYSTEM_CATEGORY_ZH, SYSTEM_NAME_ZH } from './design-system-zh'
@@ -211,7 +219,8 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
   }, [open, resource, load])
   return <div className="design-resource-picker" ref={pickerRef} data-compact={compact || undefined}>
     <button type="button" className="design-resource-trigger" disabled={disabled} aria-expanded={open} aria-label={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} title={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} onClick={() => setOpen(value => !value)}>
-      {effectiveSelected ? resource === 'design-system' && effectiveSelected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{effectiveSelected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <img className="design-resource-selected-preview" src={styleThumbSrc(effectiveSelected)} alt="" /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== effectiveSelected.ref.id ? selectedDisplay.name : label}</span> : label}
+      {compact && <HugeiconsIcon icon={resource === 'style' ? PaintBoardIcon : Layers01Icon} size={14} strokeWidth={1.6} className="design-resource-compact-icon" aria-hidden="true" />}
+      <span className="design-resource-summary">{effectiveSelected ? resource === 'design-system' && effectiveSelected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{effectiveSelected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <img className="design-resource-selected-preview" src={styleThumbSrc(effectiveSelected)} alt="" /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== effectiveSelected.ref.id ? selectedDisplay.name : label}</span> : label}</span>
       {compact && <span className="design-resource-chevron" aria-hidden="true" />}
     </button>
     {open && createPortal(<div ref={panelRef} className="design-resource-panel" data-resource={resource} style={panelStyle} role="dialog" aria-label={t('design.resource.choose', { label })}>

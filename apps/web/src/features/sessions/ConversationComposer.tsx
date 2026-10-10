@@ -1,19 +1,24 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+/**
+ * [INPUT]: 依赖草稿、宿主附件能力、引用补全与页面传入的模型和任务动作。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型，输入与 Escape 退出按当前界面层级执行。
+ * [POS]: 会话输入区入口；首页三行、会话两行，类型与附件共用顶部内容区，页面标记展开区域。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowShrink02Icon, ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, FlashIcon, Image01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon, ShieldPlusIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { host } from '@/services/host'
 import { errorMessage, isReportedError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { ComposerMenu } from './ComposerMenu'
+import { ContextUsage, PermissionControl } from './ComposerControls'
 import { SkillCommandMenu } from './SkillCommandMenu'
 import { FileMentionMenu } from './FileMentionMenu'
 import { beginMention, completeMention, mentionQuery } from './mention-query'
@@ -59,7 +64,6 @@ interface ComposerProps {
   mode: string
   onModeChange(mode: SessionPermissionMode): void | Promise<void>
   context?: { used?: number; size?: number }
-  workspace: string
   workspaceControl?: ReactNode
   newSession?: boolean
   placeholder?: string
@@ -102,7 +106,6 @@ function ComposerBody({
   mode,
   onModeChange,
   context,
-  workspace,
   workspaceControl,
   newSession,
   placeholder,
@@ -170,15 +173,42 @@ function ComposerBody({
   useEffect(() => {
     if (error) notifyError(error, undefined, `composer:${draftKey}`)
   }, [error, draftKey])
+  // -- 展开定位：跟随页面内容区，侧栏和工作区调整后同步边界。 --
+  useLayoutEffect(() => {
+    if (!expanded) return
+    const root = input.current?.closest<HTMLElement>('.conversation-composer')
+    const region = root?.closest('[data-composer-region]')
+    if (!root || !region) return
+    const measure = () => {
+      const rect = region.getBoundingClientRect()
+      const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
+      root.style.setProperty('--composer-region-left', `${left}px`)
+      root.style.setProperty('--composer-region-top', `${top}px`)
+      root.style.setProperty('--composer-region-width', `${Math.max(0, Math.min(window.innerWidth, rect.right) - left)}px`)
+      root.style.setProperty('--composer-region-height', `${Math.max(0, Math.min(window.innerHeight, rect.bottom) - top)}px`)
+    }
+    measure()
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    resize?.observe(region)
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', measure, true)
+    return () => {
+      resize?.disconnect()
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('scroll', measure, true)
+      for (const side of ['left', 'top', 'width', 'height']) root.style.removeProperty(`--composer-region-${side}`)
+    }
+  }, [expanded])
   // 展开态是浮层：Escape 或点遮罩收起，展开后把光标送回输入框。
   useEffect(() => {
     if (!expanded) return
     input.current?.focus()
     const onEscape = (event: globalThis.KeyboardEvent) => {
       // 浮层里的技能/文件菜单自己吃 Escape，不能连输入框一起收起来
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      if ((event.target as Element | null)?.closest?.('[role="menu"], [role="listbox"]')) return
-      setExpanded(false)
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if ((event.target as Element | null)?.closest?.('[role="menu"], [role="listbox"], [role="dialog"]')) return
+      event.preventDefault()
+      if (!event.repeat) setExpanded(false)
     }
     document.addEventListener('keydown', onEscape)
     return () => document.removeEventListener('keydown', onEscape)
@@ -373,13 +403,6 @@ function ComposerBody({
       }
     },
   }))
-  useLayoutEffect(() => {
-    const el = input.current
-    if (!el) return
-    el.style.height = '0px'
-    el.style.height = Math.min(el.scrollHeight, 240) + 'px'
-  }, [draft.text])
-
   const showError = (err: unknown) => {
     if (isReportedError(err)) return
     const message = errorMessage(err)
@@ -490,7 +513,8 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
-  const canvasLayout = Boolean(newSession || appearance !== 'default')
+  const canvasLayout = appearance !== 'default'
+  const inputRows = newSession ? 3 : 2
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
     const sent = currentDraft.current
@@ -540,7 +564,8 @@ function ComposerBody({
     }
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape' && event.repeat) { event.preventDefault(); return }
     if (event.key === 'Escape' && dragDepth.current) { event.preventDefault(); resetDrag(); return }
     if (skillMenuOpen) {
       if (event.key === 'Escape') { event.preventDefault(); setDismissedSlash(queryKey); return }
@@ -569,6 +594,8 @@ function ComposerBody({
         return
       }
     }
+    // -- 先退出当前浮层；收起后再次按 Esc 才取消编辑或停止任务。 --
+    if (event.key === 'Escape' && expanded) { event.preventDefault(); setExpanded(false); return }
     if (event.key === 'Escape' && currentDraft.current.editing) { event.preventDefault(); void cancelEditing(); return }
     if (event.key === 'Escape' && running && onCancel && !disabled) { event.preventDefault(); void onCancel().catch(showError); return }
     if (event.key !== 'Enter') return
@@ -589,16 +616,13 @@ function ComposerBody({
           <span className="composer-activity-label">{t('composer.activity.' + currentActivity)}</span>
         </div>}</div>
         {running && onCancel && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={disabled}
-          aria-label={t('session.cancel')} title={t('session.cancel') + ' · Esc'} onClick={() => void onCancel().catch(showError)}>
+          aria-label={t('session.cancel')} title={t('session.cancel') + (expanded ? '' : ' · Esc')} onClick={() => void onCancel().catch(showError)}>
           <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{t('session.cancel')}
         </Button>}
       </div>}
       {expanded && <div className="composer-scrim" aria-hidden="true" onClick={() => setExpanded(false)} />}
       <div className="composer-frame">
-        <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
-          <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
-        </Button>
-        <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
+        <InputGroup className="composer-surface h-auto flex-col has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
           {mentionMenuOpen && !skillMenuOpen && <FileMentionMenu id={mentionMenuId} result={mentionState?.result ?? null} loading={mentionState?.loading} error={mentionState?.error}
@@ -610,256 +634,144 @@ function ComposerBody({
               {t('composer.dropFiles')}
             </div>
           )}
-          <InputGroupTextarea
-            ref={input}
-            className="composer-input"
-            rows={2}
-            placeholder={placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
-            aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
-            aria-autocomplete="list"
-            aria-controls={skillMenuOpen ? skillMenuId : mentionMenuOpen ? mentionMenuId : undefined}
-            aria-activedescendant={skillMenuOpen ? (commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined) : mentionMenuOpen && mentionEntries.length ? mentionMenuId + '-' + selectedMention : undefined}
-            value={draft.text}
-            disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
-            onChange={(event) => {
-              const at = event.target.selectionStart ?? event.target.value.length, end = event.target.selectionEnd ?? event.target.value.length
-              updateDraft({ ...currentDraft.current, text: event.target.value })
-              setCaret(at)
-              setSelectionEnd(end)
-              setDismissedSlash(null)
-              setDismissedMention(null)
-              syncMentionSearch(event.target.value, at, end)
-            }}
-            onSelect={event => {
-              setCaret(event.currentTarget.selectionStart)
-              setSelectionEnd(event.currentTarget.selectionEnd)
-              syncMentionSearch(event.currentTarget.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-            }}
-            onFocus={() => { setFocused(true); syncMentionSearch(currentDraft.current.text, caret, selectionEnd) }}
-            onBlur={() => { setFocused(false); mentionSearch.current?.cancel() }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-            autoFocus
-          />
-          {(headerSlot || pendingSlot || draft.editing || visibleFiles.length > 0) && (
-            <InputGroupAddon align="block-start" className="flex-col items-stretch gap-0 p-0">
-              {headerSlot}
-              {pendingSlot}
-              {draft.editing && <div className="composer-editing" role="status">
-                <span>{t('session.queue.editMessage')}</span>
-                <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
-              </div>}
-              {visibleFiles.length > 0 && (
-                <ul className="composer-attachments" aria-label={t('composer.attachments')}>
-                  {visibleFiles.map((file) => (
-                    <li key={file.uri} className={isImageFile(file.name) && (file.queued ? sessionId : true) ? 'composer-file composer-file-image' : 'composer-file'} title={file.name}>
-                      {/* 排队的图片从工作区读取，未发送的图片由宿主读取；进入视口后直接展示缩略图，点击仍可放大。 */}
-                      {isImageFile(file.name) && (file.queued ? sessionId : true)
-                        ? <>
-                            <AttachmentImage variant="thumb" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name} />
-                            <span className="composer-file-name">{file.name}</span>
-                          </>
-                        : <>
-                            <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
-                            <span className="composer-file-name">{file.name}</span>
-                          </>}
-                      {file.size !== undefined && <span className="composer-file-size">{file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'}</span>}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="composer-file-remove"
-                        aria-label={t('composer.removeAttachment', { name: file.name })}
-                        disabled={Boolean(draft.editing && submitting)}
-                        onClick={() => {
-                          const current = currentDraft.current
-                          if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
-                          else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
-                        }}
-                      >
-                        <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </InputGroupAddon>
-          )}
-          <InputGroupAddon align="block-end" className="composer-toolbar">
-            <div className="composer-tools">
-              {canvasLayout && <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                className="composer-tool composer-attachment"
-                aria-label={t('composer.addAttachment')}
-                title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
-                disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
-                onClick={() => void pickFiles()}
-              >
-                {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" />}
-              </Button>}
-              <ComposerMenu
-                side="top"
-                onAddFiles={canvasLayout ? undefined : () => void pickFiles()}
-                filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
-                picking={canvasLayout ? undefined : picking}
-                onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
-                {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
-              </ComposerMenu>
-              {designControls}
-            </div>
-            <div className="composer-actions">
-              {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。 */}
-              <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || (newSession && submitting))} onChange={async next => {
-                try { await onModeChange(next) }
-                catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
-              }} />
-              <div className="composer-model-context" role="group" aria-label={t('composer.modelContext')}>
-                {modelControl}
-                <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />
+          {pendingSlot && <div className="composer-pending">{pendingSlot}</div>}
+          <div className="composer-editor">
+            <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
+              <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
+            </Button>
+            <InputGroupTextarea
+              ref={input}
+              className="composer-input"
+              rows={inputRows}
+              style={{ '--composer-input-rows': inputRows, height: 'auto' } as CSSProperties}
+              placeholder={placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
+              aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
+              aria-autocomplete="list"
+              aria-controls={skillMenuOpen ? skillMenuId : mentionMenuOpen ? mentionMenuId : undefined}
+              aria-activedescendant={skillMenuOpen ? (commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined) : mentionMenuOpen && mentionEntries.length ? mentionMenuId + '-' + selectedMention : undefined}
+              value={draft.text}
+              disabled={Boolean((draft.editing || beginningEdit.current) && submitting)}
+              onChange={(event) => {
+                const at = event.target.selectionStart ?? event.target.value.length, end = event.target.selectionEnd ?? event.target.value.length
+                updateDraft({ ...currentDraft.current, text: event.target.value })
+                setCaret(at)
+                setSelectionEnd(end)
+                setDismissedSlash(null)
+                setDismissedMention(null)
+                syncMentionSearch(event.target.value, at, end)
+              }}
+              onSelect={event => {
+                setCaret(event.currentTarget.selectionStart)
+                setSelectionEnd(event.currentTarget.selectionEnd)
+                syncMentionSearch(event.currentTarget.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+              }}
+              onFocus={() => { setFocused(true); syncMentionSearch(currentDraft.current.text, caret, selectionEnd) }}
+              onBlur={() => { setFocused(false); mentionSearch.current?.cancel() }}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+              autoFocus
+            />
+            {(canvasLayout || headerSlot || draft.editing || visibleFiles.length > 0) && (
+              <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
+                {canvasLayout && <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  className="composer-tool composer-attachment"
+                  aria-label={t('composer.addAttachment')}
+                  title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
+                  disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                  onClick={() => void pickFiles()}
+                >
+                  {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" />}
+                </Button>}
+                <div className="composer-header-content">
+                  {headerSlot}
+                  {draft.editing && <div className="composer-editing" role="status">
+                    <span>{t('session.queue.editMessage')}</span>
+                    <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
+                  </div>}
+                  {visibleFiles.length > 0 && (
+                    <ul className="composer-attachments" aria-label={t('composer.attachments')}>
+                      {visibleFiles.map((file) => (
+                        <li key={file.uri} className={isImageFile(file.name) && (file.queued ? sessionId : true) ? 'composer-file composer-file-image' : 'composer-file'} title={file.name}>
+                          {/* 排队的图片从工作区读取，未发送的图片由宿主读取；进入视口后直接展示缩略图，点击仍可放大。 */}
+                          {isImageFile(file.name) && (file.queued ? sessionId : true)
+                            ? <>
+                                <AttachmentImage variant="thumb" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name} />
+                                <span className="composer-file-name">{file.name}</span>
+                              </>
+                            : <>
+                                <HugeiconsIcon icon={isImageFile(file.name) ? Image01Icon : File01Icon} size={16} strokeWidth={1.6} />
+                                <span className="composer-file-name">{file.name}</span>
+                              </>}
+                          {file.size !== undefined && <span className="composer-file-size">{file.size < 1024 ? file.size + ' B' : Math.ceil(file.size / 1024) + ' KB'}</span>}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            className="composer-file-remove"
+                            aria-label={t('composer.removeAttachment', { name: file.name })}
+                            disabled={Boolean(draft.editing && submitting)}
+                            onClick={() => {
+                              const current = currentDraft.current
+                              if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
+                              else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
+                            }}
+                          >
+                            <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </InputGroupAddon>
+            )}
+            <InputGroupAddon align="block-end" className="composer-toolbar">
+              <div className="composer-tools">
+                <ComposerMenu
+                  side="top"
+                  onAddFiles={canvasLayout ? undefined : () => void pickFiles()}
+                  filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                  picking={canvasLayout ? undefined : picking}
+                  onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
+                  {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
+                </ComposerMenu>
+                {designControls}
               </div>
-              <Button
-                type="button"
-                size="icon-sm"
-                className="composer-send"
-                disabled={!canSend}
-                aria-label={t(draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
-                title={t(draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
-                onClick={() => void submit()}
-              >
-                {!newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
-              </Button>
-            </div>
-          </InputGroupAddon>
+              <div className="composer-actions">
+                <div className="composer-model-context" role={newSession ? undefined : 'group'} aria-label={newSession ? undefined : t('composer.modelContext')}>
+                  {modelControl}
+                  {!newSession && <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />}
+                </div>
+                {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。 */}
+                <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || (newSession && submitting))} onChange={async next => {
+                  try { await onModeChange(next) }
+                  catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
+                }} />
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  className="composer-send"
+                  disabled={!canSend}
+                  aria-label={t(draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
+                  title={t(draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+                  onClick={() => void submit()}
+                >
+                  {!newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
+                </Button>
+              </div>
+            </InputGroupAddon>
+          </div>
         </InputGroup>
         <div className="composer-footnote">
           {newSession && <div className="composer-project">
             {workspaceControl}
-            {!workspace && <span className="composer-project-hint">{t('composer.projectFolderHint')}</span>}
           </div>}
-          <span className="composer-key-hint">{draft.editing ? t('session.queue.editHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })}</span>
+          <span className="composer-key-hint">{expanded ? `Esc ${t('composer.collapseInput')}` : draft.editing ? t('session.queue.editHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })}</span>
         </div>
       </div>
     </div>
-  )
-}
-
-function PermissionControl({ mode, disabled, onChange }: { mode: string; disabled?: boolean; onChange(mode: SessionPermissionMode): void }) {
-  const { t } = useTranslation()
-  const nextMode: SessionPermissionMode = mode === 'auto' ? 'bypassPermissions' : 'auto'
-  const label = t('mode.' + mode, { defaultValue: mode })
-  const switchHint = t('composer.switchMode', { mode: t('mode.' + nextMode) })
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="composer-tool composer-permission"
-            data-mode={mode}
-            disabled={disabled}
-            aria-label={t('composer.permissions') + ': ' + label + ' · ' + switchHint}
-            onClick={() => {
-              if (!disabled) onChange(nextMode)
-            }}
-          />
-        }
-      >
-        <HugeiconsIcon icon={mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon} size={14} strokeWidth={1.6} className="composer-permission-icon size-3.5" />
-        <span className="composer-permission-label">{label}</span>
-      </TooltipTrigger>
-      <TooltipContent side="top" align="center" sideOffset={8} className="composer-tooltip composer-permission-tooltip">
-        <div className="space-y-3">
-          <dl className="space-y-2">
-            <div>
-              <dt className="font-medium">{t('mode.auto')}</dt>
-              <dd className="opacity-80">{t('composer.modeHelp.auto')}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">{t('mode.bypassPermissions')}</dt>
-              <dd className="opacity-80">{t('composer.modeHelp.bypassPermissions')}</dd>
-            </div>
-          </dl>
-          <p className="opacity-60">{switchHint}</p>
-        </div>
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-/** 上下文环形图：悬停看用量明细，点击打开操作菜单（压缩上下文）；没有压缩入口时只是提示 */
-function ContextUsage({ context, onCompact, compactDisabled }: { context?: ComposerProps['context']; onCompact?: () => Promise<void>; compactDisabled?: boolean }) {
-  const { t, i18n } = useTranslation()
-  const used = context?.used !== undefined && Number.isFinite(context.used) ? Math.max(0, context.used) : undefined
-  const size = context?.size && Number.isFinite(context.size) && context.size > 0 ? context.size : undefined
-  const ratio = used !== undefined && size ? used / size : undefined
-  const percentage = ratio === undefined ? '—' : Math.round(ratio * 100) + '%'
-  const format = (value?: number) => (value === undefined ? '—' : Math.round(value).toLocaleString(i18n.language))
-  const label = t('composer.contextLabel', { used: format(used), size: format(size) })
-  const button = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      className="composer-tool composer-context"
-      data-level={ratio !== undefined && ratio >= 1 ? 'full' : ratio !== undefined && ratio >= 0.8 ? 'high' : undefined}
-      aria-label={label}
-    />
-  )
-  const tooltip = (
-    <Tooltip>
-      <TooltipTrigger render={onCompact ? <DropdownMenuTrigger render={button} /> : button}>
-        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true" className="size-3.5">
-          <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="2.5" opacity="0.16" />
-          <circle
-            cx="10"
-            cy="10"
-            r="7"
-            pathLength="100"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeDasharray={`${Math.min(1, ratio ?? 0) * 100} 100`}
-            transform="rotate(-90 10 10)"
-          />
-        </svg>
-      </TooltipTrigger>
-      <TooltipContent side="top" align="end" sideOffset={10} className="composer-tooltip composer-context-detail">
-        <div className="composer-context-heading">
-          <span>{t('session.context')}</span>
-          <span>{percentage}</span>
-        </div>
-        <dl>
-          <div>
-            <dt>{t('composer.contextUsed')}</dt>
-            <dd>{format(used)}</dd>
-          </div>
-          <div>
-            <dt>{t('composer.contextRemaining')}</dt>
-            <dd>{format(used !== undefined && size ? Math.max(0, size - used) : undefined)}</dd>
-          </div>
-          <div>
-            <dt>{t('composer.contextWindow')}</dt>
-            <dd>{format(size)}</dd>
-          </div>
-        </dl>
-        <p>{t('composer.contextHint')}</p>
-      </TooltipContent>
-    </Tooltip>
-  )
-  if (!onCompact) return tooltip
-  return (
-    <DropdownMenu modal={false}>
-      {tooltip}
-      <DropdownMenuContent side="top" align="end" sideOffset={8} className="composer-menu">
-        <DropdownMenuItem disabled={compactDisabled} title={compactDisabled ? t('composer.compactBusy') : t('composer.compactHint')} onClick={() => void onCompact().catch(() => {})}>
-          <HugeiconsIcon icon={ArrowShrink02Icon} size={16} />
-          <span>{t('composer.compact')}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

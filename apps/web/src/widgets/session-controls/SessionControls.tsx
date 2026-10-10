@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖模型目录、账号品牌、设置状态、思考能力规则与共享菜单组件。
- * [OUTPUT]: 提供 SessionControls，在入口显示当前模型与深度，在弹窗内选择并保存偏好。
+ * [OUTPUT]: 提供 SessionControls，显示当前模型与深度，在主菜单侧边选择并保存思考偏好。
  * [POS]: 首页与会话页共用的分组模型列表；仅共享模型在行内展示所有者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { notifyError } from '@/shared/notify-error'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -48,6 +48,7 @@ export function SessionControls({
   const [open, setOpen] = useState(false)
   const [selecting, setSelecting] = useState(false)
   const [query, setQuery] = useState('')
+  const modelMenuRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
@@ -102,7 +103,7 @@ export function SessionControls({
         <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} className="composer-model-chevron" data-open={open || undefined} />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" side="top" sideOffset={8} className="composer-menu composer-model-menu" aria-label={t('session.selectModel')}>
+      <DropdownMenuContent ref={modelMenuRef} align="end" side="top" sideOffset={8} className="composer-menu composer-model-menu" aria-label={t('session.selectModel')}>
         <div className="composer-model-search">
           <HugeiconsIcon icon={Search01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
           <Input className="h-8 min-w-0 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-1" value={query}
@@ -159,7 +160,7 @@ export function SessionControls({
               <span>{t('session.thinkingDepth')}</span>
               <span className="composer-model-thinking-value">{depth(value)}</span>
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent side="top" align="start" sideOffset={5} alignOffset={0} className="composer-menu composer-thinking-menu" aria-label={t('session.thinkingDepth')}>
+            <DropdownMenuSubContent anchor={modelMenuRef} side="right" align="end" sideOffset={8} alignOffset={0} className="composer-menu composer-thinking-menu" aria-label={t('session.thinkingDepth')}>
               <DropdownMenuGroup>
                 <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={value} onValueChange={choice => select(current, choice as ThinkingChoice)}>

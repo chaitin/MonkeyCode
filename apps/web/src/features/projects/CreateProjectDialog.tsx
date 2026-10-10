@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主目录选择、项目 store 与共享弹窗表单。
+ * [OUTPUT]: 提供 CreateProjectDialog，创建项目后将结果交回调用方。
+ * [POS]: projects 的创建表单；目录变化时为未自定义的名称填入文件夹名。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

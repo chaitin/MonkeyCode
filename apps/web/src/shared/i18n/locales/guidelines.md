@@ -8,6 +8,8 @@
 - `billing.ts`：实现 billing 的模块边界；入口 billingZh、billingEn。
 - `browser-control.ts`：实现 browser-control 的模块边界；入口 browserControlZh、browserControlEn。
 - `en-US.ts`：与中文资源键结构保持一致的英文界面文案。
-- `zh-CN.ts`：全局中文界面文案，聚合浏览器与计费模块文本。
+- `settings-en-US.ts`：设置页面的英文文案，由 en-US 聚合。
+- `settings-zh-CN.ts`：设置页面的中文文案，由 zh-CN 聚合。
+- `zh-CN.ts`：全局中文界面文案，聚合浏览器、计费与设置模块文本。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

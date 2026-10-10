@@ -1,7 +1,13 @@
+/**
+ * [INPUT]: 依赖调用方提供的项目列表、当前目录与选择回调，以及共享菜单和界面文案。
+ * [OUTPUT]: 提供 ProjectFolderSelect，选择已有项目、独立目录或清除关联。
+ * [POS]: 首页的项目选择入口；未选择时显示动作名称，选择后展示项目或文件夹名称。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, BubbleChatIcon, Folder01Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, Folder01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import type { Project } from '@monkeyai/protocol'
 import {
@@ -44,6 +50,7 @@ export function ProjectFolderSelect({
       .replace(/[\\/]+$/, '')
       .split(/[\\/]/)
       .pop() || workspace
+  const label = current?.name || folderName || t('composer.selectProject')
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -56,13 +63,13 @@ export function ProjectFolderSelect({
             size="xs"
             className="composer-workspace"
             disabled={disabled}
-            title={workspace || t('composer.noProjectHint')}
-            aria-label={t('composer.projectFolder') + ': ' + (current?.name || folderName || t('composer.noProject'))}
+            title={workspace || undefined}
+            aria-label={workspace ? t('composer.selectProject') + ': ' + label : label}
           />
         }
       >
-        <HugeiconsIcon icon={workspace ? Folder01Icon : BubbleChatIcon} size={14} strokeWidth={1.6} />
-        <span>{current?.name || folderName || t('composer.noProject')}</span>
+        <HugeiconsIcon icon={Folder01Icon} size={14} strokeWidth={1.6} />
+        <span>{label}</span>
         <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="bottom" sideOffset={7} className="composer-menu composer-project-menu">

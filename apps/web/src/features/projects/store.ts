@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 连接、项目协议与 Zustand 状态容器。
+ * [OUTPUT]: 提供 useProjects，读取、创建、更新、排序和移除项目。
+ * [POS]: projects 的状态入口；目录身份由运行时保存，账号纪元隔离迟到响应。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import type { Project, ProjectInput, ProjectSort } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'

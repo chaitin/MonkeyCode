@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖主题偏好、共享提示组件与编辑、更新、反馈功能。
+ * [OUTPUT]: 提供 Providers，装配页面共用的上下文与全局弹窗。
+ * [POS]: app 的 UI 组合层；反馈和更新弹窗在路由外各挂载一份。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ReactNode } from 'react'
 import { Toaster } from '@monkeyai/ui/components/sonner'
 import { TooltipProvider } from '@monkeyai/ui/components/tooltip'

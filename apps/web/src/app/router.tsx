@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号、会话与项目状态，以及工作台壳层和页面组件。
+ * [OUTPUT]: 提供 router，定义登录守卫、账号连接生命周期与页面错误边界。
+ * [POS]: app 的路由装配层；账号切换时重置会话和项目，再连接对应运行时。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { AppShell } from './shell/AppShell'

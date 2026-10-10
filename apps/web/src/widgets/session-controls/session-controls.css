@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖全局设计变量、composer 菜单基础样式与 SessionControls 的状态属性。
- * [OUTPUT]: 提供模型与深度入口、分组模型列表、共享所有者列、倍率对齐与底部设置布局。
+ * [OUTPUT]: 提供模型入口、分组列表、共享所有者列、倍率对齐与底部两行操作布局。
  * [POS]: widgets/session-controls 的专属样式，由 SessionControls 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,7 +43,7 @@
   flex-direction: column;
   width: 320px;
   max-width: calc(100vw - 16px);
-  max-height: min(410px, var(--available-height));
+  max-height: min(440px, var(--available-height));
   padding: 6px;
   overflow: hidden;
   color-scheme: light;
@@ -138,8 +138,9 @@
 }
 .composer-model-footer {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   flex-shrink: 0;
   margin-top: 4px;
   padding-top: 4px;
@@ -150,7 +151,6 @@
   font-size: var(--text-xs);
 }
 .composer-model-thinking {
-  flex: 1;
   min-width: 0;
 }
 .composer-model-thinking-value {
@@ -159,10 +159,8 @@
 }
 .composer-menu .composer-model-thinking > svg:last-child {
   margin-left: 0;
-  transform: rotate(-90deg);
 }
 .composer-model-manage {
-  margin-left: auto;
   flex-shrink: 0;
 }
 .composer-menu.composer-thinking-menu {

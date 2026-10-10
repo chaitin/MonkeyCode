@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话投影、设计画布、工作区面板与账号设置。
+ * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框。
+ * [POS]: 会话页面组合层；按任务选择输入外观，页面根界定展开输入框的内容区。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -284,7 +290,7 @@ export function SessionPage() {
             />}
             <ConversationComposer
               ref={composerRef}
-              appearance="canvas"
+              appearance={view.design ? 'canvas' : 'default'}
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
               headerSlot={view.design && selectedCanvasNodes.length > 0 ? <div className="composer-canvas-selection" role="status">
@@ -307,7 +313,6 @@ export function SessionPage() {
               mode={view.mode}
               onModeChange={(mode) => setMode(view.id, mode)}
               context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
-              workspace={view.cwd}
               searchFiles={(query, signal) => searchWorkspaceFiles({ sessionId: view.id }, query, signal)}
               onSubmit={async (text, files) => {
                 if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
@@ -374,7 +379,7 @@ export function SessionPage() {
   const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => rememberChat(!designChatCollapsed) } : undefined} sidebarTrigger={false} />
 
   return (
-    <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
+    <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`} data-composer-region>
       {!view.design && sessionHeader}
       {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
         <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => rememberChat(false)}

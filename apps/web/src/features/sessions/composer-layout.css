@@ -1,0 +1,228 @@
+/*
+ * [INPUT]: 依赖输入框的显式 appearance、展开状态、内容区边界与全局设计变量。
+ * [OUTPUT]: 提供顶部内容行、画布外观、展开浮层和缩略图布局，工具栏按卡片宽度适配。
+ * [POS]: composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.composer-pending {
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.composer-editor {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+.composer-header-content {
+  width: 100%;
+  min-width: 0;
+}
+
+/* -- 设计任务：素材入口、描述区和生成操作共用画布外观。 -- */
+.conversation-composer[data-canvas-layout] {
+  --composer-canvas-inset: 16px;
+  --composer-attachment-size: 36px;
+}
+.conversation-composer[data-canvas-layout] .composer-frame {
+  position: relative;
+  overflow: visible;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 12px 32px -26px color-mix(in srgb, var(--foreground) 32%, transparent);
+}
+.conversation-composer[data-canvas-layout] .composer-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
+  box-shadow: none;
+}
+.conversation-composer[data-canvas-layout] .composer-surface:focus-within {
+  box-shadow: none;
+}
+.conversation-composer[data-canvas-layout] .composer-input {
+  padding-inline: var(--composer-canvas-inset);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+/* -- 顶部内容正常占位，类型和附件不再叠加输入区的顶部留白。 -- */
+.conversation-composer[data-canvas-layout] .composer-header {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  padding: var(--composer-canvas-inset) calc(var(--composer-canvas-inset) + 2.5rem) 0 var(--composer-canvas-inset);
+}
+.conversation-composer[data-canvas-layout] .composer-header-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--composer-attachment-size);
+}
+.conversation-composer[data-canvas-layout] .composer-toolbar {
+  margin-top: auto;
+  padding: 0 var(--composer-toolbar-inset, var(--composer-canvas-inset)) 8px;
+}
+.conversation-composer[data-canvas-layout] .composer-attachment {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: var(--composer-attachment-size);
+  height: var(--composer-attachment-size);
+  justify-content: center;
+  padding: 0;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.conversation-composer[data-canvas-layout] .composer-attachment:hover {
+  border-color: color-mix(in srgb, var(--foreground) 32%, var(--border));
+  background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+.conversation-composer[data-canvas-layout] .composer-attachment-icon {
+  width: 15px;
+  height: 15px;
+}
+/* 展开键锚定编辑区右上角；待发送队列位于编辑区之外。 */
+.composer-frame {
+  position: relative;
+  /* 容器查询跟随卡片宽度，展开浮层不再继承窄对话栏的断点。 */
+  container: composer / inline-size;
+}
+.composer-expand {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  right: 8px;
+  color: var(--muted-foreground);
+}
+.conversation-composer[data-canvas-layout] .composer-expand {
+  top: var(--composer-canvas-inset);
+  right: var(--composer-canvas-inset);
+}
+.conversation-composer:not([data-canvas-layout]) .composer-input,
+.conversation-composer:not([data-canvas-layout]) .composer-canvas-selection,
+.conversation-composer:not([data-canvas-layout]) .composer-attachments,
+.conversation-composer:not([data-canvas-layout]) .composer-editing {
+  padding-right: 44px;
+}
+.conversation-composer[data-canvas-layout] .composer-footnote {
+  display: none;
+}
+.conversation-composer[data-canvas-layout] .composer-canvas-selection,
+.conversation-composer[data-canvas-layout] .composer-editing {
+  padding: 0;
+  border: 0;
+}
+.conversation-composer[data-canvas-layout] .design-selection-chip {
+  max-width: 100%;
+  margin: 0;
+}
+.conversation-composer[data-canvas-layout] .composer-attachments {
+  padding: 0;
+}
+/* 展开态：在页面内容区内居中，面板尺寸与遮罩使用同一组边界。
+   层级压在菜单/提示浮层（z-index 50）之下，展开时工具条上弹的菜单和提示才不会被面板盖住。 */
+.conversation-composer[data-expanded] .composer-frame {
+  position: fixed;
+  z-index: 46;
+  top: calc(var(--composer-region-top, 0px) + var(--composer-region-height, 100vh) / 2);
+  left: calc(var(--composer-region-left, 0px) + var(--composer-region-width, 100vw) / 2);
+  width: min(880px, calc(var(--composer-region-width, 100vw) - 48px));
+  height: min(640px, calc(var(--composer-region-height, 100vh) - 96px));
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 24px 72px -20px rgb(0 0 0 / 0.32);
+}
+/* 浮层自己就是卡片，输入区退成无边框的填充块，免得边框、圆角叠成两层。 */
+.conversation-composer[data-expanded] .composer-surface {
+  min-height: 0;
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.conversation-composer[data-expanded] .composer-input {
+  max-height: none;
+  flex: 1;
+}
+/* 浮层里的快捷键提示贴着卡片下沿太挤，留出和工具栏同级的呼吸位。 */
+.conversation-composer[data-expanded] .composer-footnote {
+  padding-bottom: 10px;
+}
+.composer-scrim {
+  position: fixed;
+  z-index: 45;
+  top: var(--composer-region-top, 0px);
+  left: var(--composer-region-left, 0px);
+  width: var(--composer-region-width, 100vw);
+  height: var(--composer-region-height, 100vh);
+  background: color-mix(in oklab, var(--foreground) 28%, transparent);
+}
+
+
+/* -- 附件：缩略图与画布素材入口共用尺寸。 -- */
+.composer-file-image {
+  position: relative;
+  display: inline-flex;
+  width: var(--composer-attachment-size, 36px);
+  height: var(--composer-attachment-size, 36px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.composer-file-image > .attachment-image[data-variant='thumb'],
+.composer-file-image .attachment-image[data-variant='thumb'] > img {
+  width: var(--composer-attachment-size, 36px);
+  height: var(--composer-attachment-size, 36px);
+  max-width: none;
+}
+.composer-file-image .attachment-image-fallback {
+  width: 100%;
+  height: 100%;
+  justify-content: center;
+  padding: 0;
+}
+.composer-file-image .attachment-image-fallback .attachment-image-name,
+.composer-file-image .attachment-image-fallback .attachment-image-hint {
+  display: none;
+}
+.composer-file-image > .composer-file-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.composer-file-image > .composer-file-size {
+  display: none;
+}
+.composer-file-image > .composer-file-remove {
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+}

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
+ * [OUTPUT]: 验证普通与设计输入布局、快照稳定性及待响应状态优先级。
+ * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -10,10 +16,6 @@ const source = readFileSync(new URL('../src/pages/SessionPage.tsx', import.meta.
 const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
-
-test('every task session uses the canvas composer appearance', () => {
-  assert.match(source, /appearance="canvas"/)
-})
 
 test('conversation subscriptions keep snapshots stable while configuration loads and resets', () => {
   const settings: { config: { models: { all: unknown[] } } | null; loading: boolean } = { config: null, loading: false }
@@ -91,12 +93,13 @@ test('approval and question prompts take priority while the send acknowledgement
     return Children.toArray(node.props.children).map(findActivity).find(value => value !== undefined)
   }
   const activity = () => findActivity(module.exports.SessionPage!())
-  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean }> | undefined => {
+  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string }> | undefined => {
     if (!isValidElement<{ children?: ReactNode }>(node)) return
-    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean }>
+    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string }>
     return Children.toArray(node.props.children).map(findComposer).find(Boolean)
   }
   assert.equal(activity(), 'submitting')
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.appearance, 'default', '普通会话保留紧凑输入框')
   view.ask = {}
   assert.equal(activity(), 'awaitingApproval')
   const awaitingApprovalComposer = findComposer(module.exports.SessionPage!())
@@ -116,6 +119,7 @@ test('approval and question prompts take priority while the send acknowledgement
     messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text: '请先选择一个设计风格' }] }],
     queue: { ...view.queue, submittingId: null },
   })
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.appearance, 'canvas', '设计会话显式选择画布布局')
   const hasStyleCard = (node: ReactNode): boolean => {
     if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return false
     if (node.props.className?.split(' ').includes('design-style-card')) return true

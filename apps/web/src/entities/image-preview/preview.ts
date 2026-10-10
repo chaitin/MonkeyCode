@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 工作区读取和宿主的本机、远程图片读取能力。
+ * [OUTPUT]: 提供图片来源类型、imageSourceKey、loadImagePreview 与 resetImagePreviews。
+ * [POS]: 图片预览的数据入口；统一来源键并限制内存缓存容量。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { SessionFilePreview } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
 import { host } from '@/services/host'
@@ -29,7 +35,7 @@ async function fetchPreview(source: ImageSource): Promise<ImagePreview> {
   return { kind: 'unavailable', reason: result?.kind === 'unavailable' && result.reason ? result.reason : 'unsupported' }
 }
 
-/** 同一来源只读一次；失败不缓存，下次再试。最久未用的先淘汰 */
+/** 同一来源复用请求和结果；调用抛错不缓存，达到上限时淘汰最久未用的项。 */
 export function loadImagePreview(source: ImageSource): Promise<ImagePreview> {
   const key = imageSourceKey(source)
   const cached = cache.get(key)

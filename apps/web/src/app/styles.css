@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖共享 UI 变量、工作台结构与 Markdown 渲染样式。
+ * [OUTPUT]: 提供工作台分栏、统一阅读列、会话内容与 Markdown 的全局布局。
+ * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 @import "@monkeyai/ui/globals.css";
 @import "markstream-react/index.css";
 /* 公式排版样式；katex 本身按需动态加载，CSS 需要在这里静态引入 */
@@ -259,14 +265,14 @@ body.is-chat-dragging .workspace-stage-gap {
 
 /* 会话页正文区：左边是 14px 宽的大纲导航轨，右边是消息流与输入框。这里不能加 position，
    否则消息流里的绝对定位元素会以它为基准，把它们在滚动内容深处的位置变成外层容器的溢出。
-   正文区自己是阅读列的容器，阅读列按去掉导航轨之后的宽度计算。 */
+   阅读列按完整正文区计算，与首页使用相同的内容宽度；导航轨不再缩窄输入框。 */
 .chat-body {
+  container-type: inline-size;
   display: flex;
   flex: 1;
   min-height: 0;
 }
 .chat-main {
-  container-type: inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;

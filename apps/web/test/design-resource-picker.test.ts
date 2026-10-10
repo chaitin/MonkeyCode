@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实设计资源选择器、设计目录替身与隔离 DOM。
+ * [OUTPUT]: 验证资源检索、选中元数据与弹层打开和关闭行为。
+ * [POS]: 设计配置入口的交互回归；图标库作为渲染边界替换。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -5,12 +11,14 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
+const iconModules = { '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} }
+
 test('creation picker opens a compact dropdown and closes on outside click or Escape', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const requested: Array<Record<string, unknown>> = []
   const load = async (params: Record<string, unknown> = {}) => { requested.push(params); return { styles: [{ ref: { kind: 'style', id: 'minimal', version: 'v1', digest: 'sha256:a' }, name: 'Minimal', description: 'Simple' }], designSystems: [] } }
-  const loader = createSourceLoader({ './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string, values: Record<string, unknown> = {}) => key.replace('design.resource.style', 'Design style').replace('design.resource.system', 'Design system').replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? '') ) }) } })
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string, values: Record<string, unknown> = {}) => key.replace('design.resource.style', 'Design style').replace('design.resource.system', 'Design system').replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? '') ) }) } })
   const { DesignResourcePicker, styleContextForPrimary } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
   assert.equal(styleContextForPrimary('prototype'), 'prototype')
   assert.equal(styleContextForPrimary('video'), undefined, 'video tasks do not expose design style or design system controls')
@@ -46,7 +54,7 @@ test('style search matches a type label instead of returning nothing', async t =
     ],
     designSystems: [],
   })
-  const loader = createSourceLoader({ './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'zh-CN' }, t: (key: string, values: Record<string, unknown> = {}) => key.replace('design.resource.style', '设计风格').replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? '')) }) } })
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'zh-CN' }, t: (key: string, values: Record<string, unknown> = {}) => key.replace('design.resource.style', '设计风格').replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? '')) }) } })
   const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
@@ -69,7 +77,7 @@ test('style search matches a type label instead of returning nothing', async t =
 test('design system picker resolves a saved reference into its selected system metadata', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const loader = createSourceLoader({ './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: [] }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key === 'design.resource.system' ? 'Design system' : key }) } })
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: [] }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key === 'design.resource.system' ? 'Design system' : key }) } })
   const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
@@ -86,7 +94,7 @@ test('design system picker resolves a saved reference into its selected system m
 test('design system picker lists bundled systems, not visual styles', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const loader = createSourceLoader({ './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: [] }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'zh-CN' }, t: (key: string) => key === 'design.resource.system' ? '设计系统' : key }) } })
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: [] }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'zh-CN' }, t: (key: string) => key === 'design.resource.system' ? '设计系统' : key }) } })
   const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
   const container = document.createElement('div')
   document.body.append(container)

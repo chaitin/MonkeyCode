@@ -1,6 +1,6 @@
 # apps/web/src/app/shell/
 
-> L2 | 父级: [guidelines.md](../../../guidelines.md)
+> L2 | 父级: [guidelines.md](../guidelines.md)
 
 成员清单：
 

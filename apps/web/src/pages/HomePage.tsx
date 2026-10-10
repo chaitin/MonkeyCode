@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话、项目、设计选择与当前服务器的品牌状态。
  * [OUTPUT]: 提供 Work 与 Design 新建会话页面，并按任务类型展示模板与适用的设计资源。
- * [POS]: 页面组合层；收集初始偏好后交给会话 store 创建并导航。
+ * [POS]: 页面组合层；按任务选择输入外观，页面根界定展开输入框的内容区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -151,7 +151,7 @@ export function HomePage() {
   }
 
   return (
-    <div className="chat-page new-session-page">
+    <div className="chat-page new-session-page" data-composer-region>
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
@@ -184,7 +184,7 @@ export function HomePage() {
             ref={composer}
             draftKey={newSessionDraftKey(accountId, projectId)}
             newSession
-            appearance={design?.designType === 'video' ? 'video' : 'default'}
+            appearance={designMode ? design?.designType === 'video' ? 'video' : 'canvas' : 'default'}
             placeholder={designMode ? t('home.designPlaceholder') : undefined}
             headerSlot={design && designPrimary && designPrimary !== 'video' ? <DesignSelectionChip
               primary={designPrimary}
@@ -199,7 +199,6 @@ export function HomePage() {
             disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}
             controlsDisabled={!ready || busy}
             configuring={busy}
-            workspace={cwd}
             searchFiles={cwd && !folderMissing ? (query, signal) => searchWorkspaceFiles({ cwd }, query, signal) : undefined}
             workspaceControl={
               <ProjectFolderSelect
@@ -220,7 +219,6 @@ export function HomePage() {
               draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: setExpert }} />}
             mode={mode}
             onModeChange={setMode}
-            context={{ used: 0, size: selectedModel?.context_window_tokens }}
             onSubmit={start}
             error={
               (missingProject ? projectsError || (projectsLoaded ? t('projects.notFound') : null) : null) ??

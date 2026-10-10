@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖真实输入框、模型控件、品牌缓存与本地模型夹具。
- * [OUTPUT]: 提供可切换模型与思考档位的预览，支持 dark、lang=en 查询参数。
- * [POS]: test 的浏览器验收夹具；偏好仅保存在页面内存，不连接模型服务。
+ * [INPUT]: 依赖真实输入框、工作台、首页和会话页，以及隔离的模型与运行时夹具。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景，支持 dark、sidebar、lang=en。
+ * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，偏好保存在页面内存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, useState } from 'react'
@@ -9,11 +9,26 @@ import { createRoot } from 'react-dom/client'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { createBrowserHost } from '@monkeyai/host-bridge'
-import type { ChatModelListing, ModelThinking, SessionPermissionMode } from '@monkeyai/protocol'
+import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, type ChatModelListing, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
+import type { SessionView } from '../src/features/sessions/types'
+import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
 
 const params = new URLSearchParams(location.search)
-window.monkeyai = { ...createBrowserHost(), getBranding: async () => ({ productName: 'MonkeyAI', workspaceName: '研发团队' }) }
+installPreviewRuntime(request => {
+  if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
+  if (request.method.includes('/billing/')) return { data: null, error: 'unsupported' }
+  if (request.method === '_monkeyai/projects/list') return []
+  if (request.method === '_monkeyai/workspace/changes') return { git: true, files: [] }
+  if (request.method === 'skill/list') return { skills: [] }
+  return {}
+})
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin',
+  getBranding: async () => ({ productName: 'MonkeyAI', workspaceName: '研发团队' }),
+  getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
+  pickFiles: async () => [], pickFolder: async () => '/workspace',
+}
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
 if (params.has('dark')) document.documentElement.classList.add('dark')
@@ -49,10 +64,10 @@ const { TooltipProvider } = await import('@monkeyai/ui/components/tooltip')
 function Preview() {
   const [modelId, setModelId] = useState('grok')
   const [thinking, setThinking] = useState<ModelThinking>({ enabled: true, effort: 'medium' })
-  const [mode, setMode] = useState<SessionPermissionMode>('default')
+  const [mode, setMode] = useState<SessionPermissionMode>('auto')
   return createElement('main', { style: { width: 'min(760px, calc(100% - 32px))', margin: '0 auto', paddingTop: 'max(420px, 55vh)' } },
     createElement(ConversationComposer, {
-      draftKey: 'model-controls-preview', workspace: '', placeholder: '输入消息或引用文件…', mode, onModeChange: setMode, onSubmit: async () => {},
+      draftKey: 'model-controls-preview', placeholder: '输入消息或引用文件…', mode, onModeChange: setMode, onSubmit: async () => {},
       modelControl: createElement(SessionControls, { models, modelId, thinking,
         onModelChange: (id, next) => { setModelId(id); setThinking(next) }, onThinkingChange: setThinking,
       }),
@@ -61,5 +76,78 @@ function Preview() {
   )
 }
 
-const router = createMemoryRouter([{ path: '/', element: createElement(Preview) }])
+const scene = params.get('scene')
+let routes = [{ path: '/', element: createElement(Preview) }]
+let initialEntries = ['/']
+if (scene === 'home' || scene === 'session' || scene === 'design-session') {
+  const { useSessions } = await import('../src/features/sessions/store')
+  const { useProjects } = await import('../src/features/projects/store')
+  const { usePrefs } = await import('../src/shared/prefs/store')
+  const view: SessionView = {
+    id: 'preview-session', cwd: '/workspace', title: '编写贪吃蛇游戏', mode: 'auto', model: 'grok',
+    thinking: { enabled: true, effort: 'medium' }, configuring: false, status: 'running',
+    tasks: [], plan: [], files: [], toolCalls: {}, ask: null, question: null,
+    olderCursor: null, newerCursor: null, pages: [], loading: null, newMessages: false, sending: false,
+    messages: [
+      { id: 'user', role: 'user', parts: [{ type: 'text', text: '给我写个贪吃蛇' }], at: Date.now() - 60_000 },
+      { id: 'assistant', role: 'assistant', parts: [{ type: 'text', text: '我来写一个可以直接玩的贪吃蛇，先看一下工作区里适合放文件的位置。' }], at: Date.now() - 30_000 },
+    ],
+    queue: { paused: false, messages: [
+      { id: 'queued-1', text: '加上计分和重新开始按钮', attachments: [] },
+      { id: 'queued-2', text: '支持方向键控制', attachments: [] },
+    ] },
+  }
+  if (scene === 'design-session') {
+    view.title = '设计任务输入区预览'
+    view.design = {
+      designType: 'image', designTypeSource: 'user', templateRef: null, designSystemRef: null, mediaModelId: null,
+      phase: 'DESIGNING', designSessionId: 'preview-design', canvasId: 'preview-canvas', localDesignPath: '.monkeyai/design/preview',
+      snapshot: { localVersion: 1, remoteVersion: 1, status: 'synced' }, provider: { status: 'ready' },
+    }
+    installPreviewCapability(DESIGN_CAPABILITY_ID, () => ({}))
+    const { useDesignCanvas } = await import('../src/entities/design-canvas/store')
+    useDesignCanvas.setState({
+      documents: { [view.id]: { schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: 'preview-canvas', title: '预览画布', nodes: [], createdAt: Date.now(), updatedAt: Date.now() } },
+      selected: { [view.id]: { nodeIds: [] } }, load: async () => {}, resync: async () => {}, syncSelection: async () => {},
+    })
+  }
+  const updateView = (changes: Partial<SessionView>) => useSessions.setState(state => ({ views: { ...state.views, [view.id]: { ...state.views[view.id]!, ...changes } } }))
+  useSessions.setState({
+    ready: true, sessions: [{ id: view.id, title: view.title, cwd: view.cwd, status: view.status, updatedAt: new Date().toISOString() }], views: { [view.id]: view },
+    open: async () => {}, acknowledge: () => {}, reloadDesign: () => {},
+    designCatalog: async () => ({ templates: [], designSystems: [], ohMyInspireMcpConnected: false }),
+    setModel: async (_id, model, thinking) => updateView({ model, thinking }),
+    setThinking: async (_id, thinking) => updateView({ thinking }),
+    setMode: async (_id, mode) => updateView({ mode }),
+    cancel: async () => updateView({ status: 'idle' }),
+    queue: async request => {
+      if (request.action === 'remove') {
+        const current = useSessions.getState().views[view.id]!
+        updateView({ queue: { ...current.queue!, messages: current.queue!.messages.filter(message => message.id !== request.id) } })
+      }
+    },
+    send: async (_id, text) => {
+      const current = useSessions.getState().views[view.id]!
+      updateView({ queue: { ...current.queue!, messages: [...current.queue!.messages, { id: crypto.randomUUID(), text, attachments: [] }] } })
+    },
+    create: async (_cwd, text, options) => {
+      updateView({ model: options?.model ?? 'grok', thinking: options?.thinking ?? view.thinking, queue: { paused: false, messages: [] },
+        messages: [{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text }], at: Date.now() }],
+      })
+      return view.id
+    },
+  })
+  useProjects.setState({ loaded: true, projects: [] })
+  usePrefs.setState({ sidebarOpen: params.has('sidebar'), designChatWidth: 420 })
+  const { AppShell } = await import('../src/app/shell/AppShell')
+  const { HomePage } = await import('../src/pages/HomePage')
+  const { SessionPage } = await import('../src/pages/SessionPage')
+  const pageRoutes = [{ path: '/', element: createElement(AppShell), children: [
+    { index: true, element: createElement(HomePage) },
+    { path: 'sessions/:id', element: createElement(SessionPage) },
+  ] }]
+  routes = pageRoutes
+  initialEntries = [scene === 'home' ? '/' : '/sessions/preview-session']
+}
+const router = createMemoryRouter(routes, { initialEntries })
 createRoot(document.getElementById('root')!).render(createElement(TooltipProvider, null, createElement(RouterProvider, { router })))

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主图片能力、共享预览缓存、可见性检测与 ZoomViewer。
+ * [OUTPUT]: 提供 AttachmentImage 与 absoluteImagePath，展示图片并定位工作区原文件。
+ * [POS]: 图片预览的渲染入口；缩略图和正文图片进入视口时读取，文件名入口点击时读取。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -11,8 +17,8 @@ import { notifyError } from '@/shared/notify-error'
 import { loadImagePreview, type ImageSource, type ImagePreview } from './preview'
 import './attachment-image.css'
 
-// 图片的三种形态：thumb 是消息流里附件的小缩略图，inline 是回复正文里的图片（更大），都进入视口才读取、点击放大；
-// chip 是输入框和队列里的文件名，不预读，点击时才读取并直接放大。读不到时保持文件名并提示原因。
+// 图片的三种形态：thumb 用于消息流与输入框缩略图，inline 用于回复正文图片，都进入视口才读取、点击放大；
+// chip 是队列里的文件名，不预读，点击时才读取并直接放大。读不到时保持文件名并提示原因。
 // deferred 用于远程图片：不自动读取，先显示占位，点击才抓取并显示，再点放大。
 
 type State = { status: 'idle' | 'loading' } | ({ status: 'done' } & ImagePreview)

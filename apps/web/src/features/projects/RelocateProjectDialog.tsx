@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖项目记录、宿主目录选择与项目 store 的 relocate 动作。
+ * [OUTPUT]: 提供 RelocateProjectDialog，保存已有项目的新目录。
+ * [POS]: projects 的目录修复表单；更新目录时保留项目身份和会话关联。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
