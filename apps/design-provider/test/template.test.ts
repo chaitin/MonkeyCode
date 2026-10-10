@@ -114,6 +114,24 @@ test('image generation task skips the design workflow', t => {
   assert.match(rule, /Do not load `canvas-workflow`/)
 })
 
+test('poster task does not receive conflicting direct-image instructions', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'design-poster-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const state = initializeDesignTask(cwd, 'poster-session', {
+    designType: 'image',
+    designTypeSource: 'user',
+    initialArtifactType: 'poster',
+    templateRef: null,
+    designSystemRef: null,
+    mediaModelId: null,
+  })
+  const rule = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  assert.match(rule, /initial `poster` task.*load the `canvas-workflow` skill.*select its `poster` route/s)
+  assert.match(rule, /independent image background plus a same-position, same-size transparent HTML text overlay/)
+  assert.doesNotMatch(rule, /direct image generation/)
+  assert.doesNotMatch(rule, /do not run poster layering/i)
+})
+
 test('unselected templates and image tasks never download', async () => {
   const fetcher: typeof fetch = async () => { throw new Error('unexpected request') }
   assert.equal(await prepareDesignTemplate('', undefined, fetcher), undefined)

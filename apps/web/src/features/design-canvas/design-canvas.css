@@ -17,7 +17,8 @@
 @keyframes design-image-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .design-image-processing.is-running::before { animation: none; }
-  .design-image-processing-spinner { animation: none; }
+  .design-image-processing-spinner,
+  .design-canvas-agent-running-mark svg { animation: none; }
 }
 .design-image-processing-pill { position: relative; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; box-sizing: border-box; gap: 10px; width: max-content; max-width: var(--design-status-max-width, calc(100% - 24px)); padding: 12px 20px; border: 1px solid rgb(255 255 255 / 0.85); border-radius: 999px; background: rgb(255 252 247 / 0.92); color: #70452f; font-size: 14px; font-weight: 500; line-height: 1.5; transform: scale(var(--design-status-inverse-scale, 1)); backdrop-filter: blur(12px); box-shadow: 0 6px 24px rgb(98 62 40 / 0.12), inset 0 1px 0 white; }
 .design-image-processing-pill.is-compact { flex-wrap: nowrap; padding: 5px; font-size: 12px; line-height: 1.25; white-space: nowrap; }
@@ -38,6 +39,13 @@
 .design-crop-handle.handle-s { left: 50%; top: 100%; cursor: ns-resize; }
 .design-crop-handle.handle-sw { left: 0; top: 100%; cursor: nesw-resize; }
 .design-crop-handle.handle-w { left: 0; top: 50%; cursor: ew-resize; }
+.design-pen-overlay { position: absolute; inset: 0; z-index: 3; overflow: visible; cursor: crosshair; touch-action: none; }
+.design-pen-hitarea { fill: transparent; pointer-events: all; }
+.design-pen-path { fill: rgb(255 122 22 / 0.14); stroke: #ff7a16; stroke-width: 2px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.design-pen-handle-line { stroke: rgb(255 255 255 / 0.9); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.design-pen-anchor { fill: white; stroke: #ff7a16; stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: move; }
+.design-pen-anchor.is-first { fill: #ff7a16; }
+.design-pen-handle { fill: #ff7a16; stroke: white; stroke-width: 1px; vector-effect: non-scaling-stroke; cursor: move; }
 .design-grid-overlay { position: absolute; inset: 0; overflow: hidden; background: rgb(0 0 0 / 0.12); }
 .design-grid-line { position: absolute; z-index: 1; padding: 0; border: 0; border-radius: 0; background: transparent; touch-action: none; }
 .design-grid-line::after { content: ''; position: absolute; background: #ff7a16; pointer-events: none; }
@@ -295,7 +303,7 @@
 }
 .design-browser-stage.is-letterbox,
 .design-browser-stage.is-letterbox > .workspace-browser-viewport {
-  background: #111;
+  background: #f4f4f5;
 }
 .design-browser-stage > .workspace-browser-viewport {
   flex: 1;
@@ -483,8 +491,8 @@
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: #171717;
-  color: white;
+  background: #f4f4f5;
+  color: #52525b;
 }
 .design-artifact-preview-page-card img {
   width: 100%;
@@ -518,6 +526,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.design-artifact-image-preview {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  place-items: center;
+  overflow: auto;
+  padding: 24px;
+  background: #f4f4f5;
+  color: #52525b;
+}
+.design-artifact-image-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
 }
 .design-artifact-preview-pages button.is-current {
   color: var(--foreground);
@@ -1693,20 +1717,70 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 36px;
   max-width: calc(100% - 32px);
-  padding: 8px 12px;
-  border: 1px solid color-mix(in oklab, var(--primary) 25%, var(--border));
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--background) 94%, transparent);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.1);
+  padding: 0 12px 0 6px;
+  border: 1px solid color-mix(in oklab, var(--border) 78%, transparent);
+  border-radius: 18px;
+  background: color-mix(in oklab, var(--background) 96%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 20px rgb(0 0 0 / 0.06);
   color: var(--foreground);
   font-size: 12px;
+  line-height: 1;
   transform: translateX(-50%);
   pointer-events: none;
   white-space: nowrap;
+  backdrop-filter: blur(16px);
 }
 
-.design-canvas-agent-running .design-image-processing-spinner { width: 14px; height: 14px; }
+.design-canvas-agent-running-mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+.design-canvas-agent-running-mark svg {
+  width: 13px;
+  height: 13px;
+  animation: design-image-spin 0.85s linear infinite;
+}
+
+.design-canvas-agent-running-mark circle {
+  fill: none;
+  stroke-width: 1.6;
+}
+
+.design-canvas-agent-running-mark .track {
+  stroke: color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+.design-canvas-agent-running-mark .arc {
+  stroke: var(--foreground);
+  stroke-linecap: round;
+  stroke-dasharray: 11 30;
+}
+
+.design-canvas-agent-running-label {
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+
+.design-canvas-agent-running-dot {
+  width: 3px;
+  height: 3px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--foreground) 28%, transparent);
+}
+
+.design-canvas-agent-running-hint {
+  color: var(--muted-foreground);
+  font-weight: 450;
+}
 
 .design-canvas-compose-hint {
   position: absolute;
@@ -1746,9 +1820,12 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   box-shadow: 0 3px 14px rgb(0 0 0 / 0.1);
 }
 .design-canvas-minimap svg { display: block; width: 100%; height: auto; cursor: grab; touch-action: none; user-select: none; }
+.design-canvas-minimap.is-node-target svg { cursor: pointer; }
 .design-canvas-minimap.is-dragging svg { cursor: grabbing; }
-.design-minimap-node { fill: color-mix(in oklab, var(--muted) 45%, var(--background)); stroke: color-mix(in oklab, var(--border) 65%, var(--background)); stroke-width: 1; }
-.design-minimap-viewport { fill: color-mix(in oklab, var(--background) 35%, transparent); stroke: color-mix(in oklab, var(--foreground) 35%, var(--background)); stroke-width: 1.2; }
+.design-minimap-node { fill: color-mix(in oklab, var(--foreground) 46%, var(--muted)); stroke: none; }
+.design-minimap-node.is-hover { fill: color-mix(in oklab, var(--foreground) 68%, var(--muted)); }
+.design-minimap-node.is-focused { fill: var(--primary); }
+.design-minimap-viewport { fill: color-mix(in oklab, var(--background) 28%, transparent); stroke: color-mix(in oklab, var(--foreground) 55%, var(--background)); stroke-width: 1.4; pointer-events: none; }
 .design-canvas-minimap.is-dragging .design-minimap-viewport { stroke: color-mix(in oklab, var(--foreground) 65%, var(--background)); }
 
 .design-canvas-body {
@@ -1933,16 +2010,16 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 }
 
 .design-canvas-node.is-node-editing {
-  outline: 2px solid #b86e46;
-  outline-offset: 4px;
-  box-shadow: 0 0 0 7px rgb(184 110 70 / 0.14), 0 12px 30px -20px rgb(98 62 40 / 0.35);
+  outline: var(--selection-outline-width, 1px) solid #b86e46;
+  outline-offset: 0;
+  box-shadow: 0 12px 30px -20px rgb(98 62 40 / 0.35);
 }
 
 .design-canvas-node.is-selected {
   border-color: transparent;
-  outline: 2px solid #b86e46;
-  outline-offset: 3px;
-  box-shadow: 0 0 0 6px rgb(184 110 70 / 0.1), 0 12px 30px -20px rgb(98 62 40 / 0.35);
+  outline: var(--selection-outline-width, 1px) solid #b86e46;
+  outline-offset: 0;
+  box-shadow: 0 12px 30px -20px rgb(98 62 40 / 0.35);
 }
 
 .design-canvas-layer-panel {
@@ -2219,6 +2296,57 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .html-element-editor-colors label { flex: 1; }
 .html-element-editor-colors input { padding: 2px; }
 .html-element-editor small { display: block; margin-top: 6px; color: var(--muted-foreground); }
+.design-background-composer {
+  position: absolute;
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 320px;
+  padding: 12px 12px 10px;
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  border-radius: 16px;
+  background: var(--background);
+  box-shadow: 0 10px 30px color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+  transform: translateX(-50%);
+}
+.design-background-composer textarea {
+  width: 100%;
+  min-height: 62px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+  resize: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.design-background-composer textarea::placeholder { color: var(--muted-foreground); white-space: pre-wrap; }
+.design-background-composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.design-background-composer-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.design-background-composer button[type='submit'] {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+}
+.design-background-composer button[type='submit'] svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.design-background-composer button[type='submit']:disabled { opacity: 0.4; }
 .design-canvas-editing-toolbar,
 .design-canvas-image-toolbar {
   position: absolute;
@@ -2349,28 +2477,27 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 
 .design-canvas-resize {
   position: absolute;
-  right: -7px;
-  bottom: -7px;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #b86e46;
+  right: var(--resize-handle-offset, -5px);
+  bottom: var(--resize-handle-offset, -5px);
+  width: var(--resize-handle-size, 10px);
+  height: var(--resize-handle-size, 10px);
+  padding: 0;
+  border: var(--control-border-width, 1px) solid #b86e46;
   border-radius: 50%;
   background: #fffaf5;
-  box-shadow: 0 2px 6px rgb(98 62 40 / 0.18);
   cursor: nwse-resize;
 }
 
 .design-canvas-rotate {
   position: absolute;
-  right: -34px;
+  right: var(--rotate-handle-offset, -26px);
   top: 50%;
-  width: 16px;
-  height: 16px;
+  width: var(--rotate-handle-size, 10px);
+  height: var(--rotate-handle-size, 10px);
   padding: 0;
-  border: 2px solid #b86e46;
+  border: var(--control-border-width, 1px) solid #b86e46;
   border-radius: 50%;
   background: #fffaf5;
-  box-shadow: 0 2px 6px rgb(98 62 40 / 0.18);
   cursor: grab;
   transform: translateY(-50%);
 }
@@ -2378,9 +2505,9 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-rotate::after {
   position: absolute;
   top: 50%;
-  right: 14px;
-  width: 17px;
-  height: 2px;
+  right: var(--rotate-connector-right, 9px);
+  width: var(--rotate-connector-width, 16px);
+  height: var(--selection-outline-width, 1px);
   background: #b86e46;
   content: '';
   transform: translateY(-50%);
@@ -2459,6 +2586,15 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   width: 54px;
 }
 
+.design-pen-toolbar-status {
+  display: inline-flex;
+  align-items: center;
+  min-width: max-content;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .design-canvas-image-toolbar-tip {
   display: inline-flex;
   align-items: center;
@@ -2499,6 +2635,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-erase-draft { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .design-canvas-erase-draft polyline { fill: none; stroke: rgb(255 122 22 / 0.5); stroke-linecap: round; stroke-linejoin: round; }
 .design-canvas-erase-draft circle { fill: rgb(255 122 22 / 0.5); }
+.design-canvas-erase-draft .design-canvas-erase-cursor { fill: rgb(255 122 22 / 0.12); stroke: rgb(255 122 22 / 0.9); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .design-canvas-image-toolbar .design-erase-size { height: 32px; padding: 0 7px; }
 .design-canvas-image-toolbar .design-erase-size input[type='range'] { width: 96px; }
 .design-canvas-crop-hint { position: absolute; bottom: 16px; left: 50%; padding: 6px 10px; transform: translateX(-50%); border-radius: 7px; color: var(--foreground); background: var(--background); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); font-size: 11px; pointer-events: none; }

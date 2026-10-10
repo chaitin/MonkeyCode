@@ -36,9 +36,9 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { id: 'flower', type: 'image', title: '花朵', source: 'assets/images/flower.png', x: 40, y: 30, width: 120, height: 100, zIndex: 1, opacity: 0.4, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 }, layerGroupId: 'group', layerKind: 'object' },
     { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
   ]
-  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = []
+  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], splits: any[] = []
   const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
-    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, media: async () => {}, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
+    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
@@ -63,8 +63,43 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const imageToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
-  assert.deepEqual([...imageToolbar.children].slice(0, 2).map(child => child.textContent), ['花朵', '完成'], '图片工具栏应从标题开始，且不提供浏览器预览')
-  assert.equal([...imageToolbar.querySelectorAll('button')].some(button => button.textContent === '预览'), false)
+  assert.deepEqual([...imageToolbar.children].slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始并提供浏览器预览')
+  assert.equal([...imageToolbar.querySelectorAll('button')].some(button => button.textContent === '预览'), true)
+  const removeBackground = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '消除背景') as HTMLButtonElement
+  assert.ok(removeBackground, '图片工具栏应显示带图标的消除背景入口')
+  assert.equal(container.querySelector('[aria-label="消除背景主体"]'), null, '只选中容器时不出现消除背景输入框')
+  await React.act(async () => removeBackground.click())
+  const subject = container.querySelector('[aria-label="消除背景主体"]') as HTMLTextAreaElement
+  assert.ok(subject, '点击消除背景后，容器下方才出现主体描述输入框')
+  assert.equal(subject.tagName, 'TEXTAREA', '提示应换行展示，不能使用单行输入框')
+  assert.match(subject.placeholder, /不填则自动识别/)
+  const composer = subject.closest('form') as HTMLElement
+  assert.equal(composer.style.left, '100px', '输入框应以容器水平中心为锚点')
+  assert.equal(composer.style.transform, 'translateX(-50%)', '输入框相对容器居中')
+  assert.deepEqual(splits, [], '点消除背景只打开输入框，不立刻开跑')
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+  await React.act(async () => { setter?.call(subject, '只要耳机'); subject.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  const start = container.querySelector('[aria-label="开始消除背景"]') as HTMLButtonElement
+  await React.act(async () => start.click())
+  assert.deepEqual(splits, [{ sessionId: 's', nodeId: 'flower', retry: false, action: 'remove_background', prompt: '只要耳机' }])
+
+  const splitLayers = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '图像分层') as HTMLButtonElement
+  await React.act(async () => splitLayers.click())
+  const layerRequirement = container.querySelector('[aria-label="图像分层要求"]') as HTMLTextAreaElement
+  assert.match(layerRequirement.placeholder, /描述希望分成几层.*如果不输入，模型将自主判断层数/)
+  await React.act(async () => { setter?.call(layerRequirement, '分成 3 层：背景、人物、文字'); layerRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="开始图像分层"]') as HTMLButtonElement).click())
+
+  const repair = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '修复') as HTMLButtonElement
+  await React.act(async () => repair.click())
+  const repairRequirement = container.querySelector('[aria-label="重点修复区域"]') as HTMLTextAreaElement
+  assert.match(repairRequirement.placeholder, /哪个部分/)
+  await React.act(async () => { setter?.call(repairRequirement, '重点修复人物面部'); repairRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="开始修复"]') as HTMLButtonElement).click())
+  assert.deepEqual(splits.slice(1), [
+    { sessionId: 's', nodeId: 'flower', retry: false, action: 'extract_layers', prompt: '分成 3 层：背景、人物、文字' },
+    { sessionId: 's', nodeId: 'flower', retry: false, action: 'repair', prompt: '重点修复人物面部' },
+  ])
   Object.defineProperty(imageToolbar, 'scrollWidth', { configurable: true, value: 500 })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const centeredToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
@@ -278,10 +313,13 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   assert.equal(prototypeToolbar.classList.contains('design-canvas-editing-toolbar'), true, '网页原型与 PPT 应共用工具栏样式')
   assert.deepEqual([...prototypeToolbar.children].slice(0, 3).map(child => child.textContent), ['详情页', '预览', '完成'], '网页原型工具栏顺序应为标题、预览、完成')
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', onPreview: () => {} })))
-  assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '预览'), false, '海报的 HTML 文字图层不应显示浏览器预览')
+  assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '预览'), true, '任意 HTML 容器都应显示浏览器预览')
   assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '图像分层'), true, '旧海报可从已保存的预览图生成分层副本')
+  state.documents.s = { nodes: [{ ...node, passThrough: true }], updatedAt: 2 }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', onPreview: () => {} })))
+  assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '图像分层'), false, '透明文字层即使有合成预览也不应显示图像分层')
   contentAvailable = false
-  state.documents.s.updatedAt = 2
+  state.documents.s.updatedAt = 3
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', agentRunning: true, onPreview: () => {} })))
   assert.equal(container.textContent?.includes('内容不可用'), false)
   assert.ok(container.querySelector('.design-canvas-node-state.is-loading'), '未就绪网页在 Agent 运行时持续显示动态占位')

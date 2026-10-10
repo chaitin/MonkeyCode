@@ -13,6 +13,7 @@ import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftW
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { designCall } from '@/services/design'
 import { designFromPayload } from '@/entities/design-canvas/design-state'
+import { publishGeneratedMedia } from './media-preview'
 import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 // 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
@@ -204,6 +205,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       return
     }
     patchView(sessionId, (v) => applyUpdate(v, notification, defaultIds))
+    publishGeneratedMedia(sessionId, update)
     const summary = summaryFromUpdate(notification)
     if (summary) patchSummary(sessionId, summary)
     if (notification.update.sessionUpdate === 'user_message_chunk' && typeof _meta?.queueMessageId === 'string' && typeof _meta.messageId === 'string' && revealQueued.delete(sessionId + ':' + _meta.queueMessageId) && !isSteer(_meta.messageOrigin)) get().revealMessage(sessionId, _meta.messageId, null)
@@ -571,9 +573,9 @@ export const useSessions = create<SessionsState>((set, get) => {
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) throw new Error('Account changed')
-      // 设计会话：选择点名交给设计能力，它在会话建好前准备画布和任务说明
+      // 设计会话使用完整设计 profile；普通任务只点名媒体 profile，使生图可用但不加载画布和设计专家
       const { design: selection, ...rest } = options
-      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, ...(selection ? { capabilities: { design: { ...selection } } } : {}) } })
+      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, capabilities: { design: selection ? { ...selection } : { profile: 'media' } } } })
       if (!connection.current(current)) throw new Error('Account changed')
       const id = r.sessionId
       const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; capabilities?: Record<string, Record<string, unknown>> }

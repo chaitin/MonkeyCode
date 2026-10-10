@@ -7,24 +7,25 @@ const MAX_PIXELS = 20_000_000
 const unit = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
 
 type EraseStroke = { points: CanvasPoint[]; radius: number }
+type EraseSelection = { strokes: EraseStroke[] }
 
-function validateStroke(stroke: EraseStroke): void {
-  if (!Array.isArray(stroke.points) || stroke.points.length < 1 || stroke.points.length > 512 || stroke.points.some(point => !point || !unit(point.x) || !unit(point.y))) throw new CanvasError('invalid_canvas_erase_stroke')
-  if (!Number.isFinite(stroke.radius) || stroke.radius <= 0 || stroke.radius > 0.5) throw new CanvasError('invalid_canvas_erase_radius')
+function validateSelection(selection: EraseSelection): void {
+  const pointCount = Array.isArray(selection.strokes) ? selection.strokes.reduce((total, stroke) => total + (Array.isArray(stroke?.points) ? stroke.points.length : 0), 0) : 0
+  if (!Array.isArray(selection.strokes) || selection.strokes.length < 1 || selection.strokes.length > 512 || pointCount > 512 || selection.strokes.some(stroke => !stroke || !Array.isArray(stroke.points) || stroke.points.length < 1 || stroke.points.some(point => !point || !unit(point.x) || !unit(point.y)))) throw new CanvasError('invalid_canvas_erase_stroke')
+  if (selection.strokes.some(stroke => !Number.isFinite(stroke.radius) || stroke.radius <= 0 || stroke.radius > 0.5)) throw new CanvasError('invalid_canvas_erase_radius')
 }
 
-function strokeShape(width: number, height: number, stroke: EraseStroke, scale = 1): string {
-  const radius = stroke.radius * Math.min(width, height) * scale
-  const points = stroke.points.map(point => ({ x: point.x * width, y: point.y * height }))
-  return points.length === 1
-    ? `<circle cx="${points[0]!.x}" cy="${points[0]!.y}" r="${radius}" fill="white"/>`
-    : `<polyline points="${points.map(point => `${point.x},${point.y}`).join(' ')}" fill="none" stroke="white" stroke-width="${radius * 2}" stroke-linecap="round" stroke-linejoin="round"/>`
+function strokeShape(width: number, height: number, points: CanvasPoint[], radius: number): string {
+  const scaled = points.map(point => ({ x: point.x * width, y: point.y * height }))
+  return scaled.length === 1
+    ? `<circle cx="${scaled[0]!.x}" cy="${scaled[0]!.y}" r="${radius}" fill="white"/>`
+    : `<polyline points="${scaled.map(point => `${point.x},${point.y}`).join(' ')}" fill="none" stroke="white" stroke-width="${radius * 2}" stroke-linecap="round" stroke-linejoin="round"/>`
 }
 
-function strokeSvg(width: number, height: number, stroke: EraseStroke, options: { scale?: number; background?: string; color?: string } = {}): Buffer {
+function strokeSvg(width: number, height: number, selection: EraseSelection, options: { scale?: number; background?: string; color?: string } = {}): Buffer {
   const background = options.background ? `<rect width="100%" height="100%" fill="${options.background}"/>` : ''
-  const shape = strokeShape(width, height, stroke, options.scale).replaceAll('white', options.color ?? 'white')
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${background}${shape}</svg>`)
+  const shapes = selection.strokes.map(stroke => strokeShape(width, height, stroke.points, stroke.radius * Math.min(width, height) * (options.scale ?? 1))).join('').replaceAll('white', options.color ?? 'white')
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${background}${shapes}</svg>`)
 }
 
 async function normalizedImage(data: Buffer): Promise<{ data: Buffer; width: number; height: number }> {
@@ -34,14 +35,15 @@ async function normalizedImage(data: Buffer): Promise<{ data: Buffer; width: num
 }
 
 /** Creates a visibly marked edit reference and a slightly expanded mask for object shadows and natural seams. */
-export async function prepareEraseEdit(source: MediaSource, stroke: EraseStroke): Promise<{ source: MediaSource; marked: MediaSource; mask: Buffer; width: number; height: number }> {
-  validateStroke(stroke)
+export async function prepareEraseEdit(source: MediaSource, selection: EraseSelection): Promise<{ source: MediaSource; marked: MediaSource; mask: Buffer; width: number; height: number }> {
+  validateSelection(selection)
   const normalized = await normalizedImage(source.data)
   const flattened = await sharp(normalized.data).flatten({ background: '#00ff00' }).png().toBuffer()
-  const marker = strokeSvg(normalized.width, normalized.height, stroke, { color: '#ff00ff' })
+  const marker = strokeSvg(normalized.width, normalized.height, selection, { color: '#ff00ff' })
   const marked = await sharp(flattened).composite([{ input: marker, blend: 'over' }]).png().toBuffer()
-  const blur = Math.max(0.5, Math.min(4, stroke.radius * Math.min(normalized.width, normalized.height) * 0.08))
-  const mask = await sharp(strokeSvg(normalized.width, normalized.height, stroke, { scale: 1.35, background: 'black' }))
+  const maxRadius = Math.max(...selection.strokes.map(stroke => stroke.radius))
+  const blur = Math.max(0.5, Math.min(4, maxRadius * Math.min(normalized.width, normalized.height) * 0.08))
+  const mask = await sharp(strokeSvg(normalized.width, normalized.height, selection, { scale: 1.35, background: 'black' }))
     .greyscale()
     .blur(blur)
     .raw()

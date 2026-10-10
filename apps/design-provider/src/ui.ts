@@ -6,6 +6,7 @@ import { DESIGN_CANVAS_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_TOOLS, type Canv
 import type { DesignCanvasService } from './canvas/service.ts'
 import { errorReason } from './canvas/tools.ts'
 import { loadDesignCatalog, loadDesignCatalogDetail, type McpServerSummary } from './catalog/catalog.ts'
+import { runBackgroundAgent } from './background.ts'
 import { runLayerAgent, type RuntimeRequest } from './layers.ts'
 import type { MediaService } from './media/media-service.ts'
 import type { DesignSessions } from './sessions.ts'
@@ -16,6 +17,9 @@ import { designState, persistDesignStyleDecision, persistDesignSystemSelection, 
 
 const session = { sessionId: { type: 'string' } }
 const object = (properties: Record<string, object>, required: string[]): Tool['inputSchema'] => ({ type: 'object', properties, required })
+const pointSchema = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] }
+const strokeSchema = { type: 'object', properties: { points: { type: 'array', items: pointSchema }, radius: { type: 'number' } }, required: ['points', 'radius'] }
+const bezierAnchorSchema = { type: 'object', properties: { point: pointSchema, handleIn: pointSchema, handleOut: pointSchema }, required: ['point'] }
 export const UI_TOOLS: Tool[] = [
   { name: 'design_catalog', description: '模板、视觉风格与设计系统目录', inputSchema: object({ designType: { type: 'string' }, query: { type: 'string' }, mode: { type: 'string' }, category: { type: 'string' }, resource: { type: 'string' }, context: { type: 'string' } }, []) },
   { name: 'design_catalog_detail', description: '模板详情（完整提示词）', inputSchema: object({ id: { type: 'string' } }, ['id']) },
@@ -31,7 +35,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_create_html', description: '在用户指定的位置创建可编辑的 HTML 容器', inputSchema: object({ ...session, x: { type: 'number' }, y: { type: 'number' } }, ['sessionId', 'x', 'y']) },
   { name: 'canvas_update_html', description: '保存 HTML 容器内组件的属性修改', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' } }, ['sessionId', 'nodeId', 'content']) },
   { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
-  { name: 'canvas_media', description: '对画布图片执行抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'grid_slice', 'erase'] } }, ['sessionId', 'nodeId', 'action']) },
+  { name: 'canvas_media', description: '对画布图片执行消除背景、钢笔抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告。消除背景的 prompt 是可选的主体描述，留空则自动判断', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'pen_cutout', 'grid_slice', 'erase'] }, path: { type: 'array', items: bezierAnchorSchema }, points: { type: 'array', items: pointSchema }, strokes: { type: 'array', items: strokeSchema }, radius: { type: 'number' }, replaceNodeId: { type: 'string' }, prompt: { type: 'string' } }, ['sessionId', 'nodeId', 'action']) },
   { name: 'canvas_prepare_pptx', description: '准备已提交的演示文稿页面，返回桌面端可读取的工作区相对清单路径', inputSchema: object(session, ['sessionId']) },
 ]
 if (UI_TOOLS.some((tool, index) => tool.name !== DESIGN_UI_TOOLS[index])) throw new Error('design UI tools out of sync with the protocol list')
@@ -61,8 +65,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
   async function mediaAction(args: Record<string, unknown>, context: ToolContext) {
     const params = args as unknown as CanvasMediaRequest
     const sessionId = text(params.sessionId, 'invalid_session_id'), nodeId = text(params.nodeId, 'invalid_canvas_node_id')
-    if (params.action === 'crop') {
-      const result = await canvas.cropImage(sessionId, nodeId, { crop: params.crop, mask: params.mask })
+    if (params.action === 'crop' || params.action === 'pen_cutout') {
+      const result = await canvas.cropImage(sessionId, nodeId, params.action === 'pen_cutout' ? { path: params.path } : { crop: params.crop, mask: params.mask })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     }
@@ -73,8 +77,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     }
     if (params.action === 'erase') {
       const target = await canvas.imageTarget(sessionId, nodeId, true)
-      const generated = await media.eraseRegion(sessionId, { source_path: target.sourcePath, points: params.points ?? [], radius: params.radius ?? 0 })
-      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, title: `${target.node.title ?? '图片'} · 智能消除`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      const generated = await media.eraseRegion(sessionId, { source_path: target.sourcePath, strokes: params.strokes ?? (params.points ? [{ points: params.points, radius: params.radius ?? 0 }] : []) })
+      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · 智能消除`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
       changed(sessionId, created)
       return { document: created.document, nodeIds: [created.node.id] }
     }
@@ -84,7 +88,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const progress = (value: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
       if (!params.layers) {
         // 没给图层清单：让 Agent 看图规划，它自己调分层与写回画布
-        await runLayerAgent({ request: options.request, sessions, context: await sessions.context(sessionId), target: { sourcePath: target.sourcePath, replaceNodeId: nodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height }, progress })
+        await runLayerAgent({ request: options.request, sessions, context: await sessions.context(sessionId), target: { sourcePath: target.sourcePath, replaceNodeId: nodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height, ...(params.prompt?.trim() ? { prompt: params.prompt.trim() } : {}) }, progress })
         const completed = await canvas.get(sessionId)
         const layerNodes = completed.document.nodes.filter(node => node.type === 'image' && node.layerGroupId === nodeId)
         if (!layerNodes.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
@@ -94,20 +98,30 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const layers = extracted.layers.flatMap(layer => 'source_path' in layer && typeof layer.source_path === 'string' ? [{ sourcePath: layer.source_path, title: layer.name, kind: layer.kind }] : [])
       if (!layers.length) throw RequestError.invalidParams({ reason: 'media_layer_extraction_failed' })
       progress({ stage: 'compositing' })
-      const created = await canvas.createLayerGroup(sessionId, { layers, replaceNodeId: params.replaceNodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      const created = await canvas.createLayerGroup(sessionId, { layers, replaceNodeId: params.replaceNodeId, replaceOccupied: true, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
       changed(sessionId, created)
       return { document: created.document, nodeIds: created.nodes.map(node => node.id) }
     }
+    if (params.action === 'remove_background') {
+      // 图像接口不能保证透明输出：先让 Agent 看图，必要时用模型把主体放到纯白背景，再由它写代码去白转透明
+      const outputPath = `.monkeyai/media/generated/background-${nodeId}.png`
+      const subject = params.prompt?.trim()
+      const progress = (value: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
+      await runBackgroundAgent({ request: options.request, sessions, context: await sessions.context(sessionId), progress, target: { sourcePath: target.sourcePath, outputPath, ...(subject ? { subject } : {}) } })
+      await media.verifyTransparentBackground(sessionId, outputPath)
+      // Agent 只产出文件，写回由这里原位替换目标容器：再新建节点会留下一个没用的副本
+      const created = await canvas.createImage(sessionId, { sourcePath: outputPath, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · 消除背景`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      changed(sessionId, created)
+      return { document: created.document, nodeIds: [created.node.id] }
+    }
     const prompt = params.prompt ? { prompt: params.prompt } : {}
-    const generated = params.action === 'remove_background'
-      ? await media.removeBackground(sessionId, { source_path: target.sourcePath, ...prompt })
-      : params.action === 'repair'
-        ? await media.repair(sessionId, { source_path: target.sourcePath, ...prompt })
-        : params.action === 'upscale'
-          ? await media.upscale(sessionId, { source_path: target.sourcePath, scale: 2, ...prompt })
-          : (() => { throw RequestError.invalidParams({ reason: 'invalid_action' }) })()
-    const actionTitle = params.action === 'remove_background' ? '抠图' : params.action === 'repair' ? '修复' : '高清'
-    const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId, title: `${target.node.title ?? '图片'} · ${actionTitle}`, x: target.node.x + 24, y: target.node.y + 24, width: target.node.width, height: target.node.height })
+    const generated = params.action === 'repair'
+      ? await media.repair(sessionId, { source_path: target.sourcePath, ...prompt })
+      : params.action === 'upscale'
+        ? await media.upscale(sessionId, { source_path: target.sourcePath, scale: 2, ...prompt })
+        : (() => { throw RequestError.invalidParams({ reason: 'invalid_action' }) })()
+    const actionTitle = params.action === 'repair' ? '修复' : '高清'
+    const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · ${actionTitle}`, x: target.node.x + 24, y: target.node.y + 24, width: target.node.width, height: target.node.height })
     changed(sessionId, created)
     return { document: created.document, nodeIds: [created.node.id] }
   }
@@ -120,7 +134,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       const context = await sessions.context(sessionId)
       const current = designState(context)
-      if (current.designType !== 'prototype' && current.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'not_a_prototype_session' })
+      if (current.designType !== undefined && current.designType !== 'prototype' && current.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'not_a_prototype_session' })
       if (args.decision !== 'selected' && args.decision !== 'skipped') throw RequestError.invalidParams({ reason: 'invalid_decision' })
       if (args.decision === 'selected' && (args.styleRef === undefined || args.styleRef === null)) throw RequestError.invalidParams({ reason: 'style_ref_required' })
       const styleRef = args.decision === 'selected' ? resourceRef(args.styleRef, 'style') : null
@@ -171,7 +185,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const x = Number(args.x), y = Number(args.y)
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw RequestError.invalidParams({ reason: 'invalid_canvas_html_position' })
       const result = await canvas.createHtml(sessionId, {
-        title: 'HTML 容器', x, y, freeform: true, draft: false, userInitiated: true,
+        title: 'HTML 容器', x, y, freeform: true, empty: true, draft: false, userInitiated: true,
         content: '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:transparent}</style></head><body><!-- monkeyai-empty-container --></body></html>',
       })
       changed(sessionId, result)
@@ -183,17 +197,22 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       changed(sessionId, result)
       return { document: result.document }
     },
-    canvas_html_image_media: async args => {
+    canvas_html_image_media: async (args, context) => {
       const sessionId = text(args.sessionId, 'invalid_session_id'), nodeId = text(args.nodeId, 'invalid_canvas_node_id')
-      const sourcePath = await canvas.htmlImageTarget(sessionId, nodeId, text(args.assetPath, 'invalid_asset_path'))
-      const generated = args.action === 'remove_background'
-        ? await media.removeBackground(sessionId, { source_path: sourcePath })
-        : args.action === 'repair'
-          ? await media.repair(sessionId, { source_path: sourcePath })
-          : args.action === 'upscale'
-            ? await media.upscale(sessionId, { source_path: sourcePath, scale: 2 })
-            : (() => { throw RequestError.invalidParams({ reason: 'invalid_action' }) })()
-      const result = await canvas.replaceHtmlImage(sessionId, nodeId, args.assetPath as string, generated.source_path)
+      const assetPath = text(args.assetPath, 'invalid_asset_path')
+      const sourcePath = await canvas.htmlImageTarget(sessionId, nodeId, assetPath)
+      let generatedSource: string
+      if (args.action === 'remove_background') {
+        const outputPath = `.monkeyai/media/generated/background-${nodeId}.png`
+        await runBackgroundAgent({ request: options.request, sessions, context: await sessions.context(sessionId), progress: () => {}, target: { sourcePath, outputPath } })
+        await media.verifyTransparentBackground(sessionId, outputPath)
+        generatedSource = outputPath
+      } else if (args.action === 'repair') {
+        generatedSource = (await media.repair(sessionId, { source_path: sourcePath })).source_path
+      } else if (args.action === 'upscale') {
+        generatedSource = (await media.upscale(sessionId, { source_path: sourcePath, scale: 2 })).source_path
+      } else throw RequestError.invalidParams({ reason: 'invalid_action' })
+      const result = await canvas.replaceHtmlImage(sessionId, nodeId, assetPath, generatedSource)
       changed(sessionId, result)
       return { document: result.document }
     },

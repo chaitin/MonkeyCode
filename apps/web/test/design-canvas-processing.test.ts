@@ -121,6 +121,33 @@ test('upscale creates and processes an independent image copy', async () => {
   assert.deepEqual(useDesignCanvas.getState().splitting.session, {})
 })
 
+test('pen cutout selects the newly created draggable image', async () => {
+  const requests: Array<{ method: string; params: any }> = []
+  const source = { id: 'source', type: 'image', title: '图标', source: 'source.png', x: 10, y: 20, width: 200, height: 100, zIndex: 2 }
+  const cutout = { ...source, id: 'cutout', title: '图标 · 钢笔抠图', source: 'cutout.png', x: 242, width: 120, height: 80, zIndex: 3 }
+  const agent = { request: async (method: string, params: any) => {
+    requests.push({ method, params })
+    if (params.action === 'pen_cutout') return { document: { id: 'canvas', nodes: [source, cutout], updatedAt: 2 }, nodeIds: ['cutout'] }
+    return { selection: { nodeIds: params.nodeIds ?? [], focusedNodeId: params.focusedNodeId } }
+  } }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent }, '@/services/design': designVia(async () => agent),
+    '@/services/host': { host: {} }, '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.getState().reset()
+  useDesignCanvas.setState({ documents: { session: { id: 'canvas', nodes: [source], updatedAt: 1 } }, selected: { session: { nodeIds: ['source'], focusedNodeId: 'source' } } })
+
+  await useDesignCanvas.getState().media('session', { nodeId: 'source', action: 'pen_cutout', path: [
+    { point: { x: 0.1, y: 0.1 } }, { point: { x: 0.9, y: 0.1 } }, { point: { x: 0.5, y: 0.9 } },
+  ] })
+
+  assert.deepEqual(useDesignCanvas.getState().selected.session, { nodeIds: ['cutout'], focusedNodeId: 'cutout' })
+  assert.deepEqual(useDesignCanvas.getState().documents.session.nodes.map((node: any) => node.id), ['source', 'cutout'])
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[1].locked, undefined, '新图应保持可拖动和缩放')
+  assert.equal(requests.find(request => request.params.action === 'pen_cutout')!.params.nodeId, 'source')
+})
+
 test('legacy HTML posters extract layers from their saved preview', async () => {
   const requests: Array<{ method: string; params: any }> = []
   let document: any = {
@@ -272,9 +299,9 @@ test('erase creates and processes an independent image copy', async () => {
   const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
   useDesignCanvas.getState().reset()
   useDesignCanvas.setState({ documents: { session: document } })
-  const points = [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }]
+  const strokes = [{ points: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }], radius: 0.1 }, { points: [{ x: 0.5, y: 0.2 }], radius: 0.05 }]
 
-  await useDesignCanvas.getState().erase('session', 'source', points, 0.1)
+  await useDesignCanvas.getState().erase('session', 'source', strokes)
 
   const create = requests.find(request => request.params.operation?.type === 'node.create')!
   const copy = create.params.operation.node
@@ -284,8 +311,8 @@ test('erase creates and processes an independent image copy', async () => {
   assert.notEqual(copy.id, 'source')
   assert.equal(erase.params.nodeId, 'source')
   assert.equal(erase.params.replaceNodeId, copy.id)
-  assert.deepEqual(erase.params.points, points)
-  assert.equal(erase.params.radius, 0.1)
+  assert.deepEqual(erase.params.strokes, strokes)
+  assert.equal(erase.params.radius, undefined)
   assert.deepEqual(useDesignCanvas.getState().documents.session.nodes.map((node: any) => node.id), ['source', copy.id])
   assert.equal(useDesignCanvas.getState().documents.session.nodes[0].source, 'source.png')
   assert.equal(useDesignCanvas.getState().documents.session.nodes[1].source, 'erased.png')

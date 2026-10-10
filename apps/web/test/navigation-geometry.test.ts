@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bounds, fitSessionView, fitView, iframeViewportPoint, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
+import { bounds, fitSessionView, fitView, hitMinimapNode, iframeViewportPoint, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
 
 test('navigation bounds include negative coordinates and rotated images', () => {
   const rect = nodeBounds({ id: 'one', type: 'image', source: 'assets/images/a.png', x: 0, y: 0, width: 200, height: 100, zIndex: 0, rotation: 90 })
@@ -54,4 +54,16 @@ test('scaled slide clicks map into iframe layout coordinates, not the visual off
   assert.equal(Math.round(lower.x), 571)
   assert.equal(Math.round(lower.y), 857)
   assert.ok(lower.y > 300, 'a click low on a scaled-down slide must not resolve to the upper layout band')
+})
+
+test('minimap clicks hit the topmost container and tolerate a near miss', () => {
+  const nodes = [
+    { id: 'back', zIndex: 1, rect: { x: 0, y: 0, width: 200, height: 120 } },
+    { id: 'front', zIndex: 4, rect: { x: 40, y: 20, width: 80, height: 50 } },
+    { id: 'later', zIndex: 1, rect: { x: 300, y: 0, width: 40, height: 40 } },
+  ]
+  assert.equal(hitMinimapNode(nodes, { x: 50, y: 30 }), 'front')
+  assert.equal(hitMinimapNode(nodes, { x: 10, y: 10 }), 'back')
+  assert.equal(hitMinimapNode(nodes, { x: 348, y: 8 }, 12), 'later')
+  assert.equal(hitMinimapNode(nodes, { x: 348, y: 8 }), undefined)
 })

@@ -22,7 +22,7 @@
 - `layer-plan.ts`：实现 layer-plan 的模块边界；入口 EngineModelConfig、LayerSpec、parseLayers、identifyLayers。
 - `media-service.ts`：实现 media-service 的模块边界；入口 LayerProgress、MediaService。
 - `tools.test.ts`：验证 tools 的行为。
-- `tools.ts`：引擎用的媒体工具（MCP 服务 monkeyai-media）：生图、编辑、抠图、分层、超分、矢量化。会话由请求头 X-MonkeyAI-Session-ID 给出。
+- `tools.ts`：引擎用的媒体工具（MCP 服务 monkeyai-media）：生图、编辑、白底隔离、分层、超分、矢量化。会话由请求头 X-MonkeyAI-Session-ID 给出。
 - `types.ts`：媒体服务与后端适配器的共享契约；媒体模型、请求、产物和依赖类型。
 - `vectorize.ts`：实现 vectorize 的模块边界；入口 VectorizeMode、VectorizeDetail、vectorizeImage。
 

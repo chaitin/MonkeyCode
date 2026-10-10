@@ -95,6 +95,10 @@ test('prototype styles are searchable without template or remote catalog request
   assert.equal(all.styles?.length, 96)
   assert.deepEqual([...new Set(all.styles?.map(style => style.context))].sort(), ['deck', 'document', 'image', 'prototype', 'video'])
   assert.ok(all.styles?.every(style => style.previewUrl === `/design-styles/${style.ref.id}.webp`))
+  const detail = await loadDesignCatalogDetail('prototype-aurora-dark', async () => { throw new Error('bundled style detail must stay local') })
+  assert.equal(detail.ref.kind, 'style')
+  assert.equal(detail.ref.id, 'prototype-aurora-dark')
+  assert.equal(detail.name, 'Aurora dark')
 })
 
 test('design systems search the bundled OpenDesign directory without template requests', async () => {
@@ -238,7 +242,7 @@ test('design session MCP exposes the same catalog search and full detail as the 
   assert.ok(CANVAS_TOOLS.some(tool => tool.name === 'design_catalog_detail'))
   const call = async (name: string, args: Record<string, unknown>) => {
     const result = await callTool('design-session', name, args)
-    return { result: { structuredContent: result.structured as { templates?: Array<{ ref: { id: string } }>; template?: { examplePrompt?: string } } | undefined, isError: result.isError } }
+    return { result: { structuredContent: result.structured as { templates?: Array<{ ref: { id: string } }>; template?: { ref?: { id: string; kind: string }; examplePrompt?: string } } | undefined, isError: result.isError } }
   }
   const listing = await call('design_catalog_search', { query: 'logo' })
   assert.equal(listing.result.structuredContent?.templates?.[0]?.ref.id, 'logo-mark')
@@ -247,6 +251,11 @@ test('design session MCP exposes the same catalog search and full detail as the 
   assert.equal(requests.length, 2)
   assert.match(requests[0]!, /mode=image&q=logo/)
   assert.match(requests[1]!, /\/templates\/logo-mark$/)
+  const styleDetail = await call('design_catalog_detail', { id: 'prototype-aurora-dark' })
+  assert.notEqual(styleDetail.result.isError, true)
+  assert.equal(styleDetail.result.structuredContent?.template?.ref?.kind, 'style')
+  assert.equal(styleDetail.result.structuredContent?.template?.ref?.id, 'prototype-aurora-dark')
+  assert.equal(requests.length, 2, 'bundled style detail must not hit the template endpoint')
   const styleVersion = await call('design_catalog_detail', { id: 'catalog-f1eaa1c44505' })
   assert.equal(styleVersion.result.isError, true)
   assert.equal(requests.length, 2)

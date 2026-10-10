@@ -19,6 +19,28 @@ test('cutout finds a varying chroma background when the border is obstructed', a
   assert.equal(await alphaAt(result.data, width, 10, 10), 255)
 })
 
+test('model cutout ignores malformed native alpha and rebuilds it from chroma', async () => {
+  const width = 12, height = 12, generated = Buffer.alloc(width * height * 4)
+  for (let pixel = 0; pixel < width * height; pixel++) generated.set([0, 255, 0, pixel % 2 ? 64 : 0], pixel * 4)
+  for (let y = 3; y < 9; y++) for (let x = 4; x < 8; x++) generated.set([220, 40, 30, y % 2 ? 64 : 0], (y * width + x) * 4)
+  const isolated = await sharp(generated, { raw: { width, height, channels: 4 } }).png().toBuffer()
+  const source = { data: await sharp({ create: { width, height, channels: 3, background: '#8090a0' } }).png().toBuffer(), mimeType: 'image/png' }
+  const result = await chromaKeyToAlpha({ data: isolated, mimeType: 'image/png' }, source, [0, 255, 0], { trustNativeAlpha: 'validated' })
+  assert.equal(await alphaAt(result.data, width, 1, 1), 0, 'chroma background becomes transparent')
+  assert.equal(await alphaAt(result.data, width, 5, 4), 255, 'striped native alpha cannot make the subject translucent')
+  assert.equal(await alphaAt(result.data, width, 5, 5), 255, 'adjacent subject rows remain equally opaque')
+})
+
+test('grayscale output cannot be mistaken for an observed chroma key', async () => {
+  const width = 20, height = 20, pixels = Buffer.alloc(width * height * 3)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const gray = 70 + Math.round(150 * (x + y) / (width + height - 2))
+    pixels.set([gray, gray, gray], (y * width + x) * 3)
+  }
+  const png = await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  await assert.rejects(chromaKeyToAlpha({ data: png, mimeType: 'image/png' }, undefined, [0, 255, 0]), /media_cutout_chroma_missing/)
+})
+
 test('dynamic key selection is scoped to each layer bounds', async () => {
   const width = 20, height = 10, pixels = Buffer.alloc(width * height * 3)
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) pixels.set(x < width / 2 ? [20, 180, 30] : [210, 20, 200], (y * width + x) * 3)

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { styleCardVisible, styleQuestionOf } from '../src/features/sessions/style-card.ts'
+import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '../src/features/sessions/style-card.ts'
 import type { SessionView } from '../src/features/sessions/types.ts'
 
 // 设计会话的风格卡片替代引擎的"选风格"提问：提问在就一定要显示出来；别的情况按手头的设计状态决定。
@@ -12,11 +12,12 @@ const view = (patch: Partial<SessionView> = {}): SessionView => ({
   question: null,
   ...patch,
 } as unknown as SessionView)
-const idle = { submitting: false, styleChosen: false, styleSkipped: false, hasHtmlNodes: false, assistantRequestedStyle: false }
+const idle = { submitting: false, styleChosen: false, styleSkipped: false, hasHtmlNodes: false, assistantRequestedStyle: false, styleGateWaiting: false }
 
 test('a style question from the engine always shows the card, even while the design state is still being fetched', () => {
   const asked = view({ question: question('请选择视觉风格'), designPending: true })
   assert.equal(styleQuestionOf(asked)?.question, '请选择视觉风格')
+  assert.equal(styleQuestionOf(view({ question: question('Please select a visual style') }))?.question, 'Please select a visual style')
   assert.equal(styleCardVisible(asked, idle), true)
   assert.equal(styleCardVisible(view({ question: question('请选择视觉风格') }), idle), true)
   // 提问挂着时会话就是 running
@@ -27,6 +28,9 @@ test('a style question from the engine always shows the card, even while the des
 })
 
 test('without a question the card follows the assistant text and waits for the design state', () => {
+  assert.equal(assistantRequestsStyle('请先选一种视觉风格'), true)
+  assert.equal(assistantRequestsStyle('Please choose a design style'), true)
+  assert.equal(assistantRequestsStyle('请选择文案风格'), false)
   assert.equal(styleCardVisible(view(), { ...idle, assistantRequestedStyle: true }), true)
   // 模型让用户选风格却没结束本轮（在轮询设计文件）：卡片照样要出，否则两边互相等
   assert.equal(styleCardVisible(view({ status: 'running' }), { ...idle, assistantRequestedStyle: true }), true)
@@ -34,9 +38,17 @@ test('without a question the card follows the assistant text and waits for the d
   assert.equal(styleCardVisible(view(), idle), false)
 })
 
-test('a decided, submitting or already-built session hides the card while recoverable failures keep it', () => {
+test('a waiting style tool overrides stale local and queue state', () => {
+  const stale = view({ designPending: true, design: { ...view().design!, styleDecision: 'selected' } })
+  assert.equal(styleCardVisible(stale, { ...idle, styleChosen: true, styleSkipped: true, hasHtmlNodes: true, styleGateWaiting: true }), true)
+  assert.equal(styleCardVisible(stale, { ...idle, submitting: true, styleGateWaiting: true }), true, 'the accepted turn may retain its queue id while the tool is already waiting')
+  assert.equal(styleCardVisible(view({ design: undefined, designPending: true }), { ...idle, styleGateWaiting: true }), true, 'runtime gate must remain visible before design state synchronization')
+})
+
+test('a decided or already-built session hides the card while recoverable requests keep it', () => {
   const asked = view({ question: question('选个设计风格') })
-  assert.equal(styleCardVisible(asked, { ...idle, submitting: true }), false)
+  assert.equal(styleCardVisible(asked, { ...idle, submitting: true }), true, 'a runtime question outranks a lagging queue acknowledgement')
+  assert.equal(styleCardVisible(view(), { ...idle, submitting: true, assistantRequestedStyle: true }), false, 'assistant prose alone still waits for submission acknowledgement')
   assert.equal(styleCardVisible({ ...asked, status: 'error' } as SessionView, idle), true)
   assert.equal(styleCardVisible(asked, { ...idle, styleChosen: true }), false)
   assert.equal(styleCardVisible(asked, { ...idle, styleSkipped: true }), false)

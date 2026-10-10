@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
-import type { HtmlCanvasNode } from '@monkeyai/protocol'
+import type { CanvasNode } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import { onDesignNotification } from '@/services/design'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
@@ -16,7 +16,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   sessionId: string
   scope: WorkspaceScope
   navigation: { id: number; url: string } | null
-  preview?: { designPath: string; nodes: HtmlCanvasNode[]; focusedNodeId?: string; revision?: number; deck: boolean }
+  preview?: { designPath: string; nodes: CanvasNode[]; focusedNodeId?: string; revision?: number; deck: boolean }
   chatCollapsed?: boolean
   onExpandChat?(): void
   children: ReactNode

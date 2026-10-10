@@ -10,6 +10,20 @@ export function nodeBounds(node: CanvasNode): Rect {
   return { x: node.x + (node.width - width) / 2, y: node.y + (node.height - height) / 2, width, height }
 }
 
+/** Topmost container under a minimap click. Exact hits win; slop only covers a near miss. */
+export function hitMinimapNode(nodes: { id: string; zIndex: number; rect: Rect }[], point: Point, slop = 0): string | undefined {
+  const pick = (pad: number) => {
+    let hit: { id: string; zIndex: number; index: number } | undefined
+    nodes.forEach((node, index) => {
+      const { rect } = node
+      if (point.x < rect.x - pad || point.y < rect.y - pad || point.x > rect.x + rect.width + pad || point.y > rect.y + rect.height + pad) return
+      if (!hit || node.zIndex > hit.zIndex || (node.zIndex === hit.zIndex && index > hit.index)) hit = { id: node.id, zIndex: node.zIndex, index }
+    })
+    return hit?.id
+  }
+  return pick(0) ?? (slop > 0 ? pick(slop) : undefined)
+}
+
 export function bounds(rects: Rect[]): Rect {
   if (!rects.length) return { x: 0, y: 0, width: 0, height: 0 }
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity

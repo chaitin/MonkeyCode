@@ -51,15 +51,18 @@ test('image edits and batch operations stay validated and atomic', () => {
   assert.deepEqual(created.nodes[0], image())
 })
 
-test('HTML nodes preserve validated pass-through interaction and content dimensions', () => {
-  const created = applyCanvasOperation(document(), { type: 'node.create', node: html({ passThrough: true, contentWidth: 1080, contentHeight: 1440 }) })
+test('HTML nodes preserve validated empty state, pass-through interaction and content dimensions', () => {
+  const created = applyCanvasOperation(document(), { type: 'node.create', node: html({ empty: true, passThrough: true, contentWidth: 1080, contentHeight: 1440 }) })
   const node = created.nodes[0] as HtmlCanvasNode
+  assert.equal(node.empty, true)
   assert.equal(node.passThrough, true)
   assert.deepEqual([node.contentWidth, node.contentHeight], [1080, 1440])
   const resized = applyCanvasOperation(created, { type: 'node.resize', nodeId: 'html-1', width: 540, height: 720 })
   assert.deepEqual([(resized.nodes[0] as HtmlCanvasNode).contentWidth, (resized.nodes[0] as HtmlCanvasNode).contentHeight], [1080, 1440])
-  const updated = applyCanvasOperation(resized, { type: 'node.update', nodeId: 'html-1', patch: { type: 'html', passThrough: false } })
+  const updated = applyCanvasOperation(resized, { type: 'node.update', nodeId: 'html-1', patch: { type: 'html', empty: null, passThrough: false } })
+  assert.equal((updated.nodes[0] as HtmlCanvasNode).empty, undefined)
   assert.equal((updated.nodes[0] as HtmlCanvasNode).passThrough, false)
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ empty: 'yes' as never }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_empty')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ passThrough: 'yes' as never }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_pass_through')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ contentWidth: 0 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_content_width')
 })

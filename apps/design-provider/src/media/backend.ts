@@ -15,6 +15,7 @@ interface ImageTask {
 
 const POLL_MS = 500
 const DEFAULT_TIMEOUT_MS = 360_000
+const IMAGE_PARAMETER_NAMES = new Set(['quality', 'aspect_ratio', 'count'])
 
 export function backendUpscaleParameters(scale: 2 | 4, ratio: string, parameters: Record<string, unknown>): Record<string, unknown> {
   return { ...parameters, quality: `${scale}K`, aspect_ratio: ratio }
@@ -93,11 +94,28 @@ function gatewayUrl(config: ResolvedMediaModel, path: string): string {
 }
 
 function normalizeParameters(value: Record<string, unknown>): Record<string, unknown> {
-  const quality = stringParameter(value.quality) ?? stringParameter(value.size)
-  const aspectRatio = stringParameter(value.aspect_ratio) ?? stringParameter(value.ratio)
-  const count = value.count
-  if (count !== undefined && (!Number.isInteger(count) || (count as number) < 1)) throw new MediaProviderError('invalid_media_count')
-  return { ...(quality ? { quality } : {}), ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}), ...(count === undefined ? {} : { count }) }
+  for (const key of Object.keys(value)) if (!IMAGE_PARAMETER_NAMES.has(key)) throw new MediaProviderError(`unsupported_media_parameter:${key}`)
+  const parameters: Record<string, unknown> = {}
+  if (value.quality !== undefined) {
+    const quality = stringParameter(value.quality)
+    if (!quality || !['1K', '2K', '4K'].includes(quality)) throw new MediaProviderError('invalid_media_quality')
+    parameters.quality = quality
+  }
+  if (value.aspect_ratio !== undefined) {
+    const aspectRatio = stringParameter(value.aspect_ratio)
+    if (!aspectRatio || !validAspectRatio(aspectRatio)) throw new MediaProviderError('invalid_media_aspect_ratio')
+    parameters.aspect_ratio = aspectRatio
+  }
+  if (value.count !== undefined) {
+    if (value.count !== 1) throw new MediaProviderError('invalid_media_count')
+    parameters.count = value.count
+  }
+  return parameters
+}
+
+function validAspectRatio(value: string): boolean {
+  const match = /^([1-9][0-9]*):([1-9][0-9]*)$/.exec(value)
+  return Boolean(match && Number(match[1]) <= 32 && Number(match[2]) <= 32)
 }
 
 function stringParameter(value: unknown): string | undefined {

@@ -72,9 +72,6 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
     </button>
     <button type="button" disabled>
-      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.catMemeTheater')}
-    </button>
-    <button type="button" disabled>
       <HugeiconsIcon icon={GameControllerIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.gameDesign')}
     </button>
   </div>

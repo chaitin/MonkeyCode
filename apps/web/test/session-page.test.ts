@@ -47,6 +47,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
 
 test('approval and question prompts take priority while the send acknowledgement is pending', () => {
   const Composer = () => null
+  const canvas = { selected: { s: { nodeIds: ['empty-html'] } }, documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }] } } }
   const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
   const dependencies: Record<string, unknown> = {
@@ -62,12 +63,14 @@ test('approval and question prompts take priority while the send acknowledgement
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
+    '@/entities/design-canvas/store': { useDesignCanvas: (select: (state: unknown) => unknown) => select(canvas) },
     '@/features/sessions/style-card': {
+      assistantRequestsStyle: (text: string) => /视觉风格|设计风格|(?:visual|design) style/i.test(text),
       styleQuestionOf: () => undefined,
-      styleCardVisible: (_view: unknown, input: { assistantRequestedStyle: boolean }) => input.assistantRequestedStyle,
+      styleCardVisible: (_view: unknown, input: { submitting: boolean; assistantRequestedStyle: boolean; styleGateWaiting: boolean }) => input.styleGateWaiting || (!input.submitting && input.assistantRequestedStyle),
     },
     '@/features/sessions/session-status': {
-      hasPendingStyleChoice: (calls?: Record<string, { name?: string; status?: string }>) => Object.values(calls ?? {}).some(call => ['pending', 'in_progress'].includes(call.status ?? '') && /design_await_style_choice|canvas_create_html/.test(call.name ?? '')),
+      hasPendingStyleChoice: (calls?: Record<string, { name?: string; status?: string }>, selectedEmptyHtml = false) => Object.values(calls ?? {}).some(call => ['pending', 'in_progress'].includes(call.status ?? '') && (/design_await_style_choice|canvas_create_html/.test(call.name ?? '') || (selectedEmptyHtml && /canvas_get_selection/.test(call.name ?? '')))),
     },
   }
   const ui = new Proxy({}, { get: () => () => null })
@@ -129,11 +132,14 @@ test('approval and question prompts take priority while the send acknowledgement
   })
   assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'an HTML creation attempt must open the style gate without assistant prose')
   Object.assign(view, {
-    messages: [
-      { id: 'u', role: 'user', parts: [{ type: 'text', text: '制作演示文稿' }] },
-      { id: 'a', role: 'assistant', parts: [{ type: 'tool_call', toolCallId: 'style' }] },
-    ],
-    toolCalls: { style: { id: 'style', name: 'mcp__monkeyai-canvas__design_await_style_choice', status: 'in_progress' } },
+    messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '在选中的空容器中制作网页' }] }],
+    toolCalls: { selection: { id: 'selection', name: 'mcp__monkeyai-canvas__canvas_get_selection', status: 'in_progress' } },
   })
-  assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'the pending style tool must keep the same turn open while rendering the card')
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'reading a selected empty HTML container must expose the style gate')
+  Object.assign(view, {
+    messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: '制作演示文稿' }] }],
+    toolCalls: { style: { id: 'style', name: 'mcp__monkeyai-canvas__design_await_style_choice', status: 'in_progress' } },
+    queue: { ...view.queue, submittingId: 'q' },
+  })
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'the global pending tool must render the card before its message part arrives and while the accepted message still has a queue id')
 })

@@ -64,6 +64,20 @@ def _find_executable(name_or_path: str | None, candidates: Iterable[str]) -> str
     return None
 
 
+def _structural_fallback(pptx: Path, out_root: Path, reason: str) -> int:
+    from pptx_style_extract import extract
+
+    print(f"[pptx-style] FALLBACK: {reason}", file=sys.stderr)
+    try:
+        run_dir, manifest = extract(pptx, out_root, reason)
+    except Exception as exc:
+        _die(f"visual rendering and structural fallback both failed: {exc}")
+    print("[pptx-style] DONE structural-fallback")
+    print(f"[pptx-style] run_dir: {run_dir}")
+    print(f"[pptx-style] manifest: {manifest}")
+    return 0
+
+
 def _natural_key(path: Path) -> Tuple[int, str]:
     match = re.search(r"(\d+)(?=\.png$)", path.name)
     return (int(match.group(1)) if match else 10**9, path.name)
@@ -165,6 +179,7 @@ def write_manifest(run_dir: Path, pptx: Path, pdf: Path, slide_pngs: Sequence[Pa
     slide_list = "\n".join(f"- `{p.relative_to(run_dir)}`" for p in slide_pngs)
     manifest.write_text(
         "# PPTX Style Preview\n\n"
+        "- Mode: `rendered`\n"
         f"- Source PPTX: `{pptx}`\n"
         f"- Render DPI: `{dpi}`\n"
         f"- Grid: `{grid}` slides per contact sheet\n"
@@ -203,6 +218,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if pptx.suffix.lower() != ".pptx":
         _die(f"expected a .pptx file, got: {pptx.name}")
 
+    out_root = Path(args.outdir).expanduser().resolve()
+
     soffice = _find_executable(
         args.soffice,
         [
@@ -213,16 +230,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         ],
     )
     if not soffice:
-        _die(
-            "LibreOffice soffice executable not found. Install LibreOffice and/or pass --soffice. "
-            "macOS path is usually /Applications/LibreOffice.app/Contents/MacOS/soffice"
-        )
+        return _structural_fallback(pptx, out_root, "LibreOffice soffice executable not found")
 
     pdftoppm = _find_executable(args.pdftoppm, ["pdftoppm"])
     if not pdftoppm:
-        _die("pdftoppm not found. Install poppler, e.g. macOS: brew install poppler")
+        return _structural_fallback(pptx, out_root, "pdftoppm executable not found")
 
-    out_root = Path(args.outdir).expanduser().resolve()
+    try:
+        import PIL  # noqa: F401
+    except Exception as exc:
+        return _structural_fallback(pptx, out_root, f"Pillow unavailable: {exc}")
+
     run_id = _dt.datetime.now().strftime("%Y%m%d_%H%M%S")
     safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", pptx.stem).strip("_") or "pptx"
     run_dir = out_root / f"{safe_stem}_style_preview_{run_id}"
@@ -231,10 +249,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     sheets_dir = run_dir / "sheets"
     run_dir.mkdir(parents=True, exist_ok=False)
 
-    pdf = convert_pptx_to_pdf(pptx, pdf_dir, soffice)
-    slide_pngs = render_pdf_to_pngs(pdf, slides_dir, pdftoppm, args.dpi)
-    sheets = make_contact_sheets(slide_pngs, sheets_dir, args.grid)
-    manifest = write_manifest(run_dir, pptx, pdf, slide_pngs, sheets, args.grid, args.dpi)
+    try:
+        pdf = convert_pptx_to_pdf(pptx, pdf_dir, soffice)
+        slide_pngs = render_pdf_to_pngs(pdf, slides_dir, pdftoppm, args.dpi)
+        sheets = make_contact_sheets(slide_pngs, sheets_dir, args.grid)
+        manifest = write_manifest(run_dir, pptx, pdf, slide_pngs, sheets, args.grid, args.dpi)
+    except SystemExit as exc:
+        if exc.code not in (None, 0):
+            return _structural_fallback(pptx, out_root, "visual rendering command failed")
+        raise
 
     print("[pptx-style] DONE")
     print(f"[pptx-style] run_dir: {run_dir}")

@@ -14,7 +14,7 @@ import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { DesignResourcePicker, DesignStyleSuggestions, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { DesignNextStep } from '@/features/sessions/DesignNextStep'
-import type { DesignCatalogItem, HtmlCanvasNode } from '@monkeyai/protocol'
+import type { DesignCatalogItem } from '@monkeyai/protocol'
 import { sessionDraftKey } from '@/features/sessions/drafts'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { PendingMessages } from '@/features/sessions/PendingMessages'
@@ -28,10 +28,14 @@ import { ToolProgressSummary } from '@/features/sessions/ToolProgressSummary'
 import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
+import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
+import { hasPendingStyleChoice } from '@/features/sessions/session-status'
 import { userMessageBody } from '@/features/sessions/transcript'
+import { subscribeGeneratedMedia } from '@/features/sessions/media-preview'
 import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
+import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { DesignChatDock } from '@/pages/DesignChatDock'
 import { DesignSessionCanvas } from '@/pages/DesignSessionCanvas'
@@ -86,6 +90,9 @@ export function SessionPage() {
   const loadConfig = useSettings((s) => s.load)
   const hasConfig = useSettings((s) => s.config !== null)
   const workspace = useContextPanel()
+  useEffect(() => subscribeGeneratedMedia((sessionId, path) => {
+    if (sessionId === id && !view?.design) workspace.openWorkspaceFile(path, 'preview')
+  }), [id, view?.design, workspace.openWorkspaceFile])
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -164,17 +171,27 @@ export function SessionPage() {
 
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   const isPrototype = view.design?.designType === 'prototype'
+  // 浏览器是画布产物的统一预览器：已提交 HTML 和非空图片都可打开，不依赖会话类型。
+  const browserPreviewArtifacts = previewableArtifacts(canvasDocument?.nodes)
+  const showsBrowserPreview = supportsBrowserPreview(view.design?.designType, browserPreviewArtifacts)
   const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
   const lastUserMessageIndex = view.messages.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
   const currentTurnMessages = view.messages.slice(lastUserMessageIndex + 1)
   const assistantRequestedStyle = currentTurnMessages.some(message => message.role === 'assistant'
-    && message.parts.some(part => part.type === 'text' && /请(?:先)?选择一个设计风格/.test(part.text)))
-  const currentTurnTools = currentTurnMessages.flatMap(message => message.parts.flatMap(part => part.type === 'tool_call' ? [view.toolCalls[part.toolCallId]] : [])).filter(Boolean)
-  const styleGateToolWaiting = currentTurnTools.some(tool => ['pending', 'in_progress'].includes(tool.status ?? '')
-    && ((tool.name ?? '').endsWith('design_await_style_choice') || (tool.name ?? '').endsWith('canvas_create_html')))
-  const styleQuestion = view.question?.questions.find(question => /视觉风格|设计风格/.test(`${question.header} ${question.question}`) && !question.multiSelect)
-  const showStyleCard = usesStyleCard && (!view.question || Boolean(styleQuestion)) && !style && !view.design?.styleRef && !styleSkipped && !view.design?.styleDecision
-    && !canvasDocument?.nodes.some(node => node.type === 'html') && (assistantRequestedStyle || styleGateToolWaiting || Boolean(styleQuestion))
+    && message.parts.some(part => part.type === 'text' && assistantRequestsStyle(part.text)))
+  // 工具状态和消息挂载可能在重连、分页或实时事件中先后到达；活动门禁必须以全局工具投影为准。
+  const selectedEmptyHtml = !style && !styleSkipped && !view.design?.styleRef && !view.design?.styleDecision
+    && (canvasSelection?.nodeIds ?? []).some(nodeId => canvasDocument?.nodes.some(node => node.id === nodeId && node.type === 'html' && node.empty))
+  const styleGateToolWaiting = hasPendingStyleChoice(view.toolCalls, selectedEmptyHtml)
+  const styleQuestion = styleQuestionOf(view)
+  const showStyleCard = styleCardVisible(view, {
+    submitting: Boolean(view.queue?.submittingId),
+    styleChosen: Boolean(style),
+    styleSkipped,
+    hasHtmlNodes: canvasDocument?.nodes.some(node => node.type === 'html' && !node.empty) ?? false,
+    assistantRequestedStyle,
+    styleGateWaiting: styleGateToolWaiting,
+  })
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
@@ -348,9 +365,9 @@ export function SessionPage() {
       {!view.design && sessionHeader}
       {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
         <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => setDesignChatCollapsed(false)}
-          preview={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? {
+          preview={showsBrowserPreview ? {
             designPath: view.design.localDesignPath,
-            nodes: canvasDocument?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html' && !node.hidden && !node.draft) ?? [],
+            nodes: browserPreviewArtifacts,
             focusedNodeId: canvasSelection?.focusedNodeId,
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',

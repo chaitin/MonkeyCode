@@ -90,7 +90,8 @@ function resolveObservedKey(data: Buffer, count: number, channels: number, reque
   for (let pixel = 0; pixel < count; pixel += stride) {
     samples++
     const offset = pixel * channels
-    if (colorDistance(data[offset]!, data[offset + 1]!, data[offset + 2]!, requested) > 160) continue
+    const red = data[offset]!, green = data[offset + 1]!, blue = data[offset + 2]!
+    if (colorDistance(red, green, blue, requested) > 140 || Math.max(red, green, blue) - Math.min(red, green, blue) < 64) continue
     for (let channel = 0; channel < 3; channel++) colors[channel]!.push(data[offset + channel]!)
   }
   if (colors[0].length < samples * 0.15) return requested

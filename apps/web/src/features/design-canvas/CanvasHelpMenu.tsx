@@ -26,9 +26,12 @@ const canvasShortcuts = [
   ['Z', '按住临时缩放，松开恢复选择和平移'],
   ['+ / −', '放大 / 缩小'],
   ['C', '裁剪'],
+  ['P', '钢笔抠图'],
   ['E', '消除'],
+  ['Alt / Option', '钢笔模式下拖动锚点或手柄，创建或断开对称手柄'],
+  ['Backspace / Delete', '钢笔模式下回退最后一个锚点'],
   ['Esc', '退出编辑或取消合成'],
-  [undoShortcut, '撤销，Shift 重做'],
+  [undoShortcut, '撤销；钢笔模式下回退锚点，Shift 重做'],
 ]
 
 export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedback }: CanvasHelpMenuProps) {

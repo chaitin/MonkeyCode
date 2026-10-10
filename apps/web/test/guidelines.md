@@ -27,6 +27,7 @@
 - `conversation-outline.test.ts`：回归场景包括：outline entries put the whole-session list first, append unknown local user messages and keep their identity。
 - `create-project-dialog.test.ts`：回归场景包括：a project folder can be typed without a native picker and only the suggested name follows the path。
 - `crop-geometry.test.ts`：回归场景包括：crop presets preserve their visual ratio on portrait images。
+- `pen-geometry.test.ts`：回归场景包括：钢笔锚点、控制柄与贝塞尔闭合路径。
 - `design-artifact-preview.test.ts`：回归场景包括：HTML preview defaults to page keyboard input and enables slide keys only explicitly。
 - `design-canvas-layers.test.ts`：回归场景包括：asset sidebar uses design-aware labels and hides internal workspace files。
 - `design-canvas-processing.test.ts`：回归场景包括：selection sync preserves multi-select ordering before a prompt is sent。
