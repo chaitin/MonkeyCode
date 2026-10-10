@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { officePreviewBin } from './runtime-bin'
+import { resourcesDir } from './paths'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, type RestartState } from './restart-policy'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -61,11 +62,14 @@ export function ensureOfficePreview(): Promise<OfficePreviewEndpoint> {
   })
 }
 
-/** 子进程环境：不抓远程字体；随包分发的替换映射存在时指给它，开发时缺文件就退回内置默认 */
+/** 子进程环境：不抓远程字体；随包分发的替换映射和字体目录存在时指给它们，开发时缺文件就退回内置默认 */
 function previewEnv(bin: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, DISABLE_REMOTE_FONTS: '1' }
   const substitution = join(dirname(bin), 'font_subtitution.yaml')
   if (existsSync(substitution)) env.FONT_SUBSTITUTION_FILE = substitution
+  // 随包字体目录是可选资源（仓库不带字体）；存在才告诉服务，作为最后的 fallback。
+  const fonts = join(resourcesDir, 'fonts')
+  if (existsSync(fonts)) env.FONT_BUNDLED_DIR = fonts
   return env
 }
 

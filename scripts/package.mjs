@@ -132,6 +132,24 @@ export function verifyOfficePreviewPayload(project, target, output = join(projec
   console.log('[package] office 预览服务核对通过')
 }
 
+/** 随包字体是可选资源：仓库不带字体，目录可以为空。源目录里放了字体文件时，
+ *  它们必须进入安装包；没有字体文件（例如仅有 .gitkeep）时不作要求，避免打包失败。 */
+export function verifyOfficePreviewFontsPayload(project, target, output = join(project, 'apps/desktop/dist')) {
+  const source = join(project, 'apps/desktop/resources/fonts')
+  const fonts = existsSync(source)
+    ? readdirSync(source).filter(name => /\.(ttf|otf|ttc)$/i.test(name))
+    : []
+  if (!fonts.length) {
+    console.log('[package] 随包字体目录为空，跳过核对')
+    return
+  }
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const dir = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'fonts')
+  const missing = fonts.filter(name => !existsSync(join(dir, name)))
+  if (missing.length) throw new Error(`安装包缺少随包字体：\n  ${missing.join('\n  ')}`)
+  console.log('[package] 随包字体核对通过')
+}
+
 // sharp、vectorizer 按平台拆成可选依赖，打错平台的包照样能签名、公证，装上后 runtime 一启动就崩。
 export function verifyNativeModules(project, target, output = join(project, 'apps/desktop/dist')) {
   const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -189,6 +207,7 @@ async function main() {
   verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)
   verifyOfficePreviewPayload(root, target)
+  verifyOfficePreviewFontsPayload(root, target)
   verifyBrowserPayload(root, target)
   verifyNativeModules(root, target)
   verifyMacIcon(root, target)

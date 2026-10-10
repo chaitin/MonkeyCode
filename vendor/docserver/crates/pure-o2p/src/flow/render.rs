@@ -249,6 +249,7 @@ pub fn docx_to_pdf_with_options(
         docx_to_flow(Cursor::new(bytes))?,
         None,
         options.font_path.as_deref(),
+        &options.font_dirs,
         options.substitution.as_deref(),
         options.progress.as_ref(),
     )
@@ -258,25 +259,30 @@ pub(crate) fn render_inner(
     parsed: FlowOutput,
     total_pages: Option<usize>,
     font_path: Option<&FsPath>,
+    font_dirs: &[std::path::PathBuf],
     substitution: Option<&font_substitution::FontSubstitutionProvider>,
     progress: Option<&crate::Progress>,
 ) -> Result<Output, ConvertError> {
+    let roots = crate::text::discovery::font_roots(font_path, font_dirs);
     // Resolve YAML file names against the directories this conversion can access
-    // (the caller's font path plus the bundled cache).
+    // (the caller's font paths plus the bundled cache).
     let mut local = substitution.cloned();
     if let Some(provider) = local.as_mut() {
         if let Some(dir) = font_path {
             provider.add_search_dir(dir.to_path_buf());
         }
+        for dir in font_dirs {
+            provider.add_search_dir(dir.clone());
+        }
         provider.add_search_dir(crate::text::discovery::default_cache_dir());
     }
-    render_inner_rounds(parsed, total_pages, font_path, local.as_ref(), 0, progress)
+    render_inner_rounds(parsed, total_pages, &roots, local.as_ref(), 0, progress)
 }
 
 pub(crate) fn render_inner_rounds(
     mut parsed: FlowOutput,
     total_pages: Option<usize>,
-    font_path: Option<&FsPath>,
+    font_roots: &[std::path::PathBuf],
     substitution: Option<&font_substitution::FontSubstitutionProvider>,
     round: usize,
     progress: Option<&crate::Progress>,
@@ -286,7 +292,7 @@ pub(crate) fn render_inner_rounds(
     }
     clear_grapheme_width_cache();
     let (mut font_registry, mut font_ids) =
-        crate::text::discovery::registry(font_path, substitution, &mut parsed.warnings);
+        crate::text::discovery::registry(font_roots, substitution, &mut parsed.warnings);
     // 文档内嵌字体优先：以文档声明的字体名注册，覆盖发现阶段找到的同名字体。
     for (family, bytes) in &parsed.embedded_fonts {
         match font_registry.register_font(family.clone(), bytes.clone()) {
@@ -1718,7 +1724,7 @@ pub(crate) fn render_inner_rounds(
     if needs_total_pages && round < 3 {
         let resolved = Some(fixed.pages.len());
         if total_pages != resolved {
-            return render_inner_rounds(parsed, resolved, font_path, substitution, round + 1, progress);
+            return render_inner_rounds(parsed, resolved, font_roots, substitution, round + 1, progress);
         }
     }
     if let Some(progress) = progress {

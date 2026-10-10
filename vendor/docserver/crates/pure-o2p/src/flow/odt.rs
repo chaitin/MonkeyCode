@@ -34,6 +34,7 @@ pub fn odt_to_pdf_with_options(
         odt_to_flow(Cursor::new(bytes))?,
         None,
         options.font_path.as_deref(),
+        &options.font_dirs,
         options.substitution.as_deref(),
         options.progress.as_ref(),
     )

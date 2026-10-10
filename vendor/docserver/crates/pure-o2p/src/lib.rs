@@ -13,8 +13,9 @@ pub mod pptx;
 pub mod text;
 pub mod workbook;
 
-pub use api::{Capability, Format, Options, Output, Progress, Request, Result};
+pub use api::{system_font_dirs, Capability, Format, Options, Output, Progress, Request, Result};
 pub use diagnostics::{ConvertError, Severity, Warning, WarningKind, WarningLocation};
+pub use text::discovery::prewarm_font_dirs;
 
 /// Dispatch a conversion request to the adapter for its declared format.
 ///

@@ -228,6 +228,9 @@ pub struct Options {
     pub strict: bool,
     /// Optional directory containing additional fonts for a caller-managed font database.
     pub font_path: Option<PathBuf>,
+    /// Ordered additional font directories. Later entries only act as fallback;
+    /// pass [`system_font_dirs`] to make platform system fonts available.
+    pub font_dirs: Vec<PathBuf>,
     /// Optional workbook sheet selector.
     pub sheet: Option<String>,
     /// Maximum accepted input size in bytes.
@@ -251,3 +254,63 @@ pub struct Output {
 
 /// The result type returned by the conversion API.
 pub type Result<T = Output> = std::result::Result<T, ConvertError>;
+
+/// Platform system font directories in preference order. Linux and other
+/// Unix systems, macOS and Windows each yield their own roots; paths that do
+/// not exist are kept and left for the caller to filter, so callers can log or
+/// decide what to do with missing roots.
+pub fn system_font_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        dirs.push(PathBuf::from("/System/Library/Fonts"));
+        dirs.push(PathBuf::from("/Library/Fonts"));
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(home).join("Library/Fonts"));
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(windir) = std::env::var_os("WINDIR") {
+            dirs.push(PathBuf::from(windir).join("Fonts"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            dirs.push(PathBuf::from(local).join("Microsoft").join("Windows").join("Fonts"));
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        dirs.push(PathBuf::from("/usr/share/fonts"));
+        dirs.push(PathBuf::from("/usr/local/share/fonts"));
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(&home).join(".local/share/fonts"));
+            dirs.push(PathBuf::from(home).join(".fonts"));
+        }
+    }
+    dirs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_font_dirs_are_platform_specific() {
+        let dirs = system_font_dirs();
+        assert!(!dirs.is_empty(), "each supported platform has at least one root");
+        #[cfg(target_os = "macos")]
+        assert!(dirs.contains(&PathBuf::from("/System/Library/Fonts")));
+        #[cfg(target_os = "windows")]
+        {
+            let windir = std::env::var_os("WINDIR").map(PathBuf::from);
+            if let Some(windir) = windir {
+                assert!(dirs.contains(&windir.join("Fonts")));
+            }
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            assert_eq!(dirs[0], PathBuf::from("/usr/share/fonts"));
+            assert_eq!(dirs[1], PathBuf::from("/usr/local/share/fonts"));
+        }
+    }
+}

@@ -2248,7 +2248,10 @@ mod md_tests {
     fn extract_workbook_lists_sheets_and_cells() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/documents/市平台2021-07-08告警处理结果.xlsx");
-        let bytes = std::fs::read(&path).expect("fixture missing");
+        // 精简的 vendored/打包环境可能不带文档 fixture，跳过即可。
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
         let (model, _warnings) = extract_workbook(&bytes, Format::Xlsx).unwrap();
         assert!(!model.sheets.is_empty());
         assert!(model.sheets.iter().any(|s| !s.cells.is_empty()));
@@ -2265,7 +2268,10 @@ mod md_tests {
     fn extract_workbook_rejects_unsupported_format() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/documents/市平台2021-07-08告警处理结果.xlsx");
-        let bytes = std::fs::read(&path).expect("fixture missing");
+        // 精简的 vendored/打包环境可能不带文档 fixture，跳过即可。
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
         let error = extract_workbook(&bytes, Format::Docx).unwrap_err();
         assert!(matches!(error, ConvertError::UnsupportedFormat { .. }));
     }

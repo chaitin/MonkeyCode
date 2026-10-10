@@ -23,7 +23,11 @@ pub fn convert_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, Conver
     let resolved = resolve::resolve(&model);
     let scenes = scene::build_scenes(&resolved);
     let mut warnings = Vec::new();
-    let (registry, font_ids) = crate::text::discovery::registry(None, None, &mut warnings);
+    let (registry, font_ids) = crate::text::discovery::registry(
+        &crate::text::discovery::default_roots(),
+        None,
+        &mut warnings,
+    );
     let mut document = crate::model::fixed::FixedDocument::new();
     for scene in &scenes {
         let mut page = crate::model::fixed::FixedPage::new(scene.bounds);
@@ -47,7 +51,11 @@ pub fn render_scenes<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertEr
     let resolved = resolve::resolve(&model);
     let scenes = scene::build_scenes(&resolved);
     let mut warnings = Vec::new();
-    let (registry, font_ids) = crate::text::discovery::registry(None, None, &mut warnings);
+    let (registry, font_ids) = crate::text::discovery::registry(
+        &crate::text::discovery::default_roots(),
+        None,
+        &mut warnings,
+    );
     let mut document = crate::model::fixed::FixedDocument::new();
     for scene in &scenes {
         let mut page = crate::model::fixed::FixedPage::new(scene.bounds);

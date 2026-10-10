@@ -32,7 +32,11 @@ pub fn pptx_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertEr
     let (width, height, slide_ids) = presentation_info(xml)?;
     let mut document = FixedDocument::new();
     let mut warnings = Vec::new();
-    let (registry, font_ids) = crate::text::discovery::registry(None, None, &mut warnings);
+    let (registry, font_ids) = crate::text::discovery::registry(
+        &crate::text::discovery::default_roots(),
+        None,
+        &mut warnings,
+    );
     let theme = parse_theme(&package);
     for (index, (id, relation)) in slide_ids.iter().enumerate() {
         let slide = opc.resolve_relationship(&presentation, relation)?;
@@ -1295,7 +1299,11 @@ fn parse_odp(
     warnings: &mut Vec<Warning>,
     package: &Package,
 ) -> Result<Vec<(DisplayList, Rect)>, ConvertError> {
-    let (registry, font_ids) = crate::text::discovery::registry(None, None, warnings);
+    let (registry, font_ids) = crate::text::discovery::registry(
+        &crate::text::discovery::default_roots(),
+        None,
+        warnings,
+    );
     let mut reader = Reader::from_reader(input);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();

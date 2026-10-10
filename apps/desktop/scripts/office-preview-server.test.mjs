@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,7 +23,7 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture(binPath = '/bin/office-preview-server', { packaged = true } = {}) {
+function fixture(binPath = '/bin/office-preview-server', { packaged = true, resources = join(tmpdir(), 'office-server-no-resources') } = {}) {
   const children = []
   class Child extends EventEmitter {
     stdout = new EventEmitter()
@@ -40,6 +40,7 @@ function fixture(binPath = '/bin/office-preview-server', { packaged = true } = {
   const module = loadModule(join(desktop, 'office-preview-server.ts'), {
     electron: { app: { isPackaged: packaged, on: (name, handler) => appEvents.set(name, handler) } },
     'node:child_process': childProcess,
+    './paths': { resourcesDir: resources },
     './restart-policy': loadModule(join(desktop, 'restart-policy.ts')),
     './runtime-bin': { officePreviewBin: () => binPath },
   })
@@ -120,6 +121,32 @@ test('omits the font map env when no map is bundled', async () => {
   assert.equal(child.options.env.FONT_SUBSTITUTION_FILE, undefined)
   assert.equal(child.options.env.DISABLE_REMOTE_FONTS, '1')
   child.ready(41001)
+  await first
+})
+
+test('points the child at the bundled fonts dir when resources has one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'office-server-'))
+  const bin = join(dir, 'office-preview-server')
+  writeFileSync(bin, '')
+  const resources = join(dir, 'resources')
+  mkdirSync(join(resources, 'fonts'), { recursive: true })
+  const f = fixture(bin, { resources })
+  const first = f.module.ensureOfficePreview()
+  const child = f.children[0]
+  assert.equal(child.options.env.FONT_BUNDLED_DIR, join(resources, 'fonts'))
+  child.ready(41002)
+  await first
+})
+
+test('omits the bundled fonts env when resources has none', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'office-server-'))
+  const bin = join(dir, 'office-preview-server')
+  writeFileSync(bin, '')
+  const f = fixture(bin, { resources: join(dir, 'resources') })
+  const first = f.module.ensureOfficePreview()
+  const child = f.children[0]
+  assert.equal(child.options.env.FONT_BUNDLED_DIR, undefined)
+  child.ready(41003)
   await first
 })
 

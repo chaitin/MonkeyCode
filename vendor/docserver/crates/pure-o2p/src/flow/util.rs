@@ -108,7 +108,7 @@ pub(crate) fn shaped_grapheme_width(
 
 #[cfg(test)]
 pub(crate) fn flow_font_registry(warnings: &mut Vec<Warning>) -> (FontRegistry, Vec<FontId>) {
-    crate::text::discovery::registry(None, None, warnings)
+    crate::text::discovery::registry(&crate::text::discovery::default_roots(), None, warnings)
 }
 
 pub(crate) fn local<'a, 'input>(node: &Node<'a, 'input>) -> &'a str {

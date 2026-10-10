@@ -21,6 +21,11 @@ async fn main() {
     let addr = listener.local_addr().unwrap();
     println!("{{\"event\":\"ready\",\"port\":{}}}", addr.port());
 
+    // 后台预热字体目录清单与元数据，让首个预览请求不用等首次扫描；
+    // 预热忽略错误，失败不影响启动。
+    let warm_dirs = office_preview_server::convert::font_dirs();
+    std::thread::spawn(move || pure_o2p::prewarm_font_dirs(&warm_dirs));
+
     let sweep_state = state.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));

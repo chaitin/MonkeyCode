@@ -127,6 +127,7 @@ fn convert(format: &Format, bytes: &[u8], arguments: &Arguments) -> Result<Outpu
     let options = Options {
         strict: arguments.strict,
         font_path: arguments.font_path.clone(),
+        font_dirs: Vec::new(),
         sheet: arguments.sheet.clone(),
         max_input_bytes: arguments.max_input_bytes,
         max_output_bytes: arguments.max_output_bytes,
