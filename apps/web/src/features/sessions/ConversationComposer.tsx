@@ -27,6 +27,11 @@ import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts
 // dragenter/dragover 期间 files 可能为空，必须按类型识别文件拖放。
 const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'))
 
+/** 候选浮层贴着输入区挂：平时浮在整块输入区的上/下方；展开态里输入区就是浮层本身，改锚在工具条上方，免得探出面板被裁掉。 */
+const menuOffset = (placement: { above: boolean; inset?: number }) => placement.inset === undefined
+  ? placement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }
+  : { bottom: `${placement.inset}px` }
+
 export type ComposerActivity = 'preparing' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
 export interface ComposerHandle {
@@ -142,7 +147,7 @@ function ComposerBody({
   const [focused, setFocused] = useState(false)
   const [dismissedSlash, setDismissedSlash] = useState<string | null>(null)
   const [activeSkill, setActiveSkill] = useState(0)
-  const [skillPlacement, setSkillPlacement] = useState({ above: true, height: 280 })
+  const [skillPlacement, setSkillPlacement] = useState<{ above: boolean; height: number; inset?: number }>({ above: true, height: 280 })
   const query = slashQuery(draft.text, caret, selectionEnd)
   const queryKey = query ? `${query.start}:${query.query}` : null
   const skillMenuOpen = Boolean(focused && !disabled && query && dismissedSlash !== queryKey)
@@ -291,12 +296,22 @@ function ComposerBody({
   useLayoutEffect(() => {
     if (!suggestionsOpen || !input.current) return
     const surface = input.current.closest('[data-slot="input-group"]') ?? input.current
+    const menuHeight = (space: number) => Math.max(40, Math.min(280, space))
     const measure = () => {
       const rect = surface.getBoundingClientRect()
+      const toolbar = surface.querySelector('.composer-toolbar')
+      const toolbarTop = toolbar ? toolbar.getBoundingClientRect().top : rect.bottom
+      // 展开态里输入区就是整块浮层，候选挂到输入区外面会被面板裁掉；改成锚在工具条上方，高度也只按这段距离收。
+      if (expanded) {
+        const inset = Math.round(rect.bottom - toolbarTop + 8)
+        const height = menuHeight(toolbarTop - rect.top - 12)
+        setSkillPlacement(previous => previous.above && previous.inset === inset && previous.height === height ? previous : { above: true, height, inset })
+        return
+      }
       const above = Math.max(0, rect.top - 12), below = Math.max(0, window.innerHeight - rect.bottom - 12)
       const onTop = above >= 180 || above >= below
-      const height = Math.max(40, Math.min(280, onTop ? above : below))
-      setSkillPlacement(previous => previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
+      const height = menuHeight(onTop ? above : below)
+      setSkillPlacement(previous => !previous.inset && previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
     }
     measure()
     window.addEventListener('resize', measure)
@@ -304,7 +319,7 @@ function ComposerBody({
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     resize?.observe(surface)
     return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); resize?.disconnect() }
-  }, [suggestionsOpen])
+  }, [suggestionsOpen, expanded])
   useImperativeHandle(ref, () => ({
     setText(text) {
       positionInput({ text, caret: text.length })
@@ -582,10 +597,10 @@ function ComposerBody({
       <div className="composer-frame">
         <InputGroup className="composer-surface has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
-            loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
+            loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
           {mentionMenuOpen && !skillMenuOpen && <FileMentionMenu id={mentionMenuId} result={mentionState?.result ?? null} loading={mentionState?.loading} error={mentionState?.error}
             activeIndex={selectedMention} onActiveChange={setActiveMention} onChoose={chooseMention} onRetry={() => mentionSearch.current?.retry()}
-            style={{ maxHeight: skillPlacement.height, ...(skillPlacement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }) }} />}
+            style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
           {draggingFiles && (
             <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] bg-background/95 text-sm font-medium">
               <HugeiconsIcon icon={Attachment01Icon} size={20} />

@@ -513,6 +513,23 @@
   max-height: none;
   flex: 1;
 }
+/* 浮层里的快捷键提示贴着卡片下沿太挤，留出和工具栏同级的呼吸位。 */
+.conversation-composer[data-expanded] .composer-footnote {
+  padding-bottom: 10px;
+}
+/* 容器查询量的是对话栏宽度，不是这块 fixed 浮层。窄栏展开后权限名、思考深度和快捷键提示仍按栏宽被藏起来，这里按浮层尺寸加回来。 */
+.conversation-composer[data-expanded] .composer-permission-label,
+.conversation-composer[data-expanded] .composer-key-hint,
+.conversation-composer[data-expanded]:not([data-canvas-layout]) .composer-options-label,
+.conversation-composer[data-expanded]:not([data-canvas-layout]) .composer-options-chevron {
+  display: inline;
+}
+.conversation-composer[data-expanded] .composer-model-depth {
+  display: inline-flex;
+}
+.conversation-composer[data-expanded]:not([data-canvas-layout]) .composer-options-icon {
+  display: none;
+}
 
 .composer-scrim {
   position: fixed;

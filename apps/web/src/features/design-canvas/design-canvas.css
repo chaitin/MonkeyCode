@@ -614,6 +614,10 @@
   min-height: 0;
   flex-direction: column;
 }
+/* 聊天栏里的输入框展开成浮层时，聊天栏要压在画布卡片之上：聊天栏停靠左侧时画布在后绘制，会把浮层盖掉一半。 */
+.design-session-body:has(.conversation-composer[data-expanded]) .design-session-chat {
+  z-index: 2;
+}
 .design-session-chat > [data-slot='page-header'] {
   height: 52px;
   flex-shrink: 0;
