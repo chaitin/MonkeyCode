@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { VideoCanvasNode, VideoGenerationParameters } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
@@ -146,24 +146,87 @@ export function VideoTrimDialog({ sessionId, designPath, node, onClose, onConfir
 export function VideoPromptComposer({ node, disabled, onSubmit }: { node: VideoCanvasNode; disabled?: boolean; onSubmit?(prompt: string, parameters: VideoGenerationParameters): Promise<void> | void }) {
   const [prompt, setPrompt] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [generationMode, setGenerationMode] = useState<'reference' | 'first-last'>('reference')
   const [aspectRatio, setAspectRatio] = useState('')
+  const [resolution, setResolution] = useState('')
   const [duration, setDuration] = useState('')
-  const inherited = useMemo(() => ({ aspectRatio: node.parameters?.aspectRatio ?? '16:9', duration: node.parameters?.durationSeconds ?? (node.durationMs ? node.durationMs / 1000 : 6) }), [node.durationMs, node.parameters])
-  return <form className="design-video-composer" aria-label="重新生成视频" onPointerDown={event => event.stopPropagation()} onSubmit={event => {
+  const [soundEnabled, setSoundEnabled] = useState(true)
+  const inherited = useMemo(() => ({
+    aspectRatio: node.parameters?.aspectRatio ?? '16:9',
+    resolution: node.parameters?.resolution ?? '2K',
+    duration: node.parameters?.durationSeconds ?? (node.durationMs ? node.durationMs / 1000 : 6),
+  }), [node.durationMs, node.parameters])
+  const selectedAspectRatio = generationMode === 'first-last' || aspectRatio === 'auto' ? '自适应' : aspectRatio || inherited.aspectRatio
+  const selectedResolution = resolution || inherited.resolution
+  const selectedDuration = Number(duration || inherited.duration)
+  const copyNodeId = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) void navigator.clipboard.writeText(node.id).catch(() => {})
+  }
+  return <form className={'design-video-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成视频" onPointerDown={event => event.stopPropagation()} onSubmit={event => {
     event.preventDefault()
     if (!prompt.trim() || !onSubmit || submitting || disabled) return
     setSubmitting(true)
-    const parameters: VideoGenerationParameters = { ...(aspectRatio ? { aspectRatio } : {}), ...(duration ? { durationSeconds: Number(duration) } : {}) }
+    const parameters: VideoGenerationParameters = {
+      ...(aspectRatio && aspectRatio !== 'auto' ? { aspectRatio } : {}),
+      ...(resolution ? { resolution } : {}),
+      ...(duration ? { durationSeconds: Number(duration) } : {}),
+    }
     void Promise.resolve(onSubmit(prompt.trim(), parameters)).then(() => setPrompt('')).finally(() => setSubmitting(false))
   }}>
-    <textarea aria-label="视频生成描述" maxLength={2000} rows={3} placeholder="描述希望重新生成的视频内容…" value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
-    <div className="design-video-composer-controls">
+    <div className="design-video-composer-body">
       <button type="button" className="design-video-add" aria-label="添加参考素材" title="资源库将在后续版本开放" disabled>＋</button>
-      <span className="design-video-model">{node.parameters?.model ?? '默认视频模型'}</span>
-      <select aria-label="视频比例" value={aspectRatio} onChange={event => setAspectRatio(event.target.value)}><option value="">继承 {inherited.aspectRatio}</option><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option><option value="4:3">4:3</option></select>
-      <select aria-label="视频时长" value={duration} onChange={event => setDuration(event.target.value)}><option value="">继承 {inherited.duration}s</option><option value="5">5s</option><option value="6">6s</option><option value="10">10s</option><option value="15">15s</option></select>
-      <span>×1</span><span className="design-video-cost">预计 600</span>
-      <button type="submit" aria-label="开始重新生成视频" disabled={disabled || submitting || !prompt.trim() || !onSubmit}>{submitting ? '…' : '↑'}</button>
+      <button type="button" className="design-video-expand" aria-label={expanded ? '收起输入框' : '展开输入框'} title={expanded ? '收起输入框' : '展开输入框'} onClick={() => setExpanded(value => !value)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 3.2h-3v3M9.8 12.8h3v-3M3.4 6l2.8-2.8M12.6 10l-2.8 2.8" /></svg>
+      </button>
+      <textarea aria-label="视频生成描述" maxLength={7000} rows={6} placeholder="描述希望重新生成的视频内容…" value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
+      <div className="design-video-composer-meta">
+        <button type="button" onClick={copyNodeId}>复制ID</button>
+        <span className="design-video-copy-icon" aria-hidden="true" />
+        <span className="design-video-text-icon" aria-hidden="true">T</span>
+        <span>{prompt.length} / 7000</span>
+      </div>
+    </div>
+    {settingsOpen && <section className="design-video-settings" role="dialog" aria-label="视频生成设置">
+      <span className="design-video-settings-label">生成方式</span>
+      <div className="design-video-mode-tabs" role="tablist" aria-label="生成方式">
+        <button type="button" role="tab" aria-selected={generationMode === 'reference'} onClick={() => setGenerationMode('reference')}>全能参考</button>
+        <button type="button" role="tab" aria-selected={generationMode === 'first-last'} onClick={() => { setGenerationMode('first-last'); setAspectRatio('auto') }}>首尾帧</button>
+      </div>
+      <span className="design-video-settings-label">比例</span>
+      <div className="design-video-ratio-grid">
+        {(generationMode === 'reference' ? ['自适应', '16:9', '4:3', '1:1', '3:4', '9:16', '21:9'] : ['自适应']).map(value => <button type="button" key={value} className={selectedAspectRatio === value ? 'is-selected' : undefined} aria-pressed={selectedAspectRatio === value} onClick={() => setAspectRatio(value === '自适应' ? 'auto' : value)}>
+          <span className="design-video-ratio-preview" data-ratio={value} aria-hidden="true" />
+          <span>{value}</span>
+        </button>)}
+      </div>
+      <span className="design-video-settings-label">清晰度</span>
+      <div className="design-video-resolution-options">
+        {['768P', '2K'].map(value => <button type="button" key={value} className={selectedResolution.toLowerCase() === value.toLowerCase() ? 'is-selected' : undefined} aria-pressed={selectedResolution.toLowerCase() === value.toLowerCase()} onClick={() => setResolution(value)}>{value}</button>)}
+      </div>
+      <div className="design-video-duration-heading"><span className="design-video-settings-label">时长</span><div><button type="button" aria-label="减少视频时长" disabled={selectedDuration <= 1} onClick={() => setDuration(String(Math.max(1, selectedDuration - 1)))}>−</button><strong>{selectedDuration}</strong><small>s</small><button type="button" aria-label="增加视频时长" disabled={selectedDuration >= 15} onClick={() => setDuration(String(Math.min(15, selectedDuration + 1)))}>＋</button></div></div>
+      <input className="design-video-duration-range" aria-label="视频时长" type="range" min="1" max="15" step="1" value={selectedDuration} onChange={event => setDuration(event.target.value)} style={{ '--video-duration-progress': `${(selectedDuration - 1) / 14 * 100}%` } as CSSProperties} />
+      <div className="design-video-duration-scale" aria-hidden="true"><span>0s</span><span>5s</span><span>10s</span><span>15s</span></div>
+      <div className="design-video-sound-row"><span>声音</span><button type="button" role="switch" aria-checked={soundEnabled} aria-label="生成视频声音" onClick={() => setSoundEnabled(value => !value)}><span /></button></div>
+    </section>}
+    <div className="design-video-composer-controls">
+      <span className="design-video-model" title={node.parameters?.model ?? '默认视频模型'}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7v2M4 5v6M6 3.5v9M8 6v4M10 4.5v7M12 6v4M14 7v2" /></svg>
+        <span>{node.parameters?.model ?? '默认视频模型'}</span>
+      </span>
+      <span className="design-video-divider" aria-hidden="true" />
+      <button type="button" className="design-video-settings-trigger" aria-label={`视频生成参数：${generationMode === 'reference' ? '全能参考' : '首尾帧'}，${selectedAspectRatio}，${selectedResolution}，${selectedDuration}秒`} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}>
+        <span>{generationMode === 'reference' ? '全能参考' : '首尾帧'}</span>
+        <span className="is-ratio"><span className="design-video-ratio-icon" aria-hidden="true" />{selectedAspectRatio}</span>
+        <span>{selectedResolution}</span>
+        <span className="is-duration"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.2" /><path d="M8 4.8V8l2.2 1.3" /></svg>{selectedDuration}s</span>
+      </button>
+      <span className="design-video-divider" aria-hidden="true" />
+      <span className="design-video-count">× 1</span>
+      <span className="design-video-control-spacer" />
+      <span className="design-video-cost"><span aria-hidden="true">✽</span> 600</span>
+      <button type="submit" aria-label="开始重新生成视频" disabled={disabled || submitting || !prompt.trim() || !onSubmit}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>
     </div>
   </form>
 }

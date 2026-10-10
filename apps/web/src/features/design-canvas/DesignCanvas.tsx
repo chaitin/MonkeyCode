@@ -888,7 +888,8 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   const videoComposerStyle: CSSProperties | undefined = selectedCanvasVideo && !multiSelection && tool === 'select' ? {
     left: offset.x + (selectedCanvasVideo.x + selectedCanvasVideo.width / 2) * scale,
     top: offset.y + (selectedCanvasVideo.y + selectedCanvasVideo.height) * scale + (containerToolbarBelow ? 56 : 12),
-    width: Math.min(560, Math.max(360, selectedCanvasVideo.width * scale)),
+    width: Math.min(620, Math.max(520, selectedCanvasVideo.width * scale)),
+    maxWidth: 'calc(100vw - 48px)',
     transform: 'translateX(-50%)',
   } : undefined
 

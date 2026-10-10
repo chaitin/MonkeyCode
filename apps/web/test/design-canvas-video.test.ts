@@ -57,3 +57,45 @@ test('video container exposes all tools and applies non-destructive trim with hi
   assert.equal(operations[0].patch.versions.length, 1)
   assert.equal(operations[0].patch.versions[0].source, node.source)
 })
+
+test('video prompt composer uses the large canvas layout and submits visible generation options', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const submissions: Array<{ prompt: string; parameters: Record<string, unknown> }> = []
+  const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => ({}) }) } })
+  const { VideoPromptComposer } = loader.load(loader.source('features/design-canvas/VideoTools.tsx'))
+  const node = { id: 'video-2', type: 'video', title: '视频', x: 0, y: 0, width: 800, height: 450, zIndex: 0, parameters: { model: 'MiniMax H3', aspectRatio: '16:9', resolution: '2K', durationSeconds: 5 } }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  await React.act(async () => root.render(React.createElement(VideoPromptComposer, { node, onSubmit: async (prompt: string, parameters: Record<string, unknown>) => { submissions.push({ prompt, parameters }) } })))
+
+  const form = container.querySelector('.design-video-composer') as HTMLFormElement
+  const textarea = container.querySelector('[aria-label="视频生成描述"]') as HTMLTextAreaElement
+  assert.ok(form.querySelector('.design-video-composer-body'))
+  assert.equal(textarea.maxLength, 7000)
+  assert.equal(container.querySelector('.design-video-model')?.textContent?.includes('MiniMax H3'), true)
+  assert.equal(container.querySelector('[role="dialog"]'), null, '参数面板默认关闭')
+  assert.equal(container.querySelectorAll('.design-video-settings-trigger').length, 1, '参数摘要整体应为一个按钮')
+  await React.act(async () => (container.querySelector('.design-video-settings-trigger') as HTMLButtonElement).click())
+  assert.ok(container.querySelector('[role="dialog"][aria-label="视频生成设置"]'), '点击参数应展示统一设置弹窗')
+  await React.act(async () => ([...container.querySelectorAll('[role="tab"]')].find(item => item.textContent === '首尾帧') as HTMLButtonElement).click())
+  assert.equal(container.querySelectorAll('.design-video-ratio-grid button').length, 1, '首尾帧仅展示自适应比例')
+  await React.act(async () => ([...container.querySelectorAll('[role="tab"]')].find(item => item.textContent === '全能参考') as HTMLButtonElement).click())
+  await React.act(async () => ([...container.querySelectorAll('.design-video-ratio-grid button')].find(item => item.textContent === '9:16') as HTMLButtonElement).click())
+  await React.act(async () => ([...container.querySelectorAll('.design-video-resolution-options button')].find(item => item.textContent === '768P') as HTMLButtonElement).click())
+  await React.act(async () => (container.querySelector('[aria-label="增加视频时长"]') as HTMLButtonElement).click())
+  const sound = container.querySelector('[role="switch"]') as HTMLButtonElement
+  assert.equal(sound.getAttribute('aria-checked'), 'true')
+  await React.act(async () => sound.click())
+  assert.equal(sound.getAttribute('aria-checked'), 'false')
+
+  await React.act(async () => (container.querySelector('[aria-label="展开输入框"]') as HTMLButtonElement).click())
+  assert.equal(form.classList.contains('is-expanded'), true)
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+  await React.act(async () => { setter?.call(textarea, '小猫在摘菜'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  assert.equal(container.querySelector('.design-video-composer-meta')?.textContent?.includes('5 / 7000'), true)
+  await React.act(async () => (container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).click())
+  assert.deepEqual(submissions, [{ prompt: '小猫在摘菜', parameters: { aspectRatio: '9:16', resolution: '768P', durationSeconds: 6 } }])
+})

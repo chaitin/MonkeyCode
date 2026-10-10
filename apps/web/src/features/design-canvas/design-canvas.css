@@ -2695,15 +2695,74 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-video-history-menu [role="menuitem"] small { color:var(--muted-foreground); font-size:10px }
 
 .design-video-composer-position { position:absolute; z-index:44 }
-.design-video-composer { overflow:hidden; border:1px solid rgba(184,110,70,.32); border-radius:14px; background:rgba(255,255,255,.98); box-shadow:0 16px 48px rgba(22,17,14,.2); backdrop-filter:blur(16px) }
-.design-video-composer textarea { display:block; box-sizing:border-box; width:100%; min-height:78px; resize:none; border:0; outline:0; padding:14px 15px 8px; color:var(--foreground); background:transparent; font:inherit; font-size:13px }
-.design-video-composer-controls { display:flex; align-items:center; gap:7px; padding:8px 10px; border-top:1px solid rgba(0,0,0,.07); color:var(--muted-foreground); font-size:11px }
-.design-video-composer-controls button,.design-video-composer-controls select,.design-video-model { height:28px; border:1px solid rgba(0,0,0,.1); border-radius:8px; background:#fff; color:var(--foreground); padding:0 8px; font-size:11px }
-.design-video-composer-controls select { max-width:112px }
-.design-video-composer-controls button[type="submit"] { margin-left:auto; width:29px; padding:0; border-radius:50%; color:white; background:#1c1d20; font-size:16px }
-.design-video-composer-controls button:disabled { opacity:.42 }
-.design-video-model { display:flex; align-items:center; max-width:130px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.design-video-cost { white-space:nowrap }
+.design-video-composer { position:relative; overflow:visible; border:1px solid color-mix(in srgb,var(--border) 72%,transparent); border-radius:16px; background:color-mix(in srgb,var(--card) 97%,transparent); box-shadow:0 12px 34px rgba(22,17,14,.12); backdrop-filter:blur(18px); transition:width .18s ease,transform .18s ease }
+.design-video-composer.is-expanded { position:relative; left:50%; width:min(760px,calc(100vw - 64px)); transform:translateX(-50%) }
+.design-video-composer-body { position:relative; min-height:218px }
+.design-video-composer textarea { display:block; box-sizing:border-box; width:100%; min-height:218px; resize:none; border:0; outline:0; padding:70px 14px 42px; color:var(--foreground); background:transparent; font:inherit; font-size:14px; line-height:1.6 }
+.design-video-composer textarea::placeholder { color:color-mix(in srgb,var(--muted-foreground) 75%,transparent) }
+.design-video-composer.is-expanded .design-video-composer-body,.design-video-composer.is-expanded textarea { min-height:min(420px,calc(100vh - 180px)) }
+.design-video-add { position:absolute; z-index:2; top:8px; left:8px; display:grid; width:48px; height:48px; place-items:center; border:1px dashed color-mix(in srgb,var(--border) 80%,transparent); border-radius:9px; color:var(--muted-foreground); background:transparent; font-size:22px; font-weight:300 }
+.design-video-add:disabled { opacity:1; cursor:default }
+.design-video-expand { position:absolute; z-index:2; top:8px; right:8px; display:grid; width:28px; height:28px; place-items:center; border:0; border-radius:7px; color:var(--muted-foreground); background:transparent }
+.design-video-expand:hover { color:var(--foreground); background:var(--muted) }
+.design-video-expand svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.25; stroke-linecap:round; stroke-linejoin:round }
+.design-video-composer-meta { position:absolute; right:14px; bottom:10px; display:flex; align-items:center; gap:9px; color:color-mix(in srgb,var(--muted-foreground) 72%,transparent); font-size:10px }
+.design-video-composer-meta button { border:0; padding:0; color:inherit; background:transparent; font:inherit }
+.design-video-composer-meta button:hover { color:var(--foreground) }
+.design-video-copy-icon { position:relative; width:12px; height:12px; border:1px solid currentColor; border-radius:2px }
+.design-video-copy-icon::before { content:""; position:absolute; width:8px; height:8px; top:-4px; left:-4px; border:1px solid currentColor; border-radius:2px; background:var(--card) }
+.design-video-text-icon { font:12px/1 Georgia,serif }
+.design-video-composer-controls { display:flex; min-width:0; min-height:44px; align-items:center; gap:8px; overflow-x:auto; padding:6px 8px 6px 14px; border-top:1px solid color-mix(in srgb,var(--border) 62%,transparent); border-radius:0 0 15px 15px; color:var(--muted-foreground); background:var(--card); font-size:11px; scrollbar-width:none }
+.design-video-composer-controls::-webkit-scrollbar { display:none }
+.design-video-model { display:flex; min-width:0; max-width:128px; align-items:center; gap:5px; color:var(--foreground); white-space:nowrap }
+.design-video-model > span { overflow:hidden; text-overflow:ellipsis }
+.design-video-model svg { width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:1.1; stroke-linecap:round }
+.design-video-divider { width:1px; height:14px; flex:none; background:color-mix(in srgb,var(--border) 80%,transparent) }
+.design-video-count,.design-video-cost { flex:none; white-space:nowrap }
+.design-video-settings-trigger { display:flex; height:28px; flex:none; align-items:center; gap:8px; border:0; border-radius:7px; padding:0 5px; color:var(--muted-foreground); background:transparent; font:inherit; white-space:nowrap }
+.design-video-settings-trigger:hover,.design-video-settings-trigger[aria-expanded="true"] { color:var(--foreground); background:var(--muted) }
+.design-video-settings-trigger > span,.design-video-settings-trigger .is-ratio,.design-video-settings-trigger .is-duration { display:flex; align-items:center; gap:3px }
+.design-video-settings-trigger svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round }
+.design-video-ratio-icon { width:10px; height:7px; border:1px solid currentColor; border-radius:2px }
+.design-video-settings { position:absolute; z-index:8; left:50%; bottom:52px; box-sizing:border-box; width:min(380px,calc(100vw - 40px)); padding:12px 10px 14px; transform:translateX(-50%); border:1px solid color-mix(in srgb,var(--border) 72%,transparent); border-radius:17px; color:var(--foreground); background:var(--card); box-shadow:0 16px 48px rgba(20,20,22,.16); font-size:12px }
+.design-video-settings-label { display:block; margin:0 0 9px; color:var(--muted-foreground) }
+.design-video-mode-tabs { display:grid; grid-template-columns:1fr 1fr; gap:0; margin-bottom:16px; padding:2px; border-radius:8px; background:var(--muted) }
+.design-video-mode-tabs button { height:28px; border:0; border-radius:7px; color:var(--muted-foreground); background:transparent; font-size:12px }
+.design-video-mode-tabs button[aria-selected="true"] { color:var(--foreground); background:var(--card); box-shadow:0 1px 3px rgba(0,0,0,.06) }
+.design-video-ratio-grid { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px }
+.design-video-ratio-grid button { display:flex; width:66px; height:56px; flex-direction:column; align-items:center; justify-content:center; gap:5px; border:1px solid var(--border); border-radius:8px; color:var(--muted-foreground); background:transparent; font-size:10px }
+.design-video-ratio-grid button.is-selected { border-color:var(--foreground); color:var(--foreground); background:color-mix(in srgb,var(--muted) 40%,transparent) }
+.design-video-ratio-preview { display:block; width:13px; height:9px; border:1.5px solid currentColor; border-radius:2px }
+.design-video-ratio-preview[data-ratio="自适应"] { width:12px; height:14px; border-color:var(--border) }
+.design-video-ratio-preview[data-ratio="4:3"] { width:13px; height:10px }
+.design-video-ratio-preview[data-ratio="1:1"] { width:11px; height:11px }
+.design-video-ratio-preview[data-ratio="3:4"] { width:10px; height:13px }
+.design-video-ratio-preview[data-ratio="9:16"] { width:8px; height:14px }
+.design-video-ratio-preview[data-ratio="21:9"] { width:15px; height:7px }
+.design-video-resolution-options { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:16px }
+.design-video-resolution-options button { height:29px; border:1px solid var(--border); border-radius:8px; color:var(--muted-foreground); background:transparent; font-size:12px }
+.design-video-resolution-options button.is-selected { border-color:var(--foreground); color:var(--foreground); background:color-mix(in srgb,var(--muted) 34%,transparent) }
+.design-video-duration-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px }
+.design-video-duration-heading .design-video-settings-label { margin:0 }
+.design-video-duration-heading > div { display:flex; align-items:center; gap:9px }
+.design-video-duration-heading button { display:grid; width:20px; height:20px; place-items:center; border:0; border-radius:50%; color:var(--muted-foreground); background:var(--muted); line-height:1 }
+.design-video-duration-heading button:disabled { opacity:.4 }
+.design-video-duration-heading strong { min-width:12px; text-align:center; font-size:12px; font-weight:500 }
+.design-video-duration-heading small { margin-left:-5px; color:var(--muted-foreground); font-size:9px }
+.design-video-duration-range { width:100%; height:27px; margin:0; appearance:none; border-radius:8px; outline:0; background:linear-gradient(to right,color-mix(in srgb,var(--muted-foreground) 32%,var(--muted)) 0 var(--video-duration-progress),var(--muted) var(--video-duration-progress) 100%) }
+.design-video-duration-range::-webkit-slider-thumb { width:12px; height:27px; appearance:none; border:0; border-radius:4px; background:color-mix(in srgb,var(--muted-foreground) 24%,transparent); cursor:pointer }
+.design-video-duration-range::-moz-range-thumb { width:12px; height:27px; border:0; border-radius:4px; background:color-mix(in srgb,var(--muted-foreground) 24%,transparent); cursor:pointer }
+.design-video-duration-scale { display:flex; justify-content:space-between; margin:7px 9px 18px; color:var(--muted-foreground); font-size:9px }
+.design-video-sound-row { display:flex; align-items:center; justify-content:space-between; color:var(--muted-foreground) }
+.design-video-sound-row > button { position:relative; width:40px; height:20px; border:0; border-radius:999px; background:var(--muted) }
+.design-video-sound-row > button[aria-checked="true"] { background:#66686c }
+.design-video-sound-row > button span { position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:white; box-shadow:0 1px 3px rgba(0,0,0,.2); transition:transform .15s ease }
+.design-video-sound-row > button[aria-checked="true"] span { transform:translateX(20px) }
+.design-video-control-spacer { min-width:8px; flex:1 }
+.design-video-cost { color:var(--muted-foreground) }
+.design-video-composer-controls button[type="submit"] { display:grid; width:34px; height:34px; flex:none; place-items:center; border:0; border-radius:10px; color:white; background:#050505 }
+.design-video-composer-controls button[type="submit"] svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+.design-video-composer-controls button[type="submit"]:disabled { opacity:.38 }
 
 .video-trim-backdrop { position:absolute; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(10,10,12,.58); backdrop-filter:blur(5px) }
 .video-trim-dialog { width:min(760px,calc(100vw - 48px)); max-height:calc(100vh - 48px); overflow:auto; border:1px solid rgba(255,255,255,.1); border-radius:18px; color:#f5f5f6; background:#1a1b1f; box-shadow:0 28px 90px rgba(0,0,0,.5) }
