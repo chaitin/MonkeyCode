@@ -23,11 +23,12 @@
 - `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
+- `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
 - `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
-- `package.mjs`：安装包构建与产物校验；配置解析复用 package-config，并保留原有导出入口。
-- `package.test.mjs`：验证 package 的行为。
+- `package.mjs`：安装包构建与产物校验；配置解析复用 package-config，图标与资源检查通过后整理更新目录。
+- `package.test.mjs`：验证打包输入、资源完整性与 ICNS 兼容性；覆盖 Finder 花屏回归。
 - `runtime-go.mjs`：把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/。
 - `release-preflight.mjs`：在安装依赖前检查 tag、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证四平台发行前置条件、无依赖启动和 workflow 的 Secret 环境映射。

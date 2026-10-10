@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 JSON-RPC 连接与会话订阅关系。
+ * [OUTPUT]: 提供 Client、Registry 与客户端注册、订阅和通知路由。
+ * [POS]: session 的连接登记边界；创建与调度入口通过登记表选择通知接收者。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package session 是会话的生命周期：新建、恢复、关闭、一轮对话、模型与模式切换，以及引擎事件到客户端的投递。
 // 与原 TS 内核（已删除）的 packages/runtime/src/server/{session-manager,live-session,engine-events,approvals,client-registry,one-shot}.ts 对应。
 package session

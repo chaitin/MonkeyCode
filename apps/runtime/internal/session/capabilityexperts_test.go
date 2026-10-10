@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖能力专家加载器与临时资源包。
+ * [OUTPUT]: 验证专家清单、技能文件及能力依赖约束。
+ * [POS]: 能力专家包入口回归；无效依赖必须在发布到资源库前被拒绝。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (

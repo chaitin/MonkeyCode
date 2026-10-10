@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
+ * [OUTPUT]: 提供资源准备、激活、热更新和客户端资源快照。
+ * [POS]: session 的资源协调器；创建时继承 creation.go 的总截止时间。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (
@@ -98,8 +104,8 @@ type skillTask struct {
 }
 
 const (
-	// newSessionPreparation 是新建会话准备资源的总时限：加上引擎启动与 session/create，仍早于客户端 180 秒的请求超时
-	newSessionPreparation = 120 * time.Second
+	// 资源准备最多 120 秒；后续能力与引擎初始化继续使用创建请求的剩余预算。
+	newSessionPreparation = time.Duration(NewSessionPreparationMs) * time.Millisecond
 	preparationIdle       = 30 * time.Second
 )
 

@@ -4,13 +4,13 @@
 
 成员清单：
 
-此清单记录纳入版本控制的项目文档。
+此清单包含项目文档与方案草稿，实施状态以正文为准。
 
 - `ARCHITECTURE.md`：项目全景、职责边界与跨进程数据流。
 - `BACKEND-INTEGRATION-REQUIREMENTS.md`：技能库客户端与 MonkeyCode 后端的接口约定。
 - `BROWSER-CONTROL-PLAN.md`：桌面控制浏览器的技术方案与扩展位置。
 - `BROWSER-CONTROL.md`：浏览器控制的使用入口和能力边界。
-- `BUILDING.md`：本地构建准备、引擎版本与发布步骤。
+- `BUILDING.md`：本地构建准备、引擎版本、macOS 图标兼容检查与发布步骤。
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
 - `DESIGN-CANVAS-ARCHITECTURE.md`：本地无限画布的目标、范围和架构。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。
@@ -18,8 +18,10 @@
 - `MEDIA-MCP.md`：媒体 MCP 的本地配置、启动与端到端验证。
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
+- `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定。
-- `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含 OAuth 回环登录和桌面返回路径。
+- `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建总预算、OAuth 回环登录和桌面返回路径。
+- `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
 - `SESSION-REPORTING-PLAN.md`：会话上报和使用统计的方案决策。
 - `SESSION-REPORTING-REVIEW.md`：会话上报方案的架构审查意见。
 - `SESSION-REPORTING-SPEC.md`：会话上报的实施规格、常量和限制。

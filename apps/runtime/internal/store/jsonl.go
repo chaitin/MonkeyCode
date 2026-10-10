@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本机文件、UTF-8 校验和字节偏移。
+ * [OUTPUT]: 向 store 提供 JSONL 顺读、倒读与记录边界校验。
+ * [POS]: 会话历史的文件读取层；投影重建、分页和大纲共用字节边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package store
 
 import (

@@ -1,4 +1,4 @@
-# [INPUT]: 依赖桌面构建产物、web 资源和各平台运行时二进制。
+# [INPUT]: 依赖桌面构建产物、图标源图、web 资源和各平台运行时二进制。
 # [OUTPUT]: 生成安装包、更新元数据和 monkeyai 系统协议声明。
 # [POS]: 桌面分发配置；app-links.ts 接收安装包注册的打开应用链接。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -49,6 +49,8 @@ extraResources:
     to: web
   - from: resources/tray
     to: tray
+    filter:
+      - '*.png'
   - from: resources/icon.png
     to: icon.png
   - from: ../../packages/design-expert

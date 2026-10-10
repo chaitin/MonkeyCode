@@ -1,0 +1,201 @@
+/**
+ * [INPUT]: 依赖真实创建入口、引擎适配器与隔离的 Go 子进程协议替身。
+ * [OUTPUT]: 验证默认总预算、较短调用方截止时间、迟到实例回收及取消后的清理上下文。
+ * [POS]: 创建链路的回归测试；不连接模型服务，不等待生产环境的长超时。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+)
+
+type creationCatalog struct{}
+
+func (creationCatalog) Models() []models.AgentModel {
+	return []models.AgentModel{{ID: "fixture", Model: "fixture", Protocol: models.ChatProtocols[0], ContextWindowTokens: 8192}}
+}
+func (creationCatalog) Gateway() *models.Gateway {
+	return &models.Gateway{BaseURL: "https://gateway.example.test"}
+}
+func (creationCatalog) Key() *identity.GatewayKey { return &identity.GatewayKey{APIKey: "fixture"} }
+func (creationCatalog) UserID() string            { return "fixture" }
+
+func creationManager(t *testing.T) *Manager {
+	t.Helper()
+	profile := t.TempDir()
+	local := store.NewLocalConfig(profile, make([]byte, 32), true)
+	return &Manager{deps: Deps{
+		ProfileDir: profile, Local: local, Models: models.NewRegistry(local, creationCatalog{}),
+		Closing: func() bool { return false },
+	}}
+}
+
+func TestNewSessionBoundsEveryCreationMode(t *testing.T) {
+	for _, once := range []bool{false, true} {
+		t.Run(map[bool]string{false: "persistent", true: "run-once"}[once], func(t *testing.T) {
+			m := creationManager(t)
+			stopped := errors.New("stop before initialization")
+			started := time.Now()
+			m.deps.EnsureEngine = func(ctx context.Context) error {
+				deadline, bounded := ctx.Deadline()
+				remaining := time.Until(deadline)
+				if !bounded || deadline.Before(started.Add(newSessionTimeout)) || remaining > newSessionTimeout {
+					t.Fatalf("creation must carry one 150s deadline, got %v (bounded %v)", remaining, bounded)
+				}
+				return stopped
+			}
+			_, err := m.NewSession(context.Background(), t.TempDir(), map[string]any{"model": "fixture", "runOnce": once}, nil)
+			if !errors.Is(err, stopped) {
+				t.Fatalf("unexpected creation result: %v", err)
+			}
+		})
+	}
+	if newSessionTimeout+creationCleanupTimeout >= 180*time.Second {
+		t.Fatal("creation and rollback must finish before the ACP client's 180s deadline")
+	}
+}
+
+func TestNewSessionRejectsCancelledCallerBeforeSideEffects(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (&Manager{}).NewSession(ctx, "", nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled creation returned %v", err)
+	}
+}
+
+func TestCreationCleanupOutlivesTheRequestButRemainsBounded(t *testing.T) {
+	type key struct{}
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), key{}, "request"))
+	cancel()
+	cleanup, stop := creationCleanupContext(ctx)
+	defer stop()
+	deadline, bounded := cleanup.Deadline()
+	if cleanup.Err() != nil || cleanup.Value(key{}) != "request" || !bounded || time.Until(deadline) > creationCleanupTimeout {
+		t.Fatalf("cleanup must retain request values with its own bounded lifetime: %v", cleanup.Err())
+	}
+}
+
+func TestCreationStagesShareCallerBudgetAndDestroyLateEngineSession(t *testing.T) {
+	for _, once := range []bool{false, true} {
+		t.Run(map[bool]string{false: "persistent", true: "run-once"}[once], func(t *testing.T) {
+			m := creationManager(t)
+			gate := filepath.Join(t.TempDir(), "release-create")
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			e, err := engine.NewOhMyAgent(engine.Options{Bin: binary, Args: []string{"-test.run=^TestCreationEngineProcess$", "--"}, ProfileDir: m.deps.ProfileDir, Env: map[string]string{"MONKEYAI_TEST_CREATION_ENGINE": gate}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sessions, err := store.NewStore(m.deps.ProfileDir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(sessions.FlushAll)
+			reporter, err := reporting.New(reporting.Options{ProfileDir: m.deps.ProfileDir, Device: reporting.Device{MachineID: "20000000-0000-4000-8000-000000000001", ClientType: "desktop"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(reporter.Stop)
+			t.Cleanup(func() { _ = os.WriteFile(gate, nil, 0o600); e.Stop() })
+			m.deps.Engine, m.deps.Store, m.deps.Reporting = e, sessions, reporter
+			m.deps.Clients = NewRegistry(nil)
+			m.deps.Log = func(string) {}
+			m.deps.APIKey = func() string { return "fixture" }
+			m.deps.Library = NewLibrary(m.deps.ProfileDir, m.deps.Local, nil, m.deps.Log)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := e.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			caller, stop := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer stop()
+			deadline, _ := caller.Deadline()
+			m.deps.EnsureEngine = func(ctx context.Context) error {
+				if got, _ := ctx.Deadline(); !got.Equal(deadline) {
+					t.Fatal("creation extended the caller's deadline")
+				}
+				// 启动阶段先消费一部分预算，后续 session/create 不能重新计时。
+				select {
+				case <-time.After(100 * time.Millisecond):
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			m = NewManager(m.deps)
+			_, err = m.NewSession(caller, t.TempDir(), map[string]any{"model": "fixture", "runOnce": once}, nil)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("blocked creation returned %v", err)
+			}
+			if time.Since(deadline) > time.Second || len(sessions.List()) != 0 || m.oneShots.Has("late-session") {
+				t.Fatal("expired creation must return promptly without publishing a session")
+			}
+			if err := os.WriteFile(gate, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			until := time.Now().Add(3 * time.Second)
+			for {
+				if data, err := os.ReadFile(gate + ".destroyed"); err == nil && string(data) == "late-session" {
+					break
+				}
+				if time.Now().After(until) {
+					t.Fatal("late engine session was not destroyed")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
+	}
+}
+
+// ---------- 隔离引擎替身 ----------
+func TestCreationEngineProcess(t *testing.T) {
+	gate := os.Getenv("MONKEYAI_TEST_CREATION_ENGINE")
+	if gate == "" {
+		return
+	}
+	encoder := json.NewEncoder(os.Stdout)
+	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources"}}})
+	decoder := json.NewDecoder(os.Stdin)
+	for {
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				SessionID string `json:"session_id"`
+			} `json:"params"`
+		}
+		if decoder.Decode(&request) != nil {
+			break
+		}
+		result := map[string]any{}
+		if request.Method == "session/create" {
+			for {
+				if _, err := os.Stat(gate); err == nil {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			result["session_id"] = "late-session"
+		}
+		if request.Method == "session/destroy" {
+			_ = os.WriteFile(gate+".destroyed", []byte(request.Params.SessionID), 0o600)
+		}
+		_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
+	}
+	os.Exit(0)
+}

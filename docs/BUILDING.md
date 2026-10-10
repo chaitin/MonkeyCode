@@ -62,6 +62,19 @@ Base UI + Tailwind 冲突，所以只用同一套图标的静态 SVG，匹配规
 用自制的模块加载器直接跑 `.tsx`，直接 `import` `.svg` 会被 Node 当成 JS 解析。增删品牌改脚本
 里的 `ICONS` 和 `model-brand.ts` 里的匹配规则，再重新运行脚本。
 
+## macOS 应用图标
+
+`apps/desktop/resources/icon-mac.png` 是 macOS 图标源图。
+electron-builder 在打包时将源图转换为 `Contents/Resources/icon.icns`。
+依赖下限为 26.16.1，具体版本由 `pnpm-lock.yaml` 锁定。
+26.15.2、26.15.3 的转换器会使 Finder 的 16px、32px 图标花屏，大图与 Retina 图标可能正常。
+上游问题与修复见 [electron-builder #9940](https://github.com/electron-userland/electron-builder/issues/9940)。
+
+打包后，`scripts/package-icons.mjs` 检查 ICNS 容器与普通、Retina 小尺寸帧。
+检查失败会停止打包流程，产物不会写入更新目录。
+更换图标或升级转换器后，在 macOS 上用 `iconutil -c iconset` 解码产物，检查各尺寸图像。
+修复需要重新打包并安装；不要直接修改已签名应用内的 `icon.icns`。
+
 ## GitHub Actions
 
 工作流只在推送 `vYY.MDD.N` tag 时启动。先运行 `pnpm version:date`，填写 `release-notes/<版本>.md`，提交版本号和日志，再创建并推送对应 tag。CI 会检查三者一致，并递归检出子模块。

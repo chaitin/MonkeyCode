@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 package-config 的输入校验、各平台构建器与产物校验器。
- * [OUTPUT]: 提供打包命令、产物验证函数及本地打包入口。
+ * [INPUT]: 依赖 package-config 的输入校验、各平台构建器与资源、图标及签名校验器。
+ * [OUTPUT]: 提供打包命令与产物验证；校验通过后整理更新目录。
  * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,7 @@ import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
 import { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
+import { verifyMacIcon } from './package-icons.mjs'
 
 export { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 
@@ -175,6 +176,7 @@ async function main() {
   verifyRuntimePayload(root, target)
   verifyBrowserPayload(root, target)
   verifyNativeModules(root, target)
+  verifyMacIcon(root, target)
   // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败
   await verifyFuses(root, target)
   verifyMacSigning(root, target)

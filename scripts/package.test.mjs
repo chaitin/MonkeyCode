@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖打包输入规则、产物与 ICNS 验证函数、临时文件系统。
+ * [OUTPUT]: 验证打包命令、签名要求、Finder 图标及各平台资源完整性。
+ * [POS]: 打包脚本测试入口；使用隔离产物检查发行约束。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
@@ -5,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyPptxPayload, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
+import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
@@ -95,6 +102,80 @@ test('macOS signature verification checks the publisher and app identity, and re
 })
 
 const INDEX = '<!doctype html><html><head>\n<script type="module" crossorigin src="/assets/index-1s6xy5CH.js"></script>\n<link rel="stylesheet" crossorigin href="/assets/index-B1Yps9ve.css">\n</head><body><div id="root"></div></body></html>'
+
+// ---------- macOS 小尺寸图标回归 ----------
+// 只构造容器与帧类型；像素解码使用真实打包产物及 macOS iconutil 验证。
+function icns(entries) {
+  const chunks = entries.map(([type, content]) => {
+    const data = Buffer.from(content)
+    const header = Buffer.alloc(8)
+    header.write(type)
+    header.writeUInt32BE(8 + data.length, 4)
+    return Buffer.concat([header, data])
+  })
+  const header = Buffer.alloc(8)
+  header.write('icns')
+  header.writeUInt32BE(8 + chunks.reduce((size, chunk) => size + chunk.length, 0), 4)
+  return Buffer.concat([header, ...chunks])
+}
+
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex')
+const RETINA_ICONS = [['ic11', PNG], ['ic12', PNG]]
+const COMPATIBLE_ICONS = [['ic04', 'ARGB'], ['ic05', 'ARGB'], ...RETINA_ICONS]
+
+test('macOS icons reject the 26.15.3 PNG regression even when Retina or compatible frames exist', () => {
+  const broken = [['icp4', PNG], ['icp5', PNG], ['icp6', PNG], ...RETINA_ICONS]
+  const problems = macIconProblems(icns(broken))
+  for (const type of ['icp4', 'icp5', 'icp6']) assert.ok(problems.some(problem => problem.includes(type)))
+  assert.ok(problems.includes('缺少兼容的 16px 图标'))
+  assert.ok(problems.includes('缺少兼容的 32px 图标'))
+  assert.ok(macIconProblems(icns([...COMPATIBLE_ICONS, ...broken])).length > 0)
+})
+
+test('macOS icons accept ARGB and RGB with masks, but require ordinary and Retina frames', () => {
+  assert.deepEqual(macIconProblems(icns(COMPATIBLE_ICONS)), [])
+  const legacy = [['is32', 'rgb'], ['s8mk', 'alpha'], ['il32', 'rgb'], ['l8mk', 'alpha'], ...RETINA_ICONS]
+  assert.deepEqual(macIconProblems(icns(legacy)), [])
+  for (const entries of [COMPATIBLE_ICONS, legacy]) {
+    for (const [type] of entries) {
+      assert.ok(macIconProblems(icns(entries.filter(entry => entry[0] !== type))).length > 0, `缺少 ${type} 应阻止打包`)
+    }
+  }
+})
+
+test('truncated and invalid ICNS lengths fail without hanging the package verifier', () => {
+  const valid = icns(COMPATIBLE_ICONS)
+  const truncatedBlock = Buffer.from(valid.subarray(0, -1))
+  truncatedBlock.writeUInt32BE(truncatedBlock.length, 4)
+  const shortHeader = Buffer.from('icns0000ic04')
+  shortHeader.writeUInt32BE(shortHeader.length, 4)
+  for (const data of [Buffer.alloc(0), Buffer.from('not-icns'), valid.subarray(0, -1), truncatedBlock, shortHeader]) {
+    assert.ok(macIconProblems(data).length > 0)
+  }
+  for (const length of [0, 8, valid.length]) {
+    const invalid = Buffer.from(valid)
+    invalid.writeUInt32BE(length, 12)
+    assert.ok(macIconProblems(invalid).length > 0)
+  }
+})
+
+test('macOS package verification checks both architectures, custom output, and skips other platforms', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  for (const arch of ['arm64', 'x64']) {
+    const target = { os: 'mac', arch }
+    const output = join(root, 'artifacts')
+    assert.throws(() => verifyMacIcon(root, target, output), /缺少 macOS 应用图标/)
+    const icon = join(dirname(webPayloadDir(output, target)), 'icon.icns')
+    mkdirSync(dirname(icon), { recursive: true })
+    writeFileSync(icon, icns([['icp4', PNG], ['icp5', PNG], ...RETINA_ICONS]))
+    assert.throws(() => verifyMacIcon(root, target, output), /不兼容 Finder/)
+    writeFileSync(icon, icns(COMPATIBLE_ICONS))
+    verifyMacIcon(root, target, output)
+  }
+  for (const os of ['linux', 'win']) verifyMacIcon('/missing-project', { os, arch: 'x64' })
+})
 
 test('the packaged frontend is located next to the app on every platform and matches the configured extra resource', () => {
   assert.equal(webPayloadDir('/out', { os: 'mac', arch: 'arm64' }), '/out/mac-arm64/MonkeyAI.app/Contents/Resources/web')

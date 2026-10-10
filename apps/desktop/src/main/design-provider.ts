@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron utilityProcess、设计能力入口及共享重启策略。
+ * [OUTPUT]: 提供设计能力进程启动、运行时端点交付和退出回收。
+ * [POS]: main 的设计能力监督者；Go runtime 通过协议接入独立进程的能力。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { app, utilityProcess, type UtilityProcess } from 'electron'
 import designProviderEntry from '@monkeyai/design-provider?modulePath'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'

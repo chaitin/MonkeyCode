@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 @electron/fuses 与打包产物的二进制及 Info.plist。
+ * [OUTPUT]: 提供跨平台产物路径、fuses 解码及完整性开关核验。
+ * [POS]: 打包后的安全开关验证器；package.mjs 在发行签名核验前调用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'

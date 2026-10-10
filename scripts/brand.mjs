@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+/**
+ * [INPUT]: 依赖品牌源图与 sharp 的裁切、缩放和透明蒙版。
+ * [OUTPUT]: 生成界面 logo、各平台图标源图和托盘 PNG。
+ * [POS]: 品牌资源派生入口；electron-builder 将应用图标源图转换为平台格式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。
 //
 //   pnpm brand <源图.png> [--radius 0.22] [--threshold 60] [--inset 2] [--preview]

@@ -7,13 +7,14 @@
 - `.DS_Store`：本目录的配置或资源文件。
 - `electron-builder.yml`：安装包、资源与更新源配置；声明 monkeyai 系统协议以唤起桌面端。
 - `electron.vite.config.ts`：桌面壳只构建 main 与 preload。前端是 apps/web，开发时加载它的 dev server，打包时把它的产物装进 Resources/web。
-- `package.json`：模块命令与依赖版本；dev 经独立启动器准备系统唤起入口。
+- `package.json`：模块命令与依赖版本；electron-builder 从 26.16.1 起解析，避免 macOS 小图标转换回归；dev 经独立启动器准备系统唤起入口。
 - `tsconfig.json`：模块 TypeScript 配置。
 - `tsconfig.node.tsbuildinfo`：本目录的配置或资源文件。
 - `tsconfig.web.tsbuildinfo`：本目录的配置或资源文件。
 
 子模块：
 
+- [resources/guidelines.md](resources/guidelines.md)
 - [scripts/guidelines.md](scripts/guidelines.md)
 - [src/main/guidelines.md](src/main/guidelines.md)
 - [src/preload/guidelines.md](src/preload/guidelines.md)

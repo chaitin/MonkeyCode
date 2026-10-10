@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 fuses 验证函数、@electron/fuses 枚举和打包配置。
+ * [OUTPUT]: 验证安全开关、配置一致性及平台产物路径。
+ * [POS]: fuses 验证器的单元测试；不修改应用二进制。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
