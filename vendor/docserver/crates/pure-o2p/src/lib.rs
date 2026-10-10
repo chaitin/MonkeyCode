@@ -55,14 +55,20 @@ pub fn convert(mut request: Request) -> Result {
         Format::Docx => flow::docx_to_pdf_with_options(&bytes, &request.options),
         Format::Odt => flow::odt_to_pdf_with_options(&bytes, &request.options),
         Format::Pptx => {
-            let fixed = pptx::convert_to_fixed(std::io::Cursor::new(&bytes));
+            let fixed = pptx::convert_to_fixed_with_options(
+                std::io::Cursor::new(&bytes),
+                &request.options,
+            );
             if let Some(progress) = &progress {
                 progress.report("layout", 0.6);
             }
             fixed_to_pdf(fixed)
         }
         Format::Odp => {
-            let fixed = fixed::odp_to_fixed(std::io::Cursor::new(&bytes));
+            let fixed = fixed::odp_to_fixed_with_options(
+                std::io::Cursor::new(&bytes),
+                &request.options,
+            );
             if let Some(progress) = &progress {
                 progress.report("layout", 0.6);
             }

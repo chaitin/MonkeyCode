@@ -94,33 +94,78 @@ fn paint_node(
         }
         SceneNode::Text(text) => {
             let mut cursor_y = text.bounds.y + text.body.insets[2];
+            let size = text.body.font_size;
             for paragraph in &text.body.paragraphs {
                 if paragraph.text.is_empty() {
                     continue;
                 }
-                let Some(font_id) = font_ids.first().copied() else {
+                // 优先用文本框声明的字体；找不到再退回第一个可用字体，剩下的交给回退。
+                let preferred = text
+                    .body
+                    .family
+                    .as_deref()
+                    .and_then(|family| {
+                        registry.resolve_family(family, text.body.bold, text.body.italic)
+                    })
+                    .or_else(|| font_ids.first().copied());
+                let Some(preferred) = preferred else {
                     warnings.push(warning("PPTX 文本未找到字体", "scene"));
                     continue;
                 };
-                let shaped =
-                    registry.shape(&paragraph.text, Some(font_id), TextDirection::LeftToRight);
-                let Ok(shaped) = shaped else { continue };
-                let metrics = registry
-                    .metrics(font_id)
-                    .map(|m| m.units_per_em as f64)
-                    .unwrap_or(1000.0);
-                let glyphs = shaped
-                    .glyphs
-                    .into_iter()
-                    .map(|glyph| {
-                        Glyph::new(
-                            glyph.glyph_id,
-                            glyph.cluster,
-                            f64::from(glyph.x_advance) * text.body.font_size / metrics,
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let line_width: f64 = glyphs.iter().map(|glyph| glyph.advance).sum();
+                let Ok(shaped) =
+                    registry.shape(&paragraph.text, Some(preferred), TextDirection::LeftToRight)
+                else {
+                    continue;
+                };
+                // 回退可能让同一段落用上多种字体：按实际命中的字体把连续的簇
+                // 合并成片段，每个片段必须携带各自的字体字节，否则字形 id 会被
+                // 按错误的字体绘制（表现为乱码/拉丁乱字）。
+                let mut segments: Vec<(Option<FontId>, String)> = Vec::new();
+                for cluster in &shaped.clusters {
+                    match segments.last_mut() {
+                        Some((font, run_text)) if *font == cluster.font => {
+                            run_text.push_str(&cluster.text)
+                        }
+                        _ => segments.push((cluster.font, cluster.text.clone())),
+                    }
+                }
+                let mut painted: Vec<(Option<FontId>, String, Vec<Glyph>)> = Vec::new();
+                for (font, segment_text) in segments {
+                    let glyphs = match font {
+                        Some(font_id) => {
+                            let upem = registry
+                                .metrics(font_id)
+                                .map(|m| m.units_per_em as f64)
+                                .unwrap_or(1000.0);
+                            match registry.shape(
+                                &segment_text,
+                                Some(font_id),
+                                TextDirection::LeftToRight,
+                            ) {
+                                Ok(segment) => segment
+                                    .glyphs
+                                    .into_iter()
+                                    .map(|glyph| {
+                                        Glyph::new(
+                                            glyph.glyph_id,
+                                            glyph.cluster,
+                                            f64::from(glyph.x_advance) * size / upem,
+                                        )
+                                    })
+                                    .collect(),
+                                Err(_) => Vec::new(),
+                            }
+                        }
+                        // 无字体覆盖：留出占位宽度，PDF 侧会画可见方块。
+                        None => segment_text.chars().map(|_| Glyph::new(0, 0, size)).collect(),
+                    };
+                    painted.push((font, segment_text, glyphs));
+                }
+                let line_width: f64 = painted
+                    .iter()
+                    .flat_map(|(_, _, glyphs)| glyphs.iter())
+                    .map(|glyph| glyph.advance)
+                    .sum();
                 let x = match paragraph.align.as_deref().or(text.body.align.as_deref()) {
                     Some("ctr") | Some("center") => {
                         text.bounds.x + (text.bounds.width - line_width) / 2.0
@@ -128,35 +173,34 @@ fn paint_node(
                     Some("r") | Some("right") => text.bounds.x + text.bounds.width - line_width,
                     _ => text.bounds.x + text.body.insets[0],
                 };
-                let mut run = if let Some(bytes) = registry.font_bytes_shared(font_id) {
-                    GlyphRun::with_shared_font_data(
-                        registry
-                            .font(font_id)
-                            .map(|font| font.family)
-                            .unwrap_or_else(|| "sans-serif".into()),
-                        Pt(text.body.font_size),
-                        glyphs,
-                        bytes,
-                        &paragraph.text,
-                    )
-                } else {
-                    GlyphRun::new(
-                        registry
-                            .font(font_id)
-                            .map(|font| font.family)
-                            .unwrap_or_else(|| "sans-serif".into()),
-                        Pt(text.body.font_size),
-                        glyphs,
-                    )
-                };
-                run.color = text.body.color.unwrap_or(crate::model::color::Color::BLACK);
-                run.synthetic_bold = text.body.bold;
-                run.italic = text.body.italic;
-                list.glyph_run(
-                    run,
-                    Point::new(x.max(text.bounds.x), cursor_y + text.body.font_size),
-                );
-                cursor_y += text.body.font_size * 1.2;
+                let mut pen_x = x.max(text.bounds.x);
+                for (font, segment_text, glyphs) in painted {
+                    let width: f64 = glyphs.iter().map(|glyph| glyph.advance).sum();
+                    let family = font
+                        .and_then(|id| registry.font(id))
+                        .map(|registered| registered.family)
+                        .unwrap_or_else(|| "sans-serif".into());
+                    let mut run = match font.and_then(|id| registry.font_bytes_shared(id)) {
+                        Some(bytes) => GlyphRun::with_shared_font_data(
+                            family,
+                            Pt(size),
+                            glyphs,
+                            bytes,
+                            segment_text.clone(),
+                        ),
+                        None => {
+                            let mut run = GlyphRun::new(family, Pt(size), glyphs);
+                            run.source_text = Some(segment_text.clone());
+                            run
+                        }
+                    };
+                    run.color = text.body.color.unwrap_or(crate::model::color::Color::BLACK);
+                    run.synthetic_bold = text.body.bold;
+                    run.italic = text.body.italic;
+                    list.glyph_run(run, Point::new(pen_x, cursor_y + size));
+                    pen_x += width;
+                }
+                cursor_y += size * 1.2;
             }
         }
         SceneNode::Table(table) => {

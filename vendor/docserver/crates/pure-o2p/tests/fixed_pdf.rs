@@ -21,6 +21,19 @@ fn test_font() -> Option<Vec<u8>> {
     .and_then(|path| fs::read(path).ok())
 }
 
+/// 一份单文件 CFF/OpenType 字体（无 glyf 表），用于验证 CFF 嵌入路径。
+fn test_cff_font() -> Option<Vec<u8>> {
+    [
+        "/usr/share/fonts/opentype/urw-base35/NimbusSans-Regular.otf",
+        "/usr/share/fonts/opentype/urw-base35/NimbusRoman-Regular.otf",
+        "/usr/share/fonts/opentype/urw-base35/C059-Roman.otf",
+    ]
+    .iter()
+    .map(FsPath::new)
+    .find(|path| path.is_file())
+    .and_then(|path| fs::read(path).ok())
+}
+
 #[test]
 fn renders_display_list_commands_to_single_page_pdf() {
     let mut list = DisplayList::new(Rect::new(0.0, 0.0, 200.0, 100.0));
@@ -129,6 +142,62 @@ fn embeds_true_type_font_and_preserves_unicode_mapping_for_glyph_runs() {
     assert!(pdf
         .windows(b"<0041>".len())
         .any(|window| window == b"<0041>"));
+}
+
+#[test]
+fn embeds_cff_font_as_fontfile3_cidfonttype0() {
+    let Some(font_bytes) = test_cff_font() else {
+        eprintln!("skipping CFF PDF test: no CFF font installed");
+        return;
+    };
+    let face = ttf_parser::Face::parse(&font_bytes, 0).expect("parse CFF fixture");
+    assert!(
+        face.tables().glyf.is_none() && face.tables().cff.is_some(),
+        "fixture must be a CFF font"
+    );
+    let glyph_id = face.glyph_index('A').expect("glyph for 'A'").0 as u32;
+    let advance = f64::from(
+        face.glyph_hor_advance(ttf_parser::GlyphId(glyph_id as u16))
+            .unwrap_or(0),
+    );
+
+    let mut list = DisplayList::new(Rect::new(0.0, 0.0, 200.0, 100.0));
+    list.glyph_run(
+        GlyphRun::with_font_data(
+            "TestCff",
+            Pt(12.0),
+            vec![Glyph::new(glyph_id, 0, advance)],
+            font_bytes,
+            "A",
+        ),
+        Point::new(10.0, 70.0),
+    );
+
+    let pdf = render_display_list(&list).unwrap();
+    assert!(
+        pdf.windows(b"/Subtype /CIDFontType0".len())
+            .any(|window| window == b"/Subtype /CIDFontType0"),
+        "CFF must embed as CIDFontType0"
+    );
+    assert!(
+        pdf.windows(b"/FontFile3".len())
+            .any(|window| window == b"/FontFile3"),
+        "CFF must embed as FontFile3"
+    );
+    assert!(
+        pdf.windows(b"/Subtype /OpenType".len())
+            .any(|window| window == b"/Subtype /OpenType"),
+        "FontFile3 stream must be typed OpenType"
+    );
+    assert!(
+        !pdf.windows(b"/FontFile2".len())
+            .any(|window| window == b"/FontFile2"),
+        "CFF must not use FontFile2"
+    );
+    assert!(
+        pdf.windows(b"/ToUnicode".len())
+            .any(|window| window == b"/ToUnicode")
+    );
 }
 
 #[test]

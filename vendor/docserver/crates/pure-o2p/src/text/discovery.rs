@@ -96,10 +96,10 @@ fn checksum(bytes: &[u8]) -> u32 {
 /// Rebuild offsets, table checksums and head.checkSumAdjustment for one TTC face.
 pub(crate) fn standalone(bytes: &[u8], index: u32) -> Result<Vec<u8>, String> {
     let face = Face::parse(bytes, index).map_err(|e| format!("invalid font face: {e:?}"))?;
-    if face.tables().glyf.is_none() {
-        return Err(
-            "unsupported CFF/CFF2 or non-glyf outlines; cannot embed as PDF FontFile2".into(),
-        );
+    // PDF 需要可嵌入的字体程序：glyf（FontFile2）或 CFF（FontFile3）。CFF2 等
+    // 其它轮廓暂不支持，直接拒绝。
+    if face.tables().glyf.is_none() && face.tables().cff.is_none() {
+        return Err("unsupported CFF2 or non-outline font; cannot embed".into());
     }
     if !bytes.starts_with(b"ttcf") {
         return Ok(bytes.to_vec());
@@ -239,6 +239,30 @@ pub(crate) fn font_roots(explicit: Option<&Path>, dirs: &[PathBuf]) -> Vec<PathB
     roots
 }
 
+/// 按转换 [`Options`](crate::api::Options) 的字体配置构建注册表：显式
+/// 目录（`font_path`）与附加目录（`font_dirs`）优先，保底来源最后；同时
+/// 把可访问目录补进替换提供者，使 YAML 里声明的文件名能解析成真实路径。
+///
+/// docx/odt 的 flow 路径与 pptx/odp 的 fixed 路径共用这份逻辑，保证两边的
+/// 字体发现与替换行为一致。
+pub(crate) fn registry_for_options(
+    options: &crate::api::Options,
+    warnings: &mut Vec<Warning>,
+) -> (FontRegistry, Vec<FontId>) {
+    let roots = font_roots(options.font_path.as_deref(), &options.font_dirs);
+    let mut substitution = options.substitution.as_deref().cloned();
+    if let Some(provider) = substitution.as_mut() {
+        if let Some(dir) = options.font_path.as_deref() {
+            provider.add_search_dir(dir.to_path_buf());
+        }
+        for dir in &options.font_dirs {
+            provider.add_search_dir(dir.clone());
+        }
+        provider.add_search_dir(default_cache_dir());
+    }
+    registry(&roots, substitution.as_ref(), warnings)
+}
+
 /// 平台系统目录下的告警（几千个不可嵌入的 CFF 面）默认静默。
 fn is_system_root(root: &Path) -> bool {
     crate::api::system_font_dirs()
@@ -309,10 +333,9 @@ fn parse_face(bytes: &[u8], index: u32) -> CachedMeta {
     let Ok(face) = Face::parse(bytes, index) else {
         return CachedMeta::Invalid;
     };
-    // PDF FontFile2 只能嵌入 glyf 轮廓。CFF/CFF2（如 Noto Sans CJK 的
-    // OTF/TTC）嵌不进去，选中它只会得到占位方框，还会挡住后面能覆盖同一
-    // 区间的 TrueType 字体；直接跳过，把回退机会留给可嵌入的字体。
-    if face.tables().glyf.is_none() {
+    // 只有 glyf（FontFile2）与 CFF（FontFile3）能被嵌入 PDF；CFF2 等其它
+    // 轮廓直接跳过，把回退机会留给后面能覆盖同一区间的可嵌入字体。
+    if face.tables().glyf.is_none() && face.tables().cff.is_none() {
         return CachedMeta::Unsupported;
     }
     let aliases = family_names(&face);
@@ -522,8 +545,8 @@ fn register_substitutions(
             let Some(face) = Face::parse(&bytes, index).ok() else {
                 continue;
             };
-            // 同 registry 的发现路径：CFF/CFF2 无法嵌入 PDF FontFile2，跳过。
-            if face.tables().glyf.is_none() {
+            // 同 registry 的发现路径：只保留可嵌入的 glyf/CFF 面。
+            if face.tables().glyf.is_none() && face.tables().cff.is_none() {
                 continue;
             }
             let Some(family) = family_names(&face).into_iter().next() else {
@@ -595,8 +618,9 @@ pub(crate) fn load_file(path: &Path) -> Option<Arc<Vec<u8>>> {
 type ExtractedCache = std::sync::Mutex<std::collections::HashMap<(PathBuf, u32), Arc<Vec<u8>>>>;
 static EXTRACTED_CACHE: OnceLock<ExtractedCache> = OnceLock::new();
 
-/// Standalone TrueType bytes for one face, extracted from a TTC once and then
-/// shared. `None` when the face cannot be embedded as a PDF `FontFile2`.
+/// Standalone font bytes for one face, extracted from a TTC once and then
+/// shared. Covers both glyf (`FontFile2`) and CFF (`FontFile3`) faces; `None`
+/// only when the face cannot be embedded at all.
 pub(crate) fn extracted_face(path: &Path, index: u32) -> Option<Arc<Vec<u8>>> {
     let key = (path.to_owned(), index);
     let cache =
@@ -618,7 +642,7 @@ pub(crate) fn extracted_face(path: &Path, index: u32) -> Option<Arc<Vec<u8>>> {
 mod tests {
     use super::*;
 
-    /// 本机的一份 CFF/OTF 字体（无 glyf 表），用来固定"CFF 不可嵌入"这一前提。
+    /// 本机的一份 CFF/OTF 字体（无 glyf 表），用于验证 CFF 现在也能嵌入。
     fn a_cff_font() -> Option<PathBuf> {
         [
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -652,11 +676,24 @@ mod tests {
     }
 
     #[test]
-    fn cff_faces_cannot_be_embedded() {
+    fn cff_faces_can_be_extracted_for_embedding() {
         let Some(path) = a_cff_font() else { return };
         let bytes = fs::read(&path).expect("read cff font");
-        assert!(standalone(&bytes, 0).is_err(), "CFF must not be standalone-able");
-        assert!(extracted_face(&path, 0).is_none(), "CFF must not be embeddable");
+        let face = Face::parse(&bytes, 0).expect("parse cff font");
+        assert!(
+            face.tables().glyf.is_none() && face.tables().cff.is_some(),
+            "fixture must be CFF"
+        );
+        // CFF/TTC 也能拆成独立字体程序，交给 FontFile3 嵌入。
+        let standalone_bytes = standalone(&bytes, 0).expect("CFF must be standalone-able");
+        assert!(
+            Face::parse(&standalone_bytes, 0).is_ok(),
+            "extracted CFF face must parse"
+        );
+        assert!(
+            extracted_face(&path, 0).is_some(),
+            "CFF faces must now be embeddable"
+        );
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod resolve;
 pub mod scene;
 pub mod theme;
 
+use crate::api::Options;
 use crate::fixed::FixedOutput;
 use crate::model::color::Color;
 use crate::model::geometry::{Path, PathCommand, Point, Rect};
@@ -15,6 +16,15 @@ use quick_xml::Reader;
 use std::io::{Read, Seek};
 
 pub fn convert_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertError> {
+    convert_to_fixed_with_options(reader, &Options::default())
+}
+
+/// 与 [`convert_to_fixed`] 相同，但使用调用方传入的字体配置（`font_path` /
+/// `font_dirs` / `substitution`），与 docx/odt 的字体发现行为对齐。
+pub(crate) fn convert_to_fixed_with_options<R: Read + Seek>(
+    reader: R,
+    options: &Options,
+) -> Result<FixedOutput, ConvertError> {
     let mut input = reader;
     let mut bytes = Vec::new();
     input.read_to_end(&mut bytes)?;
@@ -23,11 +33,7 @@ pub fn convert_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, Conver
     let resolved = resolve::resolve(&model);
     let scenes = scene::build_scenes(&resolved);
     let mut warnings = Vec::new();
-    let (registry, font_ids) = crate::text::discovery::registry(
-        &crate::text::discovery::default_roots(),
-        None,
-        &mut warnings,
-    );
+    let (registry, font_ids) = crate::text::discovery::registry_for_options(options, &mut warnings);
     let mut document = crate::model::fixed::FixedDocument::new();
     for scene in &scenes {
         let mut page = crate::model::fixed::FixedPage::new(scene.bounds);
@@ -43,31 +49,7 @@ pub fn convert_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, Conver
 }
 
 pub fn render_scenes<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertError> {
-    let mut input = reader;
-    let mut bytes = Vec::new();
-    input.read_to_end(&mut bytes)?;
-    let package = Package::open(std::io::Cursor::new(&bytes))?;
-    let model = parse_model(&package)?;
-    let resolved = resolve::resolve(&model);
-    let scenes = scene::build_scenes(&resolved);
-    let mut warnings = Vec::new();
-    let (registry, font_ids) = crate::text::discovery::registry(
-        &crate::text::discovery::default_roots(),
-        None,
-        &mut warnings,
-    );
-    let mut document = crate::model::fixed::FixedDocument::new();
-    for scene in &scenes {
-        let mut page = crate::model::fixed::FixedPage::new(scene.bounds);
-        page.display_list = Some(paint::paint_scene(
-            scene,
-            &registry,
-            &font_ids,
-            &mut warnings,
-        ));
-        document.pages.push(page);
-    }
-    Ok(FixedOutput { document, warnings })
+    convert_to_fixed(reader)
 }
 
 /// 解析 PPTX 包并返回演示文稿模型，供结构化导出（Markdown 等）复用。

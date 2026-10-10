@@ -1,3 +1,4 @@
+use crate::api::Options;
 use crate::diagnostics::{Severity, Warning, WarningLocation};
 use crate::model::color::Color;
 use crate::model::display_list::DisplayList;
@@ -20,6 +21,14 @@ pub struct FixedOutput {
 }
 
 pub fn pptx_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertError> {
+    pptx_to_fixed_with_options(reader, &Options::default())
+}
+
+/// 与 [`pptx_to_fixed`] 相同，但使用调用方传入的字体配置，与 docx/odt 对齐。
+pub(crate) fn pptx_to_fixed_with_options<R: Read + Seek>(
+    reader: R,
+    options: &Options,
+) -> Result<FixedOutput, ConvertError> {
     let package = Package::open(reader)?;
     let opc = OpcPackage::open(&package)?;
     let presentation = opc
@@ -32,11 +41,7 @@ pub fn pptx_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertEr
     let (width, height, slide_ids) = presentation_info(xml)?;
     let mut document = FixedDocument::new();
     let mut warnings = Vec::new();
-    let (registry, font_ids) = crate::text::discovery::registry(
-        &crate::text::discovery::default_roots(),
-        None,
-        &mut warnings,
-    );
+    let (registry, font_ids) = crate::text::discovery::registry_for_options(options, &mut warnings);
     let theme = parse_theme(&package);
     for (index, (id, relation)) in slide_ids.iter().enumerate() {
         let slide = opc.resolve_relationship(&presentation, relation)?;
@@ -62,6 +67,14 @@ pub fn pptx_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertEr
 }
 
 pub fn odp_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertError> {
+    odp_to_fixed_with_options(reader, &Options::default())
+}
+
+/// 与 [`odp_to_fixed`] 相同，但使用调用方传入的字体配置，与 docx/odt 对齐。
+pub(crate) fn odp_to_fixed_with_options<R: Read + Seek>(
+    reader: R,
+    options: &Options,
+) -> Result<FixedOutput, ConvertError> {
     let package = Package::open(reader)?;
     let manifest = Manifest::parse(package.read("META-INF/manifest.xml")?)?;
     if manifest.media_type("content.xml") != Some("text/xml") && !package.contains("content.xml") {
@@ -71,7 +84,12 @@ pub fn odp_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertErr
     }
     let mut document = FixedDocument::new();
     let mut warnings = Vec::new();
-    let pages = parse_odp(package.read("content.xml")?, &mut warnings, &package)?;
+    let pages = parse_odp(
+        package.read("content.xml")?,
+        &mut warnings,
+        &package,
+        options,
+    )?;
     for (list, bounds) in pages {
         let mut page = FixedPage::new(bounds);
         page.display_list = Some(list);
@@ -1298,12 +1316,9 @@ fn parse_odp(
     input: &[u8],
     warnings: &mut Vec<Warning>,
     package: &Package,
+    options: &Options,
 ) -> Result<Vec<(DisplayList, Rect)>, ConvertError> {
-    let (registry, font_ids) = crate::text::discovery::registry(
-        &crate::text::discovery::default_roots(),
-        None,
-        warnings,
-    );
+    let (registry, font_ids) = crate::text::discovery::registry_for_options(options, warnings);
     let mut reader = Reader::from_reader(input);
     reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();

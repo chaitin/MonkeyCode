@@ -288,7 +288,14 @@ fn glyph_content(run: &GlyphRun, origin: Point, font: &FontResource) -> String {
     let mut pen_x = origin.x;
     for glyph in &run.glyphs {
         let bytes = if font.embedded {
-            format!("{:04X}", glyph.glyph_id.min(u16::MAX as u32))
+            let gid = glyph.glyph_id.min(u16::MAX as u32) as u16;
+            // CFF 子集化会重排字形，内容流必须写重排后的 CID；glyf 路径 identity。
+            let code = font
+                .gid_to_cid
+                .as_ref()
+                .and_then(|mapping| mapping.get(&gid).copied())
+                .unwrap_or(gid);
+            format!("{code:04X}")
         } else {
             // Type3 回退：优先使用字形 id 作为字符码，超出 0-255 时用分配到的码位。
             let code = font
@@ -404,6 +411,22 @@ fn unicode_mappings(run: &GlyphRun) -> BTreeMap<u16, String> {
         }
     }
     mappings
+}
+
+/// 把「原始字形 id -> Unicode」的映射改写为「PDF CID -> Unicode」。CFF 子集化
+/// 后 CID 与原始字形 id 不同，内容流和 ToUnicode 都以此为准；`gid_to_cid`
+/// 为 None 时保持不变（glyf 路径 CID 即原始字形 id）。
+fn remap_mappings(
+    mappings: &BTreeMap<u16, String>,
+    gid_to_cid: Option<&BTreeMap<u16, u16>>,
+) -> BTreeMap<u16, String> {
+    match gid_to_cid {
+        None => mappings.clone(),
+        Some(map) => mappings
+            .iter()
+            .filter_map(|(gid, unicode)| map.get(gid).map(|cid| (*cid, unicode.clone())))
+            .collect(),
+    }
 }
 
 fn to_unicode_cmap(mappings: &BTreeMap<u16, String>) -> Vec<u8> {
@@ -804,6 +827,9 @@ struct FontResource {
     embedded: bool,
     /// Type3 回退时字形 id 到字符码的映射；嵌入字体为 None。
     codes: Option<BTreeMap<u32, u8>>,
+    /// 嵌入字体中「原始字形 id -> PDF CID」的映射。CFF 子集化后 CID 被重排，
+    /// 内容流与 ToUnicode 都要用它；glyf 路径 CID 即原始 id，为 None（identity）。
+    gid_to_cid: Option<Arc<BTreeMap<u16, u16>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -872,6 +898,20 @@ impl PdfBuilder {
         )
         .into_bytes();
         body.extend_from_slice(&compressed);
+        body.extend_from_slice(b"\nendstream");
+        self.set(id, body);
+        id
+    }
+    /// 写入一个带 `/Subtype` 的字体程序流（如 `FontFile3` 的 `/OpenType`）。
+    fn stream_typed(&mut self, subtype: &str, data: &[u8]) -> usize {
+        let id = self.reserve();
+        let mut body = format!(
+            "<< /Length {} /Subtype /{} >>\nstream\n",
+            data.len(),
+            subtype
+        )
+        .into_bytes();
+        body.extend_from_slice(data);
         body.extend_from_slice(b"\nendstream");
         self.set(id, body);
         id
@@ -1077,7 +1117,9 @@ impl PdfBuilder {
             }
             let mappings = unicode_mappings(run);
             let (resource, to_unicode, cmap) = if let Some(cached) = self.font_cache.get_mut(&key) {
-                for (glyph_id, unicode) in mappings {
+                // CFF 子集化重排了 CID，ToUnicode 也要按新 CID 建表。
+                let remap = cached.resource.gid_to_cid.clone();
+                for (glyph_id, unicode) in remap_mappings(&mappings, remap.as_deref()) {
                     cached.mappings.entry(glyph_id).or_insert(unicode);
                 }
                 (
@@ -1112,7 +1154,9 @@ impl PdfBuilder {
             self.page_fonts.push(resource);
         }
     }
-    /// 构建一份嵌入字体资源：优先子集化，失败则回退为整体嵌入。
+    /// 构建一份嵌入字体资源：glyf 走自带的子集器（FontFile2/CIDFontType2），
+    /// CFF 走 `subsetter`（FontFile3/CIDFontType0）。两者都保证内容流的
+    /// CID 与字体程序一致，失败时返回错误而不是产出损坏 PDF。
     fn build_embedded_font(
         &mut self,
         key: FontCacheKey,
@@ -1126,53 +1170,96 @@ impl PdfBuilder {
             .map_err(|e| ConvertError::Conversion(format!("invalid embedded font: {e:?}")))?;
         let scale = 1000.0 / f64::from(face.units_per_em().max(1));
 
-        // /W 只列出实际用到的 CID（原始字形 id）宽度。
         let mut widths = BTreeMap::new();
-        for glyph_id in &usage.glyphs {
-            let advance = face
-                .glyph_hor_advance(ttf_parser::GlyphId(*glyph_id))
-                .unwrap_or(0);
-            widths.insert(*glyph_id, f64::from(advance) * scale);
-        }
+        let mut gid_to_cid: Option<Arc<BTreeMap<u16, u16>>> = None;
+        let mut cff = false;
+        let mut cid_to_gid_map = "/Identity".to_string();
+        let font_file;
 
-        // 优先子集化；任一步失败都回退为嵌入完整字体，绝不产出损坏 PDF。
-        let (font_data, cid_map) = match build_font_subset(bytes, &usage.glyphs) {
-            Some(subset) => (subset.data, Some(subset.cid_to_gid)),
-            None => (bytes.to_vec(), None),
-        };
+        if face.tables().glyf.is_some() {
+            // glyf：/W 以原始字形 id 为 CID；子集通过 CIDToGIDMap 映射到紧凑新 id，
+            // 完整嵌入时二者一致。
+            for glyph_id in &usage.glyphs {
+                let advance = face
+                    .glyph_hor_advance(ttf_parser::GlyphId(*glyph_id))
+                    .unwrap_or(0);
+                widths.insert(*glyph_id, f64::from(advance) * scale);
+            }
+            let (font_data, cid_map) = match build_font_subset(bytes, &usage.glyphs) {
+                Some(subset) => (subset.data, Some(subset.cid_to_gid)),
+                None => (bytes.to_vec(), None),
+            };
+            font_file = self.stream(b"", &font_data);
+            if let Some(mapping) = &cid_map {
+                let id = self.stream_filtered("FlateDecode", &cid_to_gid_bytes(mapping));
+                cid_to_gid_map = format!("{id} 0 R");
+            }
+        } else if face.tables().cff.is_some() {
+            // CFF：subsetter 会输出 GID=CID 恒等映射的子集，故内容流写新 GID
+            // 即 CID，无需 CIDToGIDMap（CIDFontType0 也不支持它）。
+            cff = true;
+            let mut remapper = subsetter::GlyphRemapper::new();
+            remapper.remap(0);
+            for glyph_id in &usage.glyphs {
+                remapper.remap(*glyph_id);
+            }
+            let subset = subsetter::subset(bytes, 0, &remapper).map_err(|e| {
+                ConvertError::Conversion(format!("CFF subsetting failed: {e:?}"))
+            })?;
+            let mut mapping = BTreeMap::new();
+            for glyph_id in &usage.glyphs {
+                let cid = remapper.get(*glyph_id).ok_or_else(|| {
+                    ConvertError::Conversion("CFF subset lost a required glyph".into())
+                })?;
+                let advance = face
+                    .glyph_hor_advance(ttf_parser::GlyphId(*glyph_id))
+                    .unwrap_or(0);
+                widths.insert(cid, f64::from(advance) * scale);
+                mapping.insert(*glyph_id, cid);
+            }
+            gid_to_cid = Some(Arc::new(mapping));
+            font_file = self.stream_typed("OpenType", &subset);
+        } else {
+            return Err(ConvertError::Conversion(
+                "embedded font has no embeddable outlines".into(),
+            ));
+        }
 
         let name = self.next_font_name();
         let base_name = pdf_name(&key.family);
-        let font_file = self.stream(b"", &font_data);
         let descriptor = self.reserve();
+        let font_file_key = if cff { "FontFile3" } else { "FontFile2" };
         self.set(
             descriptor,
             format!(
-                "<< /Type /FontDescriptor /FontName /{} /Flags 4 /FontBBox [0 -300 1000 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 {} 0 R >>",
-                base_name, font_file
+                "<< /Type /FontDescriptor /FontName /{} /Flags 4 /FontBBox [0 -300 1000 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /{} {} 0 R >>",
+                base_name, font_file_key, font_file
             )
             .into_bytes(),
         );
-        // 子集化后 CID（原始字形 id）需通过 CIDToGIDMap 映射到紧凑新 id；
-        // 完整嵌入时二者一致，可直接用 Identity。
-        let cid_to_gid_map = match &cid_map {
-            Some(mapping) => {
-                let id = self.stream_filtered("FlateDecode", &cid_to_gid_bytes(mapping));
-                format!("{id} 0 R")
-            }
-            None => "/Identity".to_string(),
-        };
         let widths_text = format_widths(&widths);
         let cid_font = self.reserve();
-        self.set(
-            cid_font,
-            format!(
-                "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /CIDToGIDMap {} /DW 1000 /W [{}] >>",
-                base_name, descriptor, cid_to_gid_map, widths_text
-            )
-            .into_bytes(),
-        );
-        let to_unicode = self.stream(b"", &to_unicode_cmap(&usage.mappings));
+        if cff {
+            self.set(
+                cid_font,
+                format!(
+                    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /{} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /DW 1000 /W [{}] >>",
+                    base_name, descriptor, widths_text
+                )
+                .into_bytes(),
+            );
+        } else {
+            self.set(
+                cid_font,
+                format!(
+                    "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /CIDToGIDMap {} /DW 1000 /W [{}] >>",
+                    base_name, descriptor, cid_to_gid_map, widths_text
+                )
+                .into_bytes(),
+            );
+        }
+        let mappings = remap_mappings(&usage.mappings, gid_to_cid.as_deref());
+        let to_unicode = self.stream(b"", &to_unicode_cmap(&mappings));
         let type0 = self.reserve();
         self.set(
             type0,
@@ -1187,13 +1274,14 @@ impl PdfBuilder {
             name,
             embedded: true,
             codes: None,
+            gid_to_cid,
         };
         self.font_cache.insert(
             key,
             CachedFont {
                 resource,
                 to_unicode,
-                mappings: usage.mappings.clone(),
+                mappings,
             },
         );
         Ok(())
@@ -1278,6 +1366,7 @@ impl PdfBuilder {
             name,
             embedded: false,
             codes: Some(codes),
+            gid_to_cid: None,
         }
     }
     fn images_for_last_page(&self) -> &[ImageObject] {

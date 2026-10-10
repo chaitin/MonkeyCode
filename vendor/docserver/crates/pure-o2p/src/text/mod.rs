@@ -248,8 +248,12 @@ impl FontRegistry {
         let family = family.into();
         let face = Face::parse(bytes.as_slice(), 0)
             .map_err(|error| ConvertError::InvalidInput(format!("invalid font: {error:?}")))?;
-        if face.tables().glyf.is_none() || bytes.starts_with(b"ttcf") {
-            return Err(ConvertError::InvalidInput("PDF FontFile2 requires a standalone TrueType glyf font; CFF/CFF2 and unextracted TTC are unsupported".into()));
+        // PDF 需要可嵌入的 glyf（FontFile2）或 CFF（FontFile3）轮廓；未提取的
+        // TTC 需要先用 standalone() 拆分。
+        if (face.tables().glyf.is_none() && face.tables().cff.is_none())
+            || bytes.starts_with(b"ttcf")
+        {
+            return Err(ConvertError::InvalidInput("PDF embedding requires a standalone glyf or CFF font; CFF2 and unextracted TTC are unsupported".into()));
         }
         let aliases = discovery::family_names(&face);
         let coverage = discovery::coverage_ranges(&face);
