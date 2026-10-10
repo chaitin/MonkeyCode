@@ -416,6 +416,7 @@ export default {
     newTask: 'New task',
     newTaskIn: '{{name}} · New task',
     optionsFor: '{{name}} · Project options',
+    statusCount: '{{count}} {{label}}',
     renameTitle: 'Rename project',
     remove: 'Remove project',
     removeTitle: 'Remove “{{name}}”?',

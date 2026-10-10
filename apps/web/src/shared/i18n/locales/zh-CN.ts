@@ -394,6 +394,7 @@ export default {
     newTask: '新建任务',
     newTaskIn: '{{name}} · 新建任务',
     optionsFor: '{{name}} · 项目选项',
+    statusCount: '{{count}} 个{{label}}',
     renameTitle: '重命名项目',
     remove: '移除项目',
     removeTitle: '移除项目“{{name}}”？',

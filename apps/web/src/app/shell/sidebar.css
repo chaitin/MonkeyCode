@@ -296,11 +296,11 @@
   width: 15px;
   height: 15px;
 }
-/* 行尾现在最多浮着两个按钮（排序、⋯），标题要在够到靠左那个之前就淡完，不能从图标底下穿过去 */
+/* 行尾现在最多浮着两个按钮（排序、⋯）；行尾槽位常驻 26px，标题还得在够到靠左那个之前淡完，不能从图标底下穿过去 */
 .app-sidebar .sidebar-project > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
 .app-sidebar .sidebar-project > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title {
-  --sidebar-title-fade: 58px;
-  --sidebar-title-clear: 44px;
+  --sidebar-title-fade: 34px;
+  --sidebar-title-clear: 18px;
 }
 /* 和会话行的 ⋯ 一样大：同一个列表里同一个入口，不该有两种尺寸 */
 .app-sidebar .sidebar-project-action > svg {
@@ -442,4 +442,29 @@
 .app-sidebar .sidebar-archived [data-sidebar='menu-action'],
 .app-sidebar .sidebar-archived .sidebar-status {
   top: 3px;
+}
+
+/* 折叠的项目行和归档文件夹行尾也常驻一个槽位，放其下任务合成的圆点；和会话行一样，悬停或菜单展开时让位给 ⋯ */
+.app-sidebar .sidebar-project > [data-sidebar='menu-button'],
+.app-sidebar .sidebar-folder > [data-sidebar='menu-button'] {
+  padding-right: 26px;
+}
+/* 文件夹行比会话行矮 4px，圆点随之上移居中 */
+.app-sidebar .sidebar-folder > .sidebar-status {
+  top: 2px;
+}
+@media (width >= 48rem) {
+  .app-sidebar :is(.sidebar-project, .sidebar-folder) > [data-sidebar='menu-button']:is(:hover, :focus-visible) ~ .sidebar-status,
+  .app-sidebar :is(.sidebar-project, .sidebar-folder):has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-status {
+    display: none;
+  }
+}
+/* 窄屏下排序和 ⋯ 都常显，项目行的圆点再往左让两格 */
+@media (width < 48rem) {
+  .app-sidebar .sidebar-project > [data-sidebar='menu-button'] {
+    padding-right: 72px;
+  }
+  .app-sidebar .sidebar-project > .sidebar-status {
+    right: 50px;
+  }
 }

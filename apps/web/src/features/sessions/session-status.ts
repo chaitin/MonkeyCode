@@ -24,6 +24,20 @@ export function sessionBadgeStatus(status: SessionStatus, ask: boolean, question
   return null
 }
 
+/** 圆点的紧急程度，从高到低：要你回应的请求、正在执行、还没看过的结果；与 sessionBadgeStatus 的判定顺序一致 */
+export const badgeOrder: DisplayStatus[] = ['awaitingApproval', 'awaitingInput', 'running', 'error', 'interrupted', 'success']
+
+/**
+ * 项目折叠时，它下面所有任务的圆点合成一个：显示最紧急的那种，其余只进悬停说明。
+ * 一个圆点都没有就返回 null，项目行和平时一样干净。
+ */
+export function rollupBadgeStatus(statuses: Iterable<DisplayStatus | null>): { status: DisplayStatus; counts: Partial<Record<DisplayStatus, number>> } | null {
+  const counts: Partial<Record<DisplayStatus, number>> = {}
+  for (const status of statuses) if (status) counts[status] = (counts[status] ?? 0) + 1
+  const status = badgeOrder.find((candidate) => counts[candidate])
+  return status ? { status, counts } : null
+}
+
 /** 页头与状态文字：持久化状态优先，请求其次 */
 export function sessionDisplayStatus(status: SessionStatus, ask: boolean, question: boolean, attention?: SessionNotice): DisplayStatus | null {
   if (status === 'error') return 'error'

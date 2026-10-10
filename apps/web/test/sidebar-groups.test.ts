@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影与 DOM 替身。
- * [OUTPUT]: 验证置顶、归档和项目键盘排序。
+ * [OUTPUT]: 验证置顶、归档、折叠项目的状态圆点合成和项目键盘排序。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,8 +28,8 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const Button = ({ children, render, isActive, showOnHover, variant, size, closeOnClick, ...props }: any) => React.isValidElement(render)
     ? React.cloneElement(render as React.ReactElement<any>, { children, ...props })
     : React.createElement('button', props, children)
-  const project = (id: string) => ({ id, name: id, cwd: '/' + id, createdAt: '', expanded: true })
-  const projects = { projects: [project('p'), project('q')], loaded: true, error: null, load() {}, setExpanded: async () => {}, move: async (id: string, beforeId: string | null) => { moves.push([id, beforeId]) } }
+  const project = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, cwd: '/' + id, createdAt: '', expanded: true, ...extra })
+  const projects = { projects: [project('p'), project('q', { expanded: false })], loaded: true, error: null, load() {}, setExpanded: async () => {}, move: async (id: string, beforeId: string | null) => { moves.push([id, beforeId]) } }
   const dependencies: Record<string, any> = {
     'react-dom/client': { createRoot: (...args: Parameters<typeof createRoot>) => { const root = createRoot(...args); roots.push(root); return root } },
     'react-i18next': fakeTranslation(),
@@ -69,7 +69,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const base = Date.now()
   let order = 0
   const session = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/w', title: id, status: 'idle', updatedAt: new Date(base - order++ * 60_000).toISOString(), ...extra })
-  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p' }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' })], views: {} })
+  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p' }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' }), session('e', { projectId: 'q' })], views: {} })
   function Session() {
     const { id } = useParams()
     return React.createElement('main', { 'data-session': id })
@@ -130,8 +130,20 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   await until(() => label('nav.pinned') !== undefined)
   assert.ok(label('nav.pinned')!.parentElement!.contains(link('a')))
 
-  // 项目排序：Alt + 方向键发 move，末尾用 null
+  // 折叠的项目把其下任务的圆点合成到自己行尾，悬停说明列出每种各有几个；展开的项目不重复显示，交给会话行
   const projectButton = (id: string) => container.querySelector<HTMLButtonElement>(`button[title="/${id}"]`)!
+  const projectRow = (id: string) => container.querySelector<HTMLElement>(`[data-reorder-item="${id}"]`)!
+  assert.equal(link('e'), null, 'tasks of a collapsed project are hidden')
+  assert.equal(projectRow('q').querySelector(':scope > .sidebar-status'), null, 'a collapsed project without dots stays clean')
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => item.id === 'e' ? { ...item, status: 'running' } : item) }))
+  assert.ok(projectRow('q').querySelector(':scope > .sidebar-status'), 'a collapsed project rolls up its running task')
+  assert.equal(projectRow('q').querySelector('button')!.title, '/q\nprojects.statusCount count=1 label=status.running')
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => item.id === 'b' ? { ...item, status: 'running' } : item) }))
+  assert.equal(projectRow('p').querySelector(':scope > .sidebar-status'), null, 'an expanded project leaves the dot to its task row')
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ['b', 'e'].includes(item.id) ? { ...item, status: 'idle' } : item) }))
+  assert.equal(projectRow('q').querySelector(':scope > .sidebar-status'), null, 'the dot leaves with the task state')
+
+  // 项目排序：Alt + 方向键发 move，末尾用 null
   await React.act(async () => { projectButton('p').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })) })
   assert.deepEqual(moves, [['p', null]])
   await React.act(async () => { projectButton('p').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })) })

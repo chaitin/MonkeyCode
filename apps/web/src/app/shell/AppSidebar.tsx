@@ -63,7 +63,7 @@ import {
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
-import { hasPendingStyleChoice, sessionBadgeStatus } from '@/features/sessions/session-status'
+import { badgeOrder, hasPendingStyleChoice, rollupBadgeStatus, sessionBadgeStatus, type DisplayStatus } from '@/features/sessions/session-status'
 import { hasRunningAgents } from '@/features/sessions/attention'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
@@ -183,6 +183,9 @@ export function AppSidebar() {
       else next.add(key)
       return next
     })
+  // 折叠的项目和归档文件夹把其下任务的圆点合成到自己行尾；展开着的交给各自的会话行
+  const projectBadges = useBadgeRollups(projectRows.map((row) => (row.open ? [] : row.tasks)))
+  const folderBadges = useBadgeRollups(archivedTree.folders.map((folder) => (folderOpen(`archived:${folder.project.id}`) ? [] : folder.items)))
   /** 当前实际显示的会话顺序：置顶、项目下展开的任务、时间分组、展开的归档；Shift 选段按它算 */
   const visibleOrder = useMemo(() => {
     const archived = [
@@ -347,15 +350,17 @@ export function AppSidebar() {
   /** 归档组跨项目：属于项目的会话收进可折叠的项目文件夹，其余直接列出 */
   const renderArchived = ({ folders, loose }: { folders: ProjectFolder<{ id: string; name: string; cwd: string }>[]; loose: SessionSummary[] }) => (
     <SidebarMenu>
-      {folders.map(({ project, items }) => {
+      {folders.map(({ project, items }, index) => {
         const key = `archived:${project.id}`
         const open = folderOpen(key)
+        const badge = folderBadges[index]
         return (
           <SidebarMenuItem key={project.id} className="sidebar-folder">
-            <SidebarMenuButton aria-expanded={open} title={project.cwd} className="sidebar-folder-toggle" onClick={() => toggleFolder(key)}>
+            <SidebarMenuButton aria-expanded={open} title={[project.cwd, badge?.summary].filter(Boolean).join('\n')} className="sidebar-folder-toggle" onClick={() => toggleFolder(key)}>
               <HugeiconsIcon icon={open ? FolderOpenIcon : Folder01Icon} size={13} strokeWidth={1.5} />
               <span className="truncate">{project.name}</span>
             </SidebarMenuButton>
+            {badge && <span className="sidebar-status"><SessionStatusBadge status={badge.status} compact /></span>}
             {open && <SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu>}
           </SidebarMenuItem>
         )
@@ -486,7 +491,7 @@ export function AppSidebar() {
                   >
                     <ListDropIndicator placement={projectReorder.placement(project.id)} />
                     <SidebarMenuButton
-                      title={project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd}
+                      title={[project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd, projectBadges[position]?.summary].filter(Boolean).join('\n')}
                       aria-expanded={open}
                       data-context-project={project.id}
                       data-menu-open={menuOpenFor('project', project.id) || undefined}
@@ -499,6 +504,8 @@ export function AppSidebar() {
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
                       <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
                     </SidebarMenuButton>
+                    {/* 折叠时行尾槽位里是其下任务合成的圆点；和会话行一样，悬停时让位给排序和 ⋯ */}
+                    {projectBadges[position] && <span className="sidebar-status"><SessionStatusBadge status={projectBadges[position].status} compact /></span>}
                     <ProjectSortMenu project={project} onChange={(sort) => void setSort(project.id, sort).catch((err: unknown) => notifyError(err, t('projects.sort.failed')))} />
                     <DropdownMenu>
                       <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
@@ -682,6 +689,42 @@ export function AppSidebar() {
   )
 }
 
+type SessionsSnapshot = ReturnType<typeof useSessions.getState>
+
+/** 会话行圆点的来源：持久化状态、挂着的审批或提问、还没看过的结果 */
+const badgeOf = (s: SessionSummary, state: SessionsSnapshot) => {
+  const view = state.views[s.id]
+  return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], hasRunningAgents(view))
+}
+
+interface BadgeRollup {
+  status: DisplayStatus
+  /** 悬停说明：每种状态各有几个，按紧急程度排 */
+  summary: string
+}
+
+/**
+ * 每组会话合成一个圆点，给折叠的项目和归档文件夹用；传空数组表示这组展开着，圆点已经在各自的会话行上。
+ * 订阅结果编码成一串计数，内容没变就不重渲染。
+ */
+function useBadgeRollups(groups: SessionSummary[][]): (BadgeRollup | null)[] {
+  const { t } = useTranslation()
+  const encoded = useSessions((state) => groups.map((sessions) => {
+    const rollup = rollupBadgeStatus(sessions.map((s) => badgeOf(s, state)))
+    return rollup ? badgeOrder.map((status) => rollup.counts[status] ?? 0).join(',') : ''
+  }).join(';'))
+  return useMemo(() => encoded.split(';').map((entry) => {
+    if (!entry) return null
+    const counts = entry.split(',').map(Number)
+    const status = badgeOrder[counts.findIndex((count) => count > 0)]
+    if (!status) return null
+    const summary = badgeOrder
+      .flatMap((candidate, index) => (counts[index] ? [t('projects.statusCount', { count: counts[index], label: t(`status.${candidate}`) })] : []))
+      .join(t('errors.listSeparator'))
+    return { status, summary }
+  }), [encoded, t])
+}
+
 function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, menu, onSelect }: {
   session: SessionSummary
   pathname: string
@@ -697,10 +740,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
-  const status = useSessions(state => {
-    const view = state.views[s.id]
-    return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], hasRunningAgents(view))
-  })
+  const status = useSessions(state => badgeOf(s, state))
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
