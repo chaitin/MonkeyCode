@@ -1,0 +1,11 @@
+[package]
+name = "font-substitution"
+version = "0.1.0"
+edition = "2021"
+description = "Shared font substitution mapping between the preview server and its render engines"
+license = "Apache-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+ttf-parser = "0.25"

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文档预览</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font:14px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff;color:#202532}
+  #status{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#737b8c}
+  #progress{width:min(320px,60vw);height:6px;border-radius:3px;background:#e4e7ef;overflow:hidden}
+  #progress-bar{height:100%;width:0;background:#4c8bf5;border-radius:3px;transition:width .15s linear}
+  #progress.indeterminate #progress-bar{width:35%;animation:office-preview-slide 1.1s ease-in-out infinite}
+  @keyframes office-preview-slide{0%{margin-left:-35%}100%{margin-left:100%}}
+  #html-wrap{display:none;height:100%}
+  #html{width:100%;height:100%;border:0;display:block;background:#fff}
+  #pdf-viewer{display:none;height:100%;overflow-y:auto;overflow-x:hidden;background:#f5f6fa}
+  #pdf-pages{display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px}
+  #pdf-pages canvas{display:block;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  .pdf-page{position:relative;display:block}
+  /* pdf.js 文本层：透明的绝对定位 span，供选择/复制；没有它文字就选不了 */
+  .textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;caret-color:CanvasText;z-index:1}
+  .textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
+  .textLayer ::selection{background:rgba(70,110,220,.35)}
+  #toolbar{position:sticky;top:0;z-index:2;display:flex;gap:8px;justify-content:flex-end;padding:8px 12px;background:rgba(255,255,255,.9)}
+  #toolbar button{font:inherit;color:#202532;background:#f3f4f7;border:1px solid #d9dde6;border-radius:6px;padding:4px 10px;cursor:pointer}
+  #toolbar button:hover{background:#e8ebf1}
+  .err{color:#c0392b;padding:24px;text-align:center;flex-direction:column;gap:12px}
+  .err button{font:inherit;color:#202532;background:#f3f4f7;border:1px solid #d9dde6;border-radius:6px;padding:4px 14px;cursor:pointer}
+  .err button:hover{background:#e8ebf1}
+  #preview-id{position:fixed;right:8px;bottom:6px;z-index:3;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.4;color:#737b8c;background:rgba(255,255,255,.75);padding:2px 6px;border-radius:4px;user-select:text;cursor:text}
+  /* 外壳跟随应用主题；页面内 @media 由桌面宿主经 CDP 显式推给本视图 */
+  @media (prefers-color-scheme: dark){
+    html,body{background:#0f1115;color:#e6e8ec}
+    #status,#preview-id{color:#9aa3b2}
+    #html{background:#0f1115}
+    #pdf-viewer{background:#1a1d24}
+    #toolbar{background:rgba(15,17,21,.9)}
+    #toolbar button,.err button{color:#e6e8ec;background:#2a2f3a;border-color:#3a4150}
+    #toolbar button:hover,.err button:hover{background:#343b48}
+    #preview-id{background:rgba(15,17,21,.75)}
+    .err{color:#f85149}
+  }
+</style>
+</head>
+<body data-office-preview>
+  <div id="status">
+    <div id="progress" hidden><div id="progress-bar"></div></div>
+    <div id="status-text">正在解析文档…</div>
+  </div>
+  <div id="html-wrap"><iframe id="html" title="文档" sandbox="allow-scripts"></iframe></div>
+  <div id="pdf-viewer">
+    <div id="toolbar">
+      <button id="zoom-out" title="缩小">－</button>
+      <button id="zoom-in" title="放大">＋</button>
+      <button id="fit" title="适应宽度">适应宽度</button>
+    </div>
+    <div id="pdf-pages"></div>
+  </div>
+  <div id="preview-id"></div>
+  <script type="module" src="/preview.js"></script>
+</body>
+</html>

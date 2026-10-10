@@ -1,4 +1,4 @@
-// 把 Rust 预览服务（mso-preview-server 的 office-preview-server crate）编成当前（或指定）平台的二进制，
+// 把 Rust 预览服务（vendor/docserver 的 office-preview-server crate，源自 mso-preview-server）编成当前（或指定）平台的二进制，
 // 放到 apps/desktop/resources/bin/<os>-<arch>/，与引擎、runtime 同一目录，
 // electron-builder 再按 ${os}-${arch} 复制到 Resources/bin/。
 //
@@ -39,9 +39,9 @@ export function officePreviewFontPath(project, { os, arch }) {
   return join(project, 'apps/desktop/resources/bin', `${os}-${arch}`, 'font_subtitution.yaml')
 }
 
-/** 把 mso-preview-server 仓库的字体替换映射拷到二进制旁边；返回产物路径 */
+/** 把 vendor/docserver 里的字体替换映射拷到二进制旁边；返回产物路径 */
 export function stageOfficePreviewFont(project, { os, arch }) {
-  const source = resolve(project, '..', 'mso-preview-server', 'font_subtitution.yaml')
+  const source = resolve(project, 'vendor', 'docserver', 'font_subtitution.yaml')
   const dest = officePreviewFontPath(project, { os, arch })
   mkdirSync(dirname(dest), { recursive: true })
   copyFileSync(source, dest)
@@ -53,7 +53,7 @@ export function buildOfficePreview(project, { os, arch }) {
   const key = `${os}-${arch}`
   const triple = RUST_TARGETS[key]
   if (!triple) throw new Error(`unsupported target ${key}`)
-  const crate = resolve(project, '..', 'mso-preview-server', 'crates', 'office-preview-server')
+  const crate = resolve(project, 'vendor', 'docserver', 'office-preview-server')
   const out = officePreviewBinaryPath(project, { os, arch })
   mkdirSync(dirname(out), { recursive: true })
   const cross = key !== `${host.os}-${host.arch}`

@@ -277,9 +277,9 @@ test('a package without the office preview server for its target is rejected', t
 test('the font substitution map ships next to the office preview server binary', t => {
   const root = temporary(t)
   const yaml = 'font_subtitution:\n  simsun.ttc: [宋体]\n'
-  mkdirSync(join(root, 'mso-preview-server'), { recursive: true })
-  writeFileSync(join(root, 'mso-preview-server/font_subtitution.yaml'), yaml)
   const project = join(root, 'monkeyai-desktop')
+  mkdirSync(join(project, 'vendor/docserver'), { recursive: true })
+  writeFileSync(join(project, 'vendor/docserver/font_subtitution.yaml'), yaml)
   for (const target of [{ os: 'linux', arch: 'x64' }, { os: 'win', arch: 'arm64' }]) {
     const dest = stageOfficePreviewFont(project, target)
     assert.equal(dest, officePreviewFontPath(project, target))

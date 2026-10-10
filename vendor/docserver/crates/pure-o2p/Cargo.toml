@@ -1,0 +1,24 @@
+[package]
+name = "pure-o2p"
+version = "0.1.0"
+edition = "2021"
+description = "Independent pure-Rust Office document conversion foundation"
+license = "Apache-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+font-substitution = { path = "../font-substitution" }
+fontdb = "0.23"
+rustybuzz = "0.20"
+ttf-parser = "0.25"
+unicode-bidi = "0.3"
+unicode-normalization = "0.1"
+unicode-segmentation = "1.12"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "bmp", "tiff", "webp"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+quick-xml = "0.37"
+roxmltree = "0.20"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
