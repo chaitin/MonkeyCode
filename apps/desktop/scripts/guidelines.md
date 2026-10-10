@@ -15,7 +15,7 @@
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
 - `browser-capability.test.mjs`：main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
 - `browser-control.test.mjs`：验证 browser-control 的行为。
-- `browser-downloads.test.mjs`：内嵌浏览器里的下载不弹保存对话框：直接进下载目录、同名加序号、完成后通知并可定位文件，失败也提示。
+- `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、通知和定位；存在文件集合与被测路径规则一致。
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
 - `browser-native-bridge.test.mjs`：验证 browser-native-bridge 的行为。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
@@ -37,7 +37,7 @@
 - `html-preview-smoke.mjs`：实现 html-preview-smoke 的模块边界。
 - `html-preview.test.mjs`：验证 html-preview 的行为。
 - `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
-- `logging.test.mjs`：模块加载时会记住原始 console；先换成记录器，接管后的回显才能验证。
+- `logging.test.mjs`：验证日志回显、轮转和诊断入口；两类路径规则均独立覆盖，真实权限检查仅适用于 POSIX。
 - `prefs.test.mjs`：验证 prefs 的行为。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
 - `preview-navigation.test.mjs`：验证 preview-navigation 的行为。
@@ -46,7 +46,7 @@
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：宿主监督契约验证；启动握手、退出超时及重启测试。
+- `runtime-supervisor.test.mjs`：在每台宿主上覆盖 macOS、Linux、Windows 监督分支；模拟 stdin EOF 退出，每例限时并清理子进程替身。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。

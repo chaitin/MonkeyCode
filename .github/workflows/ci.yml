@@ -143,6 +143,7 @@ jobs:
           install-dependencies: true
 
       - name: Verify browser control and desktop controls
+        id: browser-smoke
         env:
           MONKEYAI_TEST_CHROME: ${{ steps.chrome.outputs.chrome-path }}
           # The disposable runner profile contains only the local fixtures.
@@ -150,13 +151,18 @@ jobs:
         # 浏览器扩展与 Native Host 已在前面的步骤构建。
         run: node scripts/browser-smoke.mjs
 
-      - name: Save browser test screenshots
-        if: always()
+      # 截图只用于失败诊断；存储配额或上传服务不可用不能改变测试结果。
+      - name: Save browser failure screenshots
+        if: ${{ failure() && steps.browser-smoke.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 2
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: browser-control-screenshots
           path: .cache/browser-tests/
           if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 0
 
   # Go 运行时与桌面主进程里有 Windows 专属的分支（文件地址、停进程不发 SIGTERM、.exe 路径、cmd.exe 起假引擎），只在 Linux 上跑测不到；
   # 这里在 Windows 上跑 Go 的单测、方法表核对、浏览器连接组件的单测，再编出 Go 内核让桌面端测试（含起真 runtime 的能力进程测试）对着它跑。

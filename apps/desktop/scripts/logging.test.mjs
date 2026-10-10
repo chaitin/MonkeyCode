@@ -1,9 +1,15 @@
+/**
+ * [INPUT]: 依赖日志模块、可注入路径规则与隔离文件目录。
+ * [OUTPUT]: 验证日志写入、轮转、诊断入口及跨平台目录约定。
+ * [POS]: 日志边界回归；真实文件权限按宿主能力校验，路径规则分别覆盖 POSIX 和 Windows。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { format } from 'node:util'
 
 const require = createRequire(import.meta.url)
@@ -14,7 +20,7 @@ const compile = file => ts.transpileModule(readFileSync(new URL(file, import.met
 const code = compile('../src/main/logging.ts')
 const ipcCode = compile('../src/main/ipc.ts')
 
-function fixture(t) {
+function fixture(t, pathApi = require('node:path')) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-logging-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   // 模块加载时会记住原始 console；先换成记录器，接管后的回显才能验证
@@ -37,7 +43,7 @@ function fixture(t) {
   const ipc = { exports: {} }
   new Function('require', 'exports', 'module', ipcCode)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : require(name), module.exports, module)
+  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : name === 'node:path' ? pathApi : require(name), module.exports, module)
   return { dir, file: join(dir, 'main.log'), logging: module.exports, printed, handlers, opened, failOpen: value => { openFailure = value } }
 }
 
@@ -116,11 +122,21 @@ test('diagnostics IPC reports versions with the log location and opens the log f
   await assert.rejects(f.handlers.get('diagnostics:openLogs')(), error => error.message === 'logs_open_failed' && error.cause === 'no file manager')
 })
 
-test('logs live under the data directory with owner-only permissions', t => {
+for (const { name, pathApi, dataDirectory, expected } of [
+  { name: 'posix', pathApi: posix, dataDirectory: '/Users/me/Library/Application Support/MonkeyAI', expected: '/Users/me/Library/Application Support/MonkeyAI/logs' },
+  { name: 'win32', pathApi: win32, dataDirectory: 'C:\\Users\\me\\AppData\\Roaming\\MonkeyAI', expected: 'C:\\Users\\me\\AppData\\Roaming\\MonkeyAI\\logs' },
+]) {
+  test(`${name}: log directory resolution follows the platform path convention`, t => {
+    const { logging } = fixture(t, pathApi)
+    assert.equal(logging.resolveLogsDirectory(dataDirectory), expected)
+  })
+}
+
+test('logs live under the data directory and restrict permissions on POSIX', t => {
   const { dir, logging } = fixture(t)
   // 三个平台统一放在数据目录下，不进系统日志收集范围；指定了独立数据目录的实例自然各自一份
-  assert.equal(logging.resolveLogsDirectory('/Users/me/Library/Application Support/MonkeyAI'), '/Users/me/Library/Application Support/MonkeyAI/logs')
-  assert.equal(logging.resolveLogsDirectory('/tmp/monkeyai-test'), '/tmp/monkeyai-test/logs')
+  assert.equal(logging.resolveLogsDirectory(dir), join(dir, 'logs'))
+  assert.equal(logging.resolveLogsDirectory(join(dir, 'separate profile')), join(dir, 'separate profile', 'logs'))
   const directory = join(dir, 'nested', 'logs')
   logging.setupLogging(directory)
   logging.writeLog('info', 'main', 'hello')

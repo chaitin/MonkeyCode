@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器宿主与下载事件替身。
- * [OUTPUT]: 验证下载目录、完成通知与语言切换。
+ * [OUTPUT]: 用 POSIX 和 Windows 路径验证重名避让、下载目录、通知与语言切换。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // 内嵌浏览器里的下载不弹保存对话框：直接进下载目录、同名加序号、完成后通知并可定位文件，失败也提示。
@@ -31,7 +31,7 @@ const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/s
   './browser-url.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))), './hotkeys.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/hotkeys.ts', import.meta.url))),
 })
 
-function fixture(locale = 'zh-CN') {
+function fixture({ locale = 'zh-CN', pathApi, downloads }) {
   class WebContentsView {
     constructor() {
       this.webContents = { isDestroyed: () => false, setWindowOpenHandler() {}, on() {}, loadURL: async () => {}, close() {}, capturePage: async () => ({ isEmpty: () => true }) }
@@ -50,12 +50,12 @@ function fixture(locale = 'zh-CN') {
       return sessions.get(name)
     },
   }
-  const module = loadModule(join(desktop, 'browser-host.ts'), { electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const existing = new Set()
   const notifications = []
   const revealed = []
   const host = new module.BrowserHost({
-    downloadsDir: () => '/downloads',
+    downloadsDir: () => downloads,
     fileExists: (path) => existing.has(path),
     notify: (title, body, onClick) => notifications.push({ title, body, onClick }),
     reveal: (path) => revealed.push(path),
@@ -73,46 +73,52 @@ function fixture(locale = 'zh-CN') {
   return { module, host, owner, sessions, notifications, revealed, download, existing }
 }
 
-test('unique download paths add a counter for existing names and strip path separators', () => {
-  const { module } = fixture()
-  const taken = new Set(['/dl/report.pdf', '/dl/report (1).pdf', '/dl/notes'])
-  const exists = (path) => taken.has(path)
-  assert.equal(module.uniqueDownloadPath('/dl', 'report.pdf', exists), '/dl/report (2).pdf')
-  assert.equal(module.uniqueDownloadPath('/dl', 'fresh.zip', exists), '/dl/fresh.zip')
-  assert.equal(module.uniqueDownloadPath('/dl', 'notes', exists), '/dl/notes (1)')
-  assert.equal(module.uniqueDownloadPath('/dl', '../../etc/passwd', exists), '/dl/.._.._etc_passwd')
-  assert.equal(module.uniqueDownloadPath('/dl', '', exists), '/dl/download')
-})
+for (const { name, pathApi, directory, downloads } of [
+  { name: 'posix', pathApi: posix, directory: '/dl', downloads: '/downloads' },
+  { name: 'win32', pathApi: win32, directory: 'C:\\dl', downloads: 'C:\\downloads' },
+]) {
+  test(`${name}: unique download paths add a counter for existing names and strip path separators`, () => {
+    const { module } = fixture({ pathApi, downloads })
+    const taken = new Set(['report.pdf', 'report (1).pdf', 'notes'].map(name => pathApi.join(directory, name)))
+    const exists = (path) => taken.has(path)
+    assert.equal(module.uniqueDownloadPath(directory, 'report.pdf', exists), pathApi.join(directory, 'report (2).pdf'))
+    assert.equal(module.uniqueDownloadPath(directory, 'fresh.zip', exists), pathApi.join(directory, 'fresh.zip'))
+    assert.equal(module.uniqueDownloadPath(directory, 'notes', exists), pathApi.join(directory, 'notes (1)'))
+    assert.equal(module.uniqueDownloadPath(directory, '../../etc/passwd', exists), pathApi.join(directory, '.._.._etc_passwd'))
+    assert.equal(module.uniqueDownloadPath(directory, '..\\..\\etc\\passwd', exists), pathApi.join(directory, '.._.._etc_passwd'))
+    assert.equal(module.uniqueDownloadPath(directory, '', exists), pathApi.join(directory, 'download'))
+  })
 
-test('browser downloads save into the downloads directory, notify on completion and reveal the file on click', () => {
-  const f = fixture()
-  f.host.navigate(f.owner, { accountId: 'acc', sessionId: 's1' }, 'https://example.com/')
-  const partition = 'persist:monkeyai-browser-acc'
-  assert.equal(f.sessions.get(partition).listenerCount('will-download'), 1)
-  const first = f.download(partition, 'report.pdf')
-  assert.equal(first.savePath, '/downloads/report.pdf')
-  first.emit('done', {}, 'completed')
-  assert.equal(f.notifications.length, 1)
-  assert.deepEqual([f.notifications[0].title, f.notifications[0].body], ['下载完成', 'report.pdf'])
-  f.notifications[0].onClick()
-  assert.deepEqual(f.revealed, ['/downloads/report.pdf'])
-  // 同名文件加序号，不覆盖
-  const second = f.download(partition, 'report.pdf')
-  assert.equal(second.savePath, '/downloads/report (1).pdf')
-  second.emit('done', {}, 'interrupted')
-  assert.deepEqual([f.notifications[1].title, f.notifications[1].body, f.notifications[1].onClick], ['下载失败', 'report (1).pdf', undefined])
-  // 用户自己取消的不提示
-  f.download(partition, 'skip.bin').emit('done', {}, 'cancelled')
-  assert.equal(f.notifications.length, 2)
-})
+  test(`${name}: browser downloads save into the downloads directory, notify on completion and reveal the file on click`, () => {
+    const f = fixture({ pathApi, downloads })
+    f.host.navigate(f.owner, { accountId: 'acc', sessionId: 's1' }, 'https://example.com/')
+    const partition = 'persist:monkeyai-browser-acc'
+    assert.equal(f.sessions.get(partition).listenerCount('will-download'), 1)
+    const first = f.download(partition, 'report.pdf')
+    assert.equal(first.savePath, pathApi.join(downloads, 'report.pdf'))
+    first.emit('done', {}, 'completed')
+    assert.equal(f.notifications.length, 1)
+    assert.deepEqual([f.notifications[0].title, f.notifications[0].body], ['下载完成', 'report.pdf'])
+    f.notifications[0].onClick()
+    assert.deepEqual(f.revealed, [pathApi.join(downloads, 'report.pdf')])
+    // 同名文件加序号，不覆盖
+    const second = f.download(partition, 'report.pdf')
+    assert.equal(second.savePath, pathApi.join(downloads, 'report (1).pdf'))
+    second.emit('done', {}, 'interrupted')
+    assert.deepEqual([f.notifications[1].title, f.notifications[1].body, f.notifications[1].onClick], ['下载失败', 'report (1).pdf', undefined])
+    // 用户自己取消的不提示
+    f.download(partition, 'skip.bin').emit('done', {}, 'cancelled')
+    assert.equal(f.notifications.length, 2)
+  })
 
-test('the download handler is installed once per partition and follows the locale', () => {
-  const f = fixture('en-US')
-  f.host.navigate(f.owner, { accountId: 'acc', sessionId: 's1' }, 'https://example.com/')
-  f.host.navigate(f.owner, { accountId: 'acc', sessionId: 's2' }, 'https://example.org/')
-  f.host.navigate(f.owner, { accountId: 'other', sessionId: 's3' }, 'https://example.net/')
-  assert.equal(f.sessions.get('persist:monkeyai-browser-acc').listenerCount('will-download'), 1)
-  assert.equal(f.sessions.get('persist:monkeyai-browser-other').listenerCount('will-download'), 1)
-  f.download('persist:monkeyai-browser-other', 'file.txt').emit('done', {}, 'completed')
-  assert.equal(f.notifications[0].title, 'Download complete')
-})
+  test(`${name}: the download handler is installed once per partition and follows the locale`, () => {
+    const f = fixture({ locale: 'en-US', pathApi, downloads })
+    f.host.navigate(f.owner, { accountId: 'acc', sessionId: 's1' }, 'https://example.com/')
+    f.host.navigate(f.owner, { accountId: 'acc', sessionId: 's2' }, 'https://example.org/')
+    f.host.navigate(f.owner, { accountId: 'other', sessionId: 's3' }, 'https://example.net/')
+    assert.equal(f.sessions.get('persist:monkeyai-browser-acc').listenerCount('will-download'), 1)
+    assert.equal(f.sessions.get('persist:monkeyai-browser-other').listenerCount('will-download'), 1)
+    f.download('persist:monkeyai-browser-other', 'file.txt').emit('done', {}, 'completed')
+    assert.equal(f.notifications[0].title, 'Download complete')
+  })
+}

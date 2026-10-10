@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron 隔离视图、宿主浏览器协议、路径函数与下载通知能力。
+ * [OUTPUT]: 提供 BrowserHost、标签标识及下载文件名去重。
+ * [POS]: 主进程按窗口、账号与会话托管浏览器视图；下载落点由宿主提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { app, Notification, shell, WebContentsView, session, type BrowserWindow, type Session, type WebContents } from 'electron'

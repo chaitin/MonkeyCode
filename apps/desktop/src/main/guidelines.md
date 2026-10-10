@@ -7,7 +7,7 @@
 - `accounts.ts`：串行协调账号变更并通知 runtime；协议可用时由浏览器确认返回，缺失时登录后恢复窗口；仅显式登录请求安全存储恢复指引，公开品牌 IPC 无需凭据。
 - `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
-- `browser-host.ts`：实现 browser-host 的模块边界；入口 browserTabId、BrowserHostOptions、uniqueDownloadPath、BrowserHost。
+- `browser-host.ts`：按窗口、账号与会话托管浏览器视图；校验标签标识，生成不重名的下载路径并通知宿主。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
 - `chrome-login.ts`：实现 chrome-login 的模块边界；入口 ChromeProfileOffer、ImportedCookie、chromeUserDataDir、chromeProfileSummary。
 - `credentials.ts`：使用 safeStorage 封装 profile 数据密钥；检测 WSL 与存储可用性，失败只返回错误，不触发界面；OAuth 凭据归 runtime。
