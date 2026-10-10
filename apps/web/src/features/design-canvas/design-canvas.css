@@ -1963,6 +1963,11 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 
 .design-canvas-create-menu > button:hover,
 .design-canvas-create-menu > button:focus-visible { background: var(--accent); }
+.design-canvas-create-menu > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+  background: transparent;
+}
 .design-canvas-create-menu > button > span:last-child { display: grid; min-width: 0; gap: 2px; }
 .design-canvas-create-menu strong { font-size: 12px; font-weight: 600; }
 .design-canvas-create-menu small { color: var(--muted-foreground); font-size: 10px; }
@@ -2752,7 +2757,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-video-model > span { overflow:hidden; text-overflow:ellipsis }
 .design-video-model svg { width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:1.1; stroke-linecap:round }
 .design-video-divider { width:1px; height:14px; flex:none; background:color-mix(in srgb,var(--border) 80%,transparent) }
-.design-video-count,.design-video-cost { flex:none; white-space:nowrap }
+.design-video-count { flex:none; white-space:nowrap }
 .design-video-settings-trigger { display:flex; height:28px; flex:none; align-items:center; gap:8px; border:0; border-radius:7px; padding:0 5px; color:var(--muted-foreground); background:transparent; font:inherit; white-space:nowrap }
 .design-video-settings-trigger:hover,.design-video-settings-trigger[aria-expanded="true"] { color:var(--foreground); background:var(--muted) }
 .design-video-settings-trigger > span,.design-video-settings-trigger .is-ratio,.design-video-settings-trigger .is-duration { display:flex; align-items:center; gap:3px }
@@ -2793,7 +2798,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-video-sound-row > button span { position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:white; box-shadow:0 1px 3px rgba(0,0,0,.2); transition:transform .15s ease }
 .design-video-sound-row > button[aria-checked="true"] span { transform:translateX(20px) }
 .design-video-control-spacer { min-width:8px; flex:1 }
-.design-video-cost { color:var(--muted-foreground) }
+.design-video-submit-status { flex:none; color:var(--muted-foreground); font-size:11px; white-space:nowrap }
 .design-video-composer-controls button[type="submit"] { display:grid; width:34px; height:34px; flex:none; place-items:center; border:0; border-radius:10px; color:white; background:#050505 }
 .design-video-composer-controls button[type="submit"] svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
 .design-video-composer-controls button[type="submit"]:disabled { opacity:.38 }

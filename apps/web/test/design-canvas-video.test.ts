@@ -76,6 +76,8 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   assert.ok(form.querySelector('.design-video-composer-body'))
   assert.equal(textarea.maxLength, 7000)
   assert.equal(container.querySelector('.design-video-model')?.textContent?.includes('MiniMax H3'), true)
+  assert.equal(container.querySelector('.design-video-cost'), null, '视频输入框不展示积分')
+  assert.equal(form.textContent?.includes('600'), false)
   assert.equal(container.querySelector('[role="dialog"]'), null, '参数面板默认关闭')
   assert.equal(container.querySelectorAll('.design-video-settings-trigger').length, 1, '参数摘要整体应为一个按钮')
   await React.act(async () => (container.querySelector('.design-video-settings-trigger') as HTMLButtonElement).click())

@@ -63,6 +63,12 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  const createMenuViewport = container.querySelector('.design-canvas-viewport') as HTMLElement
+  await React.act(async () => createMenuViewport.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, clientX: 240, clientY: 150 })))
+  const videoContainerOption = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes('视频容器'))!
+  assert.equal(videoContainerOption.disabled, true, '视频容器入口暂时置灰且不可点击')
+  assert.equal(videoContainerOption.title, '暂不可用')
+  await React.act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
   assert.deepEqual([...navigationProps.activeNodeIds], ['background'], '小地图只标记实际任务节点，不标记为防止编辑而一起锁定的源节点')
   state.processing.s = { background: true }
   const imageToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement

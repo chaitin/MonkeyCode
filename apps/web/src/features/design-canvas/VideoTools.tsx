@@ -173,7 +173,7 @@ export function VideoPromptComposer({ node, disabled, onSubmit }: { node: VideoC
       ...(resolution ? { resolution } : {}),
       ...(duration ? { durationSeconds: Number(duration) } : {}),
     }
-    void Promise.resolve(onSubmit(prompt.trim(), parameters)).then(() => setPrompt('')).finally(() => setSubmitting(false))
+    void Promise.resolve().then(() => onSubmit(prompt.trim(), parameters)).then(() => setPrompt('')).catch(() => {}).finally(() => setSubmitting(false))
   }}>
     <div className="design-video-composer-body">
       <button type="button" className="design-video-add" aria-label="添加参考素材" title="资源库将在后续版本开放" disabled>＋</button>
@@ -225,7 +225,7 @@ export function VideoPromptComposer({ node, disabled, onSubmit }: { node: VideoC
       <span className="design-video-divider" aria-hidden="true" />
       <span className="design-video-count">× 1</span>
       <span className="design-video-control-spacer" />
-      <span className="design-video-cost"><span aria-hidden="true">✽</span> 600</span>
+      {submitting && <span className="design-video-submit-status" role="status">正在创建视频…</span>}
       <button type="submit" aria-label="开始重新生成视频" disabled={disabled || submitting || !prompt.trim() || !onSubmit}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>
     </div>
   </form>

@@ -538,15 +538,6 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
       toast.success('已创建图片容器')
     } catch (error) { notifyError(error, '创建图片容器失败') }
   }
-  const createVideoContainer = async () => {
-    if (!containerMenu) return
-    const origin = containerMenu.origin
-    setContainerMenu(undefined)
-    try {
-      await useDesignCanvas.getState().createVideo(sessionId, origin)
-      toast.success('已创建视频容器')
-    } catch (error) { notifyError(error, '创建视频容器失败') }
-  }
   const createHtmlContainer = async () => {
     if (!containerMenu) return
     const origin = containerMenu.origin
@@ -1064,7 +1055,7 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
         {containerMenu && <div className="design-canvas-create-menu" role="menu" aria-label="选择容器类型" style={{ left: containerMenu.left, top: containerMenu.top }} onPointerDown={event => event.stopPropagation()}>
           <div className="design-canvas-create-menu-title">创建容器</div>
           <button type="button" role="menuitem" onClick={() => void createImageContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>图片容器</strong><small>创建空白图片容器</small></span></button>
-          <button type="button" role="menuitem" onClick={() => void createVideoContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="5" width="14" height="14" rx="2" /><path d="m17 10 4-2v8l-4-2z" /><path d="m9 9 4 3-4 3z" /></svg></span><span><strong>视频容器</strong><small>创建空白视频容器</small></span></button>
+          <button type="button" role="menuitem" disabled title="暂不可用"><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="5" width="14" height="14" rx="2" /><path d="m17 10 4-2v8l-4-2z" /><path d="m9 9 4 3-4 3z" /></svg></span><span><strong>视频容器</strong><small>暂不可用</small></span></button>
           <button type="button" role="menuitem" onClick={() => void createHtmlContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 8-4 4 4 4M15 8l4 4-4 4M14 5l-4 14" /></svg></span><span><strong>HTML 容器</strong><small>创建透明网页原型容器</small></span></button>
         </div>}
         {imagePromptComposerStyle && imagePromptComposer && toolbarNode?.type === 'image' && (() => {
