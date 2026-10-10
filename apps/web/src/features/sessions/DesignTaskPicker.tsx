@@ -68,7 +68,7 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled>
       <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}
     </button>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('video', 'video')}>
+    <button type="button" disabled>
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
     </button>
     <button type="button" disabled>

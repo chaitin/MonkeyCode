@@ -89,7 +89,7 @@ test('browser preview displays image canvas artifacts', async t => {
   assert.equal(container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,preview')
 })
 
-test('web prototype, PPTX, and video are selectable while creating a task', async t => {
+test('web prototype and PPTX remain selectable while video is unavailable', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const choices: Array<{ primary: string; category?: string }> = []
@@ -122,9 +122,9 @@ test('web prototype, PPTX, and video are selectable while creating a task', asyn
   await React.act(async () => pptx.click())
   assert.equal(choices.some(choice => choice.primary === 'pptx'), true)
   const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
-  assert.equal(video.disabled, false)
+  assert.equal(video.disabled, true, 'video task remains visible but unavailable')
   await React.act(async () => video.click())
-  assert.deepEqual(choices.at(-1), { primary: 'video', category: 'video' }, 'video selection must request its template catalog')
+  assert.equal(choices.some(choice => choice.primary === 'video'), false, 'disabled video task must not be selectable')
   for (const designType of ['prototype', 'slide_deck', 'image', 'video']) {
     await React.act(async () => root.render(React.createElement(DesignExamples, {
       value: { designType, templateRef: null }, catalog: { templates: [] }, loading: false, onChange: () => {}, onUse: () => {},
