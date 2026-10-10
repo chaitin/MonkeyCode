@@ -165,17 +165,11 @@ export class DesignCapability implements CapabilityProvider {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
             preload_tools: ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`),
           },
-          // 自动分层的一次性会话：只能看图、分层、写回图层组
+          // 自动分层的一次性会话：只能看图、分层、写回图层组。消除背景不走一次性会话，由媒体服务色键隔离后直接写回
           'layer-agent': {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: ['media_extract_layers'] }, [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_create_layer_group'] } },
             builtin_tools: { whitelist: ['Read'] },
             preload_tools: [`mcp__${DESIGN_MEDIA_MCP_NAME}__media_extract_layers`, `mcp__${DESIGN_CANVAS_MCP_NAME}__canvas_create_layer_group`],
-          },
-          // 消除背景的一次性会话：看图、白底隔离、写代码转透明；不碰画布，写回由界面原位替换
-          'background-agent': {
-            mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: ['media_remove_background'] } },
-            builtin_tools: { whitelist: ['Read', 'Write', 'Bash'] },
-            preload_tools: [`mcp__${DESIGN_MEDIA_MCP_NAME}__media_remove_background`],
           },
         },
       },

@@ -27,7 +27,7 @@ export interface DesignContext {
   supportsImages?: boolean
 }
 
-export type LayerProgress = (progress: { stage: 'identifying' | 'generating'; current?: number; total?: number }) => void
+export type LayerProgress = (progress: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => void
 
 export type SessionLookup = (sessionId: string) => Promise<{ cwd: string; model?: string; supportsImages?: boolean; capabilities?: Record<string, Record<string, unknown>> }>
 

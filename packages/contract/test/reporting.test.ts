@@ -158,7 +158,13 @@ test('statistics write failure leaves queued input unsent and resumable', { time
   const id = await newSession(wire, rt)
   const state = join(rt.profileDir, 'runtime', 'reporting', id, 'state.json')
   const backup = state + '.saved'
-  renameSync(state, backup); mkdirSync(state)
+  renameSync(state, backup)
+  for (;;) {
+    try { mkdirSync(state); break } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      rmSync(state)
+    }
+  }
   const sent = () => rt.engineLog().filter(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && (entry.message.params as { message?: string }).message === 'echo:queued reporting failure').length
   await wire.request('_monkeyai/session/queue', { sessionId: id, action: 'add', id: 'queued', text: 'echo:queued reporting failure', sendIfIdle: true })
   type Queue = { queue: { paused: boolean; dispatchingId?: string; messages: { id: string }[] } }

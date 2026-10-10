@@ -188,7 +188,7 @@ _monkeyai/capability/session   runtime → 能力
 
 ### 4.5 一次性会话
 
-`session/new` 带 `_meta.runOnce: true`：不写 transcript，不进 `session/list`，轮次结束后 runtime 自动删除；`session/update` 只发给创建它的连接。带 `parentSessionId` 且未显式传 `thinking` 时，一次性会话继承父会话当前的思考设置，不读取模型的历史偏好。设计能力的自动分层用 `layer-agent` 配置替代 `session-manager.ts` 的 `runCanvasLayerAgent`，消除背景用 `background-agent` 配置（可写并运行代码把白底转透明）：
+`session/new` 带 `_meta.runOnce: true`：不写 transcript，不进 `session/list`，轮次结束后 runtime 自动删除；`session/update` 只发给创建它的连接。带 `parentSessionId` 且未显式传 `thinking` 时，一次性会话继承父会话当前的思考设置，不读取模型的历史偏好。设计能力的自动分层用 `layer-agent` 配置替代 `session-manager.ts` 的 `runCanvasLayerAgent`。消除背景不再开一次性会话；媒体服务优先本地处理已有 Alpha 和规则纯色背景，复杂背景再做一次色键隔离，然后直接写回画布：
 
 ```
 session/new    { cwd: <父会话 cwd>, _meta: { runOnce: true, mode: 'bypassPermissions', model: <父会话模型>,

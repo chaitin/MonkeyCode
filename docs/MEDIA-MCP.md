@@ -31,12 +31,12 @@ media_generate_image
 - `media_generate_image`：使用 Agent 提交的 `prompt` 文生图。
 - `media_generate_user_prompt`：仅用于当前用户消息本身就是完整目标 Logo 提示词的情况；媒体服务直接从会话存储读取该轮唯一的用户文本并原样生成，不接收 Agent 改写的 `prompt`。消息带请求前缀、旧品牌参考或解释时不使用。
 - `media_edit_image`：以工作区图片为参考执行非破坏式图生图。
-- `media_remove_background`：让后端图片模型把主体分离到纯白 RGB(255,255,255) 背景上并校验白底隔离是否成立。接口不保证透明输出，透明背景由后续代码去白得到。
+- `media_remove_background`：混合消除背景。已有 Alpha 或规则纯色背景在本地用边缘连通泛洪快速处理；复杂背景和指定主体时，让后端模型把背景涂成主体里没有的纯色，再由本地色键转成带 Alpha 的 PNG。模型不负责输出透明通道。
 - `media_extract_layers`：按 1–10 个语义层逐层生成；背景补全遮挡区域，对象、文字和特效输出透明 PNG。每层独立计费，单层失败不会丢弃其他成功层。
 - `media_upscale_image`：以 2K 或 4K 重新生成忠实高清版本。
 - `media_vectorize_image`：使用本地 VTracer 将 PNG、JPEG 或 WebP 描摹成由真实 `<path>` 组成的 SVG。该工具不调用媒体模型，也不会把原位图嵌入 SVG。
 
-所有输入都使用工作区相对路径；Runtime 拒绝绝对路径、符号链接、越界路径、非图片内容和超过 30 MB 的来源。白底隔离与分层限制到 1K/2K，避免 RGBA 后处理产生过高内存压力。产物仍保存到 `.monkeyai/media/generated/`，并返回可直接交给 Canvas MCP 的 `source_path`。
+所有输入都使用工作区相对路径；Runtime 拒绝绝对路径、符号链接、越界路径、非图片内容和超过 30 MB 的来源。分层限制到 1K/2K，避免 RGBA 后处理产生过高内存压力。产物仍保存到 `.monkeyai/media/generated/`，并返回可直接交给 Canvas MCP 的 `source_path`。
 
 画布端可通过 `canvas_create_layer_group` 将成功的分层结果一次写入文档；各层共享 `layerGroupId` 和画布坐标。模型补出的遮挡区域属于生成式推断，不等同于恢复原始设计文件。
 

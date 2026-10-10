@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -513,7 +513,7 @@ test('one-click split runs in a run-once agent session and preserves its copy wh
   assert.match(String(isolatedPrompt?.message.params?.message), /分成 3 层：背景、人物、文字/)
   assert.notEqual(isolatedPrompt?.message.params?.session_id, sessionId)
   await until(() => f.engineLog().some(entry => entry.direction === 'in' && ['session/delete', 'session/destroy'].includes(entry.message.method ?? '') && entry.message.params?.session_id === isolatedPrompt?.message.params?.session_id), 'run-once session removed')
-  await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'remove_background', replaceNodeId: copy.id }), /media_background_removal_failed/)
+  await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'remove_background', replaceNodeId: copy.id }), /media_model_not_configured/)
   await assert.rejects(f.ui('canvas_media', { sessionId, nodeId: copy.id, action: 'remove_background', replaceNodeId: original.id }), /invalid_canvas_layer_target/)
   const result = await f.ui<{ document: { nodes: ImageCanvasNode[] } }>('canvas_get', { sessionId })
   assert.deepEqual(result.document.nodes, [original, copy])
@@ -547,45 +547,37 @@ test('a run-once agent writes the layer group back to the canvas it serves', asy
   assert.ok(f.notifications.some(item => item.method === DESIGN_CANVAS_CHANGED && item.params.sessionId === sessionId), 'the interface hears about it under the design session, not the run-once one')
 })
 
-test('the background agent runs code and the interface writes the transparent result back in place', async (t) => {
-  const f = await startDesign(t, { supportsVision: true, env: { FAKE_ENGINE_ECHO_DELAY_MS: '1500' } })
+test('background removal keys the subject in-process and writes the transparent result back in place', async (t) => {
+  const prompts: string[] = []
+  const f = await startDesign(t, { fetch: backendMediaFetch(async body => {
+    prompts.push(String(body.prompt))
+    const key = String(body.prompt).match(/#[0-9A-F]{6}/i)?.[0] ?? '#00FF00'
+    const value = Number.parseInt(key.slice(1), 16)
+    const pixels = Buffer.alloc(20 * 20 * 3)
+    for (let pixel = 0; pixel < 20 * 20; pixel++) pixels.set([(value >> 16) & 255, (value >> 8) & 255, value & 255], pixel * 3)
+    for (let y = 4; y < 16; y++) for (let x = 4; x < 16; x++) pixels.set([220, 40, 30], (y * 20 + x) * 3)
+    return sharp(pixels, { raw: { width: 20, height: 20, channels: 3 } }).png().toBuffer()
+  }) })
   const client = f.client('background-ui')
   await client.init()
   const sessionId = await client.newSession(design())
-  const initial = await f.ui<{ document: { id: string } }>('canvas_get', { sessionId })
-  const directory = join(f.workspace, '.monkeyai/design', initial.document.id)
-  writeFileSync(join(directory, 'assets/images/source.png'), await sharp({ create: { width: 20, height: 20, channels: 4, background: '#ff0000' } }).png().toBuffer())
-  const node: ImageCanvasNode = { id: 'background-target', type: 'image', source: 'assets/images/source.png', x: 0, y: 0, width: 200, height: 200, zIndex: 0 }
-  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.create', node } })
+  const source = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#708090' } }).png().toBuffer()
+  const imported = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'source.png', dataUrl: `data:image/png;base64,${source.toString('base64')}`, x: 0, y: 0 })
+  const nodeId = imported.nodeIds[0]!
   const stages: string[] = []
-  const removal = f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId: node.id, action: 'remove_background', prompt: '只要左侧耳机' }, progress => { if (progress.message) stages.push(progress.message) })
-  let runOnce = ''
-  await until(() => {
-    runOnce = String(f.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id !== sessionId)?.message.params?.session_id ?? '')
-    return Boolean(runOnce)
-  }, 'background agent turn')
-  const isolatedCreate = [...f.engineLog()].reverse().find(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.cwd === f.workspace && entry.message.params?.permission_mode === 'bypassPermissions')
-  const isolatedConfig = isolatedCreate?.message.params?.resource_config as { builtin_tools?: { whitelist?: string[] }; mcp_config?: { servers?: Array<{ name?: string; tool_filter?: { whitelist?: string[] } }> } } | undefined
-  assert.deepEqual(isolatedConfig?.builtin_tools?.whitelist, ['Read', 'Write', 'Bash'], '消除背景会话要能自己写并运行代码')
-  assert.deepEqual(isolatedConfig?.mcp_config?.servers?.map(server => [server.name, server.tool_filter?.whitelist]).sort(), [
-    ['monkeyai-media', ['media_remove_background']],
-  ], '消除背景会话不碰画布，写回由界面原位替换')
-  const outputPath = `.monkeyai/media/generated/background-${node.id}.png`
-  const isolatedPrompt = f.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === runOnce)
-  assert.match(String(isolatedPrompt?.message.params?.message), /纯白背景/)
-  assert.match(String(isolatedPrompt?.message.params?.message), /只要左侧耳机/, '用户描述的主体要传进消除背景提示')
-  assert.match(String(isolatedPrompt?.message.params?.message), new RegExp(outputPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '提示里写明产物路径')
-  assert.doesNotMatch(String(isolatedPrompt?.message.params?.message), /canvas_create_image/)
-  // 引擎这边模拟 Agent：按提示把透明产物写到约定路径，写回交给界面
-  mkdirSync(join(f.workspace, '.monkeyai/media/generated'), { recursive: true })
-  const pixels = Buffer.alloc(20 * 20 * 4)
-  for (let pixel = 0; pixel < 20 * 20; pixel++) pixels.set(pixel < 200 ? [255, 0, 0, 255] : [0, 0, 0, 0], pixel * 4)
-  writeFileSync(join(f.workspace, outputPath), await sharp(pixels, { raw: { width: 20, height: 20, channels: 4 } }).png().toBuffer())
-  const result = await removal
-  assert.deepEqual(result.nodeIds, [node.id], '透明结果原位替换目标容器')
-  assert.equal(result.document.nodes.length, 1, '不再多出一个没用的副本容器')
-  assert.deepEqual([...new Set(stages)], ['identifying'], '消除背景先报正在分析，界面据此换文案')
-  assert.ok(f.notifications.some(item => item.method === DESIGN_CANVAS_CHANGED && item.params.sessionId === sessionId), 'the interface hears about it under the design session, not the run-once one')
+  const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId, action: 'remove_background', prompt: '只要左侧耳机' }, progress => { if (progress.message) stages.push(progress.message) })
+  assert.equal(prompts.length, 1)
+  assert.match(prompts[0]!, /只要左侧耳机/)
+  assert.match(prompts[0]!, /#[0-9A-F]{6}/)
+  assert.equal(f.engineLog().some(entry => entry.direction === 'in' && entry.message.method === 'session/create' && entry.message.params?.permission_mode === 'bypassPermissions'), false, '消除背景不再开一次性 Agent')
+  assert.deepEqual(result.nodeIds, [nodeId], '透明结果原位替换目标容器')
+  assert.equal(result.document.nodes.length, 1)
+  assert.deepEqual(stages, ['generating', 'compositing'])
+  const written = result.document.nodes[0] as ImageCanvasNode
+  const alpha = await sharp(readFileSync(join(f.workspace, '.monkeyai/design', result.document.id, written.source))).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+  assert.equal(alpha[0], 0)
+  assert.equal(alpha[10 * 20 + 10], 255)
+  assert.ok(f.notifications.some(item => item.method === DESIGN_CANVAS_CHANGED && item.params.sessionId === sessionId))
 })
 
 test('dropped images persist at their drop coordinates and reject fake image bytes', async (t) => {

@@ -6,7 +6,6 @@ import { DESIGN_CANVAS_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_TOOLS, type Canv
 import type { DesignCanvasService } from './canvas/service.ts'
 import { errorReason } from './canvas/tools.ts'
 import { loadDesignCatalog, loadDesignCatalogDetail, type McpServerSummary } from './catalog/catalog.ts'
-import { runBackgroundAgent } from './background.ts'
 import { runLayerAgent, type RuntimeRequest } from './layers.ts'
 import type { MediaService } from './media/media-service.ts'
 import type { DesignSessions } from './sessions.ts'
@@ -103,14 +102,11 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       return { document: created.document, nodeIds: created.nodes.map(node => node.id) }
     }
     if (params.action === 'remove_background') {
-      // 图像接口不能保证透明输出：先让 Agent 看图，必要时用模型把主体放到纯白背景，再由它写代码去白转透明
-      const outputPath = `.monkeyai/media/generated/background-${nodeId}.png`
+      // 图像接口不回透明通道：一次色键隔离，再用分层同一套色键代码转 Alpha，不另开 Agent 写脚本
       const subject = params.prompt?.trim()
-      const progress = (value: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
-      await runBackgroundAgent({ request: options.request, sessions, context: await sessions.context(sessionId), progress, target: { sourcePath: target.sourcePath, outputPath, ...(subject ? { subject } : {}) } })
-      await media.verifyTransparentBackground(sessionId, outputPath)
-      // Agent 只产出文件，写回由这里原位替换目标容器：再新建节点会留下一个没用的副本
-      const created = await canvas.createImage(sessionId, { sourcePath: outputPath, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · 消除背景`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      const progress = (value: { stage: 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
+      const generated = await media.removeBackground(sessionId, { source_path: target.sourcePath, ...(subject ? { prompt: subject } : {}) }, progress)
+      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · 消除背景`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
       changed(sessionId, created)
       return { document: created.document, nodeIds: [created.node.id] }
     }
@@ -203,10 +199,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const sourcePath = await canvas.htmlImageTarget(sessionId, nodeId, assetPath)
       let generatedSource: string
       if (args.action === 'remove_background') {
-        const outputPath = `.monkeyai/media/generated/background-${nodeId}.png`
-        await runBackgroundAgent({ request: options.request, sessions, context: await sessions.context(sessionId), progress: () => {}, target: { sourcePath, outputPath } })
-        await media.verifyTransparentBackground(sessionId, outputPath)
-        generatedSource = outputPath
+        generatedSource = (await media.removeBackground(sessionId, { source_path: sourcePath })).source_path
       } else if (args.action === 'repair') {
         generatedSource = (await media.repair(sessionId, { source_path: sourcePath })).source_path
       } else if (args.action === 'upscale') {

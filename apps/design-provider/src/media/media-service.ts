@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { backendEditParameters, backendUpscaleParameters, generateBackendImage } from './backend.ts'
 import { chromaKeyHex, rankChromaKeys, type ChromaKey } from './chroma-key.ts'
-import { chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha } from './cutout.ts'
+import { chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha, tryLocalBackgroundRemoval, validateTransparentCutout } from './cutout.ts'
 import { compositeEraseResult, prepareEraseEdit } from './erase.ts'
 import { MediaProviderError } from './errors.ts'
 import { parseLayers, type LayerSpec } from './layer-plan.ts'
@@ -10,7 +10,7 @@ import { extractBoundedSubject, extractMaskedLayer, prepareBackgroundLayer } fro
 import type { GenerateImageInput, GeneratedImage, MediaServiceDeps, MediaSource, ResolvedMediaModel } from './types.ts'
 import { vectorizeImage, type VectorizeDetail, type VectorizeMode } from './vectorize.ts'
 
-export type LayerProgress = { stage: 'generating'; current?: number; total?: number }
+export type LayerProgress = { stage: 'generating' | 'compositing'; current?: number; total?: number }
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Client-owned media operations shared by UI requests and agent-facing transports. */
@@ -51,20 +51,38 @@ export class MediaService {
     const sourcePath = requiredString(args.source_path, 2_000, 'invalid_media_remove_background')
     const subject = optionalString(args.prompt, 2_000, 'invalid_media_remove_background')
     const source = await normalizeImage(await this.deps.readSource(sessionId, sourcePath))
-    const prompt = whiteBackgroundPrompt(subject)
+    // A semantic request may still use the local path when the flat background contains exactly one substantial foreground component.
+    const local = await tryLocalBackgroundRemoval(source, { requireSingleForeground: Boolean(subject) })
+    if (local) {
+      onProgress?.({ stage: 'compositing' })
+      const prompt = 'Local deterministic removal of an existing alpha or uniform edge-connected background.'
+      const artifact = await this.deps.saveArtifact(sessionId, { data: local.data, mimeType: local.mimeType, model: 'local-uniform-cutout', prompt })
+      return { source_path: artifact.sourcePath, mime_type: artifact.mimeType, bytes: artifact.size, model: 'local-uniform-cutout', provider_model: 'local-uniform-cutout' }
+    }
+    const config = await this.model(sessionId, args)
+    const key = (await rankChromaKeys(source))[0]!
     const parameters = mediaParameters(args)
     onProgress?.({ stage: 'generating' })
-    return this.runAndSave(sessionId, args, { prompt, parameters, images: [source] }, requireWhiteIsolation)
-  }
+    const chromaPrompt = chromaBackgroundPrompt(subject, key, false)
+    const generated = await this.run(config, { prompt: chromaPrompt, parameters, images: [source] })
+    onProgress?.({ stage: 'compositing' })
+    try {
+      // Use the isolated model result itself so a small generative shift cannot misalign a mask against the source.
+      const image = await chromaKeyToAlpha(generated, undefined, key, { trustNativeAlpha: false })
+      await validateTransparentCutout(image)
+      return await this.save(sessionId, config, chromaPrompt, image)
+    } catch (error) {
+      if (!(error instanceof MediaProviderError) || !['media_cutout_chroma_missing', 'media_cutout_background_insufficient', 'media_cutout_quality_failed'].includes(error.message)) throw error
+    }
 
-  /** 写回画布前校验：Agent 写出的透明背景确实带 Alpha，且没有把主体一起抠掉；产物缺失同样按消除失败处理 */
-  async verifyTransparentBackground(sessionId: string, sourcePath: string): Promise<void> {
-    let data: Buffer
-    try { data = (await this.deps.readSource(sessionId, sourcePath)).data } catch { throw new MediaProviderError('media_background_removal_failed') }
-    const decoded = sharp(data, { limitInputPixels: 20_000_000 })
-    if (!(await decoded.metadata()).hasAlpha) throw new MediaProviderError('media_background_removal_failed')
-    const alpha = await decoded.ensureAlpha().extractChannel('alpha').raw().toBuffer()
-    if (!alpha.some(value => value < 255) || alpha.every(value => value === 0)) throw new MediaProviderError('media_background_removal_failed')
+    // Grok follows white-background isolation more reliably than arbitrary RGB keys. Only accept a truly white border.
+    onProgress?.({ stage: 'generating' })
+    const whitePrompt = whiteBackgroundPrompt(subject)
+    const whiteGenerated = await this.run(config, { prompt: whitePrompt, parameters, images: [source] })
+    onProgress?.({ stage: 'compositing' })
+    const image = await whiteBackgroundToAlpha(whiteGenerated)
+    await validateTransparentCutout(image)
+    return await this.save(sessionId, config, whitePrompt, image)
   }
 
   async extractLayers(sessionId: string, args: Record<string, unknown>, onProgress?: (progress: LayerProgress) => void) {
@@ -195,24 +213,29 @@ function requiredString(value: unknown, max: number, error: string): string { if
 function optionalString(value: unknown, max: number, error: string): string | undefined { if (value === undefined) return undefined; return requiredString(value, max, error) }
 function mediaParameters(args: Record<string, unknown>): Record<string, unknown> { if (args.parameters === undefined) return {}; if (!record(args.parameters)) throw new Error('invalid_media_parameters'); return args.parameters }
 function processedParameters(args: Record<string, unknown>): Record<string, unknown> { const parameters = mediaParameters(args); if (parameters.quality === '4K') throw new Error('media_processed_image_size_too_large'); return { ...parameters, quality: parameters.quality ?? '1K' } }
-async function requireWhiteIsolation(image: GeneratedImage): Promise<GeneratedImage> {
-  const decoded = sharp(image.data, { limitInputPixels: 20_000_000 }).rotate()
-  const { data, info } = await decoded.removeAlpha().raw().toBuffer({ resolveWithObject: true })
-  const total = info.width * info.height
-  let white = 0, border = 0, borderWhite = 0
-  for (let y = 0; y < info.height; y++) {
-    for (let x = 0; x < info.width; x++) {
-      const offset = (y * info.width + x) * info.channels
-      const isWhite = Math.min(data[offset]!, data[offset + 1]!, data[offset + 2]!) >= 238
-      if (isWhite) white++
-      if (x === 0 || y === 0 || x === info.width - 1 || y === info.height - 1) { border++; if (isWhite) borderWhite++ }
-    }
+async function whiteBackgroundToAlpha(image: GeneratedImage): Promise<GeneratedImage> {
+  const { data, info } = await sharp(image.data, { limitInputPixels: 20_000_000 }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  let border = 0, whiteBorder = 0
+  for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
+    if (x !== 0 && y !== 0 && x !== info.width - 1 && y !== info.height - 1) continue
+    border++
+    const offset = (y * info.width + x) * info.channels
+    if (Math.min(data[offset]!, data[offset + 1]!, data[offset + 2]!) >= 238) whiteBorder++
   }
-  if (border === 0 || borderWhite / border < 0.6 || white === total) throw new MediaProviderError('media_remove_background_not_isolated')
-  return { ...image, data: await decoded.png().toBuffer(), mimeType: 'image/png' }
+  if (!border || whiteBorder / border < 0.8) throw new MediaProviderError('media_remove_background_not_isolated')
+  const cutout = await tryLocalBackgroundRemoval({ data: image.data, mimeType: image.mimeType })
+  if (!cutout) throw new MediaProviderError('media_remove_background_not_isolated')
+  return { ...cutout, ...(image.revisedPrompt ? { revisedPrompt: image.revisedPrompt } : {}) }
 }
+
 function whiteBackgroundPrompt(subject: string | undefined): string {
-  return `Edit the provided image and replace its entire background with one perfectly uniform pure white RGB(255,255,255) field. ${subject ? `Keep only this foreground subject: ${subject}.` : 'Keep the complete main foreground subject.'} Preserve the subject's identity, complete silhouette, fine details, internal openings, position, scale, framing, colors, materials and lighting exactly. Do not draw a checkerboard or a transparent background. Do not crop, recenter, redesign, simplify, add, remove or duplicate any foreground content. Do not cast any shadow on the background and leave every background pixel exactly white so the background can be removed by code afterwards.`
+  return `Edit the provided image and replace its entire background with one perfectly uniform pure white RGB(255,255,255) field. ${subject ? `Keep only this foreground subject: ${subject}. Treat every other foreground element as background.` : 'Keep the complete main foreground subject.'} Preserve the subject's identity, complete silhouette, fine details, internal openings, position, scale, framing, colors, materials and lighting exactly. Do not draw a checkerboard or transparency. Do not crop, recenter, redesign, simplify, add, remove or duplicate foreground content. Remove all scenery, reflections and cast shadows from the background, leaving every background pixel exactly white.`
+}
+
+function chromaBackgroundPrompt(subject: string | undefined, key: ChromaKey, retry: boolean): string {
+  const color = chromaKeyHex(key)
+  const keep = subject ? `Keep only this foreground subject: ${subject}. Treat every other foreground element as background.` : 'Keep the complete main foreground subject.'
+  return `Edit the provided image and replace its entire background with one perfectly uniform ${color} field. ${keep} Preserve the subject's identity, complete silhouette, fine details, internal openings, position, scale, framing, colors, materials and lighting exactly. Do not draw a checkerboard or a transparent background. Do not crop, recenter, redesign, simplify, add, remove or duplicate any foreground content. Do not cast any shadow on the background and leave every background pixel exactly ${color} so the background can be removed by code afterwards.${retry ? ` The previous isolation failed validation; repaint every background pixel to exactly ${color}.` : ''}`
 }
 function layerPrompt(layer: LayerSpec, layers: LayerSpec[], retry: boolean, key?: ChromaKey): string {
   const otherLayers = layers.filter(item => item !== layer && item.kind !== 'background').map(({ name, kind, description, bounds }) => ({ name, kind, description, bounds }))

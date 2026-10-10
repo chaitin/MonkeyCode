@@ -47,7 +47,7 @@ export async function rankChromaKeys(source: MediaSource, bounds?: LayerSpec['bo
 /** Builds a matte from exact key pixels everywhere and feathered key pixels connected to those seeds. */
 export function chromaBackgroundAlpha(data: Buffer, width: number, height: number, channels: number, key: ChromaKey): { alpha: Buffer; backgroundRatio: number } {
   const count = width * height
-  const observedKey = resolveObservedKey(data, count, channels, key)
+  const observedKey = resolveObservedKey(data, width, height, channels, key)
   const alpha = Buffer.alloc(count, 255)
   const marked = new Uint8Array(count)
   const queue = new Int32Array(count)
@@ -83,18 +83,27 @@ export function colorDistance(red: number, green: number, blue: number, key: Chr
   return Math.hypot(red - key[0], green - key[1], blue - key[2])
 }
 
-function resolveObservedKey(data: Buffer, count: number, channels: number, requested: ChromaKey): ChromaKey {
+function resolveObservedKey(data: Buffer, width: number, height: number, channels: number, requested: ChromaKey): ChromaKey {
+  const border: number[] = []
+  for (let x = 0; x < width; x++) { border.push(x); if (height > 1) border.push((height - 1) * width + x) }
+  for (let y = 1; y < height - 1; y++) { border.push(y * width); if (width > 1) border.push(y * width + width - 1) }
+  // The painted key can cover less than 15% of a tightly framed image, but should still dominate its border.
+  const borderKey = observedMedian(data, border, channels, requested, 0.25)
+  if (borderKey) return borderKey
+  const count = width * height, stride = Math.max(1, Math.floor(count / 200_000)), pixels: number[] = []
+  for (let pixel = 0; pixel < count; pixel += stride) pixels.push(pixel)
+  return observedMedian(data, pixels, channels, requested, 0.15) ?? requested
+}
+
+function observedMedian(data: Buffer, pixels: number[], channels: number, requested: ChromaKey, minimumRatio: number): ChromaKey | undefined {
   const colors: [number[], number[], number[]] = [[], [], []]
-  const stride = Math.max(1, Math.floor(count / 200_000))
-  let samples = 0
-  for (let pixel = 0; pixel < count; pixel += stride) {
-    samples++
+  for (const pixel of pixels) {
     const offset = pixel * channels
     const red = data[offset]!, green = data[offset + 1]!, blue = data[offset + 2]!
     if (colorDistance(red, green, blue, requested) > 140 || Math.max(red, green, blue) - Math.min(red, green, blue) < 64) continue
-    for (let channel = 0; channel < 3; channel++) colors[channel]!.push(data[offset + channel]!)
+    colors[0].push(red); colors[1].push(green); colors[2].push(blue)
   }
-  if (colors[0].length < samples * 0.15) return requested
+  if (colors[0].length < pixels.length * minimumRatio) return undefined
   return colors.map(values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]!) as unknown as ChromaKey
 }
 
