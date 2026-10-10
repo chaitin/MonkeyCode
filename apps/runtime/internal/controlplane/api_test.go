@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面客户端与 HTTP 替身。
- * [OUTPUT]: 提供令牌刷新及错误字段回归测试。
+ * [OUTPUT]: 提供令牌刷新、错误字段及分页目录回归测试。
  * [POS]: 控制面传输契约验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,8 +8,11 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -82,5 +85,117 @@ func TestErrorPreservesRecoveryFieldsWithoutServerMessages(t *testing.T) {
 	}
 	if strings.Contains(failure.Error(), "secret") {
 		t.Fatal("server response leaked into error")
+	}
+}
+
+// pagedCatalog 按 page 参数吐 100 行一页的目录；rows 是全部行，服务端按原样分页。
+func pagedCatalog(t *testing.T, rows []map[string]any) (*API, *atomic.Int32) {
+	t.Helper()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		if page < 1 {
+			page = 1
+		}
+		start := (page - 1) * 100
+		end := start + 100
+		if start > len(rows) {
+			start = len(rows)
+		}
+		if end > len(rows) {
+			end = len(rows)
+		}
+		etag := fmt.Sprintf(`"page-%d"`, page)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", etag)
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": fmt.Sprintf("v%d", page), "page": page, "page_size": 100, "total_count": len(rows), "models": rows[start:end]})
+	}))
+	t.Cleanup(server.Close)
+	api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
+	t.Cleanup(api.Stop)
+	return api, &requests
+}
+
+func TestRefreshListToleratesRowsSkippedByValidate(t *testing.T) {
+	rows := make([]map[string]any, 0, 101)
+	for i := 0; i < 100; i++ {
+		rows = append(rows, map[string]any{"id": fmt.Sprintf("text-%d", i), "kind": "text"})
+	}
+	// 第二页只有一行，而且是校验器不认识的类型：以前会被当成"目录在分页期间变了"
+	rows = append(rows, map[string]any{"id": "video-1", "kind": "video"})
+	api, requests := pagedCatalog(t, rows)
+	validateCalls := 0
+	validate := func(value Document) (Document, error) {
+		validateCalls++
+		kept := []any{}
+		for _, row := range value["models"].([]any) {
+			if row.(map[string]any)["kind"] == "text" {
+				kept = append(kept, row)
+			}
+		}
+		out := Document{}
+		for k, v := range value {
+			out[k] = v
+		}
+		out["models"] = kept
+		return out, nil
+	}
+	var catalog Catalog
+	changed, err := catalog.RefreshList(context.Background(), api, "/api/v1/models", "models", validate)
+	if err != nil {
+		t.Fatalf("refresh failed: %v", err)
+	}
+	if !changed || validateCalls != 1 {
+		t.Fatalf("changed %v, validate calls %d", changed, validateCalls)
+	}
+	if got := len(catalog.Current()["models"].([]any)); got != 100 {
+		t.Fatalf("kept %d models, want the 100 recognised ones", got)
+	}
+	// 再刷一次：两页都 304，缓存的原始页照样过一致性校验
+	changed, err = catalog.RefreshList(context.Background(), api, "/api/v1/models", "models", validate)
+	if err != nil || changed {
+		t.Fatalf("second refresh: changed %v, err %v", changed, err)
+	}
+	if requests.Load() != 4 {
+		t.Fatalf("requests %d", requests.Load())
+	}
+	if got := len(catalog.Current()["models"].([]any)); got != 100 {
+		t.Fatalf("after 304 kept %d models", got)
+	}
+}
+
+func TestRefreshListStillRejectsCatalogThatChangedBetweenPages(t *testing.T) {
+	rows := make([]map[string]any, 0, 101)
+	for i := 0; i < 101; i++ {
+		rows = append(rows, map[string]any{"id": fmt.Sprintf("text-%d", i), "kind": "text"})
+	}
+	var served atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		served.Add(1)
+		// 第一页按 101 条报总数，第二页时目录已经少了一条
+		total := 101
+		pageRows := rows[:100]
+		if page == 2 {
+			total = 100
+			pageRows = rows[100:]
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "v", "page": page, "page_size": 100, "total_count": total, "models": pageRows})
+	}))
+	t.Cleanup(server.Close)
+	api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
+	t.Cleanup(api.Stop)
+	var catalog Catalog
+	identity := func(value Document) (Document, error) { return value, nil }
+	_, err := catalog.RefreshList(context.Background(), api, "/api/v1/models", "models", identity)
+	if err == nil || !strings.Contains(err.Error(), "Catalog changed during pagination") {
+		t.Fatalf("expected a pagination error, got %v", err)
+	}
+	if catalog.Current() != nil {
+		t.Fatal("a torn catalog must not be published")
 	}
 }

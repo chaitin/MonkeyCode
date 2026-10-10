@@ -232,6 +232,7 @@ func (a *API) Request(ctx context.Context, path, method string, body any, out an
 // Document 是一份带版本的目录文档。
 type Document = map[string]any
 
+// page 是服务端原样返回的一页（未经校验），分页一致性按它的行数核对。
 type page struct {
 	value Document
 	etag  string
@@ -250,6 +251,8 @@ type Catalog struct {
 type Validate func(value Document) (Document, error)
 
 // RefreshList 拉取整个目录（可能分页），校验通过后原子发布；返回版本是否变化。
+// 分页一致性只核对服务端原始行数；validate 可能跳过不认识的行（例如新类型的模型），
+// 所以它只在所有页合并之后跑一次，跳过的行不会被当成"目录在分页期间变了"。
 func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, validate Validate) (bool, error) {
 	c.mu.Lock()
 	previousPages := c.pages
@@ -285,11 +288,7 @@ func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, v
 			if err := json.Unmarshal(data, &raw); err != nil {
 				return nil, fmt.Errorf("Invalid catalog document: %w", err)
 			}
-			value, err := validate(raw)
-			if err != nil {
-				return nil, err
-			}
-			entry = page{value: value, etag: response.Header.Get("ETag")}
+			entry = page{value: raw, etag: response.Header.Get("ETag")}
 		}
 		if _, ok := entry.value[key].([]any); !ok {
 			return nil, errors.New("Invalid catalog collection")
