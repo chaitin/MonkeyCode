@@ -1546,6 +1546,10 @@ test('non-chat models are listed by kind and cannot be edited as conversation mo
     // 视频模型和将来新增的类型同样列出来：认识的类型有专门文案，没见过的用通用文案
     { ...base, id: 'clip', model: 'clip', display_name: 'Clip model', protocol: 'video_generation', kind: 'video', context_window_tokens: 0, max_output_tokens: 0 },
     { ...base, id: 'voice', model: 'voice', display_name: 'Voice model', protocol: 'speech_synthesis', kind: 'speech', context_window_tokens: 0, max_output_tokens: 0 },
+    // 文本模型但接口类型桌面端不认识：标出协议，同样不能选
+    { ...base, id: 'future', model: 'future', display_name: 'Future model', protocol: 'some_new_chat_protocol', kind: 'text', context_window_tokens: 200000, max_output_tokens: 8192 },
+    // 服务端给的类型和协议是任意字符串：撞上原型链上的键也只能当普通文案
+    { ...base, id: 'odd', model: 'odd', display_name: 'Odd model', protocol: 'toString', kind: 'constructor', context_window_tokens: 0, max_output_tokens: 0 },
   ]
   const view = await mount(t, ModelsSection, { config: data, getModel: () => assert.fail('生图模型没有编辑入口，不该读取编辑接口') })
   await click(button('settings.resources.categories.mine', view))
@@ -1554,7 +1558,9 @@ test('non-chat models are listed by kind and cannot be edited as conversation mo
   assert.match(row('Poster model').textContent!, /settings.models.kinds.image/)
   assert.match(row('Clip model').textContent!, /settings.models.kinds.video/, '视频模型按类型标注')
   assert.match(row('Voice model').textContent!, /settings.models.kinds.other/, '没见过的类型用通用文案，照常列出')
-  for (const name of ['Poster model', 'Clip model', 'Voice model']) assert.doesNotMatch(row(name).textContent!, /settings.models.contextSummary/, '对话之外的模型不显示上下文窗口')
+  assert.match(row('Future model').textContent!, /settings.models.kinds.unsupportedProtocol/, '不认识的对话协议标出协议')
+  assert.match(row('Odd model').textContent!, /settings.models.kinds.other/, '原型链上的键名不会被当成已知类型')
+  for (const name of ['Poster model', 'Clip model', 'Voice model', 'Future model', 'Odd model']) assert.doesNotMatch(row(name).textContent!, /settings.models.contextSummary/, '对话之外的模型不显示上下文窗口')
   assert.match(row('Chat model').textContent!, /Anthropic · settings.models.contextSummary/)
   await click(button('settings.resources.actions: Poster model', view))
   const items = [...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent)

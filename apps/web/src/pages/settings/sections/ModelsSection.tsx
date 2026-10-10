@@ -54,7 +54,7 @@ export function ModelsSection() {
             const chat = isChatModel(model)
             const editable = category === 'mine' && model.source === 'mine' && chat
             const metadata = [
-              chat ? modelProtocolLabel(model.protocol) : modelKindLabel(model.kind, t),
+              chat ? modelProtocolLabel(model.protocol) : modelKindLabel(model, t),
               modelUpstreamLabel(model),
               chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
               chat && model.supports_vision ? t('settings.models.visionTag') : '',

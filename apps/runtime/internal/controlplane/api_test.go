@@ -149,7 +149,8 @@ func TestRefreshListToleratesRowsSkippedByValidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refresh failed: %v", err)
 	}
-	if !changed || validateCalls != 1 {
+	// 第一页结构预检一次、合并后校验一次；预检的过滤结果不参与分页核对
+	if !changed || validateCalls != 2 {
 		t.Fatalf("changed %v, validate calls %d", changed, validateCalls)
 	}
 	if got := len(catalog.Current()["models"].([]any)); got != 100 {
@@ -195,7 +196,34 @@ func TestRefreshListStillRejectsCatalogThatChangedBetweenPages(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Catalog changed during pagination") {
 		t.Fatalf("expected a pagination error, got %v", err)
 	}
+	if catalog.Current() != nil || served.Load() != 2 {
+		t.Fatalf("a torn catalog must not be published (served %d pages)", served.Load())
+	}
+}
+
+func TestRefreshListRejectsPageWithFewerRawRowsThanAnnounced(t *testing.T) {
+	rows := make([]map[string]any, 0, 100)
+	for i := 0; i < 100; i++ {
+		rows = append(rows, map[string]any{"id": fmt.Sprintf("text-%d", i), "kind": "text"})
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		// 总数、页号、页大小都一致，只是第二页少了服务端声明的那一行
+		pageRows := rows
+		if page == 2 {
+			pageRows = []map[string]any{}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "v", "page": page, "page_size": 100, "total_count": 101, "models": pageRows})
+	}))
+	t.Cleanup(server.Close)
+	api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
+	t.Cleanup(api.Stop)
+	var catalog Catalog
+	_, err := catalog.RefreshList(context.Background(), api, "/api/v1/models", "models", func(value Document) (Document, error) { return value, nil })
+	if err == nil || !strings.Contains(err.Error(), "Catalog changed during pagination") {
+		t.Fatalf("expected a pagination error, got %v", err)
+	}
 	if catalog.Current() != nil {
-		t.Fatal("a torn catalog must not be published")
+		t.Fatal("a short page must not be published")
 	}
 }

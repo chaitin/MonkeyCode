@@ -733,7 +733,7 @@ export default {
       supported: 'Supported',
       unsupported: 'Not supported',
       contextSummary: '{{size}} token context',
-      kinds: { image: 'Image model', video: 'Video model', other: 'Other model ({{kind}})' },
+      kinds: { image: 'Image model', video: 'Video model', other: 'Other model ({{kind}})', unsupportedProtocol: 'Unsupported API type ({{protocol}})' },
       usage: 'Used for',
       usages: { image: 'Image generation and similar modes. Not selectable in a conversation.', other: 'Not supported by this desktop version yet. Not selectable in a conversation.' },
       hint: 'New sessions use your last-used model. You can switch models within a session.',

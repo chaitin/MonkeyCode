@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议中的资源归属、模型网关与国际化类型。
- * [OUTPUT]: 导出资源分类、排序、所有者和共享摘要函数。
+ * [OUTPUT]: 导出资源分类、排序、所有者和共享摘要函数，以及模型接口类型与模型类型的展示文案。
  * [POS]: 设置资源的展示规则；归属分类复用协议实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,18 +22,25 @@ const MODEL_PROTOCOL_LABELS: Record<ModelProtocol | 'image_generation' | 'video_
   video_generation: 'Video',
 }
 
+// 协议和类型都是服务端给的字符串，查表用 Map：普通对象会把 constructor、__proto__ 这类键解析到原型链上
+const PROTOCOL_LABELS = new Map<string, string>(Object.entries(MODEL_PROTOCOL_LABELS))
+
 /** 接口类型的展示名；目录里出现不认识的协议时原样显示，新类型不能把设置页搞坏。 */
 export function modelProtocolLabel(protocol: CatalogModelProtocol): string {
-  return (MODEL_PROTOCOL_LABELS as Record<string, string>)[protocol] ?? protocol
+  return PROTOCOL_LABELS.get(protocol) ?? protocol
 }
 
-const MODEL_KIND_LABEL_KEYS: Record<string, string> = { image: 'settings.models.kinds.image', video: 'settings.models.kinds.video' }
+const MODEL_KIND_LABEL_KEYS = new Map<string, string>([['image', 'settings.models.kinds.image'], ['video', 'settings.models.kinds.video']])
 
-/** 对话之外的模型按类型标注：认识的类型有专门文案，没见过的类型用通用文案，照常列出来。 */
-export function modelKindLabel(kind: ModelKind | undefined, t: TFunction): string {
-  const value = kind || 'text'
-  const key = MODEL_KIND_LABEL_KEYS[value]
-  return key ? t(key) : t('settings.models.kinds.other', { kind: value })
+/**
+ * 对话之外的模型按类型标注：认识的类型有专门文案，没见过的类型用通用文案，照常列出来。
+ * 文本模型到了这里说明它的接口类型桌面端不认识，标出协议比标"文本"更有用。
+ */
+export function modelKindLabel(model: { kind?: ModelKind; protocol: CatalogModelProtocol }, t: TFunction): string {
+  const kind = model.kind || 'text'
+  if (kind === 'text') return t('settings.models.kinds.unsupportedProtocol', { protocol: model.protocol })
+  const key = MODEL_KIND_LABEL_KEYS.get(kind)
+  return key ? t(key) : t('settings.models.kinds.other', { kind })
 }
 
 export function modelKindUsage(kind: ModelKind | undefined, t: TFunction): string {

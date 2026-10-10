@@ -46,6 +46,10 @@ func TestModelDirectoryKeepsNonChatKindsForDisplayWithoutMakingThemSelectable(t 
 	rows = append(rows, otherModel("audio-1", "audio", "audio_generation"))
 	rows = append(rows, otherModel("future-chat", "text", "some_new_chat_protocol"))
 	rows = append(rows, otherModel("image-1", "image", "image_generation"))
+	// 老服务端不带 kind 的生图模型：按协议归一成 image
+	legacyImage := otherModel("legacy-image", "", "image_generation")
+	delete(legacyImage, "kind")
+	rows = append(rows, legacyImage)
 	// 这些仍然只跳过那一条：生图类型与协议不成对、对话模型容量非法、积分倍率缺失
 	rows = append(rows, otherModel("image-bad", "image", "openai_chat_completions"))
 	broken := chatModel("chat-broken")
@@ -81,13 +85,16 @@ func TestModelDirectoryKeepsNonChatKindsForDisplayWithoutMakingThemSelectable(t 
 	for _, m := range c.Models() {
 		kinds[m.ID] = m.Kind
 	}
-	if len(kinds) != 104 {
-		t.Fatalf("got %d models, want 100 chat + video + audio + future-chat + image", len(kinds))
+	if len(kinds) != 105 {
+		t.Fatalf("got %d models, want 100 chat + video + audio + future-chat + 2 image", len(kinds))
 	}
-	for _, id := range []string{"video-1", "audio-1", "future-chat", "image-1"} {
+	for _, id := range []string{"video-1", "audio-1", "future-chat", "image-1", "legacy-image"} {
 		if _, ok := kinds[id]; !ok {
 			t.Fatalf("%s must stay in the directory for display", id)
 		}
+	}
+	if kinds["legacy-image"] != "image" {
+		t.Fatalf("legacy image model kind = %q, want image", kinds["legacy-image"])
 	}
 	for _, id := range []string{"image-bad", "chat-broken", "video-no-rate"} {
 		if _, ok := kinds[id]; ok {

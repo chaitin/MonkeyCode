@@ -5,7 +5,7 @@
 成员清单：
 
 - `api.go`：控制面传输入口；不透传服务端错误正文；控制面请求、分页目录和安全错误字段。
-- `api_test.go`：控制面传输契约验证；令牌刷新及错误字段回归测试。
+- `api_test.go`：控制面传输契约验证；令牌刷新、错误字段及分页目录回归测试。
 - `resourceclient.go`：资源读写（与 server/resource-client.ts 对应）；只读预览走公开接口，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。
 - `skillupload_test.go`：验证新建与替换技能的 multipart 上传；Windows 路径在请求前规范化，文件内容保持一致。
 - `sharing.go`：实现 sharing 的模块边界；入口 ValidateShareTargets、Body、GroupRecipients、SearchGroups。

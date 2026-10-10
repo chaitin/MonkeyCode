@@ -711,7 +711,7 @@ export default {
       supported: '支持',
       unsupported: '不支持',
       contextSummary: '上下文 {{size}} Token',
-      kinds: { image: '生图模型', video: '视频模型', other: '其他模型（{{kind}}）' },
+      kinds: { image: '生图模型', video: '视频模型', other: '其他模型（{{kind}}）', unsupportedProtocol: '不支持的接口类型（{{protocol}}）' },
       usage: '用途',
       usages: { image: '供生图等模式使用，不能在对话中选用。', other: '当前版本的桌面端还不支持这类模型，不能在对话中选用。' },
       hint: '新会话默认沿用上次使用的模型，也可在会话中更换。',

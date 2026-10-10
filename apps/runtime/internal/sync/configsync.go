@@ -429,12 +429,10 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 		}
 		kind, _ := m["kind"].(string)
 		protocol, _ := m["protocol"].(string)
-		if multiplier, ok := m["credit_multiplier"].(float64); !ok || multiplier < 0 {
-			c.reportSkipped(id, "credit_multiplier")
-			continue
-		}
+		multiplier, hasMultiplier := m["credit_multiplier"].(float64)
+		multiplierOK := hasMultiplier && multiplier >= 0
 		switch {
-		case models.ChatKind(kind) && chatProtocol(protocol):
+		case (&models.AgentModel{Kind: kind, Protocol: protocol}).IsChat():
 			var broken []string
 			if window, ok := m["context_window_tokens"].(float64); !ok || window <= 0 || window != float64(int64(window)) {
 				broken = append(broken, "context_window_tokens")
@@ -444,6 +442,9 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 			}
 			if _, ok := m["supports_vision"].(bool); !ok {
 				broken = append(broken, "supports_vision")
+			}
+			if !multiplierOK {
+				broken = append(broken, "credit_multiplier")
 			}
 			if len(broken) > 0 {
 				c.reportSkipped(id, "capabilities "+joinStrings(broken))
@@ -457,12 +458,25 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 			}
 			window, _ := m["context_window_tokens"].(float64)
 			output, _ := m["max_output_tokens"].(float64)
-			if window != 0 || output != 0 || !validImageConfig(m["image_config"]) {
+			if window != 0 || output != 0 || !multiplierOK || !validImageConfig(m["image_config"]) {
 				c.reportSkipped(id, "capabilities")
 				continue
 			}
+			if kind == "" {
+				// 老服务端不带 kind：按协议归一成 image，生图模式和设置页才认得出它；不改服务端原样缓存的那一行
+				normalized := make(map[string]any, len(m)+1)
+				for k, v := range m {
+					normalized[k] = v
+				}
+				normalized["kind"] = "image"
+				raw = normalized
+			}
 		default:
-			// 对话之外的其他类型：不校验能力细节，留给将来对应的模式在使用时核对
+			// 对话之外的其他类型：只要求积分倍率合法，能力细节留给将来对应的模式在使用时核对
+			if !multiplierOK {
+				c.reportSkipped(id, "credit_multiplier")
+				continue
+			}
 		}
 		kept = append(kept, raw)
 	}

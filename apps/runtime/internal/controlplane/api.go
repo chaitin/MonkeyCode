@@ -322,6 +322,12 @@ func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, v
 		if count > 10000 {
 			return false, errors.New("Catalog exceeds supported size")
 		}
+		// 第一页结构就不对的（缺版本、缺网关），不必再把后面的页都拉一遍；结果不用，合并后仍会完整校验一次
+		if count > 1 {
+			if _, err := validate(first); err != nil {
+				return false, err
+			}
+		}
 		for number := 2; number <= count; number++ {
 			if _, err := read(number); err != nil {
 				return false, err
