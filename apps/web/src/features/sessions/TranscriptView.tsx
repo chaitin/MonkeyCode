@@ -309,6 +309,8 @@ interface MessageRowProps {
 }
 
 const contextChipClass = 'message-context-chip flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-muted px-2 py-1 text-xs leading-4 text-foreground'
+/** 附件里可点开工作区预览的类型（与 FileViewer 的 office 分支一致） */
+const OFFICE_ATTACHMENT = /\.(docx|pptx|xlsx|pdf)$/i
 
 function splitDesignPreference(text: string) {
   const body = userMessageBody(text)
@@ -347,10 +349,16 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
           <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
           <span className="min-w-0 truncate">{part.title}</span>
         </div>)}
-        {files.map((part, index) => <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>
-          <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
-          <span className="min-w-0 truncate">{part.name}</span>
-        </div>)}
+        {files.map((part, index) => {
+          const content = <>
+            <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
+            <span className="min-w-0 truncate">{part.name}</span>
+          </>
+          // 只有 office/PDF 附件可点开右栏工作区预览；其余保持纯标记
+          return onOpenWorkspaceFile && OFFICE_ATTACHMENT.test(part.name)
+            ? <button type="button" className={contextChipClass + ' cursor-pointer appearance-none hover:bg-accent/40'} title={part.name} aria-label={part.name} key={`${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri)}>{content}</button>
+            : <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>{content}</div>
+        })}
       </div>}
       {images.length > 0 && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {images.map((part, index) => (

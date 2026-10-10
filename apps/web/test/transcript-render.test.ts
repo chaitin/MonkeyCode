@@ -545,3 +545,46 @@ test('user messages render @path references as chips that open the workspace fil
   await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
   assert.ok(container.querySelectorAll('[data-mention]').length === 3 && !container.querySelector('button[data-mention]'), 'without an open handler the chips are plain marks')
 })
+
+test('office/pdf attachment chips open the workspace preview, other files stay plain', async t => {
+  const dom = createMarkdownDom()
+  const { create } = createRequire(import.meta.url)('zustand')
+  const { createRoot } = await import('react-dom/client')
+  const useSessions = create(() => ({ views: {} as Record<string, SessionView>, designCatalogDetail: async () => null }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', null, name) },
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    './AssistantMessage': { AssistantMessage: () => null },
+    './ReplyFiles': { ReplyFiles: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+  })
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const view: SessionView = { ...emptyView('s', '/w'), messages: [{ id: 'u1', role: 'user', at: 1, parts: [
+    { type: 'file', name: '报告.xlsx', uri: '.monkeyai/uploads/attachment-1/1-report.xlsx' },
+    { type: 'file', name: 'deck.pptx', uri: '.monkeyai/uploads/attachment-1/2-deck.pptx' },
+    { type: 'file', name: 'notes.txt', uri: '.monkeyai/uploads/attachment-1/3-notes.txt' },
+  ] }] }
+  useSessions.setState({ views: { s: view } })
+  const opened: string[] = []
+  await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {}, onOpenWorkspaceFile: (path: string) => opened.push(path) })))
+  const bubble = container.querySelector('[data-message-id="u1"]')!
+  assert.equal(bubble.querySelector('[aria-label="报告.xlsx"]')!.tagName, 'BUTTON')
+  assert.equal(bubble.querySelector('[aria-label="deck.pptx"]')!.tagName, 'BUTTON')
+  assert.equal(bubble.querySelector('[aria-label="notes.txt"]')!.tagName, 'DIV', 'non-office attachments stay plain marks')
+  await React.act(async () => { (bubble.querySelector('[aria-label="报告.xlsx"]') as HTMLButtonElement).click() })
+  assert.deepEqual(opened, ['.monkeyai/uploads/attachment-1/1-report.xlsx'])
+})
