@@ -1,0 +1,272 @@
+import { createReadStream, createWriteStream, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import * as http from 'node:http'
+import * as https from 'node:https'
+import { basename, extname, join } from 'node:path'
+import { app, nativeTheme, session, WebContentsView, type BrowserWindow } from 'electron'
+import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { runtimeRequest } from './runtime'
+import { forwardHotkey } from './hotkeys'
+import { cacheGet, cachePut } from './office-preview-cache'
+import { ensureOfficePreview, officePreviewEndpoint } from './office-preview-server'
+
+// office 预览视图（design §7 §8 §11）：create 先向 runtime 要文件指纹，超过上限或不存在直接失败；
+// 源字节按 path+指纹缓存在 desktop，未命中时经 runtime 签发的 /files 地址流式取回并缓存（命中仍会重传重转）。
+// 随后按预生成 id 拼出预览页地址，后台流式 POST 原始字节给本地预览服务，页面立即加载并等 SSE 转好。
+// 视图隔离复用 html-preview-host 的姿势：独立分区、拒绝权限、跨 origin 导航拦截。
+
+export const MAX_OFFICE_PREVIEW_BYTES = 200 * 1024 * 1024
+export const MAX_OFFICE_PREVIEWS_PER_OWNER = 4
+
+interface StatInfo {
+  path: string
+  exists: boolean
+  size?: number
+  mtimeMs?: number
+}
+
+interface Preview extends WorkspaceScope {
+  owner: BrowserWindow
+  id: string
+  view: WebContentsView
+  visible: boolean
+}
+
+/** 一次后台上传的句柄；revoke 时据此中止还在飞行的 POST 与读流 */
+interface Upload {
+  controller: AbortController
+  request?: http.ClientRequest
+  source?: ReturnType<typeof createReadStream>
+}
+
+function clientFor(url: URL): typeof http {
+  return url.protocol === 'https:' ? (https as unknown as typeof http) : http
+}
+
+// 应用主题通过 nativeTheme 落成 prefers-color-scheme，但已加载的视图（尤其是沙箱 iframe）
+// 不保证实时重算。这里用 CDP Emulation.setEmulatedMedia 显式把当前主题推给预览视图，
+// 主题变化时重设，页面内的 @media (prefers-color-scheme: dark) 因此立即跟随。
+function applyColorScheme(view: WebContentsView): void {
+  const wc = view.webContents
+  if (!wc || wc.isDestroyed()) return
+  const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  try {
+    const dbg = wc.debugger
+    if (!dbg) return
+    if (!dbg.isAttached()) dbg.attach('1.3')
+    void dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
+  } catch {
+    // debugger 不可用时退回 nativeTheme 的默认行为
+  }
+}
+
+/** 从 runtime 的 /files 地址流式下载到临时文件 */
+function downloadToFile(source: string, dest: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(source)
+    const request = clientFor(target).get(target, response => {
+      if (response.statusCode !== 200) {
+        response.resume()
+        reject(new Error(ErrorCode.previewHttpUnavailable))
+        return
+      }
+      const out = createWriteStream(dest)
+      response.pipe(out)
+      out.on('finish', () => out.close(() => resolve()))
+      out.on('error', reject)
+      response.on('error', reject)
+    })
+    request.on('error', reject)
+  })
+}
+
+/** 后台把源字节 POST 给预览服务；失败按无事发生处理（页面会用 SSE 报错）。upload 上的句柄可被 revoke 中止 */
+function streamPostToPreview(baseUrl: string, token: string, id: string, file: string, filename: string, upload: Upload): Promise<void> {
+  return new Promise(resolve => {
+    const target = new URL(`${baseUrl}/p/${id}?t=${encodeURIComponent(token)}`)
+    let done = false
+    const finish = () => { if (!done) { done = true; resolve() } }
+    // 文件名可能含非 ASCII（中文等）：HTTP header 只能是 ASCII，必须百分号编码，服务端再解码。
+    // Content-Length 让服务端算出上传百分比，供预览页显示读取进度。
+    const headers: Record<string, string> = { 'x-filename': encodeURIComponent(filename), 'content-type': 'application/octet-stream' }
+    try { headers['content-length'] = String(statSync(file).size) } catch { /* 读不到大小就让服务端按不确定进度处理 */ }
+    const request = clientFor(target).request(target, { method: 'POST', headers }, response => {
+      console.warn(`[office-preview] upload ${id} status=${response.statusCode}`)
+      response.resume()
+    })
+    const source = createReadStream(file)
+    upload.request = request
+    upload.source = source
+    upload.controller.signal.addEventListener('abort', () => { console.warn(`[office-preview] upload ${id} aborted`); source.destroy(); request.destroy() }, { once: true })
+    request.on('error', error => { console.warn(`[office-preview] upload ${id} error ${error.message}`); finish() })
+    request.on('close', () => { console.warn(`[office-preview] upload ${id} closed`); finish() })
+    source.on('error', error => { console.warn(`[office-preview] upload ${id} source error ${error.message}`); request.destroy(); finish() })
+    source.pipe(request)
+  })
+}
+
+/** 显式释放 server 会话；best-effort，失败不影响本地视图清理 */
+function releaseSession(baseUrl: string, token: string, id: string): Promise<void> {
+  return new Promise(resolve => {
+    const target = new URL(`${baseUrl}/p/${id}?t=${encodeURIComponent(token)}`)
+    const request = clientFor(target).request(target, { method: 'DELETE' }, response => { response.resume(); resolve() })
+    request.on('error', resolve)
+    request.end()
+  })
+}
+
+/** office 预览视图与 create 流程；与 HtmlPreviewHost 同构，但 create 返回预览页地址而非自建来源 */
+export class OfficePreviewHost {
+  private views = new Map<string, Preview>()
+  private partitions = new Set<string>()
+  private uploads = new Map<string, Upload>()
+
+  constructor() {
+    // 主题变化时把所有在用预览视图切过去（页面已加载，需要显式重设）
+    nativeTheme.on('updated', () => { for (const preview of this.views.values()) applyColorScheme(preview.view) })
+  }
+
+  private isolated(accountId: string) {
+    const partition = 'persist:monkeyai-office-' + accountId
+    const isolated = session.fromPartition(partition)
+    if (!this.partitions.has(partition)) {
+      isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
+      isolated.setPermissionCheckHandler(() => false)
+      this.partitions.add(partition)
+    }
+    return isolated
+  }
+
+  /** 超过上限时淘汰该窗口最早创建且当前没有显示的视图；Map 按插入顺序迭代，最早的在前 */
+  private evict(owner: BrowserWindow): void {
+    while (true) {
+      const owned = [...this.views].filter(([, preview]) => preview.owner === owner)
+      if (owned.length < MAX_OFFICE_PREVIEWS_PER_OWNER) return
+      const victim = owned.find(([, preview]) => !preview.visible) ?? owned[0]!
+      this.revoke(owner, victim[0])
+    }
+  }
+
+  private allowed(origin: string, target: string | undefined): boolean {
+    if (!target) return false
+    try { return new URL(target).origin === origin } catch { return false }
+  }
+
+  async create(owner: BrowserWindow, scope: WorkspaceScope, path: string): Promise<{ id: string; url: string }> {
+    this.evict(owner)
+    const stat = await runtimeRequest<StatInfo>(M.workspaceStat.name, { sessionId: scope.sessionId, path })
+    if (!stat?.exists) throw new Error(ErrorCode.invalidPath)
+    if ((stat.size ?? 0) > MAX_OFFICE_PREVIEW_BYTES) throw new Error(ErrorCode.previewTooLarge)
+    const fingerprint = `${stat.size}:${stat.mtimeMs}`
+    let source = cacheGet(path, fingerprint)
+    const cached = Boolean(source)
+    if (!source) {
+      const { url } = await runtimeRequest<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path })
+      source = join(app.getPath('temp'), `monkeyai-office-${randomUUID()}${extname(path)}`)
+      await downloadToFile(url, source)
+      cachePut(path, fingerprint, source)
+    }
+    if (!app.isPackaged) console.log(`[office-preview] source ${cached ? 'cache' : 'download'} size=${stat.size} → ${source}`)
+    const { baseUrl, token } = await ensureOfficePreview()
+    const id = randomUUID().replace(/-/g, '')
+    const url = `${baseUrl}/p/${id}?t=${token}`
+    // 开发版打一行预览页地址：端口与 token 固定，可直接在浏览器里打开调试
+    if (!app.isPackaged) console.log(`[office-preview] ${url}`)
+    const origin = new URL(baseUrl).origin
+    const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
+    const preview: Preview = { ...scope, owner, id, view, visible: false }
+    this.views.set(url, preview)
+    owner.contentView.addChildView(view)
+    view.setVisible(false)
+    applyColorScheme(view)
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    view.webContents.on('before-input-event', (event, input) => { if (forwardHotkey(owner, input)) event.preventDefault() })
+    view.webContents.on('will-navigate', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
+    view.webContents.on('will-frame-navigate', event => { if (!this.allowed(origin, (event as { url?: string }).url)) event.preventDefault() })
+    view.webContents.on('will-redirect', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
+    const upload: Upload = { controller: new AbortController() }
+    this.uploads.set(id, upload)
+    void streamPostToPreview(baseUrl, token, id, source, basename(path), upload).catch(() => {}).finally(() => {
+      if (this.uploads.get(id) === upload) this.uploads.delete(id)
+    })
+    try {
+      await view.webContents.loadURL(url)
+      return { id, url }
+    } catch (error) {
+      this.revoke(owner, url)
+      throw error
+    }
+  }
+
+  show(owner: BrowserWindow, url: string, bounds: BrowserBounds): void {
+    const preview = this.views.get(url)
+    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.officePreviewUnavailable)
+    if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
+    for (const other of this.views.values()) {
+      if (other.owner !== owner || other === preview) continue
+      other.view.setVisible(false)
+      other.visible = false
+    }
+    const zoom = owner.webContents.getZoomFactor()
+    const [width, height] = owner.getContentSize()
+    const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))), y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
+    preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
+    preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
+    preview.visible = bounds.width > 0 && bounds.height > 0
+    preview.view.setVisible(preview.visible)
+    if (preview.visible) preview.view.webContents.focus()
+  }
+
+  hide(owner: BrowserWindow, url: string): void {
+    const preview = this.views.get(url)
+    if (preview?.owner === owner) {
+      preview.view.setVisible(false)
+      preview.visible = false
+    }
+  }
+
+  async capture(owner: BrowserWindow, url: string): Promise<string> {
+    const preview = this.views.get(url)
+    if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.officePreviewUnavailable)
+    const image = await preview.view.webContents.capturePage()
+    if (image.isEmpty()) throw new Error(ErrorCode.officePreviewUnavailable)
+    return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+  }
+
+  revoke(owner: BrowserWindow, url: string): void {
+    const preview = this.views.get(url)
+    if (!preview || preview.owner !== owner) return
+    this.views.delete(url)
+    // 先中断后台上传：POST 可能还在往已经不要的会话里写字节。
+    const upload = this.uploads.get(preview.id)
+    if (upload) {
+      this.uploads.delete(preview.id)
+      upload.controller.abort()
+      upload.source?.destroy()
+      upload.request?.destroy()
+    }
+    if (!owner.isDestroyed()) owner.contentView.removeChildView(preview.view)
+    if (!preview.view.webContents.isDestroyed()) preview.view.webContents.close({ waitForBeforeUnload: false })
+    const endpoint = officePreviewEndpoint()
+    if (endpoint) void releaseSession(endpoint.baseUrl, endpoint.token, preview.id)
+  }
+
+  release(accountId?: string, sessionId?: string, ownerId?: number): void {
+    for (const [url, preview] of this.views) {
+      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.owner.id !== ownerId)) continue
+      this.revoke(preview.owner, url)
+    }
+  }
+
+  retainAccount(accountId: string | null): void {
+    for (const [url, preview] of this.views) if (preview.accountId !== accountId) this.revoke(preview.owner, url)
+  }
+
+  async removeAccount(accountId: string): Promise<void> {
+    this.release(accountId)
+    const isolated = this.isolated(accountId)
+    await Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
+  }
+}

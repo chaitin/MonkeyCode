@@ -1,0 +1,211 @@
+import * as pdfjsLib from '/vendor/pdf.js';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.js';
+
+const id = location.pathname.split('/').filter(Boolean).pop();
+const token = new URLSearchParams(location.search).get('t') || '';
+const status = document.getElementById('status');
+const statusText = document.getElementById('status-text');
+const progressWrap = document.getElementById('progress');
+const progressBar = document.getElementById('progress-bar');
+const htmlWrap = document.getElementById('html-wrap');
+const html = document.getElementById('html');
+const pdfViewer = document.getElementById('pdf-viewer');
+const pdfPages = document.getElementById('pdf-pages');
+const base = `/p/${id}`;
+
+// 右下角显示当前 preview id，便于对照服务端会话与日志。
+const previewIdLabel = document.getElementById('preview-id');
+previewIdLabel.textContent = `id: ${id}`;
+previewIdLabel.title = id;
+
+let pdfDoc = null;
+let pages = [];
+let zoom = 1;
+// 首屏渲染进度：只在首次画页时更新进度条，缩放/重排不再显示
+let renderingInitial = false;
+let totalPages = 0;
+let renderedPages = 0;
+
+function showProgress(percent) {
+  progressWrap.hidden = false;
+  progressWrap.classList.remove('indeterminate');
+  progressBar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+}
+function showIndeterminate() {
+  progressWrap.hidden = false;
+  progressWrap.classList.add('indeterminate');
+}
+function formatBytes(value) {
+  if (typeof value !== 'number' || value <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${unit === 0 || size >= 100 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
+}
+const STAGE_LABELS = { reading: '读取文件', fonts: '准备字体', layout: '分页排版', render: '生成 PDF', done: '收尾' };
+
+const es = new EventSource(`${base}/events?t=${encodeURIComponent(token)}`);
+es.addEventListener('state', (e) => {
+  const { phase } = JSON.parse(e.data);
+  statusText.textContent = phase === 'parsing' ? '正在解析文档…' : '等待上传…';
+  showIndeterminate();
+});
+// 进度事件：上传阶段给字节数与百分比，解析阶段给 pure-o2p 回调的百分比与阶段
+es.addEventListener('progress', (e) => {
+  const { phase, received, total, percent, stage } = JSON.parse(e.data);
+  const size = formatBytes(total);
+  if (phase === 'parsing') {
+    const value = typeof percent === 'number' ? percent : 0;
+    const label = STAGE_LABELS[stage] || '解析文档';
+    statusText.textContent = `正在解析文档 · ${label}${size ? `（${size}）` : ''} ${value}%`;
+    showProgress(Math.max(2, value));
+    return;
+  }
+  if (typeof received === 'number' && typeof total === 'number' && total > 0) {
+    const value = Math.round((received / total) * 100);
+    statusText.textContent = `读取文件 ${formatBytes(received)} / ${size} · ${value}%`;
+    showProgress(value);
+  } else {
+    statusText.textContent = size ? `读取文件…（${size}）` : '读取文件…';
+    showIndeterminate();
+  }
+});
+es.addEventListener('ready', (e) => {
+  const { mime, docUrl: url } = JSON.parse(e.data);
+  es.close();
+  if (mime === 'application/pdf') {
+    statusText.textContent = '正在渲染页面…';
+    showProgress(0);
+    renderPdf(url).catch((err) => showError(err && err.message ? err.message : String(err)));
+  } else {
+    html.src = url;
+    htmlWrap.style.display = 'block';
+    status.style.display = 'none';
+  }
+});
+es.addEventListener('error', (e) => {
+  if (e.data) {
+    try {
+      const { message } = JSON.parse(e.data);
+      showError(message || '解析失败');
+    } catch (_) {}
+  }
+});
+
+function showError(message) {
+  status.className = 'err';
+  status.style.display = 'flex';
+  statusText.textContent = '解析失败：' + message;
+  progressWrap.hidden = true;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.id = 'retry';
+  retry.textContent = '重试';
+  retry.addEventListener('click', () => location.reload());
+  status.appendChild(retry);
+}
+
+async function renderPdf(url) {
+  pdfDoc = await pdfjsLib.getDocument(url).promise;
+  pdfViewer.style.display = 'block';
+  pages = [];
+  pdfPages.innerHTML = '';
+  totalPages = pdfDoc.numPages;
+  renderedPages = 0;
+  renderingInitial = true;
+  for (let n = 1; n <= pdfDoc.numPages; n++) {
+    const page = await pdfDoc.getPage(n);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'pdf-page';
+    const canvas = document.createElement('canvas');
+    const textLayer = document.createElement('div');
+    textLayer.className = 'textLayer';
+    wrapper.append(canvas, textLayer);
+    pdfPages.appendChild(wrapper);
+    pages.push({ page, wrapper, canvas, textLayer, textLayerTask: null });
+  }
+  const widthBefore = pdfViewer.clientWidth;
+  await layout();
+  // 竖滚动条出现会改变可用宽度：变窄就再排一次，避免页面宽度对不上
+  if (pdfViewer.clientWidth !== widthBefore) await layout();
+  renderingInitial = false;
+  status.style.display = 'none';
+}
+
+async function layout() {
+  if (!pages.length) return;
+  // 用 viewer 的 clientWidth：它已排除竖向滚动条占宽，避免滚动条出现后页面横向溢出
+  const available = Math.max(80, (pdfViewer.clientWidth || window.innerWidth) - 24);
+  for (const entry of pages) {
+    const { page, wrapper, canvas } = entry;
+    const unscaled = page.getViewport({ scale: 1 });
+    const fit = Math.max(available / unscaled.width, 0.1);
+    const scale = fit * zoom;
+    const viewport = page.getViewport({ scale });
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.floor(viewport.width);
+    const height = Math.floor(viewport.height);
+    wrapper.style.width = width + 'px';
+    wrapper.style.height = height + 'px';
+    wrapper.style.setProperty('--scale-factor', String(scale));
+    canvas.width = Math.floor(viewport.width * ratio);
+    canvas.height = Math.floor(viewport.height * ratio);
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    await renderTextLayer(entry, viewport, scale);
+    if (renderingInitial) {
+      renderedPages += 1;
+      statusText.textContent = `正在渲染页面 ${renderedPages}/${totalPages}`;
+      showProgress((renderedPages / totalPages) * 100);
+    }
+  }
+}
+
+// 文字选择/复制依赖叠加的文本层：canvas 只有像素，这层是按 viewport 定位的透明 span。
+// 缩放后重建；重建前先取消上一轮渲染，避免旧 span 残留错位。
+async function renderTextLayer(entry, viewport, scale) {
+  const { page, textLayer } = entry;
+  entry.textLayerTask?.cancel?.();
+  textLayer.replaceChildren();
+  textLayer.style.setProperty('--scale-factor', String(scale));
+  textLayer.style.setProperty('--total-scale-factor', String(scale));
+  const task = new pdfjsLib.TextLayer({
+    textContentSource: page.streamTextContent(),
+    container: textLayer,
+    viewport,
+  });
+  entry.textLayerTask = task;
+  try {
+    await task.render();
+  } catch {
+    // 缩放/切换时的 cancel 属正常，不做处理
+  }
+}
+
+document.getElementById('zoom-in').addEventListener('click', () => {
+  zoom = Math.min(zoom * 1.25, 5);
+  layout();
+});
+document.getElementById('zoom-out').addEventListener('click', () => {
+  zoom = Math.max(zoom / 1.25, 0.25);
+  layout();
+});
+document.getElementById('fit').addEventListener('click', () => {
+  zoom = 1;
+  layout();
+});
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (pdfDoc) layout();
+  }, 200);
+});

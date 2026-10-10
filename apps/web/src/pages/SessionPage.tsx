@@ -98,7 +98,7 @@ export function SessionPage() {
   const hasConfig = useSettings((s) => s.config !== null)
   const workspace = useContextPanel()
   useEffect(() => subscribeGeneratedMedia((sessionId, path) => {
-    if (sessionId === id && !view?.design) workspace.openWorkspaceFile(path, 'preview')
+    if (sessionId === id && !view?.design) workspace.openWorkspaceFile(path, { mode: 'preview' })
   }), [id, view?.design, workspace.openWorkspaceFile])
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)

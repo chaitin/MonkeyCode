@@ -289,6 +289,7 @@ export const MONKEYAI_METHODS = {
   sessionThinkingSet: request<{ sessionId: string; thinking: ModelThinking | null }>('_monkeyai/session/thinking/set', '修改会话的思考深度', shape({ ...session, thinking: 'thinking|null' })),
   workspaceList: request<{ sessionId: string; path?: string; offset?: number }>('_monkeyai/workspace/list', '列出工作区目录', shape({ ...session, path: 'string?', offset: 'number?' })),
   workspaceRead: request<{ sessionId: string; path: string }>('_monkeyai/workspace/read', '读取工作区文件', shape({ ...session, path: 'string' })),
+  workspaceStat: request<{ sessionId: string; path: string }>('_monkeyai/workspace/stat', '读取工作区文件指纹（大小与修改时间）', shape({ ...session, path: 'string' })),
   workspaceChanges: request<{ sessionId: string }>('_monkeyai/workspace/changes', '工作区改动列表', shape(session)),
   workspaceDiff: request<{ sessionId: string; path: string }>('_monkeyai/workspace/diff', '工作区文件差异', shape({ ...session, path: 'string' })),
   workspaceLink: request<{ sessionId: string; path: string; ttl?: number }>('_monkeyai/workspace/link', '会话工作区内一个文件的限时地址，放进 <img> 或预览窗口；ttl 毫秒，默认 12 小时、最长 24 小时', shape({ ...session, path: 'string', ttl: 'number?' })),

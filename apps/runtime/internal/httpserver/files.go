@@ -28,7 +28,7 @@ import (
 const (
 	defaultTTL   = 12 * time.Hour
 	maxTTL       = 24 * time.Hour
-	maxFileBytes = 64 * 1024 * 1024
+	maxFileBytes = 200 * 1024 * 1024
 	maxPageBytes = 2 * 1024 * 1024
 	maxPages     = 64
 	// 网页能跑脚本，但不能联网、提交表单或嵌入别的页面
@@ -49,6 +49,9 @@ var fileTypes = map[string]string{
 	".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
 	".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
 	".pdf": "application/pdf",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 // WorkspaceFiles 签发并校验 /files 地址。

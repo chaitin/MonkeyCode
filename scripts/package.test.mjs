@@ -9,7 +9,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyPptxPayload, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { cargoInvocation, officePreviewBinaryPath, officePreviewFontPath, stageOfficePreviewFont } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
@@ -45,8 +46,14 @@ test('package defaults to the host and applies Linux aliases and explicit archit
     assert.deepEqual(runtime.args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
     assert.ok(runtime.args[0].endsWith('runtime-go.mjs'))
     assert.equal(runtimeBinaryPath('/project', target), '/project/apps/desktop/resources/bin/linux-x64/monkeyai-runtime')
+    // Rust 预览服务同样随安装包编译，目标与引擎一致
+    const preview = commands.find(command => command.label === '编译 office 预览服务')
+    assert.deepEqual(preview.args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
+    assert.ok(preview.args[0].endsWith('office-preview-server.mjs'))
+    assert.equal(officePreviewBinaryPath('/project', target), '/project/apps/desktop/resources/bin/linux-x64/office-preview-server')
   }
   assert.equal(runtimeBinaryPath('/project', { os: 'win', arch: 'x64' }), '/project/apps/desktop/resources/bin/win-x64/monkeyai-runtime.exe')
+  assert.equal(officePreviewBinaryPath('/project', { os: 'win', arch: 'x64' }), '/project/apps/desktop/resources/bin/win-x64/office-preview-server.exe')
   assert.equal(parsePackageArgs(['-w', '--x64'], mac).os, 'win')
   assert.equal(parsePackageArgs(['-m', '--arm64'], mac).os, 'mac')
   assert.ok(packageCommands('/project', parsePackageArgs(['-l', '--dir'], mac)).at(-1).args.includes('--dir'))
@@ -80,6 +87,21 @@ test('macOS installers require a distribution signature while directory-only and
     assert.equal(packageCommands('/project', target).at(-1).args.some(arg => arg.includes('forceCodeSigning')), false)
     verifyMacSigning('/missing-project', target, () => { throw new Error('codesign should not run') })
   }
+})
+
+test('windows packaging can override the installer shape, and other platforms reject the flag', () => {
+  const win = parsePackageArgs(['-w', '--x64', '--win-target', 'zip'], mac)
+  assert.deepEqual(win, { os: 'win', arch: 'x64', dir: false, noUpdate: false, help: false, winTarget: 'zip' })
+  const args = packageCommands('/project', win).at(-1).args
+  assert.ok(args.includes('--config.win.target=zip'))
+  assert.ok(args.includes('--win'))
+  // 默认不加覆盖，仍由 electron-builder.yml 的 nsis 决定
+  assert.equal(packageCommands('/project', { os: 'win', arch: 'x64', dir: false }).at(-1).args.some(arg => arg.includes('--config.win.target')), false)
+  // 逗号分隔可多个，去空白
+  assert.equal(parsePackageArgs(['-w', '--x64', '--win-target', 'nsis, zip'], mac).winTarget, 'nsis,zip')
+  // 非 Windows 目标、未知形态直接拒绝
+  assert.throws(() => parsePackageArgs(['-l', '--x64', '--win-target', 'zip'], mac), /只对 Windows/)
+  assert.throws(() => parsePackageArgs(['-w', '--x64', '--win-target', 'dmg'], mac), /只支持/)
 })
 
 test('macOS signature verification checks the publisher and app identity, and rejects invalid release output', t => {
@@ -247,6 +269,59 @@ test('a package without the Go runtime for its target is rejected', t => {
     assert.throws(() => verifyRuntimePayload(root, target), /运行时二进制/)
     writeFileSync(executable, binary(target.os, target.arch))
     verifyRuntimePayload(root, target)
+  }
+})
+
+test('a package without the office preview server for its target is rejected', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  for (const target of [{ os: 'mac', arch: 'arm64' }, { os: 'win', arch: 'x64' }, { os: 'linux', arch: 'x64' }]) {
+    const bin = join(dirname(webPayloadDir(join(root, 'apps/desktop/dist'), target)), 'bin')
+    mkdirSync(bin, { recursive: true })
+    assert.throws(() => verifyOfficePreviewPayload(root, target), /office 预览服务二进制/)
+    const executable = join(bin, target.os === 'win' ? 'office-preview-server.exe' : 'office-preview-server')
+    // 别的平台或架构的二进制同样不行
+    writeFileSync(executable, binary(target.os, target.arch === 'x64' ? 'arm64' : 'x64'))
+    assert.throws(() => verifyOfficePreviewPayload(root, target), /office 预览服务二进制/)
+    writeFileSync(executable, binary(target.os, target.arch))
+    verifyOfficePreviewPayload(root, target)
+  }
+})
+
+test('windows targets cross-compile with cargo-xwin off windows and build natively on windows', () => {
+  const linux = { os: 'linux', arch: 'x64' }
+  const windows = { os: 'win', arch: 'x64' }
+  assert.deepEqual(cargoInvocation(windows, linux), {
+    triple: 'x86_64-pc-windows-msvc',
+    cross: true,
+    viaXwin: true,
+    args: ['xwin', 'build', '--release', '--target', 'x86_64-pc-windows-msvc'],
+  })
+  // Windows 主机原生 MSVC：不装 xwin，也不需要 --target
+  assert.deepEqual(cargoInvocation(windows, windows), {
+    triple: 'x86_64-pc-windows-msvc',
+    cross: false,
+    viaXwin: false,
+    args: ['build', '--release'],
+  })
+  assert.deepEqual(cargoInvocation(linux, linux).args, ['build', '--release'])
+  // 非 Windows 的跨目标仍走普通 --target
+  assert.deepEqual(cargoInvocation({ os: 'linux', arch: 'arm64' }, linux).args, ['build', '--release', '--target', 'aarch64-unknown-linux-gnu'])
+  assert.throws(() => cargoInvocation({ os: 'solaris', arch: 'x64' }, linux), /unsupported target/)
+})
+
+test('the font substitution map ships next to the office preview server binary', t => {
+  const root = temporary(t)
+  const yaml = 'font_subtitution:\n  simsun.ttc: [宋体]\n'
+  const project = join(root, 'monkeyai-desktop')
+  mkdirSync(join(project, 'vendor/docserver'), { recursive: true })
+  writeFileSync(join(project, 'vendor/docserver/font_subtitution.yaml'), yaml)
+  for (const target of [{ os: 'linux', arch: 'x64' }, { os: 'win', arch: 'arm64' }]) {
+    const dest = stageOfficePreviewFont(project, target)
+    assert.equal(dest, officePreviewFontPath(project, target))
+    assert.equal(dest, join(project, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, 'font_subtitution.yaml'))
+    assert.equal(readFileSync(dest, 'utf8'), yaml)
   }
 })
 

@@ -1,0 +1,52 @@
+# 字体替换映射（FontSubstitutionProvider）
+#
+# 用途：当引擎在已发现的字体里找不到文档请求的字体名时，按本表把「文档字体名」
+# 落到实际「字体文件」；服务端加载远程字体时也用它反查一个文件覆盖哪些文档字体名。
+#
+# 格式：顶层键 `font_subtitution`，键是字体文件名，值是文档字体名（单个或列表）。
+# 路径由环境变量 FONT_SUBSTITUTION_FILE 指定。
+font_subtitution:
+  # ---- 中文公文字体 ----
+  simfang.ttf: [仿宋, 仿宋_GB2312, FangSong, fangsong, fangsong_gb2312, STFangsong, 华文仿宋]
+  simhei.ttf: [黑体, SimHei, heiti]
+  simkai.ttf: [楷体, 楷体_GB2312, KaiTi, kaiti_gb2312, STKaiti, 华文楷体]
+  simsun.ttc: [宋体, SimSun, 宋體, Songti, NewSong, 新宋体, NSimSun, 华文宋体, STSong]
+  SimsunExtG.ttf: [SimSun-ExtG, simsunextg]
+  simsunb.ttf: [SimSun-ExtB, simsunextb, simsunb]
+  msyh.ttc: [微软雅黑, Microsoft YaHei, MSYH, 微软雅黑UI, Microsoft YaHei UI, MSYHUI]
+  msjh.ttc: [微软正黑体, Microsoft JhengHei]
+  Deng.ttf: [等线, DengXian, 等线 Light]
+  mingliub.ttc: [细明体, MingLiU, PMingLiU]
+  STXIHEI.TTF: [STXihei, 华文细黑]
+  # 方正系列（远程字体目录如提供该文件即可命中）
+  FZXiaoBiaoSong-B05S.ttf: [方正小标宋, 方正小标宋简体, 小标宋, FZXiaoBiaoSong-B05S]
+  FZFangSong-Z02.ttf: [方正仿宋, 方正仿宋_GBK, FZFangSong-Z02]
+
+  # ---- 西文字体 ----
+  arial.ttf: [Arial, Liberation Sans, Arimo]
+  times.ttf: [Times New Roman, Liberation Serif, Tinos, Times]
+  cour.ttf: [Courier New, Liberation Mono, Cousine]
+  calibri.ttf: [Calibri, Carlito]
+  cambria.ttc: [Cambria, Caladea]
+  consola.ttf: [Consolas]
+  georgia.ttf: [Georgia]
+  verdana.ttf: [Verdana]
+  tahoma.ttf: [Tahoma]
+  segoeui.ttf: [Segoe UI]
+  impact.ttf: [Impact]
+  ebrima.ttf: [Ebrima]
+  mvboli.ttf: [MV Boli]
+  phagspa.ttf: [Microsoft PhagsPa]
+  sylfaen.ttf: [Sylfaen]
+
+  # ---- 符号字体 ----
+  wingding.ttf: [Wingdings]
+  WINGDNG2.TTF: [Wingdings 2]
+  WINGDNG3.TTF: [Wingdings 3]
+  webdings.ttf: [Webdings]
+  symbol.ttf: [Symbol]
+  marlett.ttf: [Marlett]
+
+  # ---- 开源 CJK 兜底（如部署环境使用思源/Noto） ----
+  NotoSansCJKsc-Regular.otf: [Noto Sans CJK SC, Noto Sans SC, 思源黑体, Source Han Sans SC]
+  NotoSerifCJKsc-Regular.otf: [Noto Serif CJK SC, Noto Serif SC, 思源宋体, Source Han Serif SC]

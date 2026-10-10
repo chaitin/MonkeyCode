@@ -82,6 +82,13 @@ const host: HostApi = {
     revoke: url => ipcRenderer.invoke('workspace:html-preview:revoke', url),
     onPageTurn: listener => subscribe('workspace:html-preview:turn', listener),
   },
+  officePreview: {
+    create: (scope, path) => ipcRenderer.invoke('workspace:office-preview:create', scope, path),
+    show: (url, bounds) => ipcRenderer.invoke('workspace:office-preview:show', url, bounds),
+    hide: url => ipcRenderer.invoke('workspace:office-preview:hide', url),
+    capture: url => ipcRenderer.invoke('workspace:office-preview:capture', url),
+    revoke: url => ipcRenderer.invoke('workspace:office-preview:revoke', url),
+  },
   browser: {
     show: (sessionId, bounds, pageTurnUrl) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds, pageTurnUrl),
     hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),

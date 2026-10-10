@@ -53,6 +53,10 @@ extraResources:
       - '*.png'
   - from: resources/icon.png
     to: icon.png
+  # 随包字体（可选，仓库不带字体文件；将来把字体放进 resources/fonts 即随包分发，
+  # 主进程仅在目录存在时通过 FONT_BUNDLED_DIR 告诉预览服务）
+  - from: resources/fonts
+    to: fonts
   - from: ../../packages/design-expert
     to: design-expert
   # 引擎与 Go 运行时的二进制（scripts/engine.mjs、scripts/runtime-go.mjs 产出，按目标平台/架构选目录）

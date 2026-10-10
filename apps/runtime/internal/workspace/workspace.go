@@ -112,6 +112,25 @@ func Path(root, input string) (string, error) {
 	return path, nil
 }
 
+// LinkPath 把客户端给的路径（绝对、file: URI 或相对）映射成 /files 能用的、相对工作区的路径。
+// 与 Read/Stat 一致接受 file: URI 与工作区内绝对路径；越界报错。
+func LinkPath(originalCwd, root, input string) (string, error) {
+	mapped := InputPath(originalCwd, root, input)
+	path := mapped
+	if filepath.IsAbs(path) {
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return "", errors.New("invalid_workspace_path")
+		}
+		path = rel
+	}
+	path = filepath.Clean(path)
+	if path == ".." || strings.HasPrefix(path, ".."+string(filepath.Separator)) || filepath.IsAbs(path) {
+		return "", errors.New("invalid_workspace_path")
+	}
+	return filepath.ToSlash(path), nil
+}
+
 // Entry 是目录里的一项。
 type Entry struct {
 	Name string `json:"name"`
@@ -252,6 +271,32 @@ func Read(originalCwd, root, input string) (*Preview, error) {
 		return nil, err
 	}
 	return PreviewFile(path)
+}
+
+// StatInfo 是一个工作区文件的轻量指纹。
+type StatInfo struct {
+	Path    string `json:"path"`
+	Exists  bool   `json:"exists"`
+	Size    int64  `json:"size"`
+	MtimeMs int64  `json:"mtimeMs"`
+}
+
+// Stat 复用 Read 的路径校验，只回大小与修改时间；文件不在、不是常规文件或被拒绝时 exists 为假。
+func Stat(originalCwd, root, input string) (*StatInfo, error) {
+	mapped := InputPath(originalCwd, root, input)
+	path, err := Path(root, mapped)
+	if err != nil {
+		target := mapped
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(root, target)
+		}
+		return &StatInfo{Path: filepath.Clean(target), Exists: false}, nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return &StatInfo{Path: path, Exists: false}, nil
+	}
+	return &StatInfo{Path: path, Exists: true, Size: info.Size(), MtimeMs: info.ModTime().UnixMilli()}, nil
 }
 
 // GitResult 是一次 git 调用的输出。

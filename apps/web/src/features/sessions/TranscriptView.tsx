@@ -61,7 +61,7 @@ type ReuseMessage = (message: ViewMessage) => void
 type FilePart = Extract<MessagePart, { type: 'file' }>
 
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
-export type OpenWorkspaceFile = (path: string) => void
+export type OpenWorkspaceFile = (path: string, options?: { label?: string }) => void
 
 export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
@@ -309,6 +309,8 @@ interface MessageRowProps {
 }
 
 const contextChipClass = 'message-context-chip flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-muted px-2 py-1 text-xs leading-4 text-foreground'
+/** 附件里可点开工作区预览的类型（与 FileViewer 的 office 分支一致） */
+const OFFICE_ATTACHMENT = /\.(docx|pptx|xlsx|pdf)$/i
 
 function splitDesignPreference(text: string) {
   const body = userMessageBody(text)
@@ -347,10 +349,16 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
           <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
           <span className="min-w-0 truncate">{part.title}</span>
         </div>)}
-        {files.map((part, index) => <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>
-          <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
-          <span className="min-w-0 truncate">{part.name}</span>
-        </div>)}
+        {files.map((part, index) => {
+          const content = <>
+            <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />
+            <span className="min-w-0 truncate">{part.name}</span>
+          </>
+          // 只有 office/PDF 附件可点开右栏工作区预览；其余保持纯标记
+          return onOpenWorkspaceFile && OFFICE_ATTACHMENT.test(part.name)
+            ? <button type="button" className={contextChipClass + ' cursor-pointer appearance-none hover:bg-accent/40'} title={part.name} aria-label={part.name} key={`${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri, { label: part.name })}>{content}</button>
+            : <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>{content}</div>
+        })}
       </div>}
       {images.length > 0 && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {images.map((part, index) => (

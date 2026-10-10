@@ -34,6 +34,7 @@ function fixture() {
   class BrowserHost { hideAll = record('browser.hideAll'); release = record('browser.release'); retainAccount() {}; has() { return false }; removeAccount = record('browser.removeAccount') }
   class TerminalHost { release = record('terminal.release'); retainAccount() {} }
   class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; removeAccount = record('previews.removeAccount') }
+  class OfficePreviewHost { release = record('office.release'); retainAccount() {}; removeAccount = record('office.removeAccount') }
   let removal = async () => {}
   const module = loadModule(join(desktop, 'workspace-host.ts'), {
     electron: { app: { on() {}, getVersion: () => '0.0.0-test' }, ipcMain: { on() {}, removeAllListeners() {} }, BrowserWindow: { fromWebContents: () => null } },
@@ -42,6 +43,8 @@ function fixture() {
     './browser-host': { BrowserHost },
     './terminal-host': { TerminalHost },
     './html-preview-host': { HtmlPreviewHost },
+    './office-preview-host': { OfficePreviewHost },
+    './office-preview-cache': { startCacheSweep() {} },
     './ipc': { handle() {}, integer: () => 0, record: () => ({}), text: () => '', trustedWindow: () => null },
     './runtime': { setSessionDeletedListener() {}, runtimeRequest: async () => ({ cwd: '' }), addCapabilityProvider() {} },
     './capabilities/render': { renderCapability: () => ({ id: 'render', manifest: () => null, start: async () => {}, close: async () => {} }) },
@@ -68,6 +71,7 @@ test('a main-frame navigation such as reload hides the browser pages and drops t
   assert.deepEqual(f.calls, [
     ['browser.hideAll', 7],
     ['previews.release', undefined, undefined, 7],
+    ['office.release', undefined, undefined, 7],
   ], 'terminals stay attached to their sessions')
 })
 
@@ -78,6 +82,7 @@ test('closing the window still releases everything it owned', () => {
     ['browser.release', undefined, undefined, 7],
     ['terminal.release', undefined, undefined, 7],
     ['previews.release', undefined, undefined, 7],
+    ['office.release', undefined, undefined, 7],
   ])
 })
 
@@ -89,6 +94,7 @@ test('removing an account releases its views and terminals, and only wipes brows
     ['removeBrowserAccount', 'acct', false],
     ['terminal.release', 'acct'],
     ['previews.release', 'acct'],
+    ['office.release', 'acct'],
     ['browser.release', 'acct'],
   ])
   f.calls.length = 0
@@ -97,6 +103,7 @@ test('removing an account releases its views and terminals, and only wipes brows
     ['removeBrowserAccount', 'acct', true],
     ['terminal.release', 'acct'],
     ['previews.removeAccount', 'acct'],
+    ['office.removeAccount', 'acct'],
     ['browser.removeAccount', 'acct'],
   ])
 })

@@ -32,3 +32,8 @@ export function runtimeBin(): string {
   if (!existsSync(candidate)) throw new Error(`runtime binary is missing: ${candidate} (run pnpm runtime:go)`)
   return candidate
 }
+
+/** office 预览服务二进制（office-preview-server）；由 main 按需拉起，未编译时 spawn 会失败并按退避重试 */
+export function officePreviewBin(): string {
+  return override('MONKEYAI_OFFICE_PREVIEW_BIN') ?? bundled('office-preview-server')
+}

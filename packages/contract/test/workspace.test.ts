@@ -49,6 +49,8 @@ test('workspace listing, reading, search, changes and diffs', { timeout: 60_000 
   await wire.call('_monkeyai/workspace/read', { sessionId, path: 'logo.png' })
   await wire.call('_monkeyai/workspace/read', { sessionId, path: 'missing.txt' })
   await wire.call('_monkeyai/workspace/read', { sessionId, path: '../outside.txt' })
+  await wire.call('_monkeyai/workspace/stat', { sessionId, path: 'README.md' })
+  await wire.call('_monkeyai/workspace/stat', { sessionId, path: 'missing.txt' })
   await wire.call('_monkeyai/workspace/search', { sessionId, query: 'app' })
   await wire.call('_monkeyai/workspace/search', { sessionId, query: 'util', limit: 1 })
   await wire.call('_monkeyai/workspace/search', { cwd: w, query: '日志' })

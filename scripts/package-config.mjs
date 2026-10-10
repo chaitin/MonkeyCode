@@ -24,6 +24,8 @@ export function parsePackageArgs(args, host = process) {
     arm64: { type: 'boolean' },
     dir: { type: 'boolean' },
     'no-update': { type: 'boolean' },
+    // Windows 产物形态覆盖：默认走 electron-builder.yml 的 nsis；Linux 上交叉打包可给 zip（不需要 wine）
+    'win-target': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   } })
   const platforms = ['linux', 'mac', 'win'].filter(name => values[name])
@@ -32,7 +34,15 @@ export function parsePackageArgs(args, host = process) {
   const os = platforms[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[host.platform]
   const arch = architectures[0] ?? host.arch
   if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`不支持的打包目标：${os}-${arch}`)
-  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help) }
+  let winTarget
+  if (values['win-target'] !== undefined) {
+    if (os !== 'win') throw new Error('--win-target 只对 Windows 目标有效。')
+    const allowed = ['nsis', 'zip', 'portable', 'msi', 'squirrel']
+    const list = values['win-target'].split(',').map(value => value.trim()).filter(Boolean)
+    if (!list.length || list.some(value => !allowed.includes(value))) throw new Error(`--win-target 只支持 ${allowed.join('、')}（逗号分隔可多个）。`)
+    winTarget = list.join(',')
+  }
+  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help), ...(winTarget ? { winTarget } : {}) }
 }
 
 // 没有更新源的安装包会带上 electron-builder.yml 里的占位地址，装上后永远收不到更新，
