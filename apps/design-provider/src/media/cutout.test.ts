@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
 import { chromaKeyHex, rankChromaKeys } from './chroma-key.ts'
-import { chromaKeyToAlpha, tryLocalBackgroundRemoval } from './cutout.ts'
+import { chromaKeyToAlpha, tryLocalBackgroundRemoval, validateTransparentCutout } from './cutout.ts'
 
 async function alphaAt(data: Buffer, width: number, x: number, y: number): Promise<number> {
   const output = await sharp(data).ensureAlpha().raw().toBuffer()
@@ -82,6 +82,21 @@ test('local cutout passes through an existing useful alpha channel', async () =>
   assert.ok(result)
   assert.equal(await alphaAt(result.data, width, 0, 0), 0)
   assert.equal(await alphaAt(result.data, width, 10, 10), 255)
+})
+
+test('transparent cutout validation rejects horizontal full-width mask artifacts', async () => {
+  const width = 100, height = 100, pixels = Buffer.alloc(width * height * 4)
+  for (let y = 20; y < 80; y += 3) for (let x = 20; x < 80; x++) pixels.set([80, 90, 100, 255], (y * width + x) * 4)
+  for (let y = 88; y < 100; y += 3) for (let x = 0; x < width; x++) pixels.set([80, 90, 100, 255], (y * width + x) * 4)
+  const image = { data: await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer(), mimeType: 'image/png' }
+  await assert.rejects(validateTransparentCutout(image), /media_cutout_quality_failed/)
+})
+
+test('transparent cutout validation accepts a contained coherent subject', async () => {
+  const width = 100, height = 100, pixels = Buffer.alloc(width * height * 4)
+  for (let y = 20; y < 80; y++) for (let x = 20; x < 80; x++) pixels.set([80, 90, 100, 255], (y * width + x) * 4)
+  const image = { data: await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer(), mimeType: 'image/png' }
+  await validateTransparentCutout(image)
 })
 
 test('dynamic key selection is scoped to each layer bounds', async () => {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { backendEditParameters, backendUpscaleParameters, generateBackendImage } from './backend.ts'
 import { chromaKeyHex, rankChromaKeys, type ChromaKey } from './chroma-key.ts'
-import { chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha, tryLocalBackgroundRemoval } from './cutout.ts'
+import { chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha, tryLocalBackgroundRemoval, validateTransparentCutout } from './cutout.ts'
 import { compositeEraseResult, prepareEraseEdit } from './erase.ts'
 import { MediaProviderError } from './errors.ts'
 import { parseLayers, type LayerSpec } from './layer-plan.ts'
@@ -51,38 +51,38 @@ export class MediaService {
     const sourcePath = requiredString(args.source_path, 2_000, 'invalid_media_remove_background')
     const subject = optionalString(args.prompt, 2_000, 'invalid_media_remove_background')
     const source = await normalizeImage(await this.deps.readSource(sessionId, sourcePath))
-    // Without a semantic subject request, preserve existing alpha or remove a confidently flat edge-connected background locally.
-    if (!subject) {
-      const local = await tryLocalBackgroundRemoval(source)
-      if (local) {
-        onProgress?.({ stage: 'compositing' })
-        const prompt = 'Local deterministic removal of an existing alpha or uniform edge-connected background.'
-        const artifact = await this.deps.saveArtifact(sessionId, { data: local.data, mimeType: local.mimeType, model: 'local-uniform-cutout', prompt })
-        return { source_path: artifact.sourcePath, mime_type: artifact.mimeType, bytes: artifact.size, model: 'local-uniform-cutout', provider_model: 'local-uniform-cutout' }
-      }
+    // A semantic request may still use the local path when the flat background contains exactly one substantial foreground component.
+    const local = await tryLocalBackgroundRemoval(source, { requireSingleForeground: Boolean(subject) })
+    if (local) {
+      onProgress?.({ stage: 'compositing' })
+      const prompt = 'Local deterministic removal of an existing alpha or uniform edge-connected background.'
+      const artifact = await this.deps.saveArtifact(sessionId, { data: local.data, mimeType: local.mimeType, model: 'local-uniform-cutout', prompt })
+      return { source_path: artifact.sourcePath, mime_type: artifact.mimeType, bytes: artifact.size, model: 'local-uniform-cutout', provider_model: 'local-uniform-cutout' }
     }
     const config = await this.model(sessionId, args)
-    const keys = await rankChromaKeys(source)
+    const key = (await rankChromaKeys(source))[0]!
     const parameters = mediaParameters(args)
-    let lastError: unknown
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const key = keys[attempt] ?? keys[0]!
-      onProgress?.({ stage: 'generating' })
-      const prompt = chromaBackgroundPrompt(subject, key, attempt > 0)
-      const generated = await this.run(config, { prompt, parameters, images: [source] })
-      onProgress?.({ stage: 'compositing' })
-      let image: GeneratedImage
-      try {
-        // Grok may return a PNG containing incidental transparent pixels; the requested chroma matte remains authoritative.
-        image = await chromaKeyToAlpha(generated, source, key, { trustNativeAlpha: false })
-      } catch (error) {
-        if (!(error instanceof MediaProviderError) || !['media_cutout_chroma_missing', 'media_cutout_background_insufficient'].includes(error.message)) throw error
-        lastError = error
-        continue
-      }
-      return await this.save(sessionId, config, prompt, image)
+    onProgress?.({ stage: 'generating' })
+    const chromaPrompt = chromaBackgroundPrompt(subject, key, false)
+    const generated = await this.run(config, { prompt: chromaPrompt, parameters, images: [source] })
+    onProgress?.({ stage: 'compositing' })
+    try {
+      // Use the isolated model result itself so a small generative shift cannot misalign a mask against the source.
+      const image = await chromaKeyToAlpha(generated, undefined, key, { trustNativeAlpha: false })
+      await validateTransparentCutout(image)
+      return await this.save(sessionId, config, chromaPrompt, image)
+    } catch (error) {
+      if (!(error instanceof MediaProviderError) || !['media_cutout_chroma_missing', 'media_cutout_background_insufficient', 'media_cutout_quality_failed'].includes(error.message)) throw error
     }
-    throw lastError instanceof Error ? lastError : new MediaProviderError('media_remove_background_not_isolated')
+
+    // Grok follows white-background isolation more reliably than arbitrary RGB keys. Only accept a truly white border.
+    onProgress?.({ stage: 'generating' })
+    const whitePrompt = whiteBackgroundPrompt(subject)
+    const whiteGenerated = await this.run(config, { prompt: whitePrompt, parameters, images: [source] })
+    onProgress?.({ stage: 'compositing' })
+    const image = await whiteBackgroundToAlpha(whiteGenerated)
+    await validateTransparentCutout(image)
+    return await this.save(sessionId, config, whitePrompt, image)
   }
 
   async extractLayers(sessionId: string, args: Record<string, unknown>, onProgress?: (progress: LayerProgress) => void) {
@@ -213,6 +213,25 @@ function requiredString(value: unknown, max: number, error: string): string { if
 function optionalString(value: unknown, max: number, error: string): string | undefined { if (value === undefined) return undefined; return requiredString(value, max, error) }
 function mediaParameters(args: Record<string, unknown>): Record<string, unknown> { if (args.parameters === undefined) return {}; if (!record(args.parameters)) throw new Error('invalid_media_parameters'); return args.parameters }
 function processedParameters(args: Record<string, unknown>): Record<string, unknown> { const parameters = mediaParameters(args); if (parameters.quality === '4K') throw new Error('media_processed_image_size_too_large'); return { ...parameters, quality: parameters.quality ?? '1K' } }
+async function whiteBackgroundToAlpha(image: GeneratedImage): Promise<GeneratedImage> {
+  const { data, info } = await sharp(image.data, { limitInputPixels: 20_000_000 }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  let border = 0, whiteBorder = 0
+  for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
+    if (x !== 0 && y !== 0 && x !== info.width - 1 && y !== info.height - 1) continue
+    border++
+    const offset = (y * info.width + x) * info.channels
+    if (Math.min(data[offset]!, data[offset + 1]!, data[offset + 2]!) >= 238) whiteBorder++
+  }
+  if (!border || whiteBorder / border < 0.8) throw new MediaProviderError('media_remove_background_not_isolated')
+  const cutout = await tryLocalBackgroundRemoval({ data: image.data, mimeType: image.mimeType })
+  if (!cutout) throw new MediaProviderError('media_remove_background_not_isolated')
+  return { ...cutout, ...(image.revisedPrompt ? { revisedPrompt: image.revisedPrompt } : {}) }
+}
+
+function whiteBackgroundPrompt(subject: string | undefined): string {
+  return `Edit the provided image and replace its entire background with one perfectly uniform pure white RGB(255,255,255) field. ${subject ? `Keep only this foreground subject: ${subject}. Treat every other foreground element as background.` : 'Keep the complete main foreground subject.'} Preserve the subject's identity, complete silhouette, fine details, internal openings, position, scale, framing, colors, materials and lighting exactly. Do not draw a checkerboard or transparency. Do not crop, recenter, redesign, simplify, add, remove or duplicate foreground content. Remove all scenery, reflections and cast shadows from the background, leaving every background pixel exactly white.`
+}
+
 function chromaBackgroundPrompt(subject: string | undefined, key: ChromaKey, retry: boolean): string {
   const color = chromaKeyHex(key)
   const keep = subject ? `Keep only this foreground subject: ${subject}. Treat every other foreground element as background.` : 'Keep the complete main foreground subject.'

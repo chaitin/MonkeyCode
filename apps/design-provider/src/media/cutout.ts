@@ -69,7 +69,7 @@ export async function chromaKeyToAlpha(image: GeneratedImage, source?: MediaSour
 }
 
 /** Fast path for existing alpha or a flat, edge-connected background. Returns undefined when confidence is low. */
-export async function tryLocalBackgroundRemoval(source: MediaSource): Promise<GeneratedImage | undefined> {
+export async function tryLocalBackgroundRemoval(source: MediaSource, options: { requireSingleForeground?: boolean } = {}): Promise<GeneratedImage | undefined> {
   const original = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const { width, height, channels } = original.info
   if (!width || !height || width * height > MAX_PIXELS) return undefined
@@ -81,22 +81,24 @@ export async function tryLocalBackgroundRemoval(source: MediaSource): Promise<Ge
     else if (alpha >= 247) opaque++
   }
   if (transparent >= count * 0.01 && opaque >= count * 0.01) {
+    if (options.requireSingleForeground && !hasSingleForeground(original.data, width, height, channels)) return undefined
     return { data: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
   }
 
-  const border: number[] = []
-  const stride = Math.max(1, Math.floor((width * 2 + height * 2) / 4096))
-  for (let x = 0; x < width; x += stride) { border.push(x); if (height > 1) border.push((height - 1) * width + x) }
-  for (let y = stride; y < height - 1; y += stride) { border.push(y * width); if (width > 1) border.push(y * width + width - 1) }
-  const background = ([0, 1, 2] as const).map(channel => median(border.map(pixel => original.data[pixel * channels + channel]!))) as unknown as ChromaKey
+  // A large subject may occupy most of the border (for example a rounded-square app icon), while the corners still reveal its flat background.
+  const corners: number[] = [], patchWidth = Math.max(2, Math.ceil(width * 0.06)), patchHeight = Math.max(2, Math.ceil(height * 0.06))
+  for (const startY of [0, Math.max(0, height - patchHeight)]) for (const startX of [0, Math.max(0, width - patchWidth)]) {
+    for (let y = startY; y < Math.min(height, startY + patchHeight); y++) for (let x = startX; x < Math.min(width, startX + patchWidth); x++) corners.push(y * width + x)
+  }
+  const background = ([0, 1, 2] as const).map(channel => median(corners.map(pixel => original.data[pixel * channels + channel]!))) as unknown as ChromaKey
   const distance = (pixel: number) => {
     const offset = pixel * channels
     return Math.hypot(original.data[offset]! - background[0], original.data[offset + 1]! - background[1], original.data[offset + 2]! - background[2])
   }
-  const borderDistances = border.map(distance).sort((a, b) => a - b)
-  const borderP90 = borderDistances[Math.floor((borderDistances.length - 1) * 0.9)] ?? Infinity
-  if (borderP90 > 24) return undefined
-  const coreDistance = Math.max(18, borderP90 + 6), edgeDistance = Math.min(90, coreDistance + 42)
+  const cornerDistances = corners.map(distance).sort((a, b) => a - b)
+  const cornerP90 = cornerDistances[Math.floor((cornerDistances.length - 1) * 0.9)] ?? Infinity
+  if (cornerP90 > 24) return undefined
+  const coreDistance = Math.max(18, cornerP90 + 6), edgeDistance = Math.min(90, coreDistance + 42)
   const marked = new Uint8Array(count), queue = new Int32Array(count)
   let head = 0, tail = 0
   const add = (pixel: number, limit = edgeDistance) => {
@@ -113,7 +115,7 @@ export async function tryLocalBackgroundRemoval(source: MediaSource): Promise<Ge
     if (x) add(pixel - 1)
     if (x + 1 < width) add(pixel + 1)
   }
-  if (tail < count * 0.05 || tail > count * 0.95) return undefined
+  if (tail < count * 0.01 || tail > count * 0.99) return undefined
 
   let boundary = 0, sharpBoundary = 0
   const inspect = (from: number, to: number) => {
@@ -137,8 +139,48 @@ export async function tryLocalBackgroundRemoval(source: MediaSource): Promise<Ge
     original.data[offset] = Math.round(original.data[offset]! * Math.max(0, Math.min(255, matte)) / 255)
     if (original.data[offset] === 0) fullyTransparent++
   }
-  if (fullyTransparent < count * 0.05 || surviving < count * 0.01) return undefined
+  if (fullyTransparent < count * 0.01 || surviving < count * 0.01) return undefined
+  if (options.requireSingleForeground && !hasSingleForeground(original.data, width, height, channels)) return undefined
   return { data: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
+}
+
+/** Rejects masks that technically contain alpha but leave model artifacts attached to the image border. */
+export async function validateTransparentCutout(image: GeneratedImage): Promise<void> {
+  const { data, info } = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const count = info.width * info.height, channels = info.channels
+  let transparent = 0, visible = 0, border = 0, transparentBorder = 0, fullRows = 0
+  for (let y = 0; y < info.height; y++) {
+    let rowVisible = 0
+    for (let x = 0; x < info.width; x++) {
+      const alpha = data[(y * info.width + x) * channels + 3]!
+      if (alpha <= 32) transparent++; else { visible++; rowVisible++ }
+      if (x === 0 || y === 0 || x === info.width - 1 || y === info.height - 1) { border++; if (alpha <= 32) transparentBorder++ }
+    }
+    if (rowVisible >= info.width * 0.98) fullRows++
+  }
+  if (transparent < count * 0.01 || visible < count * 0.01 || border === 0 || transparentBorder / border < 0.8 || fullRows > Math.max(2, info.height * 0.01)) {
+    throw new MediaProviderError('media_cutout_quality_failed')
+  }
+}
+
+function hasSingleForeground(data: Buffer, width: number, height: number, channels: number): boolean {
+  const count = width * height, seen = new Uint8Array(count), queue = new Int32Array(count), minimum = Math.max(4, Math.floor(count * 0.002))
+  let substantial = 0
+  for (let start = 0; start < count; start++) {
+    if (seen[start] || data[start * channels + 3]! <= 128) continue
+    let head = 0, tail = 0, size = 0
+    seen[start] = 1; queue[tail++] = start
+    while (head < tail) {
+      const pixel = queue[head++]!, x = pixel % width; size++
+      const add = (next: number) => { if (!seen[next] && data[next * channels + 3]! > 128) { seen[next] = 1; queue[tail++] = next } }
+      if (pixel >= width) add(pixel - width)
+      if (pixel < width * (height - 1)) add(pixel + width)
+      if (x) add(pixel - 1)
+      if (x + 1 < width) add(pixel + 1)
+    }
+    if (size >= minimum && ++substantial > 1) return false
+  }
+  return substantial === 1
 }
 
 function median(values: number[]): number {

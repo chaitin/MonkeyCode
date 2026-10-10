@@ -151,8 +151,8 @@ test('remove background uses the local fast path for a uniform logo background w
     readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'logo.png' }),
     saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/local.png', mimeType: input.mimeType, size: input.data.length } },
   })
-  const result = await service.removeBackground('session-1', { source_path: 'logo.png' })
-  assert.equal(resolved, false)
+  const result = await service.removeBackground('session-1', { source_path: 'logo.png', prompt: '只要银色 logo' })
+  assert.equal(resolved, false, 'a single flat-background foreground should stay local even with a semantic label')
   assert.equal(result.model, 'local-uniform-cutout')
   const alpha = await sharp(saved!).ensureAlpha().extractChannel('alpha').raw().toBuffer()
   assert.equal(alpha[0], 0)
@@ -173,7 +173,33 @@ test('remove background isolates the subject on a chroma key and returns real al
   const rgba = await sharp(f.saved[0]!).ensureAlpha().raw().toBuffer()
   assert.equal(rgba[3], 0, '色键背景应变成透明')
   const subject = (6 * f.width + 6) * 4
-  assert.deepEqual([...rgba.subarray(subject, subject + 4)], [100, 120, 140, 255], '主体像素应来自原图而不是模型重绘')
+  assert.deepEqual([...rgba.subarray(subject, subject + 4)], [220, 40, 30, 255], '复杂背景使用模型隔离结果，避免生成蒙版与原图错位')
+})
+
+test('remove background falls back to strict white isolation when the model ignores chroma', async () => {
+  const width = 40, height = 40
+  const sourcePixels = Buffer.alloc(width * height * 3)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) sourcePixels.set([10 + x * 3, 15 + y * 2, 35 + x], (y * width + x) * 3)
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) sourcePixels.set([230, 230, 235], (y * width + x) * 3)
+  const source = await sharp(sourcePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  let calls = 0, saved: Buffer | undefined
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'headphones.png' }),
+    saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/white-fallback.png', mimeType: input.mimeType, size: input.data.length } },
+    fetch: backendFetch(body => {
+      calls++
+      if (!String(body.prompt).includes('pure white')) return source
+      const pixels = Buffer.alloc(width * height * 3, 255)
+      for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) pixels.set([170, 175, 185], (y * width + x) * 3)
+      return sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+    }),
+  })
+  await service.removeBackground('session-1', { source_path: 'headphones.png', prompt: '只要耳机产品' })
+  assert.equal(calls, 2)
+  const alpha = await sharp(saved!).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+  assert.equal(alpha[0], 0)
+  assert.equal(alpha[20 * width + 20], 255)
 })
 
 test('remove background uses direct semantic editing without injecting processed-image parameters', async () => {
@@ -211,7 +237,7 @@ test('remove background rejects a result that is not isolated on the chroma key'
     saveArtifact: () => { saved = true; return { sourcePath: '.monkeyai/media/generated/opaque.png', mimeType: 'image/png', size: notIsolated.length } },
     fetch: backendFetch(() => notIsolated),
   })
-  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /media_cutout_chroma_missing/)
+  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /media_remove_background_not_isolated/)
   assert.equal(saved, false)
 })
 
