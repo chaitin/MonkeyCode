@@ -21,7 +21,7 @@ test('backend image generation submits the first catalog model and downloads its
   const calls: Array<{ url: string; init?: RequestInit }> = []
   const logs: string[] = []
   const image = Buffer.from('image-result')
-  const result = await generateBackendImage(config, { prompt: 'Draw a product hero', parameters: { size: '2K', ratio: '16:9' } }, async (input, init) => {
+  const result = await generateBackendImage(config, { prompt: 'Draw a product hero', parameters: { quality: '2K', aspect_ratio: '16:9', count: 1 } }, async (input, init) => {
     const url = String(input)
     calls.push({ url, init })
     if (url === 'https://gateway.test/v1/images/generations') return Response.json({ id: 'task-1', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/output-1', mime_type: 'image/png' }] }, { status: 202 })
@@ -38,7 +38,7 @@ test('backend image generation submits the first catalog model and downloads its
   assert.equal(new Headers(calls[1]?.init?.headers).get('x-api-key'), 'invoke-key')
 })
 
-test('backend supplies valid defaults when image generation only has a prompt', async () => {
+test('backend lets the image model apply its configured defaults', async () => {
   let body: Record<string, unknown> = {}
   await generateBackendImage(config, { prompt: 'Draw without optional parameters', parameters: {} }, async (input, init) => {
     if (String(input).endsWith('/images/generations')) {
@@ -50,50 +50,24 @@ test('backend supplies valid defaults when image generation only has a prompt', 
   assert.deepEqual(body, {
     model: 'image-router@image-1',
     prompt: 'Draw without optional parameters',
-    quality: '1K',
-    aspect_ratio: '1:1',
-    count: 1,
   })
 })
 
-test('backend forwards provider-specific image parameters without silently filtering them', async () => {
-  let body: Record<string, unknown> = {}
-  await generateBackendImage(config, {
-    prompt: 'Create a reusable asset',
-    parameters: {
-      output_format: 'png',
-      background: 'transparent',
-      input_fidelity: 'high',
-      seed: 42,
-      provider_options: { safety: 'standard' },
-    },
-  }, async (input, init) => {
-    const path = new URL(String(input)).pathname
-    if (path.endsWith('/images/generations')) {
-      body = JSON.parse(String(init?.body))
-      return Response.json({ id: 'task-parameters', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/parameters', mime_type: 'image/png' }] })
-    }
-    return new Response(Buffer.from('image'), { headers: { 'content-type': 'image/png' } })
-  })
-  assert.deepEqual(body, {
-    model: 'image-router@image-1',
-    prompt: 'Create a reusable asset',
-    quality: '1K',
-    aspect_ratio: '1:1',
-    count: 1,
-    output_format: 'png',
-    background: 'transparent',
-    input_fidelity: 'high',
-    seed: 42,
-    provider_options: { safety: 'standard' },
-  })
-})
-
-test('backend rejects parameters that could override the request contract', async () => {
+test('backend rejects fields outside the image gateway contract', async () => {
   await assert.rejects(
-    () => generateBackendImage(config, { prompt: 'Draw safely', parameters: { model: 'attacker-model' } }, async () => new Response()),
-    /reserved_media_parameter/,
+    () => generateBackendImage(config, { prompt: 'Draw safely', parameters: { output_format: 'png' } }, async () => new Response()),
+    /unsupported_media_parameter:output_format/,
   )
+  await assert.rejects(() => generateBackendImage(config, { prompt: 'Draw safely', parameters: { size: '2K' } }, async () => new Response()), /unsupported_media_parameter:size/)
+})
+
+test('backend validates image gateway parameter values before sending a request', async () => {
+  let calls = 0
+  const fetch = async () => { calls++; return new Response() }
+  await assert.rejects(() => generateBackendImage(config, { prompt: 'Draw safely', parameters: { quality: 'HD' } }, fetch), /invalid_media_quality/)
+  await assert.rejects(() => generateBackendImage(config, { prompt: 'Draw safely', parameters: { aspect_ratio: 'square' } }, fetch), /invalid_media_aspect_ratio/)
+  await assert.rejects(() => generateBackendImage(config, { prompt: 'Draw safely', parameters: { count: 2 } }, fetch), /invalid_media_count/)
+  assert.equal(calls, 0)
 })
 
 test('backend image editing uploads references before creating an edit task', async () => {

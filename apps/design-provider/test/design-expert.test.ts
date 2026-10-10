@@ -94,7 +94,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(logo.steps.find(step => step.id === 'build-final-variants')?.instructions ?? '', /当前用户消息本身就是完整目标提示词时调用 media_generate_user_prompt.*不传 prompt.*旧品牌风格参考.*media_generate_image/)
   assert.match(logo.steps.find(step => step.id === 'plan-directions')?.instructions ?? '', /A 图样.*B 字标.*C 图文融合.*动物.*先问用户.*纯字标.*参考结构对照.*实际读到的图.*黑底亮色.*examplePrompt.*逐字不改.*默认 1:1.*针对性禁用项/)
   assert.match(logo.steps.find(step => step.id === 'plan-directions')?.instructions ?? '', /examplePrompt.*目标品牌事实.*附加目标指令/)
-  assert.match(logo.steps.find(step => step.id === 'build-concepts')?.instructions ?? '', /四个不同模版.*examplePrompt.*逐字.*独立目标区.*media_generate_image.*parameters.ratio='1:1'.*fallback 路径.*六个.*默认传 1:1.*最多两次 media_generate_image.*模版 ID.*source_path.*模版原文保持不变.*canvas_add_artifact_asset.*2 列×2 行.*3 列×2 行.*不调用 media_vectorize_image/)
+  assert.match(logo.steps.find(step => step.id === 'build-concepts')?.instructions ?? '', /四个不同模版.*examplePrompt.*逐字.*独立目标区.*media_generate_image.*parameters.aspect_ratio='1:1'.*fallback 路径.*六个.*默认传 1:1.*最多两次 media_generate_image.*模版 ID.*source_path.*模版原文保持不变.*canvas_add_artifact_asset.*2 列×2 行.*3 列×2 行.*不调用 media_vectorize_image/)
   assert.match(logo.steps.find(step => step.id === 'create-concept-artifact')?.instructions ?? '', /2×2.*fallback.*3×2/)
   assert.match(logo.steps.find(step => step.id === 'commit-concepts')?.instructions ?? '', /canvas_capture_preview.*四份模版.*fallback.*六份.*参考色彩分工.*32px.*随机抽样/)
   assert.match(logo.steps.find(step => step.id === 'select-direction')?.instructions ?? '', /模版路径四案.*fallback 路径六案.*reroll_templates.*reroll_fallback.*保留旧批次/)

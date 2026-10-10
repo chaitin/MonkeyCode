@@ -52,7 +52,7 @@ export class MediaService {
     const subject = optionalString(args.prompt, 2_000, 'invalid_media_remove_background')
     const source = await normalizeImage(await this.deps.readSource(sessionId, sourcePath))
     const prompt = whiteBackgroundPrompt(subject)
-    const parameters = omitParameters(mediaParameters(args), ['background', 'output_format'])
+    const parameters = mediaParameters(args)
     onProgress?.({ stage: 'generating' })
     return this.runAndSave(sessionId, args, { prompt, parameters, images: [source] }, requireWhiteIsolation)
   }
@@ -86,8 +86,7 @@ export class MediaService {
         const key = keys[attempt] ?? keys[0]
         const prompt = layerPrompt(layer, layers, attempt > 0, key)
         try {
-          const attemptParameters = attempt ? Object.fromEntries(Object.entries(parameters).filter(([key]) => key !== 'input_fidelity')) : parameters
-          const generated = await this.run(config, { prompt, parameters: attemptParameters, images: [source] })
+          const generated = await this.run(config, { prompt, parameters, images: [source] })
           const image = layer.kind === 'background' ? await prepareBackgroundLayer(source, generated) : await extractMaskedLayer(source, generated, layer.bounds, exclusions, key)
           const artifact = await this.save(sessionId, config, prompt, image)
           const dimensions = await imageDimensions(image.data)
@@ -195,8 +194,7 @@ function validateConfig(config: ResolvedMediaModel): void { if (config.protocol 
 function requiredString(value: unknown, max: number, error: string): string { if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(error); return value.trim() }
 function optionalString(value: unknown, max: number, error: string): string | undefined { if (value === undefined) return undefined; return requiredString(value, max, error) }
 function mediaParameters(args: Record<string, unknown>): Record<string, unknown> { if (args.parameters === undefined) return {}; if (!record(args.parameters)) throw new Error('invalid_media_parameters'); return args.parameters }
-function omitParameters(parameters: Record<string, unknown>, names: string[]): Record<string, unknown> { const output = { ...parameters }; for (const name of names) delete output[name]; return output }
-function processedParameters(args: Record<string, unknown>): Record<string, unknown> { const parameters = mediaParameters(args); if (parameters.size === '3K' || parameters.size === '4K') throw new Error('media_processed_image_size_too_large'); return { ...parameters, size: parameters.size ?? '1K' } }
+function processedParameters(args: Record<string, unknown>): Record<string, unknown> { const parameters = mediaParameters(args); if (parameters.quality === '4K') throw new Error('media_processed_image_size_too_large'); return { ...parameters, quality: parameters.quality ?? '1K' } }
 async function requireWhiteIsolation(image: GeneratedImage): Promise<GeneratedImage> {
   const decoded = sharp(image.data, { limitInputPixels: 20_000_000 }).rotate()
   const { data, info } = await decoded.removeAlpha().raw().toBuffer({ resolveWithObject: true })

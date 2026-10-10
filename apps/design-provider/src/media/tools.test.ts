@@ -67,12 +67,14 @@ function backendFetch(output: (body: Record<string, any>) => Buffer | Promise<Bu
   }
 }
 
-test('image tools expose common and provider-specific generation parameters to the agent', () => {
+test('image tools expose exactly the image gateway request parameters', () => {
   const generate = MEDIA_TOOLS.find(tool => tool.name === 'media_generate_image')!
   const parameters = (generate.inputSchema.properties?.parameters ?? {}) as Record<string, any>
-  assert.equal(parameters.additionalProperties, true)
-  assert.deepEqual(Object.keys(parameters.properties), ['quality', 'aspect_ratio', 'count', 'output_format', 'background', 'input_fidelity'])
-  assert.match(String(parameters.description), /直接透传/)
+  assert.equal(parameters.additionalProperties, false)
+  assert.deepEqual(Object.keys(parameters.properties), ['quality', 'aspect_ratio', 'count'])
+  assert.deepEqual(parameters.properties.quality.enum, ['1K', '2K', '4K'])
+  assert.equal(parameters.properties.aspect_ratio.pattern, '^[1-9][0-9]*:[1-9][0-9]*$')
+  assert.deepEqual(parameters.properties.count.enum, [1])
 })
 
 test('verbatim user-prompt tool sends session-owned text to the image provider', async t => {
@@ -81,7 +83,7 @@ test('verbatim user-prompt tool sends session-owned text to the image provider',
   const logs: string[] = []
   const handle = mediaTools({ media: f.server, session: headers => String(headers['x-monkeyai-session-id']), userPrompt: async sessionId => sessionId === 'session-1' ? original : '另一会话原文', log: line => logs.push(line) })
   const call = async (args: Record<string, unknown>) => ({ result: await handle('media_generate_user_prompt', args, { headers: { 'x-monkeyai-session-id': 'session-1' }, signal: new AbortController().signal, progress: async () => {} }) })
-  const generated = await call({ parameters: { ratio: '1:1' } })
+  const generated = await call({ parameters: { aspect_ratio: '1:1' } })
   assert.equal(generated.result.isError, undefined)
   assert.equal(f.requestBody().prompt, original)
   assert.equal(f.requestBody().aspect_ratio, '1:1')
@@ -141,14 +143,12 @@ test('layer extraction requires an agent-provided layer plan', async () => {
 
 test('remove background isolates the subject onto a pure white background through image editing', async () => {
   const f = await fixture()
-  const result = await f.server.removeBackground('session-1', { source_path: 'source.png', parameters: { background: 'transparent', output_format: 'png' } })
-  const body = f.requestBody() as { images?: Array<{ file_id?: string }>; aspect_ratio?: string; background?: string; output_format?: string; prompt?: string }
+  const result = await f.server.removeBackground('session-1', { source_path: 'source.png' })
+  const body = f.requestBody() as { images?: Array<{ file_id?: string }>; aspect_ratio?: string; prompt?: string }
   assert.equal(f.calls.length, 1)
   assert.equal(body.images?.[0]?.file_id, 'file-1')
   assert.match(String(body.prompt), /pure white RGB\(255,255,255\)/)
   assert.equal(body.aspect_ratio, undefined)
-  assert.equal(body.background, undefined)
-  assert.equal(body.output_format, undefined)
   assert.equal(result.mime_type, 'image/png')
   const rgb = await sharp(f.saved[0]!).removeAlpha().raw().toBuffer()
   assert.deepEqual([...rgb.subarray(0, 3)], [255, 255, 255], '背景应被换成纯白，供后续代码去白')

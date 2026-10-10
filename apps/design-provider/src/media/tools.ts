@@ -9,16 +9,13 @@ export const MEDIA_MCP_TOOLS = ['media_generate_image', 'media_generate_user_pro
 
 const parametersProperty = {
   type: 'object',
-  description: '直接透传给当前图像模型的可选生成参数。应根据用户目标主动选择格式、背景、画质、比例、数量、参考图保真度及模型支持的其他参数；网关会明确拒绝不支持的参数，不要只把这些要求写进 prompt。size/ratio 是 quality/aspect_ratio 的兼容别名。',
+  description: '图片网关支持的可选参数。省略参数时使用当前模型配置的默认值；显式填写的画质和比例必须属于当前模型公布的选项。',
   properties: {
-    quality: { type: 'string', minLength: 1, description: '输出画质或分辨率档位，例如 1K、2K、4K；以当前模型能力为准。' },
-    aspect_ratio: { type: 'string', minLength: 1, description: '输出宽高比，例如 1:1、16:9、3:4；以当前模型能力为准。' },
-    count: { type: 'integer', minimum: 1, description: '生成数量；以当前模型上限为准。' },
-    output_format: { type: 'string', minLength: 1, description: '期望输出格式，例如 png、jpeg、webp；需要透明度时应选择支持 Alpha 的格式。' },
-    background: { type: 'string', minLength: 1, description: '期望背景模式，例如 transparent、opaque 或 auto；以当前模型能力为准。' },
-    input_fidelity: { type: 'string', minLength: 1, description: '图生图时对参考图片的保真程度；以当前模型能力为准。' },
+    quality: { type: 'string', enum: ['1K', '2K', '4K'], description: '平台统一画质档位；具体像素由当前模型映射。' },
+    aspect_ratio: { type: 'string', pattern: '^[1-9][0-9]*:[1-9][0-9]*$', description: '当前模型公布的宽高比，例如 1:1、16:9、3:4。' },
+    count: { type: 'integer', enum: [1], description: '本工具一次返回一张图片，只支持 1。' },
   },
-  additionalProperties: true,
+  additionalProperties: false,
 }
 const sourceProperty = { type: 'string', minLength: 1, maxLength: 2_000, description: '当前工作区内的图片路径。' }
 export const MEDIA_TOOLS: Tool[] = [

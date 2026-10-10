@@ -15,7 +15,7 @@ interface ImageTask {
 
 const POLL_MS = 500
 const DEFAULT_TIMEOUT_MS = 360_000
-const DEFAULT_GENERATION_PARAMETERS = { quality: '1K', aspect_ratio: '1:1', count: 1 }
+const IMAGE_PARAMETER_NAMES = new Set(['quality', 'aspect_ratio', 'count'])
 
 export function backendUpscaleParameters(scale: 2 | 4, ratio: string, parameters: Record<string, unknown>): Record<string, unknown> {
   return { ...parameters, quality: `${scale}K`, aspect_ratio: ratio }
@@ -29,8 +29,7 @@ export async function generateBackendImage(config: ResolvedMediaModel, input: Ge
   if (config.protocol !== 'monkeyai_image') throw new MediaProviderError('unsupported_media_protocol')
   const startedAt = Date.now()
   const operation = input.images?.length ? 'edit' : 'generate'
-  const normalized = normalizeParameters(input.parameters)
-  const parameters = operation === 'generate' ? { ...DEFAULT_GENERATION_PARAMETERS, ...normalized } : normalized
+  const parameters = normalizeParameters(input.parameters)
   log(`media backend start operation=${operation} model_id=${config.id} references=${input.images?.length ?? 0} parameters=${JSON.stringify(parameters)}`)
   try {
     const deadline = startedAt + (config.timeoutMs ?? DEFAULT_TIMEOUT_MS)
@@ -95,19 +94,28 @@ function gatewayUrl(config: ResolvedMediaModel, path: string): string {
 }
 
 function normalizeParameters(value: Record<string, unknown>): Record<string, unknown> {
-  for (const key of ['model', 'prompt', 'images']) if (Object.hasOwn(value, key)) throw new MediaProviderError('reserved_media_parameter')
-  const parameters = { ...value }
-  const quality = stringParameter(parameters.quality) ?? stringParameter(parameters.size)
-  const aspectRatio = stringParameter(parameters.aspect_ratio) ?? stringParameter(parameters.ratio)
-  delete parameters.size
-  delete parameters.ratio
-  if (quality) parameters.quality = quality
-  if (aspectRatio) parameters.aspect_ratio = aspectRatio
-  if (parameters.count !== undefined && (!Number.isInteger(parameters.count) || (parameters.count as number) < 1)) throw new MediaProviderError('invalid_media_count')
-  let encoded: string
-  try { encoded = JSON.stringify(parameters) } catch { throw new MediaProviderError('invalid_media_parameters') }
-  if (encoded.length > 64 * 1024) throw new MediaProviderError('media_parameters_too_large')
+  for (const key of Object.keys(value)) if (!IMAGE_PARAMETER_NAMES.has(key)) throw new MediaProviderError(`unsupported_media_parameter:${key}`)
+  const parameters: Record<string, unknown> = {}
+  if (value.quality !== undefined) {
+    const quality = stringParameter(value.quality)
+    if (!quality || !['1K', '2K', '4K'].includes(quality)) throw new MediaProviderError('invalid_media_quality')
+    parameters.quality = quality
+  }
+  if (value.aspect_ratio !== undefined) {
+    const aspectRatio = stringParameter(value.aspect_ratio)
+    if (!aspectRatio || !validAspectRatio(aspectRatio)) throw new MediaProviderError('invalid_media_aspect_ratio')
+    parameters.aspect_ratio = aspectRatio
+  }
+  if (value.count !== undefined) {
+    if (value.count !== 1) throw new MediaProviderError('invalid_media_count')
+    parameters.count = value.count
+  }
   return parameters
+}
+
+function validAspectRatio(value: string): boolean {
+  const match = /^([1-9][0-9]*):([1-9][0-9]*)$/.exec(value)
+  return Boolean(match && Number(match[1]) <= 32 && Number(match[2]) <= 32)
 }
 
 function stringParameter(value: unknown): string | undefined {
