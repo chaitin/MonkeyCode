@@ -113,6 +113,7 @@ async function fixture(language = 'zh-CN') {
     '@/entities/tool-call/presentation': presentation,
     './file-preview': preview,
     '@/shared/file-preview': preview,
+    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/entities/session-file/ChangedFileList': { ChangedFileList: 'ChangedFileList' },
     './session-results.css': {},
     './changed-files.css': {},

@@ -13,6 +13,7 @@ import { GridSliceSelection } from './GridSliceSelection'
 import { GridSizePicker } from './GridSizePicker'
 import { CanvasNavigation } from './CanvasNavigation'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
+import { canvasOffsetForView, readSessionUiState, writeSessionUiState, type SessionCanvasView } from '@/shared/session-ui-state'
 import { iframeViewportPoint, nodeBounds, revealRect } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
 import { canExportSlideDeck, exportSlideDeck, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
@@ -241,7 +242,51 @@ export function DesignCanvas({ sessionId, designPath, designType, agentRunning =
   useEffect(() => { setAssetPanel(null); void load(sessionId) }, [load, sessionId])
   useEffect(() => { setImagePromptComposer(undefined); setImagePromptDraft('') }, [selected])
   useEffect(() => { if (imagePromptComposer) imagePromptRef.current?.focus() }, [imagePromptComposer])
-  useEffect(() => { setZoomMode('fit'); setAppearance(readCanvasAppearance(sessionId)) }, [sessionId])
+  const pendingView = useRef<SessionCanvasView | null>(null)
+  const skipViewPersist = useRef(true)
+  useEffect(() => {
+    skipViewPersist.current = true
+    setAppearance(readCanvasAppearance(sessionId))
+    const saved = readSessionUiState(sessionId).canvasView
+    if (saved?.mode === 'custom') {
+      setZoomMode('custom')
+      pendingView.current = saved
+    } else {
+      setZoomMode('fit')
+      pendingView.current = null
+    }
+  }, [sessionId])
+  useEffect(() => {
+    if (zoomMode !== 'custom' || !pendingView.current) return
+    const element = viewport.current
+    if (!element) return
+    const apply = () => {
+      const saved = pendingView.current
+      if (!saved) return
+      const next = canvasOffsetForView(saved, { width: element.clientWidth, height: element.clientHeight })
+      if (!next) return
+      pendingView.current = null
+      setScale(next.scale)
+      setOffset({ x: next.x, y: next.y })
+    }
+    apply()
+    const observer = new ResizeObserver(apply)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [sessionId, zoomMode])
+  useEffect(() => {
+    if (skipViewPersist.current) { skipViewPersist.current = false; return }
+    if (pendingView.current) return
+    const element = viewport.current
+    const timer = window.setTimeout(() => {
+      if (zoomMode === 'fit' || !element || element.clientWidth < 64 || element.clientHeight < 64) {
+        writeSessionUiState(sessionId, { canvasView: { mode: 'fit' } })
+        return
+      }
+      writeSessionUiState(sessionId, { canvasView: { mode: 'custom', scale, centerX: (element.clientWidth / 2 - offset.x) / scale, centerY: (element.clientHeight / 2 - offset.y) / scale } })
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [offset, scale, sessionId, zoomMode])
   const selectedNode = document?.nodes.find(node => node.id === selected)
   const isNodeLocked = useCallback((node: CanvasNode | undefined) => Boolean(node && (agentRunning || node.locked || processing?.[node.id])), [agentRunning, processing])
   useEffect(() => {

@@ -29,6 +29,14 @@ test('saved themes agree with native appearance and invalid values default to fo
   }
 })
 
+test('workspace chat side only accepts left or right', async () => {
+  for (const [value, expected] of [['left', 'left'], ['right', 'right'], ['top', 'left'], [1, 'left']] as const) {
+    const { store } = fixture({ workspaceChatSide: value })
+    await store.getState().hydrate()
+    assert.equal(store.getState().workspaceChatSide, expected)
+  }
+})
+
 test('saved design chat widths are restored only within supported bounds', async () => {
   for (const [value, expected] of [[520, 520], [519.6, 520], [319, undefined], [961, undefined], [Infinity, undefined], ['520', undefined]] as const) {
     const { store } = fixture({ designChatWidth: value })

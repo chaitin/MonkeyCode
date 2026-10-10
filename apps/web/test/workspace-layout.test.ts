@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
- * [OUTPUT]: 验证面板切换保留草稿，侧栏未挂载时标题仍跟随账号。
+ * [OUTPUT]: 验证面板切换保留草稿，普通任务工作区分块，侧栏未挂载时标题仍跟随账号。
  * [POS]: 工作台组合层回归；会话与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -67,6 +67,7 @@ const dependencies: Record<string, unknown> = {
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/pages/settings/sections/ConnectorSetupDialog': { ConnectorSetupDialog: Empty },
   '@/shared/prefs/store': { usePrefs: (select: any) => select({ sidebarOpen: true, update() {} }) },
+  '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
   '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },
   '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'files' } }) },
@@ -74,6 +75,7 @@ const dependencies: Record<string, unknown> = {
   '@/features/billing/BillingSync': { BillingSync: Empty },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [] } } }) },
   './AppSidebar': { AppSidebar: Empty },
+  './WorkspaceChatDock': { WorkspaceChatDock: Empty },
   '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => React.createElement('div', null, 'Workspace') },
   '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
   '@/features/sessions/SessionNotifications': { SessionNotifications: Empty },
@@ -109,13 +111,16 @@ for (const initiallyVisible of [false, true]) {
     const layout = () => Object.fromEntries([...container.querySelectorAll<HTMLElement>('[data-panel]')].map((panel) => [panel.id, Number(panel.style.flexGrow)]))
     await render(initiallyVisible)
     assert.deepEqual(layout(), initiallyVisible ? { conversation: 40, workspace: 60 } : { conversation: 100 })
+    assert.equal(Boolean(container.querySelector('.workspace-stage')), initiallyVisible)
     const draft = container.querySelector('textarea')!
     draft.value = 'Keep this unsent message'
     for (let i = 0; i < 3; i++) {
       await render(false)
       assert.deepEqual(layout(), { conversation: 100 })
+      assert.equal(container.querySelector('.workspace-stage'), null)
       await render(true)
       assert.deepEqual(layout(), { conversation: 40, workspace: 60 })
+      assert.ok(container.querySelector('.workspace-stage'))
       const separator = container.querySelector('[role="separator"]')!
       await React.act(async () => separator.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
       const resized = layout()

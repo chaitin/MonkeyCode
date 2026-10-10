@@ -1,0 +1,40 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+test('session ui state keeps the last chat, canvas, and workspace for that session only', () => {
+  const { readSessionUiState, writeSessionUiState, canvasOffsetForView } = createSourceLoader({}).load(createSourceLoader({}).source('shared/session-ui-state.ts'))
+  const memory = new Map<string, string>()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value) },
+  })
+  try {
+    writeSessionUiState('left-session', { designChatSide: 'left', designChatWidth: 480.4, designChatCollapsed: true, designSurface: 'browser', canvasView: { mode: 'custom', scale: 1.5, centerX: 40, centerY: -20 }, workspaceOpen: true, workspaceTab: 'browser', browserBackend: 'embedded', browserUrl: 'https://baike.baidu.com' })
+    writeSessionUiState('other', { designChatSide: 'right', workspaceOpen: false })
+    assert.deepEqual(readSessionUiState('left-session'), {
+      designChatSide: 'left',
+      designChatWidth: 480,
+      designChatCollapsed: true,
+      designSurface: 'browser',
+      canvasView: { mode: 'custom', scale: 1.5, centerX: 40, centerY: -20 },
+      workspaceOpen: true,
+      workspaceTab: 'browser',
+      browserBackend: 'embedded',
+      browserUrl: 'https://baike.baidu.com',
+    })
+    assert.equal(readSessionUiState('other').workspaceOpen, false)
+    writeSessionUiState('left-session', { canvasView: { mode: 'custom', scale: 9, centerX: 1, centerY: 2 }, browserUrl: 'file:///secret', workspaceTab: 'nope' as 'files' })
+    const kept = readSessionUiState('left-session')
+    assert.equal(kept.canvasView?.scale, undefined)
+    assert.equal(kept.browserUrl, undefined)
+    assert.equal(kept.workspaceTab, undefined)
+    assert.equal(kept.designChatSide, 'left')
+    assert.deepEqual(canvasOffsetForView({ mode: 'custom', scale: 2, centerX: 10, centerY: 30 }, { width: 200, height: 100 }), { scale: 2, x: 80, y: 50 - 60 })
+    assert.equal(canvasOffsetForView({ mode: 'fit' }, { width: 200, height: 100 }), null)
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete (globalThis as { localStorage?: unknown }).localStorage
+  }
+})

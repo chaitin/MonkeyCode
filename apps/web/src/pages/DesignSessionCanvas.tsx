@@ -1,4 +1,5 @@
 import { cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
+import { readSessionUiState, writeSessionUiState, type SessionSurface } from '@/shared/session-ui-state'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { CanvasNode } from '@monkeyai/protocol'
 import { host } from '@/services/host'
@@ -21,7 +22,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   onExpandChat?(): void
   children: ReactNode
 }) {
-  const [surface, setSurface] = useState<DesignSurface>('canvas')
+  const [surface, setSurface] = useState<DesignSurface>(() => readSessionUiState(sessionId).designSurface ?? 'canvas')
   const [researchHold, setResearchHold] = useState(false)
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const previousCanvasRevision = useRef(preview?.revision)
@@ -39,16 +40,19 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
     },
   }), [sessionId])
   useEffect(() => {
-    setSurface('canvas')
+    const saved = readSessionUiState(sessionId).designSurface === 'browser' ? 'browser' : 'canvas'
+    setSurface(saved)
+    if (saved === 'browser') claimEmbeddedBrowser(leaseId)
     setResearchHold(false)
     setPreviewNodeId(undefined)
     return () => releaseEmbeddedBrowser(leaseId)
-  }, [leaseId])
+  }, [leaseId, sessionId])
   const show = (next: DesignSurface, nodeId?: string) => {
     if (nodeId) setPreviewNodeId(nodeId)
     if (next === 'browser') claimEmbeddedBrowser(leaseId)
     else releaseEmbeddedBrowser(leaseId)
     setSurface(next)
+    writeSessionUiState(sessionId, { designSurface: next satisfies SessionSurface })
   }
   useEffect(() => host.browser.onResearch?.(target => {
     if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return

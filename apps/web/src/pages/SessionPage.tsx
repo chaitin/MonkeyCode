@@ -1,5 +1,5 @@
 import { isChatModel } from '@monkeyai/protocol/models'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -16,6 +16,7 @@ import { DesignResourcePicker, DesignStyleSuggestions, styleContextForPrimary } 
 import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
 import { sessionDraftKey } from '@/features/sessions/drafts'
+import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { PendingMessages } from '@/features/sessions/PendingMessages'
 import { useSessionSkillCommands } from '@/widgets/capabilities/useSessionSkillCommands'
@@ -126,9 +127,20 @@ export function SessionPage() {
     }
     try { saveDesignPreferences(localStorage, accountId, id, saved) } catch { /* Storage may be unavailable. */ }
   }
-  const designChatSide = usePrefs(s => s.designChatSide)
-  const designChatWidth = usePrefs(s => s.designChatWidth)
+  const prefChatSide = usePrefs(s => s.designChatSide)
+  const prefChatWidth = usePrefs(s => s.designChatWidth)
+  const savedUi = readSessionUiState(id)
+  const designChatSide = savedUi.designChatSide ?? prefChatSide
+  const designChatWidth = savedUi.designChatWidth ?? prefChatWidth
   const updatePrefs = usePrefs(s => s.update)
+  const rememberChat = useCallback((collapsed: boolean) => {
+    setDesignChatCollapsed(collapsed)
+    writeSessionUiState(id, { designChatCollapsed: collapsed })
+  }, [id])
+  useLayoutEffect(() => {
+    setDesignChatCollapsed(Boolean(readSessionUiState(id).designChatCollapsed))
+    workspace.restore()
+  }, [id, workspace.restore])
   // 消息里的附件已经是工作区文件的 file: URI，原样交给输入框，发送时运行时再复制一份；画布导出的附件跟着画布对象走，不单独带
   const reuseMessage = useCallback((message: ViewMessage) => {
     const text = message.parts.flatMap((part) => part.type === 'text' ? [userMessageBody(part.text)] : []).join('\n\n')
@@ -359,13 +371,13 @@ export function SessionPage() {
     </div>
   </>
 
-  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => setDesignChatCollapsed(collapsed => !collapsed) } : undefined} sidebarTrigger={false} />
+  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => rememberChat(!designChatCollapsed) } : undefined} sidebarTrigger={false} />
 
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`}>
       {!view.design && sessionHeader}
       {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
-        <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => setDesignChatCollapsed(false)}
+        <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => rememberChat(false)}
           preview={showsBrowserPreview ? {
             designPath: view.design.localDesignPath,
             nodes: browserPreviewArtifacts,
@@ -374,18 +386,25 @@ export function SessionPage() {
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
           <DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
-            setDesignChatCollapsed(false)
+            rememberChat(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
           }} onRegenerateVideo={async (node, prompt, parameters) => {
-            setDesignChatCollapsed(false)
-            await useDesignCanvas.getState().syncSelection(view.id)
-            const overrides = Object.keys(parameters).length ? `用户明确指定的参数覆盖为 ${JSON.stringify(parameters)}；` : ''
-            await send(view.id, `请重新生成当前选中的视频并原位替换视频容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${overrides}用户没有明确指定的模型、比例、分辨率、时长和帧率必须继承原视频参数。先调用 canvas_get_selection 获取当前节点，再调用 media_generate_video，最后调用 canvas_create_video，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器，旧视频需要保留为历史版本。`, [], [{ id: node.id, title: node.title?.trim() || '视频图层', nodeType: 'video' }])
+            rememberChat(false)
+            const submittingToast = toast.loading('正在提交视频生成任务…')
+            try {
+              await useDesignCanvas.getState().syncSelection(view.id)
+              const overrides = Object.keys(parameters).length ? `用户明确指定的参数覆盖为 ${JSON.stringify(parameters)}；` : ''
+              await send(view.id, `请重新生成当前选中的视频并原位替换视频容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${overrides}用户没有明确指定的模型、比例、分辨率、时长和帧率必须继承原视频参数。先调用 canvas_get_selection 获取当前节点，再调用 media_generate_video，最后调用 canvas_create_video，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器，旧视频需要保留为历史版本。`, [], [{ id: node.id, title: node.title?.trim() || '视频图层', nodeType: 'video' }])
+              toast.success('视频生成任务已提交', { id: submittingToast })
+            } catch (error) {
+              toast.error(errorMessage(error), { id: submittingToast })
+              throw error
+            }
           }} />
         </DesignSessionCanvas>
         <div id="design-session-chat" className="design-session-chat" style={designChatWidth ? { width: designChatWidth } : undefined} hidden={designChatCollapsed}>
-          <DesignChatDock side={designChatSide} width={designChatWidth} onSideChange={side => updatePrefs({ designChatSide: side })} onWidthChange={width => updatePrefs({ designChatWidth: width })} />{sessionHeader}{conversation}
+          <DesignChatDock side={designChatSide} width={designChatWidth} onSideChange={side => { writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} />{sessionHeader}{conversation}
         </div>
       </div> : conversation}
     </div>

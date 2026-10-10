@@ -1,6 +1,6 @@
 import type { BrowserBounds } from '@monkeyai/host-bridge'
 
-const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"]'
+const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], .design-chat-drag-shield'
 /** 悬停展开的侧栏是固定浮层，原生预览画在它上面；贴边的 1px 误差不算挡住。 */
 const SIDEBARS = '[data-slot="sidebar-container"], [data-slot="sidebar"][data-mobile="true"]'
 const SIDEBAR_OVERLAP = 8
@@ -43,7 +43,7 @@ export function nativeViewportObscured(viewport: HTMLElement, bounds = viewport.
   })
 }
 
-const PANEL = '.design-session-canvas, .design-session-chat'
+const PANEL = '.design-session-canvas, .design-session-chat, .workspace-panel'
 const CHROME = '.design-browser-chrome, .workspace-browser-toolbar'
 const CORNER_SLACK = 4
 

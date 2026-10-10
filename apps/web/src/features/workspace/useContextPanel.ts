@@ -32,5 +32,6 @@ export function useContextPanel() {
     if (sessionId) useWorkspacePanel.getState().selectBrowser(scope, backend)
   }, [sessionId, scope])
   const openBrowser = useCallback((url: string) => { if (sessionId) useWorkspacePanel.getState().browse(scope, url) }, [sessionId, scope])
-  return { available, visible, scope, view, toggle, show, showBrowser, openFile, openWorkspaceFile, openBrowser, hide: close }
+  const restore = useCallback(() => { if (sessionId) useWorkspacePanel.getState().restore(scope) }, [sessionId, scope])
+  return { available, visible, scope, view, toggle, show, showBrowser, openFile, openWorkspaceFile, openBrowser, restore, hide: close }
 }
