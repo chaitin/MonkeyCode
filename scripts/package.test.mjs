@@ -89,6 +89,21 @@ test('macOS installers require a distribution signature while directory-only and
   }
 })
 
+test('windows packaging can override the installer shape, and other platforms reject the flag', () => {
+  const win = parsePackageArgs(['-w', '--x64', '--win-target', 'zip'], mac)
+  assert.deepEqual(win, { os: 'win', arch: 'x64', dir: false, noUpdate: false, help: false, winTarget: 'zip' })
+  const args = packageCommands('/project', win).at(-1).args
+  assert.ok(args.includes('--config.win.target=zip'))
+  assert.ok(args.includes('--win'))
+  // 默认不加覆盖，仍由 electron-builder.yml 的 nsis 决定
+  assert.equal(packageCommands('/project', { os: 'win', arch: 'x64', dir: false }).at(-1).args.some(arg => arg.includes('--config.win.target')), false)
+  // 逗号分隔可多个，去空白
+  assert.equal(parsePackageArgs(['-w', '--x64', '--win-target', 'nsis, zip'], mac).winTarget, 'nsis,zip')
+  // 非 Windows 目标、未知形态直接拒绝
+  assert.throws(() => parsePackageArgs(['-l', '--x64', '--win-target', 'zip'], mac), /只对 Windows/)
+  assert.throws(() => parsePackageArgs(['-w', '--x64', '--win-target', 'dmg'], mac), /只支持/)
+})
+
 test('macOS signature verification checks the publisher and app identity, and rejects invalid release output', t => {
   const root = temporary(t)
   mkdirSync(join(root, 'apps/desktop'), { recursive: true })
