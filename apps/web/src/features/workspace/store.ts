@@ -11,6 +11,8 @@ export interface FileSelection {
   toolCallId?: string
   messageId?: string
   mode: FileMode
+  /** 展示名（如附件的原始文件名）；不给就用磁盘上的文件名 */
+  label?: string
 }
 export interface WorkspaceView {
   tab: WorkspaceTab

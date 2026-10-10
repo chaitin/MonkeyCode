@@ -18,11 +18,13 @@ function IconAction({ label, icon, onClick, disabled, busy }: { label: string; i
   </Tooltip>
 }
 
-export function WorkspaceToolbar({ cwd, path = '', current = true, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath }: {
+export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath }: {
   cwd: string
   path?: string
   /** The last segment is the displayed file/folder, rather than a link to Files. */
   current?: boolean
+  /** 当前文件的展示名（如附件原名）；不给就用路径最后一段 */
+  currentLabel?: string
   onNavigate(path: string): void
   onBack?: () => void
   backLabel?: string
@@ -43,7 +45,7 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, onNavigate, o
         {visible.map((part, index) => <li key={part.path}>
           {index > 0 && <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator" aria-hidden="true" />}
           {current && part === parts!.at(-1)
-            ? <span className="workspace-breadcrumb-current" aria-current="page" title={workspaceAbsolutePath(part.path, cwd)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span>{part.label || t('workspace.title')}</span></span>
+            ? <span className="workspace-breadcrumb-current" aria-current="page" title={workspaceAbsolutePath(part.path, cwd)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span>{currentLabel || part.label || t('workspace.title')}</span></span>
             : <Button variant="ghost" size="xs" className="workspace-breadcrumb-link" title={workspaceAbsolutePath(part.path, cwd)} aria-label={folderLabel(part.label)} onClick={() => onNavigate(part.path)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span>{part.label || t('workspace.title')}</span></Button>}
           {index === 0 && hidden.length > 0 && <>
             <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator" aria-hidden="true" />

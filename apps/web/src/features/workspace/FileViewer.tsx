@@ -78,7 +78,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
     : useWorkspacePanel.getState().fileList(scope)
   return (
     <div className="workspace-file-view">
-      <WorkspaceToolbar cwd={cwd} path={file.path} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
+      <WorkspaceToolbar cwd={cwd} path={file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
         onBack={back} backLabel={t(file.source === 'workspace' ? 'workspace.files.backToDirectory' : 'workspace.changes.backToList')}
         onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={data?.path ?? file.path} />
       {modes.length > 1 && <WorkspaceViewModes value={mode} options={modes.map(value => ({ value, label: t('files.' + value) }))} label={t('files.viewMode')} onChange={value => changeMode(value as FileMode)} />}

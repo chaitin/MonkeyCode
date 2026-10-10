@@ -61,7 +61,7 @@ type ReuseMessage = (message: ViewMessage) => void
 type FilePart = Extract<MessagePart, { type: 'file' }>
 
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
-export type OpenWorkspaceFile = (path: string) => void
+export type OpenWorkspaceFile = (path: string, options?: { label?: string }) => void
 
 export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
@@ -356,7 +356,7 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
           </>
           // 只有 office/PDF 附件可点开右栏工作区预览；其余保持纯标记
           return onOpenWorkspaceFile && OFFICE_ATTACHMENT.test(part.name)
-            ? <button type="button" className={contextChipClass + ' cursor-pointer appearance-none hover:bg-accent/40'} title={part.name} aria-label={part.name} key={`${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri)}>{content}</button>
+            ? <button type="button" className={contextChipClass + ' cursor-pointer appearance-none hover:bg-accent/40'} title={part.name} aria-label={part.name} key={`${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri, { label: part.name })}>{content}</button>
             : <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>{content}</div>
         })}
       </div>}

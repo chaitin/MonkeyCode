@@ -2,10 +2,24 @@ const normalize = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '
 const absolute = (path: string) => path.startsWith('/') || /^[a-z]:\//i.test(path)
 
 /** Return a workspace-relative path; external files never become navigable ancestors. */
+/** 消息里附件的引用是 file: URI；先拆成路径再按常规解析，否则面包屑会显示编码串 */
+function fromFileUri(path: string): string {
+  if (!path.startsWith('file:')) return path
+  try {
+    const url = new URL(path)
+    let decoded = decodeURIComponent(url.pathname)
+    if (/^\/[a-z]:/i.test(decoded)) decoded = decoded.slice(1)
+    return decoded
+  } catch {
+    return path
+  }
+}
+
 export function workspaceRelativePath(path: string, cwd: string): string | null {
   if (path.includes('\0')) return null
-  let value = normalize(path)
-  if (absolute(path.replaceAll('\\', '/'))) {
+  const resolved = fromFileUri(path)
+  let value = normalize(resolved)
+  if (absolute(resolved.replaceAll('\\', '/'))) {
     const root = normalize(cwd)
     const windows = /^[a-z]:/i.test(root) || root.startsWith('//')
     const target = windows ? value.toLowerCase() : value

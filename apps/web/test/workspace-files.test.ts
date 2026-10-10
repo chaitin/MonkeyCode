@@ -23,6 +23,8 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   assert.equal(workspaceRelativePath('\\\\HOST\\share\\work\\a.md', '\\\\host\\share\\work'), 'a.md')
   assert.equal(workspaceRelativePath('C:\\', 'C:\\'), '')
   assert.equal(workspaceRelativePath('/a.md', '/'), 'a.md')
+  // 消息附件的引用是 file: URI：解码后按工作区相对路径处理，面包屑才不显示编码串
+  assert.equal(workspaceRelativePath('file:///project/.monkeyai/uploads/attachment-1/1-%E8%8F%9C.xlsx', '/project'), '.monkeyai/uploads/attachment-1/1-菜.xlsx')
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 

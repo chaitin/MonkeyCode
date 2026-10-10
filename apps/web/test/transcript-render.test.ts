@@ -579,12 +579,12 @@ test('office/pdf attachment chips open the workspace preview, other files stay p
     { type: 'file', name: 'notes.txt', uri: '.monkeyai/uploads/attachment-1/3-notes.txt' },
   ] }] }
   useSessions.setState({ views: { s: view } })
-  const opened: string[] = []
-  await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {}, onOpenWorkspaceFile: (path: string) => opened.push(path) })))
+  const opened: Array<[string, string | undefined]> = []
+  await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {}, onOpenWorkspaceFile: (path: string, options?: { label?: string }) => opened.push([path, options?.label]) })))
   const bubble = container.querySelector('[data-message-id="u1"]')!
   assert.equal(bubble.querySelector('[aria-label="报告.xlsx"]')!.tagName, 'BUTTON')
   assert.equal(bubble.querySelector('[aria-label="deck.pptx"]')!.tagName, 'BUTTON')
   assert.equal(bubble.querySelector('[aria-label="notes.txt"]')!.tagName, 'DIV', 'non-office attachments stay plain marks')
   await React.act(async () => { (bubble.querySelector('[aria-label="报告.xlsx"]') as HTMLButtonElement).click() })
-  assert.deepEqual(opened, ['.monkeyai/uploads/attachment-1/1-report.xlsx'])
+  assert.deepEqual(opened, [['.monkeyai/uploads/attachment-1/1-report.xlsx', '报告.xlsx']], 'opens the workspace path with the original attachment name as label')
 })
