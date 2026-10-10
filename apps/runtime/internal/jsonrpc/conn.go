@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖帧传输、方法路由与连接 context。
+ * [OUTPUT]: 提供双向 JSON-RPC 请求、通知和连接生命周期。
+ * [POS]: ACP 的传输无关核心；关闭开始即取消 context，Closed 在清理完成后关闭。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package jsonrpc
 
 import (

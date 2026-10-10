@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖模型发现入口与本地 HTTP 服务。
+ * [OUTPUT]: 验证协议、分页、错误分类与凭据边界。
+ * [POS]: 模型发现的隔离回归测试。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package discovery
 
 import (

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 JSON 原始消息和错误原因。
+ * [OUTPUT]: 提供消息结构、协议错误码及错误构造函数。
+ * [POS]: JSON-RPC 的共享协议边界；连接与应用路由共用同一错误格式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package jsonrpc 是 ACP 用的 JSON-RPC 2.0 核心：消息、错误、按方法分发、给对端发请求。
 // 传输层（WebSocket、stdio）只负责一帧一条消息，这里不关心它是什么。
 package jsonrpc

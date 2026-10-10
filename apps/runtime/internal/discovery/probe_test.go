@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 MCP 探测器、自举子进程与本地 HTTP 服务。
+ * [OUTPUT]: 验证握手、超时、错误脱敏与进程回收。
+ * [POS]: MCP 探测集成测试；命令查找位于 probe_path_test.go。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package discovery
 
 import (
@@ -634,49 +640,6 @@ func TestEnvironmentNamesFoldCaseOnWindows(t *testing.T) {
 	}
 	if got := withEnv(base, "PATH", "/bin"); len(got) != len(base)+1 {
 		t.Fatalf("case-sensitive withEnv = %q", got)
-	}
-}
-
-func TestLookCommandSearchesTheGivenPathWithExtensions(t *testing.T) {
-	dir := t.TempDir()
-	writeScript(t, dir, "tool.cmd", "#!/bin/sh\n")
-	writeScript(t, dir, "plain", "#!/bin/sh\n")
-	if err := os.WriteFile(filepath.Join(dir, "noexec"), []byte("#!/bin/sh\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	list := strings.Join([]string{filepath.Join(dir, "missing-dir"), "", dir}, string(os.PathListSeparator))
-	windowsExts := []string{".com", ".exe", ".bat", ".cmd"}
-	for _, c := range []struct {
-		file string
-		exts []string
-		want string
-	}{
-		{"tool", windowsExts, filepath.Join(dir, "tool.cmd")},
-		{"tool.cmd", windowsExts, filepath.Join(dir, "tool.cmd")},
-		{"plain", nil, filepath.Join(dir, "plain")},
-		{filepath.Join(dir, "plain"), nil, filepath.Join(dir, "plain")},
-	} {
-		got, err := lookCommandIn(c.file, list, c.exts)
-		if err != nil || got != c.want {
-			t.Fatalf("lookCommandIn(%q) = %q, %v", c.file, got, err)
-		}
-	}
-	missing := []string{"nothing"}
-	if runtime.GOOS != "windows" {
-		missing = append(missing, "noexec")
-	}
-	for _, file := range missing {
-		if _, err := lookCommandIn(file, list, windowsExts[:0]); !errors.Is(err, exec.ErrNotFound) {
-			t.Fatalf("lookCommandIn(%q) err = %v", file, err)
-		}
-	}
-	if got, err := lookCommand("plain", []string{"PATH=" + dir}); err != nil || got != filepath.Join(dir, "plain") {
-		t.Fatalf("lookCommand = %q, %v", got, err)
-	}
-	// 与 exec.LookPath 一样，不从当前目录隐式找命令
-	t.Chdir(dir)
-	if _, err := lookCommandIn("plain", ".", nil); !errors.Is(err, exec.ErrDot) {
-		t.Fatalf("relative PATH entry: %v", err)
 	}
 }
 

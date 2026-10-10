@@ -1,5 +1,11 @@
 //go:build !windows
 
+/**
+ * [INPUT]: 依赖 Unix 进程组、信号与执行权限。
+ * [OUTPUT]: 提供 Unix 子进程控制和可执行文件判定。
+ * [POS]: MCP 探测的平台边界；关闭整个进程组。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package discovery
 
 import (

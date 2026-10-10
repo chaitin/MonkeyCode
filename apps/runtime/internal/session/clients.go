@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 JSON-RPC 连接与会话订阅关系。
- * [OUTPUT]: 提供 Client、Registry 与客户端注册、订阅和通知路由。
+ * [OUTPUT]: 提供 Client、Registry 与客户端注册、订阅和通知路由；关闭中的连接不再参与选择。
  * [POS]: session 的连接登记边界；创建与调度入口通过登记表选择通知接收者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -126,15 +126,20 @@ func (r *Registry) IsCapability(client Client) bool {
 	return ok && state.capability
 }
 
-// Alive 判断连接是否仍在线。
+// aliveLocked：context 在关闭清理开始时取消，早于登记移除与挂起请求的失败通知。
+func (r *Registry) aliveLocked(client Client) bool {
+	_, registered := r.clients[client]
+	return registered && client != nil && client.Context().Err() == nil
+}
+
+// Alive 判断连接是否仍可用；不能只靠尚未移除的登记记录。
 func (r *Registry) Alive(client Client) bool {
 	if client == nil {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	_, ok := r.clients[client]
-	return ok
+	return r.aliveLocked(client)
 }
 
 // Latest 是最近连上的界面客户端；能力进程的连接不算。
@@ -142,7 +147,7 @@ func (r *Registry) Latest() Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.order) - 1; i >= 0; i-- {
-		if state := r.clients[r.order[i]]; state != nil && !state.capability {
+		if state := r.clients[r.order[i]]; state != nil && !state.capability && r.aliveLocked(r.order[i]) {
 			return r.order[i]
 		}
 	}
@@ -153,7 +158,13 @@ func (r *Registry) Latest() Client {
 func (r *Registry) All() []Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]Client{}, r.order...)
+	var clients []Client
+	for _, client := range r.order {
+		if r.aliveLocked(client) {
+			clients = append(clients, client)
+		}
+	}
+	return clients
 }
 
 // Broadcast 给所有在线连接发一条通知。
@@ -182,12 +193,12 @@ func (r *Registry) Targets(sessionID string) []Client {
 	}
 	var out []Client
 	for _, client := range r.order {
-		if l.watchers[client] {
+		if l.watchers[client] && r.aliveLocked(client) {
 			out = append(out, client)
 		}
 	}
 	for client := range l.watchers {
-		if _, alive := r.clients[client]; !alive {
+		if !r.aliveLocked(client) {
 			delete(l.watchers, client)
 		}
 	}
@@ -199,7 +210,7 @@ func (r *Registry) Pick(sessionID string) Client {
 	r.mu.Lock()
 	l, ok := r.sessions[sessionID]
 	if ok && l.last != nil {
-		if _, alive := r.clients[l.last]; alive {
+		if r.aliveLocked(l.last) {
 			last := l.last
 			r.mu.Unlock()
 			return last

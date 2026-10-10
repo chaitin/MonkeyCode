@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖反射、JSON 自定义编码与出站协议值。
+ * [OUTPUT]: 在副本中将 nil 切片转换为空数组。
+ * [POS]: JSON-RPC 出口规范化；保留字节切片和自定义编码，不修改调用方数据。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package jsonrpc
 
 import (

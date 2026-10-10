@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议值规范化与 Go JSON 编码。
+ * [OUTPUT]: 验证数组、嵌入字段、自定义编码及原始数据保持。
+ * [POS]: JSON-RPC 出口格式的回归测试。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package jsonrpc
 
 import (

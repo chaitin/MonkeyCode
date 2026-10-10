@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖模型协议、控制面 HTTP 客户端与文本脱敏。
+ * [OUTPUT]: 提供模型目录查询、接入校验和最小试调用。
+ * [POS]: 运行时的模型发现边界；凭据只用于当前请求。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Package discovery 替前端直连服务商：列出可选型号，以及对某个型号发一次最小请求确认能调通；
 // 另有本机 MCP 的连接探测（probe.go）。与原 TS 内核（已删除）的 packages/runtime/src/server/{model-discovery,mcp-probe}.ts 对应。
 //

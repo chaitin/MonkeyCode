@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖客户端可用性、会话存续与引擎应答回调。
+ * [OUTPUT]: 保存并改投待回答交互，原子确认当前投递的处理归属。
+ * [POS]: 会话审批与提问队列；断线保留请求，取消或旧连接的迟到结果不覆盖当前交互。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (
@@ -170,43 +176,28 @@ func (q *ApprovalQueue) Retarget() {
 	}
 }
 
-func (q *ApprovalQueue) current(sessionID string, entry *Interaction, client Client) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.pending[sessionID][entry.RequestID] == entry && entry.target == client
-}
-
 func (q *ApprovalQueue) dispatch(sessionID string, entry *Interaction, client Client) {
 	ctx := context.Background()
 	result, err := client.Request(ctx, entry.Method, entry.Params)
-	if err != nil {
-		if !q.current(sessionID, entry, client) {
-			return
-		}
-		if !q.deps.Alive(client) {
-			// 连接断开不是用户拒绝：保留请求，交给其它客户端或等待重连
-			q.mu.Lock()
-			entry.target = nil
-			q.mu.Unlock()
-			q.Deliver(sessionID)
-			return
-		}
-		q.mu.Lock()
-		delete(q.pending[sessionID], entry.RequestID)
-		q.mu.Unlock()
-		if q.deps.Exists(sessionID) {
-			q.decline(ctx, entry)
-		}
-		return
-	}
-	// 引擎已取消、会话已关闭或请求已改投他处：这个回答作废
-	if !q.current(sessionID, entry, client) {
-		return
-	}
 	q.mu.Lock()
+	// 归属检查与更改必须在同一把锁内，旧连接的结果不能撤销已改投的请求。
+	if q.pending[sessionID][entry.RequestID] != entry || entry.target != client {
+		q.mu.Unlock()
+		return
+	}
+	if err != nil && !q.deps.Alive(client) {
+		entry.target = nil
+		q.mu.Unlock()
+		q.Deliver(sessionID)
+		return
+	}
 	delete(q.pending[sessionID], entry.RequestID)
 	q.mu.Unlock()
 	if !q.deps.Exists(sessionID) {
+		return
+	}
+	if err != nil {
+		q.decline(ctx, entry)
 		return
 	}
 	q.deps.Flush(sessionID)

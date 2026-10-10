@@ -1,5 +1,11 @@
 //go:build windows
 
+/**
+ * [INPUT]: 依赖 Windows 进程属性、管道错误与 PATHEXT。
+ * [OUTPUT]: 提供 Windows 子进程控制和可执行文件判定。
+ * [POS]: MCP 探测的平台边界；隐藏控制台并按子进程环境查找命令。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package discovery
 
 import (

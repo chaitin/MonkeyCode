@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 MCP 配置、子进程管道、HTTP 与平台进程函数。
+ * [OUTPUT]: 提供 MCP 连接探测、工具发现与凭据脱敏。
+ * [POS]: 运行时的独立探测入口；不依赖引擎会话。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package discovery
 
 import (

@@ -4,11 +4,15 @@
 
 成员清单：
 
-- `ci.yml`：PR 与 main 的 Linux、Windows 校验；统一执行脚本测试，强制运行真实引擎与浏览器场景。
+- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，check 汇总全部结果并保留原门禁名称。
 - `desktop.yml`：四平台 tag 构建；安装依赖前预检发行配置，预检和打包复用同一环境映射，产物只上传 artifact。
 
 更新地址优先读取 Secret，兼容同名 Variable。
 macOS 发行要求正式签名，Windows 签名可选。
 签名与公证值仅交给预检和打包步骤。
+契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
+浏览器扩展与 Native Host 构建一次，烟测复用产物。
+quality 无需引擎子模块；另外两个测试任务先验证 Go，再安装 JS 依赖。
+check 使用 always 条件，任何依赖失败或跳过都不能通过。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

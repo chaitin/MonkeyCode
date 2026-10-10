@@ -4,11 +4,13 @@
 
 成员清单：
 
-- `approvals.go`：引擎发来的审批与提问的待处理队列。没有在线客户端时留在队列，连接打开本会话时再投递；。
+- `approvals.go`：保存和改投审批、提问；归属检查与移除在同一把锁内，断线不视为拒绝。
+- `approvals_test.go`：复现请求失败先于登记移除的窗口，验证断线保留与重连后的唯一应答。
 - `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制。
 - `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来。
 - `capabilityexperts_test.go`：验证 capabilityexperts 的行为；入口 writeFile、TestLoadCapabilityExpert。
-- `clients.go`：客户端注册、能力身份与会话订阅；向观察者发送状态与事件。
+- `clients.go`：客户端注册、能力身份与会话订阅；连接 context 取消后立即停止选择和通知，清理回调可稍后移除登记。
+- `clients_test.go`：控制断线与登记移除的间隔，验证失效连接不会继续接收交互或通知。
 - `creation.go`：普通与单轮会话创建；资源、能力、引擎共享 150 秒截止时间，失败回收另限 10 秒。
 - `creation_test.go`：验证默认预算、跨阶段截止时间、已取消请求和迟到引擎实例回收。
 - `events.go`：引擎事件 → ACP 会话更新的翻译。只做映射，不碰存储与连接；调用方负责发送与落盘。

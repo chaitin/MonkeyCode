@@ -9,7 +9,7 @@
 - `fake-engine.ts`：假引擎：按剧本回应的 OhMyAgent stdio 替身。契约套件和能力进程的集成测试用它在没有引擎二进制的机器上覆盖核心路径。
 - `golden.ts`：金样：归一化后的协议往来与磁盘记录，存成 goldens/<名字>.json。比较按 JSON 语义（对象键的顺序不算）。
 - `harness.ts`：场景共用的零件：起控制面与 runtime、连客户端、把往来记录整理成金样。
-- `launch.ts`：黑盒契约测试的进程边界；隔离测试运行时启动器。
+- `launch.ts`：黑盒契约测试的进程边界；关闭后清理期限计时器，等待进程退出后删除临时目录。
 - `mcp-server.ts`：能力进程那一侧的 MCP 服务替身：回环地址上的无状态 Streamable HTTP，应答一律是 JSON。
 - `normalize.ts`：把一次运行里会变的值换成占位符，剩下的才拿去和金样比。
 - `wire.ts`：契约测试自己的 JSON-RPC 客户端：直接在 /acp 的 WebSocket 上收发，一帧一条消息，每帧都记下来。

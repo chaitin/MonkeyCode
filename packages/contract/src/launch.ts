@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖运行时二进制、宿主握手与测试连接。
- * [OUTPUT]: 提供隔离测试运行时启动器。
+ * [OUTPUT]: 提供隔离测试运行时启动器，清理进程、连接与关闭期限计时器。
  * [POS]: 黑盒契约测试的进程边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -178,8 +178,14 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
     async dispose() {
       if (disposed) return
       disposed = true
-      await Promise.race([stop(), new Promise((resolve) => setTimeout(resolve, 10_000))])
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([stop(), new Promise<void>(resolve => { timer = setTimeout(resolve, 10_000) })])
+      } finally {
+        clearTimeout(timer)
+      }
       if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
+      await exited
       if (!options.root) rmSync(root, { recursive: true, force: true })
     },
   }

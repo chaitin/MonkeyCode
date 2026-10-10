@@ -13,6 +13,7 @@
 - `fixture-profile.test.ts`：用户磁盘上已有的数据：fixtures/profile-v1 是 TS 内核在 S3 时写下的 profile（两个会话、一个项目、一份草稿、偏好）。
 - `handshake.test.ts`：本机 HTTP 面与 ACP 握手（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：鉴权、Host 与 Origin 检查、各端点对外的状态码。
 - `identity.test.ts`：身份（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：宿主在 init 里交来刚登录的 token，runtime 封进自己的凭据文件。
+- `launcher-exit.test.ts`：验证运行时已清理后，独立测试进程不会被关闭期限计时器拖住。
 - `projector.test.ts`：对拍事件日志重建与缓存投影；取消前等待原始输入记录，固定金样事件顺序。
 - `queue-storage.test.ts`：待发送列表落盘失败时：改动不能报成功，列表里仍引用着的附件也不能被回收。
 - `queue.test.ts`：验证 queue 的行为。
