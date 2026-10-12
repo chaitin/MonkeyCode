@@ -69,6 +69,11 @@ func splitAttachmentMessage(message, workspace string) splitMessage {
 	return splitMessage{Text: strings.Join(lines, "\n"), Files: files, CanvasNodes: nodes}
 }
 
+// PromptText 返回输入正文，去掉末尾由本应用生成的附件行与画布节点行；不含上传路径。
+func PromptText(message, workspace string) string {
+	return splitAttachmentMessage(message, workspace).Text
+}
+
 // fileURL 与 Node 的 pathToFileURL 一致：file:// 加按 WHATWG 路径规则百分号编码的路径
 // （控制字符、空格、" # < > ? ` { } 与非 ASCII 字节），另外编码 % 和 \ 免得被当成转义或分隔。
 func fileURL(absolute string) string {

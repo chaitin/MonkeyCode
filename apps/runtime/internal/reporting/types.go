@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖引擎资源快照与会话元信息。
- * [OUTPUT]: 提供含标题及来源的会话快照、统计类型与资源身份归一。
+ * [OUTPUT]: 提供含标题及来源的会话快照、带输入正文与标题快照的轮次类型，以及资源身份归一。
  * [POS]: 上报协议边界；字段白名单与服务端摘要算法一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package reporting 汇总一期统计，并通过 OAuth 交付不可变报告。
-// 上传对象不包含转录、工具参数、路径或原始错误。
+// 轮次只带截断后的用户输入正文和封存时的标题；不含模型输出、工具参数、工具输出、路径或原始错误。
 package reporting
 
 import (
@@ -92,6 +92,9 @@ type Input struct {
 	Attachments    int    `json:"attachments"`
 	CanvasNodes    int    `json:"canvas_nodes"`
 	Steers         int    `json:"steers"`
+	// 开启本轮的输入正文：用户输入、一次性或子代理会话收到的提示词、通知内容；去掉附件与画布节点行，超过 maxInputTextChars 截断。
+	Text          string `json:"text,omitempty"`
+	TextTruncated bool   `json:"text_truncated,omitempty"`
 }
 type Files struct {
 	Created int `json:"created"`
@@ -125,13 +128,16 @@ type Skill struct {
 	Reason  string `json:"reason,omitempty"`
 }
 type Turn struct {
-	Index         int64            `json:"turn_index"`
-	InputSeq      int64            `json:"input_seq"`
-	StartedAt     string           `json:"started_at"`
-	EndedAt       string           `json:"ended_at"`
-	StopReason    string           `json:"stop_reason"`
-	ErrorCode     string           `json:"error_code,omitempty"`
-	Recovered     bool             `json:"recovered"`
+	Index      int64  `json:"turn_index"`
+	InputSeq   int64  `json:"input_seq"`
+	StartedAt  string `json:"started_at"`
+	EndedAt    string `json:"ended_at"`
+	StopReason string `json:"stop_reason"`
+	ErrorCode  string `json:"error_code,omitempty"`
+	Recovered  bool   `json:"recovered"`
+	// 封存本轮时会话采用的标题及来源；会话当前名称仍以会话 PUT 为准。
+	Title         *string          `json:"title,omitempty"`
+	TitleSource   string           `json:"title_source,omitempty"`
 	ModelID       string           `json:"model_id,omitempty"`
 	Thinking      *engine.Thinking `json:"thinking,omitempty"`
 	SnapshotID    string           `json:"resources_snapshot_id"`

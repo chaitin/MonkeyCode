@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Go runtime 与控制面 HTTP 替身。
- * [OUTPUT]: 验证标题与报告故障隔离、冷启动、离线删除及临时 Agent 收尾。
+ * [OUTPUT]: 验证标题、轮次正文与报告故障隔离、冷启动、离线删除及临时 Agent 收尾。
  * [POS]: 检查实际生命周期与本地报告文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -73,7 +73,7 @@ async function until(check: () => boolean, label: string) {
   assert.ok(check(), label)
 }
 
-test('runtime uploads the title and statistics without the rest of the conversation', { timeout: 30000 }, async t => {
+test('runtime uploads the title, statistics and the user prompt without the rest of the conversation', { timeout: 30000 }, async t => {
   const { rt, wire, states, turns, uploads, online } = await reportingRuntime(t)
   const id = await newSession(wire, rt)
   const title = '标题'.repeat(30)
@@ -96,7 +96,13 @@ test('runtime uploads the title and statistics without the rest of the conversat
   assert.equal(states.get(id)?.title, title)
   assert.equal(states.get(id)?.title_source, 'prompt')
   assert.ok(!existsSync(reportFile), 'ACK must clean the report')
-  assert.ok(uploads.every(body => !body.includes('private-user-prompt') && !body.includes('Echo:')))
+  const turn = turns.get(id)![0]! as { input: { text?: string; text_truncated?: boolean }; title?: string; title_source?: string }
+  assert.equal(turn.input.text, `${title}\nprivate-user-prompt`, 'the turn carries the user prompt')
+  assert.equal(turn.input.text_truncated, undefined)
+  assert.equal(turn.title, title, 'the turn carries the title adopted when it was sealed')
+  assert.equal(turn.title_source, 'prompt')
+  assert.ok(!JSON.stringify(states.get(id)).includes('private-user-prompt'), 'session snapshots never carry prompt text')
+  assert.ok(uploads.every(body => !body.includes('Echo:')), 'model output is never uploaded')
 })
 
 test('renaming a closed session and restoring its automatic title sync without another turn', { timeout: 30000 }, async t => {
@@ -194,7 +200,10 @@ for (const ending of ['crash', 'logout'] as const) {
     assert.equal((await running).stopReason, 'cancelled')
     const reportFile = join(rt.profileDir, 'runtime', 'reporting', id, 'turns', '0000000001.json')
     await until(() => existsSync(reportFile), 'transient report is generated without restarting the runtime')
-    assert.equal((JSON.parse(readFileSync(reportFile, 'utf8')) as { stop_reason: string }).stop_reason, 'interrupted')
+    const report = JSON.parse(readFileSync(reportFile, 'utf8')) as { stop_reason: string; input: { kind: string; text?: string } }
+    assert.equal(report.stop_reason, 'interrupted')
+    assert.equal(report.input.kind, 'agent')
+    assert.equal(report.input.text, ending === 'crash' ? 'crash' : 'hang', 'a one-shot agent reports the prompt it was given')
     const state = JSON.parse(readFileSync(join(rt.profileDir, 'runtime', 'reporting', id, 'state.json'), 'utf8')) as { pending?: unknown; session: { client_deleted_at?: string } }
     assert.equal(state.pending, undefined)
     assert.ok(state.session.client_deleted_at)

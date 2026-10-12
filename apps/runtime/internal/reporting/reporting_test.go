@@ -133,10 +133,12 @@ func TestCanonicalSnapshotAndResourceIdentity(t *testing.T) {
 		t.Fatal("availability missing from digest")
 	}
 }
-func TestFactsNeverUploadContentAndDeduplicateToolEvents(t *testing.T) {
+func TestFactsNeverUploadToolContentAndDeduplicateToolEvents(t *testing.T) {
 	s, info := fixture(t, nil)
 	start(t, s, info)
-	appendEvent(t, s, "session/sendMessage", map[string]any{"message": "private prompt"}, "out", 1)
+	// 正文随轮次上传，但附件行里的上传路径与原始文件名不能进入报告；会话没有标题时报告不带 title。
+	appendEvent(t, s, "session/sendMessage", map[string]any{"message": "hello prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}, "out", 1)
+	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "hello prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}}, "in", 1)
 	appendEvent(t, s, "event/stream", map[string]any{"type": "tool_call", "tool_call_id": "t1", "data": map[string]any{"name": "Bash", "input": map[string]any{"command": "private shell command"}}}, "in", 2)
 	for _, kind := range []string{"tool_result", "agent_result"} {
 		appendEvent(t, s, "event/stream", map[string]any{"type": kind, "tool_call_id": "t1", "data": map[string]any{"content": "private tool output", "is_error": true}}, "in", 3)
@@ -152,8 +154,11 @@ func TestFactsNeverUploadContentAndDeduplicateToolEvents(t *testing.T) {
 	if out.StopReason != "error" || out.ErrorCode != "upstream_rate_limited" || *out.Usage.InputTokens != 100 || *out.SubagentUsage.InputTokens != 20 {
 		t.Fatalf("bad termination: %+v", out)
 	}
+	if out.Input.Text != "hello prompt" || out.Input.TextTruncated || out.Title != nil || out.TitleSource != "" {
+		t.Fatalf("prompt text missing, attachment lines retained, or a title invented: %+v", out)
+	}
 	data, _ := json.Marshal(out)
-	for _, secret := range []string{"private", "command", "content", "level", "phase"} {
+	for _, secret := range []string{"private", "command", "content", "level", "phase", "title"} {
 		if bytes.Contains(data, []byte(secret)) {
 			t.Fatalf("unexpected %s in %s", secret, data)
 		}
@@ -203,8 +208,65 @@ func TestCrashRecoveryAndBusyRollback(t *testing.T) {
 	}
 	defer reopened.cancel()
 	out := report(t, reopened, 1)
-	if out.StopReason != "interrupted" || !out.Recovered || out.Usage != nil {
+	if out.StopReason != "interrupted" || !out.Recovered || out.Usage != nil || out.Input.Text != "private" {
 		t.Fatalf("bad recovery: %+v", out)
+	}
+}
+func TestTurnCarriesPromptTextAndSealedTitle(t *testing.T) {
+	s, info := fixture(t, nil)
+	start(t, s, info)
+	long := strings.Repeat("长", maxInputTextChars+1)
+	appendEvent(t, s, "session/sendMessage", map[string]any{"message": long + "\n[图片] .monkeyai/uploads/b1/a.png\t\"a.png\""}, "out", 1)
+	// 用户轮次以 sendMessage 为准，引擎回显的 user_message 不覆盖。
+	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "echo must not override"}}, "in", 2)
+	// 引擎在 turn/stopped 之前返回摘要；会话快照先更新，封存时把它固定进本轮。
+	appendEvent(t, s, "event/stream", map[string]any{"type": "session_summary", "data": map[string]any{"summary": "模型摘要"}}, "in", 3)
+	info.Title, info.TitleSource = ptr("模型摘要"), "agent"
+	if err := s.Update(info); err != nil {
+		t.Fatal(err)
+	}
+	appendEvent(t, s, "turn/stopped", map[string]any{"stop_reason": "complete"}, "in", 4)
+	finished(t, s)
+	first := report(t, s, 1)
+	if first.Input.Text != strings.Repeat("长", maxInputTextChars) || !first.Input.TextTruncated {
+		t.Fatalf("prompt text not truncated by code points: %d %v", len(first.Input.Text), first.Input.TextTruncated)
+	}
+	if value(first.Title) != "模型摘要" || first.TitleSource != "agent" {
+		t.Fatalf("sealed turn lost the model title: %+v", first)
+	}
+	encoded, _ := json.Marshal(first)
+	for _, key := range []string{`"text":`, `"text_truncated":true`, `"title":"模型摘要"`, `"title_source":"agent"`} {
+		if !bytes.Contains(encoded, []byte(key)) {
+			t.Fatalf("missing %s in %s", key, encoded)
+		}
+	}
+	// 改名只更新会话快照，不改写已封存的第 1 轮。
+	// 引擎内部子代理没有 sendMessage，父 Agent 生成的提示词以首条 user_message 上报；标题取封存时的会话标题。
+	info.Title, info.TitleSource = ptr("手动改名"), "user"
+	if err := s.Update(info); err != nil {
+		t.Fatal(err)
+	}
+	stat, err := os.Stat(s.eventPath(sessionID, s.states[sessionID]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Begin(Begin{Info: info, Input: Input{Kind: "agent"}, Seq: 4, Offset: stat.Size()}); err != nil {
+		t.Fatal(err)
+	}
+	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "子代理任务"}}, "in", 5)
+	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "后续消息不算开启输入"}}, "in", 6)
+	appendEvent(t, s, "turn/stopped", map[string]any{"stop_reason": "complete"}, "in", 6)
+	finished(t, s)
+	second := report(t, s, 2)
+	if second.Input.Text != "子代理任务" || second.Input.TextTruncated || value(second.Title) != "手动改名" || second.TitleSource != "user" {
+		t.Fatalf("agent turn lost its generated prompt or carried a stale title: %+v", second)
+	}
+	if again := report(t, s, 1); value(again.Title) != "模型摘要" || again.TitleSource != "agent" {
+		t.Fatal("rename rewrote a sealed turn")
+	}
+	encoded, _ = json.Marshal(second)
+	if !bytes.Contains(encoded, []byte(`"text":"子代理任务"`)) {
+		t.Fatalf("agent prompt missing from the report: %s", encoded)
 	}
 }
 func TestLostResponseReconcilesWithoutDuplicateOrContentChange(t *testing.T) {

@@ -9,6 +9,8 @@
 
 2026-10-09 标题契约调整：一期 `stats` 也上传会话标题及来源，服务端适配由用户另行安排。PR #1380 原始服务端拒绝标题，必须先更新接收校验、保存逻辑和接口定义，再启用本客户端版本；否则会话上报返回 `invalid_state` 并暂停该会话的同步。客户端不通过移除标题来改写同一 `state_seq` 的重试内容。
 
+2026-10-12 轮次契约调整：轮次报告新增 `input.text`、`input.text_truncated`、`title`、`title_source`。`input.text` 是开启本轮的输入正文（用户输入，或子代理与一次性 Agent 收到的父 Agent 提示词），不含附件与画布节点行，最多 2000 个码点；`title` 是封存本轮时会话采用的标题。服务端需先放开轮次接收校验并加列；否则轮次 POST 返回 400 后该会话的轮次上传以 `turn_held` 挂起，会话 PUT 不受影响。
+
 ## 0. 常量与限制
 
 设置只下发开关与级别，见 2.5 节。其余数字是客户端常量，服务端用状态码强制上限：
@@ -16,6 +18,7 @@
 | 客户端常量 | 值 |
 | --- | --- |
 | 轮次批次 | 最多 50 轮，压缩后目标 1 MiB、上限 4 MiB，`Content-Encoding: gzip` |
+| 轮次输入正文 | 最多 2000 个码点，超出截断并置 `input.text_truncated` |
 | 会话同步节流，当前实现 | 每次会话同步完成后，下一次最早在 2.1 秒后开始；不是每轮固定发送，也不是逐次 HTTP 请求的间隔 |
 | 同时在途会话数，当前实现 | 每账号 1 个，单个会话内 PUT 与 POST 串行；没有独立的 PUT 去抖计时器 |
 | 退避 | 5 秒起指数增长到 5 分钟，带抖动 |
@@ -162,14 +165,14 @@ runtime 启动路径读出这一段交给同步模块，ETag 变化时热应用�
 ### 3.0 接口职责与调用时机（当前 Go 实现）
 
 会话 PUT 保存当前状态，轮次 POST 保存已完成的统计事实。
-标题是会话当前名称，不是每轮报告的字段。
+会话 PUT 的标题是当前名称；轮次报告另带封存本轮时的标题快照，不回写会话名称。
 `state_seq` 表示元数据版本；`turn_index` 表示轮次，二者独立增长。
 不要求每轮各发送一次 PUT 和 POST。
 
 | 事件 | 会话 PUT | 轮次 POST |
 | --- | --- | --- |
 | 引擎创建新会话，runtime 登记同一 ID | 新建待上传快照；此时可没有标题 | 没有已完成轮次，不发送 |
-| 首条输入生成临时标题，或引擎返回 `session_summary` | 本机采用的标题或来源变化时更新快照 | 不因标题变化发送 |
+| 首条输入生成临时标题，或引擎返回 `session_summary` | 本机采用的标题或来源变化时更新快照 | 不因标题变化发送；收尾封存时把当时采用的标题固定进本轮报告 |
 | 手动改名、恢复自动标题；模型、模式等元数据变化 | 更新快照；关闭会话后改名也适用 | 不产生新轮次 |
 | 正常完成、失败、取消或中断 | 不因轮次结束而强制 PUT | 先封存本轮，再由后台生成报告；已生成的连续轮次可以组批上传 |
 | 恢复已登记会话 | 发现元数据差异时更新快照 | 继续上传未确认的报告 |
@@ -179,7 +182,7 @@ runtime 启动路径读出这一段交给同步模块，ETag 变化时热应用�
 发送要求组织已开启上报、客户端未暂停，且该会话未被清除或整体暂停；轮次错误只限制 POST。
 首次策略未知时仅暂存新会话，确认开启后才上传；未登记的历史会话不因改名或恢复而补报。
 
-标题生成与轮次收尾异步进行。若第 1 轮报告已上传，新标题稍后到达，客户端仍会单独排队 PUT；无需等第 2 轮。
+标题生成与轮次收尾异步进行。若第 1 轮报告已上传，新标题稍后到达，客户端仍会单独排队 PUT；无需等第 2 轮。已封存的轮次不改写；当前引擎在 `turn/stopped` 之前返回 `session_summary`，所以本轮报告通常已带模型摘要。
 标题和来源均未变时，不推进 `state_seq`。手动标题不会被后续自动摘要覆盖。
 短时间内多次元数据变化可以合并为最新快照；已发出版本的重试内容保持不变。
 一轮可能没有标题 PUT，也可能先上传临时标题、再上传自动标题；一次 POST 最多包含 50 轮。
@@ -264,7 +267,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 
 轮次开启：runtime 在把输入送给引擎之前写 `pending_turn` 与 `next_turn_index` 并 fsync。`pending_turn` 含本轮上下文，全部取自开启那一刻：级别、`input_seq`、`started_at`、模型、thinking、快照 id、客户端与引擎版本、输入类型与来源、解析到的技能 id、附件与画布节点计数。开启路径有四条：用户输入经 `session/sendMessage`；引擎同步拒绝时同一次写回滚，busy 重试沿用同一个 `pending_turn`；通知与定时触发的轮次由引擎主动开启，runtime 收到 `turn/started` 时补写 `pending_turn`，`kind` 为 `notification` 或 `cron`；子会话在收养时写 `pending_turn`，`kind` 为 `agent`。
 
-轮次收尾：生成 `finished` 报告，入 `pending_reports`，同一次写清空 `pending_turn`。四条收尾路径走同一段代码：原生 `turn/stopped`、新输入打断、引擎退出或崩溃恢复、子会话由父会话收尾。收尾时用到的工具调用、审批计数、steer 与压缩次数不持久化，它们都在 `events.jsonl` 里，从 `input_seq` 之后的事件重算。
+轮次收尾：封存时把会话当时采用的标题及来源固定进本轮上下文，生成 `finished` 报告，入 `pending_reports`，同一次写清空 `pending_turn`。四条收尾路径走同一段代码：原生 `turn/stopped`、新输入打断、引擎退出或崩溃恢复、子会话由父会话收尾。收尾时用到的工具调用、审批计数、steer 与压缩次数不持久化，它们都在 `events.jsonl` 里，从 `input_seq` 之后的事件重算；输入正文同样从日志取：用户轮次与一次性 Agent 取 `session/sendMessage` 的消息，引擎内部子代理、通知与定时轮次取首条非 steer 的 `user_message`，去掉附件与画布节点行后截断到 2000 个码点。
 
 恢复：`reporting.json` 有 `pending_turn` 而队列里没有该轮时，用 `pending_turn` 加 `input_seq` 之后的原始事件补报告；`events.jsonl` 先于任何状态文件落盘，事件里通常已有 `turn/stopped`，能补出完整的结局与用量；没有则记 `interrupted`、用量为 null；两种情况都标 `recovered=true`。身份归一读本地 `snapshots` 里该轮引用的快照，不读当前目录。报告的上下文不能从 `events.jsonl` 重建，因为模型切换与资源变更不在事件日志里，`pending_turn` 是它们唯一的持久来源；功能启用前的会话没有这些，不补传。
 
@@ -290,12 +293,13 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
       "client_version": "26.928.1", "engine_version": "…",
       "usage": { "input_tokens": 41200, "output_tokens": 3100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 38000 },
       "subagent_usage": null, "context_used": 51200, "context_window": 200000,
-      "input": { "kind": "prompt", "origin": { "client_type": "desktop", "machine_id": "3f0c…" }, "command_skill_id": "3f0c…", "attachments": 1, "canvas_nodes": 0, "steers": 0 },
+      "input": { "kind": "prompt", "origin": { "client_type": "desktop", "machine_id": "3f0c…" }, "command_skill_id": "3f0c…", "attachments": 1, "canvas_nodes": 0, "steers": 0, "text": "打开网页" },
       "files_changed": { "created": 1, "updated": 2, "deleted": 0 }, "compactions": 0,
       "permissions": { "asked": 2, "allowed": 2, "denied": 0 },
       "tools": [
         { "category": "builtin", "name": "Bash", "calls": 7, "failed": 1, "duration_ms": 15400 },
         { "category": "builtin", "name": "Edit", "calls": 3, "failed": 0, "duration_ms": 120 },
+      "title": "在浏览器中打开网页", "title_source": "agent",
         { "category": "skill", "name": "Skill", "resource_key": "skill:3f0c…", "resource_origin": "team", "resource_version": "3", "calls": 1, "failed": 0, "duration_ms": 400 },
         { "category": "connector", "resource_key": "connector:9b7d…", "resource_origin": "team", "target": "search", "calls": 4, "failed": 1, "duration_ms": 2310 },
         { "category": "local_mcp", "resource_key": "connector:local:local-jira", "resource_origin": "local", "target": "get_issue", "calls": 2, "failed": 0, "duration_ms": 880 }
@@ -317,7 +321,9 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 | `error_code` | 只允许白名单机器码：`engines/ohmyagent/errors.ts` 的 `PATTERNS` 原因码与 `upstream_unauthorized`、`upstream_rate_limited`、`upstream_unavailable`；`engineErrorReason()` 认不出时返回原文，这类一律 null |
 | `model_id`、`thinking`、`resources_snapshot_id`、`client_version`、`engine_version` | 取自 `pending_turn` |
 | `usage` 等 | 引擎 `turn/stopped` 原值；子会话与非原生收尾为 null。Token 以网关为准，这里用于按轮拆分与子代理占比 |
-| `input.command_skill_id` | `requestedSkill()` 解析到的技能资源 id，没有解析到就是 null；不上传命令词 |
+| `input.command_skill_id` | `requestedSkill()` 解析到的技能资源 id，没有解析到就是 null；命令词只作为 `input.text` 的一部分出现 |
+| `input.text`、`input.text_truncated` | 开启本轮的输入正文：用户输入，或子代理与一次性 Agent 收到的父 Agent 生成的提示词，通知与定时轮次取触发消息；不含附件行、上传路径和原始文件名；超过 2000 个码点时截断并置 `text_truncated=true`，未截断时省略该标记；本轮没有输入事件时省略 |
+| `title`、`title_source` | 封存本轮时会话采用的标题及来源，来源为 `prompt`、`agent`、`user`；尚无标题时省略。当前引擎在 `turn/stopped` 之前返回 `session_summary`，所以通常是本轮的模型摘要；晚到的摘要与改名只更新会话 PUT，不改写已封存的轮次 |
 | `tools[]` | 本轮工具调用按「类别加资源键加工具名」聚合，每组一条：`calls`、`failed`、`duration_ms` 之和。`category` 取 `builtin`、`skill`、`workflow`、`agent`、`connector`、`local_mcp`：`Skill` 与 `SkillSearch` 归 `skill`，`Workflow` 归 `workflow`，`Agent` 归 `agent`，`mcp__c<base36>__x` 且前缀对得上连接器归 `connector`，其它 `mcp__` 归 `local_mcp`，其余 `builtin`。`resource_*` 只来自本轮快照，生成时固定。`target` 是连接器或本机 MCP 的工具名；`Skill` 一组不带 `target`，技能身份在 `skill_events` 里 |
 | `skill_events[]` | 每次技能正文进入上下文一条。`user` 来自 `requestedSkill()`；`model` 来自 `Skill` 调用，先取结果首行 `# Skill: 名字`，再取输入 `skill`，在本轮快照的技能里精确匹配，匹配一个记键与名，多个记 `ok=false, reason=ambiguous`，匹配不到或结果以 `Skill not found` 开头记 `ok=false, reason=unresolved`，不记名字；`workflow` 来自 `Workflow complete_step` 结果里的 `# Skill:` 标题，同样必须精确匹配。`SkillSearch` 不产生事件。引擎里没有 `SkillLoad`，技能的 `paths` 不会按路径自动激活。不从模型输入或工具正文制造名字 |
 
@@ -331,7 +337,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 
 | 表 | 主键 | 列 |
 | --- | --- | --- |
-| `session_turns` | `(session_id, turn_index)` | `phase`，第一期恒为 `finished`、`level`、`input_seq`、`started_at`、`ended_at`、`stop_reason`、`error_code`、`recovered`、`model_id`、`thinking_enabled`、`thinking_effort`、`resources_snapshot_id`、`client_version`、`engine_version`、用量六列、`context_used`、`context_window`、`input_kind`、`input_client_type`、`input_machine_id`、`command_skill_id`、`attachments`、`steers`、文件改动三列、`compactions`、审批三列、`truncated`、`facts_version`、`received_at` |
+| `session_turns` | `(session_id, turn_index)` | `phase`，第一期恒为 `finished`、`level`、`input_seq`、`started_at`、`ended_at`、`stop_reason`、`error_code`、`recovered`、`model_id`、`thinking_enabled`、`thinking_effort`、`resources_snapshot_id`、`client_version`、`engine_version`、用量六列、`context_used`、`context_window`、`input_kind`、`input_client_type`、`input_machine_id`、`command_skill_id`、`attachments`、`steers`、`input_text`、`input_text_truncated`、`title`、`title_source`、文件改动三列、`compactions`、审批三列、`truncated`、`facts_version`、`received_at` |
 | `session_turn_tools` | `(session_id, turn_index, ordinal)` | `category`、`name`、`resource_key`、`resource_origin`、`resource_version`、`target`、`calls`、`failed`、`duration_ms` |
 | `session_skill_events` | `(session_id, turn_index, ordinal)` | `resource_key`、`name`、`origin`、`version`、`digest`、`trigger`、`ok`、`reason` |
 | `session_resource_snapshots` | `(session_id, snapshot_id)` | `revision`、`state_version`、`first_seen_at`、`items jsonb` |
@@ -456,6 +462,7 @@ trash：`runtime.ts:1081` 的 `deleteSession` 在引擎收尾后检查 `reportin
 1. 正常网络下，新会话第一次发送前服务端已有 `sessions` 行；`model_calls`、`mcp_tool_calls`、`image_calls` 带会话 id；设计任务的分层 Agent 与生图费用记在设计会话；子代理调用记在子会话且占位时已挂父会话，按顶层会话汇总与父会话 `subagent_usage` 一致，引擎改动未合入时记在父会话，汇总相同。
 2. 一轮结束后 10 秒内，详情能看到该轮用量、结局、工具聚合、技能事件、审批计数，看不到正文、命令、路径、原始错误文本；模型把路径当技能名调用失败后，报告里没有这个路径。
 3. 任务统计页的轮次数、完成率、耗时分布与本机生成的报告一致；会话数只含已登记顶层会话；`active_seconds` 等于各轮时长之和。
+| P0 | 轮次接收放开 `input.text`、`input.text_truncated`、`title`、`title_source`，`session_turns` 加四列；会话详情按轮展示输入正文与当时标题 | 带新字段的轮次 POST 返回 200；不带这些字段的旧客户端仍可入库 |
 4. 技能的开启与使用分别正确，三种触发分开；昨天开启今天只使用的会话进今天的分母；离线期间开启、使用、关闭后恢复上传，使用率正确；资源改名删除后历史归属不变；服务端技能、本机技能、连接器、本机 MCP 的开启与使用按同一个资源键连接；团队连接器次数与 `mcp_tool_calls` 一致，本机 MCP 单列。
 5. 同一配置从 preparing 变 ready、连接失败到恢复、引擎重启后，当前快照与本机一致，历史快照按内容去重。
 6. 设备登记后，分布页按平台、版本、语言正确分组；升级后旧轮次仍按当时版本统计；调组后历史不变；设备登记 404 或 409 不影响会话与轮次上报。

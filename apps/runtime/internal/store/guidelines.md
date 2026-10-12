@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `attachments.go`：附件在消息里的表示（与 store/attachments.ts 一致）：消息末尾由本应用生成的附件行。
+- `attachments.go`：附件在消息里的表示（与 store/attachments.ts 一致）：消息末尾由本应用生成的附件行；`PromptText` 供上报提取不含附件行的输入正文。
 - `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取。
 - `files.go`：原子文件替换和 JSON 编码；WriteDurable 为统计提交提供可确认落盘。

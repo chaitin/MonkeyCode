@@ -12,6 +12,7 @@ const (
 	maxSnapshotItems      = 1000
 	maxToolsPerTurn       = 500
 	maxSkillsPerTurn      = 200
+	maxInputTextChars     = 2000
 	maxTurnsPerBatch      = 50
 	maxCompressedBytes    = 4 << 20
 	targetCompressedBytes = 1 << 20

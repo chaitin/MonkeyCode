@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机文件系统与上报协议类型。
- * [OUTPUT]: 提供原子落盘、错误作用域迁移、轮次封存与本地文件定位。
+ * [OUTPUT]: 提供原子落盘、错误作用域迁移、固定会话标题的轮次封存与本地文件定位。
  * [POS]: 上报持久化边界；先封存日志范围，再允许后台生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -217,6 +217,12 @@ func (s *Service) sealLocked(id string, end *terminal, recovered bool) error {
 	var existing sealedTurn
 	if err := readJSON(path, &existing); errors.Is(err, os.ErrNotExist) {
 		sealed := sealedTurn{Pending: st.Pending, Terminal: st.Terminal, Recovered: recovered, Cwd: st.Cwd, Transient: st.Transient}
+		// 封存时固定会话当前标题；之后到达的摘要或改名只更新会话快照，不改写已封存的轮次。
+		if st.Session.Title != nil {
+			title := *st.Session.Title
+			sealed.Pending.Turn.Title = &title
+			sealed.Pending.Turn.TitleSource = st.Session.TitleSource
+		}
 		if err = durableJSON(path, sealed); err != nil {
 			return err
 		}
