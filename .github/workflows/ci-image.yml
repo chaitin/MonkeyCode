@@ -1,0 +1,50 @@
+# [INPUT]: 依赖 main 上的 CI Dockerfile、可用 Docker 的 Linux x64 self-hosted runner 与 GITHUB_TOKEN。
+# [OUTPUT]: 向 GHCR 推送 Linux amd64 CI 镜像的 latest 与 sha-<commit> 标签。
+# [POS]: CI 基础镜像发布入口；手动或镜像相关文件变更触发，在宿主机上构建。
+# [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+name: ci-image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/ci-image/**'
+      - '.github/workflows/ci-image.yml'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ci-image
+  cancel-in-progress: false
+
+jobs:
+  build-image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Build and push CI image
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/ci-image-docker.XXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/monkeyai-ci"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker build --pull --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image:sha-$GITHUB_SHA" \
+            --tag "$image:latest" .github/ci-image
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:latest"
