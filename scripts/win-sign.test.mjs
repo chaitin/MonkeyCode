@@ -112,7 +112,7 @@ test('the upload body is a well-formed multipart form with desc, blob and the fi
   assert.ok(text.includes(`name="file"; filename="Monkey_AI.exe"\r\nContent-Type: application/octet-stream\r\n\r\nMZ\0\u00ff\r\n--${boundary}--\r\n`))
 })
 
-function signingServer(t, { pendingRounds = 1, result }) {
+function signingServer(t, { pendingRounds = 1, result, uploadFailures = 0 }) {
   const seen = { uploads: [], downloads: 0, authorization: [] }
   const server = createServer((request, response) => {
     seen.authorization.push(request.headers.authorization)
@@ -122,6 +122,7 @@ function signingServer(t, { pendingRounds = 1, result }) {
       const body = Buffer.concat(chunks)
       if (request.method === 'POST' && request.url === '/upload') {
         seen.uploads.push({ contentType: request.headers['content-type'], body })
+        if (seen.uploads.length <= uploadFailures) { response.writeHead(500, { 'content-type': 'application/json' }).end('{"msg":"exit status 1"}'); return }
         response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'job-7', status: 'accepted' }))
       } else if (request.method === 'GET' && request.url === '/download?id=job-7') {
         seen.downloads++
@@ -160,6 +161,37 @@ test('signing uploads the file, polls until the platform returns a signed PE, th
   assert.ok(seen.uploads[0].body.includes(unsigned))
   assert.ok(log.some(line => line.includes('id=job-7')))
   assert.ok(log.every(line => !line.includes('secret-token')), '日志里不能有令牌')
+})
+
+test('a 5xx from the platform at upload time is retried with backoff; a persistent one fails after the retries', async t => {
+  const directory = temporary(t)
+  const file = join(directory, 'office-preview-server.exe')
+  const unsigned = fakePe()
+  const signed = fakePe({ signed: true })
+  writeFileSync(file, unsigned)
+  const sleeps = []
+  const log = []
+  const sleep = ms => { sleeps.push(ms) }
+  // 第一次 500，第二次成功
+  let { seen, platform } = await signingServer(t, { pendingRounds: 0, result: () => signed, uploadFailures: 1 })
+  const result = await signFileWithPlatform(file, platform, { sleep, attempts: 3, log: line => log.push(line) })
+  assert.equal(result.id, 'job-7')
+  assert.equal(seen.uploads.length, 2)
+  assert.deepEqual(sleeps, [5000, 2000], '先等 5s 重传，再等 2s 取回')
+  assert.ok(log.some(line => line.includes('exit status 1') && line.includes('第 2/3 次')), log.join('\n'))
+  assert.deepEqual(readFileSync(file), signed)
+  // 一直 500：三次之后放弃，原文件不动
+  writeFileSync(file, unsigned)
+  ;({ seen, platform } = await signingServer(t, { pendingRounds: 0, result: () => signed, uploadFailures: 99 }))
+  await assert.rejects(signFileWithPlatform(file, platform, { sleep, attempts: 3 }), /拒绝上传.*HTTP 500.*exit status 1.*已重试 2 次/)
+  assert.equal(seen.uploads.length, 3)
+  assert.deepEqual(readFileSync(file), unsigned)
+  // 连接被拒（平台没起来）同样重试后放弃
+  const closed = createServer(() => {})
+  await new Promise(resolve => closed.listen(0, '127.0.0.1', resolve))
+  const port = closed.address().port
+  await new Promise(resolve => closed.close(resolve))
+  await assert.rejects(signFileWithPlatform(file, { ...platform, server: `http://127.0.0.1:${port}` }, { sleep, attempts: 3, uploadAttempts: 2 }), /ECONNREFUSED.*已重试 1 次/)
 })
 
 test('an unsigned or non-PE result, a rejected upload, or a hard download error leaves the original file untouched', async t => {

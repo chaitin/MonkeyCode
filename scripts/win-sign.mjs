@@ -91,7 +91,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const PENDING_STATUSES = new Set([202, 204, 404, 409, 423, 425, 429, 503])
 
 /** 把文件交给签名平台，拿回带签名的同名文件并原地替换；任何一步失败都抛错，原文件保持不动 */
-export async function signFileWithPlatform(file, platform, { desc, fetch = request, sleep = wait, attempts = 20, log = () => {} } = {}) {
+export async function signFileWithPlatform(file, platform, { desc, fetch = request, sleep = wait, attempts = 20, uploadAttempts = 3, log = () => {} } = {}) {
   const original = readFileSync(file)
   authenticodeTable(original) // 不是 PE 就别送去签
   const name = basename(file)
@@ -99,8 +99,25 @@ export async function signFileWithPlatform(file, platform, { desc, fetch = reque
   const headers = { authorization: platform.token }
   const transport = { ca: platform.ca, insecure: platform.insecure }
   log(`[win-sign] 上传 ${name}（${mib(original.length)}）到签名平台`)
-  const upload = await fetch(`${platform.server}/upload`, { method: 'POST', headers: { ...headers, 'content-type': contentType }, body, ...transport })
-  if (upload.status !== 200) throw new Error(`签名平台拒绝上传 ${name}：HTTP ${upload.status} ${excerpt(upload.body)}`)
+  // 平台在上传时就同步签名，HSM/令牌偶发失败会以 5xx 回来；重试几次再放弃，省得重跑十分钟的构建。4xx 是配置或策略问题，不重试
+  let upload
+  for (let attempt = 1; ; attempt++) {
+    let failure
+    try {
+      upload = await fetch(`${platform.server}/upload`, { method: 'POST', headers: { ...headers, 'content-type': contentType }, body, ...transport })
+      if (upload.status === 200) break
+      failure = `HTTP ${upload.status} ${excerpt(upload.body)}`
+      if (upload.status < 500) throw new Error(`签名平台拒绝上传 ${name}：${failure}`)
+    } catch (error) {
+      if (!failure) failure = error.message
+      if (upload?.status && upload.status < 500) throw error
+    }
+    if (attempt >= uploadAttempts) throw new Error(`签名平台拒绝上传 ${name}：${failure}（已重试 ${attempt - 1} 次）`)
+    const delay = 5000 * attempt
+    log(`[win-sign] 上传 ${name} 失败：${failure}；${delay / 1000}s 后重试（第 ${attempt + 1}/${uploadAttempts} 次）`)
+    await sleep(delay)
+    upload = undefined
+  }
   let id
   try { id = JSON.parse(upload.body.toString('utf8')).id } catch { throw new Error(`签名平台返回的不是 JSON：${excerpt(upload.body)}`) }
   if (id === undefined || id === null || id === '') throw new Error(`签名平台没有返回任务 id：${excerpt(upload.body)}`)
