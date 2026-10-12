@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内置浏览器宿主和窗口替身。
- * [OUTPUT]: 验证页面键盘、重载与设计页签生命周期。
+ * [OUTPUT]: 验证页面键盘、焦点隔离、重载与设计页签生命周期。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,6 +39,7 @@ function fixture() {
       this.bounds = null
       this.destroyed = false
       this.listeners = {}
+      this.visibility = []
       views.push(this)
       const view = this
       this.webContents = {
@@ -47,12 +48,24 @@ function fixture() {
         on: (name, listener) => { view.listeners[name] = listener },
         loadURL: async url => { view.url = url },
         getURL: () => view.url ?? 'about:blank',
-        focus() {},
+        isFocused: () => view.focused === true,
+        focus: () => {
+          view.focused = true
+          if (view.owner) view.owner.webContents.focused = false
+        },
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
       }
     }
-    setVisible(value) { this.visible = value }
+    setVisible(value) {
+      this.visibility.push(value)
+      this.visible = value
+      // macOS 原生视图首次展示可能同步扰动窗口内部焦点。
+      if (value && this.owner?.webContents.focused) {
+        this.focused = true
+        this.owner.webContents.focused = false
+      }
+    }
     setBounds(value) { this.bounds = value }
     setBorderRadius(value) { this.radius = value }
   }
@@ -60,8 +73,35 @@ function fixture() {
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
   const module = loadModule(join(desktop, 'browser-host.ts'), { electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const owner = id => {
-    const sent = []
-    return { id, sent, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send: (...args) => sent.push(args), focus() {} }, getContentSize: () => [1200, 800] }
+    const sent = [], listeners = {}
+    const webContents = {
+      focused: true,
+      getZoomFactor: () => 1,
+      send: (...args) => sent.push(args),
+      isFocused() { return this.focused },
+      focus() {
+        if (window.focused) {
+          this.focused = true
+          for (const view of views) if (view.owner === window) view.focused = false
+        }
+        window.focusCalls++
+      },
+    }
+    const window = {
+      id, sent, focused: true, focusCalls: 0, webContents,
+      contentView: { addChildView(view) { view.owner = window }, removeChildView() {} },
+      isDestroyed: () => false,
+      isFocused() { return this.focused },
+      on(name, listener) { (listeners[name] ??= []).push(listener) },
+      setFocused(value) {
+        this.focused = value
+        if (!value) this.webContents.focused = false
+        else this.webContents.focused = true
+        for (const listener of listeners[value ? 'focus' : 'blur'] ?? []) listener()
+      },
+      getContentSize: () => [1200, 800],
+    }
+    return window
   }
   return { host: new module.BrowserHost(), views, owner }
 }
@@ -129,4 +169,45 @@ test('a new design tab keeps the current page and only shows the selected tab', 
   assert.equal(f.views[1].destroyed, true)
   assert.equal(f.host.has(owner, { ...scope, tabId: 'tab-next' }), false)
   assert.equal(f.host.has(owner, scope), true)
+})
+
+test('a visible browser stays rendered without repeated visibility calls stealing focus', () => {
+  const f = fixture(), owner = f.owner(1)
+  const scope = { accountId: 'account-a', sessionId: 'session-a' }
+  f.host.navigate(owner, scope, 'https://example.com/research')
+  f.host.show(owner, scope, bounds)
+  assert.equal(f.views[0].visible, true)
+  assert.equal(owner.webContents.isFocused(), true, 'first display returns focus disturbed by the native view')
+  const visibilityCalls = f.views[0].visibility.length
+
+  owner.setFocused(false)
+  f.host.navigate(owner, scope, 'https://example.com/research-next')
+  assert.equal(f.views[0].visible, true, 'an existing page keeps rendering instead of becoming a blank viewport')
+  assert.equal(f.views[0].visibility.length, visibilityCalls, 'page events do not repeat setVisible(true) in the background')
+  const focusCalls = owner.focusCalls
+
+  owner.setFocused(true)
+  assert.equal(f.views[0].visible, true)
+  assert.equal(f.views[0].visibility.length, visibilityCalls, 'returning to an already visible page does not toggle its native view')
+  assert.equal(owner.focusCalls, focusCalls, 'an already visible page does not disturb focus again')
+})
+
+test('a browser first requested in the background renders without activating MonkeyAI', () => {
+  const f = fixture(), owner = f.owner(1)
+  const scope = { accountId: 'account-a', sessionId: 'session-a' }
+  owner.setFocused(false)
+  f.host.navigate(owner, scope, 'https://example.com/research')
+  f.host.show(owner, scope, bounds)
+  assert.equal(f.views[0].visible, true, 'the native page must not become a blank viewport while the window is inactive')
+  assert.equal(owner.focusCalls, 0, 'background browser execution must not activate the app')
+  const visibilityCalls = f.views[0].visibility.length
+
+  f.host.navigate(owner, scope, 'https://example.com/research-next')
+  assert.equal(f.views[0].visibility.length, visibilityCalls, 'background page events do not repeat setVisible(true)')
+
+  owner.setFocused(true)
+  f.views[0].webContents.focus()
+  f.host.hide(owner, scope)
+  assert.equal(f.views[0].visible, false)
+  assert.equal(owner.webContents.isFocused(), true, 'hiding a focused browser returns input to the host')
 })

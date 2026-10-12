@@ -70,13 +70,6 @@ export function SessionPage() {
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
   const canvasSelection = useDesignCanvas((s) => s.selected[id])
   const canvasDocument = useDesignCanvas((s) => s.documents[id])
-  const selectedCanvasNodes = useMemo(() => {
-    const nodes = new Map(canvasDocument?.nodes.map(node => [node.id, node]))
-    return (canvasSelection?.nodeIds ?? []).flatMap(nodeId => {
-      const node = nodes.get(nodeId)
-      return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : '文字图层'), nodeType: node.type }] : []
-    })
-  }, [canvasDocument, canvasSelection])
   const open = useSessions((s) => s.open)
   const acknowledge = useSessions((s) => s.acknowledge)
   const showSubagentList = useSessions((s) => s.showSubagentList)
@@ -293,10 +286,6 @@ export function SessionPage() {
               appearance={view.design ? 'canvas' : 'default'}
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
-              headerSlot={view.design && selectedCanvasNodes.length > 0 ? <div className="composer-canvas-selection" role="status">
-                <span>已选择 {selectedCanvasNodes.length} 个画布对象</span>
-                <div className="composer-canvas-node-list">{selectedCanvasNodes.map(node => <span className="composer-canvas-node" key={node.id} title={node.title}>{node.title}</span>)}</div>
-              </div> : undefined}
               designControls={view.design && styleContextForPrimary(view.design.designType) ? <>
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
@@ -320,7 +309,7 @@ export function SessionPage() {
                 const nodes = new Map(canvas.documents[view.id]?.nodes.map(node => [node.id, node]))
                 const selected = (canvas.selected[view.id]?.nodeIds ?? []).flatMap(nodeId => {
                   const node = nodes.get(nodeId)
-                  return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : '文字图层'), nodeType: node.type }] : []
+                  return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : node.type === 'audio' ? '音频图层' : '文字图层'), nodeType: node.type }] : []
                 })
                 if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
                 else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
@@ -376,7 +365,7 @@ export function SessionPage() {
     </div>
   </>
 
-  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} workspace={{ visible: workspace.visible, show: () => workspace.show() }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => rememberChat(!designChatCollapsed) } : undefined} sidebarTrigger={false} />
+  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} browser={!view.design ? { visible: workspace.visible && workspace.view.tab === 'browser', show: () => workspace.show('browser') } : undefined} workspace={{ visible: workspace.visible && workspace.view.tab !== 'browser', show: () => workspace.show(workspace.view.tab === 'browser' ? 'changes' : workspace.view.tab) }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => rememberChat(!designChatCollapsed) } : undefined} sidebarTrigger={false} />
 
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`} data-composer-region>
@@ -390,17 +379,33 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
-          <DesignCanvas sessionId={view.id} designPath={view.design.localDesignPath} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
+          <DesignCanvas sessionId={view.id} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
             rememberChat(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
-          }} onRegenerateVideo={async (node, prompt, parameters) => {
+          }} onRegenerateImage={async (node, prompt, parameters) => {
+            rememberChat(false)
+            const submittingToast = toast.loading('正在提交图片生成任务…')
+            try {
+              await useDesignCanvas.getState().syncSelection(view.id)
+              const mediaParameters = { aspect_ratio: parameters.aspectRatio, quality: parameters.quality, count: 1 }
+              const sourceInstruction = node.empty ? '这是空白图片容器，调用 media_generate_image。' : '以当前图片为参考，调用 media_edit_image。'
+              await send(view.id, `请重新生成当前选中的图片并原位替换图片容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${sourceInstruction} 调用媒体工具时 parameters 固定为 ${JSON.stringify(mediaParameters)}。先调用 canvas_get_selection 获取当前节点，最后调用 canvas_create_image，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器。`, [], [{ id: node.id, title: node.title?.trim() || '图片图层', nodeType: 'image' }])
+              toast.success('图片生成任务已提交', { id: submittingToast })
+            } catch (error) {
+              toast.error(errorMessage(error), { id: submittingToast })
+              throw error
+            }
+          }} onRegenerateVideo={async (node, prompt, parameters, generation) => {
             rememberChat(false)
             const submittingToast = toast.loading('正在提交视频生成任务…')
             try {
               await useDesignCanvas.getState().syncSelection(view.id)
-              const overrides = Object.keys(parameters).length ? `用户明确指定的参数覆盖为 ${JSON.stringify(parameters)}；` : ''
-              await send(view.id, `请重新生成当前选中的视频并原位替换视频容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${overrides}用户没有明确指定的模型、比例、分辨率、时长和帧率必须继承原视频参数。先调用 canvas_get_selection 获取当前节点，再调用 media_generate_video，最后调用 canvas_create_video，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器，旧视频需要保留为历史版本。`, [], [{ id: node.id, title: node.title?.trim() || '视频图层', nodeType: 'video' }])
+              const { model, ...generationParameters } = parameters
+              const modelInstruction = model ? `调用 media_generate_video 时 model 固定为 ${JSON.stringify(model)}；` : ''
+              const overrides = Object.keys(generationParameters).length ? `生成参数覆盖为 ${JSON.stringify(generationParameters)}；` : ''
+              const generationInstruction = generation ? `mode 固定为 ${JSON.stringify(generation.mode)}，references 固定为 ${JSON.stringify(generation.references.map(reference => ({ role: reference.role, source_path: reference.sourcePath })))}；` : ''
+              await send(view.id, `请重新生成当前选中的视频并原位替换视频容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${modelInstruction}${generationInstruction}${overrides}用户没有明确指定的比例、分辨率、时长和帧率必须继承原视频参数。先调用 canvas_get_selection 获取当前节点，再调用 media_generate_video，最后调用 canvas_create_video，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器，旧视频需要保留为历史版本。`, [], [{ id: node.id, title: node.title?.trim() || '视频图层', nodeType: 'video' }])
               toast.success('视频生成任务已提交', { id: submittingToast })
             } catch (error) {
               toast.error(errorMessage(error), { id: submittingToast })

@@ -55,13 +55,15 @@ function visuallyBlank(image: NativeImage): boolean {
   if (!pixels) return true
   const step = Math.max(1, Math.floor(pixels / 131_072))
   const first = [bitmap[0]!, bitmap[1]!, bitmap[2]!]
-  let changed = 0, sampled = 0
-  for (let pixel = step; pixel < pixels; pixel += step) {
+  let changed = 0, sampled = 0, visible = 0
+  for (let pixel = 0; pixel < pixels; pixel += step) {
     const offset = pixel * 4
     sampled++
+    if (bitmap[offset + 3]! > 8) visible++
     if (Math.abs(bitmap[offset]! - first[0]) > 12 || Math.abs(bitmap[offset + 1]! - first[1]) > 12 || Math.abs(bitmap[offset + 2]! - first[2]) > 12) changed++
-    if (changed >= 32) return false
+    if (changed >= 32 && visible) return false
   }
+  if (!visible) return true
   return changed < Math.min(32, Math.max(1, Math.ceil(sampled * 0.001)))
 }
 
@@ -70,6 +72,14 @@ export class HtmlPreviewHost {
   private documents = new HtmlPreviewPages()
   private views = new Map<string, Preview>()
   private partitions = new Set<string>()
+
+  private setPreviewVisible(preview: Preview, visible: boolean): void {
+    const ownerFocused = preview.owner.isFocused()
+    const hostFocused = ownerFocused && preview.owner.webContents.isFocused()
+    const previewFocused = preview.view.webContents.isFocused()
+    preview.view.setVisible(visible)
+    if (ownerFocused && (hostFocused && !preview.owner.webContents.isFocused() || !visible && previewFocused)) preview.owner.webContents.focus()
+  }
 
   private isolated(accountId: string) {
     const partition = 'persist:monkeyai-preview-' + accountId
@@ -130,7 +140,7 @@ export class HtmlPreviewHost {
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
     for (const other of this.views.values()) {
       if (other.owner !== owner || other === preview) continue
-      other.view.setVisible(false)
+      this.setPreviewVisible(other, false)
       other.visible = false
     }
     const zoom = owner.webContents.getZoomFactor()
@@ -140,14 +150,13 @@ export class HtmlPreviewHost {
     preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     preview.visible = bounds.width > 0 && bounds.height > 0
     preview.pageTurns = pageTurns
-    preview.view.setVisible(preview.visible)
-    if (preview.visible) preview.view.webContents.focus()
+    this.setPreviewVisible(preview, preview.visible)
   }
 
   hide(owner: BrowserWindow, url: string): void {
     const preview = this.views.get(url)
     if (preview?.owner === owner) {
-      preview.view.setVisible(false)
+      this.setPreviewVisible(preview, false)
       preview.visible = false
     }
   }
@@ -188,11 +197,25 @@ export class HtmlPreviewHost {
       // 外链图片一直不到、字体加载不完的页面不能让窗口永远留着：到期就按当时的样子截图
       const settled = (async () => {
         await renderer.loadURL(url)
-        await renderer.webContents.executeJavaScript(`Promise.all([
-          document.fonts ? document.fonts.ready : true,
-          ...[...document.images].map(image => image.complete ? image.decode?.().catch(() => {}) : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })),
-          ...[...document.querySelectorAll('iframe')].map(frame => frame.contentDocument?.fonts ? frame.contentDocument.fonts.ready : true),
-        ]).then(() => true)`)
+        await renderer.webContents.executeJavaScript(`(async () => {
+          const waitImage = image => image.complete
+            ? image.decode?.().catch(() => {})
+            : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })
+          const waitDocument = async doc => Promise.all([
+            doc.fonts ? doc.fonts.ready : true,
+            ...[...doc.images].map(waitImage),
+          ])
+          await waitDocument(document)
+          await Promise.all([...document.querySelectorAll('iframe')].map(async frame => {
+            try {
+              if (!frame.contentDocument || frame.contentDocument.readyState !== 'complete') {
+                await new Promise(resolve => { frame.addEventListener('load', resolve, { once: true }); frame.addEventListener('error', resolve, { once: true }) })
+              }
+              if (frame.contentDocument) await waitDocument(frame.contentDocument)
+            } catch {}
+          }))
+          return true
+        })()`)
       })()
       let deadline: ReturnType<typeof setTimeout> | undefined
       const expired = new Promise<'expired'>(resolve => { deadline = setTimeout(() => resolve('expired'), RENDER_DEADLINE_MS) })

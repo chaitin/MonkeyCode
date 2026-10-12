@@ -4,12 +4,15 @@
  * [POS]: 媒体服务与后端适配器的共享契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { ImageModelConfig } from '@monkeyai/protocol'
+
 export interface ResolvedMediaModel {
   id: string
   protocol: 'monkeyai_image'
   baseUrl: string
   apiKey: string
   model: string
+  config?: ImageModelConfig
   headers?: Record<string, string>
   timeoutMs?: number
 }
@@ -20,6 +23,11 @@ export interface ResolvedVideoModel {
   baseUrl: string
   apiKey: string
   model: string
+  config?: {
+    modes: GenerateVideoInput['mode'][]
+    limits?: Partial<Record<GenerateVideoInput['mode'], Record<string, { choices?: unknown[]; min?: number; max?: number; step?: number }>>>
+    params: Array<{ name: string; type: string; choices?: unknown[]; min?: number; max?: number; step?: number }>
+  }
   headers?: Record<string, string>
   timeoutMs?: number
 }
@@ -43,6 +51,7 @@ export interface GenerateImageInput {
   prompt: string
   parameters: Record<string, unknown>
   images?: MediaSource[]
+  preserveQuality?: boolean
 }
 
 export interface VideoReferenceInput {
@@ -51,6 +60,7 @@ export interface VideoReferenceInput {
 }
 
 export interface GenerateVideoInput {
+  model?: string
   prompt: string
   mode: 'text_to_video' | 'image_to_video' | 'last_frame_to_video' | 'first_last_to_video' | 'reference_image_to_video'
   parameters: Record<string, unknown>
@@ -80,7 +90,7 @@ export interface SaveMediaArtifactInput {
 
 export interface MediaServiceDeps {
   resolveModel(sessionId: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
-  resolveVideoModel?(sessionId: string): ResolvedVideoModel | null | Promise<ResolvedVideoModel | null>
+  resolveVideoModel?(sessionId: string, modelId?: string): ResolvedVideoModel | null | Promise<ResolvedVideoModel | null>
   readSource(sessionId: string, sourcePath: string): MediaSource | Promise<MediaSource>
   saveArtifact(sessionId: string, input: SaveMediaArtifactInput): GeneratedMediaArtifact | Promise<GeneratedMediaArtifact>
   fetch?: typeof globalThis.fetch

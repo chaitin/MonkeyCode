@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasDocument, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode } from '@monkeyai/protocol'
+import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasDocument, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 
@@ -38,9 +38,16 @@ interface CanvasViewState {
   past: Record<string, HistoryEntry[] | undefined>
   future: Record<string, HistoryEntry[] | undefined>
   importImage(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number }): Promise<void>
-  createImage(sessionId: string, input: { x: number; y: number }): Promise<string | undefined>
-  createVideo(sessionId: string, input: { x: number; y: number }): Promise<string | undefined>
-  createHtml(sessionId: string, input: { x: number; y: number }): Promise<string | undefined>
+  importVideo(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number; width: number; height: number; durationMs: number }): Promise<void>
+  importAudio(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number; durationMs: number }): Promise<void>
+  appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; dataUrl: string; durationMs: number }): Promise<void>
+  appendVideoImage(sessionId: string, input: { nodeId: string; name: string; dataUrl: string; durationMs?: number }): Promise<void>
+  expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number }): Promise<{ frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>
+  createImage(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createVideo(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createMediaProject(sessionId: string, input: { projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createText(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createHtml(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
   load(sessionId: string): Promise<void>
   /**
    * 通知流断开又接上后补读：读过的画布换成设计能力手里的最新版（读的同时到了更新的就不动），
@@ -48,6 +55,7 @@ interface CanvasViewState {
    */
   resync(sessionId: string): Promise<void>
   apply(sessionId: string, operation: CanvasOperation): Promise<void>
+  duplicate(sessionId: string, nodeIds: string[]): Promise<void>
   media(sessionId: string, request: Omit<CanvasMediaRequest, 'sessionId'>): Promise<void>
   undo(sessionId: string): Promise<void>
   redo(sessionId: string): Promise<void>
@@ -153,6 +161,17 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     applyQueues.set(sessionId, task)
     try { await task } finally { if (applyQueues.get(sessionId) === task) applyQueues.delete(sessionId) }
   },
+  duplicate: async (sessionId, nodeIds) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_duplicate', { sessionId, nodeIds })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = {
+      undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
+      redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
+    }
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const focused = result.nodeIds.at(-1)
+    get().select(sessionId, result.nodeIds, focused)
+  },
   importImage: async (sessionId, input) => {
     const result = await designCall<CanvasMediaResponse>('canvas_import_image', { sessionId, ...input })
     const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
@@ -163,6 +182,56 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
+  },
+  importVideo: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_import_video', { sessionId, ...input })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = {
+      undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
+      redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
+    }
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const focused = result.nodeIds.at(-1)
+    get().select(sessionId, focused ? [focused] : [], focused)
+  },
+  importAudio: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_import_audio', { sessionId, ...input })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = {
+      undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
+      redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
+    }
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const focused = result.nodeIds.at(-1)
+    get().select(sessionId, focused ? [focused] : [], focused)
+  },
+  appendMediaProject: async (sessionId, input) => {
+    const before = get().documents[sessionId]?.nodes.find((node): node is MediaProjectCanvasNode => node.id === input.nodeId && node.type === 'media-project')
+    const result = await designCall<CanvasMediaResponse>('canvas_append_media_project', { sessionId, ...input })
+    const after = result.document.nodes.find((node): node is MediaProjectCanvasNode => node.id === input.nodeId && node.type === 'media-project')
+    const entry: HistoryEntry | undefined = before && after ? {
+      undo: { type: 'node.update', nodeId: input.nodeId, patch: { type: 'media-project', tracks: before.tracks, durationMs: before.durationMs } },
+      redo: { type: 'node.update', nodeId: input.nodeId, patch: { type: 'media-project', tracks: after.tracks, durationMs: after.durationMs } },
+    } : undefined
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, ...(entry ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) } } : {}), future: { ...state.future, [sessionId]: [] } }))
+    get().select(sessionId, [input.nodeId], input.nodeId)
+  },
+  appendVideoImage: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_append_video_image', { sessionId, ...input })
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, future: { ...state.future, [sessionId]: [] } }))
+    get().select(sessionId, [input.nodeId], input.nodeId)
+  },
+  expandGifTimeline: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse & { frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>('canvas_expand_gif_timeline', { sessionId, ...input })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = {
+      undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
+      redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
+    }
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const focused = result.nodeIds.at(-1)
+    get().select(sessionId, focused ? [focused] : [], focused)
+    return { frameCount: result.frameCount, originalFrameCount: result.originalFrameCount, durationMs: result.durationMs, sampled: result.sampled }
   },
   createImage: async (sessionId, input) => {
     const result = await designCall<CanvasMediaResponse>('canvas_create_image', { sessionId, ...input })
@@ -183,6 +252,24 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const focused = result.nodeIds.at(-1)
+    get().select(sessionId, focused ? [focused] : [], focused)
+    return focused
+  },
+  createMediaProject: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_create_media_project', { sessionId, ...input })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = { undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) }, redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) } }
+    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const focused = result.nodeIds.at(-1)
+    get().select(sessionId, focused ? [focused] : [], focused)
+    return focused
+  },
+  createText: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_create_text', { sessionId, ...input })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = { undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) }, redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) } }
     set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)

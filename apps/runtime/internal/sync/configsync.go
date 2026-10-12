@@ -155,6 +155,20 @@ func (c *ConfigSync) VideoModel() *models.AgentModel {
 	return nil
 }
 
+// VideoModelByID 返回目录中指定的视频模型；空 ID 使用第一个视频模型。
+func (c *ConfigSync) VideoModelByID(id string) *models.AgentModel {
+	if id == "" {
+		return c.VideoModel()
+	}
+	for _, m := range c.Models() {
+		if m.Kind == "video" && m.ID == id {
+			copied := m
+			return &copied
+		}
+	}
+	return nil
+}
+
 // Gateway 是模型网关。
 func (c *ConfigSync) Gateway() *models.Gateway {
 	_, gateway := c.parsed()

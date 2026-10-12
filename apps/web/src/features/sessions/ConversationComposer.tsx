@@ -741,15 +741,15 @@ function ComposerBody({
                 {designControls}
               </div>
               <div className="composer-actions">
-                <div className="composer-model-context" role={newSession ? undefined : 'group'} aria-label={newSession ? undefined : t('composer.modelContext')}>
-                  {modelControl}
-                  {!newSession && <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />}
-                </div>
                 {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。 */}
                 <PermissionControl mode={mode} disabled={Boolean(controlsDisabled || (newSession && submitting))} onChange={async next => {
                   try { await onModeChange(next) }
                   catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
                 }} />
+                <div className="composer-model-context" role={newSession ? undefined : 'group'} aria-label={newSession ? undefined : t('composer.modelContext')}>
+                  {modelControl}
+                  {!newSession && <ContextUsage context={context} onCompact={onCompact} compactDisabled={Boolean(disabled || running || configuring || draft.editing)} />}
+                </div>
                 <Button
                   type="button"
                   size="icon-sm"

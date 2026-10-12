@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
+import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
 import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
@@ -20,7 +20,6 @@ const TABS = [
   { id: 'changes', icon: GitCompareIcon },
   { id: 'files', icon: Folder01Icon },
   { id: 'terminal', icon: ComputerTerminal01Icon },
-  { id: 'browser', icon: Globe02Icon },
 ] as const
 
 const NO_FILES: SessionFileChange[] = []
@@ -44,10 +43,13 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
   const browserModes = browserControl ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
     options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
     onChange={backend => panel.showBrowser(backend as 'personal' | 'embedded')} /> : null
+  const collapseButton = <Button variant="ghost" size="icon-sm" className="workspace-collapse shrink-0 text-muted-foreground" aria-label={t('workspace.close')} title={t('workspace.close')} onClick={panel.hide}>
+    <HugeiconsIcon icon={SidebarRight01Icon} size={16} />
+  </Button>
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => panel.show(tab as WorkspaceTab)} className="workspace-tabs">
-        <div className="workspace-header">
+        {view.tab !== 'browser' && <div className="workspace-header">
           <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
             {TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab"
@@ -59,22 +61,20 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
               </TabsTrigger>
             ))}
           </TabsList>
-          <Button variant="ghost" size="icon-sm" className="workspace-collapse shrink-0 text-muted-foreground" aria-label={t('workspace.close')} title={t('workspace.close')} onClick={panel.hide}>
-            <HugeiconsIcon icon={SidebarRight01Icon} size={16} />
-          </Button>
-        </div>
+          {collapseButton}
+        </div>}
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
           <div className="browser-workspace-body">
             <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>
-              <div className="browser-workspace-mode-row">{browserModes}</div>
+              <div className="browser-workspace-mode-row">{browserModes}{collapseButton}</div>
               {browserControl}
             </div>
             <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}>
               {canvasOwnsBrowser ? <>
-                <div className="browser-workspace-mode-row">{browserModes}</div>
+                <div className="browser-workspace-mode-row">{browserModes}{collapseButton}</div>
                 <p className="browser-canvas-notice">{t('workspace.browser.shownOnCanvas')}</p>
               </> : <div className="workspace-embedded-browser">
-                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} toolbarStart={browserModes} />
+                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} toolbarStart={browserModes} toolbarEnd={collapseButton} />
               </div>}
             </div>
           </div>

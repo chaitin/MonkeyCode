@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
+import { BROWSER_AGENT_TOOL_NAMES, BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
 
 test('tool input cannot introduce an identity or executable expression', () => {
   for (const field of ['sessionId', 'accountId', '_meta', 'script', '__proto__']) {
@@ -16,7 +16,9 @@ test('tool input cannot introduce an identity or executable expression', () => {
   assert.throws(() => parseBrowserTool('browser_press_key', { tabId: 't', snapshotId: 's', key: 'Meta+Q' }))
   assert.throws(() => parseBrowserTool('browser_wait', { tabId: 't', condition: 'text', value: 'ok', timeoutMs: Infinity }))
   assert.throws(() => parseBrowserTool('browser_builtin_open', { url: 'file:///etc/passwd' }), /invalid_browser_url/)
+  assert.deepEqual(parseBrowserTool('browser_research', { queries: ['a', 'b', 'c'], visible: false }).args, { queries: ['a', 'b', 'c'], visible: false })
   assert.deepEqual(parseBrowserTool('browser_builtin_open', { url: 'https://example.com/source' }).args, { url: 'https://example.com/source' })
+  assert.deepEqual(parseBrowserTool('browser_builtin_open', { url: 'https://example.com/source', visible: false }).args, { url: 'https://example.com/source', visible: false })
   assert.deepEqual(parseBrowserTool('browser_builtin_set_visibility', { visible: false }).args, { visible: false })
   assert.throws(() => parseBrowserTool('browser_builtin_set_visibility', { visible: 'false' }), /invalid_browser_arguments/)
 })
@@ -57,6 +59,8 @@ test('mixed component versions negotiate only the shared protocol and explicitly
   assert.deepEqual(browserCapabilities(undefined), BROWSER_LEGACY_TOOLS)
   assert.deepEqual(browserCapabilities(['browser_snapshot', 'browser_future', 'browser_snapshot']), ['browser_snapshot'])
   assert.deepEqual(browserCapabilities([]), [])
+  assert.equal(BROWSER_AGENT_TOOL_NAMES.includes('browser_focus_tab'), false, 'agents cannot bring a browser window to the foreground')
+  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_focus_tab'), true, 'the desktop UI keeps its explicit view-page control')
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_research'), false)
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_open'), false)
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_get_visibility'), false)

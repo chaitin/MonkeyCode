@@ -266,4 +266,7 @@ test('browser history renders what an operation recorded, and keeps opaque handl
   const opened = render({ call: call('mcp__monkeyai_browser__browser_builtin_open', { url: 'https://example.com/about' }), operation: record({ tool: 'browser_builtin_open', input: { url: 'https://example.com/about' }, data: { title: '关于品牌', url: 'https://example.com/about', text: '具体网站正文' } }) })
   assert.ok(opened.includes(i18n.t('browserControl.researchPageRead')) && opened.includes('关于品牌') && opened.includes('example.com'))
   assert.ok(!opened.includes('具体网站正文') && !opened.includes('mcp__monkeyai_browser'), 'visited pages show provenance and text length without dumping body text or internal names')
+
+  const untitled = render({ call: call('mcp__monkeyai_browser__browser_builtin_open', { url: 'https://mp.weixin.qq.com/s/example' }), operation: record({ tool: 'browser_builtin_open', input: { url: 'https://mp.weixin.qq.com/s/example' }, data: { title: '', url: 'https://mp.weixin.qq.com/s/example', text: '正文' } }) })
+  assert.ok(untitled.includes('<strong>mp.weixin.qq.com</strong>') && !untitled.includes('<strong>https://'), 'an untitled page uses the host instead of repeating a long URL as its title')
 })

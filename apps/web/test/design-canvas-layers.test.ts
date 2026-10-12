@@ -36,16 +36,18 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { id: 'flower', type: 'image', title: '花朵', source: 'assets/images/flower.png', x: 40, y: 30, width: 120, height: 100, zIndex: 1, opacity: 0.4, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 }, layerGroupId: 'group', layerKind: 'object' },
     { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
   ]
-  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], splits: any[] = []
+  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], videos: any[] = [], splits: any[] = [], gifExpands: any[] = []
   let navigationProps: any
   const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true, other: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
-    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
+    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, createVideo: async (sessionId: string, input: any) => { videos.push({ sessionId, input }) }, expandGifTimeline: async (sessionId: string, input: any) => { gifExpands.push({ sessionId, input }); return { frameCount: 96, originalFrameCount: 140, durationMs: 10000, sampled: true } }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
+    './ImageTools': { ImagePromptComposer: ({ disabled }: { disabled?: boolean }) => React.createElement('textarea', { 'aria-label': '图片生成描述', disabled }) },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'image', imageUrl: 'data:image/png;base64,AA==' }) }) },
+    '@/services/design': { designCall: async (name: string) => name === 'canvas_inspect_gif' ? { frameCount: 140, durationMs: 15000, loopCount: 0 } : {} },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
     './CanvasNavigation': { CanvasNavigation: (props: any) => { navigationProps = props; return null } },
@@ -53,6 +55,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: (node: any) => node.type === 'image' && node.source.endsWith('.svg'), downloadCanvasImage: async (...args: any[]) => { downloads.push(args) } },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
@@ -65,13 +68,24 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const createMenuViewport = container.querySelector('.design-canvas-viewport') as HTMLElement
   await React.act(async () => createMenuViewport.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, clientX: 240, clientY: 150 })))
-  const videoContainerOption = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes('视频容器'))!
-  assert.equal(videoContainerOption.disabled, true, '视频容器入口暂时置灰且不可点击')
-  assert.equal(videoContainerOption.title, '暂不可用')
-  await React.act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  const createOptions = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')]
+  const videoContainerOption = createOptions.find(button => button.textContent?.includes('视频容器'))!
+  const videoProjectOption = createOptions.find(button => button.textContent?.includes('视频工程'))!
+  const audioProjectOption = createOptions.find(button => button.textContent?.includes('音频工程'))!
+  const textContainerOption = createOptions.find(button => button.textContent?.includes('文本容器'))!
+  assert.equal(videoProjectOption.disabled, true, '视频工程入口应置灰')
+  assert.equal(videoContainerOption.disabled, true, '视频容器入口应置灰')
+  assert.equal(audioProjectOption.disabled, true, '音频容器入口应置灰')
+  assert.equal(textContainerOption.disabled, true, '文本容器入口应置灰')
+  assert.match(videoContainerOption.textContent ?? '', /创建空白视频容器/)
+  await React.act(async () => videoContainerOption.click())
+  assert.equal(videos.length, 0, '置灰后不应创建视频容器')
+  await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, '关闭菜单后继续画布交互')
   assert.deepEqual([...navigationProps.activeNodeIds], ['background'], '小地图只标记实际任务节点，不标记为防止编辑而一起锁定的源节点')
   state.processing.s = { background: true }
   const imageToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
+  assert.ok(container.querySelector('[aria-label="图片生成描述"]'), '单击选中图片容器后应在下方显示生成输入框')
   assert.deepEqual([...imageToolbar.children].filter(child => !child.classList.contains('design-canvas-image-toolbar-divider')).slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始并提供浏览器预览')
   assert.equal([...imageToolbar.querySelectorAll('button')].some(button => button.textContent === '预览'), true)
   const removeBackground = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '消除背景') as HTMLButtonElement
@@ -109,7 +123,27 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { sessionId: 's', nodeId: 'flower', retry: false, action: 'extract_layers', prompt: '分成 3 层：背景、人物、文字' },
     { sessionId: 's', nodeId: 'flower', retry: false, action: 'repair', prompt: '重点修复人物面部' },
   ])
-  Object.defineProperty(imageToolbar, 'scrollWidth', { configurable: true, value: 500 })
+
+  nodes[1].source = 'assets/images/animated.GIF?revision=1'
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  const gifToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
+  for (const label of ['橡皮擦', '消除背景', '图像分层', '修复', '高清']) {
+    const action = [...gifToolbar.querySelectorAll('button')].find(button => button.textContent === label) as HTMLButtonElement
+    assert.equal(action.disabled, true, `GIF 图片的${label}操作应置灰`)
+    assert.equal(action.title, '暂不支持处理 GIF 图片')
+  }
+  assert.equal((container.querySelector('[aria-label="图片生成描述"]') as HTMLTextAreaElement).disabled, true, 'GIF 图片的修改输入框应置灰')
+  const editTimeline = [...gifToolbar.querySelectorAll('button')].find(button => button.textContent === '时间轴编辑') as HTMLButtonElement
+  assert.ok(editTimeline, 'GIF 图片应提供时间轴编辑入口')
+  await React.act(async () => editTimeline.click())
+  const range = container.querySelector('[aria-label="GIF 编辑开始时间"]') as HTMLInputElement
+  assert.equal(range.max, '5000', '超过 10 秒的 GIF 应要求选择最多 10 秒区间')
+  const rangeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+  await React.act(async () => { rangeSetter?.call(range, '2000'); range.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('button.is-primary') as HTMLButtonElement).click())
+  assert.deepEqual(gifExpands, [{ sessionId: 's', input: { nodeId: 'flower', startMs: 2000 } }])
+
+  Object.defineProperty(gifToolbar, 'scrollWidth', { configurable: true, value: 500 })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const centeredToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
   assert.equal(centeredToolbar.classList.contains('is-centered'), true, '工具栏宽于容器时应以容器为中心展示')
@@ -173,14 +207,23 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   await click('移动')
   assert.equal(container.querySelector('.design-canvas-node.is-node-editing'), null, '移动工具应退出当前编辑模式')
   selectedNode.setPointerCapture = () => {}
+  const transformBeforeNodePan = (container.querySelector('.design-canvas-world') as HTMLElement).style.transform
   await React.act(async () => dispatch(selectedNode, 'pointerdown', 108, 101))
   assert.equal(container.querySelector('.design-canvas-node.is-node-editing'), null, '移动画布时点击容器不应进入编辑模式')
+  await React.act(async () => dispatch(selectedNode, 'pointermove', 138, 121))
+  await React.act(async () => dispatch(selectedNode, 'pointerup', 138, 121))
+  assert.notEqual((container.querySelector('.design-canvas-world') as HTMLElement).style.transform, transformBeforeNodePan, '移动工具从容器主体拖动时应平移画布')
+  assert.equal(operations.length, 0, '移动工具不应移动容器')
+  await React.act(async () => dispatch(selectedNode, 'pointerdown', 138, 121))
+  await React.act(async () => dispatch(selectedNode, 'pointermove', 108, 101))
   await React.act(async () => dispatch(selectedNode, 'pointerup', 108, 101))
+  assert.equal((container.querySelector('.design-canvas-world') as HTMLElement).style.transform, transformBeforeNodePan, '回归验证后应还原画布位置')
   const backgroundLabel = container.querySelector('.design-canvas-node:not(.is-selected) .design-canvas-node-label') as HTMLElement
   backgroundLabel.setPointerCapture = () => {}
   await React.act(async () => dispatch(backgroundLabel, 'pointerdown', 90, 90))
   assert.equal(container.querySelector('.design-canvas-node.is-node-editing'), null, '移动画布时点击未选中容器的标题也不应进入编辑模式')
   await React.act(async () => dispatch(backgroundLabel, 'pointerup', 90, 90))
+  assert.ok(container.querySelector('.design-canvas-viewport.tool-hand'), '移动到容器后应继续保持移动工具')
   await click('选择')
   await click('合成图片')
   const waitingCompose = [...container.querySelectorAll('button')].find(node => node.textContent === '请选择容器') as HTMLButtonElement
@@ -208,6 +251,22 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const other = [...container.querySelectorAll('.design-canvas-node')].at(-1) as HTMLElement
   await React.act(async () => dispatch(other, 'pointerdown', 720, 20, { shiftKey: true }))
   assert.deepEqual(selections.pop(), { nodeIds: ['flower', 'other'], focusedNodeId: 'other' }, 'Shift 点击应追加容器')
+  state.selected.s = { nodeIds: ['flower', 'other'], focusedNodeId: 'other' }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  const selectedOther = container.querySelector('[data-canvas-node="other"]') as HTMLElement
+  const multiSelectionArea = container.querySelector('.design-canvas-multi-selection') as HTMLElement
+  assert.ok(multiSelectionArea, '多选时应渲染联合拖拽区域')
+  await React.act(async () => dispatch(multiSelectionArea, 'pointerdown', 400, 150))
+  await React.act(async () => dispatch(multiSelectionArea, 'pointermove', 430, 180))
+  assert.equal((container.querySelector('[data-canvas-node="flower"]') as HTMLElement).style.left, '70px', '拖动灰色选区时所有选中容器同步预览')
+  assert.equal(selectedOther.style.left, '730px', '被选中的其他容器同步预览')
+  await React.act(async () => dispatch(multiSelectionArea, 'pointerup', 430, 180))
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
+    { type: 'node.move', nodeId: 'flower', x: 70, y: 60 },
+    { type: 'node.move', nodeId: 'other', x: 730, y: 30 },
+  ] }, '拖动任一已选容器应批量移动整个选区')
+  state.selected.s = { nodeIds: ['flower'], focusedNodeId: 'flower' }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const transfer = {
     types: [WORKSPACE_IMAGE_DRAG_TYPE], files: [], dropEffect: '',
     getData: (type: string) => type === WORKSPACE_IMAGE_DRAG_TYPE ? JSON.stringify({ sessionId: 's', path: 'outputs/poster.png', name: 'poster.png' }) : '',
@@ -250,9 +309,21 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
     { type: 'node.move', nodeId: 'flower', x: 110, y: 100 },
   ] }, '拖动容器时应保留原有图层顺序')
+  await React.act(async () => dispatch(selected, 'pointerdown', 108, 101))
+  await React.act(async () => dispatch(selected, 'pointermove', 148, 141))
+  await React.act(async () => dispatch(selected, 'pointercancel', 600, 500))
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
+    { type: 'node.move', nodeId: 'flower', x: 80, y: 70 },
+  ] }, '拖拽被浏览器中断时应提交最后一次有效位置，而不是回弹或使用中断坐标')
+  await React.act(async () => dispatch(selected, 'pointerdown', 108, 101))
+  await React.act(async () => dispatch(selected, 'pointermove', 158, 151))
+  await React.act(async () => dispatch(selected, 'pointermove', 700, 500, { buttons: 0 }))
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [
+    { type: 'node.move', nodeId: 'flower', x: 90, y: 80 },
+  ] }, '松手事件丢失时应提交最后一次按下状态的位置，而不是回弹或跳到后续悬停位置')
   await click('删除')
   assert.deepEqual(operations.pop(), { type: 'node.delete', nodeId: 'flower' })
-  await React.act(async () => layerTrigger.click())
+  await React.act(async () => (container.querySelector('.design-canvas-layer-panel-trigger') as HTMLButtonElement).click())
   const layerList = container.querySelector('.design-canvas-layer-panel-list') as HTMLElement
   assert.match(layerList.textContent ?? '', /花朵/)
   assert.match(layerList.textContent ?? '', /背景/)
@@ -273,6 +344,23 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   await React.act(async () => dispatch(processingNode, 'pointerup', 178, 171))
   assert.deepEqual(operations, [], '生成中的容器不能移动')
   assert.deepEqual(selections.at(-1), { nodeIds: ['flower'], focusedNodeId: 'flower' }, '按下生成中的容器仍会选中它')
+
+  const savedStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const memory = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value) } })
+  try {
+    Object.defineProperties(viewport, { clientWidth: { configurable: true, value: 800 }, clientHeight: { configurable: true, value: 600 } })
+    await React.act(async () => navigationProps.onView({ x: 120, y: 80 }, 0.42, 'custom'))
+    state.documents.other = { nodes, updatedAt: 1 }
+    await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 'other', designPath: '.monkeyai/design/other' })))
+    const savedView = JSON.parse(memory.get('monkeyai.session-ui.s')!).canvasView
+    assert.equal(savedView.scale, 0.42, '会话切换应立即保存尚在防抖中的缩放，不能退回默认 100%')
+    assert.equal(Math.round(savedView.centerX), 667)
+    assert.equal(Math.round(savedView.centerY), 524)
+  } finally {
+    if (savedStorage) Object.defineProperty(globalThis, 'localStorage', savedStorage)
+    else delete (globalThis as { localStorage?: unknown }).localStorage
+  }
 })
 
 test('web prototype toolbar remains visible while its HTML container is being edited', async t => {
@@ -287,7 +375,8 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
-    '@/services/acp': { connect: async () => ({ request: async () => contentAvailable ? { kind: 'html', content: '<main>detail</main>' } : { kind: 'unavailable', reason: 'missing' } }) },
+    './ImageTools': { ImagePromptComposer: () => React.createElement('textarea', { 'aria-label': '图片生成描述' }) },
+    '@/services/acp': { connect: async () => ({ request: async (_method: string, args: { path: string }) => !contentAvailable ? { kind: 'unavailable', reason: 'missing' } : args.path.endsWith('.png') ? { kind: 'image', imageUrl: 'data:image/png;base64,AA==' } : { kind: 'html', content: '<main>detail</main>' } }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
     './CanvasNavigation': { CanvasNavigation: () => null },
@@ -295,6 +384,7 @@ test('web prototype toolbar remains visible while its HTML container is being ed
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => React.createElement('iframe'), installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
@@ -327,6 +417,18 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   state.documents.s = { nodes: [{ ...node, passThrough: true }], updatedAt: 2 }
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', onPreview: () => {} })))
   assert.equal([...container.querySelectorAll('button')].some(button => button.textContent === '图像分层'), false, '透明文字层即使有合成预览也不应显示图像分层')
+  state.documents.s = { nodes: [
+    { id: 'background', type: 'image', title: '海报底图', source: 'assets/background.png', x: 0, y: 80, width: 1080, height: 1440, zIndex: 0 },
+    { ...node, id: 'text', title: '文字层', entry: 'artifacts/text/index.html', passThrough: true, x: 0, y: 80, width: 1080, height: 1440, zIndex: 1 },
+    { id: 'composite', type: 'image', title: '合成海报', source: 'outputs/composite.png', x: 1128, y: 80, width: 1080, height: 1440, zIndex: 2 },
+  ], updatedAt: 3 }
+  state.selected.s = { nodeIds: ['composite'], focusedNodeId: 'composite' }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', agentRunning: true, onPreview: () => {} })))
+  assert.equal(container.querySelectorAll('.design-canvas-node img').length, 2, 'Agent 后续仍在运行时，已生成的底图和合成图都应立即显示')
+  assert.equal(container.querySelectorAll('.design-canvas-node iframe').length, 1, '已提交的文字层不应等整轮 Agent 结束后才显示')
+  assert.equal(container.querySelectorAll('.design-canvas-node-state.is-loading').length, 0)
+  state.documents.s = { nodes: [{ ...node, passThrough: true }], updatedAt: 4 }
+  state.selected.s = { nodeIds: ['page'], focusedNodeId: 'page' }
   contentAvailable = false
   state.documents.s.updatedAt = 3
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', agentRunning: true, onPreview: () => {} })))
@@ -361,6 +463,7 @@ test('clicking outside an editing container exits edit mode', async (t) => {
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
+    './ImageTools': { ImagePromptComposer: () => React.createElement('textarea', { 'aria-label': '图片生成描述' }) },
     '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
@@ -369,6 +472,7 @@ test('clicking outside an editing container exits edit mode', async (t) => {
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
@@ -420,6 +524,7 @@ test('select tool drags a marquee on empty canvas; hand and middle button pan', 
   const button = ({ children, onClick, ...rest }: any) => React.createElement('button', { onClick, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
+    './ImageTools': { ImagePromptComposer: () => React.createElement('textarea', { 'aria-label': '图片生成描述' }) },
     '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
@@ -428,6 +533,7 @@ test('select tool drags a marquee on empty canvas; hand and middle button pan', 
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
@@ -483,6 +589,7 @@ test('leaving an editing container does not drag it', async (t) => {
   const button = ({ children, onClick, ...rest }: any) => React.createElement('button', { onClick, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
+    './ImageTools': { ImagePromptComposer: () => React.createElement('textarea', { 'aria-label': '图片生成描述' }) },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<p>页面</p>' }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
@@ -491,6 +598,7 @@ test('leaving an editing container does not drag it', async (t) => {
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },

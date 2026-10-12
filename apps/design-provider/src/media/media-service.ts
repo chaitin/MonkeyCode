@@ -28,10 +28,11 @@ export class MediaService {
   async generateVideo(sessionId: string, args: Record<string, unknown>, progress?: (status: string, elapsedMs: number) => void) {
     const prompt = requiredString(args.prompt, 2_000, 'invalid_media_generate_video')
     const mode = videoMode(args.mode)
+    const model = optionalString(args.model, 200, 'invalid_media_video_model')
     const references = await videoReferences(args.references, sourcePath => this.deps.readSource(sessionId, sourcePath))
     validateVideoReferences(mode, references)
-    const config = await this.videoModel(sessionId)
-    const input: GenerateVideoInput = { prompt, mode, parameters: mediaParameters(args), references }
+    const config = await this.videoModel(sessionId, model)
+    const input: GenerateVideoInput = { model, prompt, mode, parameters: mediaParameters(args), references }
     const generated = await generateBackendVideo(config, input, this.deps.fetch, this.deps.log, progress)
     const artifact = await this.deps.saveArtifact(sessionId, {
       data: generated.data,
@@ -164,7 +165,7 @@ export class MediaService {
     const parameters = backendUpscaleParameters(scale, nearestRatio(aspect), mediaParameters(args))
     const prepared = await prepareUpscaleSource(source)
     const prompt = upscalePrompt(detail, prepared.isCutout)
-    const generated = await this.run(config, { prompt, parameters, images: [prepared.source] })
+    const generated = await this.run(config, { prompt, parameters, images: [prepared.source], preserveQuality: true })
     const image = prepared.isCutout ? await preserveSourceAlpha(generated, source) : generated
     const artifact = await this.save(sessionId, config, prompt, image)
     return { ...artifact, ...await imageDimensions(image.data) }
@@ -216,8 +217,8 @@ export class MediaService {
     return config
   }
 
-  private async videoModel(sessionId: string): Promise<ResolvedVideoModel> {
-    const config = await this.deps.resolveVideoModel?.(sessionId)
+  private async videoModel(sessionId: string, modelId?: string): Promise<ResolvedVideoModel> {
+    const config = await this.deps.resolveVideoModel?.(sessionId, modelId)
     if (!config) throw new Error('media_video_model_not_configured')
     validateVideoConfig(config)
     return config

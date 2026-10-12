@@ -52,6 +52,35 @@ test('an initial poster requires an aligned image background and transparent HTM
   assert.equal(committed.document.nodes.find(node => node.id === text.node.id)?.type, 'html')
 })
 
+test('a visually blank composite preview is rejected before creating an output node', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'blank-composite-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Poster' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'image' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  writeFileSync(join(workspace, 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#123456"/></svg>')
+  const background = await canvas.createImage('session', { sourcePath: 'background.svg', title: 'Background', width: 20, height: 20 })
+  const text = await canvas.createHtml('session', { title: 'Text', width: 20, height: 20, passThrough: true })
+  const blank = await sharp({ create: { width: 20, height: 20, channels: 4, background: '#ffffff' } }).png().toBuffer()
+
+  await assert.rejects(
+    canvas.savePreview('session', text.node.id, `data:image/png;base64,${blank.toString('base64')}`, { width: 20, height: 20, sourceNodeIds: [background.node.id, text.node.id], compositeMode: 'align' }),
+    (error: { data?: { reason?: string } }) => error.data?.reason === 'canvas_preview_blank',
+  )
+  assert.equal(canvases.get({ workspace, canvasId: 'test-canvas' }).nodes.some(node => node.title === '合成海报'), false)
+
+  const failed = await canvas.saveCompositeFailure('session', { width: 20, height: 20, sourceNodeIds: [background.node.id, text.node.id], compositeMode: 'align', message: '合成结果为空白，请重新合成' })
+  assert.equal(failed.compositeNode.title, '合成失败')
+  assert.equal(failed.compositeNode.compositeError, '合成结果为空白，请重新合成')
+  const visible = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#ffffff' } }).composite([{ input: Buffer.from('<svg width="20" height="20"><rect width="10" height="20" fill="#000000"/></svg>') }]).removeAlpha().png().toBuffer()
+  assert.equal((await sharp(visible).metadata()).hasAlpha, false)
+  const recovered = await canvas.savePreview('session', text.node.id, `data:image/png;base64,${visible.toString('base64')}`, { width: 20, height: 20, sourceNodeIds: [background.node.id, text.node.id], compositeMode: 'align' })
+  assert.equal(recovered.compositeNode?.id, failed.compositeNode.id)
+  assert.equal(recovered.compositeNode?.title, '合成海报')
+  assert.equal(recovered.compositeNode?.compositeError, undefined)
+})
+
 test('a new web prototype cannot be created before a user style decision', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'prototype-style-gate-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
@@ -79,6 +108,34 @@ test('a new web prototype cannot be created before a user style decision', async
   await assert.rejects(canvas.createHtml('session', { title: 'Prototype with slide index', slideIndex: 1 }), /invalid_canvas_slide_index/)
   const html = await canvas.createHtml('session', { title: 'Allowed after skip' })
   assert.equal(html.node.type, 'html')
+})
+
+test('duplicate copies mixed containers and gives HTML an independent artifact', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-duplicate-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Duplicate' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'prototype', styleDecision: 'selected' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const originalContent = '<!doctype html><h1>Original</h1>'
+  const page = await canvas.createHtml('session', { title: '首页', x: 10, y: 20, content: originalContent })
+  writeFileSync(join(workspace, 'image.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>')
+  const image = await canvas.createImage('session', { sourcePath: 'image.svg', title: '配图', x: 50, y: 60, width: 100, height: 100 })
+
+  const result = await canvas.duplicate('session', [page.node.id, image.node.id])
+  assert.equal(result.nodes.length, 2)
+  const copiedPage = result.nodes[0]!
+  const copiedImage = result.nodes[1]!
+  assert.equal(copiedPage.type, 'html')
+  assert.equal(copiedPage.title, '首页 副本')
+  assert.equal(copiedPage.x, page.node.x + 24)
+  assert.equal(copiedPage.type === 'html' ? copiedPage.entry : '', `artifacts/${copiedPage.id}/index.html`)
+  assert.equal(readFileSync(join(workspace, '.monkeyai/design/test-canvas/artifacts', copiedPage.id, 'index.html'), 'utf8'), originalContent)
+  assert.equal(copiedImage.type, 'image')
+  assert.equal(copiedImage.x, image.node.x + 24)
+
+  await canvas.updateHtml('session', copiedPage.id, '<!doctype html><h1>Copy</h1>')
+  assert.equal(readFileSync(join(page.artifactPath, 'index.html'), 'utf8'), originalContent)
 })
 
 test('web prototype pages are automatically laid out side by side', async t => {
@@ -209,13 +266,13 @@ test('image anchors fill empty containers and place occupied-container results b
   assert.equal(filled.node.id, blank.id)
   assert.equal(filled.node.empty, undefined)
   assert.equal(filled.document.nodes.length, 1)
-  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 800, height: 600 })
+  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 480, height: 480 })
 
   const adjacent = await canvas.createImage('session', { sourcePath: 'second.svg', replaceNodeId: filled.node.id, placeBeside: true, title: 'Second' })
   assert.notEqual(adjacent.node.id, filled.node.id)
   assert.equal(adjacent.document.nodes.length, 2)
   assert.ok(adjacent.document.nodes.some(node => node.id === filled.node.id), 'occupied source container must remain')
-  assert.deepEqual({ x: adjacent.node.x, y: adjacent.node.y, width: adjacent.node.width, height: adjacent.node.height }, { x: 842, y: 20, width: 800, height: 600 })
+  assert.deepEqual({ x: adjacent.node.x, y: adjacent.node.y, width: adjacent.node.width, height: adjacent.node.height }, { x: 522, y: 20, width: 480, height: 480 })
   assert.ok(adjacent.node.zIndex > filled.node.zIndex)
   assert.equal(adjacent.operation.type, 'node.create')
 
@@ -237,11 +294,12 @@ test('video anchors fill empty containers and retain prior generations as versio
 
   const blank = (await canvas.createBlankVideo('session', { x: 10, y: 20 })).node
   assert.equal(blank.empty, true)
+  assert.deepEqual([blank.width, blank.height], [640, 360])
   const filled = await canvas.createVideo('session', { sourcePath: 'first.mp4', replaceNodeId: blank.id, durationMs: 6000, parameters: { model: 'video-1', aspectRatio: '16:9', durationSeconds: 6 } })
   assert.equal(filled.node.id, blank.id)
   assert.equal(filled.node.empty, undefined)
   assert.equal(filled.node.versions?.length, 0, 'the active generation is not duplicated in version history')
-  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 800, height: 450 })
+  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 640, height: 360 })
   await assert.rejects(canvas.previewTarget('session', filled.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'canvas_preview_unsupported')
 
   const regenerated = await canvas.createVideo('session', { sourcePath: 'second.mp4', replaceNodeId: filled.node.id, durationMs: 8000, title: 'Second' })
@@ -251,7 +309,154 @@ test('video anchors fill empty containers and retain prior generations as versio
   assert.equal(regenerated.node.versions?.[0]?.source, filled.node.source)
   assert.equal(regenerated.node.versions?.[0]?.action, 'generated')
   assert.deepEqual(regenerated.node.parameters, { model: 'video-1', aspectRatio: '16:9', durationSeconds: 8 })
-  assert.deepEqual({ x: regenerated.node.x, y: regenerated.node.y, width: regenerated.node.width, height: regenerated.node.height }, { x: 10, y: 20, width: 800, height: 450 })
+  assert.deepEqual({ x: regenerated.node.x, y: regenerated.node.y, width: regenerated.node.width, height: regenerated.node.height }, { x: 10, y: 20, width: 640, height: 360 })
+})
+
+test('GIF imports preserve animated image bytes', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-gif-import-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'image' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'GIF' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const singleFrame = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64')
+  singleFrame.writeUInt16LE(1000, 6)
+  singleFrame.writeUInt16LE(1000, 8)
+  const frame = singleFrame.subarray(19, -1)
+  const gif = Buffer.concat([singleFrame.subarray(0, -1), ...Array.from({ length: 20 }, () => frame), Buffer.from([0x3b])])
+
+  const imported = await canvas.importImage('session', { name: 'animated.gif', dataUrl: `data:image/gif;base64,${gif.toString('base64')}`, x: 15, y: 25 })
+  assert.equal(imported.node.source.endsWith('.gif'), true)
+  assert.equal(imported.node.title, 'animated.gif')
+  assert.deepEqual([imported.node.x, imported.node.y, imported.node.width, imported.node.height], [15, 25, 1000, 1000])
+  assert.equal(readFileSync(join(workspace, '.monkeyai/design/test-canvas', imported.node.source)).equals(gif), true)
+})
+
+test('animated GIFs expand into a bounded adjacent timeline and preserve looping', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-gif-timeline-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'video' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'GIF timeline' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const width = 3, height = 2, pages = 250
+  const frames = Array.from({ length: pages }, (_, page) => {
+    const frame = Buffer.alloc(width * height * 4)
+    for (let pixel = 0; pixel < width * height; pixel++) frame.set(page % 2 ? [240, 30, 40, 255] : [20, 80, 230, 255], pixel * 4)
+    return frame
+  })
+  const gif = await sharp(Buffer.concat(frames), { raw: { width, height: height * pages, channels: 4, pageHeight: height } }).gif({ delay: Array(pages).fill(50), loop: 3 }).toBuffer()
+  const original = await canvas.importImage('session', { name: 'animation.gif', dataUrl: `data:image/gif;base64,${gif.toString('base64')}`, x: 10, y: 20 })
+
+  const info = await canvas.inspectGif('session', original.node.id)
+  assert.deepEqual({ frameCount: info.frameCount, durationMs: info.durationMs, loopCount: info.loopCount }, { frameCount: pages, durationMs: pages * 50, loopCount: 3 })
+  const expanded = await canvas.expandGifTimeline('session', { nodeId: original.node.id, startMs: 1_000 })
+  assert.equal(expanded.sampled, true)
+  assert.equal(expanded.durationMs, 10_000)
+  assert.ok(expanded.frameCount <= 120)
+  assert.equal(expanded.node.loopCount, 3)
+  assert.equal(expanded.node.x, original.node.x + original.node.width + 40)
+  assert.equal(expanded.document.nodes.some(node => node.id === original.node.id), true, '原 GIF 应保留')
+  assert.ok(expanded.node.clips?.every(clip => clip.source.endsWith('.png')))
+
+  const exported = await canvas.exportVideoGif('session', expanded.node.id)
+  const metadata = await sharp(join(workspace, '.monkeyai/design/test-canvas', exported.source), { animated: true }).metadata()
+  assert.equal(metadata.loop, 3)
+  assert.ok((metadata.pages ?? 0) <= 120)
+})
+
+test('local MP4 imports become sized video nodes and reject spoofed media', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-video-import-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'video' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Videos' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.from('video')])
+
+  const imported = await canvas.importVideo('session', { name: 'clip.mp4', dataUrl: `data:video/mp4;base64,${mp4.toString('base64')}`, x: 12, y: 24, width: 1920, height: 1080, durationMs: 6500 })
+  assert.equal(imported.node.type, 'video')
+  assert.equal(imported.node.title, 'clip.mp4')
+  assert.equal(imported.node.empty, undefined)
+  assert.equal(imported.node.durationMs, 6500)
+  assert.deepEqual({ x: imported.node.x, y: imported.node.y, width: imported.node.width, height: imported.node.height }, { x: 12, y: 24, width: 800, height: 450 })
+  assert.equal(imported.node.source?.endsWith('.mp4'), true)
+  assert.equal(readFileSync(join(workspace, '.monkeyai/design/test-canvas', imported.node.source!)).equals(mp4), true)
+
+  await assert.rejects(canvas.importVideo('session', { name: 'fake.mp4', dataUrl: `data:video/mp4;base64,${Buffer.from('not a video').toString('base64')}`, x: 0, y: 0, width: 640, height: 360, durationMs: 1000 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'invalid_canvas_video_import')
+})
+
+test('images append to a video timeline and export as animated GIF', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-video-timeline-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'video' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Timeline' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const blank = (await canvas.createBlankVideo('session', { x: 10, y: 20, width: 320, height: 180 })).node
+  const red = await sharp({ create: { width: 80, height: 80, channels: 4, background: '#ff0000' } }).png().toBuffer()
+  const blue = await sharp({ create: { width: 80, height: 80, channels: 4, background: '#0000ff' } }).png().toBuffer()
+
+  const first = await canvas.appendVideoImage('session', { nodeId: blank.id, name: 'red.png', dataUrl: `data:image/png;base64,${red.toString('base64')}` })
+  const second = await canvas.appendVideoImage('session', { nodeId: blank.id, name: 'blue.png', dataUrl: `data:image/png;base64,${blue.toString('base64')}`, durationMs: 3_000 })
+  assert.deepEqual(second.node.clips?.map(clip => [clip.title, clip.startMs, clip.durationMs]), [['red.png', 0, 2_000], ['blue.png', 2_000, 3_000]])
+  assert.equal(first.node.empty, undefined)
+  assert.equal(second.node.durationMs, 5_000)
+
+  const exported = await canvas.exportVideoGif('session', blank.id)
+  assert.match(exported.source, /^assets\/images\/.+\.gif$/)
+  const metadata = await sharp(join(workspace, '.monkeyai/design/test-canvas', exported.source), { animated: true }).metadata()
+  assert.equal(metadata.pages, 2)
+  assert.deepEqual(metadata.delay, [2_000, 3_000])
+})
+
+test('local WAV imports become playable audio nodes and reject spoofed media', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-audio-import-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'audio' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Audio' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt ')])
+
+  const imported = await canvas.importAudio('session', { name: 'voice.wav', dataUrl: `data:audio/wav;base64,${wav.toString('base64')}`, x: 40, y: 80, durationMs: 4200 })
+  assert.equal(imported.node.type, 'audio')
+  assert.equal(imported.node.title, 'voice.wav')
+  assert.equal(imported.node.durationMs, 4200)
+  assert.deepEqual({ x: imported.node.x, y: imported.node.y, width: imported.node.width, height: imported.node.height }, { x: 40, y: 80, width: 480, height: 112 })
+  assert.equal(imported.node.source.endsWith('.wav'), true)
+  assert.equal(readFileSync(join(workspace, '.monkeyai/design/test-canvas', imported.node.source)).equals(wav), true)
+
+  await assert.rejects(canvas.importAudio('session', { name: 'fake.wav', dataUrl: `data:audio/wav;base64,${Buffer.from('not audio').toString('base64')}`, x: 0, y: 0, durationMs: 1000 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'invalid_canvas_audio_import')
+})
+
+test('media projects create typed tracks and append compatible media sequentially', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-media-project-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'video' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Media project' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const project = (await canvas.createMediaProject('session', { projectKind: 'video', x: 12, y: 24 })).node
+  const text = (await canvas.createText('session', { x: 700, y: 24 })).node
+  const mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.from('video')])
+  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt ')])
+
+  const video = await canvas.appendMediaProject('session', { nodeId: project.id, kind: 'video', name: 'opening.mp4', dataUrl: `data:video/mp4;base64,${mp4.toString('base64')}`, durationMs: 3_000 })
+  const audio = await canvas.appendMediaProject('session', { nodeId: project.id, kind: 'audio', name: 'music.wav', dataUrl: `data:audio/wav;base64,${wav.toString('base64')}`, durationMs: 5_000 })
+  const second = await canvas.appendMediaProject('session', { nodeId: project.id, kind: 'video', name: 'ending.mp4', dataUrl: `data:video/mp4;base64,${mp4.toString('base64')}`, durationMs: 2_000 })
+
+  assert.deepEqual(project.tracks.map(track => track.kind), ['video', 'audio', 'subtitle'])
+  assert.equal(text.type, 'text')
+  assert.equal(text.content, '双击编辑文本')
+  assert.equal(video.clip.startMs, 0)
+  assert.equal(audio.clip.startMs, 0)
+  assert.equal(second.clip.startMs, 3_000)
+  assert.equal(second.node.durationMs, 5_000)
+  assert.deepEqual(second.node.tracks.find(track => track.kind === 'video')?.clips.map(clip => clip.kind), ['video', 'video'])
+
+  const audioProject = (await canvas.createMediaProject('session', { projectKind: 'audio', x: 0, y: 0 })).node
+  await assert.rejects(canvas.appendMediaProject('session', { nodeId: audioProject.id, kind: 'video', name: 'clip.mp4', dataUrl: `data:video/mp4;base64,${mp4.toString('base64')}`, durationMs: 1_000 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'invalid_canvas_media_project_target')
 })
 
 test('layer groups fill empty anchors and sit beside occupied anchors', async t => {

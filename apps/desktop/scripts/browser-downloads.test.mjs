@@ -34,7 +34,7 @@ const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/s
 function fixture({ locale = 'zh-CN', pathApi, downloads }) {
   class WebContentsView {
     constructor() {
-      this.webContents = { isDestroyed: () => false, setWindowOpenHandler() {}, on() {}, loadURL: async () => {}, close() {}, capturePage: async () => ({ isEmpty: () => true }) }
+      this.webContents = { isDestroyed: () => false, isFocused: () => false, setWindowOpenHandler() {}, on() {}, loadURL: async () => {}, close() {}, capturePage: async () => ({ isEmpty: () => true }) }
     }
     setVisible() {}
     setBounds() {}
@@ -61,7 +61,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
     reveal: (path) => revealed.push(path),
     locale: () => locale,
   })
-  const owner = { id: 1, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send() {}, focus() {} }, getContentSize: () => [1200, 800] }
+  const owner = { id: 1, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, isFocused: () => true, on() {}, webContents: { getZoomFactor: () => 1, send() {}, focus() {}, isFocused: () => true }, getContentSize: () => [1200, 800] }
   const download = (partition, filename) => {
     const item = new EventEmitter()
     item.savePath = null

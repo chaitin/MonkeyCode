@@ -48,7 +48,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
     return () => releaseEmbeddedBrowser(leaseId)
   }, [leaseId, sessionId])
   const show = (next: DesignSurface, nodeId?: string) => {
-    if (nodeId) setPreviewNodeId(nodeId)
+    if (next === 'browser') setPreviewNodeId(nodeId)
     if (next === 'browser') claimEmbeddedBrowser(leaseId)
     else releaseEmbeddedBrowser(leaseId)
     setSurface(next)
@@ -91,7 +91,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
       </div>
       <div className="design-surface-pane" hidden={surface !== 'canvas'}>{canvas}</div>
       <div className={`design-surface-pane ${showsCanvas ? 'is-preview' : 'is-browser'}`} hidden={surface !== 'browser'}>
-        {surface === 'browser' && researchHold ? <BrowserPane scope={scope} active navigation={null} variant="design" onShowCanvas={() => show('canvas')} /> : showsCanvas && preview ? <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId ?? preview.focusedNodeId} active={surface === 'browser'} navigation={navigation} onShowCanvas={() => show('canvas')} /> : <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} variant="design" onShowCanvas={() => show('canvas')} />}
+        {surface === 'browser' && researchHold ? <BrowserPane scope={scope} active navigation={null} variant="design" onShowCanvas={() => show('canvas')} /> : showsCanvas && preview ? <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId} active={surface === 'browser'} navigation={navigation} onShowCanvas={() => show('canvas')} /> : <BrowserPane scope={scope} active={surface === 'browser'} navigation={navigation} variant="design" onShowCanvas={() => show('canvas')} />}
       </div>
       {chatCollapsed && <button type="button" className="design-chat-reveal" aria-expanded={false} aria-controls="design-session-chat" title="展开对话" aria-label="展开对话" onClick={onExpandChat}>
         <ChatIcon />

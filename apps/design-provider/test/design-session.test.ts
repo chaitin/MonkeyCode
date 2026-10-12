@@ -190,7 +190,8 @@ test('slide deck style decision is recorded and bound into the task file', async
   assert.match(task, /`edit-existing-deck` routes do not require.*style selection card.*never call `design_await_style_choice`.*inherit the source PPTX visual style/s)
   assert.match(task, /binding local visual constraint/)
   assert.match(task, /call `design_await_style_choice` and wait for it to return in the same turn/)
-  assert.match(task, /call `mcp__monkeyai_browser__browser_builtin_open` for each source/)
+  assert.match(task, /browser_research` with `visible=true`.*search process is shown/s)
+  assert.match(task, /call `mcp__monkeyai_browser__browser_builtin_open` with `visible=true` for each source.*see the sources being read/s)
   const context = JSON.parse(readFileSync(join(f.workspace, selected.localDesignPath, 'design-context.json'), 'utf8'))
   assert.equal(context.styleDecision, 'selected')
   assert.equal(context.styleRef.id, 'deck-bento')
@@ -355,6 +356,10 @@ test('design session initializes its local workspace and its canvas and media to
   assert.match(f.renders[2]!.path, /assets\/images\//)
   assert.match(f.renders[2]!.html, /<img src="data:image\/png;base64,/)
   assert.equal(typeof imageCaptured.result?.preview_path, 'string')
+
+  const refreshedComposite = await f.agentTool<{ composite_node?: ImageCanvasNode; document?: { nodes?: ImageCanvasNode[] } }>(id, 'monkeyai-canvas', 'canvas_capture_preview', { node_id: poster.result!.node!.id, include_node_ids: [posterBackground.result!.node!.id], layout_mode: 'align' })
+  assert.equal(refreshedComposite.result?.composite_node?.id, composite.result?.composite_node?.id)
+  assert.equal(refreshedComposite.result?.document?.nodes?.filter(node => node.title === '合成海报').length, 1)
 })
 
 test('engine tool calls need the session header the runtime put in the session configuration', async t => {
@@ -596,15 +601,29 @@ test('dropped images persist at their drop coordinates and reject fake image byt
   assert.equal(after.document.nodes.length, 1)
 })
 
+test('dropped audio persists as an audio canvas node', async (t) => {
+  const f = await startDesign(t)
+  const client = f.client('audio-drop-ui')
+  await client.init()
+  const sessionId = await client.newSession(design())
+  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt ')])
+  const result = await f.ui<CanvasMediaResponse>('canvas_import_audio', { sessionId, name: 'voice.wav', dataUrl: `data:audio/wav;base64,${wav.toString('base64')}`, x: 30, y: 60, durationMs: 4200 })
+  const node = result.document.nodes[0]
+  assert.equal(node?.type, 'audio')
+  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [30, 60, 480, 112])
+  assert.equal(node?.type === 'audio' ? node.durationMs : undefined, 4200)
+  assert.ok(node?.type === 'audio' && existsSync(join(f.workspace, '.monkeyai/design', result.document.id, node.source)))
+})
+
 test('users can create a transparent image container without uploading a file', async (t) => {
   const f = await startDesign(t)
   const client = f.client('image-container-ui')
   await client.init()
   const sessionId = await client.newSession(design())
-  const result = await f.ui<CanvasMediaResponse>('canvas_create_image', { sessionId, x: -80, y: 240 })
+  const result = await f.ui<CanvasMediaResponse>('canvas_create_image', { sessionId, x: -80, y: 240, width: 480, height: 360 })
   const node = result.document.nodes.find(item => item.id === result.nodeIds[0])
   assert.equal(node?.type, 'image')
-  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 800, 600])
+  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 480, 360])
   assert.equal(node?.title, '图片容器')
   const source = node?.type === 'image' ? join(f.workspace, '.monkeyai/design', result.document.id, node.source) : ''
   const { data, info } = await sharp(source).raw().toBuffer({ resolveWithObject: true })
@@ -615,7 +634,7 @@ test('users can create a transparent image container without uploading a file', 
   await sharp({ create: { width: 320, height: 180, channels: 4, background: '#336699ff' } }).png().toFile(join(f.workspace, replacementPath))
   const replaced = await f.agentTool<{ node?: ImageCanvasNode; document?: { nodes: ImageCanvasNode[] } }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: replacementPath, anchor_node_id: node!.id, title: '猫咪' })
   assert.equal(replaced.result?.node?.id, node?.id)
-  assert.deepEqual(replaced.result?.node && [replaced.result.node.x, replaced.result.node.y, replaced.result.node.width, replaced.result.node.height], [-80, 240, 800, 600])
+  assert.deepEqual(replaced.result?.node && [replaced.result.node.x, replaced.result.node.y, replaced.result.node.width, replaced.result.node.height], [-80, 240, 480, 360])
   assert.equal(replaced.result?.document?.nodes.length, 1)
 
   const free = await f.agentTool<{ node?: ImageCanvasNode }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: replacementPath, title: '自由图片' })
@@ -627,10 +646,10 @@ test('users can create an editable HTML container at a canvas position', async (
   const client = f.client('html-container-ui')
   await client.init()
   const sessionId = await client.newSession(design())
-  const result = await f.ui<CanvasMediaResponse>('canvas_create_html', { sessionId, x: -80, y: 240 })
+  const result = await f.ui<CanvasMediaResponse>('canvas_create_html', { sessionId, x: -80, y: 240, width: 720, height: 450 })
   const node = result.document.nodes.find(item => item.id === result.nodeIds[0])
   assert.equal(node?.type, 'html')
-  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 1440, 900])
+  assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 720, 450])
   assert.equal(node?.title, 'HTML 容器')
   assert.equal(node?.type === 'html' ? node.empty : undefined, true)
   assert.equal(node?.type === 'html' ? node.draft : undefined, undefined)

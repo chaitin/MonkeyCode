@@ -28,12 +28,18 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
     '@monkeyai/host-bridge': { browserUrl: (input: string) => input === 'about:blank' || /^https?:\/\//.test(input) ? input : `https://${input}` },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
-    './DesignBrowserChrome': { DesignBrowserChrome: ({ url, addressRef, tabs, activeTabId, onUrl, onNewTab, onAction }: { url: string; addressRef: React.Ref<HTMLInputElement>; tabs: { id: string; title: string }[]; activeTabId: string; onUrl(value: string): void; onNewTab(): void; onAction(action: 'reload'): void }) => React.createElement(React.Fragment, null,
-      React.createElement('span', { 'data-testid': 'tab-title' }, tabs.find(tab => tab.id === activeTabId)?.title),
-      React.createElement('button', { type: 'button', 'data-testid': 'new-tab', onClick: onNewTab }),
-      React.createElement('button', { type: 'button', 'data-testid': 'reload', onClick: () => onAction('reload') }),
-      React.createElement('input', { ref: addressRef, 'data-testid': 'address', value: url, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onUrl(event.target.value) }),
-    ) },
+    './DesignBrowserChrome': {
+      DesignBrowserChrome: ({ url, addressRef, tabs, activeTabId, onUrl, onNewTab, onAction }: { url: string; addressRef: React.Ref<HTMLInputElement>; tabs: { id: string; title: string }[]; activeTabId: string; onUrl(value: string): void; onNewTab(): void; onAction(action: 'reload'): void }) => React.createElement(React.Fragment, null,
+        React.createElement('span', { 'data-testid': 'tab-title' }, tabs.find(tab => tab.id === activeTabId)?.title),
+        React.createElement('button', { type: 'button', 'data-testid': 'new-tab', onClick: onNewTab }),
+        React.createElement('button', { type: 'button', 'data-testid': 'reload', onClick: () => onAction('reload') }),
+        React.createElement('input', { ref: addressRef, 'data-testid': 'address', value: url, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onUrl(event.target.value) }),
+      ),
+      BrowserTabs: ({ tabs, onNewTab }: { tabs: unknown[]; onNewTab(): void }) => React.createElement(React.Fragment, null,
+        React.createElement('span', { 'data-testid': 'workspace-tab-count' }, String(tabs.length)),
+        React.createElement('button', { type: 'button', 'data-testid': 'workspace-new-tab', onClick: onNewTab }),
+      ),
+    },
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
   })
   const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
@@ -73,6 +79,24 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's2' }, active: true, variant: 'design', navigation: null })))
   assert.equal(container.querySelector<HTMLInputElement>('[data-testid="address"]')!.value, '', 'a new conversation must not inherit the previous browser address')
   assert.equal(container.querySelector<HTMLElement>('[data-testid="tab-title"]')!.textContent, '', 'a new conversation starts with its own main tab')
+  assert.match(container.textContent ?? '', /广告位招租/, 'a blank design browser shows the shared advertising placeholders')
+  assert.equal(container.querySelectorAll('.design-browser-ad-slot').length, 8)
+  const startSearch = container.querySelector<HTMLInputElement>('.design-browser-start-search input')!
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(startSearch, '品牌设计')
+    startSearch.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await React.act(async () => startSearch.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.baidu.com/s?wd=%E5%93%81%E7%89%8C%E8%AE%BE%E8%AE%A1' })
+
+  await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's3' }, active: true, navigation: null })))
+  assert.match(container.textContent ?? '', /广告位招租/, 'a blank workspace browser uses the shared advertising placeholders')
+  assert.equal(container.querySelectorAll('.design-browser-ad-slot').length, 8)
+  assert.equal(container.querySelector<HTMLElement>('[data-testid="workspace-tab-count"]')!.textContent, '1')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="workspace-new-tab"]')!.click())
+  assert.equal(container.querySelector<HTMLElement>('[data-testid="workspace-tab-count"]')!.textContent, '2')
+  assert.match(navigations.at(-1)!.tabId!, /^tab-/)
+  assert.equal(navigations.at(-1)!.url, 'about:blank')
 })
 
 test('workspace browser offers Chrome cookie import', async t => {
@@ -102,6 +126,7 @@ test('workspace browser offers Chrome cookie import', async t => {
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
     './DesignBrowserChrome': {
       DesignBrowserChrome: () => null,
+      BrowserTabs: () => null,
       BrowserLoginOffer: ({ canImport, onImport }: { canImport: boolean; onImport(): void }) => React.createElement('button', { type: 'button', disabled: !canImport, 'data-testid': 'cookie-import', onClick: onImport }, '导入'),
     },
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
@@ -122,5 +147,5 @@ test('workspace browser offers Chrome cookie import', async t => {
   assert.ok(button, 'workspace browser should show the Chrome import offer')
   assert.equal(button.disabled, false)
   await React.act(async () => button.click())
-  assert.deepEqual(imports, [{ accountId: 'a', sessionId: 's', url: 'https://example.test' }])
+  assert.deepEqual(imports, [{ accountId: 'a', sessionId: 's', tabId: 'main', url: 'https://example.test' }])
 })

@@ -61,6 +61,7 @@ test('the composer status line prefers background tasks, then the plan, then too
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot) },
     '@/features/sessions/TaskProgress': { TaskProgress: () => createElement('span', null, 'PLAN') },
     '@/features/sessions/ToolProgressSummary': { ToolProgressSummary: ({ progress }: { progress: { summary: string } }) => createElement('span', null, 'PROGRESS:' + progress.summary) },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
   }
   for (const [path, component] of [
     ['widgets/session-controls/SessionControls', 'SessionControls'], ['widgets/capabilities/ConversationCapabilities', 'ConversationCapabilities'],

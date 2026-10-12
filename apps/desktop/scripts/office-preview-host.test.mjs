@@ -59,15 +59,21 @@ function fixture() {
       this.bounds = null
       this.destroyed = false
       this.listeners = {}
+      this.focused = 0
       views.push(this)
       const view = this
       this.emulated = []
       this.webContents = {
         isDestroyed: () => view.destroyed,
+        isFocused: () => view.activeFocus === true,
         setWindowOpenHandler: handler => { view.windowOpen = handler },
         on: (name, listener) => { view.listeners[name] = listener },
         loadURL: async () => {},
-        focus() {},
+        focus: () => {
+          view.focused++
+          view.activeFocus = true
+          if (view.owner) view.owner.webContents.focused = false
+        },
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
         debugger: {
@@ -111,8 +117,27 @@ function fixture() {
     'node:https': http.client,
   })
   const owner = () => {
-    const added = [], removed = []
-    return { id: 1, added, removed, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 }, getContentSize: () => [1200, 800] }
+    const added = [], removed = [], listeners = {}
+    const webContents = {
+      focused: true,
+      getZoomFactor: () => 1,
+      isFocused() { return this.focused },
+      focus() { if (window.focused) this.focused = true; window.focusCalls++ },
+    }
+    const window = {
+      id: 1, added, removed, focused: true, focusCalls: 0, webContents,
+      contentView: { addChildView(view) { added.push(view); view.owner = window }, removeChildView: view => removed.push(view) },
+      isDestroyed: () => false,
+      isFocused() { return this.focused },
+      on(name, listener) { (listeners[name] ??= []).push(listener) },
+      setFocused(value) {
+        this.focused = value
+        this.webContents.focused = value
+        for (const listener of listeners[value ? 'focus' : 'blur'] ?? []) listener()
+      },
+      getContentSize: () => [1200, 800],
+    }
+    return window
   }
   const srcFile = () => { const path = join(dir, 'cached.bin'); writeFileSync(path, 'cached-bytes'); return path }
   return { module, views, owner, runtimeCalls, stat, link, endpoint, http, cache, dir, srcFile, partitions }
@@ -215,14 +240,28 @@ test('revoke aborts the in-flight upload instead of leaving an orphaned POST', a
   assert.equal(f.http.deletes.length, 1, 'the session is still released')
 })
 
-test('the preview view gets the current color scheme pushed via CDP', async () => {
+test('the preview view gets the current color scheme without taking keyboard focus when shown', async () => {
   const f = fixture()
   f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  const owner = f.owner()
   const host = new f.module.OfficePreviewHost()
-  await host.create(f.owner(), scope, '/a.docx')
+  const { url } = await host.create(owner, scope, '/a.docx')
+  host.show(owner, url, { x: 0, y: 0, width: 400, height: 300 })
+  assert.equal(f.views[0].focused, 0, 'showing a preview must not take keyboard focus')
   const call = f.views[0].emulated.find(entry => entry.method === 'Emulation.setEmulatedMedia')
   assert.ok(call, 'Emulation.setEmulatedMedia was sent on create')
   assert.deepEqual(call.params.features, [{ name: 'prefers-color-scheme', value: 'light' }])
+})
+
+test('a visible Office preview keeps rendering without activating MonkeyAI', async () => {
+  const f = fixture()
+  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  const owner = f.owner(), host = new f.module.OfficePreviewHost()
+  const { url } = await host.create(owner, scope, '/a.docx')
+  owner.setFocused(false)
+  host.show(owner, url, { x: 0, y: 0, width: 400, height: 300 })
+  assert.equal(f.views[0].visible, true)
+  assert.equal(owner.focusCalls, 0)
 })
 
 test('a window keeps at most the per-owner limit and evicts the oldest hidden view', async () => {

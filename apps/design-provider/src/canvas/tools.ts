@@ -8,7 +8,7 @@ import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTempla
 // 引擎用的画布工具（MCP 服务 monkeyai-canvas）。会话由请求头 X-MonkeyAI-Session-ID 给出；改动经 changed 推给界面。
 
 type Changed = (sessionId: string, operation: CanvasOperation, document: CanvasDocument) => void
-type Capture = (sessionId: string, nodeId: string, includeNodeIds?: string[], compositeMode?: CanvasCompositeMode) => Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath: string; outputPath?: string; compositeNode?: ImageCanvasNode }>
+type Capture = (sessionId: string, nodeId: string, includeNodeIds?: string[], compositeMode?: CanvasCompositeMode) => Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath?: string; outputPath?: string; compositeNode?: ImageCanvasNode; failureReason?: string }>
 type JuryChanged = (sessionId: string, result: Record<string, unknown>) => void
 
 /** 画布服务以 ACP invalidParams 抛出的错误把原因码放在 data.reason，工具结果里给原因码而不是信封 */
@@ -255,6 +255,7 @@ export class CanvasTools {
       if (args.layout_mode !== undefined && args.layout_mode !== 'current' && args.layout_mode !== 'align') throw new Error('invalid_canvas_composite_mode')
       const result = await this.capture(sessionId, args.node_id, args.include_node_ids as string[] | undefined, args.layout_mode as CanvasCompositeMode | undefined)
       this.changed(sessionId, result.operation, result.document)
+      if (result.failureReason) throw new Error(result.failureReason)
       return { node_id: args.node_id, preview_path: result.previewPath, ...(result.outputPath ? { output_path: result.outputPath } : {}), ...(result.compositeNode ? { composite_node: result.compositeNode } : {}), document: result.document }
     }
     if (name === 'design_jury_submit') {

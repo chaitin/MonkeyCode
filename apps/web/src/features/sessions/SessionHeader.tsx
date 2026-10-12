@@ -3,7 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components
 import { PageHeader } from '@/shared/layout/PageHeader'
 import type { SessionView } from './store'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { SidebarRightIcon } from '@hugeicons/core-free-icons'
+import { Globe02Icon, SidebarRightIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { sessionDisplayStatus } from './session-status'
 import { SessionStatusBadge } from './SessionStatus'
@@ -13,14 +13,15 @@ interface SessionHeaderProps {
   session: Pick<SessionView, 'id' | 'title' | 'cwd' | 'isDefaultWorkspace' | 'status' | 'ask' | 'question' | 'files' | 'tasks'>
   projectName?: string
   awaitingInput?: boolean
-  /** 右栏工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
+  /** 右栏浏览器、工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
+  browser?: { visible: boolean; show(): void }
   workspace?: { visible: boolean; show(): void }
   designChat?: { visible: boolean; toggle(): void }
   /** 设计对话栏不放收起聊天列表的入口，避免和收起对话框混在一起 */
   sidebarTrigger?: boolean
 }
 
-export function SessionHeader({ session, projectName, awaitingInput = false, workspace, designChat, sidebarTrigger = true }: SessionHeaderProps) {
+export function SessionHeader({ session, projectName, awaitingInput = false, browser, workspace, designChat, sidebarTrigger = true }: SessionHeaderProps) {
   const { t } = useTranslation()
   const folderName = session.isDefaultWorkspace ? '' : session.cwd.split(/[\\/]/).filter(Boolean).pop() || session.cwd
   const title = session.title || folderName || t('nav.newSession')
@@ -40,6 +41,9 @@ export function SessionHeader({ session, projectName, awaitingInput = false, wor
     <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined} sidebarTrigger={sidebarTrigger}
       right={<>
         <SubagentMenu sessionId={session.id} tasks={session.tasks} />
+        {!designChat && browser && !browser.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => browser.show()} aria-label={t('workspace.browser.open')} title={t('workspace.browser.open')}>
+          <HugeiconsIcon icon={Globe02Icon} size={14} />{t('workspace.tabs.browser')}
+        </Button>}
         {designChat ? designChat.visible && <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => designChat.toggle()} aria-label="收起对话" title="收起对话">
           <HugeiconsIcon icon={SidebarRightIcon} size={14} />
         </Button> : workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>

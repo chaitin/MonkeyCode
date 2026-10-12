@@ -22,6 +22,7 @@ interface Page {
   view: WebContentsView
   state: BrowserState
   visible: boolean
+  nativeVisible: boolean
   pageTurnUrl?: string
 }
 
@@ -81,6 +82,18 @@ export class BrowserHost {
     return `${owner.id}:${scope.accountId}:${scope.sessionId}:${browserTabId(scope)}`
   }
 
+  private setPageVisible(page: Page, visible: boolean): void {
+    // 页面状态事件会密集触发；重复 setVisible(true) 会让原生视图反复争夺窗口内部焦点。
+    if (visible === page.nativeVisible) return
+    const ownerFocused = page.owner.isFocused()
+    const hostFocused = ownerFocused && page.owner.webContents.isFocused()
+    const browserFocused = page.view.webContents.isFocused()
+    page.view.setVisible(visible)
+    page.nativeVisible = visible
+    // 首次展示可能扰动窗口内部焦点；收起已聚焦页面时也要把输入交回主界面。
+    if (ownerFocused && (hostFocused || !visible && browserFocused)) page.owner.webContents.focus()
+  }
+
   /** 内嵌浏览器里的下载不弹保存对话框：直接存到下载目录，完成后系统通知，点击定位文件；每个分区只挂一次 */
   private installDownloads(isolated: Session, partition: string): void {
     if (this.downloadSessions.has(partition)) return
@@ -113,7 +126,7 @@ export class BrowserHost {
     isolated.setPermissionCheckHandler(() => false)
     this.installDownloads(isolated, partition)
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    const page: Page = { scope, tabId, owner, view, visible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, view, visible: false, nativeVisible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     owner.contentView.addChildView(view)
     view.setVisible(false)
@@ -127,7 +140,7 @@ export class BrowserHost {
         canGoBack: contents.navigationHistory.canGoBack(),
         canGoForward: contents.navigationHistory.canGoForward(),
       })
-      view.setVisible(page.visible && page.state.url !== 'about:blank' && !page.state.error)
+      this.setPageVisible(page, page.visible && page.state.url !== 'about:blank' && !page.state.error)
       owner.webContents.send('workspace:browser:state', { ...page.state })
     }
     contents.on('did-start-loading', () => {
@@ -199,7 +212,7 @@ export class BrowserHost {
     for (const other of this.pages.values())
       if (other.owner === owner && other !== page) {
         other.visible = false
-        other.view.setVisible(false)
+        this.setPageVisible(other, false)
       }
     const zoom = owner.webContents.getZoomFactor()
     const [width, height] = owner.getContentSize()
@@ -214,8 +227,8 @@ export class BrowserHost {
     page.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     page.visible = bounds.width > 0 && bounds.height > 0
     const visible = page.visible && page.state.url !== 'about:blank' && !page.state.error
-    page.view.setVisible(visible)
-    // 不要在这里抢焦点。视图一旦聚焦，点工具栏的第一次点击会被系统吃掉，加号就会像失效。
+    this.setPageVisible(page, visible)
+    // 不要把焦点交给原生视图。否则浏览器执行时会打断主界面的输入与画布操作。
     return { ...page.state }
   }
 
@@ -223,7 +236,7 @@ export class BrowserHost {
     const page = this.pages.get(this.key(owner, scope))
     if (!page) return
     page.visible = false
-    page.view.setVisible(false)
+    this.setPageVisible(page, false)
   }
 
   /** 窗口主页面重新加载后，新页面不知道哪些浏览器视图正显示着：全部藏起来，页面本身保留，重新打开工作区时继续用。 */
@@ -231,7 +244,7 @@ export class BrowserHost {
     for (const page of this.pages.values()) {
       if (page.owner.id !== ownerId) continue
       page.visible = false
-      page.view.setVisible(false)
+      this.setPageVisible(page, false)
     }
   }
 
@@ -262,7 +275,7 @@ export class BrowserHost {
     page.state.url = url
     page.state.error = undefined
     page.state.loading = true
-    page.view.setVisible(page.visible && url !== 'about:blank')
+    this.setPageVisible(page, page.visible && url !== 'about:blank')
     void page.view.webContents.loadURL(url).catch(() => {}) // did-fail-load 提供页面级错误
     return { ...page.state }
   }

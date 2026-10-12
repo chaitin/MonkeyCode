@@ -169,6 +169,12 @@ func TestConfigSyncAcceptsVideoModel(t *testing.T) {
 	if model == nil || model.ID != "video-1" || model.Protocol != "video_generation" || len(model.VideoConfig) == 0 {
 		t.Fatalf("video model=%+v", model)
 	}
+	if selected := syncer.VideoModelByID("video-1"); selected == nil || selected.ID != "video-1" {
+		t.Fatalf("selected video model=%+v", selected)
+	}
+	if syncer.VideoModelByID("missing") != nil {
+		t.Fatal("unknown video model must not fall back to default")
+	}
 	if syncer.ImageModel() != nil || model.IsChat() {
 		t.Fatal("video model leaked into image or chat selection")
 	}

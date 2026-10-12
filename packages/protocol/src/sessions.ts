@@ -19,7 +19,7 @@ export type SessionStatus = 'created' | 'running' | 'idle' | 'interrupted' | 'er
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
 /** 发送消息时固定下来的画布节点引用；标题是快照，不随画布后续修改而变化。 */
-export interface CanvasNodeReference { id: string; title: string; nodeType: 'image' | 'html' | 'video' }
+export interface CanvasNodeReference { id: string; title: string; nodeType: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project' }
 
 /** 已复制到会话工作区的附件；path 是工作区内的相对路径。 */
 export interface QueuedAttachment { name: string; path: string; isImage: boolean; canvasNodeId?: string }
