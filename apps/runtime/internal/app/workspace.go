@@ -1,3 +1,7 @@
+// [INPUT]: 依赖工作区路径校验、文件服务和 JSON-RPC 请求上下文。
+// [OUTPUT]: 提供工作区浏览、文件读取、Git 查询和受限文件链接路由。
+// [POS]: runtime 的工作区接口边界；会话确定目录，HTTP 文件服务提供签名访问地址。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (

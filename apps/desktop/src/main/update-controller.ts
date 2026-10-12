@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取。
+ * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数。
+ * [POS]: 桌面更新状态与提醒策略；偏好由宿主持久化，runtime 不参与更新决策。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { AppUpdater, UpdaterEvents } from 'electron-updater'
 import type { ReleaseNote, UpdateStatus } from '@monkeyai/host-bridge'
 import { valid, gt, lte, rcompare } from 'semver'

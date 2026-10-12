@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖源文件路径、大小与修改时间指纹，以及临时文件删除能力。
+ * [OUTPUT]: 提供 Office 源字节缓存的读取、写入和过期回收。
+ * [POS]: 桌面预览的短期下载缓存；替换文件延迟删除，转换结果由预览服务负责。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { rmSync } from 'node:fs'
 
 // office 源字节缓存（design §8）：键是工作区 path，值是临时文件与它对应的指纹（size:mtimeMs）。

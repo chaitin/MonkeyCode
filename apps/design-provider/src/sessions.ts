@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖能力会话生命周期消息与 runtime 的会话查询接口。
+ * [OUTPUT]: 提供 DesignSessions、设计上下文类型及一次性会话归属映射。
+ * [POS]: 设计能力的会话引用缓存；缺失上下文时向 runtime 查询，持久会话归 runtime 保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { RequestError } from '@agentclientprotocol/sdk'
 import type { CapabilitySessionRequest, DesignResourceRef, DesignTaskSelection } from '@monkeyai/protocol'
 

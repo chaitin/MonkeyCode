@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 node-pty、宿主工作区作用域与终端事件协议。
+ * [OUTPUT]: 提供 TerminalHost，维护交互终端的进程、输出缓冲与事件流量。
+ * [POS]: 桌面原生终端宿主；终端按窗口、账号和会话隔离，不由 Go runtime 持有。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { IPty, IPtyForkOptions } from 'node-pty'

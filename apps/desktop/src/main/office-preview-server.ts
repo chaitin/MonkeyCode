@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖预览二进制定位、Electron 生命周期与共享重启策略。
+ * [OUTPUT]: 提供 Office 预览服务的按需启动、端点发现与停止函数。
+ * [POS]: 桌面本机预览服务监督者；经 ready 握手取得端口，失败时退避并回收进程。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'

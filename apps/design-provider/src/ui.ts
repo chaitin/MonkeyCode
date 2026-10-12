@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布、媒体、设计会话与 runtime 请求接口。
+ * [OUTPUT]: 提供 UI_TOOLS 清单和 uiTools 调用适配器。
+ * [POS]: 设计界面的 MCP 工具入口；经 runtime 转发请求，由设计能力执行画布和媒体操作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { pathToFileURL } from 'node:url'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { structuredResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'

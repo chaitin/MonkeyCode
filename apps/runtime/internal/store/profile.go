@@ -1,3 +1,7 @@
+// [INPUT]: 依赖 profile 路径、目录可用性检查与 store 的 JSON 文件读写。
+// [OUTPUT]: 提供项目书签与草稿类型，以及项目读写、排序和草稿读取函数。
+// [POS]: runtime 的 profile 数据文件边界；projects.json 与 drafts.json 按账号目录保存。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

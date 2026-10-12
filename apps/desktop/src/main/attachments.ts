@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本机文件读写、文件 URL 转换与共享错误码。
+ * [OUTPUT]: 提供附件元数据校验、图片预览与 PastedAttachments 暂存生命周期。
+ * [POS]: 桌面附件选择与粘贴边界；返回本机文件引用，由 runtime 在发送时复制到工作区。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { readFile, rm, stat, writeFile } from 'node:fs/promises'

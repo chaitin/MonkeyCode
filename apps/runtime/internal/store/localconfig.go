@@ -1,3 +1,7 @@
+// [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
+// [OUTPUT]: 提供 LocalConfig、资源路径及偏好和 MCP 配置校验函数。
+// [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

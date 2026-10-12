@@ -24,6 +24,9 @@
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
 - `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选。
 - `logging.ts`：主进程的文件日志：main、runtime、engine 三个来源写同一个 main.log，按大小轮转。
+- `office-preview-cache.ts`：Office 源字节临时缓存，按路径和指纹命中，负责过期淘汰与延迟删除。
+- `office-preview-host.ts`：隔离文档预览视图；从 runtime 读取文件，经本机预览服务转换和展示。
+- `office-preview-server.ts`：按需启动并监督本机 Office 预览服务，取得端点并在退出时回收。
 - `paths.ts`：开发时从源码目录取，打包后由 electron-builder 的 extraResources 复制到 Resources/。
 - `pptx-export.ts`：校验工作区导出路径，复用设计技能导出器，通过离屏窗口生成并保存可编辑 PPTX。
 - `prefs.ts`：宿主设备身份来源；renderer 不可改写机器标识；设备偏好和稳定 machine_id。

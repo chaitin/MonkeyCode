@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 runtime 文件接口、源字节缓存、本机 Office 预览服务与 Electron 隔离视图。
+ * [OUTPUT]: 提供 Office 预览视图、文件读取与转换请求的生命周期。
+ * [POS]: 桌面文档预览宿主；从工作区读取获准文件，在本机服务转换并展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createReadStream, createWriteStream, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import * as http from 'node:http'
