@@ -18,5 +18,7 @@ quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
 tag 安装包上传仍为必过步骤。
+ci 的 Linux 任务（check、quality、integration）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
+self-hosted runner 需支持免密 sudo（setup-chrome 装依赖、沙箱授权），desktop 的 Linux 冒烟还需 xvfb-run。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,10 +1,11 @@
-# [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址及平台签名与公证配置。
+# [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 构建并校验四个平台安装包，上传 artifact。
-# [POS]: tag 发行入口；依赖安装前过发行门禁与配置校验，不恢复缓存，不部署更新服务器。
+# [POS]: tag 发行入口；Linux 在 self-hosted 构建，依赖安装前过发行门禁与配置校验，不恢复缓存，不部署更新服务器。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
 # 正式发行必须配置更新根地址；macOS 必须签名，Windows 必须经公司签名平台签名（WIN_SIGN_SERVER/TOKEN）。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
+# Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo 与 xvfb-run，用于沙箱授权和 Electron 冒烟。
 name: desktop
 
 on:
@@ -38,7 +39,7 @@ jobs:
             target: --win --x64
             platform: win
             artifact: win-x64
-          - os: ubuntu-latest
+          - os: [self-hosted, linux, x64]
             target: --linux --x64
             platform: linux
             artifact: linux-x64
