@@ -37,6 +37,7 @@ import { setupWorkspaceHost } from './workspace-host'
 import { setupBrowserControl } from './browser/setup'
 import { setupAccounts, setLoginStorageUnavailableHandler } from './accounts'
 import { configureSecureStorage } from './credentials'
+import { installLinuxDesktopEntry, linuxDesktopEntryStatus, promptLinuxDesktopEntry } from './desktop-entry'
 import { showSecureStorageHelp } from './secure-storage-dialog'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
@@ -80,6 +81,9 @@ function registerWebProtocol(onPayloadMissing: (requestUrl: string) => void): vo
 }
 
 let mainWindow: BrowserWindow | null = null
+
+// 主窗口 show 之后留给合成器一帧的时间再弹原生对话框（见 onReady 里的 .desktop 提示）
+const DESKTOP_ENTRY_PROMPT_DELAY_MS = 400
 
 // 三个平台都不显示系统标题栏的名字（Windows / Linux 还有图标）：标题栏交给页面（见 web 的 .app-titlebar），原生按钮以 overlay 保留。
 // Windows / Linux 的按钮区颜色对应 globals.css 里 --sidebar / --sidebar-foreground 两套主题值；macOS 的红绿灯由系统绘制，没有颜色可设。
@@ -291,6 +295,9 @@ function onReady(): void {
     userDataDir: app.getPath('userData'),
   }))
   handle('fonts:list', none, () => listSystemFonts())
+  // Linux Wayland 的窗口图标要 .desktop，AppImage 不自带系统入口；查询随时可用，安装只在该平台成功
+  handle('linux:desktopEntry:status', none, () => linuxDesktopEntryStatus())
+  handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry())
   setupDiagnosticsIpc(runtimeStatus)
 
   registerWebProtocol(reportMissingWebPayload)
@@ -350,6 +357,13 @@ function onReady(): void {
   mainWindow?.once('ready-to-show', () => {
     setLoginStorageUnavailableHandler(() => { void showSecureStorageHelp() })
     void showSecureStorageHelp(true)
+  })
+  // 桌面菜单入口的提示等主窗口真正映射到屏幕之后再弹：Wayland 下原生对话框是独立的顶层窗口，
+  // 和主窗口同一时刻提交，合成器会先映射对话框，用户看到的就是「先弹框、答完才出现窗口」。
+  mainWindow?.once('show', () => {
+    setTimeout(() => {
+      if (mainWindow) void promptLinuxDesktopEntry(mainWindow, resolveLocale(readPrefs().locale, app.getLocale()))
+    }, DESKTOP_ENTRY_PROMPT_DELAY_MS)
   })
   setupSessionNotifications(() => mainWindow)
 

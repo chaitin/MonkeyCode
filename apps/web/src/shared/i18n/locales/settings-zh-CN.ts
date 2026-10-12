@@ -148,6 +148,16 @@ export const settingsZh = {
     toolSummaries: '工具小结',
     toolSummariesLabel: '显示工具批次小结与执行进度',
     toolSummariesHint: '开启后，每批工具会带一句小结作为标题，输入框上方显示执行进度。小结由内置 Agent 生成，关闭只是不再显示，不影响已有记录。',
+    linuxDesktopEntry: {
+      title: 'Linux Wayland 特性',
+      action: '创建应用菜单入口 (.desktop)',
+      hint: 'Wayland 环境下需要创建 .desktop 才能在状态栏显示正确的 MonkeyAI 图标。',
+      update: '更新应用菜单入口 (.desktop)',
+      updateHint: '应用菜单入口还指向旧版本的 MonkeyAI 文件，从菜单打开会启动过期版本；更新后指向当前运行的应用。',
+      created: '已创建，重启应用后生效。',
+      updated: '已更新，重启应用后生效。',
+      failed: '操作失败',
+    },
   },
   shortcuts: {
     global: '全局快捷键',

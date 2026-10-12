@@ -24,6 +24,7 @@
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
 - `chrome-login.test.mjs`：验证 chrome-login 的行为。
 - `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。
+- `desktop-entry.test.mjs`：验证 Linux + Wayland + AppImage 的入口检测、.desktop 内容、图标安装与提示开关；写入落在临时 XDG 目录。
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
 - `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。

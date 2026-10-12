@@ -148,6 +148,16 @@ export const settingsEn = {
     toolSummaries: 'Tool summaries',
     toolSummariesLabel: 'Show tool batch summaries and execution progress',
     toolSummariesHint: 'Each batch of tools gets a one-line summary as its heading, and progress appears above the composer. Summaries come from the built-in agent; turning this off only hides them and leaves existing records untouched.',
+    linuxDesktopEntry: {
+      title: 'Linux Wayland integration',
+      action: 'Create application menu entry (.desktop)',
+      hint: 'On Wayland the dock shows the correct MonkeyAI icon only after a .desktop entry exists.',
+      update: 'Update application menu entry (.desktop)',
+      updateHint: 'The menu entry still points to an older MonkeyAI file, so opening it starts an expired version. Updating points it at the running app.',
+      created: 'Created. Restart the app to apply it.',
+      updated: 'Updated. Restart the app to apply it.',
+      failed: 'Action failed',
+    },
   },
   shortcuts: {
     global: 'Global shortcuts',
