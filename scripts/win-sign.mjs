@@ -126,7 +126,10 @@ export async function signFileWithPlatform(file, platform, { desc, fetch = reque
     await sleep(Math.min(2000 * attempt, 15_000))
     const download = await fetch(`${platform.server}/download?id=${encodeURIComponent(id)}`, { headers, ...transport })
     if (download.status !== 200 || !download.body.length) {
-      if (PENDING_STATUSES.has(download.status) || (download.status === 200 && !download.body.length)) continue
+      if (PENDING_STATUSES.has(download.status) || (download.status === 200 && !download.body.length)) {
+        log(`[win-sign] ${name} 平台尚未签完（HTTP ${download.status}，第 ${attempt}/${attempts} 次等待）`)
+        continue
+      }
       throw new Error(`签名平台下载失败（${name}，id=${id}）：HTTP ${download.status} ${excerpt(download.body)}`)
     }
     let table
@@ -147,6 +150,11 @@ function replaceFile(file, content) {
   writeFileSync(temporary, content)
   chmodSync(temporary, statSync(file).mode)
   renameSync(temporary, file)
+}
+
+/** 文件已经带 Authenticode 签名：钩子据此跳过重复签名，第三方自带签名的程序也不去覆盖 */
+export function hasAuthenticodeSignature(file) {
+  return authenticodeTable(readFileSync(file)) !== null
 }
 
 /** PE 可选头里 Certificate Table 数据目录的位置与长度；不是 PE 抛错，没签名返回 null */

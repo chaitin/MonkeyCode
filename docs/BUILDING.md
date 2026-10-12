@@ -137,7 +137,7 @@ Windows 安装包由公司的签名平台签名：持 EV 证书的 SafeNet 令�
 | `WIN_SIGN_DESC` | 可选，接口的 desc 字段；默认「产品 版本 文件名」 |
 | `WIN_SIGN_BLOB` | 可选，接口的 blob 字段；默认 `false` |
 
-签名由 electron-builder 的 `win.signtoolOptions.sign` 钩子 `apps/desktop/scripts/win-sign.cjs` 完成。顺序是：electron-builder 装好解包目录、改完主程序的图标和版本信息后签主程序；afterPack 里 `after-pack.cjs` 把 `Resources/bin` 下的四个随包程序（ohmyagent、monkeyai-runtime、monkeyai-browser-host、office-preview-server）逐个交给钩子；然后生成并签卸载程序和 elevate.exe；最后把这些签好的文件打进 NSIS 安装包，再签安装包本身。每个文件上传一次、轮询取回、校验是 PE 且带签名表后原地替换。`signingHashAlgorithms` 只留 sha256，钩子对每个文件只调一次。
+签名由 electron-builder 的 `win.signtoolOptions.sign` 钩子 `apps/desktop/scripts/win-sign.cjs` 完成。electron-builder 对每个要签的文件调它：复制 extraResources 时签 `Resources/bin` 下的四个随包程序（ohmyagent、monkeyai-runtime、monkeyai-browser-host、office-preview-server）和 app.asar.unpacked 里 node-pty 的 winpty-agent.exe，改完主程序的图标和版本信息后签主程序，然后生成并签卸载程序和 elevate.exe，最后把这些签好的文件打进 NSIS 安装包，再签安装包本身。每个文件上传一次、轮询取回、校验是 PE 且带签名表后原地替换；已经带签名的文件直接跳过，所以不要再加 afterPack 之类的补签，重复把已签名文件送给平台会让它卡住。`signingHashAlgorithms` 只留 sha256，钩子对每个文件只调一次。
 
 没配平台时钩子跳过，产物不签名，只能 `--no-update` 或 `--dir` 本地试装；配置了更新根地址的发行包在编译任何东西之前就要求平台配置和 `publisherName`，缺一个直接停。tag 流水线的预检同样要求这两个变量，runner 必须能访问平台地址。
 

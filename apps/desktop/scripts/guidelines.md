@@ -9,8 +9,6 @@
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
 - `accounts.test.mjs`：验证账号凭据生命周期、浏览器确认返回与协议缺失时的窗口恢复；后台密钥重试静默，仅显式登录请求恢复指引。
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
-- `after-pack.cjs`：electron-builder 的 afterPack 钩子；Windows 上把 Resources/bin 下的随包程序逐个交给签名钩子，其它平台不做事。
-- `after-pack.test.mjs`：验证 Windows 上每个随包 exe 都交给 packager 签名，其它平台与缺目录时不动。
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
 - `browser-capability.test.mjs`：main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
@@ -56,8 +54,8 @@
 - `updater.test.mjs`：验证 updater 的行为。
 - `web-payload-smoke.mjs`：真 Electron 回归：前端产物损坏时窗口一片白，控制台只有一条 404，渲染进程不会发出任何 IPC。
 - `web-security.test.mjs`：运行时的本机 HTTP 面按这个值核对页面的 Origin；Chromium 实际发出的值由 smoke:resources 在真实 Electron 里核对。
-- `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），没配平台时跳过。
-- `win-sign.test.mjs`：验证钩子没配平台时跳过、配了对每个文件只签一次并带描述、签名失败让打包失败。
+- `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），已带签名的文件和没配平台时跳过。
+- `win-sign.test.mjs`：验证钩子没配平台时跳过、已签名文件不再上传、配了对每个文件只签一次并带描述、签名失败让打包失败。
 - `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。
 - `workspace-smoke.mjs`：实现 workspace-smoke 的模块边界。
 

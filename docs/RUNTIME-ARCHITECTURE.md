@@ -361,7 +361,7 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 | S2 设计拆出（TS）✅ | 建 `apps/design-provider`；设计代码搬入并改第 6 节的接缝；界面改用 MCP 调画布；`methods.ts` 删 16 条 | `packages/runtime` 无 sharp、vectorizer、设计 import；杀掉 design-provider 时对话不受影响 | 3–4 |
 | S3 契约与金样 ✅ | 导出方法表与清单 schema；协议与存储金样；黑盒契约 harness（起子进程、经 `/acp` 测、接 `fake-engine.ts` 与统一的控制面替身）；清掉移植隐患（`localeCompare`、时间戳、UTF-16 截断） | 契约套件对 TS 内核全绿 | 2 |
 | S4 Go 内核 ✅ | 按第 12 节移植，遵守 11.1 的移植约定；`login`/`serve`/`logout`；main 改 `child_process` 拉起并删掉 OAuth 与凭据代码 | 契约套件对 Go 全绿；投影对拍一致；存储双向往返通过 | 8–11 |
-| S5 收尾 | Go runtime 进安装包 ✅（`pnpm package` 随目标交叉编译并校验）；Windows 子程序签名 ✅（afterPack 补签，发布流程用 `Get-AuthenticodeSignature` 核验）；Windows CI ✅（Go 单测与桌面端测试在 windows-latest 上跑）；能力进程的集成测试改起 Go 内核 ✅；profile 单实例锁 ✅（`runtime.lock`，操作系统持有）；`packages/runtime` 删除 ✅（`fake-engine.ts` 搬进契约包，真引擎的集成场景改在契约包 `engine/` 下对 Go 内核跑）；独立运行的密钥来源 | Go 成为默认 ✅；`packages/runtime` 删除 ✅ | 2 |
+| S5 收尾 | Go runtime 进安装包 ✅（`pnpm package` 随目标交叉编译并校验）；Windows 子程序签名 ✅（electron-builder 复制 extraResources 时经签名钩子签名，发布流程用 `Get-AuthenticodeSignature` 核验）；Windows CI ✅（Go 单测与桌面端测试在 windows-latest 上跑）；能力进程的集成测试改起 Go 内核 ✅；profile 单实例锁 ✅（`runtime.lock`，操作系统持有）；`packages/runtime` 删除 ✅（`fake-engine.ts` 搬进契约包，真引擎的集成场景改在契约包 `engine/` 下对 Go 内核跑）；独立运行的密钥来源 | Go 成为默认 ✅；`packages/runtime` 删除 ✅ | 2 |
 
 合计 19–24 工程周。S3 可与 S1、S2 并行。S1 与 S2 期间新增的 runtime 方法必须同时补契约测试。
 

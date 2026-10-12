@@ -38,8 +38,6 @@ electronFuses:
   resetAdHocDarwinSignature: true
 # 所有平台统一产物名：MonkeyAI-<版本>-<平台>-<架构>.<后缀>，版本即日期 YY.MDD.N（scripts/version.mjs）
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
-# Windows 上给 Resources/bin 下的 Go 二进制补签（见 scripts/after-pack.cjs）；其它平台里它什么也不做
-afterPack: scripts/after-pack.cjs
 # 运行时需要按路径读取的资源（托盘图标、Linux 窗口图标）复制到 Resources/
 extraResources:
   - from: ../browser-extension/dist
@@ -129,7 +127,8 @@ win:
   target:
     - nsis
   # Windows 签名走公司签名平台（持 EV 证书的 SafeNet 令牌接在平台那边）：scripts/win-sign.cjs 把每个要签的文件上传、取回签好的文件。
-  # 主程序、卸载程序、elevate.exe、安装包由 electron-builder 交给它，Resources/bin 的四个随包程序由 after-pack.cjs 交给它。
+  # 主程序、卸载程序、elevate.exe、安装包，以及复制 extraResources 时 Resources/bin 的四个随包程序，都由 electron-builder 交给它；
+  # 钩子对已带签名的文件跳过，所以不需要（也不能再有）afterPack 补签，重复签名会让平台卡住。
   # 没配平台（WIN_SIGN_SERVER/TOKEN）时钩子跳过、产物不签名，只能本地试装；发行包必须签由 scripts/package.mjs 开工前把关。
   # publisherName 写进 app-update.yml，装上的应用用它核对每次更新包的签名者，必须等于证书主题的 CN（或 "CN=…, O=…, C=…" 形式的子集）；
   # 它一旦随某个版本发出去，之后每个 Windows 包都得用同一证书签。打包后脚本从产物的实际签名里读出签名者核对这个值，写错在出包时失败。
