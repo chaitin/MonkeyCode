@@ -35,8 +35,10 @@ export function prepareRelease(project, { argument, build, push = false, git = r
   const version = nextVersion({ current: pkg.version, argument, build, now })
   const tag = `v${version}`
   const notesPath = `release-notes/${version}.md`
-  // 工作区只允许 release-notes 下有改动：这一版的日志可能刚写好还没提交
-  const foreign = git(project, ['status', '--porcelain']).split('\n').filter(Boolean).filter(line => !line.slice(3).startsWith('release-notes/'))
+  // 工作区只允许 release-notes 下有改动：这一版的日志可能刚写好还没提交。
+  // 不用 status --porcelain：它的状态列可能是空格，经 git() 的 trim 后首行会丢掉前导空格，按固定偏移截路径就错位。
+  const changed = [...git(project, ['diff', '--name-only', 'HEAD']).split('\n'), ...git(project, ['ls-files', '--others', '--exclude-standard']).split('\n')].filter(Boolean)
+  const foreign = changed.filter(path => !path.startsWith('release-notes/'))
   if (foreign.length) throw new Error(`工作区有发版之外的改动，先提交或撤销：${foreign.slice(0, 5).join('、')}${foreign.length > 5 ? '…' : ''}`)
   git(project, ['fetch', '--tags', 'origin', 'main'])
   if (git(project, ['rev-parse', 'HEAD']) !== git(project, ['rev-parse', 'origin/main'])) throw new Error('本地 main 与 origin/main 不一致：先 git pull --ff-only，或把本地提交推上去')

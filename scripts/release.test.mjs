@@ -75,6 +75,13 @@ test('releases are refused off main, with unrelated changes, with an existing or
   writeFileSync(join(root, 'apps/desktop/scratch.txt'), 'wip\n')
   assert.throws(() => prepareRelease(root, { git, now: at('2026-09-12') }), /发版之外的改动.*scratch\.txt/)
   rmSync(join(root, 'apps/desktop/scratch.txt'))
+  // 日志目录里改过但没暂存的已跟踪文件（比如目录清单）不算发版之外的改动；它在 status 里带前导空格，不能按固定偏移截路径
+  writeFileSync(join(root, 'release-notes/README.md'), '# 日志\n\n已更新。\n')
+  assert.equal(prepareRelease(root, { git, now: at('2026-09-12') }).status, 'tagged')
+  assert.equal(git(root, ['status', '--porcelain']), '', '日志目录下的改动随发版提交一起进入')
+  git(root, ['tag', '-d', 'v26.912.1'])
+  git(root, ['reset', '-q', '--hard', 'HEAD~1'])
+  writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 修复\n\n- 修复。\n')
   git(root, ['tag', 'v26.912.1'])
   assert.throws(() => prepareRelease(root, { git, now: at('2026-09-12') }), /v26\.912\.1 已经存在/)
   git(root, ['tag', '-d', 'v26.912.1'])
