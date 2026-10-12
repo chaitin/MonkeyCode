@@ -128,6 +128,19 @@ win:
     - '!node_modules/@neplex/vectorizer-!(win32-${arch}-msvc)/**/*'
   target:
     - nsis
+  # Windows 签名走公司签名平台（持 EV 证书的 SafeNet 令牌接在平台那边）：scripts/win-sign.cjs 把每个要签的文件上传、取回签好的文件。
+  # 主程序、卸载程序、elevate.exe、安装包由 electron-builder 交给它，Resources/bin 的四个随包程序由 after-pack.cjs 交给它。
+  # 没配平台（WIN_SIGN_SERVER/TOKEN）时钩子跳过、产物不签名，只能本地试装；发行包必须签由 scripts/package.mjs 开工前把关。
+  # publisherName 写进 app-update.yml，装上的应用用它核对每次更新包的签名者，必须等于证书主题的 CN（或 "CN=…, O=…, C=…" 形式的子集）；
+  # 它一旦随某个版本发出去，之后每个 Windows 包都得用同一证书签。打包后脚本从产物的实际签名里读出签名者核对这个值，写错在出包时失败。
+  # 第一次填：node scripts/win-sign.mjs inspect <平台签过的 exe>，把输出的 CN 填进来。
+  verifyUpdateCodeSignature: true
+  signtoolOptions:
+    sign: scripts/win-sign.cjs
+    # 平台一次签完；不做 sha1+sha256 双签，钩子对每个文件只调一次
+    signingHashAlgorithms:
+      - sha256
+    # publisherName: 证书主题的 CN
 nsis:
   oneClick: false
   perMachine: false

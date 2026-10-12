@@ -43,7 +43,7 @@ for (const [os, arch] of [['mac', 'arm64'], ['mac', 'x64'], ['win', 'x64'], ['li
   test(`${os}-${arch} verifies release inputs before building`, async t => {
     const root = fixture(t)
     const target = { os, arch }
-    const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, ...(os === 'mac' ? { CSC_LINK: 'fixture-certificate' } : {}) }
+    const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, ...(os === 'mac' ? { CSC_LINK: 'fixture-certificate' } : {}), ...(os === 'win' ? { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'fixture-token' } : {}) }
     const original = structuredClone(environment)
     assert.equal(validateReleaseEnvironment(environment, target), `${updateRoot}/${os}/${arch}/`)
     assert.deepEqual(await verifyReleasePreflight(root, 'v' + version, ['--' + os, '--' + arch], environment, { git: cleanGit }), { version, os, arch })
@@ -55,10 +55,14 @@ for (const [os, arch] of [['mac', 'arm64'], ['mac', 'x64'], ['win', 'x64'], ['li
   })
 }
 
-test('formal release preflight rejects missing Mac signing and local-only packaging modes', async t => {
+test('formal release preflight rejects missing Mac signing, missing Windows signing platform, and local-only packaging modes', async t => {
   const root = fixture(t)
   const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot }
   await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--mac', '--arm64'], environment, { git: cleanGit }), /MAC_CSC_LINK/)
+  // Windows 发行包必须经签名平台签名；只配一半是配置错误而不是"不签"
+  await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--win', '--x64'], environment, { git: cleanGit }), /WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN/)
+  await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--win', '--x64'], { ...environment, WIN_SIGN_SERVER: 'https://sign.example.test' }, { git: cleanGit }), /同时配置/)
+  await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--win', '--x64'], { ...environment, WIN_SIGN_SERVER: 'sign.example.test', WIN_SIGN_TOKEN: 'fixture-token' }, { git: cleanGit }), /http/)
   for (const mode of ['--dir', '--no-update']) {
     await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--linux', '--x64', mode], environment, { git: cleanGit }), /tag 发行不接受/)
   }
@@ -79,7 +83,7 @@ test('preflight runs without node_modules on a tagged checkout and never prints 
   const root = fixture(t)
   const scripts = join(root, 'scripts')
   mkdirSync(scripts)
-  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs']) {
+  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'win-sign.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs']) {
     copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   }
   // tag 流水线 checkout 出来的样子：干净、HEAD 打着 tag、origin/main 包含它
@@ -146,6 +150,12 @@ test('the release workflow fetches history and tags for the gate, pins toolchain
   assert.ok(steps.indexOf(rust) < steps.indexOf(steps.find(step => step.run?.includes('scripts/package-ci.mjs'))))
   const signatures = steps.find(step => step.name === 'Verify Windows code signatures')
   assert.ok(signatures.run.includes('office-preview-server.exe'), 'Windows 签名核验要覆盖全部随包程序')
+  assert.ok(!signatures.run.includes('skipping'), 'Windows 发行包必须签名，核验不再有"没配证书就跳过"的分支')
+  // Windows 签名走公司签名平台：令牌只进打包步骤的环境；证书文件那条路不再配置
+  const build = steps.find(step => step.run?.includes('scripts/package-ci.mjs'))
+  assert.equal(build.env.WIN_SIGN_SERVER, "${{ matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}")
+  assert.equal(build.env.WIN_SIGN_TOKEN, "${{ matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}")
+  assert.ok(!readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8').includes('WIN_CSC'), 'Windows 不再用证书文件签名')
 })
 
 test('daily CI runs the packaging tests on Windows too, uses the pinned Go, and scans dependencies for known vulnerabilities', () => {

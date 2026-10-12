@@ -116,13 +116,34 @@ electron-builder 在打包时将源图转换为 `Contents/Resources/icon.icns`�
 
 tag 工作流在安装依赖前运行 `scripts/release-preflight.mjs`，校验版本、发布说明、发行门禁、更新根地址和平台签名、公证配置。预检与打包复用同一份环境映射。缺少或错误的配置会直接停止该平台构建，错误信息不输出 Secret 内容。发行任务不恢复主干 CI 写入的 pnpm、Go 缓存，Go 按 `apps/runtime/go.mod` 的 `toolchain` 行安装，Rust 按 `rust-toolchain.toml` 安装；日常 CI 的 Windows 任务也跑 `pnpm test:package`，并用 govulncheck 与 cargo audit 扫描 Go、Rust 依赖的已知漏洞。
 
-macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提供 `MAC_CSC_LINK`；证书有密码时同时配置 `MAC_CSC_KEY_PASSWORD`。Windows 的 `WIN_CSC_LINK` 可选。Apple API Key 公证需要三个字段完整；邮箱方式需要 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 完整。只配置签名证书时不执行公证。tag 流程不接受本地试装参数 `--no-update` 或 `--dir`。
+macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提供 `MAC_CSC_LINK`；证书有密码时同时配置 `MAC_CSC_KEY_PASSWORD`。Windows 正式安装包必须经公司签名平台签名，CI 需提供 `WIN_SIGN_SERVER` 与 `WIN_SIGN_TOKEN`（见下文「Windows 签名」）。Apple API Key 公证需要三个字段完整；邮箱方式需要 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 完整。只配置签名证书时不执行公证。tag 流程不接受本地试装参数 `--no-update` 或 `--dir`。
 
 CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 
 主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。除 Linux 上的全量校验外，还有一个 Windows job：跑 Go 运行时与浏览器连接组件的单测、核对方法表，编出 Go 内核后跑桌面端测试，覆盖只有 Windows 才走到的分支（文件地址、停进程、`.exe` 路径、`cmd.exe` 起假引擎）。
 
-Windows 的 `WIN_CSC_LINK` 配好后，`Resources/bin` 下的三个 Go 二进制由 `apps/desktop/scripts/after-pack.cjs` 在 afterPack 里补签（electron-builder 自己只签顶层 exe/dll）；发布流程随后用 `Get-AuthenticodeSignature` 核验主程序、这三个二进制和安装包都带有效签名，缺一个就失败。没配证书时跳过核验。
+Windows 的签名流程见下文「Windows 签名」。tag 流水线在打包之后另用 `Get-AuthenticodeSignature` 核验主程序、四个随包程序和安装包的状态都是 Valid，缺一个就失败：Windows 的信任链只有 Windows 自己能判，macOS 上的核对补不了这一步。
+
+## Windows 签名
+
+Windows 安装包由公司的签名平台签名：持 EV 证书的 SafeNet 令牌接在平台那台机器上，打包机只通过 HTTP 把文件交给它、取回签好的文件，接口与其它产品共用的 `code_sign.py` 相同（`POST /upload` 传 file、desc、blob，返回 id；`GET /download?id=` 取回）。实现在 `scripts/win-sign.mjs`，不依赖 Python。配置两个环境变量就启用（值与 `code_sign.py` 的 `AGENT_SIGNATURE_PLATFORM_SERVER`、`AGENT_SIGNATURE_PLATFORM_TOKEN` 相同，这里按用途改叫 `WIN_SIGN_*`）：
+
+| 变量 | 作用 |
+| --- | --- |
+| `WIN_SIGN_SERVER` | 平台地址，带协议，如 `https://sign.example.com` |
+| `WIN_SIGN_TOKEN` | 平台令牌，原样放进 `Authorization` 头 |
+| `WIN_SIGN_CA` | 可选，平台 TLS 证书的 CA 文件 |
+| `WIN_SIGN_INSECURE` | 可选，`1` 时不校验平台的 TLS 证书；默认校验，令牌不能在不受信的连接上发出去 |
+| `WIN_SIGN_DESC` | 可选，接口的 desc 字段；默认「产品 版本 文件名」 |
+| `WIN_SIGN_BLOB` | 可选，接口的 blob 字段；默认 `false` |
+
+签名由 electron-builder 的 `win.signtoolOptions.sign` 钩子 `apps/desktop/scripts/win-sign.cjs` 完成。顺序是：electron-builder 装好解包目录、改完主程序的图标和版本信息后签主程序；afterPack 里 `after-pack.cjs` 把 `Resources/bin` 下的四个随包程序（ohmyagent、monkeyai-runtime、monkeyai-browser-host、office-preview-server）逐个交给钩子；然后生成并签卸载程序和 elevate.exe；最后把这些签好的文件打进 NSIS 安装包，再签安装包本身。每个文件上传一次、轮询取回、校验是 PE 且带签名表后原地替换。`signingHashAlgorithms` 只留 sha256，钩子对每个文件只调一次。
+
+没配平台时钩子跳过，产物不签名，只能 `--no-update` 或 `--dir` 本地试装；配置了更新根地址的发行包在编译任何东西之前就要求平台配置和 `publisherName`，缺一个直接停。tag 流水线的预检同样要求这两个变量，runner 必须能访问平台地址。
+
+`win.signtoolOptions.publisherName` 必须等于证书主题的 CN（或 `CN=…, O=…, C=…` 形式的子集）。electron-builder 把它写进 `app-update.yml`，装上的应用下载每个更新包后用 `Get-AuthenticodeSignature` 核对签名者，对不上就拒绝安装。所以它一旦随某个版本发出去，之后每个 Windows 包都必须用同一主题的证书签；证书续期只要主题不变就不受影响，公司名要变时先发一版 `publisherName` 同时列出新旧两个名字的过渡版本。第一次填写：配好两个变量后先 `pnpm package:win --no-update` 出一个试装包，全部文件照常签名，脚本结尾打印签名者和建议填的 CN；也可以拿任何一个平台签过的 exe 跑 `node scripts/win-sign.mjs inspect <文件>`。填错会在出包时失败而不是等用户更新时。
+
+打包后脚本把主程序、四个随包程序和安装包逐个读回（macOS、Linux 用系统 openssl 解析 PE 签名表里的证书链，Windows 用 PowerShell）：都要有签名，签名者与 `publisherName` 一致，`app-update.yml` 带的也是这个名字。发行包还要求签名带时间戳：没有时间戳的签名在证书过期那天一起失效，已经发出去的安装包会被系统当成无效签名；平台没开时间戳时让它开，确认后果后可用 `WIN_SIGN_ALLOW_UNTIMESTAMPED=1` 放行一次。`node scripts/win-sign.mjs sign <文件>` 可以单独签一个文件来验证平台连通。
 
 ## macOS 签名与公证
 

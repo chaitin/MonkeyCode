@@ -24,7 +24,7 @@
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
 - `package-ci.test.mjs`：验证 package-ci 的行为。
-- `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件，构建子进程的环境剥掉签名与公证凭据。
+- `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据。
 - `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；检查原生解包目录范围。
 - `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用临时 ASAR 验证污染拦截。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
@@ -35,7 +35,7 @@
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
 - `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
-- `package.mjs`：安装包构建与产物校验；发行模式先过门禁，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、签名与公证后整理更新目录。
+- `package.mjs`：安装包构建与产物校验；发行模式先过门禁并定下 Windows 签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
@@ -54,5 +54,7 @@
 - `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则；日期按 Asia/Shanghai。
 - `version.mjs`：统一版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；新版本必须高于当前版本。
 - `version.test.mjs`：验证 version 的行为。
+- `win-sign.mjs`：Windows Authenticode 签名的唯一实现：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；附 inspect/sign 命令行。
+- `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 解析、主题解析、签名者识别与发布者匹配。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

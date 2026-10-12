@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖 package-config、产物清单、发行门禁、固定工具链、各平台构建器与资源、图标、签名校验器。
- * [OUTPUT]: 提供打包命令、磁盘空间预检、构建输入清理与产物验证；发行模式先过门禁，校验通过后整理更新目录。
+ * [OUTPUT]: 提供打包命令、磁盘空间预检、Windows 签名计划、构建输入清理与产物验证（含签名核对）；发行模式先过门禁，校验通过后整理更新目录。
  * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用，清单、门禁与工具链规则本地和 CI 一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
@@ -19,11 +20,15 @@ import { buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFe
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
-import { GO_PROGRAMS, binDirectoryProblems, programFile, resourcesProblems } from './package-manifest.mjs'
+import { GO_PROGRAMS, binDirectoryProblems, binFiles, programFile, resourcesProblems } from './package-manifest.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
+import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
 
 export { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
+
+const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+const { load: loadYaml } = require('js-yaml')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -56,6 +61,72 @@ export function verifyDiskSpace(project, minimum = MINIMUM_FREE_BYTES, free = fr
   if (available < minimum) throw new Error(`磁盘可用空间只剩 ${gib(available)}，打包至少需要 ${gib(minimum)}。先清理空间再重试，否则会在写安装包的途中失败。`)
   console.log(`[package] 磁盘可用空间 ${gib(available)}`)
   return available
+}
+
+/**
+ * electron-builder 的环境：完整凭据。Windows 目标再把 WIN_CSC_LINK 置空：electron-builder 找不到 WIN_CSC_LINK 时会退回 CSC_LINK，
+ * 把 macOS 的证书文件当成 Windows 证书去导入；Windows 只经签名平台签名，证书文件不再是一条路。
+ */
+export function installerEnvironment(target, environment = process.env) {
+  const env = packageEnvironment(environment)
+  return target.os === 'win' ? { ...env, WIN_CSC_LINK: '' } : env
+}
+
+/** electron-builder.yml 里写进 app-update.yml 的发布者名；装上的应用据此核对每次更新包的签名者 */
+export function windowsPublisherName(project) {
+  const config = loadYaml(readFileSync(join(project, 'apps/desktop/electron-builder.yml'), 'utf8'))
+  const name = config?.win?.signtoolOptions?.publisherName
+  if (name === undefined || name === null) return undefined
+  if (typeof name !== 'string' || !name.trim()) throw new Error('win.signtoolOptions.publisherName 要写成一个字符串：证书主题的 CN，或 "CN=…, O=…, C=…" 形式的子集。')
+  return name.trim()
+}
+
+/** Windows 包签不签、怎么签，在编译任何东西之前定下来：发行包必须签且必须有 publisherName，等编完十分钟再失败太浪费 */
+export function windowsSigningPlan(target, { release, env = process.env, publisherName }) {
+  if (target.os !== 'win') return { sign: false }
+  const platform = signingPlatform(env)
+  if (release && !platform) throw new Error('Windows 发行包必须签名：配置 WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN（公司签名平台）。只是本地试装请用 --no-update 或 --dir。')
+  if (release && !publisherName) throw new Error('apps/desktop/electron-builder.yml 的 win.signtoolOptions.publisherName 还没填。它写进 app-update.yml，装上的应用据此核对每次更新包的签名者，必须等于证书主题的 CN；用 node scripts/win-sign.mjs inspect <平台签过的 exe> 读出来填。')
+  return { sign: Boolean(platform), platform, publisherName, release: Boolean(release) }
+}
+
+/** 必须带签名的 Windows 产物：主程序、Resources/bin 的四个随包程序、安装包。卸载程序和 elevate.exe 封在安装包里，装机后才看得到 */
+export function windowsSignedFiles(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const name = productName ?? 'MonkeyAI'
+  const resources = dirname(webPayloadDir(output, target, name))
+  return [
+    join(dirname(resources), `${name}.exe`),
+    ...binFiles('win').filter(file => file.endsWith('.exe')).map(file => join(resources, 'bin', file)),
+    ...(target.dir ? [] : [join(output, `${name}-${version}-win-${target.arch}.exe`)]),
+  ]
+}
+
+/**
+ * 签过的 Windows 产物逐个读回：都要有签名、签名者与 publisherName 一致，app-update.yml 带的也是同一个名字。
+ * 发行包还要求签名带时间戳：没有时间戳的签名在证书过期那天一起失效，已经发出去的安装包会被系统当成无效签名。
+ */
+export function verifyWindowsSignatures(project, target, plan, { output = join(project, 'apps/desktop/dist'), inspect = inspectSignature, env = process.env } = {}) {
+  if (!plan.sign) return
+  const files = windowsSignedFiles(project, target, output)
+  const { problems, warnings, signers } = signatureProblems(files, { publisherName: plan.publisherName, inspect, root: project })
+  if (plan.release && warnings.length && env.WIN_SIGN_ALLOW_UNTIMESTAMPED !== '1') {
+    problems.push(...warnings, '发行包的签名必须带时间戳；让签名平台开时间戳，或确认后果后设 WIN_SIGN_ALLOW_UNTIMESTAMPED=1 放行')
+    warnings.length = 0
+  }
+  if (plan.publisherName) {
+    const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+    const updateConfig = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'app-update.yml')
+    const configured = existsSync(updateConfig) ? loadYaml(readFileSync(updateConfig, 'utf8'))?.publisherName : undefined
+    const names = Array.isArray(configured) ? configured : configured === undefined ? [] : [configured]
+    if (!names.includes(plan.publisherName)) problems.push(`app-update.yml 的 publisherName 是 ${JSON.stringify(configured)}，不是「${plan.publisherName}」；装上后 electron-updater 核对更新包签名者用的就是它`)
+  }
+  for (const warning of warnings) console.warn(`[package] 提醒：${warning}`)
+  if (problems.length) throw new Error(`Windows 签名核对失败：\n  ${problems.join('\n  ')}`)
+  console.log(`[package] Windows 签名核对通过：${files.length} 个文件，签名者 ${signers.join(' | ')}`)
+  // 第一次接平台时还没有 publisherName：把该填的 CN 直接打出来，省得再去别处读证书
+  const cn = signers.length === 1 ? parseDn(signers[0]).get('CN') : undefined
+  if (!plan.publisherName && cn) console.log(`[package] 提示：把 apps/desktop/electron-builder.yml 的 win.signtoolOptions.publisherName 填成「${cn}」，装上的应用才会核对更新包的签名者`)
 }
 
 /** 目标平台的 bin 源目录；四个程序和字体映射都编到这里，再由 extraResources 按清单复制进 Resources/bin */
@@ -289,6 +360,12 @@ async function main() {
     assertReleaseGate(root, version)
     console.log(`[package] 发行门禁通过：v${version}`)
   }
+  const signing = windowsSigningPlan(target, { release, publisherName: windowsPublisherName(root) })
+  if (target.os === 'win') {
+    console.log(signing.sign
+      ? `[package] Windows 签名：经签名平台 ${signing.platform.server}${signing.publisherName ? `，发布者 ${signing.publisherName}` : '（未配置 publisherName，更新包不带发布者名）'}`
+      : '[package] 未配置签名平台：Windows 产物不签名，只能本地试装')
+  }
   const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, release)
   const commands = packageCommands(root, target, feed, notes)
   const cleaned = cleanBuildInputs(root, target)
@@ -321,7 +398,7 @@ async function main() {
   verifyGoToolchains(root, target)
   const info = collectBuildInfo({ project: root, target, version, release })
   writeBuildInfo(root, info)
-  run(installer, packageEnvironment())
+  run(installer, installerEnvironment(target))
   verifyAppContents(root, target)
   verifyResources(root, target)
   verifyWebPayload(root, target)
@@ -337,6 +414,7 @@ async function main() {
   await verifyFuses(root, target)
   verifyMacSigning(root, target)
   verifyMacNotarization(root, target)
+  verifyWindowsSignatures(root, target, signing)
   writePackageChecksums(root, target)
   stageUpdateFeed(root, target)
   console.log(`[package] 完成：${join(root, 'apps/desktop/dist')}`)

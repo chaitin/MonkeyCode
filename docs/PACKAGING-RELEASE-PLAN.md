@@ -59,7 +59,7 @@ Go 版本写在 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native
 
 - 发行工作流增加 publish 任务：四个平台都成功后，把 `updates/` 按“先安装包、后索引”的顺序上传到更新服务器，创建 GitHub Release 附 SHA256SUMS。需要对象存储的 OIDC 角色或一把只能写更新目录的密钥。
 - “关于”页读取 build-info.json 展示提交与构建者。
-- Windows 代码签名证书到位后，发行预检要求它，更新元数据必须带发布者名。
+- ~~Windows 代码签名~~ 已完成：Windows 包经公司签名平台签名（`scripts/win-sign.mjs`，钩子 `apps/desktop/scripts/win-sign.cjs`），发行预检要求平台配置，`publisherName` 写进更新元数据并与产物的实际签名者核对，发行包要求签名带时间戳。
 - Docker 镜像按 digest 固定（`scripts/package-native.mjs`）。
 
 ### 第三阶段

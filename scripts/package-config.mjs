@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { parseArgs } from 'node:util'
+import { signingPlatform } from './win-sign.mjs'
 
 export function packageEnvironment(environment = process.env) {
   const env = { ...environment }
@@ -15,8 +16,8 @@ export function packageEnvironment(environment = process.env) {
   return env
 }
 
-/** 签名与公证凭据只有 electron-builder 需要；go、cargo、vite、esbuild 这些构建子进程拿不到它们 */
-export const SIGNING_ENVIRONMENT = /^(CSC_|WIN_CSC_|APPLE_)/
+/** 签名与公证凭据（含签名平台令牌）只有 electron-builder 需要；go、cargo、vite、esbuild 这些构建子进程拿不到它们 */
+export const SIGNING_ENVIRONMENT = /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_)/
 
 export function buildEnvironment(environment = process.env) {
   return Object.fromEntries(Object.entries(packageEnvironment(environment)).filter(([key]) => !SIGNING_ENVIRONMENT.test(key)))
@@ -80,6 +81,10 @@ export function validateReleaseEnvironment(environment, target) {
   const feed = resolveUpdateFeed(environment.MONKEYAI_UPDATE_BASE_URL, target)
   if (target.os === 'mac' && !environment.CSC_LINK?.trim()) {
     throw new Error('macOS 发行需要配置 MAC_CSC_LINK；证书有密码时同时配置 MAC_CSC_KEY_PASSWORD。安装包必须使用正式 Developer ID 签名。')
+  }
+  // Windows 的签名由公司签名平台完成；只配一个变量 signingPlatform 自己会报错
+  if (target.os === 'win' && !signingPlatform(environment)) {
+    throw new Error('Windows 发行需要签名：配置 WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN，签名由公司签名平台完成。')
   }
   return feed
 }

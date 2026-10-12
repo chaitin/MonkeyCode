@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { BUILD_INPUTS, MINIMUM_FREE_BYTES, binaryDirectory, cleanBuildInputs, freeDiskBytes, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyDiskSpace, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { BUILD_INPUTS, MINIMUM_FREE_BYTES, binaryDirectory, cleanBuildInputs, freeDiskBytes, installerEnvironment, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyDiskSpace, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, verifyWindowsSignatures, webPayloadDir, webPayloadProblems, windowsPublisherName, windowsSignedFiles, windowsSigningPlan } from './package.mjs'
+import { parseDn } from './win-sign.mjs'
 import { SIGNING_ENVIRONMENT, buildEnvironment } from './package-config.mjs'
 import { binFiles } from './package-manifest.mjs'
 import { collectBuildInfo, writeBuildInfo } from './build-info.mjs'
@@ -579,11 +580,20 @@ test('packaged sharp / vectorizer must be the target platform binaries and nothi
 // ---------- 发行流水线封闭性：构建输入、清单、工具链、构建信息、凭据隔离 ----------
 
 test('build subprocesses never see signing or notarization credentials; only electron-builder gets the full environment', () => {
-  const environment = { PATH: '/bin', CSC_LINK: '/cert.p12', CSC_KEY_PASSWORD: 'secret', CSC_IDENTITY_AUTO_DISCOVERY: 'true', WIN_CSC_LINK: '/win.p12', APPLE_API_KEY: '/tmp/AuthKey.p8', APPLE_API_KEY_ID: 'ABC', APPLE_ID: 'a@b', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', GOTOOLCHAIN: 'go1.26.9' }
+  const environment = { PATH: '/bin', CSC_LINK: '/cert.p12', CSC_KEY_PASSWORD: 'secret', CSC_IDENTITY_AUTO_DISCOVERY: 'true', WIN_CSC_LINK: '/win.p12', APPLE_API_KEY: '/tmp/AuthKey.p8', APPLE_API_KEY_ID: 'ABC', APPLE_ID: 'a@b', WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'secret-token', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', GOTOOLCHAIN: 'go1.26.9' }
   assert.deepEqual(buildEnvironment(environment), { PATH: '/bin', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', GOTOOLCHAIN: 'go1.26.9' })
   assert.deepEqual(packageEnvironment(environment), environment)
-  for (const key of ['CSC_LINK', 'WIN_CSC_KEY_PASSWORD', 'APPLE_TEAM_ID']) assert.ok(SIGNING_ENVIRONMENT.test(key), key)
+  for (const key of ['CSC_LINK', 'WIN_CSC_KEY_PASSWORD', 'APPLE_TEAM_ID', 'WIN_SIGN_TOKEN', 'WIN_SIGN_SERVER']) assert.ok(SIGNING_ENVIRONMENT.test(key), key)
   for (const key of ['PATH', 'MONKEYAI_RELEASE_NOTES', 'CARGO_HOME']) assert.equal(SIGNING_ENVIRONMENT.test(key), false, key)
+})
+
+test('electron-builder never sees the macOS certificate as a Windows certificate: Windows targets get an empty WIN_CSC_LINK', () => {
+  const environment = { PATH: '/bin', CSC_LINK: '/mac.p12', CSC_KEY_PASSWORD: 'secret', WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'token' }
+  assert.deepEqual(installerEnvironment({ os: 'win', arch: 'x64' }, environment), { ...environment, WIN_CSC_LINK: '' })
+  assert.deepEqual(installerEnvironment({ os: 'win', arch: 'x64' }, { ...environment, WIN_CSC_LINK: '/win.pfx' }), { ...environment, WIN_CSC_LINK: '' }, '证书文件不再是 Windows 的签名路径')
+  assert.deepEqual(installerEnvironment({ os: 'mac', arch: 'arm64' }, environment), environment)
+  const { CSC_LINK: _unused, ...withoutCertificate } = environment
+  assert.deepEqual(installerEnvironment({ os: 'linux', arch: 'x64' }, { ...environment, CSC_LINK: '' }), withoutCertificate, '空的 CSC_LINK 照旧去掉')
 })
 
 test('packaging starts from empty build inputs so leftovers from other branches or renamed files cannot ride along', t => {
@@ -685,4 +695,93 @@ test('packaging refuses to start on a nearly full disk instead of failing halfwa
   assert.equal(verifyDiskSpace(root, MINIMUM_FREE_BYTES, () => 12 * 1024 ** 3), 12 * 1024 ** 3)
   // 真实的 statfs 读到的是当前卷的可用空间，必须是正数
   assert.ok(freeDiskBytes(root) > 0)
+})
+
+// ---------- Windows 签名：钩子注册、签名计划、产物清单与签名核对 ----------
+
+test('electron-builder hands every Windows executable to the signing-platform hook exactly once and after-pack covers the bundled programs', () => {
+  const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
+  const config = load(readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8'))
+  assert.equal(config.win.signtoolOptions.sign, 'scripts/win-sign.cjs')
+  assert.deepEqual(config.win.signtoolOptions.signingHashAlgorithms, ['sha256'], '平台一次签完，钩子对每个文件只调一次')
+  assert.equal(config.win.verifyUpdateCodeSignature, true)
+  assert.equal(config.afterPack, 'scripts/after-pack.cjs')
+  assert.ok(existsSync(new URL('../apps/desktop/scripts/win-sign.cjs', import.meta.url)))
+  const name = windowsPublisherName(join(dirname(fileURLToPath(import.meta.url)), '..'))
+  assert.ok(name === undefined || (typeof name === 'string' && name.length > 0))
+})
+
+test('a Windows release refuses to start without the signing platform or publisherName; local builds may stay unsigned', t => {
+  const root = temporary(t)
+  const env = { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'secret' }
+  const win = { os: 'win', arch: 'x64' }
+  assert.deepEqual(windowsSigningPlan({ os: 'mac', arch: 'arm64' }, { release: true, env: {}, publisherName: undefined }), { sign: false })
+  assert.throws(() => windowsSigningPlan(win, { release: true, env: {}, publisherName: 'Chaitin' }), /必须签名/)
+  assert.throws(() => windowsSigningPlan(win, { release: true, env, publisherName: undefined }), /publisherName/)
+  assert.throws(() => windowsSigningPlan(win, { release: false, env: { WIN_SIGN_SERVER: 'https://sign.example.test' }, publisherName: undefined }), /同时配置/)
+  assert.deepEqual(windowsSigningPlan(win, { release: false, env: {}, publisherName: undefined }), { sign: false, platform: null, publisherName: undefined, release: false })
+  const plan = windowsSigningPlan(win, { release: true, env, publisherName: 'Chaitin' })
+  assert.equal(plan.sign, true)
+  assert.equal(plan.platform.server, 'https://sign.example.test')
+  assert.equal(plan.publisherName, 'Chaitin')
+  assert.equal(plan.release, true)
+  // publisherName 从 electron-builder.yml 读，只接受一个字符串
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/electron-builder.yml'), 'win:\n  signtoolOptions:\n    sign: scripts/win-sign.cjs\n')
+  assert.equal(windowsPublisherName(root), undefined)
+  writeFileSync(join(root, 'apps/desktop/electron-builder.yml'), 'win:\n  signtoolOptions:\n    publisherName: " Chaitin Tech "\n')
+  assert.equal(windowsPublisherName(root), 'Chaitin Tech')
+  writeFileSync(join(root, 'apps/desktop/electron-builder.yml'), 'win:\n  signtoolOptions:\n    publisherName: [a, b]\n')
+  assert.throws(() => windowsPublisherName(root), /字符串/)
+})
+
+test('after packaging every Windows executable is read back: signed, timestamped, by the configured publisher, and app-update.yml carries the same name', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1012.1' }))
+  const target = { os: 'win', arch: 'x64' }
+  const output = join(root, 'apps/desktop/dist')
+  const files = windowsSignedFiles(root, target, output)
+  assert.equal(files[0], join(output, 'win-unpacked/MonkeyAI.exe'))
+  assert.deepEqual(files.slice(1, -1).sort(), ['monkeyai-browser-host.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'].map(name => join(output, 'win-unpacked/resources/bin', name)), '四个随包程序一个不少，字体映射不是 PE 不在内')
+  assert.equal(files.at(-1), join(output, 'MonkeyAI-26.1012.1-win-x64.exe'))
+  assert.equal(windowsSignedFiles(root, { ...target, dir: true }, output).length, 5, '--dir 没有安装包')
+  assert.ok(windowsSignedFiles(root, { os: 'win', arch: 'arm64' }, output)[0].includes('win-arm64-unpacked'))
+  const resources = join(output, 'win-unpacked/resources')
+  mkdirSync(join(resources, 'bin'), { recursive: true })
+  for (const file of files) writeFileSync(file, 'MZ')
+  writeFileSync(join(resources, 'app-update.yml'), 'provider: generic\nurl: https://updates.example.test/win/x64/\npublisherName: Chaitin\n')
+  const chaitin = { signed: true, subject: 'CN=Chaitin, O=Chaitin, C=CN', dn: parseDn('CN=Chaitin, O=Chaitin, C=CN'), timestamped: true }
+  const inspect = () => chaitin
+  const env = {}
+  // 不签的构建什么也不核对；签了的每个文件都读回
+  verifyWindowsSignatures(root, target, { sign: false }, { output, inspect: () => { throw new Error('should not inspect') }, env })
+  verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin', release: true }, { output, inspect, env })
+  // 没填 publisherName 的试装包：核对通过，并把该填的 CN 打出来
+  const printed = []
+  const log = console.log
+  console.log = line => printed.push(line)
+  try { verifyWindowsSignatures(root, target, { sign: true, release: false }, { output, inspect, env }) } finally { console.log = log }
+  assert.ok(printed.some(line => line.includes('签名者 CN=Chaitin, O=Chaitin, C=CN')), printed.join('\n'))
+  assert.ok(printed.some(line => line.includes('publisherName 填成「Chaitin」')), printed.join('\n'))
+  assert.throws(() => verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin' }, { output, inspect: file => (file.endsWith('ohmyagent.exe') ? { signed: false } : chaitin), env }), /没有签名：.*ohmyagent\.exe/)
+  assert.throws(() => verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Someone Else' }, { output, inspect, env }), /不一致/)
+  // 没有时间戳：本地构建只提醒，发行包失败，除非明确放行
+  const untimestamped = () => ({ ...chaitin, timestamped: false })
+  const warned = []
+  const warn = console.warn
+  console.warn = line => warned.push(line)
+  try {
+    verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin', release: false }, { output, inspect: untimestamped, env })
+    assert.equal(warned.length, files.length)
+    assert.throws(() => verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin', release: true }, { output, inspect: untimestamped, env }), /时间戳/)
+    verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin', release: true }, { output, inspect: untimestamped, env: { WIN_SIGN_ALLOW_UNTIMESTAMPED: '1' } })
+  } finally { console.warn = warn }
+  // app-update.yml 没带或带错发布者名
+  writeFileSync(join(resources, 'app-update.yml'), 'provider: generic\nurl: https://updates.example.test/win/x64/\n')
+  assert.throws(() => verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin' }, { output, inspect, env }), /app-update\.yml 的 publisherName/)
+  writeFileSync(join(resources, 'app-update.yml'), 'publisherName:\n  - Old Name\n  - Chaitin\n')
+  verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin' }, { output, inspect, env })
+  rmSync(files.at(-1))
+  assert.throws(() => verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin' }, { output, inspect, env }), /缺少文件/)
 })
