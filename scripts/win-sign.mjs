@@ -174,7 +174,26 @@ export function authenticodeTable(buffer) {
   return { offset, size }
 }
 
-/** 第一个 WIN_CERTIFICATE 里的 PKCS#7 DER（Authenticode 签名）；没签名返回 null */
+/** 外层 DER 对象（SEQUENCE）按头部声明的总长度；不是 DER 或长度越界返回 null */
+export function derObjectLength(buffer) {
+  if (buffer.length < 2 || buffer[0] !== 0x30) return null
+  let header = 2
+  let content = buffer[1]
+  if (content & 0x80) {
+    const bytes = content & 0x7f
+    if (bytes === 0 || bytes > 4 || buffer.length < 2 + bytes) return null
+    content = 0
+    for (let i = 0; i < bytes; i++) content = content * 256 + buffer[2 + i]
+    header = 2 + bytes
+  }
+  const total = header + content
+  return total <= buffer.length ? total : null
+}
+
+/**
+ * 第一个 WIN_CERTIFICATE 里的 PKCS#7 DER（Authenticode 签名）；没签名返回 null。
+ * dwLength 按 8 字节对齐，DER 后面可能跟着填充字节：openssl pkcs7 不在意，asn1parse 会报 header too long，所以按 DER 头截准。
+ */
 export function authenticodeBlob(buffer) {
   const table = authenticodeTable(buffer)
   if (!table) return null
@@ -182,7 +201,9 @@ export function authenticodeBlob(buffer) {
   const revision = buffer.readUInt16LE(table.offset + 4)
   const type = buffer.readUInt16LE(table.offset + 6)
   if (length < 8 || length > table.size || revision !== 0x200 || type !== 2) throw new Error(`PE 签名表格式不对：length=${length} revision=0x${revision.toString(16)} type=${type}`)
-  return buffer.subarray(table.offset + 8, table.offset + length)
+  const blob = buffer.subarray(table.offset + 8, table.offset + length)
+  const exact = derObjectLength(blob)
+  return exact === null ? blob : blob.subarray(0, exact)
 }
 
 /**
