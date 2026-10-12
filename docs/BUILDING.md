@@ -16,13 +16,20 @@ pnpm install --frozen-lockfile
 git submodule update --init --recursive
 ```
 
-安装 Node.js 24、pnpm 11 和 Go 后，可以运行 `pnpm package:mac`、`pnpm package:win` 或 `pnpm package:linux`。`pnpm package --mac --x64` 生成 Intel Mac 包。macOS 安装包需要在 macOS 上构建；首次准备 Linux 终端模块可能需要 Docker。
+安装 Node.js 24（`.nvmrc`）、pnpm 11、Go 和 Rust（rustup）后，可以运行 `pnpm package:mac`、`pnpm package:win` 或 `pnpm package:linux`。`pnpm package --mac --x64` 生成 Intel Mac 包。macOS 安装包需要在 macOS 上构建；首次准备 Linux 终端模块可能需要 Docker。工具链版本固定在仓库里：Go 看 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native-host/go.mod` 与它一致，测试核对），三个 Go 构建脚本都通过 `GOTOOLCHAIN` 使用它，本机没有就由 go 命令自动下载，引擎子模块没有 toolchain 行也按同一版本编；Rust 看 `vendor/docserver/office-preview-server/rust-toolchain.toml`，rustup 在该目录自动选用并安装。升级编译器只改这两处，CI 的安装步骤读同一份。
 
-默认构建要求子模块的工作区干净，且 checkout 的 commit 与主仓库记录的指针一致。高级开发仍可通过 `MONKEYAI_OHMYAGENT_SRC=/path/to/OhMyAgent` 使用独立源码，有本地修改时版本标记为 `-dirty`。发布构建不要使用这种覆盖。
+默认构建要求子模块的工作区干净，且 checkout 的 commit 与主仓库记录的指针一致。高级开发仍可通过 `MONKEYAI_OHMYAGENT_SRC=/path/to/OhMyAgent` 使用独立源码，有本地修改时版本标记为 `-dirty`。发行模式（配置了更新根目录）下 `pnpm package` 直接拒绝这种覆盖。
 
-运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译），`pnpm dev` 会先编它，`pnpm package` 按目标编译并校验产物里带着它。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。需要 Go 1.24 及以上。
+运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译），`pnpm dev` 会先编它，`pnpm package` 按目标编译并校验产物里带着它。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。
 
 仓库里的几个进程各自独立：`apps/runtime` 是运行时（Go 二进制，main 用 `child_process` 拉起），`apps/design-provider` 是设计能力进程，`packages/capability-kit` 是 main 与设计能力共用的能力连接与 MCP 服务端，后两者由 `apps/desktop` 的 electron-vite 构建打进 `out/main`（`turbo.json` 把这些源码算进桌面构建的缓存依据，改了它们会重新构建）。`packages/contract` 是对运行时的黑盒契约套件：`pnpm contract` 先编 Go 内核再用假引擎跑 26 个场景，`pnpm contract:engine` 跑 `engine/` 下真引擎的场景（引擎没编出来就跳过，CI 用 `MONKEYAI_REQUIRE_ENGINE=1` 要求必须跑）。设计能力的测试（`pnpm --filter @monkeyai/design-provider test`）与桌面端的能力进程测试起的也是 Go 内核，先 `pnpm runtime:go` 编出二进制。`pnpm contract:race` 用 `-race` 编一个运行时，让契约场景与设计能力测试（加 `--engine` 再带上真引擎场景）对着它跑，运行时报出数据竞争就失败；CI 的 Linux job 带 `--engine` 跑它。
+
+office 预览服务是 Rust 程序（`vendor/docserver/office-preview-server`），`pnpm package` 按目标平台编译并放进 `Resources/bin`。本机目标只需要 rustup 装好固定版本；交叉编译多两样东西，缺了打包会在编译它那一步停下并说明怎么装：
+
+- rustup 的 target 按工具链分别安装，装在 stable 上的对固定版本不可见。每个交叉目标都要 `rustup target add <三元组> --toolchain <rust-toolchain.toml 里的版本>`，比如 `x86_64-apple-darwin`、`x86_64-pc-windows-msvc`、`x86_64-unknown-linux-gnu`。
+- 从 macOS 或 Linux 交叉到 Windows 走 `cargo xwin build`：`cargo install cargo-xwin`，再 `brew install llvm lld`。这两个包是 keg-only，不进 PATH，脚本会自己找到它们的 bin 目录并优先使用带版本号的那份。第一次会下载 Windows SDK 到 xwin 缓存。
+- 从 macOS 交叉到 Linux 走 `cargo zigbuild`：`brew install zig`，再 `cargo install cargo-zigbuild`。glibc 下限固定为 2.31，与 node-pty 的 bullseye 镜像一致，Ubuntu 20.04 起可运行。
+- Windows 主机用原生 MSVC，Linux 主机和 macOS 上的两种 Mac 架构直接 `cargo build`。
 
 浏览器控制组件随 `pnpm package` 构建：独立 Go native host 放入目标平台的 `Resources/bin`，MV3 扩展放入 `Resources/browser-extension`。`pnpm dev` 自动准备开发版组件；单独构建使用 `pnpm browser:prepare:dev`，发行版使用 `pnpm browser:prepare`。开发与发行版本的扩展身份和本地管道独立。安装、调试和 `pnpm browser:smoke` 端到端验证见 [浏览器控制](BROWSER-CONTROL.md)。
 
@@ -35,6 +42,18 @@ Web、运行时二进制和设计专家资源由 `extraResources` 单独复制�
 本机的 `.cache/dev-electron/` 可以保留多个开发包，不属于发布内容。
 `scripts/package-contents.mjs` 在整理更新目录前读取 ASAR 目录，拒绝缓存、源码、测试脚本和其他应用根文件。
 `pnpm test:package` 使用真实 builder 过滤器覆盖 macOS、Windows、Linux 的两种架构，核对正式代码及原生依赖筛选。
+
+### 产物清单与构建输入
+
+`Resources/bin` 的内容由 `scripts/package-manifest.mjs` 唯一定义：四个随包程序（`ohmyagent`、`monkeyai-runtime`、`monkeyai-browser-host`、`office-preview-server`，Windows 带 `.exe`）加字体映射 `font_subtitution.yaml`。`electron-builder.yml` 里 bin 的 `filter` 逐个列出这些文件名，目录里其它任何文件都不会被复制，测试核对 YAML 与清单一致。新增随包程序只改这两处。
+
+`pnpm package` 一开始先清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>`、`apps/web/dist`、`apps/browser-extension/dist` 和 `apps/desktop/out`，再逐个构建。bin 目录会跨分支累积旧构建，esbuild 的输出目录会留下改名前的文件，清空后进包的只有本次构建产出。electron-builder 开工前核对 bin 目录恰好等于清单，并用 `go version` 读回三个 Go 程序的编译器版本，必须等于 go.mod 固定的工具链。打包后核对 Resources 顶层没有清单之外的条目（各平台允许的条目见清单模块），bin 再核对一次。
+
+`apps/desktop/out/build-info.json` 在桌面构建之后、electron-builder 之前写入，随 `out/**` 进 app.asar，受完整性校验和签名保护。它记录版本、提交、HEAD 上的 tag、是否发行、构建者（本地或 GitHub Actions 及其运行链接）、目标平台和 Node、Go、Rust、Electron、electron-builder 的版本。打包后从 app.asar 读回，版本、提交或目标对不上就失败。
+
+### 发行门禁
+
+配置了 `MONKEYAI_UPDATE_BASE_URL` 的就是发行包，`--dir` 与 `--no-update` 的本地试装不受限。发行包无论在本机还是 CI 构建，都要先过 `scripts/release-gate.mjs`：`git status --porcelain` 为空，包括子模块与未跟踪文件；HEAD 打着与 desktop 版本一致的 `v` tag；这个 tag 高于所有已有的日期版本 tag（electron-updater 不会降级）；HEAD 已在 `origin/main` 上；没有设置 `MONKEYAI_OHMYAGENT_SRC`。tag 流水线的预检同样执行这组检查，所以 checkout 拉完整历史和全部 tag。签名与公证的环境变量只交给 electron-builder 这一个子进程，go、cargo、vite、esbuild 拿不到。配置了公证凭据的 macOS 包在签名身份核对之后还要通过 `xcrun stapler validate` 与 `spctl --assess --type execute`。
 
 ## 开发版 OAuth 返回
 
@@ -87,7 +106,7 @@ electron-builder 在打包时将源图转换为 `Contents/Resources/icon.icns`�
 
 ## GitHub Actions
 
-工作流只在推送 `vYY.MDD.N` tag 时启动。先运行 `pnpm version:date`，填写 `release-notes/<版本>.md`，提交版本号和日志，再创建并推送对应 tag。CI 会检查三者一致，并递归检出子模块。
+工作流只在推送 `vYY.MDD.N` tag 时启动。推荐 `pnpm release:prepare`：它要求在干净、与 origin/main 一致的 main 上运行，算出下一个版本（日期按 Asia/Shanghai，且必须高于当前版本和所有已有 tag），第一次运行生成 `release-notes/<版本>.md` 模板并停下，填好后再运行一次就提交 `chore: 准备 <版本> 发布` 并打 tag，加 `--push` 直接推送 main 和 tag。手工流程等价：`pnpm version:date`，填写日志，提交版本号和日志，再创建并推送对应 tag。CI 会检查三者一致、执行发行门禁，并递归检出子模块。
 
 两个仓库为私有仓库时，创建一个可以读取 `chaitin/MonkeyAI` 和 `chaitin/OhMyAgent` 的 fine-grained PAT，仓库权限只需 `Contents: read`，将它保存为 MonkeyAI 的 Actions secret `OHMYAGENT_TOKEN`。也可以使用组织级同名 secret，并在访问策略中允许 MonkeyAI 使用。如果组织要求审批，需要先完成审批。
 
@@ -95,7 +114,7 @@ electron-builder 在打包时将源图转换为 `Contents/Resources/icon.icns`�
 
 配置入口：[仓库 Actions secrets](https://github.com/chaitin/MonkeyAI/settings/secrets/actions)。更新根地址优先读取 Secret `MONKEYAI_UPDATE_BASE_URL`，兼容同名 Actions Variable；两者同时存在时 Secret 优先。已有 Secret 无需搬到 Variables。
 
-tag 工作流在安装依赖前运行 `scripts/release-preflight.mjs`，校验版本、发布说明、更新根地址和平台签名、公证配置。预检与打包复用同一份环境映射。缺少或错误的配置会直接停止该平台构建，错误信息不输出 Secret 内容。
+tag 工作流在安装依赖前运行 `scripts/release-preflight.mjs`，校验版本、发布说明、发行门禁、更新根地址和平台签名、公证配置。预检与打包复用同一份环境映射。缺少或错误的配置会直接停止该平台构建，错误信息不输出 Secret 内容。发行任务不恢复主干 CI 写入的 pnpm、Go 缓存，Go 按 `apps/runtime/go.mod` 的 `toolchain` 行安装，Rust 按 `rust-toolchain.toml` 安装；日常 CI 的 Windows 任务也跑 `pnpm test:package`，并用 govulncheck 与 cargo audit 扫描 Go、Rust 依赖的已知漏洞。
 
 macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提供 `MAC_CSC_LINK`；证书有密码时同时配置 `MAC_CSC_KEY_PASSWORD`。Windows 的 `WIN_CSC_LINK` 可选。Apple API Key 公证需要三个字段完整；邮箱方式需要 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 完整。只配置签名证书时不执行公证。tag 流程不接受本地试装参数 `--no-update` 或 `--dir`。
 

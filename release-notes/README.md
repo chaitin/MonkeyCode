@@ -1,9 +1,8 @@
 # 版本更新日志
 
-每次发版先运行 `pnpm version:date`，再新建与 `apps/desktop/package.json` 版本一致的
-`release-notes/<版本>.md`，面向用户说明新增功能、改进和修复。
+每次发版用 `pnpm release:prepare`：第一次运行算出下一个版本并生成 `release-notes/<版本>.md` 的模板，填好面向用户的新增、改进和修复（删掉用不到的小节）后再运行一次，它提交版本号和日志并打 tag。也可以先 `pnpm version:date` 再手工新建与 `apps/desktop/package.json` 版本一致的日志文件。
 
-`pnpm package:*` 会读取该文件，并在整理更新目录时，把所有不高于目标版本的已存档正式版本日志，按版本倒序写进 `latest*.yml` 的 `releaseNotes` 数组。每条记录包含 `version` 和 Markdown `note`；`README.md`、`UNRELEASED.md`、预发布版本和更高版本的草稿不会进入发布索引。
+`pnpm package:*` 会读取该文件，并在整理更新目录时，把不高于目标版本的已存档正式版本日志按版本倒序写进 `latest*.yml` 的 `releaseNotes` 数组，最多保留最近 15 个版本（`scripts/update-feed.mjs` 的 `RELEASE_NOTES_HISTORY_LIMIT`），更早的日志仍在本目录里。每条记录包含 `version` 和 Markdown `note`；`README.md`、`UNRELEASED.md`、预发布版本和更高版本的草稿不会进入发布索引。
 
 检查更新时，客户端展示“当前版本之后、目标版本以内”的全部日志，按版本分组；已是最新版本时展示最近 5 个版本的日志。下载完成后保留相同的升级范围。“设置 → 更新 → 历史更新日志”可查看索引里目标版本以内的全部日志。按原方式上传更新目录即可发布这些日志。
 

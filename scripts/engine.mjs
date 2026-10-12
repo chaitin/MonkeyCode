@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { syncEngineModels } from './engine-models.mjs'
 import { resolveEngineSource } from './engine-source.mjs'
+import { goEnvironment } from './toolchains.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { values } = parseArgs({
@@ -34,10 +35,11 @@ mkdirSync(outDir, { recursive: true })
 const { version, revision, dirty } = source
 console.log(`building ohmyagent ${version} for ${GOOS}/${GOARCH} → ${out}`)
 // 版本由上面的 Git 校验注入，避免 Go 把外层桌面仓库的 commit 当成引擎版本。
+// 引擎子模块的 go.mod 没有 toolchain 行，GOTOOLCHAIN 让它也用 apps/runtime/go.mod 固定的那个 Go 版本。
 execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X github.com/chaitin/ohmyagent/internal/buildinfo.Version=${version}`, '-o', out, './cmd/ohmyagent'], {
   cwd: source.directory,
   stdio: 'inherit',
-  env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH },
+  env: goEnvironment(root, { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH }),
 })
 console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
 const after = resolveEngineSource(root, options)

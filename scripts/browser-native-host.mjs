@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { goEnvironment } from './toolchains.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const { values } = parseArgs({ options: { os: { type: 'string', default: { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform] }, arch: { type: 'string', default: process.arch }, development: { type: 'boolean', default: false } } })
@@ -16,5 +17,5 @@ if (!/^\d+(?:\.\d+){1,3}$/.test(manifest.version)) throw new Error('Invalid brow
 const extensionId = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32).replace(/[0-9a-f]/g, c => String.fromCharCode(97 + parseInt(c, 16)))
 const output = join(root, 'apps/desktop/resources/bin', `${values.os}-${values.arch}`, 'monkeyai-browser-host' + (values.development ? '-dev' : '') + (GOOS === 'windows' ? '.exe' : ''))
 mkdirSync(dirname(output), { recursive: true })
-execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X main.allowedExtensionIDs=${extensionId} -X main.componentVersion=${manifest.version}`, '-o', output, '.'], { cwd: join(root, 'apps/browser-native-host'), stdio: 'inherit', env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH } })
+execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X main.allowedExtensionIDs=${extensionId} -X main.componentVersion=${manifest.version}`, '-o', output, '.'], { cwd: join(root, 'apps/browser-native-host'), stdio: 'inherit', env: goEnvironment(root, { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH }) })
 console.log(`[browser-host] built ${values.os}-${values.arch} for extension ${extensionId}`)

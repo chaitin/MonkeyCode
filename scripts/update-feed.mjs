@@ -25,7 +25,10 @@ export function releaseNotesFile(project, override, required = false) {
   return file
 }
 
-export function releaseNotesHistory(project, targetVersion, currentNotes) {
+/** 更新索引只带最近这些版本的日志：每次检查更新都要下载整个索引，它不该随版本数无限长大；更早的日志在仓库 release-notes 里 */
+export const RELEASE_NOTES_HISTORY_LIMIT = 15
+
+export function releaseNotesHistory(project, targetVersion, currentNotes, limit = RELEASE_NOTES_HISTORY_LIMIT) {
   if (!valid(targetVersion) || prerelease(targetVersion)) throw new Error(`无效的发布版本：${targetVersion}`)
   const directory = join(project, 'release-notes')
   const notes = new Map()
@@ -41,7 +44,7 @@ export function releaseNotesHistory(project, targetVersion, currentNotes) {
   // Preserve the current release's explicit MONKEYAI_RELEASE_NOTES override, including repeat staging.
   const current = Array.isArray(currentNotes) ? currentNotes.find(entry => entry?.version === targetVersion)?.note : currentNotes
   if (typeof current === 'string' && current.trim()) notes.set(targetVersion, current.trim())
-  return [...notes].sort(([a], [b]) => rcompare(a, b)).map(([version, note]) => ({ version, note }))
+  return [...notes].sort(([a], [b]) => rcompare(a, b)).slice(0, limit).map(([version, note]) => ({ version, note }))
 }
 
 export function stageUpdateFeed(project, target) {

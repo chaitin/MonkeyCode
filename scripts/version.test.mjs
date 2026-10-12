@@ -10,9 +10,30 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nextVersion, runVersionCommand } from './version.mjs'
-import { compareVersions, isValidVersion, parseVersion } from './version-format.mjs'
+import { VERSION_TIME_ZONE, calendarDate, compareVersions, dateKey, isValidVersion, parseVersion } from './version-format.mjs'
 
 const at = text => new Date(`${text}T12:00:00Z`)
+
+test('release dates follow Asia/Shanghai, not UTC', () => {
+  assert.equal(VERSION_TIME_ZONE, 'Asia/Shanghai')
+  // 北京时间 10 月 11 日 01:05 发版，UTC 还是 10 日 17:05：版本号必须是 1011
+  assert.deepEqual(calendarDate(new Date('2026-10-10T17:05:00Z')), { year: 2026, month: 10, day: 11 })
+  assert.equal(dateKey(new Date('2026-10-10T17:05:00Z')), '26.1011')
+  assert.equal(dateKey(new Date('2026-10-10T15:59:59Z')), '26.1010')
+  assert.equal(dateKey(new Date('2026-12-31T16:00:00Z')), '27.101', '跨年同样按北京时间')
+  assert.equal(nextVersion({ current: '26.1010.2', now: new Date('2026-10-10T17:05:00Z') }), '26.1011.1')
+})
+
+test('new versions always move forward: automatic dates never go backwards and explicit lower versions are refused', () => {
+  // 当前版本写的是更晚的日期（提前准备或时钟不准）：沿用它的日期把序号加一
+  assert.equal(nextVersion({ current: '26.1020.1', now: at('2026-10-12') }), '26.1020.2')
+  assert.equal(nextVersion({ current: '26.1011.2', now: at('2026-10-11') }), '26.1011.3')
+  for (const options of [{ build: '1' }, { argument: '2026-10-09' }, { argument: 'v26.1011.1' }, { argument: 'v26.1011.2' }, { argument: '2026-10-11', build: '2' }]) {
+    assert.throws(() => nextVersion({ current: '26.1011.2', now: at('2026-10-11'), ...options }), /不高于当前版本 26\.1011\.2/, JSON.stringify(options))
+  }
+  assert.equal(nextVersion({ current: '26.1011.2', argument: '2026-10-11', build: '3' }), '26.1011.3')
+  assert.equal(nextVersion({ current: 'not-a-version', argument: 'v26.1011.1' }), '26.1011.1', '当前版本不是日期版本时不做比较')
+})
 
 test('versions follow the date, bump the daily counter, and accept explicit dates, counters and versions', () => {
   assert.equal(nextVersion({ current: '26.903.4', now: at('2026-09-04') }), '26.904.1')

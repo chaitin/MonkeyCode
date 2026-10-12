@@ -1,6 +1,6 @@
-# [INPUT]: 依赖 PR 或 main 提交、锁定依赖、Go 运行时与真实引擎。
-# [OUTPUT]: 执行跨平台类型、协议、脚本、运行时与浏览器测试；运行时集成场景统一使用 race 构建。
-# [POS]: 日常校验入口；质量、Linux 集成和 Windows 并行，check 汇总结果；Web 测试覆盖 Linux 与 Windows。
+# [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链与真实引擎。
+# [OUTPUT]: 执行跨平台类型、协议、脚本、运行时与浏览器测试，扫描 Go 与 Rust 依赖的已知漏洞；运行时集成场景统一使用 race 构建。
+# [POS]: 日常校验入口；质量、Linux 集成和 Windows 并行，check 汇总结果；打包脚本与 Web 测试都覆盖 Linux 与 Windows。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 的校验：类型检查、打包脚本测试、各包单元与集成测试。不打包安装包，发布仍由 desktop.yml 在 tag 上完成。
 name: ci
@@ -98,9 +98,11 @@ jobs:
           revision="$(node scripts/engine-source.mjs)"
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
+      # Go 版本来自 apps/runtime/go.mod 的 toolchain 行：发行包用哪个编译器，这里就用哪个测
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: vendor/ohmyagent/go.mod
+          go-version-file: apps/runtime/go.mod
+          check-latest: true
           # 引擎、Go 运行时与浏览器连接组件的模块缓存都要进 key，否则运行时的构建和测试每次都冷启动
           cache-dependency-path: |
             vendor/ohmyagent/go.sum
@@ -109,6 +111,23 @@ jobs:
 
       - name: Test the Go runtime
         run: pnpm test:runtime-go
+
+      # 发行二进制就是用这个固定工具链编的；标准库或依赖的已知漏洞要在日常 CI 里暴露，而不是等发版后扫安装包。
+      # 引擎是另一个仓库维护的子模块，它的漏洞在这里只提醒不阻断，升级子模块指针去修。
+      - name: Scan Go modules for known vulnerabilities
+        run: |
+          (cd apps/runtime && go run golang.org/x/vuln/cmd/govulncheck@latest ./...)
+          (cd apps/browser-native-host && go run golang.org/x/vuln/cmd/govulncheck@latest ./...)
+
+      - name: Scan the pinned engine for known vulnerabilities
+        continue-on-error: true
+        run: (cd vendor/ohmyagent && go run golang.org/x/vuln/cmd/govulncheck@latest ./...)
+
+      # office 预览服务是 Rust 程序；cargo audit 只读 Cargo.lock，用 runner 自带的 Rust 装一次工具即可
+      - name: Audit Rust dependencies of the office preview server
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --file vendor/docserver/office-preview-server/Cargo.lock
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -189,7 +208,8 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: vendor/ohmyagent/go.mod
+          go-version-file: apps/runtime/go.mod
+          check-latest: true
           cache-dependency-path: |
             apps/runtime/go.sum
             apps/browser-native-host/go.sum
@@ -205,6 +225,10 @@ jobs:
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      # tag 流水线会在 Windows 上跑这组测试；日常 CI 不在这里跑，路径分隔符之类的问题就会一直等到发版才暴露
+      - name: Test packaging scripts
+        run: pnpm test:package
 
       - name: Test web
         run: pnpm --filter @monkeyai/web test

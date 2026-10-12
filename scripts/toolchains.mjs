@@ -1,0 +1,65 @@
+/**
+ * [INPUT]: 依赖 apps/runtime 的 go.mod toolchain 行、office 预览服务的 rust-toolchain.toml 与 go version 输出。
+ * [OUTPUT]: 提供固定工具链的读取、GOTOOLCHAIN 环境注入与二进制 Go 版本核对。
+ * [POS]: 工具链版本的唯一来源；三个 Go 构建脚本、打包核验与 CI 都从这里取。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+/** 两个 Go 模块的 toolchain 行必须一致；以 runtime 的为准 */
+export const GO_MODULES = ['apps/runtime/go.mod', 'apps/browser-native-host/go.mod']
+export const RUST_TOOLCHAIN_FILE = 'vendor/docserver/office-preview-server/rust-toolchain.toml'
+
+export function parseGoToolchain(text) {
+  return /^toolchain\s+(go\d+\.\d+\.\d+)\s*$/m.exec(text)?.[1] ?? null
+}
+
+/** go.mod 里固定的 Go 版本，例如 go1.26.9 */
+export function pinnedGoToolchain(project, module = GO_MODULES[0]) {
+  const file = join(project, module)
+  const toolchain = parseGoToolchain(readFileSync(file, 'utf8'))
+  if (!toolchain) throw new Error(`${module} 缺少 toolchain 行，无法固定 Go 版本`)
+  return toolchain
+}
+
+/** 给 go 子进程的环境：GOTOOLCHAIN 指定精确版本，本机版本不符时 go 命令自己下载，引擎子模块的 go.mod 没有 toolchain 行也能跟着固定 */
+export function goEnvironment(project, env = process.env) {
+  return { ...env, GOTOOLCHAIN: pinnedGoToolchain(project) }
+}
+
+export function parseRustChannel(text) {
+  return /^channel\s*=\s*"([^"]+)"/m.exec(text)?.[1] ?? null
+}
+
+/** rust-toolchain.toml 固定的 Rust 版本 */
+export function pinnedRustChannel(project) {
+  const channel = parseRustChannel(readFileSync(join(project, RUST_TOOLCHAIN_FILE), 'utf8'))
+  if (!channel) throw new Error(`${RUST_TOOLCHAIN_FILE} 缺少 channel，无法固定 Rust 版本`)
+  return channel
+}
+
+/** `go version <file>` 的输出里的编译器版本，例如 "bin/monkeyai-runtime: go1.26.9" */
+export function parseGoBinaryVersion(output) {
+  return /:\s*(go\d+\.\d+(?:\.\d+)?(?:[a-z]+\d+)?)\b/.exec(output.split('\n')[0] ?? '')?.[1] ?? null
+}
+
+/** 读回二进制里记录的 Go 版本；交叉编译的产物也能读 */
+export function goBinaryVersion(project, file, run = execFileSync) {
+  const output = run('go', ['version', file], { encoding: 'utf8', stdio: 'pipe', env: goEnvironment(project) })
+  const version = parseGoBinaryVersion(String(output))
+  if (!version) throw new Error(`读不出 ${file} 的 Go 版本：${String(output).trim()}`)
+  return version
+}
+
+/** 产物里每个 Go 二进制都必须由固定的工具链编出来；旧二进制或别的机器编的会在这里被拦下 */
+export function goToolchainProblems(project, files, run = execFileSync) {
+  const expected = pinnedGoToolchain(project)
+  const problems = []
+  for (const file of files) {
+    const actual = goBinaryVersion(project, file, run)
+    if (actual !== expected) problems.push(`${file} 由 ${actual} 编译，固定的工具链是 ${expected}`)
+  }
+  return problems
+}

@@ -5,7 +5,7 @@
   "description": "MonkeyAI desktop agent monorepo",
   "packageManager": "pnpm@11.5.0",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "dev": "pnpm office-preview:build && pnpm runtime:go && pnpm browser:prepare:dev && concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @monkeyai/web dev\" \"wait-on http://localhost:5180 && MONKEYAI_WEB_URL=http://localhost:5180 pnpm --filter @monkeyai/desktop dev\"",
@@ -30,9 +30,10 @@
     "package:linux": "node scripts/package.mjs --linux --x64",
     "package:win": "node scripts/package.mjs --win --x64",
     "package:mac": "node scripts/package.mjs --mac",
-    "test:package": "node --test scripts/package.test.mjs scripts/package-contents.test.mjs scripts/update-feed.test.mjs scripts/verify-release.test.mjs scripts/engine-source.test.mjs scripts/engine-models.test.mjs scripts/version.test.mjs scripts/package-fuses.test.mjs scripts/package-ci.test.mjs scripts/release-preflight.test.mjs",
+    "test:package": "node --test scripts/package.test.mjs scripts/package-contents.test.mjs scripts/package-manifest.test.mjs scripts/update-feed.test.mjs scripts/verify-release.test.mjs scripts/release-gate.test.mjs scripts/release.test.mjs scripts/engine-source.test.mjs scripts/engine-models.test.mjs scripts/version.test.mjs scripts/toolchains.test.mjs scripts/build-info.test.mjs scripts/package-fuses.test.mjs scripts/package-ci.test.mjs scripts/release-preflight.test.mjs",
     "brand": "node scripts/brand.mjs",
-    "version:date": "node scripts/version.mjs"
+    "version:date": "node scripts/version.mjs",
+    "release:prepare": "node scripts/release.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.5",

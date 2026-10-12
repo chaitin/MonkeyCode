@@ -5,7 +5,9 @@
 成员清单：
 
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。
-- `browser-native-host.mjs`：实现 browser-native-host 的模块边界。
+- `browser-native-host.mjs`：实现 browser-native-host 的模块边界；用固定的 Go 工具链编译。
+- `build-info.mjs`：收集提交、tag、构建者、目标与工具链版本，写进 out/build-info.json 并从 app.asar 读回核对。
+- `build-info.test.mjs`：验证 build-info 的字段、写入位置与读回比对。
 - `browser-smoke.mjs`：启动 Web 预览服务，将夹具地址交给桌面浏览器烟测，转发退出状态并关闭服务。
 - `check-layers.mjs`：层间依赖检查：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 - `contract-race.mjs`：用 -race 编一个 Go 运行时，让起真运行时的测试对着它跑：契约场景（假引擎）、真引擎场景（引擎编好了才跑）、设计能力的集成测试。
@@ -15,32 +17,42 @@
 - `engine-source.test.mjs`：验证 engine-source 的行为。
 - `engine.mjs`：把 ohmyagent 从源码编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/。
 - `gen-go-methods.mjs`：维护 TypeScript 方法表与 Go 路由的一致性；Go 方法参数校验表生成器。
+- `is-main.mjs`：按真实路径判断模块是否作为命令入口执行；各脚本共用，经软链调用也不会静默跳过。
 - `layer-allowlist.json`：本目录的配置或资源文件。
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。
 - `notarization.mjs`：校验 API Key 或邮箱公证配置；准备临时私钥，并在成功或失败后清理。
+- `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
 - `package-ci.test.mjs`：验证 package-ci 的行为。
-- `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件。
+- `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件，构建子进程的环境剥掉签名与公证凭据。
 - `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；检查原生解包目录范围。
 - `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用临时 ASAR 验证污染拦截。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
+- `package-manifest.mjs`：安装包内容的唯一清单：Resources/bin 的精确文件、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
+- `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
 - `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
-- `package.mjs`：安装包构建与产物校验；文件白名单、图标与资源检查通过后整理更新目录。
-- `package.test.mjs`：验证打包输入、资源完整性与 ICNS 兼容性；覆盖 Finder 花屏回归。
-- `runtime-go.mjs`：把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/。
-- `release-preflight.mjs`：在安装依赖前检查 tag、更新地址、签名和公证配置；不构建或发布产物。
-- `release-preflight.test.mjs`：验证四平台发行前置条件、无依赖启动和 workflow 的 Secret 环境映射。
+- `package.mjs`：安装包构建与产物校验；发行模式先过门禁，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、签名与公证后整理更新目录。
+- `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性。
+- `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
+- `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
+- `release.mjs`：一键发版准备：算下一个版本、生成并要求填好日志、提交并打 tag，可选推送。
+- `release.test.mjs`：用临时 origin 仓库验证发版准备的流程与拦截。
+- `runtime-go.mjs`：把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/；用固定的 Go 工具链。
+- `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
+- `release-preflight.test.mjs`：验证四平台发行前置条件、门禁、无依赖启动、workflow 的 Secret 映射、固定工具链与缓存设置。
 - `sync-design-systems.mjs`：校验指定来源的设计系统清单，更新内置目录摘要和资源包 JSON。
-- `update-feed.mjs`：实现 update-feed 的模块边界；入口 releaseNotesFile、releaseNotesHistory、updateFeedUrl、stageUpdateFeed。
+- `toolchains.mjs`：工具链版本的唯一来源：读 go.mod 的 toolchain 行与 rust-toolchain.toml，注入 GOTOOLCHAIN，核对二进制的 Go 版本。
+- `toolchains.test.mjs`：验证工具链固定值的读取、两个 Go 模块一致与二进制版本核对。
+- `update-feed.mjs`：实现 update-feed 的模块边界；入口 releaseNotesFile、releaseNotesHistory、updateFeedUrl、stageUpdateFeed；索引只带最近 15 个版本的日志。
 - `update-feed.test.mjs`：验证 update-feed 的行为。
 - `verify-release.mjs`：实现 verify-release 的模块边界；入口 verifyRelease。
 - `verify-release.test.mjs`：验证 verify-release 的行为。
-- `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则。
-- `version.mjs`：统一版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包。
+- `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则；日期按 Asia/Shanghai。
+- `version.mjs`：统一版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；新版本必须高于当前版本。
 - `version.test.mjs`：验证 version 的行为。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

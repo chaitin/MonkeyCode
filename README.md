@@ -57,7 +57,7 @@ CSC_IDENTITY_AUTO_DISCOVERY=false pnpm package --dir
 版本号格式 `YY.MDD.N`：年（两位）、月日（月不补零、日补零）、当天第几个包。`26.904.2` 就是 2026 年 9 月 4 日的第 2 个包，`26.1004.1` 是 10 月 4 日，`26.101.1` 是 1 月 1 日。所有地方只有这一种写法：package.json、产物文件名、关于页、tag、各平台元数据。这是本项目约定的日期版本格式，兼容 SemVer 和 Windows 文件版本。按日期及当天序号递增发版，electron-updater 可正确比较新旧版本。
 
 ```bash
-pnpm version:date                # 今天（UTC）；当前版本已是今天则序号加一，否则从 1 开始
+pnpm version:date                # 今天（Asia/Shanghai）；当前版本已是今天则序号加一，否则从 1 开始；新版本必须高于当前版本
 pnpm version:date --build 7      # 指定序号
 pnpm version:date 2026-09-04     # 指定日期
 pnpm version:date v26.904.2      # 直接指定版本
@@ -73,7 +73,7 @@ MonkeyAI-26.904.2-linux-x86_64.AppImage
 MonkeyAI-26.904.2-linux-amd64.deb
 ```
 
-CI 只在推送 `vYY.MDD.N` tag 时构建。先用 `pnpm version:date` 生成新版本，填写对应的 `release-notes/<版本>.md` 并一起提交，再创建和推送同版本 tag。CI 会校验 tag、已提交版本和更新日志，任何不一致都会停止；不会修改版本号。已分发的版本使用新版本号发布修复。
+CI 只在推送 `vYY.MDD.N` tag 时构建。推荐用一条命令完成发版准备：`pnpm release:prepare` 在干净、与 origin/main 一致的 main 上算出下一个版本，第一次运行会生成 `release-notes/<版本>.md` 的模板并停下；填好日志再运行一次，它提交版本号和日志、打上 tag，加 `--push` 直接推送，CI 随即出四个平台的包。手工流程仍然可用：`pnpm version:date` 升版本，填写日志，一起提交，再创建和推送同版本 tag。CI 会校验 tag、已提交版本和更新日志，并要求 tag 高于所有已有版本 tag、提交已在 main 上；任何不一致都会停止，不会修改版本号。已分发的版本使用新版本号发布修复。
 
 ### 升级包（自动更新）
 
@@ -88,6 +88,8 @@ macOS、Windows 和 AppImage 默认在真正退出应用时安装（关窗收进
 更新源使用 HTTPS 静态目录（generic provider）。默认地址是占位值，未配置的安装包会显示“尚未配置更新服务”。
 这种包装上后永远收不到更新，而且要等装完才看得出来，所以 `pnpm package` 一开始就要求 `MONKEYAI_UPDATE_BASE_URL`：
 没设置就直接停下，只有明确加了 `--no-update` 或 `--dir` 的本地试装才放行（地址格式错误仍然一律拦下）。
+
+配置了更新根目录的就是发行包，本地和 CI 走同一套门禁：工作区必须干净（含子模块和未跟踪文件），HEAD 必须打着与版本一致的 `v` tag，这个 tag 必须高于所有已有版本 tag，提交必须已在 origin/main 上，并且不接受 `MONKEYAI_OHMYAGENT_SRC` 覆盖引擎源码。打包会先清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>` 以及前端、扩展、桌面的构建产物，再逐个编出来，所以别的分支或旧构建留下的文件进不了包。安装包里 `Resources/bin` 必须恰好是 `scripts/package-manifest.mjs` 清单上的文件，Resources 顶层多出一个清单外的条目就失败；新增随包程序要同时改清单和 `electron-builder.yml`，测试会核对两处一致。三个 Go 程序必须由 `apps/runtime/go.mod` 的 `toolchain` 行固定的编译器编出来，office 预览服务由 `rust-toolchain.toml` 固定的 Rust 编出来，本机版本不符时 go 与 rustup 会自动下载。产物的 app.asar 里带 `out/build-info.json`，记录提交、tag、构建者和工具链版本，打包后会读回核对。配置了公证凭据的 macOS 包还要通过 `stapler validate` 与 `spctl --assess`。
 在首次对外分发前设置真实地址：
 
 ```bash
@@ -152,7 +154,7 @@ pnpm package -l --x64 --no-update                 # 不配更新源的本地试�
 ```
 
 发行包需要设置 `MONKEYAI_UPDATE_BASE_URL`。`--dir` 和 `--no-update` 仅用于本地测试，tag 流程不接受这两个参数。
-一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go。OhMyAgent 已作为 `vendor/ohmyagent`
+一次指定一个平台和架构；不指定时使用本机平台和架构。仍需安装 Go 与 Rust（rustup），版本分别由 `apps/runtime/go.mod` 的 `toolchain` 行和 `vendor/docserver/office-preview-server/rust-toolchain.toml` 固定。OhMyAgent 已作为 `vendor/ohmyagent`
 子模块锁定到经过验证的 commit，首次使用先运行 `git submodule update --init --recursive`，或克隆时加 `--recurse-submodules`。
 默认构建要求子模块干净且与记录的版本一致；高级开发可通过 `MONKEYAI_OHMYAGENT_SRC` 使用独立源码，改动版本标记为 `-dirty`。
 本地准备、子模块升级和私有仓库 CI 权限配置见 [构建与发布](docs/BUILDING.md)。

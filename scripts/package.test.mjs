@@ -8,9 +8,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
-import { cargoInvocation, officePreviewBinaryPath, officePreviewFontPath, stageOfficePreviewFont } from './office-preview-server.mjs'
+import { delimiter, dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { BUILD_INPUTS, binaryDirectory, cleanBuildInputs, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { SIGNING_ENVIRONMENT, buildEnvironment } from './package-config.mjs'
+import { binFiles } from './package-manifest.mjs'
+import { collectBuildInfo, writeBuildInfo } from './build-info.mjs'
+import { pinnedGoToolchain } from './toolchains.mjs'
+import { LINUX_GLIBC, cargoInvocation, crossPreflightProblems, officePreviewBinaryPath, officePreviewFontPath, onPath, stageOfficePreviewFont, toolDirectories, toolEnvironment } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
@@ -45,15 +51,16 @@ test('package defaults to the host and applies Linux aliases and explicit archit
     const runtime = commands.find(command => command.label === '编译 runtime')
     assert.deepEqual(runtime.args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
     assert.ok(runtime.args[0].endsWith('runtime-go.mjs'))
-    assert.equal(runtimeBinaryPath('/project', target), '/project/apps/desktop/resources/bin/linux-x64/monkeyai-runtime')
+    // 期望路径用 join 拼：这组测试也在 Windows 的 tag 流水线上跑，分隔符不能写死
+    assert.equal(runtimeBinaryPath('/project', target), join('/project', 'apps/desktop/resources/bin/linux-x64/monkeyai-runtime'))
     // Rust 预览服务同样随安装包编译，目标与引擎一致
     const preview = commands.find(command => command.label === '编译 office 预览服务')
     assert.deepEqual(preview.args.slice(-4), ['--os', 'linux', '--arch', 'x64'])
     assert.ok(preview.args[0].endsWith('office-preview-server.mjs'))
-    assert.equal(officePreviewBinaryPath('/project', target), '/project/apps/desktop/resources/bin/linux-x64/office-preview-server')
+    assert.equal(officePreviewBinaryPath('/project', target), join('/project', 'apps/desktop/resources/bin/linux-x64/office-preview-server'))
   }
-  assert.equal(runtimeBinaryPath('/project', { os: 'win', arch: 'x64' }), '/project/apps/desktop/resources/bin/win-x64/monkeyai-runtime.exe')
-  assert.equal(officePreviewBinaryPath('/project', { os: 'win', arch: 'x64' }), '/project/apps/desktop/resources/bin/win-x64/office-preview-server.exe')
+  assert.equal(runtimeBinaryPath('/project', { os: 'win', arch: 'x64' }), join('/project', 'apps/desktop/resources/bin/win-x64/monkeyai-runtime.exe'))
+  assert.equal(officePreviewBinaryPath('/project', { os: 'win', arch: 'x64' }), join('/project', 'apps/desktop/resources/bin/win-x64/office-preview-server.exe'))
   assert.equal(parsePackageArgs(['-w', '--x64'], mac).os, 'win')
   assert.equal(parsePackageArgs(['-m', '--arm64'], mac).os, 'mac')
   assert.ok(packageCommands('/project', parsePackageArgs(['-l', '--dir'], mac)).at(-1).args.includes('--dir'))
@@ -200,12 +207,12 @@ test('macOS package verification checks both architectures, custom output, and s
 })
 
 test('the packaged frontend is located next to the app on every platform and matches the configured extra resource', () => {
-  assert.equal(webPayloadDir('/out', { os: 'mac', arch: 'arm64' }), '/out/mac-arm64/MonkeyAI.app/Contents/Resources/web')
-  assert.equal(webPayloadDir('/out', { os: 'mac', arch: 'x64' }), '/out/mac/MonkeyAI.app/Contents/Resources/web')
-  assert.equal(webPayloadDir('/out', { os: 'win', arch: 'x64' }), '/out/win-unpacked/resources/web')
-  assert.equal(webPayloadDir('/out', { os: 'win', arch: 'arm64' }), '/out/win-arm64-unpacked/resources/web')
-  assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'x64' }), '/out/linux-unpacked/resources/web')
-  assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'arm64' }), '/out/linux-arm64-unpacked/resources/web')
+  assert.equal(webPayloadDir('/out', { os: 'mac', arch: 'arm64' }), join('/out', 'mac-arm64/MonkeyAI.app/Contents/Resources/web'))
+  assert.equal(webPayloadDir('/out', { os: 'mac', arch: 'x64' }), join('/out', 'mac/MonkeyAI.app/Contents/Resources/web'))
+  assert.equal(webPayloadDir('/out', { os: 'win', arch: 'x64' }), join('/out', 'win-unpacked/resources/web'))
+  assert.equal(webPayloadDir('/out', { os: 'win', arch: 'arm64' }), join('/out', 'win-arm64-unpacked/resources/web'))
+  assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'x64' }), join('/out', 'linux-unpacked/resources/web'))
+  assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'arm64' }), join('/out', 'linux-arm64-unpacked/resources/web'))
   const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
   assert.match(yml, /- from: \.\.\/web\/dist\n {4}to: web\n/, 'extraResources 改了目标目录，webPayloadDir 要同步')
 })
@@ -289,13 +296,15 @@ test('a package without the office preview server for its target is rejected', t
   }
 })
 
-test('windows targets cross-compile with cargo-xwin off windows and build natively on windows', () => {
+test('windows targets cross-compile with cargo-xwin off windows, linux targets with cargo-zigbuild off linux, and natives build directly', () => {
   const linux = { os: 'linux', arch: 'x64' }
   const windows = { os: 'win', arch: 'x64' }
+  const mac = { os: 'mac', arch: 'arm64' }
   assert.deepEqual(cargoInvocation(windows, linux), {
     triple: 'x86_64-pc-windows-msvc',
     cross: true,
     viaXwin: true,
+    viaZig: false,
     args: ['xwin', 'build', '--release', '--target', 'x86_64-pc-windows-msvc'],
   })
   // Windows 主机原生 MSVC：不装 xwin，也不需要 --target
@@ -303,12 +312,66 @@ test('windows targets cross-compile with cargo-xwin off windows and build native
     triple: 'x86_64-pc-windows-msvc',
     cross: false,
     viaXwin: false,
+    viaZig: false,
     args: ['build', '--release'],
   })
   assert.deepEqual(cargoInvocation(linux, linux).args, ['build', '--release'])
-  // 非 Windows 的跨目标仍走普通 --target
+  // Linux 主机上的另一种架构仍走普通 --target
   assert.deepEqual(cargoInvocation({ os: 'linux', arch: 'arm64' }, linux).args, ['build', '--release', '--target', 'aarch64-unknown-linux-gnu'])
+  // Mac 上交叉到 Linux：zig 当链接器，glibc 下限写进目标三元组
+  assert.deepEqual(cargoInvocation(linux, mac), {
+    triple: 'x86_64-unknown-linux-gnu',
+    cross: true,
+    viaXwin: false,
+    viaZig: true,
+    args: ['zigbuild', '--release', '--target', `x86_64-unknown-linux-gnu.${LINUX_GLIBC}`],
+  })
+  // Mac 上的另一种 Mac 架构：苹果 SDK 两种都能链接，直接 --target
+  assert.deepEqual(cargoInvocation({ os: 'mac', arch: 'x64' }, mac).args, ['build', '--release', '--target', 'x86_64-apple-darwin'])
   assert.throws(() => cargoInvocation({ os: 'solaris', arch: 'x64' }, linux), /unsupported target/)
+})
+
+test('cross-compilation preflight names the missing rustup target, linker and cargo plugin for the pinned toolchain', () => {
+  const mac = { os: 'mac', arch: 'arm64' }
+  const channel = '1.89.0'
+  // rustup 的 target 装在 stable 上对固定版本不可见：按固定版本查
+  const queries = []
+  const probe = (installed, plugins = []) => (command, args) => {
+    queries.push([command, ...args])
+    if (command === 'rustup') return installed.join('\n') + '\n'
+    if (command === 'cargo' && plugins.includes(args[0])) return `cargo-${args[0]} 0.1\n`
+    throw new Error('not installed')
+  }
+  const found = tools => tool => tools.includes(tool)
+  assert.deepEqual(crossPreflightProblems(cargoInvocation(mac, mac), channel, { probe: probe([]), found: found([]) }), [], '本机目标不需要任何前置')
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'mac', arch: 'x64' }, mac), channel, { probe: probe(['aarch64-apple-darwin']), found: found([]) }), [`Rust ${channel} 没有安装目标 x86_64-apple-darwin：rustup target add x86_64-apple-darwin --toolchain ${channel}`])
+  assert.deepEqual(queries.at(-1), ['rustup', 'target', 'list', '--installed', '--toolchain', channel])
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'win', arch: 'x64' }, mac), channel, { probe: probe(['aarch64-apple-darwin'], ['xwin']), found: found(['clang-cl', 'llvm-lib']) }), [
+    `Rust ${channel} 没有安装目标 x86_64-pc-windows-msvc：rustup target add x86_64-pc-windows-msvc --toolchain ${channel}`,
+    '交叉编译 Windows 需要 LLVM 工具 lld-link：brew install llvm lld',
+  ])
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'linux', arch: 'x64' }, mac), channel, { probe: probe(['x86_64-unknown-linux-gnu']), found: found([]) }), [
+    '交叉编译 Linux 需要 cargo-zigbuild：cargo install cargo-zigbuild',
+    '交叉编译 Linux 需要 zig 作为链接器：brew install zig',
+  ])
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'linux', arch: 'x64' }, mac), channel, { probe: probe(['x86_64-unknown-linux-gnu'], ['zigbuild']), found: found(['zig']) }), [])
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'win', arch: 'x64' }, mac), channel, { probe: probe(['x86_64-pc-windows-msvc'], ['xwin']), found: found(['clang-cl', 'lld-link', 'llvm-lib']) }), [])
+  // 没有 rustup（例如系统包装的 cargo）时跳过 target 检查，交给 cargo 自己报错
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'mac', arch: 'x64' }, mac), channel, { probe: () => { throw new Error('ENOENT') }, found: found([]) }), [])
+  assert.equal(onPath('definitely-not-a-tool-' + process.pid, process.env), false)
+  assert.equal(onPath('node', { PATH: dirname(process.execPath) }), true)
+})
+
+test('Homebrew keg-only LLVM tool directories are discovered newest-first and prepended to PATH once', () => {
+  const tree = { '/opt/homebrew/opt': ['llvm', 'lld@22', 'llvm@22', 'z3', 'lld', 'llvm@19'], '/usr/local/opt': ['llvm@23'] }
+  const bins = new Set(['/opt/homebrew/opt/llvm/bin', '/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/usr/local/opt/llvm@23/bin'])
+  const options = { list: root => { if (!tree[root]) throw new Error('ENOENT'); return tree[root] }, exists: path => bins.has(path) }
+  assert.deepEqual(toolDirectories(options), ['/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm@23/bin'])
+  assert.deepEqual(toolDirectories({ ...options, roots: ['/nowhere'] }), [])
+  const env = toolEnvironment({ PATH: ['/usr/bin', '/opt/homebrew/opt/llvm/bin'].join(delimiter), HOME: '/Users/x' }, toolDirectories(options))
+  assert.equal(env.HOME, '/Users/x')
+  assert.deepEqual(env.PATH.split(delimiter), ['/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/usr/local/opt/llvm@23/bin', '/usr/bin', '/opt/homebrew/opt/llvm/bin'], '已在 PATH 里的目录不重复，新目录排在最前面')
+  assert.deepEqual(toolEnvironment({ PATH: '/usr/bin' }, []), { PATH: '/usr/bin' })
 })
 
 test('the font substitution map ships next to the office preview server binary', t => {
@@ -511,4 +574,105 @@ test('packaged sharp / vectorizer must be the target platform binaries and nothi
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
+})
+
+// ---------- 发行流水线封闭性：构建输入、清单、工具链、构建信息、凭据隔离 ----------
+
+test('build subprocesses never see signing or notarization credentials; only electron-builder gets the full environment', () => {
+  const environment = { PATH: '/bin', CSC_LINK: '/cert.p12', CSC_KEY_PASSWORD: 'secret', CSC_IDENTITY_AUTO_DISCOVERY: 'true', WIN_CSC_LINK: '/win.p12', APPLE_API_KEY: '/tmp/AuthKey.p8', APPLE_API_KEY_ID: 'ABC', APPLE_ID: 'a@b', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', GOTOOLCHAIN: 'go1.26.9' }
+  assert.deepEqual(buildEnvironment(environment), { PATH: '/bin', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', GOTOOLCHAIN: 'go1.26.9' })
+  assert.deepEqual(packageEnvironment(environment), environment)
+  for (const key of ['CSC_LINK', 'WIN_CSC_KEY_PASSWORD', 'APPLE_TEAM_ID']) assert.ok(SIGNING_ENVIRONMENT.test(key), key)
+  for (const key of ['PATH', 'MONKEYAI_RELEASE_NOTES', 'CARGO_HOME']) assert.equal(SIGNING_ENVIRONMENT.test(key), false, key)
+})
+
+test('packaging starts from empty build inputs so leftovers from other branches or renamed files cannot ride along', t => {
+  const root = temporary(t)
+  const target = { os: 'mac', arch: 'arm64' }
+  const stale = join(binaryDirectory(root, target), 'office-preview-server-from-another-branch')
+  const untouched = join(root, 'apps/desktop/resources/bin/win-x64/ohmyagent.exe')
+  for (const file of [stale, untouched, ...BUILD_INPUTS.map(path => join(root, path, 'old.js'))]) {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, 'stale')
+  }
+  const cleaned = cleanBuildInputs(root, target)
+  assert.deepEqual(cleaned, [join(root, 'apps/desktop/resources/bin/mac-arm64'), ...BUILD_INPUTS.map(path => join(root, path))])
+  for (const directory of cleaned) assert.equal(existsSync(directory), false, `${directory} 必须被清空`)
+  assert.ok(existsSync(untouched), '其它目标平台的目录不动')
+})
+
+test('the bin directory must contain exactly the manifest before electron-builder runs', t => {
+  const root = temporary(t)
+  for (const target of [{ os: 'mac', arch: 'arm64' }, { os: 'win', arch: 'x64' }, { os: 'linux', arch: 'x64' }]) {
+    const bin = binaryDirectory(root, target)
+    mkdirSync(bin, { recursive: true })
+    assert.throws(() => verifyBinDirectory(root, target), /bin 缺少 /)
+    for (const name of binFiles(target.os)) writeFileSync(join(bin, name), 'fixture')
+    verifyBinDirectory(root, target)
+    writeFileSync(join(bin, 'monkeyai-browser-host-dev'), 'dev helper')
+    assert.throws(() => verifyBinDirectory(root, target), /混入清单之外的文件：monkeyai-browser-host-dev/)
+  }
+})
+
+test('Go programs in the package must come from the pinned toolchain', t => {
+  const root = temporary(t)
+  const target = { os: 'linux', arch: 'x64' }
+  const pinned = pinnedGoToolchain(fileURLToPath(new URL('..', import.meta.url)))
+  mkdirSync(join(root, 'apps/runtime'), { recursive: true })
+  writeFileSync(join(root, 'apps/runtime/go.mod'), `module fixture\n\ngo 1.24.0\n\ntoolchain ${pinned}\n`)
+  const stale = new Set([join(binaryDirectory(root, target), 'ohmyagent')])
+  const run = (command, args) => `${args[1]}: ${stale.has(args[1]) ? 'go1.26.5' : pinned}\n`
+  assert.throws(() => verifyGoToolchains(root, target, run), error => /ohmyagent 由 go1\.26\.5 编译/.test(error.message) && !/monkeyai-runtime 由/.test(error.message))
+  stale.clear()
+  verifyGoToolchains(root, target, run)
+})
+
+test('the packaged Resources are checked against the manifest and the build info is read back from app.asar', async t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  mkdirSync(join(root, 'apps/runtime'), { recursive: true })
+  writeFileSync(join(root, 'apps/runtime/go.mod'), 'module fixture\n\ngo 1.24.0\n\ntoolchain go1.26.9\n')
+  mkdirSync(join(root, 'vendor/docserver/office-preview-server'), { recursive: true })
+  writeFileSync(join(root, 'vendor/docserver/office-preview-server/rust-toolchain.toml'), '[toolchain]\nchannel = "1.89.0"\n')
+  const project = fileURLToPath(new URL('..', import.meta.url))
+  const target = { os: 'win', arch: 'x64' }
+  const output = join(root, 'dist')
+  const resources = dirname(webPayloadDir(output, target))
+  mkdirSync(join(resources, 'bin'), { recursive: true })
+  assert.throws(() => verifyResources(root, target, output), /bin 缺少 /)
+  for (const name of binFiles('win')) writeFileSync(join(resources, 'bin', name), 'fixture')
+  for (const name of ['web', 'browser-extension', 'design-expert', 'tray', 'app.asar.unpacked']) mkdirSync(join(resources, name), { recursive: true })
+  for (const name of ['app-update.yml', 'icon.png', 'elevate.exe']) writeFileSync(join(resources, name), '')
+  // 构建信息随 out/ 进 asar，用真实的 asar 打包核对读回
+  const git = (_project, args) => (args[0] === 'rev-parse' ? 'c'.repeat(40) : args[0] === 'tag' ? 'v26.910.4' : '')
+  const info = collectBuildInfo({ project, target, version: '26.910.4', release: true, env: {}, git })
+  writeBuildInfo(root, info)
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  const { createPackageWithOptions } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('@electron/asar')
+  await createPackageWithOptions(join(root, 'apps/desktop'), join(resources, 'app.asar'), {})
+  verifyResources(root, target, output)
+  verifyBuildInfo(root, target, info, output)
+  assert.throws(() => verifyBuildInfo(root, target, { ...info, commit: 'd'.repeat(40) }, output), /构建信息与本次构建不符/)
+  writeFileSync(join(resources, 'stray.yaml'), '')
+  assert.throws(() => verifyResources(root, target, output), /Resources 混入清单之外的条目：stray\.yaml/)
+})
+
+test('macOS notarization is verified with stapler and spctl only when credentials are configured', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  const target = { os: 'mac', arch: 'arm64' }
+  const calls = []
+  const ok = (command, args) => { calls.push([command, ...args]); return command === 'xcrun' ? { status: 0, stdout: 'Processing: app\nThe validate action worked!\n', stderr: '' } : { status: 0, stdout: '', stderr: 'app: accepted\nsource=Notarized Developer ID\norigin=Developer ID Application: Example (TEAM)\n' } }
+  assert.equal(verifyMacNotarization(root, target, {}, () => assert.fail('没有公证凭据时不应调用任何命令')), false)
+  assert.equal(verifyMacNotarization(root, { ...target, dir: true }, { APPLE_API_KEY: '/tmp/key.p8' }, () => assert.fail('--dir 不核对公证')), false)
+  assert.equal(verifyMacNotarization(root, { os: 'linux', arch: 'x64' }, { APPLE_ID: 'a@b' }, () => assert.fail('其它平台没有公证')), false)
+  assert.equal(verifyMacNotarization(root, target, { APPLE_API_KEY: '/tmp/key.p8' }, ok), true)
+  const app = join(root, 'apps/desktop/dist/mac-arm64/MonkeyAI.app')
+  assert.deepEqual(calls, [['xcrun', 'stapler', 'validate', app], ['spctl', '--assess', '--type', 'execute', '--verbose=2', app]])
+  const unnotarized = (command, args) => (command === 'xcrun' ? ok(command, args) : { status: 3, stdout: '', stderr: 'app: rejected\nsource=Unnotarized Developer ID\n' })
+  assert.throws(() => verifyMacNotarization(root, target, { APPLE_ID: 'a@b' }, unnotarized), /没有通过公证核对（spctl --assess）[\s\S]*Unnotarized/)
+  const unstapled = () => ({ status: 65, stdout: '', stderr: 'app does not have a ticket stapled to it.' })
+  assert.throws(() => verifyMacNotarization(root, target, { APPLE_API_KEY: '/tmp/key.p8' }, unstapled), /没有通过公证核对（xcrun stapler）/)
 })

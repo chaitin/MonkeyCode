@@ -4,12 +4,13 @@
 
 成员清单：
 
-- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，Web 测试覆盖 Linux 与 Windows，check 汇总全部结果并保留原门禁名称。
-- `desktop.yml`：四平台 tag 构建；安装依赖前预检发行配置，预检和打包复用同一环境映射，产物只上传 artifact。
+- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，打包脚本与 Web 测试都覆盖 Linux 与 Windows，integration 用 govulncheck 和 cargo audit 扫已知漏洞，check 汇总全部结果并保留原门禁名称。
+- `desktop.yml`：四平台 tag 构建；拉完整历史与 tag，安装依赖前预检发行配置并过发行门禁，预检和打包复用同一环境映射，不恢复缓存，产物只上传 artifact。
 
 更新地址优先读取 Secret，兼容同名 Variable。
 macOS 发行要求正式签名，Windows 签名可选。
-签名与公证值仅交给预检和打包步骤。
+签名与公证值仅交给预检和打包步骤；打包脚本再只把它们交给 electron-builder 子进程。
+Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
 浏览器扩展与 Native Host 构建一次，烟测复用产物。
 quality 无需引擎子模块；另外两个测试任务先验证 Go，再安装 JS 依赖。

@@ -1,22 +1,27 @@
 /**
- * [INPUT]: 依赖 package-config、各平台构建器与文件范围、资源、图标及签名校验器。
- * [OUTPUT]: 提供打包命令与产物验证；校验通过后整理更新目录。
- * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用。
+ * [INPUT]: 依赖 package-config、产物清单、发行门禁、固定工具链、各平台构建器与资源、图标、签名校验器。
+ * [OUTPUT]: 提供打包命令、构建输入清理与产物验证；发行模式先过门禁，校验通过后整理更新目录。
+ * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用，清单、门禁与工具链规则本地和 CI 一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
+import { isMain } from './is-main.mjs'
 import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './package-native.mjs'
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
-import { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
+import { buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
+import { GO_PROGRAMS, binDirectoryProblems, programFile, resourcesProblems } from './package-manifest.mjs'
+import { assertReleaseGate } from './release-gate.mjs'
+import { goToolchainProblems } from './toolchains.mjs'
 
 export { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 
@@ -36,6 +41,20 @@ export function packageCommands(project, target, feedUrl, notesFile) {
   ]
 }
 
+/** 目标平台的 bin 源目录；四个程序和字体映射都编到这里，再由 extraResources 按清单复制进 Resources/bin */
+export function binaryDirectory(project, target) {
+  return join(project, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`)
+}
+
+/** 每次打包都从空目录开始：bin 目录会跨分支累积旧构建，web 与扩展的 dist 会留下改名前的文件 */
+export const BUILD_INPUTS = ['apps/web/dist', 'apps/browser-extension/dist', 'apps/desktop/out']
+
+export function cleanBuildInputs(project, target) {
+  const directories = [binaryDirectory(project, target), ...BUILD_INPUTS.map(path => join(project, path))]
+  for (const directory of directories) rmSync(directory, { recursive: true, force: true })
+  return directories
+}
+
 // 钥匙串按签名身份识别更新；发行包不能混入 ad-hoc、开发证书或其他团队签名的版本。
 const MAC_RELEASE_REQUIREMENT = 'identifier "com.chaitin.monkeyai" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "8Z56KX83T3"'
 
@@ -49,6 +68,28 @@ export function verifyMacSigning(project, target, run = execFileSync) {
     throw new Error(`macOS 安装包必须使用团队 8Z56KX83T3 的 Developer ID 签名，且应用标识为 com.chaitin.monkeyai。请检查签名证书；本地目录测试可使用 --dir。\n${String(error.stderr ?? error.message).trim()}`, { cause: error })
   }
   console.log('[package] macOS 发行签名身份核对通过')
+}
+
+/** 配置了公证凭据的发行包必须真的带着公证票据并通过 Gatekeeper 评估；只签名不公证的包装上会被拦下 */
+export function verifyMacNotarization(project, target, env = process.env, run = (command, args) => spawnSync(command, args, { encoding: 'utf8' })) {
+  if (target.os !== 'mac' || target.dir) return false
+  if (!env.APPLE_API_KEY?.trim() && !env.APPLE_ID?.trim()) {
+    console.log('[package] 未配置公证凭据：安装包只签名未公证，Gatekeeper 会拦下它，不能对外分发')
+    return false
+  }
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const app = electronBinary(join(project, 'apps/desktop/dist'), target, productName)
+  // stapler 验证票据；spctl 把评估结果写在 stderr，两条输出一起看
+  for (const [command, args, pattern] of [
+    ['xcrun', ['stapler', 'validate', app], /worked/i],
+    ['spctl', ['--assess', '--type', 'execute', '--verbose=2', app], /Notarized Developer ID/],
+  ]) {
+    const result = run(command, args)
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
+    if (result.status !== 0 || !pattern.test(output)) throw new Error(`macOS 安装包没有通过公证核对（${command} ${args[0]}）：\n${output.trim() || result.error?.message || ''}`)
+  }
+  console.log('[package] macOS 公证票据与 Gatekeeper 评估通过')
+  return true
 }
 
 /** 产物里前端文件的位置；与 electron-builder.yml 的 extraResources（../web/dist → web）对应 */
@@ -66,6 +107,41 @@ export function verifyAppContents(project, target, output = join(project, 'apps/
   const problems = appContentsProblems(resources)
   if (problems.length) throw new Error(`安装包的应用文件范围不正确：\n  ${problems.join('\n  ')}\n请检查各平台 files 的正向白名单；开发缓存不能随安装包分发。`)
   console.log('[package] 应用文件白名单核对通过')
+}
+
+/** Resources 顶层与 bin 必须和清单一致：多出来的文件就是别的分支或旧构建的残留，少了装上起不来 */
+export function verifyResources(project, target, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
+  const problems = resourcesProblems(resources, target.os)
+  if (problems.length) throw new Error(`安装包的 Resources 与产物清单不一致：\n  ${problems.join('\n  ')}\n清单在 scripts/package-manifest.mjs；新增资源要同时改清单和 electron-builder.yml。`)
+  console.log('[package] Resources 与 bin 清单核对通过')
+}
+
+/** electron-builder 开工前，bin 源目录必须恰好是清单上的文件 */
+export function verifyBinDirectory(project, target) {
+  const problems = binDirectoryProblems(binaryDirectory(project, target), target.os)
+  if (problems.length) throw new Error(`bin 目录与产物清单不一致：\n  ${problems.join('\n  ')}\n打包只接受本次构建产出的文件；清单在 scripts/package-manifest.mjs。`)
+  console.log('[package] bin 目录与清单一致')
+}
+
+/** 三个 Go 程序都必须由 go.mod 固定的工具链编出来；旧二进制或别的机器编的会在这里被拦下 */
+export function verifyGoToolchains(project, target, run) {
+  const files = GO_PROGRAMS.map(name => join(binaryDirectory(project, target), programFile(name, target.os)))
+  const problems = goToolchainProblems(project, files, run)
+  if (problems.length) throw new Error(`Go 二进制的编译器版本与固定的工具链不符：\n  ${problems.join('\n  ')}`)
+  console.log('[package] Go 二进制的工具链核对通过')
+}
+
+/** 产物里的构建信息必须就是这次写进去的 */
+export function verifyBuildInfo(project, target, expected, output = join(project, 'apps/desktop/dist')) {
+  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
+  let actual
+  try { actual = readPackagedBuildInfo(resources) } catch (error) { throw new Error(`读不到产物里的构建信息：${error.message}`) }
+  const problems = buildInfoProblems(actual, expected)
+  if (problems.length) throw new Error(`产物里的构建信息与本次构建不符：\n  ${problems.join('\n  ')}`)
+  console.log(`[package] 构建信息核对通过：${String(actual.commit).slice(0, 12)}${actual.tag ? ` ${actual.tag}` : ''}，${actual.builder}`)
 }
 
 /** index.html 里引用的根路径资源；vite 的 base 是 '/'，app://monkeyai/ 同样按根解析 */
@@ -183,19 +259,28 @@ export function writePackageChecksums(project, target) {
 async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
-    console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir] [--no-update] [--win-target nsis|zip,…]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n--win-target 覆盖 Windows 产物形态（默认按 electron-builder.yml 的 nsis）；Linux 上交叉打包可给 zip。\n更新根目录用 MONKEYAI_UPDATE_BASE_URL 指定；--no-update 才允许打出带占位更新地址的包。\n产物位于 apps/desktop/dist；只打包，不发布。')
+    console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir] [--no-update] [--win-target nsis|zip,…]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n--win-target 覆盖 Windows 产物形态（默认按 electron-builder.yml 的 nsis）；Linux 上交叉打包可给 zip。\n更新根目录用 MONKEYAI_UPDATE_BASE_URL 指定；--no-update 才允许打出带占位更新地址的包。\n配置了更新根目录就是发行包：工作区必须干净，HEAD 必须打着与版本一致的 tag 且在 origin/main 上。\n产物位于 apps/desktop/dist；只打包，不发布。')
     return
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
-  const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, Boolean(feed))
+  const release = Boolean(feed)
+  const { version } = JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8'))
+  if (release) {
+    assertReleaseGate(root, version)
+    console.log(`[package] 发行门禁通过：v${version}`)
+  }
+  const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, release)
   const commands = packageCommands(root, target, feed, notes)
-  const run = ({ label, cwd, args }) => {
+  const cleaned = cleanBuildInputs(root, target)
+  console.log(`[package] 已清空构建输入：${cleaned.map(directory => relative(root, directory)).join('、')}`)
+  // 构建子进程拿不到签名与公证凭据；只有最后的 electron-builder 用完整环境
+  const run = ({ label, cwd, args }, env = buildEnvironment()) => {
     console.log(`[package] ${label}`)
-    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: packageEnvironment() })
+    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env })
     if (label === '编译浏览器连接') {
-      const helper = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'monkeyai-browser-host.exe' : 'monkeyai-browser-host')
+      const helper = join(binaryDirectory(root, target), programFile('monkeyai-browser-host', target.os))
       if (!binaryMatchesTarget(helper, target)) throw new Error(`浏览器连接组件的平台或架构不匹配：${helper}`)
     }
     if (label === '编译 runtime') {
@@ -207,12 +292,20 @@ async function main() {
       if (!binaryMatchesTarget(preview, target)) throw new Error(`office 预览服务的平台或架构不匹配：${preview}`)
     }
   }
-  run(commands[0])
-  const agent = join(root, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`, target.os === 'win' ? 'ohmyagent.exe' : 'ohmyagent')
+  const [agentBuild, ...rest] = commands
+  const installer = rest.pop()
+  run(agentBuild)
+  const agent = join(binaryDirectory(root, target), programFile('ohmyagent', target.os))
   if (!binaryMatchesTarget(agent, target)) throw new Error(`agent 的平台或架构不匹配：${agent}`)
   prepareNative({ root, ...target })
-  for (const command of commands.slice(1)) run(command)
+  for (const command of rest) run(command)
+  verifyBinDirectory(root, target)
+  verifyGoToolchains(root, target)
+  const info = collectBuildInfo({ project: root, target, version, release })
+  writeBuildInfo(root, info)
+  run(installer, packageEnvironment())
   verifyAppContents(root, target)
+  verifyResources(root, target)
   verifyWebPayload(root, target)
   verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)
@@ -220,16 +313,18 @@ async function main() {
   verifyOfficePreviewFontsPayload(root, target)
   verifyBrowserPayload(root, target)
   verifyNativeModules(root, target)
+  verifyBuildInfo(root, target, info)
   verifyMacIcon(root, target)
   // 签名之前 electron-builder 已经改写了 fuses；这里读回产物核对，不一致直接失败
   await verifyFuses(root, target)
   verifyMacSigning(root, target)
+  verifyMacNotarization(root, target)
   writePackageChecksums(root, target)
   stageUpdateFeed(root, target)
   console.log(`[package] 完成：${join(root, 'apps/desktop/dist')}`)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   try { await main() } catch (error) {
     console.error(`[package] ${error.message}`)
     process.exitCode = 1

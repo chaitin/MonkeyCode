@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖已提交版本、对应发布说明与版本格式规则。
  * [OUTPUT]: 提供 verifyRelease 与 tag 校验命令。
- * [POS]: 发布版本的纯文件校验；发行环境由 release-preflight 组合校验。
+ * [POS]: 发布版本的纯文件校验；工作区、tag 顺序与主干归属由 release-gate 校验，发行环境由 release-preflight 组合校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { isMain } from './is-main.mjs'
 import { isValidVersion, parseVersion } from './version-format.mjs'
 
 export function verifyRelease(project, tag) {
@@ -23,7 +24,7 @@ export function verifyRelease(project, tag) {
   return version
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   try {
     const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
     console.log(`发布版本校验通过：${verifyRelease(project, process.argv[2])}`)

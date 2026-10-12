@@ -8,8 +8,10 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { isMain } from './is-main.mjs'
+import { goEnvironment } from './toolchains.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -30,17 +32,17 @@ export function buildRuntime(project, { os, arch }) {
     execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X github.com/chaitin/MonkeyAI/runtime/internal/app.Version=${version}`, '-o', out, './cmd/monkeyai-runtime'], {
       cwd: join(project, 'apps/runtime'),
       stdio: 'inherit',
-      env: { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH },
+      env: goEnvironment(project, { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH }),
     })
   } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('找不到 go：运行时是 Go 程序，请安装 Go 1.24 及以上（docs/BUILDING.md）', { cause: error })
+    if (error.code === 'ENOENT') throw new Error('找不到 go：运行时是 Go 程序，请安装 Go（docs/BUILDING.md）；具体版本由 apps/runtime/go.mod 的 toolchain 行固定，go 命令会自己下载', { cause: error })
     throw error
   }
   console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
   return out
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   const { values } = parseArgs({
     options: {
       os: { type: 'string', default: { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform] },

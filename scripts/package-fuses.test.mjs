@@ -7,6 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import { EXPECTED_FUSES, asarIntegrityPlist, decodeFuseWire, electronBinary, fuseMismatches } from './package-fuses.mjs'
 
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
@@ -39,10 +40,11 @@ test('fuse wire states decode to booleans and mismatches are reported by name', 
 
 test('binary and plist paths follow electron-builder output layout for every target', () => {
   // macOS 传 .app 包路径：@electron/fuses 只对以 .app 结尾的路径正确定位 Electron Framework
-  assert.equal(electronBinary('/out', { os: 'mac', arch: 'arm64' }), '/out/mac-arm64/MonkeyAI.app')
-  assert.equal(electronBinary('/out', { os: 'mac', arch: 'x64' }), '/out/mac/MonkeyAI.app')
-  assert.equal(electronBinary('/out', { os: 'win', arch: 'x64' }), '/out/win-unpacked/MonkeyAI.exe')
-  assert.equal(electronBinary('/out', { os: 'linux', arch: 'x64' }), '/out/linux-unpacked/monkeyai')
-  assert.equal(electronBinary('/out', { os: 'linux', arch: 'arm64' }), '/out/linux-arm64-unpacked/monkeyai')
-  assert.equal(asarIntegrityPlist('/out', { os: 'mac', arch: 'arm64' }), '/out/mac-arm64/MonkeyAI.app/Contents/Info.plist')
+  // 期望值用 join 拼：这组测试也在 Windows 的 tag 流水线上跑，分隔符不能写死
+  assert.equal(electronBinary('/out', { os: 'mac', arch: 'arm64' }), join('/out', 'mac-arm64/MonkeyAI.app'))
+  assert.equal(electronBinary('/out', { os: 'mac', arch: 'x64' }), join('/out', 'mac/MonkeyAI.app'))
+  assert.equal(electronBinary('/out', { os: 'win', arch: 'x64' }), join('/out', 'win-unpacked/MonkeyAI.exe'))
+  assert.equal(electronBinary('/out', { os: 'linux', arch: 'x64' }), join('/out', 'linux-unpacked/monkeyai'))
+  assert.equal(electronBinary('/out', { os: 'linux', arch: 'arm64' }), join('/out', 'linux-arm64-unpacked/monkeyai'))
+  assert.equal(asarIntegrityPlist('/out', { os: 'mac', arch: 'arm64' }), join('/out', 'mac-arm64/MonkeyAI.app/Contents/Info.plist'))
 })

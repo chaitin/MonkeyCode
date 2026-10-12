@@ -5,16 +5,21 @@
 //   node scripts/office-preview-server.mjs                      当前平台
 //   node scripts/office-preview-server.mjs --os win --arch x64  交叉编译
 //
-// 与 runtime-go.mjs 不同，Rust 交叉编译依赖工具链：
-//   - 非 Windows 主机交叉到 Windows：走 `cargo xwin build`（msvc 目标，clang-cl/lld-link/llvm-lib 链接，
-//     自动下载 Windows SDK）。前置：cargo install cargo-xwin、LLVM 工具、rustup target add <triple>。
-//   - Windows 主机：原生 MSVC，直接 `cargo build [--target <triple>]`。
-//   - 其余目标：`cargo build --target <triple>`（mac 只能在 macOS 上打）。
+// Rust 版本由 crate 里的 rust-toolchain.toml 固定（scripts/toolchains.mjs 读它）。rustup 的 target 按工具链分别安装，
+// 交叉目标必须装在这条固定的工具链上：rustup target add <triple> --toolchain <版本>。
+// 与 runtime-go.mjs 不同，Rust 交叉编译还依赖链接器：
+//   - 非 Windows 主机交叉到 Windows：`cargo xwin build`（msvc 目标，clang-cl / lld-link / llvm-lib 链接，自动下载 Windows SDK）。
+//     前置：cargo install cargo-xwin；brew install llvm lld。这两个包是 keg-only，脚本会自己把它们的 bin 目录放进 PATH。
+//   - 非 Linux 主机交叉到 Linux：`cargo zigbuild`，用 zig 当链接器，glibc 下限固定为 2.31（与 node-pty 的 bullseye 镜像一致）。
+//     前置：brew install zig；cargo install cargo-zigbuild。
+//   - Windows 主机：原生 MSVC；Linux 主机，以及 macOS 上的两种 Mac 架构：直接 `cargo build [--target <triple>]`。
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { isMain } from './is-main.mjs'
+import { pinnedRustChannel } from './toolchains.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -27,6 +32,9 @@ export const RUST_TARGETS = {
   'linux-x64': 'x86_64-unknown-linux-gnu',
   'linux-arm64': 'aarch64-unknown-linux-gnu',
 }
+
+/** 交叉到 Linux 时 zig 链接的 glibc 下限：Ubuntu 20.04 起可运行，与 node-pty 的 bullseye 镜像一致 */
+export const LINUX_GLIBC = '2.31'
 
 const host = {
   os: { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform] ?? process.platform,
@@ -52,51 +60,113 @@ export function stageOfficePreviewFont(project, { os, arch }) {
   return dest
 }
 
-/** 计算 cargo 调用：Windows 目标在非 Windows 主机走 cargo-xwin（msvc 目标），本机目标直接 build */
+/** 计算 cargo 调用：Windows 目标在非 Windows 主机走 cargo-xwin，Linux 目标在非 Linux 主机走 cargo-zigbuild，其余直接 build */
 export function cargoInvocation(target, hostPlatform = host) {
   const key = `${target.os}-${target.arch}`
   const triple = RUST_TARGETS[key]
   if (!triple) throw new Error(`unsupported target ${key}`)
   const cross = key !== `${hostPlatform.os}-${hostPlatform.arch}`
   const viaXwin = target.os === 'win' && hostPlatform.os !== 'win'
-  const args = [...(viaXwin ? ['xwin'] : []), 'build', '--release', ...(cross ? ['--target', triple] : [])]
-  return { triple, cross, viaXwin, args }
+  const viaZig = target.os === 'linux' && hostPlatform.os !== 'linux'
+  const args = viaXwin
+    ? ['xwin', 'build', '--release', '--target', triple]
+    : viaZig
+      ? ['zigbuild', '--release', '--target', `${triple}.${LINUX_GLIBC}`]
+      : ['build', '--release', ...(cross ? ['--target', triple] : [])]
+  return { triple, cross, viaXwin, viaZig, args }
 }
 
-/** 交叉到 Windows 的前置检查：cargo-xwin 与 msvc target 缺一就直说 */
-function preflightXwin(triple) {
-  try {
-    execFileSync('cargo', ['xwin', '--version'], { stdio: 'pipe' })
-  } catch {
-    throw new Error('交叉编译 Windows 需要 cargo-xwin 与 LLVM 工具：先运行 cargo install cargo-xwin，并确保有 clang-cl、lld-link、llvm-lib')
+function probeCommand(command, args) {
+  return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: toolEnvironment() })
+}
+
+/** Homebrew 的 llvm、lld 是 keg-only，装了也不在 PATH 里；按版本从新到旧找出它们的 bin 目录，带版本号的排在不带的前面 */
+export function toolDirectories({ roots = ['/opt/homebrew/opt', '/usr/local/opt'], list = readdirSync, exists = existsSync } = {}) {
+  const directories = []
+  for (const root of roots) {
+    let entries = []
+    try { entries = list(root) } catch { continue }
+    const matched = entries.map(name => /^(llvm|lld)(?:@(\d+))?$/.exec(name)).filter(Boolean)
+    matched.sort((a, b) => (Number(b[2] ?? -1) - Number(a[2] ?? -1)) || a[1].localeCompare(b[1]))
+    for (const match of matched) {
+      const bin = join(root, match[0], 'bin')
+      if (exists(bin)) directories.push(bin)
+    }
   }
-  let installed = ''
-  try {
-    installed = execFileSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' })
-  } catch {
-    return
+  return directories
+}
+
+/** 给 cargo 与工具探测用的环境：把 Homebrew 的 LLVM 工具目录放到 PATH 前面 */
+export function toolEnvironment(env = process.env, directories = toolDirectories()) {
+  const current = (env.PATH ?? '').split(delimiter).filter(Boolean)
+  const extra = directories.filter(directory => !current.includes(directory))
+  return extra.length ? { ...env, PATH: [...extra, ...current].join(delimiter) } : { ...env }
+}
+
+/** PATH 里有没有这个工具 */
+export function onPath(tool, env = toolEnvironment()) {
+  const names = process.platform === 'win32' ? [tool, `${tool}.exe`] : [tool]
+  return (env.PATH ?? '').split(delimiter).filter(Boolean).some(directory => names.some(name => existsSync(join(directory, name))))
+}
+
+/** 交叉编译的前置条件问题列表；probe 执行命令并返回输出、失败抛错，found 判断 PATH 里有没有工具。缺什么就直说怎么装 */
+export function crossPreflightProblems({ triple, cross, viaXwin, viaZig }, channel, { probe = probeCommand, found = tool => onPath(tool) } = {}) {
+  const problems = []
+  if (cross) {
+    // rustup 的 target 按工具链分别安装：装在 stable 上的对固定版本不可见
+    let installed = null
+    try { installed = probe('rustup', ['target', 'list', '--installed', '--toolchain', channel]) } catch {}
+    if (installed !== null && !installed.split('\n').map(line => line.trim()).includes(triple)) {
+      problems.push(`Rust ${channel} 没有安装目标 ${triple}：rustup target add ${triple} --toolchain ${channel}`)
+    }
   }
-  if (!installed.split('\n').map(line => line.trim()).includes(triple)) throw new Error(`缺少 Rust 目标 ${triple}：先运行 rustup target add ${triple}`)
+  if (viaXwin) {
+    try { probe('cargo', ['xwin', '--version']) } catch { problems.push('交叉编译 Windows 需要 cargo-xwin：cargo install cargo-xwin') }
+    const missing = ['clang-cl', 'lld-link', 'llvm-lib'].filter(tool => !found(tool))
+    if (missing.length) problems.push(`交叉编译 Windows 需要 LLVM 工具 ${missing.join('、')}：brew install llvm lld`)
+  }
+  if (viaZig) {
+    // cargo-zigbuild 不认 --version，用 --help 探测
+    try { probe('cargo', ['zigbuild', '--help']) } catch { problems.push('交叉编译 Linux 需要 cargo-zigbuild：cargo install cargo-zigbuild') }
+    if (!found('zig')) problems.push('交叉编译 Linux 需要 zig 作为链接器：brew install zig')
+  }
+  return problems
+}
+
+/** 固定版本的工具链不在时让 rustup 装上，已安装时立刻返回；没有 rustup 就交给 cargo 自己处理 */
+export function ensureRustToolchain(channel, exec = execFileSync) {
+  try {
+    exec('rustup', ['toolchain', 'install', channel, '--profile', 'minimal', '--no-self-update'], { stdio: 'inherit' })
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+  return true
 }
 
 /** 编译 office-preview-server 并复制到 resources/bin；返回产物路径 */
 export function buildOfficePreview(project, { os, arch }) {
   const key = `${os}-${arch}`
-  const triple = RUST_TARGETS[key]
-  if (!triple) throw new Error(`unsupported target ${key}`)
+  const invocation = cargoInvocation({ os, arch })
+  const { triple, cross, viaXwin, viaZig, args } = invocation
   const crate = resolve(project, 'vendor', 'docserver', 'office-preview-server')
   const out = officePreviewBinaryPath(project, { os, arch })
   mkdirSync(dirname(out), { recursive: true })
-  const { cross, viaXwin, args } = cargoInvocation({ os, arch })
-  if (viaXwin) preflightXwin(triple)
-  console.log(`building office-preview-server for ${key}${cross ? ` (${triple}${viaXwin ? ', cargo-xwin' : ''})` : ''} → ${out}`)
+  const channel = pinnedRustChannel(project)
+  ensureRustToolchain(channel)
+  const problems = crossPreflightProblems(invocation, channel)
+  if (problems.length) throw new Error(`office 预览服务无法交叉编译到 ${key}：\n  ${problems.join('\n  ')}`)
+  const how = viaXwin ? ', cargo-xwin' : viaZig ? `, cargo-zigbuild glibc ${LINUX_GLIBC}` : ''
+  console.log(`building office-preview-server for ${key} with Rust ${channel}${cross ? ` (${triple}${how})` : ''} → ${out}`)
   try {
-    execFileSync('cargo', args, { cwd: crate, stdio: 'inherit' })
+    // 交叉到 Windows 时让 cargo-xwin 找得到 Homebrew 的 clang-cl、lld-link、llvm-lib；其余构建用原环境
+    execFileSync('cargo', args, { cwd: crate, stdio: 'inherit', env: viaXwin ? toolEnvironment() : process.env })
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('找不到 cargo：office 预览服务是 Rust 程序，请安装 Rust 工具链（https://rustup.rs）', { cause: error })
     throw error
   }
   const name = os === 'win' ? 'office-preview-server.exe' : 'office-preview-server'
+  // cargo-zigbuild 的输出目录按不带 glibc 后缀的三元组命名
   const built = cross ? join(crate, 'target', triple, 'release', name) : join(crate, 'target', 'release', name)
   copyFileSync(built, out)
   stageOfficePreviewFont(project, { os, arch })
@@ -104,7 +174,7 @@ export function buildOfficePreview(project, { os, arch }) {
   return out
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   const { values } = parseArgs({
     options: {
       os: { type: 'string', default: host.os },

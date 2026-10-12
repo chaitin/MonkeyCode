@@ -17,6 +17,7 @@
 - `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方。
 - `MEDIA-MCP.md`：媒体 MCP 的本地配置、启动与端到端验证。
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
+- `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定。

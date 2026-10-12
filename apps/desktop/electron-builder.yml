@@ -54,17 +54,37 @@ extraResources:
   - from: resources/icon.png
     to: icon.png
   # 随包字体（可选，仓库不带字体文件；将来把字体放进 resources/fonts 即随包分发，
-  # 主进程仅在目录存在时通过 FONT_BUNDLED_DIR 告诉预览服务）
+  # 主进程仅在目录存在时通过 FONT_BUNDLED_DIR 告诉预览服务）。只收字体文件，.gitkeep 不进包。
   - from: resources/fonts
     to: fonts
+    filter:
+      - '*.ttf'
+      - '*.otf'
+      - '*.ttc'
+  # 设计专家包整目录随包；脚本的单测、Python 缓存和系统文件不进包
   - from: ../../packages/design-expert
     to: design-expert
-  # 引擎与 Go 运行时的二进制（scripts/engine.mjs、scripts/runtime-go.mjs 产出，按目标平台/架构选目录）
+    filter:
+      - '**/*'
+      - '!**/*.test.*'
+      - '!**/__pycache__/**'
+      - '!**/.DS_Store'
+      - '!**/.gitkeep'
+  # 随包程序：引擎、Go 运行时、浏览器连接、office 预览服务及其字体映射，由各自的 scripts/*.mjs 编到按目标平台/架构分的目录里。
+  # 这里逐个列出文件名，目录里其它任何东西（开发版连接程序、别的分支留下的二进制）都不会进包；
+  # 清单的唯一来源是 scripts/package-manifest.mjs 的 BIN_FILTER，测试核对两处一致。
   - from: resources/bin/${os}-${arch}
     to: bin
     filter:
-      - '**/*'
-      - '!monkeyai-browser-host-dev*'
+      - ohmyagent
+      - ohmyagent.exe
+      - monkeyai-runtime
+      - monkeyai-runtime.exe
+      - monkeyai-browser-host
+      - monkeyai-browser-host.exe
+      - office-preview-server
+      - office-preview-server.exe
+      - font_subtitution.yaml
 npmRebuild: false
 # node-pty 的 prebuilds 里带着全部平台架构的预编译文件；每个目标只保留自己那一份，
 # 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，

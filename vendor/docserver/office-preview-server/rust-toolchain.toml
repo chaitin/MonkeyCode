@@ -1,0 +1,5 @@
+# 固定 office 预览服务的 Rust 版本：本机与 CI 都用同一个编译器出包。
+# rustup 在这个目录下自动选用并安装该版本；交叉编译的目标仍按需 rustup target add。
+[toolchain]
+channel = "1.89.0"
+profile = "minimal"

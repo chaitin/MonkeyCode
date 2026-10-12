@@ -1,9 +1,10 @@
-# [INPUT]: 依赖版本 tag、锁定引擎、更新根地址及平台签名与公证配置。
+# [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址及平台签名与公证配置。
 # [OUTPUT]: 构建并校验四个平台安装包，上传 artifact。
-# [POS]: tag 发行入口；依赖安装前校验配置，不部署更新服务器。
+# [POS]: tag 发行入口；依赖安装前过发行门禁与配置校验，不恢复缓存，不部署更新服务器。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
 # 正式发行必须配置更新根地址；macOS 必须签名，Windows 签名可选。
+# 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 name: desktop
 
 on:
@@ -48,14 +49,17 @@ jobs:
           submodules: recursive
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
 
+      # 发行任务不恢复主干 CI 写入的任何缓存：签名产物的输入只来自这次 checkout 和固定的工具链
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          cache: true
+          cache: false
 
       - name: Verify pinned engine source
         id: engine
@@ -83,13 +87,21 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Go 版本来自 apps/runtime/go.mod 的 toolchain 行，三个 Go 程序和本机打包用的是同一个编译器
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: vendor/ohmyagent/go.mod
-          cache-dependency-path: |
-            vendor/ohmyagent/go.sum
-            apps/runtime/go.sum
-            apps/browser-native-host/go.sum
+          go-version-file: apps/runtime/go.mod
+          check-latest: true
+          cache: false
+
+      # office 预览服务是 Rust 程序：按 crate 里的 rust-toolchain.toml 装固定版本，和本机出包用同一个编译器
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: |
+          channel="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' vendor/docserver/office-preview-server/rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          rustup run "$channel" cargo --version
 
       - name: Typecheck
         run: pnpm typecheck
@@ -118,7 +130,7 @@ jobs:
         env: *release_environment
         run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }}
 
-      # 配了 Windows 证书时，主程序、Resources/bin 下的三个 Go 二进制和安装包都必须带有效的 Authenticode 签名：
+      # 配了 Windows 证书时，主程序、Resources/bin 下的四个随包程序和安装包都必须带有效的 Authenticode 签名：
       # electron-builder 只签顶层 exe/dll，子程序由 after-pack.cjs 补签，这里用 Get-AuthenticodeSignature 实跑核验，不再只靠单测。
       - name: Verify Windows code signatures
         if: matrix.platform == 'win'
@@ -128,7 +140,7 @@ jobs:
         run: |
           if (-not $env:WIN_CSC_LINK) { Write-Host 'WIN_CSC_LINK not configured: unsigned build, skipping signature verification'; exit 0 }
           $unpacked = 'apps/desktop/dist/win-unpacked'
-          $required = @("$unpacked/MonkeyAI.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/monkeyai-browser-host.exe")
+          $required = @("$unpacked/MonkeyAI.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/monkeyai-browser-host.exe", "$unpacked/resources/bin/office-preview-server.exe")
           foreach ($path in $required) { if (-not (Test-Path $path)) { throw "missing executable: $path" } }
           $files = @($required) + @(Get-ChildItem 'apps/desktop/dist/updates' -Recurse -Filter '*.exe' | ForEach-Object { $_.FullName })
           $bad = @()

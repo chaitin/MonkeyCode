@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
-import { releaseNotesFile, releaseNotesHistory, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
+import { RELEASE_NOTES_HISTORY_LIMIT, releaseNotesFile, releaseNotesHistory, stageUpdateFeed, updateFeedUrl } from './update-feed.mjs'
 import { packageCommands } from './package.mjs'
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
@@ -55,6 +55,21 @@ test('release history includes archived stable versions in descending version or
   assert.deepEqual(releaseNotesHistory(root, '26.912.1', ' Custom current notes '), overridden)
   assert.deepEqual(releaseNotesHistory(root, '26.912.1', overridden), overridden)
   assert.throws(() => releaseNotesHistory(root, 'not-a-version'), /无效/)
+})
+
+test('the feed carries only the most recent release notes so the index stops growing with every version', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-release-history-limit-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const directory = join(root, 'release-notes')
+  mkdirSync(directory)
+  for (let day = 1; day <= 25; day++) writeFileSync(join(directory, `26.9${String(day).padStart(2, '0')}.1.md`), `Release ${day}`)
+  const history = releaseNotesHistory(root, '26.925.1')
+  assert.equal(RELEASE_NOTES_HISTORY_LIMIT, 15)
+  assert.equal(history.length, RELEASE_NOTES_HISTORY_LIMIT)
+  assert.equal(history[0].version, '26.925.1')
+  assert.equal(history.at(-1).version, '26.911.1', '最早的记录被裁掉，最新的保留')
+  assert.equal(releaseNotesHistory(root, '26.925.1', 'Custom notes', 3).length, 3)
+  assert.equal(releaseNotesHistory(root, '26.925.1', 'Custom notes', 3)[0].note, 'Custom notes')
 })
 
 for (const [os, arch, metadata, suffix] of [['linux', 'x64', 'latest-linux.yml', 'x86_64.AppImage'], ['linux', 'arm64', 'latest-linux-arm64.yml', 'arm64.AppImage'], ['win', 'x64', 'latest.yml', 'x64.exe'], ['mac', 'arm64', 'latest-mac.yml', 'arm64.zip']]) {

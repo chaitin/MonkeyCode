@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { isMain } from './is-main.mjs'
 
 export const ENGINE_SUBMODULE = 'vendor/ohmyagent'
 const git = (directory, args) => execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -33,7 +34,7 @@ export function resolveEngineSource(root, { source, revision } = {}) {
   return { directory, revision: actual, dirty, version: `${actual.slice(0, 12)}${dirty ? '-dirty' : ''}` }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   try {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
     console.log(resolveEngineSource(root).revision)

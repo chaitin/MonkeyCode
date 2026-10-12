@@ -15,6 +15,13 @@ export function packageEnvironment(environment = process.env) {
   return env
 }
 
+/** 签名与公证凭据只有 electron-builder 需要；go、cargo、vite、esbuild 这些构建子进程拿不到它们 */
+export const SIGNING_ENVIRONMENT = /^(CSC_|WIN_CSC_|APPLE_)/
+
+export function buildEnvironment(environment = process.env) {
+  return Object.fromEntries(Object.entries(packageEnvironment(environment)).filter(([key]) => !SIGNING_ENVIRONMENT.test(key)))
+}
+
 export function parsePackageArgs(args, host = process) {
   const { values } = parseArgs({ args, options: {
     linux: { type: 'boolean', short: 'l' },
