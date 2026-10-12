@@ -140,7 +140,7 @@ win:
     # 平台一次签完；不做 sha1+sha256 双签，钩子对每个文件只调一次
     signingHashAlgorithms:
       - sha256
-    # publisherName: 证书主题的 CN
+    publisherName: 北京长亭未来科技有限公司
 nsis:
   oneClick: false
   perMachine: false
