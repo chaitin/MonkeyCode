@@ -41,7 +41,8 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   const artifacts: CanvasNode[] = deck ? slides : nodes
   const [chosenId, setChosenId] = useState(focusedNodeId)
   useEffect(() => { if (focusedNodeId) setChosenId(focusedNodeId) }, [focusedNodeId])
-  const node = artifacts.find(item => item.id === chosenId) ?? artifacts.find(item => item.id === focusedNodeId) ?? artifacts.at(0)
+  // 多个可预览容器没有明确目标时不要猜测；保留浏览器默认起始页。唯一产物仍可直接预览。
+  const node = artifacts.find(item => item.id === chosenId) ?? artifacts.find(item => item.id === focusedNodeId) ?? (artifacts.length === 1 ? artifacts[0] : undefined)
   const slidesRef = useRef(slides)
   const focusedRef = useRef(focusedNodeId)
   const stepRef = useRef<(delta: number) => void>(() => {})
@@ -94,7 +95,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       </button>
     </li>)}
   </ol> : undefined
-  return <BrowserPane scope={scope} active={active} navigation={displayed?.published.navigation ?? published?.navigation ?? navigation} variant="design" onShowCanvas={onShowCanvas} sidebar={pages} letterbox={Boolean(deck && pages)} pageTurnUrl={deck && pages ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
+  return <BrowserPane key={node ? 'artifact-preview' : 'default-browser'} scope={scope} active={active} navigation={node ? displayed?.published.navigation ?? published?.navigation ?? navigation : null} variant="design" onShowCanvas={onShowCanvas} sidebar={node ? pages : undefined} letterbox={Boolean(node && deck && pages)} pageTurnUrl={node && deck && pages ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
 }
 
 function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: WorkspaceScope; designPath: string; node: ImageCanvasNode; revision?: number }) {

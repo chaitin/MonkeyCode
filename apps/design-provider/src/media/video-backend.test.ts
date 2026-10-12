@@ -17,12 +17,13 @@ test('video generation uploads references, polls the task, downloads and saves t
   let generation: Record<string, any> = {}
   let saved: SaveMediaArtifactInput | undefined
   const progress: string[] = []
+  let selectedModel: string | undefined
   const service = new MediaService({
     resolveModel: () => null,
-    resolveVideoModel: () => ({
+    resolveVideoModel: (_sessionId, modelId) => { selectedModel = modelId; return ({
       id: 'video-1', protocol: 'monkeyai_video', baseUrl: 'https://gateway.test/v1', apiKey: 'invoke-key', model: 'grok-imagine-video-1.5@video-1',
       headers: { 'X-MAI-Session-ID': sessionId },
-    }),
+    }) },
     readSource: (_sessionId, sourcePath) => ({ data: Buffer.from('png'), mimeType: 'image/png', sourcePath }),
     saveArtifact: (_sessionId, input) => {
       saved = input
@@ -54,10 +55,11 @@ test('video generation uploads references, polls the task, downloads and saves t
   })
 
   const result = await service.generateVideo(sessionId, {
-    prompt: '海边日落时缓慢推进镜头', mode: 'image_to_video', references: [{ role: 'first_frame', source_path: 'hero.png' }],
+    model: 'video-1', prompt: '海边日落时缓慢推进镜头', mode: 'image_to_video', references: [{ role: 'first_frame', source_path: 'hero.png' }],
     parameters: { resolution: '720p', aspect_ratio: 'adaptive', duration_seconds: 6 },
   }, status => progress.push(status))
 
+  assert.equal(selectedModel, 'video-1')
   assert.deepEqual(generation, {
     model: 'grok-imagine-video-1.5@video-1', mode: 'image_to_video', prompt: '海边日落时缓慢推进镜头',
     params: { resolution: '720p', aspect_ratio: 'adaptive', duration_seconds: 6 }, references: [{ role: 'first_frame', file_id: 'input-1' }],
@@ -98,4 +100,28 @@ test('video generation rejects unsupported parameters and cross-origin output UR
   })
   await assert.rejects(service.generateVideo(sessionId, { prompt: '生成视频', mode: 'text_to_video', parameters: { fps: 30 } }), /unsupported_media_video_parameter:fps/)
   await assert.rejects(service.generateVideo(sessionId, { prompt: '生成视频', mode: 'text_to_video' }), /media_video_output_invalid_origin/)
+})
+
+test('video generation rejects values unsupported by the current model before submission', async () => {
+  let calls = 0
+  const service = new MediaService({
+    resolveModel: () => null,
+    resolveVideoModel: () => ({
+      id: 'video-1', protocol: 'monkeyai_video', baseUrl: 'https://gateway.test/v1', apiKey: 'key', model: 'video@video-1',
+      config: {
+        modes: ['text_to_video'],
+        params: [
+          { name: 'aspect_ratio', type: 'string', choices: ['16:9', '9:16'] },
+          { name: 'duration_seconds', type: 'integer', min: 5, max: 10 },
+        ],
+      },
+    }),
+    readSource: () => ({ data: Buffer.from('png'), mimeType: 'image/png' }),
+    saveArtifact: () => ({ sourcePath: 'unused.mp4', mimeType: 'video/mp4', size: 1 }),
+    fetch: async () => { calls++; return Response.json({}) },
+  })
+
+  await assert.rejects(service.generateVideo(sessionId, { prompt: '生成视频', mode: 'text_to_video', parameters: { aspect_ratio: '1:1' } }), /unsupported_media_video_parameter_value:aspect_ratio:1:1/)
+  await assert.rejects(service.generateVideo(sessionId, { prompt: '生成视频', mode: 'image_to_video', references: [{ role: 'first_frame', source_path: 'reference.png' }] }), /unsupported_media_video_mode:image_to_video/)
+  assert.equal(calls, 0)
 })

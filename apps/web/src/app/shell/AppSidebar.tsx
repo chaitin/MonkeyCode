@@ -532,8 +532,8 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        {sessions.length === 0 && projects.length === 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions')}</p>}
-        {nothingMatches && <p className="px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
+        {sessions.length === 0 && projects.length === 0 && <p className="sidebar-empty px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions')}</p>}
+        {nothingMatches && <p className="sidebar-empty px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
 
         {groups.time.map((group) => (
           <SidebarGroup key={group.key} className="sidebar-section">

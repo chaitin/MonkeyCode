@@ -186,13 +186,13 @@ test('workspace orders frequent tools first and file view mode changes keep the 
     elements(initial)
       .filter((node) => node.type === 'TabsTrigger')
       .map((node) => node.props.value),
-    ['changes', 'files', 'terminal', 'browser'],
+    ['changes', 'files', 'terminal'],
   )
   assert.deepEqual(
     elements(initial)
       .filter((node) => node.type === 'TabsTrigger')
       .map((node) => text(node).trim()),
-    ['变更', '文件', '终端', '浏览器'],
+    ['变更', '文件', '终端'],
   )
   assert.equal(elements(initial).find((node) => node.type === 'ChangesPane').props.active, true)
   f.panel.view.tab = 'files'

@@ -48,6 +48,7 @@
   box-shadow: none;
 }
 .conversation-composer[data-canvas-layout] .composer-input {
+  padding-top: 0;
   padding-inline: var(--composer-canvas-inset);
   font-size: var(--text-base);
   line-height: 1.6;
@@ -57,7 +58,7 @@
   flex-direction: row;
   align-items: flex-start;
   gap: 8px;
-  padding: var(--composer-canvas-inset) calc(var(--composer-canvas-inset) + 2.5rem) 0 var(--composer-canvas-inset);
+  padding: var(--composer-canvas-inset) calc(var(--composer-canvas-inset) + 2.5rem) 8px var(--composer-canvas-inset);
 }
 .conversation-composer[data-canvas-layout] .composer-header-content {
   display: flex;
@@ -109,7 +110,6 @@
   right: var(--composer-canvas-inset);
 }
 .conversation-composer:not([data-canvas-layout]) .composer-input,
-.conversation-composer:not([data-canvas-layout]) .composer-canvas-selection,
 .conversation-composer:not([data-canvas-layout]) .composer-attachments,
 .conversation-composer:not([data-canvas-layout]) .composer-editing {
   padding-right: 44px;
@@ -117,7 +117,6 @@
 .conversation-composer[data-canvas-layout] .composer-footnote {
   display: none;
 }
-.conversation-composer[data-canvas-layout] .composer-canvas-selection,
 .conversation-composer[data-canvas-layout] .composer-editing {
   padding: 0;
   border: 0;

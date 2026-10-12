@@ -736,10 +736,14 @@
       "name": "_monkeyai/gateway/video-model",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "当前的视频模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程",
+      "summary": "指定或默认视频模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程",
       "params": {
         "fields": {
           "sessionId": {
+            "type": "string",
+            "optional": true
+          },
+          "modelId": {
             "type": "string",
             "optional": true
           }

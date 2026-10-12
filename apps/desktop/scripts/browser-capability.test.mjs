@@ -50,8 +50,10 @@ test('main registers the browser capability over WebSocket and the page reads it
   await service.start()
   service.activateRuntime('account1')
   const provider = browserCapability(() => service, 'test')
+  assert.equal(provider.manifest().provides.mcp[0].tools.includes('browser_focus_tab'), false, 'foreground focus is not exposed to agents')
   assert.deepEqual(provider.manifest().session.profiles.default.preload_tools, [
     'mcp__monkeyai_browser__browser_tabs',
+    'mcp__monkeyai_browser__browser_research',
     'mcp__monkeyai_browser__browser_builtin_open',
     'mcp__monkeyai_browser__browser_builtin_get_visibility',
     'mcp__monkeyai_browser__browser_builtin_set_visibility',
@@ -83,6 +85,7 @@ test('main registers the browser capability over WebSocket and the page reads it
   const creates = () => rt.engineLog().filter(entry => entry.direction === 'in' && entry.message.method === 'session/create').map(entry => entry.message.params)
   const browserServer = params => params?.resource_config?.mcp_config?.servers?.find(item => item.name === 'monkeyai_browser')
   assert.equal(creates().length, 1)
+  assert.ok(creates()[0]?.preload_tools?.includes('mcp__monkeyai_browser__browser_research'), 'every session preloads browser research')
   assert.equal(browserServer(creates()[0])?.headers?.Authorization, 'Bearer ' + firstBearer, 'the engine gets the browser host credential of this generation')
 
   // 引擎退出：runtime 让能力换 bearer、重新注册；界面经 /cap 的请求换上新凭据照常可用

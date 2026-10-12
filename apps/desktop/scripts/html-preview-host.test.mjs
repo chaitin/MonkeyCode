@@ -29,14 +29,20 @@ function fixture() {
       this.bounds = null
       this.destroyed = false
       this.listeners = {}
+      this.focused = 0
       views.push(this)
       const view = this
       this.webContents = {
         isDestroyed: () => view.destroyed,
+        isFocused: () => view.activeFocus === true,
         setWindowOpenHandler() {},
         on: (name, listener) => { view.listeners[name] = listener },
         loadURL: async () => {},
-        focus() {},
+        focus: () => {
+          view.focused++
+          view.activeFocus = true
+          if (view.owner) view.owner.webContents.focused = false
+        },
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
       }
@@ -95,8 +101,28 @@ function fixture() {
   }) }
   const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, nativeImage, session }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
-    const added = [], removed = [], sent = []
-    return { id, added, removed, sent, contentView: { addChildView: view => added.push(view), removeChildView: view => removed.push(view) }, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, send: (...args) => sent.push(args) }, getContentSize: () => [1200, 800] }
+    const added = [], removed = [], sent = [], listeners = {}
+    const webContents = {
+      focused: true,
+      getZoomFactor: () => 1,
+      send: (...args) => sent.push(args),
+      isFocused() { return this.focused },
+      focus() { if (window.focused) this.focused = true; window.focusCalls++ },
+    }
+    const window = {
+      id, added, removed, sent, focused: true, focusCalls: 0, webContents,
+      contentView: { addChildView(view) { added.push(view); view.owner = window }, removeChildView: view => removed.push(view) },
+      isDestroyed: () => false,
+      isFocused() { return this.focused },
+      on(name, listener) { (listeners[name] ??= []).push(listener) },
+      setFocused(value) {
+        this.focused = value
+        this.webContents.focused = value
+        for (const listener of listeners[value ? 'focus' : 'blur'] ?? []) listener()
+      },
+      getContentSize: () => [1200, 800],
+    }
+    return window
   }
   return { host: new module.HtmlPreviewHost(), views, owner, limit: module.MAX_PREVIEWS_PER_OWNER }
 }
@@ -113,6 +139,7 @@ test('interactive HTML keeps game keys; an explicit slide preview forwards page 
     return prevented
   }
   f.host.show(window, url, area)
+  assert.equal(f.views[0].focused, 0, 'showing a preview must not take keyboard focus')
   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'w', 'a', 's', 'd'])
     assert.equal(input(key), false, `${key} must reach the game`)
   assert.deepEqual(window.sent, [])
@@ -126,6 +153,15 @@ test('interactive HTML keeps game keys; an explicit slide preview forwards page 
   assert.equal(input('ArrowRight', { type: 'keyUp' }), false)
   f.host.show(window, url, area)
   assert.equal(input(' '), false, 'returning to an interactive preview resets page turns')
+})
+
+test('a visible HTML preview keeps rendering without activating MonkeyAI', async () => {
+  const f = fixture(), window = f.owner(1)
+  const url = await f.host.create(window, scope, '/preview.html', '<p>preview</p>')
+  window.setFocused(false)
+  f.host.show(window, url, { x: 0, y: 0, width: 400, height: 300 })
+  assert.equal(f.views[0].visible, true)
+  assert.equal(window.focusCalls, 0)
 })
 
 test('a window keeps at most the limit of previews and evicts the oldest hidden one first', async () => {

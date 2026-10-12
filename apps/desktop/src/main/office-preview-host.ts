@@ -129,6 +129,14 @@ export class OfficePreviewHost {
   private partitions = new Set<string>()
   private uploads = new Map<string, Upload>()
 
+  private setPreviewVisible(preview: Preview, visible: boolean): void {
+    const ownerFocused = preview.owner.isFocused()
+    const hostFocused = ownerFocused && preview.owner.webContents.isFocused()
+    const previewFocused = preview.view.webContents.isFocused()
+    preview.view.setVisible(visible)
+    if (ownerFocused && (hostFocused && !preview.owner.webContents.isFocused() || !visible && previewFocused)) preview.owner.webContents.focus()
+  }
+
   constructor() {
     // 主题变化时把所有在用预览视图切过去（页面已加载，需要显式重设）
     nativeTheme.on('updated', () => { for (const preview of this.views.values()) applyColorScheme(preview.view) })
@@ -212,7 +220,7 @@ export class OfficePreviewHost {
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
     for (const other of this.views.values()) {
       if (other.owner !== owner || other === preview) continue
-      other.view.setVisible(false)
+      this.setPreviewVisible(other, false)
       other.visible = false
     }
     const zoom = owner.webContents.getZoomFactor()
@@ -221,14 +229,13 @@ export class OfficePreviewHost {
     preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
     preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     preview.visible = bounds.width > 0 && bounds.height > 0
-    preview.view.setVisible(preview.visible)
-    if (preview.visible) preview.view.webContents.focus()
+    this.setPreviewVisible(preview, preview.visible)
   }
 
   hide(owner: BrowserWindow, url: string): void {
     const preview = this.views.get(url)
     if (preview?.owner === owner) {
-      preview.view.setVisible(false)
+      this.setPreviewVisible(preview, false)
       preview.visible = false
     }
   }

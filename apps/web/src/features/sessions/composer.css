@@ -25,10 +25,21 @@
 }
 
 .composer-options {
-  gap: 6px;
-  /* 左侧贴齐输入文字；右侧留给箭头。窄宽度收成图标时再单独补回左右内边距。 */
-  padding-left: 0;
-  padding-right: 6px;
+  width: 80px;
+  padding-inline: 0;
+}
+.composer-options-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  line-height: 1;
+  transform: translateX(1px);
+}
+.composer-options-chevron,
+.composer-options-status {
+  position: static;
 }
 .composer-options-icon {
   display: none;
@@ -412,7 +423,7 @@
 .composer-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: flex-end;
   gap: 4px;
   min-width: 0;
   flex: 1;
@@ -432,7 +443,7 @@
   flex-shrink: 0;
 }
 .composer-send {
-  margin-left: auto;
+  margin-left: 4px;
   border-radius: 10px;
 }
 .composer-project {
@@ -617,35 +628,6 @@
   opacity: 0.6;
 }
 
-.composer-canvas-selection {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.composer-canvas-node-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.composer-canvas-node {
-  max-width: 100%;
-  overflow: hidden;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--muted);
-  color: var(--foreground);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .composer-attachments {
   display: flex;
   flex-wrap: wrap;
@@ -723,7 +705,14 @@
     display: none;
   }
   .composer-options {
+    width: 26px;
     padding-inline: 6px;
+  }
+  .composer-options-content {
+    transform: none;
+  }
+  .composer-options-icon {
+    position: static;
   }
 }
 @container composer (max-width: 440px) {

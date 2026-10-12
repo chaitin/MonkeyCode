@@ -186,7 +186,7 @@ export function HomePage() {
             newSession
             appearance={designMode ? design?.designType === 'video' ? 'video' : 'canvas' : 'default'}
             placeholder={designMode ? t('home.designPlaceholder') : undefined}
-            headerSlot={design && designPrimary && designPrimary !== 'video' ? <DesignSelectionChip
+            headerSlot={design && designPrimary ? <DesignSelectionChip
               primary={designPrimary}
               template={selectedTemplate && selectedTemplate.ref.id === design.templateRef?.id ? selectedTemplate : undefined}
               disabled={busy}

@@ -50,11 +50,11 @@ export class BrowserService extends EventEmitter {
   private mcp: BrowserMcpServer
   private ui: UiMcpEndpoint
   private expiry: ReturnType<typeof setInterval>
-  private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) | undefined
-  private readonly builtinOpen: ((scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>) | undefined
+  private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal, visible: boolean) => Promise<BrowserResearchResult[]>) | undefined
+  private readonly builtinOpen: ((scope: BrowserScope, url: string, signal: AbortSignal, visible: boolean) => Promise<BrowserResearchPage>) | undefined
   private readonly builtinVisibility: BuiltinBrowserVisibility | undefined
 
-  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>, builtinVisibility?: BuiltinBrowserVisibility) {
+  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal, visible: boolean) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal, visible: boolean) => Promise<BrowserResearchPage>, builtinVisibility?: BuiltinBrowserVisibility) {
     super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research; this.builtinOpen = builtinOpen; this.builtinVisibility = builtinVisibility
     this.mcp = new BrowserMcpServer({ authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)), call: (name, args, meta, signal) => this.call(name, args, meta, signal) })
     // 界面读控制状态、操作记录与产物：经 runtime 的 /cap 转发到这里，变化时推通知
@@ -426,7 +426,7 @@ export class BrowserService extends EventEmitter {
           if (researching) {
             dispatched = true
             if (!this.research) throw new BrowserControlError('browser_research_unavailable')
-            operation.data = await this.research(scope, args.queries as string[], combined)
+            operation.data = await this.research(scope, args.queries as string[], combined, args.visible !== false)
             operation.outcome = 'succeeded'; operation.endedAt = Date.now()
             store.save(record)
             return this.encode(operation)
@@ -434,7 +434,7 @@ export class BrowserService extends EventEmitter {
           if (openingBuiltin) {
             dispatched = true
             if (!this.builtinOpen) throw new BrowserControlError('browser_builtin_unavailable')
-            operation.data = await this.builtinOpen(scope, String(args.url), combined)
+            operation.data = await this.builtinOpen(scope, String(args.url), combined, args.visible !== false)
             operation.outcome = 'succeeded'; operation.endedAt = Date.now()
             store.save(record)
             return this.encode(operation)

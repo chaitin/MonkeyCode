@@ -23,15 +23,24 @@ export interface BrowserResearchResult {
 }
 
 const SEARCH_ENDPOINT = 'https://www.baidu.com/s?wd='
+const BACKGROUND_TAB = 'agent-background'
 const MAX_HITS = 8
 const PAGE_TIMEOUT_MS = 20_000
 let embedded: BrowserHost | undefined
 const panelVisibility = new Map<string, boolean>()
+const userOpenedBrowsers = new Map<string, boolean>()
+const agentReveal = new Set<string>()
 
 const visibilityKey = (scope: BrowserScope) => `${scope.accountId}:${scope.sessionId}`
 
-export function reportEmbeddedBrowserVisibility(scope: BrowserScope, visible: boolean): void {
-  panelVisibility.set(visibilityKey(scope), visible)
+export function reportEmbeddedBrowserVisibility(scope: BrowserScope, visible: boolean, source: 'agent' | 'user' = 'agent'): void {
+  const key = visibilityKey(scope)
+  panelVisibility.set(key, visible)
+  if (source !== 'user') return
+  // Agent 刚要求展开时，界面回执不能算作用户主动打开。
+  if (visible && agentReveal.has(key)) return
+  userOpenedBrowsers.set(key, visible)
+  if (!visible) agentReveal.delete(key)
 }
 
 export function bindEmbeddedBrowser(host: BrowserHost): void {
@@ -132,22 +141,55 @@ async function readArticle(contents: WebContents): Promise<BrowserResearchPage> 
 export class BrowserResearch {
   constructor(private readonly ownerFor: (scope: BrowserScope) => BrowserWindow | undefined = () => BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed())) {}
 
-  async open(scope: BrowserScope, value: string, signal: AbortSignal): Promise<BrowserResearchPage> {
+  private target(scope: BrowserScope, foreground: boolean): BrowserScope & { tabId: string } {
+    return { ...scope, tabId: foreground ? 'main' : BACKGROUND_TAB }
+  }
+
+  private mayPresent(owner: BrowserWindow, scope: BrowserScope): boolean {
+    return owner.isFocused() || userOpenedBrowsers.get(visibilityKey(scope)) === true
+  }
+
+  private reveal(owner: BrowserWindow, scope: BrowserScope, url: string): boolean {
+    if (!this.mayPresent(owner, scope)) {
+      this.concealAgent(owner, scope)
+      return false
+    }
+    agentReveal.add(visibilityKey(scope))
+    reportEmbeddedBrowserVisibility(scope, true)
+    owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url, phase: 'show' })
+    return true
+  }
+
+  private concealAgent(owner: BrowserWindow, scope: BrowserScope): void {
+    if (userOpenedBrowsers.get(visibilityKey(scope))) return
+    const key = visibilityKey(scope)
+    agentReveal.delete(key)
+    if (panelVisibility.get(key)) {
+      reportEmbeddedBrowserVisibility(scope, false)
+      owner.webContents.send('workspace:browser:visibility', { accountId: scope.accountId, sessionId: scope.sessionId, visible: false })
+    }
+    embedded?.hide(owner, scope)
+  }
+
+  async open(scope: BrowserScope, value: string, signal: AbortSignal, visible = true): Promise<BrowserResearchPage> {
     if (!embedded) throw new Error('browser_unavailable')
     browserOrigin(value)
     const url = new URL(value)
     const owner = this.ownerFor(scope)
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
-    const contents = embedded.contents(owner, scope)
-    reportEmbeddedBrowserVisibility(scope, true)
-    owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: url.href, phase: 'show' })
+    const foreground = visible && this.mayPresent(owner, scope)
+    if (foreground) this.reveal(owner, scope, url.href)
+    else if (visible) this.concealAgent(owner, scope)
+    const target = this.target(scope, foreground)
+    const contents = embedded.contents(owner, target)
+    if (!foreground) embedded.hide(owner, target)
     const loading = waitForLoad(contents, url.href, signal)
-    embedded.navigate(owner, scope, url.href)
+    embedded.navigate(owner, target, url.href)
     await loading
     return readArticle(contents)
   }
 
-  async search(scope: BrowserScope, queries: string[], signal: AbortSignal): Promise<BrowserResearchResult[]> {
+  async search(scope: BrowserScope, queries: string[], signal: AbortSignal, visible = true): Promise<BrowserResearchResult[]> {
     if (queries.length < 1) throw new Error('browser_research_requires_multiple_queries')
     if (!embedded) throw new Error('browser_unavailable')
     const owner = this.ownerFor(scope)
@@ -158,12 +200,14 @@ export class BrowserResearch {
       for (const query of queries) {
         if (signal.aborted) throw new Error('cancelled')
         const url = searchUrl(query)
-        reportEmbeddedBrowserVisibility(scope, true)
-        owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url, phase: 'show' })
-        shown = true
-        const contents = embedded.contents(owner, scope)
+        const foreground = visible && this.reveal(owner, scope, url)
+        if (foreground) shown = true
+        else if (visible) this.concealAgent(owner, scope)
+        const target = this.target(scope, foreground)
+        const contents = embedded.contents(owner, target)
+        if (!foreground) embedded.hide(owner, target)
         const loading = waitForLoad(contents, url, signal)
-        embedded.navigate(owner, scope, url)
+        embedded.navigate(owner, target, url)
         await loading
         const parsed = await readSearch(contents, query)
         results.push({ query, hits: parsed.hits, summary: parsed.summary, searchUrl: parsed.pageUrl, pageQuery: parsed.pageQuery })
@@ -186,10 +230,20 @@ export class BrowserResearch {
   setVisibility(scope: BrowserScope, visible: boolean): { visible: boolean } {
     const owner = this.ownerFor(scope)
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
+    if (visible && !this.mayPresent(owner, scope)) {
+      this.concealAgent(owner, scope)
+      return { visible: false }
+    }
+    if (!visible) agentReveal.delete(visibilityKey(scope))
     reportEmbeddedBrowserVisibility(scope, visible)
     owner.webContents.send('workspace:browser:visibility', { accountId: scope.accountId, sessionId: scope.sessionId, visible })
+    if (!visible) embedded?.hide(owner, scope)
     return { visible }
   }
 
-  close(): void { panelVisibility.clear() }
+  close(): void {
+    panelVisibility.clear()
+    userOpenedBrowsers.clear()
+    agentReveal.clear()
+  }
 }

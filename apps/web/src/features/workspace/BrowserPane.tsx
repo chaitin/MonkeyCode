@@ -8,10 +8,10 @@ import { Input } from '@monkeyai/ui/components/input'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
-import { BrowserLoginOffer, DesignBrowserChrome } from './DesignBrowserChrome'
+import { BrowserLoginOffer, BrowserTabs, DesignBrowserChrome } from './DesignBrowserChrome'
 import { NativeViewport } from './NativeViewport'
 
-export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart }: {
+export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -26,6 +26,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   contentTitle?: string
   onReloadContent?(): void
   toolbarStart?: ReactNode
+  toolbarEnd?: ReactNode
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
@@ -48,7 +49,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const displayTabs = content ? tabs.map(tab => tab.id === 'main' ? { ...tab, title: contentTitle?.trim() || '设计预览' } : tab) : tabs
   activeTabRef.current = activeTab
   const targetRef = useRef<BrowserTarget>(scope)
-  targetRef.current = design ? { ...scope, tabId: activeTab } : scope
+  targetRef.current = { ...scope, tabId: activeTab }
   useEffect(() => {
     setUrl('')
     setState(null)
@@ -64,12 +65,9 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const accept = (next: BrowserState) => {
     if (visibleContent || next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
     const tabId = next.tabId || 'main'
-    if (!design && tabId !== 'main') return
-    if (design) {
-      tabStates.current.set(tabId, next)
-      setTabs(current => current.some(tab => tab.id === tabId) ? current.map(tab => tab.id === tabId ? { ...tab, title: next.title || '' } : tab) : current)
-      if (tabId !== activeTabRef.current) return
-    }
+    tabStates.current.set(tabId, next)
+    setTabs(current => current.some(tab => tab.id === tabId) ? current.map(tab => tab.id === tabId ? { ...tab, title: next.title || '' } : tab) : current)
+    if (tabId !== activeTabRef.current) return
     setState(next)
     setError(next.error ? 'load' : null)
     if (document.activeElement !== address.current) setUrl(next.url === 'about:blank' ? '' : next.url)
@@ -197,7 +195,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     if (!separateTabs.current) void loadTab(id, cached?.url && cached.url !== 'about:blank' ? cached.url : 'about:blank')
   }
   const newTab = () => {
-    if (!design || tabs.length >= 16) return
+    if (tabs.length >= 16) return
     rememberTab()
     const id = `tab-${crypto.randomUUID()}`
     setTabs(current => [...current, { id, title: '' }])
@@ -226,9 +224,10 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     address.current?.focus()
     address.current?.select()
   }, [activeTab])
-  const viewScope: BrowserTarget = design ? { ...scope, tabId: activeTab } : scope
+  const viewScope: BrowserTarget = { ...scope, tabId: activeTab }
+  const blank = !state || state.url === 'about:blank'
   const viewport = (
-    <NativeViewport identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && !visibleContent && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
+    <NativeViewport identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && !visibleContent && !blank && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
       show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>
@@ -243,20 +242,20 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
             </Button>
           )}
         </div>
-      ) : (
-        (!state || state.url === 'about:blank') && (
-          <div className="workspace-placeholder">
-            <GlobePlaceholder />
-            <p>{t('workspace.browser.empty')}</p>
-            <small>{t('workspace.browser.hint')}</small>
-          </div>
-        )
-      ))}
+      ) : blank ? (
+        <BrowserStartPage
+          value={url}
+          onValue={setUrl}
+          onNavigate={input => void navigate(startPageUrl(input))}
+        />
+      ) : null)}
     </NativeViewport>
   )
   return (
     <div className="workspace-browser">
-      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <form
+      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>
+        <BrowserTabs className="workspace-browser-tabs" tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} />
+        <form
         className="workspace-browser-toolbar"
         onSubmit={(event) => {
           event.preventDefault()
@@ -304,7 +303,8 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
         >
           <HugeiconsIcon icon={LinkSquare01Icon} size={13} />
         </Button>
-      </form>}
+        {toolbarEnd}
+      </form></>}
       {variant === 'workspace' && chromeOffer && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}
         importing={importing}
@@ -326,6 +326,47 @@ function samePreview(current?: string, expected?: string): boolean {
     return current === expected
   }
 }
+const AD_PLACEHOLDERS = Array.from({ length: 8 }, (_, index) => index)
+
+function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onValue(value: string): void; onNavigate(value: string): void }) {
+  const submit = () => { if (value.trim()) onNavigate(value) }
+  return <div className="design-browser-start">
+    <div className="design-browser-start-search-wrap">
+      <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.png" alt="MonkeyAI 浏览器" />
+      <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); submit() }}>
+        <input value={value} onChange={event => onValue(event.target.value)} placeholder="搜索或输入网址" aria-label="搜索或输入网址" />
+      </form>
+    </div>
+    <section className="design-browser-inspiration" aria-labelledby="design-browser-inspiration-title">
+      <header>
+        <div>
+          <h2 id="design-browser-inspiration-title">广告位招租</h2>
+          <span>优质网站展示合作</span>
+        </div>
+        <small>8 个推荐位</small>
+      </header>
+      <div className="design-browser-inspiration-grid">
+        {AD_PLACEHOLDERS.map(index => <div className="design-browser-ad-slot" key={index}>
+          <span className="design-browser-ad-icon" aria-hidden="true">AD</span>
+          <span className="design-browser-ad-copy">
+            <strong>广告位招租</strong>
+            <small>期待优质站点入驻</small>
+          </span>
+        </div>)}
+      </div>
+    </section>
+  </div>
+}
+
+function startPageUrl(input: string): string {
+  const text = input.trim()
+  if (!text) return 'about:blank'
+  const looksLikeUrl = /^[a-z][\w+.-]*:/i.test(text)
+    || /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[\da-f:]+\])(?::\d+)?(?:\/|$)/i.test(text)
+    || /^[\w-]+(?:\.[\w-]+)+(?:[:/]\S*)?$/i.test(text)
+  return looksLikeUrl ? browserUrl(text) : `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
+}
+
 function GlobePlaceholder() {
   return <HugeiconsIcon icon={Globe02Icon} size={26} className="text-muted-foreground/40" aria-hidden="true" />
 }

@@ -29,7 +29,8 @@ export async function generateBackendImage(config: ResolvedMediaModel, input: Ge
   if (config.protocol !== 'monkeyai_image') throw new MediaProviderError('unsupported_media_protocol')
   const startedAt = Date.now()
   const operation = input.images?.length ? 'edit' : 'generate'
-  const parameters = normalizeParameters(input.parameters)
+  const parameters = normalizeParameters(input.parameters, config, input.preserveQuality ?? false)
+  if (JSON.stringify(parameters) !== JSON.stringify(input.parameters)) log(`media backend parameters adjusted requested=${JSON.stringify(input.parameters)} effective=${JSON.stringify(parameters)}`)
   log(`media backend start operation=${operation} model_id=${config.id} references=${input.images?.length ?? 0} parameters=${JSON.stringify(parameters)}`)
   try {
     const deadline = startedAt + (config.timeoutMs ?? DEFAULT_TIMEOUT_MS)
@@ -93,7 +94,7 @@ function gatewayUrl(config: ResolvedMediaModel, path: string): string {
   return url.toString()
 }
 
-function normalizeParameters(value: Record<string, unknown>): Record<string, unknown> {
+function normalizeParameters(value: Record<string, unknown>, model: ResolvedMediaModel, preserveQuality: boolean): Record<string, unknown> {
   for (const key of Object.keys(value)) if (!IMAGE_PARAMETER_NAMES.has(key)) throw new MediaProviderError(`unsupported_media_parameter:${key}`)
   const parameters: Record<string, unknown> = {}
   if (value.quality !== undefined) {
@@ -110,7 +111,67 @@ function normalizeParameters(value: Record<string, unknown>): Record<string, unk
     if (value.count !== 1) throw new MediaProviderError('invalid_media_count')
     parameters.count = value.count
   }
+  normalizeModelCombination(parameters, model, preserveQuality)
   return parameters
+}
+
+function normalizeModelCombination(parameters: Record<string, unknown>, model: ResolvedMediaModel, preserveQuality: boolean): void {
+  const config = model.config
+  if (!config) return
+  const qualities = config.qualities?.filter(nonEmptyString) ?? []
+  const ratios = config.aspect_ratios?.filter(nonEmptyString) ?? []
+  const requestedQuality = parameters.quality as string | undefined
+  const requestedRatio = parameters.aspect_ratio as string | undefined
+
+  if (requestedRatio && ratios.length && !ratios.includes(requestedRatio)) throw unsupportedCombination(requestedQuality, requestedRatio, config.allowed_aspect_ratios, qualities, ratios)
+
+  if (requestedRatio) {
+    const candidates = qualities.filter(quality => supportsRatio(quality, requestedRatio, config.allowed_aspect_ratios))
+    if (!candidates.length && qualities.length) throw unsupportedCombination(requestedQuality, requestedRatio, config.allowed_aspect_ratios, qualities, ratios)
+    if (preserveQuality && requestedQuality && !candidates.includes(requestedQuality)) throw unsupportedCombination(requestedQuality, requestedRatio, config.allowed_aspect_ratios, qualities, ratios)
+    if (!requestedQuality || !candidates.includes(requestedQuality)) {
+      const quality = compatibleQuality(requestedQuality, config.default_quality, candidates)
+      if (quality) parameters.quality = quality
+    }
+    return
+  }
+
+  if (requestedQuality && qualities.length && !qualities.includes(requestedQuality)) parameters.quality = preferredQuality(config.default_quality, qualities)
+  const quality = parameters.quality as string | undefined
+  if (!quality) return
+  const allowed = config.allowed_aspect_ratios?.[quality]?.filter(nonEmptyString)
+  if (allowed?.length && config.default_aspect_ratio && !allowed.includes(config.default_aspect_ratio)) parameters.aspect_ratio = allowed[0]
+}
+
+function supportsRatio(quality: string, ratio: string, allowed: Record<string, string[]> | undefined): boolean {
+  const ratios = allowed?.[quality]
+  return !ratios || ratios.includes(ratio)
+}
+
+function preferredQuality(defaultQuality: string | undefined, qualities: string[]): string {
+  return defaultQuality && qualities.includes(defaultQuality) ? defaultQuality : qualities[0]!
+}
+
+function compatibleQuality(requestedQuality: string | undefined, defaultQuality: string | undefined, candidates: string[]): string | undefined {
+  const requested = requestedQuality ? /^([1-9][0-9]*)K$/.exec(requestedQuality)?.[1] : undefined
+  if (requested) {
+    const maximum = Number(requested)
+    const ranked = candidates
+      .map(quality => ({ quality, rank: Number(/^([1-9][0-9]*)K$/.exec(quality)?.[1] ?? Number.NaN) }))
+      .filter(item => Number.isFinite(item.rank) && item.rank <= maximum)
+      .sort((a, b) => b.rank - a.rank)
+    if (ranked[0]) return ranked[0].quality
+  }
+  return defaultQuality && candidates.includes(defaultQuality) ? defaultQuality : candidates[0]
+}
+
+function unsupportedCombination(quality: string | undefined, ratio: string, allowed: Record<string, string[]> | undefined, qualities: string[], ratios: string[]): MediaProviderError {
+  const combinations = qualities.flatMap(item => (allowed?.[item] ?? ratios).map(aspect => `${item}+${aspect}`))
+  return new MediaProviderError(`unsupported_media_parameter_combination:quality=${quality ?? 'default'},aspect_ratio=${ratio},allowed=${combinations.join(',')}`)
+}
+
+function nonEmptyString(value: string): boolean {
+  return typeof value === 'string' && Boolean(value.trim())
 }
 
 function validAspectRatio(value: string): boolean {

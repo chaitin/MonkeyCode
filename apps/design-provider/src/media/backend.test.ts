@@ -70,6 +70,62 @@ test('backend validates image gateway parameter values before sending a request'
   assert.equal(calls, 0)
 })
 
+test('backend preserves the requested ratio and selects a compatible model quality', async () => {
+  let body: Record<string, unknown> = {}
+  const configured: ResolvedMediaModel = {
+    ...config,
+    config: {
+      qualities: ['1K', '2K', '4K'],
+      aspect_ratios: ['1:1', '4:5', '16:9'],
+      default_quality: '2K',
+      default_aspect_ratio: '1:1',
+      allowed_aspect_ratios: { '1K': ['1:1', '4:5', '16:9'], '2K': ['1:1', '4:5', '16:9'], '4K': ['1:1'] },
+    },
+  }
+  await generateBackendImage(configured, { prompt: 'Draw a vertical poster', parameters: { quality: '4K', aspect_ratio: '4:5', count: 1 } }, async (input, init) => {
+    if (String(input).endsWith('/images/generations')) {
+      body = JSON.parse(String(init?.body))
+      return Response.json({ id: 'task-compatible', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/compatible', mime_type: 'image/png' }] })
+    }
+    return new Response(Buffer.from('image'), { headers: { 'content-type': 'image/png' } })
+  })
+  assert.deepEqual(body, { model: 'image-router@image-1', prompt: 'Draw a vertical poster', quality: '2K', aspect_ratio: '4:5', count: 1 })
+})
+
+test('backend rejects a ratio unsupported by every model quality before submission', async () => {
+  let calls = 0
+  const configured: ResolvedMediaModel = {
+    ...config,
+    config: {
+      qualities: ['1K', '2K'],
+      aspect_ratios: ['1:1', '16:9'],
+      allowed_aspect_ratios: { '1K': ['1:1', '16:9'], '2K': ['1:1'] },
+    },
+  }
+  await assert.rejects(
+    () => generateBackendImage(configured, { prompt: 'Draw a poster', parameters: { quality: '2K', aspect_ratio: '4:5' } }, async () => { calls++; return new Response() }),
+    /unsupported_media_parameter_combination:quality=2K,aspect_ratio=4:5,allowed=1K\+1:1,1K\+16:9,2K\+1:1/,
+  )
+  assert.equal(calls, 0)
+})
+
+test('backend does not downgrade an explicit upscale quality', async () => {
+  let calls = 0
+  const configured: ResolvedMediaModel = {
+    ...config,
+    config: {
+      qualities: ['1K', '4K'],
+      aspect_ratios: ['1:1', '4:5'],
+      allowed_aspect_ratios: { '1K': ['1:1', '4:5'], '4K': ['1:1'] },
+    },
+  }
+  await assert.rejects(
+    () => generateBackendImage(configured, { prompt: 'Upscale exactly', parameters: { quality: '4K', aspect_ratio: '4:5' }, preserveQuality: true }, async () => { calls++; return new Response() }),
+    /unsupported_media_parameter_combination/,
+  )
+  assert.equal(calls, 0)
+})
+
 test('backend image editing uploads references before creating an edit task', async () => {
   const paths: string[] = []
   let editBody: Record<string, unknown> = {}

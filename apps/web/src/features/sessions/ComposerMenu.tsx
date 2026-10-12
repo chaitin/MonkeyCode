@@ -23,9 +23,11 @@ export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, p
   return <DropdownMenu open={open} onOpenChange={value => { if (value) focusAfterClose.current = null; setOpen(value) }} modal={false}>
     <DropdownMenuTrigger aria-label={t('composer.actions')} title={t('composer.actions')} render={<Button type="button" size="xs" variant="ghost" className="composer-tool composer-options" />}>
       {/* 窄宽度下只留 + 图标，把空间让给右侧的模型名；aria-label / title 在 trigger 上，收起后仍可读 */}
-      <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-options-icon size-3.5" />
-      <span className="composer-options-label">{t('composer.actions')}</span>
-      {picking ? <Spinner className="size-3" /> : <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.6} className="composer-model-chevron composer-options-chevron" data-open={open || undefined} />}
+      <span className="composer-options-content">
+        <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-options-icon size-3.5" />
+        <span className="composer-options-label">{t('composer.actions')}</span>
+        {picking ? <Spinner className="composer-options-status size-3" /> : <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.6} className="composer-model-chevron composer-options-chevron" data-open={open || undefined} />}
+      </span>
     </DropdownMenuTrigger>
     <DropdownMenuContent side={side} align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
       {onAddFiles && <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
