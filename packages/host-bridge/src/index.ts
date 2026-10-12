@@ -81,6 +81,19 @@ export interface Diagnostics extends AppInfo {
   logFileSize: number
 }
 
+/**
+ * Linux Wayland 下窗口图标由合成器按窗口 app_id 查 .desktop 的 Icon= 解析，
+ * 而 AppImage 里的那份不会安装到系统；这份状态让界面决定要不要引导用户补一份。
+ */
+export interface LinuxDesktopEntryStatus {
+  /** 当前运行方式（Linux + Wayland + AppImage）需要用户级菜单入口 */
+  applicable: boolean
+  /** ~/.local/share/applications/monkeyai.desktop 已存在 */
+  installed: boolean
+  /** 菜单入口的目标路径 */
+  path: string
+}
+
 export interface ReleaseNote { version: string; note: string }
 
 export interface UpdateStatus {
@@ -187,6 +200,10 @@ export interface HostApi {
   getPrefs(): Promise<Prefs>
   /** 浅合并写入，返回合并后的全量 */
   setPrefs(patch: Prefs): Promise<Prefs>
+  /** Linux Wayland 的菜单入口状态；其它平台 applicable 为 false */
+  getLinuxDesktopEntry(): Promise<LinuxDesktopEntryStatus>
+  /** 写入 ~/.local/share/applications/monkeyai.desktop 并安装 hicolor 图标；不适用时 reject */
+  createLinuxDesktopEntry(): Promise<LinuxDesktopEntryStatus>
   getAuthStatus(): Promise<AuthStatus>
   /** 读取指定服务器的公开品牌；无需登录，读取失败返回 null。 */
   getBranding(server: ServerConfig): Promise<Branding | null>
@@ -360,6 +377,8 @@ export function createBrowserHost(): HostApi {
       localStorage.setItem(PREFS_KEY, JSON.stringify(next))
       return next
     },
+    getLinuxDesktopEntry: async () => ({ applicable: false, installed: true, path: '' }),
+    createLinuxDesktopEntry: unsupported,
     getAuthStatus: async () => statusOf(readAccounts()),
     getBranding: server => readServerBranding(server.url),
     login: async (server) => {

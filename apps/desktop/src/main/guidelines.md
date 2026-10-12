@@ -11,6 +11,7 @@
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
 - `chrome-login.ts`：实现 chrome-login 的模块边界；入口 ChromeProfileOffer、ImportedCookie、chromeUserDataDir、chromeProfileSummary。
 - `credentials.ts`：使用 safeStorage 封装 profile 数据密钥；检测 WSL 与存储可用性，失败只返回错误，不触发界面；OAuth 凭据归 runtime。
+- `desktop-entry.ts`：Linux Wayland 的窗口图标靠 .desktop 的 Icon= 解析；只在 AppImage 缺入口时提示并写入用户级 `.desktop` 与 hicolor 图标。
 - `design-provider.ts`：设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。

@@ -20,6 +20,7 @@ import { AccountSection } from './sections/AccountSection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
 import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
+import { LinuxDesktopEntrySection } from './sections/LinuxDesktopEntrySection'
 import { ModelsSection } from './sections/ModelsSection'
 import { RulesSection } from './sections/RulesSection'
 import { ShortcutsSection } from './sections/ShortcutsSection'
@@ -88,6 +89,7 @@ function AppearanceSection() {
         </label>
         <p className="text-sm text-muted-foreground">{t('settings.appearance.toolSummariesHint')}</p>
       </section>
+      <LinuxDesktopEntrySection />
     </div>
   )
 }

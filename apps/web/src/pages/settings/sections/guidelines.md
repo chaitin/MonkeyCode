@@ -14,6 +14,7 @@
 - `ConnectorSetupDialog.tsx`：菜单外的凭证配置宿主；选择后启用当前对话，切换账号、页面或删除连接器时关闭。
 - `DiagnosticsSection.tsx`：实现 DiagnosticsSection 的模块边界；入口 DiagnosticsSection。
 - `ExpertsSection.tsx`：实现 ExpertsSection 的模块边界；入口 ExpertsSection。
+- `LinuxDesktopEntrySection.tsx`：外观分区的 Linux Wayland 入口；只在 AppImage 缺 .desktop 时渲染创建按钮。
 - `LocalToolDialog.tsx`：实现 LocalToolDialog 的模块边界；入口 LocalToolDialog。
 - `ModelDialog.tsx`：实现 ModelDialog 的模块边界；入口 ModelDialog。
 - `ModelsSection.tsx`：实现 ModelsSection 的模块边界；入口 ModelsSection。

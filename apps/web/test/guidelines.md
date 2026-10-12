@@ -61,6 +61,7 @@
 - `image-preview.test.ts`：回归场景包括：image previews are read once per source, come from the runtime or the host by kind, and failures are not cached。
 - `initial-design-preferences.test.ts`：回归场景包括：initial prototype and slide-deck messages carry selected design resources。
 - `list-reorder.test.ts`：回归场景包括：shared reorder resolves list gaps and isolates independent lists even when IDs match。
+- `linux-desktop-entry.test.ts`：回归场景包括：外观分区只在 AppImage 缺 .desktop 时给出创建入口，创建成功后自己消失。
 - `login-page.test.ts`：验证本机账号继续登录、所选服务器品牌、历史账号等待与取消时的品牌切换。
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
 - `markdown.test.ts`：回归场景包括：completed answers replace deferred blocks when visibility changes without new content or props。
