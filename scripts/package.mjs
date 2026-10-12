@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 package-config、产物清单、发行门禁、固定工具链、各平台构建器与资源、图标、签名校验器。
- * [OUTPUT]: 提供打包命令、构建输入清理与产物验证；发行模式先过门禁，校验通过后整理更新目录。
+ * [OUTPUT]: 提供打包命令、磁盘空间预检、构建输入清理与产物验证；发行模式先过门禁，校验通过后整理更新目录。
  * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用，清单、门禁与工具链规则本地和 CI 一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
@@ -39,6 +39,23 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     { label: '构建 desktop', cwd: join(project, 'apps/desktop'), args: ['--run', 'build'] },
     { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...(target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []), ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
   ]
+}
+
+/** 一次打包要写解包目录、安装包、更新目录和 fpm 的临时文件，写到一半空间用完只会在 ar 这类工具里留下一句 exit code 1；开工前就把空间要够 */
+export const MINIMUM_FREE_BYTES = 4 * 1024 ** 3
+
+export function freeDiskBytes(path) {
+  const stats = statfsSync(path)
+  return Number(stats.bavail) * Number(stats.bsize)
+}
+
+const gib = bytes => `${(bytes / 1024 ** 3).toFixed(1)} GiB`
+
+export function verifyDiskSpace(project, minimum = MINIMUM_FREE_BYTES, free = freeDiskBytes) {
+  const available = free(join(project, 'apps/desktop'))
+  if (available < minimum) throw new Error(`磁盘可用空间只剩 ${gib(available)}，打包至少需要 ${gib(minimum)}。先清理空间再重试，否则会在写安装包的途中失败。`)
+  console.log(`[package] 磁盘可用空间 ${gib(available)}`)
+  return available
 }
 
 /** 目标平台的 bin 源目录；四个程序和字体映射都编到这里，再由 extraResources 按清单复制进 Resources/bin */
@@ -264,6 +281,7 @@ async function main() {
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
   console.log(`[package] 目标：${target.os}-${target.arch}`)
+  verifyDiskSpace(root)
   const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
   const release = Boolean(feed)
   const { version } = JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8'))

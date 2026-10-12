@@ -47,7 +47,7 @@ Web、运行时二进制和设计专家资源由 `extraResources` 单独复制�
 
 `Resources/bin` 的内容由 `scripts/package-manifest.mjs` 唯一定义：四个随包程序（`ohmyagent`、`monkeyai-runtime`、`monkeyai-browser-host`、`office-preview-server`，Windows 带 `.exe`）加字体映射 `font_subtitution.yaml`。`electron-builder.yml` 里 bin 的 `filter` 逐个列出这些文件名，目录里其它任何文件都不会被复制，测试核对 YAML 与清单一致。新增随包程序只改这两处。
 
-`pnpm package` 一开始先清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>`、`apps/web/dist`、`apps/browser-extension/dist` 和 `apps/desktop/out`，再逐个构建。bin 目录会跨分支累积旧构建，esbuild 的输出目录会留下改名前的文件，清空后进包的只有本次构建产出。electron-builder 开工前核对 bin 目录恰好等于清单，并用 `go version` 读回三个 Go 程序的编译器版本，必须等于 go.mod 固定的工具链。打包后核对 Resources 顶层没有清单之外的条目（各平台允许的条目见清单模块），bin 再核对一次。
+`pnpm package` 一开始先核对磁盘可用空间不少于 4 GiB：一次打包要写解包目录、安装包、更新目录和 fpm 的临时文件，空间不够只会在 `ar`、`hdiutil` 这类工具里留下一句 exit code 1，所以开工前就拒绝。随后清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>`、`apps/web/dist`、`apps/browser-extension/dist` 和 `apps/desktop/out`，再逐个构建。bin 目录会跨分支累积旧构建，esbuild 的输出目录会留下改名前的文件，清空后进包的只有本次构建产出。electron-builder 开工前核对 bin 目录恰好等于清单，并用 `go version` 读回三个 Go 程序的编译器版本，必须等于 go.mod 固定的工具链。打包后核对 Resources 顶层没有清单之外的条目（各平台允许的条目见清单模块），bin 再核对一次。
 
 `apps/desktop/out/build-info.json` 在桌面构建之后、electron-builder 之前写入，随 `out/**` 进 app.asar，受完整性校验和签名保护。它记录版本、提交、HEAD 上的 tag、是否发行、构建者（本地或 GitHub Actions 及其运行链接）、目标平台和 Node、Go、Rust、Electron、electron-builder 的版本。打包后从 app.asar 读回，版本、提交或目标对不上就失败。
 

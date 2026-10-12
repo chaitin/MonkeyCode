@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { BUILD_INPUTS, binaryDirectory, cleanBuildInputs, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
+import { BUILD_INPUTS, MINIMUM_FREE_BYTES, binaryDirectory, cleanBuildInputs, freeDiskBytes, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyDiskSpace, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, webPayloadDir, webPayloadProblems } from './package.mjs'
 import { SIGNING_ENVIRONMENT, buildEnvironment } from './package-config.mjs'
 import { binFiles } from './package-manifest.mjs'
 import { collectBuildInfo, writeBuildInfo } from './build-info.mjs'
@@ -675,4 +675,14 @@ test('macOS notarization is verified with stapler and spctl only when credential
   assert.throws(() => verifyMacNotarization(root, target, { APPLE_ID: 'a@b' }, unnotarized), /没有通过公证核对（spctl --assess）[\s\S]*Unnotarized/)
   const unstapled = () => ({ status: 65, stdout: '', stderr: 'app does not have a ticket stapled to it.' })
   assert.throws(() => verifyMacNotarization(root, target, { APPLE_API_KEY: '/tmp/key.p8' }, unstapled), /没有通过公证核对（xcrun stapler）/)
+})
+
+test('packaging refuses to start on a nearly full disk instead of failing halfway through fpm or ar', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  assert.equal(MINIMUM_FREE_BYTES, 4 * 1024 ** 3)
+  assert.throws(() => verifyDiskSpace(root, MINIMUM_FREE_BYTES, () => 2.9 * 1024 ** 3), /磁盘可用空间只剩 2\.9 GiB，打包至少需要 4\.0 GiB/)
+  assert.equal(verifyDiskSpace(root, MINIMUM_FREE_BYTES, () => 12 * 1024 ** 3), 12 * 1024 ** 3)
+  // 真实的 statfs 读到的是当前卷的可用空间，必须是正数
+  assert.ok(freeDiskBytes(root) > 0)
 })
