@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖共享表单控件与国际化文案。
+ * [INPUT]: 依赖共享表单控件、带眼睛按钮的密文输入框与国际化文案。
  * [OUTPUT]: 导出 HeaderEditor、请求头行类型、遮蔽值转换与校验函数。
- * [POS]: 凭证和本地 MCP 共用的请求头编辑器；密文不回填。
+ * [POS]: 凭证、新建连接器和本地 MCP 共用的请求头编辑器；密文不回填。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { Delete02Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
+import { SecretInput } from '@/shared/ui/SecretInput'
 
 // 请求头的逐行编辑：凭证弹窗和本机 MCP 弹窗共用。值一律按密文输入，保存后只回传键名（不变量 5）。
 
@@ -62,7 +63,7 @@ export function HeaderEditor({ idPrefix, rows, onChange, masked = [], hint, labe
                 </div>
                 <div className="min-w-0">
                   <Label className="sr-only" htmlFor={`${idPrefix}-value-${index}`}>{t('settings.tools.headerValue')} {index + 1}</Label>
-                  <Input id={`${idPrefix}-value-${index}`} className="bg-background shadow-none" type="password" autoComplete="new-password" placeholder={t(keep ? 'settings.tools.maskedValuePlaceholder' : 'settings.credentials.valuePlaceholder')} value={row.value} onChange={(event) => update(index, { value: event.target.value })} />
+                  <SecretInput id={`${idPrefix}-value-${index}`} className="shadow-none" placeholder={t(keep ? 'settings.tools.maskedValuePlaceholder' : 'settings.credentials.valuePlaceholder')} value={row.value} onChange={(event) => update(index, { value: event.target.value })} />
                 </div>
                 <Button type="button" size="icon-sm" variant="ghost" className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={t('settings.credentials.removeHeader', { index: index + 1 })} title={t('settings.common.remove')} onClick={() => onChange(rows.filter((_, i) => i !== index))}>
                   <HugeiconsIcon icon={Delete02Icon} size={15} />

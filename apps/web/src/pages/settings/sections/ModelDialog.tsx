@@ -14,6 +14,7 @@ import { Switch } from '@monkeyai/ui/components/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@monkeyai/ui/components/table'
 import { useSettings, type ModelType, type UserModel } from '@/features/settings/store'
 import { errorMessage } from '@/shared/errors'
+import { SecretInput } from '@/shared/ui/SecretInput'
 import { ResourceDialog } from '../ResourceEditor'
 
 /** 个人模型只认对话协议；目录里的生图协议不能在这里选 */
@@ -342,9 +343,8 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
       <Field>
         <FieldLabel htmlFor="model-key">{t('settings.models.apiKey')}</FieldLabel>
         <div className="flex gap-2">
-          <Input
+          <SecretInput
             id="model-key"
-            type="password"
             autoComplete="off"
             value={key}
             required={!id}

@@ -10,7 +10,7 @@
 - `ConnectionTest.tsx`：连接测试的两个入口共用这里：编辑弹窗里按当前填写的内容测并把结果摆在表单下面；列表行菜单里对已保存的配置测并用 toast 报结果。
 - `ConnectorAccess.tsx`：读取凭证后同步连接器目录；配置与授权共用弹窗，目录失败可重试，启用可要求先选择可用凭证。
 - `ConnectorDependencies.tsx`：实现 ConnectorDependencies 的模块边界；入口 ConnectorDependencies。
-- `ConnectorDialogs.tsx`：创建或编辑连接器地址与认证方式；个人凭证由 ConnectorAccess 配置。
+- `ConnectorDialogs.tsx`：分“基本信息”“认证设置”两组创建或编辑连接器；描述拦截密钥形态，新建请求头认证时内联保存首份凭证，已有凭证由 ConnectorAccess 配置。
 - `ConnectorSetupDialog.tsx`：菜单外的凭证配置宿主；选择后启用当前对话，切换账号、页面或删除连接器时关闭。
 - `DiagnosticsSection.tsx`：实现 DiagnosticsSection 的模块边界；入口 DiagnosticsSection。
 - `ExpertsSection.tsx`：实现 ExpertsSection 的模块边界；入口 ExpertsSection。

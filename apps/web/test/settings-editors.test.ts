@@ -109,7 +109,7 @@ const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/Experts
 const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/ServerExpertDialog.tsx'))
 const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
 const { RulesSection } = load(resolve(source, 'pages/settings/sections/RulesSection.tsx'))
-const { ConnectorDialog } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
+const { ConnectorDialog, looksLikeSecret } = load(resolve(source, 'pages/settings/sections/ConnectorDialogs.tsx'))
 const { ConversationCapabilities: CapabilityItems } = load(resolve(source, 'widgets/capabilities/ConversationCapabilities.tsx'))
 const { ComposerMenu } = load(resolve(source, 'features/sessions/ComposerMenu.tsx'))
 const ConversationCapabilities = (props: any) => React.createElement(ComposerMenu, {
@@ -1032,6 +1032,80 @@ test('connector detail load errors are distinct from save conflicts and reload r
   await type('connector-name', 'Renamed')
   await submit()
   assert.deepEqual(writes, [['connector', { name: 'Renamed', description: resource.description, url: resource.url, authorization_mode: 'none', authorization_method: null }, resource.id, '"1"']])
+})
+
+async function chooseConnectorAuth(label: string) {
+  await click(document.getElementById('connector-auth') as HTMLElement)
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === label)
+  assert.ok(option, label)
+  await React.act(async () => { option.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
+}
+
+test('a new header-auth connector takes its first credential inline and a retry only fills in what failed', async (t) => {
+  const writes: unknown[][] = [], credentials: unknown[][] = []
+  let failCredential = true
+  await mount(t, ConnectorDialog, {
+    saveResource: async (...args: unknown[]) => { writes.push(args); return { resource: { id: 'new-id' }, etag: '"1"' } },
+    createCredential: async (...args: unknown[]) => {
+      credentials.push(args)
+      if (failCredential) { failCredential = false; throw new Error('credential failed') }
+      return {}
+    },
+  }, { id: null, onClose: () => {} })
+  assert.equal(document.getElementById('connector-header-0'), null, 'no credential rows before choosing header auth')
+  assert.equal((document.getElementById('connector-description') as HTMLTextAreaElement).placeholder, 'settings.tools.descriptionPlaceholder')
+  await type('connector-name', 'Docs')
+  await type('connector-url', 'https://mcp.example.test')
+  await chooseConnectorAuth('settings.tools.headerAuth')
+  assert.equal((document.getElementById('connector-header-0') as HTMLInputElement).value, 'Authorization')
+  assert.equal(document.querySelector('[data-testid="credentials-managed-hint"]'), null)
+  assert.equal(button('settings.common.save').disabled, true, 'an Authorization row without a value does not pass')
+  await type('connector-value-0', 'Bearer abc')
+  const secret = document.getElementById('connector-value-0') as HTMLInputElement
+  assert.equal(secret.type, 'password')
+  await click(button('settings.common.showSecret'))
+  assert.equal(secret.type, 'text', 'the eye reveals what was typed')
+  assert.equal(secret.value, 'Bearer abc')
+  await click(button('settings.common.hideSecret'))
+  assert.equal(secret.type, 'password')
+  assert.equal(button('settings.common.save').disabled, false)
+  await submit()
+  assert.deepEqual(writes, [['connector', { name: 'Docs', description: '', url: 'https://mcp.example.test', authorization_mode: 'independent', authorization_method: 'http_header' }, undefined, undefined]])
+  assert.deepEqual(credentials, [['new-id', { name: 'settings.credentials.defaultName', http_headers: { Authorization: 'Bearer abc' } }]])
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /credential failed/)
+  await submit()
+  assert.equal(writes.length, 2, 'the connector is updated in place instead of being created twice')
+  assert.deepEqual(writes[1]!.slice(2), ['new-id', '"1"'])
+  assert.equal(credentials.length, 2)
+  assert.equal(document.querySelector('[role="alert"]'), null)
+})
+
+test('a secret typed into the connector description blocks saving and points at the credential field', async (t) => {
+  assert.equal(looksLikeSecret('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9'), true)
+  assert.equal(looksLikeSecret('api_key=sk-abcdefghijklmnop'), true)
+  assert.equal(looksLikeSecret('Bearer abcdefghijkl'), true)
+  assert.equal(looksLikeSecret('支持 token 兑换与查询的内部服务'), false)
+  assert.equal(looksLikeSecret('Search the company wiki'), false)
+  const writes: unknown[][] = []
+  await mount(t, ConnectorDialog, { saveResource: async (...args: unknown[]) => { writes.push(args); return { resource: { id: 'x' }, etag: '"1"' } } }, { id: null, onClose: () => {} })
+  await type('connector-name', 'Docs')
+  await type('connector-url', 'https://mcp.example.test')
+  assert.equal(button('settings.common.save').disabled, false)
+  await type('connector-description', 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9')
+  assert.equal(button('settings.common.save').disabled, true)
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.tools.descriptionSecret/)
+  await submit()
+  assert.equal(writes.length, 0)
+  await type('connector-description', 'Search the company wiki')
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  assert.equal(button('settings.common.save').disabled, false)
+})
+
+test('editing a header-auth connector keeps credentials out of the definition form', async (t) => {
+  const resource = { id: 'c', name: 'Docs', url: 'https://mcp.example.test', description: '', authorization_mode: 'independent', authorization_method: 'http_header' }
+  await mount(t, ConnectorDialog, { getResource: async () => ({ resource, etag: '"1"' }), saveResource: async () => ({ resource, etag: '"2"' }) }, { id: 'c', onClose: () => {} })
+  assert.equal(document.getElementById('connector-header-0'), null)
+  assert.ok(document.querySelector('[data-testid="credentials-managed-hint"]'))
 })
 
 test('resource editor blocks repeated submission and dismissal while saving, retaining drafts after failure', async (t) => {
