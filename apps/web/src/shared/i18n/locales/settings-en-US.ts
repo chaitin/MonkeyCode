@@ -152,8 +152,11 @@ export const settingsEn = {
       title: 'Linux Wayland integration',
       action: 'Create application menu entry (.desktop)',
       hint: 'On Wayland the dock shows the correct MonkeyAI icon only after a .desktop entry exists.',
+      update: 'Update application menu entry (.desktop)',
+      updateHint: 'The menu entry still points to an older MonkeyAI file, so opening it starts an expired version. Updating points it at the running app.',
       created: 'Created. Restart the app to apply it.',
-      failed: 'Could not create the entry',
+      updated: 'Updated. Restart the app to apply it.',
+      failed: 'Action failed',
     },
   },
   shortcuts: {

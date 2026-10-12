@@ -33,13 +33,15 @@ export function LinuxDesktopEntrySection() {
     }
   }, [])
 
-  if (!status?.applicable || status.installed) return null
+  // 有入口但 Exec 还指着旧的 AppImage 时也要出现：从应用菜单点开会启动过期版本
+  if (!status?.applicable || status.current) return null
+  const updating = status.installed
 
-  const create = async () => {
+  const apply = async () => {
     setCreating(true)
     try {
       setStatus(await host.createLinuxDesktopEntry())
-      toast.success(t('settings.appearance.linuxDesktopEntry.created'))
+      toast.success(t(`settings.appearance.linuxDesktopEntry.${updating ? 'updated' : 'created'}`))
     } catch (error) {
       toast.error(`${t('settings.appearance.linuxDesktopEntry.failed')}：${errorMessage(error)}`)
     } finally {
@@ -51,12 +53,12 @@ export function LinuxDesktopEntrySection() {
     <section className="flex flex-col gap-3">
       <h3 className="text-sm font-medium">{t('settings.appearance.linuxDesktopEntry.title')}</h3>
       <div>
-        <Button size="sm" variant="outline" disabled={creating} onClick={() => void create()}>
+        <Button size="sm" variant="outline" disabled={creating} onClick={() => void apply()}>
           {creating && <Spinner />}
-          {t('settings.appearance.linuxDesktopEntry.action')}
+          {t(`settings.appearance.linuxDesktopEntry.${updating ? 'update' : 'action'}`)}
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">{t('settings.appearance.linuxDesktopEntry.hint')}</p>
+      <p className="text-sm text-muted-foreground">{t(`settings.appearance.linuxDesktopEntry.${updating ? 'updateHint' : 'hint'}`)}</p>
     </section>
   )
 }

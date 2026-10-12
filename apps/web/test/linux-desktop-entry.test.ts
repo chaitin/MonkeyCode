@@ -29,14 +29,14 @@ test('linux desktop entry option only shows while the AppImage misses it', async
   })
 
   // 每次挂载都用一份新的宿主状态；三个场景共用同一个 jsdom
-  const mount = async (applicable: boolean, installed: boolean) => {
+  const mount = async (applicable: boolean, installed: boolean, current: boolean) => {
     const created: boolean[] = []
-    let status = { applicable, installed, path: '/home/u/.local/share/applications/monkeyai.desktop' }
+    let status = { applicable, installed, current, path: '/home/u/.local/share/applications/monkeyai.desktop' }
     const { createRoot, LinuxDesktopEntrySection } = createLoader({
       getLinuxDesktopEntry: async () => status,
       createLinuxDesktopEntry: async () => {
         created.push(true)
-        status = { ...status, installed: true }
+        status = { ...status, installed: true, current: true }
         return status
       },
     })
@@ -49,20 +49,31 @@ test('linux desktop entry option only shows while the AppImage misses it', async
     return { container, created, settle: async () => { await React.act(async () => { await Promise.resolve() }) } }
   }
 
-  const hidden = await mount(false, false)
+  const hidden = await mount(false, false, false)
   assert.equal(hidden.container.textContent, '', '其它平台不占版面')
 
-  const installed = await mount(true, true)
-  assert.equal(installed.container.textContent, '', '已经有入口就不再提示')
+  const installed = await mount(true, true, true)
+  assert.equal(installed.container.textContent, '', '入口指向当前 AppImage 就不再提示')
 
-  const missing = await mount(true, false)
+  const missing = await mount(true, false, false)
   assert.match(missing.container.textContent ?? '', /settings\.appearance\.linuxDesktopEntry\.title/)
   assert.match(missing.container.textContent ?? '', /settings\.appearance\.linuxDesktopEntry\.hint/)
-  const button = missing.container.querySelector('button')!
+  let button = missing.container.querySelector('button')!
   assert.match(button.textContent ?? '', /settings\.appearance\.linuxDesktopEntry\.action/)
 
   await React.act(async () => button.click())
   await missing.settle()
   assert.deepEqual(missing.created, [true])
   assert.equal(missing.container.textContent, '', '创建成功后选项自己消失')
+
+  // 入口还指着旧的 AppImage：文案换成更新，执行完同样消失
+  const stale = await mount(true, true, false)
+  assert.match(stale.container.textContent ?? '', /settings\.appearance\.linuxDesktopEntry\.updateHint/)
+  assert.doesNotMatch(stale.container.textContent ?? '', /linuxDesktopEntry\.hint$/)
+  button = stale.container.querySelector('button')!
+  assert.match(button.textContent ?? '', /settings\.appearance\.linuxDesktopEntry\.update/)
+  await React.act(async () => button.click())
+  await stale.settle()
+  assert.deepEqual(stale.created, [true])
+  assert.equal(stale.container.textContent, '', '更新成功后选项自己消失')
 })

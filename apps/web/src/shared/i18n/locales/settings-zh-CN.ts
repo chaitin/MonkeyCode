@@ -152,8 +152,11 @@ export const settingsZh = {
       title: 'Linux Wayland 特性',
       action: '创建应用菜单入口 (.desktop)',
       hint: 'Wayland 环境下需要创建 .desktop 才能在状态栏显示正确的 MonkeyAI 图标。',
+      update: '更新应用菜单入口 (.desktop)',
+      updateHint: '应用菜单入口还指向旧版本的 MonkeyAI 文件，从菜单打开会启动过期版本；更新后指向当前运行的应用。',
       created: '已创建，重启应用后生效。',
-      failed: '创建失败',
+      updated: '已更新，重启应用后生效。',
+      failed: '操作失败',
     },
   },
   shortcuts: {

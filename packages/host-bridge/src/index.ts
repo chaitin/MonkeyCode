@@ -88,8 +88,10 @@ export interface Diagnostics extends AppInfo {
 export interface LinuxDesktopEntryStatus {
   /** 当前运行方式（Linux + Wayland + AppImage）需要用户级菜单入口 */
   applicable: boolean
-  /** ~/.local/share/applications/monkeyai.desktop 已存在 */
+  /** ~/.local/share/applications/monkeyai.desktop 已存在且能读出 Exec */
   installed: boolean
+  /** 入口的 Exec 指向当前运行的 AppImage；AppImage 换了新文件名后会变成 false，需要重写 */
+  current: boolean
   /** 菜单入口的目标路径 */
   path: string
 }
@@ -202,7 +204,8 @@ export interface HostApi {
   setPrefs(patch: Prefs): Promise<Prefs>
   /** Linux Wayland 的菜单入口状态；其它平台 applicable 为 false */
   getLinuxDesktopEntry(): Promise<LinuxDesktopEntryStatus>
-  /** 写入 ~/.local/share/applications/monkeyai.desktop 并安装 hicolor 图标；不适用时 reject */
+  /** 写入 ~/.local/share/applications/monkeyai.desktop 并安装 hicolor 图标；不适用时 reject。
+   *  入口已存在但指向旧的 AppImage 时同样重写（current 为 false 就是这种情况）。 */
   createLinuxDesktopEntry(): Promise<LinuxDesktopEntryStatus>
   getAuthStatus(): Promise<AuthStatus>
   /** 读取指定服务器的公开品牌；无需登录，读取失败返回 null。 */
@@ -377,7 +380,7 @@ export function createBrowserHost(): HostApi {
       localStorage.setItem(PREFS_KEY, JSON.stringify(next))
       return next
     },
-    getLinuxDesktopEntry: async () => ({ applicable: false, installed: true, path: '' }),
+    getLinuxDesktopEntry: async () => ({ applicable: false, installed: true, current: true, path: '' }),
     createLinuxDesktopEntry: unsupported,
     getAuthStatus: async () => statusOf(readAccounts()),
     getBranding: server => readServerBranding(server.url),
