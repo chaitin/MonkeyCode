@@ -9,7 +9,7 @@
 - `ResourceEditor.tsx`：资源操作菜单与编辑、删除、预览弹窗；写入失败时保留输入。
 - `ResourceGroup.tsx`：资源来源、检索、默认启用筛选与分页控件。
 - `ResourceItems.tsx`：只读专家详情；展示指令、规则、技能和连接器依赖。
-- `ResourceList.tsx`：资源表格、列表行、所有者与创建按钮；分区注入具体操作。
+- `ResourceList.tsx`：资源表格、列表行、创建者与创建按钮；分区注入具体操作。
 - `SettingsDialog.tsx`：组合设置导航和分区内容，覆盖当前工作台。
 - `SettingsSection.tsx`：按分区标识渲染设置内容，组合外观选项。
 - `shared.tsx`：配置加载、刷新、重启提示与路径入口；等待运行时连接。

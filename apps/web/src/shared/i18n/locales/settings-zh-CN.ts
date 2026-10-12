@@ -29,7 +29,7 @@ export const settingsZh = {
   resources: {
     categoriesLabel: '资源分类', operations: '操作', viewDetails: '查看详情', clearFilters: '清除筛选', noMatches: '没有匹配的资源', showMore: '显示更多', defaultUse: '新对话默认启用', onlyDefaults: '仅看默认启用',
     creator: '创建者',
-    owner: '所有者', ownerLabel: '所有者：{{name}}', ownerUnknown: '未提供',
+    owner: '创建者', ownerLabel: '创建者：{{name}}', ownerUnknown: '未提供',
     refresh: '刷新资源',
     name: '名称',
     description: '描述',

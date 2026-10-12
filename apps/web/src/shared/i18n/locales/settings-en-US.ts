@@ -29,7 +29,7 @@ export const settingsEn = {
   resources: {
     categoriesLabel: 'Resource categories', operations: 'Actions', viewDetails: 'View details', clearFilters: 'Clear filters', noMatches: 'No matching resources', showMore: 'Show more', defaultUse: 'Enabled by default in new conversations', onlyDefaults: 'Only enabled by default',
     creator: 'Created by',
-    owner: 'Owner', ownerLabel: 'Owner: {{name}}', ownerUnknown: 'Not provided',
+    owner: 'Creator', ownerLabel: 'Creator: {{name}}', ownerUnknown: 'Not provided',
     refresh: 'Refresh resources',
     name: 'Name',
     description: 'Description',
