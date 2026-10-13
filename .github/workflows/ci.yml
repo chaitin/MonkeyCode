@@ -1,6 +1,6 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎与带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 执行跨平台类型、协议、脚本、运行时与浏览器测试，扫描 Go 与 Rust 依赖的已知漏洞；运行时集成场景统一使用 race 构建。
-# [POS]: 日常校验入口；Linux 三个任务在 self-hosted 上使用带 init 的 GHCR CI 容器，Windows 用托管 runner，check 汇总结果。
+# [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，Windows 用托管 runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 的校验：类型检查、打包脚本测试、各包单元与集成测试。不打包安装包，发布仍由 desktop.yml 在 tag 上完成。
 # Linux 任务（quality、integration、check）只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo，供 setup-chrome 装浏览器依赖。
@@ -28,6 +28,8 @@ jobs:
     container: &linux_container
       image: ghcr.io/chaitin/monkeyai-ci:latest
       options: --init
+      volumes:
+        - /opt/monkeyai-ci-cache:/ci-cache
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -47,7 +49,18 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     container: *linux_container
     timeout-minutes: 15
+    env: &linux_cache_env
+      GOMODCACHE: /ci-cache/go/mod
+      GOCACHE: /ci-cache/go/build
+      CARGO_HOME: /ci-cache/cargo
     steps:
+      - &prepare_local_cache
+        name: Prepare local caches
+        shell: bash
+        run: |
+          sudo -n install -d -o "$(id -u)" -g "$(id -g)" /ci-cache
+          mkdir -p /ci-cache/pnpm "$GOMODCACHE" "$GOCACHE" "$CARGO_HOME"
+          printf '%s\n' "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       # 这些检查读取已提交的协议副本与测试夹具，无需下载引擎子模块。
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -59,10 +72,10 @@ jobs:
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          cache: true
+          cache: false
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --store-dir /ci-cache/pnpm
 
       - name: Typecheck
         run: pnpm typecheck
@@ -86,7 +99,9 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     container: *linux_container
     timeout-minutes: 45
+    env: *linux_cache_env
     steps:
+      - *prepare_local_cache
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
@@ -99,7 +114,7 @@ jobs:
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          cache: true
+          cache: false
 
       - name: Verify pinned engine source
         id: engine
@@ -113,11 +128,7 @@ jobs:
         with:
           go-version-file: apps/runtime/go.mod
           check-latest: true
-          # 引擎、Go 运行时与浏览器连接组件的模块缓存都要进 key，否则运行时的构建和测试每次都冷启动
-          cache-dependency-path: |
-            vendor/ohmyagent/go.sum
-            apps/runtime/go.sum
-            apps/browser-native-host/go.sum
+          cache: false
 
       - name: Test the Go runtime
         run: pnpm test:runtime-go
@@ -140,7 +151,7 @@ jobs:
           cargo audit --file vendor/docserver/office-preview-server/Cargo.lock
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --store-dir /ci-cache/pnpm
 
       # 普通 runtime 供桌面集成测试使用；引擎同时供真实引擎契约与桌面测试使用。
       - name: Build the pinned engine and runtime

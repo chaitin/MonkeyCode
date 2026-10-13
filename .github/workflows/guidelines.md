@@ -22,6 +22,7 @@ tag 安装包上传仍为必过步骤。
 ci 的 Linux 任务（check、quality、integration）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 ghcr.io/chaitin/monkeyai-ci:latest 的 job 容器，GITHUB_TOKEN 以 packages: read 权限拉取；ci-image 构建任务仍在宿主机执行。
 Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。
+日常 Linux CI 将宿主机 /opt/monkeyai-ci-cache 挂载为 /ci-cache，持久化 pnpm store、Go 模块与编译缓存、Cargo 下载与工具缓存；初始化目录为当前容器用户所有，关闭 Linux pnpm/Go 的 Actions 远程缓存。Windows 与发行构建缓存策略不变。
 self-hosted runner 需支持免密 sudo（setup-chrome 装依赖、沙箱授权），desktop 的 Linux 冒烟还需 xvfb-run。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
