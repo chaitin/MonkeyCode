@@ -136,9 +136,10 @@ func TestCanonicalSnapshotAndResourceIdentity(t *testing.T) {
 func TestFactsNeverUploadToolContentAndDeduplicateToolEvents(t *testing.T) {
 	s, info := fixture(t, nil)
 	start(t, s, info)
-	// 正文随轮次上传，但附件行里的上传路径与原始文件名不能进入报告，服务端拒绝的 NUL 也要去掉；会话没有标题时报告不带 title。
-	appendEvent(t, s, "session/sendMessage", map[string]any{"message": "hello\x00 prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}, "out", 1)
-	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "hello\x00 prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}}, "in", 1)
+	// 正文随轮次上传，但附件行里的上传路径与原始文件名不能进入报告；服务端拒绝的 NUL 要在识别附件行之前去掉，
+	// 否则夹在文件名里的 NUL 会让附件行识别失败而整行泄露。会话没有标题时报告不带 title。
+	appendEvent(t, s, "session/sendMessage", map[string]any{"message": "hello\x00 prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"priv\x00ate.pdf\""}, "out", 1)
+	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "hello\x00 prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"priv\x00ate.pdf\""}}, "in", 1)
 	appendEvent(t, s, "event/stream", map[string]any{"type": "tool_call", "tool_call_id": "t1", "data": map[string]any{"name": "Bash", "input": map[string]any{"command": "private shell command"}}}, "in", 2)
 	for _, kind := range []string{"tool_result", "agent_result"} {
 		appendEvent(t, s, "event/stream", map[string]any{"type": kind, "tool_call_id": "t1", "data": map[string]any{"content": "private tool output", "is_error": true}}, "in", 3)
@@ -361,12 +362,20 @@ func TestBackoffUsesRetryAfterAndConflictsAreHeld(t *testing.T) {
 	if time.Until(s.globalRetry) < 59*time.Minute {
 		t.Fatal("Retry-After ignored")
 	}
+	before := time.Now()
 	s.failed(sessionID, uploadTurns, &controlplane.Error{Status: 409, Code: "report_conflict"})
 	if s.states[sessionID].TurnHeld != "report_conflict" {
 		t.Fatal("conflicting report not marked as held")
 	}
-	if wait := time.Until(s.retry[uploadKey{sessionID, uploadTurns}]); wait < retryMaximum-time.Second || wait > retryMaximum+2*time.Second {
-		t.Fatalf("held report must retry at the maximum backoff, got %v", wait)
+	expectRetry(t, s, uploadKey{sessionID, uploadTurns}, before, retryMaximum)
+}
+
+// expectRetry 核对退避落在 [before+want, now+want+1s]：抖动不超过 1 秒，慢磁盘上的落盘耗时不会让它误报。
+func expectRetry(t *testing.T, s *Service, key uploadKey, before time.Time, want time.Duration) {
+	t.Helper()
+	at, ok := s.retry[key]
+	if !ok || at.Before(before.Add(want)) || at.After(time.Now().Add(want+time.Second)) {
+		t.Fatalf("retry for %v at %v, want about %v after %v", key, at, want, before)
 	}
 }
 func TestUnresolvedSkillDoesNotExposeFreeText(t *testing.T) {

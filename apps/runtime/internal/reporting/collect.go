@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原始引擎事件与冻结资源身份。
- * [OUTPUT]: 提供确定性的轮次统计聚合；从开启本轮的输入事件提取截断后的正文。
+ * [OUTPUT]: 提供确定性的轮次统计聚合；从开启本轮的输入事件提取去掉 NUL 与附件行并截断的正文。
  * [POS]: 事件日志到统计报告的转换器；正文只在本机解析。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -76,9 +76,10 @@ func readEvents(ctx context.Context, path string, offset int64, endOffset *int64
 func text(v any) string           { s, _ := v.(string); return s }
 func object(v any) map[string]any { m, _ := v.(map[string]any); return m }
 
-// inputText 去掉服务端拒绝的 NUL，只保留输入正文的前 maxInputTextChars 个码点，并标记是否截断。
-func inputText(value string) (string, bool) {
-	value = strings.ReplaceAll(value, "\x00", "")
+// openingInput 先去掉服务端拒绝的 NUL，再剥离附件行，只保留前 maxInputTextChars 个码点，并标记是否截断。
+// NUL 必须在剥离之前去掉：落在附件行里的 NUL 会让该行识别失败，上传路径随正文泄露。
+func openingInput(message, cwd string) (string, bool) {
+	value := store.PromptText(strings.ReplaceAll(message, "\x00", ""), cwd)
 	if txt.CodePointLength(value) <= maxInputTextChars {
 		return value, false
 	}
@@ -180,7 +181,7 @@ func collectContext(ctx context.Context, path string, p *pending, finished *term
 			if event.Direction == "out" {
 				out.InputSeq = event.Seq
 				// 开启本轮的输入：用户输入或一次性 Agent 收到的提示词，去掉附件行后截断。
-				out.Input.Text, out.Input.TextTruncated = inputText(store.PromptText(text(params["message"]), cwd))
+				out.Input.Text, out.Input.TextTruncated = openingInput(text(params["message"]), cwd)
 				captured = true
 			}
 			if event.Direction == "in" && message.Error == nil {
@@ -219,7 +220,7 @@ func collectContext(ctx context.Context, path string, p *pending, finished *term
 					commandApplied = true
 					// 引擎内部子代理、通知与定时轮次没有 sendMessage，取首条 user_message 作为开启输入。
 					if !captured {
-						out.Input.Text, out.Input.TextTruncated = inputText(store.PromptText(text(data["message"]), cwd))
+						out.Input.Text, out.Input.TextTruncated = openingInput(text(data["message"]), cwd)
 						captured = true
 					}
 				}

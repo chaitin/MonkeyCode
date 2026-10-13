@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话快照、持久化存储与 HTTP 替身。
- * [OUTPUT]: 验证标题上传、改名并发、重启重试和清空标题。
+ * [OUTPUT]: 验证标题上传、改名并发、重启重试和清空标题，以及上传标题去掉 NUL。
  * [POS]: 保护会话元数据的版本及重试契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -118,6 +118,22 @@ func TestTitleSnapshotOwnsItsValueAndCanBeCleared(t *testing.T) {
 	}
 	if document["title"] != "" || document["title_source"] != nil {
 		t.Fatalf("clear must send an empty title without a stale source: %s", data)
+	}
+}
+
+func TestUploadedTitlesDropNul(t *testing.T) {
+	s, info := fixture(t, nil)
+	info.Title, info.TitleSource = ptr("前\x00后"), "user"
+	if err := s.Update(info); err != nil {
+		t.Fatal(err)
+	}
+	if title := value(s.states[sessionID].Session.Title); title != "前后" {
+		t.Fatalf("snapshot kept NUL: %q", title)
+	}
+	start(t, s, info)
+	finished(t, s)
+	if title := value(report(t, s, 1).Title); title != "前后" {
+		t.Fatalf("sealed turn kept NUL: %q", title)
 	}
 }
 

@@ -21,7 +21,7 @@
 | 轮次输入正文 | 最多 2000 个码点，超出截断并置 `input.text_truncated` |
 | 会话同步节流，当前实现 | 每次会话同步完成后，下一次最早在 2.1 秒后开始；不是每轮固定发送，也不是逐次 HTTP 请求的间隔 |
 | 同时在途会话数，当前实现 | 每账号 1 个，单个会话内 PUT 与 POST 串行；没有独立的 PUT 去抖计时器 |
-| 退避 | 5 秒起指数增长到 5 分钟，带抖动；被拒的轮次报告固定按 5 分钟重试 |
+| 退避 | 5 秒起指数增长到 5 分钟，带抖动；被拒的会话快照和轮次报告固定按 5 分钟重试；版本不支持、单轮超限与本机报告文件缺损搁置到 runtime 重启 |
 | 游标对账 | 启动时全量；之后每 10 分钟对活跃会话 |
 | `reporting.json` 内置队列上限 | 100 条报告或 1 MiB，超过的部分溢出到 `reporting-overflow.jsonl` |
 | 本地积压告警阈值 | 未确认报告 50 MiB，或最老未确认报告 7 天 |
@@ -196,9 +196,10 @@ PUT 与 POST 各自保存失败次数和退避时间，复用同一上传线程�
 | 错误范围 | 本机状态与后续行为 |
 | --- | --- |
 | 本地构建或恢复失败 | `build_error` 保留告警，生成器重试已封存报告；PUT 和已经生成的连续轮次仍可上传 |
-| 轮次内容、快照或确认游标冲突，以及服务端拒绝报告的 4xx | 记 `turn_held`，按最大退避 5 分钟重试，runtime 重启后立即重试一次；标题仍可 PUT，PUT 成功不清除此标记，只有轮次 POST 成功才清除 |
+| 轮次内容、快照或确认游标冲突，以及服务端拒绝报告的 4xx | 记 `turn_held`，按最大退避 5 分钟重试，runtime 重启后立即重试一次；422 版本不支持、单轮仍超限和本机报告文件缺损只在重启后再试；标题仍可 PUT；轮次 POST 成功或服务端确认游标越过该轮后清除 |
 | 轮次请求临时失败 | 只退避 POST；PUT 成功不重置该退避 |
-| 会话快照永久错误、宿主或归属冲突 | `held` 暂停整个会话；不能借标题更新绕过 |
+| 会话快照被拒（4xx）或响应无法解析 | 记 `held`，按最大退避 5 分钟重试，重启后立即重试一次，PUT 成功后清除；子会话等待父会话恢复 |
+| 宿主或归属冲突，403 或 `not_host` | `held` 停止整个会话，不重试；不能借标题更新绕过 |
 | 组织关闭、退出暂停、401 或 429 | 保留组织和账号级限制；429 遵守 Retry-After |
 | 服务端 410 | 标记清除并终止整个会话及其子会话，不重新登记 |
 
@@ -222,7 +223,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 | `started_at` | 业务时间，原样存 |
 | `client_deleted_at` | 用户本机删除时间 |
 
-响应 `200 { "state_seq", "acked_turn", "server_time" }`。首次 PUT 建行或补齐占位并认领宿主。错误：400 `invalid_state`、`time_order` 不重试相同内容；401 等 token；403 `session_owned_by_other` 停止；409 `stale_state_seq` 用响应序号加一重发，`not_host` 停止并标记；429 按 `Retry-After`。
+响应 `200 { "state_seq", "acked_turn", "server_time" }`。首次 PUT 建行或补齐占位并认领宿主。错误：400 `invalid_state`、`time_order` 记 `held` 并按 §3.0 退避重试；401 等 token；403 `session_owned_by_other` 停止；409 `stale_state_seq` 用响应序号加一重发，`not_host` 停止并标记；429 按 `Retry-After`。
 
 ### 3.2 轮次：`POST /api/v1/sessions/{id}/turns`
 
@@ -259,7 +260,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 | `acked_turn` | 每次轮次接口响应后写服务端返回值；它是连续确认到的位置，不会跳过丢失的轮次 | 不清 |
 | `snapshots` | 引擎给出新资源快照时按 `snapshot_id` 存全文与 `acked=false`；服务端确认后置 `acked=true`，全文保留 | 只在 `acked=true` 且不再被 `pending_turn`、`pending_reports`、溢出文件里任何报告引用时删除；当前轮次引用的快照永不删除 |
 | `client_deleted_at` | 用户删除会话时写，目录随后进 trash | 随目录删除 |
-| `held` | 422 等永久性拒绝时写 `{ reason, since }`，界面据此提示 | 服务端接受后清空 |
+| `held` | 服务端拒绝会话快照或归属冲突时写原因，界面据此提示 | 被拒的快照按 §3.0 退避重试，PUT 成功后清空；归属冲突不重试 |
 
 快照的回收条件里「服务端已确认」和「本地仍被引用」是两件事：确认只解决上传时的引用，恢复时重新归一技能与工具身份仍要读本地全文，而引擎重启后内存快照会清空、当前目录也可能已变。所以下一轮复用已确认的快照 id 时，本地全文必须还在。第一期本机新增的文件只有这两个：`reporting.json` 常在，`reporting-overflow.jsonl` 只在积压超限时出现；`meta.json` 与 `replay.jsonl` 不改。
 
@@ -322,14 +323,14 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 | `model_id`、`thinking`、`resources_snapshot_id`、`client_version`、`engine_version` | 取自 `pending_turn` |
 | `usage` 等 | 引擎 `turn/stopped` 原值；子会话与非原生收尾为 null。Token 以网关为准，这里用于按轮拆分与子代理占比 |
 | `input.command_skill_id` | `requestedSkill()` 解析到的技能资源 id，没有解析到就是 null；命令词只作为 `input.text` 的一部分出现 |
-| `input.text`、`input.text_truncated` | 开启本轮的输入正文：用户输入，或子代理与一次性 Agent 收到的父 Agent 生成的提示词，通知与定时轮次取触发消息；不含附件行、上传路径和原始文件名；超过 2000 个码点时截断并置 `text_truncated=true`，未截断时省略该标记；本轮没有输入事件时省略 |
-| `title`、`title_source` | 封存本轮时会话采用的标题及来源，来源为 `prompt`、`agent`、`user`；尚无标题时省略。当前引擎在 `turn/stopped` 之前返回 `session_summary`，所以通常是本轮的模型摘要；晚到的摘要与改名只更新会话 PUT，不改写已封存的轮次 |
+| `input.text`、`input.text_truncated` | 开启本轮的输入正文：用户输入，或子代理与一次性 Agent 收到的父 Agent 生成的提示词，通知与定时轮次取触发消息；不含附件行、上传路径和原始文件名，NUL 在识别附件行之前去掉；超过 2000 个码点时截断并置 `text_truncated=true`，未截断时省略该标记；本轮没有输入事件时省略 |
+| `title`、`title_source` | 封存本轮时会话采用的标题及来源，来源为 `prompt`、`agent`、`user`；尚无标题时省略，上传的标题去掉 NUL。当前引擎在 `turn/stopped` 之前返回 `session_summary`，所以通常是本轮的模型摘要；晚到的摘要与改名只更新会话 PUT，不改写已封存的轮次 |
 | `tools[]` | 本轮工具调用按「类别加资源键加工具名」聚合，每组一条：`calls`、`failed`、`duration_ms` 之和。`category` 取 `builtin`、`skill`、`workflow`、`agent`、`connector`、`local_mcp`：`Skill` 与 `SkillSearch` 归 `skill`，`Workflow` 归 `workflow`，`Agent` 归 `agent`，`mcp__c<base36>__x` 且前缀对得上连接器归 `connector`，其它 `mcp__` 归 `local_mcp`，其余 `builtin`。`resource_*` 只来自本轮快照，生成时固定。`target` 是连接器或本机 MCP 的工具名；`Skill` 一组不带 `target`，技能身份在 `skill_events` 里 |
 | `skill_events[]` | 每次技能正文进入上下文一条。`user` 来自 `requestedSkill()`；`model` 来自 `Skill` 调用，先取结果首行 `# Skill: 名字`，再取输入 `skill`，在本轮快照的技能里精确匹配，匹配一个记键与名，多个记 `ok=false, reason=ambiguous`，匹配不到或结果以 `Skill not found` 开头记 `ok=false, reason=unresolved`，不记名字；`workflow` 来自 `Workflow complete_step` 结果里的 `# Skill:` 标题，同样必须精确匹配。`SkillSearch` 不产生事件。引擎里没有 `SkillLoad`，技能的 `paths` 不会按路径自动激活。不从模型输入或工具正文制造名字 |
 
 服务端处理：`turns` 按 `turn_index` 严格递增且大于 `acked_turn`，不大于的视为重复忽略；`after_turn` 不一致返回 409 与实际值；入库在一个事务里写快照、写轮次、同轮的工具聚合与技能事件先删后插，再按 3.4 节重算会话列。服务端已确认的轮次不会被替换；本地状态与服务端不一致时以服务端已确认的为准，客户端从 `acked_turn` 之后继续。
 
-响应 `200 { "acked_turn": 4, "accepted": 1, "duplicates": 0, "snapshots_acked": [...] }`。错误：404 `session_not_registered` 先 PUT 会话；409 `cursor_mismatch` 重置游标，`unknown_resources_snapshot` 随批带快照重发，`not_host` 停止并标记；413 按轮拆分，单轮 `tools` 超过 500 组只保留前 500 组并置 `truncated`；422 `unsupported_version` 搁置并提示；429 按 `Retry-After`；5xx 与网络错误指数退避。
+响应 `200 { "acked_turn": 4, "accepted": 1, "duplicates": 0, "snapshots_acked": [...] }`。错误：404 `session_not_registered` 先 PUT 会话；409 `cursor_mismatch` 重置游标，`unknown_resources_snapshot` 随批带快照重发，`not_host` 停止并标记；413 按轮拆分，单轮 `tools` 超过 500 组只保留前 500 组并置 `truncated`；422 `unsupported_version` 记 `turn_held` 并提示，只在 runtime 重启后重试；429 按 `Retry-After`；5xx 与网络错误指数退避。
 
 ### 3.3 服务端表
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面 OAuth 客户端、会话快照、已生成报告与封存时间。
- * [OUTPUT]: 提供设置轮询、设备登记、独立调度的元数据与轮次上传；被拒的轮次按最大退避重试。
+ * [OUTPUT]: 提供设置轮询、设备登记、独立调度的元数据与轮次上传；被拒的快照与轮次按最大退避重试，归属冲突停止，健康会话优先。
  * [POS]: 后台传输层；不等待报告构建，按请求职责保留确认、错误和退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,10 +46,18 @@ type uploadKey struct {
 	kind uploadKind
 }
 
+// blockingHold 是服务端裁定的宿主或归属冲突，重试不会改变结果；其余拒绝按退避重试。
+func blockingHold(code string) bool {
+	return code == "not_host" || code == "session_owned_by_other" || code == "forbidden"
+}
+
+// shelvedLocally 是本机报告文件缺损或体积超限，重试不会自行恢复，只在 runtime 重启后再试。
+var shelvedLocally = map[string]bool{"reporting_missing_report": true, "reporting_invalid_report": true, "reporting_missing_snapshot": true, "reporting_payload_too_large": true}
+
 // workDue 在 mu 内检查两类请求；首次登记前不发送轮次，报告故障不阻止 PUT。
 func (s *Service) workDue(id string, now time.Time) (metadata, turns bool) {
 	st := s.states[id]
-	if !s.enabled || s.paused || s.ctx.Err() != nil || now.Before(s.globalRetry) || st == nil || st.Purged || st.Excluded || st.Candidate || st.Held != "" {
+	if !s.enabled || s.paused || s.ctx.Err() != nil || now.Before(s.globalRetry) || st == nil || st.Purged || st.Excluded || st.Candidate || blockingHold(st.Held) {
 		return false, false
 	}
 	if st.Session.ParentSessionID != "" {
@@ -59,7 +67,7 @@ func (s *Service) workDue(id string, now time.Time) (metadata, turns bool) {
 		}
 	}
 	metadata = st.AckedState < st.Session.StateSeq && !now.Before(s.retry[uploadKey{id, uploadMetadata}])
-	// turn_held 只是诊断标记，不阻止调度：被拒的报告按最大退避重试，服务端放开或本机修复后自动补传。
+	// held 与 turn_held 只是诊断标记，不阻止调度：被拒的快照和报告按最大退避重试，服务端放开或本机修复后自动补传。
 	turns = st.AckedState > 0 && st.BuiltThrough > st.AckedTurn && !now.Before(s.retry[uploadKey{id, uploadTurns}])
 	return metadata, turns
 }
@@ -102,19 +110,36 @@ func (s *Service) run() {
 				break
 			}
 		}
-		for _, id := range ordered {
-			s.mu.Lock()
-			metadata, turns := s.workDue(id, now)
-			s.mu.Unlock()
-			if !metadata && !turns {
-				continue
-			}
-			s.syncSession(s.ctx, id)
-			cursor = id
-			nextUpload = time.Now().Add(uploadInterval)
-			break
+		id := s.pick(ordered, now)
+		if id == "" {
+			continue
 		}
+		s.syncSession(s.ctx, id)
+		cursor = id
+		nextUpload = time.Now().Add(uploadInterval)
 	}
+}
+
+// pick 先选有正常工作的会话；被拒后等待重试的会话排在最后，不挤占健康会话的上传机会。
+func (s *Service) pick(ordered []string, now time.Time) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	deferred := ""
+	for _, id := range ordered {
+		metadata, turns := s.workDue(id, now)
+		if !metadata && !turns {
+			continue
+		}
+		st := s.states[id]
+		if st.Held != "" || (!metadata && st.TurnHeld != "") {
+			if deferred == "" {
+				deferred = id
+			}
+			continue
+		}
+		return id
+	}
+	return deferred
 }
 func readyTurn(st *diskState) int64 {
 	if st.Pending != nil {
@@ -420,7 +445,11 @@ func (s *Service) accept(id string, kind uploadKind, st *diskState, turn int64) 
 		}
 	}
 	st.LastSuccess = stamp()
-	if kind == uploadTurns {
+	if kind == uploadMetadata {
+		st.Held = ""
+	}
+	// 轮次 POST 成功，或服务端确认游标已越过被拒的轮次，都说明该轮不再需要重试。
+	if kind == uploadTurns || turn > old {
 		st.TurnHeld = ""
 	}
 	if err := s.save(id, st); err != nil {
@@ -429,14 +458,27 @@ func (s *Service) accept(id string, kind uploadKind, st *diskState, turn int64) 
 	for index := old + 1; index <= turn; index++ {
 		_ = os.Remove(s.reportPath(id, index))
 	}
-	key := uploadKey{id, kind}
-	delete(s.attempts, key)
-	delete(s.retry, key)
+	s.settle(id, kind)
+	if turn > old {
+		s.settle(id, uploadTurns)
+	}
 	if len(s.retry) == 0 {
 		s.errorCode = ""
 	}
 	s.gcSnapshots(id, st)
 	return nil
+}
+
+// settle 清掉一类请求的退避记录。
+func (s *Service) settle(id string, kind uploadKind) {
+	delete(s.attempts, uploadKey{id, kind})
+	delete(s.retry, uploadKey{id, kind})
+}
+
+// forget 清掉不会再调度的会话的全部退避记录，避免它永久占住全局错误码。
+func (s *Service) forget(id string) {
+	s.settle(id, uploadMetadata)
+	s.settle(id, uploadTurns)
 }
 func (s *Service) gcSnapshots(id string, st *diskState) {
 	if readyTurn(st) != st.AckedTurn {
@@ -471,15 +513,8 @@ func (s *Service) failed(id string, kind uploadKind, err error) {
 		held = &st.TurnHeld
 	}
 	code := "unavailable"
-	wait := retryInitial
-	s.attempts[key]++
-	for i := 1; i < s.attempts[key] && wait < retryMaximum; i++ {
-		wait *= 2
-	}
-	if wait > retryMaximum {
-		wait = retryMaximum
-	}
-	wait += time.Duration(rand.IntN(1000)) * time.Millisecond
+	// 失败分三类：本次被拒的按最大退避重试；只能靠升级或人工修复的搁置到重启；其余指数退避，429 按 Retry-After。
+	rejected, shelved := false, false
 	var failure *controlplane.Error
 	if errors.As(err, &failure) {
 		if failure.Code != "" {
@@ -499,6 +534,10 @@ func (s *Service) failed(id string, kind uploadKind, err error) {
 			code = "unauthorized"
 			s.globalRetry = time.Now().Add(time.Minute)
 		case failure.Code == "not_host" || failure.Status == 403:
+			// 宿主或归属冲突由服务端裁定，不重试；没有错误码的 403 也按冲突记录。
+			if !blockingHold(code) {
+				code = "forbidden"
+			}
 			st.Held = code
 		case kind == uploadTurns && failure.Code == "cursor_mismatch" && failure.AckedTurn != nil:
 			if *failure.AckedTurn >= st.AckedTurn && *failure.AckedTurn <= readyTurn(st) {
@@ -507,33 +546,60 @@ func (s *Service) failed(id string, kind uploadKind, err error) {
 				}
 			}
 			st.TurnHeld = "cursor_mismatch"
+			rejected = true
 		case failure.Status == 404 && failure.Code == "session_not_registered":
 			st.AckedState = 0
 		case failure.Status == 429:
-			if failure.RetryAfter > 0 {
-				wait = failure.RetryAfter
-			}
-			s.globalRetry = time.Now().Add(wait)
+			// 限速不是拒绝，只影响退避，见下方。
 		case failure.Status >= 400 && failure.Status < 500:
 			*held = code
 			if code == "unavailable" {
 				*held = fmt.Sprintf("http_%d", failure.Status)
 			}
+			rejected = true
+			// 版本不支持要升级客户端，单轮仍超限要改上限，重试到重启为止。
+			shelved = failure.Status == 422 || (kind == uploadTurns && failure.Status == 413)
 		}
 	} else if strings.HasPrefix(err.Error(), "reporting_") {
 		code = err.Error()
 		*held = code
+		rejected = true
+		shelved = shelvedLocally[code]
 	}
-	// 被拒的轮次不是终态：固定按最大退避重试，重启后立即再试一次，不需要人工清理本机状态。
-	if kind == uploadTurns && st.TurnHeld != "" {
-		wait = retryMaximum + time.Duration(rand.IntN(1000))*time.Millisecond
+	s.attempts[key]++
+	jitter := time.Duration(rand.IntN(1000)) * time.Millisecond
+	wait := retryInitial
+	for i := 1; i < s.attempts[key] && wait < retryMaximum; i++ {
+		wait *= 2
+	}
+	if wait > retryMaximum {
+		wait = retryMaximum
+	}
+	wait += jitter
+	rateLimited := failure != nil && failure.Status == 429
+	switch {
+	case shelved:
+		wait = retryShelved + jitter
+	case rejected:
+		// 被拒不是终态：固定按最大退避重试，重启后立即再试一次，不需要人工清理本机状态。
+		wait = retryMaximum + jitter
+	case rateLimited && failure.RetryAfter > 0:
+		wait = failure.RetryAfter
+	}
+	if rateLimited {
+		s.globalRetry = time.Now().Add(wait)
 	}
 	s.errorCode = code
 	s.retry[key] = time.Now().Add(wait)
 	if e := s.save(id, st); e != nil {
 		s.errorCode = "local_write_failed"
-	} else if st.Purged {
+		return
+	}
+	if st.Purged {
 		s.purgeChildren(id)
+	}
+	if st.Purged || blockingHold(st.Held) {
+		s.forget(id)
 	}
 }
 
@@ -550,5 +616,6 @@ func (s *Service) purgeChildren(parentID string) {
 		if err := s.save(id, st); err != nil {
 			s.errorCode = "local_write_failed"
 		}
+		s.forget(id)
 	}
 }

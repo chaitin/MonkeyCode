@@ -24,4 +24,5 @@ const (
 	uploadInterval        = 2100 * time.Millisecond
 	retryInitial          = 5 * time.Second
 	retryMaximum          = 5 * time.Minute
+	retryShelved          = 24 * time.Hour
 )

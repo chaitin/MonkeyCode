@@ -92,7 +92,7 @@ type Input struct {
 	Attachments    int    `json:"attachments"`
 	CanvasNodes    int    `json:"canvas_nodes"`
 	Steers         int    `json:"steers"`
-	// 开启本轮的输入正文：用户输入、一次性或子代理会话收到的提示词、通知内容；去掉附件与画布节点行，超过 maxInputTextChars 截断。
+	// 开启本轮的输入正文：用户输入、一次性或子代理会话收到的提示词、通知内容；去掉 NUL、附件与画布节点行，超过 maxInputTextChars 截断。
 	Text          string `json:"text,omitempty"`
 	TextTruncated bool   `json:"text_truncated,omitempty"`
 }
@@ -285,8 +285,8 @@ func sessionMetadata(info *store.SessionInfo, client Client) Session {
 	}
 	metadata := Session{Client: client, SessionType: "conversation", ParentSessionID: parent, ExpertID: serverID(info.ExpertID), ModelID: serverID(info.Model), Mode: info.Mode, WorkspaceKind: kind, StartedAt: info.CreatedAt}
 	if info.Title != nil {
-		// 上报快照拥有标题副本；本机会话改名不能改写同一 state_seq 的内容。
-		title := *info.Title
+		// 上报快照拥有标题副本；本机会话改名不能改写同一 state_seq 的内容。服务端拒绝 NUL，在此一并去掉。
+		title := strings.ReplaceAll(*info.Title, "\x00", "")
 		metadata.Title = &title
 		metadata.TitleSource = info.TitleSource
 	}
