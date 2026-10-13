@@ -1,0 +1,197 @@
+/**
+ * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、真实偏好仓库、外观设置分区与 ThemeProvider。
+ * [OUTPUT]: 验证主题色清单与色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充色及其悬停态与页面主色在两种模式下的对比度，默认墨色不变，以及设置色块到根元素的整条链路。
+ * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createElement, act } from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+const styles = (name: string) => readFileSync(new URL(`../../../packages/ui/src/styles/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const ACCENT_VARS = ['--primary', '--primary-foreground', '--primary-hover', '--primary-text', '--ring', '--sidebar-primary', '--sidebar-primary-foreground', '--sidebar-ring']
+
+/** 按选择器原文收集声明块；同一选择器出现多次时后面的覆盖前面的，和浏览器一致 */
+function blocks(css: string): Map<string, Record<string, string>> {
+  const out = new Map<string, Record<string, string>>()
+  for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const key = selector!.trim().replace(/\s+/g, ' ')
+    const declarations = out.get(key) ?? {}
+    for (const [, name, value] of body!.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) declarations[name!] = value!.trim()
+    out.set(key, declarations)
+  }
+  return out
+}
+
+function oklch(value: string): [number, number, number] {
+  const match = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(value)
+  assert.ok(match, `expected an opaque oklch() color, got ${value}`)
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+// OKLCH → 线性 sRGB → WCAG 相对亮度
+function luminance([L, C, H]: [number, number, number]): number {
+  const a = C * Math.cos(H * Math.PI / 180), b = C * Math.sin(H * Math.PI / 180)
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+  const [r, g, bl] = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
+    .map(v => Math.min(1, Math.max(0, v)))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!
+}
+const contrast = (x: string, y: string) => {
+  const [hi, lo] = [luminance(oklch(x)), luminance(oklch(y))].sort((p, q) => q - p)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+
+function loadPrefs() {
+  const writes: unknown[] = []
+  const host = { getPrefs: async () => ({}), setPrefs: async (patch: unknown) => { writes.push(patch); return patch } }
+  return { host, writes }
+}
+
+const theme = blocks(styles('theme.css'))
+const preset = blocks(styles('shadcn.css'))
+const light = (id: string) => theme.get(`[data-accent='${id}']`)
+const dark = (id: string) => theme.get(`.dark[data-accent='${id}'], .dark [data-accent='${id}']`)
+
+async function accents(): Promise<readonly string[]> {
+  const { host } = loadPrefs()
+  const loader = createSourceLoader({ '@/services/host': { host } })
+  return loader.load(loader.source('shared/prefs/store.ts')).ACCENTS
+}
+
+test('every accent offered in settings has a full light and dark definition, and no stale colors remain', async () => {
+  const offered = await accents()
+  assert.equal(offered[0], 'ink', 'the default accent comes first')
+  const defined = [...theme.keys()].flatMap(selector => [...selector.matchAll(/\[data-accent='([a-z]+)'\]/g)].map(match => match[1]))
+  assert.deepEqual([...new Set(defined)].sort(), [...offered].sort(), 'theme.css defines exactly the accents the settings offer')
+  for (const id of offered) {
+    for (const [mode, values] of [['light', light(id)], ['dark', dark(id)]] as const) {
+      assert.ok(values, `${id} has a ${mode} block`)
+      assert.deepEqual(Object.keys(values).sort(), [...ACCENT_VARS].sort(), `${id} ${mode} overrides the same variables as every other accent`)
+    }
+  }
+})
+
+test('the accent roles are exposed as Tailwind colors and fall back to the fill on pages without an accent', () => {
+  // 删掉映射，text-primary-text、bg-primary-hover 这些工具类就不会生成；删掉兜底，没挂 data-accent 的页面拿不到值
+  const mapping = theme.get('@theme inline')!
+  assert.equal(mapping['--color-primary-text'], 'var(--primary-text)')
+  assert.equal(mapping['--color-primary-hover'], 'var(--primary-hover)')
+  const fallback = theme.get(':root')!
+  assert.equal(fallback['--primary-text'], 'var(--primary)')
+  assert.match(fallback['--primary-hover']!, /var\(--primary\)/)
+})
+
+test('every accent has a name in both languages', async () => {
+  const loader = createSourceLoader({})
+  const zh = loader.load(loader.source('shared/i18n/locales/settings-zh-CN.ts')).settingsZh
+  const en = loader.load(loader.source('shared/i18n/locales/settings-en-US.ts')).settingsEn
+  const offered = await accents()
+  for (const [locale, names] of [['zh-CN', zh.appearance.accents], ['en-US', en.appearance.accents]] as const) {
+    assert.deepEqual(Object.keys(names).sort(), [...offered].sort(), `${locale} names exactly the offered accents`)
+    for (const id of offered) assert.ok(typeof names[id] === 'string' && names[id].trim(), `${locale} has a name for ${id}`)
+  }
+})
+
+test('accent fills carry readable labels and the on-page accent stays readable as text in both modes', async () => {
+  const page = { light: preset.get(':root')!['--background']!, dark: preset.get('.dark')!['--background']!, card: preset.get('.dark')!['--card']! }
+  for (const id of await accents()) {
+    const l = light(id)!, d = dark(id)!
+    // 填充色：按钮、气泡上的文字要读得清；实心控件在深色卡片上作为非文字元素至少 3:1
+    assert.ok(contrast(l['--primary']!, l['--primary-foreground']!) >= 4.5, `${id}: light fill label`)
+    assert.ok(contrast(d['--primary']!, d['--primary-foreground']!) >= 4.5, `${id}: dark fill label ${contrast(d['--primary']!, d['--primary-foreground']!).toFixed(2)}`)
+    assert.ok(contrast(d['--primary']!, page.card) >= 3, `${id}: dark fill stands out from cards`)
+    // 悬停态：按钮文字照样要读得清，而且看得出变化
+    for (const [mode, values] of [['light', l], ['dark', d]] as const) {
+      assert.ok(contrast(values['--primary-hover']!, values['--primary-foreground']!) >= 4.5, `${id}: ${mode} hover label ${contrast(values['--primary-hover']!, values['--primary-foreground']!).toFixed(2)}`)
+      assert.notEqual(values['--primary-hover'], values['--primary'], `${id}: ${mode} hover is visibly different`)
+    }
+    // 页面上的主色：链接、选中项和状态文字直接写在页面和卡片底色上
+    assert.ok(contrast(l['--primary-text']!, page.light) >= 4.5, `${id}: light on-page accent ${contrast(l['--primary-text']!, page.light).toFixed(2)}`)
+    assert.ok(contrast(d['--primary-text']!, page.dark) >= 4.5, `${id}: dark on-page accent`)
+    assert.ok(contrast(d['--primary-text']!, page.card) >= 4.5, `${id}: dark on-page accent on cards and dialogs ${contrast(d['--primary-text']!, page.card).toFixed(2)}`)
+    assert.equal(l['--primary-text'], l['--primary'], `${id}: in light mode the fill already reads as text, so both roles match`)
+    assert.equal(l['--sidebar-primary'], l['--primary'], `${id}: sidebar primary follows the accent`)
+    assert.equal(d['--sidebar-primary'], d['--primary'], `${id}: dark sidebar primary follows the accent`)
+  }
+})
+
+test('the default ink accent keeps the neutral colors that shipped before accents existed', () => {
+  for (const [values, base] of [[light('ink')!, preset.get(':root')!], [dark('ink')!, preset.get('.dark')!]]) {
+    for (const name of ['--primary', '--primary-foreground', '--ring', '--sidebar-ring']) assert.equal(values[name], base[name], name)
+    assert.equal(values['--primary-text'], base['--primary'], 'ink uses one color for fills and on-page accents')
+  }
+})
+
+test('picking a swatch in appearance settings saves the accent and the whole page follows it', async (t) => {
+  const dom = createMarkdownDom()
+  // Base UI 的单选在点击时构造 PointerEvent，jsdom 没有，用 MouseEvent 顶上；测试结束后还原全局
+  const window = document.defaultView! as Window & typeof globalThis
+  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'Document', 'ShadowRoot', 'SVGElement', 'PointerEvent']
+  const previous = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
+  window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
+  globals.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: (window as any)[name] }))
+  const { createRoot } = await import('react-dom/client')
+  const { host, writes } = loadPrefs()
+  const stub = (name: string) => ({ [name]: () => null })
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    'sonner': { toast: { error() {} } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/lib/utils': { cn: (...parts: unknown[]) => parts.filter(Boolean).join(' ') },
+    '@/services/host': { host },
+    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ saveDisplay: async () => {} }) },
+    '@/shared/i18n': { LOCALES: [{ value: 'zh-CN', label: '简体中文' }], setLocale() {} },
+    '@/shared/errors': { errorMessage: String },
+    '@/features/browser-control/BrowserControl': stub('BrowserConnectionSettings'),
+    './shared': { RefreshResources: () => null, useSettingsData: () => ({ config: null }) },
+    './sections/AboutSection': stub('AboutSection'),
+    './sections/AccountSection': stub('AccountSection'),
+    './sections/BillingSection': { BillingSection: () => null, BillingRefresh: () => null },
+    './sections/DiagnosticsSection': stub('DiagnosticsSection'),
+    './sections/ExpertsSection': stub('ExpertsSection'),
+    './sections/LinuxDesktopEntrySection': stub('LinuxDesktopEntrySection'),
+    './sections/ModelsSection': stub('ModelsSection'),
+    './sections/RulesSection': stub('RulesSection'),
+    './sections/ShortcutsSection': stub('ShortcutsSection'),
+    './sections/SkillsSection': stub('SkillsSection'),
+    './sections/ToolsSection': stub('ToolsSection'),
+    './sections/UpdatesSection': stub('UpdatesSection'),
+  })
+  const { usePrefs } = loader.load(loader.source('shared/prefs/store.ts'))
+  const { ThemeProvider } = loader.load(loader.source('shared/theme/ThemeProvider.tsx'))
+  const { SettingsSection } = loader.load(loader.source('pages/settings/SettingsSection.tsx'))
+  await usePrefs.getState().hydrate()
+
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+    globals.forEach((name, index) => previous[index] ? Object.defineProperty(globalThis, name, previous[index]!) : delete (globalThis as any)[name])
+  })
+  await act(async () => root.render(createElement(ThemeProvider, null, createElement(SettingsSection, { section: 'appearance' }))))
+
+  const swatches = [...container.querySelectorAll<HTMLElement>('[role="radio"]')]
+  assert.deepEqual(swatches.map(swatch => swatch.dataset.accent), [...await accents()], 'one swatch per accent, in order')
+  // 每个色块用自己的 data-accent 在子树里取色，能读出颜色名
+  assert.equal(swatches[0]!.getAttribute('aria-label'), 'settings.appearance.accents.ink')
+  assert.equal(container.querySelector('[role="radiogroup"]')?.getAttribute('aria-labelledby'), container.querySelector('h3[id]')?.id)
+  assert.equal(document.documentElement.dataset.accent, 'ink', 'the default accent is applied before anything is picked')
+  assert.equal(swatches[0]!.getAttribute('aria-checked'), 'true')
+
+  const blue = swatches.find(swatch => swatch.dataset.accent === 'blue')!
+  await act(async () => blue.click())
+  assert.equal(usePrefs.getState().accent, 'blue')
+  assert.deepEqual(writes.at(-1), { accent: 'blue' }, 'only the accent is written to the host')
+  assert.equal(document.documentElement.dataset.accent, 'blue', 'the root element switches to the picked accent')
+  assert.equal(blue.getAttribute('aria-checked'), 'true')
+  assert.equal(swatches[0]!.getAttribute('aria-checked'), 'false')
+})

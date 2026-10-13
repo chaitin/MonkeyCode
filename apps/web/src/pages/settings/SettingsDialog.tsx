@@ -49,10 +49,11 @@ export function SettingsDialog() {
                       onClick={() => show(s.id)}
                       className={cn(
                         'relative w-full justify-start gap-3 whitespace-nowrap text-muted-foreground',
-                        section === s.id && 'bg-primary/10 text-primary hover:bg-primary/10',
+                        // 选中项：主题色浅底加主题色图标，文字保持正常前景色；主题色文字压在同色浅底上，浅色模式下对比度不够
+                        section === s.id && 'bg-primary-text/10 text-foreground hover:bg-primary-text/10 dark:hover:bg-primary-text/10',
                       )}
                     >
-                      <HugeiconsIcon icon={s.icon} size={16} />
+                      <HugeiconsIcon icon={s.icon} size={16} className={section === s.id ? 'text-primary-text' : undefined} />
                       <span className="truncate">{t(`settings.sections.${s.id}`)}</span>
                     </Button>
                   </li>

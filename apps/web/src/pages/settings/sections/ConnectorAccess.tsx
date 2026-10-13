@@ -102,7 +102,7 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
           {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
           {!loading && !error && !credentials.length && <p className="text-sm text-muted-foreground">{t('settings.credentials.empty')}</p>}
           <div role="radiogroup" aria-label={t('settings.credentials.select')} className="max-h-48 space-y-1 overflow-auto">
-            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} disabled={enabling} onClick={() => setSelected(credential.id)} className={'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary bg-accent' : 'border-transparent hover:bg-accent/50')}>
+            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} disabled={enabling} onClick={() => setSelected(credential.id)} className={'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary-text bg-accent' : 'border-transparent hover:bg-accent/50')}>
               <span className="min-w-0 truncate">{credential.name}</span><span className="shrink-0 text-xs text-muted-foreground">{credentialStatus(t, credential)}</span>
             </button>)}
           </div>

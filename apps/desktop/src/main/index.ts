@@ -86,7 +86,7 @@ let mainWindow: BrowserWindow | null = null
 const DESKTOP_ENTRY_PROMPT_DELAY_MS = 400
 
 // 三个平台都不显示系统标题栏的名字（Windows / Linux 还有图标）：标题栏交给页面（见 web 的 .app-titlebar），原生按钮以 overlay 保留。
-// Windows / Linux 的按钮区颜色对应 globals.css 里 --sidebar / --sidebar-foreground 两套主题值；macOS 的红绿灯由系统绘制，没有颜色可设。
+// Windows / Linux 的按钮区颜色对应 @monkeyai/ui 主题里 --sidebar / --sidebar-foreground 两套值；主题色不改侧栏底色，这里不随它变。macOS 的红绿灯由系统绘制，没有颜色可设。
 const THEMED_TITLE_BAR = process.platform !== 'darwin'
 const TITLE_BAR_COLORS = { light: { color: '#fafafa', symbolColor: '#0a0a0a' }, dark: { color: '#171717', symbolColor: '#fafafa' } }
 const titleBarColors = () => TITLE_BAR_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']

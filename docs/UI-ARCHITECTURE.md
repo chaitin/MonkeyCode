@@ -21,7 +21,7 @@
 
 叠加层
 ├── 设置弹窗 SettingsDialog       账号与团队 / 模型 / 技能 / 工具(MCP) / 规则 / 专家 /
-│                                  外观(主题·语言·缩放) / 更新 / 诊断(运行状态·技术详情)
+│                                  外观(主题·主题色·语言·缩放) / 更新 / 诊断(运行状态·技术详情)
 ├── 审批 PermissionCard           内联在消息流里：允许一次 / 总是允许 / 拒绝（本会话 / 本工作区 / 永久的记忆范围是【目标】）
 ├── 更新弹窗 UpdateDialog          更新日志、下载、跳过此版本、稍后提醒、重启安装
 ├── 断线横幅 DisconnectedBanner    运行时断开：退避倒计时、手动重试、连续崩溃熔断提示
@@ -98,7 +98,7 @@ main ── runtime:endpoint（地址 + token）──▶ renderer ── ACP cl
 |---|---|---|
 | 会话数据（投影） | 会话列表、当前会话的消息、工具调用、计划、审批、用量 | Zustand store，数据来自 ACP 方法与通知 |
 | 控制面只读数据 | 账单、任务历史、个人资料 | 【目标】TanStack Query，直连控制面 HTTP；现状没有这类页面 |
-| UI 偏好 | 主题、语言、导航展开状态 | Zustand，经宿主 IPC persist 到 main；文件预览选择仅驻留内存 |
+| UI 偏好 | 主题、主题色、语言、导航展开状态 | Zustand，经宿主 IPC persist 到 main；文件预览选择仅驻留内存 |
 | 输入框草稿 | 打了字还没发送的内容与附件 | `features/sessions/drafts.ts` 的 Map 只是缓存，权威在运行时的 `drafts.json` |
 
 输入框草稿属于会话数据的一部分：运行时按 profile 存在 `drafts.json`（会话草稿按会话 ID，首页那个没创建会话的输入框按项目 ID），前端连上时 `_monkeyai/drafts` 读一次填缓存，打字时防抖 400ms 用 `_monkeyai/draft/set` 写回，`reset()` 断开连接前先 flush 一次。所以关掉应用、切账号、去登录页再回来，没发完的字都还在；切账号只清内存缓存，盘上的留着，切回去还能读出来。删除会话时运行时连它的草稿一起删。正在编辑待发送消息时落盘的是被顶下去的原草稿，而不是编辑中的内容。
@@ -197,7 +197,7 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 | 布局 | react-resizable-panels、shadcn Sidebar | |
 | 组件 | shadcn（Base UI 底座）+ `@monkeyai/ui` | |
 | 图标 | hugeicons | preset 决定 |
-| 字体 | MiSans Global（12 套文种的 VF）+ JetBrains Mono | 全部随包分发，无外部字体请求；字族、字重刻度集中在 `packages/ui/src/styles/theme-fonts.css`，不写进 preset 产物 `globals.css` |
+| 字体 | MiSans Global（12 套文种的 VF）+ JetBrains Mono | 全部随包分发，无外部字体请求；字体文件在 `packages/ui/src/styles/fonts.css` 注册，字族、字重刻度在 `theme.css`，不写进 preset 产物 `shadcn.css` |
 | 请求状态 | Zustand | 【目标】团队只读数据用 TanStack Query |
 | 流式与偏好 | Zustand | |
 | 表单 | shadcn Field 加手写状态 | 设置页；【目标】react-hook-form + zod |
@@ -208,7 +208,7 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 | 虚拟列表 | 无 | 【目标】@tanstack/react-virtual，消息流与会话列表 |
 | 命令面板 | 无 | 【目标】cmdk |
 | i18n | i18next + react-i18next | 命名空间都在 app 内；`@monkeyai/ui` 没有 i18n，公共组件的文案经 props 传入；语言列表与管理端对齐 |
-| 主题 | shadcn token；ThemeProvider 支持 system / light / dark | 替换现在的 theme.ts 桩 |
+| 主题 | shadcn token；ThemeProvider 支持 system / light / dark，并把主题色写到根元素的 `data-accent` | 三层样式：preset 产物 `shadcn.css` 不手改，团队决策在最后引入的 `theme.css`；主题色是一组预制强调色，与明暗模式独立组合，每色各有浅深两套并满足对比度；主色按落点分角色：实心底色用 `primary`，它的悬停用 `primary-hover`，写在页面上的文字、描边、指示线和半透明浅底用 `primary-text`，深色模式下后者浅一档 |
 | 测试 | Node.js test runner、JSDOM（store 与组件）、原生 Electron 冒烟脚本 | 使用临时目录、模拟账号和本地服务验证交互与隔离 |
 
 ## 6. 前端目录（apps/web）

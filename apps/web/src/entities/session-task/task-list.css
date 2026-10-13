@@ -10,7 +10,7 @@
 .task-list-main { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .task-list-subject { overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .task-list-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: var(--text-xs); color: var(--muted-foreground); }
-.task-list-status[data-status='running'] { color: var(--primary); }
+.task-list-status[data-status='running'] { color: var(--primary-text); }
 .task-list-status[data-status='error'] { color: var(--destructive); }
 .task-list-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
 .task-list-output {

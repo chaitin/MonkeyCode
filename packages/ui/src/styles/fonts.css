@@ -1,0 +1,23 @@
+/* 字体文件：只负责把字体注册进来，字族、字重刻度与默认字体规则在 theme.css。
+   全部随包分发，没有外部字体请求。 */
+
+@import "@fontsource-variable/jetbrains-mono";
+
+/* MiSans Global：12 套文种各取可变字体（VF）。
+   简中、繁中按小米官方切片范围做了 unicode-range 分片，首屏只下载最常用字那一片；
+   其余文种是单文件，正文里不出现该文种就不会下载。 */
+@import "misans/lib/Normal/MiSansVF.min.css";
+@import "misans/lib/Latin/MiSansLatinVF.min.css";
+@import "misans/lib/TC/MiSansTCVF.min.css";
+@import "misans/lib/ArabicUI/MiSansArabicUIVF.min.css";
+@import "misans/lib/Arabic/MiSansArabicVF.min.css";
+@import "misans/lib/Devanagari/MiSansDevanagariVF.min.css";
+@import "misans/lib/Gurmukhi/MiSansGurmukhiVF.min.css";
+@import "misans/lib/Khmer/MiSansKhmerVF.min.css";
+@import "misans/lib/Lao/MiSansLaoVF.min.css";
+@import "misans/lib/Myanmar/MiSansMyanmarVF.min.css";
+@import "misans/lib/Thai/MiSansThaiVF.min.css";
+@import "misans/lib/Tibetan/MiSansTibetanVF.min.css";
+
+/* 设计画布里的海报字体，界面本身不用。声明不会触发未使用字体的下载。 */
+@import "./poster-fonts.css";

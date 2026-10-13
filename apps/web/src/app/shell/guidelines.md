@@ -10,6 +10,6 @@
 - `GlobalHotkeys.tsx`：绑定工作台导航、设置和上下文面板快捷键。
 - `NameDialog.tsx`：项目名称表单；接收保存动作，不读取业务 store。
 - `SidebarBrand.tsx`：展示侧栏产品名与团队名；长名称截断，保留完整提示。
-- `sidebar.css`：定义侧栏折叠、悬停、菜单与会话行、项目行状态槽位样式。
+- `sidebar.css`：定义侧栏折叠、悬停、菜单与会话行、项目行状态槽位样式；当前会话用主题色浅底，左侧竖条只表示多选。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

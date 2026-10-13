@@ -486,7 +486,7 @@ function PermissionCard({ ask, cwd, onAnswer }: { ask: PermissionAsk; cwd: strin
   const { action, summary, fullSummary } = describeTool(call, cwd)
   const optionLabels: Record<string, string> = { allow_once: 'session.allow', allow_always: 'session.allowAlways', reject_once: 'session.reject' }
   return (
-    <div className="mr-12 flex flex-col gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3" data-interaction="approval">
+    <div className="mr-12 flex flex-col gap-3 rounded-lg border border-primary-text/40 bg-primary-text/5 p-3" data-interaction="approval">
       <div className="text-sm font-medium">{t('session.permissionTitle')}</div>
       <div className="flex items-center gap-2 text-xs">
         <span className="shrink-0 font-medium">{t('tools.actions.' + action)}</span>
@@ -543,7 +543,7 @@ function QuestionCard({ ask, onSubmit, onSkip }: { ask: QuestionAsk; onSubmit: (
   }
 
   return (
-    <div className="mr-12 flex flex-col gap-4 rounded-lg border border-primary/40 bg-primary/5 p-3" data-interaction="question">
+    <div className="mr-12 flex flex-col gap-4 rounded-lg border border-primary-text/40 bg-primary-text/5 p-3" data-interaction="question">
       <div className="text-sm font-medium">{t('question.title')}</div>
       {ask.questions.map((q, i) => {
         const sel = selectedOf(i)

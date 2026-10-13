@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { usePrefs } from '@/shared/prefs/store'
 
 // 只创建一次 MediaQueryList；getSnapshot 每次渲染都会被调用，不能在里面反复 matchMedia
@@ -16,11 +16,17 @@ export function useIsDark(): boolean {
   return theme === 'dark' || (theme === 'system' && systemDark)
 }
 
-// 把解析后的主题同步到 <html class="dark">。shadcn 的 dark 变体靠这个 class。
+// 把解析后的明暗模式同步到 <html class="dark">，主题色同步到 <html data-accent>。
+// shadcn 的 dark 变体靠这个 class，主题色的取值在 @monkeyai/ui 的 theme.css 里按 data-accent 选。
+// 用布局阶段的 effect：偏好在挂载前就读好了，首帧绘制前写上，启动时不会先闪一下默认颜色。
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const dark = useIsDark()
-  useEffect(() => {
+  const accent = usePrefs((s) => s.accent)
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])
+  useLayoutEffect(() => {
+    document.documentElement.dataset.accent = accent
+  }, [accent])
   return children
 }

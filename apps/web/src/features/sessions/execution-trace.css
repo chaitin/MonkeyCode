@@ -340,10 +340,10 @@
   width: 20px;
   height: 20px;
   flex: 0 0 20px;
-  border: 1px solid color-mix(in srgb, var(--primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary-text) 12%, transparent);
   border-radius: 5px;
-  background: color-mix(in srgb, var(--primary) 8%, var(--background));
-  color: color-mix(in srgb, var(--primary) 72%, var(--foreground));
+  background: color-mix(in srgb, var(--primary-text) 8%, var(--background));
+  color: color-mix(in srgb, var(--primary-text) 72%, var(--foreground));
   font-size: 10px;
   font-weight: var(--weight-semibold);
 }
@@ -596,7 +596,7 @@
   color: var(--muted-foreground);
   background: color-mix(in oklab, currentColor 8%, transparent);
 }
-.subagent-status[data-status='running'] { color: var(--primary); }
+.subagent-status[data-status='running'] { color: var(--primary-text); }
 .subagent-status[data-status='error'] { color: var(--destructive); }
 .subagent-trace {
   display: flex;

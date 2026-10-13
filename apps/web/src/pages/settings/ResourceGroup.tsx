@@ -32,7 +32,7 @@ export function ResourceGroup({ library, searchLabel, defaults = false, actions,
     }}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2">
         <TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')} className="gap-3 px-0">
-          {RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2 px-3 after:bg-primary data-active:text-primary">
+          {RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2 px-3 after:bg-primary-text data-active:text-primary-text dark:data-active:text-primary-text">
             {t('settings.resources.categories.' + category)}
             <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{library.counts[category]}</span>
           </TabsTrigger>)}

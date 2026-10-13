@@ -21,7 +21,7 @@
 .browser-install-browser { min-width: 0; }
 .browser-install-browser legend { font-size: var(--text-sm); font-weight: var(--weight-medium); margin-bottom: 10px; }
 .browser-install-browser label { display: inline-flex; gap: 7px; align-items: center; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: var(--text-sm); cursor: pointer; }
-.browser-install-browser label:has(input:checked) { border-color: var(--primary); background: var(--muted); }
+.browser-install-browser label:has(input:checked) { border-color: var(--primary-text); background: var(--muted); }
 .browser-install-browser input { accent-color: var(--primary); }
 .browser-install-steps { list-style: decimal; margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 22px; font-size: var(--text-sm); line-height: 1.7; }
 .browser-install-steps li { padding-left: 4px; min-width: 0; }

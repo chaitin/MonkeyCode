@@ -340,7 +340,7 @@
 }
 .workspace-browser-loading {
   height: 2px;
-  background: var(--primary);
+  background: var(--primary-text);
   opacity: 0.55;
   flex-shrink: 0;
 }

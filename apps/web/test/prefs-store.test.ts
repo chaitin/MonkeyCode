@@ -53,3 +53,20 @@ test('theme selection updates the page and forwards the same mode to the native 
     assert.deepEqual(writes.at(-1), { theme })
   }
 })
+
+test('saved accent colors are restored only while the settings still offer them', async () => {
+  // 下线的颜色（amber）、大小写不对或类型不对的值都退回默认墨色，根元素不会挂上没有色值的标识
+  for (const [value, expected] of [['blue', 'blue'], ['ink', 'ink'], ['pink', 'pink'], ['amber', 'ink'], ['Blue', 'ink'], ['', 'ink'], [1, 'ink'], [null, 'ink'], [undefined, 'ink']] as const) {
+    const { store } = fixture({ accent: value, theme: 'dark' })
+    await store.getState().hydrate()
+    assert.equal(store.getState().accent, expected)
+    assert.equal(store.getState().theme, 'dark', 'accent and light or dark mode are independent')
+  }
+})
+
+test('accent selection updates the store and persists only the accent', () => {
+  const { store, writes } = fixture({})
+  store.getState().update({ accent: 'teal' })
+  assert.equal(store.getState().accent, 'teal')
+  assert.deepEqual(writes.at(-1), { accent: 'teal' })
+})

@@ -4,7 +4,7 @@
  * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-@import "@monkeyai/ui/globals.css";
+@import "@monkeyai/ui/styles.css";
 @import "markstream-react/index.css";
 /* 公式排版样式；katex 本身按需动态加载，CSS 需要在这里静态引入 */
 @import "katex/dist/katex.min.css";
@@ -12,8 +12,6 @@
 /* markstream-react 在 .markstream-react 上把 --border / --muted 等重定义成 HSL 三元组，
    在它里面不能直接引用 shadcn 的 oklch 变量。先在 :root 另存一份，再喂给它自己的颜色变量。 */
 :root {
-  /* 桌面端隐藏系统标题栏后，顶部这一段由页面充当标题栏；浏览器里没有这个环境变量，高度为 0 */
-  --titlebar-height: env(titlebar-area-height, 0px);
   --chat-prose-color: var(--foreground);
   --chat-emphasis-color: var(--foreground);
   --chat-inline-code-bg: color-mix(in oklab, var(--muted) 60%, transparent);
@@ -24,7 +22,7 @@
   --mk-card: var(--card);
   --mk-accent: var(--accent);
   --mk-accent-fg: var(--accent-foreground);
-  --mk-primary: var(--primary);
+  --mk-primary: var(--primary-text);
 }
 
 :root.dark {

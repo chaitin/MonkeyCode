@@ -1,12 +1,8 @@
+/* shadcn preset 的产物，可以被 shadcn apply 整份覆盖，不要手改。
+   团队的视觉决策都写在 theme.css 里，它在 index.css 中最后引入，同名变量与规则以它为准。 */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-/* 字体、字重刻度都在这个文件里。preset 重新 apply 会覆盖本文件，记得把这一行补回来。 */
-@import "./theme-fonts.css";
-
-/* Tailwind 扫描范围：所有 app 与本包的源码。路径相对本文件。 */
-@source "../../../../apps/**/src/**/*.{ts,tsx}";
-@source "../**/*.{ts,tsx}";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -51,19 +47,6 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* 整个应用的字号档，一共五档。TSX 写 text-*，手写 CSS 写 var(--text-*)，两边同一份定义。
-   沿用 Tailwind 的档名和原值，不另起一套语义名：shadcn 组件本来就写 text-xs / text-sm，
-   共用档名它们就自动跟着这份定义走，不必逐个改；值也没有覆盖，五档就是默认档里的五个。
-   static 是为了让变量一定写进 :root：Tailwind 默认只输出被 text-* 工具类用到的档，
-   而这些档在手写 CSS 里也靠 var() 引用，不能跟着工具类的存亡走。 */
-@theme static {
-    --text-xs: 0.75rem; /* 12px 角标、状态、次要说明 */
-    --text-sm: 0.875rem; /* 14px 界面正文：控件、设置、执行过程详情 */
-    --text-base: 1rem; /* 16px 阅读正文：聊天回复与文档 */
-    --text-lg: 1.125rem; /* 18px 标题 */
-    --text-3xl: 1.875rem; /* 30px 余额、首页大标题 */
-}
-
 :root {
     color-scheme: light;
     --background: oklch(1 0 0);
@@ -98,8 +81,6 @@
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
-    /* 页面顶部被系统标题栏占掉的那一条：模态遮罩和居中弹窗都要避开它。桌面宿主按 env(titlebar-area-height) 覆盖。 */
-    --titlebar-height: 0px;
 }
 
 .dark {
@@ -144,11 +125,4 @@
   body {
     @apply bg-background text-foreground;
     }
-  /* 滚动条统一为细滑块、无轨道，颜色跟随前景色，深浅色自动适配。
-     Chromium 认到标准属性后会忽略 ::-webkit-scrollbar，所以只写标准属性；
-     不设 hover 变化是标准属性做不到，接受。 */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
-  }
 }

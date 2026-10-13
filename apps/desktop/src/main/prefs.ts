@@ -22,6 +22,8 @@ const file = () => join(app.getPath('userData'), 'prefs.json')
 // renderer 只能写这些键；`updates` 由更新控制器在主进程内写入，不经 IPC。
 const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   theme: value => value === 'light' || value === 'dark' || value === 'system',
+  // 主题色清单由前端定义，宿主只校验是不是一个颜色标识；认不出的值由前端退回默认色
+  accent: value => typeof value === 'string' && /^[a-z]{1,32}$/.test(value),
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
   designChatSide: value => value === 'left' || value === 'right',

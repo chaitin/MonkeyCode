@@ -345,12 +345,12 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-text);
   cursor: pointer;
   pointer-events: auto;
 }
 .app-sidebar .sidebar-update:is(:hover, :focus-visible) {
-  background: color-mix(in oklab, var(--primary) 14%, transparent);
+  background: color-mix(in oklab, var(--primary-text) 14%, transparent);
 }
 .app-sidebar .sidebar-update:focus-visible {
   outline: 2px solid var(--sidebar-ring);
@@ -377,13 +377,21 @@
 .sidebar-sort-popup [data-slot='dropdown-menu-radio-item'] {
   white-space: nowrap;
 }
+/* 当前打开的会话：主题色浅底，文字仍用正常前景色。左侧竖条留给多选，两种状态叠在一起时以多选为准；
+   右键菜单开着时照上面的规则显示悬停样式。默认墨色下是一层比悬停略深的灰，当前会话和鼠标经过的行也就分得开了。 */
+.app-sidebar .sidebar-session:not([data-menu-open]) > [data-sidebar='menu-button'][data-active]:not([data-selected]) {
+  background: color-mix(in oklab, var(--primary-text) 10%, transparent);
+}
+.app-sidebar .sidebar-session:not([data-menu-open]) > [data-sidebar='menu-button'][data-active]:not([data-selected]):hover {
+  background: color-mix(in oklab, var(--primary-text) 14%, transparent);
+}
 /* 多选：⌘/Ctrl 点击或 Shift 点击选中的行，左侧一道主色竖条加浅底；底部操作条只在有选中时出现 */
 .app-sidebar [data-sidebar='menu-button'][data-selected] {
-  background: color-mix(in oklab, var(--primary) 12%, transparent);
-  box-shadow: inset 2px 0 0 var(--primary);
+  background: color-mix(in oklab, var(--primary-text) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--primary-text);
 }
 .app-sidebar [data-sidebar='menu-button'][data-selected]:hover {
-  background: color-mix(in oklab, var(--primary) 18%, transparent);
+  background: color-mix(in oklab, var(--primary-text) 18%, transparent);
 }
 .app-sidebar .sidebar-selection-bar {
   display: flex;

@@ -176,14 +176,17 @@ Linux / WSL 还需可用且已解锁的系统密钥库。AppImage 提示“系�
 ## UI 组件（shadcn）
 
 shadcn 按 monorepo 方式接入：组件、主题、`cn` 工具都在 `packages/ui`，应用只引用。
-主题来自 preset `bIkfIDw`（Vega 风格、neutral、hugeicons、JetBrains Mono），已应用到 `packages/ui/src/styles/globals.css`。
+主题分三层，都在 `packages/ui/src/styles/`，应用只引入口 `@monkeyai/ui/styles.css`：
+
+- `shadcn.css`：preset `bIkfIDw`（Vega 风格、neutral、hugeicons、JetBrains Mono）的产物，不手改；界面字体由 `theme.css` 换成 MiSans。
+- `fonts.css`：字体文件注册。
+- `theme.css`：团队的视觉决策，包括字族、字重刻度、字号档、滚动条和用户可选的主题色。它最后引入，同名定义以它为准。
 
 ```bash
 # 在 apps/web 下执行，组件会落到 packages/ui/src/components/
 pnpm dlx shadcn@latest add button -c apps/web
 
-# 重新应用或换 preset。globals.css 会被整份覆盖，
-# 完事后确认开头那行 @import "./theme-fonts.css" 还在，不在就补回去。
+# 重新应用或换 preset，只会整份覆盖 shadcn.css；theme.css 里的设置不受影响。
 pnpm dlx shadcn@latest apply --preset <code> -y -c apps/web
 ```
 

@@ -1,0 +1,11 @@
+/* 主题入口，应用只引这一个文件。三层按顺序引入，后引入的同名定义生效：
+   shadcn.css  shadcn preset 的产物，不手改，可以随时重新 apply；
+   fonts.css   字体文件注册；
+   theme.css   团队的全部视觉决策，最后引入，所以重新 apply preset 也冲不掉。 */
+@import "./shadcn.css";
+@import "./fonts.css";
+@import "./theme.css";
+
+/* Tailwind 扫描范围：所有 app 与本包的源码。路径相对本文件。 */
+@source "../../../../apps/**/src/**/*.{ts,tsx}";
+@source "../**/*.{ts,tsx}";

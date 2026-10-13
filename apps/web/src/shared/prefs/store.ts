@@ -4,11 +4,16 @@ import { host } from '@/services/host'
 // UI 偏好在这里定义，宿主负责存取和原生界面主题同步。
 
 export type Theme = 'system' | 'light' | 'dark'
+/** 设置里可选的主题色，顺序就是色块顺序。色值在 @monkeyai/ui 的 theme.css，按 data-accent 取，两边的标识要一致。 */
+export const ACCENTS = ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
+export type Accent = (typeof ACCENTS)[number]
 export type Locale = 'zh-CN' | 'en-US'
 export type DesignChatSide = 'left' | 'right'
 
 export interface Prefs {
   theme: Theme
+  /** 强调色，与明暗模式独立组合 */
+  accent: Accent
   locale: Locale
   sidebarOpen: boolean
   /** 设计会话里对话栏停在画布的哪一侧 */
@@ -23,6 +28,7 @@ export interface Prefs {
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
+  accent: 'ink',
   locale: 'zh-CN',
   sidebarOpen: true,
   designChatSide: 'right',
@@ -40,6 +46,8 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   for (const key of KEYS) {
     const value = raw[key]
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark') continue
+    // 去掉的颜色或手改的值退回默认墨色，不让根元素挂上没有色值的标识
+    if (key === 'accent' && !ACCENTS.includes(value as Accent)) continue
     if ((key === 'designChatSide' || key === 'workspaceChatSide') && value !== 'left' && value !== 'right') continue
     // 快捷键的合法性由 resolveHotkeys 兜底（认不出来的当没改过），这里只保证是个字符串字典
     if (key === 'shortcuts') {

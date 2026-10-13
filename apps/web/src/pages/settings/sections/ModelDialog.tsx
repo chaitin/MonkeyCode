@@ -234,7 +234,7 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
         </p>
       )
     }
-    if (state.ok) return <p role="status" className="text-xs text-primary">{t('settings.models.testPassed', { model: state.model ?? modelId.trim() })}</p>
+    if (state.ok) return <p role="status" className="text-xs text-primary-text">{t('settings.models.testPassed', { model: state.model ?? modelId.trim() })}</p>
     return (
       <div role="status" className="space-y-0.5 text-xs text-destructive">
         <p>{reasonText(t, state.reason, t('settings.models.testFailed'))}</p>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景，支持 dark、sidebar、lang=en。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景，支持 dark、sidebar、accent=<主题色>、lang=en。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，偏好保存在页面内存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,11 @@ window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin'
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
 if (params.has('dark')) document.documentElement.classList.add('dark')
+// 预览不挂 ThemeProvider，主题色和明暗一样直接写到根元素上；认不出的参数退回墨色，偏好里也记一份
+const { ACCENTS, usePrefs: previewPrefs } = await import('../src/shared/prefs/store')
+const accent = ACCENTS.find(id => id === params.get('accent')) ?? 'ink'
+previewPrefs.setState({ accent })
+document.documentElement.dataset.accent = accent
 const { useAuth } = await import('../src/entities/account/store')
 useAuth.setState({ status: 'authenticated', account: { id: 'preview-account', server: { kind: 'official', url: 'https://preview.invalid' }, user: { id: 'me', name: '小马', email: 'me@example.invalid' }, lastUsedAt: new Date().toISOString() } })
 
@@ -113,7 +118,12 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
   }
   const updateView = (changes: Partial<SessionView>) => useSessions.setState(state => ({ views: { ...state.views, [view.id]: { ...state.views[view.id]!, ...changes } } }))
   useSessions.setState({
-    ready: true, sessions: [{ id: view.id, title: view.title, cwd: view.cwd, status: view.status, updatedAt: new Date().toISOString() }], views: { [view.id]: view },
+    // 侧栏再放两条空闲会话，能同时看到当前会话、普通行、多选和悬停几种状态
+    ready: true, sessions: [
+      { id: view.id, title: view.title, cwd: view.cwd, status: view.status, updatedAt: new Date().toISOString() },
+      { id: 'preview-weekly', title: '整理本周周报', cwd: view.cwd, status: 'idle', updatedAt: new Date(Date.now() - 3_600_000).toISOString() },
+      { id: 'preview-login', title: '修复登录页样式', cwd: view.cwd, status: 'idle', updatedAt: new Date(Date.now() - 7_200_000).toISOString() },
+    ], views: { [view.id]: view },
     open: async () => {}, acknowledge: () => {}, reloadDesign: () => {},
     designCatalog: async () => ({ templates: [], designSystems: [], ohMyInspireMcpConnected: false }),
     setModel: async (_id, model, thinking) => updateView({ model, thinking }),

@@ -1,0 +1,310 @@
+/* 团队的视觉决策：字族、字重刻度、字号档、标题栏高度、滚动条，以及用户在设置里选的主题色。
+   index.css 最后引入本文件，同名的变量、@theme 定义和规则都以这里为准，重新 apply preset 冲不掉。
+
+   给手写 CSS 引用的 Tailwind 变量要用 @theme static 强制输出：Tailwind 默认只输出它编译时见过引用的变量，
+   各组件自己引入的 CSS 不在同一次编译里，引用没输出的变量会直接失效。
+
+   字体规则刻意不放进 @layer base：preset 的 base 层可能带自己的 html 字体规则，
+   无层级的规则优先级高于任何 @layer，无论谁先谁后都覆盖得住。 */
+
+/* -- 字体 -- */
+
+:root {
+  /* 换字体只改这两行。MiSans VF 自带拉丁字形，排在最前；
+     其后按文种兜底，浏览器只在正文出现该文种时才去取对应文件。 */
+  --app-font-sans:
+    'MiSans VF', 'MiSansLatin VF', 'MiSansTC VF', 'MiSansArabicUI VF', 'MiSansArabic VF', 'MiSansDevanagari VF',
+    'MiSansGurmukhi VF', 'MiSansKhmer VF', 'MiSansLao VF', 'MiSansMyanmar VF', 'MiSansThai VF', 'MiSansTibetan VF',
+    ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+  --app-font-mono: 'JetBrains Mono Variable', 'MiSans VF', monospace;
+
+  /* MiSans 的 wght 轴用的是字体自带的内部刻度（150–700，Regular=330、Bold=630），
+     不是 web 通用的 100–900。直接写通用数值会整体粗一档，所以字重统一走这组变量，
+     注释里的数字是它在通用刻度上的对应值。换成通用刻度的字体时，只改这里的值。 */
+  --weight-normal: 305; /* 350 */
+  --weight-regular: 330; /* 400 */
+  --weight-medium: 380; /* 500 */
+  --weight-strong: 415; /* 550，Medium 与 Demibold 之间 */
+  --weight-demibold: 450; /* 600 */
+  --weight-bold: 630; /* 700 */
+}
+
+/* @theme inline 会把 var() 原样带进工具类，所以运行时改 :root 上的值，
+   Tailwind 工具类和手写 CSS 会一起跟着变；直接写字面量则会被烘进产物。 */
+@theme inline {
+  --font-sans: var(--app-font-sans);
+  --font-heading: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
+
+  --font-weight-thin: 150;
+  --font-weight-extralight: 200;
+  --font-weight-light: 250;
+  --font-weight-normal: var(--weight-regular);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-demibold);
+  --font-weight-bold: var(--weight-bold);
+  --font-weight-extrabold: 665;
+  --font-weight-black: 700;
+}
+
+html {
+  font-family: var(--app-font-sans);
+  font-weight: var(--weight-regular);
+}
+
+/* preflight 给 b/strong 的是 bolder，那是相对刻度，算在 MiSans 的内部刻度上会错档，直接钉死。 */
+b,
+strong {
+  font-weight: var(--weight-bold);
+}
+
+/* JetBrains Mono 是通用刻度，不能跟着 MiSans 的内部刻度变细。 */
+code,
+kbd,
+samp,
+pre,
+.font-mono {
+  font-weight: 400;
+}
+
+/* -- 字号 -- */
+
+/* 整个应用的字号档，一共五档。TSX 写 text-*，手写 CSS 写 var(--text-*)，两边同一份定义。
+   沿用 Tailwind 的档名和原值，不另起一套语义名：shadcn 组件本来就写 text-xs / text-sm，
+   共用档名它们就自动跟着这份定义走，不必逐个改；值也没有覆盖，五档就是默认档里的五个。
+   static 是为了让变量一定写进 :root：手写 CSS 也靠 var() 引用这些档，不能跟着工具类的存亡走。 */
+@theme static {
+    --text-xs: 0.75rem; /* 12px 角标、状态、次要说明 */
+    --text-sm: 0.875rem; /* 14px 界面正文：控件、设置、执行过程详情 */
+    --text-base: 1rem; /* 16px 阅读正文：聊天回复与文档 */
+    --text-lg: 1.125rem; /* 18px 标题 */
+    --text-3xl: 1.875rem; /* 30px 余额、首页大标题 */
+}
+
+/* -- 窗口 -- */
+
+:root {
+  /* 页面顶部被系统标题栏占掉的那一条：模态遮罩和居中弹窗都要避开它。
+     桌面端隐藏系统标题栏后由页面充当标题栏；浏览器里没有这个环境变量，高度为 0。 */
+  --titlebar-height: env(titlebar-area-height, 0px);
+}
+
+@layer base {
+  /* 滚动条统一为细滑块、无轨道，颜色跟随前景色，深浅色自动适配。
+     Chromium 认到标准属性后会忽略 ::-webkit-scrollbar，所以只写标准属性；
+     不设 hover 变化是标准属性做不到，接受。 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
+  }
+}
+
+/* -- 主题色 -- */
+
+/* 用户在设置里选的强调色，取值清单在 apps/web 的偏好定义里，两边的标识要一致。
+   根元素的 data-accent 决定全局取值；设置里的色块也挂同一个属性，在自己的子树里预览对应颜色，
+   所以色值只在这里定义一份。每个颜色都给浅色、深色两套，深色选择器同时覆盖根元素本身和 .dark 下的局部元素。
+
+   主色按它落在什么上面分角色：
+     --primary       填充色。按钮、用户气泡、勾选框、进度条这类实心底色，上面压 --primary-foreground。
+     --primary-hover 填充色的悬停态。彩色一律加深一档，让白字对比度只升不降；墨色保持原来八成透明叠在页面上的观感。
+     --primary-text  页面上的主色。链接和选中项文字、状态文字、指示线、描边，以及半透明浅底。
+   浅色模式下填充色和页面主色相同，白底上至少 5:1。深色模式下，填充沿用浅色那一档饱满的中间色配白字，
+   页面上的主色换成浅一档，在卡片底上至少 6:1：用同一个值既铺大面积底色又当文字，深色下底色必然发粉发飘。
+   墨色是默认值，填充、文字和焦点环都取 shadcn.css 的中性灰，填充色和页面主色相同。焦点环用同色相的中间色，深色下压低亮度。
+   改值后跑 web 的主题色测试。 */
+
+/* 没挂 data-accent 的页面：页面主色就是填充色，悬停沿用 shadcn 原来的八成透明 */
+:root {
+  --primary-text: var(--primary);
+  --primary-hover: color-mix(in oklab, var(--primary) 80%, transparent);
+}
+
+@theme inline {
+  --color-primary-text: var(--primary-text);
+  --color-primary-hover: var(--primary-hover);
+}
+
+/* 墨色：默认值。填充、文字与焦点环取 shadcn.css 的中性灰；侧栏主色跟随填充，没有组件在用。 */
+[data-accent='ink'] {
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.392 0 0);
+  --primary-text: oklch(0.205 0 0);
+  --ring: oklch(0.708 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+.dark[data-accent='ink'],
+.dark [data-accent='ink'] {
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --primary-hover: oklch(0.787 0 0);
+  --primary-text: oklch(0.922 0 0);
+  --ring: oklch(0.556 0 0);
+  --sidebar-primary: oklch(0.922 0 0);
+  --sidebar-primary-foreground: oklch(0.205 0 0);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* 陶土 */
+[data-accent='clay'] {
+  --primary: oklch(0.55 0.11 48);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.5 0.11 48);
+  --primary-text: oklch(0.55 0.11 48);
+  --ring: oklch(0.66 0.11 48);
+  --sidebar-primary: oklch(0.55 0.11 48);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.66 0.11 48);
+}
+.dark[data-accent='clay'],
+.dark [data-accent='clay'] {
+  --primary: oklch(0.55 0.11 48);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.5 0.11 48);
+  --primary-text: oklch(0.72 0.1 48);
+  --ring: oklch(0.5 0.1 48);
+  --sidebar-primary: oklch(0.55 0.11 48);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.5 0.1 48);
+}
+
+/* 绿色 */
+[data-accent='green'] {
+  --primary: oklch(0.525 0.133 152);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.475 0.122 152);
+  --primary-text: oklch(0.525 0.133 152);
+  --ring: oklch(0.66 0.16 152);
+  --sidebar-primary: oklch(0.525 0.133 152);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.66 0.16 152);
+}
+.dark[data-accent='green'],
+.dark [data-accent='green'] {
+  --primary: oklch(0.525 0.133 152);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.475 0.122 152);
+  --primary-text: oklch(0.72 0.15 152);
+  --ring: oklch(0.5 0.11 152);
+  --sidebar-primary: oklch(0.525 0.133 152);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.5 0.11 152);
+}
+
+/* 青色 */
+[data-accent='teal'] {
+  --primary: oklch(0.53 0.089 186);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.48 0.083 186);
+  --primary-text: oklch(0.53 0.089 186);
+  --ring: oklch(0.66 0.111 186);
+  --sidebar-primary: oklch(0.53 0.089 186);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.66 0.111 186);
+}
+.dark[data-accent='teal'],
+.dark [data-accent='teal'] {
+  --primary: oklch(0.53 0.089 186);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.48 0.083 186);
+  --primary-text: oklch(0.72 0.11 186);
+  --ring: oklch(0.5 0.084 186);
+  --sidebar-primary: oklch(0.53 0.089 186);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.5 0.084 186);
+}
+
+/* 蓝色 */
+[data-accent='blue'] {
+  --primary: oklch(0.545 0.194 258);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.495 0.18 258);
+  --primary-text: oklch(0.545 0.194 258);
+  --ring: oklch(0.66 0.175 258);
+  --sidebar-primary: oklch(0.545 0.194 258);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.66 0.175 258);
+}
+.dark[data-accent='blue'],
+.dark [data-accent='blue'] {
+  --primary: oklch(0.545 0.194 258);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.495 0.18 258);
+  --primary-text: oklch(0.72 0.14 258);
+  --ring: oklch(0.5 0.11 258);
+  --sidebar-primary: oklch(0.545 0.194 258);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.5 0.11 258);
+}
+
+/* 靛蓝 */
+[data-accent='indigo'] {
+  --primary: oklch(0.555 0.2 277);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.505 0.2 277);
+  --primary-text: oklch(0.555 0.2 277);
+  --ring: oklch(0.66 0.175 277);
+  --sidebar-primary: oklch(0.555 0.2 277);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.66 0.175 277);
+}
+.dark[data-accent='indigo'],
+.dark [data-accent='indigo'] {
+  --primary: oklch(0.555 0.2 277);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.505 0.2 277);
+  --primary-text: oklch(0.72 0.14 277);
+  --ring: oklch(0.5 0.11 277);
+  --sidebar-primary: oklch(0.555 0.2 277);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.5 0.11 277);
+}
+
+/* 紫色 */
+[data-accent='purple'] {
+  --primary: oklch(0.565 0.21 304);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.515 0.21 304);
+  --primary-text: oklch(0.565 0.21 304);
+  --ring: oklch(0.66 0.21 304);
+  --sidebar-primary: oklch(0.565 0.21 304);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.66 0.21 304);
+}
+.dark[data-accent='purple'],
+.dark [data-accent='purple'] {
+  --primary: oklch(0.565 0.21 304);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.515 0.21 304);
+  --primary-text: oklch(0.72 0.15 304);
+  --ring: oklch(0.5 0.11 304);
+  --sidebar-primary: oklch(0.565 0.21 304);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.5 0.11 304);
+}
+
+/* 粉色 */
+[data-accent='pink'] {
+  --primary: oklch(0.565 0.2 356);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.515 0.2 356);
+  --primary-text: oklch(0.565 0.2 356);
+  --ring: oklch(0.66 0.2 356);
+  --sidebar-primary: oklch(0.565 0.2 356);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.66 0.2 356);
+}
+.dark[data-accent='pink'],
+.dark [data-accent='pink'] {
+  --primary: oklch(0.565 0.2 356);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-hover: oklch(0.515 0.2 356);
+  --primary-text: oklch(0.72 0.14 356);
+  --ring: oklch(0.5 0.11 356);
+  --sidebar-primary: oklch(0.565 0.2 356);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.5 0.11 356);
+}
