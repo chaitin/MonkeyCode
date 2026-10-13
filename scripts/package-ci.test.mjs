@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖公证环境、CI 打包入口与临时子进程替身。
- * [OUTPUT]: 验证配置校验、密钥生命周期、参数转发和失败退出码。
+ * [OUTPUT]: 验证默认配置校验、未签名凭据隔离与参数透传、密钥生命周期及退出码。
  * [POS]: CI 发行执行边界回归；所有密钥均为测试生成的数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -122,4 +122,35 @@ test('incomplete Apple ID notarization is rejected before executing the build', 
     await assert.rejects(withNotarizationEnvironment(() => assert.fail('partial credentials must not reach packaging'), source, root), /同时配置 APPLE_ID/)
   }
   assert.deepEqual(readdirSync(root), [])
+})
+
+test('CI 未签名参数透传且子进程不含签名公证凭据，默认模式仍拒绝无证书构建', t => {
+  const root = temporary(t)
+  const scripts = join(root, 'scripts')
+  const scratch = join(root, 'runner temp')
+  mkdirSync(scripts)
+  mkdirSync(scratch)
+  for (const file of ['package-ci.mjs', 'package-config.mjs', 'notarization.mjs', 'win-sign.mjs', 'is-main.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
+  writeFileSync(join(scripts, 'package.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    writeFileSync(process.env.REPORT, JSON.stringify({ args: process.argv.slice(2), signing: Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_)/.test(key))) }));
+    process.exit(Number(process.env.EXIT_CODE));
+  `)
+  const report = join(root, 'report.json')
+  const environment = { ...process.env, MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', CSC_LINK: '', WIN_CSC_LINK: 'fixture', APPLE_API_KEY_P8: 'invalid', APPLE_ID: 'partial', WIN_SIGN_TOKEN: 'partial', RUNNER_TEMP: scratch, REPORT: report }
+  for (const os of ['mac', 'win', 'linux']) {
+    for (const exitCode of [0, 7]) {
+      const args = ['--' + os, '--x64', '--unsigned']
+      const child = spawnSync(process.execPath, [join(scripts, 'package-ci.mjs'), ...args], { encoding: 'utf8', env: { ...environment, EXIT_CODE: String(exitCode) } })
+      assert.ifError(child.error)
+      assert.equal(child.status, exitCode, child.stderr)
+      assert.deepEqual(JSON.parse(readFileSync(report, 'utf8')), { args, signing: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } })
+      assert.deepEqual(readdirSync(scratch), [])
+    }
+  }
+  rmSync(report)
+  const strict = spawnSync(process.execPath, [join(scripts, 'package-ci.mjs'), '--mac', '--x64'], { encoding: 'utf8', env: environment })
+  assert.equal(strict.status, 1)
+  assert.match(strict.stderr, /MAC_CSC_LINK/)
+  assert.equal(existsSync(report), false)
 })

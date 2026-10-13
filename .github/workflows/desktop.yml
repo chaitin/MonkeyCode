@@ -1,9 +1,9 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包，上传 artifact。
-# [POS]: tag 发行入口；Linux 容器、Windows x64 与 macOS ARM64 使用 self-hosted，macOS x64 使用托管 runner；安装前校验发行配置，不恢复缓存。
+# [OUTPUT]: 构建并校验四个平台安装包；仅 macOS 产物标记 unsigned，Windows 正常签名，Linux 使用默认模式。
+# [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
-# 正式发行必须配置更新根地址；macOS 必须签名，Windows 必须经公司签名平台签名（WIN_SIGN_SERVER/TOKEN）。
+# 默认发行严格签名；仅 macOS 显式 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo 与 xvfb-run，用于沙箱授权和 Electron 冒烟。
 name: desktop
@@ -32,18 +32,22 @@ jobs:
             target: --mac --arm64
             platform: mac
             artifact: mac-arm64
-          - os: macos-15-intel
+            unsigned: true
+          - os: [self-hosted, macOS, ARM64]
             target: --mac --x64
             platform: mac
             artifact: mac-x64
+            unsigned: true
           - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win
             artifact: win-x64
+            unsigned: false
           - os: [self-hosted, linux, x64]
             target: --linux --x64
             platform: linux
             artifact: linux-x64
+            unsigned: false
     runs-on: ${{ matrix.os }}
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
@@ -79,23 +83,23 @@ jobs:
       - name: Verify release configuration
         shell: bash
         env: &release_environment
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
-          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (!matrix.unsigned && matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
+          CSC_LINK: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           # Windows 签名由公司签名平台完成（scripts/win-sign.mjs）：runner 要能访问平台地址；令牌只进 electron-builder 的环境
-          WIN_SIGN_SERVER: ${{ matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
-          WIN_SIGN_TOKEN: ${{ matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
-          WIN_SIGN_INSECURE: ${{ matrix.platform == 'win' && vars.WIN_SIGN_INSECURE || '' }}
-          WIN_SIGN_BLOB: ${{ matrix.platform == 'win' && vars.WIN_SIGN_BLOB || '' }}
-          APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-          APPLE_API_KEY_P8: ${{ matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
-          APPLE_API_KEY_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
+          WIN_SIGN_SERVER: ${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
+          WIN_SIGN_TOKEN: ${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
+          WIN_SIGN_INSECURE: ${{ !matrix.unsigned && matrix.platform == 'win' && vars.WIN_SIGN_INSECURE || '' }}
+          WIN_SIGN_BLOB: ${{ !matrix.unsigned && matrix.platform == 'win' && vars.WIN_SIGN_BLOB || '' }}
+          APPLE_ID: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY_P8: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
+          APPLE_API_KEY_ID: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
-        run: node scripts/release-preflight.mjs "$GITHUB_REF_NAME" ${{ matrix.target }}
+        run: node scripts/release-preflight.mjs "$GITHUB_REF_NAME" ${{ matrix.target }} ${{ matrix.unsigned && '--unsigned' || '' }}
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -114,6 +118,9 @@ jobs:
           channel="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' vendor/docserver/office-preview-server/rust-toolchain.toml)"
           test -n "$channel"
           rustup toolchain install "$channel" --profile minimal --no-self-update
+          if [[ "${{ matrix.artifact }}" == "mac-x64" ]]; then
+            rustup target add x86_64-apple-darwin --toolchain "$channel"
+          fi
           rustup run "$channel" cargo --version
 
       - name: Typecheck
@@ -141,12 +148,46 @@ jobs:
 
       - name: Build and package
         env: *release_environment
-        run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }}
+        run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ matrix.unsigned && '--unsigned' || '' }}
+
+      # 构建保持 ARM64 host；烟测用独立 x64 Electron 与 x64 Node，避免误测保留的 host binaries。
+      # runner 必须预装 Rosetta；缺失时架构探测直接失败，不跳过验证。
+      - name: Prepare x64 Electron smoke runtime
+        if: matrix.artifact == 'mac-x64'
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { createRequire } from 'node:module'
+          import { join } from 'node:path'
+          import { mkdtempSync, appendFileSync } from 'node:fs'
+          import { execFileSync } from 'node:child_process'
+          const require = createRequire(import.meta.url)
+          const electronRequire = createRequire(require.resolve('electron/package.json'))
+          const { downloadArtifact } = electronRequire('@electron/get')
+          const { extract } = electronRequire('@electron-internal/extract-zip')
+          const directory = mkdtempSync(join(process.env.RUNNER_TEMP, 'electron-x64-'))
+          const archive = await downloadArtifact({ version: require('electron/package.json').version, artifactName: 'electron', platform: 'darwin', arch: 'x64' })
+          await extract(archive, { dir: directory })
+          execFileSync(join(directory, 'Electron.app/Contents/MacOS/Electron'), ['-e', 'require("node:assert/strict").equal(process.arch, "x64")'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' })
+          appendFileSync(process.env.GITHUB_ENV, `ELECTRON_OVERRIDE_DIST_PATH=${directory}\n`)
+          NODE
+
+      - name: Use x64 Node for mac-x64 smoke
+        if: matrix.artifact == 'mac-x64'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          architecture: x64
+
+      - name: Verify mac-x64 smoke Node architecture
+        if: matrix.artifact == 'mac-x64'
+        run: node -e 'require("node:assert/strict").equal(process.arch, "x64")'
 
       # 主程序、Resources/bin 下的四个随包程序和安装包都必须带有效的 Authenticode 签名。打包脚本已经在产物里核对过签名者，
       # 但 Windows 的信任链只有 Windows 自己能判：这里用 Get-AuthenticodeSignature 要求每个文件的状态都是 Valid。
       - name: Verify Windows code signatures
-        if: matrix.platform == 'win'
+        if: ${{ !matrix.unsigned && matrix.platform == 'win' }}
         shell: pwsh
         run: |
           $unpacked = 'apps/desktop/dist/win-unpacked'
@@ -197,7 +238,7 @@ jobs:
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: monkeyai-${{ matrix.artifact }}
+          name: monkeyai-${{ matrix.artifact }}${{ matrix.unsigned && '-unsigned' || '' }}
           path: |
             apps/desktop/dist/updates/
             apps/desktop/dist/SHA256SUMS-*.txt

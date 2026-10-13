@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖版本约定、发行门禁、纯 Node 打包配置与公证环境校验。
- * [OUTPUT]: 提供 verifyReleasePreflight 与依赖安装前的发行预检入口。
+ * [OUTPUT]: 提供发行预检；显式 --unsigned 仅豁免签名公证，保留版本与来源门禁。
  * [POS]: tag 流程的前置门禁；校验 tag、工作区、主干归属与配置，不构建或发布产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@ export async function verifyReleasePreflight(project, tag, args, environment = p
   assertReleaseGate(project, version, { env: environment, git })
   const target = parsePackageArgs(args)
   validateReleaseEnvironment(environment, target)
-  await withNotarizationEnvironment(() => {}, environment)
+  if (!target.unsigned) await withNotarizationEnvironment(() => {}, environment)
   return { version, os: target.os, arch: target.arch }
 }
 

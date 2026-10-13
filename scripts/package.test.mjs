@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖打包输入规则、产物与 ICNS 验证函数、临时文件系统。
- * [OUTPUT]: 验证打包命令、签名要求、Finder 图标及跨平台路径、换行与资源完整性。
+ * [OUTPUT]: 验证默认严格签名、未签名禁用自动签名与凭据、图标和资源完整性。
  * [POS]: 打包脚本测试入口；使用隔离产物检查发行约束。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,56 @@ import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
+
+test('未签名模式剥离全部凭据，禁用签名校验且保留安装包与更新源', async () => {
+  const source = { PATH: 'fixture-path', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', CSC_LINK: 'certificate', WIN_CSC_LINK: 'certificate', CSC_NAME: 'identity', APPLE_ID: 'partial', APPLE_API_KEY_P8: 'invalid', WIN_SIGN_TOKEN: 'partial' }
+  const original = { ...source }
+  for (const os of ['mac', 'win', 'linux']) {
+    const target = parsePackageArgs(['--' + os, '--x64', '--unsigned'], mac)
+    assert.equal(target.unsigned, true)
+    assert.equal(target.dir, false)
+    assert.equal(target.noUpdate, false)
+    const env = installerEnvironment(target, source)
+    assert.deepEqual(env, { PATH: source.PATH, MONKEYAI_UPDATE_BASE_URL: source.MONKEYAI_UPDATE_BASE_URL, CSC_IDENTITY_AUTO_DISCOVERY: 'false' })
+    assert.deepEqual(windowsSigningPlan(target, { release: true, env: source }), { sign: false })
+    verifyMacSigning('/missing', target, () => assert.fail('不得校验签名'))
+    assert.equal(verifyMacNotarization('/missing', target, source, () => assert.fail('不得校验公证')), false)
+    verifyWindowsSignatures('/missing', target, { sign: false }, { inspect: () => assert.fail('不得校验签名') })
+    const args = packageCommands('/project', target, resolveUpdateFeed(source.MONKEYAI_UPDATE_BASE_URL, target)).at(-1).args
+    assert.ok(args.includes('--config.forceCodeSigning=false'))
+    assert.ok(args.some(arg => arg.startsWith('--config.publish.url=')))
+  }
+  assert.deepEqual(source, original)
+})
+
+test('真实 electron-builder 解析未签名覆盖并阻止 macOS 与 Windows 签名入口', async t => {
+  const desktopRequire = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+  const builderRequire = createRequire(desktopRequire.resolve('electron-builder'))
+  const { configureBuildCommand, createYargs, normalizeOptions } = desktopRequire('electron-builder/out/builder.js')
+  const { MacPackager } = builderRequire('app-builder-lib/out/macPackager.js')
+  const { WinPackager } = builderRequire('app-builder-lib/out/winPackager.js')
+  t.mock.method(builderRequire('app-builder-lib/out/codeSign/macCodeSign.js'), 'isSignAllowed', () => true)
+  for (const os of ['mac', 'win']) {
+    const args = packageCommands('/project', { os, arch: 'x64', unsigned: true }).at(-1).args.slice(1)
+    const { config } = normalizeOptions(configureBuildCommand(createYargs()).parse(args))
+    // 使用真实 schema 校验及 CLI boolean 规范化，防止字符串 false 被当成真值。
+    await builderRequire('app-builder-lib/out/util/config/config.js').validateConfiguration(config, { isEnabled: false })
+    assert.equal(config.forceCodeSigning, false)
+    if (os === 'mac') {
+      assert.equal(config.mac.identity, null)
+      assert.equal(config.mac.notarize, false)
+      assert.equal(config.dmg.sign, false)
+      let skipped = false
+      assert.equal(await MacPackager.prototype.sign.call({ helper: { handleNullIdentity: () => { skipped = true; return false } } }, '/missing', config.mac, 1), false)
+      assert.equal(skipped, true)
+    } else {
+      assert.equal(config.win.signExecutable, false)
+      const context = { platformSpecificBuildOptions: config.win, shouldSignFile: WinPackager.prototype.shouldSignFile }
+      assert.equal(WinPackager.prototype.createTransformerForExtraFiles.call(context, {}), null)
+      for (const file of ['MonkeyAI.exe', 'resources/bin/ohmyagent.exe', 'installer.exe', 'uninstaller.exe', 'elevate.exe']) assert.equal(await WinPackager.prototype.signIf.call(context, file), false)
+    }
+  }
+})
 
 test('missing CI certificate secrets stay absent while configured signing inputs and empty passwords are preserved', () => {
   const input = { CSC_LINK: '  ', WIN_CSC_LINK: '', CSC_INSTALLER_LINK: '', CSC_KEY_PASSWORD: '', CSC_IDENTITY_AUTO_DISCOVERY: 'false', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.com/desktop' }
