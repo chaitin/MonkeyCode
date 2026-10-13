@@ -1,6 +1,6 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 构建并校验四个平台安装包，上传 artifact。
-# [POS]: tag 发行入口；Linux 在 self-hosted 上使用带 init 的 GHCR CI 容器构建，依赖安装前过发行门禁与配置校验，不恢复缓存，不部署更新服务器。
+# [POS]: tag 发行入口；Linux 容器、Windows x64 与 macOS ARM64 使用 self-hosted，macOS x64 使用托管 runner；安装前校验发行配置，不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
 # 正式发行必须配置更新根地址；macOS 必须签名，Windows 必须经公司签名平台签名（WIN_SIGN_SERVER/TOKEN）。
@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: [self-hosted, macOS, ARM64]
             target: --mac --arm64
             platform: mac
             artifact: mac-arm64
@@ -36,7 +36,7 @@ jobs:
             target: --mac --x64
             platform: mac
             artifact: mac-x64
-          - os: windows-latest
+          - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win
             artifact: win-x64
