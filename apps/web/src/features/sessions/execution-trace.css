@@ -79,15 +79,34 @@
 .execution-steps {
   list-style: none;
   min-width: 0;
-  /* 左边距 11 + 边线 1 + 内边距 18 = 30px，与列表项文字（ul 1.625em + li 6px）起点对齐；竖线与摘要行的箭头同轴 */
-  margin: 3px 0 2px 11px;
+  /* 左边距 12 + 内边距 18 = 30px，与列表项文字（ul 1.625em + li 6px）起点对齐 */
+  margin: 3px 0 2px 12px;
   padding: 0 0 0 18px;
-  border-left: 1px solid var(--border);
 }
 .execution-step {
   position: relative;
   min-width: 0;
   padding: 0;
+}
+/* 连接线只画在节点之间：从这一步节点的下沿画到下一步节点的上沿，最后一步不画，首尾都不冒头。
+   线不从节点底下穿过，节点不用垫底色遮线，放在弹窗这类别的底色上也不会露出方块。
+   横向落在节点中心，也就是摘要行箭头的轴线上。 */
+.execution-step:not(:last-child) {
+  /* 自己包住子元素的外边距（比如展开详情的下边距），下一步紧贴着这一步，线的终点才算得准。
+     最后一步不画线，照旧让外边距和后面的内容合并，下方间距保持原样。 */
+  display: flow-root;
+}
+.execution-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  /* 节点 top 6px + 高 14px */
+  top: 20px;
+  /* 下一步节点的 top */
+  bottom: -6px;
+  /* 节点 left -26px + 宽 14px 的一半 */
+  left: -19px;
+  border-left: 1px solid var(--border);
+  pointer-events: none;
 }
 .execution-marker {
   position: absolute;
@@ -97,7 +116,6 @@
   place-items: center;
   width: 14px;
   height: 14px;
-  background: var(--background);
   color: var(--muted-foreground);
 }
 .execution-marker > svg {
