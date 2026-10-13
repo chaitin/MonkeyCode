@@ -7,7 +7,7 @@ import type { BillingState } from '../src/features/billing/store.ts'
 import type { BillingOverview, BillingResult, CreditEntriesPage } from '@monkeyai/protocol'
 import type { StoreApi, UseBoundStore } from 'zustand'
 
-const overview = (available = '10'): BillingOverview => ({ account: { id: 'account', user_id: 'user', balance: available, available, frozen: '0', quota: '100', period_start_at: '2026-09-01T00:00:00+08:00', period_end_at: '2026-10-01T00:00:00+08:00' }, policy: { enabled: true }, fetchedAt: new Date().toISOString() })
+const overview = (balance = '10'): BillingOverview => ({ account: { id: 'account', user_id: 'user', balance, quota: '100', period_start_at: '2026-09-01T00:00:00+08:00', period_end_at: '2026-10-01T00:00:00+08:00' }, policy: { enabled: true }, fetchedAt: new Date().toISOString() })
 const empty = (page = 1): CreditEntriesPage => ({ items: [], total: 0, page, page_size: 20 })
 function fixture(api: { getBillingOverview?: (force?: boolean) => Promise<BillingResult<BillingOverview>>; getCreditEntries?: (query: unknown) => Promise<BillingResult<CreditEntriesPage>> } = {}) {
   const loader = createSourceLoader({ '@/services/billing': { getBillingOverview: async () => ({ data: overview(), error: null }), getCreditEntries: async () => ({ data: empty(), error: null }), ...api } })
@@ -22,10 +22,10 @@ test('credit display preserves all six digits, signs, large values, and zero', (
   assert.equal(formatCredits('12.000000', 'zh-CN'), '12')
 })
 
-test('reserved credits do not masquerade as spent credits; policy unknown or disabled suppresses warnings', () => {
+test('status follows the balance as sent; policy unknown or disabled suppresses warnings', () => {
   const value = overview('-23.4')
-  value.account.balance = '18.6'; value.account.frozen = '42'
-  assert.equal(creditStatus(value), 'reserved')
+  assert.equal(creditStatus(value), 'insufficient')
+  assert.equal(creditStatus(overview('0')), 'insufficient')
   value.policy = null
   assert.equal(creditStatus(value), 'normal')
   value.policy = { enabled: false }
@@ -89,7 +89,7 @@ test('temporary failures keep the last value with an error, while an expired ide
   await store.getState().refreshOverview()
   failure = 'unavailable'
   await store.getState().refreshOverview(true)
-  assert.equal(store.getState().overview?.account.available, '10')
+  assert.equal(store.getState().overview?.account.balance, '10')
   assert.equal(store.getState().overviewIssue, 'unavailable')
   failure = 'unauthorized'
   await store.getState().refreshOverview(true)
@@ -113,7 +113,7 @@ test('activity during a read remains invalidated and history is not automaticall
   assert.equal(nextBillingRefresh(state, false, state.lastAttempt), Math.max(state.activityAt + 1000, state.lastAttempt + 3000))
 })
 
-test('refresh deadlines handle active tasks, period rollover, finite settlement followups, and blocked reads', () => {
+test('refresh deadlines handle active tasks, period rollover, and blocked reads without settlement followups', () => {
   const state = fixture().getState()
   state.lastAttempt = Date.parse('2026-09-30T15:59:50Z')
   state.overview = overview()
@@ -126,10 +126,8 @@ test('refresh deadlines handle active tasks, period rollover, finite settlement 
   state.overviewIssue = 'unauthorized'
   assert.equal(nextBillingRefresh(state, true, state.lastAttempt), null)
   state.overviewIssue = null
-  state.overview = overview(); state.overview.account.frozen = '1'
+  // 没有冻结结算要等：活动之后不再追加补刷，按常规间隔走
+  state.overview = { ...overview(), account: { ...overview().account, period_end_at: '2027-01-01T00:00:00Z' } }
   state.activityAt = state.lastAttempt - 2000
-  assert.equal(nextBillingRefresh(state, false, state.lastAttempt), state.lastAttempt + 3000)
-  state.lastAttempt = state.activityAt + 10000
-  state.overview = { ...overview(), account: { ...overview().account, frozen: '1', period_end_at: '2027-01-01T00:00:00Z' } }
   assert.equal(nextBillingRefresh(state, false, state.lastAttempt), state.lastAttempt + 60000)
 })

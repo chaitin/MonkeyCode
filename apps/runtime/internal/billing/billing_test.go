@@ -17,7 +17,7 @@ import (
 )
 
 func creditAccount() map[string]any {
-	return map[string]any{"id": "account", "user_id": "user", "version": "1", "balance": "18.600000", "frozen": "42", "available": "-23.4", "quota": "15000", "period_start_at": "2026-09-01T00:00:00+08:00", "period_end_at": "2026-10-01T00:00:00+08:00"}
+	return map[string]any{"id": "account", "user_id": "user", "version": "1", "balance": "18.600000", "quota": "15000", "period_start_at": "2026-09-01T00:00:00+08:00", "period_end_at": "2026-10-01T00:00:00+08:00"}
 }
 func creditEntry(id string) map[string]any {
 	return map[string]any{"id": id, "transaction_id": nil, "entry_type": "charge", "category": "model", "item_name": "Model", "credit_delta": "-1", "balance_after": "10", "mode": "local", "occurred_at": "2026-09-20T09:00:00Z"}
@@ -56,6 +56,9 @@ func TestBillingPreservesExactAmountsAndProjectsOnlyPublicFields(t *testing.T) {
 		}
 		account := creditAccount()
 		account["internal"] = "never-forward"
+		// 旧服务端还会带冻结与可用积分，而且两者对不上；照常展示余额，这两项不往前端转
+		account["frozen"] = "42"
+		account["available"] = "-23.4"
 		billingJSON(w, account)
 	})
 	result := c.Overview(context.Background(), false)
@@ -80,8 +83,37 @@ func TestBillingPreservesExactAmountsAndProjectsOnlyPublicFields(t *testing.T) {
 	}
 }
 
-func TestBillingRejectsInvalidBalancesForeignAccountsAndPeriods(t *testing.T) {
-	for _, patch := range []map[string]any{{"balance": 18.6}, {"available": "NaN"}, {"available": "0"}, {"frozen": "-1"}, {"quota": "-1"}, {"user_id": "other"}, {"period_end_at": "2020-01-01T00:00:00Z"}, {"period_start_at": "2026-09-01"}, {"balance": "1.0000001"}} {
+func TestBillingShowsAccountValuesAsTheServerSendsThem(t *testing.T) {
+	// 负额度、结束早于开始这类数值，照常展示，不因为数字之间对不上就拒收整份账户
+	for _, patch := range []map[string]any{{"quota": "-1"}, {"balance": "-5"}, {"period_end_at": "2020-01-01T00:00:00Z"}} {
+		t.Run(fmt.Sprint(patch), func(t *testing.T) {
+			c := billingFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/settings" {
+					billingJSON(w, map[string]any{"settings": map[string]any{}})
+					return
+				}
+				value := creditAccount()
+				for key, item := range patch {
+					value[key] = item
+				}
+				billingJSON(w, value)
+			})
+			result := c.Overview(context.Background(), false)
+			if result["error"] != nil {
+				t.Fatal(result)
+			}
+			account := result["data"].(map[string]any)["account"].(map[string]any)
+			for key, item := range patch {
+				if account[key] != item {
+					t.Fatalf("%s=%v, want %v", key, account[key], item)
+				}
+			}
+		})
+	}
+}
+
+func TestBillingRejectsUnreadableFieldsAndForeignAccounts(t *testing.T) {
+	for _, patch := range []map[string]any{{"balance": 18.6}, {"balance": "NaN"}, {"quota": nil}, {"user_id": "other"}, {"period_start_at": "2026-09-01"}, {"balance": "1.0000001"}} {
 		t.Run(fmt.Sprint(patch), func(t *testing.T) {
 			c := billingFixture(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/v1/settings" {

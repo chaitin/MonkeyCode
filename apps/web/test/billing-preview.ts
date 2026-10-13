@@ -14,8 +14,8 @@ const scenario = params.get('scenario') ?? 'normal'
 const now = new Date()
 const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
 const end = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString()
-const balance = scenario === 'reserved' ? '18.6' : scenario === 'negative' ? '-8.4' : '12480.52'
-const data: BillingOverview = { account: { id: 'preview-account', user_id: 'preview-user', version: '1', balance, available: scenario === 'reserved' ? '-23.4' : balance, frozen: scenario === 'reserved' ? '42' : '0', quota: '15000', period_start_at: start, period_end_at: end }, policy: { enabled: scenario !== 'disabled', charging_mode: 'local' }, fetchedAt: now.toISOString() }
+const balance = scenario === 'negative' ? '-8.4' : '12480.52'
+const data: BillingOverview = { account: { id: 'preview-account', user_id: 'preview-user', version: '1', balance, quota: '15000', period_start_at: start, period_end_at: end }, policy: { enabled: scenario !== 'disabled', charging_mode: 'local' }, fetchedAt: now.toISOString() }
 const entries: CreditEntry[] = Array.from({ length: 23 }, (_, index) => ({ id: `entry-${index}`, transaction_id: index % 4 === 0 ? null : `2fd032bc-910b-45ae-8106-${String(index).padStart(12, '0')}`,
   item_name: index === 0 ? '团队通用模型' : index % 2 ? '文档检索' : '团队推理模型', category: index % 2 ? 'tool' : 'model', entry_type: index === 2 ? 'refund' : 'charge',
   credit_delta: index === 2 ? '0.48' : index === 1 ? '-0.000125' : '-1.48', balance_after: '12480.52', mode: 'local', occurred_at: new Date(now.getTime() - index * 3600000).toISOString(),

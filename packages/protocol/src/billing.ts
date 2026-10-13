@@ -15,8 +15,6 @@ export interface CreditAccount {
   user_id: string
   version?: string
   balance: CreditAmount
-  frozen: CreditAmount
-  available: CreditAmount
   quota: CreditAmount
   period_start_at: string
   period_end_at: string

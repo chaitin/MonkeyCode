@@ -21,15 +21,14 @@ export function formatCreditsShort(value: CreditAmount, locale: string): string 
   return (units < 0n ? '−' : '') + formatter.format(rounded / 100n) + (cents ? decimal + cents : '')
 }
 
-export type CreditStatus = 'normal' | 'disabled' | 'reserved' | 'insufficient' | 'low'
+export type CreditStatus = 'normal' | 'disabled' | 'insufficient' | 'low'
 export function creditStatus(overview: BillingOverview): CreditStatus {
   if (overview.policy?.enabled === false) return 'disabled'
   if (overview.policy?.enabled !== true) return 'normal'
-  const { balance, frozen, available, quota } = overview.account
-  const b = creditUnits(balance), f = creditUnits(frozen), a = creditUnits(available), q = creditUnits(quota)
-  if (b > 0n && a <= 0n && f > 0n) return 'reserved'
+  const b = creditUnits(overview.account.balance), q = creditUnits(overview.account.quota)
   if (b <= 0n) return 'insufficient'
-  if (f === 0n && a > 0n && q > 0n && a * 10n <= q) return 'low'
+  // 余额不到本周期额度的一成时提醒
+  if (q > 0n && b * 10n <= q) return 'low'
   return 'normal'
 }
 

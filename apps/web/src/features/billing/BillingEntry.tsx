@@ -11,11 +11,11 @@ export function BillingEntry({ onOpen, active }: { onOpen(): void; active: boole
   const error = useBilling(s => s.overviewIssue)
   if (error === 'unsupported') return null
   const status = overview && !error ? creditStatus(overview) : 'normal'
-  const value = status === 'disabled' ? t('billing.disabled') : overview ? formatCreditsShort(overview.account.available, i18n.language) : '—'
+  const value = status === 'disabled' ? t('billing.disabled') : overview ? formatCreditsShort(overview.account.balance, i18n.language) : '—'
   // 行里只给两位小数，完整精度放进 title 和读屏标签
-  const exact = status === 'disabled' || !overview ? value : formatCredits(overview.account.available, i18n.language)
-  const warning = ['low', 'reserved', 'insufficient'].includes(status)
-  const label = [t('billing.available'), exact, error ? t('billing.stale') : warning ? t(`billing.status.${status}`) : ''].filter(Boolean).join(' · ')
+  const exact = status === 'disabled' || !overview ? value : formatCredits(overview.account.balance, i18n.language)
+  const warning = ['low', 'insufficient'].includes(status)
+  const label = [t('billing.balance'), exact, error ? t('billing.stale') : warning ? t(`billing.status.${status}`) : ''].filter(Boolean).join(' · ')
   return (
     <SidebarMenuItem>
       <SidebarMenuButton isActive={active} aria-haspopup="dialog" aria-expanded={active} aria-label={label} title={label} onClick={onOpen}>

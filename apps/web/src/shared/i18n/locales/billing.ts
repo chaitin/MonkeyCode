@@ -1,7 +1,7 @@
 export const billingZh = {
-  credits: '积分', available: '可用积分', balance: '当前余额', frozen: '冻结积分', quota: '本周期额度', overview: '积分概览', disabled: '未启用计费',
-  explain: '{{label}}说明', availableHint: '可用积分为当前余额减去冻结积分。', balanceHint: '当前周期账户的余额，包含暂时冻结的部分。', details: '详情',
-  periodEnds: '本周期截止 {{date}}', frozenHint: '冻结积分暂不可用，最终消耗以结算为准。', updatedAt: '更新于 {{date}}', stale: '数据暂未更新',
+  credits: '积分', balance: '当前余额', quota: '本周期额度', overview: '积分概览', disabled: '未启用计费',
+  explain: '{{label}}说明', balanceHint: '当前周期账户的积分余额。', details: '详情',
+  periodEnds: '本周期截止 {{date}}', updatedAt: '更新于 {{date}}', stale: '数据暂未更新',
   refresh: '刷新', retry: '重试', signIn: '重新登录', loading: '正在读取积分信息…', connecting: '正在连接运行时…',
   entries: '消费记录', entriesHint: '包含消费与退款，不含额度发放、周期重置和人工调整。', recordsUpdated: '刷新查看最新记录',
   period: '时间范围', periods: { today: '今天', '7d': '近 7 天', '30d': '近 30 天', all: '全部时间', custom: '自定义日期' },
@@ -13,9 +13,8 @@ export const billingZh = {
   empty: '这段时间暂无匹配的消费记录', clearFilters: '清除筛选', total: '共 {{count}} 条', previous: '上一页', next: '下一页',
   status: {
     disabled: '当前服务器未启用计费，仍可查看历史消费记录。',
-    reserved: '积分暂时占用。冻结积分暂不可用，最终消耗以结算为准。',
     insufficient: '余额不足，付费调用可能受限。可查看消费记录或联系管理员了解额度安排。',
-    low: '可用积分较低，可查看消费记录了解近期使用情况。',
+    low: '积分余额较低，可查看消费记录了解近期使用情况。',
   },
   errors: {
     entriesUnsupported: '当前服务器暂不支持查看消费记录。',
@@ -26,9 +25,9 @@ export const billingZh = {
 }
 
 export const billingEn = {
-  credits: 'Credits', available: 'Available credits', balance: 'Balance', frozen: 'Reserved credits', quota: 'Period allowance', overview: 'Credit overview', disabled: 'Billing off',
-  explain: 'About {{label}}', availableHint: 'Available credits are your current balance minus reserved credits.', balanceHint: 'Your current period balance, including temporarily reserved credits.', details: 'Details',
-  periodEnds: 'Current period ends {{date}}', frozenHint: 'Reserved credits are temporarily unavailable. Actual consumption is determined at settlement.', updatedAt: 'Updated {{date}}', stale: 'Not up to date',
+  credits: 'Credits', balance: 'Balance', quota: 'Period allowance', overview: 'Credit overview', disabled: 'Billing off',
+  explain: 'About {{label}}', balanceHint: 'Your credit balance for the current period.', details: 'Details',
+  periodEnds: 'Current period ends {{date}}', updatedAt: 'Updated {{date}}', stale: 'Not up to date',
   refresh: 'Refresh', retry: 'Retry', signIn: 'Sign in again', loading: 'Loading credit information…', connecting: 'Connecting to runtime…',
   entries: 'Consumption history', entriesHint: 'Includes charges and refunds. Allowance grants, resets, and manual adjustments are excluded.', recordsUpdated: 'Refresh for latest records',
   period: 'Date range', periods: { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days', all: 'All time', custom: 'Custom dates' },
@@ -40,9 +39,8 @@ export const billingEn = {
   empty: 'No matching consumption records for this period', clearFilters: 'Clear filters', total: '{{count}} records', previous: 'Previous page', next: 'Next page',
   status: {
     disabled: 'Billing is disabled on this server. Previous consumption records remain available.',
-    reserved: 'Credits are temporarily reserved. Actual consumption is determined at settlement.',
     insufficient: 'Your balance is low. Paid calls may be restricted. Review your history or contact your administrator about your allowance.',
-    low: 'Available credits are running low. Review your recent consumption for details.',
+    low: 'Your credit balance is running low. Review your recent consumption for details.',
   },
   errors: {
     entriesUnsupported: 'Consumption history is not yet available on this server.',

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { BILLING_CATEGORIES, type CreditEntry } from '@monkeyai/protocol'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@monkeyai/ui/components/card'
+import { Card, CardAction, CardDescription, CardFooter, CardHeader, CardTitle } from '@monkeyai/ui/components/card'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
@@ -157,27 +157,22 @@ export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: bo
         {overviewIssue && <BillingError issue={overviewIssue} retry={() => void refreshOverview(true)} onSignIn={onSignIn} disabled={!ready || overviewLoading || signingIn} />}
         {overview ? <Card className="gap-0 py-0 shadow-none">
           <CardHeader className="gap-2 py-5">
-            <CardDescription><HintLabel label={t('billing.available')} hint={t('billing.availableHint')} /></CardDescription>
+            <CardDescription><HintLabel label={t('billing.balance')} hint={t('billing.balanceHint')} /></CardDescription>
             <CardTitle className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="break-all text-3xl font-medium tracking-tight tabular-nums">{formatCredits(overview.account.available, i18n.language)}</span>
+              <span className="break-all text-3xl font-medium tracking-tight tabular-nums">{formatCredits(overview.account.balance, i18n.language)}</span>
               <span className="text-sm font-normal text-muted-foreground">{t('billing.credits')}</span>
               {overviewIssue && <Badge variant="outline" className="ml-1">{t('billing.stale')}</Badge>}
             </CardTitle>
+            {/* 只剩余额和额度两项，额度放在同一行右侧，不再单独占一行 */}
+            <CardAction className="self-center text-right">
+              <dl className="min-w-0">
+                <dt className="flex justify-end text-xs text-muted-foreground">
+                  <HintLabel label={t('billing.quota')} hint={t('billing.periodEnds', { date: formatBillingDate(overview.account.period_end_at, i18n.language, true) })} />
+                </dt>
+                <dd className="mt-1 break-all text-base font-medium tabular-nums">{formatCredits(overview.account.quota, i18n.language)}</dd>
+              </dl>
+            </CardAction>
           </CardHeader>
-          <CardContent className="border-t bg-muted/15 py-4">
-            <dl className="grid grid-cols-1 gap-4 @lg:grid-cols-3">
-              {(['balance', 'frozen', 'quota'] as const).map(field => (
-                <div key={field} className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    <HintLabel label={t(`billing.${field}`)} hint={field === 'quota'
-                      ? t('billing.periodEnds', { date: formatBillingDate(overview.account.period_end_at, i18n.language, true) })
-                      : t(`billing.${field}Hint`)} />
-                  </dt>
-                  <dd className="mt-1 break-all text-base font-medium tabular-nums">{formatCredits(overview.account[field], i18n.language)}</dd>
-                </div>
-              ))}
-            </dl>
-          </CardContent>
           {status !== 'normal' && <CardFooter className="border-t py-3"><p role="status" className="text-xs text-muted-foreground">{t(`billing.status.${status}`)}</p></CardFooter>}
         </Card> : overviewLoading ? <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t('billing.loading')}</div> : null}
       </section>

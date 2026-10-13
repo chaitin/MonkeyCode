@@ -127,19 +127,14 @@ func account(value any, userID string) (map[string]any, error) {
 	id, okID := identifier(v["id"])
 	version, hasVersion := v["version"]
 	_, versionString := version.(string)
-	start, okStart := parseTimestamp(v["period_start_at"])
-	end, okEnd := parseTimestamp(v["period_end_at"])
+	// 只检查界面要用的字段能不能读：金额是定点十进制字符串，界面按整数精确格式化；时间要能解析。
+	// 数值之间不做一致性校验，服务端给什么就展示什么。账户必须属于当前用户，防止切换账号时串号。
 	if !okID || v["user_id"] != userID || (hasVersion && !versionString) ||
-		!isCreditAmount(v["balance"]) || !isCreditAmount(v["frozen"]) || !isCreditAmount(v["available"]) || !isCreditAmount(v["quota"]) ||
-		!okStart || !okEnd || !start.Before(end) {
+		!isCreditAmount(v["balance"]) || !isCreditAmount(v["quota"]) ||
+		!isBillingTimestamp(v["period_start_at"]) || !isBillingTimestamp(v["period_end_at"]) {
 		return nil, errors.New("Invalid credit account")
 	}
-	balance, frozen, available, quota := v["balance"].(string), v["frozen"].(string), v["available"].(string), v["quota"].(string)
-	expected := new(big.Int).Sub(creditUnits(balance), creditUnits(frozen))
-	if creditUnits(frozen).Sign() < 0 || creditUnits(quota).Sign() < 0 || creditUnits(available).Cmp(expected) != 0 {
-		return nil, errors.New("Invalid credit balance")
-	}
-	out := map[string]any{"id": id, "user_id": userID, "balance": balance, "frozen": frozen, "available": available, "quota": quota, "period_start_at": v["period_start_at"], "period_end_at": v["period_end_at"]}
+	out := map[string]any{"id": id, "user_id": userID, "balance": v["balance"], "quota": v["quota"], "period_start_at": v["period_start_at"], "period_end_at": v["period_end_at"]}
 	if hasVersion {
 		out["version"] = version
 	}

@@ -11,7 +11,7 @@ import type { BillingOverview } from '@monkeyai/protocol'
 test('the real billing panel expands precise records, shows stale balances, and offers reauthentication', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const overview: BillingOverview = { account: { id: 'a', user_id: 'u', available: '-23.4', balance: '18.6', frozen: '42', quota: '15000', period_start_at: '2026-09-01T00:00:00Z', period_end_at: '2026-10-01T00:00:00Z' }, policy: { enabled: true }, fetchedAt: '2026-09-20T00:00:00Z' }
+  const overview: BillingOverview = { account: { id: 'a', user_id: 'u', balance: '-23.4', quota: '15000', period_start_at: '2026-09-01T00:00:00Z', period_end_at: '2026-10-01T00:00:00Z' }, policy: { enabled: true }, fetchedAt: '2026-09-20T00:00:00Z' }
   const storeLoader = createSourceLoader({ '@/services/billing': { getBillingOverview: async () => ({ data: overview, error: null }), getCreditEntries: async () => ({ data: { items: [], total: 0, page: 1, page_size: 20 }, error: null }) } })
   const billing = storeLoader.load(storeLoader.source('features/billing/store.ts')).useBilling as UseBoundStore<StoreApi<BillingState>>
   billing.setState({ overview, entries: { page: 1, page_size: 20, total: 1, items: [{ id: 'entry', transaction_id: null, entry_type: 'refund', category: 'tool', item_name: 'Refunded tool', credit_delta: '0.000125', balance_after: '-8.4', mode: 'remote', occurred_at: '2026-09-19T01:02:03Z' }] } })
@@ -33,19 +33,20 @@ test('the real billing panel expands precise records, shows stale balances, and 
   await React.act(async () => root.render(panel(false)))
   assert.ok(container.querySelector('[data-slot="card"]'))
   assert.ok(container.querySelector('table[data-slot="table"]'))
-  assert.doesNotMatch(container.textContent!, /billing\.(periodEnds|frozenHint|updatedAt|entriesHint)/, 'explanations do not occupy the overview or records layout')
+  assert.doesNotMatch(container.textContent!, /billing\.(periodEnds|balanceHint|updatedAt|entriesHint)/, 'explanations do not occupy the overview or records layout')
+  assert.doesNotMatch(container.textContent!, /billing\.(frozen|available)/, 'the overview shows the balance and allowance only')
   assert.match(container.textContent!, /−23\.4/)
-  assert.match(container.textContent!, /billing\.status\.reserved/)
+  assert.match(container.textContent!, /billing\.status\.insufficient/)
   assert.match(container.textContent!, /\+0\.000125/)
-  const frozenHint = container.querySelector<HTMLButtonElement>('[aria-label="billing.explain label=billing.frozen"]')!
+  const balanceHint = container.querySelector<HTMLButtonElement>('[aria-label="billing.explain label=billing.balance"]')!
   await React.act(async () => {
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
-    frozenHint.focus()
+    balanceHint.focus()
     await new Promise(resolve => setTimeout(resolve, 0))
   })
   await dom.settle()
-  assert.equal(document.activeElement, frozenHint)
-  assert.match(document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent ?? '', /billing\.frozenHint/, 'the explanation is available to keyboard users')
+  assert.equal(document.activeElement, balanceHint)
+  assert.match(document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent ?? '', /billing\.balanceHint/, 'the explanation is available to keyboard users')
   const details = container.querySelector<HTMLButtonElement>('button[aria-label^="billing.entryLabel"]')!
   await React.act(async () => details.click())
   await dom.settle()
