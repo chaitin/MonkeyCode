@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { cn } from '@monkeyai/ui/lib/utils'
 import type { SettingsSectionId } from '@/features/settings/sections'
 import { useSettings } from '@/features/settings/store'
@@ -59,20 +60,21 @@ function AppearanceSection() {
       </section>
       <section className="flex flex-col gap-3">
         <h3 id={accentLabel} className="text-sm font-medium">{t('settings.appearance.accent')}</h3>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* 每个色块挂自己的 data-accent，在子树里取该颜色的主色，色值不在这里重复定义 */}
-          <RadioGroup aria-labelledby={accentLabel} value={accent} className="flex w-auto flex-wrap gap-2.5"
-            onValueChange={(value) => { if (ACCENTS.includes(value as Accent)) update({ accent: value as Accent }) }}>
-            {ACCENTS.map((id) => {
-              const name = t(`settings.appearance.accents.${id}`)
-              return (
-                <RadioGroupItem key={id} value={id} data-accent={id} aria-label={name} title={name}
-                  className="size-7 cursor-pointer border-foreground/10 bg-primary after:-inset-1 dark:bg-primary data-checked:border-foreground/10 data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-solid data-checked:outline-primary" />
-              )
-            })}
-          </RadioGroup>
-          <span className="text-sm text-muted-foreground" aria-hidden="true">{t(`settings.appearance.accents.${accent}`)}</span>
-        </div>
+        {/* 每个色块挂自己的 data-accent，在子树里取该颜色的主色，色值不在这里重复定义；
+            颜色名只在悬停或键盘聚焦时浮出，读屏软件读的是色块自己的可访问名称 */}
+        <RadioGroup aria-labelledby={accentLabel} value={accent} className="flex w-auto flex-wrap gap-2.5"
+          onValueChange={(value) => { if (ACCENTS.includes(value as Accent)) update({ accent: value as Accent }) }}>
+          {ACCENTS.map((id) => {
+            const name = t(`settings.appearance.accents.${id}`)
+            return (
+              <Tooltip key={id}>
+                <TooltipTrigger render={<RadioGroupItem value={id} data-accent={id} aria-label={name}
+                  className="size-7 cursor-pointer border-foreground/10 bg-primary after:-inset-1 dark:bg-primary data-checked:border-foreground/10 data-checked:outline-2 data-checked:outline-offset-2 data-checked:outline-solid data-checked:outline-primary" />} />
+                <TooltipContent side="bottom">{name}</TooltipContent>
+              </Tooltip>
+            )
+          })}
+        </RadioGroup>
       </section>
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.language')}</h3>

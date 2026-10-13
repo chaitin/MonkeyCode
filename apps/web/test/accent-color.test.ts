@@ -186,6 +186,9 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   assert.equal(container.querySelector('[role="radiogroup"]')?.getAttribute('aria-labelledby'), container.querySelector('h3[id]')?.id)
   assert.equal(document.documentElement.dataset.accent, 'ink', 'the default accent is applied before anything is picked')
   assert.equal(swatches[0]!.getAttribute('aria-checked'), 'true')
+  // 颜色名不常驻在色块后面，只在悬停或聚焦时由提示浮出
+  const shownNames = [...container.querySelectorAll('*')].filter(el => el.children.length === 0 && el.textContent?.startsWith('settings.appearance.accents.'))
+  assert.deepEqual(shownNames, [], 'no color name is printed next to the swatches')
 
   const blue = swatches.find(swatch => swatch.dataset.accent === 'blue')!
   await act(async () => blue.click())

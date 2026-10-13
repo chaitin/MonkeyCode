@@ -11,7 +11,7 @@
 - `ResourceItems.tsx`：只读专家详情；展示指令、规则、技能和连接器依赖。
 - `ResourceList.tsx`：资源表格、列表行、创建者与创建按钮；分区注入具体操作。
 - `SettingsDialog.tsx`：组合设置导航和分区内容，覆盖当前工作台。
-- `SettingsSection.tsx`：按分区标识渲染设置内容，组合外观选项；主题色色块挂自己的 data-accent 取色，不重复定义色值。
+- `SettingsSection.tsx`：按分区标识渲染设置内容，组合外观选项；主题色色块挂自己的 data-accent 取色，不重复定义色值；颜色名只在悬停或键盘聚焦时提示。
 - `shared.tsx`：配置加载、刷新、重启提示与路径入口；等待运行时连接。
 
 子模块：
