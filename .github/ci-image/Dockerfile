@@ -11,8 +11,8 @@ FROM ubuntu:24.04
 
 ARG DEBIAN_FRONTEND=noninteractive
 # 与宿主 runner 用户保持一致，容器才能读写挂载进来的 workspace 与工具缓存。
-ARG RUNNER_UID=1000
-ARG RUNNER_GID=1000
+ARG RUNNER_UID=1001
+ARG RUNNER_GID=1001
 
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
