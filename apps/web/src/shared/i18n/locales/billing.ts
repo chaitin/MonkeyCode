@@ -1,5 +1,5 @@
 export const billingZh = {
-  credits: '积分', balance: '当前余额', quota: '本周期额度', overview: '积分概览', disabled: '未启用计费',
+  credits: '积分', balance: '当前余额', quota: '本周期额度', overview: '积分概览',
   explain: '{{label}}说明', balanceHint: '当前周期账户的积分余额。', details: '详情',
   periodEnds: '本周期截止 {{date}}', updatedAt: '更新于 {{date}}', stale: '数据暂未更新',
   refresh: '刷新', retry: '重试', signIn: '重新登录', loading: '正在读取积分信息…', connecting: '正在连接运行时…',
@@ -25,7 +25,7 @@ export const billingZh = {
 }
 
 export const billingEn = {
-  credits: 'Credits', balance: 'Balance', quota: 'Period allowance', overview: 'Credit overview', disabled: 'Billing off',
+  credits: 'Credits', balance: 'Balance', quota: 'Period allowance', overview: 'Credit overview',
   explain: 'About {{label}}', balanceHint: 'Your credit balance for the current period.', details: 'Details',
   periodEnds: 'Current period ends {{date}}', updatedAt: 'Updated {{date}}', stale: 'Not up to date',
   refresh: 'Refresh', retry: 'Retry', signIn: 'Sign in again', loading: 'Loading credit information…', connecting: 'Connecting to runtime…',

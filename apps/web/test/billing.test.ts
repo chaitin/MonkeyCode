@@ -110,24 +110,24 @@ test('activity during a read remains invalidated and history is not automaticall
   assert.equal(store.getState().entriesStale, true)
   assert.equal(store.getState().page, 1)
   const state = store.getState()
-  assert.equal(nextBillingRefresh(state, false, state.lastAttempt), Math.max(state.activityAt + 1000, state.lastAttempt + 3000))
+  assert.equal(nextBillingRefresh(state, state.lastAttempt), Math.max(state.activityAt + 1000, state.lastAttempt + 3000))
 })
 
 test('refresh deadlines handle active tasks, period rollover, and blocked reads without settlement followups', () => {
   const state = fixture().getState()
   state.lastAttempt = Date.parse('2026-09-30T15:59:50Z')
   state.overview = overview()
-  assert.equal(nextBillingRefresh(state, false, state.lastAttempt), Date.parse('2026-09-30T16:00:00Z') + 50)
+  assert.equal(nextBillingRefresh(state, state.lastAttempt), Date.parse('2026-09-30T16:00:00Z') + 50)
   state.overview = null
-  assert.equal(nextBillingRefresh(state, true, state.lastAttempt), state.lastAttempt + 15000)
-  assert.equal(nextBillingRefresh(state, false, state.lastAttempt), state.lastAttempt + 60000)
+  // 只在积分页打开期间调度，固定 15 秒一档
+  assert.equal(nextBillingRefresh(state, state.lastAttempt), state.lastAttempt + 15000)
   state.overviewIssue = 'unsupported'
-  assert.equal(nextBillingRefresh(state, true, state.lastAttempt), null)
+  assert.equal(nextBillingRefresh(state, state.lastAttempt), null)
   state.overviewIssue = 'unauthorized'
-  assert.equal(nextBillingRefresh(state, true, state.lastAttempt), null)
+  assert.equal(nextBillingRefresh(state, state.lastAttempt), null)
   state.overviewIssue = null
   // 没有冻结结算要等：活动之后不再追加补刷，按常规间隔走
   state.overview = { ...overview(), account: { ...overview().account, period_end_at: '2027-01-01T00:00:00Z' } }
   state.activityAt = state.lastAttempt - 2000
-  assert.equal(nextBillingRefresh(state, false, state.lastAttempt), state.lastAttempt + 60000)
+  assert.equal(nextBillingRefresh(state, state.lastAttempt), state.lastAttempt + 15000)
 })

@@ -6,7 +6,7 @@
 
 - `AboutSection.tsx`：展示第三方素材、权利人与许可原文入口；原文链接到权利人站点，分发副本在 public/licenses/。
 - `AccountSection.tsx`：组合当前身份、服务器团队名称和本机账号操作；品牌来自当前账号服务器。
-- `BillingSection.tsx`：实现 BillingSection 的模块边界；入口 BillingRefresh、BillingSection。
+- `BillingSection.tsx`：积分设置页，入口 BillingRefresh、BillingSection；积分只在这一页展示，页面打开期间挂载积分同步，关闭即停。
 - `ConnectionTest.tsx`：连接测试的两个入口共用这里：编辑弹窗里按当前填写的内容测并把结果摆在表单下面；列表行菜单里对已保存的配置测并用 toast 报结果。
 - `ConnectorAccess.tsx`：读取凭证后同步连接器目录；配置与授权共用弹窗，目录失败可重试，启用可要求先选择可用凭证。
 - `ConnectorDependencies.tsx`：实现 ConnectorDependencies 的模块边界；入口 ConnectorDependencies。

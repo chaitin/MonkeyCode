@@ -2,8 +2,8 @@ import { useEffect } from 'react'
 import { useBilling } from './store'
 import { nextBillingRefresh } from './refresh'
 
-/** 由 AppShell 提供会话活动状态，billing 不依赖 sessions/settings feature。 */
-export function BillingSync({ ready, active }: { ready: boolean; active: boolean }) {
+/** 积分页打开期间挂载：定时刷新概览，页面关闭即停，不在后台轮询。积分只在这一页展示。 */
+export function BillingSync({ ready }: { ready: boolean }) {
   useEffect(() => {
     if (!ready) return
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -11,7 +11,7 @@ export function BillingSync({ ready, active }: { ready: boolean; active: boolean
       clearTimeout(timer)
       if (document.visibilityState === 'hidden') return
       const state = useBilling.getState()
-      const next = nextBillingRefresh(state, active, Date.now())
+      const next = nextBillingRefresh(state, Date.now())
       if (next === null) return
       timer = setTimeout(() => { void useBilling.getState().refreshOverview(true) }, Math.min(2_147_483_647, Math.max(0, next - Date.now())))
     }
@@ -25,6 +25,6 @@ export function BillingSync({ ready, active }: { ready: boolean; active: boolean
       document.removeEventListener('visibilitychange', schedule)
       window.removeEventListener('focus', schedule)
     }
-  }, [ready, active])
+  }, [ready])
   return null
 }

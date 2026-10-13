@@ -65,7 +65,6 @@ test('the settings row grows an update entry that opens the update dialog over t
     '@/features/projects/store': { useProjects: (select: any) => select({ projects: [], loaded: true, error: null, load() {}, setExpanded: async () => {}, move: async () => {} }) },
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
-    '@/features/billing/BillingEntry': { BillingEntry: () => null },
   }
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
   const List = ({ children, ...props }: any) => React.createElement('ul', props, children)

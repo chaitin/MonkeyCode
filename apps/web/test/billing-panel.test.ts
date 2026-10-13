@@ -92,7 +92,7 @@ test('billing polling stops while hidden and on unmount, then catches up on fore
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  await React.act(async () => root.render(React.createElement(BillingSync, { ready: true, active: false })))
+  await React.act(async () => root.render(React.createElement(BillingSync, { ready: true })))
   await React.act(async () => t.mock.timers.tick(60_000))
   assert.equal(calls, 0)
   await React.act(async () => { visible = true; document.dispatchEvent(new window.Event('visibilitychange')); t.mock.timers.tick(0) })

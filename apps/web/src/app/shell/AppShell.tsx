@@ -8,7 +8,6 @@ import { useCallback, useRef, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
 import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
-import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
 import { ConnectorSetupDialog } from '@/pages/settings/sections/ConnectorSetupDialog'
 import { usePrefs } from '@/shared/prefs/store'
@@ -21,7 +20,6 @@ import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-sta
 import { SessionNotifications } from '@/features/sessions/SessionNotifications'
 import { useSessions } from '@/features/sessions/store'
 import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
-import { BillingSync } from '@/features/billing/BillingSync'
 import { useBranding, useBrandingTitle } from '@/entities/branding/useBranding'
 
 // 三栏工作台：侧栏 | 主区（路由出口） | 右栏（只在会话路由存在，可折叠、可拖宽）。
@@ -30,9 +28,6 @@ import { useBranding, useBrandingTitle } from '@/entities/branding/useBranding'
 export function AppShell() {
   const branding = useBranding()
   useBrandingTitle(branding)
-  const { isOpen: settingsOpen, section: settingsSection } = useSettingsDialog()
-  const ready = useSessions(s => s.ready)
-  const billingActive = useSessions(s => s.sessions.some(session => session.status === 'running') || Object.values(s.views).some(view => view.tasks?.some(task => task.status === 'running')))
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
   const update = usePrefs((s) => s.update)
   const prefWorkspaceChatSide = usePrefs((s) => s.workspaceChatSide)
@@ -89,7 +84,6 @@ export function AppShell() {
       </SidebarInset>
       <SettingsDialog />
       <ConnectorSetupDialog />
-      <BillingSync ready={ready} active={billingActive || (settingsOpen && settingsSection === 'billing')} />
       <SessionNotifications />
     </SidebarProvider>
   )

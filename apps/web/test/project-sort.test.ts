@@ -47,7 +47,6 @@ test('a project sorts its own tasks by created or updated time in either directi
     '@/features/projects/store': { useProjects: (select: any) => select(projects) },
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
-    '@/features/billing/BillingEntry': { BillingEntry: () => null },
     '@/features/updates/UpdateAction': { UpdateAction: () => null },
   }
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })

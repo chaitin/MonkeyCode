@@ -72,7 +72,6 @@ const dependencies: Record<string, unknown> = {
   './GlobalHotkeys': { GlobalHotkeys: Empty },
   '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: Empty },
-  '@/features/billing/BillingSync': { BillingSync: Empty },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [] } } }) },
   './AppSidebar': { AppSidebar: Empty },
   './WorkspaceChatDock': { WorkspaceChatDock: Empty },

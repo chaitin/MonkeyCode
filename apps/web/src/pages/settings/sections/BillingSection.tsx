@@ -9,6 +9,7 @@ import { useAuth } from '@/entities/account/store'
 import { useSessions } from '@/features/sessions/store'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { BillingPanel } from '@/features/billing/BillingPanel'
+import { BillingSync } from '@/features/billing/BillingSync'
 import { useBilling } from '@/features/billing/store'
 import { formatBillingDate } from '@/features/billing/format'
 
@@ -55,5 +56,7 @@ export function BillingSection() {
     {signIn.busy && <div role="status" className="flex flex-wrap items-center gap-3 text-sm"><span>{t('login.browserHint')}</span><Button variant="link" size="sm" onClick={signIn.cancel}>{t('login.cancel')}</Button></div>}
     {signIn.error && <p role="alert" className="text-sm text-destructive">{signIn.error}</p>}
     <BillingPanel ready={ready} onSignIn={reauthenticate} signingIn={signIn.busy} />
+    {/* 积分只在这一页展示，同步也只在页面打开期间运行 */}
+    <BillingSync ready={ready} />
   </>
 }
