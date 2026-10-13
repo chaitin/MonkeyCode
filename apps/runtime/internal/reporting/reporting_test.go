@@ -136,9 +136,9 @@ func TestCanonicalSnapshotAndResourceIdentity(t *testing.T) {
 func TestFactsNeverUploadToolContentAndDeduplicateToolEvents(t *testing.T) {
 	s, info := fixture(t, nil)
 	start(t, s, info)
-	// 正文随轮次上传，但附件行里的上传路径与原始文件名不能进入报告；会话没有标题时报告不带 title。
-	appendEvent(t, s, "session/sendMessage", map[string]any{"message": "hello prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}, "out", 1)
-	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "hello prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}}, "in", 1)
+	// 正文随轮次上传，但附件行里的上传路径与原始文件名不能进入报告，服务端拒绝的 NUL 也要去掉；会话没有标题时报告不带 title。
+	appendEvent(t, s, "session/sendMessage", map[string]any{"message": "hello\x00 prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}, "out", 1)
+	appendEvent(t, s, "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"message": "hello\x00 prompt\n[文件] .monkeyai/uploads/batch-1/private.pdf\t\"private.pdf\""}}, "in", 1)
 	appendEvent(t, s, "event/stream", map[string]any{"type": "tool_call", "tool_call_id": "t1", "data": map[string]any{"name": "Bash", "input": map[string]any{"command": "private shell command"}}}, "in", 2)
 	for _, kind := range []string{"tool_result", "agent_result"} {
 		appendEvent(t, s, "event/stream", map[string]any{"type": kind, "tool_call_id": "t1", "data": map[string]any{"content": "private tool output", "is_error": true}}, "in", 3)
@@ -363,7 +363,10 @@ func TestBackoffUsesRetryAfterAndConflictsAreHeld(t *testing.T) {
 	}
 	s.failed(sessionID, uploadTurns, &controlplane.Error{Status: 409, Code: "report_conflict"})
 	if s.states[sessionID].TurnHeld != "report_conflict" {
-		t.Fatal("conflicting report would be retried")
+		t.Fatal("conflicting report not marked as held")
+	}
+	if wait := time.Until(s.retry[uploadKey{sessionID, uploadTurns}]); wait < retryMaximum-time.Second || wait > retryMaximum+2*time.Second {
+		t.Fatalf("held report must retry at the maximum backoff, got %v", wait)
 	}
 }
 func TestUnresolvedSkillDoesNotExposeFreeText(t *testing.T) {

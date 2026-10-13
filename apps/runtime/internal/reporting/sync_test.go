@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖后台生成器、上传队列与 HTTP 替身。
- * [OUTPUT]: 验证元数据发送不等待报告构建，以及错误作用域的隔离。
+ * [OUTPUT]: 验证元数据发送不等待报告构建，以及错误作用域的隔离；被拒报告按最大退避重试并在重启后自愈。
  * [POS]: 覆盖标题、轮次和确认游标之间的传输边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -209,11 +209,69 @@ func TestTurnFailureDoesNotResetOrBlockMetadata(t *testing.T) {
 					t.Fatal(err)
 				}
 				reopened.syncSession(context.Background(), sessionID)
+				// 重启后内存里的退避消失，被拒的报告立即重试一次；仍被拒则保留标记并回到最大退避。
+				if tc.status != 0 {
+					wantPosts++
+				}
 				if len(received) != 1 || value((<-received).Title) != "重启后再次改名" || reopened.states[sessionID].TurnHeld != tc.code || posts.Load() != wantPosts {
-					t.Fatal("restart lost the scoped report hold")
+					t.Fatal("restart lost the scoped report hold or skipped its retry")
 				}
 			}
 		})
+	}
+}
+
+func TestRejectedReportsRetryAfterBackoffAndRestart(t *testing.T) {
+	received := make(chan Session, 8)
+	metadata := metadataServer(t, received)
+	var posts atomic.Int64
+	var accept atomic.Bool
+	s, info := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/turns") {
+			metadata(w, r)
+			return
+		}
+		posts.Add(1)
+		if !accept.Load() {
+			// 旧服务端严格解码，带新字段的报告整批被拒。
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"code":"invalid_request"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"acked_turn":1,"accepted":1,"duplicates":0,"snapshots_acked":[]}`)
+	})
+	start(t, s, info)
+	finished(t, s)
+	s.syncSession(context.Background(), sessionID)
+	<-received
+	key := uploadKey{sessionID, uploadTurns}
+	if st := s.states[sessionID]; st.TurnHeld != "invalid_request" || posts.Load() != 1 || time.Until(s.retry[key]) < retryMaximum-time.Second {
+		t.Fatalf("rejected report not held with the maximum backoff: %+v %v", st, s.retry[key])
+	}
+	s.syncSession(context.Background(), sessionID)
+	if posts.Load() != 1 {
+		t.Fatal("held report retried before its backoff elapsed")
+	}
+	s.retry[key] = time.Now().Add(-time.Second)
+	s.syncSession(context.Background(), sessionID)
+	if posts.Load() != 2 || s.states[sessionID].TurnHeld != "invalid_request" || time.Until(s.retry[key]) < retryMaximum-time.Second {
+		t.Fatal("held report was not retried after the backoff, or the hold was dropped")
+	}
+	// 服务端升级后，重启的 runtime 立即重试并补传，不需要人工清理本机状态。
+	accept.Store(true)
+	reopened, err := New(s.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Stop()
+	reopened.applyPolicy(true, "")
+	reopened.syncSession(context.Background(), sessionID)
+	st := reopened.states[sessionID]
+	if posts.Load() != 3 || st.TurnHeld != "" || st.AckedTurn != 1 || reopened.Status().Error != "" {
+		t.Fatalf("upgraded server did not heal the held session: %+v", st)
+	}
+	if _, err := os.Stat(s.reportPath(sessionID, 1)); !os.IsNotExist(err) {
+		t.Fatal("acknowledged report was not cleaned")
 	}
 }
 

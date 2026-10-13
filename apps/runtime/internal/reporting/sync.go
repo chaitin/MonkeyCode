@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面 OAuth 客户端、会话快照、已生成报告与封存时间。
- * [OUTPUT]: 提供设置轮询、设备登记、独立调度的元数据与轮次上传。
+ * [OUTPUT]: 提供设置轮询、设备登记、独立调度的元数据与轮次上传；被拒的轮次按最大退避重试。
  * [POS]: 后台传输层；不等待报告构建，按请求职责保留确认、错误和退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,7 +59,8 @@ func (s *Service) workDue(id string, now time.Time) (metadata, turns bool) {
 		}
 	}
 	metadata = st.AckedState < st.Session.StateSeq && !now.Before(s.retry[uploadKey{id, uploadMetadata}])
-	turns = st.AckedState > 0 && st.TurnHeld == "" && st.BuiltThrough > st.AckedTurn && !now.Before(s.retry[uploadKey{id, uploadTurns}])
+	// turn_held 只是诊断标记，不阻止调度：被拒的报告按最大退避重试，服务端放开或本机修复后自动补传。
+	turns = st.AckedState > 0 && st.BuiltThrough > st.AckedTurn && !now.Before(s.retry[uploadKey{id, uploadTurns}])
 	return metadata, turns
 }
 
@@ -522,6 +523,10 @@ func (s *Service) failed(id string, kind uploadKind, err error) {
 	} else if strings.HasPrefix(err.Error(), "reporting_") {
 		code = err.Error()
 		*held = code
+	}
+	// 被拒的轮次不是终态：固定按最大退避重试，重启后立即再试一次，不需要人工清理本机状态。
+	if kind == uploadTurns && st.TurnHeld != "" {
+		wait = retryMaximum + time.Duration(rand.IntN(1000))*time.Millisecond
 	}
 	s.errorCode = code
 	s.retry[key] = time.Now().Add(wait)

@@ -76,8 +76,9 @@ func readEvents(ctx context.Context, path string, offset int64, endOffset *int64
 func text(v any) string           { s, _ := v.(string); return s }
 func object(v any) map[string]any { m, _ := v.(map[string]any); return m }
 
-// inputText 只保留输入正文的前 maxInputTextChars 个码点，并标记是否截断。
+// inputText 去掉服务端拒绝的 NUL，只保留输入正文的前 maxInputTextChars 个码点，并标记是否截断。
 func inputText(value string) (string, bool) {
+	value = strings.ReplaceAll(value, "\x00", "")
 	if txt.CodePointLength(value) <= maxInputTextChars {
 		return value, false
 	}
