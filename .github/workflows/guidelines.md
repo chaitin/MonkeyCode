@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `ci-image.yml`：main 上手动或镜像文件变更时，在 Linux x64 self-hosted runner 构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
+- `ci-image.yml`：main 或 build/ 分支上手动或镜像文件变更时，在 Linux x64 self-hosted runner 构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，打包脚本与 Web 测试都覆盖 Linux 与 Windows，integration 用 govulncheck 和 cargo audit 扫已知漏洞，check 汇总全部结果并保留原门禁名称。
 - `desktop.yml`：四平台 tag 构建；拉完整历史与 tag，安装依赖前预检发行配置并过发行门禁，预检和打包复用同一环境映射，不恢复缓存，产物只上传 artifact。
 
