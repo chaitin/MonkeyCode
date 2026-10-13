@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node 参数解析与构建环境变量，无第三方依赖。
- * [OUTPUT]: 提供打包参数、环境规范化、更新地址与发行环境校验。
+ * [OUTPUT]: 提供显式未签名参数、凭据隔离、更新地址与默认严格的发行环境校验。
  * [POS]: 预检与打包共用的配置规则；可在安装依赖之前执行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,10 @@ export function buildEnvironment(environment = process.env) {
   return Object.fromEntries(Object.entries(packageEnvironment(environment)).filter(([key]) => !SIGNING_ENVIRONMENT.test(key)))
 }
 
+export function unsignedEnvironment(environment = process.env) {
+  return { ...buildEnvironment(environment), CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+}
+
 export function parsePackageArgs(args, host = process) {
   const { values } = parseArgs({ args, options: {
     linux: { type: 'boolean', short: 'l' },
@@ -31,6 +35,7 @@ export function parsePackageArgs(args, host = process) {
     x64: { type: 'boolean' },
     arm64: { type: 'boolean' },
     dir: { type: 'boolean' },
+    unsigned: { type: 'boolean' },
     'no-update': { type: 'boolean' },
     // Windows 产物形态覆盖：默认走 electron-builder.yml 的 nsis；Linux 上交叉打包可给 zip（不需要 wine）
     'win-target': { type: 'string' },
@@ -50,7 +55,7 @@ export function parsePackageArgs(args, host = process) {
     if (!list.length || list.some(value => !allowed.includes(value))) throw new Error(`--win-target 只支持 ${allowed.join('、')}（逗号分隔可多个）。`)
     winTarget = list.join(',')
   }
-  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help), ...(winTarget ? { winTarget } : {}) }
+  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help), ...(values.unsigned ? { unsigned: true } : {}), ...(winTarget ? { winTarget } : {}) }
 }
 
 // 没有更新源的安装包会带上 electron-builder.yml 里的占位地址，装上后永远收不到更新，
@@ -79,6 +84,7 @@ export function updateFeedUrl(base, { os, arch }) {
 export function validateReleaseEnvironment(environment, target) {
   if (target.dir || target.noUpdate) throw new Error('tag 发行不接受 --dir 或 --no-update；本地试装请使用 pnpm package。')
   const feed = resolveUpdateFeed(environment.MONKEYAI_UPDATE_BASE_URL, target)
+  if (target.unsigned) return feed
   if (target.os === 'mac' && !environment.CSC_LINK?.trim()) {
     throw new Error('macOS 发行需要配置 MAC_CSC_LINK；证书有密码时同时配置 MAC_CSC_KEY_PASSWORD。安装包必须使用正式 Developer ID 签名。')
   }

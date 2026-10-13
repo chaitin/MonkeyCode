@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖打包输入规则、产物与 ICNS 验证函数、临时文件系统。
- * [OUTPUT]: 验证打包命令、签名要求、Finder 图标及各平台资源完整性。
+ * [OUTPUT]: 验证默认严格签名、未签名禁用自动签名与凭据、图标和资源完整性。
  * [POS]: 打包脚本测试入口；使用隔离产物检查发行约束。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { finished } from 'node:stream/promises'
 import { delimiter, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +24,56 @@ import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
 import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
+
+test('未签名模式剥离全部凭据，禁用签名校验且保留安装包与更新源', async () => {
+  const source = { PATH: 'fixture-path', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', CSC_LINK: 'certificate', WIN_CSC_LINK: 'certificate', CSC_NAME: 'identity', APPLE_ID: 'partial', APPLE_API_KEY_P8: 'invalid', WIN_SIGN_TOKEN: 'partial' }
+  const original = { ...source }
+  for (const os of ['mac', 'win', 'linux']) {
+    const target = parsePackageArgs(['--' + os, '--x64', '--unsigned'], mac)
+    assert.equal(target.unsigned, true)
+    assert.equal(target.dir, false)
+    assert.equal(target.noUpdate, false)
+    const env = installerEnvironment(target, source)
+    assert.deepEqual(env, { PATH: source.PATH, MONKEYAI_UPDATE_BASE_URL: source.MONKEYAI_UPDATE_BASE_URL, CSC_IDENTITY_AUTO_DISCOVERY: 'false' })
+    assert.deepEqual(windowsSigningPlan(target, { release: true, env: source }), { sign: false })
+    verifyMacSigning('/missing', target, () => assert.fail('不得校验签名'))
+    assert.equal(verifyMacNotarization('/missing', target, source, () => assert.fail('不得校验公证')), false)
+    verifyWindowsSignatures('/missing', target, { sign: false }, { inspect: () => assert.fail('不得校验签名') })
+    const args = packageCommands('/project', target, resolveUpdateFeed(source.MONKEYAI_UPDATE_BASE_URL, target)).at(-1).args
+    assert.ok(args.includes('--config.forceCodeSigning=false'))
+    assert.ok(args.some(arg => arg.startsWith('--config.publish.url=')))
+  }
+  assert.deepEqual(source, original)
+})
+
+test('真实 electron-builder 解析未签名覆盖并阻止 macOS 与 Windows 签名入口', async t => {
+  const desktopRequire = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+  const builderRequire = createRequire(desktopRequire.resolve('electron-builder'))
+  const { configureBuildCommand, createYargs, normalizeOptions } = desktopRequire('electron-builder/out/builder.js')
+  const { MacPackager } = builderRequire('app-builder-lib/out/macPackager.js')
+  const { WinPackager } = builderRequire('app-builder-lib/out/winPackager.js')
+  t.mock.method(builderRequire('app-builder-lib/out/codeSign/macCodeSign.js'), 'isSignAllowed', () => true)
+  for (const os of ['mac', 'win']) {
+    const args = packageCommands('/project', { os, arch: 'x64', unsigned: true }).at(-1).args.slice(1)
+    const { config } = normalizeOptions(configureBuildCommand(createYargs()).parse(args))
+    // 使用真实 schema 校验及 CLI boolean 规范化，防止字符串 false 被当成真值。
+    await builderRequire('app-builder-lib/out/util/config/config.js').validateConfiguration(config, { isEnabled: false })
+    assert.equal(config.forceCodeSigning, false)
+    if (os === 'mac') {
+      assert.equal(config.mac.identity, null)
+      assert.equal(config.mac.notarize, false)
+      assert.equal(config.dmg.sign, false)
+      let skipped = false
+      assert.equal(await MacPackager.prototype.sign.call({ helper: { handleNullIdentity: () => { skipped = true; return false } } }, '/missing', config.mac, 1), false)
+      assert.equal(skipped, true)
+    } else {
+      assert.equal(config.win.signExecutable, false)
+      const context = { platformSpecificBuildOptions: config.win, shouldSignFile: WinPackager.prototype.shouldSignFile }
+      assert.equal(WinPackager.prototype.createTransformerForExtraFiles.call(context, {}), null)
+      for (const file of ['MonkeyAI.exe', 'resources/bin/ohmyagent.exe', 'installer.exe', 'uninstaller.exe', 'elevate.exe']) assert.equal(await WinPackager.prototype.signIf.call(context, file), false)
+    }
+  }
+})
 
 test('missing CI certificate secrets stay absent while configured signing inputs and empty passwords are preserved', () => {
   const input = { CSC_LINK: '  ', WIN_CSC_LINK: '', CSC_INSTALLER_LINK: '', CSC_KEY_PASSWORD: '', CSC_IDENTITY_AUTO_DISCOVERY: 'false', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.com/desktop' }
@@ -214,8 +265,12 @@ test('the packaged frontend is located next to the app on every platform and mat
   assert.equal(webPayloadDir('/out', { os: 'win', arch: 'arm64' }), join('/out', 'win-arm64-unpacked/resources/web'))
   assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'x64' }), join('/out', 'linux-unpacked/resources/web'))
   assert.equal(webPayloadDir('/out', { os: 'linux', arch: 'arm64' }), join('/out', 'linux-arm64-unpacked/resources/web'))
+  const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
   const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
-  assert.match(yml, /- from: \.\.\/web\/dist\n {4}to: web\n/, 'extraResources 改了目标目录，webPayloadDir 要同步')
+  for (const newline of ['\n', '\r\n']) {
+    const config = load(yml.replace(/\r?\n/g, newline))
+    assert.ok(config.extraResources.some(resource => resource.from === '../web/dist' && resource.to === 'web'), 'extraResources 改了目标目录，webPayloadDir 要同步')
+  }
 })
 
 test('a frontend left incomplete by a concurrent build fails packaging instead of shipping a white screen', t => {
@@ -365,13 +420,13 @@ test('cross-compilation preflight names the missing rustup target, linker and ca
 
 test('Homebrew keg-only LLVM tool directories are discovered newest-first and prepended to PATH once', () => {
   const tree = { '/opt/homebrew/opt': ['llvm', 'lld@22', 'llvm@22', 'z3', 'lld', 'llvm@19'], '/usr/local/opt': ['llvm@23'] }
-  const bins = new Set(['/opt/homebrew/opt/llvm/bin', '/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/usr/local/opt/llvm@23/bin'])
+  const bins = new Set(['/opt/homebrew/opt/llvm/bin', '/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/usr/local/opt/llvm@23/bin'].map(path => join(path)))
   const options = { list: root => { if (!tree[root]) throw new Error('ENOENT'); return tree[root] }, exists: path => bins.has(path) }
-  assert.deepEqual(toolDirectories(options), ['/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm@23/bin'])
+  assert.deepEqual(toolDirectories(options), ['/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/opt/homebrew/opt/llvm/bin', '/usr/local/opt/llvm@23/bin'].map(path => join(path)))
   assert.deepEqual(toolDirectories({ ...options, roots: ['/nowhere'] }), [])
-  const env = toolEnvironment({ PATH: ['/usr/bin', '/opt/homebrew/opt/llvm/bin'].join(delimiter), HOME: '/Users/x' }, toolDirectories(options))
+  const env = toolEnvironment({ PATH: ['/usr/bin', '/opt/homebrew/opt/llvm/bin'].map(path => join(path)).join(delimiter), HOME: '/Users/x' }, toolDirectories(options))
   assert.equal(env.HOME, '/Users/x')
-  assert.deepEqual(env.PATH.split(delimiter), ['/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/usr/local/opt/llvm@23/bin', '/usr/bin', '/opt/homebrew/opt/llvm/bin'], '已在 PATH 里的目录不重复，新目录排在最前面')
+  assert.deepEqual(env.PATH.split(delimiter), ['/opt/homebrew/opt/lld@22/bin', '/opt/homebrew/opt/llvm@22/bin', '/opt/homebrew/opt/llvm@19/bin', '/usr/local/opt/llvm@23/bin', '/usr/bin', '/opt/homebrew/opt/llvm/bin'].map(path => join(path)), '已在 PATH 里的目录不重复，新目录排在最前面')
   assert.deepEqual(toolEnvironment({ PATH: '/usr/bin' }, []), { PATH: '/usr/bin' })
 })
 
@@ -409,7 +464,7 @@ function binary(os, arch) {
 
 function temporary(t) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-package-test-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }))
   return root
 }
 
@@ -525,26 +580,28 @@ test('failed Docker builds do not leave a valid cache or replace the installed p
 })
 
 test('electron-builder keeps only the target platform prebuilds of node-pty and the yml matches the script', () => {
+  const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
   const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
   assert.deepEqual(prebuildFilePatterns('mac'), ['!node_modules/node-pty/prebuilds/{win32,linux}-*/**/*', '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**/*'])
   assert.deepEqual(prebuildFilePatterns('win'), ['!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*', '!node_modules/node-pty/prebuilds/win32-!(${arch})/**/*'])
   assert.deepEqual(prebuildFilePatterns('linux'), ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**/*', '!node_modules/node-pty/prebuilds/linux-!(${arch})/**/*'])
-  for (const os of ['mac', 'win', 'linux']) {
+  for (const newline of ['\n', '\r\n']) for (const os of ['mac', 'win', 'linux']) {
     // 每个平台段落里都要有这两条排除；electron-builder 对 node_modules 只认排除项，所以不能写成先排除再包含
-    const section = yml.slice(yml.indexOf(`\n${os}:\n`))
-    for (const pattern of prebuildFilePatterns(os)) assert.ok(section.includes(`- '${pattern}'`), `${os} 的 files 缺少 ${pattern}`)
+    const config = load(yml.replace(/\r?\n/g, newline))
+    for (const pattern of prebuildFilePatterns(os)) assert.ok(config[os].files.includes(pattern), `${os} 的 files 缺少 ${pattern}`)
   }
   assert.throws(() => prebuildFilePatterns('bsd'), /未知平台/)
 })
 
 test('electron-builder keeps only the target platform sharp / vectorizer binaries and the yml matches the script', () => {
+  const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
   const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
   assert.deepEqual(nativeModulePatterns('mac'), ['!node_modules/@img/sharp-!(darwin-${arch}|libvips-darwin-${arch})/**/*', '!node_modules/@neplex/vectorizer-!(darwin-${arch})/**/*'])
   assert.deepEqual(nativeModulePatterns('win'), ['!node_modules/@img/sharp-!(win32-${arch})/**/*', '!node_modules/@neplex/vectorizer-!(win32-${arch}-msvc)/**/*'])
   assert.deepEqual(nativeModulePatterns('linux'), ['!node_modules/@img/sharp-!(linux-${arch}|libvips-linux-${arch})/**/*', '!node_modules/@neplex/vectorizer-!(linux-${arch}-gnu)/**/*'])
-  for (const os of ['mac', 'win', 'linux']) {
-    const section = yml.slice(yml.indexOf(`\n${os}:\n`))
-    for (const pattern of nativeModulePatterns(os)) assert.ok(section.includes(`- '${pattern}'`), `${os} 的 files 缺少 ${pattern}`)
+  for (const newline of ['\n', '\r\n']) for (const os of ['mac', 'win', 'linux']) {
+    const config = load(yml.replace(/\r?\n/g, newline))
+    for (const pattern of nativeModulePatterns(os)) assert.ok(config[os].files.includes(pattern), `${os} 的 files 缺少 ${pattern}`)
   }
   assert.throws(() => nativeModulePatterns('bsd'), /未知平台/)
 })
@@ -660,7 +717,9 @@ test('the packaged Resources are checked against the manifest and the build info
   writeBuildInfo(root, info)
   writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
   const { createPackageWithOptions } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('@electron/asar')
-  await createPackageWithOptions(join(root, 'apps/desktop'), join(resources, 'app.asar'), {})
+  const stream = await createPackageWithOptions(join(root, 'apps/desktop'), join(resources, 'app.asar'), {})
+  await finished(stream)
+  assert.equal(stream.closed, true)
   verifyResources(root, target, output)
   verifyBuildInfo(root, target, info, output)
   assert.throws(() => verifyBuildInfo(root, target, { ...info, commit: 'd'.repeat(40) }, output), /构建信息与本次构建不符/)

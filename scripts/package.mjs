@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 package-config、产物清单、发行门禁、固定工具链、各平台构建器与资源、图标、签名校验器。
- * [OUTPUT]: 提供打包命令、磁盘空间预检、Windows 签名计划、构建输入清理与产物验证（含签名核对）；发行模式先过门禁，校验通过后整理更新目录。
+ * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
  * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用，清单、门禁与工具链规则本地和 CI 一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,7 @@ import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './pack
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
-import { buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
+import { buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
@@ -33,6 +33,9 @@ const { load: loadYaml } = require('js-yaml')
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 export function packageCommands(project, target, feedUrl, notesFile) {
+  const signingArgs = target.unsigned
+    ? ['--config.forceCodeSigning=false', ...(target.os === 'mac' ? ['--config.mac.identity=null', '--config.mac.notarize=false', '--config.dmg.sign=false'] : []), ...(target.os === 'win' ? ['--config.win.signExecutable=false'] : [])]
+    : target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []
   return [
     { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-go.mjs'), '--os', target.os, '--arch', target.arch] },
@@ -42,7 +45,7 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
     { label: '检查 desktop 类型', cwd: join(project, 'apps/desktop'), args: ['--run', 'typecheck'] },
     { label: '构建 desktop', cwd: join(project, 'apps/desktop'), args: ['--run', 'build'] },
-    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...(target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []), ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
+    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
   ]
 }
 
@@ -68,6 +71,7 @@ export function verifyDiskSpace(project, minimum = MINIMUM_FREE_BYTES, free = fr
  * 把 macOS 的证书文件当成 Windows 证书去导入；Windows 只经签名平台签名，证书文件不再是一条路。
  */
 export function installerEnvironment(target, environment = process.env) {
+  if (target.unsigned) return unsignedEnvironment(environment)
   const env = packageEnvironment(environment)
   return target.os === 'win' ? { ...env, WIN_CSC_LINK: '' } : env
 }
@@ -83,7 +87,7 @@ export function windowsPublisherName(project) {
 
 /** Windows 包签不签、怎么签，在编译任何东西之前定下来：发行包必须签且必须有 publisherName，等编完十分钟再失败太浪费 */
 export function windowsSigningPlan(target, { release, env = process.env, publisherName }) {
-  if (target.os !== 'win') return { sign: false }
+  if (target.os !== 'win' || target.unsigned) return { sign: false }
   const platform = signingPlatform(env)
   if (release && !platform) throw new Error('Windows 发行包必须签名：配置 WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN（公司签名平台）。只是本地试装请用 --no-update 或 --dir。')
   if (release && !publisherName) throw new Error('apps/desktop/electron-builder.yml 的 win.signtoolOptions.publisherName 还没填。它写进 app-update.yml，装上的应用据此核对每次更新包的签名者，必须等于证书主题的 CN；用 node scripts/win-sign.mjs inspect <平台签过的 exe> 读出来填。')
@@ -147,7 +151,7 @@ export function cleanBuildInputs(project, target) {
 const MAC_RELEASE_REQUIREMENT = 'identifier "com.chaitin.monkeyai" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "8Z56KX83T3"'
 
 export function verifyMacSigning(project, target, run = execFileSync) {
-  if (target.os !== 'mac' || target.dir) return
+  if (target.os !== 'mac' || target.dir || target.unsigned) return
   const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
   const app = electronBinary(join(project, 'apps/desktop/dist'), target, productName)
   try {
@@ -160,7 +164,7 @@ export function verifyMacSigning(project, target, run = execFileSync) {
 
 /** 配置了公证凭据的发行包必须真的带着公证票据并通过 Gatekeeper 评估；只签名不公证的包装上会被拦下 */
 export function verifyMacNotarization(project, target, env = process.env, run = (command, args) => spawnSync(command, args, { encoding: 'utf8' })) {
-  if (target.os !== 'mac' || target.dir) return false
+  if (target.os !== 'mac' || target.dir || target.unsigned) return false
   if (!env.APPLE_API_KEY?.trim() && !env.APPLE_ID?.trim()) {
     console.log('[package] 未配置公证凭据：安装包只签名未公证，Gatekeeper 会拦下它，不能对外分发')
     return false
@@ -347,6 +351,7 @@ export function writePackageChecksums(project, target) {
 async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
+    console.log('--unsigned：显式禁用签名与公证及其校验；仍执行发行版本、来源、更新地址和产物门禁。')
     console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir] [--no-update] [--win-target nsis|zip,…]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n--win-target 覆盖 Windows 产物形态（默认按 electron-builder.yml 的 nsis）；Linux 上交叉打包可给 zip。\n更新根目录用 MONKEYAI_UPDATE_BASE_URL 指定；--no-update 才允许打出带占位更新地址的包。\n配置了更新根目录就是发行包：工作区必须干净，HEAD 必须打着与版本一致的 tag 且在 origin/main 上。\n产物位于 apps/desktop/dist；只打包，不发布。')
     return
   }

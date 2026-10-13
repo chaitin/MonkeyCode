@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖构建信息模块、临时 asar 产物与注入的 git 替身。
- * [OUTPUT]: 验证构建信息的字段、写入位置、从 app.asar 读回以及与本次构建的比对。
+ * [OUTPUT]: 验证构建信息的字段、写入位置、ASAR 完成写入后的读回以及与本次构建的比对。
  * [POS]: 产物溯源回归；拷错产物或版本不符在这里失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
+import { finished } from 'node:stream/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BUILD_INFO_FILE, buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
@@ -54,7 +55,7 @@ test('build info records the commit, tag, builder, target and pinned toolchains'
 
 test('build info is written under out/ for the asar, read back from app.asar, and compared with the current build', async t => {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-build-info-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }))
   const target = { os: 'linux', arch: 'x64' }
   const info = collectBuildInfo({ project, target, version: '26.910.4', release: false, env: {}, git: fakeGit() })
   const file = writeBuildInfo(root, info)
@@ -68,7 +69,10 @@ test('build info is written under out/ for the asar, read back from app.asar, an
   writeFileSync(join(source, 'out/main/index.js'), '')
   const resources = join(root, 'Resources')
   mkdirSync(resources)
-  await createPackageWithOptions(source, join(resources, 'app.asar'), {})
+  // asar 3 返回已调用 end() 的流，但此时文件句柄尚未关闭。
+  const output = await createPackageWithOptions(source, join(resources, 'app.asar'), {})
+  await finished(output)
+  assert.equal(output.closed, true)
   const packaged = readPackagedBuildInfo(resources)
   assert.deepEqual(packaged, info)
   assert.deepEqual(buildInfoProblems(packaged, info), [])

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实打包配置、electron-builder 过滤器与临时 ASAR 产物。
+ * [INPUT]: 依赖真实打包配置、electron-builder 过滤器与完成写入的临时 ASAR 产物。
  * [OUTPUT]: 验证三平台发布白名单、原生依赖筛选和多余文件拦截。
  * [POS]: 包体污染回归；模拟本机开发缓存，防止干净 CI 掩盖文件范围错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
+import { finished } from 'node:stream/promises'
 import { dirname, join } from 'node:path'
 import { appContentsProblems } from './package-contents.mjs'
 import { verifyAppContents, webPayloadDir } from './package.mjs'
@@ -23,7 +24,7 @@ const targets = ['mac', 'win', 'linux'].flatMap(os => ['arm64', 'x64'].map(arch 
 
 function temporary(t) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-package-contents-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }))
   return root
 }
 
@@ -36,7 +37,10 @@ function write(root, name, value = 'fixture') {
 
 async function archive(source, resources) {
   mkdirSync(resources, { recursive: true })
-  await createPackageWithOptions(source, join(resources, 'app.asar'), { unpack: '**/*.node' })
+  // 等待 close，避免 Windows 清理时仍有 ASAR 写入句柄。
+  const output = await createPackageWithOptions(source, join(resources, 'app.asar'), { unpack: '**/*.node' })
+  await finished(output)
+  assert.equal(output.closed, true)
 }
 
 test('normalized platform filters reject local build debris while retaining the app and target native modules', t => {

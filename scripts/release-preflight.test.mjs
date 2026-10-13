@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖发行预检、临时版本目录、临时 git 仓库和真实 workflow 配置。
- * [OUTPUT]: 验证四平台前置条件、发行门禁、安装依赖前运行、Secret 映射与工作流的固定工具链和缓存设置。
+ * [OUTPUT]: 验证默认严格与未签名门禁、凭据短路、模式透传及工作流的工具链和缓存设置。
  * [POS]: tag 发行的契约回归；配置错误必须早于构建失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -153,9 +153,70 @@ test('the release workflow fetches history and tags for the gate, pins toolchain
   assert.ok(!signatures.run.includes('skipping'), 'Windows 发行包必须签名，核验不再有"没配证书就跳过"的分支')
   // Windows 签名走公司签名平台：令牌只进打包步骤的环境；证书文件那条路不再配置
   const build = steps.find(step => step.run?.includes('scripts/package-ci.mjs'))
-  assert.equal(build.env.WIN_SIGN_SERVER, "${{ matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}")
-  assert.equal(build.env.WIN_SIGN_TOKEN, "${{ matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}")
+  assert.equal(build.env.WIN_SIGN_SERVER, "${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}")
+  assert.equal(build.env.WIN_SIGN_TOKEN, "${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}")
   assert.ok(!readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8').includes('WIN_CSC'), 'Windows 不再用证书文件签名')
+})
+
+test('未签名预检仅豁免签名公证，保留版本、来源与更新地址门禁', async t => {
+  const root = fixture(t)
+  const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, APPLE_API_KEY_P8: 'invalid', WIN_SIGN_SERVER: 'invalid' }
+  for (const os of ['mac', 'win', 'linux']) {
+    const args = ['--' + os, '--x64', '--unsigned']
+    assert.deepEqual(await verifyReleasePreflight(root, 'v' + version, args, environment, { git: cleanGit }), { version, os, arch: 'x64' })
+    await assert.rejects(verifyReleasePreflight(root, 'v26.910.5', args, environment, { git: cleanGit }), /版本.*不一致/)
+    await assert.rejects(verifyReleasePreflight(root, 'v' + version, args, { ...environment, MONKEYAI_UPDATE_BASE_URL: '' }, { git: cleanGit }), /MONKEYAI_UPDATE_BASE_URL/)
+    for (const mode of ['--dir', '--no-update']) await assert.rejects(verifyReleasePreflight(root, 'v' + version, [...args, mode], environment, { git: cleanGit }), /tag 发行不接受/)
+    await assert.rejects(verifyReleasePreflight(root, 'v' + version, args, { ...environment, MONKEYAI_OHMYAGENT_SRC: '/tmp/engine' }, { git: cleanGit }), /MONKEYAI_OHMYAGENT_SRC/)
+    const dirty = (project, command) => command[0] === 'status' ? ' M tracked' : cleanGit(project, command)
+    await assert.rejects(verifyReleasePreflight(root, 'v' + version, args, environment, { git: dirty }), /未提交/)
+    const higher = (project, command) => command[0] === 'tag' && command[1] === '--list' ? 'v26.911.1' : cleanGit(project, command)
+    await assert.rejects(verifyReleasePreflight(root, 'v' + version, args, environment, { git: higher }), /更高的版本/)
+    const outsideMain = (project, command) => {
+      if (command[0] === 'merge-base') throw new Error('outside main')
+      return cleanGit(project, command)
+    }
+    await assert.rejects(verifyReleasePreflight(root, 'v' + version, args, environment, { git: outsideMain }), /origin\/main/)
+  }
+})
+
+test('仅 macOS 未签名，双架构使用 ARM64 runner，Windows 与 Linux 保持默认模式', () => {
+  const workflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
+  const job = workflow.jobs.build
+  assert.equal(job.strategy.matrix.include.length, 4)
+  for (const target of job.strategy.matrix.include) {
+    assert.equal(target.unsigned, target.platform === 'mac')
+    if (target.platform === 'mac') assert.deepEqual(target.os, ['self-hosted', 'macOS', 'ARM64'])
+  }
+  const steps = job.steps
+  const preflight = steps.find(step => step.run?.includes('scripts/release-preflight.mjs'))
+  const build = steps.find(step => step.run?.includes('scripts/package-ci.mjs'))
+  const rust = steps.find(step => step.name === 'Install the pinned Rust toolchain')
+  assert.ok(rust.run.includes('rustup target add x86_64-apple-darwin --toolchain "$channel"'))
+  const electron = steps.find(step => step.name === 'Prepare x64 Electron smoke runtime')
+  const node = steps.find(step => step.name === 'Use x64 Node for mac-x64 smoke')
+  assert.equal(electron.if, "matrix.artifact == 'mac-x64'")
+  assert.equal(node.if, electron.if)
+  assert.equal(node.with.architecture, 'x64')
+  assert.ok(electron.run.includes("arch: 'x64'"))
+  assert.ok(electron.run.includes('ELECTRON_OVERRIDE_DIST_PATH='))
+  assert.ok(electron.run.includes('ELECTRON_RUN_AS_NODE'))
+  assert.ok(steps.indexOf(build) < steps.indexOf(electron))
+  assert.ok(steps.indexOf(electron) < steps.indexOf(node))
+  for (const name of ['Verify Electron resource runtime', 'Verify blank-window recovery']) {
+    const smoke = steps.find(step => step.name === name)
+    assert.ok(steps.indexOf(node) < steps.indexOf(smoke))
+    assert.equal(smoke.if, undefined, '保留所有平台的 smoke 验证')
+  }
+  for (const step of [preflight, build]) assert.ok(step.run.includes("${{ matrix.unsigned && '--unsigned' || '' }}"))
+  const credentials = Object.entries(build.env).filter(([key]) => /^(CSC_|WIN_SIGN_|APPLE_)/.test(key))
+  assert.equal(credentials.length, 13)
+  for (const [key, expression] of credentials) {
+    assert.match(expression, /^\$\{\{ \(?!matrix\.unsigned &&/, key)
+    assert.ok(expression.indexOf('!matrix.unsigned') < expression.search(/secrets\.|vars\./), key)
+  }
+  assert.equal(steps.find(step => step.name === 'Verify Windows code signatures').if, "${{ !matrix.unsigned && matrix.platform == 'win' }}")
+  assert.equal(steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with.name, "monkeyai-${{ matrix.artifact }}${{ matrix.unsigned && '-unsigned' || '' }}")
 })
 
 test('daily CI runs the packaging tests on Windows too, uses the pinned Go, and scans dependencies for known vulnerabilities', () => {
