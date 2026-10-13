@@ -49,13 +49,13 @@
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：在每台宿主上覆盖 macOS、Linux、Windows 监督分支；模拟 stdin EOF 退出，每例限时并清理子进程替身。
+- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；每例限时并清理子进程替身。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射与语言解析。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
-- `updater.test.mjs`：验证更新状态、提醒、偏好持久化与可信 IPC；覆盖地址保持单段 Range。
+- `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range。
 - `web-payload-smoke.mjs`：真 Electron 回归：前端产物损坏时窗口一片白，控制台只有一条 404，渲染进程不会发出任何 IPC。
 - `web-security.test.mjs`：运行时的本机 HTTP 面按这个值核对页面的 Origin；Chromium 实际发出的值由 smoke:resources 在真实 Electron 里核对。
 - `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），已带签名的文件和没配平台时跳过。

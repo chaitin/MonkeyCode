@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖更新控制器、宿主装配源码与隔离的 Electron、IPC 和偏好存储替身。
- * [OUTPUT]: 验证更新状态、提醒策略、可信入口与更新源覆盖配置。
+ * [OUTPUT]: 验证更新状态、提醒策略、可信入口、安装调度与更新源覆盖配置。
  * [POS]: 桌面更新单元回归；真实 HTTP 与文件校验由 updater-http-smoke.mjs 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,15 +15,15 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 function fixture(t, options = {}, elevation = false) {
   const updater = new EventEmitter()
-  const states = []
-  let checks = 0, installs = 0, downloads = 0
+  const states = [], installCalls = []
+  let checks = 0, downloads = 0
   const release = { version: '26.909.1', releaseNotes: '### 新增\n\n- 应用内更新日志' }
   updater.checkForUpdates = async () => { checks++; updater.emit('update-available', release); return { updateInfo: release } }
   updater.downloadUpdate = async () => { downloads++; updater.emit('update-downloaded', { ...release }); return [] }
-  updater.quitAndInstall = () => { installs++ }
+  updater.quitAndInstall = (...args) => { installCalls.push(args) }
   const controller = createUpdateController(updater, status => states.push(status), elevation, options)
   t.after(() => controller.dispose())
-  return { updater, controller, states, release, checks: () => checks, installs: () => installs, downloads: () => downloads }
+  return { updater, controller, states, release, installCalls, checks: () => checks, installs: () => installCalls.length, downloads: () => downloads }
 }
 
 test('checking does not download; explicit downloads coalesce, stream progress, and install only once ready', async t => {
@@ -61,10 +61,39 @@ test('checking does not download; explicit downloads coalesce, stream progress, 
   f.controller.install()
   f.controller.install()
   await tick()
-  assert.equal(f.installs(), 1)
+  assert.deepEqual(f.installCalls, [[true, true]], '安装只触发一次，并要求静默安装后重新打开应用')
   assert.equal(f.updater.autoInstallOnAppQuit, true)
   assert.equal(f.updater.allowDowngrade, false)
   assert.ok(f.states.every((state, index) => index === 0 || state.revision > f.states[index - 1].revision))
+})
+
+test('installation waits for the host; repeated clicks schedule once and disposal cancels pending installation', async t => {
+  for (const dispose of [false, true]) {
+    const pending = []
+    const f = fixture(t, { scheduleInstall: install => pending.push(install) })
+    await f.controller.check()
+    await f.controller.download(f.release.version)
+    f.controller.install()
+    f.controller.install()
+    await tick()
+    assert.equal(pending.length, 1)
+    assert.equal(f.installs(), 0, '宿主尚未完成退出收尾，不能启动安装器')
+    assert.equal(f.controller.getStatus().state, 'installing')
+    if (dispose) f.controller.dispose()
+    pending[0]()
+    assert.deepEqual(f.installCalls, dispose ? [] : [[true, true]])
+  }
+})
+
+test('a failure to schedule installation becomes an update error without starting the installer', async t => {
+  const f = fixture(t, { scheduleInstall: () => { throw new Error('quit failed') } })
+  await f.controller.check()
+  await f.controller.download(f.release.version)
+  f.controller.install()
+  await tick()
+  assert.equal(f.installs(), 0)
+  assert.equal(f.controller.getStatus().state, 'error')
+  assert.equal(f.controller.getStatus().message, 'quit failed')
 })
 
 test('skip persists across restarts, prevents automatic download, and only affects one version', async t => {

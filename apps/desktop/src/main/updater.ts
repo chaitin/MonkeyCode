@@ -2,6 +2,7 @@
  * [INPUT]: 依赖 Electron 与 electron-updater；复用更新控制器、可信 IPC 和宿主偏好存取。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
+ * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, readFileSync } from 'node:fs'
@@ -81,6 +82,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   let reminder: ReturnType<typeof setTimeout> | undefined
   let reminderAt: number | undefined
   let notified = 0
+  let pendingInstall: (() => void) | undefined
   const controller = createUpdateController(autoUpdater, status => {
     broadcast(status)
     const deadline = status.remindAt && status.remindAt > Date.now() ? status.remindAt : undefined
@@ -111,7 +113,15 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
         notification.show()
       } catch {}
     }
-  }, requiresElevation, { preferences, savePreferences: updates => { writePrefsPatch({ updates }) } })
+  }, requiresElevation, {
+    preferences,
+    savePreferences: updates => { writePrefsPatch({ updates }) },
+    // NSIS 会终止仍占用安装目录的进程；先走 before-quit，等待 runtime 收尾。
+    scheduleInstall: process.platform === 'win32' ? install => {
+      pendingInstall = install
+      app.quit()
+    } : undefined,
+  })
   handle('update:status', none, () => controller.getStatus())
   handle('update:check', none, () => controller.check('manual'))
   handle('update:history', none, () => controller.getReleaseHistory())
@@ -123,7 +133,15 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   void controller.check()
   const timer = setInterval(() => void controller.check(), CHECK_INTERVAL_MS)
   timer.unref()
-  app.once('will-quit', () => { clearInterval(timer); clearTimeout(reminder); controller.dispose() })
+  app.once('will-quit', () => {
+    // 在 dispose 前同步启动；SDK 会标记安装已触发，后续 quit 不会重复安装。
+    const install = pendingInstall
+    pendingInstall = undefined
+    install?.()
+    clearInterval(timer)
+    clearTimeout(reminder)
+    controller.dispose()
+  })
   // 托盘和兜底对话框的调用都可能来得不是时候（版本对不上、还没下载完），控制器会拒绝，这里咽掉即可
   return {
     active: true,

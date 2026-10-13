@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号索引、设备偏好与子进程监督。
  * [OUTPUT]: 提供运行时启动、停止和退出准备。
- * [POS]: Electron 到 Go runtime 的宿主生命周期。
+ * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -53,6 +53,8 @@ let status: RuntimeStatus = 'stopped'
 let activeProfile: string | null = null
 let activeServerUrl: string | null = null
 let transition: Promise<void> = Promise.resolve()
+let stopping: Promise<void> | null = null
+let quitting = false
 let restart: RestartState = initialRestartState()
 let backoff: { cancel: () => void } | null = null
 /** 就绪的运行时报来的本机 HTTP 面 */
@@ -158,7 +160,7 @@ async function start(account: Account): Promise<void> {
     idle()
     throw error
   }
-  if (currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
+  if (quitting || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
   // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
   const token = randomBytes(32).toString('base64url')
@@ -248,6 +250,8 @@ function waitBackoff(ms: number): Promise<boolean> {
 }
 
 function stop(): Promise<void> {
+  // child 在收尾开始时就置空；重复停止必须等同一进程真正结束。
+  if (stopping) return stopping
   capabilities?.disconnect()
   if (endpoint) onEndpoint(null)
   closeBrowserRuntime()
@@ -263,7 +267,7 @@ function stop(): Promise<void> {
   settleReadyWaiters(new Error(ErrorCode.runtimeStopped))
   if (!proc) return Promise.resolve()
   if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
-  return new Promise((resolve) => {
+  stopping = new Promise<void>((resolve) => {
     const timers: NodeJS.Timeout[] = []
     const done = () => {
       for (const timer of timers) clearTimeout(timer)
@@ -279,17 +283,20 @@ function stop(): Promise<void> {
     // 运行时把 stdin 关闭当作宿主离开，先让引擎优雅退出；SIGTERM 同义，Windows 上没有信号（kill 即强杀），只关 stdin
     proc.stdin?.end()
     if (process.platform !== 'win32') proc.kill('SIGTERM')
-  })
+  }).finally(() => { stopping = null })
+  return stopping
 }
 
 /** 让运行时跟随当前账号：有账号就按它的 profile 跑，没有就停；意外退出后按退避拉起，熔断中不拉起 */
 export function syncRuntimeToAccount(): Promise<void> {
+  if (quitting) return Promise.resolve()
   transition = transition.catch(() => {}).then(async () => {
+    if (quitting) return
     const account = currentAccount()
     const wanted = account ? profileDir(account.id) : null
     if (wanted === activeProfile && account?.server.url === activeServerUrl && child) return
     await stop()
-    if (!currentAccount()) return
+    if (quitting || !currentAccount()) return
     const delay = restartDelayMs(restart, Date.now())
     if (delay === null) return
     if (delay > 0) {
@@ -297,7 +304,7 @@ export function syncRuntimeToAccount(): Promise<void> {
       if (!(await waitBackoff(delay))) return
     }
     const latest = currentAccount()
-    if (latest) await start(latest)
+    if (!quitting && latest) await start(latest)
   })
   return transition
 }
@@ -428,14 +435,16 @@ export function setupRuntime(options: { webOrigin: string }): void {
   // 页面要运行时的本机 HTTP 面：token 只交给我们自己窗口的主 frame（handle 已校验来源）
   handle('runtime:endpoint', none, event => readyRuntime(event.sender))
   // 退出前等运行时退干净：它是普通子进程，不像 utilityProcess 那样随主进程一起没；stop 最多等 13 秒
-  let quitting = false
+  let waitingForQuit = false
   app.on('before-quit', event => {
-    if (quitting || !child) {
+    quitting = true
+    if (!child && !stopping) {
       void stop()
       return
     }
-    quitting = true
     event.preventDefault()
+    if (waitingForQuit) return
+    waitingForQuit = true
     void stop().finally(() => app.quit())
   })
 }

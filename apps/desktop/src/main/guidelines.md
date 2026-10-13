@@ -36,14 +36,14 @@
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：两个 Go 二进制的位置：打包后在 Resources/bin/；开发时是 scripts/engine.mjs 与 scripts/runtime-go.mjs。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
-- `runtime.ts`：Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备。
+- `runtime.ts`：Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备；重复停止共用收尾，退出期间禁止重新启动。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：发送方校验由 ipc.handle 统一做；目标格式不对只是不弹，不算错误。
 - `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
 - `tray-menu.ts`：生成中英文托盘动作；更新入口按更新状态显示，安全存储入口由 Linux 宿主提供。
-- `update-controller.ts`：实现 update-controller 的模块边界；入口 REMIND_LATER_MS、UpdateCheckMode、UpdatePreferences、readUpdatePreferences。
-- `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；覆盖更新地址时保持单段 Range，与安装包配置一致。
+- `update-controller.ts`：协调更新状态、提醒与偏好持久化；下载就绪后交给宿主调度安装，Windows 静默安装并重新打开应用。
+- `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；覆盖更新地址时保持单段 Range；Windows 主动更新在 will-quit 阶段启动安装器。
 - `web-payload.ts`：前端产物缺失时的原生兜底对话框文案。渲染进程起不来，设置页和更新弹窗都不存在。
 - `web-security.ts`：实现 web-security 的模块边界；入口 WEB_SCHEME、WEB_HOST、WEB_URL、webOrigin。
 - `workspace-host.ts`：实现 workspace-host 的模块边界；入口 sessionWorkspace、setupWorkspaceHost。

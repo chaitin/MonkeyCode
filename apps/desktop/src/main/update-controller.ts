@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取。
+ * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度。
  * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数。
- * [POS]: 桌面更新状态与提醒策略；偏好由宿主持久化，runtime 不参与更新决策。
+ * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，Windows 静默安装并重启。
+ * 偏好由宿主持久化，runtime 不参与更新决策。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { AppUpdater, UpdaterEvents } from 'electron-updater'
@@ -75,7 +76,7 @@ export function createUpdateController(
   updater: AppUpdater,
   notify: (status: UpdateStatus) => void,
   requiresElevation = false,
-  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number } = {},
+  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number; scheduleInstall?: (install: () => void) => void } = {},
 ) {
   const base = { installOnQuit: !requiresElevation, requiresElevation }
   const now = options.now ?? Date.now
@@ -228,7 +229,15 @@ export function createUpdateController(
       publish({ state: 'installing' })
       setImmediate(() => {
         if (disposed || status.state !== 'installing') return
-        try { updater.quitAndInstall(false, true) } catch (error) { fail(error) }
+        const install = () => {
+          if (disposed || status.state !== 'installing') return
+          // Windows 更新跳过 NSIS 安装向导；静默安装完成后重新打开应用。
+          try { updater.quitAndInstall(true, true) } catch (error) { fail(error) }
+        }
+        try {
+          if (options.scheduleInstall) options.scheduleInstall(install)
+          else install()
+        } catch (error) { fail(error) }
       })
     },
     dispose() {
