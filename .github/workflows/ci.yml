@@ -1,6 +1,6 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎与带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 执行跨平台类型、协议、脚本、运行时与浏览器测试，扫描 Go 与 Rust 依赖的已知漏洞；运行时集成场景统一使用 race 构建。
-# [POS]: 日常校验入口；Linux 三个任务跑在 self-hosted，Windows 用托管 runner，check 汇总结果；打包脚本与 Web 测试都覆盖 Linux 与 Windows。
+# [POS]: 日常校验入口；Linux 三个任务在 self-hosted 上使用 GHCR CI 容器，Windows 用托管 runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 的校验：类型检查、打包脚本测试、各包单元与集成测试。不打包安装包，发布仍由 desktop.yml 在 tag 上完成。
 # Linux 任务（quality、integration、check）只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo，供 setup-chrome 装浏览器依赖。
@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -24,6 +25,11 @@ jobs:
     if: ${{ always() }}
     needs: [quality, integration, windows]
     runs-on: [self-hosted, linux, x64]
+    container: &linux_container
+      image: ghcr.io/chaitin/monkeyai-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 5
     steps:
       - name: Require every job to pass
@@ -38,6 +44,7 @@ jobs:
 
   quality:
     runs-on: [self-hosted, linux, x64]
+    container: *linux_container
     timeout-minutes: 15
     steps:
       # 这些检查读取已提交的协议副本与测试夹具，无需下载引擎子模块。
@@ -76,6 +83,7 @@ jobs:
 
   integration:
     runs-on: [self-hosted, linux, x64]
+    container: *linux_container
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
