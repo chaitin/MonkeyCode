@@ -624,8 +624,7 @@ test('my rules can be shared while received rules stay read-only', async (t) => 
   assert.ok(button('Received rule', view))
   assert.equal(view.querySelectorAll('[aria-label="settings.resources.actions: Received rule"]').length, 0, 'received rules have no owner actions')
   await click(button('settings.resources.categories.mine'))
-  await click(button('settings.resources.actions: My rule'))
-  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
+  await click(button('settings.resources.sharing.title: My rule'))
   const dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings.resources.sharing.title: My rule/)
   assert.match(dialog.textContent!, /settings.resources.sharing.ruleHint/, 'the dialog says the recipient decides, and that required is not set here')
@@ -833,8 +832,7 @@ test('connector sharing supports adding and revoking users while received connec
     createCredential: async (...args: unknown[]) => { credentials.push(args) },
   })
   await click(button('settings.resources.categories.mine'))
-  await click(button('settings.resources.actions: My connector'))
-  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
+  await click(button('settings.resources.sharing.title: My connector'))
   assert.deepEqual(reads, [['connector', 'mine-connector']])
   let dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings.resources.sharing.connectorHint/)
@@ -849,6 +847,7 @@ test('connector sharing supports adding and revoking users while received connec
   assert.deepEqual(writes, [['connector', 'mine-connector', { user_ids: ['alice'] }, true], ['connector', 'mine-connector', { user_ids: ['bob'] }, false]])
   await click(button('settings.resources.sharing.close', dialog))
   await click(button('settings.resources.categories.shared'))
+  assert.equal(document.querySelector('[aria-label="settings.resources.sharing.title: Received connector"]'), null, 'received connectors cannot be shared again')
   await click(button('settings.resources.actions: Received connector'))
   const menu = document.querySelector('[role="menu"]')!
   assert.ok(menu)
@@ -881,8 +880,7 @@ test('server experts expose sharing only to their owner and explain unavailable 
   assert.equal(document.querySelector('[aria-label="settings.resources.actions: Received expert"]'), null)
   assert.equal(document.querySelector('[aria-label="settings.resources.actions: Team expert"]'), null)
   await click(button('settings.resources.categories.mine'))
-  await click(button('settings.resources.actions: My server expert'))
-  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.resources.sharing.action') as HTMLElement)
+  await click(button('settings.resources.sharing.title: My server expert'))
   assert.deepEqual(reads, [['expert', 'mine-expert']])
   let dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings.resources.sharing.expertHint/)
@@ -1579,7 +1577,9 @@ test('non-chat models are listed by kind and cannot be edited as conversation mo
   await click(button('settings.resources.actions: Poster model', view))
   const items = [...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent)
   assert.ok(!items.includes('settings.common.edit'), '生图模型不能按对话模型编辑')
-  assert.ok(items.includes('settings.resources.sharing.action') && items.includes('settings.common.remove'), '仍可共享和删除')
+  assert.ok(items.includes('settings.common.remove'), '仍可删除')
+  assert.ok(!items.includes('settings.resources.sharing.action'), '共享不再藏在 ⋯ 里')
+  assert.ok(button('settings.resources.sharing.title: Poster model', view), '共享是这一行上常显的按钮')
   await React.act(async () => { document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick() })
   await click(button('Poster model', view))
   assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.models.usages.image/, '详情说明它给什么模式用')

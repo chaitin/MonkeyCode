@@ -12,6 +12,7 @@ import { PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { ItemMedia } from '@monkeyai/ui/components/item'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@monkeyai/ui/components/table'
+import { cn } from '@monkeyai/ui/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { resourceOwnerSummary } from '@/features/settings/resources'
 
@@ -26,7 +27,8 @@ export function ResourceList({ children, label, defaults = false, empty, emptyTe
       <TableRow className="hover:bg-transparent">
         <TableHead scope="col" className="px-3 text-xs text-muted-foreground">{label}</TableHead>
         <TableHead scope="col" className="w-20 px-2 text-xs text-muted-foreground lg:w-32 lg:px-3">{t('settings.resources.owner')}</TableHead>
-        <TableHead scope="col" className="w-28 px-3 text-right text-xs whitespace-normal text-muted-foreground lg:w-36">{t(defaults ? 'settings.resources.defaultUse' : 'settings.resources.operations')}</TableHead>
+        {/* 操作列按内容定宽：共享按钮在 md 起带文字，带启用开关的页还要多放一个开关，宽度跟着文字出现的断点一起变 */}
+        <TableHead scope="col" className={cn('px-3 text-right text-xs whitespace-normal text-muted-foreground', defaults ? 'w-36 md:w-48' : 'w-28 md:w-36')}>{t(defaults ? 'settings.resources.defaultUse' : 'settings.resources.operations')}</TableHead>
       </TableRow>
     </TableHeader>
     <TableBody>

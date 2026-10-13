@@ -219,7 +219,7 @@ export function SkillsSection() {
                   <TableRow className="hover:bg-transparent">
                     <TableHead scope="col" className="px-3 text-xs text-muted-foreground">{t('settings.sections.skills')}</TableHead>
                     <TableHead scope="col" className="w-20 px-2 text-xs text-muted-foreground lg:w-32 lg:px-3">{t('settings.resources.owner')}</TableHead>
-                    <TableHead scope="col" className="w-28 px-3 text-right text-xs whitespace-normal text-muted-foreground lg:w-36">{t('settings.skills.defaultUse')}</TableHead>
+                    <TableHead scope="col" className="w-36 px-3 text-right text-xs whitespace-normal text-muted-foreground md:w-48">{t('settings.skills.defaultUse')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
- * [OUTPUT]: 导出资源详情 hook、操作菜单与编辑、删除、预览弹窗。
+ * [OUTPUT]: 导出资源详情 hook、常显的共享按钮与操作菜单，以及编辑、删除、预览弹窗。
  * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Children, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { MoreHorizontalIcon, Share08Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
 import type { ManagedResources, ManagedResourceType, ResourceDetail } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
@@ -60,25 +60,37 @@ export function ResourceActions({
   children?: ReactNode
 }) {
   const { t } = useTranslation()
+  // 调用方常传条件渲染的菜单项，全是空值时不能留一个点开为空的 ⋯
+  const hasMenu = Boolean(onEdit || onDelete || Children.toArray(children).length)
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('settings.resources.actions', { name })} />}>
-        <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-40">
-        {onEdit && <DropdownMenuItem onClick={onEdit}>{t('settings.common.edit')}</DropdownMenuItem>}
-        {onShare && <DropdownMenuItem onClick={onShare}>{t('settings.resources.sharing.action')}</DropdownMenuItem>}
-        {children}
-        {onDelete && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              {t('settings.common.remove')}
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    // 共享单独放在行上，不藏进 ⋯：用户反馈找不到。窄窗口只留图标，可访问名称带上资源名，逐行区分得开。
+    <div className="inline-flex shrink-0 items-center gap-1">
+      {onShare && (
+        <Button type="button" variant="ghost" size="sm" onClick={onShare} aria-label={t('settings.resources.sharing.title', { name })}>
+          <HugeiconsIcon icon={Share08Icon} size={16} />
+          <span className="max-md:hidden">{t('settings.resources.sharing.action')}</span>
+        </Button>
+      )}
+      {hasMenu && (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('settings.resources.actions', { name })} />}>
+            <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-40">
+            {onEdit && <DropdownMenuItem onClick={onEdit}>{t('settings.common.edit')}</DropdownMenuItem>}
+            {children}
+            {onDelete && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                  {t('settings.common.remove')}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
   )
 }
 
