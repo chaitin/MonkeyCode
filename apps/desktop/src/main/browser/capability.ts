@@ -1,4 +1,4 @@
-import { BROWSER_MCP_NAME, BROWSER_TOOL_NAMES, BROWSER_UI_MCP_NAME, BROWSER_UI_TOOLS, type BrowserPermissionMode } from '@monkeyai/protocol/browser'
+import { BROWSER_AGENT_TOOL_NAMES, BROWSER_MCP_NAME, BROWSER_UI_MCP_NAME, BROWSER_UI_TOOLS, type BrowserPermissionMode } from '@monkeyai/protocol/browser'
 import type { CapabilityManifest, CapabilitySessionRequest } from '@monkeyai/protocol'
 import type { CapabilityProvider } from '@monkeyai/capability-kit'
 import type { BrowserService } from './service'
@@ -20,12 +20,12 @@ export function browserCapability(service: () => BrowserService | null, version:
         version,
         provides: {
           mcp: [
-            { name: BROWSER_MCP_NAME, url: descriptor.endpoint, headers, agent: true, tools: [...BROWSER_TOOL_NAMES] },
+            { name: BROWSER_MCP_NAME, url: descriptor.endpoint, headers, agent: true, tools: [...BROWSER_AGENT_TOOL_NAMES] },
             { name: BROWSER_UI_MCP_NAME, url: browser.uiEndpoint, headers, agent: false, tools: BROWSER_UI_TOOLS.map(tool => tool.name) },
           ],
         },
         lifecycle: true,
-        session: { auto: true, profiles: { default: { preload_tools: ['mcp__' + BROWSER_MCP_NAME + '__browser_tabs', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_open', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_get_visibility', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_set_visibility'] } } },
+        session: { auto: true, profiles: { default: { preload_tools: ['mcp__' + BROWSER_MCP_NAME + '__browser_tabs', 'mcp__' + BROWSER_MCP_NAME + '__browser_research', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_open', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_get_visibility', 'mcp__' + BROWSER_MCP_NAME + '__browser_builtin_set_visibility'] } } },
       }
     },
     session(request: CapabilitySessionRequest) {

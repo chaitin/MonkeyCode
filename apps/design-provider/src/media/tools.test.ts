@@ -80,6 +80,7 @@ test('image tools expose exactly the image gateway request parameters', () => {
 test('video tool exposes the platform modes, references, and normalized parameters', () => {
   const generate = MEDIA_TOOLS.find(tool => tool.name === 'media_generate_video')!
   assert.deepEqual(generate.inputSchema.required, ['prompt', 'mode'])
+  assert.equal((generate.inputSchema.properties?.model as Record<string, any>).maxLength, 200)
   assert.deepEqual((generate.inputSchema.properties?.mode as Record<string, any>).enum, ['text_to_video', 'image_to_video', 'last_frame_to_video', 'first_last_to_video', 'reference_image_to_video'])
   const references = generate.inputSchema.properties?.references as Record<string, any>
   assert.equal(references.maxItems, 9)

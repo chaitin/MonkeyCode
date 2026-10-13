@@ -97,12 +97,14 @@ function BrowserResearchDetails({ results }: { results: ResearchResult[] }) {
 
 function BrowserReadDetails({ page }: { page: ReadPage }) {
   const { t } = useTranslation()
-  return <div className="browser-research-results">
+  const host = hostname(page.url)
+  const title = page.title.trim()
+  return <div className="browser-research-results browser-read-result">
     <div className="browser-research-heading"><HugeiconsIcon icon={Tick02Icon} size={14} aria-hidden="true" /><span>{t('browserControl.researchPageRead')}</span></div>
-    <div className="browser-research-page browser-research-source" title={page.url}>
+    <div className="browser-research-page browser-read-page" title={page.url}>
       <span className="browser-research-site" aria-hidden="true"><HugeiconsIcon icon={Globe02Icon} size={12} /></span>
-      <span className="browser-research-hit-text"><strong>{page.title || page.url}</strong>{hostname(page.url) && <small>{hostname(page.url)}</small>}</span>
-      <span className="browser-research-source-label">{t('browserControl.textLength', { count: page.text.length })}</span>
+      <span className="browser-research-hit-text"><strong>{title || host || page.url}</strong>{title && host && <small>{host}</small>}</span>
+      <span className="browser-read-length">{t('browserControl.textLength', { count: page.text.length })}</span>
     </div>
   </div>
 }

@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { authenticodeBlob, authenticodeTable, describeCertificate, inspectSignature, multipartBody, parseDn, publisherMatches, signFileWithPlatform, signatureProblems, signerOf, signingPlatform, windowsSubject } from './win-sign.mjs'
+import { authenticodeBlob, authenticodeTable, derObjectLength, describeCertificate, inspectSignature, multipartBody, parseDn, publisherMatches, signFileWithPlatform, signatureProblems, signerOf, signingPlatform, windowsSubject } from './win-sign.mjs'
 
 function temporary(t) {
   const directory = mkdtempSync(join(tmpdir(), 'monkeyai-win-sign-'))
@@ -68,6 +68,13 @@ test('the PE certificate table is found in PE32+ headers, absent on unsigned fil
   assert.equal(authenticodeBlob(signed).toString(), 'signature-bytes')
   assert.throws(() => authenticodeTable(Buffer.from('not a pe file at all, just text that is long enough to read a header from.............')), /MZ/)
   assert.throws(() => authenticodeTable(signed.subarray(0, signed.length - 4)), /截断/)
+  // 签名平台把 dwLength 按 8 字节对齐，DER 后面跟着填充；取出来的必须是按 DER 头截准的那一段
+  const der = Buffer.from([0x30, 0x82, 0x00, 0x03, 0x02, 0x01, 0x05]) // SEQUENCE(长编码) { INTEGER 5 }
+  assert.deepEqual(authenticodeBlob(fakePe({ signed: true, blob: Buffer.concat([der, Buffer.alloc(1)]) })), der)
+  assert.deepEqual(authenticodeBlob(fakePe({ signed: true, blob: Buffer.concat([der, Buffer.alloc(7)]) })), der)
+  assert.equal(derObjectLength(Buffer.from([0x30, 0x03, 0x02, 0x01, 0x05, 0x00])), 5)
+  assert.equal(derObjectLength(Buffer.from([0x30, 0x03, 0x02])), null, '长度越界不截')
+  assert.equal(derObjectLength(Buffer.from('plain')), null)
 })
 
 test('subjects from openssl and from Windows parse to the same map and match publisher names the way electron-updater does', () => {

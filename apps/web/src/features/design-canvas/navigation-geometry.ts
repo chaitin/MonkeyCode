@@ -2,6 +2,7 @@ import type { CanvasNode } from '@monkeyai/protocol'
 
 export interface Point { x: number; y: number }
 export interface Rect extends Point { width: number; height: number }
+export interface ViewportInsets { top?: number; right?: number; bottom?: number; left?: number }
 
 export function nodeBounds(node: CanvasNode): Rect {
   const angle = (node.type === 'image' ? node.rotation ?? 0 : 0) * Math.PI / 180
@@ -84,6 +85,47 @@ export function revealRect(rect: Rect, size: { width: number; height: number }, 
   else if (screen.y < paddingY) y += paddingY - screen.y
   else if (screen.y + screen.height > size.height - paddingY) y -= screen.y + screen.height - (size.height - paddingY)
   return { x, y }
+}
+
+export function centerRect(rect: Rect, size: { width: number; height: number }, scale: number, insets: ViewportInsets = {}): Point {
+  const left = Math.min(size.width, Math.max(0, insets.left ?? 0))
+  const right = Math.max(left, size.width - Math.max(0, insets.right ?? 0))
+  const top = Math.min(size.height, Math.max(0, insets.top ?? 0))
+  const bottom = Math.max(top, size.height - Math.max(0, insets.bottom ?? 0))
+  return {
+    x: (left + right) / 2 - (rect.x + rect.width / 2) * scale,
+    y: (top + bottom) / 2 - (rect.y + rect.height / 2) * scale,
+  }
+}
+
+/** Frames a node and its fixed-size side editor as one centered visual group. */
+export function fitSideEditorView(rect: Rect, size: { width: number; height: number }): { offset: Point; scale: number } {
+  const gap = 16
+  const horizontalMargin = Math.min(80, size.width * 0.12)
+  const verticalMargin = Math.min(112, size.height * 0.2)
+  let panelWidth = 300
+  let scale = 1
+  for (let index = 0; index < 2; index += 1) {
+    const widthScale = (size.width - horizontalMargin - panelWidth - gap) / Math.max(1, rect.width)
+    const heightScale = (size.height - verticalMargin) / Math.max(1, rect.height)
+    scale = Math.max(0.05, Math.min(1, widthScale, heightScale))
+    panelWidth = Math.min(360, Math.max(300, rect.width * scale * 0.82))
+  }
+  const nodeWidth = rect.width * scale
+  const nodeHeight = rect.height * scale
+  const panelHeight = Math.min(Math.max(280, nodeHeight + 40), Math.max(1, size.height - 32))
+  const groupWidth = panelWidth + gap + nodeWidth
+  const groupHeight = Math.max(nodeHeight, panelHeight)
+  const groupLeft = Math.max(16, (size.width - groupWidth) / 2)
+  const availableTop = Math.max(16, size.height - groupHeight - 16)
+  const groupTop = Math.min(Math.max(64, (size.height - groupHeight) / 2), availableTop)
+  return {
+    scale,
+    offset: {
+      x: groupLeft + panelWidth + gap - rect.x * scale,
+      y: groupTop - rect.y * scale,
+    },
+  }
 }
 
 /** Maps a screen click into an iframe viewport. Slides are CSS-scaled, so visual offsets are not layout coordinates. */

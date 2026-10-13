@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import { DESIGN_CANVAS_SCHEMA_VERSION, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type VideoCanvasVersion, type VideoGenerationParameters } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_SCHEMA_VERSION, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoGenerationParameters, type VideoTimelineClip, type VideoWatermark } from '@monkeyai/protocol'
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const COMMON_PATCH_KEYS = new Set(['type', 'x', 'y', 'width', 'height', 'zIndex', 'title', 'locked', 'hidden'])
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'])
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm'])
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.m4a'])
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -73,6 +74,39 @@ function parseVideoParameters(value: unknown): VideoGenerationParameters {
   return value as VideoGenerationParameters
 }
 
+function parseVideoWatermark(value: unknown): VideoWatermark {
+  const keys = ['text', 'fontFamily', 'fontWeight', 'fontSize', 'color', 'opacity', 'rotation', 'layout', 'spacing', 'shadow']
+  if (!record(value) || Object.keys(value).some(key => !keys.includes(key))) fail('invalid_canvas_video_watermark')
+  if (typeof value.text !== 'string' || !value.text.trim() || value.text.length > 200) fail('invalid_canvas_video_watermark')
+  if (typeof value.fontFamily !== 'string' || !value.fontFamily || value.fontFamily.length > 100) fail('invalid_canvas_video_watermark')
+  if (!['regular', 'medium', 'semibold', 'bold'].includes(String(value.fontWeight))) fail('invalid_canvas_video_watermark')
+  positive(value.fontSize, 'invalid_canvas_video_watermark')
+  if (value.fontSize > 200 || typeof value.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value.color)) fail('invalid_canvas_video_watermark')
+  unit(value.opacity, 'invalid_canvas_video_watermark')
+  finite(value.rotation, 'invalid_canvas_video_watermark')
+  if (value.rotation < -180 || value.rotation > 180 || (value.layout !== 'single' && value.layout !== 'tiled')) fail('invalid_canvas_video_watermark')
+  finite(value.spacing, 'invalid_canvas_video_watermark')
+  if (value.spacing < 0 || value.spacing > 400 || typeof value.shadow !== 'boolean') fail('invalid_canvas_video_watermark')
+  return value as unknown as VideoWatermark
+}
+
+function parseVideoClips(value: unknown): VideoTimelineClip[] {
+  if (!Array.isArray(value) || value.length > 120) fail('invalid_canvas_video_clips')
+  const ids = new Set<string>()
+  return value.map(item => {
+    if (!record(item) || Object.keys(item).some(key => !['id', 'source', 'title', 'startMs', 'durationMs'].includes(key))) fail('invalid_canvas_video_clips')
+    validId(item.id, 'invalid_canvas_video_clips')
+    if (ids.has(item.id)) fail('invalid_canvas_video_clips')
+    ids.add(item.id)
+    relativePath(item.source, 'assets/images/', 'invalid_canvas_video_clips')
+    if (item.title !== undefined && (typeof item.title !== 'string' || item.title.length > 255)) fail('invalid_canvas_video_clips')
+    finite(item.startMs, 'invalid_canvas_video_clips')
+    positive(item.durationMs, 'invalid_canvas_video_clips')
+    if (item.startMs < 0 || item.startMs + item.durationMs > 24 * 60 * 60 * 1000) fail('invalid_canvas_video_clips')
+    return { id: item.id, source: item.source, ...(item.title === undefined ? {} : { title: item.title }), startMs: item.startMs, durationMs: item.durationMs } as VideoTimelineClip
+  })
+}
+
 function parseVideoVersions(value: unknown): VideoCanvasVersion[] {
   if (!Array.isArray(value) || value.length > 50) fail('invalid_canvas_video_versions')
   return value.map(item => {
@@ -89,6 +123,69 @@ function parseVideoVersions(value: unknown): VideoCanvasVersion[] {
   })
 }
 
+function parseTextStyle(value: Record<string, unknown>, partial = false): Partial<CanvasTextStyle> {
+  const result: Partial<CanvasTextStyle> = {}
+  const required = <T>(key: keyof CanvasTextStyle, check: (candidate: unknown) => candidate is T) => {
+    const candidate = value[key]
+    if (candidate === undefined && partial) return
+    if (!check(candidate)) fail('invalid_canvas_text_style')
+    ;(result as Record<string, unknown>)[key] = candidate
+  }
+  required('fontFamily', (candidate): candidate is string => typeof candidate === 'string' && candidate.length > 0 && candidate.length <= 100)
+  required('fontSize', (candidate): candidate is number => typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 0 && candidate <= 500)
+  required('fontWeight', (candidate): candidate is number => typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate >= 100 && candidate <= 900)
+  required('color', (candidate): candidate is string => typeof candidate === 'string' && /^#[0-9a-fA-F]{6}$/.test(candidate))
+  required('textAlign', (candidate): candidate is CanvasTextStyle['textAlign'] => candidate === 'left' || candidate === 'center' || candidate === 'right')
+  required('lineHeight', (candidate): candidate is number => typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0.5 && candidate <= 5)
+  required('letterSpacing', (candidate): candidate is number => typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= -20 && candidate <= 100)
+  if (value.backgroundColor !== undefined && value.backgroundColor !== null) {
+    if (typeof value.backgroundColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value.backgroundColor)) fail('invalid_canvas_text_style')
+    result.backgroundColor = value.backgroundColor
+  }
+  if (value.opacity !== undefined) { unit(value.opacity, 'invalid_canvas_text_style'); result.opacity = value.opacity }
+  return result
+}
+
+function parseProjectTracks(value: unknown, projectKind: unknown): MediaProjectTrack[] {
+  if (!Array.isArray(value) || value.length > 16) fail('invalid_canvas_media_tracks')
+  const trackIds = new Set<string>(), clipIds = new Set<string>()
+  return value.map(candidate => {
+    if (!record(candidate) || Object.keys(candidate).some(key => !['id', 'kind', 'name', 'muted', 'hidden', 'locked', 'clips'].includes(key))) fail('invalid_canvas_media_tracks')
+    validId(candidate.id, 'invalid_canvas_media_tracks')
+    if (trackIds.has(candidate.id)) fail('invalid_canvas_media_tracks')
+    trackIds.add(candidate.id)
+    if (candidate.kind !== 'video' && candidate.kind !== 'audio' && candidate.kind !== 'subtitle') fail('invalid_canvas_media_tracks')
+    if (projectKind === 'audio' && candidate.kind !== 'audio') fail('invalid_canvas_media_tracks')
+    if (typeof candidate.name !== 'string' || !candidate.name.trim() || candidate.name.length > 80) fail('invalid_canvas_media_tracks')
+    for (const key of ['muted', 'hidden', 'locked'] as const) if (candidate[key] !== undefined && typeof candidate[key] !== 'boolean') fail('invalid_canvas_media_tracks')
+    if (!Array.isArray(candidate.clips) || candidate.clips.length > 200) fail('invalid_canvas_media_clips')
+    const clips = candidate.clips.map((clip): MediaProjectClip => {
+      if (!record(clip)) fail('invalid_canvas_media_clips')
+      validId(clip.id, 'invalid_canvas_media_clips')
+      if (clipIds.has(clip.id)) fail('invalid_canvas_media_clips')
+      clipIds.add(clip.id)
+      finite(clip.startMs, 'invalid_canvas_media_clips')
+      positive(clip.durationMs, 'invalid_canvas_media_clips')
+      if (clip.startMs < 0 || clip.startMs + clip.durationMs > 24 * 60 * 60 * 1000) fail('invalid_canvas_media_clips')
+      if (clip.kind === 'text') {
+        if (candidate.kind !== 'subtitle' || Object.keys(clip).some(key => !['id', 'kind', 'text', 'startMs', 'durationMs', 'style'].includes(key)) || typeof clip.text !== 'string' || !clip.text.trim() || clip.text.length > 2_000 || !record(clip.style)) fail('invalid_canvas_media_clips')
+        return { id: clip.id, kind: 'text', text: clip.text, startMs: clip.startMs, durationMs: clip.durationMs, style: parseTextStyle(clip.style) as CanvasTextStyle }
+      }
+      if (clip.kind !== 'video' && clip.kind !== 'audio' && clip.kind !== 'image') fail('invalid_canvas_media_clips')
+      if ((candidate.kind === 'video' && clip.kind !== 'video' && clip.kind !== 'image') || (candidate.kind === 'audio' && clip.kind !== 'audio') || candidate.kind === 'subtitle') fail('invalid_canvas_media_clips')
+      if (Object.keys(clip).some(key => !['id', 'kind', 'source', 'title', 'startMs', 'durationMs', 'sourceStartMs', 'sourceEndMs', 'volume'].includes(key))) fail('invalid_canvas_media_clips')
+      relativePath(clip.source, clip.kind === 'video' ? 'assets/videos/' : clip.kind === 'audio' ? 'assets/audio/' : 'assets/images/', 'invalid_canvas_media_clips')
+      if (clip.title !== undefined && (typeof clip.title !== 'string' || clip.title.length > 255)) fail('invalid_canvas_media_clips')
+      if (clip.sourceStartMs !== undefined) { finite(clip.sourceStartMs, 'invalid_canvas_media_clips'); if (clip.sourceStartMs < 0) fail('invalid_canvas_media_clips') }
+      if (clip.sourceEndMs !== undefined) positive(clip.sourceEndMs, 'invalid_canvas_media_clips')
+      if (clip.sourceStartMs !== undefined && clip.sourceEndMs !== undefined && clip.sourceStartMs >= clip.sourceEndMs) fail('invalid_canvas_media_clips')
+      if (clip.volume !== undefined && (typeof clip.volume !== 'number' || !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 2)) fail('invalid_canvas_media_clips')
+      return clip as unknown as MediaProjectClip
+    })
+    return { id: candidate.id, kind: candidate.kind, name: candidate.name, ...(candidate.muted === undefined ? {} : { muted: candidate.muted as boolean }), ...(candidate.hidden === undefined ? {} : { hidden: candidate.hidden as boolean }), ...(candidate.locked === undefined ? {} : { locked: candidate.locked as boolean }), clips }
+  })
+}
+
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path)
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
@@ -101,7 +198,7 @@ function relativePath(value: unknown, prefix: string, reason: string): asserts v
 function parseNode(value: unknown): CanvasNode {
   if (!record(value)) fail('invalid_canvas_node')
   validId(value.id, 'invalid_canvas_node_id')
-  if (value.type !== 'image' && value.type !== 'html' && value.type !== 'video') fail('invalid_canvas_node_type')
+  if (value.type !== 'image' && value.type !== 'html' && value.type !== 'video' && value.type !== 'audio' && value.type !== 'text' && value.type !== 'media-project') fail('invalid_canvas_node_type')
   finite(value.x, 'invalid_canvas_node_x')
   finite(value.y, 'invalid_canvas_node_y')
   positive(value.width, 'invalid_canvas_node_width')
@@ -132,6 +229,8 @@ function parseNode(value: unknown): CanvasNode {
     if (value.opacity !== undefined) unit(value.opacity, 'invalid_canvas_image_opacity')
     if (value.layerGroupId !== undefined) validId(value.layerGroupId, 'invalid_canvas_layer_group')
     if (value.layerKind !== undefined && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
+    if (value.compositeKey !== undefined && (typeof value.compositeKey !== 'string' || !value.compositeKey || value.compositeKey.length > 512)) fail('invalid_canvas_composite_key')
+    if (value.compositeError !== undefined && (typeof value.compositeError !== 'string' || !value.compositeError || value.compositeError.length > 255)) fail('invalid_canvas_composite_error')
     return {
       ...base, type: 'image', source: value.source,
       ...(value.empty === undefined ? {} : { empty: value.empty }),
@@ -144,13 +243,26 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.mask === undefined ? {} : { mask: parseMask(value.mask) }),
       ...(value.layerGroupId === undefined ? {} : { layerGroupId: value.layerGroupId }),
       ...(value.layerKind === undefined ? {} : { layerKind: value.layerKind as 'background' | 'object' | 'text' | 'effect' }),
+      ...(value.compositeKey === undefined ? {} : { compositeKey: value.compositeKey }),
+      ...(value.compositeError === undefined ? {} : { compositeError: value.compositeError }),
     }
+  }
+  if (value.type === 'audio') {
+    relativePath(value.source, 'assets/audio/', 'invalid_canvas_audio_source')
+    positive(value.durationMs, 'invalid_canvas_audio_duration')
+    if (value.trimStartMs !== undefined) { finite(value.trimStartMs, 'invalid_canvas_audio_trim'); if (value.trimStartMs < 0) fail('invalid_canvas_audio_trim') }
+    if (value.trimEndMs !== undefined) positive(value.trimEndMs, 'invalid_canvas_audio_trim')
+    if (value.trimStartMs !== undefined && value.trimEndMs !== undefined && value.trimStartMs >= value.trimEndMs) fail('invalid_canvas_audio_trim')
+    if (value.trimEndMs !== undefined && value.trimEndMs > value.durationMs + 1) fail('invalid_canvas_audio_trim')
+    return { ...base, type: 'audio', source: value.source, durationMs: value.durationMs, ...(value.trimStartMs === undefined ? {} : { trimStartMs: value.trimStartMs }), ...(value.trimEndMs === undefined ? {} : { trimEndMs: value.trimEndMs }) }
   }
   if (value.type === 'video') {
     if (value.source !== undefined) relativePath(value.source, 'assets/videos/', 'invalid_canvas_video_source')
     if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_video_empty')
-    if (!value.empty && value.source === undefined) fail('invalid_canvas_video_source')
+    const clips = value.clips === undefined ? undefined : parseVideoClips(value.clips)
+    if (!value.empty && value.source === undefined && !clips?.length) fail('invalid_canvas_video_source')
     if (value.durationMs !== undefined) positive(value.durationMs, 'invalid_canvas_video_duration')
+    if (value.loopCount !== undefined && (typeof value.loopCount !== 'number' || !Number.isSafeInteger(value.loopCount) || value.loopCount < 0 || value.loopCount > 65_535)) fail('invalid_canvas_video_loop')
     if (value.trimStartMs !== undefined) { finite(value.trimStartMs, 'invalid_canvas_video_trim'); if (value.trimStartMs < 0) fail('invalid_canvas_video_trim') }
     if (value.trimEndMs !== undefined) positive(value.trimEndMs, 'invalid_canvas_video_trim')
     if (value.trimStartMs !== undefined && value.trimEndMs !== undefined && value.trimStartMs >= value.trimEndMs) fail('invalid_canvas_video_trim')
@@ -164,7 +276,23 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.trimEndMs === undefined ? {} : { trimEndMs: value.trimEndMs }),
       ...(value.parameters === undefined ? {} : { parameters: parseVideoParameters(value.parameters) }),
       ...(value.versions === undefined ? {} : { versions: parseVideoVersions(value.versions) }),
+      ...(value.watermark === undefined ? {} : { watermark: parseVideoWatermark(value.watermark) }),
+      ...(clips === undefined ? {} : { clips }),
+      ...(value.loopCount === undefined ? {} : { loopCount: value.loopCount }),
     }
+  }
+  if (value.type === 'text') {
+    if (typeof value.content !== 'string' || value.content.length > 20_000) fail('invalid_canvas_text_content')
+    return { ...base, type: 'text', content: value.content, ...parseTextStyle(value) } as CanvasNode
+  }
+  if (value.type === 'media-project') {
+    if (value.projectKind !== 'video' && value.projectKind !== 'audio') fail('invalid_canvas_media_project')
+    finite(value.durationMs, 'invalid_canvas_media_project')
+    if (value.durationMs < 0 || value.durationMs > 24 * 60 * 60 * 1000) fail('invalid_canvas_media_project')
+    const tracks = parseProjectTracks(value.tracks, value.projectKind)
+    const calculatedDuration = tracks.flatMap(track => track.clips).reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)
+    if (Math.abs(calculatedDuration - value.durationMs) > 1) fail('invalid_canvas_media_project')
+    return { ...base, type: 'media-project', projectKind: value.projectKind, durationMs: value.durationMs, tracks }
   }
   relativePath(value.entry, `artifacts/${value.id}/`, 'invalid_canvas_html_entry')
   if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_html_empty')
@@ -189,16 +317,19 @@ function parseNode(value: unknown): CanvasNode {
 }
 
 function parsePatch(value: unknown): CanvasNodePatch {
-  if (!record(value) || (value.type !== 'image' && value.type !== 'html' && value.type !== 'video')) fail('invalid_canvas_node_patch')
+  if (!record(value) || (value.type !== 'image' && value.type !== 'html' && value.type !== 'video' && value.type !== 'audio' && value.type !== 'text' && value.type !== 'media-project')) fail('invalid_canvas_node_patch')
   const allowed = new Set(COMMON_PATCH_KEYS)
-  if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'layerGroupId', 'layerKind']) allowed.add(key)
+  if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'layerGroupId', 'layerKind', 'compositeKey', 'compositeError']) allowed.add(key)
   else if (value.type === 'html') {
     allowed.add('entry')
     allowed.add('empty')
     allowed.add('draft')
     allowed.add('preview')
     allowed.add('passThrough')
-  } else for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions']) allowed.add(key)
+  } else if (value.type === 'video') for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions', 'watermark', 'clips', 'loopCount']) allowed.add(key)
+  else if (value.type === 'audio') for (const key of ['source', 'durationMs', 'trimStartMs', 'trimEndMs']) allowed.add(key)
+  else if (value.type === 'text') for (const key of ['content', 'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing', 'backgroundColor', 'opacity']) allowed.add(key)
+  else for (const key of ['projectKind', 'durationMs', 'tracks']) allowed.add(key)
   if (Object.keys(value).some(key => !allowed.has(key)) || Object.keys(value).length === 1) fail('invalid_canvas_node_patch')
   if (value.x !== undefined) finite(value.x, 'invalid_canvas_node_x')
   if (value.y !== undefined) finite(value.y, 'invalid_canvas_node_y')
@@ -219,13 +350,15 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.mask !== undefined && value.mask !== null) parseMask(value.mask)
     if (value.layerGroupId !== undefined && value.layerGroupId !== null) validId(value.layerGroupId, 'invalid_canvas_layer_group')
     if (value.layerKind !== undefined && value.layerKind !== null && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
+    if (value.compositeError !== undefined && value.compositeError !== null && (typeof value.compositeError !== 'string' || !value.compositeError || value.compositeError.length > 255)) fail('invalid_canvas_composite_error')
+    if (value.compositeKey !== undefined && (typeof value.compositeKey !== 'string' || !value.compositeKey || value.compositeKey.length > 512)) fail('invalid_canvas_composite_key')
   } else if (value.type === 'html') {
     if (value.entry !== undefined && typeof value.entry !== 'string') fail('invalid_canvas_html_entry')
     if (value.empty !== undefined && value.empty !== null && typeof value.empty !== 'boolean') fail('invalid_canvas_html_empty')
     if (value.draft !== undefined && typeof value.draft !== 'boolean') fail('invalid_canvas_html_draft')
     if (value.preview !== undefined && value.preview !== null) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
     if (value.passThrough !== undefined && typeof value.passThrough !== 'boolean') fail('invalid_canvas_html_pass_through')
-  } else {
+  } else if (value.type === 'video') {
     if (value.source !== undefined) relativePath(value.source, 'assets/videos/', 'invalid_canvas_video_source')
     if (value.empty !== undefined && value.empty !== null && typeof value.empty !== 'boolean') fail('invalid_canvas_video_empty')
     if (value.durationMs !== undefined && value.durationMs !== null) positive(value.durationMs, 'invalid_canvas_video_duration')
@@ -233,6 +366,21 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.trimEndMs !== undefined && value.trimEndMs !== null) positive(value.trimEndMs, 'invalid_canvas_video_trim')
     if (value.parameters !== undefined && value.parameters !== null) parseVideoParameters(value.parameters)
     if (value.versions !== undefined) parseVideoVersions(value.versions)
+    if (value.watermark !== undefined && value.watermark !== null) parseVideoWatermark(value.watermark)
+    if (value.clips !== undefined) parseVideoClips(value.clips)
+    if (value.loopCount !== undefined && value.loopCount !== null && (typeof value.loopCount !== 'number' || !Number.isSafeInteger(value.loopCount) || value.loopCount < 0 || value.loopCount > 65_535)) fail('invalid_canvas_video_loop')
+  } else if (value.type === 'audio') {
+    if (value.source !== undefined) relativePath(value.source, 'assets/audio/', 'invalid_canvas_audio_source')
+    if (value.durationMs !== undefined) positive(value.durationMs, 'invalid_canvas_audio_duration')
+    if (value.trimStartMs !== undefined && value.trimStartMs !== null) { finite(value.trimStartMs, 'invalid_canvas_audio_trim'); if (value.trimStartMs < 0) fail('invalid_canvas_audio_trim') }
+    if (value.trimEndMs !== undefined && value.trimEndMs !== null) positive(value.trimEndMs, 'invalid_canvas_audio_trim')
+  } else if (value.type === 'text') {
+    if (value.content !== undefined && (typeof value.content !== 'string' || value.content.length > 20_000)) fail('invalid_canvas_text_content')
+    parseTextStyle(value, true)
+  } else {
+    if (value.projectKind !== undefined && value.projectKind !== 'video' && value.projectKind !== 'audio') fail('invalid_canvas_media_project')
+    if (value.durationMs !== undefined) { finite(value.durationMs, 'invalid_canvas_media_project'); if (value.durationMs < 0) fail('invalid_canvas_media_project') }
+    if (value.tracks !== undefined) parseProjectTracks(value.tracks, value.projectKind)
   }
   return value as unknown as CanvasNodePatch
 }
@@ -369,6 +517,21 @@ function ensureDirectory(path: string): void {
   mkdirSync(path, { mode: 0o700 })
 }
 
+function copyDirectory(source: string, destination: string): void {
+  const sourceStat = lstatSync(source)
+  if (sourceStat.isSymbolicLink() || !sourceStat.isDirectory()) fail('canvas_storage_unsafe')
+  mkdirSync(destination, { mode: 0o700 })
+  for (const name of readdirSync(source)) {
+    const from = join(source, name)
+    const to = join(destination, name)
+    const stat = lstatSync(from)
+    if (stat.isSymbolicLink()) fail('canvas_storage_unsafe')
+    if (stat.isDirectory()) copyDirectory(from, to)
+    else if (stat.isFile()) copyFileSync(from, to, constants.COPYFILE_EXCL)
+    else fail('canvas_storage_unsafe')
+  }
+}
+
 function requireDirectory(path: string): void {
   if (!existsSync(path)) fail('canvas_document_missing')
   const stat = lstatSync(path)
@@ -386,7 +549,7 @@ export class CanvasStore {
       ensureDirectory(monkeyai)
       ensureDirectory(design)
       ensureDirectory(canvas)
-      for (const path of ['artifacts', 'assets', 'assets/images', 'assets/videos', 'previews', 'reviews', 'history']) ensureDirectory(join(canvas, path))
+      for (const path of ['artifacts', 'assets', 'assets/images', 'assets/videos', 'assets/audio', 'previews', 'reviews', 'history']) ensureDirectory(join(canvas, path))
     } else {
       for (const path of [monkeyai, design, canvas]) requireDirectory(path)
     }
@@ -452,6 +615,25 @@ export class CanvasStore {
     const destination = join(root, 'assets', 'videos', name)
     copyFileSync(source, destination, constants.COPYFILE_EXCL)
     return { source: `assets/videos/${name}`, absolutePath: destination }
+  }
+
+  importAudio(input: { workspace: string; canvasId: string }, sourcePath: string): { source: string; absolutePath: string } {
+    if (typeof sourcePath !== 'string' || !sourcePath || sourcePath.includes('\0')) fail('invalid_canvas_audio_source')
+    const workspace = realpathSync(input.workspace)
+    const requested = resolve(workspace, sourcePath)
+    if (!inside(workspace, requested) || !existsSync(requested)) fail('invalid_canvas_audio_source')
+    const requestedStat = lstatSync(requested)
+    if (requestedStat.isSymbolicLink() || !requestedStat.isFile()) fail('invalid_canvas_audio_source')
+    const source = realpathSync(requested)
+    if (!inside(workspace, source)) fail('invalid_canvas_audio_source')
+    const extension = extname(source).toLowerCase()
+    if (!AUDIO_EXTENSIONS.has(extension)) fail('invalid_canvas_audio_source')
+    const root = this.root(input.workspace, input.canvasId)
+    ensureDirectory(join(root, 'assets', 'audio'))
+    const name = `${randomUUID()}${extension}`
+    const destination = join(root, 'assets', 'audio', name)
+    copyFileSync(source, destination, constants.COPYFILE_EXCL)
+    return { source: `assets/audio/${name}`, absolutePath: destination }
   }
 
   importHtmlArtifactAsset(input: { workspace: string; canvasId: string }, nodeId: string, sourcePath: string): { relativePath: string; absolutePath: string } {
@@ -544,6 +726,32 @@ export class CanvasStore {
     const artifact = join(root, 'artifacts', nodeId)
     ensureDirectory(artifact)
     return artifact
+  }
+
+  duplicateHtmlArtifact(input: { workspace: string; canvasId: string }, sourceNodeId: string, targetNodeId: string): void {
+    validId(sourceNodeId, 'invalid_canvas_node_id')
+    validId(targetNodeId, 'invalid_canvas_node_id')
+    const artifacts = join(this.root(input.workspace, input.canvasId), 'artifacts')
+    const source = join(artifacts, sourceNodeId)
+    const destination = join(artifacts, targetNodeId)
+    const temporary = join(artifacts, `.${targetNodeId}.${randomUUID()}.tmp`)
+    if (!existsSync(source) || existsSync(destination)) fail('canvas_storage_unsafe')
+    try {
+      copyDirectory(source, temporary)
+      renameSync(temporary, destination)
+      syncDirectory(artifacts)
+    } finally {
+      rmSync(temporary, { recursive: true, force: true })
+    }
+  }
+
+  removeHtmlArtifact(input: { workspace: string; canvasId: string }, nodeId: string): void {
+    validId(nodeId, 'invalid_canvas_node_id')
+    const artifacts = join(this.root(input.workspace, input.canvasId), 'artifacts')
+    const artifact = join(artifacts, nodeId)
+    if (existsSync(artifact) && lstatSync(artifact).isSymbolicLink()) fail('canvas_storage_unsafe')
+    rmSync(artifact, { recursive: true, force: true })
+    syncDirectory(artifacts)
   }
 
   htmlArtifactAsset(input: { workspace: string; canvasId: string }, nodeId: string, assetPath: string): string {

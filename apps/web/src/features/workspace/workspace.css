@@ -187,6 +187,107 @@
   border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
   flex-shrink: 0;
 }
+.workspace-browser-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 8px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+}
+.workspace-browser-tabs .design-browser-tab-list {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.workspace-browser-tabs .design-browser-tab-list::-webkit-scrollbar { display: none; }
+.workspace-browser-tabs .design-browser-globe,
+.workspace-browser-tabs .design-browser-tab-add { flex: none; }
+.workspace-browser-tabs .design-browser-globe,
+.workspace-browser-tabs .design-browser-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1;
+}
+.workspace-browser-tabs .design-browser-globe {
+  width: 30px;
+  color: var(--muted-foreground);
+}
+.workspace-browser-tabs .design-browser-tab {
+  flex: none;
+  max-width: 220px;
+  gap: 2px;
+  padding: 0 4px 0 10px;
+  background: color-mix(in oklab, var(--muted) 42%, transparent);
+  color: var(--muted-foreground);
+}
+.workspace-browser-tabs .design-browser-tab.is-active {
+  background: color-mix(in oklab, var(--muted) 78%, white);
+  color: var(--foreground);
+}
+.workspace-browser-tabs .design-browser-tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.workspace-browser-tabs .design-browser-tab-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-browser-tabs .design-browser-tab-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.workspace-browser-tabs .design-browser-tab-close:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+.workspace-browser-tabs .design-browser-tab-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.workspace-browser-tabs .design-browser-tab-add:hover { background: var(--muted); }
+.workspace-browser-tabs .design-browser-tab-add svg { pointer-events: none; }
 .browser-workspace-toolbar-start {
   display: flex;
   flex: none;
@@ -283,6 +384,136 @@
 .workspace-placeholder small {
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
+}
+.design-browser-start {
+  display: flex;
+  min-height: 100%;
+  overflow: auto;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(72px, 14vh, 156px) 42px 64px;
+  background: var(--background);
+  color: var(--foreground);
+}
+.design-browser-start-search-wrap {
+  display: flex;
+  width: min(576px, 70vw);
+  flex-direction: column;
+  align-items: center;
+  gap: 30px;
+}
+.design-browser-start-mark {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+}
+.design-browser-start-search {
+  width: 100%;
+}
+.design-browser-start-search input {
+  width: 100%;
+  height: 44px;
+  padding: 0 18px;
+  border: 1px solid color-mix(in oklab, var(--border) 76%, transparent);
+  border-radius: 999px;
+  outline: none;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 2%);
+}
+.design-browser-start-search input::placeholder { color: var(--muted-foreground); }
+.design-browser-start-search input:focus {
+  border-color: color-mix(in oklab, #8b71ff 58%, var(--border));
+  box-shadow: 0 0 0 3px rgb(139 113 255 / 10%);
+}
+.design-browser-inspiration {
+  width: min(960px, 100%);
+  margin-top: clamp(64px, 10vh, 104px);
+}
+.design-browser-inspiration > header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+}
+.design-browser-inspiration h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.design-browser-inspiration > header div > span,
+.design-browser-inspiration > header > small {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.design-browser-inspiration > header div > span {
+  display: block;
+  margin-top: 4px;
+}
+.design-browser-inspiration-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.design-browser-ad-slot {
+  display: flex;
+  min-width: 0;
+  min-height: 88px;
+  align-items: center;
+  gap: 13px;
+  padding: 16px;
+  border: 1px dashed color-mix(in oklab, var(--border) 82%, transparent);
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--muted) 34%, var(--background));
+}
+.design-browser-ad-icon {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--muted) 74%, var(--background));
+  color: var(--muted-foreground);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.design-browser-ad-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.design-browser-ad-copy strong {
+  overflow: hidden;
+  color: color-mix(in oklab, var(--foreground) 82%, transparent);
+  font-size: 13px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.design-browser-ad-copy small {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .design-browser-start { padding-inline: 24px; }
+  .design-browser-inspiration-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .design-browser-start { align-items: stretch; padding: 48px 16px 32px; }
+  .design-browser-start-search-wrap { width: 100%; }
+  .design-browser-inspiration { margin-top: 52px; }
+  .design-browser-inspiration-grid { grid-template-columns: 1fr; }
 }
 .workspace-terminal {
   background: #fcfcfc;
@@ -440,9 +671,19 @@
   color: var(--foreground);
   font-weight: var(--weight-medium);
 }
+.browser-workspace-mode-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+}
 .browser-workspace-mode-row > .workspace-view-modes {
   min-height: 42px;
+  flex: 1;
   padding-inline: 8px;
+  border-bottom: 0;
+}
+.browser-workspace-mode-row > .workspace-collapse {
+  margin-right: 8px;
 }
 .workspace-mode-count {
   color: var(--muted-foreground);

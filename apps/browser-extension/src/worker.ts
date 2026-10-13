@@ -151,7 +151,8 @@ async function handle(request: BrowserBridgeRequest): Promise<BrowserWireResult>
     journal.set(operationId, entry)
     try {
       await saveJournal() // The intent has to be durable before a tab exists.
-      const created = await chrome.tabs.create({ url, active: true })
+      // Agent-owned tabs stay in the background; CDP can drive them without interrupting the user's current app.
+      const created = await chrome.tabs.create({ url, active: false })
       if (created.id === undefined) throw new BrowserControlError('browser_operation_failed', '', true)
       let result: BrowserWireResult
       try {

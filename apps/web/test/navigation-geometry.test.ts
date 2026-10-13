@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bounds, fitSessionView, fitView, hitMinimapNode, iframeViewportPoint, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
+import { bounds, centerRect, fitSessionView, fitSideEditorView, fitView, hitMinimapNode, iframeViewportPoint, nodeBounds, revealRect } from '../src/features/design-canvas/navigation-geometry.ts'
 
 test('navigation bounds include negative coordinates and rotated images', () => {
   const rect = nodeBounds({ id: 'one', type: 'image', source: 'assets/images/a.png', x: 0, y: 0, width: 200, height: 100, zIndex: 0, rotation: 90 })
@@ -45,6 +45,29 @@ test('revealing a layer pans without changing zoom and leaves visible nodes stil
   assert.deepEqual(revealRect({ x: 50, y: 50, width: 200, height: 100 }, size, offset, 1), offset)
   assert.deepEqual(revealRect({ x: 900, y: 700, width: 200, height: 100 }, size, offset, 1), { x: -348, y: -248 })
   assert.deepEqual(revealRect({ x: 900, y: 700, width: 1000, height: 800 }, size, offset, 1), { x: -1000, y: -800 })
+})
+
+test('centering a layer uses the visible area beside an obscuring sidebar', () => {
+  const rect = { x: 50, y: 50, width: 200, height: 100 }
+  const next = centerRect(rect, { width: 800, height: 600 }, 1, { left: 264 })
+  assert.deepEqual(next, { x: 382, y: 200 })
+  assert.equal(next.x + rect.x + rect.width / 2, 532)
+  assert.equal(next.y + rect.y + rect.height / 2, 300)
+})
+
+test('side editor view frames the editor and node as one balanced group', () => {
+  const rect = { x: 120, y: 80, width: 360, height: 640 }
+  const size = { width: 1000, height: 700 }
+  const view = fitSideEditorView(rect, size)
+  const nodeLeft = view.offset.x + rect.x * view.scale
+  const nodeTop = view.offset.y + rect.y * view.scale
+  const nodeRight = nodeLeft + rect.width * view.scale
+  const panelWidth = Math.min(360, Math.max(300, rect.width * view.scale * 0.82))
+  const panelLeft = nodeLeft - panelWidth - 16
+  assert.ok(view.scale < 1, '竖版视频应缩小以同时容纳属性面板')
+  assert.ok(panelLeft >= 16 && nodeRight <= size.width - 16)
+  assert.ok(nodeTop >= 16 && nodeTop + rect.height * view.scale <= size.height - 16)
+  assert.ok(Math.abs((panelLeft + nodeRight) / 2 - size.width / 2) < 1, '组合应水平居中')
 })
 
 test('scaled slide clicks map into iframe layout coordinates, not the visual offset', () => {

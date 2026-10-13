@@ -115,6 +115,8 @@ test('canvas attachment and design metadata share the header above the text inpu
   assert.equal(elements(header).find(node => node.props.className === 'composer-header-content').props.children[0], 'Logo 设计')
   assert.ok(!elements(tools).some(node => node.props['aria-label'] === 'composer.addAttachment'))
   assert.match(composerCss, /--composer-attachment-size:\s*36px/)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-input\s*\{[^}]*padding-top:\s*0/s)
+  assert.match(composerCss, /\[data-canvas-layout\] \.composer-header\s*\{[^}]*padding:\s*var\(--composer-canvas-inset\) calc\(var\(--composer-canvas-inset\) \+ 2\.5rem\) 8px var\(--composer-canvas-inset\)/s)
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-attachment\s*\{[^}]*position:\s*absolute/s)
   const homeCss = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
   assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
@@ -125,8 +127,10 @@ test('canvas composers do not clip file and skill suggestions', () => {
   assert.match(composerCss, /\[data-expanded\] \.composer-frame\s*\{[^}]*overflow:\s*hidden/s)
 })
 
-test('composer actions and hints share the input text inset', () => {
-  assert.match(composerCss, /\.composer-options\s*\{[^}]*padding-left:\s*0/)
+test('composer action content stays centered across toolbar widths', () => {
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*80px[^}]*padding-inline:\s*0/s)
+  assert.match(composerCss, /\.composer-options-content\s*\{[^}]*justify-content:\s*center[^}]*width:\s*100%[^}]*transform:\s*translateX\(1px\)/s)
+  assert.match(composerCss, /\.composer-options-chevron,[^}]*position:\s*static/s)
   assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-toolbar-inset, var\(--composer-canvas-inset\)\) 8px/)
 })
@@ -144,6 +148,12 @@ test('ordinary and canvas composers share a single toolbar row and compact actio
   assert.match(composerCss, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/)
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*flex-wrap:\s*wrap/)
   assert.match(composerCss, /\.composer-options-label,\s*\.composer-options-chevron\s*\{\s*display:\s*none/)
+})
+
+test('model, context, and permission controls stay beside the send button', () => {
+  assert.match(composerCss, /\.composer-actions\s*\{[^}]*justify-content:\s*flex-end/s)
+  assert.match(composerCss, /\.composer-send\s*\{[^}]*margin-left:\s*4px/s)
+  assert.doesNotMatch(composerCss, /\.composer-send\s*\{[^}]*margin-left:\s*auto/s)
 })
 
 test('composer appearance selects layout while new-session behavior stays independent', () => {

@@ -539,7 +539,7 @@ func parseQueueRequest(p params) (session.QueueRequest, error) {
 			for i := range nodes {
 				node := &nodes[i]
 				node.Title = strings.TrimSpace(node.Title)
-				if node.ID == "" || len(node.ID) > 256 || node.Title == "" || text.CodePointLength(node.Title) > 256 || (node.NodeType != "image" && node.NodeType != "html") || seen[node.ID] {
+				if node.ID == "" || len(node.ID) > 256 || node.Title == "" || text.CodePointLength(node.Title) > 256 || (node.NodeType != "image" && node.NodeType != "html" && node.NodeType != "video") || seen[node.ID] {
 					return request, jsonrpc.InvalidParams("invalid_canvas_nodes")
 				}
 				seen[node.ID] = true
@@ -780,7 +780,7 @@ func (a *App) registerConfig() {
 				}
 			}
 		}
-		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "headers": headers}, nil
+		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "imageConfig": model.ImageConfig, "headers": headers}, nil
 	})
 	a.withParams("_monkeyai/gateway/video-model", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if !a.clients.IsCapability(conn) {
@@ -789,12 +789,13 @@ func (a *App) registerConfig() {
 		if a.configSync == nil {
 			return nil, nil
 		}
-		model := a.configSync.VideoModel()
+		modelID, _ := p["modelId"].(string)
+		model := a.configSync.VideoModelByID(modelID)
 		gateway := a.configSync.Gateway()
 		key := a.configSync.Key()
 		if model == nil || gateway == nil || key == nil {
 			_ = a.configSync.Refresh(ctx)
-			model, gateway, key = a.configSync.VideoModel(), a.configSync.Gateway(), a.configSync.Key()
+			model, gateway, key = a.configSync.VideoModelByID(modelID), a.configSync.Gateway(), a.configSync.Key()
 		}
 		if model == nil || gateway == nil || key == nil {
 			return nil, nil
@@ -812,7 +813,7 @@ func (a *App) registerConfig() {
 				}
 			}
 		}
-		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "headers": headers}, nil
+		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "videoConfig": model.VideoConfig, "headers": headers}, nil
 	})
 	a.withParams("_monkeyai/capabilities/register", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		manifest, err := capability.Parse(p["manifest"])

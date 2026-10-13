@@ -54,22 +54,31 @@ export async function capturePreview(input: {
   nodeId: string
   includeNodeIds?: string[]
   compositeMode?: CanvasCompositeMode
-}): Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath: string; outputPath?: string; compositeNode?: ImageCanvasNode }> {
+}): Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath?: string; outputPath?: string; compositeNode?: ImageCanvasNode; failureReason?: string }> {
   const { canvas, sessionId, nodeId, includeNodeIds } = input
   const target = await canvas.previewTarget(sessionId, nodeId, includeNodeIds, input.compositeMode)
-  const { cwd } = await input.sessions.context(sessionId)
-  const read = async (path: string) => readWorkspacePreview(cwd, path)
-  const scale = Math.min(1, MAX_RENDER_EDGE / target.width, MAX_RENDER_EDGE / target.height)
-  const width = Math.max(64, Math.round(target.width * scale)), height = Math.max(64, Math.round(target.height * scale))
-  const layers = target.layers?.map(layer => ({ ...layer, x: layer.x * scale, y: layer.y * scale, width: layer.width * scale, height: layer.height * scale }))
-  let html: string
-  if (layers?.length) html = await compositePreview({ requestId: '', sessionId, nodeId, path: target.path, width, height, ...(target.compositeMode ? { compositeMode: target.compositeMode } : {}), layers }, read)
-  else {
-    const source = await read(target.path)
-    if (source.kind === 'html' && typeof source.content === 'string') html = await hydrateHtmlAssets(target.path, source.content, read)
-    else if (source.kind === 'image' && source.imageUrl) html = `<!doctype html><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:fill}</style><img src="${source.imageUrl}" alt="">`
-    else throw new Error('canvas_preview_source_unavailable')
+  try {
+    const { cwd } = await input.sessions.context(sessionId)
+    const read = async (path: string) => readWorkspacePreview(cwd, path)
+    const scale = Math.min(1, MAX_RENDER_EDGE / target.width, MAX_RENDER_EDGE / target.height)
+    const width = Math.max(64, Math.round(target.width * scale)), height = Math.max(64, Math.round(target.height * scale))
+    const layers = target.layers?.map(layer => ({ ...layer, x: layer.x * scale, y: layer.y * scale, width: layer.width * scale, height: layer.height * scale }))
+    let html: string
+    if (layers?.length) html = await compositePreview({ requestId: '', sessionId, nodeId, path: target.path, width, height, ...(target.compositeMode ? { compositeMode: target.compositeMode } : {}), layers }, read)
+    else {
+      const source = await read(target.path)
+      if (source.kind === 'html' && typeof source.content === 'string') html = await hydrateHtmlAssets(target.path, source.content, read)
+      else if (source.kind === 'image' && source.imageUrl) html = `<!doctype html><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:fill}</style><img src="${source.imageUrl}" alt="">`
+      else throw new Error('canvas_preview_source_unavailable')
+    }
+    const dataUrl = await input.render({ sessionId, path: target.path, html, width, height })
+    return canvas.savePreview(sessionId, nodeId, dataUrl, includeNodeIds?.length ? { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds], compositeMode: target.compositeMode ?? 'current' } : undefined)
+  } catch (error) {
+    if (!includeNodeIds?.length) throw error
+    const structured = (error as { data?: { reason?: unknown } } | null)?.data?.reason
+    const failureReason = typeof structured === 'string' ? structured : error instanceof Error && /^[a-z][a-z0-9_]+$/.test(error.message) ? error.message : 'canvas_preview_failed'
+    const message = failureReason === 'canvas_preview_blank' ? '合成结果为空白，请重新合成' : `合成失败：${failureReason}`
+    const failed = await canvas.saveCompositeFailure(sessionId, { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds], compositeMode: target.compositeMode ?? 'current', message })
+    return { ...failed, failureReason }
   }
-  const dataUrl = await input.render({ sessionId, path: target.path, html, width, height })
-  return canvas.savePreview(sessionId, nodeId, dataUrl, includeNodeIds?.length ? { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds] } : undefined)
 }

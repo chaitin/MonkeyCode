@@ -13,7 +13,7 @@ import { browserCapability } from '../src/main/browser/capability.ts'
 import { ACCESS_TOKEN, MODEL_ID, REFRESH_TOKEN, startControlPlane } from '../../../packages/contract/src/control-plane.ts'
 import { ENGINE_BIN, launchRuntime } from '../../../packages/contract/src/launch.ts'
 
-// 真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具，
+// 真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch 找到并自动加载截图工具，
 // 调用带的是引擎定的工具调用 id（不是模型说的那个），截图作为图片回到模型，操作与产物记在浏览器服务里，宿主凭据不落盘。
 
 async function until(check, what) {
@@ -45,7 +45,7 @@ test('the real agent reaches the browser through the runtime: trusted call IDs, 
       return request.kind === 'execute' ? { page, image: { mimeType: 'image/jpeg', data: jpeg.toString('base64') } } : { page }
     }
   }
-  // 模型替身：三轮工具调用（ToolSearch → ToolLoad → 截图），然后收尾；摘要类非流式请求回固定文本
+  // 模型替身：两轮工具调用（ToolSearch → 截图），然后收尾；摘要类非流式请求回固定文本
   const modelRequests = [], modelErrors = []
   let step = 0, tabId = ''
   const provider = createServer((req, res) => {
@@ -59,18 +59,16 @@ test('the real agent reaches the browser through the runtime: trusted call IDs, 
       // 引擎也会向模型要进度与标题摘要；只有带工具表的请求才是代理的一轮，摘要不消耗步数
       const agentTurn = Array.isArray(body.tools) && body.tools.length > 0
       if (agentTurn) step++
-      const name = step === 1 ? 'ToolSearch' : step === 2 ? 'ToolLoad' : 'mcp__monkeyai_browser__browser_screenshot'
-      let args = step === 1 ? { query: 'browser_screenshot' } : { tabId }
+      const name = step === 1 ? 'ToolSearch' : 'mcp__monkeyai_browser__browser_screenshot'
+      const args = step === 1 ? { query: 'browser_screenshot' } : { tabId }
       if (agentTurn && step === 2) {
-        // ToolSearch 返回文字清单：每行 "- 名字 (deferred, tool:mcp:server:name): 描述"，把能力 ID 交给 ToolLoad
+        // ToolSearch 返回文字清单并自动加载匹配项，下一轮直接提供截图工具的 Schema。
         const listing = body.messages.filter(m => m.role === 'tool').map(m => String(m.content)).join('\n')
-        const result = /^- mcp__monkeyai_browser__browser_screenshot \((?:deferred|already loaded), (tool:mcp:monkeyai_browser:browser_screenshot)\): /m.exec(listing)
-        assert.ok(result, 'browser screenshot is discoverable')
-        args = { ids: [result[1]] }
+        assert.match(listing, /^- mcp__monkeyai_browser__browser_screenshot \((?:newly loaded|already loaded), tool:mcp:monkeyai_browser:browser_screenshot\): /m, 'browser screenshot is discoverable and loaded')
       }
       if (agentTurn && step === 1) assert.ok(body.tools.some(tool => tool.function.name === 'mcp__monkeyai_browser__browser_tabs'), 'the browser entry point is preloaded')
-      if (agentTurn && step <= 3) assert.equal(body.tools.some(tool => tool.function.name === 'mcp__monkeyai_browser__browser_screenshot'), step === 3, 'schema appears only after ToolLoad')
-      const callsTool = agentTurn && step <= 3
+      if (agentTurn && step <= 2) assert.equal(body.tools.some(tool => tool.function.name === 'mcp__monkeyai_browser__browser_screenshot'), step === 2, 'schema appears after ToolSearch')
+      const callsTool = agentTurn && step <= 2
       const delta = callsTool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'provider-call-' + step, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } : { role: 'assistant', content: 'Browser image received.' }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       for (const [data, reason] of [[delta, null], [{}, callsTool ? 'tool_calls' : 'stop']]) res.write('data: ' + JSON.stringify({ id: 'browser-test', object: 'chat.completion.chunk', choices: [{ index: 0, delta: data, finish_reason: reason }], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } }) + '\n\n')
@@ -112,17 +110,17 @@ test('the real agent reaches the browser through the runtime: trusted call IDs, 
   await until(async () => (tabs = await listTabs()) !== null, 'session registered with the browser service')
   tabId = tabs[0].id
 
-  const result = await ui.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Find browser_screenshot with ToolSearch, load it with ToolLoad, then view the shared page and finish.' }] })
+  const result = await ui.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Find browser_screenshot with ToolSearch, then view the shared page and finish.' }] })
   assert.deepEqual(modelErrors, [], 'the provider fixture must preserve the original assertion failure')
   assert.equal(result.stopReason, 'end_turn')
-  assert.equal(step, 4)
+  assert.equal(step, 3)
 
   // 引擎原始事件里截图调用的 id 由引擎定，浏览器服务按它记录操作与产物
   const events = readFileSync(join(rt.profileDir, 'runtime', 'sessions', sessionId, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line).message)
   const screenshotCall = events.map(message => message.params).find(params => params?.type === 'tool_call' && params.data?.name === 'mcp__monkeyai_browser__browser_screenshot')
   assert.ok(screenshotCall, JSON.stringify(events).slice(0, 2000))
   const callId = screenshotCall.tool_call_id ?? screenshotCall.data.id
-  assert.notEqual(callId, 'provider-call-3', 'the model does not choose the operation identity')
+  assert.notEqual(callId, 'provider-call-2', 'the model does not choose the operation identity')
   const record = browser.operation({ accountId: 'account', sessionId }, callId)
   assert.equal(record?.outcome, 'succeeded')
   assert.equal(record.toolCallId, callId)

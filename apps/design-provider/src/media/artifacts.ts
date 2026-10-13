@@ -54,6 +54,7 @@ function sniffMime(data: Buffer): string | null {
   if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
   if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
   if (data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp'
+  if (data.subarray(0, 6).toString('ascii') === 'GIF87a' || data.subarray(0, 6).toString('ascii') === 'GIF89a') return 'image/gif'
   return null
 }
 
@@ -65,13 +66,17 @@ function safeDirectory(parent: string, name: string): string {
   return path
 }
 
-function extensionFor(mimeType: string): 'png' | 'jpg' | 'webp' | 'svg' | 'mp4' | 'webm' {
+function extensionFor(mimeType: string): 'png' | 'jpg' | 'webp' | 'gif' | 'svg' | 'mp4' | 'webm' | 'mp3' | 'wav' | 'm4a' {
   if (mimeType === 'image/png') return 'png'
   if (mimeType === 'image/jpeg' || mimeType === 'image/jpg') return 'jpg'
   if (mimeType === 'image/webp') return 'webp'
+  if (mimeType === 'image/gif') return 'gif'
   if (mimeType === 'image/svg+xml') return 'svg'
   if (mimeType === 'video/mp4') return 'mp4'
   if (mimeType === 'video/webm') return 'webm'
+  if (mimeType === 'audio/mpeg') return 'mp3'
+  if (mimeType === 'audio/wav') return 'wav'
+  if (mimeType === 'audio/mp4') return 'm4a'
   throw new Error('unsupported_generated_media_type')
 }
 

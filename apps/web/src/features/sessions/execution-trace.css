@@ -316,6 +316,24 @@
   color: var(--success, #16803c);
   font-size: 10px;
 }
+.browser-read-result {
+  gap: 6px;
+}
+.browser-read-page {
+  margin-left: 0;
+  padding: 4px 0;
+}
+.browser-read-page .browser-research-site {
+  border-color: color-mix(in srgb, var(--success, #16a34a) 18%, transparent);
+  background: color-mix(in srgb, var(--success, #16a34a) 8%, var(--background));
+  color: var(--success, #16803c);
+}
+.browser-read-length {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
 .browser-research-site {
   display: grid;
   place-items: center;
@@ -338,6 +356,8 @@
   align-items: baseline;
   gap: 7px;
   min-width: 0;
+  flex: 1;
+  overflow: hidden;
 }
 .browser-research-hit-text strong {
   overflow: hidden;

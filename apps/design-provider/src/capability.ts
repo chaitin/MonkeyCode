@@ -18,6 +18,7 @@ import type { RuntimeRequest } from './layers.ts'
 import { MediaArtifactStore } from './media/artifacts.ts'
 import { MediaService } from './media/media-service.ts'
 import { MEDIA_MCP_TOOLS, MEDIA_TOOLS, mediaTools } from './media/tools.ts'
+import type { ResolvedMediaModel, ResolvedVideoModel } from './media/types.ts'
 import { capturePreview } from './preview/render.ts'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
 import { designSelection, initializeDesignTask } from './task/task.ts'
@@ -73,12 +74,12 @@ export class DesignCapability implements CapabilityProvider {
     const artifacts = new MediaArtifactStore(this.sessions)
     this.media = new MediaService({
       resolveModel: async sessionId => {
-        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; headers?: Record<string, string> } | null>(M.gatewayImageModel.name, { sessionId: this.sessions.owner(sessionId) })
-        return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, headers: model.headers } : null
+        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; imageConfig?: ResolvedMediaModel['config']; headers?: Record<string, string> } | null>(M.gatewayImageModel.name, { sessionId: this.sessions.owner(sessionId) })
+        return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, config: model.imageConfig, headers: model.headers } : null
       },
-      resolveVideoModel: async sessionId => {
-        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; headers?: Record<string, string> } | null>(M.gatewayVideoModel.name, { sessionId: this.sessions.owner(sessionId) })
-        return model ? { id: model.id, protocol: 'monkeyai_video', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, headers: model.headers } : null
+      resolveVideoModel: async (sessionId, modelId) => {
+        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; videoConfig?: ResolvedVideoModel['config']; headers?: Record<string, string> } | null>(M.gatewayVideoModel.name, { sessionId: this.sessions.owner(sessionId), modelId })
+        return model ? { id: model.id, protocol: 'monkeyai_video', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, config: model.videoConfig, headers: model.headers } : null
       },
       readSource: (sessionId, sourcePath) => artifacts.read(sessionId, sourcePath),
       saveArtifact: (sessionId, input) => artifacts.save(sessionId, input),
@@ -154,13 +155,12 @@ export class DesignCapability implements CapabilityProvider {
       requires: { capabilities: ['render'] },
       session: {
         profiles: {
-          // 设计会话：设计专家、任务说明、画布与媒体工具全部预加载；PPTX 再预加载内置浏览器的网页检索
+          // 设计会话：设计专家、任务说明、画布与媒体工具全部预加载
           default: {
             expert: BUILTIN_DESIGN_EXPERT_ID,
             rules: [{ id: 'task', path: '${cwd}/${capability.localDesignPath}/DESIGN_TASK.md' }],
             mcp: { [DESIGN_CANVAS_MCP_NAME]: {}, [DESIGN_MEDIA_MCP_NAME]: {} },
             preload_tools: PRELOAD,
-            variants: [{ when: { designType: 'slide_deck' }, preload_tools: ['mcp__monkeyai_browser__browser_research'] }],
             // 设计会话收窄 OhMyDesign 连接器：只留简报相关的工具，会话由本机画布承载
             restrict_servers: [{ match: ['get_design_brief_schema', 'create_design_session'], whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }],
           },

@@ -15,7 +15,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 export async function downloadCanvasImage(node: CanvasNode, members: ImageCanvasNode[], designPath: string, read: (path: string) => Promise<SessionFilePreview>, format: ImageExportFormat): Promise<void> {
-  if (node.type === 'video') throw new Error('视频节点不能导出为图片')
+  if (node.type !== 'image' && node.type !== 'html') throw new Error('该节点不能导出为图片')
   if (format === 'svg') {
     if (!canDownloadSvg(node) || members.length) throw new Error('只有 SVG 源文件可下载为 SVG')
     const file = await read(`${designPath}/${node.source}`)

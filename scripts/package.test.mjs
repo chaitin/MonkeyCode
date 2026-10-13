@@ -699,13 +699,15 @@ test('packaging refuses to start on a nearly full disk instead of failing halfwa
 
 // ---------- Windows 签名：钩子注册、签名计划、产物清单与签名核对 ----------
 
-test('electron-builder hands every Windows executable to the signing-platform hook exactly once and after-pack covers the bundled programs', () => {
+test('electron-builder hands every Windows executable to the signing-platform hook exactly once; no afterPack re-signs the bundled programs', () => {
   const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
   const config = load(readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8'))
   assert.equal(config.win.signtoolOptions.sign, 'scripts/win-sign.cjs')
   assert.deepEqual(config.win.signtoolOptions.signingHashAlgorithms, ['sha256'], '平台一次签完，钩子对每个文件只调一次')
   assert.equal(config.win.verifyUpdateCodeSignature, true)
-  assert.equal(config.afterPack, 'scripts/after-pack.cjs')
+  // electron-builder 复制 extraResources 时已经签 Resources/bin 的 exe；afterPack 再签一遍会把已签名文件再送平台，平台会卡住
+  assert.equal(config.afterPack, undefined)
+  assert.ok(!existsSync(new URL('../apps/desktop/scripts/after-pack.cjs', import.meta.url)))
   assert.ok(existsSync(new URL('../apps/desktop/scripts/win-sign.cjs', import.meta.url)))
   const name = windowsPublisherName(join(dirname(fileURLToPath(import.meta.url)), '..'))
   assert.ok(name === undefined || (typeof name === 'string' && name.length > 0))

@@ -21,7 +21,7 @@ import { BUILTIN_DESIGN_EXPERT_ID, DesignCapability } from '../src/capability.ts
 // 设计能力的黑盒夹具：真 runtime（Go 内核 + 假引擎）+ 回环地址上的控制面替身 + 一个假的渲染能力；设计能力经 WebSocket 连 /acp 注册，
 // 界面经 /cap 用 MCP 调它，引擎的工具调用直接打到它登记在会话配置里的地址。
 
-export const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z9rIAAAAASUVORK5CYII='
+export const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVQImWNgYGD4DwIADvoE/LLwHd0AAAAASUVORK5CYII='
 export const EXPERT_DIR = fileURLToPath(new URL('../../../packages/design-expert/', import.meta.url))
 /** 运行时从控制面领到的网关密钥：设计能力生图时带的 x-api-key */
 export { GATEWAY_KEY }

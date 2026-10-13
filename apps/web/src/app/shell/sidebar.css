@@ -76,6 +76,7 @@
   .group[data-collapsible='icon'] .sidebar-compose [data-slot='kbd'],
   .group[data-collapsible='icon'] .sidebar-search,
   .group[data-collapsible='icon'] .sidebar-content > .sidebar-section:not(.sidebar-navigation),
+  .group[data-collapsible='icon'] .sidebar-empty,
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] [data-sidebar='menu-button'] > span,
   .group[data-collapsible='icon'] .sidebar-settings-tail {
     display: none;

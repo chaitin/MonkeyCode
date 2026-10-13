@@ -303,7 +303,7 @@ export const MONKEYAI_METHODS = {
   runtimeStatus: request<Record<string, never>>('_monkeyai/runtime/status', '运行时诊断信息', shape({})),
   runtimeRestart: request<Record<string, never>>('_monkeyai/runtime/restart', '重启引擎', shape({})),
   gatewayImageModel: request<{ sessionId?: string }>('_monkeyai/gateway/image-model', '当前的图片模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程', shape({ sessionId: 'string?' })),
-  gatewayVideoModel: request<{ sessionId?: string }>('_monkeyai/gateway/video-model', '当前的视频模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程', shape({ sessionId: 'string?' })),
+  gatewayVideoModel: request<{ sessionId?: string; modelId?: string }>('_monkeyai/gateway/video-model', '指定或默认视频模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程', shape({ sessionId: 'string?', modelId: 'string?' })),
   authLogout: request<Record<string, never>>('_monkeyai/auth/logout', '退出登录：撤销这台设备的网关密钥与 OAuth token，删除凭据文件；宿主随后更新账号索引', shape({})),
   authCredentials: request<{ server: string; tokens?: Record<string, unknown>; gatewayKey?: Record<string, unknown> }>('_monkeyai/auth/credentials', '宿主把刚登录的 token 交给正在运行的 runtime（只给能力进程，_meta.role = capability）：并进凭据文件、立刻刷新目录，不用重启。只给 server 表示凭据已由 login 子命令写进凭据文件，runtime 重读并入。server 必须是 runtime 正在用的服务器', shape({ server: 'string', tokens: 'object?', gatewayKey: 'object?' })),
   configGet: request<Record<string, never>>('_monkeyai/config/get', '设置页视图；mcp[] 的 headers/env 值一律为空串，maskedKeys 列出磁盘上有值的键', shape({})),

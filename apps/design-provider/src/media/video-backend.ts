@@ -31,7 +31,7 @@ const VIDEO_ASPECT_RATIOS = new Set(['adaptive', '21:9', '16:9', '4:3', '1:1', '
 export async function generateBackendVideo(config: ResolvedVideoModel, input: GenerateVideoInput, fetchImpl: typeof globalThis.fetch = globalThis.fetch, log: (line: string) => void = () => {}, onProgress?: (status: string, elapsedMs: number) => void): Promise<GeneratedVideo> {
   if (config.protocol !== 'monkeyai_video') throw new MediaProviderError('unsupported_media_protocol')
   const startedAt = Date.now()
-  const parameters = normalizeVideoParameters(input.parameters)
+  const parameters = normalizeVideoParameters(input.parameters, config, input.mode)
   log(`media video backend start mode=${input.mode} model_id=${config.id} references=${input.references.length} parameters=${JSON.stringify(parameters)}`)
   try {
     const deadline = startedAt + (config.timeoutMs ?? DEFAULT_TIMEOUT_MS)
@@ -103,7 +103,8 @@ async function requestJson<T>(config: ResolvedVideoModel, path: string, init: Re
   return value as T
 }
 
-function normalizeVideoParameters(value: Record<string, unknown>): Record<string, unknown> {
+function normalizeVideoParameters(value: Record<string, unknown>, config: ResolvedVideoModel, mode: GenerateVideoInput['mode']): Record<string, unknown> {
+  if (config.config && !config.config.modes.includes(mode)) throw new MediaProviderError(`unsupported_media_video_mode:${mode}`)
   for (const key of Object.keys(value)) if (!VIDEO_PARAMETER_NAMES.has(key)) throw new MediaProviderError(`unsupported_media_video_parameter:${key}`)
   const parameters: Record<string, unknown> = {}
   if (value.resolution !== undefined) {
@@ -117,6 +118,17 @@ function normalizeVideoParameters(value: Record<string, unknown>): Record<string
   if (value.duration_seconds !== undefined) {
     if (!Number.isInteger(value.duration_seconds) || Number(value.duration_seconds) < 1 || Number(value.duration_seconds) > 15) throw new MediaProviderError('invalid_media_video_duration')
     parameters.duration_seconds = value.duration_seconds
+  }
+  if (config.config) {
+    const definitions = new Map(config.config.params.map(parameter => [parameter.name, parameter]))
+    const limits = config.config.limits?.[mode] ?? {}
+    for (const [name, parameter] of Object.entries(parameters)) {
+      const definition = definitions.get(name)
+      if (!definition) throw new MediaProviderError(`unsupported_media_video_parameter:${name}`)
+      const constraint = { ...definition, ...limits[name] }
+      if (constraint.choices?.length && !constraint.choices.some(choice => choice === parameter)) throw new MediaProviderError(`unsupported_media_video_parameter_value:${name}:${String(parameter)}`)
+      if (typeof parameter === 'number' && (constraint.min !== undefined && parameter < constraint.min || constraint.max !== undefined && parameter > constraint.max)) throw new MediaProviderError(`unsupported_media_video_parameter_value:${name}:${parameter}`)
+    }
   }
   return parameters
 }

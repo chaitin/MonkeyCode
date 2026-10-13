@@ -21,6 +21,7 @@ check 使用 always 条件，任何依赖失败或跳过都不能通过。
 tag 安装包上传仍为必过步骤。
 ci 的 Linux 任务（check、quality、integration）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 ghcr.io/chaitin/monkeyai-ci:latest 的 job 容器，GITHUB_TOKEN 以 packages: read 权限拉取；ci-image 构建任务仍在宿主机执行。
+Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。
 self-hosted runner 需支持免密 sudo（setup-chrome 装依赖、沙箱授权），desktop 的 Linux 冒烟还需 xvfb-run。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

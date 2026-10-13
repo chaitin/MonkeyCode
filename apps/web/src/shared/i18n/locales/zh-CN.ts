@@ -443,7 +443,7 @@ export default {
     title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区',
     tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
     browser: {
-      address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开',
+      open: '打开浏览器', address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开',
       empty: '在这里打开网页或预览项目', hint: '输入网址，或点击终端里的本地服务链接。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
       errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的 HTTP 或 HTTPS 网址。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
     },

@@ -33,11 +33,21 @@ export const DESIGN_UI_TOOLS = [
   'design_system_set',
   'canvas_get',
   'canvas_apply',
+  'canvas_duplicate',
   'canvas_select',
   'canvas_selected_sources',
   'canvas_import_image',
+  'canvas_import_video',
+  'canvas_import_audio',
+  'canvas_append_media_project',
+  'canvas_append_video_image',
+  'canvas_inspect_gif',
+  'canvas_expand_gif_timeline',
+  'canvas_export_video_gif',
   'canvas_create_image',
   'canvas_create_video',
+  'canvas_create_media_project',
+  'canvas_create_text',
   'canvas_create_html',
   'canvas_update_html',
   'canvas_html_image_media',
@@ -62,7 +72,7 @@ export interface CanvasDocument {
 
 export interface CanvasNodeBase {
   id: string
-  type: 'image' | 'html' | 'video'
+  type: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project'
   x: number
   y: number
   width: number
@@ -87,6 +97,8 @@ export interface ImageCanvasNode extends CanvasNodeBase {
   mask?: CanvasPoint[]
   layerGroupId?: string
   layerKind?: 'background' | 'object' | 'text' | 'effect'
+  compositeKey?: string
+  compositeError?: string
 }
 
 export interface CanvasPoint { x: number; y: number }
@@ -127,6 +139,27 @@ export interface VideoCanvasVersion {
   parameters?: VideoGenerationParameters
 }
 
+export interface VideoWatermark {
+  text: string
+  fontFamily: string
+  fontWeight: 'regular' | 'medium' | 'semibold' | 'bold'
+  fontSize: number
+  color: string
+  opacity: number
+  rotation: number
+  layout: 'single' | 'tiled'
+  spacing: number
+  shadow: boolean
+}
+
+export interface VideoTimelineClip {
+  id: string
+  source: string
+  title?: string
+  startMs: number
+  durationMs: number
+}
+
 export interface VideoCanvasNode extends CanvasNodeBase {
   type: 'video'
   /** 空白视频容器在生成结果写回前没有 source。 */
@@ -137,9 +170,81 @@ export interface VideoCanvasNode extends CanvasNodeBase {
   trimEndMs?: number
   parameters?: VideoGenerationParameters
   versions?: VideoCanvasVersion[]
+  watermark?: VideoWatermark
+  clips?: VideoTimelineClip[]
+  /** GIF 时间轴导出循环次数；0 表示无限循环。 */
+  loopCount?: number
 }
 
-export type CanvasNode = ImageCanvasNode | HtmlCanvasNode | VideoCanvasNode
+export interface AudioCanvasNode extends CanvasNodeBase {
+  type: 'audio'
+  source: string
+  durationMs: number
+  trimStartMs?: number
+  trimEndMs?: number
+}
+
+export interface CanvasTextStyle {
+  fontFamily: string
+  fontSize: number
+  fontWeight: number
+  color: string
+  textAlign: 'left' | 'center' | 'right'
+  lineHeight: number
+  letterSpacing: number
+  backgroundColor?: string
+  opacity?: number
+}
+
+export interface TextCanvasNode extends CanvasNodeBase, CanvasTextStyle {
+  type: 'text'
+  content: string
+}
+
+export type MediaProjectKind = 'video' | 'audio'
+export type MediaProjectTrackKind = 'video' | 'audio' | 'subtitle'
+
+export interface MediaProjectMediaClip {
+  id: string
+  kind: 'video' | 'audio' | 'image'
+  source: string
+  title?: string
+  startMs: number
+  durationMs: number
+  sourceStartMs?: number
+  sourceEndMs?: number
+  volume?: number
+}
+
+export interface MediaProjectTextClip {
+  id: string
+  kind: 'text'
+  text: string
+  startMs: number
+  durationMs: number
+  style: CanvasTextStyle
+}
+
+export type MediaProjectClip = MediaProjectMediaClip | MediaProjectTextClip
+
+export interface MediaProjectTrack {
+  id: string
+  kind: MediaProjectTrackKind
+  name: string
+  muted?: boolean
+  hidden?: boolean
+  locked?: boolean
+  clips: MediaProjectClip[]
+}
+
+export interface MediaProjectCanvasNode extends CanvasNodeBase {
+  type: 'media-project'
+  projectKind: MediaProjectKind
+  durationMs: number
+  tracks: MediaProjectTrack[]
+}
+
+export type CanvasNode = ImageCanvasNode | HtmlCanvasNode | VideoCanvasNode | AudioCanvasNode | TextCanvasNode | MediaProjectCanvasNode
 
 export interface CanvasNodeCommonPatch {
   x?: number
@@ -153,9 +258,12 @@ export interface CanvasNodeCommonPatch {
 }
 
 export type CanvasNodePatch =
-  | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null })
+  | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null; compositeKey?: string; compositeError?: string | null })
   | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
-  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[] })
+  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; clips?: VideoTimelineClip[]; loopCount?: number | null })
+  | (CanvasNodeCommonPatch & { type: 'audio'; source?: string; durationMs?: number; trimStartMs?: number | null; trimEndMs?: number | null })
+  | (CanvasNodeCommonPatch & { type: 'text'; content?: string; fontFamily?: string; fontSize?: number; fontWeight?: number; color?: string; textAlign?: CanvasTextStyle['textAlign']; lineHeight?: number; letterSpacing?: number; backgroundColor?: string | null; opacity?: number })
+  | (CanvasNodeCommonPatch & { type: 'media-project'; projectKind?: MediaProjectKind; durationMs?: number; tracks?: MediaProjectTrack[] })
 
 export type CanvasAtomicOperation =
   | { type: 'node.create'; node: CanvasNode }

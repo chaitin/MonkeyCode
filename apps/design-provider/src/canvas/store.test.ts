@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { CanvasDocument, HtmlCanvasNode, ImageCanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
+import type { AudioCanvasNode, CanvasDocument, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, TextCanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
 import { CanvasError, CanvasStore, applyCanvasOperation, parseCanvasDocument, parseCanvasOperation } from './store.ts'
 
 const image = (overrides: Partial<ImageCanvasNode> = {}): ImageCanvasNode => ({
@@ -14,6 +14,15 @@ const html = (overrides: Partial<HtmlCanvasNode> = {}): HtmlCanvasNode => ({
 })
 const video = (overrides: Partial<VideoCanvasNode> = {}): VideoCanvasNode => ({
   id: 'video-1', type: 'video', x: 0, y: 0, width: 800, height: 450, zIndex: 2, source: 'assets/videos/clip.mp4', durationMs: 6000, trimStartMs: 0, trimEndMs: 6000, parameters: { aspectRatio: '16:9', durationSeconds: 6 }, versions: [], ...overrides,
+})
+const audio = (overrides: Partial<AudioCanvasNode> = {}): AudioCanvasNode => ({
+  id: 'audio-1', type: 'audio', x: 0, y: 0, width: 480, height: 112, zIndex: 3, source: 'assets/audio/voice.m4a', durationMs: 5000, ...overrides,
+})
+const textNode = (overrides: Partial<TextCanvasNode> = {}): TextCanvasNode => ({
+  id: 'text-1', type: 'text', x: 0, y: 0, width: 360, height: 120, zIndex: 4, content: '标题', fontFamily: 'Arial', fontSize: 32, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.4, letterSpacing: 0, ...overrides,
+})
+const project = (overrides: Partial<MediaProjectCanvasNode> = {}): MediaProjectCanvasNode => ({
+  id: 'project-1', type: 'media-project', projectKind: 'video', title: '视频工程', x: 0, y: 0, width: 640, height: 360, zIndex: 5, durationMs: 2_000, tracks: [{ id: 'video-track-1', kind: 'video', name: '视频轨道 1', clips: [{ id: 'clip-1', kind: 'video', source: 'assets/videos/clip.mp4', startMs: 0, durationMs: 2_000 }] }], ...overrides,
 })
 const document = (): CanvasDocument => ({ schemaVersion: 1, id: 'canvas-1', title: 'Canvas', nodes: [], createdAt: 10, updatedAt: 10 })
 
@@ -78,7 +87,36 @@ test('video nodes validate non-destructive trim ranges and version history', () 
   assert.deepEqual([node.trimStartMs, node.trimEndMs], [1000, 4500])
   assert.deepEqual(node.versions, [version])
   assert.throws(() => applyCanvasOperation(created, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', trimStartMs: 5000, trimEndMs: 4000 } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_trim')
+  const watermark = { text: 'MonkeyAI', fontFamily: 'Arial', fontWeight: 'regular' as const, fontSize: 48, color: '#ffffff', opacity: 0.72, rotation: -30, layout: 'tiled' as const, spacing: 72, shadow: false }
+  const watermarked = applyCanvasOperation(created, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', watermark } })
+  assert.deepEqual((watermarked.nodes[0] as VideoCanvasNode).watermark, watermark)
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', watermark: { ...watermark, opacity: 2 } } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_watermark')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: video({ source: '../clip.mp4' }) }), (error: CanvasError) => error.reason === 'invalid_canvas_video_source')
+  const clips = [{ id: 'clip-1', source: 'assets/images/frame.png', title: 'Frame', startMs: 0, durationMs: 2_000 }]
+  const timeline = applyCanvasOperation(document(), { type: 'node.create', node: video({ source: undefined, empty: undefined, durationMs: 2_000, trimStartMs: undefined, trimEndMs: undefined, clips }) })
+  assert.deepEqual((timeline.nodes[0] as VideoCanvasNode).clips, clips)
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', clips: [{ ...clips[0], source: '../frame.png' }] } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_clips')
+})
+
+test('audio nodes validate non-destructive trim ranges', () => {
+  const created = applyCanvasOperation(document(), { type: 'node.create', node: audio() })
+  const trimmed = applyCanvasOperation(created, { type: 'node.update', nodeId: 'audio-1', patch: { type: 'audio', trimStartMs: 750, trimEndMs: 4250 } })
+  assert.deepEqual([(trimmed.nodes[0] as AudioCanvasNode).trimStartMs, (trimmed.nodes[0] as AudioCanvasNode).trimEndMs], [750, 4250])
+  assert.throws(() => applyCanvasOperation(created, { type: 'node.update', nodeId: 'audio-1', patch: { type: 'audio', trimStartMs: 4500, trimEndMs: 4000 } }), (error: CanvasError) => error.reason === 'invalid_canvas_audio_trim')
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: audio({ trimEndMs: 6000 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_audio_trim')
+})
+
+test('text and media project nodes validate editable content and typed tracks', () => {
+  const withText = applyCanvasOperation(document(), { type: 'node.create', node: textNode() })
+  const edited = applyCanvasOperation(withText, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: '新标题', textAlign: 'center' } })
+  assert.equal((edited.nodes[0] as TextCanvasNode).content, '新标题')
+  assert.equal((edited.nodes[0] as TextCanvasNode).textAlign, 'center')
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: textNode({ color: 'red' }) }), (error: CanvasError) => error.reason === 'invalid_canvas_text_style')
+
+  const created = applyCanvasOperation(document(), { type: 'node.create', node: project() })
+  assert.equal((created.nodes[0] as MediaProjectCanvasNode).tracks[0]?.clips[0]?.kind, 'video')
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ durationMs: 1_000 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_media_project')
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ projectKind: 'audio', tracks: [{ id: 'video-track-1', kind: 'video', name: '视频', clips: [] }], durationMs: 0 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_media_tracks')
 })
 
 test('image nodes accept controlled preview paths', () => {

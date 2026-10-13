@@ -36,7 +36,10 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/canvas-workflow'))
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/logo-design'))
   const prompt = readFileSync(join(expertPath, 'prompt.md'), 'utf8')
-  assert.match(prompt, /优先调用.*browser_builtin_open.*回退到浏览器扩展的 `browser_open_tab`/s)
+  assert.match(prompt, /未解释的缩写、专有名词.*先完成实体消歧.*一次检索失败.*不能证明它是什么.*候选是否唯一.*两个或以上.*AskUserQuestion.*来源更多.*不得先创建节点.*生成图片/s)
+  assert.match(prompt, /用户要求“打开.*browser_builtin_open.*visible=true.*回退到浏览器扩展的 `browser_open_tab`/s)
+  assert.match(prompt, /设计任务需要检索.*browser_research.*visible=true.*展示搜索过程.*browser_builtin_open.*visible=true.*看到实际读取的来源正文/s)
+  assert.match(prompt, /资料读取完成.*媒体生成或画布制作.*browser_builtin_set_visibility.*visible=false.*立即切回画布.*不得等到媒体生成结束/s)
   assert.match(prompt, /design_await_style_choice.*同一轮等待返回/s)
   assert.match(prompt, /仅要求学习、分析或提取上传 PPTX.*`learn-template` route.*`DESIGN\.md`.*`design_ok`/s)
   assert.match(prompt, /`edit-existing-deck` route.*继承源稿视觉风格.*不得调用 `design_await_style_choice`.*不得弹出设计风格推荐卡片/s)
@@ -77,7 +80,14 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   const workflow = JSON.parse(readFileSync(workflowPath, 'utf8')) as {
     routes: Array<{ id: string; steps: Array<{ id: string; skills?: string[]; instructions: string; transitions: { manual?: Record<string, string> } }> }>
   }
-  assert.ok(workflow.routes.some(route => route.id === 'poster'))
+  const poster = workflow.routes.find(route => route.id === 'poster')
+  assert.ok(poster)
+  assert.deepEqual(poster.steps.slice(0, 3).map(step => step.id), ['understand', 'resolve-subject', 'inspect-canvas'])
+  assert.equal(poster.steps.find(step => step.id === 'understand')?.transitions.manual?.ready, 'resolve-subject')
+  assert.match(poster.steps.find(step => step.id === 'resolve-subject')?.instructions ?? '', /未解释的缩写.*媒体调用.*browser_research.*visible=true.*展示搜索过程.*一次失败.*搜索摘要只用于发现.*browser_builtin_open.*visible=true.*候选唯一.*两个或以上合理实体.*AskUserQuestion.*候选名称与类别.*停留在本步骤.*来源数量.*不得先做占位海报.*唯一指定实体.*browser_builtin_set_visibility.*visible=false.*切回画布.*不得让浏览器停留到生图阶段/s)
+  assert.match(poster.steps.find(step => step.id === 'create-artifact')?.instructions ?? '', /media_generate_image 前.*浏览器已收起.*browser_builtin_set_visibility.*visible=false.*立即切回画布.*不得等生图完成/s)
+  const posterSkill = readFileSync(join(expertPath, 'skills', 'poster-design', 'SKILL.md'), 'utf8')
+  assert.match(posterSkill, /主题事实门禁.*browser_research\(visible=true\).*展示搜索过程.*browser_builtin_open\(visible=true\).*实际读取的来源.*候选唯一.*两个或以上合理实体.*AskUserQuestion.*停止制作.*browser_builtin_set_visibility\(visible=false\).*切回画布.*不得等到生图结束.*不得创建画布节点.*调用媒体工具/s)
   const logo = workflow.routes.find(route => route.id === 'logo')
   assert.ok(logo)
   assert.deepEqual(logo.steps.slice(0, 6).map(step => step.id), ['brand-brief', 'analyze-logo-reference', 'inspect-canvas', 'plan-user-direction', 'search-logo-templates', 'plan-directions'])
@@ -133,7 +143,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(artifactContract, /返回的 `node\.id`/)
   // 包的版本与宿主工具要求：源目录的 bundle.json 原样发布
   const source = JSON.parse(readFileSync(join(EXPERT_DIR, 'bundle.json'), 'utf8')) as { version: string; requires: { host_tools: string[] } }
-  assert.equal(source.version, '1.7.0')
+  assert.equal(source.version, '1.7.2')
   assert.deepEqual(source.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
   const publishedBundle = JSON.parse(readFileSync(join(expertPath, 'bundle.json'), 'utf8')) as { version: string }
   assert.equal(publishedBundle.version, source.version)

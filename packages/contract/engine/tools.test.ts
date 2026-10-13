@@ -10,13 +10,13 @@ import { GATEWAY_KEY } from '../src/control-plane.ts'
 import { startMcpServer } from '../src/mcp-server.ts'
 import { assertNotPersisted, lastToolResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, toolNames } from './harness.ts'
 
-// 能力的 MCP 工具在真引擎里的可见性：清单里的入口工具预加载，其余的先是"延迟"的，模型经 ToolSearch 找到能力 id、ToolLoad 激活后下一轮才拿到 Schema；
-// 调用打到能力的服务时带着登记的请求头与会话头，工具调用 id 由引擎定，不是模型说了算。
+// 能力的 MCP 工具在真引擎里的可见性：清单里的入口工具预加载，其余的先是"延迟"的，模型经 ToolSearch 找到并自动激活后下一轮拿到 Schema；
+// ToolLoad 仍作为显式加载兼容入口；调用打到能力的服务时带着登记的请求头与会话头，工具调用 id 由引擎定，不是模型说了算。
 
 const SERVER = 'workspace'
 const SECRET = 'capability-fixture-secret'
 
-test('the real engine preloads a capability entry point, activates deferred tools through ToolSearch and ToolLoad and calls them with trusted ids', { timeout: 120_000 }, async (t) => {
+test('the real engine preloads a capability entry point, activates deferred tools through ToolSearch and calls them with trusted ids', { timeout: 120_000 }, async (t) => {
   if (!requireEngine(t)) return
   const mcp = await startMcpServer(['gateway', 'review'])
   t.after(() => mcp.close())
@@ -30,13 +30,8 @@ test('the real engine preloads a capability entry point, activates deferred tool
         return [{ name: 'ToolSearch', arguments: { query: 'review' } }]
       }
       if (step === 2) {
-        assert.match(lastToolResult(body), new RegExp(`mcp__${SERVER}__review \\(deferred, tool:mcp:${SERVER}:review\\)`), 'search lists the deferred tool with its capability id')
-        assert.ok(!names.includes(`mcp__${SERVER}__review`), 'search does not load schemas')
-        return [{ name: 'ToolLoad', arguments: { ids: [`tool:mcp:${SERVER}:review`] } }]
-      }
-      if (step === 3) {
-        assert.match(lastToolResult(body), new RegExp(`Loaded for the next model call: mcp__${SERVER}__review`))
-        assert.ok(names.includes(`mcp__${SERVER}__review`), 'loading activates the schema for the next call')
+        assert.match(lastToolResult(body), new RegExp(`mcp__${SERVER}__review \\(newly loaded, tool:mcp:${SERVER}:review\\)`), 'search lists and loads the deferred tool with its capability id')
+        assert.ok(names.includes(`mcp__${SERVER}__review`), 'search activates the schema for the next call')
         return [{ name: `mcp__${SERVER}__review`, arguments: { text: 'ENGINE_TOOL_ARG' }, id: 'model-chosen-id' }]
       }
       assert.match(JSON.stringify(body.messages), /ENGINE_TOOL_ARG/, 'the tool result comes back to the model')
@@ -59,7 +54,7 @@ test('the real engine preloads a capability entry point, activates deferred tool
   const result = await prompt(live.page, sessionId, 'Find the review tool and use it, then finish.')
   assert.deepEqual(live.model.errors, [])
   assert.equal(result.stopReason, 'end_turn')
-  assert.equal(live.model.requests.length, 4)
+  assert.equal(live.model.requests.length, 3)
   const calls = mcp.requests.filter((request) => request.method === 'tools/call')
   assert.equal(calls.length, 1)
   const call = calls[0]!

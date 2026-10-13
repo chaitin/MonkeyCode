@@ -24,7 +24,7 @@ export interface WorkspaceView {
   browserBackend: BrowserBackend
   navigation: { id: number; url: string } | null
 }
-export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, directory: '', changesSource: 'git', browserBackend: 'personal', navigation: null }
+export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, directory: '', changesSource: 'git', browserBackend: 'embedded', navigation: null }
 const key = (scope: WorkspaceScope) => `${scope.accountId}:${scope.sessionId}`
 
 /** 每个会话分别记住入口、文件选择；关闭面板不清除会话中的原生浏览器和 shell。 */

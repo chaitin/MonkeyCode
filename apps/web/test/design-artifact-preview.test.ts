@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -89,7 +90,39 @@ test('browser preview displays image canvas artifacts', async t => {
   assert.equal(container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,preview')
 })
 
-test('web prototype and PPTX remain selectable while video is unavailable', async t => {
+test('multiple previewable containers without a target show the default browser page', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const browserProps: Array<{ navigation: unknown; content?: React.ReactNode; sidebar?: React.ReactNode }> = []
+  const previewTargets: Array<string | undefined> = []
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { navigation: unknown; content?: React.ReactNode; sidebar?: React.ReactNode }) => { browserProps.push(props); return null } },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
+    '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: (_scope: unknown, preview: { focusedNodeId?: string }) => { previewTargets.push(preview.focusedNodeId); return null } },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const artifacts = [
+    { id: 'home', type: 'html', title: '首页', entry: 'home/index.html' },
+    { id: 'detail', type: 'html', title: '详情', entry: 'detail/index.html' },
+  ]
+
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
+    scope, designPath: '.monkeyai/design/1', nodes: artifacts, deck: false, active: true, navigation: { id: 1, url: 'http://preview/old' },
+  })))
+
+  assert.equal(previewTargets.at(-1), undefined)
+  assert.equal(browserProps.at(-1)?.navigation, null)
+  assert.equal(browserProps.at(-1)?.content, undefined)
+  assert.equal(browserProps.at(-1)?.sidebar, undefined)
+})
+
+test('web prototype and PPTX remain selectable while video is disabled', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const choices: Array<{ primary: string; category?: string }> = []
@@ -122,7 +155,7 @@ test('web prototype and PPTX remain selectable while video is unavailable', asyn
   await React.act(async () => pptx.click())
   assert.equal(choices.some(choice => choice.primary === 'pptx'), true)
   const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
-  assert.equal(video.disabled, true, 'video task remains visible but unavailable')
+  assert.equal(video.disabled, true, 'video task should be visibly unavailable')
   await React.act(async () => video.click())
   assert.equal(choices.some(choice => choice.primary === 'video'), false, 'disabled video task must not be selectable')
   for (const designType of ['prototype', 'slide_deck', 'image', 'video']) {
@@ -131,6 +164,12 @@ test('web prototype and PPTX remain selectable while video is unavailable', asyn
     })))
     assert.equal(container.querySelector('.design-examples')?.getAttribute('data-design-type'), designType)
   }
+})
+
+test('selected video task is shown in the composer header', () => {
+  const homeSource = readFileSync(new URL('../src/pages/HomePage.tsx', import.meta.url), 'utf8')
+  assert.match(homeSource, /headerSlot=\{design && designPrimary \? <DesignSelectionChip/)
+  assert.doesNotMatch(homeSource, /designPrimary !== ['"]video['"]/)
 })
 
 test('video task loads video templates from the catalog', async t => {
@@ -211,9 +250,11 @@ test('design preview pauses without remounting so browser tabs survive canvas sw
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   let mounts = 0
+  const focusedTargets: Array<string | undefined> = []
   const loader = createSourceLoader({
     '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }) },
-    './DesignBrowserSurface': { DesignBrowserSurface: ({ active }: { active: boolean }) => {
+    './DesignBrowserSurface': { DesignBrowserSurface: ({ active, focusedNodeId }: { active: boolean; focusedNodeId?: string }) => {
+      focusedTargets.push(focusedNodeId)
       const [mount] = React.useState(() => ++mounts)
       return React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active), 'data-mount': String(mount) })
     } },
@@ -226,7 +267,7 @@ test('design preview pauses without remounting so browser tabs survive canvas sw
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignSessionCanvas, {
-    sessionId: 'session', scope, navigation: null, preview: { designPath: '.monkeyai/design/1', nodes, deck: false },
+    sessionId: 'session', scope, navigation: null, preview: { designPath: '.monkeyai/design/1', nodes: [...nodes, { id: 'detail', type: 'html', title: '详情', entry: 'artifacts/detail/index.html' }], focusedNodeId: 'page', deck: false },
   }, React.createElement('div', { 'data-testid': 'canvas' }))))
   assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
   assert.equal([...container.querySelectorAll('[role="tab"]')].some(tab => tab.textContent?.includes('原型预览') || tab.textContent?.includes('幻灯片预览')), false)
@@ -237,6 +278,7 @@ test('design preview pauses without remounting so browser tabs survive canvas sw
   assert.equal(browser()?.getAttribute('data-mount'), '1')
   await React.act(async () => toggle.click())
   assert.equal(browser()?.getAttribute('data-active'), 'true')
+  assert.equal(focusedTargets.at(-1), undefined, 'the generic browser toggle must not guess from the canvas selection')
   assert.equal(browser()?.getAttribute('data-mount'), '1')
   assert.equal(toggle.textContent, '画布')
   await React.act(async () => toggle.click())

@@ -170,6 +170,7 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/gateway/video-model": {
 		{Key: "sessionId", Type: "string", Optional: true},
+		{Key: "modelId", Type: "string", Optional: true},
 	},
 	"_monkeyai/auth/logout": {},
 	"_monkeyai/auth/credentials": {
