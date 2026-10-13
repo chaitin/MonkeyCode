@@ -7,7 +7,7 @@
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。
 - `browser-native-host.mjs`：实现 browser-native-host 的模块边界；用固定的 Go 工具链编译。
 - `build-info.mjs`：收集提交、tag、构建者、目标与工具链版本，写进 out/build-info.json 并从 app.asar 读回核对。
-- `build-info.test.mjs`：验证 build-info 的字段、写入位置与读回比对。
+- `build-info.test.mjs`：验证 build-info 的字段、写入位置与读回比对；临时 ASAR 等待写入流关闭后再读取和清理。
 - `browser-smoke.mjs`：启动 Web 预览服务，将夹具地址交给桌面浏览器烟测，转发退出状态并关闭服务。
 - `check-layers.mjs`：层间依赖检查：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 - `contract-race.mjs`：用 -race 编一个 Go 运行时，让起真运行时的测试对着它跑：契约场景（假引擎）、真引擎场景（引擎编好了才跑）、设计能力的集成测试。
@@ -26,7 +26,7 @@
 - `package-ci.test.mjs`：验证 package-ci 的行为。
 - `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据。
 - `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；检查原生解包目录范围。
-- `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用临时 ASAR 验证污染拦截。
+- `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用完成写入的临时 ASAR 验证污染拦截。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
@@ -36,7 +36,7 @@
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
 - `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
 - `package.mjs`：安装包构建与产物校验；发行模式先过门禁并定下 Windows 签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
-- `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性。
+- `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
 - `release.mjs`：一键发版准备：算下一个版本、生成并要求填好日志、提交并打 tag，可选推送。
