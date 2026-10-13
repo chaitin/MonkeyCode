@@ -1,5 +1,5 @@
 # [INPUT]: 依赖桌面构建产物、图标源图、web 资源和各平台运行时二进制。
-# [OUTPUT]: 按应用文件白名单生成安装包、更新元数据和系统协议声明。
+# [OUTPUT]: 按应用文件白名单生成安装包、更新元数据和系统协议声明；通用更新源使用单段 Range。
 # [POS]: 桌面分发配置；app-links.ts 接收安装包注册的打开应用链接。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 appId: com.chaitin.monkeyai
@@ -171,3 +171,5 @@ publish:
   provider: generic
   url: https://updates.monkeyai.example.com/${os}/${arch}
   channel: latest
+  # 差分下载仍使用 blockmap；逐段请求兼容 OSS 默认的单段 Range 响应。
+  useMultipleRangeRequest: false

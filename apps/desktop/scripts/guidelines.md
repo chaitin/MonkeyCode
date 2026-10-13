@@ -17,6 +17,7 @@
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
 - `browser-native-bridge.test.mjs`：验证 browser-native-bridge 的行为。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
+- `browser-research-visibility.test.mjs`：验证 Agent 研究页面的前台展开条件；覆盖窗口焦点、后台搜索与用户主动打开浏览器。
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
 - `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
@@ -37,6 +38,9 @@
 - `html-preview.test.mjs`：验证 html-preview 的行为。
 - `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
 - `logging.test.mjs`：验证日志回显、轮转、原生视口经 preload 落盘及字段校验；两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
+- `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
+- `office-preview-host.test.mjs`：验证文件拉取、缓存与上传流程，以及预览视图隔离、撤销和数量上限。
+- `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；主题色只校验标识形状，不改原生外观。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
 - `preview-navigation.test.mjs`：验证 preview-navigation 的行为。
@@ -50,13 +54,17 @@
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射与语言解析。
-- `updater-http-smoke.mjs`：真实 Electron HTTP + electron-updater 集成测试，只下载临时文件，绝不调用安装器。
-- `updater.test.mjs`：验证 updater 的行为。
+- `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
+- `updater.test.mjs`：验证更新状态、提醒、偏好持久化与可信 IPC；覆盖地址保持单段 Range。
 - `web-payload-smoke.mjs`：真 Electron 回归：前端产物损坏时窗口一片白，控制台只有一条 404，渲染进程不会发出任何 IPC。
 - `web-security.test.mjs`：运行时的本机 HTTP 面按这个值核对页面的 Origin；Chromium 实际发出的值由 smoke:resources 在真实 Electron 里核对。
 - `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），已带签名的文件和没配平台时跳过。
 - `win-sign.test.mjs`：验证钩子没配平台时跳过、已签名文件不再上传、配了对每个文件只签一次并带描述、签名失败让打包失败。
 - `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。
 - `workspace-smoke.mjs`：实现 workspace-smoke 的模块边界。
+
+子模块：
+
+- [fixtures/guidelines.md](fixtures/guidelines.md)：隔离进程夹具与本地更新源。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

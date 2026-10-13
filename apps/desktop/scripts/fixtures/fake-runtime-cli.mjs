@@ -1,5 +1,9 @@
-// monkeyai-runtime 的替身：按 FAKE_RUNTIME_SCENARIO 演 login / logout 子命令的 stdin/stdout 协议，给 runtime-cli.test.mjs 用。
-// 真实协议见 apps/runtime/cmd/monkeyai-runtime/main.go。
+/**
+ * [INPUT]: 接收 runtime CLI 参数、stdin 消息与 FAKE_RUNTIME_SCENARIO 场景选择。
+ * [OUTPUT]: 输出登录或退出事件，并在测试目录记录保存握手与退出参数。
+ * [POS]: runtime-cli.test.mjs 的进程替身；模拟异常退出、超时与凭据保存失败。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createInterface } from 'node:readline'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

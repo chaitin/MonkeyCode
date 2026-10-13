@@ -43,7 +43,7 @@
 - `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
 - `tray-menu.ts`：生成中英文托盘动作；更新入口按更新状态显示，安全存储入口由 Linux 宿主提供。
 - `update-controller.ts`：实现 update-controller 的模块边界；入口 REMIND_LATER_MS、UpdateCheckMode、UpdatePreferences、readUpdatePreferences。
-- `updater.ts`：实现 updater 的模块边界；入口 UpdaterHandle、setupUpdater。
+- `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；覆盖更新地址时保持单段 Range，与安装包配置一致。
 - `web-payload.ts`：前端产物缺失时的原生兜底对话框文案。渲染进程起不来，设置页和更新弹窗都不存在。
 - `web-security.ts`：实现 web-security 的模块边界；入口 WEB_SCHEME、WEB_HOST、WEB_URL、webOrigin。
 - `workspace-host.ts`：实现 workspace-host 的模块边界；入口 sessionWorkspace、setupWorkspaceHost。

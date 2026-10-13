@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Office 预览宿主源码、Electron 视图替身与文件传输替身。
+ * [OUTPUT]: 验证缓存和上传流程、视图隔离、撤销、主题与数量上限。
+ * [POS]: 桌面 Office 预览的宿主边界回归；子进程监督由独立测试覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable, Writable } from 'node:stream'

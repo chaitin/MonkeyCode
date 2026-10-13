@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖更新控制器、宿主装配源码与隔离的 Electron、IPC 和偏好存储替身。
+ * [OUTPUT]: 验证更新状态、提醒策略、可信入口与更新源覆盖配置。
+ * [POS]: 桌面更新单元回归；真实 HTTP 与文件校验由 updater-http-smoke.mjs 覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -331,7 +337,7 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
   for (const url of ['https://user:secret@updates.example.test/mac/arm64', 'ftp://updates.example.test/mac/arm64']) assert.equal(setup(true, '', { MONKEYAI_UPDATE_URL: url }).feeds.length, 0)
   for (const url of ['http://127.0.0.1:8080/mac/arm64', 'http://localhost:8080/mac/arm64', 'http://[::1]:8080/mac/arm64', 'https://updates.example.test/mac/arm64']) {
     const override = setup(true, '', { MONKEYAI_UPDATE_URL: url })
-    assert.deepEqual(override.feeds, [{ provider: 'generic', url }])
+    assert.deepEqual(override.feeds, [{ provider: 'generic', url, useMultipleRangeRequest: false }])
     assert.notEqual(override.handlers.get('update:status')().state, 'error')
     assert.equal(override.handle.active, true)
   }

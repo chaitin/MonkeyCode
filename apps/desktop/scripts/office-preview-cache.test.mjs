@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Office 源字节缓存源码、临时文件与可控时钟。
+ * [OUTPUT]: 验证指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
+ * [POS]: 桌面 Office 缓存回归；不启动预览服务，不读取真实工作区文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'

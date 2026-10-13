@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Office 预览服务监督源码、子进程替身与临时资源目录。
+ * [OUTPUT]: 验证就绪端口、崩溃退避、停止回收与随包字体配置。
+ * [POS]: 桌面 Office 服务生命周期回归；不启动真实预览进程。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron 与 electron-updater；复用更新控制器、可信 IPC 和宿主偏好存取。
+ * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口。
+ * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, Notification } from 'electron'
@@ -56,7 +62,8 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       // 更新包只有 sha512 校验，传输层必须是 HTTPS；只有本机回环地址允许 http，供打包后联调。
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
       if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password) throw new Error('更新地址须为 HTTPS URL，且不能包含用户名或密码；本机测试可用 http://127.0.0.1。')
-      autoUpdater.setFeedURL({ provider: 'generic', url: url.href })
+      // 与安装包配置一致：差分块逐段请求，兼容 OSS 默认的单段 Range 响应。
+      autoUpdater.setFeedURL({ provider: 'generic', url: url.href, useMultipleRangeRequest: false })
     } else {
       const file = join(process.resourcesPath, 'app-update.yml')
       if (!existsSync(file)) return inactive('unconfigured')
