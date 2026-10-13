@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖Zustand、WorkspaceScope 与会话界面偏好读写。
+ * [OUTPUT]: 提供工作区选择类型、EMPTY_WORKSPACE 与 useWorkspacePanel。
+ * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'

@@ -1,46 +1,84 @@
-import type { BrowserBounds } from '@monkeyai/host-bridge'
+/**
+ * [INPUT]: 依赖 DOM 布局、含祖先透明度的计算样式和命中测试；使用宿主的 BrowserBounds 契约。
+ * [OUTPUT]: 导出遮挡来源、命中规则、动画目标筛选与原生视图边界计算。
+ * [POS]: workspace 原生视图的几何判断；供 NativeViewport 同步遮挡和裁切边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import type { BrowserBounds, NativeViewportObstructionReason } from '@monkeyai/host-bridge'
+
+export interface NativeViewportObstruction {
+  element: HTMLElement
+  reason: NativeViewportObstructionReason
+  bounds: DOMRect
+  overlap: BrowserBounds
+  style: CSSStyleDeclaration
+}
 
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], .design-chat-drag-shield'
 /** 悬停展开的侧栏是固定浮层，原生预览画在它上面；贴边的 1px 误差不算挡住。 */
 const SIDEBARS = '[data-slot="sidebar-container"], [data-slot="sidebar"][data-mobile="true"]'
 const SIDEBAR_OVERLAP = 8
 
-function hidden(style: CSSStyleDeclaration): boolean {
-  return style.visibility === 'hidden' || style.visibility === 'collapse' || style.display === 'none'
+/** 浮层及其祖先的动画可改变遮挡；视口祖先的动画可改变原生视图位置。 */
+export function nativeViewportMotionTarget(target: Element, viewport: HTMLElement): boolean {
+  const selector = `${OVERLAYS}, ${SIDEBARS}`
+  return target.contains(viewport) || target.matches(selector) || target.querySelector(selector) !== null
 }
 
-function overlaps(bounds: DOMRect, rect: DOMRect, minimum: number): boolean {
-  const width = Math.min(bounds.right, rect.right) - Math.max(bounds.left, rect.left)
-  const height = Math.min(bounds.bottom, rect.bottom) - Math.max(bounds.top, rect.top)
-  return width > minimum && height > minimum
+function hidden(element: HTMLElement, style = getComputedStyle(element)): boolean {
+  if (style.visibility === 'hidden' || style.visibility === 'collapse' || style.display === 'none') return true
+  // 退场节点仍可保留矩形、inert 和 pointer-events:none；透明度为零时已经不再绘制。
+  // opacity 不继承，但祖先为零会让整棵子树不可见。
+  for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+    if ((ancestor === element ? style : getComputedStyle(ancestor)).opacity === '0') return true
+  }
+  return false
+}
+
+function intersection(bounds: DOMRect, rect: DOMRect, minimum = 0): BrowserBounds | null {
+  const x = Math.max(bounds.left, rect.left), y = Math.max(bounds.top, rect.top)
+  const width = Math.min(bounds.right, rect.right) - x
+  const height = Math.min(bounds.bottom, rect.bottom) - y
+  return width > minimum && height > minimum ? { x, y, width, height } : null
 }
 
 /** 所有矩形都使用页面 CSS 坐标；菜单在聊天栏内时不遮挡右侧原生视图。 */
-export function nativeViewportObscured(viewport: HTMLElement, bounds = viewport.getBoundingClientRect()): boolean {
+export function nativeViewportObstruction(viewport: HTMLElement, bounds = viewport.getBoundingClientRect()): NativeViewportObstruction | null {
   const document = viewport.ownerDocument
-  const coveredBySidebar = [...document.querySelectorAll<HTMLElement>(SIDEBARS)].some(element => {
-    if (element.contains(viewport)) return false
-    if (hidden(getComputedStyle(element))) return false
-    return [...element.getClientRects()].some(rect => overlaps(bounds, rect, SIDEBAR_OVERLAP))
-  })
-  if (coveredBySidebar) return true
-  return [...document.querySelectorAll<HTMLElement>(OVERLAYS)].some(element => {
-    // 预览也可能处于弹窗内部，其祖先弹窗不构成遮挡。
-    if (element.contains(viewport)) return false
+  for (const element of document.querySelectorAll<HTMLElement>(SIDEBARS)) {
+    if (element.contains(viewport)) continue
     const style = getComputedStyle(element)
-    if (hidden(style)) return false
-    return [...element.getClientRects()].some(rect => {
-      const left = Math.max(bounds.left, rect.left), right = Math.min(bounds.right, rect.right)
-      const top = Math.max(bounds.top, rect.top), bottom = Math.min(bounds.bottom, rect.bottom)
-      if (right <= left || bottom <= top) return false
+    if (hidden(element, style)) continue
+    for (const rect of element.getClientRects()) {
+      const overlap = intersection(bounds, rect, SIDEBAR_OVERLAP)
+      if (overlap) return { element, reason: 'sidebar-overlap', bounds: rect, overlap, style }
+    }
+  }
+  for (const element of document.querySelectorAll<HTMLElement>(OVERLAYS)) {
+    // 预览也可能处于弹窗内部，其祖先弹窗不构成遮挡。
+    if (element.contains(viewport)) continue
+    const style = getComputedStyle(element)
+    if (hidden(element, style)) continue
+    for (const rect of element.getClientRects()) {
+      const overlap = intersection(bounds, rect)
+      if (!overlap) continue
       // Base UI 的透明点击拦截层没有可见内容，不应挡住下方真正弹层的命中测试。
-      const painted = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2)
+      const painted = document.elementsFromPoint(overlap.x + overlap.width / 2, overlap.y + overlap.height / 2)
         .find(hit => !hit.hasAttribute('data-base-ui-inert'))
-      if (painted && element.contains(painted)) return true
+      let reason: NativeViewportObstructionReason
+      if (painted && element.contains(painted)) reason = 'hit-test'
       // 不可交互的提示及退场动画仍会绘制，但浏览器不会将其纳入命中测试。
-      return style.pointerEvents === 'none' || !!element.closest('[inert]')
-    })
-  })
+      else if (style.pointerEvents === 'none') reason = 'pointer-events-none'
+      else if (element.closest('[inert]')) reason = 'inert'
+      else continue
+      return { element, reason, bounds: rect, overlap, style }
+    }
+  }
+  return null
+}
+
+export function nativeViewportObscured(viewport: HTMLElement, bounds = viewport.getBoundingClientRect()): boolean {
+  return nativeViewportObstruction(viewport, bounds) !== null
 }
 
 const PANEL = '.design-session-canvas, .design-session-chat, .workspace-panel'

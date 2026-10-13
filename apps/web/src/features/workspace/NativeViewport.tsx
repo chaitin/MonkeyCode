@@ -1,10 +1,21 @@
+/**
+ * [INPUT]: 依赖 React、CSS 动画、遮挡判断与诊断适配器，以及调用方注入的展示、隐藏和截图动作。
+ * [OUTPUT]: 导出 NativeViewport，同步原生视图、缓存画面与宿主诊断记录。
+ * [POS]: workspace 浏览器、HTML 与 Office 预览共用的原生视图生命周期。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { BrowserBounds } from '@monkeyai/host-bridge'
-import { nativeViewportBounds, nativeViewportObscured } from './native-viewport'
+import type { BrowserBounds, NativeViewportSurface } from '@monkeyai/host-bridge'
+import { host } from '@/services/host'
+import { nativeViewportBounds, nativeViewportMotionTarget, nativeViewportObscured, nativeViewportObstruction } from './native-viewport'
+import { createNativeViewportReporter } from './native-viewport-diagnostics'
 import './native-viewport.css'
 
+const SIDEBAR_FOLLOW_MS = 320
+
 interface Props<T> {
+  surface: NativeViewportSurface
   identity: string
   /** 页面导航/刷新时丢弃旧画面；null 表示空白页或加载错误，无需截图。 */
   snapshotKey?: string | null
@@ -18,7 +29,7 @@ interface Props<T> {
   children?: ReactNode
 }
 /** 原生视图下始终保留最近一次成功画面，仅在 DOM 浮层实际遮挡时切换。 */
-export function NativeViewport<T>({ identity, snapshotKey = identity, active = true, className, show, onShown, hide, capture, onError, children }: Props<T>) {
+export function NativeViewport<T>({ surface, identity, snapshotKey = identity, active = true, className, show, onShown, hide, capture, onError, children }: Props<T>) {
   const { t } = useTranslation()
   const viewport = useRef<HTMLDivElement>(null)
   const snapshot = useRef<HTMLDivElement>(null)
@@ -28,6 +39,7 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
     const element = viewport.current, layer = snapshot.current
     if (!active || !element || !layer) return
     const api = callbacks.current
+    const report = createNativeViewportReporter(surface, host.reportNativeViewport)
     let current = true, live = false, scheduled = 0, painting = 0, generation = 0, last = ''
     let captureTimer: ReturnType<typeof setTimeout> | undefined, hideTimer: ReturnType<typeof setTimeout> | undefined
     let capturing: Promise<void> | null = null
@@ -66,8 +78,10 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
       if (!current) return
       const rect = element.getBoundingClientRect()
       const visible = document.visibilityState !== 'hidden' && rect.width > 0 && rect.height > 0
-      const obscured = visible && nativeViewportObscured(element, rect)
+      const obstruction = visible ? nativeViewportObstruction(element, rect) : null
+      const obscured = obstruction !== null
       const bounds = nativeViewportBounds(element)
+      report(!visible ? 'hidden' : obscured ? 'obscured' : 'visible', rect, obstruction, 'ready' in layer.dataset)
       const key = !visible ? 'hidden' : obscured ? 'obscured' : JSON.stringify(bounds)
       if (key === last) return
       last = key
@@ -111,36 +125,55 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
       }
     }
     const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update) }
-    // 侧栏悬停展开有 200ms 宽度动画，属性一变就要跟着量，不能等动画结束才发现它盖住了预览。
-    let following = 0
-    const followSidebar = () => {
-      const until = performance.now() + 320
-      const step = () => {
-        schedule()
-        following = performance.now() < until ? requestAnimationFrame(step) : 0
-      }
-      cancelAnimationFrame(following)
-      following = requestAnimationFrame(step)
+    // 透明度和位移的逐帧变化不会产生 DOM mutation；与侧栏跟踪共用一条绘制循环。
+    let following = 0, followUntil = 0
+    const motions = new Set<Animation>()
+    const followMotion = () => {
+      following = 0
+      if (!current) return
+      schedule()
+      for (const motion of motions) if (!motion.pending && motion.playState !== 'running') motions.delete(motion)
+      if (performance.now() < followUntil || motions.size > 0) following = requestAnimationFrame(followMotion)
     }
+    const startFollowing = () => { if (!following) following = requestAnimationFrame(followMotion) }
+    const onMotionStart = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Element) || !nativeViewportMotionTarget(target, element)) return
+      for (const motion of target.getAnimations()) {
+        // 无限旋转的加载图标不应让原生视口永久逐帧扫描。
+        if (motion.effect && Number.isFinite(motion.effect.getComputedTiming().endTime)) motions.add(motion)
+      }
+      startFollowing()
+    }
+    // 侧栏属性先于 CSS 过渡生效，保留原来的短时跟踪。
     const onMutations = (records: MutationRecord[]) => {
       schedule()
-      if (records.some(record => record.attributeName === 'data-collapsible' || record.attributeName === 'data-state' || record.attributeName === 'data-layout-collapsible')) followSidebar()
+      if (records.some(record => record.attributeName === 'data-collapsible' || record.attributeName === 'data-state' || record.attributeName === 'data-layout-collapsible')) {
+        followUntil = performance.now() + SIDEBAR_FOLLOW_MS
+        startFollowing()
+      }
     }
     const resize = new ResizeObserver(schedule), mutations = new MutationObserver(onMutations)
     resize.observe(element)
-    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'role', 'data-slot', 'data-open', 'data-closed', 'data-collapsible', 'data-state', 'data-layout-collapsible'] })
+    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'role', 'data-slot', 'data-open', 'data-closed', 'data-starting-style', 'data-ending-style', 'data-collapsible', 'data-state', 'data-layout-collapsible'] })
     window.addEventListener('resize', schedule)
     document.addEventListener('visibilitychange', schedule)
     document.addEventListener('scroll', schedule, true)
+    document.addEventListener('transitionrun', onMotionStart, true)
+    document.addEventListener('animationstart', onMotionStart, true)
     document.addEventListener('transitionend', schedule, true)
     document.addEventListener('animationend', schedule, true)
+    document.addEventListener('transitioncancel', schedule, true)
+    document.addEventListener('animationcancel', schedule, true)
     schedule()
     return () => {
+      report('released', element.getBoundingClientRect(), null, 'ready' in layer.dataset)
       current = false
       generation++
       cancelAnimationFrame(scheduled)
       cancelAnimationFrame(painting)
       cancelAnimationFrame(following)
+      motions.clear()
       clearTimeout(captureTimer)
       clearTimeout(hideTimer)
       resize.disconnect()
@@ -148,14 +181,18 @@ export function NativeViewport<T>({ identity, snapshotKey = identity, active = t
       window.removeEventListener('resize', schedule)
       document.removeEventListener('visibilitychange', schedule)
       document.removeEventListener('scroll', schedule, true)
+      document.removeEventListener('transitionrun', onMotionStart, true)
+      document.removeEventListener('animationstart', onMotionStart, true)
       document.removeEventListener('transitionend', schedule, true)
       document.removeEventListener('animationend', schedule, true)
+      document.removeEventListener('transitioncancel', schedule, true)
+      document.removeEventListener('animationcancel', schedule, true)
       layer.style.backgroundImage = ''
       delete layer.dataset.ready
       delete layer.dataset.obscured
       void api.hide().catch(() => {})
     }
-  }, [identity, active, snapshotKey])
+  }, [surface, identity, active, snapshotKey])
   return (
     <div className={'native-viewport ' + className} ref={viewport}>
       <div className="native-viewport-snapshot" ref={snapshot}>

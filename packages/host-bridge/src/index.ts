@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、账号类型、浏览器降级宿主及共享品牌契约。
+ * [OUTPUT]: 提供 HostApi、账号类型、浏览器降级宿主、品牌和原生视口诊断契约。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
 // 会话数据走 ACP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
 
-import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalHost, WorkspaceScope } from './workspace'
+import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalHost, WorkspaceScope, NativeViewportDiagnostic } from './workspace'
 import type { BrowserControlHost } from './browser-control'
 import { readServerBranding, type Branding } from './branding.ts'
 export { DEFAULT_BRANDING, readServerBranding, type Branding } from './branding.ts'
@@ -19,6 +19,7 @@ export { browserUrl } from './browser-url.ts'
 export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
+export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'
 import { ErrorCode, type RuntimeEndpoint } from '@monkeyai/protocol'
 
 export interface SlideDeckExportRequest {
@@ -197,6 +198,8 @@ export interface HostApi {
   listFonts(): Promise<string[]>
   /** 应用信息加主进程日志的位置与大小 */
   getDiagnostics(): Promise<Diagnostics>
+  /** 桌面宿主接收原生视口状态变化，写入现有日志；旧宿主或浏览器可不提供。 */
+  reportNativeViewport?(diagnostic: NativeViewportDiagnostic): Promise<void>
   /** 在系统文件管理器里打开日志目录；浏览器版 reject */
   openLogsDirectory(): Promise<void>
   getPrefs(): Promise<Prefs>

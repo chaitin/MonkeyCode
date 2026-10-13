@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 node:test、TypeScript 组件加载器，以及工作区预览和会话产物组件。
+ * [OUTPUT]: 验证产物选择、资源释放、动画期间的原生视图恢复与诊断事件。
+ * [POS]: web/test 的工作区交互回归；宿主与绘制调度由测试替身控制。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -6,6 +12,8 @@ import { createInstance } from 'i18next'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
 import * as preview from '../src/shared/file-preview.ts'
 import * as nativeViewport from '../src/features/workspace/native-viewport.ts'
+import * as nativeViewportDiagnostics from '../src/features/workspace/native-viewport-diagnostics.ts'
+import type { NativeViewportDiagnostic } from '@monkeyai/host-bridge'
 import * as htmlArtifact from '../src/entities/design-canvas/html-artifact.ts'
 import * as workspacePath from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
@@ -110,6 +118,7 @@ async function fixture(language = 'zh-CN') {
     './HtmlPreviewViewport': { HtmlPreviewViewport: 'HtmlPreviewViewport' },
     './NativeViewport': { NativeViewport: 'NativeViewport' },
     './native-viewport': nativeViewport,
+    './native-viewport-diagnostics': nativeViewportDiagnostics,
     './native-viewport.css': {},
     './tool-presentation': presentation,
     '@/entities/tool-call/presentation': presentation,
@@ -417,18 +426,24 @@ test('closing an HTML preview before its URL arrives revokes the late result', a
 test('native previews cache decoded frames, tolerate capture failures, and cancel obsolete hides and page captures', async t => {
   const f = await fixture()
   const shown: unknown[][] = [], hidden: string[] = [], observers: any[] = []
+  const diagnostics: NativeViewportDiagnostic[] = []
+  f.dependencies['@/services/host'].host.reportNativeViewport = async (entry: NativeViewportDiagnostic) => { diagnostics.push(entry) }
   const frames = new Map<number, () => void>(), timers = new Map<number, { callback: () => void; delay: number }>()
-  const listeners = new Map<string, () => void>()
+  const listeners = new Map<string, (event?: unknown) => void>()
   let overlays: { x: number; y: number; width: number; height: number }[] = []
   let captures = 0, handle = 0
   let capture = () => Promise.reject<string>(new Error('capture_failed'))
   let decode = () => Promise.resolve()
   const rect = { x: 100, y: 200, width: 300, height: 400 }
   const box = (value: typeof rect) => ({ ...value, left: value.x, top: value.y, right: value.x + value.width, bottom: value.y + value.height })
-  const popup = { contains: (node: unknown) => node === popup, getClientRects: () => overlays.map(box), closest: () => null, hasAttribute: () => false }
+  class MotionElement {}
+  let motionEnd = 600
+  const motion = { pending: false, playState: 'running', effect: { getComputedTiming: () => ({ endTime: motionEnd }) } }
+  let popup = Object.assign(new MotionElement(), { localName: 'div', getAttribute: (name: string) => name === 'role' ? 'menu' : null, contains: (node: unknown) => node === popup, getClientRects: () => overlays.map(box), closest: () => null, hasAttribute: () => false, matches: () => true, getAnimations: () => [motion] })
+  const popupStyle = { visibility: 'visible', opacity: '1' }
   const document = {
     body: {}, visibilityState: 'visible',
-    querySelectorAll: () => overlays.length ? [popup] : [],
+    querySelectorAll: (selector: string) => !selector.includes('sidebar-container') && overlays.length ? [popup] : [],
     elementsFromPoint: () => [popup],
     addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
     removeEventListener: (name: string) => listeners.delete(name),
@@ -446,7 +461,8 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
     cancelAnimationFrame: (id: number) => frames.delete(id),
     setTimeout: (callback: () => void, delay: number) => { timers.set(++handle, { callback, delay }); return handle },
     clearTimeout: (id: number) => timers.delete(id),
-    getComputedStyle: () => ({ visibility: 'visible' }),
+    getComputedStyle: () => popupStyle,
+    Element: MotionElement,
     Image: class { src = ''; decode() { return decode() } },
   }
   class Observer {
@@ -463,7 +479,7 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
     t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else Reflect.deleteProperty(globalThis, key) })
   }
   const props = {
-    identity: 'preview', snapshotKey: 'page-1', active: true, className: 'preview',
+    surface: 'browser', identity: 'preview', snapshotKey: 'page-1', active: true, className: 'preview',
     show: async (...args: unknown[]) => { shown.push(args) },
     hide: async () => { hidden.push('preview') },
     capture: () => { captures++; return capture() },
@@ -483,6 +499,7 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
   flush()
   await tick()
   assert.deepEqual(shown, [[{ ...rect, radius: 0 }]])
+  assert.equal(diagnostics.at(-1)?.state, 'visible')
   runTimer(100)
   await tick()
   assert.equal(captures, 1, 'prewarm the cache after the native view has painted')
@@ -491,11 +508,41 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
   await changed()
   assert.deepEqual(hidden, [])
   overlays[0].width = 160
+  popupStyle.opacity = '0'
   await changed()
+  assert.deepEqual(hidden, [], 'a fully transparent first animation frame is not an obstruction')
+  listeners.get('animationstart')!({ target: popup })
+  flush()
+  popupStyle.opacity = '0.25'
+  flush(); await tick()
   flush(); flush()
-  assert.deepEqual(hidden, ['preview'])
+  assert.deepEqual(hidden, ['preview'], 'opacity changes hide the view during the animation without a DOM mutation or animationend')
+  motion.playState = 'finished'
+  flush(); flush()
+  assert.equal(frames.size, 0, 'tracking stops when the finite animation finishes')
+  motionEnd = Number.POSITIVE_INFINITY
+  motion.playState = 'running'
+  listeners.get('animationstart')!({ target: popup })
+  flush(); flush(); flush()
+  assert.equal(frames.size, 0, 'an infinite animation does not keep scanning the DOM')
+  motionEnd = 600
+  motion.playState = 'finished'
+  popupStyle.opacity = '1'
   assert.ok('obscured' in layer.dataset && !('ready' in layer.dataset), 'with no cached frame, show the temporary placeholder instead of a white viewport')
   assert.ok(text(mounted.render()).includes('关闭弹层后恢复'))
+  assert.equal(diagnostics.at(-1)?.state, 'obscured')
+  assert.equal(diagnostics.at(-1)?.obstruction?.element.role, 'menu')
+  assert.equal(diagnostics.at(-1)?.obstruction?.reason, 'hit-test')
+  assert.equal(diagnostics.at(-1)?.snapshotReady, false)
+  const reportsBeforeRepeatedMutation = diagnostics.length
+  await changed()
+  assert.equal(diagnostics.length, reportsBeforeRepeatedMutation, 'unrelated DOM mutations do not repeat an unchanged obstruction log')
+  const previousBlocker = diagnostics.at(-1)!.obstruction!.element.instance
+  popup = Object.assign(new MotionElement(), popup)
+  await changed()
+  assert.equal(diagnostics.length, reportsBeforeRepeatedMutation + 1, 'a replacement blocker is reported even while visibility remains obscured')
+  assert.notEqual(diagnostics.at(-1)!.obstruction!.element.instance, previousBlocker)
+  assert.deepEqual(hidden, ['preview'], 'diagnostic changes do not issue another native hide')
 
   capture = () => Promise.resolve('data:image/png;base64,frame')
   overlays = []
@@ -552,6 +599,30 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
   runTimer(250); flush(); flush()
   assert.equal(hidden.length, 3, 'rapid menu open/close cancels pending hiding')
 
+  capture = () => Promise.resolve('data:image/png;base64,closing')
+  overlays = [{ ...rect }]
+  await changed()
+  flush(); flush()
+  assert.ok('obscured' in layer.dataset)
+  const shownBeforeFade = shown.length
+  motion.playState = 'running'
+  listeners.get('transitionrun')!({ target: popup })
+  flush()
+  popupStyle.opacity = '0'
+  flush(); await tick()
+  assert.equal(shown.length, shownBeforeFade + 1, 'a fully faded popup restores the native view even before it unmounts')
+  motion.playState = 'idle'
+  listeners.get('transitioncancel')!({ target: popup })
+  flush(); flush()
+  assert.equal(frames.size, 0, 'a cancelled transition stops its tracking loop')
+  assert.equal('obscured' in layer.dataset, false, 'restoring the view also removes the misleading overlay placeholder')
+  assert.equal(diagnostics.at(-1)?.state, 'visible')
+  assert.equal(diagnostics.at(-1)?.obstruction, null)
+  popupStyle.opacity = '1'
+  overlays = []
+  await changed()
+  capture = () => new Promise(resolve => { finish = resolve })
+
   runTimer(100)
   await tick()
   props.snapshotKey = 'page-2'
@@ -561,6 +632,8 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
   await tick()
   assert.equal(layer.style.backgroundImage, '', 'the old page capture cannot repopulate the cache')
   flush(); await tick()
+  motion.playState = 'running'
+  listeners.get('animationstart')!({ target: popup })
   props.active = false
   mounted.render()
   const inactiveCaptures = captures
@@ -568,6 +641,7 @@ test('native previews cache decoded frames, tolerate capture failures, and cance
   assert.equal(captures, inactiveCaptures)
   assert.equal(layer.style.backgroundImage, '')
   mounted.dispose()
+  assert.equal(diagnostics.at(-1)?.state, 'released')
   assert.equal(listeners.size, 0)
   assert.ok(observers.every(observer => observer.disconnected))
   assert.equal(timers.size, 0)

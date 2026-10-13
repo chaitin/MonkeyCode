@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖日志模块、可注入路径规则与隔离文件目录。
- * [OUTPUT]: 验证日志写入、轮转、诊断入口及跨平台目录约定。
+ * [OUTPUT]: 验证日志轮转、诊断入口、原生视口上报校验与跨平台目录约定。
  * [POS]: 日志边界回归；真实文件权限按宿主能力校验，路径规则分别覆盖 POSIX 和 Windows。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,7 +32,7 @@ function fixture(t, pathApi = require('node:path')) {
   const opened = []
   let openFailure = ''
   const webContents = { mainFrame: {} }
-  const window = { webContents }
+  const window = { id: 7, webContents }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const electron = {
     app: { getVersion: () => '1.2.3', getName: () => 'MonkeyAI Test', isPackaged: false, setAppLogsPath: () => {}, getPath: () => dir },
@@ -120,6 +120,79 @@ test('diagnostics IPC reports versions with the log location and opens the log f
   f.failOpen('no file manager')
   // 跨 IPC 只传 message：错误码作为 message，openPath 的原因留在 cause
   await assert.rejects(f.handlers.get('diagnostics:openLogs')(), error => error.message === 'logs_open_failed' && error.cause === 'no file manager')
+})
+
+function viewportDiagnostic() {
+  return {
+    viewportId: 'viewport-test', surface: 'browser', state: 'obscured', snapshotReady: false,
+    viewport: { x: 500, y: 100, width: 500, height: 600 },
+    obstruction: {
+      reason: 'hit-test',
+      element: { instance: 1, tag: 'div', role: 'menu', slot: 'dropdown-menu-content', path: 'body > div:nth-child(2)' },
+      bounds: { x: 450, y: 200, width: 300, height: 200 }, overlap: { x: 500, y: 200, width: 250, height: 200 },
+      style: { opacity: '1', visibility: 'visible', display: 'block', pointerEvents: 'auto', zIndex: '50' },
+      inert: false, open: true, closed: false,
+    },
+  }
+}
+
+test('viewport diagnostics pass through preload into main.log with structural fields only', async t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir)
+  f.logging.setupDiagnosticsIpc(() => 'ready')
+  let host
+  const electron = {
+    contextBridge: { exposeInMainWorld: (_name, value) => { host = value } },
+    ipcRenderer: { invoke: async (channel, ...args) => f.handlers.get(channel)(...args), on() {} },
+  }
+  new Function('require', 'exports', compile('../src/preload/index.ts'))(name => {
+    assert.equal(name, 'electron')
+    return electron
+  }, {})
+  const diagnostic = viewportDiagnostic()
+  diagnostic.url = 'https://private.test/?token=SECRET'
+  diagnostic.obstruction.element.textContent = 'PRIVATE_CONTENT'
+  diagnostic.obstruction.image = 'PRIVATE_SCREENSHOT'
+  await host.reportNativeViewport(diagnostic)
+  const entry = JSON.parse(lines(f.file).at(-1).split('[native-viewport] ')[1])
+  assert.equal(entry.windowId, 7)
+  assert.equal(entry.viewportId, 'viewport-test')
+  assert.equal(entry.obstruction.reason, 'hit-test')
+  assert.deepEqual(entry.obstruction.overlap, { x: 500, y: 200, width: 250, height: 200 })
+  assert.equal(entry.snapshotReady, false)
+  assert.doesNotMatch(readFileSync(f.file, 'utf8'), /SECRET|PRIVATE_CONTENT|PRIVATE_SCREENSHOT|private\.test/)
+  await host.reportNativeViewport({ ...viewportDiagnostic(), state: 'visible', obstruction: null, snapshotReady: true })
+  const restored = JSON.parse(lines(f.file).at(-1).split('[native-viewport] ')[1])
+  assert.equal(restored.state, 'visible')
+  assert.equal(restored.obstruction, null)
+})
+
+test('viewport diagnostic IPC rejects malformed, oversized and contradictory records before logging', t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir)
+  f.logging.setupDiagnosticsIpc(() => 'ready')
+  const report = f.handlers.get('diagnostics:native-viewport')
+  const before = readFileSync(f.file, 'utf8')
+  for (const mutate of [
+    value => { value.surface = 'unknown' },
+    value => { value.state = 'unknown' },
+    value => { value.state = 'visible' },
+    value => { value.obstruction = null },
+    value => { value.obstruction.reason = 'unknown' },
+    value => { value.obstruction.element.instance = 0 },
+    value => { value.viewport.x = Number.NaN },
+    value => { value.viewport.width = -1 },
+    value => { value.obstruction.overlap.width = Number.POSITIVE_INFINITY },
+    value => { value.snapshotReady = 'false' },
+    value => { value.obstruction.element.role = 'x'.repeat(129) },
+    value => { value.obstruction.element.path = 'x'.repeat(1025) },
+  ]) {
+    const value = viewportDiagnostic()
+    mutate(value)
+    assert.throws(() => report(value), /invalid_request/)
+  }
+  for (const value of [undefined, null, [], 'message']) assert.throws(() => report(value), /invalid_request/)
+  assert.equal(readFileSync(f.file, 'utf8'), before)
 })
 
 for (const { name, pathApi, dataDirectory, expected } of [

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享 UI、工作区路径函数与宿主文件定位接口。
+ * [OUTPUT]: 提供WorkspaceToolbar 和 WorkspaceViewModes，提供路径导航与展示模式切换。
+ * [POS]: workspace 文件及改动页共用工具栏；读取和刷新动作由调用方注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

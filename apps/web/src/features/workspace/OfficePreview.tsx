@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主 officePreview 与 OfficePreviewViewport。
+ * [OUTPUT]: 提供OfficePreview，创建和撤销文档预览地址并提供失败重试。
+ * [POS]: workspace Office 资源生命周期；原生展示交给 OfficePreviewViewport。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'

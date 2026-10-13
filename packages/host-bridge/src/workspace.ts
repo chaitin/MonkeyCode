@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
+ * [OUTPUT]: 导出浏览器、HTML/Office 预览、终端接口及原生视口诊断类型。
+ * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export interface WorkspaceScope {
   accountId: string
   sessionId: string
@@ -30,6 +36,28 @@ export interface BrowserBounds {
   height: number
   /** 视图贴着圆角面板时，用同一半径裁切原生层。原生视图不吃 CSS overflow。 */
   radius?: number
+}
+export type NativeViewportSurface = 'browser' | 'html' | 'office'
+export type NativeViewportVisibility = 'visible' | 'obscured' | 'hidden' | 'released'
+export type NativeViewportObstructionReason = 'sidebar-overlap' | 'hit-test' | 'pointer-events-none' | 'inert'
+/** 只包含界面结构与几何；不传网页地址、正文、输入值或截图数据。 */
+export interface NativeViewportDiagnostic {
+  viewportId: string
+  surface: NativeViewportSurface
+  /** 前端的显示决策；released 表示该轮视图生命周期已清理。 */
+  state: NativeViewportVisibility
+  viewport: BrowserBounds
+  snapshotReady: boolean
+  obstruction: {
+    reason: NativeViewportObstructionReason
+    element: { instance: number; tag: string; role: string | null; slot: string | null; path: string }
+    bounds: BrowserBounds
+    overlap: BrowserBounds
+    style: { opacity: string; visibility: string; display: string; pointerEvents: string; zIndex: string }
+    inert: boolean
+    open: boolean
+    closed: boolean
+  } | null
 }
 export interface BrowserState extends WorkspaceScope {
   /** 设计浏览器标签。缺省或 main 是会话里的默认页。 */

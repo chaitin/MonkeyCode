@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖WorkspacePanel 及各工作区子面板的类名和主题变量。
+ * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式。
+ * [POS]: workspace 样式入口，由 WorkspacePanel 引入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .workspace-panel {
   container: workspace / inline-size;
   height: 100%;

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖ACP 工作区改动查询、调用方的会话文件列表与 workspace/store。
+ * [OUTPUT]: 提供ChangesPane，切换 Git 改动和会话产物并打开文件差异。
+ * [POS]: workspace 改动列表；文件内容由 FileViewer 读取和展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

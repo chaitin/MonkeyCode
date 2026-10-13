@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 Electron 用户数据目录、文件系统和受校验的 IPC。
- * [OUTPUT]: 提供分来源日志写入、轮转、刷新与诊断入口。
+ * [INPUT]: 依赖 Electron 用户数据目录、文件系统、宿主诊断契约和受校验的 IPC。
+ * [OUTPUT]: 提供分来源日志、轮转与诊断入口，接收原生视口的结构化状态变化。
  * [POS]: 桌面宿主共用的文件日志边界；收集主进程与子进程诊断，不接收凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,9 +9,10 @@ import { join } from 'node:path'
 import { format } from 'node:util'
 import { app, shell } from 'electron'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
-import { handle, none } from './ipc'
+import type { BrowserBounds, NativeViewportDiagnostic } from '@monkeyai/host-bridge'
+import { flag, handle, integer, none, record, text, trustedWindow } from './ipc'
 
-// 主进程的文件日志：main、runtime、engine 三个来源写同一个 main.log，按大小轮转。
+// 主进程、运行时、引擎和设计能力共用 main.log，按大小轮转。
 // 写入用同步 append：主进程日志量很小（运行时的几行输出加关键事件），同步写保证顺序、崩溃前已落盘，
 // 也不用处理流的背压和退出前的 drain；代价是每行一次系统调用，这个量级可以忽略。
 // 不记任何凭据：token、网关密钥、MCP headers 从不经过这里；运行时的 init 消息也不打印。
@@ -22,6 +23,9 @@ export type LogSource = 'main' | 'runtime' | 'engine' | 'design'
 export const LOG_FILE = 'main.log'
 export const MAX_LOG_BYTES = 5 * 1024 * 1024
 export const LOG_HISTORY = 3
+const DIAGNOSTIC_LABEL_LIMIT = 128
+const DIAGNOSTIC_PATH_LIMIT = 1024
+const DIAGNOSTIC_COORDINATE_LIMIT = 1_000_000
 
 interface LogState {
   directory: string
@@ -190,8 +194,52 @@ export interface DiagnosticsSnapshot {
   logFileSize: number
 }
 
-/** 设置页诊断分区用的两个通道：读取诊断信息、在系统文件管理器里打开日志目录 */
+function diagnosticChoice<T extends string>(value: unknown, choices: readonly T[]): T {
+  if (typeof value !== 'string' || !choices.includes(value as T)) throw new Error(ErrorCode.invalidRequest)
+  return value as T
+}
+
+function diagnosticRect(value: unknown): BrowserBounds {
+  const rect = record(value, ErrorCode.invalidRequest)
+  const number = (key: string): number => {
+    const n = rect[key]
+    if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > DIAGNOSTIC_COORDINATE_LIMIT) throw new Error(ErrorCode.invalidRequest)
+    return n
+  }
+  const result = { x: number('x'), y: number('y'), width: number('width'), height: number('height') }
+  if (result.width < 0 || result.height < 0) throw new Error(ErrorCode.invalidRequest)
+  return result
+}
+
+/** 重建白名单字段，避免 DOM 内容或整页数据被附带写进日志。 */
+function nativeViewportDiagnostic(args: unknown[]): [NativeViewportDiagnostic] {
+  const value = record(args[0], ErrorCode.invalidRequest)
+  const label = (v: unknown) => text(v, ErrorCode.invalidRequest, DIAGNOSTIC_LABEL_LIMIT)
+  let obstruction: NativeViewportDiagnostic['obstruction'] = null
+  if (value.obstruction !== null) {
+    const source = record(value.obstruction, ErrorCode.invalidRequest)
+    const element = record(source.element, ErrorCode.invalidRequest), style = record(source.style, ErrorCode.invalidRequest)
+    obstruction = {
+      reason: diagnosticChoice(source.reason, ['sidebar-overlap', 'hit-test', 'pointer-events-none', 'inert'] as const),
+      element: { instance: integer(element.instance, ErrorCode.invalidRequest, 1), tag: label(element.tag), role: element.role === null ? null : label(element.role), slot: element.slot === null ? null : label(element.slot), path: text(element.path, ErrorCode.invalidRequest, DIAGNOSTIC_PATH_LIMIT) },
+      bounds: diagnosticRect(source.bounds), overlap: diagnosticRect(source.overlap),
+      style: { opacity: label(style.opacity), visibility: label(style.visibility), display: label(style.display), pointerEvents: label(style.pointerEvents), zIndex: label(style.zIndex) },
+      inert: flag(source.inert, ErrorCode.invalidRequest), open: flag(source.open, ErrorCode.invalidRequest), closed: flag(source.closed, ErrorCode.invalidRequest),
+    }
+  }
+  const state = diagnosticChoice(value.state, ['visible', 'obscured', 'hidden', 'released'] as const)
+  if ((state === 'obscured') !== (obstruction !== null)) throw new Error(ErrorCode.invalidRequest)
+  return [{
+    viewportId: label(value.viewportId), surface: diagnosticChoice(value.surface, ['browser', 'html', 'office'] as const), state,
+    viewport: diagnosticRect(value.viewport), snapshotReady: flag(value.snapshotReady, ErrorCode.invalidRequest), obstruction,
+  }]
+}
+
+/** 设置页读取日志位置；原生视口经可信主 frame 上报显示决策。 */
 export function setupDiagnosticsIpc(runtimeStatus: () => string): void {
+  handle('diagnostics:native-viewport', nativeViewportDiagnostic, (event, diagnostic) => {
+    writeLog('info', 'main', `[native-viewport] ${JSON.stringify({ windowId: trustedWindow(event).id, ...diagnostic })}`)
+  })
   handle('diagnostics:get', none, (): DiagnosticsSnapshot => ({
     name: app.getName(),
     version: app.getVersion(),

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主诊断接口、会话连接状态和设置投影。
+ * [OUTPUT]: 提供 DiagnosticsSection，展示环境信息、运行状态及日志目录入口。
+ * [POS]: 设置页的诊断分区；日志由宿主落盘，页面读取位置并提供复制和定位动作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

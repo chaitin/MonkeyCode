@@ -21,6 +21,7 @@
 - [src/features/settings/guidelines.md](src/features/settings/guidelines.md)
 - [src/features/sessions/guidelines.md](src/features/sessions/guidelines.md)
 - [src/features/projects/guidelines.md](src/features/projects/guidelines.md)
+- [src/features/workspace/guidelines.md](src/features/workspace/guidelines.md)
 - [src/widgets/capabilities/guidelines.md](src/widgets/capabilities/guidelines.md)
 - [src/widgets/session-controls/guidelines.md](src/widgets/session-controls/guidelines.md)
 - [src/pages/guidelines.md](src/pages/guidelines.md)

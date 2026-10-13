@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖useContextPanel、浏览器占用状态与浏览器、终端、文件、改动面板。
+ * [OUTPUT]: 提供WorkspacePanel，组合当前会话的工作区页签。
+ * [POS]: workspace 组合入口；会话目录和产物由调用方传入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖Marp 的幻灯片 HTML 和样式渲染能力。
+ * [OUTPUT]: 提供marpPreviewDocument，生成独立的幻灯片 HTML 文档。
+ * [POS]: workspace 延迟加载的幻灯片渲染器；结果交给 HtmlPreview 隔离展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Marp } from '@marp-team/marp-core'
 
 /** 由隔离的 HTML 预览承载，主题和 frontmatter CSS 不进入应用的 DOM。 */

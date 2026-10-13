@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖ACP 目录分页查询、workspace/store 与共享图片拖动协议。
+ * [OUTPUT]: 提供FilesPane，展示目录并按位置缓存条目和滚动位置。
+ * [POS]: workspace 文件入口；选中文件交给 store，内容由 FileViewer 展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

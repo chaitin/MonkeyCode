@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖NativeViewport 的快照状态属性与共享主题变量。
+ * [OUTPUT]: 提供原生视图容器、缓存画面与无快照时的暂停提示样式。
+ * [POS]: workspace 原生视图展示样式；不决定何时隐藏宿主视图。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .native-viewport {
   position: relative;
 }

@@ -12,7 +12,7 @@
 - `ConnectorDependencies.tsx`：实现 ConnectorDependencies 的模块边界；入口 ConnectorDependencies。
 - `ConnectorDialogs.tsx`：分“基本信息”“认证设置”两组创建或编辑连接器；描述拦截密钥形态，新建请求头认证时内联保存首份凭证，已有凭证由 ConnectorAccess 配置。
 - `ConnectorSetupDialog.tsx`：菜单外的凭证配置宿主；选择后启用当前对话，切换账号、页面或删除连接器时关闭。
-- `DiagnosticsSection.tsx`：实现 DiagnosticsSection 的模块边界；入口 DiagnosticsSection。
+- `DiagnosticsSection.tsx`：展示宿主环境、运行状态与日志目录，提供诊断信息复制及引擎重启动作。
 - `ExpertsSection.tsx`：实现 ExpertsSection 的模块边界；入口 ExpertsSection。
 - `LinuxDesktopEntrySection.tsx`：外观分区的 Linux Wayland 入口；只在 AppImage 缺 .desktop 时渲染创建按钮。
 - `LocalToolDialog.tsx`：实现 LocalToolDialog 的模块边界；入口 LocalToolDialog。

@@ -4,6 +4,6 @@
 
 成员清单：
 
-- `index.ts`：通过 contextBridge 暴露 HostApi；品牌读取映射到 auth:branding，参数在主进程校验。
+- `index.ts`：通过 contextBridge 暴露 HostApi；品牌读取和原生视口诊断经专用 IPC，参数在主进程校验。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,7 +1,13 @@
+/**
+ * [INPUT]: 依赖 node:test、JSDOM 与 native-viewport 的遮挡和边界判断。
+ * [OUTPUT]: 验证遮挡来源、动画目标筛选、透明节点过滤和原生视图裁切。
+ * [POS]: web/test 中的原生预览几何回归；组件生命周期由 session-results.test.ts 验证。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { nativeViewportBounds, nativeViewportObscured } from '../src/features/workspace/native-viewport.ts'
+import { nativeViewportBounds, nativeViewportMotionTarget, nativeViewportObscured, nativeViewportObstruction } from '../src/features/workspace/native-viewport.ts'
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom')
 
@@ -28,6 +34,11 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   assert.equal(nativeViewportObscured(viewport), false, 'touching edges is not overlap')
   rect = new dom.window.DOMRect(450, 200, 300, 200)
   assert.equal(nativeViewportObscured(viewport), true)
+  const obstruction = nativeViewportObstruction(viewport)!
+  assert.equal(obstruction.element, popup)
+  assert.equal(obstruction.reason, 'hit-test')
+  assert.deepEqual(obstruction.overlap, { x: 500, y: 200, width: 250, height: 200 })
+  assert.equal(obstruction.bounds, rect)
   hits = [viewport, popup]
   assert.equal(nativeViewportObscured(viewport), false, 'a menu painted behind the viewport is not an obstruction')
   const blocker = document.createElement('div')
@@ -56,9 +67,24 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   popup.getClientRects = () => [rect] as unknown as DOMRectList
   popup.style.pointerEvents = 'none'
   assert.equal(nativeViewportObscured(viewport), true, 'non-interactive overlays still paint even when absent from hit testing')
+  assert.equal(nativeViewportObstruction(viewport)?.reason, 'pointer-events-none')
   popup.style.pointerEvents = ''
   popup.setAttribute('inert', '')
   assert.equal(nativeViewportObscured(viewport), true, 'a closing popup can be inert while its exit animation remains visible')
+  assert.equal(nativeViewportObstruction(viewport)?.reason, 'inert')
+  popup.style.opacity = '0'
+  assert.equal(nativeViewportObscured(viewport), false, 'an invisible closing popup must not keep the preview hidden')
+  popup.style.opacity = '0.5'
+  assert.equal(nativeViewportObscured(viewport), true, 'a partially faded popup still covers the preview')
+  popup.style.opacity = ''
+  const portal = document.createElement('div')
+  document.body.append(portal)
+  portal.append(popup)
+  portal.style.opacity = '0'
+  assert.equal(nativeViewportObscured(viewport), false, 'a transparent portal makes its popup invisible too')
+  portal.style.opacity = '1'
+  assert.equal(nativeViewportObscured(viewport), true, 'a visible portal restores its popup obstruction')
+  portal.remove()
   popup.remove()
   const sidebar = document.createElement('div')
   sidebar.setAttribute('data-slot', 'sidebar-container')
@@ -69,8 +95,26 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   assert.equal(nativeViewportObscured(viewport), false, 'a one-pixel border does not count as the sidebar covering the preview')
   sidebar.getClientRects = () => [new dom.window.DOMRect(0, 0, 540, 800)] as unknown as DOMRectList
   assert.equal(nativeViewportObscured(viewport), true, 'a hover-expanded sidebar paints over the native preview')
+  assert.equal(nativeViewportObstruction(viewport)?.element, sidebar)
+  assert.equal(nativeViewportObstruction(viewport)?.reason, 'sidebar-overlap')
   sidebar.style.display = 'none'
   assert.equal(nativeViewportObscured(viewport), false)
+  sidebar.style.display = ''
+  sidebar.style.opacity = '0'
+  assert.equal(nativeViewportObscured(viewport), false, 'an invisible sidebar does not obscure the preview')
+})
+
+test('motion tracking covers overlays and their ancestors but skips unrelated and decorative elements', t => {
+  const dom = new JSDOM('<!doctype html><body><main><div id="viewport"></div></main><section><div role="menu"><span id="spinner"></span></div></section><div data-slot="sidebar-container"></div><footer></footer></body>')
+  t.after(() => dom.window.close())
+  const document = dom.window.document
+  const viewport = document.querySelector('#viewport') as HTMLElement
+  for (const selector of ['#viewport', 'main', '[role="menu"]', 'section', '[data-slot="sidebar-container"]']) {
+    assert.equal(nativeViewportMotionTarget(document.querySelector(selector)!, viewport), true, selector)
+  }
+  for (const selector of ['#spinner', 'footer']) {
+    assert.equal(nativeViewportMotionTarget(document.querySelector(selector)!, viewport), false, selector)
+  }
 })
 
 test('native view stays under the browser chrome and clips to a rounded panel corner', () => {

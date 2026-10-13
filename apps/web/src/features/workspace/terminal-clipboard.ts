@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主平台类型、键盘事件信息和终端选区状态。
+ * [OUTPUT]: 提供terminalShortcut、terminalShortcutLabel 与 TerminalClipboardAction。
+ * [POS]: workspace 终端剪贴板规则；TerminalPane 的键盘和菜单共用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { HostPlatform } from '@monkeyai/host-bridge'
 
 export type TerminalClipboardAction = 'copy' | 'paste' | 'selectAll'

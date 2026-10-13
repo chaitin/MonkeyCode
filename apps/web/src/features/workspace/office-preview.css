@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖OfficePreviewViewport 的容器类名。
+ * [OUTPUT]: 提供Office 原生预览的尺寸和白色背景。
+ * [POS]: workspace Office 预览样式，由 OfficePreview 引入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .office-preview-viewport {
   flex: 1;
   min-height: 300px;

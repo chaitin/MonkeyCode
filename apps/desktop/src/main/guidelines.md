@@ -23,7 +23,7 @@
 - `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；仅主实例注册协议，Linux 主窗口就绪后检查安全存储。
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
 - `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选。
-- `logging.ts`：主进程的文件日志：main、runtime、engine 三个来源写同一个 main.log，按大小轮转。
+- `logging.ts`：将主进程与子进程日志写入 main.log 并按大小轮转；校验原生视口诊断白名单，记录窗口和遮挡来源。
 - `office-preview-cache.ts`：Office 源字节临时缓存，按路径和指纹命中，负责过期淘汰与延迟删除。
 - `office-preview-host.ts`：隔离文档预览视图；从 runtime 读取文件，经本机预览服务转换和展示。
 - `office-preview-server.ts`：按需启动并监督本机 Office 预览服务，取得端点并在退出时回收。

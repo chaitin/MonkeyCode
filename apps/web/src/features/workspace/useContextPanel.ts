@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖路由会话标识、账号实体与 workspace/store。
+ * [OUTPUT]: 提供useContextPanel，提供当前会话的工作区状态和稳定操作回调。
+ * [POS]: workspace 路由适配层；调用方无需自行拼接账号与会话作用域。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useMemo } from 'react'
 import { useMatch } from 'react-router'
 import type { SessionFileChange } from '@monkeyai/protocol'

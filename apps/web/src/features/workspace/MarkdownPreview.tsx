@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享 Markdown 渲染器、frontmatter 解析与延迟加载的 Marp 渲染。
+ * [OUTPUT]: 提供MarkdownPreview，区分普通文档与 Marp 幻灯片。
+ * [POS]: workspace Markdown 入口；幻灯片经 HtmlPreview 隔离样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'

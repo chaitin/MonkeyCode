@@ -8,8 +8,8 @@
 - `browser-control.ts`：定义系统浏览器连接、授权、控制与状态订阅接口。
 - `browser-url.ts`：校验浏览器目标 URL，拒绝非网页协议。
 - `hotkeys.ts`：以物理键位规范化快捷键；宿主与前端共用匹配规则。
-- `index.ts`：导出 HostApi 与账号契约；提供浏览器降级宿主，品牌查询共用 branding.ts。
-- `workspace.ts`：定义按账号和会话归属的浏览器、HTML 预览与终端接口。
+- `index.ts`：导出 HostApi、账号与原生视口诊断契约；提供浏览器降级宿主，品牌查询共用 branding.ts。
+- `workspace.ts`：定义浏览器、HTML/Office 预览与终端接口，以及视图边界、状态和结构化遮挡诊断。
 
 公开品牌使用 `GET /api/auth/v1/branding`。
 响应字段为 `product_name` 和 `workspace_name`。

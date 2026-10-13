@@ -71,7 +71,8 @@
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。
 - `mermaid.test.ts`：回归场景包括：viewer SVG keeps the entire viewBox and gives markers, labels and styles independent IDs。
 - `message-blocks.test.ts`：回归场景包括：adjacent thoughts and tools form one process block while prose keeps its chronological position。
-- `native-viewport.test.ts`：回归场景包括：overlay detection checks geometry, stacking, transparent blockers, and ancestor dialogs。
+- `native-viewport.test.ts`：验证遮挡来源、重叠区域、透明度过滤、动画目标筛选与原生视口裁切。
+- `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：回归场景包括：navigation bounds include negative coordinates and rotated images。
 - `pending-messages.test.ts`：回归场景包括：compact queue supports keyboard movement, native dragging, sending and collapsing。
 - `prefs-store.test.ts`：回归场景包括：saved themes agree with native appearance and invalid values default to following the system。
@@ -87,7 +88,7 @@
 - `session-notifications.test.ts`：回归场景包括：header and sidebar use the same request, execution, completion and error priority。
 - `session-page.test.ts`：回归场景包括：conversation subscriptions keep snapshots stable while configuration loads and resets。
 - `session-reconnect.test.ts`：回归场景包括：reconnect delays double from 1.5s and cap at 30s。
-- `session-results.test.ts`：回归场景包括：workspace orders frequent tools first and file view mode changes keep the same content component。
+- `session-results.test.ts`：验证预览与快照缓存；覆盖无 DOM 变化时的动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
 - `session-store.test.ts`：回归场景包括：session file summaries survive paging and live changes update the summary while older messages remain visible。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。

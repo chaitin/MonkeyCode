@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主 htmlPreview、HTML 媒体转换与共享文档约束。
+ * [OUTPUT]: 提供HtmlPreview，创建和撤销桌面预览地址，浏览器端使用受限 iframe。
+ * [POS]: workspace HTML 资源生命周期；原生展示交给 HtmlPreviewViewport。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'

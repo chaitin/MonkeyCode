@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC 与 HostApi 宿主契约。
- * [OUTPUT]: 向主页面暴露 window.monkeyai，包括登录前的品牌查询。
+ * [OUTPUT]: 向主页面暴露 window.monkeyai，包括品牌查询与原生视口诊断上报。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,6 +21,7 @@ const host: HostApi = {
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   listFonts: () => ipcRenderer.invoke('fonts:list'),
   getDiagnostics: () => ipcRenderer.invoke('diagnostics:get'),
+  reportNativeViewport: diagnostic => ipcRenderer.invoke('diagnostics:native-viewport', diagnostic),
   openLogsDirectory: () => ipcRenderer.invoke('diagnostics:openLogs'),
   getPrefs: () => ipcRenderer.invoke('prefs:get'),
   setPrefs: (patch: Prefs) => ipcRenderer.invoke('prefs:set', patch),

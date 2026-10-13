@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主 terminal、延迟加载的 xterm、主题和剪贴板快捷键。
+ * [OUTPUT]: 提供TerminalPane，连接会话终端、回放输出并同步输入与尺寸。
+ * [POS]: workspace 终端入口；卸载时解除附着，终端进程由宿主保持。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

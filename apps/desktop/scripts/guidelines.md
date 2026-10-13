@@ -36,7 +36,7 @@
 - `html-preview-smoke.mjs`：实现 html-preview-smoke 的模块边界。
 - `html-preview.test.mjs`：验证 html-preview 的行为。
 - `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
-- `logging.test.mjs`：验证日志回显、轮转和诊断入口；两类路径规则均独立覆盖，真实权限检查仅适用于 POSIX。
+- `logging.test.mjs`：验证日志回显、轮转、原生视口经 preload 落盘及字段校验；两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `prefs.test.mjs`：验证 prefs 的行为。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
 - `preview-navigation.test.mjs`：验证 preview-navigation 的行为。

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主 browser 接口、React 状态和共用 NativeViewport。
+ * [OUTPUT]: 提供BrowserPane，提供会话浏览器的标签、地址导航与内容模式。
+ * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -227,7 +233,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const viewScope: BrowserTarget = { ...scope, tabId: activeTab }
   const blank = !state || state.url === 'about:blank'
   const viewport = (
-    <NativeViewport identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && !visibleContent && !blank && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
+    <NativeViewport surface="browser" identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && !visibleContent && !blank && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
       show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>

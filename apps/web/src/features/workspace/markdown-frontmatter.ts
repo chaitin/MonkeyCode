@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖js-yaml 的 JSON_SCHEMA 与原始 Markdown 文本。
+ * [OUTPUT]: 提供markdownFrontmatter，分离文首 YAML 映射并识别 marp 标记。
+ * [POS]: workspace 文档解析；供 MarkdownPreview 选择渲染路径。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { load, JSON_SCHEMA } from 'js-yaml'
 
 /** 只识别文档开头的 YAML 映射，正文中的分隔线和 Setext 标题仍交给 Markdown。 */

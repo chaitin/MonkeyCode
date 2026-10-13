@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖React、共享 UI、BrowserState 与调用方注入的浏览器动作。
+ * [OUTPUT]: 提供DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer。
+ * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { RefObject } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'

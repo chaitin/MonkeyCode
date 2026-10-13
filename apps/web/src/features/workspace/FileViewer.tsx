@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖ACP 文件和差异读取、workspace/store 与 HTML、Markdown、Office 预览组件。
+ * [OUTPUT]: 提供FileViewer，按文件来源读取内容并切换预览、源码和差异。
+ * [POS]: workspace 文件查看入口；原生资源生命周期由各预览组件承担。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionFilePreview, WorkspaceDiff } from '@monkeyai/protocol'
