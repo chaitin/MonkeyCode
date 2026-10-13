@@ -56,7 +56,7 @@ test('audio container exposes waveform editing and saves a non-destructive trim'
   assert.deepEqual(operations[0], { type: 'node.update', nodeId: 'audio-1', patch: { type: 'audio', trimStartMs: 750, trimEndMs: 4250 } })
 })
 
-test('audio playback uses a local blob URL and the play button starts media', async (t) => {
+test('audio playback uses a local blob URL and the play button starts media', { timeout: 5000 }, async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const originalFetch = globalThis.fetch
@@ -66,8 +66,10 @@ test('audio playback uses a local blob URL and the play button starts media', as
   const originalPause = window.HTMLMediaElement.prototype.pause
   let played = 0
   let createdType = ''
+  let markUrlCreated!: () => void
+  const urlCreated = new Promise<void>(resolve => { markUrlCreated = resolve })
   globalThis.fetch = async () => new Response(new Blob(['audio'], { type: 'application/octet-stream' }), { status: 200 })
-  URL.createObjectURL = source => { createdType = (source as Blob).type; return 'blob:audio-test' }
+  URL.createObjectURL = source => { createdType = (source as Blob).type; markUrlCreated(); return 'blob:audio-test' }
   URL.revokeObjectURL = () => {}
   window.HTMLMediaElement.prototype.play = async function () { played += 1 }
   window.HTMLMediaElement.prototype.pause = function () {}
@@ -88,8 +90,8 @@ test('audio playback uses a local blob URL and the play button starts media', as
   })
   await React.act(async () => {
     root.render(React.createElement(AudioNodeContent, { sessionId: 's', path: '.monkeyai/design/s/assets/audio/voice.m4a', node: { id: 'audio-1', type: 'audio', source: 'assets/audio/voice.m4a', x: 0, y: 0, width: 480, height: 112, zIndex: 0, durationMs: 5000 } }))
-    await new Promise(resolve => setTimeout(resolve, 0))
   })
+  await React.act(async () => { await urlCreated })
   assert.equal(createdType, 'audio/mp4')
   const play = container.querySelector('[aria-label="播放音频"]') as HTMLButtonElement
   assert.equal(play.disabled, false)

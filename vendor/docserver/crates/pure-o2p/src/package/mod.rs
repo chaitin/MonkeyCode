@@ -3,7 +3,7 @@
 mod odf;
 mod opc;
 mod uri;
-mod xml;
+pub(crate) mod xml;
 mod zip_package;
 
 pub use odf::Manifest;

@@ -1,8 +1,8 @@
 use crate::diagnostics::{ConvertError, Severity, Warning, WarningLocation};
+use crate::package::xml::{unescape_text, Reader};
 use crate::package::Package;
 use crate::{Format, Output};
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::Reader;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
 
@@ -382,7 +382,7 @@ fn parse_shared_strings(input: &[u8]) -> Result<Vec<RichText>, ConvertError> {
             }
             Event::Text(text) if in_si && in_t && !in_phonetic => current
                 .text
-                .push_str(&text.unescape().map_err(|e| invalid(e.to_string()))?),
+                .push_str(&unescape_text(&text).map_err(|e| invalid(e.to_string()))?),
             Event::CData(text) if in_si && in_t && !in_phonetic => {
                 current.text.push_str(&String::from_utf8_lossy(&text))
             }
@@ -880,7 +880,7 @@ fn parse_xlsx_sheet(
                 }
             }
             Event::Text(text) if mode != 0 && !in_phonetic => {
-                let value_text = text.unescape().map_err(|e| invalid(e.to_string()))?;
+                let value_text = unescape_text(&text).map_err(|e| invalid(e.to_string()))?;
                 if mode == 1 {
                     value.push_str(&value_text);
                     if in_run {
@@ -1269,9 +1269,7 @@ fn parse_ods(package: &Package) -> Result<(Vec<Sheet>, Vec<Warning>), ConvertErr
                 _ => {}
             },
             Event::Text(value) if in_cell => {
-                let value = value
-                    .unescape()
-                    .map_err(|error| invalid(error.to_string()))?;
+                let value = unescape_text(&value).map_err(|error| invalid(error.to_string()))?;
                 text.push_str(&value);
                 html.push_str(&escape(&value));
             }
@@ -2226,7 +2224,6 @@ where
         return Err(invalid("workbook XML exceeds the size limit"));
     }
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     loop {
         let event = reader
@@ -2243,6 +2240,15 @@ where
 #[cfg(test)]
 mod md_tests {
     use super::*;
+
+    #[test]
+    fn shared_string_entities_preserve_spaces_and_skip_phonetics() {
+        let strings = parse_shared_strings(br#"<sst><si><r><t>A &amp; B</t></r><rPh><t>&amp;ignored</t></rPh><r><t>&#32;&#x43;&amp;lt;</t></r></si></sst>"#)
+            .unwrap();
+        let text: String = strings[0].runs.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(text, "A & B C&lt;");
+        assert!(parse_shared_strings(b"<sst><si><t>&unknown;</t></si></sst>").is_err());
+    }
 
     #[test]
     fn extract_workbook_lists_sheets_and_cells() {

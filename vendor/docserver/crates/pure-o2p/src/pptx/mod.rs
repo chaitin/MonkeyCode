@@ -8,11 +8,11 @@ use crate::api::Options;
 use crate::fixed::FixedOutput;
 use crate::model::color::Color;
 use crate::model::geometry::{Path, PathCommand, Point, Rect};
+use crate::package::xml::{unescape_text, Reader};
 use crate::package::{OpcPackage, Package, RelationshipType};
 use crate::ConvertError;
 use model::{Paragraph, RawShape, RawShapeKind, TextBody, ThemeModel};
 use quick_xml::events::Event;
-use quick_xml::Reader;
 use std::io::{Read, Seek};
 
 pub fn convert_to_fixed<R: Read + Seek>(reader: R) -> Result<FixedOutput, ConvertError> {
@@ -178,7 +178,6 @@ fn parse_theme(package: &Package) -> ThemeModel {
         return ThemeModel::default();
     };
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut theme = ThemeModel::default();
     let mut scheme = None::<String>;
@@ -249,7 +248,6 @@ fn parse_shapes_legacy(
     theme: &ThemeModel,
 ) -> Result<Vec<RawShape>, ConvertError> {
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut shapes = Vec::new();
     let mut current: Option<RawShape> = None;
@@ -485,7 +483,7 @@ fn parse_shapes_legacy(
             }
             Ok(Event::Text(event)) => {
                 if in_text {
-                    if let Ok(value) = event.unescape() {
+                    if let Ok(value) = unescape_text(&event) {
                         text.push_str(&value);
                     }
                 }
@@ -1144,7 +1142,6 @@ fn parse_presentation_info(
     input: &[u8],
 ) -> Result<(crate::model::geometry::Rect, Vec<(String, String)>), ConvertError> {
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut width = 720.0;
     let mut height = 540.0;
@@ -1223,6 +1220,38 @@ mod md_tests {
             .descendants()
             .find(|node| node.is_element() && node.tag_name().name() == name)
             .unwrap()
+    }
+
+    #[test]
+    fn legacy_shape_text_preserves_entities_and_spaces() {
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            "[Content_Types].xml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"<Types/>").unwrap();
+        let package = Package::open(Cursor::new(zip.finish().unwrap().into_inner())).unwrap();
+        let opc = OpcPackage::open(&package).unwrap();
+        let shapes = parse_shapes_legacy(
+            br#"<sp><txBody><p><r><t>A &amp; B &#67; &amp;lt;</t></r></p></txBody></sp>"#,
+            "ppt/slides/slide1.xml",
+            &opc,
+            &package,
+            &ThemeModel::default(),
+        )
+        .unwrap();
+        assert_eq!(shapes.len(), 1);
+        let text: String = shapes[0]
+            .text
+            .as_ref()
+            .unwrap()
+            .paragraphs
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect();
+        assert_eq!(text, "A & B C &lt;");
     }
 
     #[test]

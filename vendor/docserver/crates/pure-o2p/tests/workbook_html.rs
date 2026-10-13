@@ -25,6 +25,20 @@ fn request(format: Format, bytes: Vec<u8>) -> Request {
 }
 
 #[test]
+fn xlsx_inline_text_and_formulas_decode_entities_once() {
+    let mut entries: [(&str, &[u8]); 3] = [
+        ("xl/workbook.xml", br#"<workbook xmlns:r="x"><sheets><sheet name="One" r:id="r1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>A &amp; B &#65; &amp;lt;</t></is></c><c r="B1"><f>IF(A1&lt;&#50;,&quot;A &amp; B&quot;,&quot;&amp;lt;&quot;)</f><v>1</v></c></row></sheetData></worksheet>"#),
+    ];
+    let output = convert(request(Format::Xlsx, zip_with(&entries))).unwrap();
+    let html = String::from_utf8(output.bytes).unwrap();
+    assert!(html.contains("A & B A &lt;"));
+    entries[2].1 = br#"<worksheet><sheetData><row r="1"><c r="A1"><f>&unknown;</f><v>1</v></c></row></sheetData></worksheet>"#;
+    assert!(convert(request(Format::Xlsx, zip_with(&entries))).is_err());
+}
+
+#[test]
 fn xlsx_html_is_self_contained_and_preserves_sheet_features() {
     let bytes = zip_with(&[
         (
