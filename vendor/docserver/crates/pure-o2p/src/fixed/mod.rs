@@ -6,11 +6,11 @@ use crate::model::fixed::{FixedDocument, FixedPage};
 use crate::model::geometry::{Image, Path, PathCommand, Point, Rect, Transform};
 use crate::model::text::{Glyph, GlyphRun};
 use crate::model::units::Pt;
+use crate::package::xml::{unescape_text, Reader};
 use crate::package::{Manifest, OpcPackage, Package, RelationshipType};
 use crate::text::{FontId, FontRegistry, TextDirection};
 use crate::ConvertError;
 use quick_xml::events::{BytesStart, BytesText, Event};
-use quick_xml::Reader;
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
@@ -105,7 +105,6 @@ pub(crate) fn odp_to_fixed_with_options<R: Read + Seek>(
 
 fn presentation_info(input: &[u8]) -> Result<(f64, f64, Vec<(String, String)>), ConvertError> {
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut width = 720.0;
     let mut height = 540.0;
@@ -175,7 +174,6 @@ fn parse_theme(package: &Package) -> Theme {
         return theme;
     };
     let mut reader = Reader::from_reader(bytes);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut colors: HashMap<String, Color> = HashMap::new();
     let mut major = None;
@@ -830,9 +828,8 @@ impl<'a> PptxPartParser<'a> {
         if !self.in_text {
             return;
         }
-        if let Ok(value) = event.unescape() {
-            let owned = value.into_owned();
-            self.push_text(&owned);
+        if let Ok(value) = unescape_text(event) {
+            self.push_text(&value);
         }
     }
 
@@ -923,7 +920,6 @@ fn parse_pptx_shapes<'a>(
         groups: Vec::new(),
     };
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     loop {
         let event = reader.read_event_into(&mut buffer);
@@ -970,7 +966,6 @@ fn parse_pptx_background<'a>(
         image: None,
     };
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut in_bg = false;
     let mut in_solid = false;
@@ -1320,7 +1315,6 @@ fn parse_odp(
 ) -> Result<Vec<(DisplayList, Rect)>, ConvertError> {
     let (registry, font_ids) = crate::text::discovery::registry_for_options(options, warnings);
     let mut reader = Reader::from_reader(input);
-    reader.config_mut().trim_text(true);
     let mut buffer = Vec::new();
     let mut pages = Vec::new();
     let mut layout_width = None;
@@ -1422,7 +1416,7 @@ fn parse_odp(
             }
             Ok(Event::Text(event)) => {
                 if in_text {
-                    if let Ok(value) = event.unescape() {
+                    if let Ok(value) = unescape_text(&event) {
                         text.push_str(value.as_ref());
                     }
                 }

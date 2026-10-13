@@ -20,7 +20,7 @@ unicode-segmentation = "1.12"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "bmp", "tiff", "webp"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
-quick-xml = "0.37"
+quick-xml = "0.41"
 roxmltree = "0.20"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 

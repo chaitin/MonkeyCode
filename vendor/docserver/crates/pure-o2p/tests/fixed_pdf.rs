@@ -403,6 +403,25 @@ fn writes_curve_commands_alpha_and_pdf_link_coordinates() {
 }
 
 #[test]
+fn odp_fixed_text_preserves_entity_spacing_and_single_decoding() {
+    let bytes = odp_package(br#"<office:document-content xmlns:office="urn:o" xmlns:draw="urn:d" xmlns:text="urn:t"><office:body><office:presentation><draw:page><draw:frame svg:width="20cm" svg:height="5cm"><draw:text-box><text:p>A &amp; B &#67; &amp;lt;</text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>"#);
+    let output = odp_to_fixed(Cursor::new(bytes)).unwrap();
+    let list = output.document.pages[0].display_list.as_ref().unwrap();
+    let text: String = list
+        .operations()
+        .iter()
+        .filter_map(|operation| {
+            if let pure_o2p::model::display_list::DisplayOp::GlyphRun { run, .. } = operation {
+                run.source_text.as_deref()
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(text, "A & B C &lt;");
+}
+
+#[test]
 fn parses_minimal_odp_into_fixed_document_with_structured_warnings() {
     let bytes = odp_package(
         br#"<?xml version="1.0"?><office:document-content xmlns:office="urn:o" xmlns:draw="urn:d" xmlns:text="urn:t"><office:body><office:presentation><draw:page><draw:frame svg:x="1cm" svg:y="2cm" svg:width="3cm" svg:height="1cm"><draw:text-box><text:p>Hello</text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>"#,
