@@ -30,6 +30,8 @@ async fn page_returns_html_for_unknown_id() {
     let js = js.text().await.unwrap();
     assert!(js.contains("pdfjsLib.TextLayer"));
     assert!(js.contains("formatBytes"), "preview must show human-readable sizes");
+    // 并发重排会让同一 canvas 上的两次 render 交错，画面上下颠倒；排版必须串行化
+    assert!(js.contains("async function layoutPass"), "preview must serialize layout passes");
     // 加载进度条：读取 + 渲染
     assert!(body.contains(r#"id="progress-bar""#));
     assert!(body.contains(r#"id="status-text""#));
