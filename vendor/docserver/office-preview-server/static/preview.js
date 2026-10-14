@@ -26,6 +26,10 @@ let zoom = 1;
 let renderingInitial = false;
 let totalPages = 0;
 let renderedPages = 0;
+// 同一张 canvas 上两轮 render 交错会在绘制中途重设画布尺寸，丢掉 pdf.js 写入的 y 轴翻转变换，
+// 页面于是上下颠倒（刷新重建即恢复）。串行化：任意时刻只跑一轮，期间的请求合并成结束后的一轮。
+let layingOut = false;
+let relayout = false;
 
 function showProgress(percent) {
   progressWrap.hidden = false;
@@ -138,7 +142,22 @@ async function renderPdf(url) {
 }
 
 async function layout() {
+  if (layingOut) { relayout = true; return; }
+  layingOut = true;
+  try {
+    do {
+      relayout = false;
+      await layoutPass();
+    } while (relayout);
+  } finally {
+    layingOut = false;
+  }
+}
+
+async function layoutPass() {
   if (!pages.length) return;
+  // 补跑轮次会重新数一遍，先归零，避免进度累加超过 100%
+  if (renderingInitial) renderedPages = 0;
   // 用 viewer 的 clientWidth：它已排除竖向滚动条占宽，避免滚动条出现后页面横向溢出
   const available = Math.max(80, (pdfViewer.clientWidth || window.innerWidth) - 24);
   for (const entry of pages) {
