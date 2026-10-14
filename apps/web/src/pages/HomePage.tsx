@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话、项目、设计选择与当前服务器的品牌状态。
- * [OUTPUT]: 提供 Work 与 Design 新建会话页面，并按任务类型展示模板与适用的设计资源。
+ * [OUTPUT]: 提供 Work 与 Design 新建会话页面，按任务类型展示设计资源，并同步提交所选项目身份与目录。
  * [POS]: 页面组合层；按任务选择输入外观，页面根界定展开输入框的内容区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,6 @@ export function HomePage() {
   const projects = useProjects((state) => state.projects)
   const projectsLoaded = useProjects((state) => state.loaded)
   const projectsError = useProjects((state) => state.error)
-  const requestedProject = projects.find((project) => project.id === projectId)
   const ready = useSessions((s) => s.ready)
   const connectError = useSessions((s) => s.connectError)
   const createSession = useSessions((s) => s.create)
@@ -93,18 +92,20 @@ export function HomePage() {
   useEffect(() => {
     if (ready && !config) void loadConfig()
   }, [ready, config, loadConfig])
-  const [cwd, setCwd] = useState('')
-  useEffect(() => {
-    setCwd(requestedProject?.cwd ?? requestedCwd)
-  }, [projectId, requestedProject?.id, requestedProject?.cwd, requestedCwd])
+  const workspaceContext = JSON.stringify([accountId, projectId, requestedCwd])
+  const [workspaceChoice, setWorkspaceChoice] = useState<{ context: string; projectId?: string; cwd: string }>()
+  const choice = workspaceChoice?.context === workspaceContext ? workspaceChoice : undefined
+  const selectedProjectId = choice ? choice.projectId : projectId ?? projects.find((project) => project.cwd === requestedCwd)?.id
+  const selectedProject = projects.find((project) => project.id === selectedProjectId)
+  // 路由项目在本次渲染直接生效，不能等 effect 填目录，否则输入框可能用上一页的目录（或空目录）提交。
+  const cwd = selectedProject?.cwd ?? choice?.cwd ?? requestedCwd
   const composer = useRef<ComposerHandle>(null)
   // `/` 和 `/projects/:id` 是同一个 HomePage，路由之间切换不会重新挂载，输入框上的 autoFocus 只在
   // 首次挂载时生效。换了项目就等于换了一个新任务的起点，光标得自己跟过去。
   useEffect(() => { composer.current?.focus() }, [projectId])
   const [busy, setBusy] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
-  const selectedProject = projects.find((project) => project.cwd === cwd)
-  const missingProject = Boolean(projectId && !requestedProject)
+  const missingProject = Boolean(selectedProjectId && !selectedProject)
   // 书签还在但文件夹已经不在了：说清楚原因，而不是等 session/new 回一个原因码
   const folderMissing = Boolean(selectedProject?.missing)
 
@@ -113,7 +114,7 @@ export function HomePage() {
     setPickingFolder(true)
     try {
       const dir = await host.pickFolder()
-      if (dir) setCwd(dir)
+      if (dir) setWorkspaceChoice({ context: workspaceContext, projectId: projects.find((project) => project.cwd === dir)?.id, cwd: dir })
     } catch (err) {
       notifyError(err)
     } finally {
@@ -122,6 +123,7 @@ export function HomePage() {
   }
 
   const start = async (text: string, attachments: FileAttachment[]) => {
+    if (missingProject) throw new Error(projectsError || t('projects.notFound'))
     if (!selectedModel) throw new Error(t('session.selectModel'))
     setBusy(true)
     try {
@@ -208,7 +210,7 @@ export function HomePage() {
                 error={projectsError}
                 disabled={busy || pickingFolder}
                 onSelect={(project) => {
-                  setCwd(project?.cwd ?? '')
+                  setWorkspaceChoice({ context: workspaceContext, projectId: project?.id, cwd: project?.cwd ?? '' })
                 }}
                 onPickFolder={host.kind === 'electron' ? () => void pick() : undefined}
               />

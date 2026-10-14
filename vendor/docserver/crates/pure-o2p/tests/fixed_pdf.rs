@@ -422,6 +422,56 @@ fn odp_fixed_text_preserves_entity_spacing_and_single_decoding() {
 }
 
 #[test]
+fn pptx_fixed_text_preserves_entities_and_rejects_invalid_references() {
+    for (content, expected) in [
+        ("A &amp; B &#67; &amp;lt;", Some("A & B C &lt;")),
+        ("A &unknown; B", None),
+        ("A &#0; B", None),
+        ("A &#x110000; B", None),
+    ] {
+        let slide = format!("<sld><spTree><sp><spPr><xfrm><off x=\"0\" y=\"0\"/><ext cx=\"9144000\" cy=\"914400\"/></xfrm></spPr><txBody><p><r><t>{content}</t></r></p></txBody></sp></spTree></sld>");
+        let result = pptx_to_fixed(Cursor::new(pptx_package(slide.as_bytes())));
+        if let Some(expected) = expected {
+            let output = result.unwrap();
+            let list = output.document.pages[0].display_list.as_ref().unwrap();
+            let text: String = list
+                .operations()
+                .iter()
+                .filter_map(|operation| {
+                    if let pure_o2p::model::display_list::DisplayOp::GlyphRun { run, .. } =
+                        operation
+                    {
+                        run.source_text.as_deref()
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(text.trim_end_matches('\n'), expected);
+        } else {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("invalid PPTX text"),
+                "{content}"
+            );
+        }
+    }
+}
+
+#[test]
+fn odp_fixed_rejects_unknown_and_invalid_text_references() {
+    for reference in ["&unknown;", "&#0;", "&#x110000;"] {
+        let content = format!("<office:document-content xmlns:office=\"urn:o\" xmlns:draw=\"urn:d\" xmlns:text=\"urn:t\"><office:body><office:presentation><draw:page><draw:frame svg:width=\"20cm\" svg:height=\"5cm\"><draw:text-box><text:p>A {reference} B</text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>");
+        assert!(
+            odp_to_fixed(Cursor::new(odp_package(content.as_bytes()))).is_err(),
+            "{reference}"
+        );
+    }
+}
+
+#[test]
 fn parses_minimal_odp_into_fixed_document_with_structured_warnings() {
     let bytes = odp_package(
         br#"<?xml version="1.0"?><office:document-content xmlns:office="urn:o" xmlns:draw="urn:d" xmlns:text="urn:t"><office:body><office:presentation><draw:page><draw:frame svg:x="1cm" svg:y="2cm" svg:width="3cm" svg:height="1cm"><draw:text-box><text:p>Hello</text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>"#,
@@ -445,6 +495,16 @@ fn rejects_pptx_without_presentation_part() {
     ]);
     let error = pptx_to_fixed(Cursor::new(bytes)).unwrap_err();
     assert!(error.to_string().contains("presentation"));
+}
+
+fn pptx_package(slide: &[u8]) -> Vec<u8> {
+    zip_package(&[
+        ("[Content_Types].xml", b"<Types/>"),
+        ("_rels/.rels", br#"<Relationships><Relationship Id="r1" Type="test/officeDocument" Target="ppt/presentation.xml"/></Relationships>"#),
+        ("ppt/presentation.xml", br#"<presentation xmlns:r="urn:r"><sldSz cx="9144000" cy="6858000"/><sldIdLst><sldId id="1" r:id="r1"/></sldIdLst></presentation>"#),
+        ("ppt/_rels/presentation.xml.rels", br#"<Relationships><Relationship Id="r1" Type="slide" Target="slides/slide1.xml"/></Relationships>"#),
+        ("ppt/slides/slide1.xml", slide),
+    ])
 }
 
 fn odp_package(content: &[u8]) -> Vec<u8> {

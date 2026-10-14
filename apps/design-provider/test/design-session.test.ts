@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, type CanvasMediaResponse, type DesignTaskState, type HtmlCanvasNode, type ImageCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
+import { CANVAS_TOOLS } from '../src/canvas/tools.ts'
 import { bundledDesignSystemRef, bundledStyleRef } from '../src/catalog/design-resources.ts'
 import { MEDIA_MCP_TOOLS } from '../src/media/tools.ts'
 import { designSelection } from '../src/task/task.ts'
@@ -122,7 +123,7 @@ test('a general design session initializes an untyped editable canvas', async t 
   assert.equal(skipped.styleDecision, 'skipped')
 })
 
-test('ordinary media profile exposes image generation without loading the canvas or design expert', async t => {
+test('ordinary media profile exposes image and video generation without loading the canvas or design expert', async t => {
   const f = await startDesign(t)
   const client = f.client('ordinary-media')
   await client.init()
@@ -132,12 +133,72 @@ test('ordinary media profile exposes image generation without loading the canvas
   assert.deepEqual(creation.preload_tools, [
     'mcp__monkeyai-media__media_edit_image',
     'mcp__monkeyai-media__media_generate_image',
+    'mcp__monkeyai-media__media_generate_video',
   ])
   assert.equal(creation.resource_config.mcp_config.servers.some(server => server.name === 'monkeyai-canvas'), false)
   const media = creation.resource_config.mcp_config.servers.find(server => server.name === 'monkeyai-media')
-  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_edit_image'])
+  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_edit_image', 'media_generate_video'])
   assert.equal(media?.headers?.['X-MonkeyAI-Session-ID'], sessionId)
   assert.equal(creation.resource_config.rules.some(rule => rule.path.includes('/.monkeyai/design/')), false)
+})
+
+test('canvas HTML definitions stay session-scoped across concurrent prototype and PPT clients and restart', async t => {
+  const f = await startDesign(t)
+  const client = f.client('scoped-canvas-tools')
+  await client.init()
+  const prototypeId = await client.newSession(design())
+  const deckId = await client.newSession(design({ designType: 'slide_deck' }))
+  const entry = (sessionId: string) => f.currentConfig(sessionId)!.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!
+  const connect = async (sessionId: string) => {
+    const config = entry(sessionId)
+    const mcp = new Client({ name: 'engine-scoped-tools', version: '1' })
+    await mcp.connect(new StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: config.headers } }))
+    t.after(() => mcp.close())
+    return mcp
+  }
+  const checkDefinitions = async () => {
+    const [prototype, deck] = await Promise.all([connect(prototypeId), connect(deckId)])
+    for (let round = 0; round < 2; round++) {
+      const [prototypeTools, deckTools] = await Promise.all([prototype.listTools(), deck.listTools()])
+      for (const tools of [prototypeTools.tools, deckTools.tools]) assert.deepEqual(tools.map(tool => tool.name), DESIGN_CANVAS_TOOLS)
+      const html = prototypeTools.tools.find(tool => tool.name === 'canvas_create_html')!
+      assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), false)
+      assert.equal(Object.hasOwn(html.inputSchema.properties!, 'style_source'), false)
+      assert.doesNotMatch(JSON.stringify(html), /PPTX|slide_index|style_source|edit-existing-deck/)
+      assert.deepEqual(deckTools.tools.find(tool => tool.name === 'canvas_create_html'), CANVAS_TOOLS.find(tool => tool.name === 'canvas_create_html'))
+    }
+  }
+  await checkDefinitions()
+  for (const sessionId of [prototypeId, deckId]) await f.ui('design_style_decision', { sessionId, decision: 'skipped' })
+  const page = await f.agentTool<{ node: HtmlCanvasNode; artifact_path: string }>(prototypeId, 'monkeyai-canvas', 'canvas_create_html', { title: 'Web console' })
+  assert.equal(page.isError, undefined, page.text)
+  assert.equal(page.result!.node.slideIndex, undefined)
+  assert.equal(page.result!.node.draft, undefined)
+  writeFileSync(join(page.result!.artifact_path, 'index.html'), '<!doctype html><main><h1>Web console</h1></main>')
+  assert.equal((await f.agentTool(prototypeId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: page.result!.node.id })).isError, undefined)
+  const slides = new Map<number, string>()
+  for (const slideIndex of [2, 1]) {
+    const slide = await f.agentTool<{ node: HtmlCanvasNode; artifact_path: string }>(deckId, 'monkeyai-canvas', 'canvas_create_html', { title: `Slide ${slideIndex}`, slide_index: slideIndex })
+    assert.equal(slide.isError, undefined, slide.text)
+    assert.equal(slide.result!.node.slideIndex, slideIndex)
+    assert.equal(slide.result!.node.draft, true)
+    slides.set(slideIndex, slide.result!.artifact_path)
+    writeFileSync(join(slide.result!.artifact_path, 'index.html'), `<!doctype html><h1>Slide ${slideIndex}</h1>`)
+    assert.equal((await f.agentTool(deckId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: slide.result!.node.id })).isError, undefined)
+  }
+  const duplicate = await f.agentTool(deckId, 'monkeyai-canvas', 'canvas_create_html', { slide_index: 1 })
+  assert.equal(duplicate.isError, true)
+  assert.equal(duplicate.text, 'duplicate_canvas_slide_index')
+  const prepared = await f.agentTool<{ manifest_path: string; slide_count: number }>(deckId, 'monkeyai-canvas', 'canvas_prepare_pptx', {})
+  assert.equal(prepared.isError, undefined, prepared.text)
+  assert.equal(prepared.result!.slide_count, 2)
+  const manifest = JSON.parse(readFileSync(prepared.result!.manifest_path, 'utf8'))
+  assert.deepEqual(manifest.slides, [1, 2].map(slide_index => ({ slide_index, artifact_path: slides.get(slide_index) })))
+
+  const before = entry(prototypeId).headers!.Authorization
+  await f.restartDesign()
+  await eventually(() => [prototypeId, deckId].every(sessionId => entry(sessionId).headers?.Authorization !== before), 'new credentials pushed to both sessions')
+  await checkDefinitions()
 })
 
 test('an invalid design selection keeps the session from being created', async t => {
@@ -190,8 +251,10 @@ test('slide deck style decision is recorded and bound into the task file', async
   assert.match(task, /`edit-existing-deck` routes do not require.*style selection card.*never call `design_await_style_choice`.*inherit the source PPTX visual style/s)
   assert.match(task, /binding local visual constraint/)
   assert.match(task, /call `design_await_style_choice` and wait for it to return in the same turn/)
-  assert.match(task, /browser_research` with `visible=true`.*search process is shown/s)
-  assert.match(task, /call `mcp__monkeyai_browser__browser_builtin_open` with `visible=true` for each source.*see the sources being read/s)
+  assert.match(task, /browser_research` with separate focused queries.*live browser panel state.*background by default.*user opens it.*background again when closed.*agents cannot change it/s)
+  assert.match(task, /Browser panel visibility is controlled exclusively by the user in the client.*Agents have no visibility parameter or panel-control tool/s)
+  assert.match(task, /call `mcp__monkeyai_browser__browser_builtin_open` for each source.*Reading a source never expands the browser panel/s)
+  assert.doesNotMatch(task, /browser_builtin_(?:set|get)_visibility|visible=(?:true|false)/)
   const context = JSON.parse(readFileSync(join(f.workspace, selected.localDesignPath, 'design-context.json'), 'utf8'))
   assert.equal(context.styleDecision, 'selected')
   assert.equal(context.styleRef.id, 'deck-bento')
@@ -212,6 +275,24 @@ test('design system changes are materialized and survive design state reloads', 
   assert.match(readFileSync(join(root, 'DESIGN_TASK.md'), 'utf8'), /Design System reference: `apple`/)
   assert.equal((await f.ui<DesignTaskState>('design_state', { sessionId })).designSystemRef?.id, ref.id)
   assert.equal((await f.ui<DesignTaskState>('design_system_set', { sessionId })).designSystemRef, null)
+})
+
+test('sending a story outline request with a selected text whiteboard reaches the engine', async t => {
+  const f = await startDesign(t)
+  const client = f.client('selected-text-ui')
+  await client.init()
+  const sessionId = await client.newSession(design({ designType: 'video' }))
+  const created = await f.ui<CanvasMediaResponse>('canvas_create_text', { sessionId, x: 10, y: 20 })
+  const nodeId = created.nodeIds[0]!
+  await f.ui('canvas_apply', { sessionId, operation: { type: 'node.update', nodeId, patch: { type: 'text', content: '一只三花猫种麦子，制作麦芽糖。' } } })
+  await f.ui('canvas_select', { sessionId, nodeIds: [nodeId], focusedNodeId: nodeId })
+  const attachments = await f.ui<unknown[]>('canvas_selected_sources', { sessionId })
+  assert.deepEqual(attachments, [], '白板引用不应伪造媒体附件')
+  await client.agent.request(M.sessionQueue.name, { sessionId, action: 'add', id: 'selected-text-story', text: '根据选中文本白板生成故事方案，不生成媒体。', attachments, canvasNodes: [{ id: nodeId, title: '文本容器', nodeType: 'text' }], sendIfIdle: true })
+  await until(() => f.engineLog().some(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === sessionId), 'selected text story request')
+  const sent = f.engineLog().find(entry => entry.direction === 'in' && entry.message.method === 'session/sendMessage' && entry.message.params?.session_id === sessionId)
+  assert.match(String(sent?.message.params?.message), /根据选中文本白板生成故事方案/)
+  assert.match(String(sent?.message.params?.message), new RegExp(`\\[画布节点\\] .*"id":"${nodeId}".*"nodeType":"text"`))
 })
 
 test('sending from a design session attaches the selected canvas image the interface got from the capability', async (t) => {
@@ -301,6 +382,7 @@ test('design session initializes its local workspace and its canvas and media to
   const output = created.result!
   assert.equal(typeof output.node?.id, 'string')
   assert.equal(typeof output.artifact_path, 'string')
+  writeFileSync(join(output.artifact_path!, 'logo.png'), Buffer.from(generatedPng, 'base64'))
   writeFileSync(join(output.artifact_path!, 'index.html'), '<h1>Hello canvas</h1><img src="logo.png">')
   const committed = await f.agentTool<{ document?: { nodes?: unknown[] } }>(id, 'monkeyai-canvas', 'canvas_commit_html', { node_id: output.node!.id })
   assert.ok(committed.result?.document?.nodes?.length)
@@ -414,6 +496,10 @@ test('engine tool calls without the session header are refused with a stable rea
   const mcp = new Client({ name: 'engine-without-session', version: '1' })
   await mcp.connect(new StreamableHTTPClientTransport(new URL(entry.url!), { requestInit: { headers } }))
   t.after(() => mcp.close())
+  const tools = await mcp.listTools()
+  const html = tools.tools.find(tool => tool.name === 'canvas_create_html')!
+  assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), false, 'unscoped discovery must not expose PPT parameters')
+  assert.equal(Object.hasOwn(html.inputSchema.properties!, 'style_source'), false)
   // 没有会话头的调用连工具都进不去：以协议错误拒绝，原因是稳定的 design_session_required
   await assert.rejects(mcp.callTool({ name: 'canvas_get_document', arguments: {} }), (error: Error) => /design_session_required/.test(error.message))
 })

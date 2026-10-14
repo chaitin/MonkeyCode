@@ -41,6 +41,10 @@ func (e *TimeoutError) Error() string {
 	return fmt.Sprintf("engine did not answer %s within %dms", e.Method, e.Timeout.Milliseconds())
 }
 
+// WireReason 让界面把"引擎没在预算内回复"翻译成人话（internal/jsonrpc 的 Reasoned）；
+// 引擎原文只进运行日志，不摆给用户。
+func (e *TimeoutError) WireReason() string { return "engine_no_response" }
+
 // LateReply 是超时之后才到的回复。
 type LateReply struct {
 	Result json.RawMessage
@@ -288,6 +292,13 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 			return nil, err
 		}
 	}
+	// timedOut 记下这次调用自己放弃了等待：界面上只剩一句原因码，引擎原文得留在运行日志里，
+	// 不然"引擎没回复"这类问题只能靠猜（谁没回复、等了多久都在这一行）
+	timedOut := func() error {
+		err := &TimeoutError{Method: method, Timeout: options.timeout}
+		r.onStderr(err.Error())
+		return err
+	}
 	var timer <-chan time.Time
 	if options.timeout > 0 {
 		t := time.NewTimer(options.timeout)
@@ -317,7 +328,7 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 		}
 	case <-timer:
 		if forget(true) {
-			return nil, &TimeoutError{Method: method, Timeout: options.timeout}
+			return nil, timedOut()
 		}
 		return delivered()
 	case <-ctx.Done():
@@ -334,7 +345,7 @@ func (r *rpc) call(ctx context.Context, method string, params any, sessionID str
 		return nil, err
 	case <-timer:
 		if forget(true) {
-			return nil, &TimeoutError{Method: method, Timeout: options.timeout}
+			return nil, timedOut()
 		}
 		return delivered()
 	case <-ctx.Done():

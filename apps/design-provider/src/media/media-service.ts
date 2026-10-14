@@ -7,7 +7,7 @@ import { compositeEraseResult, prepareEraseEdit } from './erase.ts'
 import { MediaProviderError } from './errors.ts'
 import { parseLayers, type LayerSpec } from './layer-plan.ts'
 import { extractBoundedSubject, extractMaskedLayer, prepareBackgroundLayer } from './layer-mask.ts'
-import type { GenerateImageInput, GeneratedImage, GenerateVideoInput, MediaServiceDeps, MediaSource, ResolvedMediaModel, ResolvedVideoModel, VideoReferenceInput } from './types.ts'
+import type { GenerateImageInput, GeneratedImage, GenerateVideoInput, MediaServiceDeps, MediaSource, MediaTaskOptions, ResolvedMediaModel, ResolvedVideoModel, VideoReferenceInput } from './types.ts'
 import { vectorizeImage, type VectorizeDetail, type VectorizeMode } from './vectorize.ts'
 import { generateBackendVideo } from './video-backend.ts'
 
@@ -20,20 +20,20 @@ export class MediaService {
 
   constructor(deps: MediaServiceDeps) { this.deps = deps }
 
-  async generate(sessionId: string, args: Record<string, unknown>) {
+  async generate(sessionId: string, args: Record<string, unknown>, options: MediaTaskOptions & { preserveQuality?: boolean } = {}) {
     const prompt = requiredString(args.prompt, 20_000, 'invalid_media_generate_image')
-    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args) })
+    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), preserveQuality: options.preserveQuality }, undefined, options)
   }
 
-  async generateVideo(sessionId: string, args: Record<string, unknown>, progress?: (status: string, elapsedMs: number) => void) {
+  async generateVideo(sessionId: string, args: Record<string, unknown>, progress?: (status: string, elapsedMs: number) => void, taskOptions: MediaTaskOptions = {}) {
     const prompt = requiredString(args.prompt, 2_000, 'invalid_media_generate_video')
     const mode = videoMode(args.mode)
     const model = optionalString(args.model, 200, 'invalid_media_video_model')
-    const references = await videoReferences(args.references, sourcePath => this.deps.readSource(sessionId, sourcePath))
-    validateVideoReferences(mode, references)
-    const config = await this.videoModel(sessionId, model)
+    const references = taskOptions.resume ? [] : await videoReferences(args.references, sourcePath => this.deps.readSource(sessionId, sourcePath))
+    if (!taskOptions.resume) validateVideoReferences(mode, references)
+    const config = resumeModel(await this.videoModel(sessionId, taskOptions.resume?.modelId ?? model), taskOptions)
     const input: GenerateVideoInput = { model, prompt, mode, parameters: mediaParameters(args), references }
-    const generated = await generateBackendVideo(config, input, this.deps.fetch, this.deps.log, progress)
+    const generated = await generateBackendVideo(config, input, this.deps.fetch, this.deps.log, progress, taskOptions)
     const artifact = await this.deps.saveArtifact(sessionId, {
       data: generated.data,
       mimeType: generated.mimeType,
@@ -44,11 +44,11 @@ export class MediaService {
     return { source_path: artifact.sourcePath, mime_type: artifact.mimeType, bytes: artifact.size, width: generated.width, height: generated.height, duration_ms: generated.durationMs, task_id: generated.taskId, mode, model: config.id, provider_model: config.model, generation_parameters: { model: config.id, ...input.parameters } }
   }
 
-  async edit(sessionId: string, args: Record<string, unknown>) {
+  async edit(sessionId: string, args: Record<string, unknown>, options: MediaTaskOptions & { preserveQuality?: boolean } = {}) {
     const sourcePath = requiredString(args.source_path, 2_000, 'invalid_media_edit_image')
     const prompt = requiredString(args.prompt, 20_000, 'invalid_media_edit_image')
-    const source = await this.deps.readSource(sessionId, sourcePath)
-    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), images: [source] })
+    const images = options.resume ? [] : [await this.deps.readSource(sessionId, sourcePath)]
+    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), images, preserveQuality: options.preserveQuality }, undefined, options)
   }
 
   async eraseRegion(sessionId: string, args: Record<string, unknown>) {
@@ -201,9 +201,9 @@ export class MediaService {
     return { ...artifact, ...dimensions }
   }
 
-  private async runAndSave(sessionId: string, args: Record<string, unknown>, input: GenerateImageInput, transform?: (image: GeneratedImage) => Promise<GeneratedImage>) {
-    const config = await this.model(sessionId, args)
-    const generated = await this.run(config, input)
+  private async runAndSave(sessionId: string, args: Record<string, unknown>, input: GenerateImageInput, transform?: (image: GeneratedImage) => Promise<GeneratedImage>, taskOptions: MediaTaskOptions = {}) {
+    const config = resumeModel(await this.model(sessionId, args), taskOptions)
+    const generated = await generateBackendImage(config, input, this.deps.fetch, this.deps.log, taskOptions)
     const image = transform ? await transform(generated) : generated
     const artifact = await this.save(sessionId, config, input.prompt, image)
     const dimensions = await imageDimensions(image.data)
@@ -233,6 +233,13 @@ export class MediaService {
     return { source_path: artifact.sourcePath, mime_type: artifact.mimeType, bytes: artifact.size, model: config.id, provider_model: config.model, ...(image.revisedPrompt ? { revised_prompt: image.revisedPrompt } : {}) }
   }
 
+}
+
+function resumeModel<T extends ResolvedMediaModel | ResolvedVideoModel>(config: T, options: MediaTaskOptions): T {
+  if (!options.resume) return config
+  // Use fresh credentials, but never send a saved task ID to a different gateway.
+  if (config.baseUrl.replace(/\/+$/, '') !== options.resume.baseUrl.replace(/\/+$/, '')) throw new MediaProviderError('media_task_gateway_changed')
+  return { ...config, id: options.resume.modelId, model: options.resume.providerModel }
 }
 
 function validateConfig(config: ResolvedMediaModel): void { if (config.protocol !== 'monkeyai_image' || !config.apiKey || !config.model) throw new Error('invalid_media_model_config'); validateGatewayUrl(config.baseUrl, 'invalid_media_model_config') }

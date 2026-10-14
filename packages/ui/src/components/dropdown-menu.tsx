@@ -22,16 +22,17 @@ function DropdownMenuContent({
   side = "bottom",
   sideOffset = 4,
   anchor,
+  portalContainer,
   className,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
-  >) {
+  > & { portalContainer?: MenuPrimitive.Portal.Props["container"] }) {
   // anchor lets a menu open at an arbitrary point (a right-click position) instead of a trigger element.
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={portalContainer}>
       <MenuPrimitive.Positioner
         className="isolate z-50 outline-none"
         align={align}

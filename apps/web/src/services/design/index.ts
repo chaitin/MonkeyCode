@@ -1,4 +1,4 @@
-import { DESIGN_CANVAS_CHANGED, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_MCP_NAME, type CanvasChangedNotification, type CanvasJuryResult, type DesignTaskState } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_MCP_NAME, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasJuryResult, type DesignTaskState } from '@monkeyai/protocol'
 import { callCapability, onCapabilityNotification, type CallOptions } from '@/services/capabilities'
 
 // 设计能力的界面接口（docs/RUNTIME-ARCHITECTURE.md 4.6）：画布、媒体、设计目录与设计状态经 runtime 的 /cap
@@ -13,6 +13,7 @@ export function designCall<T>(tool: string, args: Record<string, unknown>, optio
 
 export interface DesignListeners {
   canvasChanged?(value: CanvasChangedNotification): void
+  canvasActivity?(value: CanvasActivityNotification): void
   juryChanged?(value: CanvasJuryResult): void
   stateChanged?(value: { sessionId: string; design: DesignTaskState }): void
   /** 通知流断开后重新接上：断开期间 Agent 对画布、设计状态的改动没有推过来，要重新读 */
@@ -23,6 +24,7 @@ export interface DesignListeners {
 export function onDesignNotification(listeners: DesignListeners): () => void {
   return onCapabilityNotification(DESIGN_UI_MCP_NAME, (method, params) => {
     if (method === DESIGN_CANVAS_CHANGED) listeners.canvasChanged?.(params as unknown as CanvasChangedNotification)
+    else if (method === DESIGN_CANVAS_ACTIVITY) listeners.canvasActivity?.(params as unknown as CanvasActivityNotification)
     else if (method === DESIGN_JURY_CHANGED) listeners.juryChanged?.(params as unknown as CanvasJuryResult)
     else if (method === DESIGN_STATE_CHANGED) listeners.stateChanged?.(params as unknown as { sessionId: string; design: DesignTaskState })
   }, listeners.resync ? { resync: () => listeners.resync?.() } : {})

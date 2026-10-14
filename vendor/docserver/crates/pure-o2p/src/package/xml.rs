@@ -99,7 +99,12 @@ where
                     .checked_sub(1)
                     .ok_or_else(|| invalid("unbalanced XML"))?
             }
-            Ok(Event::Text(_)) | Ok(Event::Comment(_)) | Ok(Event::CData(_)) => {}
+            Ok(Event::Text(text)) => {
+                // Reader 已合并实体事件；即使调用方只关心元素，也必须校验文本中的实体。
+                unescape_text(&text)
+                    .map_err(|error| invalid(format!("invalid XML text: {error}")))?;
+            }
+            Ok(Event::Comment(_)) | Ok(Event::CData(_)) => {}
             Ok(Event::Decl(_)) | Ok(Event::PI(_)) => {}
             Ok(Event::GeneralRef(_)) => unreachable!("Reader merges references into text"),
             Ok(Event::DocType(_)) => {
@@ -187,6 +192,42 @@ mod tests {
             }
         }
         assert_eq!(texts, ["&", "<", " "]);
+    }
+
+    #[test]
+    fn parser_accepts_builtin_references_but_rejects_dtd_and_custom_entities() {
+        for input in [
+            "<root>A &amp; B &#65; &#x4E2D; &#x1F600;</root>",
+            "<root>&amp;custom; &amp;lt;</root>",
+            "<root><![CDATA[&custom;]]></root>",
+        ] {
+            assert!(parse(input.as_bytes(), |_, _| Ok(())).is_ok(), "{input}");
+        }
+        for input in [
+            "<root>&custom;</root>",
+            "<root>&#0;</root>",
+            "<root>&#x110000;</root>",
+            "<!DOCTYPE root [<!ENTITY custom 'secret'>]><root>&custom;</root>",
+            "<!DOCTYPE root SYSTEM 'file:///not-read'><root/>",
+        ] {
+            assert!(parse(input.as_bytes(), |_, _| Ok(())).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn parser_keeps_size_depth_and_markup_limits() {
+        assert!(parse(&vec![b' '; MAX_XML_BYTES + 1], |_, _| Ok(())).is_err());
+        let at_limit = format!(
+            "{}{}",
+            "<r>".repeat(MAX_XML_DEPTH),
+            "</r>".repeat(MAX_XML_DEPTH)
+        );
+        assert!(parse(at_limit.as_bytes(), |_, _| Ok(())).is_ok());
+        let too_deep = format!("<r>{at_limit}</r>");
+        assert!(parse(too_deep.as_bytes(), |_, _| Ok(())).is_err());
+        for input in ["<root>", "<root></other>", "<root>&amp</root>"] {
+            assert!(parse(input.as_bytes(), |_, _| Ok(())).is_err(), "{input}");
+        }
     }
 
     #[test]

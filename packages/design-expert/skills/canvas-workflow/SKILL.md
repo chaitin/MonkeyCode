@@ -5,6 +5,8 @@ description: 在 MonkeyAI 本地画布中执行新建设计、样例图仿制、
 
 # Canvas Workflow
 
+纯备忘、故事方案、剧本或分镜文稿不进入本视觉工作流；遵守 text-whiteboard-contract，交给内置 short-drama-* 技能并写回文本节点。不要创建 HTML 文稿、生成图片或开启视觉评审。
+
 先读取画布上下文和当前任务规则，再判断本轮是继续当前产物还是开始新产物，然后选择一条 route：
 
 - `create`：创建新的通用 HTML 或图片节点。网页原型预览必须按模板技能里的资源渲染页面，禁止把 `preview.mp4` 当成主视觉，也禁止 `controls` 和播放器控制条。`designType=prototype` 的网页原型只创建可交互 HTML 节点。多页原型必须先建立有序 page manifest，为每页指定唯一 `page_key`、route、目标、核心内容、主要交互和 `main_content_signature`，再逐页执行创建、提交、预览和评审循环；先锁定并贯穿复用全站 visual foundation，包括栅格、导航、字体、颜色、间距和组件。页面差异只由真实内容与功能驱动，相同布局和共享组件不是重复；不得原样复制页面专属主体内容或把同一节点冒充多个页面。`designType=slide_deck` 的 PPTX 不得进入本工作流，必须交回 `ppt-designer` 生成真实 `.pptx`；选了模板也只是该技能的起点。若已按宿主要求为预览调用 `canvas_create_html`，每一页必须传入与 `.pptx` 一致的 `slide_index`（从 1 开始，封面是 1）。画布 HTML 是可编辑 PPTX 的页面来源，但仍需由 `ppt-designer` 导出并验证真实 `.pptx`；不能仅交付画布预览。这两种任务都不得选择 `poster`，不得传 `include_node_ids`，不得生成「合成海报」。

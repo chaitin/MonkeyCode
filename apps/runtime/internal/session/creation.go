@@ -158,8 +158,17 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 	return map[string]any{"sessionId": sessionID, "modes": ModeState(mode), "_meta": map[string]any{"runOnce": true, "cwd": cwd, "model": model}}, nil
 }
 
-// NewSession 新建会话。
+// NewSession 新建会话；失败要留痕。界面拿到的是原因码，引擎和能力的原文只在这里看得到，
+// 不然"新建会话失败"在日志里没有任何痕迹，只能靠用户复述屏幕上的那句话。
 func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]any, client Client) (map[string]any, error) {
+	result, err := m.newSession(ctx, cwd, meta, client)
+	if err != nil {
+		m.log("[session/new] " + err.Error())
+	}
+	return result, err
+}
+
+func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, newSessionTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {

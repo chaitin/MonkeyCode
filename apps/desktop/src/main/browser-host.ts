@@ -11,6 +11,7 @@ import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, 
 import { ErrorCode } from '@monkeyai/protocol'
 import { forwardHotkey } from './hotkeys'
 import { chromeProfileSummary, readChromeCookies } from './chrome-login'
+import { decryptDpapi } from './dpapi'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
@@ -302,7 +303,7 @@ export class BrowserHost {
 
   async importChromeCookies(owner: BrowserWindow, scope: BrowserTarget, pageUrl: string): Promise<{ imported: number; skipped: number }> {
     const page = this.ensure(owner, scope)
-    const cookies = await readChromeCookies(pageUrl)
+    const cookies = await readChromeCookies(pageUrl, { decryptWindowsKey: decryptDpapi })
     const partition = page.view.webContents.session
     let imported = 0
     for (const cookie of cookies) {

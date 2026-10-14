@@ -87,7 +87,7 @@ test('agent visibility commands switch the built-in browser and renderer reports
   assert.equal(reports.at(-1), false)
 })
 
-test('canvas updates restore the canvas after opening a research page', async (t) => {
+test('canvas updates preserve the foreground browser chosen by the user', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   let research: ((target: { accountId: string; sessionId: string; url: string; phase?: 'show' | 'done' }) => void) | undefined
@@ -117,15 +117,24 @@ test('canvas updates restore the canvas after opening a research page', async (t
   await act(async () => render(1))
   const toggle = () => container.querySelector('.design-surface-switch button') as HTMLButtonElement
 
+  await act(async () => { toggle().click() })
   await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'show' }) })
   assert.equal(toggle().textContent, '画布')
 
   await act(async () => render(2))
+  assert.equal(toggle().textContent, '画布')
+  assert.ok(container.querySelector('[data-web-page]'))
+  assert.ok(container.querySelector('.canvas-child')?.closest('[hidden]'))
+  await act(async () => { toggle().click() })
+  await act(async () => render(3))
   assert.equal(toggle().textContent, '浏览器')
+  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
+  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/next', phase: 'show' }) })
+  assert.equal(toggle().textContent, '浏览器', 'late research notifications cannot reopen the manually closed browser')
   assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
 })
 
-test('ppt research shows the web page, preserves it across canvas toggles, and restores preview when search finishes', async (t) => {
+test('ppt research keeps the foreground page when search finishes until the user closes it', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   let research: ((target: { accountId: string; sessionId: string; url: string; phase?: 'show' | 'done' }) => void) | undefined
@@ -154,7 +163,10 @@ test('ppt research shows the web page, preserves it across canvas toggles, and r
   })))
   const toggle = () => container.querySelector('.design-surface-switch button') as HTMLButtonElement
   assert.equal(toggle().textContent, '浏览器')
+  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'show' }) })
+  assert.equal(toggle().textContent, '浏览器', 'research does not open the browser without a user action')
 
+  await act(async () => { toggle().click() })
   await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://www.pinterest.com/', phase: 'show' }) })
   assert.equal(toggle().textContent, '画布')
   assert.ok(container.querySelector('[data-web-page]'))
@@ -169,8 +181,9 @@ test('ppt research shows the web page, preserves it across canvas toggles, and r
   assert.equal(toggle().textContent, '画布', 'another session finishing search does not leave this browser')
 
   await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'done' }) })
+  assert.equal(toggle().textContent, '画布')
+  assert.ok(container.querySelector('[data-web-page]'), 'search completion must not collapse the user’s browser or replace the source')
+  await act(async () => { toggle().click() })
   assert.equal(toggle().textContent, '浏览器')
   assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
-  await act(async () => { toggle().click() })
-  assert.ok(container.querySelector('[data-design-preview]'), 'a completed temporary search restores the design preview mode')
 })

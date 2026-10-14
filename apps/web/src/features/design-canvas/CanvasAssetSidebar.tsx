@@ -53,7 +53,7 @@ export function canvasLayers(nodes: CanvasNode[], designPath: string, lockedIds:
     const relative = node.type === 'html' ? node.entry : node.type === 'image' || node.type === 'video' || node.type === 'audio' ? node.source ?? '' : ''
     return {
       id: node.id,
-      name: node.title || fileName(relative) || (node.type === 'html' ? 'HTML 容器' : node.type === 'video' ? '视频容器' : node.type === 'audio' ? '音频容器' : node.type === 'text' ? '文本容器' : node.type === 'media-project' ? node.projectKind === 'video' ? '视频工程' : '音频工程' : '图片容器'),
+      name: node.title || fileName(relative) || (node.type === 'group' ? '容器组' : node.type === 'html' ? 'HTML 容器' : node.type === 'video' ? '视频容器' : node.type === 'audio' ? '音频容器' : node.type === 'text' ? '文本容器' : node.type === 'media-project' ? node.projectKind === 'video' ? '视频工程' : '音频工程' : '图片容器'),
       path: relative ? `${designPath}/${relative}` : '',
       image: node.type === 'image' || IMAGE_FILE.test(relative),
       locked: lockedIds.has(node.id),
@@ -122,7 +122,7 @@ export function CanvasAssetSidebar({ sessionId, designType, mode, layers, select
   const canvasEntries = layers.filter(layer => !needle || layer.name.toLowerCase().includes(needle))
   const back = mode === 'workspace' ? parentDirectory(directory) : null
 
-  return <aside className="design-canvas-asset-sidebar" role="dialog" aria-label={mode === 'canvas' ? labels.title : '设计素材'} onPointerDown={event => event.stopPropagation()}>
+  return <aside className="design-canvas-asset-sidebar" role="dialog" aria-label={mode === 'canvas' ? labels.title : '设计素材'} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
     <header>
       <div className="design-canvas-asset-tabs" role="tablist" aria-label="文件来源">
         <button type="button" role="tab" aria-selected={mode === 'canvas'} onClick={() => onModeChange('canvas')}>{labels.tab}</button>

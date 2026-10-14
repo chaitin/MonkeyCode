@@ -16,11 +16,13 @@ pnpm install --frozen-lockfile
 git submodule update --init --recursive
 ```
 
-安装 Node.js 24（`.nvmrc`）、pnpm 11、Go 和 Rust（rustup）后，可以运行 `pnpm package:mac`、`pnpm package:win` 或 `pnpm package:linux`。`pnpm package --mac --x64` 生成 Intel Mac 包。macOS 安装包需要在 macOS 上构建；首次准备 Linux 终端模块可能需要 Docker。工具链版本固定在仓库里：Go 看 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native-host/go.mod` 与它一致，测试核对），三个 Go 构建脚本都通过 `GOTOOLCHAIN` 使用它，本机没有就由 go 命令自动下载，引擎子模块没有 toolchain 行也按同一版本编；Rust 看 `vendor/docserver/office-preview-server/rust-toolchain.toml`，rustup 在该目录自动选用并安装。升级编译器只改这两处，CI 的安装步骤读同一份。
+安装 Node.js 24（`.nvmrc`）、pnpm 11、Go 和 Rust（rustup）后，可以运行 `pnpm package:mac`、`pnpm package:win` 或 `pnpm package:linux`。`pnpm package --mac --x64` 生成 Intel Mac 包。macOS 安装包需要在 macOS 上构建；首次准备 Linux 终端模块可能需要 Docker。工具链版本固定在仓库里：Go 看 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native-host/go.mod`、`apps/dpapi/go.mod` 与它一致，测试核对），四个 Go 构建脚本都通过 `GOTOOLCHAIN` 使用它，本机没有就由 go 命令自动下载，引擎子模块没有 toolchain 行也按同一版本编；Rust 看 `vendor/docserver/office-preview-server/rust-toolchain.toml`，rustup 在该目录自动选用并安装。升级编译器只改这两处，CI 的安装步骤读同一份。
 
 默认构建要求子模块的工作区干净，且 checkout 的 commit 与主仓库记录的指针一致。高级开发仍可通过 `MONKEYAI_OHMYAGENT_SRC=/path/to/OhMyAgent` 使用独立源码，有本地修改时版本标记为 `-dirty`。发行模式（配置了更新根目录）下 `pnpm package` 直接拒绝这种覆盖。
 
 运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译），`pnpm dev` 会先编它，`pnpm package` 按目标编译并校验产物里带着它。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。
+
+Windows 上导入 Chrome 登录状态要解开被 DPAPI 保护的密钥，这一步由 `apps/dpapi` 完成：零依赖的 Go 程序（`pnpm dpapi` 编成 `monkeyai-dpapi.exe`，只有 Windows 目标的包里会带上），主进程只经 stdin/stdout 与它交换 base64 密文，不再调 PowerShell——受限语言模式或安全软件会拦掉那条路。`pnpm test:dpapi` 跑它的 `go vet` 与单元测试，Windows CI 上还会真跑一次 `CryptProtectData`/`CryptUnprotectData` 往返。这条路的边界是 Chromium 自己的两种加密格式：`Local State` 里的密钥和 cookie 值都以 `v10`/`v11` 开头时才由本机用户密钥（DPAPI）保护，Chrome 127 起默认启用的 App-Bound Encryption 写的是 `v20`，密钥由 Chrome 自己的提权服务持有，这个程序解不开——那样的用户会导入到 0 条 cookie（界面显示未导入到登录状态）而不是报错，此时不要当成解密故障排查。
 
 仓库里的几个进程各自独立：`apps/runtime` 是运行时（Go 二进制，main 用 `child_process` 拉起），`apps/design-provider` 是设计能力进程，`packages/capability-kit` 是 main 与设计能力共用的能力连接与 MCP 服务端，后两者由 `apps/desktop` 的 electron-vite 构建打进 `out/main`（`turbo.json` 把这些源码算进桌面构建的缓存依据，改了它们会重新构建）。`packages/contract` 是对运行时的黑盒契约套件：`pnpm contract` 先编 Go 内核再用假引擎跑 26 个场景，`pnpm contract:engine` 跑 `engine/` 下真引擎的场景（引擎没编出来就跳过，CI 用 `MONKEYAI_REQUIRE_ENGINE=1` 要求必须跑）。设计能力的测试（`pnpm --filter @monkeyai/design-provider test`）与桌面端的能力进程测试起的也是 Go 内核，先 `pnpm runtime:go` 编出二进制。`pnpm contract:race` 用 `-race` 编一个运行时，让契约场景与设计能力测试（加 `--engine` 再带上真引擎场景）对着它跑，运行时报出数据竞争就失败；CI 的 Linux job 带 `--engine` 跑它。
 
@@ -45,9 +47,9 @@ Web、运行时二进制和设计专家资源由 `extraResources` 单独复制�
 
 ### 产物清单与构建输入
 
-`Resources/bin` 的内容由 `scripts/package-manifest.mjs` 唯一定义：四个随包程序（`ohmyagent`、`monkeyai-runtime`、`monkeyai-browser-host`、`office-preview-server`，Windows 带 `.exe`）加字体映射 `font_subtitution.yaml`。`electron-builder.yml` 里 bin 的 `filter` 逐个列出这些文件名，目录里其它任何文件都不会被复制，测试核对 YAML 与清单一致。新增随包程序只改这两处。
+`Resources/bin` 的内容由 `scripts/package-manifest.mjs` 唯一定义：四个跨平台的随包程序（`ohmyagent`、`monkeyai-runtime`、`monkeyai-browser-host`、`office-preview-server`，Windows 带 `.exe`）、只在 Windows 随包的 `monkeyai-dpapi`（DPAPI 解密程序），加字体映射 `font_subtitution.yaml`。`electron-builder.yml` 里 bin 的 `filter` 逐个列出这些文件名，目录里其它任何文件都不会被复制，测试核对 YAML 与清单一致。新增随包程序只改这两处。
 
-`pnpm package` 一开始先核对磁盘可用空间不少于 4 GiB：一次打包要写解包目录、安装包、更新目录和 fpm 的临时文件，空间不够只会在 `ar`、`hdiutil` 这类工具里留下一句 exit code 1，所以开工前就拒绝。随后清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>`、`apps/web/dist`、`apps/browser-extension/dist` 和 `apps/desktop/out`，再逐个构建。bin 目录会跨分支累积旧构建，esbuild 的输出目录会留下改名前的文件，清空后进包的只有本次构建产出。electron-builder 开工前核对 bin 目录恰好等于清单，并用 `go version` 读回三个 Go 程序的编译器版本，必须等于 go.mod 固定的工具链。打包后核对 Resources 顶层没有清单之外的条目（各平台允许的条目见清单模块），bin 再核对一次。
+`pnpm package` 一开始先核对磁盘可用空间不少于 4 GiB：一次打包要写解包目录、安装包、更新目录和 fpm 的临时文件，空间不够只会在 `ar`、`hdiutil` 这类工具里留下一句 exit code 1，所以开工前就拒绝。随后清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>`、`apps/web/dist`、`apps/browser-extension/dist` 和 `apps/desktop/out`，再逐个构建。bin 目录会跨分支累积旧构建，esbuild 的输出目录会留下改名前的文件，清空后进包的只有本次构建产出。electron-builder 开工前核对 bin 目录恰好等于清单，并用 `go version` 读回四个 Go 程序（Windows 目标含 DPAPI 解密程序）的编译器版本，必须等于 go.mod 固定的工具链。打包后核对 Resources 顶层没有清单之外的条目（各平台允许的条目见清单模块），bin 再核对一次。
 
 `apps/desktop/out/build-info.json` 在桌面构建之后、electron-builder 之前写入，随 `out/**` 进 app.asar，受完整性校验和签名保护。它记录版本、提交、HEAD 上的 tag、是否发行、构建者（本地或 GitHub Actions 及其运行链接）、目标平台和 Node、Go、Rust、Electron、electron-builder 的版本。打包后从 app.asar 读回，版本、提交或目标对不上就失败。
 
@@ -120,9 +122,9 @@ macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提
 
 CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 
-主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。除 Linux 上的全量校验外，还有一个 Windows job：跑 Go 运行时与浏览器连接组件的单测、核对方法表，编出 Go 内核后跑桌面端测试，覆盖只有 Windows 才走到的分支（文件地址、停进程、`.exe` 路径、`cmd.exe` 起假引擎）。
+主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。除 Linux 上的全量校验外，还有一个 Windows job：跑 Go 运行时与浏览器连接组件的单测、核对方法表，编出 Go 内核后跑桌面端测试，覆盖只有 Windows 才走到的分支（文件地址、停进程、`.exe` 路径、`cmd.exe` 起假引擎），DPAPI 解密程序也只有在这里能真正往返一次。
 
-Windows 的签名流程见下文「Windows 签名」。tag 流水线在打包之后另用 `Get-AuthenticodeSignature` 核验主程序、四个随包程序和安装包的状态都是 Valid，缺一个就失败：Windows 的信任链只有 Windows 自己能判，macOS 上的核对补不了这一步。
+Windows 的签名流程见下文「Windows 签名」。tag 流水线在打包之后另用 `Get-AuthenticodeSignature` 核验主程序、五个随包程序（Windows 里多 `monkeyai-dpapi.exe`）和安装包的状态都是 Valid，缺一个就失败：Windows 的信任链只有 Windows 自己能判，macOS 上的核对补不了这一步。
 
 ## Windows 签名
 
@@ -137,13 +139,13 @@ Windows 安装包由公司的签名平台签名：持 EV 证书的 SafeNet 令�
 | `WIN_SIGN_DESC` | 可选，接口的 desc 字段；默认「产品 版本 文件名」 |
 | `WIN_SIGN_BLOB` | 可选，接口的 blob 字段；默认 `false` |
 
-签名由 electron-builder 的 `win.signtoolOptions.sign` 钩子 `apps/desktop/scripts/win-sign.cjs` 完成。electron-builder 对每个要签的文件调它：复制 extraResources 时签 `Resources/bin` 下的四个随包程序（ohmyagent、monkeyai-runtime、monkeyai-browser-host、office-preview-server）和 app.asar.unpacked 里 node-pty 的 winpty-agent.exe，改完主程序的图标和版本信息后签主程序，然后生成并签卸载程序和 elevate.exe，最后把这些签好的文件打进 NSIS 安装包，再签安装包本身。每个文件上传一次、轮询取回、校验是 PE 且带签名表后原地替换；已经带签名的文件直接跳过，所以不要再加 afterPack 之类的补签，重复把已签名文件送给平台会让它卡住。`signingHashAlgorithms` 只留 sha256，钩子对每个文件只调一次。
+签名由 electron-builder 的 `win.signtoolOptions.sign` 钩子 `apps/desktop/scripts/win-sign.cjs` 完成。electron-builder 对每个要签的文件调它：复制 extraResources 时签 `Resources/bin` 下的五个随包程序（ohmyagent、monkeyai-runtime、monkeyai-browser-host、monkeyai-dpapi、office-preview-server）和 app.asar.unpacked 里 node-pty 的 winpty-agent.exe，改完主程序的图标和版本信息后签主程序，然后生成并签卸载程序和 elevate.exe，最后把这些签好的文件打进 NSIS 安装包，再签安装包本身。每个文件上传一次、轮询取回、校验是 PE 且带签名表后原地替换；已经带签名的文件直接跳过，所以不要再加 afterPack 之类的补签，重复把已签名文件送给平台会让它卡住。`signingHashAlgorithms` 只留 sha256，钩子对每个文件只调一次。
 
 没配平台时钩子跳过，产物不签名，只能 `--no-update` 或 `--dir` 本地试装；配置了更新根地址的发行包在编译任何东西之前就要求平台配置和 `publisherName`，缺一个直接停。tag 流水线的预检同样要求这两个变量，runner 必须能访问平台地址。
 
 `win.signtoolOptions.publisherName` 必须等于证书主题的 CN（或 `CN=…, O=…, C=…` 形式的子集）。electron-builder 把它写进 `app-update.yml`，装上的应用下载每个更新包后用 `Get-AuthenticodeSignature` 核对签名者，对不上就拒绝安装。所以它一旦随某个版本发出去，之后每个 Windows 包都必须用同一主题的证书签；证书续期只要主题不变就不受影响，公司名要变时先发一版 `publisherName` 同时列出新旧两个名字的过渡版本。第一次填写：配好两个变量后先 `pnpm package:win --no-update` 出一个试装包，全部文件照常签名，脚本结尾打印签名者和建议填的 CN；也可以拿任何一个平台签过的 exe 跑 `node scripts/win-sign.mjs inspect <文件>`。填错会在出包时失败而不是等用户更新时。
 
-打包后脚本把主程序、四个随包程序和安装包逐个读回（macOS、Linux 用系统 openssl 解析 PE 签名表里的证书链，Windows 用 PowerShell）：都要有签名，签名者与 `publisherName` 一致，`app-update.yml` 带的也是这个名字。发行包还要求签名带时间戳：没有时间戳的签名在证书过期那天一起失效，已经发出去的安装包会被系统当成无效签名；平台没开时间戳时让它开，确认后果后可用 `WIN_SIGN_ALLOW_UNTIMESTAMPED=1` 放行一次。`node scripts/win-sign.mjs sign <文件>` 可以单独签一个文件来验证平台连通。
+打包后脚本把主程序、五个随包程序和安装包逐个读回（macOS、Linux 用系统 openssl 解析 PE 签名表里的证书链，Windows 用 PowerShell）：都要有签名，签名者与 `publisherName` 一致，`app-update.yml` 带的也是这个名字。发行包还要求签名带时间戳：没有时间戳的签名在证书过期那天一起失效，已经发出去的安装包会被系统当成无效签名；平台没开时间戳时让它开，确认后果后可用 `WIN_SIGN_ALLOW_UNTIMESTAMPED=1` 放行一次。`node scripts/win-sign.mjs sign <文件>` 可以单独签一个文件来验证平台连通。
 
 ## macOS 签名与公证
 

@@ -8,17 +8,19 @@
 - `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
 - `browser-host.ts`：按窗口、账号与会话托管浏览器视图；校验标签标识，生成不重名的下载路径并通知宿主。
+- `browser/`：浏览器工具、MCP 与网页检索；Agent 无 visible 参数或面板可见性工具，旧调用直接拒绝。前后台只跟随客户端上报的用户状态，默认后台，用户收起后剩余查询继续后台执行，检索通知不改变面板开关。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
-- `chrome-login.ts`：实现 chrome-login 的模块边界；入口 ChromeProfileOffer、ImportedCookie、chromeUserDataDir、chromeProfileSummary。
+- `chrome-login.ts`：Chrome 登录态只从最近使用的档案导入，失败不跨档案回退；档案摘要与导入来源一致，跳过无法保留分区键的 CHIPS Cookie，兼容旧版无分区列数据库；Windows 的 DPAPI 密钥由宿主注入解密函数，本模块不碰系统 API。
 - `credentials.ts`：使用 safeStorage 封装 profile 数据密钥；检测 WSL 与存储可用性，失败只返回错误，不触发界面；OAuth 凭据归 runtime。
 - `desktop-entry.ts`：Linux Wayland 的窗口图标靠 .desktop 的 Icon= 解析；缺入口或 Exec 指向旧的 AppImage 时提示，并写入用户级 `.desktop` 与 hicolor 图标。
 - `design-provider.ts`：设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
+- `dpapi.ts`：与随包 DPAPI 解密程序（monkeyai-dpapi，仅 Windows）的进程边界：密文经 stdin 交出、明文从 stdout 读回，不弹窗口，失败一律带 chrome_import_unavailable。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。
 - `fonts.ts`：实现 fonts 的模块边界；入口 parseMacFonts、listSystemFonts。
 - `hotkeys.ts`：内嵌浏览器和 HTML 预览是独立的 WebContentsView，焦点在里面时主窗口的页面收不到任何键盘事件。
-- `html-preview-host.ts`：隔离 HTML 预览与离屏截图；高分辨率截图失败时回退，使用共享预览错误码。
-- `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage。
+- `html-preview-host.ts`：隔离 HTML 预览与离屏截图；按目标像素尺寸输出，不叠加屏幕倍率，capturePage 回退也归一化尺寸；完全不透明结果编码为高质量 JPEG，透明及半透明结果保留 PNG；使用共享预览错误码。
+- `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage；CSP 图片来源额外仅允许本机 /files/ 受保护资源端点，不放开其他本机接口。
 - `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
 - `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；仅主实例注册协议，Linux 主窗口就绪后检查安全存储。
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
@@ -34,7 +36,7 @@
 - `preview-page-turn.ts`：实现 preview-page-turn 的模块边界；入口 previewPageTurn、consumePreviewPageTurn。
 - `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
-- `runtime-bin.ts`：两个 Go 二进制的位置：打包后在 Resources/bin/；开发时是 scripts/engine.mjs 与 scripts/runtime-go.mjs。
+- `runtime-bin.ts`：随包二进制的位置：打包后在 Resources/bin/；开发时是各 scripts/*.mjs 编到 resources/bin/<os>-<arch>/ 的那份；环境变量只能在未打包的开发版改写。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
 - `runtime.ts`：Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备；重复停止共用收尾，退出期间禁止重新启动。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。

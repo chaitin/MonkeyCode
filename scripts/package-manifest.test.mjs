@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { BIN_FILTER, BIN_PROGRAMS, GO_PROGRAMS, RUST_PROGRAMS, binDirectoryProblems, binFiles, programFile, resourceEntryAllowed, resourcesProblems } from './package-manifest.mjs'
+import { BIN_FILTER, BIN_PROGRAMS, GO_PROGRAMS, RUST_PROGRAMS, WINDOWS_PROGRAMS, binDirectoryProblems, binFiles, goPrograms, programFile, resourceEntryAllowed, resourcesProblems } from './package-manifest.mjs'
 
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { load: yaml } = load('js-yaml')
@@ -45,12 +45,17 @@ function touch(file) {
 test('the bin filter in electron-builder.yml is exactly the manifest, and the manifest names every shipped program', () => {
   const bin = configuration().extraResources.find(entry => entry.to === 'bin')
   assert.deepEqual(bin.filter, BIN_FILTER, 'bin 过滤器必须与 scripts/package-manifest.mjs 的 BIN_FILTER 一致')
-  assert.deepEqual(BIN_PROGRAMS, [...GO_PROGRAMS, ...RUST_PROGRAMS])
-  assert.deepEqual(binFiles('win'), ['font_subtitution.yaml', 'monkeyai-browser-host.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'])
+  assert.deepEqual(BIN_PROGRAMS, [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS])
+  assert.deepEqual(binFiles('win'), ['font_subtitution.yaml', 'monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'])
+  // DPAPI 只在 Windows 存在：mac/linux 的包里没有 monkeyai-dpapi，核对工具链时也不看它
   assert.deepEqual(binFiles('mac'), ['font_subtitution.yaml', 'monkeyai-browser-host', 'monkeyai-runtime', 'office-preview-server', 'ohmyagent'])
   assert.deepEqual(binFiles('linux'), binFiles('mac'))
+  assert.deepEqual(goPrograms('win'), [...GO_PROGRAMS, ...WINDOWS_PROGRAMS])
+  assert.deepEqual(goPrograms('linux'), GO_PROGRAMS)
+  assert.deepEqual(goPrograms('mac'), GO_PROGRAMS)
   assert.equal(programFile('ohmyagent', 'win'), 'ohmyagent.exe')
   assert.equal(programFile('ohmyagent', 'linux'), 'ohmyagent')
+  assert.equal(programFile('monkeyai-dpapi', 'win'), 'monkeyai-dpapi.exe')
 })
 
 test('the real extraResources filter copies only manifest files out of the bin directory', t => {
@@ -100,11 +105,14 @@ test('Resources and bin are checked against the manifest on every platform', t =
     assert.deepEqual(resourcesProblems(resources, os), [], `${os} 的标准布局必须通过`)
     // 别的分支留下的二进制、不该出现的顶层文件、缺少的程序都要指出来
     writeFileSync(join(resources, 'bin', 'office-preview-server-old'), '')
+    // Windows 专有的 DPAPI 解密程序混进别的平台的包同样是残留
+    if (os !== 'win') writeFileSync(join(resources, 'bin', programFile('monkeyai-dpapi', os)), '')
     writeFileSync(join(resources, 'stray.yaml'), '')
     rmSync(join(resources, 'bin', binFiles(os)[0]))
     const problems = resourcesProblems(resources, os)
     assert.ok(problems.includes('Resources 混入清单之外的条目：stray.yaml'), problems.join('\n'))
     assert.ok(problems.includes('bin 混入清单之外的文件：office-preview-server-old'), problems.join('\n'))
+    if (os !== 'win') assert.ok(problems.includes(`bin 混入清单之外的文件：${programFile('monkeyai-dpapi', os)}`), problems.join('\n'))
     assert.ok(problems.includes(`bin 缺少 ${binFiles(os)[0]}`), problems.join('\n'))
   }
   assert.equal(resourceEntryAllowed('en.lproj', 'mac'), true)

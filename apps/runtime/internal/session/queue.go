@@ -5,13 +5,14 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
-// 待发送列表：排队、编辑、立即发送（轮次进行中转成 steer）、自动续发。
+// 待发送列表：排队、编辑、立即发送（轮次进行中转成 steer）、自动续发；迟到拒收转回普通消息。
 
 var queueIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 
@@ -239,6 +240,14 @@ func (m *Manager) kickQueue(s *LiveSession, sendIfPaused string) {
 	}()
 }
 
+// busyRetryDelay 是引擎回"上一轮还在收尾"之后重试队首的退让时间：立刻重试只会再撞上同一个"忙"。
+const busyRetryDelay = time.Second
+
+// retryQueueLater 稍后再试一次队首：不报错也不暂停，用户操作或那一轮的 turn/stopped 都会提前触发。
+func (m *Manager) retryQueueLater(s *LiveSession) {
+	time.AfterFunc(busyRetryDelay, func() { m.kickQueue(s, "") })
+}
+
 // dispatchClaim 是占住提交位后要发的那条消息与当时的队列。
 type dispatchClaim struct {
 	sub       *submission
@@ -294,6 +303,8 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 	sub, message, queue, immediate, steering := claim.sub, claim.message, claim.queue, claim.immediate, claim.steering
 	id := sub.id
 	continueQueue := false
+	retryLater := false
+	var steerGeneration uint64
 	var dispatchErr error
 	func() {
 		if steering {
@@ -315,6 +326,7 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 					dispatchErr = err
 					return
 				}
+				steerGeneration = s.turnGeneration
 				m.mu.Unlock()
 				if err := m.deps.Engine.Steer(ctx, s.stored.ID, attachmentMessage(message.Text, message.Attachments, message.CanvasNodes)); err != nil {
 					dispatchErr = err
@@ -373,7 +385,10 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 				if next.Messages[i].ID != id {
 					continue
 				}
-				if known {
+				if late {
+					// 本次插话已明确拒收，转为普通消息；显式重发时也不能恢复旧的待确认标记。
+					next.Messages[i].Steer = nil
+				} else if known {
 					next.Messages[i].Steer = message.Steer
 				} else if next.Messages[i].Steer != nil {
 					next.Messages[i].Steer.State = "unconfirmed"
@@ -401,8 +416,19 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 			} else {
 				m.saveQueue(s, next)
 			}
-			continueQueue = busy || late || sub.aborted()
+			continueQueue = late || sub.aborted()
+			if busy {
+				// 引擎说上一轮还在收尾：这条留在队首，隔一小会儿再试（立刻重试只会再撞上同一个"忙"）。
+				// 不当错误、不暂停，用户操作或那一轮的 turn/stopped 都会提前把它发出去
+				retryLater = true
+			}
 			if late {
+				// not running 确认引擎已经结束；no longer accepting 可能还在收尾，仍须等 turn/stopped。
+				if strings.Contains(lower, "not running") {
+					m.finishStoppedTurn(s, steerGeneration, "complete")
+				}
+				// 消息已保留并将作为新轮次续发，不能再向客户端报发送失败。
+				dispatchErr = nil
 				if current.Paused {
 					s.lateSteer = id
 				}
@@ -426,6 +452,8 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 			m.mu.Unlock()
 			if continueQueue {
 				m.kickQueue(s, "")
+			} else if retryLater {
+				m.retryQueueLater(s)
 			}
 			return dispatchErr
 		}
@@ -444,7 +472,20 @@ func errorReason(err error) string {
 			}
 		}
 	}
-	return err.Error()
+	// 引擎没在预算内回复这类错误自带原因码：和应答帧共用一套归一，原文不进 lastError
+	// （界面把 lastError 当原因码翻译，塞原文过去只会照原样显示给用户）
+	var reasoned jsonrpc.Reasoned
+	if errors.As(err, &reasoned) {
+		if reason := reasoned.WireReason(); reason != "" {
+			return reason
+		}
+	}
+	// 引擎原文里认得出的模式（会话忙、上游拒绝、上下文超限之类）也记原因码；认不出的原样保留
+	text := err.Error()
+	if reason := store.EngineErrorReason(text); reason != text {
+		return reason
+	}
+	return text
 }
 
 func (m *Manager) attachmentSources(files []QueueAttachmentInput) ([]AttachmentSource, error) {

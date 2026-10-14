@@ -23,7 +23,7 @@ test('SVG source is downloadable without rasterizing or renaming another image',
     const source = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0h100v100z"/></svg>'
     await downloadCanvasImage(svgNode, [], '.monkeyai/design/test', async path => {
       assert.equal(path, '.monkeyai/design/test/assets/images/logo.svg')
-      return { kind: 'image', imageUrl: `data:image/svg+xml;base64,${Buffer.from(source).toString('base64')}` } as any
+      return new Blob([source], { type: 'image/svg+xml' })
     }, 'svg')
     assert.equal(downloaded, 'Logo.svg')
     assert.equal(await saved?.text(), source)

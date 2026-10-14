@@ -43,9 +43,10 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     const iframe = container.querySelector('iframe') as HTMLIFrameElement
     const frameDocument = iframe.contentDocument!
     frameDocument.open()
-    frameDocument.write('<!doctype html><html><head></head><body style="pointer-events:none"><div data-monkeyai-element="0"><span data-monkeyai-element="1" style="pointer-events:none!important"><em data-monkeyai-element="2">岭南</em></span></div></body></html>')
+    frameDocument.write('<!doctype html><html><head></head><body style="pointer-events:none"><div data-monkeyai-element="0"><span data-monkeyai-element="1" style="pointer-events:none!important"><em data-monkeyai-element="2">岭南</em></span><input aria-label="网页容器输入框"></div></body></html>')
     frameDocument.close()
     const span = frameDocument.querySelector('span') as HTMLElement
+    const frameInput = frameDocument.querySelector('input') as HTMLInputElement
     Object.defineProperty(iframe, 'clientWidth', { configurable: true, value: 400 })
     Object.defineProperty(iframe, 'clientHeight', { configurable: true, value: 300 })
     iframe.getBoundingClientRect = () => ({ x: 100, y: 80, left: 100, top: 80, right: 900, bottom: 680, width: 800, height: 600, toJSON: () => ({}) })
@@ -75,6 +76,32 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     dom.window.document.getElementById('shell')!.addEventListener('wheel', () => { bubbledWheels += 1 })
     panel.dispatchEvent(new dom.window.WheelEvent('wheel', { bubbles: true, deltaY: 120 }))
     assert.equal(bubbledWheels, 0, '属性面板滚轮事件不能冒泡到画布')
+    const forwarded: WheelEvent[] = []
+    dom.window.document.getElementById('shell')!.addEventListener('wheel', (event: WheelEvent) => forwarded.push(event))
+    const wheel = () => new dom.window.WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 50, clientY: 40, deltaX: 10, deltaY: 120, deltaZ: 2, deltaMode: 1, ctrlKey: true, metaKey: true, shiftKey: true, altKey: true })
+    const disabledWheel = wheel()
+    span.dispatchEvent(disabledWheel)
+    assert.equal(forwarded.length, 0, '默认不改变海报或幻灯片的 iframe 滚动')
+    assert.equal(disabledWheel.defaultPrevented, false)
+    await React.act(async () => root.render(React.createElement(HtmlElementEditor, { sessionId: 's', nodeId: 'poster', content: source, rawContent: source, forwardCanvasWheel: true, onDone: () => {} })))
+    const enabledWheel = wheel()
+    span.dispatchEvent(enabledWheel)
+    assert.equal(enabledWheel.defaultPrevented, true)
+    assert.equal(forwarded.length, 1)
+    assert.deepEqual([forwarded[0]!.clientX, forwarded[0]!.clientY], [200, 160], '转发坐标包含 iframe 偏移与实际缩放')
+    assert.deepEqual([forwarded[0]!.deltaX, forwarded[0]!.deltaY, forwarded[0]!.deltaZ, forwarded[0]!.deltaMode], [10, 120, 2, 1])
+    assert.ok(forwarded[0]!.ctrlKey && forwarded[0]!.metaKey && forwarded[0]!.shiftKey && forwarded[0]!.altKey)
+    const inputWheel = wheel()
+    frameInput.dispatchEvent(inputWheel)
+    assert.equal(forwarded.length, 1, '网页容器内输入控件的滚轮不能转发给画布')
+    assert.equal(inputWheel.defaultPrevented, false, '网页容器内输入控件保留原生滚轮行为')
+    panel.dispatchEvent(wheel())
+    assert.equal(forwarded.length, 1, '启用正文转发后，属性面板依然独立滚动')
+    await React.act(async () => root.render(React.createElement(HtmlElementEditor, { sessionId: 's', nodeId: 'poster', content: source, rawContent: source, onDone: () => {} })))
+    const resetWheel = wheel()
+    span.dispatchEvent(resetWheel)
+    assert.equal(forwarded.length, 1, '关闭正文转发后清理旧监听')
+    assert.equal(resetWheel.defaultPrevented, false)
 
     await React.act(async () => panel.querySelector<HTMLButtonElement>('.html-element-editor-font-trigger')!.click())
     const fontOptions = [...panel.querySelectorAll<HTMLButtonElement>('.html-element-editor-font-option')]
@@ -99,6 +126,16 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     assert.equal(span.style.getPropertyValue('font-family'), '"Songti SC"', '当前元素应立即显示所选字体')
     assert.equal(span.style.getPropertyPriority('font-family'), 'important')
     assert.equal(span.querySelector<HTMLElement>('em')!.style.getPropertyValue('font-family'), '"Songti SC"', '子文字节点不应继续覆盖所选字体')
+    assert.equal(update.params.expectedContent, source, '保存必须携带实际读取的原始正文，不能只用画布版本')
+    // 不重载 iframe：原监听仍在，必须读取最新的编辑器状态。
+    await React.act(async () => span.querySelector('em')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
+    assert.equal(dom.window.document.querySelector('[role="alert"]'), null, '自己保存后重新选元素不应误报并发冲突')
+    const saveAgain = dom.window.document.querySelector('button.is-primary') as HTMLButtonElement
+    assert.equal(saveAgain.disabled, false)
+    await React.act(async () => saveAgain.click())
+    const updates = requests.filter(request => request.name === 'canvas_update_html')
+    assert.equal(updates.length, 2)
+    assert.equal(updates[1].params.expectedContent, updates[0].params.content, '后续保存以刚成功保存的文件为基线')
   } finally {
     await React.act(async () => root.unmount())
     Object.assign(globalThis, previous)

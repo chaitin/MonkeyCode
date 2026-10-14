@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、会话存储、资源目录与上报服务。
- * [OUTPUT]: 提供已建会话的输入调度、恢复、取消、收尾与标题同步。
+ * [OUTPUT]: 提供已建会话的输入调度、恢复、取消、收尾与标题同步；停止确认补齐缺失的轮次结束通知；支持容器提示词独立返回 AI 标题。
  * [POS]: 会话调度入口；creation.go 创建会话后交由 Manager 维护活动状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -154,7 +154,12 @@ func NewManager(deps Deps) *Manager {
 // Resources 是会话资源协调器。
 func (m *Manager) Resources() *Resources { return m.resources }
 
-func (m *Manager) log(line string) { m.deps.Log(line) }
+func (m *Manager) log(line string) {
+	if m.deps.Log == nil {
+		return
+	}
+	m.deps.Log(line)
+}
 
 // ---------- 查询 ----------
 
@@ -299,6 +304,7 @@ func (m *Manager) bindEngine() {
 		if s == nil {
 			return
 		}
+		s.turnGeneration++
 		if source != "cron" {
 			source = "notification"
 		}
@@ -1465,6 +1471,35 @@ func (m *Manager) SetThinking(ctx context.Context, id string, provided bool, thi
 	return result, err
 }
 
+func (m *Manager) GenerateContentTitle(ctx context.Context, id, prompt string) (string, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return "", err
+	}
+	if err := m.ensureActive(ctx, s); err != nil {
+		return "", err
+	}
+	// 标题模型运行期间不占用配置锁，避免阻塞其他容器和正常对话。
+	if err := m.configureSession(ctx, s, true, func() error { return nil }); err != nil {
+		return "", err
+	}
+	return m.deps.Engine.GenerateContentTitle(ctx, id, prompt)
+}
+
+// GenerateTitle 让容器输入复用正常标题生成，不提交对话轮次。
+func (m *Manager) GenerateTitle(ctx context.Context, id, prompt string) error {
+	s, err := m.must(id)
+	if err != nil {
+		return err
+	}
+	if err := m.ensureActive(ctx, s); err != nil {
+		return err
+	}
+	return m.configureSession(ctx, s, true, func() error {
+		return m.deps.Engine.GenerateTitle(ctx, id, prompt)
+	})
+}
+
 // Compact 手动压缩上下文。
 func (m *Manager) Compact(ctx context.Context, id string) (map[string]any, error) {
 	s, err := m.must(id)
@@ -2224,10 +2259,13 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	}
 	turn := newTurn()
 	s.turn = turn
+	s.turnGeneration++
 	s.streamed = ""
 	// 上一轮记下的错误不能带进这一轮
 	s.errorReason = ""
-	if s.phase == PhaseReady {
+	previousStatus, previousError := s.stored.Status, s.stored.LastError
+	phaseWasReady := s.phase == PhaseReady
+	if phaseWasReady {
 		setPhase(s, PhaseRunning, m.log)
 	}
 	m.writeState(s, store.StatePatch{"status": "running"}, false)
@@ -2240,12 +2278,21 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		if s.turn == turn {
 			var rpcErr *engine.RPCError
 			if errors.As(err, &rpcErr) && strings.Contains(strings.ToLower(rpcErr.Message), "busy") {
+				// 引擎没收下这一轮，而上面两处 busy 检查已证明运行时这边没有进行中的轮次：
+				// "运行中"只是刚刚写上去的乐观值，必须回滚。留着它会话会永远停在运行中——引擎
+				// 不会为没收下的轮次发 turn/stopped，之后所有调度也都只会走 steer 并被拒。
 				if reportErr := m.deps.Reporting.Rejected(s.stored.ID); reportErr != nil {
 					m.log("reporting rejected turn: " + reportErr.Error())
 				}
 				s.turn = nil
 				turn.reject(err)
-				m.writeState(s, store.StatePatch{"status": "running"}, false)
+				if phaseWasReady {
+					setPhase(s, PhaseReady, m.log)
+				}
+				if previousStatus == "" || previousStatus == "running" {
+					previousStatus = "idle"
+				}
+				m.writeState(s, store.StatePatch{"status": previousStatus, "lastError": previousError}, false)
 			} else {
 				reason := "error"
 				if sub.aborted() {
@@ -2437,9 +2484,13 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	}
 	done := make(chan struct{})
 	s.cancelling = done
+	generation := s.turnGeneration
 	m.mu.Unlock()
-	_, err = m.deps.Engine.Cancel(ctx, s.stored.ID)
+	stopped, err := m.deps.Engine.Cancel(ctx, s.stored.ID)
 	m.mu.Lock()
+	if err == nil && stopped {
+		m.finishStoppedTurn(s, generation, "interrupted")
+	}
 	if s.cancelling == done {
 		s.cancelling = nil
 	}
@@ -2535,6 +2586,14 @@ func (m *Manager) cancelChild(ctx context.Context, child *LiveSession) error {
 		return err
 	}
 	return nil
+}
+
+// finishStoppedTurn 用引擎的停止确认补齐缺失的 turn/stopped；不重复收尾，也不影响后来开始的轮次。锁内。
+func (m *Manager) finishStoppedTurn(s *LiveSession, generation uint64, reason string) {
+	if m.sessions[s.stored.ID] != s || s.turnGeneration != generation || !m.busy(s) {
+		return
+	}
+	m.finishTurn(s, &engine.TurnStopped{SessionID: s.stored.ID, StopReason: reason})
 }
 
 // finishTurn 收尾一轮；锁内。

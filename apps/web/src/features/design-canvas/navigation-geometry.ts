@@ -35,16 +35,43 @@ export function bounds(rects: Rect[]): Rect {
   return { x, y, width: right - x, height: bottom - y }
 }
 
-export function fitView(rects: Rect[], size: { width: number; height: number }): { offset: Point; scale: number } {
+export function fitView(rects: Rect[], size: { width: number; height: number }, insets: ViewportInsets = {}): { offset: Point; scale: number } {
   if (!rects.length) return { offset: { x: size.width / 2, y: size.height / 2 }, scale: 1 }
   const content = bounds(rects)
-  const scale = Math.max(0.01, Math.min(4, Math.max(1, size.width - 96) / Math.max(1, content.width), Math.max(1, size.height - 96) / Math.max(1, content.height)))
-  return { offset: { x: size.width / 2 - (content.x + content.width / 2) * scale, y: size.height / 2 - (content.y + content.height / 2) * scale }, scale }
+  const left = Math.min(size.width / 2, Math.max(0, insets.left ?? 48))
+  const right = Math.min(size.width / 2, Math.max(0, insets.right ?? 48))
+  const top = Math.min(size.height / 2, Math.max(0, insets.top ?? 48))
+  const bottom = Math.min(Math.max(0, size.height - top - 1), Math.max(0, insets.bottom ?? 48))
+  const scale = Math.min(4, Math.max(1, size.width - left - right) / Math.max(1, content.width), Math.max(1, size.height - top - bottom) / Math.max(1, content.height))
+  return { offset: { x: (left + size.width - right) / 2 - (content.x + content.width / 2) * scale, y: (top + size.height - bottom) / 2 - (content.y + content.height / 2) * scale }, scale }
+}
+
+/** Long web pages keep a readable width; their remaining content is reached by panning. */
+export function fitWebPageView(rects: Rect[], size: { width: number; height: number }, insets: ViewportInsets = {}): { offset: Point; scale: number } {
+  if (!rects.length) return fitView(rects, size, insets)
+  const content = bounds(rects)
+  const left = Math.min(size.width / 2, Math.max(0, insets.left ?? 48))
+  const right = Math.min(size.width / 2, Math.max(0, insets.right ?? 48))
+  const top = Math.min(size.height / 2, Math.max(0, insets.top ?? 48))
+  const bottom = Math.min(Math.max(0, size.height - top - 1), Math.max(0, insets.bottom ?? 48))
+  const scale = Math.min(4, Math.max(1, size.width - left - right) / Math.max(1, content.width))
+  const visibleHeight = Math.min(content.height * scale, Math.max(1, size.height - top - bottom))
+  return { offset: { x: (left + size.width - right) / 2 - (content.x + content.width / 2) * scale, y: (top + size.height - bottom - visibleHeight) / 2 - content.y * scale }, scale }
 }
 
 function primaryRect(rects: Rect[], preferred?: Rect): Rect {
   if (preferred && preferred.width > 0 && preferred.height > 0) return preferred
   return rects.reduce((best, rect) => rect.x < best.x - 0.5 || (Math.abs(rect.x - best.x) <= 0.5 && rect.y < best.y) ? rect : best)
+}
+
+/** One accidental giant must not pin the overview at 1% or force a zoom into a short sibling. */
+function overviewRects(rects: Rect[]): Rect[] {
+  if (rects.length < 2) return rects
+  const sides = rects.map(rect => Math.max(rect.width, rect.height)).sort((a, b) => a - b)
+  const median = sides[Math.floor((sides.length - 1) / 2)]!
+  if (median < 1) return rects
+  const typical = rects.filter(rect => Math.max(rect.width, rect.height) <= median * 12)
+  return typical.length > 0 ? typical : rects
 }
 
 /** Slides are laid out as one horizontal strip. Fitting that strip pins zoom at the 1% floor. */
@@ -63,11 +90,14 @@ function isHorizontalStrip(rects: Rect[]): boolean {
   })
 }
 
-export function fitSessionView(rects: Rect[], size: { width: number; height: number }, preferred?: Rect): { offset: Point; scale: number } {
-  if (rects.length === 0) return fitView(rects, size)
-  const full = fitView(rects, size)
-  if (!isHorizontalStrip(rects) && full.scale > 0.05) return full
-  return fitView([primaryRect(rects, preferred)], size)
+export function fitSessionView(rects: Rect[], size: { width: number; height: number }, preferred?: Rect, insets: ViewportInsets = {}): { offset: Point; scale: number } {
+  if (rects.length === 0) return fitView(rects, size, insets)
+  const content = overviewRects(rects)
+  const full = fitView(content, size, insets)
+  // Only a slide strip may pin zoom at the 1% floor. Then frame one item.
+  // A runaway node, or any other composition, stays in the overview so a short sibling is not blown up to fill the viewport.
+  if (full.scale > 0.05 || !isHorizontalStrip(content)) return full
+  return fitView([primaryRect(content, preferred)], size, insets)
 }
 
 export function revealRect(rect: Rect, size: { width: number; height: number }, offset: Point, scale: number, padding = 48): Point {
@@ -98,31 +128,61 @@ export function centerRect(rect: Rect, size: { width: number; height: number }, 
   }
 }
 
-/** Frames a node and its fixed-size side editor as one centered visual group. */
+const SIDE_EDITOR_HEIGHT = 640 * 2 / 3
+
+function sideEditorPanelSize(node: Pick<Rect, 'width' | 'height'>, size: { width: number; height: number }) {
+  const stacked = size.width < 720
+  const availableHeight = Math.max(1, size.height - 80)
+  return {
+    width: Math.min(360, Math.max(300, node.width * .82), Math.max(1, size.width - 32)),
+    height: stacked ? Math.min(SIDE_EDITOR_HEIGHT, availableHeight * .62) : Math.min(availableHeight, Math.max(180, node.height)),
+    stacked,
+  }
+}
+
+/** 宽画布右侧对齐；窄画布下方堆叠，保留可滚动表单和固定确认区。 */
+export function sideEditorPanelPlacement(node: Rect, size: { width: number; height: number }): Rect {
+  const panel = sideEditorPanelSize(node, size)
+  return {
+    x: panel.stacked ? node.x + (node.width - panel.width) / 2 : node.x + node.width + 16,
+    y: panel.stacked ? node.y + node.height + 16 : node.y,
+    width: panel.width,
+    height: panel.height,
+  }
+}
+
+/** 将视频和可操作的侧边/堆叠面板整体居中，不改变节点比例或尺寸。 */
 export function fitSideEditorView(rect: Rect, size: { width: number; height: number }): { offset: Point; scale: number } {
   const gap = 16
+  const initialPanel = sideEditorPanelSize({ width: 0, height: 0 }, size)
+  if (initialPanel.stacked) {
+    const availableHeight = Math.max(1, size.height - 80)
+    const scale = Math.min(4, Math.max(1, size.width - 32) / Math.max(1, rect.width), Math.max(1, availableHeight - initialPanel.height - gap) / Math.max(1, rect.height))
+    const nodeWidth = rect.width * scale, nodeHeight = rect.height * scale
+    const top = Math.max(64, (size.height - nodeHeight - gap - initialPanel.height) / 2)
+    return { scale, offset: { x: (size.width - nodeWidth) / 2 - rect.x * scale, y: top - rect.y * scale } }
+  }
   const horizontalMargin = Math.min(80, size.width * 0.12)
   const verticalMargin = Math.min(112, size.height * 0.2)
-  let panelWidth = 300
+  let panelWidth = sideEditorPanelSize({ width: 0, height: 0 }, size).width
   let scale = 1
   for (let index = 0; index < 2; index += 1) {
     const widthScale = (size.width - horizontalMargin - panelWidth - gap) / Math.max(1, rect.width)
-    const heightScale = (size.height - verticalMargin) / Math.max(1, rect.height)
-    scale = Math.max(0.05, Math.min(1, widthScale, heightScale))
-    panelWidth = Math.min(360, Math.max(300, rect.width * scale * 0.82))
+    const heightScale = Math.min(SIDE_EDITOR_HEIGHT, Math.max(1, size.height - verticalMargin)) / Math.max(1, rect.height)
+    scale = Math.min(4, widthScale, heightScale)
+    panelWidth = sideEditorPanelSize({ width: rect.width * scale, height: rect.height * scale }, size).width
   }
   const nodeWidth = rect.width * scale
   const nodeHeight = rect.height * scale
-  const panelHeight = Math.min(Math.max(280, nodeHeight + 40), Math.max(1, size.height - 32))
   const groupWidth = panelWidth + gap + nodeWidth
-  const groupHeight = Math.max(nodeHeight, panelHeight)
+  const groupHeight = Math.max(nodeHeight, sideEditorPanelSize({ width: nodeWidth, height: nodeHeight }, size).height)
   const groupLeft = Math.max(16, (size.width - groupWidth) / 2)
   const availableTop = Math.max(16, size.height - groupHeight - 16)
   const groupTop = Math.min(Math.max(64, (size.height - groupHeight) / 2), availableTop)
   return {
     scale,
     offset: {
-      x: groupLeft + panelWidth + gap - rect.x * scale,
+      x: groupLeft - rect.x * scale,
       y: groupTop - rect.y * scale,
     },
   }

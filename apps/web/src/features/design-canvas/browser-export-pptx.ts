@@ -181,6 +181,7 @@ export async function exportSlideDeckInBrowser(input: {
   if (slides.some(node => node.draft)) throw new Error('pptx_slide_not_committed')
   const agent = await connect()
   const read = (path: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: input.sessionId, path })
+  const link = (path: string) => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId: input.sessionId, path }).then(result => result.url)
   const accountId = useAuth.getState().account?.id
   const canRenderImage = input.mode === 'image' && host.kind === 'electron' && Boolean(accountId) && typeof host.htmlPreview.render === 'function'
   const fragments: string[] = []
@@ -192,7 +193,7 @@ export async function exportSlideDeckInBrowser(input: {
       if (canRenderImage && accountId) {
         const source = await read(entry)
         if (source.kind !== 'html' || !source.content) throw new Error('pptx_slide_not_committed')
-        const content = await hydrateHtmlAssets(entry, source.content, read)
+        const content = await hydrateHtmlAssets(entry, source.content, read, link)
         try {
           imageUrl = await host.htmlPreview.render({ accountId, sessionId: input.sessionId }, entry, content, 1920, 1080)
         } catch {
@@ -209,7 +210,7 @@ export async function exportSlideDeckInBrowser(input: {
     }
     const preview = await read(entry)
     if (preview.kind !== 'html' || !preview.content) throw new Error('pptx_slide_not_committed')
-    fragments.push(await styledSlide(await hydrateHtmlAssets(entry, preview.content, read), index + 1))
+    fragments.push(await styledSlide(await hydrateHtmlAssets(entry, preview.content, read, link), index + 1))
   }
   input.onProgress?.({ phase: 'packaging', completed: slides.length, total: slides.length })
   const exporter = frame()
@@ -236,7 +237,7 @@ export async function exportSlideDeckInBrowser(input: {
     }
     if ([...doc.images].some(image => !image.complete || image.naturalWidth === 0)) throw new Error('pptx_slide_preview_unavailable')
     if (input.mode === 'editable') await rasterizeInlineSvg(doc)
-    const blob = await win.domToPptx.exportToPptx([...doc.querySelectorAll('section.slide')], {
+    const blob = await win.domToPptx.exportToPptx([...doc.querySelectorAll('body > section.slide')], {
       fileName: input.fileName,
       skipDownload: true,
       autoEmbedFonts: true,

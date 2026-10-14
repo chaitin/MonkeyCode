@@ -105,6 +105,18 @@ fn xlsx_html_is_self_contained_and_preserves_sheet_features() {
 }
 
 #[test]
+fn xlsx_preserves_reference_boundaries_in_shared_and_inline_text() {
+    let bytes = zip_with(&[
+        ("xl/workbook.xml", br#"<workbook xmlns:r="x"><sheets><sheet name="References" r:id="r1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/sharedStrings.xml", br#"<sst><si><t>A &amp; B &lt; C &#65; &#x4E2D; &amp;lt;</t></si></sst>"#),
+        ("xl/worksheets/sheet1.xml", br#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>A &amp; B &lt; C &#65; &#x4E2D; &amp;lt;</t></is></c></row></sheetData></worksheet>"#),
+    ]);
+    let html = String::from_utf8(convert(request(Format::Xlsx, bytes)).unwrap().bytes).unwrap();
+    assert_eq!(html.matches("A & B < C A 中 &lt;").count(), 2);
+}
+
+#[test]
 fn xlsx_sheet_selector_exports_only_requested_sheet() {
     let bytes = zip_with(&[
         ("xl/workbook.xml", br#"<workbook xmlns:r="x"><sheets><sheet name="One" r:id="r1"/><sheet name="Two" r:id="r2"/></sheets></workbook>"#),

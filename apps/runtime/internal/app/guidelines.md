@@ -7,7 +7,8 @@
 - `reporting.go`：统计状态查询和退出准备路由；组合根注入上报服务。
 
 - `app.go`：组装运行时子系统；按账号隔离数据与凭据；App 组合根和进程生命周期。
-- `methods.go`：对客户端暴露经过校验的运行时能力；ACP 初始化、配置和宿主请求路由。
+- `methods.go`：对客户端暴露经过校验的运行时能力；ACP 初始化、配置和宿主请求路由；`_monkeyai/session/generate-title` 将容器提示词交给现有标题流程，不发送对话；可选 contentOnly 独立总结本次输入并返回 title，默认仍异步更新会话标题；会话队列的画布引用接受协议全部六种节点（image/html/video/audio/text/media-project），保留 ID、标题、数量与去重校验，避免文本白板请求在送入引擎前被拒绝。
+- `methods_test.go`：验证队列接受全部画布节点类型，仍拒绝未知类型、缺失标识、空/超长标题、重复标识和超量引用。
 - `methods_table.go`：methodFields 是每个客户端方法的参数形状；校验顺序按表里字段的先后。
 - `params.go`：校验 ACP 参数类型，保留字段是否提供的区别。
 - `resources.go`：资源操作路由；服务端资源使用 ResourceClient，本机偏好使用 LocalConfig。

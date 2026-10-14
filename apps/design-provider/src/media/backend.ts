@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖媒体模型配置与现有 fetch 注入。
- * [OUTPUT]: 提供生图提交、轮询和结果读取。
+ * [OUTPUT]: 提供生图提交、接单持久化回调、按原任务 ID 恢复轮询和结果读取。
  * [POS]: 图片网关适配器；会话归属只附在任务创建请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { MediaProviderError } from './errors.ts'
-import type { GenerateImageInput, GeneratedImage, ResolvedMediaModel } from './types.ts'
+import type { GenerateImageInput, GeneratedImage, MediaTaskOptions, ResolvedMediaModel } from './types.ts'
 
 interface ImageTask {
   id: string
@@ -25,21 +25,25 @@ export function backendEditParameters(ratio: string, parameters: Record<string, 
   return { ...parameters, aspect_ratio: ratio }
 }
 
-export async function generateBackendImage(config: ResolvedMediaModel, input: GenerateImageInput, fetchImpl: typeof globalThis.fetch = globalThis.fetch, log: (line: string) => void = () => {}): Promise<GeneratedImage> {
+export async function generateBackendImage(config: ResolvedMediaModel, input: GenerateImageInput, fetchImpl: typeof globalThis.fetch = globalThis.fetch, log: (line: string) => void = () => {}, taskOptions: MediaTaskOptions = {}): Promise<GeneratedImage> {
   if (config.protocol !== 'monkeyai_image') throw new MediaProviderError('unsupported_media_protocol')
   const startedAt = Date.now()
   const operation = input.images?.length ? 'edit' : 'generate'
-  const parameters = normalizeParameters(input.parameters, config, input.preserveQuality ?? false)
+  const parameters = taskOptions.resume ? input.parameters : normalizeParameters(input.parameters, config, input.preserveQuality ?? false)
   if (JSON.stringify(parameters) !== JSON.stringify(input.parameters)) log(`media backend parameters adjusted requested=${JSON.stringify(input.parameters)} effective=${JSON.stringify(parameters)}`)
   log(`media backend start operation=${operation} model_id=${config.id} references=${input.images?.length ?? 0} parameters=${JSON.stringify(parameters)}`)
   try {
     const deadline = startedAt + (config.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-    const references = input.images?.length ? await Promise.all(input.images.map(image => upload(config, image.data, image.mimeType, fetchImpl))) : []
+    const references = !taskOptions.resume && input.images?.length ? await Promise.all(input.images.map(image => upload(config, image.data, image.mimeType, fetchImpl))) : []
     const body = input.images?.length
       ? { model: config.model, prompt: input.prompt, images: references.map(file_id => ({ file_id })), ...parameters }
       : { model: config.model, prompt: input.prompt, ...parameters }
     const route = input.images?.length ? 'images/edits' : 'images/generations'
-    let task = await requestJson<ImageTask>(config, route, { method: 'POST', body: JSON.stringify(body), headers: sessionHeaders(config) }, fetchImpl)
+    let task = taskOptions.resume
+      ? await requestJson<ImageTask>(config, `images/tasks/${encodeURIComponent(taskOptions.resume.id)}`, {}, fetchImpl)
+      : await requestJson<ImageTask>(config, route, { method: 'POST', body: JSON.stringify(body), headers: sessionHeaders(config) }, fetchImpl)
+    if (typeof task.id !== 'string' || !task.id) throw new MediaProviderError('media_task_invalid_id')
+    if (!taskOptions.resume) await taskOptions.accepted?.({ id: task.id, baseUrl: config.baseUrl, modelId: config.id, providerModel: config.model })
     let status = task.status
     log(`media backend task accepted operation=${operation} task_id=${task.id} status=${status}`)
     while (task.status === 'pending' || task.status === 'running') {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
- * [OUTPUT]: 提供设计能力及媒体依赖组装。
+ * [OUTPUT]: 提供设计能力及媒体依赖组装、按会话类型隔离的画布工具定义，普通任务开放图片生成、图片编辑与视频生成。
  * [POS]: 设计进程组合根；凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { startLoopbackMcp, statelessMcp, UiMcpEndpoint, type CapabilityProvider,
 import { CAPABILITY_SESSION_HEADER, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_MCP_NAME, DESIGN_CANVAS_TOOLS, DESIGN_CAPABILITY_ID, DESIGN_JURY_CHANGED, DESIGN_MEDIA_MCP_NAME, DESIGN_UI_MCP_NAME, DESIGN_UI_TOOLS, runtimeCapabilityUrl, type CapabilityCreateResponse, type CapabilityManifest, type CapabilitySessionRequest, type RuntimeEndpoint } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { DesignCanvasService } from './canvas/service.ts'
-import { CANVAS_TOOLS, CanvasTools } from './canvas/tools.ts'
+import { CANVAS_TOOLS, CanvasTools, canvasToolsForDesignType } from './canvas/tools.ts'
 import type { McpServerSummary } from './catalog/catalog.ts'
 import type { RuntimeRequest } from './layers.ts'
 import { MediaArtifactStore } from './media/artifacts.ts'
@@ -33,7 +33,7 @@ import { uiTools, UI_TOOLS } from './ui.ts'
 /** 拖入画布的图片可达 14 MB（data URL） */
 const MAX_BODY_BYTES = 20 * 1024 * 1024
 const PRELOAD = [...DESIGN_CANVAS_TOOLS.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...MEDIA_MCP_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)]
-const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_edit_image'] as const
+const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_edit_image', 'media_generate_video'] as const
 export const BUILTIN_DESIGN_EXPERT_ID = 'monkeyai-design'
 /** 引擎重启换凭据后，界面那条路（经 runtime 的 /cap）要等 runtime 收到新清单才换头；这段时间旧凭据照样认 */
 const PREVIOUS_BEARER_GRACE_MS = 30_000
@@ -114,12 +114,24 @@ export class DesignCapability implements CapabilityProvider {
       maxBodyBytes: MAX_BODY_BYTES,
       authenticate: token => sameToken(token, this.bearer) || (this.previousBearer !== null && Date.now() < this.previousBearer.until && sameToken(token, this.previousBearer.value)),
       routes: {
-        '/mcp/canvas': statelessMcp({ name: DESIGN_CANVAS_MCP_NAME, version: this.options.version, tools: CANVAS_TOOLS, call: this.canvasTools.handle }),
+        '/mcp/canvas': async (req, res, body) => {
+          const sessionId = req.headers[CAPABILITY_SESSION_HEADER.toLowerCase()]
+          const designType = typeof sessionId === 'string' ? (await this.sessions.context(sessionId)).payload.designType : undefined
+          await statelessMcp({ name: DESIGN_CANVAS_MCP_NAME, version: this.options.version, tools: canvasToolsForDesignType(designType), call: this.canvasTools.handle })(req, res, body)
+        },
         '/mcp/media': statelessMcp({
           name: DESIGN_MEDIA_MCP_NAME,
           version: this.options.version,
           tools: MEDIA_TOOLS,
-          call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log }),
+          call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log,
+            canvasTarget: async (sessionId, nodeId, kind, work) => {
+              const owner = this.sessions.owner(sessionId)
+              const node = (await this.canvas.get(owner)).document.nodes.find(node => node.id === nodeId)
+              if (!node || node.type !== kind) throw new Error('canvas_generation_target_changed')
+              if (node.locked) throw new Error('canvas_generation_target_locked')
+              return this.canvas.activity.run(owner, [nodeId], 'generating', work, owner === sessionId)
+            },
+          }),
         }),
         '/mcp/design': this.ui.route,
       },
@@ -164,7 +176,7 @@ export class DesignCapability implements CapabilityProvider {
             // 设计会话收窄 OhMyDesign 连接器：只留简报相关的工具，会话由本机画布承载
             restrict_servers: [{ match: ['get_design_brief_schema', 'create_design_session'], whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }],
           },
-          // 普通任务：只提供通用生图与图片编辑，不加载设计专家、画布或设计任务规则
+          // 普通任务：提供通用生图、图片编辑与视频生成，不加载设计专家、画布或设计任务规则
           media: {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
             preload_tools: ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`),

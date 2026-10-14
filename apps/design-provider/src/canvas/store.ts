@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import { DESIGN_CANVAS_SCHEMA_VERSION, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoGenerationParameters, type VideoTimelineClip, type VideoWatermark } from '@monkeyai/protocol'
+import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
+import { DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSubtitle, type VideoWatermark } from '@monkeyai/protocol'
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
-const COMMON_PATCH_KEYS = new Set(['type', 'x', 'y', 'width', 'height', 'zIndex', 'title', 'locked', 'hidden'])
+const COMMON_PATCH_KEYS = new Set(['type', 'x', 'y', 'width', 'height', 'zIndex', 'title', 'locked', 'hidden', 'groupId'])
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'])
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm'])
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.m4a'])
@@ -74,8 +75,33 @@ function parseVideoParameters(value: unknown): VideoGenerationParameters {
   return value as VideoGenerationParameters
 }
 
+function parseVideoColorGrading(value: unknown): VideoColorGrading {
+  const reason = 'invalid_canvas_video_color_grading'
+  const signed = ['vibrance', 'saturation', 'temperature', 'tint', 'hue', 'brightness', 'exposure', 'contrast', 'blacks', 'whites', 'highlights', 'shadows', 'clarity', 'vignette']
+  const unsigned = ['lutIntensity', 'sharpen', 'smooth', 'blur', 'grain', 'atmosphere', 'bloom', 'dehaze']
+  if (!record(value) || Object.keys(value).some(key => ![...signed, ...unsigned, 'lut'].includes(key))) fail(reason)
+  for (const key of [...signed, ...unsigned]) {
+    const number = value[key]
+    finite(number, reason)
+    if (number < (signed.includes(key) ? -100 : 0) || number > 100) fail(reason)
+  }
+  if (value.lut !== undefined) {
+    const lut = value.lut
+    if (!record(lut) || Object.keys(lut).some(key => !['name', 'size', 'domainMin', 'domainMax', 'data'].includes(key))) fail(reason)
+    if (typeof lut.name !== 'string' || !lut.name || lut.name.length > 200) fail(reason)
+    if (typeof lut.size !== 'number' || !Number.isInteger(lut.size) || lut.size < 2 || lut.size > 64) fail(reason)
+    for (const domain of [lut.domainMin, lut.domainMax]) {
+      if (!Array.isArray(domain) || domain.length !== 3 || domain.some(item => typeof item !== 'number' || !Number.isFinite(item) || Math.abs(item) > 16)) fail(reason)
+    }
+    const min = lut.domainMin as number[], max = lut.domainMax as number[]
+    if (min.some((item, index) => item >= max[index]!)) fail(reason)
+    if (!Array.isArray(lut.data) || lut.data.length !== lut.size ** 3 * 3 || lut.data.some(item => typeof item !== 'number' || !Number.isFinite(item) || Math.abs(item) > 16)) fail(reason)
+  }
+  return value as unknown as VideoColorGrading
+}
+
 function parseVideoWatermark(value: unknown): VideoWatermark {
-  const keys = ['text', 'fontFamily', 'fontWeight', 'fontSize', 'color', 'opacity', 'rotation', 'layout', 'spacing', 'shadow']
+  const keys = ['text', 'fontFamily', 'fontWeight', 'fontSize', 'color', 'opacity', 'rotation', 'layout', 'position', 'spacing', 'shadow']
   if (!record(value) || Object.keys(value).some(key => !keys.includes(key))) fail('invalid_canvas_video_watermark')
   if (typeof value.text !== 'string' || !value.text.trim() || value.text.length > 200) fail('invalid_canvas_video_watermark')
   if (typeof value.fontFamily !== 'string' || !value.fontFamily || value.fontFamily.length > 100) fail('invalid_canvas_video_watermark')
@@ -85,9 +111,34 @@ function parseVideoWatermark(value: unknown): VideoWatermark {
   unit(value.opacity, 'invalid_canvas_video_watermark')
   finite(value.rotation, 'invalid_canvas_video_watermark')
   if (value.rotation < -180 || value.rotation > 180 || (value.layout !== 'single' && value.layout !== 'tiled')) fail('invalid_canvas_video_watermark')
+  if (value.position !== undefined && !['top-left', 'top-center', 'top-right', 'middle-left', 'center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'].includes(value.position as string)) fail('invalid_canvas_video_watermark')
   finite(value.spacing, 'invalid_canvas_video_watermark')
   if (value.spacing < 0 || value.spacing > 400 || typeof value.shadow !== 'boolean') fail('invalid_canvas_video_watermark')
   return value as unknown as VideoWatermark
+}
+
+function parseVideoSubtitles(value: unknown): VideoSubtitle[] {
+  const reason = 'invalid_canvas_video_subtitles'
+  if (!Array.isArray(value) || value.length > 50) fail(reason)
+  const ids = new Set<string>()
+  return value.map(item => {
+    if (!record(item) || Object.keys(item).some(key => !['id', 'text', 'x', 'y', 'fontFamily', 'fontSize', 'fontWeight', 'color', 'backgroundColor', 'startMs', 'endMs'].includes(key))) fail(reason)
+    validId(item.id, reason)
+    if (ids.has(item.id)) fail(reason)
+    ids.add(item.id)
+    if (typeof item.text !== 'string' || !item.text.trim() || item.text.length > 500) fail(reason)
+    unit(item.x, reason); unit(item.y, reason)
+    if (typeof item.fontFamily !== 'string' || !item.fontFamily.trim() || item.fontFamily.length > 100) fail(reason)
+    finite(item.fontSize, reason)
+    if (item.fontSize < 12 || item.fontSize > 160) fail(reason)
+    safeInteger(item.fontWeight, reason)
+    if (item.fontWeight < 100 || item.fontWeight > 900) fail(reason)
+    for (const color of [item.color, ...(item.backgroundColor === undefined ? [] : [item.backgroundColor])]) if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color)) fail(reason)
+    finite(item.startMs, reason)
+    if (item.startMs < 0 || item.startMs >= 86_400_000) fail(reason)
+    if (item.endMs !== undefined) { finite(item.endMs, reason); if (item.endMs <= item.startMs || item.endMs > 86_400_000) fail(reason) }
+    return { ...item } as unknown as VideoSubtitle
+  })
 }
 
 function parseVideoClips(value: unknown): VideoTimelineClip[] {
@@ -110,7 +161,7 @@ function parseVideoClips(value: unknown): VideoTimelineClip[] {
 function parseVideoVersions(value: unknown): VideoCanvasVersion[] {
   if (!Array.isArray(value) || value.length > 50) fail('invalid_canvas_video_versions')
   return value.map(item => {
-    if (!record(item) || Object.keys(item).some(key => !['id', 'source', 'createdAt', 'action', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters'].includes(key))) fail('invalid_canvas_video_versions')
+    if (!record(item) || Object.keys(item).some(key => !['id', 'source', 'createdAt', 'action', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'colorGrading', 'subtitles'].includes(key))) fail('invalid_canvas_video_versions')
     validId(item.id, 'invalid_canvas_video_versions')
     relativePath(item.source, 'assets/videos/', 'invalid_canvas_video_versions')
     finite(item.createdAt, 'invalid_canvas_video_versions')
@@ -119,7 +170,7 @@ function parseVideoVersions(value: unknown): VideoCanvasVersion[] {
     if (item.trimStartMs !== undefined) { finite(item.trimStartMs, 'invalid_canvas_video_versions'); if (item.trimStartMs < 0) fail('invalid_canvas_video_versions') }
     if (item.trimEndMs !== undefined) positive(item.trimEndMs, 'invalid_canvas_video_versions')
     if (item.trimStartMs !== undefined && item.trimEndMs !== undefined && item.trimStartMs >= item.trimEndMs) fail('invalid_canvas_video_versions')
-    return { id: item.id, source: item.source, createdAt: item.createdAt, action: item.action, ...(item.durationMs === undefined ? {} : { durationMs: item.durationMs }), ...(item.trimStartMs === undefined ? {} : { trimStartMs: item.trimStartMs }), ...(item.trimEndMs === undefined ? {} : { trimEndMs: item.trimEndMs }), ...(item.parameters === undefined ? {} : { parameters: parseVideoParameters(item.parameters) }) } as VideoCanvasVersion
+    return { id: item.id, source: item.source, createdAt: item.createdAt, action: item.action, ...(item.durationMs === undefined ? {} : { durationMs: item.durationMs }), ...(item.trimStartMs === undefined ? {} : { trimStartMs: item.trimStartMs }), ...(item.trimEndMs === undefined ? {} : { trimEndMs: item.trimEndMs }), ...(item.parameters === undefined ? {} : { parameters: parseVideoParameters(item.parameters) }), ...(item.colorGrading === undefined ? {} : { colorGrading: parseVideoColorGrading(item.colorGrading) }), ...(item.subtitles === undefined ? {} : { subtitles: parseVideoSubtitles(item.subtitles) }) } as VideoCanvasVersion
   })
 }
 
@@ -198,7 +249,7 @@ function relativePath(value: unknown, prefix: string, reason: string): asserts v
 function parseNode(value: unknown): CanvasNode {
   if (!record(value)) fail('invalid_canvas_node')
   validId(value.id, 'invalid_canvas_node_id')
-  if (value.type !== 'image' && value.type !== 'html' && value.type !== 'video' && value.type !== 'audio' && value.type !== 'text' && value.type !== 'media-project') fail('invalid_canvas_node_type')
+  if (value.type !== 'image' && value.type !== 'html' && value.type !== 'video' && value.type !== 'audio' && value.type !== 'text' && value.type !== 'media-project' && value.type !== 'group') fail('invalid_canvas_node_type')
   finite(value.x, 'invalid_canvas_node_x')
   finite(value.y, 'invalid_canvas_node_y')
   positive(value.width, 'invalid_canvas_node_width')
@@ -207,6 +258,8 @@ function parseNode(value: unknown): CanvasNode {
   if (value.title !== undefined && typeof value.title !== 'string') fail('invalid_canvas_node_title')
   if (value.locked !== undefined && typeof value.locked !== 'boolean') fail('invalid_canvas_node_locked')
   if (value.hidden !== undefined && typeof value.hidden !== 'boolean') fail('invalid_canvas_node_hidden')
+  if (value.groupId !== undefined) validId(value.groupId, 'invalid_canvas_group')
+  if (value.type === 'group' && value.groupId !== undefined) fail('canvas_nested_group_unsupported')
   const base = {
     id: value.id,
     type: value.type,
@@ -218,7 +271,9 @@ function parseNode(value: unknown): CanvasNode {
     ...(value.title === undefined ? {} : { title: value.title }),
     ...(value.locked === undefined ? {} : { locked: value.locked }),
     ...(value.hidden === undefined ? {} : { hidden: value.hidden }),
+    ...(value.groupId === undefined ? {} : { groupId: value.groupId as string }),
   }
+  if (value.type === 'group') return { ...base, type: 'group' }
   if (value.type === 'image') {
     relativePath(value.source, 'assets/images/', 'invalid_canvas_image_source')
     if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_image_empty')
@@ -257,6 +312,7 @@ function parseNode(value: unknown): CanvasNode {
     return { ...base, type: 'audio', source: value.source, durationMs: value.durationMs, ...(value.trimStartMs === undefined ? {} : { trimStartMs: value.trimStartMs }), ...(value.trimEndMs === undefined ? {} : { trimEndMs: value.trimEndMs }) }
   }
   if (value.type === 'video') {
+    if (value.titleSource !== undefined && value.titleSource !== 'prompt' && value.titleSource !== 'user') fail('invalid_canvas_video_title_source')
     if (value.source !== undefined) relativePath(value.source, 'assets/videos/', 'invalid_canvas_video_source')
     if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_video_empty')
     const clips = value.clips === undefined ? undefined : parseVideoClips(value.clips)
@@ -269,6 +325,7 @@ function parseNode(value: unknown): CanvasNode {
     if (value.durationMs !== undefined && value.trimEndMs !== undefined && value.trimEndMs > value.durationMs + 1) fail('invalid_canvas_video_trim')
     return {
       ...base, type: 'video',
+      ...(value.titleSource === undefined ? {} : { titleSource: value.titleSource }),
       ...(value.source === undefined ? {} : { source: value.source }),
       ...(value.empty === undefined ? {} : { empty: value.empty }),
       ...(value.durationMs === undefined ? {} : { durationMs: value.durationMs }),
@@ -277,13 +334,34 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.parameters === undefined ? {} : { parameters: parseVideoParameters(value.parameters) }),
       ...(value.versions === undefined ? {} : { versions: parseVideoVersions(value.versions) }),
       ...(value.watermark === undefined ? {} : { watermark: parseVideoWatermark(value.watermark) }),
+      ...(value.colorGrading === undefined ? {} : { colorGrading: parseVideoColorGrading(value.colorGrading) }),
+      ...(value.subtitles === undefined ? {} : { subtitles: parseVideoSubtitles(value.subtitles) }),
       ...(clips === undefined ? {} : { clips }),
       ...(value.loopCount === undefined ? {} : { loopCount: value.loopCount }),
     }
   }
   if (value.type === 'text') {
     if (typeof value.content !== 'string' || value.content.length > 20_000) fail('invalid_canvas_text_content')
-    return { ...base, type: 'text', content: value.content, ...parseTextStyle(value) } as CanvasNode
+    if (value.contentFormat !== undefined && value.contentFormat !== 'plain' && value.contentFormat !== 'markdown') fail('invalid_canvas_text_format')
+    if (value.textRole !== undefined && !['note', 'outline', 'script', 'storyboard', 'assets'].includes(value.textRole as string)) fail('invalid_canvas_text_role')
+    if (value.sourceNodeId !== undefined) validId(value.sourceNodeId, 'invalid_canvas_text_source')
+    if (value.sourceContent !== undefined && (typeof value.sourceContent !== 'string' || value.sourceContent.length > 20_000)) fail('invalid_canvas_text_source')
+    if (value.versions !== undefined) {
+      if (!Array.isArray(value.versions) || value.versions.length > 10) fail('invalid_canvas_text_versions')
+      for (const version of value.versions) {
+        if (!record(version) || typeof version.content !== 'string' || version.content.length > 20_000) fail('invalid_canvas_text_versions')
+        finite(version.createdAt, 'invalid_canvas_text_versions')
+        if (version.contentFormat !== undefined && version.contentFormat !== 'plain' && version.contentFormat !== 'markdown') fail('invalid_canvas_text_versions')
+        if (version.textRole !== undefined && !['note', 'outline', 'script', 'storyboard', 'assets'].includes(version.textRole as string)) fail('invalid_canvas_text_versions')
+      }
+    }
+    return { ...base, type: 'text', content: value.content, ...parseTextStyle(value),
+      ...(value.contentFormat === undefined ? {} : { contentFormat: value.contentFormat }),
+      ...(value.textRole === undefined ? {} : { textRole: value.textRole }),
+      ...(value.sourceNodeId === undefined ? {} : { sourceNodeId: value.sourceNodeId }),
+      ...(value.sourceContent === undefined ? {} : { sourceContent: value.sourceContent }),
+      ...(value.versions === undefined ? {} : { versions: value.versions }),
+    } as CanvasNode
   }
   if (value.type === 'media-project') {
     if (value.projectKind !== 'video' && value.projectKind !== 'audio') fail('invalid_canvas_media_project')
@@ -317,7 +395,7 @@ function parseNode(value: unknown): CanvasNode {
 }
 
 function parsePatch(value: unknown): CanvasNodePatch {
-  if (!record(value) || (value.type !== 'image' && value.type !== 'html' && value.type !== 'video' && value.type !== 'audio' && value.type !== 'text' && value.type !== 'media-project')) fail('invalid_canvas_node_patch')
+  if (!record(value) || (value.type !== 'image' && value.type !== 'html' && value.type !== 'video' && value.type !== 'audio' && value.type !== 'text' && value.type !== 'media-project' && value.type !== 'group')) fail('invalid_canvas_node_patch')
   const allowed = new Set(COMMON_PATCH_KEYS)
   if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'layerGroupId', 'layerKind', 'compositeKey', 'compositeError']) allowed.add(key)
   else if (value.type === 'html') {
@@ -326,10 +404,10 @@ function parsePatch(value: unknown): CanvasNodePatch {
     allowed.add('draft')
     allowed.add('preview')
     allowed.add('passThrough')
-  } else if (value.type === 'video') for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions', 'watermark', 'clips', 'loopCount']) allowed.add(key)
+  } else if (value.type === 'video') for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions', 'watermark', 'colorGrading', 'subtitles', 'clips', 'loopCount']) allowed.add(key)
   else if (value.type === 'audio') for (const key of ['source', 'durationMs', 'trimStartMs', 'trimEndMs']) allowed.add(key)
-  else if (value.type === 'text') for (const key of ['content', 'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing', 'backgroundColor', 'opacity']) allowed.add(key)
-  else for (const key of ['projectKind', 'durationMs', 'tracks']) allowed.add(key)
+  else if (value.type === 'text') for (const key of ['content', 'contentFormat', 'textRole', 'sourceNodeId', 'sourceContent', 'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing', 'backgroundColor', 'opacity']) allowed.add(key)
+  else if (value.type === 'media-project') for (const key of ['projectKind', 'durationMs', 'tracks']) allowed.add(key)
   if (Object.keys(value).some(key => !allowed.has(key)) || Object.keys(value).length === 1) fail('invalid_canvas_node_patch')
   if (value.x !== undefined) finite(value.x, 'invalid_canvas_node_x')
   if (value.y !== undefined) finite(value.y, 'invalid_canvas_node_y')
@@ -339,6 +417,8 @@ function parsePatch(value: unknown): CanvasNodePatch {
   if (value.title !== undefined && value.title !== null && typeof value.title !== 'string') fail('invalid_canvas_node_title')
   if (value.locked !== undefined && typeof value.locked !== 'boolean') fail('invalid_canvas_node_locked')
   if (value.hidden !== undefined && typeof value.hidden !== 'boolean') fail('invalid_canvas_node_hidden')
+  if (value.groupId !== undefined && value.groupId !== null) validId(value.groupId, 'invalid_canvas_group')
+  if (value.type === 'group' && value.groupId != null) fail('canvas_nested_group_unsupported')
   if (value.type === 'image') {
     if (value.source !== undefined) relativePath(value.source, 'assets/images/', 'invalid_canvas_image_source')
     if (value.preview !== undefined && value.preview !== null) relativePath(value.preview, 'previews/', 'invalid_canvas_preview')
@@ -367,6 +447,8 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.parameters !== undefined && value.parameters !== null) parseVideoParameters(value.parameters)
     if (value.versions !== undefined) parseVideoVersions(value.versions)
     if (value.watermark !== undefined && value.watermark !== null) parseVideoWatermark(value.watermark)
+    if (value.colorGrading !== undefined && value.colorGrading !== null) parseVideoColorGrading(value.colorGrading)
+    if (value.subtitles !== undefined && value.subtitles !== null) parseVideoSubtitles(value.subtitles)
     if (value.clips !== undefined) parseVideoClips(value.clips)
     if (value.loopCount !== undefined && value.loopCount !== null && (typeof value.loopCount !== 'number' || !Number.isSafeInteger(value.loopCount) || value.loopCount < 0 || value.loopCount > 65_535)) fail('invalid_canvas_video_loop')
   } else if (value.type === 'audio') {
@@ -376,8 +458,12 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.trimEndMs !== undefined && value.trimEndMs !== null) positive(value.trimEndMs, 'invalid_canvas_audio_trim')
   } else if (value.type === 'text') {
     if (value.content !== undefined && (typeof value.content !== 'string' || value.content.length > 20_000)) fail('invalid_canvas_text_content')
+    if (value.contentFormat !== undefined && value.contentFormat !== null && value.contentFormat !== 'plain' && value.contentFormat !== 'markdown') fail('invalid_canvas_text_format')
+    if (value.textRole !== undefined && value.textRole !== null && !['note', 'outline', 'script', 'storyboard', 'assets'].includes(value.textRole as string)) fail('invalid_canvas_text_role')
+    if (value.sourceNodeId !== undefined && value.sourceNodeId !== null) validId(value.sourceNodeId, 'invalid_canvas_text_source')
+    if (value.sourceContent !== undefined && value.sourceContent !== null && (typeof value.sourceContent !== 'string' || value.sourceContent.length > 20_000)) fail('invalid_canvas_text_source')
     parseTextStyle(value, true)
-  } else {
+  } else if (value.type === 'media-project') {
     if (value.projectKind !== undefined && value.projectKind !== 'video' && value.projectKind !== 'audio') fail('invalid_canvas_media_project')
     if (value.durationMs !== undefined) { finite(value.durationMs, 'invalid_canvas_media_project'); if (value.durationMs < 0) fail('invalid_canvas_media_project') }
     if (value.tracks !== undefined) parseProjectTracks(value.tracks, value.projectKind)
@@ -389,7 +475,7 @@ export function parseCanvasOperation(value: unknown): CanvasOperation {
   if (!record(value) || typeof value.type !== 'string') fail('invalid_canvas_operation')
   switch (value.type) {
     case 'node.batch': {
-      if (!Array.isArray(value.operations) || value.operations.length < 1 || value.operations.length > 64) return fail('invalid_canvas_operation')
+      if (!Array.isArray(value.operations) || value.operations.length < 1 || value.operations.length > MAX_CANVAS_BATCH_OPERATIONS) return fail('invalid_canvas_operation')
       const operations = value.operations.map(operation => parseCanvasOperation(operation))
       if (operations.some(operation => operation.type === 'node.batch')) return fail('invalid_canvas_operation')
       return { type: value.type, operations: operations as Exclude<CanvasOperation, { type: 'node.batch' }>[] }
@@ -428,16 +514,34 @@ export function parseCanvasDocument(value: unknown, expectedId?: string): Canvas
   finite(value.updatedAt, 'canvas_document_corrupt')
   const nodes = value.nodes.map(parseNode)
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) fail('canvas_node_exists')
+  const groups = new Set(nodes.filter(node => node.type === 'group').map(node => node.id))
+  if (nodes.some(node => node.groupId !== undefined && !groups.has(node.groupId))) fail('canvas_group_not_found')
   return { schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: value.id, title: value.title, nodes, createdAt: value.createdAt, updatedAt: value.updatedAt }
 }
 
-function updateNode(node: CanvasNode, patch: CanvasNodePatch): CanvasNode {
+/**
+ * 入组前校验目标组容量：撤销「删除分组」要在一个批次里重建分组和全部成员，
+ * 超过上限的分组能删却不能撤销，所以成员数必须提前挡住。
+ */
+function assertGroupCapacity(nodes: CanvasNode[], groupId: string | null | undefined): void {
+  if (typeof groupId !== 'string') return
+  if (nodes.filter(node => node.groupId === groupId).length >= MAX_CANVAS_GROUP_MEMBERS) fail('canvas_group_full')
+}
+
+function updateNode(node: CanvasNode, patch: CanvasNodePatch, now: number): CanvasNode {
   if (patch.type !== node.type) fail('canvas_node_type_mismatch')
   const next = { ...node } as CanvasNode & Record<string, unknown>
   for (const [key, value] of Object.entries(patch)) {
     if (key === 'type') continue
     if (value === null) delete next[key]
     else next[key] = value
+  }
+  if (node.type === 'text' && next.type === 'text' && (next.content !== node.content || next.contentFormat !== node.contentFormat)) {
+    next.versions = [...(node.versions ?? []), { content: node.content, contentFormat: node.contentFormat, textRole: node.textRole, createdAt: now }].slice(-10)
+  }
+  if (next.type === 'video' && patch.title !== undefined) {
+    if (patch.title === null) delete next.titleSource
+    else next.titleSource = 'user'
   }
   if (next.type === 'html') relativePath(next.entry, `artifacts/${next.id}/`, 'invalid_canvas_html_entry')
   return parseNode(next)
@@ -450,16 +554,35 @@ export function applyCanvasOperation(document: CanvasDocument, input: CanvasOper
   const index = 'nodeId' in operation ? nodes.findIndex(node => node.id === operation.nodeId) : -1
   if (operation.type === 'node.create') {
     if (nodes.some(node => node.id === operation.node.id)) fail('canvas_node_exists')
+    assertGroupCapacity(nodes, operation.node.groupId)
     nodes.push(operation.node)
   } else {
     if (index < 0) fail('canvas_node_not_found')
     const current = nodes[index]!
+    if (operation.type === 'node.update' && operation.patch.groupId !== undefined && operation.patch.groupId !== current.groupId) {
+      assertGroupCapacity(nodes, operation.patch.groupId)
+      const groupIds = new Set([current.groupId, operation.patch.groupId].filter((id): id is string => typeof id === 'string'))
+      if (nodes.some(node => (groupIds.has(node.id) || node.groupId && groupIds.has(node.groupId)) && node.locked)) fail('canvas_node_locked')
+    }
+    const members = current.type === 'group' ? nodes.filter(node => node.groupId === current.id) : []
+    const movesGroup = operation.type === 'node.move' || operation.type === 'node.update' && (operation.patch.x !== undefined || operation.patch.y !== undefined)
+    if ((movesGroup || operation.type === 'node.delete') && members.some(node => node.locked)) fail('canvas_node_locked')
     if (current.locked && !(operation.type === 'node.update' && Object.keys(operation.patch).every(key => key === 'type' || key === 'locked' || key === 'hidden'))) fail('canvas_node_locked')
     switch (operation.type) {
-      case 'node.move': nodes[index] = { ...current, x: operation.x, y: operation.y }; break
+      case 'node.move':
+        for (const member of members) { member.x += operation.x - current.x; member.y += operation.y - current.y }
+        nodes[index] = { ...current, x: operation.x, y: operation.y }; break
       case 'node.resize': nodes[index] = { ...current, width: operation.width, height: operation.height }; break
-      case 'node.update': nodes[index] = updateNode(current, operation.patch); break
-      case 'node.delete': nodes.splice(index, 1); break
+      case 'node.update': {
+        const next = updateNode(current, operation.patch, now)
+        for (const member of members) { member.x += next.x - current.x; member.y += next.y - current.y }
+        nodes[index] = next
+        break
+      }
+      case 'node.delete':
+        nodes.splice(index, 1)
+        for (let i = nodes.length - 1; i >= 0; i--) if (nodes[i]!.groupId === current.id) nodes.splice(i, 1)
+        break
       case 'node.reorder': nodes[index] = { ...current, zIndex: operation.zIndex }; break
     }
   }
@@ -501,6 +624,20 @@ function atomicWrite(path: string, content: string | Buffer): void {
     closeSync(fd)
   }
   try {
+    renameSync(tmp, path)
+    syncDirectory(dirname(path))
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+}
+
+function atomicCopy(source: string, path: string): void {
+  const tmp = `${path}.${randomUUID()}.tmp`
+  try {
+    // 写时复制可共享磁盘数据；不支持时 Node 自动普通复制，不能用会互相影响的硬链接。
+    copyFileSync(source, tmp, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+    const fd = openSync(tmp, 'r')
+    try { fsyncSync(fd) } finally { closeSync(fd) }
     renameSync(tmp, path)
     syncDirectory(dirname(path))
   } finally {
@@ -677,7 +814,7 @@ export class CanvasStore {
     ensureDirectory(outputs)
     const outputRelativePath = `outputs/poster-${nodeId.slice(0, 8)}.${extension}`
     const outputAbsolutePath = join(workspace, outputRelativePath)
-    atomicWrite(outputAbsolutePath, data)
+    atomicCopy(absolutePath, outputAbsolutePath)
     return { source, absolutePath, outputRelativePath, outputAbsolutePath }
   }
 
@@ -781,13 +918,16 @@ export class CanvasStore {
     return destination
   }
 
-  updateHtmlArtifact(input: { workspace: string; canvasId: string }, nodeId: string, content: string): string {
+  updateHtmlArtifact(input: { workspace: string; canvasId: string }, nodeId: string, content: string, expectedContent?: string): string {
+    if (Buffer.byteLength(content, 'utf8') > MAX_HTML_ARTIFACT_BYTES) fail('canvas_html_too_large')
     const artifact = this.createHtmlArtifact(input, nodeId)
     const entry = join(artifact, 'index.html')
     if (existsSync(entry)) {
       const stat = lstatSync(entry)
       if (stat.isSymbolicLink() || !stat.isFile()) fail('canvas_storage_unsafe')
     }
+    // Agent 直接写文件不会更新 canvas.json，必须比较真实文件，不能只比较画布时间戳。
+    if (expectedContent !== undefined && (!existsSync(entry) || readFileSync(entry, 'utf8') !== expectedContent)) fail('canvas_html_content_conflict')
     atomicWrite(entry, content)
     return entry
   }
@@ -798,6 +938,7 @@ export class CanvasStore {
     if (!existsSync(entry)) fail('canvas_html_entry_missing')
     const stat = lstatSync(entry)
     if (stat.isSymbolicLink() || !stat.isFile()) fail('canvas_storage_unsafe')
+    if (stat.size > MAX_HTML_ARTIFACT_BYTES) fail('canvas_html_too_large')
     return entry
   }
 

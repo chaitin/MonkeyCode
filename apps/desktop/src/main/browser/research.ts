@@ -28,19 +28,11 @@ const MAX_HITS = 8
 const PAGE_TIMEOUT_MS = 20_000
 let embedded: BrowserHost | undefined
 const panelVisibility = new Map<string, boolean>()
-const userOpenedBrowsers = new Map<string, boolean>()
-const agentReveal = new Set<string>()
 
 const visibilityKey = (scope: BrowserScope) => `${scope.accountId}:${scope.sessionId}`
 
-export function reportEmbeddedBrowserVisibility(scope: BrowserScope, visible: boolean, source: 'agent' | 'user' = 'agent'): void {
-  const key = visibilityKey(scope)
-  panelVisibility.set(key, visible)
-  if (source !== 'user') return
-  // Agent 刚要求展开时，界面回执不能算作用户主动打开。
-  if (visible && agentReveal.has(key)) return
-  userOpenedBrowsers.set(key, visible)
-  if (!visible) agentReveal.delete(key)
+export function reportEmbeddedBrowserVisibility(scope: BrowserScope, visible: boolean): void {
+  panelVisibility.set(visibilityKey(scope), visible)
 }
 
 export function bindEmbeddedBrowser(host: BrowserHost): void {
@@ -145,41 +137,19 @@ export class BrowserResearch {
     return { ...scope, tabId: foreground ? 'main' : BACKGROUND_TAB }
   }
 
-  private mayPresent(owner: BrowserWindow, scope: BrowserScope): boolean {
-    return owner.isFocused() || userOpenedBrowsers.get(visibilityKey(scope)) === true
-  }
-
-  private reveal(owner: BrowserWindow, scope: BrowserScope, url: string): boolean {
-    if (!this.mayPresent(owner, scope)) {
-      this.concealAgent(owner, scope)
-      return false
-    }
-    agentReveal.add(visibilityKey(scope))
-    reportEmbeddedBrowserVisibility(scope, true)
+  private presentResearch(owner: BrowserWindow, scope: BrowserScope, url: string): void {
     owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url, phase: 'show' })
-    return true
   }
 
-  private concealAgent(owner: BrowserWindow, scope: BrowserScope): void {
-    if (userOpenedBrowsers.get(visibilityKey(scope))) return
-    const key = visibilityKey(scope)
-    agentReveal.delete(key)
-    if (panelVisibility.get(key)) {
-      reportEmbeddedBrowserVisibility(scope, false)
-      owner.webContents.send('workspace:browser:visibility', { accountId: scope.accountId, sessionId: scope.sessionId, visible: false })
-    }
-    embedded?.hide(owner, scope)
-  }
-
-  async open(scope: BrowserScope, value: string, signal: AbortSignal, visible = true): Promise<BrowserResearchPage> {
+  async open(scope: BrowserScope, value: string, signal: AbortSignal): Promise<BrowserResearchPage> {
     if (!embedded) throw new Error('browser_unavailable')
     browserOrigin(value)
     const url = new URL(value)
     const owner = this.ownerFor(scope)
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
-    const foreground = visible && this.mayPresent(owner, scope)
-    if (foreground) this.reveal(owner, scope, url.href)
-    else if (visible) this.concealAgent(owner, scope)
+    // 可见状态只来自客户端，Agent 不能通过参数或工具改变面板开关。
+    const foreground = this.visibility(scope).visible
+    if (foreground) this.presentResearch(owner, scope, url.href)
     const target = this.target(scope, foreground)
     const contents = embedded.contents(owner, target)
     if (!foreground) embedded.hide(owner, target)
@@ -189,61 +159,35 @@ export class BrowserResearch {
     return readArticle(contents)
   }
 
-  async search(scope: BrowserScope, queries: string[], signal: AbortSignal, visible = true): Promise<BrowserResearchResult[]> {
+  async search(scope: BrowserScope, queries: string[], signal: AbortSignal): Promise<BrowserResearchResult[]> {
     if (queries.length < 1) throw new Error('browser_research_requires_multiple_queries')
     if (!embedded) throw new Error('browser_unavailable')
     const owner = this.ownerFor(scope)
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
     const results: BrowserResearchResult[] = []
-    let shown = false
-    try {
-      for (const query of queries) {
-        if (signal.aborted) throw new Error('cancelled')
-        const url = searchUrl(query)
-        const foreground = visible && this.reveal(owner, scope, url)
-        if (foreground) shown = true
-        else if (visible) this.concealAgent(owner, scope)
-        const target = this.target(scope, foreground)
-        const contents = embedded.contents(owner, target)
-        if (!foreground) embedded.hide(owner, target)
-        const loading = waitForLoad(contents, url, signal)
-        embedded.navigate(owner, target, url)
-        await loading
-        const parsed = await readSearch(contents, query)
-        results.push({ query, hits: parsed.hits, summary: parsed.summary, searchUrl: parsed.pageUrl, pageQuery: parsed.pageQuery })
-      }
-      return results
-    } finally {
-      // 中途失败也要收回浏览器，否则画布会停在搜索页。
-      // Agent 选定来源后会通过 browser_builtin_open 再次打开浏览器。
-      if (shown && !owner.isDestroyed()) {
-        reportEmbeddedBrowserVisibility(scope, false)
-        owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url: results.at(-1)?.searchUrl ?? '', phase: 'done' })
-      }
+    for (const query of queries) {
+      if (signal.aborted) throw new Error('cancelled')
+      const url = searchUrl(query)
+      // 每条查询重新读取用户选择，关闭面板不打断检索。
+      const foreground = this.visibility(scope).visible
+      if (foreground) this.presentResearch(owner, scope, url)
+      const target = this.target(scope, foreground)
+      const contents = embedded.contents(owner, target)
+      if (!foreground) embedded.hide(owner, target)
+      const loading = waitForLoad(contents, url, signal)
+      embedded.navigate(owner, target, url)
+      await loading
+      const parsed = await readSearch(contents, query)
+      results.push({ query, hits: parsed.hits, summary: parsed.summary, searchUrl: parsed.pageUrl, pageQuery: parsed.pageQuery })
     }
+    return results
   }
 
   visibility(scope: BrowserScope): { visible: boolean } {
     return { visible: panelVisibility.get(visibilityKey(scope)) ?? false }
   }
 
-  setVisibility(scope: BrowserScope, visible: boolean): { visible: boolean } {
-    const owner = this.ownerFor(scope)
-    if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
-    if (visible && !this.mayPresent(owner, scope)) {
-      this.concealAgent(owner, scope)
-      return { visible: false }
-    }
-    if (!visible) agentReveal.delete(visibilityKey(scope))
-    reportEmbeddedBrowserVisibility(scope, visible)
-    owner.webContents.send('workspace:browser:visibility', { accountId: scope.accountId, sessionId: scope.sessionId, visible })
-    if (!visible) embedded?.hide(owner, scope)
-    return { visible }
-  }
-
   close(): void {
     panelVisibility.clear()
-    userOpenedBrowsers.clear()
-    agentReveal.clear()
   }
 }

@@ -1,0 +1,151 @@
+/**
+ * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
+ * [OUTPUT]: 验证项目身份与目录在首次渲染、切换、手动选择和项目刷新时一致。
+ * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as React from 'react'
+import type { Project } from '@monkeyai/protocol'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+const first: Project = { id: 'first', name: 'First', cwd: '/workspace/first', createdAt: '' }
+const second: Project = { id: 'second', name: 'Second', cwd: '/workspace/second', createdAt: '' }
+
+async function fixture(t: any, initialProjectId?: string) {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  let projectId = initialProjectId
+  let projects = [first, second]
+  let composer: any
+  let onCommit: ((props: any) => void) | undefined
+  let pickedFolder: string | null = null
+  const requests: { cwd: string; options: { projectId?: string } }[] = []
+  const sessions = {
+    ready: true,
+    connectError: null,
+    init: async () => {},
+    create: async (cwd: string, _text: string, options: { projectId?: string }) => {
+      requests.push({ cwd, options })
+      return 'created'
+    },
+  }
+  const settings = { config: { experts: [], expertIssues: {}, models: { all: [{ id: 'model', ready: true }], default_model_id: 'model' } }, load: async () => {}, error: null }
+  const empty = () => null
+  const loader = createSourceLoader({
+    'react-router': { useLocation: () => ({ search: '', state: null }), useNavigate: () => () => {}, useParams: () => ({ projectId }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    '@monkeyai/ui/components/button': { Button: empty },
+    '@monkeyai/ui/components/sidebar': { SidebarTrigger: empty, useSidebar: () => ({ open: true, isMobile: false }) },
+    '@monkeyai/protocol/models': { isChatModel: () => true },
+    '@/shared/ui/BrandLogo': { BrandLogo: empty },
+    '@/features/sessions/store': { useSessions: (select: any) => select(sessions) },
+    '@/features/settings/store': { useSettings: (select: any) => select(settings) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
+    '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: empty },
+    '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: () => [] },
+    '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
+    '@/entities/branding/useBranding': { useBranding: () => ({ productName: 'MonkeyAI' }) },
+    '@/entities/workspace-search/search': { searchWorkspaceFiles: async () => [] },
+    '@/services/host': { host: { kind: 'electron', pickFolder: async () => pickedFolder } },
+    '@/widgets/session-controls/SessionControls': { SessionControls: empty },
+    '@/features/sessions/ConversationComposer': { ConversationComposer: (props: any) => {
+      React.useLayoutEffect(() => { composer = props; onCommit?.(props) })
+      return null
+    } },
+    '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: empty, styleContextForPrimary: () => undefined },
+    '@/features/sessions/initial-design-preferences': { withInitialDesignPreferences: (text: string) => text },
+    '@/features/sessions/drafts': { newSessionDraftKey: () => 'draft' },
+    '@/features/sessions/thinking': { thinkingForModel: () => null },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
+    '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
+    '@/features/sessions/DesignTaskPicker': { DesignTaskPicker: empty, useDesignCatalog: () => ({ loading: false }) },
+  })
+  const { HomePage } = loader.load(loader.source('pages/HomePage.tsx'))
+  const root = createRoot(document.createElement('div'))
+  const render = () => React.act(async () => root.render(React.createElement(HomePage)))
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  return {
+    render, requests,
+    composer: () => composer,
+    project: (id?: string) => { projectId = id },
+    projects: (values: Project[]) => { projects = values },
+    onCommit: (callback?: typeof onCommit) => { onCommit = callback },
+    choose: (project: Project | null) => React.act(async () => composer.workspaceControl.props.onSelect(project)),
+    pick: (path: string) => React.act(async () => { pickedFolder = path; composer.workspaceControl.props.onPickFolder(); await Promise.resolve() }),
+    submit: () => React.act(async () => composer.onSubmit('Task', [])),
+  }
+}
+
+test('project route submits its project and directory before passive effects run', async t => {
+  const f = await fixture(t, first.id)
+  f.onCommit(props => {
+    f.onCommit()
+    assert.equal(props.workspaceControl.props.workspace, first.cwd)
+    assert.equal(props.disabled, false)
+    void props.onSubmit('Task', [])
+  })
+  await f.render()
+  assert.equal(f.requests[0]?.cwd, first.cwd)
+  assert.equal(f.requests[0]?.options.projectId, first.id)
+})
+
+test('switching project routes never exposes the previous directory to submission', async t => {
+  const f = await fixture(t, first.id)
+  await f.render()
+  f.project(second.id)
+  f.onCommit(props => {
+    f.onCommit()
+    assert.equal(props.workspaceControl.props.workspace, second.cwd)
+    void props.onSubmit('Task', [])
+  })
+  await f.render()
+  assert.equal(f.requests[0]?.cwd, second.cwd)
+  assert.equal(f.requests[0]?.options.projectId, second.id)
+})
+
+test('manual project selection retains identity across relocation and can be explicitly cleared', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.choose(first)
+  f.projects([{ ...first, cwd: '/workspace/relocated' }, second])
+  await f.render()
+  assert.equal(f.composer().workspaceControl.props.workspace, '/workspace/relocated')
+  await f.submit()
+  assert.equal(f.requests[0]?.cwd, '/workspace/relocated')
+  assert.equal(f.requests[0]?.options.projectId, first.id)
+  await f.choose(null)
+  await f.submit()
+  assert.equal(f.requests[1]?.cwd, '')
+  assert.equal(f.requests[1]?.options.projectId, undefined)
+})
+
+test('an unavailable selected project blocks creation instead of falling back to a default session', async t => {
+  const f = await fixture(t, first.id)
+  f.projects([])
+  await f.render()
+  assert.equal(f.composer().disabled, true)
+  await assert.rejects(f.composer().onSubmit('Task', []), /projects.notFound/)
+  assert.equal(f.requests.length, 0)
+  f.projects([first])
+  await f.render()
+  await f.submit()
+  assert.equal(f.requests[0]?.options.projectId, first.id)
+  assert.equal(f.requests[0]?.cwd, first.cwd)
+})
+
+test('folder selection keeps independent folders separate and associates saved project folders', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.pick('/workspace/independent')
+  await f.submit()
+  assert.equal(f.requests[0]?.cwd, '/workspace/independent')
+  assert.equal(f.requests[0]?.options.projectId, undefined)
+  await f.pick(second.cwd)
+  await f.submit()
+  assert.equal(f.requests[1]?.cwd, second.cwd)
+  assert.equal(f.requests[1]?.options.projectId, second.id)
+})

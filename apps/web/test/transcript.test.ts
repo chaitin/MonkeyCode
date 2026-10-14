@@ -6,6 +6,16 @@ import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummar
 
 // 会话投影 reducer 是纯函数：给定旧 view 和一条通知，输出新 view。这里不碰 store、不发请求。
 
+test('text whiteboard and media project references survive user message projection', () => {
+  const nodes = [
+    { id: 'note-1', title: '故事方案', nodeType: 'text' as const },
+    { id: 'audio-1', title: '背景音乐', nodeType: 'audio' as const },
+    { id: 'project-1', title: '视频工程', nodeType: 'media-project' as const },
+  ]
+  const view = applyUpdate(emptyView('s', '/w'), update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '生成故事方案' } }, { messageId: 'u1', messageCanvasNodes: [...nodes, { id: 'bad', title: 'bad', nodeType: 'unknown' }] }), ids())
+  assert.deepEqual(view.messages[0]!.parts.filter(part => part.type === 'canvas_node'), nodes.map(node => ({ type: 'canvas_node', ...node })))
+})
+
 test('user message shows selected canvas node once and keeps same-named manual attachments', () => {
   const node = { type: 'canvas_node' as const, id: 'image-1', title: '主标', nodeType: 'image' as const }
   const manual = { type: 'file' as const, name: '主标', uri: 'file:///manual.png' }

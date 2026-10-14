@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证普通与设计输入布局、快照稳定性及待响应状态优先级。
+ * [OUTPUT]: 验证独立工程导航、输入布局、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
     react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
-    'react-router': { useParams: () => ({ id: 's' }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
@@ -54,6 +54,156 @@ test('conversation subscriptions keep snapshots stable while configuration loads
   render()
 })
 
+test('canvas media generation keeps progress on the canvas and only reports failures in the same scope', async () => {
+  for (const kind of ['image', 'video'] as const) for (const scenario of ['exit', 'same-scope']) {
+    let id = 'media-session'
+    const navigations: string[] = []
+    const calls: Array<[string, unknown, (string | number)?]> = []
+    let nextToastId = 0
+    const notify = (type: string, text: string, options?: { id?: string | number }) => {
+      const toastId = options?.id ?? ++nextToastId
+      calls.push([type, text, toastId])
+      return toastId
+    }
+    const pending: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
+    const Canvas = () => null
+    const view = { id, cwd: '/w', title: 'Media', status: 'idle', tasks: [], plan: [], messages: [], files: [], mode: 'auto', design: { designType: kind, localDesignPath: '.monkeyai/design/media' } }
+    const canvasStore = Object.assign((select: (state: unknown) => unknown) => select({ selected: {}, documents: {} }), { getState: () => ({ setAgentBusyNodes() {}, generate: () => new Promise<void>((resolve, reject) => pending.push({ resolve, reject })) }) })
+    const memoized: Array<{ deps: unknown[]; value: unknown }> = []
+    const refSlots: Array<{ current: unknown }> = []
+    let memoIndex = 0
+    let refIndex = 0
+    const dependencies: Record<string, unknown> = {
+      react: {
+        useCallback: (callback: unknown) => callback, useEffect() {},
+        useLayoutEffect: (effect: () => void | (() => void)) => { effect() },
+        useMemo: (factory: () => unknown, deps: unknown[]) => {
+          const index = memoIndex++
+          if (!memoized[index] || deps.some((dep, i) => dep !== memoized[index]!.deps[i])) memoized[index] = { deps, value: factory() }
+          return memoized[index]!.value
+        }, useRef: (initial?: unknown) => { const index = refIndex++; return refSlots[index] ??= { current: initial ?? null } }, useState: () => [null, () => {}],
+      },
+      'react/jsx-runtime': require('react/jsx-runtime'),
+      'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+      'react-router': { useNavigate: () => (path: string) => navigations.push(path), useParams: () => ({ id }) },
+      'sonner': { toast: {
+        loading: (text: string, options?: { id?: string | number }) => notify('loading', text, options),
+        dismiss: (toastId: number) => { calls.push(['dismiss', toastId]) },
+        success: (text: string, options?: { id?: string | number }) => notify('success', text, options),
+        error: (text: string, options?: { id?: string | number }) => notify('error', text, options),
+      } },
+      '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+      '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+      '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, scope: { sessionId: id }, view: { navigation: null } }) },
+      '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+      '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
+      '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
+      '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
+      '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { [id]: { ...view, id } }, sessions: [], ready: true }) },
+      '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } } }) },
+      '@/entities/design-canvas/store': { useDesignCanvas: canvasStore },
+      '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
+      '@/shared/errors': { errorMessage: (error: Error) => error.message },
+    }
+    const ui = new Proxy({}, { get: () => () => null })
+    const module = { exports: {} as { SessionPage?: () => ReactNode } }
+    new Function('require', 'exports', 'module', code)((name: string) => dependencies[name] ?? ui, module.exports, module)
+    const findCanvas = (node: ReactNode): ReactElement<any> | undefined => {
+      if (!isValidElement<{ children?: ReactNode }>(node)) return
+      if (node.type === Canvas) return node
+      return Children.toArray(node.props.children).map(findCanvas).find(Boolean)
+    }
+    const render = () => { memoIndex = 0; refIndex = 0; return findCanvas(module.exports.SessionPage!())!.props }
+    let props = render()
+    props.onOpenMediaProject('project /1')
+    assert.deepEqual(navigations, ['/sessions/media-session/media-projects/project%20%2F1'])
+    const generate = (nodeId: string) => kind === 'image'
+      ? props.onRegenerateImage({ id: nodeId }, '生成海报', {})
+      : props.onRegenerateVideo({ id: nodeId }, '生成视频', { model: 'video-model' }, { mode: 'text', references: [] })
+    const first = generate('first')
+    props = render()
+    const second = generate('second')
+    assert.deepEqual(calls, [], '生成进度交给画布容器，页面不为生成中或生成成功弹提示')
+    const settle = async (index: number, result: Promise<void>, fails: boolean) => {
+      if (fails) {
+        const failure = new Error(`generation ${index} failed`)
+        pending[index]!.reject(failure)
+        await assert.rejects(result, failure)
+      } else {
+        pending[index]!.resolve()
+        await result
+      }
+    }
+    if (scenario === 'exit') {
+      id = 'poster-session'
+      render()
+      await settle(0, first, true)
+      await settle(1, second, false)
+      assert.deepEqual(calls, [], '切走的会话或账号不再收到迟到的成功或失败提示')
+    } else {
+      await settle(0, first, true)
+      assert.deepEqual(calls, [['error', 'generation 0 failed', 1]], '失败仍要说明原因')
+      await settle(1, second, false)
+      assert.deepEqual(calls, [['error', 'generation 0 failed', 1]], '另一个任务成功时不再补成功提示')
+    }
+  }
+})
+
+test('ordinary sessions report visibility and honor explicit commands without opening on research', () => {
+  const reports: boolean[] = []
+  let visibility: ((target: { accountId: string; sessionId: string; visible: boolean }) => void) | undefined
+  const workspace = {
+    visible: false,
+    scope: { accountId: 'a', sessionId: 's' },
+    view: { tab: 'browser', browserBackend: 'embedded', navigation: null },
+    showBrowser() { workspace.visible = true },
+    hide() { workspace.visible = false },
+    show() {}, openFile() {}, restore() {},
+  }
+  const dependencies: Record<string, unknown> = {
+    react: {
+      useCallback: (callback: unknown) => callback,
+      useEffect: (effect: () => unknown, deps?: unknown[]) => { if (deps?.includes(workspace.scope) || deps?.includes(workspace.scope.accountId)) effect() },
+      useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}],
+    },
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
+    '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
+    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
+    '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
+    '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
+    '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: {}, sessions: [], ready: false }) },
+    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: null, loading: false }) },
+    '@/services/host': { host: { browser: {
+      reportBuiltinVisibility: async (_scope: unknown, visible: boolean) => { reports.push(visible) },
+      onBuiltinVisibility: (listener: typeof visibility) => { visibility = listener; return () => {} },
+      onResearch: () => { assert.fail('research notifications must not be used to open the workspace browser') },
+    } } },
+  }
+  const ui = new Proxy({}, { get: () => () => null })
+  const module = { exports: {} as { SessionPage?: () => unknown } }
+  new Function('require', 'exports', 'module', code)((name: string) => dependencies[name] ?? ui, module.exports, module)
+  const render = () => module.exports.SessionPage!()
+  render()
+  workspace.visible = true
+  render()
+  workspace.view.browserBackend = 'personal'
+  render()
+  assert.deepEqual(reports, [false, true, false])
+  workspace.view.browserBackend = 'embedded'
+  render()
+  visibility?.({ accountId: 'a', sessionId: 'other', visible: false })
+  assert.equal(workspace.visible, true)
+  visibility?.({ accountId: 'a', sessionId: 's', visible: false })
+  assert.equal(workspace.visible, false)
+  visibility?.({ accountId: 'a', sessionId: 's', visible: true })
+  assert.equal(workspace.visible, true)
+})
+
 test('approval and question prompts take priority while the send acknowledgement is pending', () => {
   const Composer = () => null
   const canvas = { selected: { s: { nodeIds: ['empty-html'] } }, documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }] } } }
@@ -63,7 +213,7 @@ test('approval and question prompts take priority while the send acknowledgement
     react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
-    'react-router': { useParams: () => ({ id: 's' }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },

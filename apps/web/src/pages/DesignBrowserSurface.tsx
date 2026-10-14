@@ -73,14 +73,21 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       stop?.()
     }
   }, [deck, active])
-  const published = useCanvasBrowserNavigation(scope, { designPath, nodes: htmlNodes, focusedNodeId: node?.type === 'html' ? node.id : undefined, revision, deck }, active && node?.type === 'html')
+  const { published, error } = useCanvasBrowserNavigation(scope, { designPath, nodes: htmlNodes, focusedNodeId: node?.type === 'html' ? node.id : undefined, revision, refresh: contentRefresh, deck }, active && node?.type === 'html')
   const previewKey = `${scope.accountId}:${scope.sessionId}:${designPath}`
   const displayedSlide = useRef<{ previewKey: string; published: NonNullable<typeof published>; node: HtmlCanvasNode; identity: string } | undefined>(undefined)
   if (displayedSlide.current?.previewKey !== previewKey) displayedSlide.current = undefined
-  if (published && node?.type === 'html') displayedSlide.current = { previewKey, published, node, identity: `${node.id}:${revision}:${contentRefresh}` }
+  // 帧身份只随实际发布成功的版本变化，不能把等待中的 revision/refresh 套到旧内容上。
+  if (published && node?.type === 'html') displayedSlide.current = { previewKey, published, node, identity: `${previewKey}:${node.id}:${published.navigation.id}` }
   const displayed = deck && node?.type === 'html' ? displayedSlide.current : undefined
-  const content = node?.type === 'image'
-    ? <ArtifactImagePreview scope={scope} designPath={designPath} node={node} revision={revision} />
+  const content = error
+    ? <div className="workspace-placeholder" role="alert">
+      <p>无法预览此页面</p>
+      <small className="max-w-lg break-all">{error}</small>
+      <button type="button" className="text-sm underline" onClick={() => setContentRefresh(value => value + 1)}>重试预览</button>
+    </div>
+    : node?.type === 'image'
+    ? <ArtifactImagePreview scope={scope} designPath={designPath} node={node} revision={`${revision}:${contentRefresh}`} />
     : displayed
     ? <SlidePreviewFrame identity={displayed.identity} content={displayed.published.content} width={displayed.node.contentWidth ?? displayed.node.width} height={displayed.node.contentHeight ?? displayed.node.height} />
     : undefined
@@ -95,21 +102,23 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       </button>
     </li>)}
   </ol> : undefined
-  return <BrowserPane key={node ? 'artifact-preview' : 'default-browser'} scope={scope} active={active} navigation={node ? displayed?.published.navigation ?? published?.navigation ?? navigation : null} variant="design" onShowCanvas={onShowCanvas} sidebar={node ? pages : undefined} letterbox={Boolean(node && deck && pages)} pageTurnUrl={node && deck && pages ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
+  return <BrowserPane key={node ? 'artifact-preview' : 'default-browser'} scope={scope} active={active} navigation={node && !error ? displayed?.published.navigation ?? published?.navigation ?? navigation : null} variant="design" onShowCanvas={onShowCanvas} sidebar={node ? pages : undefined} letterbox={Boolean(node && deck && pages)} pageTurnUrl={node && deck && pages && !error ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
 }
 
-function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: WorkspaceScope; designPath: string; node: ImageCanvasNode; revision?: number }) {
-  const [preview, setPreview] = useState<SessionFilePreview>()
+function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: WorkspaceScope; designPath: string; node: ImageCanvasNode; revision: string }) {
+  const [url, setUrl] = useState<string>()
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let current = true
-    setPreview(undefined)
-    void connect().then(agent => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: scope.sessionId, path: `${designPath}/${node.source}` }))
-      .then(value => { if (current) setPreview(value) }).catch(() => { if (current) setPreview({ path: node.source, kind: 'unavailable', reason: 'missing' }) })
+    setUrl(undefined)
+    setFailed(false)
+    void connect().then(agent => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path: `${designPath}/${node.source}` }))
+      .then(value => { if (current) setUrl(value.url) }).catch(() => { if (current) setFailed(true) })
     return () => { current = false }
   }, [designPath, node.source, revision, scope.sessionId])
-  return <div className="design-artifact-image-preview">{preview?.kind === 'image' && preview.imageUrl
-    ? <img src={preview.imageUrl} alt={node.title ?? ''} draggable={false} />
-    : <span>{preview ? '图片不可用' : '正在加载图片…'}</span>}</div>
+  return <div className="design-artifact-image-preview">{url && !failed
+    ? <img src={url} alt={node.title ?? ''} draggable={false} onError={() => setFailed(true)} />
+    : <span>{failed ? '图片不可用' : '正在加载图片…'}</span>}</div>
 }
 
 interface SlideFrame {

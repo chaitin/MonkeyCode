@@ -483,9 +483,10 @@ fn parse_shapes_legacy(
             }
             Ok(Event::Text(event)) => {
                 if in_text {
-                    if let Ok(value) = unescape_text(&event) {
-                        text.push_str(&value);
-                    }
+                    let value = unescape_text(&event).map_err(|error| {
+                        ConvertError::InvalidInput(format!("invalid PPTX text: {error}"))
+                    })?;
+                    text.push_str(&value);
                 }
             }
             Ok(Event::End(element)) => {
@@ -1252,6 +1253,20 @@ mod md_tests {
             .map(|p| p.text.as_str())
             .collect();
         assert_eq!(text, "A & B C &lt;");
+        for reference in ["&unknown;", "&#0;", "&#x110000;"] {
+            let input = format!("<sp><txBody><p><r><t>A {reference} B</t></r></p></txBody></sp>");
+            assert!(
+                parse_shapes_legacy(
+                    input.as_bytes(),
+                    "ppt/slides/slide1.xml",
+                    &opc,
+                    &package,
+                    &ThemeModel::default(),
+                )
+                .is_err(),
+                "{reference}"
+            );
+        }
     }
 
     #[test]

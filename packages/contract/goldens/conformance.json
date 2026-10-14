@@ -217,6 +217,20 @@
       }
     }
   },
+  "_monkeyai/session/generate-title": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
   "_monkeyai/sessions/delete": {
     "notObject": {
       "code": -32602,

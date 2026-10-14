@@ -27,6 +27,16 @@ export interface ImportedCookie {
   sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict'
 }
 
+/** 解开 Windows 上被 DPAPI 保护的密钥；由宿主注入随包程序（main/dpapi.ts），本模块不碰系统 API */
+export type WindowsKeyDecryptor = (encrypted: Buffer) => Promise<Buffer>
+
+export interface ChromeImportOptions {
+  /** Chrome 的用户数据目录；缺省按平台找（chromeUserDataDir） */
+  root?: string
+  /** 只有 Windows 的 Local State 会用到：os_crypt.encrypted_key 带 DPAPI 前缀时用它解开 */
+  decryptWindowsKey?: WindowsKeyDecryptor
+}
+
 export function chromeUserDataDir(): string | undefined {
   const config = process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
   const candidates = process.platform === 'darwin'
@@ -39,14 +49,8 @@ export function chromeUserDataDir(): string | undefined {
 
 export function chromeProfileSummary(root = chromeUserDataDir()): ChromeProfileOffer {
   if (!root) return { available: false }
-  try {
-    const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { profile?: { info_cache?: Record<string, { name?: string }> } }
-    const cache = state.profile?.info_cache ?? {}
-    const name = cache.Default?.name || Object.values(cache).find(profile => profile.name)?.name || 'Chrome'
-    return { available: true, name }
-  } catch {
-    return { available: true, name: 'Chrome' }
-  }
+  const profile = selectedProfile(root)
+  return profile ? { available: true, name: profile.name } : { available: false }
 }
 
 export function hostKeys(hostname: string): string[] {
@@ -83,26 +87,27 @@ export function decryptCookieValue(key: Buffer, encrypted: Buffer, hostKey?: str
   return undefined
 }
 
-export async function readChromeCookies(pageUrl: string, root = chromeUserDataDir()): Promise<ImportedCookie[]> {
+export async function readChromeCookies(pageUrl: string, options: ChromeImportOptions = {}): Promise<ImportedCookie[]> {
+  const root = options.root ?? chromeUserDataDir()
   if (!root || !['darwin', 'win32', 'linux'].includes(process.platform)) return []
   const page = new URL(pageUrl)
   if (page.protocol !== 'https:' && page.protocol !== 'http:') return []
-  const key = await chromeEncryptionKey(root)
-  let best: ImportedCookie[] = []
-  for (const profile of profileCandidates(root)) {
-    const source = cookieStore(root, profile)
-    if (!source) continue
-    const cookies = readProfileCookies(page, key, source)
-    if (cookies.length > best.length) best = cookies
-  }
-  return best
+  const profile = selectedProfile(root)
+  if (!profile) return []
+  const source = cookieStore(root, profile.directory)
+  if (!source) return []
+  const key = await chromeEncryptionKey(root, options.decryptWindowsKey)
+  return readProfileCookies(page, key, source)
 }
 
-function profileCandidates(root: string): string[] {
+function selectedProfile(root: string): { directory: string; name: string } | undefined {
   try {
-    const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { profile?: { last_used?: string; last_active_profiles?: string[]; info_cache?: Record<string, unknown> } }
-    return [...new Set([state.profile?.last_used, ...(state.profile?.last_active_profiles ?? []), ...Object.keys(state.profile?.info_cache ?? {}), 'Default'].filter((name): name is string => Boolean(name)))]
-  } catch { return ['Default'] }
+    const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { profile?: { last_used?: unknown; info_cache?: Record<string, { name?: string }> } }
+    // Cookie 数量不能代表用户身份；只读最近使用的档案，失败也不能静默切换到其他账号。
+    const directory = state.profile?.last_used === undefined ? 'Default' : state.profile.last_used
+    if (typeof directory !== 'string' || !directory || directory === '.' || directory === '..' || /[\/\\:\0]/.test(directory)) return undefined
+    return { directory, name: state.profile?.info_cache?.[directory]?.name || 'Chrome' }
+  } catch { return undefined }
 }
 
 export function readProfileCookies(page: URL, key: Buffer, source: string): ImportedCookie[] {
@@ -119,7 +124,10 @@ export function readProfileCookies(page: URL, key: Buffer, source: string): Impo
     } catch { /* Newer Chrome stores may omit the legacy metadata table. */ }
     const keys = hostKeys(page.hostname)
     const placeholders = keys.map(() => '?').join(', ')
-    const rows = db.prepare(`SELECT host_key, name, value, encrypted_value, path, CAST(expires_utc / 1000000 AS INTEGER) AS expires_seconds, is_secure, is_httponly, samesite FROM cookies WHERE host_key IN (${placeholders})`).all(...keys) as unknown as CookieRow[]
+    // Electron cookies.set 无法保留 CHIPS 的分区键，必须跳过分区 Cookie，不能降级成普通 Cookie。
+    const columns = db.prepare('PRAGMA table_info(cookies)').all() as unknown as { name: string }[]
+    const unpartitioned = columns.some(column => column.name === 'top_frame_site_key') ? " AND top_frame_site_key = ''" : ''
+    const rows = db.prepare(`SELECT host_key, name, value, encrypted_value, path, CAST(expires_utc / 1000000 AS INTEGER) AS expires_seconds, is_secure, is_httponly, samesite FROM cookies WHERE host_key IN (${placeholders})${unpartitioned}`).all(...keys) as unknown as CookieRow[]
     return rows.flatMap(row => toCookie(page, key, row, schemaVersion))
   } catch { return [] }
   finally {
@@ -132,25 +140,22 @@ function cookieStore(root: string, profile: string): string | undefined {
   return [join(root, profile, 'Network', 'Cookies'), join(root, profile, 'Cookies')].find(existsSync)
 }
 
-async function chromeEncryptionKey(root: string): Promise<Buffer> {
+async function chromeEncryptionKey(root: string, decryptWindows?: WindowsKeyDecryptor): Promise<Buffer> {
   const state = JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')) as { os_crypt?: { encrypted_key?: string } }
   const encrypted = state.os_crypt?.encrypted_key
   if (encrypted) {
     const raw = Buffer.from(encrypted, 'base64')
-    if (raw.subarray(0, 5).toString() === 'DPAPI') return decryptWindowsKey(raw.subarray(5))
+    if (raw.subarray(0, 5).toString() === 'DPAPI') {
+      // DPAPI 是 Windows 的接口，解开它要调系统 API；宿主把随包的 monkeyai-dpapi 注进来（main/dpapi.ts）。
+      if (!decryptWindows) throw new Error('reading a DPAPI-protected Chrome key needs the bundled decryptor')
+      return decryptWindows(raw.subarray(5))
+    }
     if (raw.subarray(0, 3).toString() === 'v10') return raw.subarray(3)
   }
   const safeStorage = process.platform === 'darwin'
     ? (await execFileAsync('security', ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome'])).stdout.trim()
     : (await execFileAsync('secret-tool', ['lookup', 'application', 'chrome'])).stdout.trim()
   return pbkdf2Sync(safeStorage, 'saltysalt', 1003, process.platform === 'darwin' ? 16 : 32, 'sha1')
-}
-
-async function decryptWindowsKey(encrypted: Buffer): Promise<Buffer> {
-  const script = '$b=[Convert]::FromBase64String($env:MONKEYAI_DPAPI); $u=[Security.Cryptography.ProtectedData]::Unprotect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Convert]::ToBase64String($u)'
-  const env = { ...process.env, MONKEYAI_DPAPI: encrypted.toString('base64') }
-  const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { env })
-  return Buffer.from(stdout.trim(), 'base64')
 }
 
 interface CookieRow {

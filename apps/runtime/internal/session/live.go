@@ -116,7 +116,9 @@ type LiveSession struct {
 	compaction  *compactionOutcome
 	activating  *activation
 	turn        *activeTurn
-	submission  *submission
+	// turnGeneration 也记录自主轮次，防止旧请求的停止确认收掉后来开始的新轮次。
+	turnGeneration uint64
+	submission     *submission
 	// lateSteer：用户点了插入本轮但引擎已收尾的那条队列消息
 	lateSteer string
 	// queueHeld：自动暂停（取消、出错、待确认）没能落盘时在内存里记着暂停，直到用户点继续；不然磁盘一恢复队列就接着发

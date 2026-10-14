@@ -824,13 +824,14 @@ impl<'a> PptxPartParser<'a> {
         }
     }
 
-    fn text(&mut self, event: &BytesText<'_>) {
-        if !self.in_text {
-            return;
-        }
-        if let Ok(value) = unescape_text(event) {
+    fn text(&mut self, event: &BytesText<'_>) -> Result<(), ConvertError> {
+        if self.in_text {
+            let value = unescape_text(event).map_err(|error| {
+                ConvertError::InvalidInput(format!("invalid PPTX text: {error}"))
+            })?;
             self.push_text(&value);
         }
+        Ok(())
     }
 
     fn push_text(&mut self, value: &str) {
@@ -935,7 +936,7 @@ fn parse_pptx_shapes<'a>(
                     parser.end(&name);
                 }
             }
-            Ok(Event::Text(event)) => parser.text(&event),
+            Ok(Event::Text(event)) => parser.text(&event)?,
             Ok(Event::End(element)) => {
                 let name = local(element.name().as_ref()).to_vec();
                 parser.end(&name);
@@ -1416,9 +1417,10 @@ fn parse_odp(
             }
             Ok(Event::Text(event)) => {
                 if in_text {
-                    if let Ok(value) = unescape_text(&event) {
-                        text.push_str(value.as_ref());
-                    }
+                    let value = unescape_text(&event).map_err(|error| {
+                        ConvertError::InvalidInput(format!("invalid ODP text: {error}"))
+                    })?;
+                    text.push_str(&value);
                 }
             }
             Ok(Event::End(element)) => {

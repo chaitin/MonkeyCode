@@ -110,6 +110,24 @@ test('verbatim user-prompt tool sends session-owned text to the image provider',
   assert.doesNotMatch(logs.join('\n'), /极简猴子头像|Agent 擅自改写/)
 })
 
+test('Agent media tasks bind only their explicit canvas anchor without leaking it to gateway parameters', async () => {
+  const f = await fixture()
+  const targets: Array<{ sessionId: string; nodeId: string; kind: string }> = []
+  const handle = mediaTools({ media: f.server, session: () => 'session-1',
+    canvasTarget: async (sessionId, nodeId, kind, work) => { targets.push({ sessionId, nodeId, kind }); return work() },
+  })
+  const context = { headers: {}, signal: new AbortController().signal, progress: async () => {} }
+  const result = await handle('media_generate_image', { prompt: 'test', anchor_node_id: 'target', parameters: { aspect_ratio: '1:1' } }, context)
+  assert.equal(result.isError, undefined)
+  assert.deepEqual(targets, [{ sessionId: 'session-1', nodeId: 'target', kind: 'image' }])
+  assert.equal(f.requestBody().anchor_node_id, undefined)
+  await handle('media_generate_image', { prompt: 'new asset' }, context)
+  assert.equal(targets.length, 1, '没有目标时不猜测或锁定选区')
+  const bad = await handle('media_generate_image', { prompt: 'test', anchor_node_id: 1 }, context)
+  assert.equal(bad.isError, true)
+  assert.equal(f.calls.length, 2, '无效目标不得提交媒体请求')
+})
+
 test('local vectorization produces real optimized SVG paths without embedding the raster source', async () => {
   const source = await sharp({ create: { width: 96, height: 96, channels: 4, background: '#ffffff' } })
     .composite([{ input: Buffer.from('<svg width="96" height="96"><circle cx="48" cy="48" r="30" fill="#d62828"/></svg>') }])

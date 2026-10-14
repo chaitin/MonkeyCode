@@ -1,0 +1,67 @@
+.design-canvas-node.is-group {
+  border-radius: 14px;
+  background: var(--background);
+  box-shadow: 0 8px 28px #0000000a;
+}
+.design-canvas-node.is-group .design-canvas-node-content { border-radius: inherit; }
+.design-canvas-node.is-group-drop-target { outline: calc(var(--selection-outline-width, 1px) * 2) solid var(--ring); }
+.design-canvas-group-drop-label { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; border-radius: inherit; background: color-mix(in oklab, var(--background) 88%, transparent); color: var(--foreground); font-size: 13px; font-weight: 500; pointer-events: none; }
+.design-canvas-group-move-dialog > select { width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); }
+.design-canvas-group-move-dialog > select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.design-canvas-group-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1.2em 1.4em;
+  box-sizing: border-box;
+  color: var(--foreground);
+  background: var(--background);
+  overflow: hidden;
+}
+.design-canvas-group-heading { display: flex; align-items: center; gap: .5em; color: var(--muted-foreground); font-size: .8em; }
+.design-canvas-group-heading svg { width: 1.5em; height: 1.5em; flex-shrink: 0; }
+.design-canvas-group-heading > :last-child { margin-left: auto; white-space: nowrap; }
+.design-canvas-group-title { margin-top: .7em; font-size: 1.25em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; }
+.design-canvas-group-title[role='button'] { width: fit-content; max-width: 100%; cursor: text; }
+.design-canvas-group-title[role='button']:hover { text-decoration: underline dashed; text-decoration-color: var(--muted-foreground); text-underline-offset: .3em; }
+.design-canvas-group-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.design-canvas-group-title-input { display: block; width: 100%; padding: 0; border: none; border-bottom: 2px solid var(--ring); background: transparent; color: inherit; font-family: inherit; box-sizing: border-box; }
+.design-canvas-group-title-input:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.design-canvas-group-preview { display: grid; gap: .45em; margin: .85em 0; color: var(--muted-foreground); font-size: .85em; overflow: hidden; }
+.design-canvas-group-preview > div { display: flex; align-items: center; gap: .6em; min-width: 0; }
+.design-canvas-group-preview > div > :first-child { width: .4em; height: .4em; border-radius: 50%; background: currentColor; opacity: .4; flex-shrink: 0; }
+.design-canvas-group-preview > div > :last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.design-canvas-group-card > button { display: inline-flex; align-items: center; align-self: flex-end; flex-shrink: 0; gap: .45em; margin-top: auto; padding: .5em .75em; border: 1px solid var(--border); border-radius: .6em; background: var(--background); color: inherit; font-size: .85em; white-space: nowrap; cursor: pointer; pointer-events: auto; }
+.design-canvas-group-card > button > svg { flex-shrink: 0; }
+.design-canvas-group-card > button:hover { background: var(--accent); color: var(--accent-foreground); }
+.design-canvas-group-card > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.design-canvas-group-breadcrumb {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 160px);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--background) 94%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 4px #00000004, 0 6px 20px #00000008;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+.design-canvas-group-breadcrumb svg { flex-shrink: 0; }
+.design-canvas-group-breadcrumb > button { display: inline-flex; align-items: center; flex-shrink: 0; gap: 6px; min-height: 32px; padding: 6px 9px; border-radius: 8px; color: var(--muted-foreground); font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color .15s, color .15s; }
+.design-canvas-group-breadcrumb > button:hover { background: var(--accent); color: var(--accent-foreground); text-decoration: none; }
+.design-canvas-group-breadcrumb > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.design-canvas-group-breadcrumb-separator { color: var(--muted-foreground); opacity: .5; }
+.design-canvas-group-breadcrumb > strong { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 32px; padding: 6px 10px; border-radius: 8px; background: color-mix(in oklab, var(--muted) 65%, transparent); font-weight: 500; }
+.design-canvas-group-breadcrumb > strong > svg { color: var(--muted-foreground); }
+.design-canvas-group-breadcrumb > strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.design-canvas-group-breadcrumb.is-group-leave-target { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent), 0 3px 12px #00000008; }
+.design-canvas-group-breadcrumb > .design-canvas-group-leave-label { padding: 0 8px; color: var(--foreground); font-weight: 500; white-space: nowrap; }

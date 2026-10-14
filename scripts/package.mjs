@@ -20,7 +20,7 @@ import { buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFe
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
-import { GO_PROGRAMS, binDirectoryProblems, binFiles, programFile, resourcesProblems } from './package-manifest.mjs'
+import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProblems } from './package-manifest.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
@@ -41,6 +41,8 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-go.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译 office 预览服务', cwd: project, args: [join(project, 'scripts/office-preview-server.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译浏览器连接', cwd: project, args: [join(project, 'scripts/browser-native-host.mjs'), '--os', target.os, '--arch', target.arch] },
+    // DPAPI 是 Windows 的接口，只有 Windows 包里有这个程序，命令也只在这个目标里排
+    ...(target.os === 'win' ? [{ label: '编译 DPAPI 解密程序', cwd: project, args: [join(project, 'scripts/dpapi.mjs'), '--os', target.os, '--arch', target.arch] }] : []),
     { label: '构建浏览器扩展', cwd: join(project, 'apps/browser-extension'), args: ['--run', 'build'] },
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
     { label: '检查 desktop 类型', cwd: join(project, 'apps/desktop'), args: ['--run', 'typecheck'] },
@@ -94,7 +96,7 @@ export function windowsSigningPlan(target, { release, env = process.env, publish
   return { sign: Boolean(platform), platform, publisherName, release: Boolean(release) }
 }
 
-/** 必须带签名的 Windows 产物：主程序、Resources/bin 的四个随包程序、安装包。卸载程序和 elevate.exe 封在安装包里，装机后才看得到 */
+/** 必须带签名的 Windows 产物：主程序、Resources/bin 的随包程序、安装包。卸载程序和 elevate.exe 封在安装包里，装机后才看得到 */
 export function windowsSignedFiles(project, target, output = join(project, 'apps/desktop/dist')) {
   const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
   const name = productName ?? 'MonkeyAI'
@@ -133,7 +135,7 @@ export function verifyWindowsSignatures(project, target, plan, { output = join(p
   if (!plan.publisherName && cn) console.log(`[package] 提示：把 apps/desktop/electron-builder.yml 的 win.signtoolOptions.publisherName 填成「${cn}」，装上的应用才会核对更新包的签名者`)
 }
 
-/** 目标平台的 bin 源目录；四个程序和字体映射都编到这里，再由 extraResources 按清单复制进 Resources/bin */
+/** 目标平台的 bin 源目录；随包程序和字体映射都编到这里，再由 extraResources 按清单复制进 Resources/bin */
 export function binaryDirectory(project, target) {
   return join(project, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`)
 }
@@ -217,9 +219,9 @@ export function verifyBinDirectory(project, target) {
   console.log('[package] bin 目录与清单一致')
 }
 
-/** 三个 Go 程序都必须由 go.mod 固定的工具链编出来；旧二进制或别的机器编的会在这里被拦下 */
+/** 随包的每个 Go 程序都必须由 go.mod 固定的工具链编出来（清单按平台取，Windows 多一个 DPAPI 解密程序）；旧二进制或别的机器编的会在这里被拦下 */
 export function verifyGoToolchains(project, target, run) {
-  const files = GO_PROGRAMS.map(name => join(binaryDirectory(project, target), programFile(name, target.os)))
+  const files = goPrograms(target.os).map(name => join(binaryDirectory(project, target), programFile(name, target.os)))
   const problems = goToolchainProblems(project, files, run)
   if (problems.length) throw new Error(`Go 二进制的编译器版本与固定的工具链不符：\n  ${problems.join('\n  ')}`)
   console.log('[package] Go 二进制的工具链核对通过')

@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { resourcesDir } from './paths'
 
-// 两个 Go 二进制的位置：打包后在 Resources/bin/；开发时是 scripts/engine.mjs 与 scripts/runtime-go.mjs
-// 编到 resources/bin/<os>-<arch>/ 的那份。环境变量可以指定别的（本机调试、race 构建），但只在未打包的开发版生效：
+// 随包二进制的位置：打包后在 Resources/bin/；开发时是各 scripts/*.mjs 编到 resources/bin/<os>-<arch>/ 的那份。
+// 环境变量可以指定别的（本机调试、race 构建），但只在未打包的开发版生效：
 // 运行时拿的是解开的数据密钥，打包版不能让一个环境变量把它换成别的程序。
 
 const osName = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform] ?? process.platform
@@ -36,4 +36,11 @@ export function runtimeBin(): string {
 /** office 预览服务二进制（office-preview-server）；由 main 按需拉起，未编译时 spawn 会失败并按退避重试 */
 export function officePreviewBin(): string {
   return override('MONKEYAI_OFFICE_PREVIEW_BIN') ?? bundled('office-preview-server')
+}
+
+/** DPAPI 解密程序（monkeyai-dpapi）；只在 Windows 随包，由 scripts/dpapi.mjs 编出来，找不到就抛错 */
+export function dpapiBin(): string {
+  const candidate = override('MONKEYAI_DPAPI_BIN') ?? bundled('monkeyai-dpapi')
+  if (!existsSync(candidate)) throw new Error(`DPAPI helper is missing: ${candidate} (run pnpm dpapi)`)
+  return candidate
 }

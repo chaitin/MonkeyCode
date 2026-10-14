@@ -26,5 +26,8 @@
   },
   "devDependencies": {
     "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "parse5": "7.3.0"
   }
 }

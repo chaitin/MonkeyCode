@@ -8,7 +8,7 @@ import { startLoopbackMcp, statelessMcp, structuredResult, type CapabilityProvid
 export const RENDER_MCP_NAME = 'monkeyai-render'
 const TOOLS = [{
   name: 'render_html',
-  description: 'Render one HTML page in an isolated hidden window and return a JPEG screenshot as a data URL. Inline every asset first; the page cannot load workspace files, and remote resources that do not arrive within the render deadline are left out.',
+  description: 'Render one HTML page in an isolated hidden window and return an image data URL (JPEG for opaque output, PNG when transparency is present). Inline every asset first; the page cannot load workspace files, and remote resources that do not arrive within the render deadline are left out.',
   inputSchema: { type: 'object' as const, properties: { session_id: { type: 'string' }, path: { type: 'string' }, html: { type: 'string' }, width: { type: 'integer', minimum: 64, maximum: 16384 }, height: { type: 'integer', minimum: 64, maximum: 16384 } }, required: ['session_id', 'path', 'html', 'width', 'height'], additionalProperties: false },
 }]
 /** 能力调用方的临时文档归属；窗口 ID 都是正数 */

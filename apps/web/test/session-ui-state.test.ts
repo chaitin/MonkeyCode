@@ -33,6 +33,12 @@ test('session ui state keeps the last chat, canvas, and workspace for that sessi
     assert.equal(kept.designChatSide, 'left')
     assert.deepEqual(canvasOffsetForView({ mode: 'custom', scale: 2, centerX: 10, centerY: 30 }, { width: 200, height: 100 }), { scale: 2, x: 80, y: 50 - 60 })
     assert.equal(canvasOffsetForView({ mode: 'fit' }, { width: 200, height: 100 }), null)
+    writeSessionUiState('giant', { canvasView: { mode: 'custom', scale: .000604, centerX: 500000, centerY: 500000 } })
+    const giant = readSessionUiState('giant').canvasView!
+    assert.equal(giant.scale, .000604, '超大节点的合适视图在重开会话后不能丢失')
+    assert.equal(canvasOffsetForView(giant, { width: 1000, height: 700 })?.scale, .000604)
+    writeSessionUiState('invalid', { canvasView: { mode: 'custom', scale: 0 } })
+    assert.equal(readSessionUiState('invalid').canvasView?.scale, undefined)
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
     else delete (globalThis as { localStorage?: unknown }).localStorage

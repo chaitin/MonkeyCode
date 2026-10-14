@@ -16,7 +16,7 @@ for (const name of modules) {
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   let code = compiled
   for (const dependency of modules) code = code.replaceAll(`require("./${dependency}")`, `require("./${dependency}.cjs")`)
-  for (const dependency of ['@monkeyai/protocol', '@monkeyai/host-bridge']) code = code.replaceAll(`require("${dependency}")`, `require(${JSON.stringify(require.resolve(dependency))})`)
+  for (const dependency of ['@monkeyai/protocol', '@monkeyai/protocol/html-artifact', '@monkeyai/host-bridge']) code = code.replaceAll(`require("${dependency}")`, `require(${JSON.stringify(require.resolve(dependency))})`)
   writeFileSync(join(directory, `${name}.cjs`), code)
 }
 const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
@@ -49,7 +49,7 @@ const html = '<!doctype html><canvas id="game" width="20" height="20"></canvas><
   'const ctx=document.getElementById("game").getContext("2d");ctx.fillStyle="red";ctx.fillRect(0,0,20,20);});' +
   'window.addEventListener("keydown", event => {document.getElementById("key").textContent=event.key;});' +
   '</script>';
-let owner, server, requests = 0, phase = 'initialization';
+let owner, server, requests = 0, protectedImages = 0, phase = 'initialization';
 app.whenReady().then(async () => {
   app.dock?.hide();
   const document = '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + input.policy + '"><script>window.inlineHostRan=true</script><h1>Host</h1>';
@@ -57,6 +57,10 @@ app.whenReady().then(async () => {
   server = createServer((req, res) => {
     if (req.url === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(document); }
     if (req.url === '/favicon.ico') { res.writeHead(404); return res.end(); }
+    if (req.url === '/files/test-grant/photo.svg') {
+      protectedImages++; res.setHeader('Content-Type', 'image/svg+xml');
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"><rect width="2" height="3" fill="red"/></svg>');
+    }
     requests++; res.setHeader('Access-Control-Allow-Origin', '*'); res.end('network');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -104,8 +108,10 @@ app.whenReady().then(async () => {
   const send = owner.webContents.send.bind(owner.webContents);
   owner.webContents.send = (channel, ...args) => { if (channel === 'workspace:html-preview:turn') turns.push(args[0]); return send(channel, ...args); };
   host.show(owner, preview.url, { x: 10, y: 20, width: 300, height: 400 }, true);
-  for (const [key, delta] of [['Right', 1], ['Left', -1], ['Space', 1]]) {
-    assert.equal(await press(key), '', 'slide page turns are consumed');
+  for (const [key, delta, expected] of [['Right', 1, 'ArrowRight'], ['Left', -1, 'ArrowLeft'], ['Space', 1, ' ']]) {
+    const before = turns.length;
+    assert.equal(await press(key), expected, 'page turns preserve the complete Chromium key cycle');
+    assert.equal(turns.length, before + 1, 'each key forwards exactly one page turn');
     assert.equal(turns.at(-1), delta);
   }
   host.show(owner, preview.url, { x: 10, y: 20, width: 300, height: 400 });
@@ -124,6 +130,11 @@ app.whenReady().then(async () => {
   const probe = devOrigin + '/probe';
   assert.equal(await preview.contents.executeJavaScript('fetch(' + JSON.stringify(probe) + ').then(()=>false,()=>true)'), true);
   assert.equal(requests, 0);
+  phase = 'protected image CSP';
+  const imageWidths = await preview.contents.executeJavaScript('Promise.all(' + JSON.stringify([devOrigin + '/files/test-grant/photo.svg', probe, devOrigin + '/files-not-granted/photo.svg']) + '.map(src => new Promise(resolve => {const image = new Image(); image.onload = () => resolve(image.naturalWidth); image.onerror = () => resolve(0); image.src = src; document.body.append(image);})))');
+  assert.deepEqual(imageWidths, [2, 0, 0], 'only the protected file endpoint is allowed for local images');
+  assert.equal(protectedImages, 1);
+  assert.equal(requests, 0, 'unrelated loopback endpoints stay blocked before the network request');
   for (const destination of [probe, 'app://monkeyai/']) {
     phase = 'navigation rejection: ' + destination;
     const navigation = once(preview.contents, 'will-frame-navigate');
@@ -161,7 +172,7 @@ app.whenReady().then(async () => {
     assert.equal(await game.contents.executeJavaScript('document.getElementById("overlay").classList.contains("hidden")'), true);
     assert.equal(await game.contents.executeJavaScript('const event=new KeyboardEvent("keydown", {key:"ArrowRight",cancelable:true}); window.dispatchEvent(event); event.defaultPrevented'), true);
   }
-  console.log(JSON.stringify({ inlineScript: true, canvas: true, keyboard: true, bounds: true, refreshStorage: true, isolatedStorage: true, hostCsp: true, hostIsolation: true, blockedNetwork: true, blockedNavigation: true, clearAccountStorage: true, developmentHost: true, reportedGame: input.game ? true : 'not provided' }));
+  console.log(JSON.stringify({ inlineScript: true, canvas: true, keyboard: true, bounds: true, refreshStorage: true, isolatedStorage: true, hostCsp: true, hostIsolation: true, blockedNetwork: true, protectedImages: true, blockedNavigation: true, clearAccountStorage: true, developmentHost: true, reportedGame: input.game ? true : 'not provided' }));
 }).catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   host.release();
   if (owner && !owner.isDestroyed()) owner.destroy();

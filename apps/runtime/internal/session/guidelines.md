@@ -11,17 +11,18 @@
 - `capabilityexperts_test.go`：验证 capabilityexperts 的行为；入口 writeFile、TestLoadCapabilityExpert。
 - `clients.go`：客户端注册、能力身份与会话订阅；连接 context 取消后立即停止选择和通知，清理回调可稍后移除登记。
 - `clients_test.go`：控制断线与登记移除的间隔，验证失效连接不会继续接收交互或通知。
-- `creation.go`：普通与单轮会话创建；资源、能力、引擎共享 150 秒截止时间，失败回收另限 10 秒。
+- `creation.go`：普通与单轮会话创建；资源、能力、引擎共享 150 秒截止时间，失败回收另限 10 秒；入口失败（含引擎原文）落运行日志，界面上只留原因码。
 - `creation_test.go`：验证默认预算、跨阶段截止时间、已取消请求和迟到引擎实例回收。
 - `events.go`：引擎事件 → ACP 会话更新的翻译。只做映射，不碰存储与连接；调用方负责发送与落盘。
 - `inputs.go`：附件：和旧 desktop 一样，文件在本地直拷进工作区的 .monkeyai/uploads/attachment-<批次>/；。
 - `inputs_test.go`：附件编号是十进制，第 10 个、第 44 个不能变成 ':' 和 '\'。
 - `library.go`：实现 library 的模块边界；入口 hashHex、packageVersion、readSkillDirectory、publishPackage。
 - `library_test.go`：连接器解析回归；目录里已删除的连接器或凭证绑定不再送去解析也不写回，目录未就绪时沿用原绑定，403 时按目录点名需重新认证的连接器。
-- `live.go`：内存中的会话：磁盘上的 SessionInfo 加上运行期状态。
-- `manager.go`：已建会话的恢复、输入调度、取消及收尾；创建入口位于 creation.go。
+- `live.go`：内存中的会话：磁盘上的 SessionInfo 加上运行期状态；轮次代数用于隔离迟到的停止确认。
+- `manager.go`：已建会话的恢复、输入调度、取消及收尾；容器提示词可独立触发原有标题生成，不提交对话轮次；容器模式仅总结本次输入并返回结果，等待模型不占用配置锁；创建入口位于 creation.go；停止应答明确 stopped=true 时补齐缺失的轮次收尾。
 - `oneshot.go`：单轮临时会话；正常释放、引擎退出和账号退出使用同一统计收尾路径。
-- `queue.go`：待发送列表：排队、编辑、立即发送（轮次进行中转成 steer）、自动续发。
+- `queue.go`：待发送列表：排队、编辑、立即发送（轮次进行中转成 steer）、自动续发；派发失败记进 `lastError` 的是原因码（与应答帧共用同一套归一），引擎原文认不出来才原样保留；引擎以忙碌拒收时退让一小段时间重试队首（不报错、不暂停），以"没在运行"拒收时补齐原轮次收尾（含仍在等待的 prompt），让这条消息作为新一轮发出去；可恢复的迟到 steer 拒收不再向客户端报发送失败，并清除 steer 标记转为普通消息；显式重发待确认消息时也不恢复旧标记。
+- `queue_test.go`：验证记进 `lastError` 的原因码出口，以及迟到停止确认不收掉后续普通或自主轮次。
 - `reporting.go`：同步标题及会话元数据；输入前保存统计上下文，收尾时封存轮次；后台聚合统计。
 - `reporting_test.go`：输入标题、Agent 摘要、手动改名和恢复会话的上报回归。
 - `resources.go`：资源准备、激活与热更新；准备阶段上限 120 秒，继承创建请求的总截止时间。

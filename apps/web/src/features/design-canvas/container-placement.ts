@@ -1,3 +1,5 @@
+import { COMPOSER_HEIGHT, editorViewportInsets, htmlViewportInsets, imageViewportInsets, videoViewportInsets } from './composer-geometry.ts'
+
 export type BlankContainerKind = 'image' | 'video' | 'video-project' | 'audio-project' | 'text' | 'html' | 'slide'
 
 interface Point { x: number; y: number }
@@ -57,11 +59,11 @@ export function nodeLabelStackLevels(nodes: NodeLabelAnchor[], rowPitch = 0): Ma
 }
 
 const DEFAULT_SIZE: Record<BlankContainerKind, ViewportSize> = {
-  image: { width: 480, height: 480 },
-  video: { width: 640, height: 360 },
-  'video-project': { width: 640, height: 360 },
+  image: { width: 400, height: 400 },
+  video: { width: 400, height: 400 },
+  'video-project': { width: 1440, height: 900 },
   'audio-project': { width: 560, height: 180 },
-  text: { width: 360, height: 120 },
+  text: { width: 400, height: 400 },
   html: { width: 1440, height: 900 },
   slide: { width: 1920, height: 1080 },
 }
@@ -74,18 +76,31 @@ export function blankContainerPlacement(input: {
   scale: number
 }): Point & ViewportSize {
   const scale = Math.max(input.scale, 0.01)
-  const base = DEFAULT_SIZE[input.kind]
-  const media = input.kind === 'image' || input.kind === 'video' || input.kind === 'video-project' || input.kind === 'audio-project' || input.kind === 'text'
+  // 新建白板与图片共用屏幕尺寸和边界规则，不随低缩放变成小卡片。
+  const kind = input.kind === 'text' ? 'image' : input.kind
+  const base = DEFAULT_SIZE[kind]
+  const media = kind === 'image' || kind === 'video' || kind === 'audio-project'
   const targetWidth = Math.max(1, input.viewport.width * (media ? 0.55 : 0.72))
   const targetHeight = Math.max(1, input.viewport.height * (media ? 0.45 : 0.72))
-  const shrink = Math.min(1, targetWidth / (base.width * scale), targetHeight / (base.height * scale))
-  const width = Math.max(1, Math.floor(base.width * shrink))
-  const height = Math.max(1, Math.floor(base.height * shrink))
-  const edge = 24 / scale
-  const left = -input.offset.x / scale + edge
-  const top = -input.offset.y / scale + edge
-  const right = (input.viewport.width - input.offset.x) / scale - edge
-  const bottom = (input.viewport.height - input.offset.y) / scale - edge
+  const hasComposer = kind === 'image' || kind === 'video'
+  const mediaInsets = videoViewportInsets(input.viewport)
+  const insets = kind === 'html' || kind === 'video-project' ? htmlViewportInsets(input.viewport) : kind === 'video' ? mediaInsets : kind === 'image' ? imageViewportInsets(input.viewport.height) : editorViewportInsets(input.viewport.height, hasComposer ? COMPOSER_HEIGHT : 0)
+  const availableWidth = Math.max(1, input.viewport.width - insets.left! - insets.right!)
+  const availableHeight = Math.max(1, input.viewport.height - insets.top! - insets.bottom!)
+  const mediaScreen = hasComposer
+    ? Math.max(1, Math.min(input.viewport.width - mediaInsets.left! - mediaInsets.right!, input.viewport.height - mediaInsets.top! - mediaInsets.bottom!))
+    : 0
+  const shrink = Math.min(1, Math.min(targetWidth, availableWidth) / (base.width * scale), Math.min(targetHeight, availableHeight) / (base.height * scale))
+  // 按屏幕尺寸创建，但图片和视频的实际边长都限制在 4096px，避免低缩放产生超大容器。
+  const width = hasComposer ? Math.max(1, Math.floor(Math.min(mediaScreen / scale, 4096))) : Math.max(1, Math.floor(base.width * shrink))
+  const height = hasComposer ? width : Math.max(1, Math.floor(base.height * shrink))
+  // 输入框比容器宽时，约束整个组合的中心，而不只是容器的左右边缘。
+  const groupWidth = hasComposer ? Math.max(width * scale, Math.min(620, Math.max(520, width * scale), availableWidth)) : width * scale
+  const horizontalSpace = insets.left! + (groupWidth - width * scale) / 2
+  const left = (horizontalSpace - input.offset.x) / scale
+  const top = (insets.top! - input.offset.y) / scale
+  const right = (input.viewport.width - input.offset.x - horizontalSpace) / scale
+  const bottom = (input.viewport.height - input.offset.y - insets.bottom!) / scale
   const x = Math.min(Math.max(input.origin.x, left), Math.max(left, right - width))
   const y = Math.min(Math.max(input.origin.y, top), Math.max(top, bottom - height))
   return { x, y, width, height }

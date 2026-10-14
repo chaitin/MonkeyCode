@@ -18,6 +18,8 @@ const require = createRequire(import.meta.url)
 const ts = require('typescript')
 // 快捷键转发在 hotkeys.test.mjs 里单测，这里只要一个不转发的替身
 const hotkeys = { forwardHotkey: () => false }
+// DPAPI 解密在 Windows 上才会走到，替身挡住：进程边界由 dpapi.test.mjs 单独验证
+const dpapi = { decryptDpapi: () => Promise.reject(new Error('DPAPI 解密不在这个测试里')) }
 const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 
 function loadModule(path, dependencies = {}) {
@@ -50,7 +52,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
       return sessions.get(name)
     },
   }
-  const module = loadModule(join(desktop, 'browser-host.ts'), { 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const existing = new Set()
   const notifications = []
   const revealed = []

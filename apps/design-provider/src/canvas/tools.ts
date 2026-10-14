@@ -1,7 +1,8 @@
 import { randomInt } from 'node:crypto'
 import { agentResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
-import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasNode, VideoGenerationParameters } from '@monkeyai/protocol'
+import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, DesignTaskSelection, ImageCanvasNode, VideoGenerationParameters } from '@monkeyai/protocol'
+import { HTML_ARTIFACT_SIZE_HINT } from '@monkeyai/protocol/html-artifact'
 import { DesignCanvasService } from './service.ts'
 import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTemplates, type CatalogGet } from '../catalog/catalog.ts'
 
@@ -14,6 +15,7 @@ type JuryChanged = (sessionId: string, result: Record<string, unknown>) => void
 /** 画布服务以 ACP invalidParams 抛出的错误把原因码放在 data.reason，工具结果里给原因码而不是信封 */
 export function errorReason(error: unknown): string {
   const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason
+  if (reason === 'canvas_html_too_large') return `${reason}: ${HTML_ARTIFACT_SIZE_HINT}`
   return typeof reason === 'string' ? reason : error instanceof Error ? error.message : String(error)
 }
 
@@ -22,13 +24,74 @@ const optionalNumber = (value: unknown, fallback?: number) => value === undefine
 const optionalString = (value: unknown) => value === undefined ? undefined : typeof value === 'string' ? value : null
 const optionalBoolean = (value: unknown) => value === undefined ? undefined : typeof value === 'boolean' ? value : null
 
+const CREATE_HTML_DESCRIPTION = '在画布创建 HTML 节点并返回 Agent 可写的 artifact_path。仅在没有合适的已选 HTML 容器时调用；若用户消息引用了已选 HTML 容器，无论容器是否为空，都应先调用 canvas_get_selection，直接写入其 artifact_path 并用 canvas_commit_html 提交，禁止复制或新建旁置节点。写完 index.html 后必须调用 canvas_commit_html。网页原型中一个独立页面必须对应一个独立 HTML 节点：开始编写每页前先调用本工具，不得把多个页面或路由塞入同一 artifact；Host 会将页面自动横向平铺。跨页链接和按钮必须在 HTML 中使用真实的相对 artifact 路径（兄弟页面通常为 ../目标节点ID/index.html），确保网站脱离画布也能在普通浏览器中完整跳转；不要依赖预览层代替页面实现导航。海报文字覆盖层应设置 pass_through=true，让底图节点可直接拖动。' + HTML_ARTIFACT_SIZE_HINT
+const PATCH_COMMON_PROPERTIES = {
+  x: { type: 'number' }, y: { type: 'number' },
+  width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 },
+  zIndex: { type: 'integer' }, title: { type: ['string', 'null'] },
+  locked: { type: 'boolean' }, hidden: { type: 'boolean' },
+  groupId: { type: ['string', 'null'], description: '所属的现有收纳组 ID；null 移回主画布，不支持嵌套分组。' },
+}
+const PATCH_TYPE_PROPERTIES: Record<string, Record<string, unknown>> = {
+  image: {
+    source: { type: 'string' }, preview: { type: ['string', 'null'] }, rotation: { type: 'number' },
+    flipX: { type: 'boolean' }, flipY: { type: 'boolean' }, opacity: { type: 'number', minimum: 0, maximum: 1 },
+    crop: { type: ['object', 'null'] }, mask: { type: ['array', 'null'], items: { type: 'object' } },
+    layerGroupId: { type: ['string', 'null'] }, layerKind: { enum: ['background', 'object', 'text', 'effect', null] },
+    compositeKey: { type: 'string' }, compositeError: { type: ['string', 'null'] },
+  },
+  html: {
+    entry: { type: 'string' }, empty: { type: ['boolean', 'null'] }, draft: { type: 'boolean' },
+    preview: { type: ['string', 'null'] }, passThrough: { type: 'boolean' },
+  },
+  video: {
+    source: { type: 'string' }, empty: { type: ['boolean', 'null'] },
+    durationMs: { type: ['number', 'null'], exclusiveMinimum: 0 },
+    trimStartMs: { type: ['number', 'null'], minimum: 0 }, trimEndMs: { type: ['number', 'null'], exclusiveMinimum: 0 },
+    parameters: { type: ['object', 'null'] }, versions: { type: 'array', items: { type: 'object' } },
+    watermark: { type: ['object', 'null'] }, colorGrading: { type: ['object', 'null'] },
+    subtitles: { type: ['array', 'null'], items: { type: 'object' }, maxItems: 50 },
+    clips: { type: 'array', items: { type: 'object' } }, loopCount: { type: ['integer', 'null'], minimum: 0, maximum: 65535 },
+  },
+  audio: {
+    source: { type: 'string' }, durationMs: { type: 'number', exclusiveMinimum: 0 },
+    trimStartMs: { type: ['number', 'null'], minimum: 0 }, trimEndMs: { type: ['number', 'null'], exclusiveMinimum: 0 },
+  },
+  text: {
+    content: { type: 'string', maxLength: 20000, description: '文本正文；Markdown 使用 contentFormat=markdown。' },
+    contentFormat: { enum: ['plain', 'markdown', null] },
+    textRole: { enum: ['note', 'outline', 'script', 'storyboard', 'assets', null] },
+    sourceNodeId: { type: ['string', 'null'] }, sourceContent: { type: ['string', 'null'], maxLength: 20000 },
+    fontFamily: { type: 'string', minLength: 1, maxLength: 100 }, fontSize: { type: 'number', exclusiveMinimum: 0, maximum: 500 },
+    fontWeight: { type: 'integer', minimum: 100, maximum: 900 }, color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+    textAlign: { enum: ['left', 'center', 'right'] }, lineHeight: { type: 'number', minimum: 0.5, maximum: 5 },
+    letterSpacing: { type: 'number', minimum: -20, maximum: 100 },
+    backgroundColor: { type: ['string', 'null'], pattern: '^#[0-9a-fA-F]{6}$' }, opacity: { type: 'number', minimum: 0, maximum: 1 },
+  },
+  group: {},
+  'media-project': {
+    projectKind: { enum: ['video', 'audio'] }, durationMs: { type: 'number', minimum: 0 },
+    tracks: { type: 'array', items: { type: 'object' } },
+  },
+}
+const NODE_PATCH_SCHEMA = {
+  description: '必须包含与目标节点一致的 type，另外至少一个可更新字段；只传改动字段，不要传完整节点或嵌套 style。',
+  oneOf: Object.entries(PATCH_TYPE_PROPERTIES).map(([type, properties]) => ({
+    type: 'object', properties: { type: { const: type }, ...PATCH_COMMON_PROPERTIES, ...properties },
+    required: ['type'], minProperties: 2, additionalProperties: false,
+  })),
+}
+
+const CREATE_SLIDE_DESCRIPTION = 'PPTX 的每一页都必须传 slide_index，从 1 开始，与最终 .pptx 页序一致，封面是 1。edit-existing-deck 继承源稿风格时传 style_source=inherited；Host 仅在 DESIGN.md 与 EDIT_PLAN.json 都已存在时接受。'
+
 export const CANVAS_TOOLS: Tool[] = [
   { name: 'canvas_get_document', description: '读取当前设计会话的画布文档和全部节点。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；精修任务必须先调用。选中的 HTML 节点会额外返回可直接写入的 artifact_path；用户要求往该容器放置或修改网页内容时，无论容器是否为空都复用此节点并提交，不要复制或再创建 HTML 节点。首次填充空网页或演示文稿容器时，本工具会先等待用户选择或跳过设计风格。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；选中收纳组时同时返回组内成员，groupId 表示所属组，分组并未合并正文；精修任务必须先调用。选中的 HTML 节点会额外返回可直接写入的 artifact_path；用户要求往该容器放置或修改网页内容时，无论容器是否为空都复用此节点并提交，不要复制或再创建 HTML 节点。首次填充空网页或演示文稿容器时，本工具会先等待用户选择或跳过设计风格。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'design_await_style_choice', description: '等待用户选择或跳过设计风格；选择完成后在同一轮继续。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'canvas_create_html', description: '在画布创建 HTML 节点并返回 Agent 可写的 artifact_path。仅在没有合适的已选 HTML 容器时调用；若用户消息引用了已选 HTML 容器，无论容器是否为空，都应先调用 canvas_get_selection，直接写入其 artifact_path 并用 canvas_commit_html 提交，禁止复制或新建旁置节点。写完 index.html 后必须调用 canvas_commit_html。网页原型中一个独立页面必须对应一个独立 HTML 节点：开始编写每页前先调用本工具，不得把多个页面或路由塞入同一 artifact；Host 会将页面自动横向平铺。跨页链接和按钮必须在 HTML 中使用真实的相对 artifact 路径（兄弟页面通常为 ../目标节点ID/index.html），确保网站脱离画布也能在普通浏览器中完整跳转；不要依赖预览层代替页面实现导航。海报文字覆盖层应设置 pass_through=true，让底图节点可直接拖动。PPTX 的每一页都必须传 slide_index，从 1 开始，与最终 .pptx 页序一致，封面是 1。edit-existing-deck 继承源稿风格时传 style_source=inherited；Host 仅在 DESIGN.md 与 EDIT_PLAN.json 都已存在时接受。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' }, slide_index: { type: 'integer', minimum: 1, description: 'PPTX 页序。slide_deck 必填且唯一；其他设计类型不要传。' }, style_source: { type: 'string', enum: ['inherited'], description: '仅用于 edit-existing-deck，表示页面继承源 PPTX 的已验证 DESIGN.md。' } }, additionalProperties: false } },
+  { name: 'canvas_create_html', description: CREATE_HTML_DESCRIPTION + CREATE_SLIDE_DESCRIPTION, inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' }, slide_index: { type: 'integer', minimum: 1, description: 'PPTX 页序。slide_deck 必填且唯一；其他设计类型请省略，误传合法值时忽略。' }, style_source: { type: 'string', enum: ['inherited'], description: '仅用于 edit-existing-deck，表示页面继承源 PPTX 的已验证 DESIGN.md。' } }, additionalProperties: false } },
+  { name: 'canvas_create_text', description: '创建可编辑的备忘、剧本或分镜文本节点。已有选中文本时用 canvas_update_node 原位修改，不新建副本。content 使用 Markdown；新建分镜等下游文稿时传 source_node_id，自动沿用来源文本的尺寸和字号并记录正文快照，避免固定小卡片在缩放后不可读；再用 node.update 设置 textRole。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string', maxLength: 20000 }, source_node_id: { type: 'string', description: '来源文本节点 ID。未显式指定的宽高及文字样式继承来源，并记录 sourceNodeId/sourceContent。' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['x', 'y'], additionalProperties: false } },
   { name: 'canvas_add_artifact_asset', description: '把工作区内已有图片安全复制到指定 HTML Artifact，并返回可直接写入 HTML/CSS 的相对路径。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, source_path: { type: 'string' } }, required: ['node_id', 'source_path'], additionalProperties: false } },
-  { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, allow_duplicate: { type: 'boolean', description: '仅当用户明确要求完全重复页面时设为 true。' } }, required: ['node_id'], additionalProperties: false } },
+  { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。' + HTML_ARTIFACT_SIZE_HINT, inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, allow_duplicate: { type: 'boolean', description: '仅当用户明确要求完全重复页面时设为 true。' } }, required: ['node_id'], additionalProperties: false } },
   { name: 'canvas_prepare_pptx', description: '依据当前设计画布中按 slide_index 排序的 HTML 页面生成可编辑 PPTX 导出清单，返回 manifest_path 和页数；只适用于 slide_deck。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 只传 node_id。include_node_ids 只用于海报分层合成，会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。同一组参数失败后最多重试一次；再次失败应报告错误并停止，不得连续盲目重试。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
   {
@@ -62,11 +125,11 @@ export const CANVAS_TOOLS: Tool[] = [
     },
   },
   { name: 'canvas_create_image', description: '把工作区内已有图片写入画布；本工具不生成图片且不接受 prompt。需要生图时先调用 media_generate_image，再把 source_path 原样传入。若用户消息引用了一个已选图片容器，必须传其节点 ID 为 anchor_node_id：空容器会被原位填充；非空容器会被保留，并在其右侧留出间距创建同尺寸的新图片容器，方便对照结果。不得自行删除原容器或把结果叠在原图上。', inputSchema: { type: 'object', properties: { source_path: { type: 'string', description: '工作区内已有图片路径，通常来自 media_generate_image 的 source_path。' }, anchor_node_id: { type: 'string', description: '作为放置参照的已选图片容器节点 ID；空容器原位填充，非空容器保留且结果自动放到其右侧。' }, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['source_path'], additionalProperties: false } },
-  { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: 'string' }, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
+  { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。width 和 height 只在未指定比例时用来对齐容器；generation_parameters.aspect_ratio 才决定容器比例，选 1:1 容器就必须是 1:1。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: 'string' }, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0, description: '成片像素宽度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, height: { type: 'number', exclusiveMinimum: 0, description: '成片像素高度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
   { name: 'canvas_create_layer_group', description: '把 media_extract_layers 的成功结果原子导入为对齐的图片图层组。传 anchor_node_id 时，空图片容器原位填充；非空图片容器保留，新图层组自动放到其右侧并保持内部对齐。只有隔离的画布分层任务可传 replace_anchor=true，将预建副本原位替换为图层组。', inputSchema: { type: 'object', properties: { layers: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object', properties: { source_path: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['background', 'object', 'text', 'effect'] } }, required: ['source_path', 'title'], additionalProperties: false } }, anchor_node_id: { type: 'string', description: '作为新图层组放置参照的图片容器节点 ID。' }, replace_anchor: { type: 'boolean', description: '仅隔离分层任务使用：原位替换预建副本，避免额外保留一份副本。' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['layers'], additionalProperties: false } },
   {
     name: 'canvas_update_node',
-    description: '通过 Canvas Operation 移动、缩放、更新或重排节点；参数必须放在 operation 内。仅合成预览时不要调用本工具。',
+    description: '通过 Canvas Operation 移动、缩放、更新或重排节点；参数必须放在 operation 内。node.update 的 patch.type 必须与目标节点类型一致，例如更新分镜：{"operation":{"type":"node.update","nodeId":"目标ID","patch":{"type":"text","content":"正文","textRole":"storyboard"}}}。文字样式直接放在 patch 内；文本节点不传 style、id 或 versions。参数校验失败后先按错误修正再继续，不得用相同错误结构批量重试。仅合成预览时不要调用本工具。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -75,7 +138,7 @@ export const CANVAS_TOOLS: Tool[] = [
             { type: 'object', properties: { type: { const: 'node.move' }, nodeId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['type', 'nodeId', 'x', 'y'], additionalProperties: false },
             { type: 'object', properties: { type: { const: 'node.resize' }, nodeId: { type: 'string' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['type', 'nodeId', 'width', 'height'], additionalProperties: false },
             { type: 'object', properties: { type: { const: 'node.reorder' }, nodeId: { type: 'string' }, zIndex: { type: 'number' } }, required: ['type', 'nodeId', 'zIndex'], additionalProperties: false },
-            { type: 'object', properties: { type: { const: 'node.update' }, nodeId: { type: 'string' }, patch: { type: 'object' } }, required: ['type', 'nodeId', 'patch'], additionalProperties: false },
+            { type: 'object', properties: { type: { const: 'node.update' }, nodeId: { type: 'string' }, patch: NODE_PATCH_SCHEMA }, required: ['type', 'nodeId', 'patch'], additionalProperties: false },
           ],
         },
       },
@@ -88,6 +151,19 @@ export const CANVAS_TOOLS: Tool[] = [
   { name: 'design_catalog_detail', description: '读取目录资源详情。本地内置设计风格 ID 直接返回本地详情，不访问远端；design_catalog_search 返回的模版 ID 则读取公开目录详情，包括完整 examplePrompt 和可用预览图。', inputSchema: { type: 'object', properties: { id: { type: 'string', minLength: 1, maxLength: 200 } }, required: ['id'], additionalProperties: false } },
   { name: 'design_catalog_logo_batch', description: '从 OhMyInspire 的 Logo 二级分类免费池随机取得四个本设计会话未使用的模版及完整提示词，把效果图安全保存到本工作区并返回可用 Read 读取的 previewSourcePath（无图或获取失败则明确 previewStatus）；无需语义搜索。换批再次调用并传入此前使用过的 exclude_ids，以便会话重连后仍不重复。少于四个时返回 exhausted=true，改走六方向 fallback。', inputSchema: { type: 'object', properties: { exclude_ids: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 200 } } }, additionalProperties: false } },
 ]
+
+/** 工具名保持稳定以兼容预加载；参数与说明按会话复制，不能污染其他设计任务。 */
+export function canvasToolsForDesignType(designType?: DesignTaskSelection['designType']): Tool[] {
+  return CANVAS_TOOLS.map(tool => {
+    const scoped = structuredClone(tool)
+    if (scoped.name === 'canvas_create_html' && designType !== 'slide_deck') {
+      delete scoped.inputSchema.properties!.slide_index
+      delete scoped.inputSchema.properties!.style_source
+      scoped.description = CREATE_HTML_DESCRIPTION
+    }
+    return scoped
+  })
+}
 
 export class CanvasTools {
   private readonly service: DesignCanvasService
@@ -112,9 +188,25 @@ export class CanvasTools {
   readonly handle: ToolHandler = async (name, args, context) => {
     const sessionId = this.session(context.headers)
     try {
-      return agentResult(await this.call(sessionId, name, args, context))
+      const operation = record(args.operation) ? args.operation : undefined
+      const nodeIds = [args.node_id, args.anchor_node_id, operation?.nodeId, ...(Array.isArray(args.include_node_ids) ? args.include_node_ids : [])].filter((id): id is string => typeof id === 'string')
+      const mutating = ['canvas_add_artifact_asset', 'canvas_commit_html', 'canvas_create_image', 'canvas_create_video', 'canvas_create_layer_group', 'canvas_update_node', 'canvas_delete_node', 'canvas_capture_preview'].includes(name)
+      // 分层子任务写回时可复用外层任务的目标；按任务计数，不能提前释放外层保护。
+      const result = mutating ? await this.service.activity.run(sessionId, nodeIds, 'processing', () => this.call(sessionId, name, args, context), false) : await this.call(sessionId, name, args, context)
+      return agentResult(result)
     } catch (error) {
-      return { content: [{ type: 'text', text: errorReason(error) }], isError: true }
+      let reason = errorReason(error)
+      if (name === 'canvas_update_node' && reason === 'invalid_canvas_node_patch') {
+        const patch = record(args.operation) && record(args.operation.patch) ? args.operation.patch : undefined
+        const properties = patch && typeof patch.type === 'string' ? PATCH_TYPE_PROPERTIES[patch.type] : undefined
+        const knownType = patch && typeof patch.type === 'string' && Object.hasOwn(PATCH_TYPE_PROPERTIES, patch.type)
+        const invalidKeys = knownType ? Object.keys(patch).filter(key => key !== 'type' && !Object.hasOwn(PATCH_COMMON_PROPERTIES, key) && !Object.hasOwn(properties!, key)) : []
+        const detail = !knownType ? 'patch.type 必填，且必须与目标节点类型一致（image/html/video/audio/text/media-project/group）。'
+          : invalidKeys.length ? `patch 含不允许的字段：${invalidKeys.join(', ')}。只传该节点类型支持的改动字段；文字样式直接放在 patch 内。`
+            : 'patch 除 type 外至少需要一个可更新字段。'
+        reason += `: ${detail} 更新分镜示例：{"operation":{"type":"node.update","nodeId":"目标ID","patch":{"type":"text","content":"正文","textRole":"storyboard"}}}。先修正参数再继续，不要重复提交同样的无效结构。`
+      }
+      return { content: [{ type: 'text', text: reason }], isError: true }
     }
   }
 
@@ -244,6 +336,14 @@ export class CanvasTools {
       const result = await this.service.createHtml(sessionId, { title, x, y, width, height, passThrough, slideIndex, styleSource })
       this.changed(sessionId, result.operation, result.document)
       return { node: result.node, artifact_path: result.artifactPath, document: result.document }
+    }
+    if (name === 'canvas_create_text') {
+      const title = optionalString(args.title), content = optionalString(args.content), sourceNodeId = optionalString(args.source_node_id)
+      const x = optionalNumber(args.x), y = optionalNumber(args.y), width = optionalNumber(args.width), height = optionalNumber(args.height)
+      if (title === null || content === null || sourceNodeId === null || x === undefined || y === undefined || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_text')
+      const result = await this.service.createText(sessionId, { title, content, sourceNodeId, x, y, width, height, contentFormat: 'markdown' })
+      this.changed(sessionId, result.operation, result.document)
+      return { node: result.node, document: result.document }
     }
     if (name === 'canvas_add_artifact_asset') {
       if (typeof args.node_id !== 'string' || typeof args.source_path !== 'string') throw new Error('invalid_canvas_artifact_asset')

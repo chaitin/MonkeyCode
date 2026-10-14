@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AudioCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
@@ -143,6 +143,17 @@ export function AudioNodeContent({ sessionId, path, node }: { sessionId: string;
   </div>
 }
 
+function AudioTrimTimeInput({ label, value, min, max, disabled, onCommit }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit(value: number): void }) {
+  const [draft, setDraft] = useState((value / 1000).toFixed(2))
+  useEffect(() => { setDraft((value / 1000).toFixed(2)) }, [value])
+  return <label><span>{label}</span><div><input aria-label={label} type="number" min={min / 1000} max={max / 1000} step="0.01" value={draft} disabled={disabled} onChange={event => setDraft(event.target.value)} onBlur={() => {
+    const next = draft.trim() ? Number(draft) * 1000 : value
+    const valid = Number.isFinite(next) ? clamp(Math.round(next), min, max) : value
+    setDraft((valid / 1000).toFixed(2))
+    if (valid !== value) onCommit(valid)
+  }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} /><span>秒</span></div></label>
+}
+
 export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfirm }: {
   sessionId: string
   designPath: string
@@ -152,56 +163,116 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
 }) {
   const url = useAudioUrl(sessionId, `${designPath}/${node.source}`)
   const audio = useRef<HTMLAudioElement>(null)
+  const dialog = useRef<HTMLElement>(null)
+  const drag = useRef<{ pointerId: number; x: number; value: number; width: number } | null>(null)
   const [durationMs, setDurationMs] = useState(node.durationMs)
   const [startMs, setStartMs] = useState(node.trimStartMs ?? 0)
   const [endMs, setEndMs] = useState(node.trimEndMs ?? node.durationMs)
   const [currentMs, setCurrentMs] = useState(startMs)
   const [playing, setPlaying] = useState(false)
   const [zoom, setZoom] = useState(1)
-  const peaks = useAudioPeaks(url, 360 * zoom)
+  const peaks = useAudioPeaks(url, 480 * zoom)
+  const minimum = Math.min(100, Math.max(1, durationMs))
   useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    dialog.current?.focus()
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus() }
   }, [onClose])
   const seek = (milliseconds: number) => {
-    const next = clamp(milliseconds, startMs, endMs)
+    const next = clamp(milliseconds, 0, durationMs)
     setCurrentMs(next)
-    if (audio.current) audio.current.currentTime = next / 1000
+    if (audio.current) { audio.current.pause(); audio.current.currentTime = next / 1000 }
+  }
+  const updateBoundary = (edge: 'start' | 'end', milliseconds: number) => {
+    const next = edge === 'start' ? clamp(Math.round(milliseconds), 0, endMs - minimum) : clamp(Math.round(milliseconds), startMs + minimum, durationMs)
+    if (edge === 'start') setStartMs(next)
+    else setEndMs(next)
+    seek(next)
+  }
+  const togglePlayback = () => {
+    const element = audio.current
+    if (!element) return
+    if (!element.paused) { element.pause(); return }
+    if (element.currentTime * 1000 < startMs || element.currentTime * 1000 >= endMs) { element.currentTime = startMs / 1000; setCurrentMs(startMs) }
+    void element.play().catch(() => setPlaying(false))
   }
   const range = Math.max(1, durationMs)
-  const tickStep = Math.max(1, Math.ceil(durationMs / 1000 / 8))
-  const ticks = Array.from({ length: Math.floor(durationMs / 1000 / tickStep) + 1 }, (_, index) => index * tickStep)
+  const ticks = Array.from({ length: 5 * zoom + 1 }, (_, index) => durationMs * index / (5 * zoom))
+  const slider = (mode: 'start' | 'end' | 'playhead') => {
+    const from = mode === 'end' ? startMs + minimum : 0
+    const to = mode === 'start' ? endMs - minimum : durationMs
+    const value = mode === 'start' ? startMs : mode === 'end' ? endMs : currentMs
+    const update = (time: number) => { if (mode === 'playhead') seek(time); else updateBoundary(mode, time) }
+    return {
+      role: 'slider' as const, tabIndex: url ? 0 : -1, 'aria-disabled': !url,
+      'aria-label': mode === 'start' ? '裁剪开始边界' : mode === 'end' ? '裁剪结束边界' : '当前播放位置',
+      'aria-valuemin': from, 'aria-valuemax': to, 'aria-valuenow': Math.round(value), 'aria-valuetext': `${(value / 1000).toFixed(2)} 秒`,
+      onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+        event.stopPropagation()
+        if (!url || event.button !== 0) return
+        event.preventDefault()
+        event.currentTarget.focus({ preventScroll: true })
+        event.currentTarget.setPointerCapture(event.pointerId)
+        const width = event.currentTarget.closest('.audio-trim-timeline')?.getBoundingClientRect().width ?? 0
+        drag.current = { pointerId: event.pointerId, x: event.clientX, value, width }
+        seek(value)
+      },
+      onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+        const origin = drag.current
+        if (origin?.pointerId === event.pointerId && origin.width) update(origin.value + Math.round((event.clientX - origin.x) / origin.width * durationMs / 10) * 10)
+      },
+      onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) },
+      onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => { drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) },
+      onLostPointerCapture: () => { drag.current = null },
+      onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (!url) return
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); update(clamp(value + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 10 : 100), from, to)) }
+        else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); update(event.key === 'Home' ? from : to) }
+      },
+    }
+  }
+  const selectionWidth = Math.max(0, endMs - startMs)
   return <div className="audio-trim-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget) onClose() }}>
-    <section className="audio-trim-dialog" role="dialog" aria-modal="true" aria-labelledby="audio-trim-title" onPointerDown={event => event.stopPropagation()}>
-      <header><h2 id="audio-trim-title">剪辑</h2><button type="button" aria-label="关闭音频剪辑" onClick={onClose}>×</button></header>
-      <div className="audio-trim-preview"><span aria-hidden="true">♪</span></div>
-      <div className="audio-trim-controls">
-        <button type="button" className="audio-trim-play" aria-label="播放或暂停" disabled={!url} onClick={() => {
-          const element = audio.current
-          if (!element) return
-          if (element.paused) { if (element.currentTime * 1000 < startMs || element.currentTime * 1000 >= endMs) seek(startMs); void element.play().catch(() => setPlaying(false)) } else element.pause()
-        }}>{playing ? '❚❚' : '▶'}</button>
-        <span className="audio-trim-time">{formatAudioTime(currentMs, true)} / {formatAudioTime(durationMs, true)}</span>
-        <span className="audio-trim-selection-summary">[{formatAudioTime(startMs)} — {formatAudioTime(endMs)}] ({((endMs - startMs) / 1000).toFixed(1)}s)</span>
-        <div className="audio-trim-zoom"><button type="button" aria-label="缩小波形" disabled={zoom === 1} onClick={() => setZoom(value => Math.max(1, value - 1))}>−</button><button type="button" aria-label="放大波形" disabled={zoom === 4} onClick={() => setZoom(value => Math.min(4, value + 1))}>＋</button></div>
-      </div>
+    <section ref={dialog} tabIndex={-1} className="audio-trim-dialog" role="dialog" aria-modal="true" aria-labelledby="audio-trim-title" aria-describedby="audio-trim-hint" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
+      event.stopPropagation()
+      if (event.key === 'Escape') { event.preventDefault(); onClose() }
+      else if (event.key === ' ' && !(event.target as HTMLElement).closest('input,button')) { event.preventDefault(); togglePlayback() }
+    }}>
+      <header><div><h2 id="audio-trim-title">剪辑音频</h2><p id="audio-trim-hint">{node.title?.trim() ? `${node.title.trim()} · ` : ''}拖动两端手柄保留片段</p></div><button type="button" aria-label="关闭音频剪辑" onClick={onClose}>×</button></header>
       <div className="audio-trim-scroll">
         <div className="audio-trim-timeline" style={{ width: `${zoom * 100}%` }} onPointerDown={event => {
-          if ((event.target as HTMLElement).closest('input')) return
+          if (!url || event.button !== 0 || (event.target as HTMLElement).closest('.audio-trim-handle,.audio-trim-playhead')) return
           const rect = event.currentTarget.getBoundingClientRect()
-          seek((event.clientX - rect.left) / rect.width * durationMs)
+          if (rect.width) seek((event.clientX - rect.left) / rect.width * durationMs)
         }}>
-          <div className="audio-trim-ruler">{ticks.map(value => <span key={value} style={{ left: `${value * 1000 / range * 100}%` }}>{value}s</span>)}</div>
-          <div className="audio-trim-wave"><AudioWaveform peaks={peaks} progress={currentMs / range} /></div>
-          <div className="audio-trim-selection" style={{ left: `${startMs / range * 100}%`, right: `${100 - endMs / range * 100}%` }} aria-hidden="true" />
-          <div className="audio-trim-playhead" style={{ left: `${currentMs / range * 100}%` }} aria-hidden="true" />
-          <input className="is-playhead" aria-label="当前播放位置" type="range" min="0" max={durationMs} step="10" value={currentMs} onChange={event => { audio.current?.pause(); seek(Number(event.target.value)) }} />
-          <input className="is-start" aria-label="裁剪开始时间" type="range" min="0" max={durationMs} step="50" value={startMs} onChange={event => { const next = Math.min(Number(event.target.value), endMs - 100); setStartMs(next); seek(next) }} />
-          <input className="is-end" aria-label="裁剪结束时间" type="range" min="0" max={durationMs} step="50" value={endMs} onChange={event => { const next = Math.max(Number(event.target.value), startMs + 100); setEndMs(next); seek(next) }} />
+          <div className="audio-trim-ruler" aria-hidden="true">{ticks.map(value => <span key={value} style={{ left: `${value / range * 100}%` }}>{durationMs < 15000 ? `${(value / 1000).toFixed(1)}s` : formatAudioTime(value)}</span>)}</div>
+          <div className="audio-trim-wave">
+            <AudioWaveform peaks={peaks} progress={1} />
+            <div className="audio-trim-wave-selected" style={{ left: `${startMs / range * 100}%`, width: `${selectionWidth / range * 100}%` }}>
+              <div style={{ width: `${range / Math.max(1, selectionWidth) * 100}%`, left: `${-startMs / Math.max(1, selectionWidth) * 100}%` }}><AudioWaveform peaks={peaks} progress={1} /></div>
+            </div>
+          </div>
+          <div className="audio-trim-mask is-start" style={{ width: `${startMs / range * 100}%` }} aria-hidden="true" />
+          <div className="audio-trim-mask is-end" style={{ left: `${endMs / range * 100}%` }} aria-hidden="true" />
+          <div className="audio-trim-handle is-start" style={{ left: `clamp(10px, ${startMs / range * 100}%, calc(100% - 10px))` }} title="拖动设置起点；方向键微调，Shift 精调" {...slider('start')}><span aria-hidden="true">Ⅱ</span></div>
+          <div className="audio-trim-handle is-end" style={{ left: `clamp(10px, ${endMs / range * 100}%, calc(100% - 10px))` }} title="拖动设置终点；方向键微调，Shift 精调" {...slider('end')}><span aria-hidden="true">Ⅱ</span></div>
+          <div className="audio-trim-playhead" style={{ left: `${currentMs / range * 100}%` }} title="拖动播放头" {...slider('playhead')} />
         </div>
       </div>
-      <footer><button type="button" className="is-primary" disabled={!url || endMs - startMs < 100} onClick={() => onConfirm(Math.round(startMs), Math.round(endMs))}>确认剪辑</button></footer>
+      <div className="audio-trim-controls">
+        <button type="button" className="audio-trim-play" aria-label={playing ? '暂停选中片段' : '播放选中片段'} title={playing ? '暂停' : '播放'} disabled={!url} onClick={togglePlayback}><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{playing ? <><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></> : <path d="M8 4.5v15l12-7.5z" />}</svg></button>
+        <span className="audio-trim-time">{formatAudioTime(currentMs, true)} / {formatAudioTime(durationMs, true)}</span>
+        <div className="audio-trim-zoom"><button type="button" aria-label="缩小波形" disabled={zoom === 1} onClick={() => setZoom(value => Math.max(1, value - 1))}>−</button><span>{zoom}×</span><button type="button" aria-label="放大波形" disabled={zoom === 4} onClick={() => setZoom(value => Math.min(4, value + 1))}>＋</button></div>
+      </div>
+      <div className="audio-trim-fields">
+        <AudioTrimTimeInput label="开始时间" value={startMs} min={0} max={Math.max(0, endMs - minimum)} disabled={!url} onCommit={value => updateBoundary('start', value)} />
+        <AudioTrimTimeInput label="结束时间" value={endMs} min={startMs + minimum} max={durationMs} disabled={!url} onCommit={value => updateBoundary('end', value)} />
+        <div className="audio-trim-duration"><span>保留时长</span><strong>{((endMs - startMs) / 1000).toFixed(2)} 秒</strong></div>
+      </div>
+      <footer><span className="audio-trim-footer-hint">空格播放 / 暂停 · 原音频保留不变</span><button type="button" onClick={onClose}>取消</button><button type="button" className="is-primary" disabled={!url || endMs - startMs < minimum} onClick={() => onConfirm(Math.round(startMs), Math.round(endMs))}>确认剪辑</button></footer>
       {url && <audio ref={audio} src={url} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={event => {
         const actual = Math.round(event.currentTarget.duration * 1000)
         if (Number.isFinite(actual) && actual > 0) { setDurationMs(actual); setEndMs(current => Math.min(current, actual)) }

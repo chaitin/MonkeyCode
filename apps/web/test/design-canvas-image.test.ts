@@ -28,11 +28,22 @@ test('image prompt composer opens generation settings and submits selected optio
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
-  await React.act(async () => root.render(React.createElement(ImagePromptComposer, { node, models: settings.config.models.all, onAspectRatioChange: (value: string) => ratios.push(value), onSubmit: async (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }) })))
+  let canvasWheels = 0
+  await React.act(async () => root.render(React.createElement('div', { onWheel: (event: React.WheelEvent) => { canvasWheels++; event.preventDefault() } },
+    React.createElement(ImagePromptComposer, { node, models: settings.config.models.all, onAspectRatioChange: (value: string) => ratios.push(value), onSubmit: async (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }) }),
+  )))
 
   const form = container.querySelector('.design-image-composer') as HTMLFormElement
   const textarea = container.querySelector('[aria-label="图片生成描述"]') as HTMLTextAreaElement
   assert.ok(form)
+  for (const target of [textarea, form.querySelector('.design-image-composer-controls')!]) {
+    for (const modifiers of [{}, { ctrlKey: true }, { metaKey: true }]) {
+      const wheel = new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: 20, deltaY: 100, ...modifiers })
+      await React.act(async () => { target.dispatchEvent(wheel) })
+      assert.equal(canvasWheels, 0, '输入面板内的滚轮不能触发画布平移或缩放')
+      assert.equal(wheel.defaultPrevented, false, '保留输入框及面板的原生滚动')
+    }
+  }
   assert.equal(textarea.maxLength, 20000)
   assert.equal(container.querySelector('[role="dialog"]'), null)
   assert.match(container.querySelector('.design-image-settings-trigger')?.textContent ?? '', /1:1.*1k/)
@@ -52,4 +63,68 @@ test('image prompt composer opens generation settings and submits selected optio
   await React.act(async () => { setter?.call(textarea, '给花朵添加手绘花边'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions, [{ prompt: '给花朵添加手绘花边', parameters: { aspectRatio: '16:9', quality: '2K' } }])
+})
+
+test('image prompt composer follows container dimensions instead of the model default', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
+    '@hugeicons/core-free-icons': { Maximize01Icon: {}, Minimize01Icon: {} },
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: any) => React.createElement('button', props, children) },
+  })
+  const { ImagePromptComposer } = loader.load(loader.source('features/design-canvas/ImageTools.tsx'))
+  const model = {
+    id: 'image-model', display_name: 'Image model', kind: 'image', ready: true,
+    image_config: { qualities: ['1K', '2K'], aspect_ratios: ['1:1', '4:3', '3:4', '16:9', '9:16'], default_quality: '1K', default_aspect_ratio: '1:1', allowed_aspect_ratios: { '2K': ['1:1', '16:9'] } },
+  }
+  let node = { id: 'portrait', type: 'image', source: 'poster.png', x: 0, y: 0, width: 768, height: 1024, zIndex: 0 }
+  const changes: string[] = []
+  const submissions: any[] = []
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const render = async (models: any[] = [model]) => React.act(async () => root.render(React.createElement(ImagePromptComposer, {
+    node, models, onAspectRatioChange: (value: string) => changes.push(value),
+    onSubmit: (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }),
+  })))
+  const summary = () => container.querySelector('.design-image-settings-trigger')?.textContent ?? ''
+  const chooseRatio = async (value: string) => React.act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.design-image-ratio-grid button')].find(button => button.textContent === value)!).click())
+
+  await render([])
+  await render()
+  assert.match(summary(), /3:4/)
+  assert.doesNotMatch(summary(), /≈/)
+  assert.deepEqual(changes, [], 'reading a portrait container must not resize it to the default')
+  await React.act(async () => (container.querySelector('.design-image-settings-trigger') as HTMLButtonElement).click())
+  assert.equal(container.querySelector('.design-image-ratio-grid button[aria-pressed="true"]')?.textContent, '3:4')
+  const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+  await React.act(async () => { setter?.call(textarea, '保持竖版构图'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
+  assert.deepEqual(submissions, [{ prompt: '保持竖版构图', parameters: { aspectRatio: '3:4', quality: '1K' } }])
+
+  await chooseRatio('1:1')
+  assert.deepEqual(changes, ['1:1'])
+  node = { ...node, width: 900, height: 900 }
+  await render()
+  assert.match(summary(), /1:1/)
+  node = { ...node, width: 1600, height: 900 }
+  await render()
+  assert.match(summary(), /16:9/, 'external resize must replace the previous local selection')
+  node = { ...node, width: 751, height: 1000 }
+  await render()
+  assert.match(summary(), /3:4/)
+  assert.doesNotMatch(summary(), /≈/, 'pixel rounding must not mark a standard ratio as custom')
+  node = { ...node, width: 700, height: 1000 }
+  await render()
+  assert.match(summary(), /≈.*3:4/, 'nonstandard dimensions must not claim an exact preset')
+  assert.match(container.querySelector('.design-image-settings-trigger')?.getAttribute('title') ?? '', /700.*1000/)
+
+  await React.act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.design-image-quality-options button')].find(button => button.textContent === '2k')!).click())
+  assert.equal(changes.at(-1), '1:1', 'quality changes must still choose a supported ratio')
+  node = { ...node, id: 'landscape', width: 1600, height: 900 }
+  await render()
+  assert.match(summary(), /16:9/, 'switching nodes must not reuse another container’s ratio')
 })

@@ -19,7 +19,7 @@
 - `ConversationOutline.tsx`：测量消息位置并展示对话导航轨，跨历史区间的定位交给消息流。
 - `DesignNextStep.tsx`：展示设计后续动作，将选择交回页面。
 - `DesignResourcePicker.tsx`：检索设计资源并展示风格建议；窄栏使用带完整提示的图标入口，选择结果交回调用方。
-- `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例。
+- `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例；视频任务入口可选，切换到视频分类并遵循整体禁用状态。
 - `DisconnectedBanner.tsx`：展示断线原因、重连倒计时与手动重试入口。
 - `ErrorNotice.tsx`：展示转录中的错误记录。
 - `FileMentionMenu.tsx`：展示工作区文件候选、加载状态与重试入口。
@@ -38,7 +38,7 @@
 - `TranscriptView.tsx`：组合消息行、历史分页与贴底滚动，按消息隔离流式更新。
 - `attention.ts`：保存会话待响应状态与提醒队列。
 - `composer.css`：输入框、附件和能力菜单样式；普通与设计任务共用靠左的操作栏和靠右的发送按钮，导入 composer-layout。
-- `composer-layout.css`：编辑区、顶部内容行、画布外观和缩略图布局；顶部内容正常占位，展开面板与遮罩共用内容区边界。
+- `composer-layout.css`：编辑区、顶部内容行、画布外观和缩略图布局；顶部内容正常占位，新建设计任务保留项目选择底栏，已有设计会话隐藏底栏；展开面板与遮罩共用内容区边界。
 - `connection.ts`：维护连接纪元与指数重连排期，使过期响应失效。
 - `conversation-outline.css`：对话导航轨与轮次列表的布局样式。
 - `design-next-step.css`：设计后续动作菜单的布局样式。
@@ -66,7 +66,7 @@
 - `style-card.ts`：根据设计状态与问题判断风格选择卡片是否显示。
 - `subagent.css`：子任务列表、执行步骤与子会话弹窗的展示样式。
 - `thinking.ts`：将模型能力转换为可选思考档位，并恢复或归一化模型偏好。
-- `transcript.ts`：合并会话通知、消息与历史页，保持顺序和对象身份。
+- `transcript.ts`：合并会话通知、消息与历史页，保持顺序和对象身份；消息分片兼容路径保留协议全部六种画布节点引用，包含文本白板和媒体工程，忽略未知类型。
 - `types.ts`：定义会话摘要、转录视图、历史区间与待响应请求类型。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

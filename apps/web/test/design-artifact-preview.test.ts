@@ -46,7 +46,7 @@ test('only a visible deck enables page turns, using its published slide address'
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { pageTurnUrl?: string }) => { seen.push(props); return null } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ navigation: published, content: '<html></html>' }) },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ published: { navigation: published, content: '<html></html>' }, error: null }) },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
@@ -66,15 +66,16 @@ test('only a visible deck enables page turns, using its published slide address'
   }
 })
 
-test('browser preview displays image canvas artifacts', async t => {
+test('browser preview displays full-resolution images through protected file links', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const seen: Array<{ content?: React.ReactNode; contentTitle?: string }> = []
+  const requests: Array<{ method: string; path: string }> = []
   const loader = createSourceLoader({
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; contentTitle?: string }) => { seen.push(props); return React.createElement('div', null, props.content) } },
-    '@/services/acp': { connect: async () => ({ request: async () => ({ path: 'poster.png', kind: 'image', imageUrl: 'data:image/png;base64,preview' }) }) },
+    '@/services/acp': { connect: async () => ({ request: async (method: string, args: { path: string }) => { requests.push({ method, path: args.path }); return { url: 'http://127.0.0.1/files/original.png' } } }) },
     '@/services/host': { host: { htmlPreview: {} } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => undefined },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ published: null, error: null }) },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
@@ -83,11 +84,14 @@ test('browser preview displays image canvas artifacts', async t => {
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignBrowserSurface, {
-    scope, designPath: '.monkeyai/design/1', nodes: [{ id: 'poster', type: 'image', title: '合成海报', source: 'outputs/poster.png' }], focusedNodeId: 'poster', deck: false, active: true, navigation: null,
+    scope, designPath: '.monkeyai/design/1', nodes: [{ id: 'poster', type: 'image', title: '合成海报', source: 'assets/images/poster.png', preview: 'previews/poster.png' }], focusedNodeId: 'poster', deck: false, active: true, navigation: null,
   })))
   await React.act(async () => {})
   assert.equal(seen.at(-1)?.contentTitle, '合成海报')
-  assert.equal(container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,preview')
+  assert.equal(container.querySelector('img')?.getAttribute('src'), 'http://127.0.0.1/files/original.png')
+  assert.deepEqual(requests, [{ method: '_monkeyai/workspace/link', path: '.monkeyai/design/1/assets/images/poster.png' }])
+  await React.act(async () => { container.querySelector('img')!.dispatchEvent(new window.Event('error')) })
+  assert.match(container.textContent ?? '', /图片不可用/)
 })
 
 test('multiple previewable containers without a target show the default browser page', async t => {
@@ -99,7 +103,7 @@ test('multiple previewable containers without a target show the default browser 
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { navigation: unknown; content?: React.ReactNode; sidebar?: React.ReactNode }) => { browserProps.push(props); return null } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: (_scope: unknown, preview: { focusedNodeId?: string }) => { previewTargets.push(preview.focusedNodeId); return null } },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: (_scope: unknown, preview: { focusedNodeId?: string }) => { previewTargets.push(preview.focusedNodeId); return { published: null, error: null } } },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
@@ -122,7 +126,7 @@ test('multiple previewable containers without a target show the default browser 
   assert.equal(browserProps.at(-1)?.sidebar, undefined)
 })
 
-test('web prototype and PPTX remain selectable while video is disabled', async t => {
+test('web prototype and PPTX tasks are selectable while video tasks are disabled', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const choices: Array<{ primary: string; category?: string }> = []
@@ -155,9 +159,16 @@ test('web prototype and PPTX remain selectable while video is disabled', async t
   await React.act(async () => pptx.click())
   assert.equal(choices.some(choice => choice.primary === 'pptx'), true)
   const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
-  assert.equal(video.disabled, true, 'video task should be visibly unavailable')
+  assert.equal(video.disabled, true, '视频任务入口应置灰')
+  const choicesBeforeVideoClick = [...choices]
   await React.act(async () => video.click())
-  assert.equal(choices.some(choice => choice.primary === 'video'), false, 'disabled video task must not be selectable')
+  assert.deepEqual(choices, choicesBeforeVideoClick, '置灰的视频任务不应切换分类')
+  await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { disabled: true, onPrimaryChange: (primary: string, category?: string) => choices.push({ primary, category }) })))
+  const disabledVideo = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.videoGeneration')!
+  assert.equal(disabledVideo.disabled, true, '视频任务应遵循整体禁用状态')
+  const choicesBeforeDisabledClick = [...choices]
+  await React.act(async () => disabledVideo.click())
+  assert.deepEqual(choices, choicesBeforeDisabledClick)
   for (const designType of ['prototype', 'slide_deck', 'image', 'video']) {
     await React.act(async () => root.render(React.createElement(DesignExamples, {
       value: { designType, templateRef: null }, catalog: { templates: [] }, loading: false, onChange: () => {}, onUse: () => {},
@@ -306,7 +317,7 @@ test('image slide browser preview publishes relative assets without inlining the
   })
   const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
   function Preview() {
-    const navigation = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: true }, true)
+    const { published: navigation } = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: true }, true)
     embedded = navigation?.content ?? ''
     return React.createElement('span', null, navigation?.navigation.url)
   }
@@ -323,6 +334,142 @@ test('image slide browser preview publishes relative assets without inlining the
   assert.match(embedded, /data:image\/png/)
   assert.doesNotMatch(embedded, /data-monkeyai-fit/)
   assert.match(container.textContent ?? '', /127\.0\.0\.1/)
+})
+
+test('slide preview and sidebar load oversized artifact images through protected links', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const links: string[] = []
+  const published: string[] = []
+  const protectedUrl = 'http://127.0.0.1:3210/files/session.signature/assets/large.png'
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; sidebar?: React.ReactNode }) => React.createElement('div', null, props.sidebar, props.content) },
+    '@/services/host': { host: { htmlPreview: {} } },
+    '@/services/acp': { connect: async () => ({ request: async (method: string, params: { path: string; content?: string }) => {
+      if (method === '_monkeyai/workspace/link') { links.push(params.path); return { url: protectedUrl } }
+      if (method === '_monkeyai/workspace/publish') { published.push(params.content!); return { url: 'http://127.0.0.1:3210/files/session.signature/index.html' } }
+      return params.path.endsWith('.png') ? { kind: 'unavailable', reason: 'too_large' } : { kind: 'html', content: '<main><img src="assets/large.png"></main>' }
+    } }) },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, { scope, designPath: '.monkeyai/design/1', nodes, deck: true, active: true, navigation: null })))
+  assert.equal(container.querySelector('[role="alert"]'), null)
+  const frames = container.querySelectorAll('iframe')
+  assert.equal(frames.length, 2)
+  for (const frame of frames) assert.ok(frame.getAttribute('srcdoc')?.includes(protectedUrl))
+  assert.ok(frames[0]!.getAttribute('srcdoc')?.includes('http://127.0.0.1:*/files/'), 'thumbnail CSP permits only the protected file endpoint')
+  assert.equal(links.length, 2)
+  assert.ok(links.every(path => path === '.monkeyai/design/1/artifacts/page/assets/large.png'))
+  assert.match(published[0]!, /src="assets\/large\.png"/)
+  assert.doesNotMatch(published[0]!, /data:image/)
+})
+
+test('prototype publication keeps local assets external when inlining would exceed the page limit', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const requested: string[] = [], published: string[] = []
+  const html = '<html><head></head><body><img src="assets/hero.jpg"><div style="background-image:url(assets/hero.jpg)"></div><img src="assets/product.jpg"><a href="../detail/index.html">详情</a></body></html>'
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (method: string, { path, content }: { path: string; content?: string }) => {
+      if (method === '_monkeyai/workspace/publish') {
+        published.push(content!)
+        if (Buffer.byteLength(content!) > 2 * 1024 * 1024) throw new Error('invalid_html_preview')
+        return { url: 'http://127.0.0.1:1234/files/grant/preview' }
+      }
+      requested.push(path)
+      return path.endsWith('.jpg') ? { kind: 'image', imageUrl: `data:image/jpeg;base64,${'A'.repeat(1500 * 1024)}` } : { kind: 'html', content: html }
+    } }) },
+  })
+  const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
+  function Preview() {
+    const { published: result } = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: false }, true)
+    return React.createElement('span', null, result?.navigation.url)
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Preview)))
+  assert.match(container.textContent ?? '', /files\/grant\/preview/)
+  assert.deepEqual(requested, ['.monkeyai/design/1/artifacts/page/index.html'])
+  assert.equal(published.length, 1)
+  assert.match(published[0]!, /src="assets\/hero\.jpg"/)
+  assert.match(published[0]!, /url\(assets\/hero\.jpg\)/)
+  assert.match(published[0]!, /href="\.\.\/detail\/index\.html"/)
+  assert.match(published[0]!, /data-monkeyai-responsive-guard/)
+  assert.doesNotMatch(published[0]!, /data:image/)
+})
+
+test('preview failures are visible and explicit retry republishes the page', async t => {
+  for (const stage of ['read', 'publish']) await t.test(stage, async t => {
+    const dom = createMarkdownDom()
+    const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+    let fail = true, attempts = 0
+    const loader = createSourceLoader({
+      '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; navigation: { url: string } | null; onReloadContent(): void }) => React.createElement('div', null,
+        props.content ?? React.createElement('span', { 'data-preview-url': true }, props.navigation?.url),
+        React.createElement('button', { 'data-reload': true, onClick: props.onReloadContent }, 'reload'),
+      ) },
+      '@/services/acp': { connect: async () => ({ request: async (method: string, params: { sessionId: string }) => {
+        if (method === `_monkeyai/workspace/${stage}`) {
+          attempts++
+          if (fail) throw { message: 'Invalid params', data: { reason: 'preview_test_failure' } }
+        }
+        return method.endsWith('/publish') ? { url: `http://127.0.0.1:1234/files/${params.sessionId}` } : { kind: 'html', content: '<main>preview</main>' }
+      } }) },
+      '@/services/host': { host: { htmlPreview: {} } },
+      './SlidePageThumb': { SlidePageThumb: () => null },
+    })
+    const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    const props = { scope, designPath: '.monkeyai/design/1', nodes, deck: false, active: true, navigation: null }
+    t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+    await React.act(async () => root.render(React.createElement(DesignBrowserSurface, props)))
+    assert.match(container.querySelector('[role="alert"]')?.textContent ?? '', /无法预览此页面.*preview_test_failure/)
+    assert.equal(attempts, 1, 'a failed publication does not retry automatically')
+    fail = false
+    await React.act(async () => (container.querySelector('[role="alert"] button') as HTMLButtonElement).click())
+    assert.equal(container.querySelector('[role="alert"]'), null)
+    assert.equal(container.querySelector('[data-preview-url]')?.textContent, 'http://127.0.0.1:1234/files/session')
+    assert.equal(attempts, 2)
+    fail = true
+    await React.act(async () => (container.querySelector('[data-reload]') as HTMLButtonElement).click())
+    assert.match(container.querySelector('[role="alert"]')?.textContent ?? '', /preview_test_failure/)
+    assert.equal(container.querySelector('[data-preview-url]'), null, 'an old success must not hide a failed refresh')
+    await React.act(async () => root.render(React.createElement(DesignBrowserSurface, { ...props, scope: { ...scope, sessionId: 'other' }, nodes: [] })))
+    assert.equal(container.querySelector('[role="alert"]'), null, 'errors never carry into another conversation')
+  })
+})
+
+test('a late preview failure cannot replace another conversation preview', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  let rejectOld: (reason: Error) => void = () => assert.fail('old request was not started')
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (method: string, params: { sessionId: string }) => {
+      if (params.sessionId === 'old') return new Promise((_resolve, reject) => { rejectOld = reject })
+      return method.endsWith('/publish') ? { url: 'http://127.0.0.1:1234/files/current' } : { kind: 'html', content: '<main>current</main>' }
+    } }) },
+  })
+  const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
+  function Preview({ sessionId }: { sessionId: string }) {
+    const { published, error } = useCanvasBrowserNavigation({ ...scope, sessionId }, { designPath: '.monkeyai/design/1', nodes, deck: false }, true)
+    return React.createElement('span', null, error ?? published?.navigation.url)
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Preview, { sessionId: 'old' })))
+  await React.act(async () => root.render(React.createElement(Preview, { sessionId: 'current' })))
+  await React.act(async () => rejectOld(new Error('stale_failure')))
+  assert.equal(container.textContent, 'http://127.0.0.1:1234/files/current')
 })
 
 test('published browser previews add a responsive guard and never carry across conversations', async t => {
@@ -342,7 +489,7 @@ test('published browser previews add a responsive guard and never carry across c
   })
   const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
   function Preview({ sessionId, hasPage }: { sessionId: string; hasPage: boolean }) {
-    const navigation = useCanvasBrowserNavigation({ accountId: 'account', sessionId }, { designPath: '.monkeyai/design/1', nodes: hasPage ? nodes : [], focusedNodeId: 'page', deck: false }, true)
+    const { published: navigation } = useCanvasBrowserNavigation({ accountId: 'account', sessionId }, { designPath: '.monkeyai/design/1', nodes: hasPage ? nodes : [], focusedNodeId: 'page', deck: false }, true)
     return React.createElement('span', null, navigation?.navigation.url)
   }
   const container = document.createElement('div')
@@ -377,7 +524,7 @@ test('prototype page selection uses fresh browser navigation and preserves autho
   })
   const { useCanvasBrowserNavigation } = loader.load(loader.source('pages/CanvasBrowserPreview.tsx'))
   function Preview({ focusedNodeId }: { focusedNodeId: string }) {
-    const result = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes: pages, focusedNodeId, deck: false }, true)
+    const { published: result } = useCanvasBrowserNavigation(scope, { designPath: '.monkeyai/design/1', nodes: pages, focusedNodeId, deck: false }, true)
     return React.createElement('span', null, result ? `${result.navigation.id}:${result.navigation.url}` : '')
   }
   const container = document.createElement('div')
@@ -459,7 +606,7 @@ test('slide list appears only when a deck has pages', async t => {
     } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => null },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ published: null, error: null }) },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
@@ -492,11 +639,11 @@ test('slide preview keeps the previous frame until the next frame has loaded', a
     '@/features/workspace/BrowserPane': { BrowserPane: ({ sidebar, content }: { sidebar?: React.ReactNode; content?: React.ReactNode }) => React.createElement('div', null, sidebar, content) },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: (_scope: unknown, preview: { focusedNodeId?: string }) => preview.focusedNodeId === readyId ? {
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: (_scope: unknown, preview: { focusedNodeId?: string }) => ({ published: preview.focusedNodeId === readyId ? {
       key: readyId,
       content: `<main>${readyId}</main>`,
       navigation: { id: readyId === 'cover' ? 1 : 2, url: `http://localhost/${readyId}` },
-    } : null },
+    } : null, error: null }) },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
@@ -525,6 +672,57 @@ test('slide preview keeps the previous frame until the next frame has loaded', a
   assert.match(container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /agenda/)
 })
 
+test('same-slide edits and manual refresh show the newly published version, not an old frame with a new label', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  let html = '<main>original</main>'
+  let release: (() => void) | undefined
+  let gate: Promise<void> | undefined
+  let publicationCount = 0
+  const loader = createSourceLoader({
+    '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; onReloadContent(): void }) => React.createElement('div', null, props.content, React.createElement('button', { 'data-reload': true, onClick: props.onReloadContent }, 'reload')) },
+    '@/services/host': { host: { htmlPreview: {} } },
+    './SlidePageThumb': { SlidePageThumb: () => null },
+    '@/services/acp': { connect: async () => ({ request: async (method: string) => {
+      if (method === '_monkeyai/workspace/publish') {
+        await gate
+        publicationCount++
+        return { url: `http://127.0.0.1:3210/files/grant/slide?v=${publicationCount}` }
+      }
+      return { kind: 'html', content: html }
+    } }) },
+  })
+  const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const props = { scope, designPath: '.monkeyai/design/1', nodes, deck: true, active: true, navigation: null }
+  const currentContent = () => container.querySelector('iframe[title="幻灯片预览"]')?.getAttribute('srcdoc')
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignBrowserSurface, { ...props, revision: 1 })))
+  assert.match(currentContent() ?? '', /original/)
+  for (const trigger of ['revision', 'refresh']) {
+    const previous = currentContent()
+    html = `<main>updated-${trigger}</main>`
+    gate = new Promise<void>(resolve => { release = resolve })
+    await React.act(async () => {
+      if (trigger === 'revision') root.render(React.createElement(DesignBrowserSurface, { ...props, revision: 2 }))
+      else (container.querySelector('[data-reload]') as HTMLButtonElement).click()
+    })
+    assert.equal(currentContent(), previous, 'keep the last successful frame while publishing')
+    await React.act(async () => release!())
+    const pending = container.querySelector('iframe[title="正在加载幻灯片"]')
+    if (pending) {
+      assert.match(pending.getAttribute('srcdoc') ?? '', new RegExp(`updated-${trigger}`))
+      assert.equal(currentContent(), previous, 'retain the old frame until the new document loads')
+      await React.act(async () => pending.dispatchEvent(new window.Event('load')))
+    }
+    assert.match(currentContent() ?? '', new RegExp(`updated-${trigger}`))
+    assert.equal(container.querySelectorAll('iframe').length, 1)
+  }
+  assert.equal(publicationCount, 3)
+})
+
 test('slide preview keeps turning after the first arrow', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
@@ -537,7 +735,7 @@ test('slide preview keeps turning after the first arrow', async t => {
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { sidebar?: React.ReactNode; content?: React.ReactNode }) => React.createElement('div', null, props.sidebar, props.content) },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
-    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ content: '<html><body>slide</body></html>', navigation: { id: 1, url: 'http://localhost/slide' } }) },
+    './CanvasBrowserPreview': { useCanvasBrowserNavigation: () => ({ published: { content: '<html><body>slide</body></html>', navigation: { id: 1, url: 'http://localhost/slide' } }, error: null }) },
     './SlidePageThumb': { SlidePageThumb: () => null },
   })
   const { DesignBrowserSurface } = loader.load(loader.source('pages/DesignBrowserSurface.tsx'))
