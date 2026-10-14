@@ -18,6 +18,13 @@ export function beginSkillCommand(text: string): { text: string; caret: number }
   return { text: text ? '/ ' + text : '/', caret: 1 }
 }
 
+/** 输入开头的命令 token，不看光标位置：下载完技能再补全时，光标可能已经离开 */
+export function leadingSkillQuery(text: string): SlashQuery | null {
+  const match = /^(\s*)\/([^\s]*)/u.exec(text)
+  if (!match || /[/\\]/u.test(match[2])) return null
+  return { start: match[1].length, end: match[0].length, query: match[2] }
+}
+
 export function completeSkillCommand(text: string, query: SlashQuery, name: string): { text: string; caret: number } {
   if (!validSkillCommand(name)) throw new Error('Invalid skill command')
   const head = text.slice(0, query.start) + '/' + name
@@ -42,6 +49,7 @@ export function builtinCommand(text: string, commands: SkillCommand[]): string |
 export function matchSkillCommands(commands: SkillCommand[], query: string): SkillCommand[] {
   const needle = query.toLocaleLowerCase()
   const rank = (s: SkillCommand) => s.name.toLocaleLowerCase() === needle ? 0 : s.name.toLocaleLowerCase().startsWith(needle) ? 1 : 2
-  return commands.filter(s => validSkillCommand(s.name) && (s.name + ' ' + s.description).toLocaleLowerCase().includes(needle))
+  // 启用、下载都在选中后完成，不影响排序；未下载的 name 是目录显示名，可能带空格，不按命令名校验
+  return commands.filter(s => (s.resolveId || validSkillCommand(s.name)) && (s.name + ' ' + s.description).toLocaleLowerCase().includes(needle))
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 }

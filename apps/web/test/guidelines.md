@@ -39,6 +39,7 @@
 - `conversation-outline.test.ts`：回归场景包括：outline entries put the whole-session list first, append unknown local user messages and keep their identity。
 - `create-project-dialog.test.ts`：回归场景包括：a project folder can be typed without a native picker and only the suggested name follows the path。
 - `crop-geometry.test.ts`：回归场景包括：crop presets preserve their visual ratio on portrait images。
+- `prepare-skill-command.test.ts`：验证 `/` 选中未启用、未下载技能时的启用目标、按需下载、命令名读取与失败提示。
 - `pen-geometry.test.ts`：回归场景包括：钢笔锚点、控制柄与贝塞尔闭合路径。
 - `design-artifact-preview.test.ts`：回归场景包括：HTML preview defaults to page keyboard input and enables slide keys only explicitly；网页原型发布保留相对图片/CSS 资源与跨页链接，不因图片内联超过 2 MiB 发布上限而停留空白页，幻灯片 srcDoc 与侧栏对超限图片使用受保护文件链接；同页修改和手动刷新在异步发布完成后显示实际新版本；读取/发布失败显示原因、仅显式重试、刷新失败不冒充旧成功、跨会话和迟到错误隔离；网页原型、PPTX 与视频任务入口可选，视频入口正确切换分类并遵循整体禁用状态。
 - `design-canvas-groups.test.ts`：百镜分组、平级范围过滤与成员引用、撤销/重做、整组移动/复制/删除；真实画布右键分组、卡片进入、组内编辑与新建、框选隔离、父镜头恢复、右键菜单与点卡片标题两种重命名（回车/失焦保存、Escape 放弃、忙碌时标题不可点）、删除确认、取消分组，以及另一端取消分组时安全返回；已有组接收单选/多选拖入与右键移入、缩放平移下落点高亮、保留相对排布/追加位置、数量更新而不自动进入、一次撤销/重做、目标组途中变忙保护、Escape/pointercancel 不入组，以及来源/目标组忙碌时阻止提交和撤销；组内拖到面包屑高亮并提示「松手移出分组」后移出、右键「移出分组」、落到卡片右侧并保留相对排布、连续移出顺延而不叠在一起、移出后清空选中、一次撤销还原归属与位置，以及来源组忙碌时不高亮也不提交、全部移出后保留空分组卡片。

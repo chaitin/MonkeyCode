@@ -511,7 +511,7 @@ export default {
     sessionScope: 'Applies to future calls in this conversation. Operations already in progress will finish.',
     skills: {
       removedNamed: 'Removed unavailable skills from this conversation: {{names}}', removedCount: 'Removed {{count}} unavailable skills from this conversation', removedHint: 'These skills were deleted or are no longer shared with you. The conversation continues without them.',
-      use: 'Use a skill…', pickHint: '↑↓ Select · Enter Insert', noCommands: 'No matching available skills. Enable skills under More actions → Skills.',
+      use: 'Use a skill…', pickHint: '↑↓ Select · Enter Insert', noCommands: 'No matching skills. Add skills in the skill library.', preparing: 'Preparing…', notInvokable: '{{name}} can’t be used as a / command',
       label: 'Skills', title: 'Choose skills for this task', hint: 'The assistant can use selected skills when the task calls for them.', search: 'Search skills or what they do',
       selected: 'Selected skills', additional: 'Add more skills', empty: 'No skills yet. Add some in the skill library.', manage: 'Manage skills',
     },

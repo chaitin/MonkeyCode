@@ -489,7 +489,7 @@ export default {
     sessionScope: '仅影响当前对话的后续调用；已经开始的操作会继续完成。',
     skills: {
       removedNamed: '已从本对话移除不再可用的技能：{{names}}', removedCount: '已从本对话移除 {{count}} 个不再可用的技能', removedHint: '这些技能已被删除或不再对你可见，对话会在没有它们的情况下继续。',
-      use: '使用技能…', pickHint: '↑↓ 选择 · Enter 插入', noCommands: '没有匹配的可用技能，可在“更多操作 → 技能”中启用。',
+      use: '使用技能…', pickHint: '↑↓ 选择 · Enter 插入', noCommands: '没有匹配的技能，可前往技能库添加。', preparing: '准备中…', notInvokable: '「{{name}}」不能用 / 直接调用',
       label: '技能', title: '选择这次任务需要的技能', hint: '选择后，助手会根据任务需要使用这些技能。', search: '搜索技能名称或用途',
       selected: '已选技能', additional: '添加其他技能', empty: '还没有可选技能，可前往技能库添加。', manage: '管理技能',
     },

@@ -2085,7 +2085,7 @@ test('unavailable skill instructions can be refreshed, and dismissed reads never
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
 
-test('draft skill commands use package names and omit disabled, internal, and ambiguous skills', () => {
+test('draft skill commands use package names, offer skills not enabled yet, and omit internal and ambiguous skills', () => {
   const { draftSkillCommands } = load(resolve(source, 'widgets/capabilities/capability-choices.ts'))
   const catalog = { ...config(), resourceSkills: [
     { id: 'skill/notes', name: 'Friendly notes title', commandName: 'notes', description: 'Write notes', invokable: true },
@@ -2093,10 +2093,10 @@ test('draft skill commands use package names and omit disabled, internal, and am
     { id: 'skill/duplicate-a', name: 'Duplicate A', commandName: 'duplicate', description: '', invokable: true },
     { id: 'skill/duplicate-b', name: 'Duplicate B', commandName: 'duplicate', description: '', invokable: true },
   ] }
-  assert.deepEqual(draftSkillCommands(catalog, '', []), [], 'catalog presence is not an enabled choice')
+  assert.deepEqual(draftSkillCommands(catalog, '', []), [{ name: 'notes', description: 'Write notes', enableId: 'skill/notes' }], 'catalog presence is offered for enabling, not treated as enabled')
   catalog.resourcePreferences.enabled = Object.fromEntries(catalog.resourceSkills.map((s: { id: string }) => [s.id, true]))
   assert.deepEqual(draftSkillCommands(catalog, '', []), [{ name: 'notes', description: 'Write notes' }])
-  assert.deepEqual(draftSkillCommands(catalog, '', [{ kind: 'resource', id: 'skill/notes', enabled: false }]), [])
+  assert.deepEqual(draftSkillCommands(catalog, '', [{ kind: 'resource', id: 'skill/notes', enabled: false }]), [{ name: 'notes', description: 'Write notes', enableId: 'skill/notes' }])
 })
 
 test('skills menu offers a use path without static draft saving text', async t => {

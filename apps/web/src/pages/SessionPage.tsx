@@ -16,6 +16,7 @@ import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
+import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
@@ -97,6 +98,7 @@ export function SessionPage() {
   const modelList = useMemo(() => allModels.filter(isChatModel), [allModels])
   const loadConfig = useSettings((s) => s.load)
   const hasConfig = useSettings((s) => s.config !== null)
+  const prepareSkillCommand = usePrepareSkillCommand({ sessionId: id })
   const workspace = useContextPanel()
   useEffect(() => subscribeGeneratedMedia((sessionId, path) => {
     if (sessionId === id && !view?.design) workspace.openWorkspaceFile(path, { mode: 'preview' })
@@ -365,6 +367,7 @@ export function SessionPage() {
                 if (result?.skipped) toast.info(t('session.compaction.skipped'))
               }}
               skillCommands={skillCommands}
+              onPrepareSkill={prepareSkillCommand}
               skillsLoading={!hasConfig}
               capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
                 onManage={settingsDialog.show} />}

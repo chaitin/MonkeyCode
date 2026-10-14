@@ -15,6 +15,7 @@ import { useSettings } from '@/features/settings/store'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
+import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
 import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
@@ -66,6 +67,7 @@ export function HomePage() {
   const experts = config?.experts.filter(expert => !config.expertIssues[expert.id]) ?? []
   const [expert, setExpert] = useState(requestedExpert)
   const [resourceChanges, setResourceChanges] = useState<ResourcePreferenceChange[]>([])
+  const prepareSkillCommand = usePrepareSkillCommand({ onDraftChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)) })
   const [designMode, setDesignMode] = useState(false)
   const [design, setDesign] = useState<DesignTaskSelection>()
   const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
@@ -219,6 +221,7 @@ export function HomePage() {
               />
             }
             skillCommands={draftSkillCommands(config, activeExpert, resourceChanges)}
+            onPrepareSkill={prepareSkillCommand}
             skillsLoading={!config}
             capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={activeExpert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
               draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: designMode ? undefined : setExpert }} />}

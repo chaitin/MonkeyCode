@@ -7,7 +7,8 @@
 - `CapabilityPickers.tsx`：能力选择面板；列表和详情开关共用凭证检查，未授权时提供配置入口。
 - `ConversationCapabilities.tsx`：组合 composer 菜单；配置前固定原有效默认值，启用动作只写当前草稿或会话，凭证请求交给工作台弹窗。
 - `ExpertChip.tsx`：输入框工具栏的专家标识；新对话可改回通用助理，已有会话只读，设计任务不显示。
-- `capability-choices.ts`：资源选择和工具目录投影；保留失效绑定，按所选凭证隔离工具。
+- `capability-choices.ts`：资源选择和工具目录投影；保留失效绑定，按所选凭证隔离工具；`/` 命令带上未启用技能的 enableId、未下载技能的 resolveId。
+- `usePrepareSkillCommand.ts`：`/` 选中未启用或未下载技能时为当前对话启用、按需下载，并读出包里的命令名。
 - `useSessionSkillCommands.ts`：从会话资源推导斜杠命令；首次就绪时读取资源状态。
 
 菜单关闭会卸载本模块的视图。

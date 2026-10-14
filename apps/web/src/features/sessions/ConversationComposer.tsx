@@ -23,7 +23,7 @@ import { SkillCommandMenu } from './SkillCommandMenu'
 import { FileMentionMenu } from './FileMentionMenu'
 import { beginMention, completeMention, mentionQuery } from './mention-query'
 import { createMentionSearch, type MentionSearchState } from './mention-search'
-import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, matchSkillCommands, slashQuery } from './skill-commands'
+import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, leadingSkillQuery, matchSkillCommands, slashQuery } from './skill-commands'
 import { ErrorCode } from '@monkeyai/protocol'
 import './composer.css'
 
@@ -61,6 +61,11 @@ interface ComposerProps {
   expertControl?: ReactNode
   skillCommands?: SkillCommand[]
   skillsLoading?: boolean
+  /**
+   * `/` 选中了没启用（enableId）或没下载（resolveId）的技能：页面负责为本次对话启用、下载，
+   * 没下载的返回包里的命令名再补全；发送会等启用完成
+   */
+  onPrepareSkill?(command: SkillCommand): void | Promise<string | void>
   /** 工作区文件搜索；不传时 @ 只是普通字符。会话页传 sessionId 作用域，首页有文件夹时传 cwd 作用域 */
   searchFiles?(query: string, signal: AbortSignal): Promise<WorkspaceSearchResult>
   mode: string
@@ -105,6 +110,7 @@ function ComposerBody({
   expertControl,
   skillCommands = [],
   skillsLoading,
+  onPrepareSkill,
   searchFiles,
   mode,
   onModeChange,
@@ -142,6 +148,9 @@ function ComposerBody({
   const [submitting, setSubmitting] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const inFlight = useRef(false)
+  const enabling = useRef<Promise<unknown> | null>(null)
+  const [resolvingSkill, setResolvingSkill] = useState<string | null>(null)
+  const resolving = useRef(false)
   const beginningEdit = useRef(false)
   const acceptedEdit = useRef<string | undefined>(undefined)
   const acquiringEdit = useRef<Promise<QueuedMessage> | null>(null)
@@ -300,8 +309,31 @@ function ComposerBody({
   }
   const chooseSkill = (command: SkillCommand) => {
     if (!query) return
+    if (command.resolveId) { void resolveSkill(command); return }
     positionInput(completeSkillCommand(currentDraft.current.text, query, command.name))
     setDismissedSlash(queryKey)
+    if (!command.enableId || !onPrepareSkill) return
+    // 接在上一次启用后面，发送时只需等最后一个；前一个的失败已经单独提示过
+    const task = (enabling.current ?? Promise.resolve()).catch(() => {}).then(() => onPrepareSkill(command))
+    enabling.current = task
+    void task.catch(showError).finally(() => { if (enabling.current === task) enabling.current = null })
+  }
+  /** 没下载的技能不知道命令名：菜单停在原处显示下载中，拿到包里的名字再补全开头的命令；期间再选不响应 */
+  const resolveSkill = async (command: SkillCommand) => {
+    if (!onPrepareSkill || resolving.current) return
+    resolving.current = true
+    setResolvingSkill(command.resolveId!)
+    try {
+      const name = await onPrepareSkill(command)
+      const text = currentDraft.current.text
+      const token = leadingSkillQuery(text)
+      // 等待期间删掉了命令就不再补；技能已经启用，之后照样能选
+      if (name && token && mounted.current) positionInput(completeSkillCommand(text, token, name))
+    } catch (error) { showError(error) }
+    finally {
+      resolving.current = false
+      if (mounted.current) setResolvingSkill(null)
+    }
   }
   const useSkill = () => {
     setDismissedSlash(null)
@@ -520,6 +552,16 @@ function ComposerBody({
   const inputRows = newSession ? 3 : 2
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
+    // 刚从 `/` 启用的技能要先写进对话，不然 runtime 会按"未启用"拒掉这条命令；启用失败已提示，保留草稿
+    if (enabling.current) {
+      inFlight.current = true
+      setSubmitting(true)
+      const enabled = await enabling.current.then(() => true, () => false)
+      inFlight.current = false
+      if (!mounted.current) return
+      setSubmitting(false)
+      if (!enabled) return
+    }
     const sent = currentDraft.current
     // 内置命令在本地执行，不进队列：运行中保留草稿并提示，空闲时才压缩
     const builtin = sent.editing || sent.files.length ? null : builtinCommand(sent.text, skillCommands)
@@ -626,7 +668,7 @@ function ComposerBody({
       {expanded && <div className="composer-scrim" aria-hidden="true" onClick={() => setExpanded(false)} />}
       <div className="composer-frame">
         <InputGroup className="composer-surface h-auto flex-col has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
-          {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill}
+          {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill} resolving={resolvingSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
           {mentionMenuOpen && !skillMenuOpen && <FileMentionMenu id={mentionMenuId} result={mentionState?.result ?? null} loading={mentionState?.loading} error={mentionState?.error}
             activeIndex={selectedMention} onActiveChange={setActiveMention} onChoose={chooseMention} onRetry={() => mentionSearch.current?.retry()}

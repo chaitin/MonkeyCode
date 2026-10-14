@@ -285,6 +285,25 @@
   text-align: left;
   cursor: pointer;
 }
+/* 选中的技能要先下载时，在名称后显示准备中。 */
+.composer-skill-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.composer-skill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
 .composer-skill-option[aria-selected='true'] {
   background: var(--accent);
   color: var(--accent-foreground);

@@ -29,12 +29,16 @@ export interface ToolConnection extends CapabilityChoice {
 
 const sourceOf = (resource?: ResourceOwnership): ResourceOwnership => ({ scope: resource?.scope, origin: resource?.origin, user: resource?.user, ownership_type: resource?.ownership_type })
 
+/** 技能库条目；unresolved：服务端技能还没下载，目录也没给命令名，要等包里的 SKILL.md 才知道。 */
+export type CatalogSkill = ConfigView['resourceSkills'][number] & { unresolved?: true }
+
 /** Undownloaded skills remain selectable without inventing an engine path. */
-export function catalogSkills(config: ConfigView): ConfigView['resourceSkills'] {
-  const compiled = new Map(config.resourceSkills.map(s => [s.id, s]))
+export function catalogSkills(config: ConfigView): CatalogSkill[] {
+  const compiled = new Map<string, CatalogSkill>(config.resourceSkills.map(s => [s.id, s]))
   for (const skill of config.server.skills ?? []) if (!compiled.has(skill.resourceId)) compiled.set(skill.resourceId, {
     ...sourceOf(skill), id: skill.resourceId, name: skill.name, description: skill.description, version: skill.version ?? '', enabled: false,
     commandName: skill.command_name ?? undefined, invokable: skill.invokable ?? false,
+    ...(!skill.command_name && skill.invokable !== false ? { unresolved: true as const } : {}),
   })
   return [...compiled.values()]
 }
@@ -160,19 +164,33 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
 }
 
 /**
- * 能用 `/` 调用的技能。专家自带的固定技能优先；其余按启用偏好从技能库取已下载包的命令名，没有命令名的不猜。
- * 名字忽略大小写比较：与固定技能同名的可选技能不再列出，可选技能之间同名视为歧义，需要先在配置里解决。
+ * 能用 `/` 调用的技能。专家自带的固定技能优先；其余从技能库取已下载包的命令名，命令名不猜。
+ * 已启用的直接列出；没启用的带上 enableId，选中时先为本次对话启用，界面上不区分。
+ * 名字忽略大小写比较：与固定技能同名的可选技能不再列出，可选技能之间同名视为歧义，需要先在配置里解决；
+ * 没启用的技能和已列出或已启用的同名也不列，启用后会让 runtime 按歧义拒掉。
+ * 还没下载的团队技能按目录名带 resolveId 列出：选中时下载并读出真正的命令名，同名冲突交给 runtime 判断。
  */
-export function skillCommands(expert: ExpertSummary | undefined, enabled: Record<string, boolean>, library: ConfigView['resourceSkills']): SkillCommand[] {
+export function skillCommands(expert: ExpertSummary | undefined, enabled: Record<string, boolean>, library: CatalogSkill[]): SkillCommand[] {
   const key = (name: string) => name.toLowerCase()
   const fixed = (expert?.skills ?? []).filter(s => s.invokable !== false && validSkillCommand(s.name)).map(({ name, description }) => ({ name, description }))
   const fixedIds = new Set(expert?.skills.map(s => s.id))
   const fixedNames = new Set(fixed.map(s => key(s.name)))
-  const optional = library.filter(s => !fixedIds.has(s.id) && enabled[s.id] === true && !s.error && s.invokable !== false && s.commandName && validSkillCommand(s.commandName))
-    .map(s => ({ name: s.commandName!, description: s.description }))
-  const occurrences = new Map<string, number>()
-  for (const s of optional) occurrences.set(key(s.name), (occurrences.get(key(s.name)) ?? 0) + 1)
-  return [...fixed, ...optional.filter(s => !fixedNames.has(key(s.name)) && occurrences.get(key(s.name)) === 1)]
+  const usable = library.filter(s => !fixedIds.has(s.id) && !s.error && s.invokable !== false && s.commandName && validSkillCommand(s.commandName))
+  const unique = (skills: typeof usable) => {
+    const occurrences = new Map<string, number>()
+    for (const s of skills) occurrences.set(key(s.commandName!), (occurrences.get(key(s.commandName!)) ?? 0) + 1)
+    return skills.filter(s => occurrences.get(key(s.commandName!)) === 1)
+  }
+  const optional = usable.filter(s => enabled[s.id] === true)
+  const taken = new Set([...fixedNames, ...optional.map(s => key(s.commandName!))])
+  const available = unique(usable.filter(s => enabled[s.id] !== true && !taken.has(key(s.commandName!))))
+  const pending = library.filter(s => s.unresolved && !fixedIds.has(s.id) && !s.error)
+  return [
+    ...fixed,
+    ...unique(optional).filter(s => !fixedNames.has(key(s.commandName!))).map(s => ({ name: s.commandName!, description: s.description })),
+    ...available.map(s => ({ name: s.commandName!, description: s.description, enableId: s.id })),
+    ...pending.map(s => ({ name: s.name, description: s.description, resolveId: s.id, ...(enabled[s.id] === true ? {} : { enableId: s.id }) })),
+  ]
 }
 
 /** 新对话：草稿里的改动叠加在默认偏好上 */

@@ -15,7 +15,7 @@
 - `ComposerMenu.tsx`：组合输入区的更多操作菜单与能力子菜单。
 - `ComposerControls.tsx`：展示权限切换与上下文用量，压缩上下文等动作由输入框注入。
 - `ContinuationNotice.tsx`：说明后台任务触发的继续回复及任务来源。
-- `ConversationComposer.tsx`：组合草稿、附件与提交；首页三行、会话两行，类型和附件共用顶部内容行，Escape 按界面层级退出。
+- `ConversationComposer.tsx`：组合草稿、附件与提交；首页三行、会话两行，类型和附件共用顶部内容行，Escape 按界面层级退出；`/` 选中未启用技能时交给页面启用，发送前等它完成；未下载的等下载完用包里的命令名补全。
 - `ConversationOutline.tsx`：测量消息位置并展示对话导航轨，跨历史区间的定位交给消息流。
 - `DesignNextStep.tsx`：展示设计后续动作，将选择交回页面。
 - `DesignResourcePicker.tsx`：检索设计资源并展示风格建议；窄栏使用带完整提示的图标入口，选择结果交回调用方。
@@ -29,7 +29,7 @@
 - `SessionHeader.tsx`：组合会话标题、项目与工作区入口。
 - `SessionNotifications.tsx`：消费会话提醒并触发界面与宿主通知。
 - `SessionStatus.tsx`：按会话展示状态渲染标记。
-- `SkillCommandMenu.tsx`：展示技能命令候选，选择与焦点变化交给输入框。
+- `SkillCommandMenu.tsx`：展示技能命令候选，不区分是否启用或下载，只在等下载时显示准备中；选择与焦点变化交给输入框。
 - `SubagentDialog.tsx`：在父会话上方展示子会话记录，支持返回上一层子会话。
 - `SubagentMenu.tsx`：展示子代理与后台命令列表，读取会话任务状态。
 - `SubagentStep.tsx`：展示 Agent 调用的任务说明与结果，详细记录通过子会话打开。

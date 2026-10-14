@@ -104,6 +104,10 @@ export interface SkillCommand {
   description: string
   /** 客户端内置命令（如 /compact），不对应技能包，也不发给引擎 */
   builtin?: true
+  /** 当前对话还没启用的技能的资源 id：选中时先为本次对话启用，runtime 只认已启用的 /命令 */
+  enableId?: string
+  /** 还没下载、命令名未知的技能的资源 id：name 只是目录里的显示名，选中时先下载，再用包里的命令名补全 */
+  resolveId?: string
 }
 
 export interface ConversationRule extends ResourceOwnership {

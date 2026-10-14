@@ -437,6 +437,93 @@ test('slash suggestions select a skill before Enter can send, preserving task te
   assert.deepEqual(sent, [['/review Check the login page', []]])
 })
 
+test('choosing a skill that is not enabled enables it for the conversation, and sending waits for that', async () => {
+  const sent: unknown[] = [], enabled: string[] = []
+  let finish!: () => void
+  const composer = fixture().mount('slash-enable', {
+    skillCommands: [{ name: 'review', description: 'Review code' }, { name: 'report', description: 'Write reports', enableId: 'skill/report' }],
+    onPrepareSkill: (command: { enableId: string }) => { enabled.push(command.enableId); return new Promise<void>(resolve => { finish = resolve }) },
+    onSubmit: async (...args: unknown[]) => { sent.push(args) },
+  })
+  composer.focus()
+  composer.text('/re')
+  assert.deepEqual(composer.suggestions().props.commands.map((s: any) => s.name), ['report', 'review'], 'enabled or not, candidates sort the same way')
+  composer.key({ key: 'ArrowDown' })
+  composer.key()
+  assert.deepEqual(enabled, [], 'an enabled skill needs no change')
+  composer.text('/rep')
+  composer.key()
+  assert.equal(composer.input().props.value, '/report ')
+  await tick()
+  assert.deepEqual(enabled, ['skill/report'])
+  composer.text('/report Weekly summary')
+  composer.key()
+  await tick()
+  assert.equal(sent.length, 0, 'the message waits until the skill is enabled')
+  finish()
+  await tick()
+  composer.key()
+  await tick()
+  assert.deepEqual(sent, [['/report Weekly summary', []]])
+})
+
+test('a failed skill enable is reported and keeps the draft instead of sending', async () => {
+  const f = fixture()
+  const sent: unknown[] = []
+  const composer = f.mount('slash-enable-failed', {
+    skillCommands: [{ name: 'report', description: '', enableId: 'skill/report' }],
+    onPrepareSkill: async () => { throw new Error('Skill unavailable') },
+    onSubmit: async (...args: unknown[]) => { sent.push(args) },
+  })
+  composer.focus()
+  composer.text('/rep')
+  composer.key()
+  composer.text('/report now')
+  composer.key()
+  await tick()
+  assert.deepEqual(sent, [])
+  assert.equal(composer.input().props.value, '/report now')
+  assert.equal(f.notifications.at(-1), 'Skill unavailable')
+  composer.key()
+  await tick()
+  assert.deepEqual(sent, [['/report now', []]], 'the next send is not blocked by the earlier failure; the runtime explains if the skill is still unavailable')
+})
+
+test('choosing a skill that is not downloaded waits for the package, then completes its real command name', async () => {
+  const f = fixture()
+  const prepared: string[] = []
+  let finish!: (name: string) => void
+  const composer = f.mount('slash-download', {
+    skillCommands: [{ name: 'Meeting notes', description: 'Summarise meetings', resolveId: 'skill/server/notes', enableId: 'skill/server/notes' }],
+    onPrepareSkill: (command: { resolveId: string }) => { prepared.push(command.resolveId); return new Promise<string>(resolve => { finish = resolve }) },
+  })
+  composer.focus()
+  composer.text('/meet')
+  assert.deepEqual(composer.suggestions().props.commands.map((s: any) => s.name), ['Meeting notes'], 'the catalog name is searchable even with spaces')
+  composer.key()
+  assert.deepEqual(prepared, ['skill/server/notes'])
+  assert.equal(composer.input().props.value, '/meet', 'nothing is inserted before the command name is known')
+  assert.equal(composer.suggestions().props.resolving, 'skill/server/notes', 'the menu stays open and shows the download')
+  composer.key()
+  assert.deepEqual(prepared, ['skill/server/notes'], 'choosing again while downloading does nothing')
+  finish('notes')
+  await tick()
+  assert.equal(composer.input().props.value, '/notes ')
+  assert.equal(composer.suggestions(), undefined)
+
+  const failed = f.mount('slash-download-failed', {
+    skillCommands: [{ name: 'Meeting notes', description: '', resolveId: 'skill/server/notes' }],
+    onPrepareSkill: async () => { throw new Error('Skill unavailable') },
+  })
+  failed.focus()
+  failed.text('/meet')
+  failed.key()
+  await tick()
+  assert.equal(failed.input().props.value, '/meet')
+  assert.equal(f.notifications.at(-1), 'Skill unavailable')
+  assert.equal(failed.suggestions().props.resolving, null, 'a failed download can be chosen again')
+})
+
 test('skill suggestions respect keyboard selection, Escape and IME composition', () => {
   const composer = fixture().mount('slash-keys', { skillCommands: [{ name: 'alpha', description: '' }, { name: 'beta', description: '' }] })
   composer.focus()
