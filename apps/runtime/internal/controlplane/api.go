@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖HTTP、OAuth 令牌提供器与 JSON。
- * [OUTPUT]: 提供控制面请求、分页目录和安全错误字段。
+ * [OUTPUT]: 提供控制面请求、分页目录和安全错误字段；Accept 缺省为 JSON，可按需指定。
  * [POS]: 控制面传输入口；不透传服务端错误正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -112,6 +112,8 @@ type RequestOptions struct {
 	Body    []byte
 	Headers http.Header
 	Timeout time.Duration
+	// Accept 缺省为 application/json；读头像等二进制时显式给出
+	Accept string
 	// retried：401 之后换 token 重发过一次，不再重发
 	retried bool
 }
@@ -158,7 +160,11 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 		}
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Accept", "application/json")
+	accept := options.Accept
+	if accept == "" {
+		accept = "application/json"
+	}
+	request.Header.Set("Accept", accept)
 	if options.Body != nil && request.Header.Get("Content-Type") == "" {
 		request.Header.Set("Content-Type", "application/json")
 	}

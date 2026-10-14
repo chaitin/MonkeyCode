@@ -8,6 +8,7 @@ import { useEffect } from 'react'
 import { useLocation } from 'react-router'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { useConnectorSetup } from '@/features/settings/connector-setup'
 import { ConnectorToolsDialog } from './ConnectorAccess'
 
@@ -15,7 +16,7 @@ export function ConnectorSetupDialog() {
   const request = useConnectorSetup(s => s.request), close = useConnectorSetup(s => s.close)
   const accountId = useAuth(s => s.account?.id)
   const { pathname } = useLocation()
-  const config = useSettings(s => s.config)
+  const config = useLocalizedConfig()
   const connector = config?.server.connectors.find(item => item.id === request?.connectorId)
   useEffect(() => () => close(), [accountId, pathname, close])
   useEffect(() => { if (request && config && !connector) close(request) }, [request, config, connector, close])

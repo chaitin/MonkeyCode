@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { emptySkillQuery, indexSkills, querySkills, UNTAGGED } from '../src/features/settings/skill-library.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+// 技能库经 @/ 别名引用多语言工具，用源码加载器解析
+const loader = createSourceLoader({})
+const { emptySkillQuery, indexSkills, querySkills, UNTAGGED } = loader.load(loader.source('features/settings/skill-library.ts')) as typeof import('../src/features/settings/skill-library.ts')
 
 function fixture(count = 5000) {
   return indexSkills({ skills: [{ id: 'skill/local/local', name: 'Local', description: 'Local notes' }], server: { skills: Array.from({ length: count }, (_, i) => ({

@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
- * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；连接器开启前检查凭证选择。
+ * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择。
  * [POS]: composer 能力菜单的交互视图；未满足凭证条件时交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
 import { compareResourceNames } from '@/features/settings/resources'
+import { resourceSearchText } from '@/features/settings/localized'
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -16,8 +17,9 @@ import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@monkeyai/ui/components/dropdown-menu'
 import { notifyError } from '@/shared/notify-error'
-import type { ExpertSummary, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
+import type { ExpertSummary, LocalizedText, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { ResourceSwitch } from '@/features/settings/ResourceToggle'
+import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { describeTool } from '@/entities/tool-call/presentation'
 import type { CapabilityChoice, ToolConnection } from './capability-choices'
 
@@ -92,7 +94,13 @@ function Choice({ item, disabled, onChange }: { item: CapabilityChoice; disabled
   </DropdownMenuCheckboxItem>
 }
 
-const matches = (item: Pick<CapabilityChoice, 'name' | 'description'>, query: string) => (item.name + ' ' + item.description).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+/** 资源的首字母占位；服务端给了头像或图标就换成图片 */
+function Initial({ name, image }: { name: string; image?: { kind: 'expert' | 'connector'; id: string; path: string } }) {
+  const letter = <span className="capability-initial" aria-hidden="true">{name.slice(0, 1).toLocaleUpperCase()}</span>
+  return image ? <ResourceAvatar {...image} className="capability-initial capability-avatar" fallback={letter} /> : letter
+}
+
+const matches = (item: Pick<CapabilityChoice, 'name' | 'description' | 'search'> & LocalizedText, query: string) => (item.search ?? resourceSearchText(item)).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
 const selectedFirst = (a: { id: string; name: string; selected: boolean }, b: { id: string; name: string; selected: boolean }) => Number(b.selected) - Number(a.selected) || compareResourceNames(a, b)
 
 export function RulesPanel({ items, ...props }: ChoiceProps & { items: CapabilityChoice[] }) {
@@ -232,7 +240,7 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
       </DropdownMenuItem>}
       {visibleConnections.map(item => <div key={item.id} className="capability-connection">
         <DropdownMenuItem data-connector-id={item.id} closeOnClick={false} className="capability-group-trigger" onClick={() => open({ kind: 'connection', id: item.id }, matches(item, query) ? '' : query)}>
-          <span className="capability-initial" aria-hidden="true">{item.name.slice(0, 1).toLocaleUpperCase()}</span>
+          <Initial name={item.name} image={item.icon && { kind: 'connector', ...item.icon }} />
           <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span>
             <span className="capability-description">{item.issue ? t('capabilities.issues.' + item.issue) : item.tools.length ? t('capabilities.tools.toolCount', { count: item.tools.length }) : t('capabilities.tools.noAvailableTools')}</span>
           </span>
@@ -272,7 +280,7 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
   const visible = [general, ...experts].filter(e => matches(e, query)).sort((a, b) => Number(b.id === value) - Number(a.id === value) || compareResourceNames(a, b))
   const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id} value={expert.id} disabled={props.disabled} closeOnClick={false} label={expert.name} className="capability-choice" title={expert.description}>
-    <span className="capability-initial" aria-hidden="true">{expert.name.slice(0, 1).toLocaleUpperCase()}</span>
+    <Initial name={expert.name} image={expert.avatar_path ? { kind: 'expert', id: expert.id, path: expert.avatar_path } : undefined} />
     <span className="min-w-0 flex-1"><span className="capability-name">{expert.name}</span>
       <span className="capability-description">{expert.description}</span><OriginLabel resource={expert} />
       {expert.skills.length > 0 && <span className="capability-description" title={expert.skills.map(s => s.name).join('、')}>{t('capabilities.experts.includes', { names: expert.skills.map(s => s.name).join('、') })}</span>}

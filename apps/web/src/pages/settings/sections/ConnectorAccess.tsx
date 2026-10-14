@@ -16,6 +16,7 @@ import { Input } from '@monkeyai/ui/components/input'
 import { Label } from '@monkeyai/ui/components/label'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings, type ServerConnector } from '@/features/settings/store'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { availableCredentials } from '@/features/settings/connector-context'
 import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
@@ -50,7 +51,7 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   requireCredential?: boolean
 }) {
   const { t } = useTranslation()
-  const current = useSettings(s => s.config?.server.connectors.find(c => c.id === connector.id)) ?? connector
+  const current = useLocalizedConfig()?.server.connectors.find(c => c.id === connector.id) ?? connector
   const list = useSettings(s => s.listCredentials), test = useSettings(s => s.testConnector)
   const refresh = useSettings(s => s.refreshConnectors)
   const independent = current.authorization_mode === 'independent'

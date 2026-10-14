@@ -28,6 +28,7 @@ export const settingsZh = {
   close: '关闭设置',
   resources: {
     categoriesLabel: '资源分类', operations: '操作', viewDetails: '查看详情', clearFilters: '清除筛选', noMatches: '没有匹配的资源', showMore: '显示更多', defaultUse: '新对话默认启用', onlyDefaults: '仅看默认启用',
+    filterTags: '标签', searchTags: '搜索标签', untagged: '未标记', tagsUnavailable: '暂时无法读取标签', clearTags: '清除标签', retry: '重试', noTagMatches: '没有匹配的标签',
     creator: '创建者',
     owner: '创建者', ownerLabel: '创建者：{{name}}', ownerUnknown: '未提供',
     refresh: '刷新资源',
@@ -446,7 +447,7 @@ export const settingsZh = {
     reviewSelection: '这个旧会话没有记录技能选择，请检查后确认。', confirmSelection: '确认当前选择', showMore: '显示更多技能',
     catalogUnavailable: '技能目录暂时无法刷新，已加载的技能仍可查看。',
     search: '搜索名称或描述', searchWithTags: '搜索名称、描述或标签', filterTags: '标签', searchTags: '搜索标签',
-    untagged: '未标记', tagsUnavailable: '暂时无法读取标签', clearTags: '清除标签', clearFilters: '清除筛选', noMatches: '没有匹配的技能',
+    untagged: '未标记', tagsUnavailable: '暂时无法读取标签', clearTags: '清除标签', clearFilters: '清除筛选', noMatches: '没有匹配的技能', noTagMatches: '没有匹配的标签',
     categoriesLabel: '技能分类', categories: { team: '团队', mine: '我的', shared: '他人分享' },
     defaultUse: '新对话默认启用',
     onlyDefaults: '仅看默认启用', noDefaults: '此分类还没有默认启用的技能',

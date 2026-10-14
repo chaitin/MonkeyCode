@@ -12,11 +12,14 @@ import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import type { RemovedSkill } from '@monkeyai/protocol'
 import { useSettings, type Expert, type ModelListing, type ServerExpert } from '@/features/settings/store'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { indexSkills } from '@/features/settings/skill-library'
 import { useAuth } from '@/entities/account/store'
 import { resourceSharingSummary, resourceCategory } from '@/features/settings/resources'
+import { resourceSearchText } from '@/features/settings/localized'
 import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
+import { TagBadges } from '../TagFilter'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ExpertDetails } from '../ResourceItems'
@@ -44,11 +47,12 @@ export function ExpertsSection() {
   }, [sharingId, config, sharing])
   const [viewingId, setViewingId] = useState<string | null>(null)
   const entries = useMemo<ResourceLibraryEntry<ExpertEntry>[]>(() => [
-    ...(config?.server.experts ?? []).map(expert => ({ id: 'server/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: [expert.description, expert.prompt, expert.user?.name].filter(Boolean).join(' '), value: { kind: 'server' as const, expert } })),
+    ...(config?.server.experts ?? []).map(expert => ({ id: 'server/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: [resourceSearchText(expert), expert.prompt, expert.user?.name].filter(Boolean).join(' '), tags: expert.tags, value: { kind: 'server' as const, expert } })),
     ...(config?.experts ?? []).filter(expert => expert.source !== 'server').map(expert => ({ id: 'local/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: expert.description + ' ' + expert.prompt, value: { kind: 'local' as const, expert } })),
   ], [config?.server.experts, config?.experts, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
+  const getTags = useSettings(s => s.getExpertTags)
   const viewing = config?.server.experts.find(expert => expert.id === viewingId)
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
@@ -62,7 +66,7 @@ export function ExpertsSection() {
   const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
     <ResourcePage>
-      <ResourceGroup library={library} searchLabel={t('settings.experts.search')}
+      <ResourceGroup library={library} searchLabel={t('settings.experts.search')} loadTags={getTags}
         actions={category === 'mine' && <>
           <Button size="sm" variant="outline" onClick={() => setEditing({ expert: null })}>{t('settings.experts.addLocal')}</Button>
           <ResourceCreateButton label={t('settings.experts.addTitle')} onClick={() => setServerEditing({ id: null })} />
@@ -70,8 +74,11 @@ export function ExpertsSection() {
         <ResourceList label={t('settings.sections.experts')} empty={!library.total}>
           {library.visible.map(({ id, value }) => {
             const expert = value.expert
-            if (value.kind === 'server') return <ResourceRow key={id} icon={SparklesIcon} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
-              badges={!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
+            if (value.kind === 'server') return <ResourceRow key={id} icon={SparklesIcon} image={{ kind: 'expert', id: value.expert.id, path: value.expert.avatar_path }} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
+              badges={<>
+                {!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}
+                {category === 'team' && <TagBadges tags={value.expert.tags ?? []} onSelect={id => library.changeTags([id])} />}
+              </>}
               metadata={resourceSharingSummary(expert, t)}
               onOpen={() => category === 'mine' ? setServerEditing({ id: expert.id }) : setViewingId(expert.id)}
               actions={category === 'mine' && <ResourceActions name={expert.name} onEdit={() => setServerEditing({ id: expert.id })} onShare={() => setSharingId(expert.id)} onDelete={() => setServerDeleting(value.expert)} />}
@@ -128,7 +135,7 @@ function ExpertDialog({
   onSave: (expert: Omit<Expert, 'source'>) => Promise<void>
 }) {
   const { t } = useTranslation()
-  const catalog = useSettings(s => s.config)
+  const catalog = useLocalizedConfig()
   const [form, setForm] = useState<Omit<Expert, 'source'>>(expert ?? { id: '', name: '', description: '', prompt: '', skill_ids: [], rule_ids: [], builtin_tools: {}, connectors: [], default_model: '' })
   const isNew = expert === null
   const id = form.id.trim().toLowerCase()

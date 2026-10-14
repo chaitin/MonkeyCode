@@ -285,11 +285,21 @@ func (a *App) registerResources() {
 		}
 		return a.resources.SkillContent(ctx, p["id"].(string))
 	})
-	a.withParams("_monkeyai/resources/skills/tags", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	// 技能、专家、连接器的标签目录：各自单飞、各自 ETag，没登录时报各自的不可用
+	for kind, unavailable := range configsync.TagKinds() {
+		a.withParams("_monkeyai/resources/"+kind+"/tags", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+			if a.resources == nil {
+				return nil, errors.New(unavailable)
+			}
+			return a.resources.Tags(ctx, kind)
+		})
+	}
+	// 头像与图标按目录 id 读取：路径只取自目录行，界面不能让 runtime 带凭证去读任意地址
+	a.withParams("_monkeyai/resources/image", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if a.resources == nil {
-			return nil, errors.New("skill_tags_unavailable")
+			return nil, errors.New("resource_image_unavailable")
 		}
-		return a.resources.SkillTags(ctx)
+		return a.resources.ResourceImage(ctx, p["kind"].(string), p["id"].(string))
 	})
 	a.withParams("_monkeyai/resources/skills/prepare", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if a.resources == nil {
@@ -750,6 +760,9 @@ func (a *App) configView() map[string]any {
 			continue
 		}
 		summary := map[string]any{"id": e.ID, "name": e.Name, "description": e.Description, "scope": e.Scope, "origin": e.Origin}
+		for key, value := range configsync.ExpertDisplay(e) {
+			summary[key] = value
+		}
 		skills := []map[string]any{}
 		if m := e.Manifest; m != nil {
 			for _, skill := range m.Skills {
@@ -760,6 +773,10 @@ func (a *App) configView() map[string]any {
 				item := map[string]any{"id": "skill/server/" + skill.ID, "name": name, "description": skill.Description}
 				if skill.Invokable != nil {
 					item["invokable"] = *skill.Invokable
+				}
+				// 技能名是命令名不翻译，只带说明的翻译
+				if skill.DescriptionI18n != nil {
+					item["description_i18n"] = skill.DescriptionI18n
 				}
 				skills = append(skills, item)
 			}
@@ -854,6 +871,12 @@ func (a *App) configView() map[string]any {
 		}
 		if e.SharedGroups != nil {
 			item["shared_groups"] = e.SharedGroups
+		}
+		// experts[] 沿用本机专家定义的类型（tags 是字符串）；服务端专家的标签对象只在 server.experts 与 expertSummaries
+		for key, value := range configsync.ExpertDisplay(e) {
+			if key != "tags" {
+				item[key] = value
+			}
 		}
 		item["source"] = "server"
 		expertsOut = append(expertsOut, item)

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { resourceCategory } from '@/features/settings/resources'
 import { ResourceDialog, useResourceDetail } from '../ResourceEditor'
 
@@ -28,7 +29,7 @@ type Choice = { id: string; label: string }
 export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
-  const config = useSettings((s) => s.config)
+  const config = useLocalizedConfig()
   const save = useSettings((s) => s.saveResource)
   const state = useResourceDetail('expert', id)
   const [form, setForm] = useState<ExpertForm>({ name: '', description: '', prompt: '', model: '', rules: [], skills: [], connectors: [] })

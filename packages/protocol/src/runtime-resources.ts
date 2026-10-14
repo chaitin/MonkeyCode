@@ -1,4 +1,4 @@
-import type { AgentConnector, ConnectorDependency, ResourceIssue, ResourceOwnership, SkillPackageState } from './resources'
+import type { AgentConnector, ConnectorDependency, LocalizedText, ResourceIssue, ResourceOwnership, ResourceTag, SkillPackageState } from './resources'
 /** Client resource choices and presentation-safe engine snapshots. */
 export interface ToolFilter {
   whitelist?: string[]
@@ -89,13 +89,17 @@ export interface CapabilityIndexStatus {
   document_count: number
 }
 
-export interface ExpertSummary extends ResourceOwnership {
+export interface ExpertSummary extends ResourceOwnership, LocalizedText {
   id: string
   name: string
   description: string
-  skills: { id: string; name: string; description: string; invokable?: boolean }[]
+  /** skills[].name 是命令名，不翻译；只有描述带多语言 */
+  skills: ({ id: string; name: string; description: string; invokable?: boolean } & Pick<LocalizedText, 'description_i18n'>)[]
   ruleIds?: string[]
   connectors?: ConnectorDependency[]
+  /** 服务端专家有头像时为读取路径（带 ?v= 摘要）；经 resources/image 取图，本机专家没有 */
+  avatar_path?: string
+  tags?: ResourceTag[]
 }
 
 /** Public, currently callable skill name; no prompt bodies or package paths. */
@@ -110,7 +114,7 @@ export interface SkillCommand {
   resolveId?: string
 }
 
-export interface ConversationRule extends ResourceOwnership {
+export interface ConversationRule extends ResourceOwnership, LocalizedText {
   id: string
   referenceId: string
   name: string

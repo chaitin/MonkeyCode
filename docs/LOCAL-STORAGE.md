@@ -79,6 +79,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
       experts/.skill-packages.json    专家私有技能包索引
       experts/.packages.json          专家与依赖包的引用记录
       .session-resource-versions.json 会话使用过的源版本引用，删除会话时释放
+      images/<读取路径摘要>              专家头像与连接器图标缓存：只缓存带 ?v= 摘要的读取路径，按路径 SHA-256 命名，换了图路径就变；先写临时文件再改名；最多 256 个，超出按修改时间回收
       …                                引擎自行管理的历史、权限与运行快照
 ```
 

@@ -8,6 +8,7 @@ import { availableCredentials, connectionDefaultEnabled, selectedCredential } fr
 import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
 import { isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
+import { inheritLocalization, resourceBaseName, resourceSearchText } from '@/features/settings/localized'
 import { validSkillCommand } from '@/features/sessions/skill-commands'
 
 export interface CapabilityChoice extends ResourceOwnership {
@@ -20,10 +21,14 @@ export interface CapabilityChoice extends ResourceOwnership {
   group?: 'team' | 'personal'
   issue?: string
   change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' | 'skill_selection' }>
+  /** 搜索文本：服务端资源带上所有语言的名称和描述，缺省用名称加描述 */
+  search?: string
 }
 
 export interface ToolConnection extends CapabilityChoice {
   tools: CapabilityChoice[]
+  /** 服务端连接器有图标时：目录 id 与图标路径 */
+  icon?: { id: string; path: string }
   credential?: { connectorId: string; selectedId: string; name?: string; choices: { id: string; name: string }[] }
 }
 
@@ -35,11 +40,11 @@ export type CatalogSkill = ConfigView['resourceSkills'][number] & { unresolved?:
 /** Undownloaded skills remain selectable without inventing an engine path. */
 export function catalogSkills(config: ConfigView): CatalogSkill[] {
   const compiled = new Map<string, CatalogSkill>(config.resourceSkills.map(s => [s.id, s]))
-  for (const skill of config.server.skills ?? []) if (!compiled.has(skill.resourceId)) compiled.set(skill.resourceId, {
-    ...sourceOf(skill), id: skill.resourceId, name: skill.name, description: skill.description, version: skill.version ?? '', enabled: false,
+  for (const skill of config.server.skills ?? []) if (!compiled.has(skill.resourceId)) compiled.set(skill.resourceId, inheritLocalization({
+    ...sourceOf(skill), id: skill.resourceId, name: skill.name, description: skill.description, name_i18n: skill.name_i18n, description_i18n: skill.description_i18n, version: skill.version ?? '', enabled: false,
     commandName: skill.command_name ?? undefined, invokable: skill.invokable ?? false,
     ...(!skill.command_name && skill.invokable !== false ? { unresolved: true as const } : {}),
-  })
+  }, skill))
   return [...compiled.values()]
 }
 
@@ -78,7 +83,7 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
 }
 
 export function ruleChoices(config: ConfigView, prefs: ResourcePreferences, expert?: ExpertSummary, state?: SessionResourceState): CapabilityChoice[] {
-  return (config.resourceRules ?? []).map(rule => ({ id: rule.id, name: rule.name, description: rule.content,
+  return (config.resourceRules ?? []).map(rule => ({ id: rule.id, name: rule.name, description: rule.content, search: resourceSearchText(rule) + ' ' + rule.content,
     ...sourceOf(rule), group: rule.source, selected: Boolean(rule.required) || (prefs.enabled[rule.id] ?? ruleDefault(rule, expert)),
     locked: Boolean(rule.required), issue: problem(state?.snapshot?.items.find(item => item.kind === 'rule' && item.id === rule.id)), change: { kind: 'resource', id: rule.id, enabled: true } }))
 }
@@ -106,9 +111,9 @@ export function skillChoices(config: ConfigView, prefs: ResourcePreferences, exp
     return issue === 'connecting' || issue === 'finishing' ? undefined : issue
   }
   const suppliedIds = new Set([...(expert?.skills.map(s => s.id) ?? []), ...items.filter(i => i.source === 'active_expert').map(i => i.id)])
-  const choices = catalogSkills(config).filter(s => !suppliedIds.has(s.id)).map(skill => {
+  const choices: CapabilityChoice[] = catalogSkills(config).filter(s => !suppliedIds.has(s.id)).map(skill => {
     const item = items.find(i => i.id === skill.id)
-    return { ...sourceOf(skill), id: skill.id, name: skill.name, description: skill.description, selected: prefs.enabled[skill.id] ?? item?.enabled ?? false,
+    return { ...sourceOf(skill), id: skill.id, name: skill.name, description: skill.description, search: resourceSearchText(skill), selected: prefs.enabled[skill.id] ?? item?.enabled ?? false,
       issue: skill.error ? 'skillUnavailable' : issueFor(item), change: { kind: 'resource', id: skill.id, enabled: true } as NonNullable<CapabilityChoice['change']> }
   })
   for (const item of items) {
@@ -154,7 +159,8 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
         change: { kind: 'mcp_tool', server: name, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
     })
     const hostBrowser = capabilityOf.get(name) === 'browser' && !local
-    return { ...sourceOf(hostBrowser ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: name, name: catalog?.name ?? name, description: hostBrowser ? 'hostBrowser' : local ? 'localConnection' : '', selected,
+    return { ...sourceOf(hostBrowser ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: name, name: catalog?.name ?? name, description: hostBrowser ? 'hostBrowser' : local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected,
+      ...(catalog?.icon_path ? { icon: { id: catalog.id, path: catalog.icon_path } } : {}),
       locked: Boolean(expert?.connectors?.some(c => c.connector_id === catalog?.id && c.required)),
       ...(catalog?.authorization_mode === 'independent' ? { credential: { connectorId: catalog.id, selectedId: prefs.connector_bindings[catalog.id] ?? credential?.id ?? '', name: credential?.name, choices: availableCredentials(catalog).map(c => ({ id: c.id, name: c.name })) } } : {}),
       issue: catalog?.authorization_mode === 'independent' ? !credential ? availableCredentials(catalog).length ? 'credentialRequired' : 'authorizationRequired' : problem(item) : catalog && !['authorized', 'not_required'].includes(catalog.authorization_status ?? '') ? 'authorizationRequired' : problem(item),
@@ -168,7 +174,8 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
  * 已启用的直接列出；没启用的带上 enableId，选中时先为本次对话启用，界面上不区分。
  * 名字忽略大小写比较：与固定技能同名的可选技能不再列出，可选技能之间同名视为歧义，需要先在配置里解决；
  * 没启用的技能和已列出或已启用的同名也不列，启用后会让 runtime 按歧义拒掉。
- * 还没下载的团队技能按目录名带 resolveId 列出：选中时下载并读出真正的命令名，同名冲突交给 runtime 判断。
+ * 还没下载的团队技能带 resolveId 列出，名称用服务端原文（由 SKILL.md 解析，通常就是命令名，不用翻译）：
+ * 选中时下载并读出真正的命令名，同名冲突交给 runtime 判断。
  */
 export function skillCommands(expert: ExpertSummary | undefined, enabled: Record<string, boolean>, library: CatalogSkill[]): SkillCommand[] {
   const key = (name: string) => name.toLowerCase()
@@ -189,7 +196,7 @@ export function skillCommands(expert: ExpertSummary | undefined, enabled: Record
     ...fixed,
     ...unique(optional).filter(s => !fixedNames.has(key(s.commandName!))).map(s => ({ name: s.commandName!, description: s.description })),
     ...available.map(s => ({ name: s.commandName!, description: s.description, enableId: s.id })),
-    ...pending.map(s => ({ name: s.name, description: s.description, resolveId: s.id, ...(enabled[s.id] === true ? {} : { enableId: s.id }) })),
+    ...pending.map(s => ({ name: resourceBaseName(s), description: s.description, resolveId: s.id, ...(enabled[s.id] === true ? {} : { enableId: s.id }) })),
   ]
 }
 

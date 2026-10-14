@@ -12,6 +12,7 @@ import { BrandLogo } from '@/shared/ui/BrandLogo'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
+import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
@@ -62,7 +63,7 @@ export function HomePage() {
   const connectError = useSessions((s) => s.connectError)
   const createSession = useSessions((s) => s.create)
   const init = useSessions((s) => s.init)
-  const config = useSettings((s) => s.config)
+  const config = useLocalizedConfig()
   const loadConfig = useSettings((s) => s.load)
   const experts = config?.experts.filter(expert => !config.expertIssues[expert.id]) ?? []
   const [expert, setExpert] = useState(requestedExpert)

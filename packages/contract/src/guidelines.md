@@ -5,7 +5,7 @@
 成员清单：
 
 - `contract-files.ts`：generated/ 下的两份契约文件由这里生成（pnpm --filter @monkeyai/contract export），测试核对它们没有过期。
-- `control-plane.ts`：控制面替身：runtime 是独立进程，没法替换它的 fetch，就在回环地址上起一个真的 HTTP 服务。
+- `control-plane.ts`：控制面替身：runtime 是独立进程，没法替换它的 fetch，就在回环地址上起一个真的 HTTP 服务；技能、专家、连接器各有标签目录，头像图标按路径从 files 应答。
 - `fake-engine.ts`：假引擎：按剧本回应的 OhMyAgent stdio 替身。契约套件和能力进程的集成测试用它在没有引擎二进制的机器上覆盖核心路径。
 - `golden.ts`：金样：归一化后的协议往来与磁盘记录，存成 goldens/<名字>.json。比较按 JSON 语义（对象键的顺序不算）。
 - `harness.ts`：场景共用的零件：起控制面与 runtime、连客户端、把往来记录整理成金样。

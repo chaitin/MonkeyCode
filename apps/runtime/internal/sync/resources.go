@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面分页目录、store 和 SkillPackages。
- * [OUTPUT]: 提供账号资源目录、专家依赖和按需准备入口。
+ * [OUTPUT]: 提供账号资源目录、专家依赖和按需准备入口；目录行的多语言、标签与头像路径清洗后透传。
  * [POS]: sync 的资源投影，目录刷新与技能包下载分离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -91,7 +91,7 @@ func Category(ownershipType string, user any, scope, origin, userID string) stri
 	return "team"
 }
 
-// Tag 是技能标签。
+// Tag 是技能、专家或连接器的标签。
 type Tag struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -109,12 +109,15 @@ type AgentSkill struct {
 	CommandName      *string `json:"command_name,omitempty"`
 	Invokable        *bool   `json:"invokable,omitempty"`
 	Tags             []Tag   `json:"tags,omitempty"`
-	OwnershipType    string  `json:"ownership_type,omitempty"`
-	User             any     `json:"user,omitempty"`
-	SharedUsers      any     `json:"shared_users,omitempty"`
-	SharedGroups     any     `json:"shared_groups,omitempty"`
-	Revision         any     `json:"revision,omitempty"`
-	Scope            string  `json:"scope,omitempty"`
+	// 多语言展示文本原样透传，界面按当前语言挑选；格式不对的条目在解码时丢掉
+	NameI18n        controlplane.Localized `json:"name_i18n,omitempty"`
+	DescriptionI18n controlplane.Localized `json:"description_i18n,omitempty"`
+	OwnershipType   string                 `json:"ownership_type,omitempty"`
+	User            any                    `json:"user,omitempty"`
+	SharedUsers     any                    `json:"shared_users,omitempty"`
+	SharedGroups    any                    `json:"shared_groups,omitempty"`
+	Revision        any                    `json:"revision,omitempty"`
+	Scope           string                 `json:"scope,omitempty"`
 }
 
 // ResourceRow 是设置页里一行服务端资源。
@@ -134,6 +137,9 @@ type ResourceRow struct {
 	Description   string `json:"description"`
 	Required      bool   `json:"required"`
 	UpdatedAt     string `json:"updated_at"`
+	// 多语言展示文本；没有翻译时不下发，界面用基础 name / description
+	NameI18n        controlplane.Localized `json:"name_i18n,omitempty"`
+	DescriptionI18n controlplane.Localized `json:"description_i18n,omitempty"`
 }
 
 // ServerRule 是服务端规则。
@@ -172,6 +178,9 @@ type ServerExpert struct {
 	Available bool             `json:"available"`
 	Prepared  bool             `json:"prepared"`
 	Issues    []map[string]any `json:"issues"`
+	Tags      []Tag            `json:"tags,omitempty"`
+	// AvatarPath 是头像的读取路径（带 ?v= 内容摘要），经 ResourceImage 取图；没有头像时为空
+	AvatarPath string `json:"avatar_path,omitempty"`
 }
 
 // ExpertPackage 是专家私有技能包的归属记录。
@@ -211,11 +220,11 @@ type ResourceSync struct {
 	skillSources       map[string]AgentSkill
 	skillOrder         []string
 	retiredSkillNames  map[string]string
-	tagCatalog         controlplane.Catalog
-	tagRequest         chan struct{}
-	tagResult          map[string]any
-	tagErr             error
-	preparedSkills     map[string]PreparedPackage
+	// tags 是技能、专家、连接器各自的标签目录（按 kind），只在内存里
+	tags map[string]*tagDirectory
+	// images 是专家头像与连接器图标的缓存，只在内存里；磁盘副本在 runtime/ohmyagent/images
+	images         *imageCache
+	preparedSkills map[string]PreparedPackage
 	// allowedPackages 由 allowedMu 单独保护：技能包缓存持着自己的锁回调 valid，不能再等 mu
 	allowedMu          gosync.Mutex
 	allowedPackages    map[string]PackageSource
@@ -688,34 +697,44 @@ func (r *ResourceSync) report(key, line string) {
 	}
 }
 
-// normalizeSkill：说明缺省为空；格式不对的标签只丢自身。
-func (r *ResourceSync) normalizeSkill(row map[string]any) map[string]any {
+// imagePathKey 是各类目录里头像/图标路径的字段名；路径不是本服务器的绝对路径就丢掉，界面退回占位图。
+var imagePathKey = map[string]string{"experts": "avatar_path", "connectors": "icon_path"}
+
+// normalizeRow：展示字段只丢自身——多语言映射只留合法条目，标签只留 id 与名称都有的，
+// 头像路径必须是本服务器路径；技能说明缺省为空。
+func (r *ResourceSync) normalizeRow(kind string, row map[string]any) map[string]any {
 	out := map[string]any{}
 	for key, value := range row {
 		out[key] = value
 	}
-	if _, ok := row["description"].(string); !ok {
-		out["description"] = ""
+	id, _ := row["id"].(string)
+	if kind == "skills" {
+		if _, ok := row["description"].(string); !ok {
+			out["description"] = ""
+		}
 	}
-	if rawTags, present := row["tags"]; present {
-		list, isList := rawTags.([]any)
-		tags := []any{}
-		for _, item := range list {
-			tag, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			_, hasID := tag["id"].(string)
-			_, hasName := tag["name"].(string)
-			if hasID && hasName {
-				tags = append(tags, tag)
+	controlplane.LocalizedFields(out)
+	if rawTags, present := row["tags"]; present && kind != "rules" {
+		tags, dropped := controlplane.SanitizeTags(rawTags)
+		if dropped {
+			r.report(kind+" tags "+id, fmt.Sprintf("资源目录 %s %s 的部分标签格式无效，已忽略", kind, id))
+		}
+		list := make([]any, 0, len(tags))
+		for _, tag := range tags {
+			list = append(list, tag)
+		}
+		out["tags"] = list
+	}
+	if key := imagePathKey[kind]; key != "" {
+		if value, present := row[key]; present {
+			if _, ok := controlplane.ResourcePath(value); !ok {
+				// 服务端用 null 或空串表示没有头像（专家列表里没头像就是 null），不算格式问题
+				if text, isString := value.(string); value != nil && (!isString || text != "") {
+					r.report(kind+" "+key+" "+id, fmt.Sprintf("资源目录 %s %s 的 %s 无效，已忽略", kind, id, key))
+				}
+				delete(out, key)
 			}
 		}
-		if !isList || len(tags) != len(list) {
-			id, _ := row["id"].(string)
-			r.report("skill tags "+id, fmt.Sprintf("技能 %s 的部分标签格式无效，已忽略", id))
-		}
-		out["tags"] = tags
 	}
 	return out
 }
@@ -750,11 +769,7 @@ func (r *ResourceSync) validateDirectory(kind string) controlplane.Validate {
 				r.report(kind+" "+id, fmt.Sprintf("资源目录跳过 %s %s：%s", kind, id, problem))
 				continue
 			}
-			if kind == "skills" {
-				kept = append(kept, r.normalizeSkill(row))
-			} else {
-				kept = append(kept, row)
-			}
+			kept = append(kept, r.normalizeRow(kind, row))
 		}
 		out := controlplane.Document{}
 		for key, item := range value {
@@ -812,23 +827,26 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 		r.rules = []ServerRule{}
 		for _, item := range listOf(bundle["rules"]) {
 			var rule struct {
-				ID            string `json:"id"`
-				Name          string `json:"name"`
-				Content       string `json:"content"`
-				SHA256        string `json:"sha256"`
-				Required      bool   `json:"required"`
-				OwnershipType string `json:"ownership_type"`
-				User          any    `json:"user"`
-				SharedUsers   any    `json:"shared_users"`
-				SharedGroups  any    `json:"shared_groups"`
-				Revision      any    `json:"revision"`
-				Scope         string `json:"scope"`
+				ID              string                 `json:"id"`
+				Name            string                 `json:"name"`
+				NameI18n        controlplane.Localized `json:"name_i18n"`
+				DescriptionI18n controlplane.Localized `json:"description_i18n"`
+				Content         string                 `json:"content"`
+				SHA256          string                 `json:"sha256"`
+				Required        bool                   `json:"required"`
+				OwnershipType   string                 `json:"ownership_type"`
+				User            any                    `json:"user"`
+				SharedUsers     any                    `json:"shared_users"`
+				SharedGroups    any                    `json:"shared_groups"`
+				Revision        any                    `json:"revision"`
+				Scope           string                 `json:"scope"`
 			}
 			if decode(item, &rule) != nil {
 				continue
 			}
 			row := r.row(rule.ID, rule.Name, rule.OwnershipType, rule.User, rule.SharedUsers, rule.SharedGroups, rule.Revision, rule.Scope, "rule", rule.SHA256, "")
 			row.Required = rule.Required
+			row.NameI18n, row.DescriptionI18n = rule.NameI18n, rule.DescriptionI18n
 			r.rules = append(r.rules, ServerRule{ResourceRow: row, Content: rule.Content})
 		}
 		serialized, _ := json.Marshal(bundle)
@@ -898,6 +916,7 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 				delete(r.preparedSkills, skill.ID)
 			}
 			row := ServerSkill{ResourceRow: r.row(skill.ID, skill.Name, skill.OwnershipType, skill.User, skill.SharedUsers, skill.SharedGroups, skill.Revision, skill.Scope, "skill", skill.PackageSHA256, skill.Description), Tags: []Tag{}}
+			row.NameI18n, row.DescriptionI18n = skill.NameI18n, skill.DescriptionI18n
 			if skill.Tags != nil {
 				row.Tags = skill.Tags
 			}
@@ -930,18 +949,22 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 		r.experts = []ServerExpert{}
 		for _, item := range listOf(bundle["experts"]) {
 			var expert struct {
-				ID            string           `json:"id"`
-				Name          string           `json:"name"`
-				Description   string           `json:"description"`
-				Version       string           `json:"version"`
-				Available     bool             `json:"available"`
-				Issues        []map[string]any `json:"issues"`
-				OwnershipType string           `json:"ownership_type"`
-				User          any              `json:"user"`
-				SharedUsers   any              `json:"shared_users"`
-				SharedGroups  any              `json:"shared_groups"`
-				Revision      any              `json:"revision"`
-				Scope         string           `json:"scope"`
+				ID              string                 `json:"id"`
+				Name            string                 `json:"name"`
+				Description     string                 `json:"description"`
+				NameI18n        controlplane.Localized `json:"name_i18n"`
+				DescriptionI18n controlplane.Localized `json:"description_i18n"`
+				Tags            []Tag                  `json:"tags"`
+				AvatarPath      string                 `json:"avatar_path"`
+				Version         string                 `json:"version"`
+				Available       bool                   `json:"available"`
+				Issues          []map[string]any       `json:"issues"`
+				OwnershipType   string                 `json:"ownership_type"`
+				User            any                    `json:"user"`
+				SharedUsers     any                    `json:"shared_users"`
+				SharedGroups    any                    `json:"shared_groups"`
+				Revision        any                    `json:"revision"`
+				Scope           string                 `json:"scope"`
 			}
 			if decode(item, &expert) != nil {
 				continue
@@ -976,7 +999,8 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 				}
 				r.allowedMu.Unlock()
 			}
-			row := ServerExpert{ResourceRow: r.row(expert.ID, expert.Name, expert.OwnershipType, expert.User, expert.SharedUsers, expert.SharedGroups, expert.Revision, expert.Scope, "expert", expert.Version, expert.Description), Available: available, Issues: issues}
+			row := ServerExpert{ResourceRow: r.row(expert.ID, expert.Name, expert.OwnershipType, expert.User, expert.SharedUsers, expert.SharedGroups, expert.Revision, expert.Scope, "expert", expert.Version, expert.Description), Available: available, Issues: issues, Tags: expert.Tags, AvatarPath: expert.AvatarPath}
+			row.NameI18n, row.DescriptionI18n = expert.NameI18n, expert.DescriptionI18n
 			if same {
 				row.Manifest = old.Manifest
 				row.Prepared = old.Prepared
@@ -1277,7 +1301,7 @@ func (r *ResourceSync) rememberManifestLocked(manifest *ExpertManifest) {
 	stripped.Connectors = []map[string]any{}
 	for _, connector := range manifest.Connectors {
 		entry := map[string]any{}
-		for _, key := range []string{"id", "name", "required", "tool_allowlist", "tool_denylist"} {
+		for _, key := range []string{"id", "name", "name_i18n", "description_i18n", "required", "tool_allowlist", "tool_denylist"} {
 			if value, ok := connector[key]; ok {
 				entry[key] = value
 			}
@@ -1604,85 +1628,6 @@ func (r *ResourceSync) ServerSkills() []ServerSkill {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]ServerSkill{}, r.skills...)
-}
-
-// SkillTags 拉取技能标签目录。
-func (r *ResourceSync) SkillTags(ctx context.Context) (map[string]any, error) {
-	r.mu.Lock()
-	if r.stopped {
-		r.mu.Unlock()
-		return nil, errors.New("skill_tags_unavailable")
-	}
-	request := r.tagRequest
-	if request == nil {
-		request = make(chan struct{})
-		r.tagRequest = request
-		r.mu.Unlock()
-		go func() {
-			refreshCtx, cancel := context.WithTimeout(r.ctx, catalogTimeout)
-			defer cancel()
-			_, err := r.tagCatalog.Refresh(refreshCtx, r.o.API, "/api/v1/skills/tags", func(value controlplane.Document) (controlplane.Document, error) {
-				if value == nil {
-					return nil, errors.New("Invalid skill tags")
-				}
-				if _, ok := value["version"].(string); !ok {
-					return nil, errors.New("Invalid skill tags")
-				}
-				list, ok := value["tags"].([]any)
-				if !ok {
-					return nil, errors.New("Invalid skill tags")
-				}
-				// 单个标签有问题只丢这一个，筛选和编辑照常可用
-				ids := map[string]bool{}
-				tags := []any{}
-				for _, item := range list {
-					tag, isObject := item.(map[string]any)
-					id, hasID := tag["id"].(string)
-					name, hasName := tag["name"].(string)
-					valid := isObject && hasID && id != "" && hasName && strings.TrimSpace(name) != "" && !ids[id]
-					if !valid {
-						encoded, _ := json.Marshal(tag["id"])
-						r.report("tag "+string(encoded), fmt.Sprintf("技能标签跳过 %s：id 或名称无效，或 id 重复", string(encoded)))
-						continue
-					}
-					ids[id] = true
-					tags = append(tags, tag)
-				}
-				out := controlplane.Document{}
-				for key, item := range value {
-					out[key] = item
-				}
-				out["tags"] = tags
-				return out, nil
-			})
-			r.mu.Lock()
-			if err != nil {
-				r.tagErr = err
-				r.tagResult = nil
-			} else {
-				r.tagErr = nil
-				r.tagResult = r.tagCatalog.Current()
-			}
-			if r.tagRequest == request {
-				r.tagRequest = nil
-			}
-			r.mu.Unlock()
-			close(request)
-		}()
-	} else {
-		r.mu.Unlock()
-	}
-	select {
-	case <-request:
-	case <-ctx.Done():
-		return nil, context.Cause(ctx)
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.tagErr != nil {
-		return nil, r.tagErr
-	}
-	return r.tagResult, nil
 }
 
 // SkillContent：详情是显式需求，按可见 ID 准备当前包并读取正文，不改变会话或默认选择。

@@ -123,6 +123,10 @@
   color: var(--muted-foreground);
   background: var(--muted);
 }
+/* 专家头像、连接器图标替换首字母，尺寸和圆角保持一致 */
+.capability-avatar {
+  object-fit: cover;
+}
 .capability-choice:hover {
   background: color-mix(in oklab, var(--muted) 65%, transparent);
 }
@@ -536,6 +540,14 @@
 .composer-expert-icon {
   flex-shrink: 0;
   color: var(--primary);
+}
+.composer-expert-avatar {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: -3px;
+  border-radius: 999px;
+  object-fit: cover;
 }
 .composer-expert-name {
   min-width: 0;

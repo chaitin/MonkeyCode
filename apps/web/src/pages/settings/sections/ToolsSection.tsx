@@ -15,8 +15,10 @@ import { useAuth } from '@/entities/account/store'
 import { useSettings, type McpServer, type ServerConnector } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { resourceSharingSummary, resourceCategory } from '@/features/settings/resources'
+import { resourceSearchText } from '@/features/settings/localized'
 import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
+import { TagBadges } from '../TagFilter'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
@@ -45,8 +47,8 @@ export function ToolsSection() {
   const entries = useMemo<ResourceLibraryEntry<ToolEntry>[]>(() => [
     ...(config?.server.connectors ?? []).map(connector => ({
       id: 'server/' + connector.id, name: connector.name, category: resourceCategory(connector, userId),
-      search: [connector.description, connector.user?.name, ...(connector.tools ?? []).map(tool => tool.name)].filter(Boolean).join(' '),
-      defaultUse: config?.resourcePreferences.enabled['mcp/' + connector.runtimeName] ?? connectionDefaultEnabled(connector), value: { kind: 'server' as const, connector },
+      search: [resourceSearchText(connector), connector.user?.name, ...(connector.tools ?? []).map(tool => tool.name)].filter(Boolean).join(' '),
+      defaultUse: config?.resourcePreferences.enabled['mcp/' + connector.runtimeName] ?? connectionDefaultEnabled(connector), tags: connector.tags, value: { kind: 'server' as const, connector },
     })),
     ...(config?.mcp ?? []).map(server => ({
       id: 'local/' + server.name, name: server.name, category: 'mine' as const, search: [server.command, server.url].filter(Boolean).join(' '),
@@ -55,11 +57,12 @@ export function ToolsSection() {
   ], [config?.server.connectors, config?.mcp, config?.resourcePreferences.enabled, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
+  const getTags = useSettings(s => s.getConnectorTags)
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
   return <ResourcePage>
     <RestartBanner />
-    <ResourceGroup library={library} searchLabel={t('settings.tools.search')} defaults
+    <ResourceGroup library={library} searchLabel={t('settings.tools.search')} defaults loadTags={getTags}
       actions={category === 'mine' && <>
         <Button size="sm" variant="outline" onClick={() => setLocalEditing({ server: null })}>{t('settings.tools.addLocal')}</Button>
         <ResourceCreateButton label={t('settings.tools.addTitle')} onClick={() => setEditing({ id: null })} />
@@ -82,8 +85,11 @@ export function ToolsSection() {
             />
           }
           const connector = value.connector
-          return <ResourceRow key={id} icon={McpServerIcon} name={connector.name} description={connector.description} user={connector.user ?? null} onOpen={() => setTools({ connector })}
-            badges={<Badge variant="secondary">{connector.authorization_mode === 'independent' ? t('settings.credentials.count', { count: connector.credentials?.filter(c => c.authorization_status !== 'revoked').length ?? 0 }) : t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status ?? '' })}</Badge>}
+          return <ResourceRow key={id} icon={McpServerIcon} image={{ kind: 'connector', id: connector.id, path: connector.icon_path }} name={connector.name} description={connector.description} user={connector.user ?? null} onOpen={() => setTools({ connector })}
+            badges={<>
+              <Badge variant="secondary">{connector.authorization_mode === 'independent' ? t('settings.credentials.count', { count: connector.credentials?.filter(c => c.authorization_status !== 'revoked').length ?? 0 }) : t('settings.tools.authStatus.' + connector.authorization_status, { defaultValue: connector.authorization_status ?? '' })}</Badge>
+              {category === 'team' && <TagBadges tags={connector.tags ?? []} onSelect={id => library.changeTags([id])} />}
+            </>}
             metadata={[
               connector.authorization_mode === 'independent' ? '' : t('settings.tools.toolCount', { count: connector.tools?.length ?? 0 }),
               resourceSharingSummary(connector, t),

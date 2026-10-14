@@ -30,8 +30,10 @@ export interface ServerResources {
   skills: Record<string, unknown>[]
   experts: Record<string, unknown>[]
   connectors: Record<string, unknown>[]
-  /** 按路径直接应答的文件：技能包（Buffer）、专家清单、资源详情（JSON 文本） */
+  /** 按路径直接应答的文件：技能包（Buffer）、专家清单、资源详情（JSON 文本）、专家头像与连接器图标（按路径不含查询串） */
   files: Record<string, ServerFile>
+  /** 技能、专家、连接器的标签目录；缺省为空目录 */
+  tags?: Partial<Record<'skills' | 'experts' | 'connectors', { version: string; tags: { id: string; name: string }[] }>>
   /** POST /api/v1/resources/resolve 的答复；缺省按 connector_ids 与专家清单里的连接器回答 */
   resolve?: (input: Record<string, unknown>) => unknown
   share?: (input: Record<string, unknown>, remove: boolean) => void
@@ -96,7 +98,8 @@ export async function startControlPlane(options: ControlPlaneOptions = {}): Prom
     if (path === '/api/v1/api-keys' && method === 'POST') return json(response, 200, { id: `device-key-${++keys}`, api_key: GATEWAY_KEY, key_prefix: 'mk', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null })
     if (/^\/api\/v1\/api-keys\/[^/]+\/rotate$/.test(path) && method === 'POST') return json(response, 200, { id: `device-key-${++keys}`, api_key: GATEWAY_KEY, key_prefix: 'mk', scopes: ['model:invoke', 'mcp:invoke'], expires_at: null })
     if (/^\/api\/v1\/api-keys\/[^/]+$/.test(path) && method === 'DELETE') return response.writeHead(204).end()
-    if (path === '/api/v1/skills/tags' && method === 'GET') return json(response, 200, { version: 'v1', tags: [] })
+    const tagKind = /^\/api\/v1\/(skills|experts|connectors)\/tags$/.exec(path)?.[1] as 'skills' | 'experts' | 'connectors' | undefined
+    if (tagKind && method === 'GET') return json(response, 200, resources.tags?.[tagKind] ?? { version: 'v1', tags: [] })
     if (path === '/api/v1/resources/resolve' && method === 'POST') return json(response, 200, resolve(JSON.parse(body || '{}') as Record<string, unknown>))
     const kind = /^\/api\/v1\/(rules|skills|experts|connectors)$/.exec(path)?.[1] as 'rules' | 'skills' | 'experts' | 'connectors' | undefined
     if (kind && method === 'GET') return json(response, 200, catalog(kind))

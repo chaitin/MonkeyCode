@@ -11,6 +11,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { ComposerSubmenu } from '@/features/sessions/ComposerMenu'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
+import { useLocalizedConfig, useLocalizedExpert } from '@/features/settings/useLocalized'
 import { useConnectorSetup } from '@/features/settings/connector-setup'
 import { ExpertPanel, RulesPanel, SkillsPanel, ToolsPanel, type CapabilitySection } from './CapabilityPickers'
 import { draftPreferences, ruleChoices, skillChoices, toolChoices, type ToolConnection } from './capability-choices'
@@ -34,7 +35,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   draft: { changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void; onExpertChange?(id: string): void }
 })) {
   const { t } = useTranslation()
-  const config = useSettings(s => s.config)
+  const config = useLocalizedConfig()
   const state = useSettings(s => props.sessionId ? s.sessionResources[props.sessionId] : undefined)
   const load = useSettings(s => s.loadResources)
   const setResource = useSettings(s => s.setSessionResourceEnabled)
@@ -54,7 +55,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     void load(props.sessionId).catch(error => { if (request.current === current) setError(errorMessage(error)) })
   }
   useEffect(() => () => { request.current++ }, [props.sessionId, load])
-  const expert = state?.expert ?? config?.expertSummaries.find(e => e.id === props.expertId)
+  const sessionExpert = useLocalizedExpert(state?.expert)
+  const expert = sessionExpert ?? config?.expertSummaries.find(e => e.id === props.expertId)
   const preferences = props.draft && config ? draftPreferences(config, props.draft.changes, expert) : state?.preferences
   const rules = config && preferences ? ruleChoices(config, preferences, expert, state) : []
   const skills = config && preferences ? skillChoices(config, preferences, expert, state) : []

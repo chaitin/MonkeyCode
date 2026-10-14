@@ -50,14 +50,15 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
   return { load, source: (relative: string) => resolve(root, relative) }
 }
 
-/** react-i18next 替身：返回 key，并把 {{name}} 插值替换成传入的值，便于断言 */
-export function fakeTranslation() {
+/** react-i18next 替身：返回 key，并把 {{name}} 插值替换成传入的值，便于断言；界面语言默认 zh-CN，服务端资源按它挑选翻译 */
+export function fakeTranslation(language = 'zh-CN') {
   return {
     useTranslation: () => ({
       t: (key: string, values: Record<string, unknown> = {}) => {
         const pairs = Object.entries(values).map(([name, value]) => `${name}=${String(value)}`)
         return pairs.length ? `${key} ${pairs.join(' ')}` : key
       },
+      i18n: { language },
     }),
   }
 }

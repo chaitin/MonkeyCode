@@ -62,7 +62,7 @@ const importHost = { pickFiles: async (): Promise<{ name: string; uri: string }[
 const dependencies: Record<string, unknown> = {
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
-  'react-i18next': { useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}: ${values.name}` : key) }) },
+  'react-i18next': { useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}: ${values.name}` : key), i18n: { language: 'zh-CN' } }) },
   sonner: { toast: { success: (text: string) => messages.push(text), error: (text: string) => messages.push(text) } },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => managedSections.push(section) }) },
   '@/features/settings/store': { useSettings: (select: any) => settings(select) },
@@ -462,6 +462,29 @@ test('capability expert choice is single select and only changes the new convers
   assert.equal(radios.length, 3)
   await click(radios[2] as HTMLElement)
   assert.deepEqual(selected, ['writer'])
+})
+
+test('the composer expert picker shows localized names and server avatars, and searches every language', async t => {
+  const { catalog } = capabilityFixture()
+  catalog.expertSummaries[0] = { ...catalog.expertSummaries[0], name_i18n: { 'zh-CN': '代码审查' }, avatar_path: '/api/v1/experts/reviewer/avatar?v=2' }
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: {}, getResourceImage: async () => 'data:image/png;base64,BBBB' }, {
+    expertId: '', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {},
+  })
+  await openCapabilities(view, 'experts')
+  await React.act(async () => { await tick() })
+  const menu = activeSubmenu()!
+  const option = [...menu.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent?.includes('代码审查'))
+  assert.ok(option, 'the translated name replaces the base name')
+  assert.equal(option.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,BBBB')
+  const plain = [...menu.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent?.includes('Report writer'))!
+  assert.equal(plain.querySelector('img'), null, 'experts without an avatar keep the initial')
+  const search = menu.querySelector<HTMLInputElement>('input')!
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'Code reviewer')
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await tick()
+  })
+  assert.deepEqual([...menu.querySelectorAll('[role="menuitemradio"]')].map(item => item.textContent?.includes('代码审查')), [true], 'the base name still finds the localized expert')
 })
 
 test('a draft without expert choice (design tasks) omits the expert entry but keeps the other sections', async t => {
@@ -1766,7 +1789,7 @@ test('the team tag picker uses API labels and automatically appends on scroll wi
   const trigger = button('settings.skills.filterTags', view)
   await click(trigger)
   const popup = document.querySelector('[data-slot="popover-content"]')!
-  const scroller = popup.querySelector<HTMLElement>('[data-skill-tags-scroll]')!
+  const scroller = popup.querySelector<HTMLElement>('[data-tag-filter-scroll]')!
   assert.equal(reads, 1)
   assert.equal(popup.querySelectorAll('[role="checkbox"]').length, 30)
   assert.match(popup.textContent!, /API tag 0/)
@@ -2110,6 +2133,61 @@ test('skills menu offers a use path without static draft saving text', async t =
   assert.doesNotMatch(menu.textContent!, /capabilities.draftSave|capabilities.sessionSave/)
   await click([...menu.querySelectorAll('[role="menuitem"]')].find(item => item.textContent?.startsWith('capabilities.skills.use'))! as HTMLElement)
   assert.equal(used, 1)
+})
+
+test('team experts show localized text and avatars, search every language, and filter by tags', async t => {
+  const data = config()
+  const expert = (id: string, extra: Record<string, unknown>) => ({ id, prompt: '', available: true, issues: [], skills: [], ownership_type: 'system', ...extra })
+  data.server.experts = [
+    expert('e1', { name: 'Reviewer', description: 'Reviews code', name_i18n: { 'zh-CN': '审查专家' }, description_i18n: { zh: '审查代码改动' },
+      tags: [{ id: 'tag-code', name: 'Code' }], avatar_path: '/api/v1/experts/e1/avatar?v=1' }),
+    expert('e2', { name: 'Writer', description: 'Writes reports', tags: [] }),
+  ]
+  const images: string[] = [], tagLoads: string[] = []
+  const view = await mount(t, ExpertsSection, { config: data,
+    getResourceImage: async (kind: string, id: string) => { images.push(kind + ':' + id); return 'data:image/png;base64,AAAA' },
+    getExpertTags: async () => { tagLoads.push('experts'); return { version: '1', tags: [{ id: 'tag-code', name: 'Code' }] } },
+  })
+  await React.act(async () => { await tick() })
+  const rows = () => [...view.querySelectorAll('[data-resource-row]')].map(row => row.querySelector('button')?.textContent)
+  assert.deepEqual(rows(), ['审查专家', 'Writer'], 'the UI language picks the translation; untranslated experts keep their name')
+  assert.match(view.textContent!, /审查代码改动/)
+  assert.deepEqual(images, ['expert:e1'], 'only experts with an avatar path ask the runtime for an image')
+  assert.equal(view.querySelector('[data-resource-row] img')?.getAttribute('src'), 'data:image/png;base64,AAAA')
+  const search = view.querySelector<HTMLInputElement>('input[aria-label="settings.experts.search"]')!
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'reviewer')
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await tick()
+  })
+  assert.deepEqual(rows(), ['审查专家'], 'the base name still matches after localizing')
+  await click(button('settings.resources.clearFilters', view))
+  await click(button('Code', view))
+  assert.deepEqual(rows(), ['审查专家'], 'a row tag filters to that tag')
+  await click(button('settings.resources.filterTags (1)', view))
+  await React.act(async () => { await tick() })
+  assert.deepEqual(tagLoads, ['experts'], 'the tag catalog loads when the filter opens')
+  const popup = document.querySelector('[data-slot="popover-content"]')!
+  assert.match(popup.textContent!, /settings\.resources\.untagged1/)
+  assert.match(popup.textContent!, /Code1/)
+  await click([...popup.querySelectorAll<HTMLElement>('[role="checkbox"]')][0])
+  assert.deepEqual(rows(), ['审查专家', 'Writer'], 'untagged experts can be added to the selection')
+  await click(button('settings.resources.categories.mine', view))
+  assert.doesNotMatch(view.textContent!, /settings\.resources\.filterTags/, 'tags filter team resources only, like skills')
+})
+
+test('connector icons fall back to the connector icon when the image cannot be read', async t => {
+  const data = config()
+  data.server.connectors = [{ id: 'c1', runtimeName: 'docs', name: 'Docs', name_i18n: { 'zh-CN': '文档' }, description: '', ownership_type: 'system', authorization_mode: 'none', authorization_status: 'not_required',
+    capabilities: ['catalog', 'invoke'], tools: [], icon_path: '/api/v1/connectors/c1/icon?v=1', tags: [{ id: 'tag-docs', name: 'Docs tag' }] }]
+  const view = await mount(t, ToolsSection, { config: data, getResourceImage: async () => { throw new Error('resource_image_unavailable') }, getConnectorTags: async () => ({ version: '1', tags: [] }) })
+  await React.act(async () => { await tick() })
+  const row = view.querySelector('[data-resource-row]')!
+  assert.match(row.textContent!, /文档/)
+  assert.match(row.textContent!, /Docs tag/)
+  const media = row.querySelector('[data-slot="item-media"]')!
+  assert.equal(media.querySelector('img'), null, 'a failed image keeps the placeholder icon')
+  assert.equal(media.childElementCount, 1, 'the placeholder stays visible')
 })
 
 test('local MCP editor prefills masked environment keys with blank values and sends them back blank', async (t) => {

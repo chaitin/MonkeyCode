@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { resourceCategory } from '@monkeyai/protocol/resource-ownership'
+import { resourceNameVariants, resourceSearchText } from './localized'
 import type { ResourceCategory } from '@monkeyai/protocol'
 import type { ConfigView, ServerSkill } from './store'
 
@@ -23,28 +24,32 @@ export interface SkillEntry {
   category: ResourceCategory
   tags: { id: string; name: string }[]
   server?: ServerSkill
-  search: { name: string; tags: string; description: string }
+  /** name 是显示的名称，用于排序；names 是所有语言的名称，用于匹配 */
+  search: { name: string; names: string; tags: string; description: string }
 }
 
 export function indexSkills(config: Pick<ConfigView, 'server' | 'skills'>, userId?: string): SkillEntry[] {
   return [
     ...config.server.skills.map(skill => {
       const category = resourceCategory(skill, userId)
-      return { id: skill.resourceId, name: skill.name, description: skill.description, category, tags: category === 'team' ? skill.tags : [], server: skill }
+      // 服务端技能的名称、描述按所有语言检索，切换界面语言前后都能搜到
+      return { id: skill.resourceId, name: skill.name, description: skill.description, category, tags: category === 'team' ? skill.tags : [], server: skill,
+        text: { name: resourceNameVariants(skill), description: resourceSearchText(skill) } }
     }),
-    ...config.skills.map(skill => ({ id: skill.id, name: skill.name, description: skill.description, category: 'mine' as const, tags: [] })),
-  ].map(skill => ({ ...skill, search: { name: normalize(skill.name), tags: normalize(skill.tags.map(t => t.name).join(' ')), description: normalize(skill.description) } })).sort(compareSkillNames)
+    ...config.skills.map(skill => ({ id: skill.id, name: skill.name, description: skill.description, category: 'mine' as const, tags: [], text: { name: skill.name, description: skill.description } })),
+  ].map(({ text, ...skill }) => ({ ...skill, search: { name: normalize(skill.name), names: normalize(text.name), tags: normalize(skill.tags.map(t => t.name).join(' ')), description: normalize(text.description) } })).sort(compareSkillNames)
 }
 
 export function querySkills(entries: SkillEntry[], query: SkillQuery, defaults: Record<string, boolean> = {}) {
   const needle = normalize(query.text), words = needle.split(/\s+/u).filter(Boolean)
-  const rank = (s: SkillEntry) => !needle || s.search.name === needle ? 0 : s.search.name.startsWith(needle) ? 1 : s.search.name.includes(needle) ? 2 : s.search.tags.includes(needle) ? 3 : 4
+  // 完全匹配、前缀匹配按显示的名称排；其他语言的名称命中排在其后
+  const rank = (s: SkillEntry) => !needle || s.search.name === needle ? 0 : s.search.name.startsWith(needle) ? 1 : s.search.names.includes(needle) ? 2 : s.search.tags.includes(needle) ? 3 : 4
   const tagCounts = new Map<string, { id: string; name: string; count: number }>()
   let untagged = 0
   const filtered = entries.filter(skill => {
     if (skill.category !== query.source) return false
     if (query.defaultOnly && defaults[skill.id] !== true) return false
-    if (!words.every(word => [skill.search.name, skill.search.tags, skill.search.description].some(value => value.includes(word)))) return false
+    if (!words.every(word => [skill.search.names, skill.search.tags, skill.search.description].some(value => value.includes(word)))) return false
     if (query.source !== 'team') return true
     if (!skill.tags.length) untagged++
     for (const tag of skill.tags) {

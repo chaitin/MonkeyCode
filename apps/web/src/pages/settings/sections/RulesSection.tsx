@@ -10,6 +10,7 @@ import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { useAuth } from '@/entities/account/store'
 import { resourceCategory, resourceSharingSummary } from '@/features/settings/resources'
+import { resourceSearchText } from '@/features/settings/localized'
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
@@ -25,7 +26,7 @@ export function RulesSection() {
   const [sharing, setSharing] = useState<ServerRule | null>(null)
   const [viewing, setViewing] = useState<ServerRule | null>(null)
   const entries = useMemo(() => (config?.server.rules ?? []).map(rule => ({
-    id: rule.id, name: rule.name, category: resourceCategory(rule, userId), search: [rule.content, rule.user?.name].filter(Boolean).join(' '),
+    id: rule.id, name: rule.name, category: resourceCategory(rule, userId), search: [resourceSearchText(rule), rule.content, rule.user?.name].filter(Boolean).join(' '),
     defaultUse: rule.required || (config?.resourcePreferences.enabled['rule/server/' + rule.id] ?? resourceCategory(rule, userId) === 'team'), value: rule,
   })), [config?.server.rules, config?.resourcePreferences.enabled, userId])
   const library = useResourceLibrary(entries)

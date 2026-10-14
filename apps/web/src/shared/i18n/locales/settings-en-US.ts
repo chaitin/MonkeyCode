@@ -28,6 +28,7 @@ export const settingsEn = {
   close: 'Close settings',
   resources: {
     categoriesLabel: 'Resource categories', operations: 'Actions', viewDetails: 'View details', clearFilters: 'Clear filters', noMatches: 'No matching resources', showMore: 'Show more', defaultUse: 'Enabled by default in new conversations', onlyDefaults: 'Only enabled by default',
+    filterTags: 'Tags', searchTags: 'Search tags', untagged: 'Untagged', tagsUnavailable: 'Could not load tags', clearTags: 'Clear tags', retry: 'Retry', noTagMatches: 'No matching tags',
     creator: 'Created by',
     owner: 'Creator', ownerLabel: 'Creator: {{name}}', ownerUnknown: 'Not provided',
     refresh: 'Refresh resources',
@@ -446,7 +447,7 @@ export const settingsEn = {
     reviewSelection: 'This older conversation has no saved skill selection. Review and confirm the skills to use.', confirmSelection: 'Confirm selection', showMore: 'Show more skills',
     catalogUnavailable: 'The skill catalog could not be refreshed. Previously loaded skills are still shown.',
     search: 'Search names or descriptions', searchWithTags: 'Search names, descriptions or tags', filterTags: 'Tags', searchTags: 'Search tags',
-    untagged: 'Untagged', tagsUnavailable: 'Could not load tags', clearTags: 'Clear tags', clearFilters: 'Clear filters', noMatches: 'No matching skills',
+    untagged: 'Untagged', tagsUnavailable: 'Could not load tags', clearTags: 'Clear tags', clearFilters: 'Clear filters', noMatches: 'No matching skills', noTagMatches: 'No matching tags',
     categoriesLabel: 'Skill categories', categories: { team: 'Team', mine: 'Mine', shared: 'Shared with me' },
     defaultUse: 'Enabled by default in new conversations',
     onlyDefaults: 'Only enabled by default', noDefaults: 'No skills enabled by default in this category yet',

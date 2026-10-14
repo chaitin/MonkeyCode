@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 提供资源准备、激活、热更新和客户端资源快照。
+ * [OUTPUT]: 提供资源准备、激活、热更新和客户端资源快照；服务端专家补目录当前的多语言、头像与标签。
  * [POS]: session 的资源协调器；创建时继承 creation.go 的总截止时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -504,6 +504,27 @@ func (r *Resources) state(s *LiveSession) map[string]any {
 	}
 	if expert := s.resourceExpert; expert != nil {
 		summary := map[string]any{"id": expert.ID, "name": expert.Definition.Name, "description": expert.Definition.Description, "skills": expert.Skills, "ruleIds": expert.Definition.RuleIDs, "connectors": expert.Definition.Connectors, "scope": expert.Scope, "origin": expert.Origin}
+		// 服务端专家的翻译、头像与标签取目录当前值：只用于展示，会话里的专家快照不变
+		if expert.Server && r.deps.resources != nil {
+			if current, ok := r.deps.resources.ServerExpert(expert.ID); ok {
+				for key, value := range resourcesync.ExpertDisplay(current) {
+					summary[key] = value
+				}
+				descriptions := resourcesync.ExpertSkillDescriptions(current)
+				skills := []map[string]any{}
+				for _, skill := range expert.Skills {
+					item := map[string]any{"id": skill.ID, "name": skill.Name, "description": skill.Description}
+					if skill.Invokable != nil {
+						item["invokable"] = *skill.Invokable
+					}
+					if translated := descriptions[skill.ID]; translated != nil {
+						item["description_i18n"] = translated
+					}
+					skills = append(skills, item)
+				}
+				summary["skills"] = skills
+			}
+		}
 		if expert.User != nil {
 			summary["user"] = expert.User
 		}

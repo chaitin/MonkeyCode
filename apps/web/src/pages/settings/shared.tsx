@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库、会话连接状态、宿主路径入口与统一错误提示。
- * [OUTPUT]: 导出配置加载 hook、加载提示、刷新入口、重启提示与路径行。
+ * [OUTPUT]: 导出配置加载 hook（按界面语言本地化）、加载提示、刷新入口、重启提示与路径行。
  * [POS]: 设置分区的共享交互；运行时就绪后读取配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,12 +13,14 @@ import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings } from '@/features/settings/store'
+import { localizeConfig } from '@/features/settings/localized'
 import { useSessions } from '@/features/sessions/store'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 
-/** 进入设置页时拉一次配置；运行时没连上就等它连上 */
+/** 进入设置页时拉一次配置；运行时没连上就等它连上。返回的配置已按界面语言本地化，只用于展示 */
 export function useSettingsData() {
+  const { i18n } = useTranslation()
   const ready = useSessions((s) => s.ready)
   const config = useSettings((s) => s.config)
   const loading = useSettings((s) => s.loading)
@@ -27,7 +29,7 @@ export function useSettingsData() {
   useEffect(() => {
     if (ready && !config && !loading && !error) void load()
   }, [ready, config, loading, error, load])
-  return { config, loading: loading || (!ready && !config), error }
+  return { config: config && localizeConfig(config, i18n.language), loading: loading || (!ready && !config), error }
 }
 
 /** 配置改完提示重启引擎 */

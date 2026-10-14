@@ -9,7 +9,7 @@ import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IDEMPOTENCY_KEY, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MAX, FEEDBACK_RATING_MIN, parseFeedbackImage, type FeedbackSubmitRequest } from './feedback.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
-import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
+import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceImageKind, ResourceInputs, ShareableResourceType, SkillPackagesChanged } from './resources'
 import type { LocalMcpServer } from './mcp'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import { isManifestError, parseCapabilityManifest, type CapabilitiesSnapshot, type CapabilityManifest, type CapabilityResetRequest, type CapabilitySessionRequest } from './capabilities.ts'
@@ -60,6 +60,7 @@ function described<P>(fields: Record<string, Rule>, checks: string, params: (val
 }
 
 const MANAGED_RESOURCE_TYPES = ['rule', 'skill', 'connector', 'expert'] as const satisfies readonly ManagedResourceType[]
+const RESOURCE_IMAGE_KINDS = ['expert', 'connector'] as const satisfies readonly ResourceImageKind[]
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -344,6 +345,10 @@ export const MONKEYAI_METHODS = {
   resourcesShare: request<{ kind: ShareableResourceType; id: string; user_ids?: string[]; group_ids?: string[]; remove?: boolean }>('_monkeyai/resources/share', '共享或撤销共享资源', shape({ kind: 'string', ...byId, user_ids: 'string[]?', group_ids: 'string[]?', remove: 'boolean?' })),
   resourcesSkillsContent: request<{ id: string }>('_monkeyai/resources/skills/content', '读取技能包的 SKILL.md', shape(byId)),
   resourcesSkillTags: request<Record<string, never>>('_monkeyai/resources/skills/tags', '读取技能标签目录', shape({})),
+  resourcesExpertTags: request<Record<string, never>>('_monkeyai/resources/experts/tags', '读取专家标签目录', shape({})),
+  resourcesConnectorTags: request<Record<string, never>>('_monkeyai/resources/connectors/tags', '读取连接器标签目录', shape({})),
+  // 只按目录里的 id 找路径，界面不能让 runtime 带凭证去读任意地址
+  resourcesImage: request<{ kind: ResourceImageKind; id: string }>('_monkeyai/resources/image', '读取专家头像或连接器图标，返回 data URL', shape({ kind: RESOURCE_IMAGE_KINDS, ...byId })),
   resourcesSkillPrepare: request<{ id: string }>('_monkeyai/resources/skills/prepare', '按明确选择准备技能，不修改默认值', shape(byId)),
   resourcesSkillPackages: request<{ ids: string[] }>('_monkeyai/resources/skills/packages', '技能包准备状态', shape({ ids: 'string[]' })),
   resourcesSkillRetry: request<{ id: string }>('_monkeyai/resources/skills/retry', '重试一个技能包', shape(byId)),

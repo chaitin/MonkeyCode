@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好和能力专家清单。
- * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置。
+ * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置；服务端规则与技能带多语言展示文本。
  * [POS]: session 的资源编目与身份来源；会话和统计适配读取其快照。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
@@ -45,6 +46,9 @@ type ConversationRule struct {
 	Origin        string `json:"origin,omitempty"`
 	Source        string `json:"source"`
 	Required      bool   `json:"required"`
+	// 服务端规则的多语言展示文本；规则没有基础说明，只有翻译
+	NameI18n        controlplane.Localized `json:"name_i18n,omitempty"`
+	DescriptionI18n controlplane.Localized `json:"description_i18n,omitempty"`
 }
 
 // CompiledSkill 是引擎可读的一个技能包。
@@ -66,6 +70,9 @@ type CompiledSkill struct {
 	SharedUsers   any    `json:"shared_users,omitempty"`
 	SharedGroups  any    `json:"shared_groups,omitempty"`
 	Revision      any    `json:"revision,omitempty"`
+	// 服务端技能的多语言展示文本
+	NameI18n        controlplane.Localized `json:"name_i18n,omitempty"`
+	DescriptionI18n controlplane.Localized `json:"description_i18n,omitempty"`
 }
 
 // ConnectorDependency 是专家对连接器的依赖。
@@ -809,7 +816,7 @@ func (l *Library) Refresh() {
 			if rule.OwnershipType == "user" {
 				source = "personal"
 			}
-			rules = append(rules, ConversationRule{ID: "rule/server/" + rule.ID, ReferenceID: rule.ID, Name: rule.Name, Content: rule.Content, OwnershipType: rule.OwnershipType, User: rule.User, Revision: revisionOf(rule.Revision), Scope: rule.Scope, Origin: "server", Source: source, Required: rule.Required})
+			rules = append(rules, ConversationRule{ID: "rule/server/" + rule.ID, ReferenceID: rule.ID, Name: rule.Name, Content: rule.Content, OwnershipType: rule.OwnershipType, User: rule.User, Revision: revisionOf(rule.Revision), Scope: rule.Scope, Origin: "server", Source: source, Required: rule.Required, NameI18n: rule.NameI18n, DescriptionI18n: rule.DescriptionI18n})
 			ruleContents[rule.ID] = rule.Content
 		}
 	}
@@ -836,7 +843,7 @@ func (l *Library) Refresh() {
 			if skill.PackageDir != nil {
 				path = *skill.PackageDir
 			}
-			compiled := CompiledSkill{ID: "skill/server/" + skill.ID, Path: path, Scope: skill.Scope, Origin: "server", OwnershipType: skill.OwnershipType, User: skill.User, SharedUsers: skill.SharedUsers, SharedGroups: skill.SharedGroups, Revision: skill.Revision, Version: version, Name: skill.Name, Description: skill.Description, Invokable: skill.Invokable, Enabled: skill.PackageDir != nil}
+			compiled := CompiledSkill{ID: "skill/server/" + skill.ID, Path: path, Scope: skill.Scope, Origin: "server", OwnershipType: skill.OwnershipType, User: skill.User, SharedUsers: skill.SharedUsers, SharedGroups: skill.SharedGroups, Revision: skill.Revision, Version: version, Name: skill.Name, Description: skill.Description, Invokable: skill.Invokable, Enabled: skill.PackageDir != nil, NameI18n: skill.NameI18n, DescriptionI18n: skill.DescriptionI18n}
 			if skill.CommandName != nil {
 				compiled.CommandName = *skill.CommandName
 			}

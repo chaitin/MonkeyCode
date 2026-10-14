@@ -88,10 +88,24 @@ export interface SkillContent {
   content: string
   package_sha256?: string
 }
-export interface SkillTags {
-  version: string
-  tags: { id: string; name: string }[]
+/**
+ * 服务端资源的多语言文本：语言标签（BCP 47，如 zh-CN、en-US、en）→ 文本，原样透传服务端映射。
+ * 不保证每种语言都有，界面按当前语言挑选，缺失时用基础 name / description；规则没有基础描述。
+ */
+export interface LocalizedText {
+  name_i18n?: Record<string, string>
+  description_i18n?: Record<string, string>
 }
+export interface ResourceTag { id: string; name: string }
+/** 技能、专家、连接器的标签目录（各自的 /tags 接口） */
+export interface ResourceTags {
+  version: string
+  tags: ResourceTag[]
+}
+export type SkillTags = ResourceTags
+/** 专家头像或连接器图标：runtime 带账号凭证读取后转成 data URL，界面的 CSP 只放行 data: 图片 */
+export interface ResourceImage { dataUrl: string }
+export type ResourceImageKind = 'expert' | 'connector'
 export type SkillPackageStatus = 'absent' | 'queued' | 'downloading' | 'verifying' | 'ready' | 'failed'
 /** Download state is account scoped and independent of a session's accepted resource configuration. */
 export interface SkillPackageState {
@@ -105,7 +119,7 @@ export interface SkillPackageState {
 }
 export interface SkillPackagesChanged { stateVersion: number; items: SkillPackageState[] }
 /** Public catalog view. A downloadable entry does not imply a selected session resource. */
-export interface SkillCatalogItem extends ResourceOwnership {
+export interface SkillCatalogItem extends ResourceOwnership, LocalizedText {
   id: string
   resourceId: string
   name: string
@@ -114,7 +128,7 @@ export interface SkillCatalogItem extends ResourceOwnership {
   version: string | null
   updated_at: string
   ready: boolean
-  tags: { id: string; name: string }[]
+  tags: ResourceTag[]
   command_name?: string | null
   invokable?: boolean | null
 }
@@ -159,16 +173,16 @@ export interface UserExpert extends UserResource {
   connectors: ConnectorDependency[]
 }
 /** 只读专家预览；由公开清单投影，不包含包下载路径或连接凭据。 */
-export interface ExpertDetailsView {
+export interface ExpertDetailsView extends LocalizedText {
   expert_id: string
   name?: string
   prompt: string
   version: string
   available: boolean
   default_model_id?: string | null
-  rules: { id: string; name: string; content: string; required: boolean }[]
-  skills: { id: string; name: string; description: string }[]
-  connectors: { id: string; name: string; required: boolean; tool_allowlist: string[]; tool_denylist: string[] }[]
+  rules: ({ id: string; name: string; content: string; required: boolean } & LocalizedText)[]
+  skills: ({ id: string; name: string; description: string } & LocalizedText)[]
+  connectors: ({ id: string; name: string; required: boolean; tool_allowlist: string[]; tool_denylist: string[] } & LocalizedText)[]
   issues: ResourceIssue[]
 }
 export interface OAuthConnectionConfig {
@@ -266,11 +280,13 @@ export interface AgentCredential extends ConnectorCredential {
   tools_version?: string
   mcp_gateway?: MCPGateway
 }
-export interface AgentConnector extends ResourceOwnership {
+export interface AgentConnector extends ResourceOwnership, LocalizedText {
   id: string
   name: string
   description?: string
+  /** 有图标时为服务端读取路径（带 ?v= 摘要），内容变化路径就变；经 resources/image 取图 */
   icon_path?: string
+  tags?: ResourceTag[]
   authorization_mode: 'none' | 'centralized' | 'independent'
   authorization_method?: 'http_header' | 'oauth' | null
   authorization_status?: 'authorized' | 'not_required' | 'authorization_required'

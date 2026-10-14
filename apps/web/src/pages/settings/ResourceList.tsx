@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ComponentProps, ReactNode } from 'react'
-import type { UserSummary } from '@monkeyai/protocol'
+import type { ResourceImageKind, UserSummary } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { PlusSignIcon } from '@hugeicons/core-free-icons'
@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { cn } from '@monkeyai/ui/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { resourceOwnerSummary } from '@/features/settings/resources'
+import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 
 export function ResourcePage({ children }: { children: ReactNode }) {
   return <div className="flex min-w-0 flex-col gap-4">{children}</div>
@@ -38,8 +39,10 @@ export function ResourceList({ children, label, defaults = false, empty, emptyTe
   </Table>
 }
 
-export function ResourceRow({ icon, name, description, metadata, user, badges, actions, onOpen }: {
+export function ResourceRow({ icon, image, name, description, metadata, user, badges, actions, onOpen }: {
   icon: ComponentProps<typeof HugeiconsIcon>['icon']
+  /** 专家头像、连接器图标；取不到时退回 icon */
+  image?: { kind: ResourceImageKind; id: string; path?: string }
   name: string
   description?: ReactNode
   metadata?: ReactNode
@@ -52,7 +55,9 @@ export function ResourceRow({ icon, name, description, metadata, user, badges, a
   return <TableRow data-resource-row>
     <TableCell className="px-3 py-3 whitespace-normal">
       <div className="flex min-w-0 items-start gap-3">
-        <ItemMedia variant="icon" className="size-9 rounded-lg bg-muted/60 text-muted-foreground"><HugeiconsIcon icon={icon} className="size-4" /></ItemMedia>
+        <ItemMedia variant="icon" className="size-9 overflow-hidden rounded-lg bg-muted/60 text-muted-foreground">
+          {image ? <ResourceAvatar {...image} className="size-full object-cover" fallback={<HugeiconsIcon icon={icon} className="size-4" />} /> : <HugeiconsIcon icon={icon} className="size-4" />}
+        </ItemMedia>
         <div className="min-w-0 flex-1 space-y-1">
           {onOpen
             ? <Button variant="link" className="h-auto max-w-full min-w-0 justify-start p-0 text-left text-foreground" title={name} onClick={onOpen}><span className="truncate">{name}</span></Button>

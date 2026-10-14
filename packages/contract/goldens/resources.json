@@ -13,15 +13,91 @@
       }
     },
     {
-      "send": "_monkeyai/resources/get",
+      "send": "_monkeyai/resources/experts/tags",
       "id": 3,
+      "params": {}
+    },
+    {
+      "reply": 3,
+      "result": {
+        "version": "e1",
+        "tags": [
+          {
+            "id": "tag-review",
+            "name": "评审"
+          }
+        ]
+      }
+    },
+    {
+      "send": "_monkeyai/resources/connectors/tags",
+      "id": 4,
+      "params": {}
+    },
+    {
+      "reply": 4,
+      "result": {
+        "version": "c1",
+        "tags": [
+          {
+            "id": "tag-web",
+            "name": "Web"
+          }
+        ]
+      }
+    },
+    {
+      "send": "_monkeyai/resources/image",
+      "id": 5,
+      "params": {
+        "kind": "expert",
+        "id": "<expert>"
+      }
+    },
+    {
+      "reply": 5,
+      "result": {
+        "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "send": "_monkeyai/resources/image",
+      "id": 6,
+      "params": {
+        "kind": "connector",
+        "id": "<connector>"
+      }
+    },
+    {
+      "reply": 6,
+      "result": {
+        "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "send": "_monkeyai/resources/image",
+      "id": 7,
+      "params": {
+        "kind": "connector",
+        "id": "<expert>"
+      }
+    },
+    {
+      "reply": 7,
+      "error": {
+        "code": -32603
+      }
+    },
+    {
+      "send": "_monkeyai/resources/get",
+      "id": 8,
       "params": {
         "kind": "rule",
         "id": "<rule-mine>"
       }
     },
     {
-      "reply": 3,
+      "reply": 8,
       "result": {
         "resource": {
           "id": "<rule-mine>",
@@ -40,27 +116,27 @@
     },
     {
       "send": "_monkeyai/resources/get",
-      "id": 4,
+      "id": 9,
       "params": {
         "kind": "rule",
         "id": "<rule-team>"
       }
     },
     {
-      "reply": 4,
+      "reply": 9,
       "error": {
         "code": -32603
       }
     },
     {
       "send": "_monkeyai/resources/experts/details",
-      "id": 5,
+      "id": 10,
       "params": {
         "id": "<expert>"
       }
     },
     {
-      "reply": 5,
+      "reply": 10,
       "result": {
         "expert_id": "<expert>",
         "name": "审查专家",
@@ -79,7 +155,14 @@
           {
             "id": "<skill>",
             "name": "review",
-            "description": "Review code"
+            "description": "Review code",
+            "description_i18n": {
+              "en-US": "Review code",
+              "zh-CN": "审查代码"
+            },
+            "name_i18n": {
+              "zh-CN": "代码审查"
+            }
           }
         ],
         "connectors": [
@@ -90,21 +173,27 @@
             "tool_allowlist": [
               "search"
             ],
-            "tool_denylist": []
+            "tool_denylist": [],
+            "name_i18n": {
+              "en-US": "Search"
+            }
           }
         ],
-        "issues": []
+        "issues": [],
+        "name_i18n": {
+          "en": "Review expert"
+        }
       }
     },
     {
       "send": "_monkeyai/resources/skills/manifest",
-      "id": 6,
+      "id": 11,
       "params": {
         "id": "<skill>"
       }
     },
     {
-      "reply": 6,
+      "reply": 11,
       "result": {
         "name": "review",
         "description": "Review code",
@@ -114,31 +203,31 @@
     },
     {
       "send": "_monkeyai/resources/skills/prepare",
-      "id": 7,
+      "id": 12,
       "params": {
         "id": "<skill>"
       }
     },
     {
-      "reply": 7,
+      "reply": 12,
       "result": {}
     },
     {
       "send": "_monkeyai/resources/skills/prepare",
-      "id": 8,
+      "id": 13,
       "params": {
         "id": "<skill-broken>"
       }
     },
     {
-      "reply": 8,
+      "reply": 13,
       "error": {
         "code": -32603
       }
     },
     {
       "send": "_monkeyai/resources/skills/packages",
-      "id": 9,
+      "id": 14,
       "params": {
         "ids": [
           "skill/server/<skill>",
@@ -147,7 +236,7 @@
       }
     },
     {
-      "reply": 9,
+      "reply": 14,
       "result": [
         {
           "resourceId": "skill/server/<skill>",
@@ -159,20 +248,20 @@
     },
     {
       "send": "_monkeyai/resources/skills/content",
-      "id": 10,
+      "id": 15,
       "params": {
         "id": "<skill>"
       }
     },
     {
-      "reply": 10,
+      "reply": 15,
       "result": {
         "content": "# 审查\n\n先看 diff。"
       }
     },
     {
       "send": "_monkeyai/resources/preferences/set",
-      "id": 11,
+      "id": 16,
       "params": {
         "enabled": {
           "skill/server/<skill>": true,
@@ -185,7 +274,7 @@
       }
     },
     {
-      "reply": 11,
+      "reply": 16,
       "result": {
         "viewRevision": 4,
         "skillPackages": [
@@ -276,7 +365,14 @@
             "description": "Review code",
             "commandName": "review",
             "invokable": true,
-            "enabled": true
+            "enabled": true,
+            "description_i18n": {
+              "en-US": "Review code",
+              "zh-CN": "审查代码"
+            },
+            "name_i18n": {
+              "zh-CN": "代码审查"
+            }
           },
           {
             "id": "skill/local/local-notes",
@@ -301,7 +397,14 @@
             "scope": "team",
             "origin": "server",
             "source": "team",
-            "required": true
+            "required": true,
+            "name_i18n": {
+              "en-US": "Team rule"
+            },
+            "description_i18n": {
+              "en-US": "Must follow",
+              "zh-CN": "必须遵守"
+            }
           },
           {
             "id": "rule/server/<rule-mine>",
@@ -339,7 +442,20 @@
             "skills": [],
             "scope": "team",
             "origin": "server",
-            "ownership_type": "system"
+            "ownership_type": "system",
+            "avatar_path": "/api/v1/experts/<expert>/avatar?v=1",
+            "description_i18n": {
+              "en": "Rules, skills and a connector"
+            },
+            "name_i18n": {
+              "en": "Review expert"
+            },
+            "tags": [
+              {
+                "id": "tag-review",
+                "name": "评审"
+              }
+            ]
           }
         ],
         "server": {
@@ -357,7 +473,14 @@
               "description": "",
               "required": true,
               "updated_at": "",
-              "content": "# 团队规则\n\n必须遵守。\n"
+              "content": "# 团队规则\n\n必须遵守。\n",
+              "name_i18n": {
+                "en-US": "Team rule"
+              },
+              "description_i18n": {
+                "en-US": "Must follow",
+                "zh-CN": "必须遵守"
+              }
             },
             {
               "id": "<rule-mine>",
@@ -401,7 +524,14 @@
                 }
               ],
               "resourceId": "skill/server/<skill>",
-              "ready": true
+              "ready": true,
+              "description_i18n": {
+                "en-US": "Review code",
+                "zh-CN": "审查代码"
+              },
+              "name_i18n": {
+                "zh-CN": "代码审查"
+              }
             }
           ],
           "experts": [
@@ -422,7 +552,20 @@
               "issues": [],
               "prompt": "",
               "default_model_id": "",
-              "skills": []
+              "skills": [],
+              "avatar_path": "/api/v1/experts/<expert>/avatar?v=1",
+              "description_i18n": {
+                "en": "Rules, skills and a connector"
+              },
+              "name_i18n": {
+                "en": "Review expert"
+              },
+              "tags": [
+                {
+                  "id": "tag-review",
+                  "name": "评审"
+                }
+              ]
             }
           ],
           "connectors": [
@@ -458,7 +601,17 @@
               "tools_version": "1",
               "scope": "team",
               "origin": "server",
-              "runtimeName": "<connector-name>"
+              "runtimeName": "<connector-name>",
+              "icon_path": "/api/v1/connectors/<connector>/icon?v=1",
+              "name_i18n": {
+                "en-US": "Search"
+              },
+              "tags": [
+                {
+                  "id": "tag-web",
+                  "name": "Web"
+                }
+              ]
             }
           ]
         },
@@ -481,7 +634,14 @@
             "rule_ids": [],
             "connectors": [],
             "ownership_type": "system",
-            "source": "server"
+            "source": "server",
+            "avatar_path": "/api/v1/experts/<expert>/avatar?v=1",
+            "description_i18n": {
+              "en": "Rules, skills and a connector"
+            },
+            "name_i18n": {
+              "en": "Review expert"
+            }
           }
         ],
         "expertIssues": {
@@ -505,7 +665,7 @@
     },
     {
       "send": "session/new",
-      "id": 12,
+      "id": 17,
       "params": {
         "cwd": "<root>/workspace",
         "mcpServers": [],
@@ -522,7 +682,7 @@
       }
     },
     {
-      "reply": 12,
+      "reply": 17,
       "result": {
         "sessionId": "<id:1>",
         "modes": {
@@ -564,13 +724,13 @@
     },
     {
       "send": "_monkeyai/session/resources",
-      "id": 13,
+      "id": 18,
       "params": {
         "sessionId": "<id:1>"
       }
     },
     {
-      "reply": 13,
+      "reply": 18,
       "result": {
         "sessionId": "<id:1>",
         "instance": 1,
@@ -733,7 +893,21 @@
                 "enabled": false
               }
             ],
-            "tools_version": "1"
+            "tools_version": "1",
+            "icon_path": "/api/v1/connectors/<connector>/icon?v=1",
+            "name_i18n": {
+              "en-US": "Search"
+            },
+            "tags": [
+              {
+                "id": "tag-web",
+                "name": "Web"
+              },
+              {
+                "id": "",
+                "name": "无效"
+              }
+            ]
           }
         ],
         "connectorIssues": [],
@@ -766,7 +940,7 @@
     },
     {
       "send": "_monkeyai/session/resources/set",
-      "id": 14,
+      "id": 19,
       "params": {
         "sessionId": "<id:1>",
         "change": {
@@ -777,14 +951,14 @@
       }
     },
     {
-      "reply": 14,
+      "reply": 19,
       "error": {
         "code": -32603
       }
     },
     {
       "send": "_monkeyai/session/resources/set",
-      "id": 15,
+      "id": 20,
       "params": {
         "sessionId": "<id:1>",
         "change": {
@@ -839,7 +1013,7 @@
       }
     },
     {
-      "reply": 15,
+      "reply": 20,
       "result": {
         "sessionId": "<id:1>",
         "instance": 1,
@@ -1001,7 +1175,21 @@
                 "enabled": false
               }
             ],
-            "tools_version": "1"
+            "tools_version": "1",
+            "icon_path": "/api/v1/connectors/<connector>/icon?v=1",
+            "name_i18n": {
+              "en-US": "Search"
+            },
+            "tags": [
+              {
+                "id": "tag-web",
+                "name": "Web"
+              },
+              {
+                "id": "",
+                "name": "无效"
+              }
+            ]
           }
         ],
         "connectorIssues": [],
@@ -1034,13 +1222,13 @@
     },
     {
       "send": "_monkeyai/session/resources",
-      "id": 16,
+      "id": 21,
       "params": {
         "sessionId": "<id:1>"
       }
     },
     {
-      "reply": 16,
+      "reply": 21,
       "result": {
         "sessionId": "<id:1>",
         "instance": 1,
@@ -1202,7 +1390,21 @@
                 "enabled": false
               }
             ],
-            "tools_version": "1"
+            "tools_version": "1",
+            "icon_path": "/api/v1/connectors/<connector>/icon?v=1",
+            "name_i18n": {
+              "en-US": "Search"
+            },
+            "tags": [
+              {
+                "id": "tag-web",
+                "name": "Web"
+              },
+              {
+                "id": "",
+                "name": "无效"
+              }
+            ]
           }
         ],
         "connectorIssues": [],
@@ -1235,7 +1437,7 @@
     },
     {
       "send": "session/new",
-      "id": 17,
+      "id": 22,
       "params": {
         "cwd": "<root>/workspace",
         "mcpServers": [],
@@ -1246,7 +1448,7 @@
       }
     },
     {
-      "reply": 17,
+      "reply": 22,
       "result": {
         "sessionId": "<id:2>",
         "modes": {
@@ -1289,13 +1491,13 @@
     },
     {
       "send": "_monkeyai/session/resources",
-      "id": 18,
+      "id": 23,
       "params": {
         "sessionId": "<id:2>"
       }
     },
     {
-      "reply": 18,
+      "reply": 23,
       "result": {
         "sessionId": "<id:2>",
         "instance": 2,
@@ -1441,7 +1643,21 @@
                 "enabled": true
               }
             ],
-            "tools_version": "1"
+            "tools_version": "1",
+            "icon_path": "/api/v1/connectors/<connector>/icon?v=1",
+            "name_i18n": {
+              "en-US": "Search"
+            },
+            "tags": [
+              {
+                "id": "tag-web",
+                "name": "Web"
+              },
+              {
+                "id": "",
+                "name": "无效"
+              }
+            ]
           }
         ],
         "connectorIssues": [],
@@ -1454,7 +1670,11 @@
               "id": "skill/server/<skill>",
               "name": "review",
               "description": "Review code",
-              "invokable": true
+              "invokable": true,
+              "description_i18n": {
+                "en-US": "Review code",
+                "zh-CN": "审查代码"
+              }
             }
           ],
           "ruleIds": [
@@ -1472,7 +1692,20 @@
           ],
           "scope": "team",
           "origin": "server",
-          "ownership_type": "system"
+          "ownership_type": "system",
+          "avatar_path": "/api/v1/experts/<expert>/avatar?v=1",
+          "description_i18n": {
+            "en": "Rules, skills and a connector"
+          },
+          "name_i18n": {
+            "en": "Review expert"
+          },
+          "tags": [
+            {
+              "id": "tag-review",
+              "name": "评审"
+            }
+          ]
         },
         "skillPreparations": [
           {
@@ -1501,13 +1734,13 @@
     },
     {
       "send": "_monkeyai/session/workspace",
-      "id": 19,
+      "id": 24,
       "params": {
         "sessionId": "<id:2>"
       }
     },
     {
-      "reply": 19,
+      "reply": 24,
       "result": {
         "cwd": "<root>/workspace",
         "model": "model",

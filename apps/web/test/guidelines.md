@@ -93,6 +93,7 @@
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
 - `markdown.test.ts`：回归场景包括：completed answers replace deferred blocks when visibility changes without new content or props。
 - `media-preview.test.ts`：验证生成图片路径、失败及无效输出过滤与订阅取消。
+- `localized-resources.test.ts`：验证服务端多语言文本的回退顺序、配置投影不改原文且容忍缺失列表、检索覆盖所有语言。
 - `mention-query.test.ts`：回归场景包括：an @ token is only recognized at the start or after whitespace, with the caret at its end and no selection。
 - `mention-search.test.ts`：回归场景包括：mention search debounces keystrokes, serves repeats from cache, and drops stale responses。
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。

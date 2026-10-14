@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
- * [OUTPUT]: 提供资源读写、技能上传、共享和连接器凭证接口。
+ * [OUTPUT]: 提供资源读写、技能上传、共享和连接器凭证接口；专家只读预览带多语言文本。
  * [POS]: 控制面资源客户端，写入前核对所有权并提交调用方的 ETag。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -533,7 +533,7 @@ func (c *ResourceClient) ExpertDetails(ctx context.Context, id string) (map[stri
 		if !named || !hasContent || !hasRequired {
 			return nil, invalid
 		}
-		outRules = append(outRules, map[string]any{"id": rule["id"], "name": rule["name"], "content": content, "required": required})
+		outRules = append(outRules, withLocalized(map[string]any{"id": rule["id"], "name": rule["name"], "content": content, "required": required}, rule))
 	}
 	skills, ok := manifest["skills"].([]any)
 	if !ok {
@@ -554,7 +554,7 @@ func (c *ResourceClient) ExpertDetails(ctx context.Context, id string) (map[stri
 			description = text
 		}
 		// description 与 required 在契约里是可选的，缺省按空说明、非必需处理
-		outSkills = append(outSkills, map[string]any{"id": skill["id"], "name": skill["name"], "description": description})
+		outSkills = append(outSkills, withLocalized(map[string]any{"id": skill["id"], "name": skill["name"], "description": description}, skill))
 	}
 	connectors, ok := manifest["connectors"].([]any)
 	if !ok {
@@ -589,7 +589,7 @@ func (c *ResourceClient) ExpertDetails(ctx context.Context, id string) (map[stri
 			}
 			deny = list
 		}
-		outConnectors = append(outConnectors, map[string]any{"id": connector["id"], "name": connector["name"], "required": required, "tool_allowlist": allow, "tool_denylist": deny})
+		outConnectors = append(outConnectors, withLocalized(map[string]any{"id": connector["id"], "name": connector["name"], "required": required, "tool_allowlist": allow, "tool_denylist": deny}, connector))
 	}
 	issues, ok := manifest["issues"].([]any)
 	if !ok {
@@ -613,7 +613,7 @@ func (c *ResourceClient) ExpertDetails(ctx context.Context, id string) (map[stri
 		}
 		outIssues = append(outIssues, item)
 	}
-	out := map[string]any{"expert_id": resourceID, "prompt": prompt, "version": version, "available": available, "rules": outRules, "skills": outSkills, "connectors": outConnectors, "issues": outIssues}
+	out := withLocalized(map[string]any{"expert_id": resourceID, "prompt": prompt, "version": version, "available": available, "rules": outRules, "skills": outSkills, "connectors": outConnectors, "issues": outIssues}, manifest)
 	if name, present := manifest["name"]; present {
 		out["name"] = name
 	}
@@ -621,6 +621,16 @@ func (c *ResourceClient) ExpertDetails(ctx context.Context, id string) (map[stri
 		out["default_model_id"] = model
 	}
 	return out, nil
+}
+
+// withLocalized 把原始条目里可用的多语言文本带进投影；展示字段格式不对只丢自身，不让整份清单失效。
+func withLocalized(out map[string]any, raw map[string]any) map[string]any {
+	for _, key := range []string{"name_i18n", "description_i18n"} {
+		if clean := SanitizeLocalized(raw[key]); clean != nil {
+			out[key] = clean
+		}
+	}
+	return out
 }
 
 func (c *ResourceClient) upload(ctx context.Context, data []byte, id, etag string) (*ResourceDetail, error) {

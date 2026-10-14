@@ -5,13 +5,11 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, BookOpen01Icon, PlusSignIcon, Search01Icon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
-import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { ItemMedia } from '@monkeyai/ui/components/item'
-import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { Separator } from '@monkeyai/ui/components/separator'
 import { Switch } from '@monkeyai/ui/components/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@monkeyai/ui/components/table'
@@ -21,16 +19,17 @@ import { useAuth } from '@/entities/account/store'
 import { useSettings, type ServerSkill } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { resourceSharingSummary, RESOURCE_CATEGORIES } from '@/features/settings/resources'
-import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, UNTAGGED, type SkillQuery } from '@/features/settings/skill-library'
+import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, type SkillQuery } from '@/features/settings/skill-library'
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { ResourceOwner } from '../ResourceList'
+import { TagBadges, TagFilter } from '../TagFilter'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
 import { errorMessage } from '@/shared/errors'
-import { ErrorCode, type SkillTags } from '@monkeyai/protocol'
+import { ErrorCode } from '@monkeyai/protocol'
 
 async function selectArchive(message: string) {
   const files = await host.pickFiles()
@@ -51,14 +50,6 @@ export function SkillsSection() {
   const defaultFilterId = useId()
   const [query, setQuery] = useState(emptySkillQuery)
   const [limit, setLimit] = useState(SKILL_BATCH_SIZE)
-  const [tagQuery, setTagQuery] = useState('')
-  const [tagLimit, setTagLimit] = useState(30)
-  const [tagOpen, setTagOpen] = useState(false)
-  const [tagCatalog, setTagCatalog] = useState<{ accountKey: string; tags: SkillTags['tags'] } | null>(null)
-  const [tagsLoading, setTagsLoading] = useState(false)
-  const [tagsError, setTagsError] = useState(false)
-  const [tagsRetry, setTagsRetry] = useState(0)
-  const tagListRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const deferredText = useDeferredValue(query.text)
@@ -66,12 +57,7 @@ export function SkillsSection() {
   const counts = useMemo(() => { const counts = { team: 0, mine: 0, shared: 0 }; for (const entry of entries) counts[entry.category]++; return counts }, [entries])
   const result = useMemo(() => querySkills(entries, { ...query, text: deferredText }, config?.resourcePreferences.enabled), [entries, query, deferredText, config?.resourcePreferences.enabled])
   const teamTags = useMemo(() => new Set(entries.filter(entry => entry.category === 'team').flatMap(entry => entry.tags.map(tag => tag.id))), [entries])
-  const tagOptions = useMemo(() => {
-    if (query.source !== 'team' || tagCatalog?.accountKey !== accountKey) return []
-    const counts = new Map(result.tags.map(tag => [tag.id, tag.count]))
-    const tags = tagCatalog.tags.filter(tag => teamTags.has(tag.id)).map(tag => ({ ...tag, count: counts.get(tag.id) ?? 0 }))
-    return [{ id: UNTAGGED, name: t('settings.skills.untagged'), count: result.untagged }, ...tags].filter(tag => tag.name.toLocaleLowerCase().includes(tagQuery.trim().toLocaleLowerCase()))
-  }, [query.source, tagCatalog, accountKey, teamTags, result.tags, result.untagged, tagQuery, t])
+  const tagCounts = useMemo(() => new Map(result.tags.map(tag => [tag.id, tag.count])), [result.tags])
   const filtered = Boolean(query.text || query.tags.length || query.defaultOnly)
   const visible = result.entries.slice(0, limit)
   const shown = visible.length, total = result.entries.length, hasMore = shown < total
@@ -84,22 +70,6 @@ export function SkillsSection() {
     if (scroller) scroller.scrollTop = 0
   }
   useEffect(() => { setQuery(emptySkillQuery()); setLimit(SKILL_BATCH_SIZE) }, [accountKey])
-  useEffect(() => { setTagQuery(''); setTagLimit(30); setTagOpen(false); setTagCatalog(null) }, [query.source, accountKey])
-  useEffect(() => {
-    if (!tagOpen || query.source !== 'team') return
-    let active = true
-    setTagsLoading(true)
-    setTagsError(false)
-    setTagCatalog(null)
-    void getSkillTags().then(result => {
-      if (active) setTagCatalog({ accountKey, tags: result.tags })
-    }).catch(() => {
-      if (active) setTagsError(true)
-    }).finally(() => {
-      if (active) setTagsLoading(false)
-    })
-    return () => { active = false }
-  }, [tagOpen, query.source, accountKey, getSkillTags, tagsRetry])
   useEffect(() => {
     const bottom = bottomRef.current
     if (!bottom || !hasMore || !canObserve || deferredText !== query.text) return
@@ -184,28 +154,8 @@ export function SkillsSection() {
                 <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={16} /></InputGroupAddon>
                 <InputGroupInput aria-label={t('settings.skills.search')} placeholder={t(query.source === 'team' ? 'settings.skills.searchWithTags' : 'settings.skills.search')} value={query.text} onChange={event => filter({ ...query, text: event.target.value })} />
               </InputGroup>
-              {query.source === 'team' && <Popover open={tagOpen} onOpenChange={open => { setTagOpen(open); if (open) { setTagQuery(''); setTagLimit(30) } }}>
-                <PopoverTrigger render={<Button variant="outline" />}>{t('settings.skills.filterTags')}{query.tags.length > 0 && ` (${query.tags.length})`}<HugeiconsIcon icon={ArrowDown01Icon} size={14} /></PopoverTrigger>
-                <PopoverContent align="end" className="w-72 space-y-3 p-3">
-                  <Input aria-label={t('settings.skills.searchTags')} placeholder={t('settings.skills.searchTags')} value={tagQuery} onChange={event => { setTagQuery(event.target.value); setTagLimit(30); if (tagListRef.current) tagListRef.current.scrollTop = 0 }} />
-                  <div ref={tagListRef} data-skill-tags-scroll className="max-h-64 space-y-1 overflow-y-auto overscroll-contain" onScroll={event => {
-                    const node = event.currentTarget
-                    if (node.scrollHeight - node.scrollTop - node.clientHeight <= 48 && tagLimit < tagOptions.length) setTagLimit(Math.min(tagOptions.length, tagLimit + 30))
-                  }}>
-                    {tagsLoading && <SectionLoading />}
-                    {tagsError && <div role="alert" className="space-y-2 py-2 text-sm">
-                      <p className="text-muted-foreground">{t('settings.skills.tagsUnavailable')}</p>
-                      <Button size="sm" variant="ghost" onClick={() => setTagsRetry(value => value + 1)}>{t('settings.skills.retry')}</Button>
-                    </div>}
-                    {tagOptions.slice(0, tagLimit).map(tag => <label key={tag.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1.5 hover:bg-accent">
-                      <Checkbox checked={query.tags.includes(tag.id)} onCheckedChange={checked => filter({ ...query, tags: checked ? [...query.tags, tag.id] : query.tags.filter(id => id !== tag.id) })} />
-                      <span className="min-w-0 flex-1 truncate" title={tag.name}>{tag.name}</span><span className="text-xs tabular-nums text-muted-foreground">{tag.count}</span>
-                    </label>)}
-                    {!tagsLoading && !tagsError && !tagOptions.length && <p className="py-3 text-sm text-muted-foreground">{t('settings.skills.noMatches')}</p>}
-                  </div>
-                  {query.tags.length > 0 && <Button size="sm" variant="ghost" onClick={() => filter({ ...query, tags: [] })}>{t('settings.skills.clearTags')}</Button>}
-                </PopoverContent>
-              </Popover>}
+              {query.source === 'team' && <TagFilter textKey="settings.skills" loadTags={getSkillTags} available={teamTags} counts={tagCounts} untagged={result.untagged}
+                selected={query.tags} onChange={tags => filter({ ...query, tags })} />}
               {filtered && <Button size="sm" variant="ghost" onClick={() => filter(emptySkillQuery(query.source))}>{t('settings.skills.clearFilters')}</Button>}
               <Separator orientation="vertical" className="hidden h-5 data-vertical:self-center sm:block" />
               <Field orientation="horizontal" className="w-auto gap-3">
@@ -238,10 +188,7 @@ export function SkillsSection() {
                               : <span className="block truncate font-medium" title={entry.name}>{entry.name}</span>}
                             {entry.description && <p className="line-clamp-2 text-xs leading-5 break-words text-muted-foreground">{entry.description}</p>}
                             {entry.category === 'team' && entry.tags.length > 0 && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 pt-1">
-                              {entry.tags.slice(0, 3).map(tag => <Badge key={tag.id} variant="secondary" className="max-w-full rounded-full font-normal" render={<button type="button" onClick={() => filter({ ...query, tags: [tag.id] })} />}>
-                                <span className="truncate" title={tag.name}>{tag.name}</span>
-                              </Badge>)}
-                              {entry.tags.length > 3 && <span className="text-xs text-muted-foreground">+{entry.tags.length - 3}</span>}
+                              <TagBadges tags={entry.tags} onSelect={id => filter({ ...query, tags: [id] })} />
                             </div>}
                             {skill && resourceSharingSummary(skill, t) && <p className="text-xs text-muted-foreground">{resourceSharingSummary(skill, t)}</p>}
                             {!skill && <Badge variant="outline" className="rounded-full font-normal">{t('settings.liveResources.local')}</Badge>}

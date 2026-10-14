@@ -4,7 +4,7 @@
  * [POS]: 设置专家的只读预览；数据来自可见资源接口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ExpertDetailsView } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -15,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/u
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@monkeyai/ui/components/item'
 import { useAuth } from '@/entities/account/store'
 import { useSettings, type ServerExpert } from '@/features/settings/store'
+import { localizeExpertDetails } from '@/features/settings/localized'
 import { resourceOwnerSummary } from '@/features/settings/resources'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceDetailsDialog } from './ResourceEditor'
@@ -23,21 +24,22 @@ import { SectionLoading } from './shared'
 const KNOWN_ISSUES = ['rule_missing', 'skill_disabled', 'missing_connector', 'authorization_required', 'credential_selection_required']
 
 export function ExpertDetails({ expert, onClose }: { expert: ServerExpert; onClose: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const models = useSettings(s => s.config?.models.all ?? [])
   const getDetails = useSettings(s => s.getExpertDetails)
   const accountKey = useAuth(s => [s.account?.user.id, s.account?.server?.url].join('\n'))
-  const [details, setDetails] = useState<ExpertDetailsView | null>(null)
+  const [loaded, setLoaded] = useState<ExpertDetailsView | null>(null)
+  const details = useMemo(() => loaded && localizeExpertDetails(loaded, i18n.language), [loaded, i18n.language])
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<'load' | 'runtime' | null>(null)
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
-    setDetails(null)
+    setLoaded(null)
     setLoading(true)
     setFailure(null)
     void getDetails(expert.id).then(value => {
-      if (active) setDetails(value)
+      if (active) setLoaded(value)
     }).catch(error => {
       if (active) setFailure(error && typeof error === 'object' && error.code === -32601 ? 'runtime' : 'load')
     }).finally(() => {

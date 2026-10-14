@@ -8,6 +8,7 @@ import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SkillCommand } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
+import { useLocalizedConfig, useLocalizedExpert } from '@/features/settings/useLocalized'
 import { COMPACT_COMMAND, withBuiltinCommands } from '@/features/sessions/skill-commands'
 import { sessionSkillCommands } from './capability-choices'
 
@@ -18,12 +19,14 @@ import { sessionSkillCommands } from './capability-choices'
  */
 export function useSessionSkillCommands(sessionId: string, ready: boolean, expertId?: string): SkillCommand[] {
   const { t } = useTranslation()
-  const config = useSettings(s => s.config)
+  const config = useLocalizedConfig()
   const state = useSettings(s => s.sessionResources[sessionId])
+  // 命令名不翻译，描述按界面语言显示
+  const expert = useLocalizedExpert(state?.expert)
   const load = useSettings(s => s.loadResources)
   useEffect(() => {
     // 失败不在这里提示：能力菜单打开时会重试并展示错误
     if (ready && !state) void load(sessionId).catch(() => {})
   }, [sessionId, ready, state, load])
-  return useMemo(() => withBuiltinCommands(sessionSkillCommands(config, state, expertId), [{ name: COMPACT_COMMAND, description: t('session.compactCommand') }]), [config, state, expertId, t])
+  return useMemo(() => withBuiltinCommands(sessionSkillCommands(config, state && { ...state, expert }, expertId), [{ name: COMPACT_COMMAND, description: t('session.compactCommand') }]), [config, state, expert, expertId, t])
 }

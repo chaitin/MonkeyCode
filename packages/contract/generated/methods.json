@@ -1349,6 +1349,43 @@
       }
     },
     {
+      "name": "_monkeyai/resources/experts/tags",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取专家标签目录",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/resources/connectors/tags",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取连接器标签目录",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/resources/image",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取专家头像或连接器图标，返回 data URL",
+      "params": {
+        "fields": {
+          "kind": {
+            "enum": [
+              "expert",
+              "connector"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/resources/skills/prepare",
       "direction": "client→runtime",
       "kind": "request",

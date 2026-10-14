@@ -303,7 +303,13 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/resources/skills/content": {
 		{Key: "id", Type: "string"},
 	},
-	"_monkeyai/resources/skills/tags": {},
+	"_monkeyai/resources/skills/tags":     {},
+	"_monkeyai/resources/experts/tags":    {},
+	"_monkeyai/resources/connectors/tags": {},
+	"_monkeyai/resources/image": {
+		{Key: "kind", Enum: []string{"expert", "connector"}},
+		{Key: "id", Type: "string"},
+	},
 	"_monkeyai/resources/skills/prepare": {
 		{Key: "id", Type: "string"},
 	},

@@ -26,6 +26,10 @@ import type {
   SkillManifest,
   SkillContent,
   SkillTags,
+  LocalizedText,
+  ResourceImageKind,
+  ResourceTag,
+  ResourceTags,
   SkillPackageState,
   SkillCatalogItem,
   SkillImportSource,
@@ -57,8 +61,9 @@ export interface McpServer extends ResourceOwnership {
   maskedKeys?: { headers?: string[]; env?: string[] }
 }
 
-export interface Expert extends LocalExpertDefinition, ResourceOwnership {
+export interface Expert extends LocalExpertDefinition, ResourceOwnership, LocalizedText {
   source: 'user' | 'server'
+  avatar_path?: string
 }
 
 export interface SkillInfo extends ResourceOwnership {
@@ -68,7 +73,7 @@ export interface SkillInfo extends ResourceOwnership {
   path: string
 }
 
-export interface ServerResource extends ResourceOwnership {
+export interface ServerResource extends ResourceOwnership, LocalizedText {
   id: string
   name: string
   description: string
@@ -86,6 +91,9 @@ export interface ServerExpert extends ServerResource {
   prompt: string
   default_model_id: string
   skills: string[]
+  tags?: ResourceTag[]
+  /** 有头像时为服务端读取路径（带 ?v= 摘要）；经 getResourceImage 取图 */
+  avatar_path?: string
 }
 export interface ServerConnector extends AgentConnector { runtimeName: string }
 
@@ -96,7 +104,7 @@ export interface ConfigView {
   capabilities?: Record<string, CapabilityAvailability>
   viewRevision: number
   resourcePreferences: ResourcePreferences
-  resourceSkills: (ResourceOwnership & { id: string; name: string; description: string; version: string; enabled: boolean; commandName?: string; invokable?: boolean; error?: string })[]
+  resourceSkills: (ResourceOwnership & LocalizedText & { id: string; name: string; description: string; version: string; enabled: boolean; commandName?: string; invokable?: boolean; error?: string })[]
   resourceRules: ConversationRule[]
   rulesReady: boolean
   expertIssues: Record<string, string>
@@ -190,6 +198,10 @@ interface SettingsState {
   getExpertDetails(id: string): Promise<ExpertDetailsView>
   getSkillContent(id: string): Promise<SkillContent>
   getSkillTags(): Promise<SkillTags>
+  getExpertTags(): Promise<ResourceTags>
+  getConnectorTags(): Promise<ResourceTags>
+  /** 专家头像或连接器图标的 data URL；runtime 按目录里的 id 带凭证读取 */
+  getResourceImage(kind: ResourceImageKind, id: string): Promise<string>
   prepareSkill(id: string): Promise<void>
   retrySkill(id: string): Promise<void>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
@@ -327,6 +339,9 @@ export const useSettings = create<SettingsState>((set, get) => {
     getExpertDetails: (id) => query('experts/details', { id }),
     getSkillContent: (id) => query('skills/content', { id }),
     getSkillTags: () => query('skills/tags', {}),
+    getExpertTags: () => query('experts/tags', {}),
+    getConnectorTags: () => query('connectors/tags', {}),
+    getResourceImage: async (kind, id) => (await query<{ dataUrl: string }>('image', { kind, id })).dataUrl,
     prepareSkill: id => query('skills/prepare', { id }),
     retrySkill: id => query('skills/retry', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),

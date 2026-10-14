@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖资源列表状态与共享分类、检索控件。
- * [OUTPUT]: 导出 ResourceGroup，组合来源切换、检索、默认启用筛选与分页入口。
+ * [OUTPUT]: 导出 ResourceGroup，组合来源切换、检索、团队资源的标签筛选、默认启用筛选与分页入口。
  * [POS]: 设置资源分组的视图框架；查询和分页交给 useResourceLibrary。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useId, type ReactNode } from 'react'
+import type { ResourceTags } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Search01Icon } from '@hugeicons/core-free-icons'
@@ -16,11 +17,14 @@ import { Switch } from '@monkeyai/ui/components/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { RESOURCE_CATEGORIES, type ResourceCategory } from '@/features/settings/resources'
 import type { useResourceLibrary } from '@/features/settings/resource-library'
+import { TagFilter } from './TagFilter'
 
-export function ResourceGroup({ library, searchLabel, defaults = false, actions, children }: {
+export function ResourceGroup({ library, searchLabel, defaults = false, loadTags, actions, children }: {
   library: ReturnType<typeof useResourceLibrary>
   searchLabel: string
   defaults?: boolean
+  /** 提供时在团队分类下显示标签筛选 */
+  loadTags?(): Promise<ResourceTags>
   actions?: ReactNode
   children: ReactNode
 }) {
@@ -46,6 +50,8 @@ export function ResourceGroup({ library, searchLabel, defaults = false, actions,
               <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={16} /></InputGroupAddon>
               <InputGroupInput aria-label={searchLabel} placeholder={searchLabel} value={library.text} onChange={event => library.changeText(event.target.value)} />
             </InputGroup>
+            {loadTags && category === 'team' && <TagFilter textKey="settings.resources" loadTags={loadTags} available={library.teamTags} counts={library.tagCounts} untagged={library.untagged}
+              selected={library.tags} onChange={library.changeTags} />}
             {library.filtered && <Button size="sm" variant="ghost" onClick={library.clear}>{t('settings.resources.clearFilters')}</Button>}
             {defaults && <>
               <Separator orientation="vertical" className="hidden h-5 data-vertical:self-center sm:block" />
