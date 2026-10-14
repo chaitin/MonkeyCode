@@ -27,6 +27,7 @@ const dependencies: Record<string, unknown> = {
   'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
   '@hugeicons/react': { HugeiconsIcon: () => null },
   '@hugeicons/core-free-icons': {},
+  '@monkeyai/ui/components/button': { Button: ({ variant, size, ...props }: Record<string, unknown>) => React.createElement('button', props) },
 }
 const opened: string[] = []
 
@@ -51,6 +52,7 @@ dependencies['./CodeBlock'] = loadComponent('CodeBlock')
 dependencies['./List'] = loadComponent('List')
 dependencies['./MermaidBlock'] = { MermaidBlock: markstream.MermaidBlockNode }
 dependencies['./MarkdownImage'] = loadComponent('MarkdownImage')
+dependencies['./MarkdownTable'] = loadComponent('MarkdownTable')
 const { Markdown } = loadComponent('Markdown')
 
 async function mount(t: TestContext, text: string, streaming = false, Component = Markdown) {
@@ -385,4 +387,95 @@ test('images are split by source: data URLs render, remote ones only open extern
   assert.equal(external.querySelector('.markdown-image-remote-label')?.textContent, 'Outside')
   await React.act(async () => external.click())
   assert.deepEqual(opened, ['https://example.com/b.png'], 'and a remote image can only be opened in the system browser')
+})
+
+/** 换掉剪贴板：记下写进去的内容；write / writeText 传 false 就让它失败 */
+function stubClipboard(t: TestContext, { write = true, writeText = true }: { write?: boolean; writeText?: boolean } = {}) {
+  const written: Record<string, string>[] = []
+  const texts: string[] = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    write: async (items: { items: Record<string, Blob> }[]) => {
+      if (!write) throw new Error('rich write refused')
+      for (const item of items) written.push(Object.fromEntries(await Promise.all(Object.entries(item.items).map(async ([type, blob]) => [type, await blob.text()]))))
+    },
+    writeText: async (text: string) => {
+      if (!writeText) throw new Error('text write refused')
+      texts.push(text)
+    },
+  } })
+  const global = globalThis as { ClipboardItem?: unknown }
+  global.ClipboardItem = class { items: Record<string, Blob>; constructor(items: Record<string, Blob>) { this.items = items } }
+  t.after(() => {
+    delete (navigator as { clipboard?: unknown }).clipboard
+    delete global.ClipboardItem
+  })
+  return { written, texts, dropClipboardItem: () => { delete global.ClipboardItem } }
+}
+
+const copyButton = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('.markdown-table-copy')!
+
+test('a table copies on its own as a rich table and as Markdown', async t => {
+  const clipboard = stubClipboard(t)
+  const table = [
+    '| 名称 | 数量 | 说明 |',
+    '| :-- | --: | :-: |',
+    '| **苹果** | 3 | 含 `a\\|b` 和 [链接](https://e.com) |',
+    '| 梨 \\| 桃 | $x^2$ | 一<br>二 1 < 2 & 3 [相对](docs/a.md) |',
+  ].join('\n')
+  const { container } = await mount(t, '前言\n\n' + table + '\n\n后记')
+  const button = copyButton(container)
+  assert.equal(button.getAttribute('aria-label'), 'table.copy')
+  await React.act(async () => button.click())
+  assert.deepEqual(clipboard.written, [{
+    // 富文本带着边框、格式和对齐；只有网页链接保留成链接，公式留 TeX 原文
+    'text/html': '<table border="1" style="border-collapse:collapse"><thead><tr><th>名称</th><th style="text-align:right">数量</th><th style="text-align:center">说明</th></tr></thead>'
+      + '<tbody><tr><td><strong>苹果</strong></td><td style="text-align:right">3</td><td style="text-align:center">含 <code>a|b</code> 和 <a href="https://e.com">链接</a></td></tr>'
+      + '<tr><td>梨 | 桃</td><td style="text-align:right">$x^2$</td><td style="text-align:center">一<br>二 1 &lt; 2 &amp; 3 相对</td></tr></tbody></table>',
+    // 纯文本是能原样贴回的 Markdown：竖线重新转义，左对齐是默认不再标
+    'text/plain': [
+      '| 名称 | 数量 | 说明 |',
+      '| --- | --: | :-: |',
+      '| **苹果** | 3 | 含 `a\\|b` 和 [链接](https://e.com) |',
+      '| 梨 \\| 桃 | $x^2$ | 一<br>二 1 < 2 & 3 [相对](docs/a.md) |',
+    ].join('\n'),
+  }])
+  assert.equal(button.getAttribute('aria-label'), 'table.copied')
+  assert.equal(button.querySelector('[role="status"]')!.textContent, 'table.copied', 'the result is announced')
+
+  // 不支持多格式写入时只写 Markdown
+  clipboard.dropClipboardItem()
+  await React.act(async () => button.click())
+  assert.deepEqual(clipboard.texts, [clipboard.written[0]['text/plain']])
+})
+
+test('raw HTML in a table cell is copied as the text on screen, and a refused rich write falls back to Markdown before failing', async t => {
+  const refused = stubClipboard(t, { write: false })
+  const { container } = await mount(t, '| 键 |\n| --- |\n| <kbd>Ctrl</kbd> <img src=x onerror=1> |')
+  const cell = container.querySelector('td')!
+  assert.equal(cell.textContent, '<kbd>Ctrl</kbd> <img src=x onerror=1>', 'the cell shows the raw HTML as text')
+  await React.act(async () => copyButton(container).click())
+  assert.deepEqual(refused.texts, ['| 键 |\n| --- |\n| <kbd>Ctrl</kbd> <img src=x onerror=1> |'], 'a refused rich write still leaves the Markdown on the clipboard')
+  assert.equal(copyButton(container).getAttribute('aria-label'), 'table.copied')
+
+  const rich = stubClipboard(t)
+  await React.act(async () => copyButton(container).click())
+  assert.equal(rich.written[0]['text/html'], '<table border="1" style="border-collapse:collapse"><thead><tr><th>键</th></tr></thead><tbody><tr><td>&lt;kbd&gt;Ctrl&lt;/kbd&gt; &lt;img src=x onerror=1&gt;</td></tr></tbody></table>', 'the rich copy keeps the raw HTML as escaped text, never as markup')
+
+  stubClipboard(t, { write: false, writeText: false })
+  await React.act(async () => copyButton(container).click())
+  assert.equal(copyButton(container).getAttribute('aria-label'), 'table.copyFailed', 'only when both writes fail does the button report it')
+})
+
+test('while streaming only a table that may still be growing hides its copy', async t => {
+  // jsdom 不算样式：从 styles.css 取出藏按钮的那条选择器，看它命中哪些按钮
+  const css = readFileSync(new URL('../src/app/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const hidden = css.match(/([^{}]*\[data-streaming\][^{}]*)\{\s*display:\s*none;?\s*\}/)![1].trim()
+  const table = '| a | b |\n| --- | --- |\n| 1 | 2 |'
+  // 断言只比布尔值，失败时不去打印整棵 DOM
+  const growing = await mount(t, '前言\n\n' + table, true)
+  assert.equal(copyButton(growing.container).matches(hidden), true, 'the last block may still gain rows')
+  const followed = await mount(t, '前言\n\n' + table + '\n\n后面的段落', true)
+  assert.equal(copyButton(followed.container).matches(hidden), false, 'a table with more content after it is finished')
+  await growing.render('前言\n\n' + table)
+  assert.equal(copyButton(growing.container).matches(hidden), false, 'and every table can be copied once the answer ends')
 })

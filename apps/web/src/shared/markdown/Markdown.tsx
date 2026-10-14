@@ -5,6 +5,7 @@ import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { CODE_BLOCK_OPTIONS, CompactCodeBlocksContext, StreamingCodeBlock } from './CodeBlock'
 import { MarkdownList } from './List'
+import { MarkdownTable } from './MarkdownTable'
 import { MermaidBlock } from './MermaidBlock'
 import { MarkdownImage, MarkdownImageContext, type MarkdownImages } from './MarkdownImage'
 
@@ -28,6 +29,8 @@ function RawHtmlInline({ node }: NodeComponentProps<RawHtmlNode>) {
 setCustomComponents(CUSTOM_ID, {
   code_block: StreamingCodeBlock,
   list: MarkdownList,
+  // 表格右上角加复制入口，内置表格照常渲染
+  table: MarkdownTable,
   mermaid: MermaidBlock,
   // 图片按来源分流：data 直接显示，远程只给外开入口，工作区路径交给上层经会话读取
   image: withMarkstreamComponentDisplay(MarkdownImage, 'inline'),
@@ -142,7 +145,7 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
   }, [])
 
   return (
-    <div className={cn('markdown', variant === 'chat' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} onClick={onClick}>
+    <div className={cn('markdown', variant === 'chat' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} data-streaming={streaming || undefined} onClick={onClick}>
       <MarkdownImageContext.Provider value={images ?? null}>
         <CompactCodeBlocksContext.Provider value={variant === 'chat'}>
           <MarkdownRender

@@ -403,6 +403,46 @@ body.is-chat-dragging .workspace-stage-gap {
   font-size: inherit;
   line-height: inherit;
 }
+/* 表格复制按钮落在表格自带的 2rem 上边距里，垂直居中、右缘对齐表格，不压表头文字。
+   它在表格的横向滚动容器外面，宽表横向滚动时仍停在可见区域的右上角。
+   平时隐藏，鼠标移到表格上、键盘落到按钮上或刚复制完时出现；触屏没有悬停，常显。
+   颜色用 --mk-*：markstream 在 .markstream-react 里把 --border、--muted-foreground 这些改成了 HSL 三元组。 */
+.markstream-react .markdown-table {
+  position: relative;
+}
+.markstream-react .markdown-table-copy {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  color: var(--mk-muted-fg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.markstream-react .markdown-table:hover .markdown-table-copy,
+.markstream-react .markdown-table-copy:focus-visible,
+.markstream-react .markdown-table-copy:not([data-state='idle']) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.markstream-react .markdown-table-copy:hover {
+  background: var(--mk-muted);
+  color: var(--mk-fg);
+}
+.markstream-react .markdown-table-copy[data-state='failed'] {
+  color: var(--destructive);
+}
+/* 流式输出中，最后一个块里的表格可能还在往下长（表头一齐解析器就不再标加载中），先不给复制；
+   后面已经接着别的块的表格是写完了的，照常可复制 */
+.markdown[data-streaming] .markdown-renderer > .node-slot:last-child .markdown-table-copy {
+  display: none;
+}
+@media (hover: none) {
+  .markstream-react .markdown-table-copy {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .markdown-chat .footnote-node {
   font-size: var(--text-xs);
 }

@@ -161,6 +161,7 @@ export default {
   },
   routeError: { title: 'Something went wrong on this page', home: 'Back home', reload: 'Reload' },
   image: { open: 'View image', load: 'Click to load', save: 'Save image', saved: 'Saved to {{path}}', savedPlain: 'Saved', saveFailed: 'Could not save the image', reveal: 'Show in folder', openExternal: 'Open in browser', unavailable: 'Preview unavailable', too_large: 'Image too large to preview', unsupported: 'This format cannot be previewed', missing: 'File not found', binary: 'Preview unavailable', not_file: 'Preview unavailable', error: 'Could not read the image' },
+  table: { copy: 'Copy table', copied: 'Copied', copyFailed: 'Copy failed. Try again.' },
   diagram: { title: 'Mermaid diagram', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to window', actualSize: 'Actual size', close: 'Close', hint: 'Scroll to zoom · Drag to pan · + / − to zoom · Arrow keys to pan · 0 to fit' },
   home: {
     title: 'MonkeyAI, you and me',
