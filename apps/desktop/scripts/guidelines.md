@@ -30,8 +30,8 @@
 - `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。
 - `dpapi.test.mjs`：DPAPI 解密程序的进程边界：密文只经 stdin、明文只从 stdout 读回，不开控制台窗口，缺程序、超时、非零退出和超长输入都带 chrome_import_unavailable。
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
-- `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE 的各大小写形式，保证子进程以 Electron 桌面模式运行。
-- `electron-environment.test.mjs`：验证 electron-environment 的行为。
+- `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE；资源与 payload smoke 共用启动参数，仅 MONKEYAI_TEST_NO_SANDBOX=1 显式添加 --no-sandbox，供受限 CI 容器测试使用，默认保留 sandbox，不供产品入口使用。
+- `electron-environment.test.mjs`：以真实子进程验证环境清理、默认及显式 sandbox 开关参数、含空格入口和输入不变性。
 - `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。
 - `html-preview-host.test.mjs`：覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
