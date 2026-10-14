@@ -82,7 +82,7 @@ test('a resumed background agent is visible in the composer even when an old pla
   const sessions = { views: { s: view }, sessions: [{ id: 's' }], ready: true, open: async () => {}, acknowledge() {}, queue: async () => {}, showSubagentList: (open: boolean) => shown.push(String(open)) }
   const dependencies: Record<string, unknown> = {
     'react-i18next': fakeTranslation(),
-    'react-router': { useParams: () => ({ id: 's' }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/spinner': { Spinner: () => createElement('span', { className: 'spinner' }) },

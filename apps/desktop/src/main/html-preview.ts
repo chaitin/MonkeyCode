@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
+import { MAX_HTML_PREVIEW_BYTES, WORKSPACE_IMAGE_CSP_SOURCES } from '@monkeyai/protocol/html-artifact'
 
 export const HTML_PREVIEW_SCHEME = 'monkeyai-preview'
-const MAX_INTERACTIVE_BYTES = 2 * 1024 * 1024
 export const MAX_RENDER_BYTES = 32 * 1024 * 1024
-const POLICY = "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+const POLICY = `sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https: ${WORKSPACE_IMAGE_CSP_SOURCES}; font-src data:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`
 
 interface Page extends WorkspaceScope {
   ownerId: number
@@ -16,7 +16,7 @@ interface Page extends WorkspaceScope {
 export class HtmlPreviewPages {
   private pages = new Map<string, Page>()
 
-  create(ownerId: number, scope: WorkspaceScope, path: string, content: string, maxBytes = MAX_INTERACTIVE_BYTES): string {
+  create(ownerId: number, scope: WorkspaceScope, path: string, content: string, maxBytes = MAX_HTML_PREVIEW_BYTES): string {
     if (typeof path !== 'string' || !path || path.length > 8192 || typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > maxBytes)
       throw new Error(ErrorCode.invalidHtmlPreview)
     // 来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage。

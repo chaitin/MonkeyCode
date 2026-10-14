@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,8 @@ func TestNewSessionBoundsEveryCreationMode(t *testing.T) {
 			m := creationManager(t)
 			stopped := errors.New("stop before initialization")
 			started := time.Now()
+			var logged []string
+			m.deps.Log = func(line string) { logged = append(logged, line) }
 			m.deps.EnsureEngine = func(ctx context.Context) error {
 				deadline, bounded := ctx.Deadline()
 				remaining := time.Until(deadline)
@@ -60,6 +63,10 @@ func TestNewSessionBoundsEveryCreationMode(t *testing.T) {
 			_, err := m.NewSession(context.Background(), t.TempDir(), map[string]any{"model": "fixture", "runOnce": once}, nil)
 			if !errors.Is(err, stopped) {
 				t.Fatalf("unexpected creation result: %v", err)
+			}
+			// 界面只拿到原因码，失败原因（引擎、能力的原文）必须留在运行日志里
+			if len(logged) != 1 || !strings.Contains(logged[0], "[session/new] ") || !strings.Contains(logged[0], stopped.Error()) {
+				t.Fatalf("creation failure logged %q", logged)
 			}
 		})
 	}

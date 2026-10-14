@@ -44,7 +44,7 @@ test('the composer status line prefers background tasks, then the plan, then too
   const sessions = { views: { s: view }, sessions: [{ id: 's' }], ready: true, open: async () => {}, acknowledge() {}, queue: async () => {}, showSubagentList: () => {} }
   const dependencies: Record<string, unknown> = {
     'react-i18next': fakeTranslation(),
-    'react-router': { useParams: () => ({ id: 's' }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/spinner': { Spinner: () => null },

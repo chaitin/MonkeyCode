@@ -31,6 +31,10 @@
 //   FAKE_ENGINE_LOG                   每条收发消息追加成 JSON 行，供测试断言
 //   FAKE_ENGINE_ECHO_DELAY_MS         回显（"其它"那一类消息）之前先等这么久，给测试时间在这一轮里插入工具调用
 //   FAKE_ENGINE_STEER_MODE           missing: 接收但不发消费事件；reject-stopping/reject-stopped: 收尾后拒收；默认立即消费
+//   FAKE_ENGINE_DROP_STOPPED         丢掉前 N 条 turn/stopped，模拟引擎已结束但宿主没收到结束通知
+//   FAKE_ENGINE_CANCEL_DELAY_MS      cancel 先回 stopped:false，延迟后才发 turn/stopped
+//   FAKE_ENGINE_BUSY_SENDS           前 N 次 session/sendMessage 回"Session is busy processing a previous message"，
+//                                    且不发任何轮次事件（模拟引擎占着会话但收尾事件不会来）
 //   OHMYAGENT_CONFIG_DIR              引擎数据目录（适配器会传）；已知会话记在这里，重启后可 resume
 
 import { randomUUID } from 'node:crypto'
@@ -121,6 +125,9 @@ const resumeDelays = (env.FAKE_ENGINE_RESUME_DELAYS_MS ?? '').split(',').map((va
 /** 正在拖延中的 resume；对应 stdio.go 的 s.creating */
 const creating = new Set<string>()
 const permissionTimeout = Number(env.FAKE_ENGINE_PERMISSION_TIMEOUT_MS ?? 0)
+/** 还有多少次 session/sendMessage 要回"忙"：模拟引擎里上一轮的收尾还没做完，而运行时这边看不到任何轮次 */
+let busySends = Number(env.FAKE_ENGINE_BUSY_SENDS ?? 0)
+let droppedStops = Number(env.FAKE_ENGINE_DROP_STOPPED ?? 0)
 const MODES = new Set(['default', 'plan', 'auto', 'bypassPermissions'])
 const DEFAULT_CONTEXT_WINDOW = 128_000
 /** 真实引擎宿主候选工具的一部分；清单里按 builtin_tools 过滤标记（integration-guide "统一资源模式"） */
@@ -235,6 +242,7 @@ function parse(message: string): { kind: string; arg: string } {
 function finish(s: Session, turn: Turn, stopReason: string, extra: Json): void {
   if (s.turn !== turn) return
   s.turn = null
+  if (droppedStops > 0) { droppedStops--; return }
   // turn/stopped 是会话空闲的权威信号（TurnStoppedParams）
   notify('turn/stopped', { session_id: s.id, stop_reason: stopReason, ...extra })
 }
@@ -609,6 +617,12 @@ function handle(req: Request): void {
         fail(id, -32000, 'Session is busy processing a previous message')
         return
       }
+      if (busySends > 0) {
+        // 引擎还占着这个会话（上一轮的收尾没做完），却没有任何轮次事件会发出来：运行时只能自己回滚状态再重试
+        busySends--
+        fail(id, -32000, 'Session is busy processing a previous message')
+        return
+      }
       reply(id, { status: 'ok' })
       void runTurn(s, String(p.message ?? ''))
       return
@@ -636,6 +650,12 @@ function handle(req: Request): void {
     case 'cancel': {
       const s = session(id, p)
       if (!s) return
+      const delay = Number(env.FAKE_ENGINE_CANCEL_DELAY_MS ?? 0)
+      if (delay > 0 && s.turn) {
+        reply(id, { status: 'ok', stopped: false })
+        setTimeout(() => interrupt(s), delay)
+        return
+      }
       interrupt(s)
       reply(id, { status: 'ok', stopped: true })
       return

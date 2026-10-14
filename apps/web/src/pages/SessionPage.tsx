@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖会话投影、设计画布、工作区面板与账号设置。
- * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框。
- * [POS]: 会话页面组合层；按任务选择输入外观，页面根界定展开输入框的内容区。
+ * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框；提供独立媒体工程入口，同步浏览器可见状态。
+ * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { useSessions, type ViewMessage } from '@/features/sessions/store'
@@ -42,8 +42,10 @@ import { subscribeGeneratedMedia } from '@/features/sessions/media-preview'
 import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
+import { canvasSelectedContentNodes } from '@/features/design-canvas/canvas-groups'
 import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
+import { agentHtmlNodeIds } from '@/entities/design-canvas/activity'
 import { DesignChatDock } from '@/pages/DesignChatDock'
 import { DesignSessionCanvas } from '@/pages/DesignSessionCanvas'
 import { errorMessage } from '@/shared/errors'
@@ -60,9 +62,14 @@ const EMPTY_MODELS: ModelListing[] = []
 export function SessionPage() {
   const { t, i18n } = useTranslation()
   const { id = '' } = useParams()
+  const navigate = useNavigate()
   const settingsDialog = useSettingsDialog()
   const showFeedback = useFeedbackDialog((s) => s.show)
   const accountId = useAuth((s) => s.account?.id)
+  // 生成进度由画布容器自己显示；页面只在失败时补一条原因，切走的会话或账号不再收到迟到提示。
+  const generationScope = `${accountId}:${id}`
+  const activeGenerationScope = useRef(generationScope)
+  useLayoutEffect(() => { activeGenerationScope.current = generationScope }, [generationScope])
   const view = useSessions((s) => s.views[id])
   const project = useProjects((s) => s.projects.find((project) => project.id === view?.projectId))
   const known = useSessions((s) => s.sessions.some((x) => x.id === id))
@@ -160,12 +167,26 @@ export function SessionPage() {
   }, [ready, id, open, acknowledge, queue])
 
   useEffect(() => {
+    if (view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return
+    const visible = workspace.visible && workspace.view.tab === 'browser' && workspace.view.browserBackend === 'embedded'
+    void host.browser.reportBuiltinVisibility?.(workspace.scope, visible).catch(() => {})
+  }, [view?.design, workspace.scope, workspace.visible, workspace.view.tab, workspace.view.browserBackend])
+  useEffect(() => {
     if (view?.design) return
-    return host.browser.onResearch?.((target) => {
-      if (target.phase === 'done' || target.accountId !== workspace.scope.accountId || target.sessionId !== workspace.scope.sessionId || !/^https?:/i.test(target.url)) return
-      workspace.showBrowser('embedded')
+    return host.browser.onBuiltinVisibility?.(target => {
+      if (target.accountId !== workspace.scope.accountId || target.sessionId !== workspace.scope.sessionId) return
+      if (target.visible) workspace.showBrowser('embedded')
+      else if (workspace.visible && workspace.view.tab === 'browser' && workspace.view.browserBackend === 'embedded') workspace.hide()
     })
-  }, [view?.design, workspace.scope.accountId, workspace.scope.sessionId, workspace.showBrowser])
+  }, [view?.design, workspace.scope, workspace.visible, workspace.view.tab, workspace.view.browserBackend, workspace.showBrowser, workspace.hide])
+
+  const agentBusyNodes = useMemo(() => view?.status === 'running' && view.design
+    ? agentHtmlNodeIds(canvasDocument?.nodes ?? [], view.toolCalls, view.cwd, view.design.localDesignPath)
+    : [], [canvasDocument, view?.toolCalls, view?.status, view?.cwd, view?.design])
+  useLayoutEffect(() => {
+    useDesignCanvas.getState().setAgentBusyNodes(id, agentBusyNodes)
+    return () => useDesignCanvas.getState().setAgentBusyNodes(id, [])
+  }, [id, agentBusyNodes])
 
   if (!view) {
     return (
@@ -306,11 +327,9 @@ export function SessionPage() {
               onSubmit={async (text, files) => {
                 if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
                 const canvas = useDesignCanvas.getState()
-                const nodes = new Map(canvas.documents[view.id]?.nodes.map(node => [node.id, node]))
-                const selected = (canvas.selected[view.id]?.nodeIds ?? []).flatMap(nodeId => {
-                  const node = nodes.get(nodeId)
-                  return node ? [{ id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : node.type === 'audio' ? '音频图层' : '文字图层'), nodeType: node.type }] : []
-                })
+                const selected = canvasSelectedContentNodes(canvas.documents[view.id]?.nodes ?? [], canvas.selected[view.id]?.nodeIds ?? []).map(node => ({
+                  id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : node.type === 'audio' ? '音频图层' : '文字图层'), nodeType: node.type,
+                }))
                 if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
                 else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
                 else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
@@ -379,36 +398,31 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
-          <DesignCanvas sessionId={view.id} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
+          <DesignCanvas sessionId={view.id} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} onPrepareTextPrompt={prompt => {
+            rememberChat(false)
+            composerRef.current?.insertMessage(prompt, [])
+            requestAnimationFrame(() => composerRef.current?.focus())
+          }} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
             rememberChat(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
           }} onRegenerateImage={async (node, prompt, parameters) => {
-            rememberChat(false)
-            const submittingToast = toast.loading('正在提交图片生成任务…')
             try {
-              await useDesignCanvas.getState().syncSelection(view.id)
-              const mediaParameters = { aspect_ratio: parameters.aspectRatio, quality: parameters.quality, count: 1 }
-              const sourceInstruction = node.empty ? '这是空白图片容器，调用 media_generate_image。' : '以当前图片为参考，调用 media_edit_image。'
-              await send(view.id, `请重新生成当前选中的图片并原位替换图片容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${sourceInstruction} 调用媒体工具时 parameters 固定为 ${JSON.stringify(mediaParameters)}。先调用 canvas_get_selection 获取当前节点，最后调用 canvas_create_image，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器。`, [], [{ id: node.id, title: node.title?.trim() || '图片图层', nodeType: 'image' }])
-              toast.success('图片生成任务已提交', { id: submittingToast })
+              await useDesignCanvas.getState().generate(view.id, { kind: 'image', nodeId: node.id, prompt, parameters: { aspect_ratio: parameters.aspectRatio, quality: parameters.quality, count: 1 } })
             } catch (error) {
-              toast.error(errorMessage(error), { id: submittingToast })
+              if (activeGenerationScope.current === generationScope) toast.error(errorMessage(error))
               throw error
             }
           }} onRegenerateVideo={async (node, prompt, parameters, generation) => {
-            rememberChat(false)
-            const submittingToast = toast.loading('正在提交视频生成任务…')
             try {
-              await useDesignCanvas.getState().syncSelection(view.id)
-              const { model, ...generationParameters } = parameters
-              const modelInstruction = model ? `调用 media_generate_video 时 model 固定为 ${JSON.stringify(model)}；` : ''
-              const overrides = Object.keys(generationParameters).length ? `生成参数覆盖为 ${JSON.stringify(generationParameters)}；` : ''
-              const generationInstruction = generation ? `mode 固定为 ${JSON.stringify(generation.mode)}，references 固定为 ${JSON.stringify(generation.references.map(reference => ({ role: reference.role, source_path: reference.sourcePath })))}；` : ''
-              await send(view.id, `请重新生成当前选中的视频并原位替换视频容器 ${JSON.stringify(node.id)}。用户描述：${JSON.stringify(prompt)}。${modelInstruction}${generationInstruction}${overrides}用户没有明确指定的比例、分辨率、时长和帧率必须继承原视频参数。先调用 canvas_get_selection 获取当前节点，再调用 media_generate_video，最后调用 canvas_create_video，并将 anchor_node_id 固定为 ${JSON.stringify(node.id)}；不要删除或新建旁置容器，旧视频需要保留为历史版本。`, [], [{ id: node.id, title: node.title?.trim() || '视频图层', nodeType: 'video' }])
-              toast.success('视频生成任务已提交', { id: submittingToast })
+              if (!parameters.model || !generation) throw new Error('请选择视频模型和生成方式')
+              await useDesignCanvas.getState().generate(view.id, {
+                kind: 'video', nodeId: node.id, prompt, model: parameters.model, mode: generation.mode,
+                references: generation.references.map(reference => ({ role: reference.role, source_path: reference.sourcePath })),
+                parameters: { ...(parameters.aspectRatio === undefined ? {} : { aspect_ratio: parameters.aspectRatio }), ...(parameters.resolution === undefined ? {} : { resolution: parameters.resolution }), ...(parameters.durationSeconds === undefined ? {} : { duration_seconds: parameters.durationSeconds }) },
+              })
             } catch (error) {
-              toast.error(errorMessage(error), { id: submittingToast })
+              if (activeGenerationScope.current === generationScope) toast.error(errorMessage(error))
               throw error
             }
           }} />

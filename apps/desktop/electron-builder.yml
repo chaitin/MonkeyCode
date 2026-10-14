@@ -68,7 +68,8 @@ extraResources:
       - '!**/__pycache__/**'
       - '!**/.DS_Store'
       - '!**/.gitkeep'
-  # 随包程序：引擎、Go 运行时、浏览器连接、office 预览服务及其字体映射，由各自的 scripts/*.mjs 编到按目标平台/架构分的目录里。
+  # 随包程序：引擎、Go 运行时、浏览器连接、DPAPI 解密程序（只在 Windows 目标里出现）、office 预览服务及其字体映射，
+  # 由各自的 scripts/*.mjs 编到按目标平台/架构分的目录里。
   # 这里逐个列出文件名，目录里其它任何东西（开发版连接程序、别的分支留下的二进制）都不会进包；
   # 清单的唯一来源是 scripts/package-manifest.mjs 的 BIN_FILTER，测试核对两处一致。
   - from: resources/bin/${os}-${arch}
@@ -80,6 +81,8 @@ extraResources:
       - monkeyai-runtime.exe
       - monkeyai-browser-host
       - monkeyai-browser-host.exe
+      - monkeyai-dpapi
+      - monkeyai-dpapi.exe
       - office-preview-server
       - office-preview-server.exe
       - font_subtitution.yaml
@@ -127,7 +130,7 @@ win:
   target:
     - nsis
   # Windows 签名走公司签名平台（持 EV 证书的 SafeNet 令牌接在平台那边）：scripts/win-sign.cjs 把每个要签的文件上传、取回签好的文件。
-  # 主程序、卸载程序、elevate.exe、安装包，以及复制 extraResources 时 Resources/bin 的四个随包程序，都由 electron-builder 交给它；
+  # 主程序、卸载程序、elevate.exe、安装包，以及复制 extraResources 时 Resources/bin 的随包程序（Windows 上是五个 exe），都由 electron-builder 交给它；
   # 钩子对已带签名的文件跳过，所以不需要（也不能再有）afterPack 补签，重复签名会让平台卡住。
   # 没配平台（WIN_SIGN_SERVER/TOKEN）时钩子跳过、产物不签名，只能本地试装；发行包必须签由 scripts/package.mjs 开工前把关。
   # publisherName 写进 app-update.yml，装上的应用用它核对每次更新包的签名者，必须等于证书主题的 CN（或 "CN=…, O=…, C=…" 形式的子集）；

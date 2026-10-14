@@ -16,7 +16,7 @@
 - `launcher-exit.test.ts`：验证运行时已清理后，独立测试进程不会被关闭期限计时器拖住。
 - `projector.test.ts`：对拍事件日志重建与缓存投影；取消前等待原始输入记录，固定金样事件顺序。
 - `queue-storage.test.ts`：待发送列表落盘失败时：改动不能报成功，列表里仍引用着的附件也不能被回收。
-- `queue.test.ts`：验证 queue 的行为。
+- `queue.test.ts`：验证队列调度、编辑、暂停与插话；覆盖待确认消息显式重发后遭迟到拒收时转为普通消息续发，且不解除其他消息的暂停。
 - `reporting.test.ts`：验证标题与报告构建故障隔离、故障恢复、冷启动策略、离线补传和临时 Agent 收尾。
 - `resources.test.ts`：服务端资源（docs/RESOURCE-CONFIG.md）：目录同步下来的规则、技能、专家与连接器，加上本机导入的规则与技能。
 - `resume-cancel.test.ts`：会话还在引擎里恢复（session/create resume 没回）时用户取消：引擎迟一步建好的实例没人用，runtime 要把它销毁。

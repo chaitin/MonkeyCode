@@ -89,6 +89,11 @@ var methodFields = map[string][]fieldRule{
 		{Key: "sessionId", Type: "string"},
 		{Key: "title", Type: "string", Optional: true},
 	},
+	"_monkeyai/session/generate-title": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "prompt", Type: "string"},
+		{Key: "contentOnly", Type: "boolean", Optional: true},
+	},
 	"_monkeyai/sessions/delete": {
 		{Key: "sessionIds", Type: "string[]"},
 		{Key: "deleteWorkspace", Type: "boolean", Optional: true},

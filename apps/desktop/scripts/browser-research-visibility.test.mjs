@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内置浏览器研究入口和窗口替身。
- * [OUTPUT]: 验证 Agent 只有在窗口已聚焦或用户已打开浏览器时才展开前台页面。
+ * [OUTPUT]: 验证 Agent 无面板控制入口，搜索/读取跟随用户状态，中途关闭后持续后台且结束不自动收起。
  * [POS]: 后台执行与前台展示的边界回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,10 @@ function fixture() {
     removeListener: (name, listener) => { listeners[name] = (listeners[name] ?? []).filter(item => item !== listener) },
     isDestroyed: () => false,
     getURL: () => url,
-    executeJavaScript: async () => ({ title: 'Example', url, text: 'body' }),
+    executeJavaScript: async () => {
+      host.afterRead?.()
+      return { title: 'Example', url, text: 'body', pageUrl: url, hits: [] }
+    },
   }
   const calls = []
   const host = {
@@ -44,8 +47,6 @@ function fixture() {
     },
   }
   const owner = {
-    focused: false,
-    isFocused: () => owner.focused,
     isDestroyed: () => false,
     webContents: { send: (...args) => sent.push(args) },
   }
@@ -58,51 +59,84 @@ function fixture() {
   return { research, host, owner, sent, scope, service: new research.BrowserResearch(() => owner) }
 }
 
-test('an unfocused MonkeyAI window keeps agent browsing in the background', async () => {
+const navigatedTabs = f => f.host.calls.filter(call => call[0] === 'navigate').map(call => call[1])
+
+test('searching and reading keep a closed browser hidden without a panel control entry point', async () => {
   const f = fixture()
-  const page = await f.service.open(f.scope, 'https://example.com/source', new AbortController().signal, true)
+  const signal = new AbortController().signal
+  const page = await f.service.open(f.scope, 'https://example.com/source', signal)
+  const results = await f.service.search(f.scope, ['one', 'two', 'three'], signal)
   assert.equal(page.text, 'body')
-  assert.equal(f.sent.length, 0, 'agent execution must not open the browser while MonkeyAI is unfocused')
-  assert.equal(f.host.calls.some(call => call[0] === 'navigate' && call[1] === 'agent-background'), true)
-  assert.equal(f.host.hides > 0, true, 'the native view stays hidden so showing it cannot take focus')
-  assert.deepEqual(f.service.setVisibility(f.scope, true), { visible: false })
+  assert.equal(results.length, 3)
+  assert.equal(f.service.setVisibility, undefined)
+  assert.equal(f.service.visibility(f.scope).visible, false)
+  assert.equal(f.sent.length, 0)
+  assert.deepEqual(navigatedTabs(f), Array(4).fill('agent-background'))
+  assert.equal(f.host.hides, 4)
 })
 
-test('a focused MonkeyAI window lets the agent open the browser', async () => {
+test('only the client can open the browser and keep subsequent reads foreground', async () => {
   const f = fixture()
-  f.owner.focused = true
-  await f.service.open(f.scope, 'https://example.com/source', new AbortController().signal, true)
-  assert.equal(f.sent[0][0], 'workspace:browser:research')
-  assert.equal(f.sent[0][1].phase, 'show')
+  f.research.reportEmbeddedBrowserVisibility(f.scope, true)
+  await f.service.open(f.scope, 'https://example.com/source', new AbortController().signal)
+  await f.service.open(f.scope, 'https://example.com/next', new AbortController().signal)
+  assert.deepEqual(navigatedTabs(f), ['main', 'main'])
   assert.equal(f.host.hides, 0)
+  assert.ok(f.sent.every(item => item[0] === 'workspace:browser:research'))
+  assert.equal(f.service.visibility(f.scope).visible, true)
 })
 
-test('an explicit background search stays hidden even while MonkeyAI is focused', async () => {
+test('default calls follow manual open and close without affecting another session', async () => {
   const f = fixture()
-  f.owner.focused = true
-  await f.service.open(f.scope, 'https://example.com/source', new AbortController().signal, false)
-  assert.equal(f.sent.some(item => item[1]?.phase === 'show'), false)
-  assert.deepEqual(f.host.calls.filter(call => call[0] === 'navigate'), [['navigate', 'agent-background', 'https://example.com/source']])
+  const signal = new AbortController().signal
+  f.research.reportEmbeddedBrowserVisibility(f.scope, true)
+  await f.service.open(f.scope, 'https://example.com/foreground', signal)
+  await f.service.open({ ...f.scope, sessionId: 'other' }, 'https://example.com/other', signal)
+  f.research.reportEmbeddedBrowserVisibility(f.scope, false)
+  await f.service.open(f.scope, 'https://example.com/background', signal)
+  assert.deepEqual(navigatedTabs(f), ['main', 'agent-background', 'agent-background'])
 })
 
-test('a browser opened by the user stays in the foreground without a focus guard', async () => {
+test('search queries follow manual visibility changes during the same call', async () => {
   const f = fixture()
-  f.research.reportEmbeddedBrowserVisibility(f.scope, true, 'user')
-  await f.service.open(f.scope, 'https://example.com/source', new AbortController().signal, true)
-  assert.equal(f.sent.at(-1)[0], 'workspace:browser:research')
-  assert.equal(f.sent.at(-1)[1].phase, 'show')
-  assert.equal(f.host.hides, 0, 'a user-opened browser is not hidden when MonkeyAI loses focus')
+  let reads = 0
+  f.host.afterRead = () => f.research.reportEmbeddedBrowserVisibility(f.scope, ++reads === 1)
+  await f.service.search(f.scope, ['one', 'two', 'three'], new AbortController().signal)
+  assert.deepEqual(navigatedTabs(f), ['agent-background', 'main', 'agent-background'])
+  assert.equal(f.sent.some(item => item[1]?.phase === 'done'), false)
 })
 
-test('the renderer echo of an agent reveal is not treated as a user opening the browser', async () => {
+test('closing the browser during search keeps every remaining query in the background', async () => {
   const f = fixture()
-  f.owner.focused = true
-  await f.service.open(f.scope, 'https://example.com/source', new AbortController().signal, true)
-  f.research.reportEmbeddedBrowserVisibility(f.scope, true, 'user')
-  f.owner.focused = false
+  f.research.reportEmbeddedBrowserVisibility(f.scope, true)
+  f.host.afterRead = () => f.research.reportEmbeddedBrowserVisibility(f.scope, false)
+  const results = await f.service.search(f.scope, ['one', 'two', 'three'], new AbortController().signal)
+  assert.equal(results.length, 3, 'closing the panel does not cancel research')
+  assert.deepEqual(navigatedTabs(f), ['main', 'agent-background', 'agent-background'])
+  assert.equal(f.sent.length, 1, 'no more foreground notifications after the user closes it')
+})
+
+test('subsequent page reads cannot override a manual close', async () => {
+  const f = fixture()
+  f.research.reportEmbeddedBrowserVisibility(f.scope, true)
+  await f.service.open(f.scope, 'https://example.com/first', new AbortController().signal)
+  f.research.reportEmbeddedBrowserVisibility(f.scope, false)
   f.sent.length = 0
-  f.host.hides = 0
-  await f.service.open(f.scope, 'https://example.com/next', new AbortController().signal, true)
-  assert.equal(f.sent.some(item => item[1]?.phase === 'show'), false)
-  assert.equal(f.host.calls.some(call => call[0] === 'navigate' && call[1] === 'agent-background'), true)
+  await f.service.open(f.scope, 'https://example.com/second', new AbortController().signal)
+  assert.equal(f.sent.length, 0)
+  assert.equal(f.service.visibility(f.scope).visible, false)
+  assert.deepEqual(navigatedTabs(f), ['main', 'agent-background'])
+})
+
+test('a foreground search stays open on success and failure', async () => {
+  for (const fail of [false, true]) {
+    const f = fixture()
+    f.research.reportEmbeddedBrowserVisibility(f.scope, true)
+    if (fail) f.host.afterRead = () => { throw new Error('read failed') }
+    const search = f.service.search(f.scope, ['one', 'two', 'three'], new AbortController().signal)
+    if (fail) await assert.rejects(search, /read failed/)
+    else await search
+    assert.equal(f.service.visibility(f.scope).visible, true)
+    assert.equal(f.sent.some(item => item[0] === 'workspace:browser:visibility' || item[1]?.phase === 'done'), false)
+  }
 })

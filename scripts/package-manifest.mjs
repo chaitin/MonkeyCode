@@ -9,10 +9,12 @@ import { join } from 'node:path'
 
 /** 由固定 Go 工具链编出来的程序；打包时逐个读回编译器版本核对 */
 export const GO_PROGRAMS = ['ohmyagent', 'monkeyai-runtime', 'monkeyai-browser-host']
+/** 只有 Windows 目标才随包的 Go 程序：DPAPI 是 Windows 的接口，别的平台没有对应能力 */
+export const WINDOWS_PROGRAMS = ['monkeyai-dpapi']
 /** 由固定 Rust 工具链编出来的程序 */
 export const RUST_PROGRAMS = ['office-preview-server']
 /** Resources/bin 里随包分发的程序。新增二进制只改这里和 electron-builder.yml 的 bin 过滤器，测试核对两处一致 */
-export const BIN_PROGRAMS = [...GO_PROGRAMS, ...RUST_PROGRAMS]
+export const BIN_PROGRAMS = [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS]
 /** 随程序一起放在 bin 里的数据文件 */
 export const BIN_DATA_FILES = ['font_subtitution.yaml']
 
@@ -21,15 +23,29 @@ export function programFile(name, os) {
   return os === 'win' ? `${name}.exe` : name
 }
 
-/** 目标平台的 bin 目录必须恰好包含的文件 */
-export function binFiles(os) {
-  return [...BIN_PROGRAMS.map(name => programFile(name, os)), ...BIN_DATA_FILES].sort()
+/** 目标平台上要随包的程序；Windows 多一个 DPAPI 解密程序，其它平台不带它 */
+export function binPrograms(os) {
+  return os === 'win' ? BIN_PROGRAMS : [...GO_PROGRAMS, ...RUST_PROGRAMS]
 }
 
-/** electron-builder.yml 里 bin 的 filter：YAML 不分平台，两种后缀都列出，只有清单上的文件会被复制 */
+/** 目标平台上由 Go 工具链编出来的程序；打包时按它核对编译器版本 */
+export function goPrograms(os) {
+  return os === 'win' ? [...GO_PROGRAMS, ...WINDOWS_PROGRAMS] : GO_PROGRAMS
+}
+
+/** 目标平台的 bin 目录必须恰好包含的文件 */
+export function binFiles(os) {
+  return [...binPrograms(os).map(name => programFile(name, os)), ...BIN_DATA_FILES].sort()
+}
+
+/**
+ * electron-builder.yml 里 bin 的 filter：YAML 不分平台，两种后缀都列出，只有清单上的文件会被复制。
+ * 过滤器本身不区分平台，所以 mac/linux 的包里不带 Windows 专有程序是由 binDirectoryProblems 保证的：
+ * 打包前 bin 目录必须恰好等于该平台的 binFiles，多出来（哪怕是清单里别的平台的程序）就直接失败。
+ */
 export const BIN_FILTER = [...BIN_PROGRAMS.flatMap(name => [name, `${name}.exe`]), ...BIN_DATA_FILES]
 
-/** bin 目录与清单的差异；少了装上起不来，多了就是别的分支或旧构建留下的残留 */
+/** bin 目录与清单的差异；少了装上起不来，多了就是别的分支或旧构建留下的残留。清单按平台取，Windows 才有 DPAPI 解密程序 */
 export function binDirectoryProblems(directory, os) {
   if (!existsSync(directory)) return [`缺少 bin 目录：${directory}`]
   const expected = binFiles(os)

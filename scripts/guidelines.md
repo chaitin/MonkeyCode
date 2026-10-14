@@ -14,6 +14,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `browser-smoke.mjs`：启动 Web 预览服务，将夹具地址交给桌面浏览器烟测，转发退出状态并关闭服务。
 - `check-layers.mjs`：层间依赖检查：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 - `contract-race.mjs`：用 -race 编一个 Go 运行时，让起真运行时的测试对着它跑：契约场景（假引擎）、真引擎场景（引擎编好了才跑）、设计能力的集成测试。
+- `dpapi.mjs`：把 DPAPI 解密程序（apps/dpapi）编成 Windows 目标平台的 monkeyai-dpapi.exe，放到 apps/desktop/resources/bin/win-<arch>/；其它平台跳过，用固定的 Go 工具链。
 - `engine-models.mjs`：实现 engine-models 的模块边界；入口 ENGINE_MODEL_COPIES、syncEngineModels。
 - `engine-models.test.mjs`：引擎的模型能力表有两份副本：前端用的和 Go 内核嵌入的。pnpm engine 必须两份一起写，不然 pnpm test:runtime-go 的核对会失败。
 - `engine-source.mjs`：实现 engine-source 的模块边界；入口 ENGINE_SUBMODULE、pinnedEngineRevision、resolveEngineSource。
@@ -49,7 +50,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `release-preflight.test.mjs`：验证四平台前置条件、未签名仍保留发行门禁、无依赖启动、workflow 凭据短路、固定工具链与缓存。
 - `sync-design-systems.mjs`：校验指定来源的设计系统清单，更新内置目录摘要和资源包 JSON。
 - `toolchains.mjs`：工具链版本的唯一来源：读 go.mod 的 toolchain 行与 rust-toolchain.toml，注入 GOTOOLCHAIN，核对二进制的 Go 版本。
-- `toolchains.test.mjs`：验证工具链固定值的读取、两个 Go 模块一致与二进制版本核对。
+- `toolchains.test.mjs`：验证工具链固定值的读取、各 Go 模块一致与二进制版本核对。
 - `update-feed.mjs`：实现 update-feed 的模块边界；入口 releaseNotesFile、releaseNotesHistory、updateFeedUrl、stageUpdateFeed；索引只带最近 15 个版本的日志。
 - `update-feed.test.mjs`：验证 update-feed 的行为。
 - `verify-release.mjs`：实现 verify-release 的模块边界；入口 verifyRelease。

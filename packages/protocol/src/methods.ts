@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 提供ACP 方法表及导出描述。
+ * [OUTPUT]: 提供ACP 方法表及导出描述，包含不提交对话的会话标题和容器标题生成。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -279,6 +279,7 @@ export const MONKEYAI_METHODS = {
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
   sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
+  sessionGenerateTitle: request<{ sessionId: string; prompt: string; contentOnly?: boolean }>('_monkeyai/session/generate-title', '复用标题生成且不提交对话；contentOnly 独立总结本次输入并返回容器标题', shape({ ...session, prompt: 'string', contentOnly: 'boolean?' })),
   sessionsDelete: request<SessionsDeleteRequest>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理。deleteWorkspace 为真时连普通对话的工作区一起删，默认保留', sessionsDeleteParams),
   sessionCompact: request<{ sessionId: string }>('_monkeyai/session/compact', '手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过', shape(session)),
   sessionFlags: request<{ sessionId: string; pinned?: boolean; archived?: boolean }>('_monkeyai/session/flags', '置顶或归档会话，只改给出的字段；归档同时取消置顶', shape({ ...session, pinned: 'boolean?', archived: 'boolean?' })),

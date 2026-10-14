@@ -1,4 +1,7 @@
-use pure_o2p::flow::{docx_to_flow, docx_to_pdf, odt_to_flow, ParagraphAlignment, TabAlignment};
+use pure_o2p::flow::{
+    docx_to_flow, docx_to_pdf, docx_to_pdf_with_options, odt_to_flow, ParagraphAlignment,
+    TabAlignment,
+};
 use pure_o2p::model::flow::CellContentOrder;
 use pure_o2p::text::{FontRegistry, TextDirection};
 use pure_o2p::{convert, Format, Options, Request};
@@ -669,19 +672,34 @@ fn docx_tabs_inherit_override_clear_and_keep_inline_controls() {
 
 #[test]
 fn docx_tab_pdf_positions_follow_stops_across_style_boundaries() {
+    let font_path = pure_o2p::system_font_dirs()
+        .into_iter()
+        .flat_map(|dir| {
+            [
+                dir.join("truetype/dejavu/DejaVuSans.ttf"),
+                dir.join("Supplemental/Arial.ttf"),
+                dir.join("arial.ttf"),
+            ]
+        })
+        .find(|path| path.is_file())
+        .expect("tab layout regression requires DejaVu Sans or Arial");
+    let options = Options {
+        font_dirs: vec![font_path.clone()],
+        ..Options::default()
+    };
     for (alignment, factor) in [("left", 0.0), ("center", 0.5), ("right", 1.0)] {
         let document = format!(
             r#"<w:document xmlns:w="urn:w"><w:body><w:p><w:pPr><w:ind w:left="240"/><w:tabs><w:tab w:val="{alignment}" w:pos="3600"/></w:tabs></w:pPr><w:r><w:t>A</w:t><w:tab/><w:t>12</w:t></w:r><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t>34</w:t></w:r></w:p></w:body></w:document>"#
         );
         let bytes = docx_with_styles(document.as_bytes(), br#"<w:styles xmlns:w="urn:w"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="DejaVu Sans"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#);
-        let pdf = docx_to_pdf(&bytes).unwrap();
+        let pdf = docx_to_pdf_with_options(&bytes, &options).unwrap();
         let origins = pdf_text_origins(&pdf.bytes);
         assert_eq!(
             origins.len(),
             3,
             "tab must split the original run without becoming a glyph"
         );
-        let font = fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf").unwrap();
+        let font = fs::read(&font_path).unwrap();
         let mut registry = FontRegistry::new();
         let id = registry.register_font("DejaVu Sans", font).unwrap();
         let units = f64::from(registry.metrics(id).unwrap().units_per_em);
@@ -1492,10 +1510,10 @@ fn renders_page_and_total_page_fields_using_final_page_count() {
         pdf.contains("> <0031>"),
         "page field was not rendered: {pdf}"
     );
-    assert!(
-        pdf.contains("> <0033>"),
-        "final page count was not rendered: {pdf}"
-    );
+    // 不同平台的保底字体会改变分页，但 NUMPAGES 必须始终匹配最终页数。
+    for digit in pdf_page_count(&result.bytes).to_string().chars() {
+        assert_unicode_mapping(&result.bytes, &format!("{:04X}", u32::from(digit)));
+    }
 }
 
 fn docx_package() -> Vec<u8> {
@@ -1637,8 +1655,9 @@ fn small_page_docx(text: &str, body_suffix: &str) -> Vec<u8> {
 }
 
 fn section_layout_docx() -> Vec<u8> {
-    let first = "long text ".repeat(160);
-    let landscape = "landscape text ".repeat(100);
+    // 内容必须足以填满一栏，不能依赖某台机器的字体恰好把短文本挤入第二栏。
+    let first = "long text ".repeat(400);
+    let landscape = "landscape text ".repeat(300);
     let document = format!(
         r#"<w:document xmlns:w="urn:w" xmlns:r="urn:r"><w:body>
       <w:p><w:r><w:t>first section content {first}</w:t></w:r><w:pPr><w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="11900" w:h="16840"/><w:pgMar w:top="1440" w:right="1080" w:bottom="1800" w:left="720" w:gutter="360"/><w:mirrorMargins/><w:titlePg/><w:pgNumType w:start="5" w:fmt="upperRoman"/><w:cols w:num="2" w:space="480" w:equalWidth="0"><w:col w:w="3600" w:space="480"/><w:col w:w="3600" w:space="480"/></w:cols><w:docGrid w:linePitch="360"/></w:sectPr></w:pPr></w:p>

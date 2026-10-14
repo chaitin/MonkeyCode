@@ -382,6 +382,26 @@
       }
     },
     {
+      "name": "_monkeyai/session/generate-title",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "复用标题生成且不提交对话；contentOnly 独立总结本次输入并返回容器标题",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "contentOnly": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/sessions/delete",
       "direction": "client→runtime",
       "kind": "request",

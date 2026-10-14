@@ -162,7 +162,7 @@ export function setupWorkspaceHost() {
     browser.hide(owner, browserTarget(id))
   })
   handle('workspace:browser:visibility-state', (args): [unknown, boolean] => [scope(args[0]), flag(args[1], ErrorCode.invalidWorkspaceScope)], (_event, value, visible) => {
-    reportEmbeddedBrowserVisibility(activeScope(value), visible, 'user')
+    reportEmbeddedBrowserVisibility(activeScope(value), visible)
   })
   handle('workspace:browser:close', (args): [unknown] => [scope(args[0])], (event, id) => {
     const owner = ownerOf(event)

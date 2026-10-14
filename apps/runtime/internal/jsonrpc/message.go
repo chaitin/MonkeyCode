@@ -10,6 +10,7 @@ package jsonrpc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -71,10 +72,22 @@ func ResourceNotFound(uri string) *Error {
 	return &Error{Code: CodeResourceNotFound, Message: "Resource not found", Data: map[string]any{"uri": uri}}
 }
 
+// Reasoned 是自带界面原因码的错误。模块边界上的内部原文（引擎没回复、上游拒绝之类）不该
+// 原样摆给用户看，由错误自己交出原因码，界面按 packages/protocol 的错误码翻译。
+type Reasoned interface {
+	error
+	WireReason() string
+}
+
 // AsError 把 handler 返回的任意错误变成要回给对端的错误对象。
 func AsError(err error) *Error {
 	if rpc, ok := err.(*Error); ok {
 		return rpc
+	}
+	var reasoned Reasoned
+	if errors.As(err, &reasoned) {
+		// 只给原因码：界面的 errorMessage 先认 data.details，再认 reason，带上原文反而会把原文显示出来
+		return &Error{Code: CodeInternalError, Message: "Internal error", Data: map[string]any{"reason": reasoned.WireReason()}}
 	}
 	return Internal(err.Error())
 }

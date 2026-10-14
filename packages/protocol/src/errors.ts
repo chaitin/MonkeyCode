@@ -58,6 +58,7 @@ export const ErrorCode = {
   invalidBrowserAction: 'invalid_browser_action',
   invalidBrowserBounds: 'invalid_browser_bounds',
   invalidBrowserUrl: 'invalid_browser_url',
+  chromeImportUnavailable: 'chrome_import_unavailable', // 读取 Chrome 登录状态用的随包解密程序缺失、超时或解不开密钥
   htmlPreviewUnavailable: 'html_preview_unavailable',
   invalidHtmlPreview: 'invalid_html_preview',
   previewHttpUnavailable: 'preview_http_unavailable',

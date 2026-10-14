@@ -3,19 +3,24 @@ import type { CanvasNode } from '@monkeyai/protocol'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'
 
 import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
-import { bounds, fitSessionView, hitMinimapNode, nodeBounds, type Point, type Rect } from './navigation-geometry'
+import { bounds, fitSessionView, fitWebPageView, hitMinimapNode, nodeBounds, type Point, type Rect, type ViewportInsets } from './navigation-geometry'
 import type { CanvasAppearance } from './canvas-appearance'
+import { fitTextOverview } from './text-workflow'
 
 const MINIMAP_WIDTH = 176
 const MINIMAP_HEIGHT = 132
 const MINIMAP_PADDING = 26
 
-export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focusedNodeId, activeNodeIds, completedNodeIds, appearance, onAppearance, onView, onFocusNode }: {
+export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitRevision = 0, followNodeChanges = false, fitWebPages = false, fitInsets = {}, focusedNodeId, activeNodeIds, completedNodeIds, appearance, onAppearance, onView, onFocusNode }: {
   viewport: RefObject<HTMLDivElement | null>
   nodes: CanvasNode[]
   offset: Point
   scale: number
   fitMode: boolean
+  fitRevision?: number
+  followNodeChanges?: boolean
+  fitWebPages?: boolean
+  fitInsets?: ViewportInsets
   focusedNodeId?: string
   activeNodeIds?: ReadonlySet<string>
   completedNodeIds?: ReadonlySet<string>
@@ -51,15 +56,25 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
     return node ? nodeBounds(node) : undefined
   }, [focusedNodeId, nodes])
   const viewportReady = measured && size.width >= 64 && size.height >= 64
-  const fitted = useRef(false)
+  const fitted = useRef('')
+  // Selection and stacking do not change the fit. Follow geometry only during agent
+  // updates, tracking local edits too so a later agent turn does not replay them.
+  const fitNodes = [...mapNodes].sort((a, b) => a.id.localeCompare(b.id))
+  const webPages = fitWebPages && mapNodes.length > 0 && nodes.filter(node => !node.hidden).every(node => node.type === 'html' && node.slideIndex === undefined)
+  const view = useMemo(() => webPages
+    ? fitWebPageView(rects, size, fitInsets)
+    : fitTextOverview(nodes, rects, size, fitInsets, fitSessionView(rects, size, preferred, fitInsets)), [webPages, rects, size, fitInsets, nodes, preferred])
+  const fitKey = JSON.stringify([size, fitNodes.map(node => node.id), fitRevision, webPages])
+  const geometryKey = JSON.stringify(fitNodes.map(node => [node.id, node.rect]))
+  const previousGeometry = useRef(geometryKey)
   useEffect(() => {
-    if (!fitMode) { fitted.current = false; return }
-    // A hidden or not-yet-laid-out pane reports ~0px. Fitting that locks zoom at the 1% floor.
-    if (fitted.current || !viewportReady || rects.length === 0) return
-    fitted.current = true
-    const view = fitSessionView(rects, size, preferred)
+    const geometryChanged = previousGeometry.current !== geometryKey
+    previousGeometry.current = geometryKey
+    if (!fitMode) { fitted.current = ''; return }
+    if ((fitted.current === fitKey && !(followNodeChanges && geometryChanged)) || !viewportReady || rects.length === 0) return
+    fitted.current = fitKey
     onView(view.offset, view.scale)
-  }, [fitMode, onView, preferred, rects, size, viewportReady])
+  }, [fitMode, fitKey, followNodeChanges, geometryKey, onView, rects, view, viewportReady])
   const visible: Rect = { x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale }
   const area = dragProjection?.area ?? bounds([...rects, visible])
   const factor = dragProjection?.factor ?? Math.min((MINIMAP_WIDTH - MINIMAP_PADDING * 2) / Math.max(1, area.width), (MINIMAP_HEIGHT - MINIMAP_PADDING * 2) / Math.max(1, area.height))
@@ -102,14 +117,14 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
     if (focusId) onFocusNode?.(focusId)
   }
+  const zoomPercent = scale < .01 ? Number((scale * 100).toPrecision(2)) : Math.round(scale * 100)
   const zoomTo = (value: number) => {
-    const next = Math.min(4, Math.max(0.01, value))
+    const next = Math.min(4, Math.max(Math.min(0.01, scale), value))
     onView({ x: size.width / 2 - (visible.x + visible.width / 2) * next, y: size.height / 2 - (visible.y + visible.height / 2) * next }, next, 'custom')
   }
   const fit = () => {
     if (size.width < 64 || size.height < 64) return
-    fitted.current = true
-    const view = fitSessionView(rects, size, preferred)
+    fitted.current = fitKey
     onView(view.offset, view.scale, 'fit')
   }
   return <div className={`design-canvas-navigation${settings ? ' is-settings-open' : ''}`} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
@@ -121,8 +136,8 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, focu
       </button>
       <span className="design-navigation-divider" />
       <DropdownMenu>
-        <DropdownMenuTrigger className="design-navigation-zoom" aria-label={`缩放，当前 ${Math.round(scale * 100)}%`}>
-          <span>{Math.round(scale * 100)}%</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+        <DropdownMenuTrigger className="design-navigation-zoom" aria-label={`缩放，当前 ${zoomPercent}%`}>
+          <span>{zoomPercent}%</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" sideOffset={10} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
           <DropdownMenuItem onClick={() => zoomTo(scale * 1.25)}>放大<DropdownMenuShortcut>+</DropdownMenuShortcut></DropdownMenuItem>

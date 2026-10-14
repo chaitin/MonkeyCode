@@ -133,6 +133,10 @@ jobs:
       - name: Test the Go runtime
         run: pnpm test:runtime-go
 
+      # DPAPI 解密程序只在 Windows 随包，但它是 Go 代码：vet 与跨平台的 CLI 契约在 Linux 上先过一遍
+      - name: Test the DPAPI decryptor
+        run: pnpm test:dpapi
+
       # 发行二进制就是用这个固定工具链编的；标准库或依赖的已知漏洞要在日常 CI 里暴露，而不是等发版后扫安装包。
       # 引擎是另一个仓库维护的子模块，它的漏洞在这里只提醒不阻断，升级子模块指针去修。
       - name: Scan Go modules for known vulnerabilities
@@ -208,7 +212,7 @@ jobs:
           compression-level: 0
 
   # Go 运行时、桌面主进程和 Web 测试加载器依赖本机路径与进程语义，需要在 Windows 上验证。
-  # 这里运行 Go 单测、方法表核对、浏览器连接组件与 Web 测试，再让桌面端测试连接编好的 Go 内核。
+  # 这里运行 Go 单测、方法表核对、浏览器连接组件与 Web 测试，再让桌面端测试连接编好的 Go 内核；DPAPI 解密也只能在这里真正跑通。
   windows:
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 30
@@ -237,6 +241,10 @@ jobs:
 
       - name: Test the Go runtime
         run: pnpm test:runtime-go
+
+      # DPAPI 是 Windows 的接口：只有这里能真正编译并往返一次 CryptProtectData / CryptUnprotectData
+      - name: Test the DPAPI decryptor
+        run: pnpm test:dpapi
 
       - name: Test browser native host
         run: go -C apps/browser-native-host test ./...

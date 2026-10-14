@@ -1,20 +1,29 @@
 import { create } from 'zustand'
-import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasDocument, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
+import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
+import { canvasOperationNodeIds } from './activity'
 
 // 画布视图：文档、选区、撤销重做与媒体处理的进行状态。读写都经设计能力（services/design）；
 // 别的窗口或 Agent 的改动经设计能力的通知进来（changed、juryChanged）；通知流断过时由 resync 补读。
 
 interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation }
+interface VideoGenerationTask { request: Extract<CanvasGenerationInput, { kind: 'video' }>; status: 'running' | 'checking' | 'waiting' | 'unconfirmed' | 'failed'; error?: string; progress?: string }
 type ProcessingNodes = Record<string, true>
+function videoFailureStatus(reason: string, accepted = false): 'unconfirmed' | 'failed' {
+  if (/^media_video_generation_(?:timeout|unknown)(?::|$)/.test(reason)) return 'unconfirmed'
+  return accepted && !/^media_video_generation_(?:failed|expired)(?::|$)|^canvas_generation_(?:target_changed|writeback_conflict)$/.test(reason) ? 'unconfirmed' : 'failed'
+}
 interface ImageTask { nodeId: string; action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase'; status: 'running' | 'failed'; progress?: CanvasMediaProgressNotification; error?: string; prompt?: string }
 const selectionSyncs = new Map<string, Promise<void>>()
 interface PendingApply { id: number; operation: CanvasOperation }
 // Keep pointer-release order over the async transport while replaying newer local previews over responses and notifications.
 const pendingApplies = new Map<string, PendingApply[]>()
 const applyQueues = new Map<string, Promise<void>>()
+const nodeRevisions = new Map<string, Map<string, number>>()
+const selectionRevisions = new Map<string, number>()
 let nextApplyId = 0
+let generationEpoch = 0
 
 function enqueueSelectionSync(sessionId: string, selection: CanvasSelection): Promise<void> {
   const task = (selectionSyncs.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
@@ -29,6 +38,14 @@ interface CanvasViewState {
   documents: Record<string, CanvasDocument | undefined>
   loading: Record<string, boolean | undefined>
   processing: Record<string, ProcessingNodes | undefined>
+  generating: Record<string, ProcessingNodes | undefined>
+  activity: Record<string, CanvasActivityNotification | undefined>
+  agentProcessing: Record<string, ProcessingNodes | undefined>
+  activityChanged(value: CanvasActivityNotification): void
+  setAgentBusyNodes(sessionId: string, nodeIds: string[]): void
+  isNodeBusy(sessionId: string, nodeId: string): boolean
+  videoGenerationTasks: Record<string, Record<string, VideoGenerationTask | undefined> | undefined>
+  retryVideoGeneration(sessionId: string, nodeId: string): Promise<void>
   splitting: Record<string, Record<string, ImageTask> | undefined>
   split(sessionId: string, nodeId: string, retry?: boolean, action?: 'extract_layers' | 'remove_background' | 'upscale' | 'repair', prompt?: string): Promise<void>
   erase(sessionId: string, nodeId: string, strokes: Array<{ points: Array<{ x: number; y: number }>; radius: number }>): Promise<void>
@@ -37,17 +54,17 @@ interface CanvasViewState {
   jury: Record<string, CanvasJuryResult | undefined>
   past: Record<string, HistoryEntry[] | undefined>
   future: Record<string, HistoryEntry[] | undefined>
-  importImage(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number }): Promise<void>
-  importVideo(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number; width: number; height: number; durationMs: number }): Promise<void>
-  importAudio(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number; durationMs: number }): Promise<void>
+  importImage(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number }): Promise<void>
+  importVideo(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; width: number; height: number; durationMs: number }): Promise<void>
+  importAudio(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; durationMs: number }): Promise<void>
   appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; dataUrl: string; durationMs: number }): Promise<void>
   appendVideoImage(sessionId: string, input: { nodeId: string; name: string; dataUrl: string; durationMs?: number }): Promise<void>
   expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number }): Promise<{ frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>
-  createImage(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  createVideo(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  createMediaProject(sessionId: string, input: { projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  createText(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  createHtml(sessionId: string, input: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createImage(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createVideo(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createMediaProject(sessionId: string, input: { groupId?: string; projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createText(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number; fontSize?: number }): Promise<string | undefined>
+  createHtml(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
   load(sessionId: string): Promise<void>
   /**
    * 通知流断开又接上后补读：读过的画布换成设计能力手里的最新版（读的同时到了更新的就不动），
@@ -57,6 +74,8 @@ interface CanvasViewState {
   apply(sessionId: string, operation: CanvasOperation): Promise<void>
   duplicate(sessionId: string, nodeIds: string[]): Promise<void>
   media(sessionId: string, request: Omit<CanvasMediaRequest, 'sessionId'>): Promise<void>
+  generate(sessionId: string, request: CanvasGenerationInput, intent?: 'resume' | 'retry'): Promise<void>
+  restoreGenerations(sessionId: string, tasks?: CanvasGenerationTask[]): void
   undo(sessionId: string): Promise<void>
   redo(sessionId: string): Promise<void>
   select(sessionId: string, nodeIds?: string[], focusedNodeId?: string): void
@@ -88,6 +107,11 @@ function validSelection(selection: CanvasSelection | undefined, document: Canvas
   return { nodeIds, ...(focusedNodeId && nodeIds.includes(focusedNodeId) ? { focusedNodeId } : {}) }
 }
 
+function sameSelection(left: CanvasSelection | undefined, right: CanvasSelection | undefined): boolean {
+  const leftIds = left?.nodeIds ?? [], rightIds = right?.nodeIds ?? []
+  return left?.focusedNodeId === right?.focusedNodeId && leftIds.length === rightIds.length && leftIds.every((id, index) => id === rightIds[index])
+}
+
 function replaceSelection(selection: CanvasSelection | undefined, replacedNodeId: string, replacementNodeId?: string): CanvasSelection | undefined {
   if (!selection?.nodeIds.includes(replacedNodeId)) return selection
   const nodeIds = selection.nodeIds.flatMap(id => id === replacedNodeId ? replacementNodeId ? [replacementNodeId] : [] : [id])
@@ -95,22 +119,86 @@ function replaceSelection(selection: CanvasSelection | undefined, replacedNodeId
   return { nodeIds, ...(focusedNodeId && nodeIds.includes(focusedNodeId) ? { focusedNodeId } : {}) }
 }
 
-function mergeMediaDocument(current: CanvasDocument | undefined, result: CanvasMediaResponse, replacedNodeId?: string): CanvasDocument {
-  if (!current || current.id !== result.document.id) return result.document
+function affectedNodeIds(document: CanvasDocument | undefined, operation: CanvasOperation): string[] {
+  if (operation.type === 'node.batch') return operation.operations.flatMap(item => affectedNodeIds(document, item))
+  const ids = new Set(canvasOperationNodeIds(operation))
+  if (operation.type === 'node.move' || operation.type === 'node.delete' || operation.type === 'node.update' && (operation.patch.x !== undefined || operation.patch.y !== undefined)) {
+    for (const node of document?.nodes ?? []) if (node.groupId && ids.has(node.groupId)) ids.add(node.id)
+  }
+  return [...ids]
+}
+
+function recordNodeRevisions(sessionId: string, nodeIds: Iterable<string>, revision: number): void {
+  let revisions = nodeRevisions.get(sessionId)
+  if (!revisions) nodeRevisions.set(sessionId, revisions = new Map())
+  for (const id of nodeIds) revisions.set(id, Math.max(revisions.get(id) ?? -1, revision))
+}
+
+function operationBlocked(state: CanvasViewState, sessionId: string, operation: CanvasOperation): boolean {
+  if (operation.type === 'node.batch') return operation.operations.some(item => operationBlocked(state, sessionId, item))
+  if (operation.type === 'node.create') return false
+  const ids = new Set(canvasOperationNodeIds(operation))
+  if (operation.type === 'node.update' && operation.patch.groupId !== undefined) {
+    const node = state.documents[sessionId]?.nodes.find(node => node.id === operation.nodeId)
+    // 只有归属真的变化才把两端分组纳入保护，生成写回保留 groupId 不受影响。
+    if (node && (node.groupId ?? null) !== operation.patch.groupId) {
+      if (node.groupId) ids.add(node.groupId)
+      if (operation.patch.groupId) ids.add(operation.patch.groupId)
+    }
+  }
+  if (operation.type === 'node.move' || operation.type === 'node.delete' || operation.type === 'node.update' && (operation.patch.x !== undefined || operation.patch.y !== undefined)) {
+    for (const node of state.documents[sessionId]?.nodes ?? []) if (node.groupId && ids.has(node.groupId)) ids.add(node.id)
+  }
+  return [...ids].some(id => state.isNodeBusy(sessionId, id))
+}
+
+function mergeMediaDocument(sessionId: string, current: CanvasDocument | undefined, result: { document: CanvasDocument; nodeIds?: string[] }, replacedNodeId?: string): CanvasDocument {
+  const { document } = result
+  if (!current || current.id !== document.id) {
+    nodeRevisions.delete(sessionId)
+    recordNodeRevisions(sessionId, document.nodes.map(node => node.id), document.updatedAt)
+    return document
+  }
+  if (!result.nodeIds) {
+    if (current.updatedAt > document.updatedAt) return current
+    const previous = new Map(current.nodes.map(node => [node.id, node]))
+    const incoming = new Map(document.nodes.map(node => [node.id, node]))
+    const changed = [...new Set([...previous.keys(), ...incoming.keys()])].filter(id => JSON.stringify(previous.get(id)) !== JSON.stringify(incoming.get(id)))
+    recordNodeRevisions(sessionId, changed, document.updatedAt)
+    return document
+  }
   const affected = new Set(result.nodeIds)
   if (replacedNodeId) affected.add(replacedNodeId)
-  const created = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
-  return { ...current, nodes: [...current.nodes.filter(node => !affected.has(node.id)), ...created], updatedAt: Math.max(current.updatedAt, result.document.updatedAt) }
+  // 保留后续已确认的编辑及删除，但不能因无关节点更新就丢弃尚未收到的并发结果。
+  for (const id of affected) if ((nodeRevisions.get(sessionId)?.get(id) ?? -1) > document.updatedAt) affected.delete(id)
+  const createdIds = new Set(result.nodeIds)
+  const created = document.nodes.filter(node => affected.has(node.id) && createdIds.has(node.id))
+  recordNodeRevisions(sessionId, affected, document.updatedAt)
+  return { ...current, nodes: [...current.nodes.filter(node => !affected.has(node.id)), ...created], updatedAt: Math.max(current.updatedAt, document.updatedAt) }
 }
 
 export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
-  documents: {}, loading: {}, processing: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {},
+  documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {},
+  activityChanged: value => set(state => (state.activity[value.sessionId]?.revision ?? -1) > value.revision ? state : { activity: { ...state.activity, [value.sessionId]: value } }),
+  setAgentBusyNodes: (sessionId, nodeIds) => set(state => ({ agentProcessing: { ...state.agentProcessing, [sessionId]: Object.fromEntries(nodeIds.map(id => [id, true as const])) } })),
+  isNodeBusy: (sessionId, nodeId) => {
+    const state = get()
+    const nodes = state.documents[sessionId]?.nodes ?? []
+    const node = nodes.find(item => item.id === nodeId)
+    const family = node?.type === 'group' ? nodes.filter(item => item.id === nodeId || item.groupId === nodeId) : nodes.filter(item => item.id === nodeId || node?.groupId && item.id === node.groupId)
+    return family.some(item => Boolean(item.locked || item.type === 'html' && item.draft || state.processing[sessionId]?.[item.id] || state.generating[sessionId]?.[item.id] || state.agentProcessing[sessionId]?.[item.id] || state.activity[sessionId]?.tasks.some(task => task.nodeId === item.id)))
+  },
   load: async (sessionId) => {
+    const epoch = generationEpoch
     set(state => ({ loading: { ...state.loading, [sessionId]: true }, errors: { ...state.errors, [sessionId]: undefined } }))
     try {
-      const result = await designCall<{ document: CanvasDocument }>('canvas_get', { sessionId })
-      set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, loading: { ...state.loading, [sessionId]: false } }))
+      const result = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
+      if (epoch !== generationEpoch) return
+      set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, loading: { ...state.loading, [sessionId]: false } }))
+      if (result.activity) get().activityChanged(result.activity)
+      get().restoreGenerations(sessionId, result.generationTasks)
     } catch (error) {
+      if (epoch !== generationEpoch) return
       set(state => ({ loading: { ...state.loading, [sessionId]: false }, errors: { ...state.errors, [sessionId]: errorMessage(error) } }))
     }
   },
@@ -121,17 +209,37 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       if (state.errors[sessionId] !== undefined && !state.loading[sessionId]) await get().load(sessionId)
       return
     }
-    const result = await designCall<{ document: CanvasDocument }>('canvas_get', { sessionId })
+    const epoch = generationEpoch
+    const result = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
+    if (epoch !== generationEpoch) return
     set(current => {
       const known = current.documents[sessionId]
       // 读的这段时间账号换过（store 清空）就不写；本地改动或推来的通知已经带回同一份或更新的画布，也不拿它盖掉
       if (!known) return current
       if (known.id === result.document.id && result.document.updatedAt <= known.updatedAt) return current
-      return { documents: { ...current.documents, [sessionId]: result.document }, errors: { ...current.errors, [sessionId]: undefined } }
+      return { documents: { ...current.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, current.documents[sessionId], result)) }, errors: { ...current.errors, [sessionId]: undefined } }
     })
+    if (result.activity) get().activityChanged(result.activity)
+    get().restoreGenerations(sessionId, result.generationTasks)
     await get().syncSelection(sessionId)
   },
+  restoreGenerations: (sessionId, tasks) => {
+    for (const task of tasks ?? []) {
+      const { nodeId } = task.request
+      const node = get().documents[sessionId]?.nodes.find(item => item.id === nodeId)
+      if (!node || node.locked || node.type !== task.request.kind || get().processing[sessionId]?.[nodeId]) continue
+      if (task.resumable) {
+        void get().generate(sessionId, task.request, 'resume').catch(() => {})
+      } else if (task.status === 'failed') {
+        set(state => ({
+          errors: { ...state.errors, [sessionId]: task.error },
+          ...(task.request.kind === 'video' ? { videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { request: task.request, status: videoFailureStatus(task.error ?? ''), error: task.error } } } } : {}),
+        }))
+      }
+    }
+  },
   apply: async (sessionId, operation) => {
+    if (operationBlocked(get(), sessionId, operation)) throw new Error('canvas_node_busy')
     const before = get().documents[sessionId]
     const undo = before ? inverse(before, operation) : undefined
     const pending: PendingApply = { id: ++nextApplyId, operation }
@@ -141,17 +249,19 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const previous = applyQueues.get(sessionId) ?? Promise.resolve()
     const task = previous.catch(() => {}).then(async () => {
       try {
+        if (operationBlocked(get(), sessionId, operation)) throw new Error('canvas_node_busy')
         const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
         removePendingApply(sessionId, pending.id)
+        recordNodeRevisions(sessionId, affectedNodeIds(before, operation), result.document.updatedAt)
         set(state => ({
-          documents: { ...state.documents, [sessionId]: applyPending(sessionId, result.document) }, errors: { ...state.errors, [sessionId]: undefined },
+          documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, errors: { ...state.errors, [sessionId]: undefined },
           ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: operation }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
         }))
       } catch (error) {
         removePendingApply(sessionId, pending.id)
         try {
           const result = await designCall<{ document: CanvasDocument }>('canvas_get', { sessionId })
-          set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, result.document) } }))
+          set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) } }))
         } catch {
           if (!(pendingApplies.get(sessionId)?.length) && before) set(state => ({ documents: { ...state.documents, [sessionId]: before } }))
         }
@@ -163,14 +273,15 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   },
   duplicate: async (sessionId, nodeIds) => {
     const result = await designCall<CanvasMediaResponse>('canvas_duplicate', { sessionId, nodeIds })
-    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id)).sort((a, b) => Number(b.type === 'group') - Number(a.type === 'group'))
     const entry: HistoryEntry = {
-      undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
+      undo: { type: 'node.batch', operations: [...nodes].reverse().map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
-    const focused = result.nodeIds.at(-1)
-    get().select(sessionId, result.nodeIds, focused)
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    const copiedGroups = new Set(nodes.filter(node => node.type === 'group').map(node => node.id))
+    const selectedIds = nodes.filter(node => !node.groupId || !copiedGroups.has(node.groupId)).map(node => node.id)
+    get().select(sessionId, selectedIds, selectedIds.at(-1))
   },
   importImage: async (sessionId, input) => {
     const result = await designCall<CanvasMediaResponse>('canvas_import_image', { sessionId, ...input })
@@ -179,7 +290,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
   },
@@ -190,7 +301,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
   },
@@ -201,7 +312,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
   },
@@ -213,12 +324,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.update', nodeId: input.nodeId, patch: { type: 'media-project', tracks: before.tracks, durationMs: before.durationMs } },
       redo: { type: 'node.update', nodeId: input.nodeId, patch: { type: 'media-project', tracks: after.tracks, durationMs: after.durationMs } },
     } : undefined
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, ...(entry ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) } } : {}), future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, ...(entry ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) } } : {}), future: { ...state.future, [sessionId]: [] } }))
     get().select(sessionId, [input.nodeId], input.nodeId)
   },
   appendVideoImage: async (sessionId, input) => {
     const result = await designCall<CanvasMediaResponse>('canvas_append_video_image', { sessionId, ...input })
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, future: { ...state.future, [sessionId]: [] } }))
     get().select(sessionId, [input.nodeId], input.nodeId)
   },
   expandGifTimeline: async (sessionId, input) => {
@@ -228,7 +339,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
     return { frameCount: result.frameCount, originalFrameCount: result.originalFrameCount, durationMs: result.durationMs, sampled: result.sampled }
@@ -240,7 +351,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
     return focused
@@ -252,7 +363,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
     return focused
@@ -261,7 +372,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const result = await designCall<CanvasMediaResponse>('canvas_create_media_project', { sessionId, ...input })
     const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
     const entry: HistoryEntry = { undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) }, redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) } }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
     return focused
@@ -270,7 +381,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const result = await designCall<CanvasMediaResponse>('canvas_create_text', { sessionId, ...input })
     const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
     const entry: HistoryEntry = { undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) }, redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) } }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
     return focused
@@ -282,13 +393,13 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
       redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
     }
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
     return focused
   },
   split: async (sessionId, nodeId, retry = false, action = 'extract_layers', prompt?: string) => {
-    if (get().processing[sessionId]?.[nodeId]) return
+    if (get().isNodeBusy(sessionId, nodeId)) return
     const document = get().documents[sessionId]
     const source = document?.nodes.find(node => node.id === nodeId)
     const legacyPoster = source?.type === 'html' && action === 'extract_layers' && Boolean(source.preview)
@@ -321,7 +432,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     }
   },
   erase: async (sessionId, nodeId, strokes) => {
-    if (get().processing[sessionId]?.[nodeId]) return
+    if (get().isNodeBusy(sessionId, nodeId)) return
     const document = get().documents[sessionId]
     const source = document?.nodes.find(node => node.id === nodeId)
     if (!source || source.type !== 'image' || source.locked) return
@@ -364,7 +475,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       const redo: CanvasOperation = { type: 'node.batch', operations: [...(replaced ? [{ type: 'node.delete' as const, nodeId: replaced.id }] : []), ...created.map(node => ({ type: 'node.create' as const, node }))] }
       const nextSelection = replaceSelection(get().selected[sessionId], processingNodeId, result.nodeIds.at(-1))
       set(state => ({
-        documents: { ...state.documents, [sessionId]: mergeMediaDocument(state.documents[sessionId], result, request.replaceNodeId) },
+        documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result, request.replaceNodeId)) },
         selected: { ...state.selected, [sessionId]: nextSelection },
         processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [processingNodeId], false) },
         past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo }]) }, future: { ...state.future, [sessionId]: [] },
@@ -375,22 +486,124 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       throw error
     }
   },
+  retryVideoGeneration: async (sessionId, nodeId) => {
+    const task = get().videoGenerationTasks[sessionId]?.[nodeId]
+    const node = get().documents[sessionId]?.nodes.find(node => node.id === nodeId)
+    if (!task || !['failed', 'unconfirmed'].includes(task.status) || node?.type !== 'video' || node.locked) return
+    await get().generate(sessionId, task.request, task.status === 'unconfirmed' ? 'resume' : 'retry')
+  },
+  generate: async (sessionId, request, intent) => {
+    const epoch = generationEpoch
+    const nodeId = request.nodeId
+    const selectionBefore = get().selected[sessionId]
+    const selectionRevisionBefore = selectionRevisions.get(sessionId)
+    if (get().processing[sessionId]?.[nodeId]) throw new Error('canvas_generation_in_progress')
+    if (intent !== 'resume' && get().isNodeBusy(sessionId, nodeId)) throw new Error('canvas_node_busy')
+    const original = get().documents[sessionId]?.nodes.find(node => node.id === nodeId)
+    let accepted = intent === 'resume'
+    set(state => ({
+      processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [nodeId], true) },
+      generating: { ...state.generating, [sessionId]: processingNodes(state.generating[sessionId], [nodeId], true) },
+      ...(request.kind === 'video' ? { videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { request: structuredClone(request), status: intent === 'resume' ? 'checking' as const : 'running' as const } } } } : {}),
+      errors: { ...state.errors, [sessionId]: undefined },
+    }))
+    try {
+      let resume = intent === 'resume'
+      let result: CanvasMediaResponse
+      for (;;) {
+        if (epoch !== generationEpoch) return
+        try {
+          result = await designCall<CanvasMediaResponse>(resume ? 'canvas_resume_media' : 'canvas_generate_media', resume ? { sessionId, nodeId } : { sessionId, ...request, ...(intent === 'retry' ? { retry: true } : {}) }, {
+            timeout: request.kind === 'video' ? 21 * 60_000 : DESIGN_MEDIA_TIMEOUT_MS,
+            ...(request.kind === 'video' ? { onprogress: (progress: { message?: string }) => {
+              if (epoch !== generationEpoch) return
+              const task = get().videoGenerationTasks[sessionId]?.[nodeId]
+              if (!task || task.status === 'failed' || task.status === 'waiting') return
+              const labels: Record<string, string> = { pending: '后端任务排队中', running: '后端任务处理中', succeeded: '正在下载视频结果' }
+              const message = progress.message
+              if (message && message in labels) accepted = true
+              set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, progress: message ? labels[message] ?? (message.startsWith('正在重试') ? message : undefined) : undefined } } } }))
+            } } : {}),
+          })
+          break
+        } catch (error) {
+          if (epoch !== generationEpoch) throw error
+          const timedOut = errorMessage(error) === 'media_video_generation_timeout' || (error as { code?: number })?.code === -32001
+          if (request.kind !== 'video' || !timedOut) throw error
+          // 查询超时不等于生成失败；只恢复已持久化的任务，绝不在此重新提交。
+          const snapshot = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
+          if (epoch !== generationEpoch) return
+          const persisted = snapshot.generationTasks?.find(task => task.request.nodeId === nodeId)
+          if (!persisted?.resumable) throw persisted?.error ? new Error(persisted.error) : error
+          accepted = true
+          const task = get().videoGenerationTasks[sessionId]?.[nodeId]
+          if (!task) return
+          set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, status: 'waiting', progress: '尚未确认生成结果，30 秒后继续查询原任务' } } } }))
+          await new Promise(resolve => setTimeout(resolve, 30_000))
+          if (epoch !== generationEpoch) return
+          const node = get().documents[sessionId]?.nodes.find(node => node.id === nodeId)
+          if (!node || node.type !== 'video' || node.source !== (original && 'source' in original ? original.source : undefined)) throw new Error('canvas_generation_target_changed')
+          if (node.locked) throw new Error('canvas_generation_target_locked')
+          resume = true
+          set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, status: 'checking', progress: '正在查询原视频任务，不会重新提交生成' } } } }))
+        }
+      }
+      if (epoch !== generationEpoch) return
+      // 图片编辑保留原图并旁置；视频替换或空容器填充沿用原节点 ID。
+      const replaced = result.nodeIds.includes(nodeId) ? original : undefined
+      const created = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+      const undo: CanvasOperation = { type: 'node.batch', operations: [...created.map(node => ({ type: 'node.delete' as const, nodeId: node.id })), ...(replaced ? [{ type: 'node.create' as const, node: replaced }] : [])] }
+      const redo: CanvasOperation = { type: 'node.batch', operations: [...(replaced ? [{ type: 'node.delete' as const, nodeId: replaced.id }] : []), ...created.map(node => ({ type: 'node.create' as const, node }))] }
+      set(state => ({
+        documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result, replaced?.id)) },
+        ...(request.kind === 'video' ? { videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: undefined } } } : {}),
+        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [nodeId], false) },
+        generating: { ...state.generating, [sessionId]: processingNodes(state.generating[sessionId], [nodeId], false) },
+        past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo }]) }, future: { ...state.future, [sessionId]: [] },
+      }))
+      if (selectionRevisions.get(sessionId) === selectionRevisionBefore && sameSelection(get().selected[sessionId], selectionBefore)) get().select(sessionId, result.nodeIds, result.nodeIds.at(-1))
+    } catch (error) {
+      const reason = errorMessage(error)
+      const status = videoFailureStatus(reason, accepted || (error as { code?: number })?.code === -32001)
+      if (epoch === generationEpoch) set(state => ({
+        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [nodeId], false) },
+        generating: { ...state.generating, [sessionId]: processingNodes(state.generating[sessionId], [nodeId], false) },
+        ...(request.kind === 'video' ? { videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { request: structuredClone(request), status, error: reason } } } } : {}),
+        errors: { ...state.errors, [sessionId]: errorMessage(error) },
+      }))
+      throw error
+    }
+  },
   undo: async (sessionId) => {
-    if (Object.keys(get().processing[sessionId] ?? {}).length) return
+    if (applyQueues.has(sessionId)) return
     const entry = get().past[sessionId]?.at(-1)
     if (!entry) return
-    const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation: entry.undo })
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, past: { ...state.past, [sessionId]: (state.past[sessionId] ?? []).slice(0, -1) }, future: { ...state.future, [sessionId]: [...(state.future[sessionId] ?? []), entry] } }))
+    const document = get().documents[sessionId]
+    const operation = document ? preserveGroupMembers(document, entry.undo) : entry.undo
+    if (operationBlocked(get(), sessionId, operation)) return
+    const task = Promise.resolve().then(async () => {
+      if (operationBlocked(get(), sessionId, operation)) return
+      const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
+      set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: (state.past[sessionId] ?? []).filter(item => item !== entry) }, future: { ...state.future, [sessionId]: [...(state.future[sessionId] ?? []), entry] } }))
+    })
+    applyQueues.set(sessionId, task)
+    try { await task } finally { if (applyQueues.get(sessionId) === task) applyQueues.delete(sessionId) }
   },
   redo: async (sessionId) => {
-    if (Object.keys(get().processing[sessionId] ?? {}).length) return
+    if (applyQueues.has(sessionId)) return
     const entry = get().future[sessionId]?.at(-1)
-    if (!entry) return
-    const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation: entry.redo })
-    set(state => ({ documents: { ...state.documents, [sessionId]: result.document }, future: { ...state.future, [sessionId]: (state.future[sessionId] ?? []).slice(0, -1) }, past: { ...state.past, [sessionId]: [...(state.past[sessionId] ?? []), entry] } }))
+    if (!entry || operationBlocked(get(), sessionId, entry.redo)) return
+    const task = Promise.resolve().then(async () => {
+      if (operationBlocked(get(), sessionId, entry.redo)) return
+      const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation: entry.redo })
+      set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, future: { ...state.future, [sessionId]: (state.future[sessionId] ?? []).filter(item => item !== entry) }, past: { ...state.past, [sessionId]: [...(state.past[sessionId] ?? []), entry] } }))
+    })
+    applyQueues.set(sessionId, task)
+    try { await task } finally { if (applyQueues.get(sessionId) === task) applyQueues.delete(sessionId) }
   },
   select: (sessionId, nodeIds = [], focusedNodeId) => {
     const selection = { nodeIds: [...new Set(nodeIds)], ...(focusedNodeId && nodeIds.includes(focusedNodeId) ? { focusedNodeId } : {}) }
+    if (!sameSelection(get().selected[sessionId], selection)) selectionRevisions.set(sessionId, (selectionRevisions.get(sessionId) ?? 0) + 1)
     set(state => ({ selected: { ...state.selected, [sessionId]: selection } }))
     void enqueueSelectionSync(sessionId, selection).catch(() => {})
   },
@@ -405,8 +618,9 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   changed: ({ sessionId, document, operation }) => {
     const operations = operation.type === 'node.batch' ? operation.operations : [operation]
     const composite = operations.find(item => item.type === 'node.create' && item.node.type === 'image' && item.node.title === '合成海报')
-    const nodeId = composite?.type === 'node.create' ? composite.node.id : undefined
-    const nextDocument = applyPending(sessionId, document)
+    const nodeId = composite?.type === 'node.create' && !get().selected[sessionId]?.nodeIds.length ? composite.node.id : undefined
+    recordNodeRevisions(sessionId, affectedNodeIds(get().documents[sessionId], operation), document.updatedAt)
+    const nextDocument = applyPending(sessionId, mergeMediaDocument(sessionId, get().documents[sessionId], { document }))
     set(state => ({
       documents: { ...state.documents, [sessionId]: nextDocument },
       selected: { ...state.selected, [sessionId]: nodeId ? { nodeIds: [nodeId], focusedNodeId: nodeId } : validSelection(state.selected[sessionId], nextDocument) },
@@ -424,9 +638,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   } : state),
   juryChanged: (value) => set(state => ({ jury: { ...state.jury, [value.sessionId]: value } })),
   reset: () => {
+    generationEpoch++
     pendingApplies.clear()
     applyQueues.clear()
-    set({ documents: {}, loading: {}, processing: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {} })
+    nodeRevisions.clear()
+    selectionRevisions.clear()
+    set({ documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {} })
   },
 }))
 
@@ -451,8 +668,8 @@ function inverse(document: CanvasDocument, operation: CanvasOperation): CanvasOp
     let current = document
     for (const item of operation.operations) {
       const value = inverse(current, item)
-      if (!value || value.type === 'node.batch') return undefined
-      operations.unshift(value)
+      if (!value) return undefined
+      operations.unshift(...(value.type === 'node.batch' ? value.operations : [value]))
       current = simulate(current, item)
     }
     return { type: 'node.batch', operations }
@@ -460,7 +677,10 @@ function inverse(document: CanvasDocument, operation: CanvasOperation): CanvasOp
   if (operation.type === 'node.create') return { type: 'node.delete', nodeId: operation.node.id }
   const node = document.nodes.find(item => item.id === operation.nodeId)
   if (!node) return undefined
-  if (operation.type === 'node.delete') return { type: 'node.create', node }
+  if (operation.type === 'node.delete') {
+    if (node.type === 'group') return { type: 'node.batch', operations: [node, ...document.nodes.filter(item => item.groupId === node.id)].map(item => ({ type: 'node.create', node: item })) }
+    return { type: 'node.create', node }
+  }
   if (operation.type === 'node.move') return { type: 'node.move', nodeId: node.id, x: node.x, y: node.y }
   if (operation.type === 'node.resize') return { type: 'node.resize', nodeId: node.id, width: node.width, height: node.height }
   if (operation.type === 'node.reorder') return { type: 'node.reorder', nodeId: node.id, zIndex: node.zIndex }
@@ -468,14 +688,52 @@ function inverse(document: CanvasDocument, operation: CanvasOperation): CanvasOp
   return { type: 'node.update', nodeId: node.id, patch: { type: node.type, ...patch } as never }
 }
 
+/**
+ * 撤销条目是操作当时算好的：它只脱出那次分组选中的成员，再删除分组节点。
+ * 分组之后又加入的成员（例如 Agent 继续往分镜组里补分镜）不属于这次操作，
+ * 却会被删除分组的级联一并删掉，所以删除前先让仍挂在组上的成员脱组。
+ * 只用于撤销方向：那里的删分组都是撤销自己在清理它新建的分组；
+ * 重做的删分组是用户原本就要删的内容，保持级联删除。
+ */
+function preserveGroupMembers(document: CanvasDocument, operation: CanvasOperation): CanvasOperation {
+  if (operation.type === 'node.batch') {
+    const operations: Exclude<CanvasOperation, { type: 'node.batch' }>[] = []
+    let current = document
+    for (const item of operation.operations) {
+      const next = preserveGroupMembers(current, item)
+      operations.push(...(next.type === 'node.batch' ? next.operations : [next]))
+      current = simulate(current, item)
+    }
+    return { type: 'node.batch', operations }
+  }
+  if (operation.type !== 'node.delete') return operation
+  const target = document.nodes.find(node => node.id === operation.nodeId)
+  if (target?.type !== 'group') return operation
+  const members = document.nodes.filter(node => node.groupId === target.id)
+  if (!members.length) return operation
+  return { type: 'node.batch', operations: [
+    ...members.map(node => ({ type: 'node.update' as const, nodeId: node.id, patch: { type: node.type, groupId: null } })),
+    operation,
+  ] }
+}
+
 function simulate(document: CanvasDocument, operation: Exclude<CanvasOperation, { type: 'node.batch' }>): CanvasDocument {
   if (operation.type === 'node.create') return { ...document, nodes: [...document.nodes.filter(node => node.id !== operation.node.id), operation.node] }
-  if (operation.type === 'node.delete') return { ...document, nodes: document.nodes.filter(node => node.id !== operation.nodeId) }
-  return { ...document, nodes: document.nodes.map(node => node.id !== operation.nodeId ? node : updateNode(node, operation)) }
+  if (operation.type === 'node.delete') return { ...document, nodes: document.nodes.filter(node => node.id !== operation.nodeId && node.groupId !== operation.nodeId) }
+  const target = document.nodes.find(node => node.id === operation.nodeId)
+  return { ...document, nodes: document.nodes.map(node => {
+    if ((operation.type === 'node.move' || operation.type === 'node.update') && target?.type === 'group' && node.groupId === target.id) {
+      const next = updateNode(target, operation)
+      return { ...node, x: node.x + next.x - target.x, y: node.y + next.y - target.y }
+    }
+    return node.id !== operation.nodeId ? node : updateNode(node, operation)
+  }) }
 }
 function updateNode(node: CanvasNode, operation: Exclude<CanvasOperation, { type: 'node.batch' | 'node.create' | 'node.delete' }>): CanvasNode {
   if (operation.type === 'node.move') return { ...node, x: operation.x, y: operation.y }
   if (operation.type === 'node.resize') return { ...node, width: operation.width, height: operation.height }
   if (operation.type === 'node.reorder') return { ...node, zIndex: operation.zIndex }
-  return { ...node, ...operation.patch } as CanvasNode
+  const next = { ...node, ...operation.patch } as CanvasNode & Record<string, unknown>
+  for (const [key, value] of Object.entries(operation.patch)) if (value === null) delete next[key]
+  return next
 }

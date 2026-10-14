@@ -53,6 +53,11 @@ export const MEDIA_TOOLS: Tool[] = [
   { name: 'media_vectorize_image', description: '使用本地 VTracer 将 PNG/JPEG/WebP 描摹为由真实 path 组成的 SVG，不调用媒体模型，也不会把原位图嵌入 SVG。适合把已选中的 Logo 生图方案转换为可缩放矢量稿；返回 source_path 可直接交给 canvas_create_image。', inputSchema: { type: 'object', properties: { source_path: sourceProperty, mode: { type: 'string', enum: ['color', 'binary'], description: 'color 保留有限色彩层；binary 生成黑白轮廓。默认 color。' }, detail: { type: 'string', enum: ['simple', 'balanced', 'detailed'], description: '路径复杂度；Logo 默认 balanced，细节不足时才用 detailed。' } }, required: ['source_path'], additionalProperties: false } },
 ]
 
+for (const tool of MEDIA_TOOLS) {
+  tool.inputSchema.properties = { ...tool.inputSchema.properties, anchor_node_id: { type: 'string', minLength: 1, maxLength: 200, description: '本次结果要填充的画布容器 ID；操作现有容器时必须填写，与后续 canvas_create_image/video 的 anchor_node_id 保持一致。仅作为参考的容器不要填写。' } }
+  tool.description += ' 操作现有画布容器时传 anchor_node_id，任务期间只保护该容器，不锁定整个画布。'
+}
+
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export interface MediaToolOptions {
@@ -64,6 +69,7 @@ export interface MediaToolOptions {
   /** 分层 Agent 的会话：进度交给发起分层的界面调用 */
   progress?(sessionId: string): LayerProgress | undefined
   log?(line: string): void
+  canvasTarget?(sessionId: string, nodeId: string, kind: 'image' | 'video', work: () => Promise<unknown>): Promise<unknown>
 }
 
 /** 媒体工具的处理函数，挂在无会话的 MCP 服务上 */
@@ -75,7 +81,7 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
       media_generate_image: () => options.media.generate(sessionId, args),
       media_generate_video: () => options.media.generateVideo(sessionId, args, (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }),
       media_generate_user_prompt: async () => {
-        if (!options.userPrompt || args.prompt !== undefined || Object.keys(args).some(key => key !== 'parameters')) throw new Error('invalid_user_prompt_generation')
+        if (!options.userPrompt || args.prompt !== undefined || Object.keys(args).some(key => key !== 'parameters' && key !== 'anchor_node_id')) throw new Error('invalid_user_prompt_generation')
         return options.media.generate(sessionId, { ...args, prompt: await options.userPrompt(sessionId) })
       },
       media_edit_image: () => options.media.edit(sessionId, args),
@@ -89,7 +95,11 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
     const startedAt = Date.now()
     log(`media tool start session_id=${sessionId} tool=${tool}`)
     try {
-      const result = await handler()
+      const anchor = args.anchor_node_id
+      if (anchor !== undefined && (typeof anchor !== 'string' || !anchor.trim() || !options.canvasTarget)) throw new Error('invalid_canvas_anchor')
+      const result = typeof anchor === 'string'
+        ? await options.canvasTarget!(sessionId, anchor, tool === 'media_generate_video' ? 'video' : 'image', handler)
+        : await handler()
       if (!record(result)) throw new Error('media_result_invalid')
       log(`media tool complete session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} source_path=${typeof result.source_path === 'string' ? result.source_path : '-'} bytes=${typeof result.bytes === 'number' ? result.bytes : '-'}`)
       return agentResult(result)

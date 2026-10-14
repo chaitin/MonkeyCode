@@ -1,0 +1,428 @@
+import { test, type TestContext } from 'node:test'
+import type { CanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
+import type { downloadCanvasImage } from '../src/features/design-canvas/download-image.ts'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+import { COMPOSER_HEIGHT, CANVAS_EDGE, composerMaxHeight, editorViewportInsets } from '../src/features/design-canvas/composer-geometry.ts'
+import { fitSessionView, fitWebPageView } from '../src/features/design-canvas/navigation-geometry.ts'
+
+const poster: ImageCanvasNode = { id: 'poster', type: 'image', title: '合成海报', source: 'assets/images/composite.png', x: 0, y: 0, width: 1080, height: 1440, zIndex: 1 }
+
+async function fixture(t: TestContext, node: CanvasNode | CanvasNode[] | null = poster, request?: (method: string, args: { path?: string }) => Promise<unknown>, download: typeof downloadCanvasImage = async () => {}, viewport?: { width: number; height: number }, realHtmlEditor = false) {
+  const dom = createMarkdownDom()
+  const previousParser = Object.getOwnPropertyDescriptor(globalThis, 'DOMParser')
+  if (realHtmlEditor) Object.defineProperty(globalThis, 'DOMParser', { configurable: true, value: window.DOMParser })
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const requests: Array<[string, { path?: string }]> = []
+  let navigationProps: any
+  if (viewport) Object.defineProperties(window.HTMLElement.prototype, {
+    clientWidth: { configurable: true, get() { return (this as HTMLElement).classList.contains('design-canvas-viewport') ? viewport.width : 0 } },
+    clientHeight: { configurable: true, get() { return (this as HTMLElement).classList.contains('design-canvas-viewport') ? viewport.height : 0 } },
+  })
+  const state: any = {
+    documents: node === null ? {} : { s: { nodes: Array.isArray(node) ? node : [node], updatedAt: 1 } },
+    loading: {}, processing: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: [], focusedNodeId: undefined } },
+    load: async () => {}, apply: async () => {}, importImage: async () => {}, media: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {},
+  }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    './ImageTools': { ImagePromptComposer: () => null },
+    '@/services/acp': { connect: async () => ({ request: async (method: string, args: { path?: string }) => {
+      requests.push([method, args])
+      if (request) return request(method, args)
+      if (method === '_monkeyai/workspace/link') return { url: 'http://127.0.0.1/files/poster.png' }
+      return { path: args.path, kind: 'unavailable', reason: 'too_large' }
+    } }) },
+    '@/shared/notify-error': { notifyError: () => {} },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: (props: any) => { navigationProps = props; return null } },
+    './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    ...(realHtmlEditor ? { '@/services/design': { designCall: async () => ({}), DESIGN_MEDIA_TIMEOUT_MS: 600_000 } } : { './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} } }),
+    './download-image': { canDownloadSvg: () => false, downloadCanvasImage: download },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    if (realHtmlEditor) {
+      if (previousParser) Object.defineProperty(globalThis, 'DOMParser', previousParser)
+      else Reflect.deleteProperty(globalThis, 'DOMParser')
+    }
+    dom.close()
+  })
+  const render = async (agentRunning = false, designType = 'image') => React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType, agentRunning, onPreview: () => {} })))
+  await render()
+  return { container, requests, state, render, navigation: () => navigationProps }
+}
+
+test('HTML canvas nodes resolve oversized embedded images through protected links', async t => {
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
+  const protectedUrl = 'http://127.0.0.1:3210/files/session.signature/assets/large.png'
+  const f = await fixture(t, page, async (method, args) => {
+    if (method === '_monkeyai/workspace/link') return { url: protectedUrl }
+    if (args.path?.endsWith('.png')) return { kind: 'unavailable', reason: 'too_large' }
+    return { kind: 'html', content: '<html><body><img src="assets/large.png"></body></html>' }
+  })
+  const content = f.container.querySelector('iframe')?.getAttribute('srcdoc')
+  assert.ok(content?.includes(protectedUrl))
+  assert.match(content!, /http:\/\/127\.0\.0\.1:\*\/files\//)
+  assert.deepEqual(f.requests.filter(([method]) => method === '_monkeyai/workspace/link'), [['_monkeyai/workspace/link', { sessionId: 's', path: '.monkeyai/design/s/artifacts/page/assets/large.png' }]])
+  assert.doesNotMatch(f.container.textContent ?? '', /内容加载失败/)
+})
+
+test('poster navigation follows agent geometry only while running and preserves custom views', async t => {
+  const f = await fixture(t, poster, undefined, undefined, { width: 1000, height: 700 })
+  assert.equal(f.navigation().followNodeChanges, false)
+  await f.render(true)
+  assert.equal(f.navigation().followNodeChanges, true)
+  assert.equal(f.navigation().fitMode, true)
+  await React.act(async () => f.navigation().onView({ x: 120, y: 80 }, 0.42, 'custom'))
+  await f.render(true)
+  assert.equal(f.navigation().fitMode, false)
+  assert.equal(f.navigation().scale, 0.42)
+  await f.render(false)
+  assert.equal(f.navigation().followNodeChanges, false)
+  assert.equal(f.navigation().scale, 0.42)
+})
+
+test('first generated page fits after empty-canvas navigation without taking over later manual views', async t => {
+  const viewport = { width: 858, height: 854 }
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
+  const f = await fixture(t, [], undefined, undefined, viewport)
+  await f.render(true, 'prototype')
+  await React.act(async () => f.navigation().onView({ x: -1000, y: 230 }, 1.27, 'custom'))
+  assert.equal(f.navigation().fitMode, false)
+  f.state.documents.s = { nodes: [page], updatedAt: 2 }
+  await f.render(true, 'prototype')
+  assert.equal(f.navigation().fitMode, true, '空画布上的手动镜头不能阻止首个生成页面适配')
+  const view = fitWebPageView([page], viewport, f.navigation().fitInsets)
+  await React.act(async () => f.navigation().onView(view.offset, view.scale))
+  assert.ok(page.width * f.navigation().scale <= viewport.width * 0.72 + 1e-8)
+  assert.ok(f.navigation().offset.y >= 0)
+  assert.ok(f.navigation().offset.y + page.height * view.scale <= viewport.height)
+
+  await React.act(async () => f.navigation().onView({ x: 100, y: -240 }, 0.7, 'custom'))
+  f.state.documents.s = { nodes: [{ ...page, height: 12000 }], updatedAt: 3 }
+  await f.render(true, 'prototype')
+  assert.equal(f.navigation().fitMode, false, '首次适配后继续保留手动滚动和缩放')
+  assert.equal(f.navigation().scale, 0.7)
+  assert.deepEqual(f.navigation().offset, { x: 100, y: -240 })
+  f.state.documents.s = { nodes: [], updatedAt: 4 }
+  await f.render(true, 'prototype')
+  f.state.documents.s = { nodes: [page], updatedAt: 5 }
+  await f.render(true, 'prototype')
+  assert.equal(f.navigation().fitMode, false, '撤销和重做不能重复抢镜头')
+})
+
+test('loading an existing scene does not mistake it for the first generated content', async t => {
+  const f = await fixture(t, null, undefined, undefined, { width: 1000, height: 700 })
+  await React.act(async () => f.navigation().onView({ x: 120, y: 80 }, 1.27, 'custom'))
+  await f.render(true)
+  f.state.documents.s = { nodes: [poster], updatedAt: 1 }
+  await f.render(true)
+  assert.equal(f.navigation().fitMode, false)
+  assert.equal(f.navigation().scale, 1.27)
+  assert.deepEqual(f.navigation().offset, { x: 120, y: 80 })
+})
+
+test('unselected poster pairs reserve input space before fitting without changing export dimensions', async t => {
+  for (const viewport of [{ width: 1200, height: 800 }, { width: 800, height: 600 }]) await t.test(`${viewport.width}x${viewport.height}`, async t => {
+    const f = await fixture(t, poster, undefined, undefined, viewport)
+    const posters = [poster, { ...poster, id: 'poster-2', x: poster.width + 48 }]
+    f.state.documents.s = { nodes: posters, updatedAt: 2 }
+    await f.render()
+    assert.equal(f.container.querySelector('.design-image-composer-position'), null)
+    const { fitInsets, onView } = f.navigation()
+    const fitted = fitSessionView(posters, viewport, undefined, fitInsets)
+    const availableHeight = Math.min(COMPOSER_HEIGHT, composerMaxHeight(viewport.height))
+    for (const node of posters) {
+      const bottom = fitted.offset.y + (node.y + node.height) * fitted.scale
+      assert.ok(bottom + 12 + availableHeight <= viewport.height - CANVAS_EDGE + 1e-8)
+    }
+    await React.act(async () => onView(fitted.offset, fitted.scale))
+    f.state.selected.s = { nodeIds: ['poster-2'], focusedNodeId: 'poster-2' }
+    await f.render()
+    const composer = f.container.querySelector<HTMLElement>('.design-image-composer-position')
+    assert.ok(composer)
+    assert.ok(Number.parseFloat(composer.style.top) + availableHeight <= viewport.height - CANVAS_EDGE + 1e-8)
+    assert.deepEqual(f.navigation().fitInsets, fitInsets, '点选海报前后应保持相同的默认预留空间')
+    assert.equal(f.navigation().scale, fitted.scale)
+    assert.deepEqual(posters.map(node => [node.width, node.height]), [[1080, 1440], [1080, 1440]])
+  })
+})
+
+test('HTML previews use a compact viewport-relative fit without resizing pages or slides', async t => {
+  for (const viewport of [{ width: 1200, height: 800 }, { width: 800, height: 600 }, { width: 360, height: 640 }]) await t.test(`${viewport.width}x${viewport.height}`, async t => {
+    const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 1 }
+    const f = await fixture(t, page, undefined, undefined, viewport)
+    const fitted = fitSessionView([page], viewport, undefined, f.navigation().fitInsets)
+    assert.ok(page.width * fitted.scale <= viewport.width * 0.72 + 1e-8)
+    assert.ok(page.height * fitted.scale <= viewport.height * 0.6 + 1e-8)
+    f.state.selected.s = { nodeIds: ['page'], focusedNodeId: 'page' }
+    await f.render()
+    assert.deepEqual(fitSessionView([page], viewport, page, f.navigation().fitInsets), fitted)
+    assert.deepEqual([page.width, page.height], [1440, 900])
+    f.state.documents.s = { nodes: [{ ...page, slideIndex: 0 }], updatedAt: 2 }
+    await f.render()
+    assert.deepEqual(f.navigation().fitInsets, editorViewportInsets(viewport.height), '幻灯片不采用普通 HTML 的紧凑适配')
+    f.state.documents.s = { nodes: [page, poster], updatedAt: 3 }
+    await f.render()
+    assert.deepEqual(f.navigation().fitInsets, editorViewportInsets(viewport.height, COMPOSER_HEIGHT), '混合海报仍保留图片输入框空间')
+  })
+})
+
+test('prototype pages fit their width and scroll without changing the page dimensions', async t => {
+  const viewport = { width: 1000, height: 700 }
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 12000, zIndex: 0 }
+  const f = await fixture(t, page, undefined, undefined, viewport)
+  assert.equal(f.navigation().fitWebPages, false, '普通 HTML 海报不启用网页原型适配')
+  await f.render(true, 'prototype')
+  assert.equal(f.navigation().fitWebPages, true)
+  const view = fitWebPageView([page], viewport, f.navigation().fitInsets)
+  await React.act(async () => f.navigation().onView(view.offset, view.scale))
+  const canvas = f.container.querySelector('.design-canvas-viewport')!
+  await React.act(async () => canvas.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 240 })))
+  assert.equal(f.navigation().fitMode, false, '上下滚动转为手动镜头，后续生成不能跳回顶部')
+  assert.equal(f.navigation().scale, view.scale, '滚动不缩放页面')
+  assert.equal(f.navigation().offset.y, view.offset.y - 240)
+  assert.deepEqual(f.state.documents.s.nodes, [page], '不修改页面或导出尺寸')
+})
+
+test('long prototype toolbar stays operable while scrolling and hides with an offscreen page', async t => {
+  const viewport = { width: 1000, height: 700 }
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 12000, zIndex: 0 }
+  const f = await fixture(t, page, undefined, undefined, viewport)
+  f.state.selected.s = { nodeIds: ['page'], focusedNodeId: 'page' }
+  await f.render(false, 'prototype')
+  const view = fitWebPageView([page], viewport, f.navigation().fitInsets)
+  await React.act(async () => f.navigation().onView(view.offset, view.scale))
+  const toolbar = () => f.container.querySelector<HTMLElement>('.design-canvas-editing-toolbar')!
+  assert.equal(Number.parseFloat(toolbar().style.top), view.offset.y)
+  const canvas = f.container.querySelector('.design-canvas-viewport')!
+  for (const deltaY of [240, 2000, 3500]) {
+    await React.act(async () => canvas.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY })))
+    assert.equal(toolbar().style.top, '58px', '网页顶部离屏后工具栏不能跳到页尾')
+    assert.equal(toolbar().classList.contains('is-below'), false)
+    assert.notEqual(toolbar().style.visibility, 'hidden')
+  }
+  for (const offset of [{ x: -2000, y: -1000 }, { x: view.offset.x, y: -7000 }, { x: view.offset.x, y: 800 }]) {
+    await React.act(async () => f.navigation().onView(offset, view.scale, 'custom'))
+    assert.equal(toolbar().style.visibility, 'hidden', '页面完全离屏时不能留下悬空工具栏')
+  }
+  await React.act(async () => f.navigation().onView({ ...view.offset, y: -240 }, view.scale, 'custom'))
+  await f.render(false, 'image')
+  assert.equal(toolbar().classList.contains('is-below'), true, '普通 HTML 海报保持原工具栏布局')
+  f.state.documents.s = { nodes: [{ ...page, slideIndex: 1 }], updatedAt: 2 }
+  await f.render(false, 'prototype')
+  assert.equal(toolbar().classList.contains('is-below'), true, '幻灯片保持原工具栏布局')
+})
+
+test('real prototype editor forwards iframe scrolling and pointer-anchored zoom to the canvas', async t => {
+  const viewport = { width: 1000, height: 700 }
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 12000, contentWidth: 1440, contentHeight: 12000, zIndex: 0 }
+  const html = '<!doctype html><html><body><h1>网页</h1></body></html>'
+  const f = await fixture(t, page, async (_method, args) => ({ path: args.path, kind: 'html', content: html }), undefined, viewport, true)
+  f.state.selected.s = { nodeIds: ['page'], focusedNodeId: 'page' }
+  await f.render(false, 'prototype')
+  const view = fitWebPageView([page], viewport, f.navigation().fitInsets)
+  await React.act(async () => f.navigation().onView(view.offset, view.scale))
+  await React.act(async () => [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '编辑')!.click())
+  const iframe = f.container.querySelector<HTMLIFrameElement>('iframe[title="HTML 内容编辑"]')!
+  const frameDocument = iframe.contentDocument!
+  frameDocument.open(); frameDocument.write(html); frameDocument.close()
+  Object.defineProperties(iframe, { clientWidth: { value: 1440 }, clientHeight: { value: 12000 } })
+  iframe.getBoundingClientRect = () => {
+    const { offset, scale } = f.navigation()
+    return { left: offset.x, top: offset.y, width: page.width * scale, height: page.height * scale } as DOMRect
+  }
+  const canvas = f.container.querySelector<HTMLElement>('.design-canvas-viewport')!
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: viewport.width, height: viewport.height }) as DOMRect
+  await React.act(async () => iframe.dispatchEvent(new window.Event('load')))
+  await React.act(async () => iframe.dispatchEvent(new window.Event('load')))
+  const FrameWheelEvent = (iframe.contentWindow as Window & typeof globalThis).WheelEvent
+  const frameBody = frameDocument.body
+  const wheel = async (options: WheelEventInit) => {
+    const event = new FrameWheelEvent('wheel', { bubbles: true, cancelable: true, ...options })
+    await React.act(async () => frameBody.dispatchEvent(event))
+    return event
+  }
+  const scroll = await wheel({ deltaX: 30, deltaY: 240 })
+  assert.equal(scroll.defaultPrevented, true, '由画布接管滚动，避免 iframe 再滚一次')
+  assert.equal(f.navigation().offset.y, view.offset.y - 240, 'iframe 正文事件移动真实画布且不重复转发')
+  assert.equal(f.navigation().offset.x, view.offset.x - 30)
+  assert.equal(f.navigation().scale, view.scale)
+  assert.equal(f.navigation().fitMode, false)
+  assert.equal(f.container.querySelector<HTMLElement>('.design-canvas-editing-toolbar')!.style.top, '58px')
+  const before = { offset: { ...f.navigation().offset }, scale: f.navigation().scale }
+  const clientX = 400, clientY = 600
+  const expectedScale = before.scale * Math.exp(.12)
+  const screenX = before.offset.x + clientX * before.scale
+  const screenY = before.offset.y + clientY * before.scale
+  await wheel({ ctrlKey: true, deltaY: -60, clientX, clientY })
+  assert.equal(f.navigation().scale, expectedScale)
+  assert.ok(Math.abs(f.navigation().offset.x - (screenX - clientX * expectedScale)) < 1e-8)
+  assert.ok(Math.abs(f.navigation().offset.y - (screenY - clientY * expectedScale)) < 1e-8)
+  const done = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '完成')!
+  await React.act(async () => done.click())
+  const after = { ...f.navigation().offset }
+  const staleEvent = await wheel({ deltaY: 240 })
+  assert.equal(staleEvent.defaultPrevented, false, '退出编辑后移除旧文档的滚轮监听')
+  assert.deepEqual(f.navigation().offset, after)
+  assert.deepEqual(f.state.documents.s.nodes, [page], '滚动和缩放不修改网页或导出尺寸')
+})
+
+test('image placeholder follows empty state rather than the container title after generation', async t => {
+  const blank: ImageCanvasNode = { ...poster, id: 'image-container', title: '图片容器', source: 'assets/images/blank.png', empty: true }
+  const f = await fixture(t, blank, async (_method, args) => ({ path: args.path, kind: 'image', imageUrl: `data:image/png;base64,${args.path?.endsWith('blank.png') ? 'AA==' : 'AQ=='}` }))
+  assert.equal(f.container.querySelector('.design-canvas-image-placeholder strong')?.textContent, '空白图片容器')
+  f.state.documents.s = { nodes: [{ ...blank, title: '滑雪猫图片' }], updatedAt: 2 }
+  await f.render()
+  assert.ok(f.container.querySelector('.design-canvas-image-placeholder'), '未填充的容器改名后仍应显示空状态提示')
+  for (const empty of [undefined, false]) {
+    f.state.documents.s = { nodes: [{ ...blank, source: 'assets/images/generated.png', empty }], updatedAt: empty === undefined ? 3 : 4 }
+    await f.render()
+    const image = f.container.querySelector<HTMLImageElement>('.design-canvas-node-content img')
+    assert.equal(image?.getAttribute('src'), 'data:image/png;base64,AQ==')
+    assert.equal(image?.getAttribute('alt'), '图片容器')
+    assert.equal(f.container.querySelector('.design-canvas-image-placeholder'), null, '生成完成后即使保留原名也不能覆盖空白提示')
+  }
+  f.state.documents.s = { nodes: [blank], updatedAt: 5 }
+  await f.render()
+  assert.ok(f.container.querySelector('.design-canvas-image-placeholder'), '恢复空容器时应重新显示提示')
+})
+
+test('empty image container text stays readable at low and high canvas zoom', async t => {
+  const blank: ImageCanvasNode = { ...poster, id: 'blank', title: '图片容器', source: 'assets/images/blank.png', empty: true }
+  const f = await fixture(t, blank, async (_method, args) => ({ path: args.path, kind: 'image', imageUrl: 'data:image/png;base64,AA==' }))
+  assert.ok(f.container.querySelector('.design-canvas-image-placeholder strong'))
+  for (const scale of [0.1, 0.29, 0.5, 1, 2, 4]) {
+    await React.act(async () => f.navigation().onView({ x: 0, y: 0 }, scale, 'custom'))
+    const world = f.container.querySelector<HTMLElement>('.design-canvas-world')!
+    for (const [property, screenSize] of [['--image-placeholder-font-size', 22], ['--image-placeholder-hint-font-size', 16], ['--image-placeholder-padding', 12], ['--placeholder-gap', 8]] as const) {
+      assert.ok(Math.abs(Number.parseFloat(world.style.getPropertyValue(property)) * scale - screenSize) < 1e-8, `${property} 应保持固定屏幕尺寸`)
+    }
+  }
+  const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
+  assert.match(css, /\.design-canvas-image-placeholder strong\s*\{[^}]*font-size:\s*var\(--image-placeholder-font-size,\s*22px\)/)
+  assert.match(css, /\.design-canvas-image-placeholder span\s*\{[^}]*font-size:\s*var\(--image-placeholder-hint-font-size,\s*16px\)/)
+})
+
+test('oversized poster images render from a workspace link instead of the preview size error', async t => {
+  const { container, requests } = await fixture(t)
+  const image = container.querySelector<HTMLImageElement>('.design-canvas-node img')
+  assert.equal(image?.getAttribute('src'), 'http://127.0.0.1/files/poster.png')
+  assert.equal(container.querySelector('.design-canvas-node-failure'), null)
+  assert.deepEqual(requests.map(item => item[0]), ['_monkeyai/workspace/read', '_monkeyai/workspace/link'])
+  assert.equal(requests[1]?.[1].path, '.monkeyai/design/s/assets/images/composite.png')
+})
+
+test('composite canvas nodes load only their thumbnail and refresh it after recomposition', async t => {
+  let version = 1
+  const { container, requests, state, render } = await fixture(t, { ...poster, compositeKey: 'align:bg,text', preview: 'previews/poster.png' }, async (method, args) => {
+    assert.equal(method, '_monkeyai/workspace/read')
+    assert.equal(args.path, '.monkeyai/design/s/previews/poster.png')
+    return { path: `/workspace/${args.path}`, kind: 'image', imageUrl: `data:image/png;base64,thumb${version}` }
+  })
+  assert.equal(container.querySelector('.design-canvas-node img')?.getAttribute('src'), 'data:image/png;base64,thumb1')
+  assert.equal(requests.length, 1, 'no original is read to display the thumbnail')
+  version = 2
+  state.documents.s.updatedAt++
+  await render()
+  assert.equal(container.querySelector('.design-canvas-node img')?.getAttribute('src'), 'data:image/png;base64,thumb2')
+  assert.equal(requests.length, 2)
+})
+
+test('a missing composite thumbnail falls back directly to the protected original link', async t => {
+  const { container, requests } = await fixture(t, { ...poster, compositeKey: 'align:bg,text', preview: 'previews/poster.png' }, async (method, args) => method === '_monkeyai/workspace/read'
+    ? { path: args.path, kind: 'unavailable', reason: 'missing' }
+    : { url: 'http://127.0.0.1/files/original.png' })
+  assert.equal(container.querySelector('.design-canvas-node img')?.getAttribute('src'), 'http://127.0.0.1/files/original.png')
+  assert.deepEqual(requests.map(([method]) => method), ['_monkeyai/workspace/read', '_monkeyai/workspace/link'])
+  assert.equal(requests[1]?.[1].path, '.monkeyai/design/s/assets/images/composite.png')
+})
+
+test('legacy composites without thumbnails use the original file channel', async t => {
+  const { container, requests } = await fixture(t, { ...poster, compositeKey: 'align:bg,text' })
+  assert.equal(container.querySelector('.design-canvas-node img')?.getAttribute('src'), 'http://127.0.0.1/files/poster.png')
+  assert.deepEqual(requests.map(([method]) => method), ['_monkeyai/workspace/link'])
+})
+
+test('the canvas download action fetches the original through a file link, not workspace/read', async t => {
+  const original = new Blob([new Uint8Array(13 * 1024 * 1024)], { type: 'image/png' })
+  let downloaded: Blob | undefined
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, 'http://127.0.0.1/files/original.png')
+    return { ok: true, blob: async () => original }
+  })
+  const f = await fixture(t, { ...poster, compositeKey: 'align:bg,text', preview: 'previews/poster.png' }, async (method, args) => {
+    requests.push(method)
+    if (method === '_monkeyai/workspace/read') {
+      assert.equal(args.path, '.monkeyai/design/s/previews/poster.png')
+      return { path: args.path, kind: 'image', imageUrl: 'data:image/png;base64,thumb' }
+    }
+    assert.equal(args.path, '.monkeyai/design/s/assets/images/composite.png')
+    return { url: 'http://127.0.0.1/files/original.png' }
+  }, async (node, _members, designPath, read, format) => {
+    assert.equal(format, 'png')
+    downloaded = await read(`${designPath}/${node.type === 'image' ? node.source : ''}`)
+  })
+  f.state.selected.s = { nodeIds: ['poster'], focusedNodeId: 'poster' }
+  await f.render()
+  const button = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(element => element.textContent === 'PNG')
+  assert.ok(button)
+  await React.act(async () => button.click())
+  assert.equal(downloaded, original)
+  assert.deepEqual(requests, ['_monkeyai/workspace/read', '_monkeyai/workspace/link'])
+})
+
+test('downloading the original HTML node resolves its composite original instead of the shared thumbnail', async t => {
+  const original = new Blob(['full-resolution'], { type: 'image/png' })
+  let downloaded: Blob | undefined
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, blob: async () => original }))
+  const text: CanvasNode = { id: 'text', type: 'html', entry: 'artifacts/text/index.html', preview: 'previews/poster.png', x: 0, y: 0, width: 1080, height: 1440, zIndex: 0 }
+  const f = await fixture(t, text, async (method, args) => {
+    if (method === '_monkeyai/workspace/link') {
+      assert.equal(args.path, '.monkeyai/design/s/assets/images/composite.png')
+      return { url: 'http://127.0.0.1/files/original.png' }
+    }
+    return args.path?.endsWith('index.html')
+      ? { path: args.path, kind: 'html', content: '<!doctype html><h1>Poster text</h1>' }
+      : { path: args.path, kind: 'image', imageUrl: 'data:image/png;base64,thumb' }
+  }, async (node, _members, designPath, read) => {
+    assert.equal(node.type, 'html')
+    downloaded = await read(`${designPath}/${node.type === 'html' ? node.preview : ''}`)
+  })
+  f.state.documents.s.nodes.push({ ...poster, compositeKey: 'align:bg,text', preview: 'previews/poster.png' })
+  f.state.selected.s = { nodeIds: ['text'], focusedNodeId: 'text' }
+  await f.render()
+  const button = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(element => element.textContent === 'PNG')
+  assert.ok(button)
+  await React.act(async () => button.click())
+  assert.equal(downloaded, original)
+})
+
+test('a corrupt thumbnail falls back once and an unreadable original shows an error', async t => {
+  const { container, requests } = await fixture(t, { ...poster, compositeKey: 'align:bg,text', preview: 'previews/poster.png' }, async (method, args) => method === '_monkeyai/workspace/read'
+    ? { path: `/workspace/${args.path}`, kind: 'image', imageUrl: 'data:image/png;base64,broken' }
+    : { url: 'http://127.0.0.1/files/original.png' })
+  await React.act(async () => { container.querySelector('.design-canvas-node img')!.dispatchEvent(new window.Event('error')) })
+  assert.equal(container.querySelector('.design-canvas-node img')?.getAttribute('src'), 'http://127.0.0.1/files/original.png')
+  await React.act(async () => { container.querySelector('.design-canvas-node img')!.dispatchEvent(new window.Event('error')) })
+  assert.match(container.textContent ?? '', /图片文件损坏或无法解码/)
+  assert.equal(requests.filter(([method]) => method === '_monkeyai/workspace/link').length, 1, 'decoding errors cannot cause an endless retry loop')
+})

@@ -1,15 +1,15 @@
 /**
  * [INPUT]: 依赖 apps/runtime 的 go.mod toolchain 行、office 预览服务的 rust-toolchain.toml 与 go version 输出。
  * [OUTPUT]: 提供固定工具链的读取、GOTOOLCHAIN 环境注入与二进制 Go 版本核对。
- * [POS]: 工具链版本的唯一来源；三个 Go 构建脚本、打包核验与 CI 都从这里取。
+ * [POS]: 工具链版本的唯一来源；四个 Go 构建脚本、打包核验与 CI 都从这里取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** 两个 Go 模块的 toolchain 行必须一致；以 runtime 的为准 */
-export const GO_MODULES = ['apps/runtime/go.mod', 'apps/browser-native-host/go.mod']
+/** 各 Go 模块的 toolchain 行必须一致；以 runtime 的为准 */
+export const GO_MODULES = ['apps/runtime/go.mod', 'apps/browser-native-host/go.mod', 'apps/dpapi/go.mod']
 export const RUST_TOOLCHAIN_FILE = 'vendor/docserver/office-preview-server/rust-toolchain.toml'
 
 export function parseGoToolchain(text) {

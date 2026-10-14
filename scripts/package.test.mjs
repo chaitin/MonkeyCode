@@ -692,6 +692,12 @@ test('Go programs in the package must come from the pinned toolchain', t => {
   assert.throws(() => verifyGoToolchains(root, target, run), error => /ohmyagent 由 go1\.26\.5 编译/.test(error.message) && !/monkeyai-runtime 由/.test(error.message))
   stale.clear()
   verifyGoToolchains(root, target, run)
+  // Windows 的包里多一个 DPAPI 解密程序，它同样要由固定的工具链编出来
+  const win = { os: 'win', arch: 'x64' }
+  stale.add(join(binaryDirectory(root, win), 'monkeyai-dpapi.exe'))
+  assert.throws(() => verifyGoToolchains(root, win, run), /monkeyai-dpapi\.exe 由 go1\.26\.5 编译/)
+  stale.clear()
+  verifyGoToolchains(root, win, run)
 })
 
 test('the packaged Resources are checked against the manifest and the build info is read back from app.asar', async t => {
@@ -804,9 +810,9 @@ test('after packaging every Windows executable is read back: signed, timestamped
   const output = join(root, 'apps/desktop/dist')
   const files = windowsSignedFiles(root, target, output)
   assert.equal(files[0], join(output, 'win-unpacked/MonkeyAI.exe'))
-  assert.deepEqual(files.slice(1, -1).sort(), ['monkeyai-browser-host.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'].map(name => join(output, 'win-unpacked/resources/bin', name)), '四个随包程序一个不少，字体映射不是 PE 不在内')
+  assert.deepEqual(files.slice(1, -1).sort(), ['monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'].map(name => join(output, 'win-unpacked/resources/bin', name)), '五个随包程序一个不少，字体映射不是 PE 不在内')
   assert.equal(files.at(-1), join(output, 'MonkeyAI-26.1012.1-win-x64.exe'))
-  assert.equal(windowsSignedFiles(root, { ...target, dir: true }, output).length, 5, '--dir 没有安装包')
+  assert.equal(windowsSignedFiles(root, { ...target, dir: true }, output).length, 6, '--dir 没有安装包')
   assert.ok(windowsSignedFiles(root, { os: 'win', arch: 'arm64' }, output)[0].includes('win-arm64-unpacked'))
   const resources = join(output, 'win-unpacked/resources')
   mkdirSync(join(resources, 'bin'), { recursive: true })

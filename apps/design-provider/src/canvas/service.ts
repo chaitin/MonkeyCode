@@ -1,16 +1,35 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
-import sharp from 'sharp'
+import sharp, { type Metadata } from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
-import type { AudioCanvasNode, CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoTimelineClip } from '@monkeyai/protocol'
+import { MAX_CANVAS_BATCH_OPERATIONS } from '@monkeyai/protocol'
+import type { AudioCanvasNode, CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasDocument, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoTimelineClip } from '@monkeyai/protocol'
 import { CanvasError, CanvasStore, parseCanvasOperation } from './store.ts'
+import { CanvasActivity } from './activity.ts'
 import type { CanvasBezierAnchor, CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
 import { MediaArtifactStore } from '../media/artifacts.ts'
 import { cropCanvasImage, sliceCanvasImage, validateGridLines } from '../media/crop.ts'
 import { layerBounds } from '../media/layer-bounds.ts'
 import type { DesignSessions } from '../sessions.ts'
 import { designState } from '../task/task.ts'
+
+/** 合成预览只用于查看，高清原图保留在画布资源和输出文件中。 */
+const MAX_COMPOSITE_PREVIEW_EDGE = 1024
+const MAX_COMPOSITE_PREVIEW_BYTES = 2 * 1024 * 1024
+const groupMembership = (groupId?: string): { groupId?: string } => groupId === undefined ? {} : { groupId }
+
+async function normalizeImportedImage(data: Buffer, metadata: Metadata) {
+  // 不需要纠正 EXIF 方向时保留原始编码，避免 JPEG/WebP 转 PNG 膨胀或重复有损压缩。
+  if (metadata.format !== 'gif' && (!metadata.orientation || metadata.orientation === 1)) {
+    return { data, mimeType: `image/${metadata.format}`, width: metadata.width!, height: metadata.height! }
+  }
+  const image = sharp(data, { limitInputPixels: 20_000_000 }).rotate()
+  if (metadata.format === 'jpeg') image.jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
+  else if (metadata.format === 'gif') image.png()
+  const output = await image.toBuffer({ resolveWithObject: true })
+  return { data: output.data, mimeType: `image/${output.info.format}`, width: output.info.width, height: output.info.height }
+}
 
 const rotatedSize = (width: number, height: number, rotation = 0) => {
   const radians = rotation * Math.PI / 180
@@ -53,8 +72,46 @@ const previewLayer = (node: ImageCanvasNode | HtmlCanvasNode, x: number, y: numb
   ...(node.type === 'html' && node.contentHeight ? { contentHeight: node.contentHeight } : {}),
 })
 
+function reducedAspectRatio(width: number, height: number) {
+  let a = Math.round(width), b = Math.round(height)
+  while (b) { const next = a % b; a = b; b = next }
+  const divisor = Math.max(1, a)
+  return `${Math.round(width) / divisor}:${Math.round(height) / divisor}`
+}
+
+function concreteAspectParts(value: string | undefined) {
+  if (!value || value === 'adaptive') return undefined
+  const [width, height] = value.split(':').map(Number)
+  if (!width || !height || !Number.isFinite(width) || !Number.isFinite(height)) return undefined
+  return { width, height }
+}
+
+const canAutoTitleVideo = (node?: VideoCanvasNode) => node?.titleSource !== 'user' && (node?.titleSource === 'prompt' || !node?.title?.trim() || ['视频', '视频容器'].includes(node.title.trim()))
+
+function boundedVideoTitle(title: string): string {
+  const phrase = title.trim().replace(/\s+/gu, ' ')
+  const segments = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(phrase)]
+  return segments.length > 32 ? `${segments.slice(0, 31).map(part => part.segment).join('')}…` : phrase
+}
+
+function videoPromptTitle(prompt: string): string {
+  return boundedVideoTitle(prompt.split(/[\r\n，,。.!！?？;；]+/u).map(part => part.trim()).find(Boolean) ?? '')
+}
+
+/** 按目标比例重排容器，保留面积和中心。比例已对齐时不改位置，避免无意义的 1px 抖动。 */
+function fittedVideoFrame(frame: { x: number; y: number; width: number; height: number }, mediaWidth: number, mediaHeight: number) {
+  const aspect = mediaWidth / mediaHeight
+  const current = frame.width / frame.height
+  if (!Number.isFinite(aspect) || aspect <= 0 || !Number.isFinite(current) || Math.abs(current - aspect) / aspect < 0.015) return frame
+  const area = frame.width * frame.height
+  const width = Math.max(1, Math.round(Math.sqrt(area * aspect)))
+  const height = Math.max(1, Math.round(area / width))
+  return { x: Math.round(frame.x + (frame.width - width) / 2), y: Math.round(frame.y + (frame.height - height) / 2), width, height }
+}
+
 // 画布的业务规则：节点读写、选区、预览、评审、媒体结果入画布。会话的工作目录与画布身份来自 DesignSessions。
 export class DesignCanvasService {
+  readonly activity = new CanvasActivity()
   private readonly sessions: DesignSessions
   private readonly canvases: CanvasStore
   private readonly selections = new Map<string, CanvasSelection>()
@@ -67,6 +124,7 @@ export class DesignCanvasService {
   /** 会话删除：丢掉它的选区 */
   forget(sessionId: string): void {
     this.selections.delete(sessionId)
+    this.activity.forget(sessionId)
   }
 
   async styleChoice(sessionId: string): Promise<{ designType?: string; inheritedStyle?: true; decision?: 'selected' | 'skipped'; styleRef?: unknown }> {
@@ -87,7 +145,7 @@ export class DesignCanvasService {
     return this.wrap(() => {
       const document = this.canvases.get(location)
       const node: ImageCanvasNode = {
-        id: randomUUID(), type: 'image', source: this.canvases.importImage(location, artifact.sourcePath).source,
+        id: randomUUID(), type: 'image', ...groupMembership(target.node.groupId), source: this.canvases.importImage(location, artifact.sourcePath).source,
         title: `${target.node.title ?? '图片'} · ${penCutout ? '钢笔抠图' : '裁切'}`, x: target.node.x + target.node.width + 32, y: target.node.y,
         width: cropped.width, height: cropped.height, zIndex: Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1,
         rotation: target.node.rotation ?? 0, flipX: target.node.flipX ?? false, flipY: target.node.flipY ?? false, opacity: target.node.opacity ?? 1,
@@ -116,7 +174,7 @@ export class DesignCanvasService {
       const nodes: ImageCanvasNode[] = tiles.map((tile, index) => {
         const col = original.flipX ? columnEdges.length - 2 - tile.col : tile.col
         const row = original.flipY ? rowEdges.length - 2 - tile.row : tile.row
-        return { id: randomUUID(), type: 'image', source: this.canvases.importImage(location, artifacts[index]!.sourcePath).source,
+        return { id: randomUUID(), type: 'image', ...groupMembership(original.groupId), source: this.canvases.importImage(location, artifacts[index]!.sourcePath).source,
           title: `${original.title ?? '图片'} · ${tile.row + 1}-${tile.col + 1}`,
           x: bounds.right + 32 + (original.flipX ? original.width - tile.x * original.width - tile.width : tile.x * original.width) + col * gap,
           y: bounds.top + (original.flipY ? original.height - tile.y * original.height - tile.height : tile.y * original.height) + row * gap,
@@ -148,12 +206,12 @@ export class DesignCanvasService {
     const image = sharp(bytes, { limitInputPixels: 20_000_000 })
     const metadata = await image.metadata()
     if (!['png', 'jpeg', 'webp'].includes(metadata.format ?? '') || (metadata.pages ?? 1) > 1) throw new Error('invalid_catalog_preview_image')
-    const png = await image.rotate().png().toBuffer()
-    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: png, mimeType: 'image/png', model: 'catalog-preview', prompt: 'Logo template reference image' })
+    const output = await normalizeImportedImage(bytes, metadata)
+    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: output.data, mimeType: output.mimeType, model: 'catalog-preview', prompt: 'Logo template reference image' })
     return artifact.sourcePath
   }
 
-  async importImage(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number }) {
+  async importImage(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number }) {
     await this.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || input.name.length > 255 || input.dataUrl.length > 14 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_image_import' })
     const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
@@ -167,12 +225,12 @@ export class DesignCanvasService {
         const pages = metadata.pages ?? 1
         if (pages > 500 || metadata.width * metadata.height * pages > 100_000_000) throw new Error('animated_image_too_large')
         const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType: 'image/gif', model: 'local-import', prompt: '拖入 GIF' })
-        return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: input.name, x: input.x, y: input.y, width: metadata.width, height: metadata.pageHeight ?? metadata.height })
+        return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: input.name, ...groupMembership(input.groupId), x: input.x, y: input.y, width: metadata.width, height: metadata.pageHeight ?? metadata.height })
       }
       if ((metadata.pages ?? 1) > 1) throw new Error('unsupported_image')
-      const output = await sharp(bytes, { limitInputPixels: 20_000_000 }).rotate().png().toBuffer({ resolveWithObject: true })
-      const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: output.data, mimeType: 'image/png', model: 'local-import', prompt: '拖入图片' })
-      return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: input.name, x: input.x, y: input.y, width: output.info.width, height: output.info.height })
+      const output = await normalizeImportedImage(bytes, metadata)
+      const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: output.data, mimeType: output.mimeType, model: 'local-import', prompt: '拖入图片' })
+      return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: input.name, ...groupMembership(input.groupId), x: input.x, y: input.y, width: output.width, height: output.height })
     } catch (error) {
       if (error instanceof RequestError) throw error
       throw RequestError.invalidParams({ reason: 'invalid_canvas_image_import' })
@@ -267,7 +325,7 @@ export class DesignCanvasService {
       cursor += segment.durationMs
     }
     const node: VideoCanvasNode = {
-      id: randomUUID(), type: 'video', title: `${target.node.title?.trim() || 'GIF'} · 时间轴`,
+      id: randomUUID(), type: 'video', ...groupMembership(target.node.groupId), title: `${target.node.title?.trim() || 'GIF'} · 时间轴`,
       x: target.node.x + target.node.width + 40, y: target.node.y, width: target.node.width, height: target.node.height,
       zIndex: Math.max(-1, ...target.document.nodes.map(item => item.zIndex)) + 1,
       durationMs: cursor, clips, loopCount: target.loopCount,
@@ -285,15 +343,15 @@ export class DesignCanvasService {
     if (!match) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_clip' })
     const bytes = Buffer.from(match[2]!, 'base64')
     if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'canvas_image_too_large' })
-    let png: Buffer
+    let output: Awaited<ReturnType<typeof normalizeImportedImage>>
     try {
       const metadata = await sharp(bytes, { limitInputPixels: 20_000_000 }).metadata()
       if (!['png', 'jpeg', 'webp', 'gif'].includes(metadata.format ?? '') || !metadata.width || !metadata.height) throw new Error('unsupported_image')
-      png = await sharp(bytes, { limitInputPixels: 20_000_000 }).rotate().png().toBuffer()
+      output = await normalizeImportedImage(bytes, metadata)
     } catch {
       throw RequestError.invalidParams({ reason: 'invalid_canvas_video_clip' })
     }
-    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: png, mimeType: 'image/png', model: 'local-video-timeline', prompt: '拖入视频时间轴' })
+    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: output.data, mimeType: output.mimeType, model: 'local-video-timeline', prompt: '拖入视频时间轴' })
     return this.wrap(() => {
       const document = this.canvases.get(location)
       const target = document.nodes.find((node): node is VideoCanvasNode => node.id === input.nodeId && node.type === 'video')
@@ -337,7 +395,7 @@ export class DesignCanvasService {
     return { source: imported.source, bytes: data.length, width, height }
   }
 
-  async importVideo(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number; width: number; height: number; durationMs: number }) {
+  async importVideo(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; width: number; height: number; durationMs: number }) {
     await this.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || !Number.isFinite(input.width) || !Number.isFinite(input.height) || !Number.isFinite(input.durationMs) || input.width <= 0 || input.height <= 0 || input.width > 16_384 || input.height > 16_384 || input.durationMs <= 0 || input.durationMs > 24 * 60 * 60 * 1000 || input.name.length > 255 || input.dataUrl.length > 42 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_import' })
     const match = /^data:video\/(mp4|webm);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
@@ -351,10 +409,10 @@ export class DesignCanvasService {
     if (!validSignature) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_import' })
     const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType, model: 'local-import', prompt: '拖入视频' })
     const scale = Math.min(1, 800 / input.width, 600 / input.height)
-    return this.createVideo(sessionId, { sourcePath: artifact.sourcePath, title: input.name, x: input.x, y: input.y, width: Math.max(1, Math.round(input.width * scale)), height: Math.max(1, Math.round(input.height * scale)), durationMs: input.durationMs })
+    return this.createVideo(sessionId, { sourcePath: artifact.sourcePath, title: input.name, ...groupMembership(input.groupId), x: input.x, y: input.y, width: Math.max(1, Math.round(input.width * scale)), height: Math.max(1, Math.round(input.height * scale)), durationMs: input.durationMs })
   }
 
-  async importAudio(sessionId: string, input: { name: string; dataUrl: string; x: number; y: number; durationMs: number }) {
+  async importAudio(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; durationMs: number }) {
     const location = await this.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || !Number.isFinite(input.durationMs) || input.durationMs <= 0 || input.durationMs > 24 * 60 * 60 * 1000 || input.name.length > 255 || input.dataUrl.length > 42 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_audio_import' })
     const match = /^data:audio\/(mpeg|wav|mp4);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
@@ -372,9 +430,52 @@ export class DesignCanvasService {
     return this.wrap(() => {
       const document = this.canvases.get(location)
       const imported = this.canvases.importAudio(location, artifact.sourcePath)
-      const node: AudioCanvasNode = { id: randomUUID(), type: 'audio', source: imported.source, title: input.name.trim() || '音频', x: input.x, y: input.y, width: 480, height: 112, zIndex: document.nodes.length, durationMs: input.durationMs }
+      const node: AudioCanvasNode = { id: randomUUID(), type: 'audio', ...groupMembership(input.groupId), source: imported.source, title: input.name.trim() || '音频', x: input.x, y: input.y, width: 480, height: 112, zIndex: document.nodes.length, durationMs: input.durationMs }
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
+    })
+  }
+
+  async importProjectSource(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio' | 'image' } & ({ sourcePath: string; dataUrl?: never; name?: never } | { dataUrl: string; name: string; sourcePath?: never })): Promise<{ source: string }> {
+    const location = await this.location(sessionId)
+    const checkTarget = () => {
+      const target = this.canvases.get(location).nodes.find((node): node is MediaProjectCanvasNode => node.id === input.nodeId && node.type === 'media-project')
+      if (!target || target.locked || target.projectKind === 'audio' && input.kind !== 'audio') throw new CanvasError('invalid_canvas_media_project_target')
+      this.activity.assertIdle(sessionId, [target.id])
+    }
+    this.wrap(checkTarget)
+    let sourcePath = input.sourcePath
+    if (input.dataUrl !== undefined) {
+      if (input.name.length > 255 || input.dataUrl.length > (input.kind === 'image' ? 14 : 42) * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+      const match = /^data:(image\/(?:png|jpeg|webp|gif)|video\/(?:mp4|webm)|audio\/(?:mpeg|wav|mp4));base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
+      if (!match || !match[1]!.startsWith(`${input.kind}/`)) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+      let data: Buffer = Buffer.from(match[2]!, 'base64')
+      let mimeType = match[1]!
+      if (!data.length || data.length > (input.kind === 'image' ? 10 : 30) * 1024 * 1024) throw RequestError.invalidParams({ reason: 'canvas_media_too_large' })
+      if (input.kind === 'image') {
+        try {
+          const metadata = await sharp(data, { limitInputPixels: 20_000_000 }).metadata()
+          if (!['png', 'jpeg', 'webp', 'gif'].includes(metadata.format ?? '') || !metadata.width || !metadata.height) throw new Error('unsupported_image')
+          const normalized = await normalizeImportedImage(data, metadata)
+          data = normalized.data; mimeType = normalized.mimeType
+        } catch { throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' }) }
+      } else {
+        const valid = mimeType.endsWith('/mp4') ? data.length >= 12 && data.subarray(4, 8).toString('ascii') === 'ftyp'
+          : mimeType === 'video/webm' ? data.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
+            : mimeType === 'audio/wav' ? data.length >= 12 && data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WAVE'
+              : data.subarray(0, 3).toString('ascii') === 'ID3' || data.length >= 2 && data[0] === 0xff && (data[1]! & 0xe0) === 0xe0
+        if (!valid) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+      }
+      this.wrap(checkTarget)
+      sourcePath = (await new MediaArtifactStore(this.sessions).save(sessionId, { data, mimeType, model: 'local-import', prompt: '本地上传工程素材' })).sourcePath
+    }
+    return this.wrap(() => {
+      checkTarget()
+      // 只准备工程资产，不创建容器或提前保存时间轴草稿。
+      const imported = input.kind === 'video' ? this.canvases.importVideo(location, sourcePath!)
+        : input.kind === 'audio' ? this.canvases.importAudio(location, sourcePath!)
+          : this.canvases.importImage(location, sourcePath!)
+      return { source: imported.source }
     })
   }
 
@@ -418,7 +519,7 @@ export class DesignCanvasService {
     })
   }
 
-  async createMediaProject(sessionId: string, input: { projectKind: 'video' | 'audio'; x: number; y: number; width?: number; height?: number }) {
+  async createMediaProject(sessionId: string, input: { groupId?: string; projectKind: 'video' | 'audio'; x: number; y: number; width?: number; height?: number }) {
     const location = await this.location(sessionId)
     if ((input.projectKind !== 'video' && input.projectKind !== 'audio') || !Number.isFinite(input.x) || !Number.isFinite(input.y) || [input.width, input.height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_project_position' })
     return this.wrap(() => {
@@ -426,38 +527,42 @@ export class DesignCanvasService {
       const tracks: MediaProjectTrack[] = input.projectKind === 'video'
         ? [{ id: randomUUID(), kind: 'video', name: '视频轨道 1', clips: [] }, { id: randomUUID(), kind: 'audio', name: '音频轨道 1', clips: [] }, { id: randomUUID(), kind: 'subtitle', name: '字幕轨道 1', clips: [] }]
         : [{ id: randomUUID(), kind: 'audio', name: '音频轨道 1', clips: [] }]
-      const node: MediaProjectCanvasNode = { id: randomUUID(), type: 'media-project', projectKind: input.projectKind, title: input.projectKind === 'video' ? '视频工程' : '音频工程', x: input.x, y: input.y, width: Math.max(1, Math.round(input.width ?? (input.projectKind === 'video' ? 640 : 560))), height: Math.max(1, Math.round(input.height ?? (input.projectKind === 'video' ? 360 : 180))), zIndex: document.nodes.length, durationMs: 0, tracks }
+      const node: MediaProjectCanvasNode = { id: randomUUID(), type: 'media-project', ...groupMembership(input.groupId), projectKind: input.projectKind, title: input.projectKind === 'video' ? '视频工程' : '音频工程', x: input.x, y: input.y, width: Math.max(1, Math.round(input.width ?? (input.projectKind === 'video' ? 1440 : 560))), height: Math.max(1, Math.round(input.height ?? (input.projectKind === 'video' ? 900 : 180))), zIndex: document.nodes.length, durationMs: 0, tracks }
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
   }
 
-  async createText(sessionId: string, input: { x: number; y: number; width?: number; height?: number }) {
+  async createText(sessionId: string, input: { groupId?: string; x: number; y: number; width?: number; height?: number; fontSize?: number; title?: string; content?: string; contentFormat?: 'plain' | 'markdown'; sourceNodeId?: string }) {
     const location = await this.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || [input.width, input.height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_text_position' })
     return this.wrap(() => {
       const document = this.canvases.get(location)
-      const node: TextCanvasNode = { id: randomUUID(), type: 'text', title: '文本容器', content: '双击编辑文本', x: input.x, y: input.y, width: Math.max(1, Math.round(input.width ?? 360)), height: Math.max(1, Math.round(input.height ?? 120)), zIndex: document.nodes.length, fontFamily: 'Arial', fontSize: 32, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.4, letterSpacing: 0 }
+      const source = input.sourceNodeId === undefined ? undefined : document.nodes.find(node => node.id === input.sourceNodeId)
+      if (input.sourceNodeId !== undefined && source?.type !== 'text') throw RequestError.invalidParams({ reason: 'invalid_canvas_text_source' })
+      const textSource = source?.type === 'text' ? source : undefined
+      const node: TextCanvasNode = { id: randomUUID(), type: 'text', ...groupMembership(input.groupId ?? textSource?.groupId), title: input.title ?? '文本容器', content: input.content ?? '', contentFormat: input.contentFormat ?? 'markdown', textRole: 'note', x: input.x, y: input.y, width: Math.max(1, Math.round(input.width ?? textSource?.width ?? 280)), height: Math.max(1, Math.round(input.height ?? textSource?.height ?? 180)), zIndex: document.nodes.length, fontFamily: textSource?.fontFamily ?? 'Arial', fontSize: input.fontSize ?? textSource?.fontSize ?? 14, fontWeight: textSource?.fontWeight ?? 400, color: textSource?.color ?? '#111111', textAlign: textSource?.textAlign ?? 'left', lineHeight: textSource?.lineHeight ?? 1.6, letterSpacing: textSource?.letterSpacing ?? 0, ...(textSource ? { sourceNodeId: textSource.id, sourceContent: textSource.content } : {}) }
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
   }
 
-  async createBlankImage(sessionId: string, input: { x: number; y: number; width?: number; height?: number }) {
+  async createBlankImage(sessionId: string, input: { groupId?: string; x: number; y: number; width?: number; height?: number }) {
     await this.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || [input.width, input.height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_image_position' })
-    const width = Math.max(1, Math.round(input.width ?? 480)), height = Math.max(1, Math.round(input.height ?? 480))
+    const width = Math.max(1, Math.round(input.width ?? 400)), height = Math.max(1, Math.round(input.height ?? 400))
     const data = await sharp({ create: { width, height, channels: 4, background: '#00000000' } }).png().toBuffer()
     const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data, mimeType: 'image/png', model: 'local-blank', prompt: '空白图片容器' })
-    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', x: input.x, y: input.y, width, height, empty: true })
+    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', ...groupMembership(input.groupId), x: input.x, y: input.y, width, height, empty: true })
   }
 
-  async createBlankVideo(sessionId: string, input: { x: number; y: number; width?: number; height?: number }) {
+  async createBlankVideo(sessionId: string, input: { groupId?: string; x: number; y: number; width?: number; height?: number }) {
     const location = await this.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || [input.width, input.height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_position' })
     return this.wrap(() => {
       const document = this.canvases.get(location)
-      const node: VideoCanvasNode = { id: randomUUID(), type: 'video', title: '视频容器', x: input.x, y: input.y, width: Math.max(1, Math.round(input.width ?? 640)), height: Math.max(1, Math.round(input.height ?? 360)), zIndex: document.nodes.length, empty: true, parameters: { aspectRatio: '16:9', durationSeconds: 6 }, versions: [] }
+      const width = Math.max(1, Math.round(input.width ?? 400)), height = Math.max(1, Math.round(input.height ?? 400))
+      const node: VideoCanvasNode = { id: randomUUID(), type: 'video', ...groupMembership(input.groupId), title: '视频容器', x: input.x, y: input.y, width, height, zIndex: document.nodes.length, empty: true, parameters: { aspectRatio: reducedAspectRatio(width, height), durationSeconds: 6 }, versions: [] }
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
@@ -482,10 +587,44 @@ export class DesignCanvasService {
     })
   }
 
-  async apply(sessionId: string, value: CanvasOperation | unknown): Promise<CanvasApplyResponse & { operation: CanvasOperation }> {
+  async updateVideoPromptTitle(sessionId: string, nodeId: string, prompt: string, originalSource: string | undefined, generated?: { title: () => string | undefined; matches?: (node: VideoCanvasNode) => boolean }) {
     const location = await this.location(sessionId)
     return this.wrap(() => {
-      const operation = parseCanvasOperation(value)
+      const document = this.canvases.get(location)
+      const node = document.nodes.find((item): item is VideoCanvasNode => item.id === nodeId && item.type === 'video')
+      // 源校验与标题写入使用同一同步快照，避免接单等待期间替换的视频被旧任务改名。
+      if (generated?.matches) {
+        if (!node || !generated.matches(node)) return
+      } else if (!node || node.source !== originalSource) throw new Error('canvas_generation_target_changed')
+      if (node.locked || !canAutoTitleVideo(node)) return
+      const title = boundedVideoTitle(generated?.title() ?? '') || videoPromptTitle(prompt)
+      if (!title || node.title === title && node.titleSource === 'prompt') return
+      // 普通标题补丁会标记为用户改名；和视频写回一样原位替换，保留 Host 管理的名称来源。
+      const operation = parseCanvasOperation({ type: 'node.batch', operations: [
+        { type: 'node.delete', nodeId },
+        { type: 'node.create', node: { ...node, title, titleSource: 'prompt' } },
+      ] })
+      return { operation, document: this.canvases.apply(location, operation) }
+    })
+  }
+
+  async apply(sessionId: string, value: CanvasOperation | unknown, prepare?: (document: CanvasDocument) => CanvasOperation): Promise<CanvasApplyResponse & { operation: CanvasOperation }> {
+    const location = await this.location(sessionId)
+    return this.wrap(() => {
+      // Recovery must merge against the same synchronous snapshot that is written, not one read before an await.
+      const document = this.canvases.get(location)
+      const operation = parseCanvasOperation(prepare ? prepare(document) : value)
+      const operations = operation.type === 'node.batch' ? operation.operations : [operation]
+      const groups = new Set(operations.flatMap(item => item.type === 'node.move' || item.type === 'node.delete' || item.type === 'node.update' && (item.patch.x !== undefined || item.patch.y !== undefined) ? [item.nodeId] : []))
+      for (const item of operations) {
+        if (item.type !== 'node.update' || item.patch.groupId === undefined) continue
+        // 只有归属真的变化才扩大保护范围；生成写回沿用原 groupId，不能因此被自身任务挡住。
+        const source = document.nodes.find(node => node.id === item.nodeId)
+        if (item.patch.groupId === source?.groupId) continue
+        if (source?.groupId) groups.add(source.groupId)
+        if (item.patch.groupId) groups.add(item.patch.groupId)
+      }
+      this.activity.assertIdle(sessionId, document.nodes.filter(node => node.groupId && groups.has(node.groupId)).map(node => node.id))
       return { operation, document: this.canvases.apply(location, operation) }
     })
   }
@@ -496,8 +635,15 @@ export class DesignCanvasService {
       if (!Array.isArray(nodeIds) || nodeIds.length < 1 || nodeIds.length > 128 || nodeIds.some(id => typeof id !== 'string')) throw new CanvasError('invalid_canvas_selection')
       const ids = [...new Set(nodeIds as string[])]
       const document = this.canvases.get(location)
-      const sourceNodes = ids.map(id => document.nodes.find(node => node.id === id))
-      if (sourceNodes.some(node => !node)) throw new CanvasError('canvas_node_not_found')
+      if (ids.some(id => !document.nodes.some(node => node.id === id))) throw new CanvasError('canvas_node_not_found')
+      const requestedNodes = ids.flatMap(id => {
+        const node = document.nodes.find(node => node.id === id)!
+        return node.type === 'group' ? [node, ...document.nodes.filter(member => member.groupId === node.id)] : [node]
+      })
+      const sourceNodes = [...new Map(requestedNodes.map(node => [node.id, node])).values()].sort((a, b) => Number(b.type === 'group') - Number(a.type === 'group'))
+      if (sourceNodes.length > MAX_CANVAS_BATCH_OPERATIONS) throw new CanvasError('invalid_canvas_selection')
+      this.activity.assertIdle(sessionId, sourceNodes.map(node => node.id))
+      const copiedIds = new Map(sourceNodes.map(node => [node.id, randomUUID()]))
       const maxZIndex = Math.max(-1, ...document.nodes.map(node => node.zIndex))
       let nextSlideIndex = Math.max(0, ...document.nodes.flatMap(node => node.type === 'html' && node.slideIndex !== undefined ? [node.slideIndex] : []))
       let nextSlideX = Math.max(0, ...document.nodes.map(node => node.x + node.width)) + 48
@@ -505,18 +651,20 @@ export class DesignCanvasService {
       try {
         const nodes = sourceNodes.map((source, index): CanvasNode => {
           const node = source!
-          const id = randomUUID()
-          const fallback = node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : node.type === 'audio' ? '音频' : node.type === 'text' ? '文本' : node.type === 'media-project' ? node.projectKind === 'video' ? '视频工程' : '音频工程' : '图片'
+          const id = copiedIds.get(node.id)!
+          const groupId = node.groupId && (copiedIds.get(node.groupId) ?? node.groupId)
+          const grouped = { ...node, ...(groupId ? { groupId } : {}) }
+          const fallback = node.type === 'group' ? '分组' : node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : node.type === 'audio' ? '音频' : node.type === 'text' ? '文本' : node.type === 'media-project' ? node.projectKind === 'video' ? '视频工程' : '音频工程' : '图片'
           const title = `${node.title?.trim() || fallback} 副本`
-          if (node.type !== 'html') return { ...node, id, title, x: node.x + 24, y: node.y + 24, zIndex: maxZIndex + index + 1 }
+          if (node.type !== 'html') return { ...grouped, id, title, x: node.x + 24, y: node.y + 24, zIndex: maxZIndex + index + 1 }
           this.canvases.duplicateHtmlArtifact(location, node.id, id)
           copiedHtmlIds.push(id)
-          if (node.slideIndex !== undefined) {
+          if (node.slideIndex !== undefined && !node.groupId) {
             const x = nextSlideX
             nextSlideX += node.width + 48
             return { ...node, id, entry: `artifacts/${id}/index.html`, title, slideIndex: ++nextSlideIndex, x, y: 0, zIndex: maxZIndex + index + 1 }
           }
-          return { ...node, id, entry: `artifacts/${id}/index.html`, title, x: node.x + 24, y: node.y + 24, zIndex: maxZIndex + index + 1 }
+          return { ...grouped, type: 'html', id, entry: `artifacts/${id}/index.html`, title, ...(node.slideIndex === undefined ? {} : { slideIndex: ++nextSlideIndex }), x: node.x + 24, y: node.y + 24, zIndex: maxZIndex + index + 1 }
         })
         const operation: CanvasOperation = { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) }
         return { operation, nodes, document: this.canvases.apply(location, operation) }
@@ -547,7 +695,7 @@ export class DesignCanvasService {
     const nodeIds = current.nodeIds.filter(id => existing.has(id))
     const selection = { nodeIds, ...(current.focusedNodeId && nodeIds.includes(current.focusedNodeId) ? { focusedNodeId: current.focusedNodeId } : {}) }
     this.selections.set(sessionId, selection)
-    const nodes = document.nodes.filter(node => nodeIds.includes(node.id)).map(node => node.type === 'html'
+    const nodes = document.nodes.filter(node => nodeIds.includes(node.id) || node.groupId && nodeIds.includes(node.groupId)).map(node => node.type === 'html'
       ? { ...node, artifact_path: join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id) }
       : node)
     return { selection, nodes }
@@ -559,7 +707,7 @@ export class DesignCanvasService {
     const document = this.wrap(() => this.canvases.get(location))
     const selected = new Set(this.selections.get(sessionId)?.nodeIds ?? [])
     return document.nodes
-      .filter((node): node is ImageCanvasNode => selected.has(node.id) && node.type === 'image')
+      .filter((node): node is ImageCanvasNode => (selected.has(node.id) || node.groupId !== undefined && selected.has(node.groupId)) && node.type === 'image')
       .map(node => ({ name: node.title?.trim() || '画布图片', path: join(location.workspace, '.monkeyai/design', location.canvasId, node.source), canvasNodeId: node.id }))
   }
 
@@ -580,7 +728,7 @@ export class DesignCanvasService {
     return { sourcePath, node }
   }
 
-  async previewTarget(sessionId: string, nodeId: string, includeNodeIds: string[] = [], compositeMode: CanvasCompositeMode = 'current'): Promise<{ path: string; width: number; height: number; compositeMode?: CanvasCompositeMode; layers?: CanvasPreviewLayer[] }> {
+  async previewTarget(sessionId: string, nodeId: string, includeNodeIds: string[] = [], compositeMode: CanvasCompositeMode = 'current'): Promise<{ path: string; width: number; height: number; contentWidth?: number; contentHeight?: number; compositeMode?: CanvasCompositeMode; layers?: CanvasPreviewLayer[] }> {
     const location = await this.location(sessionId)
     if (includeNodeIds.length && (location.designType === 'prototype' || location.designType === 'slide_deck')) throw new Error('canvas_composite_not_allowed')
     const document = this.wrap(() => this.canvases.get(location))
@@ -589,7 +737,7 @@ export class DesignCanvasService {
     if (node.type !== 'image' && node.type !== 'html') throw RequestError.invalidParams({ reason: 'canvas_preview_unsupported' })
     const path = node.type === 'html' ? node.entry : node.source
     const workspacePath = (relativePath: string) => `.monkeyai/design/${location.canvasId}/${relativePath}`
-    if (!includeNodeIds.length) return { path: workspacePath(path), width: Math.round(node.width), height: Math.round(node.height) }
+    if (!includeNodeIds.length) return { path: workspacePath(path), width: Math.round(node.width), height: Math.round(node.height), ...(node.type === 'html' ? { contentWidth: node.contentWidth ?? node.width, contentHeight: node.contentHeight ?? node.height } : {}) }
     const ids = [...new Set([nodeId, ...includeNodeIds])]
     if (ids.length > 32) throw RequestError.invalidParams({ reason: 'invalid_canvas_preview_layers' })
     const nodes = ids.map(id => document.nodes.find(candidate => candidate.id === id))
@@ -625,6 +773,7 @@ export class DesignCanvasService {
     const data = Buffer.from(match[2]!, 'base64')
     if (!data.length || data.length > 20 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_preview' })
     const isPng = match[1] === 'png'
+    let previewData = data
     if (isPng ? !data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) : data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw RequestError.invalidParams({ reason: 'invalid_canvas_preview' })
     if (composite) {
       try {
@@ -635,6 +784,14 @@ export class DesignCanvasService {
         const colorChannels = metadata.hasAlpha ? stats.channels.slice(0, -1) : stats.channels
         const flatColor = colorChannels.every(channel => channel.stdev < 0.5)
         if ((alpha?.max !== undefined && alpha.max <= 8) || flatColor) throw RequestError.invalidParams({ reason: 'canvas_preview_blank' })
+        if (Math.max(metadata.width ?? 0, metadata.height ?? 0) > MAX_COMPOSITE_PREVIEW_EDGE || data.length > MAX_COMPOSITE_PREVIEW_BYTES) {
+          for (let edge = MAX_COMPOSITE_PREVIEW_EDGE; ; edge = Math.max(1, Math.floor(edge * 0.75))) {
+            const thumbnail = image.clone().resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
+            previewData = await (isPng ? thumbnail.png({ compressionLevel: 9, adaptiveFiltering: true }) : thumbnail.jpeg({ quality: 85 })).toBuffer()
+            if (previewData.length <= MAX_COMPOSITE_PREVIEW_BYTES) break
+            if (edge === 1) throw RequestError.invalidParams({ reason: 'invalid_canvas_preview' })
+          }
+        }
       } catch (error) {
         if (error instanceof RequestError) throw error
         throw RequestError.invalidParams({ reason: 'invalid_canvas_preview' })
@@ -646,15 +803,16 @@ export class DesignCanvasService {
       const node = current.nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
       if (node.type !== 'image' && node.type !== 'html') throw new CanvasError('canvas_preview_unsupported')
-      const saved = this.canvases.savePreview(location, nodeId, extension, data)
+      const compositeKey = composite ? `${composite.compositeMode}:${[...composite.sourceNodeIds].sort().join(',')}` : undefined
+      const existing = compositeKey ? current.nodes.find((candidate): candidate is ImageCanvasNode => candidate.type === 'image' && candidate.compositeKey === compositeKey) : undefined
+      const previewNodeId = composite ? existing?.id ?? randomUUID() : nodeId
+      const saved = this.canvases.savePreview(location, previewNodeId, extension, previewData)
       const operations: CanvasAtomicOperation[] = [{ type: 'node.update', nodeId, patch: { type: node.type, preview: saved.relativePath } }]
       let outputPath: string | undefined, compositeNode: ImageCanvasNode | undefined
       if (composite) {
         const sources = composite.sourceNodeIds.map(id => current.nodes.find(candidate => candidate.id === id))
         if (sources.some(candidate => !candidate)) throw new CanvasError('canvas_node_not_found')
-        const compositeKey = `${composite.compositeMode}:${[...composite.sourceNodeIds].sort().join(',')}`
-        const existing = current.nodes.find((candidate): candidate is ImageCanvasNode => candidate.type === 'image' && candidate.compositeKey === compositeKey)
-        const compositeNodeId = existing?.id ?? randomUUID()
+        const compositeNodeId = previewNodeId
         const image = this.canvases.saveCompositeImage(location, compositeNodeId, extension, data)
         const visible = sources as typeof current.nodes
         const cleanExisting = existing ? Object.fromEntries(Object.entries(existing).filter(([key]) => key !== 'compositeError')) as unknown as ImageCanvasNode : undefined
@@ -662,6 +820,7 @@ export class DesignCanvasService {
           ...cleanExisting,
           title: '合成海报',
           source: image.source,
+          preview: saved.relativePath,
           width: composite.width,
           height: composite.height,
           compositeKey,
@@ -675,10 +834,11 @@ export class DesignCanvasService {
           height: composite.height,
           zIndex: Math.max(-1, ...current.nodes.map(candidate => candidate.zIndex)) + 1,
           source: image.source,
+          preview: saved.relativePath,
           compositeKey,
         }
         operations.push(existing
-          ? { type: 'node.update', nodeId: existing.id, patch: { type: 'image', title: '合成海报', source: image.source, width: composite.width, height: composite.height, compositeKey, compositeError: null } }
+          ? { type: 'node.update', nodeId: existing.id, patch: { type: 'image', title: '合成海报', source: image.source, preview: saved.relativePath, width: composite.width, height: composite.height, compositeKey, compositeError: null } }
           : { type: 'node.create', node: compositeNode })
         outputPath = image.outputAbsolutePath
       }
@@ -761,7 +921,7 @@ export class DesignCanvasService {
     })
   }
 
-  async createHtml(sessionId: string, input: { title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number; styleSource?: 'inherited'; content?: string; empty?: boolean; draft?: boolean; freeform?: boolean; userInitiated?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
+  async createHtml(sessionId: string, input: { groupId?: string; title?: string; x?: number; y?: number; width?: number; height?: number; passThrough?: boolean; slideIndex?: number; styleSource?: 'inherited'; content?: string; empty?: boolean; draft?: boolean; freeform?: boolean; userInitiated?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: HtmlCanvasNode; artifactPath: string }> {
     const location = await this.location(sessionId)
     const design = designState(await this.sessions.context(sessionId))
     return this.wrap(() => {
@@ -771,11 +931,11 @@ export class DesignCanvasService {
       if (!input.userInitiated && (designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef && !inheritedDeckStyle
         && !current.nodes.some(node => node.type === 'html' && !node.empty)) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
       const requestedSlideIndex = input.slideIndex
-      if (designType !== 'slide_deck' && requestedSlideIndex !== undefined) throw new Error('invalid_canvas_slide_index')
       if (requestedSlideIndex !== undefined && (!Number.isSafeInteger(requestedSlideIndex) || requestedSlideIndex < 1)) throw new Error('invalid_canvas_slide_index')
       const usedSlideIndexes = new Set(current.nodes.flatMap(node => node.type === 'html' && node.slideIndex !== undefined ? [node.slideIndex] : []))
       let nextSlideIndex = 1
       while (usedSlideIndexes.has(nextSlideIndex)) nextSlideIndex += 1
+      // 通用创建工具可能误带合法页码；非 PPT 节点忽略它，不阻塞 HTML 创建。
       const slideIndex = designType === 'slide_deck' ? requestedSlideIndex ?? nextSlideIndex : undefined
       if (slideIndex !== undefined && usedSlideIndexes.has(slideIndex)) throw new Error('duplicate_canvas_slide_index')
       const nodeId = randomUUID()
@@ -796,6 +956,7 @@ export class DesignCanvasService {
       const node: HtmlCanvasNode = {
         id: nodeId,
         type: 'html',
+        ...groupMembership(input.groupId),
         title: input.title?.trim() || 'HTML',
         // Multipage artifacts must remain individually visible on the infinite canvas.
         // Ignore model-supplied coordinates so repeated x/y values cannot stack pages.
@@ -813,7 +974,7 @@ export class DesignCanvasService {
       }
       const artifactPath = this.canvases.createHtmlArtifact(location, nodeId)
       if (input.content !== undefined) {
-        if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 2 * 1024 * 1024) throw new CanvasError('invalid_canvas_html_content')
+        if (!input.content.trim()) throw new CanvasError('invalid_canvas_html_content')
         this.canvases.updateHtmlArtifact(location, nodeId, input.content)
       }
       const operation = parseCanvasOperation({ type: 'node.create', node })
@@ -833,7 +994,7 @@ export class DesignCanvasService {
     })
   }
 
-  async createImage(sessionId: string, input: { sourcePath: string; replaceNodeId?: string; placeBeside?: boolean; replaceOccupied?: boolean; title?: string; x?: number; y?: number; width?: number; height?: number; empty?: boolean }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: ImageCanvasNode }> {
+  async createImage(sessionId: string, input: { groupId?: string; sourcePath: string; replaceNodeId?: string; placeBeside?: boolean; replaceOccupied?: boolean; title?: string; x?: number; y?: number; width?: number; height?: number; empty?: boolean; beforeApply?: (operation: CanvasOperation, target?: ImageCanvasNode) => void }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: ImageCanvasNode }> {
     const location = await this.location(sessionId)
     const prepared = this.wrap(() => {
       const document = this.canvases.get(location)
@@ -841,13 +1002,13 @@ export class DesignCanvasService {
       if (input.replaceNodeId && (!replaced || replaced.type !== 'image' || replaced.locked || replaced.layerGroupId)) throw new CanvasError('invalid_canvas_layer_target')
       return { document, replaced: replaced as ImageCanvasNode | undefined, imported: this.canvases.importImage(location, input.sourcePath) }
     })
-    let defaultWidth = 800, defaultHeight = 600
+    let defaultWidth = 1800, defaultHeight = 1350
     if (!prepared.replaced && (input.width === undefined || input.height === undefined)) {
       try {
         const metadata = await sharp(prepared.imported.absolutePath, { limitInputPixels: 20_000_000 }).metadata()
         if (metadata.width && metadata.height) {
           if (input.width === undefined && input.height === undefined) {
-            const scale = Math.min(1, 800 / metadata.width, 600 / metadata.height)
+            const scale = Math.min(1, 1800 / metadata.width, 1350 / metadata.height)
             defaultWidth = Math.round(metadata.width * scale)
             defaultHeight = Math.round(metadata.height * scale)
           } else if (input.width !== undefined) {
@@ -864,6 +1025,7 @@ export class DesignCanvasService {
       const node: ImageCanvasNode = {
         id: fillsContainer ? replaced!.id : randomUUID(),
         type: 'image',
+        ...groupMembership(replaced?.groupId ?? input.groupId),
         title: input.title?.trim() || '图片',
         x: replaced ? replaced.x + (!fillsContainer && input.placeBeside ? replaced.width + 32 : 0) : input.x ?? 0,
         y: replaced?.y ?? input.y ?? 0,
@@ -877,11 +1039,12 @@ export class DesignCanvasService {
       const operation: CanvasOperation = fillsContainer
         ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: replaced!.id }, { type: 'node.create', node }] }
         : parseCanvasOperation({ type: 'node.create', node })
+      input.beforeApply?.(operation, replaced)
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
   }
 
-  async createVideo(sessionId: string, input: { sourcePath: string; replaceNodeId?: string; title?: string; x?: number; y?: number; width?: number; height?: number; durationMs: number; parameters?: VideoGenerationParameters }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: VideoCanvasNode }> {
+  async createVideo(sessionId: string, input: { groupId?: string; sourcePath: string; replaceNodeId?: string; title?: string; prompt?: string; generatedTitle?: () => string | undefined; x?: number; y?: number; width?: number; height?: number; durationMs: number; parameters?: VideoGenerationParameters; beforeApply?: (operation: CanvasOperation, target?: VideoCanvasNode) => void }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: VideoCanvasNode }> {
     const location = await this.location(sessionId)
     if (!Number.isFinite(input.durationMs) || input.durationMs <= 0 || [input.x, input.y, input.width, input.height].some(value => value !== undefined && !Number.isFinite(value)) || [input.width, input.height].some(value => value !== undefined && value <= 0)) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_metadata' })
     return this.wrap(() => {
@@ -897,20 +1060,33 @@ export class DesignCanvasService {
         ...(target.trimStartMs === undefined ? {} : { trimStartMs: target.trimStartMs }),
         ...(target.trimEndMs === undefined ? {} : { trimEndMs: target.trimEndMs }),
         ...(target.parameters === undefined ? {} : { parameters: target.parameters }),
+        ...(target.colorGrading ? { colorGrading: target.colorGrading } : {}),
+        ...(target.subtitles ? { subtitles: target.subtitles } : {}),
       })
       const parameters = { ...target?.parameters, ...input.parameters, durationSeconds: input.durationMs / 1000 }
+      // 选中的比例就是容器比例。自适应或未选比例时保留当前容器，不按成片像素改形。
+      const base = { x: target?.x ?? input.x ?? 0, y: target?.y ?? input.y ?? 0, width: target?.width ?? input.width ?? 640, height: target?.height ?? input.height ?? 360 }
+      const selected = concreteAspectParts(parameters.aspectRatio)
+      const frame = selected ? fittedVideoFrame(base, selected.width, selected.height) : base
+      const explicitTitle = input.title?.trim()
+      // 用写回时的名称来源判断，避免覆盖生成等待期间的手动改名；旧文档的自定义名称也保留。
+      const canAutoTitle = canAutoTitleVideo(target)
+      const promptTitle = !explicitTitle && canAutoTitle ? boundedVideoTitle(input.generatedTitle?.() ?? '') || (input.prompt ? videoPromptTitle(input.prompt) : '') : ''
+      const titleSource = explicitTitle ? 'user' : promptTitle ? 'prompt' : target?.titleSource
       const node: VideoCanvasNode = {
-        id: target?.id ?? randomUUID(), type: 'video', source: imported.source,
-        title: input.title?.trim() || target?.title || '视频',
-        x: target?.x ?? input.x ?? 0, y: target?.y ?? input.y ?? 0,
-        width: target?.width ?? input.width ?? 640, height: target?.height ?? input.height ?? 360,
+        id: target?.id ?? randomUUID(), type: 'video', ...groupMembership(target?.groupId ?? input.groupId), source: imported.source,
+        title: explicitTitle || promptTitle || target?.title || '视频',
+        ...(titleSource ? { titleSource } : {}),
+        x: frame.x, y: frame.y, width: frame.width, height: frame.height,
         zIndex: target?.zIndex ?? document.nodes.length,
         durationMs: input.durationMs, trimStartMs: 0, trimEndMs: input.durationMs,
         parameters, versions: versions.slice(-50), ...(target?.watermark ? { watermark: target.watermark } : {}),
+        ...(target?.colorGrading ? { colorGrading: target.colorGrading } : {}),
       }
       const operation: CanvasOperation = target
         ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: target.id }, { type: 'node.create', node }] }
         : parseCanvasOperation({ type: 'node.create', node })
+      input.beforeApply?.(operation, target)
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
   }
@@ -941,7 +1117,7 @@ export class DesignCanvasService {
         id: index === 0 && fillsContainer ? replaced!.id : randomUUID(), type: 'image', title: layer.title.trim() || '图层',
         x: baseX + crop.x * width, y: baseY + crop.y * height,
         width: crop.width * width, height: crop.height * height, zIndex: baseZIndex + index,
-        source, crop, layerGroupId: groupId, ...(layer.kind ? { layerKind: layer.kind } : {}),
+        source, crop, ...groupMembership(replaced?.groupId), layerGroupId: groupId, ...(layer.kind ? { layerKind: layer.kind } : {}),
       }))
       const operation: CanvasOperation = { type: 'node.batch', operations: [...(fillsContainer ? [{ type: 'node.delete' as const, nodeId: replaced!.id }] : []), ...nodes.map(node => ({ type: 'node.create' as const, node }))] }
       return { operation, nodes, groupId, document: this.canvases.apply(location, operation) }
@@ -973,15 +1149,15 @@ export class DesignCanvasService {
     })
   }
 
-  async updateHtml(sessionId: string, nodeId: string, content: string): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation }> {
+  async updateHtml(sessionId: string, nodeId: string, content: string, expectedContent?: string): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation }> {
     const location = await this.location(sessionId)
-    if (typeof content !== 'string' || !content.trim() || Buffer.byteLength(content, 'utf8') > 2 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_html_content' })
+    if (typeof content !== 'string' || !content.trim()) throw RequestError.invalidParams({ reason: 'invalid_canvas_html_content' })
     return this.wrap(() => {
       const node = this.canvases.get(location).nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
       if (node.type !== 'html') throw new CanvasError('canvas_node_type_mismatch')
       if (node.locked) throw new CanvasError('canvas_node_locked')
-      this.canvases.updateHtmlArtifact(location, nodeId, content)
+      this.canvases.updateHtmlArtifact(location, nodeId, content, expectedContent)
       const operation = parseCanvasOperation({ type: 'node.update', nodeId, patch: { type: 'html', entry: node.entry, preview: null } })
       return { operation, document: this.canvases.apply(location, operation) }
     })

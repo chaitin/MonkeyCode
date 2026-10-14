@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 go.mod、rust-toolchain.toml 与 go version 的输出格式。
- * [OUTPUT]: 验证工具链固定值的读取、两个 Go 模块版本一致、GOTOOLCHAIN 注入与二进制版本核对。
+ * [OUTPUT]: 验证工具链固定值的读取、各 Go 模块版本一致、GOTOOLCHAIN 注入与二进制版本核对。
  * [POS]: 工具链固定回归；版本漂移或漏改其中一处在这里失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,10 +12,10 @@ import { GO_MODULES, RUST_TOOLCHAIN_FILE, goBinaryVersion, goEnvironment, goTool
 
 const project = fileURLToPath(new URL('..', import.meta.url))
 
-test('both Go modules pin the same toolchain and the Rust crate pins an exact channel', () => {
+test('every Go module pins the same toolchain and the Rust crate pins an exact channel', () => {
   const versions = GO_MODULES.map(module => parseGoToolchain(readFileSync(new URL('../' + module, import.meta.url), 'utf8')))
   assert.match(versions[0], /^go\d+\.\d+\.\d+$/)
-  assert.deepEqual(new Set(versions).size, 1, `两个 go.mod 的 toolchain 行必须一致：${versions.join(' / ')}`)
+  assert.deepEqual(new Set(versions).size, 1, `各 go.mod 的 toolchain 行必须一致：${versions.join(' / ')}`)
   assert.equal(pinnedGoToolchain(project), versions[0])
   assert.equal(goEnvironment(project, { PATH: '/bin' }).GOTOOLCHAIN, versions[0])
   assert.equal(goEnvironment(project, { PATH: '/bin' }).PATH, '/bin')

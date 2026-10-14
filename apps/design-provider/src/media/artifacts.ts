@@ -58,7 +58,7 @@ function sniffMime(data: Buffer): string | null {
   return null
 }
 
-function safeDirectory(parent: string, name: string): string {
+export function safeDirectory(parent: string, name: string): string {
   const path = join(parent, name)
   if (!existsSync(path)) mkdirSync(path, { mode: 0o700 })
   const stat = lstatSync(path)
@@ -80,7 +80,7 @@ function extensionFor(mimeType: string): 'png' | 'jpg' | 'webp' | 'gif' | 'svg' 
   throw new Error('unsupported_generated_media_type')
 }
 
-function atomicWrite(path: string, data: Buffer): void {
+export function atomicWrite(path: string, data: Buffer): void {
   const tmp = `${path}.${randomUUID()}.tmp`
   const fd = openSync(tmp, 'wx', 0o600)
   try { writeFileSync(fd, data); fsyncSync(fd) } finally { closeSync(fd) }

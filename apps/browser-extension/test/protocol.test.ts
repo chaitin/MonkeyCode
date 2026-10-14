@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 node:test、assert 与 protocol/browser 的参数、分块和能力协商函数。
- * [OUTPUT]: 验证工具参数边界、URL、消息分块和协议兼容行为。
+ * [OUTPUT]: 验证工具参数边界、URL、消息分块和协议兼容；Agent 无浏览器面板参数或控制工具。
  * [POS]: 扩展使用的共享协议回归测试；不连接浏览器或桌面宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BROWSER_AGENT_TOOL_NAMES, BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
+import { BROWSER_AGENT_TOOL_NAMES, BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BROWSER_TOOLS, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
 
 test('tool input cannot introduce an identity or executable expression', () => {
   for (const field of ['sessionId', 'accountId', '_meta', 'script', '__proto__']) {
@@ -16,11 +16,20 @@ test('tool input cannot introduce an identity or executable expression', () => {
   assert.throws(() => parseBrowserTool('browser_press_key', { tabId: 't', snapshotId: 's', key: 'Meta+Q' }))
   assert.throws(() => parseBrowserTool('browser_wait', { tabId: 't', condition: 'text', value: 'ok', timeoutMs: Infinity }))
   assert.throws(() => parseBrowserTool('browser_builtin_open', { url: 'file:///etc/passwd' }), /invalid_browser_url/)
-  assert.deepEqual(parseBrowserTool('browser_research', { queries: ['a', 'b', 'c'], visible: false }).args, { queries: ['a', 'b', 'c'], visible: false })
+  assert.deepEqual(parseBrowserTool('browser_research', { queries: ['a', 'b', 'c'] }).args, { queries: ['a', 'b', 'c'] })
   assert.deepEqual(parseBrowserTool('browser_builtin_open', { url: 'https://example.com/source' }).args, { url: 'https://example.com/source' })
-  assert.deepEqual(parseBrowserTool('browser_builtin_open', { url: 'https://example.com/source', visible: false }).args, { url: 'https://example.com/source', visible: false })
-  assert.deepEqual(parseBrowserTool('browser_builtin_set_visibility', { visible: false }).args, { visible: false })
-  assert.throws(() => parseBrowserTool('browser_builtin_set_visibility', { visible: 'false' }), /invalid_browser_arguments/)
+  for (const visible of [true, false]) {
+    assert.throws(() => parseBrowserTool('browser_research', { queries: ['a', 'b', 'c'], visible }), /invalid_browser_arguments/)
+    assert.throws(() => parseBrowserTool('browser_builtin_open', { url: 'https://example.com/source', visible }), /invalid_browser_arguments/)
+  }
+  for (const name of ['browser_builtin_set_visibility', 'browser_builtin_get_visibility']) {
+    assert.throws(() => parseBrowserTool(name, {}), /unsupported_capability/)
+    assert.equal(BROWSER_AGENT_TOOL_NAMES.some(tool => tool === name), false)
+    assert.equal(BROWSER_TOOLS.some(tool => tool.name === name), false)
+  }
+  for (const name of ['browser_research', 'browser_builtin_open']) {
+    assert.equal(Object.hasOwn(BROWSER_TOOLS.find(tool => tool.name === name)!.inputSchema.properties, 'visible'), false)
+  }
 })
 
 test('origin matching retains scheme and port and rejects credentials and non-web schemes', () => {
@@ -63,7 +72,5 @@ test('mixed component versions negotiate only the shared protocol and explicitly
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_focus_tab'), true, 'the desktop UI keeps its explicit view-page control')
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_research'), false)
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_open'), false)
-  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_get_visibility'), false)
-  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_set_visibility'), false)
   for (const value of [null, 'browser_click', [null], ['browser.evaluate'], new Array(129).fill('browser_tabs')]) assert.throws(() => browserCapabilities(value), /invalid_browser_capabilities/)
 })

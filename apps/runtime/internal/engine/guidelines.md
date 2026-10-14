@@ -4,8 +4,9 @@
 
 成员清单：
 
-- `ohmyagent.go`：客户端引擎适配器；显式会话 ID 先预分配目录；新建与恢复共享 120 秒初始化预算，调用方 context 可更早取消；转发生命周期事件。
-- `rpc.go`：ohmyagent --stdio 的 NDJSON JSON-RPC 2.0 客户端：一行一个 JSON，请求带 id，通知没有 id。
+- `ohmyagent.go`：客户端引擎适配器；显式会话 ID 先预分配目录（30 秒预算，是 150 秒新建预算的第一步），迟到的预分配回复触发 `session/delete` 回收；新建与恢复共享 120 秒初始化预算，调用方 context 可更早取消；转发生命周期事件，支持独立触发异步会话标题生成，以及通过 contentTitle 能力协商有界等待独立的容器标题结果；宿主停止后台命令及子代理时传 `suppress_continuation:true`，保留界面终态更新但不让停止通知唤醒模型。
+- `ohmyagent_test.go`：假管道驱动的适配器回归；预分配预算宽于 quickTimeout，超时后迟到的预分配被删除，且界面拿到的是原因码、引擎原文进运行日志；验证后台命令及子代理的手动停止请求都抑制模型续跑。
+- `rpc.go`：ohmyagent --stdio 的 NDJSON JSON-RPC 2.0 客户端：一行一个 JSON，请求带 id，通知没有 id；超时报 `TimeoutError`，它自报原因码（engine_no_response）并把引擎原文写进运行日志。
 - `rpc_test.go`：显式同步首次管道写入，验证阻塞写入的取消、写锁等待的超时及回复与取消的唯一交付。
 - `settings.go`：MaterializeSettings 写 <engineDir>/settings.json（只有权限模式和额外目录）。模型不写进来：每个会话内联传 model_config。
 - `types.go`：引擎适配层的共享数据边界；模型配置、资源、轮次与事件类型。

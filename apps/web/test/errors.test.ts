@@ -29,11 +29,40 @@ test('unsupported thinking and running-session errors explain the available acti
   assert.equal(errors.friendlyError(new Error('Internal error'), t), '操作失败，未收到具体原因，请重试。')
 })
 
+test('a steer rejected after the turn ended says the message becomes the next turn', () => {
+  // 引擎收尾后拒收这条输入：运行时已经把它排到队首、当新一轮发，界面不能只把引擎原文丢给用户
+  assert.equal(errors.friendlyError(new Error('Session is not running'), t), '本轮已经结束，这条消息会作为新一轮接着发出。')
+  assert.equal(errors.friendlyError(new Error('Session is no longer accepting steer messages'), t), '本轮已经结束，这条消息会作为新一轮接着发出。')
+})
+
 test('a working folder that vanished is explained in prose instead of showing the raw reason code', () => {
   const invalidParams = (reason: string) => ({ message: 'Invalid params', data: { reason } })
   assert.equal(errors.friendlyError(invalidParams('project_folder_missing'), t), '项目文件夹不见了，可能被改名、移走或删掉了。在侧栏的项目菜单里重新指定文件夹，或把它放回原位。')
   assert.equal(errors.friendlyError(invalidParams('workspace_missing'), t), '这个任务的工作目录不见了，可能被改名、移走或删掉了。')
   assert.equal(errors.friendlyError(invalidParams('invalid_cwd'), t), '这个文件夹不可用，请选择一个已存在的文件夹。')
+})
+
+test('canvas write conflicts and group limits are explained instead of showing the raw reason code', () => {
+  const invalidParams = (reason: string) => ({ message: 'Invalid params', data: { reason } })
+  assert.equal(errors.friendlyError(invalidParams('canvas_html_content_conflict'), t), '这个网页容器刚在别处被修改过，为避免覆盖新内容，本次保存已取消。请重新打开容器再编辑。')
+  assert.equal(errors.friendlyError(invalidParams('invalid_canvas_html_expected_content'), t), '保存网页容器时缺少原始内容基线，请重新打开容器再编辑。')
+  assert.equal(errors.friendlyError(invalidParams('canvas_group_full'), t), '这个收纳分组里的容器已达上限，请先移出一些容器再加入。')
+  assert.equal(errors.friendlyError(invalidParams('canvas_node_busy'), t), '这个容器正在处理中或已被锁定，完成后才能继续。')
+  assert.equal(errors.friendlyError(new Error('canvas_node_locked'), t), '这个容器已锁定，请先解锁再操作。')
+  assert.equal(errors.friendlyError(new Error('invalid_canvas_group_selection'), t), '当前选中的容器不能执行这个分组操作。')
+})
+
+test('a bundled decryptor that will not unlock the Chrome key is explained without the helper wording', () => {
+  // 主进程把失败统一写成 "chrome_import_unavailable: <英文细节>"；中间的细节既不能进界面，也不能让整条消息失去错误码
+  const wrapped = new Error("Error invoking remote method 'browser:import-cookies': Error: chrome_import_unavailable: helper exited with code 1: CryptUnprotectData failed: 数据无效")
+  assert.equal(errors.errorMessage(wrapped), 'chrome_import_unavailable: helper exited with code 1: CryptUnprotectData failed: 数据无效')
+  assert.equal(errors.friendlyError(wrapped, t), '本机解密程序不可用或无法解开 Chrome 的密钥。')
+})
+
+test('an engine that did not answer is explained without the engine wording', () => {
+  const envelope = { message: 'Internal error', data: { reason: 'engine_no_response' } }
+  assert.equal(errors.errorMessage(envelope), 'engine_no_response')
+  assert.equal(errors.friendlyError(envelope, t), '运行时长时间没有响应，请重试。')
 })
 
 test('skill preparation errors explain recovery without exposing internal IDs', () => {

@@ -210,7 +210,7 @@ pub(crate) fn default_cache_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fonts_cache")
 }
 
-/// 保底字体来源：内置缓存目录与固定系统字体文件，保持既有默认度量稳定。
+/// 保底字体来源：内置缓存目录与各平台固定系统字体文件，保持既有默认度量稳定。
 /// 不存在的路径由 [`registry`] 在扫描时静默跳过。
 pub(crate) fn default_roots() -> Vec<PathBuf> {
     let cache = default_cache_dir();
@@ -224,6 +224,20 @@ pub(crate) fn default_roots() -> Vec<PathBuf> {
         ]
         .map(PathBuf::from),
     );
+    #[cfg(target_os = "macos")]
+    roots.extend(
+        [
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+            "/System/Library/Fonts/PingFang.ttc",
+        ]
+        .map(PathBuf::from),
+    );
+    #[cfg(target_os = "windows")]
+    if let Some(windir) = std::env::var_os("WINDIR") {
+        let fonts = PathBuf::from(windir).join("Fonts");
+        roots.extend(["arial.ttf", "times.ttf", "simsun.ttc"].map(|name| fonts.join(name)));
+    }
     roots
 }
 
@@ -673,6 +687,23 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn default_roots_include_native_fallback_fonts() {
+        let roots = default_roots();
+        assert_eq!(roots[0], default_cache_dir().join("simfang.ttf"));
+        assert!(roots.contains(&PathBuf::from(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        )));
+        #[cfg(target_os = "macos")]
+        assert!(roots.contains(&PathBuf::from(
+            "/System/Library/Fonts/Supplemental/Arial.ttf"
+        )));
+        #[cfg(target_os = "windows")]
+        if let Some(windir) = std::env::var_os("WINDIR") {
+            assert!(roots.contains(&PathBuf::from(windir).join("Fonts/arial.ttf")));
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "expert",
   "id": "monkeyai-design",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "entry": "expert.json",
   "requires": {
     "host_tools": [
@@ -10,6 +10,7 @@
       "canvas_get_selection",
       "design_await_style_choice",
       "canvas_create_html",
+      "canvas_create_text",
       "canvas_add_artifact_asset",
       "canvas_commit_html",
       "canvas_prepare_pptx",

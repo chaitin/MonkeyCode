@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 MCP 探测器、自举子进程与本地 HTTP 服务。
- * [OUTPUT]: 验证握手、超时、错误脱敏与进程回收。
+ * [OUTPUT]: 验证握手、超时、错误脱敏与进程回收；登录 shell 超时夹具预留子进程启动余量。
  * [POS]: MCP 探测集成测试；命令查找位于 probe_path_test.go。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1033,10 +1033,11 @@ func TestLoginShellCaptureGivesUpAtTheLimit(t *testing.T) {
 	pidFile := filepath.Join(dir, "sleep.pid")
 	shell := writeScript(t, dir, "login-shell", "#!/bin/sh\nsleep 30 &\necho $! > '"+pidFile+"'\nwait\n")
 	started := time.Now()
-	if got := captureLoginShellPath(shell, 300*time.Millisecond); got != "" {
+	// 并发编译和测试时，300ms 可能连 shell 都没启动，尚未写 PID 就被超时回收。
+	if got := captureLoginShellPath(shell, 2*time.Second); got != "" {
 		t.Fatalf("PATH = %q", got)
 	}
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
 		t.Fatalf("capture took %v", elapsed)
 	}
 	data, err := os.ReadFile(pidFile)

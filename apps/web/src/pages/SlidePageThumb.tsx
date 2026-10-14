@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { HtmlCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { WORKSPACE_IMAGE_CSP_SOURCES } from '@monkeyai/protocol/html-artifact'
 import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import { loadImagePreview } from '@/entities/image-preview/preview'
 import { connect } from '@/services/acp'
@@ -31,7 +32,8 @@ export function SlidePageThumb({ sessionId, designPath, node, revision }: {
       const read = (assetPath: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId, path: assetPath })
       const result = await read(path)
       if (result.kind !== 'html' || typeof result.content !== 'string') return
-      return thumbDocument(await hydrateHtmlAssets(path, result.content, read))
+      const link = (assetPath: string) => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: assetPath }).then(result => result.url)
+      return thumbDocument(await hydrateHtmlAssets(path, result.content, read, link))
     }).then(content => { if (active && content) setHtml(content) }).catch(() => {})
     return () => { active = false }
   }, [sessionId, designPath, node.entry, previewPath, revision])
@@ -48,7 +50,7 @@ function HtmlThumb({ html, width, height }: { html: string; width: number; heigh
 }
 
 function thumbDocument(content: string): string {
-  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline'; font-src 'self' data:;">`
+  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: https: ${WORKSPACE_IMAGE_CSP_SOURCES}; style-src 'unsafe-inline'; font-src 'self' data:;">`
   return /<head[\s>]/i.test(content) ? content.replace(/<head([^>]*)>/i, `<head$1>${policy}`) : policy + content
 }
 

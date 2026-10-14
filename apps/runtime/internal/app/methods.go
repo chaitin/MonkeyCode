@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 提供ACP 初始化、配置和宿主请求路由。
+ * [OUTPUT]: 提供ACP 初始化、配置和宿主请求路由，包括容器输入的独立标题生成。
  * [POS]: 对客户端暴露经过校验的运行时能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -218,6 +218,24 @@ func (a *App) registerSessionWrites() {
 			}
 		}
 		return map[string]any{"deleted": deleted, "failed": failed}, nil
+	})
+	a.withParams("_monkeyai/session/generate-title", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		id, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		prompt, err := p.requireString("prompt")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(prompt) == "" {
+			return nil, jsonrpc.InvalidParams("missing_prompt")
+		}
+		if p["contentOnly"] == true {
+			title, err := a.sessions.GenerateContentTitle(ctx, id, prompt)
+			return map[string]any{"title": title}, err
+		}
+		return map[string]any{}, a.sessions.GenerateTitle(ctx, id, prompt)
 	})
 	// 手动命名优先于引擎后续自动生成的标题；传空标题则恢复最近一次自动标题
 	a.withParams("_monkeyai/session/rename", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -539,7 +557,7 @@ func parseQueueRequest(p params) (session.QueueRequest, error) {
 			for i := range nodes {
 				node := &nodes[i]
 				node.Title = strings.TrimSpace(node.Title)
-				if node.ID == "" || len(node.ID) > 256 || node.Title == "" || text.CodePointLength(node.Title) > 256 || (node.NodeType != "image" && node.NodeType != "html" && node.NodeType != "video") || seen[node.ID] {
+				if node.ID == "" || len(node.ID) > 256 || node.Title == "" || text.CodePointLength(node.Title) > 256 || (node.NodeType != "image" && node.NodeType != "html" && node.NodeType != "video" && node.NodeType != "audio" && node.NodeType != "text" && node.NodeType != "media-project") || seen[node.ID] {
 					return request, jsonrpc.InvalidParams("invalid_canvas_nodes")
 				}
 				seen[node.ID] = true

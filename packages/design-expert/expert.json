@@ -13,10 +13,22 @@
   "rules": [
     {"name": "canvas-contract", "path": "rules/canvas-contract.md"},
     {"name": "artifact-contract", "path": "rules/artifact-contract.md"},
-    {"name": "design-quality-gates", "path": "rules/design-quality-gates.md"}
+    {"name": "design-quality-gates", "path": "rules/design-quality-gates.md"},
+    {"name": "text-whiteboard-contract", "path": "rules/text-whiteboard-contract.md"}
   ],
   "skills": [
     {"path": "skills/canvas-workflow"},
+    {"path": "skills/short-drama"},
+    {"path": "skills/short-drama-develop"},
+    {"path": "skills/short-drama-novel-analyze"},
+    {"path": "skills/short-drama-write"},
+    {"path": "skills/short-drama-assets"},
+    {"path": "skills/short-drama-storyboard"},
+    {"path": "skills/short-drama-image-prompts"},
+    {"path": "skills/short-drama-video-prompts"},
+    {"path": "skills/short-drama-review"},
+    {"path": "skills/short-drama-produce"},
+    {"path": "skills/short-drama-edit"},
     {"path": "skills/ppt-designer"},
     {"path": "skills/reference-image-style"},
     {"path": "skills/design-discovery"},

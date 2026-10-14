@@ -2,28 +2,97 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blankContainerPlacement, estimatedNodeLabelWidth, nodeLabelStackLevels } from '../src/features/design-canvas/container-placement.ts'
 
-test('blank containers shrink to the visible canvas without being enlarged', () => {
+test('blank containers stay inside the visible canvas', () => {
   assert.deepEqual(blankContainerPlacement({
     kind: 'html', origin: { x: 700, y: 500 }, viewport: { width: 1000, height: 700 }, offset: { x: 0, y: 0 }, scale: 1,
-  }), { x: 256, y: 226, width: 720, height: 450 })
+  }), { x: 188, y: 164, width: 672, height: 420 })
 
   assert.deepEqual(blankContainerPlacement({
     kind: 'video', origin: { x: 100, y: 100 }, viewport: { width: 1600, height: 1000 }, offset: { x: 0, y: 0 }, scale: 0.5,
-  }), { x: 100, y: 100, width: 640, height: 360 })
+  }), { x: 128, y: 316, width: 880, height: 880 })
 
   assert.deepEqual(blankContainerPlacement({
     kind: 'image', origin: { x: 100, y: 100 }, viewport: { width: 1600, height: 1000 }, offset: { x: 0, y: 0 }, scale: 0.5,
-  }), { x: 100, y: 100, width: 480, height: 480 })
+  }), { x: 128, y: 120, width: 880, height: 880 })
 })
 
 test('blank container placement respects pan, zoom, and viewport edges', () => {
   assert.deepEqual(blankContainerPlacement({
     kind: 'image', origin: { x: -1000, y: 1000 }, viewport: { width: 800, height: 600 }, offset: { x: 200, y: -100 }, scale: 2,
-  }), { x: -88, y: 203, width: 135, height: 135 })
+  }), { x: -11, y: 86, width: 106, height: 106 })
 
   assert.deepEqual(blankContainerPlacement({
     kind: 'video', origin: { x: -1000, y: 1000 }, viewport: { width: 800, height: 600 }, offset: { x: 200, y: -100 }, scale: 2,
-  }), { x: -88, y: 215, width: 220, height: 123 })
+  }), { x: -11, y: 86, width: 106, height: 106 })
+})
+
+test('a new video container keeps the screenshot proportion instead of a fixed pixel size', () => {
+  for (const scale of [0.5, 1, 2]) {
+    const viewport = { width: 930, height: 940 }
+    const node = blankContainerPlacement({ kind: 'video', origin: { x: 200, y: 200 }, viewport, offset: { x: 0, y: 0 }, scale })
+    const screen = node.width * scale
+    assert.equal(node.width, node.height)
+    assert.ok(Math.abs(screen / Math.min(viewport.width, viewport.height) - 0.44) < 0.02)
+  }
+})
+
+test('new image containers stay large at low zoom and leave room for their editor', () => {
+  const viewport = { width: 1000, height: 850 }
+  for (const scale of [0.1, 0.29, 0.5, 1, 2]) {
+    const offset = { x: 120, y: -80 }
+    const node = blankContainerPlacement({ kind: 'image', origin: { x: 0, y: 0 }, viewport, offset, scale })
+    const screen = node.width * scale
+    assert.equal(node.width, node.height)
+    const expected = Math.min(374, 4096 * scale)
+    assert.ok(screen > expected - scale - 1e-8 && screen <= expected, '除位图尺寸上限外，屏幕尺寸不随画布缩放变小')
+    assert.ok(offset.y + node.y * scale >= 60)
+    assert.ok(offset.y + (node.y + node.height) * scale + 12 + 280 <= viewport.height - 24)
+  }
+})
+
+test('blank image, video and text containers have the same default size across viewports and zoom levels', () => {
+  for (const viewport of [{ width: 1600, height: 1000 }, { width: 930, height: 940 }, { width: 800, height: 600 }]) {
+    for (const scale of [0.01, 0.02, 0.05, 0.1, 0.29, 0.5, 1, 2]) {
+      const input = { origin: { x: 100, y: 100 }, viewport, offset: { x: 120, y: -80 }, scale }
+      const image = blankContainerPlacement({ ...input, kind: 'image' })
+      const video = blankContainerPlacement({ ...input, kind: 'video' })
+      assert.deepEqual([image.width, image.height], [video.width, video.height])
+      assert.deepEqual(blankContainerPlacement({ ...input, kind: 'text' }), image)
+    }
+  }
+})
+
+test('video projects match blank webpage size and placement across viewports and zoom levels', () => {
+  for (const viewport of [{ width: 1600, height: 1000 }, { width: 930, height: 940 }, { width: 800, height: 600 }]) {
+    for (const scale of [0.01, 0.1, 0.29, 0.5, 1, 2]) {
+      for (const origin of [{ x: -1000, y: -1000 }, { x: 100, y: 100 }, { x: 1e6, y: 1e6 }]) {
+        const input = { origin, viewport, offset: { x: 120, y: -80 }, scale }
+        assert.deepEqual(blankContainerPlacement({ ...input, kind: 'video-project' }), blankContainerPlacement({ ...input, kind: 'html' }))
+      }
+    }
+  }
+})
+
+test('image and video creation at extreme zoom cap world dimensions without overflowing the editor layout', () => {
+  for (const kind of ['image', 'video'] as const) {
+    for (const viewport of [{ width: 1600, height: 1000 }, { width: 1000, height: 850 }]) {
+      for (const scale of [0.01, 0.02, 0.05]) {
+        const offset = { x: 120, y: -80 }
+        const input = { kind, origin: { x: 1e6, y: 1e6 }, viewport, offset, scale }
+        const node = blankContainerPlacement(input)
+        assert.equal(node.width, 4096, `${kind} at ${scale} must not grow to tens of thousands of pixels`)
+        assert.equal(node.height, 4096)
+        const screen = { left: offset.x + node.x * scale, top: offset.y + node.y * scale, width: node.width * scale, height: node.height * scale }
+        const groupWidth = Math.max(screen.width, Math.min(620, Math.max(520, screen.width), viewport.width - 48))
+        const centerX = screen.left + screen.width / 2
+        assert.ok(centerX - groupWidth / 2 >= 24 - 1e-8)
+        assert.ok(centerX + groupWidth / 2 <= viewport.width - 24 + 1e-8)
+        assert.ok(screen.top >= 60)
+        assert.ok(screen.top + screen.height + 12 + 280 <= viewport.height - 24 + 1e-8)
+        assert.deepEqual(blankContainerPlacement(input), node, 'recomputing placement must not compound the dimensions')
+      }
+    }
+  }
 })
 
 test('label width follows its visible content instead of the container width', () => {

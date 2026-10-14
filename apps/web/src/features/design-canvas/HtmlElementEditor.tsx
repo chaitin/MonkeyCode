@@ -281,17 +281,50 @@ function applyDraft(element: HTMLElement, draft: ElementDraft): void {
   if (draft.dirty.objectFit && draft.imageKind === 'background') style.backgroundSize = draft.objectFit === 'fill' ? '100% 100%' : draft.objectFit
 }
 
-export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, frameStyle, onDone }: { sessionId: string; nodeId: string; content: string; rawContent: string; frameStyle?: CSSProperties; onDone(): void }) {
+export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, frameStyle, forwardCanvasWheel = false, disabled = false, onDone }: { sessionId: string; nodeId: string; content: string; rawContent: string; frameStyle?: CSSProperties; forwardCanvasWheel?: boolean; disabled?: boolean; onDone(): void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const selectedElement = useRef<HTMLElement | undefined>(undefined)
   const [sourceContent, setSourceContent] = useState(rawContent)
+  const draftBase = useRef(rawContent)
+  const disabledRef = useRef(disabled)
+  disabledRef.current = disabled
   const [draft, setDraft] = useState<ElementDraft>()
   const [position, setPosition] = useState<PanelPosition>()
   const [saving, setSaving] = useState(false)
   const [processing, setProcessing] = useState<string>()
   const editableContent = useMemo(() => documentHtml(parseEditable(content)), [content])
   useEffect(() => setSourceContent(rawContent), [rawContent])
+  useEffect(() => {
+    const iframe = frame.current
+    if (!forwardCanvasWheel || !iframe) return
+    let installed: Document | null = null
+    const forward = (event: WheelEvent) => {
+      if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      const rect = iframe.getBoundingClientRect()
+      // iframe events do not bubble into the canvas; zoom anchors need outer viewport coordinates.
+      iframe.dispatchEvent(new window.WheelEvent('wheel', {
+        bubbles: true, cancelable: true,
+        clientX: rect.left + event.clientX * rect.width / Math.max(iframe.clientWidth, 1),
+        clientY: rect.top + event.clientY * rect.height / Math.max(iframe.clientHeight, 1),
+        deltaX: event.deltaX, deltaY: event.deltaY, deltaZ: event.deltaZ, deltaMode: event.deltaMode,
+        ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey,
+      }))
+    }
+    const attach = () => {
+      installed?.removeEventListener('wheel', forward)
+      installed = iframe.contentDocument
+      installed?.addEventListener('wheel', forward, { passive: false })
+    }
+    attach()
+    iframe.addEventListener('load', attach)
+    return () => {
+      installed?.removeEventListener('wheel', forward)
+      iframe.removeEventListener('load', attach)
+    }
+  }, [forwardCanvasWheel])
   useLayoutEffect(() => {
     const element = panel.current
     if (!element || !position) return
@@ -302,6 +335,8 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     const nextTop = Math.min(Math.max(position.top, PANEL_MARGIN), maxTop)
     if (nextLeft !== position.left || nextTop !== position.top) setPosition({ left: nextLeft, top: nextTop })
   }, [position, draft])
+
+  const conflict = Boolean(draft && draftBase.current !== sourceContent)
 
   const placeAtClick = (event: MouseEvent) => {
     const iframe = frame.current
@@ -320,6 +355,8 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
   }
 
   const select = (element: HTMLElement, event: MouseEvent) => {
+    if (disabledRef.current) return
+    draftBase.current = sourceContent
     const document = element.ownerDocument
     document.querySelectorAll('[data-monkeyai-selected]').forEach(current => current.removeAttribute('data-monkeyai-selected'))
     element.dataset.monkeyaiSelected = 'true'
@@ -344,6 +381,9 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     })
   }
 
+  const selectRef = useRef(select)
+  selectRef.current = select
+
   const install = () => {
     const document = frame.current?.contentDocument
     if (!document) return
@@ -360,20 +400,21 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     document.addEventListener('click', event => {
       event.preventDefault(); event.stopPropagation()
       const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(EDITABLE)
-      if (target) select(target, event as MouseEvent)
+      if (target) selectRef.current(target, event as MouseEvent)
     }, true)
     document.addEventListener('keydown', event => { if (event.key === 'Escape') onDone() })
   }
 
   const persist = async (document: Document): Promise<string> => {
     const next = serialize(document)
-    await designCall('canvas_update_html', { sessionId, nodeId, content: next })
+    await designCall('canvas_update_html', { sessionId, nodeId, content: next, expectedContent: sourceContent })
+    draftBase.current = next
     setSourceContent(next)
     return next
   }
 
   const apply = async () => {
-    if (!draft || saving) return
+    if (!draft || saving || disabled || conflict) return
     setSaving(true)
     try {
       const source = parseEditable(sourceContent)
@@ -389,7 +430,7 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
   }
 
   const remove = async () => {
-    if (!draft || saving) return
+    if (!draft || saving || disabled || conflict) return
     setSaving(true)
     try {
       const source = parseEditable(sourceContent)
@@ -403,7 +444,7 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
   }
 
   const processImage = async (action: 'remove_background' | 'upscale' | 'repair') => {
-    if (!draft?.assetPath || processing) return
+    if (!draft?.assetPath || processing || saving || disabled || conflict) return
     setProcessing(action)
     try {
       await designCall('canvas_html_image_media', { sessionId, nodeId, assetPath: draft.assetPath, action }, { timeout: DESIGN_MEDIA_TIMEOUT_MS })
@@ -422,15 +463,16 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     <iframe ref={frame} title="HTML 内容编辑" sandbox="allow-same-origin" srcDoc={editableContent} style={frameStyle} onLoad={install} />
     {draft && position && createPortal(<div ref={panel} className="html-element-editor" popover="manual" role="dialog" aria-label={`${elementLabel}属性`} style={{ left: position.left, top: position.top }} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
       <header><div><strong>{elementLabel}</strong><small>{draft.image ? '调整视觉属性' : '调整内容与排版'}</small></div><button type="button" aria-label="关闭属性编辑" onClick={cancelSelection}>×</button></header>
+      {conflict && <p role="alert">内容已在其它位置修改，请重新选择元素后再保存。</p>}
       <div className="html-element-editor-scroll">
         {!draft.image && <fieldset><legend>内容</legend><textarea value={draft.html} onChange={event => patch('html', event.target.value)} /></fieldset>}
         <fieldset><legend>基础</legend><div className="html-element-editor-grid">{numeric('X', 'x')}{numeric('Y', 'y')}{numeric('宽度', 'width')}{numeric('高度', 'height')}{numeric('不透明度', 'opacity', 0.1)}{numeric('圆角', 'borderRadius')}</div></fieldset>
-        {draft.image ? <fieldset><legend>图片</legend><label className="html-element-editor-row"><span>填充方式</span><select value={draft.objectFit} onChange={event => patch('objectFit', event.target.value)}><option value="cover">裁切铺满</option><option value="contain">完整显示</option><option value="fill">拉伸铺满</option></select></label><div className="html-element-editor-image-tools"><button type="button" disabled={!localAsset || Boolean(processing)} onClick={() => void processImage('remove_background')}>消除背景</button><button type="button" disabled={!localAsset || Boolean(processing)} onClick={() => void processImage('repair')}>修复</button><button type="button" disabled={!localAsset || Boolean(processing)} onClick={() => void processImage('upscale')}>高清</button></div>{!localAsset && <small>外部或内联图片不能使用图片工具</small>}</fieldset> : <fieldset><legend>文字</legend><label className="html-element-editor-row html-element-editor-font-row"><span>字体</span><FontPicker value={draft.fontFamily} onChange={value => patch('fontFamily', value)} /></label><div className="html-element-editor-grid">{numeric('字号', 'fontSize')}<label><span>字重</span><input value={draft.fontWeight} onChange={event => patch('fontWeight', event.target.value)} /></label><label><span>行高</span><input value={draft.lineHeight} onChange={event => patch('lineHeight', event.target.value)} /></label>{numeric('字距', 'letterSpacing')}</div><div className="html-element-editor-colors"><label><span>文字色</span><input type="color" value={draft.color} onChange={event => patch('color', event.target.value)} /></label><label><span>背景色</span><input type="color" value={draft.background} onChange={event => patch('background', event.target.value)} /></label></div></fieldset>}
+        {draft.image ? <fieldset><legend>图片</legend><label className="html-element-editor-row"><span>填充方式</span><select value={draft.objectFit} onChange={event => patch('objectFit', event.target.value)}><option value="cover">裁切铺满</option><option value="contain">完整显示</option><option value="fill">拉伸铺满</option></select></label><div className="html-element-editor-image-tools"><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('remove_background')}>消除背景</button><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('repair')}>修复</button><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('upscale')}>高清</button></div>{!localAsset && <small>外部或内联图片不能使用图片工具</small>}</fieldset> : <fieldset><legend>文字</legend><label className="html-element-editor-row html-element-editor-font-row"><span>字体</span><FontPicker value={draft.fontFamily} onChange={value => patch('fontFamily', value)} /></label><div className="html-element-editor-grid">{numeric('字号', 'fontSize')}<label><span>字重</span><input value={draft.fontWeight} onChange={event => patch('fontWeight', event.target.value)} /></label><label><span>行高</span><input value={draft.lineHeight} onChange={event => patch('lineHeight', event.target.value)} /></label>{numeric('字距', 'letterSpacing')}</div><div className="html-element-editor-colors"><label><span>文字色</span><input type="color" value={draft.color} onChange={event => patch('color', event.target.value)} /></label><label><span>背景色</span><input type="color" value={draft.background} onChange={event => patch('background', event.target.value)} /></label></div></fieldset>}
         <fieldset><legend>边框</legend><div className="html-element-editor-colors"><label><span>颜色</span><input type="color" value={draft.borderColor} onChange={event => patch('borderColor', event.target.value)} /></label>{numeric('宽度', 'borderWidth')}</div><label className="html-element-editor-row"><span>样式</span><select value={draft.borderStyle} onChange={event => patch('borderStyle', event.target.value)}><option value="none">无</option><option value="solid">实线</option><option value="dashed">虚线</option><option value="dotted">点线</option></select></label></fieldset>
         {spacingFields('内边距', 'padding')}{spacingFields('外边距', 'margin')}
         <fieldset><legend>布局</legend><div className="html-element-editor-grid"><label><span>类型</span><select value={draft.display} onChange={event => patch('display', event.target.value)}><option value="block">块</option><option value="inline-block">行内块</option><option value="flex">Flex</option><option value="grid">Grid</option><option value="none">隐藏</option></select></label><label><span>方向</span><select value={draft.flexDirection} onChange={event => patch('flexDirection', event.target.value)}><option value="row">水平</option><option value="column">垂直</option><option value="row-reverse">水平反向</option><option value="column-reverse">垂直反向</option></select></label><label><span>分布</span><select value={draft.justifyContent} onChange={event => patch('justifyContent', event.target.value)}><option value="normal">默认</option><option value="flex-start">起始</option><option value="center">居中</option><option value="flex-end">末尾</option><option value="space-between">两端</option><option value="space-around">环绕</option></select></label><label><span>对齐</span><select value={draft.alignItems} onChange={event => patch('alignItems', event.target.value)}><option value="normal">默认</option><option value="flex-start">起始</option><option value="center">居中</option><option value="flex-end">末尾</option><option value="stretch">拉伸</option></select></label>{numeric('间距', 'gap')}</div></fieldset>
       </div>
-      <footer><button type="button" className="is-delete" aria-label="删除组件" onClick={() => void remove()}>删除</button><span /><button type="button" onClick={cancelSelection}>取消</button><button type="button" className="is-primary" disabled={saving} onClick={() => void apply()}>{saving ? '保存中…' : '保存'}</button></footer>
+      <footer><button type="button" className="is-delete" aria-label="删除组件" disabled={saving || disabled || conflict} onClick={() => void remove()}>删除</button><span /><button type="button" onClick={cancelSelection}>取消</button><button type="button" className="is-primary" disabled={saving || disabled || conflict} onClick={() => void apply()}>{saving ? '保存中…' : '保存'}</button></footer>
     </div>, document.body)}
   </>
 }

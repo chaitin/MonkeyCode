@@ -52,7 +52,7 @@ export function readSessionUiState(sessionId: string): SessionUiState {
       ...(width !== undefined && width >= 320 && width <= 960 ? { designChatWidth: Math.round(width) } : {}),
       ...(typeof value.designChatCollapsed === 'boolean' ? { designChatCollapsed: value.designChatCollapsed } : {}),
       ...(value.designSurface === 'canvas' || value.designSurface === 'browser' ? { designSurface: value.designSurface } : {}),
-      ...(canvas?.mode === 'fit' || canvas?.mode === 'custom' ? { canvasView: { mode: canvas.mode, ...(scale !== undefined && scale >= 0.01 && scale <= 4 ? { scale } : {}), ...(centerX !== undefined ? { centerX } : {}), ...(centerY !== undefined ? { centerY } : {}) } } : {}),
+      ...(canvas?.mode === 'fit' || canvas?.mode === 'custom' ? { canvasView: { mode: canvas.mode, ...(scale !== undefined && scale > 0 && scale <= 4 ? { scale } : {}), ...(centerX !== undefined ? { centerX } : {}), ...(centerY !== undefined ? { centerY } : {}) } } : {}),
       ...(typeof value.workspaceOpen === 'boolean' ? { workspaceOpen: value.workspaceOpen } : {}),
       ...(TABS.has(value.workspaceTab as SessionWorkspaceTab) ? { workspaceTab: value.workspaceTab } : {}),
       ...(value.browserBackend === 'personal' || value.browserBackend === 'embedded' ? { browserBackend: value.browserBackend } : {}),

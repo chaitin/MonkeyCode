@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 每个窗口最多保留 MAX_PREVIEWS_PER_OWNER 个预览视图；超出时淘汰最早创建且没在显示的那个。
+// 覆盖预览生命周期、输出尺寸和格式；不透明图用 JPEG，任何透明度保留 PNG，回退路径遵循同一规则。
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -20,8 +20,18 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture() {
+function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255 } = {}) {
   const views = []
+  const resizes = []
+  const jpegQualities = []
+  const image = (width, height) => ({
+    isEmpty: () => false,
+    getSize: () => ({ width, height }),
+    toBitmap: () => Buffer.from([245, 245, 245, 255, 30, 30, 30, 255, 245, 245, 245, 255, 245, 245, 245, alpha]),
+    toPNG: () => Buffer.from(JSON.stringify({ width, height })),
+    toJPEG: quality => { jpegQualities.push(quality); return Buffer.from(JSON.stringify({ width, height })) },
+    resize: options => { resizes.push({ from: { width, height }, ...options }); return image(options.width, options.height) },
+  })
   class WebContentsView {
     constructor(options) {
       this.options = options
@@ -59,12 +69,26 @@ function fixture() {
       this.destroyed = false
       views.push(this)
       const window = this
+      window.deviceScaleFactor = deviceScaleFactor
+      window.commands = []
+      window.fallbackCaptures = 0
       const protocol = {
         attached: false,
         isAttached: () => protocol.attached,
         attach: () => { protocol.attached = true },
         detach: () => { protocol.attached = false },
-        sendCommand: async (name, params) => { window.captureCommand = { name, params }; return { data: Buffer.from('png').toString('base64') } },
+        sendCommand: async (name, params) => {
+          window.commands.push({ name, params })
+          if (name === failCommand) throw new Error('capture command failed')
+          if (name === 'Emulation.setDeviceMetricsOverride') {
+            window.deviceScaleFactor = params.deviceScaleFactor
+            return {}
+          }
+          if (name === 'Emulation.setDefaultBackgroundColorOverride') return {}
+          assert.equal(name, 'Page.captureScreenshot')
+          window.captureCommand = { name, params }
+          return { data: image(params.clip.width * params.clip.scale * window.deviceScaleFactor, params.clip.height * params.clip.scale * window.deviceScaleFactor).toPNG().toString('base64') }
+        },
       }
       this.webContents = {
         isDestroyed: () => window.destroyed,
@@ -73,13 +97,10 @@ function fixture() {
         executeJavaScript: async () => true,
         debugger: protocol,
         invalidate() {},
-        capturePage: async () => ({
-          isEmpty: () => false,
-          getSize: () => ({ width: 2, height: 2 }),
-          toBitmap: () => Buffer.from([245, 245, 245, 255, 30, 30, 30, 255, 245, 245, 245, 255, 245, 245, 245, 255]),
-          toJPEG: () => Buffer.from('jpeg'),
-          toPNG: () => Buffer.from('png'),
-        }),
+        capturePage: async () => {
+          window.fallbackCaptures++
+          return image(options.width * deviceScaleFactor, options.height * deviceScaleFactor)
+        },
       }
     }
     async loadURL() {}
@@ -93,12 +114,10 @@ function fixture() {
       return partitions.get(name)
     },
   }
-  const nativeImage = { createFromBuffer: () => ({
-    isEmpty: () => false,
-    getSize: () => ({ width: 2, height: 2 }),
-    toBitmap: () => Buffer.from([245, 245, 245, 255, 30, 30, 30, 255, 245, 245, 245, 255, 245, 245, 245, 255]),
-    toPNG: () => Buffer.from('png'),
-  }) }
+  const nativeImage = { createFromBuffer: buffer => {
+    const { width, height } = JSON.parse(buffer.toString())
+    return image(width, height)
+  } }
   const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, nativeImage, session }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = [], sent = [], listeners = {}
@@ -124,7 +143,7 @@ function fixture() {
     }
     return window
   }
-  return { host: new module.HtmlPreviewHost(), views, owner, limit: module.MAX_PREVIEWS_PER_OWNER }
+  return { host: new module.HtmlPreviewHost(), views, owner, resizes, jpegQualities, limit: module.MAX_PREVIEWS_PER_OWNER }
 }
 const scope = { accountId: 'account-a', sessionId: 'session-a' }
 const alive = views => views.filter(view => !view.destroyed).length
@@ -191,14 +210,40 @@ test('offscreen rendering accepts a large inlined image and captures without wai
   const window = f.owner(1)
   const html = `<img src="data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}">`
   const dataUrl = await f.host.render(window, scope, '/project/poster.html', html, 1080, 1080)
-  assert.equal(dataUrl, 'data:image/png;base64,' + Buffer.from('png').toString('base64'))
+  assert.deepEqual(JSON.parse(Buffer.from(dataUrl.split(',')[1], 'base64').toString()), { width: 1080, height: 1080 })
   assert.deepEqual(f.views[0].bounds, { x: 0, y: 0, width: 1080, height: 1080 })
   assert.deepEqual(f.views[0].captureCommand, {
     name: 'Page.captureScreenshot',
-    params: { format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x: 0, y: 0, width: 1080, height: 1080, scale: 2 } },
+    params: { format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x: 0, y: 0, width: 1080, height: 1080, scale: 1 } },
   })
+  assert.match(dataUrl, /^data:image\/jpeg;base64,/)
   assert.equal(f.views[0].destroyed, true)
 })
+
+for (const deviceScaleFactor of [1, 2]) {
+  for (const failCommand of [undefined, 'Page.captureScreenshot', 'Emulation.setDeviceMetricsOverride', 'Emulation.setDefaultBackgroundColorOverride']) {
+    for (const alpha of [255, 128, 0]) {
+      test(`offscreen image preserves size and alpha ${alpha} at DPR ${deviceScaleFactor} with ${failCommand ?? 'normal capture'}`, async () => {
+        const f = fixture({ deviceScaleFactor, failCommand, alpha })
+        const dataUrl = await f.host.render(1, scope, '/project/poster.html', '<h1>poster</h1>', 1080, 1920)
+        const size = JSON.parse(Buffer.from(dataUrl.split(',')[1], 'base64').toString())
+        assert.deepEqual(size, { width: 1080, height: 1920 })
+        assert.ok(dataUrl.startsWith(`data:image/${alpha === 255 ? 'jpeg' : 'png'};base64,`))
+        assert.deepEqual(f.jpegQualities, alpha === 255 ? [95] : [])
+        assert.equal(f.views[0].options.transparent, true)
+        assert.equal(f.views[0].options.backgroundColor, '#00000000')
+        assert.deepEqual(f.views[0].commands[0], {
+          name: 'Emulation.setDeviceMetricsOverride',
+          params: { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false },
+        })
+        assert.equal(f.views[0].fallbackCaptures, failCommand ? 1 : 0)
+        assert.deepEqual(f.resizes, failCommand ? [{ from: { width: 1080 * deviceScaleFactor, height: 1920 * deviceScaleFactor }, width: 1080, height: 1920, quality: 'best' }] : [])
+        assert.equal(f.views[0].webContents.debugger.isAttached(), false)
+        assert.equal(f.views[0].destroyed, true)
+      })
+    }
+  }
+}
 
 test('limits apply per window and revoking an evicted preview is harmless', async () => {
   const f = fixture()

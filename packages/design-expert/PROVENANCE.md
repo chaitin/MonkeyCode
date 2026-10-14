@@ -32,6 +32,10 @@ OpenDesign 上游仓库：`/Users/caiqj/project/company/baizhiyun/open-design/od
 | `skills/craft-accessibility-baseline/SKILL.md` | `craft/accessibility-baseline.md` | 提取 WCAG 2.2 AA 实务基线，不复制时效性法律综述。 |
 | `skills/craft-state-coverage/SKILL.md` | `craft/state-coverage.md` | 重写五态、表单、错误恢复与状态通知原则。 |
 
+## 内置 Drama Skills
+
+`skills/short-drama*/` 来自 https://github.com/zenstory-ai/drama-skills，固定提交 `c2426e03c0e7722bebcc6a488b6658dc38c65ac3`，MIT 授权，每个技能目录附上游 LICENSE。保留 11 个技能的 SKILL.md、参考资料和模板，在入口添加 MonkeyAI 适配说明；不分发上游 scripts/、Dashboard 或供应商 adapter。当前开放文本创作流程，produce/edit 仅作计划参考，禁止执行外部生产。`rules/text-whiteboard-contract.md` 是 MonkeyAI 自有画布集成契约。
+
 ## 明确未迁移
 
 未复制 OpenDesign CLI、XML-ish Critique、SSE、SQLite、Daemon、Runtime Adapter、插件市场、Figma/GitHub/发布集成，也未引入 OhMyDesign 产物同步或版本管理 Adapter。客户端既有 OhMyDesign 资源 API 仅提供可选的模板、设计风格和 Design System 上下文。

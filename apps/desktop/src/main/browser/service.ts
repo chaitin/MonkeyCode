@@ -10,10 +10,6 @@ import { UiMcpEndpoint, structuredResult } from '@monkeyai/capability-kit'
 import type { BrowserUploadLease } from './uploads.ts'
 
 type Target = { scope: BrowserScope; tab: BrowserTab; rawTabId: number; grantedAt: number; controlVersion: number; active?: AbortController; activeTool?: BrowserToolName; tail: Promise<void>; queued: number }
-interface BuiltinBrowserVisibility {
-  get(scope: BrowserScope): { visible: boolean }
-  set(scope: BrowserScope, visible: boolean): { visible: boolean }
-}
 const RECOVERY: Record<string, string> = {
   invalid_browser_identity: 'The engine did not attach its tool call identity, so this action cannot be made safe to retry. Report this; do not work around it.',
   tab_not_granted: 'Call browser_tabs for the current list; a tab another conversation is driving is not in it.',
@@ -50,12 +46,11 @@ export class BrowserService extends EventEmitter {
   private mcp: BrowserMcpServer
   private ui: UiMcpEndpoint
   private expiry: ReturnType<typeof setInterval>
-  private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal, visible: boolean) => Promise<BrowserResearchResult[]>) | undefined
-  private readonly builtinOpen: ((scope: BrowserScope, url: string, signal: AbortSignal, visible: boolean) => Promise<BrowserResearchPage>) | undefined
-  private readonly builtinVisibility: BuiltinBrowserVisibility | undefined
+  private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) | undefined
+  private readonly builtinOpen: ((scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>) | undefined
 
-  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal, visible: boolean) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal, visible: boolean) => Promise<BrowserResearchPage>, builtinVisibility?: BuiltinBrowserVisibility) {
-    super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research; this.builtinOpen = builtinOpen; this.builtinVisibility = builtinVisibility
+  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>) {
+    super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research; this.builtinOpen = builtinOpen
     this.mcp = new BrowserMcpServer({ authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)), call: (name, args, meta, signal) => this.call(name, args, meta, signal) })
     // 界面读控制状态、操作记录与产物：经 runtime 的 /cap 转发到这里，变化时推通知
     this.ui = new UiMcpEndpoint({ name: 'monkeyai-browser-ui', version: '1.0.0', tools: BROWSER_UI_TOOLS, call: async (name, args) => this.uiCall(name, args) })
@@ -357,7 +352,7 @@ export class BrowserService extends EventEmitter {
   }
   private assertRunnable(scope: BrowserScope, target: Target | undefined, name: BrowserToolName): BrowserSessionRegistration {
     const registration = this.registered(scope)
-    const desktopOnly = ['browser_research', 'browser_builtin_open', 'browser_builtin_get_visibility', 'browser_builtin_set_visibility'].includes(name)
+    const desktopOnly = ['browser_research', 'browser_builtin_open'].includes(name)
     if (!registration.enabled || registration.mode === 'plan' || !desktopOnly && !registration.tools.includes(name)) throw new BrowserControlError('browser_tools_disabled')
     if (registration.stopped) throw new BrowserControlError('cancelled')
     if (name === 'browser_screenshot' && !registration.supportsImages) throw new BrowserControlError('model_vision_unavailable')
@@ -399,8 +394,8 @@ export class BrowserService extends EventEmitter {
       const record: BrowserOperationRecord = { operation, hash, epoch: epoch.runtimeEpoch, generation: epoch.engineGeneration }
       rejected = { store, record }
       // Host-only built-in browser tools and browser_open_tab do not attach to an extension tab.
-      const opening = name === 'browser_open_tab', researching = name === 'browser_research', openingBuiltin = name === 'browser_builtin_open', gettingBuiltinVisibility = name === 'browser_builtin_get_visibility', settingBuiltinVisibility = name === 'browser_builtin_set_visibility'
-      const builtinOnly = researching || openingBuiltin || gettingBuiltinVisibility || settingBuiltinVisibility
+      const opening = name === 'browser_open_tab', researching = name === 'browser_research', openingBuiltin = name === 'browser_builtin_open'
+      const builtinOnly = researching || openingBuiltin
       if (name !== 'browser_tabs' && !opening && !builtinOnly) await this.attach(scope, String(args.tabId))
       const target = name === 'browser_tabs' || opening || builtinOnly ? undefined : this.target(scope, String(args.tabId))
       operation.grantRevision = target?.tab.revision
@@ -426,7 +421,7 @@ export class BrowserService extends EventEmitter {
           if (researching) {
             dispatched = true
             if (!this.research) throw new BrowserControlError('browser_research_unavailable')
-            operation.data = await this.research(scope, args.queries as string[], combined, args.visible !== false)
+            operation.data = await this.research(scope, args.queries as string[], combined)
             operation.outcome = 'succeeded'; operation.endedAt = Date.now()
             store.save(record)
             return this.encode(operation)
@@ -434,15 +429,7 @@ export class BrowserService extends EventEmitter {
           if (openingBuiltin) {
             dispatched = true
             if (!this.builtinOpen) throw new BrowserControlError('browser_builtin_unavailable')
-            operation.data = await this.builtinOpen(scope, String(args.url), combined, args.visible !== false)
-            operation.outcome = 'succeeded'; operation.endedAt = Date.now()
-            store.save(record)
-            return this.encode(operation)
-          }
-          if (gettingBuiltinVisibility || settingBuiltinVisibility) {
-            if (!this.builtinVisibility) throw new BrowserControlError('browser_builtin_unavailable')
-            if (settingBuiltinVisibility) dispatched = true
-            operation.data = settingBuiltinVisibility ? this.builtinVisibility.set(scope, Boolean(args.visible)) : this.builtinVisibility.get(scope)
+            operation.data = await this.builtinOpen(scope, String(args.url), combined)
             operation.outcome = 'succeeded'; operation.endedAt = Date.now()
             store.save(record)
             return this.encode(operation)

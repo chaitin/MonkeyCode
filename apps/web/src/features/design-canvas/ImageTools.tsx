@@ -15,6 +15,19 @@ export function imageAspectRatios(config: ImageModelConfig | undefined, quality:
   return allowed ? ratios.filter(ratio => allowed.includes(ratio)) : ratios
 }
 
+function closestImageAspectRatio(node: ImageCanvasNode, ratios: string[]): string {
+  const aspect = node.width / node.height
+  if (!Number.isFinite(aspect) || aspect <= 0) return ''
+  let closest = ''
+  let distance = Infinity
+  for (const value of ratios) {
+    const [width, height] = value.split(':').map(Number)
+    const difference = Math.abs(Math.log(aspect / (width / height)))
+    if (difference < distance) { closest = value; distance = difference }
+  }
+  return closest
+}
+
 function ratioPreviewStyle(value: string): CSSProperties {
   const [width, height] = value.split(':').map(Number)
   const scale = 15 / Math.max(width ?? 1, height ?? 1)
@@ -42,9 +55,15 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
   const qualities = config?.qualities ?? []
   const selectedQuality = qualities.includes(quality) ? quality : qualities.includes(config?.default_quality ?? '') ? config!.default_quality! : qualities[0] ?? ''
   const ratios = useMemo(() => imageAspectRatios(config, selectedQuality), [config, selectedQuality])
-  const selectedAspectRatio = ratios.includes(aspectRatio) ? aspectRatio : ratios.includes(config?.default_aspect_ratio ?? '') ? config!.default_aspect_ratio! : ratios[0] ?? ''
+  const containerAspectRatio = closestImageAspectRatio(node, ratios)
+  const selectedAspectRatio = ratios.includes(aspectRatio) ? aspectRatio : containerAspectRatio || (ratios.includes(config?.default_aspect_ratio ?? '') ? config!.default_aspect_ratio! : ratios[0] ?? '')
+  const [ratioWidth, ratioHeight] = selectedAspectRatio.split(':').map(Number)
+  const approximateRatio = selectedAspectRatio && !aspectRatio && Math.abs(Math.log((node.width / node.height) / (ratioWidth / ratioHeight))) > 0.015
+  const aspectRatioLabel = `${approximateRatio ? '≈ ' : ''}${selectedAspectRatio || '不可用'}`
   const operation = node.empty ? 'generate' : 'edit'
   const operationSupported = !config?.operations || config.operations.includes(operation)
+
+  useEffect(() => { setAspectRatio('') }, [node.id, node.width, node.height])
 
   useEffect(() => {
     if (!settingsOpen) return
@@ -61,7 +80,7 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) void navigator.clipboard.writeText(node.id).catch(() => {})
   }
 
-  return <form className={'design-image-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成图片" onPointerDown={event => event.stopPropagation()} onSubmit={event => {
+  return <form className={'design-image-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成图片" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onSubmit={event => {
     event.preventDefault()
     if (!prompt.trim() || !onSubmit || submitting || disabled || !operationSupported || !selectedAspectRatio || !selectedQuality) return
     setSubmitting(true)
@@ -90,7 +109,7 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
     <div className="design-image-composer-controls">
       <span className="design-image-model" title={imageModel?.display_name ?? '默认图片模型'}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7v2M4 5v6M6 3.5v9M8 6v4M10 4.5v7M12 6v4M14 7v2" /></svg><span>{imageModel?.display_name ?? '默认图片模型'}</span></span>
       <span className="design-image-divider" aria-hidden="true" />
-      <button ref={settingsTrigger} type="button" className="design-image-settings-trigger" aria-label={`图片生成参数：${selectedAspectRatio || '不可用'}，${selectedQuality || '不可用'}`} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><span className="design-image-ratio-summary"><span className="design-image-ratio-icon" aria-hidden="true" />{selectedAspectRatio || '不可用'}</span><span>·</span><span>{selectedQuality.toLowerCase() || '不可用'}</span></button>
+      <button ref={settingsTrigger} type="button" className="design-image-settings-trigger" aria-label={`图片生成参数：${aspectRatioLabel}，${selectedQuality || '不可用'}`} title={`容器尺寸：${node.width} × ${node.height}；生成比例：${selectedAspectRatio || '不可用'}`} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><span className="design-image-ratio-summary"><span className="design-image-ratio-icon" aria-hidden="true" />{aspectRatioLabel}</span><span>·</span><span>{selectedQuality.toLowerCase() || '不可用'}</span></button>
       <span className="design-image-control-spacer" />
       {submitting && <span className="design-image-submit-status" role="status">正在创建图片…</span>}
       <button type="submit" aria-label="开始重新生成图片" disabled={disabled || submitting || !prompt.trim() || !onSubmit || !operationSupported || !selectedAspectRatio || !selectedQuality}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>

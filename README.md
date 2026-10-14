@@ -89,7 +89,7 @@ macOS、Windows 和 AppImage 默认在真正退出应用时安装（关窗收进
 这种包装上后永远收不到更新，而且要等装完才看得出来，所以 `pnpm package` 一开始就要求 `MONKEYAI_UPDATE_BASE_URL`：
 没设置就直接停下，只有明确加了 `--no-update` 或 `--dir` 的本地试装才放行（地址格式错误仍然一律拦下）。
 
-配置了更新根目录的就是发行包，本地和 CI 走同一套门禁：工作区必须干净（含子模块和未跟踪文件），HEAD 必须打着与版本一致的 `v` tag，这个 tag 必须高于所有已有版本 tag，提交必须已在 origin/main 上，并且不接受 `MONKEYAI_OHMYAGENT_SRC` 覆盖引擎源码。打包会先清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>` 以及前端、扩展、桌面的构建产物，再逐个编出来，所以别的分支或旧构建留下的文件进不了包。安装包里 `Resources/bin` 必须恰好是 `scripts/package-manifest.mjs` 清单上的文件，Resources 顶层多出一个清单外的条目就失败；新增随包程序要同时改清单和 `electron-builder.yml`，测试会核对两处一致。三个 Go 程序必须由 `apps/runtime/go.mod` 的 `toolchain` 行固定的编译器编出来，office 预览服务由 `rust-toolchain.toml` 固定的 Rust 编出来，本机版本不符时 go 与 rustup 会自动下载。产物的 app.asar 里带 `out/build-info.json`，记录提交、tag、构建者和工具链版本，打包后会读回核对。配置了公证凭据的 macOS 包还要通过 `stapler validate` 与 `spctl --assess`。
+配置了更新根目录的就是发行包，本地和 CI 走同一套门禁：工作区必须干净（含子模块和未跟踪文件），HEAD 必须打着与版本一致的 `v` tag，这个 tag 必须高于所有已有版本 tag，提交必须已在 origin/main 上，并且不接受 `MONKEYAI_OHMYAGENT_SRC` 覆盖引擎源码。打包会先清空目标平台的 `apps/desktop/resources/bin/<os>-<arch>` 以及前端、扩展、桌面的构建产物，再逐个编出来，所以别的分支或旧构建留下的文件进不了包。安装包里 `Resources/bin` 必须恰好是 `scripts/package-manifest.mjs` 清单上的文件，Resources 顶层多出一个清单外的条目就失败；新增随包程序要同时改清单和 `electron-builder.yml`，测试会核对两处一致。三个 Go 程序必须由 `apps/runtime/go.mod` 的 `toolchain` 行固定的编译器编出来（Windows 包里还有一个 DPAPI 解密程序，同样按这个版本编），office 预览服务由 `rust-toolchain.toml` 固定的 Rust 编出来，本机版本不符时 go 与 rustup 会自动下载。产物的 app.asar 里带 `out/build-info.json`，记录提交、tag、构建者和工具链版本，打包后会读回核对。配置了公证凭据的 macOS 包还要通过 `stapler validate` 与 `spctl --assess`。
 在首次对外分发前设置真实地址：
 
 ```bash

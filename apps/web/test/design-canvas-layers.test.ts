@@ -36,10 +36,10 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { id: 'flower', type: 'image', title: '花朵', source: 'assets/images/flower.png', x: 40, y: 30, width: 120, height: 100, zIndex: 1, opacity: 0.4, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 }, layerGroupId: 'group', layerKind: 'object' },
     { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
   ]
-  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], videos: any[] = [], splits: any[] = [], gifExpands: any[] = []
+  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], videos: any[] = [], projects: any[] = [], texts: any[] = [], splits: any[] = [], gifExpands: any[] = []
   let navigationProps: any
   const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true, other: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
-    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, createVideo: async (sessionId: string, input: any) => { videos.push({ sessionId, input }) }, expandGifTimeline: async (sessionId: string, input: any) => { gifExpands.push({ sessionId, input }); return { frameCount: 96, originalFrameCount: 140, durationMs: 10000, sampled: true } }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
+    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, createVideo: async (sessionId: string, input: any) => { videos.push({ sessionId, input }) }, createMediaProject: async (sessionId: string, input: any) => { projects.push({ sessionId, input }) }, createText: async (sessionId: string, input: any) => { texts.push({ sessionId, input }); return 'text-1' }, expandGifTimeline: async (sessionId: string, input: any) => { gifExpands.push({ sessionId, input }); return { frameCount: 96, originalFrameCount: 140, durationMs: 10000, sampled: true } }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
@@ -65,25 +65,46 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', agentRunning: true, onPreview: () => {} })))
+  assert.equal(container.querySelector('.design-canvas-agent-running'), null)
   const createMenuViewport = container.querySelector('.design-canvas-viewport') as HTMLElement
-  await React.act(async () => createMenuViewport.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, clientX: 240, clientY: 150 })))
+  const viewportRect = createMenuViewport.getBoundingClientRect()
+  const doubleClickAt = async (x: number, y: number, target = createMenuViewport) => {
+    await React.act(async () => target.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, clientX: viewportRect.left + navigationProps.offset.x + x * navigationProps.scale, clientY: viewportRect.top + navigationProps.offset.y + y * navigationProps.scale })))
+  }
+  // Pointer capture retargets real browser clicks to the viewport, not the original node.
+  for (const node of nodes) {
+    await doubleClickAt(node.x + node.width / 2, node.y + node.height / 2)
+    assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, '双击容器范围内不应弹出创建菜单，包括锁定和处理中节点')
+  }
+  const flowerContent = container.querySelector('[data-canvas-node="flower"] .design-canvas-node-content') as HTMLElement
+  await doubleClickAt(100, 80, flowerContent)
+  assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null)
+  await doubleClickAt(500, 400)
   const createOptions = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')]
-  const videoContainerOption = createOptions.find(button => button.textContent?.includes('视频容器'))!
-  const videoProjectOption = createOptions.find(button => button.textContent?.includes('视频工程'))!
-  const audioProjectOption = createOptions.find(button => button.textContent?.includes('音频工程'))!
-  const textContainerOption = createOptions.find(button => button.textContent?.includes('文本容器'))!
-  assert.equal(videoProjectOption.disabled, true, '视频工程入口应置灰')
-  assert.equal(videoContainerOption.disabled, true, '视频容器入口应置灰')
-  assert.equal(audioProjectOption.disabled, true, '音频容器入口应置灰')
-  assert.equal(textContainerOption.disabled, true, '文本容器入口应置灰')
-  assert.match(videoContainerOption.textContent ?? '', /创建空白视频容器/)
-  await React.act(async () => videoContainerOption.click())
-  assert.equal(videos.length, 0, '置灰后不应创建视频容器')
+  for (const label of ['图片容器', 'HTML 容器']) {
+    assert.equal(createOptions.find(button => button.textContent?.includes(label))?.disabled, false, `${label}入口应保持可用`)
+  }
+  for (const label of ['视频容器', '视频工程', '音频工程', '文本容器']) {
+    await doubleClickAt(500, 400)
+    const option = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes(label))!
+    assert.equal(option.disabled, true, `${label}入口应置灰`)
+    await React.act(async () => option.click())
+    assert.ok(container.querySelector('[aria-label="选择容器类型"]'), '点击禁用项不应关闭菜单')
+  }
+  assert.equal(videos.length, 0, '禁用的视频容器不应触发创建')
+  assert.equal(projects.length, 0, '禁用的视频工程与音频工程不应触发创建')
+  assert.equal(texts.length, 0, '禁用的文本容器不应触发创建')
+  await doubleClickAt(500, 400)
   await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-  assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, '关闭菜单后继续画布交互')
+  assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, 'Escape 应关闭菜单并继续画布交互')
   assert.deepEqual([...navigationProps.activeNodeIds], ['background'], '小地图只标记实际任务节点，不标记为防止编辑而一起锁定的源节点')
   state.processing.s = { background: true }
+  // 重新选中图片，隔离后续工具栏断言。
+  state.selected.s = { nodeIds: [] }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
+  state.selected.s = { nodeIds: ['flower'], focusedNodeId: 'flower' }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const imageToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
   assert.ok(container.querySelector('[aria-label="图片生成描述"]'), '单击选中图片容器后应在下方显示生成输入框')
   assert.deepEqual([...imageToolbar.children].filter(child => !child.classList.contains('design-canvas-image-toolbar-divider')).slice(0, 3).map(child => child.textContent), ['花朵', '预览', '完成'], '图片工具栏应从标题开始并提供浏览器预览')
@@ -146,8 +167,8 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   Object.defineProperty(gifToolbar, 'scrollWidth', { configurable: true, value: 500 })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
   const centeredToolbar = container.querySelector('[aria-label="容器工具"]') as HTMLElement
-  assert.equal(centeredToolbar.classList.contains('is-centered'), true, '工具栏宽于容器时应以容器为中心展示')
-  assert.equal(centeredToolbar.style.left, '100px', '窄容器工具栏的定位锚点应从左上角移至水平中心')
+  assert.equal(centeredToolbar.classList.contains('is-below'), true, '贴顶时工具栏应改到容器下方')
+  assert.equal(centeredToolbar.style.left, '100px', '容器下方的工具栏应以容器水平中心为锚点')
   // 手势在稳定的 viewport 上捕获指针（节点在预览时会重渲染），jsdom 没有这组 API
   const viewport = container.querySelector('.design-canvas-viewport') as HTMLElement
   viewport.setPointerCapture = () => {}
@@ -430,11 +451,12 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   state.documents.s = { nodes: [{ ...node, passThrough: true }], updatedAt: 4 }
   state.selected.s = { nodeIds: ['page'], focusedNodeId: 'page' }
   contentAvailable = false
+  state.agentProcessing = { s: { page: true } }
   state.documents.s.updatedAt = 3
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', agentRunning: true, onPreview: () => {} })))
   assert.equal(container.textContent?.includes('内容不可用'), false)
   assert.ok(container.querySelector('.design-canvas-node-state.is-loading'), '未就绪网页在 Agent 运行时持续显示动态占位')
-  assert.equal(container.querySelector('.design-canvas-node-thinking')?.textContent, '网页原型生成中')
+  assert.equal(container.querySelector('.design-canvas-node-thinking')?.textContent, '正在更新网页')
   assert.equal(container.querySelector<HTMLImageElement>('.design-canvas-node-thinking img')?.getAttribute('src'), '/composer-matrix-loader.svg')
   assert.equal(container.querySelector('.design-canvas-node .design-image-processing'), null, '网页容器不重复显示图片处理胶囊')
   state.documents.s = { nodes: [], updatedAt: 3 }

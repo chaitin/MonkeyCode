@@ -12,7 +12,8 @@
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
 - `browser-capability.test.mjs`：main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
-- `browser-control.test.mjs`：验证 browser-control 的行为。
+- `browser-control.test.mjs`：验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数，保留检索和网页读取。
+- `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、会话隔离及成功/失败后不自动收起。
 - `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、通知和定位；存在文件集合与被测路径规则一致。
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
 - `browser-native-bridge.test.mjs`：验证 browser-native-bridge 的行为。
@@ -21,21 +22,22 @@
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
 - `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
-- `chrome-login.test.mjs`：验证 chrome-login 的行为。
+- `chrome-login.test.mjs`：验证 Cookie 解密、主机摘要与过期时间；固定最近使用档案及摘要来源，档案缺失、损坏或解密失败不跨档案回退，跳过 CHIPS 分区 Cookie 并兼容旧版数据库。
 - `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。
 - `desktop-entry.test.mjs`：验证 Linux + Wayland + AppImage 的入口检测、.desktop 内容、图标安装与提示开关；写入落在临时 XDG 目录。
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
 - `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。
 - `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。
+- `dpapi.test.mjs`：DPAPI 解密程序的进程边界：密文只经 stdin、明文只从 stdout 读回，不开控制台窗口，缺程序、超时、非零退出和超长输入都带 chrome_import_unavailable。
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
 - `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE 的各大小写形式，保证子进程以 Electron 桌面模式运行。
 - `electron-environment.test.mjs`：验证 electron-environment 的行为。
 - `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。
-- `html-preview-host.test.mjs`：每个窗口最多保留 MAX_PREVIEWS_PER_OWNER 个预览视图；超出时淘汰最早创建且没在显示的那个。
-- `html-preview-smoke.mjs`：实现 html-preview-smoke 的模块边界。
-- `html-preview.test.mjs`：验证 html-preview 的行为。
+- `html-preview-host.test.mjs`：覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
+- `html-preview-smoke.mjs`：真实 Electron 验证预览键盘、存储、截图及隔离；翻页转发保留完整 Chromium 按键周期且每键只转发一次；受保护 /files/ 图片可加载，其他本机图片/请求仍被 CSP 阻断。
+- `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
 - `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
 - `logging.test.mjs`：验证日志回显、轮转、原生视口经 preload 落盘及字段校验；两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。

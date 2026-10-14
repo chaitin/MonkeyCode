@@ -1,9 +1,10 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AudioCanvasNode, CanvasDocument, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, TextCanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
+import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { CanvasError, CanvasStore, applyCanvasOperation, parseCanvasDocument, parseCanvasOperation } from './store.ts'
 
 const image = (overrides: Partial<ImageCanvasNode> = {}): ImageCanvasNode => ({
@@ -31,6 +32,27 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   return { workspace, store: new CanvasStore() }
 }
+
+test('text whiteboards validate Markdown, source links and bounded recoverable history', () => {
+  let current = applyCanvasOperation(document(), { type: 'node.create', node: textNode({ content: '原稿' }) }, 20)
+  for (let index = 0; index < 12; index++) {
+    current = applyCanvasOperation(current, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: `## 剧本 ${index}`, contentFormat: 'markdown', textRole: 'script', sourceNodeId: 'source-1', sourceContent: '当前方案' } }, 30 + index)
+  }
+  const node = current.nodes[0] as TextCanvasNode
+  assert.equal(node.contentFormat, 'markdown')
+  assert.equal(node.sourceContent, '当前方案')
+  assert.equal(node.versions?.length, 10)
+  assert.equal(node.versions?.at(-1)?.content, '## 剧本 10')
+  const restored = applyCanvasOperation(current, { type: 'node.update', nodeId: node.id, patch: { type: 'text', content: node.versions![0]!.content } }, 50).nodes[0] as TextCanvasNode
+  assert.equal(restored.versions?.at(-1)?.content, node.content)
+  const cleared = applyCanvasOperation(current, { type: 'node.update', nodeId: node.id, patch: { type: 'text', contentFormat: null, textRole: null, sourceNodeId: null, sourceContent: null } }, 60).nodes[0] as TextCanvasNode
+  assert.equal(cleared.contentFormat, undefined, '撤销新增字段时允许清除')
+  assert.equal(cleared.sourceNodeId, undefined)
+  for (const patch of [{ contentFormat: 'html' }, { textRole: 'production' }, { content: 'x'.repeat(20001) }, { sourceContent: 'x'.repeat(20001) }, { versions: [] }]) {
+    assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'text', ...patch } }))
+  }
+  assert.throws(() => parseCanvasDocument({ ...current, nodes: [{ ...node, versions: [{ content: 'old', contentFormat: 'html', createdAt: 1 }] }] }))
+})
 
 test('canvas operations are immutable and preserve creation time', () => {
   const original = document()
@@ -79,6 +101,19 @@ test('HTML nodes preserve validated empty state, pass-through interaction and co
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ contentWidth: 0 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_content_width')
 })
 
+test('video title origins persist and title patches mark manual names', () => {
+  const created = applyCanvasOperation(document(), { type: 'node.create', node: video({ title: '自动名称', titleSource: 'prompt' }) })
+  assert.equal((parseCanvasDocument(created).nodes[0] as VideoCanvasNode).titleSource, 'prompt')
+  const moved = applyCanvasOperation(created, { type: 'node.move', nodeId: 'video-1', x: 10, y: 20 })
+  assert.equal((moved.nodes[0] as VideoCanvasNode).titleSource, 'prompt')
+  const renamed = applyCanvasOperation(moved, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', title: '自动名称' } })
+  assert.equal((renamed.nodes[0] as VideoCanvasNode).titleSource, 'user')
+  const cleared = applyCanvasOperation(renamed, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', title: null } })
+  assert.equal(cleared.nodes[0]?.title, undefined)
+  assert.equal((cleared.nodes[0] as VideoCanvasNode).titleSource, undefined)
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: video({ titleSource: 'invalid' as never }) }), (error: CanvasError) => error.reason === 'invalid_canvas_video_title_source')
+})
+
 test('video nodes validate non-destructive trim ranges and version history', () => {
   const created = applyCanvasOperation(document(), { type: 'node.create', node: video() })
   const version = { id: 'version-1', source: 'assets/videos/clip.mp4', createdAt: 20, action: 'generated' as const, durationMs: 6000, parameters: { aspectRatio: '16:9' } }
@@ -96,6 +131,80 @@ test('video nodes validate non-destructive trim ranges and version history', () 
   const timeline = applyCanvasOperation(document(), { type: 'node.create', node: video({ source: undefined, empty: undefined, durationMs: 2_000, trimStartMs: undefined, trimEndMs: undefined, clips }) })
   assert.deepEqual((timeline.nodes[0] as VideoCanvasNode).clips, clips)
   assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', clips: [{ ...clips[0], source: '../frame.png' }] } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_clips')
+})
+
+test('watermark positions persist and reject values outside the nine-grid', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Watermark' })
+  const watermark = { text: 'MonkeyAI', fontFamily: 'Arial', fontWeight: 'regular' as const, fontSize: 48, color: '#ffffff', opacity: 0.72, rotation: 0, layout: 'single' as const, spacing: 72, shadow: false }
+  store.apply(location, { type: 'node.create', node: video({ watermark }) })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as VideoCanvasNode).watermark, watermark, '旧水印不要求位置字段')
+  for (const position of ['top-left', 'top-center', 'top-right', 'middle-left', 'center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'] as const) {
+    store.apply(location, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', watermark: { ...watermark, position } } })
+    const persisted = new CanvasStore().get(location).nodes[0] as VideoCanvasNode
+    assert.equal(persisted.watermark?.position, position)
+    assert.equal(persisted.source, video().source)
+  }
+  for (const position of ['invalid', '', null, 1, {}, ['center']]) {
+    assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', watermark: { ...watermark, position } } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_watermark')
+  }
+})
+
+test('video color grading persists with LUT and history, validates ranges and resets without changing the source', t => {
+  const { workspace, store } = fixture(t)
+  store.create(workspace, { id: 'canvas-1', title: 'Video' })
+  const location = { workspace, canvasId: 'canvas-1' }
+  const grading = {
+    lutIntensity: 100, vibrance: 12, saturation: -20, temperature: 5, tint: 0, hue: 0,
+    brightness: 0, exposure: 0, contrast: 10, blacks: 0, whites: 0, highlights: 0, shadows: 0,
+    sharpen: 0, clarity: 0, smooth: 0, blur: 0, grain: 0, vignette: 0, atmosphere: 0, bloom: 0, dehaze: 0,
+    lut: { name: 'Test', size: 2, domainMin: [0, 0, 0] as [number, number, number], domainMax: [1, 1, 1] as [number, number, number], data: Array(24).fill(0.5) as number[] },
+  }
+  store.apply(location, { type: 'node.create', node: video() })
+  const version = { id: 'v1', source: 'assets/videos/clip.mp4', createdAt: 20, action: 'restored' as const, colorGrading: grading }
+  store.apply(location, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', colorGrading: grading, versions: [version] } })
+  const persisted = new CanvasStore().get(location).nodes[0] as VideoCanvasNode
+  assert.deepEqual(persisted.colorGrading, grading)
+  assert.deepEqual(persisted.versions, [version])
+  assert.equal(persisted.source, video().source)
+  const invalid = [
+    { ...grading, exposure: 101 }, { ...grading, contrast: NaN }, { ...grading, sharpen: -1 },
+    { ...grading, lut: { ...grading.lut, size: 65 } }, { ...grading, lut: { ...grading.lut, data: [0] } },
+    { ...grading, lut: { ...grading.lut, domainMin: [1, 0, 0] } }, { ...grading, extra: 1 }, { ...grading, brightness: undefined },
+  ]
+  for (const colorGrading of invalid) {
+    assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', colorGrading } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_color_grading')
+  }
+  const reset = store.apply(location, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', colorGrading: null } }).nodes[0] as VideoCanvasNode
+  assert.equal(reset.colorGrading, undefined)
+  assert.equal(reset.source, persisted.source)
+})
+
+test('video subtitles persist normalized positions, timing and history without changing the source', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Subtitles' })
+  const subtitle = { id: 'subtitle-1', text: '欢迎使用\nMonkeyAI', x: .5, y: .85, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', backgroundColor: '#000000', startMs: 1000, endMs: 3000 }
+  store.apply(location, { type: 'node.create', node: video({ subtitles: [subtitle] }) })
+  const version = { id: 'version-1', source: video().source!, createdAt: 20, action: 'trimmed' as const, subtitles: [subtitle] }
+  store.apply(location, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', subtitles: [{ ...subtitle, x: .7 }], versions: [version], trimStartMs: 2000 } })
+  const persisted = new CanvasStore().get(location).nodes[0] as VideoCanvasNode
+  assert.equal(persisted.source, video().source)
+  assert.equal(persisted.subtitles?.[0]?.x, .7)
+  assert.equal(persisted.subtitles?.[0]?.startMs, 1000, '再次裁剪不能改写字幕的原片时间')
+  assert.deepEqual(persisted.versions?.[0]?.subtitles, [subtitle])
+  for (const patch of [{ x: 1.1 }, { y: NaN }, { text: ' ' }, { text: 'x'.repeat(501) }, { fontSize: 0 }, { fontWeight: 600.5 }, { color: 'red' }, { startMs: -1 }, { endMs: 1000 }, { endMs: 86_400_001 }, { extra: true }]) {
+    assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', subtitles: [{ ...subtitle, ...patch }] } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_subtitles')
+  }
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', subtitles: [subtitle, subtitle] } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_subtitles')
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'video-1', patch: { type: 'video', subtitles: Array.from({ length: 51 }, (_, index) => ({ ...subtitle, id: `s-${index}` })) } }), (error: CanvasError) => error.reason === 'invalid_canvas_video_subtitles')
+  const full = { ...subtitle, startMs: 0, endMs: undefined }
+  const whole = store.apply(location, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', subtitles: [full] } }).nodes[0] as VideoCanvasNode
+  assert.equal(whole.subtitles?.[0]?.endMs, undefined)
+  const removed = store.apply(location, { type: 'node.update', nodeId: 'video-1', patch: { type: 'video', subtitles: null } }).nodes[0] as VideoCanvasNode
+  assert.equal(removed.subtitles, undefined)
+  assert.equal(removed.source, persisted.source)
 })
 
 test('audio nodes validate non-destructive trim ranges', () => {
@@ -140,6 +249,28 @@ test('composite images keep an internal preview, a canvas asset, and a visible p
   assert.deepEqual(readFileSync(preview.absolutePath), data)
   assert.deepEqual(readFileSync(composite.absolutePath), data)
   assert.deepEqual(readFileSync(composite.outputAbsolutePath), data)
+})
+
+test('composite exports remain independent and update atomically on recomposition', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Poster' })
+  const original = Buffer.from([0xff, 0xd8, 0xff, 0x00])
+  const first = store.saveCompositeImage(location, 'composite-1', 'jpg', original)
+  assert.notEqual(statSync(first.absolutePath).ino, statSync(first.outputAbsolutePath).ino, 'export is not a hard link')
+  writeFileSync(first.outputAbsolutePath, 'edited export')
+  assert.deepEqual(readFileSync(first.absolutePath), original, 'editing an export cannot corrupt the canvas asset')
+  writeFileSync(first.absolutePath, 'edited canvas')
+  assert.equal(readFileSync(first.outputAbsolutePath, 'utf8'), 'edited export', 'editing the canvas cannot overwrite an export')
+
+  const updated = Buffer.from([0xff, 0xd8, 0xff, 0x01])
+  const second = store.saveCompositeImage(location, 'composite-1', 'jpg', updated)
+  assert.equal(second.outputAbsolutePath, first.outputAbsolutePath)
+  assert.deepEqual(readFileSync(second.absolutePath), updated)
+  assert.deepEqual(readFileSync(second.outputAbsolutePath), updated)
+  assert.deepEqual(readdirSync(join(workspace, 'outputs')), ['poster-composit.jpg'], 'no temporary or extra output files remain')
+  rmSync(second.outputAbsolutePath)
+  assert.deepEqual(readFileSync(second.absolutePath), updated, 'deleting the export leaves the canvas intact')
 })
 
 test('jury reviews use independent three-round cycles for repeated work on one node', (t) => {
@@ -251,6 +382,38 @@ test('canvas store atomically updates an HTML artifact entry', (t) => {
   const entry = store.updateHtmlArtifact(location, 'html-1', content)
   assert.equal(readFileSync(entry, 'utf8'), content)
   assert.equal(store.commitHtmlArtifact(location, 'html-1'), entry)
+})
+
+test('HTML optimistic saves compare the actual file and preserve uncommitted Agent writes', t => {
+  const { workspace, store } = fixture(t)
+  store.create(workspace, { id: 'canvas-1', title: 'HTML conflict' })
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.apply(location, { type: 'node.create', node: html() })
+  const original = '<!doctype html><p>original</p>'
+  const agent = '<!doctype html><p>Agent update</p>'
+  const entry = store.updateHtmlArtifact(location, 'html-1', original)
+  const revision = store.get(location).updatedAt
+  writeFileSync(entry, agent)
+  assert.equal(store.get(location).updatedAt, revision, '直接文件写入尚未 commit，不改变画布版本')
+  assert.throws(() => store.updateHtmlArtifact(location, 'html-1', '<p>stale editor</p>', original), (error: CanvasError) => error.reason === 'canvas_html_content_conflict')
+  assert.equal(readFileSync(entry, 'utf8'), agent)
+  assert.equal(store.get(location).updatedAt, revision)
+  store.updateHtmlArtifact(location, 'html-1', '<p>fresh editor</p>', agent)
+  assert.equal(readFileSync(entry, 'utf8'), '<p>fresh editor</p>')
+})
+
+test('HTML updates and direct-file commits enforce the same UTF-8 byte budget', t => {
+  const { workspace, store } = fixture(t)
+  store.create(workspace, { id: 'canvas-1', title: 'HTML' })
+  const location = { workspace, canvasId: 'canvas-1' }
+  const content = 'x'.repeat(MAX_HTML_ARTIFACT_BYTES)
+  const entry = store.updateHtmlArtifact(location, 'html-1', content)
+  assert.equal(store.commitHtmlArtifact(location, 'html-1'), entry)
+  const tooLarge = (error: CanvasError) => error.reason === 'canvas_html_too_large'
+  assert.throws(() => store.updateHtmlArtifact(location, 'html-1', `${content}中`), tooLarge)
+  assert.equal(readFileSync(entry, 'utf8'), content, 'invalid updates preserve the existing page')
+  writeFileSync(entry, `${content}x`)
+  assert.throws(() => store.commitHtmlArtifact(location, 'html-1'), tooLarge)
 })
 
 test('canvas store refuses symbolic-link storage roots', (t) => {

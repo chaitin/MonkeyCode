@@ -16,6 +16,8 @@ test('preview URLs serve only the registered document and preserve its doctype',
   assert.equal(await response.text(), content)
   assert.match(response.headers.get('content-security-policy'), /script-src 'unsafe-inline'/)
   assert.match(response.headers.get('content-security-policy'), /connect-src 'none'/)
+  assert.match(response.headers.get('content-security-policy'), /img-src[^;]*http:\/\/127\.0\.0\.1:\*\/files\//)
+  assert.doesNotMatch(response.headers.get('content-security-policy'), /http:\/\/127\.0\.0\.1:\*(?:\s|;)/)
   assert.match(response.headers.get('content-security-policy'), /sandbox allow-scripts allow-same-origin/)
   assert.equal(response.headers.get('cache-control'), 'no-store')
   for (const input of [new URL('/game.js', url), new URL('/../../private/file', url), url + '?other', 'app://monkeyai/'])

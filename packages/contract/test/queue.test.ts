@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { client, newSession, prompt, scenario, turnStarted } from '../src/harness.ts'
-import type { RuntimeProcess } from '../src/launch.ts'
+import { launchRuntime, type RuntimeProcess } from '../src/launch.ts'
 import type { Wire } from '../src/wire.ts'
 
 // Port the TS session-events queue regressions through the public ACP surface.
@@ -153,6 +153,29 @@ test('send-if-idle sends only the new input past a paused queue and only queues 
   assert.deepEqual(sent(f.rt), ['hang', 'echo:fresh'])
 })
 
+test('a turn the engine refuses as busy leaves the session idle and is retried without user action', { timeout: 60_000 }, async t => {
+  // 引擎占着会话却不发任何收尾事件（真实事故就停在这里）：运行中的状态必须回滚，消息自己
+  // 退让一小段时间后重试，作为新一轮发出，而不是永远排队等用户再点一次
+  const { rt } = await scenario(t, { env: { FAKE_ENGINE_BUSY_SENDS: '1' } })
+  const page = await client(rt)
+  const id = await newSession(page, rt)
+  const statuses = () => page.frames
+    .filter(frame => frame.direction === 'in' && frame.message.method === '_monkeyai/session/state')
+    .map(frame => (frame.message.params as { state?: { status?: string } }).state?.status)
+    .filter((status): status is string => status !== undefined)
+  const mark = statuses().length
+  await queue(page, id, 'add', { id: 'b', text: 'echo:b', sendIfIdle: true })
+  const settled = await waitQueue(page, id, q => q.messages.length === 0)
+  assert.equal(settled.paused, false)
+  // 第一次被拒，第二次才是新一轮；全程没有 steer，被拒的那次也不留用户消息
+  assert.deepEqual(sent(rt), ['echo:b', 'echo:b'])
+  assert.deepEqual(requests(rt, 'session/steer'), [])
+  await page.until(() => statuses().slice(mark).at(-1) === 'idle', 'the retried turn ends and the session goes idle')
+  assert.ok(statuses().slice(mark).includes('running'), 'the retry runs as a new turn')
+  const history = await page.request<{ messages: { role: string; parts: unknown[] }[] }>('_monkeyai/session/messages', { sessionId: id })
+  assert.equal(history.messages.filter(m => m.role === 'user' && JSON.stringify(m.parts).includes('echo:b')).length, 1)
+})
+
 test('steering consumes only the selected item and preserves its queue identity in live and rebuilt history', { timeout: 60_000 }, async t => {
   const f = await fixture(t, ['b', 'c'])
   await queue(f.page, f.id, 'sendNow', { id: 'c' })
@@ -191,12 +214,97 @@ test('a steer with no consumption event stays unconfirmed across close and canno
 
 for (const mode of ['reject-stopping', 'reject-stopped']) test(`${mode}: a late rejected steer moves ahead of older queued messages and is sent once`, { timeout: 60_000 }, async t => {
   const f = await fixture(t, ['b', 'c'], { FAKE_ENGINE_STEER_MODE: mode })
-  // The rejection is returned to this request; the runtime retries the message
-  // as a new turn once it processes the preceding turn/stopped notification.
-  const rejected = await f.page.call('_monkeyai/session/queue', { sessionId: f.id, action: 'sendNow', id: 'c' })
-  assert.ok('error' in rejected)
-  assert.match(rejected.error.message, /Session is (no longer accepting steer messages|not running)/)
+  // 已知未被本轮接收的消息仍在队列里，自动转成新轮次，不再向客户端返回失败弹窗。
+  await queue(f.page, f.id, 'sendNow', { id: 'c' })
   assert.equal((await f.pending).stopReason, 'end_turn')
   await waitQueue(f.page, f.id, q => q.messages.length === 0)
   assert.deepEqual(sent(f.rt), ['hang', 'echo:c', 'echo:b'])
+})
+
+for (const mode of ['reject-stopping', 'reject-stopped']) test(`${mode}: an explicitly retried unconfirmed steer becomes a normal message after rejection`, { timeout: 60_000 }, async t => {
+  const { rt, cp } = await scenario(t, { env: { FAKE_ENGINE_STEER_MODE: 'missing' } })
+  const page = await client(rt)
+  const id = await newSession(page, rt)
+  const pending = prompt(page, id, 'hang')
+  await turnStarted(page, id)
+  for (const key of ['b', 'c']) await queue(page, id, 'add', { id: key, text: 'echo:' + key })
+  await queue(page, id, 'sendNow', { id: 'c' })
+  page.notify('session/cancel', { sessionId: id })
+  assert.equal((await pending).stopReason, 'cancelled')
+  await waitQueue(page, id, q => q.paused && q.messages.find(m => m.id === 'c')?.steer?.state === 'unconfirmed')
+  await rt.stop()
+
+  const again = await launchRuntime({ root: rt.root, serverUrl: cp!.url, env: { FAKE_ENGINE_STEER_MODE: mode } })
+  try {
+    const connection = await client(again)
+    const current = prompt(connection, id, 'hang')
+    await turnStarted(connection, id)
+    await queue(connection, id, 'sendNow', { id: 'c' })
+    assert.equal((await current).stopReason, 'end_turn')
+    const remaining = await waitQueue(connection, id, q => q.messages.length === 1)
+    assert.equal(remaining.paused, true, 'resending the selected message does not resume the rest of the queue')
+    assert.deepEqual(remaining.messages.map(m => m.id), ['b'])
+    assert.deepEqual(sent(again), ['hang', 'hang', 'echo:c'])
+    assert.deepEqual(requests(again, 'session/steer').map(p => p.message), ['echo:c', 'echo:c'])
+    await queue(connection, id, 'resume')
+    await waitQueue(connection, id, q => q.messages.length === 0)
+    assert.deepEqual(sent(again), ['hang', 'hang', 'echo:c', 'echo:b'])
+  } finally {
+    await again.dispose()
+  }
+})
+
+test('a missing turn/stopped notification is recovered when steer confirms the engine is not running', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['b', 'c'], { FAKE_ENGINE_STEER_MODE: 'reject-stopped', FAKE_ENGINE_DROP_STOPPED: '1' })
+  await queue(f.page, f.id, 'sendNow', { id: 'c' })
+  assert.equal((await f.pending).stopReason, 'end_turn')
+  await waitQueue(f.page, f.id, q => q.messages.length === 0)
+  await f.page.until(() => {
+    const last = f.page.frames.filter(frame => {
+      const params = frame.message.params as { sessionId?: string; state?: { status?: string } } | undefined
+      return frame.direction === 'in' && frame.message.method === '_monkeyai/session/state' && params?.sessionId === f.id && params.state?.status !== undefined
+    }).at(-1)
+    return (last?.message.params as { state?: { status?: string } } | undefined)?.state?.status === 'idle'
+  }, 'the client receives idle after recovery and retries')
+  assert.deepEqual(sent(f.rt), ['hang', 'echo:c', 'echo:b'])
+  const history = await f.page.request<{ messages: { role: string; parts: unknown[] }[] }>('_monkeyai/session/messages', { sessionId: f.id })
+  for (const text of ['echo:c', 'echo:b']) {
+    assert.equal(history.messages.filter(m => m.role === 'user' && JSON.stringify(m.parts).includes(text)).length, 1)
+  }
+})
+
+test('a steer rejected while finishing does not settle the turn without a stop confirmation', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['b', 'c'], { FAKE_ENGINE_STEER_MODE: 'reject-stopping', FAKE_ENGINE_DROP_STOPPED: '1' })
+  let settled = false
+  void f.pending.then(() => { settled = true })
+  await queue(f.page, f.id, 'sendNow', { id: 'c' })
+  await waitQueue(f.page, f.id, q => q.messages.length === 2)
+  assert.equal(settled, false, 'no longer accepting steer is not a definitive stop')
+  assert.deepEqual(sent(f.rt), ['hang'])
+  await f.pause()
+  await queue(f.page, f.id, 'resume')
+  await waitQueue(f.page, f.id, q => q.messages.length === 0)
+  assert.deepEqual(sent(f.rt), ['hang', 'echo:c', 'echo:b'])
+})
+
+test('cancel stopped=true settles the turn even without a turn/stopped notification and keeps the queue paused', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['b'], { FAKE_ENGINE_DROP_STOPPED: '1' })
+  await f.pause()
+  const states = f.page.frames.filter(frame => frame.direction === 'in' && frame.message.method === '_monkeyai/session/state')
+  assert.ok(states.some(frame => (frame.message.params as { state?: { status?: string }; finish?: boolean }).state?.status === 'interrupted' && (frame.message.params as { finish?: boolean }).finish))
+  assert.deepEqual(sent(f.rt), ['hang'])
+  assert.equal((await prompt(f.page, f.id, 'echo:next')).stopReason, 'end_turn')
+  assert.deepEqual(sent(f.rt), ['hang', 'echo:next'])
+})
+
+test('cancel stopped=false waits for the actual stop notification before settling the turn', { timeout: 15_000 }, async t => {
+  const f = await fixture(t, ['b'], { FAKE_ENGINE_CANCEL_DELAY_MS: '250' })
+  let settled = false
+  void f.pending.then(() => { settled = true })
+  f.page.notify('session/cancel', { sessionId: f.id })
+  await f.page.until(() => f.rt.engineLog().some(entry => entry.direction === 'out' && (entry.message.result as { stopped?: boolean } | undefined)?.stopped === false), 'engine cancel still pending')
+  assert.equal(settled, false)
+  assert.equal((await f.pending).stopReason, 'cancelled')
+  await waitQueue(f.page, f.id, q => q.paused)
+  assert.deepEqual(sent(f.rt), ['hang'])
 })

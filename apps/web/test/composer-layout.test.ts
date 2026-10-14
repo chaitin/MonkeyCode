@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证输入行数、附件样式隔离、展开控制与 Escape 按层退出的行为。
+ * [OUTPUT]: 验证输入行数、新建任务项目入口可见性、附件样式隔离、展开控制与 Escape 按层退出的行为。
  * [POS]: 输入框布局回归入口；首页三行、会话两行，画布外观由 appearance 显式选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -154,6 +154,39 @@ test('model, context, and permission controls stay beside the send button', () =
   assert.match(composerCss, /\.composer-actions\s*\{[^}]*justify-content:\s*flex-end/s)
   assert.match(composerCss, /\.composer-send\s*\{[^}]*margin-left:\s*4px/s)
   assert.doesNotMatch(composerCss, /\.composer-send\s*\{[^}]*margin-left:\s*auto/s)
+})
+
+test('new-session project controls remain visible in every appearance, including expanded inputs', () => {
+  const { JSDOM } = createRequire(import.meta.url)('jsdom')
+  const rules = composerCss.match(/[^{}]+\.composer-footnote\s*\{[^}]*\}/g)
+  assert.ok(rules)
+  const dom = new JSDOM(`<style>${rules.join('\n')}</style>`)
+  const f = fixture()
+  try {
+    for (const newSession of [true, false]) {
+      for (const appearance of ['default', 'canvas', 'video'] as const) {
+        const composer = f.mount(`project-${appearance}-${newSession}`, { appearance, newSession, workspaceControl: 'Project selector' })
+        for (const expanded of [false, true]) {
+          if (expanded) composer.button('composer.expandInput').props.onClick()
+          const root = composer.find('div').find((node: any) => node.props.className === 'conversation-composer')
+          const footnote = composer.find('div').find((node: any) => node.props.className === 'composer-footnote')
+          const project = elements(footnote).find(node => node.props.className === 'composer-project')
+          assert.equal(project?.props.children, newSession ? 'Project selector' : undefined)
+          const element = dom.window.document.createElement('div')
+          element.className = root.props.className
+          for (const name of ['data-new-session', 'data-canvas-layout', 'data-expanded']) {
+            if (root.props[name]) element.setAttribute(name, '')
+          }
+          element.innerHTML = '<div class="composer-footnote"></div>'
+          const footer = element.firstElementChild
+          const hidden = Array.from(dom.window.document.styleSheets[0].cssRules).some((rule: any) =>
+            rule.style?.display === 'none' && footer.matches(rule.selectorText),
+          )
+          assert.equal(hidden, !newSession && appearance !== 'default', `${appearance} newSession=${newSession} expanded=${expanded} footer visibility`)
+        }
+      }
+    }
+  } finally { dom.window.close() }
 })
 
 test('composer appearance selects layout while new-session behavior stays independent', () => {

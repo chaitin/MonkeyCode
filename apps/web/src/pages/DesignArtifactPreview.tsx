@@ -58,7 +58,8 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
       const read = (assetPath: string) => agent.request<SessionFilePreview>(M.workspaceRead.name, { sessionId: scope.sessionId, path: assetPath })
       const result = await read(path)
       if (result.kind !== 'html' || typeof result.content !== 'string') throw new Error('HTML preview unavailable')
-      return hydrateHtmlAssets(path, result.content, read)
+      const link = (assetPath: string) => agent.request<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path: assetPath }).then(result => result.url)
+      return hydrateHtmlAssets(path, result.content, read, link)
     }).then(content => { if (active) setPage({ path, content }) }).catch(() => { if (active) setError(true) })
     return () => { active = false }
   }, [scope.accountId, scope.sessionId, path, revision, refresh])

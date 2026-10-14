@@ -1,9 +1,16 @@
+import type { VideoMode } from './models.ts'
+
 export const DESIGN_CANVAS_SCHEMA_VERSION = 1 as const
+/** 单次画布批操作的条数上限，保证一次 apply 原子落盘。 */
+export const MAX_CANVAS_BATCH_OPERATIONS = 1024
+/** 单个收纳组的成员上限：撤销「删除分组」要在一个批次里重建分组节点和全部成员，必须留在批操作上限以内。 */
+export const MAX_CANVAS_GROUP_MEMBERS = MAX_CANVAS_BATCH_OPERATIONS - 1
 export const DESIGN_CANVAS_TOOLS = [
   'canvas_get_document',
   'canvas_get_selection',
   'design_await_style_choice',
   'canvas_create_html',
+  'canvas_create_text',
   'canvas_add_artifact_asset',
   'canvas_commit_html',
   'canvas_prepare_pptx',
@@ -40,6 +47,7 @@ export const DESIGN_UI_TOOLS = [
   'canvas_import_video',
   'canvas_import_audio',
   'canvas_append_media_project',
+  'canvas_import_project_source',
   'canvas_append_video_image',
   'canvas_inspect_gif',
   'canvas_expand_gif_timeline',
@@ -52,10 +60,13 @@ export const DESIGN_UI_TOOLS = [
   'canvas_update_html',
   'canvas_html_image_media',
   'canvas_media',
+  'canvas_generate_media',
+  'canvas_resume_media',
   'canvas_prepare_pptx',
 ] as const
 /** 界面服务推的通知：画布改动（CanvasChangedNotification）、评审结果（CanvasJuryResult）、设计状态（{ sessionId, design }） */
 export const DESIGN_CANVAS_CHANGED = 'notifications/monkeyai/canvas/changed'
+export const DESIGN_CANVAS_ACTIVITY = 'notifications/monkeyai/canvas/activity'
 export const DESIGN_JURY_CHANGED = 'notifications/monkeyai/canvas/jury'
 export const DESIGN_STATE_CHANGED = 'notifications/monkeyai/design/state'
 /** canvas_media 的进度走 MCP progress：message 是阶段（identifying、generating、compositing），progress/total 是第几层/共几层 */
@@ -72,7 +83,7 @@ export interface CanvasDocument {
 
 export interface CanvasNodeBase {
   id: string
-  type: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project'
+  type: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project' | 'group'
   x: number
   y: number
   width: number
@@ -81,6 +92,8 @@ export interface CanvasNodeBase {
   title?: string
   locked?: boolean
   hidden?: boolean
+  /** 所属收纳组；成员保留世界坐标，不与图片图层 layerGroupId 混用。 */
+  groupId?: string
 }
 
 export interface ImageCanvasNode extends CanvasNodeBase {
@@ -128,6 +141,12 @@ export interface VideoGenerationParameters {
   fps?: number
 }
 
+/** 画布输入框的结构化生成请求，不经过 Agent 改写参数。 */
+export type CanvasGenerationInput = { nodeId: string; prompt: string } & (
+  | { kind: 'image'; parameters: { aspect_ratio: string; quality: '1K' | '2K' | '4K'; count: 1 } }
+  | { kind: 'video'; model: string; mode: VideoMode; references: Array<{ role: 'first_frame' | 'last_frame' | 'reference_image'; source_path: string }>; parameters: { aspect_ratio?: string; resolution?: string; duration_seconds?: number } }
+)
+
 export interface VideoCanvasVersion {
   id: string
   source: string
@@ -137,6 +156,43 @@ export interface VideoCanvasVersion {
   trimStartMs?: number
   trimEndMs?: number
   parameters?: VideoGenerationParameters
+  colorGrading?: VideoColorGrading
+  subtitles?: VideoSubtitle[]
+}
+
+export interface VideoColorLut {
+  name: string
+  size: number
+  domainMin: [number, number, number]
+  domainMax: [number, number, number]
+  /** RGB 三元组，红色索引变化最快（.cube 顺序）。 */
+  data: number[]
+}
+
+export interface VideoColorGrading {
+  lut?: VideoColorLut
+  lutIntensity: number
+  vibrance: number
+  saturation: number
+  temperature: number
+  tint: number
+  hue: number
+  brightness: number
+  exposure: number
+  contrast: number
+  blacks: number
+  whites: number
+  highlights: number
+  shadows: number
+  sharpen: number
+  clarity: number
+  smooth: number
+  blur: number
+  grain: number
+  vignette: number
+  atmosphere: number
+  bloom: number
+  dehaze: number
 }
 
 export interface VideoWatermark {
@@ -148,6 +204,8 @@ export interface VideoWatermark {
   opacity: number
   rotation: number
   layout: 'single' | 'tiled'
+  /** 单个水印的九宫格位置，锚点为对应九分区域左上角；省略时居中。 */
+  position?: 'top-left' | 'top-center' | 'top-right' | 'middle-left' | 'center' | 'middle-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
   spacing: number
   shadow: boolean
 }
@@ -160,8 +218,26 @@ export interface VideoTimelineClip {
   durationMs: number
 }
 
+/** 轻量视频字幕；位置是画面中的中心点比例，字号以 1080px 画面高度为基准，时间相对原视频。 */
+export interface VideoSubtitle {
+  id: string
+  text: string
+  x: number
+  y: number
+  fontFamily: string
+  fontSize: number
+  fontWeight: number
+  color: string
+  backgroundColor?: string
+  startMs: number
+  /** 不设置结束时间时持续到视频结尾。 */
+  endMs?: number
+}
+
 export interface VideoCanvasNode extends CanvasNodeBase {
   type: 'video'
+  /** 提示词自动命名可随生成更新；手动命名不被自动覆盖。 */
+  titleSource?: 'prompt' | 'user'
   /** 空白视频容器在生成结果写回前没有 source。 */
   source?: string
   empty?: boolean
@@ -171,6 +247,8 @@ export interface VideoCanvasNode extends CanvasNodeBase {
   parameters?: VideoGenerationParameters
   versions?: VideoCanvasVersion[]
   watermark?: VideoWatermark
+  colorGrading?: VideoColorGrading
+  subtitles?: VideoSubtitle[]
   clips?: VideoTimelineClip[]
   /** GIF 时间轴导出循环次数；0 表示无限循环。 */
   loopCount?: number
@@ -196,9 +274,22 @@ export interface CanvasTextStyle {
   opacity?: number
 }
 
+export type CanvasTextRole = 'note' | 'outline' | 'script' | 'storyboard' | 'assets'
+export interface CanvasTextVersion {
+  content: string
+  contentFormat?: 'plain' | 'markdown'
+  textRole?: CanvasTextRole
+  createdAt: number
+}
+
 export interface TextCanvasNode extends CanvasNodeBase, CanvasTextStyle {
   type: 'text'
   content: string
+  contentFormat?: 'plain' | 'markdown'
+  textRole?: CanvasTextRole
+  sourceNodeId?: string
+  sourceContent?: string
+  versions?: CanvasTextVersion[]
 }
 
 export type MediaProjectKind = 'video' | 'audio'
@@ -244,7 +335,11 @@ export interface MediaProjectCanvasNode extends CanvasNodeBase {
   tracks: MediaProjectTrack[]
 }
 
-export type CanvasNode = ImageCanvasNode | HtmlCanvasNode | VideoCanvasNode | AudioCanvasNode | TextCanvasNode | MediaProjectCanvasNode
+export interface GroupCanvasNode extends CanvasNodeBase {
+  type: 'group'
+}
+
+export type CanvasNode = ImageCanvasNode | HtmlCanvasNode | VideoCanvasNode | AudioCanvasNode | TextCanvasNode | MediaProjectCanvasNode | GroupCanvasNode
 
 export interface CanvasNodeCommonPatch {
   x?: number
@@ -255,15 +350,17 @@ export interface CanvasNodeCommonPatch {
   title?: string | null
   locked?: boolean
   hidden?: boolean
+  groupId?: string | null
 }
 
 export type CanvasNodePatch =
   | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null; compositeKey?: string; compositeError?: string | null })
   | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
-  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; clips?: VideoTimelineClip[]; loopCount?: number | null })
+  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; colorGrading?: VideoColorGrading | null; subtitles?: VideoSubtitle[] | null; clips?: VideoTimelineClip[]; loopCount?: number | null })
   | (CanvasNodeCommonPatch & { type: 'audio'; source?: string; durationMs?: number; trimStartMs?: number | null; trimEndMs?: number | null })
-  | (CanvasNodeCommonPatch & { type: 'text'; content?: string; fontFamily?: string; fontSize?: number; fontWeight?: number; color?: string; textAlign?: CanvasTextStyle['textAlign']; lineHeight?: number; letterSpacing?: number; backgroundColor?: string | null; opacity?: number })
+  | (CanvasNodeCommonPatch & { type: 'text'; content?: string; contentFormat?: 'plain' | 'markdown' | null; textRole?: CanvasTextRole | null; sourceNodeId?: string | null; sourceContent?: string | null; fontFamily?: string; fontSize?: number; fontWeight?: number; color?: string; textAlign?: CanvasTextStyle['textAlign']; lineHeight?: number; letterSpacing?: number; backgroundColor?: string | null; opacity?: number })
   | (CanvasNodeCommonPatch & { type: 'media-project'; projectKind?: MediaProjectKind; durationMs?: number; tracks?: MediaProjectTrack[] })
+  | (CanvasNodeCommonPatch & { type: 'group' })
 
 export type CanvasAtomicOperation =
   | { type: 'node.create'; node: CanvasNode }
@@ -276,7 +373,18 @@ export type CanvasAtomicOperation =
 export type CanvasOperation = CanvasAtomicOperation | { type: 'node.batch'; operations: CanvasAtomicOperation[] }
 
 export interface CanvasGetRequest { sessionId: string }
-export interface CanvasGetResponse { document: CanvasDocument }
+export interface CanvasGenerationTask {
+  request: CanvasGenerationInput
+  status: 'running' | 'failed'
+  resumable: boolean
+  error?: string
+}
+export interface CanvasActivityNotification {
+  sessionId: string
+  revision: number
+  tasks: Array<{ nodeId: string; kind: 'generating' | 'processing' }>
+}
+export interface CanvasGetResponse { document: CanvasDocument; generationTasks?: CanvasGenerationTask[]; activity?: CanvasActivityNotification }
 export interface CanvasApplyRequest { sessionId: string; operation: CanvasOperation }
 export interface CanvasApplyResponse { document: CanvasDocument }
 export interface CanvasEraseStroke { points: CanvasPoint[]; radius: number }
@@ -316,6 +424,7 @@ export interface CanvasHtmlUpdateRequest {
   sessionId: string
   nodeId: string
   content: string
+  expectedContent: string
 }
 
 export interface CanvasHtmlUpdateResponse { document: CanvasDocument }

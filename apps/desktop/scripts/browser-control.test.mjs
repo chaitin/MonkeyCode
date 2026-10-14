@@ -26,11 +26,11 @@ class Bridge extends EventEmitter {
     return { page }
   }
 }
-async function fixture(t, hello = {}, builtinVisibility) {
+async function fixture(t, hello = {}, builtin = {}) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-browser-test-'))
   const bridge = new Bridge(), stores = new Map()
   const storeFor = account => { if (!stores.has(account)) stores.set(account, new BrowserOperationStore(join(root, account))); return stores.get(account) }
-  const service = new BrowserService(bridge, storeFor, undefined, undefined, builtinVisibility)
+  const service = new BrowserService(bridge, storeFor, builtin.research, builtin.open)
   await service.start()
   const descriptor = service.activateRuntime('account1')
   const register = (sessionId = 'session1', extra = {}) => service.register({ sessionId, mode: 'auto', enabled: true, supportsImages: true, tools: BROWSER_TOOL_NAMES, ...extra })
@@ -74,19 +74,33 @@ test('MCP rejects missing authentication, webpage origins and forged tool identi
   assert.equal(f.bridge.executions.length, 0)
 })
 
-test('the agent explicitly reads and sets built-in browser visibility without touching tabs', async t => {
-  let visible = true
-  const changes = []
+test('MCP does not expose or accept built-in browser panel controls', async t => {
+  const f = await fixture(t)
+  const response = await fetch(f.descriptor.endpoint, { method: 'POST', headers: { Authorization: `Bearer ${f.descriptor.bearer}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) })
+  const { result } = await response.json()
+  for (const name of ['browser_builtin_set_visibility', 'browser_builtin_get_visibility']) {
+    assert.equal(result.tools.some(tool => tool.name === name), false)
+    assert.equal((await f.call(name, {}, name)).error.code, 'unsupported_capability')
+  }
+  for (const name of ['browser_research', 'browser_builtin_open']) {
+    assert.equal(Object.hasOwn(result.tools.find(tool => tool.name === name).inputSchema.properties, 'visible'), false)
+  }
+  assert.equal(f.bridge.requests.length, 0)
+})
+
+test('MCP searches and reads pages without accepting visibility arguments', async t => {
+  const received = []
   const f = await fixture(t, {}, {
-    get: scope => ({ visible, sessionId: scope.sessionId }),
-    set: (scope, value) => { visible = value; changes.push({ scope, visible: value }); return { visible } },
+    research: async (...args) => { received.push(['search', args.length]); return [] },
+    open: async (...args) => { received.push(['open', args.length]); return { url: args[1], title: 'Example', text: 'body' } },
   })
-  const hidden = await f.call('browser_builtin_set_visibility', { visible: false }, 'hide-browser')
-  assert.deepEqual(hidden.data, { visible: false })
-  assert.equal(f.bridge.requests.length, 0, 'panel visibility does not query or close extension tabs')
-  assert.deepEqual(changes, [{ scope: f.scope, visible: false }])
-  const state = await f.call('browser_builtin_get_visibility', {}, 'browser-visibility')
-  assert.deepEqual(state.data, { visible: false, sessionId: 'session1' })
+  assert.equal((await f.call('browser_research', { queries: ['one', 'two', 'three'] }, 'search')).outcome, 'succeeded')
+  assert.equal((await f.call('browser_builtin_open', { url: 'https://example.com/source' }, 'open')).outcome, 'succeeded')
+  for (const visible of [false, true]) {
+    assert.equal((await f.call('browser_research', { queries: ['one', 'two', 'three'], visible }, `search-${visible}`)).error.code, 'invalid_browser_arguments')
+    assert.equal((await f.call('browser_builtin_open', { url: 'https://example.com/source', visible }, `open-${visible}`)).error.code, 'invalid_browser_arguments')
+  }
+  assert.deepEqual(received, [['search', 3], ['open', 3]])
 })
 
 test('a tab belongs to one conversation at a time, and another cannot reach it', async t => {

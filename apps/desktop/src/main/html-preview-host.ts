@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 隔离视图、HTML 资源协议、快捷键转发与共享错误码。
  * [OUTPUT]: 导出 HtmlPreviewHost，提供预览、离屏截图和视图回收。
- * [POS]: 主进程 HTML 预览宿主；高分辨率截图失败时回退到 capturePage。
+ * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserWindow, WebContentsView, nativeImage, session, type NativeImage, type WebContents } from 'electron'
@@ -23,9 +23,8 @@ export const MAX_PREVIEWS_PER_OWNER = 4
 /** 截图前最多等页面加载、字体和图片就绪这么久 */
 const RENDER_DEADLINE_MS = 20_000
 const CAPTURE_ATTEMPTS = 3
-const CAPTURE_SCALE = 2
 
-async function captureHighResolution(contents: WebContents, width: number, height: number): Promise<NativeImage> {
+async function captureAtTargetSize(contents: WebContents, width: number, height: number): Promise<NativeImage> {
   const debug = contents.debugger
   let attached = false
   try {
@@ -33,24 +32,30 @@ async function captureHighResolution(contents: WebContents, width: number, heigh
       debug.attach('1.3')
       attached = true
     }
+    // clip.scale 会与设备像素倍率相乘；固定为 1，让目标尺寸就是导出像素尺寸。
+    await debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await debug.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
+    await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     const result = await debug.sendCommand('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
       captureBeyondViewport: false,
-      clip: { x: 0, y: 0, width, height, scale: CAPTURE_SCALE },
+      clip: { x: 0, y: 0, width, height, scale: 1 },
     }) as { data?: string }
     if (!result.data) throw new Error(ErrorCode.htmlPreviewUnavailable)
     return nativeImage.createFromBuffer(Buffer.from(result.data, 'base64'))
   } catch {
-    return contents.capturePage({ x: 0, y: 0, width, height })
+    const image = await contents.capturePage({ x: 0, y: 0, width, height })
+    if (image.isEmpty()) return image
+    // capturePage 可能携带 Retina 表示；先解码为像素图，再归一化备用路径的输出尺寸。
+    return nativeImage.createFromBuffer(image.toPNG()).resize({ width, height, quality: 'best' })
   } finally {
     if (attached && debug.isAttached()) debug.detach()
   }
 }
 
-function visuallyBlank(image: NativeImage): boolean {
+function visuallyBlank(image: NativeImage, bitmap: Buffer): boolean {
   const { width, height } = image.getSize()
-  const bitmap = image.toBitmap()
   const pixels = Math.min(width * height, Math.floor(bitmap.length / 4))
   if (!pixels) return true
   const step = Math.max(1, Math.floor(pixels / 131_072))
@@ -65,6 +70,14 @@ function visuallyBlank(image: NativeImage): boolean {
   }
   if (!visible) return true
   return changed < Math.min(32, Math.max(1, Math.ceil(sampled * 0.001)))
+}
+
+function renderedImageDataUrl(image: NativeImage, bitmap: Buffer): string {
+  // 必须检查实际透明度，而不是只看有没有 alpha 通道；全不透明的截图也可能有 alpha 通道。
+  for (let offset = 3; offset < bitmap.length; offset += 4) {
+    if (bitmap[offset]! < 255) return 'data:image/png;base64,' + image.toPNG().toString('base64')
+  }
+  return 'data:image/jpeg;base64,' + image.toJPEG(95).toString('base64')
 }
 
 /** HTML 使用无应用 preload 的原生视图，存储分区与应用及内置浏览器都分开。 */
@@ -177,6 +190,8 @@ export class HtmlPreviewHost {
       show: false,
       frame: false,
       useContentSize: true,
+      transparent: true,
+      backgroundColor: '#00000000',
       width,
       height,
       paintWhenInitiallyHidden: true,
@@ -227,8 +242,11 @@ export class HtmlPreviewHost {
       for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
         await renderer.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         renderer.webContents.invalidate()
-        const image = await captureHighResolution(renderer.webContents, width, height)
-        if (!image.isEmpty() && !visuallyBlank(image)) return 'data:image/png;base64,' + image.toPNG().toString('base64')
+        const image = await captureAtTargetSize(renderer.webContents, width, height)
+        if (!image.isEmpty()) {
+          const bitmap = image.toBitmap()
+          if (!visuallyBlank(image, bitmap)) return renderedImageDataUrl(image, bitmap)
+        }
         if (attempt + 1 < CAPTURE_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
       }
       throw new Error(ErrorCode.htmlPreviewUnavailable)

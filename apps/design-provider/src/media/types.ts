@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体能力的数据边界。
- * [OUTPUT]: 提供媒体模型、请求、产物和依赖类型。
+ * [OUTPUT]: 提供媒体模型、请求、产物、可恢复任务引用和依赖类型。
  * [POS]: 媒体服务与后端适配器的共享契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,6 +45,18 @@ export interface GeneratedVideo {
   height: number
   durationMs: number
   taskId: string
+}
+
+export interface MediaTaskReference {
+  id: string
+  baseUrl: string
+  modelId: string
+  providerModel: string
+}
+
+export interface MediaTaskOptions {
+  resume?: MediaTaskReference
+  accepted?(task: MediaTaskReference): Promise<void>
 }
 
 export interface GenerateImageInput {

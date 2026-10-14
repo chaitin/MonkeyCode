@@ -16,6 +16,7 @@ const compile = (source, output) => {
 }
 compile('../src/main/preview-page-turn.ts', 'preview-page-turn.cjs')
 compile('../src/main/chrome-login.ts', 'chrome-login.cjs')
+compile('../src/main/dpapi.ts', 'dpapi.cjs')
 compile('../src/main/browser-host.ts', 'browser-host.cjs')
 compile('../src/main/terminal-host.ts', 'terminal-host.cjs')
 compile('../../../packages/host-bridge/src/browser-url.ts', 'browser-url.cjs')

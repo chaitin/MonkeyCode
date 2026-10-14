@@ -42,6 +42,7 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.updateNotReady]: 'errors.codes.update_not_ready',
   [ErrorCode.workspaceHostUnavailable]: 'errors.codes.workspace_host_unavailable',
   [ErrorCode.browserUnavailable]: 'errors.codes.browser_unavailable',
+  [ErrorCode.chromeImportUnavailable]: 'errors.codes.chrome_import_unavailable',
   [ErrorCode.htmlPreviewUnavailable]: 'errors.codes.html_preview_unavailable',
   [ErrorCode.terminalExited]: 'errors.codes.terminal_exited',
   [ErrorCode.terminalNotFound]: 'errors.codes.terminal_not_found',
@@ -63,6 +64,8 @@ const REASON_KEYS: Record<string, string> = {
   // 引擎报错的原文由 runtime 在边界归一成这些码（engines/ohmyagent/errors.ts），原文认不出就原样透传
   engine_cancelled: 'errors.codes.engine_cancelled',
   engine_timeout: 'errors.codes.engine_timeout',
+  // 引擎在自己的预算内没回复（runtime 的 engine_no_response）：界面只说"没响应"，引擎原文留在运行日志里
+  engine_no_response: 'errors.timeout',
   engine_no_result: 'errors.codes.engine_no_result',
   engine_internal: 'errors.codes.engine_internal',
   session_missing: 'errors.codes.session_missing',
@@ -70,6 +73,14 @@ const REASON_KEYS: Record<string, string> = {
   upstream_unauthorized: 'errors.codes.upstream_unauthorized',
   upstream_rate_limited: 'errors.codes.upstream_rate_limited',
   upstream_unavailable: 'errors.codes.upstream_unavailable',
+  // 画布写保护：HTML 正文乐观并发冲突、缺失基线，以及收纳组成员数上限
+  canvas_html_content_conflict: 'errors.codes.canvas_html_content_conflict',
+  invalid_canvas_html_expected_content: 'errors.codes.invalid_canvas_html_expected_content',
+  canvas_group_full: 'errors.codes.canvas_group_full',
+  // 画布收纳分组的结构性操作：成员忙碌或锁定、以及不合法的选中集合
+  canvas_node_busy: 'errors.codes.canvas_node_busy',
+  canvas_node_locked: 'errors.codes.canvas_node_locked',
+  invalid_canvas_group_selection: 'errors.codes.invalid_canvas_group_selection',
 }
 
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
@@ -86,6 +97,8 @@ export function friendlyError(error: unknown, t: (key: string, options?: Record<
     return t('errors.unsupportedThinking', { effort: label(unsupported[1]), supported: unsupported[2].split(',').map(value => label(value.trim())).join(t('errors.listSeparator')) })
   }
   if (['session_running', 'Session is busy; cannot change thinking while running'].includes(message)) return t('errors.sessionRunning')
+  // 这条输入到的时候本轮已经收尾（引擎回"没在运行"）：运行时已把它排到队首并作为新一轮发出，别让用户以为丢了
+  if (['Session is not running', 'Session is no longer accepting steer messages'].includes(message)) return t('errors.turnEnded')
   if (/^(Internal error|Unknown error)$/i.test(message)) return t('errors.unknown')
   return message
 }

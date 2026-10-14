@@ -1,7 +1,6 @@
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
-import { hydrateHtmlAssets } from '@monkeyai/protocol/html-artifact'
 import type { DesignCanvasService } from '../canvas/service.ts'
 import type { DesignSessions } from '../sessions.ts'
 import { compositePreview } from './composite.ts'
@@ -61,13 +60,17 @@ export async function capturePreview(input: {
     const { cwd } = await input.sessions.context(sessionId)
     const read = async (path: string) => readWorkspacePreview(cwd, path)
     const scale = Math.min(1, MAX_RENDER_EDGE / target.width, MAX_RENDER_EDGE / target.height)
-    const width = Math.max(64, Math.round(target.width * scale)), height = Math.max(64, Math.round(target.height * scale))
+    const width = Math.max(1, Math.round(target.width * scale)), height = Math.max(1, Math.round(target.height * scale))
     const layers = target.layers?.map(layer => ({ ...layer, x: layer.x * scale, y: layer.y * scale, width: layer.width * scale, height: layer.height * scale }))
     let html: string
     if (layers?.length) html = await compositePreview({ requestId: '', sessionId, nodeId, path: target.path, width, height, ...(target.compositeMode ? { compositeMode: target.compositeMode } : {}), layers }, read)
     else {
       const source = await read(target.path)
-      if (source.kind === 'html' && typeof source.content === 'string') html = await hydrateHtmlAssets(target.path, source.content, read)
+      if (source.kind === 'html' && typeof source.content === 'string') {
+        html = await compositePreview({ requestId: '', sessionId, nodeId, path: target.path, width, height, layers: [
+          { nodeId, type: 'html', path: target.path, x: 0, y: 0, width, height, zIndex: 0, contentWidth: target.contentWidth ?? target.width, contentHeight: target.contentHeight ?? target.height },
+        ] }, async path => path === target.path ? source : read(path))
+      }
       else if (source.kind === 'image' && source.imageUrl) html = `<!doctype html><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:fill}</style><img src="${source.imageUrl}" alt="">`
       else throw new Error('canvas_preview_source_unavailable')
     }

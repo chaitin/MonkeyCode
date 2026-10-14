@@ -50,13 +50,13 @@ test('main registers the browser capability over WebSocket and the page reads it
   await service.start()
   service.activateRuntime('account1')
   const provider = browserCapability(() => service, 'test')
-  assert.equal(provider.manifest().provides.mcp[0].tools.includes('browser_focus_tab'), false, 'foreground focus is not exposed to agents')
+  for (const tool of ['browser_focus_tab', 'browser_builtin_get_visibility', 'browser_builtin_set_visibility']) {
+    assert.equal(provider.manifest().provides.mcp[0].tools.includes(tool), false, 'browser panel and foreground controls are not exposed to agents')
+  }
   assert.deepEqual(provider.manifest().session.profiles.default.preload_tools, [
     'mcp__monkeyai_browser__browser_tabs',
     'mcp__monkeyai_browser__browser_research',
     'mcp__monkeyai_browser__browser_builtin_open',
-    'mcp__monkeyai_browser__browser_builtin_get_visibility',
-    'mcp__monkeyai_browser__browser_builtin_set_visibility',
   ])
   const host = new CapabilityHost({ name: 'test', providers: [provider], onSessionDeleted() {}, log() {} })
   service.on('changed', () => host.refresh('browser'))

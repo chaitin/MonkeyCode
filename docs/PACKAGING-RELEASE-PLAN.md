@@ -35,7 +35,7 @@
 
 ### 3.3 固定工具链（`scripts/toolchains.mjs`）
 
-Go 版本写在 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native-host/go.mod` 保持一致），三个 Go 构建脚本通过 `GOTOOLCHAIN` 使用它，引擎子模块也按同一版本编，本机没有就自动下载。Rust 版本写在 `vendor/docserver/office-preview-server/rust-toolchain.toml`。Node 由 `.nvmrc` 和 `engines` 约束。打包用 `go version` 读回三个 Go 程序的编译器版本核对。CI 的 setup-go 读 go.mod 并开 `check-latest`，发行工作流按 rust-toolchain.toml 安装 Rust。
+Go 版本写在 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native-host/go.mod`、`apps/dpapi/go.mod` 保持一致），四个 Go 构建脚本通过 `GOTOOLCHAIN` 使用它，引擎子模块也按同一版本编，本机没有就自动下载。Rust 版本写在 `vendor/docserver/office-preview-server/rust-toolchain.toml`。Node 由 `.nvmrc` 和 `engines` 约束。打包用 `go version` 读回四个 Go 程序的编译器版本核对。CI 的 setup-go 读 go.mod 并开 `check-latest`，发行工作流按 rust-toolchain.toml 安装 Rust。
 
 ### 3.4 构建溯源（`scripts/build-info.mjs`）
 
@@ -50,7 +50,7 @@ Go 版本写在 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native
 - 日常 CI 的 Windows 任务跑 `pnpm test:package`；脚本测试的路径断言改用 `join`。
 - integration 任务用 govulncheck 扫运行时与浏览器连接程序（引擎只提醒不阻断），用 cargo audit 扫 Rust 依赖。
 - 发行工作流不恢复 pnpm 与 Go 缓存；签名与公证变量在 `scripts/package.mjs` 里只交给 electron-builder 子进程。
-- 配置了公证凭据的 macOS 包要通过 `stapler validate` 与 `spctl --assess`；Windows 签名核验覆盖四个随包程序。
+- 配置了公证凭据的 macOS 包要通过 `stapler validate` 与 `spctl --assess`；Windows 签名核验覆盖五个随包程序（含 Windows 专有的 DPAPI 解密程序）。
 - 更新索引里的历史日志最多保留 15 个版本。
 
 ## 4. 待做
@@ -74,4 +74,4 @@ Go 版本写在 `apps/runtime/go.mod` 的 `toolchain` 行（`apps/browser-native
 - 在 bin 目录放一个清单外的文件再 `pnpm package --dir`，文件被清掉；在产物 Resources 里多放一个文件，核对失败。
 - 工作区有改动、HEAD 没打 tag、tag 低于已有版本、提交不在 origin/main 上，发行模式一律拒绝，错误信息指出原因。
 - 版本脚本在任何时刻运行都给出高于当前版本的版本号。
-- 三个 Go 程序的 `go version` 等于 go.mod 固定的版本；产物 asar 里的 build-info 与本次构建一致。
+- 四个 Go 程序的 `go version` 等于 go.mod 固定的版本；产物 asar 里的 build-info 与本次构建一致。

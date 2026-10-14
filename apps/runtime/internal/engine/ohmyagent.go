@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖OhMyAgent 子进程公开 JSON-RPC 协议。
- * [OUTPUT]: 提供有界的引擎调用和类型化生命周期事件；新建与恢复共享初始化预算。
+ * [OUTPUT]: 提供有界的引擎调用和类型化生命周期事件；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑。
  * [POS]: 客户端引擎适配器；不属于 vendor 引擎实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,6 +28,10 @@ const (
 	quickTimeout = 5 * time.Second
 	// 资源更新与查询；发消息不设超时，靠取消结束。
 	slowTimeout = 30 * time.Second
+	// 预分配会话 ID：只建目录，但回复要排在别的会话的事件流后面才轮得上。它和创建同属一次新建
+	// （整次新建的预算是 150 秒），用 quickTimeout 会让引擎一拥塞就在第一步把整个操作判死；
+	// 给这一步 30 秒，剩下的预算留给创建本身。
+	prepareSessionTimeout = 30 * time.Second
 	// 新建与恢复都要校验专家资源并初始化工具；调用方的 context 仍限定剩余总预算。
 	sessionInitTimeout = 120 * time.Second
 	// 手动压缩要跑一次完整的摘要模型调用
@@ -98,6 +102,8 @@ type OhMyAgent struct {
 	snapshots    map[string]*ResourceSnapshot
 	// abandonedCreates：超时放弃、但引擎可能还在建的会话
 	abandonedCreates map[string]chan struct{}
+	// prepareTimeout：预分配预算，零值用 prepareSessionTimeout（测试里缩短）
+	prepareTimeout time.Duration
 }
 
 // NewOhMyAgent 建适配器；找不到二进制时报错。
@@ -586,8 +592,19 @@ func (e *OhMyAgent) PrepareSession(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	result, err := current.call(ctx, "session/generate_id", map[string]any{}, "", callOptions{timeout: quickTimeout})
+	late := make(chan LateReply, 1)
+	timeout := prepareSessionTimeout
+	if e.prepareTimeout > 0 {
+		timeout = e.prepareTimeout
+	}
+	result, err := current.call(ctx, "session/generate_id", map[string]any{}, "", callOptions{timeout: timeout, onLate: func(reply LateReply) { late <- reply }})
 	if err != nil {
+		// 超时和取消都会留下一个引擎可能已经建好的预分配目录：它连 ID 都还没交给任何人，
+		// 没人在它上面建会话，也不会被回收，只能等迟到的回复告诉我们 ID 再删掉
+		var timeoutErr *TimeoutError
+		if errors.As(err, &timeoutErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			e.abandonPreparation(current, late)
+		}
 		return "", err
 	}
 	var value struct {
@@ -595,6 +612,32 @@ func (e *OhMyAgent) PrepareSession(ctx context.Context) (string, error) {
 	}
 	_ = json.Unmarshal(result, &value)
 	return value.SessionID, nil
+}
+
+// abandonPreparation：放弃等待的预分配拿不到 ID，等迟到的成功回复送上门来再删掉那个空目录。
+// 条目带着 onLate 留在等待表里，回复到达或引擎退出（finish 会给未结束的等待补一个错误）时都会被派发，
+// 所以这个协程最长活到引擎进程结束，不会一直等下去。
+func (e *OhMyAgent) abandonPreparation(current *rpc, late chan LateReply) {
+	go func() {
+		reply := <-late
+		if reply.Err != nil || !e.isCurrent(current) {
+			return
+		}
+		var value struct {
+			SessionID string `json:"session_id"`
+		}
+		_ = json.Unmarshal(reply.Result, &value)
+		if value.SessionID == "" {
+			return
+		}
+		e.log(fmt.Sprintf("session/generate_id answered after the runtime gave up; deleting the stray preallocation %s", value.SessionID))
+		deleted, err := e.DeleteSession(context.Background(), value.SessionID)
+		if err != nil {
+			e.log(fmt.Sprintf("stray preallocation %s could not be deleted: %v", value.SessionID, err))
+		} else if !deleted {
+			e.log(fmt.Sprintf("stray preallocation %s could not be deleted: engine has no sessionDelete capability", value.SessionID))
+		}
+	}()
 }
 
 // UpdateResources 热更新会话的资源配置。
@@ -757,6 +800,40 @@ func (e *OhMyAgent) SwitchModel(ctx context.Context, sessionID, model string, co
 	return value.Model, value.ContextWindow, nil
 }
 
+func (e *OhMyAgent) GenerateContentTitle(ctx context.Context, sessionID, prompt string) (string, error) {
+	if !e.Info().Has("contentTitle") {
+		return "", &RPCError{Code: -32601, Message: "引擎不支持容器标题生成，请更新引擎"}
+	}
+	current, err := e.live()
+	if err != nil {
+		return "", err
+	}
+	raw, err := current.call(ctx, "session/generateTitle", map[string]any{"session_id": sessionID, "prompt": prompt, "content_only": true}, sessionID, callOptions{timeout: slowTimeout})
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", err
+	}
+	return result.Title, nil
+}
+
+// GenerateTitle 仅触发异步标题生成，结果沿用 session_summary 事件。
+func (e *OhMyAgent) GenerateTitle(ctx context.Context, sessionID, prompt string) error {
+	if !e.Info().Has("session/generateTitle") {
+		return &RPCError{Code: -32601, Message: "引擎不支持独立生成标题，请更新引擎"}
+	}
+	current, err := e.live()
+	if err != nil {
+		return err
+	}
+	_, err = current.call(ctx, "session/generateTitle", map[string]any{"session_id": sessionID, "prompt": prompt}, sessionID, callOptions{timeout: quickTimeout})
+	return err
+}
+
 // Compact 手动压缩上下文。
 func (e *OhMyAgent) Compact(ctx context.Context, sessionID string) (contextUsed, contextWindow *int64, err error) {
 	if !e.Info().Has("session/compact") {
@@ -835,14 +912,14 @@ func (e *OhMyAgent) stopCall(ctx context.Context, capability, method, message st
 	return value.Stopped, nil
 }
 
-// CancelTask 停止后台命令。
+// CancelTask 响应宿主手动停止：终态仍更新界面，但不唤醒模型续跑。
 func (e *OhMyAgent) CancelTask(ctx context.Context, sessionID, taskID string) (bool, error) {
-	return e.stopCall(ctx, "taskControl", "task/cancel", "引擎不支持停止任务，请更新引擎", map[string]any{"session_id": sessionID, "task_id": taskID})
+	return e.stopCall(ctx, "taskControl", "task/cancel", "引擎不支持停止任务，请更新引擎", map[string]any{"session_id": sessionID, "task_id": taskID, "suppress_continuation": true})
 }
 
-// CancelSubagent 停止后台子代理。
+// CancelSubagent 响应宿主手动停止，避免停止通知让父会话重新派活。
 func (e *OhMyAgent) CancelSubagent(ctx context.Context, sessionID, agentID string) (bool, error) {
-	return e.stopCall(ctx, "subagentControl", "subagent/cancel", "引擎不支持停止子代理，请更新引擎", map[string]any{"session_id": sessionID, "agent_id": agentID})
+	return e.stopCall(ctx, "subagentControl", "subagent/cancel", "引擎不支持停止子代理，请更新引擎", map[string]any{"session_id": sessionID, "agent_id": agentID, "suppress_continuation": true})
 }
 
 // SetThinking 修改会话的思考设置。

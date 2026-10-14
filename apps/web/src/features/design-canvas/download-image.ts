@@ -1,4 +1,4 @@
-import type { CanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
+import type { CanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
 
 export type ImageExportFormat = 'png' | 'jpg' | 'webp' | 'svg'
 
@@ -14,13 +14,11 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   })
 }
 
-export async function downloadCanvasImage(node: CanvasNode, members: ImageCanvasNode[], designPath: string, read: (path: string) => Promise<SessionFilePreview>, format: ImageExportFormat): Promise<void> {
+export async function downloadCanvasImage(node: CanvasNode, members: ImageCanvasNode[], designPath: string, read: (path: string) => Promise<Blob>, format: ImageExportFormat): Promise<void> {
   if (node.type !== 'image' && node.type !== 'html') throw new Error('该节点不能导出为图片')
   if (format === 'svg') {
     if (!canDownloadSvg(node) || members.length) throw new Error('只有 SVG 源文件可下载为 SVG')
-    const file = await read(`${designPath}/${node.source}`)
-    if (file.kind !== 'image' || !file.imageUrl?.startsWith('data:image/svg+xml;base64,')) throw new Error('SVG 源文件不可用')
-    const blob = await (await fetch(file.imageUrl)).blob()
+    const blob = await read(`${designPath}/${node.source}`)
     const svg = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml')
     if (svg.documentElement.localName !== 'svg' || svg.documentElement.namespaceURI !== 'http://www.w3.org/2000/svg' || svg.getElementsByTagName('parsererror').length) throw new Error('SVG 源文件无效')
     saveDownload(blob, node.title || '图片', format)
@@ -30,9 +28,11 @@ export async function downloadCanvasImage(node: CanvasNode, members: ImageCanvas
   const images = await Promise.all(layers.map(async layer => {
     const source = layer.type === 'image' ? layer.source : layer.preview
     if (!source) throw new Error('请先生成 HTML 预览截图，再下载图片')
-    const file = await read(`${designPath}/${source}`)
-    if (file.kind !== 'image' || !file.imageUrl) throw new Error('图片内容不可用')
-    return { layer, image: await loadImage(file.imageUrl) }
+    const blob = await read(`${designPath}/${source}`)
+    // 用本地 Blob 地址解码，避免受保护文件地址跨域污染导出画布。
+    const url = URL.createObjectURL(blob)
+    try { return { layer, image: await loadImage(url) } }
+    finally { URL.revokeObjectURL(url) }
   }))
   const first = images[0]
   const crop = node.type === 'image' && !members.length ? node.crop : undefined

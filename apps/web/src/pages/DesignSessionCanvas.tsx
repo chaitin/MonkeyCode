@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useEffect, useState, type ReactNode } from 'react'
 import { readSessionUiState, writeSessionUiState, type SessionSurface } from '@/shared/session-ui-state'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { CanvasNode } from '@monkeyai/protocol'
@@ -25,13 +25,13 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   const [surface, setSurface] = useState<DesignSurface>(() => readSessionUiState(sessionId).designSurface ?? 'canvas')
   const [researchHold, setResearchHold] = useState(false)
   const [previewNodeId, setPreviewNodeId] = useState<string>()
-  const previousCanvasRevision = useRef(preview?.revision)
   const leaseId = `canvas:${sessionId}`
   const showsCanvas = Boolean(preview)
   // 设计能力推来的画布改动（Agent 或别的窗口）、评审结果与设计状态。
   // 通知流断开又接上（runtime 或设计能力重启、连接闪断）时，断开期间的改动没推过来：补读这个会话的画布与设计状态，把选区交回去
   useEffect(() => onDesignNotification({
     canvasChanged: value => useDesignCanvas.getState().changed(value),
+    canvasActivity: value => useDesignCanvas.getState().activityChanged(value),
     juryChanged: value => useDesignCanvas.getState().juryChanged(value),
     stateChanged: ({ sessionId: id, design }) => useSessions.getState().applyDesign(id, design),
     resync: () => {
@@ -56,14 +56,10 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   }
   useEffect(() => host.browser.onResearch?.(target => {
     if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return
-    if (target.phase === 'done') {
-      setResearchHold(false)
-      show('canvas')
-      return
-    }
+    if (target.phase === 'done') return
     if (!/^https?:/i.test(target.url)) return
+    // 检索通知可能晚于用户关闭到达，只更新内容模式，不改变面板开关。
     setResearchHold(true)
-    show('browser')
   }), [scope.accountId, sessionId])
   useEffect(() => host.browser.onBuiltinVisibility?.(target => {
     if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return
@@ -73,13 +69,6 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, cha
   useEffect(() => {
     void host.browser.reportBuiltinVisibility?.(scope, surface === 'browser').catch(() => {})
   }, [scope, surface])
-  useEffect(() => {
-    const previous = previousCanvasRevision.current
-    previousCanvasRevision.current = preview?.revision
-    if (preview?.revision === undefined || preview.revision === previous) return
-    setResearchHold(false)
-    show('canvas')
-  }, [preview?.revision])
   const canvas = isValidElement(children) ? cloneElement(children, { onPreview: (nodeId?: string) => { setResearchHold(false); show('browser', nodeId) } } as Record<string, unknown>) : children
   return (
     <div className="design-session-canvas">
