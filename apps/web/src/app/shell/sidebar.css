@@ -73,21 +73,14 @@
   }
   .group[data-collapsible='icon'] .sidebar-brand > span,
   .group[data-collapsible='icon'] .sidebar-brand [data-sidebar='trigger'],
-  .group[data-collapsible='icon'] .sidebar-compose [data-slot='kbd'],
-  .group[data-collapsible='icon'] .sidebar-search,
-  .group[data-collapsible='icon'] .sidebar-content > .sidebar-section:not(.sidebar-navigation),
+  .group[data-collapsible='icon'] .sidebar-navigation,
+  .group[data-collapsible='icon'] .sidebar-content > .sidebar-section,
   .group[data-collapsible='icon'] .sidebar-empty,
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] [data-sidebar='menu-button'] > span,
   .group[data-collapsible='icon'] .sidebar-settings-tail {
     display: none;
   }
   /* 收起态按钮是 32px。侧栏 3rem（48px）时左右各留 8px，紧凑但不贴边。 */
-  .group[data-collapsible='icon'] .sidebar-navigation {
-    padding-inline: 8px;
-  }
-  .group[data-collapsible='icon'] .sidebar-compose {
-    display: none;
-  }
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
     padding-inline: 8px;
   }
@@ -109,9 +102,12 @@
 }
 .app-sidebar .sidebar-content {
   gap: 10px;
-  /* 列表超长时会滚到 footer 底下被硬切，底部做一段渐变淡出；底部留白不小于渐变高度，滚到底时最后一项不会落进渐变里 */
-  padding-bottom: 16px;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+  /* 新建和搜索固定在列表上方，列表超长时上下两端都会被硬切：顶部滚到搜索框底下、底部滚到 footer 底下，
+     两端各做一段渐变淡出；两端留白不小于渐变高度，滚到头时第一项和最后一项不会落进渐变里。
+     键盘 Tab 把行滚进视野时也按同样的距离停，焦点行不会停在渐变里 */
+  padding-block: 10px 16px;
+  scroll-padding-block: 10px 16px;
+  mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 16px), transparent);
 }
 .app-sidebar .sidebar-section {
   padding: 0 10px;

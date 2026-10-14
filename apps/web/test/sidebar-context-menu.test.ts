@@ -61,7 +61,7 @@ test('right-clicking a session or project opens the shared row menu, other spots
     './router': { get router() { return router } },
   }
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
-  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarContent' ? Div : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarContent' || key === 'SidebarGroup' ? Div : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : key === 'DropdownMenu' ? Menu : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
@@ -130,9 +130,11 @@ test('right-clicking a session or project opens the shared row menu, other spots
   await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.filter((s: any) => s.id !== 'b') }))
   assert.equal(menu(), null)
 
-  // 行以外的地方不接管，交给全局编辑菜单
+  // 行以外的地方不接管，交给全局编辑菜单：列表里的分组标题，以及列表上方固定的新建按钮
+  const groupLabel = [...container.querySelectorAll('div')].find(node => node.textContent === 'nav.pinned')!
+  assert.equal(await rightClick(groupLabel), false, 'other spots in the list fall through to the edit menu')
   const compose = [...container.querySelectorAll('button')].find(node => node.textContent === 'nav.newSession')!
-  assert.equal(await rightClick(compose), false, 'other spots in the sidebar fall through to the edit menu')
+  assert.equal(await rightClick(compose), false, 'the pinned compose button falls through to the edit menu')
 
   // 触屏长按：菜单弹出后松手补的那次点击被吞掉；下一次按下是新手势，点击照常打开
   await React.act(async () => useSessions.setState({ sessions: [...useSessions.getState().sessions, session('c')] }))
@@ -147,4 +149,9 @@ test('right-clicking a session or project opens the shared row menu, other spots
   assert.equal(await rightClick(link('a')), true)
   await click(link('a'))
   assert.equal(page(), 'a')
+  // 长按后先按了列表上方的新建按钮，再用键盘打开会话（没有按下事件）：这也是新手势，点击照常打开
+  assert.equal(await rightClick(link('c'), 'touch'), true)
+  await React.act(async () => { compose.dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  await click(link('c'))
+  assert.equal(page(), 'c', 'a press on the pinned compose button starts a new gesture')
 })
