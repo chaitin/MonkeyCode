@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影与 DOM 替身。
- * [OUTPUT]: 验证置顶、归档、折叠项目的状态圆点合成和项目键盘排序。
+ * [OUTPUT]: 验证置顶、归档、折叠项目的状态圆点合成、项目键盘排序和搜索框的显隐。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
 
-// 侧栏的置顶组、折叠的归档组、行菜单里的置顶/归档，以及项目的键盘与菜单排序。
+// 侧栏的置顶组、折叠的归档组、行菜单里的置顶/归档，项目的键盘与菜单排序，以及没有会话时的搜索。
 test('pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard', { timeout: 15000 }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
@@ -60,7 +60,8 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const GroupLabel = (props: any) => (props.render ? Button(props) : Pass(props))
   const List = ({ children, ...props }: any) => React.createElement('ul', props, children)
   const Item = ({ children, ...props }: any) => React.createElement('li', props, children)
-  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarGroupLabel' ? GroupLabel : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
+  const SearchInput = (props: any) => React.createElement('input', props)
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarGroupLabel' ? GroupLabel : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : key === 'SidebarInput' ? SearchInput : Pass })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
@@ -215,4 +216,27 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   await click(archivedFolder)
   assert.ok(archivedFolder.parentElement!.contains(link('b')), 'the archived project task sits in its project folder')
   assert.ok(!archivedFolder.parentElement!.contains(link('a')))
+
+  // 搜索：会话删光了但还有项目，搜索框留着，项目照样能搜、搜索词也清得掉；会话和项目都没了才收起，搜索词一并清掉
+  const search = () => container.querySelector<HTMLInputElement>('input[placeholder="nav.search"]')
+  const type = async (value: string) => React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search()!, value)
+    search()!.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  const shows = (text: string) => [...container.querySelectorAll('p')].some(node => node.textContent === text)
+  await React.act(async () => useSessions.setState({ sessions: [] }))
+  assert.ok(search(), 'projects alone are still searchable')
+  await type('zzz')
+  assert.equal(projectButton('p'), null)
+  assert.ok(shows('nav.noMatch') && !shows('nav.noSessions'), 'a search over projects says no match, not no sessions')
+  await type('q')
+  assert.ok(projectButton('q') && !projectButton('p'), 'projects filter by name without any session')
+  projects.projects = []
+  await React.act(async () => useSessions.setState({ sessions: [] }))
+  assert.equal(search(), null, 'nothing left to search hides the box')
+  assert.ok(shows('nav.noSessions') && !shows('nav.noMatch'), 'the leftover query is cleared, so only the empty state shows')
+  projects.projects = [project('p')]
+  await React.act(async () => useSessions.setState({ sessions: [] }))
+  assert.equal(search()!.value, '', 'the box comes back empty')
+  assert.ok(projectButton('p'))
 })

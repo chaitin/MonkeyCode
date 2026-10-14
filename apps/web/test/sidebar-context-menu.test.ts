@@ -61,7 +61,7 @@ test('right-clicking a session or project opens the shared row menu, other spots
     './router': { get router() { return router } },
   }
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
-  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarContent' || key === 'SidebarGroup' ? Div : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
+  dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarContent' ? Div : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
   dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : key === 'DropdownMenu' ? Menu : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
@@ -149,9 +149,17 @@ test('right-clicking a session or project opens the shared row menu, other spots
   assert.equal(await rightClick(link('a')), true)
   await click(link('a'))
   assert.equal(page(), 'a')
-  // 长按后先按了列表上方的新建按钮，再用键盘打开会话（没有按下事件）：这也是新手势，点击照常打开
+  // 长按后在列表以外按下（顶部的新建按钮、侧栏外），或者直接用键盘回车打开会话：都是新手势，点击照常打开
   assert.equal(await rightClick(link('c'), 'touch'), true)
   await React.act(async () => { compose.dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
   await click(link('c'))
   assert.equal(page(), 'c', 'a press on the pinned compose button starts a new gesture')
+  assert.equal(await rightClick(link('a'), 'touch'), true)
+  await React.act(async () => { document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true })) })
+  await click(link('a'))
+  assert.equal(page(), 'a', 'a press outside the sidebar starts a new gesture')
+  assert.equal(await rightClick(link('c'), 'touch'), true)
+  await React.act(async () => { link('c').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  await click(link('c'))
+  assert.equal(page(), 'c', 'a keyboard activation is never taken for the long-press release')
 })

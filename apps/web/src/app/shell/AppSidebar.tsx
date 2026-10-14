@@ -122,6 +122,9 @@ export function AppSidebar() {
   const setPinned = useSessions((s) => s.setPinned)
   const setArchived = useSessions((s) => s.setArchived)
   const [query, setQuery] = useState('')
+  // 会话和项目都能按名字搜；两样都没有时没什么可搜，搜索框收起，搜索词一并清掉，免得过滤停在那里却没处清
+  const searchable = sessions.length > 0 || projects.length > 0
+  useEffect(() => { if (!searchable) setQuery('') }, [searchable])
   const [renaming, setRenaming] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [archivedOpen, setArchivedOpen] = useState(false)
@@ -139,9 +142,17 @@ export function AppSidebar() {
   const [rowMenu, setRowMenu] = useState<{ kind: 'session' | 'project'; id: string; x: number; y: number } | null>(null)
   const [rowMenuOpen, setRowMenuOpen] = useState(false)
   // 触屏长按弹出菜单后，松手时浏览器可能再补一次点击；吞掉它，免得顺手打开会话或折叠项目。
-  // 侧栏里任何一次新的按下都是新手势，包括列表上方固定的新建和搜索
+  // 之后任何一次新的按下或按键都是新手势：不管落在列表、顶部、底部、弹出菜单还是侧栏外，都不再吞
   const swallowClick = useRef(false)
-  const resetSwallowClick = () => { swallowClick.current = false }
+  useEffect(() => {
+    const reset = () => { swallowClick.current = false }
+    window.addEventListener('pointerdown', reset, true)
+    window.addEventListener('keydown', reset, true)
+    return () => {
+      window.removeEventListener('pointerdown', reset, true)
+      window.removeEventListener('keydown', reset, true)
+    }
+  }, [])
   const menuOpenFor = (kind: 'session' | 'project', id: string) => rowMenuOpen && rowMenu?.kind === kind && rowMenu.id === id
   // 只接管会话行和项目标题；落在别处（分组标题、空白处）就放行，全局编辑菜单照常处理
   const openRowMenu = (event: ReactMouseEvent<HTMLElement>) => {
@@ -414,7 +425,7 @@ export function AppSidebar() {
       <SidebarBrand />
 
       {/* 新建和搜索固定在列表上方，不跟着会话列表滚走 */}
-      <SidebarGroup className="sidebar-section sidebar-navigation gap-1" onPointerDownCapture={resetSwallowClick}>
+      <SidebarGroup className="sidebar-section sidebar-navigation gap-1">
         <SidebarGroupContent>
           <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true })}>
             <HugeiconsIcon icon={NoteEditIcon} size={16} strokeWidth={1.6} />
@@ -422,8 +433,7 @@ export function AppSidebar() {
             <HotkeyHint id="newSession" className="ml-auto" />
           </Button>
         </SidebarGroupContent>
-        {/* 没有会话时不放搜索框；但还留着搜索词时不能收起，否则过滤停在那里却没处清 */}
-        {(sessions.length > 0 || query !== '') && (
+        {searchable && (
           <SidebarGroupContent className="sidebar-search relative">
             <HugeiconsIcon icon={Search01Icon} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
             <SidebarInput placeholder={t('nav.search')} value={query} onChange={(e) => setQuery(e.target.value)} className="sidebar-search-input pl-8" />
@@ -434,7 +444,6 @@ export function AppSidebar() {
       <SidebarContent
         className="sidebar-content"
         onContextMenu={openRowMenu}
-        onPointerDownCapture={resetSwallowClick}
         onClickCapture={(event) => {
           if (!swallowClick.current) return
           swallowClick.current = false
