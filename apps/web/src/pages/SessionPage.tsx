@@ -15,6 +15,7 @@ import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
+import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
@@ -367,6 +368,7 @@ export function SessionPage() {
               skillsLoading={!hasConfig}
               capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
                 onManage={settingsDialog.show} />}
+              expertControl={view.design ? undefined : <ExpertChip sessionId={view.id} expertId={view.expertId} />}
               modelControl={
                 <SessionControls
                   models={modelList}

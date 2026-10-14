@@ -14,6 +14,7 @@ import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
+import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
 import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
@@ -79,7 +80,9 @@ export function HomePage() {
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
   const models = config?.models.all.filter(isChatModel) ?? []
-  const expertModel = experts.find((item) => item.id === expert)?.default_model
+  // 设计会话总由 runtime 换成设计专家；设计模式下按通用助理算默认值，原选择保留到退出设计模式。
+  const activeExpert = designMode ? '' : expert
+  const expertModel = experts.find((item) => item.id === activeExpert)?.default_model
   const defaultModel =
     [expertModel, config?.models.default_model_id].find((id) => models.some((model) => model.id === id && model.ready)) ?? models.find((model) => model.ready)?.id
   const selectedModel = models.find((model) => model.id === (modelChoice ?? defaultModel))
@@ -133,7 +136,7 @@ export function HomePage() {
       const id = await createSession(
         dir,
         withInitialDesignPreferences(text, design?.designType, t('design.preference.header'), stylePreference, systemPreference),
-        { projectId: selectedProject?.id, profile: expert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design },
+        { projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design },
         attachments,
       )
       if (selectedStyle || selectedSystem) {
@@ -215,10 +218,11 @@ export function HomePage() {
                 onPickFolder={host.kind === 'electron' ? () => void pick() : undefined}
               />
             }
-            skillCommands={draftSkillCommands(config, expert, resourceChanges)}
+            skillCommands={draftSkillCommands(config, activeExpert, resourceChanges)}
             skillsLoading={!config}
-            capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={expert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
-              draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: setExpert }} />}
+            capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={activeExpert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
+              draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: designMode ? undefined : setExpert }} />}
+            expertControl={<ExpertChip expertId={activeExpert} disabled={!ready || busy} onClear={() => { setExpert(''); composer.current?.focus() }} />}
             mode={mode}
             onModeChange={setMode}
             onSubmit={start}

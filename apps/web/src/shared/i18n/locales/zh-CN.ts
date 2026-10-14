@@ -505,7 +505,7 @@ export default {
     experts: {
       label: '专家', title: '选择处理这次任务的角色', hint: '每个对话选择一位专家，也可以使用通用助手。专家会带上自己的工作要求和技能。',
       existingHint: '当前角色用于整段对话。选择其他角色后会新建对话，聊天记录保留在原对话中。',
-      current: '当前对话的角色', currentRole: '当前角色：{{name}}', changeHint: '更换角色会新建对话，原聊天记录保留。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', newConversation: '以所选角色新建对话', manage: '管理专家',
+      current: '当前对话的角色', currentRole: '当前角色：{{name}}', useGeneral: '改用通用助理', changeHint: '更换角色会新建对话，原聊天记录保留。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', newConversation: '以所选角色新建对话', manage: '管理专家',
       libraryHint: '在这里创建和管理专家。使用时，在新对话的“专家”入口选择一位角色。',
     },
     issues: {

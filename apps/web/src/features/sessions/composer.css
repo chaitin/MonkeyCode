@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量。
- * [OUTPUT]: 提供输入框、能力菜单与附件样式，操作栏统一靠左，发送按钮统一靠右。
+ * [OUTPUT]: 提供输入框、能力菜单、专家标识与附件样式，操作栏统一靠左，发送按钮统一靠右。
  * [POS]: features/sessions 的输入区域样式入口，由 ConversationComposer 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -492,6 +492,53 @@
   --composer-tool-fg: var(--foreground);
 }
 
+/* 专家标识：选中态用主题色底和次级按钮区分开；名称过长截断，完整说明在 title 里。 */
+.composer-expert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 12em;
+  height: 24px;
+  margin-left: 4px;
+  padding: 0 8px 0 7px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 10%, transparent);
+  color: var(--foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: default;
+}
+.composer-expert:has(.composer-expert-clear) {
+  padding-right: 3px;
+}
+.composer-expert-icon {
+  flex-shrink: 0;
+  color: var(--primary);
+}
+.composer-expert-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer-expert-clear {
+  display: grid;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.composer-expert-clear:hover { background: color-mix(in srgb, var(--foreground) 9%, transparent); color: var(--foreground); }
+.composer-expert-clear:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.composer-expert-clear:disabled { cursor: not-allowed; opacity: .5; }
+
 .composer-model-chevron {
   color: var(--muted-foreground);
   transition: transform 140ms;
@@ -714,6 +761,9 @@
   .composer-options-icon {
     position: static;
   }
+  .composer-expert {
+    max-width: 9em;
+  }
 }
 @container composer (max-width: 440px) {
   .composer-toolbar {
@@ -742,6 +792,10 @@
   .composer-options,
   .composer-permission {
     padding-inline: 4px;
+  }
+  /* 最窄时只留图标；名称在读屏文本里，名称和说明在 title 里。 */
+  .composer-expert-name {
+    display: none;
   }
 }
 @container composer (max-width: 260px) {

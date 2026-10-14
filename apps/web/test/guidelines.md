@@ -76,6 +76,7 @@
 - `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
 - `errors.test.ts`：回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
 - `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths。
+- `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
 - `feedback-dialog.test.ts`：回归场景包括：opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer。
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
 - `guard-web-preview.test.ts`：验证 HTML 预览宽度适配、纵向滚动与已有 viewport 保留，以及最大允许源文件经网页/幻灯片/媒体预览加工后不超过发布预算。

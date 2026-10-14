@@ -464,6 +464,17 @@ test('capability expert choice is single select and only changes the new convers
   assert.deepEqual(selected, ['writer'])
 })
 
+test('a draft without expert choice (design tasks) omits the expert entry but keeps the other sections', async t => {
+  const { catalog } = capabilityFixture()
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: {} }, {
+    expertId: '', draft: { changes: [], onChange: () => {} }, onManage: () => {},
+  })
+  await click(button('composer.actions', view))
+  const menu = document.querySelector('.composer-options-menu')!
+  assert.doesNotMatch(menu.textContent!, /capabilities.experts.label/)
+  for (const section of ['rules', 'skills', 'tools']) assert.ok(button('capabilities.' + section + '.label', menu))
+})
+
 test('composer experts and connectors place selections first without ownership groups', async t => {
   const catalog = config()
   catalog.expertSummaries = [

@@ -25,13 +25,13 @@ interface CapabilityProps {
   onUseSkill?(): void
 }
 
-/** New conversations edit a draft; existing conversations use only their own saved choices. */
+/** New conversations edit a draft; existing conversations use only their own saved choices. Drafts without onExpertChange hide expert choice. */
 export function ConversationCapabilities(props: CapabilityProps & ({
   sessionId: string
   draft?: never
 } | {
   sessionId?: never
-  draft: { changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void; onExpertChange(id: string): void }
+  draft: { changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void; onExpertChange?(id: string): void }
 })) {
   const { t } = useTranslation()
   const config = useSettings(s => s.config)
@@ -100,7 +100,7 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     <ComposerSubmenu label={t('capabilities.rules.label')} icon={Shield01Icon} disabled={props.disabled} onOpen={refresh}>
       {feedback(common.loading || config?.rulesReady === false)}<RulesPanel {...common} loading={common.loading || config?.rulesReady === false} items={rules} onChange={change} />
     </ComposerSubmenu>
-    {props.draft && <ComposerSubmenu label={t('capabilities.experts.label')} icon={SparklesIcon} disabled={props.disabled || !config}>
+    {props.draft?.onExpertChange && <ComposerSubmenu label={t('capabilities.experts.label')} icon={SparklesIcon} disabled={props.disabled || !config}>
       <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={expert?.id ?? props.expertId ?? ''} onSelect={props.draft.onExpertChange} />
     </ComposerSubmenu>}
     <ComposerSubmenu label={t('capabilities.skills.label')} icon={BookOpen01Icon} disabled={props.disabled} onOpen={refresh}>

@@ -57,6 +57,8 @@ interface ComposerProps {
   sessionId?: string
   modelControl: ReactNode
   capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
+  /** 当前专家的常驻标识，紧跟「+」菜单；专家选择本身在菜单里 */
+  expertControl?: ReactNode
   skillCommands?: SkillCommand[]
   skillsLoading?: boolean
   /** 工作区文件搜索；不传时 @ 只是普通字符。会话页传 sessionId 作用域，首页有文件夹时传 cwd 作用域 */
@@ -100,6 +102,7 @@ function ComposerBody({
   sessionId,
   modelControl,
   capabilityControl,
+  expertControl,
   skillCommands = [],
   skillsLoading,
   searchFiles,
@@ -738,6 +741,7 @@ function ComposerBody({
                   onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                   {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
                 </ComposerMenu>
+                {expertControl}
                 {designControls}
               </div>
               <div className="composer-actions">
