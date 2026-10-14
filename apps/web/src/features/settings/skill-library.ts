@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { resourceCategory } from '@monkeyai/protocol/resource-ownership'
-import { resourceNameVariants, resourceSearchText } from './localized'
+import { resourceBaseName, resourceNameVariants, resourceSearchText } from './localized'
 import type { ResourceCategory } from '@monkeyai/protocol'
 import type { ConfigView, ServerSkill } from './store'
 
@@ -24,7 +24,9 @@ export interface SkillEntry {
   category: ResourceCategory
   tags: { id: string; name: string }[]
   server?: ServerSkill
-  /** name 是显示的名称，用于排序；names 是所有语言的名称，用于匹配 */
+  /** 命令名：服务端解析 SKILL.md 得到的原始 name，不翻译；列表显示成「/命令名 显示名」 */
+  command: string
+  /** name 是显示的名称，用于排序；names 是所有语言的名称（含命令名），用于匹配 */
   search: { name: string; names: string; tags: string; description: string }
 }
 
@@ -34,9 +36,11 @@ export function indexSkills(config: Pick<ConfigView, 'server' | 'skills'>, userI
       const category = resourceCategory(skill, userId)
       // 服务端技能的名称、描述按所有语言检索，切换界面语言前后都能搜到
       return { id: skill.resourceId, name: skill.name, description: skill.description, category, tags: category === 'team' ? skill.tags : [], server: skill,
+        command: resourceBaseName(skill),
         text: { name: resourceNameVariants(skill), description: resourceSearchText(skill) } }
     }),
-    ...config.skills.map(skill => ({ id: skill.id, name: skill.name, description: skill.description, category: 'mine' as const, tags: [], text: { name: skill.name, description: skill.description } })),
+    ...config.skills.map(skill => ({ id: skill.id, name: skill.name, description: skill.description, category: 'mine' as const, tags: [], command: skill.name,
+      text: { name: skill.name, description: skill.description } })),
   ].map(({ text, ...skill }) => ({ ...skill, search: { name: normalize(skill.name), names: normalize(text.name), tags: normalize(skill.tags.map(t => t.name).join(' ')), description: normalize(text.description) } })).sort(compareSkillNames)
 }
 

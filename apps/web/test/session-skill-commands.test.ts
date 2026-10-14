@@ -23,7 +23,7 @@ test('skill commands come from the expert first, then enabled library skills wit
   assert.deepEqual(listed(skillCommands(expert, enabled, config.resourceSkills)), ['review', 'alpha'], 'no command name, invalid names, broken skills, ambiguous Beta/beta and Review vs fixed review all fall away')
   assert.deepEqual(listed(skillCommands(undefined, { a: true, b: true }, config.resourceSkills)), ['alpha', 'Beta', 'Review+g', 'review-cmd+fixed-review'],
     'skills not enabled follow with the id to enable; beta would clash with the enabled Beta once enabled, so it stays out')
-  assert.deepEqual(skillCommands(expert, {}, config.resourceSkills), [{ name: 'review', description: 'fixed review' }, { name: 'alpha', description: 'about a', enableId: 'a' }],
+  assert.deepEqual(skillCommands(expert, {}, config.resourceSkills), [{ name: 'review', description: 'fixed review' }, { name: 'alpha', description: 'about a', title: 'a', enableId: 'a' }],
     'missing preference means not enabled, matching how the runtime resolves /commands; ambiguous Beta/beta and Review vs fixed review are still dropped')
 })
 

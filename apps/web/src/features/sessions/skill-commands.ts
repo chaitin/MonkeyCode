@@ -50,6 +50,6 @@ export function matchSkillCommands(commands: SkillCommand[], query: string): Ski
   const needle = query.toLocaleLowerCase()
   const rank = (s: SkillCommand) => s.name.toLocaleLowerCase() === needle ? 0 : s.name.toLocaleLowerCase().startsWith(needle) ? 1 : 2
   // 启用、下载都在选中后完成，不影响排序；未下载的 name 是目录显示名，可能带空格，不按命令名校验
-  return commands.filter(s => (s.resolveId || validSkillCommand(s.name)) && (s.name + ' ' + s.description).toLocaleLowerCase().includes(needle))
+  return commands.filter(s => (s.resolveId || validSkillCommand(s.name)) && [s.name, s.title, s.description].filter(Boolean).join(' ').toLocaleLowerCase().includes(needle))
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 }

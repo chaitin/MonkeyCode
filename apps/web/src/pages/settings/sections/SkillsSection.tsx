@@ -25,6 +25,7 @@ import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { ResourceOwner } from '../ResourceList'
 import { TagBadges, TagFilter } from '../TagFilter'
+import { SkillName } from '@/shared/ui/SkillName'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
@@ -184,8 +185,8 @@ export function SkillsSection() {
                           <ItemMedia variant="icon" className="size-9 rounded-lg bg-muted/60 text-muted-foreground"><HugeiconsIcon icon={BookOpen01Icon} className="size-4" /></ItemMedia>
                           <div className="min-w-0 flex-1 space-y-1">
                             {skill
-                              ? <Button variant="link" className="h-auto max-w-full min-w-0 justify-start p-0 text-left text-foreground" title={entry.name} onClick={() => setViewingId(skill.id)}><span className="truncate">{entry.name}</span></Button>
-                              : <span className="block truncate font-medium" title={entry.name}>{entry.name}</span>}
+                              ? <Button variant="link" className="h-auto max-w-full min-w-0 justify-start p-0 text-left text-foreground" title={entry.name} onClick={() => setViewingId(skill.id)}><span className="truncate"><SkillName command={entry.command} name={entry.name} /></span></Button>
+                              : <span className="block truncate font-medium" title={entry.name}><SkillName command={entry.command} name={entry.name} /></span>}
                             {entry.description && <p className="line-clamp-2 text-xs leading-5 break-words text-muted-foreground">{entry.description}</p>}
                             {entry.category === 'team' && entry.tags.length > 0 && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 pt-1">
                               <TagBadges tags={entry.tags} onSelect={id => filter({ ...query, tags: [id] })} />

@@ -510,15 +510,15 @@ func (r *Resources) state(s *LiveSession) map[string]any {
 				for key, value := range resourcesync.ExpertDisplay(current) {
 					summary[key] = value
 				}
-				descriptions := resourcesync.ExpertSkillDescriptions(current)
+				display := resourcesync.ExpertSkillDisplay(current)
 				skills := []map[string]any{}
 				for _, skill := range expert.Skills {
 					item := map[string]any{"id": skill.ID, "name": skill.Name, "description": skill.Description}
 					if skill.Invokable != nil {
 						item["invokable"] = *skill.Invokable
 					}
-					if translated := descriptions[skill.ID]; translated != nil {
-						item["description_i18n"] = translated
+					for key, value := range display[skill.ID] {
+						item[key] = value
 					}
 					skills = append(skills, item)
 				}

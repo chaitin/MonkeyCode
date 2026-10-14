@@ -1878,8 +1878,8 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   const first = observer()
   await React.act(async () => { first.intersect(); first.intersect(); await tick() })
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 60, 'one batch per observed boundary')
-  assert.ok(button('skill1', view), 'previous rows stay mounted')
-  assert.ok(button('skill60', view))
+  assert.ok(button('/skill1', view), 'previous rows stay mounted')
+  assert.ok(button('/skill60', view))
   const afterLoad = observer()
   await React.act(async () => settings.setState({ skillPackages: { 'skill/server/31': { resourceId: 'skill/server/31', packageVersion: 'v1', stateVersion: 1, status: 'ready' } } }))
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 60)
@@ -1893,7 +1893,7 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   })
   assert.equal(scroller.scrollTop, 0)
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
-  assert.ok(button('skill5000', view))
+  assert.ok(button('/skill5000', view))
   assert.equal(view.querySelector('[data-skill-list-bottom]'), null)
   await click(button('settings.skills.clearFilters', view))
   await React.act(async () => { afterLoad.intersect(); await tick() })
@@ -1902,12 +1902,12 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   assert.ok(button('settings.skills.clearFilters', view))
   await click(button('settings.skills.categories.mine', view))
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
-  assert.ok(button('My skill', view))
+  assert.ok(button('/My skill', view))
   assert.ok(button('settings.skills.import', view))
   assert.equal(view.querySelector('input')!.getAttribute('placeholder'), 'settings.skills.search')
   assert.doesNotMatch(view.textContent!, /settings.skills.filterTags|settings.skills.clearFilters|Code/)
   await click(button('settings.skills.categories.shared', view))
-  assert.ok(button('Shared skill', view))
+  assert.ok(button('/Shared skill', view))
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
   assert.doesNotMatch(view.textContent!, /settings.skills.filterTags|settings.skills.clearFilters|Code/)
   await click(button('settings.skills.categories.team', view))
@@ -1937,14 +1937,14 @@ test('settings skill defaults are visible at the top of each category and can be
     settings.setState({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, enabled: { ...config.resourcePreferences.enabled, [id]: enabled } } } })
   } })
   let first = view.querySelector('[data-skill-row]')!
-  assert.ok(button('Skill 44', first), 'a default beyond the initial batch is shown first')
+  assert.ok(button('/Skill 44', first), 'a default beyond the initial batch is shown first')
   assert.match(view.querySelector('thead')!.textContent!, /settings.skills.defaultUse/)
   assert.equal(first.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'true')
   assert.equal(view.querySelectorAll('[data-skill-row]')[1].querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'false')
   await click(first.querySelector<HTMLElement>('[role="switch"]')!)
   assert.deepEqual(saved, [['skill/server/skill44', false]])
   first = view.querySelector('[data-skill-row]')!
-  assert.ok(button('Skill 0', first))
+  assert.ok(button('/Skill 0', first))
   assert.equal(first.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'false')
   for (const category of ['mine', 'shared']) {
     await click(button('settings.skills.categories.' + category, view))
@@ -1975,7 +1975,7 @@ test('the only-default filter persists across categories and updates when defaul
   assert.equal(rows().length, 2)
   await click(filter())
   assert.equal(rows().length, 1)
-  assert.ok(button('Team default', rows()[0]))
+  assert.ok(button('/Team default', rows()[0]))
   assert.deepEqual(saved, [], 'filtering must not change preferences or prepare any skill')
   await click(button('settings.skills.categories.mine', view))
   assert.equal(filter().getAttribute('aria-checked'), 'true')
@@ -1990,7 +1990,7 @@ test('the only-default filter persists across categories and updates when defaul
   await click(button('settings.skills.clearFilters', view))
   assert.equal(filter().getAttribute('aria-checked'), 'false')
   assert.equal(rows().length, 1)
-  assert.ok(button('Shared skill', rows()[0]))
+  assert.ok(button('/Shared skill', rows()[0]))
   assert.equal(settings.getState().config.resourcePreferences.enabled['rule/keep'], true)
 })
 
@@ -2018,7 +2018,7 @@ test('skill rows hide package lifecycle and expose only actionable current failu
   assert.equal(view.querySelectorAll('[data-skill-row]').length, statuses.length)
   assert.doesNotMatch(view.textContent!, /settings.skills.packageStates|settings.skills.filterStatus|settings.skills.filters/)
   for (let index = 0; index < statuses.length; index++) {
-    const card = button('Skill ' + index, view).closest('[data-skill-row]')!
+    const card = button('/Skill ' + index, view).closest('[data-skill-row]')!
     if (index === 5) {
       assert.match(card.textContent!, /settings.skills.unavailable/)
       await click(button('settings.skills.retry', card))
@@ -2059,7 +2059,7 @@ test('team and shared skill names load read-only instructions by resource ID', a
   })
   for (const [i, category] of ['team', 'shared'].entries()) {
     await click(button('settings.skills.categories.' + category, view))
-    await click(button('same-skill', view))
+    await click(button('/same-skill', view))
     const dialog = document.querySelector('[role="dialog"]')!
     assert.ok(dialog.textContent!.includes(`Instructions for skill-${i}`))
     assert.match(dialog.textContent!, /Shared instructions/)
@@ -2091,14 +2091,14 @@ test('unavailable skill instructions can be refreshed, and dismissed reads never
       })
     },
   })
-  await click(button('Team skill', view))
+  await click(button('/Team skill', view))
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.skills.contentUnavailable/)
   assert.doesNotMatch(document.querySelector('[role="alert"]')!.textContent!, /https?:|HTTP|\/api\//)
   await click(button('settings.resources.reload'))
   assert.equal(refreshes, 0, 'preview retry must not refresh the whole catalog')
   assert.match(document.querySelector('[role="dialog"]')!.textContent!, /Recovered instructions/)
   await click(button('settings.common.close'))
-  await click(button('Team skill', view))
+  await click(button('/Team skill', view))
   assert.ok(document.querySelector('[role="status"]'))
   await click(button('settings.common.close'))
   await React.act(async () => {
@@ -2116,10 +2116,11 @@ test('draft skill commands use package names, offer skills not enabled yet, and 
     { id: 'skill/duplicate-a', name: 'Duplicate A', commandName: 'duplicate', description: '', invokable: true },
     { id: 'skill/duplicate-b', name: 'Duplicate B', commandName: 'duplicate', description: '', invokable: true },
   ] }
-  assert.deepEqual(draftSkillCommands(catalog, '', []), [{ name: 'notes', description: 'Write notes', enableId: 'skill/notes' }], 'catalog presence is offered for enabling, not treated as enabled')
+  const notes = { name: 'notes', description: 'Write notes', title: 'Friendly notes title' }
+  assert.deepEqual(draftSkillCommands(catalog, '', []), [{ ...notes, enableId: 'skill/notes' }], 'catalog presence is offered for enabling, not treated as enabled')
   catalog.resourcePreferences.enabled = Object.fromEntries(catalog.resourceSkills.map((s: { id: string }) => [s.id, true]))
-  assert.deepEqual(draftSkillCommands(catalog, '', []), [{ name: 'notes', description: 'Write notes' }])
-  assert.deepEqual(draftSkillCommands(catalog, '', [{ kind: 'resource', id: 'skill/notes', enabled: false }]), [{ name: 'notes', description: 'Write notes', enableId: 'skill/notes' }])
+  assert.deepEqual(draftSkillCommands(catalog, '', []), [notes], 'the display name rides along as the title')
+  assert.deepEqual(draftSkillCommands(catalog, '', [{ kind: 'resource', id: 'skill/notes', enabled: false }]), [{ ...notes, enableId: 'skill/notes' }])
 })
 
 test('skills menu offers a use path without static draft saving text', async t => {
@@ -2174,6 +2175,23 @@ test('team experts show localized text and avatars, search every language, and f
   assert.deepEqual(rows(), ['审查专家', 'Writer'], 'untagged experts can be added to the selection')
   await click(button('settings.resources.categories.mine', view))
   assert.doesNotMatch(view.textContent!, /settings\.resources\.filterTags/, 'tags filter team resources only, like skills')
+})
+
+test('skills show /command followed by the localized name in settings and the composer menu', async t => {
+  const data = config()
+  data.server.skills = [{ id: 't', resourceId: 'skill/server/t', name: 'test', description: 'aaa', name_i18n: { 'zh-CN': '测试skill中文', 'en-US': 'Test skill name in English' },
+    description_i18n: { 'zh-CN': '这是中文的描述' }, required: false, version: '1', updated_at: '', ready: true, tags: [], ownership_type: 'system', command_name: 'test' }]
+  data.resourceSkills = [{ id: 'skill/server/t', name: 'test', description: 'aaa', version: '1', enabled: true, commandName: 'test', invokable: true,
+    name_i18n: { 'zh-CN': '测试skill中文' }, description_i18n: { 'zh-CN': '这是中文的描述' } }]
+  const settingsView = await mount(t, SkillsSection, { config: data })
+  const row = settingsView.querySelector('[data-skill-row]')!
+  assert.match(row.textContent!, /\/test 测试skill中文/)
+  assert.match(row.textContent!, /这是中文的描述/)
+  const view = await mount(t, ConversationCapabilities, { config: data, sessionResources: {} }, {
+    expertId: '', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {},
+  })
+  await openCapabilities(view, 'skills')
+  assert.match(activeSubmenu()!.textContent!, /\/test 测试skill中文/)
 })
 
 test('connector icons fall back to the connector icon when the image cannot be read', async t => {

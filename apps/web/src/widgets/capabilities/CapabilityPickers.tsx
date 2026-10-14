@@ -20,6 +20,7 @@ import { notifyError } from '@/shared/notify-error'
 import type { ExpertSummary, LocalizedText, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { ResourceSwitch } from '@/features/settings/ResourceToggle'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
+import { SkillName } from '@/shared/ui/SkillName'
 import { describeTool } from '@/entities/tool-call/presentation'
 import type { CapabilityChoice, ToolConnection } from './capability-choices'
 
@@ -86,7 +87,7 @@ function Choice({ item, disabled, onChange }: { item: CapabilityChoice; disabled
     }}>
     <span className="capability-initial" aria-hidden="true">{pending ? <Spinner className="size-3.5" /> : item.name.slice(0, 1).toLocaleUpperCase()}</span>
     <span className="min-w-0 flex-1">
-      <span className="capability-name">{item.name}</span>
+      <span className="capability-name">{item.command ? <SkillName command={item.command} name={item.name} /> : item.name}</span>
       {item.description && <span className="capability-description">{item.description}</span>}
       <OriginLabel resource={item} />
       <Issue value={item.issue} />

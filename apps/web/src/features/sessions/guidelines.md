@@ -29,7 +29,7 @@
 - `SessionHeader.tsx`：组合会话标题、项目与工作区入口。
 - `SessionNotifications.tsx`：消费会话提醒并触发界面与宿主通知。
 - `SessionStatus.tsx`：按会话展示状态渲染标记。
-- `SkillCommandMenu.tsx`：展示技能命令候选，不区分是否启用或下载，只在等下载时显示准备中；选择与焦点变化交给输入框。
+- `SkillCommandMenu.tsx`：展示技能命令候选，显示成「/命令名 显示名」；不区分是否启用或下载，只在等下载时显示准备中；选择与焦点变化交给输入框。
 - `SubagentDialog.tsx`：在父会话上方展示子会话记录，支持返回上一层子会话。
 - `SubagentMenu.tsx`：展示子代理与后台命令列表，读取会话任务状态。
 - `SubagentStep.tsx`：展示 Agent 调用的任务说明与结果，详细记录通过子会话打开。
@@ -60,7 +60,7 @@
 - `session-groups.ts`：按项目、置顶与时间分组会话，隔离归档和子代理会话。
 - `session-results.css`：会话产物与文件摘要的展示样式。
 - `session-status.ts`：统一会话标记优先级、状态展示与项目状态汇总。
-- `skill-commands.ts`：解析输入开头的技能命令，筛选候选并合并内置命令。
+- `skill-commands.ts`：解析输入开头的技能命令，按命令名、显示名和说明筛选候选并合并内置命令。
 - `steer-wait.ts`：筛选待接收补充指令，并判断等待原因。
 - `store.ts`：保存会话投影，协调连接、历史加载、提交与配置动作。
 - `style-card.ts`：根据设计状态与问题判断风格选择卡片是否显示。

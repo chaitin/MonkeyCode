@@ -261,3 +261,22 @@ func TestResourceImageCachesOnlyVersionedPathsOnDiskWithinAByteBudget(t *testing
 		t.Fatalf("versioned image was not read from disk: err=%v fetches=%d", err, hits.Load()-before)
 	}
 }
+
+func TestExpertSkillDisplayKeepsCommandNamesAndCarriesTitlesAndTranslations(t *testing.T) {
+	command := "review"
+	expert := ServerExpert{Manifest: &ExpertManifest{Skills: []AgentSkill{
+		{ID: "a", Name: "Code review", CommandName: &command, NameI18n: controlplane.Localized{"zh-CN": "代码审查"}, DescriptionI18n: controlplane.Localized{"zh-CN": "审查改动"}},
+		{ID: "b", Name: "notes"},
+	}}}
+	display := ExpertSkillDisplay(expert)
+	want := map[string]any{"title": "Code review", "name_i18n": controlplane.Localized{"zh-CN": "代码审查"}, "description_i18n": controlplane.Localized{"zh-CN": "审查改动"}}
+	if !reflect.DeepEqual(display["skill/server/a"], want) {
+		t.Fatalf("display=%v", display["skill/server/a"])
+	}
+	if _, present := display["skill/server/b"]; present {
+		t.Fatal("a skill whose name is its command and has no translations needs no display fields")
+	}
+	if len(ExpertSkillDisplay(ServerExpert{})) != 0 {
+		t.Fatal("an expert without a manifest has no skill display fields")
+	}
+}

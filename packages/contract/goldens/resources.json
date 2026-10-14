@@ -1674,6 +1674,9 @@
               "description_i18n": {
                 "en-US": "Review code",
                 "zh-CN": "审查代码"
+              },
+              "name_i18n": {
+                "zh-CN": "代码审查"
               }
             }
           ],

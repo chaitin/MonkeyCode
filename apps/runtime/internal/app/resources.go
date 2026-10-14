@@ -765,6 +765,8 @@ func (a *App) configView() map[string]any {
 		}
 		skills := []map[string]any{}
 		if m := e.Manifest; m != nil {
+			// 技能名是命令名不翻译；显示名与翻译放在 title、name_i18n、description_i18n
+			display := configsync.ExpertSkillDisplay(e)
 			for _, skill := range m.Skills {
 				name := skill.Name
 				if skill.CommandName != nil {
@@ -774,9 +776,8 @@ func (a *App) configView() map[string]any {
 				if skill.Invokable != nil {
 					item["invokable"] = *skill.Invokable
 				}
-				// 技能名是命令名不翻译，只带说明的翻译
-				if skill.DescriptionI18n != nil {
-					item["description_i18n"] = skill.DescriptionI18n
+				for key, value := range display["skill/server/"+skill.ID] {
+					item[key] = value
 				}
 				skills = append(skills, item)
 			}

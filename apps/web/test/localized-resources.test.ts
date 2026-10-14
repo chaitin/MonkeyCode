@@ -6,6 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { ExpertSummary } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 const loader = createSourceLoader({})
@@ -67,7 +68,8 @@ test('derived skill entries keep the original name: undownloaded commands are no
   const config = localizeConfig({ resourcePreferences: { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} }, resourceSkills: [], resourceRules: [], expertSummaries: [], experts: [],
     mcp: [], server: { rules: [], skills: [server], experts: [], connectors: [] } } as any, 'zh-CN')
   const [command] = choices.draftSkillCommands(config, '', [])
-  assert.deepEqual(command, { name: 'code-review', description: '审查改动', resolveId: 'skill/server/s1', enableId: 'skill/server/s1' }, 'the command keeps the SKILL.md name; only the description is translated')
+  assert.deepEqual(command, { name: 'code-review', description: '审查改动', title: '代码审查', resolveId: 'skill/server/s1', enableId: 'skill/server/s1' },
+    'the command keeps the SKILL.md name; the translated name rides along as the title shown after it')
   const [choice] = choices.skillChoices(config, config.resourcePreferences)
   assert.equal(choice.name, '代码审查')
   assert.match(choice.search!, /code-review/, 'the picker still finds it by the original name')
@@ -75,10 +77,37 @@ test('derived skill entries keep the original name: undownloaded commands are no
 
 test('skill library ranks exact matches on the displayed name first and still matches other languages', () => {
   const skill = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, resourceId: 'skill/server/' + id, name, description: '', required: false, version: '1', updated_at: '', ready: true, tags: [], ownership_type: 'system', ...extra })
-  const config = localizeConfig({ resourceSkills: [], resourceRules: [], expertSummaries: [], experts: [], skills: [],
+  const config = localizeConfig({ resourceSkills: [{ id: 'skill/server/b', name: 'review', description: '', version: '1', enabled: false, commandName: 'review', name_i18n: { 'zh-CN': '审查' } }],
+    resourceRules: [], expertSummaries: [], experts: [], skills: [],
     server: { rules: [], skills: [skill('a', '审查报告'), skill('b', 'review', { name_i18n: { 'zh-CN': '审查' } })], experts: [], connectors: [] } } as any, 'zh-CN')
   const entries = library.indexSkills(config)
+  assert.deepEqual(entries.map(entry => [entry.name, entry.command]), [['审查', 'review'], ['审查报告', '审查报告']], 'the command is the untranslated server name')
   const names = (text: string) => library.querySkills(entries, { ...library.emptySkillQuery('team'), text }).entries.map(entry => entry.name)
   assert.deepEqual(names('审查'), ['审查', '审查报告'], 'an exact hit on the displayed name beats an untranslated name that only starts with the query')
   assert.deepEqual(names('review'), ['审查'], 'base names still match after localizing')
+})
+
+test('expert skills keep their command names and show a localized title; the slash menu searches titles too', () => {
+  const expert = { id: 'e', name: 'Reviewer', description: '', skills: [
+    { id: 'a', name: 'review', description: 'Checklist', title: 'Code review', name_i18n: { 'zh-CN': '代码审查' } },
+    { id: 'b', name: 'notes', description: 'Notes', name_i18n: { 'zh-CN': '笔记' } },
+    { id: 'c', name: 'plain', description: '' },
+  ] }
+  const zh = localizeExpert(expert as ExpertSummary, 'zh-CN')
+  assert.deepEqual(zh.skills.map(skill => [skill.name, skill.title]), [['review', '代码审查'], ['notes', '笔记'], ['plain', undefined]])
+  assert.deepEqual(localizeExpert(expert as ExpertSummary, 'en-US').skills.map(skill => skill.title), ['Code review', undefined, undefined], 'without a translation the server title stays; a name equal to its command has no title')
+  const commands = choices.skillCommands(zh, {}, [])
+  assert.deepEqual(commands.map(command => [command.name, command.title]), [['review', '代码审查'], ['notes', '笔记'], ['plain', undefined]])
+  const slash = loader.load(loader.source('features/sessions/skill-commands.ts')) as typeof import('../src/features/sessions/skill-commands.ts')
+  assert.deepEqual(slash.matchSkillCommands(commands, '审查').map(command => command.name), ['review'], 'typing the translated name finds the command')
+})
+
+test('skill names render as /command followed by the display name', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { createElement } = await import('react')
+  const { SkillName } = loader.load(loader.source('shared/ui/SkillName.tsx')) as typeof import('../src/shared/ui/SkillName.tsx')
+  const text = (props: { command?: string; name: string }) => renderToStaticMarkup(createElement(SkillName, props)).replace(/<[^>]+>/g, '')
+  assert.equal(text({ command: 'test', name: '测试skill中文' }), '/test 测试skill中文')
+  assert.equal(text({ command: 'test', name: 'test' }), '/test', 'a name equal to the command is not repeated')
+  assert.equal(text({ name: 'Undownloaded skill' }), 'Undownloaded skill', 'without a known command only the name is shown')
 })

@@ -23,6 +23,8 @@ export interface CapabilityChoice extends ResourceOwnership {
   change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' | 'skill_selection' }>
   /** 搜索文本：服务端资源带上所有语言的名称和描述，缺省用名称加描述 */
   search?: string
+  /** 技能的命令名：服务端解析 SKILL.md 得到的原始 name，不翻译；菜单显示成「/命令名 显示名」 */
+  command?: string
 }
 
 export interface ToolConnection extends CapabilityChoice {
@@ -113,12 +115,12 @@ export function skillChoices(config: ConfigView, prefs: ResourcePreferences, exp
   const suppliedIds = new Set([...(expert?.skills.map(s => s.id) ?? []), ...items.filter(i => i.source === 'active_expert').map(i => i.id)])
   const choices: CapabilityChoice[] = catalogSkills(config).filter(s => !suppliedIds.has(s.id)).map(skill => {
     const item = items.find(i => i.id === skill.id)
-    return { ...sourceOf(skill), id: skill.id, name: skill.name, description: skill.description, search: resourceSearchText(skill), selected: prefs.enabled[skill.id] ?? item?.enabled ?? false,
+    return { ...sourceOf(skill), id: skill.id, name: skill.name, description: skill.description, search: resourceSearchText(skill), command: resourceBaseName(skill), selected: prefs.enabled[skill.id] ?? item?.enabled ?? false,
       issue: skill.error ? 'skillUnavailable' : issueFor(item), change: { kind: 'resource', id: skill.id, enabled: true } as NonNullable<CapabilityChoice['change']> }
   })
   for (const item of items) {
     if (item.source === 'active_expert' || item.reason === 'workflow_internal' || suppliedIds.has(item.id) || choices.some(c => c.id === item.id)) continue
-    choices.push({ id: item.id, name: item.name, description: '', selected: prefs.enabled[item.id] ?? item.enabled, issue: issueFor(item),
+    choices.push({ id: item.id, name: item.name, description: '', command: item.name, selected: prefs.enabled[item.id] ?? item.enabled, issue: issueFor(item),
       change: { kind: 'resource', id: item.id, enabled: true } })
   }
   return choices.filter(c => !items.some(i => i.id === c.id && i.reason === 'workflow_internal'))
@@ -179,7 +181,9 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
  */
 export function skillCommands(expert: ExpertSummary | undefined, enabled: Record<string, boolean>, library: CatalogSkill[]): SkillCommand[] {
   const key = (name: string) => name.toLowerCase()
-  const fixed = (expert?.skills ?? []).filter(s => s.invokable !== false && validSkillCommand(s.name)).map(({ name, description }) => ({ name, description }))
+  // 显示名与命令名不同时带上，菜单显示成「/命令名 显示名」
+  const titled = (command: string, title?: string) => title && title !== command ? { title } : {}
+  const fixed = (expert?.skills ?? []).filter(s => s.invokable !== false && validSkillCommand(s.name)).map(({ name, description, title }) => ({ name, description, ...titled(name, title) }))
   const fixedIds = new Set(expert?.skills.map(s => s.id))
   const fixedNames = new Set(fixed.map(s => key(s.name)))
   const usable = library.filter(s => !fixedIds.has(s.id) && !s.error && s.invokable !== false && s.commandName && validSkillCommand(s.commandName))
@@ -194,9 +198,9 @@ export function skillCommands(expert: ExpertSummary | undefined, enabled: Record
   const pending = library.filter(s => s.unresolved && !fixedIds.has(s.id) && !s.error)
   return [
     ...fixed,
-    ...unique(optional).filter(s => !fixedNames.has(key(s.commandName!))).map(s => ({ name: s.commandName!, description: s.description })),
-    ...available.map(s => ({ name: s.commandName!, description: s.description, enableId: s.id })),
-    ...pending.map(s => ({ name: resourceBaseName(s), description: s.description, resolveId: s.id, ...(enabled[s.id] === true ? {} : { enableId: s.id }) })),
+    ...unique(optional).filter(s => !fixedNames.has(key(s.commandName!))).map(s => ({ name: s.commandName!, description: s.description, ...titled(s.commandName!, s.name) })),
+    ...available.map(s => ({ name: s.commandName!, description: s.description, ...titled(s.commandName!, s.name), enableId: s.id })),
+    ...pending.map(s => ({ name: resourceBaseName(s), description: s.description, ...titled(resourceBaseName(s), s.name), resolveId: s.id, ...(enabled[s.id] === true ? {} : { enableId: s.id }) })),
   ]
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SkillCommand } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
+import { SkillName } from '@/shared/ui/SkillName'
 
 export function SkillCommandMenu({ id, commands, activeIndex, onActiveChange, onChoose, loading, resolving, style }: {
   id: string
@@ -26,7 +27,7 @@ export function SkillCommandMenu({ id, commands, activeIndex, onActiveChange, on
         title={command.description}
         onMouseMove={() => onActiveChange(index)} onClick={() => onChoose(command)}>
         {/* 启用、下载都是选中后在背后完成的，候选不区分；只有要等下载时在这一项上显示准备中 */}
-        <span className="composer-skill-name"><span className="capability-name">/{command.name}</span>
+        <span className="composer-skill-name"><span className="capability-name"><SkillName command={command.name} name={command.title ?? command.name} /></span>
           {command.resolveId && command.resolveId === resolving && <span className="composer-skill-badge"><Spinner className="size-3" />{t('capabilities.skills.preparing')}</span>}</span>
         <span className="capability-description">{command.description}</span>
       </button>)}

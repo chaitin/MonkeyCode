@@ -46,10 +46,13 @@ export function localizeResource<T extends Translatable>(resource: T, language: 
   return localized
 }
 
-/** 专家连同自带技能的描述一起本地化；技能名是命令名，不翻译 */
+/** 专家连同自带技能一起本地化：技能名是命令名、不翻译，显示名放在 title（与命令名相同时不带） */
 export function localizeExpert<T extends ExpertSummary>(expert: T, language: string): T {
-  const skills = expert.skills.some(skill => skill.description_i18n)
-    ? expert.skills.map(skill => ({ ...skill, description: pickLocalized(skill.description_i18n, language, skill.description) }))
+  const skills = expert.skills.some(skill => skill.description_i18n || skill.name_i18n || skill.title)
+    ? expert.skills.map(({ title: _title, ...skill }) => {
+      const title = pickLocalized(skill.name_i18n, language, _title ?? skill.name)
+      return { ...skill, ...(title !== skill.name ? { title } : {}), description: pickLocalized(skill.description_i18n, language, skill.description) }
+    })
     : expert.skills
   const localized = localizeResource(expert, language)
   if (skills === expert.skills) return localized
