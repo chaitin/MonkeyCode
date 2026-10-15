@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、数据位置解析、账号与运行时模块、界面资源协议和原生恢复策略。
+ * [INPUT]: 依赖 Electron 生命周期、已安装平台、数据位置解析、账号与运行时模块、界面资源协议和原生恢复策略。
  * [OUTPUT]: 启动桌面宿主，注册 IPC、系统协议、托盘菜单及进程退出清理；迁移与位置不可用时改走对应的启动模式。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,7 +13,6 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
-  net,
   protocol,
   screen,
   shell,
@@ -30,7 +29,7 @@ import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
-import { preventPreviewNavigation } from './preview-navigation'
+import { desktopPlatform } from '../platform'
 import { isTrustedNavigation, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
 import { createWebProtocolHandler } from './web-protocol'
 import { createWebPayloadRecovery, webPayloadDialog } from './web-payload'
@@ -176,7 +175,7 @@ function createWindow(): void {
     if (isMainFrame) preventUntrustedNavigation(event, url)
   })
   // 主界面的子 frame 不能跳转到网络或宿主页面；HTML 预览使用独立的原生视图。
-  win.webContents.on('will-frame-navigate', preventPreviewNavigation)
+  desktopPlatform().protectFrames(win.webContents.id)
   watchRenderer(win)
   win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) payloadRecovery.loading()
@@ -328,9 +327,9 @@ function onReady(): void {
   handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry())
   setupDiagnosticsIpc(runtimeStatus)
 
-  protocol.handle(WEB_SCHEME, createWebProtocolHandler({
+  desktopPlatform().registerAppProtocol(WEB_SCHEME, createWebProtocolHandler({
     webDir,
-    fetchFile: url => net.fetch(url),
+    fetchFile: url => desktopPlatform().fetch(url),
     log: (level, message) => writeLog(level, 'main', message),
     onUnavailable: () => {
       if (!quitting) void payloadRecovery.report().catch(error => writeLog('error', 'main', `web payload recovery dialog failed: ${String(error)}`))

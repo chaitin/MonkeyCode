@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖真实 Electron、现代平台与隔离的临时夹具。
+ * [OUTPUT]: 验证原生视图、页面隔离与宿主交互。
+ * [POS]: 桌面原生烟测；安装现代平台后加载业务源码。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { writeModernPlatform } from './modern-platform-fixture.mjs'
 // Native integration check. Only temporary profiles, fixture pages, and a /bin/sh PTY are used.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -10,9 +17,10 @@ import { electronEnvironment } from './electron-environment.mjs'
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const dir = mkdtempSync(join(tmpdir(), 'monkeyai-workspace-smoke-'))
+writeModernPlatform(dir)
 const compile = (source, output) => {
   const code = ts.transpileModule(readFileSync(new URL(source, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  writeFileSync(join(dir, output), code.replaceAll('require("@monkeyai/host-bridge")', 'require("./browser-url.cjs")'))
+  writeFileSync(join(dir, output), code.replaceAll('require("../platform")', 'require("./platform.cjs")').replaceAll('require("@monkeyai/host-bridge")', 'require("./browser-url.cjs")'))
 }
 compile('../src/main/preview-page-turn.ts', 'preview-page-turn.cjs')
 compile('../src/main/chrome-login.ts', 'chrome-login.cjs')
@@ -26,6 +34,7 @@ const assert = require('node:assert/strict');
 const { app, BrowserWindow } = require('electron');
 const { createServer } = require('node:http');
 const { join } = require('node:path');
+require('./platform.cjs').installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);
 const { BrowserHost } = require('./browser-host.cjs');
 const { TerminalHost } = require('./terminal-host.cjs');
 const pty = require(${JSON.stringify(ptyPath)});

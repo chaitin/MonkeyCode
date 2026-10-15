@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖真实 Electron、现代平台与隔离的临时夹具。
+ * [OUTPUT]: 验证原生视图、页面隔离与宿主交互。
+ * [POS]: 桌面原生烟测；安装现代平台后加载业务源码。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { writeModernPlatform } from './modern-platform-fixture.mjs'
 // Real Electron regression check. An optional snake.html argument also checks the reported game.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -10,11 +17,12 @@ import { electronEnvironment } from './electron-environment.mjs'
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const directory = mkdtempSync(join(tmpdir(), 'monkeyai-html-preview-smoke-'))
+writeModernPlatform(directory)
 const modules = ['html-preview', 'html-preview-host', 'preview-page-turn', 'hotkeys', 'ipc']
 for (const name of modules) {
   const source = readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  let code = compiled
+  let code = compiled.replaceAll('require("../platform")', 'require("./platform.cjs")')
   for (const dependency of modules) code = code.replaceAll(`require("./${dependency}")`, `require("./${dependency}.cjs")`)
   for (const dependency of ['@monkeyai/protocol', '@monkeyai/protocol/html-artifact', '@monkeyai/host-bridge']) code = code.replaceAll(`require("${dependency}")`, `require(${JSON.stringify(require.resolve(dependency))})`)
   writeFileSync(join(directory, `${name}.cjs`), code)
@@ -30,6 +38,7 @@ const { once } = require('node:events');
 const { app, BrowserWindow, protocol, nativeImage } = require('electron');
 const { createServer } = require('node:http');
 const { join } = require('node:path');
+require('./platform.cjs').installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);
 const { HtmlPreviewHost } = require('./html-preview-host.cjs');
 const { HTML_PREVIEW_SCHEME } = require('./html-preview.cjs');
 const input = require('./input.json');

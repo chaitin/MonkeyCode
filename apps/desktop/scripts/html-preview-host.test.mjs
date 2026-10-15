@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖宿主源码、现代平台与原生视图替身。
+ * [OUTPUT]: 验证宿主生命周期、隔离与交互行为。
+ * [POS]: 主进程宿主回归；平台调用经过真实现代适配器。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -118,7 +125,8 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255 } = {}) {
     const { width, height } = JSON.parse(buffer.toString())
     return image(width, height)
   } }
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { electron: { BrowserWindow, WebContentsView, nativeImage, session }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const platform = modernPlatformFixture({ BrowserWindow, WebContentsView, nativeImage, session })
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { '../platform': platform, electron: platform.electron, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = [], sent = [], listeners = {}
     const webContents = {
@@ -141,7 +149,7 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255 } = {}) {
       },
       getContentSize: () => [1200, 800],
     }
-    return window
+    return platform.registerWindow(window)
   }
   return { host: new module.HtmlPreviewHost(), views, owner, resizes, jpegQualities, limit: module.MAX_PREVIEWS_PER_OWNER }
 }

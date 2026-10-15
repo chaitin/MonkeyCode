@@ -145,10 +145,12 @@ test('viewport diagnostics pass through preload into main.log with structural fi
     contextBridge: { exposeInMainWorld: (_name, value) => { host = value } },
     ipcRenderer: { invoke: async (channel, ...args) => f.handlers.get(channel)(...args), on() {} },
   }
-  new Function('require', 'exports', compile('../src/preload/index.ts'))(name => {
+  const exports = {}
+  new Function('require', 'exports', compile('../src/preload/bridge.ts'))(name => {
     assert.equal(name, 'electron')
     return electron
-  }, {})
+  }, exports)
+  exports.exposeHostApi(() => '')
   const diagnostic = viewportDiagnostic()
   diagnostic.url = 'https://private.test/?token=SECRET'
   diagnostic.obstruction.element.textContent = 'PRIVATE_CONTENT'

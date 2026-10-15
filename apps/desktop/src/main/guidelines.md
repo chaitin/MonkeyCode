@@ -1,6 +1,6 @@
 # apps/desktop/src/main/
 
-> L2 | 父级: [guidelines.md](../../guidelines.md)
+> L2 | 父级: [guidelines.md](../guidelines.md)
 
 成员清单：
 
@@ -8,7 +8,7 @@
 - `app-menu.ts`：应用菜单照抄 Electron 默认结构与 role（快捷键靠它们），macOS 应用菜单里 About / Hide / Quit 的产品名按语言取（默认菜单用 app.name 拼，不跟 Bundle 本地化名走）；Help 只留系统搜索框。
 - `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
-- `browser-host.ts`：按窗口、账号与会话托管浏览器视图；校验标签标识，生成不重名的下载路径并通知宿主。挂在窗口上的视图一加载网页，就把窗口内部的键盘输入交给它（窗口本身不失焦，用户只看到输入框光标消失），所以只有用户看得见的页面才挂载，后台页面留在窗口外：未挂载的页面照常加载和读内容，不参与绘制与输入分配。
+- `browser-host.ts`：通过平台按窗口、账号与会话托管浏览器视图；校验标签标识，生成不重名的下载路径并通知宿主。挂在窗口上的视图一加载网页，就把窗口内部的键盘输入交给它（窗口本身不失焦，用户只看到输入框光标消失），所以只有用户看得见的页面才挂载，后台页面留在窗口外：未挂载的页面照常加载和读内容，不参与绘制与输入分配。
 - `browser/`：浏览器工具、MCP 与网页检索；Agent 无 visible 参数或面板可见性工具，旧调用直接拒绝。前后台只跟随客户端上报的用户状态，默认后台，用户收起后剩余查询继续后台执行，检索通知不改变面板开关。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
 - `chrome-login.ts`：调用时加载 SQLite，只从最近使用的档案导入；失败不跨档案回退，跳过 CHIPS Cookie，兼容旧版无分区列数据库；Windows 的 DPAPI 密钥由宿主注入解密函数。
@@ -25,20 +25,19 @@
 - `files.ts`：可信主窗口经原生保存对话框保存导出二进制，主进程写入完成后才返回成功；取消不写入，不接收 renderer 指定路径，也不经 Chromium 下载队列。
 - `fonts.ts`：枚举并缓存系统字体；Windows 使用 PowerShell 2.0 语法，输出仍按行解析。
 - `hotkeys.ts`：内嵌浏览器和 HTML 预览是独立的 WebContentsView，焦点在里面时主窗口的页面收不到任何键盘事件。
-- `html-preview-host.ts`：隔离 HTML 预览与离屏截图；按目标像素尺寸输出，不叠加屏幕倍率，capturePage 回退也归一化尺寸；完全不透明结果编码为高质量 JPEG，透明及半透明结果保留 PNG；使用共享预览错误码。
+- `html-preview-host.ts`：通过平台隔离 HTML 预览与离屏截图；按目标像素尺寸输出，不叠加屏幕倍率，capturePage 回退也归一化尺寸；完全不透明结果编码为高质量 JPEG，透明及半透明结果保留 PNG；使用共享预览错误码。
 - `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage；CSP 图片来源额外仅允许本机 /files/ 受保护资源端点，不放开其他本机接口。
 - `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
-- `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；ready 前按位置记录定下数据目录，迁移与位置不可用时只进入对应的启动模式；仅主实例注册协议，Linux 主窗口就绪后检查安全存储；资源读取失败后接入原生重载与再次唤起恢复。
+- `index.ts`：依赖已安装平台装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；ready 前按位置记录定下数据目录，迁移与位置不可用时只进入对应的启动模式；仅主实例注册协议，Linux 主窗口就绪后检查安全存储；资源读取失败后接入原生重载与再次唤起恢复。
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
 - `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选；产品名也按语言取（中文「百智办公」、英文 MonkeyAI），托盘提示用它，标识符仍是 MonkeyAI。
 - `logging.ts`：将主进程与子进程日志写入 main.log 并按大小轮转；校验原生视口诊断白名单，记录窗口和遮挡来源。
 - `office-preview-cache.ts`：Office 源字节临时缓存，按路径和指纹命中，负责过期淘汰与延迟删除。
-- `office-preview-host.ts`：隔离文档预览视图；从 runtime 读取文件，经本机预览服务转换和展示。
+- `office-preview-host.ts`：通过平台隔离文档预览视图并按来源放行导航；从 runtime 读取文件，经本机预览服务转换和展示。
 - `office-preview-server.ts`：按需启动并监督本机 Office 预览服务，取得端点并在退出时回收。
 - `paths.ts`：开发时从源码目录取，打包后由 electron-builder 的 extraResources 复制到 Resources/。
 - `pptx-export.ts`：校验工作区导出路径，复用设计技能导出器，通过离屏窗口生成并保存可编辑 PPTX。
 - `prefs.ts`：宿主设备身份来源；renderer 不可改写机器标识；设备偏好和稳定 machine_id。
-- `preview-navigation.ts`：实现 preview-navigation 的模块边界；入口 preventPreviewNavigation。
 - `preview-page-turn.ts`：实现 preview-page-turn 的模块边界；入口 previewPageTurn、consumePreviewPageTurn。
 - `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。

@@ -4,6 +4,7 @@
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -75,7 +76,7 @@ function fixture(t, { desktopReturn = undefined } = {}) {
     },
     runLogout: async (profileDir, dataKey, server) => { logouts.push({ profileDir, dataKey, server }); rmSync(join(profileDir, 'credentials.enc.json'), { force: true }) },
   }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => desktopReturn }, './prefs': { readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { '../platform': modernPlatformFixture(electron), electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => desktopReturn }, './prefs': { readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   accounts.setupAccounts()
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(readFileSync(authPath(id), 'utf8'))

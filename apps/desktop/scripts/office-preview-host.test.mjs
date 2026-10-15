@@ -4,6 +4,7 @@
  * [POS]: 桌面 Office 预览的宿主边界回归；子进程监督由独立测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable, Writable } from 'node:stream'
@@ -113,7 +114,9 @@ function fixture() {
   const endpoint = { baseUrl: 'http://127.0.0.1:54321', token: 'tok' }
   const cache = loadModule(join(desktop, 'office-preview-cache.ts'))
   const http = httpMock()
+  const platform = modernPlatformFixture({ WebContentsView, session })
   const module = loadModule(join(desktop, 'office-preview-host.ts'), {
+    '../platform': platform,
     electron: { WebContentsView, session, nativeTheme: { shouldUseDarkColors: false, on: () => {} }, app: { getPath: () => dir } },
     './runtime': { runtimeRequest },
     './office-preview-server': { ensureOfficePreview: async () => endpoint, officePreviewEndpoint: () => endpoint },
@@ -143,7 +146,7 @@ function fixture() {
       },
       getContentSize: () => [1200, 800],
     }
-    return window
+    return platform.registerWindow(window)
   }
   const srcFile = () => { const path = join(dir, 'cached.bin'); writeFileSync(path, 'cached-bytes'); return path }
   return { module, views, owner, runtimeCalls, stat, link, endpoint, http, cache, dir, srcFile, partitions }
@@ -205,7 +208,7 @@ test('the preview view is isolated, denies windows, and only navigates to the pr
   assert.equal(view.options.webPreferences.sandbox, true)
   assert.equal(view.options.webPreferences.contextIsolation, true)
   assert.equal(view.options.webPreferences.nodeIntegration, false)
-  assert.equal(view.options.webPreferences.session, f.partitions.get('persist:monkeyai-office-account-a'))
+  assert.equal(view.options.webPreferences.partition, 'persist:monkeyai-office-account-a')
   assert.deepEqual(view.windowOpen({ url: 'https://evil.example' }), { action: 'deny' })
 
   const navigate = target => { let prevented = false; view.listeners['will-navigate']({ preventDefault: () => { prevented = true } }, target); return prevented }

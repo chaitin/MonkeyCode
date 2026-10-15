@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖 Electron 隔离视图、HTML 资源协议、快捷键转发与共享错误码。
+ * [INPUT]: 依赖平台隔离视图、HTML 资源协议、快捷键转发与共享错误码。
  * [OUTPUT]: 导出 HtmlPreviewHost，提供预览、离屏截图和视图回收。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { BrowserWindow, WebContentsView, nativeImage, session, type NativeImage, type WebContents } from 'electron'
+import { BrowserWindow, nativeImage, session, type NativeImage, type WebContents } from 'electron'
+import { desktopPlatform, type NativeView } from '../platform'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
 import { consumePreviewPageTurn } from './preview-page-turn'
@@ -13,7 +14,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 
 interface Preview extends WorkspaceScope {
   owner: BrowserWindow
-  view: WebContentsView
+  view: NativeView
   visible: boolean
   pageTurns: boolean
 }
@@ -98,12 +99,12 @@ export class HtmlPreviewHost {
     const partition = 'persist:monkeyai-preview-' + accountId
     const isolated = session.fromPartition(partition)
     if (!this.partitions.has(partition)) {
-      isolated.protocol.handle(HTML_PREVIEW_SCHEME, request => this.documents.response(request, accountId))
+      desktopPlatform().registerPreviewProtocol(partition, HTML_PREVIEW_SCHEME, request => this.documents.response(request, accountId))
       isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
       isolated.setPermissionCheckHandler(() => false)
       this.partitions.add(partition)
     }
-    return isolated
+    return partition
   }
 
   /** 超过上限时淘汰该窗口最早创建且当前没有显示的视图；Map 按插入顺序迭代，最早的在前 */
@@ -119,11 +120,9 @@ export class HtmlPreviewHost {
   async create(owner: BrowserWindow, scope: WorkspaceScope, path: string, content: string): Promise<string> {
     this.evict(owner)
     const url = this.documents.create(owner.id, scope, path, content)
-    const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
+    const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
     const preview: Preview = { ...scope, owner, view, visible: false, pageTurns: false }
     this.views.set(url, preview)
-    owner.contentView.addChildView(view)
-    view.setVisible(false)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
     view.webContents.on('before-input-event', (event, input) => {
@@ -136,7 +135,7 @@ export class HtmlPreviewHost {
       if (forwardHotkey(owner, input)) event.preventDefault()
     })
     view.webContents.on('will-navigate', event => event.preventDefault())
-    view.webContents.on('will-frame-navigate', event => event.preventDefault())
+    desktopPlatform().protectFrames(view.webContents.id, () => false)
     view.webContents.on('will-redirect', event => event.preventDefault())
     try {
       await view.webContents.loadURL(url)
@@ -196,7 +195,7 @@ export class HtmlPreviewHost {
       height,
       paintWhenInitiallyHidden: true,
       webPreferences: {
-        session: this.isolated(scope.accountId),
+        partition: this.isolated(scope.accountId),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -206,7 +205,7 @@ export class HtmlPreviewHost {
     })
     renderer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     renderer.webContents.on('will-navigate', event => event.preventDefault())
-    renderer.webContents.on('will-frame-navigate', event => event.preventDefault())
+    desktopPlatform().protectFrames(renderer.webContents.id, () => false)
     renderer.webContents.on('will-redirect', event => event.preventDefault())
     try {
       // 外链图片一直不到、字体加载不完的页面不能让窗口永远留着：到期就按当时的样子截图
@@ -261,8 +260,7 @@ export class HtmlPreviewHost {
     if (!preview || preview.owner !== owner) return
     this.views.delete(url)
     this.documents.revoke(owner.id, url)
-    if (!owner.isDestroyed()) owner.contentView.removeChildView(preview.view)
-    if (!preview.view.webContents.isDestroyed()) preview.view.webContents.close({ waitForBeforeUnload: false })
+    preview.view.dispose()
   }
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
@@ -278,7 +276,7 @@ export class HtmlPreviewHost {
 
   async removeAccount(accountId: string): Promise<void> {
     this.release(accountId)
-    const isolated = this.isolated(accountId)
+    const isolated = session.fromPartition(this.isolated(accountId))
     await Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
   }
 }

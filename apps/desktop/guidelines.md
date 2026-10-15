@@ -16,7 +16,6 @@
 
 - [resources/guidelines.md](resources/guidelines.md)
 - [scripts/guidelines.md](scripts/guidelines.md)
-- [src/main/guidelines.md](src/main/guidelines.md)
-- [src/preload/guidelines.md](src/preload/guidelines.md)
+- [src/guidelines.md](src/guidelines.md)：现代入口、平台边界、共享主进程与 preload。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

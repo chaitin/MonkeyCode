@@ -4,6 +4,10 @@
 
 成员清单：
 
+- `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
+- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 Electron API；验证安装顺序与重复安装。
+- `platform-smoke.mjs`：真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
+
 - `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消；按语言的默认品牌与产品名留空时的兜底。
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
@@ -51,7 +55,7 @@
 - `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；主题色只校验标识形状，不改原生外观。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
-- `preview-navigation.test.mjs`：验证 preview-navigation 的行为。
+- `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
 - `preview-page-turn.test.mjs`：验证 preview-page-turn 的行为。
 - `renderer-recovery.test.mjs`：每隔十分钟 OOM 一次：每次都是新的一轮，永远原地重载，而不是白屏。
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
@@ -73,7 +77,7 @@
 - `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；按安装器语言定义产品名 LangString（中文「百智办公」，其余 MonkeyAI），electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
 - `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；Windows 验证首次安装向导、旧包升级、可见与后台更新、以及破损产物的退出码与日志状态（不校验错误弹窗）；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
 - `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。
-- `workspace-smoke.mjs`：实现 workspace-smoke 的模块边界。
+- `workspace-smoke.mjs`：安装现代平台后验证浏览器与 PTY；临时目录的工作区包解析仍有基线故障。
 
 子模块：
 

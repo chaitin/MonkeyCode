@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖 Electron 隔离视图、宿主浏览器协议、路径函数与下载通知能力。
+ * [INPUT]: 依赖平台隔离视图、宿主浏览器协议、路径函数与下载通知能力。
  * [OUTPUT]: 提供 BrowserHost、标签标识及下载文件名去重。
  * [POS]: 主进程按窗口、账号与会话托管浏览器视图；只有用户看得见的页面才挂到窗口上，后台页面留在窗口外以免抢走键盘输入；下载落点由宿主提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { app, Notification, shell, WebContentsView, session, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { app, Notification, shell, session, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { desktopPlatform, type NativeView } from '../platform'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { forwardHotkey } from './hotkeys'
@@ -20,12 +21,10 @@ interface Page {
   scope: WorkspaceScope
   tabId: string
   owner: BrowserWindow
-  view: WebContentsView
+  view: NativeView
   state: BrowserState
   visible: boolean
   nativeVisible: boolean
-  /** 是否挂在窗口的视图树上：只有用户看得见的页面才挂，后台页面留在窗口外 */
-  attached: boolean
   pageTurnUrl?: string
 }
 
@@ -93,19 +92,10 @@ export class BrowserHost {
     const browserFocused = page.view.webContents.isFocused()
     // 挂载本身会让页面加载抢走窗口内部的键盘输入，所以只在要显示时才挂，收起就摘掉。
     // 顺序不能反：新建的原生视图默认可绘制，先显示再挂载会多出一瞬的可见状态。
-    if (visible) { this.setAttached(page, true); page.view.setVisible(true) }
-    else { page.view.setVisible(false); this.setAttached(page, false) }
+    page.view.setVisible(visible)
     page.nativeVisible = visible
     // 首次展示可能扰动窗口内部焦点；收起已聚焦页面时也要把输入交回主界面。
     if (ownerFocused && (hostFocused || !visible && browserFocused)) page.owner.webContents.focus()
-  }
-
-  /** 未挂载的页面照样能加载和读取内容（检索只用 executeJavaScript，不截图），只是不参与窗口的绘制与输入分配。 */
-  private setAttached(page: Page, attached: boolean): void {
-    if (attached === page.attached || page.owner.isDestroyed() || page.view.webContents.isDestroyed()) return
-    if (attached) page.owner.contentView.addChildView(page.view)
-    else page.owner.contentView.removeChildView(page.view)
-    page.attached = attached
   }
 
   /**
@@ -149,12 +139,9 @@ export class BrowserHost {
     isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
     isolated.setPermissionCheckHandler(() => false)
     this.installDownloads(isolated, partition)
-    const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    const page: Page = { scope, tabId, owner, view, visible: false, nativeVisible: false, attached: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const view = desktopPlatform().createView(owner.id, partition, { detachWhenHidden: true })
+    const page: Page = { scope, tabId, owner, view, visible: false, nativeVisible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
-    // 新建的原生视图默认可绘制，先设为不可见；并且不挂到窗口上。
-    // 挂在窗口上的页面一旦加载网页，就会把窗口内部的键盘焦点交给它：窗口本身不失焦，用户只看到输入框光标消失。
-    view.setVisible(false)
     const contents = view.webContents
     const send = () => {
       if (contents.isDestroyed() || owner.isDestroyed() || this.pages.get(key) !== page) return
@@ -162,8 +149,8 @@ export class BrowserHost {
         url: contents.getURL() || page.state.url,
         title: contents.getTitle(),
         loading: contents.isLoading(),
-        canGoBack: contents.navigationHistory.canGoBack(),
-        canGoForward: contents.navigationHistory.canGoForward(),
+        canGoBack: view.canGoBack(),
+        canGoForward: view.canGoForward(),
       })
       this.setPageVisible(page, page.visible && page.state.url !== 'about:blank' && !page.state.error)
       owner.webContents.send('workspace:browser:state', { ...page.state })
@@ -278,8 +265,7 @@ export class BrowserHost {
     const page = this.pages.get(key)
     if (!page) return
     this.pages.delete(key)
-    if (!page.owner.isDestroyed()) page.owner.contentView.removeChildView(page.view)
-    if (!page.view.webContents.isDestroyed()) page.view.webContents.close({ waitForBeforeUnload: false })
+    page.view.dispose()
   }
 
   async capture(owner: BrowserWindow, scope: BrowserTarget): Promise<string> {
@@ -311,9 +297,9 @@ export class BrowserHost {
     const page = this.ensure(owner, scope),
       contents = page.view.webContents
     if (action === 'back') {
-      if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack()
+      if (page.view.canGoBack()) page.view.goBack()
     } else if (action === 'forward') {
-      if (contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward()
+      if (page.view.canGoForward()) page.view.goForward()
     } else if (action === 'reload') contents.reload()
     else if (action === 'stop') contents.stop()
     else if (action === 'download') {
@@ -351,8 +337,7 @@ export class BrowserHost {
     for (const [key, page] of this.pages) {
       if ((accountId && page.scope.accountId !== accountId) || (sessionId && page.scope.sessionId !== sessionId) || (ownerId && page.owner.id !== ownerId)) continue
       this.pages.delete(key)
-      if (!page.owner.isDestroyed()) page.owner.contentView.removeChildView(page.view)
-      if (!page.view.webContents.isDestroyed()) page.view.webContents.close({ waitForBeforeUnload: false })
+      page.view.dispose()
     }
   }
 
