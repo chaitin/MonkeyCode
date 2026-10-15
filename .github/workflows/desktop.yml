@@ -33,22 +33,31 @@ jobs:
             platform: mac
             artifact: mac-arm64
             unsigned: true
+            proxy: socks5://10.9.255.3:1080
           - os: [self-hosted, macOS, ARM64]
             target: --mac --x64
             platform: mac
             artifact: mac-x64
             unsigned: true
+            proxy: socks5://10.9.255.3:1080
           - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win
             artifact: win-x64
             unsigned: false
+            proxy: ''
           - os: [self-hosted, linux, x64]
             target: --linux --x64
             platform: linux
             artifact: linux-x64
             unsigned: false
+            proxy: ''
     runs-on: ${{ matrix.os }}
+    env:
+      HTTP_PROXY: ${{ matrix.proxy }}
+      HTTPS_PROXY: ${{ matrix.proxy }}
+      ALL_PROXY: ${{ matrix.proxy }}
+      NO_PROXY: localhost,127.0.0.1
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
       options: --init
