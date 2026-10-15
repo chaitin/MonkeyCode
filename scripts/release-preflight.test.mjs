@@ -313,12 +313,13 @@ test('desktop 在 OSS 与 GitHub artifact 之间二选一，OSS 凭据只进上�
   assert.ok(install, '需要先装 pinned 的 aliyun CLI')
   assert.equal(install.if, oss.if, 'CLI 安装只在走 OSS 时才需要')
   assert.ok(steps.indexOf(install) < steps.indexOf(oss), '先装 CLI 再上传')
-  assert.ok(install.run.includes('"$ARTIFACT_OSS_CLI_DIR"'))
   assert.ok(install.run.includes('"$GITHUB_PATH"'), '装完要让后续步骤在 PATH 上找到它')
   assert.equal(install.env, undefined, '安装步骤不需要凭据')
   assert.equal(install.shell, 'bash', 'Windows 的默认 shell 是 pwsh，重定向写法不同')
-  // Linux 在容器里，用挂载进来的宿主机缓存；macOS/Windows 用 runner 工具缓存
-  assert.equal(job.env.ARTIFACT_OSS_CLI_DIR, "${{ matrix.platform == 'linux' && '/ci-cache/aliyun-cli' || format('{0}/monkeyai-aliyun-cli', runner.tool_cache) }}")
+  // 安装目录在步骤里现算：Linux 用挂载进来的宿主机缓存，macOS/Windows 用 runner 工具缓存。
+  // job 级 env 不能引用 runner 上下文，所以这里必须看到步骤内的分支与 RUNNER_TOOL_CACHE。
+  assert.ok(install.run.includes('/ci-cache/aliyun-cli'))
+  assert.ok(install.run.includes('"$RUNNER_TOOL_CACHE/monkeyai-aliyun-cli"'))
   assert.deepEqual(job.container.volumes, ['/opt/monkeyai-ci-cache:/ci-cache'], '容器里的 /ci-cache 要指向宿主机持久目录')
   assert.equal(job.env?.ARTIFACT_OSS_ENDPOINT, undefined, '开关不能落在整个 job 上，那会让打包步骤也看到它')
   for (const step of steps) {
@@ -329,5 +330,19 @@ test('desktop 在 OSS 与 GitHub artifact 之间二选一，OSS 凭据只进上�
   for (const target of job.strategy.matrix.include) {
     assert.ok(['x64', 'arm64'].includes(target.arch), `${target.artifact} 缺少 arch`)
     assert.ok(target.artifact.endsWith(`-${target.arch}`), `${target.artifact} 与 arch ${target.arch} 不一致`)
+  }
+})
+
+test('job 级 env 不引用 runner / steps / job 上下文，否则整个 workflow 被判无效', () => {
+  // GitHub 只在 job 级 env 放开 github/needs/strategy/matrix/vars/secrets/inputs；
+  // 引用 runner 之类会得到 "Invalid workflow file"，而且整个 workflow 一个 job 都不会跑。
+  const contexts = /(\b(?:runner|steps|job|env)\.)/
+  for (const name of ['ci.yml', 'desktop.yml', 'ci-image.yml']) {
+    const workflow = load(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8'))
+    for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
+      for (const [key, value] of Object.entries(job.env ?? {})) {
+        assert.doesNotMatch(String(value), contexts, `${name} 的 ${jobId}.env.${key} 引用了 job 级 env 不允许的上下文`)
+      }
+    }
   }
 })

@@ -65,11 +65,8 @@ jobs:
       NO_PROXY: localhost,127.0.0.1
       # @electron/get 默认不读代理环境变量；显式开启后它才走 HTTP(S)_PROXY（只支持 http 代理，不认 socks5）
       ELECTRON_GET_USE_PROXY: ${{ matrix.proxy != '' && 'true' || '' }}
-      # aliyun CLI 的安装目录：runner 的工具缓存，跨 job 保留，避免每次发行都重新下载近 80 MB。
-      # 不是凭据，放在 job 环境里没有泄露风险。
-      # aliyun CLI 的安装目录：跨 job 保留，避免每次发行都重新下载近 80 MB。不是凭据。
-      # Linux 跑在容器里，用挂进来的宿主机目录；macOS/Windows 直接跑在 runner 上，用 runner 的工具缓存。
-      ARTIFACT_OSS_CLI_DIR: ${{ matrix.platform == 'linux' && '/ci-cache/aliyun-cli' || format('{0}/monkeyai-aliyun-cli', runner.tool_cache) }}
+    # 注意：job 级 env 里不能引用 runner 上下文（GitHub 会判整个 workflow 无效），
+    # aliyun CLI 的安装目录因此在安装步骤里现算。
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
       options: --init
@@ -278,10 +275,15 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ matrix.platform }}" == "linux" ]]; then
+            # Linux 跑在容器里，用挂进来的宿主机持久目录，跨 job 复用
             sudo -n install -d -o "$(id -u)" -g "$(id -g)" /ci-cache
+            cli_dir=/ci-cache/aliyun-cli
+          else
+            # macOS/Windows 直接跑在 runner 上，用 runner 自带的工具缓存
+            cli_dir="$RUNNER_TOOL_CACHE/monkeyai-aliyun-cli"
           fi
-          node scripts/aliyun-cli.mjs --dir "$ARTIFACT_OSS_CLI_DIR"
-          echo "$ARTIFACT_OSS_CLI_DIR" >> "$GITHUB_PATH"
+          node scripts/aliyun-cli.mjs --dir "$cli_dir"
+          echo "$cli_dir" >> "$GITHUB_PATH"
 
       # 配了 ARTIFACT_OSS_ENDPOINT 就传 OSS（带版本号隔离），否则沿用 GitHub artifact。两条路互斥。
       # 凭据只进这一步：OSS 的 AK/SK 不参与构建，和签名凭据一样不给构建子进程。
