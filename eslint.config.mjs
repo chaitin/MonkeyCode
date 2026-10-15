@@ -26,7 +26,7 @@ const rules = {
 
 export default [
   {
-    ignores: ['**/node_modules/**', '**/dist/**', '**/dist-dev/**', '**/out/**', '**/.turbo/**', '**/.cache/**', '**/coverage/**', '**/.monkeyai/**', 'vendor/**', 'build/**', '**/*.d.ts'],
+    ignores: ['**/node_modules/**', '**/dist/**', '**/dist-win7/**', '**/dist-dev/**', '**/out/**', '**/.turbo/**', '**/.cache/**', '**/coverage/**', '**/.monkeyai/**', 'vendor/**', 'build/**', '**/*.d.ts'],
   },
   {
     files: [

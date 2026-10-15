@@ -21,6 +21,7 @@ interface Page {
   scope: WorkspaceScope
   tabId: string
   owner: BrowserWindow
+  ownerId: number
   view: NativeView
   state: BrowserState
   visible: boolean
@@ -140,7 +141,7 @@ export class BrowserHost {
     isolated.setPermissionCheckHandler(() => false)
     this.installDownloads(isolated, partition)
     const view = desktopPlatform().createView(owner.id, partition, { detachWhenHidden: true })
-    const page: Page = { scope, tabId, owner, view, visible: false, nativeVisible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
     const send = () => {
@@ -254,7 +255,7 @@ export class BrowserHost {
   /** 窗口主页面重新加载后，新页面不知道哪些浏览器视图正显示着：全部藏起来，页面本身保留，重新打开工作区时继续用。 */
   hideAll(ownerId: number): void {
     for (const page of this.pages.values()) {
-      if (page.owner.id !== ownerId) continue
+      if (page.ownerId !== ownerId) continue
       page.visible = false
       this.setPageVisible(page, false)
     }
@@ -335,7 +336,7 @@ export class BrowserHost {
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
     for (const [key, page] of this.pages) {
-      if ((accountId && page.scope.accountId !== accountId) || (sessionId && page.scope.sessionId !== sessionId) || (ownerId && page.owner.id !== ownerId)) continue
+      if ((accountId && page.scope.accountId !== accountId) || (sessionId && page.scope.sessionId !== sessionId) || (ownerId && page.ownerId !== ownerId)) continue
       this.pages.delete(key)
       page.view.dispose()
     }

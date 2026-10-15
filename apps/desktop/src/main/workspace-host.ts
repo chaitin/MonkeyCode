@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号范围、原生视图、终端与宿主能力范围。
+ * [OUTPUT]: 注册工作区 IPC 并回收窗口、会话和账号的原生资源。
+ * [POS]: 共享工作区装配；Chrome 登录态导入由宿主能力决定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
@@ -54,7 +60,7 @@ const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 1
 const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
 const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop', 'download']
 
-export function setupWorkspaceHost() {
+export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').HostFeatures, terminalOptions?: import('../platform').DesktopPlatform['terminalOptions']) {
   ipcMain.removeAllListeners('workspace:browser:focus-host')
   ipcMain.on('workspace:browser:focus-host', (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender)
@@ -63,7 +69,7 @@ export function setupWorkspaceHost() {
     event.returnValue = true
   })
   const browser = new BrowserHost(),
-    terminal = new TerminalHost(),
+    terminal = new TerminalHost(undefined, terminalOptions),
     previews = new HtmlPreviewHost(),
     office = new OfficePreviewHost()
   startCacheSweep()
@@ -183,9 +189,10 @@ export function setupWorkspaceHost() {
     const { owner, scope } = await browserScope(event, value)
     return browser.action(owner, scope, action)
   })
-  handle('workspace:browser:chrome-profile', (): [] => [], () => browser.chromeProfile())
+  handle('workspace:browser:chrome-profile', (): [] => [], () => features?.chromeImport === false ? { available: false } : browser.chromeProfile())
   handle('workspace:browser:import-chrome-cookies', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, url) => {
     const { owner, scope } = await browserScope(event, value)
+    if (features?.chromeImport === false) throw new Error(ErrorCode.chromeImportUnavailable)
     return browser.importChromeCookies(owner, scope, url)
   })
   handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], ErrorCode.invalidTerminalAttachment, 128)], async (event, id, cols, rows, attachmentId) => {

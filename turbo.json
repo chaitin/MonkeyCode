@@ -38,6 +38,34 @@
       "outputs": [
         "out/**"
       ]
+    },
+    "@monkeyai/desktop-win7#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/apps/desktop/src/**",
+        "$TURBO_ROOT$/apps/desktop/package.json",
+        "$TURBO_ROOT$/apps/desktop/resources/icon.png",
+        "$TURBO_ROOT$/apps/desktop/resources/tray/**"
+      ],
+      "outputs": [
+        "out/**",
+        "resources/tray/**",
+        "resources/icon.png"
+      ]
+    },
+    "@monkeyai/desktop-win7#typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/apps/desktop/src/**",
+        "$TURBO_ROOT$/apps/desktop/package.json"
+      ]
     }
   }
 }

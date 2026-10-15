@@ -564,3 +564,24 @@ test('credentials the old main kept in auth.json go over in the init line and ar
   assert.equal('credentials' in f.children[3].init, false)
   assert.equal(JSON.stringify(f.logged).includes('old-access'), false)
 })
+
+
+test('受保护更新先回收运行时，暂停期间不重启，失败释放后恢复', async t => {
+  const f = fixture(t)
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  const pending = f.runtime.pauseRuntimeForUpdate()
+  await settle()
+  await f.runtime.syncRuntimeToAccount()
+  assert.equal(f.children.length, 1)
+  f.children[0].crash(0)
+  const resume = await pending
+  await f.runtime.syncRuntimeToAccount()
+  assert.equal(f.children.length, 1)
+  resume()
+  await settle()
+  assert.equal(f.children.length, 2)
+  resume()
+  await settle()
+  assert.equal(f.children.length, 2)
+})

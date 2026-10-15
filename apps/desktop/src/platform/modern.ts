@@ -9,6 +9,14 @@ import type { DesktopPlatform } from './index'
 import { preventPreviewNavigation } from './frame-navigation'
 
 export const modernPlatform: DesktopPlatform = {
+  features: { design: true, browserControl: true, chromeImport: true, officePreview: true },
+  appName: 'MonkeyAI',
+  appScheme: 'monkeyai',
+  developmentAppScheme: 'monkeyai-dev',
+  webDist: 'dist',
+  updateUrlEnvironment: 'MONKEYAI_UPDATE_URL',
+  userDataEnvironment: 'MONKEYAI_USER_DATA',
+  WebSocket,
   createView(ownerId, partition, options) {
     const owner = BrowserWindow.fromId(ownerId)
     if (!owner) throw new Error('View owner no longer exists')

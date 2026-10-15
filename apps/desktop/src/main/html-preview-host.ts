@@ -14,6 +14,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 
 interface Preview extends WorkspaceScope {
   owner: BrowserWindow
+  ownerId: number
   view: NativeView
   visible: boolean
   pageTurns: boolean
@@ -121,7 +122,7 @@ export class HtmlPreviewHost {
     this.evict(owner)
     const url = this.documents.create(owner.id, scope, path, content)
     const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
-    const preview: Preview = { ...scope, owner, view, visible: false, pageTurns: false }
+    const preview: Preview = { ...scope, owner, ownerId: owner.id, view, visible: false, pageTurns: false }
     this.views.set(url, preview)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
@@ -259,13 +260,13 @@ export class HtmlPreviewHost {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner) return
     this.views.delete(url)
-    this.documents.revoke(owner.id, url)
+    this.documents.revoke(preview.ownerId, url)
     preview.view.dispose()
   }
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
     for (const [url, preview] of this.views) {
-      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.owner.id !== ownerId)) continue
+      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.ownerId !== ownerId)) continue
       this.revoke(preview.owner, url)
     }
   }

@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖 Electron IPC、注入的文件路径读取函数与 HostApi 契约。
+ * [INPUT]: 依赖 Electron IPC、注入的文件路径读取函数、可选能力范围与 HostApi 契约。
  * [OUTPUT]: 向主页面暴露 window.monkeyai，包括原生文件保存、品牌查询、原生视口诊断与数据存储位置。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { contextBridge, ipcRenderer } from 'electron'
-import { type HostApi, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
+import { type HostApi, type HostFeatures, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value)
@@ -15,9 +15,10 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 
 // preload 实现 @monkeyai/host-bridge 的 HostApi 并挂到 window.monkeyai。
 // 只暴露宿主的事；参数在 main 侧校验。
-export function exposeHostApi(getPathForFile: (file: File) => string): void {
+export function exposeHostApi(getPathForFile: (file: File) => string, features?: HostFeatures): void {
   const host: HostApi = {
     kind: 'electron',
+    ...(features ? { features } : {}),
     platform: process.platform as HostPlatform,
     getAppInfo: () => ipcRenderer.invoke('app:info'),
     listFonts: () => ipcRenderer.invoke('fonts:list'),

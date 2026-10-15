@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主 browser 接口、React 状态和共用 NativeViewport。
+ * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
  * [OUTPUT]: 提供BrowserPane，提供会话浏览器的标签、地址导航与内容模式。
  * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -109,6 +109,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     }
     if (!active) return
     let current = true
+    if (host.features?.chromeImport === false) return
     void host.browser.chromeProfile?.().then(offer => {
       if (current && offer.available) setChromeOffer(offer.name)
     }).catch(() => {})

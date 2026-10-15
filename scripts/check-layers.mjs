@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+/**
+ * [INPUT]: 依赖工作区导入说明符、分层规则与历史放行清单。
+ * [OUTPUT]: 拒绝新增跨层依赖，校验放行条目仍然存在。
+ * [POS]: 静态依赖门禁；现代与兼容桌面共享相同的业务包边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 层间依赖检查：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 // 只看 import / export ... from 的静态说明符，不解析类型。已知的历史违规记录在 scripts/layer-allowlist.json，
 // 新增违规直接失败；修掉一处就从清单里删一处，清单只能缩小。
@@ -13,12 +19,13 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const ALLOWLIST = join(root, 'scripts/layer-allowlist.json')
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs)$/
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'out', 'build', '.turbo', 'test', 'tests', '__tests__'])
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-win7', 'out', 'build', '.turbo', 'test', 'tests', '__tests__'])
 const IMPORT_RE = /(?:^|\n)\s*(?:import|export)\s[^'"\n]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/g
 
 /** 每个包允许依赖的工作区包；没有列出的包名一律不许 */
 const WORKSPACE_RULES = {
   'apps/web': ['@monkeyai/protocol', '@monkeyai/host-bridge', '@monkeyai/ui'],
+  'apps/desktop-win7': ['@monkeyai/host-bridge', '@monkeyai/protocol', '@monkeyai/capability-kit'],
   'apps/desktop': ['@monkeyai/design-provider', '@monkeyai/host-bridge', '@monkeyai/protocol', '@monkeyai/capability-kit'],
   'apps/design-provider': ['@monkeyai/protocol', '@monkeyai/capability-kit'],
   'apps/browser-extension': ['@monkeyai/protocol'],

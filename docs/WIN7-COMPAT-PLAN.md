@@ -1,6 +1,6 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 的主线前置项 1–7 已实施；第 6 项安全替换 1 处，另 8 处保留。Win7 宿主、后处理、打包和目标机验收尚未实施。
+状态：P1 已实施。P2 已接入 Electron 22 宿主、Node 16 兼容、能力开关与受保护更新；G0 的 Electron 22 本机验证通过。CSS 后处理、Win7 工具链／打包和真实 Win7 验收仍在推进。
 
 2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9 节。
 
@@ -77,7 +77,7 @@ P1 已隔离下表的 Electron 调用。表中业务位置仍保留，具体原�
 - `chrome-login.ts` 原先静态导入 `node:sqlite`，经 `browser-host.ts` 进入主包。P1 已改为 `readProfileCookies` 内同步 `require`；保留函数的同步接口。构建产物仅有函数内引用。
 - MCP SDK 1.30 依赖的 `@hono/node-server` 在加载时执行 `class extends global.Request`，还用到 `Readable.toWeb`（Node 17）。浏览器控制和 `monkeyai-render` 的 MCP 服务都在主进程里。
 
-**缺的全局 API**：`fetch` 一族（`Request`/`Response`/`Headers`/`FormData`/`Blob`）、`WebSocket`（P1 已将 `CapabilityHostOptions.WebSocket` 改为必填，现代桌面和设计进程显式传全局实现）、全局 Web Streams 和 `TextDecoderStream`（ACP SDK 的 `ws-stream`、MCP 客户端）、`structuredClone`（Node 17）、`AbortSignal.any`（20）、`AbortSignal.timeout`（17.3）。用到的地方集中在 `main/browser/*` 和 `apps/design-provider/src/*`。
+**缺的全局 API**：`fetch` 一族（`Request`/`Response`/`Headers`/`FormData`/`Blob`）、`WebSocket`（P1 已将 `CapabilityHostOptions.WebSocket` 改为必填，现代桌面和设计进程显式传全局实现，兼容桌面由平台注入 ws）、全局 Web Streams 和 `TextDecoderStream`（ACP SDK 的 `ws-stream`、MCP 客户端）、`structuredClone`（Node 17）、`AbortSignal.any`（20）、`AbortSignal.timeout`（17.3）。用到的地方集中在 `main/browser/*` 和 `apps/design-provider/src/*`。
 
 **原生模块**：
 
@@ -156,12 +156,23 @@ scripts/*win7*                 Win7 构建、overlay、PE 导入检查、产物�
 
 ### 4.2 平台接口
 
-P1 接口位于 `apps/desktop/src/platform/index.ts`，现代实现位于同目录的 `modern.ts`。只保留当前调用方需要的接口：
+接口位于 `apps/desktop/src/platform/index.ts`，现代实现位于同目录的 `modern.ts`。P2 增加了实际宿主所需的配置与安全回调；业务仍不按版本分支：
 
 ```ts
 type ProtocolHandler = (request: Request) => Response | Promise<Response>
 
 interface DesktopPlatform {
+  features: HostFeatures
+  appName: string
+  appScheme: string
+  developmentAppScheme: string
+  webDist: string
+  updateUrlEnvironment: string
+  userDataEnvironment: string
+  WebSocket: typeof WebSocket
+  designProviderEntry?: string
+  terminalOptions?: { useConpty?: boolean; useConptyDll?: boolean }
+  updateSecurity?: UpdateSecurity
   createView(ownerId: number, partition: string): NativeView
   registerAppProtocol(scheme: string, handler: ProtocolHandler): void
   registerPreviewProtocol(partition: string, scheme: string, handler: ProtocolHandler): void
@@ -170,7 +181,7 @@ interface DesktopPlatform {
 }
 ```
 
-`NativeView` 暴露 `webContents`、bounds、圆角、可见性、释放与前进后退方法。圆角接口来自当前三个视图宿主的 `setBorderRadius` 调用；抽取时一并保留。Win7 适配仍待 P2。
+`NativeView` 暴露 `webContents`、bounds、圆角、可见性、释放与前进后退方法。圆角接口来自当前三个视图宿主的 `setBorderRadius` 调用；抽取时一并保留。Win7 使用 BrowserView，圆角接口无操作；可见性由挂载与摘下实现。
 
 协议接口接受完整的 Request/Response 处理器。原草案的“路径或状态码解析器”无法直接保留 `247c77cf` 新增的资源重试、请求取消和错误响应释放，所以由 `main/web-protocol.ts` 继续维护这些行为，平台只注册处理器。
 
@@ -180,11 +191,11 @@ interface DesktopPlatform {
 
 preload 的 `bridge.ts` 导出 `exposeHostApi(getPathForFile)`。现代 `preload/index.ts` 注入 `platform/preload-modern.ts` 的实现；沙箱 preload 仍构建成单文件。
 
-本轮不增加 `runtimeEntry`、`flavor`、`features` 或更新验签接口。当前运行时已是 Go；其余字段没有本轮调用方，留到 P2 按实际需求增加。P2 的能力开关须同时控制进程、MCP 注册与界面入口。
+不增加 `runtimeEntry` 或 `flavor`；运行时已是 Go，业务不需要版本标识。P2 的能力开关控制进程、MCP 注册与界面入口。`UpdateSecurity` 提供下载验签和锁内复验安装，并在启动安装器前调用宿主回收运行时。
 
 `platform-boundary.test.mjs` 通过 TypeScript 符号检查 main/preload：禁止直用原生视图、导航历史、协议处理、网络 fetch、文件路径读取和 frame 导航事件。平台返回的 NativeView 同名方法允许使用；别名、解构和下标访问纳入检查。
 
-Win7 的 `protectFrames` 后续用 `webRequest.onBeforeRequest` 实现。一个 session 只能挂一个监听，同一 session 的规则须合并；主窗口默认例外、HTML 全拒绝与 Office 来源白名单都须保留。
+Win7 的 `protectFrames` 已用 `webRequest.onBeforeRequest` 实现。一个 session 只能挂一个监听，同一 session 的规则须合并；主窗口默认例外、HTML 全拒绝与 Office 来源白名单都须保留。
 
 ### 4.3 Node 16 兼容层
 
@@ -349,6 +360,25 @@ null !== 0
 产物的未知变量均为 `--success`，扫描器未在 CSS 中找到定义。产物的 currentColor 计数还包含工具类，不能与源码保留的 8 处直接等同。JSON 包含每个出现点的位置和候选定义。
 
 本轮未运行 Win7、PowerShell 2.0 或 Windows 命名管道的目标机验证；未实现 Electron 22 宿主、Win7 打包、CSS 后处理器和上游修改。没有新增需要用户决策的范围变更。
+
+### 4.10 P2 与 G0 当前进度
+
+新增 `apps/desktop-win7`，固定 Electron 22.3.27。真实运行版本为 Node 16.17.1 / Chromium 108。宿主复用 `apps/desktop/src/main`，未复制业务。
+
+- 主入口先安装 Node 兼容和平台，再同步加载独立的 `application.js`。静态 import 的外部依赖会被 Rollup 提前 require；独立业务产物消除了 MCP/Hono 先于全局 Request 加载的问题。
+- 兼容层补齐 Fetch、流转换、组合取消、URL.canParse 与 HTTP 关闭接口。实际 MCP 工具调用已通过，未降级到另一套 MCP 传输。WebSocket 由 ws 注入，不挂全局。
+- BrowserView 在挂载后重放缓存边界；未挂载时 Cocoa 没有父视图高度。保存 WebContents 和窗口 ID，避免析构后读取失效属性。Electron 22 的 BrowserView close 不能实际回收，此处使用固定版本的 destroy 绑定；有原生回收测试。
+- HTTP fetch 使用 Electron 网络栈保留系统代理；文件响应在成功打开后返回，保留主包重试。frame 规则按 session 合并，默认地址策略与现代版共用。
+- 使用 `monkeyai-legacy` / `monkeyai-legacy-dev` 返回协议，Go 登录严格白名单已补齐。数据目录覆盖只读取 `MONKEYAI_WIN7_USER_DATA`；更新覆盖只读取 `MONKEYAI_WIN7_UPDATE_URL`，不读取现代版同名配置。
+- 首版关闭设计进程、扩展控制与 Chrome 导入；前端隐藏入口。保留 Office 与手动内置浏览器。终端显式选择 WinPTY，便于在现代 Windows runner 上检查同一后端。
+- 更新在锁内校验完整发布者、产品名和 feed 摘要；安装授权前回收 Go runtime，失败释放暂停。禁止 SDK 的退出自动安装以避免绕过锁内复验；用户通过“重启安装”执行受保护路径。现代版的 SDK 安装流程不变。
+- Turbo 的兼容宿主任务显式跟踪共享主进程源码，防止相对导入导致缓存失效条件遗漏。
+
+已在 macOS arm64 的真实 Electron 22 验证：MCP 往返、登录页与 preload、独立 profile、网络缓存／凭据／取消、协议、视图导航与分区、HTML 存储与隔离、普通与离屏截图、PTY、视图释放。现代 desktop 测试 384 通过、1 跳过；Web 测试 941 通过；构建、类型检查、分层与 lint 通过。兼容宿主纯测试覆盖 19 项；Go 登录白名单的 vet/test 和 Windows amd64 交叉编译通过。
+
+上述验证不等于 Windows 7 验收。P2 启动烟测暂时使用复制的现代 CSS 产物，只证明业务加载；P3 完成后必须对真正兼容产物重跑视觉测试。Windows 文件锁、PowerShell 2.0、安装、签名和企业环境仍待目标机执行。
+
+源码依据：[Electron 22 WebContents 销毁绑定](https://github.com/electron/electron/blob/v22.3.27/shell/browser/api/electron_api_web_contents.cc)、[BrowserView 生命周期](https://github.com/electron/electron/blob/v22.3.27/shell/browser/api/electron_api_browser_view.cc)。具体差异以原生烟测为准。
 
 ## 5. 从 feat-win7 搬什么
 

@@ -12,11 +12,14 @@ const DEVELOPMENT_SCHEME = 'monkeyai-dev'
 export const DESKTOP_OPEN_URL = `${DESKTOP_SCHEME}://open`
 export const DEVELOPMENT_OPEN_URL = `${DEVELOPMENT_SCHEME}://open`
 
+let schemes = { scheme: DESKTOP_SCHEME, developmentScheme: DEVELOPMENT_SCHEME }
+
 function appScheme(): string {
-  return app.isPackaged ? DESKTOP_SCHEME : DEVELOPMENT_SCHEME
+  return app.isPackaged ? schemes.scheme : schemes.developmentScheme
 }
 
-export function setupAppLinks(showWindow: () => void): void {
+export function setupAppLinks(showWindow: () => void, identity = { scheme: DESKTOP_SCHEME, developmentScheme: DEVELOPMENT_SCHEME }): void {
+  schemes = identity
   // macOS 的冷启动链接可能早于 ready；此时由正常启动流程创建窗口。
   app.on('open-url', (event, url) => {
     event.preventDefault()

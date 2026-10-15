@@ -1,0 +1,21 @@
+diff --git a/lib/fetch/index.js b/lib/fetch/index.js
+--- a/lib/fetch/index.js
++++ b/lib/fetch/index.js
+@@ -2038,6 +2038,17 @@
+ 
+           // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Encoding
+           if (request.method !== 'HEAD' && request.method !== 'CONNECT' && !nullBodyStatus.includes(status) && !willFollow) {
++            // Backport the Undici 6.23.0 limit (CVE-2026-22036) for Node 16.
++            // Reject before allocating any decompression streams.
++            const maxContentEncodings = 5
++            if (codings.length > maxContentEncodings) {
++              const error = new Error(`too many content-encodings in response: ${codings.length}, maximum allowed is ${maxContentEncodings}`)
++              // Undici 5 creates the body before reaching this check.
++              this.body.on('error', () => {})
++              reject(error)
++              this.abort(error)
++              return true
++            }
+             for (const coding of codings) {
+               // https://www.rfc-editor.org/rfc/rfc9112.html#section-7.2
+               if (coding === 'x-gzip' || coding === 'gzip') {

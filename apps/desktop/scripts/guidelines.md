@@ -61,13 +61,13 @@
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；每例限时并清理子进程替身。
+- `runtime-supervisor.test.mjs`：覆盖受保护更新暂停及失败恢复、三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；每例限时并清理子进程替身。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
-- `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range。
+- `updater.test.mjs`：验证可选异步受保护安装、更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range。
 - `web-payload-smoke.mjs`：真实 Electron 复用正式协议与恢复策略；验证持续缺失通知、再次唤起重载，以及首页和模块脚本延迟可读时自动恢复。
 - `web-payload.test.mjs`：验证原生重载、再次唤起恢复、并发提示合并与失败后可再次恢复。
 - `web-protocol.test.mjs`：验证资源延迟可读、持续缺失、读取异常、取消和重试时的真实路径边界；失败日志保留路径与错误码。

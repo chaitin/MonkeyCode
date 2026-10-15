@@ -36,6 +36,7 @@ interface StatInfo {
 
 interface Preview extends WorkspaceScope {
   owner: BrowserWindow
+  ownerId: number
   id: string
   view: NativeView
   visible: boolean
@@ -191,7 +192,7 @@ export class OfficePreviewHost {
     if (!app.isPackaged) console.log(`[office-preview] ${url}`)
     const origin = new URL(baseUrl).origin
     const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
-    const preview: Preview = { ...scope, owner, id, view, visible: false }
+    const preview: Preview = { ...scope, owner, ownerId: owner.id, id, view, visible: false }
     this.views.set(url, preview)
     applyColorScheme(view)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -266,7 +267,7 @@ export class OfficePreviewHost {
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
     for (const [url, preview] of this.views) {
-      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.owner.id !== ownerId)) continue
+      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.ownerId !== ownerId)) continue
       this.revoke(preview.owner, url)
     }
   }

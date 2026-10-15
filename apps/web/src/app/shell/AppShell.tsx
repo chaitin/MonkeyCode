@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话投影、品牌状态、导航、工作区面板与凭证配置弹窗。
+ * [INPUT]: 依赖宿主能力、会话投影、品牌状态、导航、工作区与凭证弹窗。
  * [OUTPUT]: 提供工作台布局与当前账号的窗口标题同步。
  * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,6 +10,7 @@ import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizab
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
 import { ConnectorSetupDialog } from '@/pages/settings/sections/ConnectorSetupDialog'
+import { host } from '@/services/host'
 import { usePrefs } from '@/shared/prefs/store'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
@@ -75,7 +76,7 @@ export function AppShell() {
               <>
                 <Separator className={cardWorkspace ? 'workspace-stage-gap' : 'w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border'} />
                 <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
-                  <WorkspacePanel cwd={cwd} files={files} browserControl={<BrowserControlPanel key={JSON.stringify(context.scope)} scope={context.scope} active={context.view.tab === 'browser'} />} />
+                  <WorkspacePanel cwd={cwd} files={files} browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(context.scope)} scope={context.scope} active={context.view.tab === 'browser'} />} />
                 </Panel>
               </>
             )}

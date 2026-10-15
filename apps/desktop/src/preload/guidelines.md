@@ -5,6 +5,6 @@
 成员清单：
 
 - `index.ts`：现代 preload 入口；注入平台文件路径函数后暴露 HostApi。
-- `bridge.ts`：通过 contextBridge 暴露 HostApi；文件路径由入口注入，原生文件保存、品牌、原生视口诊断与数据存储位置经专用 IPC，参数在主进程校验。
+- `bridge.ts`：通过 contextBridge 暴露 HostApi；文件路径和可选能力范围由入口注入，原生文件保存、品牌、原生视口诊断与数据存储位置经专用 IPC，参数在主进程校验。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

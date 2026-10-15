@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、账号类型、原生文件保存、浏览器降级宿主、品牌、原生视口诊断与数据存储位置契约。
+ * [OUTPUT]: 提供 HostApi、可选能力范围、账号类型、原生文件保存、浏览器降级宿主、品牌、原生视口诊断与数据存储位置契约。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,7 +61,16 @@ export interface WindowCapture {
   data: Uint8Array
 }
 
+/** 宿主可提供的产品能力；未声明时保留现代版行为。 */
+export interface HostFeatures {
+  design: boolean
+  browserControl: boolean
+  chromeImport: boolean
+  officePreview: boolean
+}
+
 export interface AppInfo {
+  features?: HostFeatures
   name: string
   version: string
   electron: string
@@ -252,6 +261,7 @@ export interface EditHost {
 export interface HostApi {
   readonly kind: HostKind
   readonly platform: HostPlatform
+  readonly features?: HostFeatures
   getAppInfo(): Promise<AppInfo>
   /** 获取本机可用的字体家族名称。浏览器版返回空列表。 */
   listFonts(): Promise<string[]>

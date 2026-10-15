@@ -1,0 +1,19 @@
+# apps/desktop-win7/scripts/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+成员清单：
+
+- `compat-smoke.mjs`：真实 Electron 22 加载当前 MCP SDK，验证工具往返与 Node 16 兼容接口。
+- `compat.test.mjs`：独立验证取消信号、双向流的取消、异常和 reader 释放。
+- `ensure-electron.mjs`：独立校验官方摘要后准备本机构建用 Electron 22。
+- `fetch-encoding.test.mjs`：验证 Undici 解压层数补丁与失败后的连接可用性。
+- `frames.test.mjs`：验证同 session 规则合并、默认拒绝、未知身份与销毁回收。
+- `platform-smoke.mjs`：真实 Electron 22 验证网络、协议、BrowserView、HTML、截图与 PTY；不能替代 Win7 验收。
+- `preload.test.mjs`：验证原型路径 getter 不接受页面伪造属性。
+- `prepare-resources.mjs`：复制静态图标到独立宿主资源目录。
+- `startup-smoke.mjs`：启动实际入口，验证登录页、能力与 profile；不注册系统协议。
+- `update-signature.test.mjs`：验证发布者、摘要、路径替换、错误输出与安装授权握手。
+- `update-wiring.test.mjs`：验证真实更新控制器接入严格验签、摘要与运行时暂停／恢复。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

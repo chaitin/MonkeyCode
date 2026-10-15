@@ -1,0 +1,44 @@
+{
+  "name": "@monkeyai/desktop-win7",
+  "productName": "MonkeyAI Legacy",
+  "version": "26.1016.8",
+  "private": true,
+  "description": "MonkeyAI Windows 7 SP1 x64 desktop host",
+  "author": "Chaitin",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "node scripts/ensure-electron.mjs && node scripts/prepare-resources.mjs && electron-vite dev",
+    "build": "node scripts/ensure-electron.mjs && node scripts/prepare-resources.mjs && electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test scripts/*.test.mjs",
+    "smoke:compat": "node scripts/ensure-electron.mjs && node scripts/compat-smoke.mjs",
+    "smoke:startup": "node scripts/ensure-electron.mjs && node scripts/startup-smoke.mjs",
+    "smoke:platform": "node scripts/ensure-electron.mjs && node scripts/platform-smoke.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "builder-util-runtime": "9.7.0",
+    "electron-updater": "6.8.9",
+    "js-yaml": "4.3.2",
+    "node-pty": "1.1.0",
+    "semver": "7.7.4",
+    "undici": "5.29.0",
+    "ws": "8.21.3"
+  },
+  "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@monkeyai/host-bridge": "workspace:*",
+    "@monkeyai/protocol": "workspace:*",
+    "@monkeyai/capability-kit": "workspace:*",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^24",
+    "@types/semver": "^7.7.1",
+    "@types/ws": "8.18.2",
+    "electron": "22.3.27",
+    "electron-builder": "^26.16.1",
+    "electron-vite": "^5.0.0",
+    "esbuild": "0.25.12",
+    "typescript": "~6.0.3",
+    "vite": "^7.3.6"
+  }
+}

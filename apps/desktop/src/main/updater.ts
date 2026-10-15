@@ -1,14 +1,15 @@
 /**
- * [INPUT]: 依赖 Electron 与 electron-updater；复用更新控制器、可信 IPC 和宿主偏好存取。
+ * [INPUT]: 依赖 Electron、更新控制器与可选的严格验签、暂停运行时接口。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
  * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { app, BrowserWindow, Notification } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { autoUpdater, type NsisUpdater } from 'electron-updater'
+import type { UpdateSecurity } from '../platform'
 import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
@@ -40,7 +41,7 @@ export function skipInstallOnQuit(): void {
   autoUpdater.autoInstallOnAppQuit = false
 }
 
-export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}): UpdaterHandle {
+export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}, options: { override?: string; security?: UpdateSecurity; prepareInstall?: () => Promise<() => void> } = { override: process.env.MONKEYAI_UPDATE_URL }): UpdaterHandle {
   const preferences = readUpdatePreferences(readPrefs().updates)
   const broadcast = (status: UpdateStatus) => {
     for (const win of liveWindows()) {
@@ -64,7 +65,8 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     return { active: false, getStatus: () => status, check: () => {}, download: () => {}, install: () => {} }
   }
   if (!app.isPackaged) return inactive('unsupported')
-  const override = process.env.MONKEYAI_UPDATE_URL
+  const override = options.override
+  let guardedInstall: ((silent: boolean) => Promise<void>) | undefined
   try {
     if (override) {
       const url = new URL(override)
@@ -79,6 +81,31 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       const config = load(readFileSync(file, 'utf8')) as { provider?: string; url?: string } | null
       if (!config?.provider) return inactive('unconfigured')
       if (config.provider === 'generic' && (!config.url || new URL(config.url).hostname === 'updates.monkeyai.example.com')) return inactive('unconfigured')
+    }
+    const security = options.security
+    if (security) {
+      const config = load(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8')) as { publisherName?: string | string[] }
+      const publishers = typeof config?.publisherName === 'string' ? [config.publisherName] : config?.publisherName
+      if (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !name.includes('='))) throw new Error('完整的更新发布者名称缺失')
+      if (!('verifyUpdateCodeSignature' in autoUpdater) || !options.prepareInstall) throw new Error('受保护的 NSIS 安装入口不可用')
+      const nsis = autoUpdater as NsisUpdater
+      nsis.verifyUpdateCodeSignature = (_names, file) => security.verify(publishers, file)
+      nsis.disableWebInstaller = true
+      let downloaded: { file: string; sha512: string } | undefined
+      nsis.on('update-downloaded', event => {
+        const matching = event.files.filter(file => {
+          try { return decodeURIComponent(new URL(file.url, 'https://update.invalid/').pathname).split('/').at(-1) === basename(event.downloadedFile) } catch { return false }
+        })
+        downloaded = matching.length === 1 ? { file: event.downloadedFile, sha512: matching[0]!.sha512 } : undefined
+      })
+      guardedInstall = async silent => {
+        if (!downloaded) throw new Error('更新缺少已校验的安装文件信息')
+        let resume: (() => void) | undefined
+        try {
+          await security.install(publishers, downloaded.file, ['--updated', ...(silent ? ['/S'] : []), '--force-run', ...(nsis.installDirectory ? [`/D=${nsis.installDirectory}`] : [])], downloaded.sha512, async () => { resume = await options.prepareInstall!() })
+          app.quit()
+        } catch (error) { resume?.(); throw error }
+      }
     }
     if (!autoUpdater.isUpdaterActive()) return inactive('unsupported')
   } catch (error) { return inactive('error', (error as Error).message) }
@@ -123,9 +150,11 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     }
   }, requiresElevation, {
     preferences,
+    install: guardedInstall,
+    installOnQuit: guardedInstall ? false : undefined,
     savePreferences: updates => { writePrefsPatch({ updates }) },
     // NSIS 会终止仍占用安装目录的进程；先走 before-quit，等待 runtime 收尾。
-    scheduleInstall: process.platform === 'win32' ? install => {
+    scheduleInstall: !guardedInstall && process.platform === 'win32' ? install => {
       pendingInstall = install
       app.quit()
     } : undefined,

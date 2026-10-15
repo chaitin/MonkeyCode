@@ -14,7 +14,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 const first: Project = { id: 'first', name: 'First', cwd: '/workspace/first', createdAt: '' }
 const second: Project = { id: 'second', name: 'Second', cwd: '/workspace/second', createdAt: '' }
 
-async function fixture(t: any, initialProjectId?: string) {
+async function fixture(t: any, initialProjectId?: string, features?: { design: boolean }) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   let projectId = initialProjectId
@@ -52,7 +52,7 @@ async function fixture(t: any, initialProjectId?: string) {
     '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
     '@/entities/branding/useBranding': { useBranding: () => ({ productName: 'MonkeyAI' }) },
     '@/entities/workspace-search/search': { searchWorkspaceFiles: async () => [] },
-    '@/services/host': { host: { kind: 'electron', pickFolder: async () => pickedFolder } },
+    '@/services/host': { host: { kind: 'electron', features, pickFolder: async () => pickedFolder } },
     '@/widgets/session-controls/SessionControls': { SessionControls: empty },
     '@/features/sessions/ConversationComposer': { ConversationComposer: (props: any) => {
       React.useLayoutEffect(() => { composer = props; onCommit?.(props) })
@@ -65,14 +65,15 @@ async function fixture(t: any, initialProjectId?: string) {
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
     '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
-    '@/features/sessions/DesignTaskPicker': { DesignTaskPicker: empty, useDesignCatalog: () => ({ loading: false }) },
+    '@/features/sessions/DesignTaskPicker': { DesignTaskPicker: () => React.createElement('button', { 'data-design-picker': true }), useDesignCatalog: () => ({ loading: false }) },
   })
   const { HomePage } = loader.load(loader.source('pages/HomePage.tsx'))
-  const root = createRoot(document.createElement('div'))
+  const container = document.createElement('div')
+  const root = createRoot(container)
   const render = () => React.act(async () => root.render(React.createElement(HomePage)))
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   return {
-    render, requests,
+    render, requests, container,
     composer: () => composer,
     project: (id?: string) => { projectId = id },
     projects: (values: Project[]) => { projects = values },
@@ -151,4 +152,21 @@ test('folder selection keeps independent folders separate and associates saved p
   await f.submit()
   assert.equal(f.requests[1]?.cwd, second.cwd)
   assert.equal(f.requests[1]?.options.projectId, second.id)
+})
+
+
+for (const design of [undefined, true, false]) {
+  test(`宿主设计能力 ${design} 决定首页是否显示入口`, async t => {
+    const f = await fixture(t, undefined, design === undefined ? undefined : { design })
+    await f.render()
+    assert.equal(Boolean(f.container.querySelector('[data-design-picker]')), design !== false)
+  })
+}
+
+test('宿主关闭浏览器控制后设置目录不提供该入口，旧宿主仍保留', () => {
+  for (const browserControl of [undefined, true, false]) {
+    const loader = createSourceLoader({ '@hugeicons/core-free-icons': {}, '@/services/host': { host: { features: browserControl === undefined ? undefined : { browserControl } } } })
+    const { visibleSettingsSections } = loader.load(loader.source('features/settings/sections.ts'))
+    assert.equal(visibleSettingsSections().some((section: { id: string }) => section.id === 'browser'), browserControl !== false)
+  }
 })

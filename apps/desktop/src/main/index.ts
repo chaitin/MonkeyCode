@@ -41,7 +41,7 @@ import { installLinuxDesktopEntry, linuxDesktopEntryStatus, promptLinuxDesktopEn
 import { showSecureStorageHelp } from './secure-storage-dialog'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
-import { runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
+import { pauseRuntimeForUpdate, runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { setDesignRuntime, setupDesignProvider } from './design-provider'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
@@ -58,6 +58,7 @@ import { setupDataStorage } from './data-storage'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
 
+const platform = desktopPlatform()
 configureSecureStorage()
 
 protocol.registerSchemesAsPrivileged([
@@ -65,7 +66,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true } },
 ])
 
-const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web/dist')
+const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web', platform.webDist)
 const webDevUrl = app.isPackaged ? undefined : process.env.MONKEYAI_WEB_URL
 if (webDevUrl && !isTrustedNavigation(webDevUrl, webDevUrl)) throw new Error('MONKEYAI_WEB_URL must be an HTTP(S) URL without credentials')
 
@@ -265,19 +266,19 @@ function createTray(): void {
 }
 
 // ready 前区分应用名称和数据目录；Electron 用应用名称命名系统钥匙串。
-// 数据目录按 MONKEYAI_USER_DATA（测试、多开）→ 位置记录 → 默认位置决定（data-location.ts）。
+// 数据目录按宿主指定的环境变量（测试、多开）→ 位置记录 → 默认位置决定（data-location.ts）。
 // 开发版改了应用名，Electron 的默认 userData 不跟着变，默认位置要自己拼。
 // 位置记录放在任何数据目录之外：Windows 上是 %LOCALAPPDATA%\MonkeyAI\（不随漫游配置文件到别的机器），其他平台在默认数据目录旁边。
-if (!app.isPackaged) app.setName('MonkeyAI Dev')
+if (!app.isPackaged) app.setName(platform.appName + ' Dev')
 const defaultDataDir = app.isPackaged ? app.getPath('userData') : join(app.getPath('appData'), app.getName())
 const location = locationPaths({ platform: process.platform, localAppData: process.env.LOCALAPPDATA, appData: app.getPath('appData'), name: app.getName() })
 const dataPaths = { defaultDir: defaultDataDir, locationFile: location.file, recoveryDir: location.recoveryDir }
 function resolveDataStartup(): Startup {
   try {
-    return resolveStartup({ env: process.env.MONKEYAI_USER_DATA, defaultDir: defaultDataDir, ...location })
+    return resolveStartup({ env: process.env[platform.userDataEnvironment], defaultDir: defaultDataDir, ...location })
   } catch (error) {
     // 连位置记录都读写不了（多半是系统盘满了）：说明原因后退出，不带着一个猜出来的目录启动
-    dialog.showErrorBox('MonkeyAI', `MonkeyAI cannot start: ${error instanceof Error ? error.message : String(error)}`)
+    dialog.showErrorBox(platform.appName, `${platform.appName} cannot start: ${error instanceof Error ? error.message : String(error)}`)
     return process.exit(1)
   }
 }
@@ -306,11 +307,12 @@ if (startup.kind === 'migrate') {
 } else {
   app.on('second-instance', showMainWindow)
   void app.whenReady().then(onReady)
-  setupAppLinks(showMainWindow)
+  setupAppLinks(showMainWindow, { scheme: platform.appScheme, developmentScheme: platform.developmentAppScheme })
 }
 
 function onReady(): void {
   handle('app:info', none, () => ({
+    features: platform.features,
     name: app.getName(),
     version: app.getVersion(),
     electron: process.versions.electron,
@@ -338,12 +340,15 @@ function onReady(): void {
   setupPrefs()
   setupHotkeys()
   setupAccounts()
-  setupBrowserControl()
-  setupRuntime({ webOrigin: webOrigin(webDevUrl) })
+  setupBrowserControl(platform.features.browserControl)
+  setupRuntime({ webOrigin: webOrigin(webDevUrl), WebSocket: platform.WebSocket, browserControl: platform.features.browserControl })
   // 设计能力是独立进程：随应用启动，跟着 runtime 的地址重连
-  setRuntimeEndpointListener(setDesignRuntime)
-  setupDesignProvider({ version: app.isPackaged ? app.getVersion() : 'dev', expertDir: app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert') })
-  workspaceHost = setupWorkspaceHost()
+  if (platform.features.design) {
+    if (!platform.designProviderEntry) throw new Error('Design provider entry is missing')
+    setRuntimeEndpointListener(setDesignRuntime)
+    setupDesignProvider({ entry: platform.designProviderEntry, version: app.isPackaged ? app.getVersion() : 'dev', expertDir: app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert') })
+  }
+  workspaceHost = setupWorkspaceHost(platform.features, platform.terminalOptions)
   // 系统对话框以发起请求的窗口为父级，保持模态
   handle('dialog:pickFolder', none, async (event) => {
     const r = await dialog.showOpenDialog(trustedWindow(event), { properties: ['openDirectory', 'createDirectory'] })
@@ -388,7 +393,7 @@ function onReady(): void {
   // 改为建窗口时 setMenuBarVisibility(false) 只隐藏不删除，快捷键照常生效。
   createTray()
   // 更新器先于窗口装配，资源持续不可读时原生恢复入口才能检查更新。
-  updater = setupUpdater(applyTrayMenu)
+  updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], security: platform.updateSecurity, prepareInstall: pauseRuntimeForUpdate })
   createWindow()
   mainWindow?.once('ready-to-show', () => {
     setLoginStorageUnavailableHandler(() => { void showSecureStorageHelp() })

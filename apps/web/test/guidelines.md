@@ -107,7 +107,7 @@
 - `feedback-dialog.test.ts`：回归场景包括：opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer。
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
 - `guard-web-preview.test.ts`：验证 HTML 预览宽度适配、纵向滚动与已有 viewport 保留，以及最大允许源文件经网页/幻灯片/媒体预览加工后不超过发布预算。
-- `home-project-session.test.ts`：验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
+- `home-project-session.test.ts`：验证宿主能力控制设计与浏览器入口；验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
 - `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working。
 - `html-artifact.test.ts`：验证真实 HTML 属性/CSS 图片引用处理，忽略注释/脚本/纯文本/数据属性与 CSS 示例字符串；真实模板图片保留，CSS 属性引号正确转义，大图受保护链接及 CSP 文件路径限制；缺图、读取/链接失败和非法资源链接显式失败，不静默留下失效相对地址。
 - `html-element-editor.test.ts`：验证 iframe 点击跟随属性面板与排版设置，保存携带读取时的原始正文 `expectedContent`，自己保存后重新选择同一文档中的其他元素沿用刚保存的正文为基线、不误报并发冲突；正文滚轮转发默认关闭、显式启用后换算外层坐标并保留 delta/修饰键、阻止内层重复滚动、关闭后清理监听，启用时属性面板及网页容器内输入控件仍隔离滚动。
@@ -172,7 +172,7 @@
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。
 - `workspace-files.test.ts`：回归场景包括：workspace paths produce clickable ancestors and retain workspace boundaries across platforms。
-- `workspace-layout.test.ts`：验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器。
+- `workspace-layout.test.ts`：验证关闭宿主控制能力时不挂载控制面板；验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器。
 
 [helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。
 

@@ -86,9 +86,9 @@ test('现代入口先安装平台，未安装和重复安装均报错', () => {
   const entry = ts.transpileModule(readFileSync(new URL('../src/main-entry.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   let businessLoaded = false
   new Function('require', 'exports', entry)(id => {
-    if (id === './platform/install-modern') return loadPlatformModule('install-modern', { './index': registry, './modern': { modernPlatform: platform } })
+    if (id === './platform/install-modern') return loadPlatformModule('install-modern', { './index': registry, './modern': { modernPlatform: platform }, '@monkeyai/design-provider?modulePath': 'design-fixture' })
     assert.equal(id, './main/index')
-    assert.equal(registry.desktopPlatform(), platform)
+    assert.deepEqual(registry.desktopPlatform(), { ...platform, designProviderEntry: 'design-fixture' })
     businessLoaded = true
   }, {})
   assert.equal(businessLoaded, true)

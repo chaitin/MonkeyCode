@@ -1,12 +1,12 @@
 /**
- * [INPUT]: 依赖 node-pty、宿主工作区作用域与终端事件协议。
+ * [INPUT]: 依赖 node-pty、入口提供的终端后端选项、工作区作用域与事件协议。
  * [OUTPUT]: 提供 TerminalHost，维护交互终端的进程、输出缓冲与事件流量。
  * [POS]: 桌面原生终端宿主；终端按窗口、账号和会话隔离，不由 Go runtime 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
-import type { IPty, IPtyForkOptions } from 'node-pty'
+import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import type { TerminalEvent, TerminalState, WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -39,8 +39,10 @@ function nativeSpawn(...args: Parameters<Spawn>): IPty {
 export class TerminalHost {
   private terminals = new Map<string, TerminalEntry>()
   private readonly spawn: Spawn
-  constructor(spawn: Spawn = nativeSpawn) {
+  private readonly options: Pick<IWindowsPtyForkOptions, 'useConpty' | 'useConptyDll'>
+  constructor(spawn: Spawn = nativeSpawn, options: Pick<IWindowsPtyForkOptions, 'useConpty' | 'useConptyDll'> = {}) {
     this.spawn = spawn
+    this.options = options
   }
   private key(scope: WorkspaceScope, ownerId: number) {
     return `${ownerId}:${scope.accountId}:${scope.sessionId}`
@@ -82,7 +84,7 @@ export class TerminalHost {
     const env: NodeJS.ProcessEnv = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
     for (const key of Object.keys(env))
       if (key.startsWith('MONKEYAI_') || ['ELECTRON_RUN_AS_NODE', 'NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE'].includes(key)) delete env[key]
-    const pty = this.spawn(shell, process.platform === 'win32' ? [] : ['-l'], { name: 'xterm-256color', cwd, cols, rows, env })
+    const pty = this.spawn(shell, process.platform === 'win32' ? [] : ['-l'], { ...this.options, name: 'xterm-256color', cwd, cols, rows, env })
     const entry: TerminalEntry = {
       pty,
       ownerId,

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号索引、设备偏好、子进程监督与宿主全局 WebSocket。
- * [OUTPUT]: 提供运行时启动、停止和退出准备。
+ * [INPUT]: 依赖账号索引、设备偏好、子进程监督与装配入口提供的 WebSocket。
+ * [OUTPUT]: 提供运行时启动、停止、退出准备与可恢复的更新暂停。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,6 +55,7 @@ let activeServerUrl: string | null = null
 let transition: Promise<void> = Promise.resolve()
 let stopping: Promise<void> | null = null
 let quitting = false
+let updatePaused = false
 let restart: RestartState = initialRestartState()
 let backoff: { cancel: () => void } | null = null
 /** 就绪的运行时报来的本机 HTTP 面 */
@@ -160,7 +161,7 @@ async function start(account: Account): Promise<void> {
     idle()
     throw error
   }
-  if (quitting || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
+  if (quitting || updatePaused || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
   // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
   const token = randomBytes(32).toString('base64url')
@@ -289,14 +290,14 @@ function stop(): Promise<void> {
 
 /** 让运行时跟随当前账号：有账号就按它的 profile 跑，没有就停；意外退出后按退避拉起，熔断中不拉起 */
 export function syncRuntimeToAccount(): Promise<void> {
-  if (quitting) return Promise.resolve()
+  if (quitting || updatePaused) return Promise.resolve()
   transition = transition.catch(() => {}).then(async () => {
-    if (quitting) return
+    if (quitting || updatePaused) return
     const account = currentAccount()
     const wanted = account ? profileDir(account.id) : null
     if (wanted === activeProfile && account?.server.url === activeServerUrl && child) return
     await stop()
-    if (quitting || !currentAccount()) return
+    if (quitting || updatePaused || !currentAccount()) return
     const delay = restartDelayMs(restart, Date.now())
     if (delay === null) return
     if (delay > 0) {
@@ -304,7 +305,7 @@ export function syncRuntimeToAccount(): Promise<void> {
       if (!(await waitBackoff(delay))) return
     }
     const latest = currentAccount()
-    if (!quitting && latest) await start(latest)
+    if (!quitting && !updatePaused && latest) await start(latest)
   })
   return transition
 }
@@ -411,12 +412,26 @@ async function readyRuntime(sender: WebContents): Promise<RuntimeEndpoint> {
   return endpoint
 }
 
-export function setupRuntime(options: { webOrigin: string }): void {
+/** 安装前暂停并回收运行时；失败时由更新器释放暂停，恢复当前账号。 */
+export async function pauseRuntimeForUpdate(): Promise<() => void> {
+  if (quitting || updatePaused) throw new Error(ErrorCode.runtimeUnavailable)
+  updatePaused = true
+  try { await stop() } catch (error) { updatePaused = false; throw error }
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    updatePaused = false
+    if (!quitting) void syncRuntimeToAccount()
+  }
+}
+
+export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof WebSocket; browserControl?: boolean }): void {
   webOrigin = options.webOrigin
   const host = capabilities = new CapabilityHost({
-    WebSocket,
+    WebSocket: options.WebSocket ?? WebSocket,
     name: 'monkeyai-desktop',
-    providers: [browserCapability(browserService, app.getVersion())],
+    providers: options.browserControl === false ? [] : [browserCapability(browserService, app.getVersion())],
     // runtime 删会话时广播给所有连接：收掉这个会话的终端与预览
     onSessionDeleted: sessionId => { if (activeAccountId) onSessionDeleted(activeAccountId, sessionId) },
     log: line => console.warn(line),

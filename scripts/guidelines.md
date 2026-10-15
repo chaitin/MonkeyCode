@@ -15,7 +15,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `check-win7-css.mjs`：扫描 Web CSS 产物，打印摘要并写 .cache/win7-css-report.json；默认退出 0，--strict 拒绝发现项和扫描错误。
 - `win7-css.mjs`：Chromium 108 分类与变量来源索引；保留选择器、条件和表达式位置，供 P3 直接复用，不证明完整级联可求值。
 - `win7-css.test.mjs`：验证嵌套表达式、变量链、未知来源、条件、语法边界及报告/strict 契约。
-- `check-layers.mjs`：层间依赖检查：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
+- `check-layers.mjs`：层间依赖检查（含 Win7 宿主）：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 - `contract-race.mjs`：用 -race 编一个 Go 运行时，让起真运行时的测试对着它跑：契约场景（假引擎）、真引擎场景（引擎编好了才跑）、设计能力的集成测试。
 - `dpapi.mjs`：把 DPAPI 解密程序（apps/dpapi）编成 Windows 目标平台的 monkeyai-dpapi.exe，放到 apps/desktop/resources/bin/win-<arch>/；其它平台跳过，用固定的 Go 工具链。
 - `artifact-webdav.mjs`：desktop 产物的 WebDAV 上传；ARTIFACTS_WEBDAV 为空时输出 configured=false，沿用 GitHub artifact；配置后通过 MKCOL/流式 PUT 上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，URL 凭据转 Basic Auth 且不进入日志；ARTIFACTS_WEBDAV_INSECURE=1 仅对 WebDAV 请求跳过 TLS 校验，默认严格校验；内置有限重试，更新索引最后上传，无额外 CLI 依赖。
