@@ -1,5 +1,5 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎与带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 执行跨平台测试与依赖扫描；Windows 原生验证升级交互，运行时集成场景使用 race 构建。
+# [OUTPUT]: 报告 Chromium 108 CSS 差距；执行跨平台测试与依赖扫描；Windows 原生验证升级交互，运行时集成场景使用 race 构建。
 # [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 校验代码，并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
@@ -94,6 +94,22 @@ jobs:
 
       - name: Test web
         run: pnpm --filter @monkeyai/web test
+
+      - name: Report Windows 7 CSS compatibility
+        continue-on-error: true
+        run: |
+          pnpm --filter @monkeyai/web build
+          pnpm check:win7-css
+
+      - name: Save Windows 7 CSS report
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: win7-css-report
+          path: .cache/win7-css-report.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   integration:
     runs-on: [self-hosted, linux, x64]

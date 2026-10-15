@@ -8,7 +8,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 成员清单：
 
 - `ci-image.yml`：仅 build/ 分支上手动或镜像文件变更时，在 Linux x64 self-hosted runner 构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
-- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
+- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
 - `desktop.yml`：四平台 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
 更新地址优先读取 Secret，兼容同名 Variable。
@@ -19,6 +19,7 @@ Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.tom
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
 浏览器扩展与 Native Host 构建一次，烟测复用产物。
 quality 无需引擎子模块；另外两个测试任务先验证 Go，再安装 JS 依赖。
+quality 构建 Web 后执行 check:win7-css 并保存 JSON 报告；报告与归档均不阻断现有门禁。
 quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
