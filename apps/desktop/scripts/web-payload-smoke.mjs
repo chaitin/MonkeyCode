@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 Electron、正式资源协议和恢复策略，以及隔离的界面文件。
+ * [INPUT]: 依赖真实 Electron、正式资源协议和恢复策略，以及隔离的界面文件；受限 CI 容器可显式设置 MONKEYAI_TEST_NO_SANDBOX=1。
  * [OUTPUT]: 验证持续缺失通知、失败后重载、首页与脚本短暂不可读时自动恢复。
  * [POS]: 界面启动的集成回归；复用生产处理器，不复制协议实现或读取用户 profile。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
-import { electronEnvironment } from './electron-environment.mjs'
+import { electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -109,7 +109,7 @@ app.whenReady().then(async () => {
 setTimeout(() => { console.error('web payload check timed out'); app.exit(2); }, 30000).unref();
 `)
 
-const child = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
+const child = spawn(require('electron'), electronSmokeArguments(join(directory, 'main.cjs')), { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
 let stdout = '', stderr = ''
 child.stdout.on('data', chunk => { stdout += chunk })
 child.stderr.on('data', chunk => { stderr += chunk })

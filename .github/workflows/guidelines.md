@@ -27,6 +27,7 @@ Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被�
 日常 Windows CI 与 Windows x64 发行使用 [self-hosted, windows, x64]；macOS 双架构发行均使用 [self-hosted, macOS, ARM64]，没有 Windows ARM 构建任务。
 mac-x64 在固定 Rust 工具链（当前 1.89.0）安装 x86_64-apple-darwin target；构建保持 ARM64 Node，打包后下载同版本 x64 Electron 到 RUNNER_TEMP 并切换 x64 Node，两项原有 smoke 均经 Rosetta 执行。runner 必须预装 Rosetta，Node/Electron 架构探测失败直接阻断；不依赖保留的 ARM64 binaries，不修改共享 Electron 安装目录。
 日常 Linux CI 将宿主机 /opt/monkeyai-ci-cache 挂载为 /ci-cache，持久化 pnpm store、Go 模块与编译缓存、Cargo 下载与工具缓存；初始化目录为当前容器用户所有，关闭 Linux pnpm/Go 的 Actions 远程缓存。Windows 与发行构建缓存策略不变。
-self-hosted runner 需支持免密 sudo（setup-chrome 装依赖、沙箱授权），desktop 的 Linux 冒烟还需 xvfb-run。
+self-hosted runner 需支持免密 sudo（setup-chrome 装依赖），desktop 的 Linux 冒烟还需 xvfb-run。
+desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-sandbox 的 owner/setuid 无法解决；仅资源与 payload smoke 命令显式设置 MONKEYAI_TEST_NO_SANDBOX=1，不传给打包步骤，macOS/Windows 保持默认参数，产品与发行 sandbox 保持启用。不为测试增加 SYS_ADMIN 或 privileged 容器权限。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

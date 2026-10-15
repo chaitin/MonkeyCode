@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖发行预检、临时版本目录、临时 git 仓库和真实 workflow 配置。
- * [OUTPUT]: 验证默认严格与未签名门禁、凭据短路、模式透传及工作流的工具链和缓存设置。
+ * [OUTPUT]: 验证发行门禁、凭据隔离、工具链与缓存，以及 Linux 容器 smoke 的测试 sandbox 开关作用域。
  * [POS]: tag 发行的契约回归；配置错误必须早于构建失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -234,4 +234,29 @@ test('daily CI runs the packaging tests on Windows too, uses the pinned Go, and 
   assert.ok(scan.includes('cargo audit'), '日常 CI 要扫 Rust 依赖的已知漏洞')
   const pinned = parseGoToolchain(readFileSync(new URL('../apps/runtime/go.mod', import.meta.url), 'utf8'))
   assert.match(pinned, /^go\d+\.\d+\.\d+$/)
+})
+
+test('desktop 仅 Linux job 容器的两项 smoke 显式关闭测试 sandbox', () => {
+  const job = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8')).jobs.build
+  assert.ok(job.container.image.includes("matrix.platform == 'linux'"))
+  assert.equal(job.container.options, '--init', '无需增加 SYS_ADMIN 或 privileged 权限')
+  assert.equal(job.env?.MONKEYAI_TEST_NO_SANDBOX, undefined)
+  assert.ok(!job.steps.some(step => step.name === 'Prepare Linux Electron sandbox'))
+  const commands = new Map([
+    ['Verify Electron resource runtime', 'smoke:resources'],
+    ['Verify blank-window recovery', 'smoke:payload'],
+  ])
+  for (const step of job.steps) {
+    assert.equal(step.env?.MONKEYAI_TEST_NO_SANDBOX, undefined, '开关不能泄漏到整个步骤或打包环境')
+    const command = commands.get(step.name)
+    if (command) {
+      assert.equal(step.run.trim(), `if [[ "\${{ matrix.platform }}" == "linux" ]]; then
+            MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop ${command}
+          else
+            pnpm --filter @monkeyai/desktop ${command}
+          fi`.replace(/^ {10}/gm, ''))
+    } else {
+      assert.ok(!step.run?.includes('MONKEYAI_TEST_NO_SANDBOX'), step.name)
+    }
+  }
 })

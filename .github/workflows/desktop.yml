@@ -1,11 +1,11 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包；Windows 加验原生升级流程；仅 macOS 产物标记 unsigned。
+# [OUTPUT]: 构建并校验四个平台安装包；Windows 加验原生升级流程；仅 macOS 产物标记 unsigned，Linux 仅测试 Electron 显式禁用 sandbox。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
 # 默认发行严格签名；仅 macOS 显式 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
-# Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo 与 xvfb-run，用于沙箱授权和 Electron 冒烟。
+# Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
 name: desktop
 
 on:
@@ -33,22 +33,31 @@ jobs:
             platform: mac
             artifact: mac-arm64
             unsigned: true
+            proxy: socks5://10.9.255.3:1080
           - os: [self-hosted, macOS, ARM64]
             target: --mac --x64
             platform: mac
             artifact: mac-x64
             unsigned: true
+            proxy: socks5://10.9.255.3:1080
           - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win
             artifact: win-x64
             unsigned: false
+            proxy: ''
           - os: [self-hosted, linux, x64]
             target: --linux --x64
             platform: linux
             artifact: linux-x64
             unsigned: false
+            proxy: ''
     runs-on: ${{ matrix.os }}
+    env:
+      HTTP_PROXY: ${{ matrix.proxy }}
+      HTTPS_PROXY: ${{ matrix.proxy }}
+      ALL_PROXY: ${{ matrix.proxy }}
+      NO_PROXY: localhost,127.0.0.1
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
       options: --init
@@ -206,24 +215,12 @@ jobs:
           }
           if ($bad.Count -gt 0) { throw ("unsigned or invalid signature: " + ($bad -join ', ')) }
 
-      - name: Prepare Linux Electron sandbox
-        if: matrix.platform == 'linux'
-        working-directory: apps/desktop
-        shell: bash
-        run: |
-          node <<'NODE'
-          const { dirname, join } = require('node:path')
-          const { execFileSync } = require('node:child_process')
-          const sandbox = join(dirname(require('electron')), 'chrome-sandbox')
-          execFileSync('sudo', ['-n', 'chown', 'root:root', sandbox], { stdio: 'inherit' })
-          execFileSync('sudo', ['-n', 'chmod', '4755', sandbox], { stdio: 'inherit' })
-          NODE
-
+      # job 容器禁止 Chromium 创建 namespace；仅以下测试进程关闭 sandbox，不扩大容器权限。
       - name: Verify Electron resource runtime
         shell: bash
         run: |
           if [[ "${{ matrix.platform }}" == "linux" ]]; then
-            xvfb-run -a pnpm --filter @monkeyai/desktop smoke:resources
+            MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop smoke:resources
           else
             pnpm --filter @monkeyai/desktop smoke:resources
           fi
@@ -234,7 +231,7 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ matrix.platform }}" == "linux" ]]; then
-            xvfb-run -a pnpm --filter @monkeyai/desktop smoke:payload
+            MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop smoke:payload
           else
             pnpm --filter @monkeyai/desktop smoke:payload
           fi
