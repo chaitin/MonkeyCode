@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -42,8 +43,37 @@ func (c *catalogSync) count() int {
 	return c.calls
 }
 
+// switchableCatalog 是只有一个模型、协议可以被测试改掉的模型目录，用来模拟目录里的模型换了协议。
+type switchableCatalog struct {
+	mu       sync.Mutex
+	protocol string
+}
+
+func (c *switchableCatalog) Models() []models.AgentModel {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return []models.AgentModel{{ID: "fixture", Model: "fixture", Protocol: c.protocol, ContextWindowTokens: 8192}}
+}
+func (c *switchableCatalog) Gateway() *models.Gateway {
+	return &models.Gateway{BaseURL: "https://gateway.example.test"}
+}
+func (c *switchableCatalog) Key() *identity.GatewayKey {
+	return &identity.GatewayKey{APIKey: "fixture"}
+}
+func (c *switchableCatalog) UserID() string { return "fixture" }
+func (c *switchableCatalog) set(protocol string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.protocol = protocol
+}
+
 // resourcesManager 组一个能真正激活会话的管理器：引擎是只应答恢复与资源更新的子进程替身。
 func resourcesManager(t *testing.T, source *connectorSource) (*Manager, *catalogSync) {
+	t.Helper()
+	return resourcesManagerWith(t, source, creationCatalog{})
+}
+
+func resourcesManagerWith(t *testing.T, source *connectorSource, catalog models.Catalog) (*Manager, *catalogSync) {
 	t.Helper()
 	profile := t.TempDir()
 	local := store.NewLocalConfig(profile, make([]byte, 32), true)
@@ -74,7 +104,7 @@ func resourcesManager(t *testing.T, source *connectorSource) (*Manager, *catalog
 	sync := &catalogSync{}
 	var m *Manager
 	deps := Deps{
-		Reporting: reporter, Engine: e, Store: sessions, Models: models.NewRegistry(local, creationCatalog{}), Local: local, ProfileDir: profile,
+		Reporting: reporter, Engine: e, Store: sessions, Models: models.NewRegistry(local, catalog), Local: local, ProfileDir: profile,
 		Clients: NewRegistry(nil), APIKey: func() string { return "fixture" }, Log: func(string) {},
 		EnsureEngine: func(context.Context) error { return nil }, Closing: func() bool { return false },
 		SyncCatalogs: func(context.Context) {
@@ -281,6 +311,67 @@ func TestActivationMigratesLegacyConnectorChoices(t *testing.T) {
 	m.mu.Unlock()
 	if key != store.ConnectorServerKey(reportedConnector) {
 		t.Fatalf("accepted config must record server name to key, got %q", key)
+	}
+}
+
+func TestAppliedModelConfigResyncsToolFilter(t *testing.T) {
+	// 目录里模型的协议从 Chat Completions（上限 64）换成 Responses（长度交给引擎）：ensureActive 先按旧上限同步资源，
+	// 再应用延期的模型配置，应用之后必须按新上限重算连接器的工具过滤，再换回去也一样
+	long := strings.Repeat("x", 90)
+	connector := map[string]any{
+		"id": reportedConnector, "name": "万众", "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"},
+		"mcp_gateway": map[string]any{"authentication": "api_key", "transport": "streamable_http", "required_scope": "mcp:invoke", "url": "https://gateway.invalid/mcp"},
+		"tools":       []any{map[string]any{"name": "search"}, map[string]any{"name": long}},
+	}
+	source := &connectorSource{}
+	source.publish(connector)
+	catalog := &switchableCatalog{protocol: "openai_chat_completions"}
+	m, _ := resourcesManagerWith(t, source, catalog)
+	preferences := store.ResourcePreferences{Enabled: map[string]bool{store.ConnectorEnabledKey(reportedConnector): true}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
+	one, two := int64(1), int64(2)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	info := &store.SessionInfo{ID: storedSessionID, Cwd: t.TempDir(), Model: "fixture", ResourcePreferences: &preferences, ResourcePreferencesRevision: &one, SkillSelectionVersion: &two, Mode: "default", Status: "idle", CreatedAt: now, UpdatedAt: now, Files: []store.FileChange{}}
+	if _, err := m.deps.Store.Create(info); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.must(storedSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := m.ensureActive(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	dropped := func() []string {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		var out []string
+		for _, issue := range s.toolNameIssues {
+			out = append(out, issue["tools"].([]string)...)
+		}
+		return out
+	}
+	if got := dropped(); strings.Join(got, ",") != long {
+		t.Fatalf("under Chat Completions the long tool is held back: %v", got)
+	}
+	// 目录变化会把活动会话标成待应用；轮次结束后由 ensureActive 应用
+	switchTo := func(protocol string) {
+		catalog.set(protocol)
+		m.mu.Lock()
+		s.modelConfigStale = true
+		m.mu.Unlock()
+		if err := m.ensureActive(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	switchTo("openai_responses")
+	if got := dropped(); len(got) != 0 {
+		t.Fatalf("after the model switched to Responses the tool must be sent again, still dropped: %v", got)
+	}
+	switchTo("openai_chat_completions")
+	if got := dropped(); strings.Join(got, ",") != long {
+		t.Fatalf("switching back must hold the tool again: %v", got)
 	}
 }
 

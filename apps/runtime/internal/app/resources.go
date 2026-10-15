@@ -847,7 +847,7 @@ func (a *App) configView() map[string]any {
 	for _, server := range localServers {
 		localNames = append(localNames, server.Name)
 	}
-	serverNames := a.library.ServerNamesFor(localNames)
+	serverNames := a.library.ServerNamesFor(localNames, nil)
 	connectorRows := []map[string]any{}
 	for _, connector := range connectors {
 		row := map[string]any{}

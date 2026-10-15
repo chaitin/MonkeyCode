@@ -1780,12 +1780,13 @@ func (l *Library) ServerNames() ServerNames {
 	for _, server := range l.local.McpConfig() {
 		local = append(local, server.Name)
 	}
-	return l.ServerNamesFor(local)
+	return l.ServerNamesFor(local, nil)
 }
 
 // ServerNamesFor 按调用方已经读出的本机 MCP 名字分配服务名；同一次组装里名字和服务列表要出自同一份本机配置。
-func (l *Library) ServerNamesFor(local []string) ServerNames {
-	return assignServerNames(local, l.ConnectorIDs())
+// extra 是目录外、但这次要下发的连接器 ID（目录还没同步时的解析结果），和目录一起分配才能保证不重名。
+func (l *Library) ServerNamesFor(local []string, extra []string) ServerNames {
+	return assignServerNames(local, l.ConnectorIDs(), extra)
 }
 
 // SplitToolNames 分出能下发的工具：含协议不接受的字符的一律放进 dropped（引擎不清理字符）；limit 大于 0 时，
@@ -1830,15 +1831,21 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 	for _, server := range locals {
 		localNames = append(localNames, server.Name)
 	}
-	names := l.ServerNamesFor(localNames)
+	resolvedIDs := make([]string, 0, len(resolved))
+	for _, connector := range resolved {
+		if id, _ := connector["id"].(string); id != "" {
+			resolvedIDs = append(resolvedIDs, id)
+		}
+	}
+	names := l.ServerNamesFor(localNames, resolvedIDs)
 	servers := []engine.MCPServer{}
 	for _, server := range locals {
 		server.PreferenceKey = server.Name
 		server.Name = names.Local[server.Name]
 		servers = append(servers, server)
 	}
-	// overLimit 是工具全部超出上限的连接器：白名单为空在引擎里表示不限，不能让它照常启用
-	overLimit := map[string]bool{}
+	// availableTools 是每个连接器没被停用的工具，用来判断「一个工具都下发不了」是不是名字造成的
+	availableTools := map[string][]string{}
 	var connectors []map[string]any
 	if l.source != nil {
 		connectors = l.source.Connectors()
@@ -1856,9 +1863,7 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 			// 超限的工具同时进黑名单：专家的白名单、能力的收窄规则改写白名单后也放不出它们
 			filter.Blacklist = blocked
 		}
-		if len(tools) == 0 && len(available) > 0 {
-			overLimit[id] = true
-		}
+		availableTools[id] = available
 		var credential map[string]any
 		for _, known := range connectors {
 			if known["id"] != id {
@@ -1894,13 +1899,19 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 	servers = kept
 	for i := range servers {
 		server := &servers[i]
-		policyDisabled := server.Connector != nil && overLimit[server.Connector.ID]
+		policyDisabled := false
+		// nameBlocked：连接器本来有可用的工具，却因为名字不被模型接受一个都下发不了。白名单为空在引擎里表示不限，
+		// 专家的白名单又会改写过滤器，所以按可用工具与丢弃记录判断，不看过滤器
+		nameBlocked := false
 		if server.Connector != nil {
 			for _, connector := range resolved {
 				id, _ := connector["id"].(string)
 				if id == server.Connector.ID && !anyToolEnabled(connector) {
 					policyDisabled = true
 				}
+			}
+			if available := availableTools[server.Connector.ID]; len(available) > 0 && len(server.DroppedTools) == len(available) {
+				nameBlocked = true
 			}
 		}
 		if expert != nil && server.Connector != nil {
@@ -1927,6 +1938,12 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 					}
 					if len(whitelist) == 0 {
 						policyDisabled = true
+						// 专家允许的工具里有没被停用的，只是名字都不被接受
+						for _, name := range inheritedWhitelist {
+							if containsString(availableTools[server.Connector.ID], name) {
+								nameBlocked = true
+							}
+						}
 					}
 				case len(inheritedWhitelist) > 0:
 					whitelist = append([]string{}, inheritedWhitelist...)
@@ -1953,7 +1970,8 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 		} else if defaultEnabled {
 			enabled = server.Enabled == nil || *server.Enabled
 		}
-		enabled = !policyDisabled && enabled
+		server.NameBlocked = nameBlocked
+		enabled = !policyDisabled && !nameBlocked && enabled
 		server.Enabled = &enabled
 		states := map[string]bool{}
 		if defaultEnabled {

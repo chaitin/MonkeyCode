@@ -1,8 +1,6 @@
 // [INPUT]: 依赖引擎服务名分配、真实资源库与可控的连接器目录替身。
-// [OUTPUT]: 验证服务名确定、短且只含协议接受的字符，撞名逐档加长；resource_config 用派生的服务名、按服务键读选择，
-//
-//	超出模型上限的连接器工具不下发。
-//
+// [OUTPUT]: 验证服务名确定、短且只含协议接受的字符，撞名逐档加长（目录外的连接器也一起分配）；resource_config 用派生的
+// 服务名、按服务键读选择，名字不被模型接受的连接器工具不下发，专家必需的连接器因此不可用时拦住发送。
 // [POS]: 用户反馈工具名超过 128 个字符导致整轮失败的回归测试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -21,7 +19,7 @@ import (
 const reportedConnector = "061374c2-09a3-41e2-aea3-d41f98e18e96"
 
 func TestServerNamesAreShortAndStable(t *testing.T) {
-	names := assignServerNames(nil, []string{reportedConnector, connectorKept})
+	names := assignServerNames(nil, []string{reportedConnector, connectorKept}, nil)
 	if got := names.Connectors[reportedConnector]; got != "coqwcog" {
 		t.Fatalf("connector server name changed: %s", got)
 	}
@@ -35,18 +33,18 @@ func TestServerNamesAreShortAndStable(t *testing.T) {
 			t.Fatalf("%s got %q", id, name)
 		}
 	}
-	reversed := assignServerNames(nil, []string{connectorKept, reportedConnector})
+	reversed := assignServerNames(nil, []string{connectorKept, reportedConnector}, nil)
 	if reversed.Connectors[reportedConnector] != names.Connectors[reportedConnector] || reversed.Connectors[connectorKept] != names.Connectors[connectorKept] {
 		t.Fatal("names must not depend on catalog order")
 	}
-	if strings.ToUpper(reportedConnector) != reportedConnector && assignServerNames(nil, []string{strings.ToUpper(reportedConnector)}).Connectors[strings.ToUpper(reportedConnector)] != "coqwcog" {
+	if strings.ToUpper(reportedConnector) != reportedConnector && assignServerNames(nil, []string{strings.ToUpper(reportedConnector)}, nil).Connectors[strings.ToUpper(reportedConnector)] != "coqwcog" {
 		t.Fatal("connector IDs are case-insensitive")
 	}
 }
 
 func TestLocalServerNamesDeriveOnlyForInvalidCharacters(t *testing.T) {
 	long := strings.Repeat("a", 60)
-	names := assignServerNames([]string{"github", long, "飞书", "my.tools", "a__b"}, nil)
+	names := assignServerNames([]string{"github", long, "飞书", "my.tools", "a__b"}, nil, nil)
 	if names.Local["github"] != "github" || names.Local[long] != long {
 		t.Fatalf("valid names are kept whatever their length: %v", names.Local)
 	}
@@ -61,7 +59,7 @@ func TestLocalServerNamesDeriveOnlyForInvalidCharacters(t *testing.T) {
 func TestServerNameCollisionsWidenTheHash(t *testing.T) {
 	short := derivedName('c', reportedConnector, 6)
 	// 本机服务恰好叫这个名字：本机名字先占位，连接器加长到 8 位
-	names := assignServerNames([]string{short}, []string{reportedConnector})
+	names := assignServerNames([]string{short}, []string{reportedConnector}, nil)
 	if names.Local[short] != short || names.Connectors[reportedConnector] != derivedName('c', reportedConnector, 8) {
 		t.Fatalf("connector must widen past a taken name: %v", names)
 	}
@@ -191,7 +189,7 @@ func TestConfigurationNeverReleasesOverLimitTools(t *testing.T) {
 
 func TestLocalNamesEndingWithUnderscoreAreDerived(t *testing.T) {
 	// mcp__github___search 在第一个 __ 处切开会变成服务 github、工具 _search
-	names := assignServerNames([]string{"github_", "_github"}, nil)
+	names := assignServerNames([]string{"github_", "_github"}, nil, nil)
 	if !regexp.MustCompile(`^l[0-9a-z]{6}$`).MatchString(names.Local["github_"]) {
 		t.Fatalf("a trailing underscore must get a derived name: %v", names.Local)
 	}
@@ -236,6 +234,52 @@ func TestRequiredConnectorWithoutSendableToolsBlocksSending(t *testing.T) {
 	}
 	if problem := r.nameProblem(library.Configuration(1, "gateway-key", required, &prefs, []map[string]any{connector}, 0), required); problem != "" {
 		t.Fatalf("protocols whose length the engine handles do not block, got %q", problem)
+	}
+	// 专家白名单会把过滤器改回它自己的清单：判断不能看白名单，要看可用的工具是不是都因名字被去掉
+	long := strings.Repeat("x", 60)
+	allowlisted := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector, Required: true, ToolAllowlist: []string{long}}}}}
+	config := library.Configuration(1, "gateway-key", allowlisted, &prefs, []map[string]any{connector}, 64)
+	if server := config.MCPConfig.Servers[0]; *server.Enabled || !server.NameBlocked {
+		t.Fatalf("the connector must stay off and be marked as blocked by its names: %+v", server)
+	}
+	if problem := r.nameProblem(config, allowlisted); !strings.Contains(problem, "工具名不被当前模型接受") {
+		t.Fatalf("an expert allowlist must not hide the block, got %q", problem)
+	}
+	// 连接器还有短名字的工具，但专家只允许那个超限的：同样是名字造成的
+	mixed := map[string]any{"id": reportedConnector, "name": "万众", "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"}, "mcp_gateway": gateway,
+		"tools": []any{map[string]any{"name": long}, map[string]any{"name": "search"}}}
+	if problem := r.nameProblem(library.Configuration(1, "gateway-key", allowlisted, &prefs, []map[string]any{mixed}, 64), allowlisted); !strings.Contains(problem, "工具名不被当前模型接受") {
+		t.Fatalf("an allowlist naming only over-limit tools blocks too, got %q", problem)
+	}
+	// 专家允许的工具根本不存在：不可用，但不是名字的问题，不按名字拦
+	ghost := &CompiledExpert{ID: "expert", Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: reportedConnector, Required: true, ToolAllowlist: []string{"ghost"}}}}}
+	if problem := r.nameProblem(library.Configuration(1, "gateway-key", ghost, &prefs, []map[string]any{mixed}, 64), ghost); problem != "" {
+		t.Fatalf("a stale allowlist is not a naming problem, got %q", problem)
+	}
+}
+
+func TestConnectorsOutsideTheCatalogAreNamedTogether(t *testing.T) {
+	// 目录还没同步下来时，这两个只来自解析结果的连接器 6 位哈希相同，逐个补名会撞上，整组分配就会加长
+	a, b := "00000000-0000-4000-8000-000000005330", "00000000-0000-4000-8000-000000007dcb"
+	if derivedName('c', a, 6) != derivedName('c', b, 6) {
+		t.Fatal("the fixture IDs are expected to collide at six characters")
+	}
+	names := assignServerNames(nil, nil, []string{a, b})
+	if names.Connectors[a] == names.Connectors[b] || len(names.Connectors[a]) != 9 || len(names.Connectors[b]) != 9 {
+		t.Fatalf("colliding off-catalog connectors must widen: %v", names.Connectors)
+	}
+	profile := t.TempDir()
+	local := store.NewLocalConfig(profile, make([]byte, 32), true)
+	gateway := map[string]any{"authentication": "api_key", "transport": "streamable_http", "required_scope": "mcp:invoke", "url": "https://gateway.invalid/mcp"}
+	resolved := []map[string]any{}
+	for _, id := range []string{a, b} {
+		resolved = append(resolved, map[string]any{"id": id, "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"}, "mcp_gateway": gateway, "tools": []any{map[string]any{"name": "search"}}})
+	}
+	library := NewLibrary(profile, local, &connectorSource{}, func(string) {})
+	prefs := store.ResourcePreferences{Enabled: map[string]bool{store.ConnectorEnabledKey(a): true, store.ConnectorEnabledKey(b): true}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
+	config := library.Configuration(1, "gateway-key", nil, &prefs, resolved, 64)
+	if len(config.MCPConfig.Servers) != 2 || config.MCPConfig.Servers[0].Name == config.MCPConfig.Servers[1].Name {
+		t.Fatalf("both connectors must reach the engine under distinct names: %+v", config.MCPConfig.Servers)
 	}
 }
 

@@ -1229,6 +1229,8 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 		if err != nil {
 			return err
 		}
+		// 协议变了工具名上限也变：按新模型重算资源配置再放行发送，没变就不会重发
+		m.resources.queue(ctx, s)
 	}
 }
 

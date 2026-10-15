@@ -108,6 +108,8 @@ type MCPServer struct {
 	PreferenceKey string `json:"-"`
 	// DroppedTools 是因名字不被会话模型接受而没有下发的连接器工具，只在运行时内部用，不发给引擎
 	DroppedTools []string `json:"-"`
+	// NameBlocked：连接器本来有可用的工具，却因为名字一个都下发不了；专家必需它时要拦住发送。只在运行时内部用
+	NameBlocked bool `json:"-"`
 }
 
 type MCPConnector struct {

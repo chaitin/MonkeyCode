@@ -471,7 +471,7 @@ func (r *Resources) nameProblem(config *engine.ResourceConfig, expert *CompiledE
 	}
 	var issues []map[string]any
 	for _, server := range config.MCPConfig.Servers {
-		if server.Connector == nil || len(server.DroppedTools) == 0 || server.ToolFilter == nil || len(server.ToolFilter.Whitelist) > 0 {
+		if server.Connector == nil || !server.NameBlocked {
 			continue
 		}
 		for _, dependency := range expert.Definition.Connectors {

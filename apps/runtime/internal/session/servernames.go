@@ -22,7 +22,8 @@ type ServerNames struct {
 	Connectors map[string]string
 }
 
-// Connector 是连接器的服务名；不在表里的（目录外的）按同一规则补一个，避开已占用的名字。
+// Connector 是连接器的服务名。表里没有的按同一规则补一个，只避开已占用的名字；组装配置时解析出的连接器
+// 都要先传给 assignServerNames 的 extra 一起分配，这个兜底只给零星的查询用，连续调用之间不登记占用。
 func (n ServerNames) Connector(id string) string {
 	if name, ok := n.Connectors[id]; ok {
 		return name
@@ -98,9 +99,10 @@ func assignDerived(prefix byte, seeds []string, taken map[string]bool, out map[s
 	}
 }
 
-// assignServerNames 给本机 MCP 与连接器分配服务名：合规的本机名先占位，再派生不合规的本机名，最后派生连接器。
-// 连接器以整个目录为全集，同一账号下各会话的名字一致。宿主能力的名字由清单保留，不会落进派生名的形状。
-func assignServerNames(local []string, connectors []string) ServerNames {
+// assignServerNames 给本机 MCP 与连接器分配服务名：合规的本机名先占位，再派生不合规的本机名，然后派生目录里的连接器，
+// 最后派生目录外、但这次解析出来的连接器（extra）。目录连接器以整个目录为全集，同一账号下各会话的名字一致，
+// 目录外的不影响它们；目录外的连接器之间同样整组分配，撞名逐档加长。宿主能力的名字按约定带 - 或 _，不会落进派生名的形状。
+func assignServerNames(local []string, catalog []string, extra []string) ServerNames {
 	names := ServerNames{Local: map[string]string{}, Connectors: map[string]string{}}
 	taken := map[string]bool{}
 	var unreadable []string
@@ -114,18 +116,21 @@ func assignServerNames(local []string, connectors []string) ServerNames {
 	}
 	assignDerived('l', unreadable, taken, names.Local)
 	seen := map[string]bool{}
-	var ids []string
-	for _, id := range connectors {
-		if id != "" && !seen[id] {
-			seen[id] = true
-			ids = append(ids, strings.ToLower(id))
+	for _, group := range [][]string{catalog, extra} {
+		var ids []string
+		for _, id := range group {
+			seed := strings.ToLower(id)
+			if id != "" && !seen[seed] {
+				seen[seed] = true
+				ids = append(ids, seed)
+			}
 		}
-	}
-	derived := map[string]string{}
-	assignDerived('c', ids, taken, derived)
-	for _, id := range connectors {
-		if name, ok := derived[strings.ToLower(id)]; ok {
-			names.Connectors[id] = name
+		derived := map[string]string{}
+		assignDerived('c', ids, taken, derived)
+		for _, id := range group {
+			if name, ok := derived[strings.ToLower(id)]; ok {
+				names.Connectors[id] = name
+			}
 		}
 	}
 	return names
