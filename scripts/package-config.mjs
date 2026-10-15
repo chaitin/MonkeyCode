@@ -80,6 +80,22 @@ export function updateFeedUrl(base, { os, arch }) {
   return url.href
 }
 
+/**
+ * 未签名产物在文件名里带 -unsigned，避免和正式签名包混在一起被误发。
+ * electron-builder 的 artifactName 模板、校验清单与更新索引都从这里取，三处不能各写一套。
+ * 返回值里的 ${...} 是 electron-builder 自己的占位符，原样传递。
+ */
+export function artifactNameTemplate(target) {
+  return `\${productName}-\${version}-\${os}-\${arch}${target.unsigned ? '-unsigned' : ''}.\${ext}`
+}
+
+/** 产物名前缀：版本/平台/架构别名（x86_64、amd64 等）历史产物也要认得，写校验清单和更新索引时用 */
+export function artifactNamePrefixes(productName, version, target) {
+  const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
+  const suffix = target.unsigned ? '-unsigned' : ''
+  return aliases.map(arch => `${productName}-${version}-${target.os}-${arch}${suffix}.`)
+}
+
 /** CI 发行入口使用显式证书；本地打包仍可使用系统钥匙串。 */
 export function validateReleaseEnvironment(environment, target) {
   if (target.dir || target.noUpdate) throw new Error('tag 发行不接受 --dir 或 --no-update；本地试装请使用 pnpm package。')

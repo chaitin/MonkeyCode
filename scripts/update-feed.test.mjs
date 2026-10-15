@@ -112,3 +112,26 @@ for (const [os, arch, metadata, suffix] of [['linux', 'x64', 'latest-linux.yml',
     assert.throws(() => stageUpdateFeed(root, { os, arch }), /元数据版本/)
   })
 }
+
+test('未签名产物的 -unsigned 文件名会被更新索引认出来，签名产物不会', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-update-feed-unsigned-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const out = join(root, 'apps/desktop/dist')
+  mkdirSync(out, { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI', version: '26.909.1' }))
+  mkdirSync(join(root, 'release-notes'))
+  writeFileSync(join(root, 'release-notes/26.909.1.md'), 'Unsigned notes')
+
+  const unsigned = 'MonkeyAI-26.909.1-mac-arm64-unsigned.zip'
+  const payload = Buffer.from('unsigned payload')
+  writeFileSync(join(out, unsigned), payload)
+  const metadata = `version: 26.909.1\nfiles:\n  - url: ${unsigned}\n    sha512: ${createHash('sha512').update(payload).digest('base64')}\n    size: ${payload.length}\n`
+  writeFileSync(join(out, 'latest-mac.yml'), metadata)
+
+  // 未签名目标认它，并整理进更新目录
+  const staged = stageUpdateFeed(root, { os: 'mac', arch: 'arm64', unsigned: true })
+  assert.deepEqual(readFileSync(join(staged, unsigned)), payload)
+
+  // 同一份元数据在签名目标下不能通过：文件名必须与是否未签名一致
+  assert.throws(() => stageUpdateFeed(root, { os: 'mac', arch: 'arm64' }), /路径或架构不正确/)
+})

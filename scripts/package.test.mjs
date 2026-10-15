@@ -12,9 +12,14 @@ import { finished } from 'node:stream/promises'
 import { delimiter, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { BUILD_INPUTS, MINIMUM_FREE_BYTES, binaryDirectory, cleanBuildInputs, freeDiskBytes, installerEnvironment, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyDiskSpace, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, verifyWindowsSignatures, webPayloadDir, webPayloadProblems, windowsPublisherName, windowsSignedFiles, windowsSigningPlan } from './package.mjs'
+import { BUILD_INPUTS, MINIMUM_FREE_BYTES, binaryDirectory, cleanBuildInputs, freeDiskBytes, installerEnvironment, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyDiskSpace, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, verifyWindowsSignatures, webPayloadDir,
+webPayloadProblems,
+windowsPublisherName,
+windowsSignedFiles,
+windowsSigningPlan,
+writePackageChecksums } from './package.mjs'
 import { parseDn } from './win-sign.mjs'
-import { SIGNING_ENVIRONMENT, buildEnvironment } from './package-config.mjs'
+import { SIGNING_ENVIRONMENT, artifactNamePrefixes, artifactNameTemplate, buildEnvironment } from './package-config.mjs'
 import { binFiles } from './package-manifest.mjs'
 import { collectBuildInfo, writeBuildInfo } from './build-info.mjs'
 import { pinnedGoToolchain } from './toolchains.mjs'
@@ -59,6 +64,8 @@ test('真实 electron-builder 解析未签名覆盖并阻止 macOS 与 Windows �
     // 使用真实 schema 校验及 CLI boolean 规范化，防止字符串 false 被当成真值。
     await builderRequire('app-builder-lib/out/util/config/config.js').validateConfiguration(config, { isEnabled: false })
     assert.equal(config.forceCodeSigning, false)
+    // 未签名产物在文件名里带 -unsigned，避免和正式签名包混淆；占位符由 electron-builder 展开。
+    assert.equal(config.artifactName, '${productName}-${version}-${os}-${arch}-unsigned.${ext}')
     if (os === 'mac') {
       assert.equal(config.mac.identity, null)
       assert.equal(config.mac.notarize, false)
@@ -851,4 +858,35 @@ test('after packaging every Windows executable is read back: signed, timestamped
   verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin' }, { output, inspect, env })
   rmSync(files.at(-1))
   assert.throws(() => verifyWindowsSignatures(root, target, { sign: true, publisherName: 'Chaitin' }, { output, inspect, env }), /缺少文件/)
+})
+
+test('未签名产物的文件名带 -unsigned，校验清单按同一规则收集', t => {
+  const root = temporary(t)
+  const out = join(root, 'apps/desktop/dist')
+  mkdirSync(out, { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI', version: '26.1016.2' }))
+  const unsigned = { os: 'mac', arch: 'arm64', unsigned: true }
+  writeFileSync(join(out, 'MonkeyAI-26.1016.2-mac-arm64-unsigned.dmg'), 'dmg')
+  writeFileSync(join(out, 'MonkeyAI-26.1016.2-mac-arm64-unsigned.zip'), 'zip')
+  writePackageChecksums(root, unsigned)
+  const sums = readFileSync(join(out, 'SHA256SUMS-mac-arm64.txt'), 'utf8')
+  assert.match(sums, /MonkeyAI-26\.1016\.2-mac-arm64-unsigned\.dmg/)
+  assert.match(sums, /MonkeyAI-26\.1016\.2-mac-arm64-unsigned\.zip/)
+
+  // 签名目标不会把未签名产物算进清单，反之亦然：名字本身就是区分依据
+  rmSync(join(out, 'SHA256SUMS-mac-arm64.txt'))
+  assert.throws(() => writePackageChecksums(root, { os: 'mac', arch: 'arm64' }), /未找到 mac-arm64 安装包/)
+})
+
+test('electron-builder.yml 的默认产物名与签名模板一致，未签名时代码追加 -unsigned', () => {
+  const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
+  const yml = load(readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8'))
+  assert.equal(yml.artifactName, artifactNameTemplate({ os: 'mac', arch: 'arm64' }), 'yml 的默认名要与代码里的签名模板一致，否则两处会漂移')
+  assert.equal(artifactNameTemplate({ os: 'mac', arch: 'arm64', unsigned: true }), '${productName}-${version}-${os}-${arch}-unsigned.${ext}')
+  // 只有未签名才覆盖 yml，签名沿用 yml 里的默认名
+  const args = target => packageCommands('/project', target).at(-1).args
+  assert.ok(args({ os: 'mac', arch: 'arm64', unsigned: true }).includes('--config.artifactName=${productName}-${version}-${os}-${arch}-unsigned.${ext}'))
+  assert.ok(!args({ os: 'mac', arch: 'arm64' }).some(arg => arg.startsWith('--config.artifactName=')))
+  assert.deepEqual(artifactNamePrefixes('MonkeyAI', '26.1016.2', { os: 'mac', arch: 'arm64', unsigned: true }), ['MonkeyAI-26.1016.2-mac-arm64-unsigned.', 'MonkeyAI-26.1016.2-mac-aarch64-unsigned.'])
+  assert.deepEqual(artifactNamePrefixes('MonkeyAI', '26.1016.2', { os: 'win', arch: 'x64' }), ['MonkeyAI-26.1016.2-win-x64.', 'MonkeyAI-26.1016.2-win-x86_64.', 'MonkeyAI-26.1016.2-win-amd64.'])
 })

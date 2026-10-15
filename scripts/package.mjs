@@ -16,7 +16,7 @@ import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './pack
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
-import { buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment } from './package-config.mjs'
+import { artifactNamePrefixes, artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
@@ -36,6 +36,8 @@ export function packageCommands(project, target, feedUrl, notesFile) {
   const signingArgs = target.unsigned
     ? ['--config.forceCodeSigning=false', ...(target.os === 'mac' ? ['--config.mac.identity=null', '--config.mac.notarize=false', '--config.dmg.sign=false'] : []), ...(target.os === 'win' ? ['--config.win.signExecutable=false'] : [])]
     : target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []
+  // 未签名时覆盖 electron-builder.yml 的产物名，加上 -unsigned；签名走 yml 里的默认名
+  const nameArgs = target.unsigned ? [`--config.artifactName=${artifactNameTemplate(target)}`] : []
   return [
     { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-go.mjs'), '--os', target.os, '--arch', target.arch] },
@@ -47,7 +49,7 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
     { label: '检查 desktop 类型', cwd: join(project, 'apps/desktop'), args: ['--run', 'typecheck'] },
     { label: '构建 desktop', cwd: join(project, 'apps/desktop'), args: ['--run', 'build'] },
-    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
+    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...nameArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
   ]
 }
 
@@ -342,8 +344,7 @@ export function writePackageChecksums(project, target) {
   if (target.dir) return
   const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
   const output = join(project, 'apps/desktop/dist')
-  const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
-  const prefixes = aliases.map(arch => `${productName}-${version}-${target.os}-${arch}.`)
+  const prefixes = artifactNamePrefixes(productName, version, target)
   const files = readdirSync(output).filter(name => prefixes.some(prefix => name.startsWith(prefix)) && /\.(AppImage|deb|dmg|zip|exe)$/.test(name)).sort()
   if (!files.length) throw new Error(`未找到 ${target.os}-${target.arch} 安装包：${output}`)
   const lines = files.map(name => `${createHash('sha256').update(readFileSync(join(output, name))).digest('hex')}  ${name}`)

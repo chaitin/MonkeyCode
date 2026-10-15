@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export { updateFeedUrl } from './package-config.mjs'
+import { artifactNamePrefixes } from './package-config.mjs'
 import { createHash } from 'node:crypto'
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -56,8 +57,7 @@ export function stageUpdateFeed(project, target) {
   const info = load(readFileSync(metadataFile, 'utf8'))
   if (info?.version !== version || !Array.isArray(info.files) || !info.files.length) throw new Error(`更新元数据版本或文件列表不正确：${metadata}`)
   const selected = new Set()
-  const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
-  const prefixes = aliases.map(arch => `${productName}-${version}-${target.os}-${arch}.`)
+  const prefixes = artifactNamePrefixes(productName, version, target)
   for (const entry of info.files) {
     const name = decodeURIComponent(String(entry.url))
     if (basename(name) !== name || /[\\/]/.test(name) || !prefixes.some(prefix => name.startsWith(prefix))) throw new Error(`更新文件路径或架构不正确：${name}`)
