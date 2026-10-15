@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 客户端、能力协议与调用方提供的 WebSocket 构造器。
+ * [OUTPUT]: 提供 CapabilityHost，注册能力并应答会话请求、重连和注销。
+ * [POS]: 能力进程到 runtime 的连接边界；不选择宿主传输实现。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as acp from '@agentclientprotocol/sdk'
 import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client'
 import { runtimeAcpTarget, type CapabilityManifest, type CapabilitySessionRequest, type RuntimeEndpoint } from '@monkeyai/protocol'
@@ -21,8 +27,8 @@ export interface CapabilityHostOptions {
   providers: CapabilityProvider[]
   onSessionDeleted(sessionId: string): void
   log(line: string): void
-  /** 测试替身用；默认全局 WebSocket */
-  WebSocket?: typeof WebSocket
+  /** 宿主必须显式提供传输实现；工具包不读取全局 WebSocket。 */
+  WebSocket: typeof WebSocket
 }
 
 const RECONNECT_MIN_MS = 500
@@ -95,7 +101,7 @@ export class CapabilityHost {
     if (!endpoint) return
     const generation = ++this.generation
     const target = runtimeAcpTarget(endpoint)
-    const stream = createWebSocketStream(target.url, { protocols: target.protocols, ...(this.options.WebSocket ? { WebSocket: this.options.WebSocket as never } : {}) })
+    const stream = createWebSocketStream(target.url, { protocols: target.protocols, WebSocket: this.options.WebSocket as never })
     const connection = acp
       .client({ name: this.options.name })
       .onRequest(M.capabilitySession.name, (p) => p as CapabilitySessionRequest, async ({ params }) => {

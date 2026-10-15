@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 runtime、浏览器能力与显式 WebSocket。
+ * [OUTPUT]: 验证能力注册、会话协作与浏览器调用链路。
+ * [POS]: 桌面能力集成回归；所有进程使用隔离夹具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -91,7 +97,7 @@ test('the real agent reaches the browser through the runtime: trusted call IDs, 
   await browser.start()
   t.after(() => browser.close())
   const descriptor = browser.activateRuntime('account')
-  const host = new CapabilityHost({ name: 'test', providers: [browserCapability(() => browser, 'test')], onSessionDeleted() {}, log() {} })
+  const host = new CapabilityHost({ WebSocket, name: 'test', providers: [browserCapability(() => browser, 'test')], onSessionDeleted() {}, log() {} })
   browser.on('changed', () => host.refresh('browser'))
   t.after(() => host.disconnect())
   host.connect(rt.endpoint)

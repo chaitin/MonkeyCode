@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖能力工具包、宿主全局 WebSocket 与设计能力。
+ * [OUTPUT]: 启动设计能力进程并跟随 runtime 端点重连。
+ * [POS]: 独立设计进程入口；传输由入口显式注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { CapabilityHost } from '@monkeyai/capability-kit'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'
 import { DesignCapability } from './capability.ts'
@@ -33,6 +39,7 @@ function validEndpoint(value: unknown): RuntimeEndpoint | null {
 
 async function init(version: string, expertDir: string): Promise<void> {
   const runtime = host = new CapabilityHost({
+    WebSocket,
     name: 'monkeyai-design',
     providers: [],
     onSessionDeleted: sessionId => capability?.sessions.forget(sessionId),

@@ -35,6 +35,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [Web 客户端](apps/web/guidelines.md)：ACP 查询与界面。
 - [设计能力](apps/design-provider/guidelines.md)：画布和媒体调用。
 - [协议](packages/protocol/guidelines.md)：共享类型与方法表。
+- [能力工具包](packages/capability-kit/guidelines.md)：注入传输的能力连接与回环 MCP 服务。
 - [宿主桥](packages/host-bridge/guidelines.md)：宿主契约与登录前的公开品牌查询。
 - [契约测试](packages/contract/guidelines.md)：真实进程的黑盒验证。
 - [脚本](scripts/guidelines.md)：协议生成与构建。

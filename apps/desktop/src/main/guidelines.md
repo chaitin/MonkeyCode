@@ -43,7 +43,7 @@
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：随包二进制的位置：打包后在 Resources/bin/；开发时是各 scripts/*.mjs 编到 resources/bin/<os>-<arch>/ 的那份；环境变量只能在未打包的开发版改写。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
-- `runtime.ts`：Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备；重复停止共用收尾，退出期间禁止重新启动。
+- `runtime.ts`：显式注入全局 WebSocket；Electron 到 Go runtime 的宿主生命周期；运行时启动、停止和退出准备；重复停止共用收尾，退出期间禁止重新启动。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：发送方校验由 ipc.handle 统一做；目标格式不对只是不弹，不算错误。

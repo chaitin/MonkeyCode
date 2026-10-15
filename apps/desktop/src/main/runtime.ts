@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号索引、设备偏好与子进程监督。
+ * [INPUT]: 依赖账号索引、设备偏好、子进程监督与宿主全局 WebSocket。
  * [OUTPUT]: 提供运行时启动、停止和退出准备。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -414,6 +414,7 @@ async function readyRuntime(sender: WebContents): Promise<RuntimeEndpoint> {
 export function setupRuntime(options: { webOrigin: string }): void {
   webOrigin = options.webOrigin
   const host = capabilities = new CapabilityHost({
+    WebSocket,
     name: 'monkeyai-desktop',
     providers: [browserCapability(browserService, app.getVersion())],
     // runtime 删会话时广播给所有连接：收掉这个会话的终端与预览

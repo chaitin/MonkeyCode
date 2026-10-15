@@ -16,7 +16,7 @@
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
-- `browser-capability.test.mjs`：main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
+- `browser-capability.test.mjs`：验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
 - `browser-control.test.mjs`：验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数，保留检索和网页读取。
 - `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、会话隔离及成功/失败后不自动收起。
 - `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、通知和定位；存在文件集合与被测路径规则一致。

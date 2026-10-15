@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Node HTTP、MCP SDK 与调用方工具定义。
+ * [OUTPUT]: 提供回环 MCP 服务、会话端点和统一工具结果。
+ * [POS]: 能力进程的 MCP 边界；每次请求校验回环来源与 bearer。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'

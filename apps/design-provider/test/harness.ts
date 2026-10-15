@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖契约运行时、设计能力与本地控制面、渲染和媒体替身。
+ * [INPUT]: 依赖契约运行时、显式 WebSocket、设计能力与控制面、渲染和媒体替身。
  * [OUTPUT]: 提供已注册能力且专家目录就绪的设计会话测试夹具。
  * [POS]: 设计能力跨进程测试的组合入口；显式等待专家发布，不依赖请求时序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -122,7 +122,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   let host!: CapabilityHost
   /** 起一个设计能力"进程"（新凭据、空内存）连到同一个 runtime；重启场景再调一次 */
   const launch = async () => {
-    const h2 = new CapabilityHost({ name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
+    const h2 = new CapabilityHost({ WebSocket, name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
     const d = new DesignCapability({ version: 'test', expertDir: EXPERT_DIR, request: (method, params) => h2.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}) })
     await d.start()
     h2.addProvider(d)
