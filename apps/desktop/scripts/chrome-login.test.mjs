@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Chrome 导入源码、临时档案与 SQLite 数据库。
+ * [OUTPUT]: 验证延迟加载、解密、档案选择及 Cookie 筛选。
+ * [POS]: 登录态导入回归；模拟缺少 SQLite 的宿主加载主模块。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createCipheriv, createHash, pbkdf2Sync, randomBytes } from 'node:crypto'
@@ -17,6 +23,18 @@ new Function('require', 'exports', 'module', code)(require, module.exports, modu
 const { hostKeys, decryptCookieValue, readChromeCookies, readProfileCookies, chromeProfileSummary } = module.exports
 
 const CHROME_EPOCH_OFFSET = 11_644_473_600
+
+test('缺少 SQLite 的宿主仍能加载模块，读取 Cookie 时才尝试加载', () => {
+  const loaded = { exports: {} }
+  let attempts = 0
+  new Function('require', 'exports', 'module', code)(id => {
+    if (id === 'node:sqlite') { attempts++; throw new Error('No such built-in module: node:sqlite') }
+    return require(id)
+  }, loaded.exports, loaded)
+  assert.equal(attempts, 0)
+  assert.deepEqual(loaded.exports.readProfileCookies(new URL('https://example.com'), Buffer.alloc(0), '/missing'), [])
+  assert.equal(attempts, 1)
+})
 
 /** 写一个存放登录态的 Chrome 档案：Cookies（v10 + 主机摘要，schema 24，一天后过期）与 Local State 里的密钥 */
 function writeChromeProfile(directory, { key, host, value, encryptedKey, profile = 'Default', profileState }) {
