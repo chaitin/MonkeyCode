@@ -34,11 +34,14 @@ Var launchLink
 
 Function .onInit
   ${StdUtils.GetParameter} $0 "elevation-probe" "0"
+  ; 安装器退出码看不出它走了哪条分支、提权与静默状态如何；固定路径留一份轨迹便于事后判断。
+  Call MonkeyAIProbeTrace
   ${If} $0 == "1"
     StrCpy $installMode "all"
     StrCpy $hasPerMachineInstallation "1"
     StrCpy $hasPerUserInstallation "0"
     !insertmacro customInit
+    Call MonkeyAIProbeTrace
     ${If} ${UAC_IsAdmin}
       ${If} ${Silent}
         SetErrorLevel 3
@@ -48,8 +51,36 @@ Function .onInit
         SetErrorLevel 3
       ${EndIf}
     ${EndIf}
+    ; Quit 在 NSIS 里属于「脚本中止」，退出码默认是 2（Installation aborted by script）。
+    ; 这条路径是断言通过后的正常提前结束，必须显式归零，否则 smoke 会把它当成安装失败。
+    SetErrorLevel 0
     Quit
   ${EndIf}
+FunctionEnd
+
+; 每次 .onInit 都追加一行：重启后的进程会再写一行，两个进程的状态差异一眼可见。
+Function MonkeyAIProbeTrace
+  Push $8
+  Push $9
+  FileOpen $9 "$EXEDIR\probe-init.log" a
+  ${IfNot} ${Errors}
+    StrCpy $8 "probe=$0 installMode=$installMode visible=$MonkeyAIVisibleUpdate"
+    ${If} ${UAC_IsAdmin}
+      StrCpy $8 "$8 admin=1"
+    ${Else}
+      StrCpy $8 "$8 admin=0"
+    ${EndIf}
+    ${If} ${Silent}
+      StrCpy $8 "$8 silent=1"
+    ${Else}
+      StrCpy $8 "$8 silent=0"
+    ${EndIf}
+    FileWriteUTF16LE $9 "$8$\r$\n"
+    FileClose $9
+  ${EndIf}
+  ClearErrors
+  Pop $9
+  Pop $8
 FunctionEnd
 
 !macro AssertMode visible user machine expectedUser expectedMachine

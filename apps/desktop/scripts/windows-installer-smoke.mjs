@@ -156,6 +156,18 @@ async function uninstallFixture() {
   await runInstaller(cleanup, ['/S', '--updated', '/currentuser', `_?=${dirname(source)}`])
 }
 
+// 失败时打印能定位退出码来源的日志：安装器退出码本身不带原因，只有 install.log 的
+// verification-failed / install-failed 与探针轨迹能说明是哪条失败路径。
+function reportArtifacts(directory_, cacheDirectory) {
+  const files = new Set([cacheDirectory && join(cacheDirectory, 'install.log'), join(directory_, 'state-probe.log'), join(directory_, 'probe-init.log')].filter(Boolean))
+  for (const file of files) {
+    if (!existsSync(file)) continue
+    console.error(`---- ${file} ----`)
+    console.error(readFileSync(file).toString('utf16le'))
+  }
+}
+
+let keepArtifacts = false
 try {
   mkdirSync(project, { recursive: true })
   mkdirSync(payload, { recursive: true })
@@ -235,10 +247,16 @@ try {
     console.log('NSIS compilation passed for original, visible-update, failed-payload, and per-machine installers. Native execution requires Windows.')
   }
 } catch (error) {
-  if (logPath && existsSync(logPath)) console.error(installLog())
+  keepArtifacts = true
+  // 先把证据打出来，再决定留不留目录：以前这里删掉目录后，失败原因就只剩一个退出码。
+  reportArtifacts(directory, cache)
   throw error
 } finally {
   if (process.platform === 'win32') await uninstallFixture()
-  if (cache) rmSync(cache, { recursive: true, force: true })
-  rmSync(directory, { recursive: true, force: true })
+  if (keepArtifacts) {
+    console.error(`[installer-smoke] 失败现场已保留，可直接查看：\n  临时目录 ${directory}\n  安装缓存 ${cache ?? '(非 Windows，无缓存)'}`)
+  } else {
+    if (cache) rmSync(cache, { recursive: true, force: true })
+    rmSync(directory, { recursive: true, force: true })
+  }
 }

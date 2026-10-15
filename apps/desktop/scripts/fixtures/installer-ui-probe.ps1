@@ -1,4 +1,4 @@
-# [INPUT]: 接收原子发布的隔离安装器 PID 文件、可执行路径、界面场景与预期失败文件名。
+﻿# [INPUT]: 接收原子发布的隔离安装器 PID 文件、可执行路径、界面场景与预期失败文件名。
 # [OUTPUT]: 原子发布就绪信号；限时查询进度和窗口响应，首次安装逐页确认，升级观察完成，失败仅确认指定错误。
 # [POS]: 原生安装界面烟测；只操作指定进程，升级观察不点击按钮，首次安装遇到错误弹窗即停止推进。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -100,10 +100,12 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
     }
     [void][InstallerDialogProbe]::EnumChildWindows($window, $visitChild, [IntPtr]::Zero)
     $page = $script:pageText.ToString()
-    # Unicode 转义避免 Windows PowerShell 按系统代码页读取无 BOM 脚本时误解中文。
+    # 本文件必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，
+    # 中文的末字节会被当作 GBK 前导字节吃掉换行，注释与下一行代码合并后整份脚本解析失败。
+    # 带 BOM 后可直接写汉字，不必再用单引号字符串里并不生效的 \u 转义。
     if ($Mode -eq 'update' -and $script:completeProgress -and
-        $page -match 'Update complete|\u66f4\u65b0\u5b8c\u6210' -and
-        $page -match 'Starting |\u6b63\u5728\u542f\u52a8 ') {
+        $page -match 'Update complete|更新完成' -and
+        $page -match 'Starting |正在启动 ') {
       [void](Send-InstallerMessage $window 0)
       $script:completionThisPass = $true
       if ($null -eq $script:completionWatch) { $script:completionWatch = [Diagnostics.Stopwatch]::StartNew() }
