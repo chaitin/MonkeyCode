@@ -1,11 +1,10 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、账号与运行时模块、系统唤起链接、原生窗口和恢复指引。
+ * [INPUT]: 依赖 Electron 生命周期、账号与运行时模块、界面资源协议和原生恢复策略。
  * [OUTPUT]: 启动桌面宿主，注册 IPC、系统协议、托盘菜单及进程退出清理。
  * [POS]: 桌面主进程装配入口；安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import {
   app,
   autoUpdater as nativeAutoUpdater,
@@ -31,8 +30,9 @@ import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { preventPreviewNavigation } from './preview-navigation'
-import { isTrustedNavigation, isWebPayloadMissing, resolveWebResource, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
-import { webPayloadDialog } from './web-payload'
+import { isTrustedNavigation, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
+import { createWebProtocolHandler } from './web-protocol'
+import { createWebPayloadRecovery, webPayloadDialog } from './web-payload'
 import { setupWorkspaceHost } from './workspace-host'
 import { setupBrowserControl } from './browser/setup'
 import { setupAccounts, setLoginStorageUnavailableHandler } from './accounts'
@@ -68,18 +68,6 @@ if (webDevUrl && !isTrustedNavigation(webDevUrl, webDevUrl)) throw new Error('MO
 // 开发期排查用：设置 MONKEYAI_DEBUG_PORT 后可以用 Chrome DevTools 协议连渲染进程（堆快照、DOM 计数）
 if (!app.isPackaged && process.env.MONKEYAI_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MONKEYAI_DEBUG_PORT)
 
-// app://monkeyai/<path> → webDir/<path>，找不到的路径回落到 index.html（SPA 路由）
-function registerWebProtocol(onPayloadMissing: (requestUrl: string) => void): void {
-  protocol.handle(WEB_SCHEME, async (request) => {
-    const resource = await resolveWebResource(webDir, request.url)
-    if ('status' in resource) {
-      if (resource.status === 404 && isWebPayloadMissing(request.url)) onPayloadMissing(request.url)
-      return new Response(null, { status: resource.status })
-    }
-    return net.fetch(pathToFileURL(resource.path).toString())
-  })
-}
-
 let mainWindow: BrowserWindow | null = null
 
 // 主窗口 show 之后留给合成器一帧的时间再弹原生对话框（见 onReady 里的 .desktop 提示）
@@ -94,15 +82,24 @@ let workspaceHost: ReturnType<typeof setupWorkspaceHost> | null = null
 let tray: Tray | null = null
 let quitting = false
 let updater: UpdaterHandle | null = null
-let payloadReported = false
+const payloadRecovery = createWebPayloadRecovery({
+  prompt: promptWebPayloadRecovery,
+  reload: () => {
+    if (quitting || !mainWindow || mainWindow.isDestroyed()) return
+    writeLog('info', 'main', 'retrying main window after web payload failure')
+    void mainWindow.loadURL(webDevUrl ?? WEB_URL).catch(error => writeLog('error', 'main', `web payload reload failed: ${String(error)}`))
+  },
+  update: () => { if (!quitting) updater?.check() },
+  quit: () => app.quit(),
+})
 
 function showMainWindow(): void {
   if (!mainWindow) {
     createWindow()
     return
   }
-  // 渲染进程没了而自动恢复已经停手（连续崩溃）：用户主动唤起窗口就再给一次机会，否则唤起的还是一片白
-  if (!mainWindow.webContents.isDestroyed() && !rendererAlive(mainWindow)) mainWindow.webContents.reload()
+  // 资源不可读或渲染进程消失时，用户主动唤起会重试；正常唤起只恢复窗口。
+  if (!payloadRecovery.retry() && !mainWindow.webContents.isDestroyed() && !rendererAlive(mainWindow)) mainWindow.webContents.reload()
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
@@ -175,13 +172,16 @@ function createWindow(): void {
   // 主界面的子 frame 不能跳转到网络或宿主页面；HTML 预览使用独立的原生视图。
   win.webContents.on('will-frame-navigate', preventPreviewNavigation)
   watchRenderer(win)
+  win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) payloadRecovery.loading()
+  })
   void win.loadURL(webDevUrl ?? WEB_URL)
 }
 
 /**
  * 渲染进程没了（崩溃、OOM、被杀）时 BrowserWindow 和 WebContents 都还在，窗口只剩一片白，而且永远不会自己好：
  * 关窗只是收进托盘，窗口不会重建，之后每次唤起看到的都是这个死壳。这里记下原因并按策略恢复。
- * 页面加载失败和假死本身不改变 frame，只记日志，方便和同一时刻的其它异常对上。
+ * 导航错误和假死只记日志；本地界面文件的读取恢复由协议层负责。
  */
 function watchRenderer(win: BrowserWindow): void {
   let recovery = initialRecoveryState()
@@ -223,20 +223,16 @@ function applyTrayMenu(status = updater?.getStatus()): void {
   tray?.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(locale, actions, updater?.active ? status : undefined)))
 }
 
-// 前端产物缺失时窗口只有一片白，控制台里就一条 404：渲染进程起不来，设置页和更新弹窗都不存在。
-// 这时用原生对话框说明情况，并把更新交给主进程自己的入口（对话框按钮和托盘菜单）完成。
-function reportMissingWebPayload(requestUrl: string): void {
-  if (payloadReported) return
-  payloadReported = true
-  writeLog('error', 'main', `web payload missing, renderer cannot start: ${requestUrl}`)
-  // 只有真能走通的更新通道才给「检查更新」；否则按钮点了没反应，而这个对话框只弹一次，用户就彻底没出路了
+// 资源重试耗尽后使用原生界面；窗口关联保证提示不会被随后显示的白屏盖住。
+async function promptWebPayloadRecovery(): Promise<'retry' | 'update' | 'quit'> {
   const state = updater?.getStatus().state
   const canUpdate = updater?.active === true && state !== 'unsupported' && state !== 'unconfigured'
-  const { title, message, detail, buttons, updateIndex, cancelId } = webPayloadDialog(resolveLocale(readPrefs().locale, app.getLocale()), canUpdate)
-  void dialog.showMessageBox({ type: 'error', title, message, detail, buttons, defaultId: 0, cancelId, noLink: true }).then(({ response }) => {
-    if (response === updateIndex) updater?.check()
-    else app.quit()
-  })
+  const { retryIndex, updateIndex, ...options } = webPayloadDialog(resolveLocale(readPrefs().locale, app.getLocale()), canUpdate)
+  const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  const messageBox = { ...options, type: 'error' as const, defaultId: retryIndex, noLink: true }
+  parent?.show()
+  const { response } = await (parent ? dialog.showMessageBox(parent, messageBox) : dialog.showMessageBox(messageBox))
+  return response === retryIndex ? 'retry' : response === updateIndex ? 'update' : 'quit'
 }
 
 function createTray(): void {
@@ -300,7 +296,14 @@ function onReady(): void {
   handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry())
   setupDiagnosticsIpc(runtimeStatus)
 
-  registerWebProtocol(reportMissingWebPayload)
+  protocol.handle(WEB_SCHEME, createWebProtocolHandler({
+    webDir,
+    fetchFile: url => net.fetch(url),
+    log: (level, message) => writeLog(level, 'main', message),
+    onUnavailable: () => {
+      if (!quitting) void payloadRecovery.report().catch(error => writeLog('error', 'main', `web payload recovery dialog failed: ${String(error)}`))
+    },
+  }))
   setupPrefs()
   setupHotkeys()
   setupAccounts()
@@ -351,7 +354,7 @@ function onReady(): void {
   // 三个平台都保留 Electron 默认菜单：macOS 的 Cmd+C/V/X/Z/A 和 Cmd+Q 靠它的 role 绑定，去掉菜单这些快捷键会一起失效。
   // Windows / Linux 不想要窗口顶部那条菜单栏，改为建窗口时 setMenuBarVisibility(false) 只隐藏不删除，快捷键照常生效。
   createTray()
-  // 更新器要装在窗口之前：前端产物损坏时第一个 404 紧跟着 loadURL 就到，兜底对话框那时就得能拿到更新入口
+  // 更新器先于窗口装配，资源持续不可读时原生恢复入口才能检查更新。
   updater = setupUpdater(applyTrayMenu)
   createWindow()
   mainWindow?.once('ready-to-show', () => {

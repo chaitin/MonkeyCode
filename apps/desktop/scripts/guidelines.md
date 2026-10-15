@@ -18,7 +18,6 @@
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
 - `browser-native-bridge.test.mjs`：验证 browser-native-bridge 的行为。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
-- `browser-research-visibility.test.mjs`：验证 Agent 研究页面的前台展开条件；覆盖窗口焦点、后台搜索与用户主动打开浏览器。
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
 - `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
@@ -58,8 +57,10 @@
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射与语言解析。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
 - `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range。
-- `web-payload-smoke.mjs`：真 Electron 回归：前端产物损坏时窗口一片白，控制台只有一条 404，渲染进程不会发出任何 IPC。
-- `web-security.test.mjs`：运行时的本机 HTTP 面按这个值核对页面的 Origin；Chromium 实际发出的值由 smoke:resources 在真实 Electron 里核对。
+- `web-payload-smoke.mjs`：真实 Electron 复用正式协议与恢复策略；验证持续缺失通知、再次唤起重载，以及首页和模块脚本延迟可读时自动恢复。
+- `web-payload.test.mjs`：验证原生重载、再次唤起恢复、并发提示合并与失败后可再次恢复。
+- `web-protocol.test.mjs`：验证资源延迟可读、持续缺失、读取异常、取消和重试时的真实路径边界；失败日志保留路径与错误码。
+- `web-security.test.mjs`：验证界面来源、SPA 回落、真实路径边界及文件错误诊断；Origin 由 smoke:resources 在真实 Electron 核对。
 - `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），已带签名的文件和没配平台时跳过。
 - `win-sign.test.mjs`：验证钩子没配平台时跳过、已签名文件不再上传、配了对每个文件只签一次并带描述、签名失败让打包失败。
 - `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。

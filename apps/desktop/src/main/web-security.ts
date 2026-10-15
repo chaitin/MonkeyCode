@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Node 文件真实路径与 URL 解析，接收界面资源目录和请求地址。
+ * [OUTPUT]: 导出界面协议、导航校验及资源解析；缺失结果保留文件错误供宿主诊断。
+ * [POS]: 主进程的界面资源访问边界；供协议入口解析文件并阻止越界读取。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
@@ -26,9 +32,8 @@ export function isTrustedNavigation(target: string, devUrl?: string): boolean {
   }
 }
 
-// 前端产物损坏时页面是一片白，控制台里只有一条 404，渲染进程什么都起不来。
-// 这里区分“产物没了”和“顺带请求的东西没了”：前者必须让主进程兜底提示，后者（favicon 之类）不影响使用。
-// 无扩展名的路径会回落到 index.html，它 404 就说明 index.html 不在；/assets/ 下是 vite 的构建产物。
+// --- 关键资源：首页、SPA 入口和构建产物不可读时需要恢复；favicon 缺失不触发提示 ---
+// 无扩展名的路径回落到 index.html；/assets/ 下是 Vite 的构建产物。
 export function isWebPayloadMissing(requestUrl: string): boolean {
   try {
     const url = new URL(requestUrl)
@@ -45,7 +50,9 @@ function inside(root: string, path: string): boolean {
   return result !== '..' && !result.startsWith(`..${sep}`) && !isAbsolute(result)
 }
 
-export async function resolveWebResource(webDir: string, requestUrl: string): Promise<{ path: string } | { status: 400 | 403 | 404 }> {
+export type WebResource = { path: string } | { status: 400 | 403 } | { status: 404; error: NodeJS.ErrnoException }
+
+export async function resolveWebResource(webDir: string, requestUrl: string): Promise<WebResource> {
   let pathname: string
   try {
     const url = new URL(requestUrl)
@@ -63,7 +70,8 @@ export async function resolveWebResource(webDir: string, requestUrl: string): Pr
     const actual = await realpath(file)
     return inside(root, actual) ? { path: actual } : { status: 403 }
   } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return { status: 404 }
+    const failure = error as NodeJS.ErrnoException
+    if (['ENOENT', 'ENOTDIR'].includes(failure.code ?? '')) return { status: 404, error: failure }
     throw error
   }
 }

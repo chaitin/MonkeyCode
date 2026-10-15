@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖界面路径解析与临时文件、符号链接。
+ * [OUTPUT]: 验证来源隔离、路径边界、SPA 回落和文件错误诊断。
+ * [POS]: 本地资源访问边界回归；不启动 Electron。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
@@ -48,12 +54,15 @@ test('every SPA route that cannot reach index.html is reported as a broken paylo
   await mkdir(join(root, 'licenses'), { recursive: true })
   await writeFile(join(root, 'licenses/misans-font-license.pdf'), 'license')
   for (const url of ['app://monkeyai/', 'app://monkeyai/sessions/s', 'app://monkeyai/assets/index-1s6xy5CH.js']) {
-    assert.deepEqual(await resolveWebResource(root, url), { status: 404 }, url)
+    const result = await resolveWebResource(root, url)
+    assert.equal(result.status, 404, url)
+    assert.equal(result.error.code, 'ENOENT')
+    assert.equal(result.error.path, url.includes('/assets/') ? join(root, 'assets/index-1s6xy5CH.js') : join(root, 'index.html'))
     assert.equal(isWebPayloadMissing(url), true, url)
   }
   // 同一份产物里存在的文件照常返回，不会被当成损坏
   assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/licenses/misans-font-license.pdf'), { path: join(root, 'licenses/misans-font-license.pdf') })
-  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/favicon.ico'), { status: 404 })
+  assert.equal((await resolveWebResource(root, 'app://monkeyai/favicon.ico')).status, 404)
   assert.equal(isWebPayloadMissing('app://monkeyai/favicon.ico'), false)
 })
 
@@ -72,7 +81,7 @@ test('static resources reject sibling-prefix traversal, bad authorities and malf
     assert.deepEqual(await resolveWebResource(root, url), { status: 403 }, url)
   }
   for (const path of ['%ZZ.js', '%00.js', '..%5cweb-backup%5csecret.json']) assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/' + path), { status: 400 })
-  assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/missing.js'), { status: 404 })
+  assert.equal((await resolveWebResource(root, 'app://monkeyai/missing.js')).status, 404)
   if (process.platform !== 'win32') {
     await symlink(root + '-backup', join(root, 'outside'))
     assert.deepEqual(await resolveWebResource(root, 'app://monkeyai/outside/secret.json'), { status: 403 })

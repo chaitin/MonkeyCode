@@ -22,7 +22,7 @@
 - `html-preview-host.ts`：隔离 HTML 预览与离屏截图；按目标像素尺寸输出，不叠加屏幕倍率，capturePage 回退也归一化尺寸；完全不透明结果编码为高质量 JPEG，透明及半透明结果保留 PNG；使用共享预览错误码。
 - `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage；CSP 图片来源额外仅允许本机 /files/ 受保护资源端点，不放开其他本机接口。
 - `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
-- `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；仅主实例注册协议，Linux 主窗口就绪后检查安全存储。
+- `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；仅主实例注册协议，Linux 主窗口就绪后检查安全存储；资源读取失败后接入原生重载与再次唤起恢复。
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
 - `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选。
 - `logging.ts`：将主进程与子进程日志写入 main.log 并按大小轮转；校验原生视口诊断白名单，记录窗口和遮挡来源。
@@ -46,8 +46,9 @@
 - `tray-menu.ts`：生成中英文托盘动作；更新入口按更新状态显示，安全存储入口由 Linux 宿主提供。
 - `update-controller.ts`：协调更新状态、提醒与偏好持久化；下载就绪后交给宿主调度安装，Windows 静默安装并重新打开应用。
 - `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；覆盖更新地址时保持单段 Range；Windows 主动更新在 will-quit 阶段启动安装器。
-- `web-payload.ts`：前端产物缺失时的原生兜底对话框文案。渲染进程起不来，设置页和更新弹窗都不存在。
-- `web-security.ts`：实现 web-security 的模块边界；入口 WEB_SCHEME、WEB_HOST、WEB_URL、webOrigin。
+- `web-payload.ts`：界面文件不可读时的原生文案与恢复策略；合并并发提示，提供重载、可用更新与退出，失败后再次唤起可重试。
+- `web-protocol.ts`：主窗口本地资源传输；关键文件读取失败后有限重试，每次重新校验路径，记录失败路径与错误码，耗尽后通知原生恢复入口；错误响应不缓存。
+- `web-security.ts`：校验界面来源、导航与真实路径边界；SPA 路由回落到 index.html，缺失结果保留底层文件错误供协议层诊断。
 - `workspace-host.ts`：实现 workspace-host 的模块边界；入口 sessionWorkspace、setupWorkspaceHost。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
