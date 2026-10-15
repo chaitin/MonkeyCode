@@ -8,12 +8,14 @@ apps/ - 可执行应用；runtime、desktop、web、design-provider 和浏览器
 packages/ - 共享协议、宿主桥接、能力工具包、UI 与契约测试。
 docs/ - 架构、存储和功能规格。
 scripts/ - 构建、发布、协议生成与兼容检查。
+build/ - 固定的兼容工具链、摘要与补丁。
 vendor/ - 上游 OhMyAgent 子模块；源码在独立仓库维护，本仓更新锁定提交。
 patches/ - 依赖补丁。
 release-notes/ - 发布说明。
 </directory>
 
 <config>
+.gitattributes - 跨平台文本行尾与锁定 patch 的空白规则。
 package.json - 工作区命令与工具版本。
 pnpm-workspace.yaml - 工作区成员。
 turbo.json - 构建任务依赖。
@@ -40,6 +42,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [宿主桥](packages/host-bridge/guidelines.md)：宿主契约与登录前的公开品牌查询。
 - [契约测试](packages/contract/guidelines.md)：真实进程的黑盒验证。
 - [脚本](scripts/guidelines.md)：协议生成与构建。
+- [兼容工具链](build/guidelines.md)：锁定下载、补丁与构建来源。
 
 会话统计由 runtime 汇总并使用 OAuth 上传。
 费用与网关用量以服务端记录为准。

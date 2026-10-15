@@ -1,0 +1,13 @@
+# 构建源码与锁文件在各宿主上使用一致的 LF。
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+# patch 上下文的前导空格属于格式，不能改变已经锁定的字节。
+*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
+*.ps1 text eol=lf
+*.nsh text eol=lf
+# 属性不跨子模块边界；overlay 读取器自行规范化上游文本。

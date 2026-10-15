@@ -1,0 +1,46 @@
+{
+  "version": "1.27.1",
+  "release": "patched-1.27.1",
+  "assets": {
+    "darwin-amd64": {
+      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-darwin-amd64.zip",
+      "sha256": "fd463e22f25408cb1727184f7136821ed7cda771603c6ef4b157a5b3ed2d2fef"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-darwin-arm64.zip",
+      "sha256": "f7bf5acebe2a0c3abfc3ef8237765763904b003185c58651fedf3293a579c034"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-linux-amd64.zip",
+      "sha256": "4f0434fceea1b1c80c6d3511f0f777b0dc3b1260f172f1bf1ec202575bd36ec1"
+    },
+    "linux-arm64": {
+      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-linux-arm64.zip",
+      "sha256": "01e1b59ab1c84faa9744f0022e15a1bb74a4c8809584067615f9ff8a7fd5f1ff"
+    },
+    "windows-amd64": {
+      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-windows-amd64.zip",
+      "sha256": "96aa831b4001f3bf0acb3c7e46c3e18608ff56bac5a53d756db8ce9b31f95137"
+    }
+  },
+  "rootPatch": {
+    "source": "go-win7-root-removeall.patch",
+    "sha256": "6ea86e8a631eb62ec14db952e6c4f78868ca7eb756d15e0808eaf5dc2cf66cce",
+    "inputs": {
+      "src/os/removeall_at.go": "4c5665829f1ffcc863e73b23fd2488eb6faf34ffeff015ac64780190a4cc3d17",
+      "src/os/removeall_noat.go": "519c960c34617ed8da3d0604b7f278b10ed052067e4c4c61122a7432928d1327"
+    },
+    "outputs": {
+      "src/os/removeall_noat.go": "c92ab00e42832ac8568283fb4240105319225d66822b3f10614aa25ffd55625b",
+      "src/os/root_removeall_win7_windows.go": "d1d2ad0da461c6d4c7e1cbe03127ba2a96d63bce08ff3ae42fb1a898b3af4af3",
+      "src/os/root_removeall_noat_compat.go": "52df1bb5b14df6839e5478a9b074b43c9ceb9e6c16fd924afd74a37852cd0358"
+    }
+  },
+  "target": {
+    "GOOS": "windows",
+    "GOARCH": "amd64",
+    "GOAMD64": "v1",
+    "CGO_ENABLED": "0",
+    "GOTOOLCHAIN": "local"
+  }
+}

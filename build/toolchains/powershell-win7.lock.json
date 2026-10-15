@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "minimumVersion": "2.0",
+  "files": [
+    {
+      "path": "internal/tools/powershell.go",
+      "replacements": [
+        {
+          "from": "Windows PowerShell 5.1 (powershell.exe)",
+          "to": "Windows PowerShell (powershell.exe)"
+        },
+        {
+          "from": "Execute commands with Windows PowerShell 5.1. PowerShell 7-only syntax is unavailable; use 'cmd1; if ($?) { cmd2 }' instead of 'cmd1 && cmd2'.",
+          "to": "Execute Windows PowerShell 2.0-compatible commands. Check $PSVersionTable.PSVersion before using newer features. Use New-Object instead of ::new(); do not assume ConvertTo-Json, Invoke-WebRequest, Get-Clipboard or Get-Content -Raw are available. Use 'cmd1; if ($?) { cmd2 }' instead of 'cmd1 && cmd2'."
+        },
+        {
+          "from": "[System.Text.UTF8Encoding]::new($false)",
+          "to": "New-Object System.Text.UTF8Encoding $false"
+        }
+      ],
+      "sourceSha256": "ed7d6081a7dadb851761daa7443b0b4f8f102beda9a72f2ed87cc65e5cff4b45",
+      "outputSha256": "a2682738ecde1a9affad1de18e907abeddc72d26d48688899ea124a46de6e2e8"
+    },
+    {
+      "path": "internal/cli/clipboard_image.go",
+      "replacements": [
+        {
+          "from": "const script = `$image = Get-Clipboard -Format Image",
+          "to": "const script = `Add-Type -AssemblyName System.Windows.Forms\n$image = [System.Windows.Forms.Clipboard]::GetImage()"
+        }
+      ],
+      "sourceSha256": "a0421ea9f11d64ca813e1fcc3059c706f42aa2098d1c77c3397be88bdc4f8887",
+      "outputSha256": "d8f38671e17a51babd0535cc013e027b87aceb7fcc5925e7fee836e146b51ca5"
+    }
+  ]
+}

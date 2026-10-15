@@ -7,6 +7,17 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
+- `runtime-win7.mjs`：使用固定补丁 SDK 构建隔离的 Go runtime；仅在 Root.RemoveAll 实际链接时要求修正代码。
+- `win7-toolchain.mjs`：校验、解压并准备隔离的 Win7 Go SDK；返回构建环境与来源记录。
+- `win7-toolchain.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `pe-file.mjs`：只读解析架构、导入、节与签名区域，不加载代码。
+- `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `win7-imports.mjs`：拒绝不兼容静态导入；不代替动态 API 与目标机验收。
+- `win7-imports.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `powershell-win7.mjs`：生成 Go overlay 和来源记录，校验链接的编码与剪贴板代码。
+- `powershell-win7.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `electron-win7.mjs`：取得经锁定 SHA256 校验的 Windows x64 Electron 归档。
+
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。
 - `browser-native-host.mjs`：实现 browser-native-host 的模块边界；用固定的 Go 工具链编译。
 - `build-info.mjs`：收集提交、tag、构建者、目标与工具链版本，写进 out/build-info.json 并从 app.asar 读回核对。

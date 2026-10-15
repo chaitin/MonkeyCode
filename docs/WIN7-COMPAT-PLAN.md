@@ -378,6 +378,8 @@ null !== 0
 
 上述验证不等于 Windows 7 验收。P2 启动烟测暂时使用复制的现代 CSS 产物，只证明业务加载；P3 完成后必须对真正兼容产物重跑视觉测试。Windows 文件锁、PowerShell 2.0、安装、签名和企业环境仍待目标机执行。
 
+G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交叉编译当前 runtime。PE 为 x64，OS/subsystem 均为 6.0，已知 Win8+ 静态导入检查通过；尚未在 Win7 执行。
+
 源码依据：[Electron 22 WebContents 销毁绑定](https://github.com/electron/electron/blob/v22.3.27/shell/browser/api/electron_api_web_contents.cc)、[BrowserView 生命周期](https://github.com/electron/electron/blob/v22.3.27/shell/browser/api/electron_api_browser_view.cc)。具体差异以原生烟测为准。
 
 ## 5. 从 feat-win7 搬什么
