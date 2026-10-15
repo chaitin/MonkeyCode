@@ -379,7 +379,7 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
 
 /** 正文里的 @路径 画成 chip：工作区文件可点开右栏预览；目录和没有打开入口的地方只是标记。复制和复用仍用原文 */
 function MentionChip({ path, raw, onOpen }: { path: string; raw: string; onOpen?: OpenWorkspaceFile }) {
-  const className = 'mx-0.5 inline-flex max-w-full items-baseline rounded-md border border-current/20 bg-background/10 px-1.5 py-0.5 align-baseline text-[0.9em] leading-tight'
+  const className = 'mx-0.5 inline-flex max-w-full items-baseline rounded-md border border-primary-foreground/20 bg-background/10 px-1.5 py-0.5 align-baseline text-[0.9em] leading-tight'
   if (!onOpen || path.endsWith('/')) return <span className={className} data-mention={path}>{raw}</span>
   return <button type="button" className={className + ' cursor-pointer hover:bg-background/20'} data-mention={path} title={path} onClick={() => onOpen(path)}>{raw}</button>
 }

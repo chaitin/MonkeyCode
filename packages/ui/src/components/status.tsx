@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React、共享组件与类名工具。
+ * [OUTPUT]: 复用 Badge 显示状态、脉冲和可翻译标签。
+ * [POS]: 共享 UI 组合组件，页面提供数据与事件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // Adapted from Kibo UI's shadcn registry Status component:
 // https://github.com/shadcnblocks/kibo/blob/main/packages/status/index.tsx
 // Uses our Base UI Badge; pulse can be disabled for terminal states and respects reduced motion.

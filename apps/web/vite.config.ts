@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 依赖 React、Tailwind、PPTX 资源与兼容 CSS 配方。
+ * [OUTPUT]: 构建共享前端；win7 模式使用独立入口、目录与缓存键。
+ * [POS]: Web 构建配置；现代模式保持既有目标和产物，兼容 CSS 由后处理步骤转换。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
+import { win7CssRecipe } from '../../scripts/win7-css-recipe.mjs'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -45,12 +52,16 @@ function pptxEngine(): Plugin {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const legacy = mode === 'win7'
+  const recipe = legacy ? win7CssRecipe() : ''
+  return {
   // 绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署
   base: '/',
   resolve: {
     alias: { '@': resolve(import.meta.dirname, 'src') },
   },
-  plugins: [react(), tailwindcss(), pptxEngine()],
-  build: { outDir: 'dist', emptyOutDir: true },
+  plugins: [react(), tailwindcss(), pptxEngine(), ...(legacy ? [{ name: 'win7-entry', transformIndexHtml: (html: string) => html.replace('/src/app/main.tsx', '/src/app/main-win7.ts') }] : [])],
+  build: { outDir: legacy ? 'dist-win7' : 'dist', emptyOutDir: true, ...(legacy ? { target: 'chrome108', cssTarget: 'chrome108', rollupOptions: { output: { entryFileNames: `assets/[name]-${recipe}-[hash].js`, chunkFileNames: `assets/[name]-${recipe}-[hash].js`, assetFileNames: (asset: { names: string[] }) => asset.names.some(name => name.endsWith('.css')) ? `assets/[name]-${recipe}-[hash][extname]` : 'assets/[name]-[hash][extname]' } } } : {}) },
+  }
 })

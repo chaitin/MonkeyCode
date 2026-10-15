@@ -222,9 +222,9 @@ electron-vite 对 Win7 入口显式设置 `target: 'node16.17'`，与老分支�
    - 每个不同的 `color-mix(...)` 表达式换成 `var(--w7-mix-<hash>)`。
    - 在**每一条**会改变其输入变量的规则里，按该规则所处的上下文（基础主题 + 覆盖）算出取值，写进同一个选择器。
    - 变量逐级继承，这样根元素上的强调色切换、设置页子树里的色块预览都能取到正确颜色。`--primary-hover` 这类本身由 `color-mix` 定义的主题变量，也按同样方式处理。
-3. **Tailwind `/透明度`**：去掉 `@supports (color: color-mix(...))` 分支，透明度变体同样按第 2 步展开，不再退回实色。
+3. **Tailwind `/透明度`**：保留条件结构，把条件内静态混色换成受支持的 RGB，声明按第 2 步展开。这样保留组合条件与原有级联次序，不退回实色。
 4. **无法静态求值的直接报错，不静默放过**：`currentColor`、内联 `style` 动态设置的变量、带回退值的 `var(--x, #...)` 里引用了未知变量。P1 仅将颜色来源和各状态均确定的 1 处改用显式变量。其余 8 处保留，原因见 4.9.1；P3 不能将它们算成固定颜色。
-5. **回退样式**（`legacy/`）：`::-webkit-scrollbar` 实现细滚动条；`field-sizing` 用老分支的 `useFieldSizing` hook；`subgrid` 两处给 `@supports not` 的网格回退；`lh` 换成固定 `em`。
+5. **回退样式**（`legacy/`）：`::-webkit-scrollbar` 实现细滚动条；`field-sizing` 用老分支的 `useFieldSizing` hook；`subgrid` 两处仅在兼容产物换成独立四列网格；`lh` 换成固定 `em`。
 6. **JS polyfill**：Win7 入口引入 `URL.canParse`；Vite `build.target` 设为 `chrome108`。
 
 P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不改写产物：
@@ -376,11 +376,25 @@ null !== 0
 
 已在 macOS arm64 的真实 Electron 22 验证：MCP 往返、登录页与 preload、独立 profile、网络缓存／凭据／取消、协议、视图导航与分区、HTML 存储与隔离、普通与离屏截图、PTY、视图释放。现代 desktop 测试 384 通过、1 跳过；Web 测试 941 通过；构建、类型检查、分层与 lint 通过。兼容宿主纯测试覆盖 19 项；Go 登录白名单的 vet/test 和 Windows amd64 交叉编译通过。
 
-上述验证不等于 Windows 7 验收。P2 启动烟测暂时使用复制的现代 CSS 产物，只证明业务加载；P3 完成后必须对真正兼容产物重跑视觉测试。Windows 文件锁、PowerShell 2.0、安装、签名和企业环境仍待目标机执行。
+上述验证不等于 Windows 7 验收。P2 最初使用复制的现代 CSS；P3 已改用真正兼容产物重跑启动及视觉烟测，见 4.11。Windows 文件锁、PowerShell 2.0、安装、签名和企业环境仍待目标机执行。
 
 G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交叉编译当前 runtime。PE 为 x64，OS/subsystem 均为 6.0，已知 Win8+ 静态导入检查通过；尚未在 Win7 执行。
 
 源码依据：[Electron 22 WebContents 销毁绑定](https://github.com/electron/electron/blob/v22.3.27/shell/browser/api/electron_api_web_contents.cc)、[BrowserView 生命周期](https://github.com/electron/electron/blob/v22.3.27/shell/browser/api/electron_api_browser_view.cc)。具体差异以原生烟测为准。
+
+### 4.11 P3 前端实施与本机验证
+
+- 现代 Vite 配置增加 `win7` mode；入口先装 URL.canParse，输出 `dist-win7`，JS/CSS 目标 Chromium 108。现代 `dist` 不经过转换。
+- PostCSS 复用 P1 分类与来源索引；Culori 4.0.2 只在构建期负责颜色空间和预乘 alpha。没有第二套 Tailwind 或浏览器运行时颜色库。
+- 219 个变量混色表达式生成稳定变量，覆盖根主题、子树主题与强调色。根别名在定义元素求值，局部 `.dark` 不重新求值继承别名；Markdown 的 HSL 三元组保持原本无效颜色语义。
+- `--success` 经 CSS 与应用赋值审查确认没有定义，因此允许原字面量回退；以后新增定义会阻断构建。其他未知变量、动态赋值或未审查的继承色直接失败。
+- 图片继承色边框用独立透明度伪元素绘制，其他状态按原组件选择器取色。用户消息 MentionChip 的边框明确取 primary-foreground。原生 placeholder、滚动条、lh、popover 选择器与两处网格均有明确回退。
+- 网格回退采用独立四列，保证列对齐和内容可见，不宣称与 subgrid 的内在列宽完全相同。Textarea 仅在不支持 field-sizing 时启用 hook；保留增高、缩短、最大高度与 form reset。
+- Vite 文件名包含转换源码、样式和锁文件的配方摘要。转换器先校验全部 CSS 再写入，配方变更要求完整重建，避免浏览器复用旧缓存。
+
+验证环境仍为 macOS arm64。现代 Web build/test、lint、转换器 8 项测试通过；严格扫描从 685 处降至 0。真实 Electron 44 / 22 对比 15,768 次混色，最大通道偏差 1/255，无超阈值项。两套浏览器各完成 54 个布局场景（默认与 8 强调色 × 明暗 × 100/125/150%），覆盖网格、图片外框、真实共享 Textarea；截图保存在 `.cache/win7-layout`。真正兼容 CSS 下的主入口／登录页 smoke 通过。
+
+转换记录为 `.cache/win7-css-build.json`，像素记录为 `.cache/win7-css-visual.json`。截图夹具使用实际随包字体；它不代表真实 Win7 字体、DPI、整页交互或企业镜像验收。Windows 的 W07/W15 仍待执行。
 
 ## 5. 从 feat-win7 搬什么
 

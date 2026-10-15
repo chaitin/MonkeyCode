@@ -7,7 +7,18 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
+- `win7-css-transform.test.mjs`：验证预乘 alpha、主题镜像、HSL 局部作用域与未知写法拒绝。
+
+- `build-win7-css.mjs`：转换独立前端目录并执行严格扫描，先验证全部文件再写入。
+- `win7-css-recipe.mjs`：计算转换源码、回退和锁文件指纹，供产物缓存键与记录共用。
+- `win7-css-recipe.d.mts`：向 Vite 配置声明配方指纹接口。
+
+- `win7-css-colors.mjs`：展开静态变量，按颜色空间与预乘 alpha 混色，输出 sRGB。
+- `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；未知写法拒绝构建。
+- `win7-css-transform.mjs`：复用 P1 来源索引，镜像全局主题并保留局部无效颜色语义。
+
 - `runtime-win7.mjs`：使用固定补丁 SDK 构建隔离的 Go runtime；仅在 Root.RemoveAll 实际链接时要求修正代码。
+
 - `win7-toolchain.mjs`：校验、解压并准备隔离的 Win7 Go SDK；返回构建环境与来源记录。
 - `win7-toolchain.test.mjs`：验证固定摘要、损坏输入与兼容边界。
 - `pe-file.mjs`：只读解析架构、导入、节与签名区域，不加载代码。
@@ -17,6 +28,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `powershell-win7.mjs`：生成 Go overlay 和来源记录，校验链接的编码与剪贴板代码。
 - `powershell-win7.test.mjs`：验证固定摘要、损坏输入与兼容边界。
 - `electron-win7.mjs`：取得经锁定 SHA256 校验的 Windows x64 Electron 归档。
+
 
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。
 - `browser-native-host.mjs`：实现 browser-native-host 的模块边界；用固定的 Go 工具链编译。

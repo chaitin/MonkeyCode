@@ -41,7 +41,7 @@
     },
     "@monkeyai/desktop-win7#build": {
       "dependsOn": [
-        "^build"
+        "@monkeyai/web#build:win7"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -65,6 +65,21 @@
         "$TURBO_ROOT$/packages/*/package.json",
         "$TURBO_ROOT$/apps/desktop/src/**",
         "$TURBO_ROOT$/apps/desktop/package.json"
+      ]
+    },
+    "build:win7": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/scripts/*win7*css*",
+        "$TURBO_ROOT$/pnpm-lock.yaml"
+      ],
+      "outputs": [
+        "dist-win7/**"
       ]
     }
   }

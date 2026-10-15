@@ -1,0 +1,91 @@
+/**
+ * [INPUT]: 依赖纯颜色求值、主题转换与 P1 扫描器。
+ * [OUTPUT]: 验证 alpha、主题继承、局部变量边界与未知写法的拒绝。
+ * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import postcss from 'postcss'
+import { converter } from 'culori'
+import { evaluateColor, expandVariables } from './win7-css-colors.mjs'
+import { transformWin7Css } from './win7-css-transform.mjs'
+import { analyzeStylesheets } from './win7-css.mjs'
+
+const rgb = converter('rgb')
+const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.00001, `${actual} != ${expected}`)
+const valuesAt = (css, selector) => {
+  const result = {}
+  postcss.parse(css).walkRules(rule => { if (rule.selector === selector) rule.walkDecls(decl => { result[decl.prop] = decl.value }) })
+  return result
+}
+
+test('透明混色预乘 alpha，百分比不足 100 时保留透明度乘数', () => {
+  for (const mode of ['srgb', 'srgb-linear', 'oklab', 'oklch', 'lab']) {
+    const color = rgb(evaluateColor(`color-mix(in ${mode},rgba(255,0,0,.4) 25%,transparent)`))
+    close(color.r, 1); close(color.g, 0); close(color.b, 0); close(color.alpha, .1)
+  }
+  const normalized = rgb(evaluateColor('color-mix(in srgb,red 20%,blue 20%)'))
+  close(normalized.r, .5); close(normalized.b, .5); close(normalized.alpha, .4)
+  const leading = rgb(evaluateColor('color-mix(in srgb, 25% red, blue)'))
+  close(leading.r, .25); close(leading.b, .75)
+})
+
+test('嵌套变量与混色可求值，未知值和循环必须失败', () => {
+  const variables = new Map([['--base','red'],['--alias','var(--base)'],['--mixed','color-mix(in srgb,var(--alias),blue)']])
+  const color = rgb(evaluateColor('color-mix(in srgb,var(--mixed),white)', name => variables.get(name)))
+  close(color.r, .75); close(color.g, .5); close(color.b, .75)
+  assert.throws(() => evaluateColor('color-mix(in srgb,var(--missing,red),white)'), /UNKNOWN_VARIABLE/)
+  assert.throws(() => expandVariables('var(--a)', name => name === '--a' ? 'var(--b)' : 'var(--a)'), /CYCLIC_VARIABLE/)
+  assert.throws(() => evaluateColor('color-mix(in srgb,currentColor,white)'), /CURRENT_COLOR/)
+  assert.throws(() => evaluateColor('color-mix(in srgb,red 0%,blue 0%)'), /INVALID_PERCENTAGE/)
+})
+
+test('同一表达式用同一变量，在根、明暗强调色和子树选择器镜像', () => {
+  const result = transformWin7Css(':root{--color:red;--alias:var(--color)}.dark{--color:blue}[data-accent=green]{--color:green}.dark[data-accent=green],.dark [data-accent=green]{--color:lime}.a{background:color-mix(in srgb,var(--color) 25%,transparent)}.b{color:color-mix(in srgb,var(--color) 25%,transparent)}')
+  assert.equal(Object.keys(result.report.mixes).length, 1)
+  const id = Object.keys(result.report.mixes)[0]
+  close(rgb(valuesAt(result.css, ':root')[id]).r, 1)
+  close(rgb(valuesAt(result.css, '.dark')[id]).b, 1)
+  close(rgb(valuesAt(result.css, '[data-accent=green]')[id]).g, 128 / 255)
+  close(rgb(valuesAt(result.css, '.dark[data-accent=green],.dark [data-accent=green]')[id]).g, 1)
+  assert.equal(valuesAt(result.css, '.a').background, `var(${id})`)
+  assert.equal(analyzeStylesheets([{file:'fixture.css',css:result.css}]).summary.total, 0)
+})
+
+test('HSL 三元组覆盖使原混色无效时，保留该局部无效语义而非套用全局颜色', () => {
+  const result = transformWin7Css(':root{--color:red}.dark{--color:blue}.markdown{--color:210 40% 98%}.a{background:color-mix(in srgb,var(--color),white)}')
+  const id = Object.keys(result.report.mixes)[0]
+  assert.equal(valuesAt(result.css, '.markdown')[id], 'initial')
+  assert.equal(result.report.invalidContexts.length, 1)
+})
+
+test('局部覆盖不重新求值从父级继承的别名', () => {
+  const result = transformWin7Css(':root{--color:red;--alias:var(--color)}.dark{--color:blue}.nested{--color:green}.a{background:color-mix(in srgb,var(--alias),transparent)}')
+  const id = Object.keys(result.report.mixes)[0]
+  assert.equal(valuesAt(result.css, '.nested')[id], undefined)
+  assert.equal(valuesAt(result.css, '.dark')[id], undefined)
+  close(rgb(valuesAt(result.css, ':root')[id]).r, 1)
+  close(rgb(valuesAt(result.css, ':root.dark')[id]).b, 1)
+})
+
+test('经审查的缺失变量可取字面量回退，新增定义时强制复核', () => {
+  const options = { knownMissing: new Set(['--success']) }
+  assert.doesNotThrow(() => transformWin7Css('.x{color:color-mix(in srgb,var(--success,#16a34a),transparent)}',options))
+  assert.throws(() => transformWin7Css(':root{--success:green}.x{color:color-mix(in srgb,var(--success,#16a34a),transparent)}',options), /now has a definition/)
+})
+
+test('条件中的混色改成受支持颜色；未知继承色与布局不会静默删除', () => {
+  const result = transformWin7Css('@supports (color:color-mix(in lab,red,red)){.x{color:oklch(.5 0 0)}}')
+  assert.equal(analyzeStylesheets([{file:'fixture.css',css:result.css}]).summary.total,0)
+  assert.throws(() => transformWin7Css('.new-component{background:color-mix(in srgb,currentColor,transparent)}'), /explicit fallback/)
+  assert.throws(() => transformWin7Css('.new-component{grid-template-columns:subgrid}'), /reviewed layout/)
+  assert.throws(() => transformWin7Css('.new-component{height:1lh}'), /reviewed line height/)
+})
+
+test('滚动条和文本占位色回退保持节点类型与显式颜色透明度', () => {
+  const result = transformWin7Css(':root{--foreground:red}.x{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--foreground),transparent) transparent}::placeholder{color:color-mix(in oklab,currentColor 50%,transparent)}.specific::placeholder{color:red}')
+  assert.equal(valuesAt(result.css,'.x::-webkit-scrollbar').width,'6px')
+  assert.equal(valuesAt(result.css,'::placeholder').opacity,'.5')
+  assert.equal(valuesAt(result.css,'.specific::placeholder').opacity,'1')
+})

@@ -36,7 +36,7 @@
 - `SubagentStep.tsx`：展示 Agent 调用的任务说明与结果，详细记录通过子会话打开。
 - `TaskProgress.tsx`：展示计划步骤与当前执行活动。
 - `ToolProgressSummary.tsx`：展示工具批次摘要与进度。
-- `TranscriptView.tsx`：组合消息行、历史分页与贴底滚动，按消息隔离流式更新。
+- `TranscriptView.tsx`：用户正文的文件引用边框显式采用 primary-foreground；组合消息行、历史分页与贴底滚动，按消息隔离流式更新。
 - `attention.ts`：保存会话待响应状态与提醒队列。
 - `composer.css`：输入框、附件、能力菜单和专家标识样式；普通与设计任务共用靠左的操作栏和靠右的发送按钮，导入 composer-layout。
 - `composer-layout.css`：编辑区、顶部内容行、画布外观和缩略图布局；顶部内容正常占位，新建设计任务保留项目选择底栏，已有设计会话隐藏底栏；展开面板与遮罩共用内容区边界。

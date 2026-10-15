@@ -4,6 +4,9 @@
 
 成员清单：
 
+- `css-smoke.mjs`：在真实 Electron 44/22 比较主题、强调色与局部继承作用域的混色像素。
+- `layout-smoke.mjs`：在三种缩放下验证网格、图片边框与真实 Textarea 的内容增高，保存截图。
+
 - `compat-smoke.mjs`：真实 Electron 22 加载当前 MCP SDK，验证工具往返与 Node 16 兼容接口。
 - `compat.test.mjs`：独立验证取消信号、双向流的取消、异常和 reader 释放。
 - `ensure-electron.mjs`：独立校验官方摘要后准备本机构建用 Electron 22。

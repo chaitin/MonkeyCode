@@ -1,0 +1,127 @@
+/**
+ * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
+ * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，镜像主题变量并返回转换记录。
+ * [POS]: 构建后转换核心；未知级联或动态颜色明确失败，不改动现代产物。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { createHash } from 'node:crypto'
+import postcss from 'postcss'
+import valueParser from 'postcss-value-parser'
+import { collectCustomProperties } from './win7-css.mjs'
+import { applyFallbacks } from './win7-css-fallbacks.mjs'
+import { directVariables, evaluateColor, expandVariables } from './win7-css-colors.mjs'
+
+const mixId = expression => '--w7-mix-' + createHash('sha256').update(expression).digest('hex').slice(0, 12)
+const globalSelector = selector => postcss.list.comma(selector).every(part => [':root', ':host'].includes(part))
+const accentName = selector => /^\[data-accent=(?:['"])?([\w-]+)(?:['"])?\]$/.exec(selector)?.[1]
+const tuple = value => /^[-+.\d]+(?:deg)?\s+[-+.\d]+%\s+[-+.\d]+%(?:\s+[\d.]+%)?$/.test(value ?? '')
+
+function declarations(rule) {
+  return new Map(rule.nodes.filter(node => node.type === 'decl' && node.prop.startsWith('--')).map(node => [node.prop, node.value]))
+}
+const merge = (...maps) => new Map(maps.flatMap(map => [...map]))
+
+function themeContexts(root) {
+  const base = new Map(), dark = new Map(), accents = new Map(), darkAccents = new Map(), locals = []
+  root.walkRules(rule => {
+    const values = declarations(rule)
+    if (!values.size) return
+    const selector = rule.selector
+    if (globalSelector(selector)) for (const [name, value] of values) base.set(name, value)
+    else if (selector === '.dark') for (const [name, value] of values) dark.set(name, value)
+    else if (accentName(selector)) accents.set(accentName(selector), { selector, values: merge(accents.get(accentName(selector))?.values ?? new Map(), values) })
+    else {
+      const name = /data-accent=(?:['"])?([\w-]+)/.exec(selector)?.[1]
+      if (name && selector.includes('.dark')) darkAccents.set(name, { selector, values: merge(darkAccents.get(name)?.values ?? new Map(), values) })
+      else locals.push({ rule, values })
+    }
+  })
+  // 别名在声明元素求值后继承；子树的 .dark 不能重算根上的 --primary-text 等别名。
+  const contexts = [{ selector: ':root', values: base }, { selector: '.dark', values: merge(base, dark), changed: dark }, { selector: ':root.dark', values: merge(base, dark) }]
+  for (const [name, light] of accents) {
+    const night = darkAccents.get(name)
+    if (!night) throw new Error(`Accent has no dark counterpart: ${name}`)
+    contexts.push({ selector: light.selector, values: merge(base, light.values), changed: light.values })
+    contexts.push({ selector: ':root' + light.selector, values: merge(base, light.values) })
+    contexts.push({ selector: night.selector, values: merge(base, dark, light.values, night.values), changed: merge(light.values, night.values) })
+    contexts.push({ selector: ':root.dark' + light.selector, values: merge(base, dark, light.values, night.values) })
+  }
+  return { contexts, locals }
+}
+
+/** knownMissing 仅允许经源码审查确认不存在定义的变量使用字面量回退。 */
+export function transformWin7Css(css, { file = 'input.css', legacyCss = '', knownMissing = new Set() } = {}) {
+  const root = postcss.parse(css, { from: file })
+  const fallbackChanges = applyFallbacks(root, legacyCss)
+  const definitions = collectCustomProperties([{ file, root }])
+  for (const name of knownMissing) if (definitions.has(name)) throw new Error(`Previously absent variable now has a definition; review its fallback: ${name}`)
+  const { contexts, locals } = themeContexts(root)
+  const expressions = new Map(), identifiers = new Map(), invalidContexts = [], invalidKeys = new Set()
+  let staticColors = 0
+  function transformValue(value, condition = false) {
+    const parsed = valueParser(value)
+    parsed.walk(node => {
+      if (node.type !== 'function' || node.value.toLowerCase() === 'url') return node.type === 'function' ? false : undefined
+      const name = node.value.toLowerCase()
+      if (!['oklch', 'oklab', 'color-mix'].includes(name)) return
+      const expression = valueParser.stringify(node)
+      let output
+      if (name === 'color-mix' && !condition && directVariables(expression).size) {
+        const id = mixId(expression)
+        if (identifiers.has(id) && identifiers.get(id) !== expression) throw new Error('CSS mix identifier collision')
+        identifiers.set(id, expression)
+        expressions.set(expression, { id, variables: directVariables(expression) })
+        output = `var(${id})`
+      } else {
+        output = evaluateColor(expression, () => undefined, { knownMissing })
+        staticColors++
+      }
+      node.type = 'word'; node.value = output; delete node.nodes
+      return false
+    })
+    return parsed.toString()
+  }
+  root.walkDecls(decl => { decl.value = transformValue(decl.value) })
+  root.walkAtRules(rule => { rule.params = transformValue(rule.params, true) })
+  const generated = []
+  for (const context of contexts) {
+    const rule = postcss.rule({ selector: context.selector })
+    for (const [expression, { id, variables }] of expressions) {
+      if (context.changed && ![...variables].some(name => context.changed.has(name))) continue
+      try { rule.append({ prop: id, value: evaluateColor(expression, name => context.values.get(name), { knownMissing }) }) }
+      catch (error) {
+        // 局部变量没有全局值时保持未定义；仅由真正定义它的规则提供混色。
+        if (error.code === 'UNKNOWN_VARIABLE' && definitions.has(error.value) && !context.values.has(error.value)) continue
+        throw new Error(`${file}: ${context.selector}: ${expression}: ${error.message}`, { cause: error })
+      }
+    }
+    if (rule.nodes.length) generated.push(rule)
+  }
+  for (const { rule, values } of locals) {
+    for (const [expression, { id, variables }] of expressions) {
+      if (![...variables].some(name => values.has(name))) continue
+      const resolved = new Set()
+      for (const context of contexts) {
+        const inherited = name => {
+          const raw = context.values.get(name)
+          return raw === undefined ? undefined : expandVariables(raw, key => context.values.get(key), { knownMissing })
+        }
+        try { resolved.add(evaluateColor(expression, name => values.get(name) ?? inherited(name), { knownMissing })) }
+        catch (error) {
+          if (error.code === 'UNKNOWN_VARIABLE' && definitions.has(error.value)) continue
+          // Markdown 的 HSL 三元组不是独立颜色。原表达式在该作用域无效，保留相同的无效值语义。
+          if (error.code === 'INVALID_COLOR' && tuple(error.stop ?? error.value)) {
+            resolved.add('initial')
+            const detail = { selector: rule.selector, expression, value: error.stop ?? error.value }
+            const key = JSON.stringify(detail)
+            if (!invalidKeys.has(key)) { invalidKeys.add(key); invalidContexts.push(detail) }
+          } else throw new Error(`${file}: ${rule.selector}: ${expression}: ${error.message}`, { cause: error })
+        }
+      }
+      if (resolved.size > 1) throw new Error(`Local color requires explicit theme rules: ${rule.selector}: ${expression}`)
+      if (resolved.size) rule.append({ prop: id, value: [...resolved][0] })
+    }
+  }
+  root.append(generated)
+  return { css: root.toString(), report: { file, staticColors, mixes: Object.fromEntries([...expressions].map(([value, { id }]) => [id, value])), contexts: contexts.map(context => context.selector), fallbackChanges, invalidContexts } }
+}
