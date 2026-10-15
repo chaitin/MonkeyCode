@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话存储、引擎类型、取消上下文与同步原语。
+ * [OUTPUT]: 定义会话阶段、轮次、输入提交与运行期状态。
+ * [POS]: session 的内存状态模型；manager.go 调度轮次，resources.go 同步资源状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package session
 
 import (

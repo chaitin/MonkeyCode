@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖控制面资源客户端、本机配置、模型目录与会话资源库。
+ * [OUTPUT]: 注册资源操作路由，组装设置视图，并在配置变化后刷新会话资源。
+ * [POS]: app 的资源接口适配层；服务端资源交给 ResourceClient，本机偏好交给 LocalConfig。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 package app
 
 import (

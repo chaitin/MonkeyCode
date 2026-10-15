@@ -1,4 +1,4 @@
-// [INPUT]: 依赖本机 MCP 的名字与账号连接器目录的 ID。
+// [INPUT]: 依赖本机 MCP 的名字、账号连接器目录的 ID 与目录外解析出的连接器 ID。
 // [OUTPUT]: 提供 ServerNames：本机 MCP 与服务端连接器在引擎里的服务名。
 // [POS]: 引擎服务名只在这里派生；资源选择按服务键记，不依赖这里的结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
