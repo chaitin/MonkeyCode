@@ -2,7 +2,7 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
-desktop 仅 macOS 双架构显式使用 `--unsigned`，签名公证环境映射先短路，artifact 带 `-unsigned`；Windows 恢复签名平台及 Authenticode 验证，Linux 使用默认模式。
+desktop 先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；matrix 的 unsigned 为 true 时强制未签名（当前仅 macOS 双架构）；凭据齐全时按原严格流程签名并核验 Windows Authenticode。
 
 成员清单：
 
@@ -12,6 +12,7 @@ desktop 仅 macOS 双架构显式使用 `--unsigned`，签名公证环境映射�
 
 更新地址优先读取 Secret，兼容同名 Variable。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。
+签名凭据缺失只降级不失败，因此正式发版前要确认 job 日志里没有降级 warning。
 签名与公证值仅交给签名模式的预检和打包步骤；打包脚本再只把它们交给 electron-builder 子进程。Windows 签名验证步骤只在签名模式运行。
 Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。

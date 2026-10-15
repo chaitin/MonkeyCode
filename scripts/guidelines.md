@@ -47,7 +47,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `release.test.mjs`：用临时 origin 仓库验证发版准备的流程与拦截。
 - `runtime-go.mjs`：把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/；用固定的 Go 工具链。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
-- `release-preflight.test.mjs`：验证四平台前置条件、发行门禁、无依赖启动、workflow 凭据短路、固定工具链与缓存，以及 Linux 容器两项 smoke 的显式 sandbox 开关隔离。
+- `release-preflight.test.mjs`：验证四平台前置条件、发行门禁、无依赖启动、签名模式判定步骤、固定工具链与缓存，以及 Linux 容器两项 smoke 的显式 sandbox 开关隔离。
+- `signing-mode.mjs`：按平台签名凭据是否配齐判定本轮发行是否降级为未签名；只影响签名与公证，不改版本、来源与更新地址门禁；附写 GITHUB_OUTPUT 的命令入口。
+- `signing-mode.test.mjs`：验证缺凭据、只配一半、配置齐全、空白凭据、Linux 无需凭据与 matrix 强制未签名，以及命令入口的 output 与告警。
 - `sync-design-systems.mjs`：校验指定来源的设计系统清单，更新内置目录摘要和资源包 JSON。
 - `toolchains.mjs`：工具链版本的唯一来源：读 go.mod 的 toolchain 行与 rust-toolchain.toml，注入 GOTOOLCHAIN，核对二进制的 Go 版本。
 - `toolchains.test.mjs`：验证工具链固定值的读取、各 Go 模块一致与二进制版本核对。

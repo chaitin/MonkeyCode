@@ -1,9 +1,9 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包；Windows 加验原生升级流程；仅 macOS 产物标记 unsigned，Linux 仅测试 Electron 显式禁用 sandbox。
+# [OUTPUT]: 构建并校验四个平台安装包；签名凭据缺失时降级为未签名并标记 -unsigned，Windows 加验原生升级流程，Linux 仅测试 Electron 显式禁用 sandbox。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
-# 默认发行严格签名；仅 macOS 显式 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
+# 签名凭据齐全时严格签名；缺失或 matrix unsigned 为 true 时降级为 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
 name: desktop
@@ -82,6 +82,15 @@ jobs:
         with:
           cache: false
 
+      # 签名凭据没配齐时不阻断出包，降级为未签名：产物带上 -unsigned 标记，只用于本机或内部验证。
+      - name: Resolve signing mode
+        id: signing
+        env:
+          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          WIN_SIGN_SERVER: ${{ matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
+          WIN_SIGN_TOKEN: ${{ matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
+        run: node scripts/signing-mode.mjs "${{ matrix.platform }}" "${{ matrix.unsigned }}" "${{ matrix.artifact }}"
+
       - name: Verify pinned engine source
         id: engine
         shell: bash
@@ -92,23 +101,23 @@ jobs:
       - name: Verify release configuration
         shell: bash
         env: &release_environment
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (!matrix.unsigned && matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
-          CSC_LINK: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '') && 'true' || 'false' }}
+          CSC_LINK: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           # Windows 签名由公司签名平台完成（scripts/win-sign.mjs）：runner 要能访问平台地址；令牌只进 electron-builder 的环境
-          WIN_SIGN_SERVER: ${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
-          WIN_SIGN_TOKEN: ${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
-          WIN_SIGN_INSECURE: ${{ !matrix.unsigned && matrix.platform == 'win' && vars.WIN_SIGN_INSECURE || '' }}
-          WIN_SIGN_BLOB: ${{ !matrix.unsigned && matrix.platform == 'win' && vars.WIN_SIGN_BLOB || '' }}
-          APPLE_ID: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-          APPLE_API_KEY_P8: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
-          APPLE_API_KEY_ID: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ !matrix.unsigned && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
+          WIN_SIGN_SERVER: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
+          WIN_SIGN_TOKEN: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
+          WIN_SIGN_INSECURE: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_INSECURE || '' }}
+          WIN_SIGN_BLOB: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_BLOB || '' }}
+          APPLE_ID: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY_P8: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
+          APPLE_API_KEY_ID: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
-        run: node scripts/release-preflight.mjs "$GITHUB_REF_NAME" ${{ matrix.target }} ${{ matrix.unsigned && '--unsigned' || '' }}
+        run: node scripts/release-preflight.mjs "$GITHUB_REF_NAME" ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -157,7 +166,7 @@ jobs:
 
       - name: Build and package
         env: *release_environment
-        run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ matrix.unsigned && '--unsigned' || '' }}
+        run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
 
       - name: Verify Windows installer update flow
         if: matrix.platform == 'win'
@@ -200,7 +209,7 @@ jobs:
       # 主程序、Resources/bin 下的五个随包程序和安装包都必须带有效的 Authenticode 签名。打包脚本已经在产物里核对过签名者，
       # 但 Windows 的信任链只有 Windows 自己能判：这里用 Get-AuthenticodeSignature 要求每个文件的状态都是 Valid。
       - name: Verify Windows code signatures
-        if: ${{ !matrix.unsigned && matrix.platform == 'win' }}
+        if: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' }}
         shell: pwsh
         run: |
           $unpacked = 'apps/desktop/dist/win-unpacked'
@@ -239,7 +248,7 @@ jobs:
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: monkeyai-${{ matrix.artifact }}${{ matrix.unsigned && '-unsigned' || '' }}
+          name: monkeyai-${{ matrix.artifact }}${{ steps.signing.outputs.unsigned == 'true' && '-unsigned' || '' }}
           path: |
             apps/desktop/dist/updates/
             apps/desktop/dist/SHA256SUMS-*.txt

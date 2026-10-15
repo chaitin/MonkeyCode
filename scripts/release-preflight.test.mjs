@@ -153,8 +153,8 @@ test('the release workflow fetches history and tags for the gate, pins toolchain
   assert.ok(!signatures.run.includes('skipping'), 'Windows 发行包必须签名，核验不再有"没配证书就跳过"的分支')
   // Windows 签名走公司签名平台：令牌只进打包步骤的环境；证书文件那条路不再配置
   const build = steps.find(step => step.run?.includes('scripts/package-ci.mjs'))
-  assert.equal(build.env.WIN_SIGN_SERVER, "${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}")
-  assert.equal(build.env.WIN_SIGN_TOKEN, "${{ !matrix.unsigned && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}")
+  assert.equal(build.env.WIN_SIGN_SERVER, "${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}")
+  assert.equal(build.env.WIN_SIGN_TOKEN, "${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}")
   assert.ok(!readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8').includes('WIN_CSC'), 'Windows 不再用证书文件签名')
 })
 
@@ -180,7 +180,7 @@ test('未签名预检仅豁免签名公证，保留版本、来源与更新地�
   }
 })
 
-test('仅 macOS 未签名，双架构使用 ARM64 runner，Windows 与 Linux 保持默认模式', () => {
+test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双架构使用 ARM64 runner', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const job = workflow.jobs.build
   assert.equal(job.strategy.matrix.include.length, 4)
@@ -191,6 +191,13 @@ test('仅 macOS 未签名，双架构使用 ARM64 runner，Windows 与 Linux 保
   const steps = job.steps
   const preflight = steps.find(step => step.run?.includes('scripts/release-preflight.mjs'))
   const build = steps.find(step => step.run?.includes('scripts/package-ci.mjs'))
+  // 签名模式先由 signing-mode.mjs 判定并写进 output，后续步骤一律读它，不再直接看 matrix.unsigned
+  const signing = steps.find(step => step.id === 'signing')
+  assert.ok(signing, '需要一个先判定签名模式的步骤')
+  assert.ok(signing.run.includes('scripts/signing-mode.mjs'))
+  assert.equal(steps.indexOf(signing) < steps.indexOf(preflight), true, '判定要早于预检')
+  assert.ok(!signing.run.includes('--unsigned'), '判定步骤不自己加参数，只产出 output')
+  for (const step of [preflight, build]) assert.ok(step.run.includes("${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}"))
   const rust = steps.find(step => step.name === 'Install the pinned Rust toolchain')
   assert.ok(rust.run.includes('rustup target add x86_64-apple-darwin --toolchain "$channel"'))
   const electron = steps.find(step => step.name === 'Prepare x64 Electron smoke runtime')
@@ -208,15 +215,14 @@ test('仅 macOS 未签名，双架构使用 ARM64 runner，Windows 与 Linux 保
     assert.ok(steps.indexOf(node) < steps.indexOf(smoke))
     assert.equal(smoke.if, undefined, '保留所有平台的 smoke 验证')
   }
-  for (const step of [preflight, build]) assert.ok(step.run.includes("${{ matrix.unsigned && '--unsigned' || '' }}"))
   const credentials = Object.entries(build.env).filter(([key]) => /^(CSC_|WIN_SIGN_|APPLE_)/.test(key))
   assert.equal(credentials.length, 13)
   for (const [key, expression] of credentials) {
-    assert.match(expression, /^\$\{\{ \(?!matrix\.unsigned &&/, key)
-    assert.ok(expression.indexOf('!matrix.unsigned') < expression.search(/secrets\.|vars\./), key)
+    assert.match(expression, /^\$\{\{ \(?steps\.signing\.outputs\.unsigned != 'true' &&/, key)
+    assert.ok(expression.indexOf("steps.signing.outputs.unsigned != 'true'") < expression.search(/secrets\.|vars\./), key)
   }
-  assert.equal(steps.find(step => step.name === 'Verify Windows code signatures').if, "${{ !matrix.unsigned && matrix.platform == 'win' }}")
-  assert.equal(steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with.name, "monkeyai-${{ matrix.artifact }}${{ matrix.unsigned && '-unsigned' || '' }}")
+  assert.equal(steps.find(step => step.name === 'Verify Windows code signatures').if, "${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' }}")
+  assert.equal(steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with.name, "monkeyai-${{ matrix.artifact }}${{ steps.signing.outputs.unsigned == 'true' && '-unsigned' || '' }}")
 })
 
 test('daily CI runs the packaging tests on Windows too, uses the pinned Go, and scans dependencies for known vulnerabilities', () => {
