@@ -2,7 +2,7 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
-desktop 先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；matrix 的 unsigned 为 true 时强制未签名（当前仅 macOS 双架构）；凭据齐全时按原严格流程签名并核验 Windows Authenticode。
+desktop 先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；matrix 的 unsigned 为 true 时强制未签名（当前仅 macOS 双架构）；凭据齐全时按原严格流程签名并核验 Windows Authenticode。未签名时安装包文件名也带 `-unsigned`（脚本覆盖 electron-builder 的 artifactName），GitHub Actions 的 artifact 名再加一层 `-unsigned`。
 desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI 登录会话（/dev/console 属于 root）时 Electron 连不上 WindowServer 会崩溃，此时写 available=false；两项冒烟仍会执行，但 continue-on-error 由该 output 决定——无 GUI 时冒烟步骤以 rc=1（--require 守卫）明确失败并被放行，job 继续；有 GUI 时照常验证，冒烟失败仍然让 job 失败。Linux（xvfb）与 Windows 恒为可用。判定只看会话是否存在，不看冒烟输出，不会掩盖真实失败。
 
 成员清单：
@@ -22,7 +22,7 @@ quality 无需引擎子模块；另外两个测试任务先验证 Go，再安装
 quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
-tag 安装包上传仍为必过步骤。
+tag 安装包上传仍为必过步骤：配置了 ARTIFACT_OSS_ENDPOINT 时先用 scripts/aliyun-cli.mjs 把 pinned 3.5.1 的 aliyun CLI 装进 runner 工具缓存并写进 GITHUB_PATH，再由 scripts/artifact-oss.mjs 传到 oss://<ARTIFACT_OSS_BUCKET>/<ARTIFACT_OSS_BASE_PATH>/<版本>/<平台>/<架构>/（更新目录递归传，校验清单单独传，均带 -f 与 -e），否则沿用 actions/upload-artifact；两者互斥。OSS 的 AK/SK 只进上传这一步，安装步骤不接触凭据。
 ci 的 Linux 任务（check、quality、integration）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 ghcr.io/chaitin/monkeyai-ci:latest 的 job 容器，GITHUB_TOKEN 以 packages: read 权限拉取；ci-image 构建任务仍在宿主机执行。
 Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。

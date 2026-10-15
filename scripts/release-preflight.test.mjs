@@ -286,3 +286,48 @@ test('desktop 在两项 Electron 冒烟上按 GUI 会话决定是否放行失败
   }
   assert.ok(!detection.run.includes('--no-sandbox'))
 })
+
+test('desktop 在 OSS 与 GitHub artifact 之间二选一，OSS 凭据只进上传步骤', () => {
+  const job = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8')).jobs.build
+  const steps = job.steps
+  const oss = steps.find(step => step.run?.includes('scripts/artifact-oss.mjs'))
+  const github = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
+  assert.ok(oss && github, '两条上传路径都要在')
+
+  // ARTIFACT_OSS_ENDPOINT 是唯一开关，两条路互斥
+  assert.equal(oss.if, "${{ vars.ARTIFACT_OSS_ENDPOINT != '' }}")
+  assert.equal(github.if, "${{ vars.ARTIFACT_OSS_ENDPOINT == '' }}")
+  assert.equal(oss.run, 'node scripts/artifact-oss.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}')
+
+  // OSS 配置只进这一步，且 endpoint/bucket/basepath 读 Variable、AK/SK 读 Secret
+  assert.deepEqual(oss.env, {
+    ARTIFACT_OSS_ENDPOINT: '${{ vars.ARTIFACT_OSS_ENDPOINT }}',
+    ARTIFACT_OSS_BUCKET: '${{ vars.ARTIFACT_OSS_BUCKET }}',
+    ARTIFACT_OSS_BASE_PATH: '${{ vars.ARTIFACT_OSS_BASE_PATH }}',
+    ARTIFACT_OSS_ACCESS_KEY: '${{ secrets.ARTIFACT_OSS_ACCESS_KEY }}',
+    ARTIFACT_OSS_SECRET_KEY: '${{ secrets.ARTIFACT_OSS_SECRET_KEY }}',
+  })
+
+  // CLI 安装步骤：同一开关，装在持久缓存目录并写进 GITHUB_PATH，且不接触任何凭据
+  const install = steps.find(step => step.run?.includes('scripts/aliyun-cli.mjs'))
+  assert.ok(install, '需要先装 pinned 的 aliyun CLI')
+  assert.equal(install.if, oss.if, 'CLI 安装只在走 OSS 时才需要')
+  assert.ok(steps.indexOf(install) < steps.indexOf(oss), '先装 CLI 再上传')
+  assert.ok(install.run.includes('"$ARTIFACT_OSS_CLI_DIR"'))
+  assert.ok(install.run.includes('"$GITHUB_PATH"'), '装完要让后续步骤在 PATH 上找到它')
+  assert.equal(install.env, undefined, '安装步骤不需要凭据')
+  assert.equal(install.shell, 'bash', 'Windows 的默认 shell 是 pwsh，重定向写法不同')
+  // Linux 在容器里，用挂载进来的宿主机缓存；macOS/Windows 用 runner 工具缓存
+  assert.equal(job.env.ARTIFACT_OSS_CLI_DIR, "${{ matrix.platform == 'linux' && '/ci-cache/aliyun-cli' || format('{0}/monkeyai-aliyun-cli', runner.tool_cache) }}")
+  assert.deepEqual(job.container.volumes, ['/opt/monkeyai-ci-cache:/ci-cache'], '容器里的 /ci-cache 要指向宿主机持久目录')
+  assert.equal(job.env?.ARTIFACT_OSS_ENDPOINT, undefined, '开关不能落在整个 job 上，那会让打包步骤也看到它')
+  for (const step of steps) {
+    if (step !== oss) assert.equal(step.env?.ARTIFACT_OSS_SECRET_KEY, undefined, `${step.name ?? step.uses} 不该拿到 OSS 密钥`)
+  }
+
+  // 矩阵要给出脚本需要的 arch，且与 artifact 名一致
+  for (const target of job.strategy.matrix.include) {
+    assert.ok(['x64', 'arm64'].includes(target.arch), `${target.artifact} 缺少 arch`)
+    assert.ok(target.artifact.endsWith(`-${target.arch}`), `${target.artifact} 与 arch ${target.arch} 不一致`)
+  }
+})

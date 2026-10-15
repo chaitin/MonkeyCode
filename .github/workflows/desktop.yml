@@ -1,8 +1,8 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包；签名凭据缺失时降级为未签名并标记 -unsigned，Windows 加验原生升级流程，Linux 仅测试 Electron 显式禁用 sandbox，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
+# [OUTPUT]: 构建并校验四个平台安装包，产物传 OSS 或 GitHub artifact；签名凭据缺失时降级为未签名并标记 -unsigned，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
-# 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
+# 推送版本 tag 后构建各平台安装包。配了 ARTIFACT_OSS_ENDPOINT 就把更新目录与校验清单传到 OSS（带版本号隔离），没配则沿用 GitHub artifact。
 # 签名凭据齐全时严格签名；缺失或 matrix unsigned 为 true 时降级为 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
@@ -33,24 +33,28 @@ jobs:
             target: --mac --arm64
             platform: mac
             artifact: mac-arm64
+            arch: arm64
             unsigned: true
             proxy: http://10.9.255.3:8123
           - os: [self-hosted, macOS, ARM64]
             target: --mac --x64
             platform: mac
             artifact: mac-x64
+            arch: x64
             unsigned: true
             proxy: http://10.9.255.3:8123
           - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win
             artifact: win-x64
+            arch: x64
             unsigned: false
             proxy: ''
           - os: [self-hosted, linux, x64]
             target: --linux --x64
             platform: linux
             artifact: linux-x64
+            arch: x64
             unsigned: false
             proxy: ''
     runs-on: ${{ matrix.os }}
@@ -61,9 +65,17 @@ jobs:
       NO_PROXY: localhost,127.0.0.1
       # @electron/get 默认不读代理环境变量；显式开启后它才走 HTTP(S)_PROXY（只支持 http 代理，不认 socks5）
       ELECTRON_GET_USE_PROXY: ${{ matrix.proxy != '' && 'true' || '' }}
+      # aliyun CLI 的安装目录：runner 的工具缓存，跨 job 保留，避免每次发行都重新下载近 80 MB。
+      # 不是凭据，放在 job 环境里没有泄露风险。
+      # aliyun CLI 的安装目录：跨 job 保留，避免每次发行都重新下载近 80 MB。不是凭据。
+      # Linux 跑在容器里，用挂进来的宿主机目录；macOS/Windows 直接跑在 runner 上，用 runner 的工具缓存。
+      ARTIFACT_OSS_CLI_DIR: ${{ matrix.platform == 'linux' && '/ci-cache/aliyun-cli' || format('{0}/monkeyai-aliyun-cli', runner.tool_cache) }}
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
       options: --init
+      # 容器里的 /ci-cache 对应宿主机的持久缓存目录，让 CLI 在多次 job 之间复用
+      volumes:
+        - /opt/monkeyai-ci-cache:/ci-cache
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -259,8 +271,33 @@ jobs:
             pnpm --filter @monkeyai/desktop smoke:payload
           fi
 
+      # 配了 ARTIFACT_OSS_ENDPOINT 才准备 CLI：日志说清是装还是复用。
+      # 明确用 bash：Windows 的默认 shell 是 pwsh，重定向与路径写法都不同。
+      - name: Install pinned Alibaba Cloud CLI
+        if: ${{ vars.ARTIFACT_OSS_ENDPOINT != '' }}
+        shell: bash
+        run: |
+          if [[ "${{ matrix.platform }}" == "linux" ]]; then
+            sudo -n install -d -o "$(id -u)" -g "$(id -g)" /ci-cache
+          fi
+          node scripts/aliyun-cli.mjs --dir "$ARTIFACT_OSS_CLI_DIR"
+          echo "$ARTIFACT_OSS_CLI_DIR" >> "$GITHUB_PATH"
+
+      # 配了 ARTIFACT_OSS_ENDPOINT 就传 OSS（带版本号隔离），否则沿用 GitHub artifact。两条路互斥。
+      # 凭据只进这一步：OSS 的 AK/SK 不参与构建，和签名凭据一样不给构建子进程。
+      - name: Upload artifacts to OSS
+        if: ${{ vars.ARTIFACT_OSS_ENDPOINT != '' }}
+        env:
+          ARTIFACT_OSS_ENDPOINT: ${{ vars.ARTIFACT_OSS_ENDPOINT }}
+          ARTIFACT_OSS_BUCKET: ${{ vars.ARTIFACT_OSS_BUCKET }}
+          ARTIFACT_OSS_BASE_PATH: ${{ vars.ARTIFACT_OSS_BASE_PATH }}
+          ARTIFACT_OSS_ACCESS_KEY: ${{ secrets.ARTIFACT_OSS_ACCESS_KEY }}
+          ARTIFACT_OSS_SECRET_KEY: ${{ secrets.ARTIFACT_OSS_SECRET_KEY }}
+        run: node scripts/artifact-oss.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}
+
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ vars.ARTIFACT_OSS_ENDPOINT == '' }}
         with:
           name: monkeyai-${{ matrix.artifact }}${{ steps.signing.outputs.unsigned == 'true' && '-unsigned' || '' }}
           path: |
