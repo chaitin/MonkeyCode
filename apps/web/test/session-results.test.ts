@@ -122,6 +122,7 @@ async function fixture(language = 'zh-CN') {
     './native-viewport.css': {},
     './tool-presentation': presentation,
     '@/entities/tool-call/presentation': presentation,
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './file-preview': preview,
     '@/shared/file-preview': preview,
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },

@@ -85,7 +85,7 @@
 
 | 字段 | 类型 | 语义 |
 |---|---|---|
-| `name` | string | 本机 MCP 用用户填的名字；服务端 connector 用 `connectorName(uuid)` = `'c' + base36(uuid)` |
+| `name` | string | 引擎服务名，也是模型看到的 `mcp__<name>__<工具>` 前缀，由运行时派生、不持久化：本机 MCP 的名字只含字母、数字、`_`、`-` 时原样用，否则为 `l` + 哈希；服务端 connector 为 `c` + 6 位哈希，撞名逐档加长（`session/servernames.go`，见 [MCP 工具名方案](MCP-TOOL-NAME-PLAN.md)） |
 | `transport` | `'stdio' \| 'streamable-http'` | |
 | `command` / `args` / `env` | string / string[] / Record | stdio 用 |
 | `url` / `headers` | string / Record | streamable-http 用 |
@@ -198,7 +198,7 @@ Desktop 使用 Agent 进程内的能力索引，按会话下发 `resource_config
             "tool_states": { "write_file": false }
           },
           {
-            "name": "c9bbhb2cv7pv6fqyg5jcxh2rtr",
+            "name": "cy2aal7",
             "transport": "streamable-http",
             "url": "https://mcp.example.com/gateway/9d54e6b1-3a77-4c20-8f5e-1b0a2c3d4e5f",
             "headers": {
@@ -397,7 +397,7 @@ skills/<n>/…       专家自带技能，整包拷入
 
 `X-MonkeyAI-Resource-Version` = `sha256([credential_id, credential.revision, credential.config_revision, connector.tools_version, connector.tools])`。OMA 在只有 tool_filter 变化时会复用旧连接，这个头变了才会重连并重新发现工具——重新授权或 schema 变更靠它生效。
 
-`enabled` 的最终值 = `!policyDisabled && (prefs.enabled['mcp/' + name] ?? 默认值)`，其中 `policyDisabled` 表示解析结果里这个 connector 一个可用工具都没有。
+`enabled` 的最终值 = `!policyDisabled && (prefs.enabled['mcp/' + 服务键] ?? 默认值)`，其中 `policyDisabled` 表示解析结果里这个 connector 一个可用工具都没有。白名单只放只含字母、数字、`_`、`-` 的工具；会话模型是 Chat Completions 时，完整名 `mcp__<name>__<工具>` 还要在 64 以内（超过 128 字节的由引擎缩成别名，其余协议不用运行时管）。被去掉的工具同时进黑名单，全部被去掉的连接器停用，专家必需的连接器因此不可用时拦住发送；它们在会话资源状态里列为 `tool_name_unsupported`，换模型后按新上限重算。
 
 **本机 MCP 的连接测试**（`_monkeyai/config/mcp/test`）不经引擎：引擎没有脱离会话的探测方法，而开会话又要模型和上下文。运行时收到一条遮蔽视图形状的配置，先按 `setMcp` 的合并规则用磁盘上的值补齐空的 header/env（`LocalConfig.resolveMcp`，不写盘），再用 MCP 官方 SDK 的客户端做一次 initialize → tools/list（`server/mcp-probe.ts`）。与引擎对齐的几点：stdio 继承完整进程环境去掉运行时凭据再叠加配置的 env、用登录 shell 的 PATH 找命令（`server/child-env.ts`）、每次 30 秒上限、错误文本和进程输出里抹掉配置里的凭据值。连不上是正常的测试结果（`ok: false` 带分类 `code`），只有配置本身不合法才是请求错误；结果里只有工具名和描述，不带凭据。设置页的编辑弹窗测的是当前填写的内容，列表行菜单测的是已保存的配置；无需授权的服务端连接器在行菜单里走控制面的 `/test`，需要凭证的仍在「凭证与工具」里按凭证测。
 
@@ -471,7 +471,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
       "skill/server/2b8e4d10-9a71-4f0c-b2e6-5d8c31a09b44": true,
       "skill/local/changelog": false,
       "mcp/fs": true,
-      "mcp/c9bbhb2cv7pv6fqyg5jcxh2rtr": true
+      "mcp/server/9d54e6b1-3a77-4c20-8f5e-1b0a2c3d4e5f": true
     },
     "tool_states": { "fs": { "write_file": false } },
     "builtin_tools": { "whitelist": [], "blacklist": ["WebSearch"] },
@@ -561,12 +561,14 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 本机技能 | `skill/local/<SKILL.md name>` | 同 id | `<R>/skills/user/local/<name>/<version>/` | 包内容摘要 |
 | 服务端专家 | `<uuid>` | —（由 `expert_id` 选定） | `<R>/experts/<group>/<uuid>/<version>/` | 编包内容摘要 |
 | 本机专家 | `[a-z0-9][a-z0-9_-]{0,63}` | — | `<R>/experts/user/local/<id>/<version>/` | 编包内容摘要 |
-| 本机 MCP | server `name` | `mcp/<name>` | — | — |
-| 服务端 connector | `c<base36(uuid)>` | `mcp/c<base36(uuid)>` | — | 目录指纹走 header |
+| 本机 MCP | 引擎服务名（名字合规时就是名字） | `mcp/<name>` | — | — |
+| 服务端 connector | 引擎服务名 `c` + 6 位哈希 | `mcp/server/<uuid>` | — | 目录指纹走 header |
 | 内置工具 | — | 不用 `enabled`，走 `builtin_tools` | — | — |
-| MCP 单个工具 | — | `tool_states[<server name>][<tool>]` | — | — |
+| MCP 单个工具 | — | `tool_states[<服务键>][<tool>]` | — | — |
 
-`tool_states` 的第一层键是 **server name**（不带 `mcp/` 前缀）；`connector_bindings` 是 `connector uuid → credential uuid`。
+资源选择按**服务键**记：本机 MCP 与宿主能力是名字，服务端 connector 是 `server/<uuid>`（`connectorServerKey`）；`enabled` 的键是 `mcp/` + 服务键，`tool_states` 的第一层键与 `mcp_tool` 变化的 `server` 就是服务键。引擎服务名只出现在 `resource_config`、引擎快照（`mcp-server/<name>`）和配置视图的 `runtimeName` 里，客户端只拿它对齐快照与工具调用。`connector_bindings` 是 `connector uuid → credential uuid`。
+
+旧版按引擎服务名 `c<base36(uuid)>` 记连接器选择。全局默认值与会话选择在读出时按已知的连接器 ID（目录、凭证绑定、专家依赖）把旧键迁到服务键并写回；新旧键并存时以旧键为准（新版每次读出都会迁移并删掉旧键，旧键再出现只能是降级后旧版写的），认不出的旧键原样保留。
 `ResourcePreferences` 经 `validateResourcePreferences()` 校验：键非空且不超过 256 字节、值必须是布尔、`connector_bindings` 两端都必须是合法 uuid。
 
 ## 10. 代码索引

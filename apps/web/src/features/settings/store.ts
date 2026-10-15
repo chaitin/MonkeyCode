@@ -8,6 +8,7 @@ import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 import { connectionDefaultEnabled } from './connector-context'
 
+import { connectorServerKey } from '@monkeyai/protocol'
 import type { CapabilityAvailability, ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
@@ -57,6 +58,8 @@ export interface McpServer extends ResourceOwnership {
   enabled?: boolean
   tool_states?: Record<string, boolean>
   tool_filter?: ToolFilter
+  /** 引擎里的服务名：名字只含字母、数字、_、- 时就是名字，否则由运行时派生；只用于对齐会话快照与工具调用 */
+  runtimeName?: string
   /** 运行时不回传已保存的 headers / env 值，只列出磁盘上有值的键；保存时空值表示保留、缺失表示删除 */
   maskedKeys?: { headers?: string[]; env?: string[] }
 }
@@ -95,6 +98,7 @@ export interface ServerExpert extends ServerResource {
   /** 有头像时为服务端读取路径（带 ?v= 摘要）；经 getResourceImage 取图 */
   avatar_path?: string
 }
+/** runtimeName 是引擎里的服务名，只用于对齐会话快照与工具调用；资源选择按 connectorServerKey(id) 记 */
 export interface ServerConnector extends AgentConnector { runtimeName: string }
 
 export interface ConfigView {
@@ -318,7 +322,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     preserveConnectorDefault: connectorId => changeResources(prefs => {
       const connector = get().config?.server.connectors.find(item => item.id === connectorId)
       if (!connector) throw new Error('Connector is no longer available')
-      const id = 'mcp/' + connector.runtimeName
+      const id = 'mcp/' + connectorServerKey(connector.id)
       if (prefs.enabled[id] !== undefined) return prefs
       return { ...prefs, enabled: { ...prefs.enabled, [id]: connectionDefaultEnabled(connector) } }
     }),

@@ -67,11 +67,11 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   settings = loader.load(loader.source('features/settings/store.ts')).useSettings
   settings.setState({
     config: {
-      resourcePreferences: { enabled: enabled === undefined ? {} : { 'mcp/documents': enabled }, connector_bindings: {}, tool_states: {}, builtin_tools: {} },
+      resourcePreferences: { enabled: enabled === undefined ? {} : { 'mcp/server/docs': enabled }, connector_bindings: {}, tool_states: {}, builtin_tools: {} },
       resourceSkills: [], resourceRules: [], expertSummaries: [],
       mcp: [], server: { connectors: [item] },
     },
-    sessionResources: { session: { sessionId: 'session', preferences: { enabled: { 'mcp/documents': enabled ?? false }, connector_bindings: {}, tool_states: {}, builtin_tools: {} } } },
+    sessionResources: { session: { sessionId: 'session', preferences: { enabled: { 'mcp/server/docs': enabled ?? false }, connector_bindings: {}, tool_states: {}, builtin_tools: {} } } },
     loadResources: async () => {},
     setSessionResourceEnabled: async (...args: [string, string, boolean]) => {
       sessionWrites.push(args)
@@ -84,7 +84,7 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
       if (failures.has('session')) throw failures.get('session')
       const state = settings.getState().sessionResources.session
       settings.setState({ sessionResources: { session: { ...state, error: null, preferences: { ...state.preferences,
-        enabled: { ...state.preferences.enabled, 'mcp/documents': true }, connector_bindings: { docs: args[2] } } } } })
+        enabled: { ...state.preferences.enabled, 'mcp/server/docs': true }, connector_bindings: { docs: args[2] } } } } })
     },
     loading: false,
     needsRestart: false,
@@ -167,13 +167,13 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
     await submit()
   }
   const openTools = async () => { await click(button('composer.actions')); await click(button('capabilities.tools.label')) }
-  const currentEnabled = () => scope === 'session' ? settings.getState().sessionResources.session.preferences.enabled['mcp/documents']
-    : draftPreferences(settings.getState().config, currentChanges).enabled['mcp/documents']
+  const currentEnabled = () => scope === 'session' ? settings.getState().sessionResources.session.preferences.enabled['mcp/server/docs']
+    : draftPreferences(settings.getState().config, currentChanges).enabled['mcp/server/docs']
   const navigate = async (pathname: string) => { location.pathname = pathname; await act(async () => root.render(createElement(Screen))) }
   const switchAccount = async () => { account = { id: 'other', user: { id: 'other' } }; await act(async () => root.render(createElement(Screen))) }
   return { settings, writes, creations, opened, messages, failures, listCalls: () => listCalls, toggle, button, click, input, submit, addHeaders,
     sessionWrites, credentialWrites, changes, openTools, currentEnabled, navigate, switchAccount, setup: useConnectorSetup, refresh, refreshCalls: () => refreshCalls, preferenceSaves: () => preferenceSaves,
-    nextConversationEnabled: () => draftPreferences(settings.getState().config, []).enabled['mcp/documents'] }
+    nextConversationEnabled: () => draftPreferences(settings.getState().config, []).enabled['mcp/server/docs'] }
 }
 
 test('missing credentials open guidance; saving headers keeps the connector off until enabled', async t => {
@@ -182,13 +182,13 @@ test('missing credentials open guidance; saving headers keeps the connector off 
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
   assert.match(document.body.textContent!, /settings.credentials.enableHint/)
   assert.equal(f.button('settings.credentials.enable').disabled, true)
-  assert.deepEqual(f.writes, [['mcp/documents', false]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', false]])
   await f.addHeaders()
   assert.deepEqual(f.creations, [['docs', { name: 'Work', http_headers: { Authorization: 'Bearer secret' } }]])
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false', 'a newly available unique credential must not enable through the fallback default')
   assert.equal(f.button('settings.credentials.enable').disabled, false)
   await f.click(f.button('settings.credentials.enable'))
-  assert.deepEqual(f.writes, [['mcp/documents', false], ['mcp/documents', true]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', false], ['mcp/server/docs', true]])
   assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
@@ -201,7 +201,7 @@ for (const [name, item] of [
   test(`${name} can be enabled directly without credential guidance`, async t => {
     const f = await fixture(t, item, false)
     await f.click(f.toggle())
-    assert.deepEqual(f.writes, [['mcp/documents', true]])
+    assert.deepEqual(f.writes, [['mcp/server/docs', true]])
     assert.equal(f.listCalls(), 0)
     assert.equal(document.querySelector('[role="dialog"]'), null)
   })
@@ -226,7 +226,7 @@ for (const [name, value] of [
 test('disabling a connector never requires credentials', async t => {
   const f = await fixture(t, connector(), true)
   await f.click(f.toggle())
-  assert.deepEqual(f.writes, [['mcp/documents', false]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', false]])
   assert.equal(f.listCalls(), 0)
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
@@ -237,9 +237,9 @@ test('cancelling after saving a credential keeps the connector disabled', async 
   await f.addHeaders()
   await f.click(f.button('settings.common.cancel'))
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
-  assert.deepEqual(f.writes, [['mcp/documents', false]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', false]])
   await f.click(f.toggle())
-  assert.deepEqual(f.writes.at(-1), ['mcp/documents', true])
+  assert.deepEqual(f.writes.at(-1), ['mcp/server/docs', true])
   assert.equal(document.querySelector('[role="dialog"]'), null, 'the saved credential is reused on the next attempt')
 })
 
@@ -254,7 +254,7 @@ test('credential save failures retain input without enabling and allow retry', a
   f.failures.delete('create')
   await f.submit()
   await f.click(f.button('settings.credentials.enable'))
-  assert.deepEqual(f.writes, [['mcp/documents', true]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', true]])
   assert.equal(f.preferenceSaves(), 1)
 })
 
@@ -290,7 +290,7 @@ test('OAuth guidance opens the host authorization flow and waits for successful 
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)); await tick() })
   assert.equal(f.button('settings.credentials.enable').disabled, false)
   await f.click(f.button('settings.credentials.enable'))
-  assert.deepEqual(f.writes, [['mcp/documents', true]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', true]])
 })
 
 test('failed OAuth authorization leaves the connector off and offers reauthorization', async t => {
@@ -313,7 +313,7 @@ for (const scope of ['draft', 'session'] as const) {
       const defaults = structuredClone(f.settings.getState().config.resourcePreferences)
       assert.equal(f.nextConversationEnabled(), false)
       await f.openTools()
-      if (entry === 'detail') await f.click(document.querySelector<HTMLElement>('[data-connector-id="documents"]')!)
+      if (entry === 'detail') await f.click(document.querySelector<HTMLElement>('[data-connector-id="server/docs"]')!)
       await f.click(f.toggle())
       assert.equal(document.querySelector('.composer-options-menu'), null, 'the menu closes without unmounting the credential dialog')
       assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.credentials.enableSelectionHint/)
@@ -325,8 +325,8 @@ for (const scope of ['draft', 'session'] as const) {
       assert.equal(f.currentEnabled(), true)
       if (scope === 'draft') assert.deepEqual(f.changes.at(-1), { kind: 'connector_credential', connectorId: 'docs', credentialId: 'credential' })
       else assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
-      assert.deepEqual(f.writes, [['mcp/documents', false]], 'the original effective default is materialized without enabling it')
-      assert.deepEqual(f.settings.getState().config.resourcePreferences, { ...defaults, enabled: { 'mcp/documents': false } })
+      assert.deepEqual(f.writes, [['mcp/server/docs', false]], 'the original effective default is materialized without enabling it')
+      assert.deepEqual(f.settings.getState().config.resourcePreferences, { ...defaults, enabled: { 'mcp/server/docs': false } })
       assert.equal(f.nextConversationEnabled(), false)
       await f.openTools()
       assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
@@ -342,7 +342,7 @@ for (const scope of ['draft', 'session'] as const) {
     await f.click(f.button('settings.common.cancel'))
     assert.equal(f.currentEnabled(), false)
     assert.deepEqual(f.credentialWrites, [])
-    assert.deepEqual(f.writes, [['mcp/documents', false]])
+    assert.deepEqual(f.writes, [['mcp/server/docs', false]])
     assert.equal(f.nextConversationEnabled(), false, 'cancellation must not enable the connector in settings or future conversations')
     assert.equal(f.setup.getState().request, null)
     await f.openTools()
@@ -394,7 +394,7 @@ test('an already enabled unauthorized connection offers a direct repair action i
   await f.openTools()
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /Documents: authorization required/)
   await f.click(f.button('capabilities.tools.configureConnection name=Documents'))
-  assert.deepEqual(f.sessionWrites, [['session', 'mcp/documents', false]])
+  assert.deepEqual(f.sessionWrites, [['session', 'mcp/server/docs', false]])
   assert.ok(document.querySelector('[role="dialog"]'))
   await f.addHeaders()
   await f.click(f.button('settings.credentials.enable'))
@@ -419,7 +419,7 @@ test('required connections can configure credentials without attempting to disab
 test('connector details provide a configuration action even before the connection is enabled', async t => {
   const f = await fixture(t, connector(), false, 'session')
   await f.openTools()
-  await f.click(document.querySelector<HTMLElement>('[data-connector-id="documents"]')!)
+  await f.click(document.querySelector<HTMLElement>('[data-connector-id="server/docs"]')!)
   await f.click(f.button('capabilities.tools.configureCredential'))
   assert.ok(document.querySelector('[role="dialog"]'))
   assert.equal(document.querySelector('.composer-options-menu'), null)
@@ -483,11 +483,11 @@ test('preserving a default retains explicit choices and materializes the current
   await act(async () => {
     await Promise.all([f.settings.getState().preserveConnectorDefault('docs'), f.settings.getState().preserveConnectorDefault('docs')])
   })
-  assert.deepEqual(f.writes, [['mcp/documents', true]])
-  assert.equal(f.settings.getState().config.resourcePreferences.enabled['mcp/documents'], true)
-  await act(async () => f.settings.getState().setResourceEnabled('mcp/documents', false))
+  assert.deepEqual(f.writes, [['mcp/server/docs', true]])
+  assert.equal(f.settings.getState().config.resourcePreferences.enabled['mcp/server/docs'], true)
+  await act(async () => f.settings.getState().setResourceEnabled('mcp/server/docs', false))
   await act(async () => f.settings.getState().preserveConnectorDefault('docs'))
-  assert.deepEqual(f.writes, [['mcp/documents', true], ['mcp/documents', false]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', true], ['mcp/server/docs', false]])
   assert.equal(f.preferenceSaves(), 2, 'existing explicit defaults do not issue another preference write')
   assert.equal(f.nextConversationEnabled(), false)
 })

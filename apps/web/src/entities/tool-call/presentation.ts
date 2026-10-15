@@ -59,21 +59,32 @@ export function inputText(input: Record<string, unknown>, ...keys: string[]): st
   return ''
 }
 
-export function capabilityName(id: string): string {
+/** MCP 工具的展示名：引擎里是 mcp__<服务名>__<工具>，服务名由运行时派生，界面换成「连接名 · 工具」；认不出的原样返回 */
+export function mcpToolLabel(name: string, labels?: ReadonlyMap<string, string>): string {
+  const match = /^mcp__(.+?)__(.+)$/.exec(name)
+  const label = match && labels?.get(match[1])
+  return match && label ? label + ' · ' + match[2] : name
+}
+
+export function capabilityName(id: string, labels?: ReadonlyMap<string, string>): string {
   const parts = id.split(':')
   let names: string[]
   if (parts[0] === 'tool' && parts[1] === 'builtin' && parts.length === 3) names = parts.slice(2)
-  else if (parts[0] === 'tool' && parts[1] === 'mcp' && parts.length === 4) names = parts.slice(2)
-  else if (parts[0] === 'skill' && parts[1] === 'root' && parts.length === 4) names = parts.slice(3)
+  else if (parts[0] === 'tool' && parts[1] === 'mcp' && parts.length === 4) {
+    try {
+      const server = decodeURIComponent(parts[2])
+      return (labels?.get(server) ?? server) + ' / ' + decodeURIComponent(parts[3])
+    } catch { return id }
+  } else if (parts[0] === 'skill' && parts[1] === 'root' && parts.length === 4) names = parts.slice(3)
   else if (parts[0] === 'skill' && parts[1] === 'catalog' && parts.length === 3) names = parts.slice(2)
   else return id
   try { return names.map(decodeURIComponent).join(' / ') } catch { return id }
 }
 
-export function capabilityTargets(input: Record<string, unknown>): string[] {
-  if (Array.isArray(input.ids)) return input.ids.filter((id): id is string => typeof id === 'string').map(capabilityName)
+export function capabilityTargets(input: Record<string, unknown>, labels?: ReadonlyMap<string, string>): string[] {
+  if (Array.isArray(input.ids)) return input.ids.filter((id): id is string => typeof id === 'string').map(id => capabilityName(id, labels))
   const name = inputText(input, 'id', 'skill')
-  return name ? [capabilityName(name)] : []
+  return name ? [capabilityName(name, labels)] : []
 }
 
 export interface CapabilityResult { id: string; name: string; description?: string; status?: string; type?: 'tool' | 'skill'; generation?: string; load_with?: 'ToolLoad' | 'SkillLoad' }
@@ -87,10 +98,11 @@ export function capabilityResults(output: string): CapabilityResult[] | null {
   } catch { return null }
 }
 
-export function loadedCapabilities(output: string): { loaded: string[]; alreadyLoaded: string[] } | null {
+export function loadedCapabilities(output: string, labels?: ReadonlyMap<string, string>): { loaded: string[]; alreadyLoaded: string[] } | null {
   const match = output.match(/^(?:Loaded for the next model call: (.+?)\.)?(?: ?Already loaded: (.+)\.)?$/)
   if (!match || !match[1] && !match[2]) return null
-  const names = (value?: string) => value ? value.split(', ').map(capabilityName) : []
+  // 引擎列的可能是能力 id，也可能是 mcp__<服务名>__<工具> 形式的工具名
+  const names = (value?: string) => value ? value.split(', ').map(id => id.startsWith('mcp__') ? mcpToolLabel(id, labels) : capabilityName(id, labels)) : []
   return { loaded: names(match[1]), alreadyLoaded: names(match[2]) }
 }
 
@@ -119,7 +131,7 @@ export function isWorkspacePath(path: string, cwd = ''): boolean {
   return target === base || target.startsWith(base + '/')
 }
 
-export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input'>, cwd = '') {
+export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input'>, cwd = '', labels?: ReadonlyMap<string, string>) {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
   const base = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
@@ -152,7 +164,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       break
     case 'toolLoad':
     case 'skillLoad':
-      summary = capabilityTargets(input).join(', ')
+      summary = capabilityTargets(input, labels).join(', ')
       break
     case 'webSearch':
       summary = inputText(input, 'query') || (Array.isArray(input.queries) ? input.queries.filter((item): item is string => typeof item === 'string' && item.length > 0).join('；') : '')
@@ -163,7 +175,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
   if (!summary && call.title && call.title !== name) {
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
-  if (action === 'other' && !summary) summary = name
+  if (action === 'other' && !summary) summary = mcpToolLabel(name, labels)
   return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: path ? displayPath(summary, cwd) : summary, code, isPath: path }
 }
 

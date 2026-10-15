@@ -57,6 +57,7 @@ function fixture() {
     './SubagentStep': { SubagentStep: 'SubagentStep' },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/entities/tool-call/presentation': presentation,
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     './execution-trace.css': {},
   }

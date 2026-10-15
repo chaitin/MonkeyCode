@@ -25,7 +25,7 @@
 - `resource-ownership.ts`：实现 resource-ownership 的模块边界；入口 RESOURCE_CATEGORIES、resourceCategory、resourcePresentation、groupResources。
 - `resources.ts`：实现 resources 的模块边界；入口 ResourceCategory、ResourceOrigin、ShareableResourceType、GroupSummary。
 - `runtime-endpoint.ts`：运行时本机 HTTP 面的连接约定，客户端（页面、main、能力进程、契约套件）共用一处定义；服务端是 Go 内核的 internal/httpserver。
-- `runtime-resources.ts`：实现 runtime-resources 的模块边界；入口 ToolFilter、isInfrastructureTool、migrateToolFilter、ConnectorProviderRef。
+- `runtime-resources.ts`：实现 runtime-resources 的模块边界；入口 ToolFilter、isInfrastructureTool、migrateToolFilter、ConnectorProviderRef、connectorServerKey（连接器在资源选择里的服务键）。
 - `sessions.ts`：实现 sessions 的模块边界；入口 NewSessionOptions、SessionPermissionMode、SessionStatus、ToolStatus。
 - `text.ts`：跨实现一致的字符串规则（docs/RUNTIME-ARCHITECTURE.md 11.1 的移植约定）。TS 与 Go 内核都按这里的定义做。
 - `thinking.ts`：实现 thinking 的模块边界；入口 ThinkingCapabilities、thinkingCapabilities、thinkingPreference。

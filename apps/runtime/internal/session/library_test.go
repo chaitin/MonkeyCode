@@ -167,7 +167,7 @@ func connectorLibrary(t *testing.T, source *connectorSource) (*Library, *[]strin
 
 func bothEnabled(bindings map[string]string) store.ResourcePreferences {
 	return store.ResourcePreferences{
-		Enabled:           map[string]bool{"mcp/" + store.ConnectorName(connectorKept): true, "mcp/" + store.ConnectorName(connectorDeleted): true},
+		Enabled:           map[string]bool{store.ConnectorEnabledKey(connectorKept): true, store.ConnectorEnabledKey(connectorDeleted): true},
 		ToolStates:        map[string]map[string]bool{},
 		ConnectorBindings: bindings,
 	}
@@ -282,7 +282,7 @@ func TestUnauthorizedBindingsNamesConnectorsNeedingAuthorization(t *testing.T) {
 	}
 	// 关掉的连接器不参与解析，也不该被点名
 	disabled := bothEnabled(map[string]string{connectorKept: credentialKept})
-	disabled.Enabled["mcp/"+store.ConnectorName(connectorKept)] = false
+	disabled.Enabled[store.ConnectorEnabledKey(connectorKept)] = false
 	if names := library.UnauthorizedBindings(disabled); len(names) != 0 {
 		t.Fatalf("disabled connectors must not be named, got %v", names)
 	}

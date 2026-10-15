@@ -2,6 +2,7 @@
  * [INPUT]: 依赖真实管理器、资源协调器与资源库，library_test.go 的账号目录替身，以及隔离的 Go 子进程引擎替身。
  * [OUTPUT]: 验证恢复会话与热更新被服务端以 404 拒绝解析时同步目录再试一次，失效绑定从会话里移除且会话正常激活；
  *           持续被拒绝时提示带上状态码；凭证需要重新认证（403）时提示点名对应连接器。
+ *           升级前按旧服务名记的连接器选择在激活时迁到服务键并写回，引擎接受的配置记下服务名到服务键的对照。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -160,7 +161,7 @@ func TestActivationResyncsCatalogsWhenServerRejectsStaleBinding(t *testing.T) {
 	source.publish(independentConnector(connectorKept, credentialKept), independentConnector(connectorExtra, credentialExtra))
 	source.reject(connectorKept)
 	sync.onSync = func() { source.publish(independentConnector(connectorExtra, credentialExtra)) }
-	if _, err := m.resources.change(ctx, s, store.PreferenceChange{Kind: "resource", ID: "mcp/" + store.ConnectorName(connectorExtra), Enabled: boolPtr(true)}); err != nil {
+	if _, err := m.resources.change(ctx, s, store.PreferenceChange{Kind: "resource", ID: store.ConnectorEnabledKey(connectorExtra), Enabled: boolPtr(true)}); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
@@ -228,6 +229,58 @@ func TestActivationNamesConnectorWhenCredentialNeedsAuthorization(t *testing.T) 
 	}
 	if bindings := storedBindings(t, m); bindings[connectorKept] != credentialKept {
 		t.Fatalf("a credential that still exists must stay bound for re-authorization, got %v", bindings)
+	}
+}
+
+func TestActivationMigratesLegacyConnectorChoices(t *testing.T) {
+	// 升级前的会话按旧服务名记连接器选择；打开后要按连接器 ID 认出来，迁到服务键并写回
+	connector := map[string]any{
+		"id": reportedConnector, "name": "万众", "authorization_mode": "none", "authorization_status": "not_required", "capabilities": []any{"invoke"},
+		"mcp_gateway": map[string]any{"authentication": "api_key", "transport": "streamable_http", "required_scope": "mcp:invoke", "url": "https://gateway.invalid/mcp"},
+		"tools":       []any{map[string]any{"name": "search"}},
+	}
+	source := &connectorSource{}
+	source.publish(connector)
+	m, _ := resourcesManager(t, source)
+	legacy := "ccy6t9i7xwzqradlmo4kl8txy"
+	preferences := store.ResourcePreferences{Enabled: map[string]bool{"mcp/" + legacy: true}, ToolStates: map[string]map[string]bool{legacy: {"search": true}}, ConnectorBindings: map[string]string{}}
+	one, two := int64(1), int64(2)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	info := &store.SessionInfo{ID: storedSessionID, Cwd: t.TempDir(), Model: "fixture", ResourcePreferences: &preferences, ResourcePreferencesRevision: &one, SkillSelectionVersion: &two, Mode: "default", Status: "idle", CreatedAt: now, UpdatedAt: now, Files: []store.FileChange{}}
+	if _, err := m.deps.Store.Create(info); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.must(storedSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.ensureActive(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if ids := lastRequestIDs(t, source); ids != reportedConnector {
+		t.Fatalf("the migrated choice must still select the connector, got %q", ids)
+	}
+	stored, err := m.deps.Store.Get(storedSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stored.ResourcePreferences.Enabled[store.ConnectorEnabledKey(reportedConnector)] || !stored.ResourcePreferences.ToolStates[store.ConnectorServerKey(reportedConnector)]["search"] {
+		t.Fatalf("choices must be written back under the server key: %+v", stored.ResourcePreferences)
+	}
+	if _, left := stored.ResourcePreferences.Enabled["mcp/"+legacy]; left {
+		t.Fatalf("legacy key must be gone: %v", stored.ResourcePreferences.Enabled)
+	}
+	if *stored.ResourcePreferencesRevision != 1 {
+		t.Fatal("a representation change must not look like a user change")
+	}
+	// 用量上报按引擎接受的配置认连接器：短服务名对到服务键
+	m.mu.Lock()
+	key := s.serverKeys["coqwcog"]
+	m.mu.Unlock()
+	if key != store.ConnectorServerKey(reportedConnector) {
+		t.Fatalf("accepted config must record server name to key, got %q", key)
 	}
 }
 

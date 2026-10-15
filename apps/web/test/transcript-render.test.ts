@@ -31,6 +31,7 @@ test('prototype style question is not rendered as a second question card', async
     './store': { useSessions },
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
   })
@@ -93,6 +94,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
     './store': { useSessions },
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: ({ streaming }: { streaming: boolean }) => React.createElement('p', { 'data-streaming': streaming }, 'Previous answer') },
     './ReplyFiles': { ReplyFiles: () => null },
     './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
@@ -211,6 +213,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
     '@/shared/errors': errors,
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': {
       AssistantMessage: ({ parts, toolCalls }: { parts: { text?: string }[]; toolCalls: Record<string, unknown> }) => {
         const key = parts[0]?.text ?? ''
@@ -332,6 +335,7 @@ test('a scroll target is honoured by the transcript after unlocking stick-to-bot
     '@/shared/errors': errors,
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
     './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
@@ -521,6 +525,7 @@ test('user messages render @path references as chips that open the workspace fil
     './store': { useSessions },
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
     './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
@@ -563,6 +568,7 @@ test('office/pdf attachment chips open the workspace preview, other files stay p
     './store': { useSessions },
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
     './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },

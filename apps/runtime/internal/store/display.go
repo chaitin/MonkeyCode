@@ -195,7 +195,13 @@ var errorPatterns = []struct {
 	{regexp.MustCompile(`^Session not found: `), "session_missing"},
 	{regexp.MustCompile(`latest user message exceeds the model input budget`), "context_overflow"},
 	{regexp.MustCompile(`context_length_exceeded|prompt_too_long|prompt is too long|input is too long`), "context_overflow"},
+	// 工具名不被模型接受：网关可能把上游的 4xx 包成 5xx，按原文认，不按状态码
+	{regexp.MustCompile(`Invalid 'tools\[\d+\](?:\.function)?\.name'|tools\.\d+\.(?:custom\.)?name\b`), "tool_name_rejected"},
 }
+
+// rejectedBody 是上游说「请求本身不合法」的原文。只在 5xx 里看它：OpenAI 的 401（密钥错误）与部分 429 也带这个类型，
+// 那些仍按状态码归为鉴权失败、限流
+var rejectedBody = regexp.MustCompile(`invalid_request_error`)
 
 var upstreamError = regexp.MustCompile(`^API error (\d{3})\b`)
 
@@ -222,6 +228,10 @@ func EngineErrorReason(value any) string {
 		case status == 429:
 			return "upstream_rate_limited"
 		case status >= 500:
+			// 网关把上游拒绝的请求包成 5xx 时，重试不会好，不能说「暂时不可用」
+			if rejectedBody.MatchString(s) {
+				return "upstream_rejected"
+			}
 			return "upstream_unavailable"
 		}
 	}

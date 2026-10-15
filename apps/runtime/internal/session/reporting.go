@@ -50,25 +50,19 @@ func (m *Manager) beginReport(s *LiveSession, input reporting.Input, command str
 		return err
 	}
 	resources := s.resourceSnapshot
-	connectors := s.connectors
+	servers := s.serverKeys
 	info := s.stored
 	if s.stored.Parent != nil {
 		if parent := m.sessions[s.stored.Parent.SessionID]; parent != nil {
 			resources = parent.resourceSnapshot
-			connectors = parent.connectors
+			servers = parent.serverKeys
 			// 复用父快照时沿用父专家的资源命名空间，不改变子会话登记元数据。
 			copied := *s.stored
 			copied.ExpertID = parent.stored.ExpertID
 			info = &copied
 		}
 	}
-	ids := map[string]string{}
-	for _, connector := range connectors {
-		if id, ok := connector["id"].(string); ok {
-			ids[store.ConnectorName(id)] = id
-		}
-	}
-	return reporter.Begin(reporting.Begin{Info: info, Resources: resources, Connectors: ids, Input: input, CommandName: command, Seq: seq, Offset: offset})
+	return reporter.Begin(reporting.Begin{Info: info, Resources: resources, Servers: servers, Input: input, CommandName: command, Seq: seq, Offset: offset})
 }
 func (m *Manager) finishReport(s *LiveSession, info *engine.TurnStopped) error {
 	if m.deps.Reporting == nil || !m.deps.Reporting.HasPending(s.stored.ID) {

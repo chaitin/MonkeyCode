@@ -45,8 +45,17 @@ export interface LocalExpertDefinition {
   connectors: ConnectorDependency[]
 }
 
+/**
+ * 服务端连接器在资源选择里的服务键：tool_states 的键与 mcp_tool 变化的 server，enabled 的键是 'mcp/' + 服务键。
+ * 本机 MCP 与宿主能力的服务键就是名字；引擎里的服务名（配置视图的 runtimeName）另行派生，不用来记选择。
+ */
+export function connectorServerKey(id: string): string {
+  return 'server/' + id
+}
+
 export interface ResourcePreferences {
   enabled: Record<string, boolean>
+  /** 第一层键是服务键，见 connectorServerKey */
   tool_states: Record<string, Record<string, boolean>>
   builtin_tools: ToolFilter
   connector_bindings: Record<string, string>
@@ -55,6 +64,7 @@ export interface ResourcePreferences {
 export type ResourcePreferenceChange =
   | { kind: 'skill_selection'; ids: string[] }
   | { kind: 'resource'; id: string; enabled: boolean }
+  /** server 是服务键，见 connectorServerKey */
   | { kind: 'mcp_tool'; server: string; name: string; enabled: boolean }
   | { kind: 'builtin_tool'; name: string; enabled: boolean }
   | { kind: 'connector_credential'; connectorId: string; credentialId: string }
@@ -142,6 +152,7 @@ export interface SessionResourceState {
   preferences: ResourcePreferences
   preferencesRevision: number
   expert?: ExpertSummary
-  connectors?: AgentConnector[]
+  /** 解析后的连接器；runtimeName 是它在引擎里的服务名，连接器目录还没同步下来时客户端靠它对回快照 */
+  connectors?: (AgentConnector & { runtimeName?: string })[]
   connectorIssues?: ResourceIssue[]
 }

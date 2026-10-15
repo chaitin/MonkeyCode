@@ -16,6 +16,7 @@ import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import type { Answer, Question } from '@/services/acp'
 import { describeTool } from '@/entities/tool-call/presentation'
+import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
@@ -389,6 +390,7 @@ const STEER_WAIT_KEYS = { approval: 'session.steer.waitApproval', question: 'ses
 function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpenWorkspaceFile?: OpenWorkspaceFile }) {
   const { t } = useTranslation()
   const { scrollToBottom } = useStickToBottomContext()
+  const serverLabels = useServerLabels()
   const steers = pendingSteers(view)
   const count = steers.length
   const seen = useRef(count)
@@ -398,7 +400,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
     seen.current = count
   }, [count, scrollToBottom])
   if (!count) return null
-  const reason = steerWaitReason(view)
+  const reason = steerWaitReason(view, serverLabels)
   const detail = reason.kind === 'tool' ? t('session.steer.waitTool', { tool: [t('tools.actions.' + reason.action), reason.summary].filter(Boolean).join(' ') })
     : reason.kind === 'agent' ? t('session.steer.waitAgent', { task: reason.summary || t('tools.actions.agent') })
     : t(STEER_WAIT_KEYS[reason.kind])
@@ -483,7 +485,8 @@ function PermissionCard({ ask, cwd, onAnswer }: { ask: PermissionAsk; cwd: strin
   const { t } = useTranslation()
   const tc = ask.toolCall
   const call: ViewToolCall = { id: tc.toolCallId, name: tc.name ?? '', title: tc.title ?? '', kind: tc.kind ?? 'other', status: 'pending', input: tc.rawInput }
-  const { action, summary, fullSummary } = describeTool(call, cwd)
+  const labels = useServerLabels()
+  const { action, summary, fullSummary } = describeTool(call, cwd, labels)
   const optionLabels: Record<string, string> = { allow_once: 'session.allow', allow_always: 'session.allowAlways', reject_once: 'session.reject' }
   return (
     <div className="mr-12 flex flex-col gap-3 rounded-lg border border-primary-text/40 bg-primary-text/5 p-3" data-interaction="approval">

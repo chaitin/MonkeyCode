@@ -5,7 +5,10 @@
 成员清单：
 
 - `attachments.go`：附件在消息里的表示（与 store/attachments.ts 一致）：消息末尾由本应用生成的附件行；`PromptText` 供上报提取不含附件行的输入正文。
+- `connectorkeys.go`：服务端连接器在资源选择里的服务键（server/<id>），以及把旧版按服务名记的连接器选择迁到服务键。
+- `connectorkeys_test.go`：验证旧选择按已知 ID 精确迁移、新旧并存时旧键优先、认不出的旧键不动，迁移后写回 prefs.json。
 - `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。
+- `display_test.go`：验证网关把请求被拒包成 5xx 时仍归为请求被拒，工具名被拒单独成码。
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取。
 - `files.go`：原子文件替换和 JSON 编码；WriteDurable 为统计提交提供可确认落盘。
 - `jsonl.go`：Line 是 JSONL 文件里的一条记录：字节区间 [Start, End) 含换行，Raw 不含换行。

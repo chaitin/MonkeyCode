@@ -58,6 +58,20 @@ type ModelConfig struct {
 	Thinking       *Thinking `json:"thinking,omitempty"`
 }
 
+// ToolNameLimit 是运行时要替引擎守住的工具名长度上限，0 表示不用守。引擎会把超过 128 字节的完整工具名缩成带哈希的别名，
+// Anthropic（文档 128）与 Responses（实测 128）因此不用再管；Chat Completions 文档是 64，引擎不按协议缩短，由运行时守；
+// 认不出的协议按最严的 64。
+func (c *ModelConfig) ToolNameLimit() int {
+	if c == nil {
+		return 64
+	}
+	switch c.Type {
+	case "openai-responses", "anthropic":
+		return 0
+	}
+	return 64
+}
+
 // ToolFilter 是内置或 MCP 工具的白名单与黑名单。
 type ToolFilter struct {
 	Whitelist []string `json:"whitelist,omitempty"`
@@ -78,6 +92,7 @@ func (f ToolFilter) MarshalJSON() ([]byte, error) {
 
 // MCPServer 是 resource_config 里的一台 MCP 服务。
 type MCPServer struct {
+	// Name 在本机 MCP 配置里是用户填写的名字；下发给引擎时是运行时派生的服务名，即模型看到的 mcp__<Name>__<工具> 前缀
 	Name       string            `json:"name"`
 	Transport  string            `json:"transport"`
 	Command    string            `json:"command,omitempty"`
@@ -89,6 +104,10 @@ type MCPServer struct {
 	ToolFilter *ToolFilter       `json:"tool_filter,omitempty"`
 	Enabled    *bool             `json:"enabled,omitempty"`
 	ToolStates map[string]bool   `json:"tool_states"`
+	// PreferenceKey 是资源选择里的服务键（本机与宿主能力是名字，服务端连接器是 server/<id>），不发给引擎
+	PreferenceKey string `json:"-"`
+	// DroppedTools 是因名字不被会话模型接受而没有下发的连接器工具，只在运行时内部用，不发给引擎
+	DroppedTools []string `json:"-"`
 }
 
 type MCPConnector struct {

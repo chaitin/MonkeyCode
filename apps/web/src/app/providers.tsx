@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖主题偏好、共享提示组件与编辑、更新、反馈功能。
+ * [INPUT]: 依赖主题偏好、共享提示组件，编辑、更新、反馈功能与工具卡片的连接名映射。
  * [OUTPUT]: 提供 Providers，装配页面共用的上下文与全局弹窗。
  * [POS]: app 的 UI 组合层；反馈和更新弹窗在路由外各挂载一份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -12,6 +12,7 @@ import { ThemeProvider } from '@/shared/theme/ThemeProvider'
 import { EditContextMenu } from '@/shared/edit-menu/EditContextMenu'
 import { UpdateDialog } from '@/features/updates/UpdateDialog'
 import { FeedbackDialog } from '@/features/feedback/FeedbackDialog'
+import { ServerLabelsProvider } from '@/features/settings/ServerLabelsProvider'
 import '@/shared/notifications.css'
 
 // 组合根：所有 Provider 只在这里叠。
@@ -20,7 +21,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider>
       <TooltipProvider>
-        {children}
+        <ServerLabelsProvider>{children}</ServerLabelsProvider>
         {/* Electron 没有默认右键菜单，输入框的剪切/复制/粘贴由它补上 */}
         <EditContextMenu />
         <UpdateDialog />

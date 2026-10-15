@@ -8,6 +8,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { continuedAgentId, describeTool } from '@/entities/tool-call/presentation'
+import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { ViewToolCall } from './store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
@@ -162,7 +163,8 @@ function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; runni
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
-  const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd)
+  const labels = useServerLabels()
+  const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd, labels)
   const hasDetail = call.input !== undefined || call.output !== undefined
   const status = call.status === 'failed' ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 

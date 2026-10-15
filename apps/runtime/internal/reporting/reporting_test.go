@@ -110,11 +110,11 @@ func TestCanonicalSnapshotAndResourceIdentity(t *testing.T) {
 	}
 	raw := &engine.ResourceSnapshot{Revision: 1, Items: []engine.ResourceItem{{ID: "mcp-server/c1", Kind: "mcp_server", Name: "c1", Enabled: true, Available: true, Version: "3", Reason: "secret /some/path"}, {ID: "skill/server/" + connectorID, Kind: "skill", Name: "review & check", Enabled: true}}}
 	// 同一快照不允许多个条目使用相同身份。
-	if _, _, err := NormalizeSnapshot(raw, map[string]string{"c1": connectorID}, ""); err == nil {
+	if _, _, err := NormalizeSnapshot(raw, map[string]string{"c1": store.ConnectorServerKey(connectorID)}, ""); err == nil {
 		t.Fatal("duplicate resource IDs accepted")
 	}
 	raw.Items = raw.Items[:1]
-	a, ids, err := NormalizeSnapshot(raw, map[string]string{"c1": connectorID}, "")
+	a, ids, err := NormalizeSnapshot(raw, map[string]string{"c1": store.ConnectorServerKey(connectorID)}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,14 +123,26 @@ func TestCanonicalSnapshotAndResourceIdentity(t *testing.T) {
 		t.Fatalf("identities disagree: %+v %+v", a, tool)
 	}
 	raw.Revision++
-	b, _, _ := NormalizeSnapshot(raw, map[string]string{"c1": connectorID}, "")
+	b, _, _ := NormalizeSnapshot(raw, map[string]string{"c1": store.ConnectorServerKey(connectorID)}, "")
 	if b.ID != a.ID {
 		t.Fatal("revision affected digest")
 	}
 	raw.Items[0].Available = false
-	c, _, _ := NormalizeSnapshot(raw, map[string]string{"c1": connectorID}, "")
+	c, _, _ := NormalizeSnapshot(raw, map[string]string{"c1": store.ConnectorServerKey(connectorID)}, "")
 	if c.ID == a.ID {
 		t.Fatal("availability missing from digest")
+	}
+	// 名字不合规、引擎里用派生名的本机服务，上报仍用用户填写的名字；表里没有的按服务名
+	local := &engine.ResourceSnapshot{Revision: 1, Items: []engine.ResourceItem{{ID: "mcp-server/l1a2b3c", Kind: "mcp_server", Name: "l1a2b3c", Enabled: true}, {ID: "mcp-server/fs", Kind: "mcp_server", Name: "fs", Enabled: true}}}
+	_, localIDs, err := NormalizeSnapshot(local, map[string]string{"l1a2b3c": "飞书"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := classify("mcp__l1a2b3c__search", localIDs); got.Category != "local_mcp" || got.ResourceID != "connector:local:飞书" {
+		t.Fatalf("derived local server must report the user's name: %+v", got)
+	}
+	if got := classify("mcp__fs__read", localIDs); got.ResourceID != "connector:local:fs" {
+		t.Fatalf("unmapped server falls back to its own name: %+v", got)
 	}
 }
 func TestFactsNeverUploadToolContentAndDeduplicateToolEvents(t *testing.T) {

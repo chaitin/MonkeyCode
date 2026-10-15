@@ -266,7 +266,7 @@
         "enabled": {
           "skill/server/<skill>": true,
           "rule/server/<rule-mine>": false,
-          "mcp/<connector-name>": true
+          "mcp/<legacy-connector-name>": true
         },
         "tool_states": {},
         "builtin_tools": {},
@@ -345,7 +345,7 @@
           "enabled": {
             "skill/server/<skill>": true,
             "rule/server/<rule-mine>": false,
-            "mcp/<connector-name>": true
+            "mcp/server/<connector>": true
           },
           "tool_states": {},
           "builtin_tools": {
@@ -907,7 +907,8 @@
                 "id": "",
                 "name": "无效"
               }
-            ]
+            ],
+            "runtimeName": "<connector-name>"
           }
         ],
         "connectorIssues": [],
@@ -923,7 +924,7 @@
           "enabled": {
             "skill/server/<skill>": true,
             "rule/server/<rule-mine>": false,
-            "mcp/<connector-name>": true,
+            "mcp/server/<connector>": true,
             "rule/local/my-rules": false
           },
           "tool_states": {},
@@ -977,7 +978,7 @@
             "enabled": {
               "skill/server/<skill>": true,
               "rule/server/<rule-mine>": true,
-              "mcp/<connector-name>": true,
+              "mcp/server/<connector>": true,
               "rule/local/my-rules": false
             },
             "tool_states": {},
@@ -1189,7 +1190,8 @@
                 "id": "",
                 "name": "无效"
               }
-            ]
+            ],
+            "runtimeName": "<connector-name>"
           }
         ],
         "connectorIssues": [],
@@ -1205,7 +1207,7 @@
           "enabled": {
             "skill/server/<skill>": true,
             "rule/server/<rule-mine>": true,
-            "mcp/<connector-name>": true,
+            "mcp/server/<connector>": true,
             "rule/local/my-rules": false
           },
           "tool_states": {},
@@ -1404,7 +1406,8 @@
                 "id": "",
                 "name": "无效"
               }
-            ]
+            ],
+            "runtimeName": "<connector-name>"
           }
         ],
         "connectorIssues": [],
@@ -1420,7 +1423,7 @@
           "enabled": {
             "skill/server/<skill>": true,
             "rule/server/<rule-mine>": true,
-            "mcp/<connector-name>": true,
+            "mcp/server/<connector>": true,
             "rule/local/my-rules": false
           },
           "tool_states": {},
@@ -1657,7 +1660,8 @@
                 "id": "",
                 "name": "无效"
               }
-            ]
+            ],
+            "runtimeName": "<connector-name>"
           }
         ],
         "connectorIssues": [],
@@ -1722,7 +1726,7 @@
           "enabled": {
             "skill/server/<skill>": true,
             "rule/server/<rule-mine>": false,
-            "mcp/<connector-name>": true,
+            "mcp/server/<connector>": true,
             "rule/local/my-rules": false
           },
           "tool_states": {},

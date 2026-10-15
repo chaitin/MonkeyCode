@@ -283,7 +283,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			changes = append(changes, change)
 		}
 	}
-	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges, preparationDeadline)
+	prepared, err := m.resources.prepareNew(ctx, expertID, changes, hasChanges, preparationDeadline, configuration.ModelConfig.ToolNameLimit())
 	if err != nil {
 		var invalid invalidParams
 		if errors.As(err, &invalid) {
@@ -403,6 +403,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.mu.Lock()
 	live := newLiveSession(stored, PhaseReady)
 	live.capabilitySupportsImages = boolPtr(supportsImages)
+	live.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 	live.modelConfigStale = m.stale(configuration, &selectedThinking)
 	m.sessions[stored.ID] = live
 	m.deps.Clients.Watch(stored.ID, client)

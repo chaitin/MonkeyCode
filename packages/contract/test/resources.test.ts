@@ -22,8 +22,10 @@ const CONNECTOR = '66666666-6666-4666-8666-666666666666'
 const OWNER = { id: 'owner', name: 'Owner' }
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
-/** 引擎里连接器服务的名字：由 id 决定，和 runtime 一样算 */
-const connectorName = (id: string) => 'c' + BigInt('0x' + id.replaceAll('-', '')).toString(36)
+/** 引擎里连接器服务的名字：由 id 派生，和 runtime 一样算（c + sha256 前 8 字节对 36^6 取模，补足 6 位） */
+const connectorName = (id: string) => 'c' + (createHash('sha256').update(id.toLowerCase()).digest().readBigUInt64BE(0) % 36n ** 6n).toString(36).padStart(6, '0')
+/** 旧版的服务名，也是旧版资源选择里连接器的键；只用来模拟升级前保存的默认选择 */
+const legacyConnectorName = (id: string) => 'c' + BigInt('0x' + id.replaceAll('-', '')).toString(36)
 
 const TEAM_RULE = '# 团队规则\n\n必须遵守。\n'
 const MY_RULE = '# 我的规则\n\n随便改。\n'
@@ -82,7 +84,7 @@ async function settled(wire: Wire, sessionId: string): Promise<void> {
 
 test('server and local resources reach the session state and the engine configuration', { timeout: 90_000 }, async (t) => {
   const { rt, cp, n } = await scenario(t, { resources: RESOURCES })
-  n.literal(GATEWAY_KEY, '<gateway-key>').literal(RULE_TEAM, '<rule-team>').literal(RULE_MINE, '<rule-mine>').literal(SKILL_BROKEN, '<skill-broken>').literal(SKILL, '<skill>').literal(EXPERT, '<expert>').literal(CONNECTOR, '<connector>').literal(connectorName(CONNECTOR), '<connector-name>')
+  n.literal(GATEWAY_KEY, '<gateway-key>').literal(RULE_TEAM, '<rule-team>').literal(RULE_MINE, '<rule-mine>').literal(SKILL_BROKEN, '<skill-broken>').literal(SKILL, '<skill>').literal(EXPERT, '<expert>').literal(CONNECTOR, '<connector>').literal(connectorName(CONNECTOR), '<connector-name>').literal(legacyConnectorName(CONNECTOR), '<legacy-connector-name>')
 
   // 本机资源：导入一个技能目录、写本机规则；这条连接只做准备，不入金样
   const source = join(rt.root, 'skill-source')
@@ -109,7 +111,8 @@ test('server and local resources reach the session state and the engine configur
   await page.call('_monkeyai/resources/skills/prepare', { id: SKILL_BROKEN })
   await page.call('_monkeyai/resources/skills/packages', { ids: ['skill/server/' + SKILL, 'skill/server/' + SKILL_BROKEN] })
   await page.call('_monkeyai/resources/skills/content', { id: SKILL })
-  await page.call('_monkeyai/resources/preferences/set', { enabled: { ['skill/server/' + SKILL]: true, ['rule/server/' + RULE_MINE]: false, ['mcp/' + connectorName(CONNECTOR)]: true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
+  // 升级前保存的默认选择按旧服务名记连接器；之后读出的都已迁到 mcp/server/<id>
+  await page.call('_monkeyai/resources/preferences/set', { enabled: { ['skill/server/' + SKILL]: true, ['rule/server/' + RULE_MINE]: false, ['mcp/' + legacyConnectorName(CONNECTOR)]: true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
 
   // 普通会话：默认选择加上本次的改动；必选规则关不掉，可选的能开
   const plain = await newSession(page, rt, { resourceChanges: [{ kind: 'builtin_tool', name: 'WebFetch', enabled: false }] })

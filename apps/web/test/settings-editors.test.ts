@@ -137,10 +137,10 @@ function capabilityFixture() {
   const writer = { id: 'writer', name: 'Report writer', description: 'Write reports', skills: [] }
   const catalog = { ...config(), expertSummaries: [expert, writer], resourceSkills: [skill, { ...skill, id: 'skill/review', name: 'Review checklist' }],
     mcp: [{ name: 'workspace', transport: 'stdio', command: 'fixture' }],
-    server: { ...config().server, connectors: [{ runtimeName: 'team', name: 'Team documents', authorization_status: 'authorized', tools: [{ name: 'write', description: 'Write a shared document' }] }] },
+    server: { ...config().server, connectors: [{ id: 'team', runtimeName: 'team', name: 'Team documents', authorization_status: 'authorized', tools: [{ name: 'write', description: 'Write a shared document' }] }] },
   }
   const state = { sessionId: 'session', instance: 1, updating: false, error: null, expert, preferencesRevision: 1,
-    preferences: { connector_bindings: {}, enabled: { 'skill/notes': true, 'skill/review': false, 'mcp/workspace': false, 'mcp/team': true }, tool_states: { team: { write: false } }, builtin_tools: {} },
+    preferences: { connector_bindings: {}, enabled: { 'skill/notes': true, 'skill/review': false, 'mcp/workspace': false, 'mcp/server/team': true }, tool_states: { 'server/team': { write: false } }, builtin_tools: {} },
     snapshot: { revision: 1, state_version: 1, items: [
       { id: 'skill/notes', name: 'Meeting notes', kind: 'skill', source: 'client', enabled: true, available: true, status: 'ready' },
       { id: 'expert-skill/review', name: 'Review checklist', kind: 'skill', source: 'active_expert', enabled: true, available: true, status: 'ready' },
@@ -351,7 +351,7 @@ test('capability tools group service operations and show permission restrictions
   const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: { session: state }, loadResources: async () => {},
     setSessionToolEnabled: async (sessionId: string, server: string, name: string, enabled: boolean) => {
       calls.push([sessionId, server, name, enabled])
-      settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, tool_states: { team: { write: enabled } } } } } })
+      settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, tool_states: { 'server/team': { write: enabled } } } } } })
     },
   }, { sessionId: 'session', onManage: () => {} })
   await openCapabilities(view, 'tools')
@@ -365,7 +365,7 @@ test('capability tools group service operations and show permission restrictions
   assert.equal(choices[0].getAttribute('aria-disabled'), null, choices[0].outerHTML)
   assert.equal(choices[0].isConnected, true)
   await click(choices[0] as HTMLElement)
-  assert.deepEqual(calls, [['session', 'team', 'write', true]], choices[0].outerHTML)
+  assert.deepEqual(calls, [['session', 'server/team', 'write', true]], choices[0].outerHTML)
   assert.equal(choices[0].getAttribute('aria-checked'), 'true')
   await click(button('capabilities.tools.back', dialog))
   await settlePickerView()
@@ -383,7 +383,7 @@ test('connector credentials use a dropdown in a separate detail view and tool ch
   const credential = (id: string, name: string, tool: string) => ({ id, name, authorization_status: 'authorized', mcp_gateway: { url: 'https://gateway.invalid' }, tools: [{ name: tool, description: tool + ' documents' }] })
   catalog.server.connectors = [{ id: 'docs', runtimeName: 'docs', name: 'Documents', ownership_type: 'system', authorization_mode: 'independent', credentials: [credential('work', 'Work account', 'work_search'), credential('personal', 'Personal account', 'personal_search')] }]
   catalog.resourcePreferences.connector_bindings = { docs: 'work' }
-  catalog.resourcePreferences.enabled = { 'mcp/docs': true }
+  catalog.resourcePreferences.enabled = { 'mcp/server/docs': true }
   const changes: any[] = []
   const Draft = () => {
     const [value, setValue] = React.useState<any[]>([])
@@ -395,7 +395,7 @@ test('connector credentials use a dropdown in a separate detail view and tool ch
   assert.equal(menu.querySelector('[role="combobox"]'), null)
   assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null, 'connector list does not mix in tool operations')
   assert.doesNotMatch(menu.textContent!, /Work account|Personal account|work_search|personal_search/)
-  await click(menu.querySelector<HTMLElement>('[data-connector-id="docs"]')!)
+  await click(menu.querySelector<HTMLElement>('[data-connector-id="server/docs"]')!)
   await settlePickerView()
   assert.equal(document.activeElement, button('capabilities.tools.back', menu))
   const select = menu.querySelector<HTMLElement>('[role="combobox"]')!
@@ -415,7 +415,7 @@ test('connector credentials use a dropdown in a separate detail view and tool ch
   assert.doesNotMatch(menu.textContent!, /work_search/)
   await click(button('capabilities.tools.back', menu))
   await settlePickerView()
-  assert.equal(document.activeElement, menu.querySelector('[data-connector-id="docs"]'))
+  assert.equal(document.activeElement, menu.querySelector('[data-connector-id="server/docs"]'))
   assert.equal(menu.querySelector('[role="combobox"]'), null)
   assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null)
 })
@@ -432,13 +432,13 @@ test('a connector with one credential skips selection, while an unauthorized con
   await openCapabilities(view, 'tools')
   const menu = activeSubmenu()!
   assert.doesNotMatch(menu.textContent!, /Original credential|capabilities.tools.beforeStart/)
-  await click(menu.querySelector<HTMLElement>('[data-connector-id="ready"]')!)
+  await click(menu.querySelector<HTMLElement>('[data-connector-id="server/ready"]')!)
   await settlePickerView()
   assert.equal(menu.querySelector('[role="combobox"]'), null, 'one valid credential is already chosen automatically')
   assert.match(menu.textContent!, /generate/)
   await click(button('capabilities.tools.back', menu))
   await settlePickerView()
-  await click(menu.querySelector<HTMLElement>('[data-connector-id="missing"]')!)
+  await click(menu.querySelector<HTMLElement>('[data-connector-id="server/missing"]')!)
   await settlePickerView()
   assert.equal(menu.querySelector('[role="combobox"]'), null)
   assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null)
@@ -506,7 +506,7 @@ test('composer experts and connectors place selections first without ownership g
     { id: 'shared', name: 'Middle expert', description: 'Shared expert', skills: [], scope: 'shared', user: { id: 'other', name: 'Owner' } },
   ]
   catalog.server.connectors = ['team', 'mine', 'shared'].map((id, i) => ({ id, runtimeName: id, name: ['Alpha connection', 'Zulu connection', 'Middle connection'][i], scope: id, authorization_mode: 'none', authorization_status: 'not_required', tools: [] }))
-  catalog.resourcePreferences.enabled = { 'mcp/mine': true }
+  catalog.resourcePreferences.enabled = { 'mcp/server/mine': true }
   const view = await mount(t, ConversationCapabilities, { config: catalog }, { expertId: 'mine', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {} })
   await openCapabilities(view, 'experts')
   let menu = activeSubmenu()!
@@ -1773,7 +1773,7 @@ test('tool defaults combine remote authorization and local preferences in one pe
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
   assert.ok(button('Local on', view))
   assert.ok(button('Ready connection', view))
-  await React.act(async () => settings.setState({ config: { ...data, resourcePreferences: { ...data.resourcePreferences, enabled: { 'mcp/multiple': true, 'mcp/ready': false } } } }))
+  await React.act(async () => settings.setState({ config: { ...data, resourcePreferences: { ...data.resourcePreferences, enabled: { 'mcp/server/multiple': true, 'mcp/server/ready': false } } } }))
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
   assert.ok(button('Choose credential', view), 'an explicit preference overrides the credential-based default')
   assert.ok(button('Local on', view))

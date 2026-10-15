@@ -6,7 +6,8 @@ import { Copy01Icon, File01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
 import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolOutput } from './output'
-import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
+import { useServerLabels } from './server-labels'
+import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, mcpToolLabel, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
 const PREVIEW_CHARS = 16_000
@@ -140,7 +141,8 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
 
 function CapabilityOutput({ output, loading }: { output: string; loading: boolean }) {
   const { t } = useTranslation()
-  const loaded = loading ? loadedCapabilities(output) : null
+  const labels = useServerLabels()
+  const loaded = loading ? loadedCapabilities(output, labels) : null
   const candidates = loading ? null : capabilityResults(output)
   return (
     <Section title={t(loading ? 'tools.result' : 'tools.results')} copy={output}>
@@ -153,7 +155,7 @@ function CapabilityOutput({ output, loading }: { output: string; loading: boolea
         <dl className="tool-fields">
           {candidates.map((item, index) => (
             <div key={item.id + '/' + index}>
-              <dt title={item.id}>{item.name.startsWith('mcp__') ? capabilityName(item.id) : item.name}{item.type && <span className="tool-match-meta"> · {t('tools.capabilityKinds.' + item.type)}</span>}</dt>
+              <dt title={item.id}>{item.name.startsWith('mcp__') ? capabilityName(item.id, labels) : item.name}{item.type && <span className="tool-match-meta"> · {t('tools.capabilityKinds.' + item.type)}</span>}</dt>
               <dd>{item.description}{item.status === 'deferred' || item.status === 'already_loaded' ? <span className="tool-match-meta"> {t(item.status === 'deferred' ? 'tools.availableToLoad' : 'tools.alreadyLoaded')}</span> : null}</dd>
             </div>
           ))}
@@ -190,7 +192,8 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const full = useFullOutput(call, sessionId)
   const output = full.output
   const input = inputRecord(call.input)
-  const { action } = describeTool(call, cwd)
+  const labels = useServerLabels()
+  const { action } = describeTool(call, cwd, labels)
   const command = inputText(input, 'command')
   const path = inputText(input, 'file_path', 'notebook_path', 'path')
   const changes = action === 'edit' ? editReplacements(input) : []
@@ -200,7 +203,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const search = action === 'glob' || action === 'grep'
   const loadingCapability = action === 'toolLoad' || action === 'skillLoad'
   if (loadingCapability) {
-    const targets = capabilityTargets(input)
+    const targets = capabilityTargets(input, labels)
     if (targets.length) fields.push({ key: 'capabilities', value: targets.join(', ') })
   }
   if (path || (search && cwd)) {
@@ -219,7 +222,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   return (
     <div className="execution-tool-details" data-status={status}>
       <div className="tool-details-heading">
-        <code>{call.name || t('session.executionTool')}</code>
+        <code title={call.name}>{call.name ? mcpToolLabel(call.name, labels) : t('session.executionTool')}</code>
         <span>{t(approval ? 'status.awaitingApproval' : 'session.executionStatus.' + status)}</span>
         {/* 这条调用专有的入口（子代理的会话、后台命令的停止），跟在状态后面，不另起一行 */}
         {actions}

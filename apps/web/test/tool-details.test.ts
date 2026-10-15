@@ -24,7 +24,7 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   return module.exports
 }
 const button = load(new URL('../../../packages/ui/src/components/button.tsx', import.meta.url))
-const dependencies = { './presentation': presentation, './output': { fetchToolOutput: async () => '' }, './BrowserToolDetails': { BrowserToolDetails: () => null }, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
+const dependencies = { './presentation': presentation, './server-labels': { useServerLabels: () => new Map() }, './output': { fetchToolOutput: async () => '' }, './BrowserToolDetails': { BrowserToolDetails: () => null }, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
 const { ToolDetails } = load(new URL('../src/entities/tool-call/ToolDetails.tsx', import.meta.url), dependencies)
 const call = (name: string, input: unknown, output?: string, status = 'completed') => ({ id: 'test', name, title: name, kind: 'other', status, input, output })
 
@@ -269,4 +269,22 @@ test('browser history renders what an operation recorded, and keeps opaque handl
 
   const untitled = render({ call: call('mcp__monkeyai_browser__browser_builtin_open', { url: 'https://mp.weixin.qq.com/s/example' }), operation: record({ tool: 'browser_builtin_open', input: { url: 'https://mp.weixin.qq.com/s/example' }, data: { title: '', url: 'https://mp.weixin.qq.com/s/example', text: '正文' } }) })
   assert.ok(untitled.includes('<strong>mp.weixin.qq.com</strong>') && !untitled.includes('<strong>https://'), 'an untitled page uses the host instead of repeating a long URL as its title')
+})
+
+test('MCP tool names show the connection name instead of the derived engine server name', () => {
+  const labels = new Map([['coqwcog', '万众 CRM']])
+  assert.equal(presentation.mcpToolLabel('mcp__coqwcog__search', labels), '万众 CRM · search')
+  assert.equal(presentation.mcpToolLabel('mcp__coqwcog__cs-1__wanzhong__list', labels), '万众 CRM · cs-1__wanzhong__list')
+  assert.equal(presentation.mcpToolLabel('mcp__unknown__search', labels), 'mcp__unknown__search')
+  assert.equal(presentation.mcpToolLabel('Read', labels), 'Read')
+  assert.equal(presentation.capabilityName('tool:mcp:coqwcog:search', labels), '万众 CRM / search')
+  assert.equal(presentation.capabilityName('tool:mcp:unknown:search', labels), 'unknown / search')
+  assert.equal(presentation.describeTool({ name: 'mcp__coqwcog__search', title: 'mcp__coqwcog__search', input: {} }, '', labels).summary, '万众 CRM · search')
+})
+
+test('loading tools shows connection names for capability ids and engine tool names', () => {
+  const labels = new Map([['coqwcog', '万众 CRM']])
+  assert.deepEqual(presentation.capabilityTargets({ ids: ['tool:mcp:coqwcog:search', 'tool:builtin:Read'] }, labels), ['万众 CRM / search', 'Read'])
+  assert.deepEqual(presentation.loadedCapabilities('Loaded for the next model call: mcp__coqwcog__search, tool:mcp:coqwcog:list.', labels), { loaded: ['万众 CRM · search', '万众 CRM / list'], alreadyLoaded: [] })
+  assert.equal(presentation.describeTool({ name: 'ToolLoad', title: 'ToolLoad', input: { ids: ['tool:mcp:coqwcog:search'] } }, '', labels).summary, '万众 CRM / search')
 })

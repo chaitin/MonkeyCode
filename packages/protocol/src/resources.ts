@@ -301,7 +301,8 @@ export interface AgentConnector extends ResourceOwnership, LocalizedText {
   tool_allowlist?: string[]
   tool_denylist?: string[]
 }
-export interface ResourceIssue { code: string; blocking: boolean; connector_id?: string }
+/** tools：tool_name_unsupported 列出名字超出当前模型上限、没有下发的工具 */
+export interface ResourceIssue { code: string; blocking: boolean; connector_id?: string; tools?: string[] }
 export interface ResolveResourcesInput {
   expert_id?: string
   rule_ids?: string[]

@@ -604,7 +604,7 @@ func (c *Capabilities) Decorate(config *engine.ResourceConfig, preferences store
 			for key, value := range states {
 				toolStates[key] = value
 			}
-			out.MCPConfig.Servers = append(out.MCPConfig.Servers, engine.MCPServer{Name: server.Name, Transport: "streamable-http", URL: server.URL, Headers: headers, Enabled: &enabled, ToolFilter: &engine.ToolFilter{Whitelist: whitelist}, ToolStates: toolStates})
+			out.MCPConfig.Servers = append(out.MCPConfig.Servers, engine.MCPServer{Name: server.Name, Transport: "streamable-http", URL: server.URL, Headers: headers, Enabled: &enabled, ToolFilter: &engine.ToolFilter{Whitelist: whitelist}, ToolStates: toolStates, PreferenceKey: server.Name})
 		}
 		for _, rule := range item.profile.Rules {
 			path, ok := interpolate(rule.Path, scope, item.payload)

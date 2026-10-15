@@ -45,12 +45,14 @@ test('changing a draft credential enables the connection and clears the precedin
   const catalog = fixture()
   const prefs = draftPreferences(catalog, [
     { kind: 'connector_credential', connectorId: 'connector', credentialId: 'a' },
-    { kind: 'mcp_tool', server: 'workspace', name: 'a_read', enabled: false },
+    { kind: 'mcp_tool', server: 'server/connector', name: 'a_read', enabled: false },
     { kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' },
   ])
-  assert.equal(prefs.enabled['mcp/workspace'], true)
+  // 偏好按连接器 ID 记；runtimeName 只是引擎里的服务名
+  assert.equal(prefs.enabled['mcp/server/connector'], true)
+  assert.equal(prefs.enabled['mcp/workspace'], undefined)
   assert.equal(prefs.connector_bindings.connector, 'b')
-  assert.equal(prefs.tool_states.workspace, undefined)
+  assert.equal(prefs.tool_states['server/connector'], undefined)
   assert.deepEqual(toolChoices(catalog, prefs).connections[0].tools.map((t: any) => t.name), ['b_read'])
   const changes = replaceDraftChange([{ kind: 'connector_credential', connectorId: 'connector', credentialId: 'a' }], { kind: 'connector_credential', connectorId: 'connector', credentialId: 'b' })
   assert.equal(changes.length, 1)
@@ -116,4 +118,52 @@ test('rules show native load failures while required policy and optional choices
   const off = draftPreferences(catalog, [{ kind: 'resource', id: 'rule/optional', enabled: false }])
   assert.equal(module.exports.ruleChoices(catalog, off)[1].selected, false, 'the optional team rule can be turned off')
   assert.equal(module.exports.ruleChoices(catalog, off)[0].selected, true, 'the required rule cannot')
+})
+
+test('connections are keyed by connector ID while the snapshot uses derived engine server names', () => {
+  const catalog = fixture()
+  const connector = catalog.server.connectors[0]
+  connector.authorization_mode = 'none'
+  connector.authorization_status = 'not_required'
+  connector.runtimeName = 'coqwcog'
+  connector.tools = [{ name: 'search' }, { name: 'very_long_tool' }]
+  catalog.mcp = [{ name: '飞书', runtimeName: 'l1a2b3c', transport: 'stdio', command: 'fixture' }]
+  const prefs = { ...catalog.resourcePreferences, enabled: { 'mcp/server/connector': true, 'mcp/飞书': true }, tool_states: { 'server/connector': { search: false } } }
+  const snapshot = { items: [
+    { id: 'mcp-server/coqwcog', kind: 'mcp_server', name: 'coqwcog', enabled: true, available: true, status: 'ready' },
+    { id: 'mcp-tool/coqwcog/search', kind: 'tool', parent_id: 'mcp-server/coqwcog', name: 'search', enabled: false, available: false, status: 'disabled', reason: 'tool_disabled' },
+    { id: 'mcp-server/l1a2b3c', kind: 'mcp_server', name: 'l1a2b3c', enabled: true, available: true, status: 'ready' },
+  ] }
+  const connectorIssues = [{ code: 'tool_name_unsupported', blocking: false, connector_id: 'connector', tools: ['very_long_tool'] }]
+  const { connections } = toolChoices(catalog, prefs, { snapshot, connectorIssues })
+  assert.deepEqual(connections.map((c: any) => c.id).sort(), ['server/connector', '飞书'], 'engine names never become separate connections')
+  const documents = connections.find((c: any) => c.id === 'server/connector')
+  assert.equal(documents.name, 'Documents')
+  assert.equal(documents.selected, true)
+  assert.deepEqual(documents.change, { kind: 'resource', id: 'mcp/server/connector', enabled: true })
+  const search = documents.tools.find((tool: any) => tool.name === 'search')
+  assert.equal(search.selected, false, 'tool switches are read by server key')
+  assert.deepEqual(search.change, { kind: 'mcp_tool', server: 'server/connector', name: 'search', enabled: true })
+  assert.equal(documents.tools.find((tool: any) => tool.name === 'very_long_tool').issue, 'toolNameUnsupported')
+  const local = connections.find((c: any) => c.id === '飞书')
+  assert.equal(local.selected, true)
+  assert.equal(local.description, 'localConnection')
+})
+
+test('a resolved connector missing from the catalog still writes its switches under the connector ID', () => {
+  const catalog = fixture()
+  // 连接器目录还没同步下来：只有会话解析结果知道这个连接器和它在引擎里的名字
+  catalog.server.connectors = []
+  const prefs = { ...catalog.resourcePreferences, enabled: { 'mcp/server/connector': true } }
+  const snapshot = { items: [
+    { id: 'mcp-server/coqwcog', kind: 'mcp_server', name: 'coqwcog', enabled: true, available: true, status: 'ready' },
+    { id: 'mcp-tool/coqwcog/search', kind: 'tool', parent_id: 'mcp-server/coqwcog', name: 'search', enabled: true, available: true, status: 'ready' },
+  ] }
+  const connectors = [{ id: 'connector', name: 'Documents', runtimeName: 'coqwcog', tools: [{ name: 'search' }] }]
+  const { connections } = toolChoices(catalog, prefs, { snapshot, connectors })
+  assert.deepEqual(connections.map((c: any) => c.id), ['server/connector'])
+  assert.equal(connections[0].name, 'Documents')
+  assert.equal(connections[0].selected, true)
+  assert.deepEqual(connections[0].change, { kind: 'resource', id: 'mcp/server/connector', enabled: true })
+  assert.deepEqual(connections[0].tools.map((tool: any) => tool.change.server), ['server/connector'])
 })

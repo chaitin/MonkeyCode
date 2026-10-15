@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖设置目录、资源偏好、会话快照和连接器凭证解析规则。
  * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数。
- * [POS]: composer 的纯数据层；凭证选择决定工具目录，显式绑定失效时保留未解决状态。
+ * [POS]: composer 的纯数据层；凭证选择决定工具目录，显式绑定失效时保留未解决状态；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials, connectionDefaultEnabled, selectedCredential } from '@/features/settings/connector-context'
 import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
-import { isInfrastructureTool } from '@monkeyai/protocol'
+import { connectorServerKey, isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
 import { inheritLocalization, resourceBaseName, resourceSearchText } from '@/features/settings/localized'
 import { validSkillCommand } from '@/features/sessions/skill-commands'
@@ -62,16 +62,16 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
     prefs.enabled['mcp/' + server.name] ??= server.enabled !== false
     prefs.tool_states[server.name] = { ...server.tool_states, ...prefs.tool_states[server.name] }
   }
-  for (const server of config.server.connectors) prefs.enabled['mcp/' + server.runtimeName] ??= connectionDefaultEnabled(server)
-  for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + server.runtimeName] = true }
+  for (const server of config.server.connectors) prefs.enabled['mcp/' + connectorServerKey(server.id)] ??= connectionDefaultEnabled(server)
+  for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + connectorServerKey(server.id)] = true }
   for (const change of changes) {
     if (change.kind === 'skill_selection') { for (const id of Object.keys(prefs.enabled)) if (id.startsWith('skill/')) delete prefs.enabled[id]; for (const id of change.ids) prefs.enabled[id] = true }
     if (change.kind === 'connector_credential') {
       const server = config.server.connectors.find(c => c.id === change.connectorId)
       if (server) {
-        if (prefs.connector_bindings[server.id] !== change.credentialId) delete prefs.tool_states[server.runtimeName]
+        if (prefs.connector_bindings[server.id] !== change.credentialId) delete prefs.tool_states[connectorServerKey(server.id)]
         prefs.connector_bindings[server.id] = change.credentialId
-        prefs.enabled['mcp/' + server.runtimeName] = true
+        prefs.enabled['mcp/' + connectorServerKey(server.id)] = true
       }
     }
     if (change.kind === 'resource') prefs.enabled[change.id] = change.enabled
@@ -135,38 +135,51 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
     return { id: item.id, name: item.name, description: '', selected, locked: item.reason === 'session_policy', issue: problem(item),
       change: { kind: 'builtin_tool', name: item.name, enabled: true } as NonNullable<CapabilityChoice['change']> }
   }).sort((a, b) => a.name.localeCompare(b.name))
-  const names = new Set([...config.mcp.map(s => s.name), ...config.server.connectors.map(s => s.runtimeName)])
+  // 连接以服务键为身份：本机 MCP 与宿主能力是名字，服务端连接器是 server/<id>；
+  // 引擎快照里出现的是引擎服务名（runtimeName），先换回服务键再归并
+  const keyOfRuntime = new Map<string, string>([
+    ...config.mcp.map(s => [s.runtimeName ?? s.name, s.name] as const),
+    ...config.server.connectors.map(c => [c.runtimeName, connectorServerKey(c.id)] as const),
+    // 会话解析出的连接器也带引擎服务名：目录还没同步下来时，开关仍要写到连接器 ID 的服务键上
+    ...(state?.connectors ?? []).flatMap(c => c.runtimeName ? [[c.runtimeName, connectorServerKey(c.id)] as const] : []),
+  ])
+  const keyOf = (runtimeName: string) => keyOfRuntime.get(runtimeName) ?? runtimeName
+  const keys = new Set([...config.mcp.map(s => s.name), ...config.server.connectors.map(c => connectorServerKey(c.id))])
   // 能力提供的服务：auto 的能力装进每个会话，总是列出；其余只在会话快照里出现时列出
   const capabilityOf = new Map(Object.entries(config.capabilities ?? {}).flatMap(([id, capability]) => capability.servers.map(server => [server, id] as const)))
-  for (const capability of Object.values(config.capabilities ?? {})) if (capability.auto) for (const server of capability.servers) names.add(server)
+  for (const capability of Object.values(config.capabilities ?? {})) if (capability.auto) for (const server of capability.servers) keys.add(server)
   for (const item of items) {
-    if (item.kind === 'mcp_server') names.add(item.name)
-    if (item.parent_id?.startsWith('mcp-server/')) names.add(decodeName(item.parent_id.slice('mcp-server/'.length)))
+    if (item.kind === 'mcp_server') keys.add(keyOf(item.name))
+    if (item.parent_id?.startsWith('mcp-server/')) keys.add(keyOf(decodeName(item.parent_id.slice('mcp-server/'.length))))
   }
-  const connections = [...names].map(name => {
-    const catalog = config.server.connectors.find(c => c.runtimeName === name)
-    const local = config.mcp.find(c => c.name === name)
-    const item = items.find(i => i.kind === 'mcp_server' && i.name === name)
-    const selected = prefs.enabled['mcp/' + name] ?? item?.enabled ?? false
+  const connections = [...keys].map(key => {
+    const catalog = config.server.connectors.find(c => connectorServerKey(c.id) === key)
+    const resolvedOnly = catalog ? undefined : state?.connectors?.find(c => connectorServerKey(c.id) === key)
+    const local = config.mcp.find(c => c.name === key)
+    const runtimeName = catalog?.runtimeName ?? resolvedOnly?.runtimeName ?? local?.runtimeName ?? key
+    const item = items.find(i => i.kind === 'mcp_server' && i.name === runtimeName)
+    const selected = prefs.enabled['mcp/' + key] ?? item?.enabled ?? false
     const credential = catalog?.authorization_mode === 'independent' ? selectedCredential(catalog, prefs.connector_bindings) : undefined
     const resolved = state?.connectors?.find(c => c.id === catalog?.id)
     const sameCredential = !catalog || catalog.authorization_mode !== 'independent' || resolved?.credential_id === credential?.id && Boolean(credential)
     const effectiveTools = resolved && sameCredential ? resolved.tools ?? [] : catalog?.authorization_mode === 'independent' ? credential?.tools ?? [] : catalog?.tools ?? []
-    const children = (sameCredential ? items : []).filter(i => i.kind === 'tool' && i.parent_id?.startsWith('mcp-server/') && decodeName(i.parent_id.slice('mcp-server/'.length)) === name)
+    const children = (sameCredential ? items : []).filter(i => i.kind === 'tool' && i.parent_id?.startsWith('mcp-server/') && decodeName(i.parent_id.slice('mcp-server/'.length)) === runtimeName)
+    // 名字超出当前模型上限的工具没有下发给引擎
+    const unsupported = new Set(state?.connectorIssues?.filter(issue => issue.code === 'tool_name_unsupported' && catalog && issue.connector_id === catalog.id).flatMap(issue => issue.tools ?? []))
     const toolNames = new Set([...effectiveTools.filter(t => t.enabled !== false).map(t => t.name), ...children.map(t => t.name)])
     const tools = [...toolNames].map(tool => {
       const item = children.find(t => t.name === tool)
-      return { id: name + '/' + tool, name: tool, description: effectiveTools.find(t => t.name === tool)?.description ?? '',
-        selected: prefs.tool_states[name]?.[tool] ?? item?.enabled ?? true, locked: item?.reason === 'session_policy' || item?.reason === 'filtered', issue: selected ? problem(item) : undefined,
-        change: { kind: 'mcp_tool', server: name, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
+      return { id: key + '/' + tool, name: tool, description: effectiveTools.find(t => t.name === tool)?.description ?? '',
+        selected: prefs.tool_states[key]?.[tool] ?? item?.enabled ?? true, locked: item?.reason === 'session_policy' || item?.reason === 'filtered', issue: unsupported.has(tool) ? 'toolNameUnsupported' : selected ? problem(item) : undefined,
+        change: { kind: 'mcp_tool', server: key, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
     })
-    const hostBrowser = capabilityOf.get(name) === 'browser' && !local
-    return { ...sourceOf(hostBrowser ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: name, name: catalog?.name ?? name, description: hostBrowser ? 'hostBrowser' : local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected,
+    const hostBrowser = capabilityOf.get(key) === 'browser' && !local
+    return { ...sourceOf(hostBrowser ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: key, name: catalog?.name ?? resolvedOnly?.name ?? key, description: hostBrowser ? 'hostBrowser' : local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected,
       ...(catalog?.icon_path ? { icon: { id: catalog.id, path: catalog.icon_path } } : {}),
       locked: Boolean(expert?.connectors?.some(c => c.connector_id === catalog?.id && c.required)),
       ...(catalog?.authorization_mode === 'independent' ? { credential: { connectorId: catalog.id, selectedId: prefs.connector_bindings[catalog.id] ?? credential?.id ?? '', name: credential?.name, choices: availableCredentials(catalog).map(c => ({ id: c.id, name: c.name })) } } : {}),
       issue: catalog?.authorization_mode === 'independent' ? !credential ? availableCredentials(catalog).length ? 'credentialRequired' : 'authorizationRequired' : problem(item) : catalog && !['authorized', 'not_required'].includes(catalog.authorization_status ?? '') ? 'authorizationRequired' : problem(item),
-      change: { kind: 'resource', id: 'mcp/' + name, enabled: true } as NonNullable<CapabilityChoice['change']>, tools }
+      change: { kind: 'resource', id: 'mcp/' + key, enabled: true } as NonNullable<CapabilityChoice['change']>, tools }
   })
   return { builtin, connections }
 }

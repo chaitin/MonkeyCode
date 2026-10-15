@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎资源快照与会话元信息。
- * [OUTPUT]: 提供含标题及来源的会话快照、带输入正文与标题快照的轮次类型，以及资源身份归一。
+ * [OUTPUT]: 提供含标题及来源的会话快照、带输入正文与标题快照的轮次类型，以及资源身份归一（MCP 服务按服务键认连接器与本机服务）。
  * [POS]: 上报协议边界；字段白名单与服务端摘要算法一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -188,6 +188,7 @@ func value(s *string) string {
 func stamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 func safeCode(s string) string {
 	switch store.EngineErrorReason(s) {
+	// upstream_rejected、tool_name_rejected 只用于界面提示：服务端的轮次校验放开之前不上报，免得整轮被拒、该会话的上报暂停
 	case "upstream_unauthorized", "upstream_rate_limited", "upstream_unavailable":
 		return store.EngineErrorReason(s)
 	}
@@ -201,8 +202,8 @@ func machineReason(s string) *string {
 }
 
 // NormalizeSnapshot 统一资源开启状态和使用记录的身份。
-// 本机能力归为 local_mcp，服务端连接器使用目录 UUID。
-func NormalizeSnapshot(raw *engine.ResourceSnapshot, connectors map[string]string, expertID string) (Snapshot, map[string]Resource, error) {
+// servers 是引擎服务名 → 服务键：服务端连接器（server/<id>）使用目录 UUID，其余归为 local_mcp 并用服务键（用户填写的名字）。
+func NormalizeSnapshot(raw *engine.ResourceSnapshot, servers map[string]string, expertID string) (Snapshot, map[string]Resource, error) {
 	snap := Snapshot{Items: []Resource{}}
 	identities := map[string]Resource{}
 	if raw != nil {
@@ -219,10 +220,14 @@ func NormalizeSnapshot(raw *engine.ResourceSnapshot, connectors map[string]strin
 				continue // 按服务统计开启状态，不把每个工具重复算作连接器。
 			case strings.HasPrefix(item.ID, "mcp-server/"):
 				name, _ := url.PathUnescape(strings.TrimPrefix(item.ID, "mcp-server/"))
+				key := servers[name]
+				if key == "" {
+					key = name
+				}
 				r.Kind = "local_mcp"
-				r.ID = "connector:local:" + name
+				r.ID = "connector:local:" + key
 				r.Source = ptr("local")
-				if id := connectors[name]; validID(id) {
+				if id, ok := store.ConnectorIDOfKey(key); ok && validID(id) {
 					r.ID = strings.ToLower(id)
 					r.Kind = "connector"
 					r.Source = ptr("server")

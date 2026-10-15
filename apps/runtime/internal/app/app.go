@@ -134,6 +134,8 @@ func New(opts Options) (*App, error) {
 		source = a.resources
 	}
 	a.library = session.NewLibrary(opts.ProfileDir, a.local, source, log)
+	// 新会话默认选择里旧版按服务名记的连接器选择，和会话一样按资源库认得的连接器 ID 迁到服务键
+	a.local.SetConnectorIDs(a.library.ConnectorIDs)
 	mode := opts.PermissionMode
 	if mode == "" {
 		mode = "auto"

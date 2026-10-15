@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 提供资源准备、激活、热更新和客户端资源快照；服务端专家补目录当前的多语言、头像与标签。
+ * [OUTPUT]: 提供资源准备、激活、热更新和客户端资源快照；服务端专家补目录当前的多语言、头像与标签；超出模型上限的连接器工具列为 tool_name_unsupported。
  * [POS]: session 的资源协调器；创建时继承 creation.go 的总截止时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,8 @@ type pendingStamp struct {
 	preferences  int64
 	catalog      int64
 	capabilities int64
+	// toolNameLimit 随模型协议变：换了模型，失败后保留的请求不能原样重试
+	toolNameLimit int
 }
 
 // Prepared 是新建会话前准备好的资源。
@@ -75,6 +77,8 @@ type resourcesDeps struct {
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
+	// toolNameLimit 是会话当前模型协议接受的工具名最大长度（锁内调用）
+	toolNameLimit func(s *LiveSession) int
 	// resources 是账号资源目录（没登录时为 nil）；syncCatalogs 立即同步一次服务端目录；modelsCatalog 给出模型清单与目录是否就绪
 	resources     *resourcesync.ResourceSync
 	syncCatalogs  func(ctx context.Context)
@@ -445,7 +449,38 @@ func (r *Resources) preferences(s *LiveSession) store.ResourcePreferences {
 	} else if s.stored.SkillSelectionVersion == nil {
 		r.deps.writeState(s, store.StatePatch{"skillSelectionVersion": 2})
 	}
-	return *s.stored.ResourcePreferences
+	// 旧版按服务名记的连接器选择迁到服务键；表示变了、选择没变，不加修订号
+	ids := r.library().ConnectorIDs()
+	if s.resourceExpert != nil {
+		for _, dependency := range s.resourceExpert.Definition.Connectors {
+			ids = append(ids, dependency.ConnectorID)
+		}
+	}
+	migrated, changed := store.MigratePreferences(*s.stored.ResourcePreferences, ids)
+	if changed {
+		// 写失败也按迁移后的选择用，下次读出再写
+		r.deps.writeState(s, store.StatePatch{"resourcePreferences": migrated})
+	}
+	return migrated
+}
+
+// nameProblem：专家必需的连接器因名字不被会话模型接受而一个工具都下发不了时，给出拦住发送的原因。
+func (r *Resources) nameProblem(config *engine.ResourceConfig, expert *CompiledExpert) string {
+	if expert == nil {
+		return ""
+	}
+	var issues []map[string]any
+	for _, server := range config.MCPConfig.Servers {
+		if server.Connector == nil || len(server.DroppedTools) == 0 || server.ToolFilter == nil || len(server.ToolFilter.Whitelist) > 0 {
+			continue
+		}
+		for _, dependency := range expert.Definition.Connectors {
+			if dependency.Required && dependency.ConnectorID == server.Connector.ID {
+				issues = append(issues, map[string]any{"connector_id": server.Connector.ID, "code": "tool_name_unsupported", "blocking": true})
+			}
+		}
+	}
+	return r.connectorProblem(issues)
 }
 
 func preferencesRevision(s *LiveSession) int64 {
@@ -493,8 +528,21 @@ func (r *Resources) state(s *LiveSession) map[string]any {
 		out["error"] = nil
 	}
 	if s.hasConnectors {
-		out["connectors"] = resourcesync.StripRawTools(s.connectors)
-		issues := s.connectorIssues
+		// runtimeName 让客户端把快照里的引擎服务名对回连接器，目录还没同步下来时也认得出
+		engineNames := map[string]string{}
+		for name, key := range s.serverKeys {
+			engineNames[key] = name
+		}
+		connectors := resourcesync.StripRawTools(s.connectors)
+		for _, connector := range connectors {
+			if id, _ := connector["id"].(string); id != "" {
+				if name, ok := engineNames[store.ConnectorServerKey(id)]; ok {
+					connector["runtimeName"] = name
+				}
+			}
+		}
+		out["connectors"] = connectors
+		issues := append(append([]map[string]any{}, s.connectorIssues...), s.toolNameIssues...)
 		if r.deps.local.McpError() != "" {
 			issues = append(append([]map[string]any{}, issues...), map[string]any{"code": "local_mcp_unreadable", "blocking": false})
 		}
@@ -601,7 +649,7 @@ func (r *Resources) connectorProblem(issues []map[string]any) string {
 				}
 			}
 		}
-		messages := map[string]string{"credential_selection_required": "请选择本会话使用的凭证", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用", "resolution_failed": "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置"}
+		messages := map[string]string{"credential_selection_required": "请选择本会话使用的凭证", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用", "resolution_failed": "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置", "tool_name_unsupported": "工具名不被当前模型接受，请换用其他模型或联系管理员调整工具名"}
 		message, ok := messages[code]
 		if !ok {
 			message = "所选资源暂不可用"
@@ -624,6 +672,25 @@ func (r *Resources) resolutionKey(preferences store.ResourcePreferences, expert 
 	return hex.EncodeToString(sum[:])
 }
 
+// sent 记下引擎已接受的配置：指纹判断要不要重发，服务名到服务键的对照给用量上报与客户端认出连接器和本机服务，
+// 没下发的工具给界面提示（锁内）。
+func (r *Resources) sent(s *LiveSession, config *engine.ResourceConfig) {
+	s.resourceSignature = fingerprint(config)
+	s.serverKeys = map[string]string{}
+	s.toolNameIssues = nil
+	for _, server := range config.MCPConfig.Servers {
+		key := server.PreferenceKey
+		if key == "" {
+			key = server.Name
+		}
+		s.serverKeys[server.Name] = key
+		// 名字不被模型接受而没下发的工具，按引擎实际收到的配置提示，不按当前状态重算
+		if server.Connector != nil && len(server.DroppedTools) > 0 {
+			s.toolNameIssues = append(s.toolNameIssues, map[string]any{"connector_id": server.Connector.ID, "code": "tool_name_unsupported", "tools": server.DroppedTools, "blocking": false})
+		}
+	}
+}
+
 func fingerprint(config *engine.ResourceConfig) string {
 	copied := *config
 	copied.Revision = 0
@@ -638,7 +705,8 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 	if r.deps.capabilities != nil {
 		summary = r.deps.capabilities.Summary()
 	}
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary})
+	// 工具名上限随模型协议变，换模型后要按新上限重算连接器白名单
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.toolNameLimit})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -647,6 +715,9 @@ func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
 	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
 	if r.deps.capabilities != nil {
 		stamp.capabilities = r.deps.capabilities.Revision()
+	}
+	if r.deps.toolNameLimit != nil {
+		stamp.toolNameLimit = r.deps.toolNameLimit(s)
 	}
 	return stamp
 }
@@ -681,7 +752,7 @@ func (r *Resources) ids(config *engine.ResourceConfig) []string {
 }
 
 func (r *Resources) accepted(s *LiveSession, config *engine.ResourceConfig) {
-	s.resourceSignature = fingerprint(config)
+	r.sent(s, config)
 	r.clearPending(s, false)
 	s.resourceError = ""
 	r.deps.writeState(s, store.StatePatch{"resourceRevision": config.Revision, "resourceIds": r.ids(config)})
@@ -709,7 +780,8 @@ func (r *Resources) rememberConnections(s *LiveSession, result *Resolved) {
 
 // prepareNew 在管理器锁外调用：确定专家、初始选择并解析连接，登记一份准备期引用（成功后由调用方释放）。
 // 解析被服务端 404 拒绝说明目录过期：立即同步一次、按新目录重新准备再试一次；仍失败给可读提示。失败时这里自己释放引用。
-func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, deadline time.Time) (*Prepared, error) {
+// limit 是新会话模型的工具名上限。
+func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, deadline time.Time, limit int) (*Prepared, error) {
 	if r.deps.capabilities != nil {
 		r.deps.capabilities.Ready(ctx)
 	}
@@ -717,7 +789,7 @@ func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []s
 	if err != nil {
 		return nil, err
 	}
-	resolved, err := r.resolvePrepared(ctx, prepared)
+	resolved, err := r.resolvePrepared(ctx, prepared, limit)
 	if err == nil {
 		return resolved, nil
 	}
@@ -732,7 +804,7 @@ func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []s
 	if err != nil {
 		return nil, err
 	}
-	resolved, err = r.resolvePrepared(ctx, prepared)
+	resolved, err = r.resolvePrepared(ctx, prepared, limit)
 	if err == nil {
 		return resolved, nil
 	}
@@ -883,7 +955,7 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 		r.RefreshCatalogs()
 	}
 	preparationID := "create-" + uuid.NewString()
-	r.library().Retain(preparationID, r.library().Configuration(1, r.deps.apiKey(), expert, &preferences, nil), expert)
+	r.library().Retain(preparationID, r.library().Configuration(1, r.deps.apiKey(), expert, &preferences, nil, 0), expert)
 	return &Prepared{Expert: expert, Preferences: preferences, PreparationID: preparationID}, nil
 }
 
@@ -1082,7 +1154,7 @@ func (r *Resources) prepareSelected(ctx context.Context, preferences store.Resou
 	return changed, nil
 }
 
-func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared) (*Prepared, error) {
+func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared, limit int) (*Prepared, error) {
 	catalog := r.library().CurrentRevision()
 	resolved, err := r.library().ResolveConnectors(ctx, prepared.Preferences, prepared.Expert)
 	if err != nil {
@@ -1098,7 +1170,10 @@ func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared) (*P
 		r.deps.capabilities.Ready(ctx)
 	}
 	// 能力在会话拿到 ID 和工作目录之后再装（NewSession），这里只是账号资源
-	config := r.library().Configuration(1, r.deps.apiKey(), prepared.Expert, &bound, resolved.Connectors)
+	config := r.library().Configuration(1, r.deps.apiKey(), prepared.Expert, &bound, resolved.Connectors, limit)
+	if problem := r.nameProblem(config, prepared.Expert); problem != "" {
+		return nil, errors.New(problem)
+	}
 	r.library().Retain(prepared.PreparationID, config, prepared.Expert)
 	return &Prepared{Expert: prepared.Expert, Preferences: bound, PreparationID: prepared.PreparationID, Resolved: resolved, Config: config, Resolution: resolution}, nil
 }
@@ -1121,7 +1196,7 @@ func (r *Resources) adopt(s *LiveSession, prepared *Prepared, config *engine.Res
 	s.connectors = prepared.Resolved.Connectors
 	s.connectorIssues = prepared.Resolved.Issues
 	s.hasConnectors = true
-	s.resourceSignature = fingerprint(config)
+	r.sent(s, config)
 	r.instanceSeq++
 	s.resourceInstance = r.instanceSeq
 	r.library().Retain(s.stored.ID, config, prepared.Expert)
@@ -1177,18 +1252,19 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	r.deps.lock()
 	// 会话 id 在锁内取一次，整个函数都用它：下面几次放锁去调引擎、能力，会话记录可能正被别的请求（取消、改状态）改写
 	id := s.stored.ID
-	preferences := r.preferences(s)
+	// 先认专家再读选择：读选择时要用专家依赖的连接器 ID 迁移旧版的选择
 	expert, err := r.library().Expert(s.stored.ExpertID)
 	if err != nil {
 		r.deps.unlock()
 		return nil, err
 	}
 	s.resourceExpert = expert
+	preferences := r.preferences(s)
 	baseRevision := int64(0)
 	if s.stored.ResourceRevision != nil {
 		baseRevision = *s.stored.ResourceRevision
 	}
-	r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert)
+	r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert)
 	catalog := r.library().CurrentRevision()
 	r.deps.unlock()
 	resolved, err := r.library().ResolveConnectors(ctx, preferences, expert)
@@ -1202,14 +1278,14 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 			r.library().Release(id)
 			return nil, errors.New("Session closed during activation")
 		}
-		preferences = r.preferences(s)
 		if expert, err = r.library().Expert(s.stored.ExpertID); err != nil {
 			r.deps.unlock()
 			r.library().Release(id)
 			return nil, err
 		}
 		s.resourceExpert = expert
-		r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil), expert)
+		preferences = r.preferences(s)
+		r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert)
 		catalog = r.library().CurrentRevision()
 		r.deps.unlock()
 		resolved, err = r.library().ResolveConnectors(ctx, preferences, expert)
@@ -1243,7 +1319,14 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	if s.stored.ResourceRevision != nil {
 		baseRevision = *s.stored.ResourceRevision
 	}
-	resourceConfig := r.decorate(r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, resolved.Connectors), preferences, ScopeOf(s))
+	resourceConfig := r.decorate(r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, resolved.Connectors, configuration.ModelConfig.ToolNameLimit()), preferences, ScopeOf(s))
+	if problem := r.nameProblem(resourceConfig, expert); problem != "" {
+		s.connectorError = problem
+		r.notify(s)
+		r.deps.unlock()
+		r.library().Release(id)
+		return nil, errors.New(problem)
+	}
 	r.instanceSeq++
 	instance := r.instanceSeq
 	s.resourceInstance = instance
@@ -1282,9 +1365,10 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	}
 	setPhase(s, PhaseReady, r.deps.log)
 	s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
+	s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 	s.resourceExpert = expert
 	s.resourceError = ""
-	s.resourceSignature = fingerprint(resourceConfig)
+	r.sent(s, resourceConfig)
 	patch := store.StatePatch{"resourceRevision": resourceConfig.Revision, "resourceIds": r.ids(resourceConfig)}
 	if created.ExpertID != "" {
 		patch["expertId"] = created.ExpertID
@@ -1455,7 +1539,11 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 			}
 			r.rememberConnections(s, resolved)
 			prefs := r.preferences(s)
-			config = r.decorate(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors), prefs, ScopeOf(s))
+			config = r.decorate(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors, r.deps.toolNameLimit(s)), prefs, ScopeOf(s))
+			// 专家必需的连接器一个工具都下发不了：照常下发（服务已停用），拦住发送并说明原因
+			if problem := r.nameProblem(config, s.resourceExpert); problem != "" && s.connectorError == "" {
+				s.connectorError = problem
+			}
 			resolvedConnectors = resolved.Connectors
 		}
 		_ = resolvedConnectors
@@ -1584,6 +1672,8 @@ func (r *Resources) onEngineExit(s *LiveSession) {
 	s.resourceInstance = r.instanceSeq
 	s.resourceSnapshot = nil
 	s.resourceSignature = ""
+	s.serverKeys = nil
+	s.toolNameIssues = nil
 	s.resourceAttempt = 0
 	r.clearPending(s, false)
 	r.library().Release(s.stored.ID)

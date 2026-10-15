@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
 // [OUTPUT]: 提供 LocalConfig、资源路径及偏好和 MCP 配置校验函数。
-// [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据。
+// [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据；读出资源选择时迁移旧版连接器键。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -8,13 +8,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
@@ -55,13 +55,6 @@ func ResourceID(value string) (string, error) {
 	return strings.ToLower(value), nil
 }
 
-// ConnectorName 是连接器在引擎里的服务名：c + id 去掉横线后按 36 进制。
-func ConnectorName(id string) string {
-	n := new(big.Int)
-	n.SetString(strings.ReplaceAll(id, "-", ""), 16)
-	return "c" + n.Text(36)
-}
-
 // DisplayPreferences 是纯展示偏好。
 type DisplayPreferences struct {
 	ToolSummaries bool `json:"tool_summaries"`
@@ -77,6 +70,18 @@ type LocalConfig struct {
 	mcpFile    string
 	key        []byte
 	ephemeral  bool
+	// connectorIDs 给出账号连接器目录里的 ID，用来迁移旧版按服务名记的连接器选择；没登录时为空
+	connectorIDs atomic.Pointer[func() []string]
+}
+
+// SetConnectorIDs 登记连接器目录的来源（组合根在资源同步就位后调用）。
+func (l *LocalConfig) SetConnectorIDs(source func() []string) { l.connectorIDs.Store(&source) }
+
+func (l *LocalConfig) catalogConnectorIDs() []string {
+	if source := l.connectorIDs.Load(); source != nil {
+		return (*source)()
+	}
+	return nil
 }
 
 // NewLocalConfig 建本机配置；ephemeral 表示密钥只在内存里，不允许写加密文件。
@@ -201,8 +206,23 @@ func (l *LocalConfig) SetMyRules(content string) error {
 	return writeText(path, []byte(content))
 }
 
-// ResourcePreferences 是新会话的资源默认选择。
+// ResourcePreferences 是新会话的资源默认选择。旧版按服务名记的连接器选择在读出时迁到新键，并写回一次。
 func (l *LocalConfig) ResourcePreferences() ResourcePreferences {
+	out := l.storedResourcePreferences()
+	if _, changed := MigratePreferences(out, l.catalogConnectorIDs()); !changed {
+		return out
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// 锁内重读再迁移：读出到加锁之间可能有别的写入
+	current, changed := MigratePreferences(l.storedResourcePreferences(), l.catalogConnectorIDs())
+	if changed {
+		_ = l.patch(map[string]any{"resources": current})
+	}
+	return current
+}
+
+func (l *LocalConfig) storedResourcePreferences() ResourcePreferences {
 	prefs, _ := l.preferences()
 	out := ResourcePreferences{Enabled: map[string]bool{}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}
 	if raw, ok := prefs["resources"]; ok {
@@ -731,12 +751,11 @@ func ChangeResourcePreferences(previous ResourcePreferences, change PreferenceCh
 		if err != nil {
 			return ResourcePreferences{}, err
 		}
-		name := ConnectorName(id)
 		if next.ConnectorBindings[id] != credential {
-			delete(next.ToolStates, name)
+			delete(next.ToolStates, ConnectorServerKey(id))
 		}
 		next.ConnectorBindings[id] = credential
-		next.Enabled["mcp/"+name] = true
+		next.Enabled[ConnectorEnabledKey(id)] = true
 	case "resource":
 		id, err := key(change.ID)
 		if err != nil {

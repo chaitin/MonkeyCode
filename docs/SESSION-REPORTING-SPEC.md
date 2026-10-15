@@ -66,7 +66,7 @@
 | 资源快照 | `protocol/src/runtime-resources.ts`、`sync/resource-library.test.ts:123`、`server/session-resources.ts:165`、`engines/ohmyagent/engine.ts:110` | 有配置 `revision` 与状态 `state_version`，同一 revision 下状态可从 preparing 变 ready；快照只在 `LiveSession` 内存里，引擎启动与退出时清空 |
 | 轮次结束事件 | `transport/protocol.go` 的 `TurnStoppedParams` | stop_reason、usage、subagent_usage、context；`engine.ts:213` 转发时丢了 `subagent_usage` |
 | 错误归一 | `engines/ohmyagent/errors.ts:37` | 认不出的错误原样返回原文 |
-| 技能与连接器目录 | `sync/resource-library.ts`、`session-manager.ts:1228` | 带 id 的目录，服务端技能在快照里是 `skill/server/<uuid>`，本机技能是 `skill/local/<名字>`；`/命令` 发送前已解析到技能 id；MCP 服务器名由连接器 UUID 经 `connectorName()` 确定性生成 |
+| 技能与连接器目录 | `sync/resource-library.ts`、`session-manager.ts:1228` | 带 id 的目录，服务端技能在快照里是 `skill/server/<uuid>`，本机技能是 `skill/local/<名字>`；`/命令` 发送前已解析到技能 id；MCP 服务器名由运行时派生（`session/servernames.go`），引擎接受配置时记下服务名到服务键的对照，连接器的服务键是 `server/<uuid>` |
 | `Skill` 工具 | `tools/skill_tool.go:36` | 接受任意字符串，找不到时原样回显 |
 | 请求头通道 | `engines/types.ts`、`sync/resource-library.ts:371` | 引擎把 `RuntimeModelConfig.headers` 挂到全部模型请求；MCP 配置已按会话下发 headers；都还没放会话头 |
 | 其它调用入口 | `media/backend.ts:12`、`media-service.ts:21`、`session-manager.ts:177` | 生图只带 `X-Api-Key`，操作里有 `sessionId`；画布分层 Agent 用临时引擎会话 |
@@ -276,7 +276,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 
 `snapshot_id` 是快照内容的规范化摘要：`items` 按 id 排序，每项只取 id、kind、name、source、version、digest、enabled、available、status、reason，序列化取 SHA-256，前缀 `sha256:`。它不依赖 `revision`、`state_version` 与引擎实例，同一配置从 preparing 变 ready 得到新 id，引擎重启后相同内容得到相同 id。报告里引用而服务端没确认过的快照，随批带全文。
 
-快照项、工具聚合、技能事件在上传前都归一到同一个 `resource_key`，服务端按它连接开启与使用：服务端资源为 `<kind>:<uuid>`，例如 `skill:3f0c…`、`connector:9b7d…`、`expert:…`、`rule:…`；本机资源为 `<kind>:local:<名字>`，例如 `skill:local:review`、`connector:local:local-jira`。快照里的 `skill/server/<uuid>`、`skill/local/<名字>`、MCP 服务器名 `c<base36>` 与 `mcp-tool/<server>/<tool>` 都在客户端映射成这个键，映射规则在 `packages/protocol` 里一处实现，快照项保留原始 `id` 供排错。
+快照项、工具聚合、技能事件在上传前都归一到同一个 `resource_key`，服务端按它连接开启与使用：服务端资源为 `<kind>:<uuid>`，例如 `skill:3f0c…`、`connector:9b7d…`、`expert:…`、`rule:…`；本机资源为 `<kind>:local:<名字>`，例如 `skill:local:review`、`connector:local:local-jira`。快照里的 `skill/server/<uuid>`、`skill/local/<名字>`、MCP 服务器名与 `mcp-tool/<server>/<tool>` 都在客户端映射成这个键（服务名先经已接受配置的对照换成服务键；本机服务名是派生的也仍用用户填写的名字），映射规则在 `packages/protocol` 里一处实现，快照项保留原始 `id` 供排错。
 
 #### 3.2.4 请求与字段
 
@@ -319,13 +319,13 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 | `level` | 开启时锁定的级别，`stats` 或 `full`，第二期用它判断该轮有没有转录 |
 | `input_seq` | 开启本轮的输入在 `events.jsonl` 里的序号，等于本轮投影记录的 `from_seq`，第二期用来对齐记录 |
 | `stop_reason` | `complete`、`interrupted`、`error`、`max_turns`、`output_limit`、`unknown`；`unknown` 只用于收尾后报告丢失又无法判定结局的情况，统计单列为「结局未知」，不进完成率分母 |
-| `error_code` | 只允许白名单机器码：`engines/ohmyagent/errors.ts` 的 `PATTERNS` 原因码与 `upstream_unauthorized`、`upstream_rate_limited`、`upstream_unavailable`；`engineErrorReason()` 认不出时返回原文，这类一律 null |
+| `error_code` | 只允许白名单机器码：`engines/ohmyagent/errors.ts` 的 `PATTERNS` 原因码与 `upstream_unauthorized`、`upstream_rate_limited`、`upstream_unavailable`；`engineErrorReason()` 认不出时返回原文，这类一律 null。`upstream_rejected`（网关把上游拒绝的请求包成 5xx）与 `tool_name_rejected`（工具名不被模型接受）目前只用于界面提示，服务端放开轮次校验后再加入白名单 |
 | `model_id`、`thinking`、`resources_snapshot_id`、`client_version`、`engine_version` | 取自 `pending_turn` |
 | `usage` 等 | 引擎 `turn/stopped` 原值；子会话与非原生收尾为 null。Token 以网关为准，这里用于按轮拆分与子代理占比 |
 | `input.command_skill_id` | `requestedSkill()` 解析到的技能资源 id，没有解析到就是 null；命令词只作为 `input.text` 的一部分出现 |
 | `input.text`、`input.text_truncated` | 开启本轮的输入正文：用户输入，或子代理与一次性 Agent 收到的父 Agent 生成的提示词，通知与定时轮次取触发消息；不含附件行、上传路径和原始文件名，NUL 在识别附件行之前去掉；超过 2000 个码点时截断并置 `text_truncated=true`，未截断时省略该标记；本轮没有输入事件时省略 |
 | `title`、`title_source` | 封存本轮时会话采用的标题及来源，来源为 `prompt`、`agent`、`user`；尚无标题时省略，上传的标题去掉 NUL。当前引擎在 `turn/stopped` 之前返回 `session_summary`，所以通常是本轮的模型摘要；晚到的摘要与改名只更新会话 PUT，不改写已封存的轮次 |
-| `tools[]` | 本轮工具调用按「类别加资源键加工具名」聚合，每组一条：`calls`、`failed`、`duration_ms` 之和。`category` 取 `builtin`、`skill`、`workflow`、`agent`、`connector`、`local_mcp`：`Skill` 与 `SkillSearch` 归 `skill`，`Workflow` 归 `workflow`，`Agent` 归 `agent`，`mcp__c<base36>__x` 且前缀对得上连接器归 `connector`，其它 `mcp__` 归 `local_mcp`，其余 `builtin`。`resource_*` 只来自本轮快照，生成时固定。`target` 是连接器或本机 MCP 的工具名；`Skill` 一组不带 `target`，技能身份在 `skill_events` 里 |
+| `tools[]` | 本轮工具调用按「类别加资源键加工具名」聚合，每组一条：`calls`、`failed`、`duration_ms` 之和。`category` 取 `builtin`、`skill`、`workflow`、`agent`、`connector`、`local_mcp`：`Skill` 与 `SkillSearch` 归 `skill`，`Workflow` 归 `workflow`，`Agent` 归 `agent`，`mcp__<服务名>__x` 且服务名在已接受配置里对应连接器（服务键 `server/<uuid>`）归 `connector`，其它 `mcp__` 归 `local_mcp`，其余 `builtin`。`resource_*` 只来自本轮快照，生成时固定。`target` 是连接器或本机 MCP 的工具名；`Skill` 一组不带 `target`，技能身份在 `skill_events` 里 |
 | `skill_events[]` | 每次技能正文进入上下文一条。`user` 来自 `requestedSkill()`；`model` 来自 `Skill` 调用，先取结果首行 `# Skill: 名字`，再取输入 `skill`，在本轮快照的技能里精确匹配，匹配一个记键与名，多个记 `ok=false, reason=ambiguous`，匹配不到或结果以 `Skill not found` 开头记 `ok=false, reason=unresolved`，不记名字；`workflow` 来自 `Workflow complete_step` 结果里的 `# Skill:` 标题，同样必须精确匹配。`SkillSearch` 不产生事件。引擎里没有 `SkillLoad`，技能的 `paths` 不会按路径自动激活。不从模型输入或工具正文制造名字 |
 
 服务端处理：`turns` 按 `turn_index` 严格递增且大于 `acked_turn`，不大于的视为重复忽略；`after_turn` 不一致返回 409 与实际值；入库在一个事务里写快照、写轮次、同轮的工具聚合与技能事件先删后插，再按 3.4 节重算会话列。服务端已确认的轮次不会被替换；本地状态与服务端不一致时以服务端已确认的为准，客户端从 `acked_turn` 之后继续。

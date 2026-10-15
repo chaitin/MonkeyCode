@@ -18,7 +18,7 @@ export function pendingSteers(view: Pick<SessionView, 'queue' | 'messages'>): Qu
   return steers.filter(message => !landed.has(message.id))
 }
 
-export function steerWaitReason(view: Pick<SessionView, 'ask' | 'question' | 'compacting' | 'messages' | 'toolCalls' | 'cwd'>): SteerWait {
+export function steerWaitReason(view: Pick<SessionView, 'ask' | 'question' | 'compacting' | 'messages' | 'toolCalls' | 'cwd'>, labels?: ReadonlyMap<string, string>): SteerWait {
   if (view.ask) return { kind: 'approval' }
   if (view.question) return { kind: 'question' }
   if (view.compacting) return { kind: 'compact' }
@@ -28,7 +28,7 @@ export function steerWaitReason(view: Pick<SessionView, 'ask' | 'question' | 'co
     if (part.type !== 'tool_call') continue
     const call = view.toolCalls[part.toolCallId]
     if (!call || call.status !== 'pending' && call.status !== 'in_progress') continue
-    const { action, summary } = describeTool(call, view.cwd)
+    const { action, summary } = describeTool(call, view.cwd, labels)
     if (call.name === 'Agent' || continuedAgentId(call)) return { kind: 'agent', summary }
     return { kind: 'tool', action, summary }
   }

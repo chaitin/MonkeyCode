@@ -219,9 +219,10 @@ func (s *Service) Update(info *store.SessionInfo) error {
 }
 
 type Begin struct {
-	Info        *store.SessionInfo
-	Resources   *engine.ResourceSnapshot
-	Connectors  map[string]string
+	Info      *store.SessionInfo
+	Resources *engine.ResourceSnapshot
+	// Servers 是引擎服务名 → 资源选择里的服务键（服务端连接器是 server/<id>，本机与宿主能力是名字）
+	Servers     map[string]string
 	Input       Input
 	CommandName string
 	Seq         int64
@@ -241,7 +242,7 @@ func (s *Service) Begin(in Begin) error {
 	if prev.Pending != nil {
 		return errors.New("reporting_turn_pending")
 	}
-	snapshot, resources, err := NormalizeSnapshot(in.Resources, in.Connectors, in.Info.ExpertID)
+	snapshot, resources, err := NormalizeSnapshot(in.Resources, in.Servers, in.Info.ExpertID)
 	if err != nil {
 		return err
 	}

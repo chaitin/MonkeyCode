@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好和能力专家清单。
- * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置；服务端规则与技能带多语言展示文本。
+ * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端规则与技能带多语言展示文本。
  * [POS]: session 的资源编目与身份来源；会话和统计适配读取其快照。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1265,6 +1265,15 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	result := l.local.ResourcePreferences().Clone()
+	// 先按目录加上专家依赖的 ID 迁移旧版的连接器选择，再补默认值：否则目录还没同步时，
+	// 专家可选依赖的默认 true 会写在新键上，盖掉用户在旧版里明确关掉的选择
+	ids := l.ConnectorIDs()
+	if expert != nil {
+		for _, dependency := range expert.Definition.Connectors {
+			ids = append(ids, dependency.ConnectorID)
+		}
+	}
+	result, _ = store.MigratePreferences(result, ids)
 	for i := range l.Rules {
 		rule := &l.Rules[i]
 		if rule.Required {
@@ -1291,7 +1300,7 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 	if l.source != nil {
 		for _, connector := range l.source.Connectors() {
 			id, _ := connector["id"].(string)
-			key := "mcp/" + store.ConnectorName(id)
+			key := store.ConnectorEnabledKey(id)
 			if _, set := result.Enabled[key]; !set {
 				result.Enabled[key] = resourcesync.ConnectorDefaultEnabled(connector)
 			}
@@ -1299,7 +1308,7 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 	}
 	if expert != nil {
 		for _, dependency := range expert.Definition.Connectors {
-			key := "mcp/" + store.ConnectorName(dependency.ConnectorID)
+			key := store.ConnectorEnabledKey(dependency.ConnectorID)
 			if dependency.Required {
 				result.Enabled[key] = true
 			} else if _, set := result.Enabled[key]; !set {
@@ -1428,7 +1437,7 @@ func (l *Library) ValidateChange(change store.PreferenceChange, expert *Compiled
 	}
 	if change.Kind == "resource" && change.Enabled != nil && !*change.Enabled && expert != nil {
 		for _, c := range expert.Definition.Connectors {
-			if c.Required && "mcp/"+store.ConnectorName(c.ConnectorID) == change.ID {
+			if c.Required && store.ConnectorEnabledKey(c.ConnectorID) == change.ID {
 				return errors.New("专家必需的工具不能关闭")
 			}
 		}
@@ -1483,17 +1492,17 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 	}
 	for _, connector := range catalog {
 		id, _ := connector["id"].(string)
-		if preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+		if preferences.Enabled[store.ConnectorEnabledKey(id)] {
 			add(id)
 		}
 	}
 	for _, id := range sortedKeys(preferences.ConnectorBindings) {
-		if !stale[id] && preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+		if !stale[id] && preferences.Enabled[store.ConnectorEnabledKey(id)] {
 			add(id)
 		}
 	}
 	for _, c := range dependencies {
-		if c.Required || preferences.Enabled["mcp/"+store.ConnectorName(c.ConnectorID)] {
+		if c.Required || preferences.Enabled[store.ConnectorEnabledKey(c.ConnectorID)] {
 			add(c.ConnectorID)
 		}
 	}
@@ -1656,7 +1665,7 @@ func (l *Library) UnauthorizedBindings(preferences store.ResourcePreferences) []
 	for _, connector := range l.source.Connectors() {
 		id, _ := connector["id"].(string)
 		credential := preferences.ConnectorBindings[id]
-		if credential == "" || !preferences.Enabled["mcp/"+store.ConnectorName(id)] {
+		if credential == "" || !preferences.Enabled[store.ConnectorEnabledKey(id)] {
 			continue
 		}
 		for _, item := range listAny(connector["credentials"]) {
@@ -1727,6 +1736,21 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
+// enabledToolNames 是解析结果里没被停用的工具名。
+func enabledToolNames(connector map[string]any) []string {
+	names := []string{}
+	for _, item := range listAny(connector["tools"]) {
+		tool, _ := item.(map[string]any)
+		if enabled, ok := tool["enabled"].(bool); ok && !enabled {
+			continue
+		}
+		if name, ok := tool["name"].(string); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func anyToolEnabled(connector map[string]any) bool {
 	for _, item := range listAny(connector["tools"]) {
 		tool, _ := item.(map[string]any)
@@ -1737,8 +1761,61 @@ func anyToolEnabled(connector map[string]any) bool {
 	return false
 }
 
-// Configuration 算出会话的 resource_config。
-func (l *Library) Configuration(revision int64, gatewayKey string, expert *CompiledExpert, preferences *store.ResourcePreferences, resolved []map[string]any) *engine.ResourceConfig {
+// ConnectorIDs 是账号连接器目录里的 ID；没登录时为空。只读目录，不需要库的锁。
+func (l *Library) ConnectorIDs() []string {
+	var ids []string
+	if l.source != nil {
+		for _, connector := range l.source.Connectors() {
+			if id, _ := connector["id"].(string); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// ServerNames 是本机 MCP 与目录里连接器的引擎服务名。只读本机配置与目录，不需要库的锁。
+func (l *Library) ServerNames() ServerNames {
+	var local []string
+	for _, server := range l.local.McpConfig() {
+		local = append(local, server.Name)
+	}
+	return l.ServerNamesFor(local)
+}
+
+// ServerNamesFor 按调用方已经读出的本机 MCP 名字分配服务名；同一次组装里名字和服务列表要出自同一份本机配置。
+func (l *Library) ServerNamesFor(local []string) ServerNames {
+	return assignServerNames(local, l.ConnectorIDs())
+}
+
+// SplitToolNames 分出能下发的工具：含协议不接受的字符的一律放进 dropped（引擎不清理字符）；limit 大于 0 时，
+// 完整名 mcp__<服务名>__<工具> 超出它的也放进 dropped。limit 为 0 表示长度交给引擎（超过 128 字节会缩成别名）。
+func SplitToolNames(server string, tools []string, limit int) (kept, dropped []string) {
+	kept = []string{}
+	for _, tool := range tools {
+		if !modelSafe.MatchString(tool) || limit > 0 && len("mcp__"+server+"__"+tool) > limit {
+			dropped = append(dropped, tool)
+			continue
+		}
+		kept = append(kept, tool)
+	}
+	return kept, dropped
+}
+
+// exactToolNames 留下引擎接受的工具名写法（非空、两端没有空白）；其余的不进过滤器，免得整份配置被拒。
+func exactToolNames(names []string) []string {
+	var out []string
+	for _, name := range names {
+		if name != "" && strings.TrimSpace(name) == name {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// Configuration 算出会话的 resource_config。limit 是运行时要替引擎守的工具名长度上限（见 engine.ModelConfig.ToolNameLimit，
+// 0 表示长度交给引擎），名字不被模型接受的连接器工具不下发，记在 DroppedTools 上。
+func (l *Library) Configuration(revision int64, gatewayKey string, expert *CompiledExpert, preferences *store.ResourcePreferences, resolved []map[string]any, limit int) *engine.ResourceConfig {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var prefs store.ResourcePreferences
@@ -1748,10 +1825,20 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 	} else {
 		prefs = l.local.ResourcePreferences()
 	}
+	locals := l.local.McpConfig()
+	localNames := make([]string, 0, len(locals))
+	for _, server := range locals {
+		localNames = append(localNames, server.Name)
+	}
+	names := l.ServerNamesFor(localNames)
 	servers := []engine.MCPServer{}
-	for _, server := range l.local.McpConfig() {
+	for _, server := range locals {
+		server.PreferenceKey = server.Name
+		server.Name = names.Local[server.Name]
 		servers = append(servers, server)
 	}
+	// overLimit 是工具全部超出上限的连接器：白名单为空在引擎里表示不限，不能让它照常启用
+	overLimit := map[string]bool{}
 	var connectors []map[string]any
 	if l.source != nil {
 		connectors = l.source.Connectors()
@@ -1761,15 +1848,16 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 			continue
 		}
 		id, _ := connector["id"].(string)
-		names := []string{}
-		for _, item := range listAny(connector["tools"]) {
-			tool, _ := item.(map[string]any)
-			if enabled, ok := tool["enabled"].(bool); ok && !enabled {
-				continue
-			}
-			if name, ok := tool["name"].(string); ok {
-				names = append(names, name)
-			}
+		serverName := names.Connector(id)
+		available := enabledToolNames(connector)
+		tools, dropped := SplitToolNames(serverName, available, limit)
+		filter := &engine.ToolFilter{Whitelist: tools}
+		if blocked := exactToolNames(dropped); len(blocked) > 0 {
+			// 超限的工具同时进黑名单：专家的白名单、能力的收窄规则改写白名单后也放不出它们
+			filter.Blacklist = blocked
+		}
+		if len(tools) == 0 && len(available) > 0 {
+			overLimit[id] = true
 		}
 		var credential map[string]any
 		for _, known := range connectors {
@@ -1791,21 +1879,28 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 		fingerprint := []byte("[" + jsonText(connector["credential_id"]) + "," + jsonText(credentialRevision) + "," + jsonText(configRevision) + "," + jsonText(connector["tools_version"]) + "," + resourcesync.ToolsJSON(connector) + "]")
 		gateway, _ := connector["mcp_gateway"].(map[string]any)
 		gatewayURL, _ := gateway["url"].(string)
-		enabled := len(names) > 0
-		servers = append(servers, engine.MCPServer{Name: store.ConnectorName(id), Transport: "streamable-http", URL: gatewayURL, Headers: map[string]string{"Authorization": "Bearer " + gatewayKey, "X-MonkeyAI-Resource-Version": hashHex(fingerprint)}, Enabled: &enabled, ToolFilter: &engine.ToolFilter{Whitelist: names}, Connector: &engine.MCPConnector{ID: id, Provider: id}})
+		enabled := len(tools) > 0
+		servers = append(servers, engine.MCPServer{Name: serverName, Transport: "streamable-http", URL: gatewayURL, Headers: map[string]string{"Authorization": "Bearer " + gatewayKey, "X-MonkeyAI-Resource-Version": hashHex(fingerprint)}, Enabled: &enabled, ToolFilter: filter, Connector: &engine.MCPConnector{ID: id, Provider: id}, PreferenceKey: store.ConnectorServerKey(id), DroppedTools: dropped})
 	}
+	// 服务名按分配规则不会重复；万一重复，留第一个，引擎遇到重名会拒绝整份配置
 	unique := map[string]bool{}
+	kept := servers[:0]
+	for _, server := range servers {
+		if !unique[server.Name] {
+			unique[server.Name] = true
+			kept = append(kept, server)
+		}
+	}
+	servers = kept
 	for i := range servers {
 		server := &servers[i]
-		if unique[server.Name] {
-			continue
-		}
-		unique[server.Name] = true
-		policyDisabled := false
-		for _, connector := range resolved {
-			id, _ := connector["id"].(string)
-			if store.ConnectorName(id) == server.Name && !anyToolEnabled(connector) {
-				policyDisabled = true
+		policyDisabled := server.Connector != nil && overLimit[server.Connector.ID]
+		if server.Connector != nil {
+			for _, connector := range resolved {
+				id, _ := connector["id"].(string)
+				if id == server.Connector.ID && !anyToolEnabled(connector) {
+					policyDisabled = true
+				}
 			}
 		}
 		if expert != nil && server.Connector != nil {
@@ -1853,7 +1948,7 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 			}
 		}
 		enabled := false
-		if value, set := prefs.Enabled["mcp/"+server.Name]; set {
+		if value, set := prefs.Enabled["mcp/"+server.PreferenceKey]; set {
 			enabled = value
 		} else if defaultEnabled {
 			enabled = server.Enabled == nil || *server.Enabled
@@ -1866,7 +1961,7 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 				states[name] = value
 			}
 		}
-		for name, value := range prefs.ToolStates[server.Name] {
+		for name, value := range prefs.ToolStates[server.PreferenceKey] {
 			states[name] = value
 		}
 		server.ToolStates = states

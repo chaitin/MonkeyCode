@@ -840,6 +840,14 @@ func (a *App) configView() map[string]any {
 		row["skills"] = names
 		serverExpertRows = append(serverExpertRows, row)
 	}
+	// runtimeName 是引擎里的服务名，客户端只拿它对齐会话快照与工具调用；资源选择按服务键记。
+	// 本机服务只读一次，名字和列表出自同一份配置
+	localServers := a.local.McpView()
+	localNames := make([]string, 0, len(localServers))
+	for _, server := range localServers {
+		localNames = append(localNames, server.Name)
+	}
+	serverNames := a.library.ServerNamesFor(localNames)
 	connectorRows := []map[string]any{}
 	for _, connector := range connectors {
 		row := map[string]any{}
@@ -847,7 +855,7 @@ func (a *App) configView() map[string]any {
 			row[key] = value
 		}
 		id, _ := connector["id"].(string)
-		row["runtimeName"] = store.ConnectorName(id)
+		row["runtimeName"] = serverNames.Connector(id)
 		connectorRows = append(connectorRows, row)
 	}
 	expertsOut := []map[string]any{}
@@ -911,10 +919,11 @@ func (a *App) configView() map[string]any {
 		}
 	}
 	mcp := []map[string]any{}
-	for _, server := range a.local.McpView() {
+	for _, server := range localServers {
 		item := toMap(server)
 		item["scope"] = "mine"
 		item["origin"] = "local"
+		item["runtimeName"] = serverNames.Local[server.Name]
 		mcp = append(mcp, item)
 	}
 	var status any

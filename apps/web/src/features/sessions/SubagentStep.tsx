@@ -7,6 +7,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { continuedAgentId, describeTool } from '@/entities/tool-call/presentation'
+import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { notifyError } from '@/shared/notify-error'
 import { useSessions, type ViewToolCall } from './store'
@@ -28,7 +29,8 @@ export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewTool
   const cancel = useSessions((s) => s.cancel)
   const status: SessionTask['status'] = task?.status ?? (call.status === 'failed' ? 'error' : call.status === 'completed' ? 'completed' : running ? 'running' : 'stopped')
   const active = status === 'running'
-  const { summary, fullSummary } = describeTool(call, cwd)
+  const labels = useServerLabels()
+  const { summary, fullSummary } = describeTool(call, cwd, labels)
   const hasDetail = call.input !== undefined || call.output !== undefined
   // 子会话由弹窗自己按需读取：这里不再预读，运行中的子代理也就不会被整段拉进 store 跟着流
   const actions = childId ? (

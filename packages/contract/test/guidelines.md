@@ -18,7 +18,7 @@
 - `queue-storage.test.ts`：待发送列表落盘失败时：改动不能报成功，列表里仍引用着的附件也不能被回收。
 - `queue.test.ts`：验证队列调度、编辑、暂停与插话；覆盖待确认消息显式重发后遭迟到拒收时转为普通消息续发，且不解除其他消息的暂停。
 - `reporting.test.ts`：验证标题与报告构建故障隔离、故障恢复、冷启动策略、离线补传和临时 Agent 收尾。
-- `resources.test.ts`：服务端资源（docs/RESOURCE-CONFIG.md）：目录同步下来的规则、技能、专家与连接器，加上本机导入的规则与技能；多语言、标签与头像图标原样到界面，头像只按目录 id 代取。
+- `resources.test.ts`：服务端资源（docs/RESOURCE-CONFIG.md）：目录同步下来的规则、技能、专家与连接器，加上本机导入的规则与技能；多语言、标签与头像图标原样到界面，头像只按目录 id 代取；升级前按旧服务名记的连接器默认选择读出时迁到 mcp/server/<id>。
 - `resume-cancel.test.ts`：会话还在引擎里恢复（session/create resume 没回）时用户取消：引擎迟一步建好的实例没人用，runtime 要把它销毁。
 - `run-once.test.ts`：一次性会话（docs/RUNTIME-ARCHITECTURE.md 4.5）：session/new 带 _meta.runOnce，只跑一轮；。
 - `running.test.ts`：一个客户端在跑的会话，另一个客户端中途载入：先收到回放，再跟上实时更新；取消后两边都看到收尾。

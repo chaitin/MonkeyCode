@@ -142,6 +142,17 @@ func NewManager(deps Deps) *Manager {
 			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
 			return err == nil && configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
 		},
+		// 按交给引擎的那份模型配置取上限；模型目录一时取不到、或换模型途中，都不能按别的模型算
+		toolNameLimit: func(s *LiveSession) int {
+			if s.toolNameLimit != nil {
+				return *s.toolNameLimit
+			}
+			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+			if err != nil {
+				return (*engine.ModelConfig)(nil).ToolNameLimit()
+			}
+			return configuration.ModelConfig.ToolNameLimit()
+		},
 		lock:   func() { m.mu.Lock() },
 		unlock: func() { m.mu.Unlock() },
 	})
@@ -1211,6 +1222,7 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 			m.mu.Lock()
 			s.modelConfigStale = m.stale(configuration, s.stored.Thinking)
+			s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 			m.mu.Unlock()
 			return nil
 		})
@@ -1407,6 +1419,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		m.writeState(s, patch, false)
 		s.modelConfigStale = m.stale(configuration, &selected)
 		s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
+		s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
 		m.mu.Unlock()
 		m.rememberModel(model)
 		var window any
@@ -1420,6 +1433,10 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		result = map[string]any{"model": current, "thinking": selected, "contextWindow": window}
 		return nil
 	})
+	if err == nil {
+		// 不同协议的工具名上限不同：按新模型重算资源配置，没变就不会重发
+		m.resources.queue(ctx, s)
+	}
 	return result, err
 }
 
@@ -1637,8 +1654,11 @@ func (m *Manager) ChangeResources(ctx context.Context, id string, change store.P
 	}
 	// 打开能力提供的服务：能力不可用要明说原因；可用但会话还没在引擎里，就恢复它，让访问立刻生效
 	capabilityID := ""
-	if change.Kind == "resource" && change.Enabled != nil && *change.Enabled && strings.HasPrefix(change.ID, "mcp/") {
-		capabilityID = m.capabilityOf(strings.TrimPrefix(change.ID, "mcp/"))
+	// 宿主能力的服务键就是服务名；服务端连接器的键是 server/<id>，不会是能力
+	if key, ok := strings.CutPrefix(change.ID, "mcp/"); ok && change.Kind == "resource" && change.Enabled != nil && *change.Enabled {
+		if _, connector := store.ConnectorIDOfKey(key); !connector {
+			capabilityID = m.capabilityOf(key)
+		}
 	}
 	if capabilityID == "" || m.deps.Capabilities == nil {
 		return state, nil

@@ -128,12 +128,18 @@ type LiveSession struct {
 	announcedUserID string
 	workspaceError  string
 	// 资源协调器维护的字段（SessionResources）
-	resourceExpert        *CompiledExpert
-	connectors            []map[string]any
-	connectorIssues       []map[string]any
-	hasConnectors         bool
-	connectorError        string
-	resourceSignature     string
+	resourceExpert    *CompiledExpert
+	connectors        []map[string]any
+	connectorIssues   []map[string]any
+	hasConnectors     bool
+	connectorError    string
+	resourceSignature string
+	// serverKeys 是引擎已接受的配置里服务名 → 服务键，用量上报靠它认出连接器与本机服务
+	serverKeys map[string]string
+	// toolNameIssues 是引擎已接受的配置里因名字不被模型接受而没下发的连接器工具，给界面提示
+	toolNameIssues []map[string]any
+	// toolNameLimit 是交给引擎的模型配置对应的工具名长度上限（engine.ModelConfig.ToolNameLimit）；还没交给引擎时为 nil
+	toolNameLimit         *int
 	resourceSnapshot      *engine.ResourceSnapshot
 	resourceError         string
 	skillPreparationError string
@@ -152,6 +158,8 @@ type compactionOutcome struct {
 }
 
 func boolPtr(value bool) *bool { return &value }
+
+func intPtr(value int) *int { return &value }
 
 func newLiveSession(stored *store.SessionInfo, phase Phase) *LiveSession {
 	return &LiveSession{stored: stored, phase: phase}
