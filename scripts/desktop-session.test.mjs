@@ -55,14 +55,20 @@ test('探测只写 output 不表态，--require 才以 false 表示冒烟必须�
 })
 
 test('命令入口的退出码只在 --require 时表态', () => {
+  // 断言不能假设宿主平台：macOS 无人登录 GUI 时 available 就是 false，这正是要覆盖的一侧。
   const run = args => {
-    const output = join(mkdtempSync(join(tmpdir(), 'monkeyai-desktop-session-')), 'output')
-    return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output } })
+    const directory = mkdtempSync(join(tmpdir(), 'monkeyai-desktop-session-'))
+    const output = join(directory, 'output')
+    const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output } })
+    return { ...result, available: readFileSync(output, 'utf8').trim() === 'available=true' }
   }
-  // 本机非 macOS，探测恒为可用：两种调用都应成功并写出 available=true。
-  for (const args of [[], ['--require']]) {
-    const result = run(args)
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stdout.trim().split('\n').at(-1), '检测到 GUI 会话：Electron 冒烟照常执行')
-  }
+
+  const probe = run([])
+  assert.equal(probe.status, 0, '探测步骤永远成功，结论只经 output 传递')
+  assert.match(probe.stdout, probe.available ? /检测到 GUI 会话：Electron 冒烟照常执行/ : /^::warning::.*continue-on-error/)
+
+  const required = run(['--require'])
+  assert.equal(required.available, probe.available, '两次调用对同一台机器结论一致')
+  assert.equal(required.status, probe.available ? 0 : 1, '--require 只在无 GUI 时以退出码 1 表态')
+  assert.match(required.stdout, probe.available ? /检测到 GUI 会话：Electron 冒烟照常执行/ : /^::error::.*无法运行/)
 })
