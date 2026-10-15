@@ -31,6 +31,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [Go runtime](apps/runtime/guidelines.md)：会话、控制面和可靠上报。
 - [桌面宿主](apps/desktop/guidelines.md)：设备身份与进程监督。
 - [浏览器扩展](apps/browser-extension/guidelines.md)：页面控制、frame 与文件传输。
+- [浏览器本机桥接](apps/browser-native-host/guidelines.md)：Native Messaging 与每用户本地传输。
 - [Web 客户端](apps/web/guidelines.md)：ACP 查询与界面。
 - [设计能力](apps/design-provider/guidelines.md)：画布和媒体调用。
 - [协议](packages/protocol/guidelines.md)：共享类型与方法表。

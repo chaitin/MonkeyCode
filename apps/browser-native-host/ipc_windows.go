@@ -1,5 +1,9 @@
 //go:build windows
 
+// [INPUT]: 依赖 Windows 进程令牌、go-winio 命名管道与 bridgeName。
+// [OUTPUT]: 提供当前用户的管道地址、连接与监听。
+// [POS]: 浏览器桥接的 Windows 传输；真实令牌句柄在读取 SID 后关闭。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (
@@ -13,7 +17,12 @@ import (
 )
 
 func identity() (string, string, error) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	token, err := windows.OpenCurrentProcessToken()
+	if err != nil {
+		return "", "", err
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
 	if err != nil {
 		return "", "", err
 	}

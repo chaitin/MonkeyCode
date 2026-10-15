@@ -1,5 +1,9 @@
 // monkeyai-browser-host implements Native Messaging framing and a per-user local
 // bridge. It never interprets browser commands or owns an account/session grant.
+// [INPUT]: 依赖标准库帧编解码、扩展来源白名单与平台 IPC。
+// [OUTPUT]: 提供 Native Messaging 客户端与桌面多连接转发入口。
+// [POS]: 本机桥接入口；不解释浏览器命令，不持有账号或会话授权。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (

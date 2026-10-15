@@ -1,3 +1,7 @@
+// [INPUT]: 依赖帧编解码与扩展来源校验函数。
+// [OUTPUT]: 验证 Unicode、部分写入、非法帧和来源匹配。
+// [POS]: 本机桥接的协议边界回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (

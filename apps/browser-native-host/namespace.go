@@ -1,3 +1,7 @@
+// [INPUT]: 依赖当前可执行文件名与允许的开发、测试后缀。
+// [OUTPUT]: 提供 bridgeName，选择每用户端点命名空间。
+// [POS]: 两种平台 IPC 共用的命名规则；不写端点发现文件。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (
