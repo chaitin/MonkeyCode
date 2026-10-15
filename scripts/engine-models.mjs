@@ -9,6 +9,10 @@ import { join } from 'node:path'
  */
 export const ENGINE_MODEL_COPIES = ['packages/protocol/src/engine-models.json', 'apps/runtime/internal/models/engine-models.json']
 
+// Windows 的 core.autocrlf 会在检出时把 LF 换成 CRLF，和仓库里的 LF 内容逐字节不同。
+// 只比换行就重写的话，发行门禁的 git status --porcelain 会把干净的工作区判成有改动，打包直接中止。
+const normalizeNewlines = text => text.replaceAll('\r\n', '\n')
+
 export function syncEngineModels(source, root, revision) {
   const sourceModels = JSON.parse(readFileSync(join(source, 'internal/provider/models.json'), 'utf8'))
   const pick = (value, keys) => Object.fromEntries(keys.filter(key => value[key] !== undefined).map(key => [key, value[key]]))
@@ -25,6 +29,7 @@ export function syncEngineModels(source, root, revision) {
     const output = join(root, copy)
     let previous = ''
     try { previous = readFileSync(output, 'utf8') } catch {}
-    if (previous !== content) writeFileSync(output, content)
+    // 内容一致的 CRLF 检出保持原样，避免把「只有换行不同」重写成未提交改动。
+    if (normalizeNewlines(previous) !== content) writeFileSync(output, content)
   }
 }
