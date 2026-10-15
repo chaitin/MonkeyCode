@@ -7,6 +7,7 @@
 - `capability.ts`：设计进程组合根；凭据只在能力进程使用；设计能力及媒体依赖组装；画布 MCP 按请求中的会话身份选择独立工具定义，无会话枚举默认不暴露 PPT 参数；普通任务媒体 profile 仅开放图片生成、图片编辑与视频生成，不加载画布、设计专家或设计任务规则。
 - `index.ts`：显式注入全局 WebSocket 的设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来。
 - `layers.ts`：临时会话归属到发起任务的设计会话；临时图层 Agent 的执行入口。
+- `layers.test.ts`：验证图层草案先复核再生成，临时 Agent 在同一轮完成复核与工具调用。
 - `sessions.ts`：设计会话的上下文：工作目录与创建时的负载由 runtime 保存（session/new 的 _meta.capabilities.design，creating 时补上画布）。
 - `ui.ts`：给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）；抠图质量不足仍原位写回可见结果，并在容器标题标注「消除背景（尽力处理）」，不把质量警告当作操作报错；`canvas_import_project_source` 接受工作区 sourcePath 或本地上传 name/dataUrl（二选一），工作区文件沿用安全路径校验，本地上传校验类型、文件头和大小后准备工程资产，保护目标锁定/忙碌状态，不创建画布容器或提前保存时间轴草稿；本地上传的 SVG 走 `media/artifacts.ts` 的 `isSafeSvg`，只接受 `<svg>` 根元素且不含脚本、事件属性、外部引用与 DTD 的纯图形，因为资源会以 `image/svg+xml` 下发给浏览器执行；工程片段的效果与转场由 `canvas/store.ts` 的 `parseProjectTracks` 白名单校验：`effects` 最多 17 条、kind 需在固定集合内且不重复、强度为 (0,1]，`transition` 的 kind 需在固定集合内、时长为 (0,10000]；画布输入框通过 `canvas_generate_media` 直接绑定模型、模式、参考图和参数，不经 Agent；图片提交时异步请求会话标题，视频接单后异步复用同一 AI 标题能力并独立返回当前提示词摘要，失败不影响媒体生成；视频先从首个非空短句提取最多 32 个字素作为回退名，AI 返回后按任务身份和原始/成片源再次核对再更新，手动名称保留；容器跟随已选比例：选 1:1 就是 1:1，不沿用空白容器的 16:9。`canvas_get` 返回持久任务状态，`canvas_resume_media` 按原任务 ID 恢复查询，不重新提交生成；`canvas_generate_media` 的 retry 标志区分重试与主动新生成，已完成请求重试只返回原结果；聊天仍使用引擎媒体工具。
 

@@ -33,7 +33,7 @@
 - `SESSION-UX-BACKLOG-PLAN.md`：会话和侧栏体验的待办方案与实施状态。
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。
 - `UI-ARCHITECTURE.md`：页面结构、布局与窗口职责。
-- `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、差距、设计、阶段与验收；取代 `feat-win7` 分支的实现，尚未实施。
+- `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、差距、设计、阶段与验收；取代 `feat-win7` 分支的实现；P1 第 1–7 项已落地，保留的 CSS 与验证边界见 4.9 节。
 
 `research/` 保存带日期的接口与存储调查材料。
 方案文档中的实施状态以正文为准。

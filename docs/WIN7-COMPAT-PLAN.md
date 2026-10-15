@@ -1,6 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：方案草稿，未实施。2026-10-15，按 `main`（94f899ff，引擎子模块 95da852）写成。
+状态：P1 的主线前置项 1–7 已实施；第 6 项安全替换 1 处，另 8 处保留。Win7 宿主、后处理、打包和目标机验收尚未实施。
+
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -19,7 +21,7 @@
 1. **路线不变**：Electron 22.3.27（Chromium 108 / Node 16.17）独立宿主；Go 程序用 Win7 补丁工具链编译；Rust 程序用 Win7 目标编译；终端走 winpty。Electron 22 之后没有官方 Win7 版本，社区的新版 Electron Win7 移植都不成熟，不采用。
 2. **与老分支相比，三处变化决定了工作量**：
    - 运行时已经从 TS 改成 Go（`apps/runtime`），Node 16 兼容只剩主进程和设计进程两处。老分支的 `runtime-compat` 大半作废。
-   - 前端 CSS 一个月里从约 2.4k 行涨到约 1 万行，`color-mix()` 从 22 处涨到 287 处，主题还多了 16 套运行时切换的强调色。老分支"用 Tailwind 3 重新生成 + 预先算死颜色"的做法会在强调色上出错。本方案改为**对构建产物做后处理，并按主题选择器镜像展开颜色**（4.4 节）。
+   - 前端 CSS 一个月里从约 2.4k 行涨到约 1 万行，`color-mix()` 从 22 处涨到 287 处，主题还多了 8 种运行时切换的强调色（各有明暗规则，共 16 组）。老分支"用 Tailwind 3 重新生成 + 预先算死颜色"的做法会在强调色上出错。本方案改为**对构建产物做后处理，并按主题选择器镜像展开颜色**（4.4 节）。
    - 主线新增了 4 项能力：设计、浏览器控制、Chrome 登录态导入、Office 预览。它们都不在 9 月确认的范围里，需要逐项定范围（2.2 节）。
 3. **兼容约束要前移到主线 CI**。不这样做，按现在的迭代速度，每次发版都要为 Win7 返工。
 4. 首版（不含设计能力和浏览器控制）粗估 31–47 人日；2 名开发加 1 名测试，约 4–6 周出候选版本（第 6 节）。
@@ -55,25 +57,27 @@
 
 ### 3.1 Electron 22 缺的 API
 
+P1 已隔离下表的 Electron 调用。表中业务位置仍保留，具体原生 API 由现代平台实现调用；Electron 22 实现留给 P2。
+
 | API（首个支持版本） | 位置 | 处理 |
 | --- | --- | --- |
-| `WebContentsView`、`contentView.addChildView`、`setVisible`（30） | `browser-host.ts`、`html-preview-host.ts`、`office-preview-host.ts`，共 11 处 | `platform.createView`；Win7 用 `BrowserView` + `add/removeBrowserView` |
-| `webContents.navigationHistory`（32） | `browser-host.ts:141,142,288,290` | 并入 `createView` 返回的视图对象 |
-| `protocol.handle`、`net.fetch`、全局 `Response`（25） | `index.ts:299-301`，`html-preview-host.ts:101`，`html-preview.ts:49-50` | `platform.registerAppProtocol` / `registerPreviewProtocol`；Win7 用 `registerStreamProtocol` / `registerBufferProtocol` |
-| `net.fetch`（25） | `accounts.ts:418`，`images.ts:17`（还用到 `body.getReader()`） | 新增 `platform.fetch` |
-| `will-frame-navigate`（25） | `index.ts:173`，`html-preview-host.ts:139,209`，`office-preview-host.ts:201`（按来源放行） | `platform.protectFrames(contentsId, allow?)`；Win7 用 `webRequest.onBeforeRequest`，注意每个 session 只能挂一个监听 |
-| `webUtils.getPathForFile`（29） | `preload/index.ts:58,66` | preload 注入 `getPathForFile`；Win7 用 `File.path` |
+| `WebContentsView`、`contentView.addChildView`、`setVisible`（30） | `browser-host.ts`、`html-preview-host.ts`、`office-preview-host.ts`，共 11 处 | P1 已统一经 `platform.createView`；Win7 后续用 `BrowserView` + `add/removeBrowserView` |
+| `webContents.navigationHistory`（32） | `browser-host.ts` | 并入 `createView` 返回的视图对象 |
+| `protocol.handle`、`net.fetch`、全局 `Response`（25） | `index.ts`，`html-preview-host.ts`，`html-preview.ts` | `platform.registerAppProtocol` / `registerPreviewProtocol`；Win7 用 `registerStreamProtocol` / `registerBufferProtocol` |
+| `net.fetch`（25） | `accounts.ts`，`images.ts`（还用到 `body.getReader()`） | 新增 `platform.fetch` |
+| `will-frame-navigate`（25） | `index.ts`，`html-preview-host.ts`（两处），`office-preview-host.ts`（按来源放行） | `platform.protectFrames(contentsId, allow?)`；Win7 用 `webRequest.onBeforeRequest`，注意每个 session 只能挂一个监听 |
+| `webUtils.getPathForFile`（29） | `preload/bridge.ts`（两处） | preload 注入 `getPathForFile`；Win7 用 `File.path` |
 
 `utilityProcess`、`debugger`、`capturePage`、托盘、通知、`webRequest` 在 22 里都有。`titleBarOverlay`（`index.ts:125`）和 CSS 里的 `env(titlebar-area-height)` 在 22 上的表现要在 Win7 上实测。
 
 ### 3.2 Node 16 的问题
 
-**主进程启动即崩**，两处：
+**基线的主进程加载问题**，两处：
 
-- `chrome-login.ts:7` 静态 `import { DatabaseSync } from 'node:sqlite'`，经 `browser-host.ts:13` 进入主包。
+- `chrome-login.ts` 原先静态导入 `node:sqlite`，经 `browser-host.ts` 进入主包。P1 已改为 `readProfileCookies` 内同步 `require`；保留函数的同步接口。构建产物仅有函数内引用。
 - MCP SDK 1.30 依赖的 `@hono/node-server` 在加载时执行 `class extends global.Request`，还用到 `Readable.toWeb`（Node 17）。浏览器控制和 `monkeyai-render` 的 MCP 服务都在主进程里。
 
-**缺的全局 API**：`fetch` 一族（`Request`/`Response`/`Headers`/`FormData`/`Blob`）、`WebSocket`（`capability-kit/src/host.ts:25,98` 默认取全局，两个调用方都没传）、全局 Web Streams 和 `TextDecoderStream`（ACP SDK 的 `ws-stream`、MCP 客户端）、`structuredClone`（Node 17）、`AbortSignal.any`（20）、`AbortSignal.timeout`（17.3）。用到的地方集中在 `main/browser/*` 和 `apps/design-provider/src/*`。
+**缺的全局 API**：`fetch` 一族（`Request`/`Response`/`Headers`/`FormData`/`Blob`）、`WebSocket`（P1 已将 `CapabilityHostOptions.WebSocket` 改为必填，现代桌面和设计进程显式传全局实现）、全局 Web Streams 和 `TextDecoderStream`（ACP SDK 的 `ws-stream`、MCP 客户端）、`structuredClone`（Node 17）、`AbortSignal.any`（20）、`AbortSignal.timeout`（17.3）。用到的地方集中在 `main/browser/*` 和 `apps/design-provider/src/*`。
 
 **原生模块**：
 
@@ -89,9 +93,9 @@
 | 特性（Chrome 首个支持版本） | 现状 | 影响 |
 | --- | --- | --- |
 | `oklch()`（111） | 190 处，在 `theme.css`、`shadcn.css`；dist 里 197 处 | 主题色整条失效 |
-| `color-mix()`（111） | CSS 里 287 处，分布在 24 个文件，其中 271 处带 `var()`；`currentColor` 9 处；TSX 里 1 处（`button.tsx:14`） | 边框、背景、悬停态大面积失效 |
+| `color-mix()`（111） | CSS 里 287 处，分布在 24 个文件，基线其中 271 处带 `var()`；P1 将 1 处 `currentColor` 改为变量，CSS 源码仍保留 8 处；TSX 里 1 处（`button.tsx:14`） | 边框、背景、悬停态大面积失效 |
 | Tailwind `/透明度` 修饰 | dist 里有 92 个 `@supports (color: color-mix(...))` 回退块，回退值是不带透明度的实色 | 半透明遮罩、弱化色变成实色 |
-| 运行时强调色 | `theme.css:129-310`，共 16 套 `[data-accent]` / `.dark[data-accent]`，设置页色块也在子树上挂这个属性 | 构建时只能按选择器展开，不能只算一套 |
+| 运行时强调色 | `theme.css:129-310`，共 8 种强调色、16 组明暗规则（`[data-accent]` / `.dark[data-accent]`），设置页色块也在子树上挂这个属性 | 构建时只能按选择器展开，不能只算一套 |
 | `scrollbar-width` / `scrollbar-color`（121） | 22 处 + 4 处，包括全局 `*` 规则 `theme.css:96-99` | 滚动条变回系统粗滚动条 |
 | `subgrid`（117） | `session-controls.css:85,95` | 布局错位 |
 | `field-sizing`（123） | `textarea.tsx:9` | 输入框不随内容长高 |
@@ -107,7 +111,7 @@
 | --- | --- |
 | `ohmyagent` | `go 1.26`，用到 Go 1.25 新增的 `os.Root` 方法（`MkdirAll`、`Rename`、`Remove`、`Readlink`）；没有直接调用 Win8+ API |
 | `monkeyai-runtime` | 干净 |
-| `monkeyai-browser-host` | **`ipc_windows.go:15` 的 `windows.GetCurrentProcessToken()` 返回的是 -4 伪句柄，只有 Win8+ 认**，在 Win7 上会直接失败。改成 `OpenCurrentProcessToken()`，现代版行为不变 |
+| `monkeyai-browser-host` | P1 已将 -4 伪句柄改为 `OpenCurrentProcessToken()`，并用 `defer token.Close()` 关闭。SID、管道地址与访问控制不变；Win7 目标机尚未验证 |
 | `monkeyai-dpapi` | 干净（`CryptUnprotectData`） |
 
 老分支打的 `os.Root.RemoveAll` 修正补丁：当前引擎已经没有调用方（老调用点 `monkeydesign_select_template.go` 已删除）。`engine-win7.mjs` 和 `verify-win7-package.mjs` 却硬性要求产物里链接了修正代码，没有调用方时链接器会把它剔掉，这条检查必然失败。补丁保留作保险，链接检查改成"有调用方才要求"。
@@ -120,7 +124,7 @@
 ### 3.6 PowerShell 2.0
 
 - 引擎：老分支的 overlay（编码构造改 `New-Object`、工具说明改成 2.0 基线、剪贴板改 Windows Forms）在当前引擎上仍然逐字节适用。变化是 `internal/cli` 现在已经链接进 `cmd/ohmyagent`，剪贴板这处改写成了真正生效的代码。除此之外引擎没有新增 5.x 专有语法；Windows 默认 shell 已经改为 Cmd 工具。
-- 主进程：`fonts.ts:29` 的 `[System.Drawing.Text.InstalledFontCollection]::new()` 是新出现的问题，在 2.0 上字体列表会是空的。
+- 主进程：P1 已将 `fonts.ts` 的 `::new()` 和成员枚举改为 `Add-Type`、`New-Object`、`ForEach-Object`。逐行输出和解析不变；PowerShell 2.0 目标机尚未执行。
 - 更新验签：见 3.2 节。老分支的严格验签适配（`update-signature.ts`、`publisher-dn.ts`、`update-file-lock.ts`）要保留。
 
 ### 3.7 打包门禁
@@ -152,25 +156,35 @@ scripts/*win7*                 Win7 构建、overlay、PE 导入检查、产物�
 
 ### 4.2 平台接口
 
-在老分支 `DesktopPlatform` 的基础上：去掉 `runtimeEntry`（运行时已是 Go 二进制），补齐主线新增的调用点。
+P1 接口位于 `apps/desktop/src/platform/index.ts`，现代实现位于同目录的 `modern.ts`。只保留当前调用方需要的接口：
 
 ```ts
+type ProtocolHandler = (request: Request) => Response | Promise<Response>
+
 interface DesktopPlatform {
-  flavor: 'modern' | 'win7'
-  features: { design: boolean; browserControl: boolean; chromeImport: boolean; officePreview: boolean }
-  createView(ownerId: number, partition: string): NativeView           // 含 canGoBack/goBack 等导航方法
-  registerAppProtocol(scheme, resolve): void
-  registerPreviewProtocol(partition, scheme, handler): void
-  protectFrames(contentsId: number, allow?: (url: string) => boolean): void  // office 预览按来源放行
-  fetch(input: string, init?: RequestInit): Promise<Response>          // accounts / images
-  verifyUpdateSignature?(publishers, file): Promise<null>               // Win7：PowerShell 2.0 严格验签
-  installVerifiedUpdate?(publishers, file, args, sha512): Promise<void>
+  createView(ownerId: number, partition: string): NativeView
+  registerAppProtocol(scheme: string, handler: ProtocolHandler): void
+  registerPreviewProtocol(partition: string, scheme: string, handler: ProtocolHandler): void
+  protectFrames(contentsId: number, allow?: (url: string) => boolean): void
+  fetch(input: string, init?: RequestInit): Promise<Response>
 }
 ```
 
-preload 另有一个 `getPathForFile(file)` 注入点。`features` 关掉的能力，主进程不启动对应进程、不注册对应 MCP，界面按能力缺失隐藏入口；设计入口缺失时界面能否正常工作，需要在 P2 核对。
+`NativeView` 暴露 `webContents`、bounds、圆角、可见性、释放与前进后退方法。圆角接口来自当前三个视图宿主的 `setBorderRadius` 调用；抽取时一并保留。Win7 适配仍待 P2。
 
-Win7 的 `protectFrames` 用 `webRequest.onBeforeRequest` 实现。一个 session 只能挂一个监听，所以同一 session 的规则要合并到一处（老分支的 `rulesFor` 已经这样做了），office 预览的来源白名单要并进去。
+协议接口接受完整的 Request/Response 处理器。原草案的“路径或状态码解析器”无法直接保留 `247c77cf` 新增的资源重试、请求取消和错误响应释放，所以由 `main/web-protocol.ts` 继续维护这些行为，平台只注册处理器。
+
+`protectFrames` 不传谓词时沿用主窗口规则：主 frame 交给业务导航，子 frame 仅允许 about:blank/srcdoc。传入谓词时检查所有 frame：HTML 预览传恒假谓词，Office 预览按来源放行。原 `main/preview-navigation.ts` 已移动为 `platform/frame-navigation.ts`。
+
+现代入口 `src/main-entry.ts` 先导入 `platform/install-modern`，再导入 `main/index`。前者在模块求值时安装平台，后者求值时平台已就绪。electron-vite 显式将入口命名为 `index`；`package.json` 的 `./out/main/index.js` 和产物路径均不变。平台读取与重复安装都有显式检查。
+
+preload 的 `bridge.ts` 导出 `exposeHostApi(getPathForFile)`。现代 `preload/index.ts` 注入 `platform/preload-modern.ts` 的实现；沙箱 preload 仍构建成单文件。
+
+本轮不增加 `runtimeEntry`、`flavor`、`features` 或更新验签接口。当前运行时已是 Go；其余字段没有本轮调用方，留到 P2 按实际需求增加。P2 的能力开关须同时控制进程、MCP 注册与界面入口。
+
+`platform-boundary.test.mjs` 通过 TypeScript 符号检查 main/preload：禁止直用原生视图、导航历史、协议处理、网络 fetch、文件路径读取和 frame 导航事件。平台返回的 NativeView 同名方法允许使用；别名、解构和下标访问纳入检查。
+
+Win7 的 `protectFrames` 后续用 `webRequest.onBeforeRequest` 实现。一个 session 只能挂一个监听，同一 session 的规则须合并；主窗口默认例外、HTML 全拒绝与 Office 来源白名单都须保留。
 
 ### 4.3 Node 16 兼容层
 
@@ -193,21 +207,29 @@ electron-vite 对 Win7 入口显式设置 `target: 'node16.17'`，与老分支�
 
 1. **静态颜色**：`oklch()` / `oklab()` 换成 `rgb()`。
 2. **带变量的 `color-mix()`：按主题选择器镜像展开。**
-   - 收集所有定义主题变量的规则：`:root`、`.dark`、16 套 `[data-accent=…]` / `.dark[data-accent=…]`，以及组件 CSS 里静态定义的变量（如 `styles.css:388` 的 `--mk-muted`）。
+   - 收集所有定义主题变量的规则：`:root`、`.dark`、8 种强调色的 16 组 `[data-accent=…]` / `.dark[data-accent=…]`，以及组件 CSS 里静态定义的变量（如 `styles.css:388` 的 `--mk-muted`）。
    - 每个不同的 `color-mix(...)` 表达式换成 `var(--w7-mix-<hash>)`。
    - 在**每一条**会改变其输入变量的规则里，按该规则所处的上下文（基础主题 + 覆盖）算出取值，写进同一个选择器。
    - 变量逐级继承，这样根元素上的强调色切换、设置页子树里的色块预览都能取到正确颜色。`--primary-hover` 这类本身由 `color-mix` 定义的主题变量，也按同样方式处理。
 3. **Tailwind `/透明度`**：去掉 `@supports (color: color-mix(...))` 分支，透明度变体同样按第 2 步展开，不再退回实色。
-4. **无法静态求值的直接报错，不静默放过**：`currentColor`（9 处）、内联 `style` 动态设置的变量、带回退值的 `var(--x, #...)` 里引用了未知变量。`currentColor` 的几处在源码里改用显式变量；现代版效果不变，这项改动直接进主线。
+4. **无法静态求值的直接报错，不静默放过**：`currentColor`、内联 `style` 动态设置的变量、带回退值的 `var(--x, #...)` 里引用了未知变量。P1 仅将颜色来源和各状态均确定的 1 处改用显式变量。其余 8 处保留，原因见 4.9.1；P3 不能将它们算成固定颜色。
 5. **回退样式**（`legacy/`）：`::-webkit-scrollbar` 实现细滚动条；`field-sizing` 用老分支的 `useFieldSizing` hook；`subgrid` 两处给 `@supports not` 的网格回退；`lh` 换成固定 `em`。
 6. **JS polyfill**：Win7 入口引入 `URL.canParse`；Vite `build.target` 设为 `chrome108`。
 
-现代 CSS 进主线时就要挡住 Win7 处理不了的写法，新增 `pnpm check:win7-css`：
+P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不改写产物：
 
-- 用同一个后处理器跑一遍现代产物，遇到第 4 步的报错项就失败；
-- 用浏览器兼容数据核对 Chrome 108 不支持、又不在已处理清单里的属性。
+- 默认打印摘要，写 `.cache/win7-css-report.json`，发现兼容问题或扫描错误也退出 0。
+- `--strict` 在发现项、解析错误、读取错误或缺少 CSS 产物时退出 1。
+- `--input <目录>` 和 `--output <文件>` 可覆盖默认路径。
+- 固定特性表覆盖 oklch/oklab、color-mix、scrollbar-width/color、field-sizing、subgrid、lh 和原生 popover 选择器。
+- color-mix 的互斥分类为 `static`、`variables`、`current-color`、`unknown-variables`。currentColor 优先，但仍保留同时发现的未知变量。
+- `@supports` 等条件与声明分开标记；字符串、注释、URL 内容不误计入特性。
 
-先作为报告接入 CI，Win7 版立项后改为阻断，这样新 CSS 带来的问题在提交时就能发现，不用等到出包。
+`win7-css.mjs` 导出特性表、`collectCustomProperties`、`classifyColorMix` 与 `analyzeStylesheets`。P3 的 PostCSS 后处理器可以直接复用 AST 输入与分类。JSON `schemaVersion` 为 1，保存发现项、表达式范围、文件位置、选择器与条件链、变量候选定义及递归缺失/循环原因。
+
+“带变量”只代表 CSS 中找到了候选定义。报告不证明完整级联可求值，也不扫描 JS 内联 style。它没有引入浏览器兼容数据全集，不构成全量 Chromium 108 兼容证明。完整主题求值、CSS 转换和未覆盖特性的扩展检查留到 P3。
+
+日常 CI 的 quality job 额外构建 Web、生成并归档报告，两个步骤都设置 `continue-on-error: true`。本地分类与 CLI 回归加入 `test:package`，随 `pnpm check` 执行。依赖只有已有 PostCSS 8.5.26 的直接声明和新增的轻量 `postcss-value-parser` 4.2.0。
 
 ### 4.5 Go 工具链
 
@@ -253,20 +275,80 @@ Electron 22 有两项安全能力上的缺口，要写进交付说明：没有 `
 7. `update-feed.mjs`、`verify-release.mjs`、`version.mjs`：多一个桌面包。
 8. `desktop.yml` 加一个 Win7 矩阵项：Windows runner 上先构建 Rust（4.6 节），再构建 Go、前端、宿主，打出 NSIS 包，跑 `verify-win7-package.mjs`。现代 Windows runner 上的检查不能当作 Win7 验收。
 
-日常 CI（`ci.yml`）增加：`check:win7-css`、Win7 宿主类型检查、Win7 引擎交叉编译（只编不跑，用来尽早发现 overlay 失效）。
+日常 CI（`ci.yml`）已接入 `check:win7-css` 报告。Win7 宿主类型检查和 Win7 引擎交叉编译仍待后续阶段；交叉编译只编不跑，用来尽早发现 overlay 失效。
 
 ### 4.9 先合进主线的改动
 
-这些改动对现代版没有行为变化，可以先单独合入，缩小 Win7 分支的改动面：
+这些改动以现代版行为保持不变为约束。方案文档先单独提交为 `0c6ac714`；各项实施分别提交。
 
-1. `browser-native-host/ipc_windows.go`：`GetCurrentProcessToken()` 改为 `OpenCurrentProcessToken()`，用完关闭句柄。
-2. `fonts.ts`：改成 `Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | % { $_.Name }`。
-3. `chrome-login.ts`：`node:sqlite` 改为在调用时动态加载，避免主包一加载就崩。
-4. 平台接口（4.2 节）和现代实现，主进程所有版本敏感的 Electron 调用都改走它。
-5. `capability-kit`：两个 `CapabilityHost` 调用方显式传入 `WebSocket`。
-6. 9 处 `currentColor` 的 `color-mix` 改用显式变量。
-7. `check:win7-css`，以报告模式接入 CI。
-8. OhMyAgent 上游：PowerShell 编码构造改为 `New-Object`，剪贴板改用 Windows Forms，两者在 5.1 上同样可用。合入上游后，overlay 只剩工具说明文字和 ripgrep 替换两项。工具说明最好也改成按 `$PSVersionTable` 实际版本生成，这样 overlay 就只剩 ripgrep。
+| 项 | 状态 | 实施与提交 |
+| --- | --- | --- |
+| 1. Windows 令牌 | 已实施 | `ipc_windows.go` 显式打开并关闭进程令牌；补齐本机桥接地图与头部。`e729aaa1` |
+| 2. 字体枚举 | 已实施 | `fonts.ts` 改用 PowerShell 2.0 写法；输出和解析不变。`0f6d4261` |
+| 3. SQLite 加载 | 已实施 | `chrome-login.ts` 在 `readProfileCookies` 内同步 require；保留同步接口，增加无 SQLite 加载回归。`525b0896` |
+| 4. 平台接口 | 已实施 | 新增 `src/platform` 与 `main-entry.ts`；迁移三个视图宿主、index/accounts/images 的调用；preload 分出可注入桥接；适配测试并增加符号门禁与真实平台烟测。`47124029` |
+| 5. WebSocket 注入 | 已实施 | `CapabilityHostOptions.WebSocket` 必填；desktop/runtime、design-provider/index 和测试调用方显式注入，集成测试核对注入构造器实际参与连接。`418a8ced` |
+| 6. currentColor | 已完成本轮审查 | 安全替换任务列表悬停的 1 处；其余 8 处保留，见下表。`ae9dc70b` |
+| 7. CSS 检查 | 已实施 | 新增分类模块、CLI、测试与 pnpm 命令；CI 报告不阻断。`a1bafa6a` |
+| 8. OhMyAgent 上游 | 本轮未做 | PowerShell 编码与剪贴板改写应在上游单独提交；本轮未修改子模块。 |
+
+第 8 项继续按原方案在上游改写 PowerShell 编码构造与剪贴板；合入后 overlay 只剩工具说明与 ripgrep。工具说明宜按 `$PSVersionTable` 实际版本生成，使 overlay 最终只保留 ripgrep。
+
+### 4.9.1 保留的 currentColor
+
+唯一替换项是 `entities/session-task/task-list.css` 的 `.task-list-item:hover`。TaskList 只有 SubagentMenu 这一调用方，行继承 PopoverContent 的 `--popover-foreground`，状态颜色只作用于后代。
+
+| 文件（相对 apps/web/src） | 保留数量 | 原因 |
+| --- | --- | --- |
+| `entities/session-task/task-list.css`，`.task-list-output` | 1 | 正常输出继承弹层文字色，`data-failed` 改为 destructive。 |
+| `entities/image-preview/attachment-image.css`，thumb/inline 的普通、hover/focus 与 pending 边框 | 5 | 共享图片组件明确 `color: inherit`，被多个消息和输入场景复用，父级颜色没有统一契约。 |
+| `features/design-canvas/design-canvas.css`，`.design-global-compose-menu` | 1 | 工具栏普通状态为 foreground，禁用状态为 muted-foreground。 |
+| `features/sessions/execution-trace.css`，`.subagent-status` | 1 | 普通、运行和错误状态分别为 muted-foreground、primary-text、destructive。 |
+
+这些表达式不能直接替换为同一个主题变量。P3 须按状态或调用方建立显式颜色契约，或保留人工适配阻断。
+
+### 4.9.2 本轮验证
+
+验证环境为 macOS arm64、Node 24.16.0、pnpm 11.5.0。改动前先执行 `corepack pnpm install`，完整 `pnpm check` 基线通过。验证日志保存在当前 worktree 的 `node_modules/.cache/win7-validation/`；Go 项的命令结果保留于会话工具输出。CSS JSON 位于 `.cache/win7-css-report.json`。
+
+| 范围 | 已执行验证 | 结果 |
+| --- | --- | --- |
+| 项 1 | browser-native-host 的本机 vet/test；GOOS=windows GOARCH=amd64 vet/build | 通过；未在 Windows 运行产物。 |
+| 项 2、3 | 各自执行 desktop test/typecheck/build | 通过；第 3 项另扫描全部 out/main JS，唯一 SQLite 引用位于函数内。 |
+| 项 4 | desktop test/typecheck/build、check:layers、desktop 源码 lint；平台边界测试 | 通过。 |
+| 项 4 烟测 | html-preview、platform、resource-runtime、web-payload、branding-http、edit-commands、updater-http | 通过；HTML 键盘测试曾超时一次，单独复跑通过，项 5 再跑也通过。 |
+| 项 5 | desktop test/typecheck/build、capability-kit 与 design-provider typecheck；设计能力测试；注入构造器回归 | 通过；设计能力 262 项通过。 |
+| 项 5 烟测 | html-preview、platform、resource-runtime、workspace | 前三项通过；workspace 仍为下述基线故障。 |
+| 项 6 | Web build/test；真实 Electron 加载产物比较改前/改后的计算颜色 | 936 项测试通过；8 强调色 × 两种主题 × 3 状态，共 48 组颜色相同。 |
+| 项 7 | 分类/CLI 11 项测试、test:package 131 项测试、Web 重建、默认与 strict 命令、CI YAML 解析、冻结锁文件安装 | 通过；默认退出 0，strict 对当前不兼容产物退出 1，符合预期。 |
+| 最终检查 | 完整 pnpm check | 退出 0；脚本 131、契约 67、真实引擎契约 14、设计能力 262、Web 936、浏览器扩展 19 项通过；desktop 380 通过、1 跳过；Go vet/test 与全仓类型、分层、lint 均通过。 |
+
+`workspace-smoke.mjs` 在改动前、项 4 后和项 5 后均失败，临时夹具无法解析工作区包。按本轮约束未修复既有故障；本轮只给夹具补上平台安装：
+
+```text
+AssertionError [ERR_ASSERTION]: App threw an error during load
+Error: Cannot find module '@monkeyai/protocol'
+Require stack:
+- .../monkeyai-workspace-smoke-.../browser-url.cjs
+- .../monkeyai-workspace-smoke-.../browser-host.cjs
+- .../monkeyai-workspace-smoke-.../main.cjs
+null !== 0
+```
+
+平台 smoke 补充覆盖真实视图、前进后退、分区、协议、网络与释放，但不代表原 workspace smoke 的 PTY 场景已通过。desktop 单元与集成测试中的终端用例通过。当前 desktop 测试还有 1 个原生浏览器桥接用例因未构建本机 helper 跳过；基线还缺引擎产物，另跳过了真实引擎场景，本轮只读引擎源码构建后该场景已通过。
+
+当前产物共 685 个特性出现点：声明 592、条件 92、选择器 1。计数包含能力探测条件，不等同于 685 个独立视觉故障：
+
+| 特性 | 次数 |
+| --- | ---: |
+| oklch / oklab | 197 / 0 |
+| color-mix | 453（静态 98、带变量 340、currentColor 10、未知来源 5） |
+| scrollbar-width / scrollbar-color | 23 / 5 |
+| field-sizing / subgrid / lh / popover | 1 / 2 / 3 / 1 |
+
+产物的未知变量均为 `--success`，扫描器未在 CSS 中找到定义。产物的 currentColor 计数还包含工具类，不能与源码保留的 8 处直接等同。JSON 包含每个出现点的位置和候选定义。
+
+本轮未运行 Win7、PowerShell 2.0 或 Windows 命名管道的目标机验证；未实现 Electron 22 宿主、Win7 打包、CSS 后处理器和上游修改。没有新增需要用户决策的范围变更。
 
 ## 5. 从 feat-win7 搬什么
 
@@ -283,9 +365,9 @@ Electron 22 有两项安全能力上的缺口，要写进交付说明：没有 `
 | 阶段 | 产出 | 人日 |
 | --- | --- | --- |
 | G0 可行性 | 按 2.1 节的补丁基线做好 Win7 虚拟机镜像；引擎和运行时用补丁工具链编出后在 Win7 上跑通；Electron 22 外壳加载当前主进程并到达登录页；hono / MCP SDK 在 Node 16 上的结论；office-preview-server 的 nightly Win7 构建与导入检查 | 4–6 |
-| P1 主线前置 | 4.9 节的 1–7 项；第 8 项提交给 OhMyAgent | 2–3 |
+| P1 主线前置 | 本轮已实施 4.9 节的 1–7 项；8 处 currentColor 保留；第 8 项另交 OhMyAgent 上游 | 2–3 |
 | P2 宿主与 Node 16 | `desktop-win7` 移植、平台实现、兼容层、preload、严格验签、能力开关与界面隐藏 | 6–9 |
-| P3 前端 | CSS 后处理器（含主题选择器镜像）、回退样式、`check:win7-css`、Electron 22 下的视觉回归（两种主题、16 种强调色、100% / 125% / 150% 缩放） | 6–9 |
+| P3 前端 | CSS 后处理器（含主题选择器镜像）、回退样式、`check:win7-css`、Electron 22 下的视觉回归（两种主题、8 种强调色、100% / 125% / 150% 缩放） | 6–9 |
 | P4 工具链与打包 | Go / Rust / ripgrep / winpty 接入；`--win7` 打包目标与各门禁；`desktop.yml`；签名 | 5–8 |
 | P5 集成验收 | 第 7 节的用例全部执行，修复问题 | 8–12 |
 | **合计** | 首版候选（不含设计能力、浏览器控制） | **31–47** |
@@ -302,7 +384,7 @@ Electron 22 有两项安全能力上的缺口，要写进交付说明：没有 `
 | --- | --- | --- |
 | W13 | Office 预览 | docx / xlsx / pptx 预览正常；中文字体按 `%WINDIR%\Fonts` 正确匹配；服务异常退出后能重启 |
 | W14 | 能力开关 | 关掉的能力在界面上没有入口，也没有报错；运行时不注册对应能力；日志里没有反复重启 |
-| W15 | 强调色与主题 | 16 种强调色 × 两种主题，与现代版截图逐项比对，颜色差异在阈值内；设置页色块预览正确 |
+| W15 | 强调色与主题 | 8 种强调色 × 两种主题，与现代版截图逐项比对，颜色差异在阈值内；设置页色块预览正确 |
 
 环境：Win7 SP1 x64 补丁基线镜像（标准用户、中文系统）、只装 SP1 的裸镜像（只验证安装前检查能拦下并给出提示）、客户的企业镜像（代理、私有 CA、杀毒软件）。验收报告要记录系统信息、产物 SHA256 和逐项结果。截图反馈不能代替验收报告。
 
