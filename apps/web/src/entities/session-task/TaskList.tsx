@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话任务、调用方动作、翻译与共享按钮组件。
+ * [OUTPUT]: 提供 TaskList 与任务时长格式化。
+ * [POS]: 子任务弹层的列表；按类型分组并轮询展开的后台命令输出。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

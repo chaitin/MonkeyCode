@@ -21,6 +21,7 @@
 - [src/app/guidelines.md](src/app/guidelines.md)
 - [src/entities/branding/guidelines.md](src/entities/branding/guidelines.md)
 - [src/entities/image-preview/guidelines.md](src/entities/image-preview/guidelines.md)
+- [src/entities/session-task/guidelines.md](src/entities/session-task/guidelines.md)
 - [src/features/auth/guidelines.md](src/features/auth/guidelines.md)
 - [src/features/settings/guidelines.md](src/features/settings/guidelines.md)
 - [src/features/sessions/guidelines.md](src/features/sessions/guidelines.md)
