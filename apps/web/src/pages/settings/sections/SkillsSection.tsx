@@ -25,7 +25,7 @@ import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { ResourceOwner } from '../ResourceList'
 import { TagBadges, TagFilter } from '../TagFilter'
-import { SkillName } from '@/shared/ui/SkillName'
+import { SkillName, skillLabel } from '@/shared/ui/SkillName'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
@@ -185,8 +185,8 @@ export function SkillsSection() {
                           <ItemMedia variant="icon" className="size-9 rounded-lg bg-muted/60 text-muted-foreground"><HugeiconsIcon icon={BookOpen01Icon} className="size-4" /></ItemMedia>
                           <div className="min-w-0 flex-1 space-y-1">
                             {skill
-                              ? <Button variant="link" className="h-auto max-w-full min-w-0 justify-start p-0 text-left text-foreground" title={entry.name} onClick={() => setViewingId(skill.id)}><span className="truncate"><SkillName command={entry.command} name={entry.name} /></span></Button>
-                              : <span className="block truncate font-medium" title={entry.name}><SkillName command={entry.command} name={entry.name} /></span>}
+                              ? <Button variant="link" className="h-auto max-w-full min-w-0 justify-start p-0 text-left text-foreground" title={skillLabel(entry.command, entry.name)} onClick={() => setViewingId(skill.id)}><span className="min-w-0 max-w-full truncate"><SkillName command={entry.command} name={entry.name} primary="name" /></span></Button>
+                              : <span className="block truncate font-medium" title={skillLabel(entry.command, entry.name)}><SkillName command={entry.command} name={entry.name} primary="name" /></span>}
                             {entry.description && <p className="line-clamp-2 text-xs leading-5 break-words text-muted-foreground">{entry.description}</p>}
                             {entry.category === 'team' && entry.tags.length > 0 && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 pt-1">
                               <TagBadges tags={entry.tags} onSelect={id => filter({ ...query, tags: [id] })} />
@@ -224,7 +224,7 @@ export function SkillsSection() {
       </Tabs>
       {importing?.accountKey === accountKey && <SkillImportDialog key={accountKey} paths={importing.paths} onClose={() => setImporting(null)} />}
       {editing && <SkillDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
-      {viewing?.server && <SkillDetails key={viewing.id + ':' + viewing.server.version} skill={viewing.server} showTags={viewing.category === 'team'} onClose={() => setViewingId(null)} />}
+      {viewing?.server && <SkillDetails key={viewing.id + ':' + viewing.server.version} skill={viewing.server} command={viewing.command} showTags={viewing.category === 'team'} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'skill', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="skill" item={deleting} onClose={() => setDeleting(null)} />}
       {replacing && <ReplaceSkillDialog key={replacing.id} skill={replacing} onClose={() => setReplacing(null)} />}
@@ -232,7 +232,7 @@ export function SkillsSection() {
   )
 }
 
-function SkillDetails({ skill, showTags, onClose }: { skill: ServerSkill; showTags: boolean; onClose: () => void }) {
+function SkillDetails({ skill, command, showTags, onClose }: { skill: ServerSkill; command: string; showTags: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const getContent = useSettings((s) => s.getSkillContent)
   const [content, setContent] = useState<string | null>(null)
@@ -266,7 +266,7 @@ function SkillDetails({ skill, showTags, onClose }: { skill: ServerSkill; showTa
       ? t('settings.skills.contentTooLarge')
       : error ? t('settings.skills.contentUnavailable') : null
   return (
-    <ResourceDetailsDialog title={skill.name} description={skill.description} onClose={onClose}>
+    <ResourceDetailsDialog title={<SkillName command={command} name={skill.name} primary="name" />} description={skill.description} onClose={onClose}>
       {showTags && skill.tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {skill.tags.map((tag) => (

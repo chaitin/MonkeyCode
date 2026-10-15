@@ -253,7 +253,7 @@ export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedRes
   )
 }
 
-export function ResourceDetailsDialog({ title, description, children, onClose }: { title: string; description?: string; children: ReactNode; onClose: () => void }) {
+export function ResourceDetailsDialog({ title, description, children, onClose }: { title: ReactNode; description?: string; children: ReactNode; onClose: () => void }) {
   const { t } = useTranslation()
   return (
     <Dialog

@@ -23,7 +23,7 @@
 - `ServerExpertDialog.tsx`：实现 ServerExpertDialog 的模块边界；入口 ServerExpertDialog。
 - `ShortcutsSection.tsx`：实现 ShortcutsSection 的模块边界；入口 ShortcutsSection。
 - `SkillImportDialog.tsx`：实现 SkillImportDialog 的模块边界；入口 SkillImportDialog。
-- `SkillsSection.tsx`：实现 SkillsSection 的模块边界；入口 SkillsSection。
+- `SkillsSection.tsx`：实现 SkillsSection 的模块边界；入口 SkillsSection。列表和详情弹窗的技能名显示成「显示名 /命令名」。
 - `ToolsSection.tsx`：连接器列表与默认开关；独立授权缺少可用凭证时保持关闭并打开配置引导。
 - `UpdatesSection.tsx`：实现 UpdatesSection 的模块边界；入口 UpdatesSection。
 

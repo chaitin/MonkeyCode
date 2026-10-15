@@ -102,12 +102,18 @@ test('expert skills keep their command names and show a localized title; the sla
   assert.deepEqual(slash.matchSkillCommands(commands, '审查').map(command => command.name), ['review'], 'typing the translated name finds the command')
 })
 
-test('skill names render as /command followed by the display name', async () => {
+test('skill names put the command first when typing and the display name first when browsing', async () => {
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { createElement } = await import('react')
-  const { SkillName } = loader.load(loader.source('shared/ui/SkillName.tsx')) as typeof import('../src/shared/ui/SkillName.tsx')
-  const text = (props: { command?: string; name: string }) => renderToStaticMarkup(createElement(SkillName, props)).replace(/<[^>]+>/g, '')
-  assert.equal(text({ command: 'test', name: '测试skill中文' }), '/test 测试skill中文')
+  const { SkillName, skillLabel } = loader.load(loader.source('shared/ui/SkillName.tsx')) as typeof import('../src/shared/ui/SkillName.tsx')
+  const text = (props: { command?: string; name: string; primary?: 'command' | 'name' }) => renderToStaticMarkup(createElement(SkillName, props)).replace(/<[^>]+>/g, '')
+  assert.equal(text({ command: 'test', name: '测试skill中文' }), '/test 测试skill中文', 'the slash menu matches on the command, so it leads')
+  assert.equal(text({ command: 'test', name: '测试skill中文', primary: 'name' }), '测试skill中文 /test', 'lists lead with the name and tag the command after it')
   assert.equal(text({ command: 'test', name: 'test' }), '/test', 'a name equal to the command is not repeated')
+  assert.equal(text({ command: 'test', name: 'test', primary: 'name' }), '/test', 'the same holds when the name leads')
   assert.equal(text({ name: 'Undownloaded skill' }), 'Undownloaded skill', 'without a known command only the name is shown')
+  assert.equal(text({ name: 'Undownloaded skill', primary: 'name' }), 'Undownloaded skill')
+  assert.equal(skillLabel('test', '测试skill中文'), '测试skill中文 (/test)', 'tooltips spell out both')
+  assert.equal(skillLabel('test', 'test'), '/test')
+  assert.equal(skillLabel(undefined, 'Undownloaded skill'), 'Undownloaded skill')
 })

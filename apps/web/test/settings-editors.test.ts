@@ -2177,7 +2177,7 @@ test('team experts show localized text and avatars, search every language, and f
   assert.doesNotMatch(view.textContent!, /settings\.resources\.filterTags/, 'tags filter team resources only, like skills')
 })
 
-test('skills show /command followed by the localized name in settings and the composer menu', async t => {
+test('skills show the localized name followed by /command in settings and the composer menu', async t => {
   const data = config()
   data.server.skills = [{ id: 't', resourceId: 'skill/server/t', name: 'test', description: 'aaa', name_i18n: { 'zh-CN': '测试skill中文', 'en-US': 'Test skill name in English' },
     description_i18n: { 'zh-CN': '这是中文的描述' }, required: false, version: '1', updated_at: '', ready: true, tags: [], ownership_type: 'system', command_name: 'test' }]
@@ -2185,13 +2185,15 @@ test('skills show /command followed by the localized name in settings and the co
     name_i18n: { 'zh-CN': '测试skill中文' }, description_i18n: { 'zh-CN': '这是中文的描述' } }]
   const settingsView = await mount(t, SkillsSection, { config: data })
   const row = settingsView.querySelector('[data-skill-row]')!
-  assert.match(row.textContent!, /\/test 测试skill中文/)
+  assert.match(row.textContent!, /测试skill中文 \/test/, 'the name leads and the command follows as a tag')
+  assert.doesNotMatch(row.textContent!, /\/test 测试skill中文/)
+  assert.ok(row.querySelector('button[title="测试skill中文 (/test)"]'), 'the tooltip spells out both')
   assert.match(row.textContent!, /这是中文的描述/)
   const view = await mount(t, ConversationCapabilities, { config: data, sessionResources: {} }, {
     expertId: '', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {},
   })
   await openCapabilities(view, 'skills')
-  assert.match(activeSubmenu()!.textContent!, /\/test 测试skill中文/)
+  assert.match(activeSubmenu()!.textContent!, /测试skill中文 \/test/)
 })
 
 test('connector icons fall back to the connector icon when the image cannot be read', async t => {

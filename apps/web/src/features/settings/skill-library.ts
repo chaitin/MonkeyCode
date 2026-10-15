@@ -24,7 +24,7 @@ export interface SkillEntry {
   category: ResourceCategory
   tags: { id: string; name: string }[]
   server?: ServerSkill
-  /** 命令名：服务端解析 SKILL.md 得到的原始 name，不翻译；列表显示成「/命令名 显示名」 */
+  /** 命令名：服务端解析 SKILL.md 得到的原始 name，不翻译；列表显示成「显示名 /命令名」 */
   command: string
   /** name 是显示的名称，用于排序；names 是所有语言的名称（含命令名），用于匹配 */
   search: { name: string; names: string; tags: string; description: string }

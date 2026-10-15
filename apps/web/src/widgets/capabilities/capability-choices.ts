@@ -23,7 +23,7 @@ export interface CapabilityChoice extends ResourceOwnership {
   change?: Exclude<ResourcePreferenceChange, { kind: 'connector_credential' | 'skill_selection' }>
   /** 搜索文本：服务端资源带上所有语言的名称和描述，缺省用名称加描述 */
   search?: string
-  /** 技能的命令名：服务端解析 SKILL.md 得到的原始 name，不翻译；菜单显示成「/命令名 显示名」 */
+  /** 技能的命令名：服务端解析 SKILL.md 得到的原始 name，不翻译；技能面板显示成「显示名 /命令名」，`/` 菜单显示成「/命令名 显示名」 */
   command?: string
 }
 

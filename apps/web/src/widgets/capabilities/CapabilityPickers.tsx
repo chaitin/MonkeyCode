@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
- * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择。
+ * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择。
  * [POS]: composer 能力菜单的交互视图；未满足凭证条件时交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -87,7 +87,7 @@ function Choice({ item, disabled, onChange }: { item: CapabilityChoice; disabled
     }}>
     <span className="capability-initial" aria-hidden="true">{pending ? <Spinner className="size-3.5" /> : item.name.slice(0, 1).toLocaleUpperCase()}</span>
     <span className="min-w-0 flex-1">
-      <span className="capability-name">{item.command ? <SkillName command={item.command} name={item.name} /> : item.name}</span>
+      <span className="capability-name">{item.command ? <SkillName command={item.command} name={item.name} primary="name" /> : item.name}</span>
       {item.description && <span className="capability-description">{item.description}</span>}
       <OriginLabel resource={item} />
       <Issue value={item.issue} />
