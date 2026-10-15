@@ -1,4 +1,4 @@
-// [INPUT]: 依赖登录语言、回调校验结果与宿主的桌面唤起能力。
+// [INPUT]: 依赖登录语言、回调校验结果与宿主的现代版或兼容版桌面唤起能力。
 // [OUTPUT]: 提供 OAuth 回调的授权完成页和错误页 HTML。
 // [POS]: identity 的浏览器页面；固定链接只唤起桌面，凭据交换仍由 login.go 完成。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,9 +11,11 @@ import "html"
 // 与 desktop/src/main/app-links.ts 及安装包的协议声明保持一致；不携带 code、state 或 token。
 const desktopOpenURL = "monkeyai://open"
 const developmentOpenURL = "monkeyai-dev://open"
+const legacyDesktopOpenURL = "monkeyai-legacy://open"
+const legacyDevelopmentOpenURL = "monkeyai-legacy-dev://open"
 
 func validDesktopReturn(target string) bool {
-	return target == desktopOpenURL || target == developmentOpenURL
+	return target == desktopOpenURL || target == developmentOpenURL || target == legacyDesktopOpenURL || target == legacyDevelopmentOpenURL
 }
 
 type loginPageText struct {
