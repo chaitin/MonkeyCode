@@ -83,6 +83,14 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
   }
   root.walkDecls(decl => { decl.value = transformValue(decl.value) })
   root.walkAtRules(rule => { rule.params = transformValue(rule.params, true) })
+  const dependencies = new Set([...expressions.values()].flatMap(entry => [...entry.variables]))
+  for (const name of dependencies) for (const definition of definitions.get(name) ?? []) {
+    // 条件、注册属性与 important 会改变级联；当前主题求值器不能将它们当成普通覆盖。
+    if (definition.important || definition.kind === 'registration' || definition.context.some(entry => entry.type === 'atrule' && entry.name !== 'layer')) {
+      throw new Error(`Color definition needs explicit cascade support: ${name}: ${definition.selector ?? definition.kind}`)
+    }
+    for (const nested of directVariables(definition.value)) dependencies.add(nested)
+  }
   const generated = []
   for (const context of contexts) {
     const rule = postcss.rule({ selector: context.selector })

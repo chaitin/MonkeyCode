@@ -75,6 +75,15 @@ test('经审查的缺失变量可取字面量回退，新增定义时强制复�
   assert.throws(() => transformWin7Css(':root{--success:green}.x{color:color-mix(in srgb,var(--success,#16a34a),transparent)}',options), /now has a definition/)
 })
 
+test('有条件、注册或 important 的颜色来源不被错误地展开成全局值', () => {
+  const use = '.x{color:color-mix(in srgb,var(--alias),transparent)}'
+  const alias = ':root{--alias:var(--color)}'
+  for (const definition of ['@media (min-width:10px){:root{--color:red}}', ':root{--color:red!important}', '@property --color{syntax:"<color>";inherits:false;initial-value:red}']) {
+    assert.throws(() => transformWin7Css(definition + alias + use), /explicit cascade support/)
+  }
+  assert.doesNotThrow(() => transformWin7Css('@layer theme{:root{--color:red}}' + alias + use))
+})
+
 test('条件中的混色改成受支持颜色；未知继承色与布局不会静默删除', () => {
   const result = transformWin7Css('@supports (color:color-mix(in lab,red,red)){.x{color:oklch(.5 0 0)}}')
   assert.equal(analyzeStylesheets([{file:'fixture.css',css:result.css}]).summary.total,0)
