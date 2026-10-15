@@ -1,5 +1,5 @@
 ; [INPUT]: 依赖 electron-builder 的升级标志、安装范围、MUI/Win32 控件与 Web 构建入口。
-; [OUTPUT]: 主动更新显示活动进度并自动启动；后台更新静默；校验启动文件并保存安装耗时。
+; [OUTPUT]: 主动更新显示活动进度、校验后填满并短暂显示完成，再自动启动；后台更新静默。
 ; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程。
 ; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 
@@ -8,8 +8,10 @@
 !include FileFunc.nsh
 !include WinMessages.nsh
 !define MONKEYAI_PBM_SETMARQUEE 0x40a
+!define MONKEYAI_PBS_MARQUEE 0x8
 !define MONKEYAI_MARQUEE_STYLE 0x50000008 ; WS_CHILD | WS_VISIBLE | PBS_MARQUEE
 !define MONKEYAI_MARQUEE_ID 19801
+!define MONKEYAI_COMPLETE_DISPLAY_MS 1200
 
 ; --- 本次构建的入口：名称由 Vite 产物读取，缺失时直接阻断打包 ---
 !searchparse /file "${PROJECT_DIR}/../web/dist/index.html" 'src="/assets/' MONKEYAI_ENTRY_SCRIPT '"'
@@ -24,6 +26,8 @@ Var MonkeyAIStarted
 Var MonkeyAIUpdateTitle
 Var MonkeyAIUpdateSubtitle
 Var MonkeyAIVerifyingText
+Var MonkeyAICompleteTitle
+Var MonkeyAIStartingText
 Var MonkeyAIFailureText
 Var MonkeyAILaunchFailureText
 
@@ -91,6 +95,7 @@ Var MonkeyAILaunchFailureText
   StrCpy $MonkeyAIValidated "1"
   Push "payload-verified"
   Call MonkeyAIInstallLog
+  Call MonkeyAIShowUpdateComplete
 !macroend
 
 ; --- 普通安装保留完成页；主动更新在校验成功后启动一次并跳过完成页 ---
@@ -148,6 +153,8 @@ Var MonkeyAILaunchFailureText
     StrCpy $MonkeyAIUpdateTitle "Updating ${PRODUCT_NAME}"
     StrCpy $MonkeyAIUpdateSubtitle "The app will open automatically when the update is complete. Please wait."
     StrCpy $MonkeyAIVerifyingText "Checking the installed files..."
+    StrCpy $MonkeyAICompleteTitle "Update complete"
+    StrCpy $MonkeyAIStartingText "Starting ${PRODUCT_NAME}..."
     StrCpy $MonkeyAIFailureText "Installation is incomplete. An application file is missing, empty, or unreadable. Please run the installer again."
     StrCpy $MonkeyAILaunchFailureText "The update is installed, but the app could not be opened. Please start it from the shortcut."
     IntOp $0 $LANGUAGE & 0x3ff
@@ -155,6 +162,8 @@ Var MonkeyAILaunchFailureText
       StrCpy $MonkeyAIUpdateTitle "正在更新 ${PRODUCT_NAME}"
       StrCpy $MonkeyAIUpdateSubtitle "更新完成后将自动打开应用，请稍候。"
       StrCpy $MonkeyAIVerifyingText "正在检查安装文件…"
+      StrCpy $MonkeyAICompleteTitle "更新完成"
+      StrCpy $MonkeyAIStartingText "正在启动 ${PRODUCT_NAME}…"
       StrCpy $MonkeyAIFailureText "安装未完成：应用文件缺失、为空或暂时无法读取。请重新运行安装包。"
       StrCpy $MonkeyAILaunchFailureText "更新已安装，但无法自动打开应用。请通过快捷方式启动。"
     ${EndIf}
@@ -242,6 +251,37 @@ Var MonkeyAILaunchFailureText
     Pop $5
     Pop $4
     Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+
+  ; --- 完成反馈：仅在安装和文件校验成功后显示，随后沿用完成页的单次启动入口 ---
+  Function MonkeyAIShowUpdateComplete
+    ${If} $MonkeyAIVisibleUpdate != "1"
+      Return
+    ${EndIf}
+    Push $0
+    Push $1
+    Push $2
+    !insertmacro MUI_HEADER_TEXT "$MonkeyAICompleteTitle" "$MonkeyAIStartingText"
+    GetDlgItem $0 $mui.InstFilesPage ${MONKEYAI_MARQUEE_ID}
+    ${If} $0 != 0
+      ; 先停止动画并移除 marquee 样式，再设置确定进度；不能向 marquee 发送 PBM_SETPOS。
+      SendMessage $0 ${MONKEYAI_PBM_SETMARQUEE} 0 0
+      System::Call 'user32::GetWindowLongW(p r0, i ${GWL_STYLE}) i.r1'
+      IntOp $2 ${MONKEYAI_PBS_MARQUEE} ~
+      IntOp $1 $1 & $2
+      System::Call 'user32::SetWindowLongW(p r0, i ${GWL_STYLE}, i r1) i'
+    ${Else}
+      StrCpy $0 $mui.InstFilesPage.ProgressBar
+    ${EndIf}
+    SendMessage $0 ${PBM_SETRANGE32} 0 100
+    SendMessage $0 ${PBM_SETPOS} 100 0
+    Push "update-complete"
+    Call MonkeyAIInstallLog
+    ; 此函数在安装工作线程执行；停留供用户读完提示，界面线程继续响应和绘制。
+    Sleep ${MONKEYAI_COMPLETE_DISPLAY_MS}
     Pop $2
     Pop $1
     Pop $0

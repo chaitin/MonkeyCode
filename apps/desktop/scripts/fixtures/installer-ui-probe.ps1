@@ -1,11 +1,11 @@
-# [INPUT]: 接收隔离安装器 PID、可执行路径、界面场景与预期失败文件名。
-# [OUTPUT]: 首次安装逐页确认；失败场景仅确认包含预期文件名的可见提示。
-# [POS]: 原生安装界面烟测；只操作指定进程，首次安装遇到错误弹窗即停止推进。
+# [INPUT]: 接收原子发布的隔离安装器 PID 文件、可执行路径、界面场景与预期失败文件名。
+# [OUTPUT]: 原子发布就绪信号；限时查询进度和窗口响应，首次安装逐页确认，升级观察完成，失败仅确认指定错误。
+# [POS]: 原生安装界面烟测；只操作指定进程，升级观察不点击按钮，首次安装遇到错误弹窗即停止推进。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 param(
-  [Parameter(Mandatory = $true)][int]$InstallerProcessId,
+  [Parameter(Mandatory = $true)][string]$InstallerProcessFile,
   [Parameter(Mandatory = $true)][string]$InstallerExecutable,
-  [Parameter(Mandatory = $true)][ValidateSet('wizard', 'error')][string]$Mode,
+  [Parameter(Mandatory = $true)][ValidateSet('wizard', 'error', 'update')][string]$Mode,
   [string]$ExpectedFileName = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -22,13 +22,34 @@ public static class InstallerDialogProbe {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr window, StringBuilder text, int length);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowStyle(IntPtr window, int index);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out UIntPtr result);
 }
 '@
 
+# 跨进程查询均设置超时；查询进度条也可能遇到挂起窗口，不能先同步阻塞再检查响应。
+function Send-InstallerMessage([IntPtr]$Window, [uint32]$Message) {
+  [UIntPtr]$reply = [UIntPtr]::Zero
+  if ([InstallerDialogProbe]::SendMessageTimeout($Window, $Message, [IntPtr]::Zero, [IntPtr]::Zero, 2, 500, [ref]$reply) -eq [IntPtr]::Zero) {
+    throw "Installer window did not respond to message $Message."
+  }
+  return $reply.ToUInt64()
+}
+
+# --- 就绪握手：编译探针后才允许 Node 启动短时间显示完成提示的安装器 ---
 $deadline = [DateTime]::UtcNow.AddSeconds(40)
+[IO.File]::WriteAllText($InstallerProcessFile + '.ready.tmp', "ready`n")
+[IO.File]::Move($InstallerProcessFile + '.ready.tmp', $InstallerProcessFile + '.ready')
+$processText = ''
+while ($processText -notmatch '^\d+\s+$') {
+  if ([DateTime]::UtcNow -ge $deadline) { throw 'Timed out waiting for installer PID.' }
+  if (Test-Path -LiteralPath $InstallerProcessFile) { $processText = [IO.File]::ReadAllText($InstallerProcessFile) }
+  if ($processText -notmatch '^\d+\s+$') { Start-Sleep -Milliseconds 50 }
+}
+[int]$InstallerProcessId = $processText.Trim()
 $initialProcess = Get-Process -Id $InstallerProcessId -ErrorAction Stop
 $null = $initialProcess.Handle
 if (-not [string]::Equals($initialProcess.Path, $InstallerExecutable, [StringComparison]::OrdinalIgnoreCase)) {
@@ -37,6 +58,7 @@ if (-not [string]::Equals($initialProcess.Path, $InstallerExecutable, [StringCom
 $script:confirmed = $false
 $script:pages = 0
 $script:lastPage = ''
+$script:completionWatch = $null
 while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
   # 持有原进程句柄判断退出，避免退出边界反复查询 PID 造成误判。
   if ($initialProcess.HasExited) {
@@ -45,28 +67,57 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
       $script:confirmed = $true
       break
     }
-    throw 'Installer exited before the expected error dialog appeared.'
+    throw "Installer exited before the expected UI was confirmed: $Mode"
   }
+  $script:completionThisPass = $false
   $visitWindow = [InstallerDialogProbe+WindowCallback] {
     param($window, $unused)
     [uint32]$owner = 0
     [void][InstallerDialogProbe]::GetWindowThreadProcessId($window, [ref]$owner)
     if ($owner -ne $InstallerProcessId -or -not [InstallerDialogProbe]::IsWindowVisible($window)) { return $true }
     $script:matchingText = $false
+    $script:completeProgress = $false
     $script:pageText = [Text.StringBuilder]::new()
     $visitChild = [InstallerDialogProbe+WindowCallback] {
       param($child, $unusedChild)
+      if (-not [InstallerDialogProbe]::IsWindowVisible($child)) { return $true }
       $text = [Text.StringBuilder]::new(4096)
       [void][InstallerDialogProbe]::GetWindowText($child, $text, $text.Capacity)
       if ($text.ToString().Contains($ExpectedFileName)) { $script:matchingText = $true }
       [void]$script:pageText.AppendLine($text.ToString())
+      if ($Mode -eq 'update') {
+        $class = [Text.StringBuilder]::new(256)
+        [void][InstallerDialogProbe]::GetClassName($child, $class, $class.Capacity)
+        # GWL_STYLE / PBS_MARQUEE；完成后必须是确定进度，不能继续循环滚动。
+        if ($class.ToString() -eq 'msctls_progress32' -and
+            ([InstallerDialogProbe]::GetWindowStyle($child, -16) -band 0x8) -eq 0) {
+          $position = Send-InstallerMessage $child 0x408
+          $maximum = Send-InstallerMessage $child 0x407
+          if ($maximum -gt 0 -and $position -eq $maximum) { $script:completeProgress = $true }
+        }
+      }
       return $true
     }
     [void][InstallerDialogProbe]::EnumChildWindows($window, $visitChild, [IntPtr]::Zero)
+    $page = $script:pageText.ToString()
+    # Unicode 转义避免 Windows PowerShell 按系统代码页读取无 BOM 脚本时误解中文。
+    if ($Mode -eq 'update' -and $script:completeProgress -and
+        $page -match 'Update complete|\u66f4\u65b0\u5b8c\u6210' -and
+        $page -match 'Starting |\u6b63\u5728\u542f\u52a8 ') {
+      [void](Send-InstallerMessage $window 0)
+      $script:completionThisPass = $true
+      if ($null -eq $script:completionWatch) { $script:completionWatch = [Diagnostics.Stopwatch]::StartNew() }
+      if ($script:completionWatch.ElapsedMilliseconds -ge 500) {
+        $script:confirmed = $true
+        return $false
+      }
+    }
     $next = [InstallerDialogProbe]::GetDlgItem($window, 1)
     if ($Mode -eq 'error' -and $script:matchingText -and $next -ne [IntPtr]::Zero) {
       # WM_COMMAND / IDOK：只确认包含本例失败文件名的原生提示。
-      [void][InstallerDialogProbe]::SendMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)
+      if (-not [InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)) {
+        throw 'Could not confirm the installer error dialog.'
+      }
       $script:confirmed = $true
       return $false
     }
@@ -74,7 +125,6 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
         [InstallerDialogProbe]::GetDlgItem($window, 2) -ne [IntPtr]::Zero -and
         [InstallerDialogProbe]::GetDlgItem($window, 3) -ne [IntPtr]::Zero -and
         $next -ne [IntPtr]::Zero -and [InstallerDialogProbe]::IsWindowEnabled($next)) {
-      $page = $script:pageText.ToString()
       if ($page -ne $script:lastPage) {
         # 只按向导主窗口的下一步/完成；模态错误会禁用主窗口，不会被误确认。
         if ([InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)) {
@@ -86,6 +136,7 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
     return $true
   }
   [void][InstallerDialogProbe]::EnumWindows($visitWindow, [IntPtr]::Zero)
+  if (-not $script:completionThisPass) { $script:completionWatch = $null }
   if (-not $script:confirmed) { Start-Sleep -Milliseconds 100 }
 }
 if (-not $script:confirmed) { throw "Installer UI check timed out: $Mode $ExpectedFileName" }
