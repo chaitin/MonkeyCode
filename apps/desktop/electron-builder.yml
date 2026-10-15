@@ -1,5 +1,5 @@
 # [INPUT]: 依赖桌面构建产物、图标源图、web 资源和各平台运行时二进制。
-# [OUTPUT]: 按应用文件白名单生成安装包、更新元数据和系统协议声明；通用更新源使用单段 Range。
+# [OUTPUT]: 生成安装包与更新元数据；Windows 主动更新显示进度，后台更新保持静默。
 # [POS]: 桌面分发配置；app-links.ts 接收安装包注册的打开应用链接。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 appId: com.chaitin.monkeyai
@@ -147,6 +147,7 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  include: scripts/windows-installer.nsh
 linux:
   icon: resources/icon.png
   files:

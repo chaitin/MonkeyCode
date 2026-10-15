@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度。
  * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数。
- * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，Windows 静默安装并重启。
+ * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，安装器解释 Windows 重启参数。
  * 偏好由宿主持久化，runtime 不参与更新决策。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -231,7 +231,7 @@ export function createUpdateController(
         if (disposed || status.state !== 'installing') return
         const install = () => {
           if (disposed || status.state !== 'installing') return
-          // Windows 更新跳过 NSIS 安装向导；静默安装完成后重新打开应用。
+          // 保留旧客户端兼容参数；新 Windows 安装器据此显示主动更新进度并自动重启。
           try { updater.quitAndInstall(true, true) } catch (error) { fail(error) }
         }
         try {

@@ -44,7 +44,7 @@
 - `session-notifications.ts`：发送方校验由 ipc.handle 统一做；目标格式不对只是不弹，不算错误。
 - `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
 - `tray-menu.ts`：生成中英文托盘动作；更新入口按更新状态显示，安全存储入口由 Linux 宿主提供。
-- `update-controller.ts`：协调更新状态、提醒与偏好持久化；下载就绪后交给宿主调度安装，Windows 静默安装并重新打开应用。
+- `update-controller.ts`：协调更新状态、提醒与偏好持久化；下载就绪后交给宿主调度安装，沿用旧客户端兼容参数，由 Windows 安装器显示主动更新进度并自动重启。
 - `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；覆盖更新地址时保持单段 Range；Windows 主动更新在 will-quit 阶段启动安装器。
 - `web-payload.ts`：界面文件不可读时的原生文案与恢复策略；合并并发提示，提供重载、可用更新与退出，失败后再次唤起可重试。
 - `web-protocol.ts`：主窗口本地资源传输；关键文件读取失败后有限重试，每次重新校验路径，记录失败路径与错误码，耗尽后通知原生恢复入口；错误响应不缓存。

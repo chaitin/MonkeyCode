@@ -1,5 +1,5 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包；仅 macOS 产物标记 unsigned，Windows 正常签名，Linux 使用默认模式。
+# [OUTPUT]: 构建并校验四个平台安装包；Windows 加验原生升级流程；仅 macOS 产物标记 unsigned。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
@@ -149,6 +149,10 @@ jobs:
       - name: Build and package
         env: *release_environment
         run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ matrix.unsigned && '--unsigned' || '' }}
+
+      - name: Verify Windows installer update flow
+        if: matrix.platform == 'win'
+        run: pnpm --filter @monkeyai/desktop smoke:installer
 
       # 构建保持 ARM64 host；烟测用独立 x64 Electron 与 x64 Node，避免误测保留的 host binaries。
       # runner 必须预装 Rosetta；缺失时架构探测直接失败，不跳过验证。
