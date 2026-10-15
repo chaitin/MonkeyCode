@@ -23,7 +23,7 @@
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。
 - `files.ts`：可信主窗口经原生保存对话框保存导出二进制，主进程写入完成后才返回成功；取消不写入，不接收 renderer 指定路径，也不经 Chromium 下载队列。
-- `fonts.ts`：实现 fonts 的模块边界；入口 parseMacFonts、listSystemFonts。
+- `fonts.ts`：枚举并缓存系统字体；Windows 使用 PowerShell 2.0 语法，输出仍按行解析。
 - `hotkeys.ts`：内嵌浏览器和 HTML 预览是独立的 WebContentsView，焦点在里面时主窗口的页面收不到任何键盘事件。
 - `html-preview-host.ts`：隔离 HTML 预览与离屏截图；按目标像素尺寸输出，不叠加屏幕倍率，capturePage 回退也归一化尺寸；完全不透明结果编码为高质量 JPEG，透明及半透明结果保留 PNG；使用共享预览错误码。
 - `html-preview.ts`：来源按账号、会话和文件隔离；刷新使用新地址，但保留该文件的 localStorage；CSP 图片来源额外仅允许本机 /files/ 受保护资源端点，不放开其他本机接口。
