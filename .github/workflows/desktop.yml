@@ -1,11 +1,12 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包；签名凭据缺失时降级为未签名并标记 -unsigned，Windows 加验原生升级流程，Linux 仅测试 Electron 显式禁用 sandbox。
+# [OUTPUT]: 构建并校验四个平台安装包；签名凭据缺失时降级为未签名并标记 -unsigned，Windows 加验原生升级流程，Linux 仅测试 Electron 显式禁用 sandbox，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包，产物作为 workflow artifact 上传。
 # 签名凭据齐全时严格签名；缺失或 matrix unsigned 为 true 时降级为 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
+# Electron 冒烟需要 GUI 会话：macOS 无人登录 GUI 时 Electron 连不上 WindowServer 会崩溃。scripts/desktop-session.mjs 探测后写 available；无 GUI 时冒烟以 rc=1 明确失败但 continue-on-error 放行，有 GUI 时失败照常让 job 失败。
 name: desktop
 
 on:
@@ -226,10 +227,19 @@ jobs:
           }
           if ($bad.Count -gt 0) { throw ("unsigned or invalid signature: " + ($bad -join ', ')) }
 
+      # Electron 需要 WindowServer：自托管 macOS 机器若无人登录 GUI，Electron 一启动就连不上而崩溃，
+      # 这不是代码问题。探测结果只用来决定两项冒烟失败时是否放行：无 GUI 时冒烟以 rc=1 明确失败但不阻断 job，
+      # 有 GUI 时照常验证，冒烟失败仍然让 job 失败。
+      - name: Detect desktop session
+        id: desktop-session
+        run: node scripts/desktop-session.mjs
+
       # job 容器禁止 Chromium 创建 namespace；仅以下测试进程关闭 sandbox，不扩大容器权限。
       - name: Verify Electron resource runtime
+        continue-on-error: ${{ steps.desktop-session.outputs.available != 'true' }}
         shell: bash
         run: |
+          node scripts/desktop-session.mjs --require
           if [[ "${{ matrix.platform }}" == "linux" ]]; then
             MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop smoke:resources
           else
@@ -239,8 +249,10 @@ jobs:
       # 前端产物缺失时窗口一片白、渲染进程发不出任何 IPC，只有主进程还能提示和更新。
       # 这条链路平时不会被触发，不在 CI 里跑就只能等下一次事故才发现它坏了。
       - name: Verify blank-window recovery
+        continue-on-error: ${{ steps.desktop-session.outputs.available != 'true' }}
         shell: bash
         run: |
+          node scripts/desktop-session.mjs --require
           if [[ "${{ matrix.platform }}" == "linux" ]]; then
             MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop smoke:payload
           else

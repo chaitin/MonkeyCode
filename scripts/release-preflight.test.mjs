@@ -213,7 +213,9 @@ test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双
   for (const name of ['Verify Electron resource runtime', 'Verify blank-window recovery']) {
     const smoke = steps.find(step => step.name === name)
     assert.ok(steps.indexOf(node) < steps.indexOf(smoke))
-    assert.equal(smoke.if, undefined, '保留所有平台的 smoke 验证')
+    // 有 GUI 时照常验证并让失败暴露；只有探测到没有 GUI 才放行这一次失败。
+    assert.equal(smoke['continue-on-error'], "${{ steps.desktop-session.outputs.available != 'true' }}")
+    assert.equal(smoke.if, undefined, '冒烟仍然执行，靠 continue-on-error 决定是否阻断 job')
   }
   const credentials = Object.entries(build.env).filter(([key]) => /^(CSC_|WIN_SIGN_|APPLE_)/.test(key))
   assert.equal(credentials.length, 13)
@@ -256,7 +258,8 @@ test('desktop 仅 Linux job 容器的两项 smoke 显式关闭测试 sandbox', (
     assert.equal(step.env?.MONKEYAI_TEST_NO_SANDBOX, undefined, '开关不能泄漏到整个步骤或打包环境')
     const command = commands.get(step.name)
     if (command) {
-      assert.equal(step.run.trim(), `if [[ "\${{ matrix.platform }}" == "linux" ]]; then
+      assert.equal(step.run.trim(), `node scripts/desktop-session.mjs --require
+          if [[ "\${{ matrix.platform }}" == "linux" ]]; then
             MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop ${command}
           else
             pnpm --filter @monkeyai/desktop ${command}
@@ -265,4 +268,21 @@ test('desktop 仅 Linux job 容器的两项 smoke 显式关闭测试 sandbox', (
       assert.ok(!step.run?.includes('MONKEYAI_TEST_NO_SANDBOX'), step.name)
     }
   }
+})
+
+test('desktop 在两项 Electron 冒烟上按 GUI 会话决定是否放行失败', () => {
+  const steps = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8')).jobs.build.steps
+  const detection = steps.find(step => step.id === 'desktop-session')
+  assert.ok(detection, '需要一个探测桌面会话的步骤')
+  assert.equal(detection.run, 'node scripts/desktop-session.mjs')
+  assert.equal(detection['continue-on-error'], undefined, '探测步骤自身不能放行失败')
+  const smokes = steps.filter(step => ['Verify Electron resource runtime', 'Verify blank-window recovery'].includes(step.name))
+  assert.equal(smokes.length, 2)
+  for (const smoke of smokes) {
+    assert.equal(smoke['continue-on-error'], "${{ steps.desktop-session.outputs.available != 'true' }}", `${smoke.name} 只在无 GUI 时放行`)
+    assert.ok(smoke.run.startsWith('node scripts/desktop-session.mjs --require\n'), `${smoke.name} 无 GUI 时要以 rc=1 明确失败`)
+    assert.ok(smoke.run.includes('pnpm --filter @monkeyai/desktop smoke:'), `${smoke.name} 保留真实冒烟命令`)
+    assert.ok(steps.indexOf(detection) < steps.indexOf(smoke), '探测必须先于冒烟')
+  }
+  assert.ok(!detection.run.includes('--no-sandbox'))
 })

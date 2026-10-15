@@ -3,6 +3,7 @@
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
 desktop 先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；matrix 的 unsigned 为 true 时强制未签名（当前仅 macOS 双架构）；凭据齐全时按原严格流程签名并核验 Windows Authenticode。
+desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI 登录会话（/dev/console 属于 root）时 Electron 连不上 WindowServer 会崩溃，此时写 available=false；两项冒烟仍会执行，但 continue-on-error 由该 output 决定——无 GUI 时冒烟步骤以 rc=1（--require 守卫）明确失败并被放行，job 继续；有 GUI 时照常验证，冒烟失败仍然让 job 失败。Linux（xvfb）与 Windows 恒为可用。判定只看会话是否存在，不看冒烟输出，不会掩盖真实失败。
 
 成员清单：
 
