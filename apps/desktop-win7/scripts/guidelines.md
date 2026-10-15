@@ -6,6 +6,7 @@
 
 - `after-pack.cjs`：签名前校验完整兼容包，移除 Electron 默认应用。
 - `electron-dist.cjs`：只接受 Windows x64，使用锁定的官方 Electron 归档。
+- `installer-smoke.mjs`：Windows 上运行真实安装器 CHECKONLY，要求退出成功且未创建目标目录。
 - `installer-probe.test.mjs`：Windows 上验证 PowerShell 探针的版本、架构和退出码。
 
 - `css-smoke.mjs`：在真实 Electron 44/22 比较主题、强调色与局部继承作用域的混色像素。

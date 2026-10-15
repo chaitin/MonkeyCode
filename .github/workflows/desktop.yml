@@ -307,11 +307,14 @@ jobs:
           pnpm --filter @monkeyai/desktop-win7 smoke:compat
           pnpm --filter @monkeyai/desktop-win7 smoke:platform
           pnpm --filter @monkeyai/desktop-win7 smoke:startup
-          $installers = @(Get-ChildItem apps/desktop-win7/dist -Filter 'MonkeyAI-*-win7-x64.exe')
-          if ($installers.Count -ne 1) { throw 'Expected one Win7 installer.' }
-          $installer = $installers[0]
-          $probe = Start-Process -FilePath $installer.FullName -ArgumentList '/CHECKONLY', '/S' -PassThru -Wait
-          if ($probe.ExitCode -ne 0) { throw "Installer prerequisite probe failed: $($probe.ExitCode)" }
+          pnpm --filter @monkeyai/desktop-win7 smoke:installer
+
+      - name: Prepare and exercise Win7 acceptance kit
+        if: matrix.flavor == 'win7'
+        shell: pwsh
+        run: |
+          node scripts/prepare-win7-acceptance.mjs
+          ./.cache/win7-acceptance/win7-acceptance.ps1 -AppDirectory apps/desktop-win7/dist/win-unpacked -ReportDirectory .cache/win7-buildhost-evidence -AllowModern
 
       # Secret 优先，兼容同名 Variable。脚本输出 configured，避免在 if 中直接引用 Secret。
       # URL 可能带 Basic Auth 凭据，只注入上传步骤；未配置时由下一步归档到 GitHub。
@@ -331,5 +334,17 @@ jobs:
             apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/updates/
             apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/SHA256SUMS-*.txt
             apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/win7-*-verification.json
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Save Win7 acceptance kit
+        if: matrix.flavor == 'win7'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monkeyai-win7-acceptance
+          path: |
+            .cache/win7-acceptance/
+            .cache/win7-buildhost-evidence/
+            .cache/win7-installer/
           compression-level: 0
           if-no-files-found: error

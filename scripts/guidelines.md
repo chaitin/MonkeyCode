@@ -7,6 +7,10 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
+- `prepare-win7-acceptance.mjs`：生成独立官方 Electron 验收工具、Root 探针与输入摘要。
+- `win7-acceptance.ps1`：PowerShell 2.0 验收入口，不使用发行主程序的 Node 模式。
+- [fixtures/guidelines.md](fixtures/guidelines.md)：目标机自动探针与临时夹具。
+
 - `activate-msvc.ps1`：为 Windows runner 激活官方 Visual Studio x64 工具与 SDK，写入后续步骤环境。
 - `prepare-win7-rust.mjs`：核对官方 nightly 清单并安装固定 Rust 与 rust-src。
 - `rust-win7.mjs`：共享 Windows MSVC 构建环境、源码摘要与静态 CRT/PE 检查。

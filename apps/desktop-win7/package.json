@@ -15,7 +15,8 @@
     "smoke:startup": "node scripts/ensure-electron.mjs && node scripts/startup-smoke.mjs",
     "smoke:platform": "node scripts/ensure-electron.mjs && node scripts/platform-smoke.mjs",
     "smoke:css": "node scripts/css-smoke.mjs",
-    "smoke:layout": "node scripts/layout-smoke.mjs"
+    "smoke:layout": "node scripts/layout-smoke.mjs",
+    "smoke:installer": "node scripts/installer-smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.30.0",

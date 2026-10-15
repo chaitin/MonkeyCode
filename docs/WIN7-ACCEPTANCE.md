@@ -1,0 +1,50 @@
+# Win7 兼容版验收
+
+状态：验收工具与清单已准备；没有目标机通过记录。独立探针不等于完整应用验收。
+
+构建在 Windows x64 MSVC 开发环境执行：
+
+```powershell
+node scripts/prepare-win7-rust.mjs
+node scripts/ripgrep-win7.mjs
+pnpm package --win7 --dir --unsigned
+node scripts/prepare-win7-acceptance.mjs
+```
+
+正式 NSIS 由同一 tag 的 Win7 矩阵构建，必须提供独立更新根地址、完整证书 Subject 和签名服务配置。先核对发行 SHA256SUMS，再安装。不要把日常 CI 的 unsigned 目录包交付给用户。
+
+把 `.cache/win7-acceptance` 整目录复制到目标机。在普通用户的 PowerShell 中运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -AppDirectory 'C:\Users\tester\AppData\Local\Programs\MonkeyAI Legacy' -ReportDirectory 'C:\Win7Evidence'
+```
+
+安装路径以实际选择为准。目标须为 Win7 SP1 x64。`-AllowModern` 仅用于现代 Windows 验证夹具，报告的 win7 必须为 false，不能签署目标机验收。
+
+工具包使用独立、经归档摘要核验的官方 Electron 22 运行探针。安装程序的 RunAsNode fuse 保持关闭；探针不修改安装目录、不读取真实账号密钥。测试 profile、中文工作区和搜索文件都在单独临时目录。报告包含系统补丁列表、应用摘要、Root 删除边界、Go/Office 服务启动和鉴权、嵌入 ripgrep 的 PCRE2/中文搜索，以及 WinPTY 输入、尺寸、Ctrl+C 和退出结果。
+
+成功输出只代表自动子集。Office 自动探针只验证服务健康与 token，不能代替文档转换。安装、登录、GUI、更新和企业环境必须逐项执行下表。
+
+| 编号 | 操作与证据 | 通过条件 |
+| --- | --- | --- |
+| W01 安装 | 标准用户首装、改路径、卸载；裸 SP1 镜像运行 `/CHECKONLY /S` | 支持镜像通过；裸镜像明确拦截；不碰现代 profile；保存安装检测日志 |
+| W02 引擎与运行时 | 自动探针，再登录并完成实际会话、文件读取和流式回答 | 两个 Go 程序启动；会话可保存、重载；退出不残留进程 |
+| W03 身份与取消 | 登录、退出、重新登录；取消生成和待授权工具；从外部浏览器返回应用 | 仅 legacy 协议激活；取消有效；凭据不写日志 |
+| W04 文件边界 | Root 探针；只读目录、中文/空格/长路径、目录联接、并发替换 | 边界外哨兵不变；失败可解释；保存 root-filesystem.json |
+| W05 附件 | 文件选择、拖放、粘贴图片，查看普通/失败/待加载状态 | 路径正确，图片可预览；失败可恢复 |
+| W06 终端 | 自动 WinPTY 探针，再在界面输入中文、改尺寸、运行 Git、Ctrl+C | 输入输出、取消、退出正常，无孤儿 winpty-agent |
+| W07 UI | 长消息、Markdown、代码、输入框、菜单、对话框，IME 候选框；三档缩放 | 无重叠、裁切或不可操作入口；输入框增高与缩短正常 |
+| W08 网页与 HTML | 导航、前进后退、隐藏/恢复、截图；HTML 外链/iframe 尝试逃逸 | 正常页面可用，隔离规则有效，关闭后视图回收 |
+| W09 资源与工具 | 同步规则、技能、专家、MCP；编辑/禁用后重新打开会话 | 同步与权限正确；PowerShell 2.0 中文输出和剪贴板图片可用 |
+| W10 企业网络 | 系统代理、私有 CA、离线/重连、杀毒软件扫描 | 登录、资源、网页与下载恢复正常；记录镜像配置 |
+| W11 更新 | 正常旧版升新版；错发布者、缺签名、摘要错、下载失败、锁文件与父目录替换 | 错误全部拒绝；安装前 runtime 退出；失败恢复；只访问 /win7/x64/ |
+| W12 稳定性 | 长时间流式输出与多会话；杀死 runtime/Office；休眠/唤醒；退出重开 | 恢复有界、无反复重启；数据完整；记录持续时间和资源占用 |
+| W13 Office | docx/xlsx/pptx，含中文字体；首次与重复打开；杀进程后重开 | 真实文档可读，字体匹配，服务可重启 |
+| W14 能力 | 检查首页、设置、文件菜单与日志 | 设计、扩展控制、Chrome 导入入口隐藏，对应进程不启动 |
+| W15 颜色 | 默认和 8 种强调色 × 明暗 × 100/125/150%，对比现代截图 | 主题与色块正确；颜色偏差记录；独立四列网格允许列宽差异但须清楚可用 |
+
+每套镜像单独保存：系统版本与补丁、安装包 SHA256、签名状态、测试账号类型（不含凭据）、自动 JSON、失败日志、截图、每个 W 项的通过/失败/未测及操作者日期。更新测试必须使用测试更新源与测试 profile，不替换正式 feed。
+
+交付阻塞：真实 Win7、裸 SP1 和企业镜像尚未提供；Windows 原生 Rust/NSIS/签名尚未实跑；首版裁减、维护期限和更新地址仍需确认。不能因自动子集通过而将这些项目改成已完成。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

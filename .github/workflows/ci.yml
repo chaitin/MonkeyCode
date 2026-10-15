@@ -329,6 +329,11 @@ jobs:
           pnpm --filter @monkeyai/desktop-win7 smoke:compat
           pnpm --filter @monkeyai/desktop-win7 smoke:platform
           pnpm --filter @monkeyai/desktop-win7 smoke:startup
+      - name: Exercise acceptance probes on modern Windows
+        shell: pwsh
+        run: |
+          node scripts/prepare-win7-acceptance.mjs
+          ./.cache/win7-acceptance/win7-acceptance.ps1 -AppDirectory apps/desktop-win7/dist/win-unpacked -ReportDirectory .cache/win7-buildhost-evidence -AllowModern
       - name: Save Win7 build evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -338,5 +343,6 @@ jobs:
             apps/desktop-win7/resources/build/*.json
             apps/desktop-win7/dist/win7-*-verification.json
             .cache/win7-css-build.json
+            .cache/win7-buildhost-evidence/
           if-no-files-found: error
           retention-days: 7
