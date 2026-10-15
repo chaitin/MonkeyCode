@@ -33,13 +33,13 @@ jobs:
             platform: mac
             artifact: mac-arm64
             unsigned: true
-            proxy: socks5://10.9.255.3:1080
+            proxy: http://10.9.255.3:8123
           - os: [self-hosted, macOS, ARM64]
             target: --mac --x64
             platform: mac
             artifact: mac-x64
             unsigned: true
-            proxy: socks5://10.9.255.3:1080
+            proxy: http://10.9.255.3:8123
           - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win
@@ -58,6 +58,8 @@ jobs:
       HTTPS_PROXY: ${{ matrix.proxy }}
       ALL_PROXY: ${{ matrix.proxy }}
       NO_PROXY: localhost,127.0.0.1
+      # @electron/get 默认不读代理环境变量；显式开启后它才走 HTTP(S)_PROXY（只支持 http 代理，不认 socks5）
+      ELECTRON_GET_USE_PROXY: ${{ matrix.proxy != '' && 'true' || '' }}
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
       options: --init
