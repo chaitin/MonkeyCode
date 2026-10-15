@@ -4,13 +4,13 @@
   "sourceSha256": "4dad02a2f9c8c3c8d89434e47337aa654cb0e2aa50e806589132f186bf5c2b66",
   "cargoLockSha256": "1a99f2f04d96411238379485e36623a19b0158d9446796e6d85d58746023f441",
   "rust": "1.77.2",
-  "cargoXwin": "0.17.0",
-  "clangMajor": 19,
-  "xwinVersion": "16",
   "target": "x86_64-pc-windows-msvc",
-  "features": ["pcre2"],
+  "features": [
+    "pcre2"
+  ],
   "crtStatic": true,
   "originalAssetSourceSha256": "c87efe1531aa880521f44f9f176310488cc580b3a0f41d97655677e243ccfdda",
   "originalCompressedSha256": "e3ed770da4552c3183bceae814680aeec29fb7d06e11fb69ee0ef1571f4b1b7d",
-  "originalExecutableSha256": "f162b54de2adfc72d78adb1dbada2dedda111ae0a5e2f6e9500f4f909664c5d2"
+  "originalExecutableSha256": "f162b54de2adfc72d78adb1dbada2dedda111ae0a5e2f6e9500f4f909664c5d2",
+  "buildHost": "windows-msvc"
 }

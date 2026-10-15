@@ -1,15 +1,16 @@
 /**
  * [INPUT]: 依赖打包产物、发布说明、YAML 与 semver。
- * [OUTPUT]: 提供发布说明读取、更新地址导出与更新文件整理。
+ * [OUTPUT]: 提供发布说明读取、按 flavor 隔离的更新地址与更新文件整理。
  * [POS]: 构建后的更新目录校验器；地址规则由 package-config 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export { updateFeedUrl } from './package-config.mjs'
-import { artifactNamePrefixes } from './package-config.mjs'
 import { createHash } from 'node:crypto'
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, join, resolve } from 'node:path'
+
+import { desktopDirectory, artifactPrefixes, artifactPlatform } from './package-target.mjs'
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { load, dump } = require('js-yaml')
@@ -50,14 +51,15 @@ export function releaseNotesHistory(project, targetVersion, currentNotes, limit 
 
 export function stageUpdateFeed(project, target) {
   if (target.dir) return
-  const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
-  const output = join(project, 'apps/desktop/dist')
+  const pkg = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
+  const { version } = pkg
+  const output = join(desktopDirectory(project, target), 'dist')
   const metadata = target.os === 'mac' ? 'latest-mac.yml' : target.os === 'win' ? 'latest.yml' : target.arch === 'arm64' ? 'latest-linux-arm64.yml' : 'latest-linux.yml'
   const metadataFile = join(output, metadata)
   const info = load(readFileSync(metadataFile, 'utf8'))
   if (info?.version !== version || !Array.isArray(info.files) || !info.files.length) throw new Error(`更新元数据版本或文件列表不正确：${metadata}`)
   const selected = new Set()
-  const prefixes = artifactNamePrefixes(productName, version, target)
+  const prefixes = artifactPrefixes(pkg, target)
   for (const entry of info.files) {
     const name = decodeURIComponent(String(entry.url))
     if (basename(name) !== name || /[\\/]/.test(name) || !prefixes.some(prefix => name.startsWith(prefix))) throw new Error(`更新文件路径或架构不正确：${name}`)
@@ -71,7 +73,7 @@ export function stageUpdateFeed(project, target) {
     if (prefixes.some(prefix => name.startsWith(prefix)) && /\.(AppImage|deb|dmg|zip|exe|blockmap)$/.test(name)) selected.add(name)
   }
   const history = releaseNotesHistory(project, version, info.releaseNotes)
-  const directory = join(output, 'updates', target.os, target.arch)
+  const directory = join(output, 'updates', artifactPlatform(target), target.arch)
   // 更新目录是"本次要上传的东西"，先清空再放本版本产物，避免把上次本地打包的旧版本一起传上去
   rmSync(directory, { recursive: true, force: true })
   mkdirSync(directory, { recursive: true })

@@ -1,0 +1,101 @@
+; [INPUT]: 依赖系统版本、架构与 PowerShell 检测。
+; [OUTPUT]: 在安装前拒绝不满足基线的系统，保留诊断输出。
+; [POS]: Win7 安装前置检查；不在后台安装系统更新。
+; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+!include WinVer.nsh
+!include x64.nsh
+!include FileFunc.nsh
+!include TextFunc.nsh
+!include "${__FILEDIR__}/../resources/installer/powershell-probe.nsh"
+
+!ifndef BUILD_UNINSTALLER
+Var MonkeyAiPrerequisiteLog
+Var MonkeyAiPrerequisiteHandle
+Var MonkeyAiPrerequisiteErrors
+Var MonkeyAiPrerequisiteCode
+Var MonkeyAiPowerShellPath
+Var MonkeyAiPowerShellExit
+Var MonkeyAiPowerShellOutput
+
+!macro MonkeyAiPrerequisiteFailure CODE MESSAGE
+  StrCpy $MonkeyAiPrerequisiteErrors "$MonkeyAiPrerequisiteErrors[${CODE}] ${MESSAGE}$\r$\n$\r$\n"
+  ${If} $MonkeyAiPrerequisiteCode == 0
+    StrCpy $MonkeyAiPrerequisiteCode ${CODE}
+  ${EndIf}
+!macroend
+
+; 首装与更新均在覆盖文件前检测；/CHECKONLY 只检测，不安装。
+!macro customInit
+  StrCpy $MonkeyAiPrerequisiteErrors ""
+  StrCpy $MonkeyAiPrerequisiteCode 0
+  GetTempFileName $MonkeyAiPrerequisiteLog "$TEMP"
+  FileOpen $MonkeyAiPrerequisiteHandle "$MonkeyAiPrerequisiteLog" w
+  FileWriteWord $MonkeyAiPrerequisiteHandle 0xFEFF
+  FileWriteUTF16LE $MonkeyAiPrerequisiteHandle "MonkeyAI Legacy ${VERSION} installer prerequisites$\r$\nInstaller=$EXEPATH$\r$\n"
+  ${Unless} ${IsNativeAMD64}
+    !insertmacro MonkeyAiPrerequisiteFailure 5101 "需要 x64 Windows。"
+  ${EndUnless}
+  ${Unless} ${AtLeastWin7}
+    !insertmacro MonkeyAiPrerequisiteFailure 5102 "需要 Windows 7 SP1 或更新版本。"
+  ${EndUnless}
+  ${If} ${IsWin7}
+    ${Unless} ${AtLeastServicePack} 1
+      !insertmacro MonkeyAiPrerequisiteFailure 5102 "请先安装 Windows 7 Service Pack 1。"
+    ${EndUnless}
+  ${EndIf}
+
+  ${If} $MonkeyAiPrerequisiteCode == 0
+    ; 直接探测 API，接受提供相同能力的替代更新。
+    System::Call 'kernel32::GetModuleHandleW(w "kernel32.dll") p.r0'
+    System::Call 'kernel32::GetProcAddress(p r0, m "AddDllDirectory") p.r1'
+    FileWriteUTF16LE $MonkeyAiPrerequisiteHandle "InstallerKernel32.AddDllDirectory=$1$\r$\n"
+    ${If} $1 == 0
+      !insertmacro MonkeyAiPrerequisiteFailure 5103 "系统 DLL 加载更新未就绪。Win7 SP1 x64 请安装 KB3063858（或提供相同能力的更新）并重启。$\r$\nhttps://www.microsoft.com/download/details.aspx?id=47442"
+    ${EndIf}
+
+    ; 32 位安装器通过 Sysnative 选择 64 位 PowerShell，保留插件的重定向。
+    StrCpy $MonkeyAiPowerShellPath "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+    ${If} ${IsWow64}
+      StrCpy $MonkeyAiPowerShellPath "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    ${EndIf}
+    FileWriteUTF16LE $MonkeyAiPrerequisiteHandle "PowerShellPath=$MonkeyAiPowerShellPath$\r$\n"
+    ${IfNot} ${FileExists} "$MonkeyAiPowerShellPath"
+      !insertmacro MonkeyAiPrerequisiteFailure 5105 "找不到系统 Windows PowerShell。请修复该系统组件后重试。"
+    ${Else}
+      nsExec::ExecToStack /TIMEOUT=45000 '"$MonkeyAiPowerShellPath" -NoLogo -NoProfile -NonInteractive -InputFormat None -EncodedCommand ${MONKEYAI_POWERSHELL_PROBE}'
+      Pop $MonkeyAiPowerShellExit
+      Pop $MonkeyAiPowerShellOutput
+      FileWriteUTF16LE $MonkeyAiPrerequisiteHandle "PowerShellExit=$MonkeyAiPowerShellExit$\r$\nPowerShellOutput=$MonkeyAiPowerShellOutput$\r$\n"
+      ${TrimNewLines} "$MonkeyAiPowerShellOutput" $MonkeyAiPowerShellOutput
+      ${If} $MonkeyAiPowerShellExit == "error"
+        !insertmacro MonkeyAiPrerequisiteFailure 5106 "无法启动系统 PowerShell，不能据此判断版本过低。请检查系统组件、执行权限及拦截记录。"
+      ${ElseIf} $MonkeyAiPowerShellExit == "timeout"
+        !insertmacro MonkeyAiPrerequisiteFailure 5107 "PowerShell 检测超过 45 秒未返回结果。请重试，并查看检测日志；这不等于系统缺少 PowerShell。"
+      ${ElseIf} $MonkeyAiPowerShellExit == 4
+        !insertmacro MonkeyAiPrerequisiteFailure 5104 "需要 Windows PowerShell 2.0 或以上。Win7 SP1 自带的版本即可；请修复系统 PowerShell 组件。"
+      ${ElseIf} $MonkeyAiPowerShellExit == 8
+        !insertmacro MonkeyAiPrerequisiteFailure 5108 "启动的 PowerShell 不是 64 位。请保留检测日志，以排查系统路径或安装器检测问题。"
+      ${ElseIf} $MonkeyAiPowerShellExit != 0
+        !insertmacro MonkeyAiPrerequisiteFailure 5109 "PowerShell 检测执行失败（返回码 $MonkeyAiPowerShellExit）。请保留检测日志，以排查具体原因。"
+      ${ElseIf} $MonkeyAiPowerShellOutput != "MONKEYAI_PS_READY_2_0_X64"
+        !insertmacro MonkeyAiPrerequisiteFailure 5109 "PowerShell 检测未返回有效结果。请保留检测日志，以排查具体原因。"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  FileWriteUTF16LE $MonkeyAiPrerequisiteHandle "Result=$MonkeyAiPrerequisiteCode$\r$\n$MonkeyAiPrerequisiteErrors"
+  FileClose $MonkeyAiPrerequisiteHandle
+  ${If} $MonkeyAiPrerequisiteCode != 0
+    MessageBox MB_OK|MB_ICONSTOP "安装前检查未通过：$\r$\n$\r$\n$MonkeyAiPrerequisiteErrors检测日志：$\r$\n$MonkeyAiPrerequisiteLog" /SD IDOK
+    SetErrorLevel $MonkeyAiPrerequisiteCode
+    Quit
+  ${EndIf}
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} "$0" "/CHECKONLY" $1
+  ${Unless} ${Errors}
+    SetErrorLevel 0
+    Quit
+  ${EndUnless}
+!macroend
+!endif

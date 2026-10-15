@@ -94,7 +94,7 @@ test('the CI entry forwards build arguments and exit codes while cleaning the ke
   copyFileSync(new URL('./notarization.mjs', import.meta.url), join(scripts, 'notarization.mjs'))
   copyFileSync(new URL('./package-config.mjs', import.meta.url), join(scripts, 'package-config.mjs'))
   // package-config 的 Windows 签名条件来自 win-sign.mjs，它再用 is-main.mjs 判断命令行入口
-  for (const file of ['win-sign.mjs', 'is-main.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
+  for (const file of ['win-sign.mjs', 'is-main.mjs', 'package-target.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   writeFileSync(join(scripts, 'package.mjs'), `
     import { existsSync, writeFileSync } from 'node:fs';
     writeFileSync(process.env.MONKEYAI_NOTARIZATION_REPORT, JSON.stringify({ args: process.argv.slice(2), keyFile: process.env.APPLE_API_KEY, keyExists: existsSync(process.env.APPLE_API_KEY), hasRawKey: Object.hasOwn(process.env, 'APPLE_API_KEY_P8'), hasAppleId: Object.hasOwn(process.env, 'APPLE_ID') }));
@@ -130,7 +130,7 @@ test('CI 未签名参数透传且子进程不含签名公证凭据，默认模�
   const scratch = join(root, 'runner temp')
   mkdirSync(scripts)
   mkdirSync(scratch)
-  for (const file of ['package-ci.mjs', 'package-config.mjs', 'notarization.mjs', 'win-sign.mjs', 'is-main.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
+  for (const file of ['package-ci.mjs', 'package-config.mjs', 'package-target.mjs', 'notarization.mjs', 'win-sign.mjs', 'is-main.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   writeFileSync(join(scripts, 'package.mjs'), `
     import { writeFileSync } from 'node:fs';
     writeFileSync(process.env.REPORT, JSON.stringify({ args: process.argv.slice(2), signing: Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_)/.test(key))) }));

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * [INPUT]: 依赖桌面包版本、日期参数与 version-format 的版本规则。
- * [OUTPUT]: 提供版本计算与命令入口，更新 desktop 的唯一发行版本号；新版本永远高于当前版本。
+ * [OUTPUT]: 提供版本计算与命令入口，同步现代与兼容桌面的同一发行版本号；新版本永远高于当前版本。
  * [POS]: 发布准备的版本写入方；版本格式与发行校验共用，release.mjs 复用它算版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@
 //   pnpm version:date v26.904.2       # 直接指定版本，发布 tag 需与它一致（v 前缀可选）
 //   pnpm version:date --print         # 只打印当前版本
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -83,10 +83,20 @@ export function runVersionCommand(argv, root = ROOT) {
   if (opts.print) return pkg.version
   const previous = pkg.version
   const version = nextVersion({ current: previous, argument: positionals[0], build: opts.build })
-  pkg.version = version
-  delete pkg.buildVersion
-  writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n')
+  writeDesktopVersions(root, version)
   return `${previous} -> ${version}  (${file.replace(root + '/', '')})`
+}
+
+/** 所有存在的宿主包先读完再写；仅修改发行版本字段。 */
+export function writeDesktopVersions(root, version) {
+  const files = ['apps/desktop/package.json', 'apps/desktop-win7/package.json'].filter(file => existsSync(join(root, file)))
+  const packages = files.map(file => ({ file, pkg: JSON.parse(readFileSync(join(root, file), 'utf8')) }))
+  for (const { file, pkg } of packages) {
+    pkg.version = version
+    delete pkg.buildVersion
+    writeFileSync(join(root, file), JSON.stringify(pkg, null, 2) + '\n')
+  }
+  return files
 }
 
 if (isMain(import.meta.url)) {

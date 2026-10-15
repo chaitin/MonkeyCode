@@ -83,7 +83,7 @@ test('preflight runs without node_modules on a tagged checkout and never prints 
   const root = fixture(t)
   const scripts = join(root, 'scripts')
   mkdirSync(scripts)
-  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'win-sign.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs']) {
+  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'package-target.mjs', 'win-sign.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs']) {
     copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   }
   // tag 流水线 checkout 出来的样子：干净、HEAD 打着 tag、origin/main 包含它
@@ -183,7 +183,7 @@ test('未签名预检仅豁免签名公证，保留版本、来源与更新地�
 test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双架构使用 ARM64 runner', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const job = workflow.jobs.build
-  assert.equal(job.strategy.matrix.include.length, 4)
+  assert.equal(job.strategy.matrix.include.length, 5)
   for (const target of job.strategy.matrix.include) {
     assert.equal(target.unsigned, target.platform === 'mac')
     if (target.platform === 'mac') assert.deepEqual(target.os, ['self-hosted', 'macOS', 'ARM64'])
@@ -215,7 +215,7 @@ test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双
     assert.ok(steps.indexOf(node) < steps.indexOf(smoke))
     // 有 GUI 时照常验证并让失败暴露；只有探测到没有 GUI 才放行这一次失败。
     assert.equal(smoke['continue-on-error'], "${{ steps.desktop-session.outputs.available != 'true' }}")
-    assert.equal(smoke.if, undefined, '冒烟仍然执行，靠 continue-on-error 决定是否阻断 job')
+    assert.equal(smoke.if, "matrix.flavor != 'win7'", '现代平台仍执行原 smoke，Win7 使用独立入口')
   }
   const credentials = Object.entries(build.env).filter(([key]) => /^(CSC_|WIN_SIGN_|APPLE_)/.test(key))
   assert.equal(credentials.length, 13)

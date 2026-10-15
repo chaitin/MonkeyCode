@@ -23,7 +23,7 @@ concurrency:
 jobs:
   check:
     if: ${{ always() }}
-    needs: [quality, integration, windows]
+    needs: [quality, integration, windows, win7]
     runs-on: [self-hosted, linux, x64]
     container: &linux_container
       image: ghcr.io/chaitin/monkeyai-ci:latest
@@ -40,10 +40,12 @@ jobs:
           QUALITY: ${{ needs.quality.result }}
           INTEGRATION: ${{ needs.integration.result }}
           WINDOWS: ${{ needs.windows.result }}
+          WIN7: ${{ needs.win7.result }}
         run: |
           test "$QUALITY" = success
           test "$INTEGRATION" = success
           test "$WINDOWS" = success
+          test "$WIN7" = success
 
   quality:
     runs-on: [self-hosted, linux, x64]
@@ -100,6 +102,12 @@ jobs:
         run: |
           pnpm --filter @monkeyai/web build
           pnpm check:win7-css
+
+      - name: Build Chromium 108 CSS and enforce compatibility
+        run: |
+          pnpm --filter @monkeyai/web build:win7
+          pnpm check:win7-css --input apps/web/dist-win7 --output .cache/win7-css-strict.json --strict
+          pnpm test:win7-host
 
       - name: Save Windows 7 CSS report
         if: ${{ always() }}
@@ -283,3 +291,52 @@ jobs:
 
       - name: Verify Windows installer update flow
         run: pnpm --filter @monkeyai/desktop smoke:installer
+
+  # 此 runner 验证原生构建和现代 Windows 行为；不替代 Win7 SP1 目标机。
+  win7:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: apps/runtime/go.mod
+          cache: false
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Activate native MSVC
+        shell: pwsh
+        run: ./scripts/activate-msvc.ps1
+      - name: Prepare locked Rust toolchains and ripgrep
+        run: |
+          node scripts/prepare-win7-rust.mjs
+          node scripts/ripgrep-win7.mjs
+      - name: Build isolated Win7 directory and verify payloads
+        run: pnpm package --win7 --dir --unsigned
+      - name: Verify Electron 22 host on modern Windows
+        run: |
+          pnpm test:win7-host
+          pnpm --filter @monkeyai/desktop-win7 smoke:compat
+          pnpm --filter @monkeyai/desktop-win7 smoke:platform
+          pnpm --filter @monkeyai/desktop-win7 smoke:startup
+      - name: Save Win7 build evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: win7-build-evidence
+          path: |
+            apps/desktop-win7/resources/build/*.json
+            apps/desktop-win7/dist/win7-*-verification.json
+            .cache/win7-css-build.json
+          if-no-files-found: error
+          retention-days: 7

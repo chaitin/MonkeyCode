@@ -7,6 +7,18 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
+- `activate-msvc.ps1`：为 Windows runner 激活官方 Visual Studio x64 工具与 SDK，写入后续步骤环境。
+- `prepare-win7-rust.mjs`：核对官方 nightly 清单并安装固定 Rust 与 rust-src。
+- `rust-win7.mjs`：共享 Windows MSVC 构建环境、源码摘要与静态 CRT/PE 检查。
+- `office-win7.mjs`：以 tier 3 Win7 目标重编标准库和 Office，生成字体映射与来源记录。
+- `ripgrep-win7.mjs`：在 Windows 原生构建固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
+- `engine-win7.mjs`：组合 PowerShell/ripgrep overlays 构建引擎，记录负载摘要并同步模型表。
+- `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
+- `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
+- `package-target.mjs`：统一 flavor 对应的宿主目录、产物名与更新平台。
+- `package-win7.test.mjs`：验证版本、输入清理、更新地址、白名单与编译目标隔离。
+- `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
+
 - `win7-css-transform.test.mjs`：验证预乘 alpha、主题镜像、HSL 局部作用域与未知写法拒绝。
 
 - `build-win7-css.mjs`：转换独立前端目录并执行严格扫描，先验证全部文件再写入。
@@ -29,7 +41,6 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `powershell-win7.test.mjs`：验证固定摘要、损坏输入与兼容边界。
 - `electron-win7.mjs`：取得经锁定 SHA256 校验的 Windows x64 Electron 归档。
 
-
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。
 - `browser-native-host.mjs`：实现 browser-native-host 的模块边界；用固定的 Go 工具链编译。
 - `build-info.mjs`：收集提交、tag、构建者、目标与工具链版本，写进 out/build-info.json 并从 app.asar 读回核对。
@@ -41,7 +52,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `check-layers.mjs`：层间依赖检查（含 Win7 宿主）：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 - `contract-race.mjs`：用 -race 编一个 Go 运行时，让起真运行时的测试对着它跑：契约场景（假引擎）、真引擎场景（引擎编好了才跑）、设计能力的集成测试。
 - `dpapi.mjs`：把 DPAPI 解密程序（apps/dpapi）编成 Windows 目标平台的 monkeyai-dpapi.exe，放到 apps/desktop/resources/bin/win-<arch>/；其它平台跳过，用固定的 Go 工具链。
-- `artifact-webdav.mjs`：desktop 产物的 WebDAV 上传；ARTIFACTS_WEBDAV 为空时输出 configured=false，沿用 GitHub artifact；配置后通过 MKCOL/流式 PUT 上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，URL 凭据转 Basic Auth 且不进入日志；ARTIFACTS_WEBDAV_INSECURE=1 仅对 WebDAV 请求跳过 TLS 校验，默认严格校验；内置有限重试，更新索引最后上传，无额外 CLI 依赖。
+- `artifact-webdav.mjs`：按 flavor 隔离的 desktop WebDAV 上传，Win7 使用独立宿主与 win7/x64 目录；ARTIFACTS_WEBDAV 为空时输出 configured=false，沿用 GitHub artifact；配置后通过 MKCOL/流式 PUT 上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，URL 凭据转 Basic Auth 且不进入日志；ARTIFACTS_WEBDAV_INSECURE=1 仅对 WebDAV 请求跳过 TLS 校验，默认严格校验；内置有限重试，更新索引最后上传，无额外 CLI 依赖。
 - `artifact-webdav.test.mjs`：用本地 HTTP/自签名 HTTPS 服务验证 TLS 开关隔离、目录创建、Basic Auth、编码路径、上传内容和重试；覆盖凭据脱敏、配置校验、本地产物缺失拦截与 GitHub 回退。
 - `desktop-session.mjs`：探测当前机器有无 GUI 登录会话（macOS 看 /dev/console 属主）；默认写 available 并告警，`--require` 在无 GUI 时以退出码 1 失败，供 workflow 的 continue-on-error 决定是否放行需要 WindowServer 的 Electron 冒烟；Linux 与 Windows 恒为可用，查询失败也按可用处理以免掩盖真实崩溃。
 - `desktop-session.test.mjs`：验证有／无 GUI 的判定、非 macOS 放行、查询失败不静默跳过、探测与 --require 的告警文案差异，以及命令入口只在 --require 时以退出码表态。
@@ -64,7 +75,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
-- `package-manifest.mjs`：安装包内容的唯一清单：Resources/bin 的精确文件、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
+- `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
 - `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
@@ -88,7 +99,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `verify-release.mjs`：实现 verify-release 的模块边界；入口 verifyRelease。
 - `verify-release.test.mjs`：验证 verify-release 的行为。
 - `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则；日期按 Asia/Shanghai。
-- `version.mjs`：统一版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；新版本必须高于当前版本。
+- `version.mjs`：同步两个宿主的版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；新版本必须高于当前版本。
 - `version.test.mjs`：验证 version 的行为。
 - `win-sign.mjs`：Windows Authenticode 签名的唯一实现：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
 - `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 与时间戳解析、Windows 漏判回退、主题解析、签名者识别与发布者匹配。

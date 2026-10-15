@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 apps/runtime 的 go.mod toolchain 行、office 预览服务的 rust-toolchain.toml 与 go version 输出。
+ * [INPUT]: 依赖现代 go.mod/Rust 配置、Win7 Go 锁文件与 go version 输出。
  * [OUTPUT]: 提供固定工具链的读取、GOTOOLCHAIN 环境注入与二进制 Go 版本核对。
  * [POS]: 工具链版本的唯一来源；四个 Go 构建脚本、打包核验与 CI 都从这里取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -54,12 +54,17 @@ export function goBinaryVersion(project, file, run = execFileSync) {
 }
 
 /** 产物里每个 Go 二进制都必须由固定的工具链编出来；旧二进制或别的机器编的会在这里被拦下 */
-export function goToolchainProblems(project, files, run = execFileSync) {
-  const expected = pinnedGoToolchain(project)
+export function goToolchainProblems(project, files, run = execFileSync, target = {}) {
+  const expected = targetGoToolchain(project, target)
   const problems = []
   for (const file of files) {
     const actual = goBinaryVersion(project, file, run)
     if (actual !== expected) problems.push(`${file} 由 ${actual} 编译，固定的工具链是 ${expected}`)
   }
   return problems
+}
+
+/** Win7 使用独立 SDK；读取产物元数据的 go 命令仍可使用现代工具链。 */
+export function targetGoToolchain(project, target = {}) {
+  return target.flavor === 'win7' ? 'go' + JSON.parse(readFileSync(join(project, 'build/toolchains/go-win7.lock.json'), 'utf8')).version : pinnedGoToolchain(project)
 }

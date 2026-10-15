@@ -1,0 +1,89 @@
+# [INPUT]: 依赖独立 Web/宿主、锁定原生文件与兼容工具链产物。
+# [OUTPUT]: 生成隔离的 Win7 x64 NSIS 安装包与更新元数据。
+# [POS]: 兼容发行的精确文件边界，不含设计进程与浏览器扩展。
+# [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+appId: com.chaitin.monkeyai.win7
+productName: MonkeyAI Legacy
+electronVersion: 22.3.27
+protocols:
+  - name: MonkeyAI Legacy
+    schemes: [monkeyai-legacy]
+beforePack: scripts/electron-dist.cjs
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**
+  - '!node_modules/node-pty/build/**/*'
+  - '!node_modules/node-pty/prebuilds/**/*'
+  - '!node_modules/node-pty/third_party/**/*'
+  - '!node_modules/node-pty/deps/**/*'
+  - '!node_modules/node-pty/src/**/*'
+  - '!node_modules/node-pty/scripts/**/*'
+  - '!node_modules/node-pty/lib/**/*.test.*'
+  # 使用独立校验后的输入；不改写工作区 node_modules。
+  - from: resources/native/win-x64
+    to: node_modules/node-pty/prebuilds/win32-x64
+    filter:
+      - pty.node
+      - winpty.dll
+      - winpty-agent.exe
+asar: true
+asarUnpack:
+  - node_modules/node-pty/**
+  # FileSet 的解包规则匹配原始输入路径。
+  - resources/native/win-x64/**
+artifactName: MonkeyAI-${version}-win7-x64.${ext}
+extraResources:
+  - from: ../web/dist-win7
+    to: web
+  - from: resources/tray
+    to: tray
+  - from: resources/icon.png
+    to: icon.png
+  - from: resources/bin/win-x64
+    to: bin
+    filter: [ohmyagent.exe, monkeyai-runtime.exe, office-preview-server.exe, font_subtitution.yaml]
+  - from: resources/build
+    to: build
+    filter: [engine-build.json, runtime-build.json, office-build.json, native-build.json]
+  - from: resources/fonts
+    to: fonts
+    filter: ['*.ttf', '*.otf', '*.ttc']
+  - from: ../../build/toolchains/LICENSE.go
+    to: licenses/go/LICENSE
+  - from: resources/licenses
+    to: licenses
+npmRebuild: false
+afterPack: scripts/after-pack.cjs
+# Electron 22 没有文件协议特权 fuse；Windows asar 完整性仍须由交付约束补足。
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+win:
+  icon: resources/icon.png
+  target:
+    - target: nsis
+      arch: x64
+  verifyUpdateCodeSignature: true
+  signtoolOptions:
+    sign: ../desktop/scripts/win-sign.cjs
+    signingHashAlgorithms: [sha256]
+    # 完整 Subject 由 MONKEYAI_WIN7_PUBLISHER 注入，缺失时发行入口失败。
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: MonkeyAI Legacy
+  uninstallDisplayName: MonkeyAI Legacy
+  include: build/installer.nsh
+publish:
+  provider: generic
+  url: https://updates.monkeyai.example.com/win7/x64/
+  channel: latest
+  useMultipleRangeRequest: false

@@ -1,0 +1,96 @@
+/**
+ * [INPUT]: 依赖真实 flavor 规则、清单、构建命令与临时双宿主目录。
+ * [OUTPUT]: 验证更新、文件、工具链和版本隔离，现代默认值保持不变。
+ * [POS]: Win7 发行边界回归；不把伪造工具链当作成功构建。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+import { parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, win7Publisher } from './package-config.mjs'
+import { artifactPrefixes, desktopDirectory, updateBase } from './package-target.mjs'
+import { cleanBuildInputs, packageCommands } from './package.mjs'
+import { binFiles, goPrograms, resourcesProblems, WIN7_BIN_FILTER, WIN7_BUILD_FILES } from './package-manifest.mjs'
+import { expectedFuses, EXPECTED_FUSES } from './package-fuses.mjs'
+import { writeDesktopVersions } from './version.mjs'
+import { verifyRelease } from './verify-release.mjs'
+import { nativeMsvc, rustEnvironment, officeLock } from './rust-win7.mjs'
+import { targetGoToolchain } from './toolchains.mjs'
+const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+const yaml = load('js-yaml')
+const root = fileURLToPath(new URL('../', import.meta.url))
+const target = parsePackageArgs(['--win7'])
+
+test('Win7 只接受 x64 NSIS，默认现代目标与路径不变', () => {
+  assert.equal(target.os, 'win'); assert.equal(target.arch, 'x64'); assert.equal(target.flavor, 'win7')
+  for (const args of [['--win7','--arm64'],['--win7','--mac'],['--win7','--win-target','portable']]) assert.throws(() => parsePackageArgs(args))
+  const modern = parsePackageArgs(['--win','--x64'])
+  assert.equal(modern.flavor, undefined)
+  assert.equal(desktopDirectory('/repo', modern), join('/repo','apps/desktop'))
+  assert.equal(desktopDirectory('/repo', target), join('/repo','apps/desktop-win7'))
+  assert.equal(artifactPrefixes({ productName:'MonkeyAI Legacy',version:'26.1015.1' },target)[0], 'MonkeyAI-26.1015.1-win7-x64.')
+})
+
+test('更新源不回退现代配置，Win7 发布者缺失或仅 CN 时失败', () => {
+  assert.equal(updateBase({MONKEYAI_UPDATE_BASE_URL:'https://modern.test'},target),undefined)
+  assert.throws(() => resolveUpdateFeed(undefined,target),/MONKEYAI_WIN7_UPDATE_BASE_URL/)
+  assert.equal(updateFeedUrl('https://updates.test/releases',target),'https://updates.test/releases/win7/x64/')
+  assert.equal(updateFeedUrl('https://updates.test/releases',{os:'win',arch:'x64'}),'https://updates.test/releases/win/x64/')
+  for (const value of ['', 'Publisher', 'CN=Publisher', 'CN=Publisher, O=Org']) assert.throws(() => win7Publisher({MONKEYAI_WIN7_PUBLISHER:value}))
+  assert.throws(() => validateReleaseEnvironment({MONKEYAI_UPDATE_BASE_URL:'https://modern.test'},target),/MONKEYAI_WIN7_UPDATE_BASE_URL/)
+})
+
+test('Win7 构建及 bin 白名单不包含关闭的能力，配置与唯一清单一致', () => {
+  const commands = packageCommands('/repo',target)
+  assert.ok(commands.some(command => command.args.some(arg => arg.endsWith('engine-win7.mjs'))))
+  assert.ok(commands.some(command => command.args.includes('build:win7')))
+  assert.ok(!commands.some(command => /browser-native-host|dpapi|browser-extension/.test(JSON.stringify(command))))
+  assert.deepEqual(goPrograms('win','win7'),['ohmyagent','monkeyai-runtime'])
+  assert.deepEqual(binFiles('win','win7'),[...WIN7_BIN_FILTER].sort())
+  const config=yaml.load(readFileSync(new URL('../apps/desktop-win7/electron-builder.yml',import.meta.url),'utf8'))
+  assert.deepEqual(config.extraResources.find(entry => entry.to==='bin').filter,WIN7_BIN_FILTER)
+  assert.deepEqual(config.extraResources.find(entry => entry.to==='build').filter,WIN7_BUILD_FILES)
+  assert.equal(expectedFuses(target).GrantFileProtocolExtraPrivileges,undefined)
+  assert.deepEqual(expectedFuses(),EXPECTED_FUSES)
+  assert.equal(targetGoToolchain(root,target),'go1.27.1')
+})
+
+test('清理 Win7 输入只影响独立目录，现代二进制与 dist 保留', t => {
+  const project=mkdtempSync(join(tmpdir(),'win7-clean-'));t.after(()=>rmSync(project,{recursive:true,force:true}))
+  for (const file of ['apps/desktop/resources/bin/win-x64/keep','apps/web/dist/keep','apps/desktop/out/keep','apps/desktop-win7/resources/bin/win-x64/drop','apps/web/dist-win7/drop']) {
+    const path=join(project,file);mkdirSync(join(path,'..'),{recursive:true});writeFileSync(path,'sentinel')
+  }
+  cleanBuildInputs(project,target)
+  assert.ok(existsSync(join(project,'apps/desktop/resources/bin/win-x64/keep')))
+  assert.ok(existsSync(join(project,'apps/web/dist/keep')))
+  assert.ok(existsSync(join(project,'apps/desktop/out/keep')))
+  assert.ok(!existsSync(join(project,'apps/web/dist-win7/drop')))
+  const resources=join(project,'resources');mkdirSync(join(resources,'bin'),{recursive:true})
+  for (const name of binFiles('win','win7')) writeFileSync(join(resources,'bin',name),'fixture')
+  mkdirSync(join(resources,'browser-extension'))
+  assert.match(resourcesProblems(resources,'win','win7').join('\n'),/browser-extension/)
+})
+
+test('一次版本变更同步两个宿主，发行拒绝版本不一致', t => {
+  const project=mkdtempSync(join(tmpdir(),'win7-version-'));t.after(()=>rmSync(project,{recursive:true,force:true}))
+  for (const name of ['desktop','desktop-win7']) {mkdirSync(join(project,'apps',name),{recursive:true});writeFileSync(join(project,'apps',name,'package.json'),JSON.stringify({version:'26.1015.1',name}))}
+  mkdirSync(join(project,'release-notes'));writeFileSync(join(project,'release-notes/26.1015.2.md'),'更新')
+  writeDesktopVersions(project,'26.1015.2')
+  assert.equal(verifyRelease(project,'v26.1015.2'),'26.1015.2')
+  writeFileSync(join(project,'apps/desktop-win7/package.json'),JSON.stringify({version:'26.1015.1'}))
+  assert.throws(()=>verifyRelease(project,'v26.1015.2'),/desktop-win7/)
+})
+
+test('Rust 原生构建固定 CRT/API 参数，并拒绝非 Windows 或未激活的 MSVC', () => {
+  assert.throws(()=>nativeMsvc({},'darwin'),/Windows x64 MSVC/)
+  assert.throws(()=>nativeMsvc({},'win32'),/developer environment/)
+  const env=rustEnvironment(officeLock.channel,'source','target',{RUSTFLAGS:'bad',CL:'/MD',CFLAGS_x86_64_pc_windows_msvc:'bad'})
+  assert.equal(env.RUSTFLAGS,undefined);assert.equal(env.CL,undefined);assert.equal(env.CFLAGS_x86_64_pc_windows_msvc,undefined)
+  assert.match(env.CFLAGS,/_WIN32_WINNT=0x0601/)
+  assert.match(env.CARGO_ENCODED_RUSTFLAGS,/target-feature=\+crt-static/)
+  assert.equal(env.RUSTUP_TOOLCHAIN,'nightly-2025-05-21')
+})

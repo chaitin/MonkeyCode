@@ -4,6 +4,10 @@
 
 成员清单：
 
+- `after-pack.cjs`：签名前校验完整兼容包，移除 Electron 默认应用。
+- `electron-dist.cjs`：只接受 Windows x64，使用锁定的官方 Electron 归档。
+- `installer-probe.test.mjs`：Windows 上验证 PowerShell 探针的版本、架构和退出码。
+
 - `css-smoke.mjs`：在真实 Electron 44/22 比较主题、强调色与局部继承作用域的混色像素。
 - `layout-smoke.mjs`：在三种缩放下验证网格、图片边框与真实 Textarea 的内容增高，保存截图。
 
@@ -14,7 +18,7 @@
 - `frames.test.mjs`：验证同 session 规则合并、默认拒绝、未知身份与销毁回收。
 - `platform-smoke.mjs`：真实 Electron 22 验证网络、协议、BrowserView、HTML、截图与 PTY；不能替代 Win7 验收。
 - `preload.test.mjs`：验证原型路径 getter 不接受页面伪造属性。
-- `prepare-resources.mjs`：复制静态图标到独立宿主资源目录。
+- `prepare-resources.mjs`：复制图标、可选字体并编码 NSIS 探针到独立资源目录。
 - `startup-smoke.mjs`：启动实际入口，验证登录页、能力与 profile；不注册系统协议。
 - `update-signature.test.mjs`：验证发布者、摘要、路径替换、错误输出与安装授权握手。
 - `update-wiring.test.mjs`：验证真实更新控制器接入严格验签、摘要与运行时暂停／恢复。

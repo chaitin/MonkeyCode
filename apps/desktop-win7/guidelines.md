@@ -4,11 +4,15 @@
 
 成员清单：
 
+- `electron-builder.yml`：独立 NSIS、精确资源白名单、锁定 Electron 与 WinPTY；注入完整发布者。
+
 - `electron.vite.config.ts`：构建 Node 16.17 的 main 与沙箱 preload，入口产物名称固定。
 - `package.json`：独立 Electron 22 宿主与 Node 16 兼容依赖，版本与现代版一致。
 - `tsconfig.json`：兼容宿主类型检查；共享业务仍使用各自模块的类型。
 
 子模块：
+
+- [build/guidelines.md](build/guidelines.md)：安装前置检测与 PowerShell 2.0 探针。
 
 - [src/guidelines.md](src/guidelines.md)：独立入口、Node 兼容层与平台适配。
 - [scripts/guidelines.md](scripts/guidelines.md)：旧版 Electron 准备与原生验证。

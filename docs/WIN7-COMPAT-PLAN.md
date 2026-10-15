@@ -257,7 +257,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 | 程序 | 工具链 | 参数 |
 | --- | --- | --- |
 | ripgrep 14.1.1 + PCRE2 | Rust 1.77.2（最后一个默认目标支持 Win7 的稳定版） | `x86_64-pc-windows-msvc`，`+crt-static`，`_WIN32_WINNT=0x0601`；源码、`Cargo.lock` 摘要沿用 `ripgrep-win7.lock.json` |
-| office-preview-server | 固定日期的 nightly（与 1.89 同期） | `x86_64-win7-windows-msvc`（tier 3），`-Zbuild-std=std,panic_abort`，`+crt-static` |
+| office-preview-server | nightly-2025-05-21（rustc 1.89.0-nightly） | `x86_64-win7-windows-msvc`（tier 3），`-Zbuild-std=std,panic_abort`，`+crt-static` |
 
 两者产物都要跑 `win7-imports.mjs`，检查 PE 导入里没有 Win8+ API。tier 3 目标没有上游 CI 保障，所以 nightly 必须锁定日期，升级时重跑导入检查和 Win7 验收。nightly 构建不通过的备选是：stable 1.89 加 YY-Thunks 这类导入垫片库，由它补上缺失的 API。
 
@@ -286,7 +286,7 @@ Electron 22 有两项安全能力上的缺口，要写进交付说明：没有 `
 7. `update-feed.mjs`、`verify-release.mjs`、`version.mjs`：多一个桌面包。
 8. `desktop.yml` 加一个 Win7 矩阵项：Windows runner 上先构建 Rust（4.6 节），再构建 Go、前端、宿主，打出 NSIS 包，跑 `verify-win7-package.mjs`。现代 Windows runner 上的检查不能当作 Win7 验收。
 
-日常 CI（`ci.yml`）已接入 `check:win7-css` 报告。Win7 宿主类型检查和 Win7 引擎交叉编译仍待后续阶段；交叉编译只编不跑，用来尽早发现 overlay 失效。
+日常 CI（`ci.yml`）已接入 `check:win7-css` 报告。Win7 宿主类型检查已接入；新增 Windows Win7 job 原生编译 Rust，并用固定 Go SDK 编译引擎和 runtime，组装目录并执行 Electron 22 smoke。该 job 尚未在本轮实际运行，不能视为 Win7 通过。
 
 ### 4.9 先合进主线的改动
 
@@ -395,6 +395,24 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 验证环境仍为 macOS arm64。现代 Web build/test、lint、转换器 8 项测试通过；严格扫描从 685 处降至 0。真实 Electron 44 / 22 对比 15,768 次混色，最大通道偏差 1/255，无超阈值项。两套浏览器各完成 54 个布局场景（默认与 8 强调色 × 明暗 × 100/125/150%），覆盖网格、图片外框、真实共享 Textarea；截图保存在 `.cache/win7-layout`。真正兼容 CSS 下的主入口／登录页 smoke 通过。
 
 转换记录为 `.cache/win7-css-build.json`，像素记录为 `.cache/win7-css-visual.json`。截图夹具使用实际随包字体；它不代表真实 Win7 字体、DPI、整页交互或企业镜像验收。Windows 的 W07/W15 仍待执行。
+
+### 4.12 P4 工具链与发行接入
+
+代码已接入独立 `pnpm package --win7` 目标；仅允许 x64 NSIS（本机目录检查可用 `--dir`）。现代目标的命令、目录、资源和更新路径保持原值。
+
+- Go runtime 已在本机真实交叉编译。引擎采用组合 overlay，使用当前 `syncEngineModels`，Root.RemoveAll 检查仅在实际链接时生效；构建记录移到白名单 `build/`，不混入 bin。
+- ripgrep 移除旧 cargo-xwin/SDK 归档配置，要求激活 Windows x64 MSVC。Office 固定 nightly-2025-05-21，官方 Rust 清单 SHA256 已在线核对；使用 rust-src 与 build-std，静态 CRT 和 PE 导入门禁共用。
+- node-pty 从 npm 锁定归档取得，包内只允许 pty.node、winpty.dll、winpty-agent.exe。Go、ripgrep 与 WinPTY 许可随包。
+- 组装和最终校验逐个核对 Go/Office/原生负载、源码记录、官方 Electron 执行节、CSS 和 Web 文件摘要；关闭能力的二进制与资源不得混入。
+- Electron 22 的七个 fuse 均设置并读回。没有第八个文件协议 fuse；Windows asar 完整性不能作为有效防篡改保证。验收不得再借发行主程序的 RunAsNode 执行脚本。
+- `version:date` 与发布准备同步两个宿主，tag 校验拒绝版本不一致。Win7 源只读 `MONKEYAI_WIN7_UPDATE_BASE_URL`，目录固定 `/win7/x64/`。完整证书 Subject 通过 `MONKEYAI_WIN7_PUBLISHER` 注入；发行和更新均精确核对。
+- `desktop.yml` 新增 Win7 矩阵；日常 CI 新增独立 Windows Win7 构建，并保留现代 CSS 的不阻断报告、增加兼容产物的严格检查。不推送、不触发远端工作流。
+
+本机验证：157 项打包／工具链／CSS 测试通过；冻结锁文件安装通过；三个 WinPTY 文件摘要、PE、N-API 8 检查通过；官方 Windows Electron 归档 SHA256、七个 fuse 改写及执行节不变检查通过；当前引擎 PowerShell overlay 的源摘要匹配。
+
+完整 `pnpm check` 在 P4 接入后退出 0。
+
+未验证：Windows MSVC 的 ripgrep/Office 构建、组合后的最终引擎、NSIS 编译及 CHECKONLY、签名服务与完整安装包、Windows CI 运行。当前机器是 macOS，没有可用 Windows runner 或 Win7 镜像；这些仍是交付阻塞，不能据此标记 P4 或 G0 完成。
 
 ## 5. 从 feat-win7 搬什么
 

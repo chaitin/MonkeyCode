@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 package-config、产物清单、发行门禁、固定工具链、各平台构建器与资源、图标、签名校验器。
+ * [INPUT]: 依赖 flavor 路径、配置与产物清单、发行门禁、固定工具链和签名校验器。
  * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
  * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用，清单、门禁与工具链规则本地和 CI 一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,7 +16,7 @@ import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './pack
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
-import { artifactNamePrefixes, artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment } from './package-config.mjs'
+import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, win7Publisher } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
@@ -24,6 +24,10 @@ import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProbl
 import { assertReleaseGate } from './release-gate.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
+
+import { desktopDirectory, artifactPlatform, artifactPrefixes, updateBase } from './package-target.mjs'
+import { prepareWin7Native, inspectWin7Native } from './native-win7.mjs'
+import { verifyWin7Package } from './verify-win7-package.mjs'
 
 export { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 
@@ -38,7 +42,13 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     : target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []
   // 未签名时覆盖 electron-builder.yml 的产物名，加上 -unsigned；签名走 yml 里的默认名
   const nameArgs = target.unsigned ? [`--config.artifactName=${artifactNameTemplate(target)}`] : []
-  return [
+  const desktop = desktopDirectory(project, target)
+  const legacy = target.flavor === 'win7'
+  const builds = legacy ? [
+    { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine-win7.mjs')] },
+    { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-win7.mjs')] },
+    { label: '编译 office 预览服务', cwd: project, args: [join(project, 'scripts/office-win7.mjs')] },
+  ] : [
     { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-go.mjs'), '--os', target.os, '--arch', target.arch] },
     { label: '编译 office 预览服务', cwd: project, args: [join(project, 'scripts/office-preview-server.mjs'), '--os', target.os, '--arch', target.arch] },
@@ -46,10 +56,12 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     // DPAPI 是 Windows 的接口，只有 Windows 包里有这个程序，命令也只在这个目标里排
     ...(target.os === 'win' ? [{ label: '编译 DPAPI 解密程序', cwd: project, args: [join(project, 'scripts/dpapi.mjs'), '--os', target.os, '--arch', target.arch] }] : []),
     { label: '构建浏览器扩展', cwd: join(project, 'apps/browser-extension'), args: ['--run', 'build'] },
-    { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', 'build'] },
-    { label: '检查 desktop 类型', cwd: join(project, 'apps/desktop'), args: ['--run', 'typecheck'] },
-    { label: '构建 desktop', cwd: join(project, 'apps/desktop'), args: ['--run', 'build'] },
-    { label: '生成安装包', cwd: join(project, 'apps/desktop'), args: [join(project, 'apps/desktop/node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...nameArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
+  ]
+  return [...builds,
+    { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', legacy ? 'build:win7' : 'build'] },
+    { label: '检查 desktop 类型', cwd: desktop, args: ['--run', 'typecheck'] },
+    { label: '构建 desktop', cwd: desktop, args: ['--run', 'build'] },
+    { label: '生成安装包', cwd: desktop, args: [join(desktop, 'node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...nameArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
   ]
 }
 
@@ -81,7 +93,8 @@ export function installerEnvironment(target, environment = process.env) {
 }
 
 /** electron-builder.yml 里写进 app-update.yml 的发布者名；装上的应用据此核对每次更新包的签名者 */
-export function windowsPublisherName(project) {
+export function windowsPublisherName(project, target = {}, env = process.env) {
+  if (target.flavor === 'win7') return win7Publisher(env, false)
   const config = loadYaml(readFileSync(join(project, 'apps/desktop/electron-builder.yml'), 'utf8'))
   const name = config?.win?.signtoolOptions?.publisherName
   if (name === undefined || name === null) return undefined
@@ -95,18 +108,19 @@ export function windowsSigningPlan(target, { release, env = process.env, publish
   const platform = signingPlatform(env)
   if (release && !platform) throw new Error('Windows 发行包必须签名：配置 WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN（公司签名平台）。只是本地试装请用 --no-update 或 --dir。')
   if (release && !publisherName) throw new Error('apps/desktop/electron-builder.yml 的 win.signtoolOptions.publisherName 还没填。它写进 app-update.yml，装上的应用据此核对每次更新包的签名者，必须等于证书主题的 CN；用 node scripts/win-sign.mjs inspect <平台签过的 exe> 读出来填。')
+  if (target.flavor === 'win7' && platform) win7Publisher({ MONKEYAI_WIN7_PUBLISHER: publisherName })
   return { sign: Boolean(platform), platform, publisherName, release: Boolean(release) }
 }
 
 /** 必须带签名的 Windows 产物：主程序、Resources/bin 的随包程序、安装包。卸载程序和 elevate.exe 封在安装包里，装机后才看得到 */
-export function windowsSignedFiles(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function windowsSignedFiles(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName, version } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const name = productName ?? 'MonkeyAI'
   const resources = dirname(webPayloadDir(output, target, name))
   return [
     join(dirname(resources), `${name}.exe`),
-    ...binFiles('win').filter(file => file.endsWith('.exe')).map(file => join(resources, 'bin', file)),
-    ...(target.dir ? [] : [join(output, `${name}-${version}-win-${target.arch}.exe`)]),
+    ...binFiles('win', target.flavor).filter(file => file.endsWith('.exe')).map(file => join(resources, 'bin', file)),
+    ...(target.dir ? [] : [join(output, `${target.flavor === 'win7' ? 'MonkeyAI' : name}-${version}-${artifactPlatform(target)}-${target.arch}.exe`)]),
   ]
 }
 
@@ -114,7 +128,7 @@ export function windowsSignedFiles(project, target, output = join(project, 'apps
  * 签过的 Windows 产物逐个读回：都要有签名、签名者与 publisherName 一致，app-update.yml 带的也是同一个名字。
  * 发行包还要求签名带时间戳：没有时间戳的签名在证书过期那天一起失效，已经发出去的安装包会被系统当成无效签名。
  */
-export function verifyWindowsSignatures(project, target, plan, { output = join(project, 'apps/desktop/dist'), inspect = inspectSignature, env = process.env } = {}) {
+export function verifyWindowsSignatures(project, target, plan, { output = join(desktopDirectory(project, target), 'dist'), inspect = inspectSignature, env = process.env } = {}) {
   if (!plan.sign) return
   const files = windowsSignedFiles(project, target, output)
   const { problems, warnings, signers } = signatureProblems(files, { publisherName: plan.publisherName, inspect, root: project })
@@ -123,7 +137,7 @@ export function verifyWindowsSignatures(project, target, plan, { output = join(p
     warnings.length = 0
   }
   if (plan.publisherName) {
-    const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+    const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
     const updateConfig = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'app-update.yml')
     const configured = existsSync(updateConfig) ? loadYaml(readFileSync(updateConfig, 'utf8'))?.publisherName : undefined
     const names = Array.isArray(configured) ? configured : configured === undefined ? [] : [configured]
@@ -139,14 +153,15 @@ export function verifyWindowsSignatures(project, target, plan, { output = join(p
 
 /** 目标平台的 bin 源目录；随包程序和字体映射都编到这里，再由 extraResources 按清单复制进 Resources/bin */
 export function binaryDirectory(project, target) {
-  return join(project, 'apps/desktop/resources/bin', `${target.os}-${target.arch}`)
+  return join(desktopDirectory(project, target), 'resources/bin', `${target.os}-${target.arch}`)
 }
 
 /** 每次打包都从空目录开始：bin 目录会跨分支累积旧构建，web 与扩展的 dist 会留下改名前的文件 */
 export const BUILD_INPUTS = ['apps/web/dist', 'apps/browser-extension/dist', 'apps/desktop/out']
 
 export function cleanBuildInputs(project, target) {
-  const directories = [binaryDirectory(project, target), ...BUILD_INPUTS.map(path => join(project, path))]
+  const inputs = target.flavor === 'win7' ? ['apps/web/dist-win7', 'apps/desktop-win7/out', 'apps/desktop-win7/resources/build', 'apps/desktop-win7/resources/native', 'apps/desktop-win7/resources/licenses'] : BUILD_INPUTS
+  const directories = [binaryDirectory(project, target), ...inputs.map(path => join(project, path))]
   for (const directory of directories) rmSync(directory, { recursive: true, force: true })
   return directories
 }
@@ -156,8 +171,8 @@ const MAC_RELEASE_REQUIREMENT = 'identifier "com.chaitin.monkeyai" and anchor ap
 
 export function verifyMacSigning(project, target, run = execFileSync) {
   if (target.os !== 'mac' || target.dir || target.unsigned) return
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
-  const app = electronBinary(join(project, 'apps/desktop/dist'), target, productName)
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
+  const app = electronBinary(join(desktopDirectory(project, target), 'dist'), target, productName)
   try {
     run('codesign', ['--verify', '--deep', '--strict', '-R', '=' + MAC_RELEASE_REQUIREMENT, app], { encoding: 'utf8', stdio: 'pipe' })
   } catch (error) {
@@ -173,8 +188,8 @@ export function verifyMacNotarization(project, target, env = process.env, run = 
     console.log('[package] 未配置公证凭据：安装包只签名未公证，Gatekeeper 会拦下它，不能对外分发')
     return false
   }
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
-  const app = electronBinary(join(project, 'apps/desktop/dist'), target, productName)
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
+  const app = electronBinary(join(desktopDirectory(project, target), 'dist'), target, productName)
   // stapler 验证票据；spctl 把评估结果写在 stderr，两条输出一起看
   for (const [command, args, pattern] of [
     ['xcrun', ['stapler', 'validate', app], /worked/i],
@@ -197,8 +212,8 @@ export function webPayloadDir(output, target, productName = 'MonkeyAI') {
   return join(output, unpacked, 'resources/web')
 }
 
-export function verifyAppContents(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyAppContents(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
   const problems = appContentsProblems(resources)
   if (problems.length) throw new Error(`安装包的应用文件范围不正确：\n  ${problems.join('\n  ')}\n请检查各平台 files 的正向白名单；开发缓存不能随安装包分发。`)
@@ -206,32 +221,32 @@ export function verifyAppContents(project, target, output = join(project, 'apps/
 }
 
 /** Resources 顶层与 bin 必须和清单一致：多出来的文件就是别的分支或旧构建的残留，少了装上起不来 */
-export function verifyResources(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyResources(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
-  const problems = resourcesProblems(resources, target.os)
+  const problems = resourcesProblems(resources, target.os, target.flavor)
   if (problems.length) throw new Error(`安装包的 Resources 与产物清单不一致：\n  ${problems.join('\n  ')}\n清单在 scripts/package-manifest.mjs；新增资源要同时改清单和 electron-builder.yml。`)
   console.log('[package] Resources 与 bin 清单核对通过')
 }
 
 /** electron-builder 开工前，bin 源目录必须恰好是清单上的文件 */
 export function verifyBinDirectory(project, target) {
-  const problems = binDirectoryProblems(binaryDirectory(project, target), target.os)
+  const problems = binDirectoryProblems(binaryDirectory(project, target), target.os, target.flavor)
   if (problems.length) throw new Error(`bin 目录与产物清单不一致：\n  ${problems.join('\n  ')}\n打包只接受本次构建产出的文件；清单在 scripts/package-manifest.mjs。`)
   console.log('[package] bin 目录与清单一致')
 }
 
 /** 随包的每个 Go 程序都必须由 go.mod 固定的工具链编出来（清单按平台取，Windows 多一个 DPAPI 解密程序）；旧二进制或别的机器编的会在这里被拦下 */
 export function verifyGoToolchains(project, target, run) {
-  const files = goPrograms(target.os).map(name => join(binaryDirectory(project, target), programFile(name, target.os)))
-  const problems = goToolchainProblems(project, files, run)
+  const files = goPrograms(target.os, target.flavor).map(name => join(binaryDirectory(project, target), programFile(name, target.os)))
+  const problems = goToolchainProblems(project, files, run, target)
   if (problems.length) throw new Error(`Go 二进制的编译器版本与固定的工具链不符：\n  ${problems.join('\n  ')}`)
   console.log('[package] Go 二进制的工具链核对通过')
 }
 
 /** 产物里的构建信息必须就是这次写进去的 */
-export function verifyBuildInfo(project, target, expected, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyBuildInfo(project, target, expected, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
   let actual
   try { actual = readPackagedBuildInfo(resources) } catch (error) { throw new Error(`读不到产物里的构建信息：${error.message}`) }
@@ -260,16 +275,16 @@ export function webPayloadProblems(directory) {
 // 同时打包多个平台时，另一个目标的 vite build 可能正好在 electron-builder 拷贝 extraResources 的途中清空这个目录，
 // 拷进去的就只剩 public/ 下的文件。这样的包能通过签名、fuses 和公证，装上却是白屏：
 // app://monkeyai/ 找不到 index.html，只在控制台留下一条 404。
-export function verifyWebPayload(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyWebPayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const problems = webPayloadProblems(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
   if (problems.length) throw new Error(`产物缺少前端文件，安装后会白屏：\n  ${problems.join('\n  ')}\n同时打包多个平台会互相清空 apps/web/dist，请逐个执行 pnpm package。`)
   console.log('[package] 前端产物核对通过')
 }
 
 /** PPTX 导出同时依赖 Web 同源引擎和主进程使用的设计专家脚本，两套资源都必须进入各平台安装包。 */
-export function verifyPptxPayload(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyPptxPayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
   const required = [
     join(resources, 'web/pptx-export/dom-to-pptx.bundle.js'),
@@ -283,8 +298,8 @@ export function verifyPptxPayload(project, target, output = join(project, 'apps/
 }
 
 /** Browser control must ship both halves, with matching extension identities. */
-export function verifyBrowserPayload(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyBrowserPayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const resources = dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI'))
   const extension = join(resources, 'browser-extension')
   for (const name of ['manifest.json', 'worker.js', 'popup.js', 'popup.html', 'popup.css', 'icons/16.png', 'icons/48.png', 'icons/128.png']) if (!existsSync(join(extension, name))) throw new Error(`安装包缺少浏览器扩展文件：${name}`)
@@ -300,16 +315,16 @@ export function verifyBrowserPayload(project, target, output = join(project, 'ap
 }
 
 /** 桌面端拉起的是 Go 运行时：产物里必须带着目标平台的 monkeyai-runtime，否则装上后登录和会话都起不来 */
-export function verifyRuntimePayload(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyRuntimePayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const executable = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'bin', target.os === 'win' ? 'monkeyai-runtime.exe' : 'monkeyai-runtime')
   if (!binaryMatchesTarget(executable, target)) throw new Error(`安装包缺少目标平台的运行时二进制：${executable}`)
   console.log('[package] 运行时二进制核对通过')
 }
 
 /** 桌面端按需拉起的是 Rust 预览服务：产物里必须带着目标平台的 office-preview-server，否则 office 文件预览不可用 */
-export function verifyOfficePreviewPayload(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyOfficePreviewPayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const executable = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'bin', target.os === 'win' ? 'office-preview-server.exe' : 'office-preview-server')
   if (!binaryMatchesTarget(executable, target)) throw new Error(`安装包缺少目标平台的 office 预览服务二进制：${executable}`)
   console.log('[package] office 预览服务核对通过')
@@ -317,8 +332,8 @@ export function verifyOfficePreviewPayload(project, target, output = join(projec
 
 /** 随包字体是可选资源：仓库不带字体，目录可以为空。源目录里放了字体文件时，
  *  它们必须进入安装包；没有字体文件（例如仅有 .gitkeep）时不作要求，避免打包失败。 */
-export function verifyOfficePreviewFontsPayload(project, target, output = join(project, 'apps/desktop/dist')) {
-  const source = join(project, 'apps/desktop/resources/fonts')
+export function verifyOfficePreviewFontsPayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const source = join(desktopDirectory(project, target), 'resources/fonts')
   const fonts = existsSync(source)
     ? readdirSync(source).filter(name => /\.(ttf|otf|ttc)$/i.test(name))
     : []
@@ -326,7 +341,7 @@ export function verifyOfficePreviewFontsPayload(project, target, output = join(p
     console.log('[package] 随包字体目录为空，跳过核对')
     return
   }
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const dir = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'fonts')
   const missing = fonts.filter(name => !existsSync(join(dir, name)))
   if (missing.length) throw new Error(`安装包缺少随包字体：\n  ${missing.join('\n  ')}`)
@@ -334,9 +349,10 @@ export function verifyOfficePreviewFontsPayload(project, target, output = join(p
 }
 
 // sharp、vectorizer 按平台拆成可选依赖，打错平台的包照样能签名、公证，装上后 runtime 一启动就崩。
-export function verifyNativeModules(project, target, output = join(project, 'apps/desktop/dist')) {
-  const { productName } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+export function verifyNativeModules(project, target, output = join(desktopDirectory(project, target), 'dist')) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const modules = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'app.asar.unpacked/node_modules')
+  if (target.flavor === 'win7') { inspectWin7Native(join(modules, 'node-pty/prebuilds/win32-x64'), { allowSigned: true }); return }
   const problems = nativeModuleProblems(modules, target)
   if (problems.length) throw new Error(`产物里的原生模块与目标平台不符，runtime 会启动失败：\n  ${problems.join('\n  ')}\n请确认 pnpm-workspace.yaml 的 supportedArchitectures 生效后重新 pnpm install。`)
   console.log('[package] 原生模块核对通过')
@@ -344,33 +360,35 @@ export function verifyNativeModules(project, target, output = join(project, 'app
 
 export function writePackageChecksums(project, target) {
   if (target.dir) return
-  const { productName, version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
-  const output = join(project, 'apps/desktop/dist')
-  const prefixes = artifactNamePrefixes(productName, version, target)
+  const pkg = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
+  const output = join(desktopDirectory(project, target), 'dist')
+  const prefixes = artifactPrefixes(pkg, target)
   const files = readdirSync(output).filter(name => prefixes.some(prefix => name.startsWith(prefix)) && /\.(AppImage|deb|dmg|zip|exe)$/.test(name)).sort()
   if (!files.length) throw new Error(`未找到 ${target.os}-${target.arch} 安装包：${output}`)
   const lines = files.map(name => `${createHash('sha256').update(readFileSync(join(output, name))).digest('hex')}  ${name}`)
-  writeFileSync(join(output, `SHA256SUMS-${target.os}-${target.arch}.txt`), lines.join('\n') + '\n')
+  writeFileSync(join(output, `SHA256SUMS-${artifactPlatform(target)}-${target.arch}.txt`), lines.join('\n') + '\n')
 }
 
 async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
+    console.log('--win7：独立 Windows x64 兼容版，使用 MONKEYAI_WIN7_UPDATE_BASE_URL 与完整 MONKEYAI_WIN7_PUBLISHER。')
     console.log('--unsigned：显式禁用签名与公证及其校验；仍执行发行版本、来源、更新地址和产物门禁。')
     console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir] [--no-update] [--win-target nsis|zip,…]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n--win-target 覆盖 Windows 产物形态（默认按 electron-builder.yml 的 nsis）；Linux 上交叉打包可给 zip。\n更新根目录用 MONKEYAI_UPDATE_BASE_URL 指定；--no-update 才允许打出带占位更新地址的包。\n配置了更新根目录就是发行包：工作区必须干净，HEAD 必须打着与版本一致的 tag 且在 origin/main 上。\n产物位于 apps/desktop/dist；只打包，不发布。')
     return
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
+  if (target.flavor === 'win7' && process.platform !== 'win32') throw new Error('Win7 完整打包须在 Windows x64 MSVC runner 执行；本机可单独校验 Go、Web、宿主和锁定原生文件。')
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   verifyDiskSpace(root)
-  const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
+  const feed = resolveUpdateFeed(updateBase(process.env, target), target)
   const release = Boolean(feed)
-  const { version } = JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8'))
+  const { version } = JSON.parse(readFileSync(join(desktopDirectory(root, target), 'package.json'), 'utf8'))
   if (release) {
     assertReleaseGate(root, version)
     console.log(`[package] 发行门禁通过：v${version}`)
   }
-  const signing = windowsSigningPlan(target, { release, publisherName: windowsPublisherName(root) })
+  const signing = windowsSigningPlan(target, { release, publisherName: windowsPublisherName(root, target) })
   if (target.os === 'win') {
     console.log(signing.sign
       ? `[package] Windows 签名：经签名平台 ${signing.platform.server}${signing.publisherName ? `，发布者 ${signing.publisherName}` : '（未配置 publisherName，更新包不带发布者名）'}`
@@ -389,11 +407,11 @@ async function main() {
       if (!binaryMatchesTarget(helper, target)) throw new Error(`浏览器连接组件的平台或架构不匹配：${helper}`)
     }
     if (label === '编译 runtime') {
-      const runtime = runtimeBinaryPath(root, target)
+      const runtime = target.flavor === 'win7' ? join(binaryDirectory(root, target), 'monkeyai-runtime.exe') : runtimeBinaryPath(root, target)
       if (!binaryMatchesTarget(runtime, target)) throw new Error(`运行时的平台或架构不匹配：${runtime}`)
     }
     if (label === '编译 office 预览服务') {
-      const preview = officePreviewBinaryPath(root, target)
+      const preview = target.flavor === 'win7' ? join(binaryDirectory(root, target), 'office-preview-server.exe') : officePreviewBinaryPath(root, target)
       if (!binaryMatchesTarget(preview, target)) throw new Error(`office 预览服务的平台或架构不匹配：${preview}`)
     }
   }
@@ -402,21 +420,23 @@ async function main() {
   run(agentBuild)
   const agent = join(binaryDirectory(root, target), programFile('ohmyagent', target.os))
   if (!binaryMatchesTarget(agent, target)) throw new Error(`agent 的平台或架构不匹配：${agent}`)
-  prepareNative({ root, ...target })
+  if (target.flavor === 'win7') await prepareWin7Native()
+  else prepareNative({ root, ...target })
   for (const command of rest) run(command)
   verifyBinDirectory(root, target)
   verifyGoToolchains(root, target)
   const info = collectBuildInfo({ project: root, target, version, release })
   writeBuildInfo(root, info)
+  if (target.flavor === 'win7' && signing.publisherName) installer.args.push(`--config.win.signtoolOptions.publisherName=${signing.publisherName}`)
   run(installer, installerEnvironment(target))
   verifyAppContents(root, target)
   verifyResources(root, target)
   verifyWebPayload(root, target)
-  verifyPptxPayload(root, target)
+  if (target.flavor !== 'win7') verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)
   verifyOfficePreviewPayload(root, target)
   verifyOfficePreviewFontsPayload(root, target)
-  verifyBrowserPayload(root, target)
+  if (target.flavor !== 'win7') verifyBrowserPayload(root, target)
   verifyNativeModules(root, target)
   verifyBuildInfo(root, target, info)
   verifyMacIcon(root, target)
@@ -425,9 +445,10 @@ async function main() {
   verifyMacSigning(root, target)
   verifyMacNotarization(root, target)
   verifyWindowsSignatures(root, target, signing)
+  if (target.flavor === 'win7') await verifyWin7Package(join(desktopDirectory(root, target), 'dist/win-unpacked'), { directoryOnly: target.dir, ...(signing.sign ? { publishers: [signing.publisherName] } : {}) })
   writePackageChecksums(root, target)
   stageUpdateFeed(root, target)
-  console.log(`[package] 完成：${join(root, 'apps/desktop/dist')}`)
+  console.log(`[package] 完成：${join(desktopDirectory(root, target), 'dist')}`)
 }
 
 if (isMain(import.meta.url)) {

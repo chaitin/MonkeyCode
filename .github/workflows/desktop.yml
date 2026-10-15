@@ -1,5 +1,5 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包，产物传 WebDAV 或 GitHub artifact；签名凭据缺失时降级为未签名并标记 -unsigned，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
+# [OUTPUT]: 构建并校验现代平台与 Win7安装包，产物传 WebDAV 或 GitHub artifact；签名凭据缺失时降级为未签名并标记 -unsigned，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +50,14 @@ jobs:
             arch: x64
             unsigned: false
             proxy: ''
+          - os: [self-hosted, windows, x64]
+            target: --win7
+            platform: win
+            artifact: win7-x64
+            flavor: win7
+            arch: x64
+            proxy: ''
+            unsigned: false
           - os: [self-hosted, linux, x64]
             target: --linux --x64
             platform: linux
@@ -97,6 +105,7 @@ jobs:
       # 签名凭据没配齐时不阻断出包，降级为未签名：产物带上 -unsigned 标记，只用于本机或内部验证。
       - name: Resolve signing mode
         id: signing
+        if: matrix.flavor != 'win7'
         env:
           CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
           WIN_SIGN_SERVER: ${{ matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
@@ -127,6 +136,8 @@ jobs:
           APPLE_API_KEY_P8: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
           APPLE_API_KEY_ID: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
+          MONKEYAI_WIN7_UPDATE_BASE_URL: ${{ matrix.flavor == 'win7' && (secrets.MONKEYAI_WIN7_UPDATE_BASE_URL || vars.MONKEYAI_WIN7_UPDATE_BASE_URL) || '' }}
+          MONKEYAI_WIN7_PUBLISHER: ${{ matrix.flavor == 'win7' && vars.MONKEYAI_WIN7_PUBLISHER || '' }}
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_OHMYAGENT_REV: ${{ steps.engine.outputs.sha }}
         run: node scripts/release-preflight.mjs "$GITHUB_REF_NAME" ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
@@ -152,6 +163,17 @@ jobs:
             rustup target add x86_64-apple-darwin --toolchain "$channel"
           fi
           rustup run "$channel" cargo --version
+
+      - name: Activate native MSVC for Win7
+        if: matrix.flavor == 'win7'
+        shell: pwsh
+        run: ./scripts/activate-msvc.ps1
+
+      - name: Prepare locked Win7 Rust and ripgrep
+        if: matrix.flavor == 'win7'
+        run: |
+          node scripts/prepare-win7-rust.mjs
+          node scripts/ripgrep-win7.mjs
 
       - name: Typecheck
         run: pnpm typecheck
@@ -229,10 +251,12 @@ jobs:
         if: ${{ steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' }}
         shell: pwsh
         run: |
-          $unpacked = 'apps/desktop/dist/win-unpacked'
+          $desktop = if ('${{ matrix.flavor }}' -eq 'win7') { 'apps/desktop-win7' } else { 'apps/desktop' }
+          $unpacked = "$desktop/dist/win-unpacked"
           $required = @("$unpacked/MonkeyAI.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/monkeyai-browser-host.exe", "$unpacked/resources/bin/monkeyai-dpapi.exe", "$unpacked/resources/bin/office-preview-server.exe")
+          if ('${{ matrix.flavor }}' -eq 'win7') { $required = @("$unpacked/MonkeyAI Legacy.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/office-preview-server.exe") }
           foreach ($path in $required) { if (-not (Test-Path $path)) { throw "missing executable: $path" } }
-          $files = @($required) + @(Get-ChildItem 'apps/desktop/dist/updates' -Recurse -Filter '*.exe' | ForEach-Object { $_.FullName })
+          $files = @($required) + @(Get-ChildItem "$desktop/dist/updates" -Recurse -Filter '*.exe' | ForEach-Object { $_.FullName })
           $bad = @()
           foreach ($file in $files) {
             $signature = Get-AuthenticodeSignature -FilePath $file
@@ -250,6 +274,7 @@ jobs:
 
       # job 容器禁止 Chromium 创建 namespace；仅以下测试进程关闭 sandbox，不扩大容器权限。
       - name: Verify Electron resource runtime
+        if: matrix.flavor != 'win7'
         continue-on-error: ${{ steps.desktop-session.outputs.available != 'true' }}
         shell: bash
         run: |
@@ -263,6 +288,7 @@ jobs:
       # 前端产物缺失时窗口一片白、渲染进程发不出任何 IPC，只有主进程还能提示和更新。
       # 这条链路平时不会被触发，不在 CI 里跑就只能等下一次事故才发现它坏了。
       - name: Verify blank-window recovery
+        if: matrix.flavor != 'win7'
         continue-on-error: ${{ steps.desktop-session.outputs.available != 'true' }}
         shell: bash
         run: |
@@ -273,6 +299,20 @@ jobs:
             pnpm --filter @monkeyai/desktop smoke:payload
           fi
 
+      - name: Verify Win7 host and installer prerequisites on build host
+        if: matrix.flavor == 'win7'
+        shell: pwsh
+        run: |
+          pnpm --filter @monkeyai/desktop-win7 test
+          pnpm --filter @monkeyai/desktop-win7 smoke:compat
+          pnpm --filter @monkeyai/desktop-win7 smoke:platform
+          pnpm --filter @monkeyai/desktop-win7 smoke:startup
+          $installers = @(Get-ChildItem apps/desktop-win7/dist -Filter 'MonkeyAI-*-win7-x64.exe')
+          if ($installers.Count -ne 1) { throw 'Expected one Win7 installer.' }
+          $installer = $installers[0]
+          $probe = Start-Process -FilePath $installer.FullName -ArgumentList '/CHECKONLY', '/S' -PassThru -Wait
+          if ($probe.ExitCode -ne 0) { throw "Installer prerequisite probe failed: $($probe.ExitCode)" }
+
       # Secret 优先，兼容同名 Variable。脚本输出 configured，避免在 if 中直接引用 Secret。
       # URL 可能带 Basic Auth 凭据，只注入上传步骤；未配置时由下一步归档到 GitHub。
       - name: Upload artifacts to WebDAV
@@ -280,7 +320,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
-        run: node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}
+        run: node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}
 
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -288,7 +328,8 @@ jobs:
         with:
           name: monkeyai-${{ matrix.artifact }}${{ steps.signing.outputs.unsigned == 'true' && '-unsigned' || '' }}
           path: |
-            apps/desktop/dist/updates/
-            apps/desktop/dist/SHA256SUMS-*.txt
+            apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/updates/
+            apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/SHA256SUMS-*.txt
+            apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/win7-*-verification.json
           compression-level: 0
           if-no-files-found: error

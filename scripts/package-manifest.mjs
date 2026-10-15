@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖目标平台与打包产物的 Resources 目录结构。
- * [OUTPUT]: 提供 Resources/bin 的精确清单、electron-builder 过滤器与顶层条目白名单的核验函数。
+ * [INPUT]: 依赖目标平台、flavor 与打包产物的 Resources 目录结构。
+ * [OUTPUT]: 按 flavor 提供 Resources/bin 的精确清单、electron-builder 过滤器与顶层条目白名单的核验函数。
  * [POS]: 安装包内容的唯一清单；electron-builder.yml 的 bin 过滤器和打包前后的核验都以它为准。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,9 @@ export const RUST_PROGRAMS = ['office-preview-server']
 /** Resources/bin 里随包分发的程序。新增二进制只改这里和 electron-builder.yml 的 bin 过滤器，测试核对两处一致 */
 export const BIN_PROGRAMS = [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS]
 /** 随程序一起放在 bin 里的数据文件 */
+export const WIN7_GO_PROGRAMS = ['ohmyagent', 'monkeyai-runtime']
+export const WIN7_BIN_FILTER = ['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'font_subtitution.yaml']
+export const WIN7_BUILD_FILES = ['engine-build.json', 'runtime-build.json', 'office-build.json', 'native-build.json']
 export const BIN_DATA_FILES = ['font_subtitution.yaml']
 
 /** 目标平台上程序的文件名 */
@@ -24,18 +27,20 @@ export function programFile(name, os) {
 }
 
 /** 目标平台上要随包的程序；Windows 多一个 DPAPI 解密程序，其它平台不带它 */
-export function binPrograms(os) {
+export function binPrograms(os, flavor) {
+  if (flavor === 'win7') return [...WIN7_GO_PROGRAMS, ...RUST_PROGRAMS]
   return os === 'win' ? BIN_PROGRAMS : [...GO_PROGRAMS, ...RUST_PROGRAMS]
 }
 
 /** 目标平台上由 Go 工具链编出来的程序；打包时按它核对编译器版本 */
-export function goPrograms(os) {
+export function goPrograms(os, flavor) {
+  if (flavor === 'win7') return WIN7_GO_PROGRAMS
   return os === 'win' ? [...GO_PROGRAMS, ...WINDOWS_PROGRAMS] : GO_PROGRAMS
 }
 
 /** 目标平台的 bin 目录必须恰好包含的文件 */
-export function binFiles(os) {
-  return [...binPrograms(os).map(name => programFile(name, os)), ...BIN_DATA_FILES].sort()
+export function binFiles(os, flavor) {
+  return [...binPrograms(os, flavor).map(name => programFile(name, os)), ...BIN_DATA_FILES].sort()
 }
 
 /**
@@ -46,9 +51,9 @@ export function binFiles(os) {
 export const BIN_FILTER = [...BIN_PROGRAMS.flatMap(name => [name, `${name}.exe`]), ...BIN_DATA_FILES]
 
 /** bin 目录与清单的差异；少了装上起不来，多了就是别的分支或旧构建留下的残留。清单按平台取，Windows 才有 DPAPI 解密程序 */
-export function binDirectoryProblems(directory, os) {
+export function binDirectoryProblems(directory, os, flavor) {
   if (!existsSync(directory)) return [`缺少 bin 目录：${directory}`]
-  const expected = binFiles(os)
+  const expected = binFiles(os, flavor)
   const actual = readdirSync(directory).sort()
   return [
     ...expected.filter(name => !actual.includes(name)).map(name => `bin 缺少 ${name}`),
@@ -64,15 +69,16 @@ const PLATFORM_ENTRIES = {
   linux: ['apparmor-profile', 'package-type'],
 }
 
-export function resourceEntryAllowed(name, os) {
+export function resourceEntryAllowed(name, os, flavor) {
+  if (flavor === 'win7') return ['app.asar', 'app.asar.unpacked', 'app-update.yml', 'bin', 'web', 'tray', 'icon.png', 'fonts', 'build', 'licenses', 'elevate.exe'].includes(name)
   const platform = PLATFORM_ENTRIES[os]
   if (!platform) throw new Error(`未知平台：${os}`)
   return COMMON_ENTRIES.includes(name) || platform.some(rule => (rule instanceof RegExp ? rule.test(name) : rule === name))
 }
 
 /** 产物 Resources 目录的问题列表：顶层多出清单外的条目，或 bin 与清单不一致 */
-export function resourcesProblems(resources, os) {
+export function resourcesProblems(resources, os, flavor) {
   if (!existsSync(resources)) return [`缺少 Resources 目录：${resources}`]
-  const extras = readdirSync(resources).filter(name => !resourceEntryAllowed(name, os)).sort()
-  return [...extras.map(name => `Resources 混入清单之外的条目：${name}`), ...binDirectoryProblems(join(resources, 'bin'), os)]
+  const extras = readdirSync(resources).filter(name => !resourceEntryAllowed(name, os, flavor)).sort()
+  return [...extras.map(name => `Resources 混入清单之外的条目：${name}`), ...binDirectoryProblems(join(resources, 'bin'), os, flavor)]
 }
