@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话 store 的消息与工具状态、transcript 派生逻辑及共享消息组件。
+ * [OUTPUT]: 导出 TranscriptView、pickToolCalls 与 OpenWorkspaceFile。
+ * [POS]: 会话消息流组合层；维护历史区间与滚动锚点，按消息隔离流式订阅。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'

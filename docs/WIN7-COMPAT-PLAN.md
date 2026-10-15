@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已实施。P2 已接入 Electron 22 宿主、Node 16 兼容、能力开关与受保护更新；G0 的 Electron 22 本机验证通过。CSS 后处理、Win7 工具链／打包和真实 Win7 验收仍在推进。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 构建与发行代码已接入，但 Windows 原生构建、NSIS 和签名未验证；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9–4.14 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -318,7 +318,7 @@ Electron 22 有两项安全能力上的缺口，要写进交付说明：没有 `
 
 这些表达式不能直接替换为同一个主题变量。P3 须按状态或调用方建立显式颜色契约，或保留人工适配阻断。
 
-### 4.9.2 本轮验证
+### 4.9.2 P1 阶段验证
 
 验证环境为 macOS arm64、Node 24.16.0、pnpm 11.5.0。改动前先执行 `corepack pnpm install`，完整 `pnpm check` 基线通过。验证日志保存在当前 worktree 的 `node_modules/.cache/win7-validation/`；Go 项的命令结果保留于会话工具输出。CSS JSON 位于 `.cache/win7-css-report.json`。
 
@@ -359,7 +359,7 @@ null !== 0
 
 产物的未知变量均为 `--success`，扫描器未在 CSS 中找到定义。产物的 currentColor 计数还包含工具类，不能与源码保留的 8 处直接等同。JSON 包含每个出现点的位置和候选定义。
 
-本轮未运行 Win7、PowerShell 2.0 或 Windows 命名管道的目标机验证；未实现 Electron 22 宿主、Win7 打包、CSS 后处理器和上游修改。没有新增需要用户决策的范围变更。
+P1 阶段未运行 Win7、PowerShell 2.0 或 Windows 命名管道验证，也未实现兼容宿主、打包和 CSS 后处理。后续阶段的实施与验证见 4.10–4.14；上游修改仍未执行。
 
 ### 4.10 P2 与 G0 当前进度
 
@@ -387,14 +387,14 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 - 现代 Vite 配置增加 `win7` mode；入口先装 URL.canParse，输出 `dist-win7`，JS/CSS 目标 Chromium 108。现代 `dist` 不经过转换。
 - PostCSS 复用 P1 分类与来源索引；Culori 4.0.2 只在构建期负责颜色空间和预乘 alpha。没有第二套 Tailwind 或浏览器运行时颜色库。
 - 219 个变量混色表达式生成稳定变量，覆盖根主题、子树主题与强调色。根别名在定义元素求值，局部 `.dark` 不重新求值继承别名；Markdown 的 HSL 三元组保持原本无效颜色语义。
-- `--success` 经 CSS 与应用赋值审查确认没有定义，因此允许原字面量回退；以后新增定义会阻断构建。其他未知变量、动态赋值或未审查的继承色直接失败。
+- `--success` 经 CSS 与应用赋值审查确认没有定义，因此允许原字面量回退；以后新增定义会阻断构建。其他未知变量、动态赋值或未审查的继承色直接失败。颜色定义处于条件规则、注册属性或带 important 时，同样要求显式适配，不能直接展开成全局值。
 - 图片继承色边框用独立透明度伪元素绘制，其他状态按原组件选择器取色。用户消息 MentionChip 的边框明确取 primary-foreground。原生 placeholder、滚动条、lh、popover 选择器与两处网格均有明确回退。
 - 网格回退采用独立四列，保证列对齐和内容可见，不宣称与 subgrid 的内在列宽完全相同。Textarea 仅在不支持 field-sizing 时启用 hook；保留增高、缩短、最大高度与 form reset。
 - Vite 文件名包含转换源码、样式和锁文件的配方摘要。转换器先校验全部 CSS 再写入，配方变更要求完整重建，避免浏览器复用旧缓存。
 
-验证环境仍为 macOS arm64。现代 Web build/test、lint、转换器 8 项测试通过；严格扫描从 685 处降至 0。真实 Electron 44 / 22 对比 15,768 次混色，最大通道偏差 1/255，无超阈值项。两套浏览器各完成 54 个布局场景（默认与 8 强调色 × 明暗 × 100/125/150%），覆盖网格、图片外框、真实共享 Textarea；截图保存在 `.cache/win7-layout`。真正兼容 CSS 下的主入口／登录页 smoke 通过。
+验证环境仍为 macOS arm64。现代 Web build/test、lint、转换器 9 项测试通过；严格扫描从 685 处降至 0。真实 Electron 44 / 22 对比 15,768 次混色，最大通道偏差 1/255，无超阈值项。两套浏览器各完成 54 个布局场景（默认与 8 强调色 × 明暗 × 100/125/150%），覆盖网格、图片外框、真实共享 Textarea；截图保存在 `.cache/win7-layout`。真正兼容 CSS 下的主入口／登录页 smoke 通过。
 
-转换记录为 `.cache/win7-css-build.json`，像素记录为 `.cache/win7-css-visual.json`。截图夹具使用实际随包字体；它不代表真实 Win7 字体、DPI、整页交互或企业镜像验收。Windows 的 W07/W15 仍待执行。
+转换记录为 `.cache/win7-css-build.json`，像素记录为 `.cache/win7-css-visual.json`。截图夹具使用实际随包字体；额外比较静态声明支持性，mask 与 box-decoration-break 已有有效 WebKit 前缀，text-wrap 的 pretty/balance 在 108 退回普通换行。它不代表真实 Win7 字体、DPI、整页交互或企业镜像验收。Windows 的 W07/W15 仍待执行。
 
 ### 4.12 P4 工具链与发行接入
 
@@ -412,7 +412,60 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 
 完整 `pnpm check` 在 P4 接入后退出 0。
 
-未验证：Windows MSVC 的 ripgrep/Office 构建、组合后的最终引擎、NSIS 编译及 CHECKONLY、签名服务与完整安装包、Windows CI 运行。当前机器是 macOS，没有可用 Windows runner 或 Win7 镜像；这些仍是交付阻塞，不能据此标记 P4 或 G0 完成。
+未验证：Windows MSVC 的 ripgrep/Office 构建、组合后的最终引擎、完整 NSIS 编译及 CHECKONLY、签名服务与完整安装包、Windows CI 运行。当前机器是 macOS，没有可用 Windows runner 或 Win7 镜像；这些仍是交付阻塞，不能据此标记 P4 或 G0 完成。
+
+### 4.13 P5 验收准备与剩余阻塞
+
+新增 [WIN7-ACCEPTANCE.md](WIN7-ACCEPTANCE.md)，列明工具包操作、三套镜像和 W01–W15 的证据要求。`prepare-win7-acceptance.mjs` 已在本机生成 `.cache/win7-acceptance`：包含固定 SDK 编译的 Windows x64 Root 探针、官方 Electron 22 独立探针、PS2 入口、脚本和逐文件摘要。
+
+老分支验收脚本依赖发行主程序的 `ELECTRON_RUN_AS_NODE`，与本轮关闭 RunAsNode fuse 冲突，因此改用工具包内的官方 Electron。安装主程序的执行节仍与官方摘要核对。自动项目包括 Go/Office 健康与鉴权、ACP 初始化、中文路径、嵌入 ripgrep、WinPTY 与根目录删除边界；Office 文档转换、GUI、真实账号与更新仍须人工验证。
+
+本机已执行 Root 探针的 vet 和现代 macOS 夹具，报告明确 `win7=false`。Windows 探针交叉编译、Root 补丁链接与 PE 导入检查通过；CJS 夹具通过真实 Node 16.17.1 语法检查。NSIS 前置宏在 macOS 的 makensis 通过语法编译，未在 Windows 执行；新增安装器 smoke 要求 CHECKONLY 退出且不创建目标安装目录。真实 Node 16.17.1 调用当前 macOS Go runtime 的启动、HTTP 鉴权、ACP 初始化和关闭通过；本轮未把该结果记成 Windows Go 或 Office 通过。日常 Windows 与 tag 工作流已接入 `-AllowModern` 夹具执行，但工作流本轮未触发。
+
+剩余交付阻塞：
+
+1. Windows x64 MSVC runner 上完成 ripgrep、Office、最终引擎、NSIS 与完整包校验。
+2. 提供 Win7 SP1 x64 基线、裸 SP1 与企业镜像，逐项完成 W01–W15；现有本机 smoke 不能替代。
+3. 确认首版裁减范围、补丁基线、维护期限与独立更新源；提供签名证书的完整 Subject 配置。无需在会话中提供令牌或密码。
+4. 使用签名服务测试真实升级及失败路径后，才能声明自动更新可交付。
+
+本机平台阻断的实际输出：
+
+```text
+node scripts/office-win7.mjs
+Error: Win7 Rust builds require a Windows x64 MSVC runner; cross-SDK archives are not accepted
+
+pnpm package --win7 --dir --unsigned
+[package] Win7 完整打包须在 Windows x64 MSVC runner 执行；本机可单独校验 Go、Web、宿主和锁定原生文件。
+```
+
+两条命令均退出 1，发生在编译或清理输出之前。没有跳过门禁拼装伪造产物。
+
+截至本轮，P1 已完成，P2/P3 已实现并通过本机验证；P4 代码接入完成但 Windows 构建未验证，P5 只完成工具与清单准备。G0/G2/G3 均不能标记通过。未 push，未修改 OhMyAgent 子模块或其他 worktree。
+
+### 4.14 收尾检查
+
+最终源码执行 `pnpm check` 退出 0；日志位于 `node_modules/.cache/win7-validation/final-check.log`。以下记录只代表实际执行范围。
+
+| 检查 | 结果 |
+| --- | --- |
+| 全仓类型、分层、lint、Go vet/test | 通过 |
+| 打包／工具链／CSS 单测 | 158 通过 |
+| 契约／真实引擎契约／设计能力 | 67 / 14 / 262 通过 |
+| Web | 941 通过；现代和 Win7 构建通过 |
+| 现代 desktop | 384 通过，1 个原生浏览器 helper 用例因本机未构建 helper 跳过；类型与构建通过 |
+| Win7 宿主纯测试 | 19 通过；1 个要求 Windows PowerShell 的安装器用例跳过；类型与构建通过 |
+| 浏览器扩展 | 19 通过；本机 Go browser-native-host 测试通过 |
+| 真实 Electron smoke | 现代 HTML 预览通过；Electron 22 的 MCP/流/取消、平台、主入口和登录页通过 |
+| CSS | 严格扫描 0 处；15,768 次混色最大偏差 1/255；布局明暗/强调色/三档缩放共 108 场景通过 |
+| Root 探针 | 本机与 Windows 目标 vet 通过，macOS 夹具通过；Windows x64 交叉编译与补丁链接检查通过，未执行 Windows 二进制 |
+| NSIS 前置宏 | macOS 语法编译通过；Windows 执行与完整安装包仍未验证 |
+
+原 workspace smoke 的基线失败保留，输出见 4.9.2；后续阶段没有将它标记通过。现代与 Win7 主包的 SQLite 引用仍只位于调用函数内。已检查改动文件的 L3 与目录地图；许可文件保持原文。
+
+验收工具包已生成：`.cache/win7-acceptance.zip`，摘要见 `.cache/win7-acceptance.sha256.txt`。该文件只用于目标机验证，不是可交付的 MonkeyAI 安装包。工具包与所有 smoke 均不替代 4.13 的阻塞项。
+
+本轮后续提交：`a1249996` 登录返回协议、`f3ae4302` 独立宿主、`b35cc9ef` Go SDK/runtime、`56dfd4c6` CSS 与布局、`97ddcb17` 原生构建与发行门禁、`56d8179c` 验收准备、`246fb79b` 条件颜色级联门禁。未 push；OhMyAgent 子模块保持锁定源码，无文件改动。
 
 ## 5. 从 feat-win7 搬什么
 
