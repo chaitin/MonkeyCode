@@ -105,10 +105,15 @@ func GroupRecipients(ids []any, shared any) ([]GroupSummary, error) {
 	return out, nil
 }
 
+// ErrGroupListUnsupported 表示服务端仍要求搜索关键词，不支持不带关键词列出分组。
+var ErrGroupListUnsupported = errors.New("Server requires a group search keyword")
+
+// SearchGroups 按关键词搜索分组；关键词为空时不带 q 请求，按名称列出前 limit 个分组。
+// 旧服务端对缺少 q 的请求回 400，这里转成 ErrGroupListUnsupported 让客户端退回关键词搜索。
 func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit int) ([]GroupSummary, error) {
 	q := strings.TrimSpace(query)
-	if q == "" || len(q) > 200 {
-		return nil, errors.New("Group search query must be 1–200 bytes")
+	if len(q) > 200 {
+		return nil, errors.New("Group search query must be at most 200 bytes")
 	}
 	if limit == 0 {
 		limit = 20
@@ -116,9 +121,15 @@ func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit i
 	if limit < 1 || limit > 100 {
 		return nil, errors.New("Group search limit must be 1–100")
 	}
-	params := url.Values{"q": {q}, "limit": {fmt.Sprint(limit)}}
+	params := url.Values{"limit": {fmt.Sprint(limit)}}
+	if q != "" {
+		params.Set("q", q)
+	}
 	var response map[string]any
 	if err := c.api.Request(ctx, "/api/v1/groups?"+params.Encode(), http.MethodGet, nil, &response); err != nil {
+		if q == "" && IsStatus(err, http.StatusBadRequest) {
+			return nil, ErrGroupListUnsupported
+		}
 		return nil, err
 	}
 	rows, ok := response["groups"].([]any)

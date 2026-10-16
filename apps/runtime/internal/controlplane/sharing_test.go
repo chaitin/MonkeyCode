@@ -3,6 +3,7 @@ package controlplane
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -140,10 +141,8 @@ func TestGroupSearchValidatesResponseAndExcludesRoot(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(groups, []GroupSummary{{ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}) {
 		t.Fatalf("%+v %v", groups, err)
 	}
-	for _, q := range []string{" ", strings.Repeat("组", 67)} {
-		if _, err := client.SearchGroups(ctx, q, 20); err == nil {
-			t.Fatal("accepted invalid query")
-		}
+	if _, err := client.SearchGroups(ctx, strings.Repeat("组", 67), 20); err == nil {
+		t.Fatal("accepted invalid query")
 	}
 	if _, err := client.SearchGroups(ctx, "R&D", 101); err == nil {
 		t.Fatal("accepted invalid limit")
@@ -154,5 +153,40 @@ func TestGroupSearchValidatesResponseAndExcludesRoot(t *testing.T) {
 	response = map[string]any{"groups": []any{map[string]any{"id": sharingGroup, "name": "Missing parent"}}}
 	if _, err := client.SearchGroups(ctx, "R&D", 20); err == nil {
 		t.Fatal("accepted malformed response")
+	}
+}
+
+func TestGroupListOmitsQueryAndReportsUnsupportedServers(t *testing.T) {
+	status := http.StatusOK
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if r.URL.Path != "/api/v1/groups" || r.URL.Query().Has("q") || r.URL.Query().Get("limit") != "100" {
+			t.Errorf("bad URL: %s", r.URL)
+		}
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "invalid_request", "message": "q 必须为 1—200 字节"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"groups": []GroupSummary{{ID: rootGroupID, Name: "Root", ParentID: rootGroupID}, {ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}})
+	}))
+	defer server.Close()
+	client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
+	ctx := context.Background()
+	groups, err := client.SearchGroups(ctx, " ", 100)
+	if err != nil || !reflect.DeepEqual(groups, []GroupSummary{{ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}) {
+		t.Fatalf("%+v %v", groups, err)
+	}
+	status = http.StatusBadRequest
+	if _, err := client.SearchGroups(ctx, "", 100); !errors.Is(err, ErrGroupListUnsupported) {
+		t.Fatalf("expected unsupported listing, got %v", err)
+	}
+	status = http.StatusInternalServerError
+	if _, err := client.SearchGroups(ctx, "", 100); err == nil || errors.Is(err, ErrGroupListUnsupported) {
+		t.Fatalf("server failure must not be reported as unsupported: %v", err)
+	}
+	if requests != 3 {
+		t.Fatalf("expected 3 requests, got %d", requests)
 	}
 }

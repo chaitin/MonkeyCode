@@ -1165,7 +1165,7 @@
       "name": "_monkeyai/groups/search",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "搜索分组（共享对象）",
+      "summary": "搜索分组（共享对象）；q 为空时按名称列出前 limit 个",
       "params": {
         "fields": {
           "q": {

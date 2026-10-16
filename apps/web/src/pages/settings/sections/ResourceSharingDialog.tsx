@@ -17,8 +17,14 @@ import { useSettings } from '@/features/settings/store'
 import { errorMessage } from '@/shared/errors'
 
 const MAX_RECIPIENTS = 100
+const SEARCH_LIMIT = 20
+/** 分组标签页不带关键词列出的上限，即服务端允许的最大 limit */
+const GROUP_LIST_LIMIT = 100
 type Recipient = UserSummary & { type: 'user' | 'group' }
 type SearchState = { query: string; type: Recipient['type']; pending: boolean; users: Recipient[]; error: string | null }
+type GroupListState = { status: 'pending' | 'ready' | 'error' | 'unsupported'; groups: Recipient[]; error: string | null }
+/** 旧服务端仍要求搜索关键词：运行时以 group_list_unsupported 原因码拒绝，弹窗退回搜索而不是报错 */
+const groupListUnsupported = (error: unknown) => (error as { data?: { reason?: unknown } } | null)?.data?.reason === 'group_list_unsupported'
 const recipientKey = (recipient: Recipient) => recipient.type + '/' + recipient.id
 const recipientsList = ({ users, groups }: ResourceRecipients): Recipient[] => [
   ...users.map(user => ({ ...user, type: 'user' as const })),
@@ -49,6 +55,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   const [query, setQuery] = useState('')
   const [searchRetry, setSearchRetry] = useState(0)
   const [search, setSearch] = useState<SearchState>({ query: '', type: 'user', pending: false, users: [], error: null })
+  const [groupList, setGroupList] = useState<GroupListState | null>(null)
   const [selected, setSelected] = useState<Recipient[]>([])
   const [mutation, setMutation] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -64,6 +71,9 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   const searchPending = Boolean(q) && !queryTooLong && (!searchMatches || search.pending)
   const results = searchMatches ? search.users : []
   const searchError = searchMatches ? search.error : null
+  // 分组标签页没有关键词时展示分组列表；有关键词时与用户一样走服务端搜索
+  const listing = targetType === 'group' && !q
+  const candidates = listing ? (groupList?.status === 'ready' ? groupList.groups : null) : q && !queryTooLong && !searchPending && !searchError ? results : null
 
   useEffect(() => {
     mounted.current = true
@@ -111,6 +121,20 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
       window.clearTimeout(timer)
     }
   }, [q, queryTooLong, targetType, searchUsers, searchGroups, userId, searchRetry])
+
+  // 切到分组标签时加载一次分组列表；结果与资源无关，弹窗内复用，重试时清空状态重新加载
+  useEffect(() => {
+    if (targetType !== 'group' || groupList) return
+    setGroupList({ status: 'pending', groups: [], error: null })
+    void searchGroups('', GROUP_LIST_LIMIT)
+      .then((groups) => {
+        if (mounted.current) setGroupList({ status: 'ready', groups: groups.map((group) => ({ ...group, type: 'group' as const })), error: null })
+      })
+      .catch((error) => {
+        if (!mounted.current) return
+        setGroupList(groupListUnsupported(error) ? { status: 'unsupported', groups: [], error: null } : { status: 'error', groups: [], error: errorMessage(error) })
+      })
+  }, [targetType, groupList, searchGroups])
 
   async function performMutation(kind: string, request: () => Promise<void>, commit: () => void) {
     if (inFlight.current || !ready) return
@@ -240,17 +264,30 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                 </Button>
               </div>
             )}
-            {q &&
-              !queryTooLong &&
-              !searchPending &&
-              !searchError &&
-              (results.length === 0 ? (
+            {listing && groupList?.status === 'pending' && (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner />
+                {t('settings.resources.sharing.groupListLoading')}
+              </p>
+            )}
+            {listing && groupList?.status === 'error' && (
+              <div role="alert" className="space-y-1 text-xs text-destructive">
+                <p>{t('settings.resources.sharing.groupListFailed')}</p>
+                <p className="break-all">{groupList.error}</p>
+                <Button size="sm" variant="link" disabled={busy} onClick={() => setGroupList(null)}>
+                  {t('settings.resources.sharing.retry')}
+                </Button>
+              </div>
+            )}
+            {listing && groupList?.status === 'unsupported' && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupListUnsupported')}</p>}
+            {candidates &&
+              (candidates.length === 0 ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  {t(targetType === 'group' ? 'settings.resources.sharing.noGroups' : 'settings.resources.sharing.noResults')}
+                  {t(listing ? 'settings.resources.sharing.groupListEmpty' : targetType === 'group' ? 'settings.resources.sharing.noGroups' : 'settings.resources.sharing.noResults')}
                 </p>
               ) : (
-                <ul aria-label={t('settings.resources.sharing.searchResults')} className="max-h-52 divide-y overflow-y-auto rounded-md border">
-                  {results.map((user) => {
+                <ul aria-label={t(listing ? 'settings.resources.sharing.groupList' : 'settings.resources.sharing.searchResults')} className="max-h-52 divide-y overflow-y-auto rounded-md border">
+                  {candidates.map((user) => {
                     const alreadyShared = recipientIds.has(recipientKey(user))
                     const checked = selectedIds.has(recipientKey(user))
                     return (
@@ -280,7 +317,9 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                 </ul>
               ))}
             {selected.length >= MAX_RECIPIENTS && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.selectionLimit')}</p>}
-            {results.length === 20 && !searchPending && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.searchLimit')}</p>}
+            {listing
+              ? groupList?.status === 'ready' && groupList.groups.length >= GROUP_LIST_LIMIT && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupListLimit', { count: GROUP_LIST_LIMIT })}</p>
+              : results.length === SEARCH_LIMIT && !searchPending && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.searchLimit')}</p>}
           </section>
           <section className="space-y-3">
             <h3 className="text-sm font-medium">

@@ -109,7 +109,15 @@ func (a *App) registerResources() {
 				return nil, errors.New("Group search limit must be 1–100")
 			}
 		}
-		return a.resourceClient.SearchGroups(ctx, p["q"].(string), limit)
+		groups, err := a.resourceClient.SearchGroups(ctx, p["q"].(string), limit)
+		if err != nil {
+			// 旧服务端不支持列出分组：带原因码让共享弹窗退回关键词搜索，而不是报一条看不懂的 400
+			if errors.Is(err, controlplane.ErrGroupListUnsupported) {
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "group_list_unsupported"}}
+			}
+			return nil, err
+		}
+		return groups, nil
 	})
 	a.withParams("_monkeyai/users/search", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()

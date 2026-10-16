@@ -177,7 +177,8 @@ interface SettingsState {
   loadStatus(): Promise<void>
   getModel(id: string): Promise<UserModel>
   searchUsers(query: string): Promise<UserSummary[]>
-  searchGroups(query: string): Promise<GroupSummary[]>
+  /** 关键词为空时按名称列出分组；旧服务端不支持时以 data.reason=group_list_unsupported 拒绝 */
+  searchGroups(query: string, limit?: number): Promise<GroupSummary[]>
   saveModel(input: UserModelInput, id?: string): Promise<void>
   /** 用填写的接入信息向服务商拉取可选型号；密钥只用于本次请求 */
   discoverModels(input: DiscoverModelsInput): Promise<DiscoveredModel[]>
@@ -424,7 +425,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (status) set({ status })
     },
     getModel: (id) => scoped((agent) => agent.request<UserModel>('_monkeyai/config/models/get', { id })),
-    searchGroups: (query) => attempt((agent) => agent.request<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit: 20 }), []),
+    searchGroups: (query, limit = 20) => attempt((agent) => agent.request<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit }), []),
     searchUsers: (query) => attempt((agent) => agent.request<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }), []),
     saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }),
     discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,

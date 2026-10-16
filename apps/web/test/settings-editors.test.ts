@@ -2390,3 +2390,70 @@ test('group search ignores responses from a previous tab and sharing failures re
   assert.equal(button('settings.resources.sharing.shareSelected', dialog).disabled, false)
   assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]'), null, 'failed mutation did not create a grant')
 })
+
+test('group tab lists groups without a keyword, loads once per dialog and returns to the list when the keyword is cleared', async (t) => {
+  const design = { id: 'group-a', name: 'Design', parent_id: 'root' }
+  const engineering = { id: 'group-b', name: 'Engineering', parent_id: 'root' }
+  const calls: unknown[][] = []
+  const writes: unknown[] = []
+  await mount(t, ResourceSharingDialog, {
+    getRecipients: async () => ({ users: [], groups: [design] }),
+    searchUsers: async () => [],
+    searchGroups: async (...args: unknown[]) => { calls.push(args); return args[0] === '' ? [design, engineering] : [engineering] },
+    shareResource: async (...args: unknown[]) => { writes.push(args) },
+  }, { resource: { kind: 'rule', id: 'rule-id', name: 'Rule' }, onClose() {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.equal(calls.length, 0, 'the user tab does not load groups')
+  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null)
+  await click(button('settings.resources.sharing.groups', dialog))
+  assert.deepEqual(calls, [['', 100]], 'the group tab lists groups with the server maximum and no keyword')
+  const list = dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]')!
+  assert.ok(list, 'groups are listed without typing')
+  assert.equal(list.querySelectorAll('li').length, 2)
+  assert.match(list.textContent!, /settings.resources.sharing.alreadyShared/, 'the already shared group is marked')
+  await click(dialog.querySelector('[role="checkbox"][aria-label="Design (group-a)"]') as HTMLElement)
+  assert.equal(button('settings.resources.sharing.action', dialog).disabled, true, 'an already shared group cannot be selected again')
+  await click(dialog.querySelector('[role="checkbox"][aria-label="Engineering (group-b)"]') as HTMLElement)
+  await click(button('settings.resources.sharing.shareSelected', dialog))
+  assert.deepEqual(writes, [['rule', 'rule-id', { group_ids: ['group-b'] }]])
+  await click(button('settings.resources.sharing.users', dialog))
+  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null, 'the user tab hides the group list')
+  await click(button('settings.resources.sharing.groups', dialog))
+  assert.equal(calls.length, 1, 'switching tabs reuses the loaded list')
+  await type('resource-share-search', 'Eng')
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); await tick() })
+  assert.deepEqual(calls.at(-1), ['Eng'], 'a keyword searches on the server')
+  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null)
+  assert.ok(dialog.querySelector('[aria-label="settings.resources.sharing.searchResults"]'))
+  await type('resource-share-search', '')
+  assert.ok(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), 'clearing the keyword shows the list again')
+  assert.equal(calls.length, 2, 'the list is not reloaded after a search')
+})
+
+test('group list failures offer a retry and servers that require a keyword fall back to search without an error', async (t) => {
+  let listing: 'fail' | 'unsupported' = 'fail'
+  await mount(t, ResourceSharingDialog, {
+    getRecipients: async () => ({ users: [], groups: [] }),
+    searchUsers: async () => [],
+    searchGroups: async (q: string) => {
+      if (q !== '') return [{ id: 'group', name: 'Engineering', parent_id: 'root' }]
+      if (listing === 'fail') throw new Error('groups offline')
+      throw { code: -32600, message: 'Invalid request', data: { reason: 'group_list_unsupported' } }
+    },
+    shareResource: async () => {},
+  }, { resource: { kind: 'skill', id: 'skill-id', name: 'Skill' }, onClose() {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  await click(button('settings.resources.sharing.groups', dialog))
+  const alert = dialog.querySelector('[role="alert"]')!
+  assert.match(alert.textContent!, /settings.resources.sharing.groupListFailed/)
+  assert.match(alert.textContent!, /groups offline/)
+  listing = 'unsupported'
+  await click(button('settings.resources.sharing.retry', alert))
+  assert.equal(dialog.querySelector('[role="alert"]'), null, 'an unsupported listing is a hint, not an error')
+  assert.match(dialog.textContent!, /settings.resources.sharing.groupListUnsupported/)
+  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null)
+  await type('resource-share-search', 'Eng')
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); await tick() })
+  assert.ok(dialog.querySelector('[role="checkbox"][aria-label="Engineering (group)"]'), 'keyword search still works')
+  assert.doesNotMatch(dialog.textContent!, /settings.resources.sharing.groupListUnsupported/, 'the hint only shows with an empty keyword')
+})

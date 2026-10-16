@@ -18,7 +18,7 @@
 - `LocalToolDialog.tsx`：实现 LocalToolDialog 的模块边界；入口 LocalToolDialog。
 - `ModelDialog.tsx`：实现 ModelDialog 的模块边界；入口 ModelDialog。
 - `ModelsSection.tsx`：实现 ModelsSection 的模块边界；入口 ModelsSection。
-- `ResourceSharingDialog.tsx`：实现 ResourceSharingDialog 的模块边界；入口 ResourceSharingDialog。
+- `ResourceSharingDialog.tsx`：实现 ResourceSharingDialog 的模块边界；入口 ResourceSharingDialog。分组标签页打开即不带关键词列出前 100 个分组（弹窗内只加载一次，失败可重试），已共享的置灰勾选；输入关键词改走服务端搜索，清空恢复列表；服务端以 group_list_unsupported 拒绝时显示提示并保留关键词搜索，不报错。
 - `RulesSection.tsx`：实现 RulesSection 的模块边界；入口 RulesSection。
 - `ServerExpertDialog.tsx`：实现 ServerExpertDialog 的模块边界；入口 ServerExpertDialog。
 - `ShortcutsSection.tsx`：实现 ShortcutsSection 的模块边界；入口 ShortcutsSection。
