@@ -50,6 +50,26 @@ export const ErrorCode = {
   invalidEditCommand: 'invalid_edit_command', // 右键菜单请求的编辑命令不在白名单里
   resourceRevisionConflict: 'resource_revision_conflict', // 前端：资源在编辑期间被修改
 
+  // 数据存储位置（docs/DATA-LOCATION-PLAN.md）
+  dataLocationLocked: 'data_location_locked', // MONKEYAI_USER_DATA 指定了数据目录，不能在设置里更改
+  dataLocationUnchanged: 'data_location_unchanged', // 所选位置就是当前数据目录
+  dataLocationNested: 'data_location_nested', // 新旧位置互相包含
+  dataLocationNotEmpty: 'data_location_not_empty', // 目标已存在且有其他文件，不合并
+  dataLocationNotWritable: 'data_location_not_writable',
+  dataLocationNoSpace: 'data_location_no_space',
+  dataLocationNetwork: 'data_location_network', // 网络路径上 SQLite 与文件锁不可靠
+  dataLocationReserved: 'data_location_reserved', // 安装目录、应用包、系统临时目录，或会把位置记录、恢复用的临时目录包进来的位置
+  dataLocationExpired: 'data_location_expired', // 确认时找不到对应的选择，需要重新选择
+  dataLocationUnavailable: 'data_location_unavailable', // 迁移目标在重启后不可用
+  dataLocationCopyFailed: 'data_location_copy_failed',
+  dataLocationVerifyFailed: 'data_location_verify_failed', // 复制后核对文件数或大小不一致
+  dataLocationCancelled: 'data_location_cancelled',
+  dataLocationNotData: 'data_location_not_data', // 指回已有数据时，所选文件夹不是 MonkeyAI 数据目录
+  dataLocationBusy: 'data_location_busy', // 所选位置的旧数据正在删除或删到一半，不能切过去，也不能往里复制
+  dataLocationUnsupported: 'data_location_unsupported', // 目标文件系统建不了符号链接（Linux 上的 FAT32 / exFAT），Chromium 单实例锁会失败
+  dataLocationRecord: 'data_location_record', // 位置记录读不出来或写不进去，不能更改位置
+  dataLocationInUse: 'data_location_in_use', // 上一个实例迟迟没有退出，源数据还在被使用
+
   // 工作区能力：浏览器、HTML 预览、终端
   workspaceHostUnavailable: 'workspace_host_unavailable',
   invalidWorkspace: 'invalid_workspace',

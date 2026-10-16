@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证账号切换、凭据生命周期、浏览器确认返回与登录前品牌查询。
+ * [OUTPUT]: 验证账号切换、凭据生命周期、浏览器确认返回、登录前品牌查询，以及数据迁移后删旧数据前的密钥确认。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -481,4 +481,23 @@ test('runtime supervisor restarts for an address change while retaining the same
   await beforeUpdate(userId)
   assert.equal(children[1].stdin.ended, true)
   assert.equal(runtime.runtimeStatus(), 'stopped')
+})
+
+test('old data is deleted after a data move only when every profile key, including removed accounts, still opens', t => {
+  const f = fixture(t)
+  assert.equal(f.accounts.dataKeysReadable(), true, 'no profiles means there is nothing to protect')
+  f.seed(userId)
+  assert.equal(f.accounts.dataKeysReadable(), true)
+  // 移除账号时保留的 profile 不在索引里，重新登录要复用它的数据密钥
+  mkdirSync(join(f.dir, 'profiles', otherId), { recursive: true })
+  writeFileSync(join(f.dir, 'profiles', otherId, 'auth.json'), JSON.stringify({ loggedIn: false, dataKey: f.credentials.sealString('kept-key') }))
+  writeFileSync(join(f.dir, 'accounts.json'), JSON.stringify({ accounts: [], currentId: null, lastServer: null }))
+  f.accounts.reloadAccounts()
+  f.setStorageAvailable(false)
+  assert.equal(f.accounts.dataKeysReadable(), false, 'a key that cannot be opened keeps the old data')
+  f.setStorageAvailable(true)
+  // 损坏的 auth.json 里本来就取不出密钥，不阻止删除
+  mkdirSync(join(f.dir, 'profiles', 'broken'), { recursive: true })
+  writeFileSync(join(f.dir, 'profiles', 'broken', 'auth.json'), '{not json')
+  assert.equal(f.accounts.dataKeysReadable(), true)
 })

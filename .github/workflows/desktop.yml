@@ -237,7 +237,7 @@ jobs:
           if ($bad.Count -gt 0) { throw ("unsigned or invalid signature: " + ($bad -join ', ')) }
 
       # Electron 需要 WindowServer：自托管 macOS 机器若无人登录 GUI，Electron 一启动就连不上而崩溃，
-      # 这不是代码问题。探测结果只用来决定两项冒烟失败时是否放行：无 GUI 时冒烟以 rc=1 明确失败但不阻断 job，
+      # 这不是代码问题。探测结果只用来决定三项冒烟失败时是否放行：无 GUI 时冒烟以 rc=1 明确失败但不阻断 job，
       # 有 GUI 时照常验证，冒烟失败仍然让 job 失败。
       - name: Detect desktop session
         id: desktop-session
@@ -266,6 +266,18 @@ jobs:
             MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop smoke:payload
           else
             pnpm --filter @monkeyai/desktop smoke:payload
+          fi
+
+      # 更改数据位置要在重启后的迁移窗口里复制数据：Windows 上的路径、文件占用和链接行为只有真机才测得到。
+      - name: Verify data location migration
+        continue-on-error: ${{ steps.desktop-session.outputs.available != 'true' }}
+        shell: bash
+        run: |
+          node scripts/desktop-session.mjs --require
+          if [[ "${{ matrix.platform }}" == "linux" ]]; then
+            MONKEYAI_TEST_NO_SANDBOX=1 xvfb-run -a pnpm --filter @monkeyai/desktop smoke:data-location
+          else
+            pnpm --filter @monkeyai/desktop smoke:data-location
           fi
 
       # Secret 优先，兼容同名 Variable。脚本输出 configured，避免在 if 中直接引用 Secret。

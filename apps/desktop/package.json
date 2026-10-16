@@ -18,7 +18,8 @@
     "test": "node --test scripts/*.test.mjs",
     "smoke:resources": "node scripts/resource-runtime-smoke.mjs",
     "smoke:payload": "node scripts/web-payload-smoke.mjs",
-    "smoke:installer": "node scripts/windows-installer-smoke.mjs"
+    "smoke:installer": "node scripts/windows-installer-smoke.mjs",
+    "smoke:data-location": "node scripts/data-location-smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

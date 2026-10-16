@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数。
- * [OUTPUT]: 提供账号状态、数据密钥、账号与品牌 IPC、安全存储故障通知。
+ * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、安全存储故障通知。
  * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, net, shell } from 'electron'
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
@@ -366,6 +366,30 @@ export function getDataKey(accountId: string): string {
   const key = randomBytes(32).toString('base64')
   writeAuth(accountId, { ...file, dataKey: sealString(key) })
   return key
+}
+
+/**
+ * 迁移数据位置后、删除旧数据前的确认：每个 profile 的数据密钥都还能解开，说明安全存储的密钥
+ * （Windows 上在 Local State 里）跟着到了新位置。移除账号时保留的 profile 不在索引里，但重新登录要复用它的密钥，
+ * 所以按目录逐个查。内容损坏（不是合法 JSON）的 auth.json 里本来就取不出密钥，跳过；读不了（被占用、没有权限）的
+ * 确认不了，返回 false。没有任何密钥时无需确认；有密钥但安全存储不可用时无法确认，返回 false。
+ */
+export function dataKeysReadable(): boolean {
+  let ids: string[]
+  try {
+    ids = readdirSync(profilesRoot(), { withFileTypes: true }).filter((entry) => entry.isDirectory() && isAccountId(entry.name)).map((entry) => entry.name)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+  }
+  return ids.every((id) => {
+    let file
+    try {
+      file = readAuthFile(authFile(id), false)
+    } catch (error) {
+      return (error as { cause?: unknown }).cause instanceof SyntaxError
+    }
+    return !file?.dataKey || openString(file.dataKey) !== null
+  })
 }
 
 async function switchAccount(id: string, superseded: () => boolean = () => false): Promise<AuthStatus> {

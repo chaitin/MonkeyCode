@@ -4,13 +4,14 @@
  * [POS]: 设置导航的静态目录；路由和页面共享分区标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Download04Icon, Globe02Icon, InformationCircleIcon, KeyboardIcon, McpServerIcon, PaintBoardIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
+import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Download04Icon, Globe02Icon, HardDriveIcon, InformationCircleIcon, KeyboardIcon, McpServerIcon, PaintBoardIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
 
 export const SETTINGS_SECTIONS = [
   { id: 'account', icon: UserIcon, group: 'general' },
   { id: 'billing', icon: Coins01Icon, group: 'general' },
   { id: 'appearance', icon: PaintBoardIcon, group: 'general' },
   { id: 'shortcuts', icon: KeyboardIcon, group: 'general' },
+  { id: 'storage', icon: HardDriveIcon, group: 'general' },
   { id: 'models', icon: AiBrain01Icon, group: 'workspace' },
   { id: 'experts', icon: SparklesIcon, group: 'workspace' },
   { id: 'rules', icon: Shield01Icon, group: 'workspace' },

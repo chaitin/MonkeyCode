@@ -210,7 +210,7 @@ test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双
   assert.ok(electron.run.includes('ELECTRON_RUN_AS_NODE'))
   assert.ok(steps.indexOf(build) < steps.indexOf(electron))
   assert.ok(steps.indexOf(electron) < steps.indexOf(node))
-  for (const name of ['Verify Electron resource runtime', 'Verify blank-window recovery']) {
+  for (const name of ['Verify Electron resource runtime', 'Verify blank-window recovery', 'Verify data location migration']) {
     const smoke = steps.find(step => step.name === name)
     assert.ok(steps.indexOf(node) < steps.indexOf(smoke))
     // 有 GUI 时照常验证并让失败暴露；只有探测到没有 GUI 才放行这一次失败。
@@ -244,7 +244,7 @@ test('daily CI runs the packaging tests on Windows too, uses the pinned Go, and 
   assert.match(pinned, /^go\d+\.\d+\.\d+$/)
 })
 
-test('desktop 仅 Linux job 容器的两项 smoke 显式关闭测试 sandbox', () => {
+test('desktop 仅 Linux job 容器的三项 smoke 显式关闭测试 sandbox', () => {
   const job = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8')).jobs.build
   assert.ok(job.container.image.includes("matrix.platform == 'linux'"))
   assert.equal(job.container.options, '--init', '无需增加 SYS_ADMIN 或 privileged 权限')
@@ -253,6 +253,7 @@ test('desktop 仅 Linux job 容器的两项 smoke 显式关闭测试 sandbox', (
   const commands = new Map([
     ['Verify Electron resource runtime', 'smoke:resources'],
     ['Verify blank-window recovery', 'smoke:payload'],
+    ['Verify data location migration', 'smoke:data-location'],
   ])
   for (const step of job.steps) {
     assert.equal(step.env?.MONKEYAI_TEST_NO_SANDBOX, undefined, '开关不能泄漏到整个步骤或打包环境')
@@ -270,14 +271,14 @@ test('desktop 仅 Linux job 容器的两项 smoke 显式关闭测试 sandbox', (
   }
 })
 
-test('desktop 在两项 Electron 冒烟上按 GUI 会话决定是否放行失败', () => {
+test('desktop 在三项 Electron 冒烟上按 GUI 会话决定是否放行失败', () => {
   const steps = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8')).jobs.build.steps
   const detection = steps.find(step => step.id === 'desktop-session')
   assert.ok(detection, '需要一个探测桌面会话的步骤')
   assert.equal(detection.run, 'node scripts/desktop-session.mjs')
   assert.equal(detection['continue-on-error'], undefined, '探测步骤自身不能放行失败')
-  const smokes = steps.filter(step => ['Verify Electron resource runtime', 'Verify blank-window recovery'].includes(step.name))
-  assert.equal(smokes.length, 2)
+  const smokes = steps.filter(step => ['Verify Electron resource runtime', 'Verify blank-window recovery', 'Verify data location migration'].includes(step.name))
+  assert.equal(smokes.length, 3)
   for (const smoke of smokes) {
     assert.equal(smoke['continue-on-error'], "${{ steps.desktop-session.outputs.available != 'true' }}", `${smoke.name} 只在无 GUI 时放行`)
     assert.ok(smoke.run.startsWith('node scripts/desktop-session.mjs --require\n'), `${smoke.name} 无 GUI 时要以 rc=1 明确失败`)

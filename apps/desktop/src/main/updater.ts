@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 与 electron-updater；复用更新控制器、可信 IPC 和宿主偏好存取。
- * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口。
+ * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
  * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -30,6 +30,14 @@ export interface UpdaterHandle {
   check(): void
   download(): void
   install(): void
+}
+
+/**
+ * 为迁移数据位置而重启时，不顺带安装已下载的更新：退出时启动的安装器会结束重启后的迁移窗口。
+ * 更新包留在缓存里，下次启动由更新控制器重新打开退出时安装。
+ */
+export function skipInstallOnQuit(): void {
+  autoUpdater.autoInstallOnAppQuit = false
 }
 
 export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}): UpdaterHandle {

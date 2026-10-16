@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、账号类型、浏览器降级宿主、品牌和原生视口诊断契约。
+ * [OUTPUT]: 提供 HostApi、账号类型、浏览器降级宿主、品牌、原生视口诊断与数据存储位置契约。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,6 +95,65 @@ export interface LinuxDesktopEntryStatus {
   current: boolean
   /** 菜单入口的目标路径 */
   path: string
+}
+
+/** 数据目录的来源：默认位置、设置里指定的位置，或 MONKEYAI_USER_DATA（此时不能在设置里更改） */
+export type DataLocationSource = 'default' | 'custom' | 'env'
+
+/** 上一次迁移的结果；失败时 code 是 ErrorCode */
+export interface DataLocationResult {
+  ok: boolean
+  code?: string
+  from: string
+  to: string
+  finishedAt: string
+  /** 没能按原样重建的链接数（Windows 上缺少创建符号链接的权限时） */
+  skippedLinks?: number
+}
+
+export interface DataLocationStatus {
+  /** 当前数据目录 */
+  dir: string
+  /** 默认数据目录（位置记录不在任何数据目录里，见 docs/LOCAL-STORAGE.md） */
+  defaultDir: string
+  source: DataLocationSource
+  /** 迁移后待删除的旧数据；没有为 null */
+  cleanup: { dir: string; state: 'pending' | 'running' | 'failed'; error?: string } | null
+  lastResult: DataLocationResult | null
+}
+
+export interface DataLocationUsage { bytes: number; files: number }
+
+/** 主进程校验过的迁移计划；确认时只回传 token，路径不经 renderer 改写 */
+export interface DataLocationPlan {
+  token: string
+  /** 实际的数据目录：所选文件夹下的 MonkeyAI，或直接使用的已有数据目录 */
+  target: string
+  /** copy：目标是空的，可以把当前数据复制过去，也可以不迁移、在那里重新开始；adopt：目标已是 MonkeyAI 数据目录，直接使用 */
+  mode: 'copy' | 'adopt'
+  /** 需要复制的字节数；adopt 为 0 */
+  bytes: number
+  /** 目标所在磁盘的剩余空间；读不到为 null */
+  freeBytes: number | null
+  /** 目标磁盘放得下现有数据（含余量）；放不下时只能在新位置重新开始。adopt 恒为 true */
+  copyFits: boolean
+}
+
+export interface DataLocationApplyOptions {
+  /** 迁移完成后删除原位置的数据；只在迁移现有数据时生效 */
+  deleteSource: boolean
+  /** 不迁移现有数据，在新位置从一份新数据开始（需要重新登录）；只对 copy 计划有效，原位置的数据原样保留 */
+  startFresh: boolean
+}
+
+export interface DataLocationHost {
+  get(): Promise<DataLocationStatus>
+  /** 统计当前数据目录的大小（跳过可再生缓存） */
+  usage(): Promise<DataLocationUsage>
+  /** 弹出文件夹选择并校验；取消返回 null。迁回系统盘也是选一次位置，选中默认位置时直接迁回默认位置 */
+  pick(): Promise<DataLocationPlan | null>
+  /** 记下待执行的更改并重启应用 */
+  apply(token: string, options: DataLocationApplyOptions): Promise<void>
 }
 
 export interface ReleaseNote { version: string; note: string }
@@ -288,6 +347,8 @@ export interface HostApi {
   browserControl: BrowserControlHost
   terminal: TerminalHost
   edit: EditHost
+  /** 数据存储位置（docs/DATA-LOCATION-PLAN.md）；浏览器版不支持 */
+  dataLocation: DataLocationHost
 }
 
 declare global {
@@ -464,6 +525,7 @@ export function createBrowserHost(): HostApi {
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
+    dataLocation: { get: unsupported, usage: unsupported, pick: unsupported, apply: unsupported },
     getRuntimeEndpoint: async () => null,
   }
 }

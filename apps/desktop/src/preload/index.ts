@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC 与 HostApi 宿主契约。
- * [OUTPUT]: 向主页面暴露 window.monkeyai，包括品牌查询与原生视口诊断上报。
+ * [OUTPUT]: 向主页面暴露 window.monkeyai，包括品牌查询、原生视口诊断上报与数据存储位置。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -135,6 +135,12 @@ const host: HostApi = {
   edit: {
     command: command => ipcRenderer.invoke('edit:command', command),
     copyImage: (x, y) => ipcRenderer.invoke('edit:copyImage', x, y),
+  },
+  dataLocation: {
+    get: () => ipcRenderer.invoke('data-location:get'),
+    usage: () => ipcRenderer.invoke('data-location:usage'),
+    pick: () => ipcRenderer.invoke('data-location:pick'),
+    apply: (token, options) => ipcRenderer.invoke('data-location:apply', token, options.deleteSource === true, options.startFresh === true),
   },
 }
 
