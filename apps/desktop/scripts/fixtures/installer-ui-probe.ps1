@@ -65,6 +65,9 @@ $script:completionWatch = $null
 # 诊断用：记录被跳过的可见窗口属于哪些进程、文本是什么。
 $script:seenPids = [Collections.Generic.HashSet[uint32]]::new()
 $script:seenWindows = [Collections.Generic.List[string]]::new()
+# 安装器自己的窗口也要记：只看「非安装器窗口」无法判断弹窗到底有没有出现、
+# 属于哪个进程、里面有什么文本。
+$script:installerWindows = [Collections.Generic.List[string]]::new()
 # 窗口归属同时看路径与进程树。安装器在 .onInit 里 SetSilent 改变静默状态时会重启
 # 自己，实测重启后的进程 PID 和可执行文件路径都变了（弹窗落在它名下），但它仍是原
 # 进程的子孙。只按路径判定会把它当成无关窗口，只按握手 PID 判定更早就会漏。
@@ -126,77 +129,96 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
   $script:completionThisPass = $false
   $visitWindow = [InstallerDialogProbe+WindowCallback] {
     param($window, $unused)
-    [uint32]$owner = 0
-    [void][InstallerDialogProbe]::GetWindowThreadProcessId($window, [ref]$owner)
-    if (-not [InstallerDialogProbe]::IsWindowVisible($window)) { return $true }
-    if (-not (Test-InstallerProcess $owner)) {
-      # 只在新见到一个 PID 时记录，避免 100ms 轮询把采样槽位重复占满。
-      if ($script:seenPids.Add($owner) -and $script:seenWindows.Count -lt 20) {
-        $title = [Text.StringBuilder]::new(256)
-        [void][InstallerDialogProbe]::GetWindowText($window, $title, $title.Capacity)
-        [void]$script:seenWindows.Add("pid=$owner title=$($title.ToString())")
+    # 回调是 PowerShell 脚本块转成的 C# delegate：这里抛异常会中断整轮 EnumWindows，
+    # 后面的窗口（可能正是要找的弹窗）就再也访问不到。单个窗口出错必须吞掉并继续。
+    try {
+      [uint32]$owner = 0
+      [void][InstallerDialogProbe]::GetWindowThreadProcessId($window, [ref]$owner)
+      if (-not [InstallerDialogProbe]::IsWindowVisible($window)) { return $true }
+      if (-not (Test-InstallerProcess $owner)) {
+        # 只在新见到一个 PID 时记录，避免 100ms 轮询把采样槽位重复占满。
+        if ($script:seenPids.Add($owner) -and $script:seenWindows.Count -lt 20) {
+          $title = [Text.StringBuilder]::new(256)
+          [void][InstallerDialogProbe]::GetWindowText($window, $title, $title.Capacity)
+          [void]$script:seenWindows.Add("pid=$owner title=$($title.ToString())")
+        }
+        return $true
       }
-      return $true
-    }
-    $script:matchingText = $false
-    $script:completeProgress = $false
-    $script:pageText = [Text.StringBuilder]::new()
-    $visitChild = [InstallerDialogProbe+WindowCallback] {
-      param($child, $unusedChild)
-      if (-not [InstallerDialogProbe]::IsWindowVisible($child)) { return $true }
-      $text = [Text.StringBuilder]::new(4096)
-      [void][InstallerDialogProbe]::GetWindowText($child, $text, $text.Capacity)
-      if ($text.ToString().Contains($ExpectedFileName)) { $script:matchingText = $true }
-      [void]$script:pageText.AppendLine($text.ToString())
-      if ($Mode -eq 'update') {
-        $class = [Text.StringBuilder]::new(256)
-        [void][InstallerDialogProbe]::GetClassName($child, $class, $class.Capacity)
-        # GWL_STYLE / PBS_MARQUEE；完成后必须是确定进度，不能继续循环滚动。
-        if ($class.ToString() -eq 'msctls_progress32' -and
-            ([InstallerDialogProbe]::GetWindowStyle($child, -16) -band 0x8) -eq 0) {
-          $position = Send-InstallerMessage $child 0x408
-          $maximum = Send-InstallerMessage $child 0x407
-          if ($maximum -gt 0 -and $position -eq $maximum) { $script:completeProgress = $true }
+      $script:matchingText = $false
+      $script:completeProgress = $false
+      $script:pageText = [Text.StringBuilder]::new()
+      $visitChild = [InstallerDialogProbe+WindowCallback] {
+        param($child, $unusedChild)
+        try {
+          if (-not [InstallerDialogProbe]::IsWindowVisible($child)) { return $true }
+          $text = [Text.StringBuilder]::new(4096)
+          [void][InstallerDialogProbe]::GetWindowText($child, $text, $text.Capacity)
+          if ($text.ToString().Contains($ExpectedFileName)) { $script:matchingText = $true }
+          [void]$script:pageText.AppendLine($text.ToString())
+          if ($Mode -eq 'update') {
+            $class = [Text.StringBuilder]::new(256)
+            [void][InstallerDialogProbe]::GetClassName($child, $class, $class.Capacity)
+            # GWL_STYLE / PBS_MARQUEE；完成后必须是确定进度，不能继续循环滚动。
+            if ($class.ToString() -eq 'msctls_progress32' -and
+                ([InstallerDialogProbe]::GetWindowStyle($child, -16) -band 0x8) -eq 0) {
+              $position = Send-InstallerMessage $child 0x408
+              $maximum = Send-InstallerMessage $child 0x407
+              if ($maximum -gt 0 -and $position -eq $maximum) { $script:completeProgress = $true }
+            }
+          }
+        } catch {
+          # 个别子窗口查询失败不影响其它子窗口。
+        }
+        return $true
+      }
+      [void][InstallerDialogProbe]::EnumChildWindows($window, $visitChild, [IntPtr]::Zero)
+      $page = $script:pageText.ToString()
+      if ($script:installerWindows.Count -lt 20) {
+        $selfTitle = [Text.StringBuilder]::new(256)
+        [void][InstallerDialogProbe]::GetWindowText($window, $selfTitle, $selfTitle.Capacity)
+        $selfClass = [Text.StringBuilder]::new(256)
+        [void][InstallerDialogProbe]::GetClassName($window, $selfClass, $selfClass.Capacity)
+        $flat = ($page -replace '\r?\n', ' / ').Trim()
+        if ($flat.Length -gt 160) { $flat = $flat.Substring(0, 160) + '…' }
+        [void]$script:installerWindows.Add("pid=$owner class=$($selfClass.ToString()) title=$($selfTitle.ToString()) matching=$($script:matchingText) text=$flat")
+      }
+      # 本文件必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，
+      # 中文的末字节会被当作 GBK 前导字节吃掉换行，注释与下一行代码合并后整份脚本解析失败。
+      # 带 BOM 后可直接写汉字，不必再用单引号字符串里并不生效的 \u 转义。
+      if ($Mode -eq 'update' -and $script:completeProgress -and
+          $page -match 'Update complete|更新完成' -and
+          $page -match 'Starting |正在启动 ') {
+        [void](Send-InstallerMessage $window 0)
+        $script:completionThisPass = $true
+        if ($null -eq $script:completionWatch) { $script:completionWatch = [Diagnostics.Stopwatch]::StartNew() }
+        if ($script:completionWatch.ElapsedMilliseconds -ge 500) {
+          $script:confirmed = $true
+          return $false
         }
       }
-      return $true
-    }
-    [void][InstallerDialogProbe]::EnumChildWindows($window, $visitChild, [IntPtr]::Zero)
-    $page = $script:pageText.ToString()
-    # 本文件必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，
-    # 中文的末字节会被当作 GBK 前导字节吃掉换行，注释与下一行代码合并后整份脚本解析失败。
-    # 带 BOM 后可直接写汉字，不必再用单引号字符串里并不生效的 \u 转义。
-    if ($Mode -eq 'update' -and $script:completeProgress -and
-        $page -match 'Update complete|更新完成' -and
-        $page -match 'Starting |正在启动 ') {
-      [void](Send-InstallerMessage $window 0)
-      $script:completionThisPass = $true
-      if ($null -eq $script:completionWatch) { $script:completionWatch = [Diagnostics.Stopwatch]::StartNew() }
-      if ($script:completionWatch.ElapsedMilliseconds -ge 500) {
+      $next = [InstallerDialogProbe]::GetDlgItem($window, 1)
+      if ($Mode -eq 'error' -and $script:matchingText -and $next -ne [IntPtr]::Zero) {
+        # WM_COMMAND / IDOK：只确认包含本例失败文件名的原生提示。
+        if (-not [InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)) {
+          throw 'Could not confirm the installer error dialog.'
+        }
         $script:confirmed = $true
         return $false
       }
-    }
-    $next = [InstallerDialogProbe]::GetDlgItem($window, 1)
-    if ($Mode -eq 'error' -and $script:matchingText -and $next -ne [IntPtr]::Zero) {
-      # WM_COMMAND / IDOK：只确认包含本例失败文件名的原生提示。
-      if (-not [InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)) {
-        throw 'Could not confirm the installer error dialog.'
-      }
-      $script:confirmed = $true
-      return $false
-    }
-    if ($Mode -eq 'wizard' -and [InstallerDialogProbe]::IsWindowEnabled($window) -and
-        [InstallerDialogProbe]::GetDlgItem($window, 2) -ne [IntPtr]::Zero -and
-        [InstallerDialogProbe]::GetDlgItem($window, 3) -ne [IntPtr]::Zero -and
-        $next -ne [IntPtr]::Zero -and [InstallerDialogProbe]::IsWindowEnabled($next)) {
-      if ($page -ne $script:lastPage) {
-        # 只按向导主窗口的下一步/完成；模态错误会禁用主窗口，不会被误确认。
-        if ([InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)) {
-          $script:lastPage = $page
-          $script:pages++
+      if ($Mode -eq 'wizard' -and [InstallerDialogProbe]::IsWindowEnabled($window) -and
+          [InstallerDialogProbe]::GetDlgItem($window, 2) -ne [IntPtr]::Zero -and
+          [InstallerDialogProbe]::GetDlgItem($window, 3) -ne [IntPtr]::Zero -and
+          $next -ne [IntPtr]::Zero -and [InstallerDialogProbe]::IsWindowEnabled($next)) {
+        if ($page -ne $script:lastPage) {
+          # 只按向导主窗口的下一步/完成；模态错误会禁用主窗口，不会被误确认。
+          if ([InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)) {
+            $script:lastPage = $page
+            $script:pages++
+          }
         }
       }
+    } catch {
+      # 单个窗口出错不能中断整轮枚举，否则后面的窗口（可能正是弹窗）会被漏掉。
     }
     return $true
   }
@@ -206,9 +228,10 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
 }
 if (-not $script:confirmed) {
   # 把看到的东西写进日志再抛错：只说超时无法区分「弹窗根本没出现」和「窗口属于
-  # 非安装器进程」。这里列出查过的 PID 及其路径/父进程，便于定位归属判定为何没命中。
+  # 非安装器进程」。安装器自己的窗口单独列出，含标题与子窗口文本。
   $notes = ($script:installerPids.Keys | Sort-Object | ForEach-Object { "[pid=$_ installer=$($script:installerPids[$_]) $($script:pidNotes[$_])]" }) -join ' '
+  $mine = if ($script:installerWindows.Count) { $script:installerWindows -join ' || ' } else { '无' }
   $sample = if ($script:seenWindows.Count) { $script:seenWindows -join ' | ' } else { '无' }
-  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId; 查过的进程: $notes; 非安装器窗口: $sample)"
+  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId; 查过的进程: $notes; 安装器窗口: $mine; 非安装器窗口: $sample)"
 }
 $initialProcess.Dispose()
