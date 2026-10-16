@@ -20,6 +20,6 @@ const frameOptions = query.has('empty-images') ? [] : Array.from({ length: 12 },
 createRoot(document.getElementById('root')!).render(<main className="design-canvas-viewport" style={{ position: 'relative', height: '100vh', overflow: 'hidden', background: 'var(--background)' }}>
   <div style={{ position: 'absolute', inset: '24px 24px auto', color: 'var(--muted-foreground)', fontSize: 12 }}>视频素材选择器 · 组件预览，不调用模型</div>
   <div className="design-video-composer-position" style={{ left: '50%', bottom: 24, width: 'min(520px, calc(100% - 48px))', transform: 'translateX(-50%)', '--canvas-composer-max-height': 'min(280px, 60vh)' } as React.CSSProperties}>
-    <VideoPromptComposer node={node} models={[model]} textOptions={textOptions} frameOptions={frameOptions} onSubmit={() => {}} />
+    <VideoPromptComposer sessionId="preview" node={node} models={[model]} textOptions={textOptions} frameOptions={frameOptions} onSubmit={() => {}} />
   </div>
 </main>)

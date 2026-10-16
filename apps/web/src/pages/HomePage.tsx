@@ -28,6 +28,8 @@ import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { DesignResourcePicker, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
+import { MediaModelPicker } from '@/features/sessions/MediaModelPicker'
+import { writeSessionUiState } from '@/shared/session-ui-state'
 import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { thinkingForModel } from '@/features/sessions/thinking'
@@ -78,10 +80,12 @@ export function HomePage() {
   const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
   const suggestedPrompt = useRef<string | null>(null)
   const { catalog: designCatalog, loading: designCatalogLoading } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
-  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesignMode(false); setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
+  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesignMode(false); setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); setMediaModels({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
+  // 建会话前选的媒体模型；随 session/new 下发，建完再写进会话的界面状态供输入框回显
+  const [mediaModels, setMediaModels] = useState<{ image?: string; video?: string }>({})
   const models = config?.models.all.filter(isChatModel) ?? []
   // 设计会话总由 runtime 换成设计专家；设计模式下按通用助理算默认值，原选择保留到退出设计模式。
   const activeExpert = designMode ? '' : expert
@@ -139,9 +143,11 @@ export function HomePage() {
       const id = await createSession(
         dir,
         withInitialDesignPreferences(text, design?.designType, t('design.preference.header'), stylePreference, systemPreference),
-        { projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design },
+        { projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModels.image || mediaModels.video ? { mediaModels } : {}) },
         attachments,
       )
+      // 建会话时点的媒体模型同步给输入框回显，避免刚进来就看到“默认”
+      if (mediaModels.image || mediaModels.video) writeSessionUiState(id, { mediaImageModelId: mediaModels.image, mediaVideoModelId: mediaModels.video })
       if (selectedStyle || selectedSystem) {
         try {
           saveDesignPreferences(localStorage, accountId, id, {
@@ -204,6 +210,7 @@ export function HomePage() {
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
             </> : undefined}
+            mediaControls={<MediaModelPicker models={config?.models.all ?? []} value={mediaModels} onChange={setMediaModels} disabled={busy} />}
             disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}
             controlsDisabled={!ready || busy}
             configuring={busy}

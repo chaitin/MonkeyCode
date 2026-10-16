@@ -1,0 +1,139 @@
+/**
+ * [INPUT]: 依赖真实媒体模型选择器、共享浮层源码与源码加载夹具。
+ * [OUTPUT]: 验证入口固定文案、悬浮提示里的当前模型、分组一行一个模型与选择写回。
+ * [POS]: 会话输入框媒体模型入口的行为回归；样式由 composer.css 承载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+const models = [
+  { id: 'fallback-image', model: 'flux@1', display_name: 'Flux 1.1', kind: 'image', ready: true },
+  { id: 'grok-image', model: 'grok-image@1', display_name: 'Grok Image 2.0', kind: 'image', ready: true },
+  { id: 'unready-image', model: 'offline@1', display_name: '未就绪生图', kind: 'image', ready: false },
+  { id: 'grok-video', model: 'grok-video@1', display_name: 'Grok Video 1.5', kind: 'video', ready: true },
+  { id: 'minimax', model: 'minimax@1', display_name: 'MiniMax H3', kind: 'video', ready: true },
+  { id: 'chat', model: 'gpt@1', display_name: '对话模型', kind: 'text', ready: true },
+]
+
+function fixture() {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const selections: Array<{ sessionId: string; next: unknown }> = []
+  const uiState: Record<string, Record<string, unknown>> = {}
+  const loader = createSourceLoader({
+    './store': { useSessions: { getState: () => ({ setMediaModels: async (sessionId: string, next: unknown) => { selections.push({ sessionId, next }) } }) } },
+    '@/shared/session-ui-state': {
+      readSessionUiState: (sessionId: string) => ({ ...uiState[sessionId] }),
+      writeSessionUiState: (sessionId: string, patch: Record<string, unknown>) => { uiState[sessionId] = { ...uiState[sessionId], ...patch } },
+    },
+    // 悬浮提示是宿主边界：真实 Tooltip 需要悬浮事件，这里直接渲染出内容供断言
+    '@monkeyai/ui/components/tooltip': {
+      Tooltip: ({ children }: any) => React.createElement(React.Fragment, null, children),
+      TooltipTrigger: ({ render, children }: any) => React.cloneElement(render, undefined, children),
+      TooltipContent: ({ children, className }: any) => React.createElement('div', { className: 'stub-tooltip ' + (className ?? '') }, children),
+    },
+  })
+  const { MediaModelPicker } = loader.load(loader.source('features/sessions/MediaModelPicker.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  return {
+    selections,
+    uiState,
+    render: async (props: Record<string, unknown> = {}) => React.act(async () => root.render(React.createElement(MediaModelPicker, { models, sessionId: 's1', ...props }))),
+    container,
+    trigger: () => container.querySelector<HTMLButtonElement>('.media-model-trigger'),
+    tooltipLines: () => [...container.querySelectorAll('.stub-tooltip div')].map(node => node.textContent),
+    panel: () => document.querySelector('.media-model-panel'),
+    rows: (index: number) => [...document.querySelectorAll('.media-model-group')][index].querySelectorAll<HTMLButtonElement>('button'),
+    labels: () => [...document.querySelectorAll('.media-model-group-label')].map(node => node.textContent),
+    open: async () => React.act(async () => container.querySelector<HTMLButtonElement>('.media-model-trigger')!.click()),
+    close: async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() },
+  }
+}
+
+test('the media model entry keeps a fixed label and the tooltip names the models in use', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  await f.render()
+  assert.equal(f.trigger()!.textContent, '媒体模型', '入口写要配的是什么，不显示当前模型名')
+  assert.equal(f.trigger()!.getAttribute('aria-expanded'), 'false')
+  assert.match(f.trigger()!.className, /composer-tool/, '入口与相邻工具共用同一套工具栏样式')
+  assert.match(f.trigger()!.className, /hover:bg-muted/, '共享 ghost Button，悬浮有和其他工具一样的灰色高亮')
+  assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型Grok Video 1.5'], '没选过时按生成时的回落展示目录里第一个可用模型')
+  assert.match(f.trigger()!.getAttribute('aria-label')!, /生图模型 Flux 1\.1，生视频模型 Grok Video 1\.5/)
+})
+
+test('a session that already picked a model shows the picked one instead of the fallback', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  Object.assign(f.uiState, { s1: { mediaImageModelId: 'grok-image', mediaVideoModelId: 'minimax' } })
+  await f.render()
+  assert.deepEqual(f.tooltipLines(), ['生图模型Grok Image 2.0', '生视频模型MiniMax H3'])
+})
+
+test('the panel lists one model per row per group and marks the active one', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  await f.render()
+  assert.equal(f.panel(), null, '点击前不挂载面板')
+  await f.open()
+  assert.equal(f.trigger()!.getAttribute('aria-expanded'), 'true')
+  assert.deepEqual(f.labels(), ['生图模型', '生视频模型'])
+  assert.deepEqual([...f.rows(0)].map(button => button.textContent), ['Flux 1.1', 'Grok Image 2.0'], '一行一个模型，未就绪的生图模型不列出')
+  assert.deepEqual([...f.rows(1)].map(button => button.textContent), ['Grok Video 1.5', 'MiniMax H3'])
+  assert.equal([...f.panel()!.querySelectorAll('button')].some(button => button.textContent!.includes('跟随默认')), false, '不再有「跟随默认」项')
+  assert.deepEqual([...f.rows(0)].map(button => button.getAttribute('aria-pressed')), ['true', 'false'], '回落到目录第一个时，第一个就是选中态')
+  assert.ok(f.rows(0)[0].querySelector('svg'), '选中项带对勾')
+  assert.equal(f.panel()!.contains(f.trigger()), false, '面板挂在 Portal 上')
+})
+
+test('choosing a model closes the panel and writes it to the session', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  await f.render()
+  await f.open()
+  await React.act(async () => ([...f.rows(1)].find(button => button.textContent === 'MiniMax H3')!).click())
+  assert.equal(f.panel(), null, '选中即生效并收起')
+  assert.deepEqual(f.selections, [{ sessionId: 's1', next: { video: 'minimax' } }])
+  assert.deepEqual(f.uiState.s1, { mediaVideoModelId: 'minimax' }, '本机界面状态记下这次选择用于回显')
+  await f.render()
+  assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型MiniMax H3'], '重开容器后按用户所选回显')
+})
+
+test('a task without a session reports the choice upward instead of touching session state', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  const changes: unknown[] = []
+  await f.render({ sessionId: undefined, value: {}, onChange: (next: unknown) => changes.push(next) })
+  await f.open()
+  await React.act(async () => ([...f.rows(0)].find(button => button.textContent === 'Grok Image 2.0')!).click())
+  assert.deepEqual(changes, [{ image: 'grok-image', video: undefined }])
+  assert.deepEqual(f.selections, [], '会话还没建立时不写会话元数据')
+  await f.render({ sessionId: undefined, value: { image: 'grok-image', video: 'minimax' }, onChange: () => {} })
+  assert.deepEqual(f.tooltipLines(), ['生图模型Grok Image 2.0', '生视频模型MiniMax H3'], '新建任务时按父组件持有的选择回显')
+})
+
+test('a catalog with only one kind names only that kind', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  await f.render({ models: models.filter(model => model.kind !== 'video') })
+  assert.ok(f.trigger()!, '还有一类可用模型时入口照常显示')
+  assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1'], '没配生视频模型就不提这一类，也不写「未配置」')
+  assert.equal(f.trigger()!.getAttribute('aria-label'), '媒体模型，当前生图模型 Flux 1.1')
+  assert.doesNotMatch(f.trigger()!.textContent ?? '', /未配置/)
+  await f.open()
+  assert.deepEqual(f.labels(), ['生图模型'], '面板只列配了的那一组')
+})
+
+test('without a usable media model the entry stays hidden', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  await f.render({ models: models.filter(model => model.kind !== 'image' && model.kind !== 'video') })
+  assert.equal(f.trigger(), null)
+})

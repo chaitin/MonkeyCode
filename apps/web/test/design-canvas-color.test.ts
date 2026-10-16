@@ -19,7 +19,7 @@ test('GPU grading downsamples preview uploads and rejects unsupported full-resol
     getError: () => error, getExtension: () => null,
     texImage2D: (...args: any[]) => { const source = args.at(-1); uploads.push({ width: source.width, height: source.height }) },
   }, { get: (target: any, key: string) => key in target ? target[key] : key.toUpperCase() === key ? 10 : () => ({}) })
-  window.HTMLCanvasElement.prototype.getContext = ((kind: string) => kind === 'webgl2' ? gl : { drawImage() {} }) as any
+  window.HTMLCanvasElement.prototype.getContext = ((kind: string) => kind === 'webgl2' ? gl : { clearRect() {}, drawImage() {} }) as any
   const loader = createSourceLoader({})
   const { ColorGradingRenderer } = loader.load(loader.source('features/design-canvas/color-grading-renderer.ts'))
   const { DEFAULT_COLOR_GRADING } = loader.load(loader.source('features/design-canvas/color-grading.ts'))

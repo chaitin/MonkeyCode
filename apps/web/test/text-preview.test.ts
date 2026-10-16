@@ -9,7 +9,9 @@ import { createSourceLoader } from './helpers/load-source.ts'
 test('text toolbar opens a dedicated preview without changing the edit action', () => {
   const source = readFileSync(new URL('../src/features/design-canvas/DesignCanvas.tsx', import.meta.url), 'utf8')
   assert.match(source, /title="只读预览完整文本" onClick=\{\(\) => setTextPreviewId\(toolbarNode.id\)\}>预览/)
-  assert.match(source, /onClick=\{\(\) => setTextEditingId\(toolbarNode.id\)\}>编辑白板/)
+  assert.doesNotMatch(source, /编辑白板/, '工具栏不再放重复的编辑按钮')
+  assert.match(source, /else if \(text\) openTextEditor\(text, event\)/, '编辑入口仍留在容器双击上')
+  assert.match(source, /select\(sessionId, \[node\.id\], node\.id\); setTextEditingId\(node\.id\)/, '双击打开的还是白板编辑器')
   assert.match(source, /previewText && <TextWhiteboardPreview/)
 })
 

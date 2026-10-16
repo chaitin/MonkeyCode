@@ -45,7 +45,7 @@ export async function rankChromaKeys(source: MediaSource, bounds?: LayerSpec['bo
 }
 
 /** Builds a matte from exact key pixels everywhere and feathered key pixels connected to those seeds. */
-export function chromaBackgroundAlpha(data: Buffer, width: number, height: number, channels: number, key: ChromaKey): { alpha: Buffer; backgroundRatio: number } {
+export function chromaBackgroundAlpha(data: Buffer, width: number, height: number, channels: number, key: ChromaKey): { alpha: Buffer; backgroundRatio: number; background: ChromaKey } {
   const count = width * height
   const observedKey = resolveObservedKey(data, width, height, channels, key)
   const alpha = Buffer.alloc(count, 255)
@@ -76,7 +76,29 @@ export function chromaBackgroundAlpha(data: Buffer, width: number, height: numbe
     const distance = distanceAt(pixel)
     alpha[pixel] = distance <= EXACT_DISTANCE ? 0 : Math.round(255 * (distance - EXACT_DISTANCE) / (EDGE_DISTANCE - EXACT_DISTANCE))
   }
-  return { alpha, backgroundRatio: tail / count }
+  return { alpha, backgroundRatio: tail / count, background: observedKey }
+}
+
+/** Hidden RGB is evidence of a removed chroma field only when a stable saturated color dominates transparent samples. */
+export function inferTransparentChromaKey(data: Buffer, width: number, height: number, channels: number): ChromaKey | undefined {
+  const bins = new Uint32Array(4096), sums = new Uint32Array(4096 * 3)
+  const step = Math.max(1, Math.ceil(width * height / 16_384))
+  let samples = 0, dominant = 0
+  for (let pixel = 0; pixel < width * height; pixel += step) {
+    const offset = pixel * channels
+    if (data[offset + 3] !== 0) continue
+    samples++
+    const r = data[offset]!, g = data[offset + 1]!, b = data[offset + 2]!
+    if (Math.max(r, g, b) - Math.min(r, g, b) < 96) continue
+    const bin = (r >> 4) * 256 + (g >> 4) * 16 + (b >> 4)
+    bins[bin] = bins[bin]! + 1
+    sums[bin * 3] = sums[bin * 3]! + r
+    sums[bin * 3 + 1] = sums[bin * 3 + 1]! + g
+    sums[bin * 3 + 2] = sums[bin * 3 + 2]! + b
+    if (bins[bin]! > bins[dominant]!) dominant = bin
+  }
+  if (samples < 16 || bins[dominant]! < samples * 0.75) return undefined
+  return [0, 1, 2].map(channel => Math.round(sums[dominant * 3 + channel]! / bins[dominant]!)) as unknown as ChromaKey
 }
 
 export function colorDistance(red: number, green: number, blue: number, key: ChromaKey): number {

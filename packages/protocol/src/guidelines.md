@@ -7,7 +7,7 @@
 - `billing.ts`：实现 billing 的模块边界；入口 CreditAmount、BILLING_CATEGORIES、BILLING_MODES、CREDIT_ENTRY_TYPES。
 - `browser.ts`：浏览器工具与桥接契约；统一参数校验、能力协商、消息分块与控制状态；Agent 搜索/读取不提供 visible 参数或面板可见性工具，客户端界面只由用户控制，面板关闭时持续后台执行。
 - `capabilities.ts`：能力协议（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：能力就是一组 MCP 服务加一份清单。
-- `design-canvas.ts`：画布契约、工具清单与能力常量；group 节点与公共 groupId 表示平级收纳分组，成员保留世界坐标与独立内容，不与图片 layerGroupId 混用；Agent 可创建 Markdown 文本白板；文本支持创作阶段、来源节点/正文快照和 Host 维护的最近 10 个历史版本，旧无格式文本保持纯文本；视频节点的 titleSource 区分提示词自动命名与手动名称；视频水印支持可选九宫格 position（缺省居中，锚点为对应九分区域左上角），视频节点/历史支持非破坏性调色参数、3D LUT 和轻量字幕（归一化中心位置、1080 高度基准字号、原片时间）；CanvasGenerationInput 区分图片/视频，结构化携带画布输入框选定的参数，界面专用 canvas_generate_media/canvas_resume_media 不向 Agent 暴露，生成工具的可选 retry 标志区分取回上一请求与主动新生成；CanvasGetResponse 可携带持久化 CanvasGenerationTask，区分可恢复任务和终态/提交中断；界面更新 HTML 容器属性的 CanvasHtmlUpdateRequest 必须携带读取时的原始正文 expectedContent，服务端据此拒绝覆盖编辑期间被外部改写的文件。
+- `design-canvas.ts`：画布契约、工具清单与能力常量；工程自产媒体的 CanvasExportUploadRequest / CanvasMediaImportSource 区分分块写入凭证与外部 dataUrl 上传，CANVAS_EXPORT_CHUNK_BYTES / MAX_CANVAS_EXPORT_BYTES 共用传输预算；group 节点与公共 groupId 表示平级收纳分组，成员保留世界坐标与独立内容，不与图片 layerGroupId 混用；Agent 可创建 Markdown 文本白板；文本支持创作阶段、来源节点/正文快照和 Host 维护的最近 10 个历史版本，旧无格式文本保持纯文本；视频节点的 titleSource 区分提示词自动命名与手动名称；视频水印支持可选九宫格 position（缺省居中，锚点为对应九分区域左上角），视频节点/历史支持非破坏性调色参数、3D LUT 和轻量字幕（归一化中心位置、1080 高度基准字号、原片时间）；CanvasGenerationInput 区分图片/视频，结构化携带画布输入框选定的参数，界面专用 canvas_generate_media/canvas_resume_media 不向 Agent 暴露，生成工具的可选 retry 标志区分取回上一请求与主动新生成；CanvasGetResponse 可携带持久化 CanvasGenerationTask，区分可恢复任务和终态/提交中断；界面更新 HTML 容器属性的 CanvasHtmlUpdateRequest 必须携带读取时的原始正文 expectedContent，服务端据此拒绝覆盖编辑期间被外部改写的文件。
 - `design.ts`：实现 design 的模块边界；入口 DESIGN_TYPES、DesignType、DesignTaskPhase、DesignResourceRef。
 - `engine-catalog.ts`：内置引擎 internal/provider/models.json 的桌面副本，由 scripts/engine-models.mjs 随引擎一起同步。
 - `engine-models.json`：随锁定引擎生成的模型能力表；源码版本、容量、图像支持与思考档位和 Go runtime 同步。
@@ -29,6 +29,7 @@
 - `sessions.ts`：实现 sessions 的模块边界；入口 NewSessionOptions、SessionPermissionMode、SessionStatus、ToolStatus。
 - `text.ts`：跨实现一致的字符串规则（docs/RUNTIME-ARCHITECTURE.md 11.1 的移植约定）。TS 与 Go 内核都按这里的定义做。
 - `thinking.ts`：实现 thinking 的模块边界；入口 ThinkingCapabilities、thinkingCapabilities、thinkingPreference。
+- `video-sequence.ts`：视频图片序列转 GIF 的画幅与裁剪计算；节点未设 sequenceCanvas 时按长边上限 800 归一并居中，cover 先按画幅比例裁剪再缩放，避免极宽/极高素材放大出巨型中间位图。
 
 `CanvasActivityNotification` / `DESIGN_CANVAS_ACTIVITY` 提供按会话、带单调 revision 的节点任务快照，区分 generating/processing；`CanvasGetResponse.activity` 用于首次加载及重连恢复。临时运行保护不复用持久 `node.locked`，不等同于会话运行。Agent 媒体工具使用显式 `anchor_node_id` 关联目标，不从当前选区推断。
 

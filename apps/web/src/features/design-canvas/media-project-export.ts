@@ -1,22 +1,75 @@
-import type { CanvasTextStyle, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
+import type { MediaProjectClip, MediaProjectTextStyle, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { ColorGradingRenderer } from './color-grading-renderer'
+import { hasMediaProjectEffects, mediaProjectEffectGrading } from './media-project-effects'
+import { DEFAULT_MEDIA_PROJECT_TRANSFORM, mediaProjectVisualLayout } from './media-project-adjustments'
+import { mediaProjectClipSourceTime, mediaProjectTransitionRender } from './media-project-transitions'
+import type { CanvasSink, Input, InputAudioTrack } from 'mediabunny'
+import { mediaProjectPreparedSourceTime, resolveMediaProjectPlaybackSource } from './media-project-local-media'
+import { needsMediaProjectAudioRetime, scheduleMediaProjectRetimedAudio } from './media-project-speed-audio'
+import { waitForMediaProjectTask } from './media-project-abort'
+import { mediaProjectSpeedEngine } from './media-project-speed'
+import { mediaProjectFontDescriptor, prepareMediaProjectFont } from './media-project-fonts'
 
 export type MediaProjectVideoFormat = 'webm' | 'mp4'
 export interface MediaProjectExportProgress { phase: 'loading' | 'mixing' | 'rendering' | 'encoding'; progress: number }
-interface ExportOptions { signal?: AbortSignal; onProgress?(value: MediaProjectExportProgress): void }
+export interface MediaProjectVideoSettings { width: number; height: number; frameRate: number; bitrate: number; codec: 'avc' | 'vp9' | 'vp8'; audioBitrate: number }
+interface ExportOptions { signal?: AbortSignal; onProgress?(value: MediaProjectExportProgress): void; settings?: MediaProjectVideoSettings }
 
 const abortError = () => new DOMException('导出已取消', 'AbortError')
 const checkAbort = (signal?: AbortSignal) => { if (signal?.aborted) throw abortError() }
 const emit = (options: ExportOptions, phase: MediaProjectExportProgress['phase'], progress: number) => options.onProgress?.({ phase, progress: Math.max(0, Math.min(1, progress)) })
 const durationOf = (tracks: MediaProjectTrack[]) => tracks.flatMap(track => track.clips).reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)
+const seconds = (value: number) => `${Math.max(0, value) / 1000}s`
+const xml = (value: string) => value.replace(/[<>&\"']/g, character => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '\"': '&quot;', "'": '&apos;' })[character]!)
+
+export interface MediaProjectFcpxmlOptions {
+  title: string
+  width: number
+  height: number
+  designPath?: string
+}
+
+/** 将工程轨道导出为可被 Final Cut Pro 导入的基础 FCPXML 时间线。 */
+export function serializeMediaProjectFcpxml(tracks: MediaProjectTrack[], options: MediaProjectFcpxmlOptions) {
+  const media = tracks.flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind !== 'text').map(clip => ({ track, clip })))
+  const durationMs = durationOf(tracks)
+  const frameDuration = '100/3000s'
+  const formatId = 'r1'
+  const assets = [...new Map(media.map(({ clip }) => [clip.source, clip])).values()]
+  const sourceUrl = (source: string) => `file://localhost/${[options.designPath, source].filter(Boolean).join('/').split('/').map(encodeURIComponent).join('/')}`
+  const assetXml = assets.map((clip, index) => `<asset id="r${index + 2}" name="${xml(clip.title || clip.source)}" src="${xml(sourceUrl(clip.source))}" start="0s" duration="${seconds(Math.max(...media.filter(item => item.clip.source === clip.source).map(item => item.clip.sourceEndMs ?? (item.clip.sourceStartMs ?? 0) + mediaProjectSpeedEngine(item.clip).data.originalDuration * 1000)))}" format="${formatId}" />`).join('')
+  const titles = tracks.filter(track => track.kind === 'text' || track.kind === 'subtitle').flatMap(track => track.clips.filter((clip): clip is Extract<MediaProjectClip, { kind: 'text' }> => clip.kind === 'text'))
+  const timeline = [
+    ...media.map(item => ({ kind: 'media' as const, startMs: item.clip.startMs, trackId: item.track.id, item })),
+    ...titles.map(clip => ({ kind: 'title' as const, startMs: clip.startMs, trackId: 'title', clip })),
+  ].sort((left, right) => left.startMs - right.startMs || left.trackId.localeCompare(right.trackId))
+  const clipsXml = timeline.map(item => {
+    if (item.kind === 'title') return `<title ref="rTitle" lane="1" offset="${seconds(item.clip.startMs)}" duration="${seconds(item.clip.durationMs)}"><text><text-style ref="ts1">${xml(item.clip.text)}</text-style></text></title>`
+    const { track, clip } = item.item
+    const ref = `r${assets.findIndex(asset => asset.source === clip.source) + 2}`
+    const lane = track.kind === 'audio' ? ' lane="-1"' : ''
+    if (clip.kind !== 'image' && needsMediaProjectAudioRetime(clip)) {
+      const engine = mediaProjectSpeedEngine(clip), duration = clip.durationMs / 1000
+      const times = new Set([0, duration])
+      for (const freeze of engine.data.freezeFrames) { times.add(freeze.startTime); times.add(freeze.startTime + freeze.duration) }
+      if (engine.data.keyframes.length) for (let index = 1; index < 1000; index++) times.add(duration * index / 1000)
+      const points = [...times].filter(time => time >= 0 && time <= duration).sort((a, b) => a - b).map(time => `<timept time="${seconds(time * 1000)}" value="${seconds((clip.sourceStartMs ?? 0) + engine.getSourceTimeAtPlaybackTime(time) * 1000)}" interp="linear" />`).join('')
+      return `<asset-clip ref="${ref}" name="${xml(clip.title || clip.source)}" offset="${seconds(clip.startMs)}" start="0s" duration="${seconds(clip.durationMs)}"${lane}><timeMap frameSampling="floor" preservesPitch="${engine.data.pitchCorrection ? 1 : 0}">${points}</timeMap></asset-clip>`
+    }
+    return `<asset-clip ref="${ref}" name="${xml(clip.title || clip.source)}" offset="${seconds(clip.startMs)}" start="${seconds(clip.sourceStartMs ?? 0)}" duration="${seconds(clip.durationMs)}"${lane} />`
+  }).join('')
+  const titleResources = titles.length ? '<effect id="rTitle" name="Basic Title" uid="...basic-title" /><text-style-def id="ts1"><text-style fontFace="Arial" fontSize="48" /></text-style-def>' : ''
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.10"><resources><format id="${formatId}" name="FFVideoFormat${options.width}x${options.height}p30" frameDuration="${frameDuration}" width="${options.width}" height="${options.height}" />${assetXml}${titleResources}</resources><library><event name="${xml(options.title)}"><project name="${xml(options.title)}"><sequence format="${formatId}" duration="${seconds(durationMs)}" tcStart="0s" tcFormat="NDF"><spine>${clipsXml}</spine></sequence></project></event></library></fcpxml>`
+}
 
 async function workspaceUrls(sessionId: string, designPath: string, paths: string[], signal?: AbortSignal) {
-  const agent = await connect()
+  const agent = await waitForMediaProjectTask(connect(), signal)
   const unique = [...new Set(paths)]
   const entries = await Promise.all(unique.map(async path => {
     checkAbort(signal)
-    const result = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${path}` })
+    const result = await waitForMediaProjectTask(agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: `${designPath}/${path}` }), signal)
     return [path, result.url] as const
   }))
   return new Map(entries)
@@ -43,9 +96,11 @@ export function encodeWav(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'length
 }
 
 export async function exportMediaProjectWav(sessionId: string, designPath: string, node: MediaProjectCanvasNode, options: ExportOptions = {}): Promise<Blob> {
+  checkAbort(options.signal)
   const durationMs = durationOf(node.tracks)
   if (!durationMs) throw new Error('媒体工程没有可导出的片段')
   if (durationMs > 10 * 60_000) throw new Error('当前 WAV 导出最长支持 10 分钟')
+  if (node.projectKind === 'video') return exportVideoProjectWav(sessionId, designPath, node, durationMs, options)
   const clips = node.tracks.filter(track => track.kind === 'audio' && !track.muted && !track.hidden).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind === 'audio').map(clip => ({ track, clip })))
   if (!clips.length) throw new Error('音频工程没有可导出的音频轨道')
   emit(options, 'loading', 0)
@@ -55,9 +110,21 @@ export async function exportMediaProjectWav(sessionId: string, designPath: strin
   for (let index = 0; index < clips.length; index++) {
     checkAbort(options.signal)
     const { clip } = clips[index]!
+    if (needsMediaProjectAudioRetime(clip)) {
+      const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(clip, urls.get(clip.source)!), options.signal)
+      checkAbort(options.signal)
+      const response = await fetch(prepared.url, { signal: options.signal })
+      if (!response.ok) throw new Error(`读取音频片段失败：HTTP ${response.status}`)
+      const gain = context.createGain()
+      gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
+      gain.connect(context.destination)
+      await scheduleMediaProjectRetimedAudio(context, gain, await response.blob(), clip, prepared, options.signal)
+      emit(options, 'loading', .4 * (index + 1) / clips.length)
+      continue
+    }
     const response = await fetch(urls.get(clip.source)!, { signal: options.signal })
     if (!response.ok) throw new Error(`读取 ${clip.title || '音频片段'} 失败：HTTP ${response.status}`)
-    const decoded = await context.decodeAudioData(await response.arrayBuffer())
+    const decoded = await waitForMediaProjectTask(context.decodeAudioData(await response.arrayBuffer()), options.signal)
     const source = context.createBufferSource(), gain = context.createGain()
     source.buffer = decoded
     gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
@@ -65,19 +132,21 @@ export async function exportMediaProjectWav(sessionId: string, designPath: strin
     const offset = (clip.sourceStartMs ?? 0) / 1000
     const duration = Math.min(clip.durationMs / 1000, Math.max(0, decoded.duration - offset))
     if (duration > 0) source.start(clip.startMs / 1000, offset, duration)
-    emit(options, 'loading', (index + 1) / clips.length)
+    // 各阶段占用整体进度的固定区间，避免切换阶段时百分比归零。
+    emit(options, 'loading', .4 * (index + 1) / clips.length)
   }
   checkAbort(options.signal)
-  emit(options, 'mixing', 0)
-  const rendered = await context.startRendering()
+  emit(options, 'mixing', .4)
+  const rendered = await waitForMediaProjectTask(context.startRendering(), options.signal)
   checkAbort(options.signal)
-  emit(options, 'encoding', .5)
+  emit(options, 'encoding', .9)
   const result = encodeWav(rendered)
   emit(options, 'encoding', 1)
   return result
 }
 
 function waitForMedia(element: HTMLMediaElement | HTMLImageElement, signal?: AbortSignal) {
+  checkAbort(signal)
   return new Promise<void>((resolve, reject) => {
     const ready = element instanceof HTMLImageElement ? element.complete && element.naturalWidth > 0 : element.readyState >= 1
     if (ready) { resolve(); return }
@@ -89,121 +158,358 @@ function waitForMedia(element: HTMLMediaElement | HTMLImageElement, signal?: Abo
   })
 }
 
-export function supportedVideoExportMime(format: MediaProjectVideoFormat): string | undefined {
-  const candidates = format === 'mp4' ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'] : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
-  return candidates.find(candidate => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(candidate))
+const textGraphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const lineOpening = new Set('([{（［｛〈《「『【〔〖〘〚‘“')
+const lineClosing = new Set('!%),.:;?]}）、。，．？！：；）》」』】〕〉］｝〗〙〛’”％‰')
+const graphemes = (text: string) => Array.from(textGraphemes.segment(text), item => item.segment)
+
+function subtitleTokens(paragraph: string) {
+  const tokens: string[] = []
+  for (const character of graphemes(paragraph)) {
+    const previous = tokens.at(-1)
+    // 浏览器的行首/行尾禁则：闭标点跟前一字走，开标点跟后一字走。
+    if (previous && (lineClosing.has(character) || lineOpening.has(previous.at(-1)!) || /^[A-Za-z0-9_]+$/u.test(previous + character))) tokens[tokens.length - 1] += character
+    else tokens.push(character)
+  }
+  return tokens
 }
 
-export function drawSubtitle(ctx: CanvasRenderingContext2D, text: string, style: CanvasTextStyle, width: number, height: number) {
-  const fontSize = Math.max(12, Math.min(height / 4, style.fontSize))
+export function drawSubtitle(ctx: CanvasRenderingContext2D, text: string, style: MediaProjectTextStyle, width: number, height: number) {
+  const fontSize = style.fontSize
   ctx.save()
-  ctx.font = `${style.fontWeight} ${fontSize}px ${style.fontFamily}`
+  ctx.font = mediaProjectFontDescriptor(style)
+  ctx.letterSpacing = `${style.letterSpacing}px`
   ctx.textAlign = style.textAlign
   ctx.textBaseline = 'middle'
   ctx.fillStyle = style.color
   ctx.globalAlpha = style.opacity ?? 1
-  const lines = text.split(/\r?\n/).slice(0, 6)
+  // 与预览的 max-width:84%、padding:3px 8px、pre-wrap 保持同一套工程坐标。
+  const maxWidth = Math.max(1, width * .84 - 16)
+  const lines = text.split(/\r?\n/).flatMap(paragraph => {
+    const wrapped: string[] = []
+    let line = ''
+    for (const token of subtitleTokens(paragraph)) {
+      if (/^\s+$/u.test(token)) { line += token; continue }
+      if (line && ctx.measureText(line + token).width > maxWidth) { wrapped.push(line.replace(/[ \t]+$/u, '')); line = '' }
+      // 超长词按完整字素拆分，紧邻标点仍一起移动，避免应急换行再次产生孤立标点。
+      for (const character of graphemes(token)) {
+        if (line && ctx.measureText(line + character).width > maxWidth) {
+          const prefix = graphemes(line)
+          let carry = character
+          while (prefix.length > 1 && (lineClosing.has(graphemes(carry)[0]!) || lineOpening.has(prefix.at(-1)!))) carry = prefix.pop()! + carry
+          wrapped.push(prefix.join(''))
+          line = carry
+        } else line += character
+      }
+    }
+    wrapped.push(line)
+    return wrapped
+  })
   const lineHeight = fontSize * style.lineHeight
-  const x = style.textAlign === 'left' ? width * .08 : style.textAlign === 'right' ? width * .92 : width / 2
+  const positioned = style.x !== undefined || style.y !== undefined || style.rotation !== undefined
   const totalHeight = lines.length * lineHeight
+  const widest = Math.min(maxWidth, Math.max(...lines.map(line => ctx.measureText(line).width), 0))
+  const anchorX = positioned ? width * (style.x ?? .5) : width / 2
+  const anchorY = positioned ? height * (style.y ?? .87) : height * .91 - (totalHeight + 6) / 2
+  ctx.translate(anchorX, anchorY)
+  if (style.rotation) ctx.rotate(style.rotation * Math.PI / 180)
+  ctx.scale(style.scaleX ?? 1, style.scaleY ?? 1)
   if (style.backgroundColor) {
-    const widest = Math.max(...lines.map(line => ctx.measureText(line).width), 0)
     ctx.fillStyle = style.backgroundColor
-    ctx.fillRect(x - (style.textAlign === 'center' ? widest / 2 : style.textAlign === 'right' ? widest : 0) - 10, height * .87 - totalHeight / 2 - 5, widest + 20, totalHeight + 10)
+    ctx.fillRect(-widest / 2 - 8, -totalHeight / 2 - 3, widest + 16, totalHeight + 6)
     ctx.fillStyle = style.color
   }
-  lines.forEach((line, index) => ctx.fillText(line, x, height * .87 - totalHeight / 2 + lineHeight * (index + .5)))
+  const textX = style.textAlign === 'left' ? -widest / 2 : style.textAlign === 'right' ? widest / 2 : 0
+  // Canvas 阴影不随 CTM 缩放/旋转，需要把工程像素偏移映射到输出像素；背景不继承文字阴影。
+  if (style.shadowColor !== undefined || style.shadowBlur || style.shadowOffsetX || style.shadowOffsetY) {
+    const matrix = ctx.getTransform?.() ?? { a: 1, b: 0, c: 0, d: 1 }
+    ctx.shadowColor = style.shadowColor ?? '#000000'
+    ctx.shadowBlur = (style.shadowBlur ?? 0) * Math.sqrt(Math.abs(matrix.a * matrix.d - matrix.b * matrix.c))
+    ctx.shadowOffsetX = matrix.a * (style.shadowOffsetX ?? 0) + matrix.c * (style.shadowOffsetY ?? 0)
+    ctx.shadowOffsetY = matrix.b * (style.shadowOffsetX ?? 0) + matrix.d * (style.shadowOffsetY ?? 0)
+  }
+  if (style.strokeWidth) { ctx.strokeStyle = style.strokeColor ?? '#000000'; ctx.lineWidth = style.strokeWidth }
+  let baselineOffset = 0
+  if (style.textDecoration === 'underline') {
+    const middle = ctx.measureText('Mg')
+    ctx.textBaseline = 'alphabetic'
+    const alphabetic = ctx.measureText('Mg')
+    ctx.textBaseline = 'middle'
+    const shift = middle.actualBoundingBoxDescent - alphabetic.actualBoundingBoxDescent
+    baselineOffset = Number.isFinite(shift) ? shift : fontSize * .35
+  }
+  lines.forEach((line, index) => {
+    const y = -totalHeight / 2 + lineHeight * (index + .5)
+    if (style.strokeWidth) ctx.strokeText(line, textX, y)
+    ctx.fillText(line, textX, y)
+    if (style.textDecoration === 'underline') {
+      const lineWidth = ctx.measureText(line).width
+      const x = style.textAlign === 'left' ? textX : style.textAlign === 'right' ? textX - lineWidth : textX - lineWidth / 2
+      ctx.fillRect(x, y + baselineOffset + fontSize * .1, lineWidth, Math.max(1, fontSize * .05))
+    }
+  })
   ctx.restore()
 }
 
-interface LoadedClip { track: MediaProjectTrack; clip: MediaProjectMediaClip; element: HTMLMediaElement | HTMLImageElement }
+export function drawMediaProjectVisual(ctx: CanvasRenderingContext2D, source: CanvasImageSource, sourceWidth: number, sourceHeight: number, width: number, height: number, transform = DEFAULT_MEDIA_PROJECT_TRANSFORM, radiusScale = 1) {
+  const layout = mediaProjectVisualLayout(sourceWidth, sourceHeight, width, height, transform)
+  ctx.save()
+  ctx.translate(layout.x, layout.y)
+  ctx.rotate(transform.rotation * Math.PI / 180)
+  ctx.scale(transform.scaleX, transform.scaleY)
+  if (transform.borderRadius) {
+    ctx.beginPath()
+    ctx.roundRect(-layout.width / 2, -layout.height / 2, layout.width, layout.height, Math.min(transform.borderRadius * radiusScale, layout.width / 2, layout.height / 2))
+    ctx.clip()
+  }
+  ctx.drawImage(source, layout.sourceX, layout.sourceY, layout.sourceWidth, layout.sourceHeight, -layout.width / 2, -layout.height / 2, layout.width, layout.height)
+  ctx.restore()
+}
+
+interface ExportAsset { input?: Input; image?: HTMLImageElement; audio?: InputAudioTrack | null; origin: number; blob?: Blob }
+interface ExportClip { track: MediaProjectTrack; clip: MediaProjectMediaClip; asset: ExportAsset; prepared: { trimmed: boolean; reversed: boolean; retimedSpeed?: number }; frames?: ReturnType<CanvasSink['canvasesAtTimestamps']> }
+
+async function mixVideoAudio(clips: ExportClip[], durationMs: number, bunny: typeof import('mediabunny'), signal?: AbortSignal) {
+  const audible = clips.filter(item => item.asset.audio && !item.track.muted && (item.clip.volume ?? 1) > 0)
+  if (!audible.length) return undefined
+  const context = new OfflineAudioContext(2, Math.ceil(durationMs / 1000 * 48_000), 48_000)
+  for (const { clip, asset, prepared } of audible) {
+    checkAbort(signal)
+    if (needsMediaProjectAudioRetime(clip)) {
+      const gain = context.createGain()
+      gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
+      gain.connect(context.destination)
+      await scheduleMediaProjectRetimedAudio(context, gain, asset.blob!, clip, prepared, signal)
+      continue
+    }
+    const start = asset.origin + (clip.sourceStartMs ?? 0) / 1000
+    const end = Math.min(start + clip.durationMs / 1000, asset.origin + (clip.sourceEndMs ?? Infinity) / 1000)
+    const sink = new bunny.AudioBufferSink(asset.audio!)
+    const gain = context.createGain()
+    gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
+    gain.connect(context.destination)
+    for await (const sample of sink.buffers(start, end)) {
+      checkAbort(signal)
+      const from = Math.max(start, sample.timestamp), to = Math.min(end, sample.timestamp + sample.duration)
+      if (to <= from) continue
+      const source = context.createBufferSource()
+      source.buffer = sample.buffer
+      source.connect(gain)
+      source.start(clip.startMs / 1000 + from - start, from - sample.timestamp, to - from)
+    }
+  }
+  checkAbort(signal)
+  const buffer = await waitForMediaProjectTask(context.startRendering(), signal)
+  checkAbort(signal)
+  return buffer
+}
+
+async function exportVideoProjectWav(sessionId: string, designPath: string, node: MediaProjectCanvasNode, durationMs: number, options: ExportOptions) {
+  const bunny = await waitForMediaProjectTask(import('mediabunny'), options.signal)
+  const media = node.tracks.filter(track => !track.hidden && !track.muted).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind === 'video' || clip.kind === 'audio').map(clip => ({ track, clip })))
+  const assets = new Map<string, ExportAsset>(), loaded: ExportClip[] = []
+  const cancel = () => { for (const asset of assets.values()) asset.input?.dispose() }
+  options.signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    checkAbort(options.signal)
+    emit(options, 'loading', 0)
+    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source), options.signal)
+    for (const [index, item] of media.entries()) {
+      checkAbort(options.signal)
+      const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(item.clip, urls.get(item.clip.source)!), options.signal)
+      checkAbort(options.signal)
+      let asset = assets.get(prepared.url)
+      if (!asset) {
+        const response = await fetch(prepared.url, { signal: options.signal })
+        if (!response.ok) throw new Error(`读取音频失败：HTTP ${response.status}`)
+        const blob = await response.blob()
+        checkAbort(options.signal)
+        asset = { input: new bunny.Input({ source: new bunny.BlobSource(blob), formats: bunny.ALL_FORMATS }), origin: 0, blob }
+        assets.set(prepared.url, asset)
+        asset.audio = await asset.input!.getPrimaryAudioTrack()
+        const video = await asset.input!.getPrimaryVideoTrack()
+        const starts = await Promise.all([video?.getFirstTimestamp(), asset.audio?.getFirstTimestamp()])
+        asset.origin = Math.min(...starts.filter((value): value is number => value !== undefined), Infinity)
+      }
+      loaded.push({ ...item, asset, prepared })
+      emit(options, 'loading', .4 * (index + 1) / media.length)
+    }
+    emit(options, 'mixing', .4)
+    const audio = await mixVideoAudio(loaded, durationMs, bunny, options.signal)
+    if (!audio) throw new Error('视频工程没有可导出的音频')
+    emit(options, 'encoding', .9)
+    const result = encodeWav(audio)
+    emit(options, 'encoding', 1)
+    return result
+  } catch (error) {
+    if (options.signal?.aborted) throw abortError()
+    throw error
+  } finally { options.signal?.removeEventListener('abort', cancel); cancel() }
+}
 
 export async function exportMediaProjectVideo(sessionId: string, designPath: string, node: MediaProjectCanvasNode, format: MediaProjectVideoFormat, options: ExportOptions = {}): Promise<Blob> {
+  checkAbort(options.signal)
   if (node.projectKind !== 'video') throw new Error('只有视频工程可以导出视频')
   const durationMs = durationOf(node.tracks)
   if (!durationMs) throw new Error('视频工程没有可导出的片段')
   if (durationMs > 10 * 60_000) throw new Error('当前视频导出最长支持 10 分钟')
-  const mimeType = supportedVideoExportMime(format)
-  if (!mimeType) throw new Error(`当前环境不支持 ${format.toUpperCase()} 编码，请改用${format === 'mp4' ? ' WebM' : ' MP4'}`)
-  const media = node.tracks.filter(track => !track.hidden).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind !== 'text').map(clip => ({ track, clip })))
-  const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source), options.signal)
-  const loaded: LoadedClip[] = []
+  const settings = options.settings ?? { width: node.width, height: node.height, frameRate: 30, bitrate: 8_000_000, codec: format === 'mp4' ? 'avc' : 'vp9', audioBitrate: 192_000 }
+  if (![settings.width, settings.height, settings.frameRate, settings.bitrate, settings.audioBitrate].every(value => Number.isFinite(value) && value > 0) || Math.max(settings.width, settings.height) > 4096 || settings.frameRate > 60) throw new Error('导出尺寸、帧率或码率无效（最长边不超过 4096，帧率不超过 60）')
+  const width = Math.max(2, Math.round(settings.width / 2) * 2), height = Math.max(2, Math.round(settings.height / 2) * 2)
+  const bunny = await waitForMediaProjectTask(import('mediabunny'), options.signal)
+  checkAbort(options.signal)
+  const outputFormat = format === 'mp4' ? new bunny.Mp4OutputFormat({ fastStart: 'in-memory' }) : new bunny.WebMOutputFormat()
+  const codec = await bunny.getFirstEncodableVideoCodec([settings.codec], { width, height, bitrate: settings.bitrate })
+  if (!codec || !outputFormat.getSupportedVideoCodecs().includes(codec)) throw new Error(`当前环境不支持所选 ${format.toUpperCase()} 视频编码，请更换格式或编码器`)
+  const media = node.tracks.filter(track => !track.hidden).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind !== 'text').sort((left, right) => left.startMs - right.startMs).map(clip => ({ track, clip })))
+  const videoClips = media.filter(item => item.track.kind === 'video').map(item => item.clip)
+  const frameCount = Math.ceil(durationMs / 1000 * settings.frameRate)
+  const assets = new Map<string, ExportAsset>(), loaded: ExportClip[] = []
+  const target = new bunny.BufferTarget()
+  const output = new bunny.Output({ format: outputFormat, target })
+  let effectRenderer: ColorGradingRenderer | undefined
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
+  if (!ctx) throw new Error('无法创建视频合成画布')
+  const cancel = () => {
+    for (const asset of assets.values()) asset.input?.dispose()
+    void output.cancel().catch(() => {})
+  }
+  options.signal?.addEventListener('abort', cancel, { once: true })
   emit(options, 'loading', 0)
-  for (let index = 0; index < media.length; index++) {
-    checkAbort(options.signal)
-    const item = media[index]!, url = urls.get(item.clip.source)!
-    let element: HTMLMediaElement | HTMLImageElement
-    if (item.clip.kind === 'image') { const image = new Image(); image.crossOrigin = 'anonymous'; image.src = url; element = image }
-    else { const av = document.createElement(item.clip.kind === 'video' ? 'video' : 'audio'); av.crossOrigin = 'anonymous'; av.preload = 'auto'; av.src = url; element = av }
-    await waitForMedia(element, options.signal)
-    loaded.push({ ...item, element })
-    emit(options, 'loading', (index + 1) / Math.max(1, media.length))
-  }
-  const scale = Math.min(1, 1920 / node.width, 1080 / node.height, Math.sqrt(2_000_000 / (node.width * node.height)))
-  const canvas = document.createElement('canvas'); canvas.width = Math.max(2, Math.round(node.width * scale)); canvas.height = Math.max(2, Math.round(node.height * scale))
-  const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('无法创建视频合成画布')
-  const canvasStream = canvas.captureStream(30)
-  const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-  const audioContext = AudioContextClass ? new AudioContextClass() : undefined
-  const destination = audioContext?.createMediaStreamDestination()
-  if (!audioContext) for (const item of loaded) if (item.element instanceof HTMLMediaElement) item.element.muted = true
-  if (audioContext && destination) for (const item of loaded) if (item.element instanceof HTMLMediaElement) {
-    const source = audioContext.createMediaElementSource(item.element), gain = audioContext.createGain()
-    gain.gain.value = item.track.muted ? 0 : Math.max(0, Math.min(2, item.clip.volume ?? 1))
-    source.connect(gain).connect(destination)
-  }
-  const stream = new MediaStream([...canvasStream.getVideoTracks(), ...(destination?.stream.getAudioTracks() ?? [])])
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000, audioBitsPerSecond: 192_000 })
-  const chunks: BlobPart[] = []
-  recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
-  await audioContext?.resume()
-  recorder.start(1_000)
-  const startedAt = performance.now()
   try {
-    await new Promise<void>((resolve, reject) => {
-      let frame = 0
-      const cancel = () => { cancelAnimationFrame(frame); reject(abortError()) }
-      options.signal?.addEventListener('abort', cancel, { once: true })
-      const draw = (now: number) => {
-        const currentMs = Math.min(durationMs, now - startedAt)
-        ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, canvas.height)
-        for (const item of loaded) {
-          const active = currentMs >= item.clip.startMs && currentMs < item.clip.startMs + item.clip.durationMs
-          if (item.element instanceof HTMLMediaElement) {
-            if (active) {
-              const expected = ((item.clip.sourceStartMs ?? 0) + currentMs - item.clip.startMs) / 1000
-              if (Math.abs(item.element.currentTime - expected) > .25) item.element.currentTime = expected
-              if (item.element.paused) void item.element.play().catch(reject)
-            } else if (!item.element.paused) item.element.pause()
-          }
-          if (active && item.track.kind === 'video') {
-            const source = item.element as HTMLVideoElement | HTMLImageElement
-            const sourceWidth = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth, sourceHeight = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight
-            if (sourceWidth && sourceHeight) {
-              const fit = Math.min(canvas.width / sourceWidth, canvas.height / sourceHeight), width = sourceWidth * fit, height = sourceHeight * fit
-              ctx.drawImage(source, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height)
-            }
+    checkAbort(options.signal)
+    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source), options.signal)
+    for (let index = 0; index < media.length; index++) {
+      checkAbort(options.signal)
+      const item = media[index]!
+      const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(item.clip, urls.get(item.clip.source)!), options.signal)
+      checkAbort(options.signal)
+      const url = prepared.url
+      const assetKey = JSON.stringify([item.clip.source, url])
+      let asset = assets.get(assetKey)
+      if (!asset) {
+        asset = { origin: 0 }; assets.set(assetKey, asset)
+        if (item.clip.kind === 'image') {
+          const image = new Image(); asset.image = image; image.crossOrigin = 'anonymous'; image.src = url
+          await waitForMedia(image, options.signal)
+        } else {
+          const response = await fetch(url, { signal: options.signal })
+          if (!response.ok) throw new Error(`读取 ${item.clip.title || '媒体片段'} 失败：HTTP ${response.status}`)
+          const blob = await response.blob()
+          asset.blob = blob
+          checkAbort(options.signal)
+          asset.input = new bunny.Input({ source: new bunny.BlobSource(blob), formats: bunny.ALL_FORMATS })
+          const video = await asset.input.getPrimaryVideoTrack()
+          asset.audio = await asset.input.getPrimaryAudioTrack()
+          const starts = await Promise.all([video?.getFirstTimestamp(), asset.audio?.getFirstTimestamp()])
+          asset.origin = Math.min(...starts.filter((value): value is number => value !== undefined), Infinity)
+          if (!Number.isFinite(asset.origin)) throw new Error('媒体素材没有可解码的轨道')
+        }
+      }
+      const entry: ExportClip = { ...item, asset, prepared }
+      loaded.push(entry)
+      if (item.clip.kind === 'video') {
+        const track = await asset.input!.getPrimaryVideoTrack()
+        if (!track || !await track.canDecode()) throw new Error(`无法解码视频：${item.clip.title || item.clip.source}`)
+        const first = await track.getFirstTimestamp()
+        const sink = new bunny.CanvasSink(track, { poolSize: 1, alpha: await track.canBeTransparent() })
+        // 单调时间戳迭代器复用解码器；等待解码完成才绘制，绝不录入尚未 seek 完的旧画面。
+        function* timestamps() {
+          for (let frame = 0; frame < frameCount; frame++) {
+            const timeMs = frame / settings.frameRate * 1000
+            if (mediaProjectTransitionRender(videoClips, timeMs, node.tracks).visible(item.clip)) yield Math.max(first, asset!.origin + mediaProjectPreparedSourceTime(item.clip, mediaProjectClipSourceTime(item.clip, timeMs) / 1000, prepared))
           }
         }
-        for (const track of node.tracks.filter(candidate => !candidate.hidden && candidate.kind === 'subtitle')) for (const clip of track.clips) if (clip.kind === 'text' && currentMs >= clip.startMs && currentMs < clip.startMs + clip.durationMs) drawSubtitle(ctx, clip.text, clip.style, canvas.width, canvas.height)
-        emit(options, 'rendering', currentMs / durationMs)
-        if (currentMs >= durationMs) { options.signal?.removeEventListener('abort', cancel); resolve(); return }
-        frame = requestAnimationFrame(draw)
+        entry.frames = sink.canvasesAtTimestamps(timestamps())
       }
-      frame = requestAnimationFrame(draw)
-    })
-    emit(options, 'encoding', .8)
-    await new Promise<void>((resolve, reject) => { recorder.onstop = () => resolve(); recorder.onerror = () => reject(new Error('视频编码失败')); recorder.stop() })
+      emit(options, 'loading', .1 * (index + 1) / Math.max(1, media.length))
+    }
+    await waitForMediaProjectTask(Promise.all(node.tracks.filter(track => !track.hidden).flatMap(track => track.clips.filter(clip => clip.kind === 'text').map(clip => prepareMediaProjectFont(clip.style, clip.text)))), options.signal)
+    checkAbort(options.signal)
+    const audio = await mixVideoAudio(loaded, durationMs, bunny, options.signal)
+    const videoSource = new bunny.CanvasSource(canvas, { codec, bitrate: settings.bitrate, keyFrameInterval: 2 })
+    // frameRate 元数据会强制量化时长；高速片段不足一帧时会被舍入为 0，末帧也可能被截掉。
+    const exactFrameCount = durationMs / 1000 * settings.frameRate
+    const aligned = Math.abs(exactFrameCount - Math.round(exactFrameCount)) < .000001
+    output.addVideoTrack(videoSource, aligned ? { frameRate: settings.frameRate } : {})
+    let audioSource: InstanceType<typeof bunny.AudioBufferSource> | undefined
+    if (audio) {
+      const audioCodec = await bunny.getFirstEncodableAudioCodec(outputFormat.getSupportedAudioCodecs(), { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate, bitrate: settings.audioBitrate })
+      if (!audioCodec) throw new Error('当前环境不支持音频编码，未导出缺失声音的视频')
+      audioSource = new bunny.AudioBufferSource({ codec: audioCodec, bitrate: settings.audioBitrate })
+      output.addAudioTrack(audioSource)
+    }
+    checkAbort(options.signal)
+    await output.start()
+    if (audio && audioSource) { await audioSource.add(audio); audioSource.close() }
+    if (loaded.some(item => hasMediaProjectEffects(item.clip.effects, item.clip.colorGrading))) effectRenderer = new ColorGradingRenderer(document.createElement('canvas'), { preserveAlpha: true, verify: 'on-change' })
+    for (let frame = 0; frame < frameCount; frame++) {
+      checkAbort(options.signal)
+      const timestamp = frame / settings.frameRate, currentMs = timestamp * 1000
+      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const render = mediaProjectTransitionRender(videoClips, currentMs, node.tracks)
+      for (const item of loaded) {
+        if (item.track.kind !== 'video' || !render.visible(item.clip)) continue
+        const decoded = item.frames ? await item.frames.next() : undefined
+        checkAbort(options.signal)
+        const source = decoded ? decoded.value?.canvas : item.asset.image
+        if (!source) throw new Error(`无法读取视频帧：${item.clip.title || item.clip.source}`)
+        const enter = render.enter(item.clip), exitOpacity = render.exit(item.clip)
+        const opacity = enter ? enter.opacity : exitOpacity !== undefined ? 1 - exitOpacity : 1
+        if (opacity <= 0) continue
+        const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width
+        const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
+        const effect = hasMediaProjectEffects(item.clip.effects, item.clip.colorGrading) ? mediaProjectEffectGrading(item.clip.effects, item.clip.colorGrading) : undefined
+        const graded = effect && effectRenderer ? effectRenderer.render(source, sourceWidth, sourceHeight, effect.grading, timestamp, Math.max(width, height), effect.extras) : source
+        ctx.save()
+        ctx.globalAlpha = opacity * (item.clip.transform?.opacity ?? 1)
+        // 与预览一致：外层转场变换/裁切，内层片段变换，不混用两者的坐标系。
+        const transition = enter ?? render.exitTransform(item.clip)
+        if (transition) {
+          ctx.translate(width / 2 + transition.translateX / 100 * width, height / 2)
+          ctx.scale(transition.scale, transition.scale)
+          ctx.translate(-width / 2, -height / 2)
+        }
+        if (enter && enter.wipe < 100) { ctx.beginPath(); ctx.rect(0, 0, width * enter.wipe / 100, height); ctx.clip() }
+        drawMediaProjectVisual(ctx, graded, graded === source ? sourceWidth : graded.width, graded === source ? sourceHeight : graded.height, width, height, item.clip.transform, Math.min(width / node.width, height / node.height))
+        ctx.restore()
+      }
+      if (render.fade) { ctx.save(); ctx.globalAlpha = render.fade.opacity; ctx.fillStyle = render.fade.color; ctx.fillRect(0, 0, width, height); ctx.restore() }
+      ctx.save(); ctx.scale(width / node.width, height / node.height)
+      for (const track of node.tracks.filter(candidate => !candidate.hidden && (candidate.kind === 'text' || candidate.kind === 'subtitle'))) for (const clip of track.clips) if (clip.kind === 'text' && currentMs >= clip.startMs && currentMs < clip.startMs + clip.durationMs) drawSubtitle(ctx, clip.text, clip.style, node.width, node.height)
+      ctx.restore()
+      await videoSource.add(timestamp, Math.min(1 / settings.frameRate, durationMs / 1000 - timestamp))
+      emit(options, 'rendering', .1 + .85 * (frame + 1) / frameCount)
+      if (frame % 5 === 4) await new Promise<void>(resolve => setTimeout(resolve, 0))
+    }
+    checkAbort(options.signal)
+    videoSource.close()
+    emit(options, 'encoding', .95)
+    await output.finalize()
+    checkAbort(options.signal)
+    const result = new Blob(target.buffer ? [target.buffer] : [], { type: format === 'mp4' ? 'video/mp4' : 'video/webm' })
+    if (!result.size) throw new Error('视频编码未产生有效帧，请重试或更换导出格式')
     emit(options, 'encoding', 1)
-    return new Blob(chunks, { type: mimeType.split(';')[0] })
+    return result
+  } catch (error) {
+    if (options.signal?.aborted) throw abortError()
+    throw error
   } finally {
-    for (const item of loaded) if (item.element instanceof HTMLMediaElement) { item.element.pause(); item.element.removeAttribute('src'); item.element.load() }
-    stream.getTracks().forEach(track => track.stop()); canvasStream.getTracks().forEach(track => track.stop()); if (recorder.state !== 'inactive') recorder.stop(); await audioContext?.close()
+    options.signal?.removeEventListener('abort', cancel)
+    effectRenderer?.dispose()
+    if (output.state !== 'finalized') await output.cancel().catch(() => {})
+    for (const item of loaded) await item.frames?.return().catch(() => {})
+    for (const asset of assets.values()) { asset.input?.dispose(); asset.image?.removeAttribute('src') }
+    canvas.width = canvas.height = 1
   }
 }
 
-export function downloadMediaProject(blob: Blob, title: string, extension: string) {
+export async function downloadMediaProject(blob: Blob, title: string, extension: string) {
+  const { host } = await import('@/services/host')
+  const name = `${(title.trim() || '媒体工程').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.${extension}`
+  if (host.kind === 'electron') return host.saveFile(new Uint8Array(await blob.arrayBuffer()), name)
   const url = URL.createObjectURL(blob), anchor = document.createElement('a')
-  anchor.href = url; anchor.download = `${(title.trim() || '媒体工程').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.${extension}`
+  anchor.href = url; anchor.download = name
   document.body.append(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

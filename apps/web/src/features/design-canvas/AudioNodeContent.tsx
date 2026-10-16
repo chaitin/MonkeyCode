@@ -44,9 +44,15 @@ function useAudioUrl(sessionId: string, path?: string) {
   return url
 }
 
-const peakCache = new Map<string, Promise<number[]>>()
+interface AudioSourcePeaks { peaks: number[]; durationMs: number }
 
-export async function decodeAudioPeaks(url: string, count: number): Promise<number[]> {
+const peakCache = new Map<string, Promise<AudioSourcePeaks>>()
+
+/**
+ * 解码整段素材并按桶取样，同时返回素材时长：峰值按整段最大值归一化，同一素材的不同片段振幅才可比；
+ * 片段裁剪只是在这份结果上切片，不会因为拖手柄反复解码。
+ */
+export async function decodeAudioSourcePeaks(url: string, count: number): Promise<AudioSourcePeaks> {
   const key = `${url}:${count}`
   const cached = peakCache.get(key)
   if (cached) return cached
@@ -68,7 +74,7 @@ export async function decodeAudioPeaks(url: string, count: number): Promise<numb
         return peak
       })
       const maximum = Math.max(...peaks, 0.001)
-      return peaks.map(value => Math.max(0.025, value / maximum))
+      return { peaks: peaks.map(value => Math.max(0.025, value / maximum)), durationMs: buffer.duration * 1000 }
     } finally {
       void context.close()
     }
@@ -77,6 +83,36 @@ export async function decodeAudioPeaks(url: string, count: number): Promise<numb
   if (peakCache.size > 64) peakCache.delete(peakCache.keys().next().value!)
   pending.catch(() => peakCache.delete(key))
   return pending
+}
+
+export async function decodeAudioPeaks(url: string, count: number): Promise<number[]> {
+  return (await decodeAudioSourcePeaks(url, count)).peaks
+}
+
+/**
+ * 取素材内 [fromMs, fromMs+durationMs) 的波形并重采到固定条数：
+ * 片段掐头去尾后波形仍与听到的一致，视觉密度也和其他片段一样。
+ */
+export function audioPeaksInRange(peaks: number[], sourceDurationMs: number, fromMs: number, durationMs: number, bars: number): number[] {
+  if (!peaks.length || sourceDurationMs <= 0 || bars <= 0) return []
+  const start = Math.max(0, Math.min(peaks.length - 1, Math.floor(fromMs / sourceDurationMs * peaks.length)))
+  const end = Math.max(start + 1, Math.min(peaks.length, Math.ceil((fromMs + Math.max(1, durationMs)) / sourceDurationMs * peaks.length)))
+  const window = peaks.slice(start, end)
+  return Array.from({ length: bars }, (_, index) => window[Math.min(window.length - 1, Math.floor(index * window.length / bars))]!)
+}
+
+/** 时间轴片段：整段素材解码一次（按 url 缓存），再按片段自己的区间切片显示。 */
+const WAVEFORM_SOURCE_BUCKETS = 1024
+
+function useAudioSourcePeaks(url: string | undefined) {
+  const [source, setSource] = useState<AudioSourcePeaks>()
+  useEffect(() => {
+    let active = true
+    setSource(undefined)
+    if (url) void decodeAudioSourcePeaks(url, WAVEFORM_SOURCE_BUCKETS).then(value => { if (active) setSource(value) }).catch(() => { if (active) setSource(undefined) })
+    return () => { active = false }
+  }, [url])
+  return source
 }
 
 function useAudioPeaks(url: string | undefined, count: number) {
@@ -97,9 +133,10 @@ export function AudioWaveform({ peaks, progress = 0, className = '' }: { peaks: 
   </svg>
 }
 
-export function AudioClipWaveform({ sessionId, path, count = 80 }: { sessionId: string; path: string; count?: number }) {
+export function AudioClipWaveform({ sessionId, path, sourceStartMs = 0, durationMs, bars = 80 }: { sessionId: string; path: string; sourceStartMs?: number; durationMs?: number; bars?: number }) {
   const url = useAudioUrl(sessionId, path)
-  const peaks = useAudioPeaks(url, count)
+  const source = useAudioSourcePeaks(url)
+  const peaks = useMemo(() => audioPeaksInRange(source?.peaks ?? [], source?.durationMs ?? 0, sourceStartMs, durationMs ?? Math.max(0, (source?.durationMs ?? 0) - sourceStartMs), bars), [bars, durationMs, source, sourceStartMs])
   return <AudioWaveform peaks={peaks} className="media-project-clip-waveform" />
 }
 

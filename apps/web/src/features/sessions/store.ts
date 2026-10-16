@@ -72,6 +72,7 @@ interface SessionsState {
   setMode(id: string, mode: string): Promise<void>
   setModel(id: string, model: string, thinking?: ModelThinking | null): Promise<void>
   setThinking(id: string, thinking: ModelThinking | null): Promise<void>
+  setMediaModels(id: string, models: { image?: string | null; video?: string | null }): Promise<void>
   /** 手动压缩上下文；会话运行中会被运行时拒绝。返回 undefined 表示连接已更换 */
   compact(id: string): Promise<SessionCompactResult | undefined>
   /** 空标题表示恢复自动标题 */
@@ -681,6 +682,10 @@ export const useSessions = create<SessionsState>((set, get) => {
     setThinking: async (id, thinking) => {
       const r = await configure<{ thinking: ModelThinking | null }>(id, '_monkeyai/session/thinking/set', { sessionId: id, thinking })
       if (r) patchView(id, (v) => ({ ...v, thinking: r.thinking }))
+    },
+
+    setMediaModels: async (id, models) => {
+      await configure(id, '_monkeyai/session/media-models/set', { sessionId: id, ...models })
     },
 
     compact: async (id) => {

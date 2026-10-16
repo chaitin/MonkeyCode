@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict'
+import test, { type TestContext } from 'node:test'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import type { CanvasDocument, CanvasNode, MediaProjectTrack } from '@monkeyai/protocol'
+import { applyCanvasOperation } from '../../design-provider/src/canvas/store.ts'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+const base = { x: 0, y: 0, width: 200, height: 100, zIndex: 1 }
+const textStyle = { fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#000000', textAlign: 'left' as const, lineHeight: 1.5, letterSpacing: 0 }
+const tracks: MediaProjectTrack[] = [{ id: 'track', kind: 'audio', name: '音频', clips: [{ id: 'clip', kind: 'audio', source: 'assets/audio/audio.wav', startMs: 0, durationMs: 1000 }] }]
+const nodes: CanvasNode[] = [
+  { ...base, id: 'image', type: 'image', source: 'assets/images/image.png' },
+  { ...base, id: 'empty-image', type: 'image', source: 'assets/images/empty.svg', empty: true },
+  { ...base, id: 'gif-a', type: 'image', source: 'assets/images/a.gif' },
+  { ...base, id: 'gif-b', type: 'image', source: 'assets/images/b.gif' },
+  { ...base, id: 'video-a', type: 'video', title: 'video-a', source: 'assets/videos/a.mp4', durationMs: 5000, versions: [{ id: 'old', source: 'assets/videos/old.mp4', createdAt: 1, action: 'generated' }] },
+  { ...base, id: 'video-b', type: 'video', title: 'video-b', source: 'assets/videos/b.mp4', durationMs: 5000 },
+  { ...base, id: 'empty-video', type: 'video', empty: true },
+  { ...base, id: 'sequence', type: 'video', durationMs: 1000, clips: [{ id: 'frame', source: 'assets/images/frame.png', startMs: 0, durationMs: 1000 }] },
+  { ...base, id: 'audio', type: 'audio', source: 'assets/audio/audio.wav', durationMs: 5000 },
+  { ...base, ...textStyle, id: 'text', type: 'text', content: '文本' },
+  { ...base, id: 'html', type: 'html', entry: 'artifacts/html/index.html' },
+  { ...base, id: 'slide', type: 'html', entry: 'artifacts/slide/index.html', slideIndex: 1 },
+  { ...base, id: 'video-project', type: 'media-project', projectKind: 'video', tracks, durationMs: 1000 },
+  { ...base, id: 'audio-project', type: 'media-project', projectKind: 'audio', tracks, durationMs: 1000 },
+  { ...base, id: 'group', type: 'group' },
+].map((node, index) => ({ ...node, x: index * 1000 })) as CanvasNode[]
+
+function deferred<T>() {
+  let resolve!: (value: T) => void, reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+async function fixture(t: TestContext) {
+  const dom = createMarkdownDom()
+  const previousReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader')
+  Object.defineProperty(globalThis, 'FileReader', { configurable: true, value: window.FileReader })
+  let persisted: CanvasDocument = { schemaVersion: 1, id: 'canvas', title: '锁隔离', nodes: structuredClone(nodes), createdAt: 1, updatedAt: 1 }
+  const audioJobs = new Map<string, ReturnType<typeof deferred<any>>>()
+  const frameJobs = new Map<string, ReturnType<typeof deferred<string>>>()
+  const gifJobs = new Map<string, ReturnType<typeof deferred<any>>>()
+  const audioImported = deferred<void>()
+  const errors: unknown[] = []
+  let navigation: any
+  let outputs = 0
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, disabled, ...props }: any) => React.createElement('button', { onClick, disabled, 'aria-label': props['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, input: any) => {
+      if (name === 'canvas_get') return { document: structuredClone(persisted) }
+      if (name === 'canvas_select') return {}
+      if (name === 'canvas_apply') {
+        persisted = applyCanvasOperation(persisted, input.operation, persisted.updatedAt + 1)
+        return { document: structuredClone(persisted) }
+      }
+      if (name === 'canvas_inspect_gif') return { frameCount: 10, durationMs: 1000, loopCount: 1 }
+      if (name === 'canvas_expand_gif_timeline') {
+        const job = deferred<any>(); gifJobs.set(input.nodeId, job)
+        await job.promise
+        return { document: structuredClone(persisted), nodeIds: [], frameCount: 10, durationMs: 1000 }
+      }
+      if (name.startsWith('canvas_import_')) {
+        const type = name.slice('canvas_import_'.length) as 'image' | 'video' | 'audio'
+        const node = { ...base, ...input, id: `output-${++outputs}`, type, source: `${outputs}.${type === 'image' ? 'png' : type === 'video' ? 'mp4' : 'wav'}` } as CanvasNode
+        persisted = { ...persisted, nodes: [...persisted.nodes, node], updatedAt: persisted.updatedAt + 1 }
+        if (type === 'audio') audioImported.resolve()
+        return { document: structuredClone(persisted), nodeIds: [node.id] }
+      }
+      throw new Error(`Unexpected call: ${name}`)
+    } },
+    '@/services/acp': { connect: async () => ({ request: async (_name: string, input: any) => ({ url: input.path, kind: 'unavailable', reason: 'unsupported' }) }) },
+    '@/services/host': { host: { kind: 'web', platform: 'linux' } },
+    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+    '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
+    'sonner': { toast: { success() {}, error() {}, info() {} } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+    './CanvasNavigation': { CanvasNavigation: (props: any) => { navigation = props; return null } },
+    './CanvasAssetSidebar': { canvasLayers: () => [], CanvasAssetSidebar: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './MediaProjectExportStatus': { MediaProjectExportStatus: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts() {} },
+    './audio-extraction': { extractAudioFromVideo: async (_blob: Blob, options: any) => {
+      const job = deferred<any>(); audioJobs.set(options.name, job); return job.promise
+    } },
+    './VideoTools': { VideoNodeContent: () => null, VideoPromptComposer: () => null, captureVideoFrame: async (url: string) => { const job = deferred<string>(); frameJobs.set(url, job); return job.promise }, VideoFrameDialog: ({ node, onClose, onConfirm, busy }: any) => React.createElement('div', { 'data-frame-dialog': node.id, 'data-busy': String(busy) },
+      React.createElement('button', { onClick: onClose }, '关闭截帧'), React.createElement('button', { disabled: busy, onClick: () => onConfirm(1000) }, '确认截帧')) },
+    './TextWhiteboard': { TextNodeCard: () => null, TextWhiteboardEditor: () => null, TextWhiteboardPreview: () => null },
+    './AudioNodeContent': { AudioNodeContent: () => null },
+    './MediaProjectTools': { MediaProjectNodeContent: () => null },
+  })
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  useDesignCanvas.setState({ documents: { s: structuredClone(persisted) } })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div'); document.body.append(container)
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const root = createRoot(container)
+  t.after(async () => {
+    await React.act(async () => {
+      for (const job of [...audioJobs.values(), ...frameJobs.values(), ...gifJobs.values()]) job.reject(new Error('cleanup'))
+      await Promise.resolve()
+    })
+    await React.act(async () => root.unmount())
+    useDesignCanvas.getState().reset()
+    if (previousReader) Object.defineProperty(globalThis, 'FileReader', previousReader)
+    else Reflect.deleteProperty(globalThis, 'FileReader')
+    dom.close()
+  })
+  let sessionId = 's'
+  const render = async (id: string) => {
+    sessionId = id
+    await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId, designPath: '.monkeyai/design/canvas', agentRunning: true, onOpenMediaProject() {} })))
+  }
+  await render('s')
+  const viewport = container.querySelector<HTMLElement>('.design-canvas-viewport')!
+  viewport.setPointerCapture = () => {}; viewport.hasPointerCapture = () => false
+  await React.act(async () => navigation.onView({ x: 0, y: 0 }, 1, 'custom'))
+  const select = (id: string) => React.act(async () => useDesignCanvas.getState().select(sessionId, [id], id))
+  const click = (label: string) => React.act(async () => {
+    const element = [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === label)
+    assert.ok(element, `找不到按钮 ${label}`); element.click()
+  })
+  const pointer = (target: Element, type: string, x: number, y: number) => React.act(async () => {
+    const event = new window.MouseEvent(type, { bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y })
+    Object.defineProperty(event, 'pointerId', { value: 1 }); target.dispatchEvent(event)
+  })
+  return { container, useDesignCanvas, viewport, render, select, click, pointer, audioJobs, frameJobs, gifJobs, audioImported, errors }
+}
+
+test('all lock sources stay isolated by container and session for every node type', async t => {
+  const f = await fixture(t)
+  for (const source of ['processing', 'generating', 'activity', 'agentProcessing', 'locked'] as const) {
+    for (const target of nodes) {
+      await React.act(async () => f.useDesignCanvas.setState({
+        documents: { s: { ...f.useDesignCanvas.getState().documents.s, nodes: nodes.map(node => ({ ...node, locked: source === 'locked' && node.id === target.id })) }, other: { ...f.useDesignCanvas.getState().documents.s, nodes } },
+        processing: source === 'processing' ? { s: { [target.id]: true } } : {},
+        generating: source === 'generating' ? { s: { [target.id]: true } } : {},
+        agentProcessing: source === 'agentProcessing' ? { s: { [target.id]: true } } : {},
+        activity: source === 'activity' ? { s: { sessionId: 's', revision: 1, tasks: [{ nodeId: target.id, kind: 'processing' }] } } : {},
+      }))
+      for (const candidate of nodes) {
+        assert.equal(f.useDesignCanvas.getState().isNodeBusy('s', candidate.id), candidate.id === target.id, `${source}: ${target.id} 与 ${candidate.id} 隔离`)
+        assert.equal(f.useDesignCanvas.getState().isNodeBusy('other', candidate.id), false, '不同会话隔离')
+      }
+    }
+  }
+  await React.act(async () => f.useDesignCanvas.setState({
+    documents: { s: { ...f.useDesignCanvas.getState().documents.s, nodes: nodes.map(node => node.id === 'html' ? { ...node, draft: true } : node) } },
+    processing: {}, generating: {}, activity: {}, agentProcessing: {},
+  }))
+  assert.equal(f.useDesignCanvas.getState().isNodeBusy('s', 'html'), true)
+  assert.equal(f.useDesignCanvas.getState().isNodeBusy('s', 'slide'), false, 'HTML 草稿不应锁住另一个页面')
+})
+
+test('every idle container remains draggable while any other container is busy', async t => {
+  const f = await fixture(t)
+  for (const target of nodes) {
+    await React.act(async () => f.useDesignCanvas.getState().activityChanged({ sessionId: 's', revision: Date.now(), tasks: [{ nodeId: target.id, kind: 'processing' }] }))
+    assert.equal(f.container.querySelector(`[data-canvas-node="${target.id}"]`)?.getAttribute('aria-disabled'), 'true')
+    for (const idle of nodes.filter(node => node.id !== target.id)) {
+      await f.select(idle.id)
+      const element = f.container.querySelector(`[data-canvas-node="${idle.id}"]`)!
+      assert.equal(element.getAttribute('aria-disabled'), 'false', `${target.id} 不应锁住 ${idle.id}`)
+      const original = f.useDesignCanvas.getState().documents.s.nodes.find((node: CanvasNode) => node.id === idle.id)!
+      await f.pointer(element, 'pointerdown', original.x + 20, original.y + 20)
+      await f.pointer(f.viewport, 'pointermove', original.x + 40, original.y + 40)
+      await f.pointer(f.viewport, 'pointermove', original.x + 60, original.y + 60)
+      await f.pointer(f.viewport, 'pointerup', original.x + 60, original.y + 60)
+      const moved = f.useDesignCanvas.getState().documents.s.nodes.find((node: CanvasNode) => node.id === idle.id)!
+      assert.equal(moved.x, original.x + 40, `${target.id} 处理中仍可拖动 ${idle.id}: ${f.errors.map(String).join(', ')}`)
+      await React.act(async () => f.useDesignCanvas.getState().undo('s'))
+    }
+  }
+  assert.deepEqual(f.errors, [])
+})
+
+test('busy media and HTML toolbars reflect their own lock without disabling idle peers', async t => {
+  const f = await fixture(t)
+  for (const [id, labels] of [
+    ['video-a', ['音频分离', '删除', '版本 1']], ['audio', ['剪辑', '删除']],
+    ['video-project', ['打开工程', '导出', '删除']], ['audio-project', ['打开工程', '导出', '删除']], ['html', ['编辑']],
+  ] as const) {
+    await f.select(id)
+    for (const busy of [true, false]) {
+      await React.act(async () => f.useDesignCanvas.setState({ processing: { s: busy ? { [id]: true } : { image: true } } }))
+      const toolbar = f.container.querySelector('[role="toolbar"]')!
+      for (const label of labels) {
+        const button = [...toolbar.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === label || label === '版本 1' && item.textContent?.startsWith(label))
+        assert.ok(button, `${id}: ${label}`)
+        assert.equal(button.disabled, busy, `${id}: ${label} 只根据自身状态禁用`)
+      }
+    }
+  }
+})
+
+test('audio separation is isolated per video and one completion cannot unlock another job', async t => {
+  const f = await fixture(t)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(new Blob(['video']))
+  t.after(() => { globalThis.fetch = originalFetch })
+  await f.select('video-a'); await f.click('音频分离')
+  assert.ok(f.audioJobs.has('video-a'))
+  await f.select('video-b')
+  const button = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '音频分离')!
+  assert.equal(button.disabled, false, '另一个视频分离中不应禁用当前视频')
+  await f.click('音频分离')
+  assert.ok(f.audioJobs.has('video-b'))
+  await React.act(async () => f.audioJobs.get('video-a')!.reject(new Error('first failed')))
+  assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '分离中…')?.disabled, true)
+  await React.act(async () => {
+    f.audioJobs.get('video-b')!.resolve({ audioFile: new window.File(['RIFF'], 'b.wav', { type: 'audio/wav' }), videoFile: new window.File(['video'], 'b.mp4', { type: 'video/mp4' }), durationMs: 5000 })
+    await f.audioImported.promise
+  })
+  await f.select('video-b')
+  assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '音频分离')?.disabled, false)
+})
+
+test('local media task locks distinguish identical node IDs across sessions', async t => {
+  const f = await fixture(t)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(new Blob(['video']))
+  t.after(() => { globalThis.fetch = originalFetch })
+  await f.select('video-a'); await f.click('音频分离')
+  const first = f.audioJobs.get('video-a')!
+  await f.render('other'); await f.select('video-a')
+  assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '音频分离')?.disabled, false)
+  await f.click('音频分离')
+  const second = f.audioJobs.get('video-a')!
+  assert.notEqual(first, second)
+  await React.act(async () => first.reject(new Error('old session finished')))
+  assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '分离中…')?.disabled, true)
+  await React.act(async () => second.reject(new Error('current session finished')))
+  assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '音频分离')?.disabled, false)
+})
+
+test('GIF expansion is isolated per image and failure only releases that image', async t => {
+  const f = await fixture(t)
+  await f.select('gif-a'); await f.click('时间轴编辑')
+  assert.ok(f.gifJobs.has('gif-a'))
+  await f.select('gif-b'); await f.click('时间轴编辑')
+  assert.ok(f.gifJobs.has('gif-b'), '另一张 GIF 分帧中仍能处理当前 GIF')
+  await React.act(async () => f.gifJobs.get('gif-a')!.reject(new Error('first failed')))
+  assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '分帧中…')?.disabled, true)
+  await React.act(async () => f.gifJobs.get('gif-b')!.resolve({}))
+  await f.select('gif-b')
+  assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '时间轴编辑')?.disabled, false)
+})
+
+test('video frame capture is isolated and a finished task does not close another video dialog', async t => {
+  const f = await fixture(t)
+  await f.select('video-a'); await f.click('截帧'); await f.click('确认截帧')
+  await f.click('关闭截帧')
+  await f.select('video-b'); await f.click('截帧'); await f.click('确认截帧')
+  assert.equal(f.frameJobs.size, 2, '另一视频截帧中仍能截取当前视频')
+  await React.act(async () => f.frameJobs.get('.monkeyai/design/canvas/assets/videos/a.mp4')!.resolve('data:image/jpeg;base64,YQ=='))
+  assert.equal(f.container.querySelector('[data-frame-dialog]')?.getAttribute('data-frame-dialog'), 'video-b')
+  assert.equal(f.container.querySelector('[data-frame-dialog]')?.getAttribute('data-busy'), 'true')
+  await React.act(async () => f.frameJobs.get('.monkeyai/design/canvas/assets/videos/b.mp4')!.reject(new Error('second failed')))
+  assert.equal(f.container.querySelector('[data-frame-dialog]')?.getAttribute('data-busy'), 'false')
+})

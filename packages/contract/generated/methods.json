@@ -526,6 +526,29 @@
       }
     },
     {
+      "name": "_monkeyai/session/media-models/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "设置本会话选用的生图、生视频模型；给 null 清除该类型的选择，回到目录第一个",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "optional": true,
+            "nullable": true
+          },
+          "video": {
+            "type": "string",
+            "optional": true,
+            "nullable": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/session/thinking/set",
       "direction": "client→runtime",
       "kind": "request",
@@ -742,10 +765,14 @@
       "name": "_monkeyai/gateway/image-model",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "当前的图片模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程",
+      "summary": "指定或默认图片模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程",
       "params": {
         "fields": {
           "sessionId": {
+            "type": "string",
+            "optional": true
+          },
+          "modelId": {
             "type": "string",
             "optional": true
           }

@@ -7,7 +7,7 @@
 - `accounts.ts`：串行协调账号变更并通知 runtime；协议可用时由浏览器确认返回，缺失时登录后恢复窗口；仅显式登录请求安全存储恢复指引，公开品牌 IPC 无需凭据；数据位置迁移后据各账号数据密钥能否解开决定是否删旧数据。
 - `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
-- `browser-host.ts`：按窗口、账号与会话托管浏览器视图；校验标签标识，生成不重名的下载路径并通知宿主。
+- `browser-host.ts`：按窗口、账号与会话托管浏览器视图；校验标签标识，生成不重名的下载路径并通知宿主。挂在窗口上的视图一加载网页，就把窗口内部的键盘输入交给它（窗口本身不失焦，用户只看到输入框光标消失），所以只有用户看得见的页面才挂载，后台页面留在窗口外：未挂载的页面照常加载和读内容，不参与绘制与输入分配。
 - `browser/`：浏览器工具、MCP 与网页检索；Agent 无 visible 参数或面板可见性工具，旧调用直接拒绝。前后台只跟随客户端上报的用户状态，默认后台，用户收起后剩余查询继续后台执行，检索通知不改变面板开关。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
 - `chrome-login.ts`：Chrome 登录态只从最近使用的档案导入，失败不跨档案回退；档案摘要与导入来源一致，跳过无法保留分区键的 CHIPS Cookie，兼容旧版无分区列数据库；Windows 的 DPAPI 密钥由宿主注入解密函数，本模块不碰系统 API。
@@ -21,6 +21,7 @@
 - `dpapi.ts`：与随包 DPAPI 解密程序（monkeyai-dpapi，仅 Windows）的进程边界：密文经 stdin 交出、明文从 stdout 读回，不弹窗口，失败一律带 chrome_import_unavailable。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。
+- `files.ts`：可信主窗口经原生保存对话框保存导出二进制，主进程写入完成后才返回成功；取消不写入，不接收 renderer 指定路径，也不经 Chromium 下载队列。
 - `fonts.ts`：实现 fonts 的模块边界；入口 parseMacFonts、listSystemFonts。
 - `hotkeys.ts`：内嵌浏览器和 HTML 预览是独立的 WebContentsView，焦点在里面时主窗口的页面收不到任何键盘事件。
 - `html-preview-host.ts`：隔离 HTML 预览与离屏截图；按目标像素尺寸输出，不叠加屏幕倍率，capturePage 回退也归一化尺寸；完全不透明结果编码为高质量 JPEG，透明及半透明结果保留 PNG；使用共享预览错误码。

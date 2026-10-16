@@ -1,6 +1,15 @@
 import type { VideoColorGrading, VideoColorLut } from '@monkeyai/protocol'
 import { DEFAULT_COLOR_GRADING } from './color-grading'
 
+const EFFECT_UNIFORM_DEFAULTS = {
+  fxInvert: 0, fxMotionBlur: 0, fxRadialBlur: 0, fxChromatic: 0, fxShadow: 0,
+  fxBlurRadius: -1, fxSharpenRadius: -1, fxSharpenGain: 1, fxGrainSize: -1,
+  fxVignetteMidpoint: .18, fxVignetteFeather: .54, fxGlowRadius: -1, fxGlowGain: 1,
+  fxMotionAngle: 0, fxMotionDistance: -1, fxRadialCenterX: .5, fxRadialCenterY: .5,
+  fxChromaticAmount: -1, fxChromaticAngle: 0, fxShadowX: 0, fxShadowY: 0,
+  fxShadowBlur: 0, fxShadowOpacity: 1, fxShadowCustom: 0,
+}
+
 const VERTEX_SHADER = `#version 300 es
 in vec2 position;
 out vec2 uv;
@@ -16,10 +25,25 @@ uniform sampler3D lut;
 uniform bool useLut;
 uniform vec3 domainMin, domainMax;
 uniform float lutSize, time;
-uniform vec2 pixel;
+uniform vec2 pixel, sourcePixel;
+uniform bool preserveAlpha;
+${Object.keys(EFFECT_UNIFORM_DEFAULTS).map(key => `uniform float ${key};`).join('\n')}
 ${Object.keys(DEFAULT_COLOR_GRADING).map(key => `uniform float ${key === 'smooth' ? 'smoothing' : key};`).join('\n')}
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec3 sampleSource(vec2 p) { return texture(source, clamp(p, vec2(0.0), vec2(1.0))).rgb; }
+float sampleAlpha(vec2 p) {
+  if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) return 0.0;
+  return texture(source, p).a;
+}
+float effectRadius(float radius) { return radius * sourcePixel.x / pixel.x; }
+float shadowAlphaAt(vec2 p) {
+  vec2 d = sourcePixel * fxShadowBlur;
+  return sampleAlpha(p) * 0.25
+    + (sampleAlpha(p + vec2(d.x, 0.0)) + sampleAlpha(p - vec2(d.x, 0.0))
+    + sampleAlpha(p + vec2(0.0, d.y)) + sampleAlpha(p - vec2(0.0, d.y))) * 0.125
+    + (sampleAlpha(p + d) + sampleAlpha(p - d)
+    + sampleAlpha(p + vec2(d.x, -d.y)) + sampleAlpha(p + vec2(-d.x, d.y))) * 0.0625;
+}
 vec3 soften(float radius) {
   vec2 d = pixel * radius;
   return sampleSource(uv) * 0.25
@@ -30,11 +54,39 @@ vec3 soften(float radius) {
 }
 void main() {
   vec3 c = sampleSource(uv);
-  if (sharpen > 0.0) c += (c - soften(1.5)) * sharpen * 2.0;
+  if (sharpen > 0.0) c += (c - soften(fxSharpenRadius < 0.0 ? 1.5 : effectRadius(fxSharpenRadius))) * sharpen * fxSharpenGain * 2.0;
   if (clarity != 0.0) c += (c - soften(12.0)) * clarity;
   if (smoothing > 0.0) { vec3 s = soften(3.0); c = mix(c, s, smoothing * (1.0 - smoothstep(0.02, 0.2, length(c - s)))); }
-  if (blur > 0.0) c = mix(c, soften(1.0 + blur * 16.0), blur);
-  if (bloom > 0.0) { vec3 glow = soften(16.0); c += glow * smoothstep(0.5, 1.0, luma(glow)) * bloom * 0.65; }
+  if (blur > 0.0 && fxBlurRadius != 0.0) c = mix(c, soften(fxBlurRadius < 0.0 ? 1.0 + blur * 16.0 : effectRadius(fxBlurRadius)), blur);
+  if (bloom > 0.0) { vec3 glow = soften(fxGlowRadius < 0.0 ? 16.0 : effectRadius(fxGlowRadius)); c += glow * smoothstep(0.5, 1.0, luma(glow)) * bloom * fxGlowGain * 0.65; }
+  if (fxMotionBlur > 0.0 && fxMotionDistance != 0.0) {
+    vec2 direction = vec2(cos(fxMotionAngle), sin(fxMotionAngle));
+    vec2 distance = fxMotionDistance < 0.0 ? vec2(0.06) : sourcePixel * fxMotionDistance;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float offset = (float(i) / 7.0 - 0.5) * fxMotionBlur;
+      sum += sampleSource(uv + direction * distance * offset);
+    }
+    c = mix(c, sum / 8.0, clamp(fxMotionBlur, 0.0, 1.0));
+  }
+  if (fxRadialBlur > 0.0) {
+    // 由中心向外采样，形成缩放拖影。
+    vec2 center = vec2(fxRadialCenterX, fxRadialCenterY);
+    vec2 direction = uv - center;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float scale = 1.0 + (float(i) / 7.0) * fxRadialBlur * 0.08;
+      sum += sampleSource(center + direction * scale);
+    }
+    c = mix(c, sum / 8.0, clamp(fxRadialBlur, 0.0, 1.0));
+  }
+  if (fxChromatic > 0.0 && fxChromaticAmount != 0.0) {
+    // 红蓝通道反向偏移，做出镜头色散。
+    vec2 shift = fxChromaticAmount < 0.0 ? (uv - vec2(0.5)) * fxChromatic * 0.02
+      : vec2(cos(fxChromaticAngle), sin(fxChromaticAngle)) * sourcePixel * fxChromaticAmount * fxChromatic;
+    c = vec3(sampleSource(uv + shift).r, c.g, sampleSource(uv - shift).b);
+  }
+  // 先完成空间采样再统一调色，避免拖影/色差把已经调整的颜色覆盖回原图。
   if (useLut) {
     vec3 p = clamp((c - domainMin) / (domainMax - domainMin), 0.0, 1.0);
     p = (p * (lutSize - 1.0) + 0.5) / lutSize;
@@ -57,15 +109,36 @@ void main() {
   c = mix(vec3(y), c, max(0.0, 1.0 + saturation) * max(0.0, 1.0 + vibrance * (1.0 - clamp(chroma, 0.0, 1.0))));
   c = (c - dehaze * 0.12) / (1.0 - dehaze * 0.25);
   c = mix(c, c * vec3(1.04, 1.015, 0.96) + vec3(0.02, 0.01, 0.025), atmosphere * 0.6);
-  float edge = smoothstep(0.18, 0.72, length((uv - 0.5) * vec2(1.0, 0.85)));
+  float edge = smoothstep(fxVignetteMidpoint, fxVignetteMidpoint + max(0.0001, fxVignetteFeather), length((uv - 0.5) * vec2(1.0, 0.85)));
   c *= 1.0 - vignette * edge * 0.75;
-  float noise = fract(sin(dot(floor(uv / pixel) + floor(time * 24.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  vec2 grainPixel = fxGrainSize < 0.0 ? pixel : sourcePixel * fxGrainSize;
+  float noise = fract(sin(dot(floor(uv / grainPixel) + floor(time * 24.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   c += noise * grain * 0.16;
-  outputColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+  if (fxInvert > 0.0) c = mix(c, 1.0 - c, clamp(fxInvert, 0.0, 1.0));
+  float alpha = preserveAlpha ? sampleAlpha(uv) : 1.0;
+  float shadow = 0.0;
+  if (fxShadow > 0.0) {
+    vec2 offset = fxShadowCustom > 0.0 ? sourcePixel * vec2(fxShadowX, fxShadowY) : vec2(0.012, 0.014) * fxShadow;
+    shadow = shadowAlphaAt(uv - offset) * fxShadow * fxShadowOpacity * (1.0 - alpha);
+  }
+  float outputAlpha = alpha + shadow;
+  outputColor = vec4(clamp(c, 0.0, 1.0) * alpha / max(outputAlpha, 0.0001), outputAlpha);
 }
 `
 
+/** 媒体工程效果专属的着色器通道，与调色参数分开传，避免污染既有调色功能。 */
+export type MediaProjectEffectUniforms = Partial<typeof EFFECT_UNIFORM_DEFAULTS>
+
 /** 预览与导出共用同一着色器，避免只给 DOM 加滤镜而丢失下载效果。 */
+export interface ColorGradingOptions {
+  /** 导出要把画布像素交给编码器，必须保留绘制缓冲；直接显示在屏幕上的预览不需要，去掉可省掉每帧一次拷贝。 */
+  preserveDrawingBuffer?: boolean
+  /** 图片片段需要保留透明区域，投影才会叠加到下面的轨道而不是黑色底板。 */
+  preserveAlpha?: boolean
+  /** 每帧校验 GL 错误会让 CPU 等待 GPU；播放预览只在换帧尺寸时校验，导出与调色工具仍逐帧校验，失败依然明确抛出。 */
+  verify?: 'always' | 'on-change'
+}
+
 export class ColorGradingRenderer {
   private gl: WebGL2RenderingContext
   private program: WebGLProgram
@@ -75,10 +148,14 @@ export class ColorGradingRenderer {
   private currentLut?: VideoColorLut
   private maxWidth: number
   private maxHeight: number
+  private verify: ColorGradingOptions['verify']
   private sourceCanvas?: HTMLCanvasElement
+  private preserveAlpha: boolean
 
-  constructor(private canvas: HTMLCanvasElement | OffscreenCanvas) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true }) as WebGL2RenderingContext | null
+  constructor(private canvas: HTMLCanvasElement | OffscreenCanvas, options: ColorGradingOptions = {}) {
+    this.verify = options.verify ?? 'always'
+    this.preserveAlpha = options.preserveAlpha ?? false
+    const gl = canvas.getContext('webgl2', { alpha: this.preserveAlpha, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? true }) as WebGL2RenderingContext | null
     if (!gl) throw new Error('当前设备不支持 GPU 调色，请启用硬件加速')
     this.gl = gl
     const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
@@ -135,14 +212,16 @@ export class ColorGradingRenderer {
     return this.locations.get(name)!
   }
 
-  render(source: HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas, width: number, height: number, grading: VideoColorGrading, time = 0, maxSize = Infinity) {
+  render(source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | OffscreenCanvas, width: number, height: number, grading: VideoColorGrading, time = 0, maxSize = Infinity, extras?: MediaProjectEffectUniforms) {
     const gl = this.gl
     if (gl.isContextLost()) throw new Error('GPU 调色上下文已丢失，请重新打开调色工具')
     // 预览可以降采样；导出不能静默降分辨率或返回黑帧。
     if (!Number.isFinite(maxSize) && (width > this.maxWidth || height > this.maxHeight)) throw new Error('视频分辨率超过当前设备的 GPU 调色上限，请在支持该分辨率的设备上导出')
     const ratio = Math.min(1, maxSize / Math.max(width, height), this.maxWidth / width, this.maxHeight / height)
     const targetWidth = Math.max(1, Math.round(width * ratio)), targetHeight = Math.max(1, Math.round(height * ratio))
-    if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) { this.canvas.width = targetWidth; this.canvas.height = targetHeight }
+    const resized = this.canvas.width !== targetWidth || this.canvas.height !== targetHeight
+    if (resized) { this.canvas.width = targetWidth; this.canvas.height = targetHeight }
+    const strict = this.verify === 'always' || resized
     gl.viewport(0, 0, targetWidth, targetHeight)
     gl.useProgram(this.program)
     gl.activeTexture(gl.TEXTURE0)
@@ -154,11 +233,13 @@ export class ColorGradingRenderer {
       if (downsampled.width !== targetWidth || downsampled.height !== targetHeight) { downsampled.width = targetWidth; downsampled.height = targetHeight }
       const context = downsampled.getContext('2d')
       if (!context) throw new Error('无法初始化调色预览画布')
+      context.clearRect(0, 0, targetWidth, targetHeight)
       context.drawImage(source, 0, 0, targetWidth, targetHeight)
       textureSource = downsampled
     }
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, textureSource)
-    if (gl.getError() !== gl.NO_ERROR) throw new Error('视频帧上传失败，当前设备无法处理该分辨率')
+    // 带 Alpha 上传：投影效果需要读取源透明度，否则透明 SVG 无法产生投影。
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textureSource)
+    if (strict && gl.getError() !== gl.NO_ERROR) throw new Error('视频帧上传失败，当前设备无法处理该分辨率')
     if (grading.lut && this.currentLut !== grading.lut) {
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_3D, this.textures[1]!)
@@ -171,12 +252,15 @@ export class ColorGradingRenderer {
     gl.uniform3fv(this.location('domainMin'), grading.lut?.domainMin ?? [0, 0, 0])
     gl.uniform3fv(this.location('domainMax'), grading.lut?.domainMax ?? [1, 1, 1])
     gl.uniform2f(this.location('pixel'), 1 / targetWidth, 1 / targetHeight)
+    gl.uniform2f(this.location('sourcePixel'), 1 / width, 1 / height)
+    gl.uniform1i(this.location('preserveAlpha'), this.preserveAlpha ? 1 : 0)
     gl.uniform1f(this.location('time'), time)
     for (const key of Object.keys(DEFAULT_COLOR_GRADING) as Array<keyof typeof DEFAULT_COLOR_GRADING>) {
       if (key !== 'lut') gl.uniform1f(this.location(key === 'smooth' ? 'smoothing' : key), grading[key] / 100)
     }
+    for (const key of Object.keys(EFFECT_UNIFORM_DEFAULTS) as Array<keyof MediaProjectEffectUniforms>) gl.uniform1f(this.location(key), extras?.[key] ?? EFFECT_UNIFORM_DEFAULTS[key])
     gl.drawArrays(gl.TRIANGLES, 0, 6)
-    if (gl.getError() !== gl.NO_ERROR) throw new Error('GPU 调色渲染失败，未生成不完整画面')
+    if (strict && gl.getError() !== gl.NO_ERROR) throw new Error('GPU 调色渲染失败，未生成不完整画面')
     return this.canvas
   }
 

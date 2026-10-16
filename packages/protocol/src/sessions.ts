@@ -11,6 +11,8 @@ export interface NewSessionOptions {
   resourceChanges?: ResourcePreferenceChange[]
   /** 点名装进这个会话的能力及各自的负载（例如设计能力：{ design: { designType, templateRef, … } }）；普通对话省略 */
   capabilities?: Record<string, Record<string, unknown>>
+  /** 建会话时就点名媒体模型；省略则该会话按目录第一个回落，之后可在输入框里改 */
+  mediaModels?: { image?: string; video?: string }
 }
 
 export type SessionPermissionMode = 'auto' | 'default' | 'plan' | 'bypassPermissions'

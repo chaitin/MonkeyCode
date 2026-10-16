@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { backendEditParameters, backendUpscaleParameters, generateBackendImage } from './backend.ts'
 import { chromaKeyHex, rankChromaKeys, type ChromaKey } from './chroma-key.ts'
-import { chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha, tryLocalBackgroundRemoval, validateTransparentCutout } from './cutout.ts'
+import { assessTransparentCutout, chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha, tryLocalBackgroundRemoval } from './cutout.ts'
+import { refineRemovedBackground } from './cutout-refinement.ts'
 import { compositeEraseResult, prepareEraseEdit } from './erase.ts'
 import { MediaProviderError } from './errors.ts'
 import { parseLayers, type LayerSpec } from './layer-plan.ts'
@@ -29,7 +30,7 @@ export class MediaService {
     const prompt = requiredString(args.prompt, 2_000, 'invalid_media_generate_video')
     const mode = videoMode(args.mode)
     const model = optionalString(args.model, 200, 'invalid_media_video_model')
-    const references = taskOptions.resume ? [] : await videoReferences(args.references, sourcePath => this.deps.readSource(sessionId, sourcePath))
+    const references = taskOptions.resume ? [] : await videoReferences(args.references, sourcePath => this.deps.readSource(sessionId, sourcePath, { allowCanvasSvg: true }))
     if (!taskOptions.resume) validateVideoReferences(mode, references)
     const config = resumeModel(await this.videoModel(sessionId, taskOptions.resume?.modelId ?? model), taskOptions)
     const input: GenerateVideoInput = { model, prompt, mode, parameters: mediaParameters(args), references }
@@ -72,11 +73,12 @@ export class MediaService {
     const subject = optionalString(args.prompt, 2_000, 'invalid_media_remove_background')
     const source = await normalizeImage(await this.deps.readSource(sessionId, sourcePath))
     // A semantic request may still use the local path when the flat background contains exactly one substantial foreground component.
-    const local = await tryLocalBackgroundRemoval(source, { requireSingleForeground: Boolean(subject) })
+    const local = await tryLocalBackgroundRemoval(source, { requireSingleForeground: Boolean(subject), refineEdges: true })
     if (local) {
       onProgress?.({ stage: 'compositing' })
       const prompt = 'Local deterministic removal of an existing alpha or uniform edge-connected background.'
-      const artifact = await this.deps.saveArtifact(sessionId, { data: local.data, mimeType: local.mimeType, model: 'local-uniform-cutout', prompt })
+      const finished = await refineRemovedBackground(local)
+      const artifact = await this.deps.saveArtifact(sessionId, { data: finished.data, mimeType: finished.mimeType, model: 'local-uniform-cutout', prompt })
       return { source_path: artifact.sourcePath, mime_type: artifact.mimeType, bytes: artifact.size, model: 'local-uniform-cutout', provider_model: 'local-uniform-cutout' }
     }
     const config = await this.model(sessionId, args)
@@ -86,23 +88,52 @@ export class MediaService {
     const chromaPrompt = chromaBackgroundPrompt(subject, key, false)
     const generated = await this.run(config, { prompt: chromaPrompt, parameters, images: [source] })
     onProgress?.({ stage: 'compositing' })
-    try {
-      // Use the isolated model result itself so a small generative shift cannot misalign a mask against the source.
-      const image = await chromaKeyToAlpha(generated, undefined, key, { trustNativeAlpha: false })
-      await validateTransparentCutout(image)
-      return await this.save(sessionId, config, chromaPrompt, image)
-    } catch (error) {
-      if (!(error instanceof MediaProviderError) || !['media_cutout_chroma_missing', 'media_cutout_background_insufficient', 'media_cutout_quality_failed'].includes(error.message)) throw error
+    let fallback: { image: GeneratedImage; prompt: string } | undefined
+    const tryIsolated = async (input: GeneratedImage, prompt: string): Promise<GeneratedImage | undefined> => {
+      // Keep model pixels rather than applying a potentially shifted generated mask to the original.
+      const conversions = [
+        () => chromaKeyToAlpha(input, undefined, key, { trustNativeAlpha: 'validated', refineEdges: true }),
+        () => whiteBackgroundToAlpha(input),
+      ]
+      for (const convert of conversions) {
+        let image: GeneratedImage
+        try { image = await convert() } catch (error) {
+          if (!isCutoutQualityError(error)) throw error
+          continue
+        }
+        const quality = await assessTransparentCutout(image)
+        if (quality.valid) return image
+        if (quality.hasVisiblePixels && !fallback) fallback = { image, prompt }
+      }
+      return undefined
     }
+    const isolated = await tryIsolated(generated, chromaPrompt)
+    if (isolated) return await this.save(sessionId, config, chromaPrompt, await refineRemovedBackground(isolated))
 
-    // Grok follows white-background isolation more reliably than arbitrary RGB keys. Only accept a truly white border.
+    // Quality remains a reason to improve the result, not a reason to fail the operation.
     onProgress?.({ stage: 'generating' })
     const whitePrompt = whiteBackgroundPrompt(subject)
     const whiteGenerated = await this.run(config, { prompt: whitePrompt, parameters, images: [source] })
     onProgress?.({ stage: 'compositing' })
-    const image = await whiteBackgroundToAlpha(whiteGenerated)
-    await validateTransparentCutout(image)
-    return await this.save(sessionId, config, whitePrompt, image)
+    const whiteIsolated = await tryIsolated(whiteGenerated, whitePrompt)
+    if (whiteIsolated) return await this.save(sessionId, config, whitePrompt, await refineRemovedBackground(whiteIsolated))
+
+    if (!fallback) {
+      const attempts = [
+        { image: whiteGenerated, prompt: whitePrompt, background: [255, 255, 255] as ChromaKey },
+        { image: generated, prompt: chromaPrompt, background: key },
+        { image: source, prompt: chromaPrompt, background: undefined },
+      ]
+      for (const attempt of attempts) {
+        const image = await tryLocalBackgroundRemoval(attempt.image, { bestEffort: true, background: attempt.background, refineEdges: true })
+        if (image) { fallback = { image: { ...attempt.image, ...image }, prompt: attempt.prompt }; break }
+      }
+    }
+    const warning = fallback ? '已返回尽力抠图结果，背景可能残留，请检查效果。' : '未能可靠分离背景，已保留原图。'
+    fallback ??= { image: source, prompt: chromaPrompt }
+    this.deps.log?.(`media remove_background best_effort source_retained=${fallback.image === source}`)
+    const artifact = await this.save(sessionId, config, fallback.prompt, await refineRemovedBackground(fallback.image))
+    return { ...artifact, cutout_quality: 'best_effort' as const, warning }
   }
 
   async extractLayers(sessionId: string, args: Record<string, unknown>, onProgress?: (progress: LayerProgress) => void) {
@@ -196,7 +227,9 @@ export class MediaService {
     const generated = await this.run(config, { prompt, parameters, images: [prepared.source] })
     const resizedData = await sharp(generated.data).rotate().resize(dimensions.width, dimensions.height, { fit: 'fill' }).png().toBuffer()
     const resized = { ...generated, data: resizedData, mimeType: 'image/png' }
-    const image = prepared.isCutout ? await chromaKeyToAlpha(resized, undefined, key) : resized
+    const image = prepared.isCutout
+      ? await refineRemovedBackground(await chromaKeyToAlpha(resized, undefined, key, { trustNativeAlpha: 'validated', refineEdges: true }))
+      : resized
     const artifact = await this.save(sessionId, config, prompt, image)
     return { ...artifact, ...dimensions }
   }
@@ -210,8 +243,8 @@ export class MediaService {
     return { ...artifact, ...dimensions }
   }
 
-  private async model(sessionId: string, _args: Record<string, unknown>): Promise<ResolvedMediaModel> {
-    const config = await this.deps.resolveModel(sessionId)
+  private async model(sessionId: string, args: Record<string, unknown>): Promise<ResolvedMediaModel> {
+    const config = await this.deps.resolveModel(sessionId, optionalString(args.model, 200, 'invalid_media_model'))
     if (!config) throw new Error('media_model_not_configured')
     validateConfig(config)
     return config
@@ -260,8 +293,12 @@ async function videoReferences(value: unknown, read: (sourcePath: string) => Pro
     const role = item.role
     if (role !== 'first_frame' && role !== 'last_frame' && role !== 'reference_image') throw new Error('invalid_media_video_references')
     const sourcePath = requiredString(item.source_path, 2_000, 'invalid_media_video_references')
-    return { role, source: await read(sourcePath) }
+    return { role, source: await videoReferenceSource(await read(sourcePath)) }
   }))
+}
+/** 视频后端只收 PNG/JPEG：画布上的 webp/gif/svg 参考图在这里统一转成 PNG，不让素材格式决定能不能生成。 */
+async function videoReferenceSource(source: MediaSource): Promise<MediaSource> {
+  return ['image/png', 'image/jpeg'].includes(source.mimeType) ? source : normalizeImage(source)
 }
 function validateVideoReferences(mode: GenerateVideoInput['mode'], references: VideoReferenceInput[]): void {
   const roles = references.map(reference => reference.role)
@@ -274,6 +311,10 @@ function validateVideoReferences(mode: GenerateVideoInput['mode'], references: V
   if (!valid) throw new Error('invalid_media_video_references')
 }
 function processedParameters(args: Record<string, unknown>): Record<string, unknown> { const parameters = mediaParameters(args); if (parameters.quality === '4K') throw new Error('media_processed_image_size_too_large'); return { ...parameters, quality: parameters.quality ?? '1K' } }
+function isCutoutQualityError(error: unknown): boolean {
+  return error instanceof MediaProviderError && ['media_cutout_chroma_missing', 'media_cutout_background_insufficient', 'media_cutout_quality_failed', 'media_remove_background_not_isolated'].includes(error.message)
+}
+
 async function whiteBackgroundToAlpha(image: GeneratedImage): Promise<GeneratedImage> {
   const { data, info } = await sharp(image.data, { limitInputPixels: 20_000_000 }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })
   let border = 0, whiteBorder = 0
@@ -283,8 +324,9 @@ async function whiteBackgroundToAlpha(image: GeneratedImage): Promise<GeneratedI
     const offset = (y * info.width + x) * info.channels
     if (Math.min(data[offset]!, data[offset + 1]!, data[offset + 2]!) >= 238) whiteBorder++
   }
-  if (!border || whiteBorder / border < 0.8) throw new MediaProviderError('media_remove_background_not_isolated')
-  const cutout = await tryLocalBackgroundRemoval({ data: image.data, mimeType: image.mimeType })
+  if (!border || whiteBorder / border < 0.15) throw new MediaProviderError('media_remove_background_not_isolated')
+  // The model was asked for white: do not infer its color from corners occupied by a tightly framed subject.
+  const cutout = await tryLocalBackgroundRemoval({ data: image.data, mimeType: image.mimeType }, { background: [255, 255, 255], refineEdges: true })
   if (!cutout) throw new MediaProviderError('media_remove_background_not_isolated')
   return { ...cutout, ...(image.revisedPrompt ? { revisedPrompt: image.revisedPrompt } : {}) }
 }

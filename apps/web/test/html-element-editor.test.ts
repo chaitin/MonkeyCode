@@ -10,7 +10,8 @@ const { createRoot } = require('react-dom/client')
 
 test('HTML element editor follows the iframe click in the top layer and exposes layout properties', async () => {
   const dom = new JSDOM('<div id="shell"><div id="root"></div></div>', { pretendToBeVisual: true })
-  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, DOMParser: globalThis.DOMParser, OffscreenCanvas: globalThis.OffscreenCanvas, IS_REACT_ACT_ENVIRONMENT: (globalThis as any).IS_REACT_ACT_ENVIRONMENT }
+  // Element/Node 是公共 Select 的浮层定位（floating-ui）在布局阶段直接用到的全局构造器
+  const previous = { window: globalThis.window, document: globalThis.document, Element: globalThis.Element, Node: globalThis.Node, HTMLElement: globalThis.HTMLElement, DOMParser: globalThis.DOMParser, OffscreenCanvas: globalThis.OffscreenCanvas, IS_REACT_ACT_ENVIRONMENT: (globalThis as any).IS_REACT_ACT_ENVIRONMENT }
   class TestOffscreenCanvas {
     width: number
     height: number
@@ -27,9 +28,11 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     constructor(width: number, height: number) { this.width = width; this.height = height }
     getContext() { return this.context }
   }
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, DOMParser: dom.window.DOMParser, OffscreenCanvas: TestOffscreenCanvas, IS_REACT_ACT_ENVIRONMENT: true })
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, Element: dom.window.Element, Node: dom.window.Node, HTMLElement: dom.window.HTMLElement, DOMParser: dom.window.DOMParser, OffscreenCanvas: TestOffscreenCanvas, IS_REACT_ACT_ENVIRONMENT: true })
   const requests: any[] = []
   const loader = createSourceLoader({
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
     '@/services/design': { designCall: async (name: string, params: unknown) => { requests.push({ name, params }); return {} }, DESIGN_MEDIA_TIMEOUT_MS: 600_000 },
     '@/services/host': { host: { kind: 'electron', listFonts: async () => ['PingFang SC', '.Hidden UI Font', 'Bradley Hand', 'Songti SC'] } },
     '@/shared/notify-error': { notifyError: () => {} },

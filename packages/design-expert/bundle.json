@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "expert",
   "id": "monkeyai-design",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "entry": "expert.json",
   "requires": {
     "host_tools": [

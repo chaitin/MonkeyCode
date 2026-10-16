@@ -29,12 +29,28 @@ test('local project imports validate media bytes and prepare assets without edit
     assert.ok(result.source.startsWith(`assets/${folder}/`))
     assert.deepEqual(readFileSync(join(workspace, '.monkeyai/design/canvas', result.source)), bytes)
   }
+  const vector = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="14" fill="#123456"/></svg>')
+  const svgImport = await canvas.importProjectSource('s', { nodeId: project.id, kind: 'image', name: '矢量图形', dataUrl: `data:image/svg+xml;base64,${vector.toString('base64')}` })
+  assert.ok(svgImport.source.startsWith('assets/images/'))
+  assert.deepEqual(readFileSync(join(workspace, '.monkeyai/design/canvas', svgImport.source)), vector)
   for (const [kind, dataUrl] of [
-    ['image', 'data:image/svg+xml;base64,PHN2Zy8+'],
     ['image', 'data:image/png;base64,AQID'],
     ['video', 'data:video/mp4;base64,AQID'],
     ['audio', `data:image/png;base64,${image.toString('base64')}`],
   ] as const) await assert.rejects(canvas.importProjectSource('s', { nodeId: project.id, kind, name: 'invalid', dataUrl }), reason('invalid_canvas_media_clip'))
+  // 图形素材会以 image/svg+xml 下发，脚本、事件属性和外部引用都要挡在门外。
+  for (const svg of [
+    '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="4" height="4"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.example/a.png"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><use href="#x"/></svg>',
+    '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg"><text>&x;</text></svg>',
+    '<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg"/>',
+    '<div><svg xmlns="http://www.w3.org/2000/svg"/></div>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><body xmlns="http://www.w3.org/1999/xhtml"><script>alert(1)</script></body></foreignObject></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><a xlink:href="javascript:alert(1)"><rect width="4" height="4"/></a></svg>',
+    'not svg at all',
+  ]) await assert.rejects(canvas.importProjectSource('s', { nodeId: project.id, kind: 'image', name: 'unsafe', dataUrl: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` }), reason('invalid_canvas_media_clip'))
   await assert.rejects(canvas.importProjectSource('s', { nodeId: project.id, kind: 'image', name: 'large', dataUrl: 'x'.repeat(14 * 1024 * 1024 + 1) }), reason('invalid_canvas_media_clip'))
   assert.deepEqual((await canvas.get('s')).document, before)
 })
@@ -82,4 +98,40 @@ test('workspace project source imports reject traversal, symlink escapes, wrong 
   await canvas.activity.run('s', [project.id], 'generating', async () => {
     await assert.rejects(canvas.importProjectSource('s', { nodeId: project.id, kind: 'video', sourcePath: 'clip.mp4' }), /canvas_node_busy/)
   })
+})
+
+test('project clips persist effects and transitions while rejecting malformed ones', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'project-effects-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: 'canvas', designType: 'video' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'canvas', title: 'Effects' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const project = (await canvas.createMediaProject('s', { projectKind: 'video', x: 0, y: 0 })).node
+  const clip = { id: 'clip-1', kind: 'image' as const, source: 'assets/images/a.png', title: '画面', startMs: 0, durationMs: 3_000 }
+  const tracks = [{ id: 'video-1', kind: 'video' as const, name: '视频轨道', clips: [clip] }]
+  const effects = [{ kind: 'brightness' as const, intensity: 0, enabled: false, params: { value: -25 } }, { kind: 'motion-blur' as const, intensity: 1, params: { angle: 45, distance: 30 } }, { kind: 'shadow' as const, intensity: 0.25 }]
+  const transition = { kind: 'cross-dissolve' as const, durationMs: 600 }
+  await canvas.apply('s', { type: 'node.update', nodeId: project.id, patch: { type: 'media-project', durationMs: 3_000, tracks: [{ ...tracks[0]!, clips: [{ ...clip, effects, transition }] }] } })
+  const reopened = new DesignCanvasService(sessions, new CanvasStore())
+  const node = (await reopened.get('s')).document.nodes.find(candidate => candidate.id === project.id)
+  assert.equal(node?.type, 'media-project')
+  const saved = node as unknown as { tracks: Array<{ clips: Array<Record<string, unknown>> }> }
+  assert.deepEqual(saved.tracks[0]!.clips[0]!.effects, effects, '重开后保留效果参数、禁用状态及零强度')
+  assert.deepEqual(saved.tracks[0]!.clips[0]!.transition, transition, '转场原样保存')
+  const invalid: Array<[string, unknown]> = [
+    ['未知效果', [{ kind: 'sparkle', intensity: 0.5 }]],
+    ['重复效果', [{ kind: 'warm', intensity: 0.5 }, { kind: 'warm', intensity: 0.2 }]],
+    ['强度越界', [{ kind: 'warm', intensity: 1.5 }]],
+    ['强度为负', [{ kind: 'warm', intensity: -0.1 }]],
+    ['效果缺字段', [{ kind: 'warm' }]],
+    ['多余字段', [{ kind: 'warm', intensity: 0.5, extra: 1 }]],
+    ['效果不是数组', { kind: 'warm' }],
+  ]
+  for (const [label, value] of invalid) {
+    await assert.rejects(canvas.apply('s', { type: 'node.update', nodeId: project.id, patch: { type: 'media-project', durationMs: 3_000, tracks: [{ ...tracks[0]!, clips: [{ ...clip, effects: value }] }] } }), reason('invalid_canvas_media_clips'), label)
+  }
+  for (const [label, value] of [['未知转场', { kind: 'spin', durationMs: 600 }], ['转场过长', { kind: 'wipe', durationMs: 20_000 }], ['转场时长为零', { kind: 'wipe', durationMs: 0 }], ['转场不是对象', 'wipe']] as Array<[string, unknown]>) {
+    await assert.rejects(canvas.apply('s', { type: 'node.update', nodeId: project.id, patch: { type: 'media-project', durationMs: 3_000, tracks: [{ ...tracks[0]!, clips: [{ ...clip, transition: value }] }] } }), reason('invalid_canvas_media_clips'), label)
+  }
 })

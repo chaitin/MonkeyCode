@@ -19,10 +19,11 @@
 - `ConversationOutline.tsx`：测量消息位置并展示对话导航轨，跨历史区间的定位交给消息流。
 - `DesignNextStep.tsx`：展示设计后续动作，将选择交回页面。
 - `DesignResourcePicker.tsx`：检索设计资源并展示风格建议；窄栏使用带完整提示的图标入口，选择结果交回调用方。
-- `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例；视频任务入口可选，切换到视频分类并遵循整体禁用状态。
+- `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例；视频任务入口保留展示但置灰禁用，提示暂不可用。
 - `DisconnectedBanner.tsx`：展示断线原因、重连倒计时与手动重试入口。
 - `ErrorNotice.tsx`：展示转录中的错误记录。
 - `FileMentionMenu.tsx`：展示工作区文件候选、加载状态与重试入口。
+- `MediaModelPicker.tsx`：入口固定写「媒体模型」，悬浮提示当前生效的生图与生视频模型；面板按生图、生视频分组一行一个模型，选中即收起，会话内写本会话、新建任务交给父组件。
 - `MessageMetadata.tsx`：展示消息日期、时间及复制和复用操作。
 - `PendingMessages.tsx`：展示待发送队列，提供编辑、删除、排序与立即发送动作。
 - `ReplyFiles.tsx`：展示本轮成功改动的文件摘要，文件打开动作交给页面。

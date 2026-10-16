@@ -159,10 +159,14 @@ test('web prototype and PPTX tasks are selectable while video tasks are disabled
   await React.act(async () => pptx.click())
   assert.equal(choices.some(choice => choice.primary === 'pptx'), true)
   const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
-  assert.equal(video.disabled, true, '视频任务入口应置灰')
+  assert.equal(video.disabled, true, '视频任务入口应置灰不可用')
+  assert.equal(video.title, 'design.unavailable')
   const choicesBeforeVideoClick = [...choices]
   await React.act(async () => video.click())
-  assert.deepEqual(choices, choicesBeforeVideoClick, '置灰的视频任务不应切换分类')
+  assert.deepEqual(choices, choicesBeforeVideoClick, '禁用的视频任务不应切换分类')
+  const audioDesign = buttons.find(item => item.textContent === 'design.audioDesign')!
+  assert.equal(audioDesign.disabled, true, '音频设计入口应置灰')
+  assert.equal(buttons.indexOf(audioDesign), buttons.indexOf(buttons.find(item => item.textContent === 'design.gameDesign')!) + 1, '音频设计排在游戏设计之后')
   await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { disabled: true, onPrimaryChange: (primary: string, category?: string) => choices.push({ primary, category }) })))
   const disabledVideo = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.videoGeneration')!
   assert.equal(disabledVideo.disabled, true, '视频任务应遵循整体禁用状态')
@@ -568,6 +572,8 @@ test('HTML slide preview identifies editable PPTX source and loads bounded artif
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const requested: string[] = []
   const loader = createSourceLoader({
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
     '@/services/acp': { connect: async () => ({ request: async (_method: string, { path }: { path: string }) => {
       requested.push(path)
       if (path.endsWith('index.html')) return { kind: 'html', content: '<img src="assets/photo.png"><button>Next</button>' }

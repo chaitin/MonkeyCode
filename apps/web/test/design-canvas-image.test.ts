@@ -62,7 +62,7 @@ test('image prompt composer opens generation settings and submits selected optio
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(textarea, '给花朵添加手绘花边'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
-  assert.deepEqual(submissions, [{ prompt: '给花朵添加手绘花边', parameters: { aspectRatio: '16:9', quality: '2K' } }])
+  assert.deepEqual(submissions, [{ prompt: '给花朵添加手绘花边', parameters: { aspectRatio: '16:9', quality: '2K', model: 'image-model' } }])
 })
 
 test('image prompt composer follows container dimensions instead of the model default', async (t) => {
@@ -93,6 +93,9 @@ test('image prompt composer follows container dimensions instead of the model de
   const chooseRatio = async (value: string) => React.act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.design-image-ratio-grid button')].find(button => button.textContent === value)!).click())
 
   await render([])
+  assert.equal(container.querySelector('.design-image-model'), null, '目录里没有图片模型时不摆模型入口，也不写「默认图片模型」')
+  assert.equal(container.querySelector('.design-image-divider'), null, '模型入口不显示时分隔线一并收起')
+  assert.ok(container.querySelector('.design-image-settings-trigger'), '比例与清晰度入口照常显示')
   await render()
   assert.match(summary(), /3:4/)
   assert.doesNotMatch(summary(), /≈/)
@@ -103,7 +106,7 @@ test('image prompt composer follows container dimensions instead of the model de
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(textarea, '保持竖版构图'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
-  assert.deepEqual(submissions, [{ prompt: '保持竖版构图', parameters: { aspectRatio: '3:4', quality: '1K' } }])
+  assert.deepEqual(submissions, [{ prompt: '保持竖版构图', parameters: { aspectRatio: '3:4', quality: '1K', model: 'image-model' } }])
 
   await chooseRatio('1:1')
   assert.deepEqual(changes, ['1:1'])
@@ -127,4 +130,46 @@ test('image prompt composer follows container dimensions instead of the model de
   node = { ...node, id: 'landscape', width: 1600, height: 900 }
   await render()
   assert.match(summary(), /16:9/, 'switching nodes must not reuse another container’s ratio')
+})
+
+test('image prompt composer switches image model and resubmits with it', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
+    '@hugeicons/core-free-icons': { Maximize01Icon: {}, Minimize01Icon: {} },
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: any) => React.createElement('button', props, children) },
+  })
+  const { ImagePromptComposer } = loader.load(loader.source('features/design-canvas/ImageTools.tsx'))
+  const models = [
+    { id: 'model-a', display_name: 'Model A', kind: 'image', ready: true, image_config: { qualities: ['1K'], aspect_ratios: ['1:1'], default_quality: '1K', default_aspect_ratio: '1:1' } },
+    { id: 'model-b', display_name: 'Model B', kind: 'image', ready: true, image_config: { qualities: ['2K'], aspect_ratios: ['16:9'], default_quality: '2K', default_aspect_ratio: '16:9' } },
+  ]
+  const node = { id: 'image-1', type: 'image', source: 'a.png', x: 0, y: 0, width: 1024, height: 1024, zIndex: 0 }
+  const submissions: any[] = []
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  await React.act(async () => root.render(React.createElement(ImagePromptComposer, { node, models, onSubmit: (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }) })))
+
+  // 目录里不止一个生图模型时才能切换；只有一个时保持原来的静态文案
+  const trigger = container.querySelector('.design-image-model') as HTMLButtonElement
+  assert.equal(trigger.tagName, 'BUTTON')
+  assert.equal(trigger.textContent, 'Model A')
+  await React.act(async () => trigger.click())
+  const options = [...container.querySelectorAll<HTMLButtonElement>('.design-image-model-options button')]
+  assert.deepEqual(options.map(option => option.textContent), ['Model A', 'Model B'])
+  assert.equal(options[0].querySelector('svg') !== null, true, '当前模型这一行带对勾')
+  assert.equal(options[1].querySelector('svg'), null)
+  assert.match(trigger.title, /图片模型：Model A/, '入口悬浮提示说明这是图片模型入口和当前值')
+  await React.act(async () => options[1].click())
+  assert.equal(container.querySelector('.design-image-model')?.textContent, 'Model B')
+  // 换模型后比例与清晰度都按新模型的可选项重算，提交时带上新模型
+  assert.match(container.querySelector('.design-image-settings-trigger')?.textContent ?? '', /16:9.*2k/)
+  const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+  await React.act(async () => { setter?.call(textarea, '换成横版'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
+  assert.deepEqual(submissions, [{ prompt: '换成横版', parameters: { aspectRatio: '16:9', quality: '2K', model: 'model-b' } }])
 })

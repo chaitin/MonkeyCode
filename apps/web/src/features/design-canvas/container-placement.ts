@@ -74,6 +74,7 @@ export function blankContainerPlacement(input: {
   viewport: ViewportSize
   offset: Point
   scale: number
+  longEdge?: number
 }): Point & ViewportSize {
   const scale = Math.max(input.scale, 0.01)
   // 新建白板与图片共用屏幕尺寸和边界规则，不随低缩放变成小卡片。
@@ -92,8 +93,10 @@ export function blankContainerPlacement(input: {
     : 0
   const shrink = Math.min(1, Math.min(targetWidth, availableWidth) / (base.width * scale), Math.min(targetHeight, availableHeight) / (base.height * scale))
   // 按屏幕尺寸创建，但图片和视频的实际边长都限制在 4096px，避免低缩放产生超大容器。
-  const width = hasComposer ? Math.max(1, Math.floor(Math.min(mediaScreen / scale, 4096))) : Math.max(1, Math.floor(base.width * shrink))
-  const height = hasComposer ? width : Math.max(1, Math.floor(base.height * shrink))
+  const preferredScale = input.longEdge === undefined ? undefined : input.longEdge / Math.max(base.width, base.height)
+  // 已有手动尺寸偏好时按世界坐标继承，不再随视口或缩放缩小。
+  const width = preferredScale !== undefined ? base.width * preferredScale : hasComposer ? Math.max(1, Math.floor(Math.min(mediaScreen / scale, 4096))) : Math.max(1, Math.floor(base.width * shrink))
+  const height = preferredScale !== undefined ? base.height * preferredScale : hasComposer ? width : Math.max(1, Math.floor(base.height * shrink))
   // 输入框比容器宽时，约束整个组合的中心，而不只是容器的左右边缘。
   const groupWidth = hasComposer ? Math.max(width * scale, Math.min(620, Math.max(520, width * scale), availableWidth)) : width * scale
   const horizontalSpace = insets.left! + (groupWidth - width * scale) / 2

@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖 MediaService、视频网关 fetch 替身与本地产物替身。
- * [OUTPUT]: 验证参考图上传、异步轮询、有限重试、失败原因、视频下载和输入边界。
+ * [INPUT]: 依赖 MediaService、sharp、视频网关 fetch 替身与本地产物替身。
+ * [OUTPUT]: 验证参考图上传（含把 webp/gif/svg 参考图转成 PNG）、异步轮询、有限重试、失败原因、视频下载和输入边界。
  * [POS]: Media MCP 视频生成端到端单元测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import sharp from 'sharp'
 import { MediaService } from './media-service.ts'
 import { generateBackendVideo } from './video-backend.ts'
 import type { SaveMediaArtifactInput } from './types.ts'
@@ -78,6 +79,43 @@ test('video generation uploads references, polls the task, downloads and saves t
   assert.deepEqual(result.generation_parameters, { model: 'video-1', resolution: '720p', aspect_ratio: 'adaptive', duration_seconds: 6 })
   assert.equal(saved?.mimeType, 'video/mp4')
   assert.deepEqual(saved?.metadata, { width: 1280, height: 720, durationMs: 6000, taskId: 'task-1', mode: 'image_to_video' })
+})
+
+test('video generation converts canvas webp/gif/svg references to PNG before upload', async () => {
+  const source = async () => {
+    const png = await sharp({ create: { width: 4, height: 4, channels: 4, background: { r: 10, g: 20, b: 30, alpha: 0.5 } } }).png().toBuffer()
+    return { webp: await sharp(png).webp().toBuffer(), gif: await sharp(png).gif().toBuffer(), svg: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#abcdef"/></svg>') }
+  }
+  const { webp, gif, svg } = await source()
+  const uploads: Array<{ name: string; type: string }> = []
+  const readOptions: unknown[] = []
+  const service = new MediaService({
+    resolveModel: () => null,
+    resolveVideoModel: () => ({ id: 'video-1', protocol: 'monkeyai_video', baseUrl: 'https://gateway.test/v1', apiKey: 'key', model: 'MiniMax-H3@video-1' }),
+    readSource: (_sessionId, sourcePath, options) => {
+      readOptions.push(options)
+      return sourcePath.endsWith('.svg') ? { data: svg, mimeType: 'image/svg+xml', sourcePath } : { data: sourcePath.endsWith('.gif') ? gif : webp, mimeType: sourcePath.endsWith('.gif') ? 'image/gif' : 'image/webp', sourcePath }
+    },
+    saveArtifact: () => ({ sourcePath: 'unused.mp4', mimeType: 'video/mp4', size: 1 }),
+    fetch: async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/videos/inputs')) {
+        const file = (init?.body as FormData).get('file') as Blob
+        uploads.push({ name: (file as File).name, type: file.type })
+        return Response.json({ file_id: `input-${uploads.length}` }, { status: 201 })
+      }
+      if (url.endsWith('/videos/generations')) return Response.json(successfulTask, { status: 202 })
+      return new Response(video, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(video.length) } })
+    },
+  })
+
+  await service.generateVideo(sessionId, {
+    prompt: '按参考图生成视频', mode: 'reference_image_to_video',
+    references: [{ role: 'reference_image', source_path: '.monkeyai/design/canvas/assets/images/frame.webp' }, { role: 'reference_image', source_path: '.monkeyai/design/canvas/assets/images/mark.gif' }, { role: 'reference_image', source_path: '.monkeyai/design/canvas/assets/images/logo.svg' }],
+  })
+
+  assert.deepEqual(uploads, [{ name: 'reference.png', type: 'image/png' }, { name: 'reference.png', type: 'image/png' }, { name: 'reference.png', type: 'image/png' }], '非 PNG/JPEG 的画布参考图先转成 PNG 再上传')
+  assert.deepEqual(readOptions, [{ allowCanvasSvg: true }, { allowCanvasSvg: true }, { allowCanvasSvg: true }], '画布 SVG 参考图必须显式允许读取')
 })
 
 test('video generation rejects references that do not match the selected mode before resolving a model', async () => {

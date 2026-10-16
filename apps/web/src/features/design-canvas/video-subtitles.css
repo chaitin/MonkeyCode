@@ -3,10 +3,10 @@
 .video-subtitle-overlay { position:absolute; inset:0; z-index:3; overflow:hidden; pointer-events:none; }
 .video-subtitle-frame { position:absolute; }
 .video-subtitle-frame > canvas { display:block; width:100%; height:100%; pointer-events:none; }
-.video-subtitle-hit { position:absolute; box-sizing:border-box; border:1px solid transparent; padding:0; border-radius:3px; background:transparent; pointer-events:auto; cursor:move; touch-action:none; }
-.video-subtitle-hit:hover, .video-subtitle-hit.is-selected { border-color:#a5b4fc; outline:1px solid rgba(0,0,0,.45); background:rgba(129,140,248,.07); }
-.video-subtitle-hit:focus-visible { outline:2px solid #818cf8; }
-.video-subtitle-inline { position:absolute; box-sizing:border-box; margin:0; border:0; outline:1px solid #a5b4fc; border-radius:2px; resize:none; text-align:center; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:auto; }
+.video-subtitle-hit { position:absolute; box-sizing:border-box; border:0; outline:none; padding:0; border-radius:3px; background:transparent; pointer-events:auto; cursor:move; touch-action:none; }
+.video-subtitle-hit:hover, .video-subtitle-hit.is-selected { box-shadow:inset 0 0 0 var(--selection-outline-width,1px) #a5b4fc,0 0 0 var(--selection-outline-width,1px) rgba(0,0,0,.45); background:rgba(129,140,248,.07); }
+.video-subtitle-hit:focus-visible { box-shadow:inset 0 0 0 var(--selection-outline-width,1px) #a5b4fc,0 0 0 calc(var(--selection-outline-width,1px) * 2) #818cf8; }
+.video-subtitle-inline { position:absolute; box-sizing:border-box; margin:0; border:0; outline:none; box-shadow:0 0 0 var(--selection-outline-width,1px) #a5b4fc; border-radius:2px; resize:none; text-align:center; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:auto; }
 .video-subtitle-panel { position:absolute; z-index:110; box-sizing:border-box; display:flex; flex-direction:column; width:280px; max-width:calc(100% - 32px); overflow:hidden; border:1px solid var(--border); border-radius:12px; color:var(--foreground); background:var(--card); box-shadow:0 12px 40px rgba(0,0,0,.18); }
 .video-subtitle-panel > header { display:flex; flex:none; align-items:flex-start; justify-content:space-between; padding:14px; border-bottom:1px solid var(--border); }
 .video-subtitle-panel h2 { margin:0; font-size:14px; }

@@ -118,6 +118,9 @@ type SessionInfo struct {
 	Capabilities                *map[string]map[string]any `json:"capabilities,omitempty"`
 	// Relocations 是数据目录搬家前普通对话用过的工作目录，按时间先后；每条只管它作为工作目录期间的事件
 	Relocations []Relocation `json:"relocations,omitempty"`
+	// MediaImageModelID / MediaVideoModelID 是本会话选用的生图、生视频模型；空表示按目录第一个回落。
+	MediaImageModelID string `json:"mediaImageModelId,omitempty"`
+	MediaVideoModelID string `json:"mediaVideoModelId,omitempty"`
 	// Design 是旧版本设计会话的字段，读取时迁成 capabilities.design
 	Design map[string]any `json:"design,omitempty"`
 }

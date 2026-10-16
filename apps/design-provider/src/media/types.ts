@@ -101,9 +101,9 @@ export interface SaveMediaArtifactInput {
 }
 
 export interface MediaServiceDeps {
-  resolveModel(sessionId: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
+  resolveModel(sessionId: string, modelId?: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
   resolveVideoModel?(sessionId: string, modelId?: string): ResolvedVideoModel | null | Promise<ResolvedVideoModel | null>
-  readSource(sessionId: string, sourcePath: string): MediaSource | Promise<MediaSource>
+  readSource(sessionId: string, sourcePath: string, options?: { allowCanvasSvg?: boolean }): MediaSource | Promise<MediaSource>
   saveArtifact(sessionId: string, input: SaveMediaArtifactInput): GeneratedMediaArtifact | Promise<GeneratedMediaArtifact>
   fetch?: typeof globalThis.fetch
   log?: (line: string) => void

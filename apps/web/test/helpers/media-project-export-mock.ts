@@ -1,0 +1,69 @@
+import type { MediaProjectVideoSettings } from '../../src/features/design-canvas/media-project-export.ts'
+
+/** 逐帧导出替身：记录提交的时间戳，并允许模拟异步解码与编码背压。 */
+export function createMediaProjectExportMock(options: {
+  empty?: boolean
+  onFrame?(timestamp: number): void | Promise<void>
+  onDecode?(timestamp: number, inputId: number): Promise<void>
+} = {}) {
+  const events: string[] = []
+  const frames: Array<{ timestamp: number; duration: number; width: number; height: number }> = []
+  const configs: Array<Pick<MediaProjectVideoSettings, 'codec' | 'bitrate'>> = []
+  let nextInput = 0
+  class BufferTarget { buffer: ArrayBuffer | null = null }
+  class Output {
+    state = 'pending'
+    target: BufferTarget
+    audioTracks = 0
+    constructor(options: { target: BufferTarget }) { this.target = options.target }
+    addVideoTrack() {}
+    addAudioTrack() { this.audioTracks++; events.push('audio-track') }
+    async start() { this.state = 'started'; events.push('start') }
+    async finalize() { this.state = 'finalized'; events.push('finalize'); this.target.buffer = new ArrayBuffer(options.empty ? 0 : 8) }
+    async cancel() { this.state = 'canceled'; events.push('cancel') }
+  }
+  class Format {
+    getSupportedVideoCodecs() { return ['avc', 'vp9', 'vp8'] }
+    getSupportedAudioCodecs() { return ['aac', 'opus'] }
+  }
+  class Input {
+    id = ++nextInput
+    constructor(_options: unknown) {}
+    async getPrimaryVideoTrack() { return { inputId: this.id, getFirstTimestamp: async () => 0, canDecode: async () => true, canBeTransparent: async () => false } }
+    async getPrimaryAudioTrack() { return null }
+    dispose() { events.push(`input-dispose:${this.id}`) }
+  }
+  const bunny = {
+    ALL_FORMATS: [], BufferTarget, Output, Input,
+    BlobSource: class { constructor(_blob: Blob) {} },
+    Mp4OutputFormat: Format, WebMOutputFormat: Format,
+    getFirstEncodableVideoCodec: async (codecs: string[]) => codecs[0],
+    getFirstEncodableAudioCodec: async (codecs: string[]) => codecs[0],
+    CanvasSource: class {
+      canvas: HTMLCanvasElement
+      constructor(canvas: HTMLCanvasElement, config: Pick<MediaProjectVideoSettings, 'codec' | 'bitrate'>) { this.canvas = canvas; configs.push(config) }
+      async add(timestamp: number, duration: number) {
+        events.push('encode')
+        frames.push({ timestamp, duration, width: this.canvas.width, height: this.canvas.height })
+        await options.onFrame?.(timestamp)
+      }
+      close() { events.push('video-close') }
+    },
+    CanvasSink: class {
+      inputId: number
+      constructor(track: { inputId: number }) { this.inputId = track.inputId }
+      async *canvasesAtTimestamps(timestamps: Iterable<number>) {
+        try {
+          for (const timestamp of timestamps) {
+            await options.onDecode?.(timestamp, this.inputId)
+            const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360
+            canvas.dataset.sourceTime = String(timestamp); canvas.dataset.inputId = String(this.inputId)
+            events.push(`decoded:${this.inputId}:${timestamp}`)
+            yield { canvas, timestamp, duration: 1 / 30 }
+          }
+        } finally { events.push(`decoder-close:${this.inputId}`) }
+      }
+    },
+  }
+  return { bunny, events, frames, configs }
+}

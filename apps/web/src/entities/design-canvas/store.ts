@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
+import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 import { canvasOperationNodeIds } from './activity'
@@ -54,11 +54,12 @@ interface CanvasViewState {
   jury: Record<string, CanvasJuryResult | undefined>
   past: Record<string, HistoryEntry[] | undefined>
   future: Record<string, HistoryEntry[] | undefined>
-  importImage(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number }): Promise<void>
-  importVideo(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; width: number; height: number; durationMs: number }): Promise<void>
-  importAudio(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; durationMs: number }): Promise<void>
+  importImage(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; width?: number; height?: number }): Promise<void>
+  importVideo(sessionId: string, input: { groupId?: string; name: string; x: number; y: number; width: number; height: number; durationMs: number } & CanvasMediaImportSource, options?: { select?: boolean }): Promise<string | undefined>
+  importAudio(sessionId: string, input: { groupId?: string; name: string; x: number; y: number; durationMs: number } & CanvasMediaImportSource, options?: { select?: boolean }): Promise<string | undefined>
   appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; dataUrl: string; durationMs: number }): Promise<void>
   appendVideoImage(sessionId: string, input: { nodeId: string; name: string; dataUrl: string; durationMs?: number }): Promise<void>
+  appendVideoImages(sessionId: string, input: { nodeId: string; images: Array<{ imageNodeId?: string; name?: string; dataUrl?: string; expandGif?: boolean }>; durationMs?: number }): Promise<void>
   expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number }): Promise<{ frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>
   createImage(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
   createVideo(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
@@ -255,7 +256,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
         recordNodeRevisions(sessionId, affectedNodeIds(before, operation), result.document.updatedAt)
         set(state => ({
           documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, errors: { ...state.errors, [sessionId]: undefined },
-          ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: operation }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
+          ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: replayOperation(operation) }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
         }))
       } catch (error) {
         removePendingApply(sessionId, pending.id)
@@ -294,7 +295,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const focused = result.nodeIds.at(-1)
     get().select(sessionId, focused ? [focused] : [], focused)
   },
-  importVideo: async (sessionId, input) => {
+  importVideo: async (sessionId, input, options) => {
     const result = await designCall<CanvasMediaResponse>('canvas_import_video', { sessionId, ...input })
     const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
     const entry: HistoryEntry = {
@@ -303,9 +304,10 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     }
     set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
-    get().select(sessionId, focused ? [focused] : [], focused)
+    if (options?.select !== false) get().select(sessionId, focused ? [focused] : [], focused)
+    return focused
   },
-  importAudio: async (sessionId, input) => {
+  importAudio: async (sessionId, input, options) => {
     const result = await designCall<CanvasMediaResponse>('canvas_import_audio', { sessionId, ...input })
     const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
     const entry: HistoryEntry = {
@@ -314,7 +316,8 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     }
     set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
     const focused = result.nodeIds.at(-1)
-    get().select(sessionId, focused ? [focused] : [], focused)
+    if (options?.select !== false) get().select(sessionId, focused ? [focused] : [], focused)
+    return focused
   },
   appendMediaProject: async (sessionId, input) => {
     const before = get().documents[sessionId]?.nodes.find((node): node is MediaProjectCanvasNode => node.id === input.nodeId && node.type === 'media-project')
@@ -328,9 +331,26 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     get().select(sessionId, [input.nodeId], input.nodeId)
   },
   appendVideoImage: async (sessionId, input) => {
-    const result = await designCall<CanvasMediaResponse>('canvas_append_video_image', { sessionId, ...input })
-    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, future: { ...state.future, [sessionId]: [] } }))
-    get().select(sessionId, [input.nodeId], input.nodeId)
+    await get().appendVideoImages(sessionId, { nodeId: input.nodeId, images: [{ name: input.name, dataUrl: input.dataUrl }], durationMs: input.durationMs })
+  },
+  appendVideoImages: async (sessionId, input) => {
+    if (get().isNodeBusy(sessionId, input.nodeId)) throw new Error('canvas_node_busy')
+    const before = get().documents[sessionId]?.nodes.find(node => node.id === input.nodeId)
+    if (!before || before.type !== 'video' || before.source) throw new Error('invalid_canvas_video_target')
+    set(state => ({ processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [input.nodeId], true) } }))
+    try {
+      const result = await designCall<CanvasMediaResponse>('canvas_append_video_images', { sessionId, ...input })
+      const after = result.document.nodes.find(node => node.id === input.nodeId)
+      if (!after || after.type !== 'video') throw new Error('invalid_canvas_video_target')
+      const entry: HistoryEntry = {
+        undo: { type: 'node.update', nodeId: input.nodeId, patch: { type: 'video', clips: before.clips ?? [], durationMs: before.durationMs ?? null, empty: before.empty ?? null, loopCount: before.loopCount ?? null } },
+        redo: { type: 'node.update', nodeId: input.nodeId, patch: { type: 'video', clips: after.clips ?? [], durationMs: after.durationMs ?? null, empty: after.empty ?? null, loopCount: after.loopCount ?? null } },
+      }
+      set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+      get().select(sessionId, [input.nodeId], input.nodeId)
+    } finally {
+      set(state => ({ processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [input.nodeId], false) } }))
+    }
   },
   expandGifTimeline: async (sessionId, input) => {
     const result = await designCall<CanvasMediaResponse & { frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>('canvas_expand_gif_timeline', { sessionId, ...input })
@@ -411,7 +431,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       : { id: crypto.randomUUID(), type: 'image', source: source.preview!, title: `${source.title ?? '海报'} · 分层副本`, x: source.x + source.width + 40, y: source.y, width: source.width, height: source.height, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
     const task: ImageTask = { nodeId: copy.id, action, status: 'running', ...(subject ? { prompt: subject } : {}), ...(action === 'extract_layers' ? { progress: { sessionId, nodeId: copy.id, stage: 'identifying' as const } } : {}) }
     set(state => ({
-      processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], true) },
+      processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], true) },
       splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, task) },
     }))
     try {
@@ -419,12 +439,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       get().select(sessionId, [copy.id], copy.id)
       await get().media(sessionId, { nodeId: copy.id, action, replaceNodeId: copy.id, ...(subject ? { prompt: subject } : {}) })
       set(state => ({
-        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], false) },
+        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], false) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id) },
       }))
     } catch (error) {
       set(state => ({
-        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], false) },
+        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], false) },
         errors: { ...state.errors, [sessionId]: errorMessage(error) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, { nodeId: copy.id, action, status: 'failed', error: errorMessage(error), ...(subject ? { prompt: subject } : {}) }) },
       }))
@@ -438,20 +458,20 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     if (!source || source.type !== 'image' || source.locked) return
     const copy = { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: `${source.title ?? '图片'} · 消除副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
     set(state => ({
-      processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], true) },
+      processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], true) },
       splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, { nodeId: copy.id, action: 'erase', status: 'running' }) },
     }))
     try {
       await get().apply(sessionId, { type: 'node.create', node: copy })
       get().select(sessionId, [copy.id], copy.id)
-      await get().media(sessionId, { nodeId: source.id, action: 'erase', strokes, replaceNodeId: copy.id })
+      await get().media(sessionId, { nodeId: copy.id, action: 'erase', strokes, replaceNodeId: copy.id })
       set(state => ({
-        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], false) },
+        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], false) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id) },
       }))
     } catch (error) {
       set(state => ({
-        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [source.id, copy.id], false) },
+        processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], false) },
         errors: { ...state.errors, [sessionId]: errorMessage(error) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, { nodeId: copy.id, action: 'erase', status: 'failed', error: errorMessage(error) }) },
       }))
@@ -717,11 +737,20 @@ function preserveGroupMembers(document: CanvasDocument, operation: CanvasOperati
   ] }
 }
 
+function replayOperation(operation: CanvasOperation): CanvasOperation {
+  if (operation.type === 'node.batch') return { ...operation, operations: operation.operations.map(item => replayOperation(item) as typeof item) }
+  if (operation.type !== 'node.resize') return operation
+  const { userInitiated: _userInitiated, ...replay } = operation
+  return replay
+}
+
 function simulate(document: CanvasDocument, operation: Exclude<CanvasOperation, { type: 'node.batch' }>): CanvasDocument {
   if (operation.type === 'node.create') return { ...document, nodes: [...document.nodes.filter(node => node.id !== operation.node.id), operation.node] }
   if (operation.type === 'node.delete') return { ...document, nodes: document.nodes.filter(node => node.id !== operation.nodeId && node.groupId !== operation.nodeId) }
   const target = document.nodes.find(node => node.id === operation.nodeId)
-  return { ...document, nodes: document.nodes.map(node => {
+  const remembersSize = operation.type === 'node.resize' && operation.userInitiated && target && target.type !== 'group' && (target.width !== operation.width || target.height !== operation.height)
+  const containerLongEdges = remembersSize ? { ...document.containerLongEdges, [target.type]: Math.max(operation.width, operation.height) } : document.containerLongEdges
+  return { ...document, ...(containerLongEdges ? { containerLongEdges } : {}), nodes: document.nodes.map(node => {
     if ((operation.type === 'node.move' || operation.type === 'node.update') && target?.type === 'group' && node.groupId === target.id) {
       const next = updateNode(target, operation)
       return { ...node, x: node.x + next.x - target.x, y: node.y + next.y - target.y }

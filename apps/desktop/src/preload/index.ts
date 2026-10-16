@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC 与 HostApi 宿主契约。
- * [OUTPUT]: 向主页面暴露 window.monkeyai，包括品牌查询、原生视口诊断上报与数据存储位置。
+ * [OUTPUT]: 向主页面暴露 window.monkeyai，包括原生文件保存、品牌查询、原生视口诊断上报与数据存储位置。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,6 +72,7 @@ const host: HostApi = {
   previewAttachment: (uri) => ipcRenderer.invoke('attachments:preview', uri),
   fetchRemoteImage: (url) => ipcRenderer.invoke('images:fetch', url),
   saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
+  saveFile: (data, name) => ipcRenderer.invoke('files:save', data, name),
   captureWindow: () => ipcRenderer.invoke('feedback:capture'),
   getRuntimeEndpoint: () => ipcRenderer.invoke('runtime:endpoint'),
   setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),

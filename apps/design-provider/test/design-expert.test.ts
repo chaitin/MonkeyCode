@@ -31,11 +31,13 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   const versions = readdirSync(published).filter(name => existsSync(join(published, name, 'expert.json')))
   assert.equal(versions.length, 1, `one published version under ${published}`)
   const expertPath = join(published, versions[0]!)
-  const manifest = JSON.parse(readFileSync(join(expertPath, 'expert.json'), 'utf8')) as { id: string; skills: Array<{ path: string }> }
+  const manifest = JSON.parse(readFileSync(join(expertPath, 'expert.json'), 'utf8')) as { id: string; skills: Array<{ path: string }>; builtin_tools: { whitelist: string[]; blacklist: string[] } }
   assert.equal(manifest.id, BUILTIN_DESIGN_EXPERT_ID)
+  assert.ok(manifest.builtin_tools.whitelist.length === 0 || manifest.builtin_tools.whitelist.includes('AskUserQuestion'), '专家允许结构化提问工具')
+  assert.ok(!manifest.builtin_tools.blacklist.includes('AskUserQuestion'), '专家不得禁用创作确认工具')
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/canvas-workflow'))
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/logo-design'))
-  for (const name of ['short-drama', 'short-drama-develop', 'short-drama-write', 'short-drama-storyboard', 'short-drama-produce']) {
+  for (const name of ['short-drama', 'short-drama-develop', 'short-drama-write', 'short-drama-assets', 'short-drama-storyboard', 'short-drama-produce']) {
     assert.ok(manifest.skills.some(skill => skill.path === `skills/${name}`))
     assert.match(readFileSync(join(expertPath, 'skills', name, 'SKILL.md'), 'utf8'), /MonkeyAI 内置适配/)
     assert.match(readFileSync(join(expertPath, 'skills', name, 'LICENSE'), 'utf8'), /MIT License/)
@@ -51,6 +53,22 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(textContract, /禁止把多个镜头合并写进同一个容器/)
   assert.match(textContract, /sourceNodeId=原剧本ID.*镜号相同.*复用/)
   assert.match(textContract, /缺失的镜头逐个调用 `canvas_create_text`/)
+  assert.match(textContract, /想法 → 故事方案 → 剧本 → 视觉设定 → 分镜/)
+  assert.match(textContract, /用户明确确认剧本后才 `short-drama-assets` 拆视觉设定/)
+  assert.match(textContract, /不写图片提示词，不生成媒体/)
+  assert.match(textContract, /逐个 `media_generate_image` 生成后用 `canvas_create_image` 写到该视觉设定容器右侧/)
+  assert.match(textContract, /用户明确确认视觉设定后才 `short-drama-storyboard` 拆分镜/)
+  assert.match(textContract, /视觉依据取自画布上已确认的视觉设定节点及其角色图、场景图/)
+  assert.match(textContract, /确认本身不等于媒体生产授权/)
+  assert.match(textContract, /角色动机、结尾含义.*必须调用 `AskUserQuestion`.*不能只在正文末尾.*同一轮调用工具并等待返回/, '关键创作选择通过工具确认，不埋在正文中')
+  assert.match(textContract, /未得到回答前不应用未决修改.*不推进.*不生成媒体/, '未获回答不得执行依赖动作')
+  assert.match(textContract, /合并进一次调用.*最多 4 个问题.*每题 2–4 个.*互斥.*允许用户自由输入/, '集中询问并保留自由回答能力')
+  assert.match(textContract, /确认采用当前稿.*需要修改.*暂不确认/, '稿件采用有明确的确认、修改和暂缓选项')
+  assert.match(textContract, /不把采用稿件与授权出图、生成视频.*捆绑/, '稿件确认与媒体授权分离')
+  assert.match(textContract, /取消或未回答.*保留当前稿件.*不把沉默当同意/, '取消不能被视作采用稿件')
+  assert.match(textContract, /用户本轮已经明确.*不重复弹窗/, '明确的用户指令不重复确认')
+  assert.match(textContract, /一般完成汇报、可选建议或画布状态观察.*必答问题/, '一般说明不触发无谓弹窗')
+  assert.match(textContract, /仅当 `AskUserQuestion` 确实不可用或调用失败时.*说明原因.*仍然停止依赖动作/, '提问工具失败时不越过确认')
   const storyboardSkill = readFileSync(join(expertPath, 'skills', 'short-drama-storyboard', 'SKILL.md'), 'utf8')
   assert.match(storyboardSkill, /每个镜头一个独立文本容器/)
   assert.match(storyboardSkill, /新建每镜都传 `source_node_id=原剧本ID`/)
@@ -60,6 +78,19 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   const videoPromptSkill = readFileSync(join(expertPath, 'skills/short-drama-video-prompts/SKILL.md'), 'utf8')
   const modelProfile = readFileSync(join(expertPath, 'skills/short-drama-video-prompts/references/target-model-profile.md'), 'utf8')
   const scriptSkill = readFileSync(join(expertPath, 'skills/short-drama-write/SKILL.md'), 'utf8')
+  for (const entry of [textContract, storyboardSkill, videoPromptSkill]) {
+    assert.match(entry, /分镜与视频输入字数预算/, '分镜和视频提示词共用完整附件字数预算')
+    assert.match(entry, /完整.*正文默认最多 1500 字符/, '限制完整正文，不只限制提示词段落')
+    assert.ok(entry.includes('min(1500, floor(L * 0.75))'), '更小的模型上限同步收紧并保留输入余量')
+    assert.match(entry, /本地代码.*JavaScript `String\.length`.*实际计数/, '写回前实际计数而非模型估算')
+    assert.match(entry, /不静默截断|不自动截断/, '不得通过截断已确认文稿满足预算')
+  }
+  assert.match(textContract, /video_config\.prompt_max_characters.*prompt\.maxLength.*较小值/, '取目录与工具上限的交集')
+  assert.match(textContract, /至少保留 500 字符/, '2000 字符输入预留补充说明空间')
+  assert.match(textContract, /UTF-16 代码单元/, '计数与当前客户端一致')
+  assert.ok(textContract.includes('用 `\\n\\n` 连接后重新计数'), '总输入计入附件之间的分隔符')
+  assert.match(textContract, /所有附件合计与补充说明必须不超过 L/, '多份合法附件仍需校验总长度')
+  assert.match(textContract, /已有长稿不自动改写/, '生成预算不破坏已有文稿')
   for (const entry of [textContract, scriptSkill, storyboardSkill, videoPromptSkill, modelProfile]) {
     assert.match(entry, /video-duration-contract\.md/, '剧本、分镜与视频提示词共享同一时长契约')
     assert.match(entry, /4–15 秒/, '每个创作阶段都明确统一规划边界')
@@ -113,6 +144,8 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(shotCraft, /一句台词不必对应一个镜头/)
   assert.doesNotMatch(shotCraft, /默认一句一镜|\*\*一句台词一个镜头\*\*/)
   const prompt = readFileSync(join(expertPath, 'prompt.md'), 'utf8')
+  assert.match(prompt, /需要用户选择或批准且没有专用确认工具时.*同一轮调用 `AskUserQuestion` 并等待返回.*不能仅在正文末尾.*用户选择与确认交互/, '主提示词明确关键选择必须通过工具询问')
+  assert.match(prompt, /已有专用确认工具.*视觉风格选择.*`design_await_style_choice`/, '通用确认不取代专用风格选择工具')
   assert.match(prompt, /未解释的缩写、专有名词.*先完成实体消歧.*一次检索失败.*不能证明它是什么.*候选是否唯一.*两个或以上.*AskUserQuestion.*来源更多.*不得先创建节点.*生成图片/s)
   assert.match(prompt, /用户要求“打开.*browser_builtin_open.*不会展开客户端浏览器界面.*手动打开浏览器面板.*回退到浏览器扩展的 `browser_open_tab`/s)
   assert.match(prompt, /浏览器界面的展开和收起只由用户在客户端控制.*Agent 没有可见性参数或面板控制工具.*用户关闭后持续后台执行.*每次操作及每条查询.*用户点开.*用户收起/s)
@@ -222,7 +255,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(artifactContract, /返回的 `node\.id`/)
   // 包的版本与宿主工具要求：源目录的 bundle.json 原样发布
   const source = JSON.parse(readFileSync(join(EXPERT_DIR, 'bundle.json'), 'utf8')) as { version: string; requires: { host_tools: string[] } }
-  assert.equal(source.version, '1.8.0')
+  assert.equal(source.version, '1.9.0')
   assert.deepEqual(source.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
   const publishedBundle = JSON.parse(readFileSync(join(expertPath, 'bundle.json'), 'utf8')) as { version: string }
   assert.equal(publishedBundle.version, source.version)

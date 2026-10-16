@@ -8,6 +8,14 @@ export function videoPlaybackBounds(video: { duration: number }, trimStartMs = 0
   return { start, end: explicitTrim ? storedEnd : Math.max(storedEnd, Number.isFinite(video.duration) ? video.duration : 0) }
 }
 
+/** 预览弹窗里画面就绪即播一次；换源后能再次自动播放，浏览器拒绝时静默停在首帧，不弹错误。 */
+export function autoplayPreviewMedia(media: HTMLVideoElement) {
+  const source = media.getAttribute('src')
+  if (!source || !media.paused || media.dataset.previewAutoplaySource === source) return
+  media.dataset.previewAutoplaySource = source
+  void media.play().catch(() => {})
+}
+
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
 
 export function VideoPlaybackControls({ video, source, visible = true, disabled = false, layout = 'overlay', startMs, endMs, durationMs, onBeforePlay }: {

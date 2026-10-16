@@ -5,6 +5,14 @@ export const DESIGN_CANVAS_SCHEMA_VERSION = 1 as const
 export const MAX_CANVAS_BATCH_OPERATIONS = 1024
 /** 单个收纳组的成员上限：撤销「删除分组」要在一个批次里重建分组节点和全部成员，必须留在批操作上限以内。 */
 export const MAX_CANVAS_GROUP_MEMBERS = MAX_CANVAS_BATCH_OPERATIONS - 1
+/** 工程导出按小块落盘，不受本地上传 30 MiB 限额影响；总量仅保留磁盘资源保护上限。 */
+export const CANVAS_EXPORT_CHUNK_BYTES = 512 * 1024
+export const MAX_CANVAS_EXPORT_BYTES = 16 * 1024 ** 3
+export type CanvasMediaImportSource = { dataUrl: string; uploadId?: never } | { uploadId: string; dataUrl?: never }
+export type CanvasExportUploadRequest =
+  | { action: 'begin'; format: 'mp4' | 'webm' | 'wav'; bytes: number }
+  | { action: 'append'; uploadId: string; offset: number; data: string }
+  | { action: 'cancel'; uploadId: string }
 export const DESIGN_CANVAS_TOOLS = [
   'canvas_get_document',
   'canvas_get_selection',
@@ -46,8 +54,10 @@ export const DESIGN_UI_TOOLS = [
   'canvas_import_image',
   'canvas_import_video',
   'canvas_import_audio',
+  'canvas_export_upload',
   'canvas_append_media_project',
   'canvas_import_project_source',
+  'canvas_append_video_images',
   'canvas_append_video_image',
   'canvas_inspect_gif',
   'canvas_expand_gif_timeline',
@@ -77,6 +87,8 @@ export interface CanvasDocument {
   id: string
   title: string
   nodes: CanvasNode[]
+  /** 当前画布中各类容器最近一次手动调整的长边尺寸。 */
+  containerLongEdges?: Partial<Record<Exclude<CanvasNode['type'], 'group'>, number>>
   createdAt: number
   updatedAt: number
 }
@@ -143,7 +155,7 @@ export interface VideoGenerationParameters {
 
 /** 画布输入框的结构化生成请求，不经过 Agent 改写参数。 */
 export type CanvasGenerationInput = { nodeId: string; prompt: string } & (
-  | { kind: 'image'; parameters: { aspect_ratio: string; quality: '1K' | '2K' | '4K'; count: 1 } }
+  | { kind: 'image'; model?: string; parameters: { aspect_ratio: string; quality: '1K' | '2K' | '4K'; count: 1 } }
   | { kind: 'video'; model: string; mode: VideoMode; references: Array<{ role: 'first_frame' | 'last_frame' | 'reference_image'; source_path: string }>; parameters: { aspect_ratio?: string; resolution?: string; duration_seconds?: number } }
 )
 
@@ -210,6 +222,15 @@ export interface VideoWatermark {
   shadow: boolean
 }
 
+export interface VideoSequenceCanvas {
+  width: number
+  height: number
+  fit: 'contain' | 'cover'
+  /** 裁剪对齐位置，0 为左/上，1 为右/下。 */
+  positionX: number
+  positionY: number
+}
+
 export interface VideoTimelineClip {
   id: string
   source: string
@@ -250,6 +271,8 @@ export interface VideoCanvasNode extends CanvasNodeBase {
   colorGrading?: VideoColorGrading
   subtitles?: VideoSubtitle[]
   clips?: VideoTimelineClip[]
+  /** GIF 输出画幅与裁剪设置，独立于画布上容器的显示尺寸。 */
+  sequenceCanvas?: VideoSequenceCanvas
   /** GIF 时间轴导出循环次数；0 表示无限循环。 */
   loopCount?: number
 }
@@ -293,8 +316,82 @@ export interface TextCanvasNode extends CanvasNodeBase, CanvasTextStyle {
 }
 
 export type MediaProjectKind = 'video' | 'audio'
-export type MediaProjectTrackKind = 'video' | 'audio' | 'subtitle'
+export type MediaProjectTrackKind = 'video' | 'audio' | 'text' | 'subtitle'
 
+/** 效果按类别分组展示，强度统一为 0–1，渲染时映射到着色器参数。 */
+export type MediaProjectEffectKind =
+  | 'brightness' | 'contrast' | 'saturation' | 'warm' | 'cool'
+  | 'vintage' | 'mono' | 'invert'
+  | 'blur' | 'sharpen' | 'grain' | 'vignette' | 'glow'
+  | 'motion-blur' | 'radial-blur'
+  | 'chromatic' | 'shadow'
+
+export type MediaProjectEffectParameter = 'value' | 'radius' | 'amount' | 'size' | 'midpoint' | 'feather' | 'angle' | 'distance' | 'centerX' | 'centerY' | 'offsetX' | 'offsetY' | 'blur' | 'opacity'
+
+/** 专属参数的单位和范围由效果类型决定；同时用于编辑器控件和持久化校验。 */
+export const MEDIA_PROJECT_EFFECT_PARAMETERS: Record<MediaProjectEffectKind, Partial<Record<MediaProjectEffectParameter, { min: number; max: number; default: number; step?: number; unit?: string }>>> = {
+  brightness: { value: { min: -100, max: 100, default: 100 } },
+  contrast: { value: { min: 0, max: 200, default: 200, unit: '%' } },
+  saturation: { value: { min: 0, max: 200, default: 200, unit: '%' } },
+  warm: {}, cool: {}, vintage: {}, mono: {}, invert: {},
+  blur: { radius: { min: 0, max: 100, default: 17, unit: 'px' } },
+  sharpen: { amount: { min: 0, max: 200, default: 100, unit: '%' }, radius: { min: .1, max: 10, default: 1.5, step: .1, unit: 'px' } },
+  grain: { amount: { min: 0, max: 100, default: 100, unit: '%' }, size: { min: .5, max: 5, default: 1, step: .1, unit: 'px' } },
+  vignette: { amount: { min: 0, max: 100, default: 100, unit: '%' }, midpoint: { min: 0, max: 100, default: 36, unit: '%' }, feather: { min: 0, max: 100, default: 54, unit: '%' } },
+  glow: { radius: { min: 0, max: 100, default: 16, unit: 'px' }, amount: { min: 0, max: 300, default: 100, unit: '%' } },
+  'motion-blur': { angle: { min: 0, max: 360, default: 0, unit: '°' }, distance: { min: 0, max: 100, default: 20, unit: 'px' } },
+  'radial-blur': { amount: { min: 0, max: 100, default: 100, unit: '%' }, centerX: { min: 0, max: 100, default: 50, unit: '%' }, centerY: { min: 0, max: 100, default: 50, unit: '%' } },
+  chromatic: { amount: { min: 0, max: 50, default: 5, step: .5, unit: 'px' }, angle: { min: 0, max: 360, default: 0, unit: '°' } },
+  shadow: { offsetX: { min: -100, max: 100, default: 5, unit: 'px' }, offsetY: { min: -100, max: 100, default: 5, unit: 'px' }, blur: { min: 0, max: 100, default: 10, unit: 'px' }, opacity: { min: 0, max: 100, default: 80, unit: '%' } },
+}
+
+export interface MediaProjectEffect {
+  kind: MediaProjectEffectKind
+  intensity: number
+  enabled?: boolean
+  params?: Partial<Record<MediaProjectEffectParameter, number>>
+}
+
+/** 转场挂在片段起始边界，作用于它与前一个相邻片段之间的过渡。 */
+export type MediaProjectTransitionKind = 'cross-dissolve' | 'fade-black' | 'fade-white' | 'wipe' | 'slide' | 'push' | 'zoom'
+
+export interface MediaProjectTransition {
+  kind: MediaProjectTransitionKind
+  durationMs: number
+}
+
+/** 媒体片段相对工程画面的变换；位置为中心点比例，缩放相对适配后的画面。 */
+export interface MediaProjectTransform {
+  x: number
+  y: number
+  scaleX: number
+  scaleY: number
+  rotation: number
+  opacity: number
+  fitMode: 'contain' | 'cover' | 'stretch'
+  /** 适配后画面的圆角，使用工程像素，不改变源素材。 */
+  borderRadius?: number
+}
+
+export interface MediaProjectSpeedKeyframe {
+  id: string
+  /** 与原版速度引擎一致，曲线坐标使用素材内相对时间（秒）。 */
+  time: number
+  speed: number
+  easing: 'linear' | 'ease-in-out' | 'easeInQuad' | 'easeOutQuad' | 'easeInOutCubic' | 'easeInQuart' | 'easeInCubic' | 'easeOutCubic' | 'easeInExpo' | 'easeOutExpo'
+}
+export interface MediaProjectFreezeFrame {
+  id: string
+  sourceTime: number
+  startTime: number
+  duration: number
+}
+export interface MediaProjectSpeedRamp {
+  originalDuration: number
+  keyframes: MediaProjectSpeedKeyframe[]
+  freezeFrames: MediaProjectFreezeFrame[]
+  pitchCorrection: boolean
+}
 export interface MediaProjectMediaClip {
   id: string
   kind: 'video' | 'audio' | 'image'
@@ -305,6 +402,30 @@ export interface MediaProjectMediaClip {
   sourceStartMs?: number
   sourceEndMs?: number
   volume?: number
+  speed?: number
+  reversed?: boolean
+  speedRamp?: MediaProjectSpeedRamp
+  effects?: MediaProjectEffect[]
+  transform?: MediaProjectTransform
+  colorGrading?: VideoColorGrading
+  transition?: MediaProjectTransition
+}
+
+export interface MediaProjectTextStyle extends CanvasTextStyle {
+  fontStyle?: 'normal' | 'italic'
+  textDecoration?: 'none' | 'underline'
+  strokeColor?: string
+  strokeWidth?: number
+  shadowColor?: string
+  shadowOffsetX?: number
+  shadowOffsetY?: number
+  shadowBlur?: number
+  scaleX?: number
+  scaleY?: number
+  /** 文本在媒体工程舞台中的中心点比例；旧数据省略时沿用字幕默认位置。 */
+  x?: number
+  y?: number
+  rotation?: number
 }
 
 export interface MediaProjectTextClip {
@@ -313,7 +434,7 @@ export interface MediaProjectTextClip {
   text: string
   startMs: number
   durationMs: number
-  style: CanvasTextStyle
+  style: MediaProjectTextStyle
 }
 
 export type MediaProjectClip = MediaProjectMediaClip | MediaProjectTextClip
@@ -356,7 +477,7 @@ export interface CanvasNodeCommonPatch {
 export type CanvasNodePatch =
   | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null; compositeKey?: string; compositeError?: string | null })
   | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
-  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; colorGrading?: VideoColorGrading | null; subtitles?: VideoSubtitle[] | null; clips?: VideoTimelineClip[]; loopCount?: number | null })
+  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; colorGrading?: VideoColorGrading | null; subtitles?: VideoSubtitle[] | null; clips?: VideoTimelineClip[]; sequenceCanvas?: VideoSequenceCanvas | null; loopCount?: number | null })
   | (CanvasNodeCommonPatch & { type: 'audio'; source?: string; durationMs?: number; trimStartMs?: number | null; trimEndMs?: number | null })
   | (CanvasNodeCommonPatch & { type: 'text'; content?: string; contentFormat?: 'plain' | 'markdown' | null; textRole?: CanvasTextRole | null; sourceNodeId?: string | null; sourceContent?: string | null; fontFamily?: string; fontSize?: number; fontWeight?: number; color?: string; textAlign?: CanvasTextStyle['textAlign']; lineHeight?: number; letterSpacing?: number; backgroundColor?: string | null; opacity?: number })
   | (CanvasNodeCommonPatch & { type: 'media-project'; projectKind?: MediaProjectKind; durationMs?: number; tracks?: MediaProjectTrack[] })
@@ -365,7 +486,7 @@ export type CanvasNodePatch =
 export type CanvasAtomicOperation =
   | { type: 'node.create'; node: CanvasNode }
   | { type: 'node.move'; nodeId: string; x: number; y: number }
-  | { type: 'node.resize'; nodeId: string; width: number; height: number }
+  | { type: 'node.resize'; nodeId: string; width: number; height: number; userInitiated?: boolean }
   | { type: 'node.update'; nodeId: string; patch: CanvasNodePatch }
   | { type: 'node.delete'; nodeId: string }
   | { type: 'node.reorder'; nodeId: string; zIndex: number }

@@ -48,7 +48,15 @@ function fixture() {
         isDestroyed: () => view.destroyed,
         setWindowOpenHandler() {},
         on: (name, listener) => { view.listeners[name] = listener },
-        loadURL: async url => { view.url = url },
+        // 挂在窗口上的视图加载页面时，Chromium 会把窗口内部的键盘输入交给它，窗口本身不失焦；
+        // 未挂载的视图不参与窗口的输入分配，所以按 owner 是否设置来区分。
+        loadURL: async url => {
+          view.url = url
+          if (view.owner?.webContents.focused) {
+            view.focused = true
+            view.owner.webContents.focused = false
+          }
+        },
         getURL: () => view.url ?? 'about:blank',
         isFocused: () => view.focused === true,
         focus: () => {
@@ -91,7 +99,7 @@ function fixture() {
     }
     const window = {
       id, sent, focused: true, focusCalls: 0, webContents,
-      contentView: { addChildView(view) { view.owner = window }, removeChildView() {} },
+      contentView: { addChildView(view) { view.owner = window }, removeChildView(view) { if (view.owner === window) view.owner = undefined } },
       isDestroyed: () => false,
       isFocused() { return this.focused },
       on(name, listener) { (listeners[name] ??= []).push(listener) },
@@ -173,10 +181,13 @@ test('a new design tab keeps the current page and only shows the selected tab', 
   assert.equal(f.host.has(owner, scope), true)
 })
 
-test('a visible browser stays rendered without repeated visibility calls stealing focus', () => {
+test('a visible browser stays rendered without repeated visibility calls stealing focus', async () => {
+  const settle = () => new Promise(resolve => setImmediate(resolve))
   const f = fixture(), owner = f.owner(1)
   const scope = { accountId: 'account-a', sessionId: 'session-a' }
   f.host.navigate(owner, scope, 'https://example.com/research')
+  // 加载会把焦点交给原生视图，交还是跟着加载完成走的，先让它落定。
+  await settle()
   f.host.show(owner, scope, bounds)
   assert.equal(f.views[0].visible, true)
   assert.equal(owner.webContents.isFocused(), true, 'first display returns focus disturbed by the native view')
@@ -212,4 +223,50 @@ test('a browser first requested in the background renders without activating Mon
   f.host.hide(owner, scope)
   assert.equal(f.views[0].visible, false)
   assert.equal(owner.webContents.isFocused(), true, 'hiding a focused browser returns input to the host')
+})
+
+test('a background page never takes keyboard input from the window it belongs to', async () => {
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const f = fixture(), owner = f.owner(1)
+  // 另一个会话正在后台跑浏览器：页面属于这个窗口，但用户看不见。
+  const background = { accountId: 'account-a', sessionId: 'session-b' }
+  const typing = owner.focusCalls
+  f.host.navigate(owner, background, 'https://example.com/search')
+  await settle()
+  assert.equal(f.views[0].visible, false, 'the background page stays hidden')
+  assert.equal(f.views[0].owner, undefined, 'a background page is not attached to the window at all')
+  assert.equal(owner.webContents.isFocused(), true, 'the background load leaves the composer input alone')
+  assert.equal(f.views[0].webContents.isFocused(), false, 'the invisible page never holds the keyboard')
+
+  // 检索和读页会连续导航：后台路径全程不该碰窗口内部的输入分配。
+  f.host.navigate(owner, background, 'https://example.com/article')
+  await settle()
+  assert.equal(owner.webContents.isFocused(), true, 'every background navigation leaves input where it was')
+  assert.equal(owner.focusCalls, typing, 'no handing back is needed because nothing was taken')
+
+  // 用户打开面板：这时才挂到窗口上。
+  f.host.show(owner, background, bounds)
+  assert.equal(f.views[0].owner, owner, 'opening the panel attaches the page')
+  assert.equal(f.views[0].visible, true)
+
+  // 面板可见时加载页面会拿走输入，宿主持有输入时得交还。
+  f.host.navigate(owner, background, 'https://example.com/visible')
+  await settle()
+  assert.equal(owner.webContents.isFocused(), true, 'a visible panel hands input back while the user types in the app')
+
+  // 用户自己关上面板：又要摘下来，后台路径重新变得无副作用。
+  f.host.hide(owner, background)
+  const afterHide = owner.focusCalls
+  assert.equal(f.views[0].owner, undefined, 'closing the panel detaches the page again')
+  f.host.navigate(owner, background, 'https://example.com/again')
+  await settle()
+  assert.equal(owner.webContents.isFocused(), true, 'a detached page keeps leaving input alone')
+  assert.equal(owner.focusCalls, afterHide, 'nothing is taken, so nothing needs handing back')
+
+  // 用户正在页面里操作（面板可见）：不该把输入从页面捣回来。
+  f.host.show(owner, background, bounds)
+  f.views[0].webContents.focus()
+  f.host.navigate(owner, background, 'https://example.com/user-typing')
+  await settle()
+  assert.equal(owner.webContents.isFocused(), false, 'input is left in the page when the user was working there')
 })

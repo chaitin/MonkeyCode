@@ -123,6 +123,11 @@ var methodFields = map[string][]fieldRule{
 		{Key: "model", Type: "string"},
 		{Key: "thinking", Type: "thinking", Optional: true, Nullable: true},
 	},
+	"_monkeyai/session/media-models/set": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "image", Type: "string", Optional: true, Nullable: true},
+		{Key: "video", Type: "string", Optional: true, Nullable: true},
+	},
 	"_monkeyai/session/thinking/set": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "thinking", Type: "thinking", Nullable: true},
@@ -172,6 +177,7 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/runtime/restart":     {},
 	"_monkeyai/gateway/image-model": {
 		{Key: "sessionId", Type: "string", Optional: true},
+		{Key: "modelId", Type: "string", Optional: true},
 	},
 	"_monkeyai/gateway/video-model": {
 		{Key: "sessionId", Type: "string", Optional: true},

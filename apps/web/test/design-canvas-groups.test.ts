@@ -251,7 +251,7 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   document.head.append(style)
   const previousResize = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver')
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } })
-  // 'a' 的上游文稿放在组外（沿用现有的顶层容器，不改变顶层节点集合），用来验证待同步不受当前层级影响
+  // 'a' 的来源文稿放在组外；来源迭代不应额外显示同步状态或改写组内文稿。
   const initial = documentOf([shot('a', 0, { sourceNodeId: 'outside', sourceContent: shot('outside').content }), shot('b', 520), shot('outside', 1100)])
   const f = storeFixture(initial)
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
@@ -270,7 +270,7 @@ test('real canvas groups from the context menu, navigates isolated content, rest
     './CanvasAssetSidebar': { canvasLayers: () => [], CanvasAssetSidebar: () => null },
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
-    './TextWhiteboard': { TextNodeCard: ({ node, onEdit }: any) => React.createElement('button', { onClick: onEdit, onPointerDown: (event: any) => event.stopPropagation() }, node.content), TextWhiteboardEditor: ({ node, onSave, onClose }: any) => React.createElement('button', { 'aria-label': '保存白板', onClick: async () => { await onSave(`${node.content}\n已编辑`); onClose() } }, '保存') },
+    './TextWhiteboard': { TextNodeCard: ({ node }: any) => React.createElement('span', null, node.content), TextWhiteboardEditor: ({ node, onSave, onClose }: any) => React.createElement('button', { 'aria-label': '保存白板', onClick: async () => { await onSave(`${node.content}\n已编辑`); onClose() } }, '保存') },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts() {} },
   })
   const { DesignCanvas } = load.load(load.source('features/design-canvas/DesignCanvas.tsx'))
@@ -301,6 +301,13 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   })
   const menu = async (id: string) => React.act(async () => container.querySelector(`[data-canvas-node="${id}"]`)!.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 100 })))
   const action = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent === label)!
+  // 下拉走公共 Select，浮层挂在 body 上，选项只能按文字定位
+  const openMenu = async (trigger: HTMLElement) => { await React.act(async () => trigger.click()); return [...document.querySelectorAll<HTMLElement>('[role="option"]')] }
+  const choose = async (trigger: HTMLElement, text: string) => {
+    const option = (await openMenu(trigger)).find(item => item.textContent === text)
+    assert.ok(option, `应有「${text}」选项`)
+    await React.act(async () => { option!.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 })); option!.click() })
+  }
   await React.act(async () => f.useDesignCanvas.getState().select('s', ['a', 'b'], 'b'))
   await menu('b')
   assert.ok(action('分组'))
@@ -398,8 +405,8 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   await menu('outside')
   await React.act(async () => action('移入分组…').click())
   const moveDialog = container.querySelector<HTMLFormElement>('[aria-labelledby="design-group-move-title"]')!
-  const destination = moveDialog.querySelector<HTMLSelectElement>('[aria-label="目标分组"]')!
-  await React.act(async () => { destination.value = group.id; moveDialog.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
+  await choose(moveDialog.querySelector<HTMLButtonElement>('[aria-label="目标分组"]')!, group.title)
+  await React.act(async () => moveDialog.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
   assert.equal(f.persisted().nodes.find(node => node.id === 'outside')!.groupId, group.id)
   assert.equal(container.querySelector('[aria-labelledby="design-group-move-title"]'), null)
   await React.act(async () => f.useDesignCanvas.getState().undo('s'))
@@ -407,7 +414,10 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   await React.act(async () => f.useDesignCanvas.setState({ processing: { s: { a: true } } }))
   await menu('outside')
   await React.act(async () => action('移入分组…').click())
-  assert.equal(container.querySelector<HTMLOptionElement>(`[aria-label="目标分组"] option[value="${group.id}"]`)!.disabled, true)
+  const lockedTarget = container.querySelector<HTMLButtonElement>('[aria-label="目标分组"]')!
+  const lockedOption = (await openMenu(lockedTarget)).find(item => item.textContent === `${group.title}（已锁定或处理中）`)!
+  assert.equal(lockedOption.getAttribute('aria-disabled'), 'true', '处理中的分组不能作为移入目标')
+  await React.act(async () => lockedTarget.click())
   await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
   assert.equal(container.querySelector('[aria-labelledby="design-group-move-title"]'), null)
   await React.act(async () => f.useDesignCanvas.setState({ processing: {} }))
@@ -474,14 +484,14 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   assert.equal(globalArrange()!.disabled, true, '成员忙碌时底部排布按钮禁用')
   await React.act(async () => f.useDesignCanvas.setState({ processing: {} }))
   await React.act(async () => navigation.onView({ x: -30, y: -40 }, .4, 'custom'))
-  const staleText = () => container.querySelector('[aria-label="文本容器工具"]')?.textContent?.includes('待同步')
+  const sourceNotice = () => /待同步|上游文稿已修改/.test(container.querySelector('[aria-label="文本容器工具"]')?.textContent ?? '')
   await React.act(async () => f.useDesignCanvas.getState().select('s', ['a'], 'a'))
-  assert.equal(staleText(), false, '组外来源文稿未变化时组内分镜不报待同步')
+  assert.equal(sourceNotice(), false)
   const source = f.persisted().nodes.find(node => node.id === 'outside') as TextCanvasNode
   f.external({ type: 'node.update', nodeId: source.id, patch: { type: 'text', content: `${source.content}\n补充` } })
   await React.act(async () => {})
-  assert.equal(staleText(), true, '组外来源文稿变化仍要提示待同步')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-canvas-node="a"] button')!.click())
+  assert.equal(sourceNotice(), false, '正常迭代不额外展示来源变化状态')
+  await React.act(async () => container.querySelector('[data-canvas-node="a"]')!.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true })))
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="保存白板"]')!.click())
   assert.match((f.persisted().nodes.find(node => node.id === 'a') as TextCanvasNode).content, /已编辑/)
   await React.act(async () => f.useDesignCanvas.getState().select('s', ['a', 'b'], 'b'))
