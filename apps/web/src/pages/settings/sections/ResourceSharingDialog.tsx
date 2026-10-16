@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import type { ShareableResourceType, UserSummary, ResourceRecipients, ShareTargets } from '@monkeyai/protocol'
+import { ROOT_GROUP_ID, type ShareableResourceType, type UserSummary, type ResourceRecipients, type ShareTargets } from '@monkeyai/protocol'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
@@ -20,7 +20,8 @@ const MAX_RECIPIENTS = 100
 const SEARCH_LIMIT = 20
 /** 分组标签页不带关键词列出的上限，即服务端允许的最大 limit */
 const GROUP_LIST_LIMIT = 100
-type Recipient = UserSummary & { type: 'user' | 'group' }
+type Recipient = UserSummary & { type: 'user' | 'group'; parent_id?: string }
+type GroupNode = { group: Recipient; children: GroupNode[] }
 type SearchState = { query: string; type: Recipient['type']; pending: boolean; users: Recipient[]; error: string | null }
 type GroupListState = { status: 'pending' | 'ready' | 'error' | 'unsupported'; groups: Recipient[]; error: string | null }
 /** 旧服务端仍要求搜索关键词：运行时以 group_list_unsupported 原因码拒绝，弹窗退回搜索而不是报错 */
@@ -38,6 +39,22 @@ function shareTargets(recipients: Recipient[]): ShareTargets {
 
 function userLabel(user: UserSummary): string {
   return user.email ? user.name + ' (' + user.email + ')' : user.name === user.id ? user.id : user.name + ' (' + user.id + ')'
+}
+
+/** 把列出的分组按 parent_id 组成树：根组排最前，父组不在结果里（例如超出列表上限）的分组当作顶层，同级按名称排序。 */
+function groupTree(groups: Recipient[]): GroupNode[] {
+  const ids = new Set(groups.map((group) => group.id))
+  const children = new Map<string | undefined, Recipient[]>()
+  for (const group of groups) {
+    const parent = group.parent_id && ids.has(group.parent_id) && group.parent_id !== group.id ? group.parent_id : undefined
+    children.set(parent, [...(children.get(parent) ?? []), group])
+  }
+  const build = (parent: string | undefined, seen: Set<string>): GroupNode[] =>
+    (children.get(parent) ?? [])
+      .filter((group) => !seen.has(group.id))
+      .sort((a, b) => Number(b.id === ROOT_GROUP_ID) - Number(a.id === ROOT_GROUP_ID) || a.name.localeCompare(b.name))
+      .map((group) => ({ group, children: build(group.id, new Set([...seen, group.id])) }))
+  return build(undefined, new Set())
 }
 
 export function ResourceSharingDialog({ resource, onClose }: { resource: { kind: ShareableResourceType; id: string; name: string }; onClose: () => void }) {
@@ -71,9 +88,11 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   const searchPending = Boolean(q) && !queryTooLong && (!searchMatches || search.pending)
   const results = searchMatches ? search.users : []
   const searchError = searchMatches ? search.error : null
-  // 分组标签页没有关键词时展示分组列表；有关键词时与用户一样走服务端搜索
+  // 分组标签页没有关键词时按树展示全部分组；有关键词时与用户一样走服务端搜索，结果平铺
   const listing = targetType === 'group' && !q
-  const candidates = listing ? (groupList?.status === 'ready' ? groupList.groups : null) : q && !queryTooLong && !searchPending && !searchError ? results : null
+  const tree = listing && groupList?.status === 'ready' ? groupTree(groupList.groups) : null
+  const treeEmpty = tree !== null && !groupList?.groups.some((group) => group.id !== ROOT_GROUP_ID)
+  const candidates = !listing && q && !queryTooLong && !searchPending && !searchError ? results : null
 
   useEffect(() => {
     mounted.current = true
@@ -170,6 +189,54 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
         toast.success(t('settings.resources.sharing.sharedTargets', { count: users.length }))
       },
     )
+  }
+
+  /** 搜索结果与分组树共用的一行：复选框、名称与可选的说明；根组不能共享，复选框常禁用并说明原因 */
+  function recipientRow(user: Recipient, options: { detail?: string; inherited?: boolean } = {}) {
+    const key = recipientKey(user)
+    const root = user.type === 'group' && user.id === ROOT_GROUP_ID
+    const alreadyShared = recipientIds.has(key)
+    const checked = selectedIds.has(key)
+    return (
+      <label className={'flex items-center gap-3 px-3 py-2 ' + (root ? 'cursor-default' : 'cursor-pointer')}>
+        <Checkbox
+          checked={alreadyShared || checked}
+          disabled={root || !ready || busy || alreadyShared || (!checked && selected.length >= MAX_RECIPIENTS)}
+          aria-label={userLabel(user)}
+          onCheckedChange={(value) => {
+            if (root || !ready || busy || alreadyShared) return
+            setSelected((previous) => {
+              if (!value) return previous.filter((item) => recipientKey(item) !== key)
+              return previous.some((item) => recipientKey(item) === key) || previous.length >= MAX_RECIPIENTS ? previous : [...previous, user]
+            })
+          }}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm" title={user.name}>{user.name}</span>
+          {root ? (
+            <span className="block text-xs text-muted-foreground">{t('settings.resources.sharing.rootGroupHint')}</span>
+          ) : (
+            options.detail && <span className="block truncate text-xs text-muted-foreground">{options.detail}</span>
+          )}
+        </span>
+        {root && <Badge variant="outline">{t('settings.resources.sharing.rootGroup')}</Badge>}
+        {alreadyShared && <Badge variant="outline">{t('settings.resources.sharing.alreadyShared')}</Badge>}
+        {!alreadyShared && options.inherited && <Badge variant="secondary">{t('settings.resources.sharing.inheritedShare')}</Badge>}
+      </label>
+    )
+  }
+
+  /** 递归渲染分组树；上级已共享时下级标“已随上级共享”，仍可单独勾选 */
+  function renderTree(nodes: GroupNode[], inherited: boolean) {
+    return nodes.map(({ group, children }) => {
+      const shared = recipientIds.has(recipientKey(group))
+      return (
+        <li key={recipientKey(group)}>
+          {recipientRow(group, { inherited })}
+          {children.length > 0 && <ul className="ml-5 border-l pl-1">{renderTree(children, inherited || shared)}</ul>}
+        </li>
+      )
+    })
   }
 
   return (
@@ -280,40 +347,26 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               </div>
             )}
             {listing && groupList?.status === 'unsupported' && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.groupListUnsupported')}</p>}
+            {tree &&
+              (treeEmpty ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {t('settings.resources.sharing.groupListEmpty')}
+                </p>
+              ) : (
+                <ul aria-label={t('settings.resources.sharing.groupTree')} className="max-h-64 overflow-y-auto rounded-md border p-1">
+                  {renderTree(tree, false)}
+                </ul>
+              ))}
             {candidates &&
               (candidates.length === 0 ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  {t(listing ? 'settings.resources.sharing.groupListEmpty' : targetType === 'group' ? 'settings.resources.sharing.noGroups' : 'settings.resources.sharing.noResults')}
+                  {t(targetType === 'group' ? 'settings.resources.sharing.noGroups' : 'settings.resources.sharing.noResults')}
                 </p>
               ) : (
-                <ul aria-label={t(listing ? 'settings.resources.sharing.groupList' : 'settings.resources.sharing.searchResults')} className="max-h-52 divide-y overflow-y-auto rounded-md border">
-                  {candidates.map((user) => {
-                    const alreadyShared = recipientIds.has(recipientKey(user))
-                    const checked = selectedIds.has(recipientKey(user))
-                    return (
-                      <li key={recipientKey(user)}>
-                        <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5">
-                          <Checkbox
-                            checked={alreadyShared || checked}
-                            disabled={!ready || busy || alreadyShared || (!checked && selected.length >= MAX_RECIPIENTS)}
-                            aria-label={userLabel(user)}
-                            onCheckedChange={(value) => {
-                              if (!ready || busy || alreadyShared) return
-                              setSelected((previous) => {
-                                if (!value) return previous.filter((item) => recipientKey(item) !== recipientKey(user))
-                                return previous.some((item) => recipientKey(item) === recipientKey(user)) || previous.length >= MAX_RECIPIENTS ? previous : [...previous, user]
-                              })
-                            }}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm">{user.name}</span>
-                            <span className="block truncate text-xs text-muted-foreground">{user.email || user.id}</span>
-                          </span>
-                          {alreadyShared && <Badge variant="outline">{t('settings.resources.sharing.alreadyShared')}</Badge>}
-                        </label>
-                      </li>
-                    )
-                  })}
+                <ul aria-label={t('settings.resources.sharing.searchResults')} className="max-h-52 divide-y overflow-y-auto rounded-md border">
+                  {candidates.map((user) => (
+                    <li key={recipientKey(user)}>{recipientRow(user, { detail: user.email || user.id })}</li>
+                  ))}
                 </ul>
               ))}
             {selected.length >= MAX_RECIPIENTS && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.selectionLimit')}</p>}

@@ -2394,43 +2394,61 @@ test('group search ignores responses from a previous tab and sharing failures re
   assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]'), null, 'failed mutation did not create a grant')
 })
 
-test('group tab lists groups without a keyword, loads once per dialog and returns to the list when the keyword is cleared', async (t) => {
-  const design = { id: 'group-a', name: 'Design', parent_id: 'root' }
-  const engineering = { id: 'group-b', name: 'Engineering', parent_id: 'root' }
+test('group tab shows the group tree without a keyword, loads once per dialog and returns to the tree when the keyword is cleared', async (t) => {
+  const ROOT = '00000000-0000-0000-0000-000000000000'
+  const root = { id: ROOT, name: 'Monkey AI' }
+  const design = { id: 'group-a', name: 'Design', parent_id: ROOT }
+  const engineering = { id: 'group-b', name: 'Engineering', parent_id: ROOT }
+  const frontend = { id: 'group-c', name: 'Frontend', parent_id: 'group-b' }
+  const orphan = { id: 'group-d', name: 'Orphan', parent_id: 'missing-parent' }
   const calls: unknown[][] = []
   const writes: unknown[] = []
   await mount(t, ResourceSharingDialog, {
     getRecipients: async () => ({ users: [], groups: [design] }),
     searchUsers: async () => [],
-    searchGroups: async (...args: unknown[]) => { calls.push(args); return args[0] === '' ? [design, engineering] : [engineering] },
+    searchGroups: async (...args: unknown[]) => { calls.push(args); return args[0] === '' ? [frontend, engineering, root, orphan, design] : [engineering] },
     shareResource: async (...args: unknown[]) => { writes.push(args) },
   }, { resource: { kind: 'rule', id: 'rule-id', name: 'Rule' }, onClose() {} })
   const dialog = document.querySelector('[role="dialog"]')!
+  const treeOf = () => dialog.querySelector('[aria-label="settings.resources.sharing.groupTree"]')
   assert.equal(calls.length, 0, 'the user tab does not load groups')
-  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null)
+  assert.equal(treeOf(), null)
   await click(button('settings.resources.sharing.groups', dialog))
   assert.deepEqual(calls, [['', 100]], 'the group tab lists groups with the server maximum and no keyword')
-  const list = dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]')!
-  assert.ok(list, 'groups are listed without typing')
-  assert.equal(list.querySelectorAll('li').length, 2)
-  assert.match(list.textContent!, /settings.resources.sharing.alreadyShared/, 'the already shared group is marked')
-  await click(dialog.querySelector('[role="checkbox"][aria-label="Design (group-a)"]') as HTMLElement)
-  assert.equal(button('settings.resources.sharing.action', dialog).disabled, true, 'an already shared group cannot be selected again')
-  await click(dialog.querySelector('[role="checkbox"][aria-label="Engineering (group-b)"]') as HTMLElement)
+  const tree = treeOf()!
+  assert.ok(tree, 'the tree renders without typing')
+  const labels = [...tree.querySelectorAll('[role="checkbox"]')].map((node) => node.getAttribute('aria-label'))
+  assert.deepEqual(labels, [`Monkey AI (${ROOT})`, 'Design (group-a)', 'Engineering (group-b)', 'Frontend (group-c)', 'Orphan (group-d)'], 'root first, siblings by name, children after their parent, orphans at the top level')
+  const topLevel = [...tree.children].map((item) => item.querySelector('[role="checkbox"]')!.getAttribute('aria-label'))
+  assert.deepEqual(topLevel, [`Monkey AI (${ROOT})`, 'Orphan (group-d)'], 'only the root and groups whose parent is missing are top-level items')
+  const rootItem = tree.children[0]
+  assert.ok(rootItem.querySelector(':scope > ul [aria-label="Design (group-a)"]'), 'children of the root are nested under it')
+  const engineeringItem = rootItem.querySelector(':scope > ul > li:nth-child(2)')!
+  assert.ok(engineeringItem.querySelector(':scope > ul [aria-label="Frontend (group-c)"]'), 'grandchildren nest under their parent')
+  assert.match(rootItem.firstElementChild!.textContent!, /settings.resources.sharing.rootGroup/, 'the root is labelled')
+  assert.match(tree.textContent!, /settings.resources.sharing.alreadyShared/, 'the already shared group is marked')
+  assert.doesNotMatch(tree.textContent!, /settings.resources.sharing.inheritedShare/, 'nothing is covered by a parent yet')
+  await click(tree.querySelector(`[role="checkbox"][aria-label="Monkey AI (${ROOT})"]`) as HTMLElement)
+  await click(tree.querySelector('[role="checkbox"][aria-label="Design (group-a)"]') as HTMLElement)
+  assert.equal(button('settings.resources.sharing.action', dialog).disabled, true, 'neither the root nor an already shared group can be selected')
+  await click(tree.querySelector('[role="checkbox"][aria-label="Engineering (group-b)"]') as HTMLElement)
   await click(button('settings.resources.sharing.shareSelected', dialog))
   assert.deepEqual(writes, [['rule', 'rule-id', { group_ids: ['group-b'] }]])
+  const frontendRow = treeOf()!.querySelector('[role="checkbox"][aria-label="Frontend (group-c)"]')!.closest('label')!
+  assert.match(frontendRow.textContent!, /settings.resources.sharing.inheritedShare/, 'a child of a shared group is marked as covered')
+  assert.equal(frontendRow.querySelector('[role="checkbox"]')!.getAttribute('aria-checked'), 'false', 'but it can still be selected on its own')
   await click(button('settings.resources.sharing.users', dialog))
-  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null, 'the user tab hides the group list')
+  assert.equal(treeOf(), null, 'the user tab hides the tree')
   await click(button('settings.resources.sharing.groups', dialog))
-  assert.equal(calls.length, 1, 'switching tabs reuses the loaded list')
+  assert.equal(calls.length, 1, 'switching tabs reuses the loaded groups')
   await type('resource-share-search', 'Eng')
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); await tick() })
   assert.deepEqual(calls.at(-1), ['Eng'], 'a keyword searches on the server')
-  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null)
-  assert.ok(dialog.querySelector('[aria-label="settings.resources.sharing.searchResults"]'))
+  assert.equal(treeOf(), null)
+  assert.ok(dialog.querySelector('[aria-label="settings.resources.sharing.searchResults"]'), 'search results are flat')
   await type('resource-share-search', '')
-  assert.ok(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), 'clearing the keyword shows the list again')
-  assert.equal(calls.length, 2, 'the list is not reloaded after a search')
+  assert.ok(treeOf(), 'clearing the keyword shows the tree again')
+  assert.equal(calls.length, 2, 'the groups are not reloaded after a search')
 })
 
 test('group list failures offer a retry and servers that require a keyword fall back to search without an error', async (t) => {
@@ -2454,7 +2472,7 @@ test('group list failures offer a retry and servers that require a keyword fall 
   await click(button('settings.resources.sharing.retry', alert))
   assert.equal(dialog.querySelector('[role="alert"]'), null, 'an unsupported listing is a hint, not an error')
   assert.match(dialog.textContent!, /settings.resources.sharing.groupListUnsupported/)
-  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupList"]'), null)
+  assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.groupTree"]'), null)
   await type('resource-share-search', 'Eng')
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); await tick() })
   assert.ok(dialog.querySelector('[role="checkbox"][aria-label="Engineering (group)"]'), 'keyword search still works')

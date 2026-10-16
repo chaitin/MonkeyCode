@@ -12,6 +12,7 @@ export type { FeedbackCategory, FeedbackPlatform, FeedbackImageType, FeedbackSub
 export { FEEDBACK_CATEGORIES, FEEDBACK_PLATFORMS, FEEDBACK_IMAGE_TYPES, FEEDBACK_CONTENT_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MIN, FEEDBACK_RATING_MAX, FEEDBACK_IDEMPOTENCY_KEY, parseFeedbackImage } from './feedback.ts'
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, RemovedSkill, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { connectorServerKey, isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
+export { ROOT_GROUP_ID } from './resources.ts'
 export { DESIGN_TYPES, DESIGN_AGENT_TOOL_ALLOWLIST } from './design.ts'
 export { DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, DESIGN_CANVAS_TOOLS, DESIGN_CAPABILITY_ID, DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME, DESIGN_UI_MCP_NAME, DESIGN_UI_TOOLS, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_MEDIA_STAGES } from './design-canvas.ts'
 export type { DesignType, DesignTaskPhase, DesignResourceRef, DesignCatalogItem, DesignCatalogRequest, DesignCatalogDetailRequest, DesignCatalog, DesignTaskSelection, DesignSnapshotState, DesignTaskState } from './design'

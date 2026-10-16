@@ -12,10 +12,13 @@ export type ResourceOrigin = 'server' | 'local' | 'builtin'
 
 export type ShareableResourceType = 'model' | 'rule' | 'skill' | 'connector' | 'expert'
 
+/** 虚拟根组：列出分组时作为树根返回，包含全部成员，服务端拒绝把它作为共享对象。 */
+export const ROOT_GROUP_ID = '00000000-0000-0000-0000-000000000000'
+
 export interface GroupSummary {
   id: string
   name: string
-  /** 缺少分组摘要时保留 ID，仍可撤销授权。 */
+  /** 缺少分组摘要时保留 ID，仍可撤销授权；根组没有父组。 */
   parent_id?: string
 }
 

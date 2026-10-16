@@ -124,8 +124,8 @@ func TestResourceSharingReadsAndMutatesDirectUsersAndGroups(t *testing.T) {
 	}
 }
 
-func TestGroupSearchValidatesResponseAndExcludesRoot(t *testing.T) {
-	response := map[string]any{"groups": []GroupSummary{{ID: rootGroupID, Name: "Root", ParentID: rootGroupID}, {ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}, {ID: strings.ToUpper(sharingGroup), Name: "duplicate", ParentID: rootGroupID}}}
+func TestGroupSearchValidatesResponseAndKeepsRoot(t *testing.T) {
+	response := map[string]any{"groups": []GroupSummary{{ID: rootGroupID, Name: "Root"}, {ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}, {ID: strings.ToUpper(sharingGroup), Name: "duplicate", ParentID: rootGroupID}}}
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -138,7 +138,7 @@ func TestGroupSearchValidatesResponseAndExcludesRoot(t *testing.T) {
 	client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
 	ctx := context.Background()
 	groups, err := client.SearchGroups(ctx, " R&D ", 20)
-	if err != nil || !reflect.DeepEqual(groups, []GroupSummary{{ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}) {
+	if err != nil || !reflect.DeepEqual(groups, []GroupSummary{{ID: rootGroupID, Name: "Root"}, {ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}) {
 		t.Fatalf("%+v %v", groups, err)
 	}
 	if _, err := client.SearchGroups(ctx, strings.Repeat("组", 67), 20); err == nil {
@@ -165,7 +165,7 @@ func TestGroupListToleratesRootWithNullParent(t *testing.T) {
 	defer server.Close()
 	client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
 	groups, err := client.SearchGroups(context.Background(), "", 100)
-	want := []GroupSummary{{ID: sharingGroup, Name: "Monkey King", ParentID: rootGroupID}, {ID: sharingUser, Name: "Orphan"}}
+	want := []GroupSummary{{ID: rootGroupID, Name: "Monkey AI"}, {ID: sharingGroup, Name: "Monkey King", ParentID: rootGroupID}, {ID: sharingUser, Name: "Orphan"}}
 	if err != nil || !reflect.DeepEqual(groups, want) {
 		t.Fatalf("%+v %v", groups, err)
 	}
@@ -190,7 +190,7 @@ func TestGroupListOmitsQueryAndReportsUnsupportedServers(t *testing.T) {
 	client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
 	ctx := context.Background()
 	groups, err := client.SearchGroups(ctx, " ", 100)
-	if err != nil || !reflect.DeepEqual(groups, []GroupSummary{{ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}) {
+	if err != nil || !reflect.DeepEqual(groups, []GroupSummary{{ID: rootGroupID, Name: "Root", ParentID: rootGroupID}, {ID: sharingGroup, Name: "R&D", ParentID: rootGroupID}}) {
 		t.Fatalf("%+v %v", groups, err)
 	}
 	status = http.StatusBadRequest

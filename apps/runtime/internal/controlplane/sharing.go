@@ -146,10 +146,11 @@ func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit i
 		if err != nil || !hasName {
 			return nil, errors.New("Invalid group search response")
 		}
-		if id == rootGroupID || seen[id] {
+		if seen[id] {
 			continue
 		}
-		// 服务端列出全部分组时会带上虚拟根组，根组和顶层分组的 parent_id 可能是 null；没有父组就留空
+		// 服务端列出全部分组时会带上虚拟根组作为树根，根组和顶层分组的 parent_id 可能是 null；没有父组就留空。
+		// 根组保留给客户端画树，但 ValidateShareTargets 仍拒绝把它作为共享对象。
 		parentID := ""
 		if parent, _ := group["parent_id"].(string); parent != "" {
 			if parentID, err = store.ResourceID(parent); err != nil {
