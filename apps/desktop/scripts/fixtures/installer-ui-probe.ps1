@@ -62,12 +62,11 @@ $script:confirmed = $false
 $script:pages = 0
 $script:lastPage = ''
 $script:completionWatch = $null
-# 诊断用：记录被跳过的可见窗口属于哪些进程、文本是什么。
-$script:seenPids = [Collections.Generic.HashSet[uint32]]::new()
-$script:seenWindows = [Collections.Generic.List[string]]::new()
-# 安装器自己的窗口也要记：只看「非安装器窗口」无法判断弹窗到底有没有出现、
-# 属于哪个进程、里面有什么文本。
-$script:installerWindows = [Collections.Generic.List[string]]::new()
+# 诊断用：枚举到的窗口各留一份。只看「非安装器窗口」无法判断弹窗到底有没有出现、
+# 属于哪个进程、里面有什么文本。按 pid+类+标题 去重，不按轮询次数计数——之前用
+# 「记录满 20 条就停」，同一个窗口一秒就占满，真正晚出现的弹窗一条都留不下。
+$script:installerWindows = [Collections.Generic.Dictionary[string,string]]::new()
+$script:allTopLevel = [Collections.Generic.Dictionary[string,string]]::new()
 # 窗口归属同时看路径与进程树。安装器在 .onInit 里 SetSilent 改变静默状态时会重启
 # 自己，实测重启后的进程 PID 和可执行文件路径都变了（弹窗落在它名下），但它仍是原
 # 进程的子孙。只按路径判定会把它当成无关窗口，只按握手 PID 判定更早就会漏。
@@ -136,11 +135,14 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
       [void][InstallerDialogProbe]::GetWindowThreadProcessId($window, [ref]$owner)
       if (-not [InstallerDialogProbe]::IsWindowVisible($window)) { return $true }
       if (-not (Test-InstallerProcess $owner)) {
-        # 只在新见到一个 PID 时记录，避免 100ms 轮询把采样槽位重复占满。
-        if ($script:seenPids.Add($owner) -and $script:seenWindows.Count -lt 20) {
+        # 非安装器窗口也去重记一份：弹窗若根本不在这里，说明它没出现在枚举结果里。
+        if ($script:allTopLevel.Count -lt 60) {
           $title = [Text.StringBuilder]::new(256)
           [void][InstallerDialogProbe]::GetWindowText($window, $title, $title.Capacity)
-          [void]$script:seenWindows.Add("pid=$owner title=$($title.ToString())")
+          $class = [Text.StringBuilder]::new(256)
+          [void][InstallerDialogProbe]::GetClassName($window, $class, $class.Capacity)
+          $key = "$owner|$($class.ToString())|$($title.ToString())"
+          if (-not $script:allTopLevel.ContainsKey($key)) { $script:allTopLevel[$key] = 'seen' }
         }
         return $true
       }
@@ -173,14 +175,17 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
       }
       [void][InstallerDialogProbe]::EnumChildWindows($window, $visitChild, [IntPtr]::Zero)
       $page = $script:pageText.ToString()
-      if ($script:installerWindows.Count -lt 20) {
-        $selfTitle = [Text.StringBuilder]::new(256)
-        [void][InstallerDialogProbe]::GetWindowText($window, $selfTitle, $selfTitle.Capacity)
-        $selfClass = [Text.StringBuilder]::new(256)
-        [void][InstallerDialogProbe]::GetClassName($window, $selfClass, $selfClass.Capacity)
+      $selfTitle = [Text.StringBuilder]::new(256)
+      [void][InstallerDialogProbe]::GetWindowText($window, $selfTitle, $selfTitle.Capacity)
+      $selfClass = [Text.StringBuilder]::new(256)
+      [void][InstallerDialogProbe]::GetClassName($window, $selfClass, $selfClass.Capacity)
+      # 按 pid+类+标题 去重：同一个窗口反复出现只留一条，但不同窗口（例如向导页与
+      # 后出现的错误弹窗）各留一条，弹窗时间再晚也不会被计数上限挤掉。
+      $key = "$owner|$($selfClass.ToString())|$($selfTitle.ToString())"
+      if (-not $script:installerWindows.ContainsKey($key)) {
         $flat = ($page -replace '\r?\n', ' / ').Trim()
-        if ($flat.Length -gt 160) { $flat = $flat.Substring(0, 160) + '…' }
-        [void]$script:installerWindows.Add("pid=$owner class=$($selfClass.ToString()) title=$($selfTitle.ToString()) matching=$($script:matchingText) text=$flat")
+        if ($flat.Length -gt 400) { $flat = $flat.Substring(0, 400) + '…' }
+        $script:installerWindows[$key] = "pid=$owner class=$($selfClass.ToString()) title=$($selfTitle.ToString()) matching=$($script:matchingText) text=$flat"
       }
       # 本文件必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，
       # 中文的末字节会被当作 GBK 前导字节吃掉换行，注释与下一行代码合并后整份脚本解析失败。
@@ -228,10 +233,10 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
 }
 if (-not $script:confirmed) {
   # 把看到的东西写进日志再抛错：只说超时无法区分「弹窗根本没出现」和「窗口属于
-  # 非安装器进程」。安装器自己的窗口单独列出，含标题与子窗口文本。
+  # 非安装器进程」。安装器窗口与所有顶层窗口分别去重列出，含标题与子窗口文本。
   $notes = ($script:installerPids.Keys | Sort-Object | ForEach-Object { "[pid=$_ installer=$($script:installerPids[$_]) $($script:pidNotes[$_])]" }) -join ' '
-  $mine = if ($script:installerWindows.Count) { $script:installerWindows -join ' || ' } else { '无' }
-  $sample = if ($script:seenWindows.Count) { $script:seenWindows -join ' | ' } else { '无' }
-  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId; 查过的进程: $notes; 安装器窗口: $mine; 非安装器窗口: $sample)"
+  $mine = if ($script:installerWindows.Count) { (@($script:installerWindows.Values) -join ' || ') } else { '无' }
+  $top = if ($script:allTopLevel.Count) { (@($script:allTopLevel.Keys) -join ' | ') } else { '无' }
+  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId; 查过的进程: $notes; 安装器窗口: $mine; 顶层窗口: $top)"
 }
 $initialProcess.Dispose()
