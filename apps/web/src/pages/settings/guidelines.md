@@ -6,7 +6,7 @@
 
 - `ClampedText.tsx`：说明文字截断与全文气泡；测量实际高度后决定是否显示。
 - `HeaderEditor.tsx`：请求头行编辑、校验与遮蔽值转换；凭证、新建连接器和本地 MCP 共用。
-- `ResourceEditor.tsx`：常显的共享按钮、资源操作菜单与编辑、删除、预览弹窗；写入失败时保留输入。
+- `ResourceEditor.tsx`：常显的共享按钮、资源操作菜单与编辑、删除、预览弹窗；写入失败时保留输入，skill_package_rejected 原因码翻成 importRejected 提示。
 - `ResourceGroup.tsx`：资源来源、检索、团队资源的标签筛选、默认启用筛选与分页控件。
 - `ResourceItems.tsx`：只读专家详情；展示指令、规则、技能和连接器依赖，名称按界面语言显示。
 - `ResourceList.tsx`：资源表格、列表行、创建者与创建按钮；行首可换成专家头像或连接器图标；分区注入具体操作。

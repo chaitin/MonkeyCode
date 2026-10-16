@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 archive/zip、CRC 校验、本机文件读取和技能包限额。
  * [OUTPUT]: 提供原包校验、规范化文件读取和有界 ZIP 重写。
- * [POS]: 本机导入按普通文件计数；上传另按全部条目限额，标准包不重写。
+ * [POS]: 本机导入按普通文件计数；上传按全部条目套同一本机上限，不镜像服务端策略限额；标准包不重写。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -144,7 +144,7 @@ func (z *skillZip) readEntries() error {
 }
 
 func (z *skillZip) packageBytes() ([]byte, error) {
-	// 服务端限额包含目录；本机读取仅在 validateHeaders 中计算普通文件。
+	// 上传按全部条目（含目录）套本机上限；本机读取仅在 validateHeaders 中计算普通文件。服务端策略限额由服务端判定。
 	if len(z.archive.File) > skillMaxFiles {
 		return nil, errors.New("Too many files in ZIP")
 	}

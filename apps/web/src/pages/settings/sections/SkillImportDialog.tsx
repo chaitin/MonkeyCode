@@ -20,6 +20,8 @@ const ERROR_KEYS: Record<string, string> = {
   skill_import_multiple_manifests: 'multipleImportManifests',
   skill_import_invalid_name: 'invalidImportName',
   skill_import_missing_description: 'missingImportDescription',
+  // 服务端按自己的限额和结构规则拒绝了包；本机不再镜像那些数字，提示里也不写死
+  skill_package_rejected: 'importRejected',
 }
 
 export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose: () => void }) {

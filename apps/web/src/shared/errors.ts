@@ -10,7 +10,8 @@ export function errorMessage(error: unknown): string {
     if (typeof value !== 'object') return ''
     const object = value as { message?: unknown; data?: unknown; details?: unknown; reason?: unknown }
     const message = typeof object.message === 'string' ? unwrap(object.message, depth + 1) : ''
-    if (message && !/^(?:Internal error|Invalid params|Unknown error|Error)$/i.test(message)) return message
+    // 运行时的 "Invalid params" / "Invalid request" 信封本身不说明原因，真正的原因码在 data.reason 里
+    if (message && !/^(?:Internal error|Invalid params|Invalid request|Unknown error|Error)$/i.test(message)) return message
     const data = unwrap(object.data, depth + 1) || unwrap(object.details, depth + 1)
     return data || (typeof object.reason === 'string' ? object.reason : message)
   }

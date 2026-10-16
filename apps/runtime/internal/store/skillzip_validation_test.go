@@ -39,20 +39,35 @@ func TestSkillZipPreservesLocalFileCountLimit(t *testing.T) {
 	for _, separator := range []string{"/", `\`} {
 		t.Run(separator, func(t *testing.T) {
 			files := []importZipFile{{"SKILL.md", importManifest, 0644}}
-			for i := 0; i < 250; i++ {
-				directory := fmt.Sprintf("d%03d%s", i, separator)
+			for i := 0; i < 2500; i++ {
+				directory := fmt.Sprintf("d%04d%s", i, separator)
 				files = append(files, importZipFile{directory, "", os.ModeDir | 0755}, importZipFile{directory + "file", "x", 0644})
 			}
 			file := importZipPath(t, importZip(t, files))
 			entries, err := ReadSkillEntries(file)
-			if err != nil || len(entries) != 251 {
-				t.Fatalf("251 files and 250 directories must remain importable locally: %d, %v", len(entries), err)
+			if err != nil || len(entries) != 2501 {
+				t.Fatalf("2501 files and 2500 directories must remain importable locally: %d, %v", len(entries), err)
 			}
-			// 云端按全部条目限额，本机只计算普通文件。
+			// 上传按全部条目（含目录）套本机上限：5001 个条目超出 5000，本机只计算普通文件。
 			if _, err := ReadSkillPackage(file); err == nil || err.Error() != "Too many files in ZIP" {
 				t.Fatalf("upload entry limit: %v", err)
 			}
 		})
+	}
+}
+
+func TestSkillZipDoesNotMirrorServerFileCountPolicy(t *testing.T) {
+	// 服务端的文件数策略（历史上是 500）由服务端判定并以 skill_package_rejected 回报；本机只守 5000 的资源上限。
+	files := []importZipFile{{"SKILL.md", importManifest, 0644}}
+	for i := 0; i < 600; i++ {
+		files = append(files, importZipFile{fmt.Sprintf("file-%03d", i), "x", 0644})
+	}
+	file := importZipPath(t, importZip(t, files))
+	if entries, err := ReadSkillEntries(file); err != nil || len(entries) != 601 {
+		t.Fatalf("601 files must import locally: %d, %v", len(entries), err)
+	}
+	if _, err := ReadSkillPackage(file); err != nil {
+		t.Fatalf("601 files must be uploadable from the client: %v", err)
 	}
 }
 
@@ -190,10 +205,10 @@ func TestSkillZipBoundsOutputWhileCopyingAndClosing(t *testing.T) {
 	}
 }
 
-func TestSkillZipRejectsMoreThan500RegularFiles(t *testing.T) {
+func TestSkillZipRejectsMoreThan5000RegularFiles(t *testing.T) {
 	files := []importZipFile{{"SKILL.md", importManifest, 0644}}
-	for i := 0; i < 500; i++ {
-		files = append(files, importZipFile{fmt.Sprintf("file-%03d", i), "x", 0644})
+	for i := 0; i < 5000; i++ {
+		files = append(files, importZipFile{fmt.Sprintf("file-%04d", i), "x", 0644})
 	}
 	file := importZipPath(t, importZip(t, files))
 	if _, err := ReadSkillEntries(file); err == nil || err.Error() != "Too many files in ZIP" {

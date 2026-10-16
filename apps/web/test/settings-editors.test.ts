@@ -712,10 +712,11 @@ async function submit(times = 1) {
 }
 
 test('skill import previews selected ZIPs before confirmation and keeps progress and results in the dialog', async (t) => {
-  t.mock.method(importHost, 'pickFiles', async () => [{ name: 'first.zip', uri: 'file:///first.zip' }, { name: 'second.zip', uri: 'file:///second.zip' }])
+  t.mock.method(importHost, 'pickFiles', async () => [{ name: 'first.zip', uri: 'file:///first.zip' }, { name: 'second.zip', uri: 'file:///second.zip' }, { name: 'third.zip', uri: 'file:///third.zip' }])
   const sources = [
     { path: '/first.zip', name: 'first.zip', skillName: 'first', description: 'First instructions', fileCount: 2 },
     { path: '/second.zip', name: 'second.zip', skillName: 'second', description: 'Second instructions', fileCount: 1 },
+    { path: '/third.zip', name: 'third.zip', skillName: 'third', description: 'Third instructions', fileCount: 800 },
   ]
   let parsed!: (items: unknown[]) => void, finish!: (results: unknown[]) => void, updateProgress!: (value: unknown) => void
   const discovered: string[][] = [], received: unknown[][] = []
@@ -734,7 +735,7 @@ test('skill import previews selected ZIPs before confirmation and keeps progress
   await click(button('settings.skills.categories.mine', container))
   await click(button('settings.skills.import'))
   await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.skills.fromZip') as HTMLElement)
-  assert.deepEqual(discovered, [['file:///first.zip', 'file:///second.zip']])
+  assert.deepEqual(discovered, [['file:///first.zip', 'file:///second.zip', 'file:///third.zip']])
   const dialog = document.querySelector('[role="dialog"]')!
   assert.ok(dialog)
   assert.match(dialog.textContent!, /settings.skills.parsingImport/)
@@ -758,12 +759,14 @@ test('skill import previews selected ZIPs before confirmation and keeps progress
   })
   assert.equal(dialog.querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow'), '1')
   await React.act(async () => {
-    finish([first, { path: '/second.zip', name: 'second', error: 'HTTP 409: duplicate' }])
+    finish([first, { path: '/second.zip', name: 'second', error: 'HTTP 409: duplicate' }, { path: '/third.zip', name: 'third', error: 'skill_package_rejected' }])
     await tick()
   })
   const results = dialog.querySelector('[aria-label="settings.skills.importResults"]')!
   assert.match(results.textContent!, /first.*settings.skills.importedLabel/)
   assert.match(results.textContent!, /second.*settings.skills.importConflict.*settings.skills.importFailedLabel/)
+  // 服务端拒绝包只带原因码：弹窗翻成固定提示，不透传服务端正文
+  assert.match(results.textContent!, /third.*settings.skills.importRejected.*settings.skills.importFailedLabel/)
   assert.equal(container.querySelector('[aria-label="settings.skills.importResults"]'), null)
   await click(button('settings.skills.importDone', dialog))
   assert.equal(document.querySelector('[role="dialog"]'), null)

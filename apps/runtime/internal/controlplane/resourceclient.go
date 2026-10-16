@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
- * [OUTPUT]: 提供资源读写、技能上传、共享和连接器凭证接口；专家只读预览带多语言文本。
+ * [OUTPUT]: 提供资源读写、技能上传、共享和连接器凭证接口；专家只读预览带多语言文本；服务端拒绝技能包时返回 ErrSkillPackageRejected 哨兵，不带正文。
  * [POS]: 控制面资源客户端，写入前核对所有权并提交调用方的 ETag。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -675,10 +675,18 @@ func (c *ResourceClient) upload(ctx context.Context, data []byte, id, etag strin
 	headers.Set("Content-Type", form.FormDataContentType())
 	response, err := c.fetchDetail(ctx, path, RequestOptions{Method: method, Headers: headers, Body: body.Bytes()})
 	if err != nil {
+		// 服务端按自己的限额和结构规则拒绝包（400，经代理时可能是 413）：本机不镜像这些策略，
+		// 只回哨兵让界面给出可读提示；服务端正文按控制面约定不透传。
+		if IsStatus(err, http.StatusBadRequest) || IsStatus(err, http.StatusRequestEntityTooLarge) {
+			return nil, ErrSkillPackageRejected
+		}
 		return nil, err
 	}
 	return c.detail(response, resourceID)
 }
+
+// ErrSkillPackageRejected 表示服务端拒绝了上传的技能包：超出服务端限额或包结构不合规。
+var ErrSkillPackageRejected = errors.New("Server rejected the skill package")
 
 // ImportSkill 上传本机的技能 ZIP 或目录；id 非空时替换已有技能的包。
 func (c *ResourceClient) ImportSkill(ctx context.Context, path, id, etag string) (*ResourceDetail, error) {

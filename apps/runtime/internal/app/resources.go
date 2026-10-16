@@ -59,6 +59,15 @@ func (a *App) resourceMutation(ctx context.Context, kind string, operation func(
 	return out, nil
 }
 
+// skillUploadError 把服务端拒绝技能包转成 skill_package_rejected 原因码：本机不再镜像服务端的文件数等策略限额，
+// 界面按码给出可读提示；服务端正文按控制面约定不透传。
+func skillUploadError(err error) error {
+	if errors.Is(err, controlplane.ErrSkillPackageRejected) {
+		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "skill_package_rejected"}}
+	}
+	return err
+}
+
 func stringList(value any) []string {
 	out := []string{}
 	for _, item := range listAny(value) {
@@ -364,7 +373,7 @@ func (a *App) registerResources() {
 		return a.resourceMutation(ctx, "skill", func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.ImportSkill(ctx, p["path"].(string), optionalText(p["id"]), optionalText(p["etag"]))
 			if err != nil {
-				return nil, err
+				return nil, skillUploadError(err)
 			}
 			return detail, nil
 		})
@@ -373,7 +382,7 @@ func (a *App) registerResources() {
 		return a.resourceMutation(ctx, "skill", func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.CreateSkill(ctx, p["name"].(string), p["description"].(string), p["content"].(string))
 			if err != nil {
-				return nil, err
+				return nil, skillUploadError(err)
 			}
 			return detail, nil
 		})

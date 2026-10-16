@@ -492,6 +492,7 @@ export const settingsZh = {
     invalidImportName: '技能名称需为 1–64 个英文字母、数字、短横线或下划线，以字母或数字开头。',
     missingImportDescription: 'SKILL.md 中缺少 description 描述。',
     importConflict: '导入发生冲突，可能已存在同名技能。',
+    importRejected: '服务端拒绝了这个技能包，可能超出了服务端的体积或文件数限制，或 SKILL.md 不符合要求。',
     importProgress: '正在导入 {{current}}（已完成 {{completed}}/{{total}}）',
     importResults: '技能导入结果',
     importSummary: '已导入 {{success}} 个，失败 {{failed}} 个',

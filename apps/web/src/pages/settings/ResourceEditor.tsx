@@ -142,6 +142,9 @@ export function ResourceDialog({
     ? t('settings.resources.versionUnavailable')
     : /\bresource_revision_required\b/.test(text)
     ? t('settings.resources.versionRequired')
+    // 替换技能包被服务端拒绝：运行时只给原因码，不透传服务端的限额数字
+    : /\bskill_package_rejected\b/.test(text)
+    ? t('settings.skills.importRejected')
     : failure && /HTTP 412\b/.test(text)
     ? t('settings.resources.changed')
     : /HTTP 409/.test(text)

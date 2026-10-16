@@ -492,6 +492,7 @@ export const settingsEn = {
     invalidImportName: 'Skill names must be 1–64 letters, numbers, hyphens or underscores, starting with a letter or number.',
     missingImportDescription: 'SKILL.md is missing a description.',
     importConflict: 'Import conflict. A skill with this name may already exist.',
+    importRejected: 'The server rejected this skill package. It may exceed the server size or file-count limits, or SKILL.md may be invalid.',
     importProgress: 'Importing {{current}} ({{completed}}/{{total}} completed)',
     importResults: 'Skill import results',
     importSummary: '{{success}} imported, {{failed}} failed',

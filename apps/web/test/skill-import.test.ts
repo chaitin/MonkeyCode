@@ -33,6 +33,7 @@ test('confirmed batch imports run in order, retain per-file errors, and continue
     { path: '/skills/first', name: 'first' },
     { path: '/skills/empty', name: 'empty', error: 'skill_import_no_skills' },
     { path: '/skills/duplicate.zip', name: 'duplicate.zip' },
+    { path: '/skills/huge.zip', name: 'huge.zip' },
     { path: '/skills/last.zip', name: 'last.zip' },
   ]
   const uploads: string[] = [], progress: any[] = []
@@ -44,14 +45,16 @@ test('confirmed batch imports run in order, retain per-file errors, and continue
     await new Promise((resolve) => setImmediate(resolve))
     active--
     if (params.path.includes('duplicate')) throw { data: { details: 'HTTP 409: duplicate skill name' } }
+    // 服务端拒绝包：运行时只给原因码，信封文案是 "Invalid request"
+    if (params.path.includes('huge')) throw { code: -32600, message: 'Invalid request', data: { reason: 'skill_package_rejected' } }
     return { result: { resource: { name: params.path } }, config: { latest: params.path } }
   })
   const results = await store.getState().importSkills(sources, (value: unknown) => progress.push(value))
-  assert.deepEqual(uploads, ['/skills/first', '/skills/duplicate.zip', '/skills/last.zip'])
-  assert.deepEqual(results.map((result: any) => result.error), [null, 'skill_import_no_skills', 'HTTP 409: duplicate skill name', null])
+  assert.deepEqual(uploads, ['/skills/first', '/skills/duplicate.zip', '/skills/huge.zip', '/skills/last.zip'])
+  assert.deepEqual(results.map((result: any) => result.error), [null, 'skill_import_no_skills', 'HTTP 409: duplicate skill name', 'skill_package_rejected', null])
   assert.deepEqual(results.map((result: any) => result.name), sources.map((source) => source.name))
-  assert.deepEqual(progress.map((value) => value.completed), [0, 1, 2, 3, 4])
-  assert.ok(progress.every((value) => value.total === 4))
+  assert.deepEqual(progress.map((value) => value.completed), [0, 1, 2, 3, 4, 5])
+  assert.ok(progress.every((value) => value.total === 5))
   assert.deepEqual(progress.at(-1).results, results)
   assert.equal(progress[2].currentPath, '/skills/duplicate.zip')
   assert.equal(store.getState().config.latest, '/skills/last.zip')

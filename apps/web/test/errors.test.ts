@@ -18,6 +18,7 @@ test('ACP and Electron error envelopes retain their actual reason without stacks
   assert.equal(errors.errorMessage(new Error("Error invoking remote method 'models:set': Error: " + reason)), reason)
   assert.equal(errors.errorMessage({ message: 'A specific error', data: { details: 'secondary' } }), 'A specific error')
   assert.equal(errors.errorMessage({ message: 'Invalid params', data: { reason: 'session_running' } }), 'session_running')
+  assert.equal(errors.errorMessage({ message: 'Invalid request', data: { reason: 'skill_package_rejected' } }), 'skill_package_rejected')
   const cyclic: any = { message: 'Internal error' }; cyclic.data = cyclic
   assert.equal(errors.errorMessage(cyclic), 'Internal error')
   assert.equal(errors.errorMessage(null), 'Unknown error')

@@ -22,7 +22,7 @@
 - `RulesSection.tsx`：实现 RulesSection 的模块边界；入口 RulesSection。
 - `ServerExpertDialog.tsx`：实现 ServerExpertDialog 的模块边界；入口 ServerExpertDialog。
 - `ShortcutsSection.tsx`：实现 ShortcutsSection 的模块边界；入口 ShortcutsSection。
-- `SkillImportDialog.tsx`：实现 SkillImportDialog 的模块边界；入口 SkillImportDialog。
+- `SkillImportDialog.tsx`：实现 SkillImportDialog 的模块边界；入口 SkillImportDialog。服务端拒绝包的 skill_package_rejected 原因码翻成 importRejected 固定提示，不写死服务端的限额数字。
 - `SkillsSection.tsx`：实现 SkillsSection 的模块边界；入口 SkillsSection。列表和详情弹窗的技能名显示成「显示名 /命令名」。
 - `StorageSection.tsx`：存储分区（只在 Windows 上列出）：数据文件夹、占用空间、上次迁移与旧数据删除状态；只有「更改位置…」一个入口（迁回系统盘也是选一次位置），空目标可选迁移现有数据或在那里重新开始（放不下现有数据时只能重新开始，重新开始不删原数据），确认时只回传主进程签发的计划 token，迁移在重启后执行。
 - `ToolsSection.tsx`：连接器列表与默认开关；独立授权缺少可用凭证时保持关闭并打开配置引导。

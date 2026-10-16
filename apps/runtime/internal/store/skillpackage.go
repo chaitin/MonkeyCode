@@ -32,10 +32,12 @@ import (
 // 技能包：读取本机 ZIP 或目录、打包上传、发现来源并校验元信息。
 // 本机 ZIP 由 skillzip.go 规范化路径；ReadZip 支持 stored / deflate，不处理 zip64 和加密。
 
+// 体积类限额保护本机内存并防 zip bomb；文件数只是本机资源上限，不镜像服务端的策略限额。
+// 服务端拒绝时由控制面以 ErrSkillPackageRejected 回报，界面按原因码提示，正文不透传。
 const (
 	skillMaxPackage  = 20 * 1024 * 1024
 	skillMaxContent  = 50 * 1024 * 1024
-	skillMaxFiles    = 500
+	skillMaxFiles    = 5000
 	skillMaxMarkdown = 512 * 1024
 )
 
@@ -381,7 +383,7 @@ func readSkillFolder(root string) ([]ZipEntry, error) {
 			}
 			total += info.Size()
 			if total > skillMaxContent || len(entries) >= skillMaxFiles {
-				return errors.New("Skill packages allow at most 500 files and 50 MiB of contents")
+				return errors.New("Skill packages allow at most 5000 files and 50 MiB of contents")
 			}
 			data, err := os.ReadFile(file)
 			if err != nil {

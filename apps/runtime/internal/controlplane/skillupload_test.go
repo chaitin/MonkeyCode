@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ResourceClient、Windows 路径 ZIP 和 HTTP 替身。
- * [OUTPUT]: 验证新建与替换技能都上传规范化后的完整 ZIP。
+ * [OUTPUT]: 验证新建与替换技能都上传规范化后的完整 ZIP；服务端拒绝包时只回哨兵，不带服务端正文。
  * [POS]: 技能文件读取到控制面 multipart 请求的集成回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -134,5 +135,52 @@ func TestImportSkillNormalizesWindowsZipForCreateAndReplace(t *testing.T) {
 				t.Fatalf("upload result: %d, %#v", uploads.Load(), detail)
 			}
 		})
+	}
+}
+
+func TestSkillUploadMapsServerRejectionToSentinelWithoutBody(t *testing.T) {
+	const manifest = "---\nname: tiny\ndescription: Tiny skill\n---\n# Tiny\n"
+	var buffer bytes.Buffer
+	archive := zip.NewWriter(&buffer)
+	file, err := archive.Create("SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(file, manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "tiny.zip")
+	if err := os.WriteFile(path, buffer.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid_request","message":"技能包超过 500 个文件"}}`)
+		}))
+		api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
+		client := NewResourceClient(api, "owner")
+		attempts := map[string]func() error{
+			"import": func() error { _, err := client.ImportSkill(context.Background(), path, "", ""); return err },
+			"create": func() error {
+				_, err := client.CreateSkill(context.Background(), "tiny", "Tiny skill", "# Tiny")
+				return err
+			},
+		}
+		for name, attempt := range attempts {
+			err := attempt()
+			if !errors.Is(err, ErrSkillPackageRejected) {
+				t.Fatalf("%s with HTTP %d: want ErrSkillPackageRejected, got %v", name, status, err)
+			}
+			if strings.Contains(err.Error(), "技能包") || strings.Contains(err.Error(), "500") {
+				t.Fatalf("%s with HTTP %d leaked the server message: %v", name, status, err)
+			}
+		}
+		api.Stop()
+		server.Close()
 	}
 }
