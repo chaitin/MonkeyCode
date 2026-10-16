@@ -150,9 +150,24 @@ func TestGroupSearchValidatesResponseAndExcludesRoot(t *testing.T) {
 	if requests != 1 {
 		t.Fatal("invalid query reached server")
 	}
-	response = map[string]any{"groups": []any{map[string]any{"id": sharingGroup, "name": "Missing parent"}}}
+	response = map[string]any{"groups": []any{map[string]any{"id": sharingGroup, "name": "Bad parent", "parent_id": "not-a-uuid"}}}
 	if _, err := client.SearchGroups(ctx, "R&D", 20); err == nil {
 		t.Fatal("accepted malformed response")
+	}
+}
+
+func TestGroupListToleratesRootWithNullParent(t *testing.T) {
+	// 真实服务端不带关键词列出时的响应：虚拟根组 parent_id 为 null，顶层分组挂在根组下
+	body := `{"groups":[{"id":"00000000-0000-0000-0000-000000000000","name":"Monkey AI","parent_id":null},{"id":"` + sharingGroup + `","name":"Monkey King","parent_id":"00000000-0000-0000-0000-000000000000"},{"id":"` + sharingUser + `","name":"Orphan"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	client := NewResourceClient(New(server.URL, func(context.Context) (string, error) { return "token", nil }), sharingOwner)
+	groups, err := client.SearchGroups(context.Background(), "", 100)
+	want := []GroupSummary{{ID: sharingGroup, Name: "Monkey King", ParentID: rootGroupID}, {ID: sharingUser, Name: "Orphan"}}
+	if err != nil || !reflect.DeepEqual(groups, want) {
+		t.Fatalf("%+v %v", groups, err)
 	}
 }
 

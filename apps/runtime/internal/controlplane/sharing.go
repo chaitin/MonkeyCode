@@ -146,13 +146,15 @@ func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit i
 		if err != nil || !hasName {
 			return nil, errors.New("Invalid group search response")
 		}
-		parent, _ := group["parent_id"].(string)
-		parentID, err := store.ResourceID(parent)
-		if err != nil {
-			return nil, errors.New("Invalid group search response")
-		}
 		if id == rootGroupID || seen[id] {
 			continue
+		}
+		// 服务端列出全部分组时会带上虚拟根组，根组和顶层分组的 parent_id 可能是 null；没有父组就留空
+		parentID := ""
+		if parent, _ := group["parent_id"].(string); parent != "" {
+			if parentID, err = store.ResourceID(parent); err != nil {
+				return nil, errors.New("Invalid group search response")
+			}
 		}
 		seen[id] = true
 		groups = append(groups, GroupSummary{ID: id, Name: name, ParentID: parentID})
