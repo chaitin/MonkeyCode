@@ -59,6 +59,10 @@ $script:confirmed = $false
 $script:pages = 0
 $script:lastPage = ''
 $script:completionWatch = $null
+# 诊断用：记录枚举到的可见窗口属于哪些进程、文本是什么。安装器可能在 .onInit 里
+# SetSilent 后重启成新进程，此时窗口不再属于握手文件里的 PID，只看退出码无从判断。
+$script:seenPids = [Collections.Generic.HashSet[uint32]]::new()
+$script:seenWindows = [Collections.Generic.List[string]]::new()
 while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
   # 持有原进程句柄判断退出，避免退出边界反复查询 PID 造成误判。
   if ($initialProcess.HasExited) {
@@ -74,7 +78,16 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
     param($window, $unused)
     [uint32]$owner = 0
     [void][InstallerDialogProbe]::GetWindowThreadProcessId($window, [ref]$owner)
-    if ($owner -ne $InstallerProcessId -or -not [InstallerDialogProbe]::IsWindowVisible($window)) { return $true }
+    if (-not [InstallerDialogProbe]::IsWindowVisible($window)) { return $true }
+    if ($owner -ne $InstallerProcessId) {
+      # 只在新见到一个 PID 时记录，避免 100ms 轮询把采样槽位重复占满。
+      if ($script:seenPids.Add($owner) -and $script:seenWindows.Count -lt 20) {
+        $title = [Text.StringBuilder]::new(256)
+        [void][InstallerDialogProbe]::GetWindowText($window, $title, $title.Capacity)
+        [void]$script:seenWindows.Add("pid=$owner title=$($title.ToString())")
+      }
+      return $true
+    }
     $script:matchingText = $false
     $script:completeProgress = $false
     $script:pageText = [Text.StringBuilder]::new()
@@ -141,5 +154,11 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
   if (-not $script:completionThisPass) { $script:completionWatch = $null }
   if (-not $script:confirmed) { Start-Sleep -Milliseconds 100 }
 }
-if (-not $script:confirmed) { throw "Installer UI check timed out: $Mode $ExpectedFileName" }
+if (-not $script:confirmed) {
+  # 把看到的东西写进日志再抛错：只有超时信息时无法区分「弹窗属于重启后的新进程」
+  # 和「弹窗根本没出现」。
+  $others = if ($script:seenPids.Count) { ($script:seenPids | Sort-Object) -join ',' } else { '无' }
+  $sample = if ($script:seenWindows.Count) { $script:seenWindows -join ' | ' } else { '无' }
+  throw "Installer UI check timed out: $Mode $ExpectedFileName (expected pid=$InstallerProcessId, 其他可见窗口 pid=$others, 样例=$sample)"
+}
 $initialProcess.Dispose()
