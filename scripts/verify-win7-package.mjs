@@ -18,7 +18,7 @@ import { resolveEngineSource } from './engine-source.mjs'
 import { inspectWin7Imports } from './win7-imports.mjs'
 import { inspectWin7Ripgrep, ripgrepOutput } from './ripgrep-win7.mjs'
 import { inspectWin7Go } from './runtime-win7.mjs'
-import { digest as rustDigest, inspectRustBinary, officeLock, treeHash } from './rust-win7.mjs'
+import { digest as rustDigest, inspectRustBinary, inspectRustBuildHost, officeLock, treeHash } from './rust-win7.mjs'
 import { analyzeStylesheets } from './win7-css.mjs'
 import { resourcesProblems, WIN7_BUILD_FILES } from './package-manifest.mjs'
 import { appContentsProblems } from './package-contents.mjs'
@@ -160,7 +160,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   equal(office.target, officeLock.target, 'office tier 3 target')
   equal(office.sourceSha256, treeHash(join(root, 'vendor/docserver')), 'office source')
   equal(office.cargoLockSha256, rustDigest(regular(join(root, 'vendor/docserver/office-preview-server/Cargo.lock'))), 'office Cargo.lock')
-  equal(office.msvc?.kind, 'windows-msvc', 'office native SDK')
+  inspectRustBuildHost(office.msvc)
   equal(office.crtStatic, true, 'office static CRT')
   equal(office.buildStd, officeLock.buildStd, 'office rebuilt standard library')
   equal(inspectRustBinary(officeData, 'office-preview-server').payloadSha256, office.payloadSha256, 'office payload')

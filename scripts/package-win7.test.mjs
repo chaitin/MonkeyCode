@@ -92,14 +92,19 @@ test('Rust 原生构建固定 CRT/API 参数，并拒绝非 Windows 或未激活
   assert.equal(env.RUSTFLAGS,undefined);assert.equal(env.CL,undefined);assert.equal(env.CFLAGS_x86_64_pc_windows_msvc,undefined)
   assert.match(env.CFLAGS,/_WIN32_WINNT=0x0601/)
   assert.match(env.CARGO_ENCODED_RUSTFLAGS,/target-feature=\+crt-static/)
-  assert.equal(env.RUSTUP_TOOLCHAIN,'nightly-2025-05-21')
+  assert.equal(env.RUSTUP_TOOLCHAIN,officeLock.channel)
 })
 
-test('Mac 组包按缺失 Rust 输入报错，不再按操作系统一律拒绝', t => {
+test('Mac 可从源码交叉构建；仅显式指定的 Rust 输入必须预先存在', t => {
   const project=mkdtempSync(join(tmpdir(),'win7-host-input-'));t.after(()=>rmSync(project,{recursive:true,force:true}))
   assert.doesNotThrow(()=>verifyWin7BuildInputs(project,{os:'win',arch:'x64'},{platform:'darwin',env:{}}))
   assert.doesNotThrow(()=>verifyWin7BuildInputs(project,target,{platform:'win32',env:{}}))
-  assert.throws(()=>verifyWin7BuildInputs(project,target,{platform:'darwin',env:{}}),/MONKEYAI_WIN7_RIPGREP_DIR/)
+  assert.deepEqual(verifyWin7BuildInputs(project,target,{platform:'darwin',env:{}}),{})
+  assert.throws(()=>verifyWin7BuildInputs(project,target,{platform:'darwin',env:{MONKEYAI_WIN7_RIPGREP_DIR:join(project,'missing')}}),/MONKEYAI_WIN7_RIPGREP_DIR/)
+  const stale = join(project,'.cache/ripgrep-win7/output')
+  mkdirSync(stale,{recursive:true});writeFileSync(join(stale,'ripgrep-build.json'),'{}')
+  assert.deepEqual(verifyWin7BuildInputs(project,target,{platform:'darwin',env:{}}),{})
+  assert.throws(()=>verifyWin7BuildInputs(project,target,{platform:'darwin',env:{MONKEYAI_WIN7_RIPGREP_DIR:stale}}))
 })
 
 test('预编译输入不能放在随后清空的输出目录，失败不删除输入', t => {

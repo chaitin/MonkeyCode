@@ -12,5 +12,5 @@
   "originalAssetSourceSha256": "c87efe1531aa880521f44f9f176310488cc580b3a0f41d97655677e243ccfdda",
   "originalCompressedSha256": "e3ed770da4552c3183bceae814680aeec29fb7d06e11fb69ee0ef1571f4b1b7d",
   "originalExecutableSha256": "f162b54de2adfc72d78adb1dbada2dedda111ae0a5e2f6e9500f4f909664c5d2",
-  "buildHost": "windows-msvc"
+  "buildHosts": ["windows-msvc", "llvm-msvc-cross"]
 }

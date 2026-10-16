@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 构建与发行代码已接入，但 Windows 原生构建、NSIS 和签名未验证；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已在 Mac 编出兼容 ripgrep、Office 与最终引擎；完整 NSIS 与签名仍待验证；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9–4.14 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9–4.16 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -252,12 +252,12 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 
 ### 4.6 Rust 工具链
 
-两个 Rust 程序保留在 **Windows CI runner 上用 MSVC 原生构建**，不再用 cargo-xwin 加自行归档的 SDK。老分支的 `win7-sdk.lock.json` 标着 `vendorOriginVerified: false`，SDK 来源一直没法证明，这是它 G3 的硬阻塞。runner 自带的 Visual Studio 正是微软官方来源。此要求只约束 Rust 产物的生成，不约束整包组装主机；Mac 可以读取经过校验的 Rust 输入，继续编译 Go/Web/宿主和组包。
+两个 Rust 程序支持 Windows/MSVC 原生构建，也支持 Mac/LLVM 交叉编译。交叉构建通过 xwin 0.6.7 解出固定的微软 CRT 14.29.16.10 与 SDK 10.0.19041；不复用老分支 `vendorOriginVerified: false` 的 SDK 归档。`msvc-win7.lock.json` 固定微软 HTTPS 清单的实际摘要和 37 个安装包的官方摘要，解包缓存另记文件树摘要。两条路径均执行静态 CRT、PE 版本与 Win7 API 门禁。
 
 | 程序 | 工具链 | 参数 |
 | --- | --- | --- |
 | ripgrep 14.1.1 + PCRE2 | Rust 1.77.2（最后一个默认目标支持 Win7 的稳定版） | `x86_64-pc-windows-msvc`，`+crt-static`，`_WIN32_WINNT=0x0601`；源码、`Cargo.lock` 摘要沿用 `ripgrep-win7.lock.json` |
-| office-preview-server | nightly-2025-05-21（rustc 1.89.0-nightly） | `x86_64-win7-windows-msvc`（tier 3），`-Zbuild-std=std,panic_abort`，`+crt-static` |
+| office-preview-server | nightly-2025-08-01（rustc 1.90.0-nightly） | `x86_64-win7-windows-msvc`（tier 3），`-Zbuild-std=std,panic_abort`，`+crt-static` |
 
 两者产物都要跑 `win7-imports.mjs`，检查 PE 导入里没有 Win8+ API。tier 3 目标没有上游 CI 保障，所以 nightly 必须锁定日期，升级时重跑导入检查和 Win7 验收。nightly 构建不通过的备选是：stable 1.89 加 YY-Thunks 这类导入垫片库，由它补上缺失的 API。
 
@@ -401,7 +401,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 代码已接入独立 `pnpm package --win7` 目标；仅允许 x64 NSIS（本机目录检查可用 `--dir`）。现代目标的命令、目录、资源和更新路径保持原值。
 
 - Go runtime 已在本机真实交叉编译。引擎采用组合 overlay，使用当前 `syncEngineModels`，Root.RemoveAll 检查仅在实际链接时生效；构建记录移到白名单 `build/`，不混入 bin。
-- ripgrep 移除旧 cargo-xwin/SDK 归档配置，要求激活 Windows x64 MSVC。Office 固定 nightly-2025-05-21，官方 Rust 清单 SHA256 已在线核对；使用 rust-src 与 build-std，静态 CRT 和 PE 导入门禁共用。
+- ripgrep 不复用旧 SDK 归档；Windows 使用原生 MSVC，Mac 从固定微软安装包构建独立 SDK。Office 固定 nightly-2025-08-01，官方清单 SHA256 已核对；使用 rust-src 与 build-std，静态 CRT 和 PE 导入门禁共用。
 - node-pty 从 npm 锁定归档取得，包内只允许 pty.node、winpty.dll、winpty-agent.exe。Go、ripgrep 与 WinPTY 许可随包。
 - 组装和最终校验逐个核对 Go/Office/原生负载、源码记录、官方 Electron 执行节、CSS 和 Web 文件摘要；关闭能力的二进制与资源不得混入。
 - Electron 22 的七个 fuse 均设置并读回。没有第八个文件协议 fuse；Windows asar 完整性不能作为有效防篡改保证。验收不得再借发行主程序的 RunAsNode 执行脚本。
@@ -424,7 +424,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 
 剩余交付阻塞：
 
-1. 取得经过校验的 ripgrep、Office 产物；再在 Mac 或 Windows 完成最终引擎、NSIS 与完整包校验。
+1. ripgrep、Office 与最终引擎已在 Mac 交叉编译并通过静态门禁；NSIS 与完整包校验仍待完成。
 2. 提供 Win7 SP1 x64 基线、裸 SP1 与企业镜像，逐项完成 W01–W15；现有本机 smoke 不能替代。
 3. 确认首版裁减范围、补丁基线、维护期限与独立更新源；提供签名证书的完整 Subject 配置。无需在会话中提供令牌或密码。
 4. 使用签名服务测试真实升级及失败路径后，才能声明自动更新可交付。
@@ -488,6 +488,22 @@ pnpm package --win7 --dir --unsigned
 
 源码交叉构建的 SDK 调查仍未通过：清单要求包摘要 `fb642c3f891b70947e0152275e1722ffb3cca7e8700eea0f0fa0f3a7645584cc`，候选下载实际为 `406969c30f4eb8bf0075a0850e339340ac83942705b76269156bb5b70f01b631`；文件大小也不符。候选只保留在调查缓存，未进入构建。
 
+
+### 4.16 Mac 源码交叉构建实测
+
+已编出 Windows x64 的 ripgrep、Office 和最终引擎。两个 Rust 程序的 PE 子系统版本均为 6.1，静态 CRT 与禁用 API 门禁通过。真实 Win7 执行仍待验收。
+
+- `rg.exe`：Rust 1.77.2，4,769,280 字节，SHA256 `c6af86c9ba0b4a0f734582c1e02d9bb104c0ae47448e95b92d292212bf421e1d`。
+- Office：nightly-2025-08-01，SHA256 `d2345b504f1cbfdb5e63487fc4c2de462712a8a2b740dd5971a4c2c85d39e296`。
+- 引擎：已通过组合 overlay 的嵌入负载与 Go/PE 校验，28,946,496 字节。
+
+上次 SDK 调查把通道内的 vsman 摘要当成下载文件摘要，这是判断偏差。[xwin 0.6.7 的实现](https://github.com/Jake-Shadle/xwin/blob/0.6.7/src/manifest.rs#L161) 明确记录两者不一致。本轮通过微软原域名 HTTPS 重新下载，锁定实际清单 SHA256 `406969c30f4eb8bf0075a0850e339340ac83942705b76269156bb5b70f01b631`，并将 37 个安装包逐一与清单的官方摘要核对。原调查中的替代连接与未核验归档没有进入构建。
+
+原 nightly-2025-05-21 的标准库尚未稳定 AVX-512 接口，当前 crc32fast 依赖因此出现 E0658。改用固定的 nightly-2025-08-01，并从 Rust 官方核对清单摘要；没有改依赖源码或关闭编译诊断。LLVM 使用 Rust 自带 rust-lld，补齐 llvm-mt/llvm-rc 别名；发行构建关闭 PDB 输出，避免缺少微软调试符号导致 LNK4099。头文件路径经 INCLUDE 传入，以保留空格。
+
+默认构建会复用与源码、配方和摘要匹配的 Rust 缓存；失效后重新编译。显式指定的输入无效时直接报错。工具链与 SDK 缓存均位于当前 worktree 的 `.cache`，现代构建流程保持原值。
+
+完整安装包验证结果将在实际构建后补充。本机日志保存在 `node_modules/.cache/win7-validation/mac-*.log`。
 
 ## 5. 从 feat-win7 搬什么
 

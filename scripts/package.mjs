@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 flavor 路径、配置与产物清单、发行门禁、Win7 Rust 输入和签名校验器。
  * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
- * [POS]: 安装包构建执行层；先核验 Win7 输入再清理输出，Rust 构建主机与组包主机分开。
+ * [POS]: 安装包构建执行层；先核验显式输入再清理输出，Win7 支持原生或交叉构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -166,7 +166,7 @@ export function buildInputDirectories(project, target) {
   return [binaryDirectory(project, target), ...inputs.map(path => join(project, path))]
 }
 
-/** Rust 的构建主机与安装包的组装主机分开；校验发生在清理输出之前。 */
+/** 显式输入必须有效；默认缓存匹配源码时复用，失效时重新构建。 */
 export function verifyWin7BuildInputs(project, target, { platform = process.platform, env = process.env } = {}) {
   if (target.flavor !== 'win7') return {}
   const resolved = {}
@@ -175,14 +175,15 @@ export function verifyWin7BuildInputs(project, target, { platform = process.plat
     { name: 'Office', variable: 'MONKEYAI_WIN7_OFFICE_DIR', directory: env.MONKEYAI_WIN7_OFFICE_DIR || officeOutput(project), inspect: directory => inspectWin7Office(project, directory) },
   ]
   for (const input of inputs) {
-    if (platform === 'win32' && !env[input.variable]) continue
+    const explicit = Boolean(env[input.variable])
+    if (!explicit && !existsSync(input.directory)) continue
     if (!existsSync(input.directory)) throw new Error(`Win7 可在 ${platform} 组包，但缺少已验证的 ${input.name} 输入。提供独立目录并设置 ${input.variable}：${input.directory}`)
     const source = realpathSync(input.directory)
     for (const directory of buildInputDirectories(project, target).filter(existsSync)) {
       const delta = relative(realpathSync(directory), source)
       if (delta === '' || !isAbsolute(delta) && delta !== '..' && !delta.startsWith('..' + sep)) throw new Error(`${input.variable} 不能位于将被清理的构建输出中：${source}`)
     }
-    input.inspect(source)
+    try { input.inspect(source) } catch (error) { if (explicit) throw error; continue }
     resolved[input.variable] = source
   }
   return resolved
@@ -424,6 +425,10 @@ async function main() {
   }
   const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, release)
   const commands = packageCommands(root, target, feed, notes)
+  if (target.flavor === 'win7' && !(win7Inputs.MONKEYAI_WIN7_RIPGREP_DIR && win7Inputs.MONKEYAI_WIN7_OFFICE_DIR)) {
+    console.log('[package] 准备 Win7 Rust 工具链')
+    execFileSync(process.execPath, [join(root, 'scripts/prepare-win7-rust.mjs')], { cwd: root, stdio: 'inherit', env: buildEnvironment() })
+  }
   const cleaned = cleanBuildInputs(root, target)
   console.log(`[package] 已清空构建输入：${cleaned.map(directory => relative(root, directory)).join('、')}`)
   // 构建子进程拿不到签名与公证凭据；只有最后的 electron-builder 用完整环境

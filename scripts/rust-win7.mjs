@@ -1,15 +1,17 @@
 /**
- * [INPUT]: 依赖 Windows MSVC 开发环境、锁定 Rust 与 PE 解析器。
- * [OUTPUT]: 提供原生构建环境、源码指纹、工具链记录与静态 CRT 检查。
- * [POS]: 两个 Win7 Rust 程序的共同边界；拒绝旧 cargo-xwin SDK 归档。
+ * [INPUT]: 依赖 Windows MSVC 或锁定的微软 SDK/LLVM、固定 Rust 与 PE 解析器。
+ * [OUTPUT]: 提供原生及交叉构建环境、源码指纹、工具链记录与静态 CRT 检查。
+ * [POS]: 两个 Win7 Rust 程序的共同边界；两个构建路径共用 API/CRT 与来源校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, lstatSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { inspectWin7Imports } from './win7-imports.mjs'
 import { peUnsignedPayload } from './pe-file.mjs'
+import { crossMsvc, inspectCrossMsvc } from './msvc-win7.mjs'
 
 export const digest = data => createHash('sha256').update(data).digest('hex')
 export const officeLock = JSON.parse(readFileSync(new URL('../build/toolchains/office-win7.lock.json', import.meta.url), 'utf8'))
@@ -33,9 +35,10 @@ export function rustEnvironment(channel, source, targetDirectory, environment = 
   const env = { ...environment }
   // 外部参数不能提高 API 基线或切回动态 CRT。
   for (const key of Object.keys(env)) if (/^(?:RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CFLAGS.*|CXXFLAGS.*|CL|_CL_|CC_.+|CXX_.+)$/i.test(key)) delete env[key]
-  return { ...env, RUSTUP_TOOLCHAIN: channel, CARGO_TARGET_DIR: targetDirectory, PCRE2_SYS_STATIC: '1', CARGO_PROFILE_RELEASE_DEBUG: '0',
+  return { ...env, RUSTUP_HOME: env.RUSTUP_HOME || fileURLToPath(new URL('../.cache/win7-rustup', import.meta.url)), CARGO_HOME: env.CARGO_HOME || fileURLToPath(new URL('../.cache/win7-cargo', import.meta.url)),
+    RUSTUP_TOOLCHAIN: channel, CARGO_TARGET_DIR: targetDirectory, CARGO_INCREMENTAL: '0', PCRE2_SYS_STATIC: '1', CARGO_PROFILE_RELEASE_DEBUG: '0',
     CFLAGS: '/D_WIN32_WINNT=0x0601 /DWINVER=0x0601 /MT', CXXFLAGS: '/D_WIN32_WINNT=0x0601 /DWINVER=0x0601 /MT',
-    CARGO_ENCODED_RUSTFLAGS: ['-C', 'panic=abort', '-C', 'target-feature=+crt-static', '-C', 'link-arg=/SUBSYSTEM:CONSOLE,6.01', '-C', 'link-arg=/Brepro', `--remap-path-prefix=${source}=/source`].join('\x1f') }
+    CARGO_ENCODED_RUSTFLAGS: ['-C', 'panic=abort', '-C', 'target-feature=+crt-static', '-C', 'link-arg=/SUBSYSTEM:CONSOLE,6.01', '-C', 'link-arg=/Brepro', '-C', 'link-arg=/DEBUG:NONE', `--remap-path-prefix=${source}=/source`].join('\x1f') }
 }
 
 export function nativeMsvc(environment = process.env, platform = process.platform, run = execFileSync) {
@@ -47,6 +50,16 @@ export function nativeMsvc(environment = process.env, platform = process.platfor
     if (!file.toLowerCase().startsWith(environment.VCToolsInstallDir.toLowerCase()) || !lstatSync(file).isFile()) throw new Error(`Compiler is outside the selected Visual Studio installation: ${file}`)
   }
   return { kind: 'windows-msvc', toolsVersion: environment.VCToolsVersion.trim(), sdkVersion: environment.WindowsSDKVersion.replace(/[\\/]+$/, ''), clSha256: digest(readFileSync(cl)), linkerSha256: digest(readFileSync(linker)), runnerImage: environment.ImageVersion ?? null }
+}
+
+export function rustBuildEnvironment(channel, source, targetDirectory, environment = process.env) {
+  const env = rustEnvironment(channel, source, targetDirectory, environment)
+  return process.platform === 'win32' ? { env, record: nativeMsvc(env) } : crossMsvc(channel, env)
+}
+
+export function inspectRustBuildHost(record) {
+  if (record?.kind === 'windows-msvc') return record
+  return inspectCrossMsvc(record)
 }
 
 export function inspectRustBinary(data, label) {

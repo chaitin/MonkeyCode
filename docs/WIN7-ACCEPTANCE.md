@@ -2,7 +2,13 @@
 
 状态：验收工具与清单已准备；没有目标机通过记录。独立探针不等于完整应用验收。
 
-从源码编译 Rust 依赖，在 Windows x64 MSVC 开发环境执行：
+Windows 构建需要 x64 MSVC 开发环境；Mac 构建需要 Node/Corepack、Rustup、LLVM（clang-cl、llvm-lib、llvm-mt、llvm-rc）。构建脚本在 worktree 缓存中准备固定 Rust 与 xwin，校验微软安装包后交叉编译。Mac 从源码出本地未签名测试包：
+
+```sh
+corepack pnpm package --win7 --unsigned --no-update
+```
+
+Windows 可按以下步骤单独构建和准备验收：
 
 ```powershell
 node scripts/prepare-win7-rust.mjs
@@ -11,7 +17,7 @@ pnpm package --win7 --dir --unsigned
 node scripts/prepare-win7-acceptance.mjs
 ```
 
-Mac 可以复用 Windows job 导出的 `monkeyai-win7-rust-inputs`，继续编译 Go、Web、宿主并组装安装包。将输入解压到不会被组包清理的独立目录，例如 `.cache/win7-rust-inputs`，在仓库根目录执行：
+Mac 也可以复用 Windows job 导出的 `monkeyai-win7-rust-inputs`，继续编译 Go、Web、宿主并组装安装包。将输入解压到不会被组包清理的独立目录，例如 `.cache/win7-rust-inputs`，在仓库根目录执行：
 
 ```sh
 MONKEYAI_WIN7_RIPGREP_DIR="$PWD/.cache/win7-rust-inputs/ripgrep" \
@@ -19,7 +25,7 @@ MONKEYAI_WIN7_OFFICE_DIR="$PWD/.cache/win7-rust-inputs/office" \
 corepack pnpm package --win7 --unsigned --no-update
 ```
 
-测试包需保持 `MONKEYAI_WIN7_UPDATE_BASE_URL` 未设置。输入必须匹配当前源码、固定工具链与摘要；不能直接拿现代版 Office 或未知 SDK 的产物代替。完整 Mac 源码交叉构建仍待 SDK 来源与下载校验完成；此入口只放开组包主机。
+测试包需保持 `MONKEYAI_WIN7_UPDATE_BASE_URL` 未设置。输入必须匹配当前源码、固定工具链与摘要；不能直接拿现代版 Office 或未知 SDK 的产物代替。默认 `.cache/ripgrep-win7/output` 和 `.cache/office-win7/output` 会在源码与摘要一致时自动复用；显式路径无效时拒绝构建。
 
 正式 NSIS 由同一 tag 的 Win7 矩阵构建，必须提供独立更新根地址、完整证书 Subject 和签名服务配置。先核对发行 SHA256SUMS，再安装。不要把日常 CI 的 unsigned 目录包交付给用户。
 
@@ -55,6 +61,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -A
 
 每套镜像单独保存：系统版本与补丁、安装包 SHA256、签名状态、测试账号类型（不含凭据）、自动 JSON、失败日志、截图、每个 W 项的通过/失败/未测及操作者日期。更新测试必须使用测试更新源与测试 profile，不替换正式 feed。
 
-交付阻塞：真实 Win7、裸 SP1 和企业镜像尚未提供；Windows 原生 Rust/NSIS/签名尚未实跑；首版裁减、维护期限和更新地址仍需确认。不能因自动子集通过而将这些项目改成已完成。
+交付阻塞：真实 Win7、裸 SP1 和企业镜像尚未提供；Mac 交叉编译已通过，Windows 原生 Rust、完整 NSIS 与签名尚未实跑；首版裁减、维护期限和更新地址仍需确认。不能因自动子集通过而将这些项目改成已完成。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

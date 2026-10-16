@@ -48,7 +48,7 @@ test('已构建文件被修改、来源不明或源码变更时拒绝复用', t 
   assert.throws(() => inspectWin7Office(f.project, f.input), /digest mismatch/)
   writeFileSync(join(f.input, 'office-preview-server.exe'), f.data)
   writeFileSync(join(f.input, 'office-build.json'), JSON.stringify({ ...f.record,msvc:{kind:'unknown'} }))
-  assert.throws(() => inspectWin7Office(f.project, f.input), /compiler configuration/)
+  assert.throws(() => inspectWin7Office(f.project, f.input), /SDK provenance/)
   writeFileSync(join(f.input, 'office-build.json'), JSON.stringify(f.record))
   writeFileSync(join(f.source, 'office-preview-server/Cargo.lock'), 'updated lock')
   assert.throws(() => inspectWin7Office(f.project, f.input), /different source/)

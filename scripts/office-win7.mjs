@@ -1,14 +1,14 @@
 /**
- * [INPUT]: 依赖 docserver 源码、固定 Rust/MSVC 或经过校验的独立构建产物。
+ * [INPUT]: 依赖 docserver 源码、固定 Rust、MSVC/LLVM 或经校验的独立构建产物。
  * [OUTPUT]: 构建或暂存 Win7 Office 服务、字体映射和来源记录。
- * [POS]: 兼容 Office 的构建与输入边界；Mac 可复用 Windows 产物，缓存独立于组包输出。
+ * [POS]: 兼容 Office 的原生/交叉构建与输入边界；缓存独立于组包输出。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { digest, inspectRustBinary, nativeMsvc, officeLock, rustEnvironment, rustVersion, treeHash } from './rust-win7.mjs'
+import { digest, inspectRustBinary, inspectRustBuildHost, officeLock, rustBuildEnvironment, rustVersion, treeHash } from './rust-win7.mjs'
 import { isMain } from './is-main.mjs'
 
 export const officeOutput = project => join(project, '.cache/office-win7/output')
@@ -22,8 +22,9 @@ export function inspectWin7Office(project, directory) {
   if (record.schema !== 1 || record.flavor !== 'win7' || record.program !== 'office-preview-server'
     || record.channel !== officeLock.channel || record.target !== officeLock.target
     || typeof record.compiler !== 'string' || !record.compiler.startsWith(`rustc ${officeLock.rustVersion} `)
-    || record.msvc?.kind !== 'windows-msvc' || record.crtStatic !== true || record.win32Winnt !== officeLock.win32Winnt
+    || record.crtStatic !== true || record.win32Winnt !== officeLock.win32Winnt
     || JSON.stringify(record.buildStd) !== JSON.stringify(officeLock.buildStd)) throw new Error('Win7 Office compiler configuration does not match the lock')
+  inspectRustBuildHost(record.msvc)
   if (record.sourceSha256 !== treeHash(source) || record.cargoLockSha256 !== digest(readFileSync(join(source, 'office-preview-server/Cargo.lock')))) throw new Error('Win7 Office input was built from different source; rebuild it')
   if (record.sha256 !== digest(data) || record.payloadSha256 !== inspectRustBinary(data, 'office-preview-server').payloadSha256) throw new Error('Win7 Office input digest mismatch')
   if (!font.equals(readFileSync(join(source, 'font_subtitution.yaml')))) throw new Error('Win7 Office font mapping does not match the source')
@@ -43,13 +44,12 @@ export function stageWin7Office(project, directory) {
 
 export function buildWin7Office(project = resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
   const supplied = process.env.MONKEYAI_WIN7_OFFICE_DIR
-  if (supplied || process.platform !== 'win32') return stageWin7Office(project, supplied || officeOutput(project))
-  const msvc = nativeMsvc()
+  if (supplied) return stageWin7Office(project, supplied)
   const source = join(project, 'vendor/docserver')
   const crate = join(source, 'office-preview-server')
   const target = join(project, '.cache/office-win7/target')
   const before = treeHash(source)
-  const env = rustEnvironment(officeLock.channel, source, target)
+  const { env, record: msvc } = rustBuildEnvironment(officeLock.channel, source, target)
   const compiler = rustVersion(officeLock.channel, env)
   execFileSync('cargo', ['build', '--locked', '--release', '--target', officeLock.target, '-Zbuild-std=std,panic_abort'], { cwd: crate, env, stdio: 'inherit' })
   if (treeHash(source) !== before) throw new Error('Office source changed during build')

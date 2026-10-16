@@ -12,11 +12,13 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - [fixtures/guidelines.md](fixtures/guidelines.md)：目标机自动探针与临时夹具。
 
 - `activate-msvc.ps1`：为 Windows runner 激活官方 Visual Studio x64 工具与 SDK，写入后续步骤环境。
-- `prepare-win7-rust.mjs`：核对官方 nightly 清单并安装固定 Rust 与 rust-src。
-- `rust-win7.mjs`：共享 Windows MSVC 构建环境、源码摘要与静态 CRT/PE 检查。
-- `office-win7.mjs`：Windows 重编 Office 并保留独立缓存；其他组包主机校验源码、工具链、摘要和字体后暂存。
+- `prepare-win7-rust.mjs`：核对官方 nightly 清单，在独立缓存准备固定 Rust、rust-src 与 xwin。
+- `rust-win7.mjs`：共享 MSVC/LLVM 构建环境、源码摘要与静态 CRT/PE 检查。
+- `msvc-win7.mjs`：校验微软清单与安装包，准备独立 SDK，并注入 LLVM 交叉编译参数。
+- `msvc-win7.test.mjs`：拒绝被改动的安装包、清单外来源、未知工具链与越界 SDK 链接。
+- `office-win7.mjs`：原生或交叉编译 Office；复用输入前校验源码、工具链、摘要和字体。
 - `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
-- `ripgrep-win7.mjs`：在 Windows 原生构建固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
+- `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
 - `engine-win7.mjs`：组合 PowerShell/ripgrep overlays 构建引擎，记录负载摘要并同步模型表。
 - `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。

@@ -1,0 +1,239 @@
+{
+  "schema": 1,
+  "xwin": "0.6.7",
+  "crt": "14.29.16.10",
+  "sdk": "10.0.19041",
+  "channel": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/e2324e87-3765-4b14-85e5-1234d99f6254/67d1892e69945c592dd0409c0054d80e5ec8816b874c243616fc8d426fab9120/VisualStudio.16.Release.chman",
+    "sha256": "ce478cd78cce92c5c8bdcf4bd5cb17f90ec7be245a772a030563cc7aa096c4c6"
+  },
+  "manifest": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/e2324e87-3765-4b14-85e5-1234d99f6254/fb642c3f891b70947e0152275e1722ffb3cca7e8700eea0f0fa0f3a7645584cc/VisualStudio.vsman",
+    "sha256": "406969c30f4eb8bf0075a0850e339340ac83942705b76269156bb5b70f01b631",
+    "cacheFile": "pkg_manifest_fb642c3f891b70947e0152275e1722ffb3cca7e8700eea0f0fa0f3a7645584cc.vsman"
+  },
+  "payloads": [
+    {
+      "file": "Microsoft.VC.14.29.16.10.CRT.Headers.base.vsix",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/fc667dc8-90ad-42cd-8ba1-135f633897c9/ee822de0950926507aab43055b9ced93212e1a9e0f577dcd779ea69196636ee4/Microsoft.VC.14.29.16.10.CRT.Headers.base.vsix",
+      "sha256": "ee822de0950926507aab43055b9ced93212e1a9e0f577dcd779ea69196636ee4",
+      "bytes": 3417730
+    },
+    {
+      "file": "Microsoft.VC.14.29.16.10.CRT.x64.Desktop.base.vsix",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/10e36214-abc5-4a2b-b11b-bdf44ec707b6/d3d629991646c2cfc68056ec01d730a37e6a3a074fc545d5a12ea66d633f79b8/Microsoft.VC.14.29.16.10.CRT.x64.Desktop.base.vsix",
+      "sha256": "d3d629991646c2cfc68056ec01d730a37e6a3a074fc545d5a12ea66d633f79b8",
+      "bytes": 43932447
+    },
+    {
+      "file": "Microsoft.VC.14.29.16.10.CRT.x64.Store.base.vsix",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/10e36214-abc5-4a2b-b11b-bdf44ec707b6/0b415eb9010c3a32f310562597dcc5c49b1de49765be9e232ed03c425918a285/Microsoft.VC.14.29.16.10.CRT.x64.Store.base.vsix",
+      "sha256": "0b415eb9010c3a32f310562597dcc5c49b1de49765be9e232ed03c425918a285",
+      "bytes": 19060686
+    },
+    {
+      "file": "Win10SDK_10.0.19041_headers/07a57cdb41ba28cced14005f087267be.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/a58e931f25c48e7e7bdc253ba6f776c6/07a57cdb41ba28cced14005f087267be.cab",
+      "sha256": "548b3117c91f27802c65f65f83fd6a3c6b10f2e24284d04413824ead85b7093e",
+      "bytes": 100699
+    },
+    {
+      "file": "Win10SDK_10.0.19041_headers/2e876dd22fa5e6785f137e3422dd50ec.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/88801bb590bd478a18ffcd9d18476f35/2e876dd22fa5e6785f137e3422dd50ec.cab",
+      "sha256": "07ab2e44d4030af7f8ea5bacf83475ddc43137ceb88fd1499f53dd8ef7822375",
+      "bytes": 8887594
+    },
+    {
+      "file": "Win10SDK_10.0.19041_headers/4fe4c8b88812f5339018c0eef95acdb9.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/3e0149332a18c17eebe6ed0813c0a507/4fe4c8b88812f5339018c0eef95acdb9.cab",
+      "sha256": "26f81cd05f69a8ff866487a9d7597404505ba7b0b094a5d952f9789191b5ff99",
+      "bytes": 1133016
+    },
+    {
+      "file": "Win10SDK_10.0.19041_headers.msi",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/6f44e3b177cba291c02a8273d57c4df6/windows%20sdk%20desktop%20headers%20x86-x86_en-us.msi",
+      "sha256": "65b84ce9e17ec2129043828e25706ff70ddc251bbb7cf10b2643827b1d671048",
+      "bytes": 827392
+    },
+    {
+      "file": "Win10SDK_10.0.19041_libs_x86_64/58314d0646d7e1a25e97c902166c3155.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/587b20fd3976b677e4701dfbe3b1eaaa/58314d0646d7e1a25e97c902166c3155.cab",
+      "sha256": "6e5b88c4dea33ea85b55c9a36f65f43fb7c89256e20a76b40cb9044f63ff8172",
+      "bytes": 18717359
+    },
+    {
+      "file": "Win10SDK_10.0.19041_libs_x86_64.msi",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/ed092e4783f594ac5370686e7b9a3a6f/windows%20sdk%20desktop%20libs%20x64-x86_en-us.msi",
+      "sha256": "092280f9396bc48afc79eec7c85efc5ac55d0aa5b56a6ecbd75ca82f7817e315",
+      "bytes": 528384
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_headers/766c0ffd568bbb31bf7fb6793383e24a.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/57f60894249b01429baf9be25c6335ab/766c0ffd568bbb31bf7fb6793383e24a.cab",
+      "sha256": "fab172cbfd44ff531894f5412e52503df6a5e232735d1790f7c7a56f6a8224b8",
+      "bytes": 7605668
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_headers/8125ee239710f33ea485965f76fae646.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/ad54318ee7be973c23614985de52423b/8125ee239710f33ea485965f76fae646.cab",
+      "sha256": "12e89825c83eb47ce12a87351f6ad3642ba4d8889da0008861ac0fb3242cdc47",
+      "bytes": 5421866
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_headers/c0aa6d435b0851bf34365aadabd0c20f.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/7e0011a3e3815d8ec675c412ecc00549/c0aa6d435b0851bf34365aadabd0c20f.cab",
+      "sha256": "fb17c28f5aaeaf267e8ef0006fc3bb5f6f5a64769fcb7d94c3a3ba58093ea31e",
+      "bytes": 3883501
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_headers/c1c7e442409c0adbf81ae43aa0e4351f.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/a9550430c5c912e11f1532ef409860ad/c1c7e442409c0adbf81ae43aa0e4351f.cab",
+      "sha256": "e1d791a066329881ed7e2caf78920fc1d37f4f851c63a93263ab731994a853a0",
+      "bytes": 869228
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_headers.msi",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/529c82421e5108be8e791a1f0e8cd9e8/windows%20sdk%20for%20windows%20store%20apps%20headers-x86_en-us.msi",
+      "sha256": "e3f21aabecc253c258931adaec249376a3d9e423490d529a0c8af19f26336afa",
+      "bytes": 1044480
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/05047a45609f311645eebcac2739fc4c.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/7dd472be7f4425320a57adab26ee41d5/05047a45609f311645eebcac2739fc4c.cab",
+      "sha256": "2792febd29e820bc3181c76d66d499486c8b2d23d3d8e6eb5361a9caf61fb4e3",
+      "bytes": 246381
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/0b2a4987421d95d0cb37640889aa9e9b.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/bdcddc6d696aecd55975a960cbcc8b18/0b2a4987421d95d0cb37640889aa9e9b.cab",
+      "sha256": "63cfaac2aeff22056df8e8ae9fff75dfc2d361c81611799efc5c54a37188d0f2",
+      "bytes": 231881
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/13d68b8a7b6678a368e2d13ff4027521.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/2ad3fd7727fb312a5ca4b5f4b2e2df63/13d68b8a7b6678a368e2d13ff4027521.cab",
+      "sha256": "1dd91d30e06a06d7b89fdfe7dd810b85442b60c390db4e748f3f54950a015000",
+      "bytes": 232549
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/463ad1b0783ebda908fd6c16a4abfe93.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/f6092ddf9c1406416c14fd5ad1b6a92b/463ad1b0783ebda908fd6c16a4abfe93.cab",
+      "sha256": "60cdf3945db67a65d971c6bdf17c8c83cfcb8fd6d9348f5179fa078c6371b335",
+      "bytes": 232615
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/5a22e5cde814b041749fb271547f4dd5.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/455cb1620737d615018f3e49adbd1d08/5a22e5cde814b041749fb271547f4dd5.cab",
+      "sha256": "e1a73a5c74d1c6f108d45110ecc08a9b19c6eb7e1935dea41a963401db629169",
+      "bytes": 9637217
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/ba60f891debd633ae9c26e1372703e3c.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/a58aa9f075f917797fe38205b19facdc/ba60f891debd633ae9c26e1372703e3c.cab",
+      "sha256": "3141067881973cf99d41afa07e49171e1c6228e26d8afbfd68851665890dac1d",
+      "bytes": 9599125
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/e10768bb6e9d0ea730280336b697da66.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/c6d08ce9b23d785fec47d856de82cca3/e10768bb6e9d0ea730280336b697da66.cab",
+      "sha256": "39f2a658c0a7f98ec587e84423073a048159b8d9bca294728ac2d1387d1e19db",
+      "bytes": 9541335
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs/f9b24c8280986c0683fbceca5326d806.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/d4d959d49fd38316ba0813b7c390d0b7/f9b24c8280986c0683fbceca5326d806.cab",
+      "sha256": "668031809c1584a3a23ac0924a02f3851678961e60a48ace39d3205ed2bbef8e",
+      "bytes": 9508533
+    },
+    {
+      "file": "Win10SDK_10.0.19041_store_libs.msi",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/22b1e2335c81467eba74de50b0a4d290/windows%20sdk%20for%20windows%20store%20apps%20libs-x86_en-us.msi",
+      "sha256": "985171b72cf3a94e8dbdea20397eccb180e32bfa8732e2e8f4cde9d89c57b619",
+      "bytes": 548864
+    },
+    {
+      "file": "Win10SDK_10.0.19041_x64_headers/e5950ce9ba509b3370ebf328742a5f45.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/ff3bfba55bed517965bfc4097b926827/e5950ce9ba509b3370ebf328742a5f45.cab",
+      "sha256": "ba4266155a348d0034bf85992c257cb7532c9256c667f5b0890c0fd306fa9281",
+      "bytes": 30702
+    },
+    {
+      "file": "Win10SDK_10.0.19041_x64_headers.msi",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/f73df163-e044-4f0e-a289-d5f96314c45d/dce5026c5efad9cf092ced19c3b600c7/windows%20sdk%20desktop%20headers%20x64-x86_en-us.msi",
+      "sha256": "6d2968f293e5e266d5c162ca9c824bf66f76f8bec36443d498135d8d7b56e621",
+      "bytes": 450560
+    },
+    {
+      "file": "ucrt/16ab2ea2187acffa6435e334796c8c89.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/8c0441e7-98ee-40ae-9a5a-127bcd5f4c52/a4e7a0a15baf966e92c612347f058e7d/16ab2ea2187acffa6435e334796c8c89.cab",
+      "sha256": "fd8099addd4b177bc38e1c25ead2f1237a3b92979c2b7083eb756c7ff4549f83",
+      "bytes": 581313
+    },
+    {
+      "file": "ucrt/2868a02217691d527e42fe0520627bfa.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/8c0441e7-98ee-40ae-9a5a-127bcd5f4c52/0c73cc42594f36fcb900543d5ae1c5d4/2868a02217691d527e42fe0520627bfa.cab",
+      "sha256": "351c9fb52417528084206c13fde01992031e2a79fbbe94e808963ed6470610af",
+      "bytes": 501482
+    },
+    {
+      "file": "ucrt/6ee7bbee8435130a869cf971694fd9e2.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/fa0c8bc3-bd08-4c37-a465-4d6b8c951bf6/65b6615dbccc5ab984a6602bccc2fddf/6ee7bbee8435130a869cf971694fd9e2.cab",
+      "sha256": "96d28a324939c9a6bbceb3acfa1061525a0e63ad95ae286a5778ed3e8ae366fa",
+      "bytes": 34999208
+    },
+    {
+      "file": "ucrt/78fa3c824c2c48bd4a49ab5969adaaf7.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/7d9e4bde-cfb6-4a65-9cf1-8c013670a545/c83ab50003c24faecb1712c036583913/78fa3c824c2c48bd4a49ab5969adaaf7.cab",
+      "sha256": "f4737a26feb8b380788379b2a7710ad306bfb1bf13f5177361f2a0b29dc25737",
+      "bytes": 35534891
+    },
+    {
+      "file": "ucrt/7afc7b670accd8e3cc94cfffd516f5cb.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/4a925113-4714-47d1-8e22-1d149bb57d9f/f0aa309e7ce05004accdc494ea5be759/7afc7b670accd8e3cc94cfffd516f5cb.cab",
+      "sha256": "495312c864a202eb3301cc63e919f5e83d14c8cde07bf9ebf8054332fa9c7c25",
+      "bytes": 518298
+    },
+    {
+      "file": "ucrt/80dcdb79b8a5960a384abe5a217a7e3a.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/7d9e4bde-cfb6-4a65-9cf1-8c013670a545/bb8935c38f52f40c6ff4499e5ce22636/80dcdb79b8a5960a384abe5a217a7e3a.cab",
+      "sha256": "37af50386bf3b5afc2f4117af9988c0bec85e65ae5a9c3a6f0e83eda3a1cd168",
+      "bytes": 35673422
+    },
+    {
+      "file": "ucrt/96076045170fe5db6d5dcf14b6f6688e.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/8c0441e7-98ee-40ae-9a5a-127bcd5f4c52/c01c850a877e91acdac97a613c6ba339/96076045170fe5db6d5dcf14b6f6688e.cab",
+      "sha256": "a8ec9e2ff216856ad9fdcd6516092c08f33adefbfdc696113f6f31552e7cf138",
+      "bytes": 592236
+    },
+    {
+      "file": "ucrt/a1e2a83aa8a71c48c742eeaff6e71928.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/7d9e4bde-cfb6-4a65-9cf1-8c013670a545/c1b2fdd6a1d50f343b8ed11484250233/a1e2a83aa8a71c48c742eeaff6e71928.cab",
+      "sha256": "c777aea86b4126c90b7ae9017a2bf753f57b9dd450761db7d312d5bd8f5874fa",
+      "bytes": 36296724
+    },
+    {
+      "file": "ucrt/b2f03f34ff83ec013b9e45c7cd8e8a73.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/4a925113-4714-47d1-8e22-1d149bb57d9f/6d97f0ae0c61820e66c6ac988de5f096/b2f03f34ff83ec013b9e45c7cd8e8a73.cab",
+      "sha256": "d0edd2447f7314f283f61b3db56eb65e01ca2b6f24bd4be52aaa285466fbc1ff",
+      "bytes": 140191
+    },
+    {
+      "file": "ucrt/beb5360d2daaa3167dea7ad16c28f996.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/4a925113-4714-47d1-8e22-1d149bb57d9f/8ab6a768c40050b35631171e8506e5e2/beb5360d2daaa3167dea7ad16c28f996.cab",
+      "sha256": "3120fb967c9bd33edf5e44370a52708f27c1e249e39bad07f9cb745d094de7fb",
+      "bytes": 551478
+    },
+    {
+      "file": "ucrt/f9ff50431335056fb4fbac05b8268204.cab",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/7d9e4bde-cfb6-4a65-9cf1-8c013670a545/e30af4713083de082115ef655cc31621/f9ff50431335056fb4fbac05b8268204.cab",
+      "sha256": "212c2e08ca3aafb8111f780de5b97d5d921b7e0c4346f1455434907c263eb414",
+      "bytes": 14203
+    },
+    {
+      "file": "ucrt.msi",
+      "url": "https://download.visualstudio.microsoft.com/download/pr/fb762014-2a36-4840-8a24-7ff61d1ee019/975874342d151b32b3f4e0eac90db7c8/universal%20crt%20headers%20libraries%20and%20sources-x86_en-us.msi",
+      "sha256": "54448641eef058318b540188245a62982f97ccc462c0c1c1cf3c6d771e26f214",
+      "bytes": 405504
+    }
+  ]
+}

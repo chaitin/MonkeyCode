@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖锁定 ripgrep 源码、Rust 1.77.2、Windows MSVC 与 PE 门禁。
+ * [INPUT]: 依赖锁定 ripgrep 源码、Rust 1.77.2、MSVC 原生或 LLVM 交叉构建与 PE 门禁。
  * [OUTPUT]: 构建静态 CRT 的 ripgrep 并生成不改子模块的 Go embed overlay。
  * [POS]: Win7 引擎的搜索工具供应；摘要、源码和编译环境不符即失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,27 +9,28 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { digest, inspectRustBinary, nativeMsvc, rustEnvironment, rustVersion } from './rust-win7.mjs'
+import { digest, inspectRustBinary, inspectRustBuildHost, rustBuildEnvironment, rustVersion } from './rust-win7.mjs'
+import { msvcLockSha256 } from './msvc-win7.mjs'
 import { isMain } from './is-main.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const lockFile = new URL('../build/toolchains/ripgrep-win7.lock.json', import.meta.url)
 export const ripgrepLock = JSON.parse(readFileSync(lockFile, 'utf8'))
 const sourceText = file => readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
-const recipeSha256 = () => digest(sourceText(lockFile) + sourceText(fileURLToPath(import.meta.url)) + sourceText(new URL('./rust-win7.mjs', import.meta.url)))
+const recipeSha256 = () => digest(sourceText(lockFile) + sourceText(fileURLToPath(import.meta.url)) + sourceText(new URL('./rust-win7.mjs', import.meta.url)) + sourceText(new URL('./msvc-win7.mjs', import.meta.url)) + msvcLockSha256)
 export const ripgrepOutput = join(root, '.cache/ripgrep-win7/output')
 
 export function inspectWin7Ripgrep(directory) {
   const record = JSON.parse(readFileSync(join(directory, 'ripgrep-build.json'), 'utf8'))
   const data = readFileSync(join(directory, 'rg.exe'))
   if (record.recipeSha256 !== recipeSha256() || record.sourceSha256 !== ripgrepLock.sourceSha256 || record.rust !== ripgrepLock.rust || record.sha256 !== digest(data)) throw new Error('Win7 ripgrep build provenance or digest mismatch')
-  if (record.version !== ripgrepLock.version || record.cargoLockSha256 !== ripgrepLock.cargoLockSha256 || record.target !== ripgrepLock.target || JSON.stringify(record.features) !== JSON.stringify(ripgrepLock.features) || record.crtStatic !== true || record.win32Winnt !== '0x0601' || record.msvc?.kind !== 'windows-msvc') throw new Error('Unexpected ripgrep compiler configuration')
+  if (record.version !== ripgrepLock.version || record.cargoLockSha256 !== ripgrepLock.cargoLockSha256 || record.target !== ripgrepLock.target || JSON.stringify(record.features) !== JSON.stringify(ripgrepLock.features) || record.crtStatic !== true || record.win32Winnt !== '0x0601') throw new Error('Unexpected ripgrep compiler configuration')
+  inspectRustBuildHost(record.msvc)
   inspectRustBinary(data, 'embedded ripgrep')
   return { record, data }
 }
 
 export async function buildWin7Ripgrep({ output = ripgrepOutput } = {}) {
-  const msvc = nativeMsvc()
   const cache = join(root, '.cache/ripgrep-win7')
   mkdirSync(cache, { recursive: true })
   const archive = join(cache, 'ripgrep-14.1.1.tar.gz')
@@ -47,7 +48,7 @@ export async function buildWin7Ripgrep({ output = ripgrepOutput } = {}) {
     execFileSync('tar', ['-xzf', archive, '-C', staging], { stdio: 'inherit' })
     if (digest(readFileSync(join(source, 'Cargo.lock'))) !== ripgrepLock.cargoLockSha256) throw new Error('Unexpected ripgrep Cargo.lock')
     const target = join(staging, 'target')
-    const env = rustEnvironment(ripgrepLock.rust, source, target)
+    const { env, record: msvc } = rustBuildEnvironment(ripgrepLock.rust, source, target)
     const compiler = rustVersion(ripgrepLock.rust, env)
     execFileSync('cargo', ['build', '--locked', '--release', '--target', ripgrepLock.target, '--features', ripgrepLock.features.join(',')], { cwd: source, env, stdio: 'inherit' })
     const file = join(target, ripgrepLock.target, 'release/rg.exe')
@@ -65,7 +66,9 @@ export async function buildWin7Ripgrep({ output = ripgrepOutput } = {}) {
 
 export async function prepareRipgrepOverlay(source, directory) {
   const input = process.env.MONKEYAI_WIN7_RIPGREP_DIR || ripgrepOutput
-  if (!existsSync(join(input, 'rg.exe')) && !process.env.MONKEYAI_WIN7_RIPGREP_DIR) await buildWin7Ripgrep()
+  if (!process.env.MONKEYAI_WIN7_RIPGREP_DIR) {
+    try { inspectWin7Ripgrep(input) } catch { await buildWin7Ripgrep() }
+  }
   const { data, record } = inspectWin7Ripgrep(input)
   const asset = join(source, 'internal/ripgrep/asset_windows.go')
   const compressedFile = join(source, 'internal/ripgrep/assets/rg_windows_amd64.gz')
