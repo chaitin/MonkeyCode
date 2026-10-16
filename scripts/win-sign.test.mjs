@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 win-sign 模块、临时文件系统与本机 http 服务；真实签名文件只在本机存在时核对。
- * [OUTPUT]: 验证签名平台配置、上传与轮询取回、原子替换、PE 签名表解析、签名者识别与发布者匹配。
+ * [OUTPUT]: 验证签名平台配置、上传与轮询取回、原子替换、PE 签名与时间戳解析、Windows 漏判回退及发布者匹配。
  * [POS]: Windows 签名实现的测试；不访问真实签名平台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { authenticodeBlob, authenticodeTable, derObjectLength, describeCertificate, inspectSignature, multipartBody, parseDn, publisherMatches, signFileWithPlatform, signatureProblems, signerOf, signingPlatform, windowsSubject } from './win-sign.mjs'
+import { authenticodeBlob, authenticodeTable, derObjectLength, describeCertificate, hasAuthenticodeTimestamp, inspectSignature, multipartBody, parseDn, publisherMatches, signFileWithPlatform, signatureProblems, signerOf, signingPlatform, windowsSubject } from './win-sign.mjs'
 
 function temporary(t) {
   const directory = mkdtempSync(join(tmpdir(), 'monkeyai-win-sign-'))
@@ -75,6 +75,68 @@ test('the PE certificate table is found in PE32+ headers, absent on unsigned fil
   assert.equal(derObjectLength(Buffer.from([0x30, 0x03, 0x02, 0x01, 0x05, 0x00])), 5)
   assert.equal(derObjectLength(Buffer.from([0x30, 0x03, 0x02])), null, '长度越界不截')
   assert.equal(derObjectLength(Buffer.from('plain')), null)
+})
+
+function der(tag, ...parts) {
+  const content = Buffer.concat(parts)
+  const length = content.length < 128 ? [content.length] : content.length < 256 ? [0x81, content.length] : [0x82, content.length >> 8, content.length & 0xff]
+  return Buffer.concat([Buffer.from([tag, ...length]), content])
+}
+
+const oid = hex => der(0x06, Buffer.from(hex, 'hex'))
+const signedDataOid = () => oid('2a864886f70d010702')
+const rfc3161Oid = () => oid('2b060104018237030301')
+const counterSignatureOid = () => oid('2a864886f70d010906')
+const tstInfoOid = () => oid('2a864886f70d0109100104')
+const sequence = (...parts) => der(0x30, ...parts)
+const set = (...parts) => der(0x31, ...parts)
+const version = () => der(0x02, Buffer.from([1]))
+
+function signatureFixture({ attributes = [], attributeTag = 0xa1, signature = Buffer.alloc(256) } = {}) {
+  const signer = sequence(version(), sequence(), sequence(), der(0x04, signature), ...(attributes.length ? [der(attributeTag, ...attributes)] : []))
+  return sequence(signedDataOid(), der(0xa0, sequence(version(), set(), sequence(), set(signer))))
+}
+
+function timestampAttribute(type = 'rfc3161') {
+  const token = sequence(signedDataOid(), der(0xa0, sequence(version(), set(), sequence(tstInfoOid(), der(0xa0, der(0x04, sequence(version())))), set())))
+  return sequence(type === 'rfc3161' ? rfc3161Oid() : counterSignatureOid(), set(type === 'rfc3161' ? token : sequence(version())))
+}
+
+test('时间戳解析识别 RFC 3161 和传统副署，不把其它位置的 OID 当成时间戳', () => {
+  for (const type of ['rfc3161', 'legacy']) {
+    assert.equal(hasAuthenticodeTimestamp(signatureFixture({ attributes: [timestampAttribute(type)] })), true)
+  }
+  assert.equal(hasAuthenticodeTimestamp(signatureFixture()), false)
+  assert.equal(hasAuthenticodeTimestamp(signatureFixture({ signature: timestampAttribute() })), false, '签名值中的相同字节不算时间戳')
+  assert.equal(hasAuthenticodeTimestamp(signatureFixture({ attributes: [timestampAttribute()], attributeTag: 0xa0 })), false, '签名属性不是未签名副署属性')
+  assert.equal(hasAuthenticodeTimestamp(signatureFixture({ attributes: [sequence(rfc3161Oid(), set())] })), false, '空属性不算时间戳')
+  assert.equal(hasAuthenticodeTimestamp(signatureFixture({ attributes: [sequence(rfc3161Oid(), set(sequence(version())))] })), false, 'RFC 3161 值必须是携带 TSTInfo 的 SignedData')
+  const truncated = signatureFixture({ attributes: [timestampAttribute()] }).subarray(0, -1)
+  assert.throws(() => hasAuthenticodeTimestamp(truncated), /截断/)
+})
+
+test('Windows 未返回时间戳证书时读取内嵌时间戳，并保留系统签名状态与发布者校验', t => {
+  const file = join(temporary(t), 'signed.exe')
+  let status = 'Valid'
+  let timestamped = false
+  const run = command => {
+    assert.equal(command, 'powershell.exe', 'Windows 检测不依赖 OpenSSL')
+    return JSON.stringify({ status, subject: 'CN=Chaitin, C=CN', issuer: 'CN=CA', timestamped })
+  }
+  const inspect = path => inspectSignature(path, { platform: 'win32', run })
+  writeFileSync(file, fakePe({ signed: true, blob: signatureFixture({ attributes: [timestampAttribute()] }) }))
+  assert.equal(inspect(file).timestamped, true)
+  assert.equal(inspect(file).valid, true)
+  assert.deepEqual(signatureProblems([file], { publisherName: 'Chaitin', inspect }).warnings, [])
+  assert.match(signatureProblems([file], { publisherName: 'Someone Else', inspect }).problems[0], /不一致/)
+  status = 'NotTrusted'
+  assert.equal(inspect(file).timestamped, true)
+  assert.equal(inspect(file).valid, false)
+  assert.match(signatureProblems([file], { inspect }).problems[0], /签名无效/)
+  writeFileSync(file, fakePe({ signed: true, blob: signatureFixture() }))
+  assert.equal(inspect(file).timestamped, false, '确实没有时间戳的签名仍然不通过时间戳门禁')
+  timestamped = true
+  assert.equal(inspect(file).timestamped, true, '保留系统已识别的时间戳')
 })
 
 test('subjects from openssl and from Windows parse to the same map and match publisher names the way electron-updater does', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node 的 http/https、文件系统、子进程和系统 openssl（Windows 主机改用 PowerShell）；不依赖第三方包。
- * [OUTPUT]: 提供签名平台配置、上传签名并原子替换文件、PE 签名表解析、签名者识别与发布者核对；附 inspect/sign 命令行。
+ * [OUTPUT]: 提供签名平台配置、上传签名并原子替换文件、PE 签名表与内嵌时间戳解析、签名者识别与发布者核对；附 inspect/sign 命令行。
  * [POS]: Windows Authenticode 签名的唯一实现；electron-builder 的 sign 钩子用它签文件，打包脚本用同一份代码核对产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -265,7 +265,72 @@ export function windowsSubject(subject) {
   return subject.replace(/(^|[,;+]\s*)ST=/g, '$1S=')
 }
 
-const TIMESTAMP_OIDS = /1\.3\.6\.1\.4\.1\.311\.3\.3\.1|countersignature|1\.2\.840\.113549\.1\.9\.6/
+const SIGNED_DATA_OID = Buffer.from('2a864886f70d010702', 'hex')
+const RFC3161_OID = Buffer.from('2b060104018237030301', 'hex')
+const COUNTERSIGNATURE_OID = Buffer.from('2a864886f70d010906', 'hex')
+const TST_INFO_OID = Buffer.from('2a864886f70d0109100104', 'hex')
+
+/** 只遍历 DER 容器的直接子项，不把证书扩展或签名值里的字节误当成时间戳属性。 */
+function derChildren(content) {
+  const children = []
+  for (let offset = 0; offset < content.length;) {
+    if (offset + 2 > content.length) throw new Error('签名 DER 头被截断')
+    const tag = content[offset++]
+    let length = content[offset++]
+    if (length & 0x80) {
+      const count = length & 0x7f
+      if (!count || count > 4 || offset + count > content.length) throw new Error('签名 DER 长度无效')
+      length = 0
+      for (let i = 0; i < count; i++) length = length * 256 + content[offset++]
+    }
+    if (length > content.length - offset) throw new Error('签名 DER 内容被截断')
+    children.push({ tag, content: content.subarray(offset, offset + length) })
+    offset += length
+  }
+  return children
+}
+
+const isOid = (node, oid) => node?.tag === 0x06 && node.content.equals(oid)
+
+function signedData(node) {
+  if (node?.tag !== 0x30) return null
+  const info = derChildren(node.content)
+  if (!isOid(info[0], SIGNED_DATA_OID) || info[1]?.tag !== 0xa0) return null
+  const wrapped = derChildren(info[1].content)
+  return wrapped.length === 1 && wrapped[0].tag === 0x30 ? derChildren(wrapped[0].content) : null
+}
+
+/**
+ * 判断主签名者的未签名属性是否带传统副署或 RFC 3161 令牌；只判断存在性，信任与有效性仍由 Windows 验证。
+ * TimeStamperCertificate 可能为空，即使同一文件的 Windows 属性页能显示 RFC 3161 副署。
+ */
+export function hasAuthenticodeTimestamp(blob) {
+  const roots = derChildren(blob)
+  const data = roots.length === 1 ? signedData(roots[0]) : null
+  const signers = data?.at(-1)
+  if (signers?.tag !== 0x31) return false
+  for (const signer of derChildren(signers.content)) {
+    if (signer.tag !== 0x30) continue
+    const attributes = derChildren(signer.content).at(-1)
+    if (attributes?.tag !== 0xa1) continue
+    for (const attribute of derChildren(attributes.content)) {
+      if (attribute.tag !== 0x30) continue
+      const [oid, values] = derChildren(attribute.content)
+      if (values?.tag !== 0x31) continue
+      if (!isOid(oid, COUNTERSIGNATURE_OID) && !isOid(oid, RFC3161_OID)) continue
+      for (const value of derChildren(values.content)) {
+        if (value.tag !== 0x30) continue
+        if (isOid(oid, COUNTERSIGNATURE_OID)) return true
+        const token = signedData(value)
+        const encapsulated = token?.[2]
+        if (encapsulated?.tag !== 0x30) continue
+        const [type, payload] = derChildren(encapsulated.content)
+        if (isOid(type, TST_INFO_OID) && payload?.tag === 0xa0 && payload.content.length) return true
+      }
+    }
+  }
+  return false
+}
 
 function inspectWithOpenssl(blob, run) {
   const directory = mkdtempSync(join(tmpdir(), 'monkeyai-authenticode-'))
@@ -283,26 +348,26 @@ function inspectWithOpenssl(blob, run) {
     })
     const signer = signerOf(certificates)
     const subject = windowsSubject(signer.subject)
-    return { signed: true, subject, dn: parseDn(subject), issuer: windowsSubject(signer.issuer), timestamped: TIMESTAMP_OIDS.test(exec(['asn1parse', '-inform', 'DER', '-in', der])), chain: certificates.map(certificate => windowsSubject(certificate.subject)) }
+    return { signed: true, subject, dn: parseDn(subject), issuer: windowsSubject(signer.issuer), timestamped: hasAuthenticodeTimestamp(blob), chain: certificates.map(certificate => windowsSubject(certificate.subject)) }
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
 }
 
-function inspectWithPowerShell(file, run) {
+function inspectWithPowerShell(file, blob, run) {
   const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = Get-AuthenticodeSignature -LiteralPath '${file.replace(/'/g, "''")}'; @{ status = [string]$s.Status; subject = [string]$s.SignerCertificate.Subject; issuer = [string]$s.SignerCertificate.Issuer; timestamped = ($null -ne $s.TimeStamperCertificate) } | ConvertTo-Json -Compress`
   const data = JSON.parse(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
-  return { signed: true, subject: data.subject, dn: parseDn(data.subject), issuer: data.issuer, timestamped: Boolean(data.timestamped), status: data.status, valid: data.status === 'Valid' }
+  return { signed: true, subject: data.subject, dn: parseDn(data.subject), issuer: data.issuer, timestamped: Boolean(data.timestamped) || hasAuthenticodeTimestamp(blob), status: data.status, valid: data.status === 'Valid' }
 }
 
 /**
  * 读一个 PE 的 Authenticode 签名：没签名返回 { signed: false }；有签名给出签名者主题（Windows 写法）、是否带时间戳。
- * macOS/Linux 用系统 openssl 解析签名里的证书链，核对不了 Windows 的信任链；Windows 上用 Get-AuthenticodeSignature，还给出 Valid 状态。
+ * 各平台均可解析内嵌时间戳；macOS/Linux 用 openssl 读取证书链，Windows 用 Get-AuthenticodeSignature 验证信任链并给出 Valid 状态。
  */
 export function inspectSignature(file, { run = execFileSync, platform = process.platform } = {}) {
   const blob = authenticodeBlob(readFileSync(file))
   if (!blob) return { signed: false }
-  return platform === 'win32' ? inspectWithPowerShell(file, run) : inspectWithOpenssl(blob, run)
+  return platform === 'win32' ? inspectWithPowerShell(file, blob, run) : inspectWithOpenssl(blob, run)
 }
 
 /** 一组产物的签名问题：缺文件、没签名、签名无效、签名者与 publisherName 不一致；没有时间戳只算提醒。顺带给出实际的签名者 */
