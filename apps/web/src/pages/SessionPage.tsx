@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖会话投影、设计画布、工作区面板与账号设置。
- * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框；提供独立媒体工程入口，同步浏览器可见状态。
+ * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框；文稿流程按钮直接复用消息发送路径且不改聊天草稿，提供独立媒体工程入口，同步浏览器可见状态。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
+import type { FileAttachment } from '@monkeyai/host-bridge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
@@ -20,6 +21,7 @@ import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCo
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
+import { MediaModelPicker } from '@/features/sessions/MediaModelPicker'
 import { DesignResourcePicker, DesignStyleSuggestions, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
@@ -279,6 +281,18 @@ export function SessionPage() {
   }
   const stylePreference = (chosenStyle: DesignCatalogItem | null) => chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''
   const systemPreference = (chosenSystem: DesignCatalogItem | null) => chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), path: `${view.design?.localDesignPath}/resources/design-systems/${chosenSystem.ref.id}` }) : ''
+  const submitMessage = async (text: string, files: FileAttachment[]) => {
+    if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
+    const canvas = useDesignCanvas.getState()
+    const selected = canvasSelectedContentNodes(canvas.documents[view.id]?.nodes ?? [], canvas.selected[view.id]?.nodeIds ?? []).map(node => ({
+      id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : node.type === 'audio' ? '音频图层' : '文字图层'), nodeType: node.type,
+    }))
+    if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
+    else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
+    else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
+    if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
+    await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem)), files, view.design ? selected : undefined)
+  }
   const conversation = <>
     <DisconnectedBanner />
     <div ref={transcriptRef} className="chat-body">
@@ -314,6 +328,7 @@ export function SessionPage() {
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}
+              mediaControls={<MediaModelPicker key={view.id} sessionId={view.id} models={allModels} disabled={!ready || running} />}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}
@@ -327,18 +342,7 @@ export function SessionPage() {
               onModeChange={(mode) => setMode(view.id, mode)}
               context={view.context ?? { size: modelList.find((model) => model.id === view.model)?.context_window_tokens }}
               searchFiles={(query, signal) => searchWorkspaceFiles({ sessionId: view.id }, query, signal)}
-              onSubmit={async (text, files) => {
-                if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
-                const canvas = useDesignCanvas.getState()
-                const selected = canvasSelectedContentNodes(canvas.documents[view.id]?.nodes ?? [], canvas.selected[view.id]?.nodeIds ?? []).map(node => ({
-                  id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : node.type === 'audio' ? '音频图层' : '文字图层'), nodeType: node.type,
-                }))
-                if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
-                else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
-                else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
-                if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
-                await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem)), files, view.design ? selected : undefined)
-              }}
+              onSubmit={submitMessage}
               onBeginQueuedEdit={async (id, editId) => {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
 
@@ -403,17 +407,19 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
-          <DesignCanvas sessionId={view.id} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} onPrepareTextPrompt={prompt => {
+          <DesignCanvas sessionId={view.id} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} onSendTextPrompt={async prompt => {
+            const current = useSessions.getState()
+            const session = current.views[view.id]
+            if (!current.ready || !session || session.status === 'running' || session.sending || session.queue?.submittingId || session.ask || session.question || awaitingUserChoice) throw new Error('当前会话尚未就绪或正在处理请求，请稍后重试')
             rememberChat(false)
-            composerRef.current?.insertMessage(prompt, [])
-            requestAnimationFrame(() => composerRef.current?.focus())
+            await submitMessage(prompt, [])
           }} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
             rememberChat(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
           }} onRegenerateImage={async (node, prompt, parameters) => {
             try {
-              await useDesignCanvas.getState().generate(view.id, { kind: 'image', nodeId: node.id, prompt, parameters: { aspect_ratio: parameters.aspectRatio, quality: parameters.quality, count: 1 } })
+              await useDesignCanvas.getState().generate(view.id, { kind: 'image', nodeId: node.id, prompt, ...(parameters.model ? { model: parameters.model } : {}), parameters: { aspect_ratio: parameters.aspectRatio, quality: parameters.quality, count: 1 } })
             } catch (error) {
               if (activeGenerationScope.current === generationScope) toast.error(errorMessage(error))
               throw error

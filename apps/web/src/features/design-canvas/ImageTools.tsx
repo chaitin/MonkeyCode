@@ -7,7 +7,12 @@ import { Button } from '@monkeyai/ui/components/button'
 export interface ImageGenerationParameters {
   aspectRatio: string
   quality: '1K' | '2K' | '4K'
+  model?: string
 }
+
+const MODEL_ICON = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7v2M4 5v6M6 3.5v9M8 6v4M10 4.5v7M12 6v4M14 7v2" /></svg>
+// 与会话输入框的媒体模型面板同一个对勾，尺寸写在属性上，不受各处 svg 规则影响
+const MODEL_CHECK = <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
 
 export function imageAspectRatios(config: ImageModelConfig | undefined, quality: string): string[] {
   const ratios = config?.aspect_ratios ?? []
@@ -47,10 +52,17 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [aspectRatio, setAspectRatio] = useState('')
   const [quality, setQuality] = useState('')
+  const [modelOpen, setModelOpen] = useState(false)
+  const [modelId, setModelId] = useState('')
   const settingsPanel = useRef<HTMLElement>(null)
   const settingsTrigger = useRef<HTMLButtonElement>(null)
+  const modelPanel = useRef<HTMLElement>(null)
+  const modelTrigger = useRef<HTMLButtonElement>(null)
   const imageModels = useMemo(() => models.filter(model => model.kind === 'image' && model.ready), [models])
-  const imageModel = imageModels[0]
+  const imageModel = useMemo(() => imageModels.find(model => model.id === modelId || model.model === modelId) ?? (modelId ? undefined : imageModels[0]), [imageModels, modelId])
+  const canChooseModel = imageModels.length > 1 || (!imageModel && imageModels.length > 0)
+  // 配了什么就说什么：一个图片模型都没有时不摆模型入口，也不写「默认图片模型」占位
+  const imageModelName = imageModel?.display_name ?? imageModels[0]?.display_name ?? ''
   const config = imageModel?.image_config
   const qualities = config?.qualities ?? []
   const selectedQuality = qualities.includes(quality) ? quality : qualities.includes(config?.default_quality ?? '') ? config!.default_quality! : qualities[0] ?? ''
@@ -76,6 +88,25 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
     return () => document.removeEventListener('pointerdown', closeOutside, true)
   }, [settingsOpen])
 
+  useEffect(() => {
+    if (!modelOpen) return
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target || modelPanel.current?.contains(target) || modelTrigger.current?.contains(target)) return
+      setModelOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside, true)
+    return () => document.removeEventListener('pointerdown', closeOutside, true)
+  }, [modelOpen])
+
+  // 换模型后比例、清晰度都要按新模型的可选项重算，否则会提交新模型不支持的参数
+  const selectImageModel = (model: ModelListing) => {
+    setModelId(model.id)
+    setQuality('')
+    setAspectRatio('')
+    setModelOpen(false)
+  }
+
   const copyNodeId = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) void navigator.clipboard.writeText(node.id).catch(() => {})
   }
@@ -84,7 +115,7 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
     event.preventDefault()
     if (!prompt.trim() || !onSubmit || submitting || disabled || !operationSupported || !selectedAspectRatio || !selectedQuality) return
     setSubmitting(true)
-    void Promise.resolve().then(() => onSubmit(prompt.trim(), { aspectRatio: selectedAspectRatio, quality: selectedQuality as ImageGenerationParameters['quality'] })).then(() => setPrompt('')).catch(() => {}).finally(() => setSubmitting(false))
+    void Promise.resolve().then(() => onSubmit(prompt.trim(), { aspectRatio: selectedAspectRatio, quality: selectedQuality as ImageGenerationParameters['quality'], ...(imageModel ? { model: imageModel.id } : {}) })).then(() => setPrompt('')).catch(() => {}).finally(() => setSubmitting(false))
   }}>
     <div className="design-image-composer-body">
       <button type="button" className="design-image-add" aria-label="添加参考图片" title="参考图片将在后续版本开放" disabled>＋</button>
@@ -94,6 +125,10 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
       <textarea aria-label="图片生成描述" maxLength={20000} rows={6} placeholder="描述希望重新生成的图片内容…" value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
       <div className="design-image-composer-meta"><button type="button" onClick={copyNodeId}>复制ID</button><span className="design-image-copy-icon" aria-hidden="true" /><span className="design-image-text-icon" aria-hidden="true">T</span><span>{prompt.length} / 20000</span></div>
     </div>
+    {modelOpen && canChooseModel && <section ref={modelPanel} className="design-image-model-picker-popover" role="dialog" aria-label="选择图片模型"><div className="design-image-model-options">{imageModels.map(model => {
+      const active = imageModel?.id === model.id
+      return <button type="button" key={model.id} className={active ? 'is-selected' : undefined} aria-pressed={active} onClick={() => selectImageModel(model)}>{model.display_name}{active && MODEL_CHECK}</button>
+    })}</div></section>}
     {settingsOpen && <section ref={settingsPanel} className="design-image-settings" role="dialog" aria-label="图片生成设置">
       <span className="design-image-settings-label">比例</span>
       <div className="design-image-ratio-grid">{ratios.map(value => <button type="button" key={value} className={selectedAspectRatio === value ? 'is-selected' : undefined} aria-pressed={selectedAspectRatio === value} onClick={() => { setAspectRatio(value); void onAspectRatioChange?.(value) }}><span className="design-image-ratio-preview" style={ratioPreviewStyle(value)} aria-hidden="true" /><span>{value}</span></button>)}</div>
@@ -107,9 +142,17 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
       {!operationSupported && <span role="status">当前模型不支持图片{operation === 'edit' ? '编辑' : '生成'}</span>}
     </section>}
     <div className="design-image-composer-controls">
-      <span className="design-image-model" title={imageModel?.display_name ?? '默认图片模型'}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7v2M4 5v6M6 3.5v9M8 6v4M10 4.5v7M12 6v4M14 7v2" /></svg><span>{imageModel?.display_name ?? '默认图片模型'}</span></span>
-      <span className="design-image-divider" aria-hidden="true" />
-      <button ref={settingsTrigger} type="button" className="design-image-settings-trigger" aria-label={`图片生成参数：${aspectRatioLabel}，${selectedQuality || '不可用'}`} title={`容器尺寸：${node.width} × ${node.height}；生成比例：${selectedAspectRatio || '不可用'}`} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><span className="design-image-ratio-summary"><span className="design-image-ratio-icon" aria-hidden="true" />{aspectRatioLabel}</span><span>·</span><span>{selectedQuality.toLowerCase() || '不可用'}</span></button>
+      {imageModels.length > 0 && <>
+        {canChooseModel ? <button ref={modelTrigger} type="button" className="design-image-model" title={`图片模型：${imageModelName} · 点击切换`} aria-label={`选择图片模型，当前为${imageModelName}`} aria-expanded={modelOpen} onClick={() => { setModelOpen(value => !value); setSettingsOpen(false) }}>
+          {MODEL_ICON}
+          <span>{imageModelName}</span>
+        </button> : <span className="design-image-model" title={imageModelName}>
+          {MODEL_ICON}
+          <span>{imageModelName}</span>
+        </span>}
+        <span className="design-image-divider" aria-hidden="true" />
+      </>}
+      <button ref={settingsTrigger} type="button" className="design-image-settings-trigger" aria-label={`图片生成参数：${aspectRatioLabel}，${selectedQuality || '不可用'}`} title={`容器尺寸：${node.width} × ${node.height}；生成比例：${selectedAspectRatio || '不可用'}`} aria-expanded={settingsOpen} onClick={() => { setSettingsOpen(value => !value); setModelOpen(false) }}><span className="design-image-ratio-summary"><span className="design-image-ratio-icon" aria-hidden="true" />{aspectRatioLabel}</span><span>·</span><span>{selectedQuality.toLowerCase() || '不可用'}</span></button>
       <span className="design-image-control-spacer" />
       {submitting && <span className="design-image-submit-status" role="status">正在创建图片…</span>}
       <button type="submit" aria-label="开始重新生成图片" disabled={disabled || submitting || !prompt.trim() || !onSubmit || !operationSupported || !selectedAspectRatio || !selectedQuality}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>

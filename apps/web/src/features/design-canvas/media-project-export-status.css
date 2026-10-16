@@ -1,0 +1,28 @@
+.media-project-node-heading { position:absolute; z-index:2147483647; left:0; display:flex; min-width:0; align-items:center; justify-content:space-between; gap:10px; pointer-events:none }
+.media-project-node-heading > .design-canvas-node-label { position:static; min-width:0; flex:1; pointer-events:auto }
+.media-project-node-heading:has(.media-project-export-status.is-compact) > .design-canvas-node-label { display:none }
+.media-project-export-status { position:relative; max-width:100%; flex:none; margin-left:auto; overflow:hidden; border:1px solid var(--border); border-radius:6px; color:var(--primary-text); background:var(--card); box-shadow:0 2px 7px color-mix(in oklab,var(--foreground) 5%,transparent); pointer-events:auto }
+.media-project-export-status-trigger { display:flex; height:22px; max-width:100%; align-items:center; gap:6px; padding:0 7px; border:0; color:inherit; background:transparent; font-size:11px; line-height:1; white-space:nowrap; cursor:pointer }
+.media-project-export-status-trigger:hover,.media-project-export-status-trigger[data-popup-open] { background:var(--muted) }
+.media-project-export-status-trigger:focus-visible { outline:2px solid var(--ring); outline-offset:-2px }
+.media-project-export-status-trigger strong { min-width:4ch; font-size:10px; font-weight:500; font-variant-numeric:tabular-nums; text-align:right }
+.media-project-export-status-icon { display:grid; width:10px; height:10px; flex:none; place-items:center; font-size:10px; font-weight:600 }
+.media-project-export-status-icon.is-spinning { box-sizing:border-box; border:1.5px solid color-mix(in oklab,var(--primary-text) 22%,transparent); border-top-color:var(--primary-text); border-radius:50%; animation:media-project-export-spin .9s linear infinite }
+.media-project-export-status-icon svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round }
+.media-project-export-status-more { width:12px; height:12px; flex:none; color:var(--muted-foreground) }
+.media-project-export-status-progress { position:absolute; right:0; bottom:0; left:0; height:2px; overflow:hidden; background:var(--muted); pointer-events:none }
+.media-project-export-status-progress > i { display:block; width:100%; height:100%; background:var(--primary-text); transform-origin:left; transition:transform .2s linear }
+.media-project-export-status.is-succeeded,.media-project-export-status.is-cancelled { color:var(--muted-foreground) }
+.media-project-export-status.is-failed { color:var(--destructive); border-color:color-mix(in oklab,var(--destructive) 30%,var(--border)) }
+.media-project-export-status.is-tiny .media-project-export-status-label,.media-project-export-status.is-tiny .media-project-export-status-more { display:none }
+.media-project-export-status.is-tiny:not(.is-running) .media-project-export-status-label { display:inline; max-width:5em; overflow:hidden; text-overflow:ellipsis }
+.media-project-toolbar:has(> .media-project-export-status) > .media-project-toolbar-export,.media-project-toolbar:has(> .media-project-export-status) > .media-project-toolbar-tracks { display:none }
+.media-project-toolbar > .media-project-export-status { margin-left:4px }
+.media-project-toolbar .media-project-export-status-trigger { display:flex; height:22px; gap:6px; padding:0 7px; border-radius:0; color:inherit; font-size:11px; font-weight:400 }
+.media-project-toolbar .media-project-export-status-trigger:hover,.media-project-toolbar .media-project-export-status-trigger[data-popup-open] { color:inherit; background:var(--muted) }
+.media-project-export-status-menu { width:250px; max-width:calc(100vw - 24px) }
+.media-project-export-status-details { display:flex; flex-direction:column; gap:6px; padding:8px; color:var(--muted-foreground); font-size:11px; line-height:1.4 }
+.media-project-export-status-details > strong { overflow:hidden; color:var(--foreground); font-weight:500; text-overflow:ellipsis; white-space:nowrap }
+.media-project-export-status-error { margin:0; padding:0 8px 8px; color:var(--destructive); font-size:11px; line-height:1.5; overflow-wrap:anywhere }
+@keyframes media-project-export-spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) { .media-project-export-status-icon.is-spinning { animation:none } .media-project-export-status-progress > i { transition:none } }

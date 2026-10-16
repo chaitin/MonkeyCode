@@ -3,6 +3,11 @@ import assert from 'node:assert/strict'
 import { cropRatios, fitCrop, dragCrop } from '../src/features/design-canvas/crop-geometry.ts'
 
 const initial = { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }
+test('crop ratio presets match the grouped menu order', () => {
+  assert.deepEqual(Object.keys(cropRatios), ['适应（原始）', '自定义', '16:9', '4:3', '2.35:1', '2:1', '1.85:1', '9:16', '3:4', '5.8寸', '1:1', '1:2'])
+  assert.equal(cropRatios['适应（原始）'], 0)
+  assert.equal(cropRatios['5.8寸'], 9 / 19.5)
+})
 test('crop presets preserve their visual ratio on portrait images', () => {
   for (const ratio of Object.values(cropRatios).filter(Boolean)) {
     const normalized = ratio * 800 / 400

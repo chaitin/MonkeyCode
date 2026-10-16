@@ -24,6 +24,7 @@ test('canvas audio containers keep their duration while images become a still fr
 test('containers without usable media never enter the picker', () => {
   assert.equal(projectSourceFromNode({ ...base, id: 'video-2', type: 'video', empty: true } as any), undefined)
   assert.equal(projectSourceFromNode({ ...base, id: 'video-3', type: 'video', source: 'assets/videos/echo.mp4', durationMs: 0 } as any), undefined)
+  assert.equal(projectSourceFromNode({ ...base, id: 'image-blank', type: 'image', title: '图片容器', source: '.monkeyai/media/generated/blank.png', empty: true } as any), undefined, '空白图片容器的源文件是全透明占位图，不进素材库')
   assert.equal(projectSourceFromNode({ ...base, id: 'text-1', type: 'text', content: '大纲' } as any), undefined)
   assert.equal(projectSourceFromNode({ ...base, id: 'project-1', type: 'media-project', projectKind: 'video', durationMs: 0, tracks: [] } as any), undefined)
 })
@@ -58,6 +59,16 @@ test('appending a canvas source lands on the matching unlocked track and extends
   assert.equal(withAudio[2].clips[0].volume, 1)
 })
 
+test('video sources can be added to separate visual tracks without changing audio append behavior', () => {
+  const tracks = [{ id: 'track-video', kind: 'video', name: '视频轨道 1', clips: [{ id: 'clip-1', kind: 'video', source: 'assets/videos/a.mp4', startMs: 0, durationMs: 2_000 }] }]
+  const movie = projectSourceFromNode({ ...base, id: 'video-2', type: 'video', source: 'assets/videos/b.mp4', durationMs: 3_000 })
+  const next = appendProjectSource(tracks as any, movie, ids(), { separateVideoTrack: true })
+  assert.equal(next.length, 2)
+  assert.equal(next[0].clips.length, 1)
+  assert.equal(next[1].name, '视频轨道 2')
+  assert.equal(next[1].clips[0].startMs, 0)
+})
+
 test('still frames reuse the image source without a source range and stop at the track limit', () => {
   const image = projectSourceFromNode({ ...base, id: 'image-9', type: 'image', source: 'assets/images/frame.png' } as any)
   const next = appendProjectSource([{ id: 'track-video', kind: 'video', name: '视频轨道 1', clips: [] }] as any, image, ids())
@@ -78,6 +89,7 @@ test('canvas container drops hit the frontmost compatible project in the current
   assert.equal(hit([project, image, { ...image, id: 'cover', zIndex: 2 }]), undefined, '不穿透其他容器')
   assert.equal(hit([project, { ...image, busy: true }]), undefined)
   assert.equal(hit([project, { ...image, source: '' }]), undefined)
+  assert.equal(hit([project, { ...image, empty: true }]), undefined, '未填充的空白图片容器不能被拖进工程')
   assert.equal(hit([project, image], ['missing']), undefined)
   assert.equal(hit([project, image], ['project']), undefined)
   assert.equal(hit([{ ...project, x: 200 }, image]), undefined)
@@ -99,5 +111,6 @@ test('media project containers keep their content layer hit-testable without ste
   assert.match(css, /\.design-canvas-node\.is-media-project \.design-canvas-node-content\s*\{[^}]*pointer-events:auto/, '未选中的工程容器也要能点播，按压画面仍然冒泡给节点以支持拖动')
   const player = readFileSync(new URL('../src/features/design-canvas/MediaProjectTools.tsx', import.meta.url), 'utf8')
   assert.match(player, /className=\{`media-project-player\$\{compact \? ' is-compact' : ''\}\$\{node\.projectKind === 'audio' \? ' is-audio' : ''\}`\}/, '播放器根节点不能再吞掉按下事件')
-  assert.match(player, /<div className="media-project-player-controls" onPointerDown=\{event => event\.stopPropagation\(\)\}/, '只有控制条自己拦截按下事件')
+  // 控制条的类名会跟着紧凑 / 详细模式变，这里只要求它是那个 div 且自己拦截按下事件。
+  assert.match(player, /<div className=\{`media-project-player-controls[^`]*`\} onPointerDown=\{event => event\.stopPropagation\(\)\}/, '只有控制条自己拦截按下事件')
 })

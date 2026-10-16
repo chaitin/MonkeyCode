@@ -309,7 +309,7 @@ test('erase creates and processes an independent image copy', async () => {
   assert.equal(copy.title, '花朵 · 消除副本')
   assert.equal(copy.x, 250)
   assert.notEqual(copy.id, 'source')
-  assert.equal(erase.params.nodeId, 'source')
+  assert.equal(erase.params.nodeId, copy.id)
   assert.equal(erase.params.replaceNodeId, copy.id)
   assert.deepEqual(erase.params.strokes, strokes)
   assert.equal(erase.params.radius, undefined)
@@ -319,6 +319,69 @@ test('erase creates and processes an independent image copy', async () => {
   assert.deepEqual(useDesignCanvas.getState().processing.session, {})
   assert.deepEqual(useDesignCanvas.getState().splitting.session, {})
 })
+
+for (const action of ['remove_background', 'extract_layers', 'upscale', 'repair', 'erase'] as const) {
+  for (const fails of [false, true]) {
+    test(`${action} only locks its copy and preserves original moves on ${fails ? 'failure' : 'success'}`, async () => {
+      const source = { id: 'source', type: 'image', title: '原图', source: 'source.png', x: 10, y: 20, width: 200, height: 100, zIndex: 2 }
+      let document: any = { id: 'canvas', nodes: [source], updatedAt: 1 }
+      let finish!: () => void
+      let started!: () => void
+      const mediaStarted = new Promise<void>(resolve => { started = resolve })
+      let copyId = ''
+      const loader = createSourceLoader({
+        '@/services/design': { DESIGN_MEDIA_TIMEOUT_MS: 600_000, designCall: async (tool: string, params: any) => {
+          if (tool === 'canvas_select') return {}
+          if (tool === 'canvas_apply') {
+            const operation = params.operation
+            document = { ...document, updatedAt: document.updatedAt + 1, nodes: operation.type === 'node.create'
+              ? [...document.nodes, operation.node]
+              : document.nodes.map((node: any) => node.id === operation.nodeId ? { ...node, x: operation.x, y: operation.y } : node) }
+            return { document }
+          }
+          assert.equal(tool, 'canvas_media')
+          copyId = params.replaceNodeId
+          assert.equal(params.nodeId, copyId, '读取和写回都使用独立副本，不让 Provider 再锁住原图')
+          const snapshot = document
+          return new Promise((resolve, reject) => {
+            finish = () => fails ? reject(new Error('processing failed')) : resolve({
+              document: { ...snapshot, updatedAt: document.updatedAt + 1, nodes: snapshot.nodes.map((node: any) => node.id === copyId ? { ...node, source: 'processed.png' } : node) },
+              nodeIds: [copyId],
+            })
+            started()
+          })
+        } },
+        '@/services/host': { host: {} }, '@/services/acp': {},
+        '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+      })
+      const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+      useDesignCanvas.setState({ documents: { session: document } })
+      const work = action === 'erase'
+        ? useDesignCanvas.getState().erase('session', 'source', [{ points: [{ x: 0.5, y: 0.5 }], radius: 0.1 }])
+        : useDesignCanvas.getState().split('session', 'source', false, action)
+      const settled = work.then(() => undefined, (error: Error) => error)
+      await mediaStarted
+      assert.equal(useDesignCanvas.getState().isNodeBusy('session', 'source'), false, '副本处理期间原图不应锁定')
+      assert.equal(useDesignCanvas.getState().isNodeBusy('session', copyId), true)
+      await assert.rejects(useDesignCanvas.getState().apply('session', { type: 'node.move', nodeId: copyId, x: 99, y: 99 }), /canvas_node_busy/)
+      await useDesignCanvas.getState().apply('session', { type: 'node.move', nodeId: 'source', x: 80, y: 90 })
+      await useDesignCanvas.getState().undo('session')
+      assert.equal(useDesignCanvas.getState().documents.session.nodes.find((node: any) => node.id === 'source').x, 10)
+      await useDesignCanvas.getState().redo('session')
+      // 原图随后被另一项任务占用；副本结束不能清除另一项任务的保护。
+      useDesignCanvas.setState({ processing: { session: { ...useDesignCanvas.getState().processing.session, source: true } } })
+      finish()
+      const error = await settled
+      assert.equal(error?.message, fails ? 'processing failed' : undefined)
+      const result = useDesignCanvas.getState()
+      assert.deepEqual(result.documents.session.nodes.find((node: any) => node.id === 'source'), { ...source, x: 80, y: 90 })
+      assert.equal(result.isNodeBusy('session', copyId), false)
+      assert.deepEqual(result.processing.session, { source: true }, '只释放当前副本的锁')
+      assert.equal(result.splitting.session[copyId]?.status, fails ? 'failed' : undefined)
+      if (!fails) assert.equal(result.documents.session.nodes.find((node: any) => node.id === copyId).source, 'processed.png')
+    })
+  }
+}
 
 test('concurrent media responses keep both node results', async () => {
   const pending = new Map<string, (value: any) => void>()

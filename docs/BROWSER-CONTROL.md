@@ -59,7 +59,7 @@ pnpm dev
 | `browser_upload_files` / `browser_file_inputs` / `browser_upload` | 查询用户选择的文件、观察文件控件并设置这些文件 |
 | `browser_download` / `browser_downloads` / `browser_cancel_download` | 发起、跟踪和取消本对话为该页发起的下载 |
 
-扩展相关工具共 21 个。源码包含主 frame、Shadow DOM、iframe/OOPIF、dialog 和文件传输实现，兼容性与故障验收逐项进行。网页弹出的新页就是普通标签页，出现在 `browser_tabs` 里。坐标工具和 Safari / Firefox 支持属于后续设计。同一 Agent MCP 另有 `browser_research` 和 `browser_builtin_open` 两个工具，用桌面内置浏览器检索或读取网页，不进入扩展能力协商。
+扩展相关工具共 21 个。源码包含主 frame、Shadow DOM、iframe/OOPIF、dialog 和文件传输实现，兼容性与故障验收逐项进行。网页弹出的新页就是普通标签页，出现在 `browser_tabs` 里。坐标工具和 Safari / Firefox 支持属于后续设计。同一 Agent MCP 另有 `browser_research` 和 `browser_builtin_open` 两个工具，用桌面内置浏览器检索或读取网页，不进入扩展能力协商。这两个工具只在后台加载和读取页面，不挂到窗口上，因此不会把用户正在输入的键盘焦点交给不可见的页面；用户打开浏览器面板时页面才挂载显示。
 
 自定义 `div/span` 菜单缺少 ARIA 角色时，快照会根据 DOM 点击监听器或 `cursor: pointer` 补充 `clickable` 引用。补充目标限定在当前 frame，每次最多检查 200 个，超过上限会报告截断。手形光标是候选线索，不保证业务操作成功；点击仍需 `snapshotId + ref`，并复核同一节点的文字、可见性、禁用状态和遮挡。普通正文不会仅因含有目标文字就获得引用。
 

@@ -83,6 +83,27 @@ func TestNewSessionRejectsCancelledCallerBeforeSideEffects(t *testing.T) {
 	}
 }
 
+func TestMediaModelsFromMeta(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		meta         map[string]any
+		image, video string
+	}{
+		{"缺失", map[string]any{}, "", ""},
+		{"不是对象", map[string]any{"mediaModels": "image-1"}, "", ""},
+		{"只点名图片", map[string]any{"mediaModels": map[string]any{"image": "image-1"}}, "image-1", ""},
+		{"两者都点名", map[string]any{"mediaModels": map[string]any{"image": "image-1", "video": "video-1"}}, "image-1", "video-1"},
+		{"类型不对就忽略", map[string]any{"mediaModels": map[string]any{"image": 1, "video": true}}, "", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			image, video := mediaModelsFromMeta(test.meta)
+			if image != test.image || video != test.video {
+				t.Fatalf("got (%q, %q), want (%q, %q)", image, video, test.image, test.video)
+			}
+		})
+	}
+}
+
 func TestCreationCleanupOutlivesTheRequestButRemainsBounded(t *testing.T) {
 	type key struct{}
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), key{}, "request"))

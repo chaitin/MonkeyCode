@@ -6,6 +6,7 @@ import { connect } from '@/services/acp'
 import { hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import { HtmlPreview } from '@/features/workspace/HtmlPreview'
 import { host } from '@/services/host'
+import { SelectField } from '@/shared/ui/SelectField'
 import { fitSlidePreview } from './fit-slide-preview'
 import { guardWebPreview } from './guard-web-preview'
 import { SlidePageThumb } from './SlidePageThumb'
@@ -67,9 +68,7 @@ export function DesignArtifactPreview({ scope, designPath, nodes, focusedNodeId,
   return <div className="design-artifact-preview">
     <div className="design-artifact-preview-toolbar">
       <button type="button" aria-label="上一页" disabled={index <= 0} onClick={() => step(-1)}>上一页</button>
-      <select aria-label="选择预览页面" value={node?.id ?? ''} disabled={!nodes.length} onChange={event => setChosenId(event.target.value)}>
-        {nodes.length ? nodes.map((item, index) => <option key={item.id} value={item.id}>{item.title || `${deck ? '幻灯片' : '页面'} ${index + 1}`}</option>) : <option value="">暂无预览</option>}
-      </select>
+      <SelectField label="选择预览页面" value={node?.id ?? ''} disabled={!nodes.length} options={nodes.length ? nodes.map((item, index) => ({ value: item.id, label: item.title || `${deck ? '幻灯片' : '页面'} ${index + 1}` })) : [{ value: '', label: '暂无预览' }]} onChange={setChosenId} />
       <button type="button" aria-label="下一页" disabled={index < 0 || index >= nodes.length - 1} onClick={() => step(1)}>下一页</button>
       {!deck && <div className="design-artifact-preview-devices" role="group" aria-label="预览设备">
         <button type="button" aria-pressed={viewport === 'desktop'} onClick={() => setViewport('desktop')}>桌面</button>

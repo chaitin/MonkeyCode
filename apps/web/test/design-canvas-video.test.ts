@@ -19,8 +19,10 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
     clientHeight: { configurable: true, get() { return (this as HTMLElement).classList.contains('design-canvas-viewport') ? 855 : 0 } },
   })
   const operations: any[] = []
-  const mediaImports: Array<{ kind: 'video' | 'audio'; input: any }> = []
+  const mediaImports: Array<{ kind: 'video' | 'audio' | 'image'; input: any }> = []
+  const capturedTimes: number[] = []
   let finishSeparation!: () => void
+  let releaseCapture!: (dataUrl: string) => void
   const separationDone = new Promise<void>(resolve => { finishSeparation = resolve })
   const originalFetch = globalThis.fetch
   const originalFileReader = globalThis.FileReader
@@ -28,7 +30,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   globalThis.FileReader = window.FileReader
   const state: any = {
     documents: { s: { nodes: [node], updatedAt: 1 } }, loading: {}, processing: {}, generating: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: ['video-1'], focusedNodeId: 'video-1' } },
-    load: async () => {}, apply: async (_sessionId: string, operation: any) => { operations.push(operation) }, createVideo: async () => 'video-1', importImage: async () => {}, importVideo: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'video', input }) }, importAudio: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'audio', input }); finishSeparation() }, media: async () => {}, split: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {}, syncSelection: async () => {},
+    load: async () => {}, apply: async (_sessionId: string, operation: any) => { operations.push(operation) }, createVideo: async () => 'video-1', importImage: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'image', input }) }, importVideo: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'video', input }) }, importAudio: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'audio', input }); finishSeparation() }, media: async () => {}, split: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {}, syncSelection: async () => {},
   }
   let finishGeneration!: () => void
   const regenerateVideo = async () => {
@@ -40,7 +42,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
-  const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
+  const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, title: rest.title, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/product.mp4' }) }) },
@@ -58,7 +60,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
       React.createElement('button', { 'aria-label': '取消测试调色', onClick: onClose }),
     ) },
     './VideoTools': {
-      VideoNodeContent: () => React.createElement('div', { 'data-video-content': true }),
+      VideoNodeContent: ({ node: videoNode }: any) => React.createElement('div', { 'data-video-content': true }, React.createElement('video', { 'data-canvas-media': videoNode.id })),
       VideoPromptComposer: ({ onAspectRatioChange, onSubmit, disabled, textOptions, frameOptions }: any) => React.createElement('div', { 'data-video-composer': true, 'data-disabled': Boolean(disabled), 'data-text-options': JSON.stringify(textOptions), 'data-frame-options': JSON.stringify(frameOptions) },
         React.createElement('input', { 'aria-label': '测试视频生成描述', defaultValue: '' }),
         React.createElement('button', { 'aria-label': '测试切换竖屏', onClick: () => onAspectRatioChange('9:16') }),
@@ -71,6 +73,14 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
       ),
       VideoTrimDialog: ({ onConfirm }: any) => React.createElement('button', { 'aria-label': '应用测试剪辑', onClick: () => onConfirm(1000, 4500) }, '确认剪辑'),
       VideoTimelineDialog: ({ node: timelineNode, onConfirm }: any) => React.createElement('button', { 'aria-label': '应用测试时间轴', onClick: () => onConfirm(timelineNode.clips.map((clip: any) => ({ ...clip, startMs: 500 }))) }, '确认时间轴'),
+      VideoFrameDialog: ({ node: frameNode, onClose, onConfirm, busy }: any) => React.createElement('section', { 'data-frame-dialog': frameNode.id, 'data-busy': String(Boolean(busy)) },
+        React.createElement('button', { 'aria-label': '关闭测试截帧', onClick: onClose }),
+        React.createElement('button', { 'aria-label': '应用测试截帧', onClick: () => onConfirm(1200) }),
+      ),
+      VideoPreviewDialog: ({ node: previewNode, onClose }: any) => React.createElement('section', { 'data-preview-dialog': previewNode.id },
+        React.createElement('button', { 'aria-label': '关闭测试预览', onClick: onClose }),
+      ),
+      captureVideoFrame: async (_url: string, timeMs: number) => { capturedTimes.push(timeMs); return await new Promise<string>(resolve => { releaseCapture = resolve }) },
     },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -87,14 +97,15 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   assert.ok(toolbar)
   assert.equal(toolbar.querySelector('.design-canvas-image-toolbar-title')?.textContent, '产品视频')
   const primaryButtons = [...toolbar.querySelectorAll('button')].filter(item => !item.closest('[role="menu"]'))
-  assert.deepEqual(primaryButtons.map(item => item.textContent || item.getAttribute('aria-label')), ['剪辑', '字幕', '调色', '音频分离', '更多视频操作'], '音频分离位于顶部工具栏的更多按钮前')
+  assert.deepEqual(primaryButtons.map(item => item.textContent || item.getAttribute('aria-label')), ['预览', '剪辑', '字幕', '调色', '音频分离', '更多视频操作'], '预览紧邻标题之后，音频分离位于顶部工具栏的更多按钮前')
+  assert.equal(primaryButtons[0].previousElementSibling?.className, 'design-canvas-image-toolbar-divider', '预览是标题后的第一个工具')
   const moreMenu = toolbar.querySelector('.design-video-history-menu') as HTMLElement
   assert.ok(moreMenu)
-  assert.doesNotMatch(moreMenu.textContent ?? '', /音频分离|暂无.*历史版本/, '更多菜单不重复音频分离，也不显示空历史占位项')
+  assert.doesNotMatch(moreMenu.textContent ?? '', /音频分离|预览|暂无.*历史版本/, '更多菜单不重复音频分离，也不显示空历史占位项和已提升到工具栏的预览')
   assert.equal(moreMenu.querySelector('.design-video-history-title'), null, '无历史版本时不显示历史分组')
-  for (const label of ['水印', '截帧', '预览', '删除']) assert.ok([...moreMenu.querySelectorAll('button')].some(item => item.textContent === label), `更多菜单缺少${label}入口`)
+  for (const label of ['水印', '截帧', '删除']) assert.ok([...moreMenu.querySelectorAll('button')].some(item => item.textContent === label), `更多菜单缺少${label}入口`)
   for (const name of ['trim', 'watermark', 'audio', 'frame', 'preview']) {
-    const icon = (name === 'trim' || name === 'audio' ? toolbar : moreMenu).querySelector(`svg.design-video-tool-icon.is-${name}`)
+    const icon = (name === 'trim' || name === 'audio' || name === 'preview' ? toolbar : moreMenu).querySelector(`svg.design-video-tool-icon.is-${name}`)
     assert.ok(icon, `${name} 应使用细线 SVG 图标，而不是 CSS 占位形状`)
     assert.equal(icon.getAttribute('viewBox'), '0 0 24 24')
     assert.equal(icon.getAttribute('stroke'), 'currentColor')
@@ -104,8 +115,50 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   assert.equal(toolbar.querySelectorAll('.is-trim circle').length, 2, '剪辑图标显示剪刀双环')
   assert.equal(toolbar.querySelectorAll('.is-audio ellipse').length, 2, '音频分离图标显示音符和分离边框')
   assert.equal(toolbar.querySelectorAll('.is-frame circle').length, 1, '截帧图标显示取景框中的快门')
-  assert.equal(([...toolbar.querySelectorAll('button')].find(item => item.textContent === '截帧') as HTMLButtonElement).disabled, true, '截帧暂不支持，入口保持置灰')
-  assert.equal(([...toolbar.querySelectorAll('button')].find(item => item.textContent === '预览') as HTMLButtonElement).disabled, true, '不能预览时按钮置灰')
+  const previewEntry = primaryButtons[0] as HTMLButtonElement
+  assert.equal(previewEntry.disabled, false, '有画面的容器可以直接预览')
+  assert.equal(previewEntry.title, '', '可预览时不提示暂不支持')
+  const operationsBeforePreview = operations.length
+  const pausedCanvasMedia: string[] = []
+  const originalMediaPause = window.HTMLMediaElement.prototype.pause
+  window.HTMLMediaElement.prototype.pause = function () { pausedCanvasMedia.push(this.dataset.canvasMedia ?? '') }
+  await React.act(async () => previewEntry.click())
+  assert.equal(container.querySelector('[data-preview-dialog]')?.getAttribute('data-preview-dialog'), node.id, '预览把容器画面放进弹窗，而不是原地播放')
+  assert.deepEqual(pausedCanvasMedia, [node.id], '打开预览先停下画布上同一容器可能正在播放的画面，避免两路声音叠在一起')
+  assert.equal(operations.length, operationsBeforePreview, '预览只读，不产生任何写回')
+  await React.act(async () => (primaryButtons.find(item => item.textContent === '调色') as HTMLButtonElement).click())
+  assert.equal(container.querySelector('[data-preview-dialog]'), null, '打开调色会关上预览弹窗，避免两个弹窗叠在一起')
+  await React.act(async () => (container.querySelector('[aria-label="取消测试调色"]') as HTMLButtonElement).click())
+  await React.act(async () => previewEntry.click())
+  await React.act(async () => (container.querySelector('[aria-label="关闭测试预览"]') as HTMLButtonElement).click())
+  assert.equal(container.querySelector('[data-preview-dialog]'), null, '关闭后不残留预览弹窗')
+  window.HTMLMediaElement.prototype.pause = originalMediaPause
+  const frameEntry = [...moreMenu.querySelectorAll('button')].find(item => item.textContent === '截帧') as HTMLButtonElement
+  assert.equal(frameEntry.disabled, false, '截帧可用，不再固定置灰')
+  assert.equal(frameEntry.title, '', '可截帧时不再提示暂不支持')
+  await React.act(async () => frameEntry.click())
+  assert.equal(container.querySelector('[data-frame-dialog]')?.getAttribute('data-frame-dialog'), node.id, '截帧先打开弹窗选画面，不直接落图')
+  assert.equal(mediaImports.length, 0, '打开弹窗不应产生任何图片')
+  await React.act(async () => (container.querySelector('[aria-label="应用测试截帧"]') as HTMLButtonElement).click())
+  assert.equal(container.querySelector('[data-frame-dialog]')?.getAttribute('data-busy'), 'true', '取帧期间弹窗要显示进行中，避免重复提交')
+  await React.act(async () => { releaseCapture('data:image/jpeg;base64,captured-frame') })
+  await React.act(async () => { await Promise.resolve() })
+  assert.deepEqual(structuredClone(mediaImports), [{ kind: 'image', input: { name: '产品视频-截帧.jpg', dataUrl: 'data:image/jpeg;base64,captured-frame', x: node.x + node.width + 96, y: node.y, width: node.width, height: node.height } }], '确认后把选中画面存成视频右侧的图片容器，容器宽高沿用视频容器')
+  assert.deepEqual(capturedTimes, [1200], '取帧时间来自弹窗里的播放头')
+  assert.equal(container.querySelector('[data-frame-dialog]'), null, '成功截帧后关闭弹窗')
+  mediaImports.length = 0
+  await React.act(async () => frameEntry.click())
+  await React.act(async () => (container.querySelector('[aria-label="关闭测试截帧"]') as HTMLButtonElement).click())
+  assert.equal(container.querySelector('[data-frame-dialog]'), null, '取消截帧不新增图片')
+  assert.equal(mediaImports.length, 0)
+  state.processing.s = { 'video-1': true }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', onRegenerateVideo: regenerateVideo })))
+  const busyFrameEntry = [...container.querySelectorAll('[role="menu"] button')].find(item => item.textContent === '截帧') as HTMLButtonElement
+  assert.equal(busyFrameEntry.disabled, true, '容器处理中不能截帧')
+  assert.equal(busyFrameEntry.title, '容器正在处理，完成后即可截帧', '置灰的截帧要说明原因，不能只是一个没有解释的禁用按钮')
+  state.processing.s = {}
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', onRegenerateVideo: regenerateVideo })))
+  assert.equal(([...toolbar.querySelectorAll('button')].find(item => item.textContent === '预览') as HTMLButtonElement).disabled, false, '有画面时预览可用，不再是固定置灰的占位')
   assert.doesNotMatch(toolbar.textContent ?? '', /Finder|文件资源管理器|文件管理器/, '工具栏与更多菜单均不提供文件管理器入口')
   await React.act(async () => container.querySelector('[data-canvas-node="video-1"]')!.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 100 })))
   const contextMenu = container.querySelector('[aria-label="容器操作"]')!
@@ -120,6 +173,11 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', agentRunning: true, onRegenerateVideo: regenerateVideo })))
   assert.ok(container.querySelector('[data-video-content]'), 'Agent 处理其它任务时，已生成视频不应被误判为生成中')
   state.documents.s = { nodes: [{ ...node, empty: true }], updatedAt: 2 }
+  state.selected.s = { nodeIds: ['video-1'], focusedNodeId: 'video-1' }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', agentRunning: true, onRegenerateVideo: regenerateVideo })))
+  const emptyPreviewEntry = [...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '预览') as HTMLButtonElement
+  assert.equal(emptyPreviewEntry.disabled, true, '残留原片的空容器也不能预览，与容器本身的画面判定一致')
+  assert.equal(emptyPreviewEntry.title, '容器还没有画面，无法预览', '置灰的预览要说明原因')
   state.selected.s = { nodeIds: [] }
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', agentRunning: true, onRegenerateVideo: regenerateVideo })))
   assert.equal(container.querySelector('.design-generation-state'), null, '唯一空白容器不能仅因 Agent 回复就被猜测为生成中')
@@ -350,15 +408,22 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   const clips = [{ id: 'image-1', source: 'assets/images/frame.png', title: '帧 1', startMs: 0, durationMs: 2000 }]
   state.documents.s = { nodes: [{ ...node, source: undefined, clips, durationMs: 2000 }], updatedAt: 4 }
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', onRegenerateVideo: regenerateVideo })))
-  assert.equal(([...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '调色') as HTMLButtonElement).disabled, true, '没有原视频的图片时间轴不能打开调色')
-  assert.equal(([...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '字幕') as HTMLButtonElement).disabled, true, '轻量字幕入口仅用于视频文件，图片时间轴使用视频工程编辑')
-  const timelineTrim = [...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '剪辑') as HTMLButtonElement
+  assert.equal([...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '调色'), undefined, '图片序列不展示真实视频的调色入口')
+  assert.equal([...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '字幕'), undefined, '图片序列不展示真实视频的字幕入口')
+  assert.equal(container.querySelector('.design-video-composer-position'), null, '图片序列不展示 AI 视频生成输入框')
+  assert.ok(container.querySelector('[aria-label="导出 GIF"]'), '主下载入口随序列切换为 GIF 导出')
+  const timelineFrameEntry = [...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '截帧') as HTMLButtonElement
+  assert.equal(timelineFrameEntry.disabled, true, '图片时间轴没有可截取的原视频画面')
+  assert.equal(timelineFrameEntry.title, '图片时间轴没有视频画面，可导出 GIF')
+  const timelineTrim = [...container.querySelectorAll('[aria-label="视频容器工具"] button')].find(item => item.textContent === '编辑序列') as HTMLButtonElement
   await React.act(async () => timelineTrim.click())
   await React.act(async () => (container.querySelector('[aria-label="应用测试时间轴"]') as HTMLButtonElement).click())
   assert.equal(operations[1].patch.clips[0].startMs, 500)
   assert.equal(operations[1].patch.durationMs, 2500)
   assert.ok([...container.querySelectorAll('button')].some(button => button.textContent === '导出 GIF'), '图片时间轴应提供 GIF 导出')
 
+  state.documents.s = { nodes: [node], updatedAt: 5 }
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', onRegenerateVideo: regenerateVideo })))
   await React.act(async () => (container.querySelector('[aria-label="测试切换竖屏"]') as HTMLButtonElement).click())
   assert.deepEqual(operations[2], { type: 'node.batch', operations: [
     { type: 'node.move', nodeId: 'video-1', x: 195, y: -145 },
@@ -452,12 +517,12 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   await renderSession()
   const materialComposer = container.querySelector<HTMLElement>('[data-video-composer]')!
   assert.deepEqual(JSON.parse(materialComposer.dataset.textOptions!), [{ id: 'script', title: '分镜脚本', content: '镜头推进到产品' }], '画布传入非空文本容器的实际内容')
-  assert.deepEqual(JSON.parse(materialComposer.dataset.frameOptions!), [{ id: 'photo', title: '产品图', sourcePath: 'assets/photo.png' }], '画布图片容器继续作为图片素材，排除空容器')
+  assert.deepEqual(JSON.parse(materialComposer.dataset.frameOptions!), [{ id: 'photo', title: '产品图', sourcePath: '.monkeyai/design/s/assets/photo.png' }], '画布图片容器继续作为图片素材，排除空容器；路径要带上画布目录，视频参考图才是工作区可读的相对路径')
 })
 
 test('video prompt composer state is scoped to the selected video node', () => {
   const source = readFileSync(new URL('../src/features/design-canvas/DesignCanvas.tsx', import.meta.url), 'utf8')
-  assert.match(source, /<VideoPromptComposer key=\{selectedCanvasVideo\.id\} node=\{selectedCanvasVideo\}/, '切换视频容器必须重新挂载输入框，不能复用另一个容器的草稿或附件状态')
+  assert.match(source, /<VideoPromptComposer key=\{selectedCanvasVideo\.id\} sessionId=\{sessionId\} node=\{selectedCanvasVideo\}/, '切换视频容器必须重新挂载输入框，不能复用另一个容器的草稿或附件状态')
 })
 
 test('video placeholder uses zoom-compensated icon, title and hint sizes', () => {
@@ -867,6 +932,151 @@ test('video timeline frame capture enables CORS before loading the source', asyn
   }
 })
 
+test('capturing a frame inside a group keeps the new image in that group', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const video = { id: 'video-1', type: 'video', title: '产品视频', source: 'assets/videos/product.mp4', groupId: 'group-1', x: 20, y: 30, width: 512, height: 288, zIndex: 1, durationMs: 6000, trimStartMs: 0, trimEndMs: 6000 }
+  const group = { id: 'group-1', type: 'group', title: '第一组', x: 0, y: 0, width: 900, height: 520, zIndex: 0 }
+  Object.defineProperties(window.HTMLElement.prototype, {
+    clientWidth: { configurable: true, get() { return (this as HTMLElement).classList.contains('design-canvas-viewport') ? 812 : 0 } },
+    clientHeight: { configurable: true, get() { return (this as HTMLElement).classList.contains('design-canvas-viewport') ? 855 : 0 } },
+  })
+  const imports: any[] = []
+  const state: any = {
+    documents: { s: { nodes: [group, video], updatedAt: 1 } }, loading: {}, processing: {}, generating: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: ['video-1'], focusedNodeId: 'video-1' } },
+    load: async () => {}, apply: async () => {}, importImage: async (_sessionId: string, input: any) => { imports.push(input) }, select: () => {}, syncSelection: async () => {}, media: async () => {}, split: async () => {}, undo: async () => {}, redo: async () => {},
+  }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, title: rest.title, 'aria-label': rest['aria-label'] }, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/product.mp4' }) }) },
+    '@/services/design': { designCall: async () => ({}) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {}, info: () => {} } },
+    './CanvasNavigation': { CanvasNavigation: () => null },
+    './CanvasGroupCard': { CanvasGroupCard: ({ onEnter }: any) => React.createElement('button', { 'aria-label': '进入测试分组', onClick: onEnter }) },
+    './CropSelection': { CropSelection: () => null },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
+    './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    './audio-extraction': { extractAudioFromVideo: async () => ({}) },
+    './VideoColorTools': { VideoColorDialog: () => null },
+    './VideoTools': {
+      VideoNodeContent: () => React.createElement('div'),
+      VideoPromptComposer: () => React.createElement('div'),
+      VideoTrimDialog: () => null,
+      VideoTimelineDialog: () => null,
+      VideoWatermarkDialog: () => null,
+      DEFAULT_VIDEO_WATERMARK: { text: 'Watermark' },
+      VideoFrameDialog: ({ onConfirm }: any) => React.createElement('button', { 'aria-label': '应用测试截帧', onClick: () => onConfirm(1200) }, '确认截帧'),
+      captureVideoFrame: async () => 'data:image/jpeg;base64,captured-frame',
+    },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: ({ children, className }: any) => React.createElement('div', { role: 'menu', className }, children), DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video' })))
+  await React.act(async () => (container.querySelector('[aria-label="进入测试分组"]') as HTMLButtonElement).click())
+  assert.ok(container.querySelector('[data-canvas-node="video-1"]'), '进入分组后仍能看到组内视频容器')
+  await React.act(async () => ([...container.querySelectorAll('button')].find(item => item.textContent === '截帧') as HTMLButtonElement).click())
+  await React.act(async () => (container.querySelector('[aria-label="应用测试截帧"]') as HTMLButtonElement).click())
+  await React.act(async () => { await Promise.resolve() })
+  assert.deepEqual(structuredClone(imports), [{ groupId: 'group-1', name: '产品视频-截帧.jpg', dataUrl: 'data:image/jpeg;base64,captured-frame', x: 628, y: 30, width: 512, height: 288 }], '组内截帧必须带上 groupId，新图片容器沿用视频容器当时的宽高，否则新图片会被分组视图过滤掉或换一个大小')
+})
+
+test('video frame capture keeps the whole picture at the playhead and releases the decoder', async () => {
+  const dom = createMarkdownDom()
+  const originalCreateElement = document.createElement.bind(document)
+  const frameSource = (options: { duration: number; width: number; height: number }) => {
+    let crossOriginAtLoad = ''
+    const seeks: number[] = []
+    const draws: unknown[][] = []
+    let loads = 0
+    const video: any = {
+      crossOrigin: '', muted: false, preload: '', readyState: 2, onloadedmetadata: null, onseeked: null, onerror: null,
+      duration: options.duration, videoWidth: options.width, videoHeight: options.height,
+      set src(_value: string) { crossOriginAtLoad = this.crossOrigin; queueMicrotask(() => this.onloadedmetadata?.()) },
+      removeAttribute: () => {}, load: () => { loads++ },
+    }
+    Object.defineProperty(video, 'currentTime', { get: () => seeks.at(-1) ?? 0, set(value: number) { seeks.push(value); queueMicrotask(() => video.onseeked?.()) } })
+    const canvas: any = {
+      width: 0, height: 0,
+      getContext: () => ({ drawImage: (...args: unknown[]) => { draws.push(args) } }),
+      toDataURL: (_type: string, quality: number) => `data:image/jpeg;base64,frame@${quality}`,
+    }
+    ;(document as any).createElement = (tag: string) => tag === 'video' ? video : tag === 'canvas' ? canvas : originalCreateElement(tag)
+    return { video, canvas, draws, seeks, loads: () => loads, crossOrigin: () => crossOriginAtLoad }
+  }
+  try {
+    const loader = createSourceLoader({
+      '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
+      '@/services/design': { designCall: async () => ({}) },
+      '@/features/settings/store': { useSettings: () => ({}) },
+      '@hugeicons/react': { HugeiconsIcon: () => null },
+      '@hugeicons/core-free-icons': { Cancel01Icon: {}, Maximize01Icon: {}, Minimize01Icon: {} },
+      '@monkeyai/ui/components/button': { Button: () => null },
+    })
+    const { captureVideoFrame } = loader.load(loader.source('features/design-canvas/VideoTools.tsx'))
+    const source = frameSource({ duration: 10, width: 1920, height: 1080 })
+    const frame = await captureVideoFrame('https://media.example/video.mp4', 4200)
+    assert.equal(source.crossOrigin(), 'anonymous', '取帧要读像素，必须先声明 CORS，否则画布被污染')
+    assert.deepEqual(source.seeks, [4.2], '按播放头定位到对应时间点')
+    assert.deepEqual([source.canvas.width, source.canvas.height], [1920, 1080], '不超过上限时保留原始分辨率')
+    assert.deepEqual(source.draws[0], [source.video, 0, 0, 1920, 1080], '整帧等比绘制，既不裁剪也不拉伸')
+    assert.equal(frame, 'data:image/jpeg;base64,frame@0.92')
+    assert.equal(source.loads(), 1, '取帧后应释放解码器')
+    const large = frameSource({ duration: 60, width: 3840, height: 2160 })
+    await captureVideoFrame('https://media.example/video.mp4', 60_000, 1280)
+    assert.deepEqual([large.canvas.width, large.canvas.height], [1280, 720], '超出上限时按长边等比缩小')
+    assert.deepEqual(large.seeks, [59.95], '时间超出原片时截取最后一帧而不是报错')
+  } finally {
+    ;(document as any).createElement = originalCreateElement
+    dom.close()
+  }
+})
+
+test('frame capture waits for the media with a timeout instead of hanging on a stalled source', async (t) => {
+  const dom = createMarkdownDom()
+  const originalSetTimeout = globalThis.setTimeout
+  const timers: Array<{ delay: number; fire: () => void }> = []
+  ;(globalThis as any).setTimeout = (callback: (...args: any[]) => void, delay?: number) => {
+    const entry = { delay: Number(delay), fire: () => callback() }
+    timers.push(entry)
+    return entry as unknown as number
+  }
+  try {
+    const loader = createSourceLoader({
+      '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
+      '@/services/design': { designCall: async () => ({}) },
+      '@/features/settings/store': { useSettings: () => ({}) },
+      '@hugeicons/react': { HugeiconsIcon: () => null },
+      '@hugeicons/core-free-icons': { Cancel01Icon: {}, Maximize01Icon: {}, Minimize01Icon: {} },
+      '@monkeyai/ui/components/button': { Button: () => null },
+    })
+    const { captureVideoFrame } = loader.load(loader.source('features/design-canvas/VideoTools.tsx'))
+    // 连接停住时既不报错也不推进：必须靠超时自己结束，否则 Promise 永远不 settle。
+    const video: any = { crossOrigin: '', muted: false, preload: '', readyState: 1, currentTime: 0, duration: 8, videoWidth: 640, videoHeight: 360, onerror: null, removeAttribute: () => {}, load: () => {} }
+    const originalCreateElement = document.createElement.bind(document)
+    ;(document as any).createElement = (tag: string) => tag === 'video' ? video : originalCreateElement(tag)
+    try {
+      const outcome = captureVideoFrame('https://media.example/video.mp4', 0).then(() => 'resolved', (error: Error) => error.message)
+      assert.equal(timers.length, 1, '加载元数据就应有超时兜底')
+      assert.equal(timers[0]!.delay, 30_000)
+      timers[0]!.fire()
+      assert.equal(await outcome, '取帧超时，请重试', '超时后应报可读错误，而不是永远挂着')
+      assert.equal(video.onloadedmetadata, null, '超时后要摘掉残留回调')
+      assert.equal(video.onerror, null)
+    } finally { (document as any).createElement = originalCreateElement }
+  } finally { (globalThis as any).setTimeout = originalSetTimeout; dom.close() }
+})
+
 test('watermark settings focus without scrolling and preview draft changes without applying them', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
@@ -1140,7 +1350,7 @@ test('video prompt composer uses the large canvas layout and submits visible gen
     () => selector(settings),
   )
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
+    '@/services/acp': { connect: async () => ({ request: async (method: string) => method === '_monkeyai/workspace/link' ? { url: 'canvas-asset://first.png' } : {} }) },
     '@/services/design': { designCall: async () => ({}) },
     '@/features/settings/store': { useSettings },
     '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
@@ -1170,15 +1380,21 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
-  const frameOptions = [{ id: 'first', title: '首图', sourcePath: 'assets/first.png', preview: 'data:image/png;base64,AA==' }, { id: 'last', title: '尾图', sourcePath: 'assets/last.png', preview: 'data:image/png;base64,AA==' }]
+  const frameOptions = [{ id: 'first', title: '首图', sourcePath: 'assets/first.png' }, { id: 'last', title: '尾图', sourcePath: 'assets/last.png' }]
   const square = { id: 'video-square', type: 'video', title: '视频容器', empty: true, x: 0, y: 0, width: 400, height: 400, zIndex: 0, parameters: { durationSeconds: 6 } }
   let canvasWheels = 0
   await React.act(async () => root.render(React.createElement('div', { onWheel: (event: React.WheelEvent) => { canvasWheels++; event.preventDefault() } },
-    React.createElement(VideoPromptComposer, { node: square, models: settings.config.models.all, frameOptions, onAspectRatioChange: (ratio: string) => ratioChanges.push(ratio), onSubmit: async () => {} }),
+    React.createElement(VideoPromptComposer, { sessionId: 'session', node: square, models: settings.config.models.all, frameOptions, onAspectRatioChange: (ratio: string) => ratioChanges.push(ratio), onSubmit: async () => {} }),
   )))
   assert.equal(ratioChanges.length, 0, '默认方形容器不应被模型默认比例改掉')
   await React.act(async () => root.render(React.createElement('div', { onWheel: (event: React.WheelEvent) => { canvasWheels++; event.preventDefault() } },
-    React.createElement(VideoPromptComposer, { node, models: settings.config.models.all, frameOptions, onAspectRatioChange: (ratio: string) => ratioChanges.push(ratio), onSubmit: async (prompt: string, parameters: Record<string, unknown>, generation?: Record<string, unknown>) => { submissions.push({ prompt, parameters, generation }) } }),
+    React.createElement(VideoPromptComposer, { sessionId: 'session', node: square, models: [], frameOptions, onAspectRatioChange: (ratio: string) => ratioChanges.push(ratio), onSubmit: async () => {} }),
+  )))
+  assert.equal(container.querySelector('.design-video-model'), null, '目录里没有视频模型时不摆模型入口，也不写「默认视频模型」')
+  assert.equal(container.querySelector('.design-video-divider'), null, '模型入口不显示时分隔线一并收起')
+  assert.ok(container.querySelector('.design-video-settings-trigger'), '比例、清晰度等参数入口照常显示')
+  await React.act(async () => root.render(React.createElement('div', { onWheel: (event: React.WheelEvent) => { canvasWheels++; event.preventDefault() } },
+    React.createElement(VideoPromptComposer, { sessionId: 'session', node, models: settings.config.models.all, frameOptions, onAspectRatioChange: (ratio: string) => ratioChanges.push(ratio), onSubmit: async (prompt: string, parameters: Record<string, unknown>, generation?: Record<string, unknown>) => { submissions.push({ prompt, parameters, generation }) } }),
   )))
 
   const form = container.querySelector('.design-video-composer') as HTMLFormElement
@@ -1201,6 +1417,8 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   assert.equal(container.querySelectorAll('.design-video-settings-trigger').length, 1, '参数摘要整体应为一个按钮')
   await React.act(async () => (container.querySelector('.design-video-model') as HTMLButtonElement).click())
   assert.equal(container.querySelectorAll('.design-video-model-options button').length, 2)
+  assert.match((container.querySelector('.design-video-model') as HTMLButtonElement).title, /视频模型：MiniMax H3/, '入口悬浮提示说明这是视频模型入口和当前值')
+  assert.equal(container.querySelector('.design-video-model-options button')?.querySelector('svg') !== null, true, '当前模型这一行带对勾')
   await React.act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.design-video-model-options button')].find(item => item.textContent === 'Grok Video 1.5')!).click())
   await React.act(async () => (container.querySelector('.design-video-settings-trigger') as HTMLButtonElement).click())
   assert.ok(container.querySelector('[role="dialog"][aria-label="视频生成设置"]'), '点击参数应展示统一设置弹窗')
@@ -1225,6 +1443,8 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   await React.act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.design-video-frame-picker [role="option"]')].find(item => item.getAttribute('aria-label') === '首图')!).click())
   await React.act(async () => (container.querySelector('[aria-label="配置尾帧"]') as HTMLButtonElement).click())
   await React.act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.design-video-frame-picker [role="option"]')].find(item => item.getAttribute('aria-label') === '尾图')!).click())
+  assert.deepEqual([...container.querySelectorAll<HTMLButtonElement>('.design-video-frame-slot')].map(slot => slot.textContent), ['首帧', '尾帧'], '首尾帧槽位只留槽位角标，不再把容器名叠在缩略图上')
+  assert.deepEqual([...container.querySelectorAll<HTMLButtonElement>('.design-video-frame-slot')].map(slot => slot.getAttribute('title')), ['首图', '尾图'], '首尾帧容器名只放在悬浮提示里')
   assert.deepEqual(ratioChanges, [])
   assert.equal(container.querySelector('[aria-label="视频生成设置"]'), null, '选择素材时关闭参数面板，避免遮挡')
   await React.act(async () => (container.querySelector('.design-video-settings-trigger') as HTMLButtonElement).click())
@@ -1250,15 +1470,67 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   await React.act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.design-video-frame-picker [role="option"]')].find(item => item.getAttribute('aria-label') === '首图')!).click())
   await React.act(async () => (container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions[2].generation, { mode: 'reference_image_to_video', references: [{ role: 'reference_image', sourcePath: 'assets/first.png' }] })
+  await React.act(async () => {})
+  const referenceChip = container.querySelector<HTMLButtonElement>('.design-video-frame-slot.has-frame')!
+  assert.equal(referenceChip.querySelector('img')?.getAttribute('src'), 'canvas-asset://first.png', '参考图卡片直接展示图片容器的缩略图')
+  assert.equal(referenceChip.textContent, '', '缩略图上不叠文字')
+  assert.equal(referenceChip.getAttribute('title'), '首图', '图片容器的名字只放在悬浮提示和无障碍标签里')
+  assert.equal(referenceChip.getAttribute('aria-label'), '移除参考图 首图')
 
   await React.act(async () => root.render(React.createElement('div', { onWheel: (event: React.WheelEvent) => { canvasWheels++; event.preventDefault() } },
-    React.createElement(VideoPromptComposer, { node, models: [grok], frameOptions, onSubmit: async () => {} }),
+    React.createElement(VideoPromptComposer, { sessionId: 'session', node, models: [grok], frameOptions, onSubmit: async () => {} }),
   )))
   await React.act(async () => { setter?.call(textarea, '模型已下架'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
   assert.equal((container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).disabled, true, '选定模型消失时不能自动改用另一个模型')
   await React.act(async () => (container.querySelector('.design-video-model') as HTMLButtonElement).click())
   await React.act(async () => (container.querySelector('.design-video-model-options button') as HTMLButtonElement).click())
   assert.equal((container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).disabled, false, '用户可以明确改选唯一剩余的模型')
+})
+
+test('video composer keeps canvas images that the next model can still use and drops the rest', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const videoConfig = (modes: string[]) => ({ modes, defaults: {}, params: [], references: [], reference_modes: [], prompt_max_characters: 2000 })
+  const settings: any = { config: { models: { all: [
+    { id: 'full-ref', model: 'FullRef', display_name: '全能参考模型', kind: 'video', ready: true, video_config: videoConfig(['text_to_video', 'reference_image_to_video']) },
+    { id: 'other-ref', model: 'OtherRef', display_name: '另一个全能参考模型', kind: 'video', ready: true, video_config: videoConfig(['text_to_video', 'reference_image_to_video']) },
+    { id: 'text-only', model: 'TextOnly', display_name: '纯文生视频模型', kind: 'video', ready: true, video_config: videoConfig(['text_to_video']) },
+  ] } }, load: async () => {} }
+  const useSettings = (selector: (state: any) => unknown) => React.useSyncExternalStore(
+    () => () => {},
+    () => selector(settings),
+    () => selector(settings),
+  )
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: async (method: string) => method === '_monkeyai/workspace/link' ? { url: 'canvas-asset://photo.png' } : {} }) },
+    '@/services/design': { designCall: async () => ({}) },
+    '@/features/settings/store': { useSettings },
+    '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: any) => React.createElement('button', props, children) },
+  })
+  const { VideoPromptComposer } = loader.load(loader.source('features/design-canvas/VideoTools.tsx'))
+  const node = { id: 'video', type: 'video', title: '视频', empty: true, x: 0, y: 0, width: 800, height: 450, zIndex: 0, parameters: { model: 'full-ref', durationSeconds: 6 } }
+  const frameOptions = [{ id: 'photo', title: '产品图', sourcePath: '.monkeyai/design/s/assets/photo.png' }]
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  await React.act(async () => root.render(React.createElement(VideoPromptComposer, { sessionId: 's', node, models: settings.config.models.all, frameOptions, onSubmit: async () => {} })))
+  const chip = () => container.querySelector('.design-video-frame-slot.has-frame')
+  await React.act(async () => (container.querySelector('.design-video-settings-trigger') as HTMLButtonElement).click())
+  await React.act(async () => ([...container.querySelectorAll('[role="tab"]')].find(item => item.textContent === '全能参考') as HTMLButtonElement).click())
+  await React.act(async () => (container.querySelector('[aria-label="添加参考素材"]') as HTMLButtonElement).click())
+  await React.act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.design-video-frame-picker [role="option"]')].find(item => item.getAttribute('aria-label') === '产品图')!).click())
+  assert.equal(chip()?.getAttribute('title'), '产品图')
+  const switchModel = async (name: string) => {
+    await React.act(async () => (container.querySelector('.design-video-model') as HTMLButtonElement).click())
+    await React.act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.design-video-model-options button')].find(item => item.textContent === name)!).click())
+  }
+  await switchModel('另一个全能参考模型')
+  assert.equal(chip()?.getAttribute('title'), '产品图', '新模型也支持全能参考时，已选的图片容器要留在输入框里')
+  await switchModel('纯文生视频模型')
+  assert.equal(chip(), null, '新模型不支持当前生成方式时丢掉画面选择，不能带着无效参考图提交')
 })
 
 test('video material picker attaches canvas scripts and combines them with supplementary text and images', async t => {
@@ -1282,7 +1554,7 @@ test('video material picker attaches canvas scripts and combines them with suppl
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
-  const render = async (overrides = {}) => React.act(async () => root.render(React.createElement(VideoPromptComposer, { node, models: [model], textOptions, frameOptions, onSubmit, ...overrides })))
+  const render = async (overrides = {}) => React.act(async () => root.render(React.createElement(VideoPromptComposer, { sessionId: 'session', node, models: [model], textOptions, frameOptions, onSubmit, ...overrides })))
   await render()
   const click = async (selector: string) => React.act(async () => container.querySelector<HTMLButtonElement>(selector)!.click())
   const add = () => click('[aria-label="添加参考素材"]')
@@ -1379,10 +1651,11 @@ test('video material picker attaches canvas scripts and combines them with suppl
   assert.match(container.querySelector('.design-video-settings-trigger')!.textContent!, /首尾帧/, '首尾帧模式也可添加脚本，不切换模式')
   await click('[aria-label="配置尾帧"]')
   await choose('产品图 1')
-  assert.match(container.querySelector('[aria-label="配置尾帧"]')!.textContent!, /产品图 1/, '未选首帧时配置尾帧不能写入首帧')
+  assert.equal(container.querySelector('[aria-label="配置尾帧"]')!.getAttribute('title'), '产品图 1', '未选首帧时配置尾帧不能写入首帧')
+  assert.equal(container.querySelector('[aria-label="配置首帧"]')!.getAttribute('title'), null)
   await add()
   await choose('产品图 0')
-  assert.match(container.querySelector('[aria-label="配置首帧"]')!.textContent!, /产品图 0/, '通用素材入口填入缺失的首帧')
+  assert.equal(container.querySelector('[aria-label="配置首帧"]')!.getAttribute('title'), '产品图 0', '通用素材入口填入缺失的首帧')
 
   await render({ models: [{ ...model, video_config: { ...model.video_config, modes: ['text_to_video'] } }] })
   await input('')

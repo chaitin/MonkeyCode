@@ -39,7 +39,7 @@ export class MediaArtifactStore {
     const path = realpathSync(requested)
     if (!inside(workspace, path)) throw new Error('invalid_media_source')
     const data = readFileSync(path)
-    const mimeType = sniffMime(data) ?? (options.allowCanvasSvg && sourcePath.startsWith('.monkeyai/design/') && sourcePath.endsWith('.svg') && /^\s*(?:<\?xml[^>]*\?>\s*)?<svg[\s>]/i.test(data.subarray(0, 4096).toString('utf8')) && !/<!DOCTYPE/i.test(data.toString('utf8')) ? 'image/svg+xml' : null)
+    const mimeType = sniffMime(data) ?? (options.allowCanvasSvg && sourcePath.startsWith('.monkeyai/design/') && sourcePath.endsWith('.svg') && isSafeSvg(data) ? 'image/svg+xml' : null)
     if (!mimeType) throw new Error('invalid_media_source')
     return { data, mimeType, sourcePath }
   }
@@ -56,6 +56,23 @@ function sniffMime(data: Buffer): string | null {
   if (data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp'
   if (data.subarray(0, 6).toString('ascii') === 'GIF87a' || data.subarray(0, 6).toString('ascii') === 'GIF89a') return 'image/gif'
   return null
+}
+
+/**
+ * SVG 会以 image/svg+xml 下发给浏览器，脚本或外部引用能变成同源 XSS，所以只接受
+ * 纯图形：必须是 <svg> 根元素，且不含脚本、事件属性、外部引用与 DTD。仅在明确
+ * 放行画布 SVG 的读取与工程素材导入里使用，不进入通用 MIME 嗅探。
+ */
+export function isSafeSvg(data: Buffer): boolean {
+  const head = data.subarray(0, 4096).toString('utf8')
+  // 允许 <svg>、<svg ...> 与自闭合 <svg/>，但必须是根元素而不是内嵌片段。
+  if (!/^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s/>]/i.test(head)) return false
+  const text = data.toString('utf8')
+  if (/<!DOCTYPE|<!ENTITY/i.test(text)) return false
+  if (/<\s*(?:script|foreignObject|iframe|embed|object|use|animate|set|handler)\b/i.test(text)) return false
+  if (/\son[a-z]+\s*=/i.test(text)) return false
+  if (/(?:href|xlink:href|src)\s*=\s*["']?\s*(?:https?:|data:text\/html|javascript:|\/\/)/i.test(text)) return false
+  return true
 }
 
 export function safeDirectory(parent: string, name: string): string {

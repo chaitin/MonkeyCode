@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { CANVAS_EXPORT_CHUNK_BYTES, MAX_CANVAS_EXPORT_BYTES } from '@monkeyai/protocol'
+import { CanvasExportUploads } from './export-uploads.ts'
+
+function setup(t: test.TestContext) {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-export-upload-'))
+  const location = { workspace, canvasId: 'canvas' }, uploads = new CanvasExportUploads()
+  const ids: string[] = []
+  t.after(() => { for (const id of ids) uploads.cancel('s', location, id); rmSync(workspace, { recursive: true, force: true }) })
+  const begin = (format: 'mp4' | 'webm' | 'wav', bytes: number) => { const id = uploads.begin('s', location, format, bytes); ids.push(id); return id }
+  return { uploads, location, begin, files: () => readdirSync(join(workspace, '.monkeyai/media/exports')) }
+}
+const mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.from('content')])
+
+test('export uploads require ordered bounded chunks and a complete file before commit', async t => {
+  const h = setup(t), id = h.begin('mp4', mp4.length)
+  assert.throws(() => h.uploads.append('s', h.location, id, 1, mp4.toString('base64')))
+  assert.throws(() => h.uploads.append('s', h.location, id, 0, '%%%'))
+  assert.throws(() => h.uploads.append('s', h.location, id, 0, Buffer.alloc(CANVAS_EXPORT_CHUNK_BYTES + 1).toString('base64')))
+  assert.equal(h.uploads.append('s', h.location, id, 0, mp4.subarray(0, 3).toString('base64')), 3)
+  await assert.rejects(h.uploads.consume('s', h.location, id, 'video', async () => assert.fail('不能创建半成品节点')))
+  assert.throws(() => h.uploads.append('s', h.location, id, 0, mp4.toString('base64')))
+  h.uploads.append('s', h.location, id, 3, mp4.subarray(3).toString('base64'))
+  let consumed = ''
+  assert.equal(await h.uploads.consume('s', h.location, id, 'video', async path => { consumed = path; assert.deepEqual(readFileSync(path), mp4); return 'created' }), 'created')
+  assert.equal(existsSync(consumed), false)
+  await assert.rejects(h.uploads.consume('s', h.location, id, 'video', async () => 'duplicate'))
+})
+
+test('upload credentials cannot cross sessions, canvases or media kinds', async t => {
+  const h = setup(t), id = h.begin('mp4', mp4.length)
+  assert.throws(() => h.uploads.append('other', h.location, id, 0, mp4.toString('base64')))
+  assert.throws(() => h.uploads.cancel('other', h.location, id))
+  assert.throws(() => h.uploads.append('s', { ...h.location, canvasId: 'other' }, id, 0, mp4.toString('base64')))
+  h.uploads.append('s', h.location, id, 0, mp4.toString('base64'))
+  await assert.rejects(h.uploads.consume('s', h.location, id, 'audio', async () => assert.fail()))
+  h.uploads.cancel('s', h.location, id)
+  assert.deepEqual(h.files(), [])
+})
+
+test('invalid signatures and failed commits clean up staged files without reusing credentials', async t => {
+  const h = setup(t), invalid = h.begin('wav', mp4.length)
+  h.uploads.append('s', h.location, invalid, 0, mp4.toString('base64'))
+  await assert.rejects(h.uploads.consume('s', h.location, invalid, 'audio', async () => assert.fail()))
+  assert.deepEqual(h.files(), [])
+  const valid = h.begin('mp4', mp4.length)
+  h.uploads.append('s', h.location, valid, 0, mp4.toString('base64'))
+  await assert.rejects(h.uploads.consume('s', h.location, valid, 'video', async () => { throw new Error('canvas locked') }), /canvas locked/)
+  assert.deepEqual(h.files(), [])
+})
+
+test('idle uploads expire and empty or unsafe total sizes never create files', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = setup(t)
+  for (const size of [0, -1, NaN, Infinity, MAX_CANVAS_EXPORT_BYTES + 1]) assert.throws(() => h.begin('mp4', size))
+  const id = h.begin('mp4', mp4.length)
+  assert.equal(h.files().length, 1)
+  t.mock.timers.tick(15 * 60_000)
+  assert.deepEqual(h.files(), [])
+  assert.throws(() => h.uploads.append('s', h.location, id, 0, mp4.toString('base64')))
+})

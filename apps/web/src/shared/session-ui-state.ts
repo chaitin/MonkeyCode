@@ -22,6 +22,9 @@ export interface SessionUiState {
   workspaceTab?: SessionWorkspaceTab
   browserBackend?: SessionBrowserBackend
   browserUrl?: string
+  /** 本会话选用的媒体模型；只用于回显，生成时以 Runtime 里记的值为准 */
+  mediaImageModelId?: string
+  mediaVideoModelId?: string
 }
 
 const TABS = new Set<SessionWorkspaceTab>(['browser', 'terminal', 'files', 'changes'])
@@ -57,6 +60,8 @@ export function readSessionUiState(sessionId: string): SessionUiState {
       ...(TABS.has(value.workspaceTab as SessionWorkspaceTab) ? { workspaceTab: value.workspaceTab } : {}),
       ...(value.browserBackend === 'personal' || value.browserBackend === 'embedded' ? { browserBackend: value.browserBackend } : {}),
       ...(typeof value.browserUrl === 'string' && /^https?:/i.test(value.browserUrl) ? { browserUrl: value.browserUrl } : {}),
+      ...(typeof value.mediaImageModelId === 'string' && value.mediaImageModelId ? { mediaImageModelId: value.mediaImageModelId } : {}),
+      ...(typeof value.mediaVideoModelId === 'string' && value.mediaVideoModelId ? { mediaVideoModelId: value.mediaVideoModelId } : {}),
     }
   } catch {
     return {}

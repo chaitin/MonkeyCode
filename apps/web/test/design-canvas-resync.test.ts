@@ -117,6 +117,35 @@ function canvasStore(designCall: (tool: string, args: any) => Promise<any>) {
   return useDesignCanvas
 }
 
+test('manual size preferences update optimistically and undo or redo do not overwrite later preferences', async () => {
+  let persisted = canvas(['a'], 1)
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const operations: any[] = []
+  const store = canvasStore(async (tool, args) => {
+    if (tool !== 'canvas_apply') throw new Error('unexpected ' + tool)
+    await held
+    const operation = args.operation.type === 'node.batch' ? args.operation.operations[0] : args.operation
+    operations.push(operation)
+    persisted = { ...persisted, updatedAt: persisted.updatedAt + 1, nodes: persisted.nodes.map(item => ({ ...item, width: operation.width, height: operation.height })), ...(operation.userInitiated ? { containerLongEdges: { image: Math.max(operation.width, operation.height) } } : {}) }
+    return { document: persisted }
+  })
+  store.getState().changed({ sessionId: 's', operation: { type: 'node.create', node: node('a') }, document: persisted })
+  const pending = store.getState().apply('s', { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: 'a', width: 720, height: 480, userInitiated: true }] })
+  assert.deepEqual(store.getState().documents.s.containerLongEdges, { image: 720 }, '松手后立即可供新容器使用，不等待服务端回传')
+  release()
+  await pending
+  assert.equal(operations[0].userInitiated, true)
+  assert.equal(store.getState().past.s[0].redo.operations[0].userInitiated, undefined, '历史重放不再被视作一次手动缩放')
+  persisted = { ...persisted, updatedAt: persisted.updatedAt + 1, containerLongEdges: { image: 960 } }
+  store.getState().changed({ sessionId: 's', operation: { type: 'node.resize', nodeId: 'a', width: 720, height: 480 }, document: persisted })
+  await store.getState().undo('s')
+  assert.deepEqual(store.getState().documents.s.containerLongEdges, { image: 960 })
+  await store.getState().redo('s')
+  assert.deepEqual(store.getState().documents.s.containerLongEdges, { image: 960 })
+  assert.equal(operations.at(-1).userInitiated, undefined)
+})
+
 test('a resync does not replace a newer canvas that arrived while it was reading', async () => {
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })

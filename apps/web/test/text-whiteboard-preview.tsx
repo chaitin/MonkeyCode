@@ -21,11 +21,11 @@ function Preview() {
     <p style={{ color: '#9297a0', fontSize: 12, marginBottom: 48 }}>记录想法，也可以继续写成故事。</p>
     <div style={{ display: 'flex', gap: 32, alignItems: 'start' }}>{nodes.map(node => <div key={node.id}>
       <p style={{ fontSize: 11, color: '#91918a', marginBottom: 12 }}>{node.id === 'note' ? '01 / 空白' : node.id === 'memo' ? '02 / 备忘' : '03 / 故事方案'}</p>
-      <div style={{ width: 280, height: 180, border: '1px solid #e2e4e8', borderRadius: 10, boxShadow: '0 2px 5px #00000006, 0 12px 30px #00000006', overflow: 'hidden' }} onDoubleClick={() => setEditing(node.id)}><TextNodeCard node={node} onEdit={() => setEditing(node.id)} onPlan={() => { setPrompt(textWorkflowPrompt(node, 'outline')) }} /></div>
+      <div style={{ width: 280, height: 180, border: '1px solid #e2e4e8', borderRadius: 10, boxShadow: '0 2px 5px #00000006, 0 12px 30px #00000006', overflow: 'hidden' }} onDoubleClick={() => setEditing(node.id)}><TextNodeCard node={node} /></div>
       <button type="button" onClick={() => setPreviewing(node.id)} style={{ marginTop: 14, marginRight: 16, fontSize: 12, color: '#8b919b' }}>预览完整文稿</button>
       <button type="button" onClick={() => setEditing(node.id)} style={{ marginTop: 14, fontSize: 12, color: '#8b919b' }}>{node.id === 'note' ? '打开白板' : node.id === 'memo' ? '编辑备忘' : '编辑完整文稿'} →</button>
     </div>)}</div>
-    <p style={{ marginTop: 70, color: '#9297a0', fontSize: 12 }}>想法 → 故事方案 → 剧本 → 分镜 <span style={{ paddingLeft: 24 }}>每一步由你确认，不自动生成媒体</span></p>
+    <p style={{ marginTop: 70, color: '#9297a0', fontSize: 12 }}>想法 → 故事方案 → 剧本 → 视觉设定 → 分镜 <span style={{ paddingLeft: 24 }}>每一步由你确认，不自动生成媒体</span></p>
     {prompt && <div style={{ maxWidth: 650, marginTop: 20, padding: 20, background: '#fff', border: '1px solid #ddd', borderRadius: 8 }}><strong>待发送的剧本请求（组件预览，不调用模型）</strong><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, marginTop: 12 }}>{prompt}</pre></div>}
     {preview && <TextWhiteboardPreview key={preview.id} node={preview} onClose={() => setPreviewing(undefined)} />}
     {selected && <TextWhiteboardEditor key={selected.id} node={selected} onClose={() => setEditing(undefined)} onSave={async content => { setNodes(current => current.map(node => node.id === selected.id ? { ...node, content } : node)) }} onWorkflow={action => setPrompt(textWorkflowPrompt(selected, action))} />}

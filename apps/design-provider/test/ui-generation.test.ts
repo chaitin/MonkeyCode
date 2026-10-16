@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import type { CanvasMediaResponse, VideoCanvasNode } from '@monkeyai/protocol'
+import type { CanvasMediaResponse, CanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
 import { CanvasStore } from '../src/canvas/store.ts'
 import { DesignCanvasService } from '../src/canvas/service.ts'
 import { MediaArtifactStore } from '../src/media/artifacts.ts'
@@ -161,6 +161,43 @@ test('active generation publishes only its target and rejects UI writes there wh
     assert.ok(f.notifications.includes('notifications/monkeyai/canvas/activity'))
   } finally { release(); await pending }
   assert.deepEqual(f.canvas.activity.tasks('session'), [])
+})
+
+test('all UI container kinds isolate activity locks, including group siblings and other sessions', async t => {
+  const f = await fixture(t)
+  const base = { x: 0, y: 0, width: 200, height: 100, zIndex: 1 }
+  const textStyle = { fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#000000', textAlign: 'left' as const, lineHeight: 1.5, letterSpacing: 0 }
+  const nodes: CanvasNode[] = [
+    { ...base, id: 'image', type: 'image', source: 'assets/images/image.png' },
+    { ...base, id: 'video', type: 'video', source: 'assets/videos/video.mp4' },
+    { ...base, id: 'sequence', type: 'video', clips: [{ id: 'frame', source: 'assets/images/frame.png', startMs: 0, durationMs: 1000 }] },
+    { ...base, id: 'audio', type: 'audio', source: 'assets/audio/audio.wav', durationMs: 5000 },
+    { ...base, ...textStyle, id: 'text', type: 'text', content: '文本' },
+    { ...base, id: 'html', type: 'html', entry: 'artifacts/html/index.html' },
+    { ...base, id: 'slide', type: 'html', entry: 'artifacts/slide/index.html', slideIndex: 1 },
+    { ...base, id: 'video-project', type: 'media-project', projectKind: 'video', durationMs: 0, tracks: [] },
+    { ...base, id: 'audio-project', type: 'media-project', projectKind: 'audio', durationMs: 0, tracks: [] },
+    { ...base, id: 'group', type: 'group' },
+    { ...base, ...textStyle, id: 'member-a', type: 'text', content: '成员 A', groupId: 'group' },
+    { ...base, ...textStyle, id: 'member-b', type: 'text', content: '成员 B', groupId: 'group' },
+  ]
+  const created = await f.invoke('canvas_apply', { sessionId: 'session', operation: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) } })
+  assert.equal(created.isError, undefined, JSON.stringify(created))
+  for (const kind of ['processing', 'generating'] as const) {
+    for (const target of nodes) {
+      await f.canvas.activity.run('session', [target.id], kind, async () => {
+        assert.deepEqual(f.canvas.activity.tasks('session'), [{ nodeId: target.id, kind }])
+        for (const candidate of nodes) {
+          const blocked = candidate.id === target.id || target.id === 'group' && candidate.groupId === 'group' || target.groupId === 'group' && candidate.id === 'group'
+          const result = await f.invoke('canvas_apply', { sessionId: 'session', operation: { type: 'node.move', nodeId: candidate.id, x: 10, y: 20 } })
+          assert.equal(result.isError === true, blocked, `${kind}: ${target.id} 不应误锁 ${candidate.id}: ${JSON.stringify(result)}`)
+        }
+        const otherSession = await f.invoke('canvas_apply', { sessionId: 'other', operation: { type: 'node.move', nodeId: target.id, x: 30, y: 40 } })
+        assert.equal(otherSession.isError, undefined, '同名节点在另一会话不受当前会话锁影响')
+      })
+      assert.deepEqual(f.canvas.activity.tasks('session'), [])
+    }
+  }
 })
 
 test('concurrent video containers receive independent AI titles before media finishes', async t => {

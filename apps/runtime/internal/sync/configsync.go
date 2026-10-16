@@ -144,6 +144,20 @@ func (c *ConfigSync) ImageModel() *models.AgentModel {
 	return nil
 }
 
+// ImageModelByID 返回目录中指定的生图模型；空 ID 使用第一个生图模型。
+func (c *ConfigSync) ImageModelByID(id string) *models.AgentModel {
+	if id == "" {
+		return c.ImageModel()
+	}
+	for _, m := range c.Models() {
+		if m.Kind == "image" && m.ID == id {
+			copied := m
+			return &copied
+		}
+	}
+	return nil
+}
+
 // VideoModel 是目录里的视频模型（第一个）。
 func (c *ConfigSync) VideoModel() *models.AgentModel {
 	for _, m := range c.Models() {

@@ -16,6 +16,23 @@ test('blank containers stay inside the visible canvas', () => {
   }), { x: 128, y: 120, width: 880, height: 880 })
 })
 
+test('remembered long edges override viewport sizing while preserving each new container ratio', () => {
+  for (const scale of [0.01, 0.5, 1, 4]) {
+    for (const viewport of [{ width: 800, height: 600 }, { width: 1600, height: 1000 }]) {
+      for (const [kind, expected] of [
+        ['image', [720, 720]], ['video', [720, 720]], ['text', [720, 720]],
+        ['html', [720, 450]], ['video-project', [720, 450]], ['slide', [720, 405]],
+      ] as const) {
+        const node = blankContainerPlacement({ kind, viewport, scale, offset: { x: 120, y: -80 }, origin: { x: 100, y: 100 }, longEdge: 720 })
+        assert.deepEqual([node.width, node.height], [...expected], '继承的是画布尺寸，不能因缩放或窗口变化而改变')
+        assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y))
+      }
+    }
+  }
+  const large = blankContainerPlacement({ kind: 'image', viewport: { width: 800, height: 600 }, scale: 1, offset: { x: 0, y: 0 }, origin: { x: 0, y: 0 }, longEdge: 5000 })
+  assert.equal(large.width, 5000, '默认适配上限不应覆盖用户手动选择的尺寸')
+})
+
 test('blank container placement respects pan, zoom, and viewport edges', () => {
   assert.deepEqual(blankContainerPlacement({
     kind: 'image', origin: { x: -1000, y: 1000 }, viewport: { width: 800, height: 600 }, offset: { x: 200, y: -100 }, scale: 2,

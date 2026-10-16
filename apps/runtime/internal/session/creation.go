@@ -168,6 +168,17 @@ func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]an
 	return result, err
 }
 
+// mediaModelsFromMeta 读创建时点名的媒体模型；类型不对一律忽略，生成时还有目录第一个兜底。
+func mediaModelsFromMeta(meta map[string]any) (string, string) {
+	media, ok := meta["mediaModels"].(map[string]any)
+	if !ok {
+		return "", ""
+	}
+	image, _ := media["image"].(string)
+	video, _ := media["video"].(string)
+	return image, video
+}
+
 func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, newSessionTimeout)
 	defer cancel()
@@ -390,6 +401,8 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	if capabilities != nil {
 		info.Capabilities = &capabilities
 	}
+	// 创建时就点名的媒体模型；类型不对一律忽略，生成时还有目录第一个兜底
+	info.MediaImageModelID, info.MediaVideoModelID = mediaModelsFromMeta(meta)
 	if _, err := m.deps.Store.Create(info); err != nil {
 		abandon(created.SessionID)
 		return nil, err

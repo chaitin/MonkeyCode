@@ -9,11 +9,11 @@ import { connect } from '@/services/acp'
 import { COLOR_GROUPS, DEFAULT_COLOR_GRADING, LUT_PRESETS, hasColorGrading, parseCubeLut, presetLut, type ColorParameter } from './color-grading'
 import { ColorGradingRenderer } from './color-grading-renderer'
 import './video-color.css'
-import { VideoPlaybackControls, videoPlaybackBounds } from './VideoPlaybackControls'
+import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from './VideoPlaybackControls'
 
-export function ColorGradedVideo({ url, grading, startMs = 0, endMs, durationMs, controlsVisible = true, controlsLayout = 'overlay', onBeforePlay, onError, onReady, children }: {
+export function ColorGradedVideo({ url, grading, startMs = 0, endMs, durationMs, controlsVisible = true, controlsLayout = 'overlay', autoPlay = false, onBeforePlay, onError, onReady, children }: {
   url: string; grading?: VideoColorGrading | null; startMs?: number; endMs?: number; durationMs?: number
-  controlsVisible?: boolean; controlsLayout?: 'overlay' | 'inline'; onBeforePlay?(media: HTMLVideoElement): void; onError?(message: string): void; onReady?(): void; children?: ReactNode
+  controlsVisible?: boolean; controlsLayout?: 'overlay' | 'inline'; autoPlay?: boolean; onBeforePlay?(media: HTMLVideoElement): void; onError?(message: string): void; onReady?(): void; children?: ReactNode
 }) {
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -77,6 +77,7 @@ export function ColorGradedVideo({ url, grading, startMs = 0, endMs, durationMs,
           if (media.videoWidth && media.videoHeight) setAspect(media.videoWidth / media.videoHeight)
           const { start } = bounds(media)
           if (media.paused && media.currentTime < start) media.currentTime = start
+          if (autoPlay) autoplayPreviewMedia(media)
         }}
         onError={() => { const message = '视频加载失败，请重新打开调色工具'; setError(message); callbacks.current.onError?.(message) }}
         onPlay={event => {

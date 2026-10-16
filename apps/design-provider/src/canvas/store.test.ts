@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AudioCanvasNode, CanvasDocument, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, TextCanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
+import { MEDIA_PROJECT_EFFECT_PARAMETERS, type AudioCanvasNode, type CanvasDocument, type HtmlCanvasNode, type ImageCanvasNode, type MediaProjectCanvasNode, type TextCanvasNode, type VideoCanvasNode } from '@monkeyai/protocol'
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { CanvasError, CanvasStore, applyCanvasOperation, parseCanvasDocument, parseCanvasOperation } from './store.ts'
 
@@ -54,6 +54,25 @@ test('text whiteboards validate Markdown, source links and bounded recoverable h
   assert.throws(() => parseCanvasDocument({ ...current, nodes: [{ ...node, versions: [{ content: 'old', contentFormat: 'html', createdAt: 1 }] }] }))
 })
 
+test('text history skips initial blank placeholders but retains later cleared drafts', () => {
+  for (const blank of ['', ' \n\t ']) {
+    let current = applyCanvasOperation(document(), { type: 'node.create', node: textNode({ content: blank }) }, 20)
+    current = applyCanvasOperation(current, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', contentFormat: 'markdown' } }, 21)
+    assert.deepEqual((current.nodes[0] as TextCanvasNode).versions ?? [], [], '空容器仅变更格式不产生历史')
+    current = applyCanvasOperation(current, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: '第一稿' } }, 30)
+    assert.deepEqual((current.nodes[0] as TextCanvasNode).versions ?? [], [], '首次填充不归档空容器')
+    current = applyCanvasOperation(current, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: '第二稿' } }, 40)
+    assert.deepEqual((current.nodes[0] as TextCanvasNode).versions?.map(version => version.content), ['第一稿'])
+    current = applyCanvasOperation(current, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: '' } }, 50)
+    current = applyCanvasOperation(current, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: '重写稿' } }, 60)
+    const versions = (current.nodes[0] as TextCanvasNode).versions
+    assert.deepEqual(versions?.map(version => version.content), ['第一稿', '第二稿', ''], '主动清空后的状态仍可恢复')
+    assert.deepEqual(versions?.map(version => version.createdAt), [40, 50, 60])
+    const unchanged = applyCanvasOperation(current, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: '重写稿' } }, 70)
+    assert.deepEqual((unchanged.nodes[0] as TextCanvasNode).versions, versions, '未改正文不追加历史')
+  }
+})
+
 test('canvas operations are immutable and preserve creation time', () => {
   const original = document()
   const created = applyCanvasOperation(original, { type: 'node.create', node: image() }, 20)
@@ -69,6 +88,47 @@ test('canvas operations are immutable and preserve creation time', () => {
   assert.equal(reordered.nodes[0]?.zIndex, 9)
   const deleted = applyCanvasOperation(reordered, { type: 'node.delete', nodeId: 'image-1' }, 60)
   assert.deepEqual(deleted.nodes, [])
+})
+
+test('only changed manual resizes remember the latest long edge per container type', () => {
+  const original = applyCanvasOperation(document(), { type: 'node.batch', operations: [
+    { type: 'node.create', node: image() },
+    { type: 'node.create', node: image({ id: 'image-2' }) },
+    { type: 'node.create', node: video() },
+  ] })
+  const automatic = applyCanvasOperation(original, { type: 'node.resize', nodeId: 'image-1', width: 800, height: 450 })
+  assert.equal(automatic.containerLongEdges, undefined)
+  const unchanged = applyCanvasOperation(automatic, { type: 'node.resize', nodeId: 'image-1', width: 800, height: 450, userInitiated: true })
+  assert.equal(unchanged.containerLongEdges, undefined, '按下后未改变尺寸不应产生偏好')
+  const manual = applyCanvasOperation(unchanged, { type: 'node.batch', operations: [
+    { type: 'node.resize', nodeId: 'image-1', width: 900, height: 600, userInitiated: true },
+    { type: 'node.resize', nodeId: 'video-1', width: 360, height: 640, userInitiated: true },
+    { type: 'node.resize', nodeId: 'image-2', width: 300, height: 720, userInitiated: true },
+  ] })
+  assert.deepEqual(manual.containerLongEdges, { image: 720, video: 640 })
+  assert.equal(original.containerLongEdges, undefined, '不得修改原文档')
+  const automated = applyCanvasOperation(manual, { type: 'node.resize', nodeId: 'image-2', width: 1500, height: 1000 })
+  const deleted = applyCanvasOperation(automated, { type: 'node.delete', nodeId: 'image-2' })
+  assert.deepEqual(deleted.containerLongEdges, manual.containerLongEdges, '自动调整或删除来源不清除用户偏好')
+  assert.deepEqual(parseCanvasDocument(JSON.parse(JSON.stringify(deleted))).containerLongEdges, manual.containerLongEdges)
+  assert.throws(() => applyCanvasOperation(manual, { type: 'node.resize', nodeId: 'missing', width: 1, height: 1, userInitiated: true }))
+  assert.deepEqual(manual.containerLongEdges, { image: 720, video: 640 }, '失败的操作不能改变偏好')
+})
+
+test('container size preferences survive reopening and stay local to each canvas', t => {
+  const { workspace, store } = fixture(t)
+  store.create(workspace, { id: 'canvas-1', title: 'First' })
+  store.create(workspace, { id: 'canvas-2', title: 'Second' })
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.apply(location, { type: 'node.create', node: image() })
+  store.apply(location, { type: 'node.resize', nodeId: 'image-1', width: 450, height: 800, userInitiated: true })
+  const reopened = new CanvasStore()
+  assert.deepEqual(reopened.get(location).containerLongEdges, { image: 800 })
+  assert.equal(reopened.get({ workspace, canvasId: 'canvas-2' }).containerLongEdges, undefined)
+  for (const containerLongEdges of [{ image: 0 }, { image: -1 }, { image: Infinity }, { image: '800' }, { group: 800 }, []]) {
+    assert.throws(() => parseCanvasDocument({ ...document(), containerLongEdges }))
+  }
+  assert.throws(() => parseCanvasOperation({ type: 'node.resize', nodeId: 'image-1', width: 800, height: 450, userInitiated: 'yes' }))
 })
 
 test('image edits and batch operations stay validated and atomic', () => {
@@ -226,6 +286,88 @@ test('text and media project nodes validate editable content and typed tracks', 
   assert.equal((created.nodes[0] as MediaProjectCanvasNode).tracks[0]?.clips[0]?.kind, 'video')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ durationMs: 1_000 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_media_project')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ projectKind: 'audio', tracks: [{ id: 'video-track-1', kind: 'video', name: '视频', clips: [] }], durationMs: 0 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_media_tracks')
+})
+
+test('媒体工程文字样式保存重开保留描边阴影、透明背景与独立缩放', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Text styles' })
+  const style = { fontFamily: 'Inter', fontSize: 8, fontWeight: 700, color: '#ffffff', textAlign: 'center' as const, lineHeight: 1.2, letterSpacing: -10, fontStyle: 'italic' as const, textDecoration: 'underline' as const, strokeColor: '#ff0000', strokeWidth: 20, shadowColor: '#00000080', shadowOffsetX: -50, shadowOffsetY: 50, shadowBlur: 50, backgroundColor: '#11223380', scaleX: 0, scaleY: 3, x: 3.5, y: -2.5 }
+  const clip = { id: 'styled-text', kind: 'text' as const, text: '字体样式', startMs: 0, durationMs: 2000, style }
+  const node = project({ tracks: [{ id: 'text-track', kind: 'text', name: '文字', clips: [clip] }] })
+  store.apply(location, { type: 'node.create', node })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks, node.tracks)
+  const parse = (patch: Record<string, unknown>) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, style: { ...style, ...patch } }] }] } })
+  for (const patch of [{ fontStyle: ['italic'] }, { fontStyle: 'oblique' }, { textDecoration: ['underline'] }, { textDecoration: 'blink' }, { strokeWidth: 21 }, { shadowBlur: 51 }, { shadowOffsetX: -51 }, { shadowOffsetY: Infinity }, { scaleX: -1 }, { scaleY: 3.1 }, { strokeColor: 'url(x)' }, { shadowColor: '#bad' }, { backgroundColor: 'red' }]) assert.throws(() => parse(patch))
+  assert.doesNotThrow(() => parse({ backgroundColor: 'transparent', shadowColor: 'transparent' }))
+})
+
+test('media project visual adjustments persist and reject invalid or audio-only transforms', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Adjustments' })
+  const transform = { x: .25, y: .75, scaleX: 1.5, scaleY: .5, rotation: 30, opacity: .4, fitMode: 'cover' as const, borderRadius: 48 }
+  const colorGrading = {
+    lutIntensity: 100, vibrance: 0, saturation: -30, temperature: 20, tint: 0, hue: 0,
+    brightness: -50, exposure: 0, contrast: 10, blacks: 0, whites: 0, highlights: 0, shadows: 0,
+    sharpen: 0, clarity: 0, smooth: 0, blur: 0, grain: 0, vignette: 0, atmosphere: 0, bloom: 0, dehaze: 0,
+  }
+  const node = project()
+  const clip = { ...node.tracks[0]!.clips[0]!, transform, colorGrading, effects: [{ kind: 'brightness' as const, intensity: 0 }] }
+  node.tracks[0]!.clips = [clip]
+  store.apply(location, { type: 'node.create', node })
+  const persisted = new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode
+  assert.deepEqual(persisted.tracks[0]!.clips[0], clip, '保存重开必须保留变换、负向调色及零强度效果')
+  for (const patch of [{ x: NaN }, { scaleX: -1 }, { scaleY: 3.1 }, { rotation: 181 }, { opacity: 2 }, { fitMode: 'invalid' }, { borderRadius: -1 }, { borderRadius: 201 }, { borderRadius: NaN }, { extra: 1 }]) {
+    assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, transform: { ...transform, ...patch } }] }] } }))
+  }
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, colorGrading: { ...colorGrading, brightness: -101 } }] }] } }))
+  for (const fields of [{ transform }, { colorGrading }]) {
+    assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ projectKind: 'audio', tracks: [{ id: 'a', kind: 'audio', name: '音频', clips: [{ id: 'clip', kind: 'audio', source: 'assets/audio/a.wav', startMs: 0, durationMs: 2000, ...fields }] }] }) }))
+  }
+})
+
+test('媒体工程速度、倒放、曲线和定格保存重开不丢失，并校验参数边界', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Speed' })
+  const ramp = { originalDuration: 4, pitchCorrection: true, keyframes: [{ id: 'point-1', time: 0, speed: 2, easing: 'linear' as const }, { id: 'point-2', time: 4, speed: 2, easing: 'linear' as const }], freezeFrames: [{ id: 'freeze-1', startTime: 1, sourceTime: 2, duration: 2 }] }
+  const node = project({ durationMs: 4000 })
+  const clip = { ...node.tracks[0]!.clips[0]!, durationMs: 4000, speed: 2, reversed: true, sourceStartMs: 500, sourceEndMs: 4500, speedRamp: ramp }
+  node.tracks[0]!.clips = [clip]
+  store.apply(location, { type: 'node.create', node })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks[0]!.clips[0], clip)
+  const parse = (patch: Record<string, unknown>) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, ...patch }] }] } })
+  for (const speed of [.1, .25, 1, 20, 100]) assert.doesNotThrow(() => parse({ speed }))
+  for (const speed of [0, .09, 101, NaN, Infinity, '2', null]) assert.throws(() => parse({ speed }))
+  assert.throws(() => parse({ reversed: 'false' }))
+  for (const patch of [{ originalDuration: 0 }, { originalDuration: NaN }, { pitchCorrection: 'true' }, { keyframes: {} }, { extra: 1 }, { freezeFrames: [{ ...ramp.freezeFrames[0], duration: 0 }] }, { freezeFrames: [{ ...ramp.freezeFrames[0], sourceTime: 5 }] }]) assert.throws(() => parse({ speedRamp: { ...ramp, ...patch } }))
+  for (const patch of [{ time: -1 }, { time: 5 }, { speed: 0 }, { speed: 21 }, { speed: Infinity }, { easing: 'invalid' }, { extra: 1 }]) assert.throws(() => parse({ speedRamp: { ...ramp, keyframes: [{ ...ramp.keyframes[0], ...patch }] } }))
+  assert.throws(() => parse({ speedRamp: { ...ramp, keyframes: [ramp.keyframes[0], ramp.keyframes[0]] } }))
+  assert.throws(() => parse({ stabilization: { enabled: true } }), '暂缓能力不能持久化为已经生效')
+  assert.doesNotThrow(() => parseCanvasOperation({ type: 'node.create', node: project({ id: 'audio-project', projectKind: 'audio', durationMs: 4000, tracks: [{ id: 'a', kind: 'audio', name: '分离音频', clips: [{ ...clip, kind: 'audio', source: 'assets/videos/clip.mp4' }] }] }) }), '分离音频可以引用同一视频素材并保留速度数据')
+})
+
+test('media project effect parameters persist and validate per effect kind', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Effects' })
+  const node = project()
+  const effect = { kind: 'shadow' as const, intensity: .5, enabled: false, params: { offsetX: -20, offsetY: 0, blur: 0, opacity: 25 } }
+  node.tracks[0]!.clips = [{ ...node.tracks[0]!.clips[0]!, effects: [effect] } as typeof node.tracks[0]['clips'][number]]
+  store.apply(location, { type: 'node.create', node })
+  const persisted = new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode
+  assert.deepEqual(persisted.tracks, node.tracks)
+  const parseEffect = (value: unknown) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...node.tracks[0]!.clips[0], effects: [value] }] }] } })
+  for (const [kind, definitions] of Object.entries(MEDIA_PROJECT_EFFECT_PARAMETERS)) {
+    const params = Object.fromEntries(Object.entries(definitions).map(([key, range]) => [key, range.default]))
+    assert.doesNotThrow(() => parseEffect({ kind, intensity: 1, enabled: true, params }))
+    for (const [key, range] of Object.entries(definitions)) {
+      for (const value of [range.min, range.max]) assert.doesNotThrow(() => parseEffect({ kind, intensity: 1, params: { [key]: value } }))
+      for (const value of [NaN, Infinity, range.min - 1, range.max + 1, '1', null]) assert.throws(() => parseEffect({ kind, intensity: 1, params: { [key]: value } }))
+    }
+  }
+  for (const patch of [{ enabled: 'false' }, { enabled: null }, { params: null }, { params: [] }, { params: { angle: 10 } }, { params: { extra: 1 } }, { params: { constructor: 1 } }, { params: { toString: 1 } }, { params: JSON.parse('{"__proto__":1}') }]) assert.throws(() => parseEffect({ ...effect, ...patch }))
 })
 
 test('image nodes accept controlled preview paths', () => {

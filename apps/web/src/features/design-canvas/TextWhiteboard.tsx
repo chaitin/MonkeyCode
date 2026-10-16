@@ -10,7 +10,7 @@ import { Logout01Icon } from '@hugeicons/core-free-icons'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import { TEXT_ROLE_LABELS, TEXT_WORKFLOW_LABELS, nextTextAction, type TextWorkflowAction } from './text-workflow'
+import { TEXT_ROLE_LABELS, TEXT_WORKFLOW_LABELS, assetVisualAction, nextTextAction, type TextWorkflowAction } from './text-workflow'
 import './text-whiteboard.css'
 
 function WhiteboardIcon({ name }: { name: 'document' | 'write' | 'spark' | 'arrow' | 'close' | 'list' | 'ordered' | 'undo' | 'redo' | 'history' | 'chevron' }) {
@@ -32,15 +32,14 @@ function WhiteboardIcon({ name }: { name: 'document' | 'write' | 'spark' | 'arro
 const extensions = () => [StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false }), Markdown, TableKit.configure({ table: { resizable: false } })]
 const initialContent = (node: TextCanvasNode) => node.contentFormat === 'markdown' ? node.content : { type: 'doc', content: node.content.split('\n').map(line => ({ type: 'paragraph', ...(line ? { content: [{ type: 'text', text: line }] } : {}) })) }
 
-export function TextNodeCard({ node, disabled, onEdit, onPlan, stale = false }: { node: TextCanvasNode; disabled?: boolean; onEdit(): void; onPlan?(): void; stale?: boolean }) {
+export function TextNodeCard({ node }: { node: TextCanvasNode }) {
   const editor = useEditor({ extensions: extensions(), content: initialContent(node), contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, editable: false, immediatelyRender: false, editorProps: { attributes: { tabindex: '-1', 'aria-label': '文本预览' } } }, [node.id])
   useEffect(() => { editor?.commands.setContent(initialContent(node), { contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, emitUpdate: false }) }, [editor, node.content, node.contentFormat])
   const style: CSSProperties = { fontFamily: node.fontFamily, fontSize: node.fontSize, fontWeight: node.fontWeight, color: node.color === '#111111' ? 'var(--foreground)' : node.color, textAlign: node.textAlign, lineHeight: node.lineHeight, letterSpacing: node.letterSpacing, backgroundColor: node.backgroundColor, opacity: node.opacity }
   return <div className="text-whiteboard-card" style={style}>
-    <div className="text-whiteboard-card-kind"><span className="text-whiteboard-card-label"><WhiteboardIcon name="document" />{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span>{stale && <span className="text-whiteboard-stale" title="上游文稿已修改，当前内容未自动更新">待同步</span>}</div>
+    <div className="text-whiteboard-card-kind"><span className="text-whiteboard-card-label"><WhiteboardIcon name="document" />{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span></div>
     {node.content.trim() ? <div className="text-whiteboard-card-body"><EditorContent editor={editor} /></div> : <div className="text-whiteboard-empty">
       <div className="text-whiteboard-empty-copy"><strong>写下你的想法</strong><p>灵感、备忘，或一个故事的开头</p></div>
-      <div className="text-whiteboard-empty-actions" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><button type="button" className="is-primary" disabled={disabled} onClick={onEdit}><WhiteboardIcon name="write" />自己编写</button>{onPlan && <button type="button" disabled={disabled} onClick={onPlan}><WhiteboardIcon name="spark" />生成剧本</button>}</div>
     </div>}
   </div>
 }
@@ -74,19 +73,25 @@ function FormatBar({ editor, disabled }: { editor: Editor; disabled: boolean }) 
   </div>
 }
 
-export function TextWhiteboardEditor({ node, disabled = false, stale = false, onClose, onSave, onWorkflow }: { node: TextCanvasNode; disabled?: boolean; stale?: boolean; onClose(): void; onSave(content: string): Promise<void>; onWorkflow?(action: TextWorkflowAction): void }) {
+export function TextWhiteboardEditor({ node, disabled = false, workflowDisabled = false, onClose, onSave, onWorkflow }: { node: TextCanvasNode; disabled?: boolean; workflowDisabled?: boolean; onClose(): void; onSave(content: string): Promise<void>; onWorkflow?(action: TextWorkflowAction): void | Promise<void> }) {
   const original = useRef({ content: node.content, format: node.contentFormat })
-  const ready = useRef(false)
+  const savedDocument = useRef<Editor['state']['doc'] | null>(null)
+  const savingRef = useRef(false)
   const [dirty, setDirty] = useState(false)
   const [length, setLength] = useState(node.content.length)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [discardOpen, setDiscardOpen] = useState(false)
+  const updateDraft = (current: Editor) => {
+    if (!savedDocument.current) return
+    setDirty(!current.state.doc.eq(savedDocument.current))
+    setLength(current.getMarkdown().length)
+  }
   const editor = useEditor({ extensions: extensions(), content: initialContent(node), contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, immediatelyRender: false, autofocus: 'end', editable: !disabled,
     editorProps: { attributes: { role: 'textbox', 'aria-label': '白板正文', 'aria-multiline': 'true' } },
-    onCreate: () => { ready.current = true },
-    // Schema normalization can emit updates while mounting, before any user edit.
-    onUpdate: ({ editor: current, transaction }) => { if (ready.current && transaction.docChanged) { setDirty(true); setLength(current.getMarkdown().length) } },
+    // Compare parsed documents: Markdown normalization is not a user edit.
+    onCreate: ({ editor: current }) => { savedDocument.current = current.state.doc; updateDraft(current) },
+    onUpdate: ({ editor: current, transaction }) => { if (transaction.docChanged) updateDraft(current) },
   }, [node.id])
   const panel = useRef<HTMLElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
@@ -99,16 +104,32 @@ export function TextWhiteboardEditor({ node, disabled = false, stale = false, on
   const conflict = node.content !== original.current.content || node.contentFormat !== original.current.format
   const close = () => { if (saving) return; if (dirty) setDiscardOpen(true); else onClose() }
   const save = async (action?: TextWorkflowAction) => {
-    if (!editor || disabled || saving || discardOpen || conflict || length > 20000) return
-    setSaving(true); setError('')
+    if (!editor || disabled || savingRef.current || discardOpen || conflict || length > 20000 || action && workflowDisabled) return
+    savingRef.current = true; setSaving(true); setError('')
     try {
-      if (dirty) await onSave(editor.getMarkdown())
-      if (action) onWorkflow?.(action)
+      if (dirty) {
+        const content = editor.getMarkdown()
+        const submittedDocument = editor.state.doc
+        await onSave(content)
+        original.current = { content, format: 'markdown' }
+        savedDocument.current = submittedDocument; updateDraft(editor)
+      }
+      if (action) await onWorkflow?.(action)
       onClose()
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败，请重试') }
-    finally { setSaving(false) }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '保存或发送失败，请重试') }
+    finally { savingRef.current = false; setSaving(false) }
   }
   const next = nextTextAction(node)
+  const visual = assetVisualAction(node)
+  const history = node.versions ?? []
+  const firstDraft = history.findIndex(version => version.content.trim())
+  const counts = new Map<NonNullable<TextCanvasNode['textRole']>, number>()
+  const versions = (firstDraft < 0 ? [] : history.slice(firstDraft)).map(version => {
+    const role = version.textRole ?? 'note'
+    const number = (counts.get(role) ?? 0) + 1
+    counts.set(role, number)
+    return { ...version, label: `${role === 'note' ? '想法' : TEXT_ROLE_LABELS[role]} ${number}` }
+  })
   return createPortal(<div ref={backdrop} className="text-whiteboard-backdrop" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
     event.stopPropagation()
     if (discardOpen) { if (event.key === 'Escape') { event.preventDefault(); setDiscardOpen(false) } return }
@@ -123,24 +144,24 @@ export function TextWhiteboardEditor({ node, disabled = false, stale = false, on
   }}>
     <section ref={panel} className="text-whiteboard-dialog" role="dialog" aria-modal="true" aria-label="编辑文本白板" tabIndex={-1} inert={discardOpen}>
       <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span><h2>{node.title || '文本容器'}</h2></div></div><button type="button" aria-label="关闭白板" title="退出编辑" disabled={saving} onClick={close}><HugeiconsIcon icon={Logout01Icon} size={18} strokeWidth={1.65} aria-hidden="true" /></button></header>
-      <div className="text-whiteboard-flow">{(['note', 'outline', 'script', 'storyboard'] as const).map((role, index) => <span key={role} className={'text-whiteboard-flow-step' + ((node.textRole ?? 'note') === role ? ' is-current' : '')}><span className="text-whiteboard-flow-number">{index + 1}</span>{role === 'note' ? '想法' : TEXT_ROLE_LABELS[role]}{index < 3 && <span className="text-whiteboard-flow-line" />}</span>)}</div>
-      {stale && <p className="text-whiteboard-notice">上游文稿已修改，这份文稿尚未同步；不会自动覆盖或重新生成素材。</p>}
+      <div className="text-whiteboard-flow">{(['note', 'outline', 'script', 'assets', 'storyboard'] as const).map((role, index) => <span key={role} className={'text-whiteboard-flow-step' + ((node.textRole ?? 'note') === role ? ' is-current' : '')}><span className="text-whiteboard-flow-number">{index + 1}</span>{role === 'note' ? '想法' : TEXT_ROLE_LABELS[role]}{index < 4 && <span className="text-whiteboard-flow-line" />}</span>)}</div>
       {conflict && <p className="text-whiteboard-error" role="alert">文稿已在其他地方更新。请保留需要的草稿文字，关闭后重新打开，避免覆盖新内容。</p>}
       {editor && <FormatBar editor={editor} disabled={disabled || saving} />}
       <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content && !dirty && <span className="text-whiteboard-placeholder">写下灵感、备忘，或一个故事的开头…</span>}</div>
       <footer><div><span>{dirty ? '未保存修改' : '文稿已保存'}<span className="text-whiteboard-footer-separator">·</span>{length.toLocaleString()} 字</span>{error && <span className="text-whiteboard-error" role="alert">{error}</span>}{length > 20000 && <span className="text-whiteboard-error" role="alert">正文超出长度限制</span>}</div>
-        {Boolean(node.versions?.length) && <DropdownMenu>
+        {Boolean(versions.length) && <DropdownMenu>
           <DropdownMenuTrigger render={<button type="button" className="text-whiteboard-history-trigger" aria-label="恢复历史文稿" disabled={disabled || saving} />}><WhiteboardIcon name="history" /><span>历史版本</span><WhiteboardIcon name="chevron" /></DropdownMenuTrigger>
           <DropdownMenuContent portalContainer={backdrop} side="top" align="end" sideOffset={8} className="text-whiteboard-history-menu" aria-label="历史文稿版本" onKeyDown={event => event.stopPropagation()}>
             <div className="text-whiteboard-history-heading"><span>历史版本</span><small>选择后恢复为草稿</small></div>
-            <div className="text-whiteboard-history-list">{node.versions?.map((version, index) => <DropdownMenuItem key={index} className="text-whiteboard-history-item" disabled={disabled || saving} onClick={() => {
-              if (editor && !disabled && !saving) { editor.commands.setContent(initialContent({ ...node, content: version.content, contentFormat: version.contentFormat }), { contentType: version.contentFormat === 'markdown' ? 'markdown' : undefined }); setDirty(true); setLength(editor.getMarkdown().length) }
-            }}><span>版本 {index + 1}</span><time dateTime={new Date(version.createdAt).toISOString()}>{new Date(version.createdAt).toLocaleString()}</time></DropdownMenuItem>)}</div>
+            <div className="text-whiteboard-history-list">{versions.map((version, index) => <DropdownMenuItem key={index} className="text-whiteboard-history-item" disabled={disabled || saving} onClick={() => {
+              if (editor && !disabled && !saving) { editor.commands.setContent(initialContent({ ...node, content: version.content, contentFormat: version.contentFormat }), { contentType: version.contentFormat === 'markdown' ? 'markdown' : undefined }); updateDraft(editor) }
+            }}><span>{version.label}</span><time dateTime={new Date(version.createdAt).toISOString()}>{new Date(version.createdAt).toLocaleString()}</time></DropdownMenuItem>)}</div>
           </DropdownMenuContent>
         </DropdownMenu>}
         <button type="button" disabled={disabled || saving || conflict || length > 20000} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button>
-        {onWorkflow && next && <button type="button" className="is-primary" disabled={disabled || saving || conflict || length > 20000} onClick={() => void save(next)}><WhiteboardIcon name="spark" />{TEXT_WORKFLOW_LABELS[next]}<WhiteboardIcon name="arrow" /></button>}
-      </footer><p className="text-whiteboard-footnote">剧本操作会填入对话框，确认发送后才开始；不会自动生成媒体。</p>
+        {onWorkflow && visual && <button type="button" disabled={disabled || workflowDisabled || saving || conflict || length > 20000} onClick={() => void save(visual)}><WhiteboardIcon name="spark" />{TEXT_WORKFLOW_LABELS[visual]}</button>}
+        {onWorkflow && next && <button type="button" className="is-primary" disabled={disabled || workflowDisabled || saving || conflict || length > 20000} onClick={() => void save(next)}><WhiteboardIcon name="spark" />{TEXT_WORKFLOW_LABELS[next]}<WhiteboardIcon name="arrow" /></button>}
+      </footer><p className="text-whiteboard-footnote">点击流程按钮会先保存文稿并直接发送请求；每一步仍需点击确认，不会自动连跑。</p>
     </section>
     <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
       <AlertDialogContent portalContainer={backdrop} className="whiteboard-discard-confirm" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); setDiscardOpen(false) } }}>

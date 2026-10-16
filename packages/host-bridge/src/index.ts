@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、账号类型、浏览器降级宿主、品牌、原生视口诊断与数据存储位置契约。
+ * [OUTPUT]: 提供 HostApi、账号类型、原生文件保存、浏览器降级宿主、品牌、原生视口诊断与数据存储位置契约。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -327,6 +327,8 @@ export interface HostApi {
   captureWindow(): Promise<WindowCapture>
   /** 把查看器里的图片保存到用户选的位置；取消时 saved 为 false。浏览器版触发下载 */
   saveImage(dataUrl: string, name: string): Promise<{ saved: boolean; path?: string }>
+  /** 原生保存对话框选择目标，文件写入完成后返回；取消时 saved 为 false。浏览器版不支持。 */
+  saveFile(data: Uint8Array, name: string): Promise<{ saved: boolean; path?: string }>
   /** 把已提交的演示文稿导出为可编辑 PPTX。 */
   exportSlideDeck(scope: WorkspaceScope, request: SlideDeckExportRequest): Promise<SlideDeckExportResult>
   /**
@@ -515,6 +517,7 @@ export function createBrowserHost(): HostApi {
       anchor.click()
       return { saved: true }
     },
+    saveFile: unsupported,
     exportSlideDeck: unsupported,
     // 浏览器里没有原生视图，键盘事件不会丢，不需要转发
     setHotkeys: async () => {},

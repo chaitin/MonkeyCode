@@ -135,6 +135,13 @@ func TestModelDirectoryKeepsNonChatKindsForDisplayWithoutMakingThemSelectable(t 
 	if image := c.ImageModel(); image == nil || image.ID != "image-1" {
 		t.Fatalf("image model = %+v", image)
 	}
+	// 指定 ID 时取对应模型而不是第一个；未知 ID 不回落
+	if image := c.ImageModelByID("legacy-image"); image == nil || image.ID != "legacy-image" {
+		t.Fatalf("image model by id = %+v", image)
+	}
+	if c.ImageModelByID("missing") != nil {
+		t.Fatal("unknown image model must not fall back to default")
+	}
 	joined := strings.Join(logs, "\n")
 	for _, want := range []string{"模型目录跳过 image-bad：kind/protocol image/openai_chat_completions", "模型目录跳过 chat-broken：capabilities context_window_tokens", "模型目录跳过 video-no-rate：credit_multiplier"} {
 		if !strings.Contains(joined, want) {

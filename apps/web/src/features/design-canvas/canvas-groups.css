@@ -1,13 +1,13 @@
 .design-canvas-node.is-group {
   border-radius: 14px;
   background: var(--background);
-  box-shadow: 0 8px 28px #0000000a;
+  --canvas-node-shadow: 0 8px 28px #0000000a;
 }
 .design-canvas-node.is-group .design-canvas-node-content { border-radius: inherit; }
-.design-canvas-node.is-group-drop-target { outline: calc(var(--selection-outline-width, 1px) * 2) solid var(--ring); }
+.design-canvas-node.is-group.is-group-drop-target { --canvas-node-border-color: transparent; --canvas-node-ring: 0 0 0 calc(var(--selection-outline-width, 1px) * 2) var(--ring); }
 .design-canvas-group-drop-label { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; border-radius: inherit; background: color-mix(in oklab, var(--background) 88%, transparent); color: var(--foreground); font-size: 13px; font-weight: 500; pointer-events: none; }
-.design-canvas-group-move-dialog > select { width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); }
-.design-canvas-group-move-dialog > select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.design-canvas-group-move-dialog .canvas-select-trigger { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); font-size: 13px; }
+.design-canvas-group-move-dialog .canvas-select-trigger:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 22%, transparent); }
 .design-canvas-group-card {
   display: flex;
   flex-direction: column;

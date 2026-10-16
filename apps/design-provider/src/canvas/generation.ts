@@ -288,7 +288,7 @@ export class CanvasGenerationService {
         if (latest?.locked) throw new Error('canvas_generation_target_locked')
         if (!latest || latest.type !== request.kind || (latest.type !== 'image' && latest.type !== 'video') || latest.source !== saved.originalSource) throw new Error('canvas_generation_target_changed')
       }
-      const input = { prompt: request.prompt, parameters: request.parameters }
+      const input = { prompt: request.prompt, parameters: request.parameters, ...(request.kind === 'image' && request.model ? { model: request.model } : {}) }
       let result
       if (request.kind === 'image' && node.type === 'image') {
         const generated = node.empty || saved.task

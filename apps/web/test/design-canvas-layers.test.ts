@@ -1,10 +1,79 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { WORKSPACE_IMAGE_DRAG_TYPE } from '../src/shared/workspace-image-drag.ts'
+
+test('image failure controls keep compact screen-space typography and dimensions', () => {
+  const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
+  const failure = css.match(/\.design-image-failure \{([^}]+)\}/)![1]!
+  assert.match(failure, /transform: scale\(var\(--design-failure-inverse-scale/)
+  assert.match(failure, /transform-origin: top right/)
+  assert.match(failure, /font-size: 12px/)
+  const button = css.match(/\.design-image-failure button \{([^}]+)\}/)![1]!
+  assert.match(button, /height: 24px/)
+  assert.match(button, /font: inherit/)
+  assert.match(button, /border: 0/)
+})
+
+test('image failure feedback compensates zoom and preserves retry and dismiss semantics', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const node = { id: 'flower', type: 'image', source: 'assets/images/flower.png', x: 0, y: 0, width: 120, height: 100, zIndex: 0, locked: false }
+  const splits: any[] = [], dismissed: any[] = []
+  let navigationProps: any
+  const state: any = { documents: { s: { nodes: [node], updatedAt: 1 } }, loading: {}, processing: {}, errors: {}, selected: {},
+    splitting: { s: { flower: { nodeId: 'flower', action: 'remove_background', status: 'failed', prompt: '只要花朵', error: 'media_remove_background_not_isolated' } } },
+    load: async () => {}, select: () => {},
+    split: async (...args: unknown[]) => { splits.push(args) },
+    dismissSplitFailure: (...args: unknown[]) => { dismissed.push(args) },
+  }
+  const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    './CanvasNavigation': { CanvasNavigation: (props: any) => { navigationProps = props; return null } },
+    './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
+    './CanvasHelpMenu': { CanvasHelpMenu: () => null },
+    './ImageTools': { ImagePromptComposer: () => null },
+    'i18next': { t: () => '未能把主体与背景可靠分开，图片未替换。' },
+    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'image', imageUrl: 'data:image/png;base64,AA==' }) }) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
+    'sonner': { toast: { success: () => {}, error: () => {} } },
+    './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: wrapper, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: wrapper, DropdownMenuSeparator: () => null },
+  })
+  const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const render = () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' }))
+  await React.act(async () => render())
+  for (const zoom of [4, 0.5]) {
+    await React.act(async () => navigationProps.onView({ x: 0, y: 0 }, zoom, 'custom'))
+    const failure = container.querySelector('.design-image-failure') as HTMLElement
+    assert.equal(failure.style.getPropertyValue('--design-failure-inverse-scale'), String(1 / zoom))
+    assert.equal(failure.classList.contains('is-compact'), zoom < 1)
+    assert.match(failure.textContent ?? '', /主体分离未完成/)
+    assert.equal(failure.title, '未能把主体与背景可靠分开，图片未替换。')
+    assert.equal(failure.getAttribute('aria-label'), failure.title, '紧凑图标模式仍可查看失败原因')
+    assert.equal(failure.querySelector('.design-image-failure-close')?.textContent, '')
+  }
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="重试图片处理"]')!.click())
+  assert.deepEqual(splits, [['s', 'flower', true, 'remove_background', '只要花朵']])
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="关闭图片处理提示"]')!.click())
+  assert.deepEqual(dismissed, [['s', 'flower']])
+  assert.equal(state.documents.s.nodes.length, 1, '关闭提示不删除图片')
+  node.locked = true
+  await React.act(async () => render())
+  assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="重试图片处理"]')!.disabled, true)
+})
 
 test('asset sidebar uses design-aware labels and hides internal workspace files', () => {
   const loader = createSourceLoader({
@@ -36,10 +105,10 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { id: 'flower', type: 'image', title: '花朵', source: 'assets/images/flower.png', x: 40, y: 30, width: 120, height: 100, zIndex: 1, opacity: 0.4, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 }, layerGroupId: 'group', layerKind: 'object' },
     { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
   ]
-  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], videos: any[] = [], projects: any[] = [], texts: any[] = [], splits: any[] = [], gifExpands: any[] = []
+  const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], images: any[] = [], htmls: any[] = [], videos: any[] = [], projects: any[] = [], texts: any[] = [], splits: any[] = [], gifExpands: any[] = []
   let navigationProps: any
   const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true, other: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
-    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, createVideo: async (sessionId: string, input: any) => { videos.push({ sessionId, input }) }, createMediaProject: async (sessionId: string, input: any) => { projects.push({ sessionId, input }) }, createText: async (sessionId: string, input: any) => { texts.push({ sessionId, input }); return 'text-1' }, expandGifTimeline: async (sessionId: string, input: any) => { gifExpands.push({ sessionId, input }); return { frameCount: 96, originalFrameCount: 140, durationMs: 10000, sampled: true } }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
+    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, createImage: async (sessionId: string, input: any) => { images.push({ sessionId, input }) }, createHtml: async (sessionId: string, input: any) => { htmls.push({ sessionId, input }) }, createVideo: async (sessionId: string, input: any) => { videos.push({ sessionId, input }) }, createMediaProject: async (sessionId: string, input: any) => { projects.push({ sessionId, input }) }, createText: async (sessionId: string, input: any) => { texts.push({ sessionId, input }); return 'text-1' }, expandGifTimeline: async (sessionId: string, input: any) => { gifExpands.push({ sessionId, input }); return { frameCount: 96, originalFrameCount: 140, durationMs: 10000, sampled: true } }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
@@ -80,24 +149,42 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const flowerContent = container.querySelector('[data-canvas-node="flower"] .design-canvas-node-content') as HTMLElement
   await doubleClickAt(100, 80, flowerContent)
   assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null)
-  await doubleClickAt(500, 400)
-  const createOptions = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')]
-  for (const label of ['图片容器', 'HTML 容器']) {
-    assert.equal(createOptions.find(button => button.textContent?.includes(label))?.disabled, false, `${label}入口应保持可用`)
-  }
-  for (const label of ['视频容器', '视频工程', '音频工程', '文本容器']) {
+  await t.test('double-click creation only enables image and web prototype containers', async () => {
     await doubleClickAt(500, 400)
-    const option = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes(label))!
-    assert.equal(option.disabled, true, `${label}入口应置灰`)
-    await React.act(async () => option.click())
-    assert.ok(container.querySelector('[aria-label="选择容器类型"]'), '点击禁用项不应关闭菜单')
-  }
-  assert.equal(videos.length, 0, '禁用的视频容器不应触发创建')
-  assert.equal(projects.length, 0, '禁用的视频工程与音频工程不应触发创建')
-  assert.equal(texts.length, 0, '禁用的文本容器不应触发创建')
-  await doubleClickAt(500, 400)
-  await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-  assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, 'Escape 应关闭菜单并继续画布交互')
+    const createOptions = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')]
+    assert.equal(createOptions.length, 6, '保留所有容器类型入口')
+    for (const label of ['图片容器', '网页原型容器']) {
+      assert.equal(createOptions.find(button => button.querySelector('strong')?.textContent === label)?.disabled, false, `${label}入口应保持可用`)
+    }
+    for (const label of ['视频容器', '视频工程', '音频工程', '文本容器']) {
+      const option = createOptions.find(button => button.querySelector('strong')?.textContent === label)!
+      assert.equal(option.disabled, true, `${label}入口应置灰不可用`)
+      assert.equal(option.title, '暂不可用')
+      await React.act(async () => option.click())
+      assert.ok(container.querySelector('[aria-label="选择容器类型"]'), '点击禁用项不关闭菜单')
+    }
+    assert.deepEqual([videos.length, projects.length, texts.length], [0, 0, 0], '禁用项不能触发创建')
+    const clickCreate = async (label: string) => {
+      await doubleClickAt(500, 400)
+      const option = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes(label))!
+      await React.act(async () => option.click())
+    }
+    await clickCreate('图片容器')
+    assert.equal(images.length, 1, '图片容器入口应触发创建')
+    assert.equal(images[0].input.x !== undefined && images[0].input.width > 0 && images[0].input.height > 0, true, '图片容器按双击位置与视口换算创建')
+    assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, '点击图片项后应关闭菜单')
+    await clickCreate('网页原型容器')
+    assert.equal(htmls.length, 1, '网页原型容器入口应触发 HTML 创建')
+    assert.equal(htmls[0].input.x !== undefined && htmls[0].input.width > 0 && htmls[0].input.height > 0, true)
+    assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, '点击网页原型项后应关闭菜单')
+    state.documents.s.containerLongEdges = { image: 1200, video: 720, text: 600, 'media-project': 960 }
+    await clickCreate('图片容器')
+    assert.deepEqual([images.at(-1).input.width, images.at(-1).input.height], [1200, 1200], '可用的图片容器仍沿用自己的尺寸偏好')
+    delete state.documents.s.containerLongEdges
+    await doubleClickAt(500, 400)
+    await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, 'Escape 应关闭菜单并继续画布交互')
+  })
   assert.deepEqual([...navigationProps.activeNodeIds], ['background'], '小地图只标记实际任务节点，不标记为防止编辑而一起锁定的源节点')
   state.processing.s = { background: true }
   // 重新选中图片，隔离后续工具栏断言。
@@ -321,7 +408,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.equal((container.querySelector('.is-selected') as HTMLElement).style.width, '92px', '尺寸随指针位移变化：120 - 28')
   assert.equal(((container.querySelector('.is-selected img') as HTMLElement).style.width), '200%', '图片保持相对尺寸并随容器缩小')
   await React.act(async () => dispatch(selected, 'pointerup', 80, 73))
-  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: 'flower', width: 92, height: 72 }] })
+  assert.deepEqual(operations.pop(), { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: 'flower', width: 92, height: 72, userInitiated: true }] })
   await React.act(async () => dispatch(selected, 'pointerdown', 108, 101))
   await React.act(async () => dispatch(selected, 'pointermove', 178, 171))
   assert.equal((container.querySelector('.is-selected') as HTMLElement).style.left, '110px', '位置随指针位移变化：40 + 70')
@@ -461,13 +548,14 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   assert.equal(container.querySelector('.design-canvas-node .design-image-processing'), null, '网页容器不重复显示图片处理胶囊')
   state.documents.s = { nodes: [], updatedAt: 3 }
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', agentRunning: true })))
-  assert.equal(container.querySelector('.design-canvas-generation-placeholder'), null, '未选择具体设计类型时保持空白画布，不预设容器')
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder'), null, '画布还没有容器时不显示生成占位')
+  assert.ok(container.querySelector('.design-canvas-create-hint'), 'Agent 运行期间的空画布也提示创建容器，不显示伪造的生成状态')
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'image', agentRunning: true })))
-  assert.equal(container.querySelector('.design-canvas-generation-placeholder .design-canvas-node-thinking')?.textContent, '图片生成中', '海报生图前先显示统一占位容器')
-  assert.equal(container.querySelector('.design-canvas-empty'), null, '生成期间不显示会与生成状态重叠的空画布提示')
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder'), null, '只有设计类型而没有容器时不显示生成占位')
+  assert.ok(container.querySelector('.design-canvas-create-hint'))
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'slide_deck', agentRunning: true })))
-  assert.equal(container.querySelector('.design-canvas-generation-placeholder')?.getAttribute('data-design-type'), 'slide_deck')
-  assert.equal(container.querySelector('.design-canvas-generation-placeholder .design-canvas-node-thinking')?.textContent, '演示文稿生成中', '演示文稿空画布复用统一占位容器')
+  assert.equal(container.querySelector('.design-canvas-generation-placeholder'), null, '演示文稿空画布同样不预设占位容器')
+  assert.ok(container.querySelector('.design-canvas-create-hint'))
 })
 
 test('clicking outside an editing container exits edit mode', async (t) => {

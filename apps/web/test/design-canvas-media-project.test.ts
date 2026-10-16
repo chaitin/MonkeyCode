@@ -75,6 +75,26 @@ test('real canvas pointer drags import media into the project without moving ori
     target.dispatchEvent(event)
   })
   const projectElement = () => container.querySelector('[data-canvas-node="project"]')!
+  const exportJobs = loader.load(loader.source('features/design-canvas/media-project-export-jobs.ts')).useMediaProjectExportJobs as typeof import('../src/features/design-canvas/media-project-export-jobs.ts').useMediaProjectExportJobs
+  await React.act(async () => exportJobs.setState({ jobs: { [JSON.stringify(['s', 'project'])]: { id: 'export', sessionId: 's', nodeId: 'project', title: '工程', destination: 'local', format: 'mp4', width: 1280, height: 720, status: 'running', progress: { phase: 'rendering', progress: .42 } } } }))
+  const exportStatus = projectElement().querySelector('.media-project-export-status')!
+  assert.ok(exportStatus.closest('.media-project-node-heading'))
+  assert.equal(exportStatus.closest('.design-canvas-node-content'), null, '导出状态必须在内容层外，不能覆盖或拦截预览')
+  assert.equal(projectElement().querySelector('.design-canvas-node-content.is-processing'), null, '导出不能把工程预览模糊或锁定')
+  assert.equal(projectElement().querySelector<HTMLElement>('.media-project-node-heading')!.style.width, '250px', '标题行宽度随画布缩放换算，文字保持屏幕尺寸')
+  await React.act(async () => useDesignCanvas.getState().select('s', ['project'], 'project'))
+  const selectedToolbar = container.querySelector('.media-project-toolbar')!
+  assert.ok(selectedToolbar.querySelector('.media-project-export-status'), '选中工程的状态必须进入工具栏，不能被同位置工具栏遮挡')
+  assert.equal(projectElement().querySelector('.media-project-export-status'), null, '选中时不重复渲染会被挡住的标题状态')
+  assert.equal(container.querySelectorAll('[aria-label="媒体工程后台导出进度"]').length, 1)
+  await React.act(async () => navigation.onView({ x: 100, y: 30 }, .5, 'custom'))
+  assert.ok(container.querySelector('.media-project-toolbar.is-below .media-project-export-status'), '靠近顶部时，下方工具栏也必须展示状态')
+  await React.act(async () => navigation.onView({ x: 100, y: 80 }, .5, 'custom'))
+  await React.act(async () => useDesignCanvas.getState().select('s', ['project', 'image'], 'project'))
+  assert.equal(container.querySelector('.media-project-toolbar'), null)
+  assert.ok(projectElement().querySelector('.media-project-node-heading .media-project-export-status'), '多选时使用独立标题状态')
+  await React.act(async () => useDesignCanvas.getState().select('s', [], undefined))
+  assert.ok(projectElement().querySelector('.media-project-node-heading .media-project-export-status'), '取消选中后恢复容器外标题状态')
   await React.act(async () => projectElement().dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true })))
   assert.deepEqual(openedProjects, ['project'], '双击交给页面导航，不在画布内挂载编辑器')
   assert.equal(container.querySelector('.media-project-editor'), null)
@@ -102,10 +122,11 @@ test('real canvas pointer drags import media into the project without moving ori
 
   await start('video', ['video', 'image', 'audio'])
   await pointer(viewport, 'pointerup', 150, 130)
-  const visual = latestProject().tracks.find(track => track.kind === 'video')!
+  const visuals = latestProject().tracks.filter(track => track.kind === 'video')
   const sound = latestProject().tracks.find(track => track.kind === 'audio')!
-  assert.deepEqual(visual.clips.map(clip => [clip.kind, clip.startMs, clip.durationMs]), [['image', 0, 3000], ['video', 3000, 4000]])
-  assert.equal(visual.clips[1].kind === 'video' && visual.clips[1].sourceStartMs, 1000)
+  assert.deepEqual(visuals.map(track => track.clips.map(clip => [clip.kind, clip.startMs, clip.durationMs])), [[['image', 0, 3000]], [['video', 0, 4000]]], '画布导入的图片与视频分别进入独立轨道')
+  const videoClip = visuals[1]!.clips[0]!
+  assert.equal(videoClip.kind === 'video' && videoClip.sourceStartMs, 1000)
   assert.equal(sound.clips[0].durationMs, 12000)
   assert.equal(latestProject().durationMs, 12000)
   assert.deepEqual(persisted.nodes.slice(1), [image, video, audio])

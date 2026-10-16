@@ -389,6 +389,42 @@ func (a *App) registerSessionWrites() {
 		}
 		return a.sessions.SetModel(ctx, id, model, thinking, present, conn)
 	})
+	// 会话选用的媒体模型：只改会话元数据，不通知引擎；生成时由 gateway/*-model 作为默认值读取。
+	a.withParams("_monkeyai/session/media-models/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		id, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		patch := store.StatePatch{}
+		if raw, present := p["image"]; present {
+			value, err := a.mediaModelValue(raw, "image")
+			if err != nil {
+				return nil, err
+			}
+			patch["mediaImageModelId"] = value
+		}
+		if raw, present := p["video"]; present {
+			value, err := a.mediaModelValue(raw, "video")
+			if err != nil {
+				return nil, err
+			}
+			patch["mediaVideoModelId"] = value
+		}
+		if len(patch) == 0 {
+			return nil, jsonrpc.InvalidParams("missing_media_model")
+		}
+		if _, err := a.store.SetState(id, patch, false); err != nil {
+			return nil, err
+		}
+		info, err := a.store.Get(id)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil {
+			return nil, jsonrpc.ResourceNotFound(id)
+		}
+		return map[string]any{"mediaImageModelId": info.MediaImageModelID, "mediaVideoModelId": info.MediaVideoModelID}, nil
+	})
 	a.withParams("_monkeyai/session/thinking/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
 		if err != nil {
@@ -446,8 +482,51 @@ func (a *App) registerSessionWrites() {
 		if stored.Capabilities != nil {
 			result["capabilities"] = *stored.Capabilities
 		}
+		if stored.MediaImageModelID != "" {
+			result["mediaImageModelId"] = stored.MediaImageModelID
+		}
+		if stored.MediaVideoModelID != "" {
+			result["mediaVideoModelId"] = stored.MediaVideoModelID
+		}
 		return result, nil
 	})
+}
+
+// mediaModelValue 解析一次会话级媒体模型设置：null 表示清除（写 nil 让 applyPatch 删键），
+// 字符串必须是目录里存在的对应类型模型；目录尚未就绪时不拦，读取时仍会回落。
+func (a *App) mediaModelValue(raw any, kind string) (any, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	value, ok := raw.(string)
+	if !ok || strings.TrimSpace(value) == "" {
+		return nil, jsonrpc.InvalidParams("invalid_media_model")
+	}
+	if a.configSync != nil {
+		exists := false
+		if kind == "image" {
+			exists = a.configSync.ImageModelByID(value) != nil
+		} else {
+			exists = a.configSync.VideoModelByID(value) != nil
+		}
+		if !exists {
+			return nil, jsonrpc.InvalidParams("unknown_model")
+		}
+	}
+	return value, nil
+}
+
+// sessionMediaModel 读会话选定的媒体模型；会话缺失或读取失败时返回空串，交由目录第一个兜底。
+func (a *App) sessionMediaModel(raw any, pick func(*store.SessionInfo) string) string {
+	id, _ := raw.(string)
+	if id == "" {
+		return ""
+	}
+	info, err := a.store.Get(id)
+	if err != nil || info == nil {
+		return ""
+	}
+	return pick(info)
 }
 
 // parseQueueRequest 按 queueParams 的规则校验。
@@ -775,12 +854,17 @@ func (a *App) registerConfig() {
 		if a.configSync == nil {
 			return nil, nil
 		}
-		model := a.configSync.ImageModel()
+		modelID, _ := p["modelId"].(string)
+		// 未显式指定时用本会话选定的生图模型
+		if modelID == "" {
+			modelID = a.sessionMediaModel(p["sessionId"], func(info *store.SessionInfo) string { return info.MediaImageModelID })
+		}
+		model := a.configSync.ImageModelByID(modelID)
 		gateway := a.configSync.Gateway()
 		key := a.configSync.Key()
 		if model == nil || gateway == nil || key == nil {
 			_ = a.configSync.Refresh(ctx)
-			model, gateway, key = a.configSync.ImageModel(), a.configSync.Gateway(), a.configSync.Key()
+			model, gateway, key = a.configSync.ImageModelByID(modelID), a.configSync.Gateway(), a.configSync.Key()
 		}
 		if model == nil || gateway == nil || key == nil {
 			return nil, nil
@@ -808,6 +892,10 @@ func (a *App) registerConfig() {
 			return nil, nil
 		}
 		modelID, _ := p["modelId"].(string)
+		// 未显式指定时用本会话选定的生视频模型
+		if modelID == "" {
+			modelID = a.sessionMediaModel(p["sessionId"], func(info *store.SessionInfo) string { return info.MediaVideoModelID })
+		}
 		model := a.configSync.VideoModelByID(modelID)
 		gateway := a.configSync.Gateway()
 		key := a.configSync.Key()

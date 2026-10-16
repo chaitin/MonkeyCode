@@ -38,7 +38,7 @@ media_generate_image
 - `first_last_to_video`：各传一个 `first_frame` 和 `last_frame`。
 - `reference_image_to_video`：传 1–9 个 `reference_image`。
 
-可选参数是 `resolution`、`aspect_ratio` 和 `duration_seconds`。工具只暴露平台统一取值，当前模型是否支持具体模式与组合仍由视频网关校验。参考图仅支持 PNG/JPEG、单张最大 10 MB；输出限制为 MP4/WebM、最大 256 MB。任务默认最多等待 20 分钟。
+可选参数是 `resolution`、`aspect_ratio` 和 `duration_seconds`。工具只暴露平台统一取值，当前模型是否支持具体模式与组合仍由视频网关校验。上传给网关的参考图仅支持 PNG/JPEG、单张最大 10 MB，因此其它格式（webp/gif/svg）会先统一转成 PNG 再上传，转换后仍超过 10 MB 才会失败。输出限制为 MP4/WebM、最大 256 MB。任务默认最多等待 20 分钟。
 
 ## 图片处理工具
 

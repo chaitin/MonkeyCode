@@ -1,6 +1,19 @@
 import type { CanvasCrop } from '@monkeyai/protocol'
 
-export const cropRatios = { '自定义': 0, '1:1': 1, '4:3': 4 / 3, '3:4': 3 / 4, '16:9': 16 / 9, '9:16': 9 / 16 }
+export const cropRatios = {
+  '适应（原始）': 0,
+  '自定义': 0,
+  '16:9': 16 / 9,
+  '4:3': 4 / 3,
+  '2.35:1': 2.35,
+  '2:1': 2,
+  '1.85:1': 1.85,
+  '9:16': 9 / 16,
+  '3:4': 3 / 4,
+  '5.8寸': 9 / 19.5,
+  '1:1': 1,
+  '1:2': 1 / 2,
+}
 export type CropRatio = keyof typeof cropRatios
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 

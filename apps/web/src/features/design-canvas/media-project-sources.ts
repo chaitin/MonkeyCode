@@ -4,6 +4,8 @@ import type { CanvasNode, MediaProjectCanvasNode, MediaProjectMediaClip, MediaPr
 export const MEDIA_PROJECT_MAX_TRACKS = 16
 /** 图片容器作为静帧进入视频轨时的默认时长，可在时间轴上改动。 */
 export const MEDIA_PROJECT_IMAGE_CLIP_MS = 3_000
+/** 素材库卡片拖入时间轴时使用的自定义数据类型。 */
+export const MEDIA_PROJECT_SOURCE_DRAG_TYPE = 'application/x-monkeyai-media-project-source'
 
 export interface MediaProjectSource {
   id: string
@@ -21,8 +23,10 @@ export function mediaProjectDuration(tracks: MediaProjectTrack[]): number {
   return tracks.flatMap(track => track.clips).reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)
 }
 
-/** 画布上的视频、音频和图片容器都能直接进工程：片段复用容器已经写入工作区的源文件，不复制字节。 */
+/** 画布上有内容的视频、音频和图片容器都能当工程片段用：拖到工程容器上直接落片段，或在「添加媒体」弹窗里挑选；片段复用容器已经写入工作区的源文件，不复制字节。 */
 export function projectSourceFromNode(node: CanvasNode): MediaProjectSource | undefined {
+  // 空白容器一律不算素材：空白图片容器的源文件是全透明占位图，空白视频容器没有源文件，素材库和「添加媒体」弹窗都不该列，拖进工程也只是一帧看不见的画面。
+  if ((node.type === 'video' || node.type === 'image') && node.empty) return undefined
   if (node.type === 'video') {
     if (!node.source) return undefined
     const start = Math.max(0, node.trimStartMs ?? 0)
@@ -58,26 +62,36 @@ export function canvasMediaProjectDropTarget(nodes: CanvasNode[], memberIds: str
   if (sources.some(source => !source)) return
   const target = nodes.filter(node => !ids.has(node.id) && node.groupId === groupId && !node.hidden && !(node.type === 'html' && node.draft) && point.x >= node.x && point.x <= node.x + node.width && point.y >= node.y && point.y <= node.y + node.height).sort((a, b) => b.zIndex - a.zIndex || nodes.indexOf(b) - nodes.indexOf(a))[0]
   if (target?.type !== 'media-project' || blocked(target)) return
-  const needed = new Set<MediaProjectTrackKind>()
+  let neededTracks = 0
+  const visualSourceCount = sources.filter(source => Boolean(source && source.kind !== 'audio')).length
+  const emptyVisualTracks = target.tracks.filter(track => track.kind === 'video' && !track.locked && track.clips.length === 0).length
   for (const source of sources) {
     if (!source || !projectSourceAccepted(target.projectKind, source)) return
-    const kind = projectSourceTrackKind(source)
-    if (!target.tracks.some(track => track.kind === kind && !track.locked)) needed.add(kind)
+    if (projectSourceTrackKind(source) === 'audio' && !target.tracks.some(track => track.kind === 'audio' && !track.locked)) neededTracks = Math.max(neededTracks, 1)
   }
-  return target.tracks.length + needed.size <= MEDIA_PROJECT_MAX_TRACKS ? target : undefined
+  neededTracks += Math.max(0, visualSourceCount - emptyVisualTracks)
+  return target.tracks.length + neededTracks <= MEDIA_PROJECT_MAX_TRACKS ? target : undefined
 }
 
-/** 追加到第一条可用的同类轨道末尾，没有可用轨道时新建一条；超出轨道上限时原样返回。 */
-export function appendProjectSource(tracks: MediaProjectTrack[], source: MediaProjectSource, createId: () => string = () => crypto.randomUUID()): MediaProjectTrack[] {
+/** 追加到可用的同类轨道末尾；视频素材可按需独立新建轨道，超出轨道上限时原样返回。 */
+export function appendProjectSource(tracks: MediaProjectTrack[], source: MediaProjectSource, createId: () => string = () => crypto.randomUUID(), options?: { separateVideoTrack?: boolean; targetTrackId?: string; startMs?: number }): MediaProjectTrack[] {
   const kind = projectSourceTrackKind(source)
   const next = tracks.map(track => ({ ...track, clips: [...track.clips] }))
-  let track = next.find(candidate => candidate.kind === kind && !candidate.locked)
+  const separateVideoTrack = kind === 'video' && options?.separateVideoTrack
+  let track = options?.targetTrackId
+    ? next.find(candidate => candidate.id === options.targetTrackId && candidate.kind === kind && !candidate.locked)
+    : separateVideoTrack
+      ? next.find(candidate => candidate.kind === kind && !candidate.locked && candidate.clips.length === 0)
+      : next.find(candidate => candidate.kind === kind && !candidate.locked)
+  if (options?.targetTrackId && !track) return tracks
   if (!track) {
     if (next.length >= MEDIA_PROJECT_MAX_TRACKS) return tracks
     track = { id: createId(), kind, name: `${kind === 'video' ? '视频' : '音频'}轨道 ${next.filter(candidate => candidate.kind === kind).length + 1}`, clips: [] }
     next.push(track)
   }
-  const startMs = track.clips.reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)
+  const startMs = options?.startMs === undefined
+    ? track.clips.reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)
+    : Math.max(0, Math.round(options.startMs))
   const clip: MediaProjectMediaClip = {
     id: createId(), kind: source.kind, source: source.source, title: source.title, startMs, durationMs: source.durationMs,
     ...(source.sourceStartMs === undefined ? {} : { sourceStartMs: source.sourceStartMs, sourceEndMs: source.sourceEndMs ?? source.sourceStartMs + source.durationMs }),

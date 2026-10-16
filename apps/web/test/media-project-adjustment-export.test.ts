@@ -1,0 +1,228 @@
+import test, { type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import type { MediaProjectCanvasNode } from '@monkeyai/protocol'
+import type { MediaProjectExportProgress, MediaProjectVideoSettings } from '../src/features/design-canvas/media-project-export.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createMediaProjectExportMock } from './helpers/media-project-export-mock.ts'
+
+function exportHarness(t: TestContext, { failGpu = false, empty = false, video = false, onDecode, onFrame, timeStretch }: {
+  failGpu?: boolean; empty?: boolean; video?: boolean
+  onDecode?(timestamp: number, inputId: number): Promise<void>
+  onFrame?(timestamp: number): void | Promise<void>
+  timeStretch?(): Promise<Blob>
+} = {}) {
+  const dom = createMarkdownDom()
+  const previous = new Map<string, PropertyDescriptor | undefined>()
+  const install = (name: string, value: unknown) => { if (!previous.has(name)) previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name)); Object.defineProperty(globalThis, name, { configurable: true, writable: true, value }) }
+  const mock = createMediaProjectExportMock({ empty, onDecode, onFrame })
+  const events = mock.events
+  const progress: MediaProjectExportProgress[] = []
+  const draws: number[] = []
+  let compositionOptions: CanvasRenderingContext2DSettings | undefined
+  const context = { save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, fillRect() {}, drawImage(source: HTMLCanvasElement) { events.push('draw'); draws.push(Number(source.dataset?.sourceTime)) }, globalAlpha: 1, fillStyle: '' }
+  window.HTMLCanvasElement.prototype.getContext = ((_kind: string, options?: CanvasRenderingContext2DSettings) => { compositionOptions = options; return context }) as never
+  Object.defineProperty(window.HTMLCanvasElement.prototype, 'captureStream', { value: () => { throw new Error('离线导出不能录屏') } })
+  Object.defineProperties(window.HTMLImageElement.prototype, { complete: { get: () => true }, naturalWidth: { get: () => 640 }, naturalHeight: { get: () => 360 } })
+  install('Image', window.Image)
+  install('HTMLImageElement', window.HTMLImageElement)
+  install('requestAnimationFrame', () => { throw new Error('离线导出不能依赖界面刷新率') })
+  install('OfflineAudioContext', class { constructor() { throw new Error('无声工程不应创建空音轨') } })
+  t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['video'])))
+  const loader = createSourceLoader({
+    ...(timeStretch ? { './media-project-ffmpeg': { timeStretch } } : {}),
+    mediabunny: mock.bunny,
+    '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/frame.png' }) }) },
+    './color-grading-renderer': { ColorGradingRenderer: class {
+      readonly canvas = document.createElement('canvas')
+      constructor() { this.canvas.width = 640; this.canvas.height = 360 }
+      render(source: HTMLCanvasElement) { if (failGpu) throw new Error('GPU frame failed'); events.push('grade'); this.canvas.dataset.sourceTime = source.dataset?.sourceTime ?? ''; return this.canvas }
+      dispose() { events.push('dispose') }
+    } },
+  })
+  const { DEFAULT_COLOR_GRADING } = loader.load(loader.source('features/design-canvas/color-grading.ts')) as any
+  const { exportMediaProjectVideo, exportMediaProjectWav } = loader.load(loader.source('features/design-canvas/media-project-export.ts')) as typeof import('../src/features/design-canvas/media-project-export.ts')
+  const node: MediaProjectCanvasNode = { id: 'p', type: 'media-project', projectKind: 'video', x: 0, y: 0, zIndex: 0, width: 640, height: 360, durationMs: 1000, tracks: [{ id: 'v', kind: 'video', name: '视频', clips: [{ id: 'clip', kind: video ? 'video' : 'image', source: video ? 'frame.mp4' : 'frame.png', startMs: 0, durationMs: 1000, colorGrading: { ...DEFAULT_COLOR_GRADING, brightness: 60 }, transform: { x: .5, y: .5, scaleX: .5, scaleY: 1, rotation: 0, opacity: .5, fitMode: 'contain' } }] }] }
+  t.after(() => { for (const [key, value] of previous) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key) } dom.close() })
+  const run = (options: { signal?: AbortSignal; settings?: MediaProjectVideoSettings } = {}) => exportMediaProjectVideo('s', 'design', node, 'webm', { ...options, onProgress: value => progress.push(value) })
+  return { run, wav: (signal?: AbortSignal) => exportMediaProjectWav('s', 'design', node, { signal }), loader, install, node, mock, events, progress, draws, context, compositionOptions: () => compositionOptions }
+}
+
+test('image export composes every adjusted frame before encoding without a dummy audio track', async t => {
+  const h = exportHarness(t)
+  assert.ok((await h.run()).size > 0)
+  assert.deepEqual(h.compositionOptions(), { alpha: false, willReadFrequently: true })
+  assert.ok(h.events.indexOf('grade') < h.events.indexOf('draw'))
+  assert.ok(h.events.indexOf('draw') < h.events.indexOf('encode'))
+  assert.equal(h.mock.frames.length, 30)
+  assert.equal(h.mock.frames.at(-1)!.timestamp, 29 / 30)
+  assert.equal(h.context.globalAlpha, .5)
+  assert.ok(!h.events.includes('audio-track'))
+  assert.ok(h.events.includes('dispose'))
+})
+
+test('video export reports continuous overall progress across loading, rendering and encoding', async t => {
+  const h = exportHarness(t)
+  await h.run()
+  assert.deepEqual([...new Set(h.progress.map(value => value.phase))], ['loading', 'rendering', 'encoding'])
+  assert.equal(h.progress[0]!.progress, 0)
+  assert.equal(h.progress.at(-1)!.progress, 1)
+  for (let index = 1; index < h.progress.length; index++) assert.ok(h.progress[index]!.progress >= h.progress[index - 1]!.progress, JSON.stringify(h.progress))
+  assert.ok(h.progress.filter(value => value.phase !== 'encoding').every(value => value.progress < 1))
+})
+
+test('slow video decoding never skips frames or encodes stale pixels', async t => {
+  const h = exportHarness(t, { video: true, onDecode: async () => { await new Promise(resolve => setTimeout(resolve, 1)) } })
+  await h.run()
+  assert.equal(h.mock.frames.length, 30)
+  assert.deepEqual(h.draws, h.mock.frames.map(frame => frame.timestamp))
+  assert.ok(h.events.includes('decoder-close:1'))
+  assert.ok(h.events.includes('input-dispose:1'))
+})
+
+test('cancellation during delayed decode disposes inputs and does not encode or report completion', async t => {
+  const controller = new AbortController()
+  const h = exportHarness(t, { video: true, onDecode: async () => { controller.abort(); await Promise.resolve() } })
+  await assert.rejects(h.run({ signal: controller.signal }), (error: DOMException) => error.name === 'AbortError')
+  assert.equal(h.mock.frames.length, 0)
+  assert.ok(h.events.includes('cancel'))
+  assert.ok(h.events.includes('input-dispose:1'))
+  assert.ok(h.progress.every(value => value.progress < 1))
+})
+
+test('custom output dimensions and frame rate do not depend on source or display size', async t => {
+  const h = exportHarness(t)
+  await h.run({ settings: { width: 1280, height: 720, frameRate: 60, bitrate: 5_000_000, codec: 'vp9', audioBitrate: 128_000 } })
+  assert.equal(h.mock.frames.length, 60)
+  assert.ok(h.mock.frames.every(frame => frame.width === 1280 && frame.height === 720))
+  assert.equal(h.mock.configs[0]!.bitrate, 5_000_000)
+})
+
+test('不足一帧的片段保留实际时长，不能让帧率元数据将其量化为零', async t => {
+  const h = exportHarness(t)
+  h.node.durationMs = 10
+  h.node.tracks[0]!.clips[0]!.durationMs = 10
+  let metadata: { frameRate?: number } | undefined
+  t.mock.method(h.mock.bunny.Output.prototype, 'addVideoTrack', (...args: unknown[]) => { metadata = args[1] as typeof metadata })
+  await h.run()
+  assert.equal(h.mock.frames.length, 1)
+  assert.equal(h.mock.frames[0]!.duration, .01)
+  assert.deepEqual(metadata, {}, 'Mediabunny 的 frameRate 元数据会强制舍入 duration，10ms 会被舍入为 0')
+})
+
+test('60fps export retains the actual final frame instead of repeating the previous frame', async t => {
+  const h = exportHarness(t, { video: true })
+  Object.assign(h.node.tracks[0]!.clips[0]!, { sourceStartMs: 0, sourceEndMs: 1000 })
+  await h.run({ settings: { width: 640, height: 360, frameRate: 60, bitrate: 5_000_000, codec: 'vp9', audioBitrate: 128_000 } })
+  assert.equal(h.draws.length, 60)
+  assert.equal(h.draws.at(-1), 59 / 60)
+  assert.notEqual(h.draws.at(-1), h.draws.at(-2))
+})
+
+for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} cancels preparation immediately without canceling another consumer of the shared source`, async t => {
+  const h = exportHarness(t, { video: true })
+  const clip = h.node.tracks[0]!.clips[0]!
+  Object.assign(clip, { reversed: true })
+  if (kind === 'audio-wav') { h.node.projectKind = 'audio'; h.node.tracks[0]!.kind = 'audio'; Object.assign(clip, { kind: 'audio' }); h.install('OfflineAudioContext', class {}) }
+  let finish!: (value: { url: string; trimmed: boolean; reversed: boolean }) => void, started!: () => void
+  const source = new Promise<{ url: string; trimmed: boolean; reversed: boolean }>(resolve => { finish = resolve })
+  const preparing = new Promise<void>(resolve => { started = resolve })
+  const local = h.loader.load(h.loader.source('features/design-canvas/media-project-local-media.ts')) as typeof import('../src/features/design-canvas/media-project-local-media.ts')
+  t.mock.method(local, 'resolveMediaProjectPlaybackSource', () => { started(); return source })
+  t.after(() => finish({ url: 'prepared.mp4', trimmed: true, reversed: true }))
+  const controller = new AbortController()
+  let settled = false
+  const pending = (kind === 'video' ? h.run({ signal: controller.signal }) : h.wav(controller.signal)).then(() => { settled = true; return undefined }, error => { settled = true; return error })
+  await preparing
+  controller.abort()
+  for (let index = 0; index < 30; index++) await Promise.resolve()
+  assert.ok(settled, '取消不能等待共享预处理任务结束')
+  assert.equal((await pending)?.name, 'AbortError')
+  assert.equal(h.mock.frames.length, 0)
+  finish({ url: 'prepared.mp4', trimmed: true, reversed: true })
+  assert.equal((await source).url, 'prepared.mp4', '其他预览消费者仍能取得共享结果')
+})
+
+for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} cancels pitch-corrected audio processing before a late result can schedule audio`, async t => {
+  let finish!: (blob: Blob) => void, started!: () => void, decodeCalls = 0
+  const processing = new Promise<Blob>(resolve => { finish = resolve })
+  const preparing = new Promise<void>(resolve => { started = resolve })
+  const h = exportHarness(t, { video: true, timeStretch: () => { started(); return processing } })
+  Object.assign(h.node.tracks[0]!.clips[0]!, { speed: 2, sourceStartMs: 0, sourceEndMs: 2000 })
+  if (kind === 'audio-wav') { h.node.projectKind = 'audio'; h.node.tracks[0]!.kind = 'audio'; Object.assign(h.node.tracks[0]!.clips[0]!, { kind: 'audio' }) }
+  h.mock.bunny.Input.prototype.getPrimaryAudioTrack = async () => ({ getFirstTimestamp: async () => 0 }) as never
+  h.install('OfflineAudioContext', class {
+    destination = {}
+    createGain() { return { gain: { value: 1 }, connect() {} } }
+    async decodeAudioData() { decodeCalls++; throw new Error('取消后不能解码或调度音频') }
+  })
+  t.after(() => finish(new Blob(['late audio'])))
+  const controller = new AbortController()
+  let settled = false
+  const pending = (kind === 'video' ? h.run({ signal: controller.signal }) : h.wav(controller.signal)).then(() => { settled = true; return undefined }, error => { settled = true; return error })
+  await preparing
+  controller.abort()
+  for (let index = 0; index < 30; index++) await Promise.resolve()
+  assert.ok(settled, '音高修正不能阻塞取消')
+  assert.equal((await pending)?.name, 'AbortError')
+  finish(new Blob(['late audio']))
+  for (let index = 0; index < 30; index++) await Promise.resolve()
+  assert.equal(decodeCalls, 0)
+  assert.equal(h.mock.frames.length, 0)
+})
+
+test('frame rendering errors reject and release export resources', async t => {
+  const h = exportHarness(t, { failGpu: true })
+  await assert.rejects(h.run(), /GPU frame failed/)
+  assert.equal(h.events.includes('encode'), false)
+  assert.ok(h.events.includes('dispose'))
+  assert.ok(h.events.includes('cancel'))
+})
+
+test('an empty encoded result is reported as an error instead of downloading a zero-byte video', async t => {
+  const h = exportHarness(t, { empty: true })
+  await assert.rejects(h.run(), /视频编码未产生有效帧/)
+  assert.ok(h.progress.every(value => value.progress < 1))
+  assert.ok(h.events.includes('dispose'))
+})
+
+for (const audioOnly of [false, true]) test(`${audioOnly ? '仅音频导出' : '视频导出'}保留视频原声音轨并正确裁剪解码块`, async t => {
+  const h = exportHarness(t, { video: true })
+  const clip = h.node.tracks[0]!.clips[0]!
+  assert.ok(clip.kind !== 'text')
+  Object.assign(clip, { startMs: 250, sourceStartMs: 1000, sourceEndMs: 2000, volume: .6 })
+  const starts: number[][] = [], volumes: number[] = []
+  const rendered = { numberOfChannels: 2, sampleRate: 48_000, length: 1, getChannelData: () => new Float32Array([0]) }
+  h.install('OfflineAudioContext', class {
+    destination = {}
+    createGain() { const gain = { value: 1 }; return { gain, connect() { volumes.push(gain.value) } } }
+    createBufferSource() { return { buffer: undefined, connect() {}, start(...args: number[]) { starts.push(args) } } }
+    async startRendering() { return rendered }
+  })
+  h.mock.bunny.Input.prototype.getPrimaryAudioTrack = async () => ({ getFirstTimestamp: async () => 0 }) as never
+  Object.assign(h.mock.bunny, {
+    AudioBufferSink: class { async *buffers() { for (const timestamp of [.75, 1.25, 1.75]) yield { timestamp, duration: .5, buffer: rendered } } },
+    AudioBufferSource: class { async add() { h.events.push('audio-encode') } close() {} },
+  })
+  const result = await (audioOnly ? h.wav() : h.run())
+  assert.ok(result.size > 0)
+  assert.deepEqual(starts, [[.25, .25, .25], [.5, 0, .5], [1, 0, .25]])
+  assert.deepEqual(volumes, [.6])
+  if (audioOnly) { assert.equal(result.type, 'audio/wav'); assert.equal(h.mock.frames.length, 0) }
+  else assert.ok(h.events.includes('audio-encode'))
+})
+
+test('unsupported audio encoding fails explicitly instead of producing a silent video', async t => {
+  const h = exportHarness(t, { video: true })
+  h.mock.bunny.Input.prototype.getPrimaryAudioTrack = async () => ({ getFirstTimestamp: async () => 0 }) as never
+  h.mock.bunny.getFirstEncodableAudioCodec = async () => null as never
+  h.install('OfflineAudioContext', class {
+    destination = {}
+    createGain() { return { gain: { value: 1 }, connect() {} } }
+    async startRendering() { return { numberOfChannels: 2, sampleRate: 48_000 } }
+  })
+  Object.assign(h.mock.bunny, { AudioBufferSink: class { async *buffers() {} } })
+  await assert.rejects(h.run(), /不支持音频编码/)
+  assert.equal(h.mock.frames.length, 0)
+  assert.ok(h.events.includes('cancel'))
+})

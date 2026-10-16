@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证独立工程导航、输入布局、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
+ * [OUTPUT]: 验证文稿流程直接发送与草稿隔离、独立工程导航、输入布局、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,6 +52,72 @@ test('conversation subscriptions keep snapshots stable while configuration loads
   settings.config = null
   settings.loading = false
   render()
+})
+
+test('text workflow actions send through the normal message path without touching the composer draft', async () => {
+  const Canvas = () => null
+  const sent: any[] = [], steps: string[] = []
+  const view: any = { id: 's', cwd: '/w', status: 'idle', tasks: [], plan: [], messages: [], files: [], mode: 'auto', design: { designType: 'video', localDesignPath: '.monkeyai/design/s' } }
+  let fail = false
+  const sessions: any = { views: { s: view }, sessions: [], ready: true, send: async (...args: any[]) => { if (fail) throw new Error('发送失败'); steps.push('send'); sent.push(args) } }
+  const useSessions = Object.assign((select: (state: any) => unknown) => select(sessions), { getState: () => sessions })
+  const canvas = { documents: { s: { nodes: [{ id: 'note', type: 'text', title: '故事想法', content: '猫咪侦探' }] } }, selected: { s: { nodeIds: ['note'], focusedNodeId: 'note' } }, syncSelection: async () => { steps.push('sync') } }
+  const useDesignCanvas = Object.assign((select: (state: any) => unknown) => select(canvas), { getState: () => canvas })
+  const draft = { text: '还没写完的消息', files: [{ name: 'draft.txt', uri: 'file:///draft.txt' }] }
+  const dependencies: Record<string, unknown> = {
+    react: {
+      useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(),
+      useRef: (initial: unknown) => ({ current: initial ?? { insertMessage() { assert.fail('流程请求不能拼入已有草稿') }, focus() { assert.fail('无需用户再点发送') } } }),
+      useState: (initial: unknown) => [typeof initial === 'function' ? initial() : initial, () => {}],
+    },
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
+    '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, scope: {}, view: {} }) },
+    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
+    '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
+    '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
+    '@/features/sessions/store': { useSessions },
+    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } } }) },
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
+    '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
+    '@/features/sessions/initial-design-preferences': { designPreferencesKey: () => 's', withDesignPreferences: (text: string) => text },
+  }
+  const ui = new Proxy({}, { get: () => () => null })
+  const module = { exports: {} as { SessionPage?: () => ReactNode } }
+  new Function('require', 'exports', 'module', code)((name: string) => dependencies[name] ?? ui, module.exports, module)
+  const findCanvas = (node: ReactNode): ReactElement<any> | undefined => {
+    if (!isValidElement<{ children?: ReactNode }>(node)) return
+    if (node.type === Canvas) return node
+    return Children.toArray(node.props.children).map(findCanvas).find(Boolean)
+  }
+  const render = () => findCanvas(module.exports.SessionPage!())!.props
+  const props = render()
+  for (const action of ['故事方案', '故事剧本', '视觉设定', '角色图/场景图', '分镜']) await props.onSendTextPrompt(`请求生成${action}`)
+  assert.equal(sent.length, 5)
+  assert.deepEqual(steps, ['sync', 'send', 'sync', 'send', 'sync', 'send', 'sync', 'send', 'sync', 'send'])
+  assert.deepEqual(sent[0], ['s', '请求生成故事方案', [], [{ id: 'note', title: '故事想法', nodeType: 'text' }]])
+  assert.deepEqual(draft, { text: '还没写完的消息', files: [{ name: 'draft.txt', uri: 'file:///draft.txt' }] })
+  for (const blocked of [{ status: 'running' }, { sending: true }, { queue: { submittingId: 'pending' } }, { ask: {} }, { question: {} }]) {
+    Object.assign(view, { status: 'idle', sending: false, queue: undefined, ask: undefined, question: undefined }, blocked)
+    assert.equal(render().textWorkflowDisabled, true)
+    await assert.rejects(props.onSendTextPrompt('不能偷偷排队'), /尚未就绪|正在处理/)
+  }
+  Object.assign(view, { status: 'idle', sending: false, queue: undefined, ask: undefined, question: undefined })
+  sessions.ready = false
+  assert.equal(render().textWorkflowDisabled, true)
+  await assert.rejects(props.onSendTextPrompt('断线不发送'), /尚未就绪/)
+  assert.equal(sent.length, 5)
+  sessions.ready = true
+  fail = true
+  await assert.rejects(props.onSendTextPrompt('重试请求'), /发送失败/)
+  fail = false
+  await props.onSendTextPrompt('重试请求')
+  assert.equal(sent.length, 6)
 })
 
 test('canvas media generation keeps progress on the canvas and only reports failures in the same scope', async () => {

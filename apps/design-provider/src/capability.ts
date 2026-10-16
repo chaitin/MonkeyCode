@@ -73,15 +73,15 @@ export class DesignCapability implements CapabilityProvider {
     this.canvas = new DesignCanvasService(this.sessions)
     const artifacts = new MediaArtifactStore(this.sessions)
     this.media = new MediaService({
-      resolveModel: async sessionId => {
-        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; imageConfig?: ResolvedMediaModel['config']; headers?: Record<string, string> } | null>(M.gatewayImageModel.name, { sessionId: this.sessions.owner(sessionId) })
+      resolveModel: async (sessionId, modelId) => {
+        const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; imageConfig?: ResolvedMediaModel['config']; headers?: Record<string, string> } | null>(M.gatewayImageModel.name, { sessionId: this.sessions.owner(sessionId), modelId })
         return model ? { id: model.id, protocol: 'monkeyai_image', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, config: model.imageConfig, headers: model.headers } : null
       },
       resolveVideoModel: async (sessionId, modelId) => {
         const model = await options.request<{ id: string; baseUrl: string; apiKey: string; model: string; videoConfig?: ResolvedVideoModel['config']; headers?: Record<string, string> } | null>(M.gatewayVideoModel.name, { sessionId: this.sessions.owner(sessionId), modelId })
         return model ? { id: model.id, protocol: 'monkeyai_video', baseUrl: model.baseUrl, apiKey: model.apiKey, model: model.model, config: model.videoConfig, headers: model.headers } : null
       },
-      readSource: (sessionId, sourcePath) => artifacts.read(sessionId, sourcePath),
+      readSource: (sessionId, sourcePath, options) => artifacts.read(sessionId, sourcePath, options),
       saveArtifact: (sessionId, input) => artifacts.save(sessionId, input),
       log: options.log,
       ...(options.fetch ? { fetch: options.fetch } : {}),

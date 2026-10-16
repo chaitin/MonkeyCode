@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DesignCatalog, DesignCatalogItem, DesignTaskSelection, DesignType } from '@monkeyai/protocol'
-import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, File01Icon, GameControllerIcon, Globe02Icon, Image02Icon, PaintBoardIcon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, File01Icon, GameControllerIcon, Globe02Icon, Image02Icon, MusicNote01Icon, PaintBoardIcon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
@@ -68,11 +68,14 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled>
       <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}
     </button>
-    <button type="button" disabled>
+    <button type="button" disabled title={t('design.unavailable')}>
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
     </button>
     <button type="button" disabled>
       <HugeiconsIcon icon={GameControllerIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.gameDesign')}
+    </button>
+    <button type="button" disabled>
+      <HugeiconsIcon icon={MusicNote01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.audioDesign')}
     </button>
   </div>
   return null

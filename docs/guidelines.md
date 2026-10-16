@@ -18,6 +18,7 @@
 - `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方。
 - `MCP-TOOL-NAME-PLAN.md`：MCP 工具名的完整链路、服务身份拆分、偏好迁移与超长工具处理方案。
 - `MEDIA-MCP.md`：媒体 MCP 的本地配置、启动与端到端验证。
+- `MEDIA-MODEL-CONFIG-PLAN.md`：生图/生视频模型可配置、可选用、可分享的功能点与实现方案。
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。

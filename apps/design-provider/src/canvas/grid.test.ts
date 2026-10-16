@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { randomFillSync } from 'node:crypto'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import type { HtmlCanvasNode } from '@monkeyai/protocol'
+import { CANVAS_EXPORT_CHUNK_BYTES, DESIGN_CANVAS_CHANGED, type CanvasMediaResponse, type HtmlCanvasNode } from '@monkeyai/protocol'
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { CANVAS_TOOLS, CanvasTools, canvasToolsForDesignType } from './tools.ts'
 import { CanvasStore } from './store.ts'
@@ -507,6 +507,60 @@ test('new image containers use larger proportional defaults without resizing anc
   assert.deepEqual([anchored.node.width, anchored.node.height], [360, 240], '已有容器及其生成副本保留用户设定的尺寸')
 })
 
+test('new containers inherit manual long edges without changing aspect ratios or anchored sizes', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-preferred-size-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas' } }) } as unknown as DesignSessions
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Preferred sizes' })
+  const canvas = new DesignCanvasService(sessions, canvases)
+  for (const [name, width, height] of [['landscape', 1600, 900], ['portrait', 900, 1600], ['small', 16, 9]] as const) {
+    writeFileSync(join(workspace, `${name}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)
+  }
+  writeFileSync(join(workspace, 'video.mp4'), Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisomvideo')]))
+  const image = (await canvas.createImage('session', { sourcePath: 'landscape.svg' })).node
+  await canvas.apply('session', { type: 'node.resize', nodeId: image.id, width: 720, height: 480, userInitiated: true })
+  for (const [sourcePath, expected] of [['landscape.svg', [720, 405]], ['portrait.svg', [405, 720]], ['small.svg', [720, 405]]] as const) {
+    const result = await canvas.createImage('session', { sourcePath })
+    assert.deepEqual([result.node.width, result.node.height], [...expected])
+  }
+  const blankImage = (await canvas.createBlankImage('session', { x: 0, y: 0 })).node
+  assert.deepEqual([blankImage.width, blankImage.height], [720, 720])
+  const explicit = (await canvas.createImage('session', { sourcePath: 'portrait.svg', width: 300, height: 200 })).node
+  assert.deepEqual([explicit.width, explicit.height], [300, 200], '显式展示尺寸优先')
+  const anchored = (await canvas.createImage('session', { sourcePath: 'portrait.svg', replaceNodeId: image.id, placeBeside: true })).node
+  assert.deepEqual([anchored.width, anchored.height], [720, 480], '以已有容器为参照时仍沿用来源尺寸')
+  const blankVideo = (await canvas.createBlankVideo('session', { x: 0, y: 0 })).node
+  assert.deepEqual([blankVideo.width, blankVideo.height], [400, 400], '图片偏好不影响视频')
+  await canvas.apply('session', { type: 'node.resize', nodeId: blankVideo.id, width: 450, height: 800, userInitiated: true })
+  const video = (await canvas.createVideo('session', { sourcePath: 'video.mp4', durationMs: 6000, width: 1920, height: 1080 })).node
+  assert.deepEqual([video.width, video.height], [800, 450], '成片分辨率只提供比例，不覆盖展示长边')
+  const squareVideo = (await canvas.createVideo('session', { sourcePath: 'video.mp4', durationMs: 6000, width: 1920, height: 1080, parameters: { aspectRatio: '1:1' } })).node
+  assert.deepEqual([squareVideo.width, squareVideo.height], [800, 800])
+  const newBlankVideo = (await canvas.createBlankVideo('session', { x: 0, y: 0 })).node
+  assert.deepEqual([newBlankVideo.width, newBlankVideo.height], [800, 800])
+  const filledVideo = (await canvas.createVideo('session', { sourcePath: 'video.mp4', replaceNodeId: blankVideo.id, durationMs: 6000, parameters: { aspectRatio: 'adaptive' } })).node
+  assert.deepEqual([filledVideo.width, filledVideo.height], [450, 800], '填充既有视频保留原尺寸')
+  await canvas.apply('session', { type: 'node.resize', nodeId: image.id, width: 1000, height: 800 })
+  const reopened = new DesignCanvasService(sessions, new CanvasStore())
+  assert.equal((await reopened.createImage('session', { sourcePath: 'landscape.svg' })).node.width, 720, '自动调整及重新打开不改变手动偏好')
+  const text = (await canvas.createText('session', { x: 0, y: 0 })).node
+  const html = (await canvas.createHtml('session', {})).node
+  const project = (await canvas.createMediaProject('session', { x: 0, y: 0, projectKind: 'video' })).node
+  await canvas.apply('session', { type: 'node.batch', operations: [
+    { type: 'node.resize', nodeId: text.id, width: 560, height: 400, userInitiated: true },
+    { type: 'node.resize', nodeId: html.id, width: 720, height: 600, userInitiated: true },
+    { type: 'node.resize', nodeId: project.id, width: 960, height: 720, userInitiated: true },
+  ] })
+  const newText = (await canvas.createText('session', { x: 0, y: 0 })).node
+  const newHtml = (await canvas.createHtml('session', {})).node
+  const newProject = (await canvas.createMediaProject('session', { x: 0, y: 0, projectKind: 'video' })).node
+  assert.deepEqual([newText.width, newText.height], [560, 360])
+  assert.deepEqual([newHtml.width, newHtml.height], [720, 450])
+  assert.deepEqual([newHtml.contentWidth, newHtml.contentHeight], [1440, 900], 'HTML 展示尺寸不能改变内容分辨率')
+  assert.deepEqual([newProject.width, newProject.height], [960, 600])
+})
+
 test('image anchors fill empty containers and place occupied-container results beside the source', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-image-container-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
@@ -657,6 +711,49 @@ test('local MP4 imports become sized video nodes and reject spoofed media', asyn
   await assert.rejects(canvas.importVideo('session', { name: 'fake.mp4', dataUrl: `data:video/mp4;base64,${Buffer.from('not a video').toString('base64')}`, x: 0, y: 0, width: 640, height: 360, durationMs: 1000 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'invalid_canvas_video_import')
 })
 
+test('large MP4, WebM and WAV exports create canvas media without the external upload limit', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-large-export-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Large exports' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const project = await canvas.createMediaProject('session', { projectKind: 'video', x: 0, y: 0 })
+  const { uiTools } = await import('../ui.ts')
+  let changes = 0
+  const handle = uiTools({ canvas, sessions, media: {} as import('../media/media-service.ts').MediaService, request: async <T>() => ({} as T), notify(method) { if (method === DESIGN_CANVAS_CHANGED) changes++ }, mcpServers: async () => [], resolveStyleChoice() {} })
+  const context = { headers: {}, signal: new AbortController().signal, progress: async () => {} }
+  const call = async <T>(tool: string, args: Record<string, unknown>): Promise<T> => {
+    const response = await handle(tool, { sessionId: 'session', ...args }, context)
+    assert.equal(response.isError, undefined, JSON.stringify(response.content))
+    return (response.structuredContent as { result: T }).result
+  }
+  for (const format of ['mp4', 'webm', 'wav'] as const) {
+    const bytes = Buffer.alloc(31 * 1024 * 1024)
+    if (format === 'mp4') bytes.write('ftypisom', 4, 'ascii')
+    else if (format === 'webm') bytes.set([0x1a, 0x45, 0xdf, 0xa3])
+    else { bytes.write('RIFF', 0, 'ascii'); bytes.write('WAVE', 8, 'ascii') }
+    const { uploadId } = await call<{ uploadId: string }>('canvas_export_upload', { action: 'begin', format, bytes: bytes.length })
+    assert.ok(uploadId)
+    for (let offset = 0; offset < bytes.length; offset += CANVAS_EXPORT_CHUNK_BYTES) {
+      const chunk = bytes.subarray(offset, offset + CANVAS_EXPORT_CHUNK_BYTES)
+      const appended = await call<{ receivedBytes: number }>('canvas_export_upload', { action: 'append', uploadId, offset, data: chunk.toString('base64') })
+      assert.equal(appended.receivedBytes, offset + chunk.length)
+    }
+    const input = { name: `export.${format}`, uploadId, x: 2000, y: 100, durationMs: 60_000 }
+    const imported = await call<CanvasMediaResponse>(format === 'wav' ? 'canvas_import_audio' : 'canvas_import_video', { ...input, width: 1920, height: 1080 })
+    const node = imported.document.nodes.find(node => node.id === imported.nodeIds[0])!
+    assert.equal(node.type, format === 'wav' ? 'audio' : 'video')
+    assert.ok(node.type === 'video' || node.type === 'audio')
+    assert.ok(node.source)
+    assert.deepEqual(readFileSync(join(workspace, '.monkeyai/design/test-canvas', node.source)), bytes)
+    assert.deepEqual(imported.document.nodes.find(node => node.id === project.node.id), project.node, '原工程及草稿不能被大文件导出替代')
+    await assert.rejects(canvas.importAudio('session', { ...input, uploadId }), (error: { data?: { reason?: string } }) => error.data?.reason === 'invalid_canvas_export_upload')
+    if (format === 'mp4') await assert.rejects(canvas.importVideo('session', { name: 'external.mp4', dataUrl: `data:video/mp4;base64,${bytes.toString('base64')}`, x: 0, y: 0, width: 1920, height: 1080, durationMs: 60_000 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'canvas_video_too_large')
+  }
+  assert.equal(changes, 3, '只有完整媒体创建后通知画布，不能发布分块半成品')
+})
+
 test('images append to a video timeline and export as animated GIF', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-video-timeline-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
@@ -670,15 +767,15 @@ test('images append to a video timeline and export as animated GIF', async t => 
 
   const first = await canvas.appendVideoImage('session', { nodeId: blank.id, name: 'red.png', dataUrl: `data:image/png;base64,${red.toString('base64')}` })
   const second = await canvas.appendVideoImage('session', { nodeId: blank.id, name: 'blue.png', dataUrl: `data:image/png;base64,${blue.toString('base64')}`, durationMs: 3_000 })
-  assert.deepEqual(second.node.clips?.map(clip => [clip.title, clip.startMs, clip.durationMs]), [['red.png', 0, 2_000], ['blue.png', 2_000, 3_000]])
+  assert.deepEqual(second.node.clips?.map(clip => [clip.title, clip.startMs, clip.durationMs]), [['red.png', 0, 100], ['blue.png', 100, 3_000]])
   assert.equal(first.node.empty, undefined)
-  assert.equal(second.node.durationMs, 5_000)
+  assert.equal(second.node.durationMs, 3_100)
 
   const exported = await canvas.exportVideoGif('session', blank.id)
   assert.match(exported.source, /^assets\/images\/.+\.gif$/)
   const metadata = await sharp(join(workspace, '.monkeyai/design/test-canvas', exported.source), { animated: true }).metadata()
   assert.equal(metadata.pages, 2)
-  assert.deepEqual(metadata.delay, [2_000, 3_000])
+  assert.deepEqual(metadata.delay, [100, 3_000])
 })
 
 test('local WAV imports become playable audio nodes and reject spoofed media', async t => {
@@ -734,7 +831,7 @@ test('media projects create typed tracks and append compatible media sequentiall
   const audio = await canvas.appendMediaProject('session', { nodeId: project.id, kind: 'audio', name: 'music.wav', dataUrl: `data:audio/wav;base64,${wav.toString('base64')}`, durationMs: 5_000 })
   const second = await canvas.appendMediaProject('session', { nodeId: project.id, kind: 'video', name: 'ending.mp4', dataUrl: `data:video/mp4;base64,${mp4.toString('base64')}`, durationMs: 2_000 })
 
-  assert.deepEqual(project.tracks.map(track => track.kind), ['video', 'audio', 'subtitle'])
+  assert.deepEqual(project.tracks.map(track => track.kind), ['video'], '新建的视频工程默认只摆一条视频轨道')
   assert.equal(text.type, 'text')
   assert.equal(text.content, '')
   assert.equal(text.contentFormat, 'markdown')
@@ -744,6 +841,8 @@ test('media projects create typed tracks and append compatible media sequentiall
   assert.equal(second.clip.startMs, 3_000)
   assert.equal(second.node.durationMs, 5_000)
   assert.deepEqual(second.node.tracks.find(track => track.kind === 'video')?.clips.map(clip => clip.kind), ['video', 'video'])
+  assert.deepEqual(second.node.tracks.map(track => track.kind), ['video', 'audio'], '音频轨道在收下第一段音频时才建')
+  assert.equal(second.node.tracks[1]?.name, '音频轨道 1', '按需新建的轨道沿用「音频轨道 N」命名')
 
   const audioProject = (await canvas.createMediaProject('session', { projectKind: 'audio', x: 0, y: 0 })).node
   await assert.rejects(canvas.appendMediaProject('session', { nodeId: audioProject.id, kind: 'video', name: 'clip.mp4', dataUrl: `data:video/mp4;base64,${mp4.toString('base64')}`, durationMs: 1_000 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'invalid_canvas_media_project_target')

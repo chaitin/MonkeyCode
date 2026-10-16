@@ -2,13 +2,16 @@ import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
-import { DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSubtitle, type VideoWatermark } from '@monkeyai/protocol'
+import { VIDEO_SEQUENCE_MAX_EDGE, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSequenceCanvas, type VideoSubtitle, type VideoWatermark, type MediaProjectTextStyle } from '@monkeyai/protocol'
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const COMMON_PATCH_KEYS = new Set(['type', 'x', 'y', 'width', 'height', 'zIndex', 'title', 'locked', 'hidden', 'groupId'])
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'])
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm'])
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.m4a'])
+// 与协议里的 MediaProjectEffectKind / MediaProjectTransitionKind 保持一致，改动需同步。
+const MEDIA_PROJECT_EFFECT_KINDS = new Set(['brightness', 'contrast', 'saturation', 'warm', 'cool', 'vintage', 'mono', 'invert', 'blur', 'sharpen', 'grain', 'vignette', 'glow', 'motion-blur', 'radial-blur', 'chromatic', 'shadow'])
+const MEDIA_PROJECT_TRANSITION_KINDS = new Set(['cross-dissolve', 'fade-black', 'fade-white', 'wipe', 'slide', 'push', 'zoom'])
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -141,6 +144,17 @@ function parseVideoSubtitles(value: unknown): VideoSubtitle[] {
   })
 }
 
+function parseVideoSequenceCanvas(value: unknown): VideoSequenceCanvas {
+  const reason = 'invalid_canvas_video_sequence_canvas'
+  if (!record(value) || Object.keys(value).some(key => !['width', 'height', 'fit', 'positionX', 'positionY'].includes(key))) fail(reason)
+  for (const key of ['width', 'height'] as const) {
+    if (typeof value[key] !== 'number' || !Number.isSafeInteger(value[key]) || value[key] < 1 || value[key] > VIDEO_SEQUENCE_MAX_EDGE) fail(reason)
+  }
+  if (value.fit !== 'contain' && value.fit !== 'cover') fail(reason)
+  unit(value.positionX, reason); unit(value.positionY, reason)
+  return { width: value.width as number, height: value.height as number, fit: value.fit, positionX: value.positionX, positionY: value.positionY }
+}
+
 function parseVideoClips(value: unknown): VideoTimelineClip[] {
   if (!Array.isArray(value) || value.length > 120) fail('invalid_canvas_video_clips')
   const ids = new Set<string>()
@@ -197,6 +211,36 @@ function parseTextStyle(value: Record<string, unknown>, partial = false): Partia
   return result
 }
 
+function parseMediaProjectTextStyle(value: Record<string, unknown>): MediaProjectTextStyle {
+  const result = parseTextStyle({ ...value, backgroundColor: undefined }) as MediaProjectTextStyle
+  if (value.backgroundColor !== undefined && value.backgroundColor !== null) {
+    if (typeof value.backgroundColor !== 'string' || !/^(?:#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|transparent)$/.test(value.backgroundColor)) fail('invalid_canvas_text_style')
+    result.backgroundColor = value.backgroundColor
+  }
+  for (const key of ['fontStyle', 'textDecoration'] as const) if (value[key] !== undefined) {
+    if (typeof value[key] !== 'string' || !(key === 'fontStyle' ? ['normal', 'italic'] : ['none', 'underline']).includes(value[key])) fail('invalid_canvas_text_style')
+    ;(result as unknown as Record<string, unknown>)[key] = value[key]
+  }
+  for (const key of ['strokeColor', 'shadowColor'] as const) if (value[key] !== undefined) {
+    if (typeof value[key] !== 'string' || !(key === 'strokeColor' ? /^#[0-9a-fA-F]{6}$/ : /^(?:#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|transparent)$/).test(value[key])) fail('invalid_canvas_text_style')
+    result[key] = value[key]
+  }
+  for (const [key, min, max] of [['strokeWidth', 0, 20], ['shadowOffsetX', -50, 50], ['shadowOffsetY', -50, 50], ['shadowBlur', 0, 50], ['scaleX', 0, 3], ['scaleY', 0, 3]] as const) if (value[key] !== undefined) {
+    if (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || value[key] < min || value[key] > max) fail('invalid_canvas_text_style')
+    result[key] = value[key]
+  }
+  // 面板以像素偏移编辑；最小 1px 工程也须容纳原版 ±1920/±1080px 范围。
+  for (const key of ['x', 'y'] as const) if (value[key] !== undefined) {
+    if (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || value[key] < (key === 'x' ? -1920 : -1080) || value[key] > (key === 'x' ? 1921 : 1081)) fail('invalid_canvas_text_style')
+    result[key] = value[key]
+  }
+  if (value.rotation !== undefined) {
+    if (typeof value.rotation !== 'number' || !Number.isFinite(value.rotation)) fail('invalid_canvas_text_style')
+    result.rotation = value.rotation
+  }
+  return result
+}
+
 function parseProjectTracks(value: unknown, projectKind: unknown): MediaProjectTrack[] {
   if (!Array.isArray(value) || value.length > 16) fail('invalid_canvas_media_tracks')
   const trackIds = new Set<string>(), clipIds = new Set<string>()
@@ -205,7 +249,7 @@ function parseProjectTracks(value: unknown, projectKind: unknown): MediaProjectT
     validId(candidate.id, 'invalid_canvas_media_tracks')
     if (trackIds.has(candidate.id)) fail('invalid_canvas_media_tracks')
     trackIds.add(candidate.id)
-    if (candidate.kind !== 'video' && candidate.kind !== 'audio' && candidate.kind !== 'subtitle') fail('invalid_canvas_media_tracks')
+    if (candidate.kind !== 'video' && candidate.kind !== 'audio' && candidate.kind !== 'text' && candidate.kind !== 'subtitle') fail('invalid_canvas_media_tracks')
     if (projectKind === 'audio' && candidate.kind !== 'audio') fail('invalid_canvas_media_tracks')
     if (typeof candidate.name !== 'string' || !candidate.name.trim() || candidate.name.length > 80) fail('invalid_canvas_media_tracks')
     for (const key of ['muted', 'hidden', 'locked'] as const) if (candidate[key] !== undefined && typeof candidate[key] !== 'boolean') fail('invalid_canvas_media_tracks')
@@ -219,18 +263,81 @@ function parseProjectTracks(value: unknown, projectKind: unknown): MediaProjectT
       positive(clip.durationMs, 'invalid_canvas_media_clips')
       if (clip.startMs < 0 || clip.startMs + clip.durationMs > 24 * 60 * 60 * 1000) fail('invalid_canvas_media_clips')
       if (clip.kind === 'text') {
-        if (candidate.kind !== 'subtitle' || Object.keys(clip).some(key => !['id', 'kind', 'text', 'startMs', 'durationMs', 'style'].includes(key)) || typeof clip.text !== 'string' || !clip.text.trim() || clip.text.length > 2_000 || !record(clip.style)) fail('invalid_canvas_media_clips')
-        return { id: clip.id, kind: 'text', text: clip.text, startMs: clip.startMs, durationMs: clip.durationMs, style: parseTextStyle(clip.style) as CanvasTextStyle }
+        if (candidate.kind !== 'text' && candidate.kind !== 'subtitle' || Object.keys(clip).some(key => !['id', 'kind', 'text', 'startMs', 'durationMs', 'style'].includes(key)) || typeof clip.text !== 'string' || !clip.text.trim() || clip.text.length > 2_000 || !record(clip.style)) fail('invalid_canvas_media_clips')
+        return { id: clip.id, kind: 'text', text: clip.text, startMs: clip.startMs, durationMs: clip.durationMs, style: parseMediaProjectTextStyle(clip.style) }
       }
       if (clip.kind !== 'video' && clip.kind !== 'audio' && clip.kind !== 'image') fail('invalid_canvas_media_clips')
-      if ((candidate.kind === 'video' && clip.kind !== 'video' && clip.kind !== 'image') || (candidate.kind === 'audio' && clip.kind !== 'audio') || candidate.kind === 'subtitle') fail('invalid_canvas_media_clips')
-      if (Object.keys(clip).some(key => !['id', 'kind', 'source', 'title', 'startMs', 'durationMs', 'sourceStartMs', 'sourceEndMs', 'volume'].includes(key))) fail('invalid_canvas_media_clips')
-      relativePath(clip.source, clip.kind === 'video' ? 'assets/videos/' : clip.kind === 'audio' ? 'assets/audio/' : 'assets/images/', 'invalid_canvas_media_clips')
+      if ((candidate.kind === 'video' && clip.kind !== 'video' && clip.kind !== 'image') || (candidate.kind === 'audio' && clip.kind !== 'audio') || (candidate.kind === 'text' || candidate.kind === 'subtitle')) fail('invalid_canvas_media_clips')
+      if (Object.keys(clip).some(key => !['id', 'kind', 'source', 'title', 'startMs', 'durationMs', 'sourceStartMs', 'sourceEndMs', 'volume', 'speed', 'reversed', 'speedRamp', 'effects', 'transform', 'colorGrading', 'transition'].includes(key))) fail('invalid_canvas_media_clips')
+      relativePath(clip.source, clip.kind === 'video' || clip.kind === 'audio' && typeof clip.source === 'string' && clip.source.startsWith('assets/videos/') ? 'assets/videos/' : clip.kind === 'audio' ? 'assets/audio/' : 'assets/images/', 'invalid_canvas_media_clips')
       if (clip.title !== undefined && (typeof clip.title !== 'string' || clip.title.length > 255)) fail('invalid_canvas_media_clips')
       if (clip.sourceStartMs !== undefined) { finite(clip.sourceStartMs, 'invalid_canvas_media_clips'); if (clip.sourceStartMs < 0) fail('invalid_canvas_media_clips') }
       if (clip.sourceEndMs !== undefined) positive(clip.sourceEndMs, 'invalid_canvas_media_clips')
       if (clip.sourceStartMs !== undefined && clip.sourceEndMs !== undefined && clip.sourceStartMs >= clip.sourceEndMs) fail('invalid_canvas_media_clips')
       if (clip.volume !== undefined && (typeof clip.volume !== 'number' || !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 2)) fail('invalid_canvas_media_clips')
+      if (clip.speed !== undefined && (typeof clip.speed !== 'number' || !Number.isFinite(clip.speed) || clip.speed < .1 || clip.speed > 100)) fail('invalid_canvas_media_clips')
+      if (clip.reversed !== undefined && typeof clip.reversed !== 'boolean') fail('invalid_canvas_media_clips')
+      if (clip.speedRamp !== undefined) {
+        const ramp = clip.speedRamp
+        if (!record(ramp) || Object.keys(ramp).some(key => !['originalDuration', 'keyframes', 'freezeFrames', 'pitchCorrection'].includes(key))) fail('invalid_canvas_media_clips')
+        if (typeof ramp.originalDuration !== 'number' || !Number.isFinite(ramp.originalDuration) || ramp.originalDuration <= 0 || ramp.originalDuration > 86400 || typeof ramp.pitchCorrection !== 'boolean') fail('invalid_canvas_media_clips')
+        if (!Array.isArray(ramp.keyframes) || ramp.keyframes.length > 200 || !Array.isArray(ramp.freezeFrames) || ramp.freezeFrames.length > 200) fail('invalid_canvas_media_clips')
+        const ids = new Set<string>()
+        for (const point of ramp.keyframes) {
+          if (!record(point) || Object.keys(point).some(key => !['id', 'time', 'speed', 'easing'].includes(key))) fail('invalid_canvas_media_clips')
+          validId(point.id, 'invalid_canvas_media_clips')
+          if (ids.has(point.id)) fail('invalid_canvas_media_clips')
+          ids.add(point.id)
+          if (typeof point.time !== 'number' || !Number.isFinite(point.time) || point.time < 0 || point.time > ramp.originalDuration || typeof point.speed !== 'number' || !Number.isFinite(point.speed) || point.speed < .1 || point.speed > 20) fail('invalid_canvas_media_clips')
+          if (!['linear', 'ease-in-out', 'easeInQuad', 'easeOutQuad', 'easeInOutCubic', 'easeInQuart', 'easeInCubic', 'easeOutCubic', 'easeInExpo', 'easeOutExpo'].includes(point.easing as string)) fail('invalid_canvas_media_clips')
+        }
+        for (const frame of ramp.freezeFrames) {
+          if (!record(frame) || Object.keys(frame).some(key => !['id', 'sourceTime', 'startTime', 'duration'].includes(key))) fail('invalid_canvas_media_clips')
+          validId(frame.id, 'invalid_canvas_media_clips')
+          if (ids.has(frame.id)) fail('invalid_canvas_media_clips')
+          ids.add(frame.id)
+          for (const key of ['sourceTime', 'startTime', 'duration'] as const) if (typeof frame[key] !== 'number' || !Number.isFinite(frame[key]) || frame[key] < 0 || frame[key] > 86400) fail('invalid_canvas_media_clips')
+          if ((frame.duration as number) <= 0 || (frame.sourceTime as number) > ramp.originalDuration) fail('invalid_canvas_media_clips')
+        }
+      }
+      if (clip.transform !== undefined) {
+        const transform = clip.transform
+        if (record(transform) && transform.borderRadius !== undefined && (typeof transform.borderRadius !== 'number' || !Number.isFinite(transform.borderRadius) || transform.borderRadius < 0 || transform.borderRadius > 200)) fail('invalid_canvas_media_clips')
+        if (clip.kind === 'audio' || !record(transform) || Object.keys(transform).some(key => !['x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity', 'fitMode', 'borderRadius'].includes(key))) fail('invalid_canvas_media_clips')
+        for (const [key, min, max] of [['x', -1920, 1921], ['y', -1080, 1081], ['scaleX', 0, 3], ['scaleY', 0, 3], ['rotation', -180, 180], ['opacity', 0, 1]] as const) {
+          const value = transform[key]
+          if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) fail('invalid_canvas_media_clips')
+        }
+        if (!['contain', 'cover', 'stretch'].includes(transform.fitMode as string)) fail('invalid_canvas_media_clips')
+      }
+      if (clip.colorGrading !== undefined) {
+        if (clip.kind === 'audio') fail('invalid_canvas_media_clips')
+        parseVideoColorGrading(clip.colorGrading)
+      }
+      if (clip.effects !== undefined) {
+        if (!Array.isArray(clip.effects) || clip.effects.length > 17) fail('invalid_canvas_media_clips')
+        const seen = new Set<string>()
+        for (const effect of clip.effects) {
+          if (!record(effect) || Object.keys(effect).some(key => !['kind', 'intensity', 'enabled', 'params'].includes(key))) fail('invalid_canvas_media_clips')
+          if (!MEDIA_PROJECT_EFFECT_KINDS.has(effect.kind as string) || seen.has(effect.kind as string)) fail('invalid_canvas_media_clips')
+          seen.add(effect.kind as string)
+          if (effect.enabled !== undefined && typeof effect.enabled !== 'boolean') fail('invalid_canvas_media_clips')
+          if (effect.params !== undefined) {
+            if (!record(effect.params)) fail('invalid_canvas_media_clips')
+            const definitions = MEDIA_PROJECT_EFFECT_PARAMETERS[effect.kind as keyof typeof MEDIA_PROJECT_EFFECT_PARAMETERS]
+            for (const [key, value] of Object.entries(effect.params)) {
+              const range = definitions[key as keyof typeof definitions]
+              if (!Object.hasOwn(definitions, key) || !range || typeof value !== 'number' || !Number.isFinite(value) || value < range.min || value > range.max) fail('invalid_canvas_media_clips')
+            }
+          }
+          if (typeof effect.intensity !== 'number' || !Number.isFinite(effect.intensity) || effect.intensity < 0 || effect.intensity > 1) fail('invalid_canvas_media_clips')
+        }
+      }
+      if (clip.transition !== undefined) {
+        if (!record(clip.transition) || Object.keys(clip.transition).some(key => !['kind', 'durationMs'].includes(key))) fail('invalid_canvas_media_clips')
+        if (!MEDIA_PROJECT_TRANSITION_KINDS.has(clip.transition.kind as string)) fail('invalid_canvas_media_clips')
+        if (typeof clip.transition.durationMs !== 'number' || !Number.isFinite(clip.transition.durationMs) || clip.transition.durationMs <= 0 || clip.transition.durationMs > 10_000) fail('invalid_canvas_media_clips')
+      }
       return clip as unknown as MediaProjectClip
     })
     return { id: candidate.id, kind: candidate.kind, name: candidate.name, ...(candidate.muted === undefined ? {} : { muted: candidate.muted as boolean }), ...(candidate.hidden === undefined ? {} : { hidden: candidate.hidden as boolean }), ...(candidate.locked === undefined ? {} : { locked: candidate.locked as boolean }), clips }
@@ -337,6 +444,7 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.colorGrading === undefined ? {} : { colorGrading: parseVideoColorGrading(value.colorGrading) }),
       ...(value.subtitles === undefined ? {} : { subtitles: parseVideoSubtitles(value.subtitles) }),
       ...(clips === undefined ? {} : { clips }),
+      ...(value.sequenceCanvas === undefined ? {} : { sequenceCanvas: parseVideoSequenceCanvas(value.sequenceCanvas) }),
       ...(value.loopCount === undefined ? {} : { loopCount: value.loopCount }),
     }
   }
@@ -404,7 +512,7 @@ function parsePatch(value: unknown): CanvasNodePatch {
     allowed.add('draft')
     allowed.add('preview')
     allowed.add('passThrough')
-  } else if (value.type === 'video') for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions', 'watermark', 'colorGrading', 'subtitles', 'clips', 'loopCount']) allowed.add(key)
+  } else if (value.type === 'video') for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions', 'watermark', 'colorGrading', 'subtitles', 'clips', 'sequenceCanvas', 'loopCount']) allowed.add(key)
   else if (value.type === 'audio') for (const key of ['source', 'durationMs', 'trimStartMs', 'trimEndMs']) allowed.add(key)
   else if (value.type === 'text') for (const key of ['content', 'contentFormat', 'textRole', 'sourceNodeId', 'sourceContent', 'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing', 'backgroundColor', 'opacity']) allowed.add(key)
   else if (value.type === 'media-project') for (const key of ['projectKind', 'durationMs', 'tracks']) allowed.add(key)
@@ -450,6 +558,7 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.colorGrading !== undefined && value.colorGrading !== null) parseVideoColorGrading(value.colorGrading)
     if (value.subtitles !== undefined && value.subtitles !== null) parseVideoSubtitles(value.subtitles)
     if (value.clips !== undefined) parseVideoClips(value.clips)
+    if (value.sequenceCanvas !== undefined && value.sequenceCanvas !== null) parseVideoSequenceCanvas(value.sequenceCanvas)
     if (value.loopCount !== undefined && value.loopCount !== null && (typeof value.loopCount !== 'number' || !Number.isSafeInteger(value.loopCount) || value.loopCount < 0 || value.loopCount > 65_535)) fail('invalid_canvas_video_loop')
   } else if (value.type === 'audio') {
     if (value.source !== undefined) relativePath(value.source, 'assets/audio/', 'invalid_canvas_audio_source')
@@ -490,7 +599,8 @@ export function parseCanvasOperation(value: unknown): CanvasOperation {
       validId(value.nodeId, 'invalid_canvas_node_id')
       positive(value.width, 'invalid_canvas_node_width')
       positive(value.height, 'invalid_canvas_node_height')
-      return { type: value.type, nodeId: value.nodeId, width: value.width, height: value.height }
+      if (value.userInitiated !== undefined && typeof value.userInitiated !== 'boolean') fail('invalid_canvas_resize_origin')
+      return { type: value.type, nodeId: value.nodeId, width: value.width, height: value.height, ...(value.userInitiated === undefined ? {} : { userInitiated: value.userInitiated }) }
     case 'node.update':
       validId(value.nodeId, 'invalid_canvas_node_id')
       return { type: value.type, nodeId: value.nodeId, patch: parsePatch(value.patch) }
@@ -516,7 +626,17 @@ export function parseCanvasDocument(value: unknown, expectedId?: string): Canvas
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) fail('canvas_node_exists')
   const groups = new Set(nodes.filter(node => node.type === 'group').map(node => node.id))
   if (nodes.some(node => node.groupId !== undefined && !groups.has(node.groupId))) fail('canvas_group_not_found')
-  return { schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: value.id, title: value.title, nodes, createdAt: value.createdAt, updatedAt: value.updatedAt }
+  let containerLongEdges: CanvasDocument['containerLongEdges']
+  if (value.containerLongEdges !== undefined) {
+    if (!record(value.containerLongEdges)) fail('canvas_document_corrupt')
+    containerLongEdges = {}
+    for (const [type, size] of Object.entries(value.containerLongEdges)) {
+      if (!['image', 'video', 'html', 'text', 'audio', 'media-project'].includes(type)) fail('canvas_document_corrupt')
+      positive(size, 'canvas_document_corrupt')
+      containerLongEdges[type as keyof typeof containerLongEdges] = size
+    }
+  }
+  return { schemaVersion: DESIGN_CANVAS_SCHEMA_VERSION, id: value.id, title: value.title, nodes, ...(containerLongEdges ? { containerLongEdges } : {}), createdAt: value.createdAt, updatedAt: value.updatedAt }
 }
 
 /**
@@ -537,7 +657,10 @@ function updateNode(node: CanvasNode, patch: CanvasNodePatch, now: number): Canv
     else next[key] = value
   }
   if (node.type === 'text' && next.type === 'text' && (next.content !== node.content || next.contentFormat !== node.contentFormat)) {
-    next.versions = [...(node.versions ?? []), { content: node.content, contentFormat: node.contentFormat, textRole: node.textRole, createdAt: now }].slice(-10)
+    // Skip initial placeholders, but retain cleared states after a real draft existed.
+    if (node.content.trim() || node.versions?.some(version => version.content.trim())) {
+      next.versions = [...(node.versions ?? []), { content: node.content, contentFormat: node.contentFormat, textRole: node.textRole, createdAt: now }].slice(-10)
+    }
   }
   if (next.type === 'video' && patch.title !== undefined) {
     if (patch.title === null) delete next.titleSource
@@ -551,6 +674,7 @@ export function applyCanvasOperation(document: CanvasDocument, input: CanvasOper
   const operation = parseCanvasOperation(input)
   if (operation.type === 'node.batch') return operation.operations.reduce((current, item) => applyCanvasOperation(current, item, now), document)
   const nodes = document.nodes.map(node => ({ ...node }))
+  let containerLongEdges = document.containerLongEdges
   const index = 'nodeId' in operation ? nodes.findIndex(node => node.id === operation.nodeId) : -1
   if (operation.type === 'node.create') {
     if (nodes.some(node => node.id === operation.node.id)) fail('canvas_node_exists')
@@ -572,7 +696,12 @@ export function applyCanvasOperation(document: CanvasDocument, input: CanvasOper
       case 'node.move':
         for (const member of members) { member.x += operation.x - current.x; member.y += operation.y - current.y }
         nodes[index] = { ...current, x: operation.x, y: operation.y }; break
-      case 'node.resize': nodes[index] = { ...current, width: operation.width, height: operation.height }; break
+      case 'node.resize':
+        nodes[index] = { ...current, width: operation.width, height: operation.height }
+        if (operation.userInitiated && current.type !== 'group' && (current.width !== operation.width || current.height !== operation.height)) {
+          containerLongEdges = { ...containerLongEdges, [current.type]: Math.max(operation.width, operation.height) }
+        }
+        break
       case 'node.update': {
         const next = updateNode(current, operation.patch, now)
         for (const member of members) { member.x += next.x - current.x; member.y += next.y - current.y }
@@ -586,7 +715,7 @@ export function applyCanvasOperation(document: CanvasDocument, input: CanvasOper
       case 'node.reorder': nodes[index] = { ...current, zIndex: operation.zIndex }; break
     }
   }
-  return parseCanvasDocument({ ...document, nodes, updatedAt: now }, document.id)
+  return parseCanvasDocument({ ...document, nodes, ...(containerLongEdges ? { containerLongEdges } : {}), updatedAt: now }, document.id)
 }
 
 interface PendingWrite {

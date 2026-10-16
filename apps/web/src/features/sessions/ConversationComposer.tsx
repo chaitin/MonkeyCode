@@ -83,6 +83,8 @@ interface ComposerProps {
   pendingSlot?: ReactNode
   headerSlot?: ReactNode
   designControls?: ReactNode
+  /** 输入框左下工具行的媒体模型选择；设计会话与普通会话都传 */
+  mediaControls?: ReactNode
   appearance?: 'default' | 'canvas' | 'video'
   queueEditingIds?: string[]
   queueEventSeq?: number
@@ -127,6 +129,7 @@ function ComposerBody({
   pendingSlot,
   headerSlot,
   designControls,
+  mediaControls,
   appearance = 'default',
   queueEditingIds,
   queueEventSeq,
@@ -785,6 +788,7 @@ function ComposerBody({
                 </ComposerMenu>
                 {expertControl}
                 {designControls}
+                {mediaControls}
               </div>
               <div className="composer-actions">
                 {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。 */}

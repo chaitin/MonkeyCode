@@ -53,6 +53,13 @@ test('canvas write conflicts and group limits are explained instead of showing t
   assert.equal(errors.friendlyError(new Error('invalid_canvas_group_selection'), t), '当前选中的容器不能执行这个分组操作。')
 })
 
+test('cutout failures explain how to recover instead of exposing internal reason codes', () => {
+  for (const reason of ['media_remove_background_not_isolated', 'media_cutout_chroma_missing', 'media_cutout_background_insufficient']) {
+    assert.equal(errors.friendlyError({ message: 'Internal error', data: { reason } }, t), '这次未能把主体与背景可靠分开，图片未替换。可以在「消除背景」中明确描述要保留的主体后重新处理。')
+  }
+  assert.equal(errors.friendlyError(new Error('media_cutout_quality_failed'), t), '这次抠图的透明区域或边缘不合格，图片未替换。请明确要保留的主体后重新处理。')
+})
+
 test('a bundled decryptor that will not unlock the Chrome key is explained without the helper wording', () => {
   // 主进程把失败统一写成 "chrome_import_unavailable: <英文细节>"；中间的细节既不能进界面，也不能让整条消息失去错误码
   const wrapped = new Error("Error invoking remote method 'browser:import-cookies': Error: chrome_import_unavailable: helper exited with code 1: CryptUnprotectData failed: 数据无效")

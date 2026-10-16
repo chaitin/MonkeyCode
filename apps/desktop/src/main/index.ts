@@ -25,6 +25,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
 import { setupAppLinks } from './app-links'
 import { fetchRemoteImage, saveImage } from './images'
+import { saveFile } from './files'
 import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
@@ -369,6 +370,7 @@ function onReady(): void {
   })
   // data URL 与文件名的形状由 saveImage 自己校验
   handle('images:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, dataUrl, name) => saveImage(event, dataUrl, name))
+  handle('files:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, data, name) => saveFile(event, data, name))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
   // 三个平台都保留 Electron 默认菜单：macOS 的 Cmd+C/V/X/Z/A 和 Cmd+Q 靠它的 role 绑定，去掉菜单这些快捷键会一起失效。

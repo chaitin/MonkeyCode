@@ -15,6 +15,8 @@ export function createMarkdownDom() {
   install('IS_REACT_ACT_ENVIRONMENT', true)
   install('getComputedStyle', dom.window.getComputedStyle.bind(dom.window))
   Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { get: () => 32 })
+  // jsdom 不实现媒体加载：读元数据的组件收尾时会调 load() 释放资源，不补空实现就会刷 “Not implemented” 报错
+  dom.window.HTMLMediaElement.prototype.load = () => {}
   Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { get: () => 720 })
   dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
 

@@ -672,6 +672,37 @@ test('background removal keys the subject in-process and writes the transparent 
   assert.ok(f.notifications.some(item => item.method === DESIGN_CANVAS_CHANGED && item.params.sessionId === sessionId))
 })
 
+for (const retainSource of [false, true]) {
+  test(`background removal writes ${retainSource ? 'retained source' : 'imperfect alpha'} back without a quality error`, async t => {
+    let calls = 0
+    const width = 40, height = 40
+    const pixels = Buffer.alloc(width * height * 4)
+    if (retainSource) {
+      for (let pixel = 0; pixel < width * height; pixel++) pixels.set([20, 40, 80, 255], pixel * 4)
+    } else {
+      for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) pixels.set([60, 80, 100, 255], (y * width + x) * 4)
+      for (const y of [34, 36, 38]) for (let x = 0; x < width; x++) pixels.set([60, 80, 100, 255], (y * width + x) * 4)
+    }
+    const f = await startDesign(t, { fetch: backendMediaFetch(() => { calls++; return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer() }) })
+    const client = f.client('best-effort-background-ui')
+    await client.init()
+    const sessionId = await client.newSession(design())
+    const source = await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
+    const imported = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'source.png', dataUrl: `data:image/png;base64,${source.toString('base64')}`, x: 13, y: 27 })
+    const nodeId = imported.nodeIds[0]!
+    const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId, action: 'remove_background' })
+    assert.equal(calls, 2)
+    assert.deepEqual(result.nodeIds, [nodeId])
+    assert.equal(result.document.nodes.length, 1)
+    const written = result.document.nodes[0] as ImageCanvasNode
+    assert.match(written.title ?? '', /消除背景（尽力处理）/)
+    assert.deepEqual([written.x, written.y, written.width, written.height], [13, 27, width, height])
+    const rgba = await sharp(readFileSync(join(f.workspace, '.monkeyai/design', result.document.id, written.source))).ensureAlpha().raw().toBuffer()
+    assert.deepEqual(rgba, retainSource ? await sharp(source).ensureAlpha().raw().toBuffer() : pixels)
+    assert.ok(f.notifications.some(item => item.method === DESIGN_CANVAS_CHANGED && item.params.sessionId === sessionId))
+  })
+}
+
 test('dropped images persist at their drop coordinates and reject fake image bytes', async (t) => {
   const f = await startDesign(t)
   const client = f.client('drop-ui')
@@ -682,9 +713,15 @@ test('dropped images persist at their drop coordinates and reject fake image byt
   const node = result.document.nodes[0] as ImageCanvasNode
   assert.deepEqual([node.x, node.y, node.width, node.height], [-123, 456, 120, 80])
   assert.ok(existsSync(join(f.workspace, '.monkeyai/design', result.document.id, node.source)))
+  // 调用方给了显示尺寸就用它（截帧沿用视频容器当时的宽高），否则按图片自身像素。
+  const sized = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'frame.jpg', dataUrl: `data:image/png;base64,${bytes.toString('base64')}`, x: 0, y: 0, width: 640, height: 360 })
+  const sizedNode = sized.document.nodes.find(item => item.id === sized.nodeIds[0]) as ImageCanvasNode
+  assert.deepEqual([sizedNode.width, sizedNode.height], [640, 360])
+  await assert.rejects(f.ui('canvas_import_image', { sessionId, name: 'frame.jpg', dataUrl: `data:image/png;base64,${bytes.toString('base64')}`, x: 0, y: 0, width: 0, height: 360 }), /invalid_canvas_image_import/)
+  await assert.rejects(f.ui('canvas_import_image', { sessionId, name: 'frame.jpg', dataUrl: `data:image/png;base64,${bytes.toString('base64')}`, x: 0, y: 0, width: 640 }), /invalid_canvas_image_import/)
   await assert.rejects(f.ui('canvas_import_image', { sessionId, name: 'fake.png', dataUrl: 'data:image/png;base64,aGVsbG8=', x: 0, y: 0 }), /invalid_canvas_image_import/)
   const after = await f.ui<{ document: { nodes: unknown[] } }>('canvas_get', { sessionId })
-  assert.equal(after.document.nodes.length, 1)
+  assert.equal(after.document.nodes.length, 2)
 })
 
 test('dropped audio persists as an audio canvas node', async (t) => {

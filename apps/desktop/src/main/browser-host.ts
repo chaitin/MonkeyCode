@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 隔离视图、宿主浏览器协议、路径函数与下载通知能力。
  * [OUTPUT]: 提供 BrowserHost、标签标识及下载文件名去重。
- * [POS]: 主进程按窗口、账号与会话托管浏览器视图；下载落点由宿主提供。
+ * [POS]: 主进程按窗口、账号与会话托管浏览器视图；只有用户看得见的页面才挂到窗口上，后台页面留在窗口外以免抢走键盘输入；下载落点由宿主提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
@@ -24,6 +24,8 @@ interface Page {
   state: BrowserState
   visible: boolean
   nativeVisible: boolean
+  /** 是否挂在窗口的视图树上：只有用户看得见的页面才挂，后台页面留在窗口外 */
+  attached: boolean
   pageTurnUrl?: string
 }
 
@@ -89,10 +91,31 @@ export class BrowserHost {
     const ownerFocused = page.owner.isFocused()
     const hostFocused = ownerFocused && page.owner.webContents.isFocused()
     const browserFocused = page.view.webContents.isFocused()
-    page.view.setVisible(visible)
+    // 挂载本身会让页面加载抢走窗口内部的键盘输入，所以只在要显示时才挂，收起就摘掉。
+    // 顺序不能反：新建的原生视图默认可绘制，先显示再挂载会多出一瞬的可见状态。
+    if (visible) { this.setAttached(page, true); page.view.setVisible(true) }
+    else { page.view.setVisible(false); this.setAttached(page, false) }
     page.nativeVisible = visible
     // 首次展示可能扰动窗口内部焦点；收起已聚焦页面时也要把输入交回主界面。
     if (ownerFocused && (hostFocused || !visible && browserFocused)) page.owner.webContents.focus()
+  }
+
+  /** 未挂载的页面照样能加载和读取内容（检索只用 executeJavaScript，不截图），只是不参与窗口的绘制与输入分配。 */
+  private setAttached(page: Page, attached: boolean): void {
+    if (attached === page.attached || page.owner.isDestroyed() || page.view.webContents.isDestroyed()) return
+    if (attached) page.owner.contentView.addChildView(page.view)
+    else page.owner.contentView.removeChildView(page.view)
+    page.attached = attached
+  }
+
+  /**
+   * 已挂载的原生视图加载页面时，Chromium 会把窗口内部的键盘焦点交给它：窗口本身不失焦，
+   * 用户只看到输入框光标消失。hostHadFocus 必须在加载前取——加载一旦发生，焦点就已经被交出去了。
+   * 只在主界面本来持有输入时交还；用户正在页面里操作时宿主无焦点，不会捣回来。
+   */
+  private restoreHostFocus(page: Page, hostHadFocus: boolean): void {
+    if (!hostHadFocus || page.owner.isDestroyed() || page.view.webContents.isDestroyed()) return
+    if (page.view.webContents.isFocused() && !page.owner.webContents.isFocused()) page.owner.webContents.focus()
   }
 
   /** 内嵌浏览器里的下载不弹保存对话框：直接存到下载目录，完成后系统通知，点击定位文件；每个分区只挂一次 */
@@ -127,9 +150,10 @@ export class BrowserHost {
     isolated.setPermissionCheckHandler(() => false)
     this.installDownloads(isolated, partition)
     const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    const page: Page = { scope, tabId, owner, view, visible: false, nativeVisible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, view, visible: false, nativeVisible: false, attached: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
-    owner.contentView.addChildView(view)
+    // 新建的原生视图默认可绘制，先设为不可见；并且不挂到窗口上。
+    // 挂在窗口上的页面一旦加载网页，就会把窗口内部的键盘焦点交给它：窗口本身不失焦，用户只看到输入框光标消失。
     view.setVisible(false)
     const contents = view.webContents
     const send = () => {
@@ -277,7 +301,9 @@ export class BrowserHost {
     page.state.error = undefined
     page.state.loading = true
     this.setPageVisible(page, page.visible && url !== 'about:blank')
-    void page.view.webContents.loadURL(url).catch(() => {}) // did-fail-load 提供页面级错误
+    // 加载前记录主界面是否持有输入；检索会连续导航，每次都要按需交还。
+    const hostHadFocus = owner.webContents.isFocused()
+    void page.view.webContents.loadURL(url).then(() => this.restoreHostFocus(page, hostHadFocus)).catch(() => {}) // did-fail-load 提供页面级错误
     return { ...page.state }
   }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { TextCanvasNode } from '@monkeyai/protocol'
-import { fitTextOverview, nextTextAction, textSourceChanged, textWorkflowPrompt } from '../src/features/design-canvas/text-workflow.ts'
+import { assetVisualAction, fitTextOverview, nextTextAction, textSourceChanged, textWorkflowPrompt } from '../src/features/design-canvas/text-workflow.ts'
 import { blankContainerPlacement } from '../src/features/design-canvas/container-placement.ts'
 import { fitView } from '../src/features/design-canvas/navigation-geometry.ts'
 
@@ -26,9 +26,14 @@ test('new whiteboards match image dimensions at every zoom without magnifying no
 test('script actions stop at each confirmation and refer to current canvas content', () => {
   assert.equal(nextTextAction(note), 'outline')
   assert.equal(nextTextAction({ ...note, textRole: 'outline' }), 'script')
-  assert.equal(nextTextAction({ ...note, textRole: 'script' }), 'storyboard')
+  assert.equal(nextTextAction({ ...note, textRole: 'script' }), 'assets')
+  assert.equal(nextTextAction({ ...note, textRole: 'assets' }), 'storyboard')
   assert.equal(nextTextAction({ ...note, textRole: 'storyboard' }), undefined)
-  for (const action of ['outline', 'script', 'storyboard'] as const) {
+  assert.equal(nextTextAction({ ...note, textRole: 'note' }), 'outline')
+  assert.equal(assetVisualAction({ ...note, textRole: 'assets' }), 'visuals')
+  assert.equal(assetVisualAction({ ...note, textRole: 'script' }), undefined)
+  assert.equal(assetVisualAction(note), undefined)
+  for (const action of ['outline', 'script', 'assets', 'storyboard'] as const) {
     const prompt = textWorkflowPrompt(note, action)
     assert.match(prompt, /text-1/)
     assert.match(prompt, /读取该节点最新正文/)
@@ -40,6 +45,28 @@ test('script actions stop at each confirmation and refer to current canvas conte
   assert.match(textWorkflowPrompt(note, 'storyboard'), /source_node_id=原剧本ID/)
   assert.match(textWorkflowPrompt(note, 'storyboard'), /省略 width\/height.*沿用原剧本的容器尺寸和字号/)
   assert.doesNotMatch(textWorkflowPrompt(note, 'storyboard'), /新建紧凑文本卡片/)
+})
+
+test('visual settings come between the script and the storyboard, and only confirmed assets get images', () => {
+  const script = textWorkflowPrompt({ ...note, textRole: 'script' }, 'assets')
+  assert.match(script, /short-drama-assets/)
+  assert.match(script, /按人物、造型、地点、道具分节/)
+  assert.match(script, /识别锚点必须可见、可生成、可比较/)
+  assert.match(script, /不写图片提示词，不生成媒体/)
+  assert.match(script, /textRole=assets/)
+  assert.match(script, /sourceNodeId=原剧本ID/)
+  assert.match(script, /完成后停下，等我确认再生成角色图和场景图/)
+  const visuals = textWorkflowPrompt({ ...note, textRole: 'assets' }, 'visuals')
+  assert.match(visuals, /media_generate_image/)
+  assert.match(visuals, /canvas_create_image/)
+  assert.match(visuals, /每个有识别锚点的角色一张角色板/)
+  assert.match(visuals, /显式传 x\/y.*不与已有节点重叠/)
+  assert.match(visuals, /不虚构设定没有的身份、服装、品牌或文字/)
+  assert.match(visuals, /不生成视频、配音或音乐/)
+  assert.doesNotMatch(visuals, /只创作文稿/, '资产出图是已确认的媒体生成，不再套用纯文稿边界')
+  const storyboard = textWorkflowPrompt({ ...note, textRole: 'assets' }, 'storyboard')
+  assert.match(storyboard, /沿它的 sourceNodeId 找到本次要拆分镜的原剧本/)
+  assert.doesNotMatch(storyboard, /缺少的视觉设定列为待确认/)
 })
 
 test('storyboards use one container per shot and reuse only the matching source and shot', () => {
@@ -65,7 +92,7 @@ test('script requests plan complete video segments within four to fifteen second
   assert.match(prompt, /不靠加速台词、截词或默认生成后裁取短镜补救/)
   assert.match(prompt, /各段预算合计满足整片目标/)
   assert.match(prompt, /场景和整集可以跨多段.*不提前输出正式分镜/)
-  assert.match(prompt, /完成后停下，等我确认再拆分镜/)
+  assert.match(prompt, /完成后停下，等我确认再做视觉设定/)
 })
 
 test('storyboard requests use one duration for planning, prompts and generation', () => {

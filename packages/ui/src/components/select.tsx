@@ -56,6 +56,7 @@ function SelectTrigger({
 
 function SelectContent({
   className,
+  positionerClassName,
   children,
   side = "bottom",
   sideOffset = 4,
@@ -67,7 +68,10 @@ function SelectContent({
   Pick<
     SelectPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
-  >) {
+  > & {
+    /** 定位层自带 isolate + z-50 并形成层叠上下文，浮层比调用处面板更高时必须由调用方指定层级 */
+    positionerClassName?: string
+  }) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -76,7 +80,7 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
-        className="isolate z-50"
+        className={cn("isolate z-50", positionerClassName)}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"

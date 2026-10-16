@@ -190,6 +190,66 @@ test('remove background uses the local fast path for a uniform logo background w
   assert.equal(alpha[20 * width + 30], 255)
 })
 
+for (const existing of [false, true]) {
+  test(`remove background cleans blue spill from ${existing ? 'an existing cutout locally' : 'a native-alpha model output in one generation'}`, async () => {
+    const width = 64, height = 64, pixels = Buffer.alloc(width * height * 4)
+    for (let pixel = 0; pixel < width * height; pixel++) pixels.set([0, 0, 255, 0], pixel * 4)
+    for (let y = 10; y < 54; y++) for (let x = 10; x < 54; x++) pixels.set([84, 80, 225, 128], (y * width + x) * 4)
+    for (let y = 11; y < 53; y++) for (let x = 11; x < 53; x++) pixels.set([210, 200, 180, 255], (y * width + x) * 4)
+    const cutout = await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+    const source = existing ? cutout : await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
+    let calls = 0, saved: Buffer | undefined
+    const service = new MediaService({
+      resolveModel: () => { assert.equal(existing, false, '已有透明图应在本地清理，不额外付费生图'); return { id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' } },
+      readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+      saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/despilled.png', mimeType: input.mimeType, size: input.data.length } },
+      fetch: backendFetch(() => { calls++; return cutout }),
+    })
+    await service.removeBackground('session-1', { source_path: 'source.png' })
+    assert.equal(calls, existing ? 0 : 1)
+    const rgba = await sharp(saved!).ensureAlpha().raw().toBuffer()
+    const edge = (32 * width + 10) * 4
+    assert.deepEqual([...rgba.subarray(edge, edge + 4)], [210, 200, 180, 128])
+    assert.deepEqual(await sharp(saved!).extractChannel('alpha').raw().toBuffer(), await sharp(cutout).extractChannel('alpha').raw().toBuffer())
+  })
+}
+
+for (const route of ['local', 'native', 'chroma', 'white'] as const) {
+  test(`remove background applies the shared edge finishing step to the ${route} route`, async () => {
+    const width = 64, height = 64, foreground = [210, 200, 180]
+    const native = route === 'local' || route === 'native'
+    const render = async (key: number[]) => {
+      const pixels = Buffer.alloc(width * height * 4)
+      for (let pixel = 0; pixel < width * height; pixel++) pixels.set([...key, native ? 0 : 255], pixel * 4)
+      for (let y = 8; y < 56; y++) for (let x = 8; x < 56; x++) pixels.set([...foreground, 255], (y * width + x) * 4)
+      const mixed = foreground.map((value, channel) => Math.round(value * 100 / 255 + key[channel]! * 155 / 255))
+      for (let x = 10; x < 54; x++) pixels.set(native ? [...foreground, 100] : [...mixed, 255], (8 * width + x) * 4)
+      pixels.set([...foreground, 255], (8 * width + 24) * 4)
+      if (native) pixels.set([230, 255, 215, 100], (8 * width + 40) * 4)
+      return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+    }
+    const source = route === 'local' ? await render([0, 0, 255]) : await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
+    let calls = 0, saved: Buffer | undefined
+    const service = new MediaService({
+      resolveModel: () => { assert.notEqual(route, 'local'); return { id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' } },
+      readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+      saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/finished.png', mimeType: input.mimeType, size: input.data.length } },
+      fetch: backendFetch(body => {
+        calls++
+        const key = Number.parseInt(String(body.prompt).match(/#[0-9A-F]{6}/i)![0].slice(1), 16)
+        return render(route === 'white' ? [255, 255, 255] : native ? [0, 0, 255] : [(key >> 16) & 255, (key >> 8) & 255, key & 255])
+      }),
+    })
+    await service.removeBackground('session-1', { source_path: 'source.png' })
+    assert.equal(calls, route === 'local' ? 0 : 1, '边缘精修不增加生图次数')
+    const rgba = await sharp(saved!).ensureAlpha().raw().toBuffer()
+    assert.ok(Math.abs(rgba[(8 * width + 24) * 4 + 3]! - 100) <= 3, '孤立不透明亮点应由保存前的统一后处理修正')
+    const edge = (8 * width + 40) * 4
+    if (native) assert.ok(rgba[edge + 1]! <= rgba[edge]!, '半透明黄绿色过冲应被清理')
+    assert.deepEqual([...rgba.subarray((32 * width + 32) * 4, (32 * width + 32) * 4 + 4)], [...foreground, 255])
+  })
+}
+
 test('remove background isolates the subject on a chroma key and returns real alpha', async () => {
   const f = await fixture()
   const result = await f.server.removeBackground('session-1', { source_path: 'source.png', prompt: '只要红色方块' })
@@ -205,6 +265,117 @@ test('remove background isolates the subject on a chroma key and returns real al
   assert.equal(rgba[3], 0, '色键背景应变成透明')
   const subject = (6 * f.width + 6) * 4
   assert.deepEqual([...rgba.subarray(subject, subject + 4)], [220, 40, 30, 255], '复杂背景使用模型隔离结果，避免生成蒙版与原图错位')
+})
+
+for (const output of ['native-alpha', 'white-background', 'invalid-native-alpha'] as const) {
+  test(`remove background reuses ${output} output without an extra paid edit`, async () => {
+    const width = 40, height = 40
+    const sourcePixels = Buffer.alloc(width * height * 3)
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) sourcePixels.set([10 + x * 3, 15 + y * 2, 35 + x], (y * width + x) * 3)
+    const source = await sharp(sourcePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+    let calls = 0, saved: Buffer | undefined
+    const service = new MediaService({
+      resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+      readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+      saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/reused.png', mimeType: input.mimeType, size: input.data.length } },
+      fetch: backendFetch(body => {
+        calls++
+        const hex = String(body.prompt).match(/#[0-9A-F]{6}/i)![0]
+        const key = Number.parseInt(hex.slice(1), 16)
+        const pixels = Buffer.alloc(width * height * 4)
+        for (let pixel = 0; pixel < width * height; pixel++) {
+          pixels.set(output === 'white-background' ? [255, 255, 255, 255] : output === 'native-alpha' ? [0, 0, 0, 0] : [(key >> 16) & 255, (key >> 8) & 255, key & 255, pixel % 2 ? 64 : 0], pixel * 4)
+        }
+        for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) pixels.set([170, 175, 185, output === 'invalid-native-alpha' ? y % 2 ? 64 : 0 : 255], (y * width + x) * 4)
+        return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+      }),
+    })
+    await service.removeBackground('session-1', { source_path: 'source.png', prompt: '只要耳机' })
+    assert.equal(calls, 1, '合格结果应复用，不再请求白底兜底')
+    const alpha = await sharp(saved!).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+    assert.equal(alpha[0], 0)
+    assert.equal(alpha[20 * width + 20], 255)
+    assert.equal(alpha[21 * width + 20], 255, '异常条纹透明度应由色键重建')
+  })
+}
+
+test('remove background returns a visible native-alpha result even when mask artifacts remain after retry', async () => {
+  const width = 40, height = 40, sourcePixels = Buffer.alloc(width * height * 3)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) sourcePixels.set([10 + x * 3, 15 + y * 2, 35 + x], (y * width + x) * 3)
+  const source = await sharp(sourcePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  const pixels = Buffer.alloc(width * height * 4)
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) pixels.set([170, 175, 185, 255], (y * width + x) * 4)
+  for (const y of [34, 36, 38]) for (let x = 0; x < width; x++) pixels.set([170, 175, 185, 255], (y * width + x) * 4)
+  const generated = await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+  let calls = 0, saves = 0, saved: Buffer | undefined
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: (_sessionId, input) => { saves++; saved = input.data; return { sourcePath: '.monkeyai/media/generated/partial.png', mimeType: input.mimeType, size: input.data.length } },
+    fetch: backendFetch(async () => { calls++; return generated }),
+  })
+  const result = await service.removeBackground('session-1', { source_path: 'source.png', prompt: '只要耳机' })
+  assert.equal(calls, 2, '质量不合格仍尝试改善，但不增加生成次数上限')
+  assert.equal(saves, 1)
+  assert.ok('cutout_quality' in result && result.cutout_quality === 'best_effort')
+  assert.deepEqual(await sharp(saved!).ensureAlpha().raw().toBuffer(), pixels, '保留带瑕疵的透明主体，不因条纹质量校验直接报错')
+})
+
+for (const output of ['chroma', 'white', 'native-alpha'] as const) {
+  test(`remove background accepts an edge-touching ${output} subject without another paid generation`, async () => {
+    const width = 40, height = 40, sourcePixels = Buffer.alloc(width * height * 3)
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) sourcePixels.set([20 + x * 3, 30 + y * 2, 45 + x], (y * width + x) * 3)
+    const source = await sharp(sourcePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+    let calls = 0, saved: Buffer | undefined
+    const service = new MediaService({
+      resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+      readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+      saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/tight.png', mimeType: input.mimeType, size: input.data.length } },
+      fetch: backendFetch(body => {
+        calls++
+        const key = Number.parseInt(String(body.prompt).match(/#[0-9A-F]{6}/i)![0].slice(1), 16)
+        const background = output === 'white' ? [255, 255, 255, 255] : output === 'native-alpha' ? [0, 0, 0, 0] : [(key >> 16) & 255, (key >> 8) & 255, key & 255, 255]
+        const pixels = Buffer.alloc(width * height * 4)
+        for (let pixel = 0; pixel < width * height; pixel++) pixels.set(background, pixel * 4)
+        for (let y = 4; y < height; y++) for (let x = 0; x < width; x++) pixels.set([60, 80, 100, 255], (y * width + x) * 4)
+        return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+      }),
+    })
+    await service.removeBackground('session-1', { source_path: 'source.png' })
+    assert.equal(calls, 1, '贴边主体不应误判并触发第二次付费生成')
+    const rgba = await sharp(saved!).ensureAlpha().raw().toBuffer()
+    assert.equal(rgba[3], 0)
+    assert.deepEqual([...rgba.subarray((39 * width + 39) * 4)], [60, 80, 100, 255])
+  })
+}
+
+test('remove background corrects model-generated mixed edges before saving', async () => {
+  const width = 40, height = 40, sourcePixels = Buffer.alloc(width * height * 3)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) sourcePixels.set([20 + x * 3, 30 + y * 2, 45 + x], (y * width + x) * 3)
+  const source = await sharp(sourcePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  let calls = 0, saved: Buffer | undefined
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/clean-edge.png', mimeType: input.mimeType, size: input.data.length } },
+    fetch: backendFetch(body => {
+      calls++
+      const value = Number.parseInt(String(body.prompt).match(/#[0-9A-F]{6}/i)![0].slice(1), 16)
+      const key = [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+      const foreground = [60, 80, 100], pixels = Buffer.alloc(width * height * 3)
+      for (let pixel = 0; pixel < width * height; pixel++) pixels.set(key, pixel * 3)
+      const mixed = foreground.map((channel, index) => Math.round((channel + key[index]!) / 2))
+      for (let y = 9; y < 31; y++) for (let x = 9; x < 31; x++) pixels.set(mixed, (y * width + x) * 3)
+      for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) pixels.set(foreground, (y * width + x) * 3)
+      return sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+    }),
+  })
+  await service.removeBackground('session-1', { source_path: 'source.png' })
+  assert.equal(calls, 1)
+  const rgba = await sharp(saved!).ensureAlpha().raw().toBuffer()
+  const edge = (20 * width + 9) * 4
+  assert.ok(Math.abs(rgba[edge + 3]! - 128) <= 2)
+  for (const [channel, expected] of [60, 80, 100].entries()) assert.ok(Math.abs(rgba[edge + channel]! - expected) <= 3)
 })
 
 test('remove background falls back to strict white isolation when the model ignores chroma', async () => {
@@ -258,18 +429,129 @@ test('remove background uses direct semantic editing without injecting processed
   assert.equal((await sharp(saved!).metadata()).hasAlpha, true)
 })
 
-test('remove background rejects a result that is not isolated on the chroma key', async () => {
+test('remove background preserves the source with a warning when no generated result can be separated', async () => {
   const source = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#708090' } }).png().toBuffer()
   const notIsolated = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#204080' } }).png().toBuffer()
-  let saved = false
+  let calls = 0, saved: Buffer | undefined
   const service = new MediaService({
     resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
     readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
-    saveArtifact: () => { saved = true; return { sourcePath: '.monkeyai/media/generated/opaque.png', mimeType: 'image/png', size: notIsolated.length } },
-    fetch: backendFetch(() => notIsolated),
+    saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/retained.png', mimeType: input.mimeType, size: input.data.length } },
+    fetch: backendFetch(() => { calls++; return notIsolated }),
   })
-  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /media_remove_background_not_isolated/)
-  assert.equal(saved, false)
+  const result = await service.removeBackground('session-1', { source_path: 'source.png' })
+  assert.equal(calls, 2)
+  assert.ok('cutout_quality' in result && result.cutout_quality === 'best_effort')
+  assert.ok('warning' in result && result.warning.includes('保留原图'))
+  assert.deepEqual(await sharp(saved!).ensureAlpha().raw().toBuffer(), await sharp(source).ensureAlpha().raw().toBuffer())
+})
+
+for (const output of ['tiny-native-subject', 'tiny-background', 'empty-generated'] as const) {
+  test(`remove background returns a visible result for ${output} instead of a quality error`, async () => {
+    const width = 100, height = 100, sourcePixels = Buffer.alloc(width * height * 3)
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) sourcePixels.set([20 + x, 30 + y, 80], (y * width + x) * 3)
+    const source = await sharp(sourcePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+    let calls = 0, saved: Buffer | undefined
+    const service = new MediaService({
+      resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+      readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+      saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/best-effort.png', mimeType: input.mimeType, size: input.data.length } },
+      fetch: backendFetch(() => {
+        calls++
+        const pixels = Buffer.alloc(width * height * 4)
+        if (output === 'tiny-native-subject') pixels.set([60, 80, 100, 64], (50 * width + 50) * 4)
+        if (output === 'tiny-background') {
+          for (let pixel = 0; pixel < width * height; pixel++) pixels.set([60, 80, 100, 255], pixel * 4)
+          pixels.set([255, 255, 255, 255], 0)
+        }
+        return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+      }),
+    })
+    const result = await service.removeBackground('session-1', { source_path: 'source.png' })
+    assert.equal(calls, 2)
+    assert.ok('cutout_quality' in result && result.cutout_quality === 'best_effort')
+    const rgba = await sharp(saved!).ensureAlpha().raw().toBuffer()
+    assert.ok(rgba.some((value, index) => index % 4 === 3 && value > 8), '不能用一张全透明图替代报错')
+    if (output === 'tiny-native-subject') assert.deepEqual([...rgba.subarray((50 * width + 50) * 4, (50 * width + 50) * 4 + 4)], [60, 80, 100, 64])
+    if (output === 'tiny-background') { assert.equal(rgba[3], 0); assert.equal(rgba[(50 * width + 50) * 4 + 3], 255) }
+  })
+}
+
+test('remove background keeps an earlier visible cutout when the final generation is empty', async () => {
+  const width = 40, height = 40, sourcePixels = Buffer.alloc(width * height * 3)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) sourcePixels.set([20 + x * 3, 30 + y * 2, 80], (y * width + x) * 3)
+  const source = await sharp(sourcePixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  const firstPixels = Buffer.alloc(width * height * 4)
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) firstPixels.set([60, 80, 100, 255], (y * width + x) * 4)
+  for (const y of [34, 36, 38]) for (let x = 0; x < width; x++) firstPixels.set([60, 80, 100, 255], (y * width + x) * 4)
+  let calls = 0, saved: Buffer | undefined
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/earlier.png', mimeType: input.mimeType, size: input.data.length } },
+    fetch: backendFetch(() => sharp(++calls === 1 ? firstPixels : Buffer.alloc(width * height * 4), { raw: { width, height, channels: 4 } }).png().toBuffer()),
+  })
+  await service.removeBackground('session-1', { source_path: 'source.png' })
+  assert.equal(calls, 2)
+  assert.deepEqual(await sharp(saved!).ensureAlpha().raw().toBuffer(), firstPixels)
+})
+
+for (const degraded of [false, true]) {
+  test(`remove background propagates ${degraded ? 'best-effort' : 'normal'} save errors without requesting more images`, async () => {
+    const width = 40, height = 40, source = await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
+    let calls = 0, saves = 0
+    const failure = new Error('disk_write_failed')
+    const service = new MediaService({
+      resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+      readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+      saveArtifact: () => { saves++; throw failure },
+      fetch: backendFetch(body => {
+        calls++
+        const value = Number.parseInt(String(body.prompt).match(/#[0-9A-F]{6}/i)?.[0].slice(1) ?? '00ff00', 16)
+        const pixels = Buffer.alloc(width * height * 3)
+        for (let pixel = 0; pixel < width * height; pixel++) pixels.set(degraded ? [20, 40, 80] : [(value >> 16) & 255, (value >> 8) & 255, value & 255], pixel * 3)
+        if (!degraded) for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) pixels.set([60, 80, 100], (y * width + x) * 3)
+        return sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer()
+      }),
+    })
+    await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), error => error === failure)
+    assert.equal(calls, degraded ? 2 : 1)
+    assert.equal(saves, 1)
+  })
+}
+
+test('remove background does not hide a provider error during the white retry', async () => {
+  const width = 40, height = 40
+  const source = await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
+  const notIsolated = await sharp({ create: { width, height, channels: 3, background: '#204080' } }).png().toBuffer()
+  let calls = 0, saves = 0
+  const baseFetch = backendFetch(() => notIsolated)
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: () => { saves++; throw new Error('provider failure must not be saved as success') },
+    fetch: (input, init) => {
+      if (String(input).endsWith('/images/edits') && ++calls === 2) return Promise.resolve(Response.json({ error: { message: 'quota_exceeded' } }, { status: 400 }))
+      return baseFetch(input, init)
+    },
+  })
+  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /quota_exceeded/)
+  assert.equal(calls, 2)
+  assert.equal(saves, 0)
+})
+
+test('remove background does not treat corrupt generated bytes as a quality fallback', async () => {
+  const source = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#708090' } }).png().toBuffer()
+  let calls = 0, saves = 0
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: () => { saves++; throw new Error('corrupt image must not be saved') },
+    fetch: backendFetch(() => { calls++; return Buffer.from('not-an-image') }),
+  })
+  await assert.rejects(service.removeBackground('session-1', { source_path: 'source.png' }), /invalid_generated_image|unsupported image format/i)
+  assert.equal(calls, 1)
+  assert.equal(saves, 0)
 })
 
 test('layer extraction uses edit capability without a provider extract_layers operation', async () => {
@@ -372,6 +654,92 @@ test('repair fills accidental transparent holes while retaining the true transpa
   const { data } = await sharp(saved!).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   assert.equal(data[3], 0, 'the exterior remains transparent')
   assert.deepEqual([...data.subarray((2 * 5 + 2) * 4, (2 * 5 + 2) * 4 + 4)], [80, 170, 70, 255], 'the interior hole is reconstructed')
+})
+
+for (const output of ['chroma', 'native-alpha', 'invalid-native-alpha'] as const) {
+  test(`transparent repair cleans ${output} edges and finishes the matte in one model call`, async () => {
+    const width = 64, height = 64, foreground = [210, 200, 180], detail = [20, 180, 30]
+    const sourcePixels = Buffer.alloc(width * height * 4)
+    for (let y = 8; y < 56; y++) for (let x = 8; x < 56; x++) sourcePixels.set([...foreground, 255], (y * width + x) * 4)
+    sourcePixels.set([...detail, 255], (32 * width + 32) * 4)
+    const source = await sharp(sourcePixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+    let calls = 0, saved: Buffer | undefined
+    const service = new MediaService({
+      resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+      readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+      saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/repaired-edge.png', mimeType: input.mimeType, size: input.data.length } },
+      fetch: backendFetch(body => {
+        calls++
+        const value = Number.parseInt(String(body.prompt).match(/uniform RGB #([0-9A-F]{6})/i)![1], 16)
+        const key = output === 'native-alpha' ? [0, 0, 255] : [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+        const pixels = Buffer.alloc(width * height * 4)
+        for (let pixel = 0; pixel < width * height; pixel++) pixels.set([...key, output === 'native-alpha' ? 0 : output === 'invalid-native-alpha' ? pixel % 2 ? 64 : 0 : 255], pixel * 4)
+        for (let y = 8; y < 56; y++) for (let x = 8; x < 56; x++) pixels.set([...foreground, output === 'invalid-native-alpha' ? y % 2 ? 64 : 0 : 255], (y * width + x) * 4)
+        const mixed = foreground.map((channel, index) => Math.round(channel * 100 / 255 + key[index]! * 155 / 255))
+        for (let x = 10; x < 54; x++) pixels.set([...mixed, output === 'native-alpha' ? 100 : output === 'invalid-native-alpha' ? 64 : 255], (8 * width + x) * 4)
+        pixels.set([...foreground, output === 'invalid-native-alpha' ? 64 : 255], (8 * width + 24) * 4)
+        pixels.set([...detail, output === 'invalid-native-alpha' ? 64 : 255], (32 * width + 32) * 4)
+        if (output === 'native-alpha') pixels.set([230, 255, 215, 100], (8 * width + 40) * 4)
+        return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+      }),
+    })
+    const result = await service.repair('session-1', { source_path: 'source.png' })
+    assert.equal(calls, 1, '补边缘处理不能增加修复生图次数')
+    assert.deepEqual([result.width, result.height], [width, height])
+    const rgba = await sharp(saved!).ensureAlpha().raw().toBuffer()
+    assert.equal(rgba[3], 0)
+    assert.deepEqual([...rgba.subarray((32 * width + 32) * 4, (32 * width + 32) * 4 + 4)], [...detail, 255], '真实绿色细节保留，异常原生Alpha由色键重建')
+    const edge = (8 * width + 16) * 4
+    for (let channel = 0; channel < 3; channel++) assert.ok(Math.abs(rgba[edge + channel]! - foreground[channel]!) <= 3, '临时色键不能残留在半透明轮廓上')
+    assert.ok(Math.abs(rgba[edge + 3]! - 100) <= 3)
+    assert.ok(Math.abs(rgba[(8 * width + 24) * 4 + 3]! - 100) <= 3, '修复后也必须经过统一Alpha孤立亮点精修')
+    if (output === 'native-alpha') assert.ok(rgba[(8 * width + 40) * 4 + 1]! <= rgba[(8 * width + 40) * 4]!, '原生透明修复输出也要清理黄绿过冲')
+  })
+}
+
+test('opaque repair does not apply cutout edge processing to the model result', async () => {
+  const width = 64, height = 64
+  const source = await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
+  const pixels = Buffer.alloc(width * height * 4)
+  for (let pixel = 0; pixel < width * height; pixel++) pixels.set([0, 0, 255, 0], pixel * 4)
+  for (let y = 8; y < 56; y++) for (let x = 8; x < 56; x++) pixels.set([210, 200, 180, 255], (y * width + x) * 4)
+  for (let x = 10; x < 54; x++) pixels.set([230, 255, 215, 100], (8 * width + x) * 4)
+  pixels.set([210, 200, 180, 255], (8 * width + 24) * 4)
+  const generated = await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+  let calls = 0, saved: Buffer | undefined
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: (_sessionId, input) => { saved = input.data; return { sourcePath: '.monkeyai/media/generated/opaque-repair.png', mimeType: input.mimeType, size: input.data.length } },
+    fetch: backendFetch(body => { calls++; assert.doesNotMatch(String(body.prompt), /uniform RGB/); return generated }),
+  })
+  await service.repair('session-1', { source_path: 'source.png' })
+  assert.equal(calls, 1)
+  assert.deepEqual(await sharp(saved!).ensureAlpha().raw().toBuffer(), pixels, '不透明原图仍沿用原修复处理，不误套抠图后处理')
+})
+
+test('repair still propagates provider rejection without a paid retry', async () => {
+  const f = await fixture(400)
+  await assert.rejects(f.server.repair('session-1', { source_path: 'source.png' }), /reference image unsupported by provider/)
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.saved.length, 0)
+})
+
+test('transparent repair propagates save failures without another model call', async () => {
+  const width = 16, height = 16, pixels = Buffer.alloc(width * height * 4)
+  for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) pixels.set([210, 200, 180, 255], (y * width + x) * 4)
+  const source = await sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer()
+  let calls = 0, saves = 0
+  const failure = new Error('disk_write_failed')
+  const service = new MediaService({
+    resolveModel: () => ({ id: 'media-1', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'secret', model: 'image-model' }),
+    readSource: () => ({ data: source, mimeType: 'image/png', sourcePath: 'source.png' }),
+    saveArtifact: () => { saves++; throw failure },
+    fetch: backendFetch(() => { calls++; return source }),
+  })
+  await assert.rejects(service.repair('session-1', { source_path: 'source.png' }), error => error === failure)
+  assert.equal(calls, 1)
+  assert.equal(saves, 1)
 })
 
 test('upscale preserves the source alpha exactly and cannot punch holes or add regions', async () => {

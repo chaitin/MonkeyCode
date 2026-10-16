@@ -144,6 +144,8 @@ export default {
       canvas_node_busy: '这个容器正在处理中或已被锁定，完成后才能继续。',
       canvas_node_locked: '这个容器已锁定，请先解锁再操作。',
       invalid_canvas_group_selection: '当前选中的容器不能执行这个分组操作。',
+      media_remove_background_not_isolated: '这次未能把主体与背景可靠分开，图片未替换。可以在「消除背景」中明确描述要保留的主体后重新处理。',
+      media_cutout_quality_failed: '这次抠图的透明区域或边缘不合格，图片未替换。请明确要保留的主体后重新处理。',
       project_folder_missing: '项目文件夹不见了，可能被改名、移走或删掉了。在侧栏的项目菜单里重新指定文件夹，或把它放回原位。',
       workspace_missing: '这个任务的工作目录不见了，可能被改名、移走或删掉了。',
       invalid_cwd: '这个文件夹不可用，请选择一个已存在的文件夹。',
@@ -184,7 +186,7 @@ export default {
     expertSource: { builtin: '引擎内置', server: '团队下发', user: '我创建的' },
   },
   design: {
-    taskMode: '任务模式', primaryCategory: '一级设计分类', secondaryCategory: '二级设计分类', clearPrimaryCategory: '清除一级分类', selectType: '请先选择设计类型', posterDesign: '海报设计', logoDesign: 'Logo 设计', brandDesign: '品牌设计', memeDesign: '表情包设计', imageGeneration: '图片生成', prototypeDesign: '网页原型设计', pptxDesign: 'PPTX 设计', videoGeneration: '视频生成', gameDesign: '游戏设计', webPrototype: '网页原型', standardTask: '普通任务', designTask: '设计任务', type: '设计类型', category: '设计分类', unavailable: '暂不可用', previousExamples: '查看上一组案例', nextExamples: '查看下一组案例',
+    taskMode: '任务模式', primaryCategory: '一级设计分类', secondaryCategory: '二级设计分类', clearPrimaryCategory: '清除一级分类', selectType: '请先选择设计类型', posterDesign: '海报设计', logoDesign: 'Logo 设计', brandDesign: '品牌设计', memeDesign: '表情包设计', imageGeneration: '图片生成', prototypeDesign: '网页原型设计', pptxDesign: 'PPTX 设计', videoGeneration: '视频生成', gameDesign: '游戏设计', audioDesign: '音频设计', webPrototype: '网页原型', standardTask: '普通任务', designTask: '设计任务', type: '设计类型', category: '设计分类', unavailable: '暂不可用', previousExamples: '查看上一组案例', nextExamples: '查看下一组案例',
     prototypeTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作网页原型。', pptxTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作 PPTX 演示文稿。', templateStyle: '模板样式与要求：',
     template: '模板', optional: '可跳过', chooseTemplate: '选择模板', designSystem: '设计系统', whenNoTemplate: '未选模板时', chooseDesignSystem: '选择设计系统', resources: '设计资源', notSelected: '未选择', notConnected: '未连接',
     providerUnavailable: 'Design Provider 未连接，暂不能选择模板或设计系统；当前将从空白设计开始。', blankStart: '从空白设计开始', moreTemplates: '更多', providerNotConnected: '模板与设计系统暂不可用', loading: '正在加载设计系统…', templateDetailLoading: '正在加载模板详情…', templateDetailError: '模板详情加载失败', empty: '未找到模板或设计系统', designSystemsEmpty: '未找到设计系统', templatesEmpty: '该分类下暂时没有模板', useTemplate: '使用这个模板', inspirationGuide: '连接 / 收集灵感', ohMyInspireTemplates: '使用 OhMyInspire 模板',

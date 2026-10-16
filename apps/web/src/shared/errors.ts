@@ -103,6 +103,10 @@ const REASON_KEYS: Record<string, string> = {
   canvas_node_busy: 'errors.codes.canvas_node_busy',
   canvas_node_locked: 'errors.codes.canvas_node_locked',
   invalid_canvas_group_selection: 'errors.codes.invalid_canvas_group_selection',
+  media_remove_background_not_isolated: 'errors.codes.media_remove_background_not_isolated',
+  media_cutout_chroma_missing: 'errors.codes.media_remove_background_not_isolated',
+  media_cutout_background_insufficient: 'errors.codes.media_remove_background_not_isolated',
+  media_cutout_quality_failed: 'errors.codes.media_cutout_quality_failed',
 }
 
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
