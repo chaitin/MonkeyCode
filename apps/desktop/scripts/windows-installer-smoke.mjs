@@ -236,13 +236,16 @@ try {
     assert.doesNotMatch(passive, /progress-visible|update-complete|launch-result=/)
     assert.equal(existsSync(launchProbe), false, '后台更新不得重新打开应用')
 
-    await runInstaller(brokenInstaller, ['--updated', '/S', '--force-run'], 2, { mode: 'error', file: 'index-1.0.2.css' })
+    // 破损产物的失败语义由退出码 2 与 install.log 的 verification-failed 覆盖，不再校验弹窗。
+    // 因此这里不传 --force-run：可见更新会弹出原生错误框并等待点击、把安装器挂住，
+    // 而静默更新下 MessageBox 的 /SD IDOK 直接返回，流程能自己走完。
+    await runInstaller(brokenInstaller, ['--updated', '/S'], 2)
     const failed = installLog()
-    assert.match(failed, /begin requested-progress=1/)
+    assert.match(failed, /begin requested-progress=0/)
     assert.match(failed, /verification-failed.*index-1\.0\.2\.css/)
     assert.doesNotMatch(failed, /payload-verified|update-complete|launch-result=/)
     assert.equal(existsSync(launchProbe), false)
-    console.log('Windows installer smoke passed: scopes, logging, first install, visible completion, background upgrades, preserved path, single launch, and visible payload error.')
+    console.log('Windows installer smoke passed: scopes, logging, first install, visible completion, background upgrades, preserved path, single launch, and payload verification failure.')
   } else {
     console.log('NSIS compilation passed for original, visible-update, failed-payload, and per-machine installers. Native execution requires Windows.')
   }
