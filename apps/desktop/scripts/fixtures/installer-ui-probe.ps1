@@ -59,10 +59,25 @@ $script:confirmed = $false
 $script:pages = 0
 $script:lastPage = ''
 $script:completionWatch = $null
-# 诊断用：记录枚举到的可见窗口属于哪些进程、文本是什么。安装器可能在 .onInit 里
-# SetSilent 后重启成新进程，此时窗口不再属于握手文件里的 PID，只看退出码无从判断。
+# 诊断用：记录被跳过的可见窗口属于哪些进程、文本是什么。
 $script:seenPids = [Collections.Generic.HashSet[uint32]]::new()
 $script:seenWindows = [Collections.Generic.List[string]]::new()
+# 窗口属于哪个进程不能只看握手文件里的 PID：安装器在 .onInit 里 SetSilent 改变静默
+# 状态时会重启成新进程，弹窗随之属于新 PID。按可执行文件路径判定，同一安装器的
+# 任意进程都算数；每个新 PID 只查一次进程信息。
+$script:installerPids = @{}
+function Test-InstallerProcess([uint32]$ProcessId) {
+  if ($script:installerPids.ContainsKey($ProcessId)) { return $script:installerPids[$ProcessId] }
+  $isInstaller = $false
+  try {
+    $candidate = Get-Process -Id $ProcessId -ErrorAction Stop
+    $isInstaller = [string]::Equals($candidate.Path, $InstallerExecutable, [StringComparison]::OrdinalIgnoreCase)
+  } catch {
+    # 进程已退出或没有读取路径的权限：按不属于安装器处理。
+  }
+  $script:installerPids[$ProcessId] = $isInstaller
+  return $isInstaller
+}
 while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
   # 持有原进程句柄判断退出，避免退出边界反复查询 PID 造成误判。
   if ($initialProcess.HasExited) {
@@ -79,7 +94,7 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
     [uint32]$owner = 0
     [void][InstallerDialogProbe]::GetWindowThreadProcessId($window, [ref]$owner)
     if (-not [InstallerDialogProbe]::IsWindowVisible($window)) { return $true }
-    if ($owner -ne $InstallerProcessId) {
+    if (-not (Test-InstallerProcess $owner)) {
       # 只在新见到一个 PID 时记录，避免 100ms 轮询把采样槽位重复占满。
       if ($script:seenPids.Add($owner) -and $script:seenWindows.Count -lt 20) {
         $title = [Text.StringBuilder]::new(256)
@@ -155,10 +170,11 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
   if (-not $script:confirmed) { Start-Sleep -Milliseconds 100 }
 }
 if (-not $script:confirmed) {
-  # 把看到的东西写进日志再抛错：只有超时信息时无法区分「弹窗属于重启后的新进程」
-  # 和「弹窗根本没出现」。
+  # 把看到的东西写进日志再抛错：只说超时无法区分「弹窗根本没出现」和「窗口属于
+  # 非安装器进程」。按路径判定后仍未确认时，这些是当时可见的其它窗口。
+  $scanned = if ($script:installerPids.Count) { ($script:installerPids.Keys | Sort-Object) -join ',' } else { '无' }
   $others = if ($script:seenPids.Count) { ($script:seenPids | Sort-Object) -join ',' } else { '无' }
   $sample = if ($script:seenWindows.Count) { $script:seenWindows -join ' | ' } else { '无' }
-  throw "Installer UI check timed out: $Mode $ExpectedFileName (expected pid=$InstallerProcessId, 其他可见窗口 pid=$others, 样例=$sample)"
+  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId, 查过的 pid=$scanned, 非安装器窗口 pid=$others, 样例=$sample)"
 }
 $initialProcess.Dispose()

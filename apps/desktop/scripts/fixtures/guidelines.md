@@ -7,7 +7,7 @@
 - `fake-runtime-cli.mjs`：runtime CLI 进程替身；按场景模拟登录、退出、超时与保存握手。
 - `installer-launch-probe.nsi`：安装烟测的原生应用替身；仅向隔离安装目录追加启动参数，用于检查自动启动次数。
 - `installer-state-probe.nsi`：原生执行正式扩展，验证安装范围、提权前后的显示模式和日志对错误标志的隔离；不修改注册表或提权。每次 .onInit 追加一行轨迹到 probe-init.log（参数、安装范围、提权与静默状态），进程重启后可看出两个进程的状态差异。
-- `installer-ui-probe.ps1`：通过原子文件握手接收测试进程 PID；首次安装逐页确认，模态错误阻断向导推进；升级限时查询完成文案、满进度与界面响应，错误场景只确认指定文件名的可见提示。必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，中文末字节会吃掉换行、让注释吞掉下一行代码而整份脚本解析失败。
+- `installer-ui-probe.ps1`：通过原子文件握手接收测试进程 PID；首次安装逐页确认，模态错误阻断向导推进；升级限时查询完成文案、满进度与界面响应，错误场景只确认指定文件名的可见提示。窗口归属按可执行文件路径判定而不是握手 PID：安装器在 .onInit 里 SetSilent 改变静默状态时会重启成新进程，弹窗随之属于新 PID。必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，中文末字节会吃掉换行、让注释吞掉下一行代码而整份脚本解析失败。
 - `updater-http.cjs`：真实 Electron 更新下载夹具；验证 AppImage 差分，macOS 加验独立 blockmap 与不支持 Range 时的全量回退；不调用安装器。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
