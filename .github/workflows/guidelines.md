@@ -23,7 +23,7 @@ quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
 tag 安装包上传仍为必过步骤：scripts/artifact-webdav.mjs 只在上传步骤接收 ARTIFACTS_WEBDAV（Secret 优先，兼容同名 Variable），配置后将更新目录内容与校验清单上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，自动 MKCOL 并流式 PUT，URL 内凭据转为 Basic Auth 且日志不回显。脚本输出 configured；只有未配置时才执行 actions/upload-artifact，上传失败直接阻断，不切换后端。无需额外上传 CLI。
-ARTIFACTS_WEBDAV_INSECURE 从同名 Variable 注入上传步骤，仅显式为 1 时跳过 WebDAV HTTPS 证书校验；不注入构建步骤，不修改全局 TLS 设置。
+ARTIFACTS_WEBDAV_INSECURE 从同名 Secret 优先读取，兼容 Variable，只注入上传步骤；仅显式为 1 时跳过 WebDAV HTTPS 证书校验，不注入构建步骤，不修改全局 TLS 设置。
 ci 的 Linux 任务（check、quality、integration）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 ghcr.io/chaitin/monkeyai-ci:latest 的 job 容器，GITHUB_TOKEN 以 packages: read 权限拉取；ci-image 构建任务仍在宿主机执行。
 Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。

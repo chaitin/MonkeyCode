@@ -274,7 +274,7 @@ jobs:
         id: upload-webdav
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
-          ARTIFACTS_WEBDAV_INSECURE: ${{ vars.ARTIFACTS_WEBDAV_INSECURE }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
         run: node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}
 
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。

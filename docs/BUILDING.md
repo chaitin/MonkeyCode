@@ -132,7 +132,7 @@ https://user:password@dav.example.com:8443/releases/
 
 支持 `http://` 和 `https://`，可带用户名、密码、端口与多级目录；凭据中的特殊字符需分别做 URL 编码，例如密码 `p@ss:/word` 写成 `p%40ss%3A%2Fword`。脚本将 URL 凭据转换成 HTTP Basic Auth，日志不输出凭据；HTTP 不加密连接，公网应使用 HTTPS。
 
-HTTPS 默认验证服务端证书。内网自签名证书需要跳过校验时，设置 Actions Variable `ARTIFACTS_WEBDAV_INSECURE=1`；本地使用同名环境变量。该开关只作用于 WebDAV 的 HTTPS 请求，不修改 Node 全局 TLS 设置；它会一并跳过信任链、有效期和域名校验，连接仍加密但无法确认服务端身份。未设置或设为 `0` 时恢复严格校验。
+HTTPS 默认验证服务端证书。内网自签名证书需要跳过校验时，设置 Actions Secret 或 Variable `ARTIFACTS_WEBDAV_INSECURE=1`，两者同时配置时 Secret 优先；本地使用同名环境变量。该开关只作用于 WebDAV 的 HTTPS 请求，不修改 Node 全局 TLS 设置；它会一并跳过信任链、有效期和域名校验，连接仍加密但无法确认服务端身份。未设置或设为 `0` 时恢复严格校验。
 
 产物目标为 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/...`，例如 `https://dav.example.com:8443/releases/26.1016.5/win/x64/`。配置的根目录须已存在，脚本只在其下创建版本、平台、架构及产物子目录，不对 WebDAV 服务的路由前缀执行建目录操作。上传内容为更新目录中的文件（保留相对路径）及 `SHA256SUMS-win-x64.txt`，服务器需允许 `MKCOL` 和 `PUT`。安装包和校验清单先上传，更新索引最后上传。没有额外 CLI 依赖。
 

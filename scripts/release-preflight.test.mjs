@@ -299,7 +299,7 @@ test('desktop 在 WebDAV 与 GitHub artifact 之间二选一，URL 凭据只进�
   assert.equal(webdav.run, 'node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}')
   assert.deepEqual(webdav.env, {
     ARTIFACTS_WEBDAV: '${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}',
-    ARTIFACTS_WEBDAV_INSECURE: '${{ vars.ARTIFACTS_WEBDAV_INSECURE }}',
+    ARTIFACTS_WEBDAV_INSECURE: '${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}',
   })
   assert.ok(steps.indexOf(webdav) < steps.indexOf(github))
   assert.equal(webdav['continue-on-error'], undefined, '上传失败必须阻断构建')
