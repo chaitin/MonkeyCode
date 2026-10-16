@@ -10,6 +10,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Mode -eq 'error' -and -not $ExpectedFileName) { throw 'ExpectedFileName is required for error dialogs.' }
+# 进程树判定要在 EnumWindows 的回调里用 ManagementObjectSearcher；先加载程序集，
+# 免得第一次解析类型失败被 catch 吞掉、静默退化成只按路径判定。
+Add-Type -AssemblyName System.Management -ErrorAction SilentlyContinue
 Add-Type @'
 using System;
 using System.Text;
@@ -62,20 +65,52 @@ $script:completionWatch = $null
 # 诊断用：记录被跳过的可见窗口属于哪些进程、文本是什么。
 $script:seenPids = [Collections.Generic.HashSet[uint32]]::new()
 $script:seenWindows = [Collections.Generic.List[string]]::new()
-# 窗口属于哪个进程不能只看握手文件里的 PID：安装器在 .onInit 里 SetSilent 改变静默
-# 状态时会重启成新进程，弹窗随之属于新 PID。按可执行文件路径判定，同一安装器的
-# 任意进程都算数；每个新 PID 只查一次进程信息。
+# 窗口归属同时看路径与进程树。安装器在 .onInit 里 SetSilent 改变静默状态时会重启
+# 自己，实测重启后的进程 PID 和可执行文件路径都变了（弹窗落在它名下），但它仍是原
+# 进程的子孙。只按路径判定会把它当成无关窗口，只按握手 PID 判定更早就会漏。
 $script:installerPids = @{}
+$script:pidNotes = @{}
+# 这条判定在 EnumWindows 的 C# 回调里执行，回调内只调用 .NET 方法、不调用 cmdlet：
+# scriptblock 转成的 delegate 跑在同一条 pipeline 上，混入 cmdlet 容易出问题。
+function Get-ParentProcessId([uint32]$ProcessId) {
+  try {
+    $query = [System.Management.ManagementObjectSearcher]::new("SELECT ParentProcessId FROM Win32_Process WHERE ProcessId = $ProcessId")
+    foreach ($row in $query.Get()) { return [uint32]$row['ParentProcessId'] }
+  } catch {
+    # WMI 不可用或进程已退出：按查不到处理。
+  }
+  return 0
+}
+function Get-ProcessPath([uint32]$ProcessId) {
+  $process = $null
+  try {
+    $process = [Diagnostics.Process]::GetProcessById([int]$ProcessId)
+    return $process.MainModule.FileName
+  } catch {
+    return $null
+  } finally {
+    if ($process) { $process.Dispose() }
+  }
+}
 function Test-InstallerProcess([uint32]$ProcessId) {
   if ($script:installerPids.ContainsKey($ProcessId)) { return $script:installerPids[$ProcessId] }
   $isInstaller = $false
-  try {
-    $candidate = Get-Process -Id $ProcessId -ErrorAction Stop
-    $isInstaller = [string]::Equals($candidate.Path, $InstallerExecutable, [StringComparison]::OrdinalIgnoreCase)
-  } catch {
-    # 进程已退出或没有读取路径的权限：按不属于安装器处理。
+  $path = Get-ProcessPath $ProcessId
+  $note = if ($path) { "path=$path" } else { 'path=读取失败' }
+  if ($path -and [string]::Equals($path, $InstallerExecutable, [StringComparison]::OrdinalIgnoreCase)) { $isInstaller = $true }
+  if (-not $isInstaller) {
+    # 沿祖先链向上找握手 PID；限深避免异常数据绕圈。
+    $cursor = $ProcessId
+    for ($depth = 0; $depth -lt 8 -and $cursor -gt 0; $depth++) {
+      $parent = Get-ParentProcessId $cursor
+      if ($parent -eq $InstallerProcessId) { $isInstaller = $true; break }
+      if ($parent -eq 0 -or $parent -eq $cursor) { break }
+      $cursor = $parent
+    }
+    if ($isInstaller) { $note = "$note ancestor=$InstallerProcessId" }
   }
   $script:installerPids[$ProcessId] = $isInstaller
+  $script:pidNotes[$ProcessId] = $note
   return $isInstaller
 }
 while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
@@ -171,10 +206,9 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
 }
 if (-not $script:confirmed) {
   # 把看到的东西写进日志再抛错：只说超时无法区分「弹窗根本没出现」和「窗口属于
-  # 非安装器进程」。按路径判定后仍未确认时，这些是当时可见的其它窗口。
-  $scanned = if ($script:installerPids.Count) { ($script:installerPids.Keys | Sort-Object) -join ',' } else { '无' }
-  $others = if ($script:seenPids.Count) { ($script:seenPids | Sort-Object) -join ',' } else { '无' }
+  # 非安装器进程」。这里列出查过的 PID 及其路径/父进程，便于定位归属判定为何没命中。
+  $notes = ($script:installerPids.Keys | Sort-Object | ForEach-Object { "[pid=$_ installer=$($script:installerPids[$_]) $($script:pidNotes[$_])]" }) -join ' '
   $sample = if ($script:seenWindows.Count) { $script:seenWindows -join ' | ' } else { '无' }
-  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId, 查过的 pid=$scanned, 非安装器窗口 pid=$others, 样例=$sample)"
+  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId; 查过的进程: $notes; 非安装器窗口: $sample)"
 }
 $initialProcess.Dispose()
