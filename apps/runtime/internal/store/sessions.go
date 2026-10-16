@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机事件日志、投影与原子文件写入。
- * [OUTPUT]: 提供会话存取、历史投影及持久化游标。
+ * [OUTPUT]: 提供会话存取、历史投影及持久化游标；读取时修正随数据目录搬家的普通对话工作目录。
  * [POS]: 会话存储入口；上报队列不进入 meta.json。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -123,10 +123,12 @@ type MessageOrigin struct {
 
 // Store 是一个 profile 下的全部会话记录。
 type Store struct {
-	dir     string
-	mu      sync.Mutex
-	cache   map[string]*state
-	onError func(id string, err error)
+	dir string
+	// profileDir 是当前 profile 目录；普通对话的工作目录在它下面，数据目录搬家后据此修正
+	profileDir string
+	mu         sync.Mutex
+	cache      map[string]*state
+	onError    func(id string, err error)
 }
 
 // NewStore 打开（必要时创建）会话目录。
@@ -138,7 +140,7 @@ func NewStore(profileDir string, onError func(id string, err error)) (*Store, er
 	if onError == nil {
 		onError = func(string, error) {}
 	}
-	return &Store{dir: dir, cache: map[string]*state{}, onError: onError}, nil
+	return &Store{dir: dir, profileDir: profileDir, cache: map[string]*state{}, onError: onError}, nil
 }
 
 func (s *Store) path(id string) (string, error) {
@@ -241,6 +243,10 @@ type loadPlan struct {
 	replay    string
 	saved     *savedMeta
 	valid     bool
+	// relocated：检查点完好，只是工作目录随数据目录搬了家；重放只为按新目录重建投影，会话信息仍以 meta 为准
+	relocated bool
+	// rebased：这次加载修正了工作目录；重放完把当时的最后序号记为这次搬家记录的区间终点
+	rebased bool
 }
 
 func (s *Store) plan(id string) (*loadPlan, error) {
@@ -280,7 +286,10 @@ func (s *Store) plan(id string) (*loadPlan, error) {
 		replayErr == nil && replaySize >= *saved.ReplayBytes &&
 		saved.ReplayAppliedSeq != nil && *saved.ReplayAppliedSeq >= 0 &&
 		saved.MessageCount != nil && *saved.MessageCount >= 0
-	return &loadPlan{id: id, path: path, eventPath: eventPath, eventSize: eventSize, replay: replay, saved: &saved, valid: valid}, nil
+	// 附件地址和文件改动按工作目录算出，搬家后从事件日志整份重建投影，新 meta 随加载写回。
+	// 以前各次搬家的区间原样保留，事件只按它当时所在的工作目录换算
+	relocated := relocateDefaultWorkspace(&saved.SessionInfo, s.profileDir)
+	return &loadPlan{id: id, path: path, eventPath: eventPath, eventSize: eventSize, replay: replay, saved: &saved, valid: valid && !relocated, relocated: valid && relocated, rebased: relocated}, nil
 }
 
 func (s *Store) state(id string) (*state, error) {
@@ -294,19 +303,61 @@ func (s *Store) state(id string) (*state, error) {
 	return s.load(plan)
 }
 
+// fromCheckpoint 按 meta 里的检查点恢复状态：会话信息取 meta，事件从检查点之后接着投影。
+func (s *Store) fromCheckpoint(plan *loadPlan) *state {
+	saved := plan.saved
+	st := s.newState(plan.path, &saved.SessionInfo)
+	st.dirty = false
+	st.checkpoint = checkpoint{SchemaVersion: SchemaVersion, ReplayVersion: ReplayVersion, Engine: "ohmyagent", EngineSessionID: plan.id, ReplayGeneration: *saved.ReplayGeneration, LastEventSeq: deref(saved.LastEventSeq), ReplayAppliedSeq: *saved.ReplayAppliedSeq, EventsOffset: *saved.EventsOffset, ReplayBytes: *saved.ReplayBytes, MessageCount: *saved.MessageCount}
+	st.lastSeq = *saved.ReplayAppliedSeq
+	st.eventBytes = *saved.EventsOffset
+	st.replayBytes = *saved.ReplayBytes
+	st.messages = *saved.MessageCount
+	return st
+}
+
+// replayEvents 从 st.eventBytes 处起逐条投影事件日志，回放记录写进 replayPath（为空时不写）；返回最后一条完整事件的结束位置。
+func (s *Store) replayEvents(st *state, eventPath, replayPath string) (int64, error) {
+	completeBytes := st.eventBytes
+	_, err := readLines(eventPath, st.eventBytes, func(line Line) error {
+		var event Event
+		if err := json.Unmarshal(line.Raw, &event); err != nil {
+			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
+		}
+		var probe struct {
+			JSONRPC string `json:"jsonrpc"`
+		}
+		_ = json.Unmarshal(event.Message, &probe)
+		if event.Version != 1 || event.Seq != st.lastSeq+1 || event.At == "" || probe.JSONRPC != "2.0" {
+			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
+		}
+		st.lastSeq = event.Seq
+		st.eventBytes = line.End
+		if _, err := s.project(st, &event, replayPath); err != nil {
+			return err
+		}
+		completeBytes = line.End
+		return nil
+	})
+	return completeBytes, err
+}
+
+// latestInfo 是没有搬家时会加载出的会话信息：meta 加上检查点之后的事件（标题、状态、错误……）。只取信息，不写回放记录。
+func (s *Store) latestInfo(plan *loadPlan) (*SessionInfo, error) {
+	st := s.fromCheckpoint(plan)
+	if _, err := s.replayEvents(st, plan.eventPath, ""); err != nil {
+		return nil, err
+	}
+	return st.info, nil
+}
+
 // load 从检查点或从头重放事件日志。
 func (s *Store) load(plan *loadPlan) (*state, error) {
 	saved := plan.saved
 	rebuild := !plan.valid
 	var st *state
 	if plan.valid {
-		st = s.newState(plan.path, &saved.SessionInfo)
-		st.dirty = false
-		st.checkpoint = checkpoint{SchemaVersion: SchemaVersion, ReplayVersion: ReplayVersion, Engine: "ohmyagent", EngineSessionID: plan.id, ReplayGeneration: *saved.ReplayGeneration, LastEventSeq: deref(saved.LastEventSeq), ReplayAppliedSeq: *saved.ReplayAppliedSeq, EventsOffset: *saved.EventsOffset, ReplayBytes: *saved.ReplayBytes, MessageCount: *saved.MessageCount}
-		st.lastSeq = *saved.ReplayAppliedSeq
-		st.eventBytes = *saved.EventsOffset
-		st.replayBytes = *saved.ReplayBytes
-		st.messages = *saved.MessageCount
+		st = s.fromCheckpoint(plan)
 		// replay 写入完成、meta 尚未更新时发生崩溃：截掉未提交投影，再按事件重做
 		if size, _ := fileSize(plan.replay); size > *saved.ReplayBytes {
 			if err := os.Truncate(plan.replay, *saved.ReplayBytes); err != nil {
@@ -335,27 +386,7 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 		}
 		defer os.Remove(rebuiltPath)
 	}
-	completeBytes := st.eventBytes
-	_, err := readLines(plan.eventPath, st.eventBytes, func(line Line) error {
-		var event Event
-		if err := json.Unmarshal(line.Raw, &event); err != nil {
-			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
-		}
-		var probe struct {
-			JSONRPC string `json:"jsonrpc"`
-		}
-		_ = json.Unmarshal(event.Message, &probe)
-		if event.Version != 1 || event.Seq != st.lastSeq+1 || event.At == "" || probe.JSONRPC != "2.0" {
-			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
-		}
-		st.lastSeq = event.Seq
-		st.eventBytes = line.End
-		if _, err := s.project(st, &event, rebuiltPath); err != nil {
-			return err
-		}
-		completeBytes = line.End
-		return nil
-	})
+	completeBytes, err := s.replayEvents(st, plan.eventPath, rebuiltPath)
 	if err != nil {
 		return nil, err
 	}
@@ -373,6 +404,22 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 		if err := os.Rename(rebuiltPath, plan.replay); err != nil {
 			return nil, err
 		}
+	}
+	if plan.relocated {
+		// 只有文件改动随新目录重算。标题、模式、状态等按没有搬家时的规则得出：meta 加上检查点之后的事件。
+		// 从头重放得不到 meta 里那些没有事件的改动（改名、置顶……），直接取 meta 又会丢掉检查点之后才记下的标题、错误
+		latest, err := s.latestInfo(plan)
+		if err != nil {
+			return nil, err
+		}
+		latest.Files = st.info.Files
+		*st.info = *latest
+	}
+	if n := len(st.info.Relocations); plan.rebased && n > 0 && st.info.Relocations[n-1].Until == nil {
+		// 这次搬走的目录到此为止；此后新记下的事件不再按它换算
+		seq := st.lastSeq
+		st.info.Relocations[n-1].Until = &seq
+		st.dirty = true
 	}
 	s.cache[plan.id] = st
 	// 从磁盘装入意味着引擎里的进程和子代理都不在了
@@ -436,14 +483,17 @@ func (s *Store) project(st *state, event *Event, replayPath string) ([]*ReplayRe
 	return records, nil
 }
 
+// appendReplay 把回放记录追加到 replayPath；为空时只计数不写（只为算出会话信息的重放）。
 func (s *Store) appendReplay(st *state, records []*ReplayRecord, replayPath string) error {
 	for _, rec := range records {
 		line, err := encodeLine(rec)
 		if err != nil {
 			return err
 		}
-		if err := appendFile(replayPath, line); err != nil {
-			return err
+		if replayPath != "" {
+			if err := appendFile(replayPath, line); err != nil {
+				return err
+			}
 		}
 		st.replayBytes += int64(len(line))
 		st.messages++
@@ -997,6 +1047,8 @@ func (s *Store) summary(id string) *Summary {
 		var saved SessionInfo
 		if data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json")); err == nil && json.Unmarshal(data, &saved) == nil && saved.ID == id && saved.Cwd != "" && saved.Status != "" && saved.UpdatedAt != "" {
 			saved.normalize()
+			// 列表只换内存里的路径；写回 meta 与重建投影等会话真正被打开时再做
+			relocateDefaultWorkspace(&saved, s.profileDir)
 			info = &saved
 		} else {
 			st, err := s.state(id)
@@ -1071,10 +1123,13 @@ func (s *Store) FileTool(id, path, toolCallID, messageID string) (*ToolCall, err
 	if wanted == "" {
 		wanted = file.ToolCallID
 	}
+	// 搬家前的调用按旧目录换算过，搬家后写到旧位置的没有换算：两种写法都认
 	matches := func(tool *ToolCall) bool {
-		for _, change := range successfulFileChanges(tool, st.info.Cwd, "") {
-			if change.Path == path {
-				return true
+		for _, previous := range [][]string{relocatedFrom(st.info), nil} {
+			for _, change := range successfulFileChanges(tool, st.info.Cwd, previous, "") {
+				if change.Path == path {
+					return true
+				}
 			}
 		}
 		return false

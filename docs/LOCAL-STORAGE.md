@@ -35,10 +35,17 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 外部浏览器控制另有 main 管理的 `profiles/<accountId>/browser/sessions/<sessionId>/operations.jsonl`、`artifacts/` 与 `uploads/`。操作通过真实工具调用 ID 与引擎历史关联，原有 `events.jsonl` 仍只保留原始引擎消息。控制状态和元素引用不持久化；删除墓碑防止迟到操作恢复已删记录。上传副本按会话和标签页归属，15 分钟有效，过期 / 撤权后回收，在途租约结束前保留；新进程清理没有有效授权的旧副本。截图 / 结构产物与上传副本分别受每账号 256 MiB 配额约束。浏览器自身 Cookie 和完成的下载文件由 Chrome / Edge 持有。设备级 `browser-host/registration*.json` 记录 native host 安装状态及 manifest 摘要，只清理本安装实例的注册；AppImage 的稳定 helper 也放在该目录。详见 [浏览器控制](BROWSER-CONTROL.md)。
 
+`<userData>` 默认是系统的应用数据目录（Windows 为 `%APPDATA%\MonkeyAI`）。Windows 上可以在「设置 → 存储」改到其他位置：把现有数据迁移过去，或者不迁移、在新位置从一份新数据开始（原位置的数据原样保留）；选中已有 MonkeyAI 数据的文件夹时直接使用那份数据。macOS 和 Linux 的设置里没有这个入口，要换位置用 `MONKEYAI_USER_DATA`；位置记录的读取与迁移、恢复流程各平台通用，已有记录照常生效。
+位置记录不放在任何数据目录里：Windows 是 `%LOCALAPPDATA%\MonkeyAI\data-location.json`（应用自己的文件夹，不随漫游配置文件到别的机器），其他平台是应用数据目录下的 `MonkeyAI.location.json`（那里的 `MonkeyAI` 目录就是默认数据目录，只能放在旁边）；开发版的名字是 `MonkeyAI Dev`。它由 main 写，记录当前数据目录、待执行的迁移、待删的旧数据（以及要迁到哪里之后才删）、失败迁移留下的待收拾目录和上次迁移结果；ready 前据它定下 userData。用户删掉旧数据文件夹不会带走它。位置不可用时，恢复界面用它旁边的临时 userData（Windows 是同一文件夹下的 `recovery\`，其他平台是 `MonkeyAI.recovery`）。
+数据目录根下的 `.monkeyai-data.json` 是 main 写的目录标识，用来识别真正的数据目录。迁移时复制先进目标里的 `.migration/copy` 暂存目录，核对完才把顶层条目改名挪到根下；迁移窗口自己的 Chromium 数据在 `.migration/shell`，新位置正常启动后整个 `.migration` 删掉。迁移过程中目标里有 `.monkeyai-incomplete`，内容记着已经挪到根下的条目名，带着它的半截副本不会被当成数据目录，清理时也只删暂存目录和这些名字；复制成功时等位置记录切过去才删，回滚或收拾时最后删，没删干净时它还在。删除旧数据时旧目录里先写 `.monkeyai-deleting`，整个目录删完才没：删到一半的旧目录不会被当成数据切回去。
+普通对话的工作目录跟着数据目录搬家：runtime 读取会话 `meta.json` 时把旧的 `workspaces/chat-*` 换到当前 profile 下，每次搬家在 `relocations` 里记一条旧路径和它作为工作目录期间的事件序号区间。落在某个区间里的历史按那个旧路径换算，历史里的文件仍能打开；搬家后模型照旧路径写到旧位置的文件如实记成旧路径。页面传来的路径不换算。迁移流程见 [数据存储位置](DATA-LOCATION-PLAN.md)。
+
 ```text
 <userData>/
+  .monkeyai-data.json                   main：数据目录标识（dataId）；位置记录里的 dataId 与它一致才使用这个目录
   accounts.json                         main：账号索引、当前账号、上次服务器
   prefs.json                            main：主题、语言、面板状态、改过的快捷键、更新偏好
+  logs/data-migration.log               main：迁移结果；成功写在新位置，失败写在原位置
   profiles/<accountId>/
     auth.json                           main：登录态（用户、服务器、是否登录）与数据密钥的密文
     credentials.enc.json                runtime：OAuth token 与网关调用密钥，用数据密钥加密
@@ -103,7 +110,7 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
 退出登录时 runtime 先撤销网关调用密钥（还需要 access token），删掉 credentials.enc.json，再撤销 OAuth token；runtime 不在运行时 main 把数据密钥交给 `monkeyai-runtime logout` 替它撤销（access token 快到期先续一次，删网关密钥，撤销两个 token，最后删文件；撤销期间一次新登录写进来的凭据不删），并兜底删文件。
 取消登录会关掉 login 子进程的 stdin：它中断回调等待与 token 交换，已拿到的 token 撤销；落盘指令写出之后只剩本机落盘，不再打断，凭据文件与账号索引不会对不上。
-开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录。
+开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录，优先于位置记录，此时设置页不能更改数据位置。
 模型配置视图不会暴露网关密钥。
 数据密钥用于凭据文件与本机 MCP，经 stdin 的 init 行交给 runtime（`login` 的落盘指令与 `logout` 同样走 stdin），不进参数、不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
 

@@ -12,6 +12,7 @@
 - `BROWSER-CONTROL.md`：浏览器控制的使用入口和能力边界。
 - `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本、macOS 图标兼容检查、WebDAV 产物上传配置与发布步骤。
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
+- `DATA-LOCATION-PLAN.md`：自定义数据存储位置、整体迁移与普通对话工作目录修正的方案。
 - `DESIGN-CANVAS-ARCHITECTURE.md`：本地无限画布的目标、范围和架构。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。
 - `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方。

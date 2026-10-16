@@ -76,6 +76,14 @@ type Task struct {
 	ExitCode       *int64 `json:"exitCode,omitempty"`
 }
 
+// Relocation 是一次搬家前的工作目录：From 在事件序号 (After, Until] 期间是会话的工作目录。
+// Until 为空表示正在为这次搬家重放，区间延伸到事件日志末尾。
+type Relocation struct {
+	From  string `json:"from"`
+	After int64  `json:"after"`
+	Until *int64 `json:"until,omitempty"`
+}
+
 // SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
 type SessionInfo struct {
 	ID                          string                     `json:"id"`
@@ -108,6 +116,8 @@ type SessionInfo struct {
 	Agent                       *Agent                     `json:"agent,omitempty"`
 	Tasks                       *[]Task                    `json:"tasks,omitempty"`
 	Capabilities                *map[string]map[string]any `json:"capabilities,omitempty"`
+	// Relocations 是数据目录搬家前普通对话用过的工作目录，按时间先后；每条只管它作为工作目录期间的事件
+	Relocations []Relocation `json:"relocations,omitempty"`
 	// Design 是旧版本设计会话的字段，读取时迁成 capabilities.design
 	Design map[string]any `json:"design,omitempty"`
 }

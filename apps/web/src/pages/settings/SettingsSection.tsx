@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
- * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观分区提供明暗、主题色和语言选择。
+ * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容（含存储分区）；外观分区提供明暗、主题色和语言选择。
  * [POS]: 设置页的分区路由；外观设置在本文件组合。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,7 @@ import { ModelsSection } from './sections/ModelsSection'
 import { RulesSection } from './sections/RulesSection'
 import { ShortcutsSection } from './sections/ShortcutsSection'
 import { SkillsSection } from './sections/SkillsSection'
+import { StorageSection } from './sections/StorageSection'
 import { ToolsSection } from './sections/ToolsSection'
 import { UpdatesSection } from './sections/UpdatesSection'
 import { RefreshResources, useSettingsData } from './shared'
@@ -131,6 +132,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     experts: ExpertsSection,
     appearance: AppearanceSection,
     shortcuts: ShortcutsSection,
+    storage: StorageSection,
     updates: UpdatesSection,
     diagnostics: DiagnosticsSection,
     about: AboutSection,

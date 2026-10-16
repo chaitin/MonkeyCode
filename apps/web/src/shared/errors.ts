@@ -6,7 +6,7 @@ export function errorMessage(error: unknown): string {
   const unwrap = (value: unknown, depth: number): string => {
     if (depth > 5 || value == null || seen.has(value)) return ''
     seen.add(value)
-    if (typeof value === 'string') return value.replace(/^Error invoking remote method '[^']+': /, '').replace(/^(?:OAuthError|Error): /, '').trim()
+    if (typeof value === 'string') return value.replace(/^Error invoking remote method '[^']+': /, '').replace(/^(?:OAuthError|CodedError|Error): /, '').trim()
     if (typeof value !== 'object') return ''
     const object = value as { message?: unknown; data?: unknown; details?: unknown; reason?: unknown }
     const message = typeof object.message === 'string' ? unwrap(object.message, depth + 1) : ''
@@ -54,6 +54,25 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.logsOpenFailed]: 'errors.codes.logs_open_failed',
   [ErrorCode.resourceRevisionConflict]: 'errors.codes.resource_revision_conflict',
   [ErrorCode.captureFailed]: 'errors.codes.capture_failed',
+  [ErrorCode.dataLocationLocked]: 'errors.codes.data_location_locked',
+  [ErrorCode.dataLocationUnchanged]: 'errors.codes.data_location_unchanged',
+  [ErrorCode.dataLocationNested]: 'errors.codes.data_location_nested',
+  [ErrorCode.dataLocationNotEmpty]: 'errors.codes.data_location_not_empty',
+  [ErrorCode.dataLocationNotWritable]: 'errors.codes.data_location_not_writable',
+  [ErrorCode.dataLocationNoSpace]: 'errors.codes.data_location_no_space',
+  [ErrorCode.dataLocationNetwork]: 'errors.codes.data_location_network',
+  [ErrorCode.dataLocationReserved]: 'errors.codes.data_location_reserved',
+  [ErrorCode.dataLocationExpired]: 'errors.codes.data_location_expired',
+  [ErrorCode.dataLocationUnavailable]: 'errors.codes.data_location_unavailable',
+  [ErrorCode.dataLocationCopyFailed]: 'errors.codes.data_location_copy_failed',
+  [ErrorCode.dataLocationVerifyFailed]: 'errors.codes.data_location_verify_failed',
+  [ErrorCode.dataLocationCancelled]: 'errors.codes.data_location_cancelled',
+  [ErrorCode.dataLocationNotData]: 'errors.codes.data_location_not_data',
+  [ErrorCode.dataLocationBusy]: 'errors.codes.data_location_busy',
+  [ErrorCode.dataLocationUnsupported]: 'errors.codes.data_location_unsupported',
+  [ErrorCode.dataLocationRecord]: 'errors.codes.data_location_record',
+  [ErrorCode.dataLocationInUse]: 'errors.codes.data_location_in_use',
+  [ErrorCode.invalidPath]: 'errors.codes.invalid_path',
 }
 
 /** 运行时用 invalid_params 的 reason 报的原因码；信封里只有 "Invalid params"，不翻就只能给用户看原因码本身 */

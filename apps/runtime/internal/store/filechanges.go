@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖工具调用结果和本机工作目录。
+ * [INPUT]: 依赖工具调用结果、本机工作目录与搬家前的旧工作目录。
  * [OUTPUT]: 提供成功文件改动的统一提取。
  * [POS]: 投影与统计共同使用的文件变更规则。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -18,11 +18,12 @@ var patchLine = regexp.MustCompile(`^\*\*\* (Add File|Update File|Delete File|Mo
 
 // SuccessfulFileChanges 供本机投影和统计采集共享文件改动规则。
 func SuccessfulFileChanges(tool *ToolCall, cwd string) []FileChange {
-	return successfulFileChanges(tool, cwd, "")
+	return successfulFileChanges(tool, cwd, nil, "")
 }
 
 // successfulFileChanges 从成功的 Write、Edit、NotebookEdit 和 apply_patch 调用里得出文件改动。
-func successfulFileChanges(tool *ToolCall, cwd, messageID string) []FileChange {
+// previous 是搬家前的工作目录：工具输入里落在旧目录下的绝对路径换到 cwd 下。
+func successfulFileChanges(tool *ToolCall, cwd string, previous []string, messageID string) []FileChange {
 	output := ""
 	if tool.Output != nil {
 		output = *tool.Output
@@ -85,15 +86,15 @@ func successfulFileChanges(tool *ToolCall, cwd, messageID string) []FileChange {
 		if strings.ContainsRune(item.path, 0) {
 			continue
 		}
-		out = append(out, FileChange{Path: resolvePath(cwd, item.path), Operation: item.operation, ToolCallID: tool.ID, MessageID: messageID})
+		out = append(out, FileChange{Path: resolvePath(cwd, previous, item.path), Operation: item.operation, ToolCallID: tool.ID, MessageID: messageID})
 	}
 	return out
 }
 
-// resolvePath 与 path.resolve(cwd, p) 一致。
-func resolvePath(cwd, p string) string {
+// resolvePath 与 path.resolve(cwd, p) 一致；落在旧工作目录下的绝对路径换到 cwd 下。
+func resolvePath(cwd string, previous []string, p string) string {
 	if filepath.IsAbs(p) {
-		return filepath.Clean(p)
+		return rebasePath(cwd, previous, filepath.Clean(p))
 	}
 	return filepath.Join(cwd, p)
 }

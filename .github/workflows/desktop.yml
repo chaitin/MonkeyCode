@@ -184,6 +184,11 @@ jobs:
         if: matrix.platform == 'win'
         run: pnpm --filter @monkeyai/desktop smoke:installer
 
+      # 设置里只有 Windows 能更改数据位置。迁移窗口里的复制、取消与恢复在真实 Electron 里回归：路径、文件占用和链接行为只有真机才测得到。
+      - name: Verify data location migration
+        if: matrix.platform == 'win'
+        run: pnpm --filter @monkeyai/desktop smoke:data-location
+
       # 构建保持 ARM64 host；烟测用独立 x64 Electron 与 x64 Node，避免误测保留的 host binaries。
       # runner 必须预装 Rosetta；缺失时架构探测直接失败，不跳过验证。
       - name: Prepare x64 Electron smoke runtime

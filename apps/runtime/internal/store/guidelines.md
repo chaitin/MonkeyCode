@@ -9,7 +9,7 @@
 - `connectorkeys_test.go`：验证旧选择按已知 ID 精确迁移、新旧并存时旧键优先、认不出的旧键不动，迁移后写回 prefs.json。
 - `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。
 - `display_test.go`：验证网关把请求被拒包成 5xx 时仍归为请求被拒，工具名被拒单独成码。
-- `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取。
+- `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取，旧工作目录下的绝对路径换到当前目录。
 - `files.go`：原子文件替换和 JSON 编码；WriteDurable 为统计提交提供可确认落盘。
 - `jsonl.go`：Line 是 JSONL 文件里的一条记录：字节区间 [Start, End) 含换行，Raw 不含换行。
 - `localconfig.go`：本机偏好（prefs.json）、本机规则、本机 MCP（加密）与草稿。模型定义由服务端管理，不在这里保存。
@@ -17,7 +17,9 @@
 - `profile.go`：profile 根下的本机文件：projects.json（项目书签）、drafts.json（输入框草稿）。
 - `projector.go`：投影：直接消费引擎原始 JSON-RPC 事件，生成展示用的消息与工具记录；实时持久化和恢复重放共用，不依赖 ACP 通知。
 - `queue.go`：待发送列表 queue.json：独立加载，历史与列表不读取它的正文；首次加载是本次 runtime 的恢复边界。
-- `sessions.go`：会话存储入口；上报队列不进入 meta.json；会话存取、历史投影及持久化游标。
+- `relocate.go`：数据目录搬家后修正普通对话的工作目录（workspaces/chat-*），每次搬家记下旧工作目录与它在用期间的事件区间，只把区间内事件里落在那个旧目录下的绝对路径换到当前目录。
+- `relocate_test.go`：验证 profile 整体搬家后列表只改内存、打开时重建投影并写回 meta、会话信息除路径外不变、检查点落后于事件日志时会话信息与没搬家时一致、搬家后写到旧位置的文件不被换算、多次搬家各按自己的区间换算，以及子会话与不该修正的工作区。
+- `sessions.go`：会话存储入口；上报队列不进入 meta.json；会话存取、历史投影及持久化游标；读取时修正随数据目录搬家的普通对话工作目录（会话信息照常取 meta 与检查点之后的事件，投影按新目录整份重建）。
 - `sessions_race_test.go`：改状态只写真正变了的字段：会话记录与管理器里的实例共享同一个对象，会话 id、cwd 这类不变的字段不被重写。
 - `sessions_test.go`：验证 sessions 的行为；入口 newHistoryFixture、open、create、path。
 - `skillpackage.go`：技能包读写、发现和元信息预检；ZIP 入口共用 skillzip 的路径规则。

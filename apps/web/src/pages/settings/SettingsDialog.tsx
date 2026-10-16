@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置分区目录、路由 hook 和 SettingsSection。
+ * [INPUT]: 依赖设置分区分组、路由 hook（含当前平台可用的分区）和 SettingsSection。
  * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区。
  * [POS]: 覆盖工作台的设置入口；焦点和嵌套弹窗由共享 Dialog 协调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,14 +11,14 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Separator } from '@monkeyai/ui/components/separator'
 import { cn } from '@monkeyai/ui/lib/utils'
-import { SETTINGS_SECTIONS, SETTINGS_SECTION_GROUPS } from '@/features/settings/sections'
+import { SETTINGS_SECTION_GROUPS } from '@/features/settings/sections'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { SettingsSection } from './SettingsSection'
 
 // 设置覆盖在当前工作台上；焦点、Esc 和嵌套编辑弹窗的关闭交给 Dialog 管理。
 export function SettingsDialog() {
   const { t } = useTranslation()
-  const { isOpen, section, show, close } = useSettingsDialog()
+  const { isOpen, section, sections, show, close } = useSettingsDialog()
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
@@ -39,7 +39,7 @@ export function SettingsDialog() {
             {SETTINGS_SECTION_GROUPS.map(group => <div key={group} className={cn('shrink-0', group === 'support' && 'sm:mt-auto sm:pt-3')}>
               {group === 'support' ? <Separator className="mb-3 hidden sm:block" /> : <p className="mb-2 hidden px-2 text-xs font-medium text-muted-foreground sm:block">{t('settings.groups.' + group)}</p>}
               <ul className="flex w-max gap-1 sm:w-full sm:flex-col">
-                {SETTINGS_SECTIONS.filter(item => item.group === group).map((s) => (
+                {sections.filter(item => item.group === group).map((s) => (
                   <li key={s.id} className="w-32 shrink-0 sm:w-full">
                     <Button
                       type="button"

@@ -23,6 +23,9 @@
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
 - `chrome-login.test.mjs`：验证 Cookie 解密、主机摘要与过期时间；固定最近使用档案及摘要来源，档案缺失、损坏或解密失败不跨档案回退，跳过 CHIPS 分区 Cookie 并兼容旧版数据库。
 - `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。
+- `data-location-smoke.mjs`：真实 Electron 跑迁移、重新开始、取消与恢复四种情形（发行构建只在 Windows 上跑）；默认位置与位置记录放在临时 appData，验证进度页、经暂存目录复制并挪到位、重新开始不复制也不删原数据、点取消按钮真的中止、位置记录、重启请求、不可用位置不建空目录，以及恢复时的决定记进数据目录。
+- `data-location.test.mjs`：验证启动解析（含删到一半的目录、默认位置上没复制完的副本）、目标校验（别名路径、系统杂项、半截副本、用户后放进去的文件、变成链接的目标、位置记录与恢复目录、同名空文件夹、试写不留痕迹、写不进去的已有数据）、恢复界面指定数据时的检查、缓存跳过、只读目录与链接（挪到位后指向最终位置）、等旧实例退出（发起已久不等）、迁移成败后的位置记录（记录写不进去时下次重来、待删登记随复制带走）、复制中用户放进目标的文件不被覆盖或删除、重新开始（不读不删原数据、先清掉半截副本）、回滚失败时的未完成标识与记下的清理范围，以及旧数据删除的安全检查与删除中标识；macOS 上用不可变标志模拟被占用的文件。
+- `data-storage.test.mjs`：用 Electron 与账号替身验证存储位置 IPC：计划 token 只用一次、确认前复查目标、重新开始只用于空目标且不删原数据、放不下现有数据时仍可重新开始、位置记录所在文件夹不能选、记录损坏不覆盖、环境变量锁定、Windows 以外不能更改、只在迁移目标上且密钥确认后才删旧数据、确认迁移取消待删、迁移已提交时才去掉残留的未完成标识、启动后的收拾不碰当前数据、失败残留只收一次、回滚没删干净的半截副本按记下的范围接着删。
 - `desktop-entry.test.mjs`：验证 Linux + Wayland + AppImage 的入口检测、.desktop 内容、图标安装与提示开关；写入落在临时 XDG 目录。
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
@@ -30,7 +33,7 @@
 - `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。
 - `dpapi.test.mjs`：DPAPI 解密程序的进程边界：密文只经 stdin、明文只从 stdout 读回，不开控制台窗口，缺程序、超时、非零退出和超长输入都带 chrome_import_unavailable。
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
-- `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE；资源与 payload smoke 共用启动参数，仅 MONKEYAI_TEST_NO_SANDBOX=1 显式添加 --no-sandbox，供受限 CI 容器测试使用，默认保留 sandbox，不供产品入口使用。
+- `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE；资源、payload 与数据位置 smoke 共用启动参数，仅 MONKEYAI_TEST_NO_SANDBOX=1 显式添加 --no-sandbox，供受限 CI 容器测试使用，默认保留 sandbox，不供产品入口使用。
 - `electron-environment.test.mjs`：以真实子进程验证环境清理、默认及显式 sandbox 开关参数、含空格入口和输入不变性。
 - `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。

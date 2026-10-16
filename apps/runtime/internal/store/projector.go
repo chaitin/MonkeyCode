@@ -416,7 +416,7 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		if old == nil {
 			current.Parts = append(current.Parts, Part{Type: "tool_call", ToolCallID: id})
 		}
-		if files := successfulFileChanges(tool, p.info.Cwd, current.ID); len(files) > 0 {
+		if files := successfulFileChanges(tool, p.info.Cwd, relocatedRoots(p.info, event.Seq), current.ID); len(files) > 0 {
 			current.Files = mergeFileChanges(current.Files, files)
 			p.info.Files = mergeFileChanges(p.info.Files, files)
 		}

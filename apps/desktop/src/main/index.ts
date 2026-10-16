@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、账号与运行时模块、界面资源协议和原生恢复策略。
- * [OUTPUT]: 启动桌面宿主，注册 IPC、系统协议、托盘菜单及进程退出清理。
- * [POS]: 桌面主进程装配入口；安全存储检测和恢复界面不依赖 renderer 或 runtime。
+ * [INPUT]: 依赖 Electron 生命周期、数据位置解析、账号与运行时模块、界面资源协议和原生恢复策略。
+ * [OUTPUT]: 启动桌面宿主，注册 IPC、系统协议、托盘菜单及进程退出清理；迁移与位置不可用时改走对应的启动模式。
+ * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { join, resolve } from 'node:path'
@@ -51,6 +51,9 @@ import { trayMenuTemplate } from './tray-menu'
 import { setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 import { listSystemFonts } from './fonts'
+import { locationPaths, resolveStartup, type Startup } from './data-location'
+import { runMigration, runRecovery } from './data-migration'
+import { setupDataStorage } from './data-storage'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
 
@@ -251,13 +254,24 @@ function createTray(): void {
 }
 
 // ready 前区分应用名称和数据目录；Electron 用应用名称命名系统钥匙串。
-// MONKEYAI_USER_DATA 可指定独立目录，用于同时跑多个测试实例。
+// 数据目录按 MONKEYAI_USER_DATA（测试、多开）→ 位置记录 → 默认位置决定（data-location.ts）。
+// 开发版改了应用名，Electron 的默认 userData 不跟着变，默认位置要自己拼。
+// 位置记录放在任何数据目录之外：Windows 上是 %LOCALAPPDATA%\MonkeyAI\（不随漫游配置文件到别的机器），其他平台在默认数据目录旁边。
 if (!app.isPackaged) app.setName('MonkeyAI Dev')
-if (process.env.MONKEYAI_USER_DATA) {
-  app.setPath('userData', process.env.MONKEYAI_USER_DATA)
-} else if (!app.isPackaged) {
-  app.setPath('userData', join(app.getPath('appData'), app.getName()))
+const defaultDataDir = app.isPackaged ? app.getPath('userData') : join(app.getPath('appData'), app.getName())
+const location = locationPaths({ platform: process.platform, localAppData: process.env.LOCALAPPDATA, appData: app.getPath('appData'), name: app.getName() })
+const dataPaths = { defaultDir: defaultDataDir, locationFile: location.file, recoveryDir: location.recoveryDir }
+function resolveDataStartup(): Startup {
+  try {
+    return resolveStartup({ env: process.env.MONKEYAI_USER_DATA, defaultDir: defaultDataDir, ...location })
+  } catch (error) {
+    // 连位置记录都读写不了（多半是系统盘满了）：说明原因后退出，不带着一个猜出来的目录启动
+    dialog.showErrorBox('MonkeyAI', `MonkeyAI cannot start: ${error instanceof Error ? error.message : String(error)}`)
+    return process.exit(1)
+  }
 }
+const startup = resolveDataStartup()
+if (startup.userData !== app.getPath('userData')) app.setPath('userData', startup.userData)
 // 应用名和数据目录定好之后再开文件日志：日志目录跟着应用名走，之后的 console 输出都进文件
 setupLogging()
 // 崩溃转储只留在本机（userData/Crashpad），不上传：渲染进程再消失时能从 dump 和 main.log 里分清是 OOM 还是崩溃
@@ -268,9 +282,14 @@ app.on('child-process-gone', (_event, details) => {
   writeLog(details.reason === 'clean-exit' ? 'info' : 'error', 'main', `${details.type} process${name ? ` ${name}` : ''} gone: ${details.reason} (exit code ${details.exitCode})`)
 })
 
+// 迁移数据、数据位置不可用这两种启动只显示自己的窗口，结束后重启；不注册协议、不拉起运行时和主窗口。
 // 单实例：再次启动只唤起已有窗口，不起第二套壳和运行时。
 // 拿不到锁的实例只退出，不注册协议、不拉起运行时；quit 是异步的，ready 可能先到。
-if (!app.requestSingleInstanceLock()) {
+if (startup.kind === 'migrate') {
+  runMigration(startup, dataPaths)
+} else if (startup.kind === 'recover') {
+  runRecovery(startup, dataPaths)
+} else if (!app.requestSingleInstanceLock()) {
   writeLog('info', 'main', 'another instance is already running, quitting')
   app.quit()
 } else {
@@ -291,6 +310,7 @@ function onReady(): void {
     userDataDir: app.getPath('userData'),
   }))
   handle('fonts:list', none, () => listSystemFonts())
+  setupDataStorage({ source: startup.kind === 'env' ? 'env' : startup.kind === 'normal' ? startup.source : 'default', ...dataPaths })
   // Linux Wayland 的窗口图标要 .desktop，AppImage 不自带系统入口；查询随时可用，安装只在该平台成功
   handle('linux:desktopEntry:status', none, () => linuxDesktopEntryStatus())
   handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry())
