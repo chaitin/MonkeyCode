@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, win7Publisher } from './package-config.mjs'
 import { artifactPrefixes, desktopDirectory, updateBase } from './package-target.mjs'
-import { cleanBuildInputs, packageCommands } from './package.mjs'
+import { cleanBuildInputs, packageCommands, verifyWin7BuildInputs } from './package.mjs'
 import { binFiles, goPrograms, resourcesProblems, WIN7_BIN_FILTER, WIN7_BUILD_FILES } from './package-manifest.mjs'
 import { expectedFuses, EXPECTED_FUSES } from './package-fuses.mjs'
 import { writeDesktopVersions } from './version.mjs'
@@ -93,4 +93,19 @@ test('Rust 原生构建固定 CRT/API 参数，并拒绝非 Windows 或未激活
   assert.match(env.CFLAGS,/_WIN32_WINNT=0x0601/)
   assert.match(env.CARGO_ENCODED_RUSTFLAGS,/target-feature=\+crt-static/)
   assert.equal(env.RUSTUP_TOOLCHAIN,'nightly-2025-05-21')
+})
+
+test('Mac 组包按缺失 Rust 输入报错，不再按操作系统一律拒绝', t => {
+  const project=mkdtempSync(join(tmpdir(),'win7-host-input-'));t.after(()=>rmSync(project,{recursive:true,force:true}))
+  assert.doesNotThrow(()=>verifyWin7BuildInputs(project,{os:'win',arch:'x64'},{platform:'darwin',env:{}}))
+  assert.doesNotThrow(()=>verifyWin7BuildInputs(project,target,{platform:'win32',env:{}}))
+  assert.throws(()=>verifyWin7BuildInputs(project,target,{platform:'darwin',env:{}}),/MONKEYAI_WIN7_RIPGREP_DIR/)
+})
+
+test('预编译输入不能放在随后清空的输出目录，失败不删除输入', t => {
+  const project=mkdtempSync(join(tmpdir(),'win7-protect-input-'));t.after(()=>rmSync(project,{recursive:true,force:true}))
+  const input=join(project,'apps/desktop-win7/resources/bin/win-x64')
+  mkdirSync(input,{recursive:true});writeFileSync(join(input,'keep'),'sentinel')
+  for (const platform of ['darwin','win32']) assert.throws(()=>verifyWin7BuildInputs(project,target,{platform,env:{MONKEYAI_WIN7_RIPGREP_DIR:input}}),/不能位于将被清理/)
+  assert.equal(readFileSync(join(input,'keep'),'utf8'),'sentinel')
 })

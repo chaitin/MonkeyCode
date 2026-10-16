@@ -252,7 +252,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 
 ### 4.6 Rust 工具链
 
-两个 Rust 程序都改在 **Windows CI runner 上用 MSVC 原生构建**，不再用 cargo-xwin 加自行归档的 SDK。老分支的 `win7-sdk.lock.json` 标着 `vendorOriginVerified: false`，SDK 来源一直没法证明，这是它 G3 的硬阻塞。runner 自带的 Visual Studio 正是微软官方来源。
+两个 Rust 程序保留在 **Windows CI runner 上用 MSVC 原生构建**，不再用 cargo-xwin 加自行归档的 SDK。老分支的 `win7-sdk.lock.json` 标着 `vendorOriginVerified: false`，SDK 来源一直没法证明，这是它 G3 的硬阻塞。runner 自带的 Visual Studio 正是微软官方来源。此要求只约束 Rust 产物的生成，不约束整包组装主机；Mac 可以读取经过校验的 Rust 输入，继续编译 Go/Web/宿主和组包。
 
 | 程序 | 工具链 | 参数 |
 | --- | --- | --- |
@@ -424,7 +424,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 
 剩余交付阻塞：
 
-1. Windows x64 MSVC runner 上完成 ripgrep、Office、最终引擎、NSIS 与完整包校验。
+1. 取得经过校验的 ripgrep、Office 产物；再在 Mac 或 Windows 完成最终引擎、NSIS 与完整包校验。
 2. 提供 Win7 SP1 x64 基线、裸 SP1 与企业镜像，逐项完成 W01–W15；现有本机 smoke 不能替代。
 3. 确认首版裁减范围、补丁基线、维护期限与独立更新源；提供签名证书的完整 Subject 配置。无需在会话中提供令牌或密码。
 4. 使用签名服务测试真实升级及失败路径后，才能声明自动更新可交付。
@@ -466,6 +466,28 @@ pnpm package --win7 --dir --unsigned
 验收工具包已生成：`.cache/win7-acceptance.zip`，摘要见 `.cache/win7-acceptance.sha256.txt`。该文件只用于目标机验证，不是可交付的 MonkeyAI 安装包。工具包与所有 smoke 均不替代 4.13 的阻塞项。
 
 本轮后续提交：`a1249996` 登录返回协议、`f3ae4302` 独立宿主、`b35cc9ef` Go SDK/runtime、`56dfd4c6` CSS 与布局、`97ddcb17` 原生构建与发行门禁、`56d8179c` 验收准备、`246fb79b` 条件颜色级联门禁。未 push；OhMyAgent 子模块保持锁定源码，无文件改动。
+
+### 4.15 修正 Mac 组包范围
+
+早期实现把 4.6 的 Rust 构建要求扩大为整个 Win7 包必须在 Windows 构建，这是过宽限制。已删除总入口的主机拦截，改为在清理输出之前校验具体 Rust 输入。
+
+- ripgrep 沿用 `MONKEYAI_WIN7_RIPGREP_DIR`；Office 增加 `MONKEYAI_WIN7_OFFICE_DIR`。默认缓存分别为 `.cache/ripgrep-win7/output` 与 `.cache/office-win7/output`。
+- Office 在 Windows 构建后把程序、字体和记录保留到独立缓存；其他主机只能暂存校验后的输入。源码、Cargo.lock、工具链、PE、文件摘要或字体不一致都会拒绝。
+- 输入不得位于即将清空的构建输出目录中。Windows 显式复用输入时也执行该检查。
+- Windows job 导出 `monkeyai-win7-rust-inputs`，Mac 下载后可复用。工作流尚未触发，当前仍缺真实 Rust 产物。
+
+完整 Mac 源码交叉构建尚未完成。调查已在当前 worktree 的缓存中准备 Rust 1.77.2、固定 nightly、xwin，并补齐本机 LLVM 19 缺少的 Z3 运行依赖；未修改系统工具链。微软下载连接多次断开；SDK 候选下载未通过公布的 SHA256 校验，因此没有采用。没有沿用旧的来源未核验 SDK，也没有关闭摘要或导入门禁。
+
+4.13 中“必须在 Windows 完整打包”的输出是修正前的历史记录。当前 Mac 会报告缺少具体 Rust 输入；这不代表完整 Mac 打包已经验证成功。
+
+本次修正验证：163 项打包/工具链测试与完整 `pnpm check` 通过；日志为 `node_modules/.cache/win7-validation/mac-packaging-check.log`。在 Mac 实际重试 `pnpm package --win7 --dir --unsigned`，在清理之前按缺失输入失败：
+
+```text
+[package] Win7 可在 darwin 组包，但缺少已验证的 ripgrep 输入。提供独立目录并设置 MONKEYAI_WIN7_RIPGREP_DIR：…/.cache/ripgrep-win7/output
+```
+
+源码交叉构建的 SDK 调查仍未通过：清单要求包摘要 `fb642c3f891b70947e0152275e1722ffb3cca7e8700eea0f0fa0f3a7645584cc`，候选下载实际为 `406969c30f4eb8bf0075a0850e339340ac83942705b76269156bb5b70f01b631`；文件大小也不符。候选只保留在调查缓存，未进入构建。
+
 
 ## 5. 从 feat-win7 搬什么
 

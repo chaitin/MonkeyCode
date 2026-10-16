@@ -34,7 +34,7 @@
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。
 - `UI-ARCHITECTURE.md`：页面结构、布局与窗口职责。
 - `WIN7-ACCEPTANCE.md`：兼容版工具包使用方式、W01–W15 人工清单与交付阻塞。
-- `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、差距、设计、阶段与验收；取代 `feat-win7` 分支的实现；P1 已落地，P2–P5 与本机 G0 进度见 4.10–4.14；真实 Win7 验收尚未执行。
+- `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、差距、设计、阶段与验收；取代 `feat-win7` 分支的实现；P1 已落地，P2–P5 与本机 G0 进度见 4.10–4.15；真实 Win7 验收尚未执行。
 
 `research/` 保存带日期的接口与存储调查材料。
 方案文档中的实施状态以正文为准。

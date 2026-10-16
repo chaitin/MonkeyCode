@@ -1,14 +1,14 @@
 /**
- * [INPUT]: 依赖 flavor 路径、配置与产物清单、发行门禁、固定工具链和签名校验器。
+ * [INPUT]: 依赖 flavor 路径、配置与产物清单、发行门禁、Win7 Rust 输入和签名校验器。
  * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
- * [POS]: 安装包构建的执行层；更新地址规则与 CI 预检共用，清单、门禁与工具链规则本地和 CI 一致。
+ * [POS]: 安装包构建执行层；先核验 Win7 输入再清理输出，Rust 构建主机与组包主机分开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
 import { isMain } from './is-main.mjs'
@@ -28,6 +28,8 @@ import { inspectSignature, parseDn, signatureProblems, signingPlatform } from '.
 import { desktopDirectory, artifactPlatform, artifactPrefixes, updateBase } from './package-target.mjs'
 import { prepareWin7Native, inspectWin7Native } from './native-win7.mjs'
 import { verifyWin7Package } from './verify-win7-package.mjs'
+import { inspectWin7Office, officeOutput } from './office-win7.mjs'
+import { inspectWin7Ripgrep, ripgrepOutput } from './ripgrep-win7.mjs'
 
 export { packageEnvironment, parsePackageArgs, resolveUpdateFeed } from './package-config.mjs'
 
@@ -159,9 +161,35 @@ export function binaryDirectory(project, target) {
 /** 每次打包都从空目录开始：bin 目录会跨分支累积旧构建，web 与扩展的 dist 会留下改名前的文件 */
 export const BUILD_INPUTS = ['apps/web/dist', 'apps/browser-extension/dist', 'apps/desktop/out']
 
-export function cleanBuildInputs(project, target) {
+export function buildInputDirectories(project, target) {
   const inputs = target.flavor === 'win7' ? ['apps/web/dist-win7', 'apps/desktop-win7/out', 'apps/desktop-win7/resources/build', 'apps/desktop-win7/resources/native', 'apps/desktop-win7/resources/licenses'] : BUILD_INPUTS
-  const directories = [binaryDirectory(project, target), ...inputs.map(path => join(project, path))]
+  return [binaryDirectory(project, target), ...inputs.map(path => join(project, path))]
+}
+
+/** Rust 的构建主机与安装包的组装主机分开；校验发生在清理输出之前。 */
+export function verifyWin7BuildInputs(project, target, { platform = process.platform, env = process.env } = {}) {
+  if (target.flavor !== 'win7') return {}
+  const resolved = {}
+  const inputs = [
+    { name: 'ripgrep', variable: 'MONKEYAI_WIN7_RIPGREP_DIR', directory: env.MONKEYAI_WIN7_RIPGREP_DIR || (project === root ? ripgrepOutput : join(project, '.cache/ripgrep-win7/output')), inspect: directory => inspectWin7Ripgrep(directory) },
+    { name: 'Office', variable: 'MONKEYAI_WIN7_OFFICE_DIR', directory: env.MONKEYAI_WIN7_OFFICE_DIR || officeOutput(project), inspect: directory => inspectWin7Office(project, directory) },
+  ]
+  for (const input of inputs) {
+    if (platform === 'win32' && !env[input.variable]) continue
+    if (!existsSync(input.directory)) throw new Error(`Win7 可在 ${platform} 组包，但缺少已验证的 ${input.name} 输入。提供独立目录并设置 ${input.variable}：${input.directory}`)
+    const source = realpathSync(input.directory)
+    for (const directory of buildInputDirectories(project, target).filter(existsSync)) {
+      const delta = relative(realpathSync(directory), source)
+      if (delta === '' || !isAbsolute(delta) && delta !== '..' && !delta.startsWith('..' + sep)) throw new Error(`${input.variable} 不能位于将被清理的构建输出中：${source}`)
+    }
+    input.inspect(source)
+    resolved[input.variable] = source
+  }
+  return resolved
+}
+
+export function cleanBuildInputs(project, target) {
+  const directories = buildInputDirectories(project, target)
   for (const directory of directories) rmSync(directory, { recursive: true, force: true })
   return directories
 }
@@ -378,7 +406,7 @@ async function main() {
     return
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
-  if (target.flavor === 'win7' && process.platform !== 'win32') throw new Error('Win7 完整打包须在 Windows x64 MSVC runner 执行；本机可单独校验 Go、Web、宿主和锁定原生文件。')
+  const win7Inputs = verifyWin7BuildInputs(root, target)
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   verifyDiskSpace(root)
   const feed = resolveUpdateFeed(updateBase(process.env, target), target)
@@ -401,7 +429,7 @@ async function main() {
   // 构建子进程拿不到签名与公证凭据；只有最后的 electron-builder 用完整环境
   const run = ({ label, cwd, args }, env = buildEnvironment()) => {
     console.log(`[package] ${label}`)
-    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env })
+    execFileSync(process.execPath, args, { cwd, stdio: 'inherit', env: { ...env, ...win7Inputs } })
     if (label === '编译浏览器连接') {
       const helper = join(binaryDirectory(root, target), programFile('monkeyai-browser-host', target.os))
       if (!binaryMatchesTarget(helper, target)) throw new Error(`浏览器连接组件的平台或架构不匹配：${helper}`)

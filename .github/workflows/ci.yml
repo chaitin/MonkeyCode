@@ -334,6 +334,29 @@ jobs:
         run: |
           node scripts/prepare-win7-acceptance.mjs
           ./.cache/win7-acceptance/win7-acceptance.ps1 -AppDirectory apps/desktop-win7/dist/win-unpacked -ReportDirectory .cache/win7-buildhost-evidence -AllowModern
+      - name: Export verified Win7 Rust inputs
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { cpSync, mkdirSync } from 'node:fs'
+          import { inspectWin7Office, officeOutput } from './scripts/office-win7.mjs'
+          import { inspectWin7Ripgrep, ripgrepOutput } from './scripts/ripgrep-win7.mjs'
+          inspectWin7Office(process.cwd(), officeOutput(process.cwd()))
+          inspectWin7Ripgrep(ripgrepOutput)
+          const output = 'apps/desktop-win7/dist/rust-inputs'
+          mkdirSync(output, { recursive: true })
+          cpSync(officeOutput(process.cwd()), output + '/office', { recursive: true })
+          cpSync(ripgrepOutput, output + '/ripgrep', { recursive: true })
+          NODE
+
+      - name: Save Win7 Rust inputs for Mac packaging
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monkeyai-win7-rust-inputs
+          path: apps/desktop-win7/dist/rust-inputs/
+          compression-level: 0
+          if-no-files-found: error
+
       - name: Save Win7 build evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

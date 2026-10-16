@@ -337,6 +337,31 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      - name: Export verified Win7 Rust inputs
+        if: matrix.flavor == 'win7'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { cpSync, mkdirSync } from 'node:fs'
+          import { inspectWin7Office, officeOutput } from './scripts/office-win7.mjs'
+          import { inspectWin7Ripgrep, ripgrepOutput } from './scripts/ripgrep-win7.mjs'
+          inspectWin7Office(process.cwd(), officeOutput(process.cwd()))
+          inspectWin7Ripgrep(ripgrepOutput)
+          const output = 'apps/desktop-win7/dist/rust-inputs'
+          mkdirSync(output, { recursive: true })
+          cpSync(officeOutput(process.cwd()), output + '/office', { recursive: true })
+          cpSync(ripgrepOutput, output + '/ripgrep', { recursive: true })
+          NODE
+
+      - name: Save Win7 Rust inputs for Mac packaging
+        if: matrix.flavor == 'win7'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monkeyai-win7-rust-inputs
+          path: apps/desktop-win7/dist/rust-inputs/
+          compression-level: 0
+          if-no-files-found: error
+
       - name: Save Win7 acceptance kit
         if: matrix.flavor == 'win7'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

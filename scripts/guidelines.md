@@ -14,13 +14,14 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `activate-msvc.ps1`：为 Windows runner 激活官方 Visual Studio x64 工具与 SDK，写入后续步骤环境。
 - `prepare-win7-rust.mjs`：核对官方 nightly 清单并安装固定 Rust 与 rust-src。
 - `rust-win7.mjs`：共享 Windows MSVC 构建环境、源码摘要与静态 CRT/PE 检查。
-- `office-win7.mjs`：以 tier 3 Win7 目标重编标准库和 Office，生成字体映射与来源记录。
+- `office-win7.mjs`：Windows 重编 Office 并保留独立缓存；其他组包主机校验源码、工具链、摘要和字体后暂存。
+- `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
 - `ripgrep-win7.mjs`：在 Windows 原生构建固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
 - `engine-win7.mjs`：组合 PowerShell/ripgrep overlays 构建引擎，记录负载摘要并同步模型表。
 - `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
 - `package-target.mjs`：统一 flavor 对应的宿主目录、产物名与更新平台。
-- `package-win7.test.mjs`：验证版本、输入清理、更新地址、白名单与编译目标隔离。
+- `package-win7.test.mjs`：验证版本、输入清理、更新地址、白名单与编译目标隔离；预编译输入不能被清理。
 - `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
 
 - `win7-css-transform.test.mjs`：验证预乘 alpha、主题镜像、HSL 局部作用域与未知写法拒绝。
