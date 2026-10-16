@@ -1,8 +1,8 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验四个平台安装包，产物传 OSS 或 GitHub artifact；签名凭据缺失时降级为未签名并标记 -unsigned，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
+# [OUTPUT]: 构建并校验四个平台安装包，产物传 WebDAV 或 GitHub artifact；签名凭据缺失时降级为未签名并标记 -unsigned，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
-# 推送版本 tag 后构建各平台安装包。配了 ARTIFACT_OSS_ENDPOINT 就把更新目录与校验清单传到 OSS（带版本号隔离），没配则沿用 GitHub artifact。
+# 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
 # 签名凭据齐全时严格签名；缺失或 matrix unsigned 为 true 时降级为 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
@@ -268,38 +268,18 @@ jobs:
             pnpm --filter @monkeyai/desktop smoke:payload
           fi
 
-      # 配了 ARTIFACT_OSS_ENDPOINT 才准备 CLI：日志说清是装还是复用。
-      # 明确用 bash：Windows 的默认 shell 是 pwsh，重定向与路径写法都不同。
-      - name: Install pinned Alibaba Cloud CLI
-        if: ${{ vars.ARTIFACT_OSS_ENDPOINT != '' }}
-        shell: bash
-        run: |
-          if [[ "${{ matrix.platform }}" == "linux" ]]; then
-            # Linux 跑在容器里，用挂进来的宿主机持久目录，跨 job 复用
-            sudo -n install -d -o "$(id -u)" -g "$(id -g)" /ci-cache
-            cli_dir=/ci-cache/aliyun-cli
-          else
-            # macOS/Windows 直接跑在 runner 上，用 runner 自带的工具缓存
-            cli_dir="$RUNNER_TOOL_CACHE/monkeyai-aliyun-cli"
-          fi
-          node scripts/aliyun-cli.mjs --dir "$cli_dir"
-          echo "$cli_dir" >> "$GITHUB_PATH"
-
-      # 配了 ARTIFACT_OSS_ENDPOINT 就传 OSS（带版本号隔离），否则沿用 GitHub artifact。两条路互斥。
-      # 凭据只进这一步：OSS 的 AK/SK 不参与构建，和签名凭据一样不给构建子进程。
-      - name: Upload artifacts to OSS
-        if: ${{ vars.ARTIFACT_OSS_ENDPOINT != '' }}
+      # Secret 优先，兼容同名 Variable。脚本输出 configured，避免在 if 中直接引用 Secret。
+      # URL 可能带 Basic Auth 凭据，只注入上传步骤；未配置时由下一步归档到 GitHub。
+      - name: Upload artifacts to WebDAV
+        id: upload-webdav
         env:
-          ARTIFACT_OSS_ENDPOINT: ${{ vars.ARTIFACT_OSS_ENDPOINT }}
-          ARTIFACT_OSS_BUCKET: ${{ vars.ARTIFACT_OSS_BUCKET }}
-          ARTIFACT_OSS_BASE_PATH: ${{ vars.ARTIFACT_OSS_BASE_PATH }}
-          ARTIFACT_OSS_ACCESS_KEY: ${{ secrets.ARTIFACT_OSS_ACCESS_KEY }}
-          ARTIFACT_OSS_SECRET_KEY: ${{ secrets.ARTIFACT_OSS_SECRET_KEY }}
-        run: node scripts/artifact-oss.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ vars.ARTIFACTS_WEBDAV_INSECURE }}
+        run: node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}
 
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ vars.ARTIFACT_OSS_ENDPOINT == '' }}
+        if: ${{ steps.upload-webdav.outputs.configured == 'false' }}
         with:
           name: monkeyai-${{ matrix.artifact }}${{ steps.signing.outputs.unsigned == 'true' && '-unsigned' || '' }}
           path: |

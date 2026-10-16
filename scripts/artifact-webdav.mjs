@@ -1,0 +1,161 @@
+/**
+ * [INPUT]: 依赖打包产物、desktop 版本、ARTIFACTS_WEBDAV/ARTIFACTS_WEBDAV_INSECURE 与 Node 内置 HTTP/HTTPS、文件流。
+ * [OUTPUT]: 校验 WebDAV URL，递归创建目录并流式上传产物；输出 configured 供 CI 选择 GitHub artifact。
+ * [POS]: desktop 发行的 WebDAV 上传入口；凭据只用于 Basic Auth，不写入日志或返回的目标地址。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { appendFileSync, createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
+import { basename, dirname, join, resolve } from 'node:path'
+import { pipeline } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { isMain } from './is-main.mjs'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+export function webdavConfigured(environment = process.env) {
+  return Boolean(environment.ARTIFACTS_WEBDAV?.trim())
+}
+
+/** URL 中的 userinfo 解码后转换为 Basic Auth；原始 URL 不能用于日志、错误或命令行。 */
+export function webdavConfiguration(environment = process.env) {
+  const value = environment.ARTIFACTS_WEBDAV?.trim()
+  if (!value) throw new Error('未设置 ARTIFACTS_WEBDAV')
+  let url, username, password
+  try {
+    url = new URL(value)
+    username = decodeURIComponent(url.username)
+    password = decodeURIComponent(url.password)
+  } catch {
+    throw new Error('ARTIFACTS_WEBDAV 不是合法 URL，凭据中的特殊字符须做 URL 编码')
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.search || url.hash) {
+    throw new Error('ARTIFACTS_WEBDAV 必须是无查询参数和片段的 http(s) WebDAV 目录 URL')
+  }
+  if (username.includes(':') || (!username && password)) throw new Error('WebDAV Basic Auth 用户名不能为空或包含冒号')
+  url.username = ''
+  url.password = ''
+  url.pathname = url.pathname.replace(/\/+$/, '') + '/'
+  return {
+    base: url.href,
+    authorization: username ? `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` : undefined,
+    insecure: environment.ARTIFACTS_WEBDAV_INSECURE?.trim() === '1',
+  }
+}
+
+export function webdavDestination(version, target, base) {
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
+    throw new Error('WebDAV 目标版本、平台或架构无效')
+  }
+  return new URL(`${version}/${target.os}/${target.arch}/`, base).href
+}
+
+export function artifactSources(project, target) {
+  const output = join(project, 'apps/desktop/dist')
+  return { updates: join(output, 'updates', target.os, target.arch), checksums: join(output, `SHA256SUMS-${target.os}-${target.arch}.txt`) }
+}
+
+/** 完整检查本地产物后才发请求；拒绝符号链接，防止上传目录外的文件。 */
+export function artifactFiles(sources) {
+  if (!existsSync(sources.updates) || !statSync(sources.updates).isDirectory()) throw new Error('更新目录不存在或不是目录')
+  if (!existsSync(sources.checksums) || !statSync(sources.checksums).isFile() || !statSync(sources.checksums).size) throw new Error('校验清单不存在或为空')
+  const files = []
+  const walk = (directory, segments = []) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name)
+      const relative = [...segments, entry.name]
+      if (entry.isDirectory()) walk(path, relative)
+      else if (entry.isFile()) files.push({ path, relative })
+      else throw new Error('产物目录含符号链接或非普通文件')
+    }
+  }
+  walk(sources.updates)
+  if (!files.length) throw new Error('更新目录没有可上传的文件')
+  files.push({ path: sources.checksums, relative: [basename(sources.checksums)] })
+  // 安装包、blockmap 和校验清单先到位，最后写更新索引。
+  return files.sort((a, b) => Number(/\.ya?ml$/i.test(a.path)) - Number(/\.ya?ml$/i.test(b.path)))
+}
+
+/** 请求不跟随重定向，错误只输出状态码；每次重试重新打开文件，安装包不会整段读进内存。 */
+export function webdavRequest(url, { method, authorization, file, insecure = false, timeout = 180_000 }) {
+  return new Promise((resolve, reject) => {
+    const req = (url.startsWith('https:') ? https : http).request(url, {
+      method,
+      ...(url.startsWith('https:') ? { rejectUnauthorized: !insecure } : {}),
+      headers: {
+        ...(authorization ? { authorization } : {}),
+        ...(file ? { 'content-length': statSync(file).size, 'content-type': 'application/octet-stream' } : { 'content-length': 0 }),
+      },
+    }, response => {
+      response.on('error', () => reject(new Error('WebDAV 响应中断')))
+      response.on('end', () => resolve(response.statusCode ?? 0))
+      response.resume()
+    })
+    req.setTimeout(timeout, () => req.destroy(new Error('WebDAV 请求超时')))
+    req.on('error', () => reject(new Error('WebDAV 网络请求失败，请检查连接、TLS 证书与服务端状态')))
+    if (file) pipeline(createReadStream(file), req, error => { if (error) req.destroy(error) })
+    else req.end()
+  })
+}
+
+export async function uploadArtifacts(project, target, { environment = process.env, request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
+  const config = webdavConfiguration(environment)
+  const version = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8')).version
+  const destination = webdavDestination(version, target, config.base)
+  const files = artifactFiles(artifactSources(project, target))
+  const send = async (url, method, file) => {
+    for (let attempt = 1; ; attempt++) {
+      let status
+      try { status = await request(url, { method, authorization: config.authorization, file, insecure: config.insecure }) } catch {
+        if (attempt >= attempts) throw new Error(`WebDAV ${method} 网络请求失败（已尝试 ${attempt} 次）`)
+      }
+      if (status >= 200 && status < 300 && status !== 207) return
+      if (method === 'MKCOL' && status === 405) return // 已存在的集合按 WebDAV 规范返回 405
+      if (status !== undefined && (attempt >= attempts || !(status === 408 || status === 429 || status >= 500))) {
+        throw new Error(`WebDAV ${method} 失败：HTTP ${status}`)
+      }
+      log(`[artifact-webdav] ${method} 暂时失败，重试 ${attempt + 1}/${attempts}`)
+      await sleep(1000 * attempt)
+    }
+  }
+  const directories = new Set()
+  const ensureDirectory = async url => {
+    // 配置的 URL 是现有 WebDAV 根目录；/remote.php/dav/ 等路由前缀不是可 MKCOL 的集合。
+    const directory = new URL(config.base)
+    const segments = new URL(url).pathname.slice(directory.pathname.length).split('/').filter(Boolean)
+    for (const segment of segments) {
+      directory.pathname += segment + '/'
+      if (directories.has(directory.href)) continue
+      await send(directory.href, 'MKCOL')
+      directories.add(directory.href)
+    }
+  }
+  await ensureDirectory(destination)
+  for (const file of files) {
+    const url = new URL(file.relative.map(encodeURIComponent).join('/'), destination)
+    await ensureDirectory(new URL('.', url).href)
+    log(`[artifact-webdav] 上传 ${file.relative.join('/')} → ${destination}`)
+    await send(url.href, 'PUT', file.path)
+  }
+  return { version, destination, count: files.length }
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' } } })
+    if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux> --arch <x64|arm64>')
+    const configured = webdavConfigured()
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${configured}\n`)
+    if (!configured) console.log('[artifact-webdav] 未配置 ARTIFACTS_WEBDAV，使用 GitHub artifact')
+    else {
+      const result = await uploadArtifacts(root, { os: values.os, arch: values.arch })
+      console.log(`[artifact-webdav] 完成：${result.count} 个文件 → ${result.destination}`)
+    }
+  } catch (error) {
+    console.error(`[artifact-webdav] ${error.message}`)
+    process.exitCode = 1
+  }
+}

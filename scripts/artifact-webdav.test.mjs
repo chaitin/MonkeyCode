@@ -1,0 +1,211 @@
+/**
+ * [INPUT]: 依赖 WebDAV 上传模块、临时产物目录、本地 HTTP/HTTPS 服务与仅用于测试的自签名证书。
+ * [OUTPUT]: 验证配置、TLS 校验开关、Basic Auth、目录层次、流式 PUT 内容、错误重试、凭据脱敏和 GitHub 回退。
+ * [POS]: WebDAV 发行上传回归；不访问真实服务器。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createServer as createHttpsServer } from 'node:https'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { artifactFiles, artifactSources, uploadArtifacts, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
+
+// 公开的测试私钥和自签名证书，仅供本地 HTTPS 回归，不用于任何真实服务；测试无需安装 OpenSSL。
+const tlsFixture = {
+  key: `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgHza19XOfm+VolWrJ
+EVEGLjKXrAnkKgdsD9WPQLNpJo+hRANCAAS48jqOXU8eUD+LmcezVXLr70Fkimnv
+63u+9JWzbmY+xJK9knwTaMr81ZcarMqBbbyWjNz2L9CVj12BvrtdSEMl
+-----END PRIVATE KEY-----`,
+  cert: `-----BEGIN CERTIFICATE-----
+MIIBmTCCAT+gAwIBAgIUBxGpmBPsPN+Gf/gSsXpYo5qZ6KEwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTAxNjA5MTczMloXDTM2MTAxMzA5
+MTczMlowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0D
+AQcDQgAEuPI6jl1PHlA/i5nHs1Vy6+9BZIpp7+t7vvSVs25mPsSSvZJ8E2jK/NWX
+GqzKgW28lozc9i/QlY9dgb67XUhDJaNvMG0wHQYDVR0OBBYEFJVC38Tm6FpGHgWw
+50vtIN5dMN73MB8GA1UdIwQYMBaAFJVC38Tm6FpGHgWw50vtIN5dMN73MA8GA1Ud
+EwEB/wQFMAMBAf8wGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49
+BAMCA0gAMEUCIQD2N0zFTXyVJJ1dBFVPIJIsFTeVS3si0tPUDZ2t9DaxGQIgR8K2
+Vu/JHPtIFA6+K3dT9HpVOLCFp6nfE8Sjfvp0Ctg=
+-----END CERTIFICATE-----`,
+}
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-webdav-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const target = { os: 'win', arch: 'x64' }
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1016.5' }))
+  const sources = artifactSources(root, target)
+  mkdirSync(join(sources.updates, '附加文件'), { recursive: true })
+  writeFileSync(join(sources.updates, 'MonkeyAI installer #1.exe'), Buffer.from([0, 1, 2, 255]))
+  writeFileSync(join(sources.updates, '附加文件', 'a+b.blockmap'), 'blockmap')
+  writeFileSync(join(sources.updates, 'latest.yml'), 'version: 26.1016.5\n')
+  writeFileSync(sources.checksums, 'deadbeef  installer.exe\n')
+  return { root, target, sources }
+}
+
+async function server(t, respond = () => 201) {
+  const requests = []
+  const instance = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const record = { method: req.method, path: req.url, authorization: req.headers.authorization, length: req.headers['content-length'], body: Buffer.concat(chunks) }
+    requests.push(record)
+    res.writeHead(respond(record, requests)).end()
+  })
+  await new Promise(resolve => instance.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { instance.close(resolve); instance.closeAllConnections() }))
+  return { requests, base: `http://127.0.0.1:${instance.address().port}` }
+}
+
+test('ARTIFACTS_WEBDAV 是唯一开关，支持带编码凭据和端口的 HTTP/HTTPS URL', () => {
+  for (const value of [undefined, '', '  ']) assert.equal(webdavConfigured({ ARTIFACTS_WEBDAV: value }), false)
+  assert.equal(webdavConfigured({ ARTIFACT_OSS_ENDPOINT: 'old.example' }), false)
+  const config = webdavConfiguration({ ARTIFACTS_WEBDAV: ' http://user%40team:p%3Aa%2Fss%40@localhost:8080/dav/releases/// ' })
+  assert.equal(config.base, 'http://localhost:8080/dav/releases/')
+  assert.equal(config.authorization, `Basic ${Buffer.from('user@team:p:a/ss@').toString('base64')}`)
+  assert.deepEqual(webdavConfiguration({ ARTIFACTS_WEBDAV: 'https://example.com/dav' }), { base: 'https://example.com/dav/', authorization: undefined, insecure: false })
+  assert.equal(webdavConfigured({ ARTIFACTS_WEBDAV: 'https://example.com' }), true)
+})
+
+test('只有显式设置 ARTIFACTS_WEBDAV_INSECURE=1 才跳过证书校验，且不能单独启用上传', () => {
+  for (const value of [undefined, '', '0', 'false']) {
+    assert.equal(webdavConfiguration({ ARTIFACTS_WEBDAV: 'https://host/dav/', ARTIFACTS_WEBDAV_INSECURE: value }).insecure, false)
+  }
+  assert.equal(webdavConfiguration({ ARTIFACTS_WEBDAV: 'https://host/dav/', ARTIFACTS_WEBDAV_INSECURE: '1' }).insecure, true)
+  assert.equal(webdavConfigured({ ARTIFACTS_WEBDAV_INSECURE: '1' }), false)
+})
+
+test('自签名 HTTPS 默认拒绝，显式跳过后能完成 MKCOL/PUT，随后默认请求仍严格校验', async t => {
+  const { root, target } = fixture(t)
+  const requests = []
+  const instance = createHttpsServer(tlsFixture, async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    requests.push({ method: req.method, path: req.url, body: Buffer.concat(chunks) })
+    res.writeHead(201).end()
+  })
+  await new Promise(resolve => instance.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { instance.close(resolve); instance.closeAllConnections() }))
+  const environment = { ARTIFACTS_WEBDAV: `https://127.0.0.1:${instance.address().port}/dav/` }
+  const options = { environment, attempts: 1, log: () => {} }
+  await assert.rejects(uploadArtifacts(root, target, options), /网络请求失败/)
+  assert.equal(requests.length, 0, '未通过 TLS 校验时不能发送 HTTP 请求')
+  const result = await uploadArtifacts(root, target, { ...options, environment: { ...environment, ARTIFACTS_WEBDAV_INSECURE: '1' } })
+  assert.equal(result.count, 4)
+  assert.ok(requests.some(request => request.method === 'MKCOL'))
+  assert.equal(requests.filter(request => request.method === 'PUT').length, 4)
+  assert.deepEqual(requests.find(request => request.path.endsWith('.exe')).body, Buffer.from([0, 1, 2, 255]))
+  const count = requests.length
+  await assert.rejects(uploadArtifacts(root, target, options), /网络请求失败/)
+  assert.equal(requests.length, count, '跳过校验不影响后续严格请求，不修改全局 TLS 设置')
+})
+
+test('配置错误不泄露原始 URL 或密码，目标按版本、平台、架构隔离', () => {
+  assert.throws(() => webdavConfiguration({}), /未设置 ARTIFACTS_WEBDAV/)
+  for (const value of ['not a url', 'ftp://user:secret@host/dav', 'http://user:secret@host/dav?x=1', 'http://user:secret@host/dav#fragment', 'http://user:%ZZ@host/dav', 'http://u%3As:secret@host/dav']) {
+    assert.throws(() => webdavConfiguration({ ARTIFACTS_WEBDAV: value }), error => !error.message.includes('secret') && !error.message.includes(value))
+  }
+  for (const os of ['mac', 'win', 'linux']) {
+    assert.equal(webdavDestination('26.1016.5', { os, arch: 'x64' }, 'http://host:8080/dav/team/'), `http://host:8080/dav/team/26.1016.5/${os}/x64/`)
+  }
+  assert.throws(() => webdavDestination('../escape', { os: 'win', arch: 'x64' }, 'http://host/'), /无效/)
+})
+
+test('本地 HTTP WebDAV 收到正确的 MKCOL、Basic Auth、编码路径及二进制 PUT，索引最后上传', async t => {
+  const { root, target } = fixture(t)
+  const { requests, base } = await server(t, request => {
+    assert.ok(request.path.startsWith('/dav/team/26.1016.5/'), '不对 WebDAV 根目录或服务路由前缀发 MKCOL')
+    return request.method === 'MKCOL' && request.path === '/dav/team/26.1016.5/' ? 405 : 201
+  })
+  const url = new URL('/dav/team/', base)
+  url.username = 'user%40team'
+  url.password = 'p%3Ass%40'
+  const logs = []
+  const result = await uploadArtifacts(root, target, { environment: { ARTIFACTS_WEBDAV: url.href }, log: line => logs.push(line) })
+  assert.deepEqual(result, { version: '26.1016.5', destination: `${base}/dav/team/26.1016.5/win/x64/`, count: 4 })
+  const dirs = requests.filter(request => request.method === 'MKCOL').map(request => request.path)
+  assert.deepEqual(dirs, ['/dav/team/26.1016.5/', '/dav/team/26.1016.5/win/', '/dav/team/26.1016.5/win/x64/', '/dav/team/26.1016.5/win/x64/%E9%99%84%E5%8A%A0%E6%96%87%E4%BB%B6/'])
+  assert.ok(requests.every(request => request.authorization === `Basic ${Buffer.from('user@team:p:ss@').toString('base64')}`))
+  const puts = requests.filter(request => request.method === 'PUT')
+  assert.equal(puts.length, 4)
+  assert.equal(puts.at(-1).path, '/dav/team/26.1016.5/win/x64/latest.yml')
+  assert.deepEqual(puts.find(request => request.path.endsWith('MonkeyAI%20installer%20%231.exe')).body, Buffer.from([0, 1, 2, 255]))
+  assert.equal(puts.find(request => request.path.endsWith('a%2Bb.blockmap')).body.toString(), 'blockmap')
+  assert.equal(puts.find(request => request.path.endsWith('SHA256SUMS-win-x64.txt')).body.toString(), 'deadbeef  installer.exe\n')
+  assert.ok(puts.every(request => Number(request.length) === request.body.length))
+  assert.ok(logs.every(line => !line.includes('user') && !line.includes('p:ss@') && !line.includes('Basic')))
+})
+
+test('5xx 重试 PUT 时重新读取完整文件，不重复创建已完成的目录', async t => {
+  const { root, target } = fixture(t)
+  let failed = false
+  const { requests, base } = await server(t, request => {
+    if (request.method === 'PUT' && !failed) { failed = true; return 503 }
+    return 201
+  })
+  const sleeps = []
+  await uploadArtifacts(root, target, { environment: { ARTIFACTS_WEBDAV: base }, sleep: ms => sleeps.push(ms), log: () => {} })
+  assert.deepEqual(sleeps, [1000])
+  const puts = requests.filter(request => request.method === 'PUT')
+  assert.equal(puts.length, 5)
+  assert.equal(puts[0].path, puts[1].path)
+  assert.deepEqual(puts[0].body, puts[1].body)
+})
+
+test('认证失败、重定向和多状态响应均失败，不回退或向别处转发凭据', async t => {
+  const { root, target } = fixture(t)
+  for (const status of [401, 403, 301, 207]) {
+    let calls = 0
+    await assert.rejects(uploadArtifacts(root, target, {
+      environment: { ARTIFACTS_WEBDAV: 'http://user:secret@host/dav/' },
+      request: async () => { calls++; return status },
+      sleep: () => assert.fail('这些错误不能重试'), log: () => {},
+    }), new RegExp(`HTTP ${status}`))
+    assert.equal(calls, 1)
+  }
+})
+
+test('网络错误有限次重试且不回显底层错误中的凭据，超时终止请求', async t => {
+  const { root, target } = fixture(t)
+  let calls = 0
+  await assert.rejects(uploadArtifacts(root, target, {
+    environment: { ARTIFACTS_WEBDAV: 'http://user:secret@host/dav/' },
+    request: async () => { calls++; throw new Error('http://user:secret@host/') }, sleep: async () => {}, log: () => {},
+  }), error => /已尝试 3 次/.test(error.message) && !error.message.includes('secret'))
+  assert.equal(calls, 3)
+  const instance = createServer(() => {})
+  await new Promise(resolve => instance.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { instance.close(resolve); instance.closeAllConnections() }))
+  await assert.rejects(webdavRequest(`http://127.0.0.1:${instance.address().port}/`, { method: 'MKCOL', timeout: 30 }), /网络请求失败/)
+})
+
+test('产物缺失或递归目录为空时在发请求之前失败', async t => {
+  const { root, target, sources } = fixture(t)
+  assert.equal(artifactFiles(sources).length, 4)
+  const request = () => assert.fail('本地检查失败时不能发请求')
+  const environment = { ARTIFACTS_WEBDAV: 'http://host/' }
+  writeFileSync(sources.checksums, '')
+  await assert.rejects(uploadArtifacts(root, target, { environment, request }), /校验清单/)
+  writeFileSync(sources.checksums, 'checksums')
+  rmSync(sources.updates, { recursive: true })
+  await assert.rejects(uploadArtifacts(root, target, { environment, request }), /更新目录不存在/)
+  mkdirSync(join(sources.updates, 'empty'), { recursive: true })
+  await assert.rejects(uploadArtifacts(root, target, { environment, request }), /没有可上传/)
+  await assert.rejects(uploadArtifacts(root, target, { environment: {}, request }), /未设置 ARTIFACTS_WEBDAV/)
+})
+
+test('未配置时 CLI 不要求产物存在并写 configured=false 供 GitHub artifact 回退', t => {
+  const { root } = fixture(t)
+  const output = join(root, 'github-output')
+  const result = execFileSync(process.execPath, ['scripts/artifact-webdav.mjs', '--os', 'win', '--arch', 'x64'], {
+    env: { ...process.env, ARTIFACTS_WEBDAV: ' ', GITHUB_OUTPUT: output }, encoding: 'utf8',
+  })
+  assert.match(result, /使用 GitHub artifact/)
+  assert.equal(readFileSync(output, 'utf8'), 'configured=false\n')
+})

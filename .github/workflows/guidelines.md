@@ -9,7 +9,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 - `ci-image.yml`：仅 build/ 分支上手动或镜像文件变更时，在 Linux x64 self-hosted runner 构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
-- `desktop.yml`：四平台 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；预检与打包复用同一环境映射，不恢复缓存，产物只上传 artifact。
+- `desktop.yml`：四平台 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
 更新地址优先读取 Secret，兼容同名 Variable。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。
@@ -22,7 +22,8 @@ quality 无需引擎子模块；另外两个测试任务先验证 Go，再安装
 quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
-tag 安装包上传仍为必过步骤：配置了 ARTIFACT_OSS_ENDPOINT 时先用 scripts/aliyun-cli.mjs 把 pinned 3.5.1 的 aliyun CLI 装进 runner 工具缓存并写进 GITHUB_PATH，再由 scripts/artifact-oss.mjs 传到 oss://<ARTIFACT_OSS_BUCKET>/<ARTIFACT_OSS_BASE_PATH>/<版本>/<平台>/<架构>/（更新目录递归传，校验清单单独传，均带 -f 与 -e），否则沿用 actions/upload-artifact；两者互斥。OSS 的 AK/SK 只进上传这一步，安装步骤不接触凭据。
+tag 安装包上传仍为必过步骤：scripts/artifact-webdav.mjs 只在上传步骤接收 ARTIFACTS_WEBDAV（Secret 优先，兼容同名 Variable），配置后将更新目录内容与校验清单上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，自动 MKCOL 并流式 PUT，URL 内凭据转为 Basic Auth 且日志不回显。脚本输出 configured；只有未配置时才执行 actions/upload-artifact，上传失败直接阻断，不切换后端。无需额外上传 CLI。
+ARTIFACTS_WEBDAV_INSECURE 从同名 Variable 注入上传步骤，仅显式为 1 时跳过 WebDAV HTTPS 证书校验；不注入构建步骤，不修改全局 TLS 设置。
 ci 的 Linux 任务（check、quality、integration）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 ghcr.io/chaitin/monkeyai-ci:latest 的 job 容器，GITHUB_TOKEN 以 packages: read 权限拉取；ci-image 构建任务仍在宿主机执行。
 Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖发行预检、临时版本目录、临时 git 仓库和真实 workflow 配置。
- * [OUTPUT]: 验证发行门禁、凭据隔离、工具链与缓存，以及 Linux 容器 smoke 的测试 sandbox 开关作用域。
+ * [OUTPUT]: 验证发行门禁、凭据隔离、WebDAV/GitHub 归档选择、工具链与缓存，以及 Linux 容器 smoke 的测试 sandbox 开关作用域。
  * [POS]: tag 发行的契约回归；配置错误必须早于构建失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -287,43 +287,30 @@ test('desktop 在两项 Electron 冒烟上按 GUI 会话决定是否放行失败
   assert.ok(!detection.run.includes('--no-sandbox'))
 })
 
-test('desktop 在 OSS 与 GitHub artifact 之间二选一，OSS 凭据只进上传步骤', () => {
+test('desktop 在 WebDAV 与 GitHub artifact 之间二选一，URL 凭据只进上传步骤', () => {
   const job = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8')).jobs.build
   const steps = job.steps
-  const oss = steps.find(step => step.run?.includes('scripts/artifact-oss.mjs'))
+  const webdav = steps.find(step => step.run?.includes('scripts/artifact-webdav.mjs'))
   const github = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
-  assert.ok(oss && github, '两条上传路径都要在')
-
-  // ARTIFACT_OSS_ENDPOINT 是唯一开关，两条路互斥
-  assert.equal(oss.if, "${{ vars.ARTIFACT_OSS_ENDPOINT != '' }}")
-  assert.equal(github.if, "${{ vars.ARTIFACT_OSS_ENDPOINT == '' }}")
-  assert.equal(oss.run, 'node scripts/artifact-oss.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}')
-
-  // OSS 配置只进这一步，且 endpoint/bucket/basepath 读 Variable、AK/SK 读 Secret
-  assert.deepEqual(oss.env, {
-    ARTIFACT_OSS_ENDPOINT: '${{ vars.ARTIFACT_OSS_ENDPOINT }}',
-    ARTIFACT_OSS_BUCKET: '${{ vars.ARTIFACT_OSS_BUCKET }}',
-    ARTIFACT_OSS_BASE_PATH: '${{ vars.ARTIFACT_OSS_BASE_PATH }}',
-    ARTIFACT_OSS_ACCESS_KEY: '${{ secrets.ARTIFACT_OSS_ACCESS_KEY }}',
-    ARTIFACT_OSS_SECRET_KEY: '${{ secrets.ARTIFACT_OSS_SECRET_KEY }}',
+  assert.ok(webdav && github, '两条上传路径都要在')
+  assert.equal(webdav.id, 'upload-webdav')
+  assert.equal(webdav.if, undefined, '脚本判断 Secret 是否配置，不能在 if 中直接引用 Secret')
+  assert.equal(github.if, "${{ steps.upload-webdav.outputs.configured == 'false' }}")
+  assert.equal(webdav.run, 'node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}')
+  assert.deepEqual(webdav.env, {
+    ARTIFACTS_WEBDAV: '${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}',
+    ARTIFACTS_WEBDAV_INSECURE: '${{ vars.ARTIFACTS_WEBDAV_INSECURE }}',
   })
-
-  // CLI 安装步骤：同一开关，装在持久缓存目录并写进 GITHUB_PATH，且不接触任何凭据
-  const install = steps.find(step => step.run?.includes('scripts/aliyun-cli.mjs'))
-  assert.ok(install, '需要先装 pinned 的 aliyun CLI')
-  assert.equal(install.if, oss.if, 'CLI 安装只在走 OSS 时才需要')
-  assert.ok(steps.indexOf(install) < steps.indexOf(oss), '先装 CLI 再上传')
-  assert.ok(install.run.includes('"$GITHUB_PATH"'), '装完要让后续步骤在 PATH 上找到它')
-  assert.equal(install.env, undefined, '安装步骤不需要凭据')
-  assert.equal(install.shell, 'bash', 'Windows 的默认 shell 是 pwsh，重定向写法不同')
-  // 安装目录在步骤里现算：Linux 用挂载进来的宿主机缓存，macOS/Windows 用 runner 工具缓存。
-  // job 级 env 不能引用 runner 上下文，所以这里必须看到步骤内的分支与 RUNNER_TOOL_CACHE。
-  assert.ok(install.run.includes('/ci-cache/aliyun-cli'))
-  assert.ok(install.run.includes('"$RUNNER_TOOL_CACHE/monkeyai-aliyun-cli"'))
-  assert.deepEqual(job.container.volumes, ['/opt/monkeyai-ci-cache:/ci-cache'], '容器里的 /ci-cache 要指向宿主机持久目录')
-  assert.equal(job.env?.ARTIFACT_OSS_ENDPOINT, undefined, '开关不能落在整个 job 上，那会让打包步骤也看到它')
+  assert.ok(steps.indexOf(webdav) < steps.indexOf(github))
+  assert.equal(webdav['continue-on-error'], undefined, '上传失败必须阻断构建')
+  assert.equal(steps.some(step => /artifact-oss|aliyun-cli/.test(step.run ?? '')), false)
+  assert.equal(job.env?.ARTIFACTS_WEBDAV, undefined, '构建步骤不应获得上传凭据')
+  assert.equal(job.env?.ARTIFACTS_WEBDAV_INSECURE, undefined, 'TLS 开关只用于上传步骤')
   for (const step of steps) {
-    if (step !== oss) assert.equal(step.env?.ARTIFACT_OSS_SECRET_KEY, undefined, `${step.name ?? step.uses} 不该拿到 OSS 密钥`)
+    if (step !== webdav) {
+      assert.equal(step.env?.ARTIFACTS_WEBDAV, undefined, `${step.name ?? step.uses} 不该拿到 WebDAV URL`)
+      assert.equal(step.env?.ARTIFACTS_WEBDAV_INSECURE, undefined, `${step.name ?? step.uses} 不该拿到 WebDAV TLS 开关`)
+    }
   }
 
   // 矩阵要给出脚本需要的 arch，且与 artifact 名一致

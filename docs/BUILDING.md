@@ -122,6 +122,26 @@ macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提
 
 CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 
+### WebDAV 产物上传
+
+配置 Actions Secret `ARTIFACTS_WEBDAV` 即启用 WebDAV，兼容同名 Actions Variable，Secret 优先。例如：
+
+```text
+https://user:password@dav.example.com:8443/releases/
+```
+
+支持 `http://` 和 `https://`，可带用户名、密码、端口与多级目录；凭据中的特殊字符需分别做 URL 编码，例如密码 `p@ss:/word` 写成 `p%40ss%3A%2Fword`。脚本将 URL 凭据转换成 HTTP Basic Auth，日志不输出凭据；HTTP 不加密连接，公网应使用 HTTPS。
+
+HTTPS 默认验证服务端证书。内网自签名证书需要跳过校验时，设置 Actions Variable `ARTIFACTS_WEBDAV_INSECURE=1`；本地使用同名环境变量。该开关只作用于 WebDAV 的 HTTPS 请求，不修改 Node 全局 TLS 设置；它会一并跳过信任链、有效期和域名校验，连接仍加密但无法确认服务端身份。未设置或设为 `0` 时恢复严格校验。
+
+产物目标为 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/...`，例如 `https://dav.example.com:8443/releases/26.1016.5/win/x64/`。配置的根目录须已存在，脚本只在其下创建版本、平台、架构及产物子目录，不对 WebDAV 服务的路由前缀执行建目录操作。上传内容为更新目录中的文件（保留相对路径）及 `SHA256SUMS-win-x64.txt`，服务器需允许 `MKCOL` 和 `PUT`。安装包和校验清单先上传，更新索引最后上传。没有额外 CLI 依赖。
+
+未配置或值为空白时沿用 GitHub artifact；配置错误、认证失败或上传失败会让 job 失败，不自动回退。原来的 `ARTIFACT_OSS_*` 配置不再使用。`ARTIFACTS_WEBDAV` 只注入上传步骤。
+
+本地上传使用相同环境变量：`node scripts/artifact-webdav.mjs --os win --arch x64`。
+
+### 平台校验
+
 主分支和 PR 的类型检查与测试由 `.github/workflows/ci.yml` 承担，不打包；打包仍只在推送版本 tag 时进行。除 Linux 上的全量校验外，还有一个 Windows job：跑 Go 运行时与浏览器连接组件的单测、核对方法表，编出 Go 内核后跑桌面端测试，覆盖只有 Windows 才走到的分支（文件地址、停进程、`.exe` 路径、`cmd.exe` 起假引擎），DPAPI 解密程序也只有在这里能真正往返一次。
 
 Windows 的签名流程见下文「Windows 签名」。tag 流水线在打包之后另用 `Get-AuthenticodeSignature` 核验主程序、五个随包程序（Windows 里多 `monkeyai-dpapi.exe`）和安装包的状态都是 Valid，缺一个就失败：Windows 的信任链只有 Windows 自己能判，macOS 上的核对补不了这一步。
