@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖存储分区源码、DOM 替身、翻译替身与宿主数据位置接口替身。
- * [OUTPUT]: 验证存储分区的位置与状态展示（含按平台的凭据提示）、迁移确认只回传计划 token、迁移与重新开始两种方式、删除旧数据选项和环境变量锁定。
+ * [OUTPUT]: 验证存储分区只在 Windows 上列出，以及位置与状态展示（含按平台的凭据提示）、迁移确认只回传计划 token、迁移与重新开始两种方式、删除旧数据选项和环境变量锁定。
  * [POS]: 设置页存储分区的渲染测试；迁移执行由桌面端测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,8 +8,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import type { DataLocationPlan, DataLocationStatus } from '@monkeyai/host-bridge'
+import type { DataLocationPlan, DataLocationStatus, HostPlatform } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
+import { settingsSections } from '../src/features/settings/sections.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
@@ -183,4 +184,12 @@ test('a location fixed by the environment cannot be changed from settings', asyn
 test('the browser build has no storage controls', async (t) => {
   const { container } = await mount(t, custom, { kind: 'browser' })
   assert.equal(container.textContent, 'settings.storage.unsupported')
+})
+
+test('the storage section is listed only on Windows', () => {
+  const ids = (platform: HostPlatform) => settingsSections(platform).map((section) => section.id)
+  assert.ok(ids('win32').includes('storage'))
+  for (const platform of ['darwin', 'linux', 'web'] as const) {
+    assert.deepEqual(ids(platform), ids('win32').filter((id) => id !== 'storage'), `${platform} 只少存储一项`)
+  }
 })

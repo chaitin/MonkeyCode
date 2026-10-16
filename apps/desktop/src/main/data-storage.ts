@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 应用路径与对话框、位置记录与迁移文件操作、账号数据密钥检查、更新器的退出安装开关、重启入口、可信 IPC 与日志。
- * [OUTPUT]: 导出 setupDataStorage：注册数据存储位置 IPC；正常启动后补写数据目录标识、收掉迁移残留、删除迁移前的旧数据。
+ * [OUTPUT]: 导出 setupDataStorage：注册数据存储位置 IPC（只在 Windows 上接受更改）；正常启动后补写数据目录标识、收掉迁移残留、删除迁移前的旧数据。
  * [POS]: 正常模式下的数据存储位置宿主（docs/DATA-LOCATION-PLAN.md）；迁移与位置不可用两种启动模式在 data-migration.ts。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,6 +52,8 @@ export interface DataStorageOptions {
   recoveryDir: string
   /** 启动后多久开始删除旧数据；测试里缩短 */
   cleanupDelayMs?: number
+  /** 只有 Windows 能在设置里更改位置；默认取当前平台，测试里指定 */
+  platform?: NodeJS.Platform
 }
 
 // 选择与确认之间不能太久：目标目录、剩余空间都可能变
@@ -105,6 +107,8 @@ function holdsCurrentData(path: string): boolean {
 
 function requireChangeable(): void {
   if (options.source === 'env') throw new CodedError(ErrorCode.dataLocationLocked)
+  // 设置里的更改入口只在 Windows 上提供（docs/DATA-LOCATION-PLAN.md 第 13 节）；启动解析、迁移与恢复本身各平台通用，已有的位置记录照常生效
+  if ((options.platform ?? process.platform) !== 'win32') throw new CodedError(ErrorCode.invalidRequest)
 }
 
 function measure(): Promise<DataUsage> {

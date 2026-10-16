@@ -2,7 +2,7 @@
  * [INPUT]: 依赖真实 Electron、数据位置的启动解析、迁移与恢复模块，以及隔离的 appData 目录；受限 CI 容器可显式设置 MONKEYAI_TEST_NO_SANDBOX=1。
  * [OUTPUT]: 验证迁移模式在真实 Chromium 下经暂存目录复制数据、显示进度窗口、写回位置记录并请求重启；重新开始时不复制也不删原数据；
  *           进度页的取消按钮真的中止迁移；位置不可用时不建空目录并按用户选择改用默认位置。
- * [POS]: 自定义数据存储位置的集成回归；默认位置与位置记录都放在临时目录里，不读写用户 profile。
+ * [POS]: 自定义数据存储位置的集成回归；默认位置与位置记录都放在临时目录里，不读写用户 profile。设置里只有 Windows 能更改位置，发行构建只在 Windows 上跑它。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'

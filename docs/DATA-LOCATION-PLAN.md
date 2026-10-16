@@ -68,7 +68,7 @@
 - 目标是空文件夹时，确认框里可以选"把现有数据迁移过去"（默认），也可以选"不迁移，在新位置重新开始"：新位置从空白开始、需要重新登录，原位置的数据原样保留，以后选回原来的文件夹就能切回去（实现时加入，见第 13 节）。
 - 启动时数据位置不可用（移动硬盘未接、盘符变化），不会新建空目录，而是让用户选择重试、重新指定、改用默认位置或退出。
 - 设置了 `MONKEYAI_USER_DATA` 时，存储页只显示位置，不允许更改。
-- 三个平台都提供，以 Windows 为主要验收平台。
+- 设置里的更改入口只在 Windows 上提供，启动解析、迁移与恢复各平台通用（原定三个平台都提供，2026-10-16 调整，见第 13 节）。
 
 ---
 
@@ -394,7 +394,6 @@ electron-updater 的下载目录是 `baseCachePath` 加上 `updaterCacheDirName`
 - 拔掉移动硬盘后启动，出现兜底对话框，各个选项的行为正确。
 - `icacls D:\…\MonkeyAI` 只列出当前用户、SYSTEM 和 Administrators。
 - 工作区里有 `node_modules`（深路径、pnpm 符号链接）时迁移成功。
-- macOS 上选择外接盘或"文稿"目录时，系统授权提示正常。
 
 ---
 
@@ -455,7 +454,7 @@ electron-updater 的下载目录是 `baseCachePath` 加上 `updaterCacheDirName`
 **验证**
 
 - 单元测试：`apps/desktop/scripts/data-location.test.mjs`、`data-storage.test.mjs`，`apps/web/test/storage-section.test.ts`，`apps/runtime/internal/store/relocate_test.go`。
-- 真实 Electron：`pnpm --filter @monkeyai/desktop smoke:data-location` 在临时 appData 里跑迁移、重新开始、取消和恢复四种情形，已加入 `desktop.yml` 的三平台构建。
+- 真实 Electron：`pnpm --filter @monkeyai/desktop smoke:data-location` 在临时 appData 里跑迁移、重新开始、取消和恢复四种情形，在 `desktop.yml` 的 Windows 构建上执行（脚本本身各平台都能跑）。
 - 仍需 Windows 真机验收第 11.2 节的各项，尤其是 `Local State` 随迁移后凭据可用、`icacls` 收紧权限、目录链接退回 junction。
 
 **代码审查后的修正**
@@ -512,9 +511,15 @@ electron-updater 的下载目录是 `baseCachePath` 加上 `updaterCacheDirName`
 - 设置里直接使用已有数据也要先确认写得进去（只读介质、没有写权限、Linux 上建不了符号链接的文件系统），不等重启后才发现应用用不了。
 - 迁移窗口的失败说明补上“新位置里出现了其他文件”“正在删除或删到一半”“位置嵌套”“重启后找不到”几种原因，原来都显示成“复制文件时出错”。
 
+**只在 Windows 上提供（2026-10-16）**
+
+- 设置里的「存储」分区只在 Windows 上显示（`settingsSections`），主进程在其他平台上拒绝选位置和确认（`invalid_request`）。数据目录在「诊断」的技术详情里仍能看到。
+- 要解决的是 C 盘被占满；Windows 上另有数据盘也最常见。macOS 通常只有一块内置盘，能换的基本是外接盘：拔掉后每次启动进恢复界面，exFAT 建不了符号链接会被拒，访问外接卷要过系统授权，已经交给 Squirrel 的更新在退出时仍会安装、会打断迁移窗口，这些都没有真机验收过。Linux 用户可以用 `MONKEYAI_USER_DATA` 或链接。
+- 启动解析、迁移窗口、恢复界面和启动后的收拾仍各平台通用：没有位置记录时与之前完全一致，已有记录（内部测试留下的）照常生效。单元测试各平台都跑。
+- 以后开放 macOS 或 Linux：放开 `apps/web/src/features/settings/sections.ts` 的 `settingsSections` 和 `data-storage.ts` 的 `requireChangeable` 两处，在 `desktop.yml` 对应平台上加跑冒烟，并补做该平台的真机验收（外接盘拔插、系统授权、退出时安装更新）。
+
 **已知残留**
 
-- macOS 上，已经交给 Squirrel 的更新在退出时仍会安装，关掉 `autoInstallOnAppQuit` 拦不住；迁移窗口可能因此被打断，原数据不动，下次打开重新迁移。
 - 在选择框里选中一个仍保留着旧数据的位置，会按"直接使用已有数据"处理并在确认框里说明：切到的是那份旧数据，当前数据不复制过去、也不删除。
 - 挪到位的那几次改名之间被打断（断电、拔盘）后、MonkeyAI 下次清理之前，用户往刚挪过来的子文件夹（如 `profiles/u1/`）里放了自己的文件，清理时会随记下的条目一起删掉。复制阶段被打断不受影响（内容都在暂存目录里）。
 - 重装系统或换电脑后指回旧数据走不通：Windows 上新建的数据目录只给当前用户、SYSTEM 和管理员组权限，重装后是新账户，普通进程进不去（会提示没有权限，需要先在文件夹属性里取得访问权限）；即使进得去，登录凭据也解不开（Windows 上 `Local State` 里的密钥由系统账户加密，macOS 上在钥匙串里），账号会被锁住，重新登录也不行（`getDataKey` 不为解不开的旧密钥生成替代密钥），只能连本机数据一起移除账号。要支持这个场景，需要先做“重新登录时丢弃解不开的凭据、保留对话”。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 data-storage 源码、真实的位置记录与迁移文件操作，以及 Electron、账号与重启入口的替身。
- * [OUTPUT]: 验证数据存储位置 IPC 的选择、确认与锁定（含不能选的保留位置），记录损坏时不覆盖，启动后的标识补写与残留标识清理、旧数据删除前的确认与范围、失败残留收拾。
+ * [OUTPUT]: 验证数据存储位置 IPC 的选择、确认与锁定（含不能选的保留位置、Windows 以外不能更改），记录损坏时不覆盖，启动后的标识补写与残留标识清理、旧数据删除前的确认与范围、失败残留收拾。
  * [POS]: 正常模式下数据存储位置宿主的测试；迁移窗口与恢复对话框由 data-location-smoke.mjs 在真实 Electron 里覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -84,7 +84,8 @@ function fixture(t, { source = 'default', custom = false, keysReadable = true, p
     }
   }
   const record = () => location.readLocationRecord(paths.file).record
-  return { root, defaultDir, userData, file: paths.file, recoveryDir: paths.recoveryDir, calls, logs, state, storage, invoke, failure, record, setup: (options = {}) => storage.setupDataStorage({ source, defaultDir, locationFile: paths.file, recoveryDir: paths.recoveryDir, cleanupDelayMs: 0, ...options }) }
+  // 设置里只有 Windows 能更改位置；其余规则与平台无关，在哪个平台上跑测试都按 Windows 的入口来
+  return { root, defaultDir, userData, file: paths.file, recoveryDir: paths.recoveryDir, calls, logs, state, storage, invoke, failure, record, setup: (options = {}) => storage.setupDataStorage({ source, defaultDir, locationFile: paths.file, recoveryDir: paths.recoveryDir, cleanupDelayMs: 0, platform: 'win32', ...options }) }
 }
 
 test('startup marks the default folder and reports the current location', async (t) => {
@@ -257,6 +258,20 @@ test('a location fixed by MONKEYAI_USER_DATA cannot be changed from settings', a
   assert.equal(await f.failure(f.invoke('data-location:apply', 'any-token', false, false)), ErrorCode.dataLocationLocked)
   assert.equal(location.readMarker(f.userData), null, 'test folders are left untouched')
 })
+
+for (const platform of ['darwin', 'linux']) {
+  test(`on ${platform} the location cannot be changed from settings`, async (t) => {
+    const f = fixture(t)
+    f.state.picked = join(f.root, 'D')
+    mkdirSync(f.state.picked)
+    f.setup({ platform })
+    assert.equal((await f.invoke('data-location:get')).dir, f.userData)
+    assert.equal(await f.failure(f.invoke('data-location:pick')), ErrorCode.invalidRequest, '不弹选择框')
+    assert.equal(await f.failure(f.invoke('data-location:apply', 'any-token', false, false)), ErrorCode.invalidRequest)
+    assert.equal(f.record(), null, '不写待迁移任务')
+    assert.deepEqual(f.calls, [])
+  })
+}
 
 test('old data is removed only after the data keys open at the new location', async (t) => {
   const f = fixture(t, { custom: true, keysReadable: false })

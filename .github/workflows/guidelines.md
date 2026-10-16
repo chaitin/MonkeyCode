@@ -3,13 +3,13 @@
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
 desktop 先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；matrix 的 unsigned 为 true 时强制未签名（当前仅 macOS 双架构）；凭据齐全时按原严格流程签名并核验 Windows Authenticode。未签名时安装包文件名也带 `-unsigned`（脚本覆盖 electron-builder 的 artifactName），GitHub Actions 的 artifact 名再加一层 `-unsigned`。
-desktop 在三项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI 登录会话（/dev/console 属于 root）时 Electron 连不上 WindowServer 会崩溃，此时写 available=false；三项冒烟仍会执行，但 continue-on-error 由该 output 决定——无 GUI 时冒烟步骤以 rc=1（--require 守卫）明确失败并被放行，job 继续；有 GUI 时照常验证，冒烟失败仍然让 job 失败。Linux（xvfb）与 Windows 恒为可用。判定只看会话是否存在，不看冒烟输出，不会掩盖真实失败。
+desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI 登录会话（/dev/console 属于 root）时 Electron 连不上 WindowServer 会崩溃，此时写 available=false；两项冒烟仍会执行，但 continue-on-error 由该 output 决定——无 GUI 时冒烟步骤以 rc=1（--require 守卫）明确失败并被放行，job 继续；有 GUI 时照常验证，冒烟失败仍然让 job 失败。Linux（xvfb）与 Windows 恒为可用。判定只看会话是否存在，不看冒烟输出，不会掩盖真实失败。
 
 成员清单：
 
 - `ci-image.yml`：仅 build/ 分支上手动或镜像文件变更时，在 Linux x64 self-hosted runner 构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
-- `desktop.yml`：四平台 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；各平台在真实 Electron 里回归资源运行时、白屏恢复与数据位置迁移（无 GUI 会话时放行）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
+- `desktop.yml`：四平台 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
 更新地址优先读取 Secret，兼容同名 Variable。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。
@@ -28,11 +28,11 @@ ci 的 Linux 任务（check、quality、integration）和 desktop 的 linux-x64 
 上述 Linux 任务使用 ghcr.io/chaitin/monkeyai-ci:latest 的 job 容器，GITHUB_TOKEN 以 packages: read 权限拉取；ci-image 构建任务仍在宿主机执行。
 Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。
 日常 Windows CI 与 Windows x64 发行使用 [self-hosted, windows, x64]；macOS 双架构发行均使用 [self-hosted, macOS, ARM64]，没有 Windows ARM 构建任务。
-mac-x64 在固定 Rust 工具链（当前 1.89.0）安装 x86_64-apple-darwin target；构建保持 ARM64 Node，打包后下载同版本 x64 Electron 到 RUNNER_TEMP 并切换 x64 Node，三项 Electron smoke 均经 Rosetta 执行。runner 必须预装 Rosetta，Node/Electron 架构探测失败直接阻断；不依赖保留的 ARM64 binaries，不修改共享 Electron 安装目录。
+mac-x64 在固定 Rust 工具链（当前 1.89.0）安装 x86_64-apple-darwin target；构建保持 ARM64 Node，打包后下载同版本 x64 Electron 到 RUNNER_TEMP 并切换 x64 Node，两项原有 smoke 均经 Rosetta 执行。runner 必须预装 Rosetta，Node/Electron 架构探测失败直接阻断；不依赖保留的 ARM64 binaries，不修改共享 Electron 安装目录。
 macOS 两个目标经 matrix.proxy 走 HTTP 代理（http://10.9.255.3:8123，不能是 socks5）；job 级注入 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY，并设 ELECTRON_GET_USE_PROXY 让 @electron/get 去走代理（它默认完全不读代理变量）。Windows/Linux 的 proxy 为空串，ELECTRON_GET_USE_PROXY 也为空即 falsy，不启用代理。
 只有 HTTP CONNECT 代理能走通：builder-util 用 https-proxy-agent，@electron/get 用 undici EnvHttpProxyAgent（旧版经 global-agent），都不认 socks5，所以代理地址必须是 http://。builder-util 不读 NO_PROXY，@electron/get 会读。
 日常 Linux CI 将宿主机 /opt/monkeyai-ci-cache 挂载为 /ci-cache，持久化 pnpm store、Go 模块与编译缓存、Cargo 下载与工具缓存；初始化目录为当前容器用户所有，关闭 Linux pnpm/Go 的 Actions 远程缓存。Windows 与发行构建缓存策略不变。
 self-hosted runner 需支持免密 sudo（setup-chrome 装依赖），desktop 的 Linux 冒烟还需 xvfb-run。
-desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-sandbox 的 owner/setuid 无法解决；仅资源、payload 与数据位置 smoke 命令显式设置 MONKEYAI_TEST_NO_SANDBOX=1，不传给打包步骤，macOS/Windows 保持默认参数，产品与发行 sandbox 保持启用。不为测试增加 SYS_ADMIN 或 privileged 容器权限。
+desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-sandbox 的 owner/setuid 无法解决；仅资源与 payload smoke 命令显式设置 MONKEYAI_TEST_NO_SANDBOX=1，不传给打包步骤，macOS/Windows 保持默认参数，产品与发行 sandbox 保持启用。不为测试增加 SYS_ADMIN 或 privileged 容器权限。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
