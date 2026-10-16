@@ -1,6 +1,6 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已在 Mac 编出兼容 ripgrep、Office 与最终引擎；完整 NSIS 与签名仍待验证；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已在 Mac 编出兼容 ripgrep、Office、最终引擎与未签名 NSIS 测试包；真实签名及 Windows 执行仍待验证；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
 2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9–4.16 节。
 
@@ -412,7 +412,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 
 完整 `pnpm check` 在 P4 接入后退出 0。
 
-未验证：Windows MSVC 的 ripgrep/Office 构建、组合后的最终引擎、完整 NSIS 编译及 CHECKONLY、签名服务与完整安装包、Windows CI 运行。当前机器是 macOS，没有可用 Windows runner 或 Win7 镜像；这些仍是交付阻塞，不能据此标记 P4 或 G0 完成。
+未验证：Windows MSVC 原生构建、Windows 安装/CHECKONLY、签名服务和 Windows CI。Mac 上的 ripgrep、Office、组合引擎和完整 NSIS 已通过，详见 4.16；真实 Win7 验收仍阻塞 G0/G2/G3。
 
 ### 4.13 P5 验收准备与剩余阻塞
 
@@ -424,12 +424,12 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 
 剩余交付阻塞：
 
-1. ripgrep、Office 与最终引擎已在 Mac 交叉编译并通过静态门禁；NSIS 与完整包校验仍待完成。
+1. Mac 交叉编译、NSIS 生成与完整包静态校验已通过；Windows 安装、CHECKONLY 与真实签名仍待执行。
 2. 提供 Win7 SP1 x64 基线、裸 SP1 与企业镜像，逐项完成 W01–W15；现有本机 smoke 不能替代。
 3. 确认首版裁减范围、补丁基线、维护期限与独立更新源；提供签名证书的完整 Subject 配置。无需在会话中提供令牌或密码。
 4. 使用签名服务测试真实升级及失败路径后，才能声明自动更新可交付。
 
-本机平台阻断的实际输出：
+最初接入时的平台阻断输出（后续已由 4.15–4.16 修正）：
 
 ```text
 node scripts/office-win7.mjs
@@ -441,11 +441,11 @@ pnpm package --win7 --dir --unsigned
 
 两条命令均退出 1，发生在编译或清理输出之前。没有跳过门禁拼装伪造产物。
 
-截至本轮，P1 已完成，P2/P3 已实现并通过本机验证；P4 代码接入完成但 Windows 构建未验证，P5 只完成工具与清单准备。G0/G2/G3 均不能标记通过。未 push，未修改 OhMyAgent 子模块或其他 worktree。
+截至初次接入阶段，P1 已完成，P2/P3 已实现并通过本机验证；P4 代码接入完成但 Windows 构建未验证，P5 只完成工具与清单准备。G0/G2/G3 均不能标记通过。未 push，未修改 OhMyAgent 子模块或其他 worktree。
 
-### 4.14 收尾检查
+### 4.14 首次收尾检查
 
-最终源码执行 `pnpm check` 退出 0；日志位于 `node_modules/.cache/win7-validation/final-check.log`。以下记录只代表实际执行范围。
+本节记录 Mac 交叉构建修正前的验证，后续结果见 4.16。当时源码执行 `pnpm check` 退出 0；日志位于 `node_modules/.cache/win7-validation/final-check.log`。以下记录只代表实际执行范围。
 
 | 检查 | 结果 |
 | --- | --- |
@@ -468,6 +468,8 @@ pnpm package --win7 --dir --unsigned
 本轮后续提交：`a1249996` 登录返回协议、`f3ae4302` 独立宿主、`b35cc9ef` Go SDK/runtime、`56dfd4c6` CSS 与布局、`97ddcb17` 原生构建与发行门禁、`56d8179c` 验收准备、`246fb79b` 条件颜色级联门禁。未 push；OhMyAgent 子模块保持锁定源码，无文件改动。
 
 ### 4.15 修正 Mac 组包范围
+
+本节记录 `adf76e32` 阶段的状态；源码交叉构建的后续结果见 4.16。
 
 早期实现把 4.6 的 Rust 构建要求扩大为整个 Win7 包必须在 Windows 构建，这是过宽限制。已删除总入口的主机拦截，改为在清理输出之前校验具体 Rust 输入。
 
@@ -503,15 +505,19 @@ pnpm package --win7 --dir --unsigned
 
 默认构建会复用与源码、配方和摘要匹配的 Rust 缓存；失效后重新编译。显式指定的输入无效时直接报错。工具链与 SDK 缓存均位于当前 worktree 的 `.cache`，现代构建流程保持原值。
 
-完整安装包验证结果将在实际构建后补充。本机日志保存在 `node_modules/.cache/win7-validation/mac-*.log`。
+完整打包已实际通过：`pnpm package --win7 --no-update --unsigned` 退出 0。产物为 `apps/desktop-win7/dist/MonkeyAI-26.1015.1-win7-x64.exe`，146,713,882 字节，SHA256 `6870bcf86b3c579fbdd5fb6642a270812c2b50c7c7edfec8193f9b96c6270e4f`。构建代码提交为 `26ac2f53`，包内构建记录为 local。
+
+已核对应用/资源白名单、原生负载、Go 工具链、Office 来源、Web 摘要、7 项 fuses 和最终整包记录。NSIS 安装器的静态导入也通过 Win7 禁用 API 检查；安装器是正常的 32 位启动桩，应用与原生负载为 x64。Mac 的 Electron 22 登录页启动 smoke 通过。`pnpm check` 与 166 项打包/工具链/CSS 回归通过；新增 SDK 回归纳入 `test:package`。没有执行 Windows 安装器、CHECKONLY、真实 Win7 或签名更新验收。
+
+测试包未签名，保留占位更新地址，仅供目标机试装。当前机器空间不足以同时长期保留全部编译缓存和安装包，因此在确认两个 Rust 产物可复用后，清理了 worktree 内的 Rust 工具链、SDK 解包和编译中间目录；原始锁定安装包、二进制与来源记录保留，缺少的工具链可以由脚本重新准备。打包实际复用了经校验的本机交叉编译输入。本机日志保存在 `node_modules/.cache/win7-validation/mac-*.log`。
 
 ## 5. 从 feat-win7 搬什么
 
 | 处理 | 内容 |
 | --- | --- |
 | 照搬（锁定摘要已核对与当前主线一致） | `build/toolchains/` 下 Go、Electron、node-pty、PowerShell、ripgrep 的锁文件和补丁，以及 `LICENSE.go`；`scripts/` 下 `win7-toolchain`、`powershell-win7`、`win7-imports`、`pe-file`、`native-win7` 及其测试；`.gitattributes`；`installer.nsh`、`powershell-probe.ps1`；`win7-acceptance.ps1` 和目标机探针；`update-signature.ts`、`publisher-dn.ts`、`update-file-lock.ts` 及其测试；`patches/undici@5.29.0.patch` |
-| 改造 | `engine-win7.mjs`（`engine-thinking` 已改为 `syncEngineModels`；RemoveAll 链接检查改为有条件；扩展到运行时，按随包清单编译 Go 程序）；`ripgrep-win7.mjs`（改为在 Windows 上用 MSVC 构建）；`verify-win7-package.mjs`（按新清单核验）；`apps/desktop-win7/*`（版本、builder 配置、入口、平台实现）；平台接口（迁到 `apps/desktop/src/platform/`，补齐 4.2 节的方法）；`runtime-compat`（迁到 `apps/desktop-win7/src/compat/`，只服务主进程）；`use-field-sizing.ts`；`win7.yml` 并入 `desktop.yml`；Win7 兼容性列表和运维说明（按新版本重写） |
-| 作废 | `apps/web/build/tailwind.win7.mjs`、`win7-classes.mjs`、`win7-css.mjs` 和 `tailwindcss-legacy` 依赖（改为 4.4 节的后处理）；`win7-sdk.mjs` 和 SDK 归档（改为 Windows 原生构建）；`packages/runtime` 的相关改动和 `runtime-entry.ts`（TS 运行时已删除）；`oauth.ts` 的改动（登录已移到 Go 运行时）；`runtime.ts` 里的 `utilityProcess` 启动方式；`docs/research/WIN7-*`（作为历史证据留在分支上） |
+| 改造 | `engine-win7.mjs`（`engine-thinking` 已改为 `syncEngineModels`；RemoveAll 链接检查改为有条件；扩展到运行时，按随包清单编译 Go 程序）；`ripgrep-win7.mjs`（原生 MSVC 或 LLVM 交叉构建）；`verify-win7-package.mjs`（按新清单核验）；`apps/desktop-win7/*`（版本、builder 配置、入口、平台实现）；平台接口（迁到 `apps/desktop/src/platform/`，补齐 4.2 节的方法）；`runtime-compat`（迁到 `apps/desktop-win7/src/compat/`，只服务主进程）；`use-field-sizing.ts`；`win7.yml` 并入 `desktop.yml`；Win7 兼容性列表和运维说明（按新版本重写） |
+| 作废 | `apps/web/build/tailwind.win7.mjs`、`win7-classes.mjs`、`win7-css.mjs` 和 `tailwindcss-legacy` 依赖（改为 4.4 节的后处理）；`win7-sdk.mjs` 和旧 SDK 归档（改为官方清单及安装包逐项锁定）；`packages/runtime` 的相关改动和 `runtime-entry.ts`（TS 运行时已删除）；`oauth.ts` 的改动（登录已移到 Go 运行时）；`runtime.ts` 里的 `utilityProcess` 启动方式；`docs/research/WIN7-*`（作为历史证据留在分支上） |
 
 ## 6. 实施阶段与工作量
 
