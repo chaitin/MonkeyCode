@@ -1,15 +1,13 @@
-﻿# [INPUT]: 接收原子发布的隔离安装器 PID 文件、可执行路径、界面场景与预期失败文件名。
-# [OUTPUT]: 原子发布就绪信号；限时查询进度和窗口响应，首次安装逐页确认，升级观察完成，失败仅确认指定错误。
-# [POS]: 原生安装界面烟测；只操作指定进程，升级观察不点击按钮，首次安装遇到错误弹窗即停止推进。
+﻿# [INPUT]: 接收原子发布的隔离安装器 PID 文件、可执行路径与界面场景。
+# [OUTPUT]: 原子发布就绪信号；限时查询进度和窗口响应，首次安装逐页确认，升级观察完成。
+# [POS]: 原生安装界面烟测；只操作指定进程，升级观察不点击按钮。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 param(
   [Parameter(Mandatory = $true)][string]$InstallerProcessFile,
   [Parameter(Mandatory = $true)][string]$InstallerExecutable,
-  [Parameter(Mandatory = $true)][ValidateSet('wizard', 'error', 'update')][string]$Mode,
-  [string]$ExpectedFileName = ''
+  [Parameter(Mandatory = $true)][ValidateSet('wizard', 'update')][string]$Mode
 )
 $ErrorActionPreference = 'Stop'
-if ($Mode -eq 'error' -and -not $ExpectedFileName) { throw 'ExpectedFileName is required for error dialogs.' }
 # 进程树判定要在 EnumWindows 的回调里用 ManagementObjectSearcher；先加载程序集，
 # 免得第一次解析类型失败被 catch 吞掉、静默退化成只按路径判定。
 Add-Type -AssemblyName System.Management -ErrorAction SilentlyContinue
@@ -146,7 +144,6 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
         }
         return $true
       }
-      $script:matchingText = $false
       $script:completeProgress = $false
       $script:pageText = [Text.StringBuilder]::new()
       $visitChild = [InstallerDialogProbe+WindowCallback] {
@@ -155,7 +152,6 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
           if (-not [InstallerDialogProbe]::IsWindowVisible($child)) { return $true }
           $text = [Text.StringBuilder]::new(4096)
           [void][InstallerDialogProbe]::GetWindowText($child, $text, $text.Capacity)
-          if ($text.ToString().Contains($ExpectedFileName)) { $script:matchingText = $true }
           [void]$script:pageText.AppendLine($text.ToString())
           if ($Mode -eq 'update') {
             $class = [Text.StringBuilder]::new(256)
@@ -185,7 +181,7 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
       if (-not $script:installerWindows.ContainsKey($key)) {
         $flat = ($page -replace '\r?\n', ' / ').Trim()
         if ($flat.Length -gt 400) { $flat = $flat.Substring(0, 400) + '…' }
-        $script:installerWindows[$key] = "pid=$owner class=$($selfClass.ToString()) title=$($selfTitle.ToString()) matching=$($script:matchingText) text=$flat"
+        $script:installerWindows[$key] = "pid=$owner class=$($selfClass.ToString()) title=$($selfTitle.ToString()) text=$flat"
       }
       # 本文件必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，
       # 中文的末字节会被当作 GBK 前导字节吃掉换行，注释与下一行代码合并后整份脚本解析失败。
@@ -202,14 +198,6 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
         }
       }
       $next = [InstallerDialogProbe]::GetDlgItem($window, 1)
-      if ($Mode -eq 'error' -and $script:matchingText -and $next -ne [IntPtr]::Zero) {
-        # WM_COMMAND / IDOK：只确认包含本例失败文件名的原生提示。
-        if (-not [InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]1, [IntPtr]::Zero)) {
-          throw 'Could not confirm the installer error dialog.'
-        }
-        $script:confirmed = $true
-        return $false
-      }
       if ($Mode -eq 'wizard' -and [InstallerDialogProbe]::IsWindowEnabled($window) -and
           [InstallerDialogProbe]::GetDlgItem($window, 2) -ne [IntPtr]::Zero -and
           [InstallerDialogProbe]::GetDlgItem($window, 3) -ne [IntPtr]::Zero -and
@@ -237,6 +225,6 @@ if (-not $script:confirmed) {
   $notes = ($script:installerPids.Keys | Sort-Object | ForEach-Object { "[pid=$_ installer=$($script:installerPids[$_]) $($script:pidNotes[$_])]" }) -join ' '
   $mine = if ($script:installerWindows.Count) { (@($script:installerWindows.Values) -join ' || ') } else { '无' }
   $top = if ($script:allTopLevel.Count) { (@($script:allTopLevel.Keys) -join ' | ') } else { '无' }
-  throw "Installer UI check timed out: $Mode $ExpectedFileName (握手 pid=$InstallerProcessId; 查过的进程: $notes; 安装器窗口: $mine; 顶层窗口: $top)"
+  throw "Installer UI check timed out: $Mode (握手 pid=$InstallerProcessId; 查过的进程: $notes; 安装器窗口: $mine; 顶层窗口: $top)"
 }
 $initialProcess.Dispose()

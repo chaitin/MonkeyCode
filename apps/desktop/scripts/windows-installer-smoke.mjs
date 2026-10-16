@@ -96,7 +96,6 @@ async function runInstaller(installer, args, expectedCode = 0, interaction) {
         '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
         '-File', join(desktop, 'scripts/fixtures/installer-ui-probe.ps1'),
         '-InstallerProcessFile', processFile, '-InstallerExecutable', installer, '-Mode', interaction.mode,
-        ...(interaction.file ? ['-ExpectedFileName', interaction.file] : []),
       ], { windowsHide: true, timeout: 50_000 })
     : Promise.resolve()
   let child
