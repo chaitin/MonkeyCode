@@ -30,7 +30,7 @@ test('the sidebar entry follows what the user already decided about this version
   assert.equal(updateIndicator({ ...available, remindAt: now - 1 }, now)?.postponed, false, 'an expired reminder is back to normal')
 })
 
-test('the settings row grows an update entry that opens the update dialog over the updates page', { timeout: 15000 }, async t => {
+test('the settings row grows an update entry that opens only the update dialog', { timeout: 15000 }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')
@@ -97,8 +97,11 @@ test('the settings row grows an update entry that opens the update dialog over t
   assert.equal(entry()!.className.includes('is-postponed'), false)
 
   await React.act(async () => entry()!.dispatchEvent(new (document.defaultView as any).MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })))
-  assert.equal(router.state.location.search, '?settings=updates', 'the click lands on the updates page')
-  assert.equal(useUpdateDialog.getState().open, true, 'and the release itself opens on top of it')
+  assert.equal(useUpdateDialog.getState().open, true, 'the click opens the release dialog')
+  assert.equal(useUpdateDialog.getState().mode, 'update', 'in update mode, not with the click event as the mode')
+  // 设置弹窗走路由、晚一拍挂载，一起开会盖住更新弹窗；所以这里只开一个窗口，不碰路由
+  assert.equal(router.state.location.search, '', 'and does not drag the settings dialog open underneath it')
+  await React.act(async () => useUpdateDialog.getState().close())
 
   // 下载中和下好待装都还是同一个入口，只是说法不同
   await publish({ ...available, canDownload: false, state: 'downloading', progress: { percent: 42 } })

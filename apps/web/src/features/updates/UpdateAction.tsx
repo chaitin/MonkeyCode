@@ -5,7 +5,7 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { useUpdateStatus } from './useUpdateStatus'
 import { updateIndicator } from './indicator'
 
-/** 侧栏设置行尾的更新入口：真有一版可装时才出现，点开更新那一页和更新弹窗。 */
+/** 侧栏设置行尾的更新入口：真有一版可装时才出现，点它只打开更新弹窗，不连带打开设置。 */
 export function UpdateAction({ onOpen }: { onOpen(): void }) {
   const { t } = useTranslation()
   const { status } = useUpdateStatus()

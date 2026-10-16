@@ -604,8 +604,9 @@ export function AppSidebar() {
               <span>{t('nav.settings')}</span>
             </SidebarMenuButton>
             {/* 行尾这截浮在按钮上：更新入口自己接点击，快捷键提示不接鼠标，点到它仍然是打开设置 */}
+            {/* 更新入口只开更新弹窗，不连带打开设置：设置弹窗走路由、晚一拍挂载，会压在更新弹窗上面把它盖住 */}
             <span className="sidebar-settings-tail">
-              <UpdateAction onOpen={() => { openSettings('updates'); showUpdate() }} />
+              <UpdateAction onOpen={() => showUpdate()} />
               <HotkeyHint id="settings" />
             </span>
           </SidebarMenuItem>
