@@ -46,9 +46,7 @@ func ValidateShareTargets(userIDs, groupIDs []string, self string, remove bool) 
 			if err != nil {
 				return out, err
 			}
-			if target.group && id == rootGroupID {
-				return out, errors.New("Cannot share with the root group")
-			}
+			// 根组是合法共享对象：服务端把它转成 all_users 授权，等于共享给全部成员
 			if !target.group && !remove && strings.EqualFold(id, self) {
 				return out, errors.New("Cannot share a resource with yourself")
 			}
@@ -150,7 +148,7 @@ func (c *ResourceClient) SearchGroups(ctx context.Context, query string, limit i
 			continue
 		}
 		// 服务端列出全部分组时会带上虚拟根组作为树根，根组和顶层分组的 parent_id 可能是 null；没有父组就留空。
-		// 根组保留给客户端画树，但 ValidateShareTargets 仍拒绝把它作为共享对象。
+		// 根组保留给客户端画树，勾选它等于共享给全部成员。
 		parentID := ""
 		if parent, _ := group["parent_id"].(string); parent != "" {
 			if parentID, err = store.ResourceID(parent); err != nil {

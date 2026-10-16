@@ -91,7 +91,7 @@ export const settingsEn = {
       noGroups: 'No matching groups',
       groupTree: 'Groups',
       rootGroup: 'Root group',
-      rootGroupHint: 'Includes everyone and cannot be a share target.',
+      rootGroupHint: 'Includes everyone. Sharing with it makes the resource available to all users.',
       inheritedShare: 'Covered by a parent group',
       groupListLoading: 'Loading groups…',
       groupListFailed: 'Could not load groups',

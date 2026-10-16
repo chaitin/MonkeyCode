@@ -191,20 +191,20 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
     )
   }
 
-  /** 搜索结果与分组树共用的一行：复选框、名称与可选的说明；根组不能共享，复选框常禁用并说明原因 */
+  /** 搜索结果与分组树共用的一行：复选框、名称与可选的说明；根组可选，勾选它等于共享给全部成员 */
   function recipientRow(user: Recipient, options: { detail?: string; inherited?: boolean } = {}) {
     const key = recipientKey(user)
     const root = user.type === 'group' && user.id === ROOT_GROUP_ID
     const alreadyShared = recipientIds.has(key)
     const checked = selectedIds.has(key)
     return (
-      <label className={'flex items-center gap-3 px-3 py-2 ' + (root ? 'cursor-default' : 'cursor-pointer')}>
+      <label className="flex cursor-pointer items-center gap-3 px-3 py-2">
         <Checkbox
           checked={alreadyShared || checked}
-          disabled={root || !ready || busy || alreadyShared || (!checked && selected.length >= MAX_RECIPIENTS)}
+          disabled={!ready || busy || alreadyShared || (!checked && selected.length >= MAX_RECIPIENTS)}
           aria-label={userLabel(user)}
           onCheckedChange={(value) => {
-            if (root || !ready || busy || alreadyShared) return
+            if (!ready || busy || alreadyShared) return
             setSelected((previous) => {
               if (!value) return previous.filter((item) => recipientKey(item) !== key)
               return previous.some((item) => recipientKey(item) === key) || previous.length >= MAX_RECIPIENTS ? previous : [...previous, user]
@@ -407,7 +407,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
                         </span>
                         {(user.email || user.name !== user.id) && <span className="block truncate text-xs text-muted-foreground">{user.email || user.id}</span>}
                       </span>
-                      <Badge variant="outline">{t(user.type === 'group' ? 'settings.resources.sharing.group' : 'settings.resources.sharing.user')}</Badge>
+                      <Badge variant="outline">{t(user.type !== 'group' ? 'settings.resources.sharing.user' : user.id === ROOT_GROUP_ID ? 'settings.resources.sharing.rootGroup' : 'settings.resources.sharing.group')}</Badge>
                       <Button
                         size="sm"
                         variant="ghost"

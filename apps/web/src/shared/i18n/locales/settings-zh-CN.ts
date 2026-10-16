@@ -91,7 +91,7 @@ export const settingsZh = {
       noGroups: '未找到匹配分组',
       groupTree: '分组',
       rootGroup: '根分组',
-      rootGroupHint: '包含全部成员，不能作为共享对象。',
+      rootGroupHint: '包含全部成员，共享后所有人都可使用。',
       inheritedShare: '已随上级共享',
       groupListLoading: '正在加载分组…',
       groupListFailed: '无法加载分组列表',

@@ -18,7 +18,7 @@
 - `LocalToolDialog.tsx`：实现 LocalToolDialog 的模块边界；入口 LocalToolDialog。
 - `ModelDialog.tsx`：实现 ModelDialog 的模块边界；入口 ModelDialog。
 - `ModelsSection.tsx`：实现 ModelsSection 的模块边界；入口 ModelsSection。
-- `ResourceSharingDialog.tsx`：实现 ResourceSharingDialog 的模块边界；入口 ResourceSharingDialog。分组标签页打开即不带关键词取前 100 个分组（弹窗内只加载一次，失败可重试），按 parent_id 组成树展示：根组置顶、复选框常禁用并说明不能共享，同级按名称排序，父组缺失的分组作顶层，已共享的置灰勾选，上级已共享的下级标「已随上级共享」仍可勾选；输入关键词改走服务端搜索、结果平铺，清空恢复树；服务端以 group_list_unsupported 拒绝时显示提示并保留关键词搜索，不报错。
+- `ResourceSharingDialog.tsx`：实现 ResourceSharingDialog 的模块边界；入口 ResourceSharingDialog。分组标签页打开即不带关键词取前 100 个分组（弹窗内只加载一次，失败可重试），按 parent_id 组成树展示：根组置顶、可勾选并说明等于共享给全部成员，已共享对象列表里以「根分组」标签区分，同级按名称排序，父组缺失的分组作顶层，已共享的置灰勾选，上级已共享的下级标「已随上级共享」仍可勾选；输入关键词改走服务端搜索、结果平铺，清空恢复树；服务端以 group_list_unsupported 拒绝时显示提示并保留关键词搜索，不报错。
 - `RulesSection.tsx`：实现 RulesSection 的模块边界；入口 RulesSection。
 - `ServerExpertDialog.tsx`：实现 ServerExpertDialog 的模块边界；入口 ServerExpertDialog。
 - `ShortcutsSection.tsx`：实现 ShortcutsSection 的模块边界；入口 ShortcutsSection。

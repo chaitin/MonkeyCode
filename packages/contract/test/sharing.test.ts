@@ -52,10 +52,12 @@ test('all five resources preserve group metadata and send independent group and 
     assert.deepEqual(writes.at(-1), { input: { resources: [{ type: kind, id: ID }], user_ids: [USER.id] }, remove: true })
   }
   assert.equal(writes.length, 20)
-  for (const params of [{}, { group_ids: 'bad' }, { group_ids: [GROUP.parent_id] }, { user_ids: Array(100).fill(USER.id), group_ids: [GROUP.id] }]) {
+  await page.request('_monkeyai/resources/share', { kind: 'model', id: ID, group_ids: [GROUP.parent_id] })
+  assert.deepEqual(writes.at(-1), { input: { resources: [{ type: 'model', id: ID }], group_ids: [GROUP.parent_id] }, remove: false }, 'the root group is passed through as a group grant for everyone')
+  for (const params of [{}, { group_ids: 'bad' }, { user_ids: Array(100).fill(USER.id), group_ids: [GROUP.id] }]) {
     const result = await page.call('_monkeyai/resources/share', { kind: 'model', id: ID, ...params })
     assert.ok('error' in result)
   }
-  assert.equal(writes.length, 20, 'invalid targets never reach the server')
+  assert.equal(writes.length, 21, 'invalid targets never reach the server')
   assert.deepEqual(await page.request('_monkeyai/config/models/recipients', { id: ID }), [USER], 'legacy user-only model method retains its response shape')
 })

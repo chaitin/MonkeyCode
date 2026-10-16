@@ -28,7 +28,7 @@ func TestShareTargetsValidateCombinedLimitAndKeepSubjectsSeparate(t *testing.T) 
 		{"empty", nil, nil, false, false},
 		{"self", []string{strings.ToUpper(sharingOwner)}, nil, false, false},
 		{"remove self", []string{sharingOwner}, nil, true, true},
-		{"root", nil, []string{rootGroupID}, false, false},
+		{"root means everyone", nil, []string{rootGroupID}, false, true},
 		{"bad group", nil, []string{"not-uuid"}, false, false},
 		{"combined limit", append(make([]string, 100), sharingUser), []string{sharingGroup}, false, false},
 	} {
