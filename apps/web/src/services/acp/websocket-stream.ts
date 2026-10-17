@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖WebSocket、ACP 子协议和消息通道。
+ * [OUTPUT]: 提供有期限握手与帧流转换。
+ * [POS]: ACP 的浏览器 WebSocket 适配层。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { Stream } from '@agentclientprotocol/sdk'
 import { RUNTIME_ACP_SUBPROTOCOL } from '@monkeyai/protocol'
 import { channelStream } from './channel-stream.ts'

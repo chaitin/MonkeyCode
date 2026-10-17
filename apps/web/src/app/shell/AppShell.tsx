@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖宿主能力、会话投影、品牌状态、导航、工作区与凭证弹窗。
+ * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板与凭证配置弹窗。
  * [OUTPUT]: 提供工作台布局与当前账号的窗口标题同步。
  * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useRef, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
+import { OperationRecovery } from '@/features/sessions/OperationRecovery'
 import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
@@ -64,6 +65,7 @@ export function AppShell() {
       <GlobalHotkeys />
       <AppSidebar />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
+        <OperationRecovery />
         <div className={cardWorkspace ? `workspace-stage${workspaceChatSide === 'right' ? ' is-chat-right' : ''}` : 'workspace-stage-slot'}>
           <Group groupRef={groupRef} onLayoutChanged={handleLayoutChanged} orientation="horizontal" className="min-h-0 flex-1">
             <Panel id="conversation" defaultSize="40%" minSize="25%" className="min-w-0">

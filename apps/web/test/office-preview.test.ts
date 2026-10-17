@@ -17,7 +17,7 @@ test('office preview creates a session, hands the url to the viewport, and revok
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@monkeyai/ui/components/button': { Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => React.createElement('button', { onClick }, children) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
-    '@/services/host': { host: { kind: 'electron', officePreview: {
+    '@/services/host': { windowTarget: () => null, host: { kind: 'electron', officePreview: {
       create: async (value: unknown, path: string) => { created.push([value, path]); return { id: 'abc123', url } },
       revoke: async (value: string) => { revoked.push(value) },
     } } },
@@ -46,7 +46,7 @@ test('office preview retries create after a failed attempt', async () => {
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@monkeyai/ui/components/button': { Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => React.createElement('button', { onClick }, children) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
-    '@/services/host': { host: { kind: 'electron', officePreview: {
+    '@/services/host': { windowTarget: () => null, host: { kind: 'electron', officePreview: {
       create: async () => { calls += 1; if (calls === 1) throw new Error('office_preview_unavailable'); return { id: 'abc123', url } },
       revoke: async () => {},
     } } },
@@ -78,7 +78,7 @@ test('office preview degrades instead of calling the host when not running in el
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@monkeyai/ui/components/button': { Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => React.createElement('button', { onClick }, children) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
-    '@/services/host': { host: { kind: 'browser', officePreview: {
+    '@/services/host': { windowTarget: () => null, host: { kind: 'browser', officePreview: {
       create: async () => { called = true; return { id: 'abc123', url } },
       revoke: async () => {},
     } } },

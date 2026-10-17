@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实画布状态、React DOM 和可控媒体任务。
+ * [OUTPUT]: 验证不同容器与会话的任务锁互不影响。
+ * [POS]: 画布并发操作回归；媒体输入直接提供 Blob，隔离网络流的调度。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { createRequire } from 'node:module'
@@ -200,10 +206,10 @@ test('busy media and HTML toolbars reflect their own lock without disabling idle
 test('audio separation is isolated per video and one completion cannot unlock another job', async t => {
   const f = await fixture(t)
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async () => new Response(new Blob(['video']))
+  globalThis.fetch = async () => ({ ok: true, blob: async () => new Blob(['video']) } as Response)
   t.after(() => { globalThis.fetch = originalFetch })
   await f.select('video-a'); await f.click('音频分离')
-  assert.ok(f.audioJobs.has('video-a'))
+  assert.ok(f.audioJobs.has('video-a'), f.errors.map(String).join('; '))
   await f.select('video-b')
   const button = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '音频分离')!
   assert.equal(button.disabled, false, '另一个视频分离中不应禁用当前视频')
@@ -222,7 +228,7 @@ test('audio separation is isolated per video and one completion cannot unlock an
 test('local media task locks distinguish identical node IDs across sessions', async t => {
   const f = await fixture(t)
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async () => new Response(new Blob(['video']))
+  globalThis.fetch = async () => ({ ok: true, blob: async () => new Blob(['video']) } as Response)
   t.after(() => { globalThis.fetch = originalFetch })
   await f.select('video-a'); await f.click('音频分离')
   const first = f.audioJobs.get('video-a')!

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron 打包状态、资源目录、目标平台和二进制文件是否存在。
+ * [OUTPUT]: 提供 runtime、引擎、Office 预览及 DPAPI 程序的可执行文件路径。
+ * [POS]: 宿主子进程的路径边界；安装版仅使用随包程序，开发版允许显式覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'

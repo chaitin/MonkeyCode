@@ -26,7 +26,7 @@ type Props = { children?: React.ReactNode; open?: boolean; onClick?: () => void;
 const box = ({ children }: Props) => React.createElement('div', null, children)
 const RadioContext = React.createContext<{ value?: string; onValueChange?: (value: string) => void }>({})
 
-async function mount(t: { after: (fn: () => Promise<void>) => void }, status: DataLocationStatus, options: { kind?: 'electron' | 'browser'; platform?: string; plan?: DataLocationPlan } = {}) {
+async function mount(t: { after: (fn: () => Promise<void>) => void }, status: DataLocationStatus, options: { kind?: 'electron' | 'browser'; platform?: string; plan?: DataLocationPlan; remote?: boolean } = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const applied: unknown[][] = []
@@ -36,15 +36,15 @@ async function mount(t: { after: (fn: () => Promise<void>) => void }, status: Da
     kind: options.kind ?? 'electron',
     platform: options.platform ?? 'darwin',
     dataLocation: {
-      get: async () => status,
-      usage: async () => ({ bytes: 1.5 * 1024 ** 3, files: 1200 }),
+      get: async () => { assert.ok(!options.remote, 'remote windows must not query local storage'); return status },
+      usage: async () => { assert.ok(!options.remote, 'remote windows must not measure local storage'); return { bytes: 1.5 * 1024 ** 3, files: 1200 } },
       pick: async () => plan,
       apply: async (...args: unknown[]) => { applied.push(args) },
     },
   }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
-    '@/services/host': { host },
+    '@/services/host': { host, windowTarget: () => options.remote ? { transport: 'relay' } : null },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     '../shared': { PathRow: ({ label, path }: { label: string; path: string }) => React.createElement('div', null, `${label}=${path || '-'}`) },
     '@monkeyai/ui/components/alert': { Alert: box, AlertDescription: box },
@@ -200,4 +200,31 @@ test('the storage section is listed only on Windows', () => {
   for (const platform of ['darwin', 'linux', 'web'] as const) {
     assert.deepEqual(ids(platform), ids('win32').filter((id) => id !== 'storage'), `${platform} 只少存储一项`)
   }
+})
+
+
+test('remote Windows windows hide storage and direct rendering performs no local queries', async t => {
+  assert.equal(settingsSections('win32', undefined, true).some(section => section.id === 'storage'), false)
+  assert.equal(settingsSections('win32', undefined, false).some(section => section.id === 'storage'), true)
+  const f = await mount(t, custom, { platform: 'win32', remote: true })
+  assert.deepEqual(f.errors, [])
+  assert.ok(f.container.textContent?.includes('settings.storage.unsupported'))
+  assert.ok(!f.container.textContent?.includes('settings.storage.measuring'))
+})
+
+
+test('a storage deep link in a remote window resolves to account after target initialization', () => {
+  let remote = false
+  const loader = createSourceLoader({
+    react: { useCallback: (callback: unknown) => callback },
+    'react-router': { useLocation: () => ({ search: '?settings=storage', pathname: '/', hash: '', state: null }), useNavigate: () => () => {} },
+    '@/services/host': { host: { platform: 'win32' }, windowTarget: () => remote ? { transport: 'relay' } : null },
+    './sections': { settingsSections },
+  })
+  const { useSettingsDialog } = loader.load(loader.source('features/settings/useSettingsDialog.ts'))
+  assert.equal(useSettingsDialog().section, 'storage')
+  remote = true
+  const settings = useSettingsDialog()
+  assert.equal(settings.section, 'account')
+  assert.equal(settings.sections.some((section: { id: string }) => section.id === 'storage'), false)
 })

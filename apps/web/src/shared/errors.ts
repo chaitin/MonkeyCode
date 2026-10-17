@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
+ * [OUTPUT]: 提供错误解包、已报告错误标记和本地化文案映射。
+ * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { ErrorCode, errorCode } from '@monkeyai/protocol'
 
 /** Unwrap ACP's generic envelope and Electron's IPC prefix without showing stacks. */
@@ -29,11 +35,68 @@ export function isReportedError(error: unknown): boolean {
 
 /** 用户可能看到的错误码及其文案键；不在表里的码退回原始文案展示 */
 const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
+  [ErrorCode.configurationConflict]: 'errors.codes.configuration_conflict',
+  [ErrorCode.configurationVersionRequired]: 'errors.codes.configuration_version_required',
+  [ErrorCode.remoteRequestTooLarge]: 'errors.codes.remote_request_too_large',
+  [ErrorCode.interactionAnswerTooLarge]: 'errors.codes.interaction_answer_too_large',
+  [ErrorCode.sessionReadsUnavailable]: 'errors.codes.session_reads_unavailable',
+  [ErrorCode.sessionReadFailed]: 'errors.codes.session_read_failed',
+  [ErrorCode.sessionReadTooLarge]: 'errors.codes.session_read_too_large',
+  [ErrorCode.sessionReadBusy]: 'errors.codes.session_read_busy',
+  [ErrorCode.historySyncOverflow]: 'errors.codes.history_sync_overflow',
+  [ErrorCode.configReadsUnavailable]: 'errors.codes.config_reads_unavailable',
+  [ErrorCode.configReadFailed]: 'errors.codes.config_read_failed',
+  [ErrorCode.configReadTooLarge]: 'errors.codes.config_read_too_large',
+  [ErrorCode.configReadBusy]: 'errors.codes.config_read_busy',
+  [ErrorCode.interactionReadsUnavailable]: 'errors.codes.interaction_reads_unavailable',
+  [ErrorCode.interactionReadFailed]: 'errors.codes.interaction_read_failed',
+  [ErrorCode.interactionReadTooLarge]: 'errors.codes.interaction_read_too_large',
+  [ErrorCode.interactionReadBusy]: 'errors.codes.interaction_read_busy',
+  [ErrorCode.resourceWritesUnavailable]: 'errors.codes.resource_writes_unavailable',
+  [ErrorCode.resourceWritesBusy]: 'errors.codes.resource_writes_busy',
+  [ErrorCode.resourceWriteTooLarge]: 'errors.codes.resource_write_too_large',
+  [ErrorCode.invalidCancelTarget]: 'errors.codes.invalid_cancel_target',
   [ErrorCode.acpTimeout]: 'errors.timeout',
   [ErrorCode.runtimeFailed]: 'errors.runtimeFailed',
   [ErrorCode.runtimeNotReady]: 'errors.codes.runtime_not_ready',
   [ErrorCode.runtimeExited]: 'errors.codes.runtime_exited',
   [ErrorCode.runtimeStopped]: 'errors.codes.runtime_stopped',
+  [ErrorCode.deviceTargetChanged]: 'errors.codes.device_target_changed',
+  [ErrorCode.invalidDeviceTicket]: 'errors.codes.invalid_device_ticket',
+  [ErrorCode.deviceOffline]: 'errors.codes.device_offline',
+  [ErrorCode.remoteAccessUnsupported]: 'errors.codes.remote_access_unsupported',
+  [ErrorCode.remoteAccessUnavailable]: 'errors.codes.remote_access_unavailable',
+  [ErrorCode.remoteHostUnsupported]: 'errors.codes.remote_host_unsupported',
+  [ErrorCode.invalidDeviceTarget]: 'errors.codes.invalid_device_target',
+  [ErrorCode.invalidDeviceFileRef]: 'errors.codes.invalid_device_file_ref',
+  [ErrorCode.invalidFileLink]: 'errors.codes.invalid_file_link',
+  [ErrorCode.fileGrantExpired]: 'errors.codes.file_grant_expired',
+  [ErrorCode.fileAccessDenied]: 'errors.codes.file_access_denied',
+  [ErrorCode.fileUnavailable]: 'errors.codes.file_unavailable',
+  [ErrorCode.fileReadFailed]: 'errors.codes.file_read_failed',
+  [ErrorCode.fileChanged]: 'errors.codes.file_changed',
+  [ErrorCode.fileDownloadFailed]: 'errors.codes.file_download_failed',
+  [ErrorCode.fileDownloadMissing]: 'errors.codes.file_download_missing',
+  [ErrorCode.fileTransferBusy]: 'errors.codes.file_transfer_busy',
+  [ErrorCode.remoteFilesUnavailable]: 'errors.codes.remote_files_unavailable',
+  [ErrorCode.directoriesUnavailable]: 'errors.codes.directories_unavailable',
+  [ErrorCode.invalidDirectoryResponse]: 'errors.codes.invalid_directory_response',
+  [ErrorCode.directoryPathInvalid]: 'errors.codes.directory_path_invalid',
+  [ErrorCode.directoryUnavailable]: 'errors.codes.directory_unavailable',
+  [ErrorCode.directoryChanged]: 'errors.codes.directory_changed',
+  [ErrorCode.directoryBusy]: 'errors.codes.directory_busy',
+  [ErrorCode.directoryTimeout]: 'errors.codes.directory_timeout',
+  [ErrorCode.invalidUploadResponse]: 'errors.codes.invalid_upload_response',
+  [ErrorCode.invalidUploadRequest]: 'errors.codes.invalid_upload_request',
+  [ErrorCode.uploadsUnavailable]: 'errors.codes.uploads_unavailable',
+  [ErrorCode.uploadBusy]: 'errors.codes.upload_busy',
+  [ErrorCode.uploadTooLarge]: 'errors.codes.upload_too_large',
+  [ErrorCode.uploadSourceUnavailable]: 'errors.codes.upload_source_unavailable',
+  [ErrorCode.uploadSourceChanged]: 'errors.codes.upload_source_changed',
+  [ErrorCode.uploadSourceQuota]: 'errors.codes.upload_source_quota_exceeded',
+  [ErrorCode.uploadOffsetMismatch]: 'errors.codes.upload_offset_mismatch',
+  [ErrorCode.uploadTransferFailed]: 'errors.codes.upload_transfer_failed',
+  [ErrorCode.uploadStorageUnavailable]: 'errors.codes.upload_storage_unavailable',
   [ErrorCode.noActiveAccount]: 'errors.codes.no_active_account',
   [ErrorCode.loginTimeout]: 'errors.codes.login_timeout',
   [ErrorCode.unknownAccount]: 'errors.codes.unknown_account',
@@ -111,10 +174,10 @@ const REASON_KEYS: Record<string, string> = {
 
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
   // 跨 IPC 与前端自己的错误都以错误码为准，取到就翻译，不再匹配人类可读文案
-  const code = errorCode(error)
+  const message = errorMessage(error)
+  const code = errorCode(error) ?? errorCode(message)
   const key = code && CODE_KEYS[code]
   if (key) return t(key)
-  const message = errorMessage(error)
   if (REASON_KEYS[message]) return t(REASON_KEYS[message])
   if (/^skill_(?:not_found|unavailable|download_failed|checksum_mismatch|version_changed)(?::|$)/.test(message)) return t('capabilities.issues.skillUnavailable')
   const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]+)\)/)

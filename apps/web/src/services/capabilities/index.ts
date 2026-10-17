@@ -1,8 +1,15 @@
+/**
+ * [INPUT]: 依赖MCP 客户端、当前设备凭据和 ACP 连接事件。
+ * [OUTPUT]: 提供能力调用与可恢复的通知订阅。
+ * [POS]: 能力 HTTP 每次请求取得当前票据，续期不重建业务会话。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ErrorCode, runtimeCapabilityUrl } from '@monkeyai/protocol'
 import { onConnection } from '@/services/acp'
 import { host } from '@/services/host'
+import { runtimeFetch } from '@/services/host/runtime-fetch'
 
 // 界面调用能力：经 runtime 的 /cap/<server>/mcp 转发到能力进程的 MCP 服务（docs/RUNTIME-ARCHITECTURE.md 4.6）。
 // 每个服务一个 MCP 客户端，跟着 ACP 连接走：运行时断开就关掉，重连后给还有订阅的服务重新打开。
@@ -49,7 +56,7 @@ async function open(server: string): Promise<Client> {
   watchConnection()
   const endpoint = await host.getRuntimeEndpoint()
   if (!endpoint) throw new Error(ErrorCode.runtimeUnavailable)
-  const key = endpoint.httpBase + '\0' + endpoint.token
+  const key = endpoint.httpBase + '\0' + (endpoint.connectionId ?? endpoint.token)
   const existing = clients.get(server)
   if (existing?.key === key) return existing.client
   if (existing) forget(server)
@@ -64,7 +71,9 @@ async function open(server: string): Promise<Client> {
       forget(server, client)
       retry(server)
     }
-    await value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, server)), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
+    await value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, server)), {
+      fetch: (input, init) => runtimeFetch(endpoint, input, init),
+    }))
     return value
   })()
   const entry: { key: string; client: Promise<Client>; resolved?: Client } = { key, client }

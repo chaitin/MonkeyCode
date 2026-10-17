@@ -1,4 +1,9 @@
-// 工具调用在界面上的投影：会话流、审批卡片、工作区文件视图共用，和 store 无关。
+/**
+ * [INPUT]: 消费会话流中的工具调用投影。
+ * [OUTPUT]: 提供 ToolCallView，区分输出预览与全文长度。
+ * [POS]: 会话、审批和工作区共用的工具展示契约，不依赖 store。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export interface ToolCallView {
   id: string
   title: string

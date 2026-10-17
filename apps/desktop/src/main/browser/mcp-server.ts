@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器工具处理器、MCP SDK 和回环 HTTP。
+ * [OUTPUT]: 提供引擎与界面的独立 MCP 路由，校验 bearer 并限制请求大小。
+ * [POS]: 浏览器能力的传输入口；拒绝页面直连，界面经 runtime 代理。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createServer, type Server as HttpServer } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'

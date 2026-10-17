@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖宿主能力、协议模型目录、会话本地界面状态、会话 store 与浮层组件。
+ * [INPUT]: 依赖宿主能力、模型目录、runtime 确认的会话投影、错误提示与浮层组件。
  * [OUTPUT]: 提供媒体模型选择（生图、生视频各一组）：入口固定写「媒体模型」，提示、无障碍标签与面板只列目录里真的配了的那几类；会话内选择直接写进本会话，新建任务时由父组件持有并随会话创建下发。
- * [POS]: 会话输入框的媒体模型入口；宿主关闭设计或没有可用媒体模型时不渲染，画布节点另有模型选择。
+ * [POS]: 会话媒体模型入口；关闭设计时隐藏，保存期间保留确认值，失败可重试，多端选择随投影同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useMemo, useState } from 'react'
@@ -9,8 +9,8 @@ import type { ModelListing } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
 import { host } from '@/services/host'
+import { notifyError } from '@/shared/notify-error'
 import { useSessions } from './store'
 
 type MediaModelKey = 'mediaImageModelId' | 'mediaVideoModelId'
@@ -28,9 +28,11 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
   onChange?(next: MediaModels): void
 }) {
   const [open, setOpen] = useState(false)
-  const [own, setOwn] = useState(() => sessionId ? readSessionUiState(sessionId) : {})
+  const [saving, setSaving] = useState(false)
+  const image = useSessions(state => sessionId ? state.views[sessionId]?.mediaImageModelId : undefined)
+  const video = useSessions(state => sessionId ? state.views[sessionId]?.mediaVideoModelId : undefined)
   const controlled = value !== undefined
-  const current = controlled ? { mediaImageModelId: value.image, mediaVideoModelId: value.video } : own
+  const current = controlled ? { mediaImageModelId: value.image, mediaVideoModelId: value.video } : { mediaImageModelId: image, mediaVideoModelId: video }
   const imageModels = useMemo(() => models.filter(model => model.kind === 'image' && model.ready), [models])
   const videoModels = useMemo(() => models.filter(model => model.kind === 'video' && model.ready), [models])
   if (host.features?.design === false || !imageModels.length && !videoModels.length) return null
@@ -45,7 +47,8 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
   ]
   const summary = groups.map(item => `${item.label} ${item.active?.display_name}`).join('，')
 
-  const choose = (key: MediaModelKey, id: string) => {
+  const choose = async (key: MediaModelKey, id: string) => {
+    if (disabled || saving) return
     const next = { ...current, [key]: id }
     setOpen(false)
     if (controlled) {
@@ -53,10 +56,10 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
       return
     }
     if (!sessionId) return
-    writeSessionUiState(sessionId, { [key]: id })
-    setOwn(next)
-    // Runtime 记下的值才是生成时生效的那个；写失败只影响生效，这里的回显仍按用户的选择走
-    void useSessions.getState().setMediaModels(sessionId, key === 'mediaImageModelId' ? { image: id } : { video: id }).catch(() => {})
+    setSaving(true)
+    try { await useSessions.getState().setMediaModels(sessionId, key === 'mediaImageModelId' ? { image: id } : { video: id }) }
+    catch (error) { notifyError(error) }
+    finally { setSaving(false) }
   }
 
   const group = (label: string, key: MediaModelKey, list: ModelListing[], active: ModelListing | undefined) => <div className="media-model-group" key={key}>
@@ -64,7 +67,7 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
     <div className="media-model-options">
       {list.map(model => {
         const selected = model.id === active?.id
-        return <button type="button" key={model.id} className={selected ? 'is-selected' : undefined} aria-pressed={selected} onClick={() => choose(key, model.id)}>{model.display_name}{selected && CHECK_ICON}</button>
+        return <button type="button" key={model.id} disabled={disabled || saving} className={selected ? 'is-selected' : undefined} aria-pressed={selected} onClick={() => void choose(key, model.id)}>{model.display_name}{selected && CHECK_ICON}</button>
       })}
     </div>
   </div>
@@ -72,7 +75,7 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
   return <Popover open={open} onOpenChange={setOpen}>
     <Tooltip>
       {/* 和相邻工具一样用 ghost Button：悬浮、展开的高亮与高度都跟着工具栏走 */}
-      <TooltipTrigger render={<PopoverTrigger render={<Button type="button" variant="ghost" size="xs" className="composer-tool media-model-trigger" disabled={disabled} aria-label={`媒体模型，当前${summary}`} />} />}>
+      <TooltipTrigger render={<PopoverTrigger render={<Button type="button" variant="ghost" size="xs" className="composer-tool media-model-trigger" disabled={disabled || saving} aria-label={`媒体模型，当前${summary}`} />} />}>
         {MODEL_ICON}
         <span className="media-model-label">媒体模型</span>
       </TooltipTrigger>

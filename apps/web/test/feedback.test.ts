@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖反馈草稿、截图校验、幂等键与账号服务替身。
+ * [OUTPUT]: 验证反馈输入、重试身份和控制端账号请求路由。
+ * [POS]: 反馈功能的状态及业务接缝回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FEEDBACK_IDEMPOTENCY_KEY } from '@monkeyai/protocol'
@@ -79,10 +85,10 @@ test('the draft outlives closing: edits rotate the idempotency key, duplicates a
   assert.equal(isDraftEmpty(store.getState().draft), true)
 })
 
-test('the feedback service sends the request through the runtime method table untouched', async () => {
+test('the feedback service sends the request through the account method table untouched', async () => {
   const calls: [string, unknown][] = []
   const loader = createSourceLoader({
-    '@/services/acp': { connect: async () => ({ request: async (method: string, params: unknown) => { calls.push([method, params]); return { data: { id: 'f1', created_at: 'now', attachments: [], created: true }, error: null } } }) },
+    '@/services/account': { requestAccount: async (method: string, params: unknown) => { calls.push([method, params]); return { data: { id: 'f1', created_at: 'now', attachments: [], created: true }, error: null } } },
   })
   const { submitFeedback } = loader.load(loader.source('services/feedback/index.ts'))
   const input = { category: 'bug', content: 'x', rating: 4, images: ['data:image/png;base64,AAAA'], idempotencyKey: 'k1' }

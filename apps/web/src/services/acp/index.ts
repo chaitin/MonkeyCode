@@ -1,7 +1,24 @@
+/**
+ * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
+ * [OUTPUT]: 提供会话连接、请求预算与远程数据能力；远程握手失败最多核验换票一次。
+ * [POS]: 当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as acp from '@agentclientprotocol/sdk'
 import type { SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import { openWebSocket, webSocketStream } from './websocket-stream'
+import { attachOperations, clientOperations } from './operations'
+import { clientUploads } from './uploads'
+import { clientFiles } from './files'
+import { clientDirectories } from './directories'
+import { clientSessionReads } from './session-reads'
+import { clientConfigReads } from './config-reads'
+import { clientInteractionReads } from './interaction-reads'
+import { clientResourceWrites } from './resource-writes'
+import { assertRemoteAcpRequestSize, isResourceWriteMethod } from '@monkeyai/protocol'
+import { parseInteractionReference, type InteractionReference } from '@monkeyai/protocol'
+import type { SessionHistoryChangedNotification } from '@monkeyai/protocol'
 
 // 前端的 ACP client：用 WebSocket 直连运行时的本机 HTTP 面，地址和 token 由宿主给。
 // 会话数据的消费者（store）通过 setHandlers 注册回调，避免 service 反向依赖 store。
@@ -34,16 +51,19 @@ export interface QuestionRequest {
   sessionId: string
   requestId: string
   questions: Question[]
+  _meta?: { requestId?: string; interactionVersion?: string; answerMethod?: string }
 }
 export interface QuestionResponse {
   answers?: Answer[]
   cancelled?: boolean
+  _meta?: { abandoned?: boolean }
 }
 export interface RequestCancelled {
   sessionId: string
   requestId: string
   /** 审批附带对应的工具调用 ID，客户端按它匹配卡片 */
   toolCallId?: string
+  interactionVersion?: string
   reason: string
 }
 export type QuestionHandler = (req: QuestionRequest) => Promise<QuestionResponse>
@@ -52,6 +72,7 @@ export type RequestCancelledHandler = (info: RequestCancelled) => void
 let handlers: {
   onUpdate: SessionUpdateHandler
   onMessage?: (message: SessionMessageNotification) => void
+  onHistoryChanged?: (change: SessionHistoryChangedNotification) => void
   onSessionState: (state: SessionStateNotification) => void
   /** 会话已从本机删除，本客户端或其它客户端删的都会收到 */
   onSessionDeleted?: (sessionId: string) => void
@@ -59,6 +80,7 @@ let handlers: {
   onSkillPackagesChanged?: (state: SkillPackagesChanged) => void
   onPermission: PermissionHandler
   onQuestion: QuestionHandler
+  onInteractionRequest?: (reference: InteractionReference) => Promise<unknown>
   onRequestCancelled: RequestCancelledHandler
   /** 本轮工具执行的进度快照：原地替换当前进度条，轮次结束由状态通知清除 */
   onToolProgress?: (progress: SessionToolProgressNotification) => void
@@ -123,8 +145,11 @@ type RequestOptions = Parameters<acp.ClientContext['request']>[2]
 
 // 运行时活着但卡住时连接不会关闭，请求会永远挂起。这里给每个请求加上限时：
 // 超时只在本端拒绝，不触发断线重连（运行时可能只是忙），由调用方复位 loading 状态并提供重试。
-function withTimeouts(agent: acp.ClientContext): acp.ClientContext {
+function withTimeouts(agent: acp.ClientContext, remote = false): acp.ClientContext {
   const request = (method: string, params?: unknown, options?: RequestOptions): Promise<unknown> => {
+    if (remote) {
+      try { assertRemoteAcpRequestSize(method, params) } catch (error) { return Promise.reject(error) }
+    }
     const limit = requestTimeout(method)
     const pending = agent.request(method, params, options)
     if (limit === null) return pending
@@ -145,6 +170,10 @@ function withTimeouts(agent: acp.ClientContext): acp.ClientContext {
   return new Proxy(agent, {
     get(target, property, receiver) {
       if (property === 'request') return request
+      if (property === 'notify' && remote) return async (method: string, params?: unknown) => {
+        assertRemoteAcpRequestSize(method, params)
+        await agent.notify(method, params)
+      }
       const value = Reflect.get(target, property, receiver)
       return typeof value === 'function' ? value.bind(target) : value
     },
@@ -161,21 +190,27 @@ let generation = 0
  * 打开到运行时的 WebSocket，返回把它包成 ACP 流的函数：流要到确认没被取消、马上交给连接时才建。
  * opened.close 释放已经打开、但还没交给连接的 socket。
  */
-async function openChannel(signal: AbortSignal, opened: { close?: () => void }): Promise<() => acp.Stream> {
+async function openChannel(signal: AbortSignal, opened: { close?: () => void; endpoint?: RuntimeEndpoint }): Promise<() => acp.Stream> {
   let endpoint = await host.getRuntimeEndpoint()
   signal.throwIfAborted()
   // 运行时刚崩溃时宿主可能还给出旧地址：连不上就再问一次，地址变了再试，没变就算这次失败，由调用方按自己的节奏重连
   let tried: RuntimeEndpoint | null = null
+  let refreshed = false
   while (endpoint && (endpoint.httpBase !== tried?.httpBase || endpoint.token !== tried.token)) {
     try {
       const socket = await openWebSocket(runtimeAcpTarget(endpoint), signal)
       opened.close = () => socket.close()
+      opened.endpoint = endpoint
       return () => webSocketStream(socket)
     } catch (error) {
       signal.throwIfAborted()
       console.warn('[acp] runtime websocket unavailable', error)
       tried = endpoint
-      endpoint = await host.getRuntimeEndpoint()
+      if (endpoint.target?.transport === 'relay') {
+        if (refreshed) break
+        refreshed = true
+        endpoint = await host.getRuntimeEndpoint(endpoint.token)
+      } else endpoint = await host.getRuntimeEndpoint()
       signal.throwIfAborted()
     }
   }
@@ -193,7 +228,7 @@ export function connect(): Promise<acp.ClientContext> {
   pendingAbort = abort
   const active = () => current === generation && !abort.signal.aborted
   let pendingConnection: acp.ClientConnection | null = null
-  const opened: { close?: () => void } = {}
+  const opened: { close?: () => void; endpoint?: RuntimeEndpoint } = {}
   abort.signal.addEventListener('abort', () => pendingConnection?.close(), { once: true })
   const task = (async () => {
     try {
@@ -201,7 +236,9 @@ export function connect(): Promise<acp.ClientContext> {
       abort.signal.throwIfAborted()
       const conn = acp
         .client({ name: 'monkeyai-web' })
-        .onRequest(acp.methods.client.session.requestPermission, ({ params }) => (active() ? handlers.onPermission(params) : { outcome: { outcome: 'cancelled' as const } }))
+        .onRequest(acp.methods.client.session.requestPermission, ({ params }) => (active() ? handlers.onPermission(params) : { outcome: { outcome: 'cancelled' as const }, _meta: { abandoned: true } }))
+        .onRequest('_monkeyai/session/interaction/request', parseInteractionReference,
+          ({ params }) => active() && handlers.onInteractionRequest ? handlers.onInteractionRequest(params) : { _meta: { abandoned: true } })
         .onNotification(acp.methods.client.session.update, ({ params }) => {
           if (active()) handlers.onUpdate(params)
         })
@@ -217,10 +254,12 @@ export function connect(): Promise<acp.ClientContext> {
             if (active()) handlers.onSessionState(params)
           },
         )
+        .onNotification('_monkeyai/session/history_changed', p => p as SessionHistoryChangedNotification,
+          ({ params }) => { if (active()) handlers.onHistoryChanged?.(params) })
         .onRequest(
           '_monkeyai/session/question',
           (p) => p as QuestionRequest,
-          ({ params }) => (active() ? handlers.onQuestion(params) : { cancelled: true }),
+          ({ params }) => (active() ? handlers.onQuestion(params) : { cancelled: true, _meta: { abandoned: true } }),
         )
         .onNotification(
           '_monkeyai/session/request_cancelled',
@@ -260,9 +299,9 @@ export function connect(): Promise<acp.ClientContext> {
           ({ params }) => { if (active()) handlers.onSkillPackagesChanged?.(params) })
         .connect(channel())
       pendingConnection = conn
-      await conn.agent.request(acp.methods.agent.initialize, {
+      const initialized = await conn.agent.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
-        clientCapabilities: { _meta: { messageSnapshots: true } },
+        clientCapabilities: { _meta: { messageSnapshots: true, interactionReplies: true, ...(opened.endpoint?.target?.transport === 'relay' ? { historyHTTP: true, queueHTTP: true, historyRefresh: true, configHTTP: true, stateHTTP: true, interactionHTTP: true } : {}) } },
         clientInfo: { name: 'monkeyai-web', version: '0.1.0' },
       })
       abort.signal.throwIfAborted()
@@ -272,7 +311,17 @@ export function connect(): Promise<acp.ClientContext> {
         handlers.onDisconnect()
       })
       connection = conn
-      agentContext = withTimeouts(conn.agent)
+      const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
+      agentContext = connectedAgent
+      attachOperations(connectedAgent, opened.endpoint?.target, initialized.agentCapabilities?._meta?.operations,
+        (method, params) => isResourceWriteMethod(method) ? clientResourceWrites.submit(connectedAgent, method, params) : connectedAgent.request(method, params))
+      clientUploads.attach(agentContext, opened.endpoint?.target, initialized.agentCapabilities?._meta?.uploads)
+      clientFiles.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.fileLinks)
+      clientDirectories.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.directories)
+      clientSessionReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.sessionReads)
+      clientConfigReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.configReads)
+      clientInteractionReads.attach(opened.endpoint, initialized.agentCapabilities?._meta?.interactionReads)
+      clientResourceWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.resourceWrites)
       announce(true)
       return agentContext
     } catch (error) {
@@ -293,6 +342,14 @@ export function connect(): Promise<acp.ClientContext> {
 /** 账号切换后运行时会重启，旧通道作废 */
 export function disconnect(): void {
   generation++
+  clientOperations.detach()
+  clientUploads.detach()
+  clientFiles.detach()
+  clientDirectories.detach()
+  clientSessionReads.detach()
+  clientConfigReads.detach()
+  clientInteractionReads.detach()
+  clientResourceWrites.detach()
   pendingAbort?.abort(new Error('ACP connection cancelled'))
   pendingAbort = null
   connecting = null

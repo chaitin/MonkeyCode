@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖设置分区分组、路由 hook（含当前平台可用的分区）和 SettingsSection。
+ * [INPUT]: 依赖应用设置事件、分区目录、路由 hook 和 SettingsSection。
  * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区。
- * [POS]: 覆盖工作台的设置入口；焦点和嵌套弹窗由共享 Dialog 协调。
+ * [POS]: 应用页面的设置入口；接收远程工作台跳转，关闭或后退返回原工作台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
@@ -11,7 +12,8 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Separator } from '@monkeyai/ui/components/separator'
 import { cn } from '@monkeyai/ui/lib/utils'
-import { SETTINGS_SECTION_GROUPS } from '@/features/settings/sections'
+import { SETTINGS_SECTION_GROUPS, SETTINGS_SECTIONS } from '@/features/settings/sections'
+import { host, windowTarget } from '@/services/host'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { SettingsSection } from './SettingsSection'
 
@@ -19,6 +21,19 @@ import { SettingsSection } from './SettingsSection'
 export function SettingsDialog() {
   const { t } = useTranslation()
   const { isOpen, section, sections, show, close } = useSettingsDialog()
+  const remote = windowTarget()?.transport === 'relay'
+  const wasOpen = useRef(false)
+  useEffect(() => host.applicationSettings?.onOpen(value => {
+    if (!remote) show(SETTINGS_SECTIONS.find(item => item.id === value)?.id ?? 'account')
+  }), [show, remote])
+  useEffect(() => {
+    if (remote && isOpen && host.applicationSettings) { close(); show(section) }
+  }, [remote, isOpen, section, close, show])
+  useEffect(() => {
+    if (!remote && wasOpen.current && !isOpen) void host.applicationSettings?.closed().catch(() => {})
+    wasOpen.current = isOpen
+  }, [isOpen, remote])
+  if (remote && host.applicationSettings) return null
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
@@ -28,6 +43,7 @@ export function SettingsDialog() {
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-5">
           <DialogTitle>{t('settings.title')}</DialogTitle>
+          {['skills', 'tools', 'rules'].includes(section) && <span className="text-xs text-muted-foreground">{t('settings.devices.localDefaults')}</span>}
           <div className="ml-auto flex items-center gap-2">
             <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={t('settings.close')} title={t('settings.close')} />}>
               <HugeiconsIcon icon={Cancel01Icon} size={16} />

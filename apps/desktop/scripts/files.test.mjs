@@ -8,7 +8,7 @@ import { join } from 'node:path'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
-const code = ts.transpileModule(readFileSync(new URL('../src/main/files.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const code = ts.transpileModule(readFileSync(new URL('../src/main/file-save.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 
 function fixture(options = {}) {
   const calls = []

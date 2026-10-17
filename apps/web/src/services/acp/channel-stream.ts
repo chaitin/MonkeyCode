@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖消息通道事件与 ACP 流类型。
+ * [OUTPUT]: 提供分批让出浏览器调度的消息流。
+ * [POS]: WebSocket 到 ACP 的队列边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { Stream } from '@agentclientprotocol/sdk'
 
 // 把一条消息通道（WebSocket）变成 ACP 的 Stream，消息就是 JSON-RPC 对象，不经过 NDJSON。

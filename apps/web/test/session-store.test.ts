@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实会话 store、历史分页与可控 ACP 和宿主目标。
+ * [OUTPUT]: 验证历史状态、输入提交、设计创建边界及跨连接响应隔离。
+ * [POS]: 会话编排回归；远程设计在提交前拒绝，普通任务保留媒体配置。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -43,7 +49,7 @@ function fixture() {
   }
   // store 及其相对模块按源码加载；settings 不再是 sessions 的依赖，联动回调默认为空
   // 画布 store 经 @/services/host 在加载时就去摸 window，这里没有 DOM，给个空宿主
-  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {} } })
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {}, windowTarget: () => null } })
   const module = loader.load(loader.source('features/sessions/store.ts'))
   const mediaPreview = loader.load(loader.source('features/sessions/media-preview.ts'))
   return {

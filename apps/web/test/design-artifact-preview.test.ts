@@ -148,6 +148,16 @@ test('web prototype and PPTX tasks are selectable while video tasks are disabled
   const designMode = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.designTask')!
   await React.act(async () => designMode.click())
   assert.deepEqual(modes, [true], 'entering design mode must not silently select a web prototype')
+  await React.act(async () => root.render(React.createElement(DesignTaskPicker, { active: false, designUnavailable: 'Use the execution device for design tasks', onChange: (active: boolean) => modes.push(active) })))
+  const unavailable = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.designTask')!
+  assert.equal(unavailable.disabled, true)
+  assert.equal(unavailable.title, 'Use the execution device for design tasks')
+  await React.act(async () => unavailable.click())
+  assert.deepEqual(modes, [true])
+  const ordinary = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.standardTask')!
+  assert.equal(ordinary.disabled, false)
+  await React.act(async () => ordinary.click())
+  assert.deepEqual(modes, [true, false])
   await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { onPrimaryChange: (primary: string, category?: string) => choices.push({ primary, category }) })))
   const buttons = [...container.querySelectorAll('button')]
   const prototype = buttons.find(item => item.textContent === 'design.prototypeDesign')!

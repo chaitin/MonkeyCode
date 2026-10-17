@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 连接封装、可控 WebSocket 和宿主端点。
+ * [OUTPUT]: 验证请求期限、取消与断线错误，隔离各类能力的连接生命周期。
+ * [POS]: ACP 等待行为回归；目录与文件能力不改变普通请求期限。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -51,6 +57,14 @@ function service() {
     (id: string) => {
       if (id === '@agentclientprotocol/sdk') return acp
       if (id === './websocket-stream') return websocketStream
+      if (id === './operations') return { attachOperations() {}, clientOperations: { detach() {} } }
+      if (id === './uploads') return { clientUploads: { attach() {}, detach() {} } }
+      if (id === './files') return { clientFiles: { attach() {}, detach() {} } }
+      if (id === './directories') return { clientDirectories: { attach() {}, detach() {} } }
+      if (id === './session-reads') return { clientSessionReads: { attach() {}, detach() {} } }
+      if (id === './config-reads') return { clientConfigReads: { attach() {}, detach() {} } }
+      if (id === './interaction-reads') return { clientInteractionReads: { attach() {}, detach() {} } }
+      if (id === './resource-writes') return { clientResourceWrites: { attach() {}, detach() {} } }
       if (id === '@/services/host') return { host: { getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }) } }
       if (id === '@monkeyai/protocol') return protocol
       if (id === '@monkeyai/protocol/methods') return require(id)

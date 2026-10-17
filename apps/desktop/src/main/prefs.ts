@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖Electron 设备目录与原子文件替换。
- * [OUTPUT]: 提供设备偏好和稳定 machine_id。
+ * [INPUT]: 依赖 Electron 设备目录、可信工作台列表与原子文件替换。
+ * [OUTPUT]: 提供设备偏好、工作台偏好广播和稳定 machine_id。
  * [POS]: 宿主设备身份来源；renderer 不可改写机器标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, nativeTheme } from 'electron'
-import { handle, none } from './ipc'
+import { handle, liveWindows, none } from './ipc'
 import { normalizeCombo } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -94,6 +94,7 @@ function write(prefs: Prefs): void {
 export function setupPrefs(): void {
   // setupPrefs 在创建窗口前调用，启动时即可使用上次选择的主题。
   applyNativeTheme(read()?.theme)
+  onPrefsChanged(next => { for (const owner of liveWindows()) owner.webContents.send('prefs:changed', next) })
   handle('prefs:get', none, () => read())
   handle('prefs:set', (args): [Prefs] => [validatePrefsPatch(args[0])], (_event, patch) => writePrefsPatch(patch))
 }

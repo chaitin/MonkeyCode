@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖React 与隔离 DOM。
+ * [OUTPUT]: 提供布局、可见性和异步渲染测试环境。
+ * [POS]: Web 测试的 DOM 边界，结束时恢复全局对象。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createRequire } from 'node:module'
 import { act } from 'react'
 

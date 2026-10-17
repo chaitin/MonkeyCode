@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
+ * [OUTPUT]: 验证业务错误展示为可操作提示，保留具体原因且不泄漏堆栈。
+ * [POS]: 界面错误文案的集成回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -10,6 +16,14 @@ const t = (key: string, values: Record<string, unknown> = {}) => {
   const text = key.split('.').reduce((value: any, key: string) => value?.[key], zhCN) as string
   return String(text ?? key).replace(/{{(\w+)}}/g, (_, key: string) => String(values[key] ?? ''))
 }
+
+test('remote size and configuration conflicts use localized actionable messages', () => {
+  for (const code of ['remote_request_too_large', 'interaction_answer_too_large', 'configuration_conflict', 'configuration_version_required']) {
+    const displayed = errors.friendlyError({ message: 'Invalid params', data: { reason: code } }, t)
+    assert.notEqual(displayed, code)
+    assert.ok(/[\u4e00-\u9fff]/.test(displayed))
+  }
+})
 
 test('ACP and Electron error envelopes retain their actual reason without stacks', () => {
   const wrapped = Object.assign(new Error('Internal error'), { data: { details: reason } })

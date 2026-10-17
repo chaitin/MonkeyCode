@@ -1,8 +1,49 @@
+/**
+ * [INPUT]: 依赖真实图片组件、可见性 DOM、宿主与异步读取替身。
+ * [OUTPUT]: 验证按需读取、缩放保存与文件身份变化后的迟到结果隔离。
+ * [POS]: 图片交互回归；执行设备文件不暴露控制端文件夹定位。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+
+test('a changed file identity reloads a chip and ignores the previous device response', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const replies: ((value: { kind: 'image'; url: string }) => void)[] = []
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/dialog': { Dialog: ({ children }: { children: React.ReactNode }) => children },
+    '@/shared/ui/ZoomViewer': { ZoomViewer: ({ actions, children }: { actions: React.ReactNode; children: React.ReactNode }) => React.createElement('div', null, actions, children) },
+    '@/services/host': { host: {} },
+    '@/shared/notify-error': { notifyError: () => {} },
+    './preview': { loadImagePreview: () => new Promise(resolve => replies.push(resolve)) },
+  })
+  const { AttachmentImage } = loader.load(loader.source('entities/image-preview/AttachmentImage.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const fileRef = { serverId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', userId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', machineId: 'cccccccc-cccc-cccc-cccc-cccccccccccc', sessionId: 's', path: 'photo.png' }
+  const render = (machineId: string) => React.act(async () => root.render(React.createElement(AttachmentImage, { variant: 'chip', name: 'photo.png', source: { kind: 'workspace', sessionId: 's', path: 'file:///C:/work/photo.png', fileRef: { ...fileRef, machineId } } })))
+  const click = () => React.act(async () => { container.querySelector<HTMLButtonElement>('.attachment-image')!.click() })
+  await render(fileRef.machineId)
+  await click()
+  await render('dddddddd-dddd-dddd-dddd-dddddddddddd')
+  await click()
+  assert.equal(replies.length, 2)
+  await React.act(async () => replies[1]({ kind: 'image', url: 'data:image/png;base64,bmV3' }))
+  assert.equal(container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,bmV3')
+  assert.equal(container.querySelector('[aria-label="image.reveal"]'), null)
+  await React.act(async () => replies[0]({ kind: 'image', url: 'data:image/png;base64,b2xk' }))
+  assert.equal(container.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,bmV3')
+})
 
 // 图片附件的两种形态在真实 Dialog 里：缩略图进入视口才读取、点击放大；chip 点击时才读取并直接放大；读不到只提示。
 test('thumbnails load once revealed and open the viewer; chips read on click and open it, or report why they cannot', { timeout: 15000 }, async t => {

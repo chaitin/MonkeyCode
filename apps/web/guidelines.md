@@ -19,9 +19,12 @@
 子模块：
 
 - [src/app/guidelines.md](src/app/guidelines.md)
+- [src/services/guidelines.md](src/services/guidelines.md)
+- [src/entities/account/guidelines.md](src/entities/account/guidelines.md)
 - [src/entities/branding/guidelines.md](src/entities/branding/guidelines.md)
 - [src/entities/image-preview/guidelines.md](src/entities/image-preview/guidelines.md)
 - [src/entities/session-task/guidelines.md](src/entities/session-task/guidelines.md)
+- [src/entities/tool-call/guidelines.md](src/entities/tool-call/guidelines.md)
 - [src/features/auth/guidelines.md](src/features/auth/guidelines.md)
 - [src/features/settings/guidelines.md](src/features/settings/guidelines.md)
 - [src/features/sessions/guidelines.md](src/features/sessions/guidelines.md)
@@ -31,6 +34,7 @@
 - [src/widgets/session-controls/guidelines.md](src/widgets/session-controls/guidelines.md)
 - [src/pages/guidelines.md](src/pages/guidelines.md)
 - [src/shared/i18n/guidelines.md](src/shared/i18n/guidelines.md)
+- [src/shared/guidelines.md](src/shared/guidelines.md)
 - [src/pages/settings/sections/guidelines.md](src/pages/settings/sections/guidelines.md)
 - [src/shared/i18n/locales/guidelines.md](src/shared/i18n/locales/guidelines.md)
 - [test/guidelines.md](test/guidelines.md)

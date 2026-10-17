@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖Zustand、WorkspaceScope 与会话界面偏好读写。
+ * [INPUT]: 依赖 Zustand、WorkspaceScope、设备文件引用及会话界面偏好。
  * [OUTPUT]: 提供工作区选择类型、EMPTY_WORKSPACE 与 useWorkspacePanel。
  * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import type { DeviceFileRef } from '@monkeyai/protocol'
 import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
 
 export type WorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
@@ -15,6 +16,7 @@ export type ChangesSource = 'git' | 'session'
 export interface FileSelection {
   source: 'workspace' | 'session' | 'git'
   path: string
+  fileRef?: DeviceFileRef
   toolCallId?: string
   messageId?: string
   mode: FileMode

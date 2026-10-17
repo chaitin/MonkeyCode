@@ -4,8 +4,8 @@
 
 成员清单：
 
-- `index.ts`：平台与视图契约；显式安装一次，业务按需读取，未安装即报错。
-- `modern.ts`：现代 Electron 实现；绑定窗口与分区、回收视图，转发导航、协议、网络与 frame 保护。
+- `index.ts`：平台、视图与工作台契约；显式安装一次，业务按需读取，未安装即报错。
+- `modern.ts`：现代 Electron 实现；按逻辑工作台归属组合页面与预览，整体隐藏和移动；绑定窗口与分区、回收视图，转发导航、协议、网络与 frame 保护。
 - `install-modern.ts`：安装现代实现的副作用模块；现代入口先求值本模块再求值业务。
 - `frame-navigation.ts`：两版共用的子 frame 地址判定；现代事件保留主 frame 导航，子 frame 仅允许 about:blank/srcdoc。
 - `preload-modern.ts`：将 webUtils 文件路径读取能力交给 preload 入口注入。

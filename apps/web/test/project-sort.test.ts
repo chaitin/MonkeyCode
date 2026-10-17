@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖侧栏源码、React 路由和本机窗口宿主替身。
+ * [OUTPUT]: 验证项目任务排序与选择持久化。
+ * [POS]: 本机侧栏行为回归，宿主替身明确声明窗口目标。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -40,7 +46,7 @@ test('a project sorts its own tasks by created or updated time in either directi
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers() {} },
-    '@/services/host': { host: {} },
+    '@/services/host': { host: {}, windowTarget: () => null },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },

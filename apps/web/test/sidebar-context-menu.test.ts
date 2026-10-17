@@ -45,7 +45,7 @@ test('right-clicking a session or project opens the shared row menu, other spots
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: null } : {} } }),
       disconnect() {}, methods, setHandlers() {},
     },
-    '@/services/host': { host: {} },
+    '@/services/host': { host: {}, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },

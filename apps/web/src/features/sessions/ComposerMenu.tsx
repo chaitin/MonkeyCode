@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖输入框动作、能力状态和菜单组件。
+ * [OUTPUT]: 提供输入区操作菜单及能力子菜单。
+ * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -7,12 +13,13 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 
-export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, picking, side = 'top' }: {
+export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, filesDisabledHint, picking, side = 'top' }: {
   children?: (close: (focusTarget?: HTMLElement | null) => void) => ReactNode
   onAddFiles?(): void
   /** 在光标处插入 @ 打开文件候选；没有可搜索的工作区时不给这一项 */
   onMention?(close: (focusTarget?: HTMLElement | null) => void): void
   filesDisabled?: boolean
+  filesDisabledHint?: string
   picking?: boolean
   side?: 'top' | 'bottom'
 }) {
@@ -30,7 +37,7 @@ export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, p
       </span>
     </DropdownMenuTrigger>
     <DropdownMenuContent side={side} align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
-      {onAddFiles && <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
+      {onAddFiles && <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? filesDisabledHint ?? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
         <HugeiconsIcon icon={Attachment01Icon} size={16} /><span>{t('composer.addAttachment')}</span>
       </DropdownMenuItem>}
       {onMention && <DropdownMenuItem onClick={() => onMention(close)} title={t('composer.mention.hint')}>

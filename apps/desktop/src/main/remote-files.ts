@@ -1,0 +1,297 @@
+/**
+ * [INPUT]: 依赖固定窗口目标、受信任文件域名、文件链接与宿主网络。
+ * [OUTPUT]: 提供有界预览读取和流式下载到原生确认的位置。
+ * [POS]: 控制端文件字节入口；拒绝重定向，不发送 OAuth、ticket 或 Cookie。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { randomUUID } from 'node:crypto'
+import { open, rename, rm } from 'node:fs/promises'
+import { extname, isAbsolute } from 'node:path'
+import { checkedDeviceFileLink, deviceFileKey, deviceKey, ErrorCode, parseDeviceFileRef, type DeviceFileLink, type DeviceFileRef, type DeviceIdentity, type FilePurpose, type RuntimeEndpoint, type SessionFilePreview } from '@monkeyai/protocol'
+
+const IMAGE_BYTES = 12 * 1024 * 1024
+const TEXT_BYTES = 2 * 1024 * 1024
+const DOWNLOAD_BYTES = 200 * 1024 * 1024
+const MAX_TRANSFERS = 8
+const PLAN_TTL_MS = 20 * 60 * 1000
+const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.avif': 'image/avif' }
+
+interface Options {
+  target: DeviceIdentity
+  assertCurrent: () => void
+  endpoint: () => Promise<RuntimeEndpoint>
+  fetch: (url: string, options: RequestInit) => Promise<Response>
+}
+interface Download {
+  ref: DeviceFileRef
+  destination: string
+  temporary: string
+  abort: AbortController
+  timer: ReturnType<typeof setTimeout>
+  running?: Promise<void>
+  fingerprint?: string
+}
+interface WaitingAsset { signal: AbortSignal; resolve(release: () => void): void; reject(error: Error): void; cleanup(): void }
+
+export class RemoteFiles {
+  private readonly options: Options
+  private readonly abort = new AbortController()
+  private readonly downloads = new Map<string, Download>()
+  private active = 0
+  private waitingAssets: WaitingAsset[] = []
+  constructor(options: Options) { this.options = options }
+
+  private current(): void {
+    if (this.abort.signal.aborted) throw new Error(ErrorCode.deviceTargetChanged)
+    this.options.assertCurrent()
+  }
+  private checkedRef(value: unknown): DeviceFileRef {
+    const ref = parseDeviceFileRef(value)
+    if (deviceKey(ref) !== deviceKey(this.options.target)) throw new Error(ErrorCode.deviceTargetChanged)
+    return ref
+  }
+  private async response(link: DeviceFileLink, purpose: FilePurpose, signal?: AbortSignal, method: 'GET' | 'HEAD' = 'GET', range?: string): Promise<Response> {
+    this.current()
+    this.checkedRef(link.fileRef)
+    const endpoint = await this.options.endpoint()
+    this.current()
+    if (!endpoint.target || deviceKey(endpoint.target) !== deviceKey(this.options.target) || !endpoint.filesOrigin) throw new Error(ErrorCode.remoteFilesUnavailable)
+    const checked = checkedDeviceFileLink(link, this.options.target, endpoint.filesOrigin, purpose)
+    const signals = [this.abort.signal, AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]
+    let response: Response
+    try { response = await this.options.fetch(checked.url, { method, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.any(signals), headers: { 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) } }) }
+    catch { this.current(); throw new Error(ErrorCode.fileReadFailed) }
+    try {
+      this.current()
+      if (response.status === 410) throw new Error(ErrorCode.fileGrantExpired)
+      if (response.status === 401 || response.status === 403) throw new Error(ErrorCode.fileAccessDenied)
+      if (response.status === 404) throw new Error(ErrorCode.fileUnavailable)
+      if (response.status === 503) throw new Error(ErrorCode.deviceOffline)
+      if (response.status !== 200 && !(range && response.status === 206) || method === 'GET' && !response.body) throw new Error(ErrorCode.fileReadFailed)
+      return response
+    } catch (error) { await response.body?.cancel().catch(() => {}); throw error }
+  }
+  private reserve(): () => void {
+    this.current()
+    if (this.active >= MAX_TRANSFERS) throw new Error(ErrorCode.fileTransferBusy)
+    this.active++
+    let released = false
+    return () => { if (!released) { released = true; this.active--; this.drainAssets() } }
+  }
+  private drainAssets(): void {
+    while (this.active < MAX_TRANSFERS && this.waitingAssets.length) {
+      const waiting = this.waitingAssets.shift()!
+      waiting.cleanup()
+      if (waiting.signal.aborted) { waiting.reject(new Error(ErrorCode.fileReadFailed)); continue }
+      try { waiting.resolve(this.reserve()) } catch { waiting.reject(new Error(ErrorCode.deviceTargetChanged)) }
+    }
+  }
+  private reserveAsset(signal: AbortSignal): Promise<() => void> {
+    this.current()
+    const lifetime = AbortSignal.any([signal, this.abort.signal])
+    if (lifetime.aborted) return Promise.reject(new Error(ErrorCode.fileReadFailed))
+    if (this.active < MAX_TRANSFERS && !this.waitingAssets.length) return Promise.resolve(this.reserve())
+    if (this.waitingAssets.length >= 64) return Promise.reject(new Error(ErrorCode.fileTransferBusy))
+    return new Promise((resolve, reject) => {
+      const stop = () => { this.waitingAssets = this.waitingAssets.filter(value => value !== waiting); waiting.cleanup(); reject(new Error(ErrorCode.fileReadFailed)) }
+      const timer = setTimeout(stop, 30_000)
+      timer.unref?.()
+      const waiting: WaitingAsset = { signal: lifetime, resolve, reject, cleanup: () => { clearTimeout(timer); lifetime.removeEventListener('abort', stop) } }
+      lifetime.addEventListener('abort', stop, { once: true })
+      this.waitingAssets.push(waiting)
+    })
+  }
+  private length(response: Response): number | undefined {
+    if (response.headers.get('Content-Encoding') && response.headers.get('Content-Encoding') !== 'identity') return undefined
+    const value = response.headers.get('Content-Length')
+    if (value === null) return undefined
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new Error(ErrorCode.fileReadFailed)
+    return Number(value)
+  }
+
+  /** 原生 HTML 协议逐流转发资源；授权 URL 与凭据不进入产物页面。 */
+  async asset(link: DeviceFileLink, contentType: string, request: Request, signal: AbortSignal): Promise<Response> {
+    if (request.method !== 'GET' && request.method !== 'HEAD') throw new Error(ErrorCode.fileAccessDenied)
+    const range = request.headers.get('Range') ?? undefined
+    if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) throw new Error(ErrorCode.fileReadFailed)
+    const release = await this.reserveAsset(signal)
+    let response: Response | undefined
+    try {
+      response = await this.response(link, 'resource', signal, request.method, range)
+      const length = this.length(response)
+      if (length !== undefined && length > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+      const headers = new Headers({ 'Content-Type': contentType, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' })
+      for (const name of ['Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified']) {
+        const value = response.headers.get(name)
+        if (value !== null) headers.set(name, value)
+      }
+      if (response.headers.get('Content-Encoding') && response.headers.get('Content-Encoding') !== 'identity') headers.delete('Content-Length')
+      if (request.method === 'HEAD') { release(); return new Response(null, { status: response.status, headers }) }
+      const reader = response.body!.getReader()
+      const current = () => { this.current(); signal.throwIfAborted() }
+      let bytes = 0, finished = false
+      let output: ReadableStreamDefaultController<Uint8Array> | undefined
+      const aborted = () => { void finish(); try { output?.error(new Error(ErrorCode.fileReadFailed)) } catch { /* 流已关闭。 */ } }
+      const finish = async () => {
+        if (finished) return
+        finished = true; release()
+        signal.removeEventListener('abort', aborted)
+        await reader.cancel().catch(() => {}); reader.releaseLock()
+      }
+      signal.addEventListener('abort', aborted, { once: true })
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) { output = controller; if (signal.aborted) aborted() },
+        async pull(controller) {
+          try {
+            current()
+            const next = await reader.read()
+            current()
+            if (next.done) {
+              if (length !== undefined && bytes !== length) throw new Error(ErrorCode.fileReadFailed)
+              await finish(); controller.close(); return
+            }
+            bytes += next.value.byteLength
+            if (bytes > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+            controller.enqueue(next.value)
+          } catch (error) { await finish(); controller.error(error) }
+        },
+        cancel: finish,
+      })
+      return new Response(body, { status: response.status, headers })
+    } catch (error) { await response?.body?.cancel().catch(() => {}); release(); throw error }
+  }
+
+  async describe(link: DeviceFileLink): Promise<{ size: number; fingerprint?: string }> {
+    const release = this.reserve()
+    let response: Response | undefined
+    try {
+      response = await this.response(link, 'download', undefined, 'HEAD')
+      const size = this.length(response), fingerprint = response.headers.get('ETag') ?? undefined
+      if (size === undefined) throw new Error(ErrorCode.fileReadFailed)
+      if (size > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+      return { size, ...(fingerprint && fingerprint.length <= 256 ? { fingerprint } : {}) }
+    } finally { await response?.body?.cancel().catch(() => {}); release() }
+  }
+
+  /** 预览转换只保存到 main 提供的临时位置，不向 renderer 暴露路径。 */
+  async stage(link: DeviceFileLink, destination: string, fingerprint?: string): Promise<void> {
+    const id = this.choose(link.fileRef, destination)
+    const plan = this.downloads.get(id)!
+    plan.fingerprint = fingerprint
+    try { await this.save(id, link) } finally { await this.cancel(id) }
+  }
+
+  async preview(link: DeviceFileLink): Promise<SessionFilePreview> {
+    const path = this.checkedRef(link.fileRef).path, extension = extname(path).toLowerCase(), image = IMAGE_TYPES[extension]
+    const release = this.reserve()
+    let response: Response | undefined
+    const limit = image ? IMAGE_BYTES : TEXT_BYTES
+    try {
+      response = await this.response(link, 'resource')
+      const length = this.length(response)
+      if (length !== undefined && length > limit) return { path, kind: 'unavailable', reason: 'too_large' }
+      const reader = response.body!.getReader(), chunks: Buffer[] = []
+      let bytes = 0
+      try {
+        for (;;) {
+          const next = await reader.read()
+          this.current()
+          if (next.done) break
+          bytes += next.value.byteLength
+          if (bytes > limit) return { path, kind: 'unavailable', reason: 'too_large' }
+          chunks.push(Buffer.from(next.value))
+        }
+      } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+      if (length !== undefined && bytes !== length) throw new Error(ErrorCode.fileReadFailed)
+      const data = Buffer.concat(chunks, bytes)
+      if (image) return { path, kind: 'image', imageUrl: `data:${image};base64,${data.toString('base64')}` }
+      let content: string
+      try { content = new TextDecoder('utf-8', { fatal: true }).decode(data) } catch { return { path, kind: 'unavailable', reason: 'binary' } }
+      if (content.includes('\0')) return { path, kind: 'unavailable', reason: 'binary' }
+      const kind = ['.html', '.htm'].includes(extension) ? 'html' : ['.md', '.markdown'].includes(extension) ? 'markdown' : 'text'
+      return { path, kind, content }
+    } finally { await response?.body?.cancel().catch(() => {}); release() }
+  }
+
+  /** destination 只能由主进程原生对话框给出，IPC 不接受路径。 */
+  choose(fileRef: DeviceFileRef, destination: string): string {
+    this.current()
+    const ref = this.checkedRef(fileRef)
+    if (!isAbsolute(destination) || destination.includes('\0')) throw new Error(ErrorCode.invalidPath)
+    if (this.downloads.size >= MAX_TRANSFERS) throw new Error(ErrorCode.fileTransferBusy)
+    const id = randomUUID(), abort = new AbortController()
+    const timer = setTimeout(() => { void this.cancel(id) }, PLAN_TTL_MS)
+    timer.unref?.()
+    this.downloads.set(id, { ref, destination, temporary: destination + '.monkeyai-' + id + '.part', abort, timer })
+    return id
+  }
+
+  async save(id: string, link: DeviceFileLink): Promise<void> {
+    this.current()
+    const plan = this.downloads.get(id)
+    if (!plan || plan.abort.signal.aborted) throw new Error(ErrorCode.fileDownloadMissing)
+    if (deviceFileKey(plan.ref) !== deviceFileKey(this.checkedRef(link.fileRef))) throw new Error(ErrorCode.invalidFileLink)
+    if (plan.running) throw new Error(ErrorCode.fileTransferBusy)
+    const release = this.reserve()
+    const task = this.write(plan, link).finally(() => { plan.running = undefined; release() })
+    plan.running = task
+    try {
+      await task
+      clearTimeout(plan.timer); this.downloads.delete(id)
+    } catch (error) {
+      // 410 尚未读取正文，保留对话框确认的位置供一次续签重试。
+      if (!(error instanceof Error && error.message === ErrorCode.fileGrantExpired)) await this.cancel(id)
+      throw error
+    }
+  }
+
+  private async write(plan: Download, link: DeviceFileLink): Promise<void> {
+    const response = await this.response(link, 'download', plan.abort.signal)
+    let file: Awaited<ReturnType<typeof open>> | undefined
+    try {
+      const length = this.length(response)
+      if (plan.fingerprint && response.headers.get('ETag') !== plan.fingerprint) throw new Error(ErrorCode.fileChanged)
+      if (length !== undefined && length > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+      file = await open(plan.temporary, 'wx', 0o600)
+      const reader = response.body!.getReader()
+      let bytes = 0
+      try {
+        for (;;) {
+          const next = await reader.read()
+          this.current(); plan.abort.signal.throwIfAborted()
+          if (next.done) break
+          bytes += next.value.byteLength
+          if (bytes > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+          let offset = 0
+          while (offset < next.value.byteLength) {
+            const result = await file.write(next.value, offset, next.value.byteLength - offset)
+            if (!result.bytesWritten) throw new Error(ErrorCode.fileDownloadFailed)
+            offset += result.bytesWritten
+          }
+        }
+      } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+      if (length !== undefined && bytes !== length) throw new Error(ErrorCode.fileDownloadFailed)
+      await file.sync(); await file.close(); file = undefined
+      this.current(); plan.abort.signal.throwIfAborted()
+      if (plan.fingerprint) {
+        const confirmed = await this.response(link, 'download', plan.abort.signal, 'HEAD')
+        try { if (confirmed.headers.get('ETag') !== plan.fingerprint) throw new Error(ErrorCode.fileChanged) }
+        finally { await confirmed.body?.cancel().catch(() => {}) }
+      }
+      this.current(); plan.abort.signal.throwIfAborted()
+      await rename(plan.temporary, plan.destination)
+    } finally { await response.body?.cancel().catch(() => {}); await file?.close(); await rm(plan.temporary, { force: true }).catch(() => {}) }
+  }
+
+  async cancel(id: string): Promise<void> {
+    const plan = this.downloads.get(id)
+    if (!plan) return
+    this.downloads.delete(id); clearTimeout(plan.timer); plan.abort.abort()
+    await plan.running?.catch(() => {})
+    await rm(plan.temporary, { force: true }).catch(() => {})
+  }
+  async close(): Promise<void> {
+    this.abort.abort()
+    await Promise.allSettled([...this.downloads.keys()].map(id => this.cancel(id)))
+  }
+}

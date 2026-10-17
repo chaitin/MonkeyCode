@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器存储、会话标识和视图尺寸。
+ * [OUTPUT]: 提供会话界面状态读写与画布视图偏移换算。
+ * [POS]: 本机界面布局的缓存；会话执行数据由 runtime 保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export type SessionChatSide = 'left' | 'right'
 export type SessionSurface = 'canvas' | 'browser'
 export type SessionWorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
@@ -22,9 +28,6 @@ export interface SessionUiState {
   workspaceTab?: SessionWorkspaceTab
   browserBackend?: SessionBrowserBackend
   browserUrl?: string
-  /** 本会话选用的媒体模型；只用于回显，生成时以 Runtime 里记的值为准 */
-  mediaImageModelId?: string
-  mediaVideoModelId?: string
 }
 
 const TABS = new Set<SessionWorkspaceTab>(['browser', 'terminal', 'files', 'changes'])
@@ -60,8 +63,6 @@ export function readSessionUiState(sessionId: string): SessionUiState {
       ...(TABS.has(value.workspaceTab as SessionWorkspaceTab) ? { workspaceTab: value.workspaceTab } : {}),
       ...(value.browserBackend === 'personal' || value.browserBackend === 'embedded' ? { browserBackend: value.browserBackend } : {}),
       ...(typeof value.browserUrl === 'string' && /^https?:/i.test(value.browserUrl) ? { browserUrl: value.browserUrl } : {}),
-      ...(typeof value.mediaImageModelId === 'string' && value.mediaImageModelId ? { mediaImageModelId: value.mediaImageModelId } : {}),
-      ...(typeof value.mediaVideoModelId === 'string' && value.mediaVideoModelId ? { mediaVideoModelId: value.mediaVideoModelId } : {}),
     }
   } catch {
     return {}

@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖 Electron 窗口、主 frame 属性与协议错误码。
- * [OUTPUT]: 提供可信 IPC 注册、参数校验与存活窗口筛选。
- * [POS]: 共享主进程的 IPC 边界；子视图不能调用宿主通道，失效 frame 不接收广播。
+ * [INPUT]: 依赖 Electron 的窗口、主进程登记的工作台与主 frame 身份。
+ * [OUTPUT]: 提供受信任 IPC 注册、原生窗口与工作台查找、本机应用工作台定位、存活页面筛选和参数校验。
+ * [POS]: renderer 进入原生宿主的边界；只有窗口主页面或显式登记的工作台主 frame 可调用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
+import type { WorkbenchRegistration, WorkspaceOwner } from './workbench-owner'
 
 // 主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求，
 // 参数先经校验函数变成确定的类型，再交给 handler。内嵌浏览器和 HTML 预览这些子视图没有 preload，
@@ -13,8 +14,48 @@ import { ErrorCode } from '@monkeyai/protocol'
 
 export type Validate<A extends unknown[]> = (args: unknown[]) => A
 
-/** 请求必须来自我们的窗口主 frame；返回该窗口。invoke 与 send 两种事件都适用。 */
+let checkTarget: (channel: string, event: IpcMainInvokeEvent | IpcMainEvent) => void = () => {}
+export function setTargetAccessCheck(check: typeof checkTarget): void { checkTarget = check }
+
+const workbenches = new Map<WebContents, WorkbenchRegistration>()
+/** 只由主进程创建工作台时登记；普通网页和预览视图不能注册。 */
+export function registerWorkbench(registration: WorkbenchRegistration): () => void {
+  const contents = registration.owner.webContents
+  if (workbenches.has(contents)) throw new Error(ErrorCode.invalidSender)
+  workbenches.set(contents, registration)
+  return () => { if (workbenches.get(contents) === registration) workbenches.delete(contents) }
+}
+
+/** 本机执行能力的界面归属显式登记，不从窗口顺序或当前显示的远程设备推断。 */
+export function applicationWorkspace(): WorkspaceOwner | null {
+  for (const registration of workbenches.values()) {
+    if (registration.application && !registration.owner.isDestroyed()) return registration.owner
+  }
+  return null
+}
+
+export function workspaceOwner(contents: WebContents): WorkspaceOwner | null {
+  const registration = workbenches.get(contents)
+  if (registration) return registration.owner.isDestroyed() ? null : registration.owner
+  const window = BrowserWindow.fromWebContents(contents)
+  return window?.webContents === contents ? window : null
+}
+
+export function trustedWorkspace(event: IpcMainInvokeEvent | IpcMainEvent): WorkspaceOwner {
+  const owner = workspaceOwner(event.sender)
+  if (!owner || event.senderFrame !== owner.webContents.mainFrame) throw new Error(ErrorCode.invalidSender)
+  return owner
+}
+
+/** 请求必须来自我们的窗口主 frame；返回该窗口 */
 export function trustedWindow(event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow {
+  const registration = workbenches.get(event.sender)
+  if (registration) {
+    trustedWorkspace(event)
+    const window = registration.window()
+    if (window.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+    return window
+  }
   const owner = BrowserWindow.fromWebContents(event.sender)
   if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) throw new Error(ErrorCode.invalidSender)
   return owner
@@ -24,20 +65,24 @@ export function trustedWindow(event: IpcMainInvokeEvent | IpcMainEvent): Browser
  * 渲染进程还活着的窗口才能收 send。渲染进程崩溃或被杀后 BrowserWindow 和 WebContents 都不算销毁，只有主 frame 没了：
  * 往那里 send 不抛错，只会在日志里留一条 Electron 的 "Render frame was disposed"，页面什么也收不到。
  */
-export function rendererAlive(win: BrowserWindow): boolean {
+export function rendererAlive(win: WorkspaceOwner): boolean {
   if (win.isDestroyed() || win.webContents.isDestroyed()) return false
   // 两代 Electron 的 url getter 都会拒绝已销毁的 frame；空 URL 仍表示 frame 存在。
   try { return typeof win.webContents.mainFrame.url === 'string' }
   catch { return false }
 }
 
-export function liveWindows(): BrowserWindow[] {
-  return BrowserWindow.getAllWindows().filter(rendererAlive)
+export function liveWindows(): WorkspaceOwner[] {
+  const owners = new Map<WebContents, WorkspaceOwner>()
+  for (const window of BrowserWindow.getAllWindows()) owners.set(window.webContents, window)
+  for (const registration of workbenches.values()) owners.set(registration.owner.webContents, registration.owner)
+  return [...owners.values()].filter(rendererAlive)
 }
 
 export function handle<A extends unknown[], R>(channel: string, validate: Validate<A>, handler: (event: IpcMainInvokeEvent, ...args: A) => R): void {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
     trustedWindow(event)
+    checkTarget(channel, event)
     return handler(event, ...validate(args))
   })
 }

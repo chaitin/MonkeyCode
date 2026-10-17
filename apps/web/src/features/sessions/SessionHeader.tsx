@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话摘要、任务状态、页面标题与调用方提供的工作区回调。
+ * [OUTPUT]: 提供 SessionHeader，展示标题、状态、子任务及可用面板入口。
+ * [POS]: 会话头部展示层；面板可用性由页面决定，不自行选择执行设备。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { PageHeader } from '@/shared/layout/PageHeader'

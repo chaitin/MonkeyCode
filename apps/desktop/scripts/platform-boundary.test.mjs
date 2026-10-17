@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 TypeScript 符号解析、桌面源码与平台安装接口。
- * [OUTPUT]: 阻止 main/preload 直接调用版本敏感 Electron API，验证平台安装顺序。
+ * [OUTPUT]: 验证平台调用边界、安装顺序，以及两版工作台预览的归属、移动和回收。
  * [POS]: 平台边界门禁；通过真实类型区分 NativeView 与 Electron 原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,4 +95,63 @@ test('现代入口先安装平台，未安装和重复安装均报错', () => {
   }, {})
   assert.equal(businessLoaded, true)
   assert.throws(() => registry.installDesktopPlatform(platform), /already installed/)
+})
+
+for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑身份挂载预览，隐藏和移动保留页面，释放回收全部视图`, () => {
+  const windows = new Map(), pages = []
+  class View {
+    children = []; visible = true
+    addChildView(view) { this.children.push(view); view.parent = this }
+    removeChildView(view) { this.children = this.children.filter(value => value !== view); view.parent = null }
+    setBounds(bounds) { this.bounds = bounds }
+    setVisible(visible) { this.visible = visible }
+    setBorderRadius() {}
+  }
+  class Page extends View {
+    constructor(options) {
+      super(); this.preferences = options.webPreferences; pages.push(this)
+      const contents = this.webContents = { dead: false, isDestroyed: () => contents.dead, close: () => { contents.dead = true }, destroy: () => { contents.dead = true } }
+    }
+  }
+  const window = id => {
+    const owner = { id, contentView: new View(), dead: false, isDestroyed() { return this.dead },
+      addBrowserView(view) { this.contentView.addChildView(view) }, removeBrowserView(view) { this.contentView.removeChildView(view) } }
+    windows.set(id, owner); return owner
+  }
+  const electron = { View, WebContentsView: Page, BrowserView: Page, BrowserWindow: { fromId: id => windows.get(id) } }
+  let platform
+  if (backend === 'modern') platform = loadPlatformModule('modern', { electron, './frame-navigation': {} }).modernPlatform
+  else {
+    const source = readFileSync(new URL('../../desktop-win7/src/adapters/platform.ts', import.meta.url), 'utf8')
+    const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+    const exports = {}
+    new Function('require', 'exports', code)(id => id === 'electron' ? electron : id === '../features' ? { features: {} } : {}, exports)
+    platform = exports.platform
+  }
+  const main = window(1), popup = window(2)
+  const workbench = platform.createWorkbench(-2, main.id, { partition: 'persist:device-a', preload: '/trusted/preload.js' })
+  const preview = platform.createView(-2, 'preview', { detachWhenHidden: true })
+  preview.setBounds({ x: 100, y: 50, width: 200, height: 150 })
+  preview.setVisible(true)
+  const visible = page => { for (let node = page; node; node = node.parent) { if (!node.visible) return false; if (node === main.contentView || node === popup.contentView) return true } return false }
+  assert.equal(visible(pages[1]), false, 'a hidden workbench cannot expose a newly loaded preview')
+  workbench.setVisible(true)
+  assert.equal(visible(pages[0]), true)
+  assert.equal(visible(pages[1]), true)
+  assert.equal(workbench.webContents, pages[0].webContents)
+  assert.equal(pages[0].preferences.partition, 'persist:device-a')
+  workbench.setVisible(false)
+  preview.setVisible(true)
+  assert.equal(visible(pages[1]), false)
+  workbench.move(popup.id)
+  workbench.setVisible(true)
+  assert.equal(main.contentView.children.length, 0)
+  assert.equal(visible(pages[1]), true)
+  assert.deepEqual(pages[1].bounds, { x: 100, y: 50, width: 200, height: 150 })
+  assert.equal(pages.length, 2, 'moving a workbench does not recreate its pages')
+  workbench.dispose()
+  workbench.dispose()
+  assert.ok(pages.every(page => page.webContents.dead))
+  assert.equal(popup.contentView.children.length, 0)
+  assert.throws(() => platform.createView(-2, 'orphan'), /owner no longer exists/)
 })

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话投影、宿主通知作用域和注入的状态读写。
+ * [OUTPUT]: 跟踪执行结束及待响应交互，维护侧栏标记与提醒队列。
+ * [POS]: 会话提醒协调器；执行状态判定由调用方提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotice, SessionStatus, SessionView } from './types'
 

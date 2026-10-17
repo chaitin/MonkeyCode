@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖useContextPanel、浏览器占用状态与浏览器、终端、文件、改动面板。
+ * [INPUT]: 依赖窗口设备目标、useContextPanel、浏览器占用状态与各工作区面板。
  * [OUTPUT]: 提供WorkspacePanel，组合当前会话的工作区页签。
- * [POS]: workspace 组合入口；会话目录和产物由调用方传入。
+ * [POS]: workspace 组合入口；远程窗口禁用未支持的终端与交互浏览器，不挂载本机宿主视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState, type ReactNode } from 'react'
@@ -12,6 +12,7 @@ import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
+import { windowTarget } from '@/services/host'
 import { BrowserPane } from './BrowserPane'
 import { TerminalPane } from './TerminalPane'
 import { FilesPane } from './FilesPane'
@@ -40,6 +41,8 @@ export function WorkspacePanel({ cwd, files = NO_FILES, browserControl }: { cwd?
 function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode }) {
   const { t } = useTranslation()
   const { scope, view } = panel
+  const remote = windowTarget()?.transport === 'relay'
+  const unavailable = t('errors.codes.remote_host_unsupported')
   const canvasOwnsBrowser = useEmbeddedBrowserHolder() === `canvas:${scope.sessionId}`
   const [changeCount, setChangeCount] = useState<number | null>(null)
   const browserBackend = browserControl ? view.browserBackend : 'embedded'
@@ -55,11 +58,12 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => panel.show(tab as WorkspaceTab)} className="workspace-tabs">
-        {view.tab !== 'browser' && <div className="workspace-header">
+        {(view.tab !== 'browser' || remote) && <div className="workspace-header">
           <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
             {TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab"
-                title={t('workspace.tabs.' + tab.id)}
+                disabled={remote && tab.id === 'terminal'}
+                title={remote && tab.id === 'terminal' ? unavailable : t('workspace.tabs.' + tab.id)}
                 aria-label={t('workspace.tabs.' + tab.id) + (tab.id === 'changes' && count ? ', ' + t('files.changed', { count }) : '')}>
                 <HugeiconsIcon icon={tab.icon} size={15} />
                 <span className="workspace-tab-label">{t('workspace.tabs.' + tab.id)}</span>
@@ -70,6 +74,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
           {collapseButton}
         </div>}
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
+          {remote ? <p role="status" className="p-4 text-sm text-muted-foreground">{unavailable}</p> :
           <div className="browser-workspace-body">
             <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>
               <div className="browser-workspace-mode-row">{browserModes}{collapseButton}</div>
@@ -83,10 +88,10 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
                 <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} toolbarStart={browserModes} toolbarEnd={collapseButton} />
               </div>}
             </div>
-          </div>
+          </div>}
         </TabsContent>
         <TabsContent value="terminal" keepMounted className="workspace-tab-body">
-          <TerminalPane scope={scope} active={view.tab === 'terminal'} />
+          {remote ? <p role="status" className="p-4 text-sm text-muted-foreground">{unavailable}</p> : <TerminalPane scope={scope} active={view.tab === 'terminal'} />}
         </TabsContent>
         <TabsContent value="files" keepMounted className="workspace-tab-body">
           <div className="workspace-pane-page" hidden={Boolean(view.files)}>

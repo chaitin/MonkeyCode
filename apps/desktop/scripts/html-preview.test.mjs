@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖隔离 HTML 页面与设备作用域。
+ * [OUTPUT]: 验证页面访问、大小和账号、设备、会话、文件来源隔离。
+ * [POS]: HTML 预览来源边界回归，不运行用户页面脚本。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MAX_RENDER_BYTES, HtmlPreviewPages } from '../src/main/html-preview.ts'
@@ -7,6 +13,17 @@ function fixture() {
 }
 const scope = { accountId: 'account-a', sessionId: 'session-a' }
 const content = '<!doctype html><canvas></canvas><script>localStorage.setItem("score", "5")</script>'
+
+test('the same session and path on different devices never share a preview origin', () => {
+  const { pages } = fixture()
+  const device = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' }
+  const first = pages.create(1, { ...scope, device }, 'game.html', content)
+  const refresh = pages.create(1, { ...scope, device }, 'game.html', content)
+  const second = pages.create(2, { ...scope, device: { ...device, machineId: '20000000-0000-4000-8000-000000000003' } }, 'game.html', content)
+  const local = pages.create(3, scope, 'game.html', content)
+  assert.equal(new URL(first).host, new URL(refresh).host)
+  assert.equal(new Set([first, second, local].map(url => new URL(url).host)).size, 3)
+})
 
 test('preview URLs serve only the registered document and preserve its doctype', async () => {
   const { pages } = fixture()

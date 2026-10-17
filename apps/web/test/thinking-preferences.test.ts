@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖真实设置仓库、共享源码加载器与可控的 ACP 应答。
+ * [INPUT]: 依赖真实设置仓库、共享源码加载器、宿主替身与可控 ACP 应答。
  * [OUTPUT]: 验证偏好串行保存、配置版本保护和账号切换后的响应隔离。
- * [POS]: 设置仓库的数据层回归；仅替换 ACP，保留内部默认规则。
+ * [POS]: 设置仓库的数据层回归；宿主和网络使用替身，保留内部默认规则。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -18,7 +18,7 @@ function fixture() {
       requests.push({ method, params })
       return respond(method, params)
     } }),
-  } })
+  }, '@/services/host': { host: {}, windowTarget: () => undefined } })
   const store = loader.load(loader.source('features/settings/store.ts')).useSettings
   return {
     store,

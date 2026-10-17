@@ -1,0 +1,187 @@
+/**
+ * [INPUT]: 依赖真实 Electron、现代平台、设备 session、页面协议和临时 profile。
+ * [OUTPUT]: 验证重启后的设备存储、IndexedDB 记录、账号清理、页面 CSP 与实际 HTTP/WS 访问。
+ * [POS]: 远程窗口存储的原生冒烟；不读取用户账号，不连接真实控制面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { writeModernPlatform } from './modern-platform-fixture.mjs'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Script } from 'node:vm'
+import { ErrorCode } from '@monkeyai/protocol'
+import { electronEnvironment } from './electron-environment.mjs'
+
+const require = createRequire(import.meta.url), ts = require('typescript')
+const dir = mkdtempSync(join(tmpdir(), 'monkeyai-device-session-'))
+writeModernPlatform(dir)
+const profile = join(dir, 'profile'), web = join(dir, 'web')
+mkdirSync(profile); mkdirSync(web)
+const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'"><script src="/operations.js"></script><title>设备窗口测试</title><p>device window</p>`
+writeFileSync(join(web, 'index.html'), html)
+const sources = Object.fromEntries(Object.entries({
+  devices: '../../../packages/protocol/src/devices.ts',
+  security: '../src/main/web-security.ts',
+  sessions: '../src/main/device-session.ts',
+  storage: '../../web/src/services/acp/operation-storage.ts',
+  database: '../../web/src/services/acp/record-database.ts',
+  uploads: '../../../packages/protocol/src/uploads.ts',
+  resourceWrites: '../../../packages/protocol/src/resource-writes.ts',
+  uploadStorage: '../../web/src/services/acp/upload-storage.ts',
+}).map(([key, file]) => [key, ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText]))
+// 浏览器按普通脚本加载实际存储代码；不放宽 CSP，也不使用 eval。
+const wrapped = (code, dependencies) => `(() => { const module = { exports: {} }, exports = module.exports; const require = ${dependencies}; ${code}\nreturn module.exports; })()`
+const browserBundle = `(() => {
+  const errors = { ErrorCode: ${JSON.stringify(ErrorCode)} };
+  const devices = ${wrapped(sources.devices, '() => errors')};
+  const protocol = { ...errors, ...devices, ...${wrapped(sources.uploads, "id => id === './devices.ts' ? devices : errors")}, ...${wrapped(sources.resourceWrites, '() => errors')} };
+  const database = ${wrapped(sources.database, '() => errors')};
+  const storage = ${wrapped(sources.storage, "id => id === './record-database' ? database : protocol")};
+  const uploads = ${wrapped(sources.uploadStorage, "id => id === './record-database' ? database : protocol")};
+  window.operationStorage = new storage.IndexedOperationStorage();
+  window.operationKey = storage.operationKey;
+  window.uploadStorage = new uploads.IndexedUploadStorage();
+  window.uploadKey = uploads.uploadKey;
+})();`
+new Script(browserBundle)
+writeFileSync(join(web, 'operations.js'), browserBundle)
+
+writeFileSync(join(dir, 'main.cjs'), `
+const assert = require('node:assert/strict');
+const { createServer } = require('node:http');
+const { createHash } = require('node:crypto');
+const { app, BrowserWindow, protocol } = require('electron');
+const platform = require('./platform.cjs');platform.installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP control.test 127.0.0.1');
+app.setPath('userData', ${JSON.stringify(profile)});
+app.setPath('sessionData', ${JSON.stringify(profile)});
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+app.on('window-all-closed', () => {});
+const sources = ${JSON.stringify(sources)}, modules = {};
+const errors = { ErrorCode: ${JSON.stringify(ErrorCode)} };
+function load(name) {
+  if (modules[name]) return modules[name].exports;
+  const module = modules[name] = { exports: {} };
+  new Function('require', 'exports', 'module', sources[name])(id => {
+    if(id === '../platform')return platform;
+    if (id === './errors.ts') return errors;
+    if (id === '@monkeyai/protocol') return { ...errors, ...load('devices') };
+    if (id === './web-security') return load('security');
+    return require(id);
+  }, module.exports, module);
+  return module.exports;
+}
+const { deviceSession, clearDeviceSessions } = load('sessions');
+const target = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: 'Win' };
+const second = { ...target, machineId: '20000000-0000-4000-8000-000000000003' };
+const third = { ...target, machineId: '30000000-0000-4000-8000-000000000003' };
+const windows = [];
+async function open(account, device, devUrl, serverUrl = 'https://control.test:9443') {
+  const isolated = deviceSession(account, device, serverUrl, ${JSON.stringify(web)}, devUrl);
+  const win = new BrowserWindow({ show: false, webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  windows.push(win);
+  await win.loadURL(devUrl || 'app://monkeyai/');
+  const policy = await win.webContents.executeJavaScript(${JSON.stringify('document.querySelector(\'meta[http-equiv="Content-Security-Policy"]\').content')});
+  assert.ok(policy.includes(new URL(serverUrl).origin + ' ' + new URL(serverUrl).origin.replace('http', 'ws')));
+  assert.match(policy, /script-src 'self'/);
+  return win;
+}
+const read = win => win.webContents.executeJavaScript('localStorage.getItem("draft")');
+const write = (win, value) => win.webContents.executeJavaScript('localStorage.setItem("draft", ' + JSON.stringify(value) + ')');
+const identity = device => ({ serverId: device.serverId, userId: device.userId, machineId: device.machineId });
+const readOperations = (win, device) => win.webContents.executeJavaScript('window.operationStorage.list(' + JSON.stringify(identity(device)) + ')');
+const readUploads = (win, device) => win.webContents.executeJavaScript('window.uploadStorage.list(' + JSON.stringify(identity(device)) + ')');
+const writeUpload = (win, device) => {
+  const entry = { version: 1, key: '', target: identity(device), sessionId: 'session', uri: 'monkeyai-upload-source:40000000-0000-4000-8000-000000000001', uploadId: '60000000-0000-4000-8000-000000000001', name: 'photo.png', size: 10, sha256: 'a'.repeat(64), created: false };
+  return win.webContents.executeJavaScript('(() => { const entry = ' + JSON.stringify(entry) + '; entry.key = window.uploadKey(entry.target, entry.sessionId, entry.uri); return window.uploadStorage.put(entry); })()');
+};
+const writeOperation = (win, device) => {
+  const target = identity(device), operationId = '50000000-0000-4000-8000-000000000001';
+  const entry = { version: 1, key: '', operationId, target, method: 'session/new', params: { cwd: '', _meta: { operationId } }, createdAt: 1, state: 'pending' };
+  return win.webContents.executeJavaScript('(() => { const entry = ' + JSON.stringify(entry) + '; entry.key = window.operationKey(entry.target, entry.operationId); return window.operationStorage.put(entry); })()');
+};
+app.whenReady().then(async () => {
+  app.dock?.hide();
+  try {
+    if (process.argv[2] === 'seed') {
+      const first = await open('account-a', target);
+      await write(first, 'first draft');
+      await writeOperation(first, target);
+      await writeUpload(first, target);
+      assert.equal((await readOperations(first, target)).length, 1);
+      const otherDevice = await open('account-a', second);
+      assert.equal(await read(otherDevice), null);
+      await write(otherDevice, 'second draft');
+      assert.equal((await readOperations(otherDevice, target)).length, 0);
+      await writeOperation(otherDevice, second);
+      await writeUpload(otherDevice, second);
+      const otherAccount = await open('account-b', target);
+      assert.equal(await read(otherAccount), null);
+      await write(otherAccount, 'retained draft');
+      await writeOperation(otherAccount, target);
+      await writeUpload(otherAccount, target);
+      assert.equal(await read(first), 'first draft');
+      const server = createServer((req, res) => {
+        if (req.url === '/operations.js') { res.setHeader('Content-Type', 'application/javascript'); res.end(${JSON.stringify(browserBundle)}); return; }
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Content-Type', req.url === '/marker' ? 'text/plain' : 'text/html');
+        res.end(req.url === '/marker' ? 'dev response' : ${JSON.stringify(html)});
+      });
+      const sockets = new Set();
+      server.on('upgrade', (req, socket) => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+        const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+        socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
+      });
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const dev = await open('account-a', third, 'http://127.0.0.1:' + server.address().port);
+        assert.equal(await dev.webContents.executeJavaScript('fetch("/marker").then(response => response.text())'), 'dev response');
+        const httpOrigin = 'http://control.test:' + server.address().port;
+        for (const devUrl of [undefined, 'http://127.0.0.1:' + server.address().port]) {
+          const remote = await open('account-http-' + Boolean(devUrl), target, devUrl, httpOrigin);
+          await remote.webContents.session.setProxy({ mode: 'direct' });
+          assert.equal(await remote.webContents.executeJavaScript('fetch(' + JSON.stringify(httpOrigin + '/marker') + ').then(response => response.text())'), 'dev response');
+          await remote.webContents.executeJavaScript('new Promise((resolve, reject) => { const socket = new WebSocket(' + JSON.stringify(httpOrigin.replace('http', 'ws') + '/acp') + '); const timer = setTimeout(() => { socket.close(); reject(new Error("WS timeout")); }, 5000); socket.onopen = () => { clearTimeout(timer); socket.close(); resolve(true); }; socket.onerror = () => { clearTimeout(timer); reject(new Error("WS failed")); }; })');
+        }
+      } finally { for (const socket of sockets) socket.destroy(); server.closeAllConnections(); server.close(); }
+      for (const win of windows) win.webContents.session.flushStorageData();
+    } else {
+      // 未打开该账号的任何 session；清理必须从 Chromium 的磁盘目录发现它们。
+      await clearDeviceSessions('account-a');
+      const first = await open('account-a', target), otherDevice = await open('account-a', second), otherAccount = await open('account-b', target);
+      assert.equal(await read(first), null);
+      assert.equal(await read(otherDevice), null);
+      assert.equal(await read(otherAccount), 'retained draft');
+      assert.equal((await readOperations(first, target)).length, 0);
+      assert.equal((await readOperations(otherDevice, second)).length, 0);
+      const retained = await readOperations(otherAccount, target);
+      assert.equal(retained.length, 1);
+      assert.equal(retained[0].state, 'pending');
+      assert.equal((await readUploads(first, target)).length, 0);
+      assert.equal((await readUploads(otherDevice, second)).length, 0);
+      const retainedUploads = await readUploads(otherAccount, target);
+      assert.equal(retainedUploads.length, 1);
+      assert.equal(retainedUploads[0].uploadId, '60000000-0000-4000-8000-000000000001');
+    }
+  } finally { for (const win of windows) if (!win.isDestroyed()) win.destroy(); }
+}).then(() => { process.stdout.write('device-session ' + process.argv[2] + ' passed\\n'); app.quit(); }).catch(error => { process.stderr.write(String(error.stack || error) + '\\n'); app.exit(1); });
+`)
+
+try {
+  new Script(readFileSync(join(dir, 'main.cjs'), 'utf8'));
+  for (const phase of ['seed', 'clear']) {
+    const child = spawn(require('electron'), [join(dir, 'main.cjs'), phase], { env: electronEnvironment(), stdio: 'inherit' })
+    const timer = setTimeout(() => child.kill(), 30_000)
+    try {
+      const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve) })
+      assert.equal(code, 0, `device-session ${phase} failed`)
+    } finally { clearTimeout(timer) }
+  }
+} finally { rmSync(dir, { recursive: true, force: true }) }

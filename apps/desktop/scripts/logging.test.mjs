@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖日志模块、可注入路径规则与隔离文件目录。
+ * [INPUT]: 依赖日志模块、共享协议、可注入路径规则与隔离文件目录。
  * [OUTPUT]: 验证日志轮转、诊断入口、原生视口上报校验与跨平台目录约定。
  * [POS]: 日志边界回归；真实文件权限按宿主能力校验，路径规则分别覆盖 POSIX 和 Windows。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 import { format } from 'node:util'
+import * as protocol from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -147,6 +148,7 @@ test('viewport diagnostics pass through preload into main.log with structural fi
   }
   const exports = {}
   new Function('require', 'exports', compile('../src/preload/bridge.ts'))(name => {
+    if (name === '@monkeyai/protocol') return protocol
     assert.equal(name, 'electron')
     return electron
   }, exports)

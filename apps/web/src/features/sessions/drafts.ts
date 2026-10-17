@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主附件引用、运行时草稿快照和注入的写入口。
+ * [OUTPUT]: 保存与恢复会话草稿、附件引用和队列编辑前的输入。
+ * [POS]: 输入框草稿缓存；新附件保留宿主源引用，旧附件保留执行设备文件身份。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import type { ComposerDraft, DraftBook, DraftTarget, QueuedAttachment } from '@monkeyai/protocol'
 

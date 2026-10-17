@@ -36,7 +36,7 @@ test('sidebar navigation commits before the click returns while another session 
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers(value: any) { handlers = value } },
-    '@/services/host': { host: {} },
+    '@/services/host': { host: {}, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/features/projects/store': { useProjects: (select: any) => select(projects) },

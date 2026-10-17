@@ -1,4 +1,12 @@
+/**
+ * [INPUT]: 依赖本机浏览器宿主、可信工作台页面与用户可见状态。
+ * [OUTPUT]: 提供 BrowserResearch 的搜索、页面读取和可见状态协调。
+ * [POS]: 执行设备的浏览器能力；浏览器事件返回本机工作台，不借用远程工作台身份。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BrowserWindow, type WebContents } from 'electron'
+import { applicationWorkspace, workspaceOwner } from '../ipc'
+import type { WorkspaceOwner } from '../workbench-owner'
 import { browserOrigin, type BrowserScope } from '@monkeyai/protocol/browser'
 import type { BrowserHost } from '../browser-host'
 
@@ -131,13 +139,18 @@ async function readArticle(contents: WebContents): Promise<BrowserResearchPage> 
 }
 
 export class BrowserResearch {
-  constructor(private readonly ownerFor: (scope: BrowserScope) => BrowserWindow | undefined = () => BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed())) {}
+  constructor(private readonly ownerFor: (scope: BrowserScope) => WorkspaceOwner | undefined = () => {
+    const application = applicationWorkspace()
+    if (application) return application
+    const window = BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed())
+    return window ? workspaceOwner(window.webContents) ?? undefined : undefined
+  }) {}
 
   private target(scope: BrowserScope, foreground: boolean): BrowserScope & { tabId: string } {
     return { ...scope, tabId: foreground ? 'main' : BACKGROUND_TAB }
   }
 
-  private presentResearch(owner: BrowserWindow, scope: BrowserScope, url: string): void {
+  private presentResearch(owner: WorkspaceOwner, scope: BrowserScope, url: string): void {
     owner.webContents.send('workspace:browser:research', { accountId: scope.accountId, sessionId: scope.sessionId, url, phase: 'show' })
   }
 

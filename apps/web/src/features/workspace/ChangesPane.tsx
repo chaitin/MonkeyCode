@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖ACP 工作区改动查询、调用方的会话文件列表与 workspace/store。
- * [OUTPUT]: 提供ChangesPane，切换 Git 改动和会话产物并打开文件差异。
+ * [OUTPUT]: 切换 Git 改动和会话产物，保留文件身份并打开差异。
  * [POS]: workspace 改动列表；文件内容由 FileViewer 读取和展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -109,7 +109,7 @@ export function ChangesPane({ scope, cwd, files, active, source = 'git', onCount
             <p className="file-panel-empty">{t('workspace.changes.clean')}</p>
           )
         ) : files.length ? (
-          <ChangedFileList files={files} cwd={cwd} onSelect={file => useWorkspacePanel.getState().selectFile(scope, { source: 'session', path: file.path, toolCallId: file.toolCallId, messageId: file.messageId, mode: 'changes' })} />
+          <ChangedFileList files={files} cwd={cwd} onSelect={file => useWorkspacePanel.getState().selectFile(scope, { source: 'session', path: file.path, fileRef: file.fileRef, toolCallId: file.toolCallId, messageId: file.messageId, mode: 'changes' })} />
         ) : (
           <p className="file-panel-empty">{t('files.empty')}</p>
         )}

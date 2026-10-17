@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖当前窗口的会话提醒、账号、路由与宿主通知桥。
+ * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击。
+ * [POS]: 窗口内的通知消费；原生窗口归属由 Desktop main 校验。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、现代平台与隔离的临时夹具。
- * [OUTPUT]: 验证原生视图、页面隔离与宿主交互。
+ * [OUTPUT]: 验证原生视图、资源、存储来源、输入与权限隔离。
  * [POS]: 桌面原生烟测；安装现代平台后加载业务源码。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,7 +47,7 @@ app.setPath('userData', join(__dirname, 'profile'));
 app.on('window-all-closed', () => {});
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true } },
-  { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 const host = new HtmlPreviewHost();
 const scope = { accountId: 'a', sessionId: 's' };
@@ -59,6 +59,10 @@ const html = '<!doctype html><canvas id="game" width="20" height="20"></canvas><
   'window.addEventListener("keydown", event => {document.getElementById("key").textContent=event.key;});' +
   '</script>';
 let owner, server, requests = 0, protectedImages = 0, phase = 'initialization';
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('did-fail-load', (_event, code, description, url) => process.stderr.write('load failed ' + code + ' ' + description + ' ' + url + '\n'));
+  contents.on('console-message', event => { if (event.message) process.stderr.write('page: ' + event.message + '\n'); });
+});
 app.whenReady().then(async () => {
   app.dock?.hide();
   const document = '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + input.policy + '"><script>window.inlineHostRan=true</script><h1>Host</h1>';
@@ -77,13 +81,43 @@ app.whenReady().then(async () => {
   await owner.loadURL('app://monkeyai/');
   await owner.webContents.executeJavaScript('localStorage.setItem("host-secret", "private")');
   assert.equal(await owner.webContents.executeJavaScript('window.inlineHostRan'), undefined, 'host still blocks inline scripts');
-  async function load(account = scope, path = '/game.html', content = html) {
-    const url = await host.create(owner, account, path, content);
+  async function load(account = scope, path = '/game.html', content = html, resources) {
+    const url = await host.create(owner, account, path, content, resources);
     const view = owner.contentView.children.find(view => view.webContents?.getURL() === url);
     assert.ok(view, 'native preview exists');
     return { url, view, contents: view.webContents };
   }
   let preview = await load();
+  phase = 'relative resources';
+  const device = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' };
+  const resources = [];
+  const asset = async path => {
+    process.stdout.write('resource: ' + path + '\n');
+    resources.push(path);
+    if (path === 'style.css') return new Response('body{color:rgb(12,34,56)}', { headers: { 'Content-Type': 'text/css' } });
+    if (path === 'module.js') return new Response('import {value} from "./nested/value.js";window.assetValue=value;localStorage.setItem("asset-count",String(Number(localStorage.getItem("asset-count")||0)+1));', { headers: { 'Content-Type': 'text/javascript' } });
+    if (path === 'nested/value.js') return new Response('export const value = 42;', { headers: { 'Content-Type': 'text/javascript' } });
+    if (path === 'image.svg') return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>', { headers: { 'Content-Type': 'image/svg+xml' } });
+    return new Response('missing', { status: 404 });
+  };
+  const resourceHtml = '<!doctype html><link rel="stylesheet" href="style.css"><img id="asset" src="image.svg"><script type="module" src="module.js"></script>';
+  phase = 'first resource page';
+  const remote = await load({ ...scope, device }, 'site/index.html', resourceHtml, asset);
+  assert.equal(await remote.contents.executeJavaScript('window.assetValue'), 42);
+  assert.equal(await remote.contents.executeJavaScript('getComputedStyle(document.body).color'), 'rgb(12, 34, 56)');
+  assert.equal(await remote.contents.executeJavaScript('document.getElementById("asset").naturalWidth'), 2);
+  assert.equal(await remote.contents.executeJavaScript('localStorage.getItem("asset-count")'), '1');
+  assert.ok(resources.includes('nested/value.js'));
+  assert.equal(await remote.contents.executeJavaScript('fetch("style.css").then(()=>false,()=>true)'), true, 'resource support does not grant script fetch');
+  phase = 'resource refresh';
+  const remoteRefresh = await load({ ...scope, device }, 'site/index.html', resourceHtml, asset);
+  assert.equal(new URL(remote.url).host, new URL(remoteRefresh.url).host);
+  assert.equal(await remoteRefresh.contents.executeJavaScript('localStorage.getItem("asset-count")'), '2');
+  phase = 'second device resources';
+  const otherDevice = await load({ ...scope, device: { ...device, machineId: '20000000-0000-4000-8000-000000000003' } }, 'site/index.html', resourceHtml, asset);
+  assert.equal(await otherDevice.contents.executeJavaScript('localStorage.getItem("asset-count")'), '1');
+  host.revoke(owner, remote.url); host.revoke(owner, remoteRefresh.url); host.revoke(owner, otherDevice.url);
+  phase = 'base preview';
   const prefs = preview.contents.getLastWebPreferences();
   assert.equal(prefs.sandbox, true); assert.equal(prefs.contextIsolation, true); assert.equal(prefs.nodeIntegration, false); assert.ok(!prefs.preload);
   assert.equal(await preview.contents.executeJavaScript('document.compatMode'), 'CSS1Compat');
@@ -181,7 +215,7 @@ app.whenReady().then(async () => {
     assert.equal(await game.contents.executeJavaScript('document.getElementById("overlay").classList.contains("hidden")'), true);
     assert.equal(await game.contents.executeJavaScript('const event=new KeyboardEvent("keydown", {key:"ArrowRight",cancelable:true}); window.dispatchEvent(event); event.defaultPrevented'), true);
   }
-  console.log(JSON.stringify({ inlineScript: true, canvas: true, keyboard: true, bounds: true, refreshStorage: true, isolatedStorage: true, hostCsp: true, hostIsolation: true, blockedNetwork: true, protectedImages: true, blockedNavigation: true, clearAccountStorage: true, developmentHost: true, reportedGame: input.game ? true : 'not provided' }));
+  console.log(JSON.stringify({ relativeResources: true, moduleImports: true, deviceStorage: true, inlineScript: true, canvas: true, keyboard: true, bounds: true, refreshStorage: true, isolatedStorage: true, hostCsp: true, hostIsolation: true, blockedNetwork: true, protectedImages: true, blockedNavigation: true, clearAccountStorage: true, developmentHost: true, reportedGame: input.game ? true : 'not provided' }));
 }).catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   host.release();
   if (owner && !owner.isDestroyed()) owner.destroy();
@@ -197,7 +231,7 @@ proc.stderr.on('data', data => { stderr += data })
 const timer = setTimeout(() => proc.kill('SIGKILL'), 30000)
 try {
   const code = await new Promise(resolve => proc.once('exit', resolve))
-  assert.equal(code, 0, stderr || stdout)
+  assert.equal(code, 0, stderr + stdout)
   console.log('Native HTML preview verified:', stdout.trim())
 } finally {
   clearTimeout(timer)

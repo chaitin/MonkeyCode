@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖实际会话 store、历史分页和审批应答。
+ * [OUTPUT]: 验证视图淘汰与重新读取，待审批视图保留至有效回答完成。
+ * [POS]: 会话缓存生命周期回归；审批选项和等待时序遵守真实交互契约。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -64,13 +70,12 @@ test('opening many sessions keeps the current one plus the most recent few and r
 test('sessions waiting on the user survive eviction until their request is answered', async () => {
   const f = fixture()
   await f.store.getState().open('s0')
-  let outcome: Promise<unknown> | undefined
-  f.handlers().onPermission({ sessionId: 's0', toolCall: { toolCallId: 't' }, options: [] }).then((value: unknown) => { outcome = Promise.resolve(value) })
+  const outcome = f.handlers().onPermission({ sessionId: 's0', toolCall: { toolCallId: 't' }, options: [{ optionId: 'allow', name: 'Allow once', kind: 'allow_once' }] })
   for (let i = 1; i <= 8; i++) await f.store.getState().open('s' + i)
   assert.ok(f.store.getState().views.s0, 'a pending approval keeps its projection alive')
   assert.equal(f.store.getState().views.s1, undefined)
   f.store.getState().answer('s0', 'allow')
-  await outcome
+  assert.deepEqual(await outcome, { outcome: { outcome: 'selected', optionId: 'allow' } })
   await f.store.getState().open('s9')
   assert.equal(f.store.getState().views.s0, undefined, 'once answered the old projection can be evicted')
   f.store.getState().reset()

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号索引、设备偏好、子进程监督与装配入口提供的 WebSocket。
- * [OUTPUT]: 提供运行时启动、停止、退出准备与可恢复的更新暂停。
+ * [INPUT]: 依赖账号索引、设备偏好、工作台目标绑定、子进程监督与装配入口提供的 WebSocket。
+ * [OUTPUT]: 提供含更新暂停与恢复的运行时生命周期、固定页面端点、账号业务代理与原生传输作用域；握手失败重验票据，账号变化清空凭据。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,15 +9,17 @@ import { randomBytes } from 'node:crypto'
 import { hostname, release } from 'node:os'
 import { join } from 'node:path'
 import { machineId, readPrefs } from './prefs'
+import { DeviceWindows, type DeviceAccountContext } from './device-windows'
+import { DeviceConnections } from './device-connections'
 import { app, type WebContents } from 'electron'
 import { currentAccount, dropLegacyCredentials, getDataKey, legacyCredentials, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
-import { handle, none } from './ipc'
+import { handle, text } from './ipc'
 import { runtimeOutputLogger, writeLog } from './logging'
 import { OHOS_BIN_DIR, engineBin, runtimeBin } from './runtime-bin'
 import { runtimeSpawnEnv } from './runtime-env'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
-import type { RuntimeEndpoint } from '@monkeyai/protocol'
+import type { RuntimeEndpoint, DeviceTarget, DeviceDirectory, DeviceTicket } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { activateBrowserRuntime, browserService, closeBrowserRuntime, setBrowserCapabilityListener } from './browser/setup'
@@ -29,6 +31,10 @@ export function setSessionDeletedListener(listener: typeof onSessionDeleted): vo
 /** runtime 的本机 HTTP 面变了（就绪给地址、退出或停止给 null）：设计能力进程据此重连 */
 let onEndpoint: (endpoint: RuntimeEndpoint | null) => void = () => {}
 export function setRuntimeEndpointListener(listener: typeof onEndpoint): void { onEndpoint = listener }
+let onDeviceRemoteChanged: () => void = () => {}
+export function setDeviceRemoteChangedListener(listener: () => void): void { onDeviceRemoteChanged = listener }
+let onDeviceScopeChanged: () => void = () => {}
+export function setDeviceScopeChangedListener(listener: () => void): void { onDeviceScopeChanged = listener }
 
 // 运行时监督：按当前账号的 profile 目录拉起 Go 内核 `monkeyai-runtime serve`（docs/RUNTIME-ARCHITECTURE.md 第 5 节），账号切换时重启。
 // 与运行时之间只有启动时的一来一回：init 行（参数、数据密钥、本机连接 token）经 stdin 交过去，它起好本机 HTTP 面后在 stdout 报
@@ -209,7 +215,7 @@ async function start(account: Account): Promise<void> {
   // 就绪后再从 auth.json 去掉；没就绪就留着，下次拉起再交。和数据密钥一样只走 stdin
   const legacy = legacyCredentials(account.id)
   handoff = legacy ? account.id : null
-  const init = { type: 'init', machineId: machineId(), device: {
+  const init = { type: 'init', machineId: installationId(), device: {
     ...deviceIdentity(), arch: process.arch,
     locale: typeof readPrefs().locale === 'string' ? readPrefs().locale : app.getLocale(),
     system_locale: app.getSystemLocale(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -441,13 +447,98 @@ export async function runtimeRequest<T>(method: string, params: unknown): Promis
   return capabilities.request<T>(method, params)
 }
 
-/** 页面要连运行时：按需拉起并等它就绪，返回它的本机 HTTP 面；拿不到时抛出页面认得的错误码 */
-async function readyRuntime(sender: WebContents): Promise<RuntimeEndpoint> {
+const deviceWindows = new DeviceWindows()
+let serverIdentity: { accountId: string; serverUrl: string; serverId: string } | null = null
+const deviceConnections = new DeviceConnections(async (target, connectionId) => {
+  const account = deviceAccount()
+  if (!account || account.userId !== target.userId || account.serverId !== target.serverId) throw new Error(ErrorCode.deviceTargetChanged)
+  const result = await runtimeRequest<DeviceTicket>(M.devicesConnect.name, { serverId: target.serverId, machineId: target.machineId, ...(connectionId ? { connectionId } : {}) })
+  const after = deviceAccount()
+  if (!after || after.accountId !== account.accountId || after.serverUrl !== account.serverUrl || after.serverId !== account.serverId) throw new Error(ErrorCode.deviceTargetChanged)
+  return result
+})
+let installationMachineId: string | undefined
+function installationId(): string { return installationMachineId ??= machineId() }
+
+function deviceAccount(): DeviceAccountContext | null {
+  const account = currentAccount()
+  const serverId = serverIdentity?.accountId === account?.id && serverIdentity?.serverUrl === account?.server.url ? serverIdentity?.serverId : undefined
+  return account ? { accountId: account.id, userId: account.user.id, serverUrl: account.server.url, machineId: installationId(), machineName: hostname(), ...(serverId ? { serverId } : {}) } : null
+}
+
+export async function runtimeDevices(sender: WebContents): Promise<DeviceDirectory> {
+  const account = deviceAccount()
+  const result = await accountRuntimeRequest<DeviceDirectory>(sender, M.devicesList.name, {})
+  if (!account || deviceAccount()?.accountId !== account.accountId || deviceAccount()?.serverUrl !== account.serverUrl) throw new Error(ErrorCode.deviceTargetChanged)
+  if (result.serverId) {
+    if (serverIdentity && serverIdentity.serverId !== result.serverId) { deviceConnections.clear(); deviceWindows.invalidate(); onDeviceScopeChanged() }
+    serverIdentity = { accountId: account.accountId, serverUrl: account.serverUrl, serverId: result.serverId }
+  }
+  return { ...result, devices: result.devices.map(value => ({ ...value, target: { ...value.target, transport: value.target.machineId === account.machineId ? 'local' : 'relay' } })) }
+}
+
+export function bindRuntimeTarget(sender: WebContents, target: DeviceTarget): void {
+  const account = deviceAccount()
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  deviceWindows.bind(sender, account, target)
+}
+export function releaseRuntimeTarget(sender: WebContents): void {
+  const binding = deviceWindows.lookup(sender)
+  if (binding?.target?.transport === 'relay') deviceConnections.release(binding.target)
+  deviceWindows.release(sender)
+}
+export function runtimeTarget(sender: WebContents): Readonly<DeviceTarget> | null {
+  const binding = deviceWindows.lookup(sender)
+  if (binding?.target?.transport !== 'relay') {
+    const account = deviceAccount()
+    return account ? deviceWindows.capture(sender, account).target : null
+  }
+  deviceWindows.assertCurrent(sender, binding, deviceAccount())
+  return binding.target
+}
+
+/** 原生传输捕获固定目标；每次读取和发放新票据前后复核账号与主 frame。 */
+export function captureRemoteRuntime(sender: WebContents) {
+  const account = deviceAccount()
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  const binding = deviceWindows.capture(sender, account), frame = sender.mainFrame
+  if (binding.target?.transport !== 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
+  const assertCurrent = () => {
+    deviceWindows.assertCurrent(sender, binding, deviceAccount())
+    if (sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+  }
+  assertCurrent()
+  return { target: { ...binding.target }, profile: profileDir(account.accountId), assertCurrent, endpoint: async () => {
+    assertCurrent()
+    const endpoint = await readyRuntime(sender)
+    assertCurrent()
+    return endpoint
+  } }
+}
+
+/** 页面要连运行时：等待前后核对同一工作台、账号与设备，不能把迟到凭据交给另一个目标。 */
+async function readyRuntime(sender: WebContents, rejectedToken?: string): Promise<RuntimeEndpoint> {
+  const account = deviceAccount()
+  const binding = account ? deviceWindows.capture(sender, account) : null
+  const frame = sender.mainFrame
+  // 远程窗口的票据必须由目标连接提供方取得，不能落到本机 token 分支。
+  if (binding?.target?.transport === 'relay') {
+    deviceWindows.assertCurrent(sender, binding, deviceAccount())
+    const remote = await deviceConnections.get(binding.target, rejectedToken)
+    deviceWindows.assertCurrent(sender, binding, deviceAccount())
+    if (sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+    return remote
+  }
   await syncRuntimeToAccount()
+  if (!account || !binding) throw new Error(ErrorCode.noActiveAccount)
+  deviceWindows.assertCurrent(sender, binding, deviceAccount())
   // 熔断中不拉起；页面按这个错误文本提示用户，稍后再试
   if (!child) throw new Error(runtimeFailed() ? ErrorCode.runtimeFailed : currentAccount() ? ErrorCode.runtimeExited : ErrorCode.noActiveAccount)
   await whenReady()
+  deviceWindows.assertCurrent(sender, binding, deviceAccount())
   if (!child || status !== 'ready' || !endpoint || sender.isDestroyed()) throw new Error(ErrorCode.runtimeUnavailable)
+  if (sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+  if (activeAccountId !== account.accountId || activeServerUrl !== account.serverUrl) throw new Error(ErrorCode.deviceTargetChanged)
   return endpoint
 }
 
@@ -465,6 +556,44 @@ export async function pauseRuntimeForUpdate(): Promise<() => void> {
   }
 }
 
+/** 本机宿主操作也要检查窗口、账号、进程与主 frame；不采用迟到的旧账号结果。 */
+export async function localRuntimeRequest<T>(sender: WebContents, method: string, params: unknown): Promise<T> {
+  const account = deviceAccount()
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  const binding = deviceWindows.capture(sender, account)
+  if (binding.target?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
+  const frame = sender.mainFrame
+  const selected = await readyRuntime(sender)
+  const runtimeProcess = child
+  deviceWindows.assertCurrent(sender, binding, deviceAccount())
+  const result = await runtimeRequest<T>(method, params)
+  deviceWindows.assertCurrent(sender, binding, deviceAccount())
+  if (sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+  if (child !== runtimeProcess || endpoint !== selected) throw new Error(ErrorCode.deviceTargetChanged)
+  return result
+}
+
+/** 应用级请求使用控制端身份；工作台的远程连接不参与，也不向 renderer 发放本机能力凭据。 */
+export async function accountRuntimeRequest<T>(sender: WebContents, method: string, params: unknown): Promise<T> {
+  const account = currentAccount(), frame = sender.mainFrame
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  const assertCurrent = () => {
+    const current = currentAccount()
+    if (current !== account || sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.deviceTargetChanged)
+  }
+  await syncRuntimeToAccount()
+  assertCurrent()
+  if (!child) throw new Error(runtimeFailed() ? ErrorCode.runtimeFailed : ErrorCode.runtimeUnavailable)
+  await whenReady()
+  assertCurrent()
+  if (!child || status !== 'ready' || !endpoint || activeAccountId !== account.id || activeServerUrl !== account.server.url) throw new Error(ErrorCode.deviceTargetChanged)
+  const runtimeProcess = child, selected = endpoint
+  const result = await runtimeRequest<T>(method, params)
+  assertCurrent()
+  if (child !== runtimeProcess || endpoint !== selected) throw new Error(ErrorCode.deviceTargetChanged)
+  return result
+}
+
 export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof WebSocket; browserControl?: boolean }): void {
   webOrigin = options.webOrigin
   const host = capabilities = new CapabilityHost({
@@ -473,11 +602,14 @@ export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof We
     providers: options.browserControl === false ? [] : [browserCapability(browserService, app.getVersion())],
     // runtime 删会话时广播给所有连接：收掉这个会话的终端与预览
     onSessionDeleted: sessionId => { if (activeAccountId) onSessionDeleted(activeAccountId, sessionId) },
+    onDeviceRemoteChanged: () => onDeviceRemoteChanged(),
     log: line => console.warn(line),
   })
   setBrowserCapabilityListener(() => host.refresh('browser'))
-  setAccountChangeListener(() => void syncRuntimeToAccount())
+  setAccountChangeListener(() => { deviceWindows.invalidate(); deviceConnections.clear(); serverIdentity = null; onDeviceScopeChanged(); void syncRuntimeToAccount() })
   setBeforeAccountUpdate(accountId => {
+    deviceWindows.invalidate()
+    deviceConnections.clear(); serverIdentity = null; onDeviceScopeChanged()
     // 这个账号的运行时正在退避等待重启时也一样：取消它，别让它先起来再被停
     if (activeProfile === profileDir(accountId)) cancelBackoff()
     transition = transition.catch(() => {}).then(async () => {
@@ -488,7 +620,7 @@ export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof We
   setLogoutHook(logoutRuntime)
   setReloadCredentialsHook(reloadRuntimeCredentials)
   // 页面要运行时的本机 HTTP 面：token 只交给我们自己窗口的主 frame（handle 已校验来源）
-  handle('runtime:endpoint', none, event => readyRuntime(event.sender))
+  handle('runtime:endpoint', args => [args[0] === undefined ? undefined : text(args[0], ErrorCode.invalidDeviceTicket, 256)] as [string | undefined], (event, rejectedToken) => readyRuntime(event.sender, rejectedToken))
   // 退出前等运行时退干净：它是普通子进程，不像 utilityProcess 那样随主进程一起没；stop 最多等 13 秒
   let waitingForQuit = false
   app.on('before-quit', event => {

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖实际工作区组件、文件协议、设备目标与可控宿主边界。
+ * [OUTPUT]: 验证文件导航、读取恢复，以及远程窗口不挂载本机终端和浏览器。
+ * [POS]: 工作区界面回归；保留目标文件访问，显式隔离不支持的原生交互。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
@@ -28,7 +34,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean } = {}) {
+async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean; remote?: boolean } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -41,6 +47,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
   const scope = { accountId: 'account', sessionId: 's' }
   const requests: { method: string; params: any }[] = []
   const errors: unknown[] = []
+  const nativeMounts: string[] = []
   let failList = false, failRead = false, holdPath: string | null = null
   let release: (() => void) | undefined
   const sessionFiles = [{ path: '/project/docs/session.md', operation: 'updated', toolCallId: 'write', messageId: 'm' }]
@@ -74,13 +81,13 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     'react-i18next': { useTranslation: () => ({ t: i18n.t }) },
     '@/services/acp': { connect: async () => agent },
-    '@/services/host': { host: { kind: 'electron', revealInFolder: async () => { throw new Error('Could not open folder') } } },
+    '@/services/host': { windowTarget: () => options.remote ? { transport: 'relay' } : null, host: { kind: 'electron', revealInFolder: async () => { throw new Error('Could not open folder') } } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     '@/features/sessions/store': { useSessions: (select: any) => select({ views: { s: { cwd: '/project', files: sessionFiles } } }) },
     '@/shared/markdown/Markdown': { Markdown: ({ text }: any) => React.createElement('article', null, text) },
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => React.createElement('pre', null, 'Recorded change') },
-    './BrowserPane': { BrowserPane: () => React.createElement('div', null, 'Browser') },
-    './TerminalPane': { TerminalPane: () => React.createElement('div', null, 'Terminal') },
+    './BrowserPane': { BrowserPane: () => { nativeMounts.push('browser'); return React.createElement('div', null, 'Browser') } },
+    './TerminalPane': { TerminalPane: () => { nativeMounts.push('terminal'); return React.createElement('div', null, 'Terminal') } },
     './HtmlPreview': { HtmlPreview: () => React.createElement('div', null, 'HTML preview') },
     './OfficePreview': { OfficePreview: ({ path }: { path: string }) => React.createElement('div', { 'data-office-preview': path }, 'Office preview') },
   }
@@ -132,7 +139,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
   const current = () => useWorkspacePanel.getState().views['account:s']
   const refresh = () => button('刷新')
   const show = async (tab: string) => { await React.act(async () => useWorkspacePanel.getState().show(scope, tab)); await dom.settle() }
-  return { container, dom, current, requests, errors, scope, store: useWorkspacePanel, button, click, show, refresh,
+  return { container, dom, current, requests, errors, nativeMounts, scope, store: useWorkspacePanel, button, click, show, refresh,
     active: (selector: string) => visible([...container.querySelectorAll<HTMLElement>(selector)])[0],
     failList: () => { failList = true }, failRead: () => { failRead = true }, hold: (path: string) => { holdPath = path }, release: async () => { await React.act(async () => release?.()); await dom.settle() },
   }
@@ -296,5 +303,23 @@ test('office documents preview through the office host instead of showing a bina
   const view = f.active('.workspace-file-view')
   assert.ok(view.querySelector('[data-office-preview]'), 'office preview renders')
   assert.equal(view.textContent?.includes(zhCN.files.unavailable.binary), false, 'binary notice is suppressed for office files')
+})
+
+test('remote workspaces retain file access and never mount local terminal or browser views, even for restored tabs', async t => {
+  const f = await fixture(t, { remote: true })
+  assert.ok(f.requests.some(request => request.method === '_monkeyai/workspace/list'))
+  const terminal = f.button('终端')
+  assert.equal(terminal.getAttribute('aria-disabled'), 'true')
+  assert.equal(terminal.title, zhCN.errors.codes.remote_host_unsupported)
+  await f.click('终端')
+  assert.equal(f.current().tab, 'files', 'disabled terminal entry cannot switch tabs')
+  for (const tab of ['terminal', 'browser']) {
+    await f.show(tab)
+    assert.match(f.active('[role="status"]').textContent ?? '', /此操作尚不能在远程窗口执行/)
+    assert.deepEqual(f.nativeMounts, [])
+    await f.click('文件')
+    assert.equal(f.current().tab, 'files')
+  }
+  assert.deepEqual(f.nativeMounts, [], 'hidden keepMounted panes must not initialize a local native service')
 })
 

@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖宿主账号与偏好、语言资源、路由和全局 Provider。
+ * [INPUT]: 依赖宿主账号与偏好、窗口标题栏布局、语言资源、路由和全局 Provider。
  * [OUTPUT]: 挂载 Web 界面，并提供 renderStartupFailure 展示启动失败与重试入口。
- * [POS]: app 启动入口；先接线状态，再读取宿主数据和初始化语言，最后渲染页面。
+ * [POS]: app 启动入口；先保留原生按钮空间并接线状态，再读取宿主数据、初始化语言和渲染页面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { StrictMode } from 'react'
@@ -17,9 +17,13 @@ import { initI18n } from '@/shared/i18n'
 import { defaultBranding } from '@monkeyai/host-bridge'
 import { OhosTitlebar } from './ohos-titlebar'
 import { usePrefs } from '@/shared/prefs/store'
+import { host, initializeWindowTarget } from '@/services/host'
+import { applyWindowChrome } from './window-chrome'
 import './styles.css'
 
 const container = () => document.getElementById('root')!
+
+applyWindowChrome(host)
 
 // feature 之间的联动在组合根接线，必须先于任何 ACP 事件到达
 composeStores()
@@ -27,7 +31,7 @@ composeStores()
 // 启动顺序：先从宿主取偏好（主题、语言）和登录态，再初始化 i18n，最后挂载。
 // 这样首帧不会闪默认语言，路由守卫也不需要处理"未知"状态。
 async function bootstrap(): Promise<void> {
-  await Promise.all([usePrefs.getState().hydrate(), useAuth.getState().hydrate()])
+  await Promise.all([usePrefs.getState().hydrate(), useAuth.getState().hydrate(), initializeWindowTarget()])
   await initI18n(usePrefs.getState().locale)
   // 挂载前就按语言给默认标题：AppShell 之外的路由（媒体项目页）不设标题；登录页和工作台之后再用服务器品牌覆盖
   document.title = defaultBranding(usePrefs.getState().locale).productName

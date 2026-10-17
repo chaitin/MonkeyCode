@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖项目创建表单、真实弹窗和可控原生目录选择。
+ * [OUTPUT]: 验证本机目录选择、名称补全、取消和保存失败。
+ * [POS]: 项目表单回归；远程选择另由 directory-picker 测试覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -21,7 +27,8 @@ async function fixture(t: any, kind = 'electron') {
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
-    '@/services/host': { host: { kind, pickFolder: () => pick() } },
+    '@/services/host': { host: { kind, pickFolder: () => pick() }, windowTarget: () => null },
+    '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
     './store': { useProjects: (selector: any) => selector({ create: async (input: ProjectInput) => {
       submitted.push(input)
       if (createError) throw createError
@@ -70,6 +77,15 @@ test('a project folder can be typed without a native picker and only the suggest
   assert.deepEqual(f.submitted, [{ name: 'My project', cwd: '/workspace/a folder with spaces' }])
   assert.equal(f.created.length, 1)
   assert.equal(f.closed(), 1)
+})
+
+test('a chosen directory keeps its exact path including trailing spaces', async t => {
+  const f = await fixture(t)
+  const selected = '/workspace/project '
+  f.setPicker(async () => selected)
+  await React.act(async () => f.browse().click())
+  await f.submit()
+  assert.deepEqual(f.submitted, [{ name: 'project', cwd: selected }])
 })
 
 test('choosing a folder updates the editable path, preserves custom names and handles cancellation and failure', async t => {

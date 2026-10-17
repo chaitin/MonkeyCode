@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 22 网络栈、文件流与已安装的 Fetch/Web Streams。
- * [OUTPUT]: 提供宿主 fetch；HTTP 保留系统代理，文件响应带正确 MIME 类型。
+ * [OUTPUT]: 提供接受 URL 或 Request 的宿主 fetch；保留请求体、取消、系统代理和文件 MIME。
  * [POS]: Win7 网络边界；公开品牌可禁用凭据与缓存，取消同时释放原生请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,9 +17,10 @@ const mime: Record<string, string> = {
 }
 const aborted = (signal?: AbortSignal | null) => signal?.reason ?? Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
 
-export async function fetch(input: string, init: RequestInit = {}): Promise<Response> {
+export async function fetch(input: string | Request, init: RequestInit = {}): Promise<Response> {
+  if (typeof input !== 'string') init = { method: input.method, signal: input.signal, ...init }
   if (init.signal?.aborted) throw aborted(init.signal)
-  const url = new URL(input)
+  const url = new URL(typeof input === 'string' ? input : input.url)
   if (url.protocol === 'file:') {
     if (init.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) throw new TypeError('Unsupported file request method')
     const file = fileURLToPath(url)

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器操作与产物服务、工具投影和界面组件。
+ * [OUTPUT]: 提供浏览器工具详情及操作结果展示。
+ * [POS]: 浏览器工具专用渲染器；快照与截图按需读取，保留服务端产物身份。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖断线横幅、React DOM、窗口目标和连接状态替身。
+ * [OUTPUT]: 验证重试反馈及远程任务状态等待同步的提示。
+ * [POS]: 连接故障的界面回归，不将观察中断写成执行终止。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -5,7 +11,7 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
-test('the disconnected banner shows the reason, a countdown to the next attempt, and a manual retry', async (t) => {
+for (const remote of [false, true]) test(`${remote ? 'remote' : 'local'} disconnected banner shows retry state and the appropriate execution hint`, async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const state: any = { ready: false, connectError: null, reconnectAt: null, retryConnect: async () => { state.retries++ }, retries: 0 }
@@ -15,6 +21,7 @@ test('the disconnected banner shows the reason, a countdown to the next attempt,
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     './store': { useSessions },
+    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : null },
     '@monkeyai/ui/components/alert': { Alert: ({ children }: any) => React.createElement('div', { role: 'status' }, children), AlertDescription: ({ children }: any) => React.createElement('div', null, children) },
     '@monkeyai/ui/components/button': { Button: ({ children, onClick }: any) => React.createElement('button', { onClick }, children) },
     '@monkeyai/ui/components/spinner': { Spinner: () => React.createElement('span') },
@@ -29,6 +36,7 @@ test('the disconnected banner shows the reason, a countdown to the next attempt,
 
   assert.match(text(), /session\.reconnecting/)
   assert.doesNotMatch(text(), /reconnectIn/)
+  assert.equal(text().includes('session.remoteDisconnectedHint'), remote)
 
   await update({ connectError: 'runtime exited', reconnectAt: Date.now() + 5000 })
   assert.match(text(), /session\.connectError: runtime exited/)

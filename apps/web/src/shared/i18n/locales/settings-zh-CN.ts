@@ -5,6 +5,20 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsZh = {
+  devices: {
+    switchDevice: '切换设备，当前为{{name}}', chooseDevice: '切换设备', manage: '管理设备…',
+    executionDevice: '执行设备', openInNewWindow: '在新窗口打开', closeWorkbench: '关闭工作台', savedOnDevice: '会话和文件保存在该设备', localDefaults: '新会话默认配置与本机工具适用于这台电脑',
+    otherDevices: '账号下的设备', loading: '正在读取设备…', empty: '还没有可访问的设备。请在另一台电脑登录并开启远程访问。', failed: '暂时无法连接设备，请刷新状态后重试。', open: '打开', opening: '正在打开…',
+    connectedTo: '执行设备：{{name}} · 会话和文件保存在该设备', remoteSettingsHint: '当前工作台连接到“{{name}}”。请在应用设置中管理设备连接，远程访问开关仍在执行设备上修改。',
+    states: { online: '在线', offline: '离线', disabled: '未开启远程访问', revoked: '访问已撤销', auth_required: '需要重新登录', draining: '正在退出', updating: '正在更新', incompatible: '需要更新应用' },
+  },
+  remoteAccess: {
+    thisComputer: '这台电脑', allow: '允许其他设备远程访问',
+    hint: '开启后，同一账号的其他设备可以访问这台电脑的会话。请保持应用运行和电脑联网；关闭窗口后应用仍在托盘运行，退出应用会停止本机执行服务。',
+    saving: '正在保存…', refresh: '刷新状态', failed: '暂时无法更新远程访问，请检查网络或重新登录后重试。',
+    phases: { idle: '尚未连接', checking: '正在检查远程访问', disabled: '远程访问已关闭', connecting: '正在连接', online: '已连接，可从其他设备访问', revocation_pending: '本机访问已关闭，正在同步服务器', unsupported: '当前服务器尚未提供远程访问', paused: '远程访问已暂停', error: '远程访问暂不可用' },
+    reasons: { remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '远程访问已被撤销，需要重新开启。', permission_denied: '当前登录没有远程访问权限，请重新登录授权。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法保存设备状态，请检查本机存储。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。' },
+  },
   credentials: {
     enableHint: '此连接器需要配置凭证。请添加或重新授权凭证，完成后点击“启用连接器”。',
     enableSelectionHint: '选择可用凭证后，点击“启用连接器”用于当前对话。没有可用凭证时，请先添加或重新授权。',
@@ -107,6 +121,7 @@ export const settingsZh = {
   },
   groups: { general: '常规', workspace: '助手配置' },
   sections: {
+    devices: '设备',
     billing: '积分',
     browser: '浏览器',
     account: '账号',

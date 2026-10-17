@@ -27,7 +27,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 // 登录后的公共层：按当前账号连接运行时。账号一变，主进程会重启运行时，前端这边重建连接和会话列表。
-// 工作台和设置弹窗共用同一条运行时连接。
+// 每个工作台页面维护自己的执行连接；应用设置由本机页面承载。
 function Authed() {
   const accountId = useAuth((s) => s.account?.id)
   const serverUrl = useAuth((s) => s.account?.server.url)

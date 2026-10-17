@@ -1,0 +1,19 @@
+# apps/web/src/services/
+
+> L2 | 父级: [guidelines.md](../../guidelines.md)
+
+成员清单：
+
+- `account.ts`：控制端账号业务请求；Desktop 经宿主白名单代理，执行设备离线不阻止查询。
+
+子模块：
+
+- [acp/guidelines.md](acp/guidelines.md)：固定设备工作台的会话协议。
+- [host/guidelines.md](host/guidelines.md)：原生宿主与工作台目标。
+- [capabilities/guidelines.md](capabilities/guidelines.md)：能力服务的 MCP 调用与通知。
+- [billing/guidelines.md](billing/guidelines.md)：账号计费请求入口。
+- `browser/`：浏览器能力请求与状态。
+- [design/guidelines.md](design/guidelines.md)：设计能力调用与通知；远程窗口拒绝尚未支持的设计交互。
+- [feedback/guidelines.md](feedback/guidelines.md)：控制端反馈请求入口。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

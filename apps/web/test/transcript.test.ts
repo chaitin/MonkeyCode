@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话投影纯函数、ACP 更新和历史样例。
+ * [OUTPUT]: 验证消息合并、队列衔接与完整文件引用的保留。
+ * [POS]: 转录状态回归；无宿主或网络依赖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionHistoryPage } from '@monkeyai/protocol'
@@ -30,6 +36,12 @@ function ids(): TranscriptIds {
 }
 
 const update = (u: SessionNotification['update'], meta: Record<string, unknown> = {}): SessionNotification => ({ sessionId: 's', update: u, _meta: meta })
+
+test('legacy resource notifications preserve the execution device file reference', () => {
+  const fileRef = { serverId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', userId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', machineId: 'cccccccc-cccc-cccc-cccc-cccccccccccc', sessionId: 's', path: 'photo.png' }
+  const view = applyUpdate(emptyView('s', 'C:\\work'), update({ sessionUpdate: 'user_message_chunk', content: { type: 'resource_link', name: 'photo.png', uri: 'file:///C:/work/photo.png', _meta: { fileRef } } }), ids())
+  assert.deepEqual(view.messages[0].parts, [{ type: 'file', name: 'photo.png', uri: 'file:///C:/work/photo.png', fileRef }])
+})
 const text = (value: string, meta?: Record<string, unknown>) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: value } }, meta)
 const thought = (value: string, meta?: Record<string, unknown>) => update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: value } }, meta)
 const tool = (id: string, extra: Record<string, unknown> = {}, meta?: Record<string, unknown>) => update({ sessionUpdate: 'tool_call', toolCallId: id, title: 'Run', status: 'pending', ...extra } as SessionNotification['update'], meta)

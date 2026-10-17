@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖ACP 文件和差异读取、workspace/store 与 HTML、Markdown、Office 预览组件。
+ * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
  * [OUTPUT]: 提供FileViewer，按文件来源读取内容并切换预览、源码和差异。
  * [POS]: workspace 文件查看入口；原生资源生命周期由各预览组件承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,9 @@ import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
+import { windowTarget } from '@/services/host'
+import { notifyError } from '@/shared/notify-error'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { htmlRequiresServer } from '@/shared/file-preview'
 import { HtmlPreview } from './HtmlPreview'
@@ -30,8 +33,10 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
   const [error, setError] = useState(false)
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const remote = windowTarget()?.transport === 'relay'
   const loaded = useRef('')
-  const requestKey = JSON.stringify([scope.accountId, scope.sessionId, file.path, file.source, file.toolCallId, file.messageId, revision])
+  const requestKey = JSON.stringify([scope.accountId, scope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, revision])
   const changeMode = (mode: FileMode) => useWorkspacePanel.getState().fileMode(scope, mode)
   useEffect(() => {
     if (!active || loaded.current === requestKey) return
@@ -41,11 +46,11 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
     void connect()
       .then(async (agent) => {
         if (!current) return
-        const request = { sessionId: scope.sessionId, path: file.path }
+        const request = { sessionId: scope.sessionId, path: file.path, fileRef: file.fileRef }
         if (file.source === 'git') {
           const [result, contents] = await Promise.all([
             agent.request<WorkspaceDiff>('_monkeyai/workspace/diff', request),
-            agent.request<SessionFilePreview>('_monkeyai/workspace/read', request).catch(() => ({ path: file.path, kind: 'unavailable' as const, reason: 'not_file' as const })),
+            clientFiles.preview(agent, request).catch(() => ({ path: file.path, kind: 'unavailable' as const, reason: 'not_file' as const })),
           ])
           if (current) {
             loaded.current = requestKey
@@ -53,10 +58,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
             setData(contents)
           }
         } else {
-          const result = await agent.request<SessionFilePreview>(file.source === 'session' ? '_monkeyai/session/files/preview' : '_monkeyai/workspace/read', {
-            ...request,
-            ...(file.source === 'session' ? { toolCallId: file.toolCallId, messageId: file.messageId } : {}),
-          })
+          const result = await clientFiles.preview(agent, request, file.source === 'session' ? { toolCallId: file.toolCallId, messageId: file.messageId } : undefined)
           if (current) { loaded.current = requestKey; setData(result) }
         }
       })
@@ -67,7 +69,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
     return () => {
       current = false
     }
-  }, [scope.accountId, scope.sessionId, file.path, file.source, file.toolCallId, file.messageId, active, revision])
+  }, [scope.accountId, scope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, active, revision])
   const isOffice = OFFICE.test(file.path)
   const hasPreview = data && (['html', 'markdown', 'image'].includes(data.kind) || isOffice)
   const hasChanges = Boolean(data?.tool || diff)
@@ -82,11 +84,18 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
   const back = () => file.source === 'workspace' && relative !== null
     ? useWorkspacePanel.getState().openDirectory(scope, parentDirectory(relative))
     : useWorkspacePanel.getState().fileList(scope)
+  const download = async () => {
+    if (saving) return
+    setSaving(true)
+    try { const agent = await connect(); await clientFiles.save(agent, { sessionId: scope.sessionId, path: file.path, fileRef: file.fileRef }) }
+    catch (error) { notifyError(error) }
+    finally { setSaving(false) }
+  }
   return (
     <div className="workspace-file-view">
       <WorkspaceToolbar cwd={cwd} path={file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
         onBack={back} backLabel={t(file.source === 'workspace' ? 'workspace.files.backToDirectory' : 'workspace.changes.backToList')}
-        onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={data?.path ?? file.path} />
+        onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={remote ? undefined : data?.path ?? file.path} onDownload={remote ? () => void download() : undefined} downloading={saving} />
       {modes.length > 1 && <WorkspaceViewModes value={mode} options={modes.map(value => ({ value, label: t('files.' + value) }))} label={t('files.viewMode')} onChange={value => changeMode(value as FileMode)} />}
       {error && data && <p className="file-panel-notice" role="alert">{t('workspace.files.refreshError')}</p>}
       {error && !data ? (
@@ -113,10 +122,10 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
           ) : mode === 'preview' && data.kind === 'image' ? (
             <img className="file-panel-image" src={data.imageUrl} alt={file.path.split(/[\\/]/).at(-1) ?? ''} />
           ) : mode === 'preview' && data.kind === 'markdown' ? (
-            <MarkdownPreview scope={scope} path={file.path} content={data.content ?? ''} active={active} />
+            <MarkdownPreview scope={scope} path={remote ? data.path : file.path} content={data.content ?? ''} active={active} />
           ) : mode === 'preview' && isOffice && active ? (
-            <OfficePreview scope={scope} path={file.path} />
-          ) : mode === 'preview' && data.kind === 'html' && htmlRequiresServer(data.content ?? '') ? (
+            <OfficePreview scope={scope} path={file.path} fileRef={file.fileRef} />
+          ) : mode === 'preview' && data.kind === 'html' && !remote && htmlRequiresServer(data.content ?? '') ? (
             <div className="file-panel-empty">
               <p>{t('workspace.files.needsServer')}</p>
               <Button variant="outline" size="sm" onClick={() => useWorkspacePanel.getState().show(scope, 'terminal')}>
@@ -124,7 +133,7 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
               </Button>
             </div>
           ) : mode === 'preview' && data.kind === 'html' && active ? (
-            <HtmlPreview scope={scope} path={file.path} content={data.content ?? ''} />
+            <HtmlPreview scope={scope} path={remote ? data.path : file.path} content={data.content ?? ''} />
           ) : null}
         </div>
       )}

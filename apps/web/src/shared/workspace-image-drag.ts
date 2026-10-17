@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工作区图片路径与拖动数据字符串。
+ * [OUTPUT]: 提供图片拖动类型、序列化和参数校验。
+ * [POS]: 工作区文件树到消息输入区的拖动元数据约定，不传输图片字节。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export const WORKSPACE_IMAGE_DRAG_TYPE = 'application/x-monkeyai-workspace-image'
 
 export interface WorkspaceImageDragData {

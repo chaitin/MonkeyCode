@@ -1,9 +1,21 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 依赖真实能力客户端与 MCP 传输、宿主票据替身。
+ * [OUTPUT]: 验证动态凭据、会话复用、通知恢复与变更请求不重放。
+ * [POS]: Web MCP 客户端的连接和凭据生命周期回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as protocol from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 // 界面的能力客户端：经 /cap 转发，带本机 token；会话失效时换新客户端重试一次；跟着 ACP 连接断开与重连。
+
+const originalFetch = globalThis.fetch
+let sentHeaders = new Headers()
+globalThis.fetch = async (_input, init) => { sentHeaders = new Headers(init?.headers); return new Response('{}', { headers: { 'Content-Type': 'application/json' } }) }
+after(() => { globalThis.fetch = originalFetch })
+type FakeTransportOptions = { fetch: (input: string | URL, init?: RequestInit) => Promise<Response> }
 
 function fixture() {
   let endpoint: protocol.RuntimeEndpoint | null = { httpBase: 'http://127.0.0.1:52011', token: 'first' }
@@ -15,12 +27,17 @@ function fixture() {
   class FakeClient {
     fallbackNotificationHandler?: (notification: { method: string; params?: Record<string, unknown> }) => Promise<void>
     record!: (typeof opened)[number]
-    async connect(transport: { url: URL; options: { requestInit: { headers: Record<string, string> } } }) {
-      this.record = { url: transport.url.href, headers: transport.options.requestInit.headers, closed: false, client: this }
+    transport!: { url: URL; options: FakeTransportOptions }
+    async connect(transport: { url: URL; options: FakeTransportOptions }) {
+      this.transport = transport
+      await transport.options.fetch(transport.url, { method: 'POST' })
+      this.record = { url: transport.url.href, headers: { Authorization: sentHeaders.get('Authorization')! }, closed: false, client: this }
       opened.push(this.record)
     }
     async close() { this.record.closed = true }
     async callTool(request: { name: string; arguments: Record<string, unknown> }, _schema?: unknown, options?: { timeout?: number }) {
+      await this.transport.options.fetch(this.transport.url, { method: 'POST' })
+      this.record.headers = { Authorization: sentHeaders.get('Authorization')! }
       calls.push(`${request.name}:${options?.timeout}`)
       if (failNext > 0) { failNext--; throw new Error(failWith) }
       if (request.name === 'broken') return { isError: true, content: [{ type: 'text', text: 'tool_failed' }] }
@@ -54,6 +71,18 @@ test('tool calls go through the runtime proxy with the local token and return st
   await f.service.callCapability('monkeyai_browser_ui', 'browser_state', { session_id: 's2' })
   assert.equal(f.opened.length, 1, 'one client per server')
   await assert.rejects(f.service.callCapability('monkeyai_browser_ui', 'broken', {}), /tool_failed/)
+})
+
+test('remote ticket renewal supplies the new token without replacing the MCP client', async () => {
+  const f = fixture()
+  const base = 'https://control.test/api/v1/endpoints/device/proxy/'
+  f.setEndpoint({ httpBase: base, token: 'old-ticket', connectionId: 'same-connection' })
+  await f.service.callCapability('browser', 'read', {})
+  f.setEndpoint({ httpBase: base, token: 'new-ticket', connectionId: 'same-connection' })
+  await f.service.callCapability('browser', 'read', {})
+  assert.equal(f.opened.length, 1)
+  assert.deepEqual(f.opened[0].headers, { Authorization: 'Bearer new-ticket' })
+  f.connected(false)
 })
 
 test('a stale MCP session is replaced once, and a restarted runtime gets a client with its new token', async () => {

@@ -1,19 +1,20 @@
 /**
- * [INPUT]: 依赖平台隔离视图、HTML 资源协议、快捷键转发与共享错误码。
+ * [INPUT]: 依赖工作台宿主、平台隔离视图、HTML 资源协议和快捷键转发。
  * [OUTPUT]: 导出 HtmlPreviewHost，提供预览、离屏截图和视图回收。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { WorkspaceOwner } from './workbench-owner'
 import { BrowserWindow, nativeImage, session, type NativeImage, type WebContents } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
 import { consumePreviewPageTurn } from './preview-page-turn'
-import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages } from './html-preview'
+import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages, type HtmlResourceLoader } from './html-preview'
 import { ErrorCode } from '@monkeyai/protocol'
 
 interface Preview extends WorkspaceScope {
-  owner: BrowserWindow
+  owner: WorkspaceOwner
   ownerId: number
   view: NativeView
   visible: boolean
@@ -109,7 +110,7 @@ export class HtmlPreviewHost {
   }
 
   /** 超过上限时淘汰该窗口最早创建且当前没有显示的视图；Map 按插入顺序迭代，最早的在前 */
-  private evict(owner: BrowserWindow): void {
+  private evict(owner: WorkspaceOwner): void {
     while (true) {
       const owned = [...this.views].filter(([, preview]) => preview.owner === owner)
       if (owned.length < MAX_PREVIEWS_PER_OWNER) return
@@ -118,9 +119,9 @@ export class HtmlPreviewHost {
     }
   }
 
-  async create(owner: BrowserWindow, scope: WorkspaceScope, path: string, content: string): Promise<string> {
+  async create(owner: WorkspaceOwner, scope: WorkspaceScope, path: string, content: string, resources?: HtmlResourceLoader): Promise<string> {
     this.evict(owner)
-    const url = this.documents.create(owner.id, scope, path, content)
+    const url = this.documents.create(owner.id, scope, path, content, undefined, resources)
     const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
     const preview: Preview = { ...scope, owner, ownerId: owner.id, view, visible: false, pageTurns: false }
     this.views.set(url, preview)
@@ -147,7 +148,7 @@ export class HtmlPreviewHost {
     }
   }
 
-  show(owner: BrowserWindow, url: string, bounds: BrowserBounds, pageTurns = false): void {
+  show(owner: WorkspaceOwner, url: string, bounds: BrowserBounds, pageTurns = false): void {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
@@ -166,7 +167,7 @@ export class HtmlPreviewHost {
     this.setPreviewVisible(preview, preview.visible)
   }
 
-  hide(owner: BrowserWindow, url: string): void {
+  hide(owner: WorkspaceOwner, url: string): void {
     const preview = this.views.get(url)
     if (preview?.owner === owner) {
       this.setPreviewVisible(preview, false)
@@ -174,7 +175,7 @@ export class HtmlPreviewHost {
     }
   }
 
-  async capture(owner: BrowserWindow, url: string): Promise<string> {
+  async capture(owner: WorkspaceOwner, url: string): Promise<string> {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
     const image = await preview.view.webContents.capturePage()
@@ -256,7 +257,7 @@ export class HtmlPreviewHost {
     }
   }
 
-  revoke(owner: BrowserWindow, url: string): void {
+  revoke(owner: WorkspaceOwner, url: string): void {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner) return
     this.views.delete(url)
@@ -264,8 +265,9 @@ export class HtmlPreviewHost {
     preview.view.dispose()
   }
 
-  release(accountId?: string, sessionId?: string, ownerId?: number): void {
+  release(accountId?: string, sessionId?: string, ownerId?: number, localOnly = false): void {
     for (const [url, preview] of this.views) {
+      if (localOnly && preview.device) continue
       if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.ownerId !== ownerId)) continue
       this.revoke(preview.owner, url)
     }

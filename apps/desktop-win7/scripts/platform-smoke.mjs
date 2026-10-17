@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实 Electron 22、平台适配、共享 IPC/更新控制器、HTML/终端宿主与本机 HTTP 服务。
- * [OUTPUT]: 验证更新 IPC 广播、渲染崩溃恢复、网络、视图、frame 隔离、截图与 PTY。
+ * [INPUT]: 依赖 Electron 22、平台适配、共享 IPC/更新控制器、设备分区和预览宿主。
+ * [OUTPUT]: 验证更新广播、崩溃恢复、工作台移动、设备分区、截图及 PTY。
  * [POS]: G0/P2 原生回归；在现代宿主运行不替代 Win7 目标机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,6 +30,7 @@ import { HtmlPreviewHost } from ${source('../../desktop/src/main/html-preview-ho
 import { TerminalHost } from ${source('../../desktop/src/main/terminal-host.ts')};
 import { handle, liveWindows, none, rendererAlive } from ${source('../../desktop/src/main/ipc.ts')};
 import { createUpdateController } from ${source('../../desktop/src/main/update-controller.ts')};
+import { deviceSession } from ${source('../../desktop/src/main/device-session.ts')};
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { app, BrowserWindow, ipcMain, protocol, session } from 'electron';
@@ -51,6 +52,7 @@ app.whenReady().then(async()=>{
     if(req.url==='/brand'){requests++;res.setHeader('cache-control','public, max-age=3600');res.end(JSON.stringify({title,cookie:req.headers.cookie??''}));return;}
     if(req.url==='/failure'){res.on('close',()=>{failedClosed=true});res.writeHead(503);res.write('error');return;}
     if(req.url==='/slow')return;
+    if(req.url==='/echo'){const chunks=[];req.on('data',chunk=>chunks.push(chunk));req.on('end',()=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({body:Buffer.concat(chunks).toString(),cookie:req.headers.cookie??''}))});return;}
     if(req.url==='/redirect'){res.writeHead(302,{Location:'/alpha'});res.end();return;}
     res.setHeader('content-type','text/html');res.end('<!doctype html><title>'+req.url+'</title><body>fixture '+req.url+'</body>');
   });
@@ -93,6 +95,28 @@ app.whenReady().then(async()=>{
   }
   updates.dispose();ipcMain.removeHandler('update:check');
   owner.show();app.focus({steal:true});await delay(200);
+  phase='workbench';
+  const workbench=platform.createWorkbench(-2,owner.id,{sandbox:true,contextIsolation:true,nodeIntegration:false});
+  const child=platform.createView(-2,'workbench-preview');
+  await workbench.webContents.loadURL(base+'/workbench');
+  await workbench.webContents.executeJavaScript('window.draft="keep"');
+  child.setBounds({x:30,y:50,width:200,height:140});child.setVisible(true);
+  assert.equal(owner.getBrowserViews().length,0);
+  workbench.setBounds({x:0,y:0,width:800,height:600});workbench.setVisible(true);
+  assert.equal(owner.getBrowserViews().length,2);
+  workbench.setVisible(false);child.setVisible(true);assert.equal(owner.getBrowserViews().length,0);
+  const popup=new BrowserWindow({show:false,width:800,height:600});
+  workbench.move(popup.id);workbench.setVisible(true);
+  assert.equal(popup.getBrowserViews().length,2);assert.equal(owner.getBrowserViews().length,0);
+  assert.equal(await workbench.webContents.executeJavaScript('window.draft'),'keep');
+  workbench.dispose();await until(()=>workbench.webContents.isDestroyed()&&child.webContents.isDestroyed());popup.destroy();
+  phase='device partition';
+  const device={serverId:'10000000-0000-4000-8000-000000000001',userId:'10000000-0000-4000-8000-000000000002',machineId:'10000000-0000-4000-8000-000000000003',transport:'relay',name:'fixture'};
+  const partition=deviceSession('fixture',device,base,__dirname,base);
+  const deviceWindow=new BrowserWindow({show:false,webPreferences:{session:partition,sandbox:true,contextIsolation:true}});
+  await deviceWindow.loadURL(base+'/device');
+  const echoed=await deviceWindow.webContents.executeJavaScript('fetch("/echo",{method:"POST",body:"中文 request",headers:{"content-type":"text/plain"}}).then(r=>r.json())');
+  assert.deepEqual(echoed,{body:'中文 request',cookie:''});deviceWindow.destroy();
   phase='view';
   const view=platform.createView(owner.id,'account-a');assert.equal(owner.getBrowserViews().length,0);
   view.setBounds({x:10,y:20,width:320,height:240});view.setVisible(true);assert.equal(owner.getBrowserViews().length,1);
@@ -125,7 +149,7 @@ app.whenReady().then(async()=>{
   terminal.resize(scope,owner.id,tty.id,90,30);terminal.release();
   phase='dispose';
   const gone=once(view.webContents,'destroyed');view.dispose();await gone;phase='release';second.dispose();previews.release();
-  console.log('WIN7_PLATFORM_OK '+JSON.stringify({host:process.platform,electron:process.versions.electron,updateIpc:true,rendererRecovery:true,fetch:true,protocol:true,views:true,history:true,frames:true,preview:true,screenshot:true,pty:true}));
+  console.log('WIN7_PLATFORM_OK '+JSON.stringify({host:process.platform,electron:process.versions.electron,updateIpc:true,rendererRecovery:true,fetch:true,protocol:true,views:true,workbenches:true,devicePartition:true,history:true,frames:true,preview:true,screenshot:true,pty:true}));
 }).then(()=>{terminal?.release();previews?.release();server?.closeAllConnections();server?.close();app.exit(0)}).catch(error=>{console.error(phase,error);app.exit(1)});
 `)
 try {

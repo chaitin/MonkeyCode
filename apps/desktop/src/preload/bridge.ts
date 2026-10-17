@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖 Electron IPC、注入的文件路径读取函数、可选能力范围与 HostApi 契约。
- * [OUTPUT]: 向主页面暴露 window.monkeyai，包括原生文件保存、品牌查询、原生视口诊断与数据存储位置。
+ * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
+ * [OUTPUT]: 向主页面暴露 window.monkeyai，包括工作台显示、应用设置、账号代理、偏好广播和原生文件接口。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { contextBridge, ipcRenderer } from 'electron'
-import { type HostApi, type HostFeatures, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig } from '@monkeyai/host-bridge'
+import { type HostApi, type HostFeatures, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig, type NativeFileLinkRequest } from '@monkeyai/host-bridge'
+import { ErrorCode, UPLOAD_FILE_BYTES_MAX, type DeviceTarget } from '@monkeyai/protocol'
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value)
@@ -26,6 +27,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     reportNativeViewport: diagnostic => ipcRenderer.invoke('diagnostics:native-viewport', diagnostic),
     openLogsDirectory: () => ipcRenderer.invoke('diagnostics:openLogs'),
     getPrefs: () => ipcRenderer.invoke('prefs:get'),
+    onPrefsChanged: listener => subscribe('prefs:changed', listener),
     setPrefs: (patch: Prefs) => ipcRenderer.invoke('prefs:set', patch),
     getLinuxDesktopEntry: () => ipcRenderer.invoke('linux:desktopEntry:status'),
     createLinuxDesktopEntry: () => ipcRenderer.invoke('linux:desktopEntry:create'),
@@ -64,6 +66,8 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       return ipcRenderer.invoke('attachments:resolve', [...new Set(paths)])
     },
     resolvePastedFiles: async (files) => {
+      const target = await ipcRenderer.invoke('devices:target') as DeviceTarget | null
+      if (target?.transport === 'relay' && files.some(file => file.size > UPLOAD_FILE_BYTES_MAX)) throw new Error(ErrorCode.uploadTooLarge)
       const sources = await Promise.all(files.map(async (file) => {
         const path = getPathForFile(file)
         // Finder / Explorer 复制的文件直接引用路径；截图没有路径，才读取字节。
@@ -74,9 +78,46 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     previewAttachment: (uri) => ipcRenderer.invoke('attachments:preview', uri),
     fetchRemoteImage: (url) => ipcRenderer.invoke('images:fetch', url),
     saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
-    saveFile: (data, name) => ipcRenderer.invoke('files:save', data, name),
+    saveFile: (data, name) => ipcRenderer.invoke('files:save-bytes', data, name),
     captureWindow: () => ipcRenderer.invoke('feedback:capture'),
-    getRuntimeEndpoint: () => ipcRenderer.invoke('runtime:endpoint'),
+    getRuntimeEndpoint: rejectedToken => ipcRenderer.invoke('runtime:endpoint', rejectedToken),
+    files: {
+      onLinkRequest: listener => subscribe<NativeFileLinkRequest>('files:link-request', request => {
+        void Promise.resolve().then(() => listener(request)).then(
+          link => ipcRenderer.invoke('files:link-reply', { id: request.id, link }),
+          () => ipcRenderer.invoke('files:link-reply', { id: request.id, error: ErrorCode.fileReadFailed }),
+        ).catch(() => {})
+      }),
+      preview: link => ipcRenderer.invoke('files:preview', link),
+      chooseSave: ref => ipcRenderer.invoke('files:choose-save', ref),
+      save: (id, link) => ipcRenderer.invoke('files:save', id, link),
+      cancel: id => ipcRenderer.invoke('files:cancel', id),
+    },
+    uploads: {
+      prepare: uri => ipcRenderer.invoke('uploads:prepare', uri),
+      send: request => ipcRenderer.invoke('uploads:send', request),
+      release: sourceId => ipcRenderer.invoke('uploads:release', sourceId),
+      forget: uri => ipcRenderer.invoke('uploads:forget', uri),
+    },
+    remoteAccess: {
+      status: refresh => ipcRenderer.invoke('device:remote:status', refresh),
+      setEnabled: enabled => ipcRenderer.invoke('device:remote:set', enabled),
+      onChanged: listener => subscribe('device:remote:changed', listener),
+    },
+    devices: {
+      list: () => ipcRenderer.invoke('devices:list'),
+      open: (machineId, options) => ipcRenderer.invoke('devices:open', machineId, options?.newWindow === true),
+      local: () => ipcRenderer.invoke('devices:local'),
+      close: () => ipcRenderer.invoke('devices:close'),
+      target: () => ipcRenderer.invoke('devices:target'),
+      onActivated: listener => subscribe('devices:activated', listener),
+    },
+    applicationSettings: {
+      open: section => ipcRenderer.invoke('settings:open', section),
+      closed: () => ipcRenderer.invoke('settings:closed'),
+      onOpen: listener => subscribe('settings:open', listener),
+    },
+    accountRequest: (method, params) => ipcRenderer.invoke('account:request', method, params),
     setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),
     onHotkey: listener => subscribe('app:hotkey', listener),
     htmlPreview: {
@@ -89,7 +130,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       onPageTurn: listener => subscribe('workspace:html-preview:turn', listener),
     },
     officePreview: {
-      create: (scope, path) => ipcRenderer.invoke('workspace:office-preview:create', scope, path),
+      create: (scope, path, remoteLink) => ipcRenderer.invoke('workspace:office-preview:create', scope, path, remoteLink),
       show: (url, bounds) => ipcRenderer.invoke('workspace:office-preview:show', url, bounds),
       hide: url => ipcRenderer.invoke('workspace:office-preview:hide', url),
       capture: url => ipcRenderer.invoke('workspace:office-preview:capture', url),
@@ -135,15 +176,15 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       acknowledge: (sessionId, id, sequence) => ipcRenderer.invoke('workspace:terminal:acknowledge', sessionId, id, sequence),
       onData: listener => subscribe('workspace:terminal:data', listener),
     },
+    edit: {
+      command: command => ipcRenderer.invoke('edit:command', command),
+      copyImage: (x, y) => ipcRenderer.invoke('edit:copyImage', x, y),
+    },
     dataLocation: {
       get: () => ipcRenderer.invoke('data-location:get'),
       usage: () => ipcRenderer.invoke('data-location:usage'),
       pick: () => ipcRenderer.invoke('data-location:pick'),
       apply: (token, options) => ipcRenderer.invoke('data-location:apply', token, options.deleteSource === true, options.startFresh === true),
-    },
-    edit: {
-      command: command => ipcRenderer.invoke('edit:command', command),
-      copyImage: (x, y) => ipcRenderer.invoke('edit:copyImage', x, y),
     },
   }
 

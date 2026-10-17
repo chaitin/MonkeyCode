@@ -20,6 +20,64 @@ const userId = '00000000-0000-4000-8000-000000000010'
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const settle = async () => { for (let i = 0; i < 6; i++) await tick() }
 
+test('native upload scope cannot survive account changes or a main-frame reload', async (t, platform) => {
+  const f = fixture(t, { platform })
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  const serverId = '30000000-0000-4000-8000-000000000001'
+  f.capability.answer = async () => ({ supported: true, serverId, devices: [] })
+  await f.runtime.runtimeDevices(f.webContents)
+  const sender = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false }
+  f.runtime.bindRuntimeTarget(sender, { serverId, userId, machineId: '40000000-0000-4000-8000-000000000001', name: 'Win', transport: 'relay' })
+  const scope = f.runtime.captureRemoteRuntime(sender)
+  assert.equal(scope.profile, `/profiles/${userId}`)
+  assert.equal(scope.target.machineId, '40000000-0000-4000-8000-000000000001')
+  assert.doesNotThrow(scope.assertCurrent)
+  sender.mainFrame = { isDestroyed: () => false }
+  assert.throws(scope.assertCurrent, /invalid_sender/)
+  const next = f.runtime.captureRemoteRuntime(sender)
+  f.switchAccount({ id: '00000000-0000-4000-8000-000000000020', user: { id: '00000000-0000-4000-8000-000000000020', name: 'Other' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' })
+  assert.throws(next.assertCurrent, /device_target_changed/)
+  await assert.rejects(next.endpoint(), /device_target_changed/)
+})
+
+test('local host request discards a result after the account changes', async (t, platform) => {
+  const f = fixture(t, { platform })
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  let resolveRequest
+  f.capability.answer = () => new Promise(resolve => { resolveRequest = resolve })
+  const request = f.runtime.localRuntimeRequest(f.webContents, '_monkeyai/device/remote/status', {})
+  const rejected = assert.rejects(request, /device_target_changed/)
+  await settle()
+  f.switchAccount({ id: '00000000-0000-4000-8000-000000000020', user: { id: '00000000-0000-4000-8000-000000000020', name: 'Other' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' })
+  resolveRequest({ phase: 'online', supported: true })
+  await rejected
+})
+
+test('a remote workbench uses controller account requests without requesting a device ticket', async (t, platform) => {
+  const f = fixture(t, { platform })
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  const serverId = '10000000-0000-4000-8000-000000000001'
+  f.capability.answer = async () => ({ supported: true, serverId, devices: [] })
+  await f.runtime.runtimeDevices(f.webContents)
+  const sender = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false }
+  f.runtime.bindRuntimeTarget(sender, { serverId, userId, machineId: '30000000-0000-4000-8000-000000000001', transport: 'relay', name: 'Remote' })
+  f.capability.requests.length = 0
+  f.capability.answer = async () => ({ source: 'controller' })
+  assert.deepEqual(await f.runtime.accountRuntimeRequest(sender, '_monkeyai/billing/account', {}), { source: 'controller' })
+  assert.deepEqual(f.capability.requests, [{ method: '_monkeyai/billing/account', params: {} }])
+  let resolveRequest
+  f.capability.answer = () => new Promise(resolve => { resolveRequest = resolve })
+  const pending = f.runtime.accountRuntimeRequest(sender, '_monkeyai/billing/account', {})
+  const rejected = assert.rejects(pending, /device_target_changed/)
+  await settle()
+  f.switchAccount({ id: '00000000-0000-4000-8000-000000000020', user: { id: '00000000-0000-4000-8000-000000000020', name: 'Other' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' })
+  resolveRequest({ source: 'old-account' })
+  await rejected
+})
+
 // 各宿主都执行三个平台分支；纯替身场景限时，避免挂住整条 CI。
 function test(name, run) {
   for (const platform of ['darwin', 'linux', 'win32']) {
@@ -39,6 +97,7 @@ function loadModule(path, dependencies = {}, hostProcess = process) {
 function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', activateBrowserRuntime = async () => undefined } = {}) {
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
   const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
+  let accountChanged = () => {}
   let logoutHook = async () => false
   let reloadHook = async () => false
   let legacy = null
@@ -83,7 +142,7 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
   const accounts = {
     currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
     legacyCredentials: () => legacy, dropLegacyCredentials: id => dropped.push(id),
-    setAccountChangeListener: () => {}, setBeforeAccountUpdate: () => {}, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
+    setAccountChangeListener: fn => { accountChanged = fn }, setBeforeAccountUpdate: () => {}, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
   }
   // main 的能力连接：记下 runtime 地址、它发的请求，并能替 runtime 推会话删除
   class CapabilityHost {
@@ -95,12 +154,12 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
   }
   const hostProcess = Object.create(process)
   Object.defineProperty(hostProcess, 'platform', { value: platform })
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }) }, './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
+  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }) }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
   t.after(() => { for (const child of children) child.crash(0) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
   const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
-  return { runtime, children, endpoint, logged, capability, quits, beforeQuit, dropped, electron, hostProcess, setLegacy: value => { legacy = value }, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next } }
+  return { runtime, children, endpoint, logged, capability, quits, beforeQuit, dropped, electron, hostProcess, setLegacy: value => { legacy = value }, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next }, switchAccount: next => { account = next; accountChanged() }, webContents }
 }
 
 // 执行真实 SDK 的 quitAndInstall、安装参数与退出钩子；Electron 生命周期与进程启动使用替身。
@@ -584,4 +643,39 @@ test('受保护更新先回收运行时，暂停期间不重启，失败释放�
   resume()
   await settle()
   assert.equal(f.children.length, 2)
+})
+
+
+test('a pending endpoint request cannot receive the account selected after the request began', async (t, platform) => {
+  const f = fixture(t, { platform })
+  const pending = assert.rejects(f.endpoint(), /device_target_changed/)
+  const other = '00000000-0000-4000-8000-000000000020'
+  f.switchAccount({ id: other, user: { id: other, name: 'Other' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' })
+  await settle()
+  f.children.at(-1).ready(52022)
+  await pending
+  const endpoint = await f.endpoint()
+  assert.equal(endpoint.token, f.children.at(-1).init.token)
+  assert.equal(f.children.at(-1).init.userId, other)
+})
+
+test('switching away and back still invalidates a pending endpoint request', async (t, platform) => {
+  const f = fixture(t, { platform })
+  const pending = assert.rejects(f.endpoint(), /device_target_changed/)
+  f.switchAccount(null)
+  f.switchAccount({ id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' })
+  await settle()
+  f.children.at(-1).ready()
+  await pending
+  assert.equal((await f.endpoint()).token, f.children.at(-1).init.token)
+})
+
+test('a reloaded main frame cannot receive a previous frame endpoint response', async (t, platform) => {
+  const f = fixture(t, { platform })
+  const pending = assert.rejects(f.endpoint(), /invalid_sender/)
+  await settle()
+  f.webContents.mainFrame = { isDestroyed: () => false }
+  f.children.at(-1).ready()
+  await pending
+  assert.equal((await f.endpoint()).token, f.children.at(-1).init.token)
 })

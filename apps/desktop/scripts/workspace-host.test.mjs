@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖工作区宿主与原生视图替身。
- * [OUTPUT]: 验证页面重载、关窗与账号移除时的资源释放。
+ * [OUTPUT]: 经实际窗口创建接线，验证远程及本机页面重载、关窗和账号移除的资源释放。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
+import { EventEmitter } from 'node:events'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
@@ -28,36 +29,63 @@ const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/s
   './browser-url.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))), './hotkeys.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/hotkeys.ts', import.meta.url))),
 })
 
-function fixture() {
+function fixture(remote = false, attach = true) {
   const calls = []
+  const handlers = new Map()
+  const target = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: 'Win' }
   const record = name => (...args) => { calls.push([name, ...args]) }
   class BrowserHost { hideAll = record('browser.hideAll'); release = record('browser.release'); retainAccount() {}; has() { return false }; removeAccount = record('browser.removeAccount') }
   class TerminalHost { release = record('terminal.release'); retainAccount() {} }
-  class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; removeAccount = record('previews.removeAccount') }
-  class OfficePreviewHost { release = record('office.release'); retainAccount() {}; removeAccount = record('office.removeAccount') }
+  class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; removeAccount = record('previews.removeAccount'); create = async (...args) => { record('previews.create')(...args); return 'monkeyai-preview://fixture/page.html' }; revoke = record('previews.revoke') }
+  class OfficePreviewHost { release = record('office.release'); retainAccount() {}; removeAccount = record('office.removeAccount'); create = async (...args) => { record('office.create')(...args); return { id: 'office', url: 'http://127.0.0.1/office' } }; revoke = record('office.revoke') }
   let removal = async () => {}
   const module = loadModule(join(desktop, 'workspace-host.ts'), {
     electron: { app: { on() {}, getVersion: () => '0.0.0-test' }, ipcMain: { on() {}, removeAllListeners() {} }, BrowserWindow: { fromWebContents: () => null } },
     '@monkeyai/host-bridge': bridge,
-    './accounts': { addAccountChangeListener() {}, currentAccount: () => null, isLoggedIn: () => false, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
+    './accounts': { addAccountChangeListener() {}, currentAccount: () => remote ? { id: 'acct' } : null, isLoggedIn: () => remote, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },
     './terminal-host': { TerminalHost },
     './html-preview-host': { HtmlPreviewHost },
     './office-preview-host': { OfficePreviewHost },
     './office-preview-cache': { startCacheSweep() {} },
-    './ipc': { handle() {}, integer: () => 0, record: () => ({}), text: () => '', trustedWindow: () => null },
-    './runtime': { setSessionDeletedListener() {}, runtimeRequest: async () => ({ cwd: '' }), addCapabilityProvider() {} },
+    './files': { remoteHtmlResources: () => async () => new Response('asset'), remoteOfficeSource: async () => ({ size: 10, fingerprint: 'test', download: async () => {}, assertCurrent() {} }) },
+    './ipc': { handle(name, validate, run) { handlers.set(name, (event, ...args) => run(event, ...validate(args))) }, integer: value => value, record: value => value, text: value => value, trustedWorkspace: () => window, workspaceOwner: () => window },
+    './runtime': { setSessionDeletedListener() {}, runtimeRequest: async () => { calls.push(['runtimeRequest']); return { cwd: '' } }, addCapabilityProvider() {}, runtimeTarget: () => remote ? target : null, captureRemoteRuntime: () => ({ target, assertCurrent() {} }) },
     './capabilities/render': { renderCapability: () => ({ id: 'render', manifest: () => null, start: async () => {}, close: async () => {} }) },
     './browser/setup': { removeBrowserAccount: record('removeBrowserAccount') },
     './browser/research': { bindEmbeddedBrowser() {} },
     './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')),
     './pptx-export': { exportSlideDeck: async () => ({}) },
+    './device-session': { clearDeviceSessions: record('clearDeviceSessions') },
   })
   const windowListeners = {}, contentsListeners = {}
   const window = { id: 7, on: (event, listener) => { windowListeners[event] = listener }, webContents: { on: (event, listener) => { contentsListeners[event] = listener }, send: record('owner.send') } }
-  module.setupWorkspaceHost().attach(window)
-  return { calls, window, windowListeners, contentsListeners, removal: (...args) => removal(...args) }
+  const api = module.setupWorkspaceHost()
+  if (attach) api.attach(window)
+  return { api, calls, window, windowListeners, contentsListeners, target, invoke: (name, ...args) => handlers.get(name)({ sender: window.webContents }, ...args), removal: (...args) => removal(...args) }
 }
+
+test('remote HTML binds the trusted device and never resolves its path on the controller', async () => {
+  const f = fixture(true)
+  const result = await f.invoke('workspace:html-preview:create', { accountId: 'acct', sessionId: 'remote-session', device: { machineId: 'forged' } }, 'C:/win-workspace/page.html', '<p>remote</p>')
+  assert.equal(result, 'monkeyai-preview://fixture/page.html')
+  assert.equal(f.calls.some(call => call[0] === 'runtimeRequest'), false)
+  const created = f.calls.find(call => call[0] === 'previews.create')
+  assert.deepEqual(created[2], { accountId: 'acct', sessionId: 'remote-session', device: { serverId: f.target.serverId, userId: f.target.userId, machineId: f.target.machineId } })
+})
+
+test('remote Office uses its verified source and rejects a link for another session before local lookup', async () => {
+  const f = fixture(true)
+  const fileRef = { serverId: f.target.serverId, userId: f.target.userId, machineId: f.target.machineId, sessionId: 'remote-session', path: 'report.docx' }
+  const scope = { accountId: 'acct', sessionId: 'remote-session' }
+  const result = await f.invoke('workspace:office-preview:create', scope, 'report.docx', { fileRef })
+  assert.equal(result.id, 'office')
+  const created = f.calls.find(call => call[0] === 'office.create')
+  assert.deepEqual(created[2].device, { serverId: f.target.serverId, userId: f.target.userId, machineId: f.target.machineId })
+  assert.equal(created[4].fingerprint, 'test')
+  assert.equal(f.calls.some(call => call[0] === 'runtimeRequest'), false)
+  await assert.rejects(f.invoke('workspace:office-preview:create', scope, 'report.docx', { fileRef: { ...fileRef, sessionId: 'other' } }), /invalid_file_link/)
+})
 
 test('the main page forwards preview keys when focus leaves the native view', () => {
   const f = fixture()
@@ -105,5 +133,49 @@ test('removing an account releases its views and terminals, and only wipes brows
     ['previews.removeAccount', 'acct'],
     ['office.removeAccount', 'acct'],
     ['browser.removeAccount', 'acct'],
+    ['clearDeviceSessions', 'acct'],
+  ])
+})
+
+
+test('the actual remote window factory wires preview cleanup on reload and close', async () => {
+  const f = fixture(true, false)
+  const events = new EventEmitter(), contents = new EventEmitter()
+  f.window.on = events.on.bind(events)
+  Object.assign(f.window.webContents, { on: contents.on.bind(contents), once: contents.once.bind(contents), loadURL: async () => {}, setWindowOpenHandler() {} })
+  Object.assign(f.window, { loadURL: async () => {}, setMenuBarVisibility() {} })
+  const file = join(desktop, 'index.ts')
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+  const factory = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'createWindow')
+  assert.ok(factory)
+  const code = ts.transpileModule(factory.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const dependencies = {
+    currentAccount: () => ({ id: 'acct', server: { url: 'https://server.test' } }),
+    ErrorCode: {}, screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1400, height: 900 } }) },
+    BrowserWindow: class { constructor() { return f.window } },
+    productName: () => 'MonkeyAI', resolveLocale: () => 'en', readPrefs: () => ({}), app: { getLocale: () => 'en' },
+    DeviceWorkbench: class { constructor() { return Object.assign(f.window, { setVisible() {} }) } },
+    workbenches: { activate() {} }, configureWorkbench() {},
+    join, resourcesDir: '/resources',
+    THEMED_TITLE_BAR: false, titleBarColors: () => ({}), deviceSession: () => ({}), webDir: '/web', webDevUrl: undefined,
+    __dirname: desktop, workspaceHost: f.api, nativeTheme: {}, quitting: false,
+    shell: { openExternal: async () => {} }, isTrustedNavigation: () => true, preventPreviewNavigation() {}, watchRenderer() {},
+    payloadRecovery: { loading() {} }, WEB_URL: 'app://monkeyai/',
+  }
+  const createWindow = new Function(...Object.keys(dependencies), 'let mainWindow;\n' + code + '\nreturn createWindow;')(...Object.values(dependencies))
+  createWindow(f.target)
+  const scope = { accountId: 'acct', sessionId: 'remote-session' }
+  const fileRef = { ...f.target, sessionId: scope.sessionId, path: 'report.docx' }
+  await f.invoke('workspace:html-preview:create', scope, 'page.html', '<p>remote</p>')
+  await f.invoke('workspace:office-preview:create', scope, fileRef.path, { fileRef })
+  f.calls.length = 0
+  contents.emit('did-navigate')
+  assert.deepEqual(f.calls.filter(call => /^(previews|office)\.release$/.test(call[0])), [
+    ['previews.release', undefined, undefined, f.window.id], ['office.release', undefined, undefined, f.window.id],
+  ])
+  f.calls.length = 0
+  events.emit('closed')
+  assert.deepEqual(f.calls.filter(call => /^(previews|office)\.release$/.test(call[0])), [
+    ['previews.release', undefined, undefined, f.window.id], ['office.release', undefined, undefined, f.window.id],
   ])
 })

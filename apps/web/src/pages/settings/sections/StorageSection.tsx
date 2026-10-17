@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖宿主的数据存储位置接口、设置页路径行与错误文案映射。
+ * [INPUT]: 依赖固定窗口目标、宿主数据位置接口、路径行与错误文案映射。
  * [OUTPUT]: 提供 StorageSection，展示数据文件夹、占用空间、上次迁移与旧数据删除状态，发起位置更改（迁移现有数据，或在空目标里重新开始）。
- * [POS]: 设置页的存储分区；迁移本身由主进程在重启后执行，页面只拿主进程签发的计划并确认。
+ * [POS]: 本机存储设置；远程窗口不调用本机接口，迁移由主进程重启后执行，页面只确认已签发计划。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -24,7 +24,7 @@ import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { ErrorCode } from '@monkeyai/protocol'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { friendlyError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { PathRow } from '../shared'
@@ -55,7 +55,7 @@ export function StorageSection() {
   // 目标是空的时可以不迁移、在那里重新开始；默认迁移，目标磁盘放不下现有数据时只能重新开始
   const [startFresh, setStartFresh] = useState(false)
   const [busy, setBusy] = useState(false)
-  const supported = host.kind === 'electron'
+  const supported = host.kind === 'electron' && windowTarget()?.transport !== 'relay'
 
   const refresh = useCallback(async () => {
     try {

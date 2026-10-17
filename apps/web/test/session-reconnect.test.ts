@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实会话 store、固定窗口目标和可控重连定时器。
+ * [OUTPUT]: 验证重连退避、本机中断投影及远程断线保留执行状态。
+ * [POS]: 会话连接生命周期回归，远程任务结束必须来自执行端状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -39,7 +45,7 @@ function fakeTimers(t: any) {
   }
 }
 
-function fixture() {
+function fixture(remote = false) {
   let handlers: any
   let connectAttempt: () => Promise<unknown> = async () => ({})
   const agent = { request: async (method: string) => (method === methods.agent.session.list ? { sessions: [] } : {}) }
@@ -50,10 +56,11 @@ function fixture() {
     setHandlers: (value: any) => { handlers = value },
   }
   // 画布 store 经 @/services/host 在加载时就去摸 window，这里没有 DOM，给个空宿主
-  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {} } })
+  const loader = createSourceLoader({ zustand: { create }, '@/services/acp': acp, '@/shared/errors': errors, '@/services/host': { host: {}, windowTarget: () => remote ? { transport: 'relay' } : null } })
   const module = loader.load(loader.source('features/sessions/store.ts'))
   return {
     store: module.useSessions,
+    emptyView: loader.load(loader.source('features/sessions/transcript.ts')).emptyView,
     reconnectDelay: module.reconnectDelay as (failures: number) => number,
     handlers: () => handlers,
     failWith: (message: string | null) => { connectAttempt = message === null ? async () => ({}) : async () => { throw new Error(message) } },
@@ -130,4 +137,32 @@ test('a runtime that keeps crashing is reported as runtime_failed and still retr
   await timers.fire()
   assert.equal(f.store.getState().ready, true)
   assert.equal(f.store.getState().connectError, null)
+})
+
+for (const remote of [false, true]) test(`${remote ? 'remote' : 'local'} disconnection projects execution state correctly`, async t => {
+  fakeTimers(t)
+  const f = fixture(remote)
+  t.after(() => f.store.getState().reset())
+  await f.store.getState().init()
+  f.store.setState({
+    sessions: [{ id: 's', cwd: '/workspace', title: 'Task', updatedAt: '', status: 'running' }],
+    views: { s: f.emptyView('s', '/workspace') },
+  })
+  const task = { id: 'a', type: 'agent', status: 'running', subject: 'Research', background: true, toolCallId: 'call-1', startedAt: 1 }
+  f.handlers().onSessionState({ sessionId: 's', state: { status: 'running', tasks: [task], executionId: 'execution-1' }, eventSeq: 1, finish: false })
+  f.handlers().onDisconnect()
+  const disconnected = f.store.getState()
+  assert.equal(disconnected.ready, false)
+  assert.equal(disconnected.views.s.status, remote ? 'running' : 'interrupted')
+  assert.equal(disconnected.sessions[0].status, remote ? 'running' : 'interrupted')
+  assert.equal(disconnected.views.s.tasks[0].status, remote ? 'running' : 'stopped')
+  assert.equal(disconnected.attention.s?.kind, remote ? undefined : 'interrupted')
+  assert.deepEqual(disconnected.notifications, [])
+  if (remote) {
+    await f.store.getState().retryConnect()
+    f.handlers().onSessionState({ sessionId: 's', state: { status: 'idle', tasks: [{ ...task, status: 'completed' }] }, eventSeq: 2, finish: false })
+    assert.equal(f.store.getState().ready, true)
+    assert.equal(f.store.getState().views.s.status, 'idle')
+    assert.equal(f.store.getState().views.s.tasks[0].status, 'completed')
+  }
 })

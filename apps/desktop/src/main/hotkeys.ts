@@ -1,4 +1,11 @@
-import type { BrowserWindow, Input } from 'electron'
+/**
+ * [INPUT]: 依赖工作台页面、键盘事件与共享快捷键规范。
+ * [OUTPUT]: 校验快捷键并把原生视图中的按键转发到所属工作台。
+ * [POS]: 原生预览与界面的键盘接缝；不按当前窗口猜测目标页面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import type { WorkspaceOwner } from './workbench-owner'
+import type { Input } from 'electron'
 import { normalizeCombo, strokeCombo } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { handle } from './ipc'
@@ -19,7 +26,7 @@ export function validateHotkeys(value: unknown): string[] {
 }
 
 /** 命中全局快捷键时发回页面并返回 true，调用方据此 preventDefault，别让按键再落到原生视图里 */
-export function forwardHotkey(owner: BrowserWindow, input: Input): boolean {
+export function forwardHotkey(owner: WorkspaceOwner, input: Input): boolean {
   if (input.type !== 'keyDown' || owner.isDestroyed()) return false
   const combo = strokeCombo(
     { key: input.key, code: input.code, meta: input.meta, control: input.control, alt: input.alt, shift: input.shift },

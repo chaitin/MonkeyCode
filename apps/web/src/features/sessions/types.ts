@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
+ * [OUTPUT]: 定义前端会话摘要、带配置版本及媒体选择的投影与交互状态。
+ * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
@@ -66,21 +72,35 @@ export interface PermissionAsk {
   toolCall: ToolCallUpdate
   options: PermissionOption[]
   resolve: (r: RequestPermissionResponse) => void
+  loading?: boolean
+  error?: string
+  retry?: () => void
 }
 
 export interface QuestionAsk {
   requestId: string
+  version?: string
   questions: Question[]
   resolve: (r: QuestionResponse) => void
+  loading?: boolean
+  error?: string
+  retry?: () => void
 }
 
 export interface SessionView {
   id: string
+  configurationRevision?: number
+  /** 最新历史页的修订；用于合并控制通道的正文刷新通知。 */
+  historySeq?: number
+  stateError?: string
+  executionId?: string | null
   projectId?: string
   cwd: string
   isDefaultWorkspace?: boolean
   title: string
   model?: string
+  mediaImageModelId?: string
+  mediaVideoModelId?: string
   expertId?: string
   thinking: ModelThinking | null
   configuring: boolean

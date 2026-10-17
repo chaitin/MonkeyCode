@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖平台隔离视图、宿主浏览器协议、路径函数与下载通知能力。
+ * [INPUT]: 依赖工作台宿主、平台隔离视图、浏览器协议与下载通知能力。
  * [OUTPUT]: 提供 BrowserHost、标签标识及下载文件名去重。
- * [POS]: 主进程按窗口、账号与会话托管浏览器视图；只有用户看得见的页面才挂到窗口上，后台页面留在窗口外以免抢走键盘输入；下载落点由宿主提供。
+ * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面不抢键盘输入；下载落点由宿主提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { app, Notification, shell, session, type BrowserWindow, type Session, type WebContents } from 'electron'
+import type { WorkspaceOwner } from './workbench-owner'
+import { app, Notification, shell, session, type Session, type WebContents } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -20,7 +21,7 @@ import { readPrefs } from './prefs'
 interface Page {
   scope: WorkspaceScope
   tabId: string
-  owner: BrowserWindow
+  owner: WorkspaceOwner
   ownerId: number
   view: NativeView
   state: BrowserState
@@ -81,7 +82,7 @@ export class BrowserHost {
   constructor(options: Partial<BrowserHostOptions> = {}) {
     this.options = { ...defaultOptions, ...options }
   }
-  private key(owner: BrowserWindow, scope: BrowserTarget) {
+  private key(owner: WorkspaceOwner, scope: BrowserTarget) {
     return `${owner.id}:${scope.accountId}:${scope.sessionId}:${browserTabId(scope)}`
   }
 
@@ -124,12 +125,12 @@ export class BrowserHost {
       })
     })
   }
-  has(owner: BrowserWindow, scope: BrowserTarget): boolean {
+  has(owner: WorkspaceOwner, scope: BrowserTarget): boolean {
     const page = this.pages.get(this.key(owner, scope))
     return Boolean(page && !page.view.webContents.isDestroyed())
   }
 
-  private ensure(owner: BrowserWindow, scope: BrowserTarget): Page {
+  private ensure(owner: WorkspaceOwner, scope: BrowserTarget): Page {
     const tabId = browserTabId(scope)
     scope = { accountId: scope.accountId, sessionId: scope.sessionId, tabId }
     const key = this.key(owner, scope)
@@ -218,7 +219,7 @@ export class BrowserHost {
     return page
   }
 
-  show(owner: BrowserWindow, scope: BrowserTarget, bounds: BrowserBounds, pageTurnUrl?: string): BrowserState {
+  show(owner: WorkspaceOwner, scope: BrowserTarget, bounds: BrowserBounds, pageTurnUrl?: string): BrowserState {
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidBrowserBounds)
     const page = this.ensure(owner, scope)
     page.pageTurnUrl = pageTurnUrl
@@ -245,7 +246,7 @@ export class BrowserHost {
     return { ...page.state }
   }
 
-  hide(owner: BrowserWindow, scope: BrowserTarget): void {
+  hide(owner: WorkspaceOwner, scope: BrowserTarget): void {
     const page = this.pages.get(this.key(owner, scope))
     if (!page) return
     page.visible = false
@@ -261,7 +262,7 @@ export class BrowserHost {
     }
   }
 
-  close(owner: BrowserWindow, scope: BrowserTarget): void {
+  close(owner: WorkspaceOwner, scope: BrowserTarget): void {
     const key = this.key(owner, scope)
     const page = this.pages.get(key)
     if (!page) return
@@ -269,7 +270,7 @@ export class BrowserHost {
     page.view.dispose()
   }
 
-  async capture(owner: BrowserWindow, scope: BrowserTarget): Promise<string> {
+  async capture(owner: WorkspaceOwner, scope: BrowserTarget): Promise<string> {
     const page = this.pages.get(this.key(owner, scope))
     if (!page || page.view.webContents.isDestroyed()) throw new Error(ErrorCode.browserUnavailable)
     const image = await page.view.webContents.capturePage()
@@ -277,11 +278,11 @@ export class BrowserHost {
     return 'data:image/jpeg;base64,' + image.toJPEG(80).toString('base64')
   }
 
-  contents(owner: BrowserWindow, scope: BrowserTarget): WebContents {
+  contents(owner: WorkspaceOwner, scope: BrowserTarget): WebContents {
     return this.ensure(owner, scope).view.webContents
   }
 
-  navigate(owner: BrowserWindow, scope: BrowserTarget, input: string): BrowserState {
+  navigate(owner: WorkspaceOwner, scope: BrowserTarget, input: string): BrowserState {
     const url = browserUrl(input)
     const page = this.ensure(owner, scope)
     page.state.url = url
@@ -294,7 +295,7 @@ export class BrowserHost {
     return { ...page.state }
   }
 
-  action(owner: BrowserWindow, scope: BrowserTarget, action: BrowserAction): BrowserState {
+  action(owner: WorkspaceOwner, scope: BrowserTarget, action: BrowserAction): BrowserState {
     const page = this.ensure(owner, scope),
       contents = page.view.webContents
     if (action === 'back') {
@@ -314,7 +315,7 @@ export class BrowserHost {
     return chromeProfileSummary()
   }
 
-  async importChromeCookies(owner: BrowserWindow, scope: BrowserTarget, pageUrl: string): Promise<{ imported: number; skipped: number }> {
+  async importChromeCookies(owner: WorkspaceOwner, scope: BrowserTarget, pageUrl: string): Promise<{ imported: number; skipped: number }> {
     const page = this.ensure(owner, scope)
     const cookies = await readChromeCookies(pageUrl, { decryptWindowsKey: decryptDpapi })
     const partition = page.view.webContents.session

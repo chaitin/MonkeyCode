@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主图片能力、共享预览缓存、可见性检测与 ZoomViewer。
- * [OUTPUT]: 提供 AttachmentImage 与 absoluteImagePath，展示图片并定位工作区原文件。
+ * [OUTPUT]: 提供 AttachmentImage 与 absoluteImagePath；远程文件不提供本机定位。
  * [POS]: 图片预览的渲染入口；缩略图和正文图片进入视口时读取，文件名入口点击时读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ type State = { status: 'idle' | 'loading' } | ({ status: 'done' } & ImagePreview
 
 /** 工作区图片的绝对路径：消息里的附件是 file: URI，回复里可能直接写绝对路径；相对路径这里不知道工作目录 */
 export function absoluteImagePath(source: ImageSource): string | null {
-  if (source.kind !== 'workspace') return null
+  if (source.kind !== 'workspace' || source.fileRef) return null
   if (source.path.startsWith('file:')) {
     try {
       const pathname = decodeURIComponent(new URL(source.path).pathname)
@@ -58,7 +58,7 @@ export function AttachmentImage({ source, name, variant = 'thumb', deferred = fa
   const [state, setState] = useState<State>({ status: 'idle' })
   const [open, setOpen] = useState(false)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
-  const key = source.kind === 'workspace' ? `${source.sessionId}:${source.path}` : source.kind === 'host' ? source.uri : source.url
+  const key = source.kind === 'workspace' ? JSON.stringify([source.sessionId, source.path, source.fileRef]) : source.kind === 'host' ? source.uri : source.url
   const loaded = useRef('')
   // StrictMode 会先卸载再重新挂载：挂载时必须重新置真，否则第一次读取回来的结果会被丢掉
   const mounted = useRef(true)
@@ -72,7 +72,7 @@ export function AttachmentImage({ source, name, variant = 'thumb', deferred = fa
     return loadImagePreview(source)
       .catch((): ImagePreview => ({ kind: 'unavailable', reason: 'error' }))
       .then((preview) => {
-        if (mounted.current) setState({ status: 'done', ...preview })
+        if (mounted.current && loaded.current === key) setState({ status: 'done', ...preview })
         return preview
       })
   }
@@ -82,13 +82,14 @@ export function AttachmentImage({ source, name, variant = 'thumb', deferred = fa
     // load 只依赖 source，而 source 的身份由 key 表示
   }, [variant, deferred, visible, key])
 
-  const ready = state.status === 'done' && state.kind === 'image'
-  const reason = state.status === 'done' && state.kind === 'unavailable' ? state.reason : undefined
+  const current = loaded.current === key
+  const ready = current && state.status === 'done' && state.kind === 'image'
+  const reason = current && state.status === 'done' && state.kind === 'unavailable' ? state.reason : undefined
   const describe = (why: string) => t(['image.' + why, 'image.unavailable'])
   const measure = (image: HTMLImageElement) => setNatural({ width: image.naturalWidth || 1, height: image.naturalHeight || 1 })
   /** chip 模式：点击时才读取，读到就打开；读不到提示原因 */
   const openChip = async () => {
-    const preview = state.status === 'done' ? state : loaded.current === key && state.status === 'loading' ? null : await load()
+    const preview = current && state.status === 'done' ? state : current && state.status === 'loading' ? null : await load()
     if (!preview) return
     if (preview.kind === 'image') setOpen(true)
     else notifyError(new Error(`${name} · ${describe(preview.reason)}`))
@@ -125,7 +126,7 @@ export function AttachmentImage({ source, name, variant = 'thumb', deferred = fa
     </>
   }
   // 延后读取的占位：还没读过就等点击；读取中和读不到都不可点
-  const pending = deferred && state.status === 'idle'
+  const pending = deferred && (!current || state.status === 'idle')
   const label = reason ? describe(reason) : pending ? t('image.load') : t('image.open')
   return <>
     <button type="button" ref={setElement} className="attachment-image" data-variant={variant} data-state={ready ? 'ready' : reason ? 'unavailable' : pending ? 'pending' : 'loading'}

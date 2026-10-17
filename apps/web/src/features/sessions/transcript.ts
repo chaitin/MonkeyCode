@@ -1,6 +1,12 @@
+/**
+ * [INPUT]: 依赖历史页、会话事件与工具视图转换。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化媒体选择，保留设备文件引用。
+ * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
-import type { CanvasNodeReference } from '@monkeyai/protocol'
+import type { CanvasNodeReference, DeviceFileRef } from '@monkeyai/protocol'
 import { codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
@@ -200,7 +206,8 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
         return put(appendText(withNodes, 'text', u.content.text))
       }
       if (u.content.type === 'resource_link') {
-        const file = { type: 'file' as const, name: u.content.name, uri: u.content.uri }
+        const fileRef = u.content._meta?.fileRef as unknown as DeviceFileRef | undefined
+        const file = { type: 'file' as const, name: u.content.name, uri: u.content.uri, ...(fileRef ? { fileRef } : {}) }
         return put({ ...withNodes, parts: [...withNodes.parts, file] })
       }
       return v
@@ -234,8 +241,11 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
       return { ...v, context: { used: u.used, size: u.size } }
     case 'session_info_update':
       return typeof u.title === 'string' ? { ...v, title: u.title } : v
-    case 'current_mode_update':
-      return { ...v, mode: u.currentModeId }
+    case 'current_mode_update': {
+      const revision = _meta?.configurationRevision
+      if (typeof revision === 'number' && revision < (v.configurationRevision ?? 0)) return v
+      return { ...v, mode: u.currentModeId, ...(typeof revision === 'number' ? { configurationRevision: revision } : {}) }
+    }
     default:
       return v
   }
@@ -275,6 +285,7 @@ export function applyToolSummary(view: SessionView, notification: SessionToolSum
 /** 运行时的会话状态通知：更新元信息、队列和消息来源状态。 */
 export function applyState(view: SessionView, notification: SessionStateNotification): SessionView {
   const { state, queue, eventSeq, messageOrigins } = notification
+  const currentConfig = (state.configurationRevision ?? view.configurationRevision ?? 0) >= (view.configurationRevision ?? 0)
   return {
     ...view,
     ...(messageOrigins?.length ? { messages: view.messages.map(message => {
@@ -283,15 +294,20 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     }) } : {}),
     ...(queue && eventSeq >= (view.queueSeq ?? -1) ? { queue, queueSeq: eventSeq, queueError: undefined } : {}),
     ...(state.status ? { status: state.status } : {}),
+    ...(Object.hasOwn(state, 'executionId') ? { executionId: state.executionId } : {}),
     // 轮次结束就收掉进度条：它只描述正在执行的这一批工具
     ...(state.status && state.status !== 'running' ? { toolProgress: undefined } : {}),
     ...(state.title === undefined ? {} : { title: state.title }),
-    ...(state.model ? { model: state.model } : {}),
+    ...(currentConfig && state.model ? { model: state.model } : {}),
+    ...(currentConfig && Object.hasOwn(state, 'mediaImageModelId') ? { mediaImageModelId: state.mediaImageModelId } : {}),
+    ...(currentConfig && Object.hasOwn(state, 'mediaVideoModelId') ? { mediaVideoModelId: state.mediaVideoModelId } : {}),
     ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId } : {}),
-    ...(Object.hasOwn(state, 'thinking') ? { thinking: state.thinking ?? null } : {}),
-    ...(state.mode ? { mode: state.mode } : {}),
-    ...(state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
+    ...(currentConfig && Object.hasOwn(state, 'thinking') ? { thinking: state.thinking ?? null } : {}),
+    ...(currentConfig && state.mode ? { mode: state.mode } : {}),
+    ...(currentConfig && state.configurationRevision !== undefined ? { configurationRevision: state.configurationRevision } : {}),
+    ...(currentConfig && state.context ? { context: { used: state.context.used, size: state.context.window } } : {}),
     ...(state.files ? { files: state.files } : {}),
+    ...(state.plan ? { plan: state.plan as PlanEntry[] } : {}),
     ...(state.tasks ? { tasks: state.tasks } : {}),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
@@ -394,6 +410,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     }
   }
   const atLatest = newerCursor! === null
+  const currentConfig = (info.configurationRevision ?? 0) >= (view.configurationRevision ?? 0)
   const snapshots = new Map(page.messages.map(m => [m.id, m]))
   const previous = new Map(view.messages.map(m => [m.id, m]))
   return {
@@ -402,11 +419,15 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     cwd: info.cwd,
     isDefaultWorkspace: info.isDefaultWorkspace,
     projectId: info.projectId,
-    model: info.model,
+    model: currentConfig ? info.model : view.model,
+    mediaImageModelId: currentConfig ? info.mediaImageModelId : view.mediaImageModelId,
+    mediaVideoModelId: currentConfig ? info.mediaVideoModelId : view.mediaVideoModelId,
     expertId: info.expertId,
-    thinking: info.thinking ?? null,
-    mode: info.mode,
+    thinking: currentConfig ? info.thinking ?? null : view.thinking,
+    configurationRevision: Math.max(view.configurationRevision ?? 0, info.configurationRevision ?? 0),
+    mode: currentConfig ? info.mode : view.mode,
     status: info.status,
+    executionId: info.executionId,
     messages: messages!.map((m) => {
       const snapshot = snapshots.get(m.id)
       // 替换区间必须先安装快照基线，再由 store 重放后续事件；新打开的 view 可能只收到回复后缀。
@@ -415,12 +436,13 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     }),
     toolCalls: toolCalls!,
     pages: pages!,
+    historySeq: atLatest ? page.eventSeq : view.historySeq,
     olderCursor: olderCursor!,
     newerCursor: newerCursor!,
     // 换区间、跳转、刷新都重来一遍：进度条只属于当前这一轮。
     // 往前拼页（older）不换区间、视图仍停在最新，清了要等下一次快照（最长 2 分钟）才回来，所以留着。
     ...(mode === 'older' ? {} : { toolProgress: undefined }),
-    context: info.context ? { used: info.context.used, size: info.context.window } : undefined,
+    context: currentConfig ? info.context ? { used: info.context.used, size: info.context.window } : undefined : view.context,
     plan: (info.plan ?? []) as PlanEntry[],
     files: info.files ?? [],
     tasks: info.tasks ?? [],
@@ -433,6 +455,7 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     errorInTranscript: info.lastErrorInTranscript,
     loading: null,
     historyError: undefined,
+    stateError: undefined,
     newMessages: !atLatest && (view.newMessages || buffered.some((event) => event.type !== 'state' || event.value.finish)),
   }
 }
