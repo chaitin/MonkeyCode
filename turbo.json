@@ -50,12 +50,15 @@
         "$TURBO_ROOT$/apps/desktop/src/**",
         "$TURBO_ROOT$/apps/desktop/package.json",
         "$TURBO_ROOT$/apps/desktop/resources/icon.png",
-        "$TURBO_ROOT$/apps/desktop/resources/tray/**"
+        "$TURBO_ROOT$/apps/desktop/resources/tray/**",
+        "$TURBO_ROOT$/apps/desktop/resources/fonts/**"
       ],
       "outputs": [
         "out/**",
         "resources/tray/**",
-        "resources/icon.png"
+        "resources/icon.png",
+        "resources/fonts/**",
+        "resources/installer/**"
       ]
     },
     "@monkeyai/desktop-win7#typecheck": {

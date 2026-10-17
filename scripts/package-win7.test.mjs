@@ -6,7 +6,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -111,6 +112,32 @@ test('清理 Win7 输入只影响独立目录，现代二进制与 dist 保留',
   for (const name of binFiles('win','win7')) writeFileSync(join(resources,'bin',name),'fixture')
   mkdirSync(join(resources,'browser-extension'))
   assert.match(resourcesProblems(resources,'win','win7').join('\n'),/browser-extension/)
+})
+
+test('重复准备资源会移除已删除的字体和图标，保留原生输出；缓存包含完整资源', t => {
+  const project = mkdtempSync(join(tmpdir(), 'win7-resources-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const source = join(project, 'apps/desktop/resources'), host = join(project, 'apps/desktop-win7')
+  for (const path of [join(source, 'fonts'), join(source, 'tray'), join(host, 'scripts'), join(host, 'build'), join(host, 'resources/bin')]) mkdirSync(path, { recursive: true })
+  writeFileSync(join(source, 'icon.png'), 'icon')
+  writeFileSync(join(source, 'tray/current.png'), 'current')
+  writeFileSync(join(source, 'tray/removed.png'), 'old')
+  writeFileSync(join(source, 'fonts/removed.ttf'), 'old font')
+  writeFileSync(join(host, 'resources/bin/keep'), 'native output')
+  for (const file of ['scripts/prepare-resources.mjs', 'build/powershell-probe.ps1']) copyFileSync(join(root, 'apps/desktop-win7', file), join(host, file))
+  const run = () => execFileSync(process.execPath, [join(host, 'scripts/prepare-resources.mjs')])
+  run()
+  rmSync(join(source, 'fonts'), { recursive: true })
+  rmSync(join(source, 'tray/removed.png'))
+  run()
+  assert.ok(!existsSync(join(host, 'resources/fonts/removed.ttf')))
+  assert.ok(!existsSync(join(host, 'resources/tray/removed.png')))
+  assert.equal(readFileSync(join(host, 'resources/tray/current.png'), 'utf8'), 'current')
+  assert.equal(readFileSync(join(host, 'resources/bin/keep'), 'utf8'), 'native output')
+  assert.ok(existsSync(join(host, 'resources/installer/powershell-probe.nsh')))
+  const task = JSON.parse(readFileSync(join(root, 'turbo.json'), 'utf8')).tasks['@monkeyai/desktop-win7#build']
+  assert.ok(task.inputs.includes('$TURBO_ROOT$/apps/desktop/resources/fonts/**'))
+  for (const output of ['resources/fonts/**', 'resources/installer/**']) assert.ok(task.outputs.includes(output))
 })
 
 test('一次版本变更同步两个宿主，发行拒绝版本不一致', t => {
