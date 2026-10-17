@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-import { parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, win7Publisher } from './package-config.mjs'
+import { artifactNamePrefixes, artifactNameTemplate, parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, win7Publisher } from './package-config.mjs'
 import { artifactPrefixes, desktopDirectory, updateBase } from './package-target.mjs'
 import { cleanBuildInputs, packageCommands, verifyWin7BuildInputs } from './package.mjs'
 import { binFiles, goPrograms, resourcesProblems, WIN7_BIN_FILTER, WIN7_BUILD_FILES } from './package-manifest.mjs'
@@ -42,6 +42,15 @@ test('更新源不回退现代配置，Win7 发布者缺失或仅 CN 时失败',
   assert.equal(updateFeedUrl('https://updates.test/releases',{os:'win',arch:'x64'}),'https://updates.test/releases/win/x64/')
   for (const value of ['', 'Publisher', 'CN=Publisher', 'CN=Publisher, O=Org']) assert.throws(() => win7Publisher({MONKEYAI_WIN7_PUBLISHER:value}))
   assert.throws(() => validateReleaseEnvironment({MONKEYAI_UPDATE_BASE_URL:'https://modern.test'},target),/MONKEYAI_WIN7_UPDATE_BASE_URL/)
+})
+
+test('Win7 未签名命名保持独立平台，并与清单和 builder 参数一致', () => {
+  const unsigned = { ...target, unsigned: true }
+  assert.equal(artifactNameTemplate(unsigned), 'MonkeyAI-${version}-win7-${arch}-unsigned.${ext}')
+  assert.equal(artifactNamePrefixes('MonkeyAI Legacy', '26.1016.8', unsigned)[0], 'MonkeyAI-26.1016.8-win7-x64-unsigned.')
+  assert.equal(artifactPrefixes({ productName: 'MonkeyAI Legacy', version: '26.1016.8' }, target)[0], 'MonkeyAI-26.1016.8-win7-x64.')
+  const installer = packageCommands('/repo', unsigned).at(-1)
+  assert.ok(installer.args.includes('--config.artifactName=MonkeyAI-${version}-win7-${arch}-unsigned.${ext}'))
 })
 
 test('Win7 构建及 bin 白名单不包含关闭的能力，配置与唯一清单一致', () => {

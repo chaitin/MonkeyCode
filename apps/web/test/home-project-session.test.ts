@@ -165,8 +165,9 @@ for (const design of [undefined, true, false]) {
 
 test('宿主关闭浏览器控制后设置目录不提供该入口，旧宿主仍保留', () => {
   for (const browserControl of [undefined, true, false]) {
-    const loader = createSourceLoader({ '@hugeicons/core-free-icons': {}, '@/services/host': { host: { features: browserControl === undefined ? undefined : { browserControl } } } })
-    const { visibleSettingsSections } = loader.load(loader.source('features/settings/sections.ts'))
-    assert.equal(visibleSettingsSections().some((section: { id: string }) => section.id === 'browser'), browserControl !== false)
+    const loader = createSourceLoader({ '@hugeicons/core-free-icons': {} })
+    const { settingsSections } = loader.load(loader.source('features/settings/sections.ts'))
+    const features = browserControl === undefined ? undefined : { browserControl }
+    assert.equal(settingsSections('win32', features).some((section: { id: string }) => section.id === 'browser'), browserControl !== false)
   }
 })

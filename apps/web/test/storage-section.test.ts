@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖存储分区源码、DOM 替身、翻译替身与宿主数据位置接口替身。
- * [OUTPUT]: 验证存储分区只在 Windows 上列出，以及位置与状态展示（含按平台的凭据提示）、迁移确认只回传计划 token、迁移与重新开始两种方式、删除旧数据选项和环境变量锁定。
+ * [OUTPUT]: 验证平台与能力共同筛选设置、存储分区只在 Windows 上列出，以及位置与状态展示（含按平台的凭据提示）、迁移确认只回传计划 token、迁移与重新开始两种方式、删除旧数据选项和环境变量锁定。
  * [POS]: 设置页存储分区的渲染测试；迁移执行由桌面端测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,14 @@ import { ErrorCode } from '@monkeyai/protocol'
 import { settingsSections } from '../src/features/settings/sections.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+test('平台与能力共同筛选设置：Win7 保留存储，关闭浏览器控制', () => {
+  const legacy = settingsSections('win32', { browserControl: false }).map(section => section.id)
+  assert.ok(legacy.includes('storage'))
+  assert.ok(!legacy.includes('browser'))
+  assert.ok(settingsSections('win32').some(section => section.id === 'browser'))
+  assert.ok(!settingsSections('darwin', { browserControl: false }).some(section => section.id === 'storage' || section.id === 'browser'))
+})
 
 type Props = { children?: React.ReactNode; open?: boolean; onClick?: () => void; disabled?: boolean; checked?: boolean; onCheckedChange?: (checked: boolean) => void; value?: string; onValueChange?: (value: string) => void }
 const box = ({ children }: Props) => React.createElement('div', null, children)

@@ -4,9 +4,8 @@
  * [POS]: 设置导航的静态目录；路由和页面共享分区标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { host } from '@/services/host'
 import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Download04Icon, Globe02Icon, HardDriveIcon, InformationCircleIcon, KeyboardIcon, McpServerIcon, PaintBoardIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
-import type { HostPlatform } from '@monkeyai/host-bridge'
+import type { HostFeatures, HostPlatform } from '@monkeyai/host-bridge'
 
 export const SETTINGS_SECTIONS = [
   { id: 'account', icon: UserIcon, group: 'general' },
@@ -25,8 +24,6 @@ export const SETTINGS_SECTIONS = [
   { id: 'about', icon: InformationCircleIcon, group: 'support' },
 ] as const
 
-export const visibleSettingsSections = () => settingsSections(host.platform).filter(section => section.id !== 'browser' || host.features?.browserControl !== false)
-
 export const SETTINGS_SECTION_GROUPS = ['general', 'workspace', 'support'] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
@@ -35,6 +32,6 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
  * 当前平台能打开的分区。「存储」只在 Windows 上有：要解决的是 C 盘被占满，另有数据盘也最常见；
  * macOS/Linux 的数据目录在「诊断」里能看到，要换位置用 MONKEYAI_USER_DATA。主进程同样只在 Windows 上接受更改。
  */
-export function settingsSections(platform: HostPlatform) {
-  return SETTINGS_SECTIONS.filter((s) => s.id !== 'storage' || platform === 'win32')
+export function settingsSections(platform: HostPlatform, features?: Pick<HostFeatures, 'browserControl'>) {
+  return SETTINGS_SECTIONS.filter(section => (section.id !== 'storage' || platform === 'win32') && (section.id !== 'browser' || features?.browserControl !== false))
 }

@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已在 Mac 编出兼容 ripgrep、Office、最终引擎与未签名 NSIS 测试包；真实签名及 Windows 执行仍待验证；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 在 rebase 前的基线上完成 Mac 交叉编译与未签名 NSIS 出包；当前已基于 main 14da3aab，适配与验证见 4.17；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。实施状态与验证边界见 4.9–4.16 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。实施状态与验证边界见 4.9–4.17 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -173,7 +173,7 @@ interface DesktopPlatform {
   designProviderEntry?: string
   terminalOptions?: { useConpty?: boolean; useConptyDll?: boolean }
   updateSecurity?: UpdateSecurity
-  createView(ownerId: number, partition: string): NativeView
+  createView(ownerId: number, partition: string, options?: { detachWhenHidden?: boolean }): NativeView
   registerAppProtocol(scheme: string, handler: ProtocolHandler): void
   registerPreviewProtocol(partition: string, scheme: string, handler: ProtocolHandler): void
   protectFrames(contentsId: number, allow?: (url: string) => boolean): void
@@ -181,7 +181,7 @@ interface DesktopPlatform {
 }
 ```
 
-`NativeView` 暴露 `webContents`、bounds、圆角、可见性、释放与前进后退方法。圆角接口来自当前三个视图宿主的 `setBorderRadius` 调用；抽取时一并保留。Win7 使用 BrowserView，圆角接口无操作；可见性由挂载与摘下实现。
+`NativeView` 暴露 `webContents`、bounds、圆角、可见性、释放与前进后退方法。浏览器指定 `detachWhenHidden`，隐藏时摘下，保留主线后台加载不抢焦点的行为；预览保持原挂载策略。圆角接口来自当前三个视图宿主的 `setBorderRadius` 调用；抽取时一并保留。Win7 使用 BrowserView，圆角接口无操作；可见性由挂载与摘下实现。
 
 协议接口接受完整的 Request/Response 处理器。原草案的“路径或状态码解析器”无法直接保留 `247c77cf` 新增的资源重试、请求取消和错误响应释放，所以由 `main/web-protocol.ts` 继续维护这些行为，平台只注册处理器。
 
@@ -510,6 +510,36 @@ pnpm package --win7 --dir --unsigned
 已核对应用/资源白名单、原生负载、Go 工具链、Office 来源、Web 摘要、7 项 fuses 和最终整包记录。NSIS 安装器的静态导入也通过 Win7 禁用 API 检查；安装器是正常的 32 位启动桩，应用与原生负载为 x64。Mac 的 Electron 22 登录页启动 smoke 通过。`pnpm check` 与 166 项打包/工具链/CSS 回归通过；新增 SDK 回归纳入 `test:package`。没有执行 Windows 安装器、CHECKONLY、真实 Win7 或签名更新验收。
 
 测试包未签名，保留占位更新地址，仅供目标机试装。当前机器空间不足以同时长期保留全部编译缓存和安装包，因此在确认两个 Rust 产物可复用后，清理了 worktree 内的 Rust 工具链、SDK 解包和编译中间目录；原始锁定安装包、二进制与来源记录保留，缺少的工具链可以由脚本重新准备。打包实际复用了经校验的本机交叉编译输入。本机日志保存在 `node_modules/.cache/win7-validation/mac-*.log`。
+
+### 4.17 Rebase 至 main 14da3aab
+
+2026-10-17 获取 `origin/main` 后，将本分支 20 个提交重放到 `14da3aabc526bf240be9e8392e20cd7ea964e563`。保留回退分支 `backup/feat-win7-compat-before-rebase-20261017-2a415f7a`。现代与兼容宿主版本均为 `26.1016.8`；OhMyAgent 指针未变，未修改子模块工作目录或其他 worktree，未 push。
+
+冲突按两侧行为合并：
+
+- 平台视图增加 `detachWhenHidden` 策略，保留主线后台浏览器不挂载、不抢键盘输入的修复。
+- 共享 preload 保留 `saveFile` 与 `dataLocation`。数据启动解析使用宿主自己的名称和环境变量，兼容版的存储位置记录继续独立。
+- 设置分区以纯函数接收平台和能力；Win7 保留存储入口，关闭浏览器控制入口。主线的存储页测试不依赖运行时宿主模块。
+- 更新控制器保留现代安装器的主动进度参数和迁移重启跳过安装的逻辑；Win7 保留严格验签与锁内安装。
+- Win7 未签名文件名采用主线的 `-unsigned` 后缀；命名模板、校验清单、更新索引和安装器 smoke 共用命名规则。
+- WebDAV 按 flavor 选择宿主目录、版本及 `win7/x64` 目标。现代目标保留主线签名降级和上传流程；Win7 tag 保持严格签名。
+
+验证：冻结锁文件安装、全仓类型/分层/lint、打包/工具链回归通过；现代与 Win7 的 desktop/Web 构建通过，兼容 CSS 从 764 处转换为 0。现代桌面单测 463 通过、1 跳过；兼容宿主单测 19 通过、1 个 Windows 用例跳过。真实 Electron 验证覆盖现代/22 平台、22 登录页、HTML 预览、资源运行时、16 MiB 文件保存，以及现代/22 的数据迁移、取消、恢复与重新开始。
+
+全仓检查中的两处画布音频测试失败已在 `origin/main` 的独立源码副本复现，未改动这些无关失败：
+
+```text
+canvas-lock-isolation.test.ts:200
+  audio separation is isolated per video and one completion cannot unlock another job
+  AssertionError: assert.ok(f.audioJobs.has('video-a'))
+canvas-lock-isolation.test.ts:222
+  local media task locks distinguish identical node IDs across sessions
+  TypeError: Cannot read properties of undefined (reading 'reject')
+```
+
+日志：`node_modules/.cache/win7-validation/rebase-verified-check.log`、`rebase-final-web-tests.log` 与 `rebase-main-canvas-baseline.log`。基线副本只解出到本 worktree 的 `.cache/rebase-main-baseline`，没有切换主检出或创建其他 worktree。
+
+本轮未重新生成 NSIS 安装包。4.16 的 `26.1015.1` 安装包对应 rebase 前的代码，不能作为当前分支的交付证明；主线升级了 Office 的 Cargo.lock，后续出包会使旧 Office 缓存失效并重新编译。
 
 ## 5. 从 feat-win7 搬什么
 

@@ -1,9 +1,9 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验现代平台与 Win7安装包，产物传 WebDAV 或 GitHub artifact；签名凭据缺失时降级为未签名并标记 -unsigned，无 GUI 会话时 Electron 冒烟失败但不阻断 job。
+# [OUTPUT]: 构建并校验现代与 Win7 安装包，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
-# 签名凭据齐全时严格签名；缺失或 matrix unsigned 为 true 时降级为 --unsigned，只豁免签名公证，保留版本来源与更新地址门禁。
+# 现代目标签名凭据缺失或 matrix unsigned 为 true 时降级为 --unsigned；Win7 不自动降级。版本来源与更新地址门禁始终保留。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
 # Electron 冒烟需要 GUI 会话：macOS 无人登录 GUI 时 Electron 连不上 WindowServer 会崩溃。scripts/desktop-session.mjs 探测后写 available；无 GUI 时冒烟以 rc=1 明确失败但 continue-on-error 放行，有 GUI 时失败照常让 job 失败。
@@ -102,7 +102,7 @@ jobs:
         with:
           cache: false
 
-      # 签名凭据没配齐时不阻断出包，降级为未签名：产物带上 -unsigned 标记，只用于本机或内部验证。
+      # 现代目标缺签名凭据时生成带 -unsigned 的测试包；Win7 由后续预检强制核对签名配置。
       - name: Resolve signing mode
         id: signing
         if: matrix.flavor != 'win7'

@@ -51,6 +51,7 @@ export function webdavDestination(version, target, base) {
   if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
     throw new Error('WebDAV 目标版本、平台或架构无效')
   }
+  if (target.flavor && (target.flavor !== 'win7' || target.os !== 'win' || target.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
   return new URL(`${version}/${artifactPlatform(target)}/${target.arch}/`, base).href
 }
 

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 Electron、preload/IPC/文件保存源码与临时文件系统。
+ * [INPUT]: 依赖真实 Electron、共享 preload、现代文件路径适配、IPC/文件保存源码与临时文件系统。
  * [OUTPUT]: 验证二进制跨隔离世界及 IPC 传输、写入等待、完成后文件可读和保存取消。
  * [POS]: 原生文件保存冒烟；对话框选址替换为临时目录，不接触用户桌面或账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,7 +16,12 @@ const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const dir = mkdtempSync(join(tmpdir(), 'monkeyai-file-save-'))
-writeFileSync(join(dir, 'preload.cjs'), compile('../src/preload/index.ts'))
+// 沙箱 preload 不能从临时目录加载相对模块；将真实桥接与现代适配放进同一份夹具。
+writeFileSync(join(dir, 'preload.cjs'), `
+const bridge = (() => { const exports = {}; ${compile('../src/preload/bridge.ts')} return exports; })();
+const platform = (() => { const exports = {}; ${compile('../src/platform/preload-modern.ts')} return exports; })();
+bridge.exposeHostApi(platform.getPathForFile);
+`)
 writeFileSync(join(dir, 'main.cjs'), `
 const assert = require('node:assert/strict');
 const electron = require('electron');

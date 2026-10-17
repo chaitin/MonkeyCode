@@ -6,7 +6,7 @@
  */
 import { parseArgs } from 'node:util'
 import { signingPlatform } from './win-sign.mjs'
-import { artifactPlatform, updateBase } from './package-target.mjs'
+import { artifactPlatform, artifactPrefixes, updateBase } from './package-target.mjs'
 
 export function packageEnvironment(environment = process.env) {
   const env = { ...environment }
@@ -92,14 +92,13 @@ export function updateFeedUrl(base, target) {
  * 返回值里的 ${...} 是 electron-builder 自己的占位符，原样传递。
  */
 export function artifactNameTemplate(target) {
+  if (target.flavor === 'win7') return `MonkeyAI-\${version}-win7-\${arch}${target.unsigned ? '-unsigned' : ''}.\${ext}`
   return `\${productName}-\${version}-\${os}-\${arch}${target.unsigned ? '-unsigned' : ''}.\${ext}`
 }
 
 /** 产物名前缀：版本/平台/架构别名（x86_64、amd64 等）历史产物也要认得，写校验清单和更新索引时用 */
 export function artifactNamePrefixes(productName, version, target) {
-  const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
-  const suffix = target.unsigned ? '-unsigned' : ''
-  return aliases.map(arch => `${productName}-${version}-${target.os}-${arch}${suffix}.`)
+  return artifactPrefixes({ productName, version }, target)
 }
 
 /** CI 发行入口使用显式证书；本地打包仍可使用系统钥匙串。 */

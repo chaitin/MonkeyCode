@@ -189,6 +189,7 @@ test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双
     if (target.platform === 'mac') assert.deepEqual(target.os, ['self-hosted', 'macOS', 'ARM64'])
   }
   const steps = job.steps
+  assert.equal(steps.find(step => step.id === 'signing').if, "matrix.flavor != 'win7'", 'Win7 保留严格签名，不参与缺凭据时的自动降级')
   const preflight = steps.find(step => step.run?.includes('scripts/release-preflight.mjs'))
   const build = steps.find(step => step.run?.includes('scripts/package-ci.mjs'))
   // 签名模式先由 signing-mode.mjs 判定并写进 output，后续步骤一律读它，不再直接看 matrix.unsigned
@@ -296,7 +297,7 @@ test('desktop 在 WebDAV 与 GitHub artifact 之间二选一，URL 凭据只进�
   assert.equal(webdav.id, 'upload-webdav')
   assert.equal(webdav.if, undefined, '脚本判断 Secret 是否配置，不能在 if 中直接引用 Secret')
   assert.equal(github.if, "${{ steps.upload-webdav.outputs.configured == 'false' }}")
-  assert.equal(webdav.run, 'node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}')
+  assert.equal(webdav.run, "node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}")
   assert.deepEqual(webdav.env, {
     ARTIFACTS_WEBDAV: '${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}',
     ARTIFACTS_WEBDAV_INSECURE: '${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}',

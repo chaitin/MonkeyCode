@@ -11,5 +11,6 @@ export const artifactPlatform = target => target.flavor === 'win7' ? 'win7' : ta
 export const updateBase = (env, target) => target.flavor === 'win7' ? env.MONKEYAI_WIN7_UPDATE_BASE_URL : env.MONKEYAI_UPDATE_BASE_URL
 export function artifactPrefixes(pkg, target) {
   const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
-  return aliases.map(arch => `${target.flavor === 'win7' ? 'MonkeyAI' : pkg.productName}-${pkg.version}-${artifactPlatform(target)}-${arch}.`)
+  const suffix = target.unsigned ? '-unsigned' : ''
+  return aliases.map(arch => `${target.flavor === 'win7' ? 'MonkeyAI' : pkg.productName}-${pkg.version}-${artifactPlatform(target)}-${arch}${suffix}.`)
 }
