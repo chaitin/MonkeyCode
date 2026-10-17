@@ -39,7 +39,8 @@ desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-san
 
 Win7 tag 不参与缺凭据时的自动 unsigned 降级，保持严格签名；WebDAV 与 artifact 都按独立宿主和 win7/x64 目录收集。
 Win7 日常任务与 tag 矩阵均在 Windows x64 runner 激活 MSVC，安装固定 nightly/rust-src 与 Rust 1.77.2；原生编译 Office/ripgrep 后组装并校验独立目录。日常产物不签名且不发布；tag 使用独立更新源和完整发布者配置。两者都不能记成真实 Win7 验收。
-Win7 job 导出已校验的 ripgrep/Office 原始产物，供 Mac 组包复用；产物随源码和工具链变化重新生成。
+Win7 工具链准备统一由 package 入口调用；Mac 直接交叉编译，不再默认上传跨机中转产物。
+Win7 单测、兼容层、平台、启动、颜色和布局分别执行；任何命令失败都会阻断任务。颜色和布局使用同一次检出的现代与兼容 Web 产物。
 Win7 job 还在现代 Windows 执行验收夹具（报告 win7=false）；tag 附上独立验收工具包。不得借发行主程序的 Node 模式执行探针。
 quality 保留现代 CSS 的不阻断报告，另严格校验 dist-win7。
 

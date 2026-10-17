@@ -320,45 +320,35 @@ jobs:
       - name: Activate native MSVC
         shell: pwsh
         run: ./scripts/activate-msvc.ps1
-      - name: Prepare locked Rust toolchains and ripgrep
-        run: |
-          node scripts/prepare-win7-rust.mjs
-          node scripts/ripgrep-win7.mjs
       - name: Build isolated Win7 directory and verify payloads
         run: pnpm package --win7 --dir --unsigned
-      - name: Verify Electron 22 host on modern Windows
-        run: |
-          pnpm test:win7-host
-          pnpm --filter @monkeyai/desktop-win7 smoke:compat
-          pnpm --filter @monkeyai/desktop-win7 smoke:platform
-          pnpm --filter @monkeyai/desktop-win7 smoke:startup
-      - name: Exercise acceptance probes on modern Windows
-        shell: pwsh
-        run: |
-          node scripts/prepare-win7-acceptance.mjs
-          ./.cache/win7-acceptance/win7-acceptance.ps1 -AppDirectory apps/desktop-win7/dist/win-unpacked -ReportDirectory .cache/win7-buildhost-evidence -AllowModern
-      - name: Export verified Win7 Rust inputs
-        shell: bash
-        run: |
-          node --input-type=module <<'NODE'
-          import { cpSync, mkdirSync } from 'node:fs'
-          import { inspectWin7Office, officeOutput } from './scripts/office-win7.mjs'
-          import { inspectWin7Ripgrep, ripgrepOutput } from './scripts/ripgrep-win7.mjs'
-          inspectWin7Office(process.cwd(), officeOutput(process.cwd()))
-          inspectWin7Ripgrep(ripgrepOutput)
-          const output = 'apps/desktop-win7/dist/rust-inputs'
-          mkdirSync(output, { recursive: true })
-          cpSync(officeOutput(process.cwd()), output + '/office', { recursive: true })
-          cpSync(ripgrepOutput, output + '/ripgrep', { recursive: true })
-          NODE
+      - name: Test Win7 host
+        run: pnpm test:win7-host
 
-      - name: Save Win7 Rust inputs for Mac packaging
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: monkeyai-win7-rust-inputs
-          path: apps/desktop-win7/dist/rust-inputs/
-          compression-level: 0
-          if-no-files-found: error
+      - name: Verify Electron 22 compatibility
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:compat
+
+      - name: Verify Electron 22 platform
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:platform
+
+      - name: Verify Electron 22 startup
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:startup
+
+      - name: Build modern web reference
+        run: pnpm --filter @monkeyai/web build
+
+      - name: Compare Chromium 108 colors
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:css
+
+      - name: Verify Chromium 108 layout
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:layout
+
+      - name: Prepare Win7 acceptance kit
+        run: node scripts/prepare-win7-acceptance.mjs
+
+      - name: Exercise Win7 acceptance probes on modern Windows
+        shell: pwsh
+        run: ./.cache/win7-acceptance/win7-acceptance.ps1 -AppDirectory apps/desktop-win7/dist/win-unpacked -ReportDirectory .cache/win7-buildhost-evidence -AllowModern
 
       - name: Save Win7 build evidence
         if: ${{ always() }}
@@ -369,6 +359,8 @@ jobs:
             apps/desktop-win7/resources/build/*.json
             apps/desktop-win7/dist/win7-*-verification.json
             .cache/win7-css-build.json
+            .cache/win7-css-visual.json
+            .cache/win7-layout/*.json
             .cache/win7-buildhost-evidence/
           if-no-files-found: error
           retention-days: 7

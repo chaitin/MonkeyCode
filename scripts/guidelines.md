@@ -23,7 +23,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
 - `package-target.mjs`：统一 flavor 对应的宿主目录、产物名与更新平台。
-- `package-win7.test.mjs`：验证版本、输入清理、更新地址、白名单与编译目标隔离；源码测试只在检出子模块的 CI 任务执行。
+- `package-win7.test.mjs`：验证版本、资源与目标隔离；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
 - `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
 
 - `win7-css-transform.test.mjs`：验证预乘 alpha、主题镜像、HSL 局部作用域与未知写法拒绝。

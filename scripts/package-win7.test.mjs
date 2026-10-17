@@ -40,6 +40,20 @@ test('子模块源码测试与无子模块的 quality 检查分开，完整检�
   assert.ok(integration.some(step => step.run === 'pnpm test:win7-source'))
 })
 
+test('Win7 原生命令各占一个 CI 步骤，视觉回归失败不能被后续命令覆盖', () => {
+  for (const [file, job] of [['ci.yml', 'win7'], ['desktop.yml', 'build']]) {
+    const steps = yaml.load(readFileSync(join(root, '.github/workflows', file), 'utf8')).jobs[job].steps
+    for (const command of ['pnpm test:win7-host', 'pnpm --filter @monkeyai/web build', ...['compat', 'platform', 'startup', 'css', 'layout'].map(name => `pnpm --filter @monkeyai/desktop-win7 smoke:${name}`), 'node scripts/prepare-win7-acceptance.mjs']) {
+      const step = steps.find(step => step.run === command)
+      assert.ok(step, `${file} 缺少独立步骤：${command}`)
+      assert.equal(step['continue-on-error'], undefined)
+      if (file === 'desktop.yml') assert.equal(step.if, "matrix.flavor == 'win7'")
+    }
+    assert.ok(steps.some(step => step.run?.startsWith('./.cache/win7-acceptance/win7-acceptance.ps1 ') && !step.run.includes('\n')))
+    assert.ok(!steps.some(step => step.run?.includes('scripts/prepare-win7-rust.mjs')))
+  }
+})
+
 test('Win7 只接受 x64 NSIS，默认现代目标与路径不变', () => {
   assert.equal(target.os, 'win'); assert.equal(target.arch, 'x64'); assert.equal(target.flavor, 'win7')
   for (const args of [['--win7','--arm64'],['--win7','--mac'],['--win7','--win-target','portable']]) assert.throws(() => parsePackageArgs(args))
