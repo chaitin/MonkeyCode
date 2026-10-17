@@ -11,7 +11,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 
 1. 运行时可以在没有壳的情况下用 CLI 完整运行。做不到就是逻辑漏进壳了。
 2. 每个副作用都经过策略引擎，并落进事件日志。
-3. 客户端没有持久状态，杀掉重开只丢未发送的输入。
+3. 会话与执行状态由执行设备保存；客户端可保存界面偏好、缓存和未确认操作的恢复依据。
 4. 配置在服务端算一次、在运行时热应用一次，客户端不做合并。
 5. 密钥不进 renderer，不进模型上下文。
 6. 宿主能力只经 MCP 暴露，运行时不 import 任何 Electron 模块。
@@ -22,7 +22,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 |---|---|---|
 | 1 | 目标 | 运行时是独立的 Go 二进制（`monkeyai-runtime serve`），不依赖 Electron 就能起，但还没有 stdio/CLI 入口（S5），且模型目录与资源都来自服务端，离线或无服务端时不能创建或继续会话 |
 | 2 | 目标 | 策略在引擎 OhMyAgent 的 permission 模块里；运行时只转发审批并把原始 RPC 记入事件日志，没有组织策略输入，也没有独立的决策事件 |
-| 3 | 现状 | renderer 只有内存投影；偏好经 IPC 由 main 落盘 |
+| 3 | 现状 | 会话由 runtime 保存；偏好经 IPC 落盘，客户端另以 IndexedDB 保存未确认操作和上传恢复记录 |
 | 4 | 现状 | 生效配置由服务端计算，运行时按 ETag 轮询并热应用 |
 | 5 | 现状 | 数据密钥、OAuth token 与网关密钥不进 renderer，也不进引擎环境；token 从登录起就只在运行时手里，main 不经手；本机 MCP 的 headers 和 env 只回传键名，编辑时留空表示保留已保存的值 |
 | 6 | 现状 | 运行时是 Go 子进程，与 Electron 只有 stdin 的一行 init 和 stdout 的一行 ready；宿主能力（外部浏览器、HTML 渲染）由 main 以能力进程身份注册、经 MCP 暴露，设计能力是独立进程 `apps/design-provider`；`scripts/check-layers.mjs` 在 CI 里守着 TS 包的依赖方向 |
@@ -30,6 +30,53 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 本文其余各节凡与代码不符的地方都标了【目标】，未标注的按现状描述；差异汇总见第 12 节。
 
 ## 1. 系统全景
+
+### 多设备客户端的职责（2026-10-17 确认）
+
+应用按账号组织，设备工作台按执行设备组织。默认在同一窗口切换设备，另开窗口是可选显示方式。Desktop 已接入隔离工作台页面，真实双机业务验收仍待完成。
+
+| 业务 | 权威保存方 | 客户端请求归属 |
+| --- | --- | --- |
+| 模型与资源定义、连接器授权及凭据、分享、积分 | MonkeyCode 服务端 | 当前账号；Desktop 可复用本机 runtime 的认证代理，不随所选执行设备改变 |
+| 会话、队列、审批、执行配置、资源准备状态 | 目标 runtime | 固定设备工作台；资源目录缓存不成为账号资源的权威副本 |
+| 工作区、产物、终端进程 | 执行设备及对应能力提供方 | 使用目标设备的路径与业务协议 |
+| 文件选择、截图、窗口、主题、下载保存与预览缓存 | 操作客户端 | 本机宿主；文件按用途提交到服务端或执行设备 |
+
+应用级资源管理与设备执行配置分别展示。编辑资源使用已有服务端接口；选择模型、资源和连接器凭据修改目标会话。资源保存成功后，各执行设备按同步机制获取并报告应用状态。
+
+切换工作台不取消已受理任务。每次请求、原生操作及恢复记录固定原账号和设备；界面切换不改变它们的目的地。主进程仍校验请求来源与可信目标，不能只接受 renderer 自报的地址或设备。
+
+终端的目标设计是由执行端 runtime 持有进程及生命周期，客户端负责输入和显示；当前 node-pty 仍由 Desktop 持有，迁移尚未实现。Desktop 托管与独立运行使用相同业务协议，区别在启动、凭据来源和监督方式。
+
+```mermaid
+flowchart TB
+    Account["MonkeyCode：账号资源与设备目录"]
+    Relay["MonkeyCode：连接授权与中转"]
+    subgraph Mac["Mac 安装"]
+      MacUI["Desktop 应用页面与设备工作台"]
+      MacRun["Mac runtime 与工作区"]
+      MacUI -->|本机执行| MacRun
+    end
+    subgraph Win["Windows 安装"]
+      WinUI["Desktop 应用页面与设备工作台"]
+      WinRun["Windows runtime 与工作区"]
+      WinUI -->|本机执行| WinRun
+    end
+    Mobile["Mobile 控制端（后续）"]
+    Headless["系统服务启动的 runtime（后续）"]
+    MacUI -->|账号业务| Account
+    WinUI -->|账号业务| Account
+    Mobile -->|账号业务| Account
+    MacUI -->|远程工作台| Relay
+    WinUI -->|远程工作台| Relay
+    Mobile -->|远程会话| Relay
+    MacRun <-->|执行端主动连接| Relay
+    WinRun <-->|执行端主动连接| Relay
+    Headless <-->|执行端主动连接| Relay
+```
+
+图中为业务关系。Desktop 账号业务复用本机 runtime 代理；会话连接仍由工作台直接建立。工作台用独立页面和存储分区隔离，主进程只登记自己创建的应用页面，预览网页不获得宿主权限。
+
 
 ```
 ┌──────────────── 团队控制面（管理端是它的前台）────────────────┐
@@ -225,7 +272,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 |---|---|---|
 | 会话、消息、工具调用投影 | 运行时 | 每会话 meta.json + events.jsonl + replay.jsonl；UI 只保留一页内存投影 |
 | OAuth token 与网关调用凭证 | 运行时 | credentials.enc.json，用数据密钥封装；数据密钥由 main 生成、safeStorage 保管、经 stdin 交给运行时；登录由 `monkeyai-runtime login` 完成，main 不经手 token |
-| 服务端模型与资源目录 | 运行时 | 内存正文与 ETag；磁盘仅保存不含正文和凭据的统一清单，冷启动重新获取 |
+| 服务端模型与资源目录 | 服务端；运行时缓存 | 内存正文与 ETag；磁盘仅保存不含正文和凭据的统一清单，冷启动重新获取 |
 | 默认模型 ID、本机工作目录 | 运行时 | profile 的 prefs.json |
 | 输入框里没发出去的草稿 | 运行时 | profile 的 drafts.json；前端只做缓存，打字时防抖写回 |
 | 会话的模型与 thinking/effort | 运行时 | 各会话的 meta.json；创建、恢复、换模时应用 |

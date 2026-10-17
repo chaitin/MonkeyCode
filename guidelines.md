@@ -31,7 +31,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 模块地图：
 - [GitHub Actions](.github/guidelines.md)：校验入口、发行预检与安装包构建。
 - [架构与方案](docs/guidelines.md)：职责边界、存储协议和实施规格。
-- [Go runtime](apps/runtime/guidelines.md)：会话、控制面和可靠上报。
+- [Go runtime](apps/runtime/guidelines.md)：会话、持久操作、设备身份、控制面和可靠上报。
 - [桌面宿主](apps/desktop/guidelines.md)：设备身份与进程监督。
 - [Win7 宿主](apps/desktop-win7/guidelines.md)：Electron 22 入口与兼容实现，复用桌面业务。
 - [浏览器扩展](apps/browser-extension/guidelines.md)：页面控制、frame 与文件传输。
@@ -46,6 +46,10 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [契约测试](packages/contract/guidelines.md)：真实进程的黑盒验证。
 - [脚本](scripts/guidelines.md)：协议生成与构建。
 - [兼容工具链](build/guidelines.md)：锁定下载、补丁与构建来源。
+
+账号资源归服务端，执行状态归目标 runtime。
+设备工作台固定执行目标，可在同一窗口切换或独立显示。
+客户端保留界面偏好与未确认操作的恢复依据。
 
 会话统计由 runtime 汇总并使用 OAuth 上传。
 费用与网关用量以服务端记录为准。

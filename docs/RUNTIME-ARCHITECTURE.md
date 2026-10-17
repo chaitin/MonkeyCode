@@ -129,6 +129,7 @@ GET  /health
 | 字段 | 含义 | 来自现有代码的哪里 |
 |---|---|---|
 | `provides.mcp[]` | 给引擎和界面的 MCP 服务；`agent: true` 的才注入引擎配置，所有服务都能经 `/cap/<name>/mcp` 被本机客户端调用 | `canvas-mcp.ts` 与 `media-mcp.ts` 的 `configuration()`；`host-resources.ts` 里拼的 `EngineMcpServer` |
+| `provides.mcp[].remote_read` | 可选的远程只读声明，默认关闭；不能与 `agent: true` 并用。远程工具必须在清单内，并通过 `session_id` 关联目标已有会话 | 浏览器界面服务；运行时独立验证权限并绑定 MCP 会话 |
 | `provides.experts[]` | 附带的专家包，按本机专家处理 | `resource-library.ts:229` 发布内置设计专家 |
 | `requires.capabilities` | 依赖的其他能力，缺失时本能力在 `initialize` 里标 `degraded` | `bundle.json` 的 `requires` |
 | `lifecycle` | 要不要收会话生命周期请求（4.3 节） | `HostResources.prepare/commit/stop/resume/mode/model/revoke` |
@@ -294,6 +295,10 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 - **其他。** `_monkeyai/gateway/image-model` 只对 `_meta.role = capability` 的连接开放（带 Origin 的页面连接不能自称能力进程，`initialize` 以 `capability_role_not_allowed` 拒绝，网关密钥到不了 renderer）；`_monkeyai/session/workspace` 多返回 `model`、`supportsImages` 与 `capabilities`，能力进程重启后凭它找回会话上下文（自动分层据此拒绝不能看图的模型）。旧版本存在 `meta.design` 的设计会话，读取时迁成 `capabilities.design`。sharp 随进程启动加载，没有做成首次使用时才加载：进程独立，加载成本不落在对话上。设计能力崩溃后 main 按和 runtime 一样的策略重启（1 秒起、最长 30 秒退避，连续 5 次起不来就熔断，一分钟后再试）；它的输出在日志里标为 `design`。引擎重启换凭据后，旧凭据再认 30 秒，界面经 `/cap` 的调用在 runtime 换上新清单前不会被拒。
 - **能力进程重启后的已知限制。** 进程里的东西会丢：画布选区（界面的通知流接回新进程后自动交回）、Logo 模板去重记录（退回模型给的 `exclude_ids`）、正在跑的自动分层（一次性会话还在引擎里跑，但它的工具调用在新进程里找不到主会话而失败，界面那次调用已经报错）。引擎侧，正在跑的设计会话里预加载的画布与媒体工具会退成"需要 ToolSearch/ToolLoad 才能用"：引擎断开重连一个 MCP 服务后不再提升预加载工具，runtime 也没有在 `session/resources/update` 里补发预加载列表的字段；新会话不受影响。渲染截图按 `/cap` 调用时刻的当前账号归属预览分区，切换账号的瞬间可能落到另一个账号的分区。
 
+引擎媒体工具把每次 MCP 调用的取消信号绑定到独立的 MediaService。上传、提交、轮询和下载共用该信号，保存产物前再次检查；不会把信号写到共享服务上。Go 引擎取消 HTTP 请求后，回环 MCP 服务关闭该请求并触发取消。同会话的其他工具调用继续使用自己的信号。
+
+这只终止本地请求等待和取消后尚未开始的保存。外部网关已经受理的生成任务可能继续；已开始的文件写入和原生图像计算不承诺回滚或立即结束。
+
 ## 7. 身份
 
 runtime 二进制有三个子命令：`login`、`serve`、`logout`。
@@ -306,7 +311,7 @@ runtime 二进制有三个子命令：`login`、`serve`、`logout`。
 | 续期 | `serve` 在 access token 到期前 5 分钟刷新 | 同左 |
 | 退出 | `_monkeyai/auth/logout`：撤销网关密钥（`internal/sync` 的 `RevokeKey`）与 token，删除凭据文件；main 再更新账号索引 | `monkeyai-runtime logout --profile-dir <dir> [--server <url>]`，stdin 的 init 行给密钥 |
 
-OAuth 流程本身是 `main/oauth.ts` 的 PKCE 回环回调搬进 runtime，公开客户端仍是 `monkeyai-desktop`，不需要控制面改动。main 不再持有 token；renderer 仍只拿本机连接 token。
+OAuth 流程沿用 PKCE 回环回调和已有授权端点，公开客户端仍是 `monkeyai-desktop`。发现响应声明 scopes_supported 时，runtime 在新登录中显式申请本版 Desktop 所需且受支持的权限，清单见[远程访问授权](REMOTE-RUNTIME-BACKEND.md#身份与权限)。旧服务端未声明这些权限时保留默认授权；刷新旧 token 不扩大范围。main 不再持有 token；renderer 仍只拿本机连接 token。
 
 安装包声明 `monkeyai` 系统协议。macOS/Windows 开发版使用独立的 `monkeyai-dev`。主实例在启动时注册所属协议，并在 ready 前监听 macOS 的 `open-url`；Windows/Linux 复用 `second-instance` 恢复窗口。冷启动由正常启动流程创建窗口。
 
@@ -316,7 +321,7 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 
 ### 7.1 落地
 
-登录在 Go 内核的 `internal/identity`（`login.go` 授权码流程，`login_page.go` 回调页，`identity.go` 保管、续期、撤销）；main 这边是 `runtime-cli.ts`（拉起 `login`/`logout` 子命令、按事件行推进）与 `accounts.ts`（账号索引、profile、数据密钥）。TS 阶段 main 自己登录、再经 `init.credentials` 交接的做法已经退役：`auth.json` 只剩登录态、用户、服务器与数据密钥。旧版本暂存在里面的 token 与网关密钥在升级后第一次拉起 runtime 时经 `init.credentials` 交接给它（它封进 `credentials.enc.json`），runtime 就绪后 main 才从 `auth.json` 去掉，没就绪就留到下次；账号一直算登录着，不用重新登录。
+登录在 Go 内核的 `internal/identity`：`login.go` 执行授权码流程，`login_page.go` 渲染回调页，`oauth.go` 发现端点与权限并发送 token 请求，`credentials.go` 封装凭据文件，`identity.go` 协调并发刷新、重新登录和退出。main 这边是 `runtime-cli.ts`（拉起 `login`/`logout` 子命令、按事件行推进）与 `accounts.ts`（账号索引、profile、数据密钥）。TS 阶段 main 自己登录、再经 `init.credentials` 交接的做法已经退役：`auth.json` 只剩登录态、用户、服务器与数据密钥。旧版本暂存在里面的 token 与网关密钥在升级后第一次拉起 runtime 时经 `init.credentials` 交接给它（它封进 `credentials.enc.json`），runtime 就绪后 main 才从 `auth.json` 去掉，没就绪就留到下次；账号一直算登录着，不用重新登录。
 
 - **登录。** 第 7 节表里的流程：main 在 `user` 事件之后才知道登录的是谁，这时按 `resolveAccountId` 定下账号（新账号的 profile 按用户 ID 建），已有账号换了地址就先停掉它的运行时（它连着旧地址），再把 profile 目录与数据密钥写成 save 行；runtime 落盘时保留同一台服务器上同一个用户的网关密钥，被顶掉的旧 token 顺手撤销。`done` 之后 main 改写 `auth.json`、更新账号索引。已注册系统协议的桌面实例由浏览器确认返回；协议不可用时直接恢复窗口。失败只有错误码：取消与超时是共享的 `login_cancelled`/`login_timeout`，其余由 main 按语言换成可读文案。runtime 报的 `reason`：`cancelled`、`timeout`、`invalid_server`、`network_error`、`listen_failed`、`invalid_authorize_endpoint`、`missing_code`、`access_denied` 等服务端给的 OAuth 错误码、`invalid_token_response`、`http_<状态码>`、`me_<状态码>`、`invalid_user`、`user_mismatch`、`missing_profile_dir`、`profile_dir_unavailable`、`credentials_write_failed`、`login_failed`；协议本身不对时 `invalid_init`、`missing_data_key`、`invalid_save`（退出码 2）。main 自己补的：`runtime_unavailable`、`runtime_exited`、`runtime_killed`、`invalid_authorize_url`、`invalid_user`。
 - **重新登录。** 同一地址重新登录、runtime 就绪时，main 经能力连接调 `_monkeyai/auth/credentials {server}`（只给 `_meta.role = capability` 的连接；`server` 必须是 runtime 正在用的服务器）让它重读凭据文件并入（`Identity.Reload`），立刻刷新目录，不重启、不打断正在跑的任务；runtime 没起来或没就绪就不管它——`serve` 在内存里没有 token 而要用 token 时会自己看一眼文件（login 可能刚写了新的一套），续期前也先重读。带 `tokens`/`gatewayKey` 的交接形式保留给独立运行与迁移。并入时两套 token 都在就留到期晚的那套，同一台服务器上已有的网关密钥保留，换了服务器的丢弃；凭据文件记着属于哪台服务器和哪个用户（`userId`），和 `init` 不一致的一律不用。
@@ -347,9 +352,39 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 
 ## 10. 远程接入怎么接
 
-远程接入的完整方案见 [多机器 Runtime 与设备授权](REMOTE-RUNTIME-PLAN.md)：第一期采用 runtime 主动连接控制面、Desktop 登录后发现自己的机器并经控制面中转的方式。现有 `/acp`、`/cap`、`/files` 作为业务协议基础继续复用，同时补齐设备授权、连接权限、多目标客户端、远程文件传输和任务断线恢复。任务与工作区固定归执行机器上的 runtime；Desktop 切换机器或断线不会迁移或取消已受理的常驻任务。
+远程接入设计见[多设备会话与远程执行方案](REMOTE-RUNTIME-PLAN.md)。用户选择设备，runtime 在该设备上提供执行能力；Desktop 与其随包 runtime 共用安装身份。目标由 server/user/machine 定位，会话和工作区保留在原执行机器。
 
-远端功能由执行机器实际注册的能力决定。无 Electron 的服务器先提供会话、命令和文件能力；设计、浏览器、渲染和交互终端按独立提供方的落地情况开放。设备登录、出站隧道、独立服务和独立更新属于后续实施，不能仅通过更换 `httpBase` 视为已完成。
+首期由在线 Desktop 托管 runtime 主动连接中转，同账号另一 Desktop 可查看、创建和继续旧会话。2026-10-17 确认一个设备工作台固定一个执行设备，默认同窗口切换，也可另开窗口；Desktop 已将绑定单位调整为独立工作台页面；同一页面可在不同窗口显示。控制端断线不取消已受理任务；目标 Desktop 真正退出会停止托管执行。后续提供独立运行与 Mobile。
+
+账号资源、授权、分享与积分继续复用控制端本机 runtime 的服务端代理，不随执行设备切换。设备工作台读取目标会话、配置和资源就绪状态。主进程核验工作台来源与设备，端点、票据、文件引用及异步结果保持原作用域。
+
+终端迁移目标：PTY 的创建和生命周期归执行设备 runtime，界面负责输入和显示。当前终端仍由 Desktop 的 node-pty 提供；上文宿主 IPC 表描述现状，不能用它作为远程终端的执行归属。终端传输单独确定，窗口调整本身不新增服务端协议。
+
+现有 ACP、MCP 与文件接口作为业务基础复用。客户端已实现设备身份与文件引用类型、Go 设备证明和双通道传输基础。runtime 在启动和重新登录时从已确认的 issuer 发现能力，按需执行只认证握手；设备种子与登记版本由原 profile 数据密钥封装，退出时取消在途绑定。只认证不建立业务隧道，旧服务器保持原本机行为。
+
+访问断言与相对租约组件已进入 internal/access。独立远程 HTTP 入口要求签名与实时租约，App.ConnectRemote 校验目标及逐请求权限；本机角色在读取第一帧前登记。远程连接不能声明 capability，只有控制权限的远程观察者能接收审批。消息和公钥格式见服务端契约。
+
+internal/remote 的 endpoint 已连接双 WSS/yamux 和反向控制 HTTP。控制流负责租约交换、心跳及撤销通知；数据重建不阻塞控制续租。Go 中转替身已签发真实访问断言，集成测试经此链路读取并修改 App 的原会话。
+
+internal/remote 的 Service 已接入 App 生命周期，协调开关、条件撤销、控制断线重连和公钥刷新。宿主专用方法 `_monkeyai/device/remote/status`、`set`、`power` 分别提供状态、启停和休眠恢复。Desktop 设置经 main 调用，界面不取得长期凭据；账号、窗口或进程变化后丢弃迟到回应。新登录关闭旧发布，仅恢复身份。
+
+控制端的设备目录与票据使用本机能力专用方法 `_monkeyai/devices/list` 和 `connect`。main 固定窗口目标并供给短期票据，普通轮换不更换 MCP 会话。远程窗口隔离浏览器分区，关闭窗口释放观察连接；尚未适配的原生 IPC 不允许落到本机执行。
+
+internal/operation 已提供持久受理、并发去重与查询。普通 `session/new` 携带 `_meta.operationId` 时，任务使用 runtime 生命周期，先持久登记预分配会话 ID 再调用引擎。`_monkeyai/operations/get` 返回当前目标上的原结果或未知状态；同 ID 的参数冲突被拒绝。初始化只向身份已确认的连接声明已支持的方法，旧连接省略 operationId 时保持原调用行为。
+
+队列 add、sendNow 已复用持久受理，记录稳定消息 ID 与简短回执。入队完成和模型执行完成分别表达；出队后重试不会重新加入消息，发送确认丢失不重放。成功应答读取当前队列。原队列调度位于 session/queue_dispatch.go，编辑和列表变更仍在 queue.go。上传引用接入前，远程队列附件与 prompt 中的 file URI 被拒绝，不能按执行端本机路径导入。
+
+Web 根据可信端点目标和 initialize 的操作能力声明启用远程操作记录。提交先写入设备分区的 IndexedDB；重连查询原标识，不重放变更。界面消费后清理记录，创建中断时保留首次输入并提供草稿恢复。恢复组件校验执行目标、会话和消息标识，不能把另一目标的回应当作原操作结果。
+
+审批与提问现在向会话控制端扇出，父会话观察者也可回答子会话交互。store/interactions 先保存交互，再持久受理首个答案。远程界面通过 `_monkeyai/session/interaction/answer` 提交版本化回答，answerId 同时作为操作标识；其他提示被撤回，确认丢失不再提交。旧 JSON-RPC response 仍可用。界面离开用 abandoned 标记放弃等待，多个请求按会话排队展示。
+
+session/manager.go 只保留组装与会话索引。引擎事件、状态同步、配置、历史、生命周期、输入调度和技能准备已分拆到同包文件；职责和入口见该目录 guidelines.md。
+
+单会话和批量删除也已接入持久操作，成功和部分失败结果保留到会话目录之外。带标识的删除不吞掉引擎或请求的默认工作区清理失败，重复操作返回原结果。客户端的恢复面板可以确认删除结果，已删除会话不再提供打开入口。
+
+条件取消通过 `_meta.executionId` 绑定观察到的执行。runtime 使用引擎 cancelExecution 能力，传入 expected_execution_id；引擎在锁内匹配并取消，返回 matched/stopped。开发扩展与真实二进制验证见 [条件取消记录](research/CANCEL-EXECUTION-2026-10-13.md)。锁定引擎尚未更新；没有执行标识时远程界面拒绝降级取消。
+
+会话、上传、文件读取、预览和多端交互已有实现；历史联调与验收边界见 REMOTE-RUNTIME-TESTING.md。新增工作台布局仍需真实 Mac/Win 验收。Headless 另需独立密钥来源与服务监督；设计、浏览器和交互终端按实际部署的能力开放。
 
 ## 11. 实施顺序
 
@@ -426,7 +461,7 @@ Go 内核在 `apps/runtime`（模块 `github.com/chaitin/MonkeyAI/runtime`，只
 - **键序。** 引擎看到的连接器目录指纹要与 TS 的 `JSON.stringify` 同一串字节，而 Go 的 map 没有键序：解析结果里保留服务端 `tools` 的原文（`internal/sync` 的 `RawToolsKey`），发给客户端前去掉。专家包里的 `expert.json` 同样按 TS 的键序写出，两边算出同一个包版本。
 - **锁。** `session.Manager.mu` 只保护内存状态，从不跨引擎调用或客户端请求持有；能力的生命周期请求、技能包下载与目录刷新都在锁外跑，需要的会话字段先在锁内取一份快照（`sessionView`）。
 - **能力专家包。** `provides.experts` 指向的目录由 `internal/session/capabilityexperts.go` 读出并校验，发布进 `experts/team/local/<id>/<version>`，格式与 TS 完全一致。
-- **新建会话使用一份总预算。** `session/creation.go` 为普通与单轮创建设置 150 秒截止时间；资源准备最多 120 秒，能力生命周期和引擎初始化继续使用剩余时间。调用方更早截止时按较早时间取消。失败回收使用独立的 10 秒 context，避免已取消的创建请求阻止释放；总等待早于前端 ACP 的 180 秒。过期请求不得发布新会话，迟到的引擎实例仍由适配器回收。
+- **新建会话使用一份总预算。** `session/creation.go` 为普通与单轮创建设置 150 秒截止时间；资源准备最多 120 秒，能力生命周期和引擎初始化继续使用剩余时间。普通请求继承调用方更早的截止时间；带 operationId 的已受理创建继承 runtime 生命周期，控制连接结束不取消创建。失败回收使用独立的 10 秒 context，避免已取消的创建任务阻止释放；总等待早于前端 ACP 的 180 秒。创建任务到期后不得发布新会话，迟到的引擎实例仍由适配器回收。
 - **引擎 RPC 的写入也在超时与取消之内。** 新建与恢复的单次 `session/create` 最多 120 秒；新建时还受上述总截止时间限制。资源更新与查询为 30 秒，取消等控制请求为 5 秒。引擎不读 stdin、管道写满时写会一直阻塞：写在单独的 goroutine 里做，调用方等不到就按超时或取消返回，等写锁的后续请求同样如此；堵住的那次写之后仍会完整写完，不会留下半行。超时或取消放弃的 `session/create` 都登记迟到回复处理：引擎迟一步建好的实例由 runtime 销毁，不留下无人跟踪的实例。
 - **待发送列表的落盘失败如实报告。** 增、删、改、移动在写不进磁盘时向调用方报错，被替换的附件只在存上之后才回收。队列消息的发送占位（`dispatchingId`）必须先落盘才发给引擎，存不上就不发：发送后的出队或引擎回显后的出队没存上时，占位还在文件里，这条显示为"发送结果待确认"、队列被它挡住，不会在队首被再取出来发一遍；发送后出队失败也不自动续发下一条。自动暂停（取消、出错、待确认）写不进去时在内存里记着（`queueHeld`），队列照样停住、快照照样显示已暂停，直到用户点继续。
 - **引擎 RPC 的回复与放弃原子交接。** 回复到达与调用方放弃（超时、取消）在同一把锁里分出归属：条目还在等待表里就由放弃的一方处置（要接迟到回复的交给 onLate），已经交付就由调用方照常取走、按成功返回，回复不会两头落空。
