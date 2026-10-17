@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，审查修复与验证见 4.17–4.20；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，审查修复与验证见 4.17–4.21；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.20 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.21 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -271,7 +271,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 沿用老分支的设计：
 
 - 产品名 `MonkeyAI Legacy`，appId `com.chaitin.monkeyai.win7`，数据目录 `%APPDATA%\MonkeyAI Legacy`；与现代版数据不共享，也不自动迁移。
-- 更新源 `…/win7/x64/`，由 `MONKEYAI_WIN7_UPDATE_BASE_URL` 配置；运行时覆盖用 `MONKEYAI_WIN7_UPDATE_URL`。现代版的变量影响不到 Win7 版。
+- 构建共用 `MONKEYAI_UPDATE_BASE_URL` 根地址；Win7 自动追加 `/win7/x64/`，现代 Windows 追加 `/win/x64/`。运行时覆盖完整更新地址仍用 `MONKEYAI_WIN7_UPDATE_URL`。
 - 严格验签：只用 PowerShell 2.0 能执行的命令输出结果，验签、读取产品信息和 SHA512 在同一把文件锁下完成，安装前重新核对 feed 摘要。发布者配置缺失就失败，不放行。
 - 签名证书与现代版相同，`publisherName` 统一读取 `apps/desktop/electron-builder.yml`。公司名匹配证书 CN，DN 配置逐项匹配指定属性；Win7 机器必须先装 SHA-2 补丁。
 - 版本号与现代版一致，同一个 tag 出两个 Windows 包。
@@ -410,7 +410,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 - node-pty 从 npm 锁定归档取得，包内只允许 pty.node、winpty.dll、winpty-agent.exe。Go、ripgrep 与 WinPTY 许可随包。
 - 组装和最终校验逐个核对 Go/Office/原生负载、源码记录、官方 Electron 执行节、CSS 和 Web 文件摘要；关闭能力的二进制与资源不得混入。
 - Electron 22 的七个 fuse 均设置并读回。没有第八个文件协议 fuse；Windows asar 完整性不能作为有效防篡改保证。验收不得再借发行主程序的 RunAsNode 执行脚本。
-- `version:date` 与发布准备同步两个宿主，tag 校验拒绝版本不一致。Win7 源只读 `MONKEYAI_WIN7_UPDATE_BASE_URL`，目录固定 `/win7/x64/`。发布者改为复用现代 Windows 的 `win.signtoolOptions.publisherName`；发行与更新均按同一公司名或 DN 配置核对，见 4.20。
+- `version:date` 与发布准备同步两个宿主，tag 校验拒绝版本不一致。Win7 与其他目标共用 `MONKEYAI_UPDATE_BASE_URL`，目录仍固定 `/win7/x64/`，见 4.21。发布者改为复用现代 Windows 的 `win.signtoolOptions.publisherName`；发行与更新均按同一公司名或 DN 配置核对，见 4.20。
 - `desktop.yml` 新增 Win7 矩阵；日常 CI 新增独立 Windows Win7 构建，并保留现代 CSS 的不阻断报告、增加兼容产物的严格检查。不推送、不触发远端工作流。
 
 本机验证：157 项打包／工具链／CSS 测试通过；冻结锁文件安装通过；三个 WinPTY 文件摘要、PE、N-API 8 检查通过；官方 Windows Electron 归档 SHA256、七个 fuse 改写及执行节不变检查通过；当前引擎 PowerShell overlay 的源摘要匹配。
@@ -620,14 +620,26 @@ canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 
 已有 `WIN_SIGN_SERVER`、`WIN_SIGN_TOKEN` 时，在当前 worktree 打带签名的本地试装包：
 
 ```sh
-env -u MONKEYAI_WIN7_UPDATE_BASE_URL corepack pnpm package --win7 --no-update
+env -u MONKEYAI_UPDATE_BASE_URL corepack pnpm package --win7 --no-update
 ```
 
-正式发行继续要求独立更新地址，以及干净、带版本 tag 且已合入 main 的提交。
+正式发行继续要求更新根地址，以及干净、带版本 tag 且已合入 main 的提交。
 
 验证：195 项打包测试、5 项源码测试通过；现代 desktop 463 通过、1 跳过；Win7 宿主 20 通过、1 个 Windows 用例跳过；两版类型与构建通过，Electron 22 启动 smoke 通过。`pnpm check` 仍只在 4.17 记录的两项画布基线测试失败；后续 desktop、Win7 和浏览器测试已单独执行。日志位于 `node_modules/.cache/win7-validation/publisher-*.log`。
 
 本轮未调用真实签名服务，也未生成新安装包。4.19 的测试包保留原摘要，不包含本节源码调整。没有新增脚本或依赖，未 push，未修改主检出、其他 worktree 或 OhMyAgent 子模块。
+
+### 4.21 共用更新服务器根地址
+
+按用户要求删除 `MONKEYAI_WIN7_UPDATE_BASE_URL` 及其选择函数。所有打包目标和 tag CI 统一读取 `MONKEYAI_UPDATE_BASE_URL`；Secret 优先于同名 Variable。
+
+更新目录仍由目标决定：现代 Windows 使用 `<根地址>/win/x64/`，Win7 使用 `<根地址>/win7/x64/`。预检和实际 builder 参数共用同一地址计算；更新元数据、上传目录及 Win7 产物校验继续保持隔离。
+
+已有更新根地址、`WIN_SIGN_SERVER` 和 `WIN_SIGN_TOKEN` 时，正式发行使用 `corepack pnpm package --win7`，原有 main/tag 门禁继续生效。本地带签名试装使用 4.20 的命令，临时移除共享根地址以生成占位更新配置。
+
+195 项打包回归通过，覆盖同一个根地址生成两个独立目录、缺失配置拦截、builder 参数及 CI 共用配置。完整 `pnpm check` 仍仅在 4.17 的两项画布基线测试失败；现代 desktop 463 通过、1 跳过，Win7 宿主 20 通过、1 跳过，浏览器及 Go host 测试已单独补跑通过。日志位于 `node_modules/.cache/win7-validation/update-base-*.log`。
+
+没有改应用源码，没有增加脚本或依赖；本轮未重新出包或调用真实签名服务。未 push，未修改其他 worktree 或 OhMyAgent 子模块。
 
 ## 5. 从 feat-win7 搬什么
 

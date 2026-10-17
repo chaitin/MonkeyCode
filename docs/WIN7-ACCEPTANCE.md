@@ -25,9 +25,9 @@ MONKEYAI_WIN7_OFFICE_DIR="$PWD/.cache/win7-rust-inputs/office" \
 corepack pnpm package --win7 --unsigned --no-update
 ```
 
-测试包需保持 `MONKEYAI_WIN7_UPDATE_BASE_URL` 未设置。输入必须匹配当前源码、固定工具链与摘要；不能直接拿现代版 Office 或未知 SDK 的产物代替。默认 `.cache/ripgrep-win7/output` 和 `.cache/office-win7/output` 会在源码与摘要一致时自动复用；显式路径无效时拒绝构建。
+测试包需保持 `MONKEYAI_UPDATE_BASE_URL` 未设置。输入必须匹配当前源码、固定工具链与摘要；不能直接拿现代版 Office 或未知 SDK 的产物代替。默认 `.cache/ripgrep-win7/output` 和 `.cache/office-win7/output` 会在源码与摘要一致时自动复用；显式路径无效时拒绝构建。
 
-正式 NSIS 由同一 tag 的 Win7 矩阵构建，必须提供独立更新根地址和签名服务配置；发布者复用 `apps/desktop/electron-builder.yml` 的 `win.signtoolOptions.publisherName`，无需另填 Subject。先核对发行 SHA256SUMS，再安装。不要把日常 CI 的 unsigned 目录包交付给用户。
+正式 NSIS 由同一 tag 的 Win7 矩阵构建，共用 MONKEYAI_UPDATE_BASE_URL，自动追加 /win7/x64/，并使用已有签名服务配置；发布者复用 `apps/desktop/electron-builder.yml` 的 `win.signtoolOptions.publisherName`，无需另填 Subject。先核对发行 SHA256SUMS，再安装。不要把日常 CI 的 unsigned 目录包交付给用户。
 
 把 `.cache/win7-acceptance` 整目录复制到目标机。在普通用户的 PowerShell 中运行：
 

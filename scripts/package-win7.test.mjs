@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-import { artifactNamePrefixes, artifactNameTemplate, parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, desktopDirectory, updateBase } from './package-config.mjs'
+import { artifactNamePrefixes, artifactNameTemplate, parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, desktopDirectory } from './package-config.mjs'
 import { cleanBuildInputs, packageCommands, verifyWin7BuildInputs, windowsPublisherName, windowsSigningPlan } from './package.mjs'
 import { binFiles, goPrograms, resourcesProblems, WIN7_BIN_FILTER, WIN7_BUILD_FILES } from './package-manifest.mjs'
 import { expectedFuses, EXPECTED_FUSES } from './package-fuses.mjs'
@@ -64,12 +64,17 @@ test('Win7 只接受 x64 NSIS，默认现代目标与路径不变', () => {
   assert.equal(artifactNamePrefixes('MonkeyAI Legacy', '26.1015.1', target)[0], 'MonkeyAI-26.1015.1-win7-x64.')
 })
 
-test('更新源保持独立，不回退现代 Windows 地址', () => {
-  assert.equal(updateBase({MONKEYAI_UPDATE_BASE_URL:'https://modern.test'},target),undefined)
-  assert.throws(() => resolveUpdateFeed(undefined,target),/MONKEYAI_WIN7_UPDATE_BASE_URL/)
-  assert.equal(updateFeedUrl('https://updates.test/releases',target),'https://updates.test/releases/win7/x64/')
-  assert.equal(updateFeedUrl('https://updates.test/releases',{os:'win',arch:'x64'}),'https://updates.test/releases/win/x64/')
-  assert.throws(() => validateReleaseEnvironment({MONKEYAI_UPDATE_BASE_URL:'https://modern.test'},target),/MONKEYAI_WIN7_UPDATE_BASE_URL/)
+test('共用更新根地址，预检和 builder 仍隔离现代与 Win7 更新目录', () => {
+  const env = { MONKEYAI_UPDATE_BASE_URL: 'https://updates.test/releases/', WIN_SIGN_SERVER: 'https://sign.test', WIN_SIGN_TOKEN: 'fixture' }
+  for (const [current, platform] of [[target, 'win7'], [{ os: 'win', arch: 'x64' }, 'win']]) {
+    const expected = `https://updates.test/releases/${platform}/x64/`
+    const feed = validateReleaseEnvironment(env, current)
+    assert.equal(feed, expected)
+    assert.equal(resolveUpdateFeed(env.MONKEYAI_UPDATE_BASE_URL, current), expected)
+    assert.equal(updateFeedUrl(env.MONKEYAI_UPDATE_BASE_URL, current), expected)
+    assert.ok(packageCommands('/repo', current, feed).at(-1).args.includes(`--config.publish.url=${expected}`))
+    assert.throws(() => validateReleaseEnvironment({ ...env, MONKEYAI_UPDATE_BASE_URL: '' }, current), /MONKEYAI_UPDATE_BASE_URL/)
+  }
 })
 
 test('Win7 签名复用现代 publisherName，仅用已有签名服务配置即可生成 builder 参数', t => {
@@ -77,7 +82,7 @@ test('Win7 签名复用现代 publisherName，仅用已有签名服务配置即�
   t.after(() => rmSync(project, { recursive: true, force: true }))
   mkdirSync(join(project, 'apps/desktop'), { recursive: true })
   const config = join(project, 'apps/desktop/electron-builder.yml')
-  const env = { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'fixture', MONKEYAI_WIN7_UPDATE_BASE_URL: 'https://updates.example.test' }
+  const env = { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'fixture', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test' }
   for (const name of ['共享发布者', 'CN=Publisher, O=Org']) {
     writeFileSync(config, yaml.dump({ win: { signtoolOptions: { publisherName: name } } }))
     const publisherName = windowsPublisherName(project)

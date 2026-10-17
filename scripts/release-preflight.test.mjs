@@ -119,6 +119,7 @@ test('tag preflight and packaging share Secret-first configuration before depend
   assert.ok(steps.indexOf(preflight) < steps.indexOf(install))
   assert.equal(preflight.env, build.env, 'one YAML environment mapping serves preflight and packaging')
   assert.equal(preflight.env.MONKEYAI_UPDATE_BASE_URL, '${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}')
+  assert.deepEqual(Object.keys(preflight.env).filter(key => key.endsWith('UPDATE_BASE_URL')), ['MONKEYAI_UPDATE_BASE_URL'])
   assert.ok(preflight.run.includes('"$GITHUB_REF_NAME"'))
   assert.ok(preflight.run.includes('${{ matrix.target }}'))
   assert.ok(build.run.includes('${{ matrix.target }}'))

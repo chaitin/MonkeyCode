@@ -11,7 +11,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
 - `desktop.yml`：现代四目标与 Win7 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
-更新地址优先读取 Secret，兼容同名 Variable。
+所有目标的更新根地址共用 MONKEYAI_UPDATE_BASE_URL，Secret 优先于同名 Variable；Win7 追加 /win7/x64/，现代 Windows 追加 /win/x64/。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。
 签名凭据缺失只降级不失败，因此正式发版前要确认 job 日志里没有降级 warning。
 签名与公证值仅交给签名模式的预检和打包步骤；打包脚本再只把它们交给 electron-builder 子进程。Windows 签名验证步骤只在签名模式运行。
@@ -37,8 +37,8 @@ macOS 两个目标经 matrix.proxy 走 HTTP 代理（http://10.9.255.3:8123，�
 self-hosted runner 需支持免密 sudo（setup-chrome 装依赖），desktop 的 Linux 冒烟还需 xvfb-run。
 desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-sandbox 的 owner/setuid 无法解决；仅资源与 payload smoke 命令显式设置 MONKEYAI_TEST_NO_SANDBOX=1，不传给打包步骤，macOS/Windows 保持默认参数，产品与发行 sandbox 保持启用。不为测试增加 SYS_ADMIN 或 privileged 容器权限。
 
-Win7 tag 不参与缺凭据时的自动 unsigned 降级，保持严格签名；WebDAV 与 artifact 都按独立宿主和 win7/x64 目录收集。
-Win7 日常任务与 tag 矩阵均在 Windows x64 runner 激活 MSVC，安装固定 nightly/rust-src 与 Rust 1.77.2；原生编译 Office/ripgrep 后组装并校验独立目录。日常产物不签名且不发布；tag 使用独立更新源，发布者复用现代 Windows 配置。两者都不能记成真实 Win7 验收。
+Win7 tag 不参与缺凭据时的自动 unsigned 降级，保持严格签名；共用更新根地址，WebDAV 与 artifact 仍按独立宿主和 win7/x64 目录收集。
+Win7 日常任务与 tag 矩阵均在 Windows x64 runner 激活 MSVC，安装固定 nightly/rust-src 与 Rust 1.77.2；原生编译 Office/ripgrep 后组装并校验独立目录。日常产物不签名且不发布；tag 使用独立更新目录，发布者复用现代 Windows 配置。两者都不能记成真实 Win7 验收。
 Win7 工具链准备统一由 package 入口调用；Mac 直接交叉编译，不再默认上传跨机中转产物。
 Win7 单测、兼容层、平台、启动、颜色和布局分别执行；任何命令失败都会阻断任务。颜色和布局使用同一次检出的现代与兼容 Web 产物。
 Win7 job 还在现代 Windows 执行验收夹具（报告 win7=false）；tag 附上独立验收工具包。不得借发行主程序的 Node 模式执行探针。

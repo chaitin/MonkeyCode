@@ -16,7 +16,7 @@ import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './pack
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
-import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, desktopDirectory, artifactPlatform, artifactNamePrefixes, updateBase } from './package-config.mjs'
+import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, desktopDirectory, artifactPlatform, artifactNamePrefixes } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
@@ -398,7 +398,7 @@ export function writePackageChecksums(project, target) {
 async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
-    console.log('--win7：独立 Windows x64 兼容版，使用 MONKEYAI_WIN7_UPDATE_BASE_URL；签名发布者复用现代 Windows 配置。')
+    console.log('--win7：独立 Windows x64 兼容版，共用 MONKEYAI_UPDATE_BASE_URL，更新目录为 /win7/x64/；签名发布者复用现代 Windows 配置。')
     console.log('--unsigned：显式禁用签名与公证及其校验；仍执行发行版本、来源、更新地址和产物门禁。')
     console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir] [--no-update] [--win-target nsis|zip,…]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n--win-target 覆盖 Windows 产物形态（默认按 electron-builder.yml 的 nsis）；Linux 上交叉打包可给 zip。\n更新根目录用 MONKEYAI_UPDATE_BASE_URL 指定；--no-update 才允许打出带占位更新地址的包。\n配置了更新根目录就是发行包：工作区必须干净，HEAD 必须打着与版本一致的 tag 且在 origin/main 上。\n产物位于 apps/desktop/dist；只打包，不发布。')
     return
@@ -407,7 +407,7 @@ async function main() {
   const win7Inputs = verifyWin7BuildInputs(root, target)
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   verifyDiskSpace(root)
-  const feed = resolveUpdateFeed(updateBase(process.env, target), target)
+  const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
   const release = Boolean(feed)
   const { version } = JSON.parse(readFileSync(join(desktopDirectory(root, target), 'package.json'), 'utf8'))
   if (release) {
