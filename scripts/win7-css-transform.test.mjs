@@ -84,6 +84,20 @@ test('有条件、注册或 important 的颜色来源不被错误地展开成全
   assert.doesNotThrow(() => transformWin7Css('@layer theme{:root{--color:red}}' + alias + use))
 })
 
+test('跨层覆盖与匿名层必须显式拒绝，单层重开仍按源码顺序取值', () => {
+  const use = ':root{--alias:var(--color)}.x{color:color-mix(in srgb,var(--alias),transparent)}'
+  for (const definitions of [
+    ':root{--color:red}@layer theme{:root{--color:blue}}',
+    '@layer high,low;@layer low{:root{--color:red}}@layer high{:root{--color:blue}}',
+  ]) assert.throws(() => transformWin7Css(definitions + use), /spans cascade layers/)
+  for (const definitions of ['@layer{:root{--color:red}}', '@layer outer{@layer inner{:root{--color:red}}}']) {
+    assert.throws(() => transformWin7Css(definitions + use), /explicit cascade support/)
+  }
+  const result = transformWin7Css('@layer theme{:root{--color:red}}@layer theme{:root{--color:blue}}' + use)
+  const id = Object.keys(result.report.mixes)[0]
+  close(rgb(valuesAt(result.css, ':root')[id]).b, 1)
+})
+
 test('条件中的混色改成受支持颜色；未知继承色与布局不会静默删除', () => {
   const result = transformWin7Css('@supports (color:color-mix(in lab,red,red)){.x{color:oklch(.5 0 0)}}')
   assert.equal(analyzeStylesheets([{file:'fixture.css',css:result.css}]).summary.total,0)

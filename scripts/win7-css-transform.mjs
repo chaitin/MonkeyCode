@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
  * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，镜像主题变量并返回转换记录。
- * [POS]: 构建后转换核心；未知级联或动态颜色明确失败，不改动现代产物。
+ * [POS]: 构建后转换核心；拒绝跨层覆盖、未知级联或动态颜色，不改动现代产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
@@ -84,12 +84,20 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
   root.walkDecls(decl => { decl.value = transformValue(decl.value) })
   root.walkAtRules(rule => { rule.params = transformValue(rule.params, true) })
   const dependencies = new Set([...expressions.values()].flatMap(entry => [...entry.variables]))
-  for (const name of dependencies) for (const definition of definitions.get(name) ?? []) {
-    // 条件、注册属性与 important 会改变级联；当前主题求值器不能将它们当成普通覆盖。
-    if (definition.important || definition.kind === 'registration' || definition.context.some(entry => entry.type === 'atrule' && entry.name !== 'layer')) {
-      throw new Error(`Color definition needs explicit cascade support: ${name}: ${definition.selector ?? definition.kind}`)
+  for (const name of dependencies) {
+    const sources = definitions.get(name) ?? []
+    const layers = new Set(sources.map(definition => JSON.stringify(definition.context.filter(entry => entry.type === 'atrule' && entry.name === 'layer').map(entry => entry.params))))
+    // 当前只展开单层内的主题。跨层覆盖不能按源码先后决定胜者。
+    if (layers.size > 1) throw new Error(`Color definition spans cascade layers: ${name}`)
+    for (const definition of sources) {
+      const layer = definition.context.filter(entry => entry.type === 'atrule' && entry.name === 'layer')
+      if (layer.length > 1 || layer.some(entry => !entry.params.trim())) throw new Error(`Color definition needs explicit cascade support: ${name}: nested or anonymous layer`)
+      // 条件、注册属性与 important 会改变级联；当前主题求值器不能将它们当成普通覆盖。
+      if (definition.important || definition.kind === 'registration' || definition.context.some(entry => entry.type === 'atrule' && entry.name !== 'layer')) {
+        throw new Error(`Color definition needs explicit cascade support: ${name}: ${definition.selector ?? definition.kind}`)
+      }
+      for (const nested of directVariables(definition.value)) dependencies.add(nested)
     }
-    for (const nested of directVariables(definition.value)) dependencies.add(nested)
   }
   const generated = []
   for (const context of contexts) {
