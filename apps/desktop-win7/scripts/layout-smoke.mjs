@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实 Electron、两套 CSS 与共享 Textarea 组件。
  * [OUTPUT]: 验证三种缩放、十八组主题下的布局与输入行为，保存截图和 JSON。
- * [POS]: 兼容样式烟测；本机证据不能代替 Windows 字体和 DPI 验收。
+ * [POS]: 兼容样式烟测；测试窗口后台仍推进动画帧，本机结果不代替 Windows 字体和 DPI 验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -70,8 +70,9 @@ try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const config = join(temporary, flavor + '.json'), main = join(temporary, flavor + '.cjs'), result = join(output, flavor + '.json')
     writeFileSync(config, JSON.stringify({ css, js: bundle.outputFiles[0].text, output, result, flavor, url: `http://127.0.0.1:${server.address().port}/` }))
+    // 测量依赖动画帧；切回编辑器或另一个测试窗口时也必须继续执行。
     writeFileSync(main, `const {app,BrowserWindow}=require('electron');const fs=require('fs');const input=JSON.parse(fs.readFileSync(${JSON.stringify(config)},'utf8'));app.setPath('userData',${JSON.stringify(join(temporary, flavor))});
-app.whenReady().then(async()=>{app.dock?.hide();const win=new BrowserWindow({show:true,width:1000,height:800,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});await win.loadURL(input.url);await win.webContents.insertCSS(input.css);const results=[];
+app.whenReady().then(async()=>{app.dock?.hide();const win=new BrowserWindow({show:true,width:1000,height:800,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});await win.loadURL(input.url);await win.webContents.insertCSS(input.css);const results=[];
 for(const zoom of [1,1.25,1.5]) for(const dark of [false,true]) for(const accent of ['','ink','clay','green','teal','blue','indigo','purple','pink']) {
 win.webContents.setZoomFactor(zoom);
 await win.webContents.executeJavaScript('document.documentElement.className='+JSON.stringify(dark?'dark':'')+';document.documentElement.dataset.accent='+JSON.stringify(accent)+';document.body.innerHTML='+JSON.stringify('<main style="padding:24px;background:var(--background);color:var(--foreground);min-height:100vh"><h2>模型、附件与中文输入</h2><div class="composer-menu composer-model-menu" style="width:360px"><div class="composer-model-list"><div data-slot="dropdown-menu-radio-group"><div data-slot="dropdown-menu-group">'+[1,2].map(i=>'<div class="composer-menu-model-row" data-shared><span>◎</span><span>中文 Model '+i+'</span><span>所有者</span><span>×'+i+'.0</span></div>').join('')+'</div></div></div></div><div style="margin:20px;color:var(--primary)"><button class="attachment-image" data-variant="thumb" data-state="ready"><span style="display:block;width:120px;height:72px;background:#999">图片预览</span></button></div><div id="react"></div></main>'));
