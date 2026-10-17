@@ -5,7 +5,7 @@
 成员清单：
 
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
-- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 Electron API；验证安装顺序与重复安装。
+- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 Electron API，含 WebFrameMain.isDestroyed；验证安装顺序与重复安装。
 - `platform-smoke.mjs`：真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
 
 - `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消；按语言的默认品牌与产品名留空时的兜底。
@@ -48,7 +48,7 @@
 - `html-preview-smoke.mjs`：真实 Electron 验证预览键盘、存储、截图及隔离；翻页转发保留完整 Chromium 按键周期且每键只转发一次；受保护 /files/ 图片可加载，其他本机图片/请求仍被 CSP 阻断。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
 - `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立。
-- `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
+- `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活窗口筛选、空 URL、frame 销毁与恢复。
 - `logging.test.mjs`：验证日志回显、轮转、原生视口经 preload 落盘及字段校验；两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
 - `office-preview-host.test.mjs`：验证文件拉取、缓存与上传流程，以及预览视图隔离、撤销和数量上限。

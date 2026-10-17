@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实 Electron 22、平台适配、共享 HTML/终端宿主与本机 HTTP 服务。
- * [OUTPUT]: 验证网络、协议、视图、导航、frame 隔离、截图与 PTY。
+ * [INPUT]: 依赖真实 Electron 22、平台适配、共享 IPC/更新控制器、HTML/终端宿主与本机 HTTP 服务。
+ * [OUTPUT]: 验证更新 IPC 广播、渲染崩溃恢复、网络、视图、frame 隔离、截图与 PTY。
  * [POS]: G0/P2 原生回归；在现代宿主运行不替代 Win7 目标机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,15 +16,23 @@ import { electronEnvironment } from '../../desktop/scripts/electron-environment.
 const require = createRequire(import.meta.url)
 const dir = mkdtempSync(join(tmpdir(), 'monkeyai-legacy-platform-'))
 const source = name => JSON.stringify(resolve(import.meta.dirname, name))
+writeFileSync(join(dir, 'ipc-preload.cjs'), `
+const { contextBridge, ipcRenderer } = require('electron');
+const states = [];
+ipcRenderer.on('update:state', (_event, value) => states.push(value.state));
+contextBridge.exposeInMainWorld('updateProbe', { check: () => ipcRenderer.invoke('update:check'), states: () => states });
+`)
 writeFileSync(join(dir, 'entry.ts'), `
 import ${source('../src/compat/install.ts')};
 import ${source('../src/adapters/install.ts')};
 import { platform } from ${source('../src/adapters/platform.ts')};
 import { HtmlPreviewHost } from ${source('../../desktop/src/main/html-preview-host.ts')};
 import { TerminalHost } from ${source('../../desktop/src/main/terminal-host.ts')};
+import { handle, liveWindows, none, rendererAlive } from ${source('../../desktop/src/main/ipc.ts')};
+import { createUpdateController } from ${source('../../desktop/src/main/update-controller.ts')};
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { app, BrowserWindow, protocol, session } from 'electron';
+import { EventEmitter, once } from 'node:events';
+import { app, BrowserWindow, ipcMain, protocol, session } from 'electron';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -66,8 +74,25 @@ app.whenReady().then(async()=>{
   await assert.rejects(platform.fetch(pathToFileURL(file+'.missing').href));
   phase='protocol';
   platform.registerAppProtocol('app',request=>new Response('<!doctype html><title>Host</title>',{headers:{'content-type':'text/html'}}));
-  owner=new BrowserWindow({show:false,width:800,height:600,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
-  await owner.loadURL('app://monkeyai');owner.show();app.focus({steal:true});await delay(200);
+  owner=new BrowserWindow({show:false,width:800,height:600,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:join(__dirname,'ipc-preload.cjs')}});
+  await owner.loadURL('app://monkeyai');
+  phase='update IPC';
+  const updater=new EventEmitter();
+  updater.checkForUpdates=async()=>{const info={version:'26.1017.2'};updater.emit('update-not-available',info);return {updateInfo:info};};
+  const updates=createUpdateController(updater,status=>{for(const window of liveWindows())window.webContents.send('update:state',status);});
+  handle('update:check',none,()=>updates.check('manual'));
+  for(const recovered of [false,true]){
+    if(recovered){
+      phase='renderer crash';const gone=once(owner.webContents,'render-process-gone');owner.webContents.forcefullyCrashRenderer();await gone;
+      assert.equal(rendererAlive(owner),false);assert.equal(liveWindows().includes(owner),false);
+      await owner.loadURL('app://monkeyai');
+    }
+    const result=await owner.webContents.executeJavaScript('window.updateProbe.check()');assert.equal(result.state,'none');
+    assert.equal(rendererAlive(owner),true);
+    await delay(50);assert.deepEqual(await owner.webContents.executeJavaScript('window.updateProbe.states()'),['checking','none']);
+  }
+  updates.dispose();ipcMain.removeHandler('update:check');
+  owner.show();app.focus({steal:true});await delay(200);
   phase='view';
   const view=platform.createView(owner.id,'account-a');assert.equal(owner.getBrowserViews().length,0);
   view.setBounds({x:10,y:20,width:320,height:240});view.setVisible(true);assert.equal(owner.getBrowserViews().length,1);
@@ -100,7 +125,7 @@ app.whenReady().then(async()=>{
   terminal.resize(scope,owner.id,tty.id,90,30);terminal.release();
   phase='dispose';
   const gone=once(view.webContents,'destroyed');view.dispose();await gone;phase='release';second.dispose();previews.release();
-  console.log('WIN7_PLATFORM_OK '+JSON.stringify({host:process.platform,electron:process.versions.electron,fetch:true,protocol:true,views:true,history:true,frames:true,preview:true,screenshot:true,pty:true}));
+  console.log('WIN7_PLATFORM_OK '+JSON.stringify({host:process.platform,electron:process.versions.electron,updateIpc:true,rendererRecovery:true,fetch:true,protocol:true,views:true,history:true,frames:true,preview:true,screenshot:true,pty:true}));
 }).then(()=>{terminal?.release();previews?.release();server?.closeAllConnections();server?.close();app.exit(0)}).catch(error=>{console.error(phase,error);app.exit(1)});
 `)
 try {

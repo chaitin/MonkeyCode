@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 IPC 模块、窗口及主 frame 生命周期替身。
+ * [OUTPUT]: 验证可信发送方、参数校验和两代 Electron 共用的存活窗口筛选。
+ * [POS]: 主进程 IPC 边界回归；失效 frame 不进入状态广播。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -9,11 +15,11 @@ const code = ts.transpileModule(readFileSync(new URL('../src/main/ipc.ts', impor
 
 function fixture() {
   const handlers = new Map()
-  const webContents = { mainFrame: {} }
+  const webContents = { mainFrame: { url: '' }, isDestroyed: () => false }
   // 同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents
   const childView = { mainFrame: {} }
-  const window = { webContents }
-  const electron = { ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, BrowserWindow: { fromWebContents: contents => (contents === webContents || contents === childView ? window : null) } }
+  const window = { webContents, isDestroyed: () => false }
+  const electron = { ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, BrowserWindow: { fromWebContents: contents => (contents === webContents || contents === childView ? window : null), getAllWindows: () => [window] } }
   const module = { exports: {} }
   new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : require(name), module.exports, module)
   return { ipc: module.exports, handlers, window, childView, event: { sender: webContents, senderFrame: webContents.mainFrame } }
@@ -49,4 +55,37 @@ test('argument helpers reject wrong types, empty text, out-of-range integers and
   for (const value of [-1, 11, 1.5, '3', Number.NaN, Number.MAX_SAFE_INTEGER + 2]) assert.throws(() => ipc.integer(value, 'bad', 0, 10), /bad/)
   assert.deepEqual(ipc.record({ a: 1 }, 'bad'), { a: 1 })
   for (const value of [null, [], 'x', 1]) assert.throws(() => ipc.record(value, 'bad'), /bad/)
+})
+
+test('没有 frame.isDestroyed 的 Electron 22 窗口仍可广播；空 URL 也是有效 frame', () => {
+  const f = fixture()
+  assert.equal(f.window.webContents.mainFrame.isDestroyed, undefined)
+  for (const url of ['', 'app://monkeyai/login']) {
+    f.window.webContents.mainFrame.url = url
+    assert.equal(f.ipc.rendererAlive(f.window), true)
+    assert.deepEqual(f.ipc.liveWindows(), [f.window])
+  }
+})
+
+test('已销毁的窗口和 WebContents 不读取主 frame', () => {
+  const f = fixture()
+  let reads = 0
+  Object.defineProperty(f.window.webContents, 'mainFrame', { get() { reads++; throw new Error('must not read frame') } })
+  f.window.isDestroyed = () => true
+  assert.equal(f.ipc.rendererAlive(f.window), false)
+  assert.equal(reads, 0)
+  f.window.isDestroyed = () => false
+  f.window.webContents.isDestroyed = () => true
+  assert.equal(f.ipc.rendererAlive(f.window), false)
+  assert.equal(reads, 0)
+})
+
+test('崩溃或切换期间失效的主 frame 被排除，恢复后重新加入广播', () => {
+  const f = fixture()
+  f.window.webContents.mainFrame = { get url() { throw new Error('Render frame was disposed before WebFrameMain could be accessed') } }
+  assert.equal(f.ipc.rendererAlive(f.window), false)
+  assert.deepEqual(f.ipc.liveWindows(), [])
+  f.window.webContents.mainFrame = { url: 'app://monkeyai' }
+  assert.equal(f.ipc.rendererAlive(f.window), true)
+  assert.deepEqual(f.ipc.liveWindows(), [f.window])
 })

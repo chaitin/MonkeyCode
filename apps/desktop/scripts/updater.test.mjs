@@ -323,10 +323,10 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
     updater.checkForUpdates = async () => { updater.emit('update-available', { version: '26.909.1' }); return { updateInfo: { version: '26.909.1' } } }
     const timer = { unref() {} }
     // IPC 只接受主窗口主 frame；handler 调用统一注入可信事件
-    const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, send: (_, status) => emitted.push(status) }
+    const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, send: (_, status) => emitted.push(status) }
     const window = { isDestroyed: () => false, webContents }
     // 渲染进程崩溃后的窗口：BrowserWindow 和 WebContents 都还在，只有主 frame 没了，广播必须跳过它
-    const dead = { isDestroyed: () => false, webContents: { mainFrame: { isDestroyed: () => true }, isDestroyed: () => false, send: () => { throw new Error('sent to a dead renderer') } } }
+    const dead = { isDestroyed: () => false, webContents: { mainFrame: { get url() { throw new Error('Render frame was disposed') } }, isDestroyed: () => false, send: () => { throw new Error('sent to a dead renderer') } } }
     const event = { sender: webContents, senderFrame: webContents.mainFrame }
     const electron = { app: { isPackaged: packaged, once: lifecycle.once.bind(lifecycle) }, ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) }, BrowserWindow: { getAllWindows: () => [window, dead], fromWebContents: contents => (contents === webContents ? window : null) }, Notification: { isSupported: () => false } }
     const ipc = { exports: {} }

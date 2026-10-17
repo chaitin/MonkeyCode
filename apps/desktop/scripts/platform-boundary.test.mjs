@@ -27,6 +27,7 @@ declare const wrapped: NativeView
 const view = new View()
 owner.contentView.addChildView(view)
 owner.contentView.removeChildView(view)
+owner.webContents.mainFrame.isDestroyed()
 view.setVisible(true)
 view.webContents.navigationHistory.goBack()
 view.webContents.on('will-frame-navigate', () => {})
@@ -53,6 +54,7 @@ function violations(file) {
     if (symbol?.declarations?.some(decl => /[/\\]electron[/\\]electron\.d\.ts$/.test(decl.getSourceFile().fileName))) {
       const name = symbol.getName()
       if (always.has(name)) found.add(name)
+      if (name === 'isDestroyed' && symbol.declarations.some(decl => decl.parent.name?.getText() === 'WebFrameMain')) found.add('WebFrameMain.isDestroyed')
       if (name === 'fetch' || name === 'handle') {
         for (const decl of symbol.declarations) {
           let parent = decl.parent
@@ -76,7 +78,7 @@ test('main 与 preload 只能经平台调用版本敏感 API', () => {
 })
 
 test('门禁识别别名、解构与下标访问，允许 NativeView 的同名方法', () => {
-  assert.deepEqual(violations(program.getSourceFile(fixture)), [...always, 'will-frame-navigate', 'net.fetch', 'protocol.handle'].sort())
+  assert.deepEqual(violations(program.getSourceFile(fixture)), [...always, 'will-frame-navigate', 'net.fetch', 'protocol.handle', 'WebFrameMain.isDestroyed'].sort())
 })
 
 test('现代入口先安装平台，未安装和重复安装均报错', () => {

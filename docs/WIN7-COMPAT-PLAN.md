@@ -4,7 +4,9 @@
 
 试装已发现新建任务错误：旧包仍请求已关闭的设计能力。源码修复见 4.24；4.23 的签名包不包含修复，须重新出包后验收。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。功能已由 PR #24 合入 main；4.22 在 main `fd919b89` 上修复首次安装 xwin 的失败。实施状态与验证边界见 4.9–4.24 节。
+检查更新另发现主 frame 存活检测不兼容 Electron 22，修复见 4.25。现有 `v26.1017.2` tag 不含该修复，后续出包须使用包含修复的新版本。
+
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。功能已由 PR #24 合入 main；4.22 在 main `fd919b89` 上修复首次安装 xwin 的失败。实施状态与验证边界见 4.9–4.25 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -195,7 +197,7 @@ preload 的 `bridge.ts` 导出 `exposeHostApi(getPathForFile)`。现代 `preload
 
 不增加 `runtimeEntry` 或 `flavor`；运行时已是 Go，业务不需要版本标识。P2 的能力开关控制进程、MCP 注册与界面入口。`UpdateSecurity` 提供下载验签和锁内复验安装，并在启动安装器前调用宿主回收运行时。
 
-`platform-boundary.test.mjs` 通过 TypeScript 符号检查 main/preload：禁止直用原生视图、导航历史、协议处理、网络 fetch、文件路径读取和 frame 导航事件。平台返回的 NativeView 同名方法允许使用；别名、解构和下标访问纳入检查。
+`platform-boundary.test.mjs` 通过 TypeScript 符号检查 main/preload：禁止直用原生视图、导航历史、协议处理、网络 fetch、文件路径读取、frame 导航事件和 `WebFrameMain.isDestroyed`。平台返回的 NativeView 同名方法允许使用；别名、解构和下标访问纳入检查。
 
 Win7 的 `protectFrames` 已用 `webRequest.onBeforeRequest` 实现。一个 session 只能挂一个监听，同一 session 的规则须合并；主窗口默认例外、HTML 全拒绝与 Office 来源白名单都须保留。
 
@@ -685,6 +687,18 @@ canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 
 现代桌面首次并行运行时，`data-storage.test.mjs:327` 的“退出期间不开始删除”时序断言失败；单例复验与完整串行套件均通过，后者为 486 项。没有修改断言或桌面业务。
 
 验证日志位于 `.cache/win7-session-*.log`。本轮签名服务配置未提供，没有重新生成安装包；4.23 的包仍需用包含此修复的源码重打。未 push，未修改引擎子模块。
+
+### 4.25 检查更新时的主 frame 存活检测
+
+用户点击检查更新后，`update:check` 返回 `mainFrame.isDestroyed is not a function`。异常来自 `updater.ts` 广播状态时调用的 `liveWindows()`；公共 `rendererAlive()` 使用了 Electron 22 没有的 `WebFrameMain.isDestroyed()`。同一检测还用于浏览器控制广播和主窗口崩溃恢复。
+
+改用两版共有的 `mainFrame.url` getter 检测 frame 是否失效。窗口与 WebContents 已销毁时先返回 false；getter 抛错也返回 false，空 URL 仍视为有效 frame。发送方身份校验保持不变。没有新增版本分支或平台方法；[Electron 22 的 URL getter](https://github.com/electron/electron/blob/v22.3.27/shell/browser/api/electron_api_web_frame_main.cc) 与[现代版的存活检查](https://github.com/electron/electron/blob/v44.1.1/shell/browser/api/electron_api_web_frame_main.cc) 都检查底层 frame 的释放状态。门禁新增对主进程直接使用 `WebFrameMain.isDestroyed` 的检查。
+
+补充单测覆盖没有该方法的旧版 frame、空 URL、窗口与 WebContents 销毁、frame 崩溃及恢复。更新测试的窗口替身改成旧版可用的接口。原 Electron 22 平台 smoke 增加真实渲染页面的 `update:check` 请求和状态广播，并在强制崩溃、重新加载后再次检查；更新结果由替身提供，不访问真实更新源或调用安装器。
+
+验证：现代 desktop 489 项通过；Win7 宿主 20 通过、1 个 Windows 用例跳过；两版类型检查与构建通过。macOS 上真实 Electron 22 平台及启动 smoke 通过；Electron 22/44 的实际存活检测在创建、加载、崩溃、恢复、销毁五种状态均符合预期，现代版结果与原检测一致。修改文件 lint 通过；完整 `pnpm check` 仍在 4.24 已复现的两处桌面 lint 基线报错退出，未改这些文件。
+
+日志位于 `.cache/win7-frame-*.log`。本轮未验证 Win7 实机、真实更新源、签名下载和安装；没有重打安装包、移动现有 tag 或 push。旧包的检查更新入口受影响，须手动安装包含此修复的新包后再验收自动更新。
 
 ## 5. 从 feat-win7 搬什么
 

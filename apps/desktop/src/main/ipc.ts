@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Electron 窗口、主 frame 属性与协议错误码。
+ * [OUTPUT]: 提供可信 IPC 注册、参数校验与存活窗口筛选。
+ * [POS]: 共享主进程的 IPC 边界；子视图不能调用宿主通道，失效 frame 不接收广播。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 
@@ -19,7 +25,10 @@ export function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
  * 往那里 send 不抛错，只会在日志里留一条 Electron 的 "Render frame was disposed"，页面什么也收不到。
  */
 export function rendererAlive(win: BrowserWindow): boolean {
-  return !win.isDestroyed() && !win.webContents.isDestroyed() && !win.webContents.mainFrame.isDestroyed()
+  if (win.isDestroyed() || win.webContents.isDestroyed()) return false
+  // 两代 Electron 的 url getter 都会拒绝已销毁的 frame；空 URL 仍表示 frame 存在。
+  try { return typeof win.webContents.mainFrame.url === 'string' }
+  catch { return false }
 }
 
 export function liveWindows(): BrowserWindow[] {

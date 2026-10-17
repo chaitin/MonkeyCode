@@ -17,7 +17,7 @@
 - `ensure-electron.mjs`：独立校验官方摘要后准备本机构建用 Electron 22。
 - `fetch-encoding.test.mjs`：验证 Undici 解压层数补丁与失败后的连接可用性。
 - `frames.test.mjs`：验证同 session 规则合并、默认拒绝、未知身份与销毁回收。
-- `platform-smoke.mjs`：真实 Electron 22 验证网络、协议、BrowserView、HTML、截图与 PTY；不能替代 Win7 验收。
+- `platform-smoke.mjs`：真实 Electron 22 验证检查更新 IPC、状态广播、渲染崩溃恢复，以及网络、视图、HTML、截图与 PTY；不能替代 Win7 验收。
 - `preload.test.mjs`：验证原型路径 getter 不接受页面伪造属性。
 - `prepare-resources.mjs`：重建图标和字体镜像，移除过期文件；编码 NSIS 探针到独立资源目录。
 - `startup-smoke.mjs`：启动实际入口，验证登录页、能力与 profile；不注册系统协议。

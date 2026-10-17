@@ -71,7 +71,7 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
     get init() { return JSON.parse(this.stdin.lines[0]) }
   }
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
-  const webContents = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
+  const webContents = { mainFrame: { url: 'app://monkeyai', isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
   const window = { isDestroyed: () => false, webContents }
   const appEvents = new Map(), quits = []
   const electron = {
