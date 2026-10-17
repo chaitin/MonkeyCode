@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 package-config 的目标与路径、产物清单、发行门禁、Win7 Rust 输入和签名校验器。
+ * [INPUT]: 依赖 package-config、共享 Windows 发布者配置、产物清单、发行门禁和签名校验器。
  * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
  * [POS]: 安装包构建执行层；先核验显式输入再清理输出，Win7 支持原生或交叉构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,7 +16,7 @@ import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './pack
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
-import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, win7Publisher, desktopDirectory, artifactPlatform, artifactNamePrefixes, updateBase } from './package-config.mjs'
+import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, desktopDirectory, artifactPlatform, artifactNamePrefixes, updateBase } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
@@ -37,7 +37,7 @@ const { load: loadYaml } = require('js-yaml')
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-export function packageCommands(project, target, feedUrl, notesFile) {
+export function packageCommands(project, target, feedUrl, notesFile, publisherName) {
   const signingArgs = target.unsigned
     ? ['--config.forceCodeSigning=false', ...(target.os === 'mac' ? ['--config.mac.identity=null', '--config.mac.notarize=false', '--config.dmg.sign=false'] : []), ...(target.os === 'win' ? ['--config.win.signExecutable=false'] : [])]
     : target.os === 'mac' && !target.dir ? ['--config.forceCodeSigning=true', '--config.mac.type=distribution'] : []
@@ -45,6 +45,7 @@ export function packageCommands(project, target, feedUrl, notesFile) {
   const nameArgs = target.unsigned ? [`--config.artifactName=${artifactNameTemplate(target)}`] : []
   const desktop = desktopDirectory(project, target)
   const legacy = target.flavor === 'win7'
+  const publisherArgs = legacy && publisherName ? [`--config.win.signtoolOptions.publisherName=${publisherName}`] : []
   const builds = legacy ? [
     { label: '编译 agent 与 runtime', cwd: project, args: [join(project, 'scripts/go-win7.mjs')] },
     { label: '编译 office 预览服务', cwd: project, args: [join(project, 'scripts/office-win7.mjs')] },
@@ -61,7 +62,7 @@ export function packageCommands(project, target, feedUrl, notesFile) {
     { label: '构建前端', cwd: join(project, 'apps/web'), args: ['--run', legacy ? 'build:win7' : 'build'] },
     { label: '检查 desktop 类型', cwd: desktop, args: ['--run', 'typecheck'] },
     { label: '构建 desktop', cwd: desktop, args: ['--run', 'build'] },
-    { label: '生成安装包', cwd: desktop, args: [join(desktop, 'node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...nameArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
+    { label: '生成安装包', cwd: desktop, args: [join(desktop, 'node_modules/electron-builder/cli.js'), `--${target.os}`, `--${target.arch}`, ...(target.dir ? ['--dir'] : []), ...(target.os === 'win' && target.winTarget ? [`--config.win.target=${target.winTarget}`] : []), ...signingArgs, ...nameArgs, ...publisherArgs, ...(feedUrl ? ['--config.publish.provider=generic', `--config.publish.url=${feedUrl}`] : []), ...(notesFile ? [`--config.releaseInfo.releaseNotesFile=${notesFile}`] : []), '--publish', 'never'] },
   ]
 }
 
@@ -92,9 +93,8 @@ export function installerEnvironment(target, environment = process.env) {
   return target.os === 'win' ? { ...env, WIN_CSC_LINK: '' } : env
 }
 
-/** electron-builder.yml 里写进 app-update.yml 的发布者名；装上的应用据此核对每次更新包的签名者 */
-export function windowsPublisherName(project, target = {}, env = process.env) {
-  if (target.flavor === 'win7') return win7Publisher(env, false)
+/** 两版 Windows 共用现代宿主的 publisherName；写入各自的 app-update.yml。 */
+export function windowsPublisherName(project) {
   const config = loadYaml(readFileSync(join(project, 'apps/desktop/electron-builder.yml'), 'utf8'))
   const name = config?.win?.signtoolOptions?.publisherName
   if (name === undefined || name === null) return undefined
@@ -107,8 +107,7 @@ export function windowsSigningPlan(target, { release, env = process.env, publish
   if (target.os !== 'win' || target.unsigned) return { sign: false }
   const platform = signingPlatform(env)
   if (release && !platform) throw new Error('Windows 发行包必须签名：配置 WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN（公司签名平台）。只是本地试装请用 --no-update 或 --dir。')
-  if (release && !publisherName) throw new Error('apps/desktop/electron-builder.yml 的 win.signtoolOptions.publisherName 还没填。它写进 app-update.yml，装上的应用据此核对每次更新包的签名者，必须等于证书主题的 CN；用 node scripts/win-sign.mjs inspect <平台签过的 exe> 读出来填。')
-  if (target.flavor === 'win7' && platform) win7Publisher({ MONKEYAI_WIN7_PUBLISHER: publisherName })
+  if ((release || target.flavor === 'win7' && platform) && !publisherName) throw new Error('apps/desktop/electron-builder.yml 的 win.signtoolOptions.publisherName 还没填。它写进 app-update.yml，装上的应用据此核对每次更新包的签名者，必须等于证书主题的 CN；用 node scripts/win-sign.mjs inspect <平台签过的 exe> 读出来填。')
   return { sign: Boolean(platform), platform, publisherName, release: Boolean(release) }
 }
 
@@ -399,7 +398,7 @@ export function writePackageChecksums(project, target) {
 async function main() {
   const target = parsePackageArgs(process.argv.slice(2))
   if (target.help) {
-    console.log('--win7：独立 Windows x64 兼容版，使用 MONKEYAI_WIN7_UPDATE_BASE_URL 与完整 MONKEYAI_WIN7_PUBLISHER。')
+    console.log('--win7：独立 Windows x64 兼容版，使用 MONKEYAI_WIN7_UPDATE_BASE_URL；签名发布者复用现代 Windows 配置。')
     console.log('--unsigned：显式禁用签名与公证及其校验；仍执行发行版本、来源、更新地址和产物门禁。')
     console.log('用法：pnpm package [-l|--linux|-m|--mac|-w|--win] [--x64|--arm64] [--dir] [--no-update] [--win-target nsis|zip,…]\n默认当前系统和架构；Linux x64 可直接运行 pnpm package:linux。\nmacOS 安装包必须使用正式 Developer ID 签名；--dir 可用于本地目录测试。\n--win-target 覆盖 Windows 产物形态（默认按 electron-builder.yml 的 nsis）；Linux 上交叉打包可给 zip。\n更新根目录用 MONKEYAI_UPDATE_BASE_URL 指定；--no-update 才允许打出带占位更新地址的包。\n配置了更新根目录就是发行包：工作区必须干净，HEAD 必须打着与版本一致的 tag 且在 origin/main 上。\n产物位于 apps/desktop/dist；只打包，不发布。')
     return
@@ -415,14 +414,14 @@ async function main() {
     assertReleaseGate(root, version)
     console.log(`[package] 发行门禁通过：v${version}`)
   }
-  const signing = windowsSigningPlan(target, { release, publisherName: windowsPublisherName(root, target) })
+  const signing = windowsSigningPlan(target, { release, publisherName: windowsPublisherName(root) })
   if (target.os === 'win') {
     console.log(signing.sign
       ? `[package] Windows 签名：经签名平台 ${signing.platform.server}${signing.publisherName ? `，发布者 ${signing.publisherName}` : '（未配置 publisherName，更新包不带发布者名）'}`
       : '[package] 未配置签名平台：Windows 产物不签名，只能本地试装')
   }
   const notes = releaseNotesFile(root, process.env.MONKEYAI_RELEASE_NOTES, release)
-  const commands = packageCommands(root, target, feed, notes)
+  const commands = packageCommands(root, target, feed, notes, signing.publisherName)
   if (target.flavor === 'win7' && !(win7Inputs.MONKEYAI_WIN7_RIPGREP_DIR && win7Inputs.MONKEYAI_WIN7_OFFICE_DIR)) {
     console.log('[package] 准备 Win7 Rust 工具链')
     execFileSync(process.execPath, [join(root, 'scripts/prepare-win7-rust.mjs')], { cwd: root, stdio: 'inherit', env: buildEnvironment() })
@@ -458,7 +457,6 @@ async function main() {
   verifyGoToolchains(root, target)
   const info = collectBuildInfo({ project: root, target, version, release })
   writeBuildInfo(root, info)
-  if (target.flavor === 'win7' && signing.publisherName) installer.args.push(`--config.win.signtoolOptions.publisherName=${signing.publisherName}`)
   run(installer, installerEnvironment(target))
   verifyAppContents(root, target)
   verifyResources(root, target)

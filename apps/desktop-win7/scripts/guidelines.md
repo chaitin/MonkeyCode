@@ -21,7 +21,7 @@
 - `preload.test.mjs`：验证原型路径 getter 不接受页面伪造属性。
 - `prepare-resources.mjs`：重建图标和字体镜像，移除过期文件；编码 NSIS 探针到独立资源目录。
 - `startup-smoke.mjs`：启动实际入口，验证登录页、能力与 profile；不注册系统协议。
-- `update-signature.test.mjs`：验证发布者、摘要、路径替换、错误输出与安装授权握手。
-- `update-wiring.test.mjs`：验证真实更新控制器接入严格验签、摘要与运行时暂停／恢复。
+- `update-signature.test.mjs`：验证共享 Windows 公司名和 DN 配置、摘要、路径替换与安装授权握手。
+- `update-wiring.test.mjs`：验证更新控制器接入公司名配置、验签、摘要与运行时暂停／恢复。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享更新宿主、真实更新控制器与 NSIS、IPC 替身。
- * [OUTPUT]: 验证严格验签接线、feed 摘要、安装前回收及失败恢复。
+ * [OUTPUT]: 验证共享发布者、验签接线、feed 摘要、安装前回收及失败恢复。
  * [POS]: 更新策略组合回归；不启动真实安装器或接触签名服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import { createUpdateController, readUpdatePreferences } from '../../desktop/src
 const require = createRequire(import.meta.url), ts = require('typescript')
 const source = ts.transpileModule(readFileSync(new URL('../../desktop/src/main/updater.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
 const tick = () => new Promise(resolve => setImmediate(resolve))
-const publishers = ['CN=MonkeyAI, O=Chaitin, C=CN']
+const publishers = ['MonkeyAI']
 
 function fixture(t, { names = publishers, fail = false, files } = {}) {
   const updater = new EventEmitter(), lifecycle = new EventEmitter(), calls = [], handlers = new Map()
@@ -51,7 +51,7 @@ function fixture(t, { names = publishers, fail = false, files } = {}) {
   return { updater, host, calls, handlers }
 }
 
-test('严格策略验证完整发布者，安装采用 feed 摘要并先回收运行时', async t => {
+test('受保护更新接收公司名配置，安装采用 feed 摘要并先回收运行时', async t => {
   const f = fixture(t)
   await f.updater.verifyUpdateCodeSignature(['SDK CN'], 'fixture.exe')
   assert.deepEqual(f.calls.shift(), { verify: publishers, file: 'fixture.exe' })
@@ -72,9 +72,11 @@ test('受保护启动失败恢复运行时，不走 SDK 安装或退出', async 
 })
 
 test('缺少发布者或唯一安装摘要时拒绝安装', async t => {
-  const missing = fixture(t, { names: [] })
-  assert.equal(missing.host.active, false)
-  assert.equal(missing.host.getStatus().state, 'error')
+  for (const names of [[], [''], ['  ']]) {
+    const missing = fixture(t, { names })
+    assert.equal(missing.host.active, false)
+    assert.equal(missing.host.getStatus().state, 'error')
+  }
   const ambiguous = fixture(t, { files: [{ url: 'legacy.exe', sha512: 'one' }, { url: 'legacy.exe', sha512: 'two' }] })
   await tick(); await ambiguous.handlers.get('update:download')({}, '26.1015.2')
   ambiguous.host.install(); await tick(); await tick()

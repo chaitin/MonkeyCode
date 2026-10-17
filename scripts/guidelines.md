@@ -84,7 +84,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
 - `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
-- `package.mjs`：安装包构建与产物校验；发行模式先过门禁并定下 Windows 签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
+- `package.mjs`：安装包构建与产物校验；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。

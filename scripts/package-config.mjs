@@ -111,7 +111,6 @@ export function artifactNamePrefixes(productName, version, target) {
 export function validateReleaseEnvironment(environment, target) {
   if (target.dir || target.noUpdate) throw new Error('tag 发行不接受 --dir 或 --no-update；本地试装请使用 pnpm package。')
   const feed = resolveUpdateFeed(updateBase(environment, target), target)
-  if (target.flavor === 'win7') win7Publisher(environment, !target.unsigned)
   if (target.unsigned) return feed
   if (target.os === 'mac' && !environment.CSC_LINK?.trim()) {
     throw new Error('macOS 发行需要配置 MAC_CSC_LINK；证书有密码时同时配置 MAC_CSC_KEY_PASSWORD。安装包必须使用正式 Developer ID 签名。')
@@ -121,12 +120,4 @@ export function validateReleaseEnvironment(environment, target) {
     throw new Error('Windows 发行需要签名：配置 WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN，签名由公司签名平台完成。')
   }
   return feed
-}
-
-/** 发布者必须是证书的完整 Subject；构建后还要逐个与真实签名精确比较。 */
-export function win7Publisher(env = process.env, required = true) {
-  const subject = env.MONKEYAI_WIN7_PUBLISHER?.trim()
-  if (!subject && !required) return undefined
-  if (!subject || !/(?:^|,)\s*CN\s*=/i.test(subject) || !/(?:^|,)\s*O\s*=/i.test(subject) || !/(?:^|,)\s*C\s*=/i.test(subject) || /[\r\n\0]/.test(subject)) throw new Error('MONKEYAI_WIN7_PUBLISHER 必须配置签名证书的完整 Subject（含 CN、O、C）；不能只填 CN。')
-  return subject
 }

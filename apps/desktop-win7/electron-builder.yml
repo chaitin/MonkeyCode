@@ -1,4 +1,4 @@
-# [INPUT]: 依赖独立 Web/宿主、锁定原生文件与兼容工具链产物。
+# [INPUT]: 依赖独立 Web/宿主、兼容工具链产物及共享 Windows 发布者配置。
 # [OUTPUT]: 生成隔离的 Win7 x64 NSIS 安装包与更新元数据。
 # [POS]: 兼容发行的精确文件边界，不含设计进程与浏览器扩展。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -74,7 +74,7 @@ win:
   signtoolOptions:
     sign: ../desktop/scripts/win-sign.cjs
     signingHashAlgorithms: [sha256]
-    # 完整 Subject 由 MONKEYAI_WIN7_PUBLISHER 注入，缺失时发行入口失败。
+    # package.mjs 从现代 Windows 配置注入同一个 publisherName。
 nsis:
   oneClick: false
   perMachine: false

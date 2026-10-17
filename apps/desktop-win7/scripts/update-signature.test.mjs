@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖文件系统、锁定的 Windows 验签协议与宿主注入的执行边界。
+ * [INPUT]: 依赖共享 Windows 发布者配置、文件系统、锁定验签协议与执行替身。
  * [OUTPUT]: 提供验证签名结果、发布者、摘要、路径替换与受保护启动。
  * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,6 +42,20 @@ test('a valid full publisher matches independent of DN ordering; paths are passe
     return f.result()
   } })
   assert.equal(result, null)
+})
+
+test('现有 Windows 公司名直接用于下载验证和锁内安装，错误 CN 仍拒绝', async t => {
+  const f = fixture(t)
+  const require = createRequire(import.meta.url)
+  const { publisherName } = require('js-yaml').load(readFileSync(new URL('../../desktop/electron-builder.yml', import.meta.url), 'utf8')).win.signtoolOptions
+  const result = f.result({ subject: `CN=${publisherName}, O=Chaitin, C=CN, OU=Release` })
+  for (const names of [[publisherName], [`CN=${publisherName}, O=Chaitin`]]) {
+    assert.equal(await verifyUpdateSignature(names, f.file, { run: async () => result }), null)
+    await installVerifiedUpdate(names, f.file, ['--updated'], f.sha512, { spawn: helper(t, result), timeout: 2000 })
+    await assert.rejects(verifyUpdateSignature(names, f.file, { run: async () => f.result() }), /publisher/)
+  }
+  assert.equal(publisherMatches(['O=Chaitin'], publisher), true)
+  assert.equal(publisherMatches(['CN=MonkeyAI, O=Other'], publisher), false)
 })
 
 test('missing verifier, timeout, old PowerShell and malformed output never count as a valid signature', async t => {
@@ -114,11 +129,11 @@ test('installer launch waits for verification and rejects modified caches, inval
   assert.throws(() => quoteWindowsArgument('bad\nargument'), /Invalid installer/)
 })
 
-test('missing or partial publisher configuration and files modified during verification are rejected', async t => {
+test('缺失或畸形的发布者配置、验签期间变化的文件仍拒绝', async t => {
   const f = fixture(t)
-  await assert.rejects(verifyUpdateSignature([], f.file), /publisher/)
-  await assert.rejects(verifyUpdateSignature(['MonkeyAI'], f.file), /publisher/)
-  await assert.rejects(verifyUpdateSignature(['CN=MonkeyAI'], f.file, { run: async () => f.result() }), /publisher/)
+  for (const names of [[], [''], ['  '], ['bad\nname'], [null], ['CN='], ['CN=MonkeyAI, CN=Other']]) {
+    await assert.rejects(verifyUpdateSignature(names, f.file, { run: async () => { throw new Error('Invalid configuration reached the verifier') } }), /publisher/)
+  }
   await assert.rejects(verifyUpdateSignature([publisher], f.file, { run: async () => { writeFileSync(f.file, 'modified installer'); return f.result() } }), /changed/)
 })
 

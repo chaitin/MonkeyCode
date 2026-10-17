@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 PowerShell 2.0 验签、文件身份摘要、父目录锁与安装前回调。
+ * [INPUT]: 依赖共享发布者匹配、PowerShell 2.0 验签、文件摘要、父目录锁与安装前回调。
  * [OUTPUT]: 提供签名验证、文件身份与受保护安装启动。
  * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { win32 } from 'node:path'
-import { publisherMatches, parsePublisherDn } from './publisher-dn.ts'
+import { publisherMatches, validatePublishers } from './publisher-dn.ts'
 import { updateFileLockSource } from './update-file-lock.ts'
 
 export type SignatureRunner = (executable: string, args: string[], options: ExecFileOptions) => Promise<string>
@@ -88,13 +88,6 @@ async function fingerprint(file: string): Promise<{ identity: string; sha512: st
   for await (const chunk of createReadStream(file)) hash.update(chunk)
   const sha512 = hash.digest('base64')
   return { identity: [stat.dev, stat.ino, stat.size, stat.mtimeNs, sha512].join(':'), sha512 }
-}
-
-function validatePublishers(publishers: string[]): void {
-  if (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !name.includes('='))) {
-    throw new Error('Win7 updates require the full publisher distinguished name')
-  }
-  publishers.forEach(parsePublisherDn)
 }
 
 function verifierCommand(file: string, windowsDirectory?: string) {

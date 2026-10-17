@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，审查修复与验证见 4.17–4.19；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，审查修复与验证见 4.17–4.20；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.19 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.20 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -273,7 +273,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 - 产品名 `MonkeyAI Legacy`，appId `com.chaitin.monkeyai.win7`，数据目录 `%APPDATA%\MonkeyAI Legacy`；与现代版数据不共享，也不自动迁移。
 - 更新源 `…/win7/x64/`，由 `MONKEYAI_WIN7_UPDATE_BASE_URL` 配置；运行时覆盖用 `MONKEYAI_WIN7_UPDATE_URL`。现代版的变量影响不到 Win7 版。
 - 严格验签：只用 PowerShell 2.0 能执行的命令输出结果，验签、读取产品信息和 SHA512 在同一把文件锁下完成，安装前重新核对 feed 摘要。发布者配置缺失就失败，不放行。
-- 签名证书与现代版相同；Win7 机器必须先装 SHA-2 补丁。
+- 签名证书与现代版相同，`publisherName` 统一读取 `apps/desktop/electron-builder.yml`。公司名匹配证书 CN，DN 配置逐项匹配指定属性；Win7 机器必须先装 SHA-2 补丁。
 - 版本号与现代版一致，同一个 tag 出两个 Windows 包。
 
 Electron 22 有两项安全能力上的缺口，要写进交付说明：没有 `GrantFileProtocolExtraPrivileges` fuse；Windows 上的 asar 完整性校验不生效。
@@ -283,7 +283,7 @@ Electron 22 有两项安全能力上的缺口，要写进交付说明：没有 `
 在 `scripts/package.mjs` 上加 `--win7` 目标，改动集中在下面几个点：
 
 1. `package-config.mjs`：解析 `win7` flavor。
-2. 新增 `package-target.mjs`（来自老分支）：桌面目录、产品名、产物前缀、更新路径都按 flavor 取，替换 `package.mjs` 里约 18 处写死的 `apps/desktop`。
+2. `package-config.mjs` 统一桌面目录、产品名、产物前缀和更新路径；原独立的 `package-target.mjs` 已在 4.19 收回。
 3. `toolchains.mjs`：Go 工具链按 flavor 取（4.5 节）。
 4. `package-manifest.mjs`：清单按 flavor 取。Win7 首版的 bin 是引擎、运行时、office 预览及其字体映射；构建记录放进白名单里固定的 `build/` 条目。
 5. `package-fuses.mjs`：期望的 fuse 集合按 flavor 取。
@@ -376,7 +376,7 @@ P1 阶段未运行 Win7、PowerShell 2.0 或 Windows 命名管道验证，也未
 - HTTP fetch 使用 Electron 网络栈保留系统代理；文件响应在成功打开后返回，保留主包重试。frame 规则按 session 合并，默认地址策略与现代版共用。
 - 使用 `monkeyai-legacy` / `monkeyai-legacy-dev` 返回协议，Go 登录严格白名单已补齐。数据目录覆盖只读取 `MONKEYAI_WIN7_USER_DATA`；更新覆盖只读取 `MONKEYAI_WIN7_UPDATE_URL`，不读取现代版同名配置。
 - 首版关闭设计进程、扩展控制与 Chrome 导入；前端隐藏入口。保留 Office 与手动内置浏览器。终端显式选择 WinPTY，便于在现代 Windows runner 上检查同一后端。
-- 更新在锁内校验完整发布者、产品名和 feed 摘要；安装授权前回收 Go runtime，失败释放暂停。禁止 SDK 的退出自动安装以避免绕过锁内复验；用户通过“重启安装”执行受保护路径。现代版的 SDK 安装流程不变。
+- 更新在锁内校验共享配置的发布者、产品名和 feed 摘要；安装授权前回收 Go runtime，失败释放暂停。禁止 SDK 的退出自动安装以避免绕过锁内复验；用户通过“重启安装”执行受保护路径。现代版的 SDK 安装流程不变。
 - Turbo 的兼容宿主任务显式跟踪共享主进程源码，防止相对导入导致缓存失效条件遗漏。
 
 已在 macOS arm64 的真实 Electron 22 验证：MCP 往返、登录页与 preload、独立 profile、网络缓存／凭据／取消、协议、视图导航与分区、HTML 存储与隔离、普通与离屏截图、PTY、视图释放。现代 desktop 测试 384 通过、1 跳过；Web 测试 941 通过；构建、类型检查、分层与 lint 通过。兼容宿主纯测试覆盖 19 项；Go 登录白名单的 vet/test 和 Windows amd64 交叉编译通过。
@@ -410,7 +410,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 - node-pty 从 npm 锁定归档取得，包内只允许 pty.node、winpty.dll、winpty-agent.exe。Go、ripgrep 与 WinPTY 许可随包。
 - 组装和最终校验逐个核对 Go/Office/原生负载、源码记录、官方 Electron 执行节、CSS 和 Web 文件摘要；关闭能力的二进制与资源不得混入。
 - Electron 22 的七个 fuse 均设置并读回。没有第八个文件协议 fuse；Windows asar 完整性不能作为有效防篡改保证。验收不得再借发行主程序的 RunAsNode 执行脚本。
-- `version:date` 与发布准备同步两个宿主，tag 校验拒绝版本不一致。Win7 源只读 `MONKEYAI_WIN7_UPDATE_BASE_URL`，目录固定 `/win7/x64/`。完整证书 Subject 通过 `MONKEYAI_WIN7_PUBLISHER` 注入；发行和更新均精确核对。
+- `version:date` 与发布准备同步两个宿主，tag 校验拒绝版本不一致。Win7 源只读 `MONKEYAI_WIN7_UPDATE_BASE_URL`，目录固定 `/win7/x64/`。发布者改为复用现代 Windows 的 `win.signtoolOptions.publisherName`；发行与更新均按同一公司名或 DN 配置核对，见 4.20。
 - `desktop.yml` 新增 Win7 矩阵；日常 CI 新增独立 Windows Win7 构建，并保留现代 CSS 的不阻断报告、增加兼容产物的严格检查。不推送、不触发远端工作流。
 
 本机验证：157 项打包／工具链／CSS 测试通过；冻结锁文件安装通过；三个 WinPTY 文件摘要、PE、N-API 8 检查通过；官方 Windows Electron 归档 SHA256、七个 fuse 改写及执行节不变检查通过；当前引擎 PowerShell overlay 的源摘要匹配。
@@ -431,7 +431,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 
 1. Mac 交叉编译、NSIS 生成与完整包静态校验已通过；Windows 安装、CHECKONLY 与真实签名仍待执行。
 2. 提供 Win7 SP1 x64 基线、裸 SP1 与企业镜像，逐项完成 W01–W15；现有本机 smoke 不能替代。
-3. 确认首版裁减范围、补丁基线、维护期限与独立更新源；提供签名证书的完整 Subject 配置。无需在会话中提供令牌或密码。
+3. 确认首版裁减范围、补丁基线、维护期限与独立更新源；沿用现代 Windows 的签名服务和发布者配置。无需在会话中提供令牌或密码。
 4. 使用签名服务测试真实升级及失败路径后，才能声明自动更新可交付。
 
 最初接入时的平台阻断输出（后续已由 4.15–4.16 修正）：
@@ -611,12 +611,30 @@ canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 
 
 日志位于 `node_modules/.cache/win7-validation/fix-*.log`。远端 Actions、Windows 安装器执行、真实 Win7 及签名更新未执行；原有目标机验收边界保持不变。没有 push，未修改主检出、其他 worktree 或 OhMyAgent 子模块。
 
+### 4.20 共用 Windows 发布者配置
+
+按用户要求删除 `MONKEYAI_WIN7_PUBLISHER`。两版签名包统一读取 `apps/desktop/electron-builder.yml` 的 `win.signtoolOptions.publisherName`，当前值为 `北京长亭未来科技有限公司`。Win7 构建将该值传给 electron-builder，CI 不再额外注入发布者变量。
+
+公司名按证书 CN 匹配；配置为 DN 时逐项匹配给定属性。证书有效性、产品名、SHA512、文件身份与父目录锁、安装前复验和运行时回收保持启用。缺失发布者、畸形 DN、重复属性和错误签名仍拒绝。现代版原有更新路径不变。
+
+已有 `WIN_SIGN_SERVER`、`WIN_SIGN_TOKEN` 时，在当前 worktree 打带签名的本地试装包：
+
+```sh
+env -u MONKEYAI_WIN7_UPDATE_BASE_URL corepack pnpm package --win7 --no-update
+```
+
+正式发行继续要求独立更新地址，以及干净、带版本 tag 且已合入 main 的提交。
+
+验证：195 项打包测试、5 项源码测试通过；现代 desktop 463 通过、1 跳过；Win7 宿主 20 通过、1 个 Windows 用例跳过；两版类型与构建通过，Electron 22 启动 smoke 通过。`pnpm check` 仍只在 4.17 记录的两项画布基线测试失败；后续 desktop、Win7 和浏览器测试已单独执行。日志位于 `node_modules/.cache/win7-validation/publisher-*.log`。
+
+本轮未调用真实签名服务，也未生成新安装包。4.19 的测试包保留原摘要，不包含本节源码调整。没有新增脚本或依赖，未 push，未修改主检出、其他 worktree 或 OhMyAgent 子模块。
+
 ## 5. 从 feat-win7 搬什么
 
 | 处理 | 内容 |
 | --- | --- |
-| 照搬（锁定摘要已核对与当前主线一致） | `build/toolchains/` 下 Go、Electron、node-pty、PowerShell、ripgrep 的锁文件和补丁，以及 `LICENSE.go`；`scripts/` 下 `win7-toolchain`、`powershell-win7`、`win7-imports`、`pe-file`、`native-win7` 及其测试；`.gitattributes`；`installer.nsh`、`powershell-probe.ps1`；`win7-acceptance.ps1` 和目标机探针；`update-signature.ts`、`publisher-dn.ts`、`update-file-lock.ts` 及其测试；`patches/undici@5.29.0.patch` |
-| 改造 | `go-win7.mjs`（合并原 engine/runtime 两个构建入口；`engine-thinking` 已改为 `syncEngineModels`；RemoveAll 链接检查改为有条件；扩展到运行时，按随包清单编译 Go 程序）；`ripgrep-win7.mjs`（原生 MSVC 或 LLVM 交叉构建）；`verify-win7-package.mjs`（按新清单核验）；`apps/desktop-win7/*`（版本、builder 配置、入口、平台实现）；平台接口（迁到 `apps/desktop/src/platform/`，补齐 4.2 节的方法）；`runtime-compat`（迁到 `apps/desktop-win7/src/compat/`，只服务主进程）；`use-field-sizing.ts`；`win7.yml` 并入 `desktop.yml`；Win7 兼容性列表和运维说明（按新版本重写） |
+| 照搬（锁定摘要已核对与当前主线一致） | `build/toolchains/` 下 Go、Electron、node-pty、PowerShell、ripgrep 的锁文件和补丁，以及 `LICENSE.go`；`scripts/` 下 `win7-toolchain`、`powershell-win7`、`win7-imports`、`pe-file`、`native-win7` 及其测试；`.gitattributes`；`installer.nsh`、`powershell-probe.ps1`；`win7-acceptance.ps1` 和目标机探针；`update-file-lock.ts` 及其测试；`patches/undici@5.29.0.patch` |
+| 改造 | `update-signature.ts` / `publisher-dn.ts`（共享 Windows 发布者配置，保留锁内复验）；`go-win7.mjs`（合并原 engine/runtime 两个构建入口；`engine-thinking` 已改为 `syncEngineModels`；RemoveAll 链接检查改为有条件；扩展到运行时，按随包清单编译 Go 程序）；`ripgrep-win7.mjs`（原生 MSVC 或 LLVM 交叉构建）；`verify-win7-package.mjs`（按新清单核验）；`apps/desktop-win7/*`（版本、builder 配置、入口、平台实现）；平台接口（迁到 `apps/desktop/src/platform/`，补齐 4.2 节的方法）；`runtime-compat`（迁到 `apps/desktop-win7/src/compat/`，只服务主进程）；`use-field-sizing.ts`；`win7.yml` 并入 `desktop.yml`；Win7 兼容性列表和运维说明（按新版本重写） |
 | 作废 | `apps/web/build/tailwind.win7.mjs`、`win7-classes.mjs`、`win7-css.mjs` 和 `tailwindcss-legacy` 依赖（改为 4.4 节的后处理）；`win7-sdk.mjs` 和旧 SDK 归档（改为官方清单及安装包逐项锁定）；`packages/runtime` 的相关改动和 `runtime-entry.ts`（TS 运行时已删除）；`oauth.ts` 的改动（登录已移到 Go 运行时）；`runtime.ts` 里的 `utilityProcess` 启动方式；`docs/research/WIN7-*`（作为历史证据留在分支上） |
 
 ## 6. 实施阶段与工作量

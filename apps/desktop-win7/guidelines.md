@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `electron-builder.yml`：独立 NSIS、精确资源白名单、锁定 Electron 与 WinPTY；注入完整发布者。
+- `electron-builder.yml`：独立 NSIS、精确资源白名单、锁定 Electron 与 WinPTY；复用现代 Windows 发布者配置。
 
 - `electron.vite.config.ts`：构建 Node 16.17 的 main 与沙箱 preload，入口产物名称固定。
 - `package.json`：独立 Electron 22 宿主与 Node 16 兼容依赖，版本与现代版一致。

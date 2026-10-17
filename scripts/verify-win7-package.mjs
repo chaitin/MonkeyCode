@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖实际安装目录、原始构建输入、锁文件、来源记录与 CSS 分类。
+ * [INPUT]: 依赖实际安装目录、构建输入、发布者匹配、锁文件、来源记录与 CSS 分类。
  * [OUTPUT]: 核对宿主、两个 Go 程序、Office、嵌入 ripgrep、WinPTY 和更新隔离。
  * [POS]: Win7 组装及签名后的同一静态门禁；不把本机结果记成 Win7 验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -134,7 +134,10 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
     if (!config.updaterCacheDirName?.includes('desktop-win7')) throw new Error('Win7 updater cache is not isolated')
     const configured = url.hostname !== 'updates.monkeyai.example.com'
     const publishers = typeof config.publisherName === 'string' ? [config.publisherName] : config.publisherName
-    if (configured && (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !/(?:^|,\s*)CN=/.test(name)))) throw new Error('Win7 update feed requires full publisher Subject DN')
+    if (configured) {
+      const { validatePublishers } = await import('../apps/desktop-win7/src/adapters/publisher-dn.ts')
+      validatePublishers(publishers)
+    }
     updates = { configured, url: url.href }
   }
   // RunAsNode fuse 已关闭，不能用 ELECTRON_RUN_AS_NODE 探测发行主程序。
@@ -172,7 +175,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
     const signedFiles = [executable, ...['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe'].map(file => join(resources, 'bin', file)), ...(directoryOnly ? [] : [join(dirname(appOutDir), `MonkeyAI-${pkg.version}-win7-x64.exe`)])]
     for (const file of signedFiles) {
       const signature = inspectSignature(file)
-      if (!signature.signed || !publisherMatches(publishers, signature.subject)) throw new Error(`Full publisher Subject mismatch: ${file}`)
+      if (!signature.signed || !publisherMatches(publishers, signature.subject)) throw new Error(`Publisher mismatch: ${file}`)
     }
   }
   const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), rootPatchSha256: toolchainLock.rootPatch.sha256, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, native, updates }

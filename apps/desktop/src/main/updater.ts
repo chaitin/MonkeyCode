@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron、更新控制器与可选的严格验签、暂停运行时接口。
+ * [INPUT]: 依赖 Electron、发布者配置、更新控制器与可选验签、暂停运行时接口。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
  * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
@@ -86,7 +86,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     if (security) {
       const config = load(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8')) as { publisherName?: string | string[] }
       const publishers = typeof config?.publisherName === 'string' ? [config.publisherName] : config?.publisherName
-      if (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !name.includes('='))) throw new Error('完整的更新发布者名称缺失')
+      if (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !name.trim())) throw new Error('更新发布者名称缺失')
       if (!('verifyUpdateCodeSignature' in autoUpdater) || !options.prepareInstall) throw new Error('受保护的 NSIS 安装入口不可用')
       const nsis = autoUpdater as NsisUpdater
       nsis.verifyUpdateCodeSignature = (_names, file) => security.verify(publishers, file)

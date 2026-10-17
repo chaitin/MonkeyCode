@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖证书 Subject 字符串与严格 UTF-8 解码。
- * [OUTPUT]: 提供发布者 DN 的严格解析与比较。
+ * [INPUT]: 依赖共享 Windows 发布者配置、证书 Subject 与严格 UTF-8 解码。
+ * [OUTPUT]: 校验发布者配置；公司名比对 CN，DN 按配置的属性逐项比对。
  * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /** 只接受无歧义的单值 RDN；不支持的结构拒绝匹配。 */
-export function parsePublisherDn(subject: string): Map<string, string> {
+export function parsePublisherDn(subject: string, requireCommonName = true): Map<string, string> {
   const attributes = new Map<string, string>()
   let at = 0
   const invalid = (): never => { throw new Error('Invalid or unsupported publisher distinguished name') }
@@ -60,14 +60,22 @@ export function parsePublisherDn(subject: string): Map<string, string> {
     spaces()
     if (at === subject.length) invalid()
   }
-  if (!attributes.has('CN')) invalid()
+  if (!attributes.size || requireCommonName && !attributes.has('CN')) invalid()
   return attributes
+}
+
+export function validatePublishers(publishers: string[]): void {
+  if (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !name.trim() || /[\x00-\x1f\x7f]/.test(name))) {
+    throw new Error('Updates require a trusted publisher')
+  }
+  for (const name of publishers) if (name.includes('=')) parsePublisherDn(name, false)
 }
 
 export function publisherMatches(publishers: string[], subject: string): boolean {
   const actual = parsePublisherDn(subject)
   return publishers.some(name => {
-    const expected = parsePublisherDn(name)
-    return expected.size === actual.size && [...expected].every(([key, value]) => actual.get(key) === value)
+    if (!name.includes('=')) return name.trim() === actual.get('CN')
+    const expected = parsePublisherDn(name, false)
+    return [...expected].every(([key, value]) => actual.get(key) === value)
   })
 }
