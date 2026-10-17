@@ -45,3 +45,16 @@ async fn page_rejects_bad_id() {
     let res = reqwest::get(format!("{base}/p/bad%20id?t=t")).await.unwrap();
     assert_eq!(res.status(), 400);
 }
+
+// 老 Chromium 没有 Promise.withResolvers，pdf.js 4.10 一调用就崩；主线程与 worker 都必须先补上
+#[tokio::test]
+async fn vendor_scripts_polyfill_promise_with_resolvers() {
+    let state = Arc::new(AppState::new("t".into()));
+    let base = spawn(state).await;
+    for path in ["/vendor/pdf.js", "/vendor/pdf.worker.js"] {
+        let res = reqwest::get(format!("{base}{path}")).await.unwrap();
+        assert_eq!(res.status(), 200);
+        let body = res.text().await.unwrap();
+        assert!(body.starts_with("if (\"function\" != typeof Promise.withResolvers)"), "{path} must polyfill Promise.withResolvers before pdf.js runs");
+    }
+}
