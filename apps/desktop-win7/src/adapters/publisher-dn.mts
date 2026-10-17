@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享 Windows 发布者配置、证书 Subject 与严格 UTF-8 解码。
  * [OUTPUT]: 校验发布者配置；公司名比对 CN，DN 按配置的属性逐项比对。
- * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
+ * [POS]: Win7 更新与打包校验共用；显式 ESM 源文件，随宿主构建为 CommonJS。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /** 只接受无歧义的单值 RDN；不支持的结构拒绝匹配。 */

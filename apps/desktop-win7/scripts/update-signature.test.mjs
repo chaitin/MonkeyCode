@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, renameSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { verifyUpdateSignature, parseSignatureResult, installVerifiedUpdate, quoteWindowsArgument } from '../src/adapters/update-signature.ts'
-import { publisherMatches } from '../src/adapters/publisher-dn.ts'
+import { publisherMatches } from '../src/adapters/publisher-dn.mts'
 
 const publisher = 'CN=MonkeyAI, O=Chaitin, C=CN'
 function fixture(t) {

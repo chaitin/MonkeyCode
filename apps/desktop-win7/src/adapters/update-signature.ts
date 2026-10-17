@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { win32 } from 'node:path'
-import { publisherMatches, validatePublishers } from './publisher-dn.ts'
+import { publisherMatches, validatePublishers } from './publisher-dn.mts'
 import { updateFileLockSource } from './update-file-lock.ts'
 
 export type SignatureRunner = (executable: string, args: string[], options: ExecFileOptions) => Promise<string>

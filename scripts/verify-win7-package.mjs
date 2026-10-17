@@ -135,7 +135,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
     const configured = url.hostname !== 'updates.monkeyai.example.com'
     const publishers = typeof config.publisherName === 'string' ? [config.publisherName] : config.publisherName
     if (configured) {
-      const { validatePublishers } = await import('../apps/desktop-win7/src/adapters/publisher-dn.ts')
+      const { validatePublishers } = await import('../apps/desktop-win7/src/adapters/publisher-dn.mts')
       validatePublishers(publishers)
     }
     updates = { configured, url: url.href }
@@ -171,7 +171,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   equal(files(join(resources, 'build')), [...WIN7_BUILD_FILES].sort(), 'build record inventory')
   for (const file of WIN7_BUILD_FILES) equal(digest(regular(join(resources, 'build', file))), digest(regular(join(desktop, 'resources/build', file))), `build record ${file}`)
   if (publishers) {
-    const { publisherMatches } = await import('../apps/desktop-win7/src/adapters/publisher-dn.ts')
+    const { publisherMatches } = await import('../apps/desktop-win7/src/adapters/publisher-dn.mts')
     const signedFiles = [executable, ...['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe'].map(file => join(resources, 'bin', file)), ...(directoryOnly ? [] : [join(dirname(appOutDir), `MonkeyAI-${pkg.version}-win7-x64.exe`)])]
     for (const file of signedFiles) {
       const signature = inspectSignature(file)

@@ -5,7 +5,7 @@
 成员清单：
 
 - `update-signature.ts`：用 PowerShell 2.0 校验签名、发布者与 feed 摘要；锁内等待运行时退出再启动安装。
-- `publisher-dn.ts`：校验共享发布者配置；公司名比对 CN，DN 按配置属性匹配，拒绝重复属性与歧义。
+- `publisher-dn.mts`：更新与打包共用的 ESM 发布者校验；公司名比对 CN，DN 按配置属性匹配，拒绝重复属性与歧义。
 - `update-file-lock.ts`：锁住安装文件和每一级父目录，拒绝重解析点、写入与重命名。
 
 - `platform.ts`：BrowserView、导航和固定宿主身份；把 ws 构造器交给 runtime。

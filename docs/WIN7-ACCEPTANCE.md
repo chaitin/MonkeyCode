@@ -1,8 +1,8 @@
 # Win7 兼容版验收
 
-状态：已基于 main 09603447 生成 26.1016.8 未签名 Win7 x64 NSIS 测试包，构建代码为 e7689281，含 4.19 的审查修复。整包静态校验和 Mac 上的 Electron 22 启动 smoke 通过；没有真实 Win7 目标机通过记录。
+状态：已在 Mac 基于 d027aec3 生成 26.1017.1 签名 Win7 x64 NSIS 测试包。签名服务、五个文件的发布者核对与完整包校验通过；没有真实 Win7 目标机通过记录。构建用 Node 警告已修复，详见兼容方案 4.23。
 
-当前测试包 SHA256：`400d0f30d227410364774ea270e3c6cf6c104ba22c1441f09037159804da478d`。
+当前测试包 SHA256：`ffb41c78c3a463d9c99f8723faf1d12b49a51d3a4b22634f75b28c052cf82157`。
 
 Windows 构建需要 x64 MSVC 开发环境；Mac 构建需要 Node/Corepack、Rustup、LLVM（clang-cl、llvm-lib、llvm-mt、llvm-rc）。构建脚本在 worktree 缓存中准备固定 Rust 与 xwin，校验微软安装包后交叉编译。Mac 从源码出本地未签名测试包：
 
@@ -61,6 +61,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -A
 
 每套镜像单独保存：系统版本与补丁、安装包 SHA256、签名状态、测试账号类型（不含凭据）、自动 JSON、失败日志、截图、每个 W 项的通过/失败/未测及操作者日期。更新测试必须使用测试更新源与测试 profile，不替换正式 feed。
 
-交付阻塞：真实 Win7、裸 SP1 和企业镜像尚未提供；Mac 交叉编译与 NSIS 生成已通过；Windows 安装/CHECKONLY、原生 Rust 构建与签名尚未实跑；首版裁减、维护期限和更新地址仍需确认。不能因自动子集通过而将这些项目改成已完成。
+交付阻塞：真实 Win7、裸 SP1 和企业镜像尚未提供；Mac 交叉编译、签名与 NSIS 生成已通过；Windows 安装/CHECKONLY、原生 Rust 构建与签名升级尚未实跑；首版裁减、维护期限和更新地址仍需确认。不能因自动子集通过而将这些项目改成已完成。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
