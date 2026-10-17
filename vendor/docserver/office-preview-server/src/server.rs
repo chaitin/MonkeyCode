@@ -109,13 +109,31 @@ async fn preview_js() -> impl IntoResponse {
     )
 }
 
+// pdf.js 4.10 内部直接用 Promise.withResolvers（Chrome 119+），而预览视图可能跑在更老的
+// 嵌入式 Chromium 里（OHOS ArkWeb 等），一调用就抛 TypeError。主线程与 worker 是两个独立全局，
+// 各自需要一份，所以在两份脚本开头统一补上。
+const PROMISE_WITH_RESOLVERS_POLYFILL: &str = concat!(
+    r#"if ("function" != typeof Promise.withResolvers) { Promise.withResolvers = function () {"#,
+    r#" let resolve, reject; const promise = new Promise(function (res, rej) { resolve = res; reject = rej; });"#,
+    r#" return { promise: promise, resolve: resolve, reject: reject }; }; }"#,
+    "\n",
+);
+
+/// 把 polyfill 拼到脚本最前面；vendor 文件本身保持原样，便于整体替换升级
+fn with_polyfill(source: &'static [u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(PROMISE_WITH_RESOLVERS_POLYFILL.len() + source.len());
+    body.extend_from_slice(PROMISE_WITH_RESOLVERS_POLYFILL.as_bytes());
+    body.extend_from_slice(source);
+    body
+}
+
 async fn vendor_pdf() -> impl IntoResponse {
     (
         [(
             axum::http::header::CONTENT_TYPE,
             "application/javascript; charset=utf-8",
         )],
-        include_bytes!("../static/vendor/pdf.js").as_slice(),
+        with_polyfill(include_bytes!("../static/vendor/pdf.js")),
     )
 }
 
@@ -125,7 +143,7 @@ async fn vendor_pdf_worker() -> impl IntoResponse {
             axum::http::header::CONTENT_TYPE,
             "application/javascript; charset=utf-8",
         )],
-        include_bytes!("../static/vendor/pdf.worker.js").as_slice(),
+        with_polyfill(include_bytes!("../static/vendor/pdf.worker.js")),
     )
 }
 
