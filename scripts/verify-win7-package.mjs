@@ -13,11 +13,10 @@ import { gunzipSync } from 'node:zlib'
 import { electronLock } from './electron-win7.mjs'
 import { inspectPe, peUnsignedPayload } from './pe-file.mjs'
 import { inspectWin7Native, nativeLock } from './native-win7.mjs'
-import { toolchainLock } from './win7-toolchain.mjs'
+import { toolchainLock, inspectWin7Go } from './win7-toolchain.mjs'
 import { resolveEngineSource } from './engine-source.mjs'
 import { inspectWin7Imports } from './win7-imports.mjs'
 import { inspectWin7Ripgrep, ripgrepOutput } from './ripgrep-win7.mjs'
-import { inspectWin7Go } from './runtime-win7.mjs'
 import { digest as rustDigest, inspectRustBinary, inspectRustBuildHost, officeLock, treeHash } from './rust-win7.mjs'
 import { analyzeStylesheets } from './win7-css.mjs'
 import { resourcesProblems, WIN7_BUILD_FILES } from './package-manifest.mjs'
@@ -107,8 +106,6 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   const sourceEngine = regular(join(desktop, 'resources/bin/win-x64/ohmyagent.exe'))
   equal(digest(sourceEngine), engineRecord.sha256, 'source engine digest')
   equal(digest(peUnsignedPayload(engine)), digest(peUnsignedPayload(sourceEngine)), 'packaged engine payload')
-  win7Pe(engine, 'ohmyagent.exe')
-  inspectWin7Imports(engine, 'ohmyagent.exe')
   equal(engineRecord.powershell, powerShellProvenance(source.directory), 'PowerShell compatibility source')
   verifyPowerShellPayload(engine)
   inspectWin7Go(engine, 'ohmyagent.exe')

@@ -85,7 +85,7 @@ test('Win7 未签名命名保持独立平台，并与清单和 builder 参数一
 
 test('Win7 构建及 bin 白名单不包含关闭的能力，配置与唯一清单一致', () => {
   const commands = packageCommands('/repo',target)
-  assert.ok(commands.some(command => command.args.some(arg => arg.endsWith('engine-win7.mjs'))))
+  assert.deepEqual(commands.filter(command => command.label.startsWith('编译 agent') || command.label === '编译 runtime').map(command => command.args), [[join('/repo', 'scripts/go-win7.mjs')]])
   assert.ok(commands.some(command => command.args.includes('build:win7')))
   assert.ok(!commands.some(command => /browser-native-host|dpapi|browser-extension/.test(JSON.stringify(command))))
   assert.deepEqual(goPrograms('win','win7'),['ohmyagent','monkeyai-runtime'])

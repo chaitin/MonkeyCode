@@ -47,8 +47,7 @@ export function packageCommands(project, target, feedUrl, notesFile) {
   const desktop = desktopDirectory(project, target)
   const legacy = target.flavor === 'win7'
   const builds = legacy ? [
-    { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine-win7.mjs')] },
-    { label: '编译 runtime', cwd: project, args: [join(project, 'scripts/runtime-win7.mjs')] },
+    { label: '编译 agent 与 runtime', cwd: project, args: [join(project, 'scripts/go-win7.mjs')] },
     { label: '编译 office 预览服务', cwd: project, args: [join(project, 'scripts/office-win7.mjs')] },
   ] : [
     { label: '编译 agent', cwd: project, args: [join(project, 'scripts/engine.mjs'), '--os', target.os, '--arch', target.arch] },

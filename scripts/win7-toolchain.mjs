@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖固定 Go 归档、文件摘要与根目录删除补丁。
- * [OUTPUT]: 校验、解压并准备隔离的 Win7 Go SDK；返回构建环境与来源记录。
+ * [INPUT]: 依赖固定 Go 归档、文件摘要、根目录删除补丁与 PE 导入检查。
+ * [OUTPUT]: 准备隔离 Go SDK，提供来源记录和 Go 产物的统一兼容检查。
  * [POS]: 隔离 SDK 的准备入口；默认缓存位于当前 worktree。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,10 +12,21 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { inspectWin7Imports } from './win7-imports.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 export const toolchainLock = JSON.parse(readFileSync(new URL('../build/toolchains/go-win7.lock.json', import.meta.url), 'utf8'))
-const textHash = text => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex')
+export const sha256 = data => createHash('sha256').update(data).digest('hex')
+const textHash = text => sha256(text.replaceAll('\r\n', '\n'))
+
+export function inspectWin7Go(data, label) {
+  const pe = inspectWin7Imports(data, label)
+  if (pe.machine !== 0x8664 || [pe.osVersion, pe.subsystemVersion].some(([major, minor]) => major > 6 || major === 6 && minor > 1)) throw new Error(`${label} has an incompatible PE target`)
+  const rootedDeletionUsed = data.includes(Buffer.from('os.(*Root).RemoveAll')) || data.includes(Buffer.from('os.rootRemoveAll'))
+  const rootedDeletionLinked = data.includes(Buffer.from('root_removeall_win7_windows.go'))
+  if (rootedDeletionUsed && !rootedDeletionLinked) throw new Error(`${label} uses os.Root.RemoveAll without the locked Win7 fix`)
+  return { machine: pe.machine, osVersion: pe.osVersion, subsystemVersion: pe.subsystemVersion, rootedDeletionUsed, rootedDeletionLinked, imports: pe.imports }
+}
 
 export async function fileHash(file) {
   const hash = createHash('sha256')
@@ -23,7 +34,7 @@ export async function fileHash(file) {
   return hash.digest('hex')
 }
 
-/** Keep ordinary RemoveAll's compatibility path, but never use it for os.Root. */
+/** 普通 RemoveAll 保留兼容路径，os.Root 始终使用受约束的删除实现。 */
 export function applyRootPatch(directory, lock = toolchainLock, patch = readFileSync(join(root, 'build/toolchains', lock.rootPatch.source), 'utf8')) {
   if (textHash(patch) !== lock.rootPatch.sha256) throw new Error('Go root patch checksum mismatch')
   const inputs = {}
@@ -73,8 +84,7 @@ export async function prepareWin7Go({ cache = join(root, '.cache/toolchains'), l
   if (!asset) throw new Error(`No locked Win7 Go SDK for build host ${host}`)
   mkdirSync(cache, { recursive: true })
   const archive = await archiveFor(asset, cache, localArchive)
-  // Extract verified bytes into a fresh SDK on every invocation. Reusing a mutable
-  // source cache would let later cache changes evade the locked archive digest.
+  // 每轮构建从已核验归档准备一个临时 SDK，避免复用被改动的标准库源码。
   const staging = mkdtempSync(join(cache, 'go-win7-'))
   try {
     if (process.platform === 'darwin') execFileSync('/usr/bin/ditto', ['-x', '-k', archive, staging], { stdio: 'inherit' })

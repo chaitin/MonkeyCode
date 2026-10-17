@@ -19,7 +19,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `office-win7.mjs`：原生或交叉编译 Office；复用输入前校验源码、工具链、摘要和字体。
 - `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
 - `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
-- `engine-win7.mjs`：组合 PowerShell/ripgrep overlays 构建引擎，记录负载摘要并同步模型表。
+- `go-win7.mjs`：用同一个临时 SDK 构建引擎与 runtime；组合 overlays，记录负载摘要并同步模型表。
 - `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
 - `package-target.mjs`：统一 flavor 对应的宿主目录、产物名与更新平台。
@@ -36,9 +36,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；未知写法拒绝构建。
 - `win7-css-transform.mjs`：在声明元素求值别名后继承，镜像根主题与深色子树；拒绝跨层覆盖和匿名、嵌套颜色层。
 
-- `runtime-win7.mjs`：使用固定补丁 SDK 构建隔离的 Go runtime；仅在 Root.RemoveAll 实际链接时要求修正代码。
-
-- `win7-toolchain.mjs`：校验、解压并准备隔离的 Win7 Go SDK；返回构建环境与来源记录。
+- `win7-toolchain.mjs`：准备隔离 Go SDK；统一校验 PE 架构、导入和 Root.RemoveAll 补丁链接，供构建、组包和探针复用。
 - `win7-toolchain.test.mjs`：验证固定摘要、损坏输入与兼容边界。
 - `pe-file.mjs`：只读解析架构、导入、节与签名区域，不加载代码。
 - `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界。

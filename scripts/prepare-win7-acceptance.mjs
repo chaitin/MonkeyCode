@@ -9,9 +9,8 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { prepareWin7Go } from './win7-toolchain.mjs'
+import { prepareWin7Go, inspectWin7Go, sha256 } from './win7-toolchain.mjs'
 import { prepareWin7Electron, electronLock } from './electron-win7.mjs'
-import { inspectWin7Go, sha256 } from './runtime-win7.mjs'
 
 const project = fileURLToPath(new URL('../', import.meta.url))
 const output = resolve(project, '.cache/win7-acceptance')
