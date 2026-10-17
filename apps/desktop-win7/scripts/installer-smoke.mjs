@@ -11,13 +11,13 @@ import { tmpdir, release } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { artifactPrefixes } from '../../../scripts/package-target.mjs'
+import { artifactNamePrefixes } from '../../../scripts/package-config.mjs'
 
 if (process.platform !== 'win32') throw new Error('The installer smoke requires a Windows host; compiling it is not execution evidence')
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const { version } = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'))
 const { values } = parseArgs({ options: { unsigned: { type: 'boolean' } } })
-const name = artifactPrefixes({ productName: 'MonkeyAI Legacy', version }, { os: 'win', arch: 'x64', flavor: 'win7', unsigned: values.unsigned })[0] + 'exe'
+const name = artifactNamePrefixes('MonkeyAI Legacy', version, { os: 'win', arch: 'x64', flavor: 'win7', unsigned: values.unsigned })[0] + 'exe'
 const installer = join(desktop, 'dist', name)
 const directory = mkdtempSync(join(tmpdir(), 'monkeyai-installer-check-'))
 const target = join(directory, 'must-not-install')

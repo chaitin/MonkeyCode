@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
-import { desktopDirectory } from './package-target.mjs'
+import { desktopDirectory } from './package-config.mjs'
 
 // 打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制，
 // 这里用 @electron/fuses 把产物里的实际状态读回来，和期望逐项比对，不一致就让打包失败。

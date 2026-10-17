@@ -12,8 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-import { artifactNamePrefixes, artifactNameTemplate, parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, win7Publisher } from './package-config.mjs'
-import { artifactPrefixes, desktopDirectory, updateBase } from './package-target.mjs'
+import { artifactNamePrefixes, artifactNameTemplate, parsePackageArgs, resolveUpdateFeed, updateFeedUrl, validateReleaseEnvironment, win7Publisher, desktopDirectory, updateBase } from './package-config.mjs'
 import { cleanBuildInputs, packageCommands, verifyWin7BuildInputs } from './package.mjs'
 import { binFiles, goPrograms, resourcesProblems, WIN7_BIN_FILTER, WIN7_BUILD_FILES } from './package-manifest.mjs'
 import { expectedFuses, EXPECTED_FUSES } from './package-fuses.mjs'
@@ -62,7 +61,7 @@ test('Win7 只接受 x64 NSIS，默认现代目标与路径不变', () => {
   assert.equal(modern.flavor, undefined)
   assert.equal(desktopDirectory('/repo', modern), join('/repo','apps/desktop'))
   assert.equal(desktopDirectory('/repo', target), join('/repo','apps/desktop-win7'))
-  assert.equal(artifactPrefixes({ productName:'MonkeyAI Legacy',version:'26.1015.1' },target)[0], 'MonkeyAI-26.1015.1-win7-x64.')
+  assert.equal(artifactNamePrefixes('MonkeyAI Legacy', '26.1015.1', target)[0], 'MonkeyAI-26.1015.1-win7-x64.')
 })
 
 test('更新源不回退现代配置，Win7 发布者缺失或仅 CN 时失败', () => {
@@ -78,7 +77,7 @@ test('Win7 未签名命名保持独立平台，并与清单和 builder 参数一
   const unsigned = { ...target, unsigned: true }
   assert.equal(artifactNameTemplate(unsigned), 'MonkeyAI-${version}-win7-${arch}-unsigned.${ext}')
   assert.equal(artifactNamePrefixes('MonkeyAI Legacy', '26.1016.8', unsigned)[0], 'MonkeyAI-26.1016.8-win7-x64-unsigned.')
-  assert.equal(artifactPrefixes({ productName: 'MonkeyAI Legacy', version: '26.1016.8' }, target)[0], 'MonkeyAI-26.1016.8-win7-x64.')
+  assert.equal(artifactNamePrefixes('MonkeyAI Legacy', '26.1016.8', target)[0], 'MonkeyAI-26.1016.8-win7-x64.')
   const installer = packageCommands('/repo', unsigned).at(-1)
   assert.ok(installer.args.includes('--config.artifactName=MonkeyAI-${version}-win7-${arch}-unsigned.${ext}'))
 })

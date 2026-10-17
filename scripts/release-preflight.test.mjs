@@ -83,7 +83,7 @@ test('preflight runs without node_modules on a tagged checkout and never prints 
   const root = fixture(t)
   const scripts = join(root, 'scripts')
   mkdirSync(scripts)
-  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'package-target.mjs', 'win-sign.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs']) {
+  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'win-sign.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs']) {
     copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   }
   // tag 流水线 checkout 出来的样子：干净、HEAD 打着 tag、origin/main 包含它

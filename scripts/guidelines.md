@@ -22,7 +22,6 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `go-win7.mjs`：用同一个临时 SDK 构建引擎与 runtime；组合 overlays，记录负载摘要并同步模型表。
 - `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
-- `package-target.mjs`：统一 flavor 对应的宿主目录、产物名与更新平台。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
 - `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
 
@@ -74,7 +73,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
 - `package-ci.test.mjs`：验证默认严格、未签名参数透传与凭据隔离、临时密钥清理和退出码。
-- `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
+- `package-config.mjs`：纯 Node 打包输入规则；统一宿主路径和产物命名，预检和打包共用参数、更新地址与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
 - `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；检查原生解包目录范围。
 - `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用完成写入的临时 ASAR 验证污染拦截。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。

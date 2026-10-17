@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 flavor 对应的产物与版本、WebDAV 环境变量及 Node HTTP/HTTPS、文件流。
+ * [INPUT]: 依赖 package-config 的宿主路径与目标、产物版本、WebDAV 环境变量及 Node HTTP/HTTPS、文件流。
  * [OUTPUT]: 校验 WebDAV URL，递归创建目录并流式上传产物；输出 configured 供 CI 选择 GitHub artifact。
  * [POS]: 两版 desktop 的 WebDAV 上传入口；Win7 目录独立，凭据仅用于 Basic Auth 且不写日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -12,7 +12,7 @@ import { pipeline } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
-import { artifactPlatform, desktopDirectory } from './package-target.mjs'
+import { artifactPlatform, desktopDirectory } from './package-config.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))

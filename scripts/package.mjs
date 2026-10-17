@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 flavor 路径、配置与产物清单、发行门禁、Win7 Rust 输入和签名校验器。
+ * [INPUT]: 依赖 package-config 的目标与路径、产物清单、发行门禁、Win7 Rust 输入和签名校验器。
  * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
  * [POS]: 安装包构建执行层；先核验显式输入再清理输出，Win7 支持原生或交叉构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,7 +16,7 @@ import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './pack
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
-import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, win7Publisher } from './package-config.mjs'
+import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackageArgs, resolveUpdateFeed, unsignedEnvironment, win7Publisher, desktopDirectory, artifactPlatform, artifactNamePrefixes, updateBase } from './package-config.mjs'
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
@@ -25,7 +25,6 @@ import { assertReleaseGate } from './release-gate.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
 
-import { desktopDirectory, artifactPlatform, artifactPrefixes, updateBase } from './package-target.mjs'
 import { prepareWin7Native, inspectWin7Native } from './native-win7.mjs'
 import { verifyWin7Package } from './verify-win7-package.mjs'
 import { inspectWin7Office, officeOutput } from './office-win7.mjs'
@@ -390,7 +389,7 @@ export function writePackageChecksums(project, target) {
   if (target.dir) return
   const pkg = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const output = join(desktopDirectory(project, target), 'dist')
-  const prefixes = artifactPrefixes(pkg, target)
+  const prefixes = artifactNamePrefixes(pkg.productName, pkg.version, target)
   const files = readdirSync(output).filter(name => prefixes.some(prefix => name.startsWith(prefix)) && /\.(AppImage|deb|dmg|zip|exe)$/.test(name)).sort()
   if (!files.length) throw new Error(`未找到 ${target.os}-${target.arch} 安装包：${output}`)
   const lines = files.map(name => `${createHash('sha256').update(readFileSync(join(output, name))).digest('hex')}  ${name}`)

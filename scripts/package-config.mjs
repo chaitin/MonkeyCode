@@ -1,12 +1,16 @@
 /**
  * [INPUT]: 依赖 Node 参数解析与构建环境变量，无第三方依赖。
- * [OUTPUT]: 解析现代/Win7 目标，提供凭据隔离、更新地址与默认严格的发行环境校验。
+ * [OUTPUT]: 统一现代/Win7 的目标路径与命名，提供凭据隔离、更新地址和发行环境校验。
  * [POS]: 预检与打包共用的配置规则；可在安装依赖之前执行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { parseArgs } from 'node:util'
+import { join } from 'node:path'
 import { signingPlatform } from './win-sign.mjs'
-import { artifactPlatform, artifactPrefixes, updateBase } from './package-target.mjs'
+
+export const desktopDirectory = (project, target = {}) => join(project, target.flavor === 'win7' ? 'apps/desktop-win7' : 'apps/desktop')
+export const artifactPlatform = target => target.flavor === 'win7' ? 'win7' : target.os
+export const updateBase = (env, target) => target.flavor === 'win7' ? env.MONKEYAI_WIN7_UPDATE_BASE_URL : env.MONKEYAI_UPDATE_BASE_URL
 
 export function packageEnvironment(environment = process.env) {
   const env = { ...environment }
@@ -98,7 +102,9 @@ export function artifactNameTemplate(target) {
 
 /** 产物名前缀：版本/平台/架构别名（x86_64、amd64 等）历史产物也要认得，写校验清单和更新索引时用 */
 export function artifactNamePrefixes(productName, version, target) {
-  return artifactPrefixes({ productName, version }, target)
+  const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
+  const suffix = target.unsigned ? '-unsigned' : ''
+  return aliases.map(arch => `${target.flavor === 'win7' ? 'MonkeyAI' : productName}-${version}-${artifactPlatform(target)}-${arch}${suffix}.`)
 }
 
 /** CI 发行入口使用显式证书；本地打包仍可使用系统钥匙串。 */

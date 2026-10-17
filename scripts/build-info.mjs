@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 git 提交与 tag、目标 flavor、固定工具链版本与桌面依赖版本。
+ * [INPUT]: 依赖 git 提交与 tag、package-config 宿主路径、固定工具链和桌面依赖版本。
  * [OUTPUT]: 提供构建信息的收集、写入 out/build-info.json 与从 app.asar 读回核对。
  * [POS]: 安装包的溯源记录；随应用代码进 asar，与实际产物逐项比对；完整性保障取决于目标平台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { runGit } from './release-gate.mjs'
 import { targetGoToolchain, pinnedRustChannel } from './toolchains.mjs'
 
-import { desktopDirectory } from './package-target.mjs'
+import { desktopDirectory } from './package-config.mjs'
 
 /** 相对 apps/desktop 的位置；out/** 随 files 进 app.asar */
 export const BUILD_INFO_FILE = 'out/build-info.json'

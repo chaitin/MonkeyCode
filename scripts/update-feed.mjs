@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖打包产物、发布说明、YAML 与 semver。
+ * [INPUT]: 依赖 package-config 的目标路径与命名、打包产物、发布说明、YAML 与 semver。
  * [OUTPUT]: 提供发布说明读取、按 flavor 隔离的更新地址与更新文件整理。
  * [POS]: 构建后的更新目录校验器；地址规则由 package-config 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,7 +10,7 @@ import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { createRequire } from 'node:module'
 import { basename, join, resolve } from 'node:path'
 
-import { desktopDirectory, artifactPrefixes, artifactPlatform } from './package-target.mjs'
+import { desktopDirectory, artifactNamePrefixes, artifactPlatform } from './package-config.mjs'
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { load, dump } = require('js-yaml')
@@ -59,7 +59,7 @@ export function stageUpdateFeed(project, target) {
   const info = load(readFileSync(metadataFile, 'utf8'))
   if (info?.version !== version || !Array.isArray(info.files) || !info.files.length) throw new Error(`更新元数据版本或文件列表不正确：${metadata}`)
   const selected = new Set()
-  const prefixes = artifactPrefixes(pkg, target)
+  const prefixes = artifactNamePrefixes(pkg.productName, pkg.version, target)
   for (const entry of info.files) {
     const name = decodeURIComponent(String(entry.url))
     if (basename(name) !== name || /[\\/]/.test(name) || !prefixes.some(prefix => name.startsWith(prefix))) throw new Error(`更新文件路径或架构不正确：${name}`)
