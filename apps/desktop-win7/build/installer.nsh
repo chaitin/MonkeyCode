@@ -1,12 +1,18 @@
-; [INPUT]: 依赖系统版本、架构与 PowerShell 检测。
-; [OUTPUT]: 在安装前拒绝不满足基线的系统，保留诊断输出。
-; [POS]: Win7 安装前置检查；不在后台安装系统更新。
+; [INPUT]: 依赖系统版本、架构、PowerShell 检测与共享 windows-branding.nsh。
+; [OUTPUT]: 提供安装语言对应的 Legacy 显示名；安装前拒绝不满足基线的系统，保留诊断输出。
+; [POS]: Win7 安装边界；名称交给上游创建、更新和删除快捷方式，不改变安装标识，也不在后台安装系统更新。
 ; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 !include WinVer.nsh
 !include x64.nsh
 !include FileFunc.nsh
 !include TextFunc.nsh
 !include "${__FILEDIR__}/../resources/installer/powershell-probe.nsh"
+!include "${__FILEDIR__}/../../desktop/scripts/windows-branding.nsh"
+
+; --- addLangs 之后展开；安装器和卸载程序共用同一份名称 ---
+!macro customHeader
+  !insertmacro MonkeyAILangStrings "MonkeyAI Legacy" "百智办公兼容版"
+!macroend
 
 !ifndef BUILD_UNINSTALLER
 Var MonkeyAiPrerequisiteLog

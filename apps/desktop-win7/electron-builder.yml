@@ -1,5 +1,5 @@
 # [INPUT]: 依赖独立 Web/宿主、兼容工具链产物及共享 Windows 发布者配置。
-# [OUTPUT]: 生成隔离的 Win7 x64 NSIS 安装包与更新元数据。
+# [OUTPUT]: 生成隔离的 Win7 x64 NSIS 安装包与更新元数据；中文快捷方式和卸载条目显示「百智办公兼容版」。
 # [POS]: 兼容发行的精确文件边界，不含设计进程与浏览器扩展。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 appId: com.chaitin.monkeyai.win7
@@ -79,8 +79,10 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  shortcutName: MonkeyAI Legacy
-  uninstallDisplayName: MonkeyAI Legacy
+  # 显示名由 installer.nsh 按安装语言提供；上游按注册表中的旧名称执行升级和卸载。
+  # 英文仍为 MonkeyAI Legacy；productName、exe、安装目录、应用标识和更新通道不变。
+  shortcutName: $(monkeyaiName)
+  uninstallDisplayName: $(monkeyaiName)
   include: build/installer.nsh
 publish:
   provider: generic

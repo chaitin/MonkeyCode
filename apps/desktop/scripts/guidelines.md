@@ -47,7 +47,7 @@
 - `html-preview-host.test.mjs`：覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
 - `html-preview-smoke.mjs`：真实 Electron 验证预览键盘、存储、截图及隔离；翻页转发保留完整 Chromium 按键周期且每键只转发一次；受保护 /files/ 图片可加载，其他本机图片/请求仍被 CSP 阻断。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
-- `installer-fixtures.test.mjs`：守护 Windows 夹具的编码、退出码与产品名 LangString 对 electron-builder 语言表的覆盖：.ps1 必须是带 BOM 的 UTF-8、代码里不得使用单引号字符串中不生效的 \u 转义；.nsi/.nsh 的每个 Quit 之前必须显式 SetErrorLevel（裸 Quit 会被 NSIS 记成 2，即「脚本中止」）。
+- `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立。
 - `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
 - `logging.test.mjs`：验证日志回显、轮转、原生视口经 preload 落盘及字段校验；两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
@@ -74,7 +74,8 @@
 - `web-security.test.mjs`：验证界面来源、SPA 回落、真实路径边界及文件错误诊断；Origin 由 smoke:resources 在真实 Electron 核对。
 - `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），已带签名的文件和没配平台时跳过。
 - `win-sign.test.mjs`：验证钩子没配平台时跳过、已签名文件不再上传、配了对每个文件只签一次并带描述、签名失败让打包失败。
-- `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；按安装器语言定义产品名 LangString（中文「百智办公」，其余 MonkeyAI），electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
+- `windows-branding.nsh`：两版 Windows 安装器共用的语言表；接收中英文显示名，在 customHeader 中定义 monkeyaiName，简繁中文使用中文名，其余语言使用英文名。
+- `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；调用共享品牌宏提供「百智办公」和 MonkeyAI，electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
 - `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；Windows 验证首次安装向导、旧包升级、可见与后台更新、以及破损产物的退出码与日志状态（不校验错误弹窗）；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
 - `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。
 - `workspace-smoke.mjs`：安装现代平台后验证浏览器与 PTY；临时目录的工作区包解析仍有基线故障。

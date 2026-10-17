@@ -1,4 +1,4 @@
-; [INPUT]: 依赖 electron-builder 的升级标志、安装范围、语言表、MUI/Win32 控件与 Web 构建入口。
+; [INPUT]: 依赖共享 windows-branding.nsh、electron-builder 升级标志、安装范围、MUI/Win32 控件与 Web 构建入口。
 ; [OUTPUT]: 主动更新显示活动进度、校验后填满并短暂显示完成，再自动启动；后台更新静默；按安装器语言提供产品名 LangString。
 ; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程；快捷方式和卸载条目的名字交给上游按 LangString 处理。
 ; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,34 +8,7 @@
 ; LangString 要在语言表装载之后定义：customHeader 在 addLangs 之后插入，安装器和卸载程序两边都有。
 ; -WX 下打包的每种语言都得有一条（installer-fixtures.test.mjs 核对与 electron-builder 的语言表一致）。
 ; exe、安装目录、卸载程序文件名仍是 ${PRODUCT_NAME}。
-!macro MonkeyAILangStrings
-  LangString monkeyaiName ${LANG_ENGLISH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_GERMAN} "MonkeyAI"
-  LangString monkeyaiName ${LANG_FRENCH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_SPANISHINTERNATIONAL} "MonkeyAI"
-  LangString monkeyaiName ${LANG_SIMPCHINESE} "百智办公"
-  LangString monkeyaiName ${LANG_TRADCHINESE} "百智办公"
-  LangString monkeyaiName ${LANG_JAPANESE} "MonkeyAI"
-  LangString monkeyaiName ${LANG_KOREAN} "MonkeyAI"
-  LangString monkeyaiName ${LANG_ITALIAN} "MonkeyAI"
-  LangString monkeyaiName ${LANG_DUTCH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_DANISH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_SWEDISH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_NORWEGIAN} "MonkeyAI"
-  LangString monkeyaiName ${LANG_FINNISH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_RUSSIAN} "MonkeyAI"
-  LangString monkeyaiName ${LANG_PORTUGUESE} "MonkeyAI"
-  LangString monkeyaiName ${LANG_PORTUGUESEBR} "MonkeyAI"
-  LangString monkeyaiName ${LANG_POLISH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_UKRAINIAN} "MonkeyAI"
-  LangString monkeyaiName ${LANG_CZECH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_SLOVAK} "MonkeyAI"
-  LangString monkeyaiName ${LANG_HUNGARIAN} "MonkeyAI"
-  LangString monkeyaiName ${LANG_ARABIC} "MonkeyAI"
-  LangString monkeyaiName ${LANG_TURKISH} "MonkeyAI"
-  LangString monkeyaiName ${LANG_THAI} "MonkeyAI"
-  LangString monkeyaiName ${LANG_VIETNAMESE} "MonkeyAI"
-!macroend
+!include "${__FILEDIR__}/windows-branding.nsh"
 
 !ifndef BUILD_UNINSTALLER
 !include LogicLib.nsh
@@ -153,7 +126,7 @@ Var MonkeyAILaunchFailureText
 !endif
 
 !macro customHeader
-  !insertmacro MonkeyAILangStrings
+  !insertmacro MonkeyAILangStrings "MonkeyAI" "百智办公"
   !ifndef BUILD_UNINSTALLER
   Function MonkeyAIInstFilesPre
     ${IfNot} ${isUpdated}

@@ -1,14 +1,14 @@
 /**
- * [INPUT]: 依赖仓库内 Windows 夹具的字节内容与 NSIS 指令。
+ * [INPUT]: 依赖 Windows 夹具、两版安装配置、共享品牌宏及 electron-builder 的语言表。
  * [OUTPUT]: 验证 .ps1 是带 BOM 的 UTF-8、没有不生效的 \u 转义，.nsi 的 Quit 前都显式设了退出码，产品名 LangString 覆盖打包的每种语言。
- * [POS]: Windows 夹具的编码与退出码回归；两者都会让 smoke 在 Windows 上以难以定位的方式失败。
+ * [POS]: 两版 Windows 安装器的静态回归；原生编译与安装验证由各自 smoke 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
@@ -53,14 +53,44 @@ test('NSIS 的 Quit 之前必须显式设置退出码', () => {
   }
 })
 
-test('产品名 LangString 覆盖 electron-builder 打包的每种语言：中文叫百智办公，其余 MonkeyAI', () => {
+test('共享产品名宏覆盖 electron-builder 的全部语言，简繁中文选择中文名', () => {
   // -WX 下缺任何一种语言的 LangString 都是编译错误；语言表直接取 electron-builder 的，升级它时这里会先红。
   const require = createRequire(import.meta.url)
   const langs = createRequire(require.resolve('electron-builder'))('app-builder-lib/out/util/langs.js')
   const special = { zh_CN: 'SimpChinese', zh_TW: 'TradChinese', nb_NO: 'Norwegian', pt_BR: 'PortugueseBR' }
   const expected = langs.bundledLanguages.map(lang => special[lang] ?? (name => name === 'Spanish' ? 'SpanishInternational' : name)(langs.langIdToName[lang.slice(0, lang.indexOf('_'))])).map(name => name.toUpperCase())
-  const source = readFileSync(join(directory, 'windows-installer.nsh'), 'utf8')
+  const source = readFileSync(join(directory, 'windows-branding.nsh'), 'utf8')
   const defined = Object.fromEntries([...source.matchAll(/^\s*LangString monkeyaiName \$\{LANG_([A-Z]+)\} "([^"]+)"$/gm)].map(match => [match[1], match[2]]))
   assert.deepEqual(Object.keys(defined).sort(), [...expected].sort())
-  for (const [lang, name] of Object.entries(defined)) assert.equal(name, ['SIMPCHINESE', 'TRADCHINESE'].includes(lang) ? '百智办公' : 'MonkeyAI', lang)
+  for (const [lang, name] of Object.entries(defined)) assert.equal(name, ['SIMPCHINESE', 'TRADCHINESE'].includes(lang) ? '${CHINESE_NAME}' : '${ENGLISH_NAME}', lang)
+})
+
+test('两版安装器按语言显示不同名称，快捷方式与卸载条目共用名称，安装标识保持独立', () => {
+  const require = createRequire(import.meta.url)
+  const { load } = require('js-yaml')
+  const apps = resolve(directory, '../..')
+  for (const [name, english, chinese, appId, uninstall] of [
+    ['desktop', 'MonkeyAI', '百智办公', 'com.chaitin.monkeyai', '$(monkeyaiName) ${version}'],
+    ['desktop-win7', 'MonkeyAI Legacy', '百智办公兼容版', 'com.chaitin.monkeyai.win7', '$(monkeyaiName)'],
+  ]) {
+    const root = join(apps, name)
+    const config = load(readFileSync(join(root, 'electron-builder.yml'), 'utf8'))
+    const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    const installer = join(root, config.nsis.include)
+    const source = readFileSync(installer, 'utf8')
+    const call = source.match(/!macro customHeader\s+!insertmacro MonkeyAILangStrings "([^"]+)" "([^"]+)"/)
+    assert.deepEqual(call?.slice(1), [english, chinese], name)
+    const include = source.match(/!include "\$\{__FILEDIR__\}\/([^"]*windows-branding\.nsh)"/)
+    assert.ok(include, `${name} 必须引用共享语言表`)
+    assert.equal(resolve(dirname(installer), include[1]), join(directory, 'windows-branding.nsh'))
+    assert.equal(config.nsis.shortcutName, '$(monkeyaiName)', name)
+    assert.equal(config.nsis.uninstallDisplayName, uninstall, name)
+    assert.equal(config.productName, english, name)
+    assert.equal(manifest.productName, english, name)
+    assert.equal(config.appId, appId, name)
+    if (name === 'desktop-win7') {
+      assert.ok(source.indexOf('!macro customHeader') < source.indexOf('!ifndef BUILD_UNINSTALLER'), '卸载程序也必须定义显示名')
+      assert.deepEqual(config.protocols[0].schemes, ['monkeyai-legacy'])
+    }
+  }
 })
