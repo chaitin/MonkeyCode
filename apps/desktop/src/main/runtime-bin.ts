@@ -9,8 +9,16 @@ import { resourcesDir } from './paths'
 
 const osName = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform] ?? process.platform
 
+/**
+ * 鸿蒙随包二进制目录。HarmonyOS 的 BinSec 只允许执行 `libs/arm64/` 下、且在 module.json5
+ * 的 executableBinaryPaths 里声明过的 ELF；`resources/resfile/` 里的会被拒绝执行。
+ * 该路径由鸿蒙工程的打包结构固定，与 process.resourcesPath 无关。
+ */
+export const OHOS_BIN_DIR = '/data/storage/el1/bundle/libs/arm64'
+
 function bundled(name: string): string {
   const file = process.platform === 'win32' ? `${name}.exe` : name
+  if (app.isPackaged && (process.platform as string) === 'ohos') return join(OHOS_BIN_DIR, file)
   return app.isPackaged ? join(process.resourcesPath, 'bin', file) : join(resourcesDir, 'bin', `${osName}-${process.arch}`, file)
 }
 

@@ -1,0 +1,20 @@
+--- a/node_modules/@neplex/vectorizer/js-bindings.js
++++ b/node_modules/@neplex/vectorizer/js-bindings.js
+@@ -64,6 +64,17 @@
+ };
+ 
+ function requireNative() {
++  // OpenHarmony：.node 必须放 libs/arm64（resfile 下有 namespace 隔离），
++  // 且 utilityProcess 里环境变量不可用，只能硬编码绝对路径。
++  {
++    var ohosPaths = [
++      "/data/storage/el1/bundle/libs/arm64/vectorizer/vectorizer.node",
++      "/data/storage/el1/bundle/libs/arm64/vectorizer/vectorizer.linux-arm64-musl.node",
++    ];
++    for (var i = 0; i < ohosPaths.length; i++) {
++      try { return require(ohosPaths[i]); } catch (e) { loadErrors.push(e); }
++    }
++  }
+   if (process.env.NAPI_RS_NATIVE_LIBRARY_PATH) {
+     try {
+       return require(process.env.NAPI_RS_NATIVE_LIBRARY_PATH);

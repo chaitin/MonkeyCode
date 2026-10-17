@@ -1,0 +1,11 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/SubWindow",
+    "pages/StatusBarPage",
+    "pages/EmbeddedWindow",
+    "pages/WindowNode",
+    "pages/NodeHandleWindow",
+    "pages/NodeHandleSubWindow"
+  ]
+}

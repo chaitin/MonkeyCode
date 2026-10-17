@@ -17,6 +17,16 @@ import { designState } from '../task/task.ts'
 
 /** 合成预览只用于查看，高清原图保留在画布资源和输出文件中。 */
 const MAX_COMPOSITE_PREVIEW_EDGE = 1024
+
+/**
+ * HarmonyOS 上 libvips 的 JPEG 编码器不可用：mozjpeg 走 Emscripten 的 MEMFS，
+ * wbuffer_write 失败后进程直接 SIGSEGV（catch 进不去）。实测按尺寸不稳定
+ * （8px/32px/512px 崩，256px/1024px 正常），只能整体绕开。
+ * 只影响「需要重编码」的路径；原始 JPEG 不经重编码时会原样保留。
+ */
+// Node 的 Platform 类型不含 'ohos'（鸿蒙运行时确实返回 'ohos'），用 string 比较绕过收窄
+const jpegEncoderUnavailable = (process.platform as string) === 'ohos'
+
 const MAX_COMPOSITE_PREVIEW_BYTES = 2 * 1024 * 1024
 const groupMembership = (groupId?: string): { groupId?: string } => groupId === undefined ? {} : { groupId }
 
@@ -32,8 +42,11 @@ async function normalizeImportedImage(data: Buffer, metadata: Metadata) {
     return { data, mimeType: `image/${metadata.format}`, width: metadata.width!, height: metadata.height! }
   }
   const image = sharp(data, { limitInputPixels: 20_000_000 }).rotate()
-  if (metadata.format === 'jpeg') image.jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
-  else if (metadata.format === 'gif') image.png()
+  // 鸿蒙上 JPEG 编码不可用，重编码一律出 PNG（体积比 JPEG 大，但只影响需要纠正 EXIF 方向的导入）。
+  if (metadata.format === 'jpeg') {
+    if (jpegEncoderUnavailable) image.png()
+    else image.jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
+  } else if (metadata.format === 'gif') image.png()
   const output = await image.toBuffer({ resolveWithObject: true })
   return { data: output.data, mimeType: `image/${output.info.format}`, width: output.info.width, height: output.info.height }
 }
@@ -883,6 +896,8 @@ export class DesignCanvasService {
     if (!data.length || data.length > 20 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_preview' })
     const isPng = match[1] === 'png'
     let previewData = data
+    // 缩略图重编码可能改变格式（鸿蒙上恒为 PNG），保存时扩展名要跟着实际内容走
+    let previewIsPng = isPng
     if (isPng ? !data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) : data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw RequestError.invalidParams({ reason: 'invalid_canvas_preview' })
     if (composite) {
       try {
@@ -896,7 +911,14 @@ export class DesignCanvasService {
         if (Math.max(metadata.width ?? 0, metadata.height ?? 0) > MAX_COMPOSITE_PREVIEW_EDGE || data.length > MAX_COMPOSITE_PREVIEW_BYTES) {
           for (let edge = MAX_COMPOSITE_PREVIEW_EDGE; ; edge = Math.max(1, Math.floor(edge * 0.75))) {
             const thumbnail = image.clone().resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true })
-            previewData = await (isPng ? thumbnail.png({ compressionLevel: 9, adaptiveFiltering: true }) : thumbnail.jpeg({ quality: 85 })).toBuffer()
+            // 非鸿蒙保持输入格式，鸿蒙只能出 PNG
+            if (isPng || jpegEncoderUnavailable) {
+              previewData = await thumbnail.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer()
+              previewIsPng = true
+            } else {
+              previewData = await thumbnail.jpeg({ quality: 85 }).toBuffer()
+              previewIsPng = false
+            }
             if (previewData.length <= MAX_COMPOSITE_PREVIEW_BYTES) break
             if (edge === 1) throw RequestError.invalidParams({ reason: 'invalid_canvas_preview' })
           }
@@ -907,7 +929,10 @@ export class DesignCanvasService {
       }
     }
     return this.wrap(() => {
-      const extension = isPng ? 'png' : 'jpg'
+      // previewData 可能被重编码（鸿蒙上恒为 PNG），而 composite 的源文件写的是原始 data，
+      // 两者格式可能不同，扩展名必须各自对得上内容。
+      const previewExtension = previewIsPng ? 'png' : 'jpg'
+      const sourceExtension = isPng ? 'png' : 'jpg'
       const current = this.canvases.get(location)
       const node = current.nodes.find(candidate => candidate.id === nodeId)
       if (!node) throw new CanvasError('canvas_node_not_found')
@@ -915,14 +940,14 @@ export class DesignCanvasService {
       const compositeKey = composite ? `${composite.compositeMode}:${[...composite.sourceNodeIds].sort().join(',')}` : undefined
       const existing = compositeKey ? current.nodes.find((candidate): candidate is ImageCanvasNode => candidate.type === 'image' && candidate.compositeKey === compositeKey) : undefined
       const previewNodeId = composite ? existing?.id ?? randomUUID() : nodeId
-      const saved = this.canvases.savePreview(location, previewNodeId, extension, previewData)
+      const saved = this.canvases.savePreview(location, previewNodeId, previewExtension, previewData)
       const operations: CanvasAtomicOperation[] = [{ type: 'node.update', nodeId, patch: { type: node.type, preview: saved.relativePath } }]
       let outputPath: string | undefined, compositeNode: ImageCanvasNode | undefined
       if (composite) {
         const sources = composite.sourceNodeIds.map(id => current.nodes.find(candidate => candidate.id === id))
         if (sources.some(candidate => !candidate)) throw new CanvasError('canvas_node_not_found')
         const compositeNodeId = previewNodeId
-        const image = this.canvases.saveCompositeImage(location, compositeNodeId, extension, data)
+        const image = this.canvases.saveCompositeImage(location, compositeNodeId, sourceExtension, data)
         const visible = sources as typeof current.nodes
         const cleanExisting = existing ? Object.fromEntries(Object.entries(existing).filter(([key]) => key !== 'compositeError')) as unknown as ImageCanvasNode : undefined
         compositeNode = cleanExisting ? {

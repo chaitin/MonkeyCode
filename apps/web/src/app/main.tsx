@@ -15,6 +15,7 @@ import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
 import { initI18n } from '@/shared/i18n'
 import { defaultBranding } from '@monkeyai/host-bridge'
+import { OhosTitlebar } from './ohos-titlebar'
 import { usePrefs } from '@/shared/prefs/store'
 import './styles.css'
 
@@ -36,8 +37,9 @@ async function bootstrap(): Promise<void> {
     onUncaughtError: (error, info) => console.error('[web] uncaught render error', error, info.componentStack),
   }).render(
     <StrictMode>
-      {/* 桌面端的页面标题条，红绿灯或原生按钮叠在它上面；浏览器里高度为 0 */}
-      <div className="app-titlebar" aria-hidden />
+      {/* 桌面端的页面标题条，红绿灯或原生按钮叠在它上面；浏览器里高度为 0。
+          OpenHarmony 没有系统标题栏，由 OhosTitlebar 自绘拖动区与三键。 */}
+      <OhosTitlebar />
       <Providers>
         <RouterProvider router={router} />
       </Providers>

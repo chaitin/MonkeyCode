@@ -499,6 +499,7 @@ export default {
   },
   capabilities: {
     owner: '来自 {{name}}',
+    designSkipped: '设计能力暂不可用：任务已创建，但本次没有生图工具。',
     rules: { label: '规则', team: '团队规则', personal: '个人规则', required: '必选', search: '搜索规则名称或内容', empty: '暂无规则，可前往规则库添加。', manage: '管理规则' },
     label: '对话能力', settings: '会话设置', close: '关闭会话设置', done: '完成', saving: '正在保存…', selected: '已选 {{count}} 项', selectedOf: '已选 {{count}} / {{total}} 项', noMatches: '没有找到匹配项',
     draftScope: '仅用于即将创建的对话。',

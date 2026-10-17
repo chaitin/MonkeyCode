@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -296,14 +297,18 @@ func (c *Capabilities) applicable(scope CapabilityScope) []applied {
 			}
 			continue
 		}
-		out = append(out, applied{capability: entry, profile: *profile, named: named, payload: payload})
+		out = append(out, applied{capability: entry, profile: *profile, named: named, payload: capabilityPayload(payload)})
 	}
 	return out
 }
 
 // UnknownProfile：会话负载点名了清单里没有的 profile；新建会话时据此拒绝。返回能力 id 与 profile 名。
+// 可选能力（required:false）不拦：普通任务点名 design 只为生图，profile 不认识就当没装。
 func (c *Capabilities) UnknownProfile(scope CapabilityScope) (string, string, bool) {
 	for id, payload := range scope.Capabilities {
+		if optionalCapability(payload) {
+			continue
+		}
 		entry := c.deps.Registry.Get(id)
 		if entry == nil {
 			continue
@@ -403,14 +408,54 @@ func (c *Capabilities) Unregistered(id string) {
 }
 
 // Missing 是点名但不在线的能力；新建会话时据此拒绝，免得建出一个缺了能力的会话。
+// 负载写 required:false 的能力是可选增强（普通任务点名 design 只为生图），不在线时跳过。
 func (c *Capabilities) Missing(scope CapabilityScope) []string {
 	var out []string
-	for id := range scope.Capabilities {
+	for id, payload := range scope.Capabilities {
+		if optionalCapability(payload) {
+			continue
+		}
 		if c.deps.Registry.Get(id) == nil || !c.Available(id) {
 			out = append(out, id)
 		}
 	}
 	return out
+}
+
+// optionalCapability：会话负载声明 required:false 的能力缺了也照常建会话。
+func optionalCapability(payload map[string]any) bool {
+	required, ok := payload["required"].(bool)
+	return ok && !required
+}
+
+// Skipped 是点名了可选（required:false）但当前不在线的能力。
+// 会话照常建，界面据此提示「少了一项增强」，而不是静默降级。
+func (c *Capabilities) Skipped(scope CapabilityScope) []string {
+	var out []string
+	for id, payload := range scope.Capabilities {
+		if !optionalCapability(payload) {
+			continue
+		}
+		if c.deps.Registry.Get(id) == nil || !c.Available(id) {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// capabilityPayload 去掉 runtime 自己的路由字段，剩下的才是能力的数据。
+func capabilityPayload(payload map[string]any) map[string]any {
+	if _, ok := payload["required"]; !ok {
+		return payload
+	}
+	copied := make(map[string]any, len(payload))
+	for key, value := range payload {
+		if key != "required" {
+			copied[key] = value
+		}
+	}
+	return copied
 }
 
 type sessionRequest struct {
@@ -447,7 +492,7 @@ func (c *Capabilities) Create(ctx context.Context, scope CapabilityScope, mode s
 	merged := map[string]map[string]any{}
 	for id, payload := range scope.Capabilities {
 		copied := map[string]any{}
-		for key, value := range payload {
+		for key, value := range capabilityPayload(payload) {
 			copied[key] = value
 		}
 		merged[id] = copied

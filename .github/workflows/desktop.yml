@@ -1,6 +1,6 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验现代与 Win7 安装包，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名。
-# [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；不恢复缓存。
+# [OUTPUT]: 构建并校验现代、Win7 安装包与鸿蒙 HAP/.app，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名；无 GUI 会话时 Electron 冒烟失败但不阻断 job。
+# [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；鸿蒙单独一个 job 跑在 harmonyos-app-builder 镜像里；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
 # 现代目标签名凭据缺失或 matrix unsigned 为 true 时降级为 --unsigned；Win7 不自动降级。版本来源与更新地址门禁始终保留。
@@ -368,5 +368,137 @@ jobs:
             .cache/win7-installer/
             .cache/win7-css-visual.json
             .cache/win7-layout/*.json
+          compression-level: 0
+          if-no-files-found: error
+
+  # 鸿蒙：产物是 HAP 与 .app（AGC 只接受 .app），与桌面端的安装包不是同一种东西，
+  # 所以单独一个 job 而不是并进 build 的 matrix —— 否则 20 多个步骤要逐个判断平台。
+  #
+  # 镜像里已经有 DevEco command-line-tools（含 hvigorw、ohpm、hap-sign-tool）与
+  # 官方 Electron OHOS 运行时（$HARMONY_RUNTIME_DIR），不再需要 setup-go 或 rustup：
+  # 两套 Rust 工具链也预装在镜像里。Node 与 pnpm 仍由 workflow 提供，避免镜像里有两份 Node。
+  ohos:
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 90
+    container:
+      # 镜像名编码版本：DevEco 26.0.0.851 → HarmonyOS SDK 26.0.0.105 (API 26)
+      # → build-profile.json5 的 compatibleSdkVersion 6.0.0(20) → 签名 compatibleVersion 20。
+      # 这四项必须一起变，所以 tag 直接把前两项写进去。
+      image: ${{ vars.OHOS_BUILDER_IMAGE || 'ghcr.io/chaitin/harmonyos-app-builder:deveco26.0.0.851-electron40.0.1' }}
+      options: --init
+      volumes:
+        - /opt/monkeyai-ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      # 版本号不在这里设：package-ohos.mjs 从 apps/desktop/package.json 的 version
+      # 推导 versionName 与 HarmonyOS 的 versionCode，和桌面端共用同一个来源（scripts/version.mjs）。
+      OHOS_BUNDLE_NAME: com.chaitin.monkeyai
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
+      # 与桌面端同一套判定：凭据缺失只降级为未签名，不阻断出包。
+      # 鸿蒙需要发布证书、发布 Profile、密钥库密码四项齐全才算配置就绪。
+      - name: Resolve signing mode
+        id: signing
+        env:
+          OHOS_CERT_BASE64: ${{ secrets.OHOS_CERT_BASE64 }}
+          OHOS_PROFILE_BASE64: ${{ secrets.OHOS_PROFILE_BASE64 }}
+          OHOS_KEYSTORE_BASE64: ${{ secrets.OHOS_KEYSTORE_BASE64 }}
+          OHOS_KEY_PWD: ${{ secrets.OHOS_KEY_PWD }}
+          OHOS_STORE_PWD: ${{ secrets.OHOS_STORE_PWD }}
+        run: node scripts/signing-mode.mjs ohos false ohos-arm64
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # 打包 job 也跑静态检查：鸿蒙的适配改动会同时落在 apps/desktop 与 apps/web 上，
+      # 类型或 lint 出错时应该在出包前失败，而不是等装到设备上才发现。
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm lint
+
+      - name: Test packaging scripts
+        run: pnpm test:package
+
+      # Go：ohos 走 linux/arm64 交叉编译，CGO 关闭，产物是可直接执行的静态 ELF。
+      - name: Build Go binaries
+        run: |
+          node scripts/engine.mjs --os ohos --arch arm64
+          node scripts/runtime-go.mjs --os ohos --arch arm64
+
+      # Rust：office 预览服务用 crate 固定的工具链（镜像里已装 1.89.0 + aarch64-unknown-linux-ohos）。
+      - name: Build office preview server
+        run: node scripts/office-preview-server.mjs --os ohos --arch arm64
+
+      # 原生 N-API 模块：deviceinfo / fileshare / node-pty 走 OHOS clang，vectorizer 走 Rust 1.96.0。
+      # 四者都没有可用的官方 OHOS 预编译产物，必须在镜像里现编。
+      # deviceinfo 读 SystemCapability.Startup.SystemInfo（上报用）；
+      # fileshare 重启后重新激活项目目录的持久授权（picker 给的只是临时授权）。
+      - name: Build native modules
+        run: node scripts/ohos-native-node-bin.mjs
+
+      - name: Extract ripgrep
+        run: node scripts/ohos-ripgrep.mjs
+
+      - name: Fetch sharp WebAssembly build
+        run: node scripts/ohos-sharp-wasm.mjs
+
+      # 前端与桌面壳产物；分发到 resfile/resources 的动作在 package-ohos 的 stage 里。
+      # 浏览器控制扩展：stage 时整目录复制到 Resources/browser-extension
+      - name: Prepare browser extension
+        run: pnpm browser:prepare
+
+      - name: Build web and desktop
+        run: |
+          pnpm --filter @monkeyai/web build
+          pnpm --filter @monkeyai/desktop build
+
+      # 写版本号、铺运行时、应用依赖补丁、assembleHap + assembleApp、签名。
+      # 发行门禁（干净工作区 / v tag / 在 origin/main 上）由脚本内部校验。
+      - name: Package HAP and APP
+        env:
+          OHOS_CERT_BASE64: ${{ secrets.OHOS_CERT_BASE64 }}
+          OHOS_PROFILE_BASE64: ${{ secrets.OHOS_PROFILE_BASE64 }}
+          OHOS_KEYSTORE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
+          OHOS_KEY_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEY_PWD || '' }}
+          OHOS_STORE_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_STORE_PWD || '' }}
+        # --unsigned 是强制开关；不给它时由 package-ohos.mjs 自己按凭据判定（与 CI 同口径）
+        run: |
+          node scripts/package-ohos.mjs ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
+
+      - name: Upload artifacts to WebDAV
+        id: upload-webdav
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
+        run: node scripts/artifact-webdav.mjs --os ohos --arch arm64
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ steps.upload-webdav.outputs.configured == 'false' }}
+        with:
+          name: monkeyai-ohos-arm64${{ steps.signing.outputs.unsigned == 'true' && '-unsigned' || '' }}
+          path: |
+            apps/desktop/dist/updates/ohos/
+            apps/desktop/dist/SHA256SUMS-ohos-arm64.txt
           compression-level: 0
           if-no-files-found: error

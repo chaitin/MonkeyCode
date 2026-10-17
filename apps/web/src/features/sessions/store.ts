@@ -5,6 +5,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
+import i18next from 'i18next'
+import { toast } from 'sonner'
 import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef, QueueInputAttachment } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
@@ -581,13 +583,17 @@ export const useSessions = create<SessionsState>((set, get) => {
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) throw new Error('Account changed')
-      // 关闭设计的宿主不点名该能力；现代版普通任务仍使用媒体 profile。
+      // 关闭设计的宿主不点名该能力；普通任务只点名媒体 profile，使生图可用但不加载画布和设计专家。
+      // 普通任务标 required:false：设计能力不在线时照常建会话，只是没有生图工具。
       const { design: selection, ...rest } = options
-      const capabilities = host.features?.design === false ? undefined : { design: selection ? { ...selection } : { profile: 'media' } }
+      const designPayload = selection ? { ...selection } : { profile: 'media', required: false }
+      const capabilities = host.features?.design === false ? undefined : { design: designPayload }
       const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, capabilities } })
       if (!connection.current(current)) throw new Error('Account changed')
       const id = r.sessionId
-      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; capabilities?: Record<string, Record<string, unknown>> }
+      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; capabilities?: Record<string, Record<string, unknown>>; skippedCapabilities?: string[] }
+      // 可选能力（普通任务点名 design 只为生图）不在线时运行时会如实回报，别让用户以为生图能用
+      if (meta.skippedCapabilities?.includes('design')) toast.warning(i18next.t('capabilities.designSkipped'))
       const workspace = meta.cwd ?? cwd
       const design = designFromPayload(meta.capabilities?.design, id)
       set((st) => ({

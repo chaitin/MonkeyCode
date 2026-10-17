@@ -7,12 +7,14 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { hostname, release } from 'node:os'
+import { join } from 'node:path'
 import { machineId, readPrefs } from './prefs'
 import { app, type WebContents } from 'electron'
 import { currentAccount, dropLegacyCredentials, getDataKey, legacyCredentials, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
 import { handle, none } from './ipc'
-import { runtimeOutputLogger } from './logging'
-import { engineBin, runtimeBin } from './runtime-bin'
+import { runtimeOutputLogger, writeLog } from './logging'
+import { OHOS_BIN_DIR, engineBin, runtimeBin } from './runtime-bin'
+import { runtimeSpawnEnv } from './runtime-env'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'
@@ -34,6 +36,44 @@ export function setRuntimeEndpointListener(listener: typeof onEndpoint): void { 
 // main 以能力进程身份连上去（@monkeyai/capability-kit 的 CapabilityHost）。
 // 意外退出后按指数退避重新拉起，连续失败进入熔断；停止时关 stdin（运行时视同宿主离开）并优雅等待，过期强杀，保证同一 profile 只有一个运行时。
 // 二进制的位置见 runtime-bin.ts。
+
+/**
+ * 鸿蒙的发行版系统信息：`distributionOSName` 与 `incrementalVersion`。
+ *
+ * node:os 在鸿蒙上只能给内核版本（4.19.x），Electron 的 process.getSystemVersion() 走的也是
+ * OH_GetDistributionOSVersion（发行版版本，拿不到增量构建号）。所以要读这两个字段只能用
+ * SystemCapability.Startup.SystemInfo 的 C API，由随包的 deviceinfo.node 暴露。
+ *
+ * 两层回退：C API 找不到符号时模块返回空串，这里再兜底成 openharmony；
+ * 上报字段不该因为设备信息读不到而中断启动，所以失败只记日志。
+ */
+function ohosOsInfo(): { osName: string; incrementalVersion: string } {
+  try {
+    const { osInfo } = require(join(OHOS_BIN_DIR, 'deviceinfo.node')) as { osInfo: () => { osName?: string; incrementalVersion?: string } }
+    const info = osInfo()
+    // distributionOSName 只在配置了 ISV 的发行版上非空；空串时用 openharmony 兜底，
+    // 两者都转小写，和历史上报值（macos / windows / linux）保持同一种风格。
+    const osName = (info.osName?.trim() || 'openharmony').toLowerCase()
+    const incrementalVersion = info.incrementalVersion?.trim() ?? ''
+    writeLog('info', 'main', `鸿蒙系统信息：platform=${osName} os_version=${incrementalVersion || '(空)'}`)
+    return { osName, incrementalVersion }
+  } catch (error) {
+    writeLog('warn', 'main', `读取鸿蒙系统信息失败，上报将使用默认值：${String(error)}`)
+    return { osName: 'openharmony', incrementalVersion: '' }
+  }
+}
+
+/** 上报给服务端的 device 字段；鸿蒙用发行版名称与增量版本，其余平台沿用原有的映射 */
+function deviceIdentity(): { platform: string; os_version: string } {
+  if ((process.platform as string) === 'ohos') {
+    const { osName, incrementalVersion } = ohosOsInfo()
+    return { platform: osName, os_version: incrementalVersion || 'unknown' }
+  }
+  return {
+    platform: process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux',
+    os_version: release(),
+  }
+}
 
 export type RuntimeStatus = 'stopped' | 'starting' | 'ready' | 'exited'
 
@@ -170,13 +210,12 @@ async function start(account: Account): Promise<void> {
   const legacy = legacyCredentials(account.id)
   handoff = legacy ? account.id : null
   const init = { type: 'init', machineId: machineId(), device: {
-    platform: process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux',
-    os_version: release(), arch: process.arch,
+    ...deviceIdentity(), arch: process.arch,
     locale: typeof readPrefs().locale === 'string' ? readPrefs().locale : app.getLocale(),
     system_locale: app.getSystemLocale(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     electron_version: process.versions.electron,
   }, serverUrl: account.server.url, userId: account.user.id, deviceName: hostname(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
-  const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...runtimeSpawnEnv() })
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
   const stdout = runtimeOutputLogger('stdout')

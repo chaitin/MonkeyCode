@@ -1,0 +1,172 @@
+{
+  "module": {
+    "name": "electron",
+    "type": "entry",
+    "srcEntry": "./ets/Application/AbilityStage.ets",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "2in1",
+      "tablet"
+    ],
+    "executableBinaryPaths": [
+      {
+        // MonkeyAI 的 Go 运行时（scripts/runtime-go.mjs --os ohos --arch arm64）
+        "path": "libs/arm64-v8a/monkeyai-runtime"
+      },
+      {
+        // MonkeyAI 的引擎（vendor/ohmyagent，Go）
+        "path": "libs/arm64-v8a/ohmyagent"
+      },
+      {
+        // Office 文档预览服务（vendor/docserver/office-preview-server，Rust）
+        "path": "libs/arm64-v8a/office-preview-server"
+      },
+      {
+        // ripgrep（ohmyagent 内嵌，静态链接 ELF）。
+        // 原本由 ohmyagent 解压到用户数据目录再执行，但鸿蒙只允许 libs/arm64/ 下声明的 ELF 执行，
+        // 故预置在这里，由 OHMYAGENT_RIPGREP_BIN 指向（见 scripts/ohos-ripgrep.mjs 与 launcher/bootstrap.js）。
+        "path": "libs/arm64-v8a/rg"
+      }
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "metadata": [
+      {
+        "name": "electron_exec_path_ohos",
+        "value": "/data/storage/el1/bundle/libs/arm64/electron"
+      }
+    ],
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:app_icon",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background",
+        "launchType": "specified",
+        "removeMissionAfterTerminate": true,
+        "continuable": true,
+        "exported": true,
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home",
+              "entity.system.browsable"
+            ],
+            "actions": [
+              "action.system.home",
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "type": "application/pdf",
+                "scheme": 'file',
+                "linkFeature": "FileOpen"
+              },
+              {
+                "type": "text/html",
+                "scheme": 'file',
+                "linkFeature": "FileOpen"
+              },
+              {
+                "type": "application/x-mimearchive",
+                "scheme": 'file',
+                "linkFeature": "FileOpen"
+              },
+              {
+                "scheme": "http"
+              },
+              {
+                "scheme": "https"
+              },
+              {
+                "scheme": "electron"
+              }
+            ]
+          },
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "link"
+              }
+            ]
+          }
+        ],
+        "metadata": [
+          {
+            "name": "ohos.ability.shortcuts",
+            "resource": "$profile:shortcuts_config"
+          },
+        ],
+      },
+      {
+        "name": "BrowserAbility",
+        "srcEntry": "./ets/entryability/BrowserAbility.ets",
+        "description": "$string:BrowserAbility_desc",
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background",
+        "removeMissionAfterTerminate": true,
+        "exported": true,
+      },
+      {
+        "name": "StatelessAbility",
+        "srcEntry": "./ets/entryability/StatelessAbility.ets",
+        "description": "$string:StatelessAbility_desc",
+        "label": "$string:StatelessAbility_label",
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background",
+        "launchType": "specified",
+        "removeMissionAfterTerminate": true,
+        "exported": true,
+      },
+      {
+        "name": "TaskManagerAbility",
+        "srcEntry": "./ets/entryability/TaskManagerAbility.ets",
+        "description": "$string:TaskManagerAbility_desc",
+        "label": "$string:TaskManagerAbility_label",
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background",
+        "launchType": "specified",
+        "removeMissionAfterTerminate": true,
+        "exported": true,
+      },
+      {
+        "name": "HideKeeperAbility",
+        "srcEntry": "./ets/entryability/HideKeeperAbility.ets",
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background",
+        "launchType": "singleton",
+        "excludeFromMissions": true,
+        "removeMissionAfterTerminate": true,
+        "exported": false,
+      }
+    ],
+    "extensionAbilities": [
+      {
+        "name": "StatusBarEntryAbility",
+        "icon": "$media:app_icon",
+        "description": "$string:StatusBarEntryAbility_desc",
+        "type": "statusBarView",
+        "exported": false,
+        "srcEntry": "./ets/entryability/StatusBarEntryAbility.ets"
+      },
+      {
+        "name": "BrowserEmbeddedAbility",
+        "srcEntry": "./ets/extensionAbility/BrowserEmbeddedAbility.ets",
+        "type": "embeddedUI",
+      }
+    ],
+    "definePermissions": [
+      {
+        "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"
+      }
+    ]
+  }
+}

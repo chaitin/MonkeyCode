@@ -48,7 +48,7 @@ export function webdavConfiguration(environment = process.env) {
 }
 
 export function webdavDestination(version, target, base) {
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux', 'ohos'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
     throw new Error('WebDAV 目标版本、平台或架构无效')
   }
   if (target.flavor && (target.flavor !== 'win7' || target.os !== 'win' || target.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
@@ -148,7 +148,7 @@ export async function uploadArtifacts(project, target, { environment = process.e
 if (isMain(import.meta.url)) {
   try {
     const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' }, win7: { type: 'boolean' } } })
-    if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux> --arch <x64|arm64>')
+    if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux|ohos> --arch <x64|arm64>')
     const configured = webdavConfigured()
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${configured}\n`)
     if (!configured) console.log('[artifact-webdav] 未配置 ARTIFACTS_WEBDAV，使用 GitHub artifact')

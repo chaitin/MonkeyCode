@@ -40,6 +40,52 @@
   background: var(--sidebar);
   -webkit-app-region: drag;
 }
+
+/* OpenHarmony：titleBarOverlay 未实现，没有 env(titlebar-area-height)，用固定高度。
+   37 与客户端 kTitleBarHeightVP.kDefault 一致。拖动由 mousedown + 主进程跟随光标完成，
+   -webkit-app-region 在鸿蒙不生效，保留只是为了不影响其他平台。 */
+html.ohos-titlebar {
+  --titlebar-height: 37px;
+}
+html.ohos-titlebar .app-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.app-titlebar-buttons {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  /* 三键在标题条里不参与拖动 */
+  -webkit-app-region: no-drag;
+}
+.app-titlebar-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  cursor: default;
+}
+.app-titlebar-button:hover {
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.app-titlebar-button:active {
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+.app-titlebar-button--close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.app-titlebar-button--close:active {
+  background: #b02718;
+  color: #fff;
+}
 .app-shell {
   padding-top: var(--titlebar-height);
 }

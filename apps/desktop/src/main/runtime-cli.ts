@@ -8,6 +8,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import type { AuthUser } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { runtimeOutputLogger } from './logging'
+import { runtimeSpawnEnv } from './runtime-env'
 import { runtimeBin } from './runtime-bin'
 
 // 登录与退出登录是 Go 运行时的两个子命令（docs/RUNTIME-ARCHITECTURE.md 第 7 节）：main 只拉起它、经 stdin 交数据密钥、
@@ -76,7 +77,7 @@ function isUser(value: unknown): value is AuthUser {
 }
 
 function launch(args: string[]): ChildProcess {
-  const proc = spawn(runtimeBin(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  const proc = spawn(runtimeBin(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...runtimeSpawnEnv() })
   const stderr = runtimeOutputLogger('stderr')
   proc.stderr?.on('data', (chunk: Buffer) => stderr.write(chunk))
   proc.on('exit', () => stderr.flush())

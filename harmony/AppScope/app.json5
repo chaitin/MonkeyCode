@@ -1,0 +1,15 @@
+{
+  "app": {
+    "bundleName": "com.chaitin.monkeyai",
+    "vendor": "chaitin",
+    "versionCode": 26101702,
+    "versionName": "26.1017.2",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name",
+    "configuration": "$profile:configuration",
+    "multiAppMode": {
+      "multiAppModeType": "multiInstance",
+      "maxCount": 1
+    }
+  }
+}

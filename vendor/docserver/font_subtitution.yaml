@@ -50,3 +50,22 @@ font_subtitution:
   # ---- 开源 CJK 兜底（如部署环境使用思源/Noto） ----
   NotoSansCJKsc-Regular.otf: [Noto Sans CJK SC, Noto Sans SC, 思源黑体, Source Han Sans SC]
   NotoSerifCJKsc-Regular.otf: [Noto Serif CJK SC, Noto Serif SC, 思源宋体, Source Han Serif SC]
+
+  # ---- 鸿蒙（OpenHarmony / HarmonyOS）系统字体 ----
+  # 文件来自 /system/fonts（见 pure-o2p 的 system_font_dirs 对 target_env="ohos" 的特判）。
+  # 映射只在「文件名在字体目录里实际存在」时才建立（FontSubstitutionProvider::add_search_dir），
+  # 因此这些条目在 Windows / macOS / Linux 上不生效，不影响上面已有的映射。
+  # 公文的仿宋 / 黑体 / 楷体 / 宋体 / 小标宋在鸿蒙上对应方正系列。
+  FZFangS-SC.ttf: [仿宋, 仿宋_GB2312, FangSong, fangsong, fangsong_gb2312, STFangsong, 华文仿宋]
+  FZHeiT-SC-Regular.ttf: [黑体, SimHei, heiti, 微软雅黑, Microsoft YaHei, MSYH, 微软雅黑UI, Microsoft YaHei UI]
+  FZKaiT-SC.ttf: [楷体, 楷体_GB2312, KaiTi, kaiti_gb2312, STKaiti, 华文楷体]
+  FZShuS-SC.ttf: [宋体, SimSun, 宋體, Songti, NewSong, 新宋体, NSimSun, 华文宋体, STSong]
+  FZXiaoBS-SC.ttf: [方正小标宋, 方正小标宋简体, 小标宋, FZXiaoBiaoSong-B05S, FZXiaoBiaoSong-Z02S]
+  FZDengX-SC-Regular.ttf: [等线, DengXian, 等线 Light]
+  FZLiS-SC.ttf: [隶书, LiSu, STLiti]
+  FZXinW-SC.ttf: [新魏, XinWei, STXinwei]
+  FZXingK-SC.ttf: [行楷, XingKai, STXingkai]
+  FZYuanT-SC-Regular.ttf: [圆体, Yuanti, STYuanti]
+  HarmonyOS_Sans_SC.ttf: [HarmonyOS Sans SC, HarmonyOS Sans, 鸿蒙黑体]
+  NotoSansCJK-Regular.ttc: [Noto Sans CJK SC, Noto Sans SC, 思源黑体, Source Han Sans SC, Source Han Sans]
+  NotoSerifCJK-Regular.ttc: [Noto Serif CJK SC, Noto Serif SC, 思源宋体, Source Han Serif SC, Source Han Serif]

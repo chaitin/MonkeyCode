@@ -1,0 +1,13 @@
+--- a/node_modules/sharp/dist/sharp.cjs
++++ b/node_modules/sharp/dist/sharp.cjs
+@@ -82,6 +82,10 @@
+       case "linux-wasm32":
+         sharp = require("@img/sharp-webcontainers-wasm32/sharp.node");
+         break;
++      case "ohos-arm64":
++        // OpenHarmony 没有平台原生产物，走官方 WebAssembly 构建
++        sharp = require("@img/sharp-wasm32/sharp.node");
++        break;
+     }
+     if (sharp && ["linux-x64", "linuxmusl-x64"].includes(runtimePlatform) && !sharp._isUsingX64V2()) {
+       const err = new Error("Prebuilt binaries for Linux x64 require v2 microarchitecture");

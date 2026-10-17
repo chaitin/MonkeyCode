@@ -4,7 +4,7 @@
  * [POS]: 共享主进程的 IPC 边界；子视图不能调用宿主通道，失效 frame 不接收广播。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 
 // 主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求，
@@ -13,8 +13,8 @@ import { ErrorCode } from '@monkeyai/protocol'
 
 export type Validate<A extends unknown[]> = (args: unknown[]) => A
 
-/** 请求必须来自我们的窗口主 frame；返回该窗口 */
-export function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
+/** 请求必须来自我们的窗口主 frame；返回该窗口。invoke 与 send 两种事件都适用。 */
+export function trustedWindow(event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow {
   const owner = BrowserWindow.fromWebContents(event.sender)
   if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) throw new Error(ErrorCode.invalidSender)
   return owner

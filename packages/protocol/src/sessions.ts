@@ -291,6 +291,11 @@ export interface SessionInfo {
   tasks?: SessionTask[]
   /** session/new 的 _meta.capabilities：点名装进这个会话的能力及各自的负载，runtime 原样保存、不解释 */
   capabilities?: Record<string, Record<string, unknown>>
+  /**
+   * session/new 建会话时因为不在线而被跳过的可选能力（负载里 required:false）。
+   * 会话照常建出来，只是少了这些能力的工具；界面据此提示降级。只在创建响应里出现。
+   */
+  skippedCapabilities?: string[]
 }
 
 /** 引擎在线路上传输的 JSON-RPC 消息；保留未知字段。 */

@@ -1,0 +1,202 @@
+# harmony/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+鸿蒙（HarmonyOS / OpenHarmony）工程的源码与构建资产。构建入口是
+`scripts/package-ohos.mjs`，与桌面端的 `scripts/package.mjs` 平级；本目录不含可执行脚本。
+
+## 目录
+
+```
+harmony/
+├── hvigorfile.ts            工程根，DevEco 直接打开这个目录
+├── build-profile.json5      三个模块：electron（HAP）、web_engine（HAR）
+├── oh-package.json5         ohpm 依赖（当前无第三方依赖）
+├── AppScope/                包名、版本、图标、应用级配置
+├── electron/                入口模块：7 个 Ability、7 个页面、module.json5
+├── web_engine/              官方 Electron OHOS 适配层（49 adapter + 48 jsbinding）
+│   └── src/main/resources/resfile/
+│       ├── electron icudtl.dat *.pak snapshot_blob.bin locales/ vulkan/   官方 runtime
+│       └── resources/       应用产物：app/ web/ design-expert/ tray/ icon.png
+├── launcher/                启动引导层：bootstrap.js（预设环境变量）+ shim.js（补宿主缺失的 API）
+├── patches/                 6 个第三方依赖补丁，见 patches/README.md
+└── docs/                    移植记录与原生模块调研
+```
+
+## 哪些内容不进仓库
+
+`electron/libs/`（约 268 MB）与 `web_engine/`（约 178 MB）整体由构建期生成，
+`.gitignore` 已排除后者的整棵目录树与前者。来源分两类：
+
+| 内容 | 来源 |
+|---|---|
+| `libelectron.so` `libadapter.so` `libffmpeg.so` `libvk_swiftshader.so`、`resfile/` 下的 Chromium 资源、`web_engine/` 全部源码 | `harmonyos-app-builder` 镜像里的 `$HARMONY_RUNTIME_DIR` |
+| `monkeyai-runtime` `ohmyagent` `office-preview-server` `rg` `deviceinfo.node` `pty.node` `vectorizer.node` | 各 `scripts/*.mjs` 编译产出 |
+
+`deviceinfo.node` 是本仓唯一的自有原生模块（源码见 `harmony/native/deviceinfo.c`）：
+Electron 主进程上报给服务端的 `device.platform` / `device.os_version` 需要
+`distributionOSName` 与 `incrementalVersion`，而 `node:os` 在鸿蒙上只有内核版本、
+`process.getSystemVersion()` 走的是 `OH_GetDistributionOSVersion`（发行版版本，不是增量构建号）。
+模块用 `dlsym(RTLD_DEFAULT, ...)` 查 `OH_*` 符号，找不到时返回空串，由调用方回退：
+`distributionOSName` 在未配置 ISV 的构建上本来就是空的，这时上报 `harmonyos`。
+
+`web_engine` 与运行时同版本，升级 Electron 时整块替换；仓库里保留它没有意义，
+反而容易与实际运行版本脱节。`electron/` 模块则必须留在仓库里 —— 包名、权限、
+`executableBinaryPaths` 都是我们改过的。
+
+## 包名与版本
+
+`bundleName` 可由 `OHOS_BUNDLE_NAME` 覆盖，默认用仓库里的 `com.chaitin.monkeyai`。
+
+版本号不在 CI 里手工维护：`package-ohos.mjs` 从 `apps/desktop/package.json` 的 `version`
+（格式 `YY.MDD.N`，唯一来源见 `scripts/version.mjs`）推导两项 ——
+
+| 字段 | 值 | 例（26.1016.7） |
+|---|---|---|
+| `versionName` | 直接用 desktop 的 version | `26.1016.7` |
+| `versionCode` | `YYMMDD` + 两位当天序号 | `26101607` |
+
+这样同一个 tag 打出来的桌面端与鸿蒙版本号一致，`release-gate` 比对的也是同一个版本。
+
+`YYMMDD` 从 `parseVersion` 解出来的 `month` / `day` 各补两位，不是拿 `MDD` 直接乘 ——
+desktop 的 `MDD` 不补零（9 月 4 日是 `904`），但 versionCode 里必须是 `0904`。
+
+日期位天然单调，八位十进制最大 `99123199`，远低于 HarmonyOS 的 2147483647 上限。
+当天序号只有两位，所以一天最多 99 个包；`version-format.mjs` 允许到 65535，
+超过 99 时打包直接报错，避免悄悄生成重复的 versionCode。
+
+`compatibleSdkVersion`（`build-profile.json5` 的 `6.0.0(20)`）与签名脚本的
+`-compatibleVersion 20` 必须一致，改一处就要同步改另一处。
+
+## 权限说明
+
+`web_engine/src/main/module.json5` 来自镜像里的官方版本，仓库不保存它。
+`harmony-hap-dep-seed.mjs` 在铺好之后删掉六个与 MonkeyAI 无关的权限：
+
+| 权限 | 级别 | 为什么删 |
+|---|---|---|
+| `READ_WRITE_DESKTOP_DIRECTORY` | `system_basic` | 不往桌面写文件 |
+| `READ_WRITE_DOWNLOAD_DIRECTORY` | `normal`（`user_grant`） | 应用只用自己沙箱内的目录 |
+| `READ_WRITE_DOCUMENTS_DIRECTORY` | `normal`（`user_grant`） | 同上，且会多一次授权弹窗 |
+| `SYSTEM_FLOAT_WINDOW` | `system_basic` | Tray 由 `StatusBarExtension` 承担，不用系统悬浮窗 |
+| `CAMERA` | `normal`（`user_grant`） | 没有拍照或扫码入口，附件全走文件选择器 |
+| `DISTRIBUTED_DATASYNC` | `normal`（`user_grant`） | 没有对接接续 |
+
+前三个里 `READ_WRITE_DESKTOP_DIRECTORY` 与第四个是 `system_basic`：apl=normal 的 Profile
+带它们会报 `9568289`。hvigor 目前会按 apl 过滤掉 `system_basic` 权限，所以产物里本来就
+没有；显式删除是为了让行为不随 Profile 级别变化（换成带 ACL 的 Profile 时不会被悄悄带上）。
+
+`CAMERA` 与 `DISTRIBUTED_DATASYNC` 是审核反馈带出来的：`user_grant` 权限必须同时给
+`reason` 与 `usedScene`，官方声明这两条都有缺口。用不到的权限直接删，比编一段用途干净。
+
+### user_grant 权限的 reason 与 usedScene
+
+上架审核会逐条检查 `user_grant` 权限的「为什么用」和「谁在什么时机用」：
+
+- `reason`：`$string:` 引用，**三种语言都要有**（`base` / `en_US` / `zh_CN`）
+- `usedScene.abilities`：必须写应用里**真实存在**的 UIAbility 名（这里是 `EntryAbility`）
+- `usedScene.when`：`inuse` 或 `always`
+
+官方声明里 `MICROPHONE`、`READ_PASTEBOARD` 只有 `reason` 没有 `usedScene`，而且文案是
+`xxx requires user_grant permission` 这种占位串，所以 `harmony-hap-dep-seed.mjs` 会把
+这两条整体重写成规范声明，并把三种语言的文案写进各自的 `string.json`：
+
+| 权限 | 文案 |
+|---|---|
+| `MICROPHONE` | 用于语音输入。 |
+| `READ_PASTEBOARD` | 用于在编辑文档时粘贴你复制的内容。 |
+
+文案规范：句式「用于某事」，建议 < 36 个中文字符（72 字符），硬上限 256 字符。
+
+`LOCATION` / `APPROXIMATELY_LOCATION` / `ACCESS_BLUETOOTH` 的 `usedScene.abilities` 还写着
+官方样例里的 `FormAbility`，应用里没有这个组件。审核目前只关注 reason 与 usedScene 是否
+齐备，尚未因此打回；真要收拾时按上面的规则改成 `EntryAbility` 即可。
+
+`electron/src/main/module.json5` 是仓库里的文件，保持官方原样。
+
+## 目录持久授权
+
+`dialog.showOpenDialog` 选出来的目录只有**临时授权**：进程活着时能读，进程一退就失效。
+HarmonyOS 给了两步 API 把这个临时授权延长成持久的：
+
+1. `OH_FileShare_PersistPermission`（picker 返回时立即调用）
+2. `OH_FileShare_ActivatePermission`（**每次进程启动**都要调用一次）
+
+官方 `web_engine` 只在下载目录、书签路径、扩展目录三处做了 persist，没做 activate；
+应用自己的项目目录不在其中。所以 MonkeyAI 自己补一条链：
+
+```
+dialog:pickFolder (index.ts)
+  → persistFileAccess()            持久化刚拿到的临时授权
+  → runtime ready 时 restoreProjectAccess()
+      → 收集项目目录 + 会话工作目录（session/list 的 cwd）
+      → activate() 逐个激活
+      → 用 readdir 实测主进程能否访问
+```
+
+实现是 `harmony/native/fileshare.c`（N-API，`dlsym` 查 `libohfileshare.so`）
+加 `apps/desktop/src/main/ohos-file-access.ts`。
+
+### 两个容易踩错的点
+
+**`CheckPersistentPermission` 不等于「现在能访问」。** 它查的是「这个 URI 有没有
+持久化记录」，即使返回 true，进程刚启动时依然是未激活状态，读写会 EACCES。
+早期实现拿它做短路条件（已生效就跳过 activate），结果 activate 一次都没被调用，
+表现为「日志说有效，但任务和终端仍报 operation not permitted」。
+**必须每次启动无条件 activate**，check 只用于日志。
+
+**持久化记录不会自动出现。** 从旧版本选过的目录没有 persist 记录，
+activate 会返回 `code 4`（`PERMISSION_NOT_PERSISTED`），只能让用户重新选一次文件夹。
+
+### 沙箱内目录不用处理
+
+`/data/storage/`、`/data/app/el1|el2/` 下的路径本来就有权限，调用 activate 会白报
+`INVALID_PATH`。`ohos-file-access.ts` 里的 `SANDBOX_PREFIXES` 负责过滤。
+
+### 装包后必须重启
+
+覆盖安装只换了磁盘上的包，旧进程还在跑旧代码——`hdc install -r` 不会杀掉正在运行的实例。
+`sign-ohos.mjs --install` 装完会自动 `aa force-stop` + `aa start`，
+手动操作时这两条不能漏：
+
+```sh
+hdc shell aa force-stop com.chaitin.monkeyai
+hdc shell aa start -a EntryAbility -b com.chaitin.monkeyai
+```
+
+判断设备上跑的是不是新代码，看 `files/bootstrap.log` 的最后一条时间戳。
+
+### 日志怎么读
+
+鸿蒙打包版主进程的 stdout 被 ACE 接走，`console.log` 既不进 hilog 也不落文件。所以：
+
+- `logging.ts` 在鸿蒙上把 logs 目录放成 755、文件 644，`hdc shell cat` 可读
+- `harmony/launcher/bootstrap.js` 用 `fileshare.node` 的 `OH_LOG_Print` 把 `console.*`
+  转发进 hilog，tag 是 `MonkeyAI`、domain `0x0A11`
+- 启动探针写到 `files/bootstrap.log`（644），覆盖「主进程模块加载前」这段空窗
+
+```sh
+hdc shell "grep '目录授权' /data/app/el2/100/base/com.chaitin.monkeyai/files/logs/main.log"
+hdc shell "cat /data/app/el2/100/base/com.chaitin.monkeyai/files/bootstrap.log"
+hdc shell hilog | grep MonkeyAI
+```
+
+## 已删除的官方内容
+
+- `account_quick_login/` 与 `electron/src/main/ets/pages/{Login,WebPage}.ets`：
+  华为账号一键登录，MonkeyAI 使用自己的登录界面，整条链从未被调用。
+- `electron/src/ohosTest/` 与 `electron/src/test/`：官方模板测试桩
+  （`expect('abc').assertContain('b')`），没有实际断言。
+- `docs/huawei-quick-login.md`：与上面的一键登录配套。
+
+`web_engine` 里 `AppWindow.ShowHuaweiQuickLogin` 的 JSBinding 仍保留 —— 它属于官方
+适配层，MonkeyAI 不调用就不会触发。
+
+## docs/
+
+- `monkeyai-port.md`：移植全记录，含上游改动清单与真机行为差异。
+- `native-modules.md`：sharp / vectorizer / node-pty / ripgrep 的深度调研与踩坑。
+- `window-titlebar.md`：自绘标题栏的拖动与三键适配。
+- `electron-44-build-plan.md`：自建 Electron 44 runtime 的可行性调研（最终未采用）。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

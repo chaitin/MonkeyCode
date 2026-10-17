@@ -1,0 +1,165 @@
+# [INPUT]: 依赖 ubuntu:24.04、构建上下文中预置的 DevEco command-line-tools 26.0.0.851、
+#          官方 Electron OHOS 运行时 libs 与官方 web_engine 模块（含 resfile），
+#          以及公网 apt/rustup/Go 源。
+# [OUTPUT]: 一个能交叉编译 aarch64-unknown-linux-ohos 原生模块与 Go/Rust 随包二进制、
+#           并用 hvigor 打出签名 HAP/APP 的镜像；Electron 运行时与 web_engine 以固定路径预置，
+#           仓库只保存 electron 入口模块与构建脚本。
+# [POS]: 鸿蒙构建专用镜像，与 monkeyai-ci 分开；日常 Linux CI 不需要 3.6 GB 的 HarmonyOS SDK。
+# [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
+#
+# 构建（上下文是 .github/ci-image）：
+#   docker build -f .github/ci-image/Dockerfile.hap-builder -t harmonyos-app-builder:latest .github/ci-image
+#
+# 构建上下文是 .github/ci-image，大文件全部放在 vendor.hap-builder/ 下（该目录被 .gitignore 排除，
+# 由运维在工作区预置，不进仓库）：
+#   .github/ci-image/
+#   ├── Dockerfile
+#   ├── Dockerfile.hap-builder
+#   ├── .gitignore                 含 vendor.hap-builder
+#   └── vendor.hap-builder/
+#       ├── command-line-tools.tar.gz   华为下载站需登录，无法在镜像里下载；
+#       │                               已裁掉 emulator/codelinter/arktsdoc/native-docs
+#       └── electron-runtime.tar.gz
+#           ├── libs/         libelectron.so libadapter.so libffmpeg.so libvk_swiftshader.so
+#           └── web_engine/   官方 web_engine 模块，含 src/main/resources/resfile/
+#                             （与 release v40.0.1 逐字节一致，未做任何修改）
+# 两个包都用 ADD 直接解到目标目录，省掉构建期的 tar 解压层。
+#
+# web_engine 之所以也放进镜像：它是 Electron OHOS 适配层（49 adapter + 48 jsbinding）连同
+# Chromium 资源目录 resfile/（icudtl.dat、*.pak、snapshot、locales）一起随 runtime 发布，
+# 内容全部来自华为，我们不修改；升级 runtime 时整块替换，而不是在仓库里逐文件合并。
+# 放进镜像后仓库不必承载这 170 个文件，版本也自动与 libs 对齐。
+#
+# 版本对应关系必须一起锁死，否则打出来的包在设备上跑不起来：
+#   command-line-tools 26.0.0.851 → HarmonyOS SDK 26.0.0.105 (API 26)
+#   → build-profile.json5 的 compatibleSdkVersion 6.0.0(20)
+#   → hap-sign-tool 的 -compatibleVersion 20
+#   Electron v40.0.1 (Chromium 144)
+# 镜像 tag 建议直接编码这几项，见文末。
+
+FROM portus.in.chaitin.net/library/ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=UTC \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    DEVECO_HOME=/opt/harmonyos/command-line-tools \
+    DEVECO_SDK_HOME=/opt/harmonyos/command-line-tools/sdk \
+    HARMONY_RUNTIME_DIR=/opt/harmonyos/electron-runtime \
+    PATH=/usr/local/cargo/bin:/usr/local/go/bin:/opt/harmonyos/command-line-tools/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# ── 1. 系统依赖 ────────────────────────────────────────────────────────────
+# build-essential/cmake/pkg-config：node-pty 走 node-gyp，vectorizer 走 napi-rs 的 C 链接。
+# openjdk-21-jre-headless：hap-sign-tool.jar 与 binary-sign-tool.jar 都在 JVM 里跑。
+# python3：sync-monkeyai.sh 的产物 patch、三个签名校验脚本、pack-app.py。
+# openssl：check-release-signing.py 用它比对证书与私钥的公钥指纹。
+# libgl1/libx11-6/libexpat1/libbsd0 等图形与 X 库：hms/toolchains/lib 下的
+#   libimage_transcoder_shared.so 在 CompileResource 阶段被加载，它动态依赖 libGL.so.1、
+#   libX11.so.6、libexpat.so 等。缺了会报
+#   11201001 Dependency Error: Failed to load ... libGL.so.1: cannot open shared object file
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl wget git gnupg openssh-client \
+      unzip zip xz-utils tar bzip2 jq rsync file sudo \
+      build-essential gcc g++ make cmake pkg-config \
+      python3 python3-venv python3-setuptools openssl \
+      openjdk-21-jre-headless \
+      libgl1 libglx-mesa0 libegl1 libgbm1 \
+      libx11-6 libx11-xcb1 libxcb1 libxau6 libxdmcp6 \
+      libexpat1 libbsd0 libmd0 \
+      libfontconfig1 libfreetype6 libpng16-16 libjpeg-turbo8 \
+ && rm -rf /var/lib/apt/lists/*
+
+# ── 2. Go：交叉编译 monkeyai-runtime 与 ohmyagent ──────────────────────────
+# 版本跟 apps/runtime/go.mod 的 toolchain 一致；CGO_ENABLED=0，静态链接。
+COPY --from=portus.in.chaitin.net/library/golang:1.26 /usr/local/go /usr/local/go
+
+# ── 3. DevEco command-line-tools ──────────────────────────────────────────
+# 华为下载站需要登录，无法在镜像构建期下载，所以整份工具链随构建上下文提供。
+# 包内顶层目录即 command-line-tools/，ADD 会自动解开成 ${DEVECO_HOME}。
+# 裁剪实测：emulator / codelinter / arktsdoc / native/docs 删掉后 assembleHap 仍然通过。
+# openharmony/previewer 与 openharmony/js 不能删 —— hvigor 的 SDK 完整性校验会直接报
+#   00303168 Configuration Error: Missing SDK components (previewer | js)
+ADD vendor.hap-builder/command-line-tools.tar.gz /opt/harmonyos/
+RUN "${DEVECO_HOME}/bin/hvigorw" --version \
+ && "${DEVECO_HOME}/bin/ohpm" --version
+
+# ── 4. Electron OHOS 运行时与 web_engine（vendored）──────────────────────
+# 约 224 MB，是打包产物的固定输入，只在换 Electron 版本时变。打包前整体铺进工程目录：
+#   cp -a "${HARMONY_RUNTIME_DIR}/libs/."        <工程>/electron/libs/arm64-v8a/
+#   cp -a "${HARMONY_RUNTIME_DIR}/web_engine/."  <工程>/web_engine/
+# libvk_swiftshader.so 只在 demo 包里提供（release 包只带 vulkan/icd.d 的描述文件），
+# 预置时必须一并收进来，否则无 GPU 设备上渲染会回退失败。它是唯一来自 v40.0.0 的文件。
+# web_engine 必须与 libs 同源同版本：libadapter.so 的 JSBinding 签名与 ArkTS 侧的
+# AppWindowAdapterBind 等一一对应，版本错配会在运行时表现为 undefined is not callable。
+ADD vendor.hap-builder/electron-runtime.tar.gz /opt/harmonyos/
+
+# ── 5. Rust：两套工具链 + OHOS target ─────────────────────────────────────
+# office-preview-server 用 rust-toolchain.toml 固定的 1.89.0；
+# vectorizer 用 build-native.sh 里的 RUST_TOOLCHAIN=1.96.0。两套都要，缺一套对应产物就编不出来。
+# target 必须装到各自的工具链上，rustup 不会共享。
+#
+# 走 rsproxy.cn 镜像：官方 static.rust-lang.org 与 crates.io 在国内 runner 上经常超时。
+# RUSTUP_DIST_SERVER 影响 rustup 本体与工具链下载，RUSTUP_UPDATE_ROOT 影响 sh.rustup.rs
+# 拉取的安装脚本来源（脚本本身也从镜像站拿，避免先撞一次官方源）。
+# 用 ENV 而不是 RUN 内联变量，CI 里跑 cargo build 时同样生效（build-runtime.sh 的
+# office-preview-server 与 build-native.sh 的 vectorizer 都要从 crates.io 拉依赖）。
+# 国内 runner 上 dist 与镜像站可达、官方源不可达；实测容器内 proxy.golang.org 超时、goproxy.cn 正常。
+# Go 的 GOTOOLCHAIN 下载也走 GOPROXY，所以镜像里装的 go 版本哪怕差一个补丁号也能自动补上。
+# npm registry 与 rsproxy.cn 在容器里都通，无需额外配置。
+ENV RUSTUP_DIST_SERVER=https://rsproxy.cn \
+    RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup \
+    GOPROXY=https://goproxy.cn,direct \
+    GOTOOLCHAIN=auto
+
+# cargo 的源替换写进全局 config，非交互 shell 也能读到。
+RUN mkdir -p "${CARGO_HOME}" \
+ && printf '%s\n' \
+      '[source.crates-io]' \
+      'replace-with = "rsproxy-sparse"' \
+      '' \
+      '[source.rsproxy]' \
+      'registry = "https://rsproxy.cn/crates.io-index"' \
+      '' \
+      '[source.rsproxy-sparse]' \
+      'registry = "sparse+https://rsproxy.cn/index/"' \
+      '' \
+      '[registries.rsproxy]' \
+      'index = "https://rsproxy.cn/crates.io-index"' \
+      '' \
+      '[net]' \
+      'git-fetch-with-cli = true' \
+      > "${CARGO_HOME}/config.toml"
+
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://rsproxy.cn/rustup-init.sh \
+      | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none \
+ && rustup toolchain install 1.89.0 1.96.0 --profile minimal \
+ && rustup target add aarch64-unknown-linux-ohos --toolchain 1.89.0 \
+ && rustup target add aarch64-unknown-linux-ohos --toolchain 1.96.0 \
+ && chmod -R a+w "${RUSTUP_HOME}" "${CARGO_HOME}" \
+ && cargo --version && rustup --version
+
+# ── 7. 自检：镜像内应能直接看到工具链与运行时 ──────────────────────────────
+RUN set -eux; \
+    test -x "${DEVECO_HOME}/sdk/default/openharmony/native/llvm/bin/clang"; \
+    test -f "${DEVECO_HOME}/sdk/default/openharmony/native/sysroot/usr/include/node_api.h"; \
+    test -f "${DEVECO_HOME}/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar"; \
+    test -f "${HARMONY_RUNTIME_DIR}/libs/libelectron.so"; \
+    test -f "${HARMONY_RUNTIME_DIR}/libs/libvk_swiftshader.so"; \
+    test -f "${HARMONY_RUNTIME_DIR}/web_engine/Index.ets"; \
+    test -f "${HARMONY_RUNTIME_DIR}/web_engine/src/main/resources/resfile/icudtl.dat"; \
+    test -f "${HARMONY_RUNTIME_DIR}/web_engine/src/main/resources/resfile/electron"; \
+    test -f "${HARMONY_RUNTIME_DIR}/web_engine/oh-package.json5"; \
+    test -f "${HARMONY_RUNTIME_DIR}/web_engine/src/main/ets/adapter/AppWindowAdapter.ets"; \
+    test -f "${HARMONY_RUNTIME_DIR}/web_engine/src/main/module.json5"; \
+    du -sh "${DEVECO_HOME}" "${HARMONY_RUNTIME_DIR}"
+
+# Node 与 pnpm 不装进镜像：沿用 monkeyai-ci 的做法由 workflow 的 setup-node + pnpm/action-setup
+# 装进 runner 工具缓存，避免镜像里出现两套 Node（DevEco 的 tool/node 与 CI 用的那份）。
+
+# 以 root 运行：podman 是 rootless 模式，容器里的 root 映射到宿主当前用户（实测写入挂载目录
+# 的文件归属仍是 1000:1000），所以不会产生需要 sudo 才能删的文件。
+# 用 ci(1001) 反而会因为与宿主 uid 不一致而写不进挂载目录，除非额外加 --userns=keep-id。
+WORKDIR /root
