@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖微软官方清单与安装包锁、xwin、LLVM 和固定 Rust 工具链。
- * [OUTPUT]: 准备独立 SDK 缓存，提供 MSVC 交叉编译环境与可核对的来源记录。
+ * [OUTPUT]: 准备独立 SDK 缓存，锁文件变化时重新解包，提供交叉编译环境与来源记录。
  * [POS]: Win7 Rust 的非 Windows 构建边界；不读取旧 cargo-xwin SDK 归档。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -81,8 +81,10 @@ export function prepareCrossSdk(environment = process.env) {
   verifySdkCache(cache)
   if (existsSync(stamp)) {
     const record = JSON.parse(readFileSync(stamp))
-    if (record.lockSha256 !== msvcLockSha256 || record.treeSha256 !== sdkTreeHash(sdk)) throw new Error('Win7 SDK cache changed; remove .cache/win7-ms-sdk/splat and sdk-build.json, then rebuild')
-    return { sdk, treeSha256: record.treeSha256 }
+    if (record.lockSha256 === msvcLockSha256) {
+      if (record.treeSha256 !== sdkTreeHash(sdk)) throw new Error('Win7 SDK cache changed; remove .cache/win7-ms-sdk/splat and sdk-build.json, then rebuild')
+      return { sdk, treeSha256: record.treeSha256 }
+    }
   }
   const localXwin = join(project, '.cache/win7-host-tools/bin/xwin')
   const xwin = environment.MONKEYAI_WIN7_XWIN || (existsSync(localXwin) ? localXwin : 'xwin')

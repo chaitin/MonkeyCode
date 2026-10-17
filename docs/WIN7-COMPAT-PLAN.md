@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，审查修复与验证见 4.17–4.21；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，审查修复与验证见 4.17–4.22；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.21 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。功能已由 PR #24 合入 main；4.22 在 main `fd919b89` 上修复首次安装 xwin 的失败。实施状态与验证边界见 4.9–4.22 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -257,7 +257,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 
 ### 4.6 Rust 工具链
 
-两个 Rust 程序支持 Windows/MSVC 原生构建，也支持 Mac/LLVM 交叉编译。交叉构建通过 xwin 0.6.7 解出固定的微软 CRT 14.29.16.10 与 SDK 10.0.19041；不复用老分支 `vendorOriginVerified: false` 的 SDK 归档。`msvc-win7.lock.json` 固定微软 HTTPS 清单的实际摘要和 37 个安装包的官方摘要，解包缓存另记文件树摘要。两条路径均执行静态 CRT、PE 版本与 Win7 API 门禁。
+两个 Rust 程序支持 Windows/MSVC 原生构建，也支持 Mac/LLVM 交叉编译。交叉构建通过 xwin 0.7.0 解出固定的微软 CRT 14.29.16.10 与 SDK 10.0.19041；不复用老分支 `vendorOriginVerified: false` 的 SDK 归档。`msvc-win7.lock.json` 固定微软 HTTPS 清单的实际摘要和 37 个安装包的官方摘要，解包缓存另记文件树摘要。两条路径均执行静态 CRT、PE 版本与 Win7 API 门禁。xwin 首次安装修复见 4.22。
 
 | 程序 | 工具链 | 参数 |
 | --- | --- | --- |
@@ -640,6 +640,18 @@ env -u MONKEYAI_UPDATE_BASE_URL corepack pnpm package --win7 --no-update
 195 项打包回归通过，覆盖同一个根地址生成两个独立目录、缺失配置拦截、builder 参数及 CI 共用配置。完整 `pnpm check` 仍仅在 4.17 的两项画布基线测试失败；现代 desktop 463 通过、1 跳过，Win7 宿主 20 通过、1 跳过，浏览器及 Go host 测试已单独补跑通过。日志位于 `node_modules/.cache/win7-validation/update-base-*.log`。
 
 没有改应用源码，没有增加脚本或依赖；本轮未重新出包或调用真实签名服务。未 push，未修改其他 worktree 或 OhMyAgent 子模块。
+
+### 4.22 修复 xwin 首次安装
+
+从空的 xwin/Cargo 缓存执行 `prepare-win7-rust.mjs`，复现 `cannot install package xwin, it has been yanked`，退出 1。[crates.io 的 0.6.7 审计记录](https://crates.io/api/v1/crates/xwin/0.6.7) 显示该版本于 2026-01-08 被撤回。此前实际出包复用了已准备的工具链与 Rust 产物；这些记录没有证明自动安装入口可从空缓存完成。
+
+将宿主工具 xwin 固定到未撤回的 0.7.0，继续使用 `cargo install --locked`。准备脚本核对实际版本，版本不符时重装。锁文件更新会使旧 SDK 解包记录失效，并从已核验的微软安装包重新解包；同一锁版本下的文件篡改仍报错。
+
+上游 0.6.7 至 0.7.0 的源码变化主要是依赖更新与 `--winsysroot` 目录大小写修正。本仓没有启用该选项。Win7 的 Rust、CRT、SDK 与目标参数保持不变；没有新增脚本或项目依赖。
+
+本机验证：在当前 main 主检出重新执行准备脚本，从无 xwin 和 crate 包缓存完成安装，退出 0。复用已安装的两个固定 Rust 工具链；xwin 使用 nightly-2025-08-01 编译。195 项打包回归通过。37 个微软安装包的摘要校验与 SDK 实际解包通过，文件树 SHA256 为 `ee4357befa6e6478326c52868ec2a74fa3a5225990b0097d91b0a4e750023f10`。将 SDK 记录换成旧锁摘要后，自动重建得到相同文件树；同锁缓存篡改被拒绝，有效缓存不再调用 xwin。
+
+日志位于 `.cache/xwin-fix-prepare.log`、`.cache/xwin-fix-tests.log`、`.cache/xwin-fix-sdk.log` 与 `.cache/xwin-fix-sdk-cache.log`。本轮未重新编译随包 Go/Rust 程序、生成 NSIS 或调用签名服务，未重跑完整 `pnpm check`。未 push，未移动发行 tag，未修改 OhMyAgent 子模块。
 
 ## 5. 从 feat-win7 搬什么
 

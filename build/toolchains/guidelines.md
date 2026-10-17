@@ -11,7 +11,7 @@
 - `node-pty-win7.lock.json`：WinPTY 原生模块与辅助程序摘要。
 - `powershell-win7.lock.json`：PowerShell 2.0 编码、工具说明与剪贴板 overlay。
 - `office-win7.lock.json`：固定 nightly 日期、官方清单摘要和 tier 3 Win7 目标。
-- `msvc-win7.lock.json`：微软 HTTPS 清单实际摘要、37 个 CRT/SDK 安装包及 xwin 版本，供 LLVM 交叉编译。
+- `msvc-win7.lock.json`：微软 HTTPS 清单实际摘要、37 个 CRT/SDK 安装包及 xwin 0.7.0，供 LLVM 交叉编译。
 - `ripgrep-win7.lock.json`：ripgrep 源码、Cargo.lock 和原始嵌入资源摘要；Rust 构建记录另校验。
 
 不沿用来源未经证明的旧 SDK 归档；Windows 使用 MSVC，其他主机从锁定的微软安装包生成 SDK。

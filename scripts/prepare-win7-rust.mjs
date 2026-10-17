@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖官方 Rust 归档清单、rustup 与固定版本。
+ * [INPUT]: 依赖官方 Rust 归档清单、rustup 与固定的 Rust/xwin 版本。
  * [OUTPUT]: 在独立缓存安装固定 Rust、Windows 标准库、nightly rust-src 与交叉构建用 xwin。
- * [POS]: Win7 原生/交叉构建准备；使用同一工具链版本与独立缓存。
+ * [POS]: Win7 原生/交叉构建准备；使用固定工具链与独立缓存，替换过期的 xwin。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
@@ -31,11 +31,12 @@ for (const channel of [ripgrepLock.rust, officeLock.channel]) {
 }
 if (process.platform !== 'win32' && !process.env.MONKEYAI_WIN7_XWIN) {
   const tools = fileURLToPath(new URL('../.cache/win7-host-tools', import.meta.url))
-  if (!existsSync(join(tools, 'bin/xwin'))) {
+  const xwin = join(tools, 'bin/xwin')
+  if (!existsSync(xwin) || execFileSync(xwin, ['--version'], { encoding: 'utf8' }).trim() !== `xwin ${msvcLock.xwin}`) {
     const { RUSTUP_HOME, CARGO_HOME } = rustEnvironment(officeLock.channel, cache, cache)
     const env = { ...process.env, RUSTUP_HOME, CARGO_HOME, RUSTUP_TOOLCHAIN: officeLock.channel }
     delete env.RUSTFLAGS; delete env.CARGO_ENCODED_RUSTFLAGS
-    execFileSync('cargo', ['install', 'xwin', '--version', msvcLock.xwin, '--locked', '--root', tools, '--target-dir', join(tools, 'target')], { env, stdio: 'inherit' })
+    execFileSync('cargo', ['install', 'xwin', '--version', msvcLock.xwin, '--locked', '--force', '--root', tools, '--target-dir', join(tools, 'target')], { env, stdio: 'inherit' })
   }
 }
 console.log(`Win7 Rust prepared: ${ripgrepLock.rust}, ${officeLock.channel}; target execution remains pending`)
