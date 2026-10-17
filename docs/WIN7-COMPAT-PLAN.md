@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，适配与验证见 4.17–4.18；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，审查修复与验证见 4.17–4.19；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.18 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.19 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -220,10 +220,14 @@ electron-vite 对 Win7 入口显式设置 `target: 'node16.17'`，与老分支�
 2. **带变量的 `color-mix()`：按主题选择器镜像展开。**
    - 收集所有定义主题变量的规则：`:root`、`.dark`、8 种强调色的 16 组 `[data-accent=…]` / `.dark[data-accent=…]`，以及组件 CSS 里静态定义的变量（如 `styles.css:388` 的 `--mk-muted`）。
    - 每个不同的 `color-mix(...)` 表达式换成 `var(--w7-mix-<hash>)`。
-   - 在**每一条**会改变其输入变量的规则里，按该规则所处的上下文（基础主题 + 覆盖）算出取值，写进同一个选择器。
+   - 同一元素上的变量先一起求值，再向子元素继承。子树覆盖底色时保留父级已求值的别名，不能把根上的 `--primary-text` 按子树的 `--primary` 重算。
+   - 深色子树同时依赖本地底色与继承强调色时，按根主题补充混色规则。用 `:where` 限定根主题，保留子树强调色选择器的优先级。
    - 变量逐级继承，这样根元素上的强调色切换、设置页子树里的色块预览都能取到正确颜色。`--primary-hover` 这类本身由 `color-mix` 定义的主题变量，也按同样方式处理。
 3. **Tailwind `/透明度`**：保留条件结构，把条件内静态混色换成受支持的 RGB，声明按第 2 步展开。这样保留组合条件与原有级联次序，不退回实色。
 4. **无法静态求值的直接报错，不静默放过**：`currentColor`、内联 `style` 动态设置的变量、带回退值的 `var(--x, #...)` 里引用了未知变量。P1 仅将颜色来源和各状态均确定的 1 处改用显式变量。其余 8 处保留，原因见 4.9.1；P3 不能将它们算成固定颜色。
+
+   混色依赖的同名变量跨越多个层（包括无层样式）、或来自匿名/嵌套层时，构建直接失败。当前求值器不实现完整 CSS 层叠；保留明确边界，避免按源码顺序算出错误颜色。单层定义与同层重开仍可转换。
+
 5. **回退样式**（`legacy/`）：`::-webkit-scrollbar` 实现细滚动条；`field-sizing` 用老分支的 `useFieldSizing` hook；`subgrid` 两处仅在兼容产物换成独立四列网格；`lh` 换成固定 `em`。
 6. **JS polyfill**：Win7 入口引入 `URL.canParse`；Vite `build.target` 设为 `chrome108`。
 
@@ -249,6 +253,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 - `toolchains.mjs` 增加按 flavor 指定的工具链：Win7 用补丁 SDK 的 GOROOT，期望版本是 `go1.27.1`，现代版不变。
 - 引擎 overlay（PowerShell 2.0 改写 + ripgrep 替换）沿用老分支的做法：不改子模块、锁定前后摘要、检查产物里确实链接了新代码。引擎升级导致 overlay 的源文件变化时，CI 的 Win7 引擎构建会失败，提示重新审查锁文件。
 - `os.Root.RemoveAll` 修正补丁保留，链接检查改为有条件（3.4 节）。
+- `go-win7.mjs` 用同一个临时 SDK 构建引擎和 runtime，各自保留来源记录。SDK 准备和 Go 产物校验都由 `win7-toolchain.mjs` 提供；构建、组包及验收探针复用同一校验。
 
 ### 4.6 Rust 工具链
 
@@ -554,12 +559,64 @@ canvas-lock-isolation.test.ts:222
 
 日志位于 `node_modules/.cache/win7-validation/repackage-26.1016.8.log`、`repackage-office-26.1016.8.log` 与 `repackage-startup-26.1016.8.log`。本轮验证范围为重新编译、打包和上述 smoke；4.17 的主线测试基线记录仍保留。安装包未签名，使用占位更新地址，仅供 Win7 SP1 x64 目标机试装；真实安装、运行及签名更新仍待验收。
 
+### 4.19 审查修复与构建收敛
+
+本轮修复审查发现的五项问题，保留 MonkeyAI Legacy 名称和数据身份。
+
+| 审查项 | 实施结果 |
+| --- | --- |
+| quality 未检出子模块却运行源码测试 | `test:package` 只保留独立测试；`test:win7-source` 对真实子模块执行 5 项回归，接入完整 check、integration 和 Win7 tag |
+| Windows 原生命令失败被后续成功覆盖 | 单测、兼容层、平台、启动、颜色、布局、安装器和验收准备分别占一个步骤；配置回归约束独立执行与失败阻断 |
+| 子树混色错误重算父级别名 | 先在声明元素求值，再继承；补充根主题下的深色子树规则。颜色 smoke 增加普通深色子树 |
+| 跨层变量按源码顺序求值 | 对跨层、匿名层及嵌套层颜色来源明确报错；没有引入完整层叠解释器，原因见 4.4 |
+| 已删除资源残留到后续包 | 重建字体和托盘镜像；Turbo 补齐字体输入、字体和 NSIS 探针输出；重复准备资源的回归通过 |
+
+颜色和布局 smoke 已接入日常 Win7 job 及 Win7 tag。布局 smoke 曾在后台等待动画帧超时；仅测试窗口关闭后台节流后重跑，108 个场景通过，没有放宽尺寸断言或超时。
+
+构建收敛：删除 `engine-win7.mjs`、`runtime-win7.mjs`、`package-target.mjs`，新增 `go-win7.mjs`，脚本目录代码文件净减少 2 个。两个 Go 程序同轮只准备一次 SDK；组包复用统一 Go 校验。路径和命名规则收回 `package-config.mjs`，去掉转发接口。两个 workflow 删除重复 Rust 准备和默认中转上传；Mac 直接交叉编译。显式复用经校验的 Rust 目录仍可使用。没有新增依赖或测试脚本文件。
+
+本机验证：
+
+| 检查 | 结果 |
+| --- | --- |
+| 类型、分层、lint、Go vet/test | 通过 |
+| 独立打包/工具链/CSS 测试 | 194 通过；禁止读取真实子模块的隔离运行也通过 |
+| Win7 源码测试 | 5 通过 |
+| 契约 / 真实引擎契约 / 设计能力 | 67 / 14 / 360 通过 |
+| Web | 1266 通过，保留 4.17 的两项画布基线失败；两套构建通过 |
+| 现代 desktop | 463 通过，1 个原有 helper 用例跳过；构建通过 |
+| Win7 宿主 | 19 通过，1 个 Windows PowerShell 用例跳过；类型与构建通过 |
+| 浏览器扩展及本机 Go host | 19 项扩展测试及 Go 测试通过 |
+| CSS 颜色 | 23,850 次比较，0 处超差，最大通道差 1/255 |
+| CSS 布局 | Electron 44/22 各 54 场景通过 |
+| Electron 22 | 兼容层、平台、登录页启动 smoke 通过 |
+| 现代 Electron | 平台、HTML 预览、资源运行时 smoke 通过 |
+| 验收工具准备 | 新入口生成工具包及交叉编译 Root 探针通过，未在目标机执行 |
+
+`pnpm check` 退出 1，仅出现已确认的两项画布基线失败。因该步骤中止而未运行的现代 desktop、Win7 宿主和浏览器测试均已单独补跑。失败输出保持为：
+
+```text
+canvas-lock-isolation.test.ts:206  assert.ok(f.audioJobs.has('video-a'))
+canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 'reject')
+```
+
+首次基线检查使用过长的 worktree 临时路径，使契约金样中的工具标题被截断。临时目录缩短为本 worktree 的 `.cache` 后，67 项契约测试通过；没有修改契约或运行时代码。
+
+以源码 `e76892816e90` 在 Mac 重新执行 `pnpm package --win7 --no-update --unsigned`，退出 0。组装和最终整包校验、来源记录、资源清单、CSS 与 7 项 fuses 读回通过。
+
+- 测试包：`apps/desktop-win7/dist/MonkeyAI-26.1016.8-win7-x64-unsigned.exe`，146,839,395 字节。
+- SHA256：`400d0f30d227410364774ea270e3c6cf6c104ba22c1441f09037159804da478d`，与 SHA256SUMS 一致。
+- 4.18 的旧测试包保存在 `.cache/win7-before-review/`，原摘要未变；当前 dist 下同名文件已更新。
+- 生成安装包后仅调整布局 smoke 的后台节流与文档，不改变随包代码。
+
+日志位于 `node_modules/.cache/win7-validation/fix-*.log`。远端 Actions、Windows 安装器执行、真实 Win7 及签名更新未执行；原有目标机验收边界保持不变。没有 push，未修改主检出、其他 worktree 或 OhMyAgent 子模块。
+
 ## 5. 从 feat-win7 搬什么
 
 | 处理 | 内容 |
 | --- | --- |
 | 照搬（锁定摘要已核对与当前主线一致） | `build/toolchains/` 下 Go、Electron、node-pty、PowerShell、ripgrep 的锁文件和补丁，以及 `LICENSE.go`；`scripts/` 下 `win7-toolchain`、`powershell-win7`、`win7-imports`、`pe-file`、`native-win7` 及其测试；`.gitattributes`；`installer.nsh`、`powershell-probe.ps1`；`win7-acceptance.ps1` 和目标机探针；`update-signature.ts`、`publisher-dn.ts`、`update-file-lock.ts` 及其测试；`patches/undici@5.29.0.patch` |
-| 改造 | `engine-win7.mjs`（`engine-thinking` 已改为 `syncEngineModels`；RemoveAll 链接检查改为有条件；扩展到运行时，按随包清单编译 Go 程序）；`ripgrep-win7.mjs`（原生 MSVC 或 LLVM 交叉构建）；`verify-win7-package.mjs`（按新清单核验）；`apps/desktop-win7/*`（版本、builder 配置、入口、平台实现）；平台接口（迁到 `apps/desktop/src/platform/`，补齐 4.2 节的方法）；`runtime-compat`（迁到 `apps/desktop-win7/src/compat/`，只服务主进程）；`use-field-sizing.ts`；`win7.yml` 并入 `desktop.yml`；Win7 兼容性列表和运维说明（按新版本重写） |
+| 改造 | `go-win7.mjs`（合并原 engine/runtime 两个构建入口；`engine-thinking` 已改为 `syncEngineModels`；RemoveAll 链接检查改为有条件；扩展到运行时，按随包清单编译 Go 程序）；`ripgrep-win7.mjs`（原生 MSVC 或 LLVM 交叉构建）；`verify-win7-package.mjs`（按新清单核验）；`apps/desktop-win7/*`（版本、builder 配置、入口、平台实现）；平台接口（迁到 `apps/desktop/src/platform/`，补齐 4.2 节的方法）；`runtime-compat`（迁到 `apps/desktop-win7/src/compat/`，只服务主进程）；`use-field-sizing.ts`；`win7.yml` 并入 `desktop.yml`；Win7 兼容性列表和运维说明（按新版本重写） |
 | 作废 | `apps/web/build/tailwind.win7.mjs`、`win7-classes.mjs`、`win7-css.mjs` 和 `tailwindcss-legacy` 依赖（改为 4.4 节的后处理）；`win7-sdk.mjs` 和旧 SDK 归档（改为官方清单及安装包逐项锁定）；`packages/runtime` 的相关改动和 `runtime-entry.ts`（TS 运行时已删除）；`oauth.ts` 的改动（登录已移到 Go 运行时）；`runtime.ts` 里的 `utilityProcess` 启动方式；`docs/research/WIN7-*`（作为历史证据留在分支上） |
 
 ## 6. 实施阶段与工作量

@@ -1,6 +1,8 @@
 # Win7 兼容版验收
 
-状态：已基于 main 09603447 生成 26.1016.8 未签名 Win7 x64 NSIS 测试包，构建代码为 aecdefdf。整包静态校验和 Mac 上的 Electron 22 启动 smoke 通过；没有真实 Win7 目标机通过记录。
+状态：已基于 main 09603447 生成 26.1016.8 未签名 Win7 x64 NSIS 测试包，构建代码为 e7689281，含 4.19 的审查修复。整包静态校验和 Mac 上的 Electron 22 启动 smoke 通过；没有真实 Win7 目标机通过记录。
+
+当前测试包 SHA256：`400d0f30d227410364774ea270e3c6cf6c104ba22c1441f09037159804da478d`。
 
 Windows 构建需要 x64 MSVC 开发环境；Mac 构建需要 Node/Corepack、Rustup、LLVM（clang-cl、llvm-lib、llvm-mt、llvm-rc）。构建脚本在 worktree 缓存中准备固定 Rust 与 xwin，校验微软安装包后交叉编译。Mac 从源码出本地未签名测试包：
 
@@ -11,13 +13,11 @@ corepack pnpm package --win7 --unsigned --no-update
 Windows 可按以下步骤单独构建和准备验收：
 
 ```powershell
-node scripts/prepare-win7-rust.mjs
-node scripts/ripgrep-win7.mjs
 pnpm package --win7 --dir --unsigned
 node scripts/prepare-win7-acceptance.mjs
 ```
 
-Mac 也可以复用 Windows job 导出的 `monkeyai-win7-rust-inputs`，继续编译 Go、Web、宿主并组装安装包。将输入解压到不会被组包清理的独立目录，例如 `.cache/win7-rust-inputs`，在仓库根目录执行：
+构建入口统一准备所需工具链。CI 不再默认上传 Rust 中转产物。若已有经校验的构建输出，也可复制到独立目录（例如 `.cache/win7-rust-inputs`）并显式复用：
 
 ```sh
 MONKEYAI_WIN7_RIPGREP_DIR="$PWD/.cache/win7-rust-inputs/ripgrep" \
