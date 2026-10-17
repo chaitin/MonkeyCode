@@ -1,17 +1,25 @@
 /**
  * [INPUT]: 接收服务器根地址与宿主提供的 HTTP 请求函数。
- * [OUTPUT]: 提供 Branding、默认品牌及公开品牌接口读取函数。
- * [POS]: 宿主桥的无凭据请求边界；禁用 HTTP 缓存，错误响应立即取消。
+ * [OUTPUT]: 提供 Branding、按语言的默认品牌及公开品牌接口读取函数。
+ * [POS]: 宿主桥的无凭据请求边界；禁用 HTTP 缓存，错误响应立即取消；产品名留空原样返回，由界面按语言兜底。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ErrorCode } from '@monkeyai/protocol'
 
 export interface Branding {
+  /** 服务器没有定制时为空串，界面按语言换成 defaultBranding 的名字 */
   productName: string
   workspaceName: string
 }
 
 export const DEFAULT_BRANDING: Readonly<Branding> = { productName: 'MonkeyAI', workspaceName: '' }
+// 中文界面的产品名；对象按语言只建一份，zustand 选择器拿到稳定引用才不会反复渲染
+const DEFAULT_BRANDING_ZH: Readonly<Branding> = { productName: '百智办公', workspaceName: '' }
+
+/** 服务器没有品牌时的默认值：中文（zh 开头的任何语言标签）用「百智办公」，其余用 MonkeyAI */
+export function defaultBranding(locale: string): Readonly<Branding> {
+  return locale.toLowerCase().startsWith('zh') ? DEFAULT_BRANDING_ZH : DEFAULT_BRANDING
+}
 const TIMEOUT_MS = 5_000
 const MAX_BYTES = 64 * 1024
 
@@ -56,7 +64,7 @@ export async function readServerBranding(serverUrl: string, fetchImpl: (url: str
     const { product_name, workspace_name } = value as Record<string, unknown>
     if (typeof product_name !== 'string' || typeof workspace_name !== 'string') return null
     return {
-      productName: product_name.trim() || DEFAULT_BRANDING.productName,
+      productName: product_name.trim(),
       workspaceName: workspace_name.trim(),
     }
   } catch {

@@ -9,7 +9,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -85,6 +85,8 @@ writeFileSync(join(extension, 'manifest.json'), JSON.stringify(manifest))
 for (const file of ['popup.html', 'popup.css']) copyFileSync(join(root, 'apps/browser-extension/src', file), join(extension, file))
 mkdirSync(join(extension, 'icons'))
 for (const size of [16, 32, 48, 128]) copyFileSync(join(root, `apps/browser-extension/icons/${size}.png`), join(extension, `icons/${size}.png`))
+// 清单声明了 default_locale，Chrome 要求 _locales 子树在场，否则整个扩展拒绝加载
+cpSync(join(root, 'apps/browser-extension/_locales'), join(extension, '_locales'), { recursive: true })
 await build({ entryPoints: ['worker', 'popup'].map(name => join(root, 'apps/browser-extension/src', name + '.ts')), outdir: extension, bundle: true, platform: 'browser', format: 'esm', target: 'chrome125', define: { __MONKEYAI_BROWSER_NATIVE_HOST__: JSON.stringify(hostName) } })
 const nativeManifestPath = join(profile, 'NativeMessagingHosts', hostName + '.json')
 writeFileSync(nativeManifestPath, JSON.stringify({ name: hostName, description: 'MonkeyAI disposable test host', path: helper, type: 'stdio', allowed_origins: [`chrome-extension://${extensionId}/`] }))

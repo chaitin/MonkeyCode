@@ -25,7 +25,7 @@ interface TrayLabels {
 
 const TRAY_LABELS: Record<Locale, TrayLabels> = {
   'zh-CN': {
-    show: '显示 MonkeyAI',
+    show: '显示百智办公',
     quit: '退出',
     check: '检查更新…',
     checking: '正在检查更新…',

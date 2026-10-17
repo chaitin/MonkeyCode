@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 popup.html 的 DOM 容器及 Chrome 消息、标签页与权限 API。
- * [OUTPUT]: 展示当前页控制状态，发送连接、暂停和停止请求，申请下载权限。
+ * [OUTPUT]: 展示当前页控制状态，发送连接、暂停和停止请求，申请下载权限；标题和文案按语言显示百智办公 / MonkeyAI。
  * [POS]: 扩展 popup 的交互入口；向 worker 查询状态，文案语言跟随桌面宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,18 +11,20 @@ interface Grant { id: string; tabId: number; state: string }
 interface Status { connected?: boolean; error?: string; reason?: string; locale?: string; grants?: Grant[] }
 
 const zh = {
-  connected: '已连接 MonkeyAI', offline: '未连接桌面应用',
-  offlineBody: '打开 MonkeyAI 桌面应用，在「设置 → 浏览器」里完成连接。', reconnect: '重新连接',
-  idleBody: 'MonkeyAI 可以使用这个浏览器里的所有页面。它用到哪个页面，这里就会显示哪个。',
-  current: 'MonkeyAI 正在使用这个标签页。', others: 'MonkeyAI 还在使用另外 {{count}} 个标签页。',
+  title: '百智办公浏览器',
+  connected: '已连接百智办公', offline: '未连接桌面应用',
+  offlineBody: '打开百智办公桌面应用，在「设置 → 浏览器」里完成连接。', reconnect: '重新连接',
+  idleBody: '百智办公可以使用这个浏览器里的所有页面。它用到哪个页面，这里就会显示哪个。',
+  current: '百智办公正在使用这个标签页。', others: '百智办公还在使用另外 {{count}} 个标签页。',
   paused: '这个标签页已暂停，等你在桌面应用里恢复。',
   takeOver: '我来操作', stop: '停止使用',
-  downloadsOn: '已允许 MonkeyAI 管理它发起的下载。', downloadsOff: '允许 MonkeyAI 管理它发起的下载',
+  downloadsOn: '已允许百智办公管理它发起的下载。', downloadsOff: '允许百智办公管理它发起的下载',
   downloadsDenied: '浏览器拒绝了下载权限。',
-  failed: '没有完成。确认 MonkeyAI 桌面应用正在运行，然后重试。',
+  failed: '没有完成。确认百智办公桌面应用正在运行，然后重试。',
   footnote: '随时可以在这里或桌面应用里停止。登录和验证码请你自己完成。',
 }
 const en: typeof zh = {
+  title: 'MonkeyAI Browser',
   connected: 'Connected to MonkeyAI', offline: 'Desktop app not connected',
   offlineBody: 'Open the MonkeyAI desktop app and finish the connection in Settings → Browser.', reconnect: 'Reconnect',
   idleBody: 'MonkeyAI can use every page in this browser. Whichever page it works on shows up here.',
@@ -42,6 +44,7 @@ function strings(locale?: string): typeof zh {
 
 const main = document.getElementById('main')!
 const statusLine = document.getElementById('status')!
+const heading = document.getElementById('title')!
 let currentTabId: number | undefined
 let feedback = ''
 
@@ -73,6 +76,8 @@ async function request(action: string, grantId?: string): Promise<void> {
 
 async function render(status: Status & { failed?: boolean }): Promise<void> {
   const s = strings(status.locale)
+  document.title = s.title
+  heading.textContent = s.title
   statusLine.textContent = status.connected ? s.connected : s.offline
   main.replaceChildren()
   const grants = status.grants ?? []

@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖仓库内 Windows 夹具的字节内容与 NSIS 指令。
- * [OUTPUT]: 验证 .ps1 是带 BOM 的 UTF-8、没有不生效的 \u 转义，且 .nsi 的 Quit 前都显式设了退出码。
+ * [OUTPUT]: 验证 .ps1 是带 BOM 的 UTF-8、没有不生效的 \u 转义，.nsi 的 Quit 前都显式设了退出码，产品名 LangString 覆盖打包的每种语言。
  * [POS]: Windows 夹具的编码与退出码回归；两者都会让 smoke 在 Windows 上以难以定位的方式失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -50,4 +51,16 @@ test('NSIS 的 Quit 之前必须显式设置退出码', () => {
       assert.match(lines[previous] ?? '', /^SetErrorLevel \d+$/, `${name}:${index + 1} 的 Quit 之前必须显式 SetErrorLevel`)
     })
   }
+})
+
+test('产品名 LangString 覆盖 electron-builder 打包的每种语言：中文叫百智办公，其余 MonkeyAI', () => {
+  // -WX 下缺任何一种语言的 LangString 都是编译错误；语言表直接取 electron-builder 的，升级它时这里会先红。
+  const require = createRequire(import.meta.url)
+  const langs = createRequire(require.resolve('electron-builder'))('app-builder-lib/out/util/langs.js')
+  const special = { zh_CN: 'SimpChinese', zh_TW: 'TradChinese', nb_NO: 'Norwegian', pt_BR: 'PortugueseBR' }
+  const expected = langs.bundledLanguages.map(lang => special[lang] ?? (name => name === 'Spanish' ? 'SpanishInternational' : name)(langs.langIdToName[lang.slice(0, lang.indexOf('_'))])).map(name => name.toUpperCase())
+  const source = readFileSync(join(directory, 'windows-installer.nsh'), 'utf8')
+  const defined = Object.fromEntries([...source.matchAll(/^\s*LangString monkeyaiName \$\{LANG_([A-Z]+)\} "([^"]+)"$/gm)].map(match => [match[1], match[2]]))
+  assert.deepEqual(Object.keys(defined).sort(), [...expected].sort())
+  for (const [lang, name] of Object.entries(defined)) assert.equal(name, ['SIMPCHINESE', 'TRADCHINESE'].includes(lang) ? '百智办公' : 'MonkeyAI', lang)
 })

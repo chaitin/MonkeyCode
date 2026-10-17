@@ -10,17 +10,18 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { Branding, ServerConfig } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const serverA: ServerConfig = { kind: 'private', url: 'https://a.invalid' }
 const serverB: ServerConfig = { kind: 'private', url: 'https://b.invalid' }
 const brandA: Branding = { productName: '百智办公', workspaceName: '长亭科技' }
 const brandB: Branding = { productName: '另一产品', workspaceName: '另一团队' }
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, language = 'zh-CN') {
   const dom = createMarkdownDom()
   const requests: { server: ServerConfig; resolve: (value: Branding | null) => void; reject: (error: Error) => void }[] = []
   const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(language),
     '@/services/host': { host: { getBranding: (server: ServerConfig) => new Promise<Branding | null>((resolve, reject) => requests.push({ server, resolve, reject })) } },
     '@monkeyai/ui/components/sidebar': {
       SidebarHeader: ({ children, ...props }: React.HTMLAttributes<HTMLElement>) => React.createElement('header', props, children),
@@ -60,7 +61,7 @@ test('侧栏产品与团队同步窗口标题；多个组件合并一次读取',
   await f.select(serverA)
   await f.renderSidebar()
   assert.equal(f.requests.length, 1)
-  assert.equal(document.title, 'MonkeyAI')
+  assert.equal(document.title, '百智办公', '中文界面没拿到服务器品牌时显示中文名')
   await React.act(async () => f.requests[0]!.resolve(brandA))
   assert.ok(f.text().includes('百智办公'))
   assert.ok(f.text().includes('长亭科技'))
@@ -72,7 +73,7 @@ test('切换服务器立即回退；旧请求晚到不覆盖新团队，退出�
   await f.select(serverA)
   await f.renderSidebar()
   await f.select(serverB)
-  assert.equal(document.title, 'MonkeyAI')
+  assert.equal(document.title, '百智办公')
   assert.equal(f.requests.length, 2)
   await React.act(async () => f.requests[1]!.resolve(brandB))
   await React.act(async () => f.requests[0]!.resolve(brandA))
@@ -82,7 +83,7 @@ test('切换服务器立即回退；旧请求晚到不覆盖新团队，退出�
   assert.equal(document.title, '百智办公 · 长亭科技')
   assert.equal(f.requests.length, 2, '同服务器缓存仍可复用')
   await f.select(null)
-  assert.equal(document.title, 'MonkeyAI')
+  assert.equal(document.title, '百智办公')
   assert.ok(!f.text().includes('长亭科技'))
 })
 
@@ -97,8 +98,8 @@ test('登录地址输入防抖，清空地址不沿用已有账号的品牌', as
   assert.deepEqual(f.requests.map(request => request.server.url), [serverB.url])
   await React.act(async () => f.requests[0]!.resolve(brandB))
   await f.render(null, 300)
-  assert.equal(document.title, 'MonkeyAI')
-  assert.equal(f.text(), 'MonkeyAI/')
+  assert.equal(document.title, '百智办公')
+  assert.equal(f.text(), '百智办公/')
 })
 
 test('重新聚焦刷新品牌，失败保留同服务器缓存且不阻塞界面', async t => {
@@ -128,7 +129,7 @@ for (const failure of ['null', 'error'] as const) {
       if (failure === 'null') f.requests[0]!.resolve(null)
       else f.requests[0]!.reject(new Error('offline'))
     })
-    assert.equal(document.title, 'MonkeyAI')
+    assert.equal(document.title, '百智办公')
     await React.act(async () => { window.dispatchEvent(new window.Event('focus')) })
     assert.equal(f.requests.length, 2, '失败不能被当作新鲜品牌，阻止立即重试')
     await React.act(async () => f.requests[1]!.resolve(brandA))
@@ -144,4 +145,22 @@ test('网络恢复时，保持前台的窗口也重试品牌查询', async t => 
   assert.equal(f.requests.length, 2)
   await React.act(async () => f.requests[1]!.resolve(brandA))
   assert.equal(document.title, '百智办公 · 长亭科技')
+})
+
+test('英文界面的兜底品牌是 MonkeyAI；服务器品牌不受界面语言影响', async t => {
+  const f = fixture(t, 'en-US')
+  await f.render(null)
+  assert.equal(document.title, 'MonkeyAI')
+  assert.equal(f.text(), 'MonkeyAI/')
+  await f.render(serverA)
+  await React.act(async () => f.requests[0]!.resolve(brandA))
+  assert.equal(document.title, '百智办公 · 长亭科技')
+})
+
+test('服务器产品名留空时按界面语言补名字，团队名照常显示', async t => {
+  const f = fixture(t)
+  await f.render(serverA)
+  await React.act(async () => f.requests[0]!.resolve({ productName: '', workspaceName: '长亭科技' }))
+  assert.equal(document.title, '百智办公 · 长亭科技')
+  assert.equal(f.text(), '百智办公/长亭科技')
 })

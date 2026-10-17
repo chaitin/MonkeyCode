@@ -14,6 +14,7 @@ import { router } from './router'
 import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
 import { initI18n } from '@/shared/i18n'
+import { defaultBranding } from '@monkeyai/host-bridge'
 import { usePrefs } from '@/shared/prefs/store'
 import './styles.css'
 
@@ -27,6 +28,8 @@ composeStores()
 async function bootstrap(): Promise<void> {
   await Promise.all([usePrefs.getState().hydrate(), useAuth.getState().hydrate()])
   await initI18n(usePrefs.getState().locale)
+  // 挂载前就按语言给默认标题：AppShell 之外的路由（媒体项目页）不设标题；登录页和工作台之后再用服务器品牌覆盖
+  document.title = defaultBranding(usePrefs.getState().locale).productName
   createRoot(container(), {
     // 边界接住的错误只记录；漏到根上的错误 React 会卸载整棵树，同样只能记录，页面由路由的 errorElement 兜底。
     onCaughtError: (error, info) => console.error('[web] render error caught by boundary', error, info.componentStack),
@@ -46,9 +49,10 @@ async function bootstrap(): Promise<void> {
 export function renderStartupFailure(error: unknown): void {
   const message = errorMessage(error)
   console.error('[web] startup failed', error)
+  document.title = '百智办公 / MonkeyAI'
   createRoot(container()).render(
     <main role="alert" className="flex h-dvh flex-col items-center justify-center gap-3 px-6 text-muted-foreground">
-      <p className="text-sm font-medium text-foreground">MonkeyAI 无法启动 / MonkeyAI failed to start</p>
+      <p className="text-sm font-medium text-foreground">百智办公无法启动 / MonkeyAI failed to start</p>
       <p className="max-w-lg text-center text-xs break-all">{message}</p>
       <button type="button" className="rounded-md border px-3 py-1.5 text-sm text-foreground" onClick={() => location.reload()}>
         重新加载 / Reload

@@ -46,7 +46,8 @@ import { runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToA
 import { setDesignRuntime, setupDesignProvider } from './design-provider'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
-import { resolveLocale } from './locale'
+import { productName, resolveLocale } from './locale'
+import { applyApplicationMenu } from './app-menu'
 import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
 import { setupUpdater, type UpdaterHandle } from './updater'
@@ -123,7 +124,8 @@ function createWindow(): void {
     minWidth: Math.min(960, areaWidth),
     minHeight: Math.min(600, areaHeight),
     show: false,
-    title: 'MonkeyAI',
+    // 页面载入后由 index.html 的 <title> 和 web 的品牌 hook 接管；界面文件读不出来时窗口只剩这个标题，所以也按语言给
+    title: productName(resolveLocale(readPrefs().locale, app.getLocale())),
     ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),
     titleBarStyle: 'hidden',
     titleBarOverlay: THEMED_TITLE_BAR ? titleBarColors() : true,
@@ -239,14 +241,23 @@ async function promptWebPayloadRecovery(): Promise<'retry' | 'update' | 'quit'> 
   return response === retryIndex ? 'retry' : response === updateIndex ? 'update' : 'quit'
 }
 
+/** 只跟语言走的原生表面：托盘提示和应用菜单。托盘菜单另有更新状态触发，分开重建 */
+function applyLocaleSurfaces(): void {
+  const locale = resolveLocale(readPrefs().locale, app.getLocale())
+  tray?.setToolTip(productName(locale))
+  applyApplicationMenu(locale)
+}
+
 function createTray(): void {
   // 三平台统一用彩色图（不走 macOS template 的单色反色）；createFromPath 会自动带上 @2x
   const icon = nativeImage.createFromPath(join(resourcesDir, 'tray', 'tray.png'))
   tray = new Tray(icon)
-  tray.setToolTip('MonkeyAI')
   applyTrayMenu()
+  applyLocaleSurfaces()
   onPrefsChanged((_next, patch) => {
-    if (Object.hasOwn(patch, 'locale')) applyTrayMenu()
+    if (!Object.hasOwn(patch, 'locale')) return
+    applyTrayMenu()
+    applyLocaleSurfaces()
   })
   // Windows / Linux 左键点击直接唤起窗口；macOS 左键弹出菜单
   tray.on('click', () => {
@@ -373,8 +384,9 @@ function onReady(): void {
   handle('files:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, data, name) => saveFile(event, data, name))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
-  // 三个平台都保留 Electron 默认菜单：macOS 的 Cmd+C/V/X/Z/A 和 Cmd+Q 靠它的 role 绑定，去掉菜单这些快捷键会一起失效。
-  // Windows / Linux 不想要窗口顶部那条菜单栏，改为建窗口时 setMenuBarVisibility(false) 只隐藏不删除，快捷键照常生效。
+  // 三个平台都保留 Electron 默认菜单的结构：macOS 的 Cmd+C/V/X/Z/A 和 Cmd+Q 靠它的 role 绑定，去掉菜单这些快捷键会一起失效。
+  // 只有应用菜单里带产品名的几项按语言换文案（app-menu.ts，随托盘的语言表面一起装配）。Windows / Linux 不想要窗口顶部那条菜单栏，
+  // 改为建窗口时 setMenuBarVisibility(false) 只隐藏不删除，快捷键照常生效。
   createTray()
   // 更新器先于窗口装配，资源持续不可读时原生恢复入口才能检查更新。
   updater = setupUpdater(applyTrayMenu)

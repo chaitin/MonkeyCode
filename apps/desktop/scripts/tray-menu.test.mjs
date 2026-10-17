@@ -24,7 +24,7 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-const { resolveLocale } = loadModule(join(desktop, 'locale.ts'))
+const { resolveLocale, productName } = loadModule(join(desktop, 'locale.ts'))
 const { trayMenuTemplate, trayUpdateItem } = loadModule(join(desktop, 'tray-menu.ts'), { './locale': { resolveLocale } })
 const { webPayloadDialog } = loadModule(join(desktop, 'web-payload.ts'), { './locale': { resolveLocale } })
 
@@ -46,7 +46,7 @@ test('tray menu labels follow the locale and keep the same actions', () => {
   const { calls, actions: handlers } = actions()
   const zh = trayMenuTemplate('zh-CN', handlers)
   const en = trayMenuTemplate('en-US', handlers)
-  assert.deepEqual(zh.map((item) => item.label ?? item.type), ['显示 MonkeyAI', 'separator', '退出'])
+  assert.deepEqual(zh.map((item) => item.label ?? item.type), ['显示百智办公', 'separator', '退出'])
   assert.deepEqual(en.map((item) => item.label ?? item.type), ['Show MonkeyAI', 'separator', 'Quit'])
   zh[0].click()
   en[2].click()
@@ -89,14 +89,14 @@ test('the update entry stays out of the menu when updating cannot work, and skip
   const { actions: handlers } = actions()
   for (const state of ['unsupported', 'unconfigured']) {
     assert.equal(trayUpdateItem('zh-CN', handlers, { state }), null)
-    assert.deepEqual(trayMenuTemplate('zh-CN', handlers, { state }).map((item) => item.label ?? item.type), ['显示 MonkeyAI', 'separator', '退出'])
+    assert.deepEqual(trayMenuTemplate('zh-CN', handlers, { state }).map((item) => item.label ?? item.type), ['显示百智办公', 'separator', '退出'])
   }
   assert.equal(trayUpdateItem('zh-CN', handlers, undefined), null)
   // 跳过或稍后提醒的版本 canDownload 为 false，不能给出一个点了就报错的下载项
   assert.equal(trayUpdateItem('zh-CN', handlers, { state: 'available', version: '26.917.4', canDownload: false }).label, '检查更新…')
   assert.equal(trayUpdateItem('zh-CN', handlers, { state: 'downloaded' }).label, '检查更新…')
   const menu = trayMenuTemplate('zh-CN', handlers, { state: 'idle' })
-  assert.deepEqual(menu.map((item) => item.label ?? item.type), ['显示 MonkeyAI', 'separator', '检查更新…', 'separator', '退出'])
+  assert.deepEqual(menu.map((item) => item.label ?? item.type), ['显示百智办公', 'separator', '检查更新…', 'separator', '退出'])
 })
 
 test('the blank-window dialog always allows reloading and offers only usable update actions', () => {
@@ -114,4 +114,11 @@ test('the blank-window dialog always allows reloading and offers only usable upd
   assert.match(terminal.detail, /重新下载/)
   assert.deepEqual(webPayloadDialog('en-US', true).buttons, ['Reload', 'Check for Updates', 'Quit'])
   assert.equal(webPayloadDialog('en-US', false).updateIndex, -1)
+})
+
+test('产品名按文案语言取：中文叫百智办公，英文叫 MonkeyAI；繁体系统也归中文', () => {
+  assert.equal(productName('zh-CN'), '百智办公')
+  assert.equal(productName('en-US'), 'MonkeyAI')
+  assert.equal(productName(resolveLocale(undefined, 'zh-TW')), '百智办公')
+  assert.equal(productName(resolveLocale('en-US', 'zh-CN')), 'MonkeyAI')
 })

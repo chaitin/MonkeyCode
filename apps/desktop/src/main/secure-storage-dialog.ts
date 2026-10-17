@@ -111,7 +111,7 @@ async function show(automatic: boolean): Promise<void> {
   if (isSecureStorageAvailable()) {
     if (!automatic) await dialog.showMessageBox({
       type: 'info',
-      title: zh ? 'MonkeyAI 安全存储设置' : 'MonkeyAI Secure Storage Settings',
+      title: zh ? '百智办公安全存储设置' : 'MonkeyAI Secure Storage Settings',
       message: zh ? '系统安全存储已就绪，无需安装或配置。' : 'Secure storage is ready. No installation or configuration is needed.',
       buttons: [zh ? '关闭' : 'Close'],
       noLink: true,
@@ -121,7 +121,7 @@ async function show(automatic: boolean): Promise<void> {
   let guide = secureStorageHelp(locale, await environment())
   const labels = zh ? {
     copyInstall: '复制安装命令', copySteps: '复制完整步骤', next: '下一步', first: '回到第一步',
-    quit: '退出 MonkeyAI', later: '稍后', copied: '已复制到剪贴板。请按指引完成配置。',
+    quit: '退出百智办公', later: '稍后', copied: '已复制到剪贴板。请按指引完成配置。',
     copyFailed: '无法复制到剪贴板，请按窗口中的步骤手动操作。',
   } : {
     copyInstall: 'Copy Install Command', copySteps: 'Copy All Steps', next: 'Next', first: 'Back to Start',

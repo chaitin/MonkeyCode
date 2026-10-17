@@ -4,5 +4,6 @@
  * [POS]: shell 命名空间的 branding 分组；名称由服务器提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-export const brandingZh = { signIn: '登录 {{productName}}', team: '团队' } as const
+// 中文和产品名之间不留空格：默认名「百智办公」是中文；服务器下发英文名时也按中文排版紧挨着写
+export const brandingZh = { signIn: '登录{{productName}}', team: '团队' } as const
 export const brandingEn = { signIn: 'Sign in to {{productName}}', team: 'Team' } as const

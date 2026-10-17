@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { create } from 'zustand'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
 
@@ -54,6 +54,7 @@ const Wrapper = ({ children }: React.PropsWithChildren) => React.createElement('
 const Empty = () => null
 const brandingAuth = create(() => ({ account: { server: { kind: 'private' as const, url: 'https://a.invalid' } } }))
 const brandingLoader = createSourceLoader({
+  'react-i18next': fakeTranslation(),
   '@/entities/account/store': { useAuth: brandingAuth },
   '@/services/host': { host: { getBranding: async ({ url }: { url: string }) => ({ productName: url === 'https://a.invalid' ? '百智办公' : '另一产品', workspaceName: '团队' }) } },
 })

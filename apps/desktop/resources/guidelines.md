@@ -10,6 +10,7 @@
 
 子模块：
 
+- [mac/guidelines.md](mac/guidelines.md)：macOS 简繁中文显示名资源与语言回退。
 - [tray/guidelines.md](tray/guidelines.md)：托盘普通与 Retina 分辨率资源。
 
 `scripts/brand.mjs` 派生当前图标源图和托盘图。

@@ -9,7 +9,7 @@
 - `identity_stub_test.go`：控制面 HTTP 替身；验证文件重读、凭据归属和续期中的登录竞争。
 - `identity_test.go`：验证凭据保留用户、跨服务器隔离与运行时采用登录写入的凭据。
 - `login.go`：PKCE 回环授权与 Session 保存；宿主先取得用户，再指定 profile 和数据密钥。
-- `login_page.go`：中英文回调 HTML；只接受安装版或开发版的固定打开地址，清除地址栏授权参数。
+- `login_page.go`：中英文回调 HTML，中文里产品叫「百智办公」，浏览器弹窗里的应用名不写死；只接受安装版或开发版的固定打开地址，清除地址栏授权参数。
 - `login_page_test.go`：验证两种页面入口、错误转义和 state 校验；拒绝未知返回地址。
 - `login_test.go`：验证 PKCE 向量、授权地址和随机 state 格式。
 

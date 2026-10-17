@@ -28,7 +28,8 @@ export function UpdatesSection() {
       <div className="flex flex-wrap items-center gap-4 rounded-xl border p-5">
         <BrandLogo alt="" className="size-12 rounded-xl" />
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-medium">MonkeyAI</p>
+          {/* 这里说的是桌面应用本身，不是团队品牌：按界面语言显示百智办公 / MonkeyAI */}
+          <p className="font-medium">{t('app.name')}</p>
           <p className="text-xs text-muted-foreground">{t('settings.updates.currentVersion', { version: info?.version ?? '—' })}</p>
         </div>
         <Button size="sm" variant="outline" disabled={status.state === 'checking' || status.state === 'installing'} onClick={() => { show(); void check() }}>

@@ -65,7 +65,12 @@ async function buildInstaller(version, { extension = true, missingStyle = false,
   preparePayload(version, missingStyle)
   const nsis = { ...config.nsis, createDesktopShortcut: false, createStartMenuShortcut: false, perMachine }
   if (extension) nsis.include = join(desktop, config.nsis.include)
-  else delete nsis.include
+  else {
+    // 「旧版」替身不带扩展脚本：shortcutName / uninstallDisplayName 引用的产品名 LangString 定义在扩展里，一并去掉
+    delete nsis.include
+    delete nsis.shortcutName
+    delete nsis.uninstallDisplayName
+  }
   const output = join(directory, 'installers', version)
   await build({
     projectDir: project,

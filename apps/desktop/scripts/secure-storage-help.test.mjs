@@ -108,7 +108,7 @@ test('an installed keyring gets unlock instructions; only missing helper tools g
   assert.match(guide.detail, /解锁原来的登录密钥库/)
   assert.match(guide.detail, /dbus-run-session -- bash/)
   assert.match(guide.detail, /同一个终端/)
-  assert.match(guide.detail, /退出 MonkeyAI/)
+  assert.match(guide.detail, /退出百智办公/)
   assert.equal(guide.pages.length, 3)
   const missingHelper = secureStorageHelp('en-US', { ...base, gnomeKeyring: true })
   assert.match(missingHelper.detail, /add only missing components/)

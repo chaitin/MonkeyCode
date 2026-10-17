@@ -4,10 +4,11 @@
 
 成员清单：
 
-- `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消。
+- `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消；按语言的默认品牌与产品名留空时的兜底。
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
 - `accounts.test.mjs`：验证账号凭据生命周期、浏览器确认返回与协议缺失时的窗口恢复；后台密钥重试静默，仅显式登录请求恢复指引。
+- `app-menu.test.mjs`：应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案；Windows / Linux 只留快捷键用的几组。
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
@@ -26,7 +27,7 @@
 - `data-location-smoke.mjs`：真实 Electron 跑迁移、重新开始、取消与恢复四种情形（发行构建只在 Windows 上跑）；默认位置与位置记录放在临时 appData，验证进度页、经暂存目录复制并挪到位、重新开始不复制也不删原数据、点取消按钮真的中止、位置记录、重启请求、不可用位置不建空目录，以及恢复时的决定记进数据目录。
 - `data-location.test.mjs`：验证启动解析（含删到一半的目录、默认位置上没复制完的副本）、目标校验（别名路径、系统杂项、半截副本、用户后放进去的文件、变成链接的目标、位置记录与恢复目录、同名空文件夹、试写不留痕迹、写不进去的已有数据）、恢复界面指定数据时的检查、缓存跳过、只读目录与链接（挪到位后指向最终位置）、等旧实例退出（发起已久不等）、迁移成败后的位置记录（记录写不进去时下次重来、待删登记随复制带走）、复制中用户放进目标的文件不被覆盖或删除、重新开始（不读不删原数据、先清掉半截副本）、回滚失败时的未完成标识与记下的清理范围，以及旧数据删除的安全检查与删除中标识；macOS 上用不可变标志模拟被占用的文件。
 - `data-storage.test.mjs`：用 Electron 与账号替身验证存储位置 IPC：计划 token 只用一次、确认前复查目标、重新开始只用于空目标且不删原数据、放不下现有数据时仍可重新开始、位置记录所在文件夹不能选、记录损坏不覆盖、环境变量锁定、Windows 以外不能更改、只在迁移目标上且密钥确认后才删旧数据、确认迁移取消待删、迁移已提交时才去掉残留的未完成标识、启动后的收拾不碰当前数据、失败残留只收一次、回滚没删干净的半截副本按记下的范围接着删。
-- `desktop-entry.test.mjs`：验证 Linux + Wayland + AppImage 的入口检测、.desktop 内容、图标安装与提示开关；写入落在临时 XDG 目录。
+- `desktop-entry.test.mjs`：临时 XDG 目录验证 Linux + Wayland + AppImage 的入口检测、图标安装和提示开关；覆盖原子替换失败及重试、权限保留、既有 .tmp 文件或链接隔离、悬空与循环链接，以及目录链接和 .. 的组合；缺失父目录、非目录组件和权限错误不能导致无关文件被覆盖。
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
 - `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。
@@ -42,7 +43,7 @@
 - `html-preview-host.test.mjs`：覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
 - `html-preview-smoke.mjs`：真实 Electron 验证预览键盘、存储、截图及隔离；翻页转发保留完整 Chromium 按键周期且每键只转发一次；受保护 /files/ 图片可加载，其他本机图片/请求仍被 CSP 阻断。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
-- `installer-fixtures.test.mjs`：守护 Windows 夹具的编码与退出码：.ps1 必须是带 BOM 的 UTF-8、代码里不得使用单引号字符串中不生效的 \u 转义；.nsi/.nsh 的每个 Quit 之前必须显式 SetErrorLevel（裸 Quit 会被 NSIS 记成 2，即「脚本中止」）。
+- `installer-fixtures.test.mjs`：守护 Windows 夹具的编码、退出码与产品名 LangString 对 electron-builder 语言表的覆盖：.ps1 必须是带 BOM 的 UTF-8、代码里不得使用单引号字符串中不生效的 \u 转义；.nsi/.nsh 的每个 Quit 之前必须显式 SetErrorLevel（裸 Quit 会被 NSIS 记成 2，即「脚本中止」）。
 - `ipc.test.mjs`：同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents。
 - `logging.test.mjs`：验证日志回显、轮转、原生视口经 preload 落盘及字段校验；两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
@@ -60,7 +61,7 @@
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。
-- `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射与语言解析。
+- `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
 - `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range。
 - `web-payload-smoke.mjs`：真实 Electron 复用正式协议与恢复策略；验证持续缺失通知、再次唤起重载，以及首页和模块脚本延迟可读时自动恢复。
@@ -69,8 +70,8 @@
 - `web-security.test.mjs`：验证界面来源、SPA 回落、真实路径边界及文件错误诊断；Origin 由 smoke:resources 在真实 Electron 核对。
 - `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），已带签名的文件和没配平台时跳过。
 - `win-sign.test.mjs`：验证钩子没配平台时跳过、已签名文件不再上传、配了对每个文件只签一次并带描述、签名失败让打包失败。
-- `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志。
-- `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包；Windows 验证首次安装向导、旧包升级、可见与后台更新、以及破损产物的退出码与日志状态（不校验错误弹窗）；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
+- `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；按安装器语言定义产品名 LangString（中文「百智办公」，其余 MonkeyAI），electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
+- `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；Windows 验证首次安装向导、旧包升级、可见与后台更新、以及破损产物的退出码与日志状态（不校验错误弹窗）；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
 - `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。
 - `workspace-smoke.mjs`：实现 workspace-smoke 的模块边界。
 

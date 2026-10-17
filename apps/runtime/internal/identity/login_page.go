@@ -41,12 +41,13 @@ func loginPages(lang string) loginPageText {
 	}
 	return loginPageText{
 		lang: "zh-CN", successTitle: "授权完成",
-		successBody: "请回到 MonkeyAI 继续登录，完成后可以关闭此页面。",
-		desktopBody: "请在浏览器提示中选择“打开 MonkeyAI”。",
-		openDesktop: "打开 MonkeyAI",
+		successBody: "请回到百智办公继续登录，完成后可以关闭此页面。",
+		// 浏览器弹窗里的应用名由各系统的注册信息决定（macOS / Linux 中文系统是百智办公，Windows 是 MonkeyAI），文案不写死
+		desktopBody: "请在浏览器弹出的提示中确认打开桌面应用。",
+		openDesktop: "打开百智办公",
 		desktopHint: "没有弹出提示？点击上方按钮，或手动返回应用。",
 		errorTitle:  "登录失败",
-		errorBody:   func(reason string) string { return reason + "。请回到 MonkeyAI 重新登录。" },
+		errorBody:   func(reason string) string { return reason + "。请回到百智办公重新登录。" },
 	}
 }
 

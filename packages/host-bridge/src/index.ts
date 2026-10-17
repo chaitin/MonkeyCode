@@ -12,7 +12,7 @@
 import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalHost, WorkspaceScope, NativeViewportDiagnostic } from './workspace'
 import type { BrowserControlHost } from './browser-control'
 import { readServerBranding, type Branding } from './branding.ts'
-export { DEFAULT_BRANDING, readServerBranding, type Branding } from './branding.ts'
+export { DEFAULT_BRANDING, defaultBranding, readServerBranding, type Branding } from './branding.ts'
 export type { BrowserControlHost } from './browser-control'
 // 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）
 export { browserUrl } from './browser-url.ts'

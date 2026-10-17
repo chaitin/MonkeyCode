@@ -11,7 +11,7 @@ import { settingsZh } from './settings-zh-CN.ts'
 export default {
   browserControl: browserControlZh,
   billing: billingZh,
-  app: { name: 'MonkeyAI' },
+  app: { name: '百智办公' },
   nav: {
     newSession: '新建会话',
     recent: '最近',
@@ -133,10 +133,10 @@ export default {
       data_location_network: '不支持网络位置，请选择本机磁盘上的文件夹。', data_location_reserved: '不能放在安装目录、系统临时目录或存放数据位置记录的文件夹里，请选择其他文件夹。',
       data_location_expired: '选择已过期，请重新选择位置。', data_location_unavailable: '迁移的目标位置在重启后不可用。',
       data_location_copy_failed: '复制数据时出错。', data_location_verify_failed: '复制后的文件与原文件不一致。',
-      data_location_cancelled: '迁移已取消。', data_location_not_data: '所选文件夹不是 MonkeyAI 的数据文件夹。',
+      data_location_cancelled: '迁移已取消。', data_location_not_data: '所选文件夹不是百智办公的数据文件夹。',
       data_location_busy: '这个位置的旧数据正在删除或上次没有删完，不能使用。请等删除完成，或手动删除这个文件夹后再试。',
-      data_location_unsupported: '这个磁盘的文件系统不支持 MonkeyAI 的数据（不能建立符号链接），请换一个磁盘。',
-      data_location_record: '无法读写数据位置记录，请稍后重试。', data_location_in_use: '原位置的数据仍在被使用，上一个 MonkeyAI 还没有退出。',
+      data_location_unsupported: '这个磁盘的文件系统不支持百智办公的数据（不能建立符号链接），请换一个磁盘。',
+      data_location_record: '无法读写数据位置记录，请稍后重试。', data_location_in_use: '原位置的数据仍在被使用，上一个百智办公还没有退出。',
       invalid_path: '这个位置无效或已经不存在。',
       canvas_html_content_conflict: '这个网页容器刚在别处被修改过，为避免覆盖新内容，本次保存已取消。请重新打开容器再编辑。',
       invalid_canvas_html_expected_content: '保存网页容器时缺少原始内容基线，请重新打开容器再编辑。',
@@ -167,7 +167,7 @@ export default {
   table: { copy: '复制表格', copied: '已复制', copyFailed: '复制失败，请重试' },
   diagram: { title: 'Mermaid 图表', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口', actualSize: '原始大小', close: '关闭', hint: '滚轮缩放 · 拖动平移 · + / − 缩放 · 方向键移动 · 0 适应窗口' },
   home: {
-    title: 'MonkeyAI,  我和你',
+    title: '百智办公，我和你',
     taskDescription: '任务描述',
     designPlaceholder: '描述你想设计的页面，或输入 / 使用技能…',
     expert: '专家画像',
@@ -533,7 +533,7 @@ export default {
   },
   settings: settingsZh,
   login: {
-    title: '登录 MonkeyAI',
+    title: '登录百智办公',
     subtitle: '用团队账号登录，开始使用你的桌面 AI 助手。',
     server: '服务器',
     official: '官方服务器',

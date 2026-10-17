@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "MonkeyAI Browser",
+    "description": "Extension name shown in the browser and the store listing."
+  },
+  "extensionNameDevelopment": {
+    "message": "MonkeyAI Browser (Development)",
+    "description": "Name of the development build."
+  },
+  "extensionDescription": {
+    "message": "Share a browser tab with a MonkeyAI conversation. Pause or stop control at any time.",
+    "description": "Short description shown under the extension name."
+  }
+}

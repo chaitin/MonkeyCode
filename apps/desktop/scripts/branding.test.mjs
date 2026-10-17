@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { readServerBranding } from '../../../packages/host-bridge/src/branding.ts'
+import { DEFAULT_BRANDING, defaultBranding, readServerBranding } from '../../../packages/host-bridge/src/branding.ts'
 
 test('登录前读取根对象，保留部署前缀且不发送认证信息', async t => {
   const requests = []
@@ -38,7 +38,7 @@ test('未知接口、网络失败、错误 JSON 与字段类型不进入品牌�
   ]) {
     assert.equal(await readServerBranding('https://team.invalid', async () => response()), null)
   }
-  assert.deepEqual(await readServerBranding('https://team.invalid', async () => Response.json({ product_name: '  ', workspace_name: ' 长亭科技 ' })), { productName: 'MonkeyAI', workspaceName: '长亭科技' })
+  assert.deepEqual(await readServerBranding('https://team.invalid', async () => Response.json({ product_name: '  ', workspace_name: ' 长亭科技 ' })), { productName: '', workspaceName: '长亭科技' }, '产品名留空原样交给界面按语言兜底，团队名照常保留')
 })
 
 test('服务器地址禁止凭据、查询和非 HTTP 协议', async () => {
@@ -77,4 +77,14 @@ test('错误状态立即取消仍在发送的响应体', async () => {
   })
   assert.equal(await readServerBranding('https://team.invalid', async () => new Response(body, { status: 503 })), null)
   assert.equal(cancelled, true, '不再读取的错误响应必须释放连接')
+})
+
+test('默认品牌按语言取：zh 开头的任何标签都是百智办公，其余 MonkeyAI；同一语言返回同一个对象', () => {
+  assert.equal(defaultBranding('zh-CN').productName, '百智办公')
+  assert.equal(defaultBranding('zh-TW').productName, '百智办公')
+  assert.equal(defaultBranding('en-US').productName, 'MonkeyAI')
+  assert.equal(defaultBranding('ja').productName, 'MonkeyAI')
+  assert.equal(defaultBranding('en-US'), DEFAULT_BRANDING, '英文沿用原来的常量，旧调用方不受影响')
+  assert.equal(defaultBranding('zh-CN'), defaultBranding('zh'), '引用稳定，zustand 选择器拿同一个对象才不会反复渲染')
+  assert.deepEqual(defaultBranding('zh-CN'), { productName: '百智办公', workspaceName: '' })
 })

@@ -81,11 +81,11 @@ export function secureStorageHelp(locale: Locale, env: StorageHelpEnvironment): 
       ? '当前使用 KWallet。打开 KDE「系统设置 → KDE 钱包」，启用钱包并解锁原来的钱包。若组件缺失，请通过发行版的软件管理器安装与当前 KDE 版本匹配的 KWallet 和 KWallet Manager。'
       : 'This environment uses KWallet. Open KDE System Settings → KDE Wallet, enable it and unlock the original wallet. If components are missing, use your distribution’s package manager to install KWallet and KWallet Manager matching your KDE version.')
     steps.push(zh
-      ? '确认 MonkeyAI 与钱包使用同一个 Linux 用户和桌面会话。保留原来的 --password-store=kwallet、kwallet5 或 kwallet6 启动参数；不要切换到 GNOME Keyring。'
+      ? '确认百智办公与钱包使用同一个 Linux 用户和桌面会话。保留原来的 --password-store=kwallet、kwallet5 或 kwallet6 启动参数；不要切换到 GNOME Keyring。'
       : 'Run MonkeyAI and the wallet as the same Linux user in the same desktop session. Keep the original --password-store=kwallet, kwallet5 or kwallet6 option; do not switch to GNOME Keyring.')
     page(zh ? '启用并解锁 KWallet' : 'Enable and unlock KWallet')
     if (env.wsl) steps.push(zh
-      ? 'WSL 中需先在同一个 D-Bus 会话内启动并解锁 KWallet，再从该会话启动 MonkeyAI。Windows 的凭据存储不会供 AppImage 使用。'
+      ? 'WSL 中需先在同一个 D-Bus 会话内启动并解锁 KWallet，再从该会话启动百智办公。Windows 的凭据存储不会供 AppImage 使用。'
       : 'In WSL, start and unlock KWallet in the same D-Bus session before launching MonkeyAI from that session. AppImage does not use Windows credential storage.')
   } else {
     steps.push(env.gnomeKeyring
@@ -102,7 +102,7 @@ export function secureStorageHelp(locale: Locale, env: StorageHelpEnvironment): 
     page(zh ? '检查所需组件' : 'Check required components')
     if (env.wsl && env.sessionBus.state === 'unknown') {
       steps.push(zh
-        ? '无法确认已有密钥库所属的 D-Bus 会话。请回到启动原密钥库的桌面或终端，解锁原密钥库，再从该会话启动 MonkeyAI。不要额外创建 D-Bus 会话；gnome-keyring-daemon --start 不会把已运行的密钥库搬到新会话。若刚补齐 D-Bus 工具，可重新打开本指引检测。'
+        ? '无法确认已有密钥库所属的 D-Bus 会话。请回到启动原密钥库的桌面或终端，解锁原密钥库，再从该会话启动百智办公。不要额外创建 D-Bus 会话；gnome-keyring-daemon --start 不会把已运行的密钥库搬到新会话。若刚补齐 D-Bus 工具，可重新打开本指引检测。'
         : 'The D-Bus session of the existing keyring could not be confirmed. Return to the desktop or terminal that started it, unlock it, and launch MonkeyAI from that session. Do not create an extra D-Bus session: gnome-keyring-daemon --start does not move a running keyring to a new session. If you just installed the D-Bus tools, reopen this guide to check again.')
     } else {
       const commands = ['seahorse']
@@ -124,19 +124,19 @@ export function secureStorageHelp(locale: Locale, env: StorageHelpEnvironment): 
     // 复制原 AppImage 路径，不使用运行时的临时挂载路径。所有参数按 shell 单独引用。
     const launch = [...env.launchArgs.map(shellQuote), '--password-store=gnome-libsecret'].join(' ')
     steps.push(zh
-      ? `完成后先点击本窗口的「退出 MonkeyAI」，再在同一个终端执行：\n${launch}\n这会明确选择 GNOME Keyring。若原来使用其他密钥库，应继续使用原来的后端。`
+      ? `完成后先点击本窗口的「退出百智办公」，再在同一个终端执行：\n${launch}\n这会明确选择 GNOME Keyring。若原来使用其他密钥库，应继续使用原来的后端。`
       : `Then click Quit MonkeyAI in this dialog and run this in the same terminal:\n${launch}\nThis explicitly selects GNOME Keyring. If you previously used another keyring, keep that backend.`)
   }
 
   if (wallet) steps.push(zh
-    ? '解锁后点击「退出 MonkeyAI」，再从原来的桌面或终端会话重新启动。仅关闭主窗口不会退出应用。'
+    ? '解锁后点击「退出百智办公」，再从原来的桌面或终端会话重新启动。仅关闭主窗口不会退出应用。'
     : 'After unlocking, click Quit MonkeyAI and launch it again from the original desktop or terminal session. Closing the main window alone does not quit the app.')
   steps.push(zh
     ? '请保留原密钥库及本机账号数据，不要删除它们来重试。可以从托盘「安全存储设置」再次打开本指引。'
     : 'Keep the original keyring and local account data; do not delete them to retry. Reopen this guide from Secure Storage Settings in the tray menu.')
   page(zh ? '完全退出并重新启动' : 'Quit and launch again')
   return {
-    title: zh ? 'MonkeyAI 安全存储设置' : 'MonkeyAI Secure Storage Settings',
+    title: zh ? '百智办公安全存储设置' : 'MonkeyAI Secure Storage Settings',
     message: zh ? '系统安全存储暂不可用，无法保存或解锁登录凭据。' : 'Secure storage is unavailable. Sign-in credentials cannot be saved or unlocked.',
     detail: pages.map((item, index) => `${index + 1}. ${item.title}\n${item.detail}`).join('\n\n'),
     installCommand: command,

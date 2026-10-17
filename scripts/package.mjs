@@ -289,6 +289,8 @@ export function verifyBrowserPayload(project, target, output = join(project, 'ap
   const extension = join(resources, 'browser-extension')
   for (const name of ['manifest.json', 'worker.js', 'popup.js', 'popup.html', 'popup.css', 'icons/16.png', 'icons/48.png', 'icons/128.png']) if (!existsSync(join(extension, name))) throw new Error(`安装包缺少浏览器扩展文件：${name}`)
   const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'))
+  // 清单的名称走 Chrome i18n：声明了 default_locale 就必须带该语言的 messages.json，缺了 Chrome 拒绝加载整个扩展
+  if (typeof manifest.default_locale !== 'string' || !existsSync(join(extension, '_locales', manifest.default_locale, 'messages.json'))) throw new Error('浏览器扩展缺少默认语言的 _locales 消息文件')
   if (manifest.manifest_version !== 3 || !manifest.key || !manifest.icons?.['128'] || !manifest.action?.default_icon || !manifest.permissions?.includes('nativeMessaging') || !manifest.permissions?.includes('debugger')) throw new Error('浏览器扩展清单不完整')
   const extensionId = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32).replace(/[0-9a-f]/g, c => String.fromCharCode(97 + parseInt(c, 16)))
   const executable = join(resources, 'bin', target.os === 'win' ? 'monkeyai-browser-host.exe' : 'monkeyai-browser-host')

@@ -10,6 +10,6 @@
 - `en-US.ts`：与中文资源键结构保持一致的英文界面文案。
 - `settings-en-US.ts`：设置页面的英文文案，由 en-US 聚合。
 - `settings-zh-CN.ts`：设置页面的中文文案，由 zh-CN 聚合。
-- `zh-CN.ts`：全局中文界面文案，聚合浏览器、计费与设置模块文本。
+- `zh-CN.ts`：全局中文界面文案，聚合浏览器、计费与设置模块文本；中文文案里产品叫「百智办公」、扩展叫「百智办公浏览器」（英文文案 MonkeyAI / MonkeyAI Browser）。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

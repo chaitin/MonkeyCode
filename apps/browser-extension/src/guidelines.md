@@ -9,7 +9,7 @@
 - `targets.ts`：DOMSnapshot 提供子节点优先的点击候选；固定 DOM 函数检查名称、跨 Shadow DOM 祖先状态与遮挡。
 - `frames.ts`：CDP frame 适配；维护 OOPIF 会话、文档句柄、隔离上下文及坐标转换。
 - `downloads.ts`：Chrome 下载执行器；按 grant 跟踪下载，撤权或重启时取消遗留任务。
-- `popup.ts`：popup 状态展示与操作入口；向 worker 发消息，申请可选下载权限。
+- `popup.ts`：popup 状态展示与操作入口；向 worker 发消息，申请可选下载权限；标题和文案按桌面语言显示百智办公浏览器 / MonkeyAI Browser。
 - `popup.html`：popup 页面骨架；提供状态和操作区 DOM 容器。
 - `popup.css`：popup 布局、按钮状态和深浅色样式。
 

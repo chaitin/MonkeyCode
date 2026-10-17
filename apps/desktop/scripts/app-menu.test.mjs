@@ -1,0 +1,53 @@
+/**
+ * [INPUT]: 依赖 app-menu 与 locale 源码、Electron 替身。
+ * [OUTPUT]: 验证应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案。
+ * [POS]: macOS 应用菜单文案回归；主进程没有 i18n 库，这里核对映射。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
+
+function loadModule(path, dependencies = {}) {
+  const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
+  return module.exports
+}
+
+const built = []
+const electron = { Menu: { buildFromTemplate: template => ({ template }), setApplicationMenu: menu => built.push(menu.template) } }
+const { applicationMenuTemplate, applyApplicationMenu } = loadModule(join(desktop, 'app-menu.ts'), { electron, './locale': loadModule(join(desktop, 'locale.ts')) })
+
+const labels = items => items.map(item => item.label ?? item.type)
+
+test('macOS 应用菜单：结构和 role 与 Electron 默认一致，带产品名的项按语言换文案', () => {
+  const zh = applicationMenuTemplate('zh-CN', 'darwin')
+  assert.deepEqual(zh.map(item => item.role), ['appMenu', 'fileMenu', 'editMenu', 'viewMenu', 'windowMenu', 'help'])
+  assert.deepEqual(labels(zh[0].submenu), ['关于百智办公', 'separator', '服务', 'separator', '隐藏百智办公', '隐藏其他', '显示全部', 'separator', '退出百智办公'])
+  assert.deepEqual(zh[0].submenu.filter(item => item.role).map(item => item.role), ['about', 'services', 'hide', 'hideOthers', 'unhide', 'quit'], 'role 不动，Cmd+Q 和系统行为照旧')
+  assert.deepEqual(zh.at(-1).submenu, [], 'Help 只留系统搜索框，不带 Electron 官网链接')
+
+  const en = applicationMenuTemplate('en-US', 'darwin')
+  assert.deepEqual(labels(en[0].submenu), ['About MonkeyAI', 'separator', 'Services', 'separator', 'Hide MonkeyAI', 'Hide Others', 'Show All', 'separator', 'Quit MonkeyAI'])
+})
+
+test('Windows / Linux 只要带快捷键的那几组 role，没有应用菜单和 Help', () => {
+  for (const platform of ['win32', 'linux']) {
+    assert.deepEqual(applicationMenuTemplate('zh-CN', platform).map(item => item.role), ['fileMenu', 'editMenu', 'viewMenu', 'windowMenu'], platform)
+  }
+})
+
+test('装配时按当前语言和当前平台建菜单', () => {
+  applyApplicationMenu('zh-CN')
+  assert.equal(built.length, 1)
+  // Windows / Linux 的第一项是 fileMenu，没有 submenu；按平台比对整份模板，三个平台的 CI 都能跑
+  assert.deepEqual(built[0], applicationMenuTemplate('zh-CN', process.platform))
+})

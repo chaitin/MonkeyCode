@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖账号投影、按服务器隔离的品牌缓存与 React 生命周期。
+ * [INPUT]: 依赖账号投影、按服务器隔离的品牌缓存、界面语言与 React 生命周期。
  * [OUTPUT]: 提供品牌订阅、网络恢复重试及窗口标题同步 hook。
- * [POS]: 登录草稿可显式指定服务器；工作台默认使用当前账号的服务器。
+ * [POS]: 登录草稿可显式指定服务器；工作台默认使用当前账号的服务器；没有服务器品牌时按界面语言兜底。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect } from 'react'
-import { DEFAULT_BRANDING, type Branding, type ServerConfig } from '@monkeyai/host-bridge'
+import { useEffect, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { defaultBranding, type Branding, type ServerConfig } from '@monkeyai/host-bridge'
 import { useAuth } from '@/entities/account/store'
 import { useBrandingStore } from './store'
 
@@ -14,7 +15,12 @@ export function useBranding(server?: ServerConfig | null, debounceMs = 0): Reado
   const selected = server === undefined ? current : server
   const url = selected?.url
   const kind = selected?.kind
-  const branding = useBrandingStore(state => url ? state.byServer[url] ?? DEFAULT_BRANDING : DEFAULT_BRANDING)
+  const stored = useBrandingStore(state => url ? state.byServer[url] : undefined)
+  // 没有服务器品牌、或服务器没定制产品名时，按界面语言兜底：中文叫百智办公，英文叫 MonkeyAI。
+  // 兜底在渲染时做，切换语言立即生效，缓存里存的仍是服务器原话。
+  const { i18n } = useTranslation()
+  const fallback = defaultBranding(i18n.language ?? '')
+  const branding = useMemo(() => !stored ? fallback : stored.productName ? stored : { productName: fallback.productName, workspaceName: stored.workspaceName }, [stored, fallback])
   useEffect(() => {
     if (!url || !kind) return
     const load = () => { void useBrandingStore.getState().load({ url, kind }) }

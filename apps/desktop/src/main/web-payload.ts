@@ -21,9 +21,9 @@ export interface PayloadDialog {
 
 const TEXT: Record<Locale, { title: string; message: string; recoverable: string; terminal: string; retry: string; update: string; quit: string }> = {
   'zh-CN': {
-    title: 'MonkeyAI 无法启动',
+    title: '百智办公无法启动',
     message: '暂时无法读取应用的界面文件。',
-    recoverable: '请先重新加载。若仍无法打开，可退出后重新启动，或检查更新；更新进度显示在系统托盘（macOS 在顶部菜单栏）的 MonkeyAI 菜单里。多次重试仍失败时，请重新下载安装包并覆盖安装。',
+    recoverable: '请先重新加载。若仍无法打开，可退出后重新启动，或检查更新；更新进度显示在系统托盘（macOS 在顶部菜单栏）的百智办公菜单里。多次重试仍失败时，请重新下载安装包并覆盖安装。',
     terminal: '请先重新加载。若仍无法打开，请退出后重新启动。多次重试仍失败时，请重新下载安装包并覆盖安装。',
     retry: '重新加载',
     update: '检查更新',

@@ -6,7 +6,7 @@
 
 - `.DS_Store`：本目录的配置或资源文件。
 - `components.json`：本目录的配置或资源文件。
-- `index.html`：应用入口与 CSP；图片仅允许同源、data、本机运行时（localhost/127.0.0.1）与指定存储域名，支持受保护文件地址的原图预览；画布 HTML 和独立文件预览的内部 CSP 仅额外放行本机 /files/ 图片端点，大图不压缩且通过受保护链接兜底，资源读取失败不静默跳过。
+- `index.html`：应用入口与 CSP；`<title>` 只是挂载前的占位，品牌 hook 按语言改写；图片仅允许同源、data、本机运行时（localhost/127.0.0.1）与指定存储域名，支持受保护文件地址的原图预览；画布 HTML 和独立文件预览的内部 CSP 仅额外放行本机 /files/ 图片端点，大图不压缩且通过受保护链接兜底，资源读取失败不静默跳过。
 - `package.json`：模块命令与依赖版本。
 - `tsconfig.json`：模块 TypeScript 配置。
 - `tsconfig.test.json`：测试 TypeScript 配置。

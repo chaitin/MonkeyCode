@@ -1,7 +1,41 @@
-; [INPUT]: 依赖 electron-builder 的升级标志、安装范围、MUI/Win32 控件与 Web 构建入口。
-; [OUTPUT]: 主动更新显示活动进度、校验后填满并短暂显示完成，再自动启动；后台更新静默。
-; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程。
+; [INPUT]: 依赖 electron-builder 的升级标志、安装范围、语言表、MUI/Win32 控件与 Web 构建入口。
+; [OUTPUT]: 主动更新显示活动进度、校验后填满并短暂显示完成，再自动启动；后台更新静默；按安装器语言提供产品名 LangString。
+; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程；快捷方式和卸载条目的名字交给上游按 LangString 处理。
 ; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+
+; --- 产品名按安装器语言：electron-builder.yml 的 nsis.shortcutName / uninstallDisplayName 引用 $(monkeyaiName)，
+; 上游据此建、改、删快捷方式并把名字记进注册表 ShortcutName，升级、换语言、卸载都走它自己的逻辑，这里不另写一套。
+; LangString 要在语言表装载之后定义：customHeader 在 addLangs 之后插入，安装器和卸载程序两边都有。
+; -WX 下打包的每种语言都得有一条（installer-fixtures.test.mjs 核对与 electron-builder 的语言表一致）。
+; exe、安装目录、卸载程序文件名仍是 ${PRODUCT_NAME}。
+!macro MonkeyAILangStrings
+  LangString monkeyaiName ${LANG_ENGLISH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_GERMAN} "MonkeyAI"
+  LangString monkeyaiName ${LANG_FRENCH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_SPANISHINTERNATIONAL} "MonkeyAI"
+  LangString monkeyaiName ${LANG_SIMPCHINESE} "百智办公"
+  LangString monkeyaiName ${LANG_TRADCHINESE} "百智办公"
+  LangString monkeyaiName ${LANG_JAPANESE} "MonkeyAI"
+  LangString monkeyaiName ${LANG_KOREAN} "MonkeyAI"
+  LangString monkeyaiName ${LANG_ITALIAN} "MonkeyAI"
+  LangString monkeyaiName ${LANG_DUTCH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_DANISH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_SWEDISH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_NORWEGIAN} "MonkeyAI"
+  LangString monkeyaiName ${LANG_FINNISH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_RUSSIAN} "MonkeyAI"
+  LangString monkeyaiName ${LANG_PORTUGUESE} "MonkeyAI"
+  LangString monkeyaiName ${LANG_PORTUGUESEBR} "MonkeyAI"
+  LangString monkeyaiName ${LANG_POLISH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_UKRAINIAN} "MonkeyAI"
+  LangString monkeyaiName ${LANG_CZECH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_SLOVAK} "MonkeyAI"
+  LangString monkeyaiName ${LANG_HUNGARIAN} "MonkeyAI"
+  LangString monkeyaiName ${LANG_ARABIC} "MonkeyAI"
+  LangString monkeyaiName ${LANG_TURKISH} "MonkeyAI"
+  LangString monkeyaiName ${LANG_THAI} "MonkeyAI"
+  LangString monkeyaiName ${LANG_VIETNAMESE} "MonkeyAI"
+!macroend
 
 !ifndef BUILD_UNINSTALLER
 !include LogicLib.nsh
@@ -116,7 +150,11 @@ Var MonkeyAILaunchFailureText
   !insertmacro MUI_PAGE_FINISH
 !macroend
 
+!endif
+
 !macro customHeader
+  !insertmacro MonkeyAILangStrings
+  !ifndef BUILD_UNINSTALLER
   Function MonkeyAIInstFilesPre
     ${IfNot} ${isUpdated}
       !ifdef MONKEYAI_ORIGINAL_INSTFILES_PRE
@@ -150,20 +188,20 @@ Var MonkeyAILaunchFailureText
       FileWriteWord $1 65279
       FileClose $1
     ${EndIf}
-    StrCpy $MonkeyAIUpdateTitle "Updating ${PRODUCT_NAME}"
+    StrCpy $MonkeyAIUpdateTitle "Updating $(monkeyaiName)"
     StrCpy $MonkeyAIUpdateSubtitle "The app will open automatically when the update is complete. Please wait."
     StrCpy $MonkeyAIVerifyingText "Checking the installed files..."
     StrCpy $MonkeyAICompleteTitle "Update complete"
-    StrCpy $MonkeyAIStartingText "Starting ${PRODUCT_NAME}..."
+    StrCpy $MonkeyAIStartingText "Starting $(monkeyaiName)..."
     StrCpy $MonkeyAIFailureText "Installation is incomplete. An application file is missing, empty, or unreadable. Please run the installer again."
     StrCpy $MonkeyAILaunchFailureText "The update is installed, but the app could not be opened. Please start it from the shortcut."
     IntOp $0 $LANGUAGE & 0x3ff
     ${If} $0 == 4
-      StrCpy $MonkeyAIUpdateTitle "正在更新 ${PRODUCT_NAME}"
+      StrCpy $MonkeyAIUpdateTitle "正在更新$(monkeyaiName)"
       StrCpy $MonkeyAIUpdateSubtitle "更新完成后将自动打开应用，请稍候。"
       StrCpy $MonkeyAIVerifyingText "正在检查安装文件…"
       StrCpy $MonkeyAICompleteTitle "更新完成"
-      StrCpy $MonkeyAIStartingText "正在启动 ${PRODUCT_NAME}…"
+      StrCpy $MonkeyAIStartingText "正在启动$(monkeyaiName)…"
       StrCpy $MonkeyAIFailureText "安装未完成：应用文件缺失、为空或暂时无法读取。请重新运行安装包。"
       StrCpy $MonkeyAILaunchFailureText "更新已安装，但无法自动打开应用。请通过快捷方式启动。"
     ${EndIf}
@@ -342,5 +380,5 @@ Var MonkeyAILaunchFailureText
     ${EndIf}
     Abort
   FunctionEnd
+  !endif
 !macroend
-!endif

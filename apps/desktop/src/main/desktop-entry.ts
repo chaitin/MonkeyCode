@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖 Electron 的打包资源目录与原生图标缩放、XDG 目录约定和进程环境。
- * [OUTPUT]: 导出入口检测（存在、是否指向当前 AppImage）、.desktop 内容生成、安装函数与原生提示文案。
+ * [INPUT]: 依赖 Node 文件 API 的原生路径解析与原子替换、随机临时文件名、Electron 图标缩放、XDG 目录约定和进程环境。
+ * [OUTPUT]: 导出入口检测、.desktop 内容生成、旧入口补中文名、安装函数与原生提示；写入保留链接和已有权限位。
  * [POS]: Linux Wayland 的窗口图标来源；AppImage 不自带系统菜单入口，合成器按 app_id 找不到图标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { closeSync, existsSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { dialog, nativeImage, type BrowserWindow } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 import type { LinuxDesktopEntryStatus } from '@monkeyai/host-bridge'
@@ -28,6 +29,10 @@ const ICON_NAME = 'monkeyai'
 const WM_CLASS = 'monkeyai'
 // 记下已经问过的那份可执行文件；换了 AppImage（文件名跟着版本走）就是新的情况，可以再问一次
 const DISMISS_KEY = 'linuxDesktopEntryDismissed'
+// 中文桌面显示的名字：XDG 按 lang_COUNTRY → lang 回退，Name[zh] 覆盖简繁；与 electron-builder.yml 里 deb 那份一致
+const NAME_ZH = 'Name[zh]=百智办公'
+// 老入口补过中文名就记下来：之后用户删掉这一行是有意的，不再加回
+const LOCALIZED_KEY = 'linuxDesktopEntryLocalized'
 // .desktop 的 Comment 是应用菜单里的副标题，按 XDG 规范给 zh_CN 一份本地化文本
 const COMMENT = { en: 'MonkeyAI - Enterprise AI Workbench', zh: '百智办公 · 企业 AI 办公工作台' }
 // hicolor 的尺寸档位；源图是 1024 的 icon.png，按档位缩放，避免 16px 时拿大图硬缩
@@ -53,12 +58,13 @@ export function desktopEntryPath(env: NodeJS.ProcessEnv = process.env, home: str
   return join(xdgDataHome(env, home), 'applications', DESKTOP_ENTRY_FILE)
 }
 
-/** 生成的入口与 electron-builder 给 deb 装的那份保持同样的名字、图标和 WM_CLASS */
+/** 生成的入口与 electron-builder 给 deb 装的那份保持同样的名字（含中文名）、图标和 WM_CLASS */
 export function desktopEntryContents(executable: string): string {
   return [
     '[Desktop Entry]',
     'Type=Application',
     'Name=MonkeyAI',
+    NAME_ZH,
     `Comment=${COMMENT.en}`,
     `Comment[zh_CN]=${COMMENT.zh}`,
     // 路径可能带空格，按 spec 加引号，%U 交给应用处理
@@ -70,6 +76,26 @@ export function desktopEntryContents(executable: string): string {
     'Categories=Utility;',
     '',
   ].join('\n')
+}
+
+/**
+ * 中文名是后来加的：老入口只缺这一行时补在 [Desktop Entry] 主组的 Name= 后面，其它内容（含用户可能改成软链接的 Exec）不动。
+ * 按规范认键：等号两边可以有空格，首行可以是注释；认不出主组的文件原样返回，宁可不补也不能写坏。
+ */
+export function localizedDesktopEntry(contents: string): string {
+  const lines = contents.split('\n')
+  const group = lines.findIndex((line) => /^\[Desktop Entry\]\s*$/.test(line))
+  if (group < 0) return contents
+  // 只看主组：[Desktop Action …] 里的 Name[zh] 是动作名，不算应用已有中文名
+  let at = group + 1
+  for (let index = group + 1; index < lines.length; index++) {
+    const line = lines[index] ?? ''
+    if (line.startsWith('[')) break
+    if (/^Name\[zh\]\s*=/.test(line)) return contents
+    if (at === group + 1 && /^Name\s*=/.test(line)) at = index + 1
+  }
+  lines.splice(at, 0, NAME_ZH)
+  return lines.join('\n')
 }
 
 /** 从已有的入口里取出 Exec 指向的可执行文件；读不出来返回 null（当成需要重写） */
@@ -129,17 +155,17 @@ export interface DesktopEntryDialog {
 
 const DIALOG_TEXT: Record<Locale, Record<DesktopEntryAction, { message: string; detail: string; confirm: string }> & { title: string; later: string; dismiss: string }> = {
   'zh-CN': {
-    title: 'MonkeyAI 图标',
+    title: '百智办公图标',
     later: '稍后',
     dismiss: '不再提示',
     create: {
-      message: '为 MonkeyAI 创建应用菜单入口？',
-      detail: 'Wayland 环境下需要 .desktop 才能在状态栏显示正确的 MonkeyAI 图标。创建后重启应用生效。',
+      message: '为百智办公创建应用菜单入口？',
+      detail: 'Wayland 环境下需要 .desktop 才能在状态栏显示正确的百智办公图标。创建后重启应用生效。',
       confirm: '创建',
     },
     update: {
-      message: '更新 MonkeyAI 应用菜单入口？',
-      detail: '现有的应用菜单入口指向另一个 MonkeyAI 文件，从应用菜单打开会启动旧版本。更新后指向当前这份。',
+      message: '更新百智办公应用菜单入口？',
+      detail: '现有的应用菜单入口指向另一个百智办公文件，从应用菜单打开会启动旧版本。更新后指向当前这份。',
       confirm: '更新',
     },
   },
@@ -195,13 +221,87 @@ function installIcons(): void {
   }
 }
 
+function statOrNull(path: string): Stats | null {
+  try {
+    return statSync(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+// 顺着符号链接最多走这么多跳，和内核的 ELOOP 上限一个量级
+const LINK_HOPS = 40
+
+/** 只解析已经存在的父目录；链接目标内部的目录链接和 .. 留给文件系统解释 */
+function realDirectory(path: string): string {
+  return realpathSync.native(dirname(path))
+}
+
+/**
+ * 逐跳读取链接，保留目标中的 ..，由原生文件 API 解析目录链接；现存文件返回真实路径，缺失目标保留原路径供写入时校验父目录。
+ * 循环按链接的真实位置识别。只有 ENOENT 表示缺失，权限、目录类型等错误直接交给调用方。
+ */
+function replaceTarget(path: string): string {
+  const visited = new Set<string>()
+  let current = path
+  for (;;) {
+    let info: Stats
+    try {
+      info = lstatSync(current)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return current
+      throw error
+    }
+    if (!info.isSymbolicLink()) return realpathSync.native(current)
+    const directory = realDirectory(current)
+    const link = join(directory, basename(current))
+    if (visited.has(link) || visited.size >= LINK_HOPS) throw new Error(`desktop entry symlink loop at ${path}`)
+    visited.add(link)
+    const target = readlinkSync(current)
+    // resolve/join 会提前折叠 target 内部的 alias/..；这里只补上相对路径的基准目录。
+    current = isAbsolute(target) ? target : `${directory}${sep}${target}`
+  }
+}
+
+/**
+ * 独占创建同目录随机临时文件，写完、恢复权限并落盘后原子替换；只清理本次创建的文件。
+ * openSync 的 mode 受 umask 影响，已有目标的权限位由 fchmod 恢复。
+ * 写入、改权限、fsync 和关闭使用同一个可写 fd；Windows 的 FlushFileBuffers 不接受只读句柄。
+ */
+function replaceFile(path: string, contents: string): void {
+  const target = replaceTarget(path)
+  const existing = statOrNull(target)
+  // 父目录保留 ..；固定长度的临时文件名不受目标文件名长度影响。
+  const temporary = `${dirname(target)}${sep}.${DESKTOP_ENTRY_FILE}.${randomUUID()}.tmp`
+  // 创建失败时不进入清理分支：重名文件或链接不属于本次写入。
+  const fd = openSync(temporary, 'wx', existing ? existing.mode & 0o777 : 0o644)
+  try {
+    try {
+      writeFileSync(fd, contents)
+      if (existing) fchmodSync(fd, existing.mode & 0o777)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(temporary, target)
+  } catch (error) {
+    try {
+      rmSync(temporary, { force: true })
+    } catch {
+      // 清理失败保留现场，向调用方返回最初的写入错误。
+    }
+    throw error
+  }
+}
+
 /** 写入用户级菜单入口并安装图标；已存在时整个覆盖，所以创建和更新是同一条路径 */
 export async function installLinuxDesktopEntry(run: RunCommand = runQuietly): Promise<LinuxDesktopEntryStatus> {
   const executable = process.env.APPIMAGE
   if (!needsDesktopEntry(process.platform, process.env) || !executable) throw new Error(ErrorCode.desktopEntryUnavailable)
   const path = desktopEntryPath()
   mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, desktopEntryContents(executable), { mode: 0o644 })
+  replaceFile(path, desktopEntryContents(executable))
   installIcons()
   const dataHome = xdgDataHome(process.env, homedir())
   run('update-desktop-database', [join(dataHome, 'applications')])
@@ -210,14 +310,40 @@ export async function installLinuxDesktopEntry(run: RunCommand = runQuietly): Pr
   return linuxDesktopEntryStatus()
 }
 
+/** 入口已指向当前 AppImage 但还是没有中文名的旧格式：静默补上，不弹窗；成功后只做这一次，读写失败下次启动再试 */
+function refreshDesktopEntryName(path: string, run: RunCommand, env: NodeJS.ProcessEnv): void {
+  if (readPrefs()[LOCALIZED_KEY] === true) return
+  try {
+    // 用符号链接托管的入口不碰：静默补名会改到链接指向的源文件，那是用户自己维护的
+    if (lstatSync(path).isSymbolicLink()) return
+    const contents = readFileSync(path, 'utf8')
+    const next = localizedDesktopEntry(contents)
+    if (next !== contents) {
+      replaceFile(path, next)
+      run('update-desktop-database', [join(xdgDataHome(env, homedir()), 'applications')])
+      writeLog('info', 'main', `added the localized name to the desktop entry at ${path}`)
+    }
+  } catch (error) {
+    // 权限之类的失败不算补过：入口照常可用，下次启动再试
+    writeLog('warn', 'main', `could not refresh the desktop entry: ${String(error)}`)
+    return
+  }
+  // 补过就记下：之后用户删掉中文名是有意的；换新 AppImage 时走「更新入口」整份重写
+  writePrefsPatch({ [LOCALIZED_KEY]: true })
+}
+
 /**
- * 启动时提示一次：缺入口或入口指向旧的 AppImage 时出现。调用方在窗口可见后再调。
+ * 启动时提示一次：缺入口或入口指向旧的 AppImage 时出现；入口已是当前的只补中文名。调用方在窗口可见后再调。
  * “不再提示”按具体可执行文件记：换了一份 AppImage 就是新的情况，不再被之前的勾选压掉。
  */
 export async function promptLinuxDesktopEntry(window: BrowserWindow | null, locale: Locale, options: { env?: NodeJS.ProcessEnv; run?: RunCommand } = {}): Promise<void> {
   const env = options.env ?? process.env
   const status = linuxDesktopEntryStatus(env)
-  if (!status.applicable || status.current) return
+  if (!status.applicable) return
+  if (status.current) {
+    refreshDesktopEntryName(status.path, options.run ?? runQuietly, env)
+    return
+  }
   if (readPrefs()[DISMISS_KEY] === env.APPIMAGE) return
   const text = desktopEntryDialog(locale, status.installed ? 'update' : 'create')
   const dialogOptions: Electron.MessageBoxOptions = {

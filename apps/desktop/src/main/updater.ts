@@ -111,7 +111,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
         ? chinese ? `${status.version} 已下载，打开应用即可重启安装。` : `${status.version} is ready. Open the app to restart and install.`
         : chinese ? `${status.version} 已发布，打开应用查看更新内容。` : `${status.version} is available. Open the app to see what’s new.`
       try {
-        const notification = new Notification({ title: chinese ? 'MonkeyAI 更新' : 'MonkeyAI update', body })
+        const notification = new Notification({ title: chinese ? '百智办公更新' : 'MonkeyAI update', body })
         notification.on('click', () => {
           const win = BrowserWindow.getAllWindows().find(window => !window.isDestroyed())
           if (win?.isMinimized()) win.restore()

@@ -5,6 +5,7 @@
 成员清单：
 
 - `accounts.ts`：串行协调账号变更并通知 runtime；协议可用时由浏览器确认返回，缺失时登录后恢复窗口；仅显式登录请求安全存储恢复指引，公开品牌 IPC 无需凭据；数据位置迁移后据各账号数据密钥能否解开决定是否删旧数据。
+- `app-menu.ts`：应用菜单照抄 Electron 默认结构与 role（快捷键靠它们），macOS 应用菜单里 About / Hide / Quit 的产品名按语言取（默认菜单用 app.name 拼，不跟 Bundle 本地化名走）；Help 只留系统搜索框。
 - `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
 - `browser-host.ts`：按窗口、账号与会话托管浏览器视图；校验标签标识，生成不重名的下载路径并通知宿主。挂在窗口上的视图一加载网页，就把窗口内部的键盘输入交给它（窗口本身不失焦，用户只看到输入框光标消失），所以只有用户看得见的页面才挂载，后台页面留在窗口外：未挂载的页面照常加载和读内容，不参与绘制与输入分配。
@@ -16,7 +17,7 @@
 - `data-migration.ts`：迁移与位置不可用两种启动模式：前者用目标盘上的临时 userData 显示进度并复制（直接使用已有数据、重新开始时只切换）、切换后重启，取消按钮经页面标题通知，失败按原因说明；后者让用户重试、重新指定（与设置里同一套检查）或改用默认位置（默认位置本身不能用时不提供），决定记进接下来要用的数据目录；AppImage 按原文件重启。
 - `data-storage.ts`：正常模式的存储位置 IPC（只在 Windows 上接受更改）；计划由主进程签发 token（标明目标放不放得下现有数据），确认时可选迁移或在空目标里重新开始（重新开始不删原数据），写待迁移任务并重启，记录读不出来时不覆盖，正在删除的旧位置不能切过去，数据目录不能包住位置记录与恢复用的临时目录；启动后为默认位置补写标识、确认迁移已提交后去掉残留的未完成标识、收一次失败迁移的残留（含回滚没删干净的半截副本），这些收拾都不碰当前数据目录及包着它的目录，只在迁移目标上且数据密钥能解开时删旧数据。
 - `data-transfer.ts`：迁移的文件操作：等发起迁移的实例退出（发起已久则不等）、复制前复查目标、经暂存目录复制并逐项核对（只读目录、链接按最终位置改指）、核对完把顶层条目挪到位、逐项删除、只按暂存目录和记下的条目清掉半截副本、执行迁移（复制、直接使用、重新开始三种方式）并写回记录（记录切过去后才删未完成标识，复制成功时把之前的待删登记带到新目标），以及先标记删除中、带安全检查的旧数据删除。
-- `desktop-entry.ts`：Linux Wayland 的窗口图标靠 .desktop 的 Icon= 解析；缺入口或 Exec 指向旧的 AppImage 时提示，并写入用户级 `.desktop` 与 hicolor 图标。
+- `desktop-entry.ts`：Linux Wayland 的窗口图标靠 .desktop 的 Icon= 解析；缺入口或 Exec 指向旧的 AppImage 时提示，并写入用户级 `.desktop` 与 hicolor 图标；入口带 Name[zh]=百智办公（XDG 按 lang 回退，简繁都命中），与 deb 那份一致；已指向当前 AppImage 的旧入口启动时静默补这一行（只看主组），成功后在 prefs 记一次，失败下次启动再试，用户删掉不再加回；入口文件独占创建同目录随机临时文件后原子替换，只清理本次临时文件；可写 fd 上恢复已有权限位后 fsync；链接目标中的 .. 原样交给原生文件 API，现存文件取真实路径，悬空链尾按原路径创建，循环报错不动；只有 ENOENT 按缺失处理，权限和目录类型错误直接返回；半截写入失败保留原入口，静默补名跳过符号链接。
 - `design-provider.ts`：设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
 - `dpapi.ts`：与随包 DPAPI 解密程序（monkeyai-dpapi，仅 Windows）的进程边界：密文经 stdin 交出、明文从 stdout 读回，不弹窗口，失败一律带 chrome_import_unavailable。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
@@ -29,7 +30,7 @@
 - `images.ts`：回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
 - `index.ts`：装配桌面宿主、IPC、系统唤起、托盘与进程生命周期；ready 前按位置记录定下数据目录，迁移与位置不可用时只进入对应的启动模式；仅主实例注册协议，Linux 主窗口就绪后检查安全存储；资源读取失败后接入原生重载与再次唤起恢复。
 - `ipc.ts`：主进程对 renderer 的唯一入口：只接受我们自己创建的窗口主 frame 发来的请求。
-- `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选。
+- `locale.ts`：主进程没有 i18n 库：托盘菜单、下载通知这类原生文案只有中英两套，按 prefs.json 的 locale 选；产品名也按语言取（中文「百智办公」、英文 MonkeyAI），托盘提示用它，标识符仍是 MonkeyAI。
 - `logging.ts`：将主进程与子进程日志写入 main.log 并按大小轮转；校验原生视口诊断白名单，记录窗口和遮挡来源。
 - `office-preview-cache.ts`：Office 源字节临时缓存，按路径和指纹命中，负责过期淘汰与延迟删除。
 - `office-preview-host.ts`：隔离文档预览视图；从 runtime 读取文件，经本机预览服务转换和展示。
