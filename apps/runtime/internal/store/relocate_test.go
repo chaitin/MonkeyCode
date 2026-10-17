@@ -1,3 +1,7 @@
+// [INPUT]: 依赖会话存储、目录迁移和统一文件 URI 转换。
+// [OUTPUT]: 验证数据目录迁移后历史、附件和会话元信息保持一致。
+// [POS]: 存储迁移回归测试，覆盖多次迁移及事件区间边界。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
@@ -168,7 +172,7 @@ func TestRelocationRebuildsDefaultWorkspaceAfterProfileMoves(t *testing.T) {
 	if info.Title == nil || *info.Title != "改过的标题" || info.TitleSource != "user" || info.Mode != "plan" || !info.Pinned || info.Status != before.Status || info.UpdatedAt != before.UpdatedAt {
 		t.Fatalf("session info changed besides paths: %+v (was %+v)", info, before.SessionInfo)
 	}
-	wantURI := fileURL(filepath.Join(current, ".monkeyai", "uploads", "attachment-1", "a.txt"))
+	wantURI := FileURL(filepath.Join(current, ".monkeyai", "uploads", "attachment-1", "a.txt"))
 	var uri string
 	var messageFiles []FileChange
 	for _, message := range page.Messages {

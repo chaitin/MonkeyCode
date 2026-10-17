@@ -4,22 +4,27 @@
 
 成员清单：
 
-- `attachments.go`：附件在消息里的表示（与 store/attachments.ts 一致）：消息末尾由本应用生成的附件行；`PromptText` 供上报提取不含附件行的输入正文。
+- `attachments.go`：解析消息末尾的附件行与画布引用；统一导出本机路径到文件 URI 的转换；`PromptText` 供上报提取不含附件行的输入正文。
 - `connectorkeys.go`：服务端连接器在资源选择里的服务键（server/<id>），以及把旧版按服务名记的连接器选择迁到服务键。
 - `connectorkeys_test.go`：验证旧选择按已知 ID 精确迁移、新旧并存时旧键优先、认不出的旧键不动，迁移后写回 prefs.json。
 - `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。
 - `display_test.go`：验证网关把请求被拒包成 5xx 时仍归为请求被拒，工具名被拒单独成码。
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取，旧工作目录下的绝对路径换到当前目录。
 - `files.go`：原子文件替换和 JSON 编码；WriteDurable 为统计提交提供可确认落盘。
+- `interactions.go`：按持久 JSON 转义计算答案预算；先保存唯一回答，再记录引擎确认或未知结果。
+- `interactions_test.go`：唯一答案、版本隔离、重复回答和持久化失败回归。
 - `jsonl.go`：Line 是 JSONL 文件里的一条记录：字节区间 [Start, End) 含换行，Raw 不含换行。
 - `localconfig.go`：本机偏好（prefs.json）、本机规则、本机 MCP（加密）与草稿。模型定义由服务端管理，不在这里保存。
 - `localconfig_test.go`：RPC 请求并发执行：草稿、项目这类整文件读改写要串行化，不然同时保存只剩最后一个。
-- `profile.go`：profile 根下的本机文件：projects.json（项目书签）、drafts.json（输入框草稿）。
+- `profile.go`：项目书签与草稿类型、校验和读取；草稿附件可保存严格校验的完整设备文件引用。
 - `projector.go`：投影：直接消费引擎原始 JSON-RPC 事件，生成展示用的消息与工具记录；实时持久化和恢复重放共用，不依赖 ACP 通知。
 - `queue.go`：待发送列表 queue.json：独立加载，历史与列表不读取它的正文；首次加载是本次 runtime 的恢复边界。
 - `relocate.go`：数据目录搬家后修正普通对话的工作目录（workspaces/chat-*），每次搬家记下旧工作目录与它在用期间的事件区间，只把区间内事件里落在那个旧目录下的绝对路径换到当前目录。
 - `relocate_test.go`：验证 profile 整体搬家后列表只改内存、打开时重建投影并写回 meta、会话信息除路径外不变、检查点落后于事件日志时会话信息与没搬家时一致、搬家后写到旧位置的文件不被换算、多次搬家各按自己的区间换算，以及子会话与不该修正的工作区。
-- `sessions.go`：会话存储入口；上报队列不进入 meta.json；会话存取、历史投影及持久化游标；读取时修正随数据目录搬家的普通对话工作目录（会话信息照常取 meta 与检查点之后的事件，投影按新目录整份重建）。
+- `sessions.go`：会话创建、事件回放、元信息保存与索引；上报队列独立于会话目录；读取时修正随数据目录搬家的工作目录，按新目录重建投影。
+- `state.go`：应用状态补丁，模型、媒体模型、模式、思考和资源选择共用持久配置版本；普通状态不递增该版本，落盘失败返回错误。
+- `history.go`：读取历史分页、游标和大纲，返回当前会话元信息。
+- `configuration_revision_test.go`：配置版本与状态版本独立，组合变更只递增一次；重启保留，落盘失败不能报成功。
 - `sessions_race_test.go`：改状态只写真正变了的字段：会话记录与管理器里的实例共享同一个对象，会话 id、cwd 这类不变的字段不被重写。
 - `sessions_test.go`：验证 sessions 的行为；入口 newHistoryFixture、open、create、path。
 - `skillpackage.go`：技能包读写、发现和元信息预检；ZIP 入口共用 skillzip 的路径规则。

@@ -1,3 +1,7 @@
+// [INPUT]: 依赖引擎共享类型、JSON 与 Unicode 兼容转换。
+// [OUTPUT]: 提供会话元信息、投影、资源偏好及克隆规范化类型。
+// [POS]: store 的持久化数据形状，与共享会话协议对应。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
@@ -104,7 +108,9 @@ type SessionInfo struct {
 	SkillSelectionVersion       *int64                     `json:"skillSelectionVersion,omitempty"`
 	SkillSelectionNeedsReview   *bool                      `json:"skillSelectionNeedsReview,omitempty"`
 	Mode                        string                     `json:"mode"`
+	ConfigurationRevision       uint64                     `json:"configurationRevision,omitempty"`
 	Status                      string                     `json:"status"`
+	ExecutionID                 string                     `json:"executionId,omitempty"`
 	CreatedAt                   string                     `json:"createdAt"`
 	UpdatedAt                   string                     `json:"updatedAt"`
 	Context                     *Context                   `json:"context,omitempty"`

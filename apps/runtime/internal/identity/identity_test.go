@@ -1,3 +1,7 @@
+// [INPUT]: 依赖加密凭据文件与 identity 的登录重读入口。
+// [OUTPUT]: 验证用户归属、跨服务器拒绝和并发登录后的凭据采用。
+// [POS]: identity 的凭据持久化与运行中重读回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
 import (

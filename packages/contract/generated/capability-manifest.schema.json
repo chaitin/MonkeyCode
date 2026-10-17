@@ -127,12 +127,29 @@
         "agent": {
           "type": "boolean"
         },
+        "remote_read": {
+          "type": "boolean"
+        },
         "tools": {
           "type": "array",
           "maxItems": 512,
           "items": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          }
+        }
+      },
+      "not": {
+        "required": [
+          "agent",
+          "remote_read"
+        ],
+        "properties": {
+          "agent": {
+            "const": true
+          },
+          "remote_read": {
+            "const": true
           }
         }
       }

@@ -1,3 +1,7 @@
+// [INPUT]: 依赖共享文本向量与 Go 文本实现。
+// [OUTPUT]: 验证码点、空白和排序规则的跨语言一致性。
+// [POS]: text 模块的契约回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package text
 
 import (

@@ -19,6 +19,28 @@
   ],
   "methods": [
     {
+      "name": "_monkeyai/directories/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "浏览执行设备目录，供新会话或项目选择工作区",
+      "params": {
+        "fields": {
+          "path": {
+            "type": "string",
+            "optional": true
+          },
+          "offset": {
+            "type": "number",
+            "optional": true
+          },
+          "revision": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/capabilities/register",
       "direction": "client→runtime",
       "kind": "request",
@@ -306,9 +328,13 @@
           "keepAttachments": {
             "type": "string[]",
             "optional": true
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         },
-        "checks": "get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项 { uri, name }；editId 同 id 的格式"
+        "checks": "get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项带 name，uri、uploadId、fileRef 三选一；fileRef 按设备文件引用校验，复用范围限同设备同会话；editId 同 id 的格式；_meta.operationId 提供时必须是 UUID，支持的动作由 initialize.operations.queueActions 声明"
       }
     },
     {
@@ -316,6 +342,19 @@
       "direction": "client→runtime",
       "kind": "request",
       "summary": "整个会话的用户轮次，供对话大纲列出并定位到某一轮",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/state/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取文件、任务、计划及资源选择的大状态字段",
       "params": {
         "fields": {
           "sessionId": {
@@ -344,7 +383,7 @@
       "name": "_monkeyai/session/files/preview",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "预览会话改动过的文件",
+      "summary": "预览会话改动过的文件；metadataOnly 只返回改动元数据，文件正文另走授权链接",
       "params": {
         "fields": {
           "sessionId": {
@@ -359,6 +398,10 @@
           },
           "messageId": {
             "type": "string",
+            "optional": true
+          },
+          "metadataOnly": {
+            "type": "boolean",
             "optional": true
           }
         }
@@ -414,9 +457,13 @@
           "deleteWorkspace": {
             "type": "boolean",
             "optional": true
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
         },
-        "checks": "sessionIds 去重后 1–200 个，每个匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$（missing_sessionIds、too_many_sessionIds、invalid_sessionIds）"
+        "checks": "sessionIds 去重后 1–200 个，每个匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$（missing_sessionIds、too_many_sessionIds、invalid_sessionIds）；_meta 可携带 operationId"
       }
     },
     {
@@ -500,8 +547,13 @@
           },
           "change": {
             "type": "object"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
-        }
+        },
+        "checks": "_meta.expectedRevision 为非负安全整数；远程配置写入必须提供，旧本机调用可省略；过期返回 configuration_conflict，不自动重放"
       }
     },
     {
@@ -521,8 +573,13 @@
             "type": "thinking",
             "optional": true,
             "nullable": true
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
-        }
+        },
+        "checks": "_meta.expectedRevision 为非负安全整数；远程配置写入必须提供，旧本机调用可省略；过期返回 configuration_conflict，不自动重放"
       }
     },
     {
@@ -544,8 +601,13 @@
             "type": "string",
             "optional": true,
             "nullable": true
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
-        }
+        },
+        "checks": "_meta.expectedRevision 为非负安全整数；远程配置写入必须提供，旧本机调用可省略；过期返回 configuration_conflict，不自动重放"
       }
     },
     {
@@ -561,8 +623,13 @@
           "thinking": {
             "type": "thinking",
             "nullable": true
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
           }
-        }
+        },
+        "checks": "_meta.expectedRevision 为非负安全整数；远程配置写入必须提供，旧本机调用可省略；过期返回 configuration_conflict，不自动重放"
       }
     },
     {
@@ -651,7 +718,7 @@
       "name": "_monkeyai/workspace/link",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "会话工作区内一个文件的限时地址，放进 <img> 或预览窗口；ttl 毫秒，默认 12 小时、最长 24 小时",
+      "summary": "会话文件链接；本机 ttl 毫秒、默认 12 小时、最多 24 小时，远程使用精确文件签名且最多五分钟",
       "params": {
         "fields": {
           "sessionId": {
@@ -662,6 +729,27 @@
           },
           "ttl": {
             "type": "number",
+            "optional": true
+          },
+          "purpose": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/files/link",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按完整设备文件引用签发远程链接；精确文件范围，最多五分钟",
+      "params": {
+        "fields": {
+          "fileRef": {
+            "type": "object"
+          },
+          "purpose": {
+            "type": "string",
             "optional": true
           }
         }
@@ -753,12 +841,201 @@
       }
     },
     {
+      "name": "_monkeyai/operations/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "查询当前执行设备的持久操作受理结果；未知结果不自动重放",
+      "params": {
+        "fields": {
+          "operationId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/uploads/create",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "创建绑定设备、会话和摘要的上传槽位；uploadId 重试参数必须相同",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "uploadId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/uploads/status",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "查询已落盘偏移和文件引用",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "uploadId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/uploads/cancel",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "取消上传槽位并回收源文件；保留消息附件副本",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "uploadId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/uploads/complete",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按 operationId 持久受理上传完成；校验摘要后原子发布",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "uploadId": {
+            "type": "string"
+          },
+          "_meta": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/session/interaction/answer",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按交互版本持久受理唯一答案；operationId 与 answerId 相同，落选回答返回 already_resolved",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "interactionVersion": {
+            "type": "string"
+          },
+          "answerId": {
+            "type": "string"
+          },
+          "response": {
+            "type": "object"
+          },
+          "_meta": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/runtime/restart",
       "direction": "client→runtime",
       "kind": "request",
       "summary": "重启引擎",
       "params": {
         "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/device/remote/status",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "本机远程访问状态；refresh 重试未连接的服务，只给宿主能力连接，不含凭据",
+      "params": {
+        "fields": {
+          "refresh": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/devices/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "当前账号的设备目录；只给宿主能力连接，服务端身份来自可信发现",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/devices/connect",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "申请或续期选定设备的访问票据；只给宿主能力连接，不提供 OAuth",
+      "params": {
+        "fields": {
+          "serverId": {
+            "type": "string"
+          },
+          "machineId": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/device/remote/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "本机用户开启或关闭远程访问；只给宿主能力连接，关闭先断连再同步撤销",
+      "params": {
+        "fields": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/device/remote/power",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "宿主休眠前关闭远程连接，恢复后重建授权与隧道；只给能力连接",
+      "params": {
+        "fields": {
+          "state": {
+            "enum": [
+              "suspend",
+              "resume"
+            ]
+          }
+        }
       }
     },
     {
@@ -1687,10 +1964,22 @@
       "summary": "会话元信息变化（状态、标题、模型等）"
     },
     {
+      "name": "_monkeyai/session/interaction/request",
+      "direction": "runtime→client",
+      "kind": "request",
+      "summary": "按投递引用读取交互正文；回答仍走持久受理入口"
+    },
+    {
       "name": "_monkeyai/session/message",
       "direction": "runtime→client",
       "kind": "notification",
       "summary": "按 ID 更新完整消息，与实时增量分开处理"
+    },
+    {
+      "name": "_monkeyai/session/history_changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "超大实时正文已持久保存，按修订通过 HTTP 刷新历史"
     },
     {
       "name": "_monkeyai/session/deleted",
@@ -1708,7 +1997,7 @@
       "name": "_monkeyai/session/request_cancelled",
       "direction": "runtime→client",
       "kind": "notification",
-      "summary": "审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）"
+      "summary": "审批或提问已结束：首答、引擎撤回或切换免审批；版本化客户端按 interactionVersion 关闭对应提示"
     },
     {
       "name": "_monkeyai/session/tool_progress",
@@ -1751,6 +2040,12 @@
       "direction": "runtime→client",
       "kind": "notification",
       "summary": "设置页数据需要重新读取"
+    },
+    {
+      "name": "_monkeyai/device/remote/changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "本机远程访问状态变化，宿主重新读取状态"
     }
   ]
 }

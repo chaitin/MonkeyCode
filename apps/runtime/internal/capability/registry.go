@@ -1,3 +1,7 @@
+// [INPUT]: 依赖能力清单、注册连接及变更订阅。
+// [OUTPUT]: 提供能力和 MCP 服务查找、存活归属与公开状态快照。
+// [POS]: 能力登记边界；连接断开注销其服务，清单更新替换注册值。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package capability
 
 import (

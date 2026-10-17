@@ -1,9 +1,7 @@
-/**
- * [INPUT]: 依赖控制面资源客户端、本机配置、模型目录与会话资源库。
- * [OUTPUT]: 注册资源操作路由，组装设置视图，并在配置变化后刷新会话资源。
- * [POS]: app 的资源接口适配层；服务端资源交给 ResourceClient，本机偏好交给 LocalConfig。
- * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
- */
+// [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
+// [OUTPUT]: 注册资源读写与热更新；配置视图回执按连接协商返回正文或修订。
+// [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -16,7 +14,6 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/billing"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/discovery"
-	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -36,13 +33,25 @@ func (a *App) requireCatalog() (*configsync.ConfigSync, error) {
 }
 
 // resourceMutation 跑一次服务端资源写操作：刷新相关目录与专家目录、刷新清单、热更新会话，并随结果带上设置页视图。
-func (a *App) resourceMutation(ctx context.Context, kind string, operation func(client *controlplane.ResourceClient) (any, error)) (any, error) {
+func (a *App) resourceMutation(ctx context.Context, conn *jsonrpc.Conn, kind string, operation func(client *controlplane.ResourceClient) (any, error)) (any, error) {
 	if _, err := a.requireCatalog(); err != nil {
 		return nil, err
 	}
 	result, err := operation(a.resourceClient)
 	if err != nil {
 		return nil, err
+	}
+	a.afterResourceMutation(ctx, kind)
+	out := map[string]any{"config": a.configReply(ctx, conn)}
+	if result != nil {
+		out["result"] = result
+	}
+	return out, nil
+}
+
+func (a *App) afterResourceMutation(ctx context.Context, kind string) {
+	if a.resources == nil {
+		return
 	}
 	directory := resourceDirectories[kind]
 	kinds := []string{"experts"}
@@ -52,11 +61,6 @@ func (a *App) resourceMutation(ctx context.Context, kind string, operation func(
 	a.resources.RefreshAfterMutation(ctx, kinds)
 	a.sessions.Resources().RefreshCatalogs()
 	go a.sessions.Resources().Apply(context.Background())
-	out := map[string]any{"config": a.configView()}
-	if result != nil {
-		out["result"] = result
-	}
-	return out, nil
 }
 
 // skillUploadError 把服务端拒绝技能包转成 skill_package_rejected 原因码：本机不再镜像服务端的文件数等策略限额，
@@ -94,13 +98,14 @@ func objectOf(value any) map[string]any {
 }
 
 // afterLocalChange 让本机配置的变化传到活动会话，再给出设置页视图。
-func (a *App) afterLocalChange(ctx context.Context) map[string]any {
+func (a *App) afterLocalChange(ctx context.Context, conn *jsonrpc.Conn) map[string]any {
 	a.sessions.Resources().Apply(ctx)
-	return a.configView()
+	return a.configReply(ctx, conn)
 }
 
 func (a *App) registerResources() {
-	a.withParams("_monkeyai/config/models/get", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	a.resourceWriteSlots = make(chan struct{}, 2)
+	a.withConfigReadParams("_monkeyai/config/models/get", func(ctx context.Context, p params) (any, error) {
 		catalog, err := a.requireCatalog()
 		if err != nil {
 			return nil, err
@@ -161,7 +166,7 @@ func (a *App) registerResources() {
 		if err := catalog.ShareModel(ctx, p["id"].(string), stringList(p["user_ids"]), nil); err != nil {
 			return nil, err
 		}
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/models/unshare", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
@@ -171,7 +176,7 @@ func (a *App) registerResources() {
 		if err := catalog.RevokeModelShare(ctx, p["id"].(string), stringList(p["user_ids"]), nil); err != nil {
 			return nil, err
 		}
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/models/save", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
@@ -181,7 +186,7 @@ func (a *App) registerResources() {
 		if _, err := catalog.SaveModel(ctx, optionalText(p["id"]), p["input"]); err != nil {
 			return nil, err
 		}
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	// 新增模型前替前端向服务商拉型号列表：不依赖服务端目录，服务端同步失败时也能用
 	a.withParams("_monkeyai/config/models/discover", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -242,7 +247,7 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"results": results, "config": a.configView()}, nil
+		return map[string]any{"results": results, "config": a.configReply(ctx, conn)}, nil
 	})
 	a.withParams("_monkeyai/config/models/delete", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
@@ -256,7 +261,7 @@ func (a *App) registerResources() {
 		if a.local.DefaultModel() == id {
 			_ = a.local.SetDefaultModel("")
 		}
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/models/default", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id := p["id"].(string)
@@ -272,15 +277,15 @@ func (a *App) registerResources() {
 		if err := a.local.SetDefaultModel(id); err != nil {
 			return nil, err
 		}
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
-	a.withParams("_monkeyai/resources/get", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	a.withConfigReadParams("_monkeyai/resources/get", func(ctx context.Context, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
 			return nil, err
 		}
 		return a.resourceClient.Get(ctx, p["kind"].(string), p["id"].(string))
 	})
-	a.withParams("_monkeyai/resources/experts/details", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	a.withConfigReadParams("_monkeyai/resources/experts/details", func(ctx context.Context, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
 			return nil, err
 		}
@@ -288,7 +293,7 @@ func (a *App) registerResources() {
 	})
 	a.withParams("_monkeyai/resources/save", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		kind := p["kind"].(string)
-		return a.resourceMutation(ctx, kind, func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, kind, func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.Save(ctx, kind, p["input"], optionalText(p["id"]), optionalText(p["etag"]))
 			if err != nil {
 				return nil, err
@@ -298,11 +303,11 @@ func (a *App) registerResources() {
 	})
 	a.withParams("_monkeyai/resources/delete", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		kind := p["kind"].(string)
-		return a.resourceMutation(ctx, kind, func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, kind, func(client *controlplane.ResourceClient) (any, error) {
 			return nil, client.Delete(ctx, kind, p["id"].(string), p["etag"].(string))
 		})
 	})
-	a.withParams("_monkeyai/resources/skills/content", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	a.withConfigReadParams("_monkeyai/resources/skills/content", func(ctx context.Context, p params) (any, error) {
 		if a.resources == nil {
 			return nil, errors.New("skill_content_unavailable")
 		}
@@ -310,7 +315,7 @@ func (a *App) registerResources() {
 	})
 	// 技能、专家、连接器的标签目录：各自单飞、各自 ETag，没登录时报各自的不可用
 	for kind, unavailable := range configsync.TagKinds() {
-		a.withParams("_monkeyai/resources/"+kind+"/tags", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		a.withConfigReadParams("_monkeyai/resources/"+kind+"/tags", func(ctx context.Context, p params) (any, error) {
 			if a.resources == nil {
 				return nil, errors.New(unavailable)
 			}
@@ -318,7 +323,7 @@ func (a *App) registerResources() {
 		})
 	}
 	// 头像与图标按目录 id 读取：路径只取自目录行，界面不能让 runtime 带凭证去读任意地址
-	a.withParams("_monkeyai/resources/image", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	a.withConfigReadParams("_monkeyai/resources/image", func(ctx context.Context, p params) (any, error) {
 		if a.resources == nil {
 			return nil, errors.New("resource_image_unavailable")
 		}
@@ -335,7 +340,7 @@ func (a *App) registerResources() {
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
 		return map[string]any{}, nil
 	})
-	a.withParams("_monkeyai/resources/skills/packages", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	a.withConfigReadParams("_monkeyai/resources/skills/packages", func(ctx context.Context, p params) (any, error) {
 		ids := stringList(p["ids"])
 		if len(ids) > 500 {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "Invalid params", Data: "Too many skill IDs"}
@@ -360,7 +365,7 @@ func (a *App) registerResources() {
 		}()
 		return map[string]any{}, nil
 	})
-	a.withParams("_monkeyai/resources/skills/manifest", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	a.withConfigReadParams("_monkeyai/resources/skills/manifest", func(ctx context.Context, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
 			return nil, err
 		}
@@ -370,7 +375,7 @@ func (a *App) registerResources() {
 		return store.InspectSkillImports(stringList(p["paths"])), nil
 	})
 	a.withParams("_monkeyai/resources/skills/import", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, "skill", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, "skill", func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.ImportSkill(ctx, p["path"].(string), optionalText(p["id"]), optionalText(p["etag"]))
 			if err != nil {
 				return nil, skillUploadError(err)
@@ -379,7 +384,7 @@ func (a *App) registerResources() {
 		})
 	})
 	a.withParams("_monkeyai/resources/skills/create", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, "skill", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, "skill", func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.CreateSkill(ctx, p["name"].(string), p["description"].(string), p["content"].(string))
 			if err != nil {
 				return nil, skillUploadError(err)
@@ -414,9 +419,9 @@ func (a *App) registerResources() {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"config": a.configView()}, nil
+			return map[string]any{"config": a.configReply(ctx, conn)}, nil
 		}
-		return a.resourceMutation(ctx, kind, func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, kind, func(client *controlplane.ResourceClient) (any, error) {
 			return nil, client.Share(ctx, kind, p["id"].(string), stringList(p["user_ids"]), stringList(p["group_ids"]), remove)
 		})
 	})
@@ -433,7 +438,7 @@ func (a *App) registerResources() {
 		return a.resourceClient.Credential(ctx, p["id"].(string), p["credentialId"].(string))
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials/create", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, "connector", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.CreateCredential(ctx, p["id"].(string), p["input"])
 			if err != nil {
 				return nil, err
@@ -442,7 +447,7 @@ func (a *App) registerResources() {
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials/update", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, "connector", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
 			detail, err := client.UpdateCredential(ctx, p["id"].(string), p["credentialId"].(string), p["input"], p["etag"].(string))
 			if err != nil {
 				return nil, err
@@ -451,12 +456,12 @@ func (a *App) registerResources() {
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/credentials/revoke", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, "connector", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
 			return nil, client.RevokeCredential(ctx, p["id"].(string), p["credentialId"].(string), p["etag"].(string))
 		})
 	})
 	a.withParams("_monkeyai/resources/connectors/test", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.resourceMutation(ctx, "connector", func(client *controlplane.ResourceClient) (any, error) {
+		return a.resourceMutation(ctx, conn, "connector", func(client *controlplane.ResourceClient) (any, error) {
 			return client.TestConnector(ctx, p["id"].(string), optionalText(p["credentialId"]))
 		})
 	})
@@ -490,7 +495,7 @@ func (a *App) registerResources() {
 		if _, err := a.local.SetMcp(servers); err != nil {
 			return nil, &jsonrpc.Error{Code: -32000, Message: err.Error()}
 		}
-		return a.afterLocalChange(ctx), nil
+		return a.afterLocalChange(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/mcp/test", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		var server store.MCPServer
@@ -513,7 +518,7 @@ func (a *App) registerResources() {
 		if err := a.local.SetMyRules(optionalText(p["content"])); err != nil {
 			return nil, err
 		}
-		return a.afterLocalChange(ctx), nil
+		return a.afterLocalChange(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/workspace/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		next := stringList(p["additional_directories"])
@@ -526,7 +531,7 @@ func (a *App) registerResources() {
 			return nil, err
 		}
 		// 引擎只在启动时读取这组目录：已经在跑的引擎要重启才会看到新值，由界面提示用户
-		view := a.configView()
+		view := a.configReply(ctx, conn)
 		view["requiresRestart"] = changed && a.engine.Info() != nil
 		return view, nil
 	})
@@ -545,17 +550,17 @@ func (a *App) registerResources() {
 		if _, err := session.SetLocalExperts(a.opts.ProfileDir, listAny(p["experts"]), reserved); err != nil {
 			return nil, err
 		}
-		return a.afterLocalChange(ctx), nil
+		return a.afterLocalChange(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/skills/import", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := session.ImportLocalSkill(a.opts.ProfileDir, p["path"].(string)); err != nil {
 			return nil, err
 		}
-		return a.afterLocalChange(ctx), nil
+		return a.afterLocalChange(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/skills/remove", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		session.RemoveLocalSkill(a.opts.ProfileDir, p["name"].(string))
-		return a.afterLocalChange(ctx), nil
+		return a.afterLocalChange(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/billing/account", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if a.billing == nil {
@@ -627,371 +632,5 @@ func (a *App) prepareDefaultSkills(previous, next store.ResourcePreferences) {
 			a.sessions.Resources().RefreshCatalogs()
 			a.broadcast("_monkeyai/config/changed", map[string]any{})
 		}(id)
-	}
-}
-
-// modelsCatalog 给资源清单用的模型列表，以及目录是否就绪。
-func (a *App) modelsCatalog() ([]session.CatalogResource, bool) {
-	out := []session.CatalogResource{}
-	for _, model := range a.models.List() {
-		data, _ := json.Marshal(model)
-		var raw map[string]any
-		_ = json.Unmarshal(data, &raw)
-		entry := session.CatalogResource{ID: model.ID, Name: model.DisplayName, Scope: model.Scope, Origin: model.Origin, OwnershipType: model.OwnershipType, Revision: raw["revision"]}
-		if user, ok := raw["user"].(map[string]any); ok {
-			entry.User = user
-		}
-		if shared, ok := raw["shared_users"].([]any); ok {
-			entry.SharedUsers = shared
-		}
-		if shared, ok := raw["shared_groups"].([]any); ok {
-			entry.SharedGroups = shared
-		}
-		out = append(out, entry)
-	}
-	ready := a.configSync != nil && a.configSync.Status().Version != nil
-	return out, ready
-}
-
-func toMap(value any) map[string]any {
-	data, _ := json.Marshal(value)
-	var out map[string]any
-	_ = json.Unmarshal(data, &out)
-	if out == nil {
-		out = map[string]any{}
-	}
-	return out
-}
-
-// missingExpertSkills：本机专家引用的技能已被确认删除（目录同步成功且不再列出）；目录没同步成功时不下结论。
-func (a *App) missingExpertSkills() map[string]any {
-	out := map[string]any{}
-	if a.resources == nil || !a.resources.SkillsConfirmed() {
-		return out
-	}
-	experts, _ := session.LocalExperts(a.opts.ProfileDir)
-	for _, expert := range experts {
-		missing := []map[string]any{}
-		for _, id := range expert.SkillIDs {
-			if !strings.HasPrefix(id, "skill/server/") || a.resources.SkillListed(strings.TrimPrefix(id, "skill/server/")) {
-				continue
-			}
-			var name any
-			if found := a.resources.SkillName(strings.TrimPrefix(id, "skill/server/")); found != "" {
-				name = found
-			} else if found := a.library.ExpertSkillName(expert.ID, id); found != "" {
-				name = found
-			}
-			missing = append(missing, map[string]any{"id": id, "name": name})
-		}
-		if len(missing) > 0 {
-			out[expert.ID] = missing
-		}
-	}
-	return out
-}
-
-// configView 是设置页视图。
-func (a *App) configView() map[string]any {
-	a.mu.Lock()
-	a.viewRev++
-	revision := a.viewRev
-	a.mu.Unlock()
-	library := a.library.Snapshot()
-	source := a.resources
-	var serverSkills []configsync.ServerSkill
-	var serverExperts []configsync.ServerExpert
-	var serverRules []configsync.ServerRule
-	var connectors []map[string]any
-	if source != nil {
-		serverSkills = source.ServerSkills()
-		serverExperts = source.ServerExperts()
-		serverRules = source.ServerRules()
-		connectors = source.Connectors()
-	}
-	serverExpertIDs := map[string]bool{}
-	for _, expert := range serverExperts {
-		serverExpertIDs[expert.ID] = true
-	}
-	skillMetadata := map[string]map[string]any{}
-	for _, skill := range serverSkills {
-		name := skill.Name
-		if skill.CommandName != nil {
-			name = *skill.CommandName
-		}
-		invokable := false
-		if skill.Invokable != nil {
-			invokable = *skill.Invokable
-		}
-		skillMetadata["skill/server/"+skill.ID] = map[string]any{"id": "skill/server/" + skill.ID, "name": name, "description": skill.Description, "invokable": invokable}
-	}
-	for _, skill := range library.Skills {
-		if skill.Error != "" {
-			continue
-		}
-		name := skill.Name
-		if skill.CommandName != "" {
-			name = skill.CommandName
-		}
-		invokable := false
-		if skill.Invokable != nil {
-			invokable = *skill.Invokable
-		}
-		skillMetadata[skill.ID] = map[string]any{"id": skill.ID, "name": name, "description": skill.Description, "invokable": invokable}
-	}
-	resourceSkills := []map[string]any{}
-	for _, skill := range library.Skills {
-		resourceSkills = append(resourceSkills, toMap(skill))
-	}
-	expertSummaries := []map[string]any{}
-	for _, e := range library.Experts {
-		if e.Server {
-			continue
-		}
-		ready := e.Enabled && e.Error == ""
-		recoverable := false
-		if e.Error == "expert_skill_unavailable" {
-			recoverable = true
-			for _, id := range e.Definition.SkillIDs {
-				if _, ok := skillMetadata[id]; !ok {
-					recoverable = false
-				}
-			}
-		}
-		if !ready && !recoverable {
-			continue
-		}
-		var skills any = e.Skills
-		if !e.Enabled {
-			list := []map[string]any{}
-			for _, id := range e.Definition.SkillIDs {
-				list = append(list, skillMetadata[id])
-			}
-			skills = list
-		}
-		summary := map[string]any{"id": e.ID, "name": e.Definition.Name, "description": e.Definition.Description, "skills": skills, "ruleIds": e.Definition.RuleIDs, "connectors": e.Definition.Connectors, "scope": e.Scope, "origin": e.Origin}
-		if e.User != nil {
-			summary["user"] = e.User
-		}
-		if e.OwnershipType != "" {
-			summary["ownership_type"] = e.OwnershipType
-		}
-		expertSummaries = append(expertSummaries, summary)
-	}
-	for _, e := range serverExperts {
-		if !e.Available {
-			continue
-		}
-		summary := map[string]any{"id": e.ID, "name": e.Name, "description": e.Description, "scope": e.Scope, "origin": e.Origin}
-		for key, value := range configsync.ExpertDisplay(e) {
-			summary[key] = value
-		}
-		skills := []map[string]any{}
-		if m := e.Manifest; m != nil {
-			// 技能名是命令名不翻译；显示名与翻译放在 title、name_i18n、description_i18n
-			display := configsync.ExpertSkillDisplay(e)
-			for _, skill := range m.Skills {
-				name := skill.Name
-				if skill.CommandName != nil {
-					name = *skill.CommandName
-				}
-				item := map[string]any{"id": "skill/server/" + skill.ID, "name": name, "description": skill.Description}
-				if skill.Invokable != nil {
-					item["invokable"] = *skill.Invokable
-				}
-				for key, value := range display["skill/server/"+skill.ID] {
-					item[key] = value
-				}
-				skills = append(skills, item)
-			}
-			ruleIDs := []any{}
-			for _, rule := range m.Rules {
-				ruleIDs = append(ruleIDs, rule["id"])
-			}
-			summary["ruleIds"] = ruleIDs
-			deps := []map[string]any{}
-			for _, connector := range m.Connectors {
-				deps = append(deps, map[string]any{"connector_id": connector["id"], "required": connector["required"], "tool_allowlist": connector["tool_allowlist"], "tool_denylist": connector["tool_denylist"]})
-			}
-			summary["connectors"] = deps
-		}
-		summary["skills"] = skills
-		if e.User != nil {
-			summary["user"] = e.User
-		}
-		if e.OwnershipType != "" {
-			summary["ownership_type"] = e.OwnershipType
-		}
-		expertSummaries = append(expertSummaries, summary)
-	}
-	compiledByID := map[string]*session.CompiledExpert{}
-	for i := range library.Experts {
-		compiledByID[library.Experts[i].ID] = &library.Experts[i]
-	}
-	serverSkillRows := []map[string]any{}
-	for _, skill := range serverSkills {
-		row := toMap(skill)
-		delete(row, "package_dir")
-		row["resourceId"] = "skill/server/" + skill.ID
-		row["ready"] = source.SkillPrepared(skill.ID, nil)
-		serverSkillRows = append(serverSkillRows, row)
-	}
-	serverExpertRows := []map[string]any{}
-	for _, expert := range serverExperts {
-		row := toMap(expert)
-		delete(row, "manifest")
-		issues := []any{}
-		for _, issue := range expert.Issues {
-			issues = append(issues, issue)
-		}
-		if compiled := compiledByID[expert.ID]; expert.Prepared && compiled != nil && compiled.Error != "" {
-			issues = append(issues, compiled.Error)
-		}
-		row["issues"] = issues
-		row["prompt"] = ""
-		row["default_model_id"] = ""
-		names := []string{}
-		if m := expert.Manifest; m != nil {
-			row["prompt"] = m.Prompt
-			if m.DefaultModelID != nil {
-				row["default_model_id"] = *m.DefaultModelID
-			}
-			for _, skill := range m.Skills {
-				names = append(names, skill.Name)
-			}
-		}
-		row["skills"] = names
-		serverExpertRows = append(serverExpertRows, row)
-	}
-	// runtimeName 是引擎里的服务名，客户端只拿它对齐会话快照与工具调用；资源选择按服务键记。
-	// 本机服务只读一次，名字和列表出自同一份配置
-	localServers := a.local.McpView()
-	localNames := make([]string, 0, len(localServers))
-	for _, server := range localServers {
-		localNames = append(localNames, server.Name)
-	}
-	serverNames := a.library.ServerNamesFor(localNames, nil)
-	connectorRows := []map[string]any{}
-	for _, connector := range connectors {
-		row := map[string]any{}
-		for key, value := range connector {
-			row[key] = value
-		}
-		id, _ := connector["id"].(string)
-		row["runtimeName"] = serverNames.Connector(id)
-		connectorRows = append(connectorRows, row)
-	}
-	expertsOut := []map[string]any{}
-	for _, e := range serverExperts {
-		if !e.Available {
-			continue
-		}
-		var item map[string]any
-		if compiled := compiledByID[e.ID]; compiled != nil {
-			item = toMap(compiled.Definition)
-		} else {
-			item = map[string]any{"id": e.ID, "name": e.Name, "description": e.Description, "prompt": "", "default_model": "", "builtin_tools": map[string]any{}, "skill_ids": []any{}, "rule_ids": []any{}, "connectors": []any{}}
-		}
-		if e.OwnershipType != "" {
-			item["ownership_type"] = e.OwnershipType
-		}
-		if e.User != nil {
-			item["user"] = e.User
-		}
-		if e.SharedUsers != nil {
-			item["shared_users"] = e.SharedUsers
-		}
-		if e.SharedGroups != nil {
-			item["shared_groups"] = e.SharedGroups
-		}
-		// experts[] 沿用本机专家定义的类型（tags 是字符串）；服务端专家的标签对象只在 server.experts 与 expertSummaries
-		for key, value := range configsync.ExpertDisplay(e) {
-			if key != "tags" {
-				item[key] = value
-			}
-		}
-		item["source"] = "server"
-		expertsOut = append(expertsOut, item)
-	}
-	for _, e := range library.Experts {
-		if e.Capability == "" || !e.Enabled || e.Error != "" {
-			continue
-		}
-		item := toMap(e.Definition)
-		item["ownership_type"] = "system"
-		item["source"] = "builtin"
-		item["scope"] = "team"
-		item["origin"] = "local"
-		expertsOut = append(expertsOut, item)
-	}
-	localExperts, _ := session.LocalExperts(a.opts.ProfileDir)
-	for _, expert := range localExperts {
-		if serverExpertIDs[expert.ID] || a.library.IsCapabilityExpert(expert.ID) {
-			continue
-		}
-		item := toMap(expert)
-		item["source"] = "user"
-		item["origin"] = "local"
-		item["scope"] = "mine"
-		expertsOut = append(expertsOut, item)
-	}
-	expertIssues := map[string]any{}
-	for _, expert := range library.Experts {
-		if expert.Error != "" {
-			expertIssues[expert.ID] = expert.Error
-		}
-	}
-	mcp := []map[string]any{}
-	for _, server := range localServers {
-		item := toMap(server)
-		item["scope"] = "mine"
-		item["origin"] = "local"
-		item["runtimeName"] = serverNames.Local[server.Name]
-		mcp = append(mcp, item)
-	}
-	var status any
-	if a.configSync != nil {
-		status = a.configSync.Status()
-	}
-	var mcpError any
-	if errText := a.local.McpError(); errText != "" {
-		mcpError = errText
-	}
-	skills := []map[string]any{}
-	for _, skill := range session.LocalSkills(a.opts.ProfileDir) {
-		skills = append(skills, toMap(skill))
-	}
-	var skillPackages any = []any{}
-	var syncStatus any = map[string]any{}
-	if source != nil {
-		skillPackages = source.Packages().States()
-		syncStatus = source.Status()
-	}
-	if serverRules == nil {
-		serverRules = []configsync.ServerRule{}
-	}
-	return map[string]any{
-		"viewRevision":        revision,
-		"skillPackages":       skillPackages,
-		"resourceSyncStatus":  syncStatus,
-		"capabilities":        a.capabilities.Summary(),
-		"models":              map[string]any{"default_model_id": a.models.DefaultID(), "all": a.models.List(), "thinking": a.local.ModelThinking(), "status": status},
-		"mcp":                 mcp,
-		"mcpError":            mcpError,
-		"rules":               a.local.MyRules(),
-		"resourcePreferences": a.local.ResourcePreferences(),
-		"resourceSkills":      resourceSkills,
-		"resourceRules":       library.Rules,
-		"rulesReady":          source == nil || source.RulesReady(),
-		"expertSummaries":     expertSummaries,
-		"server":              map[string]any{"rules": serverRules, "skills": serverSkillRows, "experts": serverExpertRows, "connectors": connectorRows},
-		"workspace":           map[string]any{"additional_directories": a.local.AdditionalDirectories(), "last_workspace": a.local.LastWorkspace()},
-		"display":             a.local.DisplayPreferences(),
-		"experts":             expertsOut,
-		"expertIssues":        expertIssues,
-		"expertMissingSkills": a.missingExpertSkills(),
-		"skills":              skills,
-		"skillsDir":           store.LocalSkillsDir(a.opts.ProfileDir),
-		"engineDir":           engine.EngineDir(a.opts.ProfileDir),
 	}
 }

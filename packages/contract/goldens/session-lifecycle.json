@@ -396,15 +396,28 @@
       }
     },
     {
-      "recv": "session/update",
+      "recv": "_monkeyai/session/state",
       "params": {
         "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "current_mode_update",
-          "currentModeId": "plan"
-        },
+        "eventSeq": 17,
+        "finish": false,
+        "state": {
+          "configurationRevision": 1,
+          "mode": "plan"
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
         "_meta": {
+          "configurationRevision": 1,
           "eventSeq": 17
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "currentModeId": "plan",
+          "sessionUpdate": "current_mode_update"
         }
       }
     },

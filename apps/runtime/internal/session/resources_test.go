@@ -192,7 +192,7 @@ func TestActivationResyncsCatalogsWhenServerRejectsStaleBinding(t *testing.T) {
 	source.publish(independentConnector(connectorKept, credentialKept), independentConnector(connectorExtra, credentialExtra))
 	source.reject(connectorKept)
 	sync.onSync = func() { source.publish(independentConnector(connectorExtra, credentialExtra)) }
-	if _, err := m.resources.change(ctx, s, store.PreferenceChange{Kind: "resource", ID: store.ConnectorEnabledKey(connectorExtra), Enabled: boolPtr(true)}); err != nil {
+	if _, err := m.resources.change(ctx, s, store.PreferenceChange{Kind: "resource", ID: store.ConnectorEnabledKey(connectorExtra), Enabled: boolPtr(true)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()

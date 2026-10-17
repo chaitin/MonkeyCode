@@ -1,3 +1,7 @@
+// [INPUT]: 依赖宿主 token、Origin 白名单和业务连接回调。
+// [OUTPUT]: 提供回环 HTTP 服务、ACP WebSocket 传输及受限路由入口。
+// [POS]: 本机传输边界；在业务请求前检查 Host、Origin 和凭据。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package httpserver 是 runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：
 // /acp、/cap/<server>/mcp、/files/<grant>/<path>、/health。只监听 127.0.0.1，端口由系统分配，token 由宿主给。
 // 每个请求先过三道检查：Host 必须是 127.0.0.1:<port>（挡 DNS rebinding）；带 Origin 的必须在白名单里（挡网页跨站请求），

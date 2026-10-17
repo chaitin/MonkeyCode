@@ -1,3 +1,7 @@
+// [INPUT]: 依赖平台文件锁和临时目录。
+// [OUTPUT]: 验证互斥、限时等待、释放和目录错误。
+// [POS]: filelock 跨平台共用行为测试。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package filelock
 
 import (

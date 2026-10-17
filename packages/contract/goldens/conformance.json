@@ -1,4 +1,18 @@
 {
+  "_monkeyai/directories/list": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32600,
+      "data": {
+        "reason": "operations_unavailable"
+      }
+    }
+  },
   "_monkeyai/capabilities/register": {
     "notObject": {
       "code": -32602,
@@ -176,6 +190,20 @@
     }
   },
   "_monkeyai/session/outline": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/session/state/get": {
     "notObject": {
       "code": -32602,
       "data": {
@@ -441,6 +469,20 @@
       }
     }
   },
+  "_monkeyai/files/link": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_fileRef"
+      }
+    }
+  },
   "_monkeyai/workspace/publish": {
     "notObject": {
       "code": -32602,
@@ -514,6 +556,160 @@
       }
     },
     "empty": "ok"
+  },
+  "_monkeyai/operations/get": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_operationId"
+      }
+    }
+  },
+  "_monkeyai/uploads/create": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/uploads/status": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/uploads/cancel": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/uploads/complete": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/session/interaction/answer": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/device/remote/status": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32600,
+      "data": {
+        "reason": "capability_only"
+      }
+    }
+  },
+  "_monkeyai/devices/list": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32600,
+      "data": {
+        "reason": "capability_only"
+      }
+    }
+  },
+  "_monkeyai/devices/connect": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverId"
+      }
+    }
+  },
+  "_monkeyai/device/remote/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_enabled"
+      }
+    }
+  },
+  "_monkeyai/device/remote/power": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "invalid_state"
+      }
+    }
   },
   "_monkeyai/gateway/image-model": {
     "notObject": {

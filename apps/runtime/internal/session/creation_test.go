@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实创建入口、引擎适配器与隔离的 Go 子进程协议替身。
- * [OUTPUT]: 验证默认总预算、较短调用方截止时间、迟到实例回收及取消后的清理上下文。
+ * [OUTPUT]: 验证创建预算、迟到实例回收、操作映射先落盘与连接关闭后的创建完成。
  * [POS]: 创建链路的回归测试；不连接模型服务，不等待生产环境的长超时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,14 +16,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/device"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/operation"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/google/uuid"
 )
 
 type creationCatalog struct{}
+
+const operationSessionID = "20000000-0000-4000-8000-000000000001"
 
 func (creationCatalog) Models() []models.AgentModel {
 	return []models.AgentModel{{ID: "fixture", Model: "fixture", Protocol: models.ChatProtocols[0], ContextWindowTokens: 8192}}
@@ -190,6 +195,118 @@ func TestCreationStagesShareCallerBudgetAndDestroyLateEngineSession(t *testing.T
 	}
 }
 
+func operationCreationManager(t *testing.T) (*Manager, string) {
+	t.Helper()
+	m := creationManager(t)
+	gate := filepath.Join(t.TempDir(), "create")
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.NewOhMyAgent(engine.Options{Bin: binary, Args: []string{"-test.run=^TestCreationEngineProcess$", "--"}, ProfileDir: m.deps.ProfileDir, Env: map[string]string{"MONKEYAI_TEST_CREATION_ENGINE": gate}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := store.NewStore(m.deps.ProfileDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sessions.FlushAll)
+	reporter, err := reporting.New(reporting.Options{ProfileDir: m.deps.ProfileDir, Device: reporting.Device{MachineID: uuid.NewString(), ClientType: "desktop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reporter.Stop)
+	t.Cleanup(func() { _ = os.WriteFile(gate, nil, 0o600); e.Stop() })
+	m.deps.Engine, m.deps.Store, m.deps.Reporting = e, sessions, reporter
+	m.deps.Clients = NewRegistry(nil)
+	m.deps.Log = func(string) {}
+	m.deps.APIKey = func() string { return "fixture" }
+	m.deps.Library = NewLibrary(m.deps.ProfileDir, m.deps.Local, nil, m.deps.Log)
+	m.deps.EnsureEngine = func(ctx context.Context) error { _, err := e.Start(ctx); return err }
+	return NewManager(m.deps), gate
+}
+
+func TestAcceptedCreationFinishesAfterObserverDisconnects(t *testing.T) {
+	m, gate := operationCreationManager(t)
+	target := device.Identity{ServerID: uuid.NewString(), UserID: uuid.NewString(), MachineID: uuid.NewString()}
+	ops := operation.New(m.deps.ProfileDir, target.UserID)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		ops.Close(ctx)
+	})
+	digest, _ := operation.Digest(map[string]any{"cwd": "", "model": "fixture"})
+	request := operation.Request{OperationID: uuid.NewString(), Method: "session/new", Target: target, Digest: digest}
+	run := func(ctx context.Context, attempt *operation.Attempt) (any, error) {
+		return m.NewSessionForOperation(ctx, "", map[string]any{"model": "fixture"}, nil, attempt.BindSession)
+	}
+	waiter, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := make(chan error, 1)
+	go func() { _, err := ops.Execute(waiter, request, run); first <- err }()
+	until := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(gate + ".creating"); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("creation did not reach the engine")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	record, err := ops.Get(target, request.OperationID)
+	if err != nil || record.SessionID != operationSessionID {
+		t.Fatalf("engine started without operation mapping: %+v %v", record, err)
+	}
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	response, err := ops.Execute(ctx, request, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct {
+		SessionID string `json:"sessionId"`
+	}
+	if json.Unmarshal(response, &created) != nil || created.SessionID != operationSessionID {
+		t.Fatalf("response: %s", response)
+	}
+	if len(m.deps.Store.List()) != 1 {
+		t.Fatal("reconnect created another session")
+	}
+	if record, err := ops.Get(target, request.OperationID); err != nil || record.State != operation.Completed {
+		t.Fatalf("completion: %+v %v", record, err)
+	}
+}
+
+func TestCreationCannotSubmitUntilItsSessionMappingIsDurable(t *testing.T) {
+	m, gate := operationCreationManager(t)
+	want := errors.New("disk full while saving operation mapping")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := m.NewSessionForOperation(ctx, "", map[string]any{"model": "fixture"}, nil, func(string) error { return want })
+	if !errors.Is(err, want) {
+		t.Fatalf("mapping failure: %v", err)
+	}
+	if _, err := os.Stat(gate + ".creating"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("engine created before mapping was saved")
+	}
+	data, err := os.ReadFile(gate + ".deleted")
+	if err != nil || string(data) != operationSessionID {
+		t.Fatalf("preallocated engine directory not reclaimed: %s %v", data, err)
+	}
+	if len(m.deps.Store.List()) != 0 {
+		t.Fatal("failed mapping published a session")
+	}
+}
+
 // ---------- 隔离引擎替身 ----------
 func TestCreationEngineProcess(t *testing.T) {
 	gate := os.Getenv("MONKEYAI_TEST_CREATION_ENGINE")
@@ -197,7 +314,7 @@ func TestCreationEngineProcess(t *testing.T) {
 		return
 	}
 	encoder := json.NewEncoder(os.Stdout)
-	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources"}}})
+	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources", "session/generate_id", "sessionDelete"}}})
 	decoder := json.NewDecoder(os.Stdin)
 	for {
 		var request struct {
@@ -211,7 +328,11 @@ func TestCreationEngineProcess(t *testing.T) {
 			break
 		}
 		result := map[string]any{}
+		if request.Method == "session/generate_id" {
+			result["session_id"] = operationSessionID
+		}
 		if request.Method == "session/create" {
+			_ = os.WriteFile(gate+".creating", []byte(request.Params.SessionID), 0o600)
 			for {
 				if _, err := os.Stat(gate); err == nil {
 					break
@@ -219,6 +340,13 @@ func TestCreationEngineProcess(t *testing.T) {
 				time.Sleep(5 * time.Millisecond)
 			}
 			result["session_id"] = "late-session"
+			if request.Params.SessionID != "" {
+				result["session_id"] = request.Params.SessionID
+			}
+		}
+		if request.Method == "session/delete" {
+			_ = os.WriteFile(gate+".deleted", []byte(request.Params.SessionID), 0o600)
+			result["deleted"] = true
 		}
 		if request.Method == "session/destroy" {
 			_ = os.WriteFile(gate+".destroyed", []byte(request.Params.SessionID), 0o600)

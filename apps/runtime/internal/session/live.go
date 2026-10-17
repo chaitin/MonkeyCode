@@ -1,9 +1,7 @@
-/**
- * [INPUT]: 依赖会话存储、引擎类型、取消上下文与同步原语。
- * [OUTPUT]: 定义会话阶段、轮次、输入提交与运行期状态。
- * [POS]: session 的内存状态模型；manager.go 调度轮次，resources.go 同步资源状态。
- * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
- */
+// [INPUT]: 依赖引擎实例、持久会话信息与取消同步原语。
+// [OUTPUT]: 定义会话、提交尝试和准备到执行的确认映射，以及取消屏障。
+// [POS]: session 的内存状态；状态转换由管理器持锁执行。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
@@ -76,14 +74,22 @@ func (t *activeTurn) reject(err error) {
 
 // submission 是正在提交的一条输入。
 type submission struct {
-	id        string
-	messageID string
-	ctx       context.Context
-	abort     context.CancelCauseFunc
-	submitted bool
-	preparing bool
-	automatic bool
-	steer     bool
+	id            string
+	messageID     string
+	preparationID string
+	executionID   string
+	done          chan struct{}
+	ctx           context.Context
+	abort         context.CancelCauseFunc
+	submitted     bool
+	preparing     bool
+	automatic     bool
+	steer         bool
+}
+
+type preparationOutcome struct {
+	id, executionID string
+	unknown         bool
 }
 
 func (s *submission) aborted() bool { return s.ctx.Err() != nil }
@@ -123,8 +129,9 @@ type LiveSession struct {
 	activating  *activation
 	turn        *activeTurn
 	// turnGeneration 也记录自主轮次，防止旧请求的停止确认收掉后来开始的新轮次。
-	turnGeneration uint64
-	submission     *submission
+	turnGeneration  uint64
+	submission      *submission
+	lastPreparation *preparationOutcome
 	// lateSteer：用户点了插入本轮但引擎已收尾的那条队列消息
 	lateSteer string
 	// queueHeld：自动暂停（取消、出错、待确认）没能落盘时在内存里记着暂停，直到用户点继续；不然磁盘一恢复队列就接着发

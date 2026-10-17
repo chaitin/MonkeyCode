@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖控制面、引擎替身、runtime 启动器与独立协议客户端。
+ * [OUTPUT]: 提供场景装配、会话操作和协议往来的金样归一函数。
+ * [POS]: 黑盒契约测试的组合层；经真实进程和公开协议验证业务行为。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { join, relative } from 'node:path'
@@ -12,7 +18,7 @@ import type { Frame, RpcError, Wire, WireOptions } from './wire.ts'
 export const PROTOCOL_VERSION = 1
 
 /** 和时序有关、条数不稳定的通知：金样里不收 */
-export const NOISE = new Set(['_monkeyai/config/changed', '_monkeyai/session/resources/changed', '_monkeyai/resources/skills/packages/changed', '_monkeyai/capabilities/changed'])
+export const NOISE = new Set(['_monkeyai/config/changed', '_monkeyai/session/resources/changed', '_monkeyai/resources/skills/packages/changed', '_monkeyai/capabilities/changed', '_monkeyai/device/remote/changed'])
 
 export interface Scenario {
   rt: RuntimeProcess

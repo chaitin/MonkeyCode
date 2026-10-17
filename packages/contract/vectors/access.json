@@ -1,0 +1,156 @@
+[
+  {
+    "name": "assertion",
+    "issuer": "https://control.example.test",
+    "key": {
+      "kid": "access-test-key",
+      "algorithm": "Ed25519",
+      "public_key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+    },
+    "message": {
+      "type": "monkeyai.access.assertion.v1",
+      "issuer": "https://control.example.test",
+      "audience": "monkeyai-runtime",
+      "kid": "access-test-key",
+      "authorization": {
+        "server_id": "00000000-0000-4000-8000-000000000001",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "machine_id": "00000000-0000-4000-8000-000000000003",
+        "connection_id": "00000000-0000-4000-8000-000000000004",
+        "client_grant_id": "00000000-0000-4000-8000-000000000005",
+        "grant_version": 3,
+        "access_version": 2,
+        "lease_epoch": 7,
+        "scopes": [
+          "files:read",
+          "session:control",
+          "session:read"
+        ]
+      },
+      "expires_at": "2026-10-13T01:17:03Z"
+    },
+    "encoded": "eyJ0eXBlIjoibW9ua2V5YWkuYWNjZXNzLmFzc2VydGlvbi52MSIsImlzc3VlciI6Imh0dHBzOi8vY29udHJvbC5leGFtcGxlLnRlc3QiLCJhdWRpZW5jZSI6Im1vbmtleWFpLXJ1bnRpbWUiLCJraWQiOiJhY2Nlc3MtdGVzdC1rZXkiLCJhdXRob3JpemF0aW9uIjp7InNlcnZlcl9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsIm93bmVyX3VzZXJfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJtYWNoaW5lX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAzIiwiY29ubmVjdGlvbl9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNCIsImNsaWVudF9ncmFudF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsImdyYW50X3ZlcnNpb24iOjMsImFjY2Vzc192ZXJzaW9uIjoyLCJsZWFzZV9lcG9jaCI6Nywic2NvcGVzIjpbImZpbGVzOnJlYWQiLCJzZXNzaW9uOmNvbnRyb2wiLCJzZXNzaW9uOnJlYWQiXX0sImV4cGlyZXNfYXQiOiIyMDI2LTEwLTEzVDAxOjE3OjAzWiJ9.of5Xt62bTyMHin-MOu0usH5d3_fD1wSXCjuSYFhfwjeEkAhWKSP1E7yziVIXHYCGp8xX6ql44JqorzzblDfDBA"
+  },
+  {
+    "name": "fresh-lease",
+    "issuer": "https://control.example.test",
+    "key": {
+      "kid": "access-test-key",
+      "algorithm": "Ed25519",
+      "public_key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+    },
+    "message": {
+      "type": "monkeyai.access.lease.v1",
+      "issuer": "https://control.example.test",
+      "audience": "monkeyai-runtime",
+      "kid": "access-test-key",
+      "authorization": {
+        "server_id": "00000000-0000-4000-8000-000000000001",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "machine_id": "00000000-0000-4000-8000-000000000003",
+        "connection_id": "00000000-0000-4000-8000-000000000004",
+        "client_grant_id": "00000000-0000-4000-8000-000000000005",
+        "grant_version": 3,
+        "access_version": 2,
+        "lease_epoch": 7,
+        "scopes": [
+          "files:read",
+          "session:control",
+          "session:read"
+        ]
+      },
+      "nonce": "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo",
+      "lease_seq": 17,
+      "boot_id": "00000000-0000-4000-8000-000000000006",
+      "ttl_ms": 60000,
+      "ticket_remaining_ms": 900000,
+      "auth_age_ms": 0,
+      "server_time": "2026-10-13T01:02:03.123456789Z",
+      "verification_state": "fresh"
+    },
+    "encoded": "eyJ0eXBlIjoibW9ua2V5YWkuYWNjZXNzLmxlYXNlLnYxIiwiaXNzdWVyIjoiaHR0cHM6Ly9jb250cm9sLmV4YW1wbGUudGVzdCIsImF1ZGllbmNlIjoibW9ua2V5YWktcnVudGltZSIsImtpZCI6ImFjY2Vzcy10ZXN0LWtleSIsImF1dGhvcml6YXRpb24iOnsic2VydmVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwib3duZXJfdXNlcl9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDMiLCJjb25uZWN0aW9uX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA0IiwiY2xpZW50X2dyYW50X2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA1IiwiZ3JhbnRfdmVyc2lvbiI6MywiYWNjZXNzX3ZlcnNpb24iOjIsImxlYXNlX2Vwb2NoIjo3LCJzY29wZXMiOlsiZmlsZXM6cmVhZCIsInNlc3Npb246Y29udHJvbCIsInNlc3Npb246cmVhZCJdfSwibm9uY2UiOiJDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvIiwibGVhc2Vfc2VxIjoxNywiYm9vdF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNiIsInR0bF9tcyI6NjAwMDAsInRpY2tldF9yZW1haW5pbmdfbXMiOjkwMDAwMCwiYXV0aF9hZ2VfbXMiOjAsInNlcnZlcl90aW1lIjoiMjAyNi0xMC0xM1QwMTowMjowMy4xMjM0NTY3ODlaIiwidmVyaWZpY2F0aW9uX3N0YXRlIjoiZnJlc2gifQ.LOaHZOp8VDycKdt53y_rYVmC5fM-36n6aohj1HyqeLULuroNsUqYOj1J8sOc3SNFCoqdlGWXePDwfx8M9bjPCg"
+  },
+  {
+    "name": "grace-lease",
+    "issuer": "https://control.example.test",
+    "key": {
+      "kid": "access-test-key",
+      "algorithm": "Ed25519",
+      "public_key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+    },
+    "message": {
+      "type": "monkeyai.access.lease.v1",
+      "issuer": "https://control.example.test",
+      "audience": "monkeyai-runtime",
+      "kid": "access-test-key",
+      "authorization": {
+        "server_id": "00000000-0000-4000-8000-000000000001",
+        "owner_user_id": "00000000-0000-4000-8000-000000000002",
+        "machine_id": "00000000-0000-4000-8000-000000000003",
+        "connection_id": "00000000-0000-4000-8000-000000000004",
+        "client_grant_id": "00000000-0000-4000-8000-000000000005",
+        "grant_version": 3,
+        "access_version": 2,
+        "lease_epoch": 7,
+        "scopes": [
+          "files:read",
+          "session:control",
+          "session:read"
+        ]
+      },
+      "nonce": "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo",
+      "lease_seq": 17,
+      "boot_id": "00000000-0000-4000-8000-000000000006",
+      "ttl_ms": 50000,
+      "ticket_remaining_ms": 900000,
+      "auth_age_ms": 130000,
+      "server_time": "2026-10-13T01:02:03.123456789Z",
+      "verification_state": "grace"
+    },
+    "encoded": "eyJ0eXBlIjoibW9ua2V5YWkuYWNjZXNzLmxlYXNlLnYxIiwiaXNzdWVyIjoiaHR0cHM6Ly9jb250cm9sLmV4YW1wbGUudGVzdCIsImF1ZGllbmNlIjoibW9ua2V5YWktcnVudGltZSIsImtpZCI6ImFjY2Vzcy10ZXN0LWtleSIsImF1dGhvcml6YXRpb24iOnsic2VydmVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwib3duZXJfdXNlcl9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDMiLCJjb25uZWN0aW9uX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA0IiwiY2xpZW50X2dyYW50X2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA1IiwiZ3JhbnRfdmVyc2lvbiI6MywiYWNjZXNzX3ZlcnNpb24iOjIsImxlYXNlX2Vwb2NoIjo3LCJzY29wZXMiOlsiZmlsZXM6cmVhZCIsInNlc3Npb246Y29udHJvbCIsInNlc3Npb246cmVhZCJdfSwibm9uY2UiOiJDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvIiwibGVhc2Vfc2VxIjoxNywiYm9vdF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNiIsInR0bF9tcyI6NTAwMDAsInRpY2tldF9yZW1haW5pbmdfbXMiOjkwMDAwMCwiYXV0aF9hZ2VfbXMiOjEzMDAwMCwic2VydmVyX3RpbWUiOiIyMDI2LTEwLTEzVDAxOjAyOjAzLjEyMzQ1Njc4OVoiLCJ2ZXJpZmljYXRpb25fc3RhdGUiOiJncmFjZSJ9.RskPqASM2j1ZKYJoWZtwGAaI3Qi9eEUOgMTQ1kl1XVdX_9AKJMzvLB11yaZ-JHyJNfIZc5M4EyT_7b9On17iDw"
+  },
+  {
+    "name": "connection-revocation",
+    "issuer": "https://control.example.test",
+    "key": {
+      "kid": "access-test-key",
+      "algorithm": "Ed25519",
+      "public_key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+    },
+    "message": {
+      "type": "monkeyai.access.revocation.v1",
+      "issuer": "https://control.example.test",
+      "audience": "monkeyai-runtime",
+      "kid": "access-test-key",
+      "server_id": "00000000-0000-4000-8000-000000000001",
+      "owner_user_id": "00000000-0000-4000-8000-000000000002",
+      "machine_id": "00000000-0000-4000-8000-000000000003",
+      "lease_epoch": 7,
+      "boot_id": "00000000-0000-4000-8000-000000000006",
+      "connection_id": "00000000-0000-4000-8000-000000000004",
+      "access_version": 2
+    },
+    "encoded": "eyJ0eXBlIjoibW9ua2V5YWkuYWNjZXNzLnJldm9jYXRpb24udjEiLCJpc3N1ZXIiOiJodHRwczovL2NvbnRyb2wuZXhhbXBsZS50ZXN0IiwiYXVkaWVuY2UiOiJtb25rZXlhaS1ydW50aW1lIiwia2lkIjoiYWNjZXNzLXRlc3Qta2V5Iiwic2VydmVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwib3duZXJfdXNlcl9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDMiLCJsZWFzZV9lcG9jaCI6NywiYm9vdF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNiIsImNvbm5lY3Rpb25faWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDQiLCJhY2Nlc3NfdmVyc2lvbiI6Mn0.HT4OMryqTsKf2QIdpmd9mCz0okZrHER4rjWaH7RRuLEBYlmPO8QIqqclO2zUpKbOwMHKhsAVLWo9Kyxu06s5AA"
+  },
+  {
+    "name": "device-revocation",
+    "issuer": "https://control.example.test",
+    "key": {
+      "kid": "access-test-key",
+      "algorithm": "Ed25519",
+      "public_key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+    },
+    "message": {
+      "type": "monkeyai.access.revocation.v1",
+      "issuer": "https://control.example.test",
+      "audience": "monkeyai-runtime",
+      "kid": "access-test-key",
+      "server_id": "00000000-0000-4000-8000-000000000001",
+      "owner_user_id": "00000000-0000-4000-8000-000000000002",
+      "machine_id": "00000000-0000-4000-8000-000000000003",
+      "lease_epoch": 7,
+      "boot_id": "00000000-0000-4000-8000-000000000006"
+    },
+    "encoded": "eyJ0eXBlIjoibW9ua2V5YWkuYWNjZXNzLnJldm9jYXRpb24udjEiLCJpc3N1ZXIiOiJodHRwczovL2NvbnRyb2wuZXhhbXBsZS50ZXN0IiwiYXVkaWVuY2UiOiJtb25rZXlhaS1ydW50aW1lIiwia2lkIjoiYWNjZXNzLXRlc3Qta2V5Iiwic2VydmVyX2lkIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwib3duZXJfdXNlcl9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsIm1hY2hpbmVfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDMiLCJsZWFzZV9lcG9jaCI6NywiYm9vdF9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNiJ9.iPLRFJ81iXCyUacujOHelQRCW5LnDJIs8HUrN5e2rOTu5Wk3a4QvX0Nn_2vLsViRNvjrY29MPiOW7xnh_5TvBA"
+  }
+]

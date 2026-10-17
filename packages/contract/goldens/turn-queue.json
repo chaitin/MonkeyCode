@@ -251,7 +251,8 @@
             }
           ],
           "submittingId": "first",
-          "editingIds": []
+          "editingIds": [],
+          "preparationId": "<id:2>"
         },
         "eventSeq": "<seq>",
         "state": {},
@@ -270,7 +271,8 @@
           ],
           "dispatchingId": "first",
           "submittingId": "first",
-          "editingIds": []
+          "editingIds": [],
+          "preparationId": "<id:2>"
         },
         "eventSeq": "<seq>",
         "state": {},
@@ -290,7 +292,8 @@
           "dispatchingId": "first",
           "submittingId": "first",
           "submittingMessageId": "u-turn-<1>",
-          "editingIds": []
+          "editingIds": [],
+          "preparationId": "<id:2>"
         },
         "eventSeq": "<seq>",
         "state": {},
@@ -303,7 +306,8 @@
           "messages": [],
           "submittingId": "first",
           "submittingMessageId": "u-turn-<1>",
-          "editingIds": []
+          "editingIds": [],
+          "preparationId": "<id:2>"
         },
         "eventSeq": "<seq>",
         "state": {},

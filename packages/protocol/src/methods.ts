@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 提供ACP 方法表及导出描述，包含不提交对话的会话标题和容器标题生成。
+ * [OUTPUT]: 提供 ACP 方法表和参数校验，包含媒体模型的配置版本与独立标题生成。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,12 @@ import { isManifestError, parseCapabilityManifest, type CapabilitiesSnapshot, ty
 import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionsDeleteRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest, WorkspaceSearchRequest } from './sessions'
 import { WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_SEARCH_QUERY_MAX } from './sessions.ts'
 import { codePointLength } from './text.ts'
+import { DEVICE_UUID_PATTERN, parseDeviceFileRef } from './devices.ts'
+import type { UploadRequest, UploadIdentity, UploadCompleteRequest } from './uploads'
+import type { FileLinkRequest } from './files'
+import type { DirectoryRequest } from './directories'
+import type { SessionHistoryChangedNotification } from './sessions'
+import type { InteractionReference } from './interactions'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -121,13 +127,25 @@ const notify = <P>(name: `_monkeyai/${string}`, summary: string) => method(name,
 const ask = <P>(name: `_monkeyai/${string}`, summary: string) => method(name, 'runtime→client', 'request', summary, passthrough<P>())
 
 const session = { sessionId: 'string' } as const
+type ConfigurationMeta = { _meta?: { expectedRevision?: number } }
+function configurationParams<P>(fields: Record<string, Rule>): (value: unknown) => P & ConfigurationMeta {
+  const rules = { ...fields, _meta: 'object?' as const }
+  return described(rules, '_meta.expectedRevision 为非负安全整数；远程配置写入必须提供，旧本机调用可省略；过期返回 configuration_conflict，不自动重放', value => {
+    const input = shape<P & ConfigurationMeta>(rules)(value)
+    if (input._meta && Object.hasOwn(input._meta, 'expectedRevision')) {
+      const revision = input._meta.expectedRevision
+      if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) throw new InvalidParams('invalid_expectedRevision')
+    }
+    return input
+  })
+}
 const SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 /** 一次批量删除的会话数上限 */
 export const MAX_SESSIONS_DELETE = 200
 
 /** 去重后返回新对象：重复的 id 只删一次，也只通知一次。`deleteWorkspace` 省略按 false */
-const sessionsDeleteParams = described({ sessionIds: 'string[]', deleteWorkspace: 'boolean?' }, `sessionIds 去重后 1–${MAX_SESSIONS_DELETE} 个，每个匹配 ${SESSION_ID.source}（missing_sessionIds、too_many_sessionIds、invalid_sessionIds）`, function (value: unknown): SessionsDeleteRequest {
-  const input = shape<SessionsDeleteRequest>({ sessionIds: 'string[]', deleteWorkspace: 'boolean?' })(value)
+const sessionsDeleteParams = described({ sessionIds: 'string[]', deleteWorkspace: 'boolean?', _meta: 'object?' }, `sessionIds 去重后 1–${MAX_SESSIONS_DELETE} 个，每个匹配 ${SESSION_ID.source}（missing_sessionIds、too_many_sessionIds、invalid_sessionIds）；_meta 可携带 operationId`, function (value: unknown): SessionsDeleteRequest {
+  const input = shape<SessionsDeleteRequest>({ sessionIds: 'string[]', deleteWorkspace: 'boolean?', _meta: 'object?' })(value)
   const sessionIds = [...new Set(input.sessionIds)]
   if (!sessionIds.length) throw new InvalidParams('missing_sessionIds')
   if (sessionIds.length > MAX_SESSIONS_DELETE) throw new InvalidParams('too_many_sessionIds')
@@ -232,9 +250,13 @@ const workspaceSearchParams = described(WORKSPACE_SEARCH_FIELDS, `sessionId 与 
 })
 
 const QUEUE_ACTIONS = ['get', 'add', 'update', 'move', 'remove', 'resume', 'sendNow', 'beginEdit', 'endEdit'] as const
-const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?', beforeId: 'string?|null', sendIfIdle: 'boolean?', editId: 'string?', text: 'string?', attachments: 'array?', keepAttachments: 'string[]?' }, 'get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项 { uri, name }；editId 同 id 的格式', function (value: unknown): SessionQueueRequest {
-  const input = shape<SessionQueueRequest>({ ...session, action: QUEUE_ACTIONS })(value)
-  if (input.action === 'get' || input.action === 'resume') return input
+const OPERATION_ID = new RegExp(DEVICE_UUID_PATTERN)
+function validateOperationMeta(meta: SessionQueueRequest['_meta']): void {
+  if (meta && Object.hasOwn(meta, 'operationId') && (typeof meta.operationId !== 'string' || !OPERATION_ID.test(meta.operationId))) throw new InvalidParams('invalid_operationId')
+}
+const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?', beforeId: 'string?|null', sendIfIdle: 'boolean?', editId: 'string?', text: 'string?', attachments: 'array?', keepAttachments: 'string[]?', _meta: 'object?' }, 'get、resume 之外都要 id（匹配 ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$）；move 要 beforeId（null 表示末尾）；beginEdit、endEdit 要 editId；add、update 要 text，attachments 每项带 name，uri、uploadId、fileRef 三选一；fileRef 按设备文件引用校验，复用范围限同设备同会话；editId 同 id 的格式；_meta.operationId 提供时必须是 UUID，支持的动作由 initialize.operations.queueActions 声明', function (value: unknown): SessionQueueRequest {
+  const input = shape<SessionQueueRequest>({ ...session, action: QUEUE_ACTIONS, _meta: 'object?' })(value)
+  if (input.action === 'get' || input.action === 'resume') { validateOperationMeta(input._meta); return input }
   shape({ id: 'string' })(input)
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.id)) throw new InvalidParams('invalid_id')
   if (input.action === 'move') shape({ beforeId: 'string|null' })(input)
@@ -242,9 +264,16 @@ const queueParams = described({ ...session, action: QUEUE_ACTIONS, id: 'string?'
   if (input.action === 'beginEdit' || input.action === 'endEdit') shape({ editId: 'string' })(input)
   if (input.action === 'add' || input.action === 'update') {
     shape({ text: 'string', attachments: 'array?', keepAttachments: 'string[]?', editId: 'string?' })(input)
-    for (const attachment of input.attachments ?? []) shape({ uri: 'string', name: 'string' })(attachment)
+    for (const attachment of input.attachments ?? []) {
+      const item = shape<{ uri?: string; uploadId?: string; fileRef?: unknown; name: string }>({ uri: 'string?', uploadId: 'string?', name: 'string' })(attachment)
+      if (item.fileRef !== undefined) {
+        try { parseDeviceFileRef(item.fileRef) } catch { throw new InvalidParams('invalid_device_file_ref') }
+      }
+      if ([item.uri, item.uploadId, item.fileRef].filter(value => value !== undefined).length !== 1) throw new InvalidParams('invalid_attachment')
+    }
   }
   if ('editId' in input && input.editId !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.editId)) throw new InvalidParams('invalid_editId')
+  validateOperationMeta(input._meta)
   return input
 })
 
@@ -259,6 +288,7 @@ const capabilityRegisterParams = described({ manifest: 'object' }, 'manifest 按
 })
 
 export const MONKEYAI_METHODS = {
+  directories: { name: '_monkeyai/directories/list', direction: 'client→runtime', kind: 'request', summary: '浏览执行设备目录，供新会话或项目选择工作区', params: shape<DirectoryRequest>({ path: 'string?', offset: 'number?', revision: 'string?' }) },
   // ---------- 能力 ----------
   capabilitiesRegister: request<{ manifest: CapabilityManifest }>('_monkeyai/capabilities/register', '注册或更新一项能力：同 id 再注册即更新，注册它的连接断开即注销', capabilityRegisterParams),
   capabilitiesUnregister: request<{ id: string }>('_monkeyai/capabilities/unregister', '注销本连接注册的一项能力', shape(byId)),
@@ -277,8 +307,9 @@ export const MONKEYAI_METHODS = {
   sessionMessages: request<{ sessionId: string; limit?: number; cursor?: string; direction?: HistoryDirection }>('_monkeyai/session/messages', '按记录边界游标读一页会话历史，可向前或向后', shape({ ...session, limit: 'number?', cursor: 'string?', direction: 'string?' })),
   sessionQueue: request<SessionQueueRequest>('_monkeyai/session/queue', '读取和操作会话待发送列表', queueParams),
   sessionOutline: request<{ sessionId: string }>('_monkeyai/session/outline', '整个会话的用户轮次，供对话大纲列出并定位到某一轮', shape(session)),
+  sessionStateGet: request<{ sessionId: string }>('_monkeyai/session/state/get', '读取文件、任务、计划及资源选择的大状态字段', shape(session)),
   sessionToolOutput: request<ToolOutputRequest>('_monkeyai/session/tool_output', '读取某次工具调用的完整输出', shape({ ...session, toolCallId: 'string' })),
-  sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string }>('_monkeyai/session/files/preview', '预览会话改动过的文件', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?' })),
+  sessionFilesPreview: request<{ sessionId: string; path: string; toolCallId?: string; messageId?: string; metadataOnly?: boolean }>('_monkeyai/session/files/preview', '预览会话改动过的文件；metadataOnly 只返回改动元数据，文件正文另走授权链接', shape({ ...session, path: 'string', toolCallId: 'string?', messageId: 'string?', metadataOnly: 'boolean?' })),
   sessionRename: request<{ sessionId: string; title?: string }>('_monkeyai/session/rename', '手动命名会话，优先于自动标题', shape({ ...session, title: 'string?' })),
   sessionGenerateTitle: request<{ sessionId: string; prompt: string; contentOnly?: boolean }>('_monkeyai/session/generate-title', '复用标题生成且不提交对话；contentOnly 独立总结本次输入并返回容器标题', shape({ ...session, prompt: 'string', contentOnly: 'boolean?' })),
   sessionsDelete: request<SessionsDeleteRequest>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理。deleteWorkspace 为真时连普通对话的工作区一起删，默认保留', sessionsDeleteParams),
@@ -286,16 +317,17 @@ export const MONKEYAI_METHODS = {
   sessionFlags: request<{ sessionId: string; pinned?: boolean; archived?: boolean }>('_monkeyai/session/flags', '置顶或归档会话，只改给出的字段；归档同时取消置顶', shape({ ...session, pinned: 'boolean?', archived: 'boolean?' })),
   sessionTask: request<SessionTaskRequest>('_monkeyai/session/task', '会话的后台命令：get 读引擎里的实时输出，cancel 停止它；子代理用标准 session/cancel 停止', shape({ ...session, taskId: 'string', action: ['get', 'cancel'] })),
   sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
-  sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange }>('_monkeyai/session/resources/set', '修改本会话的资源选择', shape({ ...session, change: 'object' })),
-  sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null }>('_monkeyai/session/model/set', '给会话换模型', shape({ ...session, model: 'string', thinking: 'thinking?|null' })),
-  sessionMediaModelsSet: request<{ sessionId: string; image?: string | null; video?: string | null }>('_monkeyai/session/media-models/set', '设置本会话选用的生图、生视频模型；给 null 清除该类型的选择，回到目录第一个', shape({ ...session, image: 'string?|null', video: 'string?|null' })),
-  sessionThinkingSet: request<{ sessionId: string; thinking: ModelThinking | null }>('_monkeyai/session/thinking/set', '修改会话的思考深度', shape({ ...session, thinking: 'thinking|null' })),
+  sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange } & ConfigurationMeta>('_monkeyai/session/resources/set', '修改本会话的资源选择', configurationParams({ ...session, change: 'object' })),
+  sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null } & ConfigurationMeta>('_monkeyai/session/model/set', '给会话换模型', configurationParams({ ...session, model: 'string', thinking: 'thinking?|null' })),
+  sessionMediaModelsSet: request<{ sessionId: string; image?: string | null; video?: string | null } & ConfigurationMeta>('_monkeyai/session/media-models/set', '设置本会话选用的生图、生视频模型；给 null 清除该类型的选择，回到目录第一个', configurationParams({ ...session, image: 'string?|null', video: 'string?|null' })),
+  sessionThinkingSet: request<{ sessionId: string; thinking: ModelThinking | null } & ConfigurationMeta>('_monkeyai/session/thinking/set', '修改会话的思考深度', configurationParams({ ...session, thinking: 'thinking|null' })),
   workspaceList: request<{ sessionId: string; path?: string; offset?: number }>('_monkeyai/workspace/list', '列出工作区目录', shape({ ...session, path: 'string?', offset: 'number?' })),
   workspaceRead: request<{ sessionId: string; path: string }>('_monkeyai/workspace/read', '读取工作区文件', shape({ ...session, path: 'string' })),
   workspaceStat: request<{ sessionId: string; path: string }>('_monkeyai/workspace/stat', '读取工作区文件指纹（大小与修改时间）', shape({ ...session, path: 'string' })),
   workspaceChanges: request<{ sessionId: string }>('_monkeyai/workspace/changes', '工作区改动列表', shape(session)),
   workspaceDiff: request<{ sessionId: string; path: string }>('_monkeyai/workspace/diff', '工作区文件差异', shape({ ...session, path: 'string' })),
-  workspaceLink: request<{ sessionId: string; path: string; ttl?: number }>('_monkeyai/workspace/link', '会话工作区内一个文件的限时地址，放进 <img> 或预览窗口；ttl 毫秒，默认 12 小时、最长 24 小时', shape({ ...session, path: 'string', ttl: 'number?' })),
+  workspaceLink: request<{ sessionId: string; path: string; ttl?: number; purpose?: 'resource' | 'download' }>('_monkeyai/workspace/link', '会话文件链接；本机 ttl 毫秒、默认 12 小时、最多 24 小时，远程使用精确文件签名且最多五分钟', shape({ ...session, path: 'string', ttl: 'number?', purpose: 'string?' })),
+  fileLink: request<FileLinkRequest>('_monkeyai/files/link', '按完整设备文件引用签发远程链接；精确文件范围，最多五分钟', shape({ fileRef: 'object', purpose: 'string?' })),
   workspacePublish: request<{ sessionId: string; path: string; content: string }>('_monkeyai/workspace/publish', '把一页 HTML 挂到会话下的这个路径上，返回限时地址供内置浏览器打开；同目录的资源从工作区读', shape({ ...session, path: 'string', content: 'string' })),
   sessionWorkspace: request<{ sessionId: string }>('_monkeyai/session/workspace', '会话的工作目录、模型与能力负载 { cwd, model?, capabilities? }；宿主据此开终端、预览与内置浏览器，能力据此找回会话上下文', shape(session)),
   workspaceSearch: request<WorkspaceSearchRequest>('_monkeyai/workspace/search', '按模糊查询搜索工作区里的文件和目录；给会话 id，或首页选好的文件夹', workspaceSearchParams),
@@ -304,7 +336,18 @@ export const MONKEYAI_METHODS = {
   reportingStatus: request<Record<string, never>>('_monkeyai/reporting/status', '当前账号的会话统计上报策略与同步状态，不含会话正文', shape({})),
   authLogoutPrepare: request<Record<string, never>>('_monkeyai/auth/logout/prepare', '宿主退出前停止新输入、收尾会话并尝试排空统计上报；未确认报告留在当前账号', shape({})),
   runtimeStatus: request<Record<string, never>>('_monkeyai/runtime/status', '运行时诊断信息', shape({})),
+  operationGet: request<{ operationId: string }>('_monkeyai/operations/get', '查询当前执行设备的持久操作受理结果；未知结果不自动重放', shape({ operationId: 'string' })),
+  uploadCreate: request<UploadRequest>('_monkeyai/uploads/create', '创建绑定设备、会话和摘要的上传槽位；uploadId 重试参数必须相同', shape({ sessionId: 'string', uploadId: 'string', name: 'string', size: 'number', sha256: 'string' })),
+  uploadStatus: request<UploadIdentity>('_monkeyai/uploads/status', '查询已落盘偏移和文件引用', shape({ sessionId: 'string', uploadId: 'string' })),
+  uploadCancel: request<UploadIdentity>('_monkeyai/uploads/cancel', '取消上传槽位并回收源文件；保留消息附件副本', shape({ sessionId: 'string', uploadId: 'string' })),
+  uploadComplete: request<UploadCompleteRequest>('_monkeyai/uploads/complete', '按 operationId 持久受理上传完成；校验摘要后原子发布', shape({ sessionId: 'string', uploadId: 'string', _meta: 'object' })),
+  interactionAnswer: request<{ sessionId: string; requestId: string; interactionVersion: string; answerId: string; response: Record<string, unknown>; _meta: { operationId: string } }>('_monkeyai/session/interaction/answer', '按交互版本持久受理唯一答案；operationId 与 answerId 相同，落选回答返回 already_resolved', shape({ sessionId: 'string', requestId: 'string', interactionVersion: 'string', answerId: 'string', response: 'object', _meta: 'object' })),
   runtimeRestart: request<Record<string, never>>('_monkeyai/runtime/restart', '重启引擎', shape({})),
+  deviceRemoteStatus: request<{ refresh?: boolean }>('_monkeyai/device/remote/status', '本机远程访问状态；refresh 重试未连接的服务，只给宿主能力连接，不含凭据', shape({ refresh: 'boolean?' })),
+  devicesList: request<Record<string, never>>('_monkeyai/devices/list', '当前账号的设备目录；只给宿主能力连接，服务端身份来自可信发现', shape({})),
+  devicesConnect: request<{ serverId: string; machineId: string; connectionId?: string }>('_monkeyai/devices/connect', '申请或续期选定设备的访问票据；只给宿主能力连接，不提供 OAuth', shape({ serverId: 'string', machineId: 'string', connectionId: 'string?' })),
+  deviceRemoteSet: request<{ enabled: boolean }>('_monkeyai/device/remote/set', '本机用户开启或关闭远程访问；只给宿主能力连接，关闭先断连再同步撤销', shape({ enabled: 'boolean' })),
+  deviceRemotePower: request<{ state: 'suspend' | 'resume' }>('_monkeyai/device/remote/power', '宿主休眠前关闭远程连接，恢复后重建授权与隧道；只给能力连接', shape({ state: ['suspend', 'resume'] })),
   gatewayImageModel: request<{ sessionId?: string; modelId?: string }>('_monkeyai/gateway/image-model', '指定或默认图片模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程', shape({ sessionId: 'string?', modelId: 'string?' })),
   gatewayVideoModel: request<{ sessionId?: string; modelId?: string }>('_monkeyai/gateway/video-model', '指定或默认视频模型与网关调用凭据，给 sessionId 时附加统计归属请求头；只给能力进程', shape({ sessionId: 'string?', modelId: 'string?' })),
   authLogout: request<Record<string, never>>('_monkeyai/auth/logout', '退出登录：撤销这台设备的网关密钥与 OAuth token，删除凭据文件；宿主随后更新账号索引', shape({})),
@@ -370,10 +413,12 @@ export const MONKEYAI_METHODS = {
   // ---------- 运行时 → 客户端 ----------
   skillPackagesChanged: notify<SkillPackagesChanged>('_monkeyai/resources/skills/packages/changed', '技能包状态增量'),
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),
+  sessionInteractionRequest: ask<InteractionReference>('_monkeyai/session/interaction/request', '按投递引用读取交互正文；回答仍走持久受理入口'),
   sessionMessage: notify<SessionMessageNotification>('_monkeyai/session/message', '按 ID 更新完整消息，与实时增量分开处理'),
+  sessionHistoryChanged: notify<SessionHistoryChangedNotification>('_monkeyai/session/history_changed', '超大实时正文已持久保存，按修订通过 HTTP 刷新历史'),
   sessionDeleted: notify<{ sessionId: string }>('_monkeyai/session/deleted', '会话已从本机删除；单删与批删都逐个通知所有在线客户端'),
   sessionResourcesChanged: notify<SessionResourceState>('_monkeyai/session/resources/changed', '会话资源状态变化'),
-  sessionRequestCancelled: notify<{ sessionId: string; requestId: string; toolCallId?: string; reason?: string }>('_monkeyai/session/request_cancelled', '审批或提问不再需要用户回答：引擎撤回，或运行时切到免审批后代为放行（审批附带 toolCallId）'),
+  sessionRequestCancelled: notify<{ sessionId: string; requestId: string; toolCallId?: string; interactionVersion?: string; reason?: string }>('_monkeyai/session/request_cancelled', '审批或提问已结束：首答、引擎撤回或切换免审批；版本化客户端按 interactionVersion 关闭对应提示'),
   sessionToolProgress: notify<SessionToolProgressNotification>('_monkeyai/session/tool_progress', '本轮工具执行的进度快照：按更大的 sequence 原地替换进度条，轮次结束即清除；瞬态，不持久化也不回放'),
   sessionToolSummary: notify<SessionToolSummaryNotification>('_monkeyai/session/tool_summary', '一批工具完成后的展示小结，按 toolCallIds 补到已发出的工具卡上；历史随工具记录一起回放'),
   capabilitiesChanged: notify<CapabilitiesSnapshot>('_monkeyai/capabilities/changed', '在线能力变化'),
@@ -381,6 +426,7 @@ export const MONKEYAI_METHODS = {
   capabilityReset: ask<CapabilityResetRequest>('_monkeyai/capability/reset', '引擎重启：能力作废旧凭据、重新注册后应答'),
   sessionQuestion: ask<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', '引擎向用户提问（请求，需要回答）'),
   configChanged: notify<Record<string, never>>('_monkeyai/config/changed', '设置页数据需要重新读取'),
+  deviceRemoteChanged: notify<Record<string, never>>('_monkeyai/device/remote/changed', '本机远程访问状态变化，宿主重新读取状态'),
 } as const
 
 export type MonkeyaiMethodKey = keyof typeof MONKEYAI_METHODS

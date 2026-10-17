@@ -5,6 +5,26 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
+export { DIRECTORY_PAGE_ENTRIES, DIRECTORY_PATH_BYTES, checkedDirectoryPage } from './directories.ts'
+export type { DirectoryRequest, DirectoryChoice, DirectorySupport, DirectoryPage } from './directories'
+export { configReadRevision, CONFIG_RESOURCE_READ_METHODS, isConfigResourceRead } from './config-reads.ts'
+export { SESSION_STATE_DETAIL_FIELDS } from './sessions.ts'
+export { parseInteractionReference, checkedInteractionBody, INTERACTION_ANSWER_MAX_BYTES, assertInteractionAnswerSize } from './interactions.ts'
+export type { InteractionReference, InteractionBody } from './interactions'
+export { RESOURCE_WRITE_MAX_BYTES, isResourceWriteMethod, isResourceWriteRequest, checkedResourceWriteReceipt } from './resource-writes.ts'
+export type { ResourceWriteKind, ResourceWriteMethod, ResourceWriteReceipt, ResourceWriteSupport } from './resource-writes'
+export type { ConfigReadReference, ConfigReadSupport } from './config-reads'
+export { parseDeviceIdentity, parseDeviceTarget, parseDeviceFileRef, deviceKey, deviceFileKey, sameDevice, DEVICE_IDENTITY_SCHEMA, DEVICE_TARGET_SCHEMA, DEVICE_FILE_REF_SCHEMA } from './devices.ts'
+export type { DeviceIdentity, DeviceTarget, DeviceFileRef } from './devices.ts'
+export type { DeviceFileLink, FilePurpose, FileLinkSupport, FileLinkRequest } from './files'
+export { checkedDeviceFileLink } from './files.ts'
+export type { RemoteDevice, DeviceDirectory, DeviceTicket } from './device-directory.ts'
+export type { RemoteServicePhase, DeviceExecutionState, RemoteServiceStatus } from './remote-service.ts'
+export type { OperationState, OperationSupport, OperationRecord, QueueOperationReceipt, InteractionAnswerRequest, InteractionAnswerReceipt, CancellationTarget } from './operations.ts'
+export { UPLOAD_FILE_BYTES_MAX, UPLOAD_CHUNK_BYTES_MAX, UPLOAD_SOURCE_PREFIX, uploadSourceId, parseUploadRequest, parseUploadSnapshot } from './uploads.ts'
+export type { UploadRequest, UploadSnapshot, UploadSupport, UploadIdentity, UploadCompleteRequest, UploadedAttachment, ReferencedAttachment } from './uploads'
+export { DEVICE_TUNNEL_VERSION, DEVICE_PROOF_PURPOSE, DEVICE_HANDSHAKE_BYTES, DEVICE_CHALLENGE_TTL_MS, DEVICE_PROTOCOL_VERSIONS_MAX, DEVICE_PROTOCOL_VERSION_MAX, DEVICE_HELLO_SCHEMA, DEVICE_CHALLENGE_SCHEMA, DEVICE_PROOF_SCHEMA, parseDeviceHello, parseDeviceChallenge, parseDeviceProof, deviceProofInput } from './device-tunnel.ts'
+export type { DeviceHello, DeviceChallenge, DeviceProof, DeviceProtocols } from './device-tunnel.ts'
 export const PROTOCOL_VERSION = '0.1.0'
 export type { CreditAmount, CreditAccount, BillingCategory, BillingMode, CreditEntryType, OpenEnum, BillingPolicy, BillingOverview, CreditEntry, CreditEntriesQuery, CreditEntriesPage, BillingIssue, BillingResult } from './billing'
 export { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, creditUnits, isCreditAmount, isBillingTimestamp } from './billing.ts'
@@ -60,7 +80,10 @@ export type {
   SessionOutline,
   SessionOutlineEntry,
   SessionStateNotification,
+  SessionStateDetailField,
+  SessionStateDetails,
   SessionMessageNotification,
+  SessionHistoryChangedNotification,
   SessionToolProgressNotification,
   SessionToolSummaryNotification,
   SessionUpdatePosition,
@@ -71,6 +94,7 @@ export type {
   SessionQueueSnapshot,
   SessionQueueRequest,
   SessionQueueResponse,
+  SessionQueueReceipt,
   SessionFileChange,
   SessionFilePreview,
   WorkspaceFileEntry,
@@ -173,7 +197,7 @@ export type {
 export type { Project, ProjectInput, ProjectUpdate, ProjectMove, ProjectSort } from './projects'
 export { PROJECT_SORTS, DEFAULT_PROJECT_SORT, isProjectSort } from './projects.ts'
 export type { RuntimeEndpoint } from './runtime-endpoint'
-export { RUNTIME_ACP_PATH, RUNTIME_ACP_SUBPROTOCOL, RUNTIME_TOKEN_SUBPROTOCOL_PREFIX, runtimeAcpTarget, runtimeCapabilityUrl } from './runtime-endpoint.ts'
+export { RUNTIME_ACP_PATH, RUNTIME_ACP_SUBPROTOCOL, RUNTIME_TOKEN_SUBPROTOCOL_PREFIX, REMOTE_ACP_FRAME_BYTES, assertRemoteAcpRequestSize, runtimeAcpTarget, runtimeCapabilityUrl } from './runtime-endpoint.ts'
 export type { CapabilityManifest, CapabilityMcpServer, CapabilityProfile, CapabilityRule, CapabilityPhase, CapabilityServerAccess, CapabilitySessionRequest, CapabilityCreateResponse, CapabilityResetRequest, CapabilityStatus, CapabilitiesSnapshot, CapabilityAvailability } from './capabilities'
 export { CAPABILITY_SESSION_HEADER, CAPABILITY_MANIFEST_SCHEMA, parseCapabilityManifest, isManifestError } from './capabilities.ts'
 export type { ReportingStatus } from './reporting'

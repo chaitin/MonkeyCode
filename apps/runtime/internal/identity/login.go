@@ -1,4 +1,4 @@
-// [INPUT]: 依赖 identity 的 OAuth 端点、凭据封装与回环 HTTP 服务。
+// [INPUT]: 依赖 OAuth 端点与权限发现、凭据封装及回环 HTTP 服务。
 // [OUTPUT]: 提供 Authorize、Login、Session 保存与撤销、LogoutStored。
 // [POS]: 身份模块的交互登录入口；授权结果交给宿主选定 profile，页面由 login_page.go 渲染。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -80,8 +80,8 @@ func pkceChallenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// authorizeURL 拼授权地址；查询参数与 main/oauth.ts 一致。
-func authorizeURL(endpoint, redirectURI, challenge, state string) (string, error) {
+// authorizeURL 显式申请服务端支持的 Desktop 权限；空 scope 保留旧服务端默认授权。
+func authorizeURL(endpoint, redirectURI, challenge, state, scope string) (string, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
 		return "", err
@@ -93,6 +93,9 @@ func authorizeURL(endpoint, redirectURI, challenge, state string) (string, error
 		"code_challenge":        {challenge},
 		"code_challenge_method": {"S256"},
 		"state":                 {state},
+	}
+	if scope != "" {
+		query.Set("scope", scope)
 	}
 	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
@@ -214,7 +217,7 @@ func Authorize(ctx context.Context, o LoginOptions) (*Session, error) {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d%s", port, callbackPath)
-	authorize, err := authorizeURL(endpoints.Authorize, redirectURI, challenge, state)
+	authorize, err := authorizeURL(endpoints.Authorize, redirectURI, challenge, state, endpoints.Scope)
 	if err != nil {
 		listener.Close()
 		return nil, &OAuthError{Code: "invalid_authorize_endpoint", Message: err.Error()}

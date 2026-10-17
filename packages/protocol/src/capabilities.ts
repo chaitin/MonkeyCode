@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖字符串校验和能力会话约定。
+ * [OUTPUT]: 定义、校验并导出能力清单及 Schema，包含远程只读服务声明。
+ * [POS]: 能力提供方与 runtime 的共享契约；远程读取不授予能力进程身份。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 能力协议（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：能力就是一组 MCP 服务加一份清单。
 // 能力进程以 ACP 客户端身份连 runtime 注册清单；runtime 按清单把能力装进会话，并在会话状态变化时请求能力进程。
 
@@ -14,6 +20,8 @@ export interface CapabilityMcpServer {
   headers?: Record<string, string>
   /** 是否注入引擎配置；界面专用的服务为 false */
   agent?: boolean
+  /** 服务的全部工具均只读，允许经远程入口访问；不能与 agent 同时为 true。 */
+  remote_read?: boolean
   tools: string[]
 }
 
@@ -215,7 +223,8 @@ export function parseCapabilityManifest(value: unknown): CapabilityManifest {
       }
     }
     if (item.agent !== undefined && typeof item.agent !== 'boolean') throw new ManifestError('invalid_capability_server')
-    servers.set(item.name, { name: item.name, url: url.href, ...(headers ? { headers } : {}), agent: item.agent === true, tools: strings(item.tools, TOOL, 'invalid_capability_server') })
+    if (item.remote_read !== undefined && (typeof item.remote_read !== 'boolean' || item.remote_read && item.agent === true)) throw new ManifestError('invalid_capability_server')
+    servers.set(item.name, { name: item.name, url: url.href, ...(headers ? { headers } : {}), agent: item.agent === true, ...(item.remote_read ? { remote_read: true } : {}), tools: strings(item.tools, TOOL, 'invalid_capability_server') })
   }
   const experts = value.provides.experts === undefined ? undefined : Array.isArray(value.provides.experts) && value.provides.experts.length <= 8
     ? value.provides.experts.map(expert => {
@@ -310,8 +319,10 @@ export const CAPABILITY_MANIFEST_SCHEMA = {
         url: { type: 'string', pattern: '^http://(?:127\\.0\\.0\\.1|localhost|\\[::1\\])(?::[0-9]{1,5})?(?:/[!-~]*)?$' },
         headers: { type: 'object', maxProperties: 16, propertyNames: { pattern: HEADER.source }, additionalProperties: { type: 'string', maxLength: 4096, pattern: '^[^\\r\\n]*$' } },
         agent: { type: 'boolean' },
+        remote_read: { type: 'boolean' },
         tools: tools(512),
       },
+      not: { required: ['agent', 'remote_read'], properties: { agent: { const: true }, remote_read: { const: true } } },
     },
     profile: {
       type: 'object',

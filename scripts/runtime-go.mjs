@@ -1,3 +1,7 @@
+// [INPUT]: 依赖 Go runtime 源码、Desktop 版本和固定工具链配置。
+// [OUTPUT]: 提供 runtimeBinaryPath、buildRuntime 和按平台编译的命令入口。
+// [POS]: 开发与打包共用的 runtime 构建脚本；二进制写入 Desktop 平台资源目录。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // 把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/，
 // 与引擎同一个目录，electron-builder 再按 ${os}-${arch} 复制到 Resources/bin/。纯 Go、CGO 关闭，任何机器都能交叉编译。
 //

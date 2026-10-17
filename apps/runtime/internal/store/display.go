@@ -1,3 +1,7 @@
+// [INPUT]: 依赖引擎事件字段和共享文本规则。
+// [OUTPUT]: 提供工具标题、任务通知、压缩展示和批次摘要投影。
+// [POS]: 实时会话与历史投影共用的展示规则，避免重载前后语义分叉。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

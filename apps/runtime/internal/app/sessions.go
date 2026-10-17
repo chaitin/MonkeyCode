@@ -1,3 +1,7 @@
+// [INPUT]: 依赖会话存储、客户端订阅、项目书签与工作区预览。
+// [OUTPUT]: 注册会话与草稿查询；远程历史通过会话出站投影补齐文件身份。
+// [POS]: App 的会话数据入口；会话订阅由 Registry 跟踪，文件预览先核对历史记录。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -6,6 +10,7 @@ import (
 	"errors"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
@@ -14,6 +19,31 @@ import (
 // 会话的读路径：列表、历史分页、大纲、工具输出全文；项目与草稿。
 
 func (a *App) registerSessionReads() {
+	a.sessionReadRoute("_monkeyai/session/state/get", func(ctx context.Context, raw json.RawMessage) (any, error) {
+		p, err := checkedParams("_monkeyai/session/state/get", raw)
+		if err != nil {
+			return nil, err
+		}
+		return a.sessions.StateDetails(ctx, p["sessionId"].(string))
+	})
+	a.sessionHTTPReader("_monkeyai/session/queue", func(ctx context.Context, raw json.RawMessage) (any, error) {
+		p, err := parseParams(raw)
+		if err != nil {
+			return nil, err
+		}
+		if p["action"] != "get" {
+			return nil, denied()
+		}
+		id, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		value, err := a.sessions.ReadQueue(id)
+		if err != nil {
+			return nil, err
+		}
+		return a.sessions.ClientQueue(ctx, id, value), nil
+	})
 	a.router.Handle("session/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		sessions := []any{}
 		for _, s := range a.store.List() {
@@ -50,7 +80,7 @@ func (a *App) registerSessionReads() {
 		}
 		return map[string]any{"sessions": sessions}, nil
 	})
-	a.router.Handle("_monkeyai/session/messages", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+	a.sessionReadRoute("_monkeyai/session/messages", func(ctx context.Context, raw json.RawMessage) (any, error) {
 		p, err := parseParams(raw)
 		if err != nil {
 			return nil, err
@@ -88,7 +118,11 @@ func (a *App) registerSessionReads() {
 			}
 			options.Direction = *direction
 		}
-		return a.store.Page(sessionID, options)
+		page, err := a.store.Page(sessionID, options)
+		if err != nil {
+			return nil, err
+		}
+		return session.ClientHistory(ctx, page), nil
 	})
 	a.router.Handle("_monkeyai/session/outline", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		p, err := parseParams(raw)
@@ -108,7 +142,7 @@ func (a *App) registerSessionReads() {
 		}
 		return a.store.Outline(sessionID)
 	})
-	a.router.Handle("_monkeyai/session/tool_output", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
+	a.sessionReadRoute("_monkeyai/session/tool_output", func(ctx context.Context, raw json.RawMessage) (any, error) {
 		p, err := parseParams(raw)
 		if err != nil {
 			return nil, err
@@ -159,6 +193,9 @@ func (a *App) registerSessionReads() {
 		if err != nil {
 			return nil, err
 		}
+		if p["metadataOnly"] == true {
+			return map[string]any{"path": path, "kind": "unavailable", "tool": tool}, nil
+		}
 		preview, err := workspace.PreviewFile(path)
 		if err != nil {
 			return nil, err
@@ -194,6 +231,10 @@ func (a *App) registerSessionReads() {
 		if _, err := parseParams(raw); err != nil {
 			return nil, err
 		}
-		return store.Drafts(a.opts.ProfileDir)
+		book, err := store.Drafts(a.opts.ProfileDir)
+		if err != nil {
+			return nil, err
+		}
+		return a.clientDrafts(ctx, book), nil
 	})
 }

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖资源目录、连接器和技能准备类型。
+ * [OUTPUT]: 定义资源选择、引擎展示快照与带配置版本的会话资源状态。
+ * [POS]: 客户端与 runtime 共用的资源契约。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { AgentConnector, ConnectorDependency, LocalizedText, ResourceIssue, ResourceOwnership, ResourceTag, SkillPackageState } from './resources'
 /** Client resource choices and presentation-safe engine snapshots. */
 export interface ToolFilter {
@@ -140,6 +146,8 @@ export interface ConversationRule extends ResourceOwnership, LocalizedText {
 export interface RemovedSkill { id: string; name: string | null }
 
 export interface SessionResourceState {
+  /** 与会话状态同时读取，用于提交资源选择时拒绝过期窗口。 */
+  configurationRevision?: number
   /** 最近一次自动移除的通知；notice 唯一标识一次移除，at 为移除时间（毫秒） */
   removedSkills?: { notice: string; at: number; skills: RemovedSkill[] }
   skillSelectionNeedsReview?: boolean

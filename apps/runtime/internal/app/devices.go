@@ -1,0 +1,118 @@
+// [INPUT]: 依赖本机能力连接、设备服务状态和显式开关请求。
+// [OUTPUT]: 注册本机远程状态、开关与休眠恢复方法。
+// [POS]: 宿主到执行设备服务的边界；远程普通客户端不能操作发布开关。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+package app
+
+import (
+	"context"
+	"errors"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
+)
+
+func (a *App) registerDeviceService() {
+	a.withParams("_monkeyai/devices/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if !a.clients.IsCapability(conn) {
+			return nil, jsonrpc.InvalidRequest("capability_only")
+		}
+		if a.api == nil {
+			return controlplane.DeviceDirectory{Devices: []controlplane.RemoteDevice{}}, nil
+		}
+		metadata, err := a.api.DiscoverRuntime(ctx)
+		if err != nil {
+			return nil, deviceAPIError(err)
+		}
+		result, err := a.api.ListDevices(ctx, metadata, a.opts.UserID)
+		if err != nil {
+			return nil, deviceAPIError(err)
+		}
+		return result, nil
+	})
+	a.withParams("_monkeyai/devices/connect", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if !a.clients.IsCapability(conn) {
+			return nil, jsonrpc.InvalidRequest("capability_only")
+		}
+		if a.api == nil {
+			return nil, jsonrpc.InvalidRequest("remote_access_unsupported")
+		}
+		metadata, err := a.api.DiscoverRuntime(ctx)
+		if err != nil {
+			return nil, deviceAPIError(err)
+		}
+		if metadata == nil || !metadata.Features["runtime_relay"] {
+			return nil, jsonrpc.InvalidRequest("remote_access_unsupported")
+		}
+		if metadata.ServerID != p["serverId"] {
+			return nil, jsonrpc.InvalidRequest("device_target_changed")
+		}
+		connection, _ := p["connectionId"].(string)
+		result, err := a.api.ConnectDevice(ctx, p["machineId"].(string), connection)
+		if err != nil {
+			return nil, deviceAPIError(err)
+		}
+		// 文件域名来自本机身份层已经核验的发现结果，不采信目标 runtime 自报的 URL。
+		result.FilesOrigin = metadata.FilesOrigin
+		return result, nil
+	})
+	a.withParams("_monkeyai/device/remote/status", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if !a.clients.IsCapability(conn) {
+			return nil, jsonrpc.InvalidRequest("capability_only")
+		}
+		if a.deviceService == nil {
+			return remote.ServiceStatus{Phase: "unsupported"}, nil
+		}
+		if p["refresh"] == true {
+			a.deviceService.Refresh()
+		}
+		return a.deviceService.Status(), nil
+	})
+	a.withParams("_monkeyai/device/remote/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if !a.clients.IsCapability(conn) {
+			return nil, jsonrpc.InvalidRequest("capability_only")
+		}
+		if a.deviceService == nil {
+			return nil, jsonrpc.InvalidRequest("remote_access_unsupported")
+		}
+		status, err := a.deviceService.SetEnabled(ctx, p["enabled"].(bool))
+		if err != nil {
+			reason := status.Reason
+			if reason == "" {
+				reason = "remote_access_unavailable"
+			}
+			return nil, jsonrpc.InvalidRequest(reason)
+		}
+		return status, nil
+	})
+	a.withParams("_monkeyai/device/remote/power", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if !a.clients.IsCapability(conn) {
+			return nil, jsonrpc.InvalidRequest("capability_only")
+		}
+		if a.deviceService != nil {
+			if p["state"] == "suspend" {
+				a.deviceService.Pause()
+			} else {
+				a.deviceService.Start()
+			}
+		}
+		return map[string]any{}, nil
+	})
+}
+
+func deviceAPIError(err error) error {
+	var api *controlplane.Error
+	if errors.As(err, &api) {
+		switch api.Code {
+		case "device_offline", "device_revoked", "permission_denied", "upgrade_required", "authorization_state_unavailable", "connection_expired", "device_connection_limit":
+			return jsonrpc.InvalidRequest(api.Code)
+		}
+	}
+	for _, known := range []error{controlplane.ErrDeviceDirectory, controlplane.ErrDeviceTicket, controlplane.ErrRuntimeMetadata, controlplane.ErrRuntimeUpgrade} {
+		if errors.Is(err, known) {
+			return jsonrpc.InvalidRequest(known.Error())
+		}
+	}
+	return jsonrpc.InvalidRequest("remote_access_unavailable")
+}

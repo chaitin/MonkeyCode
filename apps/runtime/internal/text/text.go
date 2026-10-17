@@ -1,3 +1,7 @@
+// [INPUT]: 依赖标准 Unicode 与字符串操作。
+// [OUTPUT]: 提供与 TypeScript 一致的码点计数、截断、排序和空白规则。
+// [POS]: runtime 跨语言文本契约；由共享向量验证一致性。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package text 是跨实现一致的字符串规则（docs/RUNTIME-ARCHITECTURE.md 11.1 的移植约定），
 // 与 packages/protocol/src/text.ts 逐条对应：长度与截断按码点，排序按码点序，空白按 JS 正则 \s 的字符集。
 // 测试向量在 packages/contract/vectors/text.json。

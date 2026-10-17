@@ -1,3 +1,7 @@
+// [INPUT]: 依赖真实临时工作区和路径、搜索、预览入口。
+// [OUTPUT]: 验证原始 cwd、真实根目录、文件 URI 和越界拒绝。
+// [POS]: 工作区边界回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package workspace
 
 import (

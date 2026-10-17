@@ -1,3 +1,7 @@
+// [INPUT]: 依赖隔离 HTTP 控制面、凭据文件和身份生命周期。
+// [OUTPUT]: 提供 OAuth 测试替身，验证续期、重新登录、退出和凭据重读。
+// [POS]: identity 的持久化与并发集成回归；替身不声明新增 scope，覆盖旧服务端路径。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
 import (

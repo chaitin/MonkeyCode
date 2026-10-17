@@ -1,0 +1,17 @@
+# apps/runtime/internal/tunnel/
+
+> L2 | 父级: [guidelines.md](../../guidelines.md)
+
+成员清单：
+
+- `protocol.go`：设备握手消息、本机协议能力及版本边界；只绑定身份允许零执行授权版本，发布和附着必须已有授权。
+- `control.go`：反向控制流的 HTTP 路径、租约回应、在线确认与有界事件格式。
+- `codec.go`：握手与访问授权共用的严格 JSON 解码；字符串和整数数组有界，拒绝未知、重复字段和无效 Unicode。
+- `proof.go`：Ed25519 设备证明的规范输入和验证；hello 数组末尾签入 acp、runtime_api 版本范围。
+- `proof_test.go`：共享签名向量、能力篡改、版本边界、只绑定的零执行授权版本、严格解码与模糊输入验证。
+- `connection.go`：WS/WSS 出站握手与 ready 持久化确认；公开地址协议匹配隧道，拒绝身份不匹配和重定向；保留 Upgrade 前与 401/403 匹配的已知认证错误码。
+- `streams.go`：双通道使用的有界 yamux 流；重新设置 WebSocket 帧上限并回收取消后的迟到流。
+
+本包只建立传输和证明执行设备身份，业务请求仍需验证控制端访问权限。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

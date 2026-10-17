@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议导出、清单解析器、Schema 和边界样例。
+ * [OUTPUT]: 验证生成文件与输入校验一致，包含远程只读服务约束。
+ * [POS]: 跨语言协议的生成与声明回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -18,6 +24,9 @@ const base = (extra: Record<string, unknown> = {}) => ({ schema_version: 1, kind
 
 /** [说明, 清单, 解析器是否接受, schema 是否接受（省略时与解析器相同）] */
 const SAMPLES: [string, unknown, boolean, boolean?][] = [
+  ['remote read UI', base({ provides: { mcp: [server({ agent: false, remote_read: true })] } }), true],
+  ['remote read engine rejected', base({ provides: { mcp: [server({ agent: true, remote_read: true })] } }), false],
+  ['remote read boolean required', base({ provides: { mcp: [server({ agent: false, remote_read: 'yes' })] } }), false],
   ['minimal', { schema_version: 1, kind: 'capability', id: 'a', version: '1', provides: {} }, true],
   ['servers, experts, profiles', base({
     provides: { mcp: [server({ headers: { 'X-Token': 'secret' } }), server({ name: 'ui', agent: false, url: 'http://localhost:4100/ui', tools: ['ui_call'] })], experts: [{ id: 'designer', path: '/opt/experts/designer' }, { id: 'win', path: 'C:\\experts\\win' }] },

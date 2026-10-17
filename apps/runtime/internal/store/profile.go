@@ -1,10 +1,11 @@
-// [INPUT]: 依赖 profile 路径、目录可用性检查与 store 的 JSON 文件读写。
+// [INPUT]: 依赖 profile 路径、设备文件引用校验与 JSON 文件读写。
 // [OUTPUT]: 提供项目书签与草稿类型，以及项目读写、排序和草稿读取函数。
 // [POS]: runtime 的 profile 数据文件边界；projects.json 与 drafts.json 按账号目录保存。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/device"
 	"github.com/google/uuid"
 )
 
@@ -49,9 +51,10 @@ func Projects(profileDir string) ([]Project, error) {
 }
 
 type DraftFile struct {
-	Name string   `json:"name"`
-	URI  string   `json:"uri"`
-	Size *float64 `json:"size,omitempty"`
+	Name    string          `json:"name"`
+	URI     string          `json:"uri"`
+	Size    *float64        `json:"size,omitempty"`
+	FileRef *device.FileRef `json:"fileRef,omitempty"`
 }
 
 type Draft struct {
@@ -91,6 +94,14 @@ func validateDraft(raw RawDraft) (Draft, bool) {
 			return Draft{}, false
 		}
 		draftFile := DraftFile{Name: name, URI: uri}
+		if value, supplied := file["fileRef"]; supplied {
+			data, _ := json.Marshal(value)
+			ref, err := device.ParseFileRef(data)
+			if err != nil {
+				return Draft{}, false
+			}
+			draftFile.FileRef = &ref
+		}
 		if size, ok := file["size"].(float64); ok {
 			draftFile.Size = &size
 		}

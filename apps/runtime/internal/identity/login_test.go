@@ -1,3 +1,7 @@
+// [INPUT]: 依赖授权地址编码、PKCE 与随机 state 生成。
+// [OUTPUT]: 验证显式 scope 与旧服务端授权地址、PKCE 向量和随机性。
+// [POS]: identity 登录参数回归；完整发现与回调流程由 oauth_test.go 验证。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
 import (
@@ -15,7 +19,7 @@ func TestPKCEChallenge(t *testing.T) {
 }
 
 func TestAuthorizeURL(t *testing.T) {
-	got, err := authorizeURL("https://example.invalid/oauth/authorize", "http://127.0.0.1:4321/oauth/callback", "challenge", "state-1")
+	got, err := authorizeURL("https://example.invalid/oauth/authorize", "http://127.0.0.1:4321/oauth/callback", "challenge", "state-1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +38,18 @@ func TestAuthorizeURL(t *testing.T) {
 	}
 	if len(query) != 6 {
 		t.Errorf("unexpected extra query parameters: %v", query)
+	}
+}
+
+func TestAuthorizeURLIncludesScope(t *testing.T) {
+	const scope = "device:bind device:publish session:read"
+	got, err := authorizeURL("https://example.invalid/oauth/authorize", "http://127.0.0.1:4321/oauth/callback", "challenge", "state-1", scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil || parsed.Query().Get("scope") != scope || len(parsed.Query()["scope"]) != 1 {
+		t.Fatalf("scope was not encoded as one OAuth parameter: %q, %v", got, err)
 	}
 }
 

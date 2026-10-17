@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 runtime、引擎记录与可控文件系统权限。
+ * [OUTPUT]: 验证队列写入失败的错误、附件保留及发送占位保护。
+ * [POS]: 队列持久化的故障回归；仅在权限能阻止写入的平台执行。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, writeFileSync } from 'node:fs'

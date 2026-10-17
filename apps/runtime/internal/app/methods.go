@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 提供ACP 初始化、配置和宿主请求路由，包括容器输入的独立标题生成。
+ * [OUTPUT]: 提供 ACP 初始化、会话变更、配置及能力请求路由，支持容器提示词独立标题。
  * [POS]: 对客户端暴露经过校验的运行时能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
-	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
@@ -31,15 +31,23 @@ type handler = func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage
 // withParams 先按方法表校验形状，再交给处理函数。
 func (a *App) withParams(method string, run func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error)) {
 	a.router.Handle(method, func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
-		p, err := parseParams(raw)
+		p, err := checkedParams(method, raw)
 		if err != nil {
-			return nil, err
-		}
-		if err := validateShape(method, p); err != nil {
 			return nil, err
 		}
 		return run(ctx, conn, p)
 	})
+}
+
+func checkedParams(method string, raw json.RawMessage) (params, error) {
+	p, err := parseParams(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateShape(method, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 func (a *App) requireSession(id string) error {
@@ -58,16 +66,29 @@ func (a *App) registerMethods() {
 	a.registerSessionReads()
 	a.registerSessionWrites()
 	a.registerWorkspace()
+	a.registerDirectories()
 	a.registerConfig()
 	a.registerResources()
+	a.registerDeviceService()
+	a.registerOperations()
+	a.registerInteractionOperations()
+	a.registerUploads()
+	a.registerFileLinks()
 }
 
 type initializeParams struct {
 	ProtocolVersion    int `json:"protocolVersion"`
 	ClientCapabilities struct {
 		Meta struct {
-			Role             string `json:"role"`
-			MessageSnapshots bool   `json:"messageSnapshots"`
+			Role               string `json:"role"`
+			MessageSnapshots   bool   `json:"messageSnapshots"`
+			InteractionReplies bool   `json:"interactionReplies"`
+			HistoryHTTP        bool   `json:"historyHTTP"`
+			QueueHTTP          bool   `json:"queueHTTP"`
+			HistoryRefresh     bool   `json:"historyRefresh"`
+			ConfigHTTP         bool   `json:"configHTTP"`
+			StateHTTP          bool   `json:"stateHTTP"`
+			InteractionHTTP    bool   `json:"interactionHTTP"`
 		} `json:"_meta"`
 	} `json:"clientCapabilities"`
 }
@@ -81,12 +102,44 @@ func (a *App) registerACP() {
 			}
 		}
 		a.clients.SetSnapshots(conn, p.ClientCapabilities.Meta.MessageSnapshots)
+		a.clients.SetInteractionReplies(conn, p.ClientCapabilities.Meta.InteractionReplies)
+		a.clients.SetHistoryHTTP(conn, p.ClientCapabilities.Meta.HistoryHTTP && access.FromContext(ctx) != nil && a.sessionReaders["_monkeyai/session/messages"] != nil)
+		a.clients.SetQueueHTTP(conn, p.ClientCapabilities.Meta.QueueHTTP && access.FromContext(ctx) != nil && a.sessionReaders["_monkeyai/session/queue"] != nil)
+		a.clients.SetHistoryRefresh(conn, p.ClientCapabilities.Meta.HistoryRefresh && p.ClientCapabilities.Meta.MessageSnapshots && a.clients.HistoryHTTP(conn))
+		a.clients.SetConfigHTTP(conn, p.ClientCapabilities.Meta.ConfigHTTP && access.FromContext(ctx) != nil && a.configReads)
+		a.clients.SetStateHTTP(conn, p.ClientCapabilities.Meta.StateHTTP && access.FromContext(ctx) != nil && a.sessionReaders["_monkeyai/session/state/get"] != nil)
+		a.clients.SetInteractionHTTP(conn, p.ClientCapabilities.Meta.InteractionHTTP && p.ClientCapabilities.Meta.InteractionReplies && access.FromContext(ctx) != nil && a.operations != nil)
 		capability := p.ClientCapabilities.Meta.Role == "capability"
-		// 能力进程的身份只认不带 Origin 的本机连接：页面拿着连接 token 也不能自称能力进程去要网关密钥、动凭据
-		if capability && a.clients.IsPage(conn) {
+		// 隧道连接即使没有 Origin，也只能使用已核验的普通客户端权限。
+		if capability && (a.clients.IsPage(conn) || access.FromContext(ctx) != nil) {
 			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_role_not_allowed"})
 		}
 		a.clients.SetCapability(conn, capability)
+		meta := map[string]any{"capabilities": a.capabilityMeta()}
+		if access.FromContext(ctx) != nil && a.resourceWritesAvailable() {
+			meta["resourceWrites"] = map[string]any{"version": 1, "maxBytes": resourceWriteMaxBytes, "kinds": []string{"rule", "skill", "expert"}}
+		}
+		if access.FromContext(ctx) != nil && a.operations != nil {
+			meta["interactionReads"] = map[string]any{"version": 1, "maxBytes": readMaxBytes}
+		}
+		if access.FromContext(ctx) != nil && len(a.sessionReaders) != 0 {
+			meta["sessionReads"] = map[string]any{"version": 1, "maxBytes": readMaxBytes, "queue": a.sessionReaders["_monkeyai/session/queue"] != nil, "refresh": true, "state": 1}
+		}
+		if access.FromContext(ctx) != nil && a.configReads {
+			meta["configReads"] = map[string]any{"version": 1, "maxBytes": readMaxBytes, "resources": 1}
+		}
+		if operations := a.operationCapabilities(ctx); operations != nil {
+			meta["operations"] = operations
+		}
+		if uploads := a.uploadCapabilities(ctx); uploads != nil {
+			meta["uploads"] = uploads
+		}
+		if files := a.fileCapabilities(ctx); files != nil {
+			meta["fileLinks"] = files
+		}
+		if directories := a.directoryCapabilities(ctx); directories != nil {
+			meta["directories"] = directories
+		}
 		return map[string]any{
 			"protocolVersion": ProtocolVersion,
 			"agentCapabilities": map[string]any{
@@ -94,7 +147,7 @@ func (a *App) registerACP() {
 				"promptCapabilities":  map[string]any{"image": false, "embeddedContext": true},
 				"sessionCapabilities": map[string]any{"list": map[string]any{}, "delete": map[string]any{}, "close": map[string]any{}},
 				// 在线能力：界面据此决定显示哪些入口
-				"_meta": map[string]any{"capabilities": a.capabilityMeta()},
+				"_meta": meta,
 			},
 			"agentInfo": map[string]any{"name": "monkeyai-runtime", "version": Version},
 		}, nil
@@ -102,14 +155,7 @@ func (a *App) registerACP() {
 	a.router.Handle("authenticate", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		return map[string]any{}, nil
 	})
-	a.withParams("session/new", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		cwd, _ := p["cwd"].(string)
-		var meta map[string]any
-		if value, ok := p["_meta"].(map[string]any); ok {
-			meta = value
-		}
-		return a.sessions.NewSession(ctx, cwd, meta, conn)
-	})
+	a.withParams("session/new", a.newSessionOperation)
 	a.withParams("session/load", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
 		if err != nil {
@@ -126,6 +172,10 @@ func (a *App) registerACP() {
 		if list, ok := p["prompt"].([]any); ok {
 			for _, item := range list {
 				if block, ok := item.(map[string]any); ok {
+					uri, _ := block["uri"].(string)
+					if access.FromContext(ctx) != nil && block["type"] == "resource_link" && strings.HasPrefix(uri, "file:") {
+						return nil, jsonrpc.InvalidParams("remote_upload_required")
+					}
 					blocks = append(blocks, block)
 				}
 			}
@@ -137,7 +187,7 @@ func (a *App) registerACP() {
 		if err != nil {
 			return nil, err
 		}
-		return nil, a.sessions.Cancel(ctx, id)
+		return a.cancelOperation(ctx, p, id)
 	})
 	a.withParams("session/set_mode", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
@@ -148,10 +198,11 @@ func (a *App) registerACP() {
 		if err != nil {
 			return nil, err
 		}
-		if err := a.sessions.SetMode(ctx, id, mode, conn); err != nil {
+		revision, err := configurationRevision(ctx, p)
+		if err != nil {
 			return nil, err
 		}
-		return map[string]any{}, nil
+		return a.sessions.SetMode(ctx, id, mode, conn, revision)
 	})
 	a.withParams("session/close", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
@@ -168,14 +219,11 @@ func (a *App) registerACP() {
 		if err != nil {
 			return nil, err
 		}
-		deleteWorkspace := false
-		if meta, ok := p["_meta"].(map[string]any); ok {
-			deleteWorkspace = meta["deleteWorkspace"] == true
-		}
-		if err := a.deleteSession(ctx, id, deleteWorkspace); err != nil {
+		deleteWorkspace, err := deleteWorkspaceOption(p)
+		if err != nil {
 			return nil, err
 		}
-		return map[string]any{}, nil
+		return a.deleteOperation(ctx, p, id, deleteWorkspace)
 	})
 }
 
@@ -208,16 +256,7 @@ func (a *App) registerSessionWrites() {
 			return nil, err
 		}
 		deleteWorkspace := p["deleteWorkspace"] == true
-		deleted := []string{}
-		failed := []map[string]any{}
-		for _, id := range unique {
-			if err := a.deleteSession(ctx, id, deleteWorkspace); err != nil {
-				failed = append(failed, map[string]any{"sessionId": id, "reason": err.Error()})
-			} else {
-				deleted = append(deleted, id)
-			}
-		}
-		return map[string]any{"deleted": deleted, "failed": failed}, nil
+		return a.deleteManyOperation(ctx, p, unique, deleteWorkspace)
 	})
 	a.withParams("_monkeyai/session/generate-title", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
@@ -350,7 +389,7 @@ func (a *App) registerSessionWrites() {
 		if err != nil {
 			return nil, err
 		}
-		return a.sessions.Queue(ctx, request, conn)
+		return a.queueOperation(ctx, conn, p, request)
 	})
 	a.withParams("_monkeyai/session/compact", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
@@ -387,7 +426,11 @@ func (a *App) registerSessionWrites() {
 		if err != nil {
 			return nil, err
 		}
-		return a.sessions.SetModel(ctx, id, model, thinking, present, conn)
+		revision, err := configurationRevision(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return a.sessions.SetModel(ctx, id, model, thinking, present, conn, revision)
 	})
 	// 会话选用的媒体模型：只改会话元数据，不通知引擎；生成时由 gateway/*-model 作为默认值读取。
 	a.withParams("_monkeyai/session/media-models/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -413,17 +456,11 @@ func (a *App) registerSessionWrites() {
 		if len(patch) == 0 {
 			return nil, jsonrpc.InvalidParams("missing_media_model")
 		}
-		if _, err := a.store.SetState(id, patch, false); err != nil {
-			return nil, err
-		}
-		info, err := a.store.Get(id)
+		revision, err := configurationRevision(ctx, p)
 		if err != nil {
 			return nil, err
 		}
-		if info == nil {
-			return nil, jsonrpc.ResourceNotFound(id)
-		}
-		return map[string]any{"mediaImageModelId": info.MediaImageModelID, "mediaVideoModelId": info.MediaVideoModelID}, nil
+		return a.sessions.SetMediaModels(ctx, id, patch, conn, revision)
 	})
 	a.withParams("_monkeyai/session/thinking/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
@@ -434,7 +471,11 @@ func (a *App) registerSessionWrites() {
 		if err != nil {
 			return nil, err
 		}
-		return a.sessions.SetThinking(ctx, id, present, thinking, conn)
+		revision, err := configurationRevision(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return a.sessions.SetThinking(ctx, id, present, thinking, conn, revision)
 	})
 	a.withParams("_monkeyai/session/resources", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
@@ -455,7 +496,11 @@ func (a *App) registerSessionWrites() {
 		var change store.PreferenceChange
 		data, _ := json.Marshal(raw)
 		_ = json.Unmarshal(data, &change)
-		return a.sessions.ChangeResources(ctx, id, change)
+		revision, err := configurationRevision(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return a.sessions.ChangeResources(ctx, id, change, revision)
 	})
 	a.withParams("_monkeyai/session/workspace", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
@@ -492,168 +537,11 @@ func (a *App) registerSessionWrites() {
 	})
 }
 
-// mediaModelValue 解析一次会话级媒体模型设置：null 表示清除（写 nil 让 applyPatch 删键），
-// 字符串必须是目录里存在的对应类型模型；目录尚未就绪时不拦，读取时仍会回落。
-func (a *App) mediaModelValue(raw any, kind string) (any, error) {
-	if raw == nil {
-		return nil, nil
-	}
-	value, ok := raw.(string)
-	if !ok || strings.TrimSpace(value) == "" {
-		return nil, jsonrpc.InvalidParams("invalid_media_model")
-	}
-	if a.configSync != nil {
-		exists := false
-		if kind == "image" {
-			exists = a.configSync.ImageModelByID(value) != nil
-		} else {
-			exists = a.configSync.VideoModelByID(value) != nil
-		}
-		if !exists {
-			return nil, jsonrpc.InvalidParams("unknown_model")
-		}
-	}
-	return value, nil
-}
-
-// sessionMediaModel 读会话选定的媒体模型；会话缺失或读取失败时返回空串，交由目录第一个兜底。
-func (a *App) sessionMediaModel(raw any, pick func(*store.SessionInfo) string) string {
-	id, _ := raw.(string)
-	if id == "" {
-		return ""
-	}
-	info, err := a.store.Get(id)
-	if err != nil || info == nil {
-		return ""
-	}
-	return pick(info)
-}
-
-// parseQueueRequest 按 queueParams 的规则校验。
-func parseQueueRequest(p params) (session.QueueRequest, error) {
-	var request session.QueueRequest
-	id, err := p.requireString("sessionId")
-	if err != nil {
-		return request, err
-	}
-	request.SessionID = id
-	action, err := p.requireEnum("action", "get", "add", "update", "move", "remove", "resume", "sendNow", "beginEdit", "endEdit")
-	if err != nil {
-		return request, err
-	}
-	request.Action = action
-	if action == "get" || action == "resume" {
-		return request, nil
-	}
-	request.ID, err = p.requireString("id")
-	if err != nil {
-		return request, err
-	}
-	if !session.ValidateQueueID(request.ID) {
-		return request, jsonrpc.InvalidParams("invalid_id")
-	}
-	if action == "move" {
-		value, present := p["beforeId"]
-		if !present {
-			return request, jsonrpc.InvalidParams("missing_beforeId")
-		}
-		request.HasBeforeID = true
-		if value != nil {
-			before, ok := value.(string)
-			if !ok {
-				return request, jsonrpc.InvalidParams("invalid_beforeId")
-			}
-			request.BeforeID = &before
-		}
-	}
-	if action == "add" {
-		sendIfIdle, err := p.optionalBool("sendIfIdle")
-		if err != nil {
-			return request, err
-		}
-		request.SendIfIdle = sendIfIdle != nil && *sendIfIdle
-	}
-	if action == "beginEdit" || action == "endEdit" {
-		request.EditID, err = p.requireString("editId")
-		if err != nil {
-			return request, err
-		}
-		request.HasEditID = true
-	}
-	if action == "add" || action == "update" {
-		request.Text, err = p.requireString("text")
-		if err != nil {
-			return request, err
-		}
-		if value, present := p["attachments"]; present && value != nil {
-			list, ok := value.([]any)
-			if !ok {
-				return request, jsonrpc.InvalidParams("invalid_attachments")
-			}
-			for _, item := range list {
-				attachment, ok := item.(map[string]any)
-				if !ok {
-					return request, jsonrpc.InvalidParams("params_object_required")
-				}
-				uri, err := params(attachment).requireString("uri")
-				if err != nil {
-					return request, err
-				}
-				name, err := params(attachment).requireString("name")
-				if err != nil {
-					return request, err
-				}
-				input := session.QueueAttachmentInput{URI: uri, Name: name}
-				if node, ok := attachment["canvasNodeId"].(string); ok {
-					input.CanvasNodeID = node
-				}
-				request.Attachments = append(request.Attachments, input)
-			}
-		}
-		if value, present := p["keepAttachments"]; present && value != nil {
-			keep, err := p.requireStrings("keepAttachments")
-			if err != nil {
-				return request, err
-			}
-			request.KeepAttachments = keep
-			request.HasKeep = true
-		}
-		if value, present := p["editId"]; present && value != nil {
-			editID, ok := value.(string)
-			if !ok {
-				return request, jsonrpc.InvalidParams("invalid_editId")
-			}
-			request.EditID = editID
-			request.HasEditID = true
-		}
-		if value, present := p["canvasNodes"]; present && value != nil {
-			data, _ := json.Marshal(value)
-			var nodes []store.CanvasNodeRef
-			if json.Unmarshal(data, &nodes) != nil || len(nodes) > 32 {
-				return request, jsonrpc.InvalidParams("invalid_canvas_nodes")
-			}
-			seen := map[string]bool{}
-			for i := range nodes {
-				node := &nodes[i]
-				node.Title = strings.TrimSpace(node.Title)
-				if node.ID == "" || len(node.ID) > 256 || node.Title == "" || text.CodePointLength(node.Title) > 256 || (node.NodeType != "image" && node.NodeType != "html" && node.NodeType != "video" && node.NodeType != "audio" && node.NodeType != "text" && node.NodeType != "media-project") || seen[node.ID] {
-					return request, jsonrpc.InvalidParams("invalid_canvas_nodes")
-				}
-				seen[node.ID] = true
-			}
-			request.CanvasNodes = nodes
-			request.HasCanvasNodes = true
-		}
-	}
-	if request.HasEditID && request.EditID != "" && !session.ValidateQueueID(request.EditID) {
-		return request, jsonrpc.InvalidParams("invalid_editId")
-	}
-	return request, nil
-}
-
 func (a *App) registerConfig() {
+	a.initReadHTTP()
+	a.configReads = true
 	a.withParams("_monkeyai/config/get", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/sync", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if a.configSync == nil {
@@ -662,7 +550,7 @@ func (a *App) registerConfig() {
 		_ = a.configSync.Refresh(ctx)
 		a.sessions.Resources().RefreshCatalogs()
 		go a.sessions.Resources().Apply(context.Background())
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/runtime/status", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		var serverURL any
@@ -716,7 +604,7 @@ func (a *App) registerConfig() {
 		}
 		a.prepareDefaultSkills(previous, preferences)
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/config/display/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		toolSummaries, err := p.optionalBool("tool_summaries")
@@ -728,7 +616,7 @@ func (a *App) registerConfig() {
 		}
 		a.sessions.RefreshDisplayPreferences()
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
-		return a.configView(), nil
+		return a.configReply(ctx, conn), nil
 	})
 	a.withParams("_monkeyai/preferences/model-thinking/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		model, err := p.requireString("model")
@@ -758,169 +646,9 @@ func (a *App) registerConfig() {
 		}
 		return nil, jsonrpc.ResourceNotFound(model)
 	})
-	a.withParams("_monkeyai/draft/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		target, err := p.requireObject("target")
-		if err != nil {
-			return nil, err
-		}
-		draftValue, present := p["draft"]
-		if !present {
-			return nil, jsonrpc.InvalidParams("missing_draft")
-		}
-		var draft *draftInput
-		if draftValue != nil {
-			object, ok := draftValue.(map[string]any)
-			if !ok {
-				return nil, jsonrpc.InvalidParams("invalid_draft")
-			}
-			draft = &draftInput{}
-			draft.Text = object["text"]
-			if files, ok := object["files"].([]any); ok {
-				draft.Files = files
-			}
-		}
-		if sessionID, ok := target["sessionId"].(string); ok {
-			if err := a.requireSession(sessionID); err != nil {
-				return nil, err
-			}
-			return a.setDraft(sessionID, "", draft)
-		}
-		newSession, ok := target["newSession"].(string)
-		if !ok || newSession == "" {
-			return nil, jsonrpc.InvalidParams("invalid_target")
-		}
-		return a.setDraft("", newSession, draft)
-	})
+	a.registerDrafts()
 	a.registerReporting()
-	a.withParams("_monkeyai/auth/logout", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		a.reporting.Pause()
-		if a.configSync != nil {
-			// 网关密钥的撤销要用 access token，先撤它再撤 token
-			a.configSync.RevokeKey(ctx)
-		}
-		if a.identity != nil {
-			a.identity.Logout(ctx)
-		}
-		return map[string]any{}, nil
-	})
-	a.withParams("_monkeyai/auth/credentials", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		if !a.clients.IsCapability(conn) {
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "capability_only"}}
-		}
-		if _, err := p.requireString("server"); err != nil {
-			return nil, err
-		}
-		for _, key := range []string{"tokens", "gatewayKey"} {
-			if value, present := p[key]; present && value != nil {
-				if _, ok := value.(map[string]any); !ok {
-					return nil, jsonrpc.InvalidParams("invalid_" + key)
-				}
-			}
-		}
-		data, _ := json.Marshal(p)
-		handoff := identity.ParseHandoff(data)
-		if handoff == nil {
-			return nil, jsonrpc.InvalidParams("invalid_credentials")
-		}
-		if a.identity == nil {
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "unsupported"}}
-		}
-		if handoff.Server != a.opts.ServerURL {
-			return nil, jsonrpc.InvalidParams("server_mismatch")
-		}
-		if handoff.Tokens == nil && handoff.GatewayKey == nil {
-			// 只给 server：宿主刚用 login 子命令替这个账号登录，凭据在文件里，重读并入
-			if err := a.identity.Reload(); err != nil {
-				a.log("credentials reload failed: " + err.Error())
-				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "credentials_unavailable"}}
-			}
-		} else if err := a.identity.Adopt(handoff); err != nil {
-			// 内存里已经换上，这次运行能用；没落盘要让宿主知道，它那份不能删
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "Internal error", Data: map[string]any{"reason": "credentials_write_failed"}}
-		}
-		if a.configSync != nil {
-			_ = a.configSync.Refresh(ctx)
-		}
-		a.mu.Lock()
-		a.closing = false
-		a.mu.Unlock()
-		a.reporting.Resume()
-		return map[string]any{}, nil
-	})
-	a.withParams("_monkeyai/gateway/image-model", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		if !a.clients.IsCapability(conn) {
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "capability_only"}}
-		}
-		if a.configSync == nil {
-			return nil, nil
-		}
-		modelID, _ := p["modelId"].(string)
-		// 未显式指定时用本会话选定的生图模型
-		if modelID == "" {
-			modelID = a.sessionMediaModel(p["sessionId"], func(info *store.SessionInfo) string { return info.MediaImageModelID })
-		}
-		model := a.configSync.ImageModelByID(modelID)
-		gateway := a.configSync.Gateway()
-		key := a.configSync.Key()
-		if model == nil || gateway == nil || key == nil {
-			_ = a.configSync.Refresh(ctx)
-			model, gateway, key = a.configSync.ImageModelByID(modelID), a.configSync.Gateway(), a.configSync.Key()
-		}
-		if model == nil || gateway == nil || key == nil {
-			return nil, nil
-		}
-		headers := map[string]string{}
-		if id, _ := p["sessionId"].(string); id != "" {
-			info, err := a.store.Get(id)
-			if err != nil || info == nil {
-				return nil, jsonrpc.ResourceNotFound(id)
-			}
-			if a.reporting.Enabled() && a.reporting.Enrolled(id) {
-				headers["X-MAI-Session-ID"] = id
-				if info.Parent != nil {
-					headers["X-MAI-Parent-Session-ID"] = info.Parent.SessionID
-				}
-			}
-		}
-		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "imageConfig": model.ImageConfig, "headers": headers}, nil
-	})
-	a.withParams("_monkeyai/gateway/video-model", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-		if !a.clients.IsCapability(conn) {
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "capability_only"}}
-		}
-		if a.configSync == nil {
-			return nil, nil
-		}
-		modelID, _ := p["modelId"].(string)
-		// 未显式指定时用本会话选定的生视频模型
-		if modelID == "" {
-			modelID = a.sessionMediaModel(p["sessionId"], func(info *store.SessionInfo) string { return info.MediaVideoModelID })
-		}
-		model := a.configSync.VideoModelByID(modelID)
-		gateway := a.configSync.Gateway()
-		key := a.configSync.Key()
-		if model == nil || gateway == nil || key == nil {
-			_ = a.configSync.Refresh(ctx)
-			model, gateway, key = a.configSync.VideoModelByID(modelID), a.configSync.Gateway(), a.configSync.Key()
-		}
-		if model == nil || gateway == nil || key == nil {
-			return nil, nil
-		}
-		headers := map[string]string{}
-		if id, _ := p["sessionId"].(string); id != "" {
-			info, err := a.store.Get(id)
-			if err != nil || info == nil {
-				return nil, jsonrpc.ResourceNotFound(id)
-			}
-			if a.reporting.Enabled() && a.reporting.Enrolled(id) {
-				headers["X-MAI-Session-ID"] = id
-				if info.Parent != nil {
-					headers["X-MAI-Parent-Session-ID"] = info.Parent.SessionID
-				}
-			}
-		}
-		return map[string]any{"id": model.ID, "baseUrl": gateway.BaseURL, "apiKey": key.APIKey, "model": model.Model, "videoConfig": model.VideoConfig, "headers": headers}, nil
-	})
+	a.registerAuth()
 	a.withParams("_monkeyai/capabilities/register", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		manifest, err := capability.Parse(p["manifest"])
 		if err != nil {
@@ -952,19 +680,6 @@ func (a *App) registerConfig() {
 	a.withParams("_monkeyai/capabilities/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		return a.capabilitiesSnapshot(), nil
 	})
-}
-
-type draftInput struct {
-	Text  any
-	Files []any
-}
-
-func (a *App) setDraft(sessionID, newSession string, draft *draftInput) (any, error) {
-	var raw *store.RawDraft
-	if draft != nil {
-		raw = &store.RawDraft{Text: draft.Text, Files: draft.Files}
-	}
-	return a.local.SetDraft(sessionID, newSession, raw)
 }
 
 func modelsValidateThinking(protocol string, thinking *engine.Thinking, model, baseURL string) (engine.Thinking, error) {
@@ -1011,4 +726,41 @@ func (a *App) CapabilityTarget(server string) http.Handler {
 		return nil
 	}
 	return httpserver.ProxyCapability(httpserver.CapabilityTarget{URL: found.URL, Headers: found.Headers})
+}
+
+// mediaModelValue 解析一次会话级媒体模型设置：null 写为空串，状态广播明确清除观察端的选择。
+// 字符串必须是目录里存在的对应类型模型；目录尚未就绪时不拦，读取时仍会回落。
+func (a *App) mediaModelValue(raw any, kind string) (string, error) {
+	if raw == nil {
+		return "", nil
+	}
+	value, ok := raw.(string)
+	if !ok || strings.TrimSpace(value) == "" {
+		return "", jsonrpc.InvalidParams("invalid_media_model")
+	}
+	if a.configSync != nil {
+		exists := false
+		if kind == "image" {
+			exists = a.configSync.ImageModelByID(value) != nil
+		} else {
+			exists = a.configSync.VideoModelByID(value) != nil
+		}
+		if !exists {
+			return "", jsonrpc.InvalidParams("unknown_model")
+		}
+	}
+	return value, nil
+}
+
+// sessionMediaModel 读会话选定的媒体模型；会话缺失或读取失败时返回空串，交由目录第一个兜底。
+func (a *App) sessionMediaModel(raw any, pick func(*store.SessionInfo) string) string {
+	id, _ := raw.(string)
+	if id == "" {
+		return ""
+	}
+	info, err := a.store.Get(id)
+	if err != nil || info == nil {
+		return ""
+	}
+	return pick(info)
 }

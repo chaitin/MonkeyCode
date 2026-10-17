@@ -1,0 +1,29 @@
+{
+  "seed": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "publicKey": "O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik",
+  "claims": {
+    "type": "monkeyai.file-grant.v1",
+    "version": 1,
+    "key_id": "E545QOZLVJFyIIjZoNdBYo_IJuCUddNBp4Cs3jxLgHA",
+    "authorization": {
+      "server_id": "10000000-0000-4000-8000-000000000001",
+      "owner_user_id": "10000000-0000-4000-8000-000000000002",
+      "machine_id": "10000000-0000-4000-8000-000000000003",
+      "connection_id": "10000000-0000-4000-8000-000000000004",
+      "client_grant_id": "10000000-0000-4000-8000-000000000005",
+      "grant_version": 2,
+      "access_version": 3,
+      "lease_epoch": 4,
+      "scopes": [
+        "files:read",
+        "session:read"
+      ]
+    },
+    "session_id": "session",
+    "path": "目录 & <x>/photo   #.png",
+    "purpose": "resource",
+    "issued_at": 1791849600000,
+    "expires_at": 1791849900000
+  },
+  "token": "fg1.eyJ0eXBlIjoibW9ua2V5YWkuZmlsZS1ncmFudC52MSIsInZlcnNpb24iOjEsImtleV9pZCI6IkU1NDVRT1pMVkpGeUlJalpvTmRCWW9fSUp1Q1VkZE5CcDRDczNqeExnSEEiLCJhdXRob3JpemF0aW9uIjp7InNlcnZlcl9pZCI6IjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsIm93bmVyX3VzZXJfaWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJtYWNoaW5lX2lkIjoiMTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAzIiwiY29ubmVjdGlvbl9pZCI6IjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNCIsImNsaWVudF9ncmFudF9pZCI6IjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwNSIsImdyYW50X3ZlcnNpb24iOjIsImFjY2Vzc192ZXJzaW9uIjozLCJsZWFzZV9lcG9jaCI6NCwic2NvcGVzIjpbImZpbGVzOnJlYWQiLCJzZXNzaW9uOnJlYWQiXX0sInNlc3Npb25faWQiOiJzZXNzaW9uIiwicGF0aCI6IuebruW9lSBcdTAwMjYgXHUwMDNjeFx1MDAzZS9waG90byBcdTIwMjggIy5wbmciLCJwdXJwb3NlIjoicmVzb3VyY2UiLCJpc3N1ZWRfYXQiOjE3OTE4NDk2MDAwMDAsImV4cGlyZXNfYXQiOjE3OTE4NDk5MDAwMDB9.gr59_SKDXcW2ShiHXetVkWpdUhdu9oUkaGU6DMfzu8ua8_MvYCEz0nu7iKLgZkZ7uG_xqQK4kU8HOu8DE5XNDw"
+}

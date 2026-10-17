@@ -1,0 +1,780 @@
+[
+  {
+    "name": "canonical identity",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef"
+    },
+    "valid": true
+  },
+  {
+    "name": "uppercase identity normalizes",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "ABCDEFAB-ABCD-4ABC-8ABC-ABCDEFABCDEF"
+    },
+    "valid": true
+  },
+  {
+    "name": "identity valid",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef"
+    },
+    "valid": true
+  },
+  {
+    "name": "identity rejects None",
+    "kind": "identity",
+    "input": null,
+    "valid": false
+  },
+  {
+    "name": "identity rejects []",
+    "kind": "identity",
+    "input": [],
+    "valid": false
+  },
+  {
+    "name": "identity rejects False",
+    "kind": "identity",
+    "input": false,
+    "valid": false
+  },
+  {
+    "name": "identity rejects device",
+    "kind": "identity",
+    "input": "device",
+    "valid": false
+  },
+  {
+    "name": "identity missing serverId",
+    "kind": "identity",
+    "input": {
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef"
+    },
+    "valid": false
+  },
+  {
+    "name": "identity invalid serverId",
+    "kind": "identity",
+    "input": {
+      "serverId": "local",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef"
+    },
+    "valid": false
+  },
+  {
+    "name": "identity missing userId",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef"
+    },
+    "valid": false
+  },
+  {
+    "name": "identity invalid userId",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "local",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef"
+    },
+    "valid": false
+  },
+  {
+    "name": "identity missing machineId",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222"
+    },
+    "valid": false
+  },
+  {
+    "name": "identity invalid machineId",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "local"
+    },
+    "valid": false
+  },
+  {
+    "name": "identity unknown privilege field",
+    "kind": "identity",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "role": "capability"
+    },
+    "valid": false
+  },
+  {
+    "name": "target valid",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": true
+  },
+  {
+    "name": "target rejects None",
+    "kind": "target",
+    "input": null,
+    "valid": false
+  },
+  {
+    "name": "target rejects []",
+    "kind": "target",
+    "input": [],
+    "valid": false
+  },
+  {
+    "name": "target rejects False",
+    "kind": "target",
+    "input": false,
+    "valid": false
+  },
+  {
+    "name": "target rejects device",
+    "kind": "target",
+    "input": "device",
+    "valid": false
+  },
+  {
+    "name": "target missing serverId",
+    "kind": "target",
+    "input": {
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": false
+  },
+  {
+    "name": "target invalid serverId",
+    "kind": "target",
+    "input": {
+      "serverId": "local",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": false
+  },
+  {
+    "name": "target missing userId",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": false
+  },
+  {
+    "name": "target invalid userId",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "local",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": false
+  },
+  {
+    "name": "target missing machineId",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": false
+  },
+  {
+    "name": "target invalid machineId",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "local",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": false
+  },
+  {
+    "name": "target unknown privilege field",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\u6211\u7684 Windows",
+      "role": "capability"
+    },
+    "valid": false
+  },
+  {
+    "name": "file valid",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": true
+  },
+  {
+    "name": "file rejects None",
+    "kind": "file",
+    "input": null,
+    "valid": false
+  },
+  {
+    "name": "file rejects []",
+    "kind": "file",
+    "input": [],
+    "valid": false
+  },
+  {
+    "name": "file rejects False",
+    "kind": "file",
+    "input": false,
+    "valid": false
+  },
+  {
+    "name": "file rejects device",
+    "kind": "file",
+    "input": "device",
+    "valid": false
+  },
+  {
+    "name": "file missing serverId",
+    "kind": "file",
+    "input": {
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "file invalid serverId",
+    "kind": "file",
+    "input": {
+      "serverId": "local",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "file missing userId",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "file invalid userId",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "local",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "file missing machineId",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "file invalid machineId",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "local",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "file unknown privilege field",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "images/\u62a5\u544a.png",
+      "role": "capability"
+    },
+    "valid": false
+  },
+  {
+    "name": "target transport is not a URL",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "https://attacker.example",
+      "name": "\u6211\u7684 Windows"
+    },
+    "valid": false
+  },
+  {
+    "name": "target empty name",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": ""
+    },
+    "valid": false
+  },
+  {
+    "name": "target name code point limit",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+    },
+    "valid": true
+  },
+  {
+    "name": "target long name",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+    },
+    "valid": false
+  },
+  {
+    "name": "target newline name",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "Win\nMac"
+    },
+    "valid": false
+  },
+  {
+    "name": "target unpaired surrogate",
+    "kind": "target",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "transport": "relay",
+      "name": "\ud800"
+    },
+    "valid": false
+  },
+  {
+    "name": "relative path a",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "a"
+    },
+    "valid": true
+  },
+  {
+    "name": "relative path \u4e2d\u6587/\u62a5\u544a 1.html",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "\u4e2d\u6587/\u62a5\u544a 1.html"
+    },
+    "valid": true
+  },
+  {
+    "name": "relative path dir/.hidden",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "dir/.hidden"
+    },
+    "valid": true
+  },
+  {
+    "name": "relative path report%20.html",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "report%20.html"
+    },
+    "valid": true
+  },
+  {
+    "name": "relative path dir/%2e%2e/report.html",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "dir/%2e%2e/report.html"
+    },
+    "valid": true
+  },
+  {
+    "name": "relative path emoji/\ud83d\ude00.png",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "emoji/\ud83d\ude00.png"
+    },
+    "valid": true
+  },
+  {
+    "name": "relative path dir/name:with-colon",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "dir/name:with-colon"
+    },
+    "valid": true
+  },
+  {
+    "name": "relative path xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "valid": true
+  },
+  {
+    "name": "reject path ''",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": ""
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path '.'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "."
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path '..'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": ".."
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path '/etc/passwd'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "/etc/passwd"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path '//server/share'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "//server/share"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'C:/Windows/file'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "C:/Windows/file"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'c:relative'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "c:relative"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path '..\\\\secret'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "..\\secret"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'dir\\\\file'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "dir\\file"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'a/../b'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "a/../b"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'a/./b'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "a/./b"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'a//b'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "a//b"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'a/'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "a/"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'a\\x00b'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "a\u0000b"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'a\\nb'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "a\nb"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path '\\ud800'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "\ud800"
+    },
+    "valid": false
+  },
+  {
+    "name": "reject path 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "old-session_1",
+      "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid session ",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid session ../session",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "../session",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid session a/b",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "a/b",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid session aaaaaaaaaaaaaaaaaaaaaaaaa",
+    "kind": "file",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "userId": "22222222-2222-4222-8222-222222222222",
+      "machineId": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+      "sessionId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "images/\u62a5\u544a.png"
+    },
+    "valid": false
+  }
+]

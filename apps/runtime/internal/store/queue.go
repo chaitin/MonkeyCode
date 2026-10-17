@@ -1,3 +1,7 @@
+// [INPUT]: 依赖会话存储锁、JSON 编码、队列文件和事件投影。
+// [OUTPUT]: 提供队列快照、写入与恢复，以及活动消息、工具和标题查询。
+// [POS]: 会话队列的持久边界；首次加载识别重启遗留的提交占位。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

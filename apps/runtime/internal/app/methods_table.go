@@ -9,6 +9,11 @@ package app
 
 // methodFields 是每个客户端方法的参数形状；校验顺序按表里字段的先后。
 var methodFields = map[string][]fieldRule{
+	"_monkeyai/directories/list": {
+		{Key: "path", Type: "string", Optional: true},
+		{Key: "offset", Type: "number", Optional: true},
+		{Key: "revision", Type: "string", Optional: true},
+	},
 	"_monkeyai/capabilities/register": {
 		{Key: "manifest", Type: "object"},
 	},
@@ -71,8 +76,12 @@ var methodFields = map[string][]fieldRule{
 		{Key: "text", Type: "string", Optional: true},
 		{Key: "attachments", Type: "array", Optional: true},
 		{Key: "keepAttachments", Type: "string[]", Optional: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/session/outline": {
+		{Key: "sessionId", Type: "string"},
+	},
+	"_monkeyai/session/state/get": {
 		{Key: "sessionId", Type: "string"},
 	},
 	"_monkeyai/session/tool_output": {
@@ -84,6 +93,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "path", Type: "string"},
 		{Key: "toolCallId", Type: "string", Optional: true},
 		{Key: "messageId", Type: "string", Optional: true},
+		{Key: "metadataOnly", Type: "boolean", Optional: true},
 	},
 	"_monkeyai/session/rename": {
 		{Key: "sessionId", Type: "string"},
@@ -97,6 +107,7 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/sessions/delete": {
 		{Key: "sessionIds", Type: "string[]"},
 		{Key: "deleteWorkspace", Type: "boolean", Optional: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/session/compact": {
 		{Key: "sessionId", Type: "string"},
@@ -117,20 +128,24 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/session/resources/set": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "change", Type: "object"},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/session/model/set": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "model", Type: "string"},
 		{Key: "thinking", Type: "thinking", Optional: true, Nullable: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/session/media-models/set": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "image", Type: "string", Optional: true, Nullable: true},
 		{Key: "video", Type: "string", Optional: true, Nullable: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/session/thinking/set": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "thinking", Type: "thinking", Nullable: true},
+		{Key: "_meta", Type: "object", Optional: true},
 	},
 	"_monkeyai/workspace/list": {
 		{Key: "sessionId", Type: "string"},
@@ -156,6 +171,11 @@ var methodFields = map[string][]fieldRule{
 		{Key: "sessionId", Type: "string"},
 		{Key: "path", Type: "string"},
 		{Key: "ttl", Type: "number", Optional: true},
+		{Key: "purpose", Type: "string", Optional: true},
+	},
+	"_monkeyai/files/link": {
+		{Key: "fileRef", Type: "object"},
+		{Key: "purpose", Type: "string", Optional: true},
 	},
 	"_monkeyai/workspace/publish": {
 		{Key: "sessionId", Type: "string"},
@@ -174,7 +194,53 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/reporting/status":    {},
 	"_monkeyai/auth/logout/prepare": {},
 	"_monkeyai/runtime/status":      {},
-	"_monkeyai/runtime/restart":     {},
+	"_monkeyai/operations/get": {
+		{Key: "operationId", Type: "string"},
+	},
+	"_monkeyai/uploads/create": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "uploadId", Type: "string"},
+		{Key: "name", Type: "string"},
+		{Key: "size", Type: "number"},
+		{Key: "sha256", Type: "string"},
+	},
+	"_monkeyai/uploads/status": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "uploadId", Type: "string"},
+	},
+	"_monkeyai/uploads/cancel": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "uploadId", Type: "string"},
+	},
+	"_monkeyai/uploads/complete": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "uploadId", Type: "string"},
+		{Key: "_meta", Type: "object"},
+	},
+	"_monkeyai/session/interaction/answer": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "requestId", Type: "string"},
+		{Key: "interactionVersion", Type: "string"},
+		{Key: "answerId", Type: "string"},
+		{Key: "response", Type: "object"},
+		{Key: "_meta", Type: "object"},
+	},
+	"_monkeyai/runtime/restart": {},
+	"_monkeyai/device/remote/status": {
+		{Key: "refresh", Type: "boolean", Optional: true},
+	},
+	"_monkeyai/devices/list": {},
+	"_monkeyai/devices/connect": {
+		{Key: "serverId", Type: "string"},
+		{Key: "machineId", Type: "string"},
+		{Key: "connectionId", Type: "string", Optional: true},
+	},
+	"_monkeyai/device/remote/set": {
+		{Key: "enabled", Type: "boolean"},
+	},
+	"_monkeyai/device/remote/power": {
+		{Key: "state", Enum: []string{"suspend", "resume"}},
+	},
 	"_monkeyai/gateway/image-model": {
 		{Key: "sessionId", Type: "string", Optional: true},
 		{Key: "modelId", Type: "string", Optional: true},

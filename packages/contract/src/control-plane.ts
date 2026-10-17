@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本机 HTTP 服务、测试资源目录和 OAuth 固定凭据。
+ * [OUTPUT]: 提供模型、资源、网关与身份接口替身，并记录请求供断言。
+ * [POS]: 契约测试的控制面；真实 runtime 通过 HTTP 调用，实例由场景回收。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 

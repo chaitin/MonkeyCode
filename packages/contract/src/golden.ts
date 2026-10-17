@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖文件系统与归一化的协议记录。
+ * [OUTPUT]: 提供金样比对与显式更新。
+ * [POS]: 契约期望值的持久化边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
 func TestDisconnectedInteractionsWaitForAnAnswerAfterReconnect(t *testing.T) {
@@ -21,10 +22,12 @@ func TestDisconnectedInteractionsWaitForAnAnswerAfterReconnect(t *testing.T) {
 			registry := NewRegistry(nil)
 			release := make(chan struct{})
 			first, before := testClient(t, registry, func() { <-release })
+			registry.Watch("session", first)
 			t.Cleanup(func() { close(release) })
 			answers := make(chan bool, 4)
+			journal := store.NewInteractions(t.TempDir())
 			queue := NewApprovalQueue(ApprovalDeps{
-				Pick: registry.Pick, Alive: registry.Alive,
+				Targets: registry.Controllers, Alive: registry.Alive, Journal: journal,
 				Exists: func(string) bool { return true }, Flush: func(string) {}, Log: func(string) {},
 				RespondPermission: func(_ context.Context, _ string, approved, _ bool) error { answers <- approved; return nil },
 				RespondQuestion: func(_ context.Context, _ string, result []json.RawMessage, cancelled bool) error {
@@ -48,7 +51,7 @@ func TestDisconnectedInteractionsWaitForAnAnswerAfterReconnect(t *testing.T) {
 			for {
 				queue.mu.Lock()
 				pending := queue.pending["session"]["request"]
-				waiting := pending == entry && entry.target == nil
+				waiting := pending == entry && len(entry.deliveries) == 0
 				queue.mu.Unlock()
 				if pending == nil {
 					t.Fatal("disconnect removed an unanswered interaction")
@@ -67,7 +70,8 @@ func TestDisconnectedInteractionsWaitForAnAnswerAfterReconnect(t *testing.T) {
 				t.Fatalf("disconnect answered the interaction: %v", answer)
 			default:
 			}
-			_, after := testClient(t, registry, nil)
+			second, after := testClient(t, registry, nil)
+			registry.Watch("session", second)
 			queue.Deliver("session")
 			var request jsonrpc.Message
 			select {
@@ -94,6 +98,21 @@ func TestDisconnectedInteractionsWaitForAnAnswerAfterReconnect(t *testing.T) {
 				}
 			case <-time.After(time.Second):
 				t.Fatal("the real answer did not reach the engine")
+			}
+			// 引擎回调先返回，队列随后才提交 resolved；删除临时目录前必须等落盘收尾。
+			until := time.Now().Add(time.Second)
+			for {
+				record, err := journal.Get("session", entry.Version)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if record != nil && record.State == "resolved" {
+					break
+				}
+				if time.Now().After(until) {
+					t.Fatal("answer result was not persisted")
+				}
+				time.Sleep(time.Millisecond)
 			}
 			queue.Deliver("session")
 			select {
