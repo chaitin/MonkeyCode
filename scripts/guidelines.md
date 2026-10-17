@@ -34,7 +34,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 - `win7-css-colors.mjs`：展开静态变量，按颜色空间与预乘 alpha 混色，输出 sRGB。
 - `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；未知写法拒绝构建。
-- `win7-css-transform.mjs`：复用 P1 来源索引，镜像主题并保留局部无效颜色语义；拒绝跨层覆盖和匿名、嵌套颜色层。
+- `win7-css-transform.mjs`：在声明元素求值别名后继承，镜像根主题与深色子树；拒绝跨层覆盖和匿名、嵌套颜色层。
 
 - `runtime-win7.mjs`：使用固定补丁 SDK 构建隔离的 Go runtime；仅在 Root.RemoveAll 实际链接时要求修正代码。
 

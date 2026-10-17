@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖现代 CSS、兼容产物与真实 Electron 44/22 的 CSS 计算和 Canvas。
- * [OUTPUT]: 比较全部混色在明暗、强调色、子树与 Markdown 作用域的实际像素。
+ * [OUTPUT]: 比较全部混色在明暗、强调色、普通深色子树与 Markdown 作用域的实际像素。
  * [POS]: Win7 颜色回归；以现代浏览器为参考，结果写入 worktree 缓存供审查。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,7 @@ const build = JSON.parse(readFileSync(join(project, '.cache/win7-css-build.json'
 const expressions = Object.assign({}, ...build.files.map(file => file.mixes))
 const accents = [null, 'ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink']
 const cases = []
-for (const dark of [false, true]) for (const accent of accents) for (const scope of ['plain', 'markdown', 'dark-markdown', 'nested-accent']) cases.push({ dark, accent, scope })
+for (const dark of [false, true]) for (const accent of accents) for (const scope of ['plain', 'nested-dark', 'markdown', 'dark-markdown', 'nested-accent']) cases.push({ dark, accent, scope })
 const directory = mkdtempSync(join(tmpdir(), 'monkeyai-css-compare-'))
 
 async function sample(flavor, executable) {
@@ -48,6 +48,7 @@ app.whenReady().then(async()=>{
       else document.documentElement.removeAttribute('data-accent')
       document.body.innerHTML = '<section id="scope"><i id="probe"></i></section>'
       const scope = document.getElementById('scope'), probe = document.getElementById('probe')
+      if (entry.scope === 'nested-dark') scope.className = 'dark'
       if (entry.scope === 'markdown') scope.className = 'markstream-react'
       if (entry.scope === 'dark-markdown') scope.className = 'markstream-react dark'
       if (entry.scope === 'nested-accent') scope.setAttribute('data-accent', entry.accent === 'blue' ? 'clay' : 'blue')

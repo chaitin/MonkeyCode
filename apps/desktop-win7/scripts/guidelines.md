@@ -9,7 +9,7 @@
 - `installer-smoke.mjs`：Windows 上运行真实安装器 CHECKONLY，要求退出成功且未创建目标目录；--unsigned 选择带后缀的测试包。
 - `installer-probe.test.mjs`：Windows 上验证 PowerShell 探针的版本、架构和退出码。
 
-- `css-smoke.mjs`：在真实 Electron 44/22 比较主题、强调色与局部继承作用域的混色像素。
+- `css-smoke.mjs`：在真实 Electron 44/22 比较主题、强调色、普通深色子树与 Markdown 的混色像素。
 - `layout-smoke.mjs`：在三种缩放下验证网格、图片边框与真实 Textarea 的内容增高，保存截图。
 
 - `compat-smoke.mjs`：真实 Electron 22 加载当前 MCP SDK，验证工具往返与 Node 16 兼容接口。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，镜像主题变量并返回转换记录。
+ * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，保留声明元素的变量继承并返回转换记录。
  * [POS]: 构建后转换核心；拒绝跨层覆盖、未知级联或动态颜色，不改动现代产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,7 @@ function declarations(rule) {
 }
 const merge = (...maps) => new Map(maps.flatMap(map => [...map]))
 
-function themeContexts(root) {
+function themeContexts(root, options) {
   const base = new Map(), dark = new Map(), accents = new Map(), darkAccents = new Map(), locals = []
   root.walkRules(rule => {
     const values = declarations(rule)
@@ -36,16 +36,34 @@ function themeContexts(root) {
       else locals.push({ rule, values })
     }
   })
-  // 别名在声明元素求值后继承；子树的 .dark 不能重算根上的 --primary-text 等别名。
-  const contexts = [{ selector: ':root', values: base }, { selector: '.dark', values: merge(base, dark), changed: dark }, { selector: ':root.dark', values: merge(base, dark) }]
+  // 同一元素上的声明一起求值；从父元素取得的别名已经求值，不能用子元素的颜色重算。
+  const values = (own, parent) => {
+    const lookup = name => own.has(name) ? own.get(name) : parent?.get(name)
+    return {
+      has: name => own.has(name) || Boolean(parent?.has(name)),
+      get: name => {
+        const raw = lookup(name)
+        return raw === undefined ? undefined : expandVariables(raw, lookup, options)
+      },
+    }
+  }
+  const lightRoot = values(base), darkRoot = values(merge(base, dark))
+  const darkScope = { selector: '.dark', values: values(dark, lightRoot), changed: dark }
+  const contexts = [{ selector: ':root', values: lightRoot }, darkScope, { selector: ':root.dark', values: darkRoot }]
+  const roots = [{ selector: ':root.dark:not([data-accent])', values: darkRoot }]
   for (const [name, light] of accents) {
     const night = darkAccents.get(name)
     if (!night) throw new Error(`Accent has no dark counterpart: ${name}`)
-    contexts.push({ selector: light.selector, values: merge(base, light.values), changed: light.values })
-    contexts.push({ selector: ':root' + light.selector, values: merge(base, light.values) })
-    contexts.push({ selector: night.selector, values: merge(base, dark, light.values, night.values), changed: merge(light.values, night.values) })
-    contexts.push({ selector: ':root.dark' + light.selector, values: merge(base, dark, light.values, night.values) })
+    const lightAccent = values(merge(base, light.values)), darkAccent = values(merge(base, dark, light.values, night.values))
+    contexts.push({ selector: light.selector, values: values(light.values, lightRoot), changed: light.values })
+    contexts.push({ selector: ':root' + light.selector, values: lightAccent })
+    contexts.push({ selector: night.selector, values: values(merge(light.values, night.values), darkRoot), changed: merge(light.values, night.values) })
+    contexts.push({ selector: ':root.dark' + light.selector, values: darkAccent })
+    roots.push({ selector: ':root:not(.dark)' + light.selector, values: lightAccent }, { selector: ':root.dark' + light.selector, values: darkAccent })
   }
+  // 子树 .dark 同时使用本地底色和继承的强调色；只补充与默认规则不同的混色。
+  // :where 不提高优先级，子树自己的 data-accent 仍按原选择器覆盖。
+  for (const parent of roots) contexts.push({ selector: `:where(${parent.selector}) .dark`, values: values(dark, parent.values), changed: dark, reference: darkScope })
   return { contexts, locals }
 }
 
@@ -55,7 +73,7 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
   const fallbackChanges = applyFallbacks(root, legacyCss)
   const definitions = collectCustomProperties([{ file, root }])
   for (const name of knownMissing) if (definitions.has(name)) throw new Error(`Previously absent variable now has a definition; review its fallback: ${name}`)
-  const { contexts, locals } = themeContexts(root)
+  const { contexts, locals } = themeContexts(root, { knownMissing })
   const expressions = new Map(), identifiers = new Map(), invalidContexts = [], invalidKeys = new Set()
   let staticColors = 0
   function transformValue(value, condition = false) {
@@ -102,9 +120,14 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
   const generated = []
   for (const context of contexts) {
     const rule = postcss.rule({ selector: context.selector })
+    context.mixes = new Map()
     for (const [expression, { id, variables }] of expressions) {
       if (context.changed && ![...variables].some(name => context.changed.has(name))) continue
-      try { rule.append({ prop: id, value: evaluateColor(expression, name => context.values.get(name), { knownMissing }) }) }
+      try {
+        const value = evaluateColor(expression, name => context.values.get(name), { knownMissing })
+        context.mixes.set(id, value)
+        if (context.reference?.mixes.get(id) !== value) rule.append({ prop: id, value })
+      }
       catch (error) {
         // 局部变量没有全局值时保持未定义；仅由真正定义它的规则提供混色。
         if (error.code === 'UNKNOWN_VARIABLE' && definitions.has(error.value) && !context.values.has(error.value)) continue
@@ -118,11 +141,7 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
       if (![...variables].some(name => values.has(name))) continue
       const resolved = new Set()
       for (const context of contexts) {
-        const inherited = name => {
-          const raw = context.values.get(name)
-          return raw === undefined ? undefined : expandVariables(raw, key => context.values.get(key), { knownMissing })
-        }
-        try { resolved.add(evaluateColor(expression, name => values.get(name) ?? inherited(name), { knownMissing })) }
+        try { resolved.add(evaluateColor(expression, name => values.get(name) ?? context.values.get(name), { knownMissing })) }
         catch (error) {
           if (error.code === 'UNKNOWN_VARIABLE' && definitions.has(error.value)) continue
           // Markdown 的 HSL 三元组不是独立颜色。原表达式在该作用域无效，保留相同的无效值语义。

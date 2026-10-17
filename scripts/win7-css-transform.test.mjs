@@ -69,6 +69,19 @@ test('局部覆盖不重新求值从父级继承的别名', () => {
   close(rgb(valuesAt(result.css, ':root.dark')[id]).b, 1)
 })
 
+test('子树混色同时使用本地底色与已求值的父级别名，强调色不丢失', () => {
+  const result = transformWin7Css(':root{--color:red;--alias:var(--color);--card:white}.dark{--color:blue;--card:black}[data-accent=green]{--alias:lime}.dark[data-accent=green],.dark [data-accent=green]{--alias:green}.a{background:color-mix(in srgb,var(--alias),var(--card))}')
+  const id = Object.keys(result.report.mixes)[0]
+  const subtree = rgb(valuesAt(result.css, '.dark')[id])
+  close(subtree.r, .5); close(subtree.g, 0); close(subtree.b, 0)
+  const root = rgb(valuesAt(result.css, ':root.dark')[id])
+  close(root.r, 0); close(root.b, .5)
+  const lightAccent = rgb(valuesAt(result.css, ':where(:root:not(.dark)[data-accent=green]) .dark')[id])
+  close(lightAccent.r, 0); close(lightAccent.g, .5)
+  const darkAccent = rgb(valuesAt(result.css, ':where(:root.dark[data-accent=green]) .dark')[id])
+  close(darkAccent.g, 64 / 255)
+})
+
 test('经审查的缺失变量可取字面量回退，新增定义时强制复核', () => {
   const options = { knownMissing: new Set(['--success']) }
   assert.doesNotThrow(() => transformWin7Css('.x{color:color-mix(in srgb,var(--success,#16a34a),transparent)}',options))
