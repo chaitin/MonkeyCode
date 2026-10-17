@@ -1,6 +1,6 @@
 # Win7 兼容版验收
 
-状态：rebase 前已生成 26.1015.1 未签名 NSIS 测试包；当前分支基于 main 14da3aab、版本 26.1016.8，尚未重新出安装包。没有目标机通过记录。独立探针不等于完整应用验收。
+状态：已基于 main 09603447 生成 26.1016.8 未签名 Win7 x64 NSIS 测试包，构建代码为 aecdefdf。整包静态校验和 Mac 上的 Electron 22 启动 smoke 通过；没有真实 Win7 目标机通过记录。
 
 Windows 构建需要 x64 MSVC 开发环境；Mac 构建需要 Node/Corepack、Rustup、LLVM（clang-cl、llvm-lib、llvm-mt、llvm-rc）。构建脚本在 worktree 缓存中准备固定 Rust 与 xwin，校验微软安装包后交叉编译。Mac 从源码出本地未签名测试包：
 

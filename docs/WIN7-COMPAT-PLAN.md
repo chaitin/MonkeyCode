@@ -1,8 +1,8 @@
 # Windows 7 兼容版：技术方案
 
-状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 在 rebase 前的基线上完成 Mac 交叉编译与未签名 NSIS 出包；当前已基于 main 14da3aab，适配与验证见 4.17；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
+状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已基于 main 09603447 完成 26.1016.8 的 Mac 交叉编译与未签名 NSIS 出包，适配与验证见 4.17–4.18；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。实施状态与验证边界见 4.9–4.17 节。
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。实施状态与验证边界见 4.9–4.18 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -540,6 +540,19 @@ canvas-lock-isolation.test.ts:222
 日志：`node_modules/.cache/win7-validation/rebase-verified-check.log`、`rebase-final-web-tests.log` 与 `rebase-main-canvas-baseline.log`。基线副本只解出到本 worktree 的 `.cache/rebase-main-baseline`，没有切换主检出或创建其他 worktree。
 
 本轮未重新生成 NSIS 安装包。4.16 的 `26.1015.1` 安装包对应 rebase 前的代码，不能作为当前分支的交付证明；主线升级了 Office 的 Cargo.lock，后续出包会使旧 Office 缓存失效并重新编译。
+
+### 4.18 重打 26.1016.8 试装包
+
+2026-10-17 在 Mac 上，以当前代码 `aecdefdf0563fb2c827014b21bde44ab5e52e0f0`（main 基线 `0960344769d55d3a4a280231f9a3c606c572157e`）执行 `pnpm package --win7 --no-update --unsigned`，退出 0。没有修改业务源码或子模块，没有上传或 push。
+
+- 安装包：`apps/desktop-win7/dist/MonkeyAI-26.1016.8-win7-x64-unsigned.exe`，146,838,515 字节。
+- SHA256：`120fa56c45768c0e731da34ff0bc0af441476f4589a27c612708a7272fe174b2`，已与 `SHA256SUMS-win7-x64.txt` 核对。
+- Office 因主线源码及 Cargo.lock 更新而重新编译，SHA256 为 `272c392d66ebb735f8393a9daf17de5e5891409371ae0a5ba039e155c9b8ef9d`；通过静态 CRT、PE 版本和禁用 API 检查。ripgrep 的固定来源缓存校验后复用。
+- 前端、宿主类型与构建通过；组装及最终整包校验通过，7 项 fuses 读回通过。安装器静态导入检查与 Mac 上的 Electron 22 登录页启动 smoke 通过。
+
+磁盘空间曾低于构建入口要求的 4 GiB。仅清理当前 worktree 的可再生成目录与已保留归档的解包副本，保留旧安装包、归档和验证日志；Office 完成后释放编译中间文件。现代 Web 构建产物已重新生成。
+
+日志位于 `node_modules/.cache/win7-validation/repackage-26.1016.8.log`、`repackage-office-26.1016.8.log` 与 `repackage-startup-26.1016.8.log`。本轮验证范围为重新编译、打包和上述 smoke；4.17 的主线测试基线记录仍保留。安装包未签名，使用占位更新地址，仅供 Win7 SP1 x64 目标机试装；真实安装、运行及签名更新仍待验收。
 
 ## 5. 从 feat-win7 搬什么
 
