@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话、项目、设计选择与当前服务器的品牌状态。
+ * [INPUT]: 依赖宿主能力、会话、项目、设计选择与服务器品牌。
  * [OUTPUT]: 提供 Work 与 Design 新建会话页面，按任务类型展示设计资源，并同步提交所选项目身份与目录。
  * [POS]: 页面组合层；按任务选择输入外观，页面根界定展开输入框的内容区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -170,11 +170,11 @@ export function HomePage() {
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
           <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={`${productName} ${designMode ? 'Design' : 'Work'}`}>{productName} {designMode ? 'Design' : 'Work'}</span></h1>
-          <DesignTaskPicker active={designMode} onChange={(active) => {
+          {host.features?.design !== false && <DesignTaskPicker active={designMode} onChange={(active) => {
             setDesignMode(active)
             if (active) setDesign(current => current ?? genericDesignTask())
             else { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) }
-          }} disabled={!ready || busy} />
+          }} disabled={!ready || busy} />}
         </div>
 
         {designMode && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">

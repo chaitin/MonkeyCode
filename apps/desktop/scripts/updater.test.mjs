@@ -400,3 +400,22 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
   assert.equal(live.cleared(), true)
   assert.equal(live.timers.at(-1).cleared, true)
 })
+
+
+test('受保护的安装禁用 SDK 退出安装，等待异步结果并报告失败', async t => {
+  const gate = deferred()
+  let attempts = 0
+  const f = fixture(t, { installOnQuit: false, install: async () => { attempts++; await gate.promise } })
+  await f.controller.check()
+  await f.controller.download('26.909.1')
+  assert.equal(f.updater.autoInstallOnAppQuit, false)
+  assert.equal(f.controller.getStatus().installOnQuit, false)
+  f.controller.install()
+  await tick()
+  assert.equal(attempts, 1)
+  assert.equal(f.controller.getStatus().state, 'installing')
+  gate.reject(new Error('signature rejected'))
+  await tick()
+  assert.equal(f.controller.getStatus().state, 'error')
+  assert.deepEqual(f.installCalls, [])
+})

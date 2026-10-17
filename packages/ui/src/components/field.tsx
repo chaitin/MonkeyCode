@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React、共享组件与类名工具。
+ * [OUTPUT]: 组合表单标签、描述与错误。
+ * [POS]: 共享 UI 组合组件，页面提供数据与事件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useMemo } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"

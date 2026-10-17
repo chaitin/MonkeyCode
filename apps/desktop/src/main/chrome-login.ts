@@ -1,10 +1,16 @@
+/**
+ * [INPUT]: 依赖 Chrome 档案文件、Cookie 解密与调用时加载的 node:sqlite；Windows 密钥由宿主解开。
+ * [OUTPUT]: 提供最近档案摘要、Cookie 读取与解密；不跨档案回退。
+ * [POS]: 主进程 Chrome 登录态导入边界；模块加载不要求宿主提供 SQLite。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { execFile } from 'node:child_process'
 import { createDecipheriv, createHash, pbkdf2Sync, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync as SQLiteDatabase } from 'node:sqlite'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
@@ -112,8 +118,10 @@ function selectedProfile(root: string): { directory: string; name: string } | un
 
 export function readProfileCookies(page: URL, key: Buffer, source: string): ImportedCookie[] {
   const temp = mkdtempSync(join(tmpdir(), 'chrome-cookies-'))
-  let db: DatabaseSync | undefined
+  let db: SQLiteDatabase | undefined
   try {
+    // 保留同步读取契约；只有实际导入 Cookie 时才要求宿主提供 SQLite。
+    const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
     copyFileSync(source, join(temp, 'Cookies'))
     for (const suffix of ['-wal', '-shm']) if (existsSync(source + suffix)) copyFileSync(source + suffix, join(temp, 'Cookies' + suffix))
     db = new DatabaseSync(join(temp, 'Cookies'), { readOnly: true })

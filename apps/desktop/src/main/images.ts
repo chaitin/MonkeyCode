@@ -1,6 +1,13 @@
+/**
+ * [INPUT]: 依赖平台网络、文件写入与可信窗口的保存对话框。
+ * [OUTPUT]: 提供远程图片读取与用户指定位置的图片保存。
+ * [POS]: 主进程图片边界；限制协议、响应类型、大小与读取时间。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { desktopPlatform, type DesktopPlatform } from '../platform'
 import { writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
-import { app, dialog, net, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, type IpcMainInvokeEvent } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 import { trustedWindow } from './ipc'
 
@@ -14,7 +21,7 @@ type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailab
 const MAX_BYTES = 8 * 1024 * 1024
 const TIMEOUT_MS = 15_000
 
-export async function fetchRemoteImage(url: unknown, fetchImpl: typeof net.fetch = (input, init) => net.fetch(input, init)): Promise<AttachmentPreview> {
+export async function fetchRemoteImage(url: unknown, fetchImpl: DesktopPlatform['fetch'] = (input, init) => desktopPlatform().fetch(input, init)): Promise<AttachmentPreview> {
   let target: URL
   try {
     target = new URL(String(url))

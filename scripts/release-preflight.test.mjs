@@ -119,6 +119,7 @@ test('tag preflight and packaging share Secret-first configuration before depend
   assert.ok(steps.indexOf(preflight) < steps.indexOf(install))
   assert.equal(preflight.env, build.env, 'one YAML environment mapping serves preflight and packaging')
   assert.equal(preflight.env.MONKEYAI_UPDATE_BASE_URL, '${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}')
+  assert.deepEqual(Object.keys(preflight.env).filter(key => key.endsWith('UPDATE_BASE_URL')), ['MONKEYAI_UPDATE_BASE_URL'])
   assert.ok(preflight.run.includes('"$GITHUB_REF_NAME"'))
   assert.ok(preflight.run.includes('${{ matrix.target }}'))
   assert.ok(build.run.includes('${{ matrix.target }}'))
@@ -183,12 +184,13 @@ test('未签名预检仅豁免签名公证，保留版本、来源与更新地�
 test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双架构使用 ARM64 runner', () => {
   const workflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const job = workflow.jobs.build
-  assert.equal(job.strategy.matrix.include.length, 4)
+  assert.equal(job.strategy.matrix.include.length, 5)
   for (const target of job.strategy.matrix.include) {
     assert.equal(target.unsigned, target.platform === 'mac')
     if (target.platform === 'mac') assert.deepEqual(target.os, ['self-hosted', 'macOS', 'ARM64'])
   }
   const steps = job.steps
+  assert.equal(steps.find(step => step.id === 'signing').if, "matrix.flavor != 'win7'", 'Win7 保留严格签名，不参与缺凭据时的自动降级')
   const preflight = steps.find(step => step.run?.includes('scripts/release-preflight.mjs'))
   const build = steps.find(step => step.run?.includes('scripts/package-ci.mjs'))
   // 签名模式先由 signing-mode.mjs 判定并写进 output，后续步骤一律读它，不再直接看 matrix.unsigned
@@ -215,7 +217,7 @@ test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双
     assert.ok(steps.indexOf(node) < steps.indexOf(smoke))
     // 有 GUI 时照常验证并让失败暴露；只有探测到没有 GUI 才放行这一次失败。
     assert.equal(smoke['continue-on-error'], "${{ steps.desktop-session.outputs.available != 'true' }}")
-    assert.equal(smoke.if, undefined, '冒烟仍然执行，靠 continue-on-error 决定是否阻断 job')
+    assert.equal(smoke.if, "matrix.flavor != 'win7'", '现代平台仍执行原 smoke，Win7 使用独立入口')
   }
   const credentials = Object.entries(build.env).filter(([key]) => /^(CSC_|WIN_SIGN_|APPLE_)/.test(key))
   assert.equal(credentials.length, 13)
@@ -296,7 +298,7 @@ test('desktop 在 WebDAV 与 GitHub artifact 之间二选一，URL 凭据只进�
   assert.equal(webdav.id, 'upload-webdav')
   assert.equal(webdav.if, undefined, '脚本判断 Secret 是否配置，不能在 if 中直接引用 Secret')
   assert.equal(github.if, "${{ steps.upload-webdav.outputs.configured == 'false' }}")
-  assert.equal(webdav.run, 'node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }}')
+  assert.equal(webdav.run, "node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}")
   assert.deepEqual(webdav.env, {
     ARTIFACTS_WEBDAV: '${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}',
     ARTIFACTS_WEBDAV_INSECURE: '${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}',

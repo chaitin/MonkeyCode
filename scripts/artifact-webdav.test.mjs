@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 WebDAV 上传模块、临时产物目录、本地 HTTP/HTTPS 服务与仅用于测试的自签名证书。
- * [OUTPUT]: 验证配置、TLS 校验开关、Basic Auth、目录层次、流式 PUT 内容、错误重试、凭据脱敏和 GitHub 回退。
+ * [OUTPUT]: 验证两版产物隔离、TLS 开关、Basic Auth、目录层次、流式内容、重试、凭据脱敏和 GitHub 回退。
  * [POS]: WebDAV 发行上传回归；不访问真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,12 +34,12 @@ Vu/JHPtIFA6+K3dT9HpVOLCFp6nfE8Sjfvp0Ctg=
 -----END CERTIFICATE-----`,
 }
 
-function fixture(t) {
+function fixture(t, target = { os: 'win', arch: 'x64' }) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-webdav-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const target = { os: 'win', arch: 'x64' }
-  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
-  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1016.5' }))
+  const desktop = target.flavor === 'win7' ? 'apps/desktop-win7' : 'apps/desktop'
+  mkdirSync(join(root, desktop), { recursive: true })
+  writeFileSync(join(root, desktop, 'package.json'), JSON.stringify({ version: '26.1016.5' }))
   const sources = artifactSources(root, target)
   mkdirSync(join(sources.updates, '附加文件'), { recursive: true })
   writeFileSync(join(sources.updates, 'MonkeyAI installer #1.exe'), Buffer.from([0, 1, 2, 255]))
@@ -62,6 +62,18 @@ async function server(t, respond = () => 201) {
   t.after(() => new Promise(resolve => { instance.close(resolve); instance.closeAllConnections() }))
   return { requests, base: `http://127.0.0.1:${instance.address().port}` }
 }
+
+test('Win7 上传只读取独立宿主，并落在版本下的 win7/x64 目录', async t => {
+  const { root, target, sources } = fixture(t, { os: 'win', arch: 'x64', flavor: 'win7' })
+  assert.equal(sources.updates, join(root, 'apps/desktop-win7/dist/updates/win7/x64'))
+  assert.equal(sources.checksums, join(root, 'apps/desktop-win7/dist/SHA256SUMS-win7-x64.txt'))
+  const remote = await server(t)
+  const result = await uploadArtifacts(root, target, { environment: { ARTIFACTS_WEBDAV: remote.base + '/dav/' }, log: () => {} })
+  assert.equal(result.destination, remote.base + '/dav/26.1016.5/win7/x64/')
+  assert.equal(remote.requests.filter(request => request.method === 'PUT').length, 4)
+  assert.ok(remote.requests.filter(request => request.method === 'PUT').every(request => request.path.startsWith('/dav/26.1016.5/win7/x64/')))
+  assert.throws(() => webdavDestination('26.1016.5', { ...target, arch: 'arm64' }, remote.base), /Windows x64/)
+})
 
 test('ARTIFACTS_WEBDAV 是唯一开关，支持带编码凭据和端口的 HTTP/HTTPS URL', () => {
   for (const value of [undefined, '', '  ']) assert.equal(webdavConfigured({ ARTIFACTS_WEBDAV: value }), false)

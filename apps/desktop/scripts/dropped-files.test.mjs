@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 preload 桥接、现代文件路径适配与文件替身。
+ * [OUTPUT]: 验证拖入与粘贴文件的路径、字节和 IPC 参数。
+ * [POS]: preload 注入边界回归；保留现代 getPathForFile 的空路径和异常行为。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { loadPlatformModule } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -5,7 +12,7 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
-const code = ts.transpileModule(readFileSync(new URL('../src/preload/index.ts', import.meta.url), 'utf8'), {
+const code = ts.transpileModule(readFileSync(new URL('../src/preload/bridge.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
@@ -18,13 +25,15 @@ function fixture(paths) {
     ipcRenderer: { on() {}, invoke: async (...args) => { requests.push(args); return metadata } },
     webUtils: { getPathForFile: (file) => paths.get(file) ?? '' },
   }
+  const exports = {}
   new Function('require', 'exports', 'process', 'window', code)(
     (name) => {
       if (name === 'electron') return electron
       if (name === '@monkeyai/host-bridge') return { ACP_CLOSED_MESSAGE: 'closed', ACP_PORT_MESSAGE: 'port' }
       throw new Error('Unexpected import: ' + name)
-    }, {}, { platform: 'darwin' }, {},
+    }, exports, { platform: 'darwin' }, {},
   )
+  exports.exposeHostApi(loadPlatformModule('preload-modern', { electron }).getPathForFile)
   return { host, requests, metadata }
 }
 

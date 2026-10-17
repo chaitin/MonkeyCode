@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 runtime、浏览器能力与显式 WebSocket。
+ * [OUTPUT]: 验证能力注册、会话协作与浏览器调用链路。
+ * [POS]: 桌面能力集成回归；所有进程使用隔离夹具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -58,13 +64,18 @@ test('main registers the browser capability over WebSocket and the page reads it
     'mcp__monkeyai_browser__browser_research',
     'mcp__monkeyai_browser__browser_builtin_open',
   ])
-  const host = new CapabilityHost({ name: 'test', providers: [provider], onSessionDeleted() {}, log() {} })
+  let connections = 0
+  class InjectedWebSocket extends WebSocket {
+    constructor(...args) { super(...args); connections++ }
+  }
+  const host = new CapabilityHost({ WebSocket: InjectedWebSocket, name: 'test', providers: [provider], onSessionDeleted() {}, log() {} })
   service.on('changed', () => host.refresh('browser'))
   t.after(async () => {
     host.disconnect()
     await service.close()
   })
   host.connect(rt.endpoint)
+  assert.equal(connections, 1, '能力连接必须使用调用方注入的构造器')
 
   // 界面：ACP 看到在线能力，MCP 经 /cap 读状态
   await until(async () => (await page.request(M.capabilitiesList.name, {})).capabilities.some(item => item.id === 'browser'), 'browser registration')
@@ -108,7 +119,7 @@ test('the render capability renders through /cap and refuses bad requests', { ti
   let account = 'account1'
   const render = renderCapability({ version: 'test', accountId: () => account, render: async (ownerId, scope, path, html, width, height) => { renders.push({ ownerId, scope, path, html, width, height }); return 'data:image/jpeg;base64,AAAA' } })
   await render.start()
-  const host = new CapabilityHost({ name: 'test', providers: [], onSessionDeleted() {}, log() {} })
+  const host = new CapabilityHost({ WebSocket, name: 'test', providers: [], onSessionDeleted() {}, log() {} })
   t.after(async () => { host.disconnect(); await render.close() })
   host.connect(rt.endpoint)
   host.addProvider(render)

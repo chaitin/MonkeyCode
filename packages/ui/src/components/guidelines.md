@@ -1,0 +1,44 @@
+# packages/ui/src/components/
+
+> L2 | 父级: [guidelines.md](../../guidelines.md)
+
+成员清单：
+
+- `alert-dialog.tsx`：确认对话框。
+- `alert.tsx`：警示内容。
+- `avatar.tsx`：头像与缺省内容。
+- `badge.tsx`：标记。
+- `button.tsx`：按钮变体。
+- `card.tsx`：卡片区块。
+- `checkbox.tsx`：复选框。
+- `collapsible.tsx`：折叠内容。
+- `context-menu.tsx`：上下文菜单。
+- `dialog.tsx`：Base UI 模态内容、标题与关闭入口。
+- `dropdown-menu.tsx`：下拉菜单。
+- `empty.tsx`：空状态。
+- `field.tsx`：表单字段、说明与错误呈现。
+- `input-group.tsx`：组合输入、前后附加内容与多行输入。
+- `input.tsx`：单行输入。
+- `item.tsx`：列表条目、分隔与内容组合。
+- `kbd.tsx`：按键标记。
+- `label.tsx`：表单标签。
+- `popover.tsx`：浮层内容。
+- `radio-group.tsx`：单选组。
+- `scroll-area.tsx`：Base UI 滚动区域和滚动条。
+- `select.tsx`：选择列表。
+- `separator.tsx`：分隔线。
+- `sheet.tsx`：基于 Dialog 的边缘抽屉。
+- `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文。
+- `skeleton.tsx`：加载占位。
+- `sonner.tsx`：主题化提示消息出口。
+- `spinner.tsx`：加载旋转图标。
+- `status.tsx`：复用 Badge 显示状态、脉冲和可翻译标签。
+- `switch.tsx`：开关。
+- `table.tsx`：表格结构。
+- `tabs.tsx`：标签页。
+- `textarea.tsx`：多行输入和 ref 透传；旧浏览器补齐内容高度。
+- `toggle-group.tsx`：切换按钮组。
+- `toggle.tsx`：切换按钮。
+- `tooltip.tsx`：悬停提示。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

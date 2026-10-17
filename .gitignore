@@ -6,6 +6,7 @@ node_modules/
 out/
 dist/
 dist-dev/
+dist-win7/
 .turbo/
 .cache/
 *.tsbuildinfo
@@ -33,6 +34,7 @@ Thumbs.db
 
 # 引擎与运行时二进制由 scripts/engine.mjs、scripts/runtime-go.mjs 生成
 apps/desktop/resources/bin/
+apps/desktop-win7/resources/
 
 .monkeyai/
 

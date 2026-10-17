@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖打包产物、desktop 版本、ARTIFACTS_WEBDAV/ARTIFACTS_WEBDAV_INSECURE 与 Node 内置 HTTP/HTTPS、文件流。
+ * [INPUT]: 依赖 package-config 的宿主路径与目标、产物版本、WebDAV 环境变量及 Node HTTP/HTTPS、文件流。
  * [OUTPUT]: 校验 WebDAV URL，递归创建目录并流式上传产物；输出 configured 供 CI 选择 GitHub artifact。
- * [POS]: desktop 发行的 WebDAV 上传入口；凭据只用于 Basic Auth，不写入日志或返回的目标地址。
+ * [POS]: 两版 desktop 的 WebDAV 上传入口；Win7 目录独立，凭据仅用于 Basic Auth 且不写日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { appendFileSync, createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
+import { artifactPlatform, desktopDirectory } from './package-config.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -50,12 +51,13 @@ export function webdavDestination(version, target, base) {
   if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
     throw new Error('WebDAV 目标版本、平台或架构无效')
   }
-  return new URL(`${version}/${target.os}/${target.arch}/`, base).href
+  if (target.flavor && (target.flavor !== 'win7' || target.os !== 'win' || target.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
+  return new URL(`${version}/${artifactPlatform(target)}/${target.arch}/`, base).href
 }
 
 export function artifactSources(project, target) {
-  const output = join(project, 'apps/desktop/dist')
-  return { updates: join(output, 'updates', target.os, target.arch), checksums: join(output, `SHA256SUMS-${target.os}-${target.arch}.txt`) }
+  const output = join(desktopDirectory(project, target), 'dist')
+  return { updates: join(output, 'updates', artifactPlatform(target), target.arch), checksums: join(output, `SHA256SUMS-${artifactPlatform(target)}-${target.arch}.txt`) }
 }
 
 /** 完整检查本地产物后才发请求；拒绝符号链接，防止上传目录外的文件。 */
@@ -103,7 +105,7 @@ export function webdavRequest(url, { method, authorization, file, insecure = fal
 
 export async function uploadArtifacts(project, target, { environment = process.env, request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
   const config = webdavConfiguration(environment)
-  const version = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8')).version
+  const version = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8')).version
   const destination = webdavDestination(version, target, config.base)
   const files = artifactFiles(artifactSources(project, target))
   const send = async (url, method, file) => {
@@ -145,13 +147,14 @@ export async function uploadArtifacts(project, target, { environment = process.e
 
 if (isMain(import.meta.url)) {
   try {
-    const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' } } })
+    const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' }, win7: { type: 'boolean' } } })
     if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux> --arch <x64|arm64>')
     const configured = webdavConfigured()
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${configured}\n`)
     if (!configured) console.log('[artifact-webdav] 未配置 ARTIFACTS_WEBDAV，使用 GitHub artifact')
     else {
-      const result = await uploadArtifacts(root, { os: values.os, arch: values.arch })
+      if (values.win7 && (values.os !== 'win' || values.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
+      const result = await uploadArtifacts(root, { os: values.os, arch: values.arch, ...(values.win7 ? { flavor: 'win7' } : {}) })
       console.log(`[artifact-webdav] 完成：${result.count} 个文件 → ${result.destination}`)
     }
   } catch (error) {

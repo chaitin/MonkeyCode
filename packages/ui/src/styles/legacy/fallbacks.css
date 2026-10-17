@@ -1,0 +1,45 @@
+/*
+ * [INPUT]: 依赖应用主题变量、图片展示形态和原有状态选择器。
+ * [OUTPUT]: 提供 Chromium 108 的继承色边框、状态背景、滚动条和 textarea 回退。
+ * [POS]: 仅 Win7 构建追加；图片仍继承任意父级颜色，不预先锁成一种主题色。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+/* -- 透明边框独立绘制：一像素 padding 替代原 border，外部尺寸不变。 -- */
+.attachment-image[data-variant='thumb'],
+.attachment-image[data-variant='inline'] {
+  position: relative;
+  border-width: 0;
+  padding: 1px;
+}
+.attachment-image[data-variant='thumb'] { --w7-attachment-alpha: .15; }
+.attachment-image[data-variant='inline'] { --w7-attachment-alpha: .12; }
+.attachment-image[data-variant='thumb']::after,
+.attachment-image[data-variant='inline']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid currentColor;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--w7-attachment-alpha);
+  transition: opacity 120ms;
+}
+.attachment-image[data-variant='thumb'][data-state='ready']:hover,
+.attachment-image[data-variant='thumb'][data-state='ready']:focus-visible { --w7-attachment-alpha: .45; }
+.attachment-image[data-variant='inline'][data-state='ready']:hover,
+.attachment-image[data-variant='inline'][data-state='ready']:focus-visible,
+.attachment-image[data-state='pending']:hover,
+.attachment-image[data-state='pending']:focus-visible { --w7-attachment-alpha: .4; }
+
+/* -- 状态文字的来源已由各组件明确声明，背景沿用同一颜色。 -- */
+.task-list-output[data-failed] { background: color-mix(in oklab, var(--destructive) 5%, transparent); }
+.subagent-status[data-status='running'] { background: color-mix(in oklab, var(--primary-text) 8%, transparent); }
+.subagent-status[data-status='error'] { background: color-mix(in oklab, var(--destructive) 8%, transparent); }
+.design-canvas-global-toolbar .design-global-compose-group .design-global-compose-menu:disabled {
+  border-left-color: color-mix(in oklab, var(--muted-foreground) 18%, transparent);
+}
+
+/* -- 标准滚动条颜色由转换器写进可继承变量。 -- */
+*::-webkit-scrollbar-thumb { background: var(--w7-scrollbar-thumb); border-radius: 999px; }
+*::-webkit-scrollbar-track { background: var(--w7-scrollbar-track, transparent); }
+textarea.field-sizing-content { height: var(--legacy-field-height, auto); overflow-y: auto; }

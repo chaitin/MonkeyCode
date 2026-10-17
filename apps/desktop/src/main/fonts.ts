@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖系统字体命令；Windows 使用 PowerShell 2.0 与 System.Drawing。
+ * [OUTPUT]: 提供 macOS 字体报告解析与去重、排序后的系统字体列表。
+ * [POS]: 主进程字体枚举边界；缓存结果，枚举失败时返回空列表。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -26,7 +32,7 @@ async function loadSystemFonts(): Promise<string[]> {
     return parseMacFonts(stdout)
   }
   if (process.platform === 'win32') {
-    const script = '[System.Drawing.Text.InstalledFontCollection]::new().Families.Name'
+    const script = 'Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }'
     const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { maxBuffer: 8 * 1024 * 1024 })
     return stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean)
   }
@@ -40,7 +46,7 @@ export async function listSystemFonts(): Promise<string[]> {
     const fonts = await loadSystemFonts()
     cachedFonts = [...new Set(fonts)].sort((a, b) => a.localeCompare(b))
   } catch {
-    // A minimal Linux installation may not include fontconfig; keep the editor usable.
+    // 最小 Linux 安装可能没有 fontconfig，返回空列表以保留编辑器可用性。
     cachedFonts = []
   }
   return cachedFonts

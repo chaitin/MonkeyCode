@@ -43,7 +43,7 @@ func TestLoginPageDesktopReturn(t *testing.T) {
 }
 
 func TestLoginRejectsUnknownDesktopReturn(t *testing.T) {
-	for _, target := range []string{"javascript:alert(1)", "https://example.invalid", desktopOpenURL + "?code=secret", developmentOpenURL + "/other"} {
+	for _, target := range []string{"javascript:alert(1)", "https://example.invalid", desktopOpenURL + "?code=secret", developmentOpenURL + "/other", legacyDesktopOpenURL + "?code=secret", legacyDevelopmentOpenURL + "#secret", "monkeyai-legacy://other", "monkeyai-legacy://open/"} {
 		opened := false
 		_, err := Authorize(context.Background(), LoginOptions{ServerURL: "https://example.invalid", DesktopReturn: target, Authorize: func(string) { opened = true }})
 		var oauth *OAuthError
@@ -57,6 +57,12 @@ func TestLoginRejectsUnknownDesktopReturn(t *testing.T) {
 }
 
 func TestDesktopReturnRequiresMatchingOAuthState(t *testing.T) {
+	for _, target := range []string{desktopOpenURL, developmentOpenURL, legacyDesktopOpenURL, legacyDevelopmentOpenURL} {
+		t.Run(target, func(t *testing.T) { testDesktopReturnState(t, target) })
+	}
+}
+
+func testDesktopReturnState(t *testing.T, target string) {
 	stub := newOAuthStub(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -64,7 +70,7 @@ func TestDesktopReturnRequiresMatchingOAuthState(t *testing.T) {
 	finished := make(chan error, 1)
 	go func() {
 		session, err := Authorize(ctx, LoginOptions{
-			ServerURL: stub.server.URL, DesktopReturn: developmentOpenURL,
+			ServerURL: stub.server.URL, DesktopReturn: target,
 			Authorize: func(address string) { addresses <- address },
 		})
 		if session != nil {
@@ -96,7 +102,7 @@ func TestDesktopReturnRequiresMatchingOAuthState(t *testing.T) {
 			t.Fatal(readErr)
 		}
 		valid := state == query.Get("state")
-		if (response.StatusCode == http.StatusOK) != valid || strings.Contains(string(body), developmentOpenURL) != valid {
+		if (response.StatusCode == http.StatusOK) != valid || strings.Contains(string(body), target) != valid {
 			t.Fatalf("callback state validation disagrees with desktop return: status=%d valid=%v", response.StatusCode, valid)
 		}
 	}

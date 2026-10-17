@@ -58,7 +58,9 @@ const brandingLoader = createSourceLoader({
   '@/entities/account/store': { useAuth: brandingAuth },
   '@/services/host': { host: { getBranding: async ({ url }: { url: string }) => ({ productName: url === 'https://a.invalid' ? '百智办公' : '另一产品', workspaceName: '团队' }) } },
 })
+const hostFeatures = { browserControl: true }
 const dependencies: Record<string, unknown> = {
+  '@/services/host': { host: { features: hostFeatures } },
   react: React,
   'react/jsx-runtime': require('react/jsx-runtime'),
   'react-resizable-panels': panels,
@@ -72,11 +74,11 @@ const dependencies: Record<string, unknown> = {
   '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },
   '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'files' } }) },
-  '@/features/browser-control/BrowserControl': { BrowserControlPanel: Empty },
+  '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => React.createElement('div', { 'data-browser-control': true }) },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [] } } }) },
   './AppSidebar': { AppSidebar: Empty },
   './WorkspaceChatDock': { WorkspaceChatDock: Empty },
-  '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => React.createElement('div', null, 'Workspace') },
+  '@/features/workspace/WorkspacePanel': { WorkspacePanel: ({ browserControl }: { browserControl?: React.ReactNode }) => React.createElement('div', null, 'Workspace', browserControl) },
   '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
   '@/features/sessions/SessionNotifications': { SessionNotifications: Empty },
 }
@@ -149,4 +151,19 @@ test('侧栏内容未挂载时，工作台标题仍随账号服务器切换', as
   assert.equal(document.title, '百智办公 · 团队')
   await React.act(async () => { brandingAuth.setState({ account: { server: { kind: 'private', url: 'https://b.invalid' } } }) })
   assert.equal(document.title, '另一产品 · 团队')
+})
+
+
+test('关闭浏览器控制能力时保留工作区而不挂载控制面板', async t => {
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  visible = true
+  t.after(async () => { hostFeatures.browserControl = true; await React.act(async () => root.unmount()); container.remove() })
+  hostFeatures.browserControl = false
+  await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  assert.ok(container.querySelector('[data-panel-id="workspace"], #workspace'))
+  assert.equal(container.querySelector('[data-browser-control]'), null)
+  hostFeatures.browserControl = true
+  await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  assert.ok(container.querySelector('[data-browser-control]'))
 })

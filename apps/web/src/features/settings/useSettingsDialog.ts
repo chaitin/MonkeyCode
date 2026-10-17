@@ -9,8 +9,8 @@ import { useLocation, useNavigate } from 'react-router'
 import { host } from '@/services/host'
 import { settingsSections, type SettingsSectionId } from './sections'
 
-// 平台在运行期间不变；当前平台没有的分区（例如 macOS 上的存储）按不认识的分区处理
-const SECTIONS = settingsSections(host.platform)
+// 宿主平台与能力在运行期间不变；当前平台没有的分区（例如 macOS 上的存储）按不认识的分区处理
+const SECTIONS = settingsSections(host.platform, host.features)
 
 // 设置只改变当前页面的查询参数，工作台和会话组件始终保持挂载。
 export function useSettingsDialog() {

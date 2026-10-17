@@ -2,23 +2,25 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
-desktop 先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；matrix 的 unsigned 为 true 时强制未签名（当前仅 macOS 双架构）；凭据齐全时按原严格流程签名并核验 Windows Authenticode。未签名时安装包文件名也带 `-unsigned`（脚本覆盖 electron-builder 的 artifactName），GitHub Actions 的 artifact 名再加一层 `-unsigned`。
+desktop 的现代目标先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；matrix 的 unsigned 为 true 时强制未签名（当前仅 macOS 双架构）；凭据齐全时按原严格流程签名并核验 Windows Authenticode。未签名时安装包文件名也带 `-unsigned`（脚本覆盖 electron-builder 的 artifactName），GitHub Actions 的 artifact 名再加一层 `-unsigned`。
 desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI 登录会话（/dev/console 属于 root）时 Electron 连不上 WindowServer 会崩溃，此时写 available=false；两项冒烟仍会执行，但 continue-on-error 由该 output 决定——无 GUI 时冒烟步骤以 rc=1（--require 守卫）明确失败并被放行，job 继续；有 GUI 时照常验证，冒烟失败仍然让 job 失败。Linux（xvfb）与 Windows 恒为可用。判定只看会话是否存在，不看冒烟输出，不会掩盖真实失败。
 
 成员清单：
 
 - `ci-image.yml`：仅 build/ 分支上手动或镜像文件变更时，在 Linux x64 self-hosted runner 构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
-- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows 并行，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
-- `desktop.yml`：四平台 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
+- `ci.yml`：PR 与 main 的日常校验；quality、integration、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
+- `desktop.yml`：现代四目标与 Win7 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
-更新地址优先读取 Secret，兼容同名 Variable。
+所有目标的更新根地址共用 MONKEYAI_UPDATE_BASE_URL，Secret 优先于同名 Variable；Win7 追加 /win7/x64/，现代 Windows 追加 /win/x64/。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。
 签名凭据缺失只降级不失败，因此正式发版前要确认 job 日志里没有降级 warning。
 签名与公证值仅交给签名模式的预检和打包步骤；打包脚本再只把它们交给 electron-builder 子进程。Windows 签名验证步骤只在签名模式运行。
 Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
 浏览器扩展与 Native Host 构建一次，烟测复用产物。
-quality 无需引擎子模块；另外两个测试任务先验证 Go，再安装 JS 依赖。
+quality 无需引擎子模块；test:package 只运行独立测试。
+integration 与 Win7 tag 的 test:win7-source 核对真实子模块的 PowerShell overlay 和 ripgrep 导入。
+quality 构建 Web 后执行 check:win7-css 并保存 JSON 报告；报告与归档均不阻断现有门禁。
 quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
@@ -34,5 +36,12 @@ macOS 两个目标经 matrix.proxy 走 HTTP 代理（http://10.9.255.3:8123，�
 日常 Linux CI 将宿主机 /opt/monkeyai-ci-cache 挂载为 /ci-cache，持久化 pnpm store、Go 模块与编译缓存、Cargo 下载与工具缓存；初始化目录为当前容器用户所有，关闭 Linux pnpm/Go 的 Actions 远程缓存。Windows 与发行构建缓存策略不变。
 self-hosted runner 需支持免密 sudo（setup-chrome 装依赖），desktop 的 Linux 冒烟还需 xvfb-run。
 desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-sandbox 的 owner/setuid 无法解决；仅资源与 payload smoke 命令显式设置 MONKEYAI_TEST_NO_SANDBOX=1，不传给打包步骤，macOS/Windows 保持默认参数，产品与发行 sandbox 保持启用。不为测试增加 SYS_ADMIN 或 privileged 容器权限。
+
+Win7 tag 不参与缺凭据时的自动 unsigned 降级，保持严格签名；共用更新根地址，WebDAV 与 artifact 仍按独立宿主和 win7/x64 目录收集。
+Win7 日常任务与 tag 矩阵均在 Windows x64 runner 激活 MSVC，安装固定 nightly/rust-src 与 Rust 1.77.2；原生编译 Office/ripgrep 后组装并校验独立目录。日常产物不签名且不发布；tag 使用独立更新目录，发布者复用现代 Windows 配置。两者都不能记成真实 Win7 验收。
+Win7 工具链准备统一由 package 入口调用；Mac 直接交叉编译，不再默认上传跨机中转产物。
+Win7 单测、兼容层、平台、启动、颜色和布局分别执行；任何命令失败都会阻断任务。颜色和布局使用同一次检出的现代与兼容 Web 产物。
+Win7 job 还在现代 Windows 执行验收夹具（报告 win7=false）；tag 附上独立验收工具包。不得借发行主程序的 Node 模式执行探针。
+quality 保留现代 CSS 的不阻断报告，另严格校验 dist-win7。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

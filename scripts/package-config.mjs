@@ -1,11 +1,15 @@
 /**
  * [INPUT]: 依赖 Node 参数解析与构建环境变量，无第三方依赖。
- * [OUTPUT]: 提供显式未签名参数、凭据隔离、更新地址与默认严格的发行环境校验。
+ * [OUTPUT]: 统一目标路径与命名，共用更新根地址，提供凭据隔离和发行环境校验。
  * [POS]: 预检与打包共用的配置规则；可在安装依赖之前执行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { parseArgs } from 'node:util'
+import { join } from 'node:path'
 import { signingPlatform } from './win-sign.mjs'
+
+export const desktopDirectory = (project, target = {}) => join(project, target.flavor === 'win7' ? 'apps/desktop-win7' : 'apps/desktop')
+export const artifactPlatform = target => target.flavor === 'win7' ? 'win7' : target.os
 
 export function packageEnvironment(environment = process.env) {
   const env = { ...environment }
@@ -32,6 +36,7 @@ export function parsePackageArgs(args, host = process) {
     linux: { type: 'boolean', short: 'l' },
     mac: { type: 'boolean', short: 'm' },
     win: { type: 'boolean', short: 'w' },
+    win7: { type: 'boolean' },
     x64: { type: 'boolean' },
     arm64: { type: 'boolean' },
     dir: { type: 'boolean' },
@@ -44,8 +49,9 @@ export function parsePackageArgs(args, host = process) {
   const platforms = ['linux', 'mac', 'win'].filter(name => values[name])
   const architectures = ['x64', 'arm64'].filter(name => values[name])
   if (platforms.length > 1 || architectures.length > 1) throw new Error('一次指定一个平台和架构，例如 pnpm package -l --x64。')
-  const os = platforms[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[host.platform]
-  const arch = architectures[0] ?? host.arch
+  if (values.win7 && ((platforms.length && platforms[0] !== 'win') || values.arm64)) throw new Error('--win7 只支持 Windows x64。')
+  const os = values.win7 ? 'win' : platforms[0] ?? { darwin: 'mac', win32: 'win', linux: 'linux' }[host.platform]
+  const arch = values.win7 ? 'x64' : architectures[0] ?? host.arch
   if (!os || !['x64', 'arm64'].includes(arch)) throw new Error(`不支持的打包目标：${os}-${arch}`)
   let winTarget
   if (values['win-target'] !== undefined) {
@@ -55,7 +61,8 @@ export function parsePackageArgs(args, host = process) {
     if (!list.length || list.some(value => !allowed.includes(value))) throw new Error(`--win-target 只支持 ${allowed.join('、')}（逗号分隔可多个）。`)
     winTarget = list.join(',')
   }
-  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help), ...(values.unsigned ? { unsigned: true } : {}), ...(winTarget ? { winTarget } : {}) }
+  if (values.win7 && winTarget && winTarget !== 'nsis') throw new Error('--win7 安装包只支持带前置检查的 NSIS；目录验证请用 --dir。')
+  return { os, arch, dir: Boolean(values.dir), noUpdate: Boolean(values['no-update']), help: Boolean(values.help), ...(values.win7 ? { flavor: 'win7' } : {}), ...(values.unsigned ? { unsigned: true } : {}), ...(winTarget ? { winTarget } : {}) }
 }
 
 // 没有更新源的安装包会带上 electron-builder.yml 里的占位地址，装上后永远收不到更新，
@@ -69,14 +76,15 @@ export function resolveUpdateFeed(base, target) {
   return undefined
 }
 
-export function updateFeedUrl(base, { os, arch }) {
+export function updateFeedUrl(base, target) {
+  const { arch } = target
   if (!base) return undefined
   const url = new URL(base)
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password || url.search || url.hash) {
     throw new Error('MONKEYAI_UPDATE_BASE_URL 应为不含凭据、查询参数的 HTTPS 根目录；本机测试可用 http://127.0.0.1。')
   }
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${os}/${arch}/`
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${artifactPlatform(target)}/${arch}/`
   return url.href
 }
 
@@ -86,6 +94,7 @@ export function updateFeedUrl(base, { os, arch }) {
  * 返回值里的 ${...} 是 electron-builder 自己的占位符，原样传递。
  */
 export function artifactNameTemplate(target) {
+  if (target.flavor === 'win7') return `MonkeyAI-\${version}-win7-\${arch}${target.unsigned ? '-unsigned' : ''}.\${ext}`
   return `\${productName}-\${version}-\${os}-\${arch}${target.unsigned ? '-unsigned' : ''}.\${ext}`
 }
 
@@ -93,7 +102,7 @@ export function artifactNameTemplate(target) {
 export function artifactNamePrefixes(productName, version, target) {
   const aliases = target.arch === 'x64' ? ['x64', 'x86_64', 'amd64'] : ['arm64', 'aarch64']
   const suffix = target.unsigned ? '-unsigned' : ''
-  return aliases.map(arch => `${productName}-${version}-${target.os}-${arch}${suffix}.`)
+  return aliases.map(arch => `${target.flavor === 'win7' ? 'MonkeyAI' : productName}-${version}-${artifactPlatform(target)}-${arch}${suffix}.`)
 }
 
 /** CI 发行入口使用显式证书；本地打包仍可使用系统钥匙串。 */

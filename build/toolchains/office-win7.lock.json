@@ -1,0 +1,11 @@
+{
+  "channel": "nightly-2025-08-01",
+  "rustVersion": "1.90.0-nightly",
+  "manifestUrl": "https://static.rust-lang.org/dist/2025-08-01/channel-rust-nightly.toml",
+  "manifestSha256": "244f9aa046bcf7b20129ad37a1550e3a75beb1bc948171ab864c33585cc29e72",
+  "target": "x86_64-win7-windows-msvc",
+  "buildHosts": ["windows-msvc", "llvm-msvc-cross"],
+  "buildStd": ["std", "panic_abort"],
+  "crtStatic": true,
+  "win32Winnt": "0x0601"
+}

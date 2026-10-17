@@ -1,11 +1,10 @@
 /**
- * [INPUT]: 依赖 Electron utilityProcess、设计能力入口及共享重启策略。
+ * [INPUT]: 依赖 Electron utilityProcess、入口注入的设计能力路径及共享重启策略。
  * [OUTPUT]: 提供设计能力进程启动、运行时端点交付和退出回收。
  * [POS]: main 的设计能力监督者；Go runtime 通过协议接入独立进程的能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { app, utilityProcess, type UtilityProcess } from 'electron'
-import designProviderEntry from '@monkeyai/design-provider?modulePath'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'
 import { runtimeOutputLogger } from './logging'
 import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, RESTART_BACKOFF_MAX_MS, type RestartState } from './restart-policy'
@@ -18,7 +17,7 @@ import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs,
 const STOP_GRACE_MS = 3_000
 
 let child: UtilityProcess | null = null
-let options: { version: string; expertDir: string } | null = null
+let options: { entry: string; version: string; expertDir: string } | null = null
 let endpoint: RuntimeEndpoint | null = null
 let restart: RestartState = initialRestartState()
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -26,7 +25,7 @@ let stopping = false
 
 function start(): void {
   if (!options || child || stopping) return
-  const proc = utilityProcess.fork(designProviderEntry, [], { serviceName: 'monkeyai-design', stdio: ['ignore', 'pipe', 'pipe'] })
+  const proc = utilityProcess.fork(options.entry, [], { serviceName: 'monkeyai-design', stdio: ['ignore', 'pipe', 'pipe'] })
   child = proc
   const stdout = runtimeOutputLogger('stdout', 'design')
   const stderr = runtimeOutputLogger('stderr', 'design')
@@ -57,7 +56,7 @@ function start(): void {
 }
 
 /** 应用启动时调用一次 */
-export function setupDesignProvider(next: { version: string; expertDir: string }): void {
+export function setupDesignProvider(next: { entry: string; version: string; expertDir: string }): void {
   options = next
   start()
   app.on('before-quit', () => void stopDesignProvider())

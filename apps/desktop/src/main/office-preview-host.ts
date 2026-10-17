@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 runtime 文件接口、源字节缓存、本机 Office 预览服务与 Electron 隔离视图。
+ * [INPUT]: 依赖 runtime 文件接口、源字节缓存、本机 Office 预览服务与平台隔离视图。
  * [OUTPUT]: 提供 Office 预览视图、文件读取与转换请求的生命周期。
  * [POS]: 桌面文档预览宿主；从工作区读取获准文件，在本机服务转换并展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,7 +9,8 @@ import { randomUUID } from 'node:crypto'
 import * as http from 'node:http'
 import * as https from 'node:https'
 import { basename, extname, join } from 'node:path'
-import { app, nativeTheme, session, WebContentsView, type BrowserWindow } from 'electron'
+import { app, nativeTheme, session, type BrowserWindow } from 'electron'
+import { desktopPlatform, type NativeView } from '../platform'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
@@ -35,8 +36,9 @@ interface StatInfo {
 
 interface Preview extends WorkspaceScope {
   owner: BrowserWindow
+  ownerId: number
   id: string
-  view: WebContentsView
+  view: NativeView
   visible: boolean
 }
 
@@ -54,7 +56,7 @@ function clientFor(url: URL): typeof http {
 // 应用主题通过 nativeTheme 落成 prefers-color-scheme，但已加载的视图（尤其是沙箱 iframe）
 // 不保证实时重算。这里用 CDP Emulation.setEmulatedMedia 显式把当前主题推给预览视图，
 // 主题变化时重设，页面内的 @media (prefers-color-scheme: dark) 因此立即跟随。
-function applyColorScheme(view: WebContentsView): void {
+function applyColorScheme(view: NativeView): void {
   const wc = view.webContents
   if (!wc || wc.isDestroyed()) return
   const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
@@ -150,7 +152,7 @@ export class OfficePreviewHost {
       isolated.setPermissionCheckHandler(() => false)
       this.partitions.add(partition)
     }
-    return isolated
+    return partition
   }
 
   /** 超过上限时淘汰该窗口最早创建且当前没有显示的视图；Map 按插入顺序迭代，最早的在前 */
@@ -189,16 +191,14 @@ export class OfficePreviewHost {
     // 开发版打一行预览页地址：端口与 token 固定，可直接在浏览器里打开调试
     if (!app.isPackaged) console.log(`[office-preview] ${url}`)
     const origin = new URL(baseUrl).origin
-    const view = new WebContentsView({ webPreferences: { session: this.isolated(scope.accountId), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-    const preview: Preview = { ...scope, owner, id, view, visible: false }
+    const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
+    const preview: Preview = { ...scope, owner, ownerId: owner.id, id, view, visible: false }
     this.views.set(url, preview)
-    owner.contentView.addChildView(view)
-    view.setVisible(false)
     applyColorScheme(view)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     view.webContents.on('before-input-event', (event, input) => { if (forwardHotkey(owner, input)) event.preventDefault() })
     view.webContents.on('will-navigate', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
-    view.webContents.on('will-frame-navigate', event => { if (!this.allowed(origin, (event as { url?: string }).url)) event.preventDefault() })
+    desktopPlatform().protectFrames(view.webContents.id, target => this.allowed(origin, target))
     view.webContents.on('will-redirect', (event, target) => { if (!this.allowed(origin, target)) event.preventDefault() })
     const upload: Upload = { controller: new AbortController() }
     this.uploads.set(id, upload)
@@ -260,15 +260,14 @@ export class OfficePreviewHost {
       upload.source?.destroy()
       upload.request?.destroy()
     }
-    if (!owner.isDestroyed()) owner.contentView.removeChildView(preview.view)
-    if (!preview.view.webContents.isDestroyed()) preview.view.webContents.close({ waitForBeforeUnload: false })
+    preview.view.dispose()
     const endpoint = officePreviewEndpoint()
     if (endpoint) void releaseSession(endpoint.baseUrl, endpoint.token, preview.id)
   }
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
     for (const [url, preview] of this.views) {
-      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.owner.id !== ownerId)) continue
+      if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.ownerId !== ownerId)) continue
       this.revoke(preview.owner, url)
     }
   }
@@ -279,7 +278,7 @@ export class OfficePreviewHost {
 
   async removeAccount(accountId: string): Promise<void> {
     this.release(accountId)
-    const isolated = this.isolated(accountId)
+    const isolated = session.fromPartition(this.isolated(accountId))
     await Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
   }
 }

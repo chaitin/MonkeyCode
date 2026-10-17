@@ -10,7 +10,7 @@
 - `package.json`：模块命令与依赖版本。
 - `tsconfig.json`：模块 TypeScript 配置。
 - `tsconfig.test.json`：测试 TypeScript 配置。
-- `vite.config.ts`：绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署。
+- `vite.config.ts`：win7 模式使用独立入口、chrome108 目标与带配方指纹的 JS/CSS 名称；绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署。
 
 `src/features/design-canvas/browser-export-pptx.ts` 的图片版与可编辑版导出共用受保护文件链接兜底，不因图片超过 workspace/read 内联上限而丢图；仅传顶层包装页给导出引擎，避免源页面的 section.slide 被重复计为一页；回归见 `test/browser-export-pptx.test.ts`。
 
@@ -21,6 +21,7 @@
 - [src/app/guidelines.md](src/app/guidelines.md)
 - [src/entities/branding/guidelines.md](src/entities/branding/guidelines.md)
 - [src/entities/image-preview/guidelines.md](src/entities/image-preview/guidelines.md)
+- [src/entities/session-task/guidelines.md](src/entities/session-task/guidelines.md)
 - [src/features/auth/guidelines.md](src/features/auth/guidelines.md)
 - [src/features/settings/guidelines.md](src/features/settings/guidelines.md)
 - [src/features/sessions/guidelines.md](src/features/sessions/guidelines.md)

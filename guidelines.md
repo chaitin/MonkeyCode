@@ -7,13 +7,15 @@ Go 1.24 + TypeScript 6.0 + React 19 + Electron + pnpm 11
 apps/ - 可执行应用；runtime、desktop、web、design-provider 和浏览器桥接。
 packages/ - 共享协议、宿主桥接、能力工具包、UI 与契约测试。
 docs/ - 架构、存储和功能规格。
-scripts/ - 构建、发布及协议生成。
+scripts/ - 构建、发布、协议生成与兼容检查。
+build/ - 固定的兼容工具链、摘要与补丁。
 vendor/ - 上游 OhMyAgent 子模块；源码在独立仓库维护，本仓更新锁定提交。
 patches/ - 依赖补丁。
 release-notes/ - 发布说明。
 </directory>
 
 <config>
+.gitattributes - 跨平台文本行尾与锁定 patch 的空白规则。
 package.json - 工作区命令与工具版本。
 pnpm-workspace.yaml - 工作区成员。
 turbo.json - 构建任务依赖。
@@ -30,13 +32,18 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [架构与方案](docs/guidelines.md)：职责边界、存储协议和实施规格。
 - [Go runtime](apps/runtime/guidelines.md)：会话、控制面和可靠上报。
 - [桌面宿主](apps/desktop/guidelines.md)：设备身份与进程监督。
+- [Win7 宿主](apps/desktop-win7/guidelines.md)：Electron 22 入口与兼容实现，复用桌面业务。
 - [浏览器扩展](apps/browser-extension/guidelines.md)：页面控制、frame 与文件传输。
+- [浏览器本机桥接](apps/browser-native-host/guidelines.md)：Native Messaging 与每用户本地传输。
 - [Web 客户端](apps/web/guidelines.md)：ACP 查询与界面。
 - [设计能力](apps/design-provider/guidelines.md)：画布和媒体调用。
 - [协议](packages/protocol/guidelines.md)：共享类型与方法表。
+- [共享 UI](packages/ui/guidelines.md)：组件、主题与浏览器兼容样式。
+- [能力工具包](packages/capability-kit/guidelines.md)：注入传输的能力连接与回环 MCP 服务。
 - [宿主桥](packages/host-bridge/guidelines.md)：宿主契约与登录前的公开品牌查询。
 - [契约测试](packages/contract/guidelines.md)：真实进程的黑盒验证。
 - [脚本](scripts/guidelines.md)：协议生成与构建。
+- [兼容工具链](build/guidelines.md)：锁定下载、补丁与构建来源。
 
 会话统计由 runtime 汇总并使用 OAuth 上传。
 费用与网关用量以服务端记录为准。

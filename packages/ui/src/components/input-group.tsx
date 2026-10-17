@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React、共享组件与类名工具。
+ * [OUTPUT]: 组合输入控件与前后附加内容。
+ * [POS]: 共享 UI 组合组件，页面提供数据与事件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 "use client"
 
 import * as React from "react"

@@ -1,0 +1,53 @@
+/**
+ * [INPUT]: 依赖官方 Electron 22 归档、固定 Go SDK 与目标机夹具。
+ * [OUTPUT]: 生成独立验收工具包、Root 探针及逐文件摘要。
+ * [POS]: 为 Win7/现代 Windows 验证提供工具；不修改发行包，不绕过其 fuse。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { prepareWin7Go, inspectWin7Go, sha256 } from './win7-toolchain.mjs'
+import { prepareWin7Electron, electronLock } from './electron-win7.mjs'
+
+const project = fileURLToPath(new URL('../', import.meta.url))
+const output = resolve(project, '.cache/win7-acceptance')
+mkdirSync(output, { recursive: true })
+const sdk = await prepareWin7Go()
+try {
+  const file = join(output, 'root-filesystem.exe')
+  const source = join(project, 'scripts/fixtures/win7-root-probe.go')
+  execFileSync(sdk.go, ['build', '-trimpath', '-buildvcs=false', '-o', file, source], { cwd: project, env: sdk.env, stdio: 'inherit' })
+  const data = readFileSync(file)
+  const pe = inspectWin7Go(data, 'root-filesystem probe')
+  if (!pe.rootedDeletionLinked) throw new Error('The deletion probe must link the locked Root fix')
+  writeFileSync(join(output, 'root-filesystem.json'), JSON.stringify({ sha256: sha256(data), sourceSha256: sha256(readFileSync(source)), toolchain: sdk.provenance, pe, execution: 'pending on Windows 7 SP1 x64' }, null, 2) + '\n')
+} finally { sdk.dispose() }
+
+const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+const electronRequire = createRequire(load.resolve('electron/package.json'))
+const { extract } = electronRequire('@electron-internal/extract-zip')
+const { buildSync } = createRequire(new URL('../apps/desktop-win7/package.json', import.meta.url))('esbuild')
+buildSync({ entryPoints: [join(project,'scripts/pe-file.mjs')], bundle:true, platform:'node', target:'node16.17', format:'cjs', outfile:join(output,'pe-file.cjs') })
+const probe = join(output, 'probe-electron')
+rmSync(probe, { recursive: true, force: true })
+await extract(await prepareWin7Electron(), { dir: probe })
+for (const name of ['win7-acceptance.cjs', 'win7-installed-smoke.cjs']) copyFileSync(join(project, 'scripts/fixtures', name), join(output, name))
+copyFileSync(join(project, 'scripts/win7-acceptance.ps1'), join(output, 'win7-acceptance.ps1'))
+copyFileSync(join(project, 'build/toolchains/LICENSE.go'), join(output, 'LICENSE.go'))
+copyFileSync(join(project, 'docs/WIN7-ACCEPTANCE.md'), join(output, 'README.md'))
+const hashes = {}
+function record(directory, prefix = '') {
+  for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
+    const name = prefix + entry.name
+    if (entry.isDirectory()) record(join(directory, entry.name), name + '/')
+    else if (entry.isFile()) hashes[name] = sha256(readFileSync(join(directory, entry.name)))
+    else throw new Error(`Unexpected acceptance input: ${name}`)
+  }
+}
+record(probe, 'probe-electron/')
+for (const name of ['root-filesystem.exe','root-filesystem.json','win7-acceptance.cjs','win7-installed-smoke.cjs','win7-acceptance.ps1','pe-file.cjs','LICENSE.go','README.md']) hashes[name] = sha256(readFileSync(join(output,name)))
+writeFileSync(join(output, 'kit-integrity.json'), JSON.stringify({ schema: 1, electronArchiveSha256: electronLock.sha256, electronCode: electronLock.executableSections, files: hashes }, null, 2) + '\n')
+console.log(`Acceptance kit: ${output}; target execution and W01-W15 remain pending`)

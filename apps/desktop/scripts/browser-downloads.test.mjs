@@ -4,6 +4,7 @@
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -52,7 +53,8 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
       return sessions.get(name)
     },
   }
-  const module = loadModule(join(desktop, 'browser-host.ts'), { 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const platform = modernPlatformFixture({ WebContentsView, session })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const existing = new Set()
   const notifications = []
   const revealed = []
@@ -64,6 +66,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
     locale: () => locale,
   })
   const owner = { id: 1, contentView: { addChildView() {}, removeChildView() {} }, isDestroyed: () => false, isFocused: () => true, on() {}, webContents: { getZoomFactor: () => 1, send() {}, focus() {}, isFocused: () => true }, getContentSize: () => [1200, 800] }
+  platform.registerWindow(owner)
   const download = (partition, filename) => {
     const item = new EventEmitter()
     item.savePath = null

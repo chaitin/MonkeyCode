@@ -4,6 +4,10 @@
 
 成员清单：
 
+- `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
+- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 Electron API；验证安装顺序与重复安装。
+- `platform-smoke.mjs`：真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
+
 - `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消；按语言的默认品牌与产品名留空时的兜底。
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
@@ -12,7 +16,7 @@
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
-- `browser-capability.test.mjs`：main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
+- `browser-capability.test.mjs`：验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
 - `browser-control.test.mjs`：验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数，保留检索和网页读取。
 - `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、会话隔离及成功/失败后不自动收起。
 - `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、通知和定位；存在文件集合与被测路径规则一致。
@@ -22,7 +26,7 @@
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
 - `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
-- `chrome-login.test.mjs`：验证 Cookie 解密、主机摘要与过期时间；固定最近使用档案及摘要来源，档案缺失、损坏或解密失败不跨档案回退，跳过 CHIPS 分区 Cookie 并兼容旧版数据库。
+- `chrome-login.test.mjs`：验证缺少 SQLite 时仍可加载模块、Cookie 解密与过期时间；固定最近档案，失败不跨档案回退，跳过 CHIPS Cookie 并兼容旧版数据库。
 - `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。
 - `data-location-smoke.mjs`：真实 Electron 跑迁移、重新开始、取消与恢复四种情形（发行构建只在 Windows 上跑）；默认位置与位置记录放在临时 appData，验证进度页、经暂存目录复制并挪到位、重新开始不复制也不删原数据、点取消按钮真的中止、位置记录、重启请求、不可用位置不建空目录，以及恢复时的决定记进数据目录。
 - `data-location.test.mjs`：验证启动解析（含删到一半的目录、默认位置上没复制完的副本）、目标校验（别名路径、系统杂项、半截副本、用户后放进去的文件、变成链接的目标、位置记录与恢复目录、同名空文件夹、试写不留痕迹、写不进去的已有数据）、恢复界面指定数据时的检查、缓存跳过、只读目录与链接（挪到位后指向最终位置）、等旧实例退出（发起已久不等）、迁移成败后的位置记录（记录写不进去时下次重来、待删登记随复制带走）、复制中用户放进目标的文件不被覆盖或删除、重新开始（不读不删原数据、先清掉半截副本）、回滚失败时的未完成标识与记下的清理范围，以及旧数据删除的安全检查与删除中标识；macOS 上用不可变标志模拟被占用的文件。
@@ -38,7 +42,7 @@
 - `electron-environment.test.mjs`：以真实子进程验证环境清理、默认及显式 sandbox 开关参数、含空格入口和输入不变性。
 - `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
 - `files.test.mjs`：原生二进制保存的参数/发送方校验、用户选址与取消、等待写入、失败传播和完成后目标文件可读。
-- `files-smoke.mjs`：真实 Electron 加载现有 preload，经 contextBridge/IPC 保存 16 MiB 二进制，验证写入完成才返回、文件字节完整及取消不写入；仅使用临时目录和 profile。
+- `files-smoke.mjs`：真实 Electron 将共享桥接与现代路径适配合成沙箱 preload，经 IPC 保存 16 MiB 二进制，验证写入完成才返回、字节完整及取消不写入；仅使用临时目录和 profile。
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。
 - `html-preview-host.test.mjs`：覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
 - `html-preview-smoke.mjs`：真实 Electron 验证预览键盘、存储、截图及隔离；翻页转发保留完整 Chromium 按键周期且每键只转发一次；受保护 /files/ 图片可加载，其他本机图片/请求仍被 CSP 阻断。
@@ -51,19 +55,19 @@
 - `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；主题色只校验标识形状，不改原生外观。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
-- `preview-navigation.test.mjs`：验证 preview-navigation 的行为。
+- `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
 - `preview-page-turn.test.mjs`：验证 preview-page-turn 的行为。
 - `renderer-recovery.test.mjs`：每隔十分钟 OOM 一次：每次都是新的一轮，永远原地重载，而不是白屏。
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；每例限时并清理子进程替身。
+- `runtime-supervisor.test.mjs`：覆盖受保护更新暂停及失败恢复、三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；每例限时并清理子进程替身。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证 session-notifications 的行为。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
-- `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range。
+- `updater.test.mjs`：验证可选异步受保护安装、更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range。
 - `web-payload-smoke.mjs`：真实 Electron 复用正式协议与恢复策略；验证持续缺失通知、再次唤起重载，以及首页和模块脚本延迟可读时自动恢复。
 - `web-payload.test.mjs`：验证原生重载、再次唤起恢复、并发提示合并与失败后可再次恢复。
 - `web-protocol.test.mjs`：验证资源延迟可读、持续缺失、读取异常、取消和重试时的真实路径边界；失败日志保留路径与错误码。
@@ -73,7 +77,7 @@
 - `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；按安装器语言定义产品名 LangString（中文「百智办公」，其余 MonkeyAI），electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
 - `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；Windows 验证首次安装向导、旧包升级、可见与后台更新、以及破损产物的退出码与日志状态（不校验错误弹窗）；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
 - `workspace-host.test.mjs`：窗口主页面整页重新加载后，新页面不认识之前显示的原生视图：浏览器视图藏起来，预览视图释放，终端按会话保留。
-- `workspace-smoke.mjs`：实现 workspace-smoke 的模块边界。
+- `workspace-smoke.mjs`：安装现代平台后验证浏览器与 PTY；临时目录的工作区包解析仍有基线故障。
 
 子模块：
 

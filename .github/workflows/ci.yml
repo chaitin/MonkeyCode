@@ -1,5 +1,5 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎与带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 执行跨平台测试与依赖扫描；Windows 原生验证升级交互，运行时集成场景使用 race 构建。
+# [OUTPUT]: 报告 Chromium 108 CSS 差距；执行跨平台测试与依赖扫描；Windows 原生验证升级交互，运行时集成场景使用 race 构建。
 # [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 校验代码，并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   check:
     if: ${{ always() }}
-    needs: [quality, integration, windows]
+    needs: [quality, integration, windows, win7]
     runs-on: [self-hosted, linux, x64]
     container: &linux_container
       image: ghcr.io/chaitin/monkeyai-ci:latest
@@ -40,10 +40,12 @@ jobs:
           QUALITY: ${{ needs.quality.result }}
           INTEGRATION: ${{ needs.integration.result }}
           WINDOWS: ${{ needs.windows.result }}
+          WIN7: ${{ needs.win7.result }}
         run: |
           test "$QUALITY" = success
           test "$INTEGRATION" = success
           test "$WINDOWS" = success
+          test "$WIN7" = success
 
   quality:
     runs-on: [self-hosted, linux, x64]
@@ -94,6 +96,28 @@ jobs:
 
       - name: Test web
         run: pnpm --filter @monkeyai/web test
+
+      - name: Report Windows 7 CSS compatibility
+        continue-on-error: true
+        run: |
+          pnpm --filter @monkeyai/web build
+          pnpm check:win7-css
+
+      - name: Build Chromium 108 CSS and enforce compatibility
+        run: |
+          pnpm --filter @monkeyai/web build:win7
+          pnpm check:win7-css --input apps/web/dist-win7 --output .cache/win7-css-strict.json --strict
+          pnpm test:win7-host
+
+      - name: Save Windows 7 CSS report
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: win7-css-report
+          path: .cache/win7-css-report.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   integration:
     runs-on: [self-hosted, linux, x64]
@@ -156,6 +180,9 @@ jobs:
 
       - name: Install
         run: pnpm install --frozen-lockfile --store-dir /ci-cache/pnpm
+
+      - name: Test Win7 adaptations against the pinned engine
+        run: pnpm test:win7-source
 
       # 普通 runtime 供桌面集成测试使用；引擎同时供真实引擎契约与桌面测试使用。
       - name: Build the pinned engine and runtime
@@ -267,3 +294,73 @@ jobs:
 
       - name: Verify Windows installer update flow
         run: pnpm --filter @monkeyai/desktop smoke:installer
+
+  # 此 runner 验证原生构建和现代 Windows 行为；不替代 Win7 SP1 目标机。
+  win7:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: apps/runtime/go.mod
+          cache: false
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Activate native MSVC
+        shell: pwsh
+        run: ./scripts/activate-msvc.ps1
+      - name: Build isolated Win7 directory and verify payloads
+        run: pnpm package --win7 --dir --unsigned
+      - name: Test Win7 host
+        run: pnpm test:win7-host
+
+      - name: Verify Electron 22 compatibility
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:compat
+
+      - name: Verify Electron 22 platform
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:platform
+
+      - name: Verify Electron 22 startup
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:startup
+
+      - name: Build modern web reference
+        run: pnpm --filter @monkeyai/web build
+
+      - name: Compare Chromium 108 colors
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:css
+
+      - name: Verify Chromium 108 layout
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:layout
+
+      - name: Prepare Win7 acceptance kit
+        run: node scripts/prepare-win7-acceptance.mjs
+
+      - name: Exercise Win7 acceptance probes on modern Windows
+        shell: pwsh
+        run: ./.cache/win7-acceptance/win7-acceptance.ps1 -AppDirectory apps/desktop-win7/dist/win-unpacked -ReportDirectory .cache/win7-buildhost-evidence -AllowModern
+
+      - name: Save Win7 build evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: win7-build-evidence
+          path: |
+            apps/desktop-win7/resources/build/*.json
+            apps/desktop-win7/dist/win7-*-verification.json
+            .cache/win7-css-build.json
+            .cache/win7-css-visual.json
+            .cache/win7-layout/*.json
+            .cache/win7-buildhost-evidence/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数。
+ * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与平台网络。
  * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、安全存储故障通知。
  * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { desktopPlatform } from '../platform'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import { app, BrowserWindow, net, shell } from 'electron'
+import { app, BrowserWindow, shell } from 'electron'
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
 import { isAccountId, readServerBranding, resolveAccountId } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
@@ -439,7 +440,7 @@ export function setupAccounts(): void {
     if (!isValidServer(args[0])) throw new Error(ErrorCode.invalidServer)
     return [args[0]]
   }
-  handle('auth:branding', serverConfig, (_event, server) => readServerBranding(server.url, (input, init) => net.fetch(input, init)))
+  handle('auth:branding', serverConfig, (_event, server) => readServerBranding(server.url, (input, init) => desktopPlatform().fetch(input, init)))
   handle('auth:login', serverConfig, async (_event, server) => {
     const r = await accountOperation(superseded => login(server, superseded)).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()

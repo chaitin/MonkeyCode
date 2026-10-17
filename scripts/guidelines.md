@@ -7,16 +7,57 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
+- `prepare-win7-acceptance.mjs`：生成独立官方 Electron 验收工具、Root 探针与输入摘要。
+- `win7-acceptance.ps1`：PowerShell 2.0 验收入口，不使用发行主程序的 Node 模式。
+- [fixtures/guidelines.md](fixtures/guidelines.md)：目标机自动探针与临时夹具。
+
+- `activate-msvc.ps1`：为 Windows runner 激活官方 Visual Studio x64 工具与 SDK，写入后续步骤环境。
+- `prepare-win7-rust.mjs`：核对官方 nightly 清单，在独立缓存准备固定 Rust、rust-src 与 xwin。
+- `rust-win7.mjs`：共享 MSVC/LLVM 构建环境、源码摘要与静态 CRT/PE 检查。
+- `msvc-win7.mjs`：校验微软清单与安装包，准备独立 SDK，并注入 LLVM 交叉编译参数。
+- `msvc-win7.test.mjs`：拒绝被改动的安装包、清单外来源、未知工具链与越界 SDK 链接。
+- `office-win7.mjs`：原生或交叉编译 Office；复用输入前校验源码、工具链、摘要和字体。
+- `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
+- `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
+- `go-win7.mjs`：用同一个临时 SDK 构建引擎与 runtime；组合 overlays，记录负载摘要并同步模型表。
+- `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
+- `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
+- `package-win7.test.mjs`：验证版本、资源与目标隔离；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
+- `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
+
+- `win7-css-transform.test.mjs`：验证预乘 alpha、主题继承、HSL 局部作用域及跨层颜色覆盖的拒绝。
+
+- `build-win7-css.mjs`：转换独立前端目录并执行严格扫描，先验证全部文件再写入。
+- `win7-css-recipe.mjs`：计算转换源码、回退和锁文件指纹，供产物缓存键与记录共用。
+- `win7-css-recipe.d.mts`：向 Vite 配置声明配方指纹接口。
+
+- `win7-css-colors.mjs`：展开静态变量，按颜色空间与预乘 alpha 混色，输出 sRGB。
+- `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；未知写法拒绝构建。
+- `win7-css-transform.mjs`：在声明元素求值别名后继承，镜像根主题与深色子树；拒绝跨层覆盖和匿名、嵌套颜色层。
+
+- `win7-toolchain.mjs`：准备隔离 Go SDK；统一校验 PE 架构、导入和 Root.RemoveAll 补丁链接，供构建、组包和探针复用。
+- `win7-toolchain.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `pe-file.mjs`：只读解析架构、导入、节与签名区域，不加载代码。
+- `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `win7-imports.mjs`：拒绝不兼容静态导入；不代替动态 API 与目标机验收。
+- `win7-imports.test.mjs`：核对锁定子模块的 ripgrep 与 WinPTY 导入；由 test:win7-source 执行。
+- `powershell-win7.mjs`：生成 Go overlay 和来源记录，校验链接的编码与剪贴板代码。
+- `powershell-win7.test.mjs`：对锁定子模块验证 PowerShell overlay；由 test:win7-source 执行。
+- `electron-win7.mjs`：取得经锁定 SHA256 校验的 Windows x64 Electron 归档。
+
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。
 - `browser-native-host.mjs`：实现 browser-native-host 的模块边界；用固定的 Go 工具链编译。
 - `build-info.mjs`：收集提交、tag、构建者、目标与工具链版本，写进 out/build-info.json 并从 app.asar 读回核对。
 - `build-info.test.mjs`：验证 build-info 的字段、写入位置与读回比对；临时 ASAR 等待写入流关闭后再读取和清理。
 - `browser-smoke.mjs`：启动 Web 预览服务，将夹具地址交给桌面浏览器烟测，转发退出状态并关闭服务。
-- `check-layers.mjs`：层间依赖检查：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
+- `check-win7-css.mjs`：扫描 Web CSS 产物，打印摘要并写 .cache/win7-css-report.json；默认退出 0，--strict 拒绝发现项和扫描错误。
+- `win7-css.mjs`：Chromium 108 分类与变量来源索引；保留选择器、条件和表达式位置，供 P3 直接复用，不证明完整级联可求值。
+- `win7-css.test.mjs`：验证嵌套表达式、变量链、未知来源、条件、语法边界及报告/strict 契约。
+- `check-layers.mjs`：层间依赖检查（含 Win7 宿主）：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 - `contract-race.mjs`：用 -race 编一个 Go 运行时，让起真运行时的测试对着它跑：契约场景（假引擎）、真引擎场景（引擎编好了才跑）、设计能力的集成测试。
 - `dpapi.mjs`：把 DPAPI 解密程序（apps/dpapi）编成 Windows 目标平台的 monkeyai-dpapi.exe，放到 apps/desktop/resources/bin/win-<arch>/；其它平台跳过，用固定的 Go 工具链。
-- `artifact-webdav.mjs`：desktop 产物的 WebDAV 上传；ARTIFACTS_WEBDAV 为空时输出 configured=false，沿用 GitHub artifact；配置后通过 MKCOL/流式 PUT 上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，URL 凭据转 Basic Auth 且不进入日志；ARTIFACTS_WEBDAV_INSECURE=1 仅对 WebDAV 请求跳过 TLS 校验，默认严格校验；内置有限重试，更新索引最后上传，无额外 CLI 依赖。
-- `artifact-webdav.test.mjs`：用本地 HTTP/自签名 HTTPS 服务验证 TLS 开关隔离、目录创建、Basic Auth、编码路径、上传内容和重试；覆盖凭据脱敏、配置校验、本地产物缺失拦截与 GitHub 回退。
+- `artifact-webdav.mjs`：按 flavor 隔离的 desktop WebDAV 上传，Win7 使用独立宿主与 win7/x64 目录；ARTIFACTS_WEBDAV 为空时输出 configured=false，沿用 GitHub artifact；配置后通过 MKCOL/流式 PUT 上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，URL 凭据转 Basic Auth 且不进入日志；ARTIFACTS_WEBDAV_INSECURE=1 仅对 WebDAV 请求跳过 TLS 校验，默认严格校验；内置有限重试，更新索引最后上传，无额外 CLI 依赖。
+- `artifact-webdav.test.mjs`：验证 Win7 目录隔离，并用本地 HTTP/自签名 HTTPS 服务验证 TLS 开关隔离、目录创建、Basic Auth、编码路径、上传内容和重试；覆盖凭据脱敏、配置校验、本地产物缺失拦截与 GitHub 回退。
 - `desktop-session.mjs`：探测当前机器有无 GUI 登录会话（macOS 看 /dev/console 属主）；默认写 available 并告警，`--require` 在无 GUI 时以退出码 1 失败，供 workflow 的 continue-on-error 决定是否放行需要 WindowServer 的 Electron 冒烟；Linux 与 Windows 恒为可用，查询失败也按可用处理以免掩盖真实崩溃。
 - `desktop-session.test.mjs`：验证有／无 GUI 的判定、非 macOS 放行、查询失败不静默跳过、探测与 --require 的告警文案差异，以及命令入口只在 --require 时以退出码表态。
 - `engine-models.mjs`：实现 engine-models 的模块边界；入口 ENGINE_MODEL_COPIES、syncEngineModels；比较时归一化换行，Windows 的 CRLF 检出不会被重写成未提交改动。
@@ -32,18 +73,18 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
 - `package-ci.test.mjs`：验证默认严格、未签名参数透传与凭据隔离、临时密钥清理和退出码。
-- `package-config.mjs`：纯 Node 打包输入规则；预检和打包共用参数、更新地址与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
+- `package-config.mjs`：纯 Node 打包输入规则；统一宿主路径和产物命名，所有目标共用 MONKEYAI_UPDATE_BASE_URL 并追加各自目录；预检和打包共用参数与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
 - `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；检查原生解包目录范围。
 - `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用完成写入的临时 ASAR 验证污染拦截。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
-- `package-manifest.mjs`：安装包内容的唯一清单：Resources/bin 的精确文件、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
+- `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
 - `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
 - `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
-- `package.mjs`：安装包构建与产物校验；发行模式先过门禁并定下 Windows 签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
+- `package.mjs`：安装包构建与产物校验；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
@@ -62,7 +103,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `verify-release.mjs`：实现 verify-release 的模块边界；入口 verifyRelease。
 - `verify-release.test.mjs`：验证 verify-release 的行为。
 - `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则；日期按 Asia/Shanghai。
-- `version.mjs`：统一版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；新版本必须高于当前版本。
+- `version.mjs`：同步两个宿主的版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；新版本必须高于当前版本。
 - `version.test.mjs`：验证 version 的行为。
 - `win-sign.mjs`：Windows Authenticode 签名的唯一实现：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
 - `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 与时间戳解析、Windows 漏判回退、主题解析、签名者识别与发布者匹配。

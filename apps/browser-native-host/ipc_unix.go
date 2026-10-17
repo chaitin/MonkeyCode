@@ -1,5 +1,9 @@
 //go:build !windows
 
+// [INPUT]: 依赖 Unix socket、文件权限与 bridgeName。
+// [OUTPUT]: 提供本地连接、监听与按 inode 清理。
+// [POS]: 浏览器桥接的 Unix 传输；拒绝非当前用户持有的目录和 socket。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (

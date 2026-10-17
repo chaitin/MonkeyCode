@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器桥接、账号、能力服务与可信 IPC。
+ * [OUTPUT]: 按宿主能力启用浏览器控制；停用时只返回不可用状态。
+ * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { existsSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -36,7 +42,11 @@ export function removeBrowserAccount(accountId: string, deleteData = true): void
   if (deleteData) rmSync(join(profileDir(accountId), 'browser'), { recursive: true, force: true })
 }
 
-export function setupBrowserControl(): void {
+export function setupBrowserControl(enabled = true): void {
+  if (!enabled) {
+    handle('browser-control:status', none, () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }))
+    return
+  }
   const platformName = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform] ?? process.platform
   const executable = app.isPackaged ? join(resourcesDir, 'bin', process.platform === 'win32' ? 'monkeyai-browser-host.exe' : 'monkeyai-browser-host') : join(resourcesDir, 'bin', `${platformName}-${process.arch}`, process.platform === 'win32' ? 'monkeyai-browser-host-dev.exe' : 'monkeyai-browser-host-dev')
   // Loaded from inside the signed bundle. Copying it to a writable directory would

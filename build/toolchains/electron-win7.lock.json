@@ -1,0 +1,35 @@
+{
+  "version": "22.3.27",
+  "platform": "win32",
+  "arch": "x64",
+  "url": "https://github.com/electron/electron/releases/download/v22.3.27/electron-v22.3.27-win32-x64.zip",
+  "sha256": "ad723ed7dad32f9459f7a9de1fd6d718cf713c4809c2431503bea62ce8f786e6",
+  "executableSections": [
+    {
+      "name": ".text",
+      "sha256": "f21da7a79e3a0a7d923d9650289b5d720c2bd1bfd603d82db8349977b4223005"
+    },
+    {
+      "name": ".rodata",
+      "sha256": "2e5dc6306d336aba6357ee0ec9d2b87699e0e5cdeba2ba7f55a1c793481da411"
+    },
+    {
+      "name": "malloc_h",
+      "sha256": "1124e117b62d5d66bb3d64334683ee1d8cc7a089a37db962b5cdffef12125cc0"
+    }
+  ],
+  "files": {
+    "chrome_100_percent.pak": "9f79f46ca911543ead096a5ee28a34bf1fbe56ec9ba956032a6a2892b254857e",
+    "chrome_200_percent.pak": "1408387e87cb5308530def6ce57bdc4e0abbbaa9e70f687fd6c3a02a56a0536c",
+    "icudtl.dat": "97b978a19edd4746e9a44d9a44bb4bc519e127a203c247837ec0922f573449e3",
+    "resources.pak": "4f29587bcd952de1dbc0b98df0aa506bd9fcf447e6a7258c5eb7e9eb780e6d6c",
+    "snapshot_blob.bin": "8613412ebcf462373d4d50f5729f5b9a61ef2b5c599b267f750276c8e29caf25",
+    "v8_context_snapshot.bin": "add78f3f85f0b173cbe917871821f74c5afe0a6562462762b181180d16df4470",
+    "d3dcompiler_47.dll": "5653bc7b0e2701561464ef36602ff6171c96bffe96e4c3597359cd7addcba88a",
+    "ffmpeg.dll": "aad7e7ac9d74ac18892801950c9728e9c4eacd3b676cbb5d6f63382da2ce0559",
+    "libEGL.dll": "85f238fb7ace3cbdf7c29c72b01307c440f13491b07a509cbc5b9f257a637164",
+    "libGLESv2.dll": "25d49934fc220b169cadeb21fc99dc2a8fb1dd5a4f244265799392f0f5f2f8f8",
+    "vk_swiftshader.dll": "a32c3fbbf74699a10e7642bf4901191f29c88c5aec93ae7ba28c79ab28462a69",
+    "vulkan-1.dll": "1f8b647f161f20d45d554e349b3e5ef0b7b5da8c7bdbc1ff631d37dc9c819503"
+  }
+}

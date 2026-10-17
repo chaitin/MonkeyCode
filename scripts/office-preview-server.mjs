@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 docserver 源码、固定 Rust 与宿主 LLVM/交叉编译工具。
+ * [OUTPUT]: 编译现代 Office 服务并暂存字体；提供共享的 LLVM 工具路径发现。
+ * [POS]: 现代 Office 构建入口；Win7 仅复用工具路径发现，使用独立编译参数。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 把 Rust 预览服务（vendor/docserver 的 office-preview-server crate，源自 mso-preview-server）编成当前（或指定）平台的二进制，
 // 放到 apps/desktop/resources/bin/<os>-<arch>/，与引擎、runtime 同一目录，
 // electron-builder 再按 ${os}-${arch} 复制到 Resources/bin/。

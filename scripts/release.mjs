@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
 import { newerReleaseTags, runGit } from './release-gate.mjs'
-import { nextVersion } from './version.mjs'
+import { nextVersion, writeDesktopVersions } from './version.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -52,10 +52,8 @@ export function prepareRelease(project, { argument, build, push = false, git = r
     return { status: 'notes-needed', version, notes: notesPath, created: true }
   }
   if (!notesReady(readFileSync(notes, 'utf8'))) return { status: 'notes-needed', version, notes: notesPath, created: false }
-  pkg.version = version
-  delete pkg.buildVersion
-  writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + '\n')
-  git(project, ['add', 'apps/desktop/package.json', 'release-notes'])
+  const versions = writeDesktopVersions(project, version)
+  git(project, ['add', ...versions, 'release-notes'])
   git(project, ['commit', '-q', '-m', `chore: 准备 ${version} 发布`])
   git(project, ['tag', tag])
   if (push) {

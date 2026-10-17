@@ -117,7 +117,7 @@ func login(args []string) int {
 	server := flags.String("server", "", "control plane URL")
 	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory; leave it empty to let the host choose one after the user is known")
 	noBrowser := flags.Bool("no-browser", false, "do not open the system browser; the host or the user opens the authorize URL from stdout")
-	desktopReturn := flags.String("desktop-return", "", "desktop return URL: monkeyai://open or monkeyai-dev://open")
+	desktopReturn := flags.String("desktop-return", "", "desktop return URL: fixed modern or legacy application link")
 	lang := flags.String("lang", "zh-CN", "language of the browser landing page: zh-CN or en-US")
 	expectUser := flags.String("user", "", "the account that must sign in (re-login); any other user fails with user_mismatch")
 	if err := flags.Parse(args); err != nil {

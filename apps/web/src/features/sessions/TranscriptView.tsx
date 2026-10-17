@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话 store 的消息与工具状态、transcript 派生逻辑及共享消息组件。
+ * [OUTPUT]: 导出 TranscriptView、pickToolCalls 与 OpenWorkspaceFile。
+ * [POS]: 会话消息流组合层；维护历史区间与滚动锚点，按消息隔离流式订阅。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
@@ -379,7 +385,7 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
 
 /** 正文里的 @路径 画成 chip：工作区文件可点开右栏预览；目录和没有打开入口的地方只是标记。复制和复用仍用原文 */
 function MentionChip({ path, raw, onOpen }: { path: string; raw: string; onOpen?: OpenWorkspaceFile }) {
-  const className = 'mx-0.5 inline-flex max-w-full items-baseline rounded-md border border-current/20 bg-background/10 px-1.5 py-0.5 align-baseline text-[0.9em] leading-tight'
+  const className = 'mx-0.5 inline-flex max-w-full items-baseline rounded-md border border-primary-foreground/20 bg-background/10 px-1.5 py-0.5 align-baseline text-[0.9em] leading-tight'
   if (!onOpen || path.endsWith('/')) return <span className={className} data-mention={path}>{raw}</span>
   return <button type="button" className={className + ' cursor-pointer hover:bg-background/20'} data-mention={path} title={path} onClick={() => onOpen(path)}>{raw}</button>
 }

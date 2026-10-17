@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React、共享组件与类名工具。
+ * [OUTPUT]: 组合列表条目的图标、内容与操作。
+ * [POS]: 共享 UI 组合组件，页面提供数据与事件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
