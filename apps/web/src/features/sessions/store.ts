@@ -1,8 +1,15 @@
+/**
+ * [INPUT]: 依赖 ACP 请求与通知、宿主能力开关、历史投影和设计状态。
+ * [OUTPUT]: 提供会话 store，协调创建、消息、历史、审批与会话配置。
+ * [POS]: 会话前端编排入口；新建请求按宿主开关选择设计能力。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef, QueueInputAttachment } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
+import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
@@ -61,7 +68,7 @@ interface SessionsState {
   clearScrollTarget(id: string): void
   /** 加载整个会话的用户轮次；失败保留上一次的列表 */
   loadOutline(id: string): Promise<void>
-  /** design 不为空时建设计会话：选择点名交给设计能力（_meta.capabilities.design） */
+  /** 宿主启用设计时，设计选择使用完整 profile，普通任务使用媒体 profile。 */
   create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[]): Promise<string>
   send(id: string, text: string, attachments?: FileAttachment[], canvasNodes?: CanvasNodeReference[]): Promise<void>
   queue(request: SessionQueueRequest): Promise<void>
@@ -574,9 +581,10 @@ export const useSessions = create<SessionsState>((set, get) => {
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) throw new Error('Account changed')
-      // 设计会话使用完整设计 profile；普通任务只点名媒体 profile，使生图可用但不加载画布和设计专家
+      // 关闭设计的宿主不点名该能力；现代版普通任务仍使用媒体 profile。
       const { design: selection, ...rest } = options
-      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, capabilities: { design: selection ? { ...selection } : { profile: 'media' } } } })
+      const capabilities = host.features?.design === false ? undefined : { design: selection ? { ...selection } : { profile: 'media' } }
+      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, capabilities } })
       if (!connection.current(current)) throw new Error('Account changed')
       const id = r.sessionId
       const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; capabilities?: Record<string, Record<string, unknown>> }

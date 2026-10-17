@@ -88,7 +88,7 @@
 - `media-project-transitions.test.ts`：验证转场目录与参考图一致且 kind 唯一、切换类型保留已调时长；验证转场只绑定同轨道紧邻的前一片段（中间有空隙不算相邻），窗口受两侧较短片段限制；验证过渡曲线端点与越界夹紧、淡入淡出在中点达到峰值；验证渲染状态在转场期间让前一片段延长显示、淡入黑场改用遮罩而不额外淡出；验证面板的搜索、应用、清除与禁用原因。
 - `media-project-sources.test.ts`：验证画布容器转工程片段：视频与音频容器保留裁剪区间、图片容器按静帧进入视频轨、空视频容器和空白图片容器（`empty` 占位图）以及文本/工程节点都不进入选择器、未填充的空白图片容器也不能被拖进工程、音频工程只收音频而视频工程收视频与图片、追加落到第一条未锁定同类轨道末尾并刷新总时长、锁定音频轨不被写入、超出 16 条轨道上限时原样返回，以及工程容器内容层保持可命中且只有播放控制条拦截按下事件。
 - `media-project-filmstrip.test.ts`：验证时间轴胶片条按秒排帧：宽度够时一秒一帧（4 秒排 4 格、4.5 秒排 5 格、20 秒排 20 格），窄到每格不足 24px 时按秒级阶梯拉长取样步长、极窄片段只留一帧，还没量到宽度时按兜底宽度排帧，同一缩放档内宽度变化不改排帧、取样点均匀落在片段自己的素材区间内且不越出片段；验证连取多帧先声明 CORS 再加载、按时间点顺序定位、越界取尾帧、每取到一帧立即回调、帧图按长边等比缩小不裁切、整条取完释放解码器，取消时立刻以 AbortError 收工并摘掉残留回调；工作台上 4 秒视频片段排 4 格、取帧回来之前先显示单张缩略图，音频片段仍走波形。
-- `media-model-picker.test.ts`：验证会话输入框媒体模型入口的固定文案「媒体模型」，悬浮提示按会话选择或目录第一个回显当前生效的生图与生视频模型（未就绪模型不进目录），面板生图/生视频分组且一行一个模型、选中项带对勾、不再有「跟随默认」项；选中即收起并写本机界面状态与会话元数据，新建任务只上报给父组件，没有可用媒体模型时不显示入口、只配一类时提示与面板也只列这一类且不写「未配置」；入口与相邻工具共用同一套工具栏按钮样式（悬浮、展开有灰色高亮）。
+- `media-model-picker.test.ts`：验证会话输入框媒体模型入口的固定文案「媒体模型」，悬浮提示按会话选择或目录第一个回显当前生效的生图与生视频模型（未就绪模型不进目录），面板生图/生视频分组且一行一个模型、选中项带对勾、不再有「跟随默认」项；选中即收起并写本机界面状态与会话元数据，新建任务只上报给父组件，宿主关闭设计或没有可用媒体模型时不显示入口、只配一类时提示与面板也只列这一类且不写「未配置」；入口与相邻工具共用同一套工具栏按钮样式（悬浮、展开有灰色高亮）。
 - `design-help-menu.test.ts`：回归场景包括：canvas help button opens the guide menu。
 - `design-next-step.test.ts`：回归场景包括：web prototype next steps expose the complete follow-up catalogue。
 - `design-resource-picker.test.ts`：回归场景包括：creation picker opens a compact dropdown and closes on outside click or Escape。
@@ -144,6 +144,7 @@
 - `session-reconnect.test.ts`：回归场景包括：reconnect delays double from 1.5s and cap at 30s。
 - `session-results.test.ts`：验证预览与快照缓存；覆盖无 DOM 变化时的动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
+- `session-create.test.ts`：验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：回归场景包括：session file summaries survive paging and live changes update the summary while older messages remain visible。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。

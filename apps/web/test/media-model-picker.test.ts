@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实媒体模型选择器、共享浮层源码与源码加载夹具。
- * [OUTPUT]: 验证入口固定文案、悬浮提示里的当前模型、分组一行一个模型与选择写回。
+ * [INPUT]: 依赖真实媒体模型选择器、宿主能力替身、共享浮层源码与源码加载夹具。
+ * [OUTPUT]: 验证关闭设计时隐藏入口，以及现代版文案、当前模型、分组与选择写回。
  * [POS]: 会话输入框媒体模型入口的行为回归；样式由 composer.css 承载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,12 +20,13 @@ const models = [
   { id: 'chat', model: 'gpt@1', display_name: '对话模型', kind: 'text', ready: true },
 ]
 
-function fixture() {
+function fixture(features?: { design: boolean }) {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const selections: Array<{ sessionId: string; next: unknown }> = []
   const uiState: Record<string, Record<string, unknown>> = {}
   const loader = createSourceLoader({
+    '@/services/host': { host: { features } },
     './store': { useSessions: { getState: () => ({ setMediaModels: async (sessionId: string, next: unknown) => { selections.push({ sessionId, next }) } }) } },
     '@/shared/session-ui-state': {
       readSessionUiState: (sessionId: string) => ({ ...uiState[sessionId] }),
@@ -57,8 +58,18 @@ function fixture() {
   }
 }
 
+test('关闭设计能力时，新建和已有任务均不展示无法使用的媒体模型入口', async t => {
+  const f = fixture({ design: false })
+  t.after(f.close)
+  await f.render({ sessionId: undefined, value: {} })
+  assert.equal(f.container.textContent, '')
+  await f.render()
+  assert.equal(f.container.textContent, '')
+  assert.deepEqual(f.selections, [])
+})
+
 test('the media model entry keeps a fixed label and the tooltip names the models in use', async (t) => {
-  const f = fixture()
+  const f = fixture({ design: true })
   t.after(f.close)
   await f.render()
   assert.equal(f.trigger()!.textContent, '媒体模型', '入口写要配的是什么，不显示当前模型名')

@@ -2,7 +2,9 @@
 
 状态：P1 已完成；P2/P3 已实现并通过本机验证；P4 已在 Mac 完成 26.1017.1 的交叉编译、签名与 NSIS 出包，源码为 d027aec3，验证见 4.23；P5 已准备验收工具与清单。没有真实 Win7 通过记录，G0/G2/G3 尚未通过。
 
-2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。功能已由 PR #24 合入 main；4.22 在 main `fd919b89` 上修复首次安装 xwin 的失败。实施状态与验证边界见 4.9–4.23 节。
+试装已发现新建任务错误：旧包仍请求已关闭的设计能力。源码修复见 4.24；4.23 的签名包不包含修复，须重新出包后验收。
+
+2026-10-15，原方案按 `main`（94f899ff，引擎子模块 95da852）写成。本轮基于 `247c77cf`，在 `feat-win7-compat` 独立提交。2026-10-17 已 rebase 至 main `14da3aab`。随后基于 main `09603447` 重打测试包。功能已由 PR #24 合入 main；4.22 在 main `fd919b89` 上修复首次安装 xwin 的失败。实施状态与验证边界见 4.9–4.24 节。
 
 目标：给 Windows 7 SP1 x64 出一个独立安装包（MonkeyAI Legacy），登录、会话、文件操作、搜索、终端和命令执行都在本机，业务代码与现代版共用。
 
@@ -660,6 +662,29 @@ env -u MONKEYAI_UPDATE_BASE_URL corepack pnpm package --win7 --no-update
 完成后的 `MODULE_TYPELESS_PACKAGE_JSON` 来自构建用 Node 直接加载 `publisher-dn.ts`。将共享模块改名为 `publisher-dn.mts`，显式声明 ESM，更新打包、运行时和测试引用。应用根包保持原模块配置，Electron 22 的 `out/main/index.js` 仍为 CommonJS；发布者匹配逻辑未变。
 
 验证：Win7 宿主 20 项通过、1 个 Windows 用例跳过；类型、分层检查与 195 项打包回归通过。使用现有 electron-vite 配置将宿主构建到独立缓存；四个 JavaScript 产物去掉注释后与原包输入一致。完整包校验日志无该警告，原签名安装包没有重写。日志位于 `.cache/win7-module-*.log`；本轮未重新签名、上传或执行 Win7 目标机验收。
+
+### 4.24 关闭设计能力时创建普通任务
+
+用户试装时，新任务返回 `-32602`，原因是 `capability_unavailable`，缺失能力为 `design`。会话 store 无条件发送 `_meta.capabilities.design = { profile: 'media' }`；Win7 的设计进程已关闭，因此运行时按原有规则拒绝创建。之前只隐藏了设计入口，未覆盖普通任务默认启用媒体 profile 的请求。
+
+创建入口改为读取宿主能力。`design: false` 时不点名设计能力；现代宿主及未声明开关的旧宿主仍保持原来的媒体与完整设计 profile。运行时的能力缺失拒绝逻辑不变，现代版设计进程临时离线仍报错。媒体模型选择器同步遵循此开关，Win7 的首页和已有任务均隐藏该入口。
+
+回归覆盖默认与指定目录、首条消息和附件、现代媒体 profile、显式设计选择、现代能力离线，以及媒体入口隐藏。另用真实前端 store 连接本机 Go runtime，且不注册设计能力：旧请求复现相同错误，修复后的两类目录均成功建会话并收到假引擎的首轮回复。这验证了创建协议，不等于 Win7 实机或真实模型验收。
+
+两版 Web 构建通过，Win7 CSS 严格扫描仍为 0；新增 5 项回归通过，Web 全套为 1273 通过、2 项原画布基线失败。本轮修改文件的 lint、工作区类型与分层检查通过。Go vet/test、DPAPI、打包与 Win7 源码回归、契约、真实引擎契约、设计进程和浏览器测试均通过。Win7 宿主 20 通过、1 个 Windows 用例跳过。
+
+完整 `pnpm check` 在两处桌面 lint 报错后退出 1。将修改前 HEAD `73f0df97` 导出到独立快照，在同一依赖环境重跑 lint，复现相同错误；未改这些文件。补跑 Web 测试仍只有已记录的画布基线失败：
+
+```text
+apps/desktop/src/main/browser/setup.ts:129:5  Unexpected await of a non-Promise (@typescript-eslint/await-thenable)
+apps/desktop/src/main/secure-storage-dialog.ts:152:9  Unexpected await of a non-Promise (@typescript-eslint/await-thenable)
+canvas-lock-isolation.test.ts:206  assert.ok(f.audioJobs.has('video-a'))
+canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 'reject')
+```
+
+现代桌面首次并行运行时，`data-storage.test.mjs:327` 的“退出期间不开始删除”时序断言失败；单例复验与完整串行套件均通过，后者为 486 项。没有修改断言或桌面业务。
+
+验证日志位于 `.cache/win7-session-*.log`。本轮签名服务配置未提供，没有重新生成安装包；4.23 的包仍需用包含此修复的源码重打。未 push，未修改引擎子模块。
 
 ## 5. 从 feat-win7 搬什么
 

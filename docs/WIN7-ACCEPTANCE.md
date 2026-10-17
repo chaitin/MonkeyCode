@@ -2,6 +2,8 @@
 
 状态：已在 Mac 基于 d027aec3 生成 26.1017.1 签名 Win7 x64 NSIS 测试包。签名服务、五个文件的发布者核对与完整包校验通过；没有真实 Win7 目标机通过记录。构建用 Node 警告已修复，详见兼容方案 4.23。
 
+试装已发现新任务请求已关闭的 `design` 能力，导致 `capability_unavailable`。当前签名包不包含方案 4.24 的源码修复，须重新出包后重测 W02；构建成功不能作为任务可用的结论。
+
 当前测试包 SHA256：`ffb41c78c3a463d9c99f8723faf1d12b49a51d3a4b22634f75b28c052cf82157`。
 
 Windows 构建需要 x64 MSVC 开发环境；Mac 构建需要 Node/Corepack、Rustup、LLVM（clang-cl、llvm-lib、llvm-mt、llvm-rc）。构建脚本在 worktree 缓存中准备固定 Rust 与 xwin，校验微软安装包后交叉编译。Mac 从源码出本地未签名测试包：

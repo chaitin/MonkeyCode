@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖协议模型目录、会话本地界面状态、会话 store 与浮层组件。
+ * [INPUT]: 依赖宿主能力、协议模型目录、会话本地界面状态、会话 store 与浮层组件。
  * [OUTPUT]: 提供媒体模型选择（生图、生视频各一组）：入口固定写「媒体模型」，提示、无障碍标签与面板只列目录里真的配了的那几类；会话内选择直接写进本会话，新建任务时由父组件持有并随会话创建下发。
- * [POS]: 会话输入框的媒体模型入口；没有可用媒体模型时整体不渲染，画布图片/视频节点各自另有按节点的模型选择。
+ * [POS]: 会话输入框的媒体模型入口；宿主关闭设计或没有可用媒体模型时不渲染，画布节点另有模型选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useMemo, useState } from 'react'
@@ -10,6 +10,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
+import { host } from '@/services/host'
 import { useSessions } from './store'
 
 type MediaModelKey = 'mediaImageModelId' | 'mediaVideoModelId'
@@ -32,7 +33,7 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
   const current = controlled ? { mediaImageModelId: value.image, mediaVideoModelId: value.video } : own
   const imageModels = useMemo(() => models.filter(model => model.kind === 'image' && model.ready), [models])
   const videoModels = useMemo(() => models.filter(model => model.kind === 'video' && model.ready), [models])
-  if (!imageModels.length && !videoModels.length) return null
+  if (host.features?.design === false || !imageModels.length && !videoModels.length) return null
   // 没选过时生效的是目录第一个，面板和悬浮提示都按这个回显，与生成时的回落一致
   const activeIn = (list: ModelListing[], selected: string | undefined) => list.find(model => model.id === selected) ?? list[0]
   const imageModel = activeIn(imageModels, current.mediaImageModelId)
