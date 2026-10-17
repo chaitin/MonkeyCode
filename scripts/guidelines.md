@@ -23,7 +23,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
 - `package-target.mjs`：统一 flavor 对应的宿主目录、产物名与更新平台。
-- `package-win7.test.mjs`：验证版本、输入清理、更新地址、白名单与编译目标隔离；预编译输入不能被清理。
+- `package-win7.test.mjs`：验证版本、输入清理、更新地址、白名单与编译目标隔离；源码测试只在检出子模块的 CI 任务执行。
 - `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
 
 - `win7-css-transform.test.mjs`：验证预乘 alpha、主题镜像、HSL 局部作用域与未知写法拒绝。
@@ -43,9 +43,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `pe-file.mjs`：只读解析架构、导入、节与签名区域，不加载代码。
 - `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界。
 - `win7-imports.mjs`：拒绝不兼容静态导入；不代替动态 API 与目标机验收。
-- `win7-imports.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `win7-imports.test.mjs`：核对锁定子模块的 ripgrep 与 WinPTY 导入；由 test:win7-source 执行。
 - `powershell-win7.mjs`：生成 Go overlay 和来源记录，校验链接的编码与剪贴板代码。
-- `powershell-win7.test.mjs`：验证固定摘要、损坏输入与兼容边界。
+- `powershell-win7.test.mjs`：对锁定子模块验证 PowerShell overlay；由 test:win7-source 执行。
 - `electron-win7.mjs`：取得经锁定 SHA256 校验的 Windows x64 Electron 归档。
 
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。

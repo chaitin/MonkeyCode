@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 flavor 规则、清单、构建命令与临时双宿主目录。
- * [OUTPUT]: 验证更新、文件、工具链和版本隔离，现代默认值保持不变。
+ * [OUTPUT]: 验证更新、资源、工具链和版本隔离，以及源码测试的 CI 前置条件。
  * [POS]: Win7 发行边界回归；不把伪造工具链当作成功构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,21 @@ const load = createRequire(new URL('../apps/desktop/package.json', import.meta.u
 const yaml = load('js-yaml')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const target = parsePackageArgs(['--win7'])
+
+test('子模块源码测试与无子模块的 quality 检查分开，完整检查仍执行源码回归', () => {
+  const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  const workflow = yaml.load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
+  for (const file of ['powershell-win7.test.mjs', 'win7-imports.test.mjs']) {
+    assert.ok(!scripts['test:package'].includes(file))
+    assert.ok(scripts['test:win7-source'].includes(file))
+  }
+  assert.ok(scripts.check.includes('pnpm test:win7-source'))
+  assert.ok(workflow.jobs.quality.steps.some(step => step.run === 'pnpm test:package'))
+  assert.ok(!workflow.jobs.quality.steps.some(step => step.run?.includes('test:win7-source')))
+  const integration = workflow.jobs.integration.steps
+  assert.ok(integration.some(step => step.uses?.startsWith('actions/checkout@') && step.with?.submodules === 'recursive'))
+  assert.ok(integration.some(step => step.run === 'pnpm test:win7-source'))
+})
 
 test('Win7 只接受 x64 NSIS，默认现代目标与路径不变', () => {
   assert.equal(target.os, 'win'); assert.equal(target.arch, 'x64'); assert.equal(target.flavor, 'win7')

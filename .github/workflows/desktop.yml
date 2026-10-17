@@ -191,6 +191,10 @@ jobs:
       - name: Test packaging entry
         run: pnpm test:package
 
+      - name: Test Win7 adaptations against the pinned engine
+        if: matrix.flavor == 'win7'
+        run: pnpm test:win7-source
+
       # 桌面端的能力进程测试起的是 Go 内核，先把它编出来
       - name: Test desktop
         shell: bash

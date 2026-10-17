@@ -15,7 +15,7 @@
     "check:layers": "node scripts/check-layers.mjs",
     "check:win7-css": "node scripts/check-win7-css.mjs",
     "lint": "eslint .",
-    "check": "pnpm typecheck && pnpm check:layers && pnpm lint && pnpm test:package && pnpm test:runtime-go && pnpm test:dpapi && pnpm contract && pnpm contract:engine && pnpm --filter @monkeyai/design-provider test && pnpm --filter @monkeyai/web test && pnpm --filter @monkeyai/desktop test && pnpm test:win7-host && pnpm test:browser",
+    "check": "pnpm typecheck && pnpm check:layers && pnpm lint && pnpm test:package && pnpm test:win7-source && pnpm test:runtime-go && pnpm test:dpapi && pnpm contract && pnpm contract:engine && pnpm --filter @monkeyai/design-provider test && pnpm --filter @monkeyai/web test && pnpm --filter @monkeyai/desktop test && pnpm test:win7-host && pnpm test:browser",
     "browser:prepare": "node scripts/browser-native-host.mjs && pnpm --filter @monkeyai/browser-extension build",
     "browser:prepare:dev": "node scripts/browser-native-host.mjs --development && pnpm --filter @monkeyai/browser-extension exec node build.mjs --development",
     "browser:smoke": "pnpm browser:prepare && node scripts/browser-smoke.mjs",
@@ -33,12 +33,13 @@
     "package:linux": "node scripts/package.mjs --linux --x64",
     "package:win": "node scripts/package.mjs --win --x64",
     "package:mac": "node scripts/package.mjs --mac",
-    "test:package": "node --test scripts/package.test.mjs scripts/package-contents.test.mjs scripts/package-manifest.test.mjs scripts/update-feed.test.mjs scripts/verify-release.test.mjs scripts/release-gate.test.mjs scripts/release.test.mjs scripts/engine-source.test.mjs scripts/artifact-webdav.test.mjs scripts/desktop-session.test.mjs scripts/engine-models.test.mjs scripts/version.test.mjs scripts/toolchains.test.mjs scripts/build-info.test.mjs scripts/package-fuses.test.mjs scripts/package-ci.test.mjs scripts/release-preflight.test.mjs scripts/signing-mode.test.mjs scripts/win-sign.test.mjs scripts/win7-css.test.mjs scripts/win7-css-transform.test.mjs scripts/package-win7.test.mjs scripts/win7-toolchain.test.mjs scripts/pe-file.test.mjs scripts/win7-imports.test.mjs scripts/powershell-win7.test.mjs scripts/native-win7.test.mjs scripts/office-win7.test.mjs scripts/msvc-win7.test.mjs",
+    "test:package": "node --test scripts/package.test.mjs scripts/package-contents.test.mjs scripts/package-manifest.test.mjs scripts/update-feed.test.mjs scripts/verify-release.test.mjs scripts/release-gate.test.mjs scripts/release.test.mjs scripts/engine-source.test.mjs scripts/artifact-webdav.test.mjs scripts/desktop-session.test.mjs scripts/engine-models.test.mjs scripts/version.test.mjs scripts/toolchains.test.mjs scripts/build-info.test.mjs scripts/package-fuses.test.mjs scripts/package-ci.test.mjs scripts/release-preflight.test.mjs scripts/signing-mode.test.mjs scripts/win-sign.test.mjs scripts/win7-css.test.mjs scripts/win7-css-transform.test.mjs scripts/package-win7.test.mjs scripts/win7-toolchain.test.mjs scripts/pe-file.test.mjs scripts/native-win7.test.mjs scripts/office-win7.test.mjs scripts/msvc-win7.test.mjs",
     "brand": "node scripts/brand.mjs",
     "version:date": "node scripts/version.mjs",
     "release:prepare": "node scripts/release.mjs",
     "test:win7-host": "pnpm --filter @monkeyai/desktop-win7 test",
-    "package:win7": "node scripts/package.mjs --win7"
+    "package:win7": "node scripts/package.mjs --win7",
+    "test:win7-source": "node --test scripts/powershell-win7.test.mjs scripts/win7-imports.test.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.5",

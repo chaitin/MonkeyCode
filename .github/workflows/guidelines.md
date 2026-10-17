@@ -18,7 +18,8 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
 浏览器扩展与 Native Host 构建一次，烟测复用产物。
-quality 无需引擎子模块；另外两个测试任务先验证 Go，再安装 JS 依赖。
+quality 无需引擎子模块；test:package 只运行独立测试。
+integration 与 Win7 tag 的 test:win7-source 核对真实子模块的 PowerShell overlay 和 ripgrep 导入。
 quality 构建 Web 后执行 check:win7-css 并保存 JSON 报告；报告与归档均不阻断现有门禁。
 quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。

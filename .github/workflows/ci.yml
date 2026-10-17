@@ -181,6 +181,9 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --store-dir /ci-cache/pnpm
 
+      - name: Test Win7 adaptations against the pinned engine
+        run: pnpm test:win7-source
+
       # 普通 runtime 供桌面集成测试使用；引擎同时供真实引擎契约与桌面测试使用。
       - name: Build the pinned engine and runtime
         env:
