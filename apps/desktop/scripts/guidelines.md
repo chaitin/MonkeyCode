@@ -44,8 +44,8 @@
 - `device-windows.test.mjs`：窗口固定设备、账号代次、旧服务端本机作用域与不可变绑定的回归。
 - `device-connections.test.mjs`：票据串行申请、失败重验、迟到失败隔离、暂时故障保留连接，以及关窗复用、闲置到期与账号隔离。
 - `device-directory.test.mjs`：验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，保留诊断与本机执行操作的权限隔离。
-- `device-session.test.mjs`：完整设备键隔离存储，CSP 按 server 协议增加 HTTP/WS 或 HTTPS/WSS origin；账号清理覆盖未打开分区，拒绝清理中重开并传播失败。
-- `device-session-smoke.mjs`：真实 Electron 两次启动验证 localStorage、IndexedDB、账号清理和其他账号保留；生产与开发页面实际访问 HTTP/WS，沿用服务器协议与 CSP。
+- `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖；完整设备键隔离存储，账号清理覆盖新旧分区，CSP 跟随服务器协议。
+- `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22，生产与开发页面实际访问 HTTP/WS。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
 - `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。
 - `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。

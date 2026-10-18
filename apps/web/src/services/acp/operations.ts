@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖操作存储、可信窗口目标、互斥取消目标和 ACP 请求函数。
- * [OUTPUT]: 串行保存并恢复操作终态，限制提交大小，确认已消费结果。
+ * [OUTPUT]: 串行保存并恢复操作终态；存储失败保留不含请求正文的诊断原因。
  * [POS]: 控制端的操作恢复协调器；重连只查询，业务代码确认消费后才移除记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import { assertInteractionAnswerSize, assertRemoteAcpRequestSize, checkedResourc
 
 type Request = (method: string, params: Record<string, unknown>) => Promise<unknown>
 interface Connection { target: DeviceIdentity; support: OperationSupport | null; request: Request }
-export interface OperationSnapshot { entries: readonly ClientOperation[]; connected: boolean; error: string | null }
+export interface OperationSnapshot { entries: readonly ClientOperation[]; connected: boolean; error: string | null; storageError?: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -85,8 +85,8 @@ export class ClientOperations {
   getSnapshot = (): OperationSnapshot => this.snapshot
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
 
-  private publish(error = this.snapshot.error): void {
-    this.snapshot = { entries: [...this.entries.values()].sort((a, b) => a.createdAt - b.createdAt), connected: this.connection !== null, error }
+  private publish(error = this.snapshot.error, storageError = error ? this.snapshot.storageError : undefined): void {
+    this.snapshot = { entries: [...this.entries.values()].sort((a, b) => a.createdAt - b.createdAt), connected: this.connection !== null, error, ...(storageError ? { storageError } : {}) }
     for (const listener of this.listeners) listener()
   }
 
@@ -100,7 +100,7 @@ export class ClientOperations {
       if (this.connection !== connection) return
       this.entries = new Map(entries.map(entry => [entry.operationId, { ...entry, needsAttention: true, ...(entry.state === 'pending' ? { state: 'outcome_unknown' as const } : {}) }]))
       this.publish(null)
-    }).catch(() => { if (this.connection === connection) this.publish(ErrorCode.operationStorageUnavailable) })
+    }).catch(error => { this.storageFailed(connection, undefined, error) })
     void this.ready.then(() => { if (this.connection === connection) void this.refresh() })
     return connection
   }
@@ -114,10 +114,11 @@ export class ClientOperations {
     this.publish()
   }
 
-  private storageFailed(connection: Connection | null, fallback?: ClientOperation): void {
+  private storageFailed(connection: Connection | null, fallback?: ClientOperation, cause?: unknown): void {
     if (this.connection !== connection) return
     if (fallback && !this.dismissed.has(fallback.key)) this.entries.set(fallback.operationId, fallback)
-    this.publish(ErrorCode.operationStorageUnavailable)
+    const details = isObject(cause) && typeof cause.message === 'string' ? `${typeof cause.name === 'string' ? cause.name : 'Error'}: ${cause.message}`.replace(/[\r\n]+/g, ' ').slice(0, 512) : this.snapshot.storageError
+    this.publish(ErrorCode.operationStorageUnavailable, details)
   }
 
   private save(entry: ClientOperation, connection: Connection | null): Promise<void> {
@@ -155,7 +156,7 @@ export class ClientOperations {
         const retained = [...this.entries.values()].filter(value => isResourceWriteMethod(value.method)).reduce((total, value) => total + new TextEncoder().encode(JSON.stringify(value)).length, 0)
         if (bytes + retained > RESOURCE_WRITE_MAX_BYTES) throw new Error(ErrorCode.resourceWriteTooLarge)
       } else if (bytes > 2 * 1024 * 1024) throw new Error(ErrorCode.operationStorageUnavailable)
-      try { await this.save(entry, connection) } catch { this.storageFailed(connection); throw new Error(ErrorCode.operationStorageUnavailable) }
+      try { await this.save(entry, connection) } catch (error) { this.storageFailed(connection, undefined, error); throw new Error(ErrorCode.operationStorageUnavailable) }
     })
     this.starting = prepare
     await prepare
@@ -168,14 +169,14 @@ export class ClientOperations {
       if (this.connection !== connection) throw new Error(ErrorCode.deviceTargetChanged)
       const sessionId = isObject(result) && typeof result.sessionId === 'string' ? result.sessionId : pending.sessionId
       const completed = { ...pending, state: 'completed' as const, sessionId, result: method === '_monkeyai/session/queue' ? { sessionId, clientMessageId: params.id, action: params.action } : result }
-      try { await this.save(completed, connection) } catch { this.storageFailed(connection, completed) }
+      try { await this.save(completed, connection) } catch (error) { this.storageFailed(connection, completed, error) }
       if (this.connection !== connection) throw new Error(ErrorCode.outcomeUnknown)
       if (isObject(result)) this.results.set(result, { operationId: pending.operationId, key: pending.key })
       return result
     } catch (error) {
       if (this.connection !== connection) throw new Error(ErrorCode.outcomeUnknown)
       const unknown: ClientOperation = { ...pending, state: 'outcome_unknown', needsAttention: true, error: { message: reason(error) } }
-      try { await this.save(unknown, connection) } catch { this.storageFailed(connection, unknown) }
+      try { await this.save(unknown, connection) } catch (error) { this.storageFailed(connection, unknown, error) }
       await this.check(pending.operationId, connection)
       if (this.connection !== connection) throw new Error(ErrorCode.outcomeUnknown)
       const current = this.entries.get(pending.operationId)
@@ -198,11 +199,11 @@ export class ClientOperations {
       if (this.connection !== connection || !this.entries.has(id)) return
       const record = checkedOperationRecord(entry, value)
       const next = { ...entry, state: record.state, sessionId: record.sessionId ?? entry.sessionId, result: record.result, error: record.error }
-      try { await this.save(next, connection) } catch { this.storageFailed(connection, next) }
+      try { await this.save(next, connection) } catch (error) { this.storageFailed(connection, next, error) }
     } catch (error) {
       if (this.connection !== connection || !this.entries.has(id)) return
       if (isObject(error) && error.code === -32002) {
-        try { await this.save({ ...entry, state: 'not_found' }, connection) } catch { this.storageFailed(connection) }
+        try { await this.save({ ...entry, state: 'not_found' }, connection) } catch (error) { this.storageFailed(connection, undefined, error) }
       }
     }
   }
@@ -220,7 +221,7 @@ export class ClientOperations {
           if (this.connection !== connection) return
           this.entries = new Map(entries.map(entry => [entry.operationId, { ...entry, needsAttention: true }]))
           this.publish(null)
-        } catch { this.storageFailed(connection); return }
+        } catch (error) { this.storageFailed(connection, undefined, error); return }
       }
       for (const entry of [...this.entries.values()]) {
         if (this.connection !== connection) return
@@ -247,7 +248,7 @@ export class ClientOperations {
   async acknowledge(result: unknown): Promise<void> {
     const receipt = isObject(result) ? this.results.get(result) : undefined, connection = this.connection
     if (receipt && this.entries.get(receipt.operationId)?.key === receipt.key) {
-      try { await this.forget(receipt.operationId) } catch { this.storageFailed(connection) }
+      try { await this.forget(receipt.operationId) } catch (error) { this.storageFailed(connection, undefined, error) }
     }
   }
 
@@ -257,14 +258,14 @@ export class ClientOperations {
     if (!entry || entry.key !== receipt?.key || this.dismissed.has(entry.key)) return
     const next = { ...entry, needsAttention: true }
     this.entries.set(entry.operationId, next); this.publish()
-    try { await this.save(next, connection) } catch { this.storageFailed(connection) }
+    try { await this.save(next, connection) } catch (error) { this.storageFailed(connection, undefined, error) }
   }
 
   async acknowledgeCreation(sessionId: string): Promise<void> {
     const connection = this.connection
     for (const entry of [...this.entries.values()]) if (entry.method === 'session/new' && entry.state === 'completed' && entry.sessionId === sessionId) {
       if (this.connection !== connection) return
-      try { await this.forget(entry.operationId) } catch { this.storageFailed(connection) }
+      try { await this.forget(entry.operationId) } catch (error) { this.storageFailed(connection, undefined, error) }
     }
   }
 }

@@ -5,7 +5,7 @@
 成员清单：
 
 - `ErrorBoundary.tsx`：React 渲染错误边界；通过 fallback 与 resetKeys 恢复局部界面。
-- `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制与设备隔离错误。
+- `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制、设备隔离及本机提交记录错误。
 - `file-preview.ts`：浏览器降级 HTML 的 CSP 与项目预览入口判断。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。

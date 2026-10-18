@@ -13,6 +13,9 @@ type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
   operationRecovery: {
+    storageTitle: 'Local submission records unavailable', retryStorage: 'Retry reading', checking: 'Checking…',
+    retryFailed: 'Submission records are still unavailable. Expand the error details to troubleshoot.', details: 'Error details',
+    storageHint: 'Recovery records could not be read, so new submissions are restricted. Tasks already running on the execution device continue.',
     resource: 'Save resource', resourceId: 'Resource ID: {{id}}',
     upload: 'Complete attachment upload',
     title: 'Submissions to confirm', refresh: 'Check status', create: 'Create session', message: 'Send message', answer: 'Answer a request', delete: 'Delete sessions', cancel: 'Stop this execution',
@@ -152,7 +155,8 @@ export default {
       invalid_device_ticket: 'The device credential is invalid. Reopen the device window.', device_offline: 'The target device is unavailable. Check that it is online and remote access is enabled.', remote_access_unsupported: 'This server does not support remote access yet.', remote_access_unavailable: 'Remote access is temporarily unavailable. Try again shortly.', remote_host_unsupported: 'This operation is not available in a remote window yet. Use the corresponding device.',
       idempotency_conflict: 'This request ID was used for different content. Check the original operation first.', outcome_unknown: 'The operation result is unconfirmed. Check the session before submitting again.',
       operations_unavailable: 'Operation recovery is temporarily unavailable on this device.', operations_busy: 'Too many operations are in progress. Try again shortly.', unsupported_operation: 'This operation does not support recovery.', remote_upload_required: 'Upload remote session attachments to the execution device first.', invalid_upload_response: 'The execution device returned an invalid upload result. Check its status again.',
-      operation_storage_unavailable: 'The operation record could not be saved. Check local storage space and try again.', operation_pending: 'The previous submission still needs confirmation. Check the recovery notice above.', invalid_operation_response: 'The execution device returned an invalid operation record. Reconnect and check its status.',
+      device_storage_unavailable: 'The local device data directory could not be opened. Restart the app and try again; if it still fails, provide the diagnostic log.',
+      operation_storage_unavailable: 'Local submission records could not be read or saved. Try again.', operation_pending: 'The previous submission still needs confirmation. Check the recovery notice above.', invalid_operation_response: 'The execution device returned an invalid operation record. Reconnect and check its status.',
       recovery_draft_exists: 'This session already has an unsent draft. Save or send it first.',
       invalid_file_link: 'The link does not match the selected device or file.', file_grant_expired: 'The file link has expired. Load it again.', file_access_denied: 'You no longer have access to this file.', file_unavailable: 'The file was deleted or is unavailable.',
       file_changed: 'The file changed while it was being read. Open it again.',

@@ -25,6 +25,13 @@ test('remote size and configuration conflicts use localized actionable messages'
   }
 })
 
+test('operation recovery and device storage failures use localized messages', () => {
+  for (const code of ['operation_storage_unavailable', 'device_storage_unavailable', 'operation_pending', 'operations_unavailable', 'operations_busy', 'outcome_unknown', 'invalid_operation_response', 'recovery_draft_exists']) {
+    assert.match(errors.friendlyError(new Error(code), t), /[\u4e00-\u9fff]/)
+  }
+  assert.equal(errors.friendlyError('operation_storage_unavailable', t), '无法读取或保存本机提交记录，请重试。')
+})
+
 test('ACP and Electron error envelopes retain their actual reason without stacks', () => {
   const wrapped = Object.assign(new Error('Internal error'), { data: { details: reason } })
   assert.equal(errors.errorMessage(wrapped), reason)

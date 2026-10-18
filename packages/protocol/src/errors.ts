@@ -53,6 +53,7 @@ export const ErrorCode = {
   remoteAccessUnavailable: 'remote_access_unavailable',
   remoteHostUnsupported: 'remote_host_unsupported',
   deviceTargetChanged: 'device_target_changed',
+  deviceStorageUnavailable: 'device_storage_unavailable',
   invalidTunnelMessage: 'invalid_tunnel_message',
   idempotencyConflict: 'idempotency_conflict',
   outcomeUnknown: 'outcome_unknown',

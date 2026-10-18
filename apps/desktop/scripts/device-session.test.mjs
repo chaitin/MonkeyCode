@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实分区命名、现代平台适配、临时存储目录与 Electron 协议替身。
- * [OUTPUT]: 验证设备隔离、有限 CSP 和账号数据清理的持久性、范围及失败传播。
+ * [OUTPUT]: 验证短路径、保留数据的分区迁移、设备隔离和两版目录清理。
  * [POS]: 远程窗口的浏览器存储和网络策略回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,8 +8,10 @@ import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { deviceKey } from '@monkeyai/protocol'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join, win32 } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
@@ -50,6 +52,55 @@ function fixture(t, existingRoot) {
   return { root, partitions, calls, ...module.exports }
 }
 
+const sha = value => createHash('sha256').update(value).digest('hex')
+const legacyName = (account, device = target) => `monkeyai-device-${sha(account)}-${sha(deviceKey(device))}`
+
+test('default Win7 profiles leave room for IndexedDB files under MAX_PATH', t => {
+  const f = fixture(t)
+  const name = f.deviceSession('account-a', target, 'https://control.test', '/web').key.slice('persist:'.length)
+  const databasePath = name => win32.join('C:\\Users\\Administrator\\AppData\\Roaming\\MonkeyAI Legacy', 'Partitions', name, 'IndexedDB', 'app_monkeyai_0.indexeddb.leveldb', 'MANIFEST-000001')
+  assert.ok(databasePath(legacyName('account-a')).length >= 260)
+  assert.ok(databasePath(name).length < 220)
+})
+
+test('opening a device renames the legacy directory before creating its Session and preserves records', t => {
+  const f = fixture(t), previous = join(f.root, 'Partitions', legacyName('account-a'))
+  mkdirSync(join(previous, 'IndexedDB'), { recursive: true })
+  writeFileSync(join(previous, 'IndexedDB', 'pending'), 'unconfirmed submission')
+  const selected = f.deviceSession('account-a', target, 'https://control.test', '/web')
+  const next = join(f.root, 'Partitions', selected.key.slice('persist:'.length))
+  assert.equal(existsSync(previous), false)
+  assert.equal(readFileSync(join(next, 'IndexedDB', 'pending'), 'utf8'), 'unconfirmed submission')
+  assert.equal(fixture(t, f.root).deviceSession('account-a', target, 'https://control.test', '/web').key, selected.key)
+})
+
+test('conflicting or linked partitions fail without discarding records or opening an empty Session', t => {
+  const f = fixture(t)
+  const selected = f.deviceSession('account-a', target, 'https://control.test', '/web')
+  const next = join(f.root, 'Partitions', selected.key.slice('persist:'.length))
+  const previous = join(f.root, 'Partitions', legacyName('account-a'))
+  for (const [path, value] of [[next, 'new records'], [previous, 'old records']]) {
+    mkdirSync(path, { recursive: true }); writeFileSync(join(path, 'pending'), value)
+  }
+  const reopened = fixture(t, f.root)
+  assert.throws(() => reopened.deviceSession('account-a', target, 'https://control.test', '/web'), /device_storage_unavailable/)
+  assert.equal(reopened.partitions.size, 0)
+  assert.equal(readFileSync(join(next, 'pending'), 'utf8'), 'new records')
+  assert.equal(readFileSync(join(previous, 'pending'), 'utf8'), 'old records')
+  rmSync(previous, { recursive: true })
+  symlinkSync(next, previous, 'junction')
+  assert.throws(() => reopened.deviceSession('account-a', target, 'https://control.test', '/web'), /device_storage_unavailable/)
+  assert.equal(readFileSync(join(next, 'pending'), 'utf8'), 'new records')
+})
+
+test('account removal includes legacy directories without opening or migrating a target first', async t => {
+  const f = fixture(t)
+  for (const account of ['account-a', 'account-b']) mkdirSync(join(f.root, 'Partitions', legacyName(account)), { recursive: true })
+  await f.clearDeviceSessions('account-a')
+  assert.deepEqual([...f.partitions.keys()], [`persist:${legacyName('account-a')}`])
+  assert.equal(f.calls.length, 3)
+})
+
 test('remote UI storage isolates server, account and machine while retaining a target across reopening', t => {
   const f = fixture(t)
   const original = f.deviceSession('account-a', target, 'https://control.test', '/web')
@@ -86,10 +137,10 @@ test('after restarting, account removal finds only its persisted device partitio
   const second = f.deviceSession('account-a', { ...target, serverId: '20000000-0000-4000-8000-000000000001' }, 'https://other.test', '/web').key
   const other = f.deviceSession('account-b', target, 'https://control.test', '/web').key
   for (const name of [first, second, other]) mkdirSync(join(f.root, 'Partitions', name.slice('persist:'.length)), { recursive: true })
-  const prefix = first.slice('persist:'.length, -64)
+  const prefix = first.slice('persist:'.length, -32)
   mkdirSync(join(f.root, 'Partitions', `${prefix}not-a-device`))
-  writeFileSync(join(f.root, 'Partitions', prefix + 'e'.repeat(64)), '')
-  symlinkSync(join(f.root, 'Partitions', other.slice('persist:'.length)), join(f.root, 'Partitions', prefix + 'f'.repeat(64)), 'junction')
+  writeFileSync(join(f.root, 'Partitions', prefix + 'e'.repeat(32)), '')
+  symlinkSync(join(f.root, 'Partitions', other.slice('persist:'.length)), join(f.root, 'Partitions', prefix + 'f'.repeat(32)), 'junction')
   const restarted = fixture(t, f.root)
   await restarted.clearDeviceSessions('account-a')
   assert.deepEqual([...restarted.partitions.keys()].sort(), [first, second].sort())

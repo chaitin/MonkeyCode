@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实恢复组件、React DOM、会话入口和草稿替身。
- * [OUTPUT]: 验证状态查看不重发、草稿恢复、已有草稿保护和资源回执不进入会话。
+ * [OUTPUT]: 验证存储失败的重试反馈、状态查询不重发、草稿保护和资源回执边界。
  * [POS]: 待确认提交的用户交互回归；消息发送必须仍由用户发起。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { randomUUID } from 'node:crypto'
 import type { ClientOperation } from '../src/services/acp/operation-storage'
+import type { OperationSnapshot } from '../src/services/acp/operations'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
@@ -16,7 +17,7 @@ const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 
-async function fixture(t: TestContext, customize?: (entry: ClientOperation) => void) {
+async function fixture(t: TestContext, customize?: (entry: ClientOperation) => void, options: { storageError?: string; refresh?: () => Promise<void> } = {}) {
   const id = randomUUID(), messageId = randomUUID()
   const entry: ClientOperation = { version: 1, key: id, operationId: id, target: { serverId: randomUUID(), userId: randomUUID(), machineId: randomUUID() }, method: 'session/new', params: { _meta: { operationId: id } }, createdAt: 1, state: 'completed', needsAttention: true, sessionId: 'restored-session', context: { text: 'original task', attachments: [], messageId } }
   customize?.(entry)
@@ -24,13 +25,14 @@ async function fixture(t: TestContext, customize?: (entry: ClientOperation) => v
   let localDraft = { text: '', files: [] as unknown[] }
   let remoteDraft: unknown = undefined
   let childState = 'missing'
-  const snapshot = { connected: true, error: null, entries: [entry] }
+  let snapshot: OperationSnapshot = { connected: true, error: options.storageError ? 'operation_storage_unavailable' : null, entries: options.storageError ? [] : [entry], storageError: options.storageError }
+  const listeners = new Set<() => void>()
   const source = createSourceLoader({})
   const checker = source.load(source.source('services/acp/operations.ts')).checkedOperationRecord
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     'react-router': { useNavigate: () => (path: string) => { calls.push(['navigate', path]) } },
-    '@/services/acp/operations': { checkedOperationRecord: checker, clientOperations: { subscribe: () => () => {}, getSnapshot: () => snapshot, refresh: async () => { calls.push(['refresh', null]) }, forget: async (id: string) => { calls.push(['forget', id]) } } },
+    '@/services/acp/operations': { checkedOperationRecord: checker, clientOperations: { subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }, getSnapshot: () => snapshot, refresh: async () => { calls.push(['refresh', null]); await options.refresh?.() }, forget: async (id: string) => { calls.push(['forget', id]) } } },
     '@/services/acp': { connect: async () => ({ request: async (method: string, params: unknown) => {
       calls.push([method, params])
       if (method === '_monkeyai/operations/get') {
@@ -52,8 +54,27 @@ async function fixture(t: TestContext, customize?: (entry: ClientOperation) => v
   await React.act(async () => { root.render(React.createElement(OperationRecovery)) })
   t.after(async () => { await React.act(async () => root.unmount()); node.remove() })
   const click = async (name: string) => { await React.act(async () => { [...node.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === `operationRecovery.${name}`)!.click() }) }
-  return { node, entry, calls, click, child: (value: string) => { childState = value }, localDraft: (text: string) => { localDraft = { text, files: [] } }, remoteDraft: (text: string) => { remoteDraft = { text, files: [] } } }
+  return { node, entry, calls, click, update: (value: OperationSnapshot) => { snapshot = value; for (const listener of listeners) listener() }, child: (value: string) => { childState = value }, localDraft: (text: string) => { localDraft = { text, files: [] } }, remoteDraft: (text: string) => { remoteDraft = { text, files: [] } } }
 }
+
+test('storage failure without pending submissions explains retry progress and a repeated failure', async t => {
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const f = await fixture(t, undefined, { storageError: 'UnknownError: Internal error opening backing store', refresh: () => pending })
+  assert.match(f.node.textContent ?? '', /operationRecovery.storageTitle/)
+  assert.doesNotMatch(f.node.textContent ?? '', /operationRecovery.title|operationRecovery.restore|operationRecovery.hint/)
+  await f.click('retryStorage')
+  const button = f.node.querySelector('button')!
+  assert.equal(button.disabled, true)
+  assert.equal(button.textContent, 'operationRecovery.checking')
+  await React.act(async () => { finish(); await pending })
+  assert.equal(button.disabled, false)
+  assert.match(f.node.querySelector('[role="status"]')?.textContent ?? '', /operationRecovery.retryFailed/)
+  assert.match(f.node.querySelector('details')?.textContent ?? '', /UnknownError: Internal error opening backing store/)
+  assert.deepEqual(f.calls, [['refresh', null]])
+  await React.act(async () => { f.update({ connected: true, entries: [], error: null }) })
+  assert.equal(f.node.textContent, '')
+})
 
 test('checking and opening a recovered session never submit the original mutation', async t => {
   const f = await fixture(t)

@@ -114,7 +114,11 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 `accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
 移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器、预览及远程窗口分区的存储。两种方式都和退出登录一样撤销 runtime 保管的凭据：它没在跑就由 `monkeyai-runtime logout` 代劳。
 
-远程工作窗口使用 `persist:monkeyai-device-<账号哈希>-<设备键哈希>` 分区。账号哈希来自宿主 accountId；设备键哈希包含 serverId、userId 和 machineId。Chromium 将数据写入 `sessionData/Partitions/`，默认位于 userData。窗口重开保留该目标的浏览器存储，其他设备和账号使用独立分区。删除账号数据前先关闭远程窗口，再清空已打开及磁盘上该账号的设备分区。清理失败会中止账号移除，保留重试入口。
+远程工作窗口使用 `persist:monkeyai-device-v2-<账号摘要>-<设备键摘要>` 分区。两段摘要分别保留 SHA-256 的前 128 位，以 32 个小写十六进制字符表示。账号摘要来自宿主 accountId；设备键包含 serverId、userId 和 machineId。Chromium 将数据写入 `sessionData/Partitions/`，默认位于 userData。目录名缩为 84 字符，给 Win7 的 IndexedDB 文件路径留出空间；自定义数据目录仍应避免过深路径。
+
+旧格式为 `monkeyai-device-<64 字符账号摘要>-<64 字符设备键摘要>`。首次创建该目标的 Session 前，宿主在同一 Partitions 目录内整体重命名，保留 localStorage、IndexedDB 和未确认提交。新旧目录同时存在、非普通目录或重命名失败时明确报错，不覆盖、不删除记录，也不回退到空分区。窗口重开和跨窗口移动仍复用该目标的数据。
+
+删除账号数据前先关闭远程工作台，再清空该账号的新旧格式分区，包含本次启动未打开的目录。清理失败会中止账号移除并保留重试入口。
 
 远程窗口的 IndexedDB `monkeyai-operations` 保存控制端尚未消费的操作，键包含完整设备作用域和 operationId。内容包括参数、确认状态、简短结果及创建时的首次输入，不含连接票据。严格写事务完成后才发送；空间不足或记录损坏时拒绝降级成未记录的变更。界面消费确认后删除记录，重载后查询执行端。账号数据清理也清空该数据库。恢复首次输入只保存为目标会话草稿，已有草稿不会被直接替换。
 设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。

@@ -354,6 +354,9 @@ jobs:
       - name: Verify Electron 22 runtime IPC
         run: pnpm --filter @monkeyai/desktop-win7 smoke:runtime
 
+      - name: Verify Electron 22 device storage and migration
+        run: node apps/desktop/scripts/device-session-smoke.mjs --legacy
+
       - name: Verify the runtime WinPTY terminal in Electron 22
         run: pnpm test:terminal --winpty --legacy
 

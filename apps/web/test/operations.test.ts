@@ -120,6 +120,35 @@ test('storage failure prevents the request instead of silently sending an untrac
   const connection = f.operations.attach(target, support, async () => { calls++; return {} })
   await assert.rejects(f.operations.execute(connection, 'session/new', { cwd: '' }), /operation_storage_unavailable/)
   assert.equal(calls, 0)
+  assert.equal(f.operations.getSnapshot().storageError, 'Error: disk full')
+})
+
+test('opening with unreadable records reports the cause and retry actually reloads storage without sending', async t => {
+  const f = fixture(t)
+  let available = false, reads = 0, requests = 0
+  f.storage.list = async () => {
+    reads++
+    if (!available) throw Object.assign(new Error('Internal error opening backing store'), { name: 'UnknownError', stack: 'PRIVATE STACK' })
+    return []
+  }
+  const connection = f.operations.attach(target, support, async () => { requests++; return { sessionId: 'new' } })
+  await settle()
+  assert.equal(f.operations.getSnapshot().error, 'operation_storage_unavailable')
+  assert.equal(f.operations.getSnapshot().storageError, 'UnknownError: Internal error opening backing store')
+  assert.equal(f.operations.getSnapshot().entries.length, 0)
+  const before = reads
+  await f.operations.refresh()
+  assert.equal(reads, before + 1)
+  assert.equal(f.operations.getSnapshot().error, 'operation_storage_unavailable')
+  await assert.rejects(f.operations.execute(connection, 'session/new', { cwd: '' }), /operation_storage_unavailable/)
+  assert.equal(requests, 0)
+  available = true
+  await f.operations.refresh()
+  assert.equal(f.operations.getSnapshot().error, null)
+  assert.equal(f.operations.getSnapshot().storageError, undefined)
+  assert.equal(requests, 0)
+  await f.operations.execute(connection, 'session/new', { cwd: '' })
+  assert.equal(requests, 1)
 })
 
 test('an oversized remote message is rejected before journaling and leaves the slot reusable', async t => {

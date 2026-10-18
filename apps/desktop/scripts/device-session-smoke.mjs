@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实 Electron、现代平台、设备 session、页面协议和临时 profile。
- * [OUTPUT]: 验证重启后的设备存储、IndexedDB 记录、账号清理、页面 CSP 与实际 HTTP/WS 访问。
+ * [INPUT]: 依赖真实 Electron、对应平台、设备 session、页面协议和临时 profile。
+ * [OUTPUT]: 验证重启及旧分区迁移后的 IndexedDB、账号清理、CSP 与 HTTP/WS 访问。
  * [POS]: 远程窗口存储的原生冒烟；不读取用户账号，不连接真实控制面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,21 +8,27 @@ import { writeModernPlatform } from './modern-platform-fixture.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
+import { fileURLToPath } from 'node:url'
 import { ErrorCode } from '@monkeyai/protocol'
 import { electronEnvironment } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
+const legacy = process.argv.includes('--legacy')
+const electronRequire = legacy ? createRequire(new URL('../../desktop-win7/package.json', import.meta.url)) : require
 const dir = mkdtempSync(join(tmpdir(), 'monkeyai-device-session-'))
-writeModernPlatform(dir)
+if (legacy) {
+  await electronRequire('esbuild').build({ stdin: { contents: `import './apps/desktop-win7/src/compat/install.ts'; import './apps/desktop-win7/src/adapters/install.ts'; export { desktopPlatform } from './apps/desktop/src/platform/index.ts';`, resolveDir: fileURLToPath(new URL('../../../', import.meta.url)), loader: 'ts' }, outfile: join(dir, 'platform.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node16.17', external: ['electron'], logLevel: 'warning' })
+} else writeModernPlatform(dir)
 const profile = join(dir, 'profile'), web = join(dir, 'web')
 mkdirSync(profile); mkdirSync(web)
 const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'"><script src="/operations.js"></script><title>设备窗口测试</title><p>device window</p>`
 writeFileSync(join(web, 'index.html'), html)
 const sources = Object.fromEntries(Object.entries({
+  errors: '../../../packages/protocol/src/errors.ts',
   devices: '../../../packages/protocol/src/devices.ts',
   security: '../src/main/web-security.ts',
   sessions: '../src/main/device-session.ts',
@@ -56,14 +62,14 @@ const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
 const { createHash } = require('node:crypto');
 const { app, BrowserWindow, protocol } = require('electron');
-const platform = require('./platform.cjs');platform.installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);
+const platform = require('./platform.cjs');${legacy ? '' : "platform.installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);"}
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP control.test 127.0.0.1');
 app.setPath('userData', ${JSON.stringify(profile)});
 app.setPath('sessionData', ${JSON.stringify(profile)});
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 app.on('window-all-closed', () => {});
 const sources = ${JSON.stringify(sources)}, modules = {};
-const errors = { ErrorCode: ${JSON.stringify(ErrorCode)} };
+const errors = ${wrapped(sources.errors, '() => { throw new Error("Unexpected error module dependency") }')};
 function load(name) {
   if (modules[name]) return modules[name].exports;
   const module = modules[name] = { exports: {} };
@@ -80,9 +86,11 @@ const { deviceSession, clearDeviceSessions } = load('sessions');
 const target = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: 'Win' };
 const second = { ...target, machineId: '20000000-0000-4000-8000-000000000003' };
 const third = { ...target, machineId: '30000000-0000-4000-8000-000000000003' };
-const windows = [];
+const windows = [], migrations = new Map(), phase = process.argv.find(value => ['seed', 'migrate', 'clear'].includes(value));
 async function open(account, device, devUrl, serverUrl = 'https://control.test:9443') {
   const isolated = deviceSession(account, device, serverUrl, ${JSON.stringify(web)}, devUrl);
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  migrations.set(isolated.getStoragePath(), require('node:path').join(app.getPath('sessionData'), 'Partitions', 'monkeyai-device-' + hash(account) + '-' + hash(load('devices').deviceKey(device))));
   const win = new BrowserWindow({ show: false, webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false } });
   windows.push(win);
   await win.loadURL(devUrl || 'app://monkeyai/');
@@ -108,7 +116,7 @@ const writeOperation = (win, device) => {
 app.whenReady().then(async () => {
   app.dock?.hide();
   try {
-    if (process.argv[2] === 'seed') {
+    if (phase === 'seed') {
       const first = await open('account-a', target);
       await write(first, 'first draft');
       await writeOperation(first, target);
@@ -152,6 +160,14 @@ app.whenReady().then(async () => {
         }
       } finally { for (const socket of sockets) socket.destroy(); server.closeAllConnections(); server.close(); }
       for (const win of windows) win.webContents.session.flushStorageData();
+      require('node:fs').writeFileSync(require('node:path').join(__dirname, 'migrations.json'), JSON.stringify([...migrations]));
+    } else if (phase === 'migrate') {
+      for (const [account, device, draft] of [['account-a', target, 'first draft'], ['account-a', second, 'second draft'], ['account-b', target, 'retained draft']]) {
+        const win = await open(account, device);
+        assert.equal(await read(win), draft);
+        assert.equal((await readOperations(win, device)).length, 1);
+        assert.equal((await readUploads(win, device)).length, 1);
+      }
     } else {
       // 未打开该账号的任何 session；清理必须从 Chromium 的磁盘目录发现它们。
       await clearDeviceSessions('account-a');
@@ -171,17 +187,19 @@ app.whenReady().then(async () => {
       assert.equal(retainedUploads[0].uploadId, '60000000-0000-4000-8000-000000000001');
     }
   } finally { for (const win of windows) if (!win.isDestroyed()) win.destroy(); }
-}).then(() => { process.stdout.write('device-session ' + process.argv[2] + ' passed\\n'); app.quit(); }).catch(error => { process.stderr.write(String(error.stack || error) + '\\n'); app.exit(1); });
+}).then(() => { process.stdout.write('device-session ' + phase + ' passed\\n'); app.quit(); }).catch(error => { process.stderr.write(String(error.stack || error) + '\\n'); app.exit(1); });
 `)
 
 try {
   new Script(readFileSync(join(dir, 'main.cjs'), 'utf8'));
-  for (const phase of ['seed', 'clear']) {
-    const child = spawn(require('electron'), [join(dir, 'main.cjs'), phase], { env: electronEnvironment(), stdio: 'inherit' })
+  for (const phase of ['seed', 'migrate', 'clear']) {
+    // 上一进程已退出，换回旧目录名；下一进程必须搬迁真实数据库并读回未确认记录。
+    if (phase === 'migrate') for (const [current, previous] of JSON.parse(readFileSync(join(dir, 'migrations.json'), 'utf8'))) renameSync(current, previous)
+    const child = spawn(electronRequire('electron'), [join(dir, 'main.cjs'), phase], { env: electronEnvironment(), stdio: 'inherit' })
     const timer = setTimeout(() => child.kill(), 30_000)
     try {
       const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve) })
       assert.equal(code, 0, `device-session ${phase} failed`)
     } finally { clearTimeout(timer) }
   }
-} finally { rmSync(dir, { recursive: true, force: true }) }
+} finally { rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) }

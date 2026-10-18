@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖操作恢复快照、会话入口、草稿和当前 ACP 连接。
- * [OUTPUT]: 显示待确认提交与资源回执，提供状态查询、会话或草稿恢复和关闭提示。
+ * [OUTPUT]: 显示待确认提交；存储异常单独说明，重试反馈结果并提供诊断详情。
  * [POS]: 已登录工作台的恢复入口；恢复输入只填写草稿，用户自行发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,9 @@ export function OperationRecovery() {
   const navigate = useNavigate()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [retried, setRetried] = useState(false)
   const entries = snapshot.entries.filter(entry => entry.needsAttention)
+  const storageUnavailable = snapshot.error === ErrorCode.operationStorageUnavailable
   if (!entries.length && !snapshot.error) return null
 
   const perform = async (id: string, action: () => Promise<void>) => {
@@ -69,8 +71,8 @@ export function OperationRecovery() {
     <Alert className="mx-6 my-2 w-auto shrink-0">
       <AlertDescription className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">
-          <span className="font-medium">{t('operationRecovery.title')}</span>
-          <Button variant="outline" size="sm" disabled={!snapshot.connected || busy !== null} onClick={() => void perform('refresh', () => clientOperations.refresh())}>{t('operationRecovery.refresh')}</Button>
+          <span className="font-medium">{t(storageUnavailable ? 'operationRecovery.storageTitle' : 'operationRecovery.title')}</span>
+          <Button variant="outline" size="sm" disabled={!snapshot.connected || busy !== null} onClick={() => void perform('refresh', async () => { setRetried(false); await clientOperations.refresh(); setRetried(true) })}>{t(busy === 'refresh' ? 'operationRecovery.checking' : storageUnavailable ? 'operationRecovery.retryStorage' : 'operationRecovery.refresh')}</Button>
         </div>
         {entries.map(entry => (
           <div key={entry.key} className="flex flex-wrap items-center gap-2 text-sm">
@@ -86,7 +88,9 @@ export function OperationRecovery() {
           </div>
         ))}
         {(snapshot.error || error) && <p role="alert">{friendlyError(error ?? snapshot.error!, t)}</p>}
-        <p className="text-xs text-muted-foreground">{t('operationRecovery.hint')}</p>
+        {storageUnavailable && retried && <p role="status">{t('operationRecovery.retryFailed')}</p>}
+        {storageUnavailable && snapshot.storageError && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t('operationRecovery.details')}</summary><p className="mt-1 break-all select-text">{snapshot.storageError}</p></details>}
+        <p className="text-xs text-muted-foreground">{t(storageUnavailable && !entries.length ? 'operationRecovery.storageHint' : 'operationRecovery.hint')}</p>
       </AlertDescription>
     </Alert>
   )

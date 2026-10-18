@@ -43,7 +43,7 @@ desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-san
 Win7 tag 不参与缺凭据时的自动 unsigned 降级，保持严格签名；共用更新根地址，WebDAV 与 artifact 仍按独立宿主和 win7/x64 目录收集。
 Win7 日常任务与 tag 矩阵均在 Windows x64 runner 激活 MSVC，安装固定 nightly/rust-src 与 Rust 1.77.2；原生编译 Office/ripgrep 后组装并校验独立目录。日常产物不签名且不发布；tag 使用独立更新目录，发布者复用现代 Windows 配置。两者都不能记成真实 Win7 验收。
 Win7 工具链准备统一由 package 入口调用；Mac 直接交叉编译，不再默认上传跨机中转产物。
-Win7 单测、兼容层、平台、启动、运行时 IPC、颜色和布局分别执行；任何命令失败都会阻断任务。IPC 使用真实工作台和 frame，验证端点、设备、广播及崩溃重载。颜色和布局使用同一次检出的两版 Web 产物。
+Win7 单测、兼容层、平台、启动、运行时 IPC、颜色和布局分别执行；任何命令失败都会阻断任务。IPC 使用真实工作台和 frame，验证端点、设备、广播及崩溃重载。设备存储烟测用 Electron 22 跨进程验证旧目录迁移和未确认记录保留。颜色和布局使用同一次检出的两版 Web 产物。
 Win7 job 还在现代 Windows 执行验收夹具（报告 win7=false）；tag 附上独立验收工具包。不得借发行主程序的 Node 模式执行探针。
 工具包使用补丁 SDK 编译 PTY、VT 与生命周期测试；完整模式另验证包内 runtime 的终端，旧 Node 终端单独记录。
 现代发行在组包后执行 terminal-package；读取实际包内二进制，验证中文文件、尺寸、中断、续接和结束。mac-x64 在切换 x64 Node 后执行。Win7 agent 另进入 Windows 信任链检查。

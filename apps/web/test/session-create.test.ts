@@ -26,7 +26,7 @@ function fixture(features?: Pick<HostFeatures, 'design'>, designAvailable = true
   } }
   const loader = createSourceLoader({
     '@/services/acp': { connect: async () => agent, disconnect: () => {}, methods, setHandlers: () => {} },
-    '@/services/host': { host: { features } },
+    '@/services/host': { host: { features }, windowTarget: () => null },
   })
   const { useSessions: store } = loader.load(loader.source('features/sessions/store.ts'))
   return { store, requests, unavailable }

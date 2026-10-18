@@ -10,6 +10,9 @@ import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
   operationRecovery: {
+    storageTitle: '本机提交记录暂不可用', retryStorage: '重试读取', checking: '正在查看…',
+    retryFailed: '重试后仍无法读取提交记录。请展开错误详情以便排查。', details: '错误详情',
+    storageHint: '读取恢复记录失败，新提交暂时受限。执行设备上已经开始的任务继续运行。',
     resource: '保存资源', resourceId: '资源编号：{{id}}',
     upload: '完成附件上传',
     title: '待确认的提交', refresh: '查看状态', create: '创建会话', message: '发送消息', answer: '回答审批或提问', delete: '删除会话', cancel: '停止本轮执行',
@@ -140,7 +143,8 @@ export default {
       invalid_device_ticket: '设备连接凭据无效，请重新打开设备窗口。', device_offline: '目标设备暂时不可连接，请检查它是否在线并开启远程访问。', remote_access_unsupported: '当前服务器尚未提供远程访问。', remote_access_unavailable: '远程访问暂不可用，请稍后重试。', remote_host_unsupported: '此操作尚不能在远程窗口执行，请在对应设备上操作。',
       idempotency_conflict: '请求标识已用于其他内容，请先确认原操作的结果。', outcome_unknown: '操作结果尚未确认，请先查看会话状态，避免重复提交。',
       operations_unavailable: '当前设备的操作恢复暂不可用。', operations_busy: '正在处理的操作过多，请稍后再试。', unsupported_operation: '该操作不支持恢复。', remote_upload_required: '远程会话的附件需要先上传到执行设备。', invalid_upload_response: '执行设备返回的上传结果无效，请重新查询状态。',
-      operation_storage_unavailable: '无法保存操作记录，请检查本机可用空间后重试。', operation_pending: '上一次提交尚待确认，请先查看上方的恢复提示。', invalid_operation_response: '执行设备返回的操作记录无效，请重新连接后查看状态。',
+      device_storage_unavailable: '无法打开本机设备数据目录。请重启应用后重试；仍失败时请提供诊断日志。',
+      operation_storage_unavailable: '无法读取或保存本机提交记录，请重试。', operation_pending: '上一次提交尚待确认，请先查看上方的恢复提示。', invalid_operation_response: '执行设备返回的操作记录无效，请重新连接后查看状态。',
       recovery_draft_exists: '会话中已有未发送内容，请先保存或发送当前草稿。',
       invalid_file_link: '文件链接与当前设备或文件不匹配。', file_grant_expired: '文件链接已失效，请重新读取。', file_access_denied: '当前无权读取该文件。', file_unavailable: '文件已删除或暂不可用。',
       file_changed: '读取期间文件发生变化，请重新打开。',

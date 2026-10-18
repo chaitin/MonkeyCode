@@ -6,6 +6,18 @@ PR #1401 的实施任务和目标格式见[服务端互通修复清单](REMOTE-R
 
 ## 当前核验与测试范围
 
+### 2026-10-18：打开远程页面时提交记录不可用
+
+反馈表现为打开页面立即出现 `operation_storage_unavailable`，点击“查看状态”后提示不变。读取 IndexedDB 失败会被统一成该错误码，原 UI 未区分存储故障与待确认提交，错误映射也未接入中文文案；重试失败没有单独反馈。
+
+排查发现旧设备分区目录名为 145 字符。在默认 `C:\Users\Administrator\AppData\Roaming\MonkeyAI Legacy` 下，IndexedDB 的 `MANIFEST-000001` 路径达到 270 字符。Windows 的传统 Win32 路径上限为 260 字符，相关限制见 [Microsoft 文档](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)。Chromium 108 的文件打开实现直接将路径交给 Win32 `CreateFile`，见[固定版本源码](https://chromium.googlesource.com/chromium/src/+/108.0.5359.215/base/files/file_win.cc)。该路径设计存在 Win7 兼容风险；尚未取得反馈机器的底层数据库异常，不能把静态推断当作目标机复现。
+
+分区改用 84 字符的目录名，上述数据库路径缩为 209 字符。首次打开前整体迁移旧目录；冲突和失败不覆盖旧记录、不回退空库。错误界面改为“本机提交记录暂不可用”，提供“重试读取”、进度、再次失败反馈及不含请求正文和堆栈的错误详情。读取失败继续阻止未记录的新提交，重试不会重发原操作。
+
+Electron 22 原生存储烟测新增旧目录迁移与跨进程重开，并接入 Win7 CI。Mac 上使用测试专用 `--disable-gpu` 时，真实 IndexedDB 的写入、迁移、读回和账号清理通过；真实 Win7 仍待修复包验收。
+
+验证：Desktop 全量 601 项、兼容宿主 20 项和打包定向 26 项通过；兼容宿主跳过 1 项 Windows 专用用例。Web 全量 1453 项中 1452 项通过，余下的会话创建夹具缺少合并后的 `windowTarget`；补齐本机目标替身后，该文件 4 项定向回归通过。四个包的类型检查、定向 lint 和依赖层检查通过。现代 Electron 的三阶段存储烟测也通过。
+
 ### 2026-10-18：rebase 主线与 Win7 启动 IPC 修复
 
 分支整体 rebase 到 `origin/main` 的 `54829b23`，包含 `26.1017.2` 和主线的更新检查修复。原先单独 cherry-pick 的 xwin 构建修复已由主线提供，不再保留重复提交。
