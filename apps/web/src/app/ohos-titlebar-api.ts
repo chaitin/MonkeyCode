@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 preload 暴露的 window.ohosTitlebar（仅 OpenHarmony 存在）。
- * [OUTPUT]: 导出 OhosTitlebar，自绘标题条：拖动窗口 + 最小化/最大化/关闭。
+ * [OUTPUT]: 导出 ohosTitlebar 与 OHOS_TITLEBAR_HEIGHT，取得窗口控制桥接和标题栏高度。
  * [POS]: app 顶部的窗口标题条（OpenHarmony 专用）；其他平台渲染空条，靠系统标题栏。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */

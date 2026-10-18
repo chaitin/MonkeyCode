@@ -4,6 +4,9 @@
 
 成员清单：
 
+- `ohos-titlebar-api.ts`：读取鸿蒙 preload 的窗口控制桥接并约定标题栏高度，不扩展通用 HostApi。
+- `ohos-titlebar.tsx`：鸿蒙自绘窗口拖动区和三键；其他平台保留原生标题栏占位。
+
 - `compose.ts`：接线会话、配置、账号和计费状态；远程工作台重新显示后同步目标资源目录，跨 feature 通知只在组合根注入。
 - `legacy.ts`：仅在 Win7 入口补齐浏览器 URL.canParse。
 - `main-win7.ts`：先安装浏览器补充，再加载共享 main.tsx。

@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `index.ts`：现代 preload 入口；注入平台文件路径函数后暴露 HostApi。
+- `index.ts`：现代 preload 入口；暴露 HostApi，鸿蒙额外提供独立的标题栏控制桥接。
 - `bridge.ts`：通过 contextBridge 暴露 HostApi、设备工作台切换、应用设置、账号代理及偏好广播，端点请求透传被拒票据；文件路径和可选能力范围由入口注入，原生字节保存与远程链接下载分别走专用 IPC，关联资源签发请求；品牌、原生视口诊断与数据存储位置经专用 IPC，参数在主进程校验。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

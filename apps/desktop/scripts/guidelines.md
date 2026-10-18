@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
+
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
 - `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动和回收。
 - `platform-smoke.mjs`：真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。

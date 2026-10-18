@@ -14,7 +14,7 @@ import type { WorkbenchRegistration, WorkspaceOwner } from './workbench-owner'
 
 export type Validate<A extends unknown[]> = (args: unknown[]) => A
 
-let checkTarget: (channel: string, event: IpcMainInvokeEvent | IpcMainEvent) => void = () => {}
+let checkTarget: (channel: string, event: IpcMainInvokeEvent) => void = () => {}
 export function setTargetAccessCheck(check: typeof checkTarget): void { checkTarget = check }
 
 const workbenches = new Map<WebContents, WorkbenchRegistration>()
@@ -47,7 +47,7 @@ export function trustedWorkspace(event: IpcMainInvokeEvent | IpcMainEvent): Work
   return owner
 }
 
-/** 请求必须来自我们的窗口主 frame；返回该窗口 */
+/** invoke 与 send 均校验登记的主 frame；返回实际承载工作台的窗口。 */
 export function trustedWindow(event: IpcMainInvokeEvent | IpcMainEvent): BrowserWindow {
   const registration = workbenches.get(event.sender)
   if (registration) {
