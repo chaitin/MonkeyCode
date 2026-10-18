@@ -316,6 +316,9 @@ jobs:
   win7:
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 90
+    env:
+      # GNU tar 将 Windows 盘符按本地路径处理，避免把 C: 解析为远程主机。
+      TAR_OPTIONS: --force-local
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
