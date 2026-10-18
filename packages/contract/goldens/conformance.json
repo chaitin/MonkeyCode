@@ -1462,5 +1462,56 @@
         "reason": "invalid_kind"
       }
     }
+  },
+  "_monkeyai/terminal/get": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/terminal/list": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": "ok"
+  },
+  "_monkeyai/terminal/open": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/terminal/close": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
   }
 }

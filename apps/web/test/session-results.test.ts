@@ -19,6 +19,7 @@ import * as workspacePath from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+import { TerminalClient } from '../src/services/terminal/client.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -51,6 +52,7 @@ async function fixture(language = 'zh-CN') {
   const panel: any = { target: { accountId: 'account', sessionId: 's' }, show() {}, hide() {}, openFile: (...args: unknown[]) => opened.push(args) }
   const dependencies: Record<string, any> = {
     react: {
+      useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
       useMemo: (compute: () => unknown) => compute(),
       useCallback: (callback: unknown) => callback,
       useState(initial: any) {
@@ -90,6 +92,7 @@ async function fixture(language = 'zh-CN') {
     '@/features/workspace/useContextPanel': { useContextPanel: () => panel },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     '@/services/host': { host: { revealInFolder: async () => {} }, windowTarget: () => null },
+    '@/services/terminal/index.ts': { clientTerminals: new TerminalClient(async () => null) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/entities/design-canvas/html-artifact': htmlArtifact,
     '@/services/acp': {

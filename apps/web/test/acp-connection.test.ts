@@ -49,6 +49,7 @@ function fixture(t: TestContext) {
   const configReads = loader.load(loader.source('services/acp/config-reads.ts')) as typeof import('../src/services/acp/config-reads')
   const interactionReads = loader.load(loader.source('services/acp/interaction-reads.ts')) as typeof import('../src/services/acp/interaction-reads')
   const resourceWrites = loader.load(loader.source('services/acp/resource-writes.ts')) as typeof import('../src/services/acp/resource-writes')
+  const terminals = loader.load(loader.source('services/terminal/index.ts')) as typeof import('../src/services/terminal/index')
   new Function('require', 'exports', 'module', code)(
     (id: string) => {
       if (id === '@agentclientprotocol/sdk') return acp
@@ -61,6 +62,7 @@ function fixture(t: TestContext) {
       if (id === './config-reads') return configReads
       if (id === './interaction-reads') return interactionReads
       if (id === './resource-writes') return resourceWrites
+      if (id === '../terminal/index.ts') return terminals
       if (id === '@/services/host') return { host }
       if (id === '@monkeyai/protocol') return protocol
       if (id === '@monkeyai/protocol/methods') return protocolMethods
@@ -78,6 +80,7 @@ function fixture(t: TestContext) {
     operations,
     sessionReads,
     interactionReads,
+    terminals,
     setEndpoint: (fn: typeof endpoint) => { endpoint = fn },
   }
 }

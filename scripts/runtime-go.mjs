@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 Go runtime 源码、Desktop 版本和固定工具链配置。
-// [OUTPUT]: 提供 runtimeBinaryPath、buildRuntime 和按平台编译的命令入口。
+// [OUTPUT]: 提供 runtimeBinaryPath、buildRuntime 和按平台编译的命令入口；随程序写入第三方许可。
 // [POS]: 开发与打包共用的 runtime 构建脚本；二进制写入 Desktop 平台资源目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // 把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/，
@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
 import { goEnvironment } from './toolchains.mjs'
+import { buildRuntimeLicenses } from './runtime-licenses.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -32,17 +33,19 @@ export function buildRuntime(project, { os, arch }) {
   const out = runtimeBinaryPath(project, { os, arch })
   mkdirSync(dirname(out), { recursive: true })
   const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
+  const env = goEnvironment(project, { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH })
   console.log(`building monkeyai-runtime ${version} for ${GOOS}/${GOARCH} → ${out}`)
   try {
     execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X github.com/chaitin/MonkeyAI/runtime/internal/app.Version=${version}`, '-o', out, './cmd/monkeyai-runtime'], {
       cwd: join(project, 'apps/runtime'),
       stdio: 'inherit',
-      env: goEnvironment(project, { ...process.env, CGO_ENABLED: '0', GOOS, GOARCH }),
+      env,
     })
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('找不到 go：运行时是 Go 程序，请安装 Go（docs/BUILDING.md）；具体版本由 apps/runtime/go.mod 的 toolchain 行固定，go 命令会自己下载', { cause: error })
     throw error
   }
+  buildRuntimeLicenses(project, { directory: dirname(out), env })
   console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
   return out
 }

@@ -62,6 +62,7 @@ func (a *App) requireSession(id string) error {
 }
 
 func (a *App) registerMethods() {
+	a.registerTerminals()
 	a.registerACP()
 	a.registerSessionReads()
 	a.registerSessionWrites()
@@ -116,6 +117,11 @@ func (a *App) registerACP() {
 		}
 		a.clients.SetCapability(conn, capability)
 		meta := map[string]any{"capabilities": a.capabilityMeta()}
+		if !capability {
+			if terminal := a.terminalCapabilities(ctx); terminal != nil {
+				meta["terminal"] = terminal
+			}
+		}
 		if access.FromContext(ctx) != nil && a.resourceWritesAvailable() {
 			meta["resourceWrites"] = map[string]any{"version": 1, "maxBytes": resourceWriteMaxBytes, "kinds": []string{"rule", "skill", "expert"}}
 		}

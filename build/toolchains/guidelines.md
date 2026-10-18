@@ -9,6 +9,7 @@
 - `go-win7-root-removeall.patch`：Win7 rooted 删除修正；与锁文件共同校验。
 - `electron-win7.lock.json`：Electron 22.3.27 Windows x64 归档及执行区域摘要。
 - `node-pty-win7.lock.json`：WinPTY 原生模块与辅助程序摘要。
+- `terminal-vt.lock.json`：内嵌 xterm、Unicode 提供方、解析配置及滚动历史上限；校验两端版本、常量与资源摘要。
 - `powershell-win7.lock.json`：PowerShell 2.0 编码、工具说明与剪贴板 overlay。
 - `office-win7.lock.json`：固定 nightly 日期、官方清单摘要和 tier 3 Win7 目标。
 - `msvc-win7.lock.json`：微软 HTTPS 清单实际摘要、37 个 CRT/SDK 安装包及 xwin 0.7.0，供 LLVM 交叉编译。

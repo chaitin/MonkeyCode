@@ -36,6 +36,7 @@
 - `resource-ownership.ts`：实现 resource-ownership 的模块边界；入口 RESOURCE_CATEGORIES、resourceCategory、resourcePresentation、groupResources。
 - `resources.ts`：实现 resources 的模块边界；入口 ResourceCategory、ResourceOrigin、ShareableResourceType、GroupSummary。
 - `runtime-endpoint.ts`：运行时地址与子协议；远程请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB，与 Go 入口一致。
+- `terminal.ts`：终端能力、生命周期与独立 WebSocket 帧；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。
 - `sessions.ts`：会话、消息、队列和工作区契约；队列与历史修订通知不携带正文，远程文件携带完整设备引用。媒体选择随会话配置版本进入历史和状态通知。
 - `text.ts`：跨实现一致的字符串规则（docs/RUNTIME-ARCHITECTURE.md 11.1 的移植约定）。TS 与 Go 内核都按这里的定义做。

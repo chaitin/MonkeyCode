@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议往来、临时路径与动态标识的归一规则。
+ * [OUTPUT]: 提供 Normalizer；运行实例单独编号，保持会话和消息身份的稳定对照。
+ * [POS]: 金样记录的环境隔离层，不丢弃业务字段或终端能力。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 把一次运行里会变的值换成占位符，剩下的才拿去和金样比：
 //   字面量（临时目录、端口、token、版本号）按调用方给的对照表换；
 //   UUID 按首次出现的顺序编号成 <id:N>，同一个值在整份金样里编号相同；
@@ -59,7 +65,10 @@ export class Normalizer {
     if (Array.isArray(value)) return value.map((item) => this.value(item))
     if (value && typeof value === 'object') {
       const out: Record<string, unknown> = {}
-      for (const [key, item] of Object.entries(value)) out[this.text(key)] = OPAQUE_KEYS.has(key) && typeof item === 'string' ? '<cursor>' : this.value(item)
+      for (const [key, item] of Object.entries(value)) {
+        if (key === 'runtimeInstanceId' && typeof item === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item)) out[key] = this.id('runtime', item)
+        else out[this.text(key)] = OPAQUE_KEYS.has(key) && typeof item === 'string' ? '<cursor>' : this.value(item)
+      }
       return out
     }
     return value

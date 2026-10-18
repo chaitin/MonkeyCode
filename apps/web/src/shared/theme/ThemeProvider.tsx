@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖界面偏好和系统明暗模式。
+ * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，向根元素应用主题和强调色。
+ * [POS]: 共享主题接缝；终端等内容组件读取解析后的明暗状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { usePrefs } from '@/shared/prefs/store'
 

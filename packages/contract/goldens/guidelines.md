@@ -4,12 +4,12 @@
 
 成员清单：
 
-- `capability-lifecycle.json`：能力登记与会话生命周期的协议期望。
-- `conformance.json`：全部 ACP 方法的参数拒绝期望，包含宿主设备、持久操作及状态详情查询。
+- `capability-lifecycle.json`：能力登记与会话生命周期的协议期望，页面协商终端解析配置 v2。
+- `conformance.json`：全部 ACP 方法的参数拒绝期望，包含宿主设备、持久操作、终端四项方法及状态查询。
 - `engine-restart.json`：引擎重启的协议期望。
 - `files.json`：受限文件接口的协议期望。
 - `fixture-profile-v1.json`：旧 profile 恢复的期望数据。
-- `handshake.json`：ACP 初始化与错误应答期望。
+- `handshake.json`：ACP 初始化与错误应答期望，包含终端解析配置 v2。
 - `http-surface.json`：本机 HTTP 鉴权与路由期望。
 - `identity.json`：凭据交接、刷新与退出顺序期望。
 - `load-running.json`：载入执行中会话的协议期望。
@@ -17,7 +17,7 @@
 - `projector-v1.json`：原始事件投影的期望结果。
 - `resources.json`：模型与资源配置下发期望，资源快照包含配置版本。
 - `run-once.json`：单轮会话生命周期期望。
-- `session-lifecycle.json`：会话创建、修改和删除期望，模式通知包含配置版本。
+- `session-lifecycle.json`：会话创建、修改和删除期望，协商终端解析配置 v2，模式通知包含配置版本。
 - `storage-session.json`：会话存储格式期望。
 - `turn-approval.json`：审批请求和应答期望。
 - `turn-cancel-error.json`：取消与引擎错误的结束期望。

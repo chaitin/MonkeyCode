@@ -4,6 +4,12 @@
 
 成员清单：
 
+- `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
+- `terminal-display.test.ts`：真实 xterm 的 Unicode 和自动应答隔离；与 Go VT 共用历史淘汰、补屏、列重排及备用屏幕样例。
+- `terminal-preview.html`：真实终端组件的隔离浏览器入口。
+- `terminal-preview.tsx`：连接实际 ACP 与终端服务，提供隐藏、主题和只读断言状态。
+- `terminal.browser.mjs`：真实浏览器和两版 Electron 的工作台移动、输入、窄窗口、接管、恢复与退出；目标提供 Vim/top 时验证交互及 Unicode 落盘，分宿主保存截图。
+
 - `account-routing.test.ts`：账号查询不依赖远程连接；凭据写入不覆盖目标配置，刷新失败不重放保存。
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。
 - `device-switcher.browser.mjs`：真实工作台、菜单与设置点击；验证标题栏留白、侧栏布局、远程动作和折叠状态，截图保存到临时目录。
@@ -195,7 +201,7 @@
 - `storage-section.test.ts`：验证平台、能力与窗口目标共同筛选分区；回归场景包括：存储分区只在 Windows 上列出，展示位置、占用与上次迁移结果，Windows 上的凭据提示不提钥匙串，确认只回传计划 token，默认迁移并保留旧数据、勾选后才删除，选重新开始时不删且说明数据留在哪里，放不下现有数据时只能重新开始，直接使用已有数据时不提供删除，环境变量锁定与浏览器版无入口。远程窗口隐藏存储入口，深链接回到账户，直接渲染也不调用本机接口。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm。
-- `terminal-pane.test.ts`：回归场景包括：shell title sequences update the toolbar during replay and streaming, with fallback and listener cleanup。
+- `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点与剪贴板；恢复不启动 shell。
 - `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
 - `tool-details.test.ts`：回归场景包括：real detail components render translated command, file, search, and edit views without raw parameters；MCP 工具名显示连接名而不是派生的引擎服务名。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
@@ -206,7 +212,7 @@
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。
-- `workspace-files.test.ts`：验证跨平台路径、文件导航与读取恢复；远程窗口恢复旧页签也不能挂载本机终端或浏览器。
+- `workspace-files.test.ts`：跨平台文件导航与读取恢复；目标终端按协商开放，恢复不创建，缺能力时不挂载，远程浏览器仍隔离。
 - `workspace-layout.test.ts`：验证关闭宿主控制能力时不挂载控制面板；验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器。
 
 [helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。

@@ -19,6 +19,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 鸿蒙是独立的 `ohos` job，不并进 desktop 的 build matrix：容器镜像是 `harmonyos-app-builder`（内含 DevEco command-line-tools 与官方 Electron OHOS 运行时），打包工具是 hvigor 而不是 electron-builder，产物是 HAP 与 AGC 用的 .app。镜像名编码 DevEco 与 Electron 的版本，因为 `compatibleSdkVersion`、签名 `compatibleVersion` 与运行时三者必须配套。签名凭据缺 `OHOS_CERT_BASE64`/`OHOS_PROFILE_BASE64`/`OHOS_KEY_PWD`/`OHOS_STORE_PWD` 任一项即降级为 `--unsigned`，只出未签名 HAP。
 Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
+Linux 在 Node 安装后执行终端 race、Chromium 界面及校准链路压力测试。现代 Windows 验证 ConPTY 界面与强制 WinPTY；win7 job 验证强制 WinPTY 和 Electron 22 界面。真实 Web 服务经 WS/yamux 驱动原生 PTY；这些 CI 定义仍须运行，不能代替 Win7 目标机验收。
 浏览器扩展与 Native Host 构建一次，烟测复用产物。
 quality 无需引擎子模块；test:package 只运行独立测试。
 integration 与 Win7 tag 的 test:win7-source 核对真实子模块的 PowerShell overlay 和 ripgrep 导入。
@@ -44,6 +45,8 @@ Win7 日常任务与 tag 矩阵均在 Windows x64 runner 激活 MSVC，安装固
 Win7 工具链准备统一由 package 入口调用；Mac 直接交叉编译，不再默认上传跨机中转产物。
 Win7 单测、兼容层、平台、启动、颜色和布局分别执行；任何命令失败都会阻断任务。颜色和布局使用同一次检出的现代与兼容 Web 产物。
 Win7 job 还在现代 Windows 执行验收夹具（报告 win7=false）；tag 附上独立验收工具包。不得借发行主程序的 Node 模式执行探针。
+工具包使用补丁 SDK 编译 PTY、VT 与生命周期测试；完整模式另验证包内 runtime 的终端，旧 Node 终端单独记录。
+现代发行在组包后执行 terminal-package；读取实际包内二进制，验证中文文件、尺寸、中断、续接和结束。mac-x64 在切换 x64 Node 后执行。Win7 agent 另进入 Windows 信任链检查。
 quality 保留现代 CSS 的不阻断报告，另严格校验 dist-win7。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

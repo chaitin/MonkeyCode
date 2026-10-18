@@ -164,7 +164,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/.well-known/oauth-authorization-server" && r.Method == http.MethodGet {
-		reply(w, 200, map[string]any{"issuer": s.base, "monkeyai_runtime": map[string]any{"server_id": s.id, "bridge_url": strings.Replace(s.base, "http", "ws", 1) + "/api/v1/endpoint-bridge", "files_origin": s.base, "runtime_api": []int{1}, "tunnel_versions": []int{1}, "access_signing_keys": s.SigningKeys(), "features": map[string]bool{"device_binding": true, "runtime_relay": false, "desktop_managed": true}}})
+		reply(w, 200, map[string]any{"issuer": s.base, "monkeyai_runtime": map[string]any{"server_id": s.id, "bridge_url": strings.Replace(s.base, "http", "ws", 1) + "/api/v1/endpoint-bridge", "files_origin": s.base, "runtime_api": []int{1}, "tunnel_versions": []int{1}, "access_signing_keys": s.SigningKeys(), "features": map[string]bool{"device_binding": true, "runtime_relay": false, "desktop_managed": true, "terminal_ws": true}}})
 		return
 	}
 	grant := s.grant(r)

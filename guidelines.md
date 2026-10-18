@@ -1,6 +1,6 @@
 # MonkeyAI - 本机 Agent 运行时与多端客户端
 
-Go 1.24 + TypeScript 6.0 + React 19 + Electron + pnpm 11
+Go 1.26 + TypeScript 6.0 + React 19 + Electron + pnpm 11
 
 <directory>
 .github/ - 日常 CI 与多平台 tag 发行工作流。

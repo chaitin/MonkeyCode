@@ -22,6 +22,7 @@ import type { FileLinkRequest } from './files'
 import type { DirectoryRequest } from './directories'
 import type { SessionHistoryChangedNotification } from './sessions'
 import type { InteractionReference } from './interactions'
+import { isTerminalOpen, type TerminalIdentity, type TerminalOpen } from './terminal.ts'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -153,6 +154,11 @@ const sessionsDeleteParams = described({ sessionIds: 'string[]', deleteWorkspace
   return { ...input, sessionIds }
 })
 const byId = { id: 'string' } as const
+
+const terminalOpenParams = described({ sessionId: 'string', runtimeInstanceId: 'string', terminalId: 'string', expectedRevision: 'number', cols: 'number', rows: 'number' }, '固定 runtime 实例与终端 UUID；槽位版本为安全整数；列数 2–500、行数 1–300', value => {
+  if (!isTerminalOpen(value)) throw new InvalidParams('invalid_terminal_attachment')
+  return value
+})
 
 /** 一次批量新建的模型数上限 */
 export const MAX_MODELS_CREATE = 50
@@ -299,6 +305,10 @@ export const MONKEYAI_METHODS = {
   // ---------- 用户反馈 ----------
   feedbackSubmit: request<FeedbackSubmitRequest>('_monkeyai/feedback/submit', '以当前账号提交一条反馈：分类、正文、评分和最多 3 张截图；运行时补上客户端版本与平台后经 OAuth 上传', feedbackSubmitParams),
   // ---------- 项目与会话 ----------
+  terminalGet: request<{ sessionId: string }>('_monkeyai/terminal/get', '读取会话默认终端，不创建进程', shape(session)),
+  terminalList: request<Record<string, never>>('_monkeyai/terminal/list', '列出执行设备占用活动名额的终端', shape({})),
+  terminalOpen: request<TerminalOpen>('_monkeyai/terminal/open', '按明确用户意图与槽位版本创建终端', terminalOpenParams),
+  terminalClose: request<TerminalIdentity>('_monkeyai/terminal/close', '只结束指定 runtime 实例中的指定终端', shape({ ...session, runtimeInstanceId: 'string', terminalId: 'string' })),
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),
   projectsCreate: request<ProjectInput>('_monkeyai/projects/create', '新建本机项目', shape({ name: 'string', cwd: 'string' })),
   projectsUpdate: request<ProjectUpdate>('_monkeyai/projects/update', '改名、换文件夹，或记住本机项目在侧栏是否展开、任务怎么排', shape({ ...byId, name: 'string?', cwd: 'string?', expanded: 'boolean?', sort: 'string?' })),

@@ -30,6 +30,7 @@
 - `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排设备上线、互控、独立运行、Mobile 和更新；记录已确认行为、当前进展及发布验收。
 - `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
 - `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron 平台回归、双机联调与 115 历史证据；记录首期及 rebase 后修正、真实 Desktop 重开与重验回归及测试包边界，保留历史诊断。
+- `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 历史重排、小帧回放、输入序号及两版 Electron/并发链路通过；Windows 实机与 v2 重新组包待完成。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建总预算、OAuth 权限发现、回环登录和桌面返回路径。
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
@@ -40,7 +41,7 @@
 - `SESSION-UX-BACKLOG-PLAN.md`：会话和侧栏体验的待办方案与实施状态。
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。
 - `UI-ARCHITECTURE.md`：应用级页面与设备工作台、默认同窗口切换和可选独立窗口；记录现状与目标边界。
-- `WIN7-ACCEPTANCE.md`：兼容版工具包使用方式、W01–W15 人工清单与交付阻塞。
+- `WIN7-ACCEPTANCE.md`：兼容版工具包、可独立运行的 Go 终端套件、包内 runtime 探针、W01–W15 人工清单与交付阻塞。
 - `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、差距、设计、阶段与验收；取代 `feat-win7` 分支的实现；P1 已落地，P2–P5 与试装修复见 4.10–4.25；新任务与更新检查已修源码，待重打包与目标机验收。
 
 `research/` 保存带日期的接口、存储调查与跨仓协议补丁，见 [research/guidelines.md](research/guidelines.md)。

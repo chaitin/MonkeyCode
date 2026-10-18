@@ -20,7 +20,7 @@ windowsSigningPlan,
 writePackageChecksums } from './package.mjs'
 import { parseDn } from './win-sign.mjs'
 import { SIGNING_ENVIRONMENT, artifactNamePrefixes, artifactNameTemplate, buildEnvironment } from './package-config.mjs'
-import { binFiles } from './package-manifest.mjs'
+import { binFiles, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { collectBuildInfo, writeBuildInfo } from './build-info.mjs'
 import { pinnedGoToolchain } from './toolchains.mjs'
 import { LINUX_GLIBC, cargoInvocation, crossPreflightProblems, officePreviewBinaryPath, officePreviewFontPath, onPath, stageOfficePreviewFont, toolDirectories, toolEnvironment } from './office-preview-server.mjs'
@@ -338,6 +338,13 @@ test('a package without the Go runtime for its target is rejected', t => {
     writeFileSync(executable, binary(target.os, target.arch === 'x64' ? 'arm64' : 'x64'))
     assert.throws(() => verifyRuntimePayload(root, target), /运行时二进制/)
     writeFileSync(executable, binary(target.os, target.arch))
+    assert.throws(() => verifyRuntimePayload(root, target), /runtime 许可/)
+    const source = binaryDirectory(root, target)
+    mkdirSync(source, { recursive: true })
+    writeFileSync(join(source, RUNTIME_LICENSE_FILE), 'license contents')
+    writeFileSync(join(bin, RUNTIME_LICENSE_FILE), 'wrong license')
+    assert.throws(() => verifyRuntimePayload(root, target), /runtime 许可/)
+    writeFileSync(join(bin, RUNTIME_LICENSE_FILE), 'license contents')
     verifyRuntimePayload(root, target)
   }
 })

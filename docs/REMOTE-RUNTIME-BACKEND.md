@@ -8,6 +8,16 @@
 
 2026-10-17 客户端设备工作台调整不新增服务端接口。默认同窗口切换与可选独立窗口复用同一设备、连接和票据协议。账号资源管理复用已有账号 API，目标执行配置与资源准备继续由 runtime 提供。下文既有资源读取与写入代理保留兼容契约，不代表应用资源页面必须经过远程执行设备。
 
+[远程终端方案](REMOTE-TERMINAL-PLAN.md#11-服务端需要修改什么)扩展既有代理：在 `monkeyai_runtime.features` 声明布尔位 `terminal_ws: true`，新增 `/proxy/terminal` 数据 WebSocket 路径，按 session:control 验权并支持 monkeyai.terminal.v1 子协议。执行端 runtime 结合后端可用性和连接权限返回 `_meta.terminal`；Web 校验版本、解析配置及预算，只读取 initialize，不直接读取发现文档。设备、票据、授权与数据库结构沿用。
+
+截至 2026-10-18，本仓 runtime 与测试中转已经接线。MonkeyCode 的 `feat/remote-terminal` 工作树在 `0c2f7d16` 上完成代理扩展，真实 PostgreSQL 回归和真实 runtime + Web 客户端跨仓测试通过，覆盖执行、断开保活、续接、接管、尺寸和关闭。本轮未部署 115，不能由这些隔离测试推断线上状态。全量后端测试中的账单统计 404 已在未修改的基线复现，完整套件尚未全绿。
+
+同一跨仓探针已补充满额故障回归：8 条终端流加 7 条 SSE 占满，额外常规请求被限流；候选超时、错误 viewId、连续三次替换及权限收缩后重新占满均通过，中转 race 检查无报告。部署代理、实际双机网络和路由重建仍待验证。
+
+终端代理还须支持固定参数 `reattach=1`，为重连候选预留名额：每设备常规终端最多 8 条，候选额外 1 条；现有 16 条数据流中，常规请求合计最多 15 条，保留 1 条给候选。中转先验权再分配流，普通路径不能借该参数抢占保留流。旧流关闭后，按终端与数据流计数将候选原子转为常规连接；5 秒内不能转入则关闭。完整转移规则见[满额重连](REMOTE-TERMINAL-PLAN.md#满额时的重连)，不能只放宽 HTTP 连接数而仍让 yamux 满额阻塞重连。
+
+runtime 在 attach 中校验视图代次及旧附着归属，确认替换后拒绝旧连接输入；中转不解释终端帧。新增 terminal/list 与 get、open、close 一起走 ACP，由 runtime 校验 session:control 并返回当前 profile 的活动实例，不增加服务端 REST 接口或终端表。内存终端状态与协议应答也只在 runtime，不进入中转。
+
 基线：MonkeyAI fb2a3c5、本地 MonkeyCode 4588aa41，2026-10-12 核对。后端路径相对 monkeyai/backend；不代表线上部署状态。
 
 | 范围 | 当前基础 | 交付内容 |
@@ -218,6 +228,8 @@ version 为非空字符串或非负 JavaScript 安全整数，由服务端维护
 | access_signing_keys | 带 kid 的公钥集合，用于执行端验证访问断言 |
 | runtime_api、tunnel_versions | 受支持版本范围 |
 | features | device_binding、desktop_managed、runtime_relay、device_grant、session_index 等独立能力位；未实现的能力不发布为可用 |
+
+features 的值均为布尔值。终端扩展实施后可增加 `terminal_ws: true`；缺失或 false 时不开放远程终端，也不影响执行端的本机终端。该扩展不使用数字版本位，终端业务版本由 initialize 中的 `_meta.terminal.version` 表达。
 
 客户端沿用用户配置的 server 协议，无需额外开关。HTTP server 使用 HTTP API、WS 隧道和 HTTP 文件地址；HTTPS server 对应 HTTPS、WSS 和 HTTPS。issuer 必须与 server 一致；发现地址协议不匹配时拒绝，不自动换协议重试。代理 http_base 固定为 server 基址加目标设备路径；文件链接必须匹配发现中的 files_origin。
 

@@ -9,6 +9,7 @@
 子模块：
 
 - [acp/guidelines.md](acp/guidelines.md)：固定设备工作台的会话协议。
+- [terminal/guidelines.md](terminal/guidelines.md)：目标终端的生命周期、独立数据流、输入控制与显示续接。
 - [host/guidelines.md](host/guidelines.md)：原生宿主与工作台目标。
 - [capabilities/guidelines.md](capabilities/guidelines.md)：能力服务的 MCP 调用与通知。
 - [billing/guidelines.md](billing/guidelines.md)：账号计费请求入口。

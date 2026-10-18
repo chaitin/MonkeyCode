@@ -87,7 +87,8 @@ endpoints
 | OAuth、网关密钥 | Go 身份模块的 credentials.enc.json | 按执行服务和控制应用分开授权存储 |
 | 数据密钥的系统加密封装 | Desktop 的 auth.json 与系统安全存储 | 提供独立 SecretSource，不依赖 Electron 解封 |
 | 账号列表、主题、窗口、更新偏好 | 控制端 | 各自保存 |
-| Cookie、网页存储、原生 PTY、预览缓存 | 桌面宿主或浏览器 | 按提供方保留，不当作会话同步数据 |
+| Cookie、网页存储、预览缓存 | 桌面宿主或浏览器 | 按提供方保留，不当作会话同步数据 |
+| PTY 进程与内存终端状态 | 执行设备 runtime | 按[终端方案](REMOTE-TERMINAL-PLAN.md)附着；客户端只保留有界显示缓存，不承诺跨 runtime 重启恢复 |
 | 浏览器操作记录、画布与媒体状态 | 对应能力进程 | 明确提供方部署位置及服务监督 |
 
 当前 machine_id、系统信息和解封后的数据密钥会由 Desktop 传给 Go，它们不是 runtime 完全拿不到的数据。边界是生成、持久保存与解封的责任。

@@ -16,6 +16,7 @@ import { clientSessionReads } from './session-reads'
 import { clientConfigReads } from './config-reads'
 import { clientInteractionReads } from './interaction-reads'
 import { clientResourceWrites } from './resource-writes'
+import { clientTerminals } from '../terminal/index.ts'
 import { assertRemoteAcpRequestSize, isResourceWriteMethod } from '@monkeyai/protocol'
 import { parseInteractionReference, type InteractionReference } from '@monkeyai/protocol'
 import type { SessionHistoryChangedNotification } from '@monkeyai/protocol'
@@ -322,6 +323,7 @@ export function connect(): Promise<acp.ClientContext> {
       clientConfigReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.configReads)
       clientInteractionReads.attach(opened.endpoint, initialized.agentCapabilities?._meta?.interactionReads)
       clientResourceWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.resourceWrites)
+      clientTerminals.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.terminal)
       announce(true)
       return agentContext
     } catch (error) {
@@ -341,6 +343,7 @@ export function connect(): Promise<acp.ClientContext> {
 
 /** 账号切换后运行时会重启，旧通道作废 */
 export function disconnect(): void {
+  clientTerminals.detach()
   generation++
   clientOperations.detach()
   clientUploads.detach()

@@ -169,6 +169,76 @@
       }
     },
     {
+      "name": "_monkeyai/terminal/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取会话默认终端，不创建进程",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/terminal/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "列出执行设备占用活动名额的终端",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/terminal/open",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按明确用户意图与槽位版本创建终端",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "runtimeInstanceId": {
+            "type": "string"
+          },
+          "terminalId": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "type": "number"
+          },
+          "cols": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "number"
+          }
+        },
+        "checks": "固定 runtime 实例与终端 UUID；槽位版本为安全整数；列数 2–500、行数 1–300"
+      }
+    },
+    {
+      "name": "_monkeyai/terminal/close",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "只结束指定 runtime 实例中的指定终端",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "runtimeInstanceId": {
+            "type": "string"
+          },
+          "terminalId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/projects/list",
       "direction": "client→runtime",
       "kind": "request",

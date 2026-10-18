@@ -4,7 +4,8 @@
 
 成员清单：
 
-- `server.go`：本机回环 HTTP、Host/Origin/token 检查、ACP 升级及退出回收。
+- `server.go`：回环 HTTP 与 Host/Origin/token 检查；按路径升级 ACP 或终端，退出取消所有连接。
+- `features.go`：绑定 endpoint 功能快照与终端子协议，功能协商独立于访问权限。
 - `remote.go`：隧道专用入口；分别核对会话读取、资源管理及交互控制权限，验签与实时租约通过后移除内部凭据头再交给业务。
 - `remote_capabilities.go`：只读 MCP 白名单、连接绑定的会话别名和 SSE 转发；提供方变化取消旧流，控制端凭据不进入提供方。
 - `remote_files.go`：通过工作区根句柄返回获准文件及弱 ETag；支持 Range 与流读取，共享 origin 的活动内容按下载交付。

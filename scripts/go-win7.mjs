@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖锁定引擎、runtime、兼容 Go SDK、PowerShell 与 ripgrep overlays。
- * [OUTPUT]: 构建两个 Win7 Go 程序、模型表、许可与各自的来源记录。
+ * [INPUT]: 依赖锁定引擎、runtime、兼容 Go SDK、WinPTY 构建标记和引擎 overlays。
+ * [OUTPUT]: 构建 Win7 Go 程序、runtime 的 WinPTY 资源、模型表、许可及来源记录。
  * [POS]: 兼容 Go 构建的单一入口；同轮共用一个临时 SDK，不修改子模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,9 +15,11 @@ import { peUnsignedPayload } from './pe-file.mjs'
 import { prepareRipgrepOverlay } from './ripgrep-win7.mjs'
 import { preparePowerShellOverlay, verifyPowerShellPayload } from './powershell-win7.mjs'
 import { isMain } from './is-main.mjs'
+import { prepareRuntimeWinpty } from './native-win7.mjs'
+import { buildRuntimeLicenses } from './runtime-licenses.mjs'
 
-function compile(toolchain, source, output, program, versionSymbol, version, overlay) {
-  execFileSync(toolchain.go, ['build', ...(overlay ? ['-overlay', overlay] : []), '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X ${versionSymbol}=${version}`, '-o', output, `./cmd/${program}`], {
+function compile(toolchain, source, output, program, versionSymbol, version, overlay, tags = []) {
+  execFileSync(toolchain.go, ['build', ...(overlay ? ['-overlay', overlay] : []), ...(tags.length ? ['-tags', tags.join(',')] : []), '-trimpath', '-buildvcs=false', '-mod=readonly', '-ldflags', `-s -w -X ${versionSymbol}=${version}`, '-o', output, `./cmd/${program}`], {
     cwd: source, env: toolchain.env, stdio: 'inherit',
   })
   const data = readFileSync(output)
@@ -54,8 +56,11 @@ export async function buildWin7Go(project = fileURLToPath(new URL('../', import.
     for (const name of ['COPYING', 'UNLICENSE', 'LICENSE-MIT']) copyFileSync(join(ripgrep.licenseDirectory, name), join(licenses, name))
     syncEngineModels(source.directory, project, source.dirty ? source.revision + '-dirty' : source.revision)
 
-    const runtime = compile(toolchain, join(project, 'apps/runtime'), join(output, 'monkeyai-runtime.exe'), 'monkeyai-runtime', 'github.com/chaitin/MonkeyAI/runtime/internal/app.Version', version)
-    const runtimeRecord = { schema: 1, flavor: 'win7', program: 'monkeyai-runtime', version, sha256: runtime.sha256, payloadSha256: runtime.payloadSha256, bytes: runtime.bytes, pe: runtime.pe, toolchain: toolchain.provenance }
+    const runtimeTags = ['monkeyai_win7']
+    const terminal = await prepareRuntimeWinpty({ output: join(output, 'winpty') })
+    const runtime = compile(toolchain, join(project, 'apps/runtime'), join(output, 'monkeyai-runtime.exe'), 'monkeyai-runtime', 'github.com/chaitin/MonkeyAI/runtime/internal/app.Version', version, undefined, runtimeTags)
+    const runtimeLicenses = buildRuntimeLicenses(project, { directory: output, go: toolchain.go, env: toolchain.env, tags: runtimeTags })
+    const runtimeRecord = { schema: 1, flavor: 'win7', program: 'monkeyai-runtime', version, buildTags: runtimeTags, terminal, licenses: runtimeLicenses, sha256: runtime.sha256, payloadSha256: runtime.payloadSha256, bytes: runtime.bytes, pe: runtime.pe, toolchain: toolchain.provenance }
     writeFileSync(join(records, 'runtime-build.json'), JSON.stringify(runtimeRecord, null, 2) + '\n')
     console.log(`Win7 engine: ${engine.sha256}; runtime ${version}: ${runtime.sha256}`)
   } finally { toolchain?.dispose(); rmSync(staging, { recursive: true, force: true }) }

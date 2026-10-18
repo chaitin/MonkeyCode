@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖身份、设备绑定、持久操作、上传槽位、会话存储、引擎、配置同步与上报模块。
+ * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
  * [OUTPUT]: 提供App 组合根和进程生命周期。
  * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -33,6 +33,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
+	"github.com/chaitin/MonkeyAI/runtime/internal/terminal"
 	"github.com/chaitin/MonkeyAI/runtime/internal/upload"
 	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
@@ -66,13 +67,15 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
-	reporting     *reporting.Service
-	opts          Options
-	router        *jsonrpc.Router
-	store         *store.Store
-	local         *store.LocalConfig
-	identity      *identity.Identity
-	deviceService *remote.Service
+	terminals         *terminal.Manager
+	terminalHTTPReady bool
+	reporting         *reporting.Service
+	opts              Options
+	router            *jsonrpc.Router
+	store             *store.Store
+	local             *store.LocalConfig
+	identity          *identity.Identity
+	deviceService     *remote.Service
 	// handoff 是 init 交来的凭据有没有落盘：saved / unsaved；没交就是空。随 ready 报给宿主
 	handoff              string
 	api                  *controlplane.API
@@ -271,6 +274,9 @@ func New(opts Options) (*App, error) {
 	if a.configSync != nil {
 		a.configSync.Start()
 	}
+	if err := a.setupTerminals(); err != nil {
+		return nil, err
+	}
 	a.registerMethods()
 	a.reporting.Start()
 	a.sessions.Resources().RefreshCatalogs()
@@ -361,6 +367,17 @@ func (a *App) Shutdown(ctx context.Context) {
 	preparations := a.defaultSkillPreparations
 	a.defaultSkillPreparations = map[string]*skillPreparation{}
 	a.mu.Unlock()
+	terminalDone := make(chan struct{})
+	go func() {
+		defer close(terminalDone)
+		if a.terminals != nil {
+			deadline, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			if err := a.terminals.Shutdown(deadline); err != nil {
+				a.log("terminal shutdown: terminal_cleanup_failed")
+			}
+		}
+	}()
 	if a.deviceService != nil {
 		a.deviceService.Close()
 	}
@@ -393,6 +410,10 @@ func (a *App) Shutdown(ctx context.Context) {
 	case <-done:
 	case <-shutdown.Done():
 	}
+	select {
+	case <-terminalDone:
+	case <-ctx.Done():
+	}
 	a.store.FlushAll()
 	a.engine.Stop()
 	a.reporting.Stop()
@@ -416,6 +437,11 @@ func (a *App) deleteSessionWithResult(ctx context.Context, id string, deleteWork
 }
 
 func (a *App) deleteSessionTree(ctx context.Context, id string, deleteWorkspace, strict bool) error {
+	if a.terminals != nil {
+		if err := a.terminals.BeginDelete(ctx, id); err != nil {
+			return terminalError(err)
+		}
+	}
 	for _, summary := range a.store.List() {
 		if summary.Parent != nil && summary.Parent.SessionID == id {
 			if err := a.deleteSessionTree(ctx, summary.ID, deleteWorkspace, strict); err != nil {
@@ -458,6 +484,9 @@ func (a *App) deleteSessionTree(ctx context.Context, id string, deleteWorkspace,
 	}
 	if err := a.store.Delete(id); err != nil {
 		return err
+	}
+	if a.terminals != nil {
+		a.terminals.Forget(id)
 	}
 	a.library.ForgetSession(id)
 	_ = a.local.ForgetSessionDraft(id)

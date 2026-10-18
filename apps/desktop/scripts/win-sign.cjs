@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 electron-builder 的待签文件及共享签名平台适配。
+ * [OUTPUT]: 为宿主、runtime 与 WinPTY agent 签名，保留已有签名并传播失败。
+ * [POS]: 两版 Windows 安装包共用的签名钩子；资源路径不决定签名权限。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 'use strict'
 const { basename } = require('node:path')
 const { version } = require('../package.json')

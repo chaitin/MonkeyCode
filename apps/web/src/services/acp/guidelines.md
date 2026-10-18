@@ -10,7 +10,7 @@
 - `config-reads.ts`：按协商通过数据通道读取配置和白名单资源正文，检查最低修订、设备及连接；写操作不能进入读取器。
 - `resource-writes.ts`：协商后经数据通道提交规则、技能和专家正文；限制请求与回执大小，校验目标，断线不重发。
 - `interaction-reads.ts`：读取绑定当前投递的审批或提问正文，核对完整身份；取消与断线只终止读取。
-- `websocket-stream.ts`：有期限的 WebSocket 握手和文本帧适配。
+- `websocket-stream.ts`：按可信目标的首个业务子协议校验握手；ACP 与终端共用建连，ACP 单独转换消息流。
 - `channel-stream.ts`：有界批次的消息消费，为渲染调度让出任务。
 - `operation-storage.ts`：严格事务保存操作和未确认输入；取消目标区分准备与执行，记录包含完整设备作用域。
 - `record-database.ts`：操作与上传记录共用的 IndexedDB 事务机制；写入提交后才返回，领域校验由调用方完成。

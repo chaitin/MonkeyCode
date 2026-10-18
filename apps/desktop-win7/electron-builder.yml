@@ -1,4 +1,4 @@
-# [INPUT]: 依赖独立 Web/宿主、兼容工具链产物及共享 Windows 发布者配置。
+# [INPUT]: 依赖独立 Web/宿主、兼容工具链、runtime 的 WinPTY 资源及共享发布者配置。
 # [OUTPUT]: 生成隔离的 Win7 x64 NSIS 安装包与更新元数据；中文快捷方式和卸载条目显示「百智办公兼容版」。
 # [POS]: 兼容发行的精确文件边界，不含设计进程与浏览器扩展。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -43,7 +43,7 @@ extraResources:
     to: icon.png
   - from: resources/bin/win-x64
     to: bin
-    filter: [ohmyagent.exe, monkeyai-runtime.exe, office-preview-server.exe, font_subtitution.yaml]
+    filter: [ohmyagent.exe, monkeyai-runtime.exe, office-preview-server.exe, font_subtitution.yaml, monkeyai-runtime-LICENSES.txt, winpty/winpty.dll, winpty/winpty-agent.exe, winpty/LICENSE]
   - from: resources/build
     to: build
     filter: [engine-build.json, runtime-build.json, office-build.json, native-build.json]

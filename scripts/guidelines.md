@@ -7,8 +7,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
-- `prepare-win7-acceptance.mjs`：生成独立官方 Electron 验收工具、Root 探针与输入摘要。
-- `win7-acceptance.ps1`：PowerShell 2.0 验收入口，不使用发行主程序的 Node 模式。
+- `prepare-win7-acceptance.mjs`：使用同一补丁 SDK 生成 Root、PTY、VT 和生命周期探针，连同锁定 WinPTY、官方 Electron、许可及摘要准备验收工具包。
+- `win7-acceptance.ps1`：PowerShell 2.0 验收入口；支持只执行 Go 终端原生探针，不使用发行主程序的 Node 模式。
+- `win7-acceptance.test.mjs`：缺少套件、失败、异常、空输出、超时或跳过均不得记作原生验收通过。
 - [fixtures/guidelines.md](fixtures/guidelines.md)：目标机自动探针与临时夹具。
 
 - `activate-msvc.ps1`：为 Windows runner 激活官方 Visual Studio x64 工具与 SDK，写入后续步骤环境。
@@ -19,15 +20,19 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `office-win7.mjs`：原生或交叉编译 Office；复用输入前校验源码、工具链、摘要和字体。
 - `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
 - `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
-- `go-win7.mjs`：用同一个临时 SDK 构建引擎与 runtime；组合 overlays，记录负载摘要并同步模型表。
-- `native-win7.mjs`：取得经摘要验证的三个 WinPTY 文件，隔离存放并附许可与记录。
+- `go-win7.mjs`：同一临时 SDK 构建引擎与 runtime；后者固定 WinPTY，并记录可执行文件旁的 DLL、agent 与许可来源。
+- `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，source-only 不要求已安装 Node 依赖。
+- `terminal-test.mjs`：终端跨语言、真实浏览器/两版 Electron 的交互和小帧回放门禁；独立执行链路压力，Windows 可强制 WinPTY。
+- `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；不加载用户账号。
+- `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可，合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。
+- `native-win7.mjs`：校验锁定原生归档；分别准备旧 N-API 绑定和仅含 DLL、agent、许可的 runtime 目录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
 - `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
 
 - `win7-css-transform.test.mjs`：验证预乘 alpha、主题继承、HSL 局部作用域及跨层颜色覆盖的拒绝。
 
-- `build-win7-css.mjs`：转换独立前端目录并执行严格扫描，先验证全部文件再写入。
+- `build-win7-css.mjs`：转换独立前端并严格扫描；支持隔离验收报告路径，先全部验证再写入。
 - `win7-css-recipe.mjs`：计算转换源码、回退和锁文件指纹，供产物缓存键与记录共用。
 - `win7-css-recipe.d.mts`：向 Vite 配置声明配方指纹接口。
 
@@ -96,7 +101,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
 - `release.mjs`：一键发版准备：算下一个版本、生成并要求填好日志、提交并打 tag，可选推送。
 - `release.test.mjs`：用临时 origin 仓库验证发版准备的流程与拦截。
-- `runtime-go.mjs`：把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/；用固定的 Go 工具链。
+- `runtime-go.mjs`：用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证四平台前置条件、发行门禁、无依赖启动、签名模式判定步骤、固定工具链与缓存，以及 Linux 容器两项 smoke 的显式 sandbox 开关隔离。
 - `sign-ohos.mjs`：本地补签名：拿已有的未签名 HAP 与 .app 模板，用 signature/{debug,release} 下的材料签名，可选 --install 装到设备；不重跑 stage 与 hvigor。

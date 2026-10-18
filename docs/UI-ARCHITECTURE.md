@@ -90,7 +90,9 @@ Desktop 的本机与远程工作台都使用独立页面。平台将页面与预
 - 原生视口监听浮层、浮层祖先及视口祖先的 `animationstart` 与 `transitionrun`，在有限 CSS 动画进行时逐帧复测遮挡和位置。逐帧循环与侧栏跟踪共用；结束、取消和卸载后停止，无限动画不持续扫描。完全透明的节点仍不算遮挡，入场后开始可见时及时隐藏原生视图。
 - 原生视口诊断经 `HostApi.reportNativeViewport` 和可信 IPC 写入现有 `main.log`，标记为 `[native-viewport]`。记录窗口、预览生命周期编号、类型、显示决策、截图就绪，以及首个遮挡元素的结构路径、实例编号、样式、命中规则和重叠区域。状态、遮挡来源或截图就绪改变时记录，重复布局测量不刷日志。当前上报失败后，允许下次测量重试；按请求代次隔离迟到失败，不启动独立重试循环。记录描述前端决策，不代表宿主操作已完成。主进程校验字段、枚举与大小；不保存正文、输入、网址或截图。宿主缺少接口或写入失败不影响显示。排查入口是“设置 → 诊断 → 环境信息 → 日志文件夹”。
 - 桌面 HTML 文件预览使用 WebContentsView 和独立的 `monkeyai-preview://` 来源，内联脚本、Canvas 与 Web Storage 可运行。文件仍经 ACP 读取，宿主仅暂存已读取的 HTML 并分配可撤销地址，不提供文件系统或网络资源访问。预览无应用 preload 或 Node 权限，按账号使用专用存储分区，来源按会话和文件进一步隔离；刷新保留该文件的存储，删除账号清空其预览分区。与浏览器共用浮层重叠检测及画面占位，面板不可见时直接隐藏原生视图。主界面 CSP 保持不变。引用外部 JS/CSS 的项目入口仍通过项目服务预览。
-- 终端使用 xterm.js + node-pty，在会话工作目录启动交互 shell。切换入口和关闭面板只断开显示，保留进程与有界输出；重连按序号衔接快照和实时数据，输出背压避免刷屏拖垮界面。账号切换、会话删除、窗口关闭或应用退出会释放对应原生资源。
+- 当前工作树的终端使用 xterm.js 与目标 runtime 终端服务，在目标会话工作目录启动 shell。切换入口、关闭面板或控制端关窗只解除附着；结束终端、删除会话或执行端 runtime 退出才回收进程。macOS 两版 Electron 的工作台移动、接管、刷新、窄窗口和 Vim/top 已验证；Windows、系统输入法及平台终端应用仍待验收。旧 Desktop node-pty 与打包依赖尚未清理。
+- [远程终端技术方案](REMOTE-TERMINAL-PLAN.md)规定 Web 按 `_meta.terminal` 的版本、解析配置和预算开放入口。首次主动点击终端且槽位为空时创建一次；恢复页签、刷新和重连只查询与附着，已退出或已知重启后等待“新建终端”。多端观看、单端输入；观察端由外层容器横向滚动，不改 PTY 尺寸。runtime 持续回答终端查询，Web 的实时显示与回放均不代答；回放边界确认及旧输入、尺寸调用收尾后才开放用户输入。重连只替换同一实例的旧附着，新 terminalId 从普通附着开始。Win7 控制端不要求本机 ConPTY。
+- 终端菜单和配额错误已接入“运行中的终端”，通过目标 runtime 的 terminal/list 列出占用会话、状态和控制者，可跳转或确认后结束指定实例。创建与删除并发时展示收尾状态；配额用满不自动结束旧进程，释放名额后仍由用户主动新建。输出缺口和输入结果未知分别提示。组件接线不代表多端与故障验收完成，剩余缺口见方案第 13.2 节。
 - 全局快捷键只有一处注册：`app/shell/GlobalHotkeys` 逐条调用 `shared/hotkeys` 的 `useHotkey`，动作清单在 `shared/hotkeys/registry`。默认 Cmd+N 新建、Cmd+, 设置、Cmd+B 切侧栏、Cmd+Shift+B 切右栏；输入框 Enter 发送。按键写法与匹配规则在 `@monkeyai/host-bridge` 的 `hotkeys`，一律按物理键位（`code`）判断，Caps Lock 和非拉丁布局下同样命中；弹窗、菜单打开时以及按键已被 `preventDefault` 时不触发。用户改过的键存在偏好 `shortcuts` 里，设置页「快捷键」分区展示、录制与恢复默认，组合必须带 Cmd/Ctrl 且不能撞上其它动作。焦点在内嵌浏览器或 HTML 预览这类原生视图里时页面收不到键盘事件，renderer 经 `setHotkeys` 把当前组合报给宿主，宿主在 `before-input-event` 里拦下并经 `onHotkey` 送回。shadcn Sidebar 自带的 Cmd+B 监听已删除，避免两套监听各有各的失效条件。【目标】Cmd+K 命令面板、Esc 取消当前轮。
 
 ## 3. 数据流与状态
@@ -224,7 +226,7 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 | Markdown | markstream-react + stream-diffs（shiki）+ KaTeX + Mermaid | 后两者懒加载 |
 | Diff | 自绘（`FileViewer`） | 【目标】@git-diff-view/react |
 | 内置浏览器 | Electron WebContentsView | 原生页面、地址栏、前进后退、刷新、账号隔离 |
-| 终端 | @xterm/xterm + node-pty | 真实 PTY，按会话保留，支持交互命令与本地服务 |
+| 终端 | @xterm/xterm + 目标 runtime 终端服务 | ACP 管生命周期，独立 WebSocket 传字节；旧 node-pty 依赖待清理，跨平台交付尚未完成 |
 | 虚拟列表 | 无 | 【目标】@tanstack/react-virtual，消息流与会话列表 |
 | 命令面板 | 无 | 【目标】cmdk |
 | i18n | i18next + react-i18next | 命名空间都在 app 内；`@monkeyai/ui` 没有 i18n，公共组件的文案经 props 传入；语言列表与管理端对齐 |
@@ -275,7 +277,7 @@ HostApi 的方法即通道，preload 实现，main 侧 `main/ipc.ts` 统一校�
 | 类型 | 通道 |
 |---|---|
 | invoke | `app:info` `prefs:get` `prefs:set` `auth:*` `accounts:*` `dialog:*` `attachments:*` `runtime:endpoint` |
-| invoke | `workspace:*`（浏览器、HTML 预览、终端）`shell:openExternal` `shell:revealInFolder` `update:*` `session-notification:*` `edit:*`（右键菜单的剪贴板与撤销命令） |
+| invoke | `workspace:*`（浏览器、HTML 预览；旧终端接口待清理）`shell:openExternal` `shell:revealInFolder` `update:*` `session-notification:*` `edit:*`（右键菜单的剪贴板与撤销命令） |
 | event | `update:state` `session-notification:click` |
 
 会话相关的东西一个都不在这里。

@@ -43,6 +43,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -A
 
 工具包使用独立、经归档摘要核验的官方 Electron 22 运行探针。安装程序的 RunAsNode fuse 保持关闭；探针不修改安装目录、不读取真实账号密钥。测试 profile、中文工作区和搜索文件都在单独临时目录。报告包含系统补丁列表、应用摘要、Root 删除边界、Go/Office 服务启动和鉴权、嵌入 ripgrep 的 PCRE2/中文搜索，以及 WinPTY 输入、尺寸、Ctrl+C 和退出结果。
 
+当前工具包还包含由补丁 Go SDK 编译的 PTY、VT 和终端生命周期测试。完整模式先运行这三套测试，再验证安装包内 runtime 的终端；旧 Node 终端另记为 `legacyTerminal`，不能代替 runtime 通过证据。原生套件失败、异常退出、超时、空结果或跳过均判失败；日志和结果保存在报告目录。
+
+尚未安装新应用时，可先验证 Go WinPTY 与 VT：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -TerminalOnly -ReportDirectory 'C:\Win7TerminalEvidence'
+```
+
+此模式无需安装 Go、Node 或应用。现代 Windows 另加 `-AllowModern`，报告仍标记 `win7=false`。`scope=terminal-native-only` 只证明原生探针，不能代表安装包或 GUI 已通过。`terminal-native.json` 保存三个套件的退出码、摘要、耗时和工具链来源。
+
 成功输出只代表自动子集。Office 自动探针只验证服务健康与 token，不能代替文档转换。安装、登录、GUI、更新和企业环境必须逐项执行下表。
 
 | 编号 | 操作与证据 | 通过条件 |
@@ -52,7 +62,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -A
 | W03 身份与取消 | 登录、退出、重新登录；取消生成和待授权工具；从外部浏览器返回应用 | 仅 legacy 协议激活；取消有效；凭据不写日志 |
 | W04 文件边界 | Root 探针；只读目录、中文/空格/长路径、目录联接、并发替换 | 边界外哨兵不变；失败可解释；保存 root-filesystem.json |
 | W05 附件 | 文件选择、拖放、粘贴图片，查看普通/失败/待加载状态 | 路径正确，图片可预览；失败可恢复 |
-| W06 终端 | 自动 WinPTY 探针，再在界面输入中文、改尺寸、运行 Git、Ctrl+C | 输入输出、取消、退出正常，无孤儿 winpty-agent |
+| W06 终端 | Go 原生套件和包内 runtime 探针，再在界面输入中文、改尺寸、运行 Git、Ctrl+C | 新终端归 runtime；输入、取消、续接、退出正常，无孤儿 winpty-agent |
 | W07 UI | 长消息、Markdown、代码、输入框、菜单、对话框，IME 候选框；三档缩放 | 无重叠、裁切或不可操作入口；输入框增高与缩短正常 |
 | W08 网页与 HTML | 导航、前进后退、隐藏/恢复、截图；HTML 外链/iframe 尝试逃逸 | 正常页面可用，隔离规则有效，关闭后视图回收 |
 | W09 资源与工具 | 同步规则、技能、专家、MCP；编辑/禁用后重新打开会话 | 同步与权限正确；PowerShell 2.0 中文输出和剪贴板图片可用 |
@@ -64,6 +74,29 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -A
 | W15 颜色 | 默认和 8 种强调色 × 明暗 × 100/125/150%，对比现代截图 | 主题与色块正确；颜色偏差记录；独立四列网格允许列宽差异但须清楚可用 |
 
 每套镜像单独保存：系统版本与补丁、安装包 SHA256、签名状态、测试账号类型（不含凭据）、自动 JSON、失败日志、截图、每个 W 项的通过/失败/未测及操作者日期。更新测试必须使用测试更新源与测试 profile，不替换正式 feed。
+
+## 终端迁移后的补充验收
+
+[远程终端技术方案](REMOTE-TERMINAL-PLAN.md)已接入 runtime、Web 和中转。完整程序、PTY、VT 与生命周期套件已通过兼容编译和 PE 检查，并接入当前验收工具包；目标机仍未验收。旧工具包的 W06 只测 Desktop/node-pty，不能作为新后端通过证据。现代 Windows 开发环境也可执行 `pnpm test:terminal --winpty`；Win7 真机仍须补充：
+
+- Win7 本机终端由 Go runtime 持有，中文输入、尺寸、Ctrl+C、大量输出和退出均正常；DLL、agent 及正常关联进程按约定回收。
+- Win7 控制 Mac 或现代 Windows 时，按目标 runtime 的 `_meta.terminal` 开放界面；Chromium 108 的输入和观察端横向滚动可用。
+- Mac 或现代 Windows 控制 Win7 时，进程与文件修改发生在 Win7；控制端关闭、断网和重连保留原终端，不重发按键。
+- 初次主动打开只创建一次；自动恢复不创建；退出缓存不占活动配额，也不把槽位变回首次使用状态。
+- 终端创建期间删除会话或退出 runtime，迟到的 shell 必须回收后再删工作区；回收失败保留状态和配额，活动列表可以定位。
+- 首次附着前、无人连接、切换控制者和回放时均验证终端查询；runtime 持续应答，Web 不漏答或重复回答。VT 后端通过 Win7 工具链及资源上限检查。
+- 同版本 xterm/Unicode 字素与 Goja 在 Win7 完整程序中运行；逐字节中文及 emoji 的列宽一致。最大尺寸和八终端并发量测真实内存及延迟，不把状态估算当作堆内存硬限制。
+- 旧连接失联且附着满额时，候选连接可以替换并释放预留名额；重复重连、确认丢失和迟到关闭回调不重复占位。
+- 第九个会话打开终端时，可查看全部活动实例并明确结束；不自动停止其他会话的终端。
+- 在已有 Job 的环境验证启动和关闭；不能用现代 Windows 的嵌套 Job 行为代替 Win7 的结果。
+- agent 无响应、resize 阻塞、管道写入阻塞及启动中关闭分别注入故障。记录实际原生超时配置，确认调用返回后才 free，并满足终端 3 秒、runtime 9 秒退出预算；仅 Go context 返回不算回收完成。
+- 原生 open 超时后，未交回句柄的 agent 也须退出；终止持有 Job 的 runtime 时，普通关联子进程须回收。新增 Windows 探针已通过兼容编译，尚未在目标机执行。
+- 兼容包不再包含 pty.node，WinPTY 两份资源的来源、PE 导入、摘要、许可及 agent 签名仍符合发行约定。
+- bin 保留本次构建生成的 runtime 许可，包含 Goja、嵌入 xterm 与实际 Go 依赖；内容与来源记录一致。
+
+现代 Windows runner 应强制选择 WinPTY；Win7 SP1 真机或虚拟机另存目标机结果。所有结果仍按通过、失败或未测记录，未完成前保留当前兼容版终端实现。
+
+macOS 上的 Electron 22.3.27 已通过真实终端界面与工作台移动，覆盖接管、窄窗口、刷新、Vim 中文/emoji 保存和 top 交互退出。`pnpm test:terminal --winpty --legacy` 将同一界面接到 Windows WinPTY；该运行结果仍待补充，字符插入也不代表 Windows 输入法已测。
 
 交付阻塞：真实 Win7、裸 SP1 和企业镜像尚未提供；Mac 交叉编译、签名与 NSIS 生成已通过；Windows 安装/CHECKONLY、原生 Rust 构建与签名升级尚未实跑；首版裁减、维护期限和更新地址仍需确认。不能因自动子集通过而将这些项目改成已完成。
 

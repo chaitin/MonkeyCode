@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议包的领域类型与常量。
- * [OUTPUT]: 提供协议公共导出，含画布结构化媒体生成、工程导出分块传输、非破坏性视频调色/LUT 与可定位字幕数据。
+ * [OUTPUT]: 提供设备与终端协议、画布媒体、分块导出、视频调色/LUT 和字幕数据的公共导出。
  * [POS]: 各客户端共享的协议入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ export type { InteractionReference, InteractionBody } from './interactions'
 export { RESOURCE_WRITE_MAX_BYTES, isResourceWriteMethod, isResourceWriteRequest, checkedResourceWriteReceipt } from './resource-writes.ts'
 export type { ResourceWriteKind, ResourceWriteMethod, ResourceWriteReceipt, ResourceWriteSupport } from './resource-writes'
 export type { ConfigReadReference, ConfigReadSupport } from './config-reads'
-export { parseDeviceIdentity, parseDeviceTarget, parseDeviceFileRef, deviceKey, deviceFileKey, sameDevice, DEVICE_IDENTITY_SCHEMA, DEVICE_TARGET_SCHEMA, DEVICE_FILE_REF_SCHEMA } from './devices.ts'
+export { parseDeviceIdentity, parseDeviceTarget, parseDeviceFileRef, deviceKey, deviceFileKey, sameDevice, DEVICE_UUID_PATTERN, DEVICE_IDENTITY_SCHEMA, DEVICE_TARGET_SCHEMA, DEVICE_FILE_REF_SCHEMA } from './devices.ts'
 export type { DeviceIdentity, DeviceTarget, DeviceFileRef } from './devices.ts'
 export type { DeviceFileLink, FilePurpose, FileLinkSupport, FileLinkRequest } from './files'
 export { checkedDeviceFileLink } from './files.ts'
@@ -197,6 +197,7 @@ export type {
 export type { Project, ProjectInput, ProjectUpdate, ProjectMove, ProjectSort } from './projects'
 export { PROJECT_SORTS, DEFAULT_PROJECT_SORT, isProjectSort } from './projects.ts'
 export type { RuntimeEndpoint } from './runtime-endpoint'
+export * from './terminal.ts'
 export { RUNTIME_ACP_PATH, RUNTIME_ACP_SUBPROTOCOL, RUNTIME_TOKEN_SUBPROTOCOL_PREFIX, REMOTE_ACP_FRAME_BYTES, assertRemoteAcpRequestSize, runtimeAcpTarget, runtimeCapabilityUrl } from './runtime-endpoint.ts'
 export type { CapabilityManifest, CapabilityMcpServer, CapabilityProfile, CapabilityRule, CapabilityPhase, CapabilityServerAccess, CapabilitySessionRequest, CapabilityCreateResponse, CapabilityResetRequest, CapabilityStatus, CapabilitiesSnapshot, CapabilityAvailability } from './capabilities'
 export { CAPABILITY_SESSION_HEADER, CAPABILITY_MANIFEST_SCHEMA, parseCapabilityManifest, isManifestError } from './capabilities.ts'

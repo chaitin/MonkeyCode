@@ -41,6 +41,23 @@ var methodFields = map[string][]fieldRule{
 		{Key: "images", Type: "string[]", Optional: true},
 		{Key: "idempotencyKey", Type: "string", Optional: true},
 	},
+	"_monkeyai/terminal/get": {
+		{Key: "sessionId", Type: "string"},
+	},
+	"_monkeyai/terminal/list": {},
+	"_monkeyai/terminal/open": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "runtimeInstanceId", Type: "string"},
+		{Key: "terminalId", Type: "string"},
+		{Key: "expectedRevision", Type: "number"},
+		{Key: "cols", Type: "number"},
+		{Key: "rows", Type: "number"},
+	},
+	"_monkeyai/terminal/close": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "runtimeInstanceId", Type: "string"},
+		{Key: "terminalId", Type: "string"},
+	},
 	"_monkeyai/projects/list": {},
 	"_monkeyai/projects/create": {
 		{Key: "name", Type: "string"},

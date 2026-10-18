@@ -1,5 +1,5 @@
 // [INPUT]: 依赖隧道 listener、签名断言、租约交换和获准的业务回调。
-// [OUTPUT]: 提供独立远程 HTTP/ACP 服务；每次新访问先实时取得匹配租约。
+// [OUTPUT]: 提供独立远程 HTTP/ACP/终端服务；每次新访问先实时取得匹配租约。
 // [POS]: 隧道到业务的传输入口；不接受本机 token，不根据 Origin 推断角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
@@ -22,6 +22,8 @@ import (
 )
 
 type RemoteOptions struct {
+	Terminal        func(http.ResponseWriter, *http.Request, *access.Context)
+	Features        Features
 	Leases          *access.Manager
 	FileAccess      filegrant.Provider
 	Exchange        access.Exchange
@@ -37,6 +39,7 @@ type RemoteOptions struct {
 }
 
 type RemoteServer struct {
+	cancel  context.CancelFunc
 	server  *http.Server
 	conns   sync.Map
 	done    chan struct{}
@@ -48,8 +51,9 @@ func StartRemote(listener net.Listener, options RemoteOptions) (*RemoteServer, e
 	if listener == nil || options.Leases == nil || options.Exchange == nil {
 		return nil, access.ErrIdentity
 	}
-	s := &RemoteServer{done: make(chan struct{})}
-	s.server = &http.Server{Handler: &remoteHandler{server: s, opts: options}, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 * 1024}
+	lifetime, cancel := context.WithCancel(context.Background())
+	s := &RemoteServer{done: make(chan struct{}), cancel: cancel}
+	s.server = &http.Server{Handler: &remoteHandler{server: s, opts: options}, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 32 * 1024, BaseContext: func(net.Listener) context.Context { return lifetime }}
 	go func() {
 		defer close(s.done)
 		if err := s.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) && options.Log != nil {
@@ -62,6 +66,7 @@ func StartRemote(listener net.Listener, options RemoteOptions) (*RemoteServer, e
 // Close 只停止此通道；控制与数据共用租约，数据通道重建不能撤销 ACP。
 func (s *RemoteServer) Close() {
 	s.once.Do(func() {
+		s.cancel()
 		s.closing.Store(true)
 		s.conns.Range(func(key, _ any) bool { _ = key.(*websocket.Conn).CloseNow(); return true })
 		_ = s.server.Close()
@@ -83,6 +88,8 @@ func (h *remoteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	files := filesPath.FindStringSubmatch(r.URL.EscapedPath())
 	capability := capPath.FindStringSubmatch(r.URL.Path)
 	switch {
+	case r.URL.Path == TerminalPath && r.Method == http.MethodGet && isUpgrade(r) && h.opts.Terminal != nil && h.opts.Features.Terminal:
+		required = access.SessionControl
 	case r.URL.Path == ACPPath && r.Method == http.MethodGet && isUpgrade(r) && h.opts.ACP != nil:
 		required = access.SessionRead
 	case r.URL.Path == "/read/session" && r.Method == http.MethodPost && h.opts.SessionRead != nil:
@@ -130,6 +137,7 @@ func (h *remoteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, release := authorized.Attach(r.Context())
 	defer release()
+	ctx = WithFeatures(ctx, h.opts.Features)
 	if h.opts.FileAccess != nil {
 		ctx = filegrant.WithProvider(ctx, h.opts.FileAccess)
 	}
@@ -155,6 +163,8 @@ func (h *remoteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		stopSocket := context.AfterFunc(ctx, func() { _ = ws.CloseNow() })
 		defer stopSocket()
 		h.opts.ACP(ctx, ws, authorized)
+	} else if r.URL.Path == TerminalPath {
+		h.opts.Terminal(w, r, authorized)
 	} else if r.URL.Path == "/read/session" {
 		h.opts.SessionRead(w, r, authorized)
 	} else if r.URL.Path == "/read/config" {

@@ -24,6 +24,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/app"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/device"
+	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/relayfixture"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
@@ -60,6 +61,20 @@ func endpointSetupScopes(t *testing.T, files bool, leaseTTLMS int64, scopes []st
 }
 
 func endpointSetupTransport(t *testing.T, scheme string, files bool, leaseTTLMS int64, scopes []string, seed ...func(*store.Store, string)) *endpointFixture {
+	return endpointSetupFeatures(t, scheme, files, leaseTTLMS, scopes, nil, seed...)
+}
+
+func endpointSetupFeatures(t *testing.T, scheme string, files bool, leaseTTLMS int64, scopes []string, features map[string]bool, seed ...func(*store.Store, string)) *endpointFixture {
+	return endpointSetupTuned(t, scheme, files, leaseTTLMS, scopes, features, endpointTuning{}, seed...)
+}
+
+type endpointTuning struct {
+	client   func(*http.Client) *http.Client
+	handlers func(*httpserver.RemoteOptions)
+	engine   string
+}
+
+func endpointSetupTuned(t *testing.T, scheme string, files bool, leaseTTLMS int64, scopes []string, features map[string]bool, tuning endpointTuning, seed ...func(*store.Store, string)) *endpointFixture {
 	t.Helper()
 	f := &endpointFixture{t: t, id: device.Identity{ServerID: uuid.NewString(), UserID: uuid.NewString(), MachineID: uuid.NewString()}, admin: strings.Repeat("a", 32), controller: strings.Repeat("c", 32), controlGrant: uuid.NewString(), sessionID: uuid.NewString(), profile: t.TempDir()}
 	publisher := strings.Repeat("p", 32)
@@ -103,13 +118,16 @@ func endpointSetupTransport(t *testing.T, scheme string, files bool, leaseTTLMS 
 	if _, err := disk.Create(&store.SessionInfo{ID: f.sessionID, Cwd: filepath.Join(f.profile, "workspace"), Title: &title, Mode: "auto", Status: "idle", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), UpdatedAt: time.Now().UTC().Format(time.RFC3339Nano)}); err != nil {
 		t.Fatal(err)
 	}
-	engine := filepath.Join(f.profile, "engine-not-started")
+	engine := tuning.engine
 	for _, prepare := range seed {
 		prepare(disk, f.sessionID)
 	}
 	disk.FlushAll()
-	if err := os.WriteFile(engine, []byte("not an executable"), 0600); err != nil {
-		t.Fatal(err)
+	if engine == "" {
+		engine = filepath.Join(f.profile, "engine-not-started")
+		if err := os.WriteFile(engine, []byte("not an executable"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	runtime, err := app.New(app.Options{ProfileDir: f.profile, EngineBin: engine, ServerURL: f.http.URL, UserID: f.id.UserID, MachineID: f.id.MachineID, DataKey: key, DeviceName: "test-device", Log: func(string) {}})
 	if err != nil {
@@ -140,8 +158,15 @@ func endpointSetupTransport(t *testing.T, scheme string, files bool, leaseTTLMS 
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	metadata := &controlplane.RuntimeMetadata{ServerID: f.id.ServerID, FilesOrigin: f.http.URL, BridgeURL: strings.Replace(f.http.URL, "http", "ws", 1) + "/api/v1/endpoint-bridge", SigningKeys: f.relay.SigningKeys()}
-	f.endpoint, err = remote.StartEndpoint(ctx, remote.EndpointOptions{State: f.state, Metadata: metadata, Hello: tunnel.Hello{Type: "hello", Version: 1, Channel: "control", Intent: "publish", BootID: uuid.NewString(), DisplayName: "execution-device", Platform: "windows", Arch: "amd64", DeploymentMode: "desktop_managed"}, AccessToken: owner.AccessToken, HTTPClient: f.http.Client(), Handlers: handlers, RenewInterval: 30 * time.Millisecond})
+	client := f.http.Client()
+	if tuning.client != nil {
+		client = tuning.client(client)
+	}
+	if tuning.handlers != nil {
+		tuning.handlers(&handlers)
+	}
+	metadata := &controlplane.RuntimeMetadata{ServerID: f.id.ServerID, FilesOrigin: f.http.URL, BridgeURL: strings.Replace(f.http.URL, "http", "ws", 1) + "/api/v1/endpoint-bridge", SigningKeys: f.relay.SigningKeys(), Features: features}
+	f.endpoint, err = remote.StartEndpoint(ctx, remote.EndpointOptions{State: f.state, Metadata: metadata, Hello: tunnel.Hello{Type: "hello", Version: 1, Channel: "control", Intent: "publish", BootID: uuid.NewString(), DisplayName: "execution-device", Platform: "windows", Arch: "amd64", DeploymentMode: "desktop_managed"}, AccessToken: owner.AccessToken, HTTPClient: client, Handlers: handlers, RenewInterval: 30 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

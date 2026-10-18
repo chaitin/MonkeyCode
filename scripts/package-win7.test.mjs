@@ -132,7 +132,7 @@ test('清理 Win7 输入只影响独立目录，现代二进制与 dist 保留',
   assert.ok(existsSync(join(project,'apps/desktop/out/keep')))
   assert.ok(!existsSync(join(project,'apps/web/dist-win7/drop')))
   const resources=join(project,'resources');mkdirSync(join(resources,'bin'),{recursive:true})
-  for (const name of binFiles('win','win7')) writeFileSync(join(resources,'bin',name),'fixture')
+  for (const name of binFiles('win','win7')) { const file = join(resources,'bin',name); mkdirSync(join(file,'..'),{recursive:true}); writeFileSync(file,'fixture') }
   mkdirSync(join(resources,'browser-extension'))
   assert.match(resourcesProblems(resources,'win','win7').join('\n'),/browser-extension/)
 })

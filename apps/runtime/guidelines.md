@@ -31,6 +31,7 @@
 - [internal/store/guidelines.md](internal/store/guidelines.md)
 - [internal/sync/guidelines.md](internal/sync/guidelines.md)
 - [internal/tunnel/guidelines.md](internal/tunnel/guidelines.md)
+- [internal/terminal/guidelines.md](internal/terminal/guidelines.md)
 - [internal/text/guidelines.md](internal/text/guidelines.md)
 - [internal/upload/guidelines.md](internal/upload/guidelines.md)
 - [internal/workspace/guidelines.md](internal/workspace/guidelines.md)

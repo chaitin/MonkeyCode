@@ -1,0 +1,41 @@
+[
+  {
+    "name": "restore height from history",
+    "steps": [
+      { "output": "line\r\n", "repeat": 50 },
+      { "cols": 80, "rows": 10 },
+      { "cols": 80, "rows": 24 }
+    ],
+    "reply": "\u001b[24;1R"
+  },
+  {
+    "name": "restore height after history eviction",
+    "steps": [
+      { "output": "line\r\n", "repeat": 2050 },
+      { "cols": 80, "rows": 10 },
+      { "cols": 80, "rows": 30 }
+    ],
+    "reply": "\u001b[30;1R"
+  },
+  {
+    "name": "reflow narrow lines then restore width",
+    "steps": [
+      { "output": "01234567890123456789012345678901234567890123456789012345678901234567890123456789\r\n", "repeat": 50 },
+      { "cols": 20, "rows": 10 },
+      { "cols": 80, "rows": 24 }
+    ],
+    "reply": "\u001b[24;1R"
+  },
+  {
+    "name": "return from resized alternate screen",
+    "steps": [
+      { "output": "line\r\n", "repeat": 50 },
+      { "output": "\u001b[?1049h" },
+      { "output": "alt\r\n", "repeat": 50 },
+      { "cols": 80, "rows": 10 },
+      { "cols": 80, "rows": 24 },
+      { "output": "\u001b[?1049l" }
+    ],
+    "reply": "\u001b[24;1R"
+  }
+]

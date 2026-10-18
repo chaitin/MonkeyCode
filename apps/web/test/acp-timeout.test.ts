@@ -15,6 +15,7 @@ import * as errors from '../src/shared/errors.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
+import { TerminalClient } from '../src/services/terminal/client.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -53,6 +54,7 @@ function fakeTimers(t: any, match: (delay: number) => boolean) {
 
 function service() {
   const module = { exports: {} as any }
+  const terminals = new TerminalClient(async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }))
   new Function('require', 'exports', 'module', compile('../src/services/acp/index.ts'))(
     (id: string) => {
       if (id === '@agentclientprotocol/sdk') return acp
@@ -65,6 +67,7 @@ function service() {
       if (id === './config-reads') return { clientConfigReads: { attach() {}, detach() {} } }
       if (id === './interaction-reads') return { clientInteractionReads: { attach() {}, detach() {} } }
       if (id === './resource-writes') return { clientResourceWrites: { attach() {}, detach() {} } }
+      if (id === '../terminal/index.ts') return { clientTerminals: terminals }
       if (id === '@/services/host') return { host: { getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }) } }
       if (id === '@monkeyai/protocol') return protocol
       if (id === '@monkeyai/protocol/methods') return require(id)

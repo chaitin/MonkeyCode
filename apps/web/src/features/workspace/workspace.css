@@ -530,9 +530,10 @@
 .workspace-terminal-screen {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
   padding: 4px 5px;
 }
+.workspace-terminal-content { height: 100%; min-height: 0; }
 .workspace-terminal-screen .xterm {
   height: 100%;
 }

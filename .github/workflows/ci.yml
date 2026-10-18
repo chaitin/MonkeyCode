@@ -1,5 +1,5 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎与带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 报告 Chromium 108 CSS 差距；执行跨平台测试与依赖扫描；Windows 原生验证升级交互，运行时集成场景使用 race 构建。
+# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互，运行时集成使用 race。
 # [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 校验代码，并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
@@ -198,6 +198,12 @@ jobs:
           MONKEYAI_REQUIRE_ENGINE: '1'
         run: node scripts/contract-race.mjs --engine
 
+      - name: Test the real web terminal over the runtime relay
+        run: pnpm test:terminal --race
+
+      - name: Measure terminal and bulk data latency
+        run: pnpm test:terminal --pressure
+
       - name: Build and test browser connection
         run: |
           pnpm browser:prepare
@@ -215,6 +221,11 @@ jobs:
         with:
           chrome-version: stable
           install-dependencies: true
+
+      - name: Verify the terminal in Chromium
+        env:
+          MONKEYAI_TEST_CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: pnpm test:terminal --browser
 
       - name: Verify browser control and desktop controls
         id: browser-smoke
@@ -289,6 +300,12 @@ jobs:
       - name: Test web
         run: pnpm --filter @monkeyai/web test
 
+      - name: Test the ConPTY terminal through the web client
+        run: pnpm test:terminal --electron
+
+      - name: Test the WinPTY terminal through the web client
+        run: pnpm test:terminal --winpty
+
       - name: Test desktop
         run: pnpm --filter @monkeyai/desktop test
 
@@ -333,6 +350,9 @@ jobs:
 
       - name: Verify Electron 22 startup
         run: pnpm --filter @monkeyai/desktop-win7 smoke:startup
+
+      - name: Verify the runtime WinPTY terminal in Electron 22
+        run: pnpm test:terminal --winpty --legacy
 
       - name: Build modern web reference
         run: pnpm --filter @monkeyai/web build

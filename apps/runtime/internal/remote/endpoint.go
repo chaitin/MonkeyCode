@@ -66,6 +66,7 @@ func StartEndpoint(ctx context.Context, options EndpointOptions) (*Endpoint, err
 	metadata := *options.Metadata
 	metadata.SigningKeys = slices.Clone(options.Metadata.SigningKeys)
 	options.Metadata = &metadata
+	options.Handlers.Features = httpserver.Features{Terminal: metadata.Features["terminal_ws"]}
 	verifier, err := access.NewVerifier(options.State.server, options.Metadata.SigningKeys)
 	if err != nil {
 		return nil, err
@@ -109,7 +110,7 @@ func StartEndpoint(ctx context.Context, options EndpointOptions) (*Endpoint, err
 	handlers.Leases, handlers.Exchange = e.leases, e.client.exchange
 	handlers.FileAccess = e
 	// 控制通道只装配 ACP，新增 HTTP 正文入口也不能默认进入控制连接。
-	controlHandlers := httpserver.RemoteOptions{Leases: e.leases, Exchange: e.client.exchange, FileAccess: e, ACP: handlers.ACP, Log: handlers.Log}
+	controlHandlers := httpserver.RemoteOptions{Leases: e.leases, Exchange: e.client.exchange, FileAccess: e, ACP: handlers.ACP, Log: handlers.Log, Features: handlers.Features}
 	e.controlHTTP, err = httpserver.StartRemote(e.control.Streams, controlHandlers)
 	if err != nil {
 		return nil, err

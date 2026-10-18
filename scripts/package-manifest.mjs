@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖目标平台、flavor 与打包产物的 Resources 目录结构。
+ * [INPUT]: 依赖目标平台、flavor 与 Resources 目录结构，包括 runtime 的 WinPTY 子目录。
  * [OUTPUT]: 按 flavor 提供 Resources/bin 的精确清单、electron-builder 过滤器与顶层条目白名单的核验函数。
  * [POS]: 安装包内容的唯一清单；electron-builder.yml 的 bin 过滤器和打包前后的核验都以它为准。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -17,9 +17,11 @@ export const RUST_PROGRAMS = ['office-preview-server']
 export const BIN_PROGRAMS = [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS]
 /** 随程序一起放在 bin 里的数据文件 */
 export const WIN7_GO_PROGRAMS = ['ohmyagent', 'monkeyai-runtime']
-export const WIN7_BIN_FILTER = ['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'font_subtitution.yaml']
+export const RUNTIME_LICENSE_FILE = 'monkeyai-runtime-LICENSES.txt'
+export const WINPTY_RUNTIME_FILES = ['winpty.dll', 'winpty-agent.exe', 'LICENSE']
+export const WIN7_BIN_FILTER = ['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'font_subtitution.yaml', RUNTIME_LICENSE_FILE, ...WINPTY_RUNTIME_FILES.map(name => 'winpty/' + name)]
 export const WIN7_BUILD_FILES = ['engine-build.json', 'runtime-build.json', 'office-build.json', 'native-build.json']
-export const BIN_DATA_FILES = ['font_subtitution.yaml']
+export const BIN_DATA_FILES = ['font_subtitution.yaml', RUNTIME_LICENSE_FILE]
 
 /** 目标平台上程序的文件名 */
 export function programFile(name, os) {
@@ -40,7 +42,7 @@ export function goPrograms(os, flavor) {
 
 /** 目标平台的 bin 目录必须恰好包含的文件 */
 export function binFiles(os, flavor) {
-  return [...binPrograms(os, flavor).map(name => programFile(name, os)), ...BIN_DATA_FILES].sort()
+  return [...binPrograms(os, flavor).map(name => programFile(name, os)), ...BIN_DATA_FILES, ...(flavor === 'win7' ? WINPTY_RUNTIME_FILES.map(name => 'winpty/' + name) : [])].sort()
 }
 
 /**
@@ -54,8 +56,21 @@ export const BIN_FILTER = [...BIN_PROGRAMS.flatMap(name => [name, `${name}.exe`]
 export function binDirectoryProblems(directory, os, flavor) {
   if (!existsSync(directory)) return [`缺少 bin 目录：${directory}`]
   const expected = binFiles(os, flavor)
-  const actual = readdirSync(directory).sort()
+  const actual = [], invalid = []
+  const visit = (path, prefix = '') => {
+    for (const entry of readdirSync(path, { withFileTypes: true })) {
+      const name = prefix + entry.name
+      if (entry.isSymbolicLink()) { invalid.push(`bin 不允许符号链接：${name}`); actual.push(name) }
+      else if (entry.isDirectory() && expected.some(file => file.startsWith(name + '/'))) visit(join(path, entry.name), name + '/')
+      else {
+        actual.push(name)
+        if (expected.includes(name) && !entry.isFile()) invalid.push(`bin 文件不是普通文件：${name}`)
+      }
+    }
+  }
+  visit(directory)
   return [
+    ...invalid,
     ...expected.filter(name => !actual.includes(name)).map(name => `bin 缺少 ${name}`),
     ...actual.filter(name => !expected.includes(name)).map(name => `bin 混入清单之外的文件：${name}`),
   ]

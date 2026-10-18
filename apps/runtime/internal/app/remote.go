@@ -24,7 +24,7 @@ func denied() error {
 // RemoteHandlers 装配远程 ACP、上传、文件与只读能力；通道重建保留 MCP 会话绑定。
 func (a *App) RemoteHandlers() httpserver.RemoteOptions {
 	a.setupRemoteCapabilities()
-	return httpserver.RemoteOptions{Log: a.log, Uploads: a.uploadHTTP, Files: a.remoteFileHTTP, SessionRead: a.sessionReadHTTP, ConfigRead: a.configReadHTTP, InteractionRead: a.interactionReadHTTP, ResourceWrite: a.resourceWriteHTTP, Capability: a.remoteCapabilityHTTP, ACP: func(ctx context.Context, socket *websocket.Conn, authorization *access.Context) {
+	return httpserver.RemoteOptions{Log: a.log, Terminal: a.terminalHTTP, Uploads: a.uploadHTTP, Files: a.remoteFileHTTP, SessionRead: a.sessionReadHTTP, ConfigRead: a.configReadHTTP, InteractionRead: a.interactionReadHTTP, ResourceWrite: a.resourceWriteHTTP, Capability: a.remoteCapabilityHTTP, ACP: func(ctx context.Context, socket *websocket.Conn, authorization *access.Context) {
 		client, err := a.ConnectRemote(ctx, &httpserver.WebSocketTransport{Conn: socket}, authorization)
 		if err != nil {
 			return
@@ -83,6 +83,7 @@ var remoteScopes = func() map[string]string {
 _monkeyai/capabilities/list _monkeyai/projects/list _monkeyai/session/messages
 _monkeyai/session/outline _monkeyai/session/tool_output _monkeyai/session/state/get _monkeyai/session/resources _monkeyai/drafts _monkeyai/operations/get`,
 		access.SessionControl: `session/new session/prompt session/cancel session/set_mode session/close session/delete _monkeyai/directories/list
+_monkeyai/terminal/get _monkeyai/terminal/list _monkeyai/terminal/open _monkeyai/terminal/close
 _monkeyai/projects/create _monkeyai/projects/update _monkeyai/projects/remove _monkeyai/projects/move
 _monkeyai/session/rename _monkeyai/sessions/delete _monkeyai/session/compact _monkeyai/session/flags
 _monkeyai/session/resources/set _monkeyai/session/model/set _monkeyai/session/media-models/set _monkeyai/session/thinking/set _monkeyai/draft/set

@@ -16,6 +16,7 @@ import (
 )
 
 type Streams struct {
+	budget   *dataBudget
 	session  *yamux.Session
 	incoming chan struct{}
 	outgoing chan struct{}
@@ -50,7 +51,11 @@ func NewStreams(ctx context.Context, ws *websocket.Conn, client bool, channel st
 		_ = conn.Close()
 		return nil, err
 	}
-	return &Streams{session: session, incoming: make(chan struct{}, limit), outgoing: make(chan struct{}, limit)}, nil
+	streams := &Streams{session: session, incoming: make(chan struct{}, limit), outgoing: make(chan struct{}, limit)}
+	if channel == "data" {
+		streams.budget = newDataBudget(session.CloseChan())
+	}
+	return streams, nil
 }
 func (s *Streams) Done() <-chan struct{} { return s.session.CloseChan() }
 func (s *Streams) Close() error          { return s.session.Close() }
@@ -77,9 +82,47 @@ func (s *Streams) Accept() (net.Conn, error) {
 	return &countedConn{Conn: conn, release: func() { <-s.incoming }}, nil
 }
 func (s *Streams) Open(ctx context.Context) (net.Conn, error) {
+	return s.open(ctx, dataStream)
+}
+
+// OpenTerminal 仅用于已鉴权的终端代理；控制通道不能申请终端流。
+func (s *Streams) OpenTerminal(ctx context.Context, candidate bool) (net.Conn, error) {
+	if s.budget == nil {
+		return nil, ErrMessage
+	}
+	class := terminalStream
+	if candidate {
+		class = candidateStream
+	}
+	return s.open(ctx, class)
+}
+
+func (s *Streams) open(ctx context.Context, class streamClass) (net.Conn, error) {
+	var permit *streamPermit
+	if s.budget != nil {
+		var err error
+		permit, err = s.budget.acquire(ctx, class)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if class == candidateStream {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, permit.created.Add(CandidateTimeout))
+		defer cancel()
+	}
 	if err := s.acquire(ctx, s.outgoing); err != nil {
+		if permit != nil {
+			permit.release()
+		}
 		return nil, err
 	}
+	release := sync.OnceFunc(func() {
+		<-s.outgoing
+		if permit != nil {
+			permit.release()
+		}
+	})
 	type result struct {
 		conn net.Conn
 		err  error
@@ -94,12 +137,12 @@ func (s *Streams) Open(ctx context.Context) (net.Conn, error) {
 			if conn != nil {
 				_ = conn.Close()
 			}
-			<-s.outgoing
+			release()
 		case <-s.Done():
 			if conn != nil {
 				_ = conn.Close()
 			}
-			<-s.outgoing
+			release()
 		}
 	}()
 	select {
@@ -109,10 +152,23 @@ func (s *Streams) Open(ctx context.Context) (net.Conn, error) {
 		return nil, ErrClosed
 	case result := <-opened:
 		if result.err != nil {
-			<-s.outgoing
+			release()
 			return nil, result.err
 		}
-		return &countedConn{Conn: result.conn, release: func() { <-s.outgoing }}, nil
+		conn := &countedConn{Conn: result.conn, release: release}
+		if permit != nil && class == candidateStream {
+			go func() {
+				timer := time.NewTimer(time.Until(permit.created.Add(CandidateTimeout)))
+				defer timer.Stop()
+				select {
+				case <-permit.promoted:
+				case <-s.Done():
+				case <-timer.C:
+					_ = conn.Close()
+				}
+			}()
+		}
+		return conn, nil
 	}
 }
 

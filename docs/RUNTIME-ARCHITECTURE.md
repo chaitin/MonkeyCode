@@ -8,11 +8,11 @@
 
 ## 1. 原则
 
-1. **runtime 是一个 HTTP 服务。** 对外只有 `/acp`、`/files`、`/cap`、`/health` 四个端点。本机监听 `127.0.0.1`，将来远程由控制面反向代理。
+1. **runtime 是一个 HTTP 服务。** `/acp` 承载控制请求，文件、能力和终端数据使用独立入口。本机监听 `127.0.0.1`，远程由控制面经已鉴权隧道代理。
 2. **能力就是 MCP 服务加一份清单。** 引擎通过 MCP 用能力，界面也通过 MCP 用能力，runtime 只按清单把能力装进会话、把请求代理过去。runtime 不认识画布、媒体或浏览器。
-3. **一种协议。** 界面、宿主、能力进程都是 runtime 的 ACP 客户端；它们之间的区别只是权限。
+3. **控制请求统一使用 ACP。** 界面、宿主、能力进程按各自权限接入；终端字节流使用独立 WebSocket，权限仍由同一连接身份确定。
 4. **身份归 runtime。** 登录、续期、凭据存储在 runtime 二进制里；宿主只在启动时把一把钥匙交给它。
-5. **内核无原生依赖。** sharp、VTracer、node-pty 都不在内核里。
+5. **内核不依赖 Node/Electron 原生绑定。** sharp、VTracer、node-pty 不进入 Go 内核。PTY 直接使用平台接口；Win7 的 WinPTY DLL 与 agent 是随 runtime 发行的资源，迁移尚未完成。
 
 ## 2. 进程与连接
 
@@ -22,7 +22,8 @@
 │  renderer（web）                                                         │
 │   ├─ ACP over WebSocket ─────────────────────▶ runtime /acp              │
 │   ├─ MCP over HTTP ──────────────────────────▶ runtime /cap/<server>/mcp │
-│   └─ 宿主 IPC：窗口、对话框、附件路径、终端、更新、通知 ─▶ main            │
+│   ├─ 终端独立 WebSocket ────────────────────▶ runtime /terminal          │
+│   └─ 宿主 IPC：窗口、对话框、附件路径、更新、通知 ─▶ main                  │
 │                                                                          │
 │  main（Electron）                                                        │
 │   ├─ 拉起 runtime 子进程；拉起 design-provider（utilityProcess）           │
@@ -30,7 +31,7 @@
 │   └─ 能力：monkeyai_browser（浏览器）、monkeyai-render（隐藏窗口截图）       │
 │                                                                          │
 │  monkeyai-runtime serve（Go）—— 每个账号一个进程                            │
-│   ├─ /acp  /files  /cap  /health                                         │
+│   ├─ /acp  /files  /cap  /terminal  /health                              │
 │   ├─ 会话、存储、投影、审批、客户端注册表、同步、资源、工作区、计费、反馈      │
 │   ├─ 身份：OAuth 续期、凭据文件、网关调用密钥                               │
 │   ├─ 能力注册表与会话编排                                                 │
@@ -260,7 +261,8 @@ renderer                       design-provider（MCP）              runtime
 | `preview-http.ts` | 删除；演示文稿预览经 `_monkeyai/workspace/publish { sessionId, path, content }` 拿到 `/files` 下的签名地址 |
 | `accounts.ts`、`oauth.ts`、`credentials.ts` | `accounts.json` 只留账号索引；登录改为运行 `monkeyai-runtime login`（`runtime-cli.ts`）；凭据由 runtime 保管（第 7 节）✅：`oauth.ts`、`oauth-page.ts` 删除，`credentials.ts` 只剩数据密钥的 safeStorage 封装 |
 | `setSessionDeletedListener` | main 的 ACP 客户端订阅 `_monkeyai/session/deleted` |
-| 终端、内嵌浏览器视图、HTML 预览视图、附件路径、原生对话框 | 不变，仍是宿主 IPC |
+| 终端 | 当前 Web 入口已使用目标 runtime 的 ACP 与独立 WebSocket；旧宿主 IPC 和 Node 绑定待清理，发行验证待完成 |
+| 内嵌浏览器视图、HTML 预览视图、附件路径、原生对话框 | 不变，仍是宿主 IPC |
 
 main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进程自带 WebSocket），连接建立后 `initialize`，再注册两项能力；runtime 重启后重做。
 
@@ -358,7 +360,9 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 
 账号资源、授权、分享与积分继续复用控制端本机 runtime 的服务端代理，不随执行设备切换。设备工作台读取目标会话、配置和资源就绪状态。主进程核验工作台来源与设备，端点、票据、文件引用及异步结果保持原作用域。
 
-终端迁移目标：PTY 的创建和生命周期归执行设备 runtime，界面负责输入和显示。当前终端仍由 Desktop 的 node-pty 提供；上文宿主 IPC 表描述现状，不能用它作为远程终端的执行归属。终端传输单独确定，窗口调整本身不新增服务端协议。
+终端迁移已在当前工作树接线：PTY 的创建和生命周期归执行设备 runtime，界面负责输入和显示。旧 Desktop node-pty 与 IPC 尚未清理，不能把残留调用作为远程终端的执行归属。终端增加独立数据协议；窗口布局调整本身不新增服务端协议。
+
+[远程终端技术方案](REMOTE-TERMINAL-PLAN.md)定义正在实施的迁移：runtime 统一持有 Unix PTY、ConPTY 或 WinPTY，沿用设备票据和租约，并通过内存终端状态持续回答协议查询。VT 通过 Goja 执行锁定的 xterm 内核，客户端协商同一解析配置。创建、删除和退出共用准入约束，活动列表返回当前 profile 的占用实例。测试中转、本机升级路由和远程 ACP 白名单已接线，正式中转的隔离跨仓及校准链路并发回归通过；Windows、正式环境满载故障与最终包仍待验收。迁移不依赖 Agent 引擎的条件取消，也不移除 Win7 所需资源。
 
 现有 ACP、MCP 与文件接口作为业务基础复用。客户端已实现设备身份与文件引用类型、Go 设备证明和双通道传输基础。runtime 在启动和重新登录时从已确认的 issuer 发现能力，按需执行只认证握手；设备种子与登记版本由原 profile 数据密钥封装，退出时取消在途绑定。只认证不建立业务隧道，旧服务器保持原本机行为。
 

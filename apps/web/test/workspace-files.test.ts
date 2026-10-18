@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际工作区组件、文件协议、设备目标与可控宿主边界。
- * [OUTPUT]: 验证文件导航、读取恢复，以及远程窗口不挂载本机终端和浏览器。
+ * [OUTPUT]: 验证文件导航、目标终端能力与明确创建，以及远程浏览器隔离。
  * [POS]: 工作区界面回归；保留目标文件访问，显式隔离不支持的原生交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,9 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { workspaceBreadcrumbs, workspaceRelativePath, parentDirectory } from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import { WORKSPACE_IMAGE_DRAG_TYPE } from '../src/shared/workspace-image-drag.ts'
+import { TerminalClient } from '../src/services/terminal/client.ts'
+import { TERMINAL_PROFILE, type TerminalState } from '@monkeyai/protocol'
+import type { ClientContext } from '@agentclientprotocol/sdk'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -34,7 +37,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean; remote?: boolean } = {}) {
+async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -45,6 +48,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
   const i18n = createInstance()
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } }, interpolation: { escapeValue: false } })
   const scope = { accountId: 'account', sessionId: 's' }
+  let terminalState: TerminalState = { runtimeInstanceId: crypto.randomUUID(), sessionId: 's', state: 'empty', deleting: false, slotRevision: 0, cols: 0, rows: 0, initialSize: { cols: 0, rows: 0 }, firstSeq: 1, lastSeq: 0, controlGeneration: 0 }
   const requests: { method: string; params: any }[] = []
   const errors: unknown[] = []
   const nativeMounts: string[] = []
@@ -63,6 +67,11 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
   }
   const agent = { request: async (method: string, params: any) => {
     requests.push({ method, params })
+    if (method === '_monkeyai/terminal/get') return structuredClone(terminalState)
+    if (method === '_monkeyai/terminal/open') {
+      terminalState = { ...terminalState, ...params, state: 'running', slotRevision: params.expectedRevision + 1, initialSize: { cols: params.cols, rows: params.rows } }
+      return structuredClone(terminalState)
+    }
     if (method === '_monkeyai/workspace/list') {
       if (failList) { failList = false; throw new Error('Read failed') }
       if (holdPath === params.path) { holdPath = null; await new Promise<void>(resolve => { release = resolve }) }
@@ -77,10 +86,14 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
     }
     throw new Error('Unexpected request: ' + method)
   } }
+  const endpoint = { httpBase: 'http://127.0.0.1:12345', token: 'test' }
+  const terminals = new TerminalClient(async () => endpoint)
+  if (options.terminal) terminals.attach(agent as unknown as ClientContext, endpoint, { version: 1, profile: TERMINAL_PROFILE, runtimeInstanceId: terminalState.runtimeInstanceId, maxTerminals: 8, maxAttachmentsPerTerminal: 4, maxInputBytes: 16384 })
   const dependencies: Record<string, any> = {
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     'react-i18next': { useTranslation: () => ({ t: i18n.t }) },
     '@/services/acp': { connect: async () => agent },
+    '@/services/terminal/index.ts': { clientTerminals: terminals },
     '@/services/host': { windowTarget: () => options.remote ? { transport: 'relay' } : null, host: { kind: 'electron', revealInFolder: async () => { throw new Error('Could not open folder') } } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     '@/features/sessions/store': { useSessions: (select: any) => select({ views: { s: { cwd: '/project', files: sessionFiles } } }) },
@@ -123,6 +136,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
   t.after(async () => {
     release?.()
     await React.act(async () => root.unmount())
+    terminals.detach()
     container.remove()
     dom.close()
     keys.forEach((key, index) => saved[index] ? Object.defineProperty(globalThis, key, saved[index]!) : Reflect.deleteProperty(globalThis, key))
@@ -305,21 +319,34 @@ test('office documents preview through the office host instead of showing a bina
   assert.equal(view.textContent?.includes(zhCN.files.unavailable.binary), false, 'binary notice is suppressed for office files')
 })
 
-test('remote workspaces retain file access and never mount local terminal or browser views, even for restored tabs', async t => {
+test('a remote runtime without terminal capability retains files and never mounts native terminal or browser views', async t => {
   const f = await fixture(t, { remote: true })
   assert.ok(f.requests.some(request => request.method === '_monkeyai/workspace/list'))
   const terminal = f.button('终端')
   assert.equal(terminal.getAttribute('aria-disabled'), 'true')
-  assert.equal(terminal.title, zhCN.errors.codes.remote_host_unsupported)
+  assert.equal(terminal.title, zhCN.errors.codes.terminal_unavailable)
   await f.click('终端')
   assert.equal(f.current().tab, 'files', 'disabled terminal entry cannot switch tabs')
   for (const tab of ['terminal', 'browser']) {
     await f.show(tab)
-    assert.match(f.active('[role="status"]').textContent ?? '', /此操作尚不能在远程窗口执行/)
+    assert.equal(f.active('[role="status"]').textContent, tab === 'terminal' ? zhCN.errors.codes.terminal_unavailable : zhCN.errors.codes.remote_host_unsupported)
     assert.deepEqual(f.nativeMounts, [])
     await f.click('文件')
     assert.equal(f.current().tab, 'files')
   }
   assert.deepEqual(f.nativeMounts, [], 'hidden keepMounted panes must not initialize a local native service')
+})
+
+test('negotiated remote terminal restores without creating and an explicit tab click opens exactly once', async t => {
+  const f = await fixture(t, { remote: true, terminal: true })
+  assert.notEqual(f.button('终端').getAttribute('aria-disabled'), 'true')
+  await f.show('terminal')
+  assert.ok(f.nativeMounts.includes('terminal'))
+  assert.equal(f.requests.filter(request => request.method === '_monkeyai/terminal/open').length, 0)
+  await f.click('文件'); await f.click('终端')
+  assert.equal(f.requests.filter(request => request.method === '_monkeyai/terminal/open').length, 1)
+  await f.click('文件'); await f.click('终端')
+  assert.equal(f.requests.filter(request => request.method === '_monkeyai/terminal/open').length, 1)
+  assert.equal(f.nativeMounts.includes('browser'), false)
 })
 

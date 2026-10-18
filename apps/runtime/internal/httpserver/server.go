@@ -1,5 +1,5 @@
 // [INPUT]: 依赖宿主 token、Origin 白名单和业务连接回调。
-// [OUTPUT]: 提供回环 HTTP 服务、ACP WebSocket 传输及受限路由入口。
+// [OUTPUT]: 提供回环 HTTP、ACP 与独立终端 WebSocket 的鉴权及路由入口。
 // [POS]: 本机传输边界；在业务请求前检查 Host、Origin 和凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package httpserver 是 runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：
@@ -44,6 +44,7 @@ var (
 
 // Options 配置本机 HTTP 面。
 type Options struct {
+	Terminal func(http.ResponseWriter, *http.Request)
 	// Origins 是放行的页面来源，如 app://monkeyai
 	Origins []string
 	// Token 是宿主给的本机连接 token（base64url 的 32 字节）
@@ -61,6 +62,7 @@ type Options struct {
 
 // Server 是正在监听的本机 HTTP 面。
 type Server struct {
+	cancel   context.CancelFunc
 	Port     int
 	server   *http.Server
 	listener net.Listener
@@ -79,7 +81,8 @@ func Start(opts Options) (*Server, error) {
 		return nil, err
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
-	s := &Server{Port: port, listener: listener, done: make(chan struct{})}
+	lifetime, cancel := context.WithCancel(context.Background())
+	s := &Server{Port: port, listener: listener, done: make(chan struct{}), cancel: cancel}
 	h := &handler{opts: opts, host: "127.0.0.1:" + strconv.Itoa(port), server: s}
 	if h.opts.MaxFrameBytes <= 0 {
 		h.opts.MaxFrameBytes = defaultMaxFrame
@@ -88,7 +91,7 @@ func Start(opts Options) (*Server, error) {
 	for _, origin := range opts.Origins {
 		h.origins[origin] = struct{}{}
 	}
-	s.server = &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second}
+	s.server = &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second, BaseContext: func(net.Listener) context.Context { return lifetime }}
 	go func() {
 		defer close(s.done)
 		if err := s.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) && opts.Log != nil {
@@ -102,6 +105,7 @@ func Start(opts Options) (*Server, error) {
 // 串起来就吃光了 9 秒的退出预算，会话落盘与引擎收尾就来不及做）。页面与能力进程把断开当作重连信号，不需要握手。
 func (s *Server) Close() {
 	s.closing.Do(func() {
+		s.cancel()
 		s.conns.Range(func(key, _ any) bool {
 			_ = key.(*websocket.Conn).CloseNow()
 			return true
@@ -192,10 +196,14 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 	status := h.screen(r)
-	if status == 0 && !h.subprotocolToken(r) {
+	protocol := ACPSubprotocol
+	if r.URL.Path == TerminalPath {
+		protocol = TerminalSubprotocol
+	}
+	if status == 0 && !h.subprotocolToken(r, protocol) {
 		status = http.StatusUnauthorized
 	}
-	if status == 0 && r.URL.Path != ACPPath {
+	if status == 0 && r.URL.Path != ACPPath && (r.URL.Path != TerminalPath || h.opts.Terminal == nil) {
 		status = http.StatusNotFound
 	}
 	if status != 0 {
@@ -203,6 +211,10 @@ func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Connection", "close")
 		w.Header().Set("Content-Length", "0")
 		w.WriteHeader(status)
+		return
+	}
+	if r.URL.Path == TerminalPath {
+		h.opts.Terminal(w, r)
 		return
 	}
 	// 来源已经查过；子协议里带着 token，服务端只回选协议名，token 不会出现在响应里
@@ -223,7 +235,7 @@ func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 // Forget 在连接结束后把它从关停名单里去掉。
 func (s *Server) Forget(conn *websocket.Conn) { s.conns.Delete(conn) }
 
-func (h *handler) subprotocolToken(r *http.Request) bool {
+func (h *handler) subprotocolToken(r *http.Request, protocol string) bool {
 	var offered []string
 	for _, header := range r.Header.Values("Sec-WebSocket-Protocol") {
 		for _, value := range strings.Split(header, ",") {
@@ -233,7 +245,7 @@ func (h *handler) subprotocolToken(r *http.Request) bool {
 	hasProtocol := false
 	presented := ""
 	for _, value := range offered {
-		if value == ACPSubprotocol {
+		if value == protocol {
 			hasProtocol = true
 		}
 		if presented == "" && strings.HasPrefix(value, TokenSubprotocol) {

@@ -12,14 +12,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { electronLock } from './electron-win7.mjs'
 import { inspectPe, peUnsignedPayload } from './pe-file.mjs'
-import { inspectWin7Native, nativeLock } from './native-win7.mjs'
+import { inspectWin7Native, inspectRuntimeWinpty, nativeLock } from './native-win7.mjs'
 import { toolchainLock, inspectWin7Go } from './win7-toolchain.mjs'
 import { resolveEngineSource } from './engine-source.mjs'
 import { inspectWin7Imports } from './win7-imports.mjs'
 import { inspectWin7Ripgrep, ripgrepOutput } from './ripgrep-win7.mjs'
 import { digest as rustDigest, inspectRustBinary, inspectRustBuildHost, officeLock, treeHash } from './rust-win7.mjs'
 import { analyzeStylesheets } from './win7-css.mjs'
-import { resourcesProblems, WIN7_BUILD_FILES } from './package-manifest.mjs'
+import { resourcesProblems, WIN7_BUILD_FILES, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { appContentsProblems } from './package-contents.mjs'
 import { powerShellProvenance, verifyPowerShellPayload } from './powershell-win7.mjs'
 import { inspectSignature } from './win-sign.mjs'
@@ -154,6 +154,15 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   equal(digest(peUnsignedPayload(runtimeData)), runtimeRecord.payloadSha256, 'runtime payload')
   equal(digest(regular(join(desktop, 'resources/bin/win-x64/monkeyai-runtime.exe'))), runtimeRecord.sha256, 'source runtime')
   inspectWin7Go(runtimeData, 'monkeyai-runtime')
+  equal(runtimeRecord.buildTags, ['monkeyai_win7'], 'runtime terminal build target')
+  equal(runtimeRecord.licenses?.file, RUNTIME_LICENSE_FILE, 'runtime license name')
+  equal(digest(regular(join(resources, 'bin', RUNTIME_LICENSE_FILE))), runtimeRecord.licenses.sha256, 'runtime licenses')
+  equal(runtimeRecord.terminal?.backend, 'winpty', 'runtime terminal backend')
+  equal(runtimeRecord.terminal?.source?.integrity, nativeLock.integrity, 'runtime WinPTY source')
+  equal(runtimeRecord.terminal?.source?.licenseSha256, nativeLock.licenseSha256, 'runtime WinPTY license')
+  const runtimeWinpty = inspectRuntimeWinpty(join(resources, 'bin/winpty'), { allowSigned: true })
+  const sourceRuntimeWinpty = inspectRuntimeWinpty(join(desktop, 'resources/bin/win-x64/winpty'))
+  equal(sourceRuntimeWinpty, runtimeRecord.terminal.files, 'runtime WinPTY build inputs')
   const office = json(join(resources, 'build/office-build.json'))
   const officeData = regular(join(resources, 'bin/office-preview-server.exe'))
   equal(office.channel, officeLock.channel, 'office nightly')
@@ -172,13 +181,13 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   for (const file of WIN7_BUILD_FILES) equal(digest(regular(join(resources, 'build', file))), digest(regular(join(desktop, 'resources/build', file))), `build record ${file}`)
   if (publishers) {
     const { publisherMatches } = await import('../apps/desktop-win7/src/adapters/publisher-dn.mts')
-    const signedFiles = [executable, ...['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe'].map(file => join(resources, 'bin', file)), ...(directoryOnly ? [] : [join(dirname(appOutDir), `MonkeyAI-${pkg.version}-win7-x64.exe`)])]
+    const signedFiles = [executable, ...['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'winpty/winpty-agent.exe'].map(file => join(resources, 'bin', file)), ...(directoryOnly ? [] : [join(dirname(appOutDir), `MonkeyAI-${pkg.version}-win7-x64.exe`)])]
     for (const file of signedFiles) {
       const signature = inspectSignature(file)
       if (!signature.signed || !publisherMatches(publishers, signature.subject)) throw new Error(`Publisher mismatch: ${file}`)
     }
   }
-  const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), rootPatchSha256: toolchainLock.rootPatch.sha256, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, native, updates }
+  const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, runtimeWinpty, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), rootPatchSha256: toolchainLock.rootPatch.sha256, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, native, updates }
   const reportFile = join(dirname(appOutDir), afterPack ? 'win7-assembly-verification.json' : 'win7-package-verification.json')
   mkdirSync(dirname(reportFile), { recursive: true })
   writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n')

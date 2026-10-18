@@ -27,8 +27,10 @@
 - `NativeViewport.tsx`：同步原生视图、截图和显示决策；入场与退场的有限 CSS 动画和侧栏共用逐帧跟踪。
 - `OfficePreview.tsx`：本机及远程 Office 预览入口；远程签名失效单次续签，迟到视图撤销，转换失败可重试。
 - `OfficePreviewViewport.tsx`：将 Office 宿主接口接入 NativeViewport。
-- `TerminalPane.tsx`：附着宿主终端，回放输出并同步输入、尺寸、主题与剪贴板。
-- `WorkspacePanel.tsx`：组合工作区页签；远程窗口禁用终端，浏览器与终端旧页签展示说明，不挂载本机交互视图；文件预览继续可用。
+- `TerminalPane.tsx`：显示目标 runtime 的终端，提供接管、创建、结束、恢复及剪贴板；打开外部链接失败只提示，不改终端连接。
+- `terminal-display.ts`：复用 xterm 显示和标题；与运行端共用滚动历史上限，保持 UTF-8 边界并隔离自动应答，按服务端尺寸渲染。
+- `TerminalListDialog.tsx`：活动终端占用、会话跳转与明确结束；配额满时仍可定位进程。
+- `WorkspacePanel.tsx`：组合工作区页签；终端只按目标能力开放，主动点击产生一次创建意图。
 - `WorkspaceToolbar.tsx`：文件路径导航、刷新、宿主文件定位和展示模式切换。
 - `embedded-browser-lease.ts`：协调工作区与设计画布对原生浏览器的占用。
 - `file-panel.css`：文件查看、源码、图片和文档预览的布局样式。

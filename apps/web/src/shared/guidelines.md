@@ -17,6 +17,8 @@
 
 子模块：
 
+- [theme/guidelines.md](theme/guidelines.md)：系统明暗与界面主题。
+
 - [prefs/guidelines.md](prefs/guidelines.md)：宿主偏好持久化与工作台间的界面同步。
 
 - [i18n/guidelines.md](i18n/guidelines.md)：语言切换与界面文案。
