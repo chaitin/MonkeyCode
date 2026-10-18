@@ -11,7 +11,7 @@ import { useUpdateStatus } from './useUpdateStatus'
 import { useUpdateDialog } from './dialog-store'
 import { AutoDownloadOption } from './AutoDownloadOption'
 import './update-dialog.css'
-import { errorMessage } from '@/shared/errors'
+import { friendlyError } from '@/shared/errors'
 
 export function UpdateDialog() {
   const { t } = useTranslation()
@@ -43,7 +43,7 @@ export function UpdateDialog() {
     let active = true
     setHistory(null)
     void host.getReleaseHistory().then(notes => { if (active) setHistory(notes) })
-      .catch(error => { if (active) { setHistory([]); setError(errorMessage(error)) } })
+      .catch(error => { if (active) { setHistory([]); setError(friendlyError(error, t)) } })
     return () => { active = false }
   }, [open, mode])
 
@@ -71,7 +71,7 @@ export function UpdateDialog() {
     choosing.current = true
     setBusy(true)
     setError('')
-    try { await action(); close() } catch (error) { setError(errorMessage(error)) }
+    try { await action(); close() } catch (error) { setError(friendlyError(error, t)) }
     finally { choosing.current = false; setBusy(false) }
   }
   const dismiss = () => {
@@ -82,11 +82,11 @@ export function UpdateDialog() {
   const download = () => {
     if (!status.version) return
     setError('')
-    void host.downloadUpdate(status.version).catch(error => setError(errorMessage(error)))
+    void host.downloadUpdate(status.version).catch(error => setError(friendlyError(error, t)))
   }
   const install = () => {
     setError('')
-    void host.installUpdate().catch(error => setError(errorMessage(error)))
+    void host.installUpdate().catch(error => setError(friendlyError(error, t)))
   }
   const description = hasRelease && !notesOnly
     ? t('settings.updates.versionChange', { current: currentVersion || '—', version: status.version })

@@ -5,7 +5,7 @@
 成员清单：
 
 - `fake-runtime-cli.mjs`：runtime CLI 进程替身；按场景模拟登录、退出、超时与保存握手。
-- `installer-launch-probe.nsi`：安装烟测的原生应用替身；仅向隔离安装目录追加启动参数，用于检查自动启动次数。
+- `installer-launch-probe.nsi`：安装烟测的原生应用替身；仅向所在目录追加启动参数，用于检查自动启动次数，并记下自己看到的临时目录；按需带文件版本（安装器据此核对装上的 exe），或以指定退出码替身失败的旧版卸载程序。
 - `installer-state-probe.nsi`：原生执行正式扩展，验证安装范围、提权前后的显示模式和日志对错误标志的隔离；不修改注册表或提权。每次 .onInit 追加一行轨迹到 probe-init.log（参数、安装范围、提权与静默状态），进程重启后可看出两个进程的状态差异。
 - `installer-ui-probe.ps1`：通过原子文件握手接收测试进程 PID，只支持 wizard（首次安装逐页确认）与 update（升级限时查询完成文案、满进度与界面响应）两种模式；破损产物的失败不校验弹窗，由退出码与 install.log 判定。窗口归属按「可执行文件路径相同」或「祖先链上有握手 PID」判定，不只看握手 PID：安装器在 .onInit 里 SetSilent 改变静默状态时会重启自己，实测重启后 PID 与路径都变了。必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，中文末字节会吃掉换行、让注释吞掉下一行代码而整份脚本解析失败。
 - `remote-device-connections.mjs`：真实 Desktop 票据缓存经中转重开窗口与读取旧会话；验证撤销后重新核验并恢复，不打印凭据。

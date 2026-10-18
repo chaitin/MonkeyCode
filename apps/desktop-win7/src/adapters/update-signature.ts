@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖共享发布者匹配、PowerShell 2.0 验签、文件摘要、父目录锁与安装前回调。
+ * [INPUT]: 依赖共享发布者匹配、PowerShell 2.0 验签、文件摘要、父目录锁、安装前回调与调用方追加的安装器环境。
  * [OUTPUT]: 提供签名验证、文件身份与受保护安装启动。
  * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -129,11 +129,15 @@ export function quoteWindowsArgument(value: string): string {
 }
 
 /** 安装器带锁启动后才完成；授权前等待宿主回收运行时。 */
-export async function installVerifiedUpdate(publishers: string[], file: string, args: string[], expectedSha512: string, options: { spawn?: SignatureSpawner; windowsDirectory?: string; timeout?: number; beforeLaunch?: () => Promise<void> } = {}): Promise<void> {
+export async function installVerifiedUpdate(publishers: string[], file: string, args: string[], expectedSha512: string, options: { spawn?: SignatureSpawner; windowsDirectory?: string; timeout?: number; beforeLaunch?: () => Promise<void>; env?: Record<string, string> } = {}): Promise<void> {
   validatePublishers(publishers)
   const before = await fingerprint(file)
   if (before.sha512 !== expectedSha512) throw new Error('Update no longer matches the downloaded release')
   const command = verifierCommand(file, options.windowsDirectory)
+  // 追加的环境（安装器临时目录）随验签进程传给安装器；不能改动验签自己用的变量
+  for (const [name, value] of Object.entries(options.env ?? {})) {
+    if (!/^(?:psmodulepath|monkeyai_verify_update_)/i.test(name)) command.env[name] = value
+  }
   command.env.MONKEYAI_VERIFY_UPDATE_MODE = 'install'
   command.env.MONKEYAI_VERIFY_UPDATE_ARGS = args.map(quoteWindowsArgument).join(' ')
   await new Promise<void>((resolve, reject) => {

@@ -22,7 +22,7 @@
 - `prepare-resources.mjs`：重建图标和字体镜像，移除过期文件；编码 NSIS 探针到独立资源目录。
 - `startup-smoke.mjs`：启动实际入口，定位工作台页面验证登录、能力和 profile；不把底层空白窗口当作界面。
 - `runtime-ipc-smoke.mjs`：真实 Electron 22 工作台验证端点、设备、状态和广播；崩溃重载使旧来源失效；--modern 验证现代宿主，账号和外部进程使用隔离替身。
-- `update-signature.test.mjs`：验证共享 Windows 公司名和 DN 配置、摘要、路径替换与安装授权握手。
-- `update-wiring.test.mjs`：验证更新控制器接入公司名配置、验签、摘要与运行时暂停／恢复。
+- `update-signature.test.mjs`：验证共享 Windows 公司名和 DN 配置、摘要、路径替换与安装授权握手；调用方追加的环境传给验签进程，但改不了验签自己的变量。
+- `update-wiring.test.mjs`：验证更新控制器接入公司名配置、验签、摘要与运行时暂停／恢复；受保护安装的同卷临时目录只经参数交给验签进程（查不到剩余空间也照用），宿主环境不变；验签期间关机或排定迁移时不回收运行时、不启动安装器。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

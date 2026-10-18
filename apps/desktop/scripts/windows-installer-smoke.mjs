@@ -1,6 +1,8 @@
 /**
  * [INPUT]: 依赖真实 electron-builder/NSIS、正式安装扩展和原生探针；原子文件握手协调界面观察。
- * [OUTPUT]: 编译安装器；Windows 验证首次安装、可见完成状态、升级、失败提示及日志状态。
+ * [OUTPUT]: 编译安装器；Windows 验证首次安装、可见完成状态、升级、失败提示及日志状态，
+ *           以及阶段日志、按客户端的方式换过临时目录的升级（旧版卸载不被结束、安装器还原环境）、
+ *           exe 与本次构建不符时重解后仍拒绝、旧版卸载失败即中止、卸载程序不见了照常升级。
  * [POS]: Windows 安装流程烟测；应用标识和名称均唯一，只安装临时替身，不调用签名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { installerTempDir, RESTORE_TEMP, RESTORE_TMP } from '../src/main/update-temp.ts'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder'))
@@ -48,6 +51,13 @@ async function waitForFile(file, timeout = 10_000) {
   }
 }
 
+let compiler
+
+/** 应用替身：带文件版本（安装器按它核对装上的 exe），可选退出码（替身失败的旧版卸载程序） */
+async function compileProbe(output, defines = []) {
+  await exec(compiler.path, ['-V2', '-INPUTCHARSET', 'UTF8', `-DPROBE_OUTPUT=${output}`, ...defines, join(desktop, 'scripts/fixtures/installer-launch-probe.nsi')], { env: { ...process.env, ...compiler.env }, timeout: 30_000 })
+}
+
 function preparePayload(version, missingStyle = false) {
   const html = `<!doctype html>\n<script type="module" crossorigin src="/assets/index-${version}.js"></script>\n<link rel="stylesheet" crossorigin href="/assets/index-${version}.css">\n`
   mkdirSync(web, { recursive: true })
@@ -61,8 +71,20 @@ function preparePayload(version, missingStyle = false) {
   writeFileSync(join(project, 'package.json'), JSON.stringify({ name: packageName, version, description: 'Isolated NSIS regression fixture', author: 'MonkeyAI', main: 'index.js' }))
 }
 
-async function buildInstaller(version, { extension = true, missingStyle = false, perMachine = false } = {}) {
+/**
+ * expectedProbeVersion：编译期脚本读另一份应用目录（exe 版本不同、app.asar 相同），安装包里装的却是 payload，
+ * 模拟「装上的 exe 不是本次构建的那个」
+ */
+async function buildInstaller(version, { extension = true, missingStyle = false, perMachine = false, probeVersion = version, expectedProbeVersion } = {}) {
   preparePayload(version, missingStyle)
+  await compileProbe(join(payload, executableName), [`-DPROBE_VERSION=${probeVersion}.0`])
+  let appDir = payload
+  if (expectedProbeVersion) {
+    appDir = join(directory, `expected-${version}`)
+    mkdirSync(join(appDir, 'resources'), { recursive: true })
+    copyFileSync(join(payload, 'resources', 'app.asar'), join(appDir, 'resources', 'app.asar'))
+    await compileProbe(join(appDir, executableName), [`-DPROBE_VERSION=${expectedProbeVersion}.0`])
+  }
   const nsis = { ...config.nsis, createDesktopShortcut: false, createStartMenuShortcut: false, perMachine }
   if (extension) nsis.include = join(desktop, config.nsis.include)
   else {
@@ -72,28 +94,34 @@ async function buildInstaller(version, { extension = true, missingStyle = false,
     delete nsis.uninstallDisplayName
   }
   const output = join(directory, 'installers', version)
-  await build({
-    projectDir: project,
-    prepackaged: payload,
-    targets: Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
-    publish: 'never',
-    config: {
-      appId: 'com.chaitin.' + packageName,
-      productName,
-      electronVersion: require('electron/package.json').version,
-      directories: { output },
-      artifactName: `installer-${version}.exe`,
-      win: { signExecutable: false, verifyUpdateCodeSignature: false },
-      nsis,
-      publish: null,
-    },
-  })
+  // 只在这次构建期间指定：之后编译的状态探针没有 exe 文件名，不能带着它
+  process.env.MONKEYAI_INSTALLER_APP_DIR = appDir
+  try {
+    await build({
+      projectDir: project,
+      prepackaged: payload,
+      targets: Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
+      publish: 'never',
+      config: {
+        appId: 'com.chaitin.' + packageName,
+        productName,
+        electronVersion: require('electron/package.json').version,
+        directories: { output },
+        artifactName: `installer-${version}.exe`,
+        win: { signExecutable: false, verifyUpdateCodeSignature: false },
+        nsis,
+        publish: null,
+      },
+    })
+  } finally {
+    delete process.env.MONKEYAI_INSTALLER_APP_DIR
+  }
   const installer = join(output, `installer-${version}.exe`)
   assert.ok(existsSync(installer))
   return installer
 }
 
-async function runInstaller(installer, args, expectedCode = 0, interaction) {
+async function runInstaller(installer, args, expectedCode = 0, interaction, env = process.env) {
   // 先等 PowerShell 编译完探针，再启动安装器，避免错过短暂的完成状态。
   const processFile = interaction && join(directory, `installer-observer-${randomUUID()}.pid`)
   const observeDialog = interaction
@@ -113,7 +141,7 @@ async function runInstaller(installer, args, expectedCode = 0, interaction) {
       ])
     }
     // NSIS 的 /D= 和 _?= 必须原样位于命令行末尾，不能套 Node 自动添加的引号。
-    child = spawn(installer, args, { argv0: `"${installer}"`, windowsVerbatimArguments: true, windowsHide: false, stdio: 'ignore' })
+    child = spawn(installer, args, { argv0: `"${installer}"`, windowsVerbatimArguments: true, windowsHide: false, stdio: 'ignore', env })
     let timedOut = false
     timer = setTimeout(() => { timedOut = true; child.kill() }, 60_000)
     const running = new Promise((resolve, reject) => {
@@ -175,14 +203,17 @@ let keepArtifacts = false
 try {
   mkdirSync(project, { recursive: true })
   mkdirSync(payload, { recursive: true })
-  const compiler = await getMakeNsisPath()
-  const probe = join(payload, executableName)
-  await exec(compiler.path, ['-V2', '-INPUTCHARSET', 'UTF8', `-DPROBE_OUTPUT=${probe}`, join(desktop, 'scripts/fixtures/installer-launch-probe.nsi')], { env: { ...process.env, ...compiler.env }, timeout: 30_000 })
+  compiler = await getMakeNsisPath()
+  // 预打包的替身没有 <输出目录>/win-unpacked：buildInstaller 用 MONKEYAI_INSTALLER_APP_DIR 告诉编译期脚本读哪份 exe 和 app.asar
   const oldInstaller = await buildInstaller('1.0.0', { extension: false })
   const newInstaller = await buildInstaller('1.0.1')
   const brokenInstaller = await buildInstaller('1.0.2', { missingStyle: true })
   // 全用户模式的编译覆盖用于防止引用仅在 per-user 模板里存在的变量。
   await buildInstaller('1.0.3', { perMachine: true })
+  // 装上的 exe 与编译期记下的不符：模拟旧 exe 没被换掉
+  const mismatchedInstaller = await buildInstaller('1.0.4', { probeVersion: '9.9.9', expectedProbeVersion: '1.0.4' })
+  const failingUninstaller = join(directory, 'failing-uninstaller.exe')
+  await compileProbe(failingUninstaller, ['-DPROBE_EXIT=2'])
   const stateProbe = join(directory, 'state-probe.exe')
   const flags = new NsisScriptGenerator()
   flags.flags(['updated', 'force-run'])
@@ -217,13 +248,23 @@ try {
     assert.ok(existsSync(join(installDir, `Uninstall ${productName}.exe`)))
     assert.equal(existsSync(launchProbe), false)
 
-    await runInstaller(newInstaller, ['--updated', '/S', '--force-run'], 0, { mode: 'update' })
+    // 像客户端在跨卷时那样把 TMP、TEMP 换到安装目录旁边：旧版卸载程序从那里运行，上游按安装目录前缀查杀进程时不能撞上它
+    const redirectedTemp = installerTempDir(installDir, productName)
+    mkdirSync(redirectedTemp, { recursive: true })
+    const originalTemp = process.env.TMP || process.env.TEMP
+    const redirected = { ...process.env, TMP: redirectedTemp, TEMP: redirectedTemp, [RESTORE_TMP]: originalTemp, [RESTORE_TEMP]: process.env.TEMP || originalTemp }
+    await runInstaller(newInstaller, ['--updated', '/S', '--force-run'], 0, { mode: 'update' }, redirected)
     await waitForFile(launchProbe)
+    assert.ok(!readFileSync(join(installDir, 'launch-temp.txt'), 'utf8').toLowerCase().includes('-update-temp'), '安装器打开的应用不能继承为卸载换过的临时目录')
     assert.deepEqual(readFileSync(launchProbe, 'utf8').trim().split(/\r?\n/), ['--updated'], '主动更新必须自动启动且只启动一次')
     const active = installLog()
     assert.match(active, /begin requested-progress=1 scope=CurrentUser/)
     assert.match(active, /progress-visible marquee=1/)
     assert.match(active, /payload-verified/)
+    // 各阶段按顺序进日志：关闭旧版本、卸载旧版本、复制、核对版本与 app.asar
+    const stages = ['closing-old-version', 'old-version-closed', 'uninstall-old-version scope=SHELL_CONTEXT result=ok', 'temp-restored names=TMP,TEMP', 'files-installed', 'identity-verified version=1.0.1.0 asar=ok', 'payload-verified']
+    assert.deepEqual(stages.map(stage => active.indexOf(stage) >= 0), stages.map(() => true), active)
+    assert.deepEqual(stages.map(stage => active.indexOf(stage)), [...stages.map(stage => active.indexOf(stage))].sort((a, b) => a - b), '阶段日志的顺序')
     assert.match(active, /update-complete/)
     assert.equal((active.match(/launch-result=(ok|fallback)/g) ?? []).length, 1)
     assert.ok(active.indexOf('payload-verified') < active.indexOf('update-complete'))
@@ -249,9 +290,41 @@ try {
     assert.match(failed, /verification-failed.*index-1\.0\.2\.css/)
     assert.doesNotMatch(failed, /payload-verified|update-complete|launch-result=/)
     assert.equal(existsSync(launchProbe), false)
-    console.log('Windows installer smoke passed: scopes, logging, first install, visible completion, background upgrades, preserved path, single launch, and payload verification failure.')
+
+    // exe 版本与本次构建不符：重解一次仍不符，报错退出、不启动
+    await runInstaller(mismatchedInstaller, ['--updated', '/S'], 2)
+    const mismatched = installLog()
+    assert.match(mismatched, /identity-mismatch kind=exe-version 9\.9\.9\.0 repair=extract/)
+    assert.match(mismatched, /repair-failed kind=exe-version 9\.9\.9\.0/)
+    assert.match(mismatched, /identity-failed kind=exe-version 9\.9\.9\.0/)
+    assert.doesNotMatch(mismatched, /payload-verified|update-complete|launch-result=/)
+    assert.equal(existsSync(launchProbe), false)
+
+    // 旧版卸载程序返回失败：不再覆盖安装目录，直接报错退出。真卸载程序先留一份，收尾时放回去
+    const uninstaller = join(installDir, `Uninstall ${productName}.exe`)
+    const realUninstaller = join(directory, 'real-uninstaller.exe')
+    copyFileSync(uninstaller, realUninstaller)
+    copyFileSync(failingUninstaller, uninstaller)
+    try {
+      await runInstaller(newInstaller, ['--updated', '/S'], 2)
+    } finally {
+      copyFileSync(realUninstaller, uninstaller)
+    }
+    const blocked = installLog()
+    assert.match(blocked, /uninstall-old-version scope=SHELL_CONTEXT result=exit=2/)
+    assert.doesNotMatch(blocked, /files-installed|payload-verified|launch-result=/)
+
+    // 卸载程序不见了（被杀毒软件隔离、被删）：照上游继续覆盖，装完核对通过就算成功，不能让这个目录再也更新不了
+    rmSync(uninstaller)
+    await runInstaller(newInstaller, ['--updated', '/S'])
+    const orphaned = installLog()
+    assert.match(orphaned, /uninstall-old-version scope=SHELL_CONTEXT result=launch-failed/)
+    assert.match(orphaned, /identity-verified version=1\.0\.1\.0 asar=ok/)
+    assert.match(orphaned, /payload-verified/)
+    assert.ok(existsSync(uninstaller), '新安装写回了卸载程序，收尾时还能卸载')
+    console.log('Windows installer smoke passed: scopes, logging, stage log order, redirected temp upgrade, first install, visible completion, background upgrades, preserved path, single launch, payload verification failure, version mismatch after repair, failed old uninstaller, and missing old uninstaller.')
   } else {
-    console.log('NSIS compilation passed for original, visible-update, failed-payload, and per-machine installers. Native execution requires Windows.')
+    console.log('NSIS compilation passed for original, visible-update, failed-payload, per-machine, and version-mismatch installers. Native execution requires Windows.')
   }
 } catch (error) {
   keepArtifacts = true

@@ -50,7 +50,7 @@ export const platform: DesktopPlatform = {
   terminalOptions: { useConpty: false, useConptyDll: false },
   updateSecurity: {
     verify: verifyUpdateSignature,
-    install: (publishers, file, args, sha512, beforeLaunch) => installVerifiedUpdate(publishers, file, args, sha512, { beforeLaunch }),
+    install: (publishers, file, args, sha512, beforeLaunch, env) => installVerifiedUpdate(publishers, file, args, sha512, { beforeLaunch, env }),
   },
   appName: 'MonkeyAI Legacy',
   appScheme: 'monkeyai-legacy',

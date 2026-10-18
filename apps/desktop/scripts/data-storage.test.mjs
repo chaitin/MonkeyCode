@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖 data-storage 源码、真实的位置记录与迁移文件操作，以及 Electron、账号与重启入口的替身。
- * [OUTPUT]: 验证数据存储位置 IPC 的选择、确认与锁定（含不能选的保留位置、Windows 以外不能更改），记录损坏时不覆盖，启动后的标识补写与残留标识清理、旧数据删除前的确认与范围、失败残留收拾。
+ * [OUTPUT]: 验证数据存储位置 IPC 的选择、确认与锁定（含不能选的保留位置、Windows 以外不能更改、更新正在安装时不能更改，含确认途中开始安装），迁移排定的状态，
+ *           记录损坏时不覆盖，启动后的标识补写与残留标识清理、旧数据删除前的确认与范围、失败残留收拾。
  * [POS]: 正常模式下数据存储位置宿主的测试；迁移窗口与恢复对话框由 data-location-smoke.mjs 在真实 Electron 里覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -130,6 +131,47 @@ test('choosing a folder plans a copy and confirming schedules the migration and 
   assert.equal(pending.deleteSource, true)
   assert.equal(pending.pid, process.pid, '迁移窗口等这个进程退干净再读源目录')
   assert.equal(await f.failure(f.invoke('data-location:apply', plan.token, true, false)), ErrorCode.dataLocationExpired, 'a plan is used once')
+})
+
+test('an update being installed blocks choosing and confirming a new location; scheduling a move is visible to the updater', async (t) => {
+  const f = fixture(t)
+  const drive = join(f.root, 'D')
+  mkdirSync(drive)
+  f.state.picked = drive
+  let installing = false
+  f.setup({ updateInstalling: () => installing })
+  assert.equal(f.storage.migrationScheduled(), false)
+  const plan = await f.invoke('data-location:pick')
+  // 安装器即将启动：它会结束重启后的迁移窗口
+  installing = true
+  assert.equal(await f.failure(f.invoke('data-location:pick')), ErrorCode.updateInProgress)
+  assert.equal(await f.failure(f.invoke('data-location:apply', plan.token, true, false)), ErrorCode.updateInProgress)
+  assert.equal(f.record()?.pending, undefined, '被拒绝时不写待执行的迁移')
+  assert.deepEqual(f.calls, [])
+  installing = false
+  await f.invoke('data-location:apply', plan.token, true, false)
+  assert.equal(f.storage.migrationScheduled(), true, '被拒的确认没有用掉这次选择；排定之后更新器不再安装')
+  await settle()
+  assert.deepEqual(f.calls, ['skip-install', 'relaunch', 'quit'])
+})
+
+test('an update that starts installing while the new folder is being prepared still blocks the move', async (t) => {
+  const f = fixture(t)
+  const drive = join(f.root, 'D')
+  mkdirSync(drive)
+  f.state.picked = drive
+  let checks = 0
+  let installingAfter = Infinity
+  f.setup({ updateInstalling: () => ++checks > installingAfter })
+  const plan = await f.invoke('data-location:pick')
+  // 确认开始时还没在安装；新建目标、设置权限的这段时间里开始安装
+  installingAfter = checks + 1
+  assert.equal(await f.failure(f.invoke('data-location:apply', plan.token, true, false)), ErrorCode.updateInProgress)
+  assert.equal(checks, installingAfter + 1, '设置完权限、置位之前又查了一次')
+  assert.equal(f.storage.migrationScheduled(), false)
+  assert.equal(f.record()?.pending, undefined)
+  assert.equal(existsSync(plan.target), false, '这次新建的目标文件夹收掉')
+  assert.deepEqual(f.calls, [])
 })
 
 test('the folder that holds the location record cannot become the data folder', async (t) => {

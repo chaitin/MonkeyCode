@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API。
- * [OUTPUT]: 提供 modernPlatform，按逻辑工作台归属组合页面与原生预览。
+ * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API，以及 MONKEYAI_CONPTY_DLL 回退开关。
+ * [OUTPUT]: 提供 modernPlatform，按逻辑工作台归属组合页面与原生预览；Windows 终端默认用 node-pty 自带的 ConPTY。
  * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,6 +45,10 @@ export const modernPlatform: DesktopPlatform = {
   updateUrlEnvironment: 'MONKEYAI_UPDATE_URL',
   userDataEnvironment: 'MONKEYAI_USER_DATA',
   WebSocket,
+  // node-pty 自带的 conpty.dll 结束终端时直接关闭伪终端；系统自带的 ConPTY 要 fork 一个查询代理，
+  // 而 RunAsNode 熔断关闭后 fork 出来的是一个完整的应用实例（docs/WINDOWS-UPDATE-HARDENING-PLAN.md 4.6）。
+  // 现场出问题时设 MONKEYAI_CONPTY_DLL=0 退回系统 ConPTY
+  ...(process.platform === 'win32' && process.env.MONKEYAI_CONPTY_DLL !== '0' ? { terminalOptions: { useConptyDll: true } } : {}),
   createWorkbench(ownerId, windowId, preferences) {
     let owner = BrowserWindow.fromId(windowId)
     if (!owner || workbenches.has(ownerId)) throw new Error('Invalid workbench owner')

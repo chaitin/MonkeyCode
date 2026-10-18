@@ -108,6 +108,7 @@ export const ErrorCode = {
   // 更新
   updateNotAvailable: 'update_not_available',
   updateNotReady: 'update_not_ready',
+  updateInProgress: 'update_in_progress', // 更新正在安装、即将退出：这时不能再排定数据位置迁移
   invalidUpdatePreference: 'invalid_update_preference',
   invalidUpdateVersion: 'invalid_update_version',
 
@@ -148,6 +149,7 @@ export const ErrorCode = {
   dataLocationUnsupported: 'data_location_unsupported', // 目标文件系统建不了符号链接（Linux 上的 FAT32 / exFAT），Chromium 单实例锁会失败
   dataLocationRecord: 'data_location_record', // 位置记录读不出来或写不进去，不能更改位置
   dataLocationInUse: 'data_location_in_use', // 上一个实例迟迟没有退出，源数据还在被使用
+  dataMigrationPending: 'data_migration_pending', // 数据位置迁移已排定、正在重启：这次不安装更新，迁移完成后再装
 
   // 工作区能力：浏览器、HTML 预览、终端
   workspaceHostUnavailable: 'workspace_host_unavailable',

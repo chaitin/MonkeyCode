@@ -1,5 +1,9 @@
-; [INPUT]: 依赖共享 windows-branding.nsh、electron-builder 升级标志、安装范围、MUI/Win32 控件与 Web 构建入口。
-; [OUTPUT]: 主动更新显示活动进度、校验后填满并短暂显示完成，再自动启动；后台更新静默；按安装器语言提供产品名 LangString。
+; [INPUT]: 依赖共享 windows-branding.nsh、installer-payload-defines.mjs 生成的版本与哈希、electron-builder 升级标志、安装范围、
+;          上游的进程检查与卸载结果钩子、MUI/Win32 控件与 Web 构建入口。
+; [OUTPUT]: 主动更新显示活动进度和关闭、移除、复制、检查各阶段的文案，校验后填满并短暂显示完成，再自动启动；后台更新静默；
+;           旧版卸载程序运行后失败即中止（启动不了时照上游继续），卸载完旧版后还原客户端换过的临时目录；
+;           装上的 exe 文件版本或 app.asar 与本次构建不符时重新解压一次，仍不符就报错退出、不启动；
+;           各阶段写进 install.log；按安装器语言提供产品名 LangString。
 ; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程；快捷方式和卸载条目的名字交给上游按 LangString 处理。
 ; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 
@@ -9,6 +13,11 @@
 ; -WX 下打包的每种语言都得有一条（installer-fixtures.test.mjs 核对与 electron-builder 的语言表一致）。
 ; exe、安装目录、卸载程序文件名仍是 ${PRODUCT_NAME}。
 !include "${__FILEDIR__}/windows-branding.nsh"
+
+; --- 定义了 customCheckAppRunning 之后，上游（allowOnlyOneInstallerInstance.nsh）不再引入 getProcessInfo.nsh、不再声明 $pid，
+; 而下面包进来的上游检查仍要用它们；安装器和卸载程序两边都在这里补上 ---
+!include "getProcessInfo.nsh"
+Var pid
 
 !ifndef BUILD_UNINSTALLER
 !include LogicLib.nsh
@@ -24,6 +33,42 @@
 !searchparse /file "${PROJECT_DIR}/../web/dist/index.html" 'src="/assets/' MONKEYAI_ENTRY_SCRIPT '"'
 !searchparse /file "${PROJECT_DIR}/../web/dist/index.html" 'rel="stylesheet" crossorigin href="/assets/' MONKEYAI_ENTRY_STYLE '"'
 
+; --- 本次构建的 exe 版本与 app.asar 哈希：编译期由脚本从本架构的应用目录算出，安装后核对装上的文件来自同一次构建。
+; 应用目录由 7z 包所在的输出目录推出（多架构安装器只核对版本）；找不到或版本对不上时脚本失败，打包随之中止 ---
+!tempfile MONKEYAI_PAYLOAD_DEFINES
+!define MONKEYAI_PAYLOAD_ARGS ""
+!ifdef APP_BUILD_DIR
+  !define /redef MONKEYAI_PAYLOAD_ARGS `${MONKEYAI_PAYLOAD_ARGS} "--app-dir=${APP_BUILD_DIR}"`
+!endif
+!ifdef APP_64
+  !define /redef MONKEYAI_PAYLOAD_ARGS `${MONKEYAI_PAYLOAD_ARGS} "--x64=${APP_64}"`
+!endif
+!ifdef APP_ARM64
+  !define /redef MONKEYAI_PAYLOAD_ARGS `${MONKEYAI_PAYLOAD_ARGS} "--arm64=${APP_ARM64}"`
+!endif
+!ifdef APP_32
+  !define /redef MONKEYAI_PAYLOAD_ARGS `${MONKEYAI_PAYLOAD_ARGS} "--ia32=${APP_32}"`
+!endif
+; 期望的 exe 版本从本次构建的 exe 里读：带预发布后缀的版本号，electron-builder 写进 exe 的不是字面上的三段
+!ifdef PRODUCT_FILENAME
+  !define /redef MONKEYAI_PAYLOAD_ARGS `${MONKEYAI_PAYLOAD_ARGS} "--exe=${PRODUCT_FILENAME}.exe"`
+!endif
+!system `node "${__FILEDIR__}/installer-payload-defines.mjs" "--version=${VERSION}" "--out=${MONKEYAI_PAYLOAD_DEFINES}"${MONKEYAI_PAYLOAD_ARGS}` = 0
+!include "${MONKEYAI_PAYLOAD_DEFINES}"
+!delfile "${MONKEYAI_PAYLOAD_DEFINES}"
+!undef MONKEYAI_PAYLOAD_DEFINES
+!undef MONKEYAI_PAYLOAD_ARGS
+!ifdef MONKEYAI_SKIP_EXE_VERSION
+  !define MONKEYAI_VERSION_LOG "skipped"
+!else
+  !define MONKEYAI_VERSION_LOG "${MONKEYAI_EXPECTED_VERSION}"
+!endif
+!ifdef MONKEYAI_PAYLOAD_UNKNOWN
+  !define MONKEYAI_ASAR_LOG "skipped"
+!else
+  !define MONKEYAI_ASAR_LOG "ok"
+!endif
+
 Var MonkeyAIVisibleUpdate
 Var MonkeyAIValidated
 Var MonkeyAILaunched
@@ -37,6 +82,13 @@ Var MonkeyAICompleteTitle
 Var MonkeyAIStartingText
 Var MonkeyAIFailureText
 Var MonkeyAILaunchFailureText
+Var MonkeyAIIdentityFailure
+Var MonkeyAIClosingText
+Var MonkeyAIRemovingText
+Var MonkeyAICopyingText
+Var MonkeyAIRepairingText
+Var MonkeyAIUninstallFailedText
+Var MonkeyAIIdentityFailedText
 
 ; --- 旧客户端已经发送 --updated /S --force-run，无需先升级客户端调用方式 ---
 !macro customInit
@@ -85,7 +137,69 @@ Var MonkeyAILaunchFailureText
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW MonkeyAIShowUpdateProgress
 !macroend
 
+; --- 旧版本卸载的结果：上游定义了这个钩子就只插入它并直接返回，日志、中止都由这里负责。
+; 卸载程序运行了却失败（文件被占用时它会把挪走的文件放回去并返回非零）：中止，不往旧文件上覆盖。
+; 卸载程序根本启动不了（被隔离、被删、被策略拦下）：照上游继续，否则这个目录永远更新、重装、卸载不了；
+; 覆盖后的 exe 版本与 app.asar 由 customInstall 核对 ---
+!macro customUnInstallCheck
+  Push $5
+  ${If} ${Errors}
+    StrCpy $5 "launch-failed"
+  ${ElseIf} $R0 != 0
+    StrCpy $5 "exit=$R0"
+  ${Else}
+    StrCpy $5 "ok"
+  ${EndIf}
+  Push "uninstall-old-version scope=$rootKey_uninstallResult result=$5"
+  Call MonkeyAIInstallLog
+  ${If} $5 != "ok"
+  ${AndIf} $5 != "launch-failed"
+    MessageBox MB_OK|MB_ICONSTOP "$MonkeyAIUninstallFailedText$\r$\n$\r$\nInstaller: $EXEPATH$\r$\nLog: $MonkeyAILogPath" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  ${If} $MonkeyAIVisibleUpdate == "1"
+    !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAICopyingText"
+  ${EndIf}
+  Pop $5
+!macroend
+
+!macro customUnInstallCheckCurrentUser
+  !insertmacro customUnInstallCheck
+!macroend
+
+; --- 装上的 exe 或 app.asar 与本次构建不符（旧进程占着 exe、复制落到了非原子的覆盖）：结束安装目录里残留的进程，
+; 从 $PLUGINSDIR 里的 7z 包重新解压一次再核对。内置压缩器或 zip 包没有可重解的包，只记一笔 ---
+!macro MonkeyAIRepairPayload
+  !ifdef APP_BUILD_DIR | ZIP_COMPRESSION
+    Push "identity-mismatch kind=$MonkeyAIIdentityFailure repair=unavailable"
+    Call MonkeyAIInstallLog
+  !else
+    Push "identity-mismatch kind=$MonkeyAIIdentityFailure repair=extract"
+    Call MonkeyAIInstallLog
+    ${If} $MonkeyAIVisibleUpdate == "1"
+      !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIRepairingText"
+    ${EndIf}
+    ; 提权后的内层实例没跑过上游的进程检查，$pid 与 PowerShell 探测结果都没有：不查杀，只重解
+    ${IfNot} ${UAC_IsInnerInstance}
+      !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 1
+    ${EndIf}
+    Sleep 2000
+    SetOutPath $INSTDIR
+    Nsis7z::Extract "$PLUGINSDIR\app-$packageArch.${COMPRESSION_METHOD}"
+    Call MonkeyAIVerifyIdentity
+    ${If} $MonkeyAIIdentityFailure == ""
+      Push "repair-succeeded"
+    ${Else}
+      Push "repair-failed kind=$MonkeyAIIdentityFailure"
+    ${EndIf}
+    Call MonkeyAIInstallLog
+  !endif
+!macroend
+
 !macro customInstall
+  ; 所有卸载都已做完：之后打开的应用不该再继承为卸载换过的临时目录
+  Call MonkeyAIRestoreTemp
   Push "files-installed scope=$installMode directory=$INSTDIR"
   Call MonkeyAIInstallLog
   ${If} $MonkeyAIVisibleUpdate == "1"
@@ -99,6 +213,20 @@ Var MonkeyAILaunchFailureText
     SetErrorLevel 2
     Quit
   ${EndIf}
+  Call MonkeyAIVerifyIdentity
+  ${If} $MonkeyAIIdentityFailure != ""
+    !insertmacro MonkeyAIRepairPayload
+  ${EndIf}
+  ${If} $MonkeyAIIdentityFailure != ""
+    ; 混着新旧文件的程序启动即被 asar 完整性校验拒绝：报错退出，不启动
+    Push "identity-failed kind=$MonkeyAIIdentityFailure"
+    Call MonkeyAIInstallLog
+    MessageBox MB_OK|MB_ICONSTOP "$MonkeyAIIdentityFailedText$\r$\n$\r$\nInstaller: $EXEPATH$\r$\nLog: $MonkeyAILogPath" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  Push "identity-verified version=${MONKEYAI_VERSION_LOG} asar=${MONKEYAI_ASAR_LOG}"
+  Call MonkeyAIInstallLog
   StrCpy $MonkeyAIValidated "1"
   Push "payload-verified"
   Call MonkeyAIInstallLog
@@ -124,6 +252,27 @@ Var MonkeyAILaunchFailureText
 !macroend
 
 !endif
+
+; --- 关闭旧版本：包一层上游检查（PowerShell 探测、按安装目录查杀照旧），前后写日志、换阶段文案。
+; 卸载程序的 un.checkAppRunning 也插入这里，只有上游检查本身 ---
+!macro customCheckAppRunning
+  !ifndef BUILD_UNINSTALLER
+    ${If} $MonkeyAIVisibleUpdate == "1"
+      !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIClosingText"
+    ${EndIf}
+    Push "closing-old-version"
+    Call MonkeyAIInstallLog
+  !endif
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro _CHECK_APP_RUNNING
+  !ifndef BUILD_UNINSTALLER
+    Push "old-version-closed powershell=$IsPowerShellAvailable"
+    Call MonkeyAIInstallLog
+    ${If} $MonkeyAIVisibleUpdate == "1"
+      !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIRemovingText"
+    ${EndIf}
+  !endif
+!macroend
 
 !macro customHeader
   !insertmacro MonkeyAILangStrings "MonkeyAI" "百智办公"
@@ -168,6 +317,12 @@ Var MonkeyAILaunchFailureText
     StrCpy $MonkeyAIStartingText "Starting $(monkeyaiName)..."
     StrCpy $MonkeyAIFailureText "Installation is incomplete. An application file is missing, empty, or unreadable. Please run the installer again."
     StrCpy $MonkeyAILaunchFailureText "The update is installed, but the app could not be opened. Please start it from the shortcut."
+    StrCpy $MonkeyAIClosingText "Closing the previous version..."
+    StrCpy $MonkeyAIRemovingText "Removing the previous version's files..."
+    StrCpy $MonkeyAICopyingText "Copying the new files..."
+    StrCpy $MonkeyAIRepairingText "Some files were not replaced. Copying them again..."
+    StrCpy $MonkeyAIUninstallFailedText "The previous version could not be removed, so the update was not installed. Close $(monkeyaiName) and run the installer again."
+    StrCpy $MonkeyAIIdentityFailedText "Installation is incomplete: some files are still from the previous version. End $(monkeyaiName) in Task Manager, then run the installer again."
     IntOp $0 $LANGUAGE & 0x3ff
     ${If} $0 == 4
       StrCpy $MonkeyAIUpdateTitle "正在更新$(monkeyaiName)"
@@ -177,6 +332,12 @@ Var MonkeyAILaunchFailureText
       StrCpy $MonkeyAIStartingText "正在启动$(monkeyaiName)…"
       StrCpy $MonkeyAIFailureText "安装未完成：应用文件缺失、为空或暂时无法读取。请重新运行安装包。"
       StrCpy $MonkeyAILaunchFailureText "更新已安装，但无法自动打开应用。请通过快捷方式启动。"
+      StrCpy $MonkeyAIClosingText "正在关闭旧版本…"
+      StrCpy $MonkeyAIRemovingText "正在移除旧版本的文件…"
+      StrCpy $MonkeyAICopyingText "正在复制新文件…"
+      StrCpy $MonkeyAIRepairingText "有文件没能替换，正在重新复制…"
+      StrCpy $MonkeyAIUninstallFailedText "旧版本没能移除，更新没有安装。请关闭$(monkeyaiName)后重新运行安装包。"
+      StrCpy $MonkeyAIIdentityFailedText "安装未完成：部分文件仍是旧版本。请在任务管理器中结束$(monkeyaiName)后重新运行安装包。"
     ${EndIf}
     Push "begin requested-progress=$MonkeyAIVisibleUpdate scope=$installMode directory=$INSTDIR"
     Call MonkeyAIInstallLog
@@ -333,6 +494,85 @@ Var MonkeyAILaunchFailureText
     Call MonkeyAICheckFile
     Push "resources\web\assets\${MONKEYAI_ENTRY_STYLE}"
     Call MonkeyAICheckFile
+  FunctionEnd
+
+  ; 客户端为了让卸载旧版的改名留在同一个卷上，把 TMP、TEMP 换到了安装目录旁边，原值放在 MONKEYAI_RESTORE_* 里（update-temp.ts）。
+  ; 卸载做完后还原本进程的环境：安装器之后打开的应用（找不到桌面外壳时直接启动）不再继承那个目录。
+  ; $TEMP 与 $PLUGINSDIR 在启动时已经定下，改环境不影响它们
+  Function MonkeyAIRestoreTemp
+    Push $0
+    Push $1
+    StrCpy $1 ""
+    ClearErrors
+    ReadEnvStr $0 MONKEYAI_RESTORE_TMP
+    ${IfNot} ${Errors}
+    ${AndIf} $0 != ""
+      System::Call 'kernel32::SetEnvironmentVariableW(w "TMP", w r0) i'
+      System::Call 'kernel32::SetEnvironmentVariableW(w "MONKEYAI_RESTORE_TMP", p 0) i'
+      StrCpy $1 "TMP"
+    ${EndIf}
+    ClearErrors
+    ReadEnvStr $0 MONKEYAI_RESTORE_TEMP
+    ${IfNot} ${Errors}
+    ${AndIf} $0 != ""
+      System::Call 'kernel32::SetEnvironmentVariableW(w "TEMP", w r0) i'
+      System::Call 'kernel32::SetEnvironmentVariableW(w "MONKEYAI_RESTORE_TEMP", p 0) i'
+      ${If} $1 == ""
+        StrCpy $1 "TEMP"
+      ${Else}
+        StrCpy $1 "$1,TEMP"
+      ${EndIf}
+    ${EndIf}
+    ${If} $1 != ""
+      Push "temp-restored names=$1"
+      Call MonkeyAIInstallLog
+    ${EndIf}
+    ClearErrors
+    Pop $1
+    Pop $0
+  FunctionEnd
+
+  ; 装上的 exe 文件版本与 app.asar 的 SHA-256 都要等于编译期从本次构建记下的值。混着新旧文件的安装（旧 exe 被占着没换掉、
+  ; asar 换了一半）启动时会被 Electron 的 asar 完整性校验拒绝，只查文件在不在拦不住它
+  Function MonkeyAIVerifyIdentity
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    StrCpy $MonkeyAIIdentityFailure ""
+    !ifndef MONKEYAI_SKIP_EXE_VERSION
+      ClearErrors
+      GetDLLVersion "$INSTDIR\${APP_EXECUTABLE_FILENAME}" $0 $1
+      ${If} ${Errors}
+        StrCpy $MonkeyAIIdentityFailure "exe-version unreadable"
+      ${Else}
+        ; 从 exe 读出期望值时比较全部四段，按版本号推出时只比较前三段（掩码去掉构建号）
+        IntOp $2 $1 & ${MONKEYAI_EXPECTED_VERSION_LS_MASK}
+        ${If} $0 <> ${MONKEYAI_EXPECTED_VERSION_MS}
+        ${OrIf} $2 <> ${MONKEYAI_EXPECTED_VERSION_LS}
+          IntOp $3 $0 >> 16
+          IntOp $3 $3 & 0xFFFF
+          IntOp $0 $0 & 0xFFFF
+          IntOp $2 $1 >> 16
+          IntOp $2 $2 & 0xFFFF
+          IntOp $1 $1 & 0xFFFF
+          StrCpy $MonkeyAIIdentityFailure "exe-version $3.$0.$2.$1"
+        ${EndIf}
+      ${EndIf}
+    !endif
+    !ifndef MONKEYAI_PAYLOAD_UNKNOWN
+      ${If} $MonkeyAIIdentityFailure == ""
+        ${StdUtils.HashFile} $0 "SHA2-256" "$INSTDIR\resources\app.asar"
+        ${If} $0 != "${MONKEYAI_ASAR_SHA256}"
+          StrCpy $MonkeyAIIdentityFailure "asar-hash $0"
+        ${EndIf}
+      ${EndIf}
+    !endif
+    ClearErrors
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
   FunctionEnd
 
   Function MonkeyAIUpdateFinish
