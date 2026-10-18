@@ -56,12 +56,20 @@ function defaultLogsDirectory(): string {
   return directory
 }
 
+/**
+ * 目录与文件的权限。
+ * 其他平台保持 700/600：只有当前用户能读，日志里的路径与会话 id 不跟着系统日志收集走。
+ * 鸿蒙例外：应用私有目录本身只有本应用可达，但 hdc shell 也是在沙箱外唯一能拿到日志的身份，
+ * 700/600 会让设备上的日志彻底不可读取（主进程 console 不进 hilog）。开发期的可观测性优先。
+ */
+const LOG_MODE = (process.platform as string) === 'ohos' ? { dir: 0o755, file: 0o644 } : { dir: 0o700, file: 0o600 }
+
 export function setupLogging(directory = defaultLogsDirectory(), options: { maxBytes?: number; history?: number } = {}): void {
-  // 目录 700、文件 600：只有当前用户能读
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  mkdirSync(directory, { recursive: true, mode: LOG_MODE.dir })
+  try { chmodSync(directory, LOG_MODE.dir) } catch { /* 已存在的目录可能改不了，不影响写日志 */ }
   const file = join(directory, LOG_FILE)
   for (const existing of [file, ...Array.from({ length: options.history ?? LOG_HISTORY }, (_, index) => `${file}.${index + 1}`)]) {
-    try { if (existsSync(existing)) chmodSync(existing, 0o600) } catch { /* 权限收紧失败不影响写日志 */ }
+    try { if (existsSync(existing)) chmodSync(existing, LOG_MODE.file) } catch { /* 权限收紧失败不影响写日志 */ }
   }
   let size = 0
   try { size = statSync(file).size } catch { /* 还没有日志文件 */ }
@@ -102,7 +110,7 @@ export function writeLog(level: LogLevel, source: LogSource, message: string): v
   const bytes = Buffer.byteLength(line)
   if (state.size > 0 && state.size + bytes > state.maxBytes) rotate()
   try {
-    appendFileSync(state.file, line, { mode: 0o600 })
+    appendFileSync(state.file, line, { mode: LOG_MODE.file })
     state.size += bytes
     state.failed = false
   } catch (error) {

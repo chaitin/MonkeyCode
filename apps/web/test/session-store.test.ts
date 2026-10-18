@@ -123,7 +123,7 @@ test('ordinary conversation creation uses the runtime workspace and queues its f
   await f.store.getState().create('', 'Hello', { model: 'model' })
   const creation = f.requests.find(request => request.method === methods.agent.session.new).params
   assert.equal(creation.cwd, '')
-  assert.deepEqual(creation._meta.capabilities, { design: { profile: 'media' } })
+  assert.deepEqual(creation._meta.capabilities, { design: { profile: 'media', required: false } })
   assert.equal(f.store.getState().views.plain.cwd, cwd)
   assert.equal(f.store.getState().views.plain.isDefaultWorkspace, true)
   assert.equal(f.store.getState().sessions[0].cwd, cwd)
@@ -468,7 +468,7 @@ test('creation sends model, expert, thinking and permission mode before queueing
     thinking: { enabled: true, effort: 'high' },
     mode: 'plan',
     resourceChanges: [{ kind: 'resource', id: 'skill/local/notes', enabled: false }],
-    capabilities: { design: { profile: 'media' } },
+    capabilities: { design: { profile: 'media', required: false } },
   })
   assert.deepEqual(f.store.getState().views.s.thinking, { enabled: true, effort: 'high' })
   assert.equal(f.store.getState().views.s.model, 'chosen')
@@ -1270,4 +1270,14 @@ test('child sessions announced by the runtime join the list without sidebar atte
   f.handlers.onSessionDeleted('child')
   assert.equal(f.store.getState().subagent, null, 'deleting the shown child closes the dialog')
   assert.equal(f.store.getState().sessions.some((s: { id: string }) => s.id === 'child'), false)
+})
+
+test('a session the runtime built without the optional design capability still opens and queues', async () => {
+  const f = fixture()
+  f.setResponder(method => method === methods.agent.session.new ? { sessionId: 'degraded', _meta: { cwd: '/workspace', skippedCapabilities: ['design'] } } : {})
+  const id = await f.store.getState().create('/workspace', 'Hello', { model: 'model' })
+  assert.equal(id, 'degraded')
+  assert.equal(f.store.getState().views.degraded.cwd, '/workspace')
+  assert.deepEqual(f.store.getState().views.degraded.design, undefined)
+  assert.equal(f.requests.some(request => request.method === '_monkeyai/session/queue'), true)
 })

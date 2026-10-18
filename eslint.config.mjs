@@ -26,7 +26,9 @@ const rules = {
 
 export default [
   {
-    ignores: ['**/node_modules/**', '**/dist/**', '**/dist-win7/**', '**/dist-dev/**', '**/out/**', '**/.turbo/**', '**/.cache/**', '**/coverage/**', '**/.monkeyai/**', 'vendor/**', 'build/**', '**/*.d.ts'],
+    // harmony/ 只排除官方 Electron 适配层（ArkTS + 华为的 ArkTS 工程配置，交给 hvigor 自己校验）
+    // 和构建产物；harmony/launcher/ 是我们手写的 CommonJS，要照常 lint。
+    ignores: ['**/node_modules/**', '**/dist/**', '**/dist-win7/**', '**/dist-dev/**', '**/out/**', '**/.turbo/**', '**/.cache/**', '**/coverage/**', '**/.monkeyai/**', 'vendor/**', 'build/**', 'harmony/electron/**', 'harmony/web_engine/**', 'harmony/AppScope/**', 'harmony/hvigor/**', 'harmony/.hvigor/**', '**/*.d.ts'],
   },
   {
     files: [

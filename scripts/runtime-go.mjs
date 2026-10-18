@@ -21,7 +21,8 @@ export function runtimeBinaryPath(project, { os, arch }) {
 }
 
 export function buildRuntime(project, { os, arch }) {
-  const GOOS = { mac: 'darwin', win: 'windows', linux: 'linux' }[os]
+  // ohos 用 linux/arm64：鸿蒙内核直接执行标准 ELF，CGO 关闭的静态 Go 可执行文件可直接运行。
+  const GOOS = { mac: 'darwin', win: 'windows', linux: 'linux', ohos: 'linux' }[os]
   const GOARCH = { x64: 'amd64', arm64: 'arm64' }[arch]
   if (!GOOS || !GOARCH) throw new Error(`unsupported target ${os}-${arch}`)
   const out = runtimeBinaryPath(project, { os, arch })

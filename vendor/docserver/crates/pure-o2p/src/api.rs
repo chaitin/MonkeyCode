@@ -256,9 +256,9 @@ pub struct Output {
 pub type Result<T = Output> = std::result::Result<T, ConvertError>;
 
 /// Platform system font directories in preference order. Linux and other
-/// Unix systems, macOS and Windows each yield their own roots; paths that do
-/// not exist are kept and left for the caller to filter, so callers can log or
-/// decide what to do with missing roots.
+/// Unix systems, macOS, Windows and OpenHarmony each yield their own roots;
+/// paths that do not exist are kept and left for the caller to filter, so
+/// callers can log or decide what to do with missing roots.
 pub fn system_font_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     #[cfg(target_os = "macos")]
@@ -278,7 +278,15 @@ pub fn system_font_dirs() -> Vec<PathBuf> {
             dirs.push(PathBuf::from(local).join("Microsoft").join("Windows").join("Fonts"));
         }
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    // OpenHarmony/HarmonyOS：rustc 的 aarch64-unknown-linux-ohos 目标里
+    // target_os 是 "linux"、target_env 是 "ohos"，所以只能用 target_env 区分。
+    // 系统字体在 /system/fonts（HarmonyOS_Sans_SC.ttf、NotoSansCJK-Regular.ttc 等），
+    // 上面的 Unix 目录在鸿蒙上都不存在 —— 不特判的话文档文字会全部渲染成方块。
+    #[cfg(target_env = "ohos")]
+    {
+        dirs.push(PathBuf::from("/system/fonts"));
+    }
+    #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
     {
         dirs.push(PathBuf::from("/usr/share/fonts"));
         dirs.push(PathBuf::from("/usr/local/share/fonts"));
@@ -307,7 +315,11 @@ mod tests {
                 assert!(dirs.contains(&windir.join("Fonts")));
             }
         }
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(target_env = "ohos")]
+        {
+            assert_eq!(dirs[0], PathBuf::from("/system/fonts"));
+        }
+        #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
         {
             assert_eq!(dirs[0], PathBuf::from("/usr/share/fonts"));
             assert_eq!(dirs[1], PathBuf::from("/usr/local/share/fonts"));

@@ -521,6 +521,7 @@ export default {
   },
   capabilities: {
     owner: 'From {{name}}',
+    designSkipped: 'Design capability is unavailable: the task was created without image generation tools.',
     rules: { label: 'Rules', team: 'Team rules', personal: 'Personal rules', required: 'Required', search: 'Search rule names or content', empty: 'No rules yet. Add some in the rule library.', manage: 'Manage rules' },
     label: 'Conversation capabilities', settings: 'Conversation settings', close: 'Close conversation settings', done: 'Done', saving: 'Saving…', selected: '{{count}} selected', selectedOf: '{{count}} of {{total}} selected', noMatches: 'No matches found',
     draftScope: 'These choices apply to the conversation you are about to start.',

@@ -82,3 +82,42 @@ export function resourcesProblems(resources, os, flavor) {
   const extras = readdirSync(resources).filter(name => !resourceEntryAllowed(name, os, flavor)).sort()
   return [...extras.map(name => `Resources 混入清单之外的条目：${name}`), ...binDirectoryProblems(join(resources, 'bin'), os, flavor)]
 }
+
+/**
+ * 鸿蒙 HAP 的 electron/libs/arm64-v8a 必须恰好包含这些文件。
+ * 前 4 个来自官方 Electron OHOS 运行时（镜像里的 ${HARMONY_RUNTIME_DIR}/libs），
+ * 其余由 scripts/*.mjs 编译产出。清单之外的文件说明有残留或漏了复制，打包前直接失败。
+ */
+export const OHOS_LIBS = [
+  'libelectron.so',
+  'libadapter.so',
+  'libffmpeg.so',
+  'libvk_swiftshader.so',
+  'monkeyai-runtime',
+  'ohmyagent',
+  'office-preview-server',
+  'rg',
+  'font_subtitution.yaml',
+  'node-pty/pty.node',
+  'vectorizer/vectorizer.node',
+  'deviceinfo.node',
+  'fileshare.node',
+]
+
+/** libs 目录与清单的差异；缺一个就装上起不来，多一个是上一次构建的残留 */
+export function ohosLibsProblems(directory) {
+  if (!existsSync(directory)) return [`缺少 libs 目录：${directory}`]
+  const actual = new Set()
+  const walk = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (entry.isDirectory()) walk(join(dir, entry.name), rel)
+      else actual.add(rel)
+    }
+  }
+  walk(directory, '')
+  return [
+    ...OHOS_LIBS.filter(name => !actual.has(name)).map(name => `libs 缺少 ${name}`),
+    ...[...actual].filter(name => !OHOS_LIBS.includes(name)).map(name => `libs 混入清单之外的文件：${name}`),
+  ]
+}

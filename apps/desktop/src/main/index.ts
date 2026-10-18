@@ -51,10 +51,12 @@ import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
 import { setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
+import { persistFileAccess, restoreProjectAccess } from './ohos-file-access'
 import { listSystemFonts } from './fonts'
 import { locationPaths, resolveStartup, type Startup } from './data-location'
 import { runMigration, runRecovery } from './data-migration'
 import { setupDataStorage } from './data-storage'
+import { setupOhosTitlebar } from './titlebar-ohos'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
 
@@ -270,8 +272,24 @@ function createTray(): void {
 // 开发版改了应用名，Electron 的默认 userData 不跟着变，默认位置要自己拼。
 // 位置记录放在任何数据目录之外：Windows 上是 %LOCALAPPDATA%\MonkeyAI\（不随漫游配置文件到别的机器），其他平台在默认数据目录旁边。
 if (!app.isPackaged) app.setName(platform.appName + ' Dev')
-const defaultDataDir = app.isPackaged ? app.getPath('userData') : join(app.getPath('appData'), app.getName())
-const location = locationPaths({ platform: process.platform, localAppData: process.env.LOCALAPPDATA, appData: app.getPath('appData'), name: app.getName() })
+
+/**
+ * Electron 的 appData 在鸿蒙适配层里没有实现（`app.getPath('appData')` 抛
+ * Failed to get 'appData' path），而位置记录必须放在任何数据目录之外。
+ * 鸿蒙的 userData 在 <沙箱>/base/files，取它的上一级正好是沙箱根，语义对得上；
+ * 位置记录本身也不使用：鸿蒙上数据目录不可改（没有自定义数据位置的功能）。
+ */
+function appDataDirectory(): string {
+  try {
+    return app.getPath('appData')
+  } catch {
+    return join(app.getPath('userData'), '..')
+  }
+}
+
+const appData = appDataDirectory()
+const defaultDataDir = app.isPackaged ? app.getPath('userData') : join(appData, app.getName())
+const location = locationPaths({ platform: process.platform, localAppData: process.env.LOCALAPPDATA, appData, name: app.getName() })
 const dataPaths = { defaultDir: defaultDataDir, locationFile: location.file, recoveryDir: location.recoveryDir }
 function resolveDataStartup(): Startup {
   try {
@@ -337,6 +355,7 @@ function onReady(): void {
       if (!quitting) void payloadRecovery.report().catch(error => writeLog('error', 'main', `web payload recovery dialog failed: ${String(error)}`))
     },
   }))
+  setupOhosTitlebar()
   setupPrefs()
   setupHotkeys()
   setupAccounts()
@@ -345,13 +364,20 @@ function onReady(): void {
   // 设计能力是独立进程：随应用启动，跟着 runtime 的地址重连
   if (platform.features.design) {
     if (!platform.designProviderEntry) throw new Error('Design provider entry is missing')
-    setRuntimeEndpointListener(setDesignRuntime)
     setupDesignProvider({ entry: platform.designProviderEntry, version: app.isPackaged ? app.getVersion() : 'dev', expertDir: app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert') })
   }
+  // runtime 就绪后：设计能力重连；鸿蒙还要恢复项目目录的持久授权（见 ohos-file-access.ts）
+  setRuntimeEndpointListener((endpoint) => {
+    if (platform.features.design) setDesignRuntime(endpoint)
+    if (endpoint) void restoreProjectAccess()
+  })
   workspaceHost = setupWorkspaceHost(platform.features, platform.terminalOptions)
   // 系统对话框以发起请求的窗口为父级，保持模态
   handle('dialog:pickFolder', none, async (event) => {
     const r = await dialog.showOpenDialog(trustedWindow(event), { properties: ['openDirectory', 'createDirectory'] })
+    // 鸿蒙上 picker 给的只是临时授权：web_engine 会异步 persist 一次，但那一步失败没人看得见，
+    // 这里拿到临时授权还在的时候自己再固定一次，重启后才有东西可激活。
+    if (!r.canceled) persistFileAccess(r.filePaths)
     return r.canceled ? null : (r.filePaths[0] ?? null)
   })
   handle('dialog:pickFiles', none, async (event) => {

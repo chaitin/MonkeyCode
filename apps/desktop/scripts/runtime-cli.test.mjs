@@ -29,6 +29,7 @@ function fixture(t, scenario = 'login', binary = process.execPath, { runtimeBin 
   const dependencies = {
     'node:child_process': { spawn: (bin, args, options) => { const child = spawn(bin === 'fake' ? binary : bin, bin === 'fake' ? [fake, ...args] : args, { ...options, env: { ...process.env, FAKE_RUNTIME_SCENARIO: scenario } }); children.push(child); return child } },
     './runtime-bin': { runtimeBin },
+    './runtime-env': { runtimeSpawnEnv: () => ({}) },
     './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }) },
   }
   new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)

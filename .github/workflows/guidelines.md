@@ -9,12 +9,14 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 - `ci-image.yml`：仅 build/ 分支上手动或镜像文件变更时，在 Linux x64 self-hosted runner 构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，check 汇总全部结果。
-- `desktop.yml`：现代四目标与 Win7 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
+- `desktop.yml`：现代四目标、Win7 与鸿蒙 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
 所有目标的更新根地址共用 MONKEYAI_UPDATE_BASE_URL，Secret 优先于同名 Variable；Win7 追加 /win7/x64/，现代 Windows 追加 /win/x64/。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。
 签名凭据缺失只降级不失败，因此正式发版前要确认 job 日志里没有降级 warning。
 签名与公证值仅交给签名模式的预检和打包步骤；打包脚本再只把它们交给 electron-builder 子进程。Windows 签名验证步骤只在签名模式运行。
+
+鸿蒙是独立的 `ohos` job，不并进 desktop 的 build matrix：容器镜像是 `harmonyos-app-builder`（内含 DevEco command-line-tools 与官方 Electron OHOS 运行时），打包工具是 hvigor 而不是 electron-builder，产物是 HAP 与 AGC 用的 .app。镜像名编码 DevEco 与 Electron 的版本，因为 `compatibleSdkVersion`、签名 `compatibleVersion` 与运行时三者必须配套。签名凭据缺 `OHOS_CERT_BASE64`/`OHOS_PROFILE_BASE64`/`OHOS_KEY_PWD`/`OHOS_STORE_PWD` 任一项即降级为 `--unsigned`，只出未签名 HAP。
 Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
 浏览器扩展与 Native Host 构建一次，烟测复用产物。

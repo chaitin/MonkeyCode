@@ -80,7 +80,9 @@ export class TerminalHost {
       this.drain(existing)
       return this.snapshot(existing)
     }
-    const shell = process.platform === 'win32' ? process.env.COMSPEC || 'cmd.exe' : process.env.SHELL || '/bin/sh'
+    // 鸿蒙的 /bin 是 /system/bin 的软链，但目录权限 drwxr-x--x 对沙箱不可读；兜底走真实路径
+    const fallbackShell = (process.platform as string) === 'ohos' ? '/system/bin/sh' : '/bin/sh'
+    const shell = process.platform === 'win32' ? process.env.COMSPEC || 'cmd.exe' : process.env.SHELL || fallbackShell
     const env: NodeJS.ProcessEnv = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
     for (const key of Object.keys(env))
       if (key.startsWith('MONKEYAI_') || ['ELECTRON_RUN_AS_NODE', 'NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE'].includes(key)) delete env[key]

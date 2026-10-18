@@ -25,7 +25,7 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
-import { pinnedRustChannel } from './toolchains.mjs'
+import { ohosNativeDir, pinnedRustChannel } from './toolchains.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -37,6 +37,8 @@ export const RUST_TARGETS = {
   'win-arm64': 'aarch64-pc-windows-msvc',
   'linux-x64': 'x86_64-unknown-linux-gnu',
   'linux-arm64': 'aarch64-unknown-linux-gnu',
+  // 鸿蒙用 Rust 官方的 aarch64-unknown-linux-ohos target，链接器与 sysroot 来自 OHOS SDK
+  'ohos-arm64': 'aarch64-unknown-linux-ohos',
 }
 
 /** 交叉到 Linux 时 zig 链接的 glibc 下限：Ubuntu 20.04 起可运行，与 node-pty 的 bullseye 镜像一致 */
@@ -150,6 +152,30 @@ export function ensureRustToolchain(channel, exec = execFileSync) {
   return true
 }
 
+/**
+ * 鸿蒙目标的 cargo 环境：Rust 官方的 aarch64-unknown-linux-ohos target 没有附带链接器，
+ * 必须显式指向 OHOS SDK 里的 clang，并把 sysroot 传进去。链接参数与
+ * scripts/build-native.sh 编译原生模块时保持一致（-z max-page-size=4096 见
+ * docs/native-modules.md：没有它 ELF 会出现 0x10000 对齐的 RW 段，加载即 SIGSEGV）。
+ */
+export function ohosCargoEnvironment(environment = process.env) {
+  const native = ohosNativeDir(environment)
+  const clang = join(native, 'llvm', 'bin', 'clang')
+  const sysroot = join(native, 'sysroot')
+  if (!existsSync(clang)) throw new Error(`找不到 OHOS clang：${clang}（DEVECO_HOME 指向的 SDK 不完整）`)
+  if (!existsSync(sysroot)) throw new Error(`找不到 OHOS sysroot：${sysroot}`)
+  const flags = [
+    '-Clink-arg=--target=aarch64-linux-ohos',
+    `-Clink-arg=--sysroot=${sysroot}`,
+    '-Clink-arg=-Wl,-z,max-page-size=4096',
+  ].join(' ')
+  return {
+    ...environment,
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER: clang,
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS: flags,
+  }
+}
+
 /** 编译 office-preview-server 并复制到 resources/bin；返回产物路径 */
 export function buildOfficePreview(project, { os, arch }) {
   const key = `${os}-${arch}`
@@ -162,11 +188,13 @@ export function buildOfficePreview(project, { os, arch }) {
   ensureRustToolchain(channel)
   const problems = crossPreflightProblems(invocation, channel)
   if (problems.length) throw new Error(`office 预览服务无法交叉编译到 ${key}：\n  ${problems.join('\n  ')}`)
-  const how = viaXwin ? ', cargo-xwin' : viaZig ? `, cargo-zigbuild glibc ${LINUX_GLIBC}` : ''
+  const viaOhos = os === 'ohos'
+  const how = viaXwin ? ', cargo-xwin' : viaZig ? `, cargo-zigbuild glibc ${LINUX_GLIBC}` : viaOhos ? ', OHOS clang' : ''
   console.log(`building office-preview-server for ${key} with Rust ${channel}${cross ? ` (${triple}${how})` : ''} → ${out}`)
   try {
     // 交叉到 Windows 时让 cargo-xwin 找得到 Homebrew 的 clang-cl、lld-link、llvm-lib；其余构建用原环境
-    execFileSync('cargo', args, { cwd: crate, stdio: 'inherit', env: viaXwin ? toolEnvironment() : process.env })
+    const env = viaXwin ? toolEnvironment() : viaOhos ? ohosCargoEnvironment() : process.env
+    execFileSync('cargo', args, { cwd: crate, stdio: 'inherit', env })
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('找不到 cargo：office 预览服务是 Rust 程序，请安装 Rust 工具链（https://rustup.rs）', { cause: error })
     throw error

@@ -66,11 +66,16 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `engine-source.test.mjs`：验证 engine-source 的行为。
 - `engine.mjs`：把 ohmyagent 从源码编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/。
 - `gen-go-methods.mjs`：维护 TypeScript 方法表与 Go 路由的一致性；Go 方法参数校验表生成器。
+- `harmony-hap-dep-seed.mjs`：把镜像里的 Electron OHOS 运行时、编译好的随包二进制、web/dist 与 desktop/out 铺进 harmony/，展开生产依赖并应用 harmony/patches 的补丁；打包前核对 libs 清单。
+- `harmony-hap-sign.mjs`：鸿蒙签名：HAP 与 .app 各自签名（缺一层 AGC 报 991）；unsigned 模式只改名输出未签名 HAP。
 - `is-main.mjs`：按真实路径判断模块是否作为命令入口执行；各脚本共用，经软链调用也不会静默跳过。
 - `layer-allowlist.json`：本目录的配置或资源文件。
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。
 - `notarization.mjs`：校验 API Key 或邮箱公证配置；准备临时私钥，并在成功或失败后清理。
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
+- `ohos-native-node-bin.mjs`：用 OHOS clang 编 node-pty、用 Rust 1.96.0 编 vectorizer；两者都没有可用的官方 OHOS 预编译产物。
+- `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。
+- `ohos-sharp-wasm.mjs`：把 @img/sharp-wasm32 与它的两个依赖装进 apps/desktop/node_modules；鸿蒙的 sharp 走 WebAssembly。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
 - `package-ci.test.mjs`：验证默认严格、未签名参数透传与凭据隔离、临时密钥清理和退出码。
 - `package-config.mjs`：纯 Node 打包输入规则；统一宿主路径和产物命名，所有目标共用 MONKEYAI_UPDATE_BASE_URL 并追加各自目录；预检和打包共用参数与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
@@ -84,6 +89,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
 - `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
+- `package-ohos.mjs`：鸿蒙打包入口：写版本号、stage、hvigor assembleHap/assembleApp、签名；接 release 门禁。
 - `package.mjs`：安装包构建与产物校验；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
@@ -93,6 +99,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `runtime-go.mjs`：把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/；用固定的 Go 工具链。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证四平台前置条件、发行门禁、无依赖启动、签名模式判定步骤、固定工具链与缓存，以及 Linux 容器两项 smoke 的显式 sandbox 开关隔离。
+- `sign-ohos.mjs`：本地补签名：拿已有的未签名 HAP 与 .app 模板，用 signature/{debug,release} 下的材料签名，可选 --install 装到设备；不重跑 stage 与 hvigor。
 - `signing-mode.mjs`：按平台签名凭据是否配齐判定本轮发行是否降级为未签名；只影响签名与公证，不改版本、来源与更新地址门禁；附写 GITHUB_OUTPUT 的命令入口。
 - `signing-mode.test.mjs`：验证缺凭据、只配一半、配置齐全、空白凭据、Linux 无需凭据与 matrix 强制未签名，以及命令入口的 output 与告警。
 - `sync-design-systems.mjs`：校验指定来源的设计系统清单，更新内置目录摘要和资源包 JSON。

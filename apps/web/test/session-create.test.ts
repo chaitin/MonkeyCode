@@ -55,7 +55,8 @@ test('现代宿主和未声明能力开关的旧宿主仍给普通任务启用�
     const f = fixture(features)
     t.after(() => f.store.getState().reset())
     await f.store.getState().create('', 'Hello')
-    assert.deepEqual(f.requests[0].params._meta.capabilities, { design: { profile: 'media' } })
+    // 普通任务的 design 是可选项（required:false）：设计能力不在线时照常建会话，只是没有生图工具
+    assert.deepEqual(f.requests[0].params._meta.capabilities, { design: { profile: 'media', required: false } })
   }
 })
 

@@ -68,3 +68,17 @@ export function goToolchainProblems(project, files, run = execFileSync, target =
 export function targetGoToolchain(project, target = {}) {
   return target.flavor === 'win7' ? 'go' + JSON.parse(readFileSync(join(project, 'build/toolchains/go-win7.lock.json'), 'utf8')).version : pinnedGoToolchain(project)
 }
+
+/**
+ * vectorizer（@neplex/vectorizer 的 napi-rs 产物）固定的 Rust 版本，与 office 预览服务不同：
+ * 它的依赖树要求比 1.89.0 更新的 Rust，而当时的 stable 指向 1.92.0、与 1.96.0 的 ohos std 不配套。
+ * 只在鸿蒙构建里使用（scripts/ohos-native-node-bin.mjs）。
+ */
+export const VECTORIZER_RUST_CHANNEL = '1.96.0'
+
+/** 鸿蒙 SDK 的 native 根目录；clang、sysroot 都在它下面 */
+export function ohosNativeDir(environment = process.env) {
+  const home = environment.DEVECO_HOME?.trim()
+  if (!home) throw new Error('未设置 DEVECO_HOME：鸿蒙构建需要 DevEco command-line-tools 提供 clang 与 sysroot')
+  return join(home, 'sdk', 'default', 'openharmony', 'native')
+}

@@ -1,0 +1,21 @@
+--- a/node_modules/node-pty/lib/utils.js
++++ b/node_modules/node-pty/lib/utils.js
+@@ -15,6 +15,18 @@
+ }
+ exports.assign = assign;
+ function loadNativeModule(name) {
++    // OpenHarmony：.node 必须放在 libs/arm64/（resfile/ 下有 namespace 隔离，dlopen 被拒），
++    // 而 prebuilds/<platform>-<arch> 的相对查找到不了那里，故优先走环境变量指定的绝对目录。
++    if (process.env.MONKEYAI_NATIVE_LIB_DIR) {
++        try {
++            var base = process.env.MONKEYAI_NATIVE_LIB_DIR;
++            return { dir: base, module: require(base + "/" + name + ".node") };
++        }
++        catch (e) {
++            // 落到下面的默认查找；把原因记下来，否则失败时只看到「找不到 prebuilds」
++            console.error("[node-pty] libs/arm64 加载失败: " + (e && e.message));
++        }
++    }
+     // Check build, debug, and then prebuilds.
+     var dirs = ['build/Release', 'build/Debug', "prebuilds/" + process.platform + "-" + process.arch];
+     // Check relative to the parent dir for unbundled and then the current dir for bundled

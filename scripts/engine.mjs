@@ -22,7 +22,8 @@ const { values } = parseArgs({
   },
 })
 
-const GOOS = { mac: 'darwin', win: 'windows', linux: 'linux' }[values.os]
+// ohos 用 linux/arm64：鸿蒙内核直接执行标准 ELF，CGO 关闭的静态 Go 可执行文件可直接运行。
+const GOOS = { mac: 'darwin', win: 'windows', linux: 'linux', ohos: 'linux' }[values.os]
 const GOARCH = { x64: 'amd64', arm64: 'arm64' }[values.arch]
 if (!GOOS || !GOARCH) throw new Error(`unsupported target ${values.os}-${values.arch}`)
 const options = { source: values.src ?? process.env.MONKEYAI_OHMYAGENT_SRC, revision: process.env.MONKEYAI_OHMYAGENT_REV }

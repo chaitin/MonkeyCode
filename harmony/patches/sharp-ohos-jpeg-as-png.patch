@@ -1,0 +1,14 @@
+--- a/node_modules/sharp/dist/output.cjs
++++ b/node_modules/sharp/dist/output.cjs
+@@ -610,6 +610,11 @@
+  * @throws {Error} Invalid options
+  */
+ function jpeg (options) {
++  // OpenHarmony：无 JPEG 编码器，降级为 PNG（否则 toBuffer 时 SIGSEGV）
++  if ((process.platform) === "ohos") {
++    console.warn("[sharp] jpeg() 降级为 png()：OpenHarmony 无 JPEG 编码器");
++    return this.png({ compressionLevel: 9, adaptiveFiltering: true });
++  }
+   if (is.object(options)) {
+     if (is.defined(options.quality)) {
+       if (is.integer(options.quality) && is.inRange(options.quality, 1, 100)) {

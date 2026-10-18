@@ -158,12 +158,26 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 	return map[string]any{"sessionId": sessionID, "modes": ModeState(mode), "_meta": map[string]any{"runOnce": true, "cwd": cwd, "model": model}}, nil
 }
 
+// errorDetail 把原因码一起带出来。jsonrpc.Error.Error() 只有 code 和通用 message
+// （"jsonrpc -32602: Invalid params"），reason / capability 这类定位信息全在 Data 里，
+// 不带上日志就只剩一句 "Invalid params"，达不到本文件「失败要留痕」的目的。
+func errorDetail(err error) string {
+	text := err.Error()
+	var rpcErr *jsonrpc.Error
+	if errors.As(err, &rpcErr) && rpcErr.Data != nil {
+		if data, marshalErr := json.Marshal(rpcErr.Data); marshalErr == nil {
+			text += " data=" + string(data)
+		}
+	}
+	return text
+}
+
 // NewSession 新建会话；失败要留痕。界面拿到的是原因码，引擎和能力的原文只在这里看得到，
 // 不然"新建会话失败"在日志里没有任何痕迹，只能靠用户复述屏幕上的那句话。
 func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]any, client Client) (map[string]any, error) {
 	result, err := m.newSession(ctx, cwd, meta, client)
 	if err != nil {
-		m.log("[session/new] " + err.Error())
+		m.log("[session/new] " + errorDetail(err))
 	}
 	return result, err
 }
@@ -260,6 +274,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		return nil, err
 	}
 	selectedThinking := *configuration.ModelConfig.Thinking
+	var skipped []string
 	if err := m.deps.EnsureEngine(ctx); err != nil {
 		return nil, err
 	}
@@ -277,6 +292,8 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		if id, profile, unknown := m.deps.Capabilities.UnknownProfile(scope); unknown {
 			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "unknown_capability_profile", "capability": id, "profile": profile})
 		}
+		// 可选能力不在线：会话照建，把降级过的能力回给界面去提示
+		skipped = m.deps.Capabilities.Skipped(scope)
 	}
 	var changes []store.PreferenceChange
 	rawChanges, hasChanges := meta["resourceChanges"]
@@ -436,6 +453,9 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	}
 	if capabilities != nil {
 		response["capabilities"] = capabilities
+	}
+	if len(skipped) > 0 {
+		response["skippedCapabilities"] = skipped
 	}
 	return map[string]any{"sessionId": stored.ID, "modes": ModeState(mode), "_meta": response}, nil
 }

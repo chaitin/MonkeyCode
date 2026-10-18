@@ -1,0 +1,16 @@
+--- a/node_modules/sharp/dist/utility.cjs
++++ b/node_modules/sharp/dist/utility.cjs
+@@ -24,7 +24,12 @@
+  * console.log(sharp.format);
+  * @returns {Object}
+  */
+-const format = sharp.format();
++const format = typeof sharp.format === "function" ? sharp.format() : sharp.format;
++for (const k of ["heif","jp2","jpeg","tiff","png","webp","gif","svg","magick","openslide","pdf","raw","avif","jxl"]) {
++  if (!format[k]) format[k] = {};
++  if (!format[k].input) format[k].input = {};
++  if (!format[k].output) format[k].output = {};
++}
+ format.heif.output.alias = ['avif', 'heic'];
+ format.jpeg.output.alias = ['jpe', 'jpg'];
+ format.tiff.output.alias = ['tif'];

@@ -1,0 +1,18 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+
+# 官方 Electron OHOS 运行时与 web_engine 源码不进仓库（约 222 MB）：
+# 它们随 Electron 版本整块替换，由 harmonyos-app-builder 镜像提供，
+# 打包前由 scripts/seed-runtime.sh 从 ${HARMONY_RUNTIME_DIR} 铺入本目录。
+# 缺了这些目录 hvigor 会直接报找不到模块，所以 seed 必须在 assembleHap 之前跑。
+/web_engine/
+/electron/libs/
