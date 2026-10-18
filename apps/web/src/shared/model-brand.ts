@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖生成的品牌图标和模型名称。
+ * [OUTPUT]: 提供模型品牌匹配与隔离的图标 data URL。
+ * [POS]: 模型展示的纯映射，图标资源由生成脚本维护。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { MODEL_BRAND_ICONS } from './model-brand-icons.ts'
 
 // 模型的品牌图标。图标来自 @lobehub/icons-static-svg，由 scripts/model-brand-icons.mjs

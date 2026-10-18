@@ -11,6 +11,8 @@
 
 2026-10-12 轮次字段更新：轮次报告新增用户输入正文与封存时的标题，见 [实施规格 §3.2.4](SESSION-REPORTING-SPEC.md#324-请求与字段)；服务端需放开轮次接收校验并加列。
 
+2026-10-12 设备定义核对：客户端已发送设备 PUT，但本地后端 `4588aa41` 没有 endpoints 表或桥接实现。[设备与运行时的定义](DEVICE-RUNTIME-DEFINITIONS.md) 明确资料和身份各自的归属；旧 sessions.device_id 表示执行安装，输入来源仍在 input.origin。
+
 ## 1. 要解决的问题
 
 私有化部署的服务端要统计用户的任务信息和使用情况。今天服务端只看得见模型网关和 MCP 网关上的调用：Token、积分、时延、连接器调用。它看不见任务：一次任务是完成、报错还是被打断，用户感知的耗时，内置工具和本机 MCP 的使用，技能由谁触发，资源是开了没用还是用了，审批了几次，输入来自哪台设备。服务端的 `sessions` 表和任务统计页已经建好，但没有任何东西往里写。
@@ -48,7 +50,7 @@ Token、积分、时延不由客户端报，由网关按调用记录；客户端
 
 runtime 启动时，与会话无关：
   读设置 ───────────GET /api/v1/settings（现有接口）────────▶ session_reporting: { enabled, level }
-  设备登记 ─────────PUT /api/v1/endpoints/{machine_id}────▶ endpoints 行（现有设备表）
+  设备资料 ─────────PUT /api/v1/endpoints/{machine_id}────▶ endpoints 行（服务端待实现，与执行端共用）
 ```
 
 几条贯穿两期的规则：
@@ -64,7 +66,7 @@ runtime 启动时，与会话无关：
 | 接口 | 作用 | 频率 | 幂等 |
 | --- | --- | --- | --- |
 | `GET /api/v1/settings` 的 `session_reporting` 段 | 开关与级别：`{ "enabled": true, "level": "stats" }`，`level` 为 `stats` 或 `full` | runtime 启动时读取并按 ETag 轮询，现有接口 | 只读 |
-| `PUT /api/v1/endpoints/{machine_id}` | 设备登记：平台、系统版本、语言、客户端与引擎版本，写现有 `endpoints` 表 | runtime 启动后、信息变化、每天；与会话无关 | 按用户与机器覆盖 |
+| `PUT /api/v1/endpoints/{machine_id}` | 更新设备资料与旧版本兼容快照；服务端待实现，与远程执行共用设备行，不授予远程权限 | runtime 启动后、信息变化、每天；与会话无关 | 按用户与安装覆盖 |
 | `PUT /api/v1/sessions/{id}` | 会话当前状态的完整快照 | 创建；标题、来源、模型等状态变化；本机删除。后台发送最新待确认版本 | 单调序号，同序号重试内容相同 |
 | `POST /api/v1/sessions/{id}/turns` | 已完成轮次的统计报告；第二期增加执行中报告 | 每轮收尾后生成并持久化，后台按连续轮次组批上传 | 按轮次序号只追加 |
 | `X-MAI-Session-ID` 请求头 | 让网关把模型、MCP、生图调用归到会话 | 每次调用 | 无 |

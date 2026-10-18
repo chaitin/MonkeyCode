@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计目录、会话查询与页面给出的任务可用性。
+ * [OUTPUT]: 提供任务类型、模板与设计资源选择组件及目录查询。
+ * [POS]: 设计入口展示层；设计不可用时保留普通任务切换并说明原因。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import type { DesignCatalog, DesignCatalogItem, DesignTaskSelection, DesignType } from '@monkeyai/protocol'
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, File01Icon, GameControllerIcon, Globe02Icon, Image02Icon, MusicNote01Icon, PaintBoardIcon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
@@ -11,13 +17,13 @@ import '@/shared/styles/design-task.css'
 export type DesignPrimaryCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx' | 'video'
 export type DesignCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx' | 'video'
 
-export function DesignTaskPicker({ active, onChange, disabled }: { active: boolean; onChange(active: boolean): void; disabled?: boolean }) {
+export function DesignTaskPicker({ active, onChange, disabled, designUnavailable }: { active: boolean; onChange(active: boolean): void; disabled?: boolean; designUnavailable?: string }) {
   const { t } = useTranslation()
   return <div className="design-task-modes" role="group" aria-label={t('design.taskMode')}>
     <button type="button" aria-pressed={!active} disabled={disabled} onClick={() => onChange(false)}>
       <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.standardTask')}
     </button>
-    <button type="button" aria-pressed={active} disabled={disabled} onClick={() => onChange(true)}>
+    <button type="button" aria-pressed={active} disabled={disabled || Boolean(designUnavailable)} title={designUnavailable} onClick={() => onChange(true)}>
       <HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.designTask')}
     </button>
   </div>

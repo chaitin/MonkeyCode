@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖队列快照、附件预览与调用方的队列变更入口。
+ * [OUTPUT]: 展示排队消息，提供编辑、排序、删除和立即发送动作。
+ * [POS]: 会话队列视图；附件预览沿用执行设备给出的文件身份。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -72,7 +78,7 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
           <div className="pending-content">
             {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
             {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => file.isImage
-              ? <AttachmentImage key={file.path} variant="chip" source={{ kind: 'workspace', sessionId, path: file.path }} name={file.name} />
+              ? <AttachmentImage key={file.path} variant="chip" source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} name={file.name} />
               : <span key={file.path} title={file.name}><HugeiconsIcon icon={Attachment01Icon} size={12} /><span className="pending-file-name">{file.name}</span></span>)}</div>}
             {(submitting || unknown) && <span className="pending-state" role="status">{t(submitting ? 'session.queue.submitting' : 'session.queue.uncertain')}</span>}
           </div>

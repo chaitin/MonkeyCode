@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主账号接口和 Zustand。
+ * [OUTPUT]: 提供账号状态投影与登录操作。
+ * [POS]: 账号实体的界面状态，凭据权威保留在宿主。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import type { Account, AccountSummary, AuthStatus as HostAuthStatus, RemoveAccountOptions, ServerConfig } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'

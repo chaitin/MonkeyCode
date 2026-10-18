@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实源码与隔离测试替身。
+ * [OUTPUT]: 验证更新状态推送、迟到回应和真实对话框交互。
+ * [POS]: 客户端行为回归边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { watchUpdateStatus } from '../src/features/updates/status.ts'

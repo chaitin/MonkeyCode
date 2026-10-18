@@ -18,6 +18,10 @@
 - 数据密钥、凭据的保护强度不因兼容版降低；更新包验签失败必须阻止安装。
 - 现代版的行为不因兼容工作改变。先合进主线的改动（4.9 节）都要对现代版零行为差异。
 
+终端迁移按[远程终端技术方案](REMOTE-TERMINAL-PLAN.md)实施。当前工作树已接入 runtime 和 Web，但 Desktop 的旧 node-pty 及打包依赖仍待清理，Go WinPTY 尚无目标机通过证据。迁移后由 Go runtime 持有 WinPTY，保留 DLL、agent、许可及签名；兼容构建继续使用补丁 Go 工具链和 CGO_ENABLED=0。完整程序还须验证新加入的 Goja 与 xterm 内核。Win7 作为控制端不依赖本机 ConPTY，作为执行端须完成 Go WinPTY 与目标机回收验收。不能通过移除终端能力来完成迁移，也不能直接删除现有 WinPTY 发行资源。
+
+迁移验证同时覆盖 runtime 的 VT 状态及自动应答。WinPTY 必须显式配置原生 agent 超时，不能沿用 30 秒默认值；agent 无响应、尺寸调用阻塞和启动中关闭均须满足终端 3 秒、runtime 9 秒退出预算。Go context 取消不代表原生调用结束，free 必须等待在途调用收尾。创建删除并发、满额重连和活动终端列表按[补充验收](WIN7-ACCEPTANCE.md#终端迁移后的补充验收)执行。
+
 ---
 
 ## 1. 结论

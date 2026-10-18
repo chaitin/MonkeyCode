@@ -1,0 +1,628 @@
+// [INPUT]: 依赖模型目录、会话资源与引擎配置。
+// [OUTPUT]: 串行校验观察版本后修改会话配置；模式和媒体模型同步到所有观察端。
+// [POS]: 会话配置事务，复用 Manager 的串行状态保护。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"os"
+	"sync"
+)
+
+// ---------- 模型配置 ----------
+
+func (m *Manager) rememberModel(model string) {
+	if model == "" || m.deps.Local.DefaultModel() == model {
+		return
+	}
+	if err := m.deps.Local.SetDefaultModel(model); err != nil {
+		m.log("remember model: " + err.Error())
+		return
+	}
+	m.deps.Clients.Broadcast("_monkeyai/config/changed", map[string]any{})
+}
+
+func (m *Manager) expertModel(expertID string) string {
+	id := m.resources.serverExpertModel(expertID)
+	if id == "" {
+		experts, _ := LocalExperts(m.deps.ProfileDir)
+		for _, expert := range experts {
+			if expert.ID == expertID {
+				id = expert.DefaultModel
+			}
+		}
+	}
+	if id == "" {
+		return ""
+	}
+	if config, _ := m.deps.Models.RuntimeConfig(id, nil); config != nil {
+		return id
+	}
+	return ""
+}
+
+func (m *Manager) sessionConfig(id string, thinking *engine.Thinking) (*Configuration, error) {
+	if id == "" {
+		return nil, jsonrpc.InvalidParams("model_unavailable")
+	}
+	config, err := m.deps.Models.RuntimeConfig(id, thinking)
+	if err != nil {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: err.Error()}
+	}
+	if config == nil {
+		return nil, jsonrpc.InvalidParams("model_unavailable")
+	}
+	return &Configuration{Model: id, ModelConfig: config}, nil
+}
+
+func (m *Manager) stale(configuration *Configuration, thinking *engine.Thinking) bool {
+	current, _ := m.deps.Models.RuntimeConfig(configuration.Model, thinking)
+	a, _ := json.Marshal(configuration.ModelConfig)
+	b, _ := json.Marshal(current)
+	return string(a) != string(b)
+}
+
+func (m *Manager) ensureActive(ctx context.Context, s *LiveSession) error {
+	if err := m.checkWorkspace(ctx, s); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := m.deps.EnsureEngine(ctx); err != nil {
+		return err
+	}
+	s.configuring.Lock()
+	s.configuring.Unlock()
+	m.mu.Lock()
+	active := isActive(s)
+	m.mu.Unlock()
+	if active {
+		m.resources.queue(ctx, s)
+		m.mu.Lock()
+		if s.resourceError != "" {
+			err := errors.New(s.resourceError)
+			m.mu.Unlock()
+			return err
+		}
+		apply := s.modelConfigStale && s.turn == nil && s.stored.Status != "running"
+		m.mu.Unlock()
+		if apply {
+			return m.applySessionConfig(ctx, s)
+		}
+		return nil
+	}
+	if _, err := m.resources.activate(ctx, s, configuration); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	s.modelConfigStale = m.stale(configuration, s.stored.Thinking)
+	stale := s.modelConfigStale
+	m.mu.Unlock()
+	if stale {
+		return m.applySessionConfig(ctx, s)
+	}
+	return nil
+}
+
+func folderAvailable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// checkWorkspace：工作目录还在不在；项目被指到新文件夹时会话跟着搬。
+func (m *Manager) checkWorkspace(ctx context.Context, s *LiveSession) error {
+	m.mu.Lock()
+	if folderAvailable(s.stored.Cwd) {
+		s.workspaceError = ""
+		m.mu.Unlock()
+		return nil
+	}
+	var project *store.Project
+	if s.stored.ProjectID != "" {
+		projects, _ := store.Projects(m.deps.ProfileDir)
+		for i := range projects {
+			if projects[i].ID == s.stored.ProjectID {
+				project = &projects[i]
+			}
+		}
+	}
+	if project != nil && project.Cwd != s.stored.Cwd && folderAvailable(project.Cwd) && s.turn == nil && s.stored.Status != "running" {
+		s.stored.Cwd = project.Cwd
+		m.writeState(s, store.StatePatch{"cwd": project.Cwd}, false)
+		active := isActive(s)
+		m.mu.Unlock()
+		if active {
+			_ = m.deps.Engine.DestroySession(ctx, s.stored.ID)
+			m.mu.Lock()
+			setPhase(s, PhaseCreated, m.log)
+			m.mu.Unlock()
+		}
+		m.mu.Lock()
+		s.workspaceError = ""
+		m.mu.Unlock()
+		return nil
+	}
+	reason := "workspace_missing"
+	if project != nil {
+		reason = "project_folder_missing"
+	}
+	s.workspaceError = reason
+	cwd := s.stored.Cwd
+	m.mu.Unlock()
+	return jsonrpc.InvalidParamsData(map[string]any{"reason": reason, "cwd": cwd})
+}
+
+// checkConfigurationRevision 的调用方持有管理器锁。
+func checkConfigurationRevision(s *LiveSession, expected *uint64) error {
+	if expected != nil && *expected != s.stored.ConfigurationRevision {
+		return jsonrpc.InvalidParamsData(map[string]any{"reason": "configuration_conflict", "configurationRevision": s.stored.ConfigurationRevision})
+	}
+	return nil
+}
+
+// configureSession：会话配置与新输入串行；引擎成功后才提交该会话的设置。
+func (m *Manager) configureSession(ctx context.Context, s *LiveSession, whileRunning bool, expectedRevision *uint64, operation func() error) error {
+	s.configuring.Lock()
+	defer s.configuring.Unlock()
+	m.mu.Lock()
+	pending := s.activating
+	m.mu.Unlock()
+	if pending != nil {
+		select {
+		case <-pending.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if m.sessions[s.stored.ID] != s || s.phase == PhaseClosing {
+		m.mu.Unlock()
+		return jsonrpc.ResourceNotFound(s.stored.ID)
+	}
+	if err := checkConfigurationRevision(s, expectedRevision); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if !whileRunning && (s.turn != nil || s.stored.Status == "running" || m.deps.Store.HasPending(s.stored.ID)) {
+		m.mu.Unlock()
+		return jsonrpc.InvalidParams("session_running")
+	}
+	m.mu.Unlock()
+	if err := operation(); err != nil {
+		var rpcErr *engine.RPCError
+		if errors.As(err, &rpcErr) {
+			return &jsonrpc.Error{Code: rpcErr.Code, Message: rpcErr.Message}
+		}
+		return err
+	}
+	return nil
+}
+
+func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error {
+	for {
+		m.mu.Lock()
+		if !(isActive(s) && s.modelConfigStale) {
+			m.mu.Unlock()
+			return nil
+		}
+		m.mu.Unlock()
+		err := m.configureSession(ctx, s, false, nil, func() error {
+			m.mu.Lock()
+			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+			m.mu.Unlock()
+			if err != nil {
+				return err
+			}
+			if _, _, err := m.deps.Engine.SwitchModel(ctx, s.stored.ID, configuration.Model, configuration.ModelConfig); err != nil {
+				return err
+			}
+			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
+			m.mu.Lock()
+			s.modelConfigStale = m.stale(configuration, s.stored.Thinking)
+			s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
+			m.mu.Unlock()
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		// 协议变了工具名上限也变：按新模型重算资源配置再放行发送，没变就不会重发
+		m.resources.queue(ctx, s)
+	}
+}
+
+// syncCapabilityModel 把模型能否看图同步给能力；同步失败就让能力停下，不谎报访问。
+func (m *Manager) syncCapabilityModel(ctx context.Context, s *LiveSession, supportsImages bool) {
+	m.mu.Lock()
+	s.capabilitySupportsImages = boolPtr(supportsImages)
+	m.mu.Unlock()
+	if m.deps.Capabilities == nil {
+		return
+	}
+	if err := m.deps.Capabilities.Model(ctx, s.stored.ID, supportsImages); err != nil {
+		m.log("capability model synchronization failed: " + err.Error())
+		_ = m.deps.Capabilities.Stop(ctx, s.stored.ID)
+	}
+}
+
+// capabilityOf 判断服务名属于哪项能力。
+func (m *Manager) capabilityOf(server string) string {
+	if m.deps.Capabilities == nil {
+		return ""
+	}
+	return m.deps.Capabilities.CapabilityOf(server)
+}
+
+// ApplyConfigChange：资源在轮次进行中也可更新；模型设置在各会话空闲时应用。
+func (m *Manager) ApplyConfigChange(ctx context.Context) {
+	if m.deps.Closing() {
+		return
+	}
+	m.mu.Lock()
+	m.restartPending = false
+	var pending []*LiveSession
+	for _, s := range m.sessions {
+		if !isActive(s) || s.stored.Model == "" {
+			continue
+		}
+		if config, _ := m.deps.Models.RuntimeConfig(s.stored.Model, nil); config == nil {
+			continue
+		}
+		s.modelConfigStale = true
+		if s.turn != nil || s.stored.Status == "running" {
+			m.restartPending = true
+			continue
+		}
+		pending = append(pending, s)
+	}
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		m.resources.Apply(ctx)
+	}()
+	for _, s := range pending {
+		wg.Add(1)
+		go func(s *LiveSession) {
+			defer wg.Done()
+			if err := m.applySessionConfig(ctx, s); err != nil {
+				m.mu.Lock()
+				s.modelConfigStale = true
+				m.mu.Unlock()
+				m.log("Could not apply model settings: " + err.Error())
+			}
+		}(s)
+	}
+	wg.Wait()
+	m.deps.Clients.Broadcast("_monkeyai/config/changed", map[string]any{})
+}
+
+// SetMode 切换权限模式；切到免审批时把还在等用户点的审批一并放行。
+func (m *Manager) SetMode(ctx context.Context, id, modeID string, client Client, expectedRevision *uint64) (map[string]any, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = m.configureSession(ctx, s, true, expectedRevision, func() error {
+		if !knownMode(modeID) {
+			return jsonrpc.InvalidParams("unknown_permission_mode")
+		}
+		if err := m.deps.EnsureEngine(ctx); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		active := isActive(s)
+		configuration, configErr := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+		m.mu.Unlock()
+		if !active {
+			if configErr != nil {
+				return configErr
+			}
+			if _, err := m.resources.activate(ctx, s, configuration); err != nil {
+				return err
+			}
+		}
+		wasStopped := false
+		if m.deps.Capabilities != nil {
+			wasStopped = m.deps.Capabilities.Stopped(s.stored.ID)
+			if err := m.deps.Capabilities.Stop(ctx, s.stored.ID); err != nil {
+				return err
+			}
+		}
+		mode, err := m.deps.Engine.SwitchMode(ctx, s.stored.ID, modeID)
+		if err != nil {
+			if m.deps.Capabilities != nil && !wasStopped {
+				_ = m.deps.Capabilities.Resume(ctx, s.stored.ID)
+			}
+			return err
+		}
+		// 能力同步失败不能谎报已经切换成功的引擎权限模式：让能力保持停止，如实发布
+		if m.deps.Capabilities != nil {
+			if err := m.deps.Capabilities.Mode(ctx, s.stored.ID, mode); err != nil {
+				m.log("capability mode synchronization failed: " + err.Error())
+			} else if !wasStopped {
+				if err := m.deps.Capabilities.Resume(ctx, s.stored.ID); err != nil {
+					m.log("capability mode synchronization failed: " + err.Error())
+				}
+			}
+		}
+		m.watch(s, client)
+		m.mu.Lock()
+		if err := m.writeState(s, store.StatePatch{"mode": mode}, false); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+		revision := s.stored.ConfigurationRevision
+		eventSeq := m.deps.Store.Sequence(s.stored.ID)
+		m.mu.Unlock()
+		result = map[string]any{}
+		if expectedRevision != nil {
+			result["_meta"] = map[string]any{"configurationRevision": revision}
+		}
+		for _, observer := range m.deps.Clients.Targets(s.stored.ID) {
+			observer.Notify("session/update", map[string]any{"sessionId": s.stored.ID, "update": Update{"sessionUpdate": "current_mode_update", "currentModeId": mode}, "_meta": map[string]any{"eventSeq": eventSeq, "configurationRevision": revision}})
+		}
+		if mode != "bypassPermissions" {
+			return nil
+		}
+		for _, entry := range m.approvals.ApprovePermissions(ctx, s.stored.ID) {
+			m.notifyRequestClosed(s.stored.ID, entry.RequestID, entry, "approved")
+		}
+		return nil
+	})
+	return result, err
+}
+
+// SetModel 给会话换模型；thinking 未给出时用该模型记住的深度。
+func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engine.Thinking, provided bool, client Client, expectedRevision *uint64) (map[string]any, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = m.configureSession(ctx, s, false, expectedRevision, func() error {
+		selectedThinking := thinking
+		if !provided {
+			if remembered, ok := m.deps.Local.ModelThinking()[model]; ok {
+				copied := remembered
+				selectedThinking = &copied
+			}
+		}
+		m.mu.Lock()
+		configuration, err := m.sessionConfig(model, selectedThinking)
+		m.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		selected := *configuration.ModelConfig.Thinking
+		if err := m.deps.EnsureEngine(ctx); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		active := isActive(s)
+		m.mu.Unlock()
+		var contextWindow int64
+		if active {
+			_, window, err := m.deps.Engine.SwitchModel(ctx, s.stored.ID, model, configuration.ModelConfig)
+			if err != nil {
+				return err
+			}
+			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
+			contextWindow = window
+		} else {
+			created, err := m.resources.activate(ctx, s, configuration)
+			if err != nil {
+				return err
+			}
+			contextWindow = created.ContextWindow
+		}
+		m.watch(s, client)
+		m.mu.Lock()
+		patch := store.StatePatch{"model": model, "thinking": selected}
+		if contextWindow > 0 {
+			used := int64(0)
+			if s.stored.Context != nil {
+				used = s.stored.Context.Used
+			}
+			patch["context"] = store.Context{Used: used, Window: contextWindow}
+		}
+		if err := m.writeState(s, patch, false); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+		s.modelConfigStale = m.stale(configuration, &selected)
+		s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
+		s.toolNameLimit = intPtr(configuration.ModelConfig.ToolNameLimit())
+		revision := s.stored.ConfigurationRevision
+		m.mu.Unlock()
+		m.rememberModel(model)
+		var window any
+		if contextWindow > 0 {
+			window = contextWindow
+		}
+		result = map[string]any{"model": model, "thinking": selected, "contextWindow": window}
+		if expectedRevision != nil {
+			result["_meta"] = map[string]any{"configurationRevision": revision}
+		}
+		return nil
+	})
+	if err == nil {
+		// 不同协议的工具名上限不同：按新模型重算资源配置，没变就不会重发
+		m.resources.queue(ctx, s)
+	}
+	return result, err
+}
+
+// SetThinking 修改会话的思考深度。
+func (m *Manager) SetThinking(ctx context.Context, id string, provided bool, thinking *engine.Thinking, client Client, expectedRevision *uint64) (map[string]any, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = m.configureSession(ctx, s, false, expectedRevision, func() error {
+		if !provided {
+			return jsonrpc.InvalidParams("thinking_required")
+		}
+		m.mu.Lock()
+		configuration, err := m.sessionConfig(s.stored.Model, thinking)
+		m.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		selected := *configuration.ModelConfig.Thinking
+		if err := m.deps.EnsureEngine(ctx); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		active := isActive(s)
+		m.mu.Unlock()
+		if !active {
+			if _, err := m.resources.activate(ctx, s, configuration); err != nil {
+				return err
+			}
+			m.mu.Lock()
+			s.modelConfigStale = m.stale(configuration, &selected)
+			m.mu.Unlock()
+		} else {
+			applied, err := m.deps.Engine.SetThinking(ctx, s.stored.ID, selected)
+			if err != nil {
+				return err
+			}
+			selected = *applied
+		}
+		m.watch(s, client)
+		m.mu.Lock()
+		if err := m.writeState(s, store.StatePatch{"thinking": selected}, false); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+		revision := s.stored.ConfigurationRevision
+		m.mu.Unlock()
+		result = map[string]any{"thinking": selected}
+		if expectedRevision != nil {
+			result["_meta"] = map[string]any{"configurationRevision": revision}
+		}
+		return nil
+	})
+	return result, err
+}
+
+// Compact 手动压缩上下文。
+func (m *Manager) Compact(ctx context.Context, id string) (map[string]any, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = m.configureSession(ctx, s, false, nil, func() error {
+		if err := m.deps.EnsureEngine(ctx); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		active := isActive(s)
+		configuration, configErr := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+		s.compaction = nil
+		m.mu.Unlock()
+		if !active {
+			if configErr != nil {
+				return configErr
+			}
+			if _, err := m.resources.activate(ctx, s, configuration); err != nil {
+				return err
+			}
+		}
+		used, window, err := m.deps.Engine.Compact(ctx, s.stored.ID)
+		if err != nil {
+			return err
+		}
+		m.mu.Lock()
+		var contextValue any
+		if window != nil {
+			value := store.Context{Window: *window}
+			if used != nil {
+				value.Used = *used
+			}
+			m.writeState(s, store.StatePatch{"context": value}, false)
+			contextValue = value
+		} else if s.stored.Context != nil {
+			contextValue = *s.stored.Context
+		}
+		outcome := s.compaction
+		s.compaction = nil
+		m.mu.Unlock()
+		result = map[string]any{"context": contextValue, "skipped": outcome != nil && outcome.skipped}
+		if outcome != nil && outcome.tokensSaved != nil {
+			result["tokensSaved"] = *outcome.tokensSaved
+		}
+		return nil
+	})
+	return result, err
+}
+
+func (m *Manager) GenerateContentTitle(ctx context.Context, id, prompt string) (string, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return "", err
+	}
+	if err := m.ensureActive(ctx, s); err != nil {
+		return "", err
+	}
+	// 标题模型运行期间不占用配置锁，避免阻塞其他容器和正常对话。
+	if err := m.configureSession(ctx, s, true, nil, func() error { return nil }); err != nil {
+		return "", err
+	}
+	return m.deps.Engine.GenerateContentTitle(ctx, id, prompt)
+}
+
+// GenerateTitle 让容器输入复用正常标题生成，不提交对话轮次。
+func (m *Manager) GenerateTitle(ctx context.Context, id, prompt string) error {
+	s, err := m.must(id)
+	if err != nil {
+		return err
+	}
+	if err := m.ensureActive(ctx, s); err != nil {
+		return err
+	}
+	return m.configureSession(ctx, s, true, nil, func() error {
+		return m.deps.Engine.GenerateTitle(ctx, id, prompt)
+	})
+}
+
+// SetMediaModels 只修改后续媒体生成的默认模型；与其他配置共用版本、锁和状态广播。
+func (m *Manager) SetMediaModels(ctx context.Context, id string, patch store.StatePatch, client Client, expectedRevision *uint64) (map[string]any, error) {
+	s, err := m.must(id)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = m.configureSession(ctx, s, true, expectedRevision, func() error {
+		m.watch(s, client)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if err := m.writeState(s, patch, false); err != nil {
+			return err
+		}
+		result = map[string]any{"mediaImageModelId": s.stored.MediaImageModelID, "mediaVideoModelId": s.stored.MediaVideoModelID}
+		if expectedRevision != nil {
+			result["_meta"] = map[string]any{"configurationRevision": s.stored.ConfigurationRevision}
+		}
+		return nil
+	})
+	return result, err
+}

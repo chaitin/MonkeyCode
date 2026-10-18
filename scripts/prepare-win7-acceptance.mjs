@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖官方 Electron 22 归档、固定 Go SDK 与目标机夹具。
- * [OUTPUT]: 生成独立验收工具包、Root 探针及逐文件摘要。
+ * [INPUT]: 依赖官方 Electron 22、固定 Go SDK、终端源码与锁定 WinPTY。
+ * [OUTPUT]: 生成 Root/原生终端探针、目标机验收脚本及逐文件摘要。
  * [POS]: 为 Win7/现代 Windows 验证提供工具；不修改发行包，不绕过其 fuse。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,8 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { prepareWin7Go, inspectWin7Go, sha256 } from './win7-toolchain.mjs'
 import { prepareWin7Electron, electronLock } from './electron-win7.mjs'
+import { prepareRuntimeWinpty } from './native-win7.mjs'
+import { buildRuntimeLicenses } from './runtime-licenses.mjs'
 
 const project = fileURLToPath(new URL('../', import.meta.url))
 const output = resolve(project, '.cache/win7-acceptance')
@@ -24,6 +26,19 @@ try {
   const pe = inspectWin7Go(data, 'root-filesystem probe')
   if (!pe.rootedDeletionLinked) throw new Error('The deletion probe must link the locked Root fix')
   writeFileSync(join(output, 'root-filesystem.json'), JSON.stringify({ sha256: sha256(data), sourceSha256: sha256(readFileSync(source)), toolchain: sdk.provenance, pe, execution: 'pending on Windows 7 SP1 x64' }, null, 2) + '\n')
+  const terminal = join(output, 'terminal')
+  rmSync(terminal, { recursive: true, force: true })
+  mkdirSync(terminal, { recursive: true })
+  const resources = await prepareRuntimeWinpty({ output: join(terminal, 'winpty') })
+  const tests = []
+  for (const [name, path] of [['pty', 'terminal/pty'], ['vt', 'terminal/vt'], ['lifecycle', 'terminal']]) {
+    const file = name + '.test.exe'
+    execFileSync(sdk.go, ['test', '-c', '-trimpath', '-buildvcs=false', '-mod=readonly', '-tags', 'monkeyai_win7', '-o', join(terminal, file), './internal/' + path], { cwd: join(project, 'apps/runtime'), env: sdk.env, stdio: 'inherit' })
+    const data = readFileSync(join(terminal, file))
+    tests.push({ file, sha256: sha256(data), pe: inspectWin7Go(data, 'terminal ' + name + ' tests') })
+  }
+  const licenses = buildRuntimeLicenses(project, { directory: terminal, go: sdk.go, env: sdk.env, tags: ['monkeyai_win7'] })
+  writeFileSync(join(terminal, 'build.json'), JSON.stringify({ schema: 1, tests, resources, licenses, toolchain: sdk.provenance, buildTags: ['monkeyai_win7'], execution: 'pending on Windows 7 SP1 x64' }, null, 2) + '\n')
 } finally { sdk.dispose() }
 
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
@@ -34,7 +49,7 @@ buildSync({ entryPoints: [join(project,'scripts/pe-file.mjs')], bundle:true, pla
 const probe = join(output, 'probe-electron')
 rmSync(probe, { recursive: true, force: true })
 await extract(await prepareWin7Electron(), { dir: probe })
-for (const name of ['win7-acceptance.cjs', 'win7-installed-smoke.cjs']) copyFileSync(join(project, 'scripts/fixtures', name), join(output, name))
+for (const name of ['win7-acceptance.cjs', 'win7-installed-smoke.cjs', 'terminal-service-smoke.cjs', 'win7-terminal-native.cjs']) copyFileSync(join(project, 'scripts/fixtures', name), join(output, name))
 copyFileSync(join(project, 'scripts/win7-acceptance.ps1'), join(output, 'win7-acceptance.ps1'))
 copyFileSync(join(project, 'build/toolchains/LICENSE.go'), join(output, 'LICENSE.go'))
 copyFileSync(join(project, 'docs/WIN7-ACCEPTANCE.md'), join(output, 'README.md'))
@@ -48,6 +63,7 @@ function record(directory, prefix = '') {
   }
 }
 record(probe, 'probe-electron/')
-for (const name of ['root-filesystem.exe','root-filesystem.json','win7-acceptance.cjs','win7-installed-smoke.cjs','win7-acceptance.ps1','pe-file.cjs','LICENSE.go','README.md']) hashes[name] = sha256(readFileSync(join(output,name)))
+record(join(output, 'terminal'), 'terminal/')
+for (const name of ['root-filesystem.exe','root-filesystem.json','win7-acceptance.cjs','win7-installed-smoke.cjs','terminal-service-smoke.cjs','win7-terminal-native.cjs','win7-acceptance.ps1','pe-file.cjs','LICENSE.go','README.md']) hashes[name] = sha256(readFileSync(join(output,name)))
 writeFileSync(join(output, 'kit-integrity.json'), JSON.stringify({ schema: 1, electronArchiveSha256: electronLock.sha256, electronCode: electronLock.executableSections, files: hashes }, null, 2) + '\n')
 console.log(`Acceptance kit: ${output}; target execution and W01-W15 remain pending`)

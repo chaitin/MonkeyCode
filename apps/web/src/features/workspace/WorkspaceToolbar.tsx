@@ -7,7 +7,7 @@
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowLeft01Icon, ArrowRight01Icon, Folder01Icon, FolderOpenIcon, MoreHorizontalIcon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, ArrowRight01Icon, Download04Icon, Folder01Icon, FolderOpenIcon, MoreHorizontalIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
@@ -24,8 +24,10 @@ function IconAction({ label, icon, onClick, disabled, busy }: { label: string; i
   </Tooltip>
 }
 
-export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath }: {
+export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath, onDownload, downloading }: {
   cwd: string
+  onDownload?(): void
+  downloading?: boolean
   path?: string
   /** The last segment is the displayed file/folder, rather than a link to Files. */
   current?: boolean
@@ -66,6 +68,7 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel,
       </ol> : <span className="workspace-breadcrumb-current" title={path}><span>{path}</span></span>}
     </nav>
     <div className="workspace-toolbar-actions">
+      {onDownload && <IconAction icon={Download04Icon} label={t('files.download')} disabled={downloading} onClick={onDownload} />}
       {host.kind === 'electron' && revealPath !== undefined && <IconAction icon={FolderOpenIcon} label={t('files.reveal')} onClick={() => void host.revealInFolder(workspaceAbsolutePath(revealPath, cwd)).catch(error => notifyError(error))} />}
       <IconAction icon={RefreshIcon} label={t('files.refresh')} busy={loading} disabled={loading} onClick={onRefresh} />
     </div>

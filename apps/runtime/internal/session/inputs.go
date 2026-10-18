@@ -1,8 +1,15 @@
+// [INPUT]: 依赖本机附件、已校验上传流和队列存储格式。
+// [OUTPUT]: 提供流式附件暂存、回收和消息文本引用。
+// [POS]: 消息拥有独立附件副本；上传槽位过期不影响已入队文件。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,6 +34,9 @@ type AttachmentSource struct {
 	Name         string
 	Path         string
 	CanvasNodeID string
+	Reader       io.Reader
+	Size         int64
+	SHA256       string
 }
 
 type staged struct {
@@ -104,28 +114,56 @@ func stageAttachments(workspace string, files []AttachmentSource) (*staged, erro
 		if name == "" {
 			name = filepath.Base(file.Path)
 		}
-		info, err := os.Stat(file.Path)
-		if err != nil {
-			result.discard()
-			return nil, errors.New("attachment_unavailable: " + name)
+		sourceName := filepath.Base(file.Path)
+		if file.Reader != nil {
+			sourceName = name
 		}
-		if !info.Mode().IsRegular() {
+		filename := storageName(sourceName, index)
+		if err := copyAttachment(filepath.Join(batch, filename), file); err != nil {
 			result.discard()
-			return nil, errors.New("attachment_not_file: " + name)
+			return nil, err
 		}
-		filename := storageName(filepath.Base(file.Path), index)
-		data, err := os.ReadFile(file.Path)
-		if err != nil {
-			result.discard()
-			return nil, errors.New("attachment_copy_failed: " + name)
-		}
-		if err := os.WriteFile(filepath.Join(batch, filename), data, 0o600); err != nil {
-			result.discard()
-			return nil, errors.New("attachment_copy_failed: " + name)
-		}
-		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(file.Path), CanvasNodeID: file.CanvasNodeID})
+		result.references = append(result.references, store.QueuedAttachment{Name: name, Path: uploadsDir + "/" + filepath.Base(batch) + "/" + filename, IsImage: imageFile.MatchString(sourceName), CanvasNodeID: file.CanvasNodeID})
 	}
 	return result, nil
+}
+
+func copyAttachment(destination string, source AttachmentSource) error {
+	reader := source.Reader
+	if reader == nil {
+		file, err := os.Open(source.Path)
+		if err != nil {
+			return errors.New("attachment_unavailable: " + source.Name)
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			return errors.New("attachment_not_file: " + source.Name)
+		}
+		reader = file
+	}
+	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	writer := io.Writer(file)
+	hash := sha256.New()
+	if source.Reader != nil {
+		reader = io.LimitReader(reader, source.Size+1)
+		writer = io.MultiWriter(file, hash)
+	}
+	n, err := io.Copy(writer, reader)
+	if err != nil {
+		return errors.New("attachment_copy_failed: " + source.Name)
+	}
+	if source.Reader != nil && (n != source.Size || hex.EncodeToString(hash.Sum(nil)) != source.SHA256) {
+		return errors.New("upload_digest_mismatch")
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	return file.Close()
 }
 
 // discardQueuedAttachments 只回收队列独占的未发送副本。

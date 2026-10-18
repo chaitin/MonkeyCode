@@ -1,0 +1,985 @@
+diff --git a/docs/guidelines.md b/docs/guidelines.md
+new file mode 100644
+index 0000000..78845fe
+--- /dev/null
++++ b/docs/guidelines.md
+@@ -0,0 +1,40 @@
++# docs/
++
++> L2 | 父级: [guidelines.md](../guidelines.md)
++
++成员清单：
++
++- `plugin-development-guide.md`：插件开发、构建和集成步骤。
++- `16-plugin-system-design.md`：插件子系统结构与职责边界。
++- `plugin-protocol.md`：插件 JSON-RPC 消息和版本约定。
++
++- `00-architecture-overview.md`：ohmyagent 总体架构的说明与约定。
++- `01-agent-loop.md`：#1 Agent Loop + 流式事件模型的说明与约定。
++- `02-tools.md`：#2 核心工具 7 件的说明与约定。
++- `03-transport-cli.md`：#3 MonkeyCode 嵌入协议 + #4 Headless CLI的说明与约定。
++- `04-provider.md`：#6 多 Provider 支持的说明与约定。
++- `05-permission.md`：#5 权限系统的说明与约定。
++- `06-agentsmd-compaction-session.md`：#7 AGENTS.md 规则 + #8 Compaction + #11 会话持久化的说明与约定。
++- `07-mcp-audit-profile.md`：#9 MCP Client + #10 审计事件流 + #12 Agent Profile的说明与约定。
++- `08-implementation-plan.md`：实现计划的说明与约定。
++- `09-p1-implementation-plan.md`：P1 实现计划的说明与约定。
++- `10-agent-types-design.md`：Agent Type 系统设计的说明与约定。
++- `11-tool-execution-comparison.md`：Claude Code 与 ohmyagent 工具调用机制对比的说明与约定。
++- `12-streaming-tool-execution-design.md`：流式工具执行设计方案的说明与约定。
++- `13-agent-memory-comparison.md`：Agent 与 Memory OS 实现方案对比的说明与约定。
++- `15-mcp-hot-update-design.md`：MCP 配置热更新设计：客户端保存，不中断 Agent 执行的说明与约定。
++- `cron-scheduling-reference.md`：Claude Code Cron 调度机制与功能对照清单的说明与约定。
++- `eval-framework.md`：ohmyagent 评测框架设计的说明与约定。
++- `expert-guide.md`：专家接入指南的说明与约定。
++- `integration-guide.md`：ohmyagent 客户端接入指南的说明与约定。
++- `monkeyai-ohmydesign-design-workflow-integration.md`：MonkeyAI 接入 OhMyDesign 设计能力方案的说明与约定。
++- `monkeyai-ohmydesign-integration-overview.md`：MonkeyAI × OhMyDesign 设计能力协作方案的说明与约定。
++- `monkeyai-ohmydesign-mcp-protocol.md`：OhMyDesign Design Provider MCP 协议的说明与约定。
++- `monkeyai-ohmydesign-mcp-tool-schemas.v1.json`：设计工具的 JSON Schema。
++- `monkeyai-ohmydesign-tooling-development-plan.md`：MonkeyAI × OhMyDesign 工具与开发实施方案的说明与约定。
++- `production-readiness-audit.md`：生产就绪度审查报告的说明与约定。
++- `prompt-change-history.md`：Prompt 变更历史（91041e3 至 97bb4cd）的说明与约定。
++- `sandbox-comparison.md`：Coding Agent 本地沙箱实现对比的说明与约定。
++- `tui-guide.md`：全屏 TUI 使用指南的说明与约定。
++
++[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+diff --git a/docs/integration-guide.md b/docs/integration-guide.md
+index cacee02..9e94c89 100644
+--- a/docs/integration-guide.md
++++ b/docs/integration-guide.md
+@@ -661,6 +661,23 @@ interactive CLI、headless/print（`-p`）和 stdio 会话使用相同的 Skills
+ 
+ ### cancel
+ 
++支持 `cancelExecution` 的引擎接受可选 `expected_execution_id`。
++`execution_id` 标识一次活动执行，独立于因果 `event_id`；合并多个通知也有唯一标识。
++宿主从 `session/sendMessage` 成功响应或 `turn/started` 获取该标识。
++
++```json
++{"jsonrpc":"2.0","id":3,"method":"cancel","params":{"session_id":"a1b2c3d4","expected_execution_id":"目标执行的 UUID"}}
++```
++
++响应附带 `execution_id`、`matched` 和 `stopped`。
++
++显式传入空值、非字符串或拼错字段时返回参数错误，不退回普通取消。
++匹配时 `stopped` 等待该执行的完成信号；定时轮次借用的输入占位不能代替此信号。
++`matched:false` 表示该执行已结束、已被另一执行替换或不属于当前会话，不调用取消函数。
++`matched:true` 表示在会话锁与轮次锁内确认目标并发出取消。
++此时 `stopped` 只描述被匹配的执行，不描述随后开始的执行。
++缺少该能力时，宿主不得把条件取消降级为普通取消。
++
+ 中断当前操作，**但保留会话**。中断后可以继续发新消息——历史保持完整（被打断的工具调用会补上 `[interrupted]` 占位结果），所以 `cancel` + `sendMessage` 是“先中断、再改指令”的重定向操作。若不希望中断当前模型流或工具调用，应使用 `session/steer`。
+ 
+ ```json
+diff --git a/guidelines.md b/guidelines.md
+new file mode 100644
+index 0000000..254c5da
+--- /dev/null
++++ b/guidelines.md
+@@ -0,0 +1,24 @@
++# OhMyAgent - 可嵌入的 Agent 执行引擎
++
++Go 1.26 + Cobra + JSON-RPC stdio
++
++<directory>
++cmd/ - CLI 程序入口。
++internal/ - 引擎、工具、模型提供方、配置与传输实现。
++docs/ - 架构与集成约定。
++doc/ - 补充资料。
++third_party/ - 随仓依赖资料。
++.github/ - GitHub 工作流。
++</directory>
++
++<config>
++go.mod - Go 模块与依赖版本。
++Makefile - 构建与开发命令。
++</config>
++
++[传输模块](internal/transport/guidelines.md)定义宿主协议。
++[代理模块](internal/agent/guidelines.md)定义轮次所有权。
++[文档](docs/guidelines.md)记录集成约定。
++本工作树开发 cancelExecution 扩展，尚未进入 MonkeyAI 锁定提交。
++
++[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+diff --git a/internal/agent/execution.go b/internal/agent/execution.go
+new file mode 100644
+index 0000000..0d1750c
+--- /dev/null
++++ b/internal/agent/execution.go
+@@ -0,0 +1,33 @@
++// [INPUT]: 依赖 AgentLoop 的轮次锁、执行标识和完成通道。
++// [OUTPUT]: 提供当前执行标识，以及匹配当前执行后发出取消的原子操作。
++// [POS]: 活动轮次的身份边界；不复用因果 event_id，合并通知也有独立执行标识。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
++package agent
++
++// CurrentExecutionID 在运行和结束通知期间返回同一标识。
++func (l *AgentLoop) CurrentExecutionID() string {
++	l.runMu.RLock()
++	defer l.runMu.RUnlock()
++	if l.runDone == nil {
++		return ""
++	}
++	return l.executionID
++}
++
++// ExecutionCancellation 与执行标识在同一锁内取得，不能混用下一轮的完成信号。
++type ExecutionCancellation struct {
++	Done   <-chan struct{}
++	Source string
++}
++
++// CancelExecution 的回调只能取消已捕获的 context，不得再获取轮次锁。
++func (l *AgentLoop) CancelExecution(expected string, cancel func()) (ExecutionCancellation, bool) {
++	l.runMu.Lock()
++	defer l.runMu.Unlock()
++	if expected == "" || !l.running || l.executionID != expected {
++		return ExecutionCancellation{}, false
++	}
++	result := ExecutionCancellation{Done: l.runDone, Source: l.originSource}
++	cancel()
++	return result, true
++}
+diff --git a/internal/agent/execution_test.go b/internal/agent/execution_test.go
+new file mode 100644
+index 0000000..30c8215
+--- /dev/null
++++ b/internal/agent/execution_test.go
+@@ -0,0 +1,37 @@
++// [INPUT]: 依赖真实轮次状态转换与执行标识。
++// [OUTPUT]: 验证无因果事件的轮次仍可标识，旧标识不能取消下一轮。
++// [POS]: 执行身份回归；只验证所有权，不启动模型或工具。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
++package agent
++
++import "testing"
++
++func TestExecutionIdentityIsIndependentOfCausalEvent(t *testing.T) {
++	loop := &AgentLoop{}
++	if _, _, ok := loop.beginRun("notification", ""); !ok {
++		t.Fatal("run not claimed")
++	}
++	first := loop.CurrentExecutionID()
++	if first == "" || loop.CurrentEventID() != "" {
++		t.Fatal("execution requires a causal event")
++	}
++	loop.endRun()
++	if loop.CurrentExecutionID() != "" {
++		t.Fatal("finished execution remains active")
++	}
++	if _, _, ok := loop.beginRun("user", ""); !ok {
++		t.Fatal("next run not claimed")
++	}
++	second := loop.CurrentExecutionID()
++	if second == "" || first == second {
++		t.Fatal("execution identifier reused")
++	}
++	called := false
++	if _, matched := loop.CancelExecution(first, func() { called = true }); matched || called {
++		t.Fatal("old execution cancelled new owner")
++	}
++	if _, matched := loop.CancelExecution(second, func() { called = true }); !matched || !called {
++		t.Fatal("current owner not cancelled")
++	}
++	loop.endRun()
++}
+diff --git a/internal/agent/extensions.go b/internal/agent/extensions.go
+index cd07ebd..7c4142b 100644
+--- a/internal/agent/extensions.go
++++ b/internal/agent/extensions.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖插件调用、模型请求、工具与会话事件。
++// [OUTPUT]: 在输入、模型和工具阶段应用插件结果，提供命令查询与执行。
++// [POS]: AgentLoop 的插件适配层，维持调用代次与原始输入关联。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package agent
+ 
+ import (
+diff --git a/internal/agent/guidelines.md b/internal/agent/guidelines.md
+new file mode 100644
+index 0000000..ca87a36
+--- /dev/null
++++ b/internal/agent/guidelines.md
+@@ -0,0 +1,50 @@
++# internal/agent/
++
++> L2 | 父级: [guidelines.md](../../guidelines.md)
++
++成员清单：
++
++- `apply_patch_test.go`：补丁工具的行为回归。
++- `background_process_permission_test.go`：后台进程权限的行为回归。
++- `clear_test.go`：会话清空的行为回归。
++- `compaction_cancel_test.go`：压缩取消的行为回归。
++- `compaction_persist_test.go`：压缩持久化的行为回归。
++- `cron_event_test.go`：定时事件的行为回归。
++- `cron_test.go`：定时任务的行为回归。
++- `execution.go`：独立执行标识与条件取消的原子校验。
++- `execution_test.go`：无因果事件和旧执行标识的取消回归。
++- `extensions.go`：插件在输入、模型和工具阶段的适配，命令执行及调用代次。
++- `extensions_test.go`：插件扩展与命令行为回归。
++- `plugin_generation_test.go`：模型生成阶段的插件行为回归。
++- `plugin_events_test.go`：插件事件与调用归属回归。
++- `session_metadata.go`：会话标题校验与手动改名。
++- `session_metadata_test.go`：手动标题与自动生成竞争回归。
++- `gateway_body.go`：模型请求体大小与历史图片裁减边界。
++- `gateway_body_test.go`：网关请求体的行为回归。
++- `inbound_event_test.go`：入站事件的行为回归。
++- `integration_test.go`：代理集成的行为回归。
++- `interrupted_parallel_test.go`：并行工具中断的行为回归。
++- `keyed_concurrency_test.go`：按键并发的行为回归。
++- `loop.go`：代理循环、轮次所有权、历史与后台任务入口。
++- `loop_rules_test.go`：会话规则的行为回归。
++- `loop_test.go`：代理循环的行为回归。
++- `max_turns_test.go`：最大轮次的行为回归。
++- `mcp.go`：会话 MCP 工具连接和发现。
++- `mcp_test.go`：MCP 连接的行为回归。
++- `microcompact_toggle_test.go`：自动压缩开关的行为回归。
++- `model_turn.go`：单次模型调用与流式工具执行协作。
++- `notification_origin_test.go`：通知归属的行为回归。
++- `permission_mode_test.go`：权限模式的行为回归。
++- `resources.go`：会话资源配置与更新。
++- `resources_test.go`：会话资源的行为回归。
++- `runtime_state_test.go`：执行状态的行为回归。
++- `session_id_test.go`：会话身份的行为回归。
++- `streaming_tools.go`：流式工具调用的提交、执行和结果收集。
++- `streaming_tools_test.go`：流式工具的行为回归。
++- `thinking_test.go`：模型思考的行为回归。
++- `title_test.go`：会话标题的行为回归。
++- `tool_use_summary.go`：工具进度与批次摘要生成。
++- `tool_use_summary_test.go`：工具摘要的行为回归。
++- `workflow_gate_test.go`：工作流边界的行为回归。
++
++[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+diff --git a/internal/agent/loop.go b/internal/agent/loop.go
+index 7c6de6e..abb84dd 100644
+--- a/internal/agent/loop.go
++++ b/internal/agent/loop.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖模型提供方、工具、资源、历史与后台任务。
++// [OUTPUT]: 提供代理循环及轮次所有权；每次运行分配独立执行标识。
++// [POS]: 引擎执行核心；传输层通过 execution.go 校验取消目标。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package agent
+ 
+ import (
+@@ -367,6 +371,7 @@ type AgentLoop struct {
+ 	cronStarted            bool
+ 	backgroundWake         chan struct{}
+ 	runDone                chan struct{}
++	executionID            string
+ 	originSource           string
+ 	originCronID           string
+ 	originEventID          string
+@@ -839,6 +844,7 @@ func (l *AgentLoop) beginRun(source, cronID string) (activeSource string, done <
+ 	l.originSource, l.originCronID = source, cronID
+ 	l.originEventID = ""
+ 	l.runDone = make(chan struct{})
++	l.executionID = uuid.NewString()
+ 	return "", nil, true
+ }
+ 
+@@ -856,6 +862,7 @@ func (l *AgentLoop) beginRunContext(ctx context.Context, source, cronID string)
+ 	l.originSource, l.originCronID = source, cronID
+ 	l.originEventID = ""
+ 	l.runDone = make(chan struct{})
++	l.executionID = uuid.NewString()
+ 	return "", nil, true, nil
+ }
+ 
+@@ -873,6 +880,7 @@ func (l *AgentLoop) beginBackgroundRun(source, cronID string) (activeSource stri
+ 	l.originSource, l.originCronID = source, cronID
+ 	l.originEventID = ""
+ 	l.runDone = make(chan struct{})
++	l.executionID = uuid.NewString()
+ 	return "", nil, true
+ }
+ 
+diff --git a/internal/agent/session_metadata.go b/internal/agent/session_metadata.go
+index 13aa3dc..dd08ec2 100644
+--- a/internal/agent/session_metadata.go
++++ b/internal/agent/session_metadata.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖会话存储、标题状态与文本校验。
++// [OUTPUT]: 提供手动改名，覆盖仍在执行的自动标题生成结果。
++// [POS]: CLI 与 stdio 共用的会话元信息写入口。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package agent
+ 
+ import (
+diff --git a/internal/transport/guidelines.md b/internal/transport/guidelines.md
+new file mode 100644
+index 0000000..9a6e4d2
+--- /dev/null
++++ b/internal/transport/guidelines.md
+@@ -0,0 +1,35 @@
++# internal/transport/
++
++> L2 | 父级: [guidelines.md](../../guidelines.md)
++
++成员清单：
++
++- `protocol.go`：宿主请求、响应与事件类型；条件取消携带 expected_execution_id。
++- `stdio.go`：stdio 连接与会话调度，能力声明、用户输入和主动事件运行。
++- `stdio_cancel.go`：普通取消与按执行标识取消；条件校验和取消共享会话锁、轮次锁。
++- `stdio_cancel_test.go`：匹配、过期事件和原子取消回归。
++- `stdio_plugins.go`：插件查询及安装管理的宿主协议入口。
++- `stdio_plugins_test.go`：插件宿主协议回归。
++- `stdio_metadata.go`：会话改名的宿主协议入口。
++- `stdio_metadata_test.go`：会话元信息协议回归。
++- `stdio_runtime.go`：会话执行配置替换与取消传递，保留输入占位。
++- `stdio_resources.go`：会话资源协议入口。
++- `stdio_mcp.go`：会话 MCP 配置与状态入口。
++- `wire.go`：引擎对象到宿主传输类型的转换。
++- `expert_stdio_test.go`：专家选择和会话集成回归。
++- `handoff_stdio_test.go`：会话交接协议回归。
++- `outbound_limit_test.go`：出站消息限制回归。
++- `prepared_delete_test.go`：预分配会话的删除回归。
++- `publish_event_test.go`：入站事件状态与事件标识传递回归。
++- `readonly_test.go`：只读接口限制回归。
++- `resources_review_test.go`：资源协议审查场景回归。
++- `runtime_cancellation_test.go`：执行配置替换后的取消传递回归。
++- `stdio_cron_test.go`：定时与通知轮次的 stdio 场景回归。
++- `stdio_mcp_test.go`：MCP 热更新及状态协议回归。
++- `stdio_resources_test.go`：会话资源创建和更新回归。
++- `stdio_runtime_shutdown_test.go`：执行配置准备与关闭竞争回归。
++- `stdio_runtime_test.go`：运行配置输入和错误回归。
++- `stdio_test.go`：stdio 会话、轮次、任务、取消与生命周期集成回归。
++- `wire_test.go`：传输对象转换回归。
++
++[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+diff --git a/internal/transport/protocol.go b/internal/transport/protocol.go
+index 8c5943c..d5d1982 100644
+--- a/internal/transport/protocol.go
++++ b/internal/transport/protocol.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖 JSON、引擎配置及工具资源的共享类型。
++// [OUTPUT]: 定义 stdio 请求、响应和事件结构，包含按执行标识取消的协议。
++// [POS]: 引擎与宿主之间的传输契约；字段变更需同步集成指南。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package transport
+ 
+ import (
+@@ -219,23 +223,25 @@ type RequestCancelledParams struct {
+ // TurnStartedParams announces an autonomous notification turn before any of
+ // that turn's event/stream frames are emitted.
+ type TurnStartedParams struct {
+-	SessionID string `json:"session_id"`
+-	Source    string `json:"source"` // "notification"
+-	EventID   string `json:"event_id,omitempty"`
+-	CronID    string `json:"cron_id,omitempty"`
++	SessionID   string `json:"session_id"`
++	Source      string `json:"source"` // "notification"
++	EventID     string `json:"event_id,omitempty"`
++	CronID      string `json:"cron_id,omitempty"`
++	ExecutionID string `json:"execution_id,omitempty"`
+ }
+ 
+ // TurnStoppedParams is the definitive end-of-turn signal, sent after the loop
+ // has actually returned — including endings that produce no turn_done event
+ // (interrupted, error, max_turns). After it, the session accepts sendMessage.
+ type TurnStoppedParams struct {
+-	SessionID  string     `json:"session_id"`
+-	Source     string     `json:"source,omitempty"`
+-	CronID     string     `json:"cron_id,omitempty"`
+-	EventID    string     `json:"event_id,omitempty"`
+-	StopReason string     `json:"stop_reason"` // complete | interrupted | error | max_turns | output_limit
+-	Error      string     `json:"error,omitempty"`
+-	Usage      *WireUsage `json:"usage,omitempty"`
++	SessionID   string     `json:"session_id"`
++	Source      string     `json:"source,omitempty"`
++	CronID      string     `json:"cron_id,omitempty"`
++	EventID     string     `json:"event_id,omitempty"`
++	ExecutionID string     `json:"execution_id,omitempty"`
++	StopReason  string     `json:"stop_reason"` // complete | interrupted | error | max_turns | output_limit
++	Error       string     `json:"error,omitempty"`
++	Usage       *WireUsage `json:"usage,omitempty"`
+ 	// SubagentUsage is the sub-agent portion already included in Usage,
+ 	// broken out so hosts can display or bill it separately.
+ 	SubagentUsage *WireUsage `json:"subagent_usage,omitempty"`
+@@ -247,7 +253,8 @@ type TurnStoppedParams struct {
+ }
+ 
+ type CancelParams struct {
+-	SessionID string `json:"session_id"`
++	SessionID           string `json:"session_id"`
++	ExpectedExecutionID string `json:"expected_execution_id,omitempty"`
+ }
+ 
+ type SessionQuiescenceParams struct {
+@@ -323,8 +330,10 @@ type SubagentCancelResult struct {
+ // returned. When false, the host should wait for turn/stopped before sending
+ // the next message.
+ type CancelResult struct {
+-	Status  string `json:"status"`
+-	Stopped bool   `json:"stopped"`
++	Status      string `json:"status"`
++	Stopped     bool   `json:"stopped"`
++	Matched     *bool  `json:"matched,omitempty"`
++	ExecutionID string `json:"execution_id,omitempty"`
+ }
+ 
+ // SessionRuntimeConfig replaces execution inputs as a whole, never as a patch.
+diff --git a/internal/transport/publish_event_test.go b/internal/transport/publish_event_test.go
+index be28869..2b717af 100644
+--- a/internal/transport/publish_event_test.go
++++ b/internal/transport/publish_event_test.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖入站事件发布、真实 AgentLoop 与本机模型替身。
++// [OUTPUT]: 验证受理状态、因果标识与开始/结束通知的同一执行身份。
++// [POS]: 宿主事件发布的协议回归。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package transport
+ 
+ import (
+@@ -64,6 +68,7 @@ func TestPublishEventStatusesAndWireEventID(t *testing.T) {
+ 	}
+ 	server.inflight.Wait()
+ 	seenWireID := false
++	startedExecution, stoppedExecution := "", ""
+ 	for len(server.outCh) > 0 {
+ 		msg := <-server.outCh
+ 		req, ok := msg.payload.(Request)
+@@ -76,10 +81,27 @@ func TestPublishEventStatusesAndWireEventID(t *testing.T) {
+ 				seenWireID = true
+ 			}
+ 		}
++		if req.Method == "turn/started" {
++			var started TurnStartedParams
++			if err := json.Unmarshal(req.Params, &started); err != nil {
++				t.Fatal(err)
++			}
++			startedExecution = started.ExecutionID
++		}
++		if req.Method == "turn/stopped" {
++			var stopped TurnStoppedParams
++			if err := json.Unmarshal(req.Params, &stopped); err != nil {
++				t.Fatal(err)
++			}
++			stoppedExecution = stopped.ExecutionID
++		}
+ 	}
+ 	if !seenWireID {
+ 		t.Fatal("event/stream did not propagate event_id")
+ 	}
++	if startedExecution == "" || stoppedExecution != startedExecution {
++		t.Fatalf("execution identity changed across published turn: %q -> %q", startedExecution, stoppedExecution)
++	}
+ 	if got := publishResponse(t, server, 2, params).Status; got != "duplicate" {
+ 		t.Fatalf("duplicate status = %q", got)
+ 	}
+diff --git a/internal/transport/stdio.go b/internal/transport/stdio.go
+index 1c651c2..055cf84 100644
+--- a/internal/transport/stdio.go
++++ b/internal/transport/stdio.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖代理循环、会话资源、JSON-RPC 与宿主输入输出。
++// [OUTPUT]: 提供 stdio 会话服务、输入调度、事件通知和能力声明。
++// [POS]: 引擎的宿主传输装配；取消入口独立于普通请求处理。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package transport
+ 
+ import (
+@@ -381,6 +385,7 @@ func (s *StdioServer) Serve(ctx context.Context) error {
+ 		"request_cancelled",      // permission/cancelled + question/cancelled
+ 		"turn/started",           // autonomous notification turn start signal
+ 		"turn/stopped",           // definitive end-of-turn signal
++		"cancelExecution",        // cancel atomically matches expected_execution_id
+ 		"session/publishEvent",   // host-managed inbound events with process-lifetime idempotency
+ 		"interactive",            // session/create {interactive}: task-tool family selection
+ 		"permissionRemember",     // permission/respond {remember}: engine-owned approval memory
+@@ -1716,11 +1721,12 @@ func (s *StdioServer) runNotificationWake(watchCtx context.Context, sessionID st
+ 		}
+ 
+ 		started := false
+-		eventID := ""
++		eventID, executionID := "", ""
+ 		result, err := entry.loop.RunNotificationTurn(runCtx, func() {
+ 			started = true
+ 			eventID = entry.loop.CurrentEventID()
+-			s.notify("turn/started", TurnStartedParams{SessionID: sessionID, Source: "notification", EventID: eventID})
++			executionID = entry.loop.CurrentExecutionID()
++			s.notify("turn/started", TurnStartedParams{SessionID: sessionID, Source: "notification", EventID: eventID, ExecutionID: executionID})
+ 		})
+ 		if shouldEmitRunError(result, err) {
+ 			s.notify("event/stream", types.NewEvent(types.EventError, sessionID, "", map[string]string{"error": err.Error()}))
+@@ -1732,7 +1738,7 @@ func (s *StdioServer) runNotificationWake(watchCtx context.Context, sessionID st
+ 			}
+ 			used, window := entry.loop.ContextStatus()
+ 			stopped := TurnStoppedParams{
+-				SessionID: sessionID, Source: "notification", EventID: eventID, StopReason: string(result.StopReason),
++				SessionID: sessionID, Source: "notification", EventID: eventID, ExecutionID: executionID, StopReason: string(result.StopReason),
+ 				Error: result.Error, Usage: usageToWire(result.Usage), SubagentUsage: usageToWire(result.SubagentUsage),
+ 				ContextUsed: used, ContextWindow: window,
+ 			}
+@@ -1777,6 +1783,7 @@ func (s *StdioServer) handlePublishEvent(req Request) {
+ 	}
+ 	done := make(chan struct{})
+ 	entry.running, entry.done, entry.cronManaged = true, done, false
++	executionID := entry.loop.CurrentExecutionID()
+ 	runCtx := entry.ctx
+ 	s.sessionsMu.Unlock()
+ 
+@@ -1800,7 +1807,7 @@ func (s *StdioServer) handlePublishEvent(req Request) {
+ 					e.EventID, e.Source = params.EventID, params.Source
+ 					s.notify("event/stream", e)
+ 					s.notify("turn/stopped", TurnStoppedParams{SessionID: params.SessionID, Source: params.Source,
+-						EventID: params.EventID, StopReason: string(agent.StopError), Error: message})
++						EventID: params.EventID, ExecutionID: executionID, StopReason: string(agent.StopError), Error: message})
+ 				})
+ 				return
+ 			}
+@@ -1809,7 +1816,7 @@ func (s *StdioServer) handlePublishEvent(req Request) {
+ 		result, runErr := entry.loop.RunAcceptedEvent(runCtx, event, func() {
+ 			signalStarted()
+ 			waitForResponse()
+-			s.notify("turn/started", TurnStartedParams{SessionID: params.SessionID, Source: params.Source, EventID: params.EventID})
++			s.notify("turn/started", TurnStartedParams{SessionID: params.SessionID, Source: params.Source, EventID: params.EventID, ExecutionID: executionID})
+ 		})
+ 		signalStarted()
+ 		waitForResponse()
+@@ -1823,7 +1830,7 @@ func (s *StdioServer) handlePublishEvent(req Request) {
+ 		}
+ 		used, window := entry.loop.ContextStatus()
+ 		stopped := TurnStoppedParams{SessionID: params.SessionID, Source: params.Source, EventID: params.EventID,
+-			StopReason: string(result.StopReason), Error: result.Error, Usage: usageToWire(result.Usage),
++			ExecutionID: executionID, StopReason: string(result.StopReason), Error: result.Error, Usage: usageToWire(result.Usage),
+ 			SubagentUsage: usageToWire(result.SubagentUsage), ContextUsed: used, ContextWindow: window}
+ 		finish(func() { s.notify("turn/stopped", stopped) })
+ 	}()
+@@ -1886,11 +1893,11 @@ func (s *StdioServer) handleSendMessage(req Request) {
+ 
+ 	ready := make(chan struct{})
+ 	proceed := make(chan struct{})
++	eventID, executionID := "", ""
+ 	s.inflight.Add(1)
+ 	go func() {
+ 		defer s.inflight.Done()
+ 		var startOnce sync.Once
+-		eventID := ""
+ 		signalStarted := func() { startOnce.Do(func() { close(ready) }) }
+ 		defer signalStarted()
+ 		var finishOnce sync.Once
+@@ -1901,7 +1908,7 @@ func (s *StdioServer) handleSendMessage(req Request) {
+ 			if r := recover(); r != nil {
+ 				finish(func() {
+ 					s.notify("event/stream", types.NewEvent(types.EventError, params.SessionID, "", map[string]string{"error": fmt.Sprintf("internal error: %v", r)}))
+-					s.notify("turn/stopped", TurnStoppedParams{SessionID: params.SessionID, StopReason: string(agent.StopError), Error: fmt.Sprintf("internal error: %v", r)})
++					s.notify("turn/stopped", TurnStoppedParams{SessionID: params.SessionID, ExecutionID: executionID, StopReason: string(agent.StopError), Error: fmt.Sprintf("internal error: %v", r)})
+ 				})
+ 				return
+ 			}
+@@ -1909,6 +1916,7 @@ func (s *StdioServer) handleSendMessage(req Request) {
+ 		}()
+ 		result, err := entry.loop.RunWithStarted(agent.WithPluginInputText(runCtx, params.SessionID, params.Message), message, func() {
+ 			eventID = entry.loop.CurrentEventID()
++			executionID = entry.loop.CurrentExecutionID()
+ 			signalStarted()
+ 			<-proceed
+ 		})
+@@ -1937,6 +1945,7 @@ func (s *StdioServer) handleSendMessage(req Request) {
+ 				SessionID:     params.SessionID,
+ 				Source:        "user",
+ 				EventID:       eventID,
++				ExecutionID:   executionID,
+ 				StopReason:    string(result.StopReason),
+ 				Error:         result.Error,
+ 				Usage:         usageToWire(result.Usage),
+@@ -1948,7 +1957,7 @@ func (s *StdioServer) handleSendMessage(req Request) {
+ 		}
+ 	}()
+ 	<-ready
+-	s.sendResponse(NewResponse(req.ID, map[string]string{"status": "ok"}))
++	s.sendResponse(NewResponse(req.ID, map[string]string{"status": "ok", "event_id": eventID, "execution_id": executionID}))
+ 	if entry.activationSink != nil {
+ 		entry.activationSink.release()
+ 	}
+@@ -2558,63 +2567,6 @@ func (s *StdioServer) handleSubagentCancel(ctx context.Context, req Request) {
+ 	s.sendResponse(NewResponse(req.ID, SubagentCancelResult{Status: "ok", State: state, Stopped: stopped}))
+ }
+ 
+-// cancel interrupts the current operation but keeps the session alive for reuse.
+-func (s *StdioServer) handleCancel(req Request) {
+-	var params CancelParams
+-	if err := json.Unmarshal(req.Params, &params); err != nil {
+-		s.sendResponse(NewErrorResponse(req.ID, -32602, "Invalid params"))
+-		return
+-	}
+-
+-	s.sessionsMu.RLock()
+-	entry, ok := s.sessions[params.SessionID]
+-	if !ok {
+-		s.sessionsMu.RUnlock()
+-		s.sendResponse(NewErrorResponse(req.ID, -32000, "Session not found: "+params.SessionID))
+-		return
+-	}
+-
+-	// entry.done normally spans the loop owner through transport teardown. The
+-	// exception is a cron turn that won after a user reservation: cronManaged is
+-	// false and the reservation may close while cron still owns AgentLoop. In
+-	// that state, use the exact cron ownership channel instead.
+-	var done <-chan struct{} = entry.done
+-	if entry.loop != nil {
+-		source, loopDone := entry.loop.CurrentTurn()
+-		if loopDone != nil && (done == nil || source == "cron" && !entry.cronManaged) {
+-			done = loopDone
+-		}
+-	}
+-	if done == nil {
+-		s.sessionsMu.RUnlock()
+-		s.sendResponse(NewResponse(req.ID, CancelResult{Status: "ok", Stopped: true}))
+-		return
+-	}
+-	cancel := entry.cancel
+-	configurationCancel := entry.configurationCancel
+-	s.sessionsMu.RUnlock()
+-	if configurationCancel != nil {
+-		configurationCancel()
+-	}
+-
+-	cancel()
+-
+-	stopped := false
+-	select {
+-	case <-done:
+-		s.sessionsMu.Lock()
+-		current, ok := s.sessions[params.SessionID]
+-		stopped = !ok || current != entry || !entry.running
+-		s.sessionsMu.Unlock()
+-	case <-time.After(s.cancelWait):
+-	}
+-
+-	// stopped is tied to the exact AgentLoop owner observed above (or to the
+-	// reservation when no turn owned the loop), never merely to a waiter that
+-	// returned while another turn was still running.
+-	s.sendResponse(NewResponse(req.ID, CancelResult{Status: "ok", Stopped: stopped}))
+-}
+-
+ const maxMentionFileSize = 100 * 1024 // 100KB per mention
+ 
+ func expandMentions(message string, mentions []Mention) string {
+@@ -2887,6 +2839,9 @@ func (s *stdioEventSink) OnScheduledTurnStarted(sessionID, cronID string) contex
+ 	if !ok {
+ 		return nil
+ 	}
++	if entry.loop != nil {
++		s.server.notify("turn/started", TurnStartedParams{SessionID: sessionID, Source: "cron", CronID: cronID, EventID: entry.loop.CurrentEventID(), ExecutionID: entry.loop.CurrentExecutionID()})
++	}
+ 	// A sendMessage may already own the transport state while waiting for this
+ 	// cron turn at the loop boundary. In that case both operations intentionally
+ 	// share its cancel context and the user goroutine remains responsible for done.
+@@ -2918,6 +2873,7 @@ func (s *stdioEventSink) OnScheduledTurnStopped(sessionID, cronID string, result
+ 		done = entry.done
+ 		if entry.loop != nil {
+ 			stopped.EventID = entry.loop.CurrentEventID()
++			stopped.ExecutionID = entry.loop.CurrentExecutionID()
+ 			stopped.ContextUsed, stopped.ContextWindow = entry.loop.ContextStatus()
+ 		}
+ 	}
+diff --git a/internal/transport/stdio_cancel.go b/internal/transport/stdio_cancel.go
+new file mode 100644
+index 0000000..9bbe456
+--- /dev/null
++++ b/internal/transport/stdio_cancel.go
+@@ -0,0 +1,123 @@
++// [INPUT]: 依赖会话所属轮次、执行标识、取消函数与完成通道。
++// [OUTPUT]: 提供普通取消及原子校验 expected_execution_id 的条件取消。
++// [POS]: stdio 取消边界；持锁核对并发出取消，下一轮不能跨过校验点。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
++package transport
++
++import (
++	"encoding/json"
++	"time"
++)
++
++// cancel interrupts the current operation but keeps the session alive for reuse.
++func (s *StdioServer) handleCancel(req Request) {
++	var params CancelParams
++	var fields map[string]json.RawMessage
++	if err := json.Unmarshal(req.Params, &fields); err != nil || fields == nil {
++		s.sendResponse(NewErrorResponse(req.ID, -32602, "Invalid params"))
++		return
++	}
++	for key := range fields {
++		if key != "session_id" && key != "expected_execution_id" {
++			s.sendResponse(NewErrorResponse(req.ID, -32602, "Invalid cancel parameter: "+key))
++			return
++		}
++	}
++	if json.Unmarshal(fields["session_id"], &params.SessionID) != nil || params.SessionID == "" {
++		s.sendResponse(NewErrorResponse(req.ID, -32602, "session_id is required"))
++		return
++	}
++	if raw, present := fields["expected_execution_id"]; present {
++		if json.Unmarshal(raw, &params.ExpectedExecutionID) != nil || params.ExpectedExecutionID == "" || len(params.ExpectedExecutionID) > 128 {
++			s.sendResponse(NewErrorResponse(req.ID, -32602, "expected_execution_id must be a nonempty string"))
++			return
++		}
++	}
++	if params.ExpectedExecutionID != "" {
++		s.handleCancelExecution(req, params)
++		return
++	}
++
++	s.sessionsMu.RLock()
++	entry, ok := s.sessions[params.SessionID]
++	if !ok {
++		s.sessionsMu.RUnlock()
++		s.sendResponse(NewErrorResponse(req.ID, -32000, "Session not found: "+params.SessionID))
++		return
++	}
++
++	// entry.done normally spans the loop owner through transport teardown. The
++	// exception is a cron turn that won after a user reservation: cronManaged is
++	// false and the reservation may close while cron still owns AgentLoop. In
++	// that state, use the exact cron ownership channel instead.
++	var done <-chan struct{} = entry.done
++	if entry.loop != nil {
++		source, loopDone := entry.loop.CurrentTurn()
++		if loopDone != nil && (done == nil || source == "cron" && !entry.cronManaged) {
++			done = loopDone
++		}
++	}
++	if done == nil {
++		s.sessionsMu.RUnlock()
++		s.sendResponse(NewResponse(req.ID, CancelResult{Status: "ok", Stopped: true}))
++		return
++	}
++	cancel := entry.cancel
++	configurationCancel := entry.configurationCancel
++	s.sessionsMu.RUnlock()
++	if configurationCancel != nil {
++		configurationCancel()
++	}
++
++	cancel()
++
++	stopped := false
++	select {
++	case <-done:
++		s.sessionsMu.Lock()
++		current, ok := s.sessions[params.SessionID]
++		stopped = !ok || current != entry || !entry.running
++		s.sessionsMu.Unlock()
++	case <-time.After(s.cancelWait):
++	}
++
++	// stopped is tied to the exact AgentLoop owner observed above (or to the
++	// reservation when no turn owned the loop), never merely to a waiter that
++	// returned while another turn was still running.
++	s.sendResponse(NewResponse(req.ID, CancelResult{Status: "ok", Stopped: stopped}))
++}
++
++// handleCancelExecution 的检查与取消共享会话锁；不能在锁外调用复用的 entry.cancel。
++func (s *StdioServer) handleCancelExecution(req Request, params CancelParams) {
++	matched := false
++	result := CancelResult{Status: "ok", Matched: &matched, ExecutionID: params.ExpectedExecutionID}
++	s.sessionsMu.Lock()
++	entry := s.sessions[params.SessionID]
++	if entry == nil || !entry.running || entry.loop == nil {
++		s.sessionsMu.Unlock()
++		s.sendResponse(NewResponse(req.ID, result))
++		return
++	}
++	execution, matched := entry.loop.CancelExecution(params.ExpectedExecutionID, func() {
++		if entry.configurationCancel != nil {
++			entry.configurationCancel()
++		}
++		entry.cancel()
++	})
++	if !matched {
++		s.sessionsMu.Unlock()
++		s.sendResponse(NewResponse(req.ID, result))
++		return
++	}
++	done := (<-chan struct{})(entry.done)
++	if done == nil || execution.Source == "cron" && !entry.cronManaged {
++		done = execution.Done
++	}
++	s.sessionsMu.Unlock()
++	select {
++	case <-done:
++		result.Stopped = true
++	case <-time.After(s.cancelWait):
++	}
++	s.sendResponse(NewResponse(req.ID, result))
++}
+diff --git a/internal/transport/stdio_cancel_test.go b/internal/transport/stdio_cancel_test.go
+new file mode 100644
+index 0000000..60f021f
+--- /dev/null
++++ b/internal/transport/stdio_cancel_test.go
+@@ -0,0 +1,147 @@
++// [INPUT]: 依赖真实 AgentLoop 事件归属、stdio 会话锁与取消回调。
++// [OUTPUT]: 验证条件取消只匹配当前执行，等待其完成并拒绝不明确的目标。
++// [POS]: cancelExecution 的竞态回归；不请求外部模型服务。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
++package transport
++
++import (
++	"context"
++	"encoding/json"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/chaitin/ohmyagent/internal/agent"
++	"github.com/chaitin/ohmyagent/internal/tools"
++	"github.com/chaitin/ohmyagent/internal/types"
++)
++
++func cancelExecution(t *testing.T, server *StdioServer, expected string) CancelResult {
++	t.Helper()
++	id := int64(71)
++	raw, _ := json.Marshal(CancelParams{SessionID: "s", ExpectedExecutionID: expected})
++	server.handleCancel(Request{JSONRPC: "2.0", ID: &id, Method: "cancel", Params: raw})
++	for len(server.outCh) > 0 {
++		message := <-server.outCh
++		if response, ok := message.payload.(Response); ok && response.ID != nil && *response.ID == id {
++			if response.Error != nil {
++				t.Fatal(response.Error)
++			}
++			var result CancelResult
++			if err := json.Unmarshal(response.Result, &result); err != nil {
++				t.Fatal(err)
++			}
++			return result
++		}
++	}
++	t.Fatal("cancel response missing")
++	return CancelResult{}
++}
++
++func TestCancelExecutionCannotStopANewerTurn(t *testing.T) {
++	loop := agent.NewLoop(agent.LoopOptions{Provider: &publishTestProvider{}, Tools: tools.NewToolRegistry(), Cwd: t.TempDir()})
++	defer loop.Shutdown()
++	server := NewStdioServer(nil)
++	server.serverCtx = context.Background()
++	server.cancelWait = time.Millisecond
++	ctx, stop := context.WithCancel(context.Background())
++	defer stop()
++	var cancelled atomic.Int64
++	entry := &sessionEntry{loop: loop, ctx: ctx, cancel: func() { cancelled.Add(1); stop() }, running: true, done: make(chan struct{})}
++	server.sessions["s"] = entry
++	event := types.InboundEvent{ID: "new-event", Type: "notification", Source: "desktop", Message: "new turn"}
++	if status, err := loop.AcceptEvent(ctx, event); err != nil || status != agent.EventAccepted {
++		t.Fatalf("accept: %s %v", status, err)
++	}
++	executionID := loop.CurrentExecutionID()
++	if result := cancelExecution(t, server, "old-execution"); result.Matched == nil || *result.Matched || result.Stopped {
++		t.Fatalf("old event matched: %+v", result)
++	}
++	if cancelled.Load() != 0 || ctx.Err() != nil {
++		t.Fatal("new turn was cancelled by an old request")
++	}
++	if _, err := loop.RunAcceptedEvent(ctx, event, nil); err != nil {
++		t.Fatal(err)
++	}
++	if result := cancelExecution(t, server, executionID); result.Matched == nil || *result.Matched {
++		t.Fatalf("finished event matched: %+v", result)
++	}
++	if cancelled.Load() != 0 {
++		t.Fatal("finished event invoked cancel")
++	}
++}
++
++func TestCancelExecutionMatchesAndCancelsWhileHoldingTheSessionLock(t *testing.T) {
++	loop := agent.NewLoop(agent.LoopOptions{Provider: &publishTestProvider{}, Tools: tools.NewToolRegistry(), Cwd: t.TempDir()})
++	defer loop.Shutdown()
++	server := NewStdioServer(nil)
++	server.serverCtx = context.Background()
++	server.cancelWait = time.Millisecond
++	ctx, stop := context.WithCancel(context.Background())
++	defer stop()
++	event := types.InboundEvent{ID: "target-event", Type: "notification", Source: "desktop", Message: "target"}
++	if status, err := loop.AcceptEvent(ctx, event); err != nil || status != agent.EventAccepted {
++		t.Fatalf("accept: %s %v", status, err)
++	}
++	var calls atomic.Int64
++	server.sessions["s"] = &sessionEntry{loop: loop, ctx: ctx, running: true, done: make(chan struct{}), cancel: func() {
++		calls.Add(1)
++		if server.sessionsMu.TryLock() {
++			server.sessionsMu.Unlock()
++			t.Error("the turn can change between the check and cancellation")
++		}
++		stop()
++	}}
++	executionID := loop.CurrentExecutionID()
++	result := cancelExecution(t, server, executionID)
++	if result.Matched == nil || !*result.Matched || result.ExecutionID != executionID || calls.Load() != 1 || ctx.Err() == nil {
++		t.Fatalf("conditional cancel: %+v, calls=%d", result, calls.Load())
++	}
++	_, _ = loop.RunAcceptedEvent(ctx, event, nil)
++}
++
++func TestConditionalCronCancelWaitsForLoopOwnerInsteadOfClosedReservation(t *testing.T) {
++	loop := agent.NewLoop(agent.LoopOptions{Provider: &publishTestProvider{}, Tools: tools.NewToolRegistry(), Cwd: t.TempDir()})
++	defer loop.Shutdown()
++	server := NewStdioServer(nil)
++	server.serverCtx = context.Background()
++	server.cancelWait = time.Millisecond
++	ctx, stop := context.WithCancel(context.Background())
++	defer stop()
++	event := types.InboundEvent{ID: "cron-event", Type: "notification", Source: "cron", Message: "scheduled work"}
++	if _, err := loop.AcceptEvent(ctx, event); err != nil {
++		t.Fatal(err)
++	}
++	reservation := make(chan struct{})
++	close(reservation)
++	server.sessions["s"] = &sessionEntry{loop: loop, ctx: ctx, cancel: stop, running: true, done: reservation, cronManaged: false}
++	result := cancelExecution(t, server, loop.CurrentExecutionID())
++	if result.Matched == nil || !*result.Matched || result.Stopped {
++		t.Fatalf("closed reservation reported active cron as stopped: %+v", result)
++	}
++	_, _ = loop.RunAcceptedEvent(ctx, event, nil)
++}
++
++func TestInvalidExpectedExecutionNeverFallsBackToUnconditionalCancel(t *testing.T) {
++	server := NewStdioServer(nil)
++	server.serverCtx = context.Background()
++	var calls atomic.Int64
++	server.sessions["s"] = &sessionEntry{running: true, done: make(chan struct{}), cancel: func() { calls.Add(1) }}
++	for _, raw := range []string{
++		`{"session_id":"s","expected_execution_id":""}`,
++		`{"session_id":"s","expected_execution_id":null}`,
++		`{"session_id":"s","expected_execution_id":5}`,
++		`{"session_id":"s","expectedExecutionId":"typo"}`,
++	} {
++		id := int64(72)
++		server.handleCancel(Request{JSONRPC: "2.0", ID: &id, Method: "cancel", Params: json.RawMessage(raw)})
++		message := <-server.outCh
++		response, ok := message.payload.(Response)
++		if !ok || response.Error == nil || response.Error.Code != -32602 {
++			t.Fatalf("invalid target accepted: %#v", message.payload)
++		}
++	}
++	if calls.Load() != 0 {
++		t.Fatal("invalid target cancelled current operation")
++	}
++}
+diff --git a/internal/transport/stdio_metadata.go b/internal/transport/stdio_metadata.go
+index ab6543c..63d14c1 100644
+--- a/internal/transport/stdio_metadata.go
++++ b/internal/transport/stdio_metadata.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖会话查找、元信息写入和 JSON 请求。
++// [OUTPUT]: 提供会话改名的 stdio 入口。
++// [POS]: 宿主元信息请求到 AgentLoop 的适配层。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package transport
+ 
+ import "encoding/json"
+diff --git a/internal/transport/stdio_plugins.go b/internal/transport/stdio_plugins.go
+index 90dc662..938f601 100644
+--- a/internal/transport/stdio_plugins.go
++++ b/internal/transport/stdio_plugins.go
+@@ -1,3 +1,7 @@
++// [INPUT]: 依赖插件查询与变更请求，以及 stdio 应答。
++// [OUTPUT]: 注册插件清单查询和安装管理入口。
++// [POS]: 宿主到插件子系统的协议边界。
++// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ package transport
+ 
+ import (

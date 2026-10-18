@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器桥接、会话授权、操作记录与 MCP 服务。
+ * [OUTPUT]: 提供浏览器执行、授权撤销及界面只读状态和产物查询。
+ * [POS]: 桌面浏览器能力的业务入口；按账号和会话隔离控制与历史。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { EventEmitter } from 'node:events'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'

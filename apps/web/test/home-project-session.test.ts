@@ -52,7 +52,8 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
     '@/entities/branding/useBranding': { useBranding: () => ({ productName: 'MonkeyAI' }) },
     '@/entities/workspace-search/search': { searchWorkspaceFiles: async () => [] },
-    '@/services/host': { host: { kind: 'electron', features, pickFolder: async () => pickedFolder } },
+    '@/services/host': { host: { kind: 'electron', features }, windowTarget: () => undefined },
+    '@/features/projects/useFolderPicker': { useFolderPicker: () => ({ available: true, pick: async () => pickedFolder, dialog: null }) },
     '@/widgets/session-controls/SessionControls': { SessionControls: empty },
     '@/features/sessions/ConversationComposer': { ConversationComposer: (props: any) => {
       React.useLayoutEffect(() => { composer = props; onCommit?.(props) })

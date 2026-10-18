@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 stdio 协议、测试环境变量和临时引擎目录。
+ * [OUTPUT]: 按消息剧本返回会话、工具、审批与生命周期事件。
+ * [POS]: 契约测试的引擎替身；可控复现断线、超时和并发，不调用模型服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 假引擎：按剧本回应的 OhMyAgent stdio 替身。契约套件和能力进程的集成测试用它在没有引擎二进制的机器上覆盖核心路径，
 // 并稳定复现崩溃、假死和超时。协议形状以 vendor/ohmyagent/internal/transport/{protocol.go,wire.go,stdio.go}
 // 和 vendor/ohmyagent/docs/integration-guide.md 为准；按 Go 代码推断的地方在对应位置注明。

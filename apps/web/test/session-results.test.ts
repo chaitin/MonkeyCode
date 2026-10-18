@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 node:test、TypeScript 组件加载器，以及工作区预览和会话产物组件。
+ * [INPUT]: 依赖 node:test、组件加载器、真实文件协调器及工作区预览组件。
  * [OUTPUT]: 验证产物选择、资源释放、动画期间的原生视图恢复与诊断事件。
  * [POS]: web/test 的工作区交互回归；宿主与绘制调度由测试替身控制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -18,6 +18,8 @@ import * as htmlArtifact from '../src/entities/design-canvas/html-artifact.ts'
 import * as workspacePath from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+import { TerminalClient } from '../src/services/terminal/client.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -50,6 +52,7 @@ async function fixture(language = 'zh-CN') {
   const panel: any = { target: { accountId: 'account', sessionId: 's' }, show() {}, hide() {}, openFile: (...args: unknown[]) => opened.push(args) }
   const dependencies: Record<string, any> = {
     react: {
+      useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
       useMemo: (compute: () => unknown) => compute(),
       useCallback: (callback: unknown) => callback,
       useState(initial: any) {
@@ -88,7 +91,9 @@ async function fixture(language = 'zh-CN') {
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/features/workspace/useContextPanel': { useContextPanel: () => panel },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
-    '@/services/host': { host: { revealInFolder: async () => {} } },
+    '@/services/host': { host: { revealInFolder: async () => {} }, windowTarget: () => null },
+    '@/services/terminal/index.ts': { clientTerminals: new TerminalClient(async () => null) },
+    '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/entities/design-canvas/html-artifact': htmlArtifact,
     '@/services/acp': {
       connect: async () => ({
@@ -131,6 +136,8 @@ async function fixture(language = 'zh-CN') {
     './changed-files.css': {},
     './file-panel.css': {},
   }
+  const fileLoader = createSourceLoader({ '@/services/host': dependencies['@/services/host'] })
+  dependencies['@/services/acp/files'] = fileLoader.load(fileLoader.source('services/acp/files.ts'))
   const load = (name: string) => {
     const code = ts.transpileModule(readFileSync(new URL('../src/' + name, import.meta.url), 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },

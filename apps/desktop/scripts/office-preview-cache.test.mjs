@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -32,6 +32,21 @@ function fixture() {
   const file = (name, contents = 'bytes') => { const path = join(dir, name); writeFileSync(path, contents); return path }
   return { module: loadModule(join(desktop, 'office-preview-cache.ts')), dir, file }
 }
+
+test('missing temporary files miss the cache and account removal clears live and retired bytes', () => {
+  const f = fixture(), scope = { accountId: 'account-a', sessionId: 'session-a' }
+  const key = f.module.officeCacheKey(scope, '/a.docx')
+  const first = f.file('first.bin'), next = f.file('next.bin'), other = f.file('other.bin')
+  f.module.cachePut(key, '1', first)
+  f.module.cachePut(key, '2', next)
+  f.module.cachePut(f.module.officeCacheKey({ ...scope, accountId: 'account-b' }, '/a.docx'), '1', other)
+  f.module.cacheRemoveAccount('account-a')
+  assert.equal(existsSync(first), false)
+  assert.equal(existsSync(next), false)
+  assert.equal(existsSync(other), true)
+  rmSync(other)
+  assert.equal(f.module.cacheGet(f.module.officeCacheKey({ ...scope, accountId: 'account-b' }, '/a.docx'), '1'), null)
+})
 
 test('returns a cached temp file only while the fingerprint matches', () => {
   const f = fixture()

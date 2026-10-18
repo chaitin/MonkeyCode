@@ -30,12 +30,26 @@ office 预览服务是 Rust 程序（`vendor/docserver/office-preview-server`）
 
 - rustup 的 target 按工具链分别安装，装在 stable 上的对固定版本不可见。每个交叉目标都要 `rustup target add <三元组> --toolchain <rust-toolchain.toml 里的版本>`，比如 `x86_64-apple-darwin`、`x86_64-pc-windows-msvc`、`x86_64-unknown-linux-gnu`。
 - 从 macOS 或 Linux 交叉到 Windows 走 `cargo xwin build`：`cargo install cargo-xwin`，再 `brew install llvm lld`。这两个包是 keg-only，不进 PATH，脚本会自己找到它们的 bin 目录并优先使用带版本号的那份。第一次会下载 Windows SDK 到 xwin 缓存。
-- 从 macOS 交叉到 Linux 走 `cargo zigbuild`：`brew install zig`，再 `cargo install cargo-zigbuild`。glibc 下限固定为 2.31，与 node-pty 的 bullseye 镜像一致，Ubuntu 20.04 起可运行。
+- 从 macOS 交叉到 Linux 走 `cargo zigbuild`：`brew install zig`，再 `cargo install cargo-zigbuild`。glibc 下限固定为 2.31，作为 Office 预览服务的 Linux 兼容基线，Ubuntu 20.04 起可运行。
 - Windows 主机用原生 MSVC，Linux 主机和 macOS 上的两种 Mac 架构直接 `cargo build`。
 
 浏览器控制组件随 `pnpm package` 构建：独立 Go native host 放入目标平台的 `Resources/bin`，MV3 扩展放入 `Resources/browser-extension`。`pnpm dev` 自动准备开发版组件；单独构建使用 `pnpm browser:prepare:dev`，发行版使用 `pnpm browser:prepare`。开发与发行版本的扩展身份和本地管道独立。安装、调试和 `pnpm browser:smoke` 端到端验证见 [浏览器控制](BROWSER-CONTROL.md)。
 
 ## 安装包文件范围
+
+当前两版 Desktop 的组包仍包含待清理的 node-pty，Web 终端入口已转向 runtime。[终端迁移方案](REMOTE-TERMINAL-PLAN.md#12-客户端迁移)已将 WinPTY 资源准备接入 `go-win7.mjs`：DLL、agent 和许可放在 runtime 旁的 `winpty/`，来源记录写入 runtime-build.json。安装包过滤器、摘要、PE、许可及 agent 签名清单同步校验该目录。尚未完成新包的实际运行及签名验收；旧 Node 绑定须在平台验收后移除。通用签名钩子及 Office 的 Linux 兼容基线保留。
+
+runtime 的 VT 状态使用锁定的 xterm 无界面内核。`node scripts/terminal-vt.mjs --check` 校验嵌入资源、许可与实际 Web 依赖；加 `--source-only` 时只核对源码和精确版本声明，可在 pnpm 安装前执行。来源见 `build/toolchains/terminal-vt.lock.json`。普通构建按 go.mod 的 toolchain 取编译器，模块最低版本为 Go 1.26。包含解释器的完整程序已通过 Win7 补丁工具链编译与 PE 检查，仍须完成最终包和目标机验收。
+
+`pnpm test:terminal --race` 验证真实 Web 客户端到 Go 中转及 PTY。Windows 的 `pnpm test:terminal --winpty` 在独立目录准备锁定资源、强制兼容后端，再执行原生与跨语言用例；不能把它在现代 Windows 上通过当作 Win7 验收。
+
+`pnpm test:terminal --browser` 使用真实 Chromium；`--electron` 与 `--legacy` 分别使用两版 Electron，并加载实际工作台验证弹出和收回。`--pressure` 在 Unix 主机校准 100 Mbps/50 ms 链路，量测上传下载、SSE 和终端并发时的 ACP 延迟。运行证据与边界见方案第 13.1 节。
+
+两版 runtime 构建均在二进制旁生成 `monkeyai-runtime-LICENSES.txt`。构建脚本按目标 Go 依赖图收集模块及嵌套许可，再加入编译器和锁定 xterm 许可。文件随 bin 白名单分发；打包后内容必须与本次输入相同。Win7 的 runtime-build.json 另记录摘要。
+
+组包后执行 `node scripts/terminal-package.mjs --resources <Resources目录> --report <结果.json>`，直接启动包内 runtime 和引擎，验证终端能力、中文路径与文件、尺寸、Ctrl+C、断开保活、续接和结束。Node 与 runtime 的架构必须匹配；mac-x64 使用 x64 Node 与 Rosetta。报告包含二进制及许可摘要，测试 profile 独立于用户账号。该探针不代替应用登录、GUI 或双机验收。
+
+2026-10-18，当前工作树通过 `pnpm package --mac --arm64 --dir --unsigned` 生成本地目录包，完成资源、原生模块、许可、构建信息和 fuses 校验。包内 runtime 的上述终端探针通过。产物位于 `apps/desktop/dist/mac-arm64/MonkeyAI.app`，仅作本机验收；没有签名、公证或发布。
 
 应用归档只允许 `out/`、生产 `node_modules/` 和 `package.json`。
 Web、运行时二进制和设计专家资源由 `extraResources` 单独复制。

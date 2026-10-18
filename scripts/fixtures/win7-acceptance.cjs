@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖独立官方 Electron 探针、已安装目录、Root 探针与夹具摘要。
- * [OUTPUT]: 汇总自动检查、系统补丁清单与产物摘要，明确保留人工验收待办。
+ * [INPUT]: 依赖官方 Electron、Root/终端原生探针、夹具摘要及可选安装目录。
+ * [OUTPUT]: 汇总完整自动子集或仅原生终端结果，明确保留人工验收待办。
  * [POS]: Win7 验收调度器；绝不把 modern 模式或自动子集标记为完整验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,20 +13,23 @@ const { join, resolve } = require('node:path');
 let reportDirectory
 try {
   const [appDirectory, reportRoot, ...flags] = process.argv.slice(2);
-  if (!appDirectory || !reportRoot || flags.some(flag => flag !== '--allow-modern')) throw new Error('Expected app directory, report directory and optional --allow-modern');
+  if (!appDirectory || !reportRoot || flags.some(flag => !['--allow-modern', '--terminal-only'].includes(flag))) throw new Error('Expected app directory, report directory and optional --allow-modern/--terminal-only');
+  const terminalOnly = flags.includes('--terminal-only');
   const win7 = process.platform === 'win32' && process.arch === 'x64' && /^6\.1\.7601(?:\.|$)/.test(release());
   if (process.platform !== 'win32' || (!win7 && !flags.includes('--allow-modern'))) throw new Error('Run on Windows 7 SP1 x64; --allow-modern only tests the acceptance program');
   const integrity = JSON.parse(readFileSync(join(__dirname, 'kit-integrity.json'), 'utf8'))
   for (const [name, sha256] of Object.entries(integrity.files)) if (createHash('sha256').update(readFileSync(join(__dirname, name))).digest('hex') !== sha256) throw new Error('Acceptance kit checksum mismatch: ' + name)
-  const executable = join(resolve(appDirectory), 'MonkeyAI Legacy.exe');
+  const executable = terminalOnly ? null : join(resolve(appDirectory), 'MonkeyAI Legacy.exe');
   const probe = join(__dirname, 'root-filesystem.exe');
   const fixture = join(__dirname, 'win7-installed-smoke.cjs');
-  for (const file of [executable, probe, fixture]) if (!existsSync(file)) throw new Error('Missing acceptance input: ' + file);
+  for (const file of [executable, probe, fixture].filter(Boolean)) if (!existsSync(file)) throw new Error('Missing acceptance input: ' + file);
   const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
-  const electron = readFileSync(executable)
-  const pe = require('./pe-file.cjs').inspectPe(electron)
-  const code = pe.sections.filter(section => section.executable).map(section => ({ name:section.name,sha256:createHash('sha256').update(electron.subarray(section.raw,section.raw+section.size)).digest('hex') }))
-  if (JSON.stringify(code)!==JSON.stringify(integrity.electronCode)) throw new Error('Installed Electron executable code does not match the official version')
+  if (executable) {
+    const electron = readFileSync(executable)
+    const pe = require('./pe-file.cjs').inspectPe(electron)
+    const code = pe.sections.filter(section => section.executable).map(section => ({ name:section.name,sha256:createHash('sha256').update(electron.subarray(section.raw,section.raw+section.size)).digest('hex') }))
+    if (JSON.stringify(code)!==JSON.stringify(integrity.electronCode)) throw new Error('Installed Electron executable code does not match the official version')
+  }
   const expected = JSON.parse(readFileSync(join(__dirname, 'root-filesystem.json'), 'utf8'));
   if (digest(probe) !== expected.sha256) throw new Error('Root probe does not match its build record');
   mkdirSync(reportRoot, { recursive: true });
@@ -34,11 +37,14 @@ try {
   reportDirectory = directory
   const patches = execFileSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoLogo','-NoProfile','-NonInteractive','-Command','Get-WmiObject Win32_QuickFixEngineering | ForEach-Object { $_.HotFixID }'], {encoding:'utf8',timeout:30000,windowsHide:true}).trim().split(/\r?\n/)
   writeFileSync(join(directory, 'system-patches.json'),JSON.stringify({os:release(),patches},null,2)+'\n')
-  execFileSync(process.execPath, [fixture, resolve(appDirectory), join(directory, 'installed-runtime.json'), ...flags], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, stdio: 'inherit', timeout: 120000 });
-  const rootResult = JSON.parse(execFileSync(probe, flags, { encoding: 'utf8', windowsHide: true, timeout: 60000 }));
-  if (rootResult.ok !== true || (win7 && rootResult.win7 !== true)) throw new Error('Invalid root filesystem probe result');
-  writeFileSync(join(directory, 'root-filesystem.json'), JSON.stringify(rootResult, null, 2) + '\n');
-  writeFileSync(join(directory, 'summary.json'), JSON.stringify({ schema: 1, automaticChecksPassed: true, win7, osVersion: release(), architecture: process.arch, probeVersions: process.versions, executableSha256: digest(executable), rootProbeSha256: digest(probe), manualAcceptance: 'Pending W01-W15: installed GUI, complete Agent workflows, Office documents, IME/DPI, signed updates, enterprise network and long runs' }, null, 2) + '\n');
+  const terminal = require('./win7-terminal-native.cjs').runTerminalNative(directory)
+  if (!terminalOnly) {
+    execFileSync(process.execPath, [fixture, resolve(appDirectory), join(directory, 'installed-runtime.json'), ...flags], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, stdio: 'inherit', timeout: 120000 });
+    const rootResult = JSON.parse(execFileSync(probe, flags, { encoding: 'utf8', windowsHide: true, timeout: 60000 }));
+    if (rootResult.ok !== true || (win7 && rootResult.win7 !== true)) throw new Error('Invalid root filesystem probe result');
+    writeFileSync(join(directory, 'root-filesystem.json'), JSON.stringify(rootResult, null, 2) + '\n');
+  }
+  writeFileSync(join(directory, 'summary.json'), JSON.stringify({ schema: 1, scope: terminalOnly ? 'terminal-native-only' : 'installed-automatic-subset', automaticChecksPassed: true, terminal, win7, osVersion: release(), architecture: process.arch, probeVersions: process.versions, ...(executable ? { executableSha256: digest(executable), rootProbeSha256: digest(probe) } : {}), manualAcceptance: 'Pending W01-W15: installed GUI, complete Agent workflows, Office documents, IME/DPI, signed updates, enterprise network and long runs' }, null, 2) + '\n');
   console.log('Automatic checks passed; retain ' + directory + ' with the manual checklist.');
 } catch (error) {
   if (reportDirectory) writeFileSync(join(reportDirectory, 'failure.json'), JSON.stringify({schema:1,automaticChecksPassed:false,error:String(error.stack)},null,2)+'\n')

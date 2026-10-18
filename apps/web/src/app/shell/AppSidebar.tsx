@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话与项目投影、设置入口、SidebarBrand 和名称表单。
- * [OUTPUT]: 提供会话导航、项目操作、批量选择和设置入口。
+ * [INPUT]: 依赖会话与项目投影、设置入口、SidebarBrand、DeviceSwitcher 和名称表单。
+ * [OUTPUT]: 提供设备切换、会话导航、项目操作、批量选择和设置入口。
  * [POS]: 工作台侧栏组合层；品牌展示与项目名称表单由子组件承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,7 @@ import {
   Settings02Icon,
 } from '@hugeicons/core-free-icons'
 import { SidebarBrand } from './SidebarBrand'
+import { DeviceSwitcher } from './DeviceSwitcher'
 import { NameDialog } from './NameDialog'
 import {
   AlertDialog,
@@ -423,6 +424,7 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
       <SidebarBrand />
+      <DeviceSwitcher />
 
       {/* 新建和搜索固定在列表上方，不跟着会话列表滚走 */}
       <SidebarGroup className="sidebar-section sidebar-navigation gap-1">

@@ -1,0 +1,83 @@
+/**
+ * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
+ * [OUTPUT]: 验证标题栏留白、侧栏设备菜单、设置点击、远程操作与折叠布局，并输出截图。
+ * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+
+const require = createRequire(import.meta.url), { chromium } = require('playwright')
+const root = fileURLToPath(new URL('..', import.meta.url))
+const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
+await server.listen()
+const address = server.httpServer.address()
+const base = `http://127.0.0.1:${address.port}/test/session-controls-preview.html?scene=home&devices`
+const output = mkdtempSync(join(tmpdir(), 'monkeyai-device-switcher-'))
+const executablePath = existsSync(chromium.executablePath()) ? chromium.executablePath() : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const browser = await chromium.launch({ executablePath, headless: true })
+const errors = []
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(base + '&sidebar')
+  const local = page.getByRole('button', { name: '切换设备，当前为这台电脑' })
+  await local.waitFor()
+  const titlebar = await page.locator('.app-titlebar').boundingBox()
+  const brand = await page.locator('.sidebar-brand').boundingBox()
+  assert.ok(titlebar.height >= 32 && brand.y >= titlebar.height, 'native window controls must have space above the sidebar brand')
+  const bounds = await local.boundingBox()
+  assert.ok(bounds.x < 256 && bounds.y < 110 && bounds.height <= 32, 'device entry belongs in the compact sidebar')
+  assert.equal(await page.locator('.app-viewport').getByRole('button', { name: /切换设备/ }).count(), 0)
+  await page.screenshot({ animations: 'disabled', path: join(output, 'local-sidebar.png') })
+  await local.click()
+  const windows = page.getByRole('menuitemradio', { name: /Windows 工作站/ })
+  await windows.waitFor()
+  assert.equal(await page.getByRole('menuitemradio', { name: '这台电脑' }).getAttribute('aria-checked'), 'true')
+  await page.screenshot({ animations: 'disabled', path: join(output, 'device-menu.png') })
+  await windows.click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: false })
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('dialog').waitFor()
+  await page.screenshot({ animations: 'disabled', path: join(output, 'application-settings.png') })
+  await page.getByRole('dialog').locator('button[aria-label]').first().click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+
+  await page.goto(base + '&sidebar&device=win')
+  const remote = page.getByRole('button', { name: '切换设备，当前为Windows 工作站' })
+  await remote.waitFor()
+  assert.equal(await page.getByRole('button', { name: '在新窗口打开' }).count(), 0)
+  await remote.click()
+  await page.getByRole('menuitem', { name: '关闭工作台' }).waitFor()
+  assert.equal(await page.getByRole('menuitemradio', { name: /Windows 工作站/ }).getAttribute('aria-checked'), 'true')
+  await page.getByRole('menuitem', { name: '在新窗口打开' }).click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
+  await remote.click()
+  await page.getByRole('menuitem', { name: '管理设备…' }).click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { settings: 'devices' })
+  await remote.click()
+  await page.screenshot({ animations: 'disabled', path: join(output, 'remote-menu.png') })
+  await page.getByRole('menuitem', { name: '关闭工作台' }).click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { close: true })
+
+  await page.goto(base + '&device=win&dark')
+  await remote.waitFor()
+  await page.mouse.move(900, 650)
+  await page.waitForFunction(() => document.querySelector('[data-slot="sidebar-container"]')?.getBoundingClientRect().width <= 50)
+  const collapsed = await remote.boundingBox()
+  assert.ok(collapsed.width <= 40 && collapsed.x >= 0, 'collapsed device entry remains a usable sidebar icon')
+  await page.screenshot({ animations: 'disabled', path: join(output, 'collapsed-dark.png') })
+  await remote.click()
+  await page.getByRole('menuitemradio', { name: '这台电脑' }).click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { local: true })
+  assert.deepEqual(errors, [])
+  process.stdout.write(`设备菜单与设置浏览器回归通过，截图：${output}\n`)
+} finally {
+  await browser.close()
+  await server.close()
+}

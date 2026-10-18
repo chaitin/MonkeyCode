@@ -1,3 +1,8 @@
+// [INPUT]: 依赖平台文件句柄与单调等待期限。
+// [OUTPUT]: 提供 TryLock、Acquire 和 ErrBusy。
+// [POS]: 凭据、设备身份和 profile 共用的跨进程互斥边界。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+//
 // Package filelock 是由操作系统持有的文件锁：unix 用 flock，Windows 用只共享读的独占打开。
 // 持有者进程没了（包括被强杀）锁就释放，不会像 PID 文件那样留下假的"已锁定"。
 // 锁跟打开的文件走，不跟进程走：同一进程里两次加锁也互斥，所以既挡别的进程，也挡本进程里别的持有者。

@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖账号范围、原生视图、终端与宿主能力范围。
- * [OUTPUT]: 注册工作区 IPC 并回收窗口、会话和账号的原生资源。
- * [POS]: 共享工作区装配；Chrome 登录态导入由宿主能力决定。
+ * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
+ * [OUTPUT]: 注册工作区原生接口；按工作台、会话和账号释放资源，按用户选择清空账号浏览数据。
+ * [POS]: 工作区原生能力的装配层；运行目录由 runtime 确认，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { WorkspaceOwner } from './workbench-owner'
 import { statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type SlideDeckExportRequest, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { addAccountChangeListener, currentAccount, isLoggedIn, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
@@ -14,8 +15,9 @@ import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
 import { OfficePreviewHost } from './office-preview-host'
 import { startCacheSweep } from './office-preview-cache'
-import { flag, handle, integer, record, text, trustedWindow } from './ipc'
-import { addCapabilityProvider, runtimeRequest, setSessionDeletedListener } from './runtime'
+import { remoteHtmlResources, remoteOfficeSource } from './files'
+import { flag, handle, integer, record, text, trustedWorkspace, workspaceOwner } from './ipc'
+import { addCapabilityProvider, captureRemoteRuntime, runtimeRequest, runtimeTarget, setSessionDeletedListener } from './runtime'
 import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser, reportEmbeddedBrowserVisibility } from './browser/research'
@@ -23,6 +25,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { exportSlideDeck } from './pptx-export'
 import { consumePreviewPageTurn } from './preview-page-turn'
+import { clearDeviceSessions } from './device-session'
 
 function browserTarget(value: unknown): BrowserTarget {
   const scope = activeScope(value)
@@ -49,7 +52,7 @@ export async function sessionWorkspace(value: unknown): Promise<WorkspaceScope &
   return { ...scope, cwd }
 }
 
-const ownerOf = (event: IpcMainInvokeEvent): BrowserWindow => trustedWindow(event)
+const ownerOf = (event: IpcMainInvokeEvent): WorkspaceOwner => trustedWorkspace(event)
 
 // 参数形状在这里校验；范围与归属仍由各 host 判断，错误码沿用它们的
 const scope = (value: unknown): unknown => value
@@ -63,7 +66,7 @@ const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop', '
 export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').HostFeatures, terminalOptions?: import('../platform').DesktopPlatform['terminalOptions']) {
   ipcMain.removeAllListeners('workspace:browser:focus-host')
   ipcMain.on('workspace:browser:focus-host', (event) => {
-    const owner = BrowserWindow.fromWebContents(event.sender)
+    const owner = workspaceOwner(event.sender)
     if (!owner || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) return
     owner.webContents.focus()
     event.returnValue = true
@@ -90,8 +93,8 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   setSessionDeletedListener((accountId, sessionId) => {
     browser.release(accountId, sessionId)
     terminal.release(accountId, sessionId)
-    previews.release(accountId, sessionId)
-    office.release(accountId, sessionId)
+    previews.release(accountId, sessionId, undefined, true)
+    office.release(accountId, sessionId, undefined, true)
   })
   app.on('before-quit', () => { cleanup(); void render.close() })
   addAccountChangeListener(() => {
@@ -101,7 +104,8 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     previews.retainAccount(id)
     office.retainAccount(id)
   })
-  // 移除账号：先收掉它的原生视图和终端；勾选删数据时才清内嵌浏览器和预览分区的存储、浏览器控制目录
+  // ---- 账号移除 ----
+  // 先释放原生视图和终端；勾选删除数据时再清浏览器、预览和远程窗口分区。
   setBeforeAccountRemoval(async (id, deleteData) => {
     removeBrowserAccount(id, deleteData)
     terminal.release(id)
@@ -109,6 +113,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
       await previews.removeAccount(id)
       await office.removeAccount(id)
       await browser.removeAccount(id)
+      await clearDeviceSessions(id)
     } else {
       previews.release(id)
       office.release(id)
@@ -119,7 +124,16 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     if (typeof args[2] !== 'string') throw new Error(ErrorCode.invalidHtmlPreview)
     return [scope(args[0]), text(args[1], ErrorCode.invalidHtmlPreview, 8192), args[2]]
   }, async (event, value, path, content) => {
-    const owner = ownerOf(event), workspace = await sessionWorkspace(value)
+    const owner = ownerOf(event)
+    if (runtimeTarget(event.sender)?.transport === 'relay') {
+      const active = activeScope(value), binding = captureRemoteRuntime(event.sender)
+      const device = { serverId: binding.target.serverId, userId: binding.target.userId, machineId: binding.target.machineId }
+      const resources = remoteHtmlResources(event.sender, { ...device, sessionId: active.sessionId, path })
+      const created = await previews.create(owner, { ...active, device }, path, content, resources)
+      try { binding.assertCurrent(); return created }
+      catch (error) { previews.revoke(owner, created); throw error }
+    }
+    const workspace = await sessionWorkspace(value)
     return previews.create(owner, workspace, path, content)
   })
   handle('workspace:html-preview:show', (args): [string, BrowserBounds, boolean] => [url(args[0]), bounds(args[1]), args[2] === undefined ? false : flag(args[2], ErrorCode.invalidHtmlPreview)], (event, target, area, pageTurns) => previews.show(ownerOf(event), target, area, pageTurns))
@@ -138,8 +152,20 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
   })
-  handle('workspace:office-preview:create', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidPath, 8192)], async (event, value, path) => {
-    const owner = ownerOf(event), workspace = await sessionWorkspace(value)
+  handle('workspace:office-preview:create', (args): [unknown, string, unknown] => [scope(args[0]), text(args[1], ErrorCode.invalidPath, 8192), args[2]], async (event, value, path, remoteLink) => {
+    const owner = ownerOf(event)
+    if (runtimeTarget(event.sender)?.transport === 'relay') {
+      const active = activeScope(value), binding = captureRemoteRuntime(event.sender)
+      const link = remoteLink as import('@monkeyai/protocol').DeviceFileLink | undefined
+      if (!link || link.fileRef?.sessionId !== active.sessionId || link.fileRef.path !== path) throw new Error(ErrorCode.invalidFileLink)
+      const source = await remoteOfficeSource(event.sender, link)
+      binding.assertCurrent()
+      const device = { serverId: binding.target.serverId, userId: binding.target.userId, machineId: binding.target.machineId }
+      const created = await office.create(owner, { ...active, device }, path, source)
+      try { binding.assertCurrent(); return created }
+      catch (error) { office.revoke(owner, created.url); throw error }
+    }
+    const workspace = await sessionWorkspace(value)
     return office.create(owner, workspace, path)
   })
   handle('workspace:office-preview:show', (args): [string, BrowserBounds] => [officeUrl(args[0]), bounds(args[1])], (event, target, area) => office.show(ownerOf(event), target, area))
@@ -239,7 +265,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     terminal.acknowledge(scope, owner.id, id, seq)
   })
   return {
-    attach(owner: BrowserWindow) {
+    attach(owner: WorkspaceOwner) {
       const id = owner.id
       // 焦点在主页面时也统一转成翻页事件；具体设计页面负责判断当前是否为激活的幻灯片。
       owner.webContents.on('before-input-event', (_event, input) => {

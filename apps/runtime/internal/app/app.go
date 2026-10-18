@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖身份、存储、引擎、配置同步与上报模块。
+ * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
  * [OUTPUT]: 提供App 组合根和进程生命周期。
  * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -18,17 +18,24 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/billing"
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/operation"
+	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
+	"github.com/chaitin/MonkeyAI/runtime/internal/terminal"
+	"github.com/chaitin/MonkeyAI/runtime/internal/upload"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 // Version 由构建注入；契约金样里它被归一化成 <version>。
@@ -60,22 +67,37 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
-	reporting *reporting.Service
-	opts      Options
-	router    *jsonrpc.Router
-	store     *store.Store
-	local     *store.LocalConfig
-	identity  *identity.Identity
+	terminals         *terminal.Manager
+	terminalHTTPReady bool
+	reporting         *reporting.Service
+	opts              Options
+	router            *jsonrpc.Router
+	store             *store.Store
+	local             *store.LocalConfig
+	identity          *identity.Identity
+	deviceService     *remote.Service
 	// handoff 是 init 交来的凭据有没有落盘：saved / unsaved；没交就是空。随 ready 报给宿主
-	handoff    string
-	api        *controlplane.API
-	configSync *configsync.ConfigSync
-	models     *models.Registry
-	library    *session.Library
-	engine     *engine.OhMyAgent
-	clients    *session.Registry
-	sessions   *session.Manager
-	files      *attachedFiles
+	handoff              string
+	api                  *controlplane.API
+	configSync           *configsync.ConfigSync
+	models               *models.Registry
+	library              *session.Library
+	engine               *engine.OhMyAgent
+	clients              *session.Registry
+	sessions             *session.Manager
+	operations           *operation.Service
+	uploads              *upload.Service
+	directories          *workspace.DirectoryBrowser
+	remoteCaps           *httpserver.RemoteCapabilities
+	remoteCapsOnce       sync.Once
+	remoteWrites         *jsonrpc.WriteBudget
+	sessionReaders       map[string]readonlyQuery
+	readSlots            chan struct{}
+	interactionReadSlots chan struct{}
+	resourceWriteSlots   chan struct{}
+	configReads          bool
+	resourceReaders      map[string]readonlyQuery
+	files                *attachedFiles
 	// capabilityRegistry 登记在线能力；capabilities 把它们装进会话
 	capabilityRegistry *capability.Registry
 	capabilities       *session.Capabilities
@@ -87,6 +109,7 @@ type App struct {
 	// defaultSkillPreparations 是设置页刚勾上的默认技能在后台准备的任务
 	defaultSkillPreparations map[string]*skillPreparation
 	mu                       sync.Mutex
+	deleting                 sync.Mutex
 	closing                  bool
 	engineOnce               *engineStart
 	viewRev                  int64
@@ -176,6 +199,8 @@ func New(opts Options) (*App, error) {
 		}
 	})
 	a.capabilities = session.NewCapabilities(session.CapabilityDeps{Registry: a.capabilityRegistry, Engine: eng, Alive: func(client session.Client) bool { return a.clients.Alive(client) }, Log: log})
+	// 先撤回旧能力连接，再向界面广播；慢观察端不能延迟权限撤回。
+	a.setupRemoteCapabilities()
 	a.library.SetCapabilityExperts(a.capabilities.Experts)
 	// 能力上下线：告诉所有客户端，已激活的会话经热更新拿到新的服务列表
 	a.capabilityRegistry.OnChanged(func() {
@@ -204,6 +229,9 @@ func New(opts Options) (*App, error) {
 		Local:         a.local,
 		ProfileDir:    opts.ProfileDir,
 		Clients:       a.clients,
+		InteractionRPC: func(client session.Client) bool {
+			return access.FromContext(client.Context()) != nil && a.clients.InteractionReplies(client)
+		},
 		APIKey: func() string {
 			if a.configSync == nil {
 				return ""
@@ -238,12 +266,28 @@ func New(opts Options) (*App, error) {
 			a.broadcast("_monkeyai/resources/skills/packages/changed", notification)
 		})
 	}
+	a.operations = operation.New(opts.ProfileDir, opts.UserID)
+	a.uploads, err = upload.New(upload.Options{ProfileDir: opts.ProfileDir, Workspace: a.WorkspaceCwd, Log: log})
+	if err != nil {
+		log("uploads unavailable: " + err.Error())
+	}
 	if a.configSync != nil {
 		a.configSync.Start()
+	}
+	if err := a.setupTerminals(); err != nil {
+		return nil, err
 	}
 	a.registerMethods()
 	a.reporting.Start()
 	a.sessions.Resources().RefreshCatalogs()
+	if a.api != nil && opts.MachineID != "" {
+		a.deviceService = remote.NewService(remote.ServiceOptions{BindingOptions: remote.BindingOptions{
+			ProfileDir: opts.ProfileDir, ServerURL: opts.ServerURL, UserID: opts.UserID,
+			MachineID: opts.MachineID, DeviceName: opts.DeviceName, DataKey: opts.DataKey,
+			Discover: a.api.DiscoverRuntime, AccessToken: a.identity.AccessToken, Log: log,
+		}, Handlers: a.RemoteHandlers(), Revoke: a.api.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
+		a.deviceService.Start()
+	}
 	return a, nil
 }
 
@@ -308,12 +352,12 @@ func (a *App) restartEngine(ctx context.Context) error {
 
 // Connect 接手一条通过检查的连接；page 为真表示它来自页面（握手带 Origin），之后不能自称能力进程。
 func (a *App) Connect(ctx context.Context, transport jsonrpc.Transport, page bool) *jsonrpc.Conn {
-	conn := jsonrpc.Serve(ctx, transport, a.router, func(closed *jsonrpc.Conn) { a.clients.Remove(closed) })
-	a.clients.Add(conn)
-	if page {
-		a.clients.SetPage(conn)
-	}
-	return conn
+	return jsonrpc.ServePrepared(ctx, transport, a.router, func(closed *jsonrpc.Conn) { a.clients.Remove(closed) }, func(conn *jsonrpc.Conn) {
+		a.clients.Add(conn)
+		if page {
+			a.clients.SetPage(conn)
+		}
+	})
 }
 
 // Shutdown 收尾：会话并发收尾并设总预算，落盘，停引擎，断开所有连接。
@@ -323,6 +367,23 @@ func (a *App) Shutdown(ctx context.Context) {
 	preparations := a.defaultSkillPreparations
 	a.defaultSkillPreparations = map[string]*skillPreparation{}
 	a.mu.Unlock()
+	terminalDone := make(chan struct{})
+	go func() {
+		defer close(terminalDone)
+		if a.terminals != nil {
+			deadline, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			if err := a.terminals.Shutdown(deadline); err != nil {
+				a.log("terminal shutdown: terminal_cleanup_failed")
+			}
+		}
+	}()
+	if a.deviceService != nil {
+		a.deviceService.Close()
+	}
+	if a.uploads != nil {
+		a.uploads.Close()
+	}
 	for _, preparation := range preparations {
 		preparation.cancel()
 	}
@@ -336,13 +397,22 @@ func (a *App) Shutdown(ctx context.Context) {
 		a.feedback.Stop()
 	}
 	done := make(chan struct{})
+	shutdown, stop := context.WithTimeout(ctx, closeSessionsTimeout)
+	defer stop()
 	go func() {
-		a.sessions.CloseAll(ctx)
+		if a.operations != nil {
+			a.operations.Close(shutdown)
+		}
+		a.sessions.CloseAll(shutdown)
 		close(done)
 	}()
 	select {
 	case <-done:
-	case <-time.After(closeSessionsTimeout):
+	case <-shutdown.Done():
+	}
+	select {
+	case <-terminalDone:
+	case <-ctx.Done():
 	}
 	a.store.FlushAll()
 	a.engine.Stop()
@@ -354,9 +424,27 @@ func (a *App) Shutdown(ctx context.Context) {
 
 // deleteSession 删除一个会话：引擎收尾、删本机目录、释放资源，再通知所有客户端。
 func (a *App) deleteSession(ctx context.Context, id string, deleteWorkspace bool) error {
+	return a.deleteSessionWithResult(ctx, id, deleteWorkspace, false)
+}
+
+func (a *App) deleteSessionWithResult(ctx context.Context, id string, deleteWorkspace, strict bool) error {
+	a.deleting.Lock()
+	defer a.deleting.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return a.deleteSessionTree(ctx, id, deleteWorkspace, strict)
+}
+
+func (a *App) deleteSessionTree(ctx context.Context, id string, deleteWorkspace, strict bool) error {
+	if a.terminals != nil {
+		if err := a.terminals.BeginDelete(ctx, id); err != nil {
+			return terminalError(err)
+		}
+	}
 	for _, summary := range a.store.List() {
 		if summary.Parent != nil && summary.Parent.SessionID == id {
-			if err := a.deleteSession(ctx, summary.ID, deleteWorkspace); err != nil {
+			if err := a.deleteSessionTree(ctx, summary.ID, deleteWorkspace, strict); err != nil {
 				return err
 			}
 		}
@@ -365,7 +453,14 @@ func (a *App) deleteSession(ctx context.Context, id string, deleteWorkspace bool
 	if err != nil {
 		return err
 	}
-	if err := a.sessions.DeleteSession(ctx, id); err != nil {
+	if strict && stored == nil {
+		return nil
+	}
+	remove := a.sessions.DeleteSession
+	if strict {
+		remove = a.sessions.DeleteSessionForOperation
+	}
+	if err := remove(ctx, id); err != nil {
 		return err
 	}
 	// 能力没应答 released 也要把本机记录删干净：它另外会收到 session/deleted 广播
@@ -382,33 +477,41 @@ func (a *App) deleteSession(ctx context.Context, id string, deleteWorkspace bool
 	if err := a.reporting.Deleted(id); err != nil {
 		return err
 	}
+	if strict && stored != nil {
+		if err := a.removeDefaultWorkspace(stored, deleteWorkspace); err != nil {
+			return err
+		}
+	}
 	if err := a.store.Delete(id); err != nil {
 		return err
+	}
+	if a.terminals != nil {
+		a.terminals.Forget(id)
 	}
 	a.library.ForgetSession(id)
 	_ = a.local.ForgetSessionDraft(id)
 	if files, err := a.requireFiles(); err == nil {
 		files.service.Forget(id)
 	}
-	if stored != nil {
-		a.removeDefaultWorkspace(stored, deleteWorkspace)
+	if stored != nil && !strict {
+		_ = a.removeDefaultWorkspace(stored, deleteWorkspace)
 	}
 	a.broadcast("_monkeyai/session/deleted", map[string]any{"sessionId": id})
 	return nil
 }
 
 // removeDefaultWorkspace：普通对话的工作区是 runtime 专为它建的 workspaces/chat-*；勾选后连文件一起删，否则只收空目录。
-func (a *App) removeDefaultWorkspace(stored *store.SessionInfo, withFiles bool) {
+func (a *App) removeDefaultWorkspace(stored *store.SessionInfo, withFiles bool) error {
 	if stored.IsDefaultWorkspace == nil || !*stored.IsDefaultWorkspace || stored.Parent != nil || stored.Cwd == "" {
-		return
+		return nil
 	}
 	cwd := filepath.Clean(stored.Cwd)
 	if filepath.Dir(cwd) != filepath.Join(a.opts.ProfileDir, "workspaces") || !strings.HasPrefix(filepath.Base(cwd), "chat-") {
-		return
+		return nil
 	}
 	for _, summary := range a.store.List() {
 		if summary.ID != stored.ID && filepath.Clean(summary.Cwd) == cwd {
-			return
+			return nil
 		}
 	}
 	var err error
@@ -423,6 +526,7 @@ func (a *App) removeDefaultWorkspace(stored *store.SessionInfo, withFiles bool) 
 	if err != nil {
 		a.log("session " + stored.ID + ": workspace " + cwd + " not removed: " + err.Error())
 	}
+	return err
 }
 
 func isNotEmpty(err error) bool {

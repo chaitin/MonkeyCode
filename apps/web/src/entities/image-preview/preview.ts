@@ -1,18 +1,19 @@
 /**
- * [INPUT]: 依赖 ACP 工作区读取和宿主的本机、远程图片读取能力。
+ * [INPUT]: 依赖本机 ACP、完整文件引用、远程文件协调器和宿主图片读取。
  * [OUTPUT]: 提供图片来源类型、imageSourceKey、loadImagePreview 与 resetImagePreviews。
  * [POS]: 图片预览的数据入口；统一来源键并限制内存缓存容量。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { SessionFilePreview } from '@monkeyai/protocol'
+import { deviceFileKey, type DeviceFileRef, type SessionFilePreview } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
 import { host } from '@/services/host'
 
-// 图片的预览数据：已发送和排队的附件在会话工作区里，经运行时的 workspace/read 读成 data URL；
+// 已发送和排队的附件来自执行设备；本机走 workspace/read，远程通过签名链接读取字节。
 // 发送前的附件在工作区外，由宿主读取；回复里的远程图片由宿主在用户点击后抓取。结果按来源缓存在内存里，不进 sessions store，容量有上限。
 
 export type ImageSource =
-  | { kind: 'workspace'; sessionId: string; path: string }
+  | { kind: 'workspace'; sessionId: string; path: string; fileRef?: DeviceFileRef }
   | { kind: 'host'; uri: string }
   | { kind: 'remote'; url: string }
 
@@ -21,8 +22,10 @@ export type ImagePreview = { kind: 'image'; url: string } | { kind: 'unavailable
 const MAX_ENTRIES = 48
 const cache = new Map<string, Promise<ImagePreview>>()
 
-export const imageSourceKey = (source: ImageSource): string =>
-  source.kind === 'workspace' ? `workspace:${source.sessionId}:${source.path}` : source.kind === 'host' ? `host:${source.uri}` : `remote:${source.url}`
+export const imageSourceKey = (source: ImageSource): string => {
+  const key = source.kind === 'workspace' ? JSON.stringify(['workspace', source.sessionId, source.path, source.fileRef ? deviceFileKey(source.fileRef) : null]) : source.kind === 'host' ? `host:${source.uri}` : `remote:${source.url}`
+  return clientFiles.scopeKey() ? JSON.stringify([clientFiles.scopeKey(), key]) : key
+}
 
 async function fetchPreview(source: ImageSource): Promise<ImagePreview> {
   if (source.kind === 'host' || source.kind === 'remote') {
@@ -30,7 +33,7 @@ async function fetchPreview(source: ImageSource): Promise<ImagePreview> {
     return result.kind === 'image' ? { kind: 'image', url: result.dataUrl } : { kind: 'unavailable', reason: result.reason }
   }
   const agent = await connect()
-  const result = (await agent.request<SessionFilePreview>('_monkeyai/workspace/read', { sessionId: source.sessionId, path: source.path })) as SessionFilePreview | undefined
+  const result = await clientFiles.preview(agent, { sessionId: source.sessionId, path: source.path, fileRef: source.fileRef }) as SessionFilePreview | undefined
   if (result?.kind === 'image' && result.imageUrl) return { kind: 'image', url: result.imageUrl }
   return { kind: 'unavailable', reason: result?.kind === 'unavailable' && result.reason ? result.reason : 'unsupported' }
 }

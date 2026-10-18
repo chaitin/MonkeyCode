@@ -1,0 +1,5 @@
+# [INPUT]: 依赖 Git unified diff 的上下文空格与制表符语法。
+# [OUTPUT]: 补丁文件保留原始空白，不按源代码检查空白错误。
+# [POS]: 研究目录的补丁归档规则；补丁有效性使用 git apply 检查。
+# [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+*.patch -whitespace

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 断开入口、重连回调和定时器。
+ * [OUTPUT]: 提供连接代次、指数退避与账号切换时的请求失效。
+ * [POS]: 会话 store 的连接生命周期；业务异步结果按代次检查归属。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { disconnect } from '@/services/acp'
 
 // 连接纪元与重连排期。账号切换或断线后纪元加一，之前发出的异步请求结果一律作废；

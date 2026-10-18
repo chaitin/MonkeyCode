@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖真实设置仓库、共享源码加载器与可控的 ACP 应答。
+ * [INPUT]: 依赖真实设置仓库、共享源码加载器、宿主替身与可控 ACP 应答。
  * [OUTPUT]: 验证技能预览、串行导入、失败保留和账号切换隔离。
- * [POS]: 技能导入的数据层回归；仅替换远端请求，保留仓库内部依赖。
+ * [POS]: 技能导入的数据层回归；宿主和网络使用替身，业务模块按源码加载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 function fixture(request: (method: string, params: any) => Promise<unknown>) {
-  const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request }) } })
+  const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request }) }, '@/services/host': { host: {}, windowTarget: () => undefined } })
   return loader.load(loader.source('features/settings/store.ts')).useSettings
 }
 

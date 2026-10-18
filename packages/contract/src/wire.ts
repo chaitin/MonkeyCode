@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ws、runtime 端点协议和显式注入的请求应答器。
+ * [OUTPUT]: 提供独立 JSON-RPC 测试客户端、原始收发记录与关闭通知。
+ * [POS]: 契约测试的传输探针；不复用业务 ACP 客户端，可发送畸形请求。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { WebSocket } from 'ws'
 import { runtimeAcpTarget, type RuntimeEndpoint } from '@monkeyai/protocol'
 

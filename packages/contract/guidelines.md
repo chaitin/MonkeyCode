@@ -12,5 +12,9 @@
 - [engine/guidelines.md](engine/guidelines.md)
 - [src/guidelines.md](src/guidelines.md)
 - [test/guidelines.md](test/guidelines.md)
+- [vectors/guidelines.md](vectors/guidelines.md)
+- [generated/guidelines.md](generated/guidelines.md)
+- [goldens/guidelines.md](goldens/guidelines.md)
+- [scripts/guidelines.md](scripts/guidelines.md)
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

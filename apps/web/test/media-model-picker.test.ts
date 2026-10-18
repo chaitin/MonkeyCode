@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实媒体模型选择器、宿主能力替身、共享浮层源码与源码加载夹具。
- * [OUTPUT]: 验证关闭设计时隐藏入口，以及现代版文案、当前模型、分组与选择写回。
+ * [INPUT]: 依赖真实选择器、宿主能力、共享浮层和源码加载夹具。
+ * [OUTPUT]: 验证设计关闭、确认值回显、保存等待、失败重试及多端更新。
  * [POS]: 会话输入框媒体模型入口的行为回归；样式由 composer.css 承载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import * as React from 'react'
+import { create } from 'zustand'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -20,18 +21,22 @@ const models = [
   { id: 'chat', model: 'gpt@1', display_name: '对话模型', kind: 'text', ready: true },
 ]
 
-function fixture(features?: { design: boolean }) {
+function fixture(save?: () => Promise<void>, features?: { design: boolean }) {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const selections: Array<{ sessionId: string; next: unknown }> = []
-  const uiState: Record<string, Record<string, unknown>> = {}
+  const errors: unknown[] = []
+  const useSessions = create<{ views: Record<string, { mediaImageModelId?: string; mediaVideoModelId?: string }>; setMediaModels(sessionId: string, next: { image?: string; video?: string }): Promise<void> }>((set) => ({
+    views: {}, setMediaModels: async (sessionId, next) => {
+      selections.push({ sessionId, next })
+      await save?.()
+      set(state => ({ views: { ...state.views, [sessionId]: { ...state.views[sessionId], ...(next.image ? { mediaImageModelId: next.image } : {}), ...(next.video ? { mediaVideoModelId: next.video } : {}) } } }))
+    },
+  }))
   const loader = createSourceLoader({
     '@/services/host': { host: { features } },
-    './store': { useSessions: { getState: () => ({ setMediaModels: async (sessionId: string, next: unknown) => { selections.push({ sessionId, next }) } }) } },
-    '@/shared/session-ui-state': {
-      readSessionUiState: (sessionId: string) => ({ ...uiState[sessionId] }),
-      writeSessionUiState: (sessionId: string, patch: Record<string, unknown>) => { uiState[sessionId] = { ...uiState[sessionId], ...patch } },
-    },
+    './store': { useSessions },
+    '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     // 悬浮提示是宿主边界：真实 Tooltip 需要悬浮事件，这里直接渲染出内容供断言
     '@monkeyai/ui/components/tooltip': {
       Tooltip: ({ children }: any) => React.createElement(React.Fragment, null, children),
@@ -45,7 +50,7 @@ function fixture(features?: { design: boolean }) {
   const root = createRoot(container)
   return {
     selections,
-    uiState,
+    state: useSessions, errors,
     render: async (props: Record<string, unknown> = {}) => React.act(async () => root.render(React.createElement(MediaModelPicker, { models, sessionId: 's1', ...props }))),
     container,
     trigger: () => container.querySelector<HTMLButtonElement>('.media-model-trigger'),
@@ -59,7 +64,7 @@ function fixture(features?: { design: boolean }) {
 }
 
 test('关闭设计能力时，新建和已有任务均不展示无法使用的媒体模型入口', async t => {
-  const f = fixture({ design: false })
+  const f = fixture(undefined, { design: false })
   t.after(f.close)
   await f.render({ sessionId: undefined, value: {} })
   assert.equal(f.container.textContent, '')
@@ -69,7 +74,7 @@ test('关闭设计能力时，新建和已有任务均不展示无法使用的�
 })
 
 test('the media model entry keeps a fixed label and the tooltip names the models in use', async (t) => {
-  const f = fixture({ design: true })
+  const f = fixture(undefined, { design: true })
   t.after(f.close)
   await f.render()
   assert.equal(f.trigger()!.textContent, '媒体模型', '入口写要配的是什么，不显示当前模型名')
@@ -83,7 +88,7 @@ test('the media model entry keeps a fixed label and the tooltip names the models
 test('a session that already picked a model shows the picked one instead of the fallback', async (t) => {
   const f = fixture()
   t.after(f.close)
-  Object.assign(f.uiState, { s1: { mediaImageModelId: 'grok-image', mediaVideoModelId: 'minimax' } })
+  f.state.setState({ views: { s1: { mediaImageModelId: 'grok-image', mediaVideoModelId: 'minimax' } } })
   await f.render()
   assert.deepEqual(f.tooltipLines(), ['生图模型Grok Image 2.0', '生视频模型MiniMax H3'])
 })
@@ -112,7 +117,7 @@ test('choosing a model closes the panel and writes it to the session', async (t)
   await React.act(async () => ([...f.rows(1)].find(button => button.textContent === 'MiniMax H3')!).click())
   assert.equal(f.panel(), null, '选中即生效并收起')
   assert.deepEqual(f.selections, [{ sessionId: 's1', next: { video: 'minimax' } }])
-  assert.deepEqual(f.uiState.s1, { mediaVideoModelId: 'minimax' }, '本机界面状态记下这次选择用于回显')
+  assert.deepEqual(f.state.getState().views.s1, { mediaVideoModelId: 'minimax' }, '以 runtime 确认的会话投影回显')
   await f.render()
   assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型MiniMax H3'], '重开容器后按用户所选回显')
 })
@@ -147,4 +152,36 @@ test('without a usable media model the entry stays hidden', async (t) => {
   t.after(f.close)
   await f.render({ models: models.filter(model => model.kind !== 'image' && model.kind !== 'video') })
   assert.equal(f.trigger(), null)
+})
+
+
+test('a rejected save keeps the confirmed selection, reports the error, and permits retry', async t => {
+  let fail = true
+  const f = fixture(async () => { if (fail) throw new Error('permission_denied') })
+  t.after(f.close)
+  await f.render(); await f.open()
+  await React.act(async () => [...f.rows(0)].find(button => button.textContent === 'Grok Image 2.0')!.click())
+  assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型Grok Video 1.5'])
+  assert.deepEqual(f.errors.map(String), ['Error: permission_denied'])
+  fail = false
+  await f.open()
+  await React.act(async () => [...f.rows(0)].find(button => button.textContent === 'Grok Image 2.0')!.click())
+  assert.equal(f.selections.length, 2)
+  assert.equal(f.tooltipLines()[0], '生图模型Grok Image 2.0')
+})
+
+test('saving retains the confirmed model and another controller updates the visible selection', async t => {
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const f = fixture(() => pending)
+  t.after(f.close)
+  await f.render(); await f.open()
+  await React.act(async () => [...f.rows(0)].find(button => button.textContent === 'Grok Image 2.0')!.click())
+  assert.equal(f.trigger()!.disabled, true)
+  assert.equal(f.tooltipLines()[0], '生图模型Flux 1.1')
+  await React.act(async () => finish())
+  assert.equal(f.trigger()!.disabled, false)
+  assert.equal(f.tooltipLines()[0], '生图模型Grok Image 2.0')
+  await React.act(async () => f.state.setState({ views: { s1: { mediaImageModelId: '' } } }))
+  assert.equal(f.tooltipLines()[0], '生图模型Flux 1.1')
 })

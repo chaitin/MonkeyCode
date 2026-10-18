@@ -33,6 +33,8 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 ## 本地文件与写入方
 
+2026-10-17 设备工作台调整：窗口不是存储隔离单位。执行数据仍由原设备 runtime 保存，控制端恢复记录包含 server/user/machine。Desktop 使用独立工作台页面复用既有设备分区；同窗口切换及页面弹出不清空或迁移 IndexedDB，未确认操作、上传引用和结果继续可恢复。关闭工作台回收页面，保留分区；删除账号数据仍按原规则清理。
+
 外部浏览器控制另有 main 管理的 `profiles/<accountId>/browser/sessions/<sessionId>/operations.jsonl`、`artifacts/` 与 `uploads/`。操作通过真实工具调用 ID 与引擎历史关联，原有 `events.jsonl` 仍只保留原始引擎消息。控制状态和元素引用不持久化；删除墓碑防止迟到操作恢复已删记录。上传副本按会话和标签页归属，15 分钟有效，过期 / 撤权后回收，在途租约结束前保留；新进程清理没有有效授权的旧副本。截图 / 结构产物与上传副本分别受每账号 256 MiB 配额约束。浏览器自身 Cookie 和完成的下载文件由 Chrome / Edge 持有。设备级 `browser-host/registration*.json` 记录 native host 安装状态及 manifest 摘要，只清理本安装实例的注册；AppImage 的稳定 helper 也放在该目录。详见 [浏览器控制](BROWSER-CONTROL.md)。
 
 `<userData>` 默认是系统的应用数据目录（Windows 为 `%APPDATA%\MonkeyAI`）。Windows 上可以在「设置 → 存储」改到其他位置：把现有数据迁移过去，或者不迁移、在新位置从一份新数据开始（原位置的数据原样保留）；选中已有 MonkeyAI 数据的文件夹时直接使用那份数据。macOS 和 Linux 的设置里没有这个入口，要换位置用 `MONKEYAI_USER_DATA`；位置记录的读取与迁移、恢复流程各平台通用，已有记录照常生效。
@@ -49,17 +51,29 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
   profiles/<accountId>/
     auth.json                           main：登录态（用户、服务器、是否登录）与数据密钥的密文
     credentials.enc.json                runtime：OAuth token 与网关调用密钥，用数据密钥加密
+    device.enc.json                     runtime：按服务端能力创建，设备执行种子、身份、登记版本、远程开关与待同步撤销；数据密钥加密
+    device.lock                         runtime：设备身份文件读改写的短事务锁；取锁失败时拒绝修改
     runtime.lock                        runtime：同一 profile 只有一个运行时在跑的锁（操作系统持有，进程没了即释放；内容是持有者 PID）
     credentials.lock                    runtime：serve、login、logout 改写凭据文件前拿的短事务锁（同样由操作系统持有，内容为空）
     prefs.json                          runtime：模型/目录偏好、新会话资源默认值
     drafts.json                         runtime：各输入框未发送的文字与附件（按需创建）
     projects.json                       runtime：本机项目
     workspaces/chat-<UUID>/             runtime：普通对话的工作区及产物
+    controller/upload-sources/<UUID>/  main：仅远程窗口选择的附件快照，绑定账号及目标设备
+      source.json                       原名、大小、SHA-256、目标和创建时间；草稿只保存该 UUID 的引用
+      content.<扩展名>                 用户选择时的字节，消息受理或移除附件后回收
     runtime/sessions/<id>/
       meta.json                         会话摘要、资源选择与投影检查点
       events.jsonl                      原始引擎会话消息
       replay.jsonl                      可重建的 UI 历史
       queue.json                        待发送内容、暂停状态及在途提交标记（按需创建）
+    runtime/operations/<账号哈希>/<operationId>.json
+                                        runtime：持久操作类型、设备目标、参数摘要、会话映射、状态与原结果
+    runtime/interactions/<sessionId>/<interactionVersion>.json
+                                        runtime：交互标识、首个答案及引擎确认状态，交互版本为 UUID
+    runtime/uploads/<uploadId>/
+      slot.json                         runtime：设备、会话、大小、摘要、已持久偏移与 24 小时期限
+      content.part                      runtime：已收到的上传块；恢复时只保留已确认偏移之前的字节
     runtime/reporting/<id>/              账号隔离的会话统计；独立于聊天目录
       state.json                        元数据序号、生成与确认游标、进行中上下文及同步状态
       sealed/<10位轮次序号>.json         已冻结的上下文、终态与日志区间；生成报告后回收
@@ -98,13 +112,35 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 
 `accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
-移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器和 HTML 预览分区的存储。两种方式都和退出登录一样撤销 runtime 保管的凭据：它没在跑就由 `monkeyai-runtime logout` 代劳。
+移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器、预览及远程窗口分区的存储。两种方式都和退出登录一样撤销 runtime 保管的凭据：它没在跑就由 `monkeyai-runtime logout` 代劳。
+
+远程工作窗口使用 `persist:monkeyai-device-v2-<账号摘要>-<设备键摘要>` 分区。两段摘要分别保留 SHA-256 的前 128 位，以 32 个小写十六进制字符表示。账号摘要来自宿主 accountId；设备键包含 serverId、userId 和 machineId。Chromium 将数据写入 `sessionData/Partitions/`，默认位于 userData。目录名缩为 84 字符，给 Win7 的 IndexedDB 文件路径留出空间；自定义数据目录仍应避免过深路径。
+
+旧格式为 `monkeyai-device-<64 字符账号摘要>-<64 字符设备键摘要>`。首次创建该目标的 Session 前，宿主在同一 Partitions 目录内整体重命名，保留 localStorage、IndexedDB 和未确认提交。新旧目录同时存在、非普通目录或重命名失败时明确报错，不覆盖、不删除记录，也不回退到空分区。窗口重开和跨窗口移动仍复用该目标的数据。
+
+删除账号数据前先关闭远程工作台，再清空该账号的新旧格式分区，包含本次启动未打开的目录。清理失败会中止账号移除并保留重试入口。
+
+远程窗口的 IndexedDB `monkeyai-operations` 保存控制端尚未消费的操作，键包含完整设备作用域和 operationId。内容包括参数、确认状态、简短结果及创建时的首次输入，不含连接票据。严格写事务完成后才发送；空间不足或记录损坏时拒绝降级成未记录的变更。界面消费确认后删除记录，重载后查询执行端。账号数据清理也清空该数据库。恢复首次输入只保存为目标会话草稿，已有草稿不会被直接替换。
 设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。
 偏好文件采用临时文件写入后 rename，解析失败不会被当成空配置覆盖。
 账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
+
+操作记录由持有 profile 进程锁的 runtime 单写。当前普通创建先保存受理记录，再经 PrepareSession 分配会话 ID 并持久保存映射，随后创建引擎会话。写入使用 WriteDurable；受理或映射保存失败时不继续创建。记录不保存请求正文。控制连接取消只结束等待，任务使用 runtime 的独立 context；runtime 退出会取消任务。重启后未完成记录返回 outcome_unknown，同 ID 不自动执行。记录独立于会话目录保留，目前不自动清理。
+
+远程规则、技能和专家保存复用该操作记录。控制端在 IndexedDB 保存正文参数，单个设备保留的资源操作记录合计最多 64 MiB；其它操作单条最多 2 MiB，所有操作最多 64 条。连接器凭据不进入文本资源操作记录。runtime 仅保存参数摘要及 `{kind,resourceId,etag}` 小回执；确认丢失不自动重放，ETag 冲突保留失败。界面确认回执后移除控制端记录，后续配置读取失败不能恢复发送资格。
+
+队列 add、sendNow 保存操作到 sessionId、clientMessageId 的映射；出队后仍保留去重依据。入队正文和附件引用仍由 queue.json 保存，操作结果只保留 action 与两个标识构成的简短回执。RPC 应答另读最新队列快照。add 的完成确认入队，模型执行进度仍从会话与当前队列读取；sendNow 的确认丢失保留 outcome_unknown。
+
+交互记录在投递前保存 pending，首答写入 answerId、规范化回答和 answering 后才发送给引擎。引擎确认后记录 resolved；确认丢失保留 outcome_unknown，其他答案不能替换已受理答案。取消只撤销尚未受理的请求。远程回答另有以 answerId 为键的操作记录，供控制端恢复查询。本机旧式回复也经过同一持久仲裁。
+
+删除操作记录保留在 runtime/operations，删除会话目录时不移除。单会话结果保存 sessionId 与 deleted，批量结果保存成功和失败清单。带操作标识的路径检查引擎删除结果，并在移除元数据前确认请求的默认工作区清理；非空工作区在未请求删除文件时保留。失败可能已经关闭会话或删除引擎数据，因此同 ID 不重新执行；新尝试需要新标识。
+
+支持条件取消的引擎返回独立 executionId，runtime 将它投影到会话元信息与状态通知，轮次结束时清空。界面保存点击时的 executionId，取消回执包含 matched 与 stopped；旧标识不能取消新执行。引擎重新启动后，旧标识不再代表活动执行。当前锁定引擎尚未包含该能力，开发补丁见条件取消调查记录。
 已有账号在同一地址重新登录时 runtime 不停：`monkeyai-runtime login` 写好凭据文件后 main 让它重读（`_monkeyai/auth/credentials`）；换了地址才先停掉它。地址改变后重新创建网关调用密钥，本机数据密钥保持不变。
 
 OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，用该 profile 的数据密钥做 AES-256-GCM 加密；文件记着凭据属于哪台服务器、哪个用户，与当前账号不一致时不使用。登录由 runtime 的 `login` 子命令完成：main 只打开系统浏览器、在知道登录的是谁之后定下 profile 与数据密钥，token 不经 main 的手。旧版本 main 自己登录时暂存在 auth.json 里的 token 与网关密钥，升级后第一次拉起 runtime 时交接给它；runtime 在 ready 里确认已写进 credentials.enc.json 后才从 auth.json 去掉，没写进去就留到下次拉起再交。access token 由 runtime 在到期前 5 分钟内续期，refresh token 被拒时丢弃 token、提示重新登录。详见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7 节。
+
+服务端声明 device_binding 后，runtime 在原目录创建 device.enc.json，保存 Ed25519 种子及 server/user/machine 和 issuer 归属。首次创建要求原凭据明确属于当前账号与服务器。密钥写入和登记确认使用持久原子替换；损坏、解密失败或身份不匹配时不覆盖原文件。只认证握手不启用远程访问。远程开关与待同步撤销一同保存，迟到 ready 不能越过本机状态代次；boot_id、活动连接和 restore_revoked 不落盘。设备文件保留到显式删除本机数据，不随凭据换发而更换。
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
@@ -112,7 +148,7 @@ OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，�
 取消登录会关掉 login 子进程的 stdin：它中断回调等待与 token 交换，已拿到的 token 撤销；落盘指令写出之后只剩本机落盘，不再打断，凭据文件与账号索引不会对不上。
 开发版在 Electron ready 前将应用名称和默认数据目录设为 `MonkeyAI Dev`，使用独立的 `MonkeyAI Dev Safe Storage` 钥匙串；正式版继续使用 `MonkeyAI` 和 `MonkeyAI Safe Storage`。开发版从独立的新目录启动，不迁移旧开发数据。`MONKEYAI_USER_DATA` 可指定独立的测试目录，优先于位置记录，此时设置页不能更改数据位置。
 模型配置视图不会暴露网关密钥。
-数据密钥用于凭据文件与本机 MCP，经 stdin 的 init 行交给 runtime（`login` 的落盘指令与 `logout` 同样走 stdin），不进参数、不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
+数据密钥用于凭据、设备执行身份与本机 MCP，经 stdin 的 init 行交给 runtime（`login` 的落盘指令与 `logout` 同样走 stdin），不进参数、不写进引擎子进程环境变量；已有密钥无法解密时不会自动覆盖它。
 
 ### WSL / AppImage 提示“系统安全存储不可用”
 
@@ -198,7 +234,19 @@ Ubuntu / Debian WSL 可按以下步骤处理。先从托盘菜单**退出 Monkey
 
 项目和文件夹都是可选项。新建页默认“普通对话”，以空 `cwd` 发起 `session/new`；runtime 为该会话创建独立的 `workspaces/chat-<UUID>` 目录（和项目 ID 一样用 `randomUUID()`，不再是 mkdtemp 的 6 位随机尾巴），将实际 `cwd` 和 `isDefaultWorkspace=true` 返回并存入会话元信息。普通对话不创建项目、不沿用上次项目目录，恢复时继续使用原工作区。删除会话默认保留这个工作区和其中的产物（仍是空目录的顺手移除，没产生过文件的对话不留空壳）；确认框里勾选“同时删除工作区”（单删是 `session/delete` 的 `_meta.deleteWorkspace`，批删是 `_monkeyai/sessions/delete` 的 `deleteWorkspace`，省略按保留）时才一起删，且只删 `workspaces/chat-*` 下、没有别的会话共用的目录，项目和文件夹会话的目录不动；移除账号并勾选删除本机数据时随该账号的 profile 一起删除。
 
-附件可通过桌面文件对话框选择，或直接拖入 composer；拖放由 preload 的 `webUtils.getPathForFile` 提取本地路径，与文件选择共用主进程校验，返回名称、`file:` URI 和大小。只检查普通文件，不读取正文或限制格式、大小；重复附件按 URI 去重，拖放保留当前草稿且不会自动发送。发送时仍使用 ACP `resource_link`，runtime 在本地把文件复制到会话工作区的 `.monkeyai/uploads/attachment-*/`，以 `[图片] 路径` / `[文件] 路径` 交给引擎，避免 `mentions` 的文本展开与 100 KB 内联上限。文件内容不经过前端 IPC。输入框 `@` 引用的工作区文件与附件不同：它只是正文里的 `@相对路径` 文本，不复制、不内联，由模型按需读取；候选由 `_monkeyai/workspace/search` 提供，见 [FILE-MENTIONS-PLAN.md](FILE-MENTIONS-PLAN.md)。
+本机窗口中的附件可通过桌面文件对话框选择，或直接拖入 composer；拖放由 preload 的 `webUtils.getPathForFile` 提取本地路径，与文件选择共用主进程校验，返回名称、`file:` URI 和大小。只检查普通文件，不读取正文或限制格式、大小；重复附件按 URI 去重，拖放保留当前草稿且不会自动发送。本机队列提交使用附件 URI，兼容的 `session/prompt` 入口仍接受 `resource_link`；runtime 流式复制到会话工作区的 `.monkeyai/uploads/attachment-*/`，以 `[图片] 路径` / `[文件] 路径` 交给引擎，避免 `mentions` 的文本展开与 100 KB 内联上限。文件内容不经过前端 IPC。输入框 `@` 引用的工作区文件与附件不同：它只是正文里的 `@相对路径` 文本，不复制、不内联，由模型按需读取；候选由 `_monkeyai/workspace/search` 提供，见 [FILE-MENTIONS-PLAN.md](FILE-MENTIONS-PLAN.md)。
+
+远程上传已接入 Desktop 分块发送与 runtime 接收。main 在 `controller/upload-sources/` 保存用户选择时的快照和摘要，返回 `monkeyai-upload-source:<UUID>` 引用；远程草稿的 file URI 不能用于读取控制端路径。快照按账号和执行目标隔离，最多 128 份、合计 512 MiB，30 天后在后续选择时清理。无本机路径的剪贴板图片沿用既有 IPC 暂存，远程文件在读取字节前限制为 64 MiB。
+
+Web 的设备分区 IndexedDB `monkeyai-uploads` 保存上传标识、原生引用、摘要与确认状态；不含票据和文件正文。runtime 槽位保存在执行设备账号目录 `runtime/uploads/`，完成后原子发布到会话工作区 `.monkeyai/uploads/upload-<uploadId>/`。消息只提交完成的 uploadId，再生成独立 `attachment-*` 副本。消息确认受理后回收控制端快照和上传槽位；确认丢失时保留恢复依据。目标工作区里的消息副本继续遵循原队列与工作区生命周期。
+
+执行端槽位默认 24 小时过期，每个 runtime 最多 128 个槽位，按文件大小的两倍计入 512 MiB 预留配额。账号删除且选择清除数据时，同时清除主进程快照目录与该账号各设备分区中的 IndexedDB 上传记录。
+
+远程文件读取只在内存缓存短期链接，缓存键包含完整设备、会话、规范路径和用途；相对有效期从请求起点计算。用户保存文件时，main 保存当前窗口内的临时下载计划，renderer 只持计划标识。字节先写入所选目标旁的随机 `.part` 文件，完整接收后原子替换；失败或关闭窗口回收临时文件。链接到期重试复用计划，不再次询问保存位置。
+
+远程 HTML 预览沿用账号分区，但 origin 键增加 server/user/machine，与会话和规范路径一起隔离。每个页面版本有独立资源前缀，页面正文保存在 main 内存，相对资源按需从执行设备读取，不映射到控制端文件系统。短期链接不写入 HTML；到期重签资源，不改变页面地址、存储来源或交互状态。关闭页面会撤回该版本的资源入口并取消在途读取。
+
+Office 源字节缓存在控制端临时目录，索引包含账号、设备、会话、规范路径和指纹。本机指纹为大小及修改时间，远程指纹来自授权 HEAD 的弱 ETag。缓存命中也先验证当前远程授权；没有指纹则重新取副本。GET 和结束后的 HEAD 指纹变化时不提交缓存。缓存文件丢失视为未命中；清除账号数据同时删除该账号当前和延迟回收的源文件。
 
 composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件仍只传本地路径；截图等没有源路径的剪贴板文件才由 preload 读取字节，经 IPC 交给主进程，保存到系统临时目录下本次进程独占的 `monkeyai-paste-*` 目录。文件以名称和内容的哈希去重，写完后才返回附件元数据；临时副本在桌面进程退出时清理，发送后的工作区副本继续保留。普通文字粘贴走原生输入行为，保留选区替换和撤销，不主动读取系统剪贴板。
 
@@ -224,6 +272,10 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 “文件”通过 `_monkeyai/workspace/list` 分页浏览实际工作目录，`_monkeyai/workspace/read` 读取未修改过的文件也不受会话改动清单限制；路径限制在工作区内，不展开目录或文件符号链接。“文件变动”通过 `_monkeyai/workspace/changes` / `diff` 查看 Git 已暂存、未暂存、未跟踪及重命名变化，禁用外部 diff/textconv 和已配置的 clean/process 过滤器，不递归扫描子模块工作区，也不触发缺失对象的自动下载。过滤器配置检查失败时停止查看；Git LFS 等内容按原始文件比较，可能与使用过滤器的终端 Git 输出不同。没有 Git 仓库时展示会话记录。终端中产生的修改也会出现在 Git 工作区变动中。原有会话修改记录继续用于回看每轮的对应操作。
 
 成功的 Write、Edit、NotebookEdit 和 apply_patch 由原始事件投影成 `SessionInfo.files`，只在 meta 中保存路径、操作类型、工具 ID 和所属消息 ID；每条 replay 消息另保存本轮的去重文件摘要。失败和未完成的调用不计入，后续失败不覆盖已有的成功改动。预览通过 `_monkeyai/session/files/preview` 获取当前文件内容与对应工具的修改记录，路径必须已被本会话成功修改；修改正文按需从 replay 读取，不进入 meta。预览上限为 2 MiB，拒绝最终路径的符号链接和非普通文件；图片、Markdown 和独立 HTML 可直接预览，依赖项目脚本的 HTML 入口引导查看源码或运行项目。桌面 HTML 使用无应用 preload 的 WebContentsView 和独立 `monkeyai-preview://` 来源；预览 CSP 允许内联脚本，禁止网络资源及页面导航，主界面 CSP 保持不变。HTML 内容仅在宿主内存暂存，关闭预览即关闭视图并撤销地址。Web Storage 按会话和文件隔离，持久存入专用的 `persist:monkeyai-preview-<accountId>` 分区，删除账号时清空该分区。文件清单来自这些明确的文件操作，不把命令执行推断成文件修改，也不等同于 Git 的完整 diff。
+
+远程会话读取在响应副本中补充 `DeviceFileRef`，覆盖历史附件、文件变更、队列和消息通知。设备身份来自已验证访问上下文，路径在执行设备归一化。此引用不写回 meta、replay 或 queue，也不触发存储版本升级。本机读取继续返回原格式；远程界面缓存完整引用，展示时再申请临时读取凭据。
+
+`drafts.json` 的附件可选保存 `fileRef`，兼容原有 name、uri、size 字段。复用旧消息时保存完整执行设备身份；URI 只作显示与草稿标识。读取草稿时按连接投影，响应转换不改磁盘字节。复用提交在执行端生成新的 `attachment-<批次>` 副本，原文件不归新消息的清理流程所有；消息去重后才打开来源文件。
 
 记录点位于引擎适配器、ACP 转换之前。保留原始 `event/stream`、`turn/started`、`turn/stopped`、审批/提问和取消通知，以及实际发送的 `session/sendMessage`、`permission/respond`、`question/respond`、`cancel` 等会话请求及响应。子代理原始消息归入主会话日志，但不混入主会话展示。包含模型调用密钥和 MCP 凭据的 `session/create/session/switchModel` 配置请求不写入。
 
@@ -287,13 +339,13 @@ Desktop 使用 OhMyAgent `c9aa7a067806dd91a6a2f11c64f9a03dfbf49198` 的原生 `r
 
 `pnpm test:runtime-go` 跑 Go 内核的单元测试（并发读改写、身份与凭据文件、签名地址、方法表），`pnpm contract` 用假引擎跑协议与存储金样（会话日志与按游标分页、从事件日志重建投影、存储格式冻结），`pnpm contract:engine` 用真引擎跑工具、专家与附件场景。
 `pnpm --filter @monkeyai/web test` 包含历史分页、实时通知与快照衔接、发送时的翻页竞争和账号切换后的失效响应测试。
-资源目录、技能包与连接器的场景在契约套件的 `resources` 组里；桌面端的 `smoke:resources` 起真 Electron、Go 内核与真引擎，核对规则与本机技能、专家到会话的整条链路。Go 内核没有 stdio / 环境变量入口（独立运行的密钥来源是 S5 剩下的项）。
+资源目录、技能包与连接器的场景在契约套件的 `resources` 组里；桌面端的 `smoke:resources` 起真 Electron、Go 内核与真引擎，核对规则与本机技能、专家到会话的整条链路。托管 Go 内核通过宿主 stdin 的 init 接收数据密钥；独立服务的密钥来源仍待实现，见[独立运行方案](REMOTE-RUNTIME-PLAN.md#12-独立运行与原地接管)。
 
 ## 诊断
 
 `设置 → 诊断` 集中展示后台服务、引擎、服务器和配置同步状态；刷新与复制信息位于顶部，重启操作紧邻引擎状态。版本、协议和数据目录收在默认折叠的“技术详情”中。
 进入页面和点击刷新时重新读取应用与运行时状态。页面及复制内容不包含 HTTP 请求记录；运行时也不再缓存或通过 ACP 转发这类日志。
-配置 HTTP 请求由独立 runtime 的 Node fetch 发出，页面 DevTools 的 Network 不包含它们。请求失败仍报告目标地址和状态码，省略凭据和正文；404 原样上报，不探测或回退到旧配置接口。
+配置 HTTP 请求由 Go runtime 的 HTTP 客户端发出，页面 DevTools 的 Network 不包含它们。请求失败仍报告目标地址和状态码，省略凭据和正文；404 原样上报，不探测或回退到旧配置接口。
 
 ### 调试 runtime 本身
 

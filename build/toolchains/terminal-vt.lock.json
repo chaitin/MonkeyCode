@@ -1,0 +1,31 @@
+{
+  "profile": "xterm6-unicode15-v2",
+  "scrollback": 2000,
+  "browser": {
+    "@xterm/xterm": "6.0.0",
+    "@xterm/addon-unicode-graphemes": "0.4.0"
+  },
+  "assets": [
+    {
+      "package": "@xterm/headless",
+      "version": "6.0.0",
+      "file": "headless.js",
+      "url": "https://registry.npmjs.org/@xterm/headless/-/headless-6.0.0.tgz",
+      "integrity": "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
+      "entry": "package/lib-headless/xterm-headless.js",
+      "sourceSha256": "17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed",
+      "sha256": "2dc234033320165ce2b9db8eeea1b20818071ae8ed0fb890c8f1d3d722ed76cb"
+    },
+    {
+      "package": "@xterm/addon-unicode-graphemes",
+      "version": "0.4.0",
+      "file": "unicode.js",
+      "url": "https://registry.npmjs.org/@xterm/addon-unicode-graphemes/-/addon-unicode-graphemes-0.4.0.tgz",
+      "integrity": "sha512-9+/CqwbKcnlkJU4d3wIgO+wjsL8f6vyz+UwUWLu6nADQz8Gr8ONqGCJfdDjIdI+yYZLABQqQy47FzEM6AWELjw==",
+      "entry": "package/lib/addon-unicode-graphemes.js",
+      "sourceSha256": "8e7f926f4def5733a190b80cff5cbaa550404e143b0750962f7d756138203cb8",
+      "sha256": "f0cadf55944fadf1083f42343bcb72023041e2797f41ae502be33f3aa34b9229"
+    }
+  ],
+  "licenseSha256": "b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd"
+}

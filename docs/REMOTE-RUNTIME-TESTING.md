@@ -1,0 +1,359 @@
+# Mac 与 Windows 双机联调
+
+本文给出两台真实 Desktop 的启动步骤。业务验收见[场景文档](REMOTE-RUNTIME-SCENARIOS.md)，服务端接口见[服务端契约](REMOTE-RUNTIME-BACKEND.md)。组件测试通过不代表双机已连通。
+
+PR #1401 的实施任务和目标格式见[服务端互通修复清单](REMOTE-RUNTIME-BACKEND-FIXES.md)。下文保留实测与源码证据；未完成的协同修改以该清单的状态说明为准。
+
+## 当前核验与测试范围
+
+### 2026-10-18：打开远程页面时提交记录不可用
+
+反馈表现为打开页面立即出现 `operation_storage_unavailable`，点击“查看状态”后提示不变。读取 IndexedDB 失败会被统一成该错误码，原 UI 未区分存储故障与待确认提交，错误映射也未接入中文文案；重试失败没有单独反馈。
+
+排查发现旧设备分区目录名为 145 字符。在默认 `C:\Users\Administrator\AppData\Roaming\MonkeyAI Legacy` 下，IndexedDB 的 `MANIFEST-000001` 路径达到 270 字符。Windows 的传统 Win32 路径上限为 260 字符，相关限制见 [Microsoft 文档](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)。Chromium 108 的文件打开实现直接将路径交给 Win32 `CreateFile`，见[固定版本源码](https://chromium.googlesource.com/chromium/src/+/108.0.5359.215/base/files/file_win.cc)。该路径设计存在 Win7 兼容风险；尚未取得反馈机器的底层数据库异常，不能把静态推断当作目标机复现。
+
+分区改用 84 字符的目录名，上述数据库路径缩为 209 字符。首次打开前整体迁移旧目录；冲突和失败不覆盖旧记录、不回退空库。错误界面改为“本机提交记录暂不可用”，提供“重试读取”、进度、再次失败反馈及不含请求正文和堆栈的错误详情。读取失败继续阻止未记录的新提交，重试不会重发原操作。
+
+Electron 22 原生存储烟测新增旧目录迁移与跨进程重开，并接入 Win7 CI。Mac 上使用测试专用 `--disable-gpu` 时，真实 IndexedDB 的写入、迁移、读回和账号清理通过；真实 Win7 仍待修复包验收。
+
+验证：Desktop 全量 601 项、兼容宿主 20 项和打包定向 26 项通过；兼容宿主跳过 1 项 Windows 专用用例。Web 全量 1453 项中 1452 项通过，余下的会话创建夹具缺少合并后的 `windowTarget`；补齐本机目标替身后，该文件 4 项定向回归通过。四个包的类型检查、定向 lint 和依赖层检查通过。现代 Electron 的三阶段存储烟测也通过。
+
+修复提交 `83e39056` 的测试包为 `MonkeyAI-26.1018.1-win7-x64-unsigned.exe`，149686046 字节，SHA256：`b332a7fc0c8f6867c8eb7c1548bac21613dad8b55f1e8c6106ab1345e413d554`。最终门禁通过；直接解开 NSIS 安装器读回版本、短目录、旧记录迁移、重试反馈和上一轮 frame 修复。该包未签名，供手工安装，尚未在真实 Win7 执行。
+
+### 2026-10-18：rebase 主线与 Win7 启动 IPC 修复
+
+分支整体 rebase 到 `origin/main` 的 `54829b23`，包含 `26.1017.2` 和主线的更新检查修复。原先单独 cherry-pick 的 xwin 构建修复已由主线提供，不再保留重复提交。
+
+Win7 日志中的 runtime 已就绪。启动失败来自共享宿主调用 Electron 22 不存在的 `WebFrameMain.isDestroyed()`，影响端点、设备目录、访问状态和状态广播。远程分支改为复用 IPC 层的跨版本存活检查。异步请求捕获 frame 对象、进程号和路由号；真实 Electron 22 崩溃重载会复用 frame 对象，仅比较对象不足以拒绝旧请求。
+
+新增 `pnpm --filter @monkeyai/desktop-win7 smoke:runtime`，使用真实工作台、frame 和 IPC，账号与外部进程使用隔离替身。覆盖本机及远程端点、目录、访问状态、通知和崩溃重载。`--modern` 可运行同一现代宿主回归。CI 的 Win7 任务增加该检查。原启动探针改为读取工作台页面，避免误查底层空白窗口。
+
+Desktop 全量 597 项、兼容宿主 20 项、Web 定向 69 项和打包定向 25 项测试通过；兼容宿主跳过 1 项 Windows 专用用例。三端类型检查、定向 lint 和依赖层检查通过。
+
+本机默认 GPU 路径在退出阶段超时，独立窗口程序也能复现；无窗口程序正常退出。仅为测试子进程加入 `--disable-gpu` 后，两版 Electron 的运行时 IPC、Electron 22 的实际启动和平台烟测全部通过，包括正常退出、HTML 截图和崩溃重载。安装包和 CI 保留默认 GPU 设置，退出校验仍是必过检查；默认 GPU 路径的本机退出问题尚未定位。
+
+基于修复提交 `541454f8` 已生成未签名的 `MonkeyAI-26.1017.2-win7-x64-unsigned.exe`，大小 149684854 字节。组包及最终静态门禁通过，ASAR 内的构建信息和 frame 修复均已读回核对；runtime 保留 WinPTY 与 `xterm6-unicode15-v2`。SHA256 为 `6057fe28886bde928a644d1c05419cfe4ea181401c5ad9384d03cd2e0ab983bd`。这是手工安装的本地测试包，没有可用的自动更新源；真实 Win7 登录、退出及双机业务仍须重测。
+
+### 2026-10-17：合入 Win7 平台边界后的工作台回归
+
+分支已 rebase 到 `origin/main` 的 `fd919b89`，包含 `26.1017.1` 发布准备，保留原有 24 个提交。主线新增的 Electron 22 兼容层与远程工作台统一通过平台接口装配。
+
+现代版使用 WebContentsView 容器，兼容版将 BrowserView 按工作台分组。预览根据逻辑工作台查找归属，隐藏和跨窗口移动保持原页面及分区；共享业务不直接调用版本敏感的视图 API。远程 preload 接口迁入两版共用的 bridge，保留能力筛选、票据重验及账号代理。
+
+设备分区的协议注册与文件、上传请求改走平台。兼容版开发入口转发 POST 请求体，绕过分区协议时不借用默认分区 Cookie。首页与设置同时保留宿主能力和远程目标约束。
+
+验证：Desktop 全量 586 项、Web 全量 1428 项通过；兼容宿主 20 项通过，当前 Mac 上跳过 1 项 Windows 专用验证。Go 全量、vet、方法表检查、全工作区类型检查、定向 lint 和依赖层检查通过。Web 与现代 Desktop 构建、兼容宿主 main/preload 编译通过。
+
+真实 Electron 验证包括：现代版鼠标打开设置、工作台移动及返回；两次启动间的设备存储和 HTTP/WS；Electron 22 的工作台与预览移动、分区 POST 请求、网络、HTML 截图与本机 PTY。浏览器设备菜单和设置回归通过。Electron 22 测试运行在 macOS，不能替代 Windows 7 真机或新版 Mac/Win 业务联调。
+
+### 2026-10-17：设备工作台与账号入口
+
+本批基于 `8e781936` 调整客户端，未修改服务端或 Go runtime 协议。默认在主窗口切换设备，另开窗口移动同一工作台页面。页面保持原设备、连接和存储分区；关闭工作台释放观察连接，远端已受理任务继续。
+
+应用设置在本机页面打开，关闭后返回原设备。资源上传和管理复用原 C/S 路径；会话中的连接器授权与凭据、反馈和积分使用受限账号代理。账号回执里的本机配置不能覆盖远端配置。主进程广播界面偏好，并防止隐藏页面的弹窗收尾抢走可见工作台的焦点。
+
+验证：Desktop 全量 550 项通过；随后账号身份复核和焦点保护的相关 82 项回归通过。Web 全量 1420 项通过，最终设置路由与宿主导航补充回归通过。九个包的类型检查、定向 lint、层间依赖检查和 Web/Desktop 构建通过。Desktop 首次高并发运行中一项旧数据删除计时用例失败，单独重跑及限制并发后的全量均通过，未修改该实现。
+
+上述初轮验证没有覆盖原生鼠标命中与窗口按钮布局。后续实际使用发现：本机页面上方的空原生容器拦截点击，设置无法打开；WebContentsView 的标题栏环境变量为 0，窗口按钮覆盖品牌。现已将本机页面也放入容器中的 WebContentsView，并在页面首帧前保留共享标题栏高度。
+
+`node apps/desktop/scripts/device-workbenches-smoke.mjs` 在临时 profile 中启动真实 Electron。验证本机设置、远程设置往返、单窗口切换、弹出及收回时主 frame 与输入保留、关闭后 localStorage/IndexedDB 恢复，以及未登记页面的 IPC 拒绝。macOS 加 `MONKEYAI_TEST_NATIVE_MOUSE=1` 使用原生鼠标事件验证点击，避免 DOM click 漏掉原生视图遮挡。测试中的 invalid_sender 日志来自故意创建的未登记页面。
+
+`node apps/web/test/device-switcher.browser.mjs` 验证真实页面的标题栏留白、侧栏设备菜单、设置弹窗与折叠布局，并输出截图。补充人工原生窗口核验已在 macOS 完成：使用隐藏系统标题栏的 Electron 窗口加载同一页面，检查原生窗口截图中按钮与品牌无重叠，并用原生鼠标打开设置。
+
+本次界面修正后，Desktop 全量 555 项、Web 设置与路由等 21 项、侧栏与会话导航 6 项均通过。原生鼠标冒烟与浏览器界面回归通过；Web、Desktop、宿主桥类型检查、定向 lint、依赖层检查和 Web/Desktop 构建通过。
+
+以上不包含新版本的真实 Mac/Win 业务联调，也没有重新核验 115。仍须验证真实会话、审批、附件、预览、账号切换和休眠。原 Windows 测试包不包含本批工作台改造；历史测试记录继续按当时版本解释。
+
+### 2026-10-17：rebase 后的审查修正
+
+审查基线为 `d8052d0c`。本次修复覆盖以下行为：
+
+| 问题 | 修复后的约定 | 回归入口 |
+| --- | --- | --- |
+| 活动窗口重试仍复用已撤销票据 | 握手失败附带原票据重新核验；每次连接尝试至多换票一次。迟到失败不使新票据失效；服务端确认连接失效后，正常重试才申请新连接 | Desktop 票据缓存、Web ACP 和真实 TLS/yamux 跨语言用例 |
+| 远程窗口遗漏预览回收 | 所有窗口均绑定工作区宿主生命周期，重载与关闭按窗口回收 HTML/Office 预览 | 实际窗口创建函数和宿主接线用例 |
+| 媒体选择回显与实际执行不一致 | 媒体模型写入要求 session:control；远程请求携带配置观察版本。保存后广播，界面以 runtime 投影回显；失败保留确认值并提示 | 远程 ACP 权限、配置版本、观察端同步、重启持久化及实际选择器用例 |
+| Windows 远程窗口出现本机存储入口 | 导航按平台和窗口目标筛选；存储深链接回到账号页，直接渲染组件也不调用本机数据位置接口 | 设置路由及存储组件用例 |
+
+验证结果：Desktop 全量 538 项通过；Web 全量 1412 项通过，剩余两项补齐本机宿主替身后定向复跑通过。Go 全量、vet、配置事务竞态检查、78 项契约测试、类型与依赖层检查及 lint 通过。真实 TLS/yamux 用例同时验证二十次重开仅占一个连接，以及撤销后的重新核验。
+
+本机 runtime 与 Desktop 已重新构建。这些检查使用隔离运行时与测试中转；真实双机和 115 部署仍按后文步骤验收。
+
+### 2026-10-16：首期 review 四项修正
+
+审查基线为 `692f076f`。以下修正已按模块提交：Desktop `594a32dd`、runtime `3c9d8e9a`、Web `f1620aec`。现有 Windows `4eb858b1` 测试包尚未包含这些修正。
+
+| 问题 | 当前行为 | 验证 |
+| --- | --- | --- |
+| 反复开关窗口耗尽连接额度 | 关窗停止续期，原期限内保留连接；重开用原 connectionId 换票，失效后丢弃并由正常重试重新申请 | 真实 Desktop 代码经 TLS/yamux 中转连续重开二十次通过；正式 d7e04187 服务端与独立 PostgreSQL 同样通过，数据库只有一个有效逻辑连接 |
+| 显式恢复遇到首次握手失败后停止重试 | 控制 ready 校验并落盘后才消费临时恢复意图 | 一次控制握手失败后自动上线；控制确认后发生撤销与数据附着失败，不会再次自动恢复已撤销访问 |
+| 图片可显示但保存、复制被拒绝 | 放行经过原生校验的图片加载、保存和当前窗口图片复制 | 真实 preload 与远程白名单回归通过，本机路径定位和访问开关仍拒绝 |
+| 远程断线误报任务停止 | 保留最近确认的执行状态，横幅说明状态等待同步 | 本机中断行为保持；远程连接恢复后接收执行端完成状态并更新 |
+
+验证结果：Desktop 定向回归 125 项、Web 会话与断线回归 69 项通过；remote/tunnel 竞态与 vet、Desktop/Web 类型检查、定向 lint 和依赖层检查通过。测试中转使用真实 runtime App；正式服务端验证只在导出副本和独立数据库执行，未修改 115。
+
+新增跨语言用例可按以下命令执行：
+
+```sh
+MONKEYAI_TEST_DEVICE_CLIENT="$PWD/apps/desktop/scripts/fixtures/remote-device-connections.mjs" \
+  go -C apps/runtime test -race ./internal/remote \
+  -run '^TestDesktopReopensDeviceWithoutExhaustingConnections$' -count=1
+```
+
+macOS arm64 runtime 与 Desktop main/preload 已重新构建。继续联调时重启 Mac 开发版以加载更新。恢复握手修正在 Go runtime，目标设备也需使用更新后的运行时；现有 Windows 测试包尚未包含本轮修正。仅更新 115 不会改变上述客户端行为。
+
+### 2026-10-16：远程窗口宿主接口误调用修正
+
+用户确认 Mac 可连接 Windows 后，Mac 日志出现 diagnostics:native-viewport 和 device:remote:status 的 remote_host_unsupported。两者均由 Mac 主进程的窗口权限检查返回，不是 115 或 Windows 会话连接失败。
+
+视口诊断只记录预览显示和遮挡信息，已加入远程窗口的宿主白名单。设备设置页改用启动时确认的窗口目标，远程首帧不再挂载本机访问开关，也不查询或订阅本机访问状态。本机访问状态、开关与其他未适配原生操作继续受主进程限制。
+
+回归先复现诊断误拒和 StrictMode 下两次本机状态请求；修正后 15 项相关用例、Desktop 与 Web 类型检查通过。本节修正已提交为 2ec48fac，尚未进入 4eb858b1 测试包。Mac 开发版需加载更新后的主进程和页面；若未自动重载，重启开发进程。
+
+### 2026-10-16：115 开发来源、会话与文件读取通过
+
+最新核对源码为 d7e04187。115 使用 app://monkeyai 来源和当前 ticket 子协议，实际连接 Windows 成功；initialize、已有会话列表、历史及配置读取通过。同一连接保持 95 秒后仍能读取会话。
+
+隔离导出的正式服务端源码与实际 runtime 又通过八项 -race 数据库回归，覆盖 95 秒保活、条件撤销、恢复代次、单控制端退出、实时核验故障和文件边界。没有为这次测试修改后端业务实现，详细结果见[正式源码复验](research/REMOTE-RUNTIME-INTEROP-AUDIT-2026-10-16.md#d7e04187-更新后的正式源码复验)。
+
+16:48—16:50（北京时间）复查：115 已加载开发来源白名单。localhost:5180 与 127.0.0.1:5180 的 ACP 均返回 101，HTTP 预检均返回 204。localhost 来源的初始化、会话、历史和配置读取通过，数据响应携带匹配的 CORS 来源；同一连接 10 秒后仍可读取。配置说明见[开发来源配置](REMOTE-RUNTIME-BACKEND-FIXES.md#mac-开发来源配置)。
+
+Windows 已有文件的 HEAD 返回 200、单字节 Range 返回 206。当前 Mac 可以重新打开 Windows 设备窗口继续联调，不需要重新打包。线上未验证写入任务、审批、文件上传、完整下载和 UI 预览；探针不替代完整浏览器流程验收。下文为此前诊断历史，不能继续当作 d7e04187 的待修清单。
+
+### 2026-10-16：完整链路复核与清单整理
+
+同一服务端基线 522557ce 已在隔离 PostgreSQL 下与实际 runtime App 连通验证。通过临时修正前置阻塞，继续验证了租约、正文路由、撤销与文件。五组当前修改及已经完成的部分见[剩余清单](REMOTE-RUNTIME-BACKEND-FIXES.md)，具体失败与对照结果见[跨仓审查记录](research/REMOTE-RUNTIME-INTEROP-AUDIT-2026-10-16.md)。
+
+新确认的边界包括非 UTC 访问断言、忽略 If-Match、恢复后登记代次不变、单控制端撤销导致整个 endpoint 关闭、权限收窄后新文件链接误拒。空闲约 45 秒关闭也已由真实集成测试复现。普通会话、正文读取和文件格式已有实现，不需要按原清单整体重做。
+
+临时修正只用于隔离环境确认根因，未部署到 115。以下保留此前诊断时间线，不再作为一份需要逐条重新开发的清单。
+
+### 2026-10-16：Mac 打开 Windows 远程窗口失败
+
+用户反馈 Mac 已能打开 Windows 的设备窗口，但显示“无法连接运行时: runtime_unavailable”。该错误来自远程 ACP WebSocket 建立失败，不能据此判定 Mac 或 Windows 的本机 runtime 没有启动。
+
+13:33（北京时间）实测：115 目录同时返回 Mac、Windows 为 enabled/online；为 Windows 申请连接票据返回 200，协商版本正确。使用同一票据检查 ACP：安装版和开发版 Origin 均返回 403/permission_denied；无 Origin 但保留客户端票据前缀时返回 401/connection_expired；改成服务端现有前缀后返回 400/invalid_request。
+
+对应源码问题位于 relay/proxy.go：Origin 仅接受 PublicURL，票据前缀使用 mai-ticket. 而客户端使用 monkeyai.token.，转发 Host 使用 runtime 而执行端要求 device.internal。最新修复结果见[当前联调状态](REMOTE-RUNTIME-BACKEND-FIXES.md)。这些探测没有发送会话消息；首次浏览器请求实际停在 Origin 校验，后两项通过对照请求隔离。
+
+Mac 本机日志还在 13:30:47、13:31:33 记录控制和数据 listener 同时关闭，与约 45 秒失活逻辑一致；精确关闭原因仍需服务端日志交叉确认。窗口成功打开、设备在线和 ticket 签发均不等于会话已连通。
+
+### 2026-10-16：目录和只认证握手已通过
+
+后端 PR #1401 已更新到 `522557cee23b7b44dd9932a12ee93743721f96af`。直接读取 PR 引用核对源码后，使用当前开发账号的有效登录态复查 115：
+
+- 真实 Go DiscoverRuntime、ListDevices 均通过。目录已采用平铺 items/total/page/page_size/version；只认证探针执行时有一条已绑定的本机身份，远程访问为 disabled/offline。
+- Hello、challenge、包含 protocols 的设备证明及 ready 已互通。四份共享证明向量也已通过服务端原始 ProofBytes 的字节与验签检查。
+- 未开启过远程访问的只绑定回应为 registration_version=1、grant_version=0。客户端原先错误地要求所有 ready 的 grant_version 大于 0；现已允许只绑定使用 0，仍拒绝发布/附着使用 0 或已保存版本回退。
+- 使用实际 State.Dial、原设备密钥和临时 profile 完成持久确认与 ready_ack。诊断没有改写本机原 profile，也没有开启远程访问或发布路由。
+
+当前后端阻塞已转移到业务租约和存活检查。`/_control/access-lease` 的授权结构缺少四个身份字段；原始结构解码客户端请求复现 unknown field server_id。HTTP 控制分支不持续更新 r.seen，而 current/monitor 仍按 45 秒判断离线。撤销及错误回应还存在严格字段差异；require_fresh 尚未传入租约核验。
+
+完整证据、修改位置及验收要求见[修复清单第 1 节](REMOTE-RUNTIME-BACKEND-FIXES.md#1-当前阻塞与交付边界)。存活超时属于源码核对，未在 115 发布设备测试；本次不代表 publish、data attach、ACP 和文件已通过。
+
+校验修复通过 Go 全量、相关三个包竞态及 4 项跨语言握手回归；macOS arm64 runtime 已重建，Desktop 重启后生效。
+
+用户随后反馈设置页已显示连接成功。该状态在 StartEndpoint 完成控制通道、数据附着和 data_online 确认后才设置；不能把它解释为仅完成身份认证。另一台 Desktop 的会话读写和持续连接仍需单独验收。45 秒存活问题尚未在用户该连接上实测。
+
+### 2026-10-15：历史发现与握手问题
+
+以下保留此前部署的诊断过程；其中目录外层和 hello 断连已由上方新结果替代。
+
+2026-10-15 部署更新后复查 `http://115.159.57.250/.well-known/oauth-authorization-server`：HTTP 200，包含 `monkeyai_runtime`、v1 版本、远程能力位及 Ed25519 公钥；桥接与文件地址使用 WS/HTTP。设备列表和桥接入口未认证请求均返回 401。尚未验证登录后的证明、票据和完整业务链路。
+
+115 已将公钥格式对齐为契约中的 `{kid,algorithm,public_key}`，算法为 Ed25519，公钥解码为 32 字节且 base64url 编码规范。使用当前 Go 客户端的 `DiscoverRuntime` 直接请求该环境，发现与公钥校验通过；此前的格式阻塞已解除。客户端按 server 配置选择 HTTP/WS 或 HTTPS/WSS，无需额外开关。
+
+2026-10-15 再次部署更新后，使用当前开发版的有效登录态复查：
+
+- 桥接 Upgrade 已返回 HTTP 101，之前的 HTTP 403 不再复现。此结果只确认 Upgrade 放行，尚未验证全部业务权限。
+- `GET /api/v1/endpoints?capability=execute&page=1&page_size=100` 返回 `{"endpoints":[],"pagination":{"page":1,"page_size":100,"total":0},"version":1}`。目录版本已出现，但外层采用了之前的嵌套格式；当前客户端按已确认的 items/total/page/page_size/version 读取，实际 ListDevices 校验仍返回 invalid_device_directory。当前为空目录，尚未验证非空设备的执行字段。
+- Upgrade 后发送有效 hello（tunnel_version=1、channel_kind=control、intent=bind_identity），连接立即中断，未收到 challenge 或错误消息。Go 客户端读到 EOF；独立 Node ws 客户端同样收到 1006，消息数为 0。本机登记版本仍为 0。探针未发送 proof，也未开启或撤销远程访问。
+
+当时要求服务端按[设备列表契约](REMOTE-RUNTIME-BACKEND.md#设备列表接口)对齐平铺目录，并修复下方握手差异。最新复查已通过目录和只认证握手，业务链路仍待验收。
+
+更早的部署曾返回缺少 version 与执行字段的平铺资料列表，并在桥接 Upgrade 前返回 403。客户端已显式申请所需 scope，并保留 Upgrade 前的已知 401/403 错误原因。
+
+115 当前发现声明了全部 10 项 Desktop 权限，新登录请求应包含[授权清单](REMOTE-RUNTIME-BACKEND.md#身份与权限)中的 scope。单纯重启或刷新旧 token 不改变授权；重新登录后仍返回 403 时，再核对服务端实际批准的 scope、授权族和桥接入口权限判断。
+
+### 服务端源码核对
+
+已更新本地远端引用并核对 `chaitin/MonkeyCode` 的 `feat-remote-runtime-backend` 分支，基线为 `90a658e949fedc951eca6e72d2ca288001e039ae`。另经 GitHub 读取桥接与协议源码，内容与该基线一致。以下结论结合源码、服务端原始解码器复现和 115 实测；未以旧 main 检出代替远程分支。
+
+列表变化来自路由选择：[endpoint/handler.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/endpoint/handler.go#L119) 在 `X-MAI-Runtime-API: 1` 或当前授权含 device:connect 时转交 runtimeDirectory。旧资料列表返回 items 平铺结构；新的 [relay/directory.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/directory.go#L97) 返回 endpoints/pagination，并把 version 写死为 1。因此同一 URL 会因权限走不同响应形状；平铺格式与真实快照版本都需要对齐。
+
+hello 断连根因已经确认：
+
+1. 客户端 hello 包含 tunnel_version 和 channel_kind。
+2. 服务端 [Hello 定义](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/protocol.go#L23) 没有这两个字段，[decodeMessage](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/protocol.go#L124) 严格拒绝未知字段。
+3. [bridge.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/bridge.go#L69) 在 readWS 失败后直接返回，defer 调用 CloseNow；未发送错误消息或正常关闭帧。
+4. 使用服务端原始 protocol.go 复现：当前 hello 被拒，分别移除任意一个字段仍被拒，两个都移除后才通过解码。115 对照探针也得到相同结果：当前 hello 为 1006、零消息；去掉两个字段后收到 challenge。探针在 challenge 后关闭，没有发送 proof。
+
+以下保留审查时的握手差异。客户端后来已完成平台归一化、协议能力声明及其签名覆盖；最新状态见[已完成的部分](REMOTE-RUNTIME-BACKEND-FIXES.md#已完成的部分)。服务端仍须同步同一批协议材料。
+
+| 环节 | 审查时客户端 | 服务端基线 | 结果 |
+| --- | --- | --- | --- |
+| challenge | 不包含 tunnel_version、channel_kind | 额外返回这两个字段 | 客户端严格解码拒绝；115 探针已观察到这两个字段 |
+| proof 消息 | type、challenge_id、signature | Proof 只有 type、signature | 服务端拒绝 challenge_id；已用原始解码器复现 |
+| 证明签名输入 | 固定数组，前缀 monkeyai.endpoint.proof.v1 | JSON 对象，purpose=monkeyai:endpoint-proof:v1 | 客户端三份签名向量均无法通过服务端 ProofBytes 验签 |
+| ready_ack | registration_version，发布/数据附 lease_epoch | 还要求 grant_version 等于 ready 的值 | 客户端未发送该字段，服务端关闭连接 |
+| publish/data ready | 要求 bound=true | 只在 bind_identity 设置 bound | 发布和数据连接会被客户端拒绝 |
+| data hello | intent=attach，包含公钥及通道字段 | 要求 intent、公钥等为空 | 移除未知字段后仍无法通过服务端 validateHello；已复现 |
+| macOS 平台值 | runtime.GOOS 得到 darwin | endpoint.Enroll 只接受 macos/windows/linux | 证明成功后仍会被登记校验拒绝；客户端平台值也需对齐 |
+| 错误消息 | type、顶层 code | type、嵌套 error.code/message | 客户端无法按既有 Failure 结构读取原因 |
+
+签名与消息定义见 [relay/protocol.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/protocol.go#L40)，ready/ack 逻辑见 [bridge.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/bridge.go#L164)，平台限制见 [endpoint/execution.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/endpoint/execution.go#L160)。客户端基准为本仓 `packages/contract/vectors/device-proof.json` 与 `internal/tunnel`；服务端现有测试使用另一份 `relay/testdata/proof.json`，尚未验证这两份真实实现互通。
+
+四组临时复现测试通过，确认了上述预期的不兼容；这不是远程链路通过验收。后续修复应让真实 runtime 与真实 relay 共用向量，并覆盖 bind_identity、publish、data 三条路径。当前正式业务票据、租约与文件链路仍未验通。
+
+继续对照 `90a658e9` 的握手后实现，还发现以下差异。它们属于源码核对结果，115 尚未运行到这些阶段。
+
+| 环节 | 当前客户端 | 服务端基线 | 修改边界 |
+| --- | --- | --- | --- |
+| yamux 业务流 | 流内直接发送 HTTP | HTTP 前写入 0x02 类型字节 | 两端需使用同一种流封装 |
+| 反向控制流 | /_control/access-lease、/_control/events、/_control/status；HTTP 与 NDJSON | 首字节 0x01，随后四字节长度加 JSON；只接受一条控制流 | 统一控制路径、分帧、事件和并发约定 |
+| 访问断言与租约签名 | payload.signature 两段，签名域 monkeyai.access.signed.v1. | Signed 对象含 kid/payload/signature，签名域 monkeyai:relay-assertion:v1 | 类型、签名输入与信封一起对齐 |
+| 授权结构 | authorization 内含 client_grant_id、access_version 等；租约含票据剩余时间、授权年龄和 require_fresh | 主要字段平铺，连接记录没有独立 access_version | 补齐权限版本及租约语义，不能用 ticket_version 冒充权限版本 |
+| 文件凭据 | fg1.payload.signature，完整 authorization、用途、精确文件路径和毫秒时间 | 两段凭据，平铺身份、file/directory 范围和 RFC3339 时间 | 字段、时间单位、签名域和范围整体对齐 |
+| 协议能力上报 | 审查时 hello 未携带 protocols，现已补齐 | 目录与连接协商读取 route.hello.Protocols | 服务端须使用更新后的 Schema 和向量验证声明，再用于协议协商 |
+
+服务端对应实现为 [lease.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/lease.go)、[proxy.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/proxy.go)、[signing.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/signing.go)、[file.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/file.go) 和 [connection.go](https://github.com/chaitin/MonkeyCode/blob/90a658e949fedc951eca6e72d2ca288001e039ae/monkeyai/backend/internal/relay/connection.go)。客户端对应 internal/tunnel、internal/access、internal/filegrant 与 internal/remote/control.go。
+
+### 协同修复顺序
+
+以下记录首版对齐顺序。522557ce 已完成其中部分修改；当前剩余项以[修复清单第 1 节](REMOTE-RUNTIME-BACKEND-FIXES.md#1-当前阻塞与交付边界)为准，完整验收条件保留。
+
+1. 固定两仓的协议基线。以本仓已实现的握手、访问断言、租约和精确文件授权契约为主；分页沿用双方已确认的 items 平铺结构，平台值沿用 macos/windows/linux。服务端采用已更新的同一份 Schema 与 device-proof/access/file-grants 向量，不能继续使用原 12 项 hello 签名数组。
+2. 修复设备目录与握手。服务端对齐 hello、challenge、proof、ready、ready_ack 和错误信封；签名采用同一固定数组及用途前缀；失败返回明确错误后关闭连接。客户端统一 darwin→macos，并声明真实 acp/runtime_api 版本。列表返回真实目录版本；协议选择与 OAuth 权限判断分开，权限不应隐式决定分页形状。
+3. 对齐隧道内部协议。服务端参照已确认的 HTTP 控制契约实现三个 /_control 路径，业务流直接承载 HTTP；保留已有数据库授权、故障宽限和撤销业务。不能把测试中转的静态授权实现复制为生产鉴权。
+4. 对齐授权与文件。服务端采用同一签名信封、完整 authorization 和相对租约字段。独立 access_version 在权限变化时递增，普通 ticket 换发不改变它；数据库变更由服务端集成任务新增迁移并重新生成 sqlc。文件凭据统一 fg1 格式、毫秒时间和精确范围。
+5. 先通过真实两端的跨仓测试，再更新 115。按 bind_identity → publish → data attach → 目录 → ticket → ACP → 租约续期/撤销 → 文件的顺序验证。测试至少覆盖当前 macOS 平台、新旧授权、scope 收窄、错误分支及数据通道重建；每个检查点使用实际 runtime 与实际 relay，不用同端自造客户端替代互通验证。
+
+完成前三步只表示能建立执行连接。只有票据、业务请求、续租撤销和文件的互通测试也通过，才能标记双机链路可用。
+
+此前 2026-10-14 检查 `https://demo.monkeycode-ai.com/.well-known/oauth-authorization-server`：HTTP 200，issuer 正确，但没有 `monkeyai_runtime` 字段。该结果不代表 115 环境，也不代表当前部署状态。
+
+本机另一份 MonkeyCode（`/Users/maxiao/dev/github/chaitin/MonkeyCode`，提交 `1b70fb15`）已有旧端点桥接代码。该实现使用 request/response/event 信封，不是本分支的设备证明、连接票据和 WS/WSS/yamux 协议，不能直接替代。此本地检出不能用于判断 115 当前部署的实现。
+
+先验证查看会话、新建普通任务、发送消息、审批和文件。条件取消的引擎交付暂缓，不作为开始上述联调的前置步骤，也不据此标记首期完整验收通过。默认引擎仍使用仓库锁定版本。
+
+## 1. 先确认服务器
+
+两台机器必须登录同一服务器、同一账号。两端分别主动连接中转服务器，无需处于同一局域网，也无需把本机 runtime 端口暴露给另一台机器。
+
+用实际地址和协议替换以下示例：
+
+```sh
+curl --fail --max-time 15 https://YOUR-SERVER/.well-known/oauth-authorization-server
+```
+
+Windows PowerShell 使用 `curl.exe`。发现响应至少需要：
+
+- `issuer` 与登录地址一致。
+- `monkeyai_runtime.server_id` 是服务端稳定 UUID。
+- `runtime_api`、`tunnel_versions` 均包含 `1`。
+- `features.device_binding`、`features.runtime_relay`、`features.desktop_managed` 为 `true`。
+- HTTP server 的 `bridge_url` 使用 WS、`files_origin` 使用 HTTP；HTTPS server 对应 WSS、HTTPS。
+- `access_signing_keys` 按[服务端契约](REMOTE-RUNTIME-BACKEND.md)发布 `{kid,algorithm,public_key}`，公钥有效。
+
+发现通过后，还需实际实现设备证明握手、设备目录、连接票据、ACP/HTTP 中转和租约续期。只补字段或改能力位不能让链路工作。登录授权应包含设备绑定、发布、连接及对应业务权限；旧 token 不一定具备这些权限。
+
+使用 HTTPS 时，两台机器必须信任服务器 TLS 证书。测试服务器使用自建 CA 时，在两台机器安装该 CA；保留正常证书校验。
+
+本仓 `relay-fixture` 供自动测试使用：默认只监听回环，静态授权，没有完整 Desktop OAuth 登录，发现能力也未开启。不能直接用它代替本节的服务端。
+
+## 2. 两端准备相同代码
+
+两端代码应包含 `5ef08e0a` 及之前的修复：`1952131d` 对齐 OAuth scope，`34825e81` 对齐目录、证明与只绑定校验，`5ef08e0a` 适配 Desktop 的 HTTP/WS。下面的 bundle 应从包含这些提交的分支生成；Git bundle 不包含未提交修改。Mac 工作区：
+
+```text
+/Users/maxiao/dev/github/xiaomakuaiz/MonkeyAI-wt/feat-remote-runtime
+```
+
+分支尚未推送。可在 Mac 从仓库根目录生成包含完整主仓历史的离线包，再将文件复制到 Windows：
+
+```sh
+git bundle create /tmp/MonkeyAI-remote-runtime-reviewed.bundle feat-remote-runtime
+git bundle verify /tmp/MonkeyAI-remote-runtime-reviewed.bundle
+```
+
+Windows 在新的开发目录克隆，避免覆盖已有工作区：
+
+```powershell
+git clone -b feat-remote-runtime C:\transfer\MonkeyAI-remote-runtime-reviewed.bundle MonkeyAI-remote-test
+cd MonkeyAI-remote-test
+git rev-parse --short HEAD
+git merge-base --is-ancestor 5ef08e0a HEAD
+git submodule update --init --recursive
+```
+
+版本检查应返回退出码 0。旧的 `1c5bf44d` 离线包不包含本轮修复。bundle 不含子模块源码、依赖或编译产物；子模块仍从 `.gitmodules` 的地址下载，需要对应仓库访问权限。离线包不是安装包。
+
+两端安装 Node.js 24、Corepack、Go、Rust/rustup。Windows 编译 Office 服务还需要 MSVC C++ 工具链。详细工具链要求见[构建文档](BUILDING.md)。在各自仓库根目录按顺序执行，上一条成功后再继续：
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm engine
+corepack pnpm runtime:go
+corepack pnpm office-preview:build
+corepack pnpm browser:prepare:dev
+```
+
+使用 Corepack 选择仓库声明的 pnpm 11.5.0。`engine` 构建锁定引擎，没有应用条件取消补丁。
+
+## 3. 启动隔离的测试 Desktop
+
+先从托盘退出其他开发版 Desktop，避免系统 OAuth 返回唤起另一份开发版。原工作区的 Web 服务可以保留；以下命令使用独立的 5181 端口。
+
+两台机器分别在终端 A、各自仓库根目录启动前端：
+
+```sh
+corepack pnpm --filter @monkeyai/web exec vite --host 127.0.0.1 --port 5181 --strictPort
+```
+
+看到 `http://127.0.0.1:5181/` 就绪后，再打开终端 B。Mac 执行：
+
+```sh
+cd /Users/maxiao/dev/github/xiaomakuaiz/MonkeyAI-wt/feat-remote-runtime
+MONKEYAI_WEB_URL=http://127.0.0.1:5181 MONKEYAI_USER_DATA="$HOME/Library/Application Support/MonkeyAI Remote Test" corepack pnpm --filter @monkeyai/desktop dev
+```
+
+Windows PowerShell 在新仓库根目录执行：
+
+```powershell
+$env:MONKEYAI_WEB_URL = 'http://127.0.0.1:5181'
+$env:MONKEYAI_USER_DATA = Join-Path $env:LOCALAPPDATA 'MonkeyAI Remote Test'
+corepack pnpm --filter @monkeyai/desktop dev
+```
+
+上述数据目录与原开发版隔离，首次启动需要重新登录。两端分别生成自己的设备身份；不要把账号目录或设备密钥从 Mac 复制到 Windows。这里不用根目录的 `pnpm dev`，避免固定 5180 端口及内联环境变量赋值影响双平台启动。
+
+独立测试目录没有原有会话。先在 Win 测试版本机创建会话，再从 Mac 继续；正式历史迁移应另用备份后的既有 profile 验证，不能把这个测试当作旧数据兼容验收。
+
+## 4. 按这个顺序验证
+
+1. 两端登录上述服务器和同一账号，各自完成一次本机对话，确认模型可用。
+2. Win 打开「设置 → 设备」，开启「允许其他设备远程访问」。等待「已连接，可从其他设备访问」。
+3. Mac 在「账号下的设备」找到 Win，点击「打开」，或在侧栏设备菜单中选择 Win。主窗口应显示 Win 工作台；菜单中的「在新窗口打开」才弹出独立窗口。
+4. 在 Mac 的 Win 工作台打开刚才的 Win 会话，发送新消息。核对 Win 本机窗口同步更新，工作区仍在 Win。
+5. 从 Mac 的 Win 工作台新建普通任务，选择 Win 目录。核对会话和文件只在 Win 创建。
+6. 触发一次需要审批的工具操作。在任一端回答，核对另一端的审批收起且工具只执行一次。
+7. 切回 Mac 本机再返回 Win，核对原会话、输入和任务保持；关闭 Win 工作台后重开，核对任务和待确认操作恢复。再验证弹出及收回。Win 关闭主窗口留在托盘时也应可访问。
+8. 开启 Mac 的远程访问，在 Win 上反向重复。之后再测试附件、文件预览、断网重连和关闭远程访问。
+
+执行设备应保持开机、联网且不休眠。真正退出目标 Desktop 会停止其托管 runtime。
+
+## 5. 按现象定位
+
+| 现象 | 先检查 |
+| --- | --- |
+| 当前服务器尚未提供远程访问 | 第 1 节发现响应；这是服务能力未开放，不是等待时间不够 |
+| 当前登录没有远程访问权限 | 使用新 runtime 重新登录以显式申请 scope；仍失败时核对服务端批准的范围、授权族与入口权限 |
+| invalid_device_directory | 外层是否包含 items/total/page/page_size/version，执行能力、访问状态和协议范围字段是否齐全 |
+| 这台设备身份已由另一个进程使用 | 是否重复启动同一 profile；不要靠复制机器标识互通 |
+| 一直连接中或设备离线 | 目标托盘进程、休眠、WS/WSS 入口、代理及服务端握手日志 |
+| 设备在线但打不开 | 连接票据、访问断言、公钥和 ACP 代理是否都实现 |
+| 前端端口占用 | 保留 `--strictPort`；换端口时同步修改 `MONKEYAI_WEB_URL` |
+
+客户端日志位于指定测试目录的 `logs/main.log`。记录出错时间、Mac/Win 角色和界面错误；服务端用相同时间对照握手及代理日志。不要附上 token、ticket 或设备私钥。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,0 +1,34 @@
+# apps/runtime/internal/remote/
+
+> L2 | 父级: [guidelines.md](../../guidelines.md)
+
+成员清单：
+
+- `state.go`：设备密钥和开关加密持久化；ready 校验并落盘后通知调用方，只绑定允许零执行授权版本，拒绝版本回退。
+- `state_test.go`：真实 TLS 验证三平台和三类握手；覆盖零执行授权版本、回退拒绝、并发创建、身份隔离和落盘失败。
+- `binding.go`：启动与重新登录时按发现能力执行只认证握手；认证失效和权限拒绝给出明确原因，暂停取消在途请求，迟到结果不能回填。
+- `binding_test.go`：真实 TLS 的零执行授权版本绑定、Upgrade 认证错误、重启复用、旧服务器兼容和迟到结果隔离。
+- `control.go`：反向控制流上的租约交换、心跳通知和数据通道上线确认。
+- `endpoint.go`：控制 ready 持久确认独立于数据附着；控制通道只装配 ACP，HTTP 正文经数据通道，负责续租、撤销与通道重建。
+- `files.go`：精确文件凭据的签发与复核；强制新授权核验，使用签名授时，公开地址匹配受信任配置。
+- `files_test.go`：HTTP/HTTPS 真实中转文件签发、无 ticket 读取、Range、共享 origin 活动内容隔离及撤销。
+- `file_client_test.go`：显式启用 Node 夹具后，经真实 TLS/yamux 验证 Desktop 读取和保存执行设备文件。
+- `device_client_test.go`：显式启用 Node 夹具后，真实 Desktop 缓存经 TLS/yamux 重开二十次只占一个连接；撤销当前连接后重验并恢复读取。
+- `endpoint_test.go`：真实 WS/WSS/yamux 连到 App 的既有会话；验证修改、续租、数据重建、故障宽限和撤销。
+- `terminal_test.go`：真实中转与 Web 服务验证创建、保活、接管、尺寸与关闭；浏览器执行目标可用的 Vim/top，核对 Unicode 文件与工作台移动。
+- `terminal_replay_test.go`：可控字节源积累 1500 个小事件，通过产品 WebSocket 和原生浏览器完整回放；不以模拟 ACK 代替渲染。
+- `session_reads_test.go`：真实 TLS/yamux 的大历史、工具全文与只读队列；验证原文和设备身份，控制连接继续可用。
+- `control_backpressure_test.go`：停止消费 64 MiB 下载正文，验证两条 ACP 仍可查询和变更；关闭下载只回收该数据流。
+- `network_shape_test.go`：有界、保序的链路仿真；控制与数据隧道共用每方向带宽和单程延迟。
+- `terminal_pressure_test.go`：校准 100 Mbps/50 ms 链路下的 64 MiB 上传下载、SSE 与 PTY 并发；量测查询、变更及持久审批 P95。
+- `approval_pressure_test.go`：独立引擎发起真实审批；通过操作接口回答，核对磁盘中的完成状态及引擎收到的唯一答案。
+- `config_reads_test.go`：真实 TLS/yamux 验证大配置数据读取、设置回执、设备身份及资源管理权限。
+- `service.go`：本机远程开关、状态、授时诊断及账号启停；先断开访问，再保存关闭状态与同步撤销。
+- `service_run.go`：身份恢复、条件撤销与发布重连；控制 ready 落盘后消费临时恢复意图，状态代次拒绝迟到结果。
+- `service_test.go`：真实中转验证恢复握手失败后重试、控制确认后不再恢复后续撤销，以及启停、重连、离线关闭与重新登录。
+
+执行密钥复用 profile 数据密钥封装，独立于 OAuth 换发。
+状态文件不保存 boot、活动连接或恢复撤销的临时意图。
+本模块不将设备证明当作业务访问授权。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

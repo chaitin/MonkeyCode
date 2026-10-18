@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖全局色彩和字体 token，以及 sonner 通知标记。
+ * [OUTPUT]: 提供操作和会话通知的卡片样式。
+ * [POS]: 全局通知展示层，不改变通知产生和点击路由。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* All notifications share the same compact card, including operation errors. */
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] {
   gap: 10px;

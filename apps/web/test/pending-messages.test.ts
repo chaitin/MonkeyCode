@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实队列组件、草稿状态、DOM 与可控提交回调。
+ * [OUTPUT]: 验证排队操作、重连编辑占用和附件展示。
+ * [POS]: 队列界面回归；宿主替身明确使用本机目标。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement, act } from 'react'
@@ -18,7 +24,7 @@ async function fixture(t: any) {
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
-    '@/services/host': { host: { kind: 'web' } },
+    '@/services/host': { host: { kind: 'web' }, windowTarget: () => undefined },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     // 缩略图组件替身：记下来源，真实读取在 image-preview 自己的测试里
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name, source, variant }: { name: string; source: { path: string; sessionId: string }; variant: string }) => createElement('span', { className: 'pending-image', 'data-path': source.path, 'data-session': source.sessionId, 'data-variant': variant }, name) },
@@ -189,7 +195,7 @@ test('restored edits reacquire their hold before saving, and cancellation waits 
     './SkillCommandMenu': { SkillCommandMenu: () => null },
     './drafts': drafts,
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: () => null },
-    '@/services/host': { host: { kind: 'web' } },
+    '@/services/host': { host: { kind: 'web' }, windowTarget: () => undefined },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
   })
   const { ConversationComposer } = loader.load(loader.source('features/sessions/ConversationComposer.tsx'))

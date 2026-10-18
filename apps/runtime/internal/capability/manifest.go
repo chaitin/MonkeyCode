@@ -1,3 +1,7 @@
+// [INPUT]: 依赖能力协议字段、回环地址与配置插值规则。
+// [OUTPUT]: 校验能力清单，定义服务、会话配置和远程只读声明。
+// [POS]: 能力进程进入 runtime 的声明边界；未声明的服务不开放远程访问。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package capability 是能力协议的登记与清单（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：能力就是一组 MCP 服务加一份清单。
 // 能力进程以 ACP 客户端身份连 runtime 注册清单；runtime 按清单把能力装进会话，并在会话状态变化时请求能力进程。
 // 与 packages/protocol/src/capabilities.ts 与原 TS 内核（已删除）的 packages/runtime/src/capabilities/registry.ts 对应。
@@ -23,8 +27,9 @@ type MCPServer struct {
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
 	// Agent 为真时注入引擎配置；界面专用的服务为假
-	Agent bool     `json:"agent"`
-	Tools []string `json:"tools"`
+	Agent      bool     `json:"agent"`
+	RemoteRead bool     `json:"remote_read,omitempty"`
+	Tools      []string `json:"tools"`
 }
 
 // Rule 是 profile 里的一条规则；路径支持 ${cwd}、${sessionId}、${capability.<字段>} 插值。
@@ -407,7 +412,15 @@ func Parse(value any) (*Manifest, error) {
 			if err != nil {
 				return nil, err
 			}
-			server := MCPServer{Name: name, URL: href, Headers: headers, Agent: agent, Tools: tools}
+			remoteRead := false
+			if raw, present := record["remote_read"]; present {
+				flag, ok := raw.(bool)
+				if !ok || (flag && agent) {
+					return nil, &Error{"invalid_capability_server"}
+				}
+				remoteRead = flag
+			}
+			server := MCPServer{Name: name, URL: href, Headers: headers, Agent: agent, Tools: tools, RemoteRead: remoteRead}
 			servers[name] = server
 			manifest.Provides.MCP = append(manifest.Provides.MCP, server)
 		}

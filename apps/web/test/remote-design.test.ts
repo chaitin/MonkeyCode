@@ -1,0 +1,56 @@
+/**
+ * [INPUT]: 依赖真实会话 store、设计服务、宿主目标和可控 ACP 边界。
+ * [OUTPUT]: 验证远程设计在提交前拒绝，原历史可读且不查询画布。
+ * [POS]: 首期远程设计边界回归；普通任务的媒体执行配置仍归执行端。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { methods } from '@agentclientprotocol/sdk'
+import type { SessionHistoryPage } from '@monkeyai/protocol'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+test('remote design creation and tool calls fail before any mutation, while local tools retain their behavior', async () => {
+  let remote = true, connections = 0
+  const calls: unknown[][] = []
+  const loader = createSourceLoader({
+    '@/services/host': { host: {}, windowTarget: () => remote ? { transport: 'relay' } : null },
+    '@/services/acp': { methods, setHandlers() {}, disconnect() {}, connect: async () => { connections++; throw new Error('unexpected connection') } },
+    '@/services/capabilities': { callCapability: async (...args: unknown[]) => { calls.push(args); return { ok: true } }, onCapabilityNotification: () => () => {} },
+  })
+  const { useSessions } = loader.load(loader.source('features/sessions/store.ts')) as typeof import('../src/features/sessions/store')
+  const { designCall } = loader.load(loader.source('services/design/index.ts')) as typeof import('../src/services/design')
+  await assert.rejects(useSessions.getState().create('/workspace', 'Design task', { design: { templateRef: null, designSystemRef: null, mediaModelId: null } }), /remote_host_unsupported/)
+  await assert.rejects(designCall('canvas_update_node', { sessionId: 's' }), /remote_host_unsupported/)
+  assert.equal(connections, 0)
+  assert.deepEqual(calls, [])
+  assert.equal(useSessions.getState().sessions.length, 0)
+  remote = false
+  assert.deepEqual(await designCall('canvas_update_node', { sessionId: 's' }), { ok: true })
+  assert.equal(calls.length, 1)
+})
+
+test('opening a remote design session preserves its identity and history without reading design state', async t => {
+  const design = { canvasId: 'canvas', localDesignPath: '.monkeyai/design/canvas', templateRef: null }
+  const page: SessionHistoryPage = {
+    session: { id: 's', cwd: '/work', status: 'idle', mode: 'auto', createdAt: '', updatedAt: '', capabilities: { design } },
+    messages: [{ id: 'message', role: 'assistant', parts: [{ type: 'text', text: 'Existing design history' }], at: 1 }],
+    toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 1,
+  }
+  const requests: string[] = [], designCalls: string[] = []
+  const loader = createSourceLoader({
+    '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
+    '@/services/acp': { methods, setHandlers() {}, disconnect() {}, connect: async () => ({ request: async (method: string) => { requests.push(method); return method === '_monkeyai/session/messages' ? page : {} } }) },
+    '@/services/design': { designCall: async (name: string) => { designCalls.push(name); throw new Error('unexpected design call') }, onDesignNotification: () => () => {} },
+  })
+  const { useSessions } = loader.load(loader.source('features/sessions/store.ts')) as typeof import('../src/features/sessions/store')
+  t.after(() => useSessions.getState().reset())
+  await useSessions.getState().open('s')
+  const view = useSessions.getState().views.s
+  assert.equal(view.id, 's')
+  assert.equal(view.messages[0].parts[0].type, 'text')
+  assert.equal(view.design?.canvasId, 'canvas')
+  assert.equal(view.designPending, false)
+  assert.ok(requests.includes('_monkeyai/session/messages'))
+  assert.deepEqual(designCalls, [])
+})

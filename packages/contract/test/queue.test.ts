@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 ACP、runtime 与可控引擎场景。
+ * [OUTPUT]: 验证队列编辑、发送、补充指令、暂停与断线恢复。
+ * [POS]: 队列调度的黑盒回归；同时断言界面快照与引擎输入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { rmSync } from 'node:fs'

@@ -1,3 +1,7 @@
+// [INPUT]: 依赖锁定的 OhMyAgent 源码、Git 来源、目标平台和统一 Go 工具链。
+// [OUTPUT]: 编译目标平台的引擎二进制，并同步前端与 runtime 的模型能力表。
+// [POS]: 开发与发行共用的引擎构建入口；构建前后复核来源，不修改引擎源码。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // 把 ohmyagent 从源码编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/，
 // electron-builder 再按 ${os}-${arch} 复制到 Resources/bin/。纯 Go、CGO 关闭，所以任何机器都能交叉编译。
 //

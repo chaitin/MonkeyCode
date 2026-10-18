@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体导出的视频配置类型与 DOM canvas。
+ * [OUTPUT]: 提供 createMediaProjectExportMock，注入解码和编码等待并记录帧与资源释放。
+ * [POS]: 媒体工程导出测试的编码器替身，用于验证背压、时间戳和收尾顺序。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { MediaProjectVideoSettings } from '../../src/features/design-canvas/media-project-export.ts'
 
 /** 逐帧导出替身：记录提交的时间戳，并允许模拟异步解码与编码背压。 */

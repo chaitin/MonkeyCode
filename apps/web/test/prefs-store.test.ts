@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖偏好仓库与宿主替身。
+ * [OUTPUT]: 验证偏好恢复、校验与保存。
+ * [POS]: 本机界面偏好的状态回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -11,10 +17,11 @@ const code = ts.transpileModule(readFileSync(new URL('../src/shared/prefs/store.
 
 function fixture(saved: Record<string, unknown>) {
   const writes: unknown[] = []
-  const host = { getPrefs: async () => saved, setPrefs: async (patch: unknown) => { writes.push(patch) } }
+  const listeners: ((prefs: Record<string, unknown>) => void)[] = []
+  const host = { getPrefs: async () => saved, setPrefs: async (patch: unknown) => { writes.push(patch) }, onPrefsChanged: (listener: (prefs: Record<string, unknown>) => void) => { listeners.push(listener); return () => {} } }
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)((name: string) => name === '@/services/host' ? { host } : require(name), module.exports, module)
-  return { store: module.exports.usePrefs, writes }
+  return { store: module.exports.usePrefs, writes, listeners }
 }
 
 test('saved themes agree with native appearance and invalid values default to following the system', async () => {
@@ -69,4 +76,16 @@ test('accent selection updates the store and persists only the accent', () => {
   store.getState().update({ accent: 'teal' })
   assert.equal(store.getState().accent, 'teal')
   assert.deepEqual(writes.at(-1), { accent: 'teal' })
+})
+
+test('host broadcasts update a background workbench without writing preferences back in a loop', async () => {
+  const f = fixture({ theme: 'light' })
+  await f.store.getState().hydrate()
+  await f.store.getState().hydrate()
+  assert.equal(f.listeners.length, 1)
+  f.listeners[0]({ theme: 'dark', locale: 'en-US', shortcuts: { newSession: 'mod+n' } })
+  assert.equal(f.store.getState().theme, 'dark')
+  assert.equal(f.store.getState().locale, 'en-US')
+  assert.deepEqual(f.store.getState().shortcuts, { newSession: 'mod+n' })
+  assert.deepEqual(f.writes, [])
 })

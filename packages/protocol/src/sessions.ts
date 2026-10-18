@@ -1,5 +1,13 @@
+/**
+ * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
+ * [OUTPUT]: 定义会话、消息、队列、工作区及其 ACP 请求和通知类型。
+ * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ModelThinking } from './models'
+import type { DeviceFileRef } from './devices'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
+import type { ReferencedAttachment, UploadedAttachment } from './uploads'
 
 export interface NewSessionOptions {
   projectId?: string
@@ -24,7 +32,7 @@ export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 export interface CanvasNodeReference { id: string; title: string; nodeType: 'image' | 'html' | 'video' | 'audio' | 'text' | 'media-project' }
 
 /** 已复制到会话工作区的附件；path 是工作区内的相对路径。 */
-export interface QueuedAttachment { name: string; path: string; isImage: boolean; canvasNodeId?: string }
+export interface QueuedAttachment { name: string; path: string; isImage: boolean; canvasNodeId?: string; fileRef?: DeviceFileRef }
 export interface QueuedMessage {
   id: string
   text: string
@@ -42,6 +50,8 @@ export interface SessionQueue {
 export interface SessionQueueSnapshot extends SessionQueue {
   /** 仅用于展示当前正在准备或提交的条目，不落盘。 */
   submittingId?: string
+  /** 本次普通输入准备的独立标识；发送确认后仍只定位该次执行。 */
+  preparationId?: string
   /** 本次提交确实需要恢复会话或准备资源；普通续聊不显示准备状态，不落盘。 */
   preparing?: boolean
   /** 本次普通发送已记录的用户消息 ID；准备阶段为空，重试不复用上次的消息。 */
@@ -50,21 +60,25 @@ export interface SessionQueueSnapshot extends SessionQueue {
   editingIds?: string[]
 }
 /** canvasNodeId：附件来自画布选区的哪个节点（界面经设计能力的 canvas_selected_sources 拿到） */
-export interface QueueInputAttachment { uri: string; name: string; canvasNodeId?: string }
-export type SessionQueueRequest = { sessionId: string } & (
+export interface QueueInputAttachment { uri: string; name: string; canvasNodeId?: string; fileRef?: never; uploadId?: never }
+export type SessionQueueRequest = { sessionId: string; _meta?: { operationId?: string } } & (
   | { action: 'get' }
   | { action: 'resume' }
-  | { action: 'add'; id: string; text: string; attachments?: QueueInputAttachment[]; canvasNodes?: CanvasNodeReference[]; sendIfIdle?: boolean }
+  | { action: 'add'; id: string; text: string; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; canvasNodes?: CanvasNodeReference[]; sendIfIdle?: boolean }
   | { action: 'beginEdit' | 'endEdit'; id: string; editId: string }
-  | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: QueueInputAttachment[]; editId?: string }
+  | { action: 'update'; id: string; text: string; keepAttachments?: string[]; attachments?: (QueueInputAttachment | UploadedAttachment | ReferencedAttachment)[]; editId?: string }
   | { action: 'move'; id: string; beforeId: string | null }
   | { action: 'remove' | 'sendNow'; id: string }
 )
 export interface SessionQueueResponse { sessionId: string; queue: SessionQueueSnapshot; eventSeq: number }
+/** 协商 queueHTTP 后 ACP 只返回修订；完整队列使用数据通道只读查询。 */
+export interface SessionQueueReceipt { sessionId: string; eventSeq: number; queueChanged: true }
 
 /** 成功的文件操作摘要，正文和修改内容仍保存在 replay 的工具记录里。 */
 export interface SessionFileChange {
   path: string
+  /** 远程响应由执行设备补充；路径只作展示，读取优先使用完整引用。 */
+  fileRef?: DeviceFileRef
   operation: 'created' | 'updated' | 'deleted'
   toolCallId: string
   messageId: string
@@ -148,7 +162,7 @@ export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'thought'; text: string }
   | { type: 'tool_call'; toolCallId: string }
-  | { type: 'file'; name: string; uri: string; canvasNodeId?: string }
+  | { type: 'file'; name: string; uri: string; canvasNodeId?: string; fileRef?: DeviceFileRef }
   | CompactionPart
   | ErrorPart
   | ({ type: 'canvas_node' } & CanvasNodeReference)
@@ -159,7 +173,7 @@ export type MessagePart =
  */
 export interface ComposerDraft {
   text: string
-  files: { name: string; uri: string; size?: number }[]
+  files: { name: string; uri: string; size?: number; fileRef?: DeviceFileRef }[]
 }
 
 /** 草稿的归属：已有会话，或首页那个还没创建会话的输入框（按项目分，不属于任何项目时是 'general'） */
@@ -180,6 +194,7 @@ export interface SessionDeleteOptions {
 /** `_monkeyai/sessions/delete` 的参数 */
 export interface SessionsDeleteRequest extends SessionDeleteOptions {
   sessionIds: string[]
+  _meta?: { operationId: string }
 }
 
 /** `_monkeyai/sessions/delete` 的结果：失败的会话仍在本机，原因是运行时的错误文本 */
@@ -250,6 +265,10 @@ export interface SessionTaskResponse { task: SessionTask; output?: string; stopp
 
 export interface SessionInfo {
   id: string
+  /** 对话与媒体模型、模式、思考和资源选择的共同版本；旧会话初值为 0。 */
+  configurationRevision?: number
+  /** 当前执行标识；条件取消使用，结束通知清空。 */
+  executionId?: string | null
   projectId?: string
   cwd: string
   /** 未选择项目或文件夹时，由应用为此会话建立独立工作区。 */
@@ -263,6 +282,9 @@ export interface SessionInfo {
   archivedAt?: string | null
   /** 服务端模型资源 ID */
   model?: string
+  /** 本会话选定的媒体模型；空串或缺失表示目录默认值。 */
+  mediaImageModelId?: string
+  mediaVideoModelId?: string
   /** 当前会话的思考设置；null 表示使用模型默认值。 */
   thinking?: ModelThinking | null
   expertId?: string
@@ -338,6 +360,16 @@ export interface SessionMessageNotification {
   eventSeq: number
 }
 
+/** 超大实时正文已保存；协商 historyRefresh 后由客户端通过 HTTP 刷新原历史。 */
+export interface SessionHistoryChangedNotification {
+  sessionId: string
+  eventSeq: number
+  /** 大用户消息保留提交关联，立即发送仍可定位；steer 保持当前阅读位置。 */
+  messageId?: string
+  queueMessageId?: string
+  steer?: boolean
+}
+
 /**
  * `_monkeyai/session/messages` 的一页。游标是 replay 里的记录边界：older 从边界往回读，newer 从边界往后读。
  * 不带游标的 older 是最新页；newer 读到文件尾也算到最新。到最新的页包含进行中的轮次，newerCursor 为 null。
@@ -401,8 +433,18 @@ export interface SessionStateNotification {
   finish: boolean
   eventSeq: number
   queue?: SessionQueueSnapshot
+  /** 协商 queueHTTP 的远程连接只收到版本变化，不携带队列正文。 */
+  queueChanged?: boolean
+  /** 这些字段只给出修订，完整值通过 state/get 读取。 */
+  stateDeferred?: SessionStateDetailField[]
+  /** 任务列表延后读取时，完成提醒仍使用控制通道上的任务摘要。 */
+  taskSummary?: { agentsRunning: boolean; settled?: boolean }
   /** 结束通知的队列摘要，供未缓存会话的客户端决定是否提示完成。 */
   queueContinues?: boolean
   /** 已有消息的来源状态变化，正文仍通过 session/update 传输。 */
   messageOrigins?: { id: string; origin: NonNullable<StoredMessage['origin']> }[]
 }
+
+export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'plan', 'resourceIds', 'resourcePreferences'] as const
+export type SessionStateDetailField = (typeof SESSION_STATE_DETAIL_FIELDS)[number]
+export interface SessionStateDetails { sessionId: string; eventSeq: number; state: Pick<SessionInfo, SessionStateDetailField> }

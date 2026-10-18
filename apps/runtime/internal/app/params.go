@@ -1,3 +1,7 @@
+// [INPUT]: 依赖协议方法字段规则、JSON 参数和引擎选项类型。
+// [OUTPUT]: 提供保留字段存在性的参数解析与逐字段类型校验。
+// [POS]: ACP 路由的输入边界；业务语义仍由具体方法校验。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (

@@ -51,6 +51,7 @@ function fixture() {
     webContents: { send: (...args) => sent.push(args) },
   }
   const research = loadModule(fileURLToPath(new URL('../src/main/browser/research.ts', import.meta.url)), {
+    '../ipc': { applicationWorkspace: () => owner, workspaceOwner: () => owner },
     electron: { BrowserWindow: { getAllWindows: () => [] } },
     '@monkeyai/protocol/browser': { browserOrigin: value => new URL(value).origin },
   })

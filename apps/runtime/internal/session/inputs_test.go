@@ -1,12 +1,53 @@
+// [INPUT]: 依赖附件复制、流式摘要与消息引用格式。
+// [OUTPUT]: 验证文件命名、URI、上传流完整性及整批失败回收。
+// [POS]: 消息附件复制与投影格式回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+func TestUploadedAttachmentStreamIsRecheckedWhileCopying(t *testing.T) {
+	workspace := t.TempDir()
+	data := []byte("verified remote attachment")
+	sum := sha256.Sum256(data)
+	source := AttachmentSource{Name: "remote.png", Reader: bytes.NewReader(data), Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
+	staged, err := stageAttachments(workspace, []AttachmentSource{source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(staged.references) != 1 || !staged.references[0].IsImage {
+		t.Fatalf("references: %+v", staged.references)
+	}
+	got, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(staged.references[0].Path)))
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("copy: %q %v", got, err)
+	}
+	staged.discard()
+	source.Reader = bytes.NewReader([]byte("tampered"))
+	if _, err := stageAttachments(workspace, []AttachmentSource{source}); err == nil {
+		t.Fatal("corrupt stream entered the queue")
+	}
+	entries, err := os.ReadDir(filepath.Join(workspace, ".monkeyai", "uploads"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			t.Fatalf("failed batch retained: %s", entry.Name())
+		}
+	}
+}
 
 // 附件编号是十进制，第 10 个、第 44 个不能变成 ':' 和 '\'
 func TestStorageNameNumbersPastNine(t *testing.T) {

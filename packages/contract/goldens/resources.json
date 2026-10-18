@@ -936,7 +936,8 @@
           },
           "connector_bindings": {}
         },
-        "preferencesRevision": 1
+        "preferencesRevision": 1,
+        "configurationRevision": 0
       }
     },
     {
@@ -991,7 +992,8 @@
             "connector_bindings": {}
           },
           "resourcePreferencesRevision": 2,
-          "skillSelectionVersion": 2
+          "skillSelectionVersion": 2,
+          "configurationRevision": 1
         },
         "finish": false,
         "eventSeq": 1
@@ -1219,7 +1221,8 @@
           },
           "connector_bindings": {}
         },
-        "preferencesRevision": 2
+        "preferencesRevision": 2,
+        "configurationRevision": 1
       }
     },
     {
@@ -1435,7 +1438,8 @@
           },
           "connector_bindings": {}
         },
-        "preferencesRevision": 2
+        "preferencesRevision": 2,
+        "configurationRevision": 1
       }
     },
     {
@@ -1736,7 +1740,8 @@
           },
           "connector_bindings": {}
         },
-        "preferencesRevision": 1
+        "preferencesRevision": 1,
+        "configurationRevision": 0
       }
     },
     {

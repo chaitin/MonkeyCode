@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
+ * [OUTPUT]: 提供工具描述、路径展示和结构化输出解析。
+ * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ToolCallView } from './types'
 
 // 翻译只发生在展示层；工具名、参数与输出始终保留引擎原值。

@@ -1,26 +1,28 @@
 /**
- * [INPUT]: 依赖 runtime 文件接口、源字节缓存、本机 Office 预览服务与平台隔离视图。
+ * [INPUT]: 依赖工作台宿主、本机文件或获准远程源、缓存、Office 转换服务和平台隔离视图。
  * [OUTPUT]: 提供 Office 预览视图、文件读取与转换请求的生命周期。
  * [POS]: 桌面文档预览宿主；从工作区读取获准文件，在本机服务转换并展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createReadStream, createWriteStream, statSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import * as http from 'node:http'
 import * as https from 'node:https'
 import { basename, extname, join } from 'node:path'
-import { app, nativeTheme, session, type BrowserWindow } from 'electron'
+import type { WorkspaceOwner } from './workbench-owner'
+import { app, nativeTheme, session } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { runtimeRequest } from './runtime'
 import { forwardHotkey } from './hotkeys'
-import { cacheGet, cachePut } from './office-preview-cache'
+import { cacheGet, cachePut, cacheRemoveAccount, officeCacheKey } from './office-preview-cache'
 import { ensureOfficePreview, officePreviewEndpoint } from './office-preview-server'
 
 // office 预览视图（design §7 §8 §11）：create 先向 runtime 要文件指纹，超过上限或不存在直接失败；
-// 源字节按 path+指纹缓存在 desktop，未命中时经 runtime 签发的 /files 地址流式取回并缓存（命中仍会重传重转）。
+// 源字节按账号、设备、会话、路径和指纹缓存；远程读取不调用本机 runtime（命中仍会重传重转）。
 // 随后按预生成 id 拼出预览页地址，后台流式 POST 原始字节给本地预览服务，页面立即加载并等 SSE 转好。
 // 视图隔离复用 html-preview-host 的姿势：独立分区、拒绝权限、跨 origin 导航拦截。
 
@@ -34,8 +36,16 @@ interface StatInfo {
   mtimeMs?: number
 }
 
+/** 只能由 main 在验证窗口、目标和链接后构造；函数不进入 IPC。 */
+export interface OfficePreviewSource {
+  size: number
+  fingerprint: string
+  download(destination: string): Promise<void>
+  assertCurrent(): void
+}
+
 interface Preview extends WorkspaceScope {
-  owner: BrowserWindow
+  owner: WorkspaceOwner
   ownerId: number
   id: string
   view: NativeView
@@ -156,7 +166,7 @@ export class OfficePreviewHost {
   }
 
   /** 超过上限时淘汰该窗口最早创建且当前没有显示的视图；Map 按插入顺序迭代，最早的在前 */
-  private evict(owner: BrowserWindow): void {
+  private evict(owner: WorkspaceOwner): void {
     while (true) {
       const owned = [...this.views].filter(([, preview]) => preview.owner === owner)
       if (owned.length < MAX_OFFICE_PREVIEWS_PER_OWNER) return
@@ -170,22 +180,32 @@ export class OfficePreviewHost {
     try { return new URL(target).origin === origin } catch { return false }
   }
 
-  async create(owner: BrowserWindow, scope: WorkspaceScope, path: string): Promise<{ id: string; url: string }> {
+  async create(owner: WorkspaceOwner, scope: WorkspaceScope, path: string, remoteSource?: OfficePreviewSource): Promise<{ id: string; url: string }> {
     this.evict(owner)
-    const stat = await runtimeRequest<StatInfo>(M.workspaceStat.name, { sessionId: scope.sessionId, path })
+    if (scope.device && !remoteSource) throw new Error(ErrorCode.remoteFilesUnavailable)
+    remoteSource?.assertCurrent()
+    const stat = remoteSource ? { exists: true, size: remoteSource.size, mtimeMs: 0 } : await runtimeRequest<StatInfo>(M.workspaceStat.name, { sessionId: scope.sessionId, path })
     if (!stat?.exists) throw new Error(ErrorCode.invalidPath)
     if ((stat.size ?? 0) > MAX_OFFICE_PREVIEW_BYTES) throw new Error(ErrorCode.previewTooLarge)
-    const fingerprint = `${stat.size}:${stat.mtimeMs}`
-    let source = cacheGet(path, fingerprint)
+    const fingerprint = remoteSource?.fingerprint ?? `${stat.size}:${stat.mtimeMs}`
+    const cacheKey = officeCacheKey(scope, path)
+    let source = cacheGet(cacheKey, fingerprint)
     const cached = Boolean(source)
     if (!source) {
-      const { url } = await runtimeRequest<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path })
       source = join(app.getPath('temp'), `monkeyai-office-${randomUUID()}${extname(path)}`)
-      await downloadToFile(url, source)
-      cachePut(path, fingerprint, source)
+      try {
+        if (remoteSource) await remoteSource.download(source)
+        else {
+          const { url } = await runtimeRequest<{ url: string }>(M.workspaceLink.name, { sessionId: scope.sessionId, path })
+          await downloadToFile(url, source)
+        }
+        remoteSource?.assertCurrent()
+        cachePut(cacheKey, fingerprint, source)
+      } catch (error) { await rm(source, { force: true }).catch(() => {}); throw error }
     }
     if (!app.isPackaged) console.log(`[office-preview] source ${cached ? 'cache' : 'download'} size=${stat.size} → ${source}`)
     const { baseUrl, token } = await ensureOfficePreview()
+    remoteSource?.assertCurrent()
     const id = randomUUID().replace(/-/g, '')
     const url = `${baseUrl}/p/${id}?t=${token}`
     // 开发版打一行预览页地址：端口与 token 固定，可直接在浏览器里打开调试
@@ -207,6 +227,7 @@ export class OfficePreviewHost {
     })
     try {
       await view.webContents.loadURL(url)
+      remoteSource?.assertCurrent()
       return { id, url }
     } catch (error) {
       this.revoke(owner, url)
@@ -214,7 +235,7 @@ export class OfficePreviewHost {
     }
   }
 
-  show(owner: BrowserWindow, url: string, bounds: BrowserBounds): void {
+  show(owner: WorkspaceOwner, url: string, bounds: BrowserBounds): void {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.officePreviewUnavailable)
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidPreviewBounds)
@@ -232,7 +253,7 @@ export class OfficePreviewHost {
     this.setPreviewVisible(preview, preview.visible)
   }
 
-  hide(owner: BrowserWindow, url: string): void {
+  hide(owner: WorkspaceOwner, url: string): void {
     const preview = this.views.get(url)
     if (preview?.owner === owner) {
       this.setPreviewVisible(preview, false)
@@ -240,7 +261,7 @@ export class OfficePreviewHost {
     }
   }
 
-  async capture(owner: BrowserWindow, url: string): Promise<string> {
+  async capture(owner: WorkspaceOwner, url: string): Promise<string> {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.officePreviewUnavailable)
     const image = await preview.view.webContents.capturePage()
@@ -248,7 +269,7 @@ export class OfficePreviewHost {
     return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
   }
 
-  revoke(owner: BrowserWindow, url: string): void {
+  revoke(owner: WorkspaceOwner, url: string): void {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner) return
     this.views.delete(url)
@@ -265,8 +286,9 @@ export class OfficePreviewHost {
     if (endpoint) void releaseSession(endpoint.baseUrl, endpoint.token, preview.id)
   }
 
-  release(accountId?: string, sessionId?: string, ownerId?: number): void {
+  release(accountId?: string, sessionId?: string, ownerId?: number, localOnly = false): void {
     for (const [url, preview] of this.views) {
+      if (localOnly && preview.device) continue
       if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.ownerId !== ownerId)) continue
       this.revoke(preview.owner, url)
     }
@@ -278,6 +300,7 @@ export class OfficePreviewHost {
 
   async removeAccount(accountId: string): Promise<void> {
     this.release(accountId)
+    cacheRemoveAccount(accountId)
     const isolated = session.fromPartition(this.isolated(accountId))
     await Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
   }

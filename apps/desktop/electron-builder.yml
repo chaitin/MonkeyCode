@@ -1,4 +1,4 @@
-# [INPUT]: 依赖桌面构建产物、图标源图、web 资源和各平台运行时二进制。
+# [INPUT]: 依赖桌面构建产物、图标、Web 资源、目标 runtime 二进制与第三方许可。
 # [OUTPUT]: 生成安装包与更新元数据；简繁中文系统的 macOS / Linux 显示名为「百智办公」；Windows 主动更新显示进度，后台更新保持静默。
 # [POS]: 桌面分发配置；app-links.ts 接收安装包注册的打开应用链接。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -86,6 +86,7 @@ extraResources:
       - office-preview-server
       - office-preview-server.exe
       - font_subtitution.yaml
+      - monkeyai-runtime-LICENSES.txt
 npmRebuild: false
 # node-pty 的 prebuilds 里带着全部平台架构的预编译文件；每个目标只保留自己那一份，
 # 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，

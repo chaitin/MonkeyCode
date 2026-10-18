@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 runtime、控制面替身与加密凭据文件。
+ * [OUTPUT]: 验证凭据交接、换发、角色隔离、撤销顺序和日志保密。
+ * [POS]: 跨进程的账号身份契约回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'

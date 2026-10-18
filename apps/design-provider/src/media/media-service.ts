@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体后端、图像处理、会话模型与产物存储。
+ * [OUTPUT]: 提供图片、视频及派生媒体操作，并按调用绑定取消信号。
+ * [POS]: 媒体业务层；请求取消只作用于该调用的网络与后续保存，不修改共享服务状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { backendEditParameters, backendUpscaleParameters, generateBackendImage } from './backend.ts'
@@ -20,6 +26,29 @@ export class MediaService {
   private readonly deps: MediaServiceDeps
 
   constructor(deps: MediaServiceDeps) { this.deps = deps }
+
+  /** 每次工具调用使用独立依赖，不把某一轮的取消信号存进共享服务。 */
+  withSignal(signal: AbortSignal): MediaService {
+    signal.throwIfAborted()
+    const fetchImpl = this.deps.fetch ?? globalThis.fetch
+    return new MediaService({
+      ...this.deps,
+      fetch: async (input, init) => {
+        signal.throwIfAborted()
+        const inherited = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+        const combined = inherited ? AbortSignal.any([signal, inherited]) : signal
+        const response = await fetchImpl(input, { ...init, signal: combined })
+        if (combined.aborted) { await response.body?.cancel().catch(() => {}); combined.throwIfAborted() }
+        return response
+      },
+      saveArtifact: async (sessionId, input) => {
+        signal.throwIfAborted()
+        const saved = await this.deps.saveArtifact(sessionId, input)
+        signal.throwIfAborted()
+        return saved
+      },
+    })
+  }
 
   async generate(sessionId: string, args: Record<string, unknown>, options: MediaTaskOptions & { preserveQuality?: boolean } = {}) {
     const prompt = requiredString(args.prompt, 20_000, 'invalid_media_generate_image')

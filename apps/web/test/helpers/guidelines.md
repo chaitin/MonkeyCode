@@ -4,10 +4,16 @@
 
 成员清单：
 
-- `composer.ts`：编译输入框与底栏控件，提供隔离草稿、宿主替身和交互驱动；样式按实际导入顺序合并。
-- `fake-websocket.ts`：可控 WebSocket；测试显式触发握手、消息和断开，记录发送帧。
+- `composer.ts`：编译输入框与底栏控件，提供草稿、宿主、上传能力和交互驱动；样式按实际导入顺序合并。
+- `fake-websocket.ts`：ACP 与终端共用的可控 WebSocket；同时触发属性回调和事件监听器，记录发送帧与缓冲量。
 - `load-source.ts`：编译并加载 TS/TSX；source 通过 fileURLToPath 与 resolve 提供本机路径，解析源码别名并替换指定依赖。
 - `markdown-dom.ts`：安装隔离 DOM 与布局、可见性替身；测试结束时恢复全局对象。
+- `media-project-export-mock.ts`：记录媒体导出的帧、配置和释放顺序，注入解码等待及编码背压。
 - `preview-runtime.ts`：浏览器预览的 ACP 与 MCP 传输替身；提供请求应答、SSE 能力通知，保留其他 Fetch 请求。
+- `terminal-client.integration.ts`：Go 测试启动的真实 Web 客户端，验证跨 yamux 的执行、续接、观察与输入接管。
+- `terminal-backend.integration.ts`：正式服务端测试调用的跨仓入口；启动隔离 runtime 并发布，复用终端客户端探针。
+- `terminal-capacity.integration.ts`：实际中转与 runtime 占满 15 条常规数据流，验证候选超时、拒绝、连续替换、撤销及重新占满。
+- `terminal-browser-host.mjs`：独立 Chromium 或 Electron profile；后者加载实际工作台与两版平台适配，验证页面弹出和收回。
+- `terminal-replay.browser.mjs`：在真实浏览器中完整消费小帧回放；使用产品连接与显示器，渲染完成后才确认输出。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ACP 客户端、能力协议与调用方提供的 WebSocket 构造器。
- * [OUTPUT]: 提供 CapabilityHost，注册能力并应答会话请求、重连和注销。
- * [POS]: 能力进程到 runtime 的连接边界；不选择宿主传输实现。
+ * [OUTPUT]: 提供 CapabilityHost，注册能力、应答会话请求并转发设备状态，支持重连和注销。
+ * [POS]: 能力进程到 runtime 的连接边界；不选择宿主传输实现，连接代次隔离迟到通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as acp from '@agentclientprotocol/sdk'
@@ -26,6 +26,7 @@ export interface CapabilityHostOptions {
   name: string
   providers: CapabilityProvider[]
   onSessionDeleted(sessionId: string): void
+  onDeviceRemoteChanged?(): void
   log(line: string): void
   /** 宿主必须显式提供传输实现；工具包不读取全局 WebSocket。 */
   WebSocket: typeof WebSocket
@@ -120,6 +121,9 @@ export class CapabilityHost {
       })
       .onNotification(M.sessionDeleted.name, (p) => p as { sessionId: string }, ({ params }) => {
         if (typeof params.sessionId === 'string') this.options.onSessionDeleted(params.sessionId)
+      })
+      .onNotification(M.deviceRemoteChanged.name, () => ({}), () => {
+        if (generation === this.generation) this.options.onDeviceRemoteChanged?.()
       })
       .connect(stream)
     this.connection = connection

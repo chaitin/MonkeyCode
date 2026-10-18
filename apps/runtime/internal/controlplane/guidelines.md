@@ -11,6 +11,11 @@
 - `resourceclient.go`：资源读写（与 server/resource-client.ts 对应）；只读预览走公开接口并带上多语言文本，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。技能上传被服务端以 400/413 拒绝时返回 ErrSkillPackageRejected，不带服务端正文。
 - `skillupload_test.go`：验证新建与替换技能的 multipart 上传；Windows 路径在请求前规范化，文件内容保持一致；服务端拒绝包时只回哨兵，不泄露正文。
 - `sharing.go`：实现 sharing 的模块边界；入口 ValidateShareTargets、Body、GroupRecipients、SearchGroups。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
+- `write_attempt.go`：记录变更请求是否已尝试发出；供持久操作区分本机校验失败与控制面结果未知。
+- `runtime.go`：HTTP/HTTPS issuer 的远程能力与公钥发现；桥接和文件地址跟随 server 协议，拒绝跳转、身份不匹配和不兼容版本；按登记版本撤销设备。
+- `runtime_test.go`：双协议发现、地址协议匹配、身份与版本边界、不发送 token、禁止跳转和响应预算回归。
+- `devices.go`：用 X-MAI-Runtime-API 显式选择版本，读取平铺目录并核对跨页版本和账号；票据代理基址固定到 server 与设备路径，文件域名由本机身份层附加。
+- `devices_test.go`：真实 HTTP/HTTPS 验证平铺分页、空目录、必需字段、跨页变化与所属账号；覆盖目标地址、票据身份和禁止重定向。
 - `sharing_test.go`：验证 sharing 的行为；入口 TestShareTargetsValidateCombinedLimitAndKeepSubjectsSeparate、TestResourceSharingReadsAndMutatesDirectUsersAndGroups、TestGroupSearchValidatesResponseAndExcludesRoot。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

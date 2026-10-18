@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器服务、工具定义与能力生命周期。
+ * [OUTPUT]: 声明引擎工具和可远程读取的界面服务，同步会话访问状态。
+ * [POS]: 浏览器到 runtime 的能力适配；远程界面只读取状态、记录和产物。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BROWSER_AGENT_TOOL_NAMES, BROWSER_MCP_NAME, BROWSER_UI_MCP_NAME, BROWSER_UI_TOOLS, type BrowserPermissionMode } from '@monkeyai/protocol/browser'
 import type { CapabilityManifest, CapabilitySessionRequest } from '@monkeyai/protocol'
 import type { CapabilityProvider } from '@monkeyai/capability-kit'
@@ -21,7 +27,7 @@ export function browserCapability(service: () => BrowserService | null, version:
         provides: {
           mcp: [
             { name: BROWSER_MCP_NAME, url: descriptor.endpoint, headers, agent: true, tools: [...BROWSER_AGENT_TOOL_NAMES] },
-            { name: BROWSER_UI_MCP_NAME, url: browser.uiEndpoint, headers, agent: false, tools: BROWSER_UI_TOOLS.map(tool => tool.name) },
+            { name: BROWSER_UI_MCP_NAME, url: browser.uiEndpoint, headers, agent: false, remote_read: true, tools: BROWSER_UI_TOOLS.map(tool => tool.name) },
           ],
         },
         lifecycle: true,

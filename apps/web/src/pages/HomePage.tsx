@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖宿主能力、会话、项目、设计选择与服务器品牌。
+ * [INPUT]: 依赖宿主能力、窗口设备目标、会话、项目、目录选择、设计和服务器品牌。
  * [OUTPUT]: 提供 Work 与 Design 新建会话页面，按任务类型展示设计资源，并同步提交所选项目身份与目录。
- * [POS]: 页面组合层；按任务选择输入外观，页面根界定展开输入框的内容区。
+ * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -21,7 +21,8 @@ import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/c
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
-import { host } from '@/services/host'
+import { useFolderPicker } from '@/features/projects/useFolderPicker'
+import { host, windowTarget } from '@/services/host'
 import { isChatModel } from '@monkeyai/protocol/models'
 import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
@@ -29,7 +30,6 @@ import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { DesignResourcePicker, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { MediaModelPicker } from '@/features/sessions/MediaModelPicker'
-import { writeSessionUiState } from '@/shared/session-ui-state'
 import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { thinkingForModel } from '@/features/sessions/thinking'
@@ -49,6 +49,8 @@ const genericDesignTask = (): DesignTaskSelection => ({
 // 新建会话：工作区 + 任务描述 → session/new → 进入会话页，首条消息由 store 直接发出。
 export function HomePage() {
   const { t, i18n } = useTranslation()
+  const remote = windowTarget()?.transport === 'relay'
+  const folderPicker = useFolderPicker()
   const { productName } = useBranding()
   const accountId = useAuth((s) => s.account?.id)
   const { open: sidebarOpen, isMobile } = useSidebar()
@@ -123,7 +125,7 @@ export function HomePage() {
     if (pickingFolder) return
     setPickingFolder(true)
     try {
-      const dir = await host.pickFolder()
+      const dir = await folderPicker.pick(cwd)
       if (dir) setWorkspaceChoice({ context: workspaceContext, projectId: projects.find((project) => project.cwd === dir)?.id, cwd: dir })
     } catch (err) {
       notifyError(err)
@@ -137,7 +139,7 @@ export function HomePage() {
     if (!selectedModel) throw new Error(t('session.selectModel'))
     setBusy(true)
     try {
-      const dir = cwd.trim()
+      const dir = cwd
       const stylePreference = selectedStyle ? t('design.preference.style', { name: selectedStyle.name, description: selectedStyle.description }) : ''
       const systemPreference = selectedSystem ? t('design.preference.system', { name: selectedSystem.name, description: selectedSystem.description, colors: selectedSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: selectedSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''
       const id = await createSession(
@@ -146,8 +148,6 @@ export function HomePage() {
         { projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModels.image || mediaModels.video ? { mediaModels } : {}) },
         attachments,
       )
-      // 建会话时点的媒体模型同步给输入框回显，避免刚进来就看到“默认”
-      if (mediaModels.image || mediaModels.video) writeSessionUiState(id, { mediaImageModelId: mediaModels.image, mediaVideoModelId: mediaModels.video })
       if (selectedStyle || selectedSystem) {
         try {
           saveDesignPreferences(localStorage, accountId, id, {
@@ -166,15 +166,18 @@ export function HomePage() {
 
   return (
     <div className="chat-page new-session-page" data-composer-region>
+      {folderPicker.dialog}
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
           <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={`${productName} ${designMode ? 'Design' : 'Work'}`}>{productName} {designMode ? 'Design' : 'Work'}</span></h1>
-          {host.features?.design !== false && <DesignTaskPicker active={designMode} onChange={(active) => {
+          {host.features?.design !== false && <DesignTaskPicker active={designMode} designUnavailable={remote ? t('design.remoteUnavailable') : undefined} onChange={(active) => {
+            if (remote && active) return
             setDesignMode(active)
             if (active) setDesign(current => current ?? genericDesignTask())
             else { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) }
           }} disabled={!ready || busy} />}
+          {remote && <p className="text-sm text-muted-foreground">{t('design.remoteUnavailable')}</p>}
         </div>
 
         {designMode && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">
@@ -225,7 +228,7 @@ export function HomePage() {
                 onSelect={(project) => {
                   setWorkspaceChoice({ context: workspaceContext, projectId: project?.id, cwd: project?.cwd ?? '' })
                 }}
-                onPickFolder={host.kind === 'electron' ? () => void pick() : undefined}
+                onPickFolder={folderPicker.available ? () => void pick() : undefined}
               />
             }
             skillCommands={draftSkillCommands(config, activeExpert, resourceChanges)}

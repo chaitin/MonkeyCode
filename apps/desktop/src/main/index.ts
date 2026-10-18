@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、已安装平台、数据位置解析、账号与运行时模块、界面资源协议和原生恢复策略。
- * [OUTPUT]: 启动桌面宿主，注册 IPC、系统协议、托盘菜单及进程退出清理；迁移与位置不可用时改走对应的启动模式。
+ * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议及原生恢复策略。
+ * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台，装配原生接口与退出清理。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,14 +20,17 @@ import {
   dialog,
   type OpenDialogOptions,
 } from 'electron'
-import { ErrorCode } from '@monkeyai/protocol'
-import { fileAttachments, PastedAttachments, previewAttachment } from './attachments'
+import { ErrorCode, type DeviceTarget } from '@monkeyai/protocol'
+import { DESKTOP_TITLEBAR_HEIGHT } from '@monkeyai/host-bridge'
+import { fileAttachments, PastedAttachments } from './attachments'
+import { attachmentDestination, remoteAttachmentPreview, setupUploads } from './uploads'
+import { setupFiles } from './files'
 import { setupAppLinks } from './app-links'
 import { fetchRemoteImage, saveImage } from './images'
-import { saveFile } from './files'
+import { saveFile } from './file-save'
 import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
-import { handle, integer, none, rendererAlive, trustedWindow } from './ipc'
+import { handle, integer, none, rendererAlive, text, trustedWindow } from './ipc'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { desktopPlatform } from '../platform'
 import { isTrustedNavigation, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
@@ -41,7 +44,15 @@ import { installLinuxDesktopEntry, linuxDesktopEntryStatus, promptLinuxDesktopEn
 import { showSecureStorageHelp } from './secure-storage-dialog'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
-import { pauseRuntimeForUpdate, runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
+import { pauseRuntimeForUpdate, bindRuntimeTarget, releaseRuntimeTarget, runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
+import { setupDeviceAccess } from './device-access'
+import { setupAccountRequests } from './account-requests'
+import { setupDeviceDirectory } from './device-directory'
+import { deviceSession } from './device-session'
+import { DeviceWorkbench } from './device-workbench'
+import { DeviceWorkbenches } from './device-workbenches'
+import type { WorkspaceOwner } from './workbench-owner'
+import { currentAccount } from './accounts'
 import { setDesignRuntime, setupDesignProvider } from './design-provider'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
@@ -65,7 +76,7 @@ configureSecureStorage()
 
 protocol.registerSchemesAsPrivileged([
   { scheme: WEB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
-  { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: HTML_PREVIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ])
 
 const webDir = app.isPackaged ? join(process.resourcesPath, 'web') : resolve(__dirname, '../../../web', platform.webDist)
@@ -76,6 +87,15 @@ if (webDevUrl && !isTrustedNavigation(webDevUrl, webDevUrl)) throw new Error('MO
 if (!app.isPackaged && process.env.MONKEYAI_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.MONKEYAI_DEBUG_PORT)
 
 let mainWindow: BrowserWindow | null = null
+let mainWorkbench: DeviceWorkbench | null = null
+const workbenches = new DeviceWorkbenches({
+  local: () => {
+    if (!mainWindow || mainWindow.isDestroyed() || !mainWorkbench || mainWorkbench.isDestroyed()) createWindow()
+    return mainWorkbench!
+  },
+  window: target => createWindow(target, true),
+  page: createDeviceWorkbench,
+})
 
 // 主窗口 show 之后留给合成器一帧的时间再弹原生对话框（见 onReady 里的 .desktop 提示）
 const DESKTOP_ENTRY_PROMPT_DELAY_MS = 400
@@ -92,9 +112,9 @@ let updater: UpdaterHandle | null = null
 const payloadRecovery = createWebPayloadRecovery({
   prompt: promptWebPayloadRecovery,
   reload: () => {
-    if (quitting || !mainWindow || mainWindow.isDestroyed()) return
+    if (quitting || !mainWorkbench || mainWorkbench.isDestroyed()) return
     writeLog('info', 'main', 'retrying main window after web payload failure')
-    void mainWindow.loadURL(webDevUrl ?? WEB_URL).catch(error => writeLog('error', 'main', `web payload reload failed: ${String(error)}`))
+    void mainWorkbench.webContents.loadURL(webDevUrl ?? WEB_URL).catch(error => writeLog('error', 'main', `web payload reload failed: ${String(error)}`))
   },
   update: () => { if (!quitting) updater?.check() },
   quit: () => app.quit(),
@@ -106,13 +126,13 @@ function showMainWindow(): void {
     return
   }
   // 资源不可读或渲染进程消失时，用户主动唤起会重试；正常唤起只恢复窗口。
-  if (!payloadRecovery.retry() && !mainWindow.webContents.isDestroyed() && !rendererAlive(mainWindow)) mainWindow.webContents.reload()
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
-  mainWindow.focus()
+  if (!payloadRecovery.retry() && mainWorkbench && !mainWorkbench.isDestroyed() && !rendererAlive(mainWorkbench)) mainWorkbench.webContents.reload()
+  workbenches.showMain()
 }
 
-function createWindow(): void {
+function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
+  const account = currentAccount()
+  if (target && !account) throw new Error(ErrorCode.noActiveAccount)
   // Electron 在 macOS 上的默认居中按整屏 frame 算，不扣菜单栏，配上 titleBarStyle: 'hidden' 还会再上移，
   // 结果被系统夹成贴着菜单栏。位置自己按工作区算，x/y 必须成对给。
   const { x: areaX, y: areaY, width: areaWidth, height: areaHeight } = screen.getPrimaryDisplay().workArea
@@ -127,23 +147,35 @@ function createWindow(): void {
     minHeight: Math.min(600, areaHeight),
     show: false,
     // 页面载入后由 index.html 的 <title> 和 web 的品牌 hook 接管；界面文件读不出来时窗口只剩这个标题，所以也按语言给
-    title: productName(resolveLocale(readPrefs().locale, app.getLocale())),
+    title: target ? `${target.name} · ${productName(resolveLocale(readPrefs().locale, app.getLocale()))}` : productName(resolveLocale(readPrefs().locale, app.getLocale())),
     ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),
     titleBarStyle: 'hidden',
-    titleBarOverlay: THEMED_TITLE_BAR ? titleBarColors() : true,
+    titleBarOverlay: THEMED_TITLE_BAR ? { ...titleBarColors(), height: DESKTOP_TITLEBAR_HEIGHT } : true,
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
     },
   })
-  mainWindow = win
-  workspaceHost?.attach(win)
+  if (!target) mainWindow = win
+  // 页面标题只由当前工作台更新，后台本机页面不能覆盖远程设备标题。
+  win.on('page-title-updated', event => event.preventDefault())
+  let owner: DeviceWorkbench | null = null
+  if (!empty) {
+    const preferences = {
+      ...(target && account ? { session: deviceSession(account.id, target, account.server.url, webDir, webDevUrl) } : {}),
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+    }
+    owner = new DeviceWorkbench(win, preferences, value => workbenches.activate(value), target?.name, !target)
+    if (!target) mainWorkbench = owner
+    workspaceHost?.attach(owner)
+    owner.setVisible(true)
+  }
 
-  win.on('ready-to-show', () => win.show())
+  owner?.webContents.once('did-finish-load', () => { if (owner && !quitting) workbenches.activate(owner) })
   win.on('closed', () => {
-    mainWindow = null
+    if (mainWindow === win) { mainWindow = null; mainWorkbench = null }
   })
   if (THEMED_TITLE_BAR) {
     // 主题切换（设置页或系统）后同步按钮区颜色，否则会和页面标题条出现色差
@@ -156,11 +188,37 @@ function createWindow(): void {
   if (process.platform !== 'darwin') win.setMenuBarVisibility(false)
   // 关窗只是收进托盘，应用继续常驻；真正退出走托盘菜单或 Cmd+Q
   win.on('close', (event) => {
-    if (quitting) return
+    if (quitting || target) return
     event.preventDefault()
     win.hide()
   })
-  // 渲染层里的链接（含模型输出的 Markdown）不允许把主窗口导航走：同源以外一律拦下，http(s) 交给系统浏览器
+  if (owner) {
+    configureWorkbench(owner)
+    void owner.webContents.loadURL(webDevUrl ?? WEB_URL).catch(error => writeLog('error', 'main', `application workbench load failed: ${String(error)}`))
+  }
+  return win
+}
+
+function createDeviceWorkbench(window: BrowserWindow, target: DeviceTarget): DeviceWorkbench {
+  const account = currentAccount()
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  const preferences = {
+    session: deviceSession(account.id, target, account.server.url, webDir, webDevUrl),
+    preload: join(__dirname, '../preload/index.js'),
+    sandbox: true, contextIsolation: true, nodeIntegration: false,
+  }
+  const owner = new DeviceWorkbench(window, preferences, value => workbenches.activate(value), target.name)
+  try { bindRuntimeTarget(owner.webContents, target) }
+  catch (error) { owner.dispose(); throw error }
+  owner.once('closed', () => releaseRuntimeTarget(owner.webContents))
+  workspaceHost?.attach(owner)
+  configureWorkbench(owner)
+  void owner.webContents.loadURL(webDevUrl ?? WEB_URL).catch(error => writeLog('error', 'main', `device workbench load failed: ${String(error)}`))
+  return owner
+}
+
+function configureWorkbench(win: WorkspaceOwner): void {
+  // 每个工作台独立校验页面导航；预览网页不取得应用 preload 或宿主权限。
   const openExternalOnly = (url: string) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
   }
@@ -183,7 +241,6 @@ function createWindow(): void {
   win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) payloadRecovery.loading()
   })
-  void win.loadURL(webDevUrl ?? WEB_URL)
 }
 
 /**
@@ -191,7 +248,7 @@ function createWindow(): void {
  * 关窗只是收进托盘，窗口不会重建，之后每次唤起看到的都是这个死壳。这里记下原因并按策略恢复。
  * 导航错误和假死只记日志；本地界面文件的读取恢复由协议层负责。
  */
-function watchRenderer(win: BrowserWindow): void {
+function watchRenderer(win: WorkspaceOwner): void {
   let recovery = initialRecoveryState()
   win.webContents.on('render-process-gone', (_event, details) => {
     writeLog('error', 'main', `renderer process gone: ${details.reason} (exit code ${details.exitCode})`)
@@ -205,14 +262,14 @@ function watchRenderer(win: BrowserWindow): void {
     // 原地重载保留当前页面；紧接着又崩就退回首页，不再恢复上次会话（那一页的内容可能就是原因）
     writeLog('info', 'main', action === 'reload' ? 'reloading renderer' : 'reloading renderer at the home page')
     if (action === 'reload') win.webContents.reload()
-    else void win.loadURL(webDevUrl ?? WEB_URL)
+    else void win.webContents.loadURL(webDevUrl ?? WEB_URL)
   })
   win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     // -3 是 ERR_ABORTED：导航被新的导航或我们自己的拦截取消，不是失败
     if (isMainFrame && code !== -3) writeLog('error', 'main', `main window failed to load ${url}: ${description} (${code})`)
   })
-  win.on('unresponsive', () => writeLog('warn', 'main', 'renderer is unresponsive'))
-  win.on('responsive', () => writeLog('info', 'main', 'renderer is responsive again'))
+  win.webContents.on('unresponsive', () => writeLog('warn', 'main', 'renderer is unresponsive'))
+  win.webContents.on('responsive', () => writeLog('info', 'main', 'renderer is responsive again'))
 }
 
 /** 托盘菜单按当前语言和更新状态生成；语言在设置页改了、更新状态变了都要重建 */
@@ -361,6 +418,19 @@ function onReady(): void {
   setupAccounts()
   setupBrowserControl(platform.features.browserControl)
   setupRuntime({ webOrigin: webOrigin(webDevUrl), WebSocket: platform.WebSocket, browserControl: platform.features.browserControl })
+  setupDeviceAccess()
+  setupAccountRequests()
+  setupDeviceDirectory({
+    open: (target, newWindow) => workbenches.open(target, newWindow),
+    has: target => workbenches.has(target),
+    local: () => workbenches.local(),
+    close: sender => workbenches.close(sender),
+    openSettings: (sender, section) => workbenches.openSettings(sender, section),
+    closeSettings: sender => workbenches.closeSettings(sender),
+    clear: () => workbenches.clear(),
+  })
+  setupUploads()
+  setupFiles()
   // 设计能力是独立进程：随应用启动，跟着 runtime 的地址重连
   if (platform.features.design) {
     if (!platform.designProviderEntry) throw new Error('Design provider entry is missing')
@@ -381,9 +451,10 @@ function onReady(): void {
     return r.canceled ? null : (r.filePaths[0] ?? null)
   })
   handle('dialog:pickFiles', none, async (event) => {
+    const destination = attachmentDestination(event.sender)
     const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'] }
     const result = await dialog.showOpenDialog(trustedWindow(event), options)
-    return result.canceled ? [] : fileAttachments(result.filePaths)
+    return result.canceled ? [] : destination(fileAttachments(result.filePaths))
   })
   handle('dialog:pickFolders', none, async (event) => {
     const options: OpenDialogOptions = { properties: ['openDirectory', 'multiSelections'] }
@@ -392,26 +463,29 @@ function onReady(): void {
   })
   // 路径与来源的形状由 attachments 自己校验
   const raw = (args: unknown[]): [unknown] => [args[0]]
-  handle('attachments:resolve', raw, (_event, paths) => fileAttachments(paths))
+  handle('attachments:resolve', raw, (event, paths) => attachmentDestination(event.sender)(fileAttachments(paths)))
   const pastedAttachments = new PastedAttachments(app.getPath('temp'))
-  handle('attachments:paste', raw, (_event, sources) => pastedAttachments.resolve(sources))
-  handle('attachments:preview', raw, (_event, uri) => previewAttachment(uri))
+  handle('attachments:paste', raw, async (event, sources) => {
+    const destination = attachmentDestination(event.sender)
+    return destination(await pastedAttachments.resolve(sources))
+  })
+  handle('attachments:preview', raw, (event, uri) => remoteAttachmentPreview(event.sender, text(uri, ErrorCode.attachmentInvalidPaths)))
   handle('images:fetch', raw, (_event, url) => fetchRemoteImage(url))
   // 反馈截图：只抓发起请求的窗口自己的画面，页面在调用前已把反馈弹窗收起
-  handle('feedback:capture', none, async (event) => encodeCapture(await trustedWindow(event).webContents.capturePage()))
+  handle('feedback:capture', none, async (event) => encodeCapture(await event.sender.capturePage()))
   // 右键菜单的条目由页面自己画（见 apps/web 的 EditContextMenu），落到剪贴板和撤销栈的动作仍走原生
   handle('edit:command', (args: unknown[]): [ReturnType<typeof editCommand>] => [editCommand(args[0])], (event, command) => {
-    trustedWindow(event).webContents[command]()
+    event.sender[command]()
   })
   const coordinate = (value: unknown) => integer(value, ErrorCode.invalidRequest, 0, 1_000_000)
   handle('edit:copyImage', (args: unknown[]): [number, number] => [coordinate(args[0]), coordinate(args[1])], (event, x, y) => {
-    const contents = trustedWindow(event).webContents
+    const contents = event.sender
     const point = imagePoint(x, y, contents.getZoomFactor())
     contents.copyImageAt(point.x, point.y)
   })
   // data URL 与文件名的形状由 saveImage 自己校验
   handle('images:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, dataUrl, name) => saveImage(event, dataUrl, name))
-  handle('files:save', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, data, name) => saveFile(event, data, name))
+  handle('files:save-bytes', (args: unknown[]): [unknown, unknown] => [args[0], args[1]], (event, data, name) => saveFile(event, data, name))
   app.on('will-quit', () => pastedAttachments.dispose())
   void syncRuntimeToAccount()
   // 三个平台都保留 Electron 默认菜单的结构：macOS 的 Cmd+C/V/X/Z/A 和 Cmd+Q 靠它的 role 绑定，去掉菜单这些快捷键会一起失效。
@@ -421,7 +495,7 @@ function onReady(): void {
   // 更新器先于窗口装配，资源持续不可读时原生恢复入口才能检查更新。
   updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], security: platform.updateSecurity, prepareInstall: pauseRuntimeForUpdate })
   createWindow()
-  mainWindow?.once('ready-to-show', () => {
+  mainWorkbench?.webContents.once('did-finish-load', () => {
     setLoginStorageUnavailableHandler(() => { void showSecureStorageHelp() })
     void showSecureStorageHelp(true)
   })
@@ -432,7 +506,7 @@ function onReady(): void {
       if (mainWindow) void promptLinuxDesktopEntry(mainWindow, resolveLocale(readPrefs().locale, app.getLocale()))
     }, DESKTOP_ENTRY_PROMPT_DELAY_MS)
   })
-  setupSessionNotifications(() => mainWindow)
+  setupSessionNotifications()
 
   app.on('activate', showMainWindow)
 }

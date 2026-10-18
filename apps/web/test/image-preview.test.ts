@@ -1,6 +1,29 @@
+/**
+ * [INPUT]: 依赖图片来源协调器、ACP 与宿主替身。
+ * [OUTPUT]: 验证读取来源、缓存淘汰、失败重试和设备文件引用传递。
+ * [POS]: 图片数据入口回归；相同路径不能复用另一设备的缓存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
+
+test('workspace images retain the file reference and isolate equal paths from different devices', async () => {
+  const requests: unknown[] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({}) },
+    '@/services/host': { host: {} },
+    '@/services/acp/files': { clientFiles: { scopeKey: () => 'window', preview: async (_agent: unknown, request: unknown) => { requests.push(request); return { kind: 'image', imageUrl: 'data:image/png;base64,AAA' } } } },
+  })
+  const { loadImagePreview } = loader.load(loader.source('entities/image-preview/preview.ts'))
+  const fileRef = { serverId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', userId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', machineId: 'cccccccc-cccc-cccc-cccc-cccccccccccc', sessionId: 's', path: 'photo.png' }
+  const source = { kind: 'workspace', sessionId: 's', path: 'file:///C:/work/photo.png', fileRef }
+  await loadImagePreview(source)
+  await loadImagePreview({ ...source, fileRef: { ...fileRef } })
+  assert.deepEqual(requests, [{ sessionId: 's', path: source.path, fileRef }])
+  await loadImagePreview({ ...source, fileRef: { ...fileRef, machineId: 'dddddddd-dddd-dddd-dddd-dddddddddddd' } })
+  assert.equal(requests.length, 2)
+})
 
 // 图片预览数据：按来源分别走运行时的 workspace/read 或宿主；同一来源只读一次，失败不缓存，容量有上限。
 test('image previews are read once per source, come from the runtime or the host by kind, and failures are not cached', async () => {

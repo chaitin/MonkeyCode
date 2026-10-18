@@ -1,0 +1,18 @@
+# packages/contract/generated/
+
+> L2 | 父级: [guidelines.md](../guidelines.md)
+
+成员清单：
+
+- `methods.json`：由协议方法表生成的 ACP 扩展参数与方向约定。
+- `capability-manifest.schema.json`：生成的能力清单 JSON Schema。
+- `device-identity.schema.json`：生成的设备身份结构，要求 server/user/machine 完整。
+- `device-target.schema.json`：生成的窗口目标结构，包含本机或中转传输类型。
+- `device-file-ref.schema.json`：生成的设备文件引用结构，拒绝越界相对路径。
+- `device-hello.schema.json`：生成的设备上线结构，约束通道、用途、代次和协议版本范围；升序由 Go/TypeScript 语义解析器校验。
+- `device-challenge.schema.json`：生成的挑战结构，限定 nonce、TTL 和设备授权绑定。
+- `device-proof.schema.json`：生成的挑战签名结构。
+
+JSON 文件由 `pnpm --filter @monkeyai/contract export` 生成，不手工修改。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

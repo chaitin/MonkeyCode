@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实会话状态、通知组件和受控宿主及审批。
+ * [OUTPUT]: 验证提醒去重、导航、未读状态和有效回答后的通知回收。
+ * [POS]: 会话通知生命周期回归；使用实际可选答案并限制异步等待。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -43,7 +49,7 @@ test('the sidebar dot only reflects pending requests, execution and unread outco
   assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'interrupted' } as any, true), 'interrupted')
 })
 
-test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', async t => {
+test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', { timeout: 20_000 }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const ts = require('typescript')
@@ -175,7 +181,7 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   assert.equal(toasts.at(-1).action, undefined)
 
   let permission: any
-  await React.act(async () => { permission = handlers.onPermission({ sessionId: 'two', toolCall: { toolCallId: 't' }, options: [] }) })
+  await React.act(async () => { permission = handlers.onPermission({ sessionId: 'two', toolCall: { toolCallId: 't' }, options: [{ optionId: 'allow', name: 'Allow once', kind: 'allow_once' }] }) })
   assert.equal(toasts.at(-1).kind, 'warning')
   assert.equal(toasts.at(-1).duration, Infinity)
   const requestId = toasts.at(-1).id

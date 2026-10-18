@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实通知和 IPC 模块、多个窗口与系统通知替身。
+ * [OUTPUT]: 验证窗口归属、重复标识隔离、账号变化和页面生命周期。
+ * [POS]: Desktop 系统通知的多设备路由回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -12,7 +18,7 @@ const ipcCode = compile('../src/main/ipc.ts')
 const payload = { id: 'notice-1', sessionId: 'session-1', accountId: 'alice', serverUrl: 'https://example.test', kind: 'success', title: 'Task completed', body: 'Example session' }
 function fixture() {
   let account = { id: 'alice', server: { url: 'https://example.test' } }
-  let focused = false, minimized = false, visible = true, supported = true
+  let supported = true
   const calls = [], created = [], handlers = new Map(), app = new EventEmitter()
   class Notification extends EventEmitter {
     static isSupported() { return supported }
@@ -20,23 +26,34 @@ function fixture() {
     show() { calls.push('show-notification') }
     close() { calls.push('close-notification'); this.emit('close') }
   }
-  const webContents = { mainFrame: {}, send: (...args) => calls.push(args) }
-  const window = {
-    webContents, isDestroyed: () => false, isVisible: () => visible, isFocused: () => focused, isMinimized: () => minimized,
-    restore: () => { minimized = false; calls.push('restore') }, show: () => { visible = true; calls.push('show-window') }, focus: () => { focused = true; calls.push('focus') },
+  const owners = new Map()
+  const makeWindow = (out = []) => {
+    const state = { focused: false, minimized: false, visible: true, destroyed: false }
+    const webContents = Object.assign(new EventEmitter(), { mainFrame: {}, send: (...args) => out.push(args) })
+    const window = Object.assign(new EventEmitter(), {
+      id: owners.size + 1, webContents,
+      isDestroyed: () => state.destroyed, isVisible: () => state.visible, isFocused: () => state.focused, isMinimized: () => state.minimized,
+      restore: () => { state.minimized = false; out.push('restore') }, show: () => { state.visible = true; out.push('show-window') }, focus: () => { state.focused = true; out.push('focus') },
+    })
+    owners.set(webContents, window)
+    return { window, calls: out, event: { sender: webContents, senderFrame: webContents.mainFrame }, state,
+      close: () => { state.destroyed = true; window.emit('closed') },
+      reload: () => { webContents.mainFrame = {}; webContents.emit('did-start-navigation', {}, 'app://monkeyai/', false, true) },
+    }
   }
-  const electron = { app, Notification, ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null) } }
+  const local = makeWindow(calls)
+  const electron = { app, Notification, ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, BrowserWindow: { fromWebContents: contents => owners.get(contents) } }
   const ipc = { exports: {} }
   new Function('require', 'exports', 'module', ipcCode)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
   const module = { exports: {} }
   new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : { currentAccount: () => account }, module.exports, module)
-  module.exports.setupSessionNotifications(() => window)
-  const event = { sender: webContents, senderFrame: webContents.mainFrame }
+  module.exports.setupSessionNotifications()
+  const event = local.event
   return {
-    created, calls, app, event,
+    created, calls, app, event, local, makeWindow,
     show: (data = payload, sender = event) => handlers.get('session-notification:show')(sender, data),
     dismiss: (data = payload, sender = event) => handlers.get('session-notification:dismiss')(sender, data),
-    setWindow: (f, m = false, v = true) => { focused = f; minimized = m; visible = v },
+    setWindow: (f, m = false, v = true) => { Object.assign(local.state, { focused: f, minimized: m, visible: v }) },
     setAccount: value => { account = value },
     unsupported: () => { supported = false },
   }
@@ -89,4 +106,42 @@ test('IPC rejects other frames and invalid targets; request dismissal and quit c
   f.show({ ...payload, id: 'next' })
   f.app.emit('before-quit')
   assert.equal(f.calls.filter(value => value === 'close-notification').length, 2)
+})
+
+
+test('same notification and session IDs in different device windows remain independent', () => {
+  const f = fixture(), remote = f.makeWindow()
+  assert.equal(f.show(), true)
+  assert.equal(f.show(payload, remote.event), true)
+  assert.equal(f.calls.filter(value => value === 'close-notification').length, 0)
+  f.dismiss(payload)
+  assert.equal(f.calls.filter(value => value === 'close-notification').length, 1)
+  f.created[1].emit('click')
+  assert.deepEqual(remote.calls.slice(0, 2), ['show-window', 'focus'])
+  assert.equal(remote.calls[2][0], 'session-notification:click')
+  assert.equal(f.calls.some(Array.isArray), false, 'remote notice must not navigate the local window')
+})
+
+test('background status and stale clicks are checked against the originating window', () => {
+  const f = fixture(), remote = f.makeWindow()
+  f.setWindow(true)
+  assert.equal(f.show(payload, remote.event), true, 'a focused local window does not hide a remote reminder')
+  remote.reload()
+  f.created[0].emit('click')
+  assert.equal(remote.calls.some(Array.isArray), false, 'a new renderer cannot consume an old notice')
+  const next = f.makeWindow()
+  assert.equal(f.show(payload, next.event), true)
+  next.close()
+  f.created[1].emit('click')
+  assert.equal(next.calls.some(Array.isArray), false)
+})
+
+test('clicking a replaced notification cannot dismiss its replacement', () => {
+  const f = fixture()
+  f.show()
+  f.show()
+  f.created[0].emit('click')
+  assert.equal(f.calls.filter(value => value === 'close-notification').length, 1)
+  f.created[1].emit('click')
+  assert.equal(f.calls.filter(Array.isArray).length, 1)
 })

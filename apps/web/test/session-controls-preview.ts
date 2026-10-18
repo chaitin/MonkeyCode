@@ -1,19 +1,20 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景，支持 dark、sidebar、accent=<主题色>、lang=en。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景；支持主题、语言、侧栏及 devices/device=win 合成设备。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，偏好保存在页面内存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { createElement, useState } from 'react'
+import { createElement, Fragment, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, type ChatModelListing, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, type ChatModelListing, type DeviceTarget, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types'
 import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
+import { applyWindowChrome } from '../src/app/window-chrome'
 
 const params = new URLSearchParams(location.search)
 installPreviewRuntime(request => {
@@ -29,6 +30,28 @@ window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin'
   getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
   pickFiles: async () => [], pickFolder: async () => '/workspace',
 }
+if (params.has('devices')) {
+  const common = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002' }
+  const local: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000003', transport: 'local', name: 'MacBook Pro' }
+  const remote: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000004', transport: 'relay', name: 'Windows 工作站' }
+  const record = (action: unknown) => { document.documentElement.dataset.deviceAction = JSON.stringify(action) }
+  window.monkeyai.devices = {
+    target: async () => params.get('device') === 'win' ? remote : local,
+    list: async () => ({ supported: true, serverId: common.serverId, devices: [
+      { target: local, platform: 'mac', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
+      { target: remote, platform: 'windows', arch: 'amd64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
+      { target: { ...remote, machineId: '10000000-0000-4000-8000-000000000005', name: 'Linux 开发机' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'offline', accessState: 'enabled', executionSupported: true, compatible: true },
+    ] }),
+    open: async (id, options) => record({ open: id, newWindow: options?.newWindow === true }),
+    local: async () => record({ local: true }),
+    close: async () => record({ close: true }),
+    onActivated: () => () => {},
+  }
+  window.monkeyai.applicationSettings = { open: async section => record({ settings: section }), closed: async () => {}, onOpen: () => () => {} }
+}
+const { initializeWindowTarget } = await import('../src/services/host')
+applyWindowChrome(window.monkeyai)
+await initializeWindowTarget()
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
 if (params.has('dark')) document.documentElement.classList.add('dark')
@@ -160,4 +183,4 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
   initialEntries = [scene === 'home' ? '/' : '/sessions/preview-session']
 }
 const router = createMemoryRouter(routes, { initialEntries })
-createRoot(document.getElementById('root')!).render(createElement(TooltipProvider, null, createElement(RouterProvider, { router })))
+createRoot(document.getElementById('root')!).render(createElement(Fragment, null, createElement('div', { className: 'app-titlebar', 'aria-hidden': true }), createElement(TooltipProvider, null, createElement(RouterProvider, { router }))))

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖当前账号、会话就绪状态、登录入口与积分视图及同步组件。
+ * [OUTPUT]: 导出 BillingRefresh 和 BillingSection，提供积分刷新、展示与重新登录。
+ * [POS]: 积分设置页；页面挂载期间运行积分同步，离开页面即卸载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

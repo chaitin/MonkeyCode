@@ -14,6 +14,7 @@
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
 - `DATA-LOCATION-PLAN.md`：自定义数据存储位置、整体迁移与普通对话工作目录修正的方案。
 - `DESIGN-CANVAS-ARCHITECTURE.md`：本地无限画布的目标、范围和架构。
+- `DEVICE-RUNTIME-DEFINITIONS.md`：设备目标、设备工作台、窗口、runtime 与访问连接的定义；账号和执行数据归属及旧会话兼容。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。
 - `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方。
 - `MCP-TOOL-NAME-PLAN.md`：MCP 工具名的完整链路、服务身份拆分、偏好迁移与超长工具处理方案。
@@ -23,20 +24,27 @@
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
+- `REMOTE-RUNTIME-PLAN.md`：从跨设备继续任务出发的总体方案；Desktop 互控、独立运行、Mobile、设备身份及数据和能力职责。
+- `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、授权族绑定、租约、文件代理及会话宿主；传输协议跟随 server 的 HTTP/HTTPS 配置。
+- `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，明确真实业务待验收范围。
+- `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排设备上线、互控、独立运行、Mobile 和更新；记录已确认行为、当前进展及发布验收。
+- `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
+- `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron 平台回归、双机联调与 115 历史证据；记录首期及 rebase 后修正、真实 Desktop 重开与重验回归及测试包边界，保留历史诊断。
+- `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 历史重排、小帧回放、输入序号及两版 Electron/并发链路通过；Windows 实机与 v2 重新组包待完成。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定。
-- `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建总预算、OAuth 回环登录和桌面返回路径。
+- `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建总预算、OAuth 权限发现、回环登录和桌面返回路径。
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
 - `SESSION-REPORTING-PLAN.md`：会话上报和使用统计的方案决策。
 - `SESSION-REPORTING-REVIEW.md`：会话上报方案的架构审查意见。
-- `SESSION-REPORTING-SPEC.md`：会话上报的实施规格、常量和限制。
+- `SESSION-REPORTING-SPEC.md`：会话上报规格、常量和限制；标明当前后端缺少设备登记及桥接实现。
 - `SESSION-STORAGE-AUDIT.md`：会话存储链路与长会话性能排查。
 - `SESSION-UX-BACKLOG-PLAN.md`：会话和侧栏体验的待办方案与实施状态。
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。
-- `UI-ARCHITECTURE.md`：页面结构、布局与窗口职责。
-- `WIN7-ACCEPTANCE.md`：兼容版工具包使用方式、W01–W15 人工清单与交付阻塞。
+- `UI-ARCHITECTURE.md`：应用级页面与设备工作台、默认同窗口切换和可选独立窗口；记录现状与目标边界。
+- `WIN7-ACCEPTANCE.md`：兼容版工具包、可独立运行的 Go 终端套件、包内 runtime 探针、W01–W15 人工清单与交付阻塞。
 - `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、差距、设计、阶段与验收；取代 `feat-win7` 分支的实现；P1 已落地，P2–P5 与试装修复见 4.10–4.25；新任务与更新检查已修源码，待重打包与目标机验收。
 
-`research/` 保存带日期的接口与存储调查材料。
+`research/` 保存带日期的接口、存储调查与跨仓协议补丁，见 [research/guidelines.md](research/guidelines.md)。
 方案文档中的实施状态以正文为准。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

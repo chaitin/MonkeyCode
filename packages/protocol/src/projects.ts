@@ -1,10 +1,16 @@
+/**
+ * [INPUT]: 依赖项目目录与任务排序约定。
+ * [OUTPUT]: 定义项目记录、创建修改参数及排序选项。
+ * [POS]: 项目业务的共享契约；目录属于选定的执行设备。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /** 项目下任务的排序方式：按哪个时间、哪个方向。未记录过时按 DEFAULT_PROJECT_SORT。 */
 export const PROJECT_SORTS = ['updated-desc', 'updated-asc', 'created-desc', 'created-asc'] as const
 export type ProjectSort = (typeof PROJECT_SORTS)[number]
 export const DEFAULT_PROJECT_SORT: ProjectSort = 'updated-desc'
 export const isProjectSort = (value: unknown): value is ProjectSort => PROJECT_SORTS.includes(value as ProjectSort)
 
-/** 本机项目按账号保存；目录是新任务的工作目录，名称只用于展示。 */
+/** 项目由执行设备按账号保存；目录是新任务的工作目录，名称只用于展示。 */
 export interface Project {
   id: string
   name: string

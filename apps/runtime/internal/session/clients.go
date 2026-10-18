@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 JSON-RPC 连接与会话订阅关系。
+ * [INPUT]: 依赖 JSON-RPC 连接、远程访问租约与会话订阅关系。
  * [OUTPUT]: 提供 Client、Registry 与客户端注册、订阅和通知路由；关闭中的连接不再参与选择。
  * [POS]: session 的连接登记边界；创建与调度入口通过登记表选择通知接收者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,7 @@ package session
 import (
 	"sync"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 )
 
@@ -20,8 +21,15 @@ type Client = *jsonrpc.Conn
 type clientState struct {
 	capability bool
 	// page：握手带了 Origin 的页面连接；它不能自称能力进程（网关密钥、凭据操作只给能力进程）
-	page      bool
-	snapshots bool
+	page               bool
+	snapshots          bool
+	interactionReplies bool
+	historyHTTP        bool
+	queueHTTP          bool
+	historyRefresh     bool
+	configHTTP         bool
+	stateHTTP          bool
+	interactionHTTP    bool
 }
 
 type links struct {
@@ -84,12 +92,118 @@ func (r *Registry) SetSnapshots(client Client, enabled bool) {
 	}
 }
 
+func (r *Registry) SetHistoryHTTP(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.historyHTTP = enabled
+	}
+}
+
+func (r *Registry) HistoryHTTP(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.clients[client]
+	return state != nil && state.historyHTTP
+}
+
+// SetQueueHTTP 只由远程握手设置；队列正文改由数据通道读取。
+func (r *Registry) SetQueueHTTP(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.queueHTTP = enabled
+	}
+}
+
+func (r *Registry) QueueHTTP(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.clients[client]
+	return state != nil && state.queueHTTP
+}
+
+func (r *Registry) SetHistoryRefresh(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.historyRefresh = enabled
+	}
+}
+
+func (r *Registry) HistoryRefresh(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.clients[client]
+	return state != nil && state.historyRefresh
+}
+
+func (r *Registry) SetConfigHTTP(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.configHTTP = enabled
+	}
+}
+
+func (r *Registry) ConfigHTTP(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.clients[client]
+	return state != nil && state.configHTTP
+}
+
+func (r *Registry) SetStateHTTP(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.stateHTTP = enabled
+	}
+}
+
+func (r *Registry) StateHTTP(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.clients[client]
+	return state != nil && state.stateHTTP
+}
+
+func (r *Registry) SetInteractionHTTP(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.interactionHTTP = enabled
+	}
+}
+
+func (r *Registry) InteractionHTTP(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.clients[client]
+	return state != nil && state.interactionHTTP
+}
+
 // Snapshots 判断连接是否接收消息快照。
 func (r *Registry) Snapshots(client Client) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, ok := r.clients[client]
 	return ok && state.snapshots
+}
+
+func (r *Registry) SetInteractionReplies(client Client, enabled bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.interactionReplies = enabled
+	}
+}
+
+func (r *Registry) InteractionReplies(client Client) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.clients[client]
+	return state != nil && state.interactionReplies
 }
 
 // SetPage 记录连接来自页面（握手带 Origin）。
@@ -114,7 +228,7 @@ func (r *Registry) SetCapability(client Client, enabled bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if state, ok := r.clients[client]; ok {
-		state.capability = enabled
+		state.capability = enabled && access.FromContext(client.Context()) == nil
 	}
 }
 
@@ -210,7 +324,7 @@ func (r *Registry) Pick(sessionID string) Client {
 	r.mu.Lock()
 	l, ok := r.sessions[sessionID]
 	if ok && l.last != nil {
-		if r.aliveLocked(l.last) {
+		if r.aliveLocked(l.last) && canAnswer(l.last) {
 			last := l.last
 			r.mu.Unlock()
 			return last
@@ -218,10 +332,45 @@ func (r *Registry) Pick(sessionID string) Client {
 	}
 	r.mu.Unlock()
 	targets := r.Targets(sessionID)
-	if len(targets) > 0 {
-		return targets[len(targets)-1]
+	for i := len(targets) - 1; i >= 0; i-- {
+		if canAnswer(targets[i]) {
+			return targets[i]
+		}
 	}
-	return r.Latest()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.order) - 1; i >= 0; i-- {
+		client := r.order[i]
+		if state := r.clients[client]; state != nil && !state.capability && r.aliveLocked(client) && canAnswer(client) {
+			return client
+		}
+	}
+	return nil
+}
+
+func canAnswer(client Client) bool {
+	if client == nil {
+		return false
+	}
+	authorization := access.FromContext(client.Context())
+	return authorization == nil || authorization.Allows(access.SessionControl)
+}
+
+// Controllers 仅返回仍观察本会话的控制端；能力进程和只读观察者不参加审批。
+func (r *Registry) Controllers(sessionID string) []Client {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	links := r.sessions[sessionID]
+	if links == nil {
+		return nil
+	}
+	var targets []Client
+	for _, client := range r.order {
+		if state := r.clients[client]; state != nil && !state.capability && links.watchers[client] && r.aliveLocked(client) && canAnswer(client) {
+			targets = append(targets, client)
+		}
+	}
+	return targets
 }
 
 // Forget：会话关闭，不再跟踪谁打开过它。

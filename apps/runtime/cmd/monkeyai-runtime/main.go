@@ -336,6 +336,7 @@ func serve(args []string) int {
 			}()
 		},
 		Files:      files.Serve,
+		Terminal:   a.LocalTerminalHTTP,
 		Capability: a.CapabilityTarget,
 	})
 	if err != nil {
@@ -343,6 +344,7 @@ func serve(args []string) int {
 		return 1
 	}
 	a.AttachHTTP("http://127.0.0.1:"+strconv.Itoa(server.Port), files)
+	a.EnableTerminalHTTP()
 	// token 只在 init 里，不进日志
 	logf("http listening on 127.0.0.1:%d", server.Port)
 	if err := host.WriteReady(os.Stdout, app.Version, server.Port, a.CredentialsHandoff()); err != nil {

@@ -46,9 +46,9 @@ test('the bin filter in electron-builder.yml is exactly the manifest, and the ma
   const bin = configuration().extraResources.find(entry => entry.to === 'bin')
   assert.deepEqual(bin.filter, BIN_FILTER, 'bin 过滤器必须与 scripts/package-manifest.mjs 的 BIN_FILTER 一致')
   assert.deepEqual(BIN_PROGRAMS, [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS])
-  assert.deepEqual(binFiles('win'), ['font_subtitution.yaml', 'monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'])
+  assert.deepEqual(binFiles('win'), ['font_subtitution.yaml', 'monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime-LICENSES.txt', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'])
   // DPAPI 只在 Windows 存在：mac/linux 的包里没有 monkeyai-dpapi，核对工具链时也不看它
-  assert.deepEqual(binFiles('mac'), ['font_subtitution.yaml', 'monkeyai-browser-host', 'monkeyai-runtime', 'office-preview-server', 'ohmyagent'])
+  assert.deepEqual(binFiles('mac'), ['font_subtitution.yaml', 'monkeyai-browser-host', 'monkeyai-runtime', 'monkeyai-runtime-LICENSES.txt', 'office-preview-server', 'ohmyagent'])
   assert.deepEqual(binFiles('linux'), binFiles('mac'))
   assert.deepEqual(goPrograms('win'), [...GO_PROGRAMS, ...WINDOWS_PROGRAMS])
   assert.deepEqual(goPrograms('linux'), GO_PROGRAMS)
@@ -71,6 +71,19 @@ test('the real extraResources filter copies only manifest files out of the bin d
       assert.equal(filter(join(from, name), touch(join(from, name))), false, `${target.os}: ${name} 不能进包`)
     }
   }
+})
+
+test('Win7 includes the runtime WinPTY subdirectory with no extra native bindings', t => {
+  const root = temporary(t), desktop = join(root, 'apps/desktop-win7')
+  const config = yaml(readFileSync(new URL('../apps/desktop-win7/electron-builder.yml', import.meta.url), 'utf8'))
+  const matcher = getFileMatchers(doMergeConfigs([config]), 'extraResources', join(root, 'Resources'), { macroExpander: value => value, defaultSrc: desktop, customBuildOptions: {}, globalOutDir: join(desktop, 'dist') }).find(item => item.to.endsWith('bin'))
+  const from = join(desktop, 'resources/bin/win-x64'), filter = matcher.createFilter()
+  for (const name of binFiles('win', 'win7')) assert.ok(filter(join(from, name), touch(join(from, name))), name)
+  assert.ok(filter(join(from, 'winpty'), statSync(join(from, 'winpty'))), 'builder traverses the terminal resources directory')
+  assert.deepEqual(binDirectoryProblems(from, 'win', 'win7'), [])
+  const extra = join(from, 'winpty/pty.node')
+  assert.equal(filter(extra, touch(extra)), false)
+  assert.match(binDirectoryProblems(from, 'win', 'win7').join('\n'), /winpty\/pty.node/)
 })
 
 test('design-expert ships its skills but not tests, Python caches or placeholders, and fonts ship only font files', t => {

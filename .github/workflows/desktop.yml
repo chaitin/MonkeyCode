@@ -1,5 +1,5 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 构建并校验现代、Win7 安装包与鸿蒙 HAP/.app，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名；无 GUI 会话时 Electron 冒烟失败但不阻断 job。
+# [OUTPUT]: 构建现代、Win7 安装包与鸿蒙 HAP/.app，并校验包内终端，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名并提供原生验收工具包；无 GUI 会话时 Electron 冒烟失败但不阻断 job。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；鸿蒙单独一个 job 跑在 harmonyos-app-builder 镜像里；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
@@ -241,6 +241,21 @@ jobs:
         if: matrix.artifact == 'mac-x64'
         run: node -e 'require("node:assert/strict").equal(process.arch, "x64")'
 
+      - name: Verify the packaged runtime terminal
+        if: matrix.flavor != 'win7'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
+          import { dirname, resolve } from 'node:path'
+          import { execFileSync } from 'node:child_process'
+          import { webPayloadDir } from './scripts/package.mjs'
+          const target = { os: '${{ matrix.platform }}', arch: '${{ matrix.arch }}' }
+          const { productName } = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8'))
+          const resources = dirname(webPayloadDir(resolve('apps/desktop/dist'), target, productName))
+          execFileSync(process.execPath, ['scripts/terminal-package.mjs', '--resources', resources, '--report', '.cache/terminal-packaged-${{ matrix.artifact }}.json'], { stdio: 'inherit' })
+          NODE
+
       # 主程序、Resources/bin 下的五个随包程序和安装包都必须带有效的 Authenticode 签名。打包脚本已经在产物里核对过签名者，
       # 但 Windows 的信任链只有 Windows 自己能判：这里用 Get-AuthenticodeSignature 要求每个文件的状态都是 Valid。
       - name: Verify Windows code signatures
@@ -250,7 +265,7 @@ jobs:
           $desktop = if ('${{ matrix.flavor }}' -eq 'win7') { 'apps/desktop-win7' } else { 'apps/desktop' }
           $unpacked = "$desktop/dist/win-unpacked"
           $required = @("$unpacked/MonkeyAI.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/monkeyai-browser-host.exe", "$unpacked/resources/bin/monkeyai-dpapi.exe", "$unpacked/resources/bin/office-preview-server.exe")
-          if ('${{ matrix.flavor }}' -eq 'win7') { $required = @("$unpacked/MonkeyAI Legacy.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/office-preview-server.exe") }
+          if ('${{ matrix.flavor }}' -eq 'win7') { $required = @("$unpacked/MonkeyAI Legacy.exe", "$unpacked/resources/bin/monkeyai-runtime.exe", "$unpacked/resources/bin/ohmyagent.exe", "$unpacked/resources/bin/office-preview-server.exe", "$unpacked/resources/bin/winpty/winpty-agent.exe") }
           foreach ($path in $required) { if (-not (Test-Path $path)) { throw "missing executable: $path" } }
           $files = @($required) + @(Get-ChildItem "$desktop/dist/updates" -Recurse -Filter '*.exe' | ForEach-Object { $_.FullName })
           $bad = @()

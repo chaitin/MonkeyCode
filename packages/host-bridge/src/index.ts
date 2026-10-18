@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选能力范围、账号类型、原生文件保存、浏览器降级宿主、品牌、原生视口诊断与数据存储位置契约。
+ * [OUTPUT]: 提供 HostApi、可选能力范围、浏览器降级宿主、账号与原生能力契约，以及宿主和页面共用的标题栏高度。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,12 @@
 import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalHost, WorkspaceScope, NativeViewportDiagnostic } from './workspace'
 import type { BrowserControlHost } from './browser-control'
 import { readServerBranding, type Branding } from './branding.ts'
+import type { HostUploads } from './uploads'
+import type { HostFiles } from './files'
+import type { AccountRequestMethod, AccountResponse } from './account'
+export { ACCOUNT_REQUEST_METHODS, isAccountRequestMethod, type AccountRequestMethod, type AccountResponse } from './account.ts'
+export type { HostFiles, NativeFileLinkRequest, NativeFileLinkReply } from './files'
+export type { HostUploads, UploadPreparedSource, UploadSendRequest } from './uploads'
 export { DEFAULT_BRANDING, defaultBranding, readServerBranding, type Branding } from './branding.ts'
 export type { BrowserControlHost } from './browser-control'
 // 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）
@@ -20,7 +26,10 @@ export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'
-import { ErrorCode, type RuntimeEndpoint } from '@monkeyai/protocol'
+import { ErrorCode, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
+
+/** 原生窗口按钮与页面拖动区域共用的高度；WebContentsView 不提供 titlebar-area-height。 */
+export const DESKTOP_TITLEBAR_HEIGHT = 32
 
 export interface SlideDeckExportRequest {
   manifestPath: string
@@ -50,6 +59,8 @@ export interface FileAttachment {
   name: string
   uri: string
   size?: number
+  /** 已存执行设备的附件；存在时 uri 只作草稿标识，不能交给本机文件接口。 */
+  fileRef?: DeviceFileRef
 }
 
 /** 发送前的本地附件预览：图片读成 data URL；不是图片、太大或读不到时给出原因 */
@@ -259,6 +270,8 @@ export interface EditHost {
 }
 
 export interface HostApi {
+  uploads: HostUploads
+  files: HostFiles
   readonly kind: HostKind
   readonly platform: HostPlatform
   readonly features?: HostFeatures
@@ -272,6 +285,7 @@ export interface HostApi {
   /** 在系统文件管理器里打开日志目录；浏览器版 reject */
   openLogsDirectory(): Promise<void>
   getPrefs(): Promise<Prefs>
+  onPrefsChanged(listener: (prefs: Prefs) => void): () => void
   /** 浅合并写入，返回合并后的全量 */
   setPrefs(patch: Prefs): Promise<Prefs>
   /** Linux Wayland 的菜单入口状态；其它平台 applicable 为 false */
@@ -342,10 +356,33 @@ export interface HostApi {
   /** 把已提交的演示文稿导出为可编辑 PPTX。 */
   exportSlideDeck(scope: WorkspaceScope, request: SlideDeckExportRequest): Promise<SlideDeckExportResult>
   /**
-   * 当前账号运行时的本机 HTTP 面（地址与 token），页面用它经 WebSocket 连 /acp。宿主按需拉起运行时并等它就绪，
+   * 当前设备工作台的运行时地址与短期 token，页面用它经 WebSocket 连 /acp；本机目标由宿主按需启动。
+   * 远程握手失败可提交 rejectedToken 重新核验当前票据；不能改变页面目标，过期失败不使新票据失效。
    * 拉不起来时 reject 错误码（no_active_account、runtime_failed、runtime_not_ready 等）。浏览器版没有本地运行时，返回 null。
    */
-  getRuntimeEndpoint(): Promise<RuntimeEndpoint | null>
+  getRuntimeEndpoint(rejectedToken?: string): Promise<RuntimeEndpoint | null>
+  /** 当前账号在这台电脑上的远程访问开关，不含长期凭据。 */
+  remoteAccess: {
+    status(refresh?: boolean): Promise<RemoteServiceStatus>
+    setEnabled(enabled: boolean): Promise<RemoteServiceStatus>
+    onChanged(listener: () => void): () => void
+  }
+  devices: {
+    list(): Promise<DeviceDirectory>
+    open(machineId: string, options?: { newWindow?: boolean }): Promise<void>
+    local(): Promise<void>
+    close(): Promise<void>
+    target(): Promise<DeviceTarget | null>
+    onActivated(listener: () => void): () => void
+  }
+  /** 应用设置使用控制端页面；关闭后返回原设备工作台。 */
+  applicationSettings: {
+    open(section: string): Promise<void>
+    closed(): Promise<void>
+    onOpen(listener: (section: string) => void): () => void
+  }
+  /** 仅代理白名单账号业务；会话与执行配置仍使用工作台的 ACP 连接。 */
+  accountRequest<T>(method: AccountRequestMethod, params: unknown): Promise<AccountResponse<T>>
   /**
    * 告诉宿主当前生效的全局快捷键（`mod+shift+b` 这种写法）。内嵌浏览器和 HTML 预览是独立的原生视图，
    * 焦点在它们里面时页面收不到键盘事件；宿主按这份清单拦截并经 onHotkey 转发回来。浏览器版无事发生。
@@ -515,6 +552,8 @@ export function createBrowserHost(): HostApi {
     pickFolder: async () => null,
     pickFolders: async () => [],
     pickFiles: async () => [],
+    uploads: { prepare: unsupported, send: unsupported, release: unsupported, forget: unsupported },
+    files: { preview: unsupported, chooseSave: unsupported, save: unsupported, cancel: unsupported },
     resolveDroppedFiles: unsupported,
     resolvePastedFiles: unsupported,
     previewAttachment: async () => ({ kind: 'unavailable', reason: 'unsupported' }),
@@ -539,7 +578,12 @@ export function createBrowserHost(): HostApi {
     terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
     dataLocation: { get: unsupported, usage: unsupported, pick: unsupported, apply: unsupported },
+    onPrefsChanged: () => () => {},
     getRuntimeEndpoint: async () => null,
+    remoteAccess: { status: async () => ({ phase: 'unsupported', supported: false }), setEnabled: unsupported, onChanged: () => () => {} },
+    devices: { list: async () => ({ supported: false, devices: [] }), open: unsupported, local: unsupported, close: unsupported, target: async () => null, onActivated: () => () => {} },
+    applicationSettings: { open: unsupported, closed: async () => {}, onOpen: () => () => {} },
+    accountRequest: unsupported,
   }
 }
 

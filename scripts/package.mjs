@@ -20,7 +20,7 @@ import { artifactNameTemplate, buildEnvironment, packageEnvironment, parsePackag
 import { electronBinary, verifyFuses } from './package-fuses.mjs'
 import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
-import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProblems } from './package-manifest.mjs'
+import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProblems, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
@@ -345,7 +345,10 @@ export function verifyRuntimePayload(project, target, output = join(desktopDirec
   const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const executable = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'bin', target.os === 'win' ? 'monkeyai-runtime.exe' : 'monkeyai-runtime')
   if (!binaryMatchesTarget(executable, target)) throw new Error(`安装包缺少目标平台的运行时二进制：${executable}`)
-  console.log('[package] 运行时二进制核对通过')
+  const source = join(binaryDirectory(project, target), RUNTIME_LICENSE_FILE)
+  const packed = join(dirname(executable), RUNTIME_LICENSE_FILE)
+  if (!existsSync(source) || !existsSync(packed) || !readFileSync(source).length || !readFileSync(source).equals(readFileSync(packed))) throw new Error('安装包的 runtime 许可与构建输入不一致')
+  console.log('[package] 运行时二进制与许可核对通过')
 }
 
 /** 桌面端按需拉起的是 Rust 预览服务：产物里必须带着目标平台的 office-preview-server，否则 office 文件预览不可用 */

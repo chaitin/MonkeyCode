@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖useContextPanel、浏览器占用状态与浏览器、终端、文件、改动面板。
+ * [INPUT]: 依赖设备目标、终端能力、工作区状态、浏览器占用与各面板。
  * [OUTPUT]: 提供WorkspacePanel，组合当前会话的工作区页签。
- * [POS]: workspace 组合入口；会话目录和产物由调用方传入。
+ * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
@@ -12,6 +12,8 @@ import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
+import { windowTarget } from '@/services/host'
+import { clientTerminals } from '@/services/terminal/index.ts'
 import { BrowserPane } from './BrowserPane'
 import { TerminalPane } from './TerminalPane'
 import { FilesPane } from './FilesPane'
@@ -40,6 +42,9 @@ export function WorkspacePanel({ cwd, files = NO_FILES, browserControl }: { cwd?
 function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode }) {
   const { t } = useTranslation()
   const { scope, view } = panel
+  const terminalSupport = useSyncExternalStore(clientTerminals.subscribe, clientTerminals.snapshot)
+  const remote = windowTarget()?.transport === 'relay'
+  const unavailable = t('errors.codes.remote_host_unsupported')
   const canvasOwnsBrowser = useEmbeddedBrowserHolder() === `canvas:${scope.sessionId}`
   const [changeCount, setChangeCount] = useState<number | null>(null)
   const browserBackend = browserControl ? view.browserBackend : 'embedded'
@@ -54,12 +59,13 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
   </Button>
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
-      <Tabs value={view.tab} onValueChange={(tab) => panel.show(tab as WorkspaceTab)} className="workspace-tabs">
-        {view.tab !== 'browser' && <div className="workspace-header">
+      <Tabs value={view.tab} onValueChange={(tab) => { panel.show(tab as WorkspaceTab); if (tab === 'terminal') { const entry = clientTerminals.session(scope); void entry.firstOpen().catch(error => entry.report(error)) } }} className="workspace-tabs">
+        {(view.tab !== 'browser' || remote) && <div className="workspace-header">
           <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
             {TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab"
-                title={t('workspace.tabs.' + tab.id)}
+                disabled={tab.id === 'terminal' && !terminalSupport}
+                title={tab.id === 'terminal' && !terminalSupport ? t('errors.codes.terminal_unavailable') : t('workspace.tabs.' + tab.id)}
                 aria-label={t('workspace.tabs.' + tab.id) + (tab.id === 'changes' && count ? ', ' + t('files.changed', { count }) : '')}>
                 <HugeiconsIcon icon={tab.icon} size={15} />
                 <span className="workspace-tab-label">{t('workspace.tabs.' + tab.id)}</span>
@@ -70,6 +76,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
           {collapseButton}
         </div>}
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
+          {remote ? <p role="status" className="p-4 text-sm text-muted-foreground">{unavailable}</p> :
           <div className="browser-workspace-body">
             <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>
               <div className="browser-workspace-mode-row">{browserModes}{collapseButton}</div>
@@ -83,10 +90,10 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
                 <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} toolbarStart={browserModes} toolbarEnd={collapseButton} />
               </div>}
             </div>
-          </div>
+          </div>}
         </TabsContent>
         <TabsContent value="terminal" keepMounted className="workspace-tab-body">
-          <TerminalPane scope={scope} active={view.tab === 'terminal'} />
+          {terminalSupport ? <TerminalPane scope={scope} active={view.tab === 'terminal'} /> : <p role="status" className="p-4 text-sm text-muted-foreground">{t('errors.codes.terminal_unavailable')}</p>}
         </TabsContent>
         <TabsContent value="files" keepMounted className="workspace-tab-body">
           <div className="workspace-pane-page" hidden={Boolean(view.files)}>

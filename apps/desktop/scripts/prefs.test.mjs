@@ -34,17 +34,18 @@ function fixture(t, saved) {
     get shouldUseDarkColors() { return themeSource === 'dark' || (themeSource === 'system' && systemDark) },
   }
   // IPC 只接受主窗口主 frame；handler 调用统一注入可信事件
-  const webContents = { mainFrame: {} }
-  const window = { webContents }
+  const broadcasts = []
+  const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, send: (...args) => broadcasts.push(args) }
+  const window = { webContents, isDestroyed: () => false }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
-  const electron = { app: { getPath: () => dir }, ipcMain: { handle: (name, fn) => handlers.set(name, (...args) => fn(event, ...args.slice(1))) }, BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null) }, nativeTheme }
+  const electron = { app: { getPath: () => dir }, ipcMain: { handle: (name, fn) => handlers.set(name, (...args) => fn(event, ...args.slice(1))) }, BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) }, nativeTheme }
   const ipc = { exports: {} }
   new Function('require', 'exports', 'module', ipcCode)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
   const module = { exports: {} }
   new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : require(name), module.exports, module)
   module.exports.setupPrefs()
   return {
-    api: module.exports,
+    api: module.exports, broadcasts,
     nativeTheme, nativeChanges,
     get: () => handlers.get('prefs:get')(),
     set: patch => handlers.get('prefs:set')({}, patch),

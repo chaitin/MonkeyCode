@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
+ * [OUTPUT]: 提供 ToolDetails，展开工具输入、输出与执行结果。
+ * [POS]: 通用工具详情入口；正文按需读取，浏览器工具交给专用组件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

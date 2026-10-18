@@ -1,23 +1,38 @@
 /**
- * [INPUT]: 依赖 ACP 请求与通知、宿主能力开关、历史投影和设计状态。
- * [OUTPUT]: 提供会话 store，协调创建、消息、历史、审批与会话配置。
- * [POS]: 会话前端编排入口；新建请求按宿主开关选择设计能力。
+ * [INPUT]: 依赖宿主能力、窗口目标、ACP、持久操作、有界历史回放、会话投影和能力服务。
+ * [OUTPUT]: 提供连接、会话视图、输入提交与配置操作；媒体选择仅采用确认回执和状态投影。
+ * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import i18next from 'i18next'
 import { toast } from 'sonner'
-import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef, QueueInputAttachment } from '@monkeyai/protocol'
+import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef, QueueInputAttachment } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
-import type { SessionNotification } from '@agentclientprotocol/sdk'
+import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
-import { host } from '@/services/host'
+import { requestWithRecovery, acknowledgeOperation, recoverOperation, cancelWithRecovery, clientOperations } from '@/services/acp/operations'
+import { clientUploads, queueAttachments } from '@/services/acp/uploads'
+import { clientSessionReads } from '@/services/acp/session-reads'
+import { clientInteractionReads } from '@/services/acp/interaction-reads'
+import type { SessionQueueReceipt } from '@monkeyai/protocol'
+import { createQueueReader } from './queue-reader'
+import { createStreamingUpdates } from './streaming-updates'
+import { createHistoryRefresh } from './history-refresh'
+import { createStateReader } from './state-reader'
+import { createStateEvents } from './state-events'
+import type { SessionStateDetails } from '@monkeyai/protocol'
+import { HistoryBuffers, HISTORY_READ_ATTEMPTS } from './history-buffer'
+import { ErrorCode } from '@monkeyai/protocol'
+import { host, windowTarget } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
+import { notifyError } from '@/shared/notify-error'
+import { createSessionConfigurator } from './configuration'
 import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
 import { createInteractions } from './interactions'
-import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromState, summaryFromUpdate, type BufferedEvent } from './transcript'
+import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, defaultIds, emptyView, replayable, summaryFromPage, summaryFromUpdate } from './transcript'
 import { clearDrafts, flushDrafts, forgetSessionDrafts, hydrateDrafts, setDraftWriter } from './drafts'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { designCall } from '@/services/design'
@@ -72,7 +87,7 @@ interface SessionsState {
   loadOutline(id: string): Promise<void>
   /** 宿主启用设计时，设计选择使用完整 profile，普通任务使用媒体 profile。 */
   create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[]): Promise<string>
-  send(id: string, text: string, attachments?: FileAttachment[], canvasNodes?: CanvasNodeReference[]): Promise<void>
+  send(id: string, text: string, attachments?: FileAttachment[], canvasNodes?: CanvasNodeReference[], messageId?: string): Promise<void>
   queue(request: SessionQueueRequest): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void
@@ -114,35 +129,23 @@ interface SessionsState {
 const HISTORY_PAGE_SIZE = 20
 /** 除当前会话外最多保留这么多个投影，按最近打开顺序淘汰；淘汰的会话再次打开时重新分页加载 */
 export const MAX_INACTIVE_VIEWS = 6
-/** 合并显示高频文本增量；原始通知仍逐条进入历史加载缓冲，保留 eventSeq 边界。 */
-const STREAM_FLUSH_MS = 33
 
 export const useSessions = create<SessionsState>((set, get) => {
-  const historyBuffers = new Map<string, BufferedEvent[]>()
+  const historyBuffers = new HistoryBuffers()
   const historyLoads = new Map<string, { mode: HistoryLoad; promise: Promise<void> }>()
   // 立即发送的消息进入对话后定位过去。插入本轮的消息等待期间已固定在消息流末尾，读入时正值新一段输出，
   // 定位会解除贴底并把它顶到视口上沿，画面跳一下且不再跟随输出，所以不定位。
   const revealQueued = new Set<string>()
   const isSteer = (origin: unknown) => (origin as { type?: unknown } | undefined)?.type === 'steer'
-  const streamingUpdates = new Map<string, SessionNotification[]>()
-  let streamTimer: ReturnType<typeof setTimeout> | undefined
-  const flushStreaming = (id: string) => {
-    const updates = streamingUpdates.get(id)
-    if (!updates) return
-    streamingUpdates.delete(id)
-    if (!streamingUpdates.size) { clearTimeout(streamTimer); streamTimer = undefined }
+  const streaming = createStreamingUpdates((id, updates) => {
     set(state => {
       const view = state.views[id]
       if (!view) return state
       const next = updates.reduce((current, update) => applyUpdate(current, update, defaultIds), view)
       return next === view ? state : { views: { ...state.views, [id]: next } }
     })
-  }
-  const clearStreaming = () => {
-    clearTimeout(streamTimer)
-    streamTimer = undefined
-    streamingUpdates.clear()
-  }
+  })
+  const flushStreaming = streaming.flush, clearStreaming = streaming.clear
   /** 最近打开的会话，越靠后越新 */
   const recentViews: string[] = []
   const patchView = (id: string, fn: (v: SessionView) => SessionView) => {
@@ -158,6 +161,31 @@ export const useSessions = create<SessionsState>((set, get) => {
   const patchSummary = (id: string, patch: Partial<SessionSummary>) => set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) }))
 
   const connection = createConnection({ setReconnectAt: (at) => set({ reconnectAt: at }), retry: () => void get().init() })
+  const historyRefresh = createHistoryRefresh({
+    visible: id => Boolean(get().views[id]), latest: id => get().views[id]?.newerCursor === null,
+    revision: id => get().views[id]?.historySeq,
+    mark: id => patchView(id, view => ({ ...view, newMessages: true })), wait: id => historyLoads.get(id)?.promise,
+    load: async id => { await loadHistory(id, 'refresh', null); const view = get().views[id]; return view && !view.historyError ? view.historySeq ?? null : null },
+  })
+  const queueReader = createQueueReader({
+    load: async sessionId => {
+      const current = connection.epoch(), agent = await connect()
+      if (!connection.current(current)) throw new Error('Account changed')
+      return clientSessionReads.request<SessionQueueResponse>(agent, '_monkeyai/session/queue', { sessionId, action: 'get' })
+    },
+    apply: snapshot => onSessionState({ ...snapshot, state: {}, finish: false }),
+    failed: (id, error) => patchView(id, view => ({ ...view, queueError: errorMessage(error) })),
+  })
+  const stateReader = createStateReader({
+    enabled: id => Boolean(get().views[id]) && clientSessionReads.stateAvailable(),
+    load: async id => {
+      const current = connection.epoch(), agent = await connect()
+      if (!connection.current(current)) throw new Error('Account changed')
+      return clientSessionReads.request<SessionStateDetails>(agent, '_monkeyai/session/state/get', { sessionId: id })
+    },
+    apply: value => { onSessionState(value, true); patchView(value.sessionId, view => ({ ...view, stateError: undefined })) },
+    failed: (id, error) => patchView(id, view => ({ ...view, stateError: errorMessage(error) })),
+  })
   const attention = createAttention({ get, set, nextId: defaultIds.nextId, cancelInteractions: (id) => interactions.cancelAll(id) })
   const setStatus = (id: string, status: SessionStatus) => {
     patchView(id, (v) => ({ ...v, status }))
@@ -169,7 +197,15 @@ export const useSessions = create<SessionsState>((set, get) => {
     const summary = get().sessions.find((session) => session.id === id)
     set((state) => ({ views: { ...state.views, [id]: { ...emptyView(id, summary?.cwd ?? ''), ...summary } } }))
   }
-  const interactions = createInteractions({ views: () => get().views, patchView, ensureView, setStatus, syncRequest: attention.syncRequest, nextId: defaultIds.nextId })
+  const interactions = createInteractions({ views: () => get().views, patchView, ensureView, setStatus, syncRequest: attention.syncRequest, nextId: defaultIds.nextId,
+    readInteraction: (reference, signal) => clientInteractionReads.read(reference, signal),
+    submitAnswer: async request => {
+      const agent = await connect()
+      const result = await requestWithRecovery(agent, '_monkeyai/session/interaction/answer', { ...request })
+      await acknowledgeOperation(result)
+    },
+    failed: error => notifyError(error),
+  })
 
   const touchView = (id: string) => {
     const index = recentViews.indexOf(id)
@@ -177,6 +213,9 @@ export const useSessions = create<SessionsState>((set, get) => {
     recentViews.push(id)
   }
   const forgetView = (id: string) => {
+    historyRefresh.forget(id)
+    stateReader.forget(id)
+    queueReader.forget(id)
     const index = recentViews.indexOf(id)
     if (index >= 0) recentViews.splice(index, 1)
   }
@@ -198,20 +237,15 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
 
   const onUpdate = (notification: SessionNotification) => {
+    const accepted = stateReader.update(notification)
+    if (!accepted) return
+    notification = accepted
     const { sessionId, update, _meta } = notification
     if (update.sessionUpdate === 'tool_call_update' && (update.status === 'completed' || update.status === 'failed')) sessionsHooks.onActivitySettled()
     if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
     if ((update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') && update.content.type === 'text' && !_meta?.files && !_meta?.messageFiles) {
       if (!get().views[sessionId]) return
-      const pending = streamingUpdates.get(sessionId)
-      if (pending) pending.push(notification)
-      else streamingUpdates.set(sessionId, [notification])
-      // 后台窗口可能节流定时器；限制积压，避免无界保留通知对象。
-      if (pending && pending.length >= 256) { flushStreaming(sessionId); return }
-      streamTimer ??= setTimeout(() => {
-        streamTimer = undefined
-        for (const id of [...streamingUpdates.keys()]) flushStreaming(id)
-      }, STREAM_FLUSH_MS)
+      streaming.push(notification)
       return
     }
     patchView(sessionId, (v) => applyUpdate(v, notification, defaultIds))
@@ -228,33 +262,14 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (message.queueMessageId && revealQueued.delete(sessionId + ':' + message.queueMessageId) && !isSteer(message.origin)) get().revealMessage(sessionId, message.id, null)
   }
 
-  const onSessionState = (notification: SessionStateNotification, replay = false) => {
-    const { sessionId, state, finish, eventSeq } = notification
-    if (!replay && (finish || (state.status && state.status !== 'running') || state.tasks?.some(task => task.status !== 'running'))) sessionsHooks.onActivitySettled()
-    historyBuffers.get(sessionId)?.push({ type: 'state', value: notification, seq: eventSeq })
-    // 运行时宣告新的子会话：通知带着它的身份和工作目录，列表里还没有就加上（侧栏不列它）
-    if (state.parent && typeof state.cwd === 'string' && !get().sessions.some((s) => s.id === sessionId)) {
-      const summary: SessionSummary = { id: sessionId, cwd: state.cwd, projectId: state.projectId, isDefaultWorkspace: state.isDefaultWorkspace, title: state.title ?? '', status: state.status ?? 'running', updatedAt: state.updatedAt ?? '', parent: state.parent, agent: state.agent }
-      set((st) => ({ sessions: [...st.sessions, summary] }))
-    }
-    patchView(sessionId, (v) => applyState(v, notification))
-    const summary = summaryFromState(notification)
-    if (summary) patchSummary(sessionId, summary)
-    // 子会话的结果回到父会话里，不单独提醒
-    const child = Boolean(state.parent || get().views[sessionId]?.parent || get().sessions.find((s) => s.id === sessionId)?.parent)
-    const patched = get().views[sessionId]
-    const agentsRunning = hasRunningAgents(patched)
-    if (child) { /* 不提醒 */ }
-    else if (state.status && !replay) attention.trackStatus(sessionId, state.status, notification.queueContinues, agentsRunning)
-    // 后台子代理收尾只带 tasks、不带 status：轮次早就 idle 了，这一刻才是真的干完
-    else if (state.tasks && !replay && patched?.status) attention.trackStatus(sessionId, patched.status, false, agentsRunning)
-    else if (!replay && notification.queue?.submittingId && !notification.queue.dispatchingId && notification.queue.messages.some(message => message.id === notification.queue!.submittingId)) attention.trackStatus(sessionId, 'running')
-    const view = get().views[sessionId]
-    if (finish && view && !replay) {
-      if (view.newerCursor !== null) patchView(sessionId, (v) => ({ ...v, newMessages: true }))
-      else void loadHistory(sessionId, 'refresh', null)
-    }
-  }
+  const stateEvents = createStateEvents({
+    view: id => get().views[id], summary: id => get().sessions.find(item => item.id === id),
+    add: summary => set(value => ({ sessions: [...value.sessions, summary] })), patchView, patchSummary, attention,
+    buffer: value => historyBuffers.get(value.sessionId)?.push({ type: 'state', value, seq: value.eventSeq }),
+    queue: (id, seq) => { void queueReader.read(id, seq).catch(() => {}) },
+    refresh: id => { void loadHistory(id, 'refresh', null) },
+  })
+  const onSessionState = (notification: SessionStateNotification, replay = false) => stateEvents(stateReader.notice(notification), replay)
 
   /** 置顶与归档：列表先按乐观值更新，运行时答复后以它为准，失败恢复原值 */
   const setFlags = async (id: string, request: { pinned?: boolean; archived?: boolean }, optimistic: Partial<SessionSummary>) => {
@@ -284,21 +299,26 @@ export const useSessions = create<SessionsState>((set, get) => {
       forgetSessionDrafts(id)
       historyBuffers.delete(id)
       historyLoads.delete(id)
-      streamingUpdates.delete(id)
+      streaming.forget(id)
     }
     set((st) => ({ views: Object.fromEntries(Object.entries(st.views).filter(([id]) => !gone.has(id))), sessions: st.sessions.filter((s) => !gone.has(s.id)), ...(st.subagent && gone.has(st.subagent) ? { subagent: null } : {}) }))
   }
 
   const onDisconnect = () => {
-    for (const id of [...streamingUpdates.keys()]) flushStreaming(id)
+    const remote = windowTarget()?.transport === 'relay'
+    for (const id of Object.keys(get().views)) interactions.cancelAll(id, true)
+    streaming.flushAll()
     clearStreaming()
     connection.lost()
+    queueReader.clear()
+    historyRefresh.clear()
+    stateReader.clear()
     revealQueued.clear()
     historyBuffers.clear()
     historyLoads.clear()
-    // 断线时正在运行的会话都被中断：点亮圆点，进入会话即清。还挂着的子代理和后台命令一并算停止，
-    // 不然侧栏会凭这些残留的任务一直显示正在执行
-    for (const id of attention.running) attention.mark(id, 'interrupted')
+    // 远程断线只失去观察能力，保留最近确认的执行状态；横幅说明状态等待同步。
+    // 本机 runtime 退出继续沿用中断投影。
+    if (!remote) for (const id of attention.running) attention.mark(id, 'interrupted')
     attention.running.clear()
     sessionsHooks.onReset()
     set((st) => ({
@@ -308,22 +328,25 @@ export const useSessions = create<SessionsState>((set, get) => {
       notifications: [],
       views: Object.fromEntries(
         Object.entries(st.views).map(([id, v]) => {
-          v.ask?.resolve({ outcome: { outcome: 'cancelled' } })
-          v.question?.resolve({ cancelled: true })
-          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, queueSeq: undefined, toolProgress: undefined, status: v.status === 'running' ? 'interrupted' : v.status, tasks: v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
+          return [id, { ...v, loading: null, sending: false, configuring: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
         }),
       ),
-      sessions: st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
+      sessions: remote ? st.sessions : st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
     }))
   }
 
   setHandlers({
     onUpdate,
     onMessage,
+    onHistoryChanged: change => {
+      historyRefresh.changed(change)
+      if (change.messageId && change.queueMessageId && revealQueued.delete(change.sessionId + ':' + change.queueMessageId) && !change.steer) get().revealMessage(change.sessionId, change.messageId, null)
+    },
     onSessionState,
     onSessionDeleted: (sessionId) => dropSessions([sessionId]),
     onPermission: interactions.onPermission,
     onQuestion: interactions.onQuestion,
+    onInteractionRequest: interactions.onReference,
     onRequestCancelled: interactions.onRequestCancelled,
     onToolProgress: (progress) => patchView(progress.sessionId, (v) => applyToolProgress(v, progress)),
     onToolSummary: (summary) => patchView(summary.sessionId, (v) => applyToolSummary(v, summary)),
@@ -335,6 +358,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   /** 设计会话的风格选择等状态在设计能力那边：打开会话时要一次。不管结果如何，等待标记都要清掉，页面才会按手头的状态继续 */
   const refreshDesign = (id: string) => {
+    if (windowTarget()?.transport === 'relay') { patchView(id, view => ({ ...view, designPending: false })); return }
     const current = connection.epoch()
     void designCall<DesignTaskState>('design_state', { sessionId: id }).then(design => {
       // 等应答期间用户已经在这个页面选过风格：那份选择比刚回来的旧状态新；连接换过代的应答不用
@@ -342,18 +366,9 @@ export const useSessions = create<SessionsState>((set, get) => {
     }).catch(() => {}).finally(() => { if (get().views[id]) patchView(id, view => ({ ...view, designPending: false })) })
   }
 
-  const configure = async <T>(id: string, method: string, params: unknown): Promise<T | undefined> => {
-    const current = connection.epoch()
-    patchView(id, (v) => ({ ...v, configuring: true }))
-    try {
-      const agent = await connect()
-      if (!connection.current(current)) return
-      const result = await agent.request<T>(method, params)
-      return connection.current(current) ? result : undefined
-    } finally {
-      if (connection.current(current)) patchView(id, (v) => ({ ...v, configuring: false }))
-    }
-  }
+  const configure = createSessionConfigurator({ connect, epoch: connection.epoch, current: connection.current,
+    view: id => get().views[id], patch: patchView, refresh: id => loadHistory(id, 'refresh', null),
+  })
 
   /**
    * 读一页历史并落进 view。单个会话同一时间只有一个历史请求：滚动触发的拼接在忙时直接放弃（哨兵还会再触发），
@@ -374,35 +389,40 @@ export const useSessions = create<SessionsState>((set, get) => {
       views: { ...st.views, [id]: { ...(st.views[id] ?? emptyView(id, st.sessions.find((s) => s.id === id)?.cwd ?? '')), loading: mode, historyError: undefined } },
     }))
     // 加载期间到达的实时事件先缓冲，页面落地后只回放序号在页面之后的那些
-    const buffered: BufferedEvent[] = []
-    historyBuffers.set(id, buffered)
+    const buffer = historyBuffers.begin(id)
     loading.promise = (async () => {
       try {
         const agent = await connect()
         const direction = mode === 'older' || mode === 'newer' ? mode : mode === 'jump' ? 'newer' : undefined
-        const page = await agent.request<SessionHistoryPage>('_monkeyai/session/messages', {
-          sessionId: id,
-          limit: HISTORY_PAGE_SIZE,
-          ...(cursor ? { cursor } : {}),
-          ...(direction ? { direction } : {}),
-        })
-        if (!connection.current(current) || !get().views[id]) return
-        patchView(id, (v) => applyPage(v, page, mode, buffered))
-        patchSummary(id, summaryFromPage(page))
-        historyBuffers.delete(id)
-        historyLoads.delete(id)
-        for (const event of replayable(buffered, page.eventSeq)) {
-          if (event.type === 'update') onUpdate(event.value)
-          else if (event.type === 'message') onMessage(event.value)
-          else onSessionState(event.value, true)
+        for (let attempt = 0; attempt < HISTORY_READ_ATTEMPTS; attempt++) {
+          const page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', {
+            sessionId: id,
+            limit: HISTORY_PAGE_SIZE,
+            ...(cursor ? { cursor } : {}),
+            ...(direction ? { direction } : {}),
+          })
+          if (!connection.current(current) || !get().views[id] || historyBuffers.get(id) !== buffer) return
+          if (!buffer.coveredBy(page.eventSeq)) { if (attempt + 1 < HISTORY_READ_ATTEMPTS) continue; throw new Error(ErrorCode.historySyncOverflow) }
+          const buffered = buffer.events()
+          patchView(id, (v) => applyPage(v, page, mode, buffered))
+          stateReader.cover(id, page.eventSeq)
+          patchSummary(id, summaryFromPage(page))
+          historyBuffers.delete(id)
+          historyLoads.delete(id)
+          for (const event of replayable(buffered, page.eventSeq)) {
+            if (event.type === 'update') onUpdate(event.value)
+            else if (event.type === 'message') onMessage(event.value)
+            else onSessionState(event.value, true)
+          }
+          flushStreaming(id)
+          // 会话页打开过大纲的，历史每变一次就同步刷新，新一轮的条目才会带上运行时的 id 和游标
+          if (get().views[id]?.outline) void loadOutline(id)
+          return
         }
-        flushStreaming(id)
-        // 会话页打开过大纲的，历史每变一次就同步刷新，新一轮的条目才会带上运行时的 id 和游标
-        if (get().views[id]?.outline) void loadOutline(id)
       } catch (error) {
         if (connection.current(current)) patchView(id, (v) => ({ ...v, loading: null, historyError: (error as Error).message }))
       } finally {
-        if (historyBuffers.get(id) === buffered) historyBuffers.delete(id)
+        if (historyBuffers.get(id) === buffer) historyBuffers.delete(id)
         if (historyLoads.get(id) === loading) historyLoads.delete(id)
       }
     })()
@@ -477,10 +497,14 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
 
     reset: () => {
+      for (const id of Object.keys(get().views)) interactions.cancelAll(id, true)
       clearStreaming()
       // 断开之前先把没写完的草稿送出去：请求已经进了端口就会送达，之后再关不影响
       flushDrafts()
       connection.dispose()
+      queueReader.clear()
+      historyRefresh.clear()
+      stateReader.clear()
       setDraftWriter(null)
       revealQueued.clear()
       // 账号切换或删除：上一个账号的文字不能留在内存里。盘上的不动，切回来会重新读出来
@@ -580,6 +604,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 
     create: async (cwd, text, options = {}, attachments = []) => {
+      if (options.design && windowTarget()?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) throw new Error('Account changed')
@@ -588,10 +613,11 @@ export const useSessions = create<SessionsState>((set, get) => {
       const { design: selection, ...rest } = options
       const designPayload = selection ? { ...selection } : { profile: 'media', required: false }
       const capabilities = host.features?.design === false ? undefined : { design: designPayload }
-      const r = await agent.request(methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, capabilities } })
+      const recovery = { text, attachments, messageId: crypto.randomUUID() }
+      const r = await requestWithRecovery<NewSessionResponse>(agent, methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, capabilities } }, recovery)
       if (!connection.current(current)) throw new Error('Account changed')
       const id = r.sessionId
-      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; capabilities?: Record<string, Record<string, unknown>>; skippedCapabilities?: string[] }
+      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; mediaImageModelId?: string; mediaVideoModelId?: string; capabilities?: Record<string, Record<string, unknown>>; skippedCapabilities?: string[] }
       // 可选能力（普通任务点名 design 只为生图）不在线时运行时会如实回报，别让用户以为生图能用
       if (meta.skippedCapabilities?.includes('design')) toast.warning(i18next.t('capabilities.designSkipped'))
       const workspace = meta.cwd ?? cwd
@@ -604,6 +630,7 @@ export const useSessions = create<SessionsState>((set, get) => {
             isDefaultWorkspace: meta.isDefaultWorkspace,
             projectId: meta.projectId,
             model: meta.model,
+            mediaImageModelId: meta.mediaImageModelId, mediaVideoModelId: meta.mediaVideoModelId,
             expertId: meta.expertId,
             thinking: meta.thinking ?? null,
             design,
@@ -627,11 +654,15 @@ export const useSessions = create<SessionsState>((set, get) => {
         ],
       }))
       pruneViews(id)
-      await get().send(id, text, attachments)
+      try {
+        await get().send(id, text, attachments, [], recovery.messageId)
+        if (!connection.current(current)) throw new Error('Account changed')
+      } catch (error) { await recoverOperation(r); throw error }
+      await acknowledgeOperation(r)
       return id
     },
 
-    send: async (id, text, attachments = [], canvasNodes = []) => {
+    send: async (id, text, attachments = [], canvasNodes = [], messageId) => {
       const current = connection.epoch()
       const view = get().views[id]
       if (view?.status !== 'running' && !view?.queue?.submittingId && (view?.newerCursor !== null || view?.loading)) await loadHistory(id, 'latest', null)
@@ -642,7 +673,8 @@ export const useSessions = create<SessionsState>((set, get) => {
       try {
         // 设计会话：画布上选中的图片跟着这条消息一起发给模型（设计能力给出文件，节点 ID 让消息里的画布节点对上附件）
         const selected = get().views[id]?.design ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id }).catch(() => []) : []
-        await get().queue({ sessionId: id, action: 'add', id: crypto.randomUUID(), text, attachments: [...attachments.map(file => ({ name: file.name, uri: file.uri })), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true })
+        await get().queue({ sessionId: id, action: 'add', id: messageId ?? crypto.randomUUID(), text, attachments: [...queueAttachments(attachments), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true })
+        if (connection.current(current)) await clientOperations.acknowledgeCreation(id)
       } finally {
         if (connection.current(current)) patchView(id, v => ({ ...v, sending: false }))
       }
@@ -656,12 +688,20 @@ export const useSessions = create<SessionsState>((set, get) => {
       try {
         const agent = await connect()
         if (!connection.current(current)) throw new Error('Account changed')
-        const response = await agent.request<SessionQueueResponse>('_monkeyai/session/queue', request)
+        const prepared = await clientUploads.prepare(agent, request)
+        if (!connection.current(current)) throw new Error('Account changed')
+        const response = await requestWithRecovery<SessionQueueResponse | SessionQueueReceipt>(agent, '_monkeyai/session/queue', prepared)
         if (!connection.current(current)) {
           if ('editId' in request) throw new Error('Connection changed')
           return
         }
-        if (response?.queue) patchView(request.sessionId, view => applyState(view, { ...response, state: {}, finish: false }))
+        if (response && 'queueChanged' in response) {
+          // 写入已经确认；后续只读失败不能让用户误以为发送失败而重发。
+          try { await queueReader.read(request.sessionId, response.eventSeq) } catch (error) { if (request.action === 'get') throw error }
+        } else if (response?.queue) patchView(request.sessionId, view => applyState(view, { ...response, state: {}, finish: false }))
+        if (!connection.current(current)) return
+        await acknowledgeOperation(response)
+        void clientUploads.acknowledge(prepared)
       } catch (error) {
         if (revealKey) revealQueued.delete(revealKey)
         if (connection.current(current) && request.action === 'get') patchView(request.sessionId, view => ({ ...view, queueError: errorMessage(error) }))
@@ -670,8 +710,11 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
 
     cancel: async (id) => {
+      const current = connection.epoch(), view = get().views[id]
+      const target = view?.executionId ? { executionId: view.executionId } : view?.queue?.preparationId ? { preparationId: view.queue.preparationId } : undefined
       const agent = await connect()
-      await agent.notify(methods.agent.session.cancel, { sessionId: id })
+      if (!connection.current(current)) throw new Error('Account changed')
+      await cancelWithRecovery(agent, id, target)
     },
 
     answer: interactions.answer,
@@ -699,7 +742,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
 
     setMediaModels: async (id, models) => {
-      await configure(id, '_monkeyai/session/media-models/set', { sessionId: id, ...models })
+      const result = await configure<Pick<SessionInfo, 'mediaImageModelId' | 'mediaVideoModelId'>>(id, '_monkeyai/session/media-models/set', { sessionId: id, ...models })
+      if (result) patchView(id, v => ({ ...v, mediaImageModelId: result.mediaImageModelId, mediaVideoModelId: result.mediaVideoModelId }))
     },
 
     compact: async (id) => {
@@ -730,8 +774,8 @@ export const useSessions = create<SessionsState>((set, get) => {
       const agent = await connect()
       if (!connection.current(current)) return
       // 工作区是否一起删是扩展字段，只在勾选时带上，走标准方法的 _meta
-      await agent.request(methods.agent.session.delete, { sessionId: id, ...(options?.deleteWorkspace ? { _meta: { deleteWorkspace: true } } : {}) })
-      if (connection.current(current)) dropSessions([id])
+      const receipt = await requestWithRecovery(agent, methods.agent.session.delete, { sessionId: id, ...(options?.deleteWorkspace ? { _meta: { deleteWorkspace: true } } : {}) })
+      if (connection.current(current)) { dropSessions([id]); await acknowledgeOperation(receipt) }
     },
 
     showSubagent: (id) => set({ subagent: id, ...(id ? { subagentList: false } : {}) }),
@@ -752,9 +796,10 @@ export const useSessions = create<SessionsState>((set, get) => {
       const current = connection.epoch()
       const agent = await connect()
       if (!connection.current(current)) return undefined
-      const result = await agent.request<SessionsDeleteResult>('_monkeyai/sessions/delete', { sessionIds, ...(options?.deleteWorkspace ? { deleteWorkspace: true } : {}) })
+      const result = await requestWithRecovery<SessionsDeleteResult>(agent, '_monkeyai/sessions/delete', { sessionIds, ...(options?.deleteWorkspace ? { deleteWorkspace: true } : {}) })
       if (!connection.current(current)) return undefined
       dropSessions(result.deleted)
+      await acknowledgeOperation(result)
       return result
     },
   }

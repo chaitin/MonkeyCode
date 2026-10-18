@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议方法表与真实 runtime。
+ * [OUTPUT]: 验证每个方法的实现与参数拒绝。
+ * [POS]: 跨进程方法表契约回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { methodContract } from '@monkeyai/protocol'

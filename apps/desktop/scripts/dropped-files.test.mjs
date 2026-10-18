@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 preload 桥接、现代文件路径适配与文件替身。
- * [OUTPUT]: 验证拖入与粘贴文件的路径、字节和 IPC 参数。
+ * [OUTPUT]: 验证拖入与粘贴文件的路径、字节、远程大小限制和 IPC 参数。
  * [POS]: preload 注入边界回归；保留现代 getPathForFile 的空路径和异常行为。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,13 +16,13 @@ const code = ts.transpileModule(readFileSync(new URL('../src/preload/bridge.ts',
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-function fixture(paths) {
+function fixture(paths, remote = false) {
   const requests = []
   let host
   const metadata = [{ name: '照片 #1.jpg', uri: 'file:///fixture/photo.jpg', size: 200000 }]
   const electron = {
     contextBridge: { exposeInMainWorld: (_name, value) => { host = value } },
-    ipcRenderer: { on() {}, invoke: async (...args) => { requests.push(args); return metadata } },
+    ipcRenderer: { on() {}, invoke: async (...args) => { requests.push(args); return args[0] === 'devices:target' ? remote ? { transport: 'relay' } : null : metadata } },
     webUtils: { getPathForFile: (file) => paths.get(file) ?? '' },
   }
   const exports = {}
@@ -30,6 +30,7 @@ function fixture(paths) {
     (name) => {
       if (name === 'electron') return electron
       if (name === '@monkeyai/host-bridge') return { ACP_CLOSED_MESSAGE: 'closed', ACP_PORT_MESSAGE: 'port' }
+      if (name === '@monkeyai/protocol') return require(name)
       throw new Error('Unexpected import: ' + name)
     }, exports, { platform: 'darwin' }, {},
   )
@@ -60,11 +61,19 @@ test('pasting reads bytes only for pathless clipboard files and sends copied fil
   const f = fixture(new Map([[file, '/fixture/copied.pdf']]))
   assert.deepEqual(await f.host.resolvePastedFiles([file,screenshot]), f.metadata)
   assert.equal(reads, 1)
-  assert.deepEqual(f.requests, [['attachments:paste', [{path:'/fixture/copied.pdf'}, {name:'image.png',data}]]])
+  assert.deepEqual(f.requests, [['devices:target'], ['attachments:paste', [{path:'/fixture/copied.pdf'}, {name:'image.png',data}]]])
 })
 
 test('a failed clipboard file read does not send an incomplete paste batch', async () => {
   const f = fixture(new Map())
   await assert.rejects(f.host.resolvePastedFiles([{name:'image.png',arrayBuffer:async () => { throw new Error('clipboard unavailable') }}]), /clipboard unavailable/)
-  assert.deepEqual(f.requests, [])
+  assert.deepEqual(f.requests, [['devices:target']])
+})
+
+test('remote paste rejects an oversized clipboard file before allocating its bytes', async () => {
+  const f = fixture(new Map(), true)
+  let reads = 0
+  await assert.rejects(f.host.resolvePastedFiles([{ name: 'large.png', size: 64 * 1024 * 1024 + 1, arrayBuffer: async () => { reads++; return new ArrayBuffer(0) } }]), /upload_too_large/)
+  assert.equal(reads, 0)
+  assert.deepEqual(f.requests, [['devices:target']])
 })

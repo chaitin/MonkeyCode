@@ -1,0 +1,20 @@
+/**
+ * [INPUT]: 依赖现有账号业务 RPC 的方法名称和错误信封。
+ * [OUTPUT]: 定义账号请求白名单、类型与响应；不包含会话执行或宿主管理方法。
+ * [POS]: 工作台到控制端账号代理的窄接口；方法白名单由主进程再次校验。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+export const ACCOUNT_REQUEST_METHODS = [
+  '_monkeyai/billing/account', '_monkeyai/billing/entries', '_monkeyai/feedback/submit',
+  '_monkeyai/resources/connectors/credentials', '_monkeyai/resources/connectors/credentials/get',
+  '_monkeyai/resources/connectors/credentials/create', '_monkeyai/resources/connectors/credentials/update',
+  '_monkeyai/resources/connectors/credentials/revoke', '_monkeyai/resources/connectors/test',
+  '_monkeyai/resources/connectors/tools', '_monkeyai/resources/connectors/authorize',
+  '_monkeyai/resources/connectors/authorization',
+] as const
+
+export type AccountRequestMethod = (typeof ACCOUNT_REQUEST_METHODS)[number]
+export type AccountResponse<T> = { result: T; error?: never } | { error: { code: number; message: string; data?: unknown }; result?: never }
+export function isAccountRequestMethod(method: string): method is AccountRequestMethod {
+  return (ACCOUNT_REQUEST_METHODS as readonly string[]).includes(method)
+}

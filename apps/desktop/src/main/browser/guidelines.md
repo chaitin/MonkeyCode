@@ -4,14 +4,14 @@
 
 成员清单：
 
-- `setup.ts`：按宿主能力装配控制服务、桥接与 IPC；停用只公开不可用状态。
-- `capability.ts`：将浏览器服务映射成 runtime 的能力清单和会话回调。
-- `mcp-server.ts`：回环 MCP 的工具枚举与调用入口，校验浏览器凭据。
-- `native-bridge.ts`：启动 Native Messaging 桥接进程，收发分帧消息。
-- `native-registration.ts`：读取扩展标识、写入或删除各平台的本机宿主注册。
-- `operations.ts`：按账号保存操作与产物记录。
-- `research.ts`：在内置浏览器执行搜索和页面读取，跟随用户上报的可见状态。
-- `service.ts`：协调浏览器会话、授权、操作和能力调用。
-- `uploads.ts`：为获准的浏览器操作提供受限文件上传租约。
+- `capability.ts`：注册浏览器引擎服务和远程只读界面服务，同步能力生命周期。
+- `mcp-server.ts`：回环 HTTP 与两种 MCP 路由，校验 bearer、Origin 和请求大小。
+- `service.ts`：浏览器会话授权、执行与只读查询，按账号和会话隔离。
+- `native-bridge.ts`：接收原生宿主连接，关联浏览器扩展请求与应答。
+- `native-registration.ts`：按平台写入原生宿主登记，并保存本安装实例的标记。
+- `operations.ts`：保存浏览器操作与产物，记录关联原工具调用。
+- `research.ts`：通过内嵌浏览器检索和读取页面，使用已登记的本机工作台接收事件，协调用户可见性与会话作用域。
+- `setup.ts`：按宿主能力将浏览器接入账号、runtime 与桌面生命周期，停用仅公开不可用状态。
+- `uploads.ts`：为浏览器上传暂存副本，按会话限制生命周期并回收。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

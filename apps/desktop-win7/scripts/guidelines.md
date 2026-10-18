@@ -17,10 +17,11 @@
 - `ensure-electron.mjs`：独立校验官方摘要后准备本机构建用 Electron 22。
 - `fetch-encoding.test.mjs`：验证 Undici 解压层数补丁与失败后的连接可用性。
 - `frames.test.mjs`：验证同 session 规则合并、默认拒绝、未知身份与销毁回收。
-- `platform-smoke.mjs`：真实 Electron 22 验证检查更新 IPC、状态广播、渲染崩溃恢复，以及网络、视图、HTML、截图与 PTY；不能替代 Win7 验收。
+- `platform-smoke.mjs`：真实 Electron 22 验证更新 IPC、广播和崩溃恢复，以及设备分区、工作台移动、预览、截图与 PTY；不能替代 Win7 验收。
 - `preload.test.mjs`：验证原型路径 getter 不接受页面伪造属性。
 - `prepare-resources.mjs`：重建图标和字体镜像，移除过期文件；编码 NSIS 探针到独立资源目录。
-- `startup-smoke.mjs`：启动实际入口，验证登录页、能力与 profile；不注册系统协议。
+- `startup-smoke.mjs`：启动实际入口，定位工作台页面验证登录、能力和 profile；不把底层空白窗口当作界面。
+- `runtime-ipc-smoke.mjs`：真实 Electron 22 工作台验证端点、设备、状态和广播；崩溃重载使旧来源失效；--modern 验证现代宿主，账号和外部进程使用隔离替身。
 - `update-signature.test.mjs`：验证共享 Windows 公司名和 DN 配置、摘要、路径替换与安装授权握手。
 - `update-wiring.test.mjs`：验证更新控制器接入公司名配置、验签、摘要与运行时暂停／恢复。
 

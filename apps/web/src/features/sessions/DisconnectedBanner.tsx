@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话连接状态、固定窗口目标、重连排期与本地化文案。
+ * [OUTPUT]: 展示断线原因、重试入口及远程执行状态待同步提示。
+ * [POS]: 会话连接的界面反馈；连接中断不代表远程任务停止。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
@@ -6,6 +12,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { friendlyError } from '@/shared/errors'
 import { useSessions } from './store'
 import { ErrorCode } from '@monkeyai/protocol'
+import { windowTarget } from '@/services/host'
 
 /** 距下次自动重连的整秒数；没有排期时为 null */
 function useCountdown(at: number | null): number | null {
@@ -35,6 +42,7 @@ export function DisconnectedBanner() {
       <Spinner />
       <AlertDescription className="flex flex-wrap items-center gap-2">
         <span>{text}</span>
+        {windowTarget()?.transport === 'relay' && <span>{t('session.remoteDisconnectedHint')}</span>}
         {seconds !== null && <span className="text-muted-foreground">{t('session.reconnectIn', { seconds })}</span>}
         <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => void retry()}>
           {t('session.retry')}

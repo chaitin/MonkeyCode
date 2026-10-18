@@ -7,6 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "export": "node scripts/export.ts",
+    "vectors:device-proof": "node scripts/device-proof-vectors.mjs",
     "test": "node --test test/*.test.ts",
     "test:engine": "node --test engine/*.test.ts"
   },

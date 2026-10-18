@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖 Electron 类型、宿主能力契约与 Web 请求类型。
- * [OUTPUT]: 定义宿主身份、能力、传输、更新安全、NativeView 与平台安装接口。
+ * [OUTPUT]: 定义宿主身份、传输、更新安全、原生视图、工作台与平台安装接口。
  * [POS]: 桌面版本差异边界；业务只能读取已安装实现，平台不依赖主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { Rectangle, WebContents } from 'electron'
+import type { Rectangle, WebContents, WebPreferences } from 'electron'
 import type { HostFeatures } from '@monkeyai/host-bridge'
 
 export interface NativeView {
@@ -17,6 +17,16 @@ export interface NativeView {
   canGoForward(): boolean
   goBack(): void
   goForward(): void
+}
+
+/** 业务页面及其原生预览共同移动；窗口身份与工作台身份分别保存。 */
+export interface NativeWorkbench {
+  readonly webContents: WebContents
+  setBounds(bounds: Rectangle): void
+  setVisible(visible: boolean): void
+  move(windowId: number): void
+  createView(partition: string, options?: { detachWhenHidden?: boolean }): NativeView
+  dispose(): void
 }
 
 export type ProtocolHandler = (request: Request) => Response | Promise<Response>
@@ -38,12 +48,13 @@ export interface DesktopPlatform {
   readonly userDataEnvironment: string
   readonly WebSocket: typeof WebSocket
   readonly designProviderEntry?: string
+  createWorkbench(ownerId: number, windowId: number, preferences: WebPreferences): NativeWorkbench
   createView(ownerId: number, partition: string, options?: { detachWhenHidden?: boolean }): NativeView
   registerAppProtocol(scheme: string, handler: ProtocolHandler): void
   registerPreviewProtocol(partition: string, scheme: string, handler: ProtocolHandler): void
   /** 默认保护主界面的子 frame，保留主 frame 与 about:blank/srcdoc；显式 allow 则校验每个 frame。 */
   protectFrames(contentsId: number, allow?: (url: string) => boolean): void
-  fetch(input: string, init?: RequestInit): Promise<Response>
+  fetch(input: string | Request, init?: RequestInit): Promise<Response>
 }
 
 let platform: DesktopPlatform | undefined

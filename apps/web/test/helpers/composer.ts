@@ -40,6 +40,9 @@ export function fixture() {
   let files: unknown[] = []
   const drops: unknown[][] = []
   const pastes: unknown[][] = []
+  let uploadAvailability = { remote: false, available: true }
+  let remoteWindow = false
+  const discarded: string[] = []
   let resolveDrop = async (_files: unknown[]) => files
   let resolvePaste = async (_files: unknown[]) => files
   const host: { kind: string; platform: string; pickFiles?: () => Promise<unknown[]>; resolveDroppedFiles?: (files: unknown[]) => Promise<unknown[]>; resolvePastedFiles?: (files: unknown[]) => Promise<unknown[]> } = {
@@ -59,7 +62,7 @@ export function fixture() {
     ]
   }
   const dependencies: Record<string, unknown> = {
-    react: { useState, useId: () => 'skill-menu', useRef: (value: unknown) => useState({ current: value })[0], useEffect: () => {}, useLayoutEffect: () => {}, useImperativeHandle: (ref: { current: unknown } | undefined, create: () => unknown) => { if (ref) ref.current = create() } },
+    react: { useState, useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(), useId: () => 'skill-menu', useRef: (value: unknown) => useState({ current: value })[0], useEffect: () => {}, useLayoutEffect: () => {}, useImperativeHandle: (ref: { current: unknown } | undefined, create: () => unknown) => { if (ref) ref.current = create() } },
     'react/jsx-runtime': jsx,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
@@ -69,7 +72,8 @@ export function fixture() {
     '@monkeyai/ui/components/tooltip': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
-    '@/services/host': { host },
+    '@/services/host': { host, windowTarget: () => remoteWindow ? { transport: 'relay' } : null },
+    '@/services/acp/uploads': { clientUploads: { subscribe: () => () => {}, getSnapshot: () => uploadAvailability, discard: async (uri: string) => { discarded.push(uri) } } },
     '@/shared/errors': errors,
     '@/shared/notify-error': { notifyError: (error: unknown) => { if (!errors.isReportedError(error)) notifications.push(errors.errorMessage(error)) } },
     './composer.css': {},
@@ -97,6 +101,9 @@ export function fixture() {
     notifications,
     drops,
     pastes,
+    discarded,
+    uploads: (available: boolean) => { remoteWindow = true; uploadAvailability = { remote: true, available } },
+    uploadsUnknown: () => { remoteWindow = true; uploadAvailability = { remote: false, available: true } },
     resolver: (value: typeof resolveDrop) => { resolveDrop = value },
     pasteResolver: (value: typeof resolvePaste) => { resolvePaste = value },
     removePasteResolver: () => { delete host.resolvePastedFiles },

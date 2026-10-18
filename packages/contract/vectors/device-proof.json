@@ -1,0 +1,151 @@
+[
+  {
+    "hello": {
+      "type": "hello",
+      "tunnel_version": 1,
+      "channel_kind": "control",
+      "intent": "publish",
+      "machine_id": "11111111-1111-4111-8111-111111111111",
+      "execution_public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+      "boot_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Win <工作> & 😀 第二行",
+      "platform": "windows",
+      "arch": "amd64",
+      "deployment_mode": "desktop_managed",
+      "protocols": {
+        "acp": [
+          1
+        ],
+        "runtime_api": [
+          1
+        ]
+      }
+    },
+    "challenge": {
+      "type": "challenge",
+      "server_id": "33333333-3333-4333-8333-333333333333",
+      "owner_user_id": "44444444-4444-4444-8444-444444444444",
+      "challenge_id": "55555555-5555-4555-8555-555555555555",
+      "nonce": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+      "ttl_ms": 60000,
+      "server_time": "2026-10-13T03:04:05.123456789Z",
+      "grant_id": "66666666-6666-4666-8666-666666666666",
+      "registration_version": 42
+    },
+    "input": "WyJtb25rZXlhaS5lbmRwb2ludC5wcm9vZi52MSIsWzEsImNvbnRyb2wiLCJwdWJsaXNoIiwiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIiwiQTZFSHZfUE9FTDRkY04wWTUwdkFtV2ZrMWpDYnBRMWZIZHlHWkJKVk1iZyIsIjIyMjIyMjIyLTIyMjItNDIyMi04MjIyLTIyMjIyMjIyMjIyMiIsIldpbiBcdTAwM2Plt6XkvZxcdTAwM2UgXHUwMDI2IPCfmIBcdTIwMjjnrKzkuozooYwiLCJ3aW5kb3dzIiwiYW1kNjQiLCJkZXNrdG9wX21hbmFnZWQiLDAsZmFsc2UsWzFdLFsxXV0sWyIzMzMzMzMzMy0zMzMzLTQzMzMtODMzMy0zMzMzMzMzMzMzMzMiLCI0NDQ0NDQ0NC00NDQ0LTQ0NDQtODQ0NC00NDQ0NDQ0NDQ0NDQiLCI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrIiw2MDAwMCwiMjAyNi0xMC0xM1QwMzowNDowNS4xMjM0NTY3ODlaIiwiNjY2NjY2NjYtNjY2Ni00NjY2LTg2NjYtNjY2NjY2NjY2NjY2Iiw0Ml1d",
+    "signature": "4X6623lRwPcIruvDtNPW0nNk4Qz4v-LXljcbL5DXWPDnfOtA30K8iFFvJ-wwATC0lgBGaopy0ZfPMDA4LwfOBA",
+    "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+  },
+  {
+    "hello": {
+      "type": "hello",
+      "tunnel_version": 1,
+      "channel_kind": "control",
+      "intent": "bind_identity",
+      "machine_id": "11111111-1111-4111-8111-111111111111",
+      "execution_public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+      "boot_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Win <工作> & 😀 第二行",
+      "platform": "windows",
+      "arch": "amd64",
+      "deployment_mode": "desktop_managed",
+      "protocols": {
+        "acp": [
+          1
+        ],
+        "runtime_api": [
+          1
+        ]
+      }
+    },
+    "challenge": {
+      "type": "challenge",
+      "server_id": "33333333-3333-4333-8333-333333333333",
+      "owner_user_id": "44444444-4444-4444-8444-444444444444",
+      "challenge_id": "55555555-5555-4555-8555-555555555555",
+      "nonce": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+      "ttl_ms": 60000,
+      "server_time": "2026-10-13T03:04:05.123456789Z",
+      "grant_id": "66666666-6666-4666-8666-666666666666",
+      "registration_version": 42
+    },
+    "input": "WyJtb25rZXlhaS5lbmRwb2ludC5wcm9vZi52MSIsWzEsImNvbnRyb2wiLCJiaW5kX2lkZW50aXR5IiwiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIiwiQTZFSHZfUE9FTDRkY04wWTUwdkFtV2ZrMWpDYnBRMWZIZHlHWkJKVk1iZyIsIjIyMjIyMjIyLTIyMjItNDIyMi04MjIyLTIyMjIyMjIyMjIyMiIsIldpbiBcdTAwM2Plt6XkvZxcdTAwM2UgXHUwMDI2IPCfmIBcdTIwMjjnrKzkuozooYwiLCJ3aW5kb3dzIiwiYW1kNjQiLCJkZXNrdG9wX21hbmFnZWQiLDAsZmFsc2UsWzFdLFsxXV0sWyIzMzMzMzMzMy0zMzMzLTQzMzMtODMzMy0zMzMzMzMzMzMzMzMiLCI0NDQ0NDQ0NC00NDQ0LTQ0NDQtODQ0NC00NDQ0NDQ0NDQ0NDQiLCI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrIiw2MDAwMCwiMjAyNi0xMC0xM1QwMzowNDowNS4xMjM0NTY3ODlaIiwiNjY2NjY2NjYtNjY2Ni00NjY2LTg2NjYtNjY2NjY2NjY2NjY2Iiw0Ml1d",
+    "signature": "VJ_sMRX_hifOvn7PlBD0Ba8h7bNxLtM0nHHC5sEK4dsgKc-t5H0rPzLM0SO0xTf_rtnPE8GaaoPaygfT9j1oBw",
+    "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+  },
+  {
+    "hello": {
+      "type": "hello",
+      "tunnel_version": 1,
+      "channel_kind": "data",
+      "intent": "attach",
+      "machine_id": "11111111-1111-4111-8111-111111111111",
+      "execution_public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+      "boot_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Win <工作> & 😀 第二行",
+      "platform": "windows",
+      "arch": "amd64",
+      "deployment_mode": "desktop_managed",
+      "lease_epoch": 123,
+      "protocols": {
+        "acp": [
+          1
+        ],
+        "runtime_api": [
+          1
+        ]
+      }
+    },
+    "challenge": {
+      "type": "challenge",
+      "server_id": "33333333-3333-4333-8333-333333333333",
+      "owner_user_id": "44444444-4444-4444-8444-444444444444",
+      "challenge_id": "55555555-5555-4555-8555-555555555555",
+      "nonce": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+      "ttl_ms": 60000,
+      "server_time": "2026-10-13T03:04:05.123456789Z",
+      "grant_id": "66666666-6666-4666-8666-666666666666",
+      "registration_version": 42
+    },
+    "input": "WyJtb25rZXlhaS5lbmRwb2ludC5wcm9vZi52MSIsWzEsImRhdGEiLCJhdHRhY2giLCIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJBNkVIdl9QT0VMNGRjTjBZNTB2QW1XZmsxakNicFExZkhkeUdaQkpWTWJnIiwiMjIyMjIyMjItMjIyMi00MjIyLTgyMjItMjIyMjIyMjIyMjIyIiwiV2luIFx1MDAzY-W3peS9nFx1MDAzZSBcdTAwMjYg8J-YgFx1MjAyOOesrOS6jOihjCIsIndpbmRvd3MiLCJhbWQ2NCIsImRlc2t0b3BfbWFuYWdlZCIsMTIzLGZhbHNlLFsxXSxbMV1dLFsiMzMzMzMzMzMtMzMzMy00MzMzLTgzMzMtMzMzMzMzMzMzMzMzIiwiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiNTU1NTU1NTUtNTU1NS00NTU1LTg1NTUtNTU1NTU1NTU1NTU1IiwiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRayIsNjAwMDAsIjIwMjYtMTAtMTNUMDM6MDQ6MDUuMTIzNDU2Nzg5WiIsIjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsNDJdXQ",
+    "signature": "udbHFkfsMewLgHOHp6dfKNw7-csOQ3RfjuUesriji5UVzxRYRtpQq-8okJwiLL409PCEvgHgji7pFQYHHa5lAA",
+    "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+  },
+  {
+    "hello": {
+      "type": "hello",
+      "tunnel_version": 1,
+      "channel_kind": "control",
+      "intent": "publish",
+      "machine_id": "11111111-1111-4111-8111-111111111111",
+      "execution_public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+      "boot_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Mac <工作> & 😀",
+      "platform": "macos",
+      "arch": "arm64",
+      "deployment_mode": "desktop_managed",
+      "protocols": {
+        "acp": [
+          1
+        ],
+        "runtime_api": [
+          1
+        ]
+      }
+    },
+    "challenge": {
+      "type": "challenge",
+      "server_id": "33333333-3333-4333-8333-333333333333",
+      "owner_user_id": "44444444-4444-4444-8444-444444444444",
+      "challenge_id": "55555555-5555-4555-8555-555555555555",
+      "nonce": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+      "ttl_ms": 60000,
+      "server_time": "2026-10-13T03:04:05.123456789Z",
+      "grant_id": "66666666-6666-4666-8666-666666666666",
+      "registration_version": 42
+    },
+    "input": "WyJtb25rZXlhaS5lbmRwb2ludC5wcm9vZi52MSIsWzEsImNvbnRyb2wiLCJwdWJsaXNoIiwiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIiwiQTZFSHZfUE9FTDRkY04wWTUwdkFtV2ZrMWpDYnBRMWZIZHlHWkJKVk1iZyIsIjIyMjIyMjIyLTIyMjItNDIyMi04MjIyLTIyMjIyMjIyMjIyMiIsIk1hYyBcdTAwM2Plt6XkvZxcdTAwM2UgXHUwMDI2IPCfmIAiLCJtYWNvcyIsImFybTY0IiwiZGVza3RvcF9tYW5hZ2VkIiwwLGZhbHNlLFsxXSxbMV1dLFsiMzMzMzMzMzMtMzMzMy00MzMzLTgzMzMtMzMzMzMzMzMzMzMzIiwiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0IiwiNTU1NTU1NTUtNTU1NS00NTU1LTg1NTUtNTU1NTU1NTU1NTU1IiwiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRayIsNjAwMDAsIjIwMjYtMTAtMTNUMDM6MDQ6MDUuMTIzNDU2Nzg5WiIsIjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsNDJdXQ",
+    "signature": "CleO2xF8j8YhYMTHJySU-RdpbO_Nn0e2OzZf42-ir_K6JK_uLmnxu7HE6Hl5YfXFYXPs3-_hdupgkQW4jiU9Bg",
+    "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+  }
+]

@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
+	"github.com/chaitin/MonkeyAI/runtime/internal/device"
+	"github.com/chaitin/MonkeyAI/runtime/internal/filegrant"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -126,10 +129,6 @@ func (a *App) registerWorkspace() {
 		if err != nil {
 			return nil, err
 		}
-		files, err := a.requireFiles()
-		if err != nil {
-			return nil, err
-		}
 		var ttl time.Duration
 		value, hasTTL := p["ttl"].(float64)
 		if hasTTL {
@@ -139,6 +138,17 @@ func (a *App) registerWorkspace() {
 		rel, err := workspace.LinkPath(stored.Cwd, root, p["path"].(string))
 		if err != nil {
 			return nil, jsonrpc.InvalidParams(err.Error())
+		}
+		if authorization := access.FromContext(ctx); authorization != nil {
+			purpose := filegrant.Resource
+			if value, ok := p["purpose"].(string); ok {
+				purpose = value
+			}
+			return a.remoteFileLink(ctx, device.FileRef{Identity: authorization.Authority().Identity(), SessionID: id, Path: rel}, purpose)
+		}
+		files, err := a.requireFiles()
+		if err != nil {
+			return nil, err
 		}
 		url, err := files.service.Link(id, rel, ttl, hasTTL)
 		if err != nil {

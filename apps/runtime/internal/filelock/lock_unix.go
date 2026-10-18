@@ -1,5 +1,9 @@
 //go:build !windows
 
+// [INPUT]: 依赖 Unix flock 和文件句柄。
+// [OUTPUT]: 提供平台 Lock、内容写入和释放。
+// [POS]: filelock 的 Unix 实现；锁文件保留以维持互斥范围。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package filelock
 
 import (

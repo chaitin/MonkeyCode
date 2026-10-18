@@ -1,3 +1,7 @@
+// [INPUT]: 依赖工作区文件表、Git 和文本规范化。
+// [OUTPUT]: 提供有界模糊搜索、查询规范化与索引回收。
+// [POS]: 输入框文件引用的候选源；索引按工作区隔离。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package workspace
 
 import (

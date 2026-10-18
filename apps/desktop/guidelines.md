@@ -14,6 +14,9 @@
 
 子模块：
 
+两版安装包均在 bin 中保留 runtime 构建生成的第三方许可。
+打包后逐字节核对许可，拒绝缺失或旧版本内容。
+
 - [resources/guidelines.md](resources/guidelines.md)
 - [scripts/guidelines.md](scripts/guidelines.md)
 - [src/guidelines.md](src/guidelines.md)：现代入口、平台边界、共享主进程与 preload。

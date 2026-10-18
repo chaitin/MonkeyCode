@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主偏好读写、广播与 Zustand。
+ * [OUTPUT]: 提供界面偏好校验、恢复、保存与跨工作台同步。
+ * [POS]: Web 的设备级界面偏好，持久化由宿主承担。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import { host } from '@/services/host'
 
@@ -69,10 +75,15 @@ interface PrefsState extends Prefs {
   update(patch: Partial<Prefs>): void
 }
 
+let observingHost = false
 export const usePrefs = create<PrefsState>((set) => ({
   ...DEFAULT_PREFS,
   hydrated: false,
   hydrate: async () => {
+    if (!observingHost && host.onPrefsChanged) {
+      observingHost = true
+      host.onPrefsChanged(value => set(sanitize(value)))
+    }
     const saved = await host.getPrefs()
     set({ ...DEFAULT_PREFS, ...sanitize(saved), hydrated: true })
   },

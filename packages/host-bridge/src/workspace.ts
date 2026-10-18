@@ -4,9 +4,13 @@
  * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { DeviceFileLink, DeviceIdentity } from '@monkeyai/protocol'
+
 export interface WorkspaceScope {
   accountId: string
   sessionId: string
+  /** 由主进程按窗口绑定填入；不采信 renderer 自报目标。 */
+  device?: DeviceIdentity
 }
 export interface HtmlPreviewHost {
   /** 为已经读出的 HTML 分配独立来源；文件读取仍经 ACP。 */
@@ -23,7 +27,7 @@ export interface HtmlPreviewHost {
 }
 export interface OfficePreviewHost {
   /** 为工作区里的 office 文件（docx/pptx/xlsx）建立本地预览会话，返回预览页地址。 */
-  create(scope: WorkspaceScope, path: string): Promise<{ id: string; url: string }>
+  create(scope: WorkspaceScope, path: string, remoteLink?: DeviceFileLink): Promise<{ id: string; url: string }>
   show(url: string, bounds: BrowserBounds): Promise<void>
   hide(url: string): Promise<void>
   capture(url: string): Promise<string>

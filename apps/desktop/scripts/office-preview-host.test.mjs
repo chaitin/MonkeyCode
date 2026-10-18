@@ -154,6 +154,41 @@ function fixture() {
 
 const scope = { accountId: 'account-a', sessionId: 'session-a' }
 
+test('remote Office sources use device-scoped cache entries and never call the local runtime', async () => {
+  const f = fixture(), host = new f.module.OfficePreviewHost(), owner = f.owner()
+  const device = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' }
+  const other = { ...device, machineId: '20000000-0000-4000-8000-000000000003' }
+  const downloads = []
+  const source = name => ({ size: 12, fingerprint: 'same-size-and-time', assertCurrent() {}, download: async path => { downloads.push(name); writeFileSync(path, name) } })
+  const first = await host.create(owner, { ...scope, device }, 'report.docx', source('first-device'))
+  await host.create(owner, { ...scope, device }, 'report.docx', source('first-device'))
+  await host.create(owner, { ...scope, device: other }, 'report.docx', source('second-device'))
+  assert.deepEqual(downloads, ['first-device', 'second-device'])
+  assert.deepEqual(f.runtimeCalls, [])
+  assert.equal(f.http.gets.length, 0)
+  host.release(scope.accountId, scope.sessionId, undefined, true)
+  assert.equal(f.views[0].destroyed, false, 'local session deletion must not close a remote preview')
+  host.revoke(owner, first.url)
+  host.release()
+})
+
+test('a remote scope without a trusted source cannot fall back to local files', async () => {
+  const f = fixture(), host = new f.module.OfficePreviewHost()
+  const device = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' }
+  await assert.rejects(host.create(f.owner(), { ...scope, device }, 'report.docx'), /remote_files_unavailable/)
+  assert.deepEqual(f.runtimeCalls, [])
+})
+
+test('a target change after source download cannot create a view or a reusable cache entry', async () => {
+  const f = fixture(), host = new f.module.OfficePreviewHost()
+  const device = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' }
+  let current = true
+  const source = { size: 5, fingerprint: 'snapshot', assertCurrent() { if (!current) throw new Error('device_target_changed') }, download: async path => { writeFileSync(path, 'bytes'); current = false } }
+  await assert.rejects(host.create(f.owner(), { ...scope, device }, 'report.docx', source), /device_target_changed/)
+  assert.equal(f.views.length, 0)
+  assert.equal(f.cache.cacheGet(f.cache.officeCacheKey({ ...scope, device }, 'report.docx'), 'snapshot'), null)
+})
+
 test('a cache miss pulls the linked /files URL, caches it, uploads it, and returns the preview URL', async () => {
   const f = fixture()
   const host = new f.module.OfficePreviewHost()
@@ -172,7 +207,7 @@ test('a cache miss pulls the linked /files URL, caches it, uploads it, and retur
 test('a fresh cache hit skips the runtime /files link and the download', async () => {
   const f = fixture()
   const temp = f.srcFile()
-  f.cache.cachePut('/a.docx', '1024:111', temp)
+  f.cache.cachePut(f.cache.officeCacheKey(scope, '/a.docx'), '1024:111', temp)
   const host = new f.module.OfficePreviewHost()
   await host.create(f.owner(), scope, '/a.docx')
   assert.deepEqual(f.runtimeCalls.map(call => call.method), ['_monkeyai/workspace/stat'])
@@ -201,7 +236,7 @@ test('rejects a file that does not exist', async () => {
 
 test('the preview view is isolated, denies windows, and only navigates to the preview server origin', async () => {
   const f = fixture()
-  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  f.cache.cachePut(f.cache.officeCacheKey(scope, '/a.docx'), '1024:111', f.srcFile())
   const host = new f.module.OfficePreviewHost()
   const { url } = await host.create(f.owner(), scope, '/a.docx')
   const view = f.views[0]
@@ -222,7 +257,7 @@ test('the preview view is isolated, denies windows, and only navigates to the pr
 
 test('revoke closes the view and best-effort releases the server session', async () => {
   const f = fixture()
-  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  f.cache.cachePut(f.cache.officeCacheKey(scope, '/a.docx'), '1024:111', f.srcFile())
   const owner = f.owner()
   const host = new f.module.OfficePreviewHost()
   const { url } = await host.create(owner, scope, '/a.docx')
@@ -237,7 +272,7 @@ test('revoke closes the view and best-effort releases the server session', async
 
 test('revoke aborts the in-flight upload instead of leaving an orphaned POST', async () => {
   const f = fixture()
-  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  f.cache.cachePut(f.cache.officeCacheKey(scope, '/a.docx'), '1024:111', f.srcFile())
   const owner = f.owner()
   const host = new f.module.OfficePreviewHost()
   const { url } = await host.create(owner, scope, '/a.docx')
@@ -251,7 +286,7 @@ test('revoke aborts the in-flight upload instead of leaving an orphaned POST', a
 
 test('the preview view gets the current color scheme without taking keyboard focus when shown', async () => {
   const f = fixture()
-  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  f.cache.cachePut(f.cache.officeCacheKey(scope, '/a.docx'), '1024:111', f.srcFile())
   const owner = f.owner()
   const host = new f.module.OfficePreviewHost()
   const { url } = await host.create(owner, scope, '/a.docx')
@@ -264,7 +299,7 @@ test('the preview view gets the current color scheme without taking keyboard foc
 
 test('a visible Office preview keeps rendering without activating MonkeyAI', async () => {
   const f = fixture()
-  f.cache.cachePut('/a.docx', '1024:111', f.srcFile())
+  f.cache.cachePut(f.cache.officeCacheKey(scope, '/a.docx'), '1024:111', f.srcFile())
   const owner = f.owner(), host = new f.module.OfficePreviewHost()
   const { url } = await host.create(owner, scope, '/a.docx')
   owner.setFocused(false)
@@ -278,7 +313,7 @@ test('a window keeps at most the per-owner limit and evicts the oldest hidden vi
   const owner = f.owner()
   const host = new f.module.OfficePreviewHost()
   const limit = f.module.MAX_OFFICE_PREVIEWS_PER_OWNER
-  for (let i = 0; i < limit; i++) f.cache.cachePut(`/f${i}.docx`, '1:1', f.srcFile())
+  for (let i = 0; i < limit; i++) f.cache.cachePut(f.cache.officeCacheKey(scope, `/f${i}.docx`), '1:1', f.srcFile())
   for (let i = 0; i < limit; i++) await host.create(owner, scope, `/f${i}.docx`)
   assert.equal(f.views.length, limit)
   await host.create(owner, scope, '/extra.docx')

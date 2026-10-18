@@ -1,22 +1,26 @@
 /**
- * [INPUT]: 依赖宿主 terminal、延迟加载的 xterm、主题和剪贴板快捷键。
- * [OUTPUT]: 提供TerminalPane，连接会话终端、回放输出并同步输入与尺寸。
- * [POS]: workspace 终端入口；卸载时解除附着，终端进程由宿主保持。
+ * [INPUT]: 依赖终端服务、xterm 显示器、主题、剪贴板和独立的宿主错误提示。
+ * [OUTPUT]: 提供本机与远程终端界面、输入接管、明确新建/结束及恢复提示。
+ * [POS]: workspace 终端显示入口；隐藏只解除附着，进程由目标 runtime 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { RefreshIcon } from '@hugeicons/core-free-icons'
 import type { ITheme, Terminal } from '@xterm/xterm'
+import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import { browserUrl } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from '@monkeyai/ui/components/context-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { browserUrl, type TerminalEvent, type TerminalState, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { clientTerminals } from '@/services/terminal/index.ts'
 import { host } from '@/services/host'
+import { friendlyError } from '@/shared/errors'
+import { notifyError } from '@/shared/notify-error'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { useWorkspacePanel } from './store'
 import { terminalShortcut, terminalShortcutLabel, type TerminalClipboardAction } from './terminal-clipboard'
+import { createTerminalDisplay, type WorkspaceTerminalDisplay } from './terminal-display'
+import { TerminalListDialog } from './TerminalListDialog'
 import '@xterm/xterm/css/xterm.css'
 
 // 选区颜色跟随主题：xterm 默认是 30% 的白色，叠在浅色背景上看不出选中了什么
@@ -45,209 +49,133 @@ function clipboardAction(term: Terminal, action: TerminalClipboardAction | 'clea
 
 export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active: boolean }) {
   const { t } = useTranslation()
+  const entry = useMemo(() => clientTerminals.session(scope), [scope.accountId, scope.sessionId])
+  const state = useSyncExternalStore(entry.subscribe, entry.snapshot)
+  const support = useSyncExternalStore(clientTerminals.subscribe, clientTerminals.snapshot)
   const container = useRef<HTMLDivElement>(null)
-  const current = useRef<TerminalState | null>(null)
-  const [state, setState] = useState<TerminalState | null>(null)
-  const [error, setError] = useState(false)
-  const [revision, setRevision] = useState(0)
+  const display = useRef<WorkspaceTerminalDisplay | null>(null)
+  const dark = useIsDark()
+  const theme = useRef(dark); theme.current = dark
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden')
   const [hasSelection, setHasSelection] = useState(false)
-  const dark = useIsDark()
-  const theme = useRef(dark)
-  const terminal = useRef<Terminal | null>(null)
+  const [listOpen, setListOpen] = useState(false)
+  const [linkNotice, setLinkNotice] = useState<string | null>(null)
+  const [endRequested, setEndRequested] = useState(false)
+  const [shellTitle, setShellTitle] = useState('')
+  const focused = useRef(false)
+  useEffect(() => { if (state.activeLimitReached) setListOpen(true) }, [state.activeLimitReached])
   useEffect(() => {
-    const change = () => setVisible(document.visibilityState !== 'hidden')
-    document.addEventListener('visibilitychange', change)
-    return () => document.removeEventListener('visibilitychange', change)
+    const changed = () => setVisible(document.visibilityState !== 'hidden')
+    document.addEventListener('visibilitychange', changed)
+    return () => document.removeEventListener('visibilitychange', changed)
   }, [])
+  useEffect(() => { display.current?.theme(terminalTheme(dark)) }, [dark])
   useEffect(() => {
-    theme.current = dark
-    if (terminal.current) terminal.current.options.theme = terminalTheme(dark)
-  }, [dark])
-  useEffect(() => {
-    if (!active || !visible || !container.current) return
-    if (!host.terminal || host.kind !== 'electron') {
-      setError(true)
-      return
-    }
-    let disposed = false,
-      ready = false,
-      id: string | null = null,
-      sequence = 0
-    const attachmentId = crypto.randomUUID()
-    const queued: TerminalEvent[] = []
-    const cleanup: (() => void)[] = []
-    setState(null)
-    setError(false)
-    current.current = null
-    const openLink = (url: string) => {
+    if (!active || !visible || !support || !container.current) return
+    let disposed = false
+    let observer: ResizeObserver | null = null
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null
+    let releaseKeys: (() => void) | null = null
+    let releaseTitle: (() => void) | null = null
+    const openLink = (text: string) => {
       try {
-        useWorkspacePanel.getState().browse(scope, browserUrl(url))
-      } catch {
-        /* 不打开终端输出中的非网页协议 */
-      }
+        const url = new URL(browserUrl(text))
+        if (entry.remote && (['localhost', '0.0.0.0', '[::1]', '[::]'].includes(url.hostname) || url.hostname.endsWith('.localhost') || /^127(?:\.\d{1,3}){3}$/.test(url.hostname))) { setLinkNotice(url.href); return }
+        if (entry.remote) { void host.openExternal(url.href).catch(error => notifyError(error)); return }
+        useWorkspacePanel.getState().browse(scope, url.href)
+      } catch { /* 终端链接只接受网页地址。 */ }
     }
-    const apply = (event: TerminalEvent) => {
-      if (!terminal.current || event.id !== id || event.sequence <= sequence) return
-      sequence = event.sequence
-      if (event.data)
-        terminal.current.write(event.data, () => {
-          if (!disposed && id) void host.terminal.acknowledge(scope, id, event.sequence).catch(() => {})
-        })
-      if (event.exitCode !== undefined) {
-        terminal.current.options.disableStdin = true
-        setState((previous) => (previous ? { ...previous, running: false, exitCode: event.exitCode } : previous))
-      }
+    const mount = async () => {
+      const cached = entry.display as WorkspaceTerminalDisplay | null
+      const current = cached ?? await createTerminalDisplay({ theme: terminalTheme(theme.current), input: data => entry.input(data), link: openLink })
+      if (disposed || !container.current) { if (!cached) current.dispose(); return }
+      display.current = current
+      focused.current = false
+      setShellTitle(current.title)
+      releaseTitle = current.subscribeTitle(() => setShellTitle(current.title))
+      current.link(openLink)
+      current.theme(terminalTheme(theme.current)); current.mount(container.current)
+      current.terminal.attachCustomKeyEventHandler(event => {
+        const action = terminalShortcut(event, host.platform, current.terminal.hasSelection())
+        if (!action) return true
+        if (action === 'paste' && !entry.snapshot().controlling) return false
+        event.preventDefault(); clipboardAction(current.terminal, action); return false
+      })
+      releaseKeys = () => current.terminal.attachCustomKeyEventHandler(() => true)
+      entry.show(current)
+      observer = new ResizeObserver(() => {
+        if (resizeTimer) clearTimeout(resizeTimer)
+        resizeTimer = setTimeout(() => {
+          const size = current.measure(), info = entry.snapshot().info
+          if (!disposed && size && info && (size.cols !== info.cols || size.rows !== info.rows)) entry.resize(size)
+        }, 100)
+      })
+      observer.observe(container.current)
     }
-    cleanup.push(
-      host.terminal.onData((event) => {
-        if (event.accountId !== scope.accountId || event.sessionId !== scope.sessionId) return
-        if (ready) apply(event)
-        else queued.push(event)
-      }),
-    )
-    void Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-web-links')])
-      .then(async ([xterm, fitModule, links]) => {
-        if (disposed || !container.current) return
-        const term = new xterm.Terminal({
-          fontFamily: 'Menlo, Consolas, monospace',
-          // 终端自己画字，同样读不了 CSS 变量：12 对应 --text-xs
-          fontSize: 12,
-          lineHeight: 1.25,
-          scrollback: 5000,
-          cursorBlink: true,
-          // vim、htop 之类接管了鼠标的程序里，按住 Option 拖动仍然可以选中文字
-          macOptionClickForcesSelection: true,
-          theme: terminalTheme(theme.current),
-          linkHandler: { activate: (_event, url) => openLink(url) },
-        })
-        terminal.current = term
-        // 复制、粘贴不交给系统菜单：Windows / Linux 没有对应的原生快捷键，macOS 也不依赖应用菜单是否存在
-        term.attachCustomKeyEventHandler((event) => {
-          const action = terminalShortcut(event, host.platform, term.hasSelection())
-          if (!action) return true
-          event.preventDefault()
-          clipboardAction(term, action)
-          return false
-        })
-        const fit = new fitModule.FitAddon()
-        term.loadAddon(fit)
-        term.loadAddon(new links.WebLinksAddon((_event, url) => openLink(url)))
-        term.open(container.current)
-        fit.fit()
-        const resize = new ResizeObserver(() => {
-          if (disposed || !container.current?.clientWidth || !container.current.clientHeight) return
-          fit.fit()
-          if (id) void host.terminal.resize(scope, id, term.cols, term.rows).catch(() => {})
-        })
-        resize.observe(container.current)
-        cleanup.push(
-          () => resize.disconnect(),
-          () => {
-            term.dispose()
-            if (terminal.current === term) terminal.current = null
-          },
-        )
-        const input = term.onData((data) => {
-          if (!ready || !id) return
-          for (let start = 0; start < data.length; start += 16384)
-            void host.terminal.write(scope, id, data.slice(start, start + 16384)).catch(() => {
-              if (!disposed) setError(true)
-            })
-        })
-        const title = term.onTitleChange((value) => {
-          if (disposed) return
-          setState((previous) => previous ? { ...previous, title: value || current.current?.title || previous.title } : previous)
-        })
-        cleanup.push(() => input.dispose(), () => title.dispose())
-        const opened = await host.terminal.open(scope, term.cols, term.rows, attachmentId)
-        id = opened.id
-        if (disposed) {
-          void host.terminal.detach(scope, opened.id, attachmentId).catch(() => {})
-          return
-        }
-        current.current = opened
-        setState(opened)
-        sequence = opened.sequence
-        term.options.disableStdin = !opened.running
-        term.write(opened.output, () => {
-          if (disposed) return
-          ready = true
-          for (const event of queued.splice(0)) apply(event)
-          term.focus()
-        })
-      })
-      .catch(() => {
-        if (!disposed) setError(true)
-      })
+    void mount().catch(error => entry.report(error))
     return () => {
-      disposed = true
-      ready = false
-      for (const dispose of cleanup) dispose()
-      if (id) void host.terminal.detach(scope, id, attachmentId).catch(() => {})
+      disposed = true; observer?.disconnect(); releaseKeys?.(); releaseTitle?.()
+      if (resizeTimer) clearTimeout(resizeTimer)
+      if (display.current) display.current.element.remove()
+      display.current = null; entry.hide()
     }
-  }, [scope.accountId, scope.sessionId, active, visible, revision])
-  const restart = async () => {
-    try {
-      if (current.current) await host.terminal.close(scope, current.current.id)
-      setRevision((value) => value + 1)
-    } catch {
-      setError(true)
+  }, [entry, active, visible, support?.runtimeInstanceId])
+  useEffect(() => {
+    const current = display.current
+    if (!current) return
+    current.terminal.options.disableStdin = !state.controlling
+    if (state.phase === 'ready' && !focused.current) { current.terminal.focus(); focused.current = true }
+    if (state.controlling) {
+      const size = current.measure()
+      if (size && state.info && (size.cols !== state.info.cols || size.rows !== state.info.rows)) entry.resize(size)
     }
-  }
-  const act = (action: TerminalClipboardAction | 'clear') => {
-    if (terminal.current) clipboardAction(terminal.current, action)
-  }
+  }, [entry, state.phase, state.controlling, state.info?.cols, state.info?.rows])
+  const run = (action: Promise<unknown>) => { void action.catch(error => entry.report(error)) }
+  const create = () => run(entry.create(display.current?.measure() ?? { cols: 80, rows: 24 }))
+  const terminal = display.current?.terminal
+  const act = (action: TerminalClipboardAction | 'clear') => { if (terminal && (action !== 'paste' || state.controlling)) clipboardAction(terminal, action) }
   const menuItem = (action: TerminalClipboardAction, disabled: boolean) => (
     <ContextMenuItem disabled={disabled} onClick={() => act(action)}>
-      {t('workspace.terminal.' + action)}
-      <ContextMenuShortcut>{terminalShortcutLabel(action, host.platform)}</ContextMenuShortcut>
+      {t('workspace.terminal.' + action)}<ContextMenuShortcut>{terminalShortcutLabel(action, host.platform)}</ContextMenuShortcut>
     </ContextMenuItem>
   )
+  const ended = state.info && ['empty', 'exited', 'closed', 'failed'].includes(state.info.state)
+  const failure = state.error || state.info?.lastError
+  const busy = state.phase === 'loading' || state.phase === 'connecting' || state.info?.state === 'starting'
   return (
     <div className="workspace-terminal" data-dark={dark || undefined}>
-      <div className="workspace-pane-toolbar">
-        <span title={state?.title}><bdi>{state?.title || t('workspace.tabs.terminal')}</bdi></span>
-        <Button variant="ghost" size="icon-xs" title={t('workspace.terminal.restart')} aria-label={t('workspace.terminal.restart')} onClick={() => void restart()}>
-          <HugeiconsIcon icon={RefreshIcon} size={13} />
-        </Button>
+      <div className="workspace-pane-toolbar gap-2">
+        <span className="min-w-0 truncate" title={shellTitle || state.info?.shell}><bdi>{shellTitle || state.info?.shell || t('workspace.tabs.terminal')}</bdi></span>
+        {state.phase === 'ready' && !ended && <span className="text-xs text-muted-foreground">{t(state.controlling ? 'workspace.terminal.controlling' : 'workspace.terminal.observing')}</span>}
+        <div className="ml-auto flex items-center gap-1">
+          {!state.controlling && state.phase === 'ready' && state.info?.state === 'running' && <Button variant="ghost" size="xs" onClick={() => entry.claim()}>{t('workspace.terminal.claim')}</Button>}
+          <Button variant="ghost" size="xs" disabled={!support} onClick={() => setListOpen(true)}>{t('workspace.terminal.running')}</Button>
+          {state.info && ['starting', 'running'].includes(state.info.state) && <Button variant="ghost" size="xs" onClick={() => setEndRequested(true)}>{t('workspace.terminal.end')}</Button>}
+        </div>
       </div>
-      {/* Electron 没有默认右键菜单；xterm 自己会在右键时选中光标下的词，所以打开时再读一次选区 */}
-      <ContextMenu
-        onOpenChange={(open) => { if (open) setHasSelection(terminal.current?.hasSelection() ?? false) }}
-        onOpenChangeComplete={(open) => { if (!open) terminal.current?.focus() }}
-      >
+      <ContextMenu onOpenChange={open => { if (open) setHasSelection(display.current?.terminal.hasSelection() ?? false) }} onOpenChangeComplete={open => { if (!open) display.current?.terminal.focus() }}>
         <ContextMenuTrigger ref={container} className="workspace-terminal-screen" />
         <ContextMenuContent>
-          {menuItem('copy', !hasSelection)}
-          {menuItem('paste', !state?.running)}
-          <ContextMenuSeparator />
-          {menuItem('selectAll', !state)}
-          <ContextMenuItem disabled={!state} onClick={() => act('clear')}>{t('workspace.terminal.clear')}</ContextMenuItem>
+          {menuItem('copy', !hasSelection)}{menuItem('paste', !state.controlling)}<ContextMenuSeparator />
+          {menuItem('selectAll', !state.info)}
+          <ContextMenuItem disabled={!state.info} onClick={() => act('clear')}>{t('workspace.terminal.clear')}</ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      {error && (
-        <div className="workspace-terminal-notice" role="alert">
-          {t('workspace.terminal.error')}
-          <Button variant="ghost" size="xs" onClick={() => void restart()}>
-            {t('session.retry')}
-          </Button>
-        </div>
-      )}
-      {!state && !error && active && (
-        <div className="workspace-terminal-notice">
-          <Spinner className="size-3" />
-          {t('workspace.terminal.starting')}
-        </div>
-      )}
-      {state && !state.running && (
-        <div className="workspace-terminal-notice">
-          {t('workspace.terminal.exited', { code: state.exitCode ?? 0 })}
-          <Button variant="ghost" size="xs" onClick={() => void restart()}>
-            {t('workspace.terminal.new')}
-          </Button>
-        </div>
-      )}
+      {!support && <p className="workspace-terminal-notice" role="status">{t('errors.codes.terminal_unavailable')}</p>}
+      {busy && <div className="workspace-terminal-notice"><Spinner className="size-3" />{t('workspace.terminal.starting')}</div>}
+      {state.info?.outputTruncated && <p className="workspace-terminal-notice" role="status">{t('workspace.terminal.outputTruncated')}</p>}
+      {state.inputUnknown && <div className="workspace-terminal-notice" role="alert">{t('workspace.terminal.inputUnknown')}<Button variant="ghost" size="xs" onClick={() => entry.acknowledgeInput()}>{t('workspace.terminal.continueInput')}</Button></div>}
+      {state.historyLost && <div className="workspace-terminal-notice" role="alert">{t('errors.codes.terminal_history_lost')}<Button variant="ghost" size="xs" onClick={() => run(entry.recentOutput())}>{t('workspace.terminal.recent')}</Button></div>}
+      {failure && !state.historyLost && <div className="workspace-terminal-notice" role="alert">{friendlyError(failure, t)}{!state.stale && !ended && <Button variant="ghost" size="xs" onClick={() => run(entry.resume())}>{t('workspace.terminal.reconnect')}</Button>}</div>}
+      {ended && state.info && state.info.firstSeq > state.info.lastSeq && state.info.lastSeq > 0 && <p className="workspace-terminal-notice" role="status">{t('workspace.terminal.outputUnavailable')}</p>}
+      {support && (ended || state.stale) && !busy && <div className="workspace-terminal-notice">
+        {!failure && !state.stale && state.info && state.info.state !== 'empty' && (state.info.exitCode === undefined ? t('workspace.terminal.ended') : t('workspace.terminal.exited', { code: state.info.exitCode }))}
+        <Button variant="ghost" size="xs" disabled={state.info?.deleting} onClick={create}>{t('workspace.terminal.new')}</Button>
+      </div>}
+      {state.info?.state === 'closing' && <div className="workspace-terminal-notice">{t('workspace.terminal.closing')}<Button variant="ghost" size="xs" onClick={() => run(entry.end())}>{t('workspace.terminal.end')}</Button></div>}
+      {linkNotice && <div className="workspace-terminal-notice">{t('workspace.terminal.remoteLink')}<Button variant="ghost" size="xs" onClick={() => void navigator.clipboard.writeText(linkNotice).catch(error => notifyError(error))}>{t('workspace.terminal.copy')}</Button></div>}
+      {endRequested && <div className="workspace-terminal-notice" role="alert">{t('workspace.terminal.endHint')}<Button size="xs" variant="ghost" onClick={() => { setEndRequested(false); run(entry.end()) }}>{t('workspace.terminal.end')}</Button><Button size="xs" variant="ghost" onClick={() => setEndRequested(false)}>{t('common.cancel')}</Button></div>}
+      <TerminalListDialog open={listOpen} onOpenChange={setListOpen} />
     </div>
   )
 }

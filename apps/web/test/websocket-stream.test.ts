@@ -1,6 +1,12 @@
+/**
+ * [INPUT]: 依赖实际 WebSocket 握手适配与受控网络事件。
+ * [OUTPUT]: 验证业务子协议、握手期限、取消与 ACP 帧顺序。
+ * [POS]: ACP 与终端共用的握手回归，防止终端被 ACP 常量误拒绝。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { RUNTIME_ACP_SUBPROTOCOL, runtimeAcpTarget } from '@monkeyai/protocol'
+import { RUNTIME_ACP_SUBPROTOCOL, TERMINAL_SUBPROTOCOL, runtimeAcpTarget, runtimeTerminalTarget } from '@monkeyai/protocol'
 import { openWebSocket, webSocketStream } from '../src/services/acp/websocket-stream.ts'
 import { installFakeWebSocket, type FakeWebSocket } from './helpers/fake-websocket.ts'
 
@@ -29,6 +35,17 @@ test('opening resolves once the runtime selects the ACP subprotocol', async (t) 
   assert.equal(socket.onopen, null)
   assert.equal(socket.onclose, null)
   assert.deepEqual(socket.closes, [])
+})
+
+test('terminal handshake selects its own business subprotocol and rejects ACP', async t => {
+  const sockets = installFakeWebSocket(t)
+  const target = runtimeTerminalTarget({ httpBase: 'http://127.0.0.1:52011', token: 'secret' })
+  const opening = openWebSocket(target, new AbortController().signal)
+  sockets[0].open(TERMINAL_SUBPROTOCOL)
+  assert.equal(await opening, sockets[0])
+  const wrong = openWebSocket(target, new AbortController().signal)
+  sockets[1].open(RUNTIME_ACP_SUBPROTOCOL)
+  await assert.rejects(wrong, /protocol mismatch/)
 })
 
 test('a failed, foreign, slow or cancelled handshake rejects and closes the socket', async (t) => {

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 HTML 字符串与浏览器预览策略。
+ * [OUTPUT]: 提供预览文档封装和开发服务器入口判断。
+ * [POS]: 浏览器降级预览的纯文本边界，桌面原生预览由宿主另行提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { WORKSPACE_IMAGE_CSP_SOURCES } from '@monkeyai/protocol/html-artifact'
 
 /** 浏览器宿主的降级预览使用无同源权限的 iframe；桌面预览由独立原生视图承载。 */

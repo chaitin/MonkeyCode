@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本地化错误解析与 sonner 通知。
+ * [OUTPUT]: 提供去除重复报告的 notifyError 入口。
+ * [POS]: 界面操作失败的即时提示，不改变会话执行状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import i18next from 'i18next'
 import { toast } from 'sonner'
 import { friendlyError, isReportedError } from './errors'

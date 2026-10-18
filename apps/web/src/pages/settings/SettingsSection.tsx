@@ -19,6 +19,7 @@ import { errorMessage } from '@/shared/errors'
 import { ACCENTS, usePrefs, type Accent, type Theme } from '@/shared/prefs/store'
 import { AboutSection } from './sections/AboutSection'
 import { AccountSection } from './sections/AccountSection'
+import { DeviceDirectorySection } from './sections/DeviceDirectorySection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
 import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
@@ -123,6 +124,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
 
   const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
     account: AccountSection,
+    devices: DeviceDirectorySection,
     billing: BillingSection,
     models: ModelsSection,
     skills: SkillsSection,

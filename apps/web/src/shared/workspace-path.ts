@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工作区根路径、相对路径与 file URI 字符串。
+ * [OUTPUT]: 提供跨平台路径换算、目录名称与面包屑。
+ * [POS]: 界面路径展示的纯函数；实际文件访问仍由目标 runtime 校验。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 const normalize = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '')
 const absolute = (path: string) => path.startsWith('/') || /^[a-z]:\//i.test(path)
 

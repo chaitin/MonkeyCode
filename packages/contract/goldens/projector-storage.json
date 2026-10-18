@@ -3242,7 +3242,8 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 24,
-    "view_seq": 201
+    "view_seq": 201,
+    "configurationRevision": 2
   },
   "<id:1>/queue.json": {
     "paused": true,

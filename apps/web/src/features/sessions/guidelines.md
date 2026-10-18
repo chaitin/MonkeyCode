@@ -8,6 +8,8 @@
 
 成员清单：
 
+- `configuration.ts`：发送前捕获包括媒体模型在内的会话配置版本，冲突刷新但不重放，旧回执不覆盖新视图。
+
 - `AssistantMessage.tsx`：渲染单条助手消息，将正文与执行过程分组展示。
 - `AssistantMessageBoundary.tsx`：隔离单条消息的渲染异常，回退纯文本并提供重试。
 - `BackgroundActivity.tsx`：展示后台任务数量，点击进入任务列表。
@@ -15,17 +17,18 @@
 - `ComposerMenu.tsx`：组合输入区的更多操作菜单与能力子菜单。
 - `ComposerControls.tsx`：展示权限切换与上下文用量，压缩上下文等动作由输入框注入。
 - `ContinuationNotice.tsx`：说明后台任务触发的继续回复及任务来源。
-- `ConversationComposer.tsx`：组合草稿、附件与提交；首页三行、会话两行，类型和附件共用顶部内容行，Escape 按界面层级退出；`/` 选中未启用技能时交给页面启用，发送前等它完成；未下载的等下载完用包里的命令名补全。
+- `ConversationComposer.tsx`：组合草稿、附件与提交；首页三行、会话两行，类型和附件共用顶部内容行，Escape 按界面层级退出；`/` 选中未启用技能时交给页面启用，发送前等它完成；未下载的等下载完用包里的命令名补全。远程附件按协商能力启用，移除未提交附件回收本机引用。
 - `ConversationOutline.tsx`：测量消息位置并展示对话导航轨，跨历史区间的定位交给消息流。
 - `DesignNextStep.tsx`：展示设计后续动作，将选择交回页面。
 - `DesignResourcePicker.tsx`：检索设计资源并展示风格建议；窄栏使用带完整提示的图标入口，选择结果交回调用方。
-- `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例；视频任务入口保留展示但置灰禁用，提示暂不可用。
-- `DisconnectedBanner.tsx`：展示断线原因、重连倒计时与手动重试入口。
+- `DesignTaskPicker.tsx`：展示设计任务类别、资源选择入口与示例；视频任务入口保留展示但置灰禁用，提示暂不可用。远程设计入口禁用并说明原因，普通任务切换保持可用。
+- `DisconnectedBanner.tsx`：展示断线原因、重试入口与倒计时；远程窗口说明当前执行状态等待同步。
+- `OperationRecovery.tsx`：待确认提交的查询、定位、草稿恢复和资源回执；存储错误单独提示，重试显示进度、失败结果和诊断详情。恢复输入不会发送消息。
 - `ErrorNotice.tsx`：展示转录中的错误记录。
 - `FileMentionMenu.tsx`：展示工作区文件候选、加载状态与重试入口。
-- `MediaModelPicker.tsx`：宿主关闭设计时隐藏媒体入口；其余宿主显示生图与生视频模型，选择写入本会话，新建任务交给父组件。
+- `MediaModelPicker.tsx`：宿主关闭设计时隐藏入口；既有会话只回显 runtime 确认值，保存中禁用重复提交，失败可重试，新建任务由父组件持有选择。
 - `MessageMetadata.tsx`：展示消息日期、时间及复制和复用操作。
-- `PendingMessages.tsx`：展示待发送队列，提供编辑、删除、排序与立即发送动作。
+- `PendingMessages.tsx`：展示待发送队列与带设备身份的附件，提供编辑、删除、排序和立即发送动作。
 - `ReplyFiles.tsx`：展示本轮成功改动的文件摘要，文件打开动作交给页面。
 - `SessionHeader.tsx`：组合会话标题、项目与工作区入口。
 - `SessionNotifications.tsx`：消费会话提醒并触发界面与宿主通知。
@@ -36,7 +39,7 @@
 - `SubagentStep.tsx`：展示 Agent 调用的任务说明与结果，详细记录通过子会话打开。
 - `TaskProgress.tsx`：展示计划步骤与当前执行活动。
 - `ToolProgressSummary.tsx`：展示工具批次摘要与进度。
-- `TranscriptView.tsx`：用户正文的文件引用边框显式采用 primary-foreground；组合消息行、历史分页与贴底滚动，按消息隔离流式更新。
+- `TranscriptView.tsx`：用户正文的文件引用边框显式采用 primary-foreground；组合消息行、分页与贴底滚动；文件打开和图片读取保留设备引用。
 - `attention.ts`：保存会话待响应状态与提醒队列。
 - `composer.css`：输入框、附件、能力菜单和专家标识样式；普通与设计任务共用靠左的操作栏和靠右的发送按钮，导入 composer-layout。
 - `composer-layout.css`：编辑区、顶部内容行、画布外观和缩略图布局；顶部内容正常占位，新建设计任务保留项目选择底栏，已有设计会话隐藏底栏；展开面板与遮罩共用内容区边界。
@@ -46,11 +49,12 @@
 - `design-resource-picker.css`：设计资源检索与选择面板样式；按输入卡片宽度切换文字和图标入口。
 - `design-system-catalog.ts`：读取内置设计系统目录。
 - `design-system-zh.ts`：提供设计系统名称与分类的中文映射。
-- `drafts.ts`：缓存按账号与会话隔离的草稿，通过注入的写入口保存到运行时。
+- `drafts.ts`：缓存按账号与会话隔离的草稿；保留本机上传源或执行设备文件引用，经注入入口保存。
 - `execution-trace.css`：助手执行过程与工具步骤的展示样式。
 - `hooks.ts`：定义会话与其他 feature 的协作回调，由 app 组合根接线。
 - `initial-design-preferences.ts`：组装设计资源偏好，并按账号与会话保存偏好。
-- `interactions.ts`：收口审批与提问的回答、取消和失效动作。
+- `interactions.ts`：按会话排队展示审批与提问；远程版本化回答经持久请求提交，旧撤回不关闭新请求，自动断线只放弃等待。
+- `InteractionCards.tsx`：审批与提问卡片；按服务标签展示审批工具摘要；正文加载和失败时只显示等待或重试，提问按交互版本重建选择状态。
 - `media-preview.ts`：从成功的媒体工具调用提取安全路径，通知预览订阅者。
 - `mention-query.ts`：解析与补全输入框中的文件引用，生成消息中的引用片段。
 - `mention-search.ts`：防抖查询文件候选，缓存结果并隔离过期响应。
@@ -63,11 +67,17 @@
 - `session-status.ts`：统一会话标记优先级、状态展示与项目状态汇总。
 - `skill-commands.ts`：解析输入开头的技能命令，按命令名、显示名和说明筛选候选并合并内置命令。
 - `steer-wait.ts`：筛选待接收补充指令，并判断等待原因。
-- `store.ts`：保存会话投影，协调连接、历史加载、提交与配置动作；新建请求按宿主开关选择设计能力。
+- `store.ts`：协调连接、历史与配置；远程断线保留执行状态，输入持久受理；远程设计只读历史；新建请求遵循宿主设计能力开关。
+- `queue-reader.ts`：合并队列修订通知，串行追上最新快照；断线与视图移除后丢弃旧结果，读取失败允许重试。
+- `history-refresh.ts`：合并超大正文刷新通知，等待当前导航完成；旧历史只标记新消息，刷新失败不无限重试。
+- `history-buffer.ts`：限制会话及窗口的回放事件条数和 JSON 字节，记录被移出事件的修订；快照必须覆盖缺口才能应用。
+- `state-reader.ts`：合并状态大字段读取，按字段过滤迟到值；历史页覆盖缺口，账号和视图切换清理等待。
+- `state-events.ts`：状态通知编排、子会话摘要与完成提醒；详情回放不产生执行完成事件。
+- `streaming-updates.ts`：批量应用有序文本增量；限制后台窗口的待显示条数，工具或状态更新前可以立即刷新。
 - `style-card.ts`：根据设计状态与问题判断风格选择卡片是否显示。
 - `subagent.css`：子任务列表、执行步骤与子会话弹窗的展示样式。
 - `thinking.ts`：将模型能力转换为可选思考档位，并恢复或归一化模型偏好。
-- `transcript.ts`：合并会话通知、消息与历史页，保持顺序和对象身份；消息分片兼容路径保留协议全部六种画布节点引用，包含文本白板和媒体工程，忽略未知类型。
-- `types.ts`：定义会话摘要、转录视图、历史区间与待响应请求类型。
+- `transcript.ts`：合并会话通知、消息与历史页，保持顺序和对象身份；消息分片兼容路径保留协议全部六种画布节点引用，包含文本白板和媒体工程，忽略未知类型。保留设备文件引用。
+- `types.ts`：定义会话摘要、执行标识、转录视图、历史区间与待响应请求类型。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

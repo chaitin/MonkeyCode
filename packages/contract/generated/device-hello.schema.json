@@ -1,0 +1,172 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "hello"
+    },
+    "tunnel_version": {
+      "const": 1
+    },
+    "channel_kind": {
+      "enum": [
+        "control",
+        "data"
+      ]
+    },
+    "intent": {
+      "enum": [
+        "publish",
+        "bind_identity",
+        "attach"
+      ]
+    },
+    "machine_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "execution_public_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+    },
+    "boot_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u001f\\u007f\\ud800-\\udfff]+$"
+    },
+    "platform": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[^\\u0000-\\u001f\\u007f\\ud800-\\udfff]+$"
+    },
+    "arch": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[^\\u0000-\\u001f\\u007f\\ud800-\\udfff]+$"
+    },
+    "deployment_mode": {
+      "enum": [
+        "desktop_managed",
+        "standalone"
+      ]
+    },
+    "lease_epoch": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "restore_revoked": {
+      "type": "boolean"
+    },
+    "protocols": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acp": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        },
+        "runtime_api": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        }
+      },
+      "required": [
+        "acp",
+        "runtime_api"
+      ]
+    }
+  },
+  "required": [
+    "type",
+    "tunnel_version",
+    "channel_kind",
+    "intent",
+    "machine_id",
+    "execution_public_key",
+    "boot_id",
+    "display_name",
+    "platform",
+    "arch",
+    "deployment_mode",
+    "protocols"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "channel_kind": {
+            "const": "control"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "intent": {
+            "enum": [
+              "publish",
+              "bind_identity"
+            ]
+          },
+          "lease_epoch": {
+            "const": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "intent": {
+            "const": "attach"
+          },
+          "lease_epoch": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "restore_revoked": {
+            "const": false
+          }
+        },
+        "required": [
+          "lease_epoch"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "intent": {
+            "const": "bind_identity"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "restore_revoked": {
+            "const": false
+          }
+        }
+      }
+    }
+  ]
+}

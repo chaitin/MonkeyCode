@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实源码与隔离测试替身。
+ * [OUTPUT]: 验证主进程错误字面量与共享 ErrorCode 的一致性。
+ * [POS]: 客户端行为回归边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'

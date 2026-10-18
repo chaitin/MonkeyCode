@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖帧传输、方法路由与连接 context。
- * [OUTPUT]: 提供双向 JSON-RPC 请求、通知和连接生命周期。
+ * [OUTPUT]: 提供双向 JSON-RPC、连接登记、逐请求守卫、通知参数预算与共享正文编码；关闭后不再新增等待者。
  * [POS]: ACP 的传输无关核心；关闭开始即取消 context，Closed 在清理完成后关闭。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,6 +49,20 @@ func (r *Router) lookup(method string) (Handler, bool) {
 	return handler, ok
 }
 
+// Guarded 复用方法实现，为此连接增加逐请求检查；不会修改原路由。
+func (r *Router) Guarded(check func(context.Context, *Conn, string, json.RawMessage) error) *Router {
+	out := NewRouter()
+	for method, handler := range r.methods {
+		out.methods[method] = func(ctx context.Context, conn *Conn, params json.RawMessage) (any, error) {
+			if err := check(ctx, conn, method, params); err != nil {
+				return nil, err
+			}
+			return handler(ctx, conn, params)
+		}
+	}
+	return out
+}
+
 // writeTimeout 是一帧写出的上限；本机回环上 256 MiB 也用不了这么久
 const writeTimeout = 30 * time.Second
 
@@ -73,8 +87,16 @@ type Conn struct {
 
 // Serve 起一条连接并开始读；onClose（可为 nil）在连接结束时带着这条连接调用一次。返回后调用方用 Closed() 等它结束。
 func Serve(ctx context.Context, transport Transport, router *Router, onClose func(c *Conn)) *Conn {
+	return ServePrepared(ctx, transport, router, onClose, nil)
+}
+
+// ServePrepared 在启动读取前完成角色和订阅登记，第一帧不能越过连接身份初始化。
+func ServePrepared(ctx context.Context, transport Transport, router *Router, onClose, prepare func(c *Conn)) *Conn {
 	ctx, cancel := context.WithCancel(ctx)
 	c := &Conn{transport: transport, router: router, ctx: ctx, cancel: cancel, pending: map[string]chan *Message{}, closed: make(chan struct{}), onClose: onClose}
+	if prepare != nil {
+		prepare(c)
+	}
 	go c.readLoop()
 	return c
 }
@@ -189,6 +211,9 @@ func (c *Conn) deliver(response *Message) {
 }
 
 func (c *Conn) send(message *Message) {
+	if c.ctx.Err() != nil {
+		return
+	}
 	// 错误里的 data 同样不能带 null 数组
 	data, err := marshal(fillNilSlices(message).(*Message))
 	if err != nil {
@@ -196,7 +221,7 @@ func (c *Conn) send(message *Message) {
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	// 发送经常在管理器锁内进行：对端不读时不能让整个运行时跟着卡住，超时就当这条连接死了
+	// 远程传输在此只入有界队列；本机同步传输仍保留写入期限。
 	ctx, cancel := context.WithTimeout(c.ctx, writeTimeout)
 	defer cancel()
 	if err := c.transport.Write(ctx, data); err != nil {
@@ -206,15 +231,33 @@ func (c *Conn) send(message *Message) {
 
 // Notify 给对端发通知。
 func (c *Conn) Notify(method string, params any) {
+	c.NotifyWithin(method, params, 0)
+}
+
+// NotifyWithin 在参数超过预算时返回 false，不发送半条通知。零预算沿用普通通知。
+func (c *Conn) NotifyWithin(method string, params any, maxBytes int) bool {
+	if c.ctx.Err() != nil {
+		return true
+	}
 	encoded, err := json.Marshal(fillNilSlices(params))
 	if err != nil {
-		return
+		return true
+	}
+	if maxBytes > 0 && len(encoded) > maxBytes {
+		return false
 	}
 	c.send(&Message{JSONRPC: "2.0", Method: method, Params: encoded})
+	return true
 }
 
 // Request 给对端发请求并等应答；连接断开时以 connection_closed 失败。
 func (c *Conn) Request(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c.ctx.Err() != nil {
+		return nil, errors.New("connection_closed")
+	}
 	encoded, err := json.Marshal(fillNilSlices(params))
 	if err != nil {
 		return nil, err
@@ -223,6 +266,10 @@ func (c *Conn) Request(ctx context.Context, method string, params any) (json.Raw
 	key := strconv.FormatInt(id, 10)
 	ch := make(chan *Message, 1)
 	c.pendingMu.Lock()
+	if c.ctx.Err() != nil {
+		c.pendingMu.Unlock()
+		return nil, errors.New("connection_closed")
+	}
 	c.pending[key] = ch
 	c.pendingMu.Unlock()
 	c.send(&Message{JSONRPC: "2.0", ID: json.RawMessage(key), Method: method, Params: encoded})
@@ -253,3 +300,6 @@ func marshal(value any) ([]byte, error) {
 	out := buffer.Bytes()
 	return wtf8.Restore(out[:len(out)-1]), nil
 }
+
+// Encode 让数据通道与 ACP 共用数组、HTML 字符和 Unicode 的编码规则。
+func Encode(value any) ([]byte, error) { return marshal(fillNilSlices(value)) }

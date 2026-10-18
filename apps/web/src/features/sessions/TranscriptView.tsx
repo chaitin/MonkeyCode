@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖会话 store 的消息与工具状态、transcript 派生逻辑及共享消息组件。
- * [OUTPUT]: 导出 TranscriptView、pickToolCalls 与 OpenWorkspaceFile。
- * [POS]: 会话消息流组合层；维护历史区间与滚动锚点，按消息隔离流式订阅。
+ * [INPUT]: 依赖会话投影、分页状态、交互卡片与文件打开回调。
+ * [OUTPUT]: 展示消息、输入与交互，保留文件身份，提供历史及状态读取的重试入口。
+ * [POS]: 会话转录视图；每行独立订阅消息，文件读取由预览实体承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -10,25 +10,19 @@ import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowDown01Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
-import { isImageFile, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
+import { isImageFile, type DesignCatalogItem, type DeviceFileRef, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
-import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
-import { Input } from '@monkeyai/ui/components/input'
-import { Label } from '@monkeyai/ui/components/label'
-import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import type { Answer, Question } from '@/services/acp'
-import { describeTool } from '@/entities/tool-call/presentation'
-import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
-import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
-import { useSessions, type PermissionAsk, type QuestionAsk, type SessionView, type ViewMessage, type ViewToolCall } from './store'
+import { useServerLabels } from '@/entities/tool-call/server-labels'
+import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
+import { PermissionCard, QuestionCard } from './InteractionCards'
 import { CompactionNotice } from './CompactionNotice'
 import { ContinuationNotice } from './ContinuationNotice'
 import { ErrorNotice } from './ErrorNotice'
@@ -68,7 +62,7 @@ type ReuseMessage = (message: ViewMessage) => void
 type FilePart = Extract<MessagePart, { type: 'file' }>
 
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
-export type OpenWorkspaceFile = (path: string, options?: { label?: string }) => void
+export type OpenWorkspaceFile = (path: string, options?: { label?: string; fileRef?: DeviceFileRef }) => void
 
 export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
@@ -205,9 +199,9 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           <Spinner />
         </div>
       )}
-      {view.historyError && (
+      {(view.historyError || view.stateError) && (
         <p role="alert" className="flex items-center justify-center gap-2 text-sm text-destructive">
-          {friendlyError(view.historyError, t)}
+          {friendlyError(view.historyError || view.stateError!, t)}
           <Button variant="link" size="xs" onClick={() => void showLatest(view.id)}>
             {t('session.retry')}
           </Button>
@@ -246,13 +240,13 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
           ...(submitting.text ? [{ type: 'text' as const, text: submitting.text }] : []),
-          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path })),
+          ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef })),
         ]}
       >
         <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
       </UserMessage>}
-      {atLatest && view.ask && <PermissionCard ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
-      {atLatest && view.question && !questionShownElsewhere && <QuestionCard ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && view.ask && <PermissionCard key={view.ask.id} ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
+      {atLatest && view.question && (!questionShownElsewhere || view.question.loading || view.question.error) && <QuestionCard key={view.question.version ?? view.question.requestId} ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
@@ -363,14 +357,14 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
           </>
           // 只有 office/PDF 附件可点开右栏工作区预览；其余保持纯标记
           return onOpenWorkspaceFile && OFFICE_ATTACHMENT.test(part.name)
-            ? <button type="button" className={contextChipClass + ' cursor-pointer appearance-none hover:bg-accent/40'} title={part.name} aria-label={part.name} key={`${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri, { label: part.name })}>{content}</button>
+            ? <button type="button" className={contextChipClass + ' cursor-pointer appearance-none hover:bg-accent/40'} title={part.name} aria-label={part.name} key={`${part.uri}-${index}`} onClick={() => onOpenWorkspaceFile(part.uri, { label: part.name, fileRef: part.fileRef })}>{content}</button>
             : <div className={contextChipClass} role="note" title={part.name} aria-label={part.name} key={`${part.uri}-${index}`}>{content}</div>
         })}
       </div>}
       {images.length > 0 && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {images.map((part, index) => (
-          // 附件在会话工作区里，经运行时按 file: URI 读成 data URL；进入视口才加载
-          <AttachmentImage key={`${part.uri}-${index}`} source={{ kind: 'workspace', sessionId, path: part.uri }} name={part.name} />
+          // 附件属于执行设备；完整引用交给文件服务，进入视口才加载。
+          <AttachmentImage key={`${part.uri}-${index}`} source={{ kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} name={part.name} />
         ))}
       </div>}
     </div>}
@@ -421,7 +415,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
     parts={[
       ...(message.canvasNodes ?? []).map(node => ({ type: 'canvas_node' as const, ...node })),
       ...(message.text ? [{ type: 'text' as const, text: message.text }] : []),
-      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path })),
+      ...message.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef })),
     ]}
   >
     {index === count - 1 && <div className="message-footer max-w-full" data-role="user" role="status">
@@ -486,136 +480,3 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
     </Fragment>
   )
 })
-
-function PermissionCard({ ask, cwd, onAnswer }: { ask: PermissionAsk; cwd: string; onAnswer: (optionId: string) => void }) {
-  const { t } = useTranslation()
-  const tc = ask.toolCall
-  const call: ViewToolCall = { id: tc.toolCallId, name: tc.name ?? '', title: tc.title ?? '', kind: tc.kind ?? 'other', status: 'pending', input: tc.rawInput }
-  const labels = useServerLabels()
-  const { action, summary, fullSummary } = describeTool(call, cwd, labels)
-  const optionLabels: Record<string, string> = { allow_once: 'session.allow', allow_always: 'session.allowAlways', reject_once: 'session.reject' }
-  return (
-    <div className="mr-12 flex flex-col gap-3 rounded-lg border border-primary-text/40 bg-primary-text/5 p-3" data-interaction="approval">
-      <div className="text-sm font-medium">{t('session.permissionTitle')}</div>
-      <div className="flex items-center gap-2 text-xs">
-        <span className="shrink-0 font-medium">{t('tools.actions.' + action)}</span>
-        {summary && <span className="truncate text-muted-foreground" title={fullSummary}>{summary}</span>}
-      </div>
-      <ToolDetails call={call} cwd={cwd} approval />
-      <div className="flex flex-wrap gap-2">
-        {ask.options.map((o) => (
-          <Button
-            key={o.optionId}
-            size="sm"
-            variant={o.kind.startsWith('reject') ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'default'}
-            onClick={() => onAnswer(o.optionId)}
-          >
-            {optionLabels[o.kind] ? t(optionLabels[o.kind]) : o.name}
-          </Button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-const OTHER = '__other__'
-
-/** 引擎的提问：单选用 RadioGroup，多选用 Checkbox，都带一个"其他"自由输入 */
-function QuestionCard({ ask, onSubmit, onSkip }: { ask: QuestionAsk; onSubmit: (answers: Answer[]) => void; onSkip: () => void }) {
-  const { t } = useTranslation()
-  const [picked, setPicked] = useState<Record<number, string[]>>({})
-  const [custom, setCustom] = useState<Record<number, string>>({})
-
-  const selectedOf = (i: number) => picked[i] ?? []
-  const toggle = (i: number, q: Question, label: string) =>
-    setPicked((p) => {
-      const cur = p[i] ?? []
-      if (!q.multiSelect) return { ...p, [i]: [label] }
-      return { ...p, [i]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] }
-    })
-
-  const complete = ask.questions.every((_, i) => {
-    const sel = selectedOf(i)
-    if (sel.includes(OTHER)) return (custom[i] ?? '').trim() !== ''
-    return sel.length > 0
-  })
-
-  const submit = () => {
-    onSubmit(
-      ask.questions.map((q, i) => {
-        const sel = selectedOf(i)
-        const isCustom = sel.includes(OTHER)
-        const selected = isCustom ? [...sel.filter((x) => x !== OTHER), (custom[i] ?? '').trim()] : sel
-        return { header: q.header, question: q.question, selected, ...(isCustom ? { custom: true } : {}) }
-      }),
-    )
-  }
-
-  return (
-    <div className="mr-12 flex flex-col gap-4 rounded-lg border border-primary-text/40 bg-primary-text/5 p-3" data-interaction="question">
-      <div className="text-sm font-medium">{t('question.title')}</div>
-      {ask.questions.map((q, i) => {
-        const sel = selectedOf(i)
-        const options = [
-          ...q.options.map((o) => ({ value: o.label, label: o.label, description: o.description })),
-          { value: OTHER, label: t('question.other'), description: undefined },
-        ]
-        return (
-          <div key={i} className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              {q.header && <Badge variant="secondary">{q.header}</Badge>}
-              <span className="text-sm">{q.question}</span>
-            </div>
-            {q.multiSelect ? (
-              <div className="grid gap-2">
-                {options.map((o) => (
-                  <Label key={o.value} className="flex cursor-pointer items-start gap-2 font-normal">
-                    <Checkbox checked={sel.includes(o.value)} onCheckedChange={() => toggle(i, q, o.value)} className="mt-0.5" />
-                    <OptionText label={o.label} description={o.description} />
-                  </Label>
-                ))}
-              </div>
-            ) : (
-              <RadioGroup value={sel[0] ?? null} onValueChange={(v) => toggle(i, q, String(v))}>
-                {options.map((o) => (
-                  <Label key={o.value} className="flex cursor-pointer items-start gap-2 font-normal">
-                    <RadioGroupItem value={o.value} className="mt-0.5" />
-                    <OptionText label={o.label} description={o.description} />
-                  </Label>
-                ))}
-              </RadioGroup>
-            )}
-            {sel.includes(OTHER) && (
-              <Input
-                autoFocus
-                placeholder={t('question.otherPlaceholder')}
-                value={custom[i] ?? ''}
-                onChange={(e) => setCustom((c) => ({ ...c, [i]: e.target.value }))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && complete) submit()
-                }}
-              />
-            )}
-          </div>
-        )
-      })}
-      <div className="flex gap-2">
-        <Button size="sm" disabled={!complete} onClick={submit}>
-          {t('question.submit')}
-        </Button>
-        <Button size="sm" variant="outline" onClick={onSkip}>
-          {t('question.skip')}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-function OptionText({ label, description }: { label: string; description?: string }) {
-  return (
-    <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-sm">{label}</span>
-      {description && <span className="text-xs text-muted-foreground">{description}</span>}
-    </span>
-  )
-}

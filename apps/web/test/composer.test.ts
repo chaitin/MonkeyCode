@@ -765,7 +765,7 @@ test('image attachments show thumbnails before sending: new files are read throu
   const editing = f.mount('editing', { sessionId: 's1', running: true, onSaveQueuedMessage: async () => {} })
   await editing.edit({ id: 'q', text: 'Edit me', attachments: [{ name: 'a.png', path: '.monkeyai/uploads/attachment-1/1-a.png', isImage: true }, { name: 'b.txt', path: '.monkeyai/uploads/attachment-1/2-b.txt', isImage: false }] })
   assert.deepEqual(editing.filenames(), ['a.png', 'b.txt'])
-  assert.deepEqual(editing.find('AttachmentImage').map((node) => node.props.source), [{ kind: 'workspace', sessionId: 's1', path: '.monkeyai/uploads/attachment-1/1-a.png' }], 'queued attachments already live in the workspace and are read through the session')
+  assert.deepEqual(editing.find('AttachmentImage').map((node) => node.props.source), [{ kind: 'workspace', sessionId: 's1', path: '.monkeyai/uploads/attachment-1/1-a.png', fileRef: undefined }], 'queued attachments already live in the workspace and are read through the session')
   // 新对话没有会话；排队附件不可能出现，本地文件仍走宿主
   const fresh = f.mount('fresh')
   fresh.button('composer.addAttachment').props.onClick()

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
- * [OUTPUT]: 提供普通和单轮会话创建；各阶段共享截止时间，失败后限时回收。
+ * [OUTPUT]: 提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间。
  * [POS]: session 的创建边界；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -175,7 +175,7 @@ func errorDetail(err error) string {
 // NewSession 新建会话；失败要留痕。界面拿到的是原因码，引擎和能力的原文只在这里看得到，
 // 不然"新建会话失败"在日志里没有任何痕迹，只能靠用户复述屏幕上的那句话。
 func (m *Manager) NewSession(ctx context.Context, cwd string, meta map[string]any, client Client) (map[string]any, error) {
-	result, err := m.newSession(ctx, cwd, meta, client)
+	result, err := m.newSession(ctx, cwd, meta, client, nil)
 	if err != nil {
 		m.log("[session/new] " + errorDetail(err))
 	}
@@ -193,7 +193,19 @@ func mediaModelsFromMeta(meta map[string]any) (string, string) {
 	return image, video
 }
 
-func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client) (map[string]any, error) {
+// NewSessionForOperation 在创建前交出预分配 ID；登记失败必须停止后续副作用。
+func (m *Manager) NewSessionForOperation(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error) (map[string]any, error) {
+	if persistID == nil || meta["runOnce"] == true {
+		return nil, jsonrpc.InvalidParams("unsupported_operation")
+	}
+	result, err := m.newSession(ctx, cwd, meta, client, persistID)
+	if err != nil {
+		m.log("[session/new] " + err.Error())
+	}
+	return result, err
+}
+
+func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, newSessionTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -334,8 +346,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		createdWorkspace = cwd
 	}
 	supportsImages := configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
-	// 普通会话由引擎创建并返回 ID，上报在创建成功后复用它。
-	// 点名能力需要提前拿 ID，必须走 PrepareSession 同时准备引擎目录。
+	// 点名能力或持久操作需要提前拿 ID；PrepareSession 同时准备引擎目录。
 	preparedID := ""
 	// 能力的 creating 已经做完：之后失败要给它发 released，让它丢掉为这个会话准备的东西
 	var creatingScope *CapabilityScope
@@ -359,7 +370,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			_ = os.Remove(createdWorkspace)
 		}
 	}
-	if capabilities != nil {
+	if capabilities != nil || persistID != nil {
 		id, err := m.deps.Engine.PrepareSession(ctx)
 		if err != nil {
 			abandon("")
@@ -370,6 +381,14 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			return nil, jsonrpc.InvalidParamsData(map[string]any{"reason": "capability_unavailable"})
 		}
 		preparedID = id
+		if persistID != nil {
+			if err := persistID(preparedID); err != nil {
+				abandon("")
+				return nil, err
+			}
+		}
+	}
+	if capabilities != nil {
 		creatingScope = &CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}
 		// 点名的 lifecycle 能力先准备它自己的文件（设计能力建画布、下载模板），应答里补充的负载并进会话记录
 		merged, err := m.deps.Capabilities.Create(ctx, CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}, mode, supportsImages)
@@ -442,6 +461,12 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.resources.queue(ctx, live)
 	m.rememberModel(modelID)
 	response := map[string]any{"cwd": cwd, "isDefaultWorkspace": isDefaultWorkspace, "model": modelID, "thinking": selectedThinking, "contextWindow": nil}
+	if info.MediaImageModelID != "" {
+		response["mediaImageModelId"] = info.MediaImageModelID
+	}
+	if info.MediaVideoModelID != "" {
+		response["mediaVideoModelId"] = info.MediaVideoModelID
+	}
 	if created.ExpertID != "" {
 		response["expertId"] = created.ExpertID
 	}

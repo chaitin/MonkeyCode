@@ -1,0 +1,131 @@
+/**
+ * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
+ * [OUTPUT]: 验证资源和配置保存后的读取失败、后续偏好修改、批量结果及账号切换。
+ * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { ModelCreateResult, ResourcePreferences } from '@monkeyai/protocol'
+import type { ClientContext } from '@agentclientprotocol/sdk'
+import type { ConfigView } from '../src/features/settings/store'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const ref = (viewRevision: number) => ({ _meta: { configRead: { version: 1, viewRevision } } })
+function fixture() {
+  let server = { viewRevision: 1, resourcePreferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} }, server: { connectors: [] }, skillPackages: [] } as unknown as ConfigView
+  const requests: { method: string; params: Record<string, unknown> }[] = []
+  const reads: number[] = []
+  const fresh = async () => { server = { ...server, viewRevision: server.viewRevision + 1 }; return structuredClone(server) }
+  let read: () => Promise<ConfigView> = fresh
+  const results: ModelCreateResult[] = [{ index: 0, id: 'created-model' }, { index: 1, error: 'invalid_model' }]
+  let resourceResult: unknown
+  const agent = { request: async (method: string, params: Record<string, unknown>) => {
+    requests.push({ method, params })
+    if (method === '_monkeyai/resources/save') return resourceResult
+    server = { ...server, viewRevision: server.viewRevision + 1 }
+    if (method === '_monkeyai/resources/preferences/set') server.resourcePreferences = structuredClone(params) as unknown as ResourcePreferences
+    if (method === '_monkeyai/config/models/create-many') return { results, config: ref(server.viewRevision) }
+    return ref(server.viewRevision)
+  } }
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => agent },
+    '@/services/host': { host: {}, windowTarget: () => ({ transport: 'relay' }) },
+    '@/services/acp/config-reads': { clientConfigReads: { read: async (_: unknown, minimum: number) => { reads.push(minimum); return read() } } },
+  })
+  const { useSettings } = loader.load(loader.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')
+  const operations = loader.load(loader.source('services/acp/operations.ts')) as typeof import('../src/services/acp/operations')
+  return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value } }
+}
+
+test('a confirmed save survives read failure and dependent preference writes refresh their base first', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  f.setRead(async () => { throw new Error('config_read_failed') })
+  await f.store.getState().setResourceEnabled('rule/first', true)
+  assert.equal(f.requests.length, 1)
+  assert.equal(f.server().resourcePreferences.enabled['rule/first'], true)
+  assert.equal(f.store.getState().error, 'config_read_failed')
+  await assert.rejects(f.store.getState().setResourceEnabled('rule/second', true), /config_read_failed/)
+  assert.equal(f.requests.length, 1, 'no write is computed from the stale view')
+  f.setRead(f.fresh)
+  await f.store.getState().setResourceEnabled('rule/second', true)
+  assert.deepEqual(f.requests[1].params.enabled, { 'rule/first': true, 'rule/second': true })
+  assert.deepEqual(f.store.getState().config?.resourcePreferences.enabled, { 'rule/first': true, 'rule/second': true })
+  assert.equal(f.store.getState().error, null)
+})
+
+test('batch results remain available even when the updated configuration cannot be displayed', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  f.setRead(async () => { throw new Error('config_read_failed') })
+  assert.deepEqual(await f.store.getState().createModels([]), f.results)
+  assert.equal(f.requests.length, 1)
+  assert.equal(f.store.getState().error, 'config_read_failed')
+})
+
+test('an older background read cannot replace the view after a newer accepted configuration receipt', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  const stale = structuredClone(f.server())
+  let finish!: (value: ConfigView) => void
+  f.setRead(() => new Promise(resolve => { finish = resolve }))
+  const background = f.store.getState().load()
+  await tick()
+  f.setRead(async () => { throw new Error('config_read_failed') })
+  await f.store.getState().setResourceEnabled('rule/new', true)
+  finish({ ...stale, rules: 'stale response' })
+  await background
+  assert.equal(f.store.getState().config?.viewRevision, stale.viewRevision)
+  assert.equal(f.store.getState().error, 'config_read_failed')
+})
+
+test('catalog refresh cannot continue with an unread view even though its synchronization RPC completed', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  f.setRead(async () => { throw new Error('config_read_failed') })
+  await assert.rejects(f.store.getState().refreshConnectors(), /config_read_failed/)
+  assert.equal(f.requests.length, 1)
+})
+
+test('account reset rejects an old mutation view and clears its minimum revision', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  let finish!: (value: ConfigView) => void
+  f.setRead(() => new Promise(resolve => { finish = resolve }))
+  const saving = f.store.getState().saveDisplay({ tool_summaries: false })
+  const rejected = assert.rejects(saving, /Account changed/)
+  await tick()
+  f.store.getState().reset()
+  finish({ ...f.server(), viewRevision: 100 })
+  await rejected
+  assert.equal(f.store.getState().config, null)
+  assert.equal(f.store.getState().error, null)
+  f.setRead(async () => ({ ...f.server(), viewRevision: 1 }))
+  await f.store.getState().load()
+  assert.equal(f.reads.at(-1), 0)
+  assert.equal(f.store.getState().config?.viewRevision, 1)
+})
+
+test('a confirmed remote resource save returns its receipt even when configuration refresh fails', async t => {
+  const f = fixture()
+  const entries = new Map<string, unknown>()
+  const target = { serverId: crypto.randomUUID(), userId: crypto.randomUUID(), machineId: crypto.randomUUID(), transport: 'relay' as const, name: 'Win' }
+  // 复用真实协调器；仅用内存替代浏览器事务存储。
+  const storage = { async list() { return [] }, async put(value: { key: string }) { entries.set(value.key, value) }, async remove(key: string) { entries.delete(key) } }
+  const coordinator = new f.operations.ClientOperations(storage)
+  const connection = coordinator.attach(target, { version: 1, methods: ['_monkeyai/resources/save'] }, (method, params) => f.agent.request(method, params))
+  t.after(() => coordinator.detach())
+  t.mock.method(f.operations, 'requestWithRecovery', (_agent: ClientContext, method: Parameters<typeof coordinator.execute>[1], params: Record<string, unknown>) => coordinator.execute(connection, method, params))
+  t.mock.method(f.operations, 'acknowledgeOperation', (value: unknown) => coordinator.acknowledge(value))
+  const receipt = { kind: 'rule', resourceId: crypto.randomUUID(), etag: '"2"' }
+  f.resource(receipt)
+  await f.store.getState().load()
+  f.setRead(async () => { throw new Error('config_read_failed') })
+  const result = await f.store.getState().saveResource('rule', { name: 'saved', content: 'body' })
+  assert.deepEqual(result, receipt)
+  assert.equal(f.requests.filter(request => request.method === '_monkeyai/resources/save').length, 1)
+  assert.equal(f.store.getState().error, 'config_read_failed')
+  assert.equal(entries.size, 0, 'confirmed receipt is acknowledged without replaying the mutation')
+})

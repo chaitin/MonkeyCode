@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 IPC 模块、窗口及主 frame 生命周期替身。
- * [OUTPUT]: 验证可信发送方、参数校验和两代 Electron 共用的存活窗口筛选。
+ * [OUTPUT]: 验证可信发送方、参数校验、两代共用的 frame 存活及异步来源绑定。
  * [POS]: 主进程 IPC 边界回归；失效 frame 不进入状态广播。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/main/ipc.ts', impor
 
 function fixture() {
   const handlers = new Map()
-  const webContents = { mainFrame: { url: '' }, isDestroyed: () => false }
+  const webContents = { mainFrame: { url: '', processId: 1, routingId: 1 }, isDestroyed: () => false }
   // 同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents
   const childView = { mainFrame: {} }
   const window = { webContents, isDestroyed: () => false }
@@ -88,4 +88,21 @@ test('崩溃或切换期间失效的主 frame 被排除，恢复后重新加入�
   f.window.webContents.mainFrame = { url: 'app://monkeyai' }
   assert.equal(f.ipc.rendererAlive(f.window), true)
   assert.deepEqual(f.ipc.liveWindows(), [f.window])
+})
+
+test('异步回执绑定原 frame 及编号；地址或对象复用都不能复活旧请求', () => {
+  const f = fixture(), contents = f.window.webContents, original = f.ipc.captureMainFrame(contents)
+  assert.equal(f.ipc.mainFrameAlive(contents, original), true)
+  contents.mainFrame.routingId++
+  assert.equal(f.ipc.mainFrameAlive(contents, original), false)
+  const reloaded = f.ipc.captureMainFrame(contents)
+  contents.mainFrame.processId++
+  assert.equal(f.ipc.mainFrameAlive(contents, reloaded), false)
+  const replacement = f.ipc.captureMainFrame(contents)
+  contents.mainFrame = { ...contents.mainFrame }
+  assert.equal(f.ipc.mainFrameAlive(contents, replacement), false)
+  assert.equal(f.ipc.mainFrameAlive(contents, f.ipc.captureMainFrame(contents)), true)
+  Object.defineProperty(contents, 'mainFrame', { get() { throw new Error('frame unavailable') } })
+  assert.equal(f.ipc.mainFrameAlive(contents, original), false)
+  assert.equal(f.ipc.rendererAlive(f.window), false)
 })

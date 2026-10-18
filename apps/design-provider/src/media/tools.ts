@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体服务、会话身份和 MCP 调用的取消及进度上下文。
+ * [OUTPUT]: 提供引擎媒体工具定义与逐调用执行入口。
+ * [POS]: 引擎 MCP 到媒体业务的边界；取消信号随调用传递，不复用其他调用的状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { agentResult, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { LayerProgress } from '../sessions.ts'
@@ -77,18 +83,19 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
   const log = options.log ?? (() => {})
   return async (tool, args, context) => {
     const sessionId = options.session(context.headers)
+    const media = options.media.withSignal(context.signal)
     const handlers: Record<string, () => Promise<unknown>> = {
-      media_generate_image: () => options.media.generate(sessionId, args),
-      media_generate_video: () => options.media.generateVideo(sessionId, args, (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }),
+      media_generate_image: () => media.generate(sessionId, args),
+      media_generate_video: () => media.generateVideo(sessionId, args, (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }),
       media_generate_user_prompt: async () => {
         if (!options.userPrompt || args.prompt !== undefined || Object.keys(args).some(key => key !== 'parameters' && key !== 'anchor_node_id')) throw new Error('invalid_user_prompt_generation')
-        return options.media.generate(sessionId, { ...args, prompt: await options.userPrompt(sessionId) })
+        return media.generate(sessionId, { ...args, prompt: await options.userPrompt(sessionId) })
       },
-      media_edit_image: () => options.media.edit(sessionId, args),
-      media_remove_background: () => options.media.removeBackground(sessionId, args, options.progress?.(sessionId)),
-      media_extract_layers: () => options.media.extractLayers(sessionId, args, options.progress?.(sessionId)),
-      media_upscale_image: () => options.media.upscale(sessionId, args),
-      media_vectorize_image: () => options.media.vectorize(sessionId, args),
+      media_edit_image: () => media.edit(sessionId, args),
+      media_remove_background: () => media.removeBackground(sessionId, args, options.progress?.(sessionId)),
+      media_extract_layers: () => media.extractLayers(sessionId, args, options.progress?.(sessionId)),
+      media_upscale_image: () => media.upscale(sessionId, args),
+      media_vectorize_image: () => media.vectorize(sessionId, args),
     }
     const handler = handlers[tool]
     if (!handler) throw new Error('unknown_media_tool')
@@ -100,6 +107,7 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
       const result = typeof anchor === 'string'
         ? await options.canvasTarget!(sessionId, anchor, tool === 'media_generate_video' ? 'video' : 'image', handler)
         : await handler()
+      context.signal.throwIfAborted()
       if (!record(result)) throw new Error('media_result_invalid')
       log(`media tool complete session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} source_path=${typeof result.source_path === 'string' ? result.source_path : '-'} bytes=${typeof result.bytes === 'number' ? result.bytes : '-'}`)
       return agentResult(result)

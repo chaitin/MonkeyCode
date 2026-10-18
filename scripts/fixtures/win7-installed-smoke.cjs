@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已安装应用的 Go/Office/WinPTY 与构建记录；由独立官方 Electron 探针执行。
- * [OUTPUT]: 验证中文搜索、PCRE2、PTY 输入/取消/退出与服务启动、鉴权、回收。
+ * [OUTPUT]: 分别验证 runtime 终端与旧 Node 终端；覆盖中文搜索、服务鉴权及回收。
  * [POS]: 目标机自动验收子集；不绕过发行主程序 fuse，不代表 GUI 或 Office 文档验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ const { join, resolve } = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
 const { gunzipSync } = require('node:zlib')
 const { createHash } = require('node:crypto')
+const { seedTerminalSession, connectACP, checkTerminal } = require('./terminal-service-smoke.cjs')
 
 async function checkServices(resources, directory, { office: includeOffice = true, WebSocket = require(join(resources, 'app.asar/node_modules/ws')) } = {}) {
   const http = require('node:http')
@@ -44,28 +45,20 @@ async function checkServices(resources, directory, { office: includeOffice = tru
     if(init)proc.stdin.write(JSON.stringify(init)+'\n')
     return {proc,exited,port:await ready}
   }
-  const child=await start(runtime,['serve','--profile-dir',join(directory,'中文 runtime'),'--engine-bin',join(resources,'bin/ohmyagent.exe')],process.env,{type:'init',serverUrl:null,userId:'',deviceName:'win7-acceptance',dataKey:Buffer.alloc(32,7).toString('base64'),token,clientVersion:version,platform:'desktop',webOrigin:'app://monkeyai'})
-  let force
+  const profile = join(directory, '中文 runtime'), workspace = join(directory, '终端 workspace')
+  const sessionId = seedTerminalSession(profile, workspace)
+  const child=await start(runtime,['serve','--profile-dir',profile,'--engine-bin',join(resources,'bin/ohmyagent.exe')],process.env,{type:'init',serverUrl:null,userId:'',deviceName:'win7-acceptance',dataKey:Buffer.alloc(32,7).toString('base64'),token,clientVersion:version,platform:'desktop',webOrigin:'app://monkeyai'})
+  let force, terminal
   try {
     assert.equal(await request('http://127.0.0.1:'+child.port+'/health',token),200)
     assert.equal(await request('http://127.0.0.1:'+child.port+'/health'),401)
-    const socket = new WebSocket('ws://127.0.0.1:'+child.port+'/acp', ['monkeyai.v1', 'monkeyai.token.'+token])
+    const base = 'ws://127.0.0.1:' + child.port
+    const client = await connectACP(WebSocket, base, token)
     try {
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('ACP initialization timed out')), 10000)
-        const fail = error => { clearTimeout(timer); reject(error) }
-        socket.once('error', fail)
-        socket.once('close', () => fail(new Error('ACP closed before initialization')))
-        socket.once('open', () => socket.send(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{}}})))
-        socket.on('message', data => {
-          const response=JSON.parse(String(data))
-          if(response.id!==1)return
-          clearTimeout(timer)
-          if(response.error || response.result?.protocolVersion!==1) reject(new Error('ACP initialization failed'))
-          else resolve()
-        })
-      })
-    } finally { socket.terminate() }
+      const initialized = await client.request('initialize', { protocolVersion: 1, clientCapabilities: {} })
+      assert.equal(initialized.protocolVersion, 1)
+      terminal = await checkTerminal({ client, initialized, WebSocket, base, token, sessionId, workspace })
+    } finally { client.close() }
     child.proc.stdin.end()
     force=setTimeout(()=>child.proc.kill(),12000)
     assert.equal((await child.exited).code,0)
@@ -77,7 +70,7 @@ async function checkServices(resources, directory, { office: includeOffice = tru
       assert.equal(await request('http://127.0.0.1:'+office.port+'/healthz'),403)
     } finally {office.proc.kill();await office.exited}
   }
-  return {runtimeVersion:version,runtimeReady:true,runtimeAuthentication:true,acpInitialization:true,runtimeCleanExit:true,officeReady:includeOffice,officeAuthentication:includeOffice,officeDocuments:'pending manual verification'}
+  return {runtimeVersion:version,runtimeReady:true,runtimeAuthentication:true,acpInitialization:true,runtimeCleanExit:true,terminal,officeReady:includeOffice,officeAuthentication:includeOffice,officeDocuments:'pending manual verification'}
 }
 
 async function main() {
@@ -143,7 +136,7 @@ async function main() {
     terminal.write('exit /b 0\r')
     assert.equal((await exited).exitCode, 0)
     const services = await checkServices(resources, directory)
-    const result = { services, ok: true, win7, os: release(), arch: process.arch, probeVersions: process.versions, engine: engineVersion, ripgrep: { version: '14.1.1', pcre2: true, unicode: true, glob: true, matchingRegression: true }, terminal: { backend: 'winpty', unicodePath: true, unicodeOutputFile: true, input: true, resize: true, interrupt: true, exit: true } }
+    const result = { services, ok: true, win7, os: release(), arch: process.arch, probeVersions: process.versions, engine: engineVersion, ripgrep: { version: '14.1.1', pcre2: true, unicode: true, glob: true, matchingRegression: true }, terminal: services.terminal, legacyTerminal: { owner: 'desktop', backend: 'winpty', unicodePath: true, unicodeOutputFile: true, input: true, resize: true, interrupt: true, exit: true } }
     writeFileSync(output, JSON.stringify(result, null, 2) + '\n')
     console.log(JSON.stringify(result))
   } finally {

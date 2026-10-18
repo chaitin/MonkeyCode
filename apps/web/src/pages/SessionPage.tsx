@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖会话投影、设计画布、工作区面板与账号设置。
+ * [INPUT]: 依赖窗口设备目标、会话投影、设计画布、工作区面板与账号设置。
  * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框；文稿流程按钮直接复用消息发送路径且不改聊天草稿，提供独立媒体工程入口，同步浏览器可见状态。
- * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。
+ * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -9,6 +9,7 @@ import type { FileAttachment } from '@monkeyai/host-bridge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
+import { queueAttachments } from '@/services/acp/uploads'
 import { toast } from 'sonner'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { useSessions, type ViewMessage } from '@/features/sessions/store'
@@ -55,7 +56,7 @@ import { DesignSessionCanvas } from '@/pages/DesignSessionCanvas'
 import { errorMessage } from '@/shared/errors'
 import { usePrefs } from '@/shared/prefs/store'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 
 // Zustand 的快照必须保持引用稳定，包括配置尚未加载或断线清空后的空列表。
 const EMPTY_MODELS: ModelListing[] = []
@@ -152,10 +153,10 @@ export function SessionPage() {
     setDesignChatCollapsed(Boolean(readSessionUiState(id).designChatCollapsed))
     workspace.restore()
   }, [id, workspace.restore])
-  // 消息里的附件已经是工作区文件的 file: URI，原样交给输入框，发送时运行时再复制一份；画布导出的附件跟着画布对象走，不单独带
+  // 复用保留执行设备文件身份，发送时由原 runtime 复制；画布附件仍跟随画布对象。
   const reuseMessage = useCallback((message: ViewMessage) => {
     const text = message.parts.flatMap((part) => part.type === 'text' ? [userMessageBody(part.text)] : []).join('\n\n')
-    const files = message.parts.flatMap((part) => part.type === 'file' && !part.canvasNodeId ? [{ name: part.name, uri: part.uri }] : [])
+    const files = message.parts.flatMap((part) => part.type === 'file' && !part.canvasNodeId ? [{ name: part.name, uri: part.uri, fileRef: part.fileRef }] : [])
     composerRef.current?.insertMessage(text, files)
   }, [])
 
@@ -172,12 +173,12 @@ export function SessionPage() {
   }, [ready, id, open, acknowledge, queue])
 
   useEffect(() => {
-    if (view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return
+    if (windowTarget()?.transport === 'relay' || view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return
     const visible = workspace.visible && workspace.view.tab === 'browser' && workspace.view.browserBackend === 'embedded'
     void host.browser.reportBuiltinVisibility?.(workspace.scope, visible).catch(() => {})
   }, [view?.design, workspace.scope, workspace.visible, workspace.view.tab, workspace.view.browserBackend])
   useEffect(() => {
-    if (view?.design) return
+    if (windowTarget()?.transport === 'relay' || view?.design) return
     return host.browser.onBuiltinVisibility?.(target => {
       if (target.accountId !== workspace.scope.accountId || target.sessionId !== workspace.scope.sessionId) return
       if (target.visible) workspace.showBrowser('embedded')
@@ -204,6 +205,20 @@ export function SessionPage() {
         </Empty>
       </div>
     )
+  }
+
+  if (view.design && windowTarget()?.transport === 'relay') {
+    // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
+    const historyView = { ...view, design: undefined }
+    return <div className="chat-page flex h-full flex-col">
+      <SessionHeader session={view} projectName={project?.name} workspace={{ visible: workspace.visible, show: () => workspace.show('files') }} sidebarTrigger={false} />
+      <DisconnectedBanner />
+      <p role="status" className="chat-column px-4 py-3 text-sm text-muted-foreground">{t('design.remoteHistoryOnly')}</p>
+      <div ref={transcriptRef} className="chat-body"><div className="chat-main">
+        <TranscriptView view={historyView} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} />
+      </div></div>
+      <SubagentDialog onOpenFile={workspace.openFile} />
+    </div>
   }
 
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
@@ -360,7 +375,7 @@ export function SessionPage() {
                 if (useAuth.getState().account?.id !== accountId) throw new Error('Account changed')
                 try {
                   await queue({ sessionId: view.id, action: 'beginEdit', id, editId })
-                  await queue({ sessionId: view.id, action: 'update', id, editId, text, keepAttachments, attachments: files.map(file => ({ uri: file.uri, name: file.name })) })
+                  await queue({ sessionId: view.id, action: 'update', id, editId, text, keepAttachments, attachments: queueAttachments(files) })
                 }
                 catch (error) { void queue({ sessionId: view.id, action: 'get' }).catch(() => {}); throw error }
               }}

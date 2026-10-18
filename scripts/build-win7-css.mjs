@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * [INPUT]: 依赖 dist-win7、转换配方与已知变量的运行时赋值审查。
- * [OUTPUT]: 原位转换兼容 CSS，严格校验剩余写法并记录来源摘要。
+ * [OUTPUT]: 原位转换兼容 CSS，校验剩余写法，向指定报告路径记录来源摘要。
  * [POS]: Win7 Web 构建最后一步；拒绝写入现代 dist，不静默跳过转换失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ function filesIn(directory, accept) {
   })
 }
 
-export function buildWin7Css(directory = join(project, 'apps/web/dist-win7')) {
+export function buildWin7Css(directory = join(project, 'apps/web/dist-win7'), { reportFile = join(project, '.cache/win7-css-build.json') } = {}) {
   const output = realpathSync(directory)
   if (basename(output) !== 'dist-win7') throw new Error('Only the dedicated dist-win7 output may be transformed')
   const files = filesIn(output, file => file.endsWith('.css'))
@@ -50,8 +50,8 @@ export function buildWin7Css(directory = join(project, 'apps/web/dist-win7')) {
   // 所有文件均成功后才改写，失败不会留下半转换的构建目录。
   for (const entry of converted) writeFileSync(entry.file, entry.css)
   const report = { schemaVersion: 1, recipe, before: before.summary, after: after.summary, files: converted.map(({ file, css, inputSha256, report }) => ({ ...report, file, inputSha256, outputSha256: hash(css) })) }
-  mkdirSync(join(project, '.cache'), { recursive: true })
-  writeFileSync(join(project, '.cache/win7-css-build.json'), JSON.stringify(report, null, 2) + '\n')
+  mkdirSync(dirname(reportFile), { recursive: true })
+  writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n')
   console.log(`Win7 CSS transformed: ${files.length} file(s), ${before.summary.total} unsupported occurrences → ${after.summary.total}; recipe ${report.recipe}`)
   return report
 }

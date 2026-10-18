@@ -1,5 +1,10 @@
+/**
+ * [INPUT]: 依赖 WebSocket、可信目标的首个业务子协议和消息通道。
+ * [OUTPUT]: 提供 ACP 与终端共用的有期限握手，以及 ACP 帧流转换。
+ * [POS]: 浏览器 WebSocket 适配；握手不将票据子协议当作业务协议。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { Stream } from '@agentclientprotocol/sdk'
-import { RUNTIME_ACP_SUBPROTOCOL } from '@monkeyai/protocol'
 import { channelStream } from './channel-stream.ts'
 
 // ACP over WebSocket：连运行时本机 HTTP 面的 /acp，一帧一条 JSON-RPC 文本消息。
@@ -22,7 +27,7 @@ export function openWebSocket(target: { url: string; protocols: string[] }, sign
     }
     const onAbort = () => settle({ reason: signal.reason })
     const timer = setTimeout(() => settle({ reason: new Error('acp websocket timeout') }), timeoutMs)
-    socket.onopen = () => settle(socket.protocol === RUNTIME_ACP_SUBPROTOCOL ? undefined : { reason: new Error('acp websocket protocol mismatch') })
+    socket.onopen = () => settle(socket.protocol === target.protocols[0] ? undefined : { reason: new Error('acp websocket protocol mismatch') })
     // 浏览器不给失败原因，error 之后总会跟着 close
     socket.onerror = socket.onclose = () => settle({ reason: new Error('acp websocket failed') })
     signal.addEventListener('abort', onAbort, { once: true })

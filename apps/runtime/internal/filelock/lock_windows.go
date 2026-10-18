@@ -1,5 +1,9 @@
 //go:build windows
 
+// [INPUT]: 依赖 Windows CreateFile 共享模式与句柄。
+// [OUTPUT]: 提供平台 Lock、内容写入和释放。
+// [POS]: filelock 的 Windows 实现；拒绝其他写句柄直到释放。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package filelock
 
 import (

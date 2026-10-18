@@ -1,19 +1,20 @@
 /**
- * [INPUT]: 依赖草稿、宿主附件能力、引用补全与页面传入的模型和任务动作。
+ * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型，输入与 Escape 退出按当前界面层级执行。
  * [POS]: 会话输入区入口；首页三行、会话两行，类型与附件共用顶部内容区，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { isImageFile, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
+import { isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
+import { clientUploads } from '@/services/acp/uploads'
 import { errorMessage, isReportedError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
@@ -142,6 +143,8 @@ function ComposerBody({
   onCompact,
 }: ComposerProps) {
   const { t } = useTranslation()
+  const uploadAvailability = useSyncExternalStore(clientUploads.subscribe, clientUploads.getSnapshot)
+  const uploadsAvailable = windowTarget()?.transport !== 'relay' || uploadAvailability.remote && uploadAvailability.available
   const [draft, setDraft] = useState(() => getDraft(draftKey))
   const currentDraft = useRef(draft)
   const [picking, setPicking] = useState(false)
@@ -475,12 +478,13 @@ function ComposerBody({
     // 编辑内容变化不重新占位；重连或 runtime 丢失占位时重新确认，保留本地修改。
   }, [editing?.id, editing?.editId, disabled, editingHeld, queueEventSeq, submitting])
   const addFiles = async (resolve: () => Promise<FileAttachment[]>) => {
+    if (!uploadsAvailable) { showError(new Error(ErrorCode.uploadsUnavailable)); return }
     if (pickingRef.current || beginningEdit.current || inFlight.current && currentDraft.current.editing) return
     pickingRef.current = true
     setPicking(true)
     try {
       const files = await resolve()
-      if (!mounted.current) return
+      if (!mounted.current) { for (const file of files) void clientUploads.discard(file.uri); return }
       const existing = currentDraft.current
       const merged = new Map(existing.files.map((file) => [file.uri, file]))
       for (const file of files) merged.set(file.uri, file)
@@ -497,7 +501,7 @@ function ComposerBody({
     if (typeof host.pickFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
     return host.pickFiles()
   })
-  const canDropFiles = () => host.kind === 'electron' && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
+  const canDropFiles = () => host.kind === 'electron' && uploadsAvailable && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
   const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
     if (!hasFiles(event.dataTransfer)) return
     event.preventDefault()
@@ -546,8 +550,8 @@ function ComposerBody({
       return host.resolvePastedFiles(files)
     })
   }
-  const visibleFiles: (FileAttachment & { queued?: boolean })[] = [
-    ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true })),
+  const visibleFiles: (FileAttachment & { queued?: boolean; fileRef?: DeviceFileRef })[] = [
+    ...(draft.editing?.attachments ?? []).map(file => ({ uri: file.path, name: file.name, queued: true, fileRef: file.fileRef })),
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
@@ -728,7 +732,7 @@ function ComposerBody({
                   className="composer-tool composer-attachment"
                   aria-label={t('composer.addAttachment')}
                   title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
-                  disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                  disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable}
                   onClick={() => void pickFiles()}
                 >
                   {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" />}
@@ -746,7 +750,7 @@ function ComposerBody({
                           {/* 排队的图片从工作区读取，未发送的图片由宿主读取；进入视口后直接展示缩略图，点击仍可放大。 */}
                           {isImageFile(file.name) && (file.queued ? sessionId : true)
                             ? <>
-                                <AttachmentImage variant="thumb" source={file.queued ? { kind: 'workspace', sessionId: sessionId!, path: file.uri } : { kind: 'host', uri: file.uri }} name={file.name} />
+                                <AttachmentImage variant="thumb" source={file.fileRef || file.queued ? { kind: 'workspace', sessionId: file.fileRef?.sessionId ?? sessionId!, path: file.uri, fileRef: file.fileRef } : { kind: 'host', uri: file.uri }} name={file.name} />
                                 <span className="composer-file-name">{file.name}</span>
                               </>
                             : <>
@@ -765,6 +769,7 @@ function ComposerBody({
                               const current = currentDraft.current
                               if (file.queued && current.editing) updateDraft({ ...current, editing: { ...current.editing, attachments: current.editing.attachments.filter(item => item.path !== file.uri) } })
                               else updateDraft({ ...current, files: current.files.filter(item => item.uri !== file.uri) })
+                              if (!file.queued && !file.fileRef && !inFlight.current) void clientUploads.discard(file.uri)
                             }}
                           >
                             <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
@@ -781,7 +786,8 @@ function ComposerBody({
                 <ComposerMenu
                   side="top"
                   onAddFiles={canvasLayout ? undefined : () => void pickFiles()}
-                  filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron'}
+                  filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable}
+                  filesDisabledHint={!uploadsAvailable ? t('errors.codes.uploads_unavailable') : undefined}
                   picking={canvasLayout ? undefined : picking}
                   onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                   {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}

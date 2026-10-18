@@ -1,3 +1,7 @@
+// [INPUT]: 依赖会话 cwd、文件系统、文件 URI 规则与有界 Git 子进程。
+// [OUTPUT]: 提供工作区路径、目录、预览、状态和改动查询。
+// [POS]: 工作区的路径边界；远程链接签发复用同一校验。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package workspace 是会话工作区的浏览入口（docs/LOCAL-STORAGE.md）：列目录、读文件、git 改动与 diff、模糊搜索。
 // 只访问会话工作区；逐层检查，连目录符号链接也不跟随。
 package workspace

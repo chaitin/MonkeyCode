@@ -1,0 +1,85 @@
+/**
+ * [INPUT]: 依赖真实交互协调器与最小会话视图。
+ * [OUTPUT]: 验证多个请求排队、撤回、断线放弃和用户明确拒绝。
+ * [POS]: 多端审批的界面语义回归；自动关闭不能生成用户答案。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createInteractions } from '../src/features/sessions/interactions.ts'
+import type { SessionView } from '../src/features/sessions/types'
+import type { InteractionOptions } from '../src/features/sessions/interactions'
+import { randomUUID } from 'node:crypto'
+
+function fixture(extra: Partial<InteractionOptions> = {}) {
+  const views: Record<string, SessionView> = {}
+  let id = 0
+  const interactions = createInteractions({ views: () => views, ensureView: key => { views[key] ??= { id: key, ask: null, question: null } as SessionView }, patchView: (key, change) => { if (views[key]) views[key] = change(views[key]) }, setStatus: (key, status) => { views[key].status = status }, syncRequest() {}, nextId: prefix => prefix + (++id), ...extra })
+  return { interactions, views }
+}
+const permission = (toolCallId: string) => ({ sessionId: 's', toolCall: { toolCallId }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' as const }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' as const }] })
+
+test('new requests wait behind the current approval instead of cancelling it', async () => {
+  const f = fixture()
+  const first = f.interactions.onPermission(permission('first'))
+  const second = f.interactions.onPermission(permission('second'))
+  const third = f.interactions.onQuestion({ sessionId: 's', requestId: 'question', questions: [] })
+  assert.equal(f.views.s.ask?.toolCall.toolCallId, 'first')
+  let secondAnswered = false
+  void second.then(() => { secondAnswered = true })
+  f.interactions.answer('s', 'allow')
+  assert.deepEqual(await first, { outcome: { outcome: 'selected', optionId: 'allow' } })
+  assert.equal(secondAnswered, false)
+  assert.equal(f.views.s.ask?.toolCall.toolCallId, 'second')
+  f.interactions.answer('s', 'reject')
+  assert.deepEqual(await second, { outcome: { outcome: 'selected', optionId: 'reject' } })
+  assert.equal(f.views.s.question?.requestId, 'question')
+  f.interactions.dismissQuestion('s')
+  assert.deepEqual(await third, { cancelled: true })
+})
+
+test('a cancellation removes queued requests and leaves the current request intact', async () => {
+  const f = fixture()
+  const first = f.interactions.onPermission(permission('first'))
+  const second = f.interactions.onPermission(permission('second'))
+  f.interactions.onRequestCancelled({ sessionId: 's', requestId: 'second', reason: 'answered_elsewhere' })
+  assert.deepEqual(await second, { outcome: { outcome: 'cancelled' } })
+  assert.equal(f.views.s.ask?.toolCall.toolCallId, 'first')
+  f.interactions.answer('s', 'allow')
+  await first
+  assert.equal(f.views.s.ask, null)
+})
+
+test('disconnect abandons all deliveries without expressing a user decision', async () => {
+  const f = fixture()
+  const first = f.interactions.onPermission(permission('first'))
+  const second = f.interactions.onQuestion({ sessionId: 's', requestId: 'question', questions: [] })
+  f.interactions.cancelAll('s', true)
+  assert.deepEqual(await first, { outcome: { outcome: 'cancelled' }, _meta: { abandoned: true } })
+  assert.deepEqual(await second, { cancelled: true, _meta: { abandoned: true } })
+  assert.equal(f.views.s.ask, null)
+  assert.equal(f.views.s.question, null)
+})
+
+test('versioned approval submits once through the durable request and ignores an old cancellation', async () => {
+  const calls: unknown[] = []
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const f = fixture({ submitAnswer: async request => { calls.push(request); await pending } })
+  const version = randomUUID()
+  const response = f.interactions.onPermission({ ...permission('tool'), _meta: { requestId: 'request', interactionVersion: version, answerMethod: '_monkeyai/session/interaction/answer' } })
+  f.interactions.answer('s', 'allow')
+  f.interactions.answer('s', 'reject')
+  assert.equal(calls.length, 1)
+  f.interactions.onRequestCancelled({ sessionId: 's', requestId: 'request', toolCallId: 'tool', interactionVersion: randomUUID(), reason: 'answered_elsewhere' })
+  assert.ok(f.views.s.ask)
+  f.interactions.onRequestCancelled({ sessionId: 's', requestId: 'request', toolCallId: 'tool', interactionVersion: version, reason: 'answered_elsewhere' })
+  assert.equal(f.views.s.ask, null)
+  await response
+  const next = f.interactions.onPermission(permission('next'))
+  finish()
+  await Promise.resolve(); await Promise.resolve()
+  assert.equal((f.views.s as SessionView).ask?.toolCall.toolCallId, 'next', 'late acknowledgement must not remove the next prompt')
+  f.interactions.answer('s', 'allow')
+  await next
+})

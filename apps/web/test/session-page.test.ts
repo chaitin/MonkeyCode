@@ -217,6 +217,7 @@ test('canvas media generation keeps progress on the canvas and only reports fail
 
 test('ordinary sessions report visibility and honor explicit commands without opening on research', () => {
   const reports: boolean[] = []
+  let remote = false
   let visibility: ((target: { accountId: string; sessionId: string; visible: boolean }) => void) | undefined
   const workspace = {
     visible: false,
@@ -244,7 +245,7 @@ test('ordinary sessions report visibility and honor explicit commands without op
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: {}, sessions: [], ready: false }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: null, loading: false }) },
-    '@/services/host': { host: { browser: {
+    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : undefined, host: { browser: {
       reportBuiltinVisibility: async (_scope: unknown, visible: boolean) => { reports.push(visible) },
       onBuiltinVisibility: (listener: typeof visibility) => { visibility = listener; return () => {} },
       onResearch: () => { assert.fail('research notifications must not be used to open the workspace browser') },
@@ -268,10 +269,18 @@ test('ordinary sessions report visibility and honor explicit commands without op
   assert.equal(workspace.visible, false)
   visibility?.({ accountId: 'a', sessionId: 's', visible: true })
   assert.equal(workspace.visible, true)
+  remote = true
+  visibility = undefined
+  const reportCount = reports.length
+  render()
+  assert.equal(reports.length, reportCount, 'remote windows do not report visibility to the local browser')
+  assert.equal(visibility, undefined, 'remote windows do not subscribe to the local browser')
 })
 
 test('approval and question prompts take priority while the send acknowledgement is pending', () => {
   const Composer = () => null
+  const Transcript = () => null, Canvas = () => null
+  let remote = false
   const canvas = { selected: { s: { nodeIds: ['empty-html'] } }, documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }] } } }
   const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
@@ -290,6 +299,9 @@ test('approval and question prompts take priority while the send acknowledgement
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
+    '@/features/sessions/TranscriptView': { TranscriptView: Transcript },
+    '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
+    '@/services/host': { host: {}, windowTarget: () => remote ? { transport: 'relay' } : null },
     '@/entities/design-canvas/store': { useDesignCanvas: (select: (state: unknown) => unknown) => select(canvas) },
     '@/features/sessions/style-card': {
       assistantRequestsStyle: (text: string) => /视觉风格|设计风格|(?:visual|design) style/i.test(text),
@@ -371,4 +383,22 @@ test('approval and question prompts take priority while the send acknowledgement
     queue: { ...view.queue, submittingId: 'q' },
   })
   assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'the global pending tool must render the card before its message part arrives and while the accepted message still has a queue id')
+  remote = true
+  view.ask = { requestId: 'pending-approval' }
+  const rendered = module.exports.SessionPage!()
+  const find = (node: ReactNode, type: unknown): ReactElement<Record<string, any>> | undefined => {
+    if (!isValidElement<{ children?: ReactNode }>(node)) return
+    if (node.type === type) return node as ReactElement<Record<string, any>>
+    return Children.toArray(node.props.children).map(child => find(child, type)).find(Boolean)
+  }
+  assert.equal(find(rendered, Composer), undefined, 'remote design does not expose a send or canvas-selection input')
+  assert.equal(find(rendered, Canvas), undefined)
+  assert.equal(hasStyleCard(rendered), false)
+  const history = find(rendered, Transcript)!
+  assert.equal(history.props.view.design, undefined, 'history presentation cannot query a design template')
+  assert.equal(history.props.view.messages, view.messages)
+  assert.equal(history.props.view.ask, view.ask, 'ordinary approval controls remain available')
+  assert.equal(typeof history.props.onOpenFile, 'function')
+  assert.equal(history.props.onReuseMessage, undefined)
+  assert.ok('design' in view && view.design, 'the original session keeps its design metadata')
 })

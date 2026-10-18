@@ -1,0 +1,96 @@
+/**
+ * [INPUT]: 依赖 Electron 窗口、平台工作台视图，以及主进程的可信页面登记。
+ * [OUTPUT]: 提供 DeviceWorkbench，在窗口内保留独立页面、原生视图和生命周期。
+ * [POS]: 本机与远程页面共用的显示宿主；页面置于容器内，切换和移动保留连接与存储分区。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { EventEmitter } from 'node:events'
+import type { BrowserWindow, WebContents, WebPreferences } from 'electron'
+import { desktopPlatform, type NativeWorkbench } from '../platform'
+import { registerWorkbench } from './ipc'
+import type { WorkspaceOwner } from './workbench-owner'
+
+// 原生窗口使用正数；-1 已由既有离屏渲染能力使用，工作台从 -2 开始分配。
+let nextOwnerId = -2
+
+export class DeviceWorkbench extends EventEmitter implements WorkspaceOwner {
+  readonly id = nextOwnerId--
+  private readonly page: NativeWorkbench
+  readonly webContents: WebContents
+  private window: BrowserWindow
+  private visible = false
+  private destroyed = false
+  private unregister: () => void
+
+  constructor(window: BrowserWindow, preferences: WebPreferences, private readonly activate: (workbench: DeviceWorkbench) => void, private readonly deviceName?: string, readonly application = false) {
+    super()
+    this.window = window
+    this.page = desktopPlatform().createWorkbench(this.id, window.id, preferences)
+    this.webContents = this.page.webContents
+    this.attach(window)
+    this.unregister = registerWorkbench({ owner: this, window: () => this.window, application })
+    this.webContents.once('destroyed', this.dispose)
+    this.webContents.on('page-title-updated', this.updateTitle)
+  }
+
+  nativeWindow(): BrowserWindow { return this.window }
+  isDestroyed(): boolean { return this.destroyed || this.window.isDestroyed() || this.webContents.isDestroyed() }
+  isFocused(): boolean { return this.visible && this.window.isFocused() }
+  isVisible(): boolean { return this.visible && this.window.isVisible() }
+  isMinimized(): boolean { return this.window.isMinimized() }
+  getContentSize(): number[] { return this.window.getContentSize() }
+  restore(): void { this.window.restore() }
+  show(): void { if (!this.isDestroyed()) this.activate(this) }
+  focus(): void { this.window.focus(); this.webContents.focus() }
+
+  private readonly updateTitle = () => {
+    if (!this.visible || this.isDestroyed()) return
+    const title = this.webContents.getTitle() || 'MonkeyAI'
+    this.window.setTitle(this.deviceName ? `${this.deviceName} · ${title}` : title)
+  }
+
+  private readonly resize = () => {
+    if (this.window.isDestroyed()) return
+    const [width, height] = this.window.getContentSize()
+    const bounds = { x: 0, y: 0, width, height }
+    this.page.setBounds(bounds)
+  }
+
+  private attach(window: BrowserWindow): void {
+    this.window = window
+    window.on('resize', this.resize)
+    window.once('closed', this.dispose)
+    this.resize()
+  }
+
+  /** 页面及其预览作为一个整体换容器，主 frame、票据和恢复记录保持不变。 */
+  move(window: BrowserWindow): void {
+    if (this.isDestroyed() || window === this.window) return
+    if (this.application) throw new Error('Application workbench cannot move')
+    this.window.off('resize', this.resize)
+    this.window.off('closed', this.dispose)
+    this.page.move(window.id)
+    this.attach(window)
+  }
+
+  setVisible(visible: boolean): void {
+    if (this.isDestroyed()) return
+    this.visible = visible
+    this.page.setVisible(visible)
+    if (visible) {
+      this.resize()
+      this.updateTitle()
+      this.webContents.send('devices:activated')
+    }
+  }
+
+  readonly dispose = (): void => {
+    if (this.destroyed) return
+    this.destroyed = true
+    this.unregister?.()
+    this.window.off('resize', this.resize)
+    this.window.off('closed', this.dispose)
+    this.emit('closed')
+    this.page.dispose()
+  }
+}

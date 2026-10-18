@@ -1,3 +1,7 @@
+// [INPUT]: 依赖引擎消息文本和会话工作区。
+// [OUTPUT]: 解析消息附件和画布引用，导出统一的本机路径到文件 URI 转换。
+// [POS]: 历史消息的附件投影；上传与本机复制共用相同文本格式。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
@@ -63,7 +67,7 @@ func splitAttachmentMessage(message, workspace string) splitMessage {
 		if err := json.Unmarshal([]byte(match[2]), &name); err != nil || name == "" {
 			break
 		}
-		files = append([]Part{{Type: "file", Name: name, URI: fileURL(filepath.Join(workspace, filepath.FromSlash(match[1]))), CanvasNodeID: nodeAttachments[match[1]]}}, files...)
+		files = append([]Part{{Type: "file", Name: name, URI: FileURL(filepath.Join(workspace, filepath.FromSlash(match[1]))), CanvasNodeID: nodeAttachments[match[1]]}}, files...)
 		lines = lines[:len(lines)-1]
 	}
 	return splitMessage{Text: strings.Join(lines, "\n"), Files: files, CanvasNodes: nodes}
@@ -74,9 +78,9 @@ func PromptText(message, workspace string) string {
 	return splitAttachmentMessage(message, workspace).Text
 }
 
-// fileURL 与 Node 的 pathToFileURL 一致：file:// 加按 WHATWG 路径规则百分号编码的路径
+// FileURL 与 Node 的 pathToFileURL 一致：file:// 加按 WHATWG 路径规则百分号编码的路径
 // （控制字符、空格、" # < > ? ` { } 与非 ASCII 字节），另外编码 % 和 \ 免得被当成转义或分隔。
-func fileURL(absolute string) string {
+func FileURL(absolute string) string {
 	p := filepath.ToSlash(absolute)
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p

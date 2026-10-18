@@ -1,5 +1,13 @@
+/**
+ * [INPUT]: 依赖可信运行时 HTTP 基址、连接 token 与标准 URL API。
+ * [OUTPUT]: 提供 RuntimeEndpoint、ACP 地址和远程请求帧预算校验。
+ * [POS]: 界面、宿主、能力进程和契约测试共用的传输地址定义。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 运行时本机 HTTP 面的连接约定，客户端（页面、main、能力进程、契约套件）共用一处定义；服务端是 Go 内核的 internal/httpserver。
 // 见 docs/RUNTIME-ARCHITECTURE.md 第 3 节。
+import type { DeviceTarget } from './devices.ts'
+import { ErrorCode } from './errors.ts'
 
 /** ACP over WebSocket 的路径：一帧一条 JSON-RPC 文本消息 */
 export const RUNTIME_ACP_PATH = '/acp'
@@ -8,11 +16,23 @@ export const RUNTIME_ACP_SUBPROTOCOL = 'monkeyai.v1'
 /** 浏览器的 WebSocket 不能带自定义头，token 以这个前缀放进子协议列表 */
 export const RUNTIME_TOKEN_SUBPROTOCOL_PREFIX = 'monkeyai.token.'
 
-/** 运行时本机 HTTP 面的地址与 token，只会是回环地址 */
+/** 与 Go tunnel.FrameLimit 一致；限制 JSON-RPC 文本帧的 UTF-8 字节。 */
+export const REMOTE_ACP_FRAME_BYTES = 1024 * 1024
+
+/** 在交给 SDK 或持久操作日志前检查；为 SDK 的递增数字 ID 保留最大长度。 */
+export function assertRemoteAcpRequestSize(method: string, params?: unknown): void {
+  const frame = JSON.stringify({ jsonrpc: '2.0', id: Number.MAX_SAFE_INTEGER, method, params })
+  if (new TextEncoder().encode(frame).byteLength > REMOTE_ACP_FRAME_BYTES) throw new Error(ErrorCode.remoteRequestTooLarge)
+}
+
+/** 经过宿主确认的运行时地址；本机使用回环 token，远程使用目标票据。 */
 export interface RuntimeEndpoint {
   /** 如 http://127.0.0.1:52011 */
   httpBase: string
   token: string
+  target?: DeviceTarget
+  connectionId?: string
+  filesOrigin?: string
 }
 
 /** 能力服务经 runtime 转发的 MCP 地址；请求带 Authorization: Bearer <token> */

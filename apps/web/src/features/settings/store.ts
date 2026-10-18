@@ -1,12 +1,20 @@
 /**
- * [INPUT]: 依赖 ACP 客户端、协议类型与 connector-context 的默认规则。
+ * [INPUT]: 依赖 ACP、控制端账号代理、持久操作、资源数据通道和视图回执。
  * [OUTPUT]: 导出 useSettings 及配置视图类型，封装设置查询与写入。
- * [POS]: 设置功能的数据入口；串行保存和固定默认偏好，同步连接器目录，丢弃跨账号的过期响应。
+ * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
+import { windowTarget } from '@/services/host'
+import { requestAccount } from '@/services/account'
+import { isAccountRequestMethod } from '@monkeyai/host-bridge'
 import { connectionDefaultEnabled } from './connector-context'
+import { clientConfigReads } from '@/services/acp/config-reads'
+import { configReadRevision, isConfigResourceRead, ErrorCode, type ConfigReadReference } from '@monkeyai/protocol'
+import { errorMessage } from '@/shared/errors'
+import { isResourceWriteRequest, type ResourceWriteReceipt } from '@monkeyai/protocol'
+import { requestWithRecovery, acknowledgeOperation } from '@/services/acp/operations'
 
 import { connectorServerKey } from '@monkeyai/protocol'
 import type { CapabilityAvailability, ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
@@ -197,7 +205,7 @@ interface SettingsState {
   refreshConnectors(): Promise<void>
   restartEngine(): Promise<void>
   getResource<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>>
-  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]>>
+  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string): Promise<ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
   getSkillManifest(id: string): Promise<SkillManifest>
   getExpertDetails(id: string): Promise<ExpertDetailsView>
@@ -212,7 +220,7 @@ interface SettingsState {
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
-  createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill>>
+  createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
   shareResource(kind: ShareableResourceType, id: string, targets: ShareTargets, remove?: boolean): Promise<void>
   listCredentials(id: string): Promise<ConnectorCredential[]>
@@ -231,6 +239,7 @@ export const useSettings = create<SettingsState>((set, get) => {
   let generation = 0
   let configTask: Promise<void> | null = null
   let configWanted = false
+  let configMinimum: number | undefined
   let resourceSave: Promise<void> = Promise.resolve()
   const sessionSaves = new Map<string, Promise<void>>()
 
@@ -255,28 +264,76 @@ export const useSettings = create<SettingsState>((set, get) => {
     scoped(run).catch((error) => (isStale(error) ? fallback : Promise.reject(error)))
   /** 只在没被新的视图版本超过时替换配置 */
   const acceptConfig = (config: ConfigView, restart = false) => {
+    if (configMinimum !== undefined && config.viewRevision < configMinimum) return
     if (!(get().config && get().config!.viewRevision > config.viewRevision)) { set({ config, error: null, needsRestart: get().needsRestart || restart }); get().receiveSkillPackages(config.skillPackages ?? []) }
   }
 
-  const query = <T>(method: string, params: unknown): Promise<T> =>
-    scoped((agent) => agent.request<T>('_monkeyai/resources/' + method, params)).catch((error) => {
+  // 变更回执已经确认成功；显示视图读取失败独立报告，不能让调用方重发变更。
+  const acceptReply = async (value: ConfigView | ConfigReadReference, restart: boolean, epoch: number): Promise<void> => {
+    if (generation !== epoch) throw new Error(STALE)
+    const revision = configReadRevision(value)
+    if (revision === undefined) { acceptConfig(value as ConfigView, restart); return }
+    configMinimum = Math.max(configMinimum ?? 0, revision)
+    if (restart) set({ needsRestart: true })
+    try {
+      const config = await scoped(agent => clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0))
+      if (generation !== epoch) throw new Error(STALE)
+      acceptConfig(config, restart)
+    } catch (error) {
+      if (generation !== epoch) throw new Error(STALE)
+      set({ error: errorMessage(error) })
+    }
+  }
+
+  const query = <T>(method: string, params: unknown): Promise<T> => {
+    const name = '_monkeyai/resources/' + method, epoch = generation
+    const request = windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)
+      ? requestAccount<T>(name, params).then(result => { if (epoch !== generation) throw new Error(STALE); return result })
+      : scoped((agent) => isConfigResourceRead(name) ? clientConfigReads.request<T>(agent, name, params) : agent.request<T>(name, params))
+    return request.catch((error) => {
       if (isStale(error)) throw error
       // ACP 将普通异常的安全描述放在 data.details，保留 412 等可处理的错误。
       const details = (error as { data?: { details?: unknown } } | null)?.data?.details
       throw typeof details === 'string' ? new Error(details) : error
     })
+  }
   const mutate = async <T>(method: string, params: unknown, restart = false): Promise<T> => {
-    const response = await query<{ result: T; config: ConfigView }>(method, params)
-    acceptConfig(response.config, restart)
+    const epoch = generation
+    const name = '_monkeyai/resources/' + method
+    if (windowTarget?.()?.transport === 'relay' && isResourceWriteRequest(name, params)) {
+      const receipt = await scoped(agent => requestWithRecovery<ResourceWriteReceipt>(agent, name, params as Record<string, unknown>))
+      if (epoch !== generation) throw new Error(STALE)
+      await acknowledgeOperation(receipt)
+      try { await get().syncNow() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
+      if (epoch !== generation) throw new Error(STALE)
+      return receipt as T
+    }
+    const response = await query<{ result: T; config: ConfigView | ConfigReadReference }>(method, params)
+    if (windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)) {
+      // 账号写入回执里的配置来自本机代理，不能覆盖目标设备的执行配置。
+      if (epoch !== generation) throw new Error(STALE)
+      try { await get().syncNow() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
+      if (epoch !== generation) throw new Error(STALE)
+      return response.result
+    }
+    await acceptReply(response.config, restart, epoch)
     return response.result
   }
   const apply = async (method: string, params: unknown, restart = false) => {
-    acceptConfig(await scoped((agent) => agent.request<ConfigView>(method, params)), restart)
+    const epoch = generation
+    await acceptReply(await scoped((agent) => agent.request<ConfigView | ConfigReadReference>(method, params)), restart, epoch)
+    // 同步目录是读取流程，调用方必须取得新视图后才能继续凭证或目录操作。
+    if (method === '_monkeyai/config/sync' && configMinimum !== undefined && (get().config?.viewRevision ?? -1) < configMinimum) throw new Error(get().error ?? ErrorCode.configReadFailed)
   }
   const changeResources = (change: (prefs: ResourcePreferences) => ResourcePreferences) => {
     const current = generation
     const task = resourceSave.catch(() => {}).then(async () => {
       if (current !== generation) throw new Error(STALE)
+      if (configMinimum !== undefined && (get().config?.viewRevision ?? -1) < configMinimum) {
+        const fresh = await scoped(agent => clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0))
+        if (current !== generation) throw new Error(STALE)
+        acceptConfig(fresh)
+      }
       const prefs = get().config?.resourcePreferences
       if (!prefs) throw new Error('Resource configuration is not loaded')
       const next = change(prefs)
@@ -287,9 +344,17 @@ export const useSettings = create<SettingsState>((set, get) => {
   }
   const changeSessionResource = (sessionId: string, change: ResourcePreferenceChange): Promise<void> => {
     const current = generation
+    const expectedRevision = get().sessionResources[sessionId]?.configurationRevision ?? 0
     const task = (sessionSaves.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
       if (current !== generation) throw new Error(STALE)
-      get().receiveResources(await scoped((agent) => agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change })))
+      try {
+        get().receiveResources(await scoped((agent) => agent.request<SessionResourceState>('_monkeyai/session/resources/set', { sessionId, change, _meta: { expectedRevision } })))
+      } catch (error) {
+        if (current === generation && errorMessage(error) === ErrorCode.configurationConflict) {
+          try { get().receiveResources(await scoped(agent => agent.request<SessionResourceState>('_monkeyai/session/resources', { sessionId }))) } catch { /* 保留冲突错误，不重放写入。 */ }
+        }
+        throw error
+      }
     }).finally(() => { if (sessionSaves.get(sessionId) === task) sessionSaves.delete(sessionId) })
     sessionSaves.set(sessionId, task)
     return task
@@ -308,7 +373,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     sessionResources: {},
     receiveResources: (value) => set(state => {
       const previous = state.sessionResources[value.sessionId]
-      if (previous && previous.instance > value.instance) return {}
+      if (previous && (previous.instance > value.instance || (previous.configurationRevision ?? 0) > (value.configurationRevision ?? 0))) return {}
       const snapshot = previous?.instance === value.instance && previous.snapshot && value.snapshot && previous.snapshot.state_version > value.snapshot.state_version ? previous.snapshot : value.snapshot
       const newerPreferences = previous && previous.preferencesRevision > value.preferencesRevision
       return { sessionResources: { ...state.sessionResources, [value.sessionId]: { ...value, snapshot,
@@ -387,8 +452,12 @@ export const useSettings = create<SettingsState>((set, get) => {
     getConnectorTools: (id, credentialId) => query('connectors/tools', { id, credentialId }),
     authorizeConnector: (id, name, credentialId, etag) => query('connectors/authorize', { id, name, credentialId, etag }),
     getConnectorAuthorization: async (id) => {
+      const epoch = generation
       const result = await query<ConnectorAuthorizationStatus>('connectors/authorization', { id })
-      if (result.status === 'succeeded') await get().syncNow()
+      if (result.status === 'succeeded') {
+        try { await get().syncNow() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
+      }
+      if (epoch !== generation) throw new Error(STALE)
       return result
     },
 
@@ -396,6 +465,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       generation++
       configTask = null
       configWanted = false
+      configMinimum = undefined
       resourceSave = Promise.resolve()
       sessionSaves.clear()
       set({ config: null, status: null, loading: false, error: null, needsRestart: false, sessionResources: {}, skillPackages: {} })
@@ -409,7 +479,7 @@ export const useSettings = create<SettingsState>((set, get) => {
         do {
           configWanted = false
           try {
-            const [config, status] = await scoped(agent => Promise.all([agent.request<ConfigView>('_monkeyai/config/get', {}), agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})]))
+            const [config, status] = await scoped(agent => Promise.all([clientConfigReads.read<ConfigView>(agent, configMinimum ?? 0), windowTarget?.()?.transport === 'relay' ? Promise.resolve(null) : agent.request<RuntimeStatus>('_monkeyai/runtime/status', {})]))
             if (generation !== epoch) return
             acceptConfig(config)
             set({ status })
@@ -423,18 +493,20 @@ export const useSettings = create<SettingsState>((set, get) => {
       return task
     },
     loadStatus: async () => {
+      if (windowTarget?.()?.transport === 'relay') return
       const status = await attempt((agent) => agent.request<RuntimeStatus>('_monkeyai/runtime/status', {}), null)
       if (status) set({ status })
     },
-    getModel: (id) => scoped((agent) => agent.request<UserModel>('_monkeyai/config/models/get', { id })),
+    getModel: (id) => scoped((agent) => clientConfigReads.request<UserModel>(agent, '_monkeyai/config/models/get', { id })),
     searchGroups: (query, limit = 20) => attempt((agent) => agent.request<GroupSummary[]>('_monkeyai/groups/search', { q: query, limit }), []),
     searchUsers: (query) => attempt((agent) => agent.request<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }), []),
     saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }),
     discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,
     testModel: (input) => scoped((agent) => agent.request<ModelTestResult>('_monkeyai/config/models/test', input)),
     createModels: async (inputs) => {
-      const response = await scoped((agent) => agent.request<{ results: ModelCreateResult[]; config: ConfigView }>('_monkeyai/config/models/create-many', { inputs }))
-      acceptConfig(response.config)
+      const epoch = generation
+      const response = await scoped((agent) => agent.request<{ results: ModelCreateResult[]; config: ConfigView | ConfigReadReference }>('_monkeyai/config/models/create-many', { inputs }))
+      await acceptReply(response.config, false, epoch)
       return response.results
     },
     deleteModel: (id) => apply('_monkeyai/config/models/delete', { id }),

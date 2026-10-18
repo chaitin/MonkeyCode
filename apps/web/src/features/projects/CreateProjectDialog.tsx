@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主目录选择、项目 store 与共享弹窗表单。
+ * [INPUT]: 依赖按设备分派的目录选择、项目 store 与共享弹窗表单。
  * [OUTPUT]: 提供 CreateProjectDialog，创建项目后将结果交回调用方。
  * [POS]: projects 的创建表单；目录变化时为未自定义的名称填入文件夹名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,7 +15,7 @@ import { Input } from '@monkeyai/ui/components/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Label } from '@monkeyai/ui/components/label'
 import { errorMessage } from '@/shared/errors'
-import { host } from '@/services/host'
+import { useFolderPicker } from './useFolderPicker'
 import { useProjects } from './store'
 
 const folderName = (path: string) => path.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.slice(0, 80) ?? ''
@@ -23,15 +23,18 @@ const folderName = (path: string) => path.trim().replace(/[\\/]+$/, '').split(/[
 export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; onCreated(project: Project): void }) {
   const { t } = useTranslation()
   const create = useProjects((state) => state.create)
+  const folderPicker = useFolderPicker()
   const [name, setName] = useState('')
   const [cwd, setCwd] = useState('')
+  const [chosenPath, setChosenPath] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const disabled = busy || picking
-  const setFolder = (path: string) => {
+  const setFolder = (path: string, chosen = false) => {
     setName(value => !value || value === folderName(cwd) ? folderName(path) : value)
     setCwd(path)
+    setChosenPath(chosen ? path : null)
     setError(null)
   }
   const pick = async () => {
@@ -39,9 +42,9 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
     setPicking(true)
     setError(null)
     try {
-      const path = await host.pickFolder()
+      const path = await folderPicker.pick(cwd)
       if (!path) return
-      setFolder(path)
+      setFolder(path, true)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -53,7 +56,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
     setBusy(true)
     setError(null)
     try {
-      const project = await create({ name: name.trim(), cwd: cwd.trim() })
+      const project = await create({ name: name.trim(), cwd: chosenPath === cwd ? cwd : cwd.trim() })
       onCreated(project)
       onClose()
     } catch (err) {
@@ -65,7 +68,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
     }
   }
   return (
-    <Dialog
+    <><Dialog
       open
       onOpenChange={(open) => {
         if (!open && !disabled) onClose()
@@ -99,10 +102,10 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
               />
               <InputGroupAddon align="inline-end" className="shrink-0">
                 <InputGroupButton
-                  disabled={disabled || host.kind !== 'electron'}
+                  disabled={disabled || !folderPicker.available}
                   onClick={() => void pick()}
                   aria-label={t('composer.chooseProjectFolder')}
-                  title={t('composer.chooseProjectFolder')}
+                  title={t(folderPicker.available ? 'composer.chooseProjectFolder' : 'errors.codes.directories_unavailable')}
                 >
                   <HugeiconsIcon icon={Folder01Icon} size={16} />
                   {t('projects.browse')}
@@ -136,6 +139,6 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
           </DialogFooter>
         </form>
       </DialogContent>
-    </Dialog>
+    </Dialog>{folderPicker.dialog}</>
   )
 }

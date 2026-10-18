@@ -41,7 +41,9 @@
 
 ## 1. 现状核对
 
-### 1.1 服务端已有
+2026-10-10 补核对：本地 MonkeyCode `4588aa41` 没有 internal/endpoint、endpoints 表或 runtime bridge；internal/session 仅有 doc.go，app 尚未接入会话路由。下表其他条目保留原历史基线，不据此声明线上状态。远程接入以 [服务端交付契约](REMOTE-RUNTIME-BACKEND.md) 为准。
+
+### 1.1 服务端已有与规划缺口
 
 | 能力 | 位置 | 说明 |
 | --- | --- | --- |
@@ -53,7 +55,7 @@
 | 管理端统计 | `internal/stats/`、`design/statistics.md` | 任务统计、历史、实时全部只读 `sessions`，实时活跃用户已含「有模型或 MCP 调用」；新部署为空 |
 | 设置接口 | `internal/setting/agent.go`，`GET /api/v1/settings` | 返回 `{ version, settings }`，支持 ETag；runtime 的计费客户端已按 ETag 轮询 |
 | 分组快照 | `billing_transactions.group_id` | 计费流水快照分组；`sessions` 没有 |
-| 设备表 `endpoints` | `internal/endpoint/` | 客户端生成的 `machine_id`，含 platform、os_version、arch、client_version；只在桥接 hello 里登记 |
+| 设备元数据登记（规划） | 当前 checkout 无 `internal/endpoint/` 与 `endpoints` 表 | 第 2.7 节保留统计设备元数据契约；不代表已有桥接或远程执行授权 |
 | 对象存储、审计 | `internal/resource/storage.go`、`internal/audit/middleware.go:59` | 存储已在用；审计只记写操作 |
 
 ### 1.2 客户端已有
@@ -84,7 +86,9 @@
 
 会话 id 由 runtime 在 `session/new` 时生成 UUIDv4，经 `session/create` 传给引擎，本地、引擎、服务端同值，终身不变；设计会话沿用 `engine.prepareSession()` 返回的 id。不由服务端签发：引擎会话与本机目录在服务端应答前就要有 id，子代理的 id 由引擎在 loop 内部同步生成无法先申请，服务端签发的 POST 重试仍要客户端幂等键，服务端已有客户端生成 UUID 的先例。服务端校验格式与版本位、按 token 决定归属、拒绝他人 id、限制每用户会话数。
 
-设备 id 在设备级 `prefs.json` 生成并持久化 `machine_id`，与端点桥接同一个值，经 `HostInit` 交给 runtime，是宿主标识。设备登记是 runtime 启动后的独立动作，见 2.7 节；会话只通过 `machine_id` 引用设备，不依赖登记是否成功。
+设备 id 在设备级 `prefs.json` 生成并持久化 `machine_id`，经 `HostInit` 交给 runtime，表示安装实例。退出或切换账号不改变该值。设备资料上报独立于会话，见 2.7 节；会话上报不依赖设备资料是否上传成功。
+
+按[设备与运行时的定义](DEVICE-RUNTIME-DEFINITIONS.md)，owner/machine 定位设备，runtime 是该设备上的执行服务。sessions.device_id 继续表示执行安装；操作来源由 input.origin 表达。机器标识不是私钥证明，资料上报不能取得远程控制权。
 
 ### 2.2 子代理
 
@@ -112,6 +116,8 @@
 ### 2.4 宿主与多端控制
 
 谁持有会话，谁上报。上报绑定在宿主 runtime，多端控制只是多个 ACP 客户端连到同一个 runtime，服务端桥接只转发。每次会话级写入带 `X-MAI-Machine-ID`。首次会话 PUT 在同一事务里校验归属并以 `UPDATE … SET device_id = $machine WHERE id = $id AND owner_user_id = $user AND device_id IS NULL` 认领空宿主，占位会话因此可被后到的宿主认领；绑定后其它机器的写入返回 409 `not_host`，普通 PUT 不能改宿主，客户端不重试并标记。游标冲突只是同一宿主的续传信号，不承担排他。「这条输入是谁发的」由轮次的 `input.origin` 回答，本机取宿主标识，桥接来的取桥接注入的 `source`，需要在 `initialize` 处理里保存 `clientInfo`。引擎的 `session/handoff` 目前不使用。
+
+上述是原上报契约。远程接入后，设备证明把 OAuth 授权族绑定到 owner/machine；服务端从该绑定校验 session:report 和会话宿主，X-MAI-Machine-ID 只做一致性检查。托管关闭远程后仍可用有效绑定上报；新登录通过只认证握手恢复绑定，不恢复远程开关。已验证设备不降级接受旧自报身份，见[服务端设备证明契约](REMOTE-RUNTIME-BACKEND.md#4-设备证明与后续独立授权)。
 
 ### 2.5 设置与开关
 
@@ -143,20 +149,24 @@ runtime 启动路径读出这一段交给同步模块，ETag 变化时热应用�
 
 业务发生时间与服务端收到时间分开保存，互不替换：`started_at`、轮次起止按客户端原样存，补传不改成今天；`state_received_at`、轮次的 `received_at` 是服务端时间。实时更新里两者相差超过 5 分钟置 `clock_suspect`，只标记。`ended_at >= started_at` 由客户端保证，违反返回 400。补传不算当前活动。
 
-### 2.7 设备登记：`PUT /api/v1/endpoints/{machine_id}`，runtime 启动动作
+### 2.7 设备元数据登记（原规划）：`PUT /api/v1/endpoints/{machine_id}`
 
-设备级动作，不属于会话上报，不受 `session_reporting` 控制。runtime 收到 `HostInit` 之后做一次，与 `ConfigSync` 的首次目录拉取并列；对应 `docs/ARCHITECTURE.md` 第 5 节的「设备上报」数据流，是其中 `PUT /api/v1/devices/current` 的落地。按用户与机器覆盖写已有的 `endpoints` 表，字段与桥接 hello 对齐。设备表表达当前状态，用于平台、系统版本、语言这些慢变维度；版本的历史归因用会话与轮次自己保存的值。
+当前 Go 客户端已调用本节设备 PUT，核对的后端尚无此接口与表。设备资料上传不受 session_reporting 或远程访问开关控制。按[设备记录与字段职责](DEVICE-RUNTIME-DEFINITIONS.md#3-设备记录与字段职责) 创建 owner/machine 设备行，经过私钥证明的首次握手关联这条安装记录。设备 PUT 不作为远程上线的前置依赖，历史归因仍用会话与轮次快照。
+
+元数据上报不授予远程控制权。发布执行设备还需确认 owner/machine、授权族和设备私钥证明；本节上报成功不自动开启远程访问。
+
+此入口只允许设备资料字段，不写执行公钥、授权、撤销版本或在线租约。旧 runtime_version、engine_version 作为安装上报兼容快照，不能覆盖已认证执行连接的版本和能力。设备列表同时展示资料与经核验的执行状态。
 
 | 字段 | 来源 |
 | --- | --- |
 | `client_type`、`client_name`、`client_version`、`channel` | 常量、`app.getVersion()`、更新渠道，未打包为 `dev` |
 | `device_name` | `os.hostname()`，与调用密钥名称一致 |
-| `platform`、`os_version`、`arch` | `process.platform` 映射到 `endpoints.platform` 枚举，Web 需放开；`process.getSystemVersion()`；`process.arch` |
+| `platform`、`os_version`、`arch` | `process.platform` 按待实现的设备平台契约映射，Web 范围需明确；`process.getSystemVersion()`；`process.arch` |
 | `locale`、`system_locale`、`timezone` | 设备级 `prefs.json` 经 `resolveLocale`；`app.getLocale()`；`Intl` 时区 |
 | `runtime_version`、`engine_version`、`electron_version` | `RUNTIME_VERSION`；引擎就绪握手；`process.versions.electron` |
 | `protocol_version` | 可选，桥接协议主版本 |
 
-时机见第 0 节常量。幂等，只更新行与 `last_reported_at`。主进程收集，经 `HostInit` 交 runtime 用 `AgentApi` 发送，放在 runtime 启动路径里，不进会话同步循环。服务端返回 404 视为不支持，到下次启动前不再尝试；`409 endpoint_limit_exceeded` 时记日志继续；两种情况下会话与轮次上报都照常，只是缺设备关联。是否计入桥接 active 上限由后端定。不含用户内容；`device_name` 可能含人名，与调用密钥名称的暴露面相同。
+时机见第 0 节常量。主进程收集，经 `HostInit` 交 runtime，Go 上报模块独立调度设备 PUT；只更新设备资料与 `last_reported_at`。当前实现遇到 404 后默认延至正常 24 小时间隔再尝试；其他错误保留重试，服务端有效的 Retry-After 优先。设备上报失败不阻止会话与轮次上传，也不能改变执行端在线或授权状态。设备资料配额与远程连接配额分别计算。不含用户内容；`device_name` 可能含人名，与调用密钥名称的暴露面相同。
 
 ## 3. 第一期：统计上报
 
@@ -290,6 +300,7 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
     { "turn_index": 4, "level": "stats",
       "input_seq": 101, "started_at": "2026-09-29T10:00:00+08:00", "ended_at": "2026-09-29T10:07:41+08:00",
       "stop_reason": "complete", "error_code": null, "recovered": false,
+      "title": "在浏览器中打开网页", "title_source": "agent",
       "model_id": "9a1e…", "thinking": { "enabled": true, "effort": "medium" }, "resources_snapshot_id": "sha256:7c1e…",
       "client_version": "26.928.1", "engine_version": "…",
       "usage": { "input_tokens": 41200, "output_tokens": 3100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 38000 },
@@ -344,7 +355,9 @@ PUT 确认只清理元数据请求的退避；POST 确认只清理轮次请求�
 | `session_resource_snapshots` | `(session_id, snapshot_id)` | `revision`、`state_version`、`first_seen_at`、`items jsonb` |
 | `session_resource_snapshot_items` | `(session_id, snapshot_id, resource_key)` | `kind`、`enabled`、`available`、`status`、`reason`、`version`，由快照展开 |
 
-索引：`session_turns (started_at)`、`(model_id, started_at)`、`(phase)`；`session_turn_tools (category, resource_key)`；`session_skill_events (resource_key, trigger)`；`session_resource_snapshot_items (resource_key, enabled)`；`sessions (owner_user_id, started_at)`、`(group_id, started_at)`、`(parent_session_id)`；`model_calls (session_id, started_at)`、`(user_id, started_at)`；`mcp_tool_calls (session_id)`、`(connector_id, started_at)`；`image_calls (session_id)`。`endpoints` 新增 `client_type`、`client_name`、`channel`、`locale`、`system_locale`、`timezone`、`runtime_version`、`engine_version`、`electron_version`、`last_reported_at`，`protocol_version` 改可空，`platform` 含 `web`；`sessions.client_type` 允许 `unknown`；`image_calls` 增加 `session_id`。
+索引：`session_turns (started_at)`、`(model_id, started_at)`、`(phase)`；`session_turn_tools (category, resource_key)`；`session_skill_events (resource_key, trigger)`；`session_resource_snapshot_items (resource_key, enabled)`；`sessions (owner_user_id, started_at)`、`(group_id, started_at)`、`(parent_session_id)`；`model_calls (session_id, started_at)`、`(user_id, started_at)`；`mcp_tool_calls (session_id)`、`(connector_id, started_at)`；`image_calls (session_id)`。`sessions.client_type` 允许 `unknown`；`image_calls` 增加 `session_id`。
+
+设备表按[设备记录与字段职责](DEVICE-RUNTIME-DEFINITIONS.md#3-设备记录与字段职责) 创建 endpoints，主键为 owner/machine，接收字段见第 2.7 节；protocol_version 可选，Web 平台映射须在接口约定中明确。资料字段与执行授权有各自的写入权限，不能将当前后端的缺表状态当成只需加列。
 
 ### 3.4 轮次到会话列
 
@@ -446,11 +459,12 @@ trash：`runtime.ts:1081` 的 `deleteSession` 在引擎收尾后检查 `reportin
 | 优先级 | 需求 | 验收 |
 | --- | --- | --- |
 | P0 | 会话与轮次两个接口、设备登记接口、`settings.session_reporting` 段：`X-MAI-Machine-ID` 宿主校验与首次认领、轮次只追加、快照按摘要去重、多 `facts_version` 归一、资源键；登记到 `internal/session`、`internal/endpoint`、`internal/setting`、`app.go`、`router.go`，补 `api/agent.yaml` | 幂等语义与错误码按第 3 章 |
-| P0 | 迁移：`sessions` 新增列与 `group_id` 快照、建行时 `last_active_at` 初值、五张轮次相关表与索引、`endpoints` 新增列、`image_calls.session_id`、`model_calls (session_id, started_at)`、枚举放开 | 空库 up、down、up 通过；现有统计 SQL 仍可运行 |
+| P0 | 迁移：`sessions` 新增列与 `group_id` 快照、建行时 `last_active_at` 初值、五张轮次相关表与索引、按设备安装定义创建或复用 `endpoints`、`image_calls.session_id`、`model_calls (session_id, started_at)`、枚举放开 | 空库 up、down、up 通过；现有统计 SQL 仍可运行；设备表与远程登记共用 |
 | P0 | 列归属与入库事务：2.6 节归属与时间语义、3.4 节只依赖 `finished` 的重算；全量重算命令 | 会话 PUT 与轮次以任意顺序到达结果一致；补传不改 `started_at` |
 | P0 | 网关占位会话 `ON CONFLICT`、每用户上限、超时单列；读 `X-MAI-Parent-Session-ID` 并校验同一用户后写 `parent_session_id`；模型、MCP、生图三个网关优先读 `X-MAI-Session-ID`，`X-Session-ID` 作为旧名兼容；生图网关写 `image_calls.session_id` | 并发首批只建一行；先调用后登记最终归位并被宿主认领；他人 id 仍 403 |
 | P0 | 口径：轮次维度、近期活跃任务按顶层会话去重、只数已登记顶层会话、`active_seconds`、按顶层会话汇总三类调用、按 `group_id` 快照、两个开启口径基于轮次快照与资源键 | 一个任务带 3 个子代理只算 1 个，费用等于 4 个会话之和；调组后历史不变；关闭技能后历史使用率不变；窗口前开启窗口内使用进分母 |
 | P0 | 用户自建模型路径写 `model_calls.session_id`；`mcp_tool_calls.duration_ms` 填充 | 带头调用后 `session_id` 非空 |
+| P0 | 轮次接收放开 `input.text`、`input.text_truncated`、`title`、`title_source`，`session_turns` 加四列；会话详情按轮展示输入正文与当时标题 | 带新字段的轮次 POST 返回 200；不带这些字段的旧客户端仍可入库 |
 | P0 | 会话列表与详情、`statistics/resources`、`statistics/clients`、历史页无标题筛选 | 详情显示每轮报告与工具聚合；开启、使用、失败三组不相加 |
 | P0 | 限速、指标、对账、管理员清除 | 超限 429；清除后墓碑保留、统计按已清除处理并有审计 |
 

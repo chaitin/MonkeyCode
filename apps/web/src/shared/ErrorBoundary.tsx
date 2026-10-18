@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React 错误生命周期、fallback 和 resetKeys。
+ * [OUTPUT]: 提供可按依赖变化重置的 ErrorBoundary。
+ * [POS]: 界面的局部渲染隔离层，避免单块内容异常破坏整页。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 // 渲染异常的隔离层。React 只提供 class 组件形式的错误边界，这里封装成带 fallback 渲染函数

@@ -1,3 +1,7 @@
+// [INPUT]: 依赖会话工作区查询、文件系统与能力提供方地址。
+// [OUTPUT]: 提供本机文件服务和流式能力代理；远程代理复用转发器并追加会话校验。
+// [POS]: 本机文件与能力访问边界；签名和真实路径校验独立于主连接 token。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
 
 import (
@@ -344,6 +348,10 @@ var hopByHop = map[string]bool{"connection": true, "keep-alive": true, "transfer
 
 // ProxyCapability 把本机客户端的 MCP 请求转给已注册能力的服务：请求头只转 MCP 需要的几项，换上能力登记的 headers；响应按流转发。
 func ProxyCapability(target CapabilityTarget) http.Handler {
+	return proxyCapability(target, nil)
+}
+
+func proxyCapability(target CapabilityTarget, modify func(*http.Response) error) http.Handler {
 	upstream, err := url.Parse(target.URL)
 	if err != nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -374,6 +382,9 @@ func ProxyCapability(target CapabilityTarget) http.Handler {
 				if hopByHop[strings.ToLower(name)] {
 					response.Header.Del(name)
 				}
+			}
+			if modify != nil {
+				return modify(response)
 			}
 			return nil
 		},

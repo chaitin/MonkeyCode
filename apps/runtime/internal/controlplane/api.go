@@ -113,7 +113,8 @@ type RequestOptions struct {
 	Headers http.Header
 	Timeout time.Duration
 	// Accept 缺省为 application/json；读头像等二进制时显式给出
-	Accept string
+	Accept     string
+	NoRedirect bool
 	// retried：401 之后换 token 重发过一次，不再重发
 	retried bool
 }
@@ -169,7 +170,14 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 		request.Header.Set("Content-Type", "application/json")
 	}
 	safe := DiagnosticURL(target)
-	response, err := a.client.Do(request)
+	client := a.client
+	if options.NoRedirect {
+		copy := *client
+		copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &copy
+	}
+	markWriteAttempt(ctx, method)
+	response, err := client.Do(request)
 	if err != nil {
 		release()
 		return nil, &Error{Status: 0, Message: fmt.Sprintf("%s %s: network request failed", method, safe)}

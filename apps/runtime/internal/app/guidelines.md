@@ -6,13 +6,62 @@
 
 - `reporting.go`：统计状态查询和退出准备路由；组合根注入上报服务。
 
-- `app.go`：组装运行时子系统；按账号隔离数据与凭据；App 组合根和进程生命周期。
-- `methods.go`：对客户端暴露经过校验的运行时能力；ACP 初始化、配置和宿主请求路由；`_monkeyai/session/generate-title` 将容器提示词交给现有标题流程，不发送对话；可选 contentOnly 独立总结本次输入并返回 title，默认仍异步更新会话标题；会话队列的画布引用接受协议全部六种节点（image/html/video/audio/text/media-project），保留 ID、标题、数量与去重校验，避免文本白板请求在送入引擎前被拒绝。
+- `app.go`：组装会话、操作、上传与身份；串行删除会话树，确认默认工作区边界；退出时取消已受理任务并收尾会话。
+- `terminal.go`：终端能力、四项 ACP 方法及独立 HTTP 接线；固定目标身份与实时控制权限。
+- `methods.go`：ACP 初始化、会话变更、配置和能力请求路由；容器提示词可独立生成标题，会话媒体模型保留到元数据。媒体模型写入沿会话配置版本校验并广播结果。
 - `methods_test.go`：验证队列接受全部画布节点类型，仍拒绝未知类型、缺失标识、空/超长标题、重复标识和超量引用。
-- `methods_table.go`：methodFields 是每个客户端方法的参数形状；校验顺序按表里字段的先后。
+- `configuration_revision.go`：解析配置写入的 expectedRevision；远程请求必须携带观察版本，比较由会话锁内执行。
+- `media_models_test.go`：真实远程 ACP 验证媒体选择的版本、权限、观察端广播、清除与持久恢复。
+- `configuration_revision_test.go`：实际 ACP 验证旧版本拒绝、模式同步到其他控制端及配置版本重启保留。
+- `auth.go`：账号退出与凭据重读；退出前限时撤销远程访问，新登录保持关闭；能力进程取得获准的模型调用凭据。
+- `remote.go`：装配远程 ACP、历史正文、上传与签名文件入口；按权限限制方法，本机宿主和能力凭据入口不可代理。
+- `remote_test.go`：经真实签名和 JSON-RPC 验证只读限制、能力角色拒绝、目标校验与撤销断连。
+- `remote_slow_reader_test.go`：阻塞远程观察者写入，验证会话锁和其他客户端的队列请求继续推进。
+- `remote_capabilities.go`：查询可远程读取的界面服务，核对设备和业务会话；能力撤回先于普通状态广播。
+- `remote_capabilities_test.go`：真实 HTTP 验证只读 MCP、字段大小写、跨连接会话拒绝、凭据替换及断流。
+- `mcp_interop_test.go`：显式启用 Node 夹具时验证 MCP SDK 的初始化、工具查询、SSE 与会话终止。
+- `devices.go`：宿主专用设备目录和票据入口；附加已核验文件域名，长期 OAuth 不交给 main 或 renderer。
+- `directories.go`：工作目录浏览与能力声明；会话创建前同时核对控制和文件读取权限。
+- `directories_test.go`：真实 ACP 验证目录权限、项目与会话采用目标路径，浏览本身不创建会话。
+- `operations.go`：已验证设备的操作信封、查询与创建入口；普通创建在提交引擎前保存会话映射，查询沿用设备访问权限。
+- `queue_operations.go`：消息入队与立即发送的持久受理；保存消息映射和简短回执，成功后另读当前队列，确认丢失不重放。
+- `queue_http_test.go`：大队列的控制回执与 HTTP 全文、文件身份和本机兼容；验证读取不广播、写方法拒绝及操作去重。
+- `queue_params.go`：队列参数与六类画布节点校验；本机 URI、上传标识和设备文件引用三选一。
+- `queue_uploads.go`：校验上传或同会话文件身份及读写权限；去重后按一份消息预算读取，复制时核对摘要。
+- `reused_attachments_test.go`：真实 ACP 验证旧文件生成独立副本、原文件删除后去重，以及权限和目标拒绝。
+- `draft_files.go`：草稿写入与连接投影；保存完整文件引用，本机响应从可信身份派生 URI。
+- `draft_files_test.go`：草稿 RPC、引用持久恢复、本机投影和不修改共享记录的回归。
+- `uploads.go`：上传槽位的 ACP 入口及数据通道 HTTP 分块；完成操作持久受理，不接收控制端路径。
+- `file_links.go`：远程文件链接、能力声明与内容入口；核对设备引用及真实工作区，不回退本机 HMAC。
+- `file_refs_test.go`：真实 ACP 验证旧历史、队列、快照和增量引用；检查本机兼容与持久字节不变。
+- `uploads_test.go`：真实 ACP、HTTP 和磁盘验证续传、完成受理、消息副本、重复提交及跨会话与权限拒绝。
+- `upload_sender_test.go`：启用 Node 夹具时验证真实 Desktop 发送器到 Go 接收端的分块互通和最终附件字节。
+- `interaction_operations.go`：审批与提问的持久回答入口；受理前校验观察权限和答案大小，回答与查询共用操作标识。
+- `interaction_http.go`：按引用读取当前控制端的待决交互正文；独立交互并发预算，不能提交答案。
+- `interaction_http_test.go`：大正文、跨连接和版本拒绝、首答失效、独立并发预算及提问重连。
+- `delete_operations.go`：单会话与批量删除的持久受理和结果查询；确认引擎和请求的工作区清理结果。
+- `cancel_operations.go`：按 executionId 或 preparationId 持久取消；远程禁止无操作标识的取消，目标不能混用。
+- `cancel_preparation_test.go`：真实 ACP 验证准备到执行的确认衔接、旧引擎拒绝降级及迟到请求不误停下一轮。
+- `cancel_operations_test.go`：实际 ACP 验证执行标识投影、过期取消与重复取消的引擎调用次数。
+- `delete_operations_test.go`：删除中断线、会话移除后查询、失败终态与工作区选项回归。
+- `interaction_operations_test.go`：真实远程 ACP 验证版本、首答、控制端退出和迟到回答；核对引擎调用次数。
+- `queue_operations_test.go`：实际 ACP 和引擎输入计数验证出队后去重、断线、确认丢失及远程路径拒绝。
+- `operations_test.go`：真实签名租约下验证操作能力与查询权限；旧身份不会取得新操作能力。
+- `operation_creation_test.go`：操作测试共用的 App 与引擎装配；验证创建断线与去重，退出走真实 App 收尾。
+- `methods_table.go`：生成全部客户端方法的参数校验，含终端四项方法；先导出协议 JSON，再运行 Go 生成器。
 - `params.go`：校验 ACP 参数类型，保留字段是否提供的区别。
-- `resources.go`：资源操作路由；服务端资源使用 ResourceClient，本机偏好使用 LocalConfig；技能、专家、连接器的标签目录与头像图标代取；设置视图带多语言、标签与头像路径。分组搜索允许空关键词列出分组，服务端不支持时以 group_list_unsupported 原因码拒绝。技能上传被服务端拒绝时以 skill_package_rejected 原因码拒绝，正文不透传。
-- `sessions.go`：会话的读路径：列表、历史分页、大纲、工具输出全文；项目与草稿。
+- `resources.go`：资源写入及热更新；标签与头像查询经协商数据通道读取，分组与技能上传错误保留原因码，正文不透传。
+- `sessions.go`：会话列表、历史分页、大纲、工具输出、项目与草稿；远程历史经 session 补齐文件身份。
+- `resource_writes.go`：文本资源的有界 HTTP 写入和持久小回执；保留 ETag，断线不释放执行预算，连接器凭据不进入此入口。
+- `resource_writes_test.go`：实际控制面验证大正文、重启去重、ETag 冲突、确认丢失、查询权限及断线后的预算归属。
+- `config_view.go`：设置视图与资源投影；合并模型、能力、本机和服务端资源快照，不承担写入。
+- `read_http.go`：正文读取与权限白名单；会话、配置共享四个名额，交互独立两个，复用字节和期限约束。
+- `config_http.go`：配置回执和资源数据读取；复用 ACP 参数校验，仅注册查询，保留缓存准备语义。
+- `resource_reads_test.go`：实际资源客户端验证大正文与 ETag 保真、参数校验、写方法拒绝，以及工作目录回执的重启标志；资源读取覆盖专家和连接器标签及头像。
+- `config_http_test.go`：大配置、设置落盘、只读方法与权限、共享预算和本机格式的实际入口回归。
+- `session_http_test.go`：只读鉴权、方法白名单、并发回收及大历史不走控制回放的回归。
+- `state_details_test.go`：只读状态详情、文件身份、无广播及本机协商隔离。
+- `history_refresh_test.go`：隔离引擎接收大输入后，经远程 ACP 通知修订并通过 HTTP 读取原文；本机不能启用远程格式。
 - `workspace.go`：工作区文件（docs/LOCAL-STORAGE.md）：列目录、读文件、模糊搜索、git 改动与 diff，以及 /files 签名地址。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

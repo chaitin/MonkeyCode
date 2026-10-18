@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实设计调用链、画布 store、通知重连与本机宿主目标替身。
+ * [OUTPUT]: 验证重连补读、选区恢复和读取期间新状态不被覆盖。
+ * [POS]: 本机设计会话恢复回归；使用实际设计服务和可控 MCP 提供方。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, createElement } from 'react'
@@ -60,7 +66,7 @@ test('after the notification stream comes back the page reads the canvas the age
     '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport: class {} },
     '@monkeyai/protocol': protocol,
     '@/services/acp': { onConnection: (listener: (connected: boolean) => void) => { connection.add(listener); return () => connection.delete(listener) } },
-    '@/services/host': { host: { getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'token' }), browser: {} } },
+    '@/services/host': { windowTarget: () => null, host: { getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'token' }), browser: {} } },
     '@/features/sessions/store': { useSessions: { getState: () => ({ applyDesign() {}, reloadDesign: (id: string) => reloads.push(id) }) } },
     '@/features/workspace/BrowserPane': { BrowserPane: () => null },
     './DesignBrowserSurface': { DesignBrowserSurface: () => null },
