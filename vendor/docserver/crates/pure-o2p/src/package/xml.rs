@@ -185,7 +185,7 @@ mod tests {
         loop {
             match reader.read_event_into(&mut buffer).unwrap() {
                 Event::Text(text) => texts.push(unescape_text(&text).unwrap()),
-                Event::CData(text) => assert_eq!(text.as_ref(), b"&amp;"),
+                Event::CData(text) => assert_eq!(&*text, b"&amp;"),
                 Event::Eof => break,
                 Event::GeneralRef(_) => panic!("unmerged reference"),
                 _ => {}

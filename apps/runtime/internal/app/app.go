@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
- * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新服务端品牌身份。
+ * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新服务端品牌身份；按系统错误码保留非空工作区。
  * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -539,10 +539,6 @@ func (a *App) removeDefaultWorkspace(stored *store.SessionInfo, withFiles bool) 
 		a.log("session " + stored.ID + ": workspace " + cwd + " not removed: " + err.Error())
 	}
 	return err
-}
-
-func isNotEmpty(err error) bool {
-	return strings.Contains(err.Error(), "directory not empty") || strings.Contains(err.Error(), "file exists")
 }
 
 // CredentialsHandoff 报出 init 交来的凭据有没有落盘（saved / unsaved）；没交时为空。
