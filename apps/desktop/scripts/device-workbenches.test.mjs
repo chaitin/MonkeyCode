@@ -19,7 +19,7 @@ function fixture() {
   const windows = [], pages = [], handlers = new Map()
   let platform
   class Contents extends EventEmitter {
-    mainFrame = { isDestroyed: () => this.dead }
+    mainFrame = { url: 'app://monkeyai' }
     sent = []
     dead = false
     title = 'MonkeyAI'

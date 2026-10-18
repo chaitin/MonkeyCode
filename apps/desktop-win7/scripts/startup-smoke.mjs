@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实 Electron 22、构建后的主入口与 Web 产物。
- * [OUTPUT]: 验证登录页、preload、隔离 profile、能力范围与正常退出。
+ * [INPUT]: 依赖真实 Electron 22、构建后的主入口、工作台页面与 Web 产物。
+ * [OUTPUT]: 验证实际工作台的登录页、preload、隔离 profile、能力范围与正常退出。
  * [POS]: G0 共享主进程探针；外层启动器屏蔽系统协议注册，所有数据使用临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,7 +52,7 @@ try {
   await request('Runtime.runIfWaitingForDebugger', {})
   let result
   while (Date.now() < deadline) {
-    result = await evaluate(`(()=>{ if(typeof process === 'undefined') return {pending:'bootstrap'}; const load=typeof require==='function'?require:process.mainModule?.require.bind(process.mainModule); if(!load) return {pending:'require',type:process.type}; const {app,BrowserWindow}=load('electron'); const win=BrowserWindow.getAllWindows()[0]; if(!app.isReady() || !win || win.webContents.isLoading() || !win.webContents.getURL().startsWith('app://')) return {pending:'page',ready:app.isReady(),windows:BrowserWindow.getAllWindows().map(w=>w.webContents.getURL())}; if(!globalThis.__startupProbePending){globalThis.__startupProbePending=true; win.webContents.executeJavaScript('({text:document.body.innerText,bridge:typeof window.monkeyai?.getRuntimeEndpoint,features:window.monkeyai?.features})').then(value=>{globalThis.__startupProbe=value;globalThis.__startupProbePending=false},()=>{globalThis.__startupProbePending=false})}; return {name:app.getName(),profile:app.getPath('userData'),url:win.webContents.getURL(),versions:process.versions,ui:globalThis.__startupProbe}; })()`)
+    result = await evaluate(`(()=>{ if(typeof process === 'undefined') return {pending:'bootstrap'}; const load=typeof require==='function'?require:process.mainModule?.require.bind(process.mainModule); if(!load) return {pending:'require',type:process.type}; const {app,webContents}=load('electron'); const page=webContents.getAllWebContents().find(value=>!value.isDestroyed() && value.getURL().startsWith('app://monkeyai/')); if(!app.isReady() || !page || page.isLoading()) return {pending:'page',ready:app.isReady(),pages:webContents.getAllWebContents().map(value=>value.getURL())}; if(!globalThis.__startupProbePending){globalThis.__startupProbePending=true; page.executeJavaScript('({text:document.body.innerText,bridge:typeof window.monkeyai?.getRuntimeEndpoint,features:window.monkeyai?.features})').then(value=>{globalThis.__startupProbe=value;globalThis.__startupProbePending=false},()=>{globalThis.__startupProbePending=false})}; return {name:app.getName(),profile:app.getPath('userData'),url:page.getURL(),versions:process.versions,ui:globalThis.__startupProbe}; })()`)
     if (result?.ui?.text?.length > 20 && result.ui.bridge === 'function') break
     await pause(50)
   }

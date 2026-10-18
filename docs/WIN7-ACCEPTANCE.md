@@ -6,6 +6,8 @@
 
 检查更新还发现 `mainFrame.isDestroyed` 不兼容，源码修复见方案 4.25。现有包的更新检查入口受影响，这次须手动安装包含修复的新包，再验收更新流程。
 
+远程分支的 `26.1017.1` 未签名包另有端点、设备列表和访问状态的同类调用。该分支已整体 rebase 到主线 `54829b23`，并补齐远程 IPC 的 frame 检查；修复与验证范围见[双机联调记录](REMOTE-RUNTIME-TESTING.md#2026-10-18rebase-主线与-win7-启动-ipc-修复)。此前包的验收结果不能替代修复后的重测。
+
 当前测试包 SHA256：`ffb41c78c3a463d9c99f8723faf1d12b49a51d3a4b22634f75b28c052cf82157`。
 
 Windows 构建需要 x64 MSVC 开发环境；Mac 构建需要 Node/Corepack、Rustup、LLVM（clang-cl、llvm-lib、llvm-mt、llvm-rc）。构建脚本在 worktree 缓存中准备固定 Rust 与 xwin，校验微软安装包后交叉编译。Mac 从源码出本地未签名测试包：

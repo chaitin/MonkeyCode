@@ -351,6 +351,9 @@ jobs:
       - name: Verify Electron 22 startup
         run: pnpm --filter @monkeyai/desktop-win7 smoke:startup
 
+      - name: Verify Electron 22 runtime IPC
+        run: pnpm --filter @monkeyai/desktop-win7 smoke:runtime
+
       - name: Verify the runtime WinPTY terminal in Electron 22
         run: pnpm test:terminal --winpty --legacy
 

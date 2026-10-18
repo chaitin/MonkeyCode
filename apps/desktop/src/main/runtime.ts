@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号索引、设备偏好、工作台目标绑定、子进程监督与装配入口提供的 WebSocket。
+ * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、子进程监督与注入的 WebSocket。
  * [OUTPUT]: 提供含更新暂停与恢复的运行时生命周期、固定页面端点、账号业务代理与原生传输作用域；握手失败重验票据，账号变化清空凭据。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,7 +13,7 @@ import { DeviceWindows, type DeviceAccountContext } from './device-windows'
 import { DeviceConnections } from './device-connections'
 import { app, type WebContents } from 'electron'
 import { currentAccount, dropLegacyCredentials, getDataKey, legacyCredentials, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
-import { handle, text } from './ipc'
+import { captureMainFrame, handle, mainFrameAlive, text } from './ipc'
 import { runtimeOutputLogger, writeLog } from './logging'
 import { OHOS_BIN_DIR, engineBin, runtimeBin } from './runtime-bin'
 import { runtimeSpawnEnv } from './runtime-env'
@@ -501,11 +501,11 @@ export function runtimeTarget(sender: WebContents): Readonly<DeviceTarget> | nul
 export function captureRemoteRuntime(sender: WebContents) {
   const account = deviceAccount()
   if (!account) throw new Error(ErrorCode.noActiveAccount)
-  const binding = deviceWindows.capture(sender, account), frame = sender.mainFrame
+  const binding = deviceWindows.capture(sender, account), frame = captureMainFrame(sender)
   if (binding.target?.transport !== 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
   const assertCurrent = () => {
     deviceWindows.assertCurrent(sender, binding, deviceAccount())
-    if (sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+    if (!mainFrameAlive(sender, frame)) throw new Error(ErrorCode.invalidSender)
   }
   assertCurrent()
   return { target: { ...binding.target }, profile: profileDir(account.accountId), assertCurrent, endpoint: async () => {
@@ -520,13 +520,13 @@ export function captureRemoteRuntime(sender: WebContents) {
 async function readyRuntime(sender: WebContents, rejectedToken?: string): Promise<RuntimeEndpoint> {
   const account = deviceAccount()
   const binding = account ? deviceWindows.capture(sender, account) : null
-  const frame = sender.mainFrame
+  const frame = captureMainFrame(sender)
   // 远程窗口的票据必须由目标连接提供方取得，不能落到本机 token 分支。
   if (binding?.target?.transport === 'relay') {
     deviceWindows.assertCurrent(sender, binding, deviceAccount())
     const remote = await deviceConnections.get(binding.target, rejectedToken)
     deviceWindows.assertCurrent(sender, binding, deviceAccount())
-    if (sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+    if (!mainFrameAlive(sender, frame)) throw new Error(ErrorCode.invalidSender)
     return remote
   }
   await syncRuntimeToAccount()
@@ -537,7 +537,7 @@ async function readyRuntime(sender: WebContents, rejectedToken?: string): Promis
   await whenReady()
   deviceWindows.assertCurrent(sender, binding, deviceAccount())
   if (!child || status !== 'ready' || !endpoint || sender.isDestroyed()) throw new Error(ErrorCode.runtimeUnavailable)
-  if (sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+  if (!mainFrameAlive(sender, frame)) throw new Error(ErrorCode.invalidSender)
   if (activeAccountId !== account.accountId || activeServerUrl !== account.serverUrl) throw new Error(ErrorCode.deviceTargetChanged)
   return endpoint
 }
@@ -562,24 +562,24 @@ export async function localRuntimeRequest<T>(sender: WebContents, method: string
   if (!account) throw new Error(ErrorCode.noActiveAccount)
   const binding = deviceWindows.capture(sender, account)
   if (binding.target?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
-  const frame = sender.mainFrame
+  const frame = captureMainFrame(sender)
   const selected = await readyRuntime(sender)
   const runtimeProcess = child
   deviceWindows.assertCurrent(sender, binding, deviceAccount())
   const result = await runtimeRequest<T>(method, params)
   deviceWindows.assertCurrent(sender, binding, deviceAccount())
-  if (sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+  if (!mainFrameAlive(sender, frame)) throw new Error(ErrorCode.invalidSender)
   if (child !== runtimeProcess || endpoint !== selected) throw new Error(ErrorCode.deviceTargetChanged)
   return result
 }
 
 /** 应用级请求使用控制端身份；工作台的远程连接不参与，也不向 renderer 发放本机能力凭据。 */
 export async function accountRuntimeRequest<T>(sender: WebContents, method: string, params: unknown): Promise<T> {
-  const account = currentAccount(), frame = sender.mainFrame
+  const account = currentAccount(), frame = captureMainFrame(sender)
   if (!account) throw new Error(ErrorCode.noActiveAccount)
   const assertCurrent = () => {
     const current = currentAccount()
-    if (current !== account || sender.isDestroyed() || sender.mainFrame !== frame || frame.isDestroyed()) throw new Error(ErrorCode.deviceTargetChanged)
+    if (current !== account || !mainFrameAlive(sender, frame)) throw new Error(ErrorCode.deviceTargetChanged)
   }
   await syncRuntimeToAccount()
   assertCurrent()

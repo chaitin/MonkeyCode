@@ -61,7 +61,7 @@
 - `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
 - `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立。
-- `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活窗口筛选、空 URL、frame 销毁与恢复。
+- `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活筛选、空 URL、销毁与恢复，以及 frame 对象复用后的编号失效。
 - `logging.test.mjs`：验证日志回显、轮转及原生视口经 preload 落盘；使用真实协议导出核对字段脱敏，两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
 - `office-preview-host.test.mjs`：验证文件拉取、缓存与上传流程，以及预览视图隔离、撤销和数量上限。
@@ -74,7 +74,7 @@
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：覆盖受保护更新暂停和恢复、三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；端点和宿主请求拒绝迟到结果，主 frame 重载不能取得旧凭据。
+- `runtime-supervisor.test.mjs`：覆盖受保护更新暂停和恢复、三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。

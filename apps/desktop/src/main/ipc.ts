@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖 Electron 的窗口、主进程登记的工作台与主 frame 身份。
- * [OUTPUT]: 提供受信任 IPC 注册、原生窗口与工作台查找、本机应用工作台定位、存活页面筛选和参数校验。
+ * [INPUT]: 依赖 Electron 窗口、登记的工作台及两代共有的 frame 属性。
+ * [OUTPUT]: 提供可信 IPC、工作台查找、主 frame 身份快照与存活检查、参数校验。
  * [POS]: renderer 进入原生宿主的边界；只有窗口主页面或显式登记的工作台主 frame 可调用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 import type { WorkbenchRegistration, WorkspaceOwner } from './workbench-owner'
 
@@ -61,15 +61,37 @@ export function trustedWindow(event: IpcMainInvokeEvent | IpcMainEvent): Browser
   return owner
 }
 
-/**
- * 渲染进程还活着的窗口才能收 send。渲染进程崩溃或被杀后 BrowserWindow 和 WebContents 都不算销毁，只有主 frame 没了：
- * 往那里 send 不抛错，只会在日志里留一条 Electron 的 "Render frame was disposed"，页面什么也收不到。
- */
-export function rendererAlive(win: WorkspaceOwner): boolean {
-  if (win.isDestroyed() || win.webContents.isDestroyed()) return false
+/** 异步请求保存编号快照；Electron 22 重载时可能复用 WebFrameMain 对象。 */
+export interface MainFrameIdentity {
+  readonly frame: WebFrameMain
+  readonly processId: number
+  readonly routingId: number
+}
+
+export function captureMainFrame(contents: WebContents): MainFrameIdentity {
+  try {
+    if (contents.isDestroyed()) throw new Error(ErrorCode.invalidSender)
+    const frame = contents.mainFrame
+    const { processId, routingId } = frame
+    if (typeof frame.url !== 'string' || !Number.isInteger(processId) || !Number.isInteger(routingId) || processId < 0 || routingId < 0) throw new Error(ErrorCode.invalidSender)
+    return { frame, processId, routingId }
+  } catch { throw new Error(ErrorCode.invalidSender) }
+}
+
+export function mainFrameAlive(contents: WebContents, expected?: MainFrameIdentity): boolean {
+  if (contents.isDestroyed()) return false
   // 两代 Electron 的 url getter 都会拒绝已销毁的 frame；空 URL 仍表示 frame 存在。
-  try { return typeof win.webContents.mainFrame.url === 'string' }
+  // Electron 22 重载后可能复用 frame 对象；异步来源还必须核对捕获的进程和路由编号。
+  try {
+    const frame = contents.mainFrame
+    return (expected === undefined || frame === expected.frame && frame.processId === expected.processId && frame.routingId === expected.routingId) && typeof frame.url === 'string'
+  }
   catch { return false }
+}
+
+export function rendererAlive(win: WorkspaceOwner): boolean {
+  // 渲染进程崩溃不销毁窗口和 WebContents；失效的主 frame 不能接收状态广播。
+  return !win.isDestroyed() && mainFrameAlive(win.webContents)
 }
 
 export function liveWindows(): WorkspaceOwner[] {

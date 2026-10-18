@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖主进程监督器、更新宿主、真实 NSIS 更新器及可注入的平台与进程替身。
- * [OUTPUT]: 验证三平台的启动、退出超时及重启；Windows 安装器必须等待 runtime 收尾。
+ * [OUTPUT]: 验证三平台监督、Electron 22 frame 的端点和设备请求；Windows 安装器等待 runtime 收尾。
  * [POS]: 宿主监督契约验证；每例限时，断开和拒绝均由测试显式等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,13 +27,13 @@ test('native upload scope cannot survive account changes or a main-frame reload'
   const serverId = '30000000-0000-4000-8000-000000000001'
   f.capability.answer = async () => ({ supported: true, serverId, devices: [] })
   await f.runtime.runtimeDevices(f.webContents)
-  const sender = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false }
+  const sender = { mainFrame: { url: 'app://monkeyai', processId: 1, routingId: 1 }, isDestroyed: () => false }
   f.runtime.bindRuntimeTarget(sender, { serverId, userId, machineId: '40000000-0000-4000-8000-000000000001', name: 'Win', transport: 'relay' })
   const scope = f.runtime.captureRemoteRuntime(sender)
   assert.equal(scope.profile, `/profiles/${userId}`)
   assert.equal(scope.target.machineId, '40000000-0000-4000-8000-000000000001')
   assert.doesNotThrow(scope.assertCurrent)
-  sender.mainFrame = { isDestroyed: () => false }
+  sender.mainFrame = { url: 'app://monkeyai', processId: 1, routingId: 1 }
   assert.throws(scope.assertCurrent, /invalid_sender/)
   const next = f.runtime.captureRemoteRuntime(sender)
   f.switchAccount({ id: '00000000-0000-4000-8000-000000000020', user: { id: '00000000-0000-4000-8000-000000000020', name: 'Other' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' })
@@ -62,7 +62,7 @@ test('a remote workbench uses controller account requests without requesting a d
   const serverId = '10000000-0000-4000-8000-000000000001'
   f.capability.answer = async () => ({ supported: true, serverId, devices: [] })
   await f.runtime.runtimeDevices(f.webContents)
-  const sender = { mainFrame: { isDestroyed: () => false }, isDestroyed: () => false }
+  const sender = { mainFrame: { url: 'app://monkeyai', processId: 1, routingId: 1 }, isDestroyed: () => false }
   f.runtime.bindRuntimeTarget(sender, { serverId, userId, machineId: '30000000-0000-4000-8000-000000000001', transport: 'relay', name: 'Remote' })
   f.capability.requests.length = 0
   f.capability.answer = async () => ({ source: 'controller' })
@@ -130,7 +130,7 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
     get init() { return JSON.parse(this.stdin.lines[0]) }
   }
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
-  const webContents = { mainFrame: { url: 'app://monkeyai', isDestroyed: () => false }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
+  const webContents = { mainFrame: { url: 'app://monkeyai', processId: 1, routingId: 1 }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
   const window = { isDestroyed: () => false, webContents }
   const appEvents = new Map(), quits = []
   const electron = {
@@ -674,8 +674,32 @@ test('a reloaded main frame cannot receive a previous frame endpoint response', 
   const f = fixture(t, { platform })
   const pending = assert.rejects(f.endpoint(), /invalid_sender/)
   await settle()
-  f.webContents.mainFrame = { isDestroyed: () => false }
+  f.webContents.mainFrame = { url: 'app://monkeyai', processId: 1, routingId: 1 }
   f.children.at(-1).ready()
   await pending
   assert.equal((await f.endpoint()).token, f.children.at(-1).init.token)
+})
+
+test('Electron 22 frame supports endpoint, device directory and remote-access status', async (t, platform) => {
+  const f = fixture(t, { platform })
+  assert.equal(f.webContents.mainFrame.isDestroyed, undefined)
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  assert.equal((await f.endpoint()).token, f.children[0].init.token)
+  f.capability.answer = async () => ({ supported: true, serverId: '10000000-0000-4000-8000-000000000001', devices: [] })
+  assert.equal((await f.runtime.runtimeDevices(f.webContents)).supported, true)
+  f.capability.answer = async () => ({ enabled: false, state: 'disabled' })
+  assert.deepEqual(await f.runtime.localRuntimeRequest(f.webContents, '_monkeyai/device/remote/status', {}), { enabled: false, state: 'disabled' })
+})
+
+test('a disposed Electron 22 frame cannot receive endpoint or account results', async (t, platform) => {
+  const f = fixture(t, { platform })
+  const endpoint = assert.rejects(f.endpoint(), /invalid_sender/)
+  await settle()
+  Object.defineProperty(f.webContents.mainFrame, 'url', { configurable: true, get() { throw new Error('frame disposed') } })
+  f.children[0].ready()
+  await endpoint
+  await assert.rejects(f.runtime.accountRuntimeRequest(f.webContents, '_monkeyai/billing/account', {}), /invalid_sender/)
+  f.webContents.mainFrame = { url: 'app://monkeyai', processId: 1, routingId: 1 }
+  assert.equal((await f.endpoint()).token, f.children[0].init.token)
 })

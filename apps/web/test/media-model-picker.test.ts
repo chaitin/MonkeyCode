@@ -74,7 +74,7 @@ test('关闭设计能力时，新建和已有任务均不展示无法使用的�
 })
 
 test('the media model entry keeps a fixed label and the tooltip names the models in use', async (t) => {
-  const f = fixture({ design: true })
+  const f = fixture(undefined, { design: true })
   t.after(f.close)
   await f.render()
   assert.equal(f.trigger()!.textContent, '媒体模型', '入口写要配的是什么，不显示当前模型名')
