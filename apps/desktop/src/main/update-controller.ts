@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度、受保护安装与安装前置条件。
- * [OUTPUT]: 提供更新控制器（含安装被宿主拒绝、退出被取消后回到已下载）、偏好校验与发行说明归一函数。
+ * [OUTPUT]: 提供更新控制器（宿主拒绝安装时保留已下载的状态）、偏好校验与发行说明归一函数。
  * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，安装器解释 Windows 重启参数。
  * 偏好由宿主持久化，runtime 不参与更新决策。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -245,11 +245,6 @@ export function createUpdateController(
           else install()
         } catch (error) { fail(error) }
       })
-    },
-    /** 为安装发起的退出被页面的离开确认取消了：安装器没有启动，回到已下载，之后还能再装 */
-    abortInstall() {
-      if (disposed || status.state !== 'installing') return
-      publish({ state: 'downloaded' })
     },
     dispose() {
       disposed = true

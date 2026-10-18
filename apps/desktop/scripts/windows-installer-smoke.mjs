@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖真实 electron-builder/NSIS、正式安装扩展和原生探针；原子文件握手协调界面观察。
  * [OUTPUT]: 编译安装器；Windows 验证首次安装、可见完成状态、升级、失败提示及日志状态，
- *           以及阶段日志、按客户端的方式换过临时目录的升级（旧版卸载不被结束、安装器还原环境）、
- *           exe 与本次构建不符时重解后仍拒绝、旧版卸载失败即中止、卸载程序不见了照常升级。
+ *           以及阶段日志、同卷时不换临时目录、换过临时目录的升级（旧版卸载程序继承到它、装完还原并删掉目录）、
+ *           挪过去的路径太长时不换、exe 与本次构建不符时重解后仍拒绝、旧版卸载失败即中止并弹出带退出码的错误框、
+ *           卸载程序不见了照常升级。
  * [POS]: Windows 安装流程烟测；应用标识和名称均唯一，只安装临时替身，不调用签名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,12 +12,11 @@ import { createRequire } from 'node:module'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, readdirSync, writeFileSync, renameSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, readdirSync, writeFileSync, renameSync, existsSync, rmSync, realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { installerTempDir, RESTORE_TEMP, RESTORE_TMP } from '../src/main/update-temp.ts'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder'))
@@ -73,9 +73,10 @@ function preparePayload(version, missingStyle = false) {
 
 /**
  * expectedProbeVersion：编译期脚本读另一份应用目录（exe 版本不同、app.asar 相同），安装包里装的却是 payload，
- * 模拟「装上的 exe 不是本次构建的那个」
+ * 模拟「装上的 exe 不是本次构建的那个」。
+ * forceTempRedirect：本机只有一个卷，用只给烟测的编译开关让安装器在同一个卷上也换临时目录（windows-update-temp.nsh）
  */
-async function buildInstaller(version, { extension = true, missingStyle = false, perMachine = false, probeVersion = version, expectedProbeVersion } = {}) {
+async function buildInstaller(version, { extension = true, missingStyle = false, perMachine = false, probeVersion = version, expectedProbeVersion, forceTempRedirect = false } = {}) {
   preparePayload(version, missingStyle)
   await compileProbe(join(payload, executableName), [`-DPROBE_VERSION=${probeVersion}.0`])
   let appDir = payload
@@ -86,7 +87,11 @@ async function buildInstaller(version, { extension = true, missingStyle = false,
     await compileProbe(join(appDir, executableName), [`-DPROBE_VERSION=${expectedProbeVersion}.0`])
   }
   const nsis = { ...config.nsis, createDesktopShortcut: false, createStartMenuShortcut: false, perMachine }
-  if (extension) nsis.include = join(desktop, config.nsis.include)
+  if (forceTempRedirect) {
+    const wrapper = join(directory, `force-temp-redirect-${version}.nsh`)
+    writeFileSync(wrapper, `!define MONKEYAI_UPDATE_TEMP_FORCE_REDIRECT\n!include "${join(desktop, config.nsis.include)}"\n`)
+    nsis.include = wrapper
+  } else if (extension) nsis.include = join(desktop, config.nsis.include)
   else {
     // 「旧版」替身不带扩展脚本：shortcutName / uninstallDisplayName 引用的产品名 LangString 定义在扩展里，一并去掉
     delete nsis.include
@@ -129,6 +134,7 @@ async function runInstaller(installer, args, expectedCode = 0, interaction, env 
         '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
         '-File', join(desktop, 'scripts/fixtures/installer-ui-probe.ps1'),
         '-InstallerProcessFile', processFile, '-InstallerExecutable', installer, '-Mode', interaction.mode,
+        ...(interaction.expectedText ? ['-ExpectedText', interaction.expectedText] : []),
       ], { windowsHide: true, timeout: 50_000 })
     : Promise.resolve()
   let child
@@ -177,6 +183,13 @@ function installLog() {
   return readFileSync(logPath).toString('utf16le')
 }
 
+/** 各阶段都在日志里，且按给出的顺序 */
+function assertStages(log, stages) {
+  assert.deepEqual(stages.filter(stage => !log.includes(stage)), [], log)
+  const positions = stages.map(stage => log.indexOf(stage))
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b), `阶段日志的顺序：${stages.join(' → ')}`)
+}
+
 async function uninstallFixture() {
   // 只查本例临时目录；目录回归失败时，也能清掉实际装到其他子目录的唯一测试应用。
   const relative = readdirSync(directory, { recursive: true }).find(file => basename(file) === `Uninstall ${productName}.exe`)
@@ -212,8 +225,12 @@ try {
   await buildInstaller('1.0.3', { perMachine: true })
   // 装上的 exe 与编译期记下的不符：模拟旧 exe 没被换掉
   const mismatchedInstaller = await buildInstaller('1.0.4', { probeVersion: '9.9.9', expectedProbeVersion: '1.0.4' })
+  // 同一个卷上也换临时目录的安装器：核对旧版卸载程序继承到的目录、装完的还原，以及路径太长时不换
+  const redirectInstaller = await buildInstaller('1.0.5', { forceTempRedirect: true })
   const failingUninstaller = join(directory, 'failing-uninstaller.exe')
   await compileProbe(failingUninstaller, ['-DPROBE_EXIT=2'])
+  const recordingUninstaller = join(directory, 'recording-uninstaller.exe')
+  await compileProbe(recordingUninstaller)
   const stateProbe = join(directory, 'state-probe.exe')
   const flags = new NsisScriptGenerator()
   flags.flags(['updated', 'force-run'])
@@ -248,23 +265,23 @@ try {
     assert.ok(existsSync(join(installDir, `Uninstall ${productName}.exe`)))
     assert.equal(existsSync(launchProbe), false)
 
-    // 像客户端在跨卷时那样把 TMP、TEMP 换到安装目录旁边：旧版卸载程序从那里运行，上游按安装目录前缀查杀进程时不能撞上它
-    const redirectedTemp = installerTempDir(installDir, productName)
-    mkdirSync(redirectedTemp, { recursive: true })
-    const originalTemp = process.env.TMP || process.env.TEMP
-    const redirected = { ...process.env, TMP: redirectedTemp, TEMP: redirectedTemp, [RESTORE_TMP]: originalTemp, [RESTORE_TEMP]: process.env.TEMP || originalTemp }
-    await runInstaller(newInstaller, ['--updated', '/S', '--force-run'], 0, { mode: 'update' }, redirected)
+    await runInstaller(newInstaller, ['--updated', '/S', '--force-run'], 0, { mode: 'update' })
     await waitForFile(launchProbe)
-    assert.ok(!readFileSync(join(installDir, 'launch-temp.txt'), 'utf8').toLowerCase().includes('-update-temp'), '安装器打开的应用不能继承为卸载换过的临时目录')
     assert.deepEqual(readFileSync(launchProbe, 'utf8').trim().split(/\r?\n/), ['--updated'], '主动更新必须自动启动且只启动一次')
     const active = installLog()
     assert.match(active, /begin requested-progress=1 scope=CurrentUser/)
     assert.match(active, /progress-visible marquee=1/)
     assert.match(active, /payload-verified/)
-    // 各阶段按顺序进日志：关闭旧版本、卸载旧版本、复制、核对版本与 app.asar
-    const stages = ['closing-old-version', 'old-version-closed', 'uninstall-old-version scope=SHELL_CONTEXT result=ok', 'temp-restored names=TMP,TEMP', 'files-installed', 'identity-verified version=1.0.1.0 asar=ok', 'payload-verified']
-    assert.deepEqual(stages.map(stage => active.indexOf(stage) >= 0), stages.map(() => true), active)
-    assert.deepEqual(stages.map(stage => active.indexOf(stage)), [...stages.map(stage => active.indexOf(stage))].sort((a, b) => a - b), '阶段日志的顺序')
+    // 各阶段按顺序进日志：临时目录（安装器按 GetTempPath 的顺序先看 TMP；同卷不换，卷查询本身要成功）、
+    // 关闭旧版本、卸载旧版本、复制、核对版本与 app.asar
+    const sameVolume = statSync(process.env.TMP || process.env.TEMP || tmpdir()).dev === statSync(installDir).dev
+    assertStages(active, [
+      ...(sameVolume ? ['update-temp skipped reason=same-volume'] : ['update-temp redirected']),
+      'closing-old-version', 'old-version-closed', 'uninstall-old-version scope=SHELL_CONTEXT result=ok',
+      ...(sameVolume ? [] : ['update-temp restored']),
+      'files-installed', 'identity-verified version=1.0.1.0 asar=ok', 'payload-verified',
+    ])
+    if (sameVolume) assert.doesNotMatch(active, /update-temp restored/)
     assert.match(active, /update-complete/)
     assert.equal((active.match(/launch-result=(ok|fallback)/g) ?? []).length, 1)
     assert.ok(active.indexOf('payload-verified') < active.indexOf('update-complete'))
@@ -300,13 +317,14 @@ try {
     assert.doesNotMatch(mismatched, /payload-verified|update-complete|launch-result=/)
     assert.equal(existsSync(launchProbe), false)
 
-    // 旧版卸载程序返回失败：不再覆盖安装目录，直接报错退出。真卸载程序先留一份，收尾时放回去
+    // 旧版卸载程序返回失败：不再覆盖安装目录，直接报错退出。和上游一样静默安装也弹出错误框、带退出码，点掉它安装器才退出。
+    // 真卸载程序先留一份，收尾时放回去
     const uninstaller = join(installDir, `Uninstall ${productName}.exe`)
     const realUninstaller = join(directory, 'real-uninstaller.exe')
     copyFileSync(uninstaller, realUninstaller)
     copyFileSync(failingUninstaller, uninstaller)
     try {
-      await runInstaller(newInstaller, ['--updated', '/S'], 2)
+      await runInstaller(newInstaller, ['--updated', '/S'], 2, { mode: 'error', expectedText: 'exit code: 2' })
     } finally {
       copyFileSync(realUninstaller, uninstaller)
     }
@@ -322,9 +340,42 @@ try {
     assert.match(orphaned, /identity-verified version=1\.0\.1\.0 asar=ok/)
     assert.match(orphaned, /payload-verified/)
     assert.ok(existsSync(uninstaller), '新安装写回了卸载程序，收尾时还能卸载')
-    console.log('Windows installer smoke passed: scopes, logging, stage log order, redirected temp upgrade, first install, visible completion, background upgrades, preserved path, single launch, payload verification failure, version mismatch after repair, failed old uninstaller, and missing old uninstaller.')
+
+    // 换过临时目录的更新：目录在安装目录真实位置的旁边。先用记下临时目录的替身当旧版卸载程序，证明它继承到的就是这个目录
+    const redirectDir = join(realpathSync.native(dirname(installDir)), `_${productName}-update-temp`)
+    copyFileSync(recordingUninstaller, uninstaller)
+    rmSync(join(installDir, 'uninstaller-temp.txt'), { force: true })
+    try {
+      await runInstaller(redirectInstaller, ['--updated', '/S'])
+    } catch (error) {
+      copyFileSync(realUninstaller, uninstaller)
+      throw error
+    }
+    const inherited = readFileSync(join(installDir, 'uninstaller-temp.txt'), 'utf8').trim().replace(/\\+$/, '')
+    assert.equal(inherited.toLowerCase(), redirectDir.toLowerCase(), '旧版卸载程序的临时目录换到了安装目录旁边')
+    assertStages(installLog(), [`update-temp redirected dir=${redirectDir}`, 'uninstall-old-version scope=SHELL_CONTEXT result=ok', 'update-temp restored kept=0', 'files-installed', 'identity-verified version=1.0.5.0 asar=ok', 'payload-verified'])
+    assert.equal(existsSync(redirectDir), false, '还原后删掉空的临时目录')
+
+    // 真的旧版卸载程序在换过的目录里挪文件、退出时删掉它的插件目录，装完照常核对
+    await runInstaller(redirectInstaller, ['--updated', '/S'])
+    assertStages(installLog(), [`update-temp redirected dir=${redirectDir}`, 'uninstall-old-version scope=SHELL_CONTEXT result=ok', 'update-temp restored kept=0', 'identity-verified version=1.0.5.0 asar=ok', 'payload-verified'])
+    assert.equal(existsSync(redirectDir), false)
+
+    // 挪过去的路径会超过 MAX_PATH（目录 + \nsXXXX.tmp\old-install + 相对路径 > 259）：不换，沿用系统临时目录，更新照常装上
+    const guard = join(installDir, 'deep-path-guard')
+    mkdirSync(guard, { recursive: true })
+    writeFileSync(join(guard, 'x'.repeat(Math.max(13, 259 + 5 - redirectDir.length - 23 - '\\deep-path-guard\\'.length))), '')
+    await runInstaller(redirectInstaller, ['--updated', '/S'])
+    const guarded = installLog()
+    assert.match(guarded, /update-temp skipped reason=path-too-long length=\d+/)
+    assert.doesNotMatch(guarded, /update-temp redirected|update-temp restored/)
+    assert.match(guarded, /uninstall-old-version scope=SHELL_CONTEXT result=ok/)
+    assert.match(guarded, /identity-verified version=1\.0\.5\.0 asar=ok/)
+    assert.equal(existsSync(guard), false, '旧版卸载程序经系统临时目录挪走了深层文件')
+    assert.equal(existsSync(redirectDir), false)
+    console.log('Windows installer smoke passed: scopes, logging, stage log order, same-volume temp, first install, visible completion, background upgrades, preserved path, single launch, payload verification failure, version mismatch after repair, failed old uninstaller with its dialog, missing old uninstaller, redirected uninstaller temp, and the path length guard.')
   } else {
-    console.log('NSIS compilation passed for original, visible-update, failed-payload, per-machine, and version-mismatch installers. Native execution requires Windows.')
+    console.log('NSIS compilation passed for original, visible-update, failed-payload, per-machine, version-mismatch, and forced temp redirect installers. Native execution requires Windows.')
   }
 } catch (error) {
   keepArtifacts = true

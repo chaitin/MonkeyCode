@@ -1,6 +1,6 @@
 # Windows 更新加固：实施方案
 
-状态：A–G 已实现（2026-10-17），代码审查的 15 个问题已修正（2026-10-18，见第 10 节），Windows 原生安装烟测与人工验证待执行。方案按 `main` 26.1017.1（b6ff28fe）写成，实现与方案的出入见文末「实现说明」。不包含「版本目录加启动器」的长期方案，那个另立文档。
+状态：A–G 已实现（2026-10-17），代码审查的 15 个问题已修正（2026-10-18，见第 10 节）；变基到新 `main` 后的第二轮审查又修正 15 个问题，A 改在安装器里实现，F 撤回（2026-10-18，见第 11 节）。Windows 原生安装烟测与人工验证待执行。方案按 `main` 26.1017.1（b6ff28fe）写成，实现与方案的出入见文末「实现说明」。不包含「版本目录加启动器」的长期方案，那个另立文档。
 
 起因：26.1015.x 起 Windows 用户集中反馈「更新卡死」「更新后打不开」。一台机器的 `install.log` 显示安装器 81 秒完成、自报 `payload-verified` 并正常拉起程序，但机器上 `MonkeyAI.exe` 仍是 26.1015.3、`app.asar` 已是 26.1016.8，启动即报 `Integrity check failed for asar archive entry '<header>'`。
 
@@ -55,21 +55,23 @@
 
 | 编号 | 问题 | 改动 | 位置 | 生效对象 |
 |---|---|---|---|---|
-| A | 跨卷改名不原子 | 启动安装器前把 `TMP`/`TEMP` 指到安装目录所在卷 | `apps/desktop/src/main/updater.ts`、新建 `update-temp.ts` | 新客户端发起的更新 |
+| A | 跨卷改名不原子 | 启动旧版卸载程序前把 `TMP`/`TEMP` 指到安装目录所在卷（第 11 节起改在安装器里做） | 新建 `apps/desktop/scripts/windows-update-temp.nsh`（最初是客户端的 `update-temp.ts`） | 所有运行新安装包的升级 |
 | B | 校验漏判 | 核对 exe 文件版本、asar 哈希、exe 可写 | `windows-installer.nsh`、新建 `scripts/installer-payload-defines.mjs` | 所有运行新安装包的升级 |
 | C | 卸载失败后继续覆盖 | `customUnInstallCheck` 记录并中止 | `windows-installer.nsh` | 同上 |
 | D | 无阶段文案、黑箱 | `customCheckAppRunning` 包一层上游逻辑，三处更新副标题并写日志 | `windows-installer.nsh` | 同上 |
 | E | 关机时安装 | 主窗口收到 `session-end` 时跳过并取消排队安装 | `apps/desktop/src/main/index.ts`、`updater.ts` | 新客户端 |
-| F | node-pty fork 第二实例 | 现代平台开 `useConptyDll` | `apps/desktop/src/platform/modern.ts` | 新客户端 |
+| F | node-pty fork 第二实例 | 现代平台开 `useConptyDll`（第 11 节撤回，只留 fork 守卫） | `apps/desktop/src/platform/modern.ts` | 新客户端 |
 | G | 迁移与更新互斥 | 双向守卫、取消排队安装、新增错误码 | `updater.ts`、`update-controller.ts`、`data-storage.ts`、`packages/protocol/src/errors.ts`、`apps/web` 文案 | 新客户端 |
 
-B、C、D 在安装包里，下一次出包就对所有升到该版本的用户生效，包括还在跑旧客户端的用户。A、E、F、G 在客户端里，再下一次升级才生效。
+B、C、D 在安装包里，下一次出包就对所有升到该版本的用户生效，包括还在跑旧客户端的用户。A 最初在客户端里，第 11 节挪进安装包后同样如此。E、G 在客户端里，再下一次升级才生效。
 
 ---
 
 ## 4. 分项设计
 
 ### 4.1 A：安装器临时目录与安装目录同卷
+
+> 第 11 节起改在安装器里实现：新安装器在更新时换掉自己进程的 `TMP`、`TEMP`，旧版卸载程序继承它。下面是最初的客户端方案，保留作记录。
 
 原理：NSIS 用 `GetTempPath` 决定 `$TEMP`，先看 `TMP` 再看 `TEMP`，`$PLUGINSDIR` 建在它下面。electron-updater 启动安装器时 `env` 为空，直接继承 `process.env`（`BaseUpdater.spawnLog`）；安装器用 `ExecWait` 拉起旧卸载器，环境再往下传。Win7 的 `installVerifiedUpdate` 从 `process.env` 复制环境给 PowerShell，`Process.Start` 又继承 PowerShell 的环境，同样生效。
 
@@ -216,11 +218,15 @@ FunctionEnd
 
 ### 4.5 E：关机不装
 
+> 第 11 节修正：只有 `close-app` 原因时不算；其余情况撤掉这次退出的安装，60 秒后进程还在就恢复。
+
 - `session-end` 是 `BrowserWindow` 的事件（Windows 专有，`event.reasons` 给出 shutdown、logoff 等原因），`app` 上没有对应事件，`powerMonitor` 的 `shutdown` 只在 Linux 与 macOS 触发。`createWindow` 里给主窗口注册 `win.on('session-end', () => skipInstallOnQuit())`；主窗口关闭只是隐藏，隐藏的顶层窗口同样收到 `WM_QUERYENDSESSION`，所以常驻托盘时也覆盖。
 - `updater.ts` 把 `pendingInstall` 的取消能力提到模块级：`setupUpdater` 注册一个 `cancelPendingInstall` 回调，`skipInstallOnQuit()` 先调用它再把 `autoInstallOnAppQuit` 置为假。这样关机与迁移重启两条路都能取消已排队的主动安装；下次启动由控制器重新提供安装。
 - 单测里用 `BrowserWindow` 替身触发 `session-end`，断言之后的 `will-quit` 不再调用安装。
 
 ### 4.6 F：现代平台开 `useConptyDll`
+
+> 第 11 节撤回：合并后网页终端由运行时托管，主进程 node-pty 的选项已不起作用。fork 守卫保留。
 
 - `modern.ts` 的 `modernPlatform` 加 `terminalOptions: { useConptyDll: true }`；`setupWorkspaceHost` 已把它一路传到 `pty.spawn`。
 - 发布包的 `app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty/` 已带 `conpty.dll` 与 `OpenConsole.exe`，`asarUnpack` 包含整个 node-pty。
@@ -321,7 +327,7 @@ FunctionEnd
 - **E 挂在主窗口上**：`session-end` 是 `BrowserWindow` 的事件，`app` 上没有。
 - **F 多了一道入口守卫**：`install-modern.ts` 在安装平台前识别被主进程 fork 出来的实例并直接退出。默认的 DLL 模式不再 fork，这道守卫覆盖 `MONKEYAI_CONPTY_DLL=0` 回退和以后任何别的 fork。在 Electron 44 上关闭 RunAsNode 熔断实测：fork 出来的是完整的主进程，带着 `process.send` 与 `ELECTRON_RUN_AS_NODE=1`，`NODE_CHANNEL_FD` 已被启动过程消费；正常启动两者都没有。据此推断，改动前在 Windows 10 1809 以上每次关闭终端，都会拉起一个完整的应用实例：主进程还在时它拿不到单实例锁、唤起主窗口后退出；主进程已退出时它会留下来，正好在安装器复制文件时占着 exe。这一点尚未在 Windows 上实测。最初的守卫按参数名判断，审查指出以同名结尾的深链能让应用静默退出，见第 10 节。
 - **G 的拒绝不改状态**：`canInstall` 不满足时 `install()` 直接抛出错误码，状态仍是 `downloaded`，迁移完成后还能安装；没有像方案写的那样发布 `error` 状态。`migrationScheduled()` 只看存储模块的 `applying`：正常模式下位置记录里有 `pending` 只会出现在确认迁移之后。存储设置在选择位置时也检查更新是否正在安装，不必等到确认才失败；被拒绝的确认不会用掉这次选择。
-- **A 也覆盖兼容版的受保护安装**：临时目录作为环境参数交给验签用的 PowerShell，由它传给安装器，宿主自己的环境不变。启动一分钟后只删除临时目录里 NSIS 自己命名、且一小时没变过的 `ns*.tmp`、`~nsu*.tmp`，目录空了才删目录本身。最初的实现在兼容版上从未生效，原因见第 10 节。
+- **A 也覆盖兼容版的受保护安装**（第 11 节起由安装器自己做，这段客户端实现已删除）：临时目录作为环境参数交给验签用的 PowerShell，由它传给安装器，宿主自己的环境不变。启动一分钟后只删除临时目录里 NSIS 自己命名、且一小时没变过的 `ns*.tmp`、`~nsu*.tmp`，目录空了才删目录本身。最初的实现在兼容版上从未生效，原因见第 10 节。
 
 验证（macOS arm64，Node 24.16.0）：
 
@@ -377,6 +383,58 @@ FunctionEnd
 | 全仓类型检查、分层检查、改动文件的 lint | 通过 |
 | 安装器烟测 | macOS 上五个安装器与两个探针全部编译通过；Windows 原生执行未做 |
 
+第 11 节把临时目录挪进安装器后，上表第 1、3、4、5、8、9、10 行的客户端实现已删除，第 14 行的监听在新 `main` 上不会触发，也已删除。
+
 与本次无关、仍未通过：前端 `canvas-lock-isolation.test.ts` 的两项失败；全仓 lint 在 `browser/setup.ts` 与 `secure-storage-dialog.ts` 的两处报错。并行跑全部测试时，桌面端一项数据迁移回滚的用例偶尔超时，单独运行稳定通过。
 
 仍待执行：Windows CI 上的 `pnpm --filter @monkeyai/desktop smoke:installer`，新增的断言覆盖换过临时目录的升级、安装器还原环境、exe 与本次构建不符、旧版卸载失败、卸载程序丢失；第 6 节的人工验证，尤其是安装在 D 盘、`%TEMP%` 在 C 盘时从 26.1016.8 升级；Windows 10 与 11 上的终端烟测；兼容版在 Win7 目标机上的受保护安装。
+
+---
+
+## 11. 变基到新 main 后的第二轮审查
+
+2026-10-18 把分支变基到 `main` 953368bb 后做了一次完整审查。新 `main` 带来设备工作台、远程运行时、鸿蒙适配与运行时托管的终端。审查报出 15 个问题，核实后全部成立。
+
+最大的调整是把 A 从客户端挪进安装器：
+
+- 旧版卸载程序由新安装器用 `ExecWait` 启动，继承安装器此刻的环境。共享脚本 `apps/desktop/scripts/windows-update-temp.nsh` 在更新时判断安装目录与临时目录是否同卷。不同卷就把本进程的 `TMP`、`TEMP` 换到安装目录真实位置旁边的 `_<产品名>-update-temp`，`customInstall` 开头还原并收拾目录。
+- 判断放在 `customInit`，它在 `initMultiUser` 读出安装目录之后执行。提权后的内层实例不继承外层的环境，同样经过这里自己再换一次。安装器自己的 `$TEMP`、`$PLUGINSDIR` 在启动时已经定下，不受影响。
+- 所有运行新安装包的升级都生效，包括还停在 26.1015、26.1016 的客户端发起的这一次。客户端的 `update-temp.ts`、退出时改全局环境、启动时还原、一分钟后清理、给验签进程传环境的参数全部删除。
+- 现代版与兼容版的安装器都引用这份脚本。
+
+| 编号 | 问题 | 修正 |
+|---|---|---|
+| 1 | 卸载程序挪文件的目标是 `<目录>\nsXXXX.tmp\old-install\<相对路径>`。安装包里最深的相对路径有 117 个字符，安装目录的父目录超过约 96 个字符时目标超出 MAX_PATH。卸载程序随即回滚并返回失败，这些跨卷用户每次更新都会失败 | 换之前遍历安装目录，算出最长的相对路径，目录按 `CreateDirectory` 的限制多算 12 个字符。挪过去会超过 259 个字符就不换，日志记 `update-temp skipped reason=path-too-long` |
+| 2 | 新 `main` 的页面在工作台视图里，退出时不等 beforeunload。`will-prevent-unload` 的监听、`quitCancelled`、`abortInstall` 永远不会触发 | 删除，连同测试 |
+| 3 | 卸载失败的弹窗带了 `/SD IDOK`，静默的后台更新不再弹出，文案也只有中英文 | 与上游一样不带 `/SD`，并带上卸载程序的退出码。文案默认用上游各语言的 `$(uninstallFailed)`，上游缺简体中文，中文单独给 |
+| 4 | UNC 与映射的网络盘没有排除，克隆盘的卷序列号可能相同 | 按卷的 GUID 路径比较，取自 `GetFinalPathNameByHandleW` 的 `VOLUME_NAME_GUID`。网络位置取不到 GUID，不换 |
+| 5 | 兼容版的一分钟清理可能删掉正在验签的安装刚建的空目录 | 客户端不再建目录、不再清理 |
+| 6 | `session-end` 永久置位。Electron 22 上重启管理器只要求关闭应用时进程并不退出，之后这次运行再也装不了 | 现代版按 `event.reasons` 跳过只有 `close-app` 的情况。其余情况撤掉这次退出的安装，60 秒后进程还在就恢复，迁移重启关掉的退出安装不恢复。期间的安装请求以错误码拒绝，状态保持已下载 |
+| 7 | 清理只在启动一分钟后跑一次，又只删一小时以前的条目，刚结束的那次更新留下的永远删不到 | 安装器在 `customInstall` 开头还原时收拾一次，这时旧进程多半已退出；下次更新换目录前再收拾一次 |
+| 8 | 新 `main` 的网页终端由运行时托管，Go 侧直接调用 `CreatePseudoConsole`，主进程 node-pty 的 `useConptyDll` 已不起作用。它还有暂停时泄漏读取线程、没有回退的问题 | 撤回 `modern.ts` 的改动。`install-modern.ts` 的 fork 守卫保留，防主进程里任何 fork |
+| 9 | 兼容版接线测试的最后一条断言因为状态已经是出错才通过，不是因为取消生效 | 改为已下载时让会话结束再安装，断言没有进入验签、状态仍是已下载，过了宽限期能再装 |
+| 10 | 烟测里 `launch-temp.txt` 的断言在 `ExecShellAsUser` 返回 ok 时必然通过，应用继承的是桌面外壳的环境；默认环境的可见更新也被换掉了 | 恢复默认环境的可见更新，断言同卷时不换，这同时证明卷查询能用。新增只给烟测的编译开关，同一个卷上也换：先用记下临时目录的替身卸载程序核对它继承到的目录，再用真卸载程序跑一遍，最后造一个深层文件核对路径太长时不换 |
+| 11 | 换目录放在客户端，旧客户端发起的更新覆盖不到 | 挪进安装器，见上 |
+| 12 | 客户端在 `will-quit` 里猜 SDK 会不会安装，再改全局环境 | 随第 11 条删除 |
+| 13 | 编译期脚本的参数解析不严格，拼错名字会悄悄跳过哈希核对 | 改用 `node:util` 的 `parseArgs`，`strict: true` |
+| 14 | `peFileVersion` 复制了一份 PE 头解析，已经和 `inspectPe` 不一致 | 抽出共用的 `peLayout`，两者都用它 |
+| 15 | 取消安装的提示描述了不可能出现的迁移情形，只有中文，而且抛了三处 | 改为错误码 `update_session_ending`，由一个检查函数抛出；界面按码翻译，更新状态里的出错信息也按码翻译 |
+
+换过的目录继承父目录的权限，与安装目录一致，卸载程序在里面运行不比在安装目录里运行多暴露什么。
+
+验证（macOS arm64）：
+
+| 项目 | 结果 |
+|---|---|
+| 桌面端单元测试 | 620 项通过 |
+| 兼容版宿主测试 | 22 项通过，1 项需要 Windows PowerShell，按设计跳过 |
+| 前端测试 | 1454 项通过 |
+| 打包测试 | 204 项通过 |
+| 全仓类型检查、分层检查、改动文件的 lint | 通过 |
+| 安装器编译 | 烟测的六个安装器与探针、兼容版安装器都用真实 electron-builder 编译通过，警告按错误处理；Windows 原生执行未做 |
+
+仍待执行：
+
+- Windows 上的 `pnpm --filter @monkeyai/desktop smoke:installer`。新断言覆盖同卷不换、换目录后卸载程序继承到它、装完还原并删目录、路径太长不换、卸载失败弹窗。
+- 安装在 D 盘、`%TEMP%` 在 C 盘时从 26.1016.8 升级的人工验证，`install.log` 应出现 `update-temp redirected`。
+- 兼容版在 Win7 目标机上的更新。

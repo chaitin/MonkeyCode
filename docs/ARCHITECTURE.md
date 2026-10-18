@@ -330,11 +330,11 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 ## 7. 安全模型
 
 - renderer：contextIsolation、sandbox 开，nodeIntegration 关；preload 只暴露一个 HostApi 对象，main 侧 `ipcMain.handle` 统一做 sender 与参数的手写校验；CSP 为 `script-src 'self'`，内联样式与本地开发地址放行。
-- 壳：不用 remote、webview 标签、BrowserView。打包产物由 electron-builder 改写 Electron fuses：关 RunAsNode、NODE_OPTIONS 与 `--inspect`，开 asar 完整性校验与 OnlyLoadAppFromAsar；打包脚本读回产物核对，不符即失败。关 RunAsNode 后主进程里的 `child_process.fork` 启动的是完整应用：Windows 终端用 node-pty 自带的 ConPTY 避开它，现代入口识别出被 fork 的实例（带 IPC 通道与 `ELECTRON_RUN_AS_NODE`）就直接退出。
+- 壳：不用 remote、webview 标签、BrowserView。打包产物由 electron-builder 改写 Electron fuses：关 RunAsNode、NODE_OPTIONS 与 `--inspect`，开 asar 完整性校验与 OnlyLoadAppFromAsar；打包脚本读回产物核对，不符即失败。关 RunAsNode 后主进程里的 `child_process.fork` 启动的是完整应用：现代入口识别出被 fork 的实例（带 IPC 通道与 `ELECTRON_RUN_AS_NODE`）就直接退出。
 - loopback 服务：运行时的本机 HTTP 面只绑 127.0.0.1，每次启动换连接 token（经 stdin 交给壳，壳经 IPC 只交给主窗口的主 frame），WebSocket 以子协议带 token 并检查 Origin，`/files` 用签名地址；OAuth 回调同样只绑 127.0.0.1，每次登录换 state，错误的回调不打断等待。
 - 密钥：数据密钥在宿主密钥库（safeStorage），OAuth token 与网关密钥在运行时的凭据文件（用数据密钥封装）与内存；密钥经 stdin 交给运行时，不走环境变量与命令行参数，运行时拉起引擎与 MCP 探测时剥掉自己的凭据环境变量；不进 renderer、不进模型上下文、不进任何 JSON。`MONKEYAI_RUNTIME_BIN`、`MONKEYAI_OHMYAGENT_BIN` 这类换二进制的覆盖只在未打包的开发版生效。本机 MCP 的 headers 与 env 经 `_monkeyai/config/get` 只回传键名（`maskedKeys`），保存时空值表示保留。
 - 内嵌浏览器：禁 file 协议；setPermissionRequestHandler 默认拒绝。
-- 更新：客户端只接受 HTTPS 更新源（本机回环允许 http）；未签名的包只有 sha512 校验，没有发布者校验。Windows 安装器装完后核对 exe 文件版本与 app.asar 哈希等于本次构建，新旧文件混杂时重解一次，仍不符就报错且不启动；安装器的临时目录放在安装目录所在卷，卸载旧版的改名保持原子；打开应用前还原，应用不继承它（[WINDOWS-UPDATE-HARDENING-PLAN.md](WINDOWS-UPDATE-HARDENING-PLAN.md)）。
+- 更新：客户端只接受 HTTPS 更新源（本机回环允许 http）；未签名的包只有 sha512 校验，没有发布者校验。Windows 安装器装完后核对 exe 文件版本与 app.asar 哈希等于本次构建，新旧文件混杂时重解一次，仍不符就报错且不启动；更新时安装目录与临时目录不同卷，安装器把旧版卸载程序继承的临时目录换到安装目录所在卷，卸载旧版的改名保持原子；挪过去的路径会超过 MAX_PATH、卷查不到（网络位置）时不换；所有卸载做完、打开应用前还原（[WINDOWS-UPDATE-HARDENING-PLAN.md](WINDOWS-UPDATE-HARDENING-PLAN.md)）。
 - 审计：工具调用与审批的原始 RPC 进事件日志。【目标】独立的决策事件；上报只含元数据与用量。
 
 ## 8. 技术栈

@@ -114,6 +114,7 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.updateNotReady]: 'errors.codes.update_not_ready',
   [ErrorCode.updateInProgress]: 'errors.codes.update_in_progress',
   [ErrorCode.dataMigrationPending]: 'errors.codes.data_migration_pending',
+  [ErrorCode.updateSessionEnding]: 'errors.codes.update_session_ending',
   [ErrorCode.workspaceHostUnavailable]: 'errors.codes.workspace_host_unavailable',
   [ErrorCode.browserUnavailable]: 'errors.codes.browser_unavailable',
   [ErrorCode.chromeImportUnavailable]: 'errors.codes.chrome_import_unavailable',

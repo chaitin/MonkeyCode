@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台，装配原生接口与退出清理；
- * 系统关机不安装更新，更新安装与数据位置迁移互斥；启动时还原从更新安装器继承来的临时目录，为安装发起的退出被页面取消时通知更新器。
+ * Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,7 +61,7 @@ import { productName, resolveLocale } from './locale'
 import { applyApplicationMenu } from './app-menu'
 import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
-import { setupUpdater, skipInstallOnQuit, type UpdaterHandle } from './updater'
+import { sessionEnding, setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 import { persistFileAccess, restoreProjectAccess } from './ohos-file-access'
 import { listSystemFonts } from './fonts'
@@ -69,12 +69,9 @@ import { locationPaths, resolveStartup, type Startup } from './data-location'
 import { runMigration, runRecovery } from './data-migration'
 import { migrationScheduled, setupDataStorage } from './data-storage'
 import { setupOhosTitlebar } from './titlebar-ohos'
-import { restoreInheritedTemp } from './update-temp'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
 
-// 由更新安装器直接打开时会继承它的临时目录：在任何东西用到临时目录之前还原（update-temp.ts）
-const inheritedTempRestored = restoreInheritedTemp()
 const platform = desktopPlatform()
 configureSecureStorage()
 
@@ -181,16 +178,13 @@ function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
   win.on('closed', () => {
     if (mainWindow === win) { mainWindow = null; mainWorkbench = null }
   })
-  // Windows 关机或注销：系统会在退出途中结束进程，这时启动的安装器装不完。收进托盘的窗口同样收到这个事件
-  win.on('session-end', () => {
-    writeLog('info', 'main', 'windows session is ending; updates will not be installed on this quit')
-    skipInstallOnQuit()
-  })
-  // 页面的离开确认（媒体工程导出中、有未保存的改动）会取消退出：为安装更新发起的退出不再进行，更新回到已下载
-  win.webContents.on('will-prevent-unload', () => {
-    if (!quitting) return
-    writeLog('info', 'main', 'the page cancelled quitting')
-    updater?.quitCancelled()
+  // Windows 关机或注销：系统会在退出途中结束进程，这时启动的安装器装不完。收进托盘的窗口同样收到这个事件。
+  // 只是重启管理器要求关闭应用（close-app）时会话并不结束，不管；Electron 22 不给原因，由更新器过一阵自己恢复
+  win.on('session-end', event => {
+    const reasons = (event as { reasons?: unknown } | undefined)?.reasons
+    if (Array.isArray(reasons) && reasons.length > 0 && reasons.every(reason => reason === 'close-app')) return
+    writeLog('info', 'main', `windows session is ending (${Array.isArray(reasons) ? reasons.join(',') : 'no reason given'}); updates will not be installed on this quit`)
+    sessionEnding()
   })
   if (THEMED_TITLE_BAR) {
     // 主题切换（设置页或系统）后同步按钮区颜色，否则会和页面标题条出现色差
@@ -376,7 +370,6 @@ const startup = resolveDataStartup()
 if (startup.userData !== app.getPath('userData')) app.setPath('userData', startup.userData)
 // 应用名和数据目录定好之后再开文件日志：日志目录跟着应用名走，之后的 console 输出都进文件
 setupLogging()
-if (inheritedTempRestored) writeLog('info', 'main', 'restored TMP and TEMP inherited from the update installer')
 // 崩溃转储只留在本机（userData/Crashpad），不上传：渲染进程再消失时能从 dump 和 main.log 里分清是 OOM 还是崩溃
 crashReporter.start({ uploadToServer: false })
 // GPU、运行时这类子进程没了也记一笔：渲染进程白屏往往不是孤立事件，要能和同一时刻的其它崩溃对上

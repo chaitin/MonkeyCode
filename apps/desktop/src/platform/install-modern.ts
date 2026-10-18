@@ -8,7 +8,7 @@ import designProviderEntry from '@monkeyai/design-provider?modulePath'
 import { installDesktopPlatform } from './index'
 import { modernPlatform } from './modern'
 
-// RunAsNode 熔断关闭后，主进程的 child_process.fork 启动的是一个完整的应用（node-pty 用系统 ConPTY 结束终端时就会 fork 查询代理）：
+// RunAsNode 熔断关闭后，主进程的 child_process.fork 启动的是一个完整的应用（例如主进程里的 node-pty 用系统 ConPTY 结束终端时 fork 的查询代理）：
 // 它会去抢单实例锁、唤起主窗口，主进程先退出时还会留下来占着 exe，挡住更新安装器替换文件。
 // 这样的实例带着 fork 建好的 IPC 通道和 ELECTRON_RUN_AS_NODE；快捷方式、深链、第二实例的正常启动都没有 IPC 通道。什么都不装配，直接退出
 export function forkedChild(env: NodeJS.ProcessEnv = process.env, send: unknown = process.send): boolean {

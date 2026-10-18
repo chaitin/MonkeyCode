@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { parseArgs as parseCommandLine } from 'node:util'
 import { isMain } from '../../../scripts/is-main.mjs'
 import { peFileVersion } from '../../../scripts/pe-file.mjs'
 
@@ -17,14 +18,11 @@ const UNPACKED = { x64: 'win-unpacked', arm64: 'win-arm64-unpacked', ia32: 'win-
 /** NSIS 的整数是有符号 32 位 */
 const signed = value => value | 0
 
+/** windows-installer.nsh 传入的参数；拼错的名字直接报错，不能悄悄跳过 exe 版本与 app.asar 的核对 */
+const OPTIONS = Object.fromEntries(['version', 'out', 'exe', 'app-dir', 'x64', 'arm64', 'ia32'].map(name => [name, { type: 'string' }]))
+
 export function parseArgs(argv) {
-  const options = {}
-  for (const arg of argv) {
-    const match = /^--([a-z0-9-]+)=(.*)$/.exec(arg)
-    if (!match) throw new Error(`unexpected argument: ${arg}`)
-    options[match[1]] = match[2]
-  }
-  return options
+  return { ...parseCommandLine({ args: argv, options: OPTIONS, strict: true, allowPositionals: false }).values }
 }
 
 /** 版本号的三段；带预发布或构建后缀时 prerelease 为真（electron-builder 写 exe 版本时会把「2-beta」变成 0，推不出来） */

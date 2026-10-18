@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 installer-payload-defines 脚本、@electron/asar 打出的真实 asar、带版本资源的真实 Windows 二进制与临时目录。
  * [OUTPUT]: 验证版本拆分与上限、应用目录的推断、从本次构建的 exe 读出完整版本、带预发布后缀时的回退、哈希写入、
- *           残留旧目录与缺目录或缺 exe 时失败、多架构跳过哈希，以及命令行（含经软链调用）的输出与退出码。
+ *           残留旧目录与缺目录或缺 exe 时失败、多架构跳过哈希，以及命令行（含经软链调用）的输出与退出码，拼错的参数名直接失败。
  * [POS]: windows-installer.nsh 编译期依赖的单元回归；NSIS 里的引用由 windows-installer-smoke.mjs 编译覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -114,4 +114,8 @@ test('命令行写出定义文件，经软链调用也照常执行；参数或�
   assert.notEqual(spawnSync(process.execPath, [script, '--version=bad', `--out=${out}`], { env }).status, 0)
   assert.notEqual(spawnSync(process.execPath, [script, '--version=1.2.3'], { env }).status, 0)
   assert.notEqual(spawnSync(process.execPath, [script, 'stray', `--out=${out}`], { env }).status, 0)
+  // 拼错的参数名不能被忽略：否则应用目录推不出来，悄悄变成不核对哈希的安装器
+  const typo = spawnSync(process.execPath, [script, '--version=1.2.3', `--out=${out}`, '--x86=C:\\out\\app.7z'], { env, encoding: 'utf8' })
+  assert.notEqual(typo.status, 0)
+  assert.match(typo.stderr, /x86/)
 })

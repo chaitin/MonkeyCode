@@ -4,8 +4,8 @@
  * [POS]: 随包程序与原生模块共用的二进制解析层。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-/** Minimal, bounds-checked PE inspection for build artifacts; never loads code. */
-export function inspectPe(data) {
+/** PE 头、节表、数据目录与 RVA 换算：inspectPe 与 peFileVersion 共用同一份带边界检查的解析 */
+function peLayout(data) {
   const bound = (offset, size) => {
     if (!Number.isSafeInteger(offset) || offset < 0 || offset + size > data.length) throw new Error('PE data is out of bounds')
     return offset
@@ -35,13 +35,19 @@ export function inspectPe(data) {
     if (!section) throw new Error('PE RVA has no file-backed section')
     return bound(section.raw + rva - section.virtual, size)
   }
+  const dir = index => index < directoryCount ? { rva: u32(directory + index * 8), size: u32(directory + index * 8 + 4) } : { rva: 0, size: 0 }
+  return { bound, u16, u32, pe, optional, plus, directory, sections, offsetOf, dir }
+}
+
+/** Minimal, bounds-checked PE inspection for build artifacts; never loads code. */
+export function inspectPe(data) {
+  const { u16, u32, pe, optional, plus, directory, sections, offsetOf, dir } = peLayout(data)
   const stringAt = rva => {
     const start = offsetOf(rva)
     const end = data.indexOf(0, start)
     if (end < start || end - start > 4096) throw new Error('Invalid PE string')
     return data.toString('utf8', start, end)
   }
-  const dir = index => index < directoryCount ? { rva: u32(directory + index * 8), size: u32(directory + index * 8 + 4) } : { rva: 0, size: 0 }
   const functionsAt = rva => {
     const names = [], width = plus ? 8 : 4
     for (let i = 0; i < data.length / width; i++) {
@@ -110,35 +116,9 @@ export function peUnsignedPayload(data) {
  * 没有版本资源时返回 null；结构不完整时抛出。ms、ls 按无符号 32 位返回。
  */
 export function peFileVersion(data) {
-  const bound = (offset, size) => {
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset + size > data.length) throw new Error('PE data is out of bounds')
-    return offset
-  }
-  const u16 = offset => data.readUInt16LE(bound(offset, 2))
-  const u32 = offset => data.readUInt32LE(bound(offset, 4))
-  if (data.length < 64 || data.toString('ascii', 0, 2) !== 'MZ') throw new Error('Not a PE file')
-  const pe = u32(60)
-  if (data.toString('hex', bound(pe, 24), pe + 4) !== '50450000') throw new Error('Invalid PE signature')
-  const optional = pe + 24, magic = u16(optional), plus = magic === 0x20b
-  if (!plus && magic !== 0x10b) throw new Error('Invalid PE optional header')
-  const optionalSize = u16(pe + 20), sectionCount = u16(pe + 6)
-  bound(optional, optionalSize + sectionCount * 40)
-  const directory = optional + (plus ? 112 : 96)
-  const directoryCount = u32(optional + (plus ? 108 : 92))
-  if (directoryCount > 32 || directory + directoryCount * 8 > optional + optionalSize) throw new Error('Invalid PE directory table')
-  if (directoryCount <= 2) return null
-  const resourceRva = u32(directory + 2 * 8)
+  const { bound, u16, u32, offsetOf, dir } = peLayout(data)
+  const resourceRva = dir(2).rva
   if (!resourceRva) return null
-  const sections = []
-  for (let i = 0; i < sectionCount; i++) {
-    const offset = optional + optionalSize + i * 40
-    sections.push({ virtual: u32(offset + 12), size: u32(offset + 16), raw: u32(offset + 20) })
-  }
-  const offsetOf = (rva, size) => {
-    const section = sections.find(section => rva >= section.virtual && rva + size <= section.virtual + section.size)
-    if (!section) throw new Error('PE RVA has no file-backed section')
-    return bound(section.raw + rva - section.virtual, size)
-  }
   const base = offsetOf(resourceRva, 16)
   // IMAGE_RESOURCE_DIRECTORY：12 字节头、命名项数、ID 项数，之后每项 8 字节（名字或 ID、指向下一级或数据）
   const entries = offset => {

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 TypeScript 符号解析、桌面源码与平台安装接口。
  * [OUTPUT]: 验证平台调用边界、安装顺序，以及两版工作台预览的归属、移动和回收；
- *           现代平台在 Windows 上默认用自带 ConPTY 并可回退，被主进程 fork 出来的实例不装配平台直接退出，深链等正常启动不受影响。
+ *           被主进程 fork 出来的实例不装配平台直接退出，深链等正常启动不受影响。
  * [POS]: 平台边界门禁；通过真实类型区分 NativeView 与 Electron 原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -155,25 +155,6 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
   assert.ok(pages.every(page => page.webContents.dead))
   assert.equal(popup.contentView.children.length, 0)
   assert.throws(() => platform.createView(-2, 'orphan'), /owner no longer exists/)
-})
-
-/** 临时换掉 process 的平台与环境变量，载入模块后还原 */
-function withProcess({ platform, env = {} }, run) {
-  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')
-  const saved = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]))
-  Object.defineProperty(process, 'platform', { ...descriptor, value: platform })
-  for (const [name, value] of Object.entries(env)) value === undefined ? delete process.env[name] : process.env[name] = value
-  try { return run() } finally {
-    Object.defineProperty(process, 'platform', descriptor)
-    for (const [name, value] of Object.entries(saved)) value === undefined ? delete process.env[name] : process.env[name] = value
-  }
-}
-
-test('现代平台在 Windows 上默认用 node-pty 自带的 ConPTY，MONKEYAI_CONPTY_DLL=0 时退回系统 ConPTY', () => {
-  const load = () => loadPlatformModule('modern', { electron: {}, './frame-navigation': loadPlatformModule('frame-navigation') }).modernPlatform
-  assert.deepEqual(withProcess({ platform: 'win32', env: { MONKEYAI_CONPTY_DLL: undefined } }, load).terminalOptions, { useConptyDll: true })
-  assert.equal(withProcess({ platform: 'win32', env: { MONKEYAI_CONPTY_DLL: '0' } }, load).terminalOptions, undefined)
-  assert.equal(withProcess({ platform: 'darwin', env: { MONKEYAI_CONPTY_DLL: undefined } }, load).terminalOptions, undefined)
 })
 
 test('被主进程 fork 出来的实例（带 IPC 通道和 ELECTRON_RUN_AS_NODE）不安装平台、不求值业务，直接退出；深链等正常启动不受影响', t => {

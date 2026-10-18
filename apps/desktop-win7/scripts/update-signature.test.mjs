@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享 Windows 发布者配置、文件系统、锁定验签协议与执行替身。
- * [OUTPUT]: 提供验证签名结果、发布者、摘要、路径替换与受保护启动；调用方追加的环境改不了验签自己的变量。
+ * [OUTPUT]: 提供验证签名结果、发布者、摘要、路径替换与受保护启动。
  * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -115,21 +115,6 @@ function helper(t, output, behavior = 'start') {
     return child
   }
 }
-
-test('caller environment reaches the verifier and installer but cannot replace the verifier variables', async t => {
-  const f = fixture(t)
-  let seen
-  const spawnWithEnv = helper(t, f.result())
-  await installVerifiedUpdate([publisher], f.file, ['--updated'], f.sha512, {
-    spawn: (executable, args, options) => { seen = options.env; return spawnWithEnv(executable, args, options) },
-    env: { TMP: 'D:\\Legacy\\_MonkeyAI Legacy-update-temp', MONKEYAI_VERIFY_UPDATE_MODE: 'verify', monkeyai_verify_update_args: '/evil', PSModulePath: 'C:\\evil' },
-    timeout: 2000,
-  })
-  assert.equal(seen.TMP, 'D:\\Legacy\\_MonkeyAI Legacy-update-temp')
-  assert.equal(seen.MONKEYAI_VERIFY_UPDATE_MODE, 'install')
-  assert.equal(seen.monkeyai_verify_update_args, undefined)
-  assert.match(seen.PSModulePath, /System32\\WindowsPowerShell\\v1\.0\\Modules$/)
-})
 
 test('installer launch waits for verification and rejects modified caches, invalid publishers and startup failures', async t => {
   const f = fixture(t)

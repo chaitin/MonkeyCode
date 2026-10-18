@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 依赖更新控制器、宿主装配源码、安装器临时目录策略与隔离的 Electron、IPC、文件系统和偏好存储替身。
- * [OUTPUT]: 验证更新状态、提醒策略、可信入口、安装调度与更新源覆盖配置；
- *           Windows 上退出时取消排队安装、安装前换到同卷临时目录并带原值、退出被页面取消后回到已下载、
- *           迁移排定时拒绝安装且托盘入口弹原生说明、启动后收拾上次残留。
+ * [INPUT]: 依赖更新控制器、宿主装配源码与隔离的 Electron、IPC、定时器和偏好存储替身。
+ * [OUTPUT]: 验证更新状态、提醒策略、可信入口、安装调度与更新源覆盖配置；宿主拒绝安装时保留已下载的状态；
+ *           Windows 会话结束时撤掉排队的安装、拒绝新的安装，过了宽限期恢复（迁移重启关掉的不恢复）；
+ *           迁移排定时拒绝安装且托盘入口弹原生说明。
  * [POS]: 桌面更新单元回归；真实 HTTP 与文件校验由 updater-http-smoke.mjs 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -439,57 +439,43 @@ test('宿主拒绝安装时保留已下载的状态，条件解除后照常安�
   assert.deepEqual(f.installCalls, [[true, true]])
 })
 
-const updateTempSource = compile('../src/main/update-temp.ts')
-
 /**
- * Windows 上装配真实的 updater.ts：装在 D 盘、系统临时目录在 C 盘；文件系统、Electron 与 SDK 都是替身。
- * failAfterDownload：SDK 宣布下载完成、挂好退出安装之后又报错（复制 blockmap 失败），界面显示出错
+ * Windows 上装配真实的 updater.ts；Electron 与 SDK 都是替身，定时器记下来由测试手动触发。
  */
-function windowsHost(t, setupOptions, { failAfterDownload = false } = {}) {
-  const handlers = new Map(), lifecycle = new EventEmitter(), timers = [], created = [], swept = [], installs = [], dialogs = []
-  const env = { TEMP: 'C:\\Users\\Full\\AppData\\Local\\Temp' }
+function windowsHost(t, setupOptions) {
+  const handlers = new Map(), lifecycle = new EventEmitter(), timers = [], installs = [], dialogs = []
   const updater = new EventEmitter()
   updater.isUpdaterActive = () => true
   updater.checkForUpdates = async () => { updater.emit('update-available', { version: '26.909.1' }); return { updateInfo: { version: '26.909.1' } } }
   updater.downloadUpdate = async () => {
     updater.emit('update-downloaded', { version: '26.909.1', downloadedFile: 'C:\\Users\\Full\\AppData\\Local\\@monkeyaidesktop-updater\\pending\\MonkeyAI-26.909.1-win-x64.exe' })
-    if (failAfterDownload) throw new Error('EBUSY: current.blockmap')
     return []
   }
-  // 安装器继承此刻的环境：记下启动时的 TMP 与交给它的原值
-  updater.quitAndInstall = (...args) => installs.push({ args, temp: env.TMP, restore: env.MONKEYAI_RESTORE_TMP })
+  updater.quitAndInstall = (...args) => installs.push(args)
   let quits = 0
   const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, send() {} }
   const window = { isDestroyed: () => false, webContents }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const electron = {
-    app: { isPackaged: true, once: lifecycle.once.bind(lifecycle), quit: () => { quits++ }, getLocale: () => 'zh-CN', getName: () => 'MonkeyAI', getPath: name => name === 'exe' ? 'D:\\Programs\\MonkeyAI\\MonkeyAI.exe' : `/test-${name}` },
+    app: { isPackaged: true, once: lifecycle.once.bind(lifecycle), quit: () => { quits++ }, getLocale: () => 'zh-CN' },
     ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) },
     BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
     Notification: { isSupported: () => false },
     dialog: { showMessageBox: async options => { dialogs.push(options); return { response: 0 } } },
   }
-  const hostProcess = { env, platform: 'win32', resourcesPath: '/test-resources' }
+  const hostProcess = { env: {}, platform: 'win32', resourcesPath: '/test-resources' }
   const ipc = { exports: {} }
   new Function('require', 'exports', 'module', ipcSource)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
-  const temp = { exports: {} }
-  const fs = { mkdirSync: dir => created.push(dir), readdirSync: dir => { swept.push(dir); throw new Error('ENOENT') }, rmdirSync() {}, lstatSync() { throw new Error('ENOENT') } }
-  new Function('require', 'exports', 'module', 'process', updateTempSource)(name => name === 'node:fs' ? fs : require(name), temp.exports, temp, hostProcess)
   const dependencies = {
     'node:fs': {
       existsSync: file => file.endsWith('app-update.yml'),
       readFileSync: () => 'provider: generic\nurl: https://updates.example.test/win/x64\n',
-      // 卷序列号按盘符给：C 盘与 D 盘不同
-      statSync: path => ({ size: 212 * 1024 * 1024, dev: /^d:/i.test(path) ? 4 : 3 }),
-      realpathSync: Object.assign(path => path, { native: path => path }),
     },
     'node:path': require('node:path'),
     electron,
     'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
     './prefs': { readPrefs: () => ({}), writePrefsPatch() {} },
     './ipc': ipc.exports,
-    './data-location': { freeSpace: () => 50 * 1024 ** 3 },
-    './update-temp': temp.exports,
     '@monkeyai/protocol': require('@monkeyai/protocol'),
   }
   const module = { exports: {} }
@@ -497,77 +483,63 @@ function windowsHost(t, setupOptions, { failAfterDownload = false } = {}) {
     name => dependencies[name], module.exports, module, hostProcess,
     () => ({ unref() {} }), () => {},
     (run, delay) => { const handle = { run, delay, unref() {} }; timers.push(handle); return handle },
-    () => {},
+    handle => { const index = timers.indexOf(handle); if (index >= 0) timers.splice(index, 1) },
   )
   const handle = module.exports.setupUpdater(() => {}, setupOptions)
   t.after(() => lifecycle.emit('will-quit'))
   const downloaded = async () => {
     await tick()
     await handlers.get('update:download')(null, '26.909.1')
-    assert.equal(handle.getStatus().state, failAfterDownload ? 'error' : 'downloaded')
+    assert.equal(handle.getStatus().state, 'downloaded')
   }
-  return { updater: module.exports, handle, handlers, lifecycle, sdk: updater, env, installs, created, swept, timers, dialogs, downloaded, quits: () => quits }
+  // 会话结束后的恢复定时器
+  const graceTimer = () => timers.find(timer => timer.delay === module.exports.SESSION_END_GRACE_MS)
+  return { updater: module.exports, handle, handlers, lifecycle, sdk: updater, installs, timers, dialogs, downloaded, graceTimer, quits: () => quits }
 }
 
-// 装在 D:\Programs\MonkeyAI：临时目录在旁边，名字不以安装目录开头
-const SAME_VOLUME_TEMP = 'D:\\Programs\\_MonkeyAI-update-temp'
-const ORIGINAL_TEMP = 'C:\\Users\\Full\\AppData\\Local\\Temp'
-
-test('Windows 主动安装：will-quit 启动安装器前换到安装目录所在卷的临时目录，并把原值交给安装器', async t => {
+test('Windows 会话结束：撤掉已排队的主动安装，退出时也不安装', async t => {
   const host = windowsHost(t)
   await host.downloaded()
   host.handle.install()
   await tick()
-  assert.equal(host.quits(), 1, '先走正常退出，等运行时收尾')
-  assert.deepEqual(host.installs, [])
+  assert.equal(host.quits(), 1, '主动安装先走正常退出，等运行时收尾')
+  host.updater.sessionEnding()
+  assert.equal(host.sdk.autoInstallOnAppQuit, false)
   host.lifecycle.emit('will-quit')
-  assert.deepEqual(host.installs, [{ args: [true, true], temp: SAME_VOLUME_TEMP, restore: ORIGINAL_TEMP }])
-  assert.deepEqual(host.created, [SAME_VOLUME_TEMP])
-  assert.equal(host.env.MONKEYAI_RESTORE_TEMP, ORIGINAL_TEMP)
+  assert.deepEqual(host.installs, [], '已排队的主动安装被撤掉')
 })
 
-test('Windows 退出时的静默安装按 SDK 的条件换临时目录：界面显示出错、SDK 仍拿着安装包时也换', async t => {
-  const quiet = windowsHost(t)
-  await quiet.downloaded()
-  assert.equal(quiet.sdk.autoInstallOnAppQuit, true)
-  quiet.lifecycle.emit('will-quit')
-  assert.equal(quiet.env.TMP, SAME_VOLUME_TEMP, 'SDK 在随后的 quit 事件里启动安装器，继承这里的环境')
-
-  const failed = windowsHost(t, undefined, { failAfterDownload: true })
-  await failed.downloaded()
-  failed.lifecycle.emit('will-quit')
-  assert.equal(failed.env.TMP, SAME_VOLUME_TEMP, '复制 blockmap 失败后界面是出错，但 SDK 退出时照样安装')
-})
-
-test('Windows 跳过退出安装时不碰环境，并取消已排队的主动安装', async t => {
-  const skipped = windowsHost(t)
-  await skipped.downloaded()
-  skipped.handle.install()
-  await tick()
-  assert.equal(skipped.quits(), 1)
-  // 关机或迁移重启：这次退出不装
-  skipped.updater.skipInstallOnQuit()
-  assert.equal(skipped.sdk.autoInstallOnAppQuit, false)
-  skipped.lifecycle.emit('will-quit')
-  assert.deepEqual(skipped.installs, [], '已排队的主动安装被取消')
-  assert.equal(skipped.env.TMP, undefined)
-  assert.deepEqual(skipped.created, [])
-})
-
-test('Windows 为安装发起的退出被页面取消后回到已下载，可以再装', async t => {
+test('Windows 会话结束后拒绝安装、保留已下载的状态；过了宽限期进程还在，恢复退出时安装', async t => {
   const host = windowsHost(t)
   await host.downloaded()
+  assert.equal(host.sdk.autoInstallOnAppQuit, true)
+  host.updater.sessionEnding()
+  await assert.rejects(async () => host.handlers.get('update:install')(null), new RegExp(ErrorCode.updateSessionEnding))
+  assert.equal(host.handle.getStatus().state, 'downloaded')
+  assert.equal(host.quits(), 0)
+  // 托盘入口：会话正在结束，不弹说明
   host.handle.install()
   await tick()
-  assert.equal(host.handle.getStatus().state, 'installing')
-  host.handle.quitCancelled()
-  assert.equal(host.handle.getStatus().state, 'downloaded', '不再卡在正在安装')
-  host.handle.quitCancelled()
+  assert.deepEqual(host.dialogs, [])
+  // 重复的会话结束通知只排一个恢复，记下的是最初的设置
+  host.updater.sessionEnding()
+  assert.equal(host.timers.filter(timer => timer.delay === host.updater.SESSION_END_GRACE_MS).length, 1)
+  host.graceTimer().run()
+  assert.equal(host.sdk.autoInstallOnAppQuit, true, '会话没有结束：退出时照常安装')
   host.handle.install()
   await tick()
-  assert.equal(host.quits(), 2, '再点一次照常发起退出')
+  assert.equal(host.quits(), 1)
   host.lifecycle.emit('will-quit')
-  assert.equal(host.installs.length, 1)
+  assert.deepEqual(host.installs, [[true, true]])
+})
+
+test('迁移数据位置的重启关掉的退出安装，不被会话结束后的恢复打开', async t => {
+  const host = windowsHost(t)
+  await host.downloaded()
+  host.updater.sessionEnding()
+  host.updater.skipInstallOnQuit()
+  host.graceTimer().run()
+  assert.equal(host.sdk.autoInstallOnAppQuit, false)
 })
 
 test('Windows 迁移排定时拒绝安装，保留已下载的状态，也不退出；托盘入口用原生对话框说明', async t => {
@@ -588,13 +560,4 @@ test('Windows 迁移排定时拒绝安装，保留已下载的状态，也不退
   await tick()
   assert.equal(host.quits(), 1)
   assert.equal(host.dialogs.length, 1)
-})
-
-test('Windows 启动一分钟后收拾安装目录旁边上次留下的安装器临时目录', async t => {
-  const host = windowsHost(t)
-  const sweep = host.timers.find(timer => timer.delay === 60_000)
-  assert.ok(sweep, '启动时排好收拾')
-  sweep.run()
-  await tick()
-  assert.deepEqual(host.swept, [SAME_VOLUME_TEMP])
 })

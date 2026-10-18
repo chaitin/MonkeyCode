@@ -135,7 +135,7 @@ export function UpdateDialog() {
         {ready && status.requiresElevation && <p className="px-6 pb-4 text-xs text-muted-foreground">{t('settings.updates.elevation')}</p>}
         {canDownload && <div className="px-6 pb-5"><AutoDownloadOption enabled={status.autoDownload ?? false} disabled={busy} onError={setError} /></div>}
         {(error || (!notesOnly && status.state === 'error')) && (
-          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-sm break-words text-destructive">{error || t('settings.updates.error', { message: status.message ?? '' })}</p>
+          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-sm break-words text-destructive">{error || t('settings.updates.error', { message: status.message ? friendlyError(status.message, t) : '' })}</p>
         )}
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-muted/20 px-6 py-4">
           {canDownload ? (

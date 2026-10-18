@@ -5,7 +5,7 @@
 成员清单：
 
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
-- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动和回收；现代平台在 Windows 上默认用自带 ConPTY、可用环境变量回退，被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
+- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动和回收；被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
 - `platform-smoke.mjs`：真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
 
 - `device-workbenches.test.mjs`：工作台切换、页面移动、应用设置返回、通知定位、账号清理及 IPC 来源隔离。
@@ -60,9 +60,9 @@
 - `html-preview-host.test.mjs`：覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
 - `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
-- `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立；安装扩展挂靠的上游钩子、宏、变量与安装段顺序仍在，customCheckAppRunning 不落在安装器专用块里；卸载程序运行失败才中止，customInstall 先还原临时目录，编译期脚本拿到 exe 文件名。
-- `installer-payload-defines.mjs`：windows-installer.nsh 编译期经 !system 调用；按本架构 7z 包所在的输出目录找到应用目录，从本次构建的 exe 读出完整文件版本（带预发布后缀的版本号写进 exe 的不是字面三段），算出 app.asar 的 SHA-256；多架构按版本号推前三段，带后缀时跳过版本比较；单架构找不到应用目录、exe 或版本资源，或应用目录版本不符时失败，打包随之中止；入口判断用 scripts/is-main.mjs，经软链调用也执行；MONKEYAI_INSTALLER_APP_DIR 供烟测指定替身目录。
-- `installer-payload-defines.test.mjs`：验证版本拆分与上限、应用目录推断、从真实 Windows 二进制读出完整版本（含预发布版本号）、真实 asar 的版本读取与哈希、残留旧目录与缺目录、缺 exe 或版本资源时失败、多架构的回退、命令行（含经软链调用）的输出与退出码。
+- `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立；安装扩展挂靠的上游钩子、宏、变量与安装段顺序仍在（customInit 在 initMultiUser 之后，旧版卸载程序由 ExecWait 启动），customCheckAppRunning 不落在安装器专用块里；卸载程序运行失败才中止并照上游弹窗（不带 /SD、带退出码），编译期脚本拿到 exe 文件名；两版安装器更新时在 customInit 换临时目录、customInstall 先还原，共享脚本只在安装器里展开，按卷 GUID 比较、守住 MAX_PATH、只收拾 NSIS 命名的条目，烟测开关只跳过同卷判断。
+- `installer-payload-defines.mjs`：windows-installer.nsh 编译期经 !system 调用；参数按名字严格解析，拼错就失败；按本架构 7z 包所在的输出目录找到应用目录，从本次构建的 exe 读出完整文件版本（带预发布后缀的版本号写进 exe 的不是字面三段），算出 app.asar 的 SHA-256；多架构按版本号推前三段，带后缀时跳过版本比较；单架构找不到应用目录、exe 或版本资源，或应用目录版本不符时失败，打包随之中止；入口判断用 scripts/is-main.mjs，经软链调用也执行；MONKEYAI_INSTALLER_APP_DIR 供烟测指定替身目录。
+- `installer-payload-defines.test.mjs`：验证版本拆分与上限、应用目录推断、从真实 Windows 二进制读出完整版本（含预发布版本号）、真实 asar 的版本读取与哈希、残留旧目录与缺目录、缺 exe 或版本资源时失败、多架构的回退、命令行（含经软链调用）的输出与退出码，拼错的参数名直接失败。
 - `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活筛选、空 URL、销毁与恢复，以及 frame 对象复用后的编号失效。
 - `logging.test.mjs`：验证日志回显、轮转及原生视口经 preload 落盘；使用真实协议导出核对字段脱敏，两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
@@ -76,14 +76,13 @@
 - `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：覆盖受保护更新暂停和恢复、三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾，主动安装与退出时安装都以安装目录所在卷、按产品命名的临时目录启动安装器，并带上原值；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。
+- `runtime-supervisor.test.mjs`：覆盖受保护更新暂停和恢复、三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。
 - `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。
-- `update-temp.test.mjs`：验证目录命名按产品区分且不以安装目录开头（盘符根与前缀冲突时不切换）、按真实卷与真实路径判断与选位置、空间不足才不切换而查不到时照常切换、交给安装器的环境带原值且不改调用方、建出的目录不在安装卷上时不切换、启动时只还原指向安装器临时目录的变量、收拾只删 NSIS 命名且足够旧的条目。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
-- `updater.test.mjs`：验证可选异步受保护安装、更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range；宿主拒绝安装时保留已下载状态；Windows 宿主在退出时换同卷临时目录并带原值（界面出错而 SDK 仍拿着安装包时也换）、跳过退出安装时取消排队安装且不碰环境、退出被页面取消后回到已下载、迁移排定时拒绝安装且托盘入口弹原生说明、启动后排程收拾残留。
+- `updater.test.mjs`：验证可选异步受保护安装、更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range；宿主拒绝安装时保留已下载状态；Windows 会话结束时撤掉排队的主动安装与退出时安装、拒绝新的安装，过了宽限期恢复（迁移重启关掉的不恢复）；迁移排定时拒绝安装且托盘入口弹原生说明。
 - `web-payload-smoke.mjs`：真实 Electron 复用正式协议与恢复策略；验证持续缺失通知、再次唤起重载，以及首页和模块脚本延迟可读时自动恢复。
 - `web-payload.test.mjs`：验证原生重载、再次唤起恢复、并发提示合并与失败后可再次恢复。
 - `web-protocol.test.mjs`：验证资源延迟可读、持续缺失、读取异常、取消和重试时的真实路径边界；失败日志保留路径与错误码。
@@ -91,8 +90,9 @@
 - `win-sign.cjs`：electron-builder 的 win.signtoolOptions.sign 钩子；每个要签的 Windows 文件经公司签名平台签名（实现在 scripts/win-sign.mjs），已带签名的文件和没配平台时跳过。
 - `win-sign.test.mjs`：验证钩子没配平台时跳过、已签名文件不再上传、配了对每个文件只签一次并带描述、签名失败让打包失败。
 - `windows-branding.nsh`：两版 Windows 安装器共用的语言表；接收中英文显示名，在 customHeader 中定义 monkeyaiName，简繁中文使用中文名，其余语言使用英文名。
-- `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；包住上游进程检查写阶段日志与文案（关闭、移除、复制、检查），旧版卸载程序运行后返回非零即中止、启动不了时照上游继续；所有卸载做完后按 MONKEYAI_RESTORE_* 还原本进程的临时目录，之后打开的应用不继承它；装上的 exe 文件版本（完整四段，从本次构建的 exe 读出）与 app.asar 哈希须等于编译期由 installer-payload-defines.mjs 记下的值，不符时结束残留进程、从 7z 包重解一次，仍不符报错退出、不启动；调用共享品牌宏提供「百智办公」和 MonkeyAI，electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
-- `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；应用替身按版本编译并带文件版本，MONKEYAI_INSTALLER_APP_DIR 指向替身目录；Windows 验证首次安装向导、旧包升级、按客户端方式换过临时目录的可见更新（旧版卸载不被结束、安装器还原环境、打开的程序看不到那个目录）、后台更新、阶段日志顺序、破损产物、exe 与本次构建不符（编译期读另一份应用目录，重解后仍拒绝）、旧版卸载程序返回失败与卸载程序不见了时的退出码与日志状态（不校验错误弹窗）；应用目录覆盖只在每次构建期间设置；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
+- `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；包住上游进程检查写阶段日志与文案（关闭、移除、复制、检查）；更新时在 customInit 经 windows-update-temp.nsh 换临时目录（日志 update-temp），所有卸载做完后还原；旧版卸载程序运行后返回非零即中止并照上游弹窗（静默安装也弹，带退出码，文案用上游各语言的 uninstallFailed、中文单独给），启动不了时照上游继续；装上的 exe 文件版本（完整四段，从本次构建的 exe 读出）与 app.asar 哈希须等于编译期由 installer-payload-defines.mjs 记下的值，不符时结束残留进程、从 7z 包重解一次，仍不符报错退出、不启动；调用共享品牌宏提供「百智办公」和 MonkeyAI，electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
+- `windows-update-temp.nsh`：两版安装器共用、只在安装器里展开；更新时安装目录与临时目录不同卷（按卷 GUID 比较，网络位置不换）就把本进程的 TMP、TEMP 换到安装目录真实位置旁边的 _<产品名>-update-temp，旧版卸载程序继承它，挪旧文件是同卷改名；挪过去的路径会超过 MAX_PATH 时不换；换之前与还原之后只收拾 NSIS 命名的条目，目录空了就删；MONKEYAI_UPDATE_TEMP_FORCE_REDIRECT 只给烟测，同卷也换。
+- `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；应用替身按版本编译并带文件版本，MONKEYAI_INSTALLER_APP_DIR 指向替身目录；Windows 验证首次安装向导、旧包升级、可见更新（同卷不换临时目录）、后台更新、阶段日志顺序、破损产物、exe 与本次构建不符（编译期读另一份应用目录，重解后仍拒绝）、旧版卸载程序返回失败（点掉带退出码的错误框）与卸载程序不见了时的退出码与日志状态；用只给烟测的编译开关在同卷上也换临时目录，核对替身卸载程序继承到的目录、真卸载程序在其中挪文件、装完删掉目录，以及深层文件让路径超过 MAX_PATH 时不换；应用目录覆盖只在每次构建期间设置；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
 - `workspace-host.test.mjs`：页面重载、关窗和账号移除的资源释放；实际 createWindow 创建远程窗口后验证 HTML/Office 回收接线。
 - `workspace-smoke.mjs`：安装现代平台后验证浏览器与 PTY；临时目录的工作区包解析仍有基线故障。
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖主进程监督器、更新宿主、真实 NSIS 更新器及可注入的平台与进程替身。
- * [OUTPUT]: 验证三平台监督、Electron 22 frame 的端点和设备请求；Windows 安装器等待 runtime 收尾，并在启动时用与安装目录同卷的临时目录。
+ * [OUTPUT]: 验证三平台监督、Electron 22 frame 的端点和设备请求；Windows 安装器等待 runtime 收尾。
  * [POS]: 宿主监督契约验证；每例限时，断开和拒绝均由测试显式等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -164,15 +164,12 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
 
 // 执行真实 SDK 的 quitAndInstall、安装参数与退出钩子；Electron 生命周期与进程启动使用替身。
 function updaterFixture(t, f) {
-  const lifecycle = new EventEmitter(), launches = [], created = []
+  const lifecycle = new EventEmitter(), launches = []
   const { electron, hostProcess } = f
   let exited = false
   electron.autoUpdater = new EventEmitter()
   electron.Notification = { isSupported: () => false }
   electron.app.isPackaged = true
-  // 装在 D 盘、系统临时目录在 C 盘：安装器的临时目录要换到 D 盘
-  electron.app.getPath = name => name === 'exe' ? 'D:\\Apps\\MonkeyAI\\MonkeyAI.exe' : `/test-${name}`
-  electron.app.getName = () => 'MonkeyAI'
   electron.app.once = lifecycle.once.bind(lifecycle)
   electron.app.quit = () => {
     if (exited || f.beforeQuit().prevented) return
@@ -180,7 +177,7 @@ function updaterFixture(t, f) {
     exited = true
     lifecycle.emit('quit', {}, 0)
   }
-  Object.defineProperties(hostProcess, { env: { value: { TEMP: 'C:\\Users\\tester\\AppData\\Local\\Temp' } }, resourcesPath: { value: '/test-resources' } })
+  Object.defineProperties(hostProcess, { env: { value: {} }, resourcesPath: { value: '/test-resources' } })
   const { NsisUpdater } = require('electron-updater/out/NsisUpdater')
   const { BaseUpdater } = loadModule(require.resolve('electron-updater/out/BaseUpdater'), {
     electron, './AppUpdater': require('electron-updater/out/AppUpdater'),
@@ -196,26 +193,23 @@ function updaterFixture(t, f) {
   updater.checkForUpdates = async () => { updater.emit('update-available', release); return { updateInfo: release } }
   updater.downloadUpdate = async () => {
     updater.downloadedUpdateHelper = { file: '/test-cache/update.exe', downloadedFileInfo: { isAdminRightsRequired: false } }
-    updater.emit('update-downloaded', { ...release, downloadedFile: '/test-cache/update.exe' })
+    updater.emit('update-downloaded', release)
     updater.addQuitHandler()
     return []
   }
   updater.spawnLog = async (file, args) => {
-    launches.push({ file, args, runtimeExitCode: f.children[0]?.exitCode, temp: [hostProcess.env.TMP, hostProcess.env.TEMP], restore: hostProcess.env.MONKEYAI_RESTORE_TEMP })
+    launches.push({ file, args, runtimeExitCode: f.children[0]?.exitCode })
     return true
   }
   const host = loadModule(join(desktop, 'updater.ts'), {
     electron, 'electron-updater': { autoUpdater: updater },
-    // 卷序列号按盘符给：C 盘与 D 盘不同
-    'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => 'provider: generic\nurl: https://updates.example.test/win/x64\n', statSync: path => ({ size: 200 * 1024 * 1024, dev: /^d:/i.test(path) ? 4 : 3 }), realpathSync: Object.assign(path => path, { native: path => path }) },
+    'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => 'provider: generic\nurl: https://updates.example.test/win/x64\n' },
     './prefs': { readPrefs: () => ({}), writePrefsPatch() {} },
-    './data-location': { freeSpace: () => 50 * 1024 ** 3 },
-    './update-temp': loadModule(join(desktop, 'update-temp.ts'), { 'node:fs': { mkdirSync: dir => created.push(dir), readdirSync: () => [], rmdirSync() {}, lstatSync() { throw new Error('ENOENT') } } }, hostProcess),
     './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }),
     './update-controller': loadModule(join(desktop, 'update-controller.ts')),
   }, hostProcess).setupUpdater()
   t.after(() => lifecycle.emit('will-quit'))
-  return { host, launches, created, quit: () => electron.app.quit(), exited: () => exited }
+  return { host, launches, quit: () => electron.app.quit(), exited: () => exited }
 }
 
 test('unexpected exits back off exponentially, ready resets the schedule, and waiting connections fail fast', async (t, platform) => {
@@ -574,10 +568,7 @@ for (const explicit of [true, false]) {
       file: '/test-cache/update.exe',
       args: explicit ? ['--updated', '/S', '--force-run'] : ['--updated', '/S'],
       runtimeExitCode: 0,
-      temp: ['D:\\Apps\\_MonkeyAI-update-temp', 'D:\\Apps\\_MonkeyAI-update-temp'],
-      restore: 'C:\\Users\\tester\\AppData\\Local\\Temp',
-    }], '显式更新只安装一次并重新打开；普通退出安装后不重新打开；两种都用安装目录所在卷的临时目录，并带上原值')
-    assert.deepEqual(update.created, ['D:\\Apps\\_MonkeyAI-update-temp'])
+    }], '显式更新只安装一次并重新打开；普通退出安装后不重新打开')
   })
 }
 

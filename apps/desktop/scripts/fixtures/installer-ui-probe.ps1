@@ -1,12 +1,15 @@
-﻿# [INPUT]: 接收原子发布的隔离安装器 PID 文件、可执行路径与界面场景。
-# [OUTPUT]: 原子发布就绪信号；限时查询进度和窗口响应，首次安装逐页确认，升级观察完成。
+﻿# [INPUT]: 接收原子发布的隔离安装器 PID 文件、可执行路径、界面场景，以及错误场景要等的弹窗文字。
+# [OUTPUT]: 原子发布就绪信号；限时查询进度和窗口响应，首次安装逐页确认，升级观察完成，错误场景等到文字对得上的原生弹窗后点掉它。
 # [POS]: 原生安装界面烟测；只操作指定进程，升级观察不点击按钮。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 param(
   [Parameter(Mandatory = $true)][string]$InstallerProcessFile,
   [Parameter(Mandatory = $true)][string]$InstallerExecutable,
-  [Parameter(Mandatory = $true)][ValidateSet('wizard', 'update')][string]$Mode
+  [Parameter(Mandatory = $true)][ValidateSet('wizard', 'update', 'error')][string]$Mode,
+  # error 场景：弹窗文字要匹配的正则
+  [string]$ExpectedText = ''
 )
+if ($Mode -eq 'error' -and -not $ExpectedText) { throw 'The error mode needs -ExpectedText.' }
 $ErrorActionPreference = 'Stop'
 # 进程树判定要在 EnumWindows 的回调里用 ManagementObjectSearcher；先加载程序集，
 # 免得第一次解析类型失败被 catch 吞掉、静默退化成只按路径判定。
@@ -26,6 +29,8 @@ public static class InstallerDialogProbe {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr window, StringBuilder text, int length);
   [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowStyle(IntPtr window, int index);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
+  [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr window);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out UIntPtr result);
 }
@@ -195,6 +200,18 @@ while (-not $script:confirmed -and [DateTime]::UtcNow -lt $deadline) {
         if ($script:completionWatch.ElapsedMilliseconds -ge 500) {
           $script:confirmed = $true
           return $false
+        }
+      }
+      # 静默安装也会弹出的原生错误框（#32770，只有一个按钮）：文字对得上就点它的按钮，安装器才能退出
+      if ($Mode -eq 'error' -and $selfClass.ToString() -eq '#32770' -and $page -match $ExpectedText) {
+        $button = [InstallerDialogProbe]::FindWindowEx($window, [IntPtr]::Zero, 'Button', $null)
+        if ($button -ne [IntPtr]::Zero) {
+          $id = [InstallerDialogProbe]::GetDlgCtrlID($button)
+          # WM_COMMAND，高位 BN_CLICKED 为 0
+          if ([InstallerDialogProbe]::PostMessage($window, 0x111, [IntPtr]$id, $button)) {
+            $script:confirmed = $true
+            return $false
+          }
         }
       }
       $next = [InstallerDialogProbe]::GetDlgItem($window, 1)

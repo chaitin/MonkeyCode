@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 依赖 Electron、发布者配置、更新控制器与可选验签、暂停运行时接口、安装器临时目录策略与剩余空间查询。
- * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启与系统关机跳过退出安装，
- * 并取消已排队的主动安装与还没启动安装器的受保护安装；UpdaterHandle.quitCancelled 在为安装发起的退出被页面取消时回到已下载。
+ * [INPUT]: 依赖 Electron、发布者配置、更新控制器与可选验签、暂停运行时接口、宿主的安装前置条件。
+ * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
+ * sessionEnding 供 Windows 会话结束时撤掉这次退出的安装（排队的主动安装、还没启动安装器的受保护安装、退出时安装），过一阵进程还在就恢复。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
- * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾；安装器拿到与安装目录同卷的临时目录（受保护安装只经参数交给验签进程）。
+ * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { basename, join, win32 } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, Notification } from 'electron'
 import { autoUpdater, type NsisUpdater } from 'electron-updater'
 import type { UpdateSecurity } from '../platform'
@@ -16,14 +16,11 @@ import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
 import { flag, handle, liveWindows, none, text } from './ipc'
 import { readPrefs, writePrefsPatch } from './prefs'
-import { freeSpace } from './data-location'
-import { chooseInstallerTemp, installerTempDir, prepareInstallerTemp, sweepInstallerTemp, systemTempDir } from './update-temp'
 import { ErrorCode } from '@monkeyai/protocol'
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
-const INSTALL_CANCELLED = '系统正在关机、注销或即将迁移数据位置，这次不安装更新'
-/** 启动后等安装器自己退出、删完它的临时目录，再收拾剩下的 */
-const INSTALLER_TEMP_SWEEP_DELAY_MS = 60 * 1000
+/** 会话真的结束时，进程在这之内就被系统结束了；过了还在运行，说明会话没有结束 */
+export const SESSION_END_GRACE_MS = 60 * 1000
 const version = (args: unknown[]): [string] => [text(args[0], ErrorCode.invalidUpdateVersion, 64)]
 const autoDownload = (args: unknown[]): [boolean] => [flag(args[0], ErrorCode.invalidUpdatePreference)]
 
@@ -37,21 +34,30 @@ export interface UpdaterHandle {
   check(): void
   download(): void
   install(): void
-  /** 为安装发起的退出被页面的离开确认取消了：撤掉排队的安装，回到已下载，之后还能再装 */
-  quitCancelled(): void
 }
 
-/** 已排队、等 will-quit 才启动的主动安装，以及还在验签、没启动安装器的受保护安装；由 setupUpdater 提供取消入口 */
-let cancelScheduledInstall: (() => void) | undefined
+/** 由 setupUpdater 提供：会话结束时撤掉这次退出的安装，过一阵恢复 */
+let suspendForSessionEnd: (() => void) | undefined
+/** 迁移数据位置的重启关掉了退出时安装：会话结束后的恢复不能把它打开 */
+let migrationRestart = false
 
 /**
- * 这次退出不安装已下载的更新：为迁移数据位置而重启时，退出时启动的安装器会结束重启后的迁移窗口；
- * 系统关机或注销时，安装器启动后随即被系统结束，留下装了一半的文件。已排队的主动安装一并取消。
- * 更新包留在缓存里，下次启动由更新控制器重新提供安装。
+ * 为迁移数据位置而重启时，不顺带安装已下载的更新：退出时启动的安装器会结束重启后的迁移窗口。
+ * 更新包留在缓存里，下次启动由更新控制器重新打开退出时安装。迁移排定后宿主经 canInstall 拒绝新的安装，
+ * 正在安装时也不能排定迁移（data-storage.ts），所以这里不会碰上进行中的安装。
  */
 export function skipInstallOnQuit(): void {
-  cancelScheduledInstall?.()
+  migrationRestart = true
   autoUpdater.autoInstallOnAppQuit = false
+}
+
+/**
+ * Windows 会话要结束（关机、注销）：系统会在退出途中结束进程，这时启动的安装器装不完、留下一半的文件。
+ * 撤掉排队的主动安装，还在验签的受保护安装不再启动安装器，退出时也不安装。会话真的结束时进程很快就没了；
+ * 过了 SESSION_END_GRACE_MS 还在运行，说明会话没有结束（Electron 22 分不清重启管理器只是要求关闭应用），就恢复。
+ */
+export function sessionEnding(): void {
+  suspendForSessionEnd?.()
 }
 
 export interface UpdaterOptions {
@@ -60,6 +66,8 @@ export interface UpdaterOptions {
   prepareInstall?: () => Promise<() => void>
   /** 现在不能安装时返回错误码（例如数据位置迁移已排定），安装请求以它拒绝，已下载的状态不变 */
   canInstall?: () => ErrorCode | undefined
+  /** 测试用：会话结束后多久恢复安装 */
+  sessionEndGraceMs?: number
 }
 
 export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}, options: UpdaterOptions = { override: process.env.MONKEYAI_UPDATE_URL }): UpdaterHandle {
@@ -83,39 +91,15 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       broadcast(status)
       return status
     })
-    return { active: false, getStatus: () => status, check: () => {}, download: () => {}, install: () => {}, quitCancelled: () => {} }
+    return { active: false, getStatus: () => status, check: () => {}, download: () => {}, install: () => {} }
   }
   if (!app.isPackaged) return inactive('unsupported')
   const override = options.override
   let guardedInstall: ((silent: boolean) => Promise<void>) | undefined
-  // 安装器的位置：退出前据它的大小判断安装器临时目录放得下；SDK 在这之后就会在退出时安装
-  let downloadedFile: string | undefined
-  autoUpdater.on('update-downloaded', event => { downloadedFile = event.downloadedFile })
-  // 关机、迁移重启之后这次运行不再启动安装器；受保护安装在验签与回收运行时之后还会再查一次
-  let installCancelled = false
-  const volume = (path: string): number | null => {
-    try {
-      return statSync(path).dev
-    } catch {
-      return null
-    }
-  }
-  const realpath = (path: string): string => realpathSync.native(path)
-  const installDir = (): string => win32.dirname(app.getPath('exe'))
-  /** Windows 上给接下来启动的安装器的环境：TMP、TEMP 换到与安装目录同卷的临时目录（update-temp.ts）；不需要或做不到时返回 null */
-  const installerTempEnv = (): Record<string, string> | null => {
-    if (process.platform !== 'win32' || !downloadedFile) return null
-    try {
-      const input = { installDir: installDir(), product: app.getName(), systemTemp: systemTempDir(), installerSize: statSync(downloadedFile).size, volume, realpath, freeSpace }
-      const choice = chooseInstallerTemp(input)
-      const { env, reason } = prepareInstallerTemp(choice, input)
-      const space = choice.dir && choice.free === null ? ', free space unknown' : ''
-      console.log(`[updater] installer temp folder: ${env?.TEMP ?? 'system default'} (${reason}${space})`)
-      return env
-    } catch (error) {
-      console.warn(`[updater] could not prepare the installer temp folder: ${error instanceof Error ? error.message : String(error)}`)
-      return null
-    }
+  // 会话正在结束：受保护安装在验签与回收运行时之后不再启动安装器
+  let sessionEnded = false
+  const assertSessionActive = () => {
+    if (sessionEnded) throw new Error(ErrorCode.updateSessionEnding)
   }
   try {
     if (override) {
@@ -150,17 +134,15 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       })
       guardedInstall = async silent => {
         if (!downloaded) throw new Error('更新缺少已校验的安装文件信息')
-        if (installCancelled) throw new Error(INSTALL_CANCELLED)
+        assertSessionActive()
         let resume: (() => void) | undefined
-        // 临时目录只交给验签进程，由它传给安装器；验签期间主进程启动的终端、运行时不受影响
-        const env = installerTempEnv() ?? undefined
         try {
           await security.install(publishers, downloaded.file, ['--updated', ...(silent ? ['/S'] : []), '--force-run', ...(nsis.installDirectory ? [`/D=${nsis.installDirectory}`] : [])], downloaded.sha512, async () => {
-            // 验签与回收运行时可能要几十秒：期间系统开始关机或排定了迁移，就不再启动安装器
-            if (installCancelled) throw new Error(INSTALL_CANCELLED)
+            // 验签与回收运行时可能要几十秒：期间系统开始关机或注销，就不再启动安装器
+            assertSessionActive()
             resume = await options.prepareInstall!()
-            if (installCancelled) throw new Error(INSTALL_CANCELLED)
-          }, env)
+            assertSessionActive()
+          })
           app.quit()
         } catch (error) { resume?.(); throw error }
       }
@@ -210,7 +192,8 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     preferences,
     install: guardedInstall,
     installOnQuit: guardedInstall ? false : undefined,
-    canInstall: options.canInstall,
+    // 会话正在结束时同样拒绝：已下载的状态不变，过了宽限期还能再装
+    canInstall: () => sessionEnded ? ErrorCode.updateSessionEnding : options.canInstall?.(),
     savePreferences: updates => { writePrefsPatch({ updates }) },
     // NSIS 会终止仍占用安装目录的进程；先走 before-quit，等待 runtime 收尾。
     scheduleInstall: !guardedInstall && process.platform === 'win32' ? install => {
@@ -226,41 +209,33 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   handle('update:remind', version, (_event, target) => controller.remindLater(target))
   handle('update:auto-download', autoDownload, (_event, enabled) => controller.setAutoDownload(enabled))
   handle('update:install', none, () => controller.install())
-  cancelScheduledInstall = () => {
-    if (pendingInstall) console.log('[updater] the scheduled installation is cancelled for this quit; it will be offered again on the next start')
+  let sessionTimer: ReturnType<typeof setTimeout> | undefined
+  let installOnQuit = autoUpdater.autoInstallOnAppQuit
+  suspendForSessionEnd = () => {
+    if (pendingInstall) console.log('[updater] the scheduled installation is cancelled because the windows session is ending')
     pendingInstall = undefined
-    installCancelled = true
+    if (!sessionEnded) installOnQuit = autoUpdater.autoInstallOnAppQuit
+    sessionEnded = true
+    autoUpdater.autoInstallOnAppQuit = false
+    clearTimeout(sessionTimer)
+    sessionTimer = setTimeout(() => {
+      sessionEnded = false
+      if (!migrationRestart) autoUpdater.autoInstallOnAppQuit = installOnQuit
+      console.log('[updater] the windows session did not end; updates can be installed again')
+    }, options.sessionEndGraceMs ?? SESSION_END_GRACE_MS)
+    sessionTimer.unref()
   }
   void controller.check()
   const timer = setInterval(() => void controller.check(), CHECK_INTERVAL_MS)
   timer.unref()
-  if (process.platform === 'win32') {
-    // 上次安装留在安装目录旁边的临时目录：安装器启动的程序就是本进程，等它自己退出后再收拾
-    const sweep = setTimeout(() => {
-      let location = installDir()
-      try {
-        location = realpath(location)
-      } catch {
-        // 与选目录时一样，解不开就按原路径
-      }
-      void sweepInstallerTemp(installerTempDir(location, app.getName()))
-    }, INSTALLER_TEMP_SWEEP_DELAY_MS)
-    sweep.unref()
-  }
   app.once('will-quit', () => {
     // 在 dispose 前同步启动；SDK 会标记安装已触发，后续 quit 不会重复安装。
     const install = pendingInstall
     pendingInstall = undefined
-    // 主动安装在这里启动安装器，退出时的静默安装紧接着在 quit 事件里启动，两者都继承此刻的环境。
-    // SDK 只要拿到了安装包就会在退出时安装，不看界面状态（下载完成后复制 blockmap 失败时界面显示出错）。
-    // 进程就要退出，这里直接改全局环境
-    if (install || (autoUpdater.autoInstallOnAppQuit && downloadedFile)) {
-      const env = installerTempEnv()
-      if (env) Object.assign(process.env, env)
-    }
     install?.()
     clearInterval(timer)
     clearTimeout(reminder)
+    clearTimeout(sessionTimer)
     controller.dispose()
   })
   // 托盘和兜底对话框的调用都可能来得不是时候（版本对不上、还没下载完），控制器会拒绝，这里咽掉即可。
@@ -287,12 +262,6 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
           noLink: true,
         }).catch(() => {})
       }
-    },
-    quitCancelled: () => {
-      if (!pendingInstall) return
-      pendingInstall = undefined
-      controller.abortInstall()
-      console.log('[updater] the quit for installing the update was cancelled by the page; the update stays downloaded')
     },
   }
 }

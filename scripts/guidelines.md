@@ -42,7 +42,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 - `win7-toolchain.mjs`：准备隔离 Go SDK；统一校验 PE 架构、导入和 Root.RemoveAll 补丁链接，供构建、组包和探针复用。
 - `win7-toolchain.test.mjs`：验证固定摘要、损坏输入与兼容边界。
-- `pe-file.mjs`：只读解析架构、导入、节与签名区域，以及版本资源里的文件版本（按资源目录逐级定位，不搜特征字节）；不加载代码。
+- `pe-file.mjs`：只读解析架构、导入、节与签名区域，以及版本资源里的文件版本（按资源目录逐级定位，不搜特征字节）；两者共用一份带边界检查的头部与节表解析；不加载代码。
 - `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界；真实 Windows 二进制的文件版本、没有版本资源与版本资源残缺。
 - `win7-imports.mjs`：拒绝不兼容静态导入；不代替动态 API 与目标机验收。
 - `win7-imports.test.mjs`：核对锁定子模块的 ripgrep 与 WinPTY 导入；由 test:win7-source 执行。

@@ -1,7 +1,8 @@
-; [INPUT]: 依赖共享 windows-branding.nsh、installer-payload-defines.mjs 生成的版本与哈希、electron-builder 升级标志、安装范围、
-;          上游的进程检查与卸载结果钩子、MUI/Win32 控件与 Web 构建入口。
+; [INPUT]: 依赖共享 windows-branding.nsh 与 windows-update-temp.nsh、installer-payload-defines.mjs 生成的版本与哈希、
+;          electron-builder 升级标志、安装范围、上游的进程检查与卸载结果钩子、MUI/Win32 控件与 Web 构建入口。
 ; [OUTPUT]: 主动更新显示活动进度和关闭、移除、复制、检查各阶段的文案，校验后填满并短暂显示完成，再自动启动；后台更新静默；
-;           旧版卸载程序运行后失败即中止（启动不了时照上游继续），卸载完旧版后还原客户端换过的临时目录；
+;           更新时安装目录与临时目录不同卷，旧版卸载程序用安装目录旁边的临时目录，卸载完还原；
+;           旧版卸载程序运行后失败即中止并照上游弹窗（静默安装也弹，带退出码），启动不了时照上游继续；
 ;           装上的 exe 文件版本或 app.asar 与本次构建不符时重新解压一次，仍不符就报错退出、不启动；
 ;           各阶段写进 install.log；按安装器语言提供产品名 LangString。
 ; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程；快捷方式和卸载条目的名字交给上游按 LangString 处理。
@@ -13,6 +14,8 @@
 ; -WX 下打包的每种语言都得有一条（installer-fixtures.test.mjs 核对与 electron-builder 的语言表一致）。
 ; exe、安装目录、卸载程序文件名仍是 ${PRODUCT_NAME}。
 !include "${__FILEDIR__}/windows-branding.nsh"
+; 旧版卸载程序挪文件用的临时目录：更新时换到安装目录所在的卷上（只在安装器里展开）
+!include "${__FILEDIR__}/windows-update-temp.nsh"
 
 ; --- 定义了 customCheckAppRunning 之后，上游（allowOnlyOneInstallerInstance.nsh）不再引入 getProcessInfo.nsh、不再声明 $pid，
 ; 而下面包进来的上游检查仍要用它们；安装器和卸载程序两边都在这里补上 ---
@@ -112,6 +115,12 @@ Var MonkeyAIIdentityFailedText
     !endif
   ${EndIf}
   Call MonkeyAIInitInstallLog
+  ; 提权后的内层实例同样经过这里：它不继承外层的环境，自己再换一次
+  ${If} ${isUpdated}
+    Call MonkeyAIUpdateTempRedirect
+    Push "update-temp $MonkeyAIUpdateTempResult"
+    Call MonkeyAIInstallLog
+  ${EndIf}
 !macroend
 
 ; 仅安装记录唯一时自动选择。复用原页面的提权分支，不能强制所有用户走当前用户安装。
@@ -139,6 +148,7 @@ Var MonkeyAIIdentityFailedText
 
 ; --- 旧版本卸载的结果：上游定义了这个钩子就只插入它并直接返回，日志、中止都由这里负责。
 ; 卸载程序运行了却失败（文件被占用时它会把挪走的文件放回去并返回非零）：中止，不往旧文件上覆盖。
+; 与上游一样不带 /SD，静默的后台更新也弹出：用户才知道这次没装上，旧版本还在。
 ; 卸载程序根本启动不了（被隔离、被删、被策略拦下）：照上游继续，否则这个目录永远更新、重装、卸载不了；
 ; 覆盖后的 exe 版本与 app.asar 由 customInstall 核对 ---
 !macro customUnInstallCheck
@@ -154,7 +164,8 @@ Var MonkeyAIIdentityFailedText
   Call MonkeyAIInstallLog
   ${If} $5 != "ok"
   ${AndIf} $5 != "launch-failed"
-    MessageBox MB_OK|MB_ICONSTOP "$MonkeyAIUninstallFailedText$\r$\n$\r$\nInstaller: $EXEPATH$\r$\nLog: $MonkeyAILogPath" /SD IDOK
+    Call MonkeyAIRestoreUpdateTemp
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$MonkeyAIUninstallFailedText$\r$\n$\r$\nUninstaller exit code: $R0$\r$\nLog: $MonkeyAILogPath"
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -199,7 +210,7 @@ Var MonkeyAIIdentityFailedText
 
 !macro customInstall
   ; 所有卸载都已做完：之后打开的应用不该再继承为卸载换过的临时目录
-  Call MonkeyAIRestoreTemp
+  Call MonkeyAIRestoreUpdateTemp
   Push "files-installed scope=$installMode directory=$INSTDIR"
   Call MonkeyAIInstallLog
   ${If} $MonkeyAIVisibleUpdate == "1"
@@ -288,6 +299,7 @@ Var MonkeyAIIdentityFailedText
   Function .onInstFailed
     Push "install-failed"
     Call MonkeyAIInstallLog
+    Call MonkeyAIRestoreUpdateTemp
     SetErrorLevel 2
   FunctionEnd
 
@@ -321,7 +333,8 @@ Var MonkeyAIIdentityFailedText
     StrCpy $MonkeyAIRemovingText "Removing the previous version's files..."
     StrCpy $MonkeyAICopyingText "Copying the new files..."
     StrCpy $MonkeyAIRepairingText "Some files were not replaced. Copying them again..."
-    StrCpy $MonkeyAIUninstallFailedText "The previous version could not be removed, so the update was not installed. Close $(monkeyaiName) and run the installer again."
+    ; 上游各语言的卸载失败文案；它没有简体中文，中文在下面单独给
+    StrCpy $MonkeyAIUninstallFailedText "$(uninstallFailed)"
     StrCpy $MonkeyAIIdentityFailedText "Installation is incomplete: some files are still from the previous version. End $(monkeyaiName) in Task Manager, then run the installer again."
     IntOp $0 $LANGUAGE & 0x3ff
     ${If} $0 == 4
@@ -496,40 +509,13 @@ Var MonkeyAIIdentityFailedText
     Call MonkeyAICheckFile
   FunctionEnd
 
-  ; 客户端为了让卸载旧版的改名留在同一个卷上，把 TMP、TEMP 换到了安装目录旁边，原值放在 MONKEYAI_RESTORE_* 里（update-temp.ts）。
-  ; 卸载做完后还原本进程的环境：安装器之后打开的应用（找不到桌面外壳时直接启动）不再继承那个目录。
-  ; $TEMP 与 $PLUGINSDIR 在启动时已经定下，改环境不影响它们
-  Function MonkeyAIRestoreTemp
-    Push $0
-    Push $1
-    StrCpy $1 ""
-    ClearErrors
-    ReadEnvStr $0 MONKEYAI_RESTORE_TMP
-    ${IfNot} ${Errors}
-    ${AndIf} $0 != ""
-      System::Call 'kernel32::SetEnvironmentVariableW(w "TMP", w r0) i'
-      System::Call 'kernel32::SetEnvironmentVariableW(w "MONKEYAI_RESTORE_TMP", p 0) i'
-      StrCpy $1 "TMP"
-    ${EndIf}
-    ClearErrors
-    ReadEnvStr $0 MONKEYAI_RESTORE_TEMP
-    ${IfNot} ${Errors}
-    ${AndIf} $0 != ""
-      System::Call 'kernel32::SetEnvironmentVariableW(w "TEMP", w r0) i'
-      System::Call 'kernel32::SetEnvironmentVariableW(w "MONKEYAI_RESTORE_TEMP", p 0) i'
-      ${If} $1 == ""
-        StrCpy $1 "TEMP"
-      ${Else}
-        StrCpy $1 "$1,TEMP"
-      ${EndIf}
-    ${EndIf}
-    ${If} $1 != ""
-      Push "temp-restored names=$1"
+  ; 还原 windows-update-temp.nsh 换过的临时目录并记日志；没换过时什么也不做
+  Function MonkeyAIRestoreUpdateTemp
+    Call MonkeyAIUpdateTempRestore
+    ${If} $MonkeyAIUpdateTempResult != ""
+      Push "update-temp $MonkeyAIUpdateTempResult"
       Call MonkeyAIInstallLog
     ${EndIf}
-    ClearErrors
-    Pop $1
-    Pop $0
   FunctionEnd
 
   ; 装上的 exe 文件版本与 app.asar 的 SHA-256 都要等于编译期从本次构建记下的值。混着新旧文件的安装（旧 exe 被占着没换掉、
