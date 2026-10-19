@@ -373,7 +373,7 @@ export function vendorPermissions(project) {
   if (Object.keys(reasons).length) writePermissionReasons(project, reasons)
 }
 
-/** 日志里去掉 ohos.permission. 前缀，一行放得下 */
+/** 日志里去掉 ohos.permission. 前缀，一行放得下 *//** 日志里去掉 ohos.permission. 前缀，一行放得下 */
 function shortPermission(name) {
   return name.replace('ohos.permission.', '')
 }

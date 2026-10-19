@@ -45,7 +45,13 @@ export interface SlideDeckExportResult {
 }
 
 export type HostKind = 'electron' | 'browser'
-export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'web'
+/**
+ * 宿主平台。鸿蒙给的是 'ohos'（Electron 运行时自报的 process.platform），
+ * 不是 OpenHarmony 也不是 linux —— 它有自己的权限模型与沙箱，按 linux 处理会走错分支。
+ * 页面里的平台分支都是正向判断（'darwin' / 'win32'），其余归到默认分支，
+ * 所以新增成员不影响既有行为。
+ */
+export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'ohos' | 'web'
 
 export interface SessionNotificationScope { accountId: string; serverUrl: string }
 export interface SessionNotificationTarget extends SessionNotificationScope { id: string; sessionId: string }
@@ -94,9 +100,15 @@ export interface AppInfo {
   userDataDir: string
 }
 
-/** 设置页诊断分区的信息：应用信息加日志位置；浏览器版没有日志文件，路径为空 */
+/** 设置页诊断分区的信息：应用信息加系统身份与日志位置；浏览器版没有日志文件，路径为空 */
 export interface Diagnostics extends AppInfo {
   arch: string
+  /** 系统名称，与设备登记上报的 platform 同一套取值（harmonyos / macos / windows / linux） */
+  osName: string
+  /** 系统版本，与设备登记上报的 os_version 同一套取值 */
+  osVersion: string
+  /** 主机名；鸿蒙上是设备名（用户在「关于本机」设置的名字，取不到则出厂传播名） */
+  hostname: string
   logsDirectory: string
   logFile: string
   logFileSize: number
@@ -482,6 +494,10 @@ export function createBrowserHost(): HostApi {
       packaged: false,
       userDataDir: '',
       arch: '-',
+      // 浏览器版只知道 navigator 给的信息：系统名统一记 web，版本取 UA 里的平台串
+      osName: 'web',
+      osVersion: navigator.userAgent,
+      hostname: '',
       logsDirectory: '',
       logFile: '',
       logFileSize: 0,

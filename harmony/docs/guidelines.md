@@ -48,8 +48,16 @@ Electron 主进程上报给服务端的 `device.platform` / `device.os_version` 
 
 `bundleName` 可由 `OHOS_BUNDLE_NAME` 覆盖，默认用仓库里的 `com.chaitin.monkeyai`。
 
-版本号不在 CI 里手工维护：`package-ohos.mjs` 从 `apps/desktop/package.json` 的 `version`
-（格式 `YY.MDD.N`，唯一来源见 `scripts/version.mjs`）推导两项 ——
+版本号不手工维护，也不由 CI 单独设置：`scripts/version.mjs` 的 `writeDesktopVersions`
+在发版时（`pnpm release:prepare`）同时写 `apps/desktop/package.json`、`apps/desktop-win7/package.json`
+与 `harmony/AppScope/app.json5`；`package-ohos.mjs` 打包时再按同一来源重算一遍。
+
+`app.json5` 是带注释的 JSON5，所以 `writeHarmonyVersion` 按字段名逐个替换，不整体解析重写。
+两边必须一致 —— 只改 `package.json` 会让发版提交里的 `app.json5` 停在上个版本，
+签一个已有产物时按它命名就会错版本（`sign-ohos.mjs` 因此改成以 HAP 内的 `module.json` 为准）。
+
+`app.json5` 里的两项由 `apps/desktop/package.json` 的 `version`
+（格式 `YY.MDD.N`）推导 ——
 
 | 字段 | 值 | 例（26.1016.7） |
 |---|---|---|
@@ -58,7 +66,9 @@ Electron 主进程上报给服务端的 `device.platform` / `device.os_version` 
 
 这样同一个 tag 打出来的桌面端与鸿蒙版本号一致，`release-gate` 比对的也是同一个版本。
 
-`YYMMDD` 从 `parseVersion` 解出来的 `month` / `day` 各补两位，不是拿 `MDD` 直接乘 ——
+映射函数是 `version-format.mjs` 的 `versionCodeOf`（纯函数、无 fs），
+`package-ohos.mjs` 只是转出去给调用点用。`YYMMDD` 从 `parseVersion` 解出来的
+`month` / `day` 各补两位，不是拿 `MDD` 直接乘 ——
 desktop 的 `MDD` 不补零（9 月 4 日是 `904`），但 versionCode 里必须是 `0904`。
 
 日期位天然单调，八位十进制最大 `99123199`，远低于 HarmonyOS 的 2147483647 上限。
@@ -113,6 +123,34 @@ desktop 的 `MDD` 不补零（9 月 4 日是 `904`），但 versionCode 里必�
 齐备，尚未因此打回；真要收拾时按上面的规则改成 `EntryAbility` 即可。
 
 `electron/src/main/module.json5` 是仓库里的文件，保持官方原样。
+
+## 设备名
+
+设备名有两个非可选的用途，都不能为空：
+
+- 设备登记 `PUT /api/v1/endpoints/{machine_id}` 的 `device_name`，服务端 `text(..., 128)` 空串直接 400
+- 设备作用域的 `DeviceTarget.name`，`parseDeviceTarget` 要求非空，而它挂在每个 IPC 通道前
+  —— 一个空名字会让整个界面报 `invalid_device_target`（诊断页、账号、浏览器全部不可用）
+
+`os.hostname()` 在鸿蒙上会返回空串（同一台机器时而为 `desktop`、时而为空），不能当主来源。
+取值顺序（`apps/desktop/src/main/os-info.ts` 的 `deviceName()`）：
+
+1. `OH_DeviceManager_GetLocalDeviceNameC()`：系统的本地设备显示名，即用户在「关于本机」里改的名字
+2. `OH_GetMarketName()`：出厂传播名，如 `HUAWEI MateBook Pro`
+3. `os.hostname()`
+4. 产品名
+
+前两项都由 `harmony/native/deviceinfo.c` 导出，用 `dlsym` 查符号：deviceinfo 的库通常已被
+适配层加载，DeviceManager 的 `libdevicemanager_ndk.so` 需要显式 `dlopen`。
+
+**不要用 `settings.general.DEVICE_NAME`**：实测 `USER_PROPERTY` 域为空、
+`DEVICE_SHARED` 域恒为出厂名，拿不到用户改过的显示名。DeviceManager 那条才是
+「关于本机」读的同一份数据，而且有 NDK 版本，不需要 ArkTS 落盘交接。
+
+`ohos.permission.READ_LOCAL_DEVICE_NAME` 是 `system_basic`（API 20+，system_grant）。
+没有该权限时该 API 返回**出厂默认名**而不是报错，所以第 1 步失败不会更糟，第 2 步兜住。
+声明在 `electron/src/main/module.json5`；要在真机上拿到用户改的名字，
+签名 Profile 必须带这条权限的 ACL（`acls.allowed-acls`）。
 
 ## 目录持久授权
 

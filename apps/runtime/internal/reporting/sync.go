@@ -206,6 +206,7 @@ func (s *Service) refreshPolicy(ctx context.Context) {
 func (s *Service) registerDevice(ctx context.Context) {
 	ctx, release, err := s.networkContext(ctx)
 	if err != nil {
+		s.log("device register skipped: machine_id=" + s.opts.Device.MachineID + " error=" + err.Error())
 		return
 	}
 	defer release()
@@ -214,6 +215,16 @@ func (s *Service) registerDevice(ctx context.Context) {
 	s.mu.Lock()
 	s.nextDevice = time.Now().Add(5 * time.Minute)
 	s.mu.Unlock()
+	// 登记结果只有 HTTP 状态码，凭它分不清「没发出去」「被拒」「用了别的 machine_id」；
+	// 所以每次都把 machine_id 与完整请求体记下来，服务端说字段为空时能直接对上客户端发了什么。
+	// 这里只有设备信息，不含凭据、会话正文或路径。
+	body := ""
+	if encoded, marshalErr := json.Marshal(device); marshalErr == nil {
+		body = string(encoded)
+	} else {
+		body = "(encode failed: " + marshalErr.Error() + ")"
+	}
+	s.log("device register: machine_id=" + device.MachineID + " body=" + body)
 	err = s.opts.API.Request(ctx, "/api/v1/endpoints/"+device.MachineID, http.MethodPut, device, nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -223,10 +234,13 @@ func (s *Service) registerDevice(ctx context.Context) {
 		if s.client().EngineVersion != device.EngineVersion {
 			s.nextDevice = time.Time{}
 		}
+		s.log("device register ok: machine_id=" + device.MachineID + " next=" + nextLabel(s.nextDevice))
 		return
 	}
+	status := 0
 	var failure *controlplane.Error
 	if errors.As(err, &failure) {
+		status = failure.Status
 		if failure.Status == 404 {
 			s.nextDevice = time.Now().Add(deviceInterval)
 		}
@@ -234,6 +248,15 @@ func (s *Service) registerDevice(ctx context.Context) {
 			s.nextDevice = time.Now().Add(failure.RetryAfter)
 		}
 	}
+	s.log(fmt.Sprintf("device register failed: machine_id=%s status=%d error=%v next=%s", device.MachineID, status, err, nextLabel(s.nextDevice)))
+}
+
+// nextLabel 把下次尝试的时刻写成日志里能直接读的形式；零值表示下一轮循环立刻重试。
+func nextLabel(at time.Time) string {
+	if at.IsZero() {
+		return "immediately"
+	}
+	return at.Format(time.RFC3339)
 }
 func (s *Service) send(ctx context.Context, path, method string, data []byte, compressed bool, out any) error {
 	ctx, release, err := s.networkContext(ctx)

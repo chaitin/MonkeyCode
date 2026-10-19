@@ -23,7 +23,7 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './is-main.mjs'
-import { calendarDate, compareVersions, dateKeyOf, isValidVersion, parseVersion } from './version-format.mjs'
+import { calendarDate, compareVersions, dateKeyOf, isValidVersion, parseVersion, versionCodeOf } from './version-format.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -87,7 +87,7 @@ export function runVersionCommand(argv, root = ROOT) {
   return `${previous} -> ${version}  (${file.replace(root + '/', '')})`
 }
 
-/** 所有存在的宿主包先读完再写；仅修改发行版本字段。 */
+/** 所有存在的宿主包先读完再写；仅修改发行版本字段。鸿蒙的 app.json5 一并更新。 */
 export function writeDesktopVersions(root, version) {
   const files = ['apps/desktop/package.json', 'apps/desktop-win7/package.json'].filter(file => existsSync(join(root, file)))
   const packages = files.map(file => ({ file, pkg: JSON.parse(readFileSync(join(root, file), 'utf8')) }))
@@ -96,7 +96,30 @@ export function writeDesktopVersions(root, version) {
     delete pkg.buildVersion
     writeFileSync(join(root, file), JSON.stringify(pkg, null, 2) + '\n')
   }
-  return files
+  const harmony = writeHarmonyVersion(root, version)
+  return harmony ? [...files, harmony] : files
+}
+
+/**
+ * 鸿蒙的版本写在 harmony/AppScope/app.json5，与 desktop 的 version 必须一致：
+ * versionName 直接用，versionCode 由 versionCodeOf 映射（YYMMDD + 两位序号）。
+ *
+ * 发版时就改掉，而不是等 package-ohos 临时重写 —— 否则发版提交里的 app.json5 还停在上个版本，
+ * 签个已有产物时按 app.json5 命名就会错版本（sign-ohos 为此改成以 HAP 内的 module.json 为准，
+ * 但根因是这里没同步）。app.json5 是 JSON5（带注释），按字段名逐个替换，不整体解析重写。
+ */
+export function writeHarmonyVersion(root, version) {
+  const file = 'harmony/AppScope/app.json5'
+  const path = join(root, file)
+  if (!existsSync(path)) return undefined
+  let text = readFileSync(path, 'utf8')
+  for (const [key, value] of [['versionName', `"${version}"`], ['versionCode', String(versionCodeOf(version))]]) {
+    const pattern = new RegExp(`("${key}"\\s*:\\s*)("[^"]*"|\\d+)`)
+    if (!pattern.test(text)) throw new Error(`${file} 里没有 ${key}，鸿蒙工程结构可能变了`)
+    text = text.replace(pattern, `$1${value}`)
+  }
+  writeFileSync(path, text)
+  return file
 }
 
 if (isMain(import.meta.url)) {

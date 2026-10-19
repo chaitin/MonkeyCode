@@ -38,7 +38,18 @@ export class DeviceWorkbench extends EventEmitter implements WorkspaceOwner {
   isFocused(): boolean { return this.visible && this.window.isFocused() }
   isVisible(): boolean { return this.visible && this.window.isVisible() }
   isMinimized(): boolean { return this.window.isMinimized() }
-  getContentSize(): number[] { return this.window.getContentSize() }
+  /**
+   * 内容区尺寸。鸿蒙上 `getContentSize()` 在最大化/还原后是滞后的：`getBounds()` 已经是
+   * 新尺寸，content 仍是切换前的（实测 1937x1228 vs 1298x866），按它布置的
+   * WebContentsView、浏览器与预览视图都会停在旧尺寸、被裁掉一角。
+   * 鸿蒙的窗口没有原生装饰，bounds 与 content 本应相等，所以直接用 bounds。
+   * 其他平台保持原有语义（content 不含边框与标题栏）。
+   */
+  getContentSize(): number[] {
+    if ((process.platform as string) !== 'ohos') return this.window.getContentSize()
+    const { width, height } = this.window.getBounds()
+    return [width, height]
+  }
   restore(): void { this.window.restore() }
   show(): void { if (!this.isDestroyed()) this.activate(this) }
   focus(): void { this.window.focus(); this.webContents.focus() }
@@ -51,9 +62,8 @@ export class DeviceWorkbench extends EventEmitter implements WorkspaceOwner {
 
   private readonly resize = () => {
     if (this.window.isDestroyed()) return
-    const [width, height] = this.window.getContentSize()
-    const bounds = { x: 0, y: 0, width, height }
-    this.page.setBounds(bounds)
+    const [width, height] = this.getContentSize()
+    this.page.setBounds({ x: 0, y: 0, width, height })
   }
 
   private attach(window: BrowserWindow): void {

@@ -5,7 +5,7 @@
  *        window.ohosTitlebar 调用。其他平台不注册任何通道。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { BrowserWindow, ipcMain, screen, type IpcMainEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, type IpcMainEvent } from 'electron'
 import { trustedWindow } from './ipc'
 
 // OpenHarmony 上 titleBarStyle: 'hidden' 会连带关掉原生标题栏拖动
@@ -32,6 +32,14 @@ interface DragSession {
 }
 
 const sessions = new Map<number, DragSession>()
+
+/**
+ * 自己记住窗口是否最大化。
+ * 鸿蒙上 Electron 的 isMaximized() 在窗口被 ArkTS 窗口 maximize 后不一定跟着变，
+ * 只看它会让「还原」按钮又发一次 maximize，表现就是点了没反应、内容尺寸不变。
+ * 这里以点击切换为准，并用 maximize/unmaximize 事件校正。
+ */
+const maximized = new WeakMap<BrowserWindow, boolean>()
 
 function stopDrag(webContentsId: number): void {
   const session = sessions.get(webContentsId)
@@ -102,8 +110,14 @@ export function setupOhosTitlebar(): void {
   ipcMain.on('ohos:titlebar:toggle-maximize', (event: IpcMainEvent) => {
     try {
       const win = trustedWindow(event)
-      if (win.isMaximized()) win.unmaximize()
-      else win.maximize()
+      const was = maximized.get(win) ?? win.isMaximized()
+      if (was) {
+        win.unmaximize()
+        maximized.set(win, false)
+      } else {
+        win.maximize()
+        maximized.set(win, true)
+      }
     } catch {}
   })
 
@@ -115,24 +129,23 @@ export function setupOhosTitlebar(): void {
 
   ipcMain.handle('ohos:titlebar:state', (event) => {
     const win = trustedWindow(event)
-    return { maximized: win.isMaximized() }
+    return { maximized: maximized.get(win) ?? win.isMaximized() }
   })
 
-  // 最大化状态变化要推给渲染层，按钮图标才能跟着换
-  const push = (win: BrowserWindow) => {
-    if (win.isDestroyed() || win.webContents.isDestroyed()) return
-    win.webContents.send('ohos:titlebar:maximized', win.isMaximized())
-  }
-  ipcMain.on('ohos:titlebar:watch', (event: IpcMainEvent) => {
-    let win: BrowserWindow
-    try {
-      win = trustedWindow(event)
-    } catch {
-      return
+  // 最大化状态要推给渲染层，按钮图标才能跟着换。
+  const track = (win: BrowserWindow): void => {
+    maximized.set(win, win.isMaximized())
+    const push = (state: boolean) => {
+      maximized.set(win, state)
+      if (win.isDestroyed() || win.webContents.isDestroyed()) return
+      win.webContents.send('ohos:titlebar:maximized', state)
     }
-    win.on('maximize', () => push(win))
-    win.on('unmaximize', () => push(win))
-  })
+    win.on('maximize', () => push(true))
+    win.on('unmaximize', () => push(false))
+  }
+  // 每个窗口都要跟踪：主工作台和内置浏览器都是自绘标题栏
+  for (const win of BrowserWindow.getAllWindows()) track(win)
+  app.on('browser-window-created', (_event, win) => track(win))
 
   ipcMain.handle('ohos:titlebar:window-button-space', () => {
     // 鸿蒙没有 titlebarOverlay，返回 0；渲染层据此把三键放在最右侧

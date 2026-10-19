@@ -197,6 +197,11 @@ export interface DiagnosticsSnapshot {
   packaged: boolean
   userDataDir: string
   arch: string
+  /** 系统名称与版本，与设备登记上报的 platform / os_version 同源（见 os-info.ts） */
+  osName: string
+  osVersion: string
+  /** 主机名；鸿蒙上是设备名 */
+  hostname: string
   logsDirectory: string
   logFile: string
   logFileSize: number
@@ -243,8 +248,13 @@ function nativeViewportDiagnostic(args: unknown[]): [NativeViewportDiagnostic] {
   }]
 }
 
-/** 设置页读取日志位置；原生视口经可信主 frame 上报显示决策。 */
-export function setupDiagnosticsIpc(runtimeStatus: () => string): void {
+/**
+ * 设置页读取日志位置；原生视口经可信主 frame 上报显示决策。
+ *
+ * 系统身份由调用方给：日志模块不该依赖 os-info（那会拉进 Electron app 与原生模块），
+ * 也让这里能单测。
+ */
+export function setupDiagnosticsIpc(runtimeStatus: () => string, platform: () => Pick<DiagnosticsSnapshot, 'osName' | 'osVersion' | 'hostname'>): void {
   handle('diagnostics:native-viewport', nativeViewportDiagnostic, (event, diagnostic) => {
     writeLog('info', 'main', `[native-viewport] ${JSON.stringify({ windowId: trustedWindow(event).id, ...diagnostic })}`)
   })
@@ -258,6 +268,7 @@ export function setupDiagnosticsIpc(runtimeStatus: () => string): void {
     packaged: app.isPackaged,
     userDataDir: app.getPath('userData'),
     arch: process.arch,
+    ...platform(),
     logsDirectory: logsDirectory(),
     logFile: currentLogFile(),
     logFileSize: currentLogSize(),

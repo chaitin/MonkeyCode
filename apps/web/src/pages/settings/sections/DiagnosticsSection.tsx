@@ -89,6 +89,8 @@ export function DiagnosticsSection() {
     const lines = [
       `MonkeyAI ${info?.version ?? '-'}`,
       `platform ${host.platform}`,
+      `os ${info ? `${info.osName} / ${info.osVersion}` : '-'}`,
+      `hostname ${info?.hostname || '-'}`,
       `electron ${info?.electron ?? '-'} · chrome ${info?.chrome ?? '-'} · node ${info?.node ?? '-'}`,
       `runtime ${info?.runtime ?? '-'}`,
       `server ${status?.serverUrl ?? '-'}`,
@@ -111,6 +113,8 @@ export function DiagnosticsSection() {
   const versions = [
     [t('settings.diagnostics.version'), info?.version],
     [t('settings.diagnostics.platform'), host.platform],
+    [t('settings.diagnostics.osVersion'), info ? `${info.osName} / ${info.osVersion}` : undefined],
+    [t('settings.diagnostics.hostname'), info?.hostname],
     ['Electron', info?.electron],
     ['Chrome', info?.chrome],
     ['Node', info?.node],
