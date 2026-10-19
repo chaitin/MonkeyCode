@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主平台标识。
- * [OUTPUT]: 提供 runtimeEnv，只在需要时给 Go 运行时的子进程补平台相关的环境变量。
+ * [OUTPUT]: 提供 runtimeEnv、runtimeSpawnEnv 和 OHOS_SHELL，按平台补充子进程环境。
  * [POS]: 运行时进程的环境准备；只放启动子进程需要的变量，不涉及账号与连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */

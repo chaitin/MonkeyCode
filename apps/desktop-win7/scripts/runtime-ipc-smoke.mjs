@@ -23,10 +23,10 @@ const stubs = new Map([
     export const currentAccount=()=>${fixture}.account, profileDir=()=>${fixture}.directory, getDataKey=()=> 'test-key';
     export const legacyCredentials=()=>null, dropLegacyCredentials=()=>{}, setAccountChangeListener=()=>{}, setBeforeAccountUpdate=()=>{}, setLogoutHook=()=>{}, setReloadCredentialsHook=()=>{};`],
   [resolve(import.meta.dirname, '../../desktop/src/main/prefs.ts'), `export const machineId=()=> '20000000-0000-4000-8000-000000000001',readPrefs=()=>({});`],
-  [resolve(import.meta.dirname, '../../desktop/src/main/runtime-bin.ts'), `export const runtimeBin=()=> 'fixture-runtime',engineBin=()=> 'fixture-engine';`],
+  [resolve(import.meta.dirname, '../../desktop/src/main/runtime-bin.ts'), `export const OHOS_BIN_DIR='/fixture/native',runtimeBin=()=> 'fixture-runtime',engineBin=()=> 'fixture-engine';`],
   [resolve(import.meta.dirname, '../../desktop/src/main/browser/setup.ts'), `export const activateBrowserRuntime=async()=>{},closeBrowserRuntime=()=>{},browserService=()=>null,setBrowserCapabilityListener=()=>{};`],
   [resolve(import.meta.dirname, '../../desktop/src/main/browser/capability.ts'), `export const browserCapability=()=>({});`],
-  [resolve(import.meta.dirname, '../../desktop/src/main/logging.ts'), `export const runtimeOutputLogger=()=>({write(){},flush(){}});`],
+  [resolve(import.meta.dirname, '../../desktop/src/main/logging.ts'), `export const writeLog=()=>{},runtimeOutputLogger=()=>({write(){},flush(){}});`],
 ])
 const childSource = `import {EventEmitter} from 'node:events';
 export function spawn(){

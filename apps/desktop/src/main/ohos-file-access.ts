@@ -7,7 +7,7 @@
  *        —— Electron 只在下载/书签/扩展三个内置场景做，应用自己的目录不在其中。
  *        没有这一步，上一次选过的目录在重启后访问就是 EACCES
  *        （会话里表现为 initialize tool context: open work directory root … operation not permitted）。
- * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
