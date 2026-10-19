@@ -53,11 +53,16 @@ test('storyboard generation creates the native Plan but stops before media; film
   assert.match(film, /按镜序生成全部片段.*分镜组下方另起一行/)
 })
 
-test('production reads media capabilities through tools instead of appending a catalog to the user message', () => {
-  const prompt = productionPrompt(note)
-  assert.match(prompt, /canvas_production\(read\).*media_models/)
-  assert.match(prompt, /media_get_video_model.*video_config/)
-  assert.doesNotMatch(prompt, /当前可用媒体目录|image_config|JSON\.stringify|"kind":"(?:image|video)"/)
+test('production defaults to host-bound configuration and only queries capabilities when needed', () => {
+  for (const target of ['storyboard', 'film'] as const) {
+    const prompt = productionPrompt(note, target)
+    assert.match(prompt, /model及可补齐的运行参数默认省略，由Host绑定/)
+    assert.match(prompt, /不查找或抄写已选模型ID/)
+    assert.match(prompt, /只在用户显式换型号或创作规划确需核对能力时读取media_models/)
+    assert.match(prompt, /media_get_video_model.*video_config/)
+    assert.match(prompt, /不把能力查询作为沿用已选模型的前置步骤/)
+    assert.doesNotMatch(prompt, /媒体模型ID与能力从|视频首次使用或换型号时再用|当前可用媒体目录|image_config|JSON\.stringify|"kind":"(?:image|video)"/)
+  }
 })
 
 test('production plans real first frames, explicit boundary states and transition cut points instead of independent video guesses', () => {

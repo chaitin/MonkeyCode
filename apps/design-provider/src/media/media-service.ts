@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体后端、图像处理、会话模型与产物存储。
- * [OUTPUT]: 提供图片、视频及派生媒体操作，并按调用绑定取消信号。
+ * [OUTPUT]: 提供图片、视频及派生媒体操作、无凭据的图片/视频模型配置查询，并按调用绑定取消信号。
  * [POS]: 媒体业务层；请求取消只作用于该调用的网络与后续保存，不修改共享服务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,6 +54,11 @@ export class MediaService {
   async generate(sessionId: string, args: Record<string, unknown>, options: MediaTaskOptions & { preserveQuality?: boolean } = {}) {
     const prompt = requiredString(args.prompt, 20_000, 'invalid_media_generate_image')
     return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), preserveQuality: options.preserveQuality }, undefined, options)
+  }
+
+  async getImageModel(sessionId: string, modelId?: string) {
+    const config = await this.model(sessionId, { model: modelId })
+    return { model: config.id, image_config: config.config ?? null }
   }
 
   async getVideoModel(sessionId: string, args: Record<string, unknown>) {

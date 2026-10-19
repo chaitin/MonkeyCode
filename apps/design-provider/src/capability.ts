@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
- * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、按会话类型隔离的画布工具定义，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志。
+ * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，按目标与参考归属限制分镜生成经过制作状态机且不误拦独立素材，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志。
  * [POS]: 设计进程组合根；凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import type { RuntimeRequest } from './layers.ts'
 import { MediaArtifactStore } from './media/artifacts.ts'
 import { MediaService } from './media/media-service.ts'
 import { MEDIA_MCP_TOOLS, MEDIA_TOOLS, mediaTools } from './media/tools.ts'
+import { requireStoryboardProduction } from './media/production-guard.ts'
 import type { ResolvedMediaModel, ResolvedVideoModel } from './media/types.ts'
 import { capturePreview } from './preview/render.ts'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
@@ -98,7 +99,7 @@ export class DesignCapability implements CapabilityProvider {
     const production = new CanvasProductionService(this.canvas, generations, this.sessions, changed, async () => {
       const config = await options.request<{ models: { all: import('@monkeyai/protocol').ModelListing[] } }>(M.configGet.name, {})
       return config.models.all
-    }, (sessionId, modelId) => this.media.getVideoModel(sessionId, modelId ? { model: modelId } : {}))
+    }, (sessionId, modelId) => this.media.getVideoModel(sessionId, modelId ? { model: modelId } : {}), (sessionId, modelId) => this.media.getImageModel(sessionId, modelId))
     this.canvasTools = new CanvasTools({
       service: this.canvas,
       production,
@@ -137,6 +138,12 @@ export class DesignCapability implements CapabilityProvider {
           version: this.options.version,
           tools: MEDIA_TOOLS,
           call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log,
+            beforeGenerate: async (sessionId, _tool, args) => {
+              const owner = this.sessions.owner(sessionId)
+              const context = await this.sessions.context(owner)
+              if (!context.payload.canvasId) return
+              requireStoryboardProduction((await this.canvas.get(owner)).document, args)
+            },
             canvasTarget: async (sessionId, nodeId, kind, work, tool) => {
               const owner = this.sessions.owner(sessionId)
               const { document } = await this.canvas.get(owner)

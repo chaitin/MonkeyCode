@@ -51,7 +51,14 @@ async function fixture(t: { after(fn: () => void): void }, timeout: boolean | st
   const videoConfig: import('./production-questions.ts').ProductionVideoConfig = { modes: ['image_to_video', 'text_to_video'], params: [{ name: 'aspect_ratio', type: 'string', choices: ['4:3', '16:9', '9:16', '1:1'] }, { name: 'resolution', type: 'string', choices: ['720p', '1080p'] }], defaults: {} }
   const videoModel = async () => ({ model: 'video-model', video_config: videoConfig })
   const models: ModelListing[] = []
-  let production = new CanvasProductionService(canvas, generations, sessions, changed, async () => models, videoModel)
+  const imageSelection = { model: 'image-model', image_config: { default_quality: '2K', default_aspect_ratio: '16:9' } as import('@monkeyai/protocol').ImageModelConfig | null, configured: true }
+  const imageModelCalls: Array<{ sessionId: string; modelId?: string }> = []
+  const imageModel = async (sessionId: string, modelId?: string) => {
+    imageModelCalls.push({ sessionId, modelId })
+    if (!imageSelection.configured) throw new Error('media_model_not_configured')
+    return { model: modelId ?? imageSelection.model, image_config: imageSelection.image_config }
+  }
+  let production = new CanvasProductionService(canvas, generations, sessions, changed, async () => models, videoModel, imageModel)
   const document = () => store.get(location)
   const current = () => document().nodes.find(node => node.id === root.id) as TextCanvasNode
   const call = (action: string, args: Record<string, unknown> = {}, user = false) => production.call('s', { root_id: root.id, action, ...args }, user).catch(error => { throw new Error(error.data?.reason ?? error.message) })
@@ -60,8 +67,8 @@ async function fixture(t: { after(fn: () => void): void }, timeout: boolean | st
     const parent = document().nodes.find(node => node.id === parentId) as TextCanvasNode | undefined
     return call(action, { expected_revision: current().production!.revision, ...(action === 'write' ? { expected_source_content: parent?.content } : {}), ...args }, user)
   }
-  const restart = () => { production = new CanvasProductionService(new DesignCanvasService(sessions, new CanvasStore()), new CanvasGenerationService(canvas, media, sessions, changed), sessions, changed, async () => models, videoModel) }
-  return { workspace, root, canvas, document, current, call, revise, restart, models, videoConfig, requests, changes, imageQueries: () => imageQueries, setImageError: (value?: string) => { imageError = value }, counts: () => ({ submissions, resumes, images }) }
+  const restart = () => { production = new CanvasProductionService(new DesignCanvasService(sessions, new CanvasStore()), new CanvasGenerationService(canvas, media, sessions, changed), sessions, changed, async () => models, videoModel, imageModel) }
+  return { workspace, root, canvas, document, current, call, revise, restart, models, videoConfig, imageSelection, imageModelCalls, requests, changes, imageQueries: () => imageQueries, setImageError: (value?: string) => { imageError = value }, counts: () => ({ submissions, resumes, images }) }
 }
 
 async function toStoryboards(f: Awaited<ReturnType<typeof fixture>>, shots = [{ id: 'shot-01', kind: 'storyboard', title: '分镜 01', durationMs: 4000, order: 1, dependsOn: ['plan'] }]) {
@@ -118,6 +125,186 @@ async function toFilm(f: Awaited<ReturnType<typeof fixture>>, chooseStart = true
   ] })
   if (chooseStart) await confirm(f, 'segment_start')
 }
+
+function defaultFilmJobs() {
+  return [
+    { id: 'reference', kind: 'image', title: '橘猫与厨房', dependsOn: [], media: { kind: 'image', prompt: '橘猫在厨房寻找鱼' } },
+    { id: 'video-01', kind: 'video', continuity: continuity(), title: '镜头任务 01', dependsOn: [], members: [{ shotId: 'shot-01', sourceStartMs: 0, sourceEndMs: 4000 }], media: { kind: 'video', prompt: '橘猫发现鱼', parameters: { duration_seconds: 4 }, references: [{ role: 'first_frame', jobId: 'reference' }] } },
+  ]
+}
+
+test('production schema retains explicit configuration fields but permits host-bound defaults', async () => {
+  const { CANVAS_TOOLS } = await import('./tools.ts')
+  const tool = CANVAS_TOOLS.find(tool => tool.name === 'canvas_production')!
+  const media = (tool.inputSchema.properties!.jobs as any).items.properties.media.oneOf
+  for (const schema of media) {
+    assert.ok(schema.properties.model)
+    assert.equal(schema.required.includes('model'), false)
+  }
+  assert.equal(media[0].required.includes('parameters'), false)
+  assert.equal(media[1].required.includes('mode'), false)
+  assert.deepEqual(media[1].properties.parameters.required, ['duration_seconds'])
+  assert.match(tool.description!, /无需为补齐模型ID读取本地文件/)
+})
+
+test('plan binds the selected image model and confirmed video settings before authorization without generating', async t => {
+  const f = await fixture(t)
+  await toStoryboards(f); await f.revise('advance', {}, true); await confirm(f, 'video_settings')
+  f.imageSelection.model = 'user-selected-image'
+  const jobs = defaultFilmJobs(), input = structuredClone(jobs)
+  await f.revise('plan', { sealed: true, jobs })
+  assert.deepEqual(jobs, input, '补齐不能修改调用方传入对象')
+  const image = f.current().production!.jobs.find(job => job.id === 'reference')!
+  const video = f.current().production!.jobs.find(job => job.id === 'video-01')!
+  assert.deepEqual(image.media, { kind: 'image', prompt: '橘猫在厨房寻找鱼', model: 'user-selected-image', parameters: { quality: '2K', aspect_ratio: '16:9', count: 1 } })
+  assert.deepEqual(video.media, { kind: 'video', prompt: '橘猫发现鱼', model: 'video-model', mode: 'image_to_video', parameters: { duration_seconds: 4, aspect_ratio: '4:3', resolution: '720p' }, references: [{ role: 'first_frame', jobId: 'reference' }] })
+  assert.deepEqual(f.imageModelCalls, [{ sessionId: 's', modelId: undefined }])
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+  assert.equal(image.approved, undefined)
+  assert.equal(video.approved, undefined)
+  f.restart()
+  assert.deepEqual(f.current().production!.jobs.find(job => job.id === image.id)!.media, image.media)
+  await assert.rejects(f.call('run', { job_id: 'reference' }), /production_(?:payment|segment_start)_confirmation_required/)
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  await f.call('run', { job_id: 'video-01' })
+  assert.equal((f.requests[0] as any).model, 'user-selected-image')
+  assert.deepEqual((f.requests[0] as any).parameters, image.media!.parameters)
+  assert.equal((f.requests[1] as any).model, 'video-model')
+  assert.deepEqual((f.requests[1] as any).parameters, video.media!.parameters)
+})
+
+test('plan shares one session image lookup and retains explicit image overrides', async t => {
+  const f = await fixture(t)
+  await toStoryboards(f); await f.revise('advance', {}, true)
+  await f.revise('plan', { sealed: false, jobs: [
+    { id: 'a', kind: 'image', title: '默认图片', dependsOn: [], media: { kind: 'image', prompt: '厨房' } },
+    { id: 'b', kind: 'image', title: '指定画质', dependsOn: [], media: { kind: 'image', prompt: '橘猫', parameters: { quality: '4K' } } },
+    { id: 'c', kind: 'image', title: '指定模型', dependsOn: [], media: { kind: 'image', model: 'explicit-image', prompt: '鱼', parameters: { quality: '1K', aspect_ratio: '1:1', count: 1 } } },
+  ] })
+  assert.equal(f.imageModelCalls.length, 1)
+  const media = (id: string) => f.current().production!.jobs.find(job => job.id === id)!.media!
+  assert.deepEqual(media('a').parameters, { quality: '2K', aspect_ratio: '16:9', count: 1 })
+  assert.deepEqual(media('b').parameters, { quality: '4K', aspect_ratio: '16:9', count: 1 })
+  assert.equal(media('c').model, 'explicit-image')
+  assert.deepEqual(media('c').parameters, { quality: '1K', aspect_ratio: '1:1', count: 1 })
+  await f.revise('plan', { sealed: false, jobs: [{ id: 'e', kind: 'image', title: '指定模型补齐参数', dependsOn: [], media: { kind: 'image', model: 'explicit-image', prompt: '鱼', parameters: { aspect_ratio: '3:4' } } }] })
+  assert.deepEqual(f.imageModelCalls[1], { sessionId: 's', modelId: 'explicit-image' })
+  assert.equal(media('e').model, 'explicit-image')
+  assert.deepEqual(media('e').parameters, { quality: '2K', aspect_ratio: '3:4', count: 1 })
+  f.imageSelection.configured = false
+  await f.revise('plan', { sealed: false, jobs: [{ id: 'd', kind: 'image', title: '全部显式参数', dependsOn: [], media: { kind: 'image', model: 'explicit-image', prompt: '鱼', parameters: { quality: '4K', aspect_ratio: '3:4', count: 1 } } }] })
+  assert.equal(f.imageModelCalls.length, 2, '完整显式请求不应依赖默认模型解析')
+})
+
+for (const field of ['aspect_ratio', 'quality'] as const) test(`image defaults respect quality/ratio combinations while preserving explicit ${field}`, async t => {
+  const f = await fixture(t)
+  await toStoryboards(f); await f.revise('advance', {}, true)
+  f.imageSelection.image_config = {
+    qualities: ['1K', '4K'], aspect_ratios: ['1:1', '16:9'],
+    default_quality: field === 'aspect_ratio' ? '4K' : '1K', default_aspect_ratio: field === 'aspect_ratio' ? '1:1' : '16:9',
+    allowed_aspect_ratios: { '1K': ['1:1', '16:9'], '4K': ['1:1'] },
+  }
+  const parameters = field === 'aspect_ratio' ? { aspect_ratio: '16:9' } : { quality: '4K' }
+  await f.revise('plan', { sealed: false, jobs: [{ id: 'frame', kind: 'image', title: '受组合约束的图片', dependsOn: [], media: { kind: 'image', prompt: '厨房首帧', parameters } }] })
+  const media = f.current().production!.jobs.find(job => job.id === 'frame')!.media!
+  assert.deepEqual(media.parameters, field === 'aspect_ratio' ? { aspect_ratio: '16:9', quality: '1K', count: 1 } : { quality: '4K', aspect_ratio: '1:1', count: 1 })
+  assert.equal(media.parameters[field], parameters[field])
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+})
+
+test('image defaults reject incompatible explicit constraints before registering or authorizing a plan', async t => {
+  const f = await fixture(t)
+  await toStoryboards(f); await f.revise('advance', {}, true)
+  f.imageSelection.image_config = { qualities: ['1K', '4K'], aspect_ratios: ['1:1', '16:9'], default_quality: '4K', default_aspect_ratio: '1:1', allowed_aspect_ratios: { '1K': ['1:1', '16:9'], '4K': ['1:1'] } }
+  const before = structuredClone(f.document())
+  for (const parameters of [{ quality: '4K', aspect_ratio: '16:9' }, { aspect_ratio: '2:3' }]) {
+    await assert.rejects(f.revise('plan', { sealed: false, jobs: [{ id: 'frame', kind: 'image', title: '冲突配置', dependsOn: [], media: { kind: 'image', prompt: '厨房首帧', parameters } }] }), /unsupported_media_parameter_combination/)
+    assert.deepEqual(f.document(), before, '已知冲突不能进入计划或留下待确认任务')
+  }
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+})
+
+test('partial image replanning validates inherited settings without resolving unchanged requests again', async t => {
+  const f = await fixture(t)
+  await toStoryboards(f); await f.revise('advance', {}, true)
+  f.imageSelection.image_config = { qualities: ['1K', '4K'], aspect_ratios: ['1:1', '16:9'], default_quality: '4K', default_aspect_ratio: '1:1', allowed_aspect_ratios: { '1K': ['1:1', '16:9'], '4K': ['1:1'] } }
+  const frame = { id: 'frame', kind: 'image', title: '保留原画质', dependsOn: [], media: { kind: 'image', model: 'image-model', prompt: '厨房首帧', parameters: { quality: '4K', aspect_ratio: '1:1', count: 1 } } }
+  await f.revise('plan', { sealed: false, jobs: [frame] })
+  assert.equal(f.imageModelCalls.length, 0)
+  const before = structuredClone(f.document())
+  await assert.rejects(f.revise('plan', { sealed: false, jobs: [{ ...frame, media: { kind: 'image', prompt: frame.media.prompt, parameters: { aspect_ratio: '16:9' } } }] }), /unsupported_media_parameter_combination/)
+  assert.deepEqual(f.document(), before)
+  assert.equal(f.imageModelCalls.length, 1)
+  f.imageSelection.configured = false
+  await f.revise('plan', { sealed: false, jobs: [{ ...frame, media: { kind: 'image', prompt: frame.media.prompt } }] })
+  assert.deepEqual(f.current().production!.jobs.find(job => job.id === frame.id)!.media, frame.media)
+  assert.equal(f.imageModelCalls.length, 1, '旧请求未改参数时不依赖当前模型查询')
+})
+
+for (const configured of [false, true]) test(`missing image selection/defaults fails atomically without guessed values: configured=${configured}`, async t => {
+  const f = await fixture(t)
+  await toStoryboards(f); await f.revise('advance', {}, true); await confirm(f, 'video_settings')
+  f.imageSelection.configured = configured
+  f.imageSelection.image_config = null
+  const before = structuredClone(f.document())
+  await assert.rejects(f.revise('plan', { sealed: true, jobs: defaultFilmJobs() }), configured ? /production_image_defaults_required/ : /media_model_not_configured/)
+  assert.deepEqual(f.document(), before)
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+})
+
+test('automatic video defaults require user-confirmed settings and never invent generation duration', async t => {
+  const f = await fixture(t)
+  await toStoryboards(f); await f.revise('advance', {}, true)
+  const video = defaultFilmJobs()[1]!
+  await assert.rejects(f.revise('plan', { sealed: false, jobs: [video] }), /production_video_settings_required/)
+  await confirm(f, 'video_settings')
+  const incomplete = { ...video, media: { ...video.media, parameters: {} } }
+  const before = structuredClone(f.document())
+  await assert.rejects(f.revise('plan', { sealed: true, jobs: [{ ...defaultFilmJobs()[0]!, media: { kind: 'image', prompt: '厨房' } }, incomplete] }), /invalid_canvas_production/)
+  assert.deepEqual(f.document(), before)
+  await assert.rejects(f.revise('plan', { sealed: false, jobs: [{ id: 'invalid', kind: 'image', title: '非法显式值', dependsOn: [], media: { kind: 'image', prompt: '厨房', model: 'image-model', parameters: { quality: '1K', aspect_ratio: '4:3', count: 0 } } }] }), /invalid_canvas_production/)
+  assert.deepEqual(f.document(), before)
+})
+
+test('automatic video defaults preserve confirmed false audio and explicit parameter values', async t => {
+  const f = await fixture(t)
+  f.videoConfig.params.push({ name: 'generate_audio', type: 'boolean', choices: [false, true] })
+  await toStoryboards(f); await f.revise('advance', {}, true); await confirm(f, 'video_settings')
+  assert.equal(f.current().production!.videoSettings!.generateAudio, false)
+  await f.revise('plan', { sealed: true, jobs: defaultFilmJobs() })
+  const video = f.current().production!.jobs.find(job => job.id === 'video-01')!
+  assert.ok(video.media?.kind === 'video')
+  assert.equal(video.media.parameters.generate_audio, false)
+  await f.revise('plan', { sealed: false, jobs: [{ id: video.id, kind: video.kind, title: video.title, dependsOn: video.dependsOn, members: video.members, continuity: video.continuity, media: { kind: 'video', prompt: video.media!.prompt, references: [{ role: 'first_frame', jobId: 'reference' }], parameters: { duration_seconds: 8, aspect_ratio: '9:16', generate_audio: true, seed: 0 } } }] })
+  assert.deepEqual(f.current().production!.jobs.find(job => job.id === video.id)!.media!.parameters, { duration_seconds: 8, aspect_ratio: '9:16', resolution: '720p', generate_audio: true, seed: 0 })
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+})
+
+test('omitted configuration on replanning preserves accepted requests across selection changes and restart', async t => {
+  const f = await fixture(t, true); await toFilm(f)
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  await assert.rejects(f.call('run', { job_id: 'video-01' }), /media_video_generation_timeout/)
+  const before = structuredClone(f.current().production!)
+  f.imageSelection.model = 'different-default'
+  f.imageSelection.configured = false
+  f.restart()
+  const jobs = before.jobs.filter(job => ['image', 'video', 'project'].includes(job.kind)).map(job => {
+    const fields = Object.fromEntries(['id', 'kind', 'title', 'dependsOn', 'durationMs', 'order', 'members', 'media', 'continuity', 'imageRole'].filter(key => job[key as keyof typeof job] !== undefined).map(key => [key, structuredClone(job[key as keyof typeof job])]))
+    if (job.media) {
+      const media: Record<string, unknown> = { ...job.media }
+      delete media.model
+      delete media.parameters
+      delete media.mode
+      return { ...fields, media }
+    }
+    return fields
+  })
+  await f.revise('plan', { sealed: true, jobs })
+  assert.deepEqual(f.current().production!.jobs, before.jobs, '省略参数不应清除批准、变更请求或新建任务')
+  assert.equal(f.imageModelCalls.length, 0, '旧请求不能读取并套用新的默认模型')
+  await f.call('run', { job_id: 'video-01' })
+  assert.deepEqual(f.counts(), { images: 1, submissions: 1, resumes: 1 })
+})
 
 async function restoreLegacyTiming(f: Awaited<ReturnType<typeof fixture>>, content = '# 分镜 01\n时长4秒，猫咪发现鱼。') {
   const production = structuredClone(f.current().production!)

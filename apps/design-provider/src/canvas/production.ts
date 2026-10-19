@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { lstatSync, realpathSync } from 'node:fs'
 import { productionVideoOrder, productionVideoCapturable, productionVideoInput, productionVideoDecision, productionVideoTail, productionTailCaptureMs, sameProductionVideoInput, productionDurationSource, validDurationRecommendation, productionContinuityIssues, productionMediaPrompt, parseProduction, productionOutput, productionStage, productionState, productionExecution, productionResultUnknown, productionNeedsImageReview, productionPlanEntries, productionDurationIssues, productionTimingState, shotTimingIssues, normalizeStoryboardDuration, validProductionDuration, validTimingBudget, type ProductionConfirmation, type ModelListing, productionDurationAnswer, type ProductionTimingIssue, type CanvasAtomicOperation, type CanvasDocument, type CanvasGenerationInput, type CanvasNode, type CanvasOperation, type CanvasProduction, type ProductionJob, type ProductionReference, type TextCanvasNode } from '@monkeyai/protocol'
+import type { ImageModelConfig } from '@monkeyai/protocol'
 import type { DesignSessions } from '../sessions.ts'
 import type { DesignCanvasService } from './service.ts'
 import type { CanvasGenerationService } from './generation.ts'
@@ -65,6 +66,23 @@ const confirmationFingerprint = (root: TextCanvasNode, document: CanvasDocument)
   return createHash('sha256').update(JSON.stringify({ content: root.content, production, inputs })).digest('hex')
 }
 
+function fillImagePlanParameters(parameters: Record<string, unknown>, config: ImageModelConfig | null) {
+  const missingQuality = parameters.quality === undefined, missingRatio = parameters.aspect_ratio === undefined
+  if (missingQuality && config?.default_quality === undefined || missingRatio && config?.default_aspect_ratio === undefined) fail('production_image_defaults_required')
+  const qualities = missingQuality ? [...new Set([config?.default_quality, ...config?.qualities ?? [], ...Object.keys(config?.allowed_aspect_ratios ?? {})])] : [parameters.quality]
+  for (const quality of qualities) {
+    if (typeof quality !== 'string' || config?.qualities?.length && !config.qualities.includes(quality)) continue
+    const allowed = config?.allowed_aspect_ratios?.[quality]
+    const ratios = missingRatio ? [...new Set([config?.default_aspect_ratio, ...allowed ?? [], ...config?.aspect_ratios ?? []])] : [parameters.aspect_ratio]
+    for (const ratio of ratios) {
+      if (typeof ratio !== 'string' || config?.aspect_ratios?.length && !config.aspect_ratios.includes(ratio) || allowed && !allowed.includes(ratio)) continue
+      parameters.quality = quality; parameters.aspect_ratio = ratio
+      return
+    }
+  }
+  fail(`unsupported_media_parameter_combination:quality=${parameters.quality ?? config?.default_quality},aspect_ratio=${parameters.aspect_ratio ?? config?.default_aspect_ratio}`)
+}
+
 /** 三阶段记录与产物一起原子落盘；付费请求复用持久媒体任务，而不是重发提示词。 */
 export class CanvasProductionService {
   private readonly active = new Map<string, Promise<Record<string, unknown>>>()
@@ -74,8 +92,9 @@ export class CanvasProductionService {
   private readonly changed: Changed
   private readonly models: () => Promise<ModelListing[]>
   private readonly videoModel?: (sessionId: string, modelId?: string) => Promise<{ model: string; video_config: ProductionVideoConfig | null }>
-  constructor(canvas: DesignCanvasService, generations: CanvasGenerationService, sessions: DesignSessions, changed: Changed, models: () => Promise<ModelListing[]> = async () => [], videoModel?: (sessionId: string, modelId?: string) => Promise<{ model: string; video_config: ProductionVideoConfig | null }>) {
-    this.canvas = canvas; this.generations = generations; this.sessions = sessions; this.changed = changed; this.models = models; this.videoModel = videoModel
+  private readonly imageModel?: (sessionId: string, modelId?: string) => Promise<{ model: string; image_config: ImageModelConfig | null }>
+  constructor(canvas: DesignCanvasService, generations: CanvasGenerationService, sessions: DesignSessions, changed: Changed, models: () => Promise<ModelListing[]> = async () => [], videoModel?: (sessionId: string, modelId?: string) => Promise<{ model: string; video_config: ProductionVideoConfig | null }>, imageModel?: (sessionId: string, modelId?: string) => Promise<{ model: string; image_config: ImageModelConfig | null }>) {
+    this.canvas = canvas; this.generations = generations; this.sessions = sessions; this.changed = changed; this.models = models; this.videoModel = videoModel; this.imageModel = imageModel
   }
 
   private async mutate(sessionId: string, rootId: string, revision: unknown, update: (document: CanvasDocument, root: TextCanvasNode, production: CanvasProduction) => CanvasAtomicOperation[], confirmation?: ProductionConfirmation) {
@@ -512,11 +531,16 @@ export class CanvasProductionService {
     }
     if (args.action === 'plan') {
       const latest = await this.canvas.get(sessionId)
+      const current = manifest(latest.document, rootId)
+      if (this.revision(args) !== current.production.revision) fail('production_revision_conflict')
+      requireCurrent(current.root, latest.document)
+      if (!Array.isArray(args.jobs) || args.jobs.length > 500 || typeof args.sealed !== 'boolean') fail('invalid_production_plan')
+      const jobs = await this.bindPlanMedia(sessionId, args.jobs, current.production)
       const recovering = new Set((await this.generations.list(sessionId, latest.document)).filter(item => item.resumable).map(item => item.request.nodeId))
       return this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
       requireCurrent(root, document)
       if (!Array.isArray(args.jobs) || args.jobs.length > 500 || typeof args.sealed !== 'boolean') fail('invalid_production_plan')
-      for (const value of args.jobs as unknown[]) {
+      for (const value of jobs) {
         if (!record(value) || Object.keys(value).some(key => !['id', 'kind', 'title', 'dependsOn', 'durationMs', 'order', 'members', 'media', 'continuity', 'imageRole', 'retry_rejected'].includes(key))) fail('invalid_production_job')
         if (value.retry_rejected !== undefined && value.retry_rejected !== true) fail('invalid_production_job')
         const { retry_rejected: retryRejected, ...fields } = value
@@ -729,6 +753,50 @@ export class CanvasProductionService {
     if (!owner || job.kind !== 'video' && !isFrame) return [create]
     const grouping = planStoryGroup({ ...document, nodes: [...document.nodes, node] }, { ...this.segmentGroup(document, production, owner), node_ids: [node.id] }).operation
     return [create, ...(grouping ? grouping.type === 'node.batch' ? grouping.operations : [grouping] : [])]
+  }
+
+  /** 只补缺省字段；已登记请求优先于会话当前默认值，避免重读/恢复时换模型。 */
+  private async bindPlanMedia(sessionId: string, jobs: unknown[], production: CanvasProduction): Promise<unknown[]> {
+    const images = new Map<string | undefined, Promise<{ model: string; image_config: ImageModelConfig | null }>>()
+    const result: unknown[] = []
+    for (const value of jobs) {
+      if (!record(value) || !record(value.media) || !['image', 'video'].includes(String(value.media.kind))) { result.push(value); continue }
+      const media = { ...value.media }
+      if (media.parameters !== undefined && !record(media.parameters)) fail('invalid_production_media_parameters')
+      const existing = production.jobs.find(job => job.id === value.id)?.media
+      const previous = existing && existing.kind === media.kind && (media.model === undefined || media.model === existing.model) ? existing : undefined
+      const requestedParameters = media.parameters as Record<string, unknown> | undefined
+      const parameters: Record<string, unknown> = { ...previous?.parameters, ...requestedParameters }
+      if (media.model === undefined && previous) media.model = previous.model
+      if (media.kind === 'image') {
+        const changedParameters = previous?.kind === 'image' && (requestedParameters?.quality === undefined || requestedParameters?.aspect_ratio === undefined) && (['quality', 'aspect_ratio'] as const).some(key => requestedParameters?.[key] !== undefined && requestedParameters[key] !== previous.parameters[key])
+        if (media.model === undefined || parameters.quality === undefined || parameters.aspect_ratio === undefined || changedParameters) {
+          if (media.model !== undefined && (typeof media.model !== 'string' || !media.model.trim())) fail('invalid_production_media_model')
+          const modelId = media.model as string | undefined
+          let pending = images.get(modelId)
+          if (!pending) {
+            if (!this.imageModel) fail('media_model_not_configured')
+            pending = this.imageModel(sessionId, modelId)
+            images.set(modelId, pending)
+          }
+          const resolved = await pending
+          if (media.model === undefined) media.model = resolved.model
+          fillImagePlanParameters(parameters, resolved.image_config)
+        }
+        if (parameters.count === undefined) parameters.count = 1
+      } else {
+        const settings = production.videoSettings
+        if (media.model === undefined) media.model = settings?.modelId ?? fail('production_video_settings_required')
+        if (media.mode === undefined) media.mode = production.jobs.find(job => job.id === value.id)?.startChoice?.mode ?? (previous?.kind === 'video' ? previous.mode : undefined) ?? settings?.mode ?? fail('production_video_settings_required')
+        if (settings && media.model === settings.modelId) {
+          if (parameters.aspect_ratio === undefined) parameters.aspect_ratio = settings.aspectRatio
+          if (parameters.resolution === undefined) parameters.resolution = settings.resolution
+          if (parameters.generate_audio === undefined && settings.generateAudio !== undefined) parameters.generate_audio = settings.generateAudio
+        }
+      }
+      result.push({ ...value, media: { ...media, parameters } })
+    }
+    return result
   }
 
   private async validateVideoModes(sessionId: string, production: CanvasProduction) {

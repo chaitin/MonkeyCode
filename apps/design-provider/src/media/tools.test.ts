@@ -102,6 +102,30 @@ test('video tool exposes the platform modes, references, and normalized paramete
   assert.equal(query.inputSchema.additionalProperties, false)
 })
 
+test('internal image configuration queries use session selection without exposing credentials or generating media', async () => {
+  const calls: Array<[string, string | undefined]> = []
+  const config = { default_quality: '2K', default_aspect_ratio: '16:9' }
+  const service = new MediaService({
+    resolveModel: (sessionId, modelId) => {
+      calls.push([sessionId, modelId])
+      if (modelId === 'missing') return null
+      return { id: modelId ?? `${sessionId}-image`, protocol: 'monkeyai_image', model: 'provider-image', baseUrl: 'https://gateway.test/v1', apiKey: 'private-key', headers: { Authorization: 'secret' }, ...(modelId === 'legacy' ? {} : { config }) }
+    },
+    readSource: () => { throw new Error('must not read sources') },
+    saveArtifact: () => { throw new Error('must not save artifacts') },
+    fetch: async () => { throw new Error('must not generate media') },
+  })
+  assert.deepEqual(await service.getImageModel('a'), { model: 'a-image', image_config: config })
+  assert.equal((await service.getImageModel('b')).model, 'b-image')
+  const explicit = await service.getImageModel('a', 'chosen')
+  assert.deepEqual(explicit, { model: 'chosen', image_config: config })
+  assert.doesNotMatch(JSON.stringify(explicit), /private-key|Authorization|apiKey|baseUrl/)
+  assert.deepEqual(calls, [['a', undefined], ['b', undefined], ['a', 'chosen']])
+  assert.equal((await service.getImageModel('a', 'legacy')).image_config, null)
+  await assert.rejects(service.getImageModel('a', 'missing'), /media_model_not_configured/)
+  assert.equal(MEDIA_TOOLS.some(tool => tool.name === 'media_get_image_model'), false, '内部补齐不新增Agent查询工具')
+})
+
 test('video capability queries resolve the session default or explicit model without exposing credentials or performing media work', async () => {
   const calls: Array<[string, string | undefined]> = []
   const config: VideoModelConfig = { modes: ['text_to_video'], params: [{ name: 'duration_seconds', type: 'integer', min: 4, max: 12 }], defaults: { text_to_video: { duration_seconds: 5 } }, param_rules: [], references: [], reference_modes: [], prompt_max_characters: 2000, prompt_required_when: [{ modes: ['text_to_video'] }] }
