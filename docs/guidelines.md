@@ -33,10 +33,10 @@
 - `REMOTE-RUNTIME-PLAN.md`：从跨设备继续任务出发的总体方案；Desktop 互控、独立运行、Mobile、设备身份及数据和能力职责。
 - `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、授权族绑定、租约、文件代理及会话宿主；传输协议跟随 server 的 HTTP/HTTPS 配置。
 - `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，明确真实业务待验收范围。
-- `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排设备上线、互控、独立运行、Mobile 和更新；记录已确认行为、当前进展及发布验收。
+- `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排互控、独立运行、Mobile 和更新；一期收尾区分用户已确认问题、部署缺口、待验收流程与暂缓项。
 - `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
 - `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron 平台回归、双机联调与 115 历史证据；记录首期及 rebase 后修正、真实 Desktop 重开与重验回归及测试包边界；说明会话读取日志的版本要求、请求关联、阶段含义与覆盖边界。
-- `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 历史重排、小帧回放、输入序号及两版 Electron/并发链路通过；Windows 实机与 v2 重新组包待完成。
+- `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 实现已合入且有 Windows 测试包，服务端终端能力和 Windows 原生行为仍待部署验收。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建总预算、OAuth、回环登录、桌面返回路径，以及文件根句柄与身份复核。
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
