@@ -137,11 +137,14 @@ test('model rows group owners before sorting names and keep thinking inside the 
   assert.deepEqual(rows.map(node => node.key), ['team', 'mine', 'shared'])
   assert.doesNotMatch(textContent(rows[0]), /研发团队/)
   assert.doesNotMatch(textContent(rows[1]), /session\.modelGroups\.mine/)
-  for (const row of rows.slice(0, 2)) {
-    assert.equal(elements(row).some(node => node.props.className === 'composer-model-owner'), false)
-    assert.match(textContent(row), /1×/)
-  }
-  assert.match(textContent(rows[2]), /Same model Owner 0.25×/)
+  for (const row of rows.slice(0, 2)) assert.equal(elements(row).some(node => node.props.className === 'composer-model-owner'), false)
+  // 只有团队模型按积分计费：团队行显示倍率，我的与他人分享的行不显示
+  assert.match(textContent(rows[0]), /1×/)
+  assert.equal(elements(rows[1]).some(node => node.props.className === 'composer-model-rate'), false)
+  assert.equal(elements(rows[2]).some(node => node.props.className === 'composer-model-rate'), false)
+  assert.equal(textContent(rows[2]).trim(), 'Same model Owner')
+  assert.doesNotMatch(rows.slice(1).map(textContent).join(' '), /×|creditRate/)
+  assert.doesNotMatch(rows[2].props['aria-label'], /×|creditRate/)
   assert.doesNotMatch(rows.map(textContent).join(' '), /OpenAI|Anthropic|thinkingShort/)
   const trigger = nodes.filter(node => node.type === 'DropdownMenuTrigger')
   assert.equal(trigger.length, 1)
@@ -336,7 +339,7 @@ async function mountControls(t: TestContext) {
   return { dom, container, calls, saved, render, click, search }
 }
 
-test('model search keeps owners and rates visible and keyboard selection targets the matching resource', async t => {
+test('model search keeps owners and team rates visible and keyboard selection targets the matching resource', async t => {
   const f = await mountControls(t)
   await f.click(f.container.querySelector('.composer-model')!)
   const menu = document.querySelector<HTMLElement>('.composer-model-menu[data-open]')!
@@ -348,14 +351,18 @@ test('model search keeps owners and rates visible and keyboard selection targets
   assert.equal(rows[0].querySelector('.composer-model-owner'), null)
   assert.match(rows[0].getAttribute('aria-label')!, /研发团队/)
   assert.equal(rows[0].querySelector('.composer-model-rate')!.textContent, '1×')
+  assert.match(rows[0].getAttribute('aria-label')!, /settings\.models\.creditRate: 1×/)
   const mine = rows.find(row => row.querySelector('.composer-menu-model-name')!.textContent === 'deepseek-flash' && !row.querySelector('.composer-model-owner'))!
   const shared = rows.find(row => row.querySelector('.composer-model-owner')?.textContent === '小陈')!
-  assert.equal(mine.querySelector('.composer-model-rate')!.textContent, '0.5×')
-  assert.equal(shared.querySelector('.composer-model-rate')!.textContent, '1.25×')
-  assert.match(shared.getAttribute('aria-label')!, /deepseek-flash.*小陈.*1.25×/)
+  // 自己配置与他人分享的模型走所有者的密钥，不显示倍率
+  assert.equal(mine.querySelector('.composer-model-rate'), null)
+  assert.equal(mine.getAttribute('data-category'), 'mine')
+  assert.equal(shared.querySelector('.composer-model-rate'), null)
+  assert.match(shared.getAttribute('aria-label')!, /^deepseek-flash · 小陈$/)
   const unavailable = rows.find(row => row.getAttribute('aria-disabled') === 'true')!
   assert.equal(unavailable.querySelector('.composer-model-owner')!.textContent, 'owner@example.invalid')
-  assert.equal(unavailable.querySelector('.composer-model-rate')!.textContent, '0×')
+  assert.equal(unavailable.querySelector('.composer-model-rate'), null)
+  assert.doesNotMatch([mine, shared, unavailable].map(row => row.textContent).join(' '), /×/)
   assert.doesNotMatch(rows.map(row => row.textContent).join(' '), /OpenAI|Anthropic|deepseek-chat|deepseek-v3|thinkingShort/)
   const alias = rows.find(row => row.querySelector('.composer-menu-model-name')!.textContent === 'Claude helper')!
   assert.equal(alias.querySelector('img')!.src, mine.querySelector('img')!.src, '品牌取上游型号，不取自定义名称')
