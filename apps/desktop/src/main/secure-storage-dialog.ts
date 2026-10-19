@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 credentials 检测、Linux 系统文件、只读 D-Bus 查询和原生对话框。
  * [OUTPUT]: 提供启动检查与托盘共用的安全存储指引入口。
- * [POS]: 主进程的恢复界面；复制安装步骤，用户自行执行，密钥不进入对话框。
+ * [POS]: 主进程的恢复界面；同步复制安装步骤，用户自行执行，密钥不进入对话框。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFile } from 'node:child_process'
@@ -149,7 +149,7 @@ async function show(automatic: boolean): Promise<void> {
     })
     if (response === 0) {
       try {
-        await clipboard.writeText(copyText)
+        clipboard.writeText(copyText)
         notice = labels.copied
       } catch (error) {
         writeLog('warn', 'main', `secure storage guide clipboard failed: ${String(error)}`)

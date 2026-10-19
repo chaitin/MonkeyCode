@@ -24,7 +24,7 @@ test('效果与转场沿用素材卡片的圆角预览和无底色文字布局',
     assert.ok(sourceCover.includes(property), `素材预览应使用 ${property}`)
   }
   assert.match(rule('.media-project-editor button.media-project-effect-card'), /gap:4px; padding:0; border:0; border-radius:0; background:transparent/)
-  assert.match(rule('.media-project-effect-card > strong'), /font-size:11px; font-weight:400; line-height:1\.6/)
+  assert.match(rule('.media-project-effect-card > strong'), /font-size:var\(--text-xs\); font-weight:var\(--weight-regular\); line-height:1\.6/)
   assert.match(css, /button:not\(\.media-project-clip\):not\(\.media-project-source-card\):not\(\.media-project-effect-card\):hover:not\(:disabled\)/, '卡片不应继承通用按钮的灰色悬浮背景')
   assert.doesNotMatch(css, /\.media-project-transition-card[^{}]*\{/, '转场应复用效果卡片布局，不再添加包围文字的灰底边框')
 })

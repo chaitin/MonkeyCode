@@ -76,6 +76,39 @@ test('Agent creates and updates a Markdown whiteboard through Canvas MCP', async
   }
 })
 
+test('storyboards persist complete content, role and provenance atomically and resume partial progress', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-incremental-shots-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const store = new CanvasStore(), location = { workspace, canvasId: 'shots' }
+  store.create(workspace, { id: location.canvasId, title: '画布' })
+  const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: location.canvasId } }) } as unknown as DesignSessions
+  const service = new DesignCanvasService(sessions, store)
+  const changes: unknown[] = []
+  const tools = new CanvasTools({ service, session: () => 's', changed: (...args) => changes.push(args), capture: async () => { throw new Error('unused') }, juryChanged: () => {} })
+  const call = (name: string, args: Record<string, unknown>) => tools.handle(name, args, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
+  const source = await call('canvas_create_text', { x: 500, y: 600, content: '# 已确认剧本', text_role: 'script' })
+  const script = (source.structuredContent as { node: TextCanvasNode }).node
+  assert.equal(script.textRole, 'script')
+  const content = '## 分镜 01\n**对白**：“不要删改。”\n真实参考 assets/images/role.png'
+  const first = await call('canvas_create_text', { source_node_id: script.id, placement_node_id: script.id, title: '分镜 01 · 开场', text_role: 'storyboard', content })
+  assert.equal(first.isError, undefined)
+  const shot = (first.structuredContent as { node: TextCanvasNode }).node
+  assert.deepEqual([shot.textRole, shot.content, shot.sourceNodeId, shot.sourceContent], ['storyboard', content, script.id, script.content])
+  assert.equal(changes.length, 2, '每镜仅一次原子创建通知，不再补角色更新')
+  const before = store.get(location)
+  for (const text_role of ['invalid', null, 123]) assert.equal((await call('canvas_create_text', { source_node_id: script.id, text_role, content: '失败镜头' })).isError, true)
+  assert.equal((await call('canvas_create_text', { source_node_id: script.id, text_role: 'storyboard', content: '超'.repeat(20001) })).isError, true)
+  assert.deepEqual(store.get(location), before, '失败镜头不能产生占位或影响前面已完成镜头')
+  assert.equal(changes.length, 2)
+  const current = await call('canvas_get_document', {})
+  const existing = (current.structuredContent as { document: { nodes: TextCanvasNode[] } }).document.nodes.filter(node => node.textRole === 'storyboard' && node.sourceNodeId === script.id)
+  assert.deepEqual(existing.map(node => node.id), [shot.id], '断点恢复从真实文档找到已完成镜头')
+  const second = await call('canvas_create_text', { source_node_id: script.id, text_role: 'storyboard', title: '分镜 02 · 继续', content: '只补缺失镜头。' })
+  assert.equal(second.isError, undefined)
+  assert.equal(store.get(location).nodes.filter(node => node.type === 'text' && node.textRole === 'storyboard').length, 2)
+  assert.deepEqual(store.get(location).nodes.find(node => node.id === shot.id), shot, '补镜不改前镜正文或坐标')
+})
+
 test('downstream whiteboards inherit current source dimensions and typography through MCP', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-text-source-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))

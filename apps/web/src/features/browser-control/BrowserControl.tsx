@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Globe02Icon } from '@hugeicons/core-free-icons'
-import type { BrowserHostStatus, BrowserScope, BrowserSessionState, BrowserTab } from '@monkeyai/protocol/browser'
+import { BROWSER_BUILTIN_CONNECTION_ID, type BrowserHostStatus, type BrowserScope, type BrowserSessionState, type BrowserTab } from '@monkeyai/protocol/browser'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { host } from '@/services/host'
 import { browserState, enableBrowser, watchBrowserState } from '@/services/browser'
 import { newerBrowserState } from '@/services/browser/state'
-import { browserBlockingStep } from './steps'
+import { browserBlockingStep, browserSessionBlockingStep, browserTabBlockingStep } from './steps'
 import './browser-control.css'
 import { useAuth } from '@/entities/account/store'
 
@@ -153,10 +153,10 @@ function BrowserSetup({ status, action, refresh }: { status: BrowserHostStatus; 
   </div>
 }
 
-function BrowserConnected({ status }: { status: BrowserHostStatus }) {
+function BrowserConnected({ status, builtin = false }: { status: BrowserHostStatus; builtin?: boolean }) {
   const { t } = useTranslation()
   return <div className="browser-connected">
-    <p className="browser-connection-status" role="status"><span className="browser-status-dot online" />{t('browserControl.connected', { browsers: [...new Set(status.connections.map(connection => connection.browser))].join(' / ') })}</p>
+    <p className="browser-connection-status" role="status"><span className="browser-status-dot online" />{t('browserControl.connected', { browsers: [...new Set([...(builtin ? ['MonkeyAI'] : []), ...status.connections.map(connection => connection.browser)])].join(' / ') })}</p>
     {status.connections.some(connection => !connection.tools.includes('browser_frames')) && <p className="browser-control-hint">{t('browserControl.limitedFeatures')}</p>}
   </div>
 }
@@ -206,12 +206,12 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
     // tell the user to repeat an action that already succeeded.
     await refresh().catch(() => {})
   }, { success: t(`browserControl.feedback.${command}.success`), failure: t(`browserControl.feedback.${command}.failure`) })
-  const blocking = browserBlockingStep(connection)
+  const blocking = browserSessionBlockingStep(connection)
   return <section className="browser-control-panel" aria-label={t('browserControl.title')}>
     <div className="browser-control-heading"><h3>{t('browserControl.panelTitle')}</h3><p>{t('browserControl.hint')}</p></div>
     {host.kind !== 'electron' ? <p>{t('browserControl.desktopOnly')}</p> : loading ? <p className="browser-control-hint" role="status">{t('browserControl.checking')}</p> : <>
       {blocking ? <BrowserSetup key={connection.instance} status={connection} action={action} refresh={refreshConnection} /> : <>
-        <BrowserConnected status={connection} />
+        <BrowserConnected status={connection} builtin={connection.builtinAvailable} />
         {state?.reason && state.reason !== 'session_not_registered' && <p className="browser-control-error" role="alert">{t('browserControl.errors.' + state.reason, { defaultValue: t('browserControl.failure') })}</p>}
         {!state?.enabled
           ? (!state?.available
@@ -238,14 +238,14 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
           <div className="browser-page-title"><strong>{tab.title || tab.url}</strong><span className="browser-page-state">{t('browserControl.state.' + tab.state)}</span></div><p className="browser-page-url">{tab.url}</p>
           {tab.state !== 'outcome_unknown' && <p className="browser-control-hint">{t('browserControl.stateHint.' + tab.state)}</p>}
           {tab.dialog && <div className="browser-outcome"><strong>{t('browserControl.dialog')}</strong><p>{tab.dialog.message}</p><span className="browser-control-hint">{t('browserControl.dialogHint')}</span></div>}
-          {tab.state === 'outcome_unknown' && <div className="browser-outcome"><p>{t('browserControl.unknown')}</p><Button variant="outline" size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => change(() => host.browserControl.resolveUnknown(scope, tab.id, tab.unknownOperationId!, tab.revision))}>{t('browserControl.verify')}</Button></div>}
+          {tab.state === 'outcome_unknown' && <div className="browser-outcome"><p>{t('browserControl.unknown')}</p><Button variant="outline" size="sm" disabled={action.busy || !!browserTabBlockingStep(connection, tab) || !state.enabled} onClick={() => change(() => host.browserControl.resolveUnknown(scope, tab.id, tab.unknownOperationId!, tab.revision))}>{t('browserControl.verify')}</Button></div>}
           {!!tab.uploads?.length && <ul className="browser-control-hint">{tab.uploads.map(file => <li key={file.id}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}</ul>}
           {!!tab.downloads?.length && <><ul className="browser-control-hint">{tab.downloads.map(file => <li key={file.id}>{file.name || t('browserControl.download')} · {t('browserControl.downloadState.' + file.state)}{file.dangerous ? ' · ' + t('browserControl.downloadWarning') : ''}{file.error === 'download_origin_not_granted' ? ' · ' + t('browserControl.errors.download_origin_not_granted') : ''}</li>)}</ul><p className="browser-control-hint">{t('browserControl.downloadLifecycle')}</p></>}
           {tab.state !== 'revoked' && <div className="browser-control-actions">
             {tab.state !== 'needs_rebind' && <>
-              <Button variant="outline" size="sm" disabled={action.busy || !!blocking} onClick={() => control(tab, 'focus')}>{t('browserControl.focus')}</Button>
+              {tab.connectionId !== BROWSER_BUILTIN_CONNECTION_ID && <Button variant="outline" size="sm" disabled={action.busy || !!browserTabBlockingStep(connection, tab)} onClick={() => control(tab, 'focus')}>{t('browserControl.focus')}</Button>}
               {['ready', 'running'].includes(tab.state) && <Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'pause')}>{t('browserControl.pause')}</Button>}
-              {['paused', 'user_control'].includes(tab.state) && <Button size="sm" disabled={action.busy || !!blocking || !state.enabled} onClick={() => control(tab, 'resume')}>{t('browserControl.resume')}</Button>}
+              {['paused', 'user_control'].includes(tab.state) && <Button size="sm" disabled={action.busy || !!browserTabBlockingStep(connection, tab) || !state.enabled} onClick={() => control(tab, 'resume')}>{t('browserControl.resume')}</Button>}
             </>}
             <Tooltip>
               <TooltipTrigger render={<Button variant="outline" size="sm" disabled={action.busy} onClick={() => control(tab, 'revoke')} />}>

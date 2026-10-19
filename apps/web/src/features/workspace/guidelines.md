@@ -16,7 +16,7 @@
 
 成员清单：
 
-- `BrowserPane.tsx`：会话浏览器标签、地址导航和 DOM 内容模式；按宿主能力读取 Chrome 导入提示；原生页面交给 NativeViewport。
+- `BrowserPane.tsx`：会话浏览器标签、地址导航和 DOM 内容模式；激活/重挂载先只读恢复原生页面、标签和最后选中页，依据宿主导航消费记录跳过旧 URL 重放，恢复失败只提供读取重试，迟到结果不覆盖新会话；空白页也连接宿主状态，按宿主能力读取 Chrome 导入提示；原生页面交给 NativeViewport。
 - `ChangesPane.tsx`：读取 Git 改动并展示会话产物，文件选择交给 store。
 - `DesignBrowserChrome.tsx`：浏览器工具栏、标签和登录导入提示；动作通过回调注入。
 - `FilesPane.tsx`：分页读取目录，缓存条目与滚动位置，提供图片拖动元数据。

@@ -20,8 +20,8 @@ interface SessionHeaderProps {
   projectName?: string
   awaitingInput?: boolean
   /** 右栏浏览器、工作区的状态与入口；由页面接线，头部不直接依赖工作区 feature */
-  browser?: { visible: boolean; show(): void }
-  workspace?: { visible: boolean; show(): void }
+  browser?: { visible: boolean; toggle(): void }
+  workspace?: { visible: boolean; toggle(): void }
   designChat?: { visible: boolean; toggle(): void }
   /** 设计对话栏不放收起聊天列表的入口，避免和收起对话框混在一起 */
   sidebarTrigger?: boolean
@@ -44,16 +44,16 @@ export function SessionHeader({ session, projectName, awaitingInput = false, bro
   )
 
   return (
-    <PageHeader title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined} sidebarTrigger={sidebarTrigger}
+    <PageHeader className="session-page-header" title={project === title ? workspaceName : title} breadcrumb={project && project !== title ? workspaceName : undefined} sidebarTrigger={sidebarTrigger}
       right={<>
         <SubagentMenu sessionId={session.id} tasks={session.tasks} />
-        {!designChat && browser && !browser.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => browser.show()} aria-label={t('workspace.browser.open')} title={t('workspace.browser.open')}>
-          <HugeiconsIcon icon={Globe02Icon} size={14} />{t('workspace.tabs.browser')}
+        {!designChat && browser && <Button variant="ghost" size="sm" className="session-header-action gap-1.5 text-sm text-muted-foreground" onClick={browser.toggle} aria-expanded={browser.visible} aria-label={t(browser.visible ? 'workspace.browser.close' : 'workspace.browser.open')} title={t(browser.visible ? 'workspace.browser.close' : 'workspace.browser.open')}>
+          <HugeiconsIcon icon={Globe02Icon} size={16} aria-hidden="true" /><span className="session-header-action-label">{t('workspace.tabs.browser')}</span>
         </Button>}
         {designChat ? designChat.visible && <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => designChat.toggle()} aria-label="收起对话" title="收起对话">
-          <HugeiconsIcon icon={SidebarRightIcon} size={14} />
-        </Button> : workspace && !workspace.visible && <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => workspace.show()} aria-label={t('workspace.open')} title={t('workspace.open')}>
-          <HugeiconsIcon icon={SidebarRightIcon} size={14} />{t('workspace.title')}
+          <HugeiconsIcon icon={SidebarRightIcon} size={16} aria-hidden="true" />
+        </Button> : workspace && <Button variant="ghost" size="sm" className="session-header-action gap-1.5 text-sm text-muted-foreground" onClick={workspace.toggle} aria-expanded={workspace.visible} aria-label={t(workspace.visible ? 'workspace.close' : 'workspace.open')} title={t(workspace.visible ? 'workspace.close' : 'workspace.open')}>
+          <HugeiconsIcon icon={SidebarRightIcon} size={16} aria-hidden="true" /><span className="session-header-action-label">{t('workspace.title')}</span>
         </Button>}
       </>}>
       <SessionStatusBadge status={status} />

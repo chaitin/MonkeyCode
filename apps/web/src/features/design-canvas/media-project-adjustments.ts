@@ -31,11 +31,13 @@ export function mediaProjectActivePipPreset(transform: MediaProjectTransform): s
 
 /** 原版 hb 按完整素材算适配尺寸；cover 只在最终舞台边界裁切，不能先裁掉可移动的像素。 */
 export function mediaProjectVisualLayout(sourceWidth: number, sourceHeight: number, width: number, height: number, transform = DEFAULT_MEDIA_PROJECT_TRANSFORM) {
-  const fit = transform.fitMode === 'cover' ? Math.max(width / sourceWidth, height / sourceHeight) : Math.min(width / sourceWidth, height / sourceHeight)
+  const crop = transform.crop ?? { x: 0, y: 0, width: 1, height: 1 }
+  const croppedWidth = sourceWidth * crop.width, croppedHeight = sourceHeight * crop.height
+  const fit = transform.fitMode === 'cover' ? Math.max(width / croppedWidth, height / croppedHeight) : Math.min(width / croppedWidth, height / croppedHeight)
   return {
-    sourceX: 0, sourceY: 0, sourceWidth, sourceHeight,
-    width: transform.fitMode === 'stretch' ? width : sourceWidth * fit,
-    height: transform.fitMode === 'stretch' ? height : sourceHeight * fit,
+    sourceX: sourceWidth * crop.x, sourceY: sourceHeight * crop.y, sourceWidth: croppedWidth, sourceHeight: croppedHeight,
+    width: transform.fitMode === 'stretch' ? width : croppedWidth * fit,
+    height: transform.fitMode === 'stretch' ? height : croppedHeight * fit,
     x: width * transform.x, y: height * transform.y,
   }
 }

@@ -21,6 +21,20 @@ function fixture(generate?: (args: any, options: any) => Promise<any>, read?: ()
   return { useDesignCanvas, requests, complete, fail }
 }
 
+test('restoring production videos does not auto-resume or expose a free-generation paid retry', () => {
+  for (const resumable of [false, true]) {
+    const f = fixture()
+    const request = { kind: 'video', nodeId: 'video', model: 'selected', prompt: '原任务', mode: 'text_to_video', references: [], parameters: {} }
+    const reason = resumable ? 'media_video_generation_timeout' : 'media_video_generation_failed:拒绝'
+    const nodes = [{ id: 'video', type: 'video', empty: true }, { id: 'root', type: 'text', production: { jobs: [{ kind: 'video', nodeId: 'video', status: 'failed', submitted: request, error: reason }] } }]
+    f.useDesignCanvas.setState({ documents: { session: { id: 'canvas', nodes, updatedAt: 1 } } })
+    f.useDesignCanvas.getState().restoreGenerations('session', [{ request, status: 'failed', resumable, error: reason }])
+    assert.deepEqual(f.requests, [])
+    assert.equal(f.useDesignCanvas.getState().videoGenerationTasks.session?.video, undefined)
+    assert.equal(f.useDesignCanvas.getState().processing.session?.video, undefined)
+  }
+})
+
 test('canvas generation sends the selected model and all parameters directly, isolates concurrent nodes and supports undo', async () => {
   const f = fixture()
   const old = { id: 'video', type: 'video', source: 'old.mp4', x: 0, y: 0, width: 640, height: 360, zIndex: 0, parameters: { model: 'old-model' } }

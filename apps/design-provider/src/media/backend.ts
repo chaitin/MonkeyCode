@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体模型配置与现有 fetch 注入。
- * [OUTPUT]: 提供生图提交、接单持久化回调、按原任务 ID 恢复轮询和结果读取。
+ * [OUTPUT]: 提供生图提交、接单持久化回调、按原任务 ID 恢复轮询和结果读取；异常保留任务/模型标识及网关错误原因，不自动重提。
  * [POS]: 图片网关适配器；会话归属只附在任务创建请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,8 @@ import type { GenerateImageInput, GeneratedImage, MediaTaskOptions, ResolvedMedi
 interface ImageTask {
   id: string
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'unknown' | 'expired'
+  error_code?: string
+  error_message?: string
   outputs?: Array<{ url: string; mime_type: string }>
 }
 
@@ -55,7 +57,16 @@ export async function generateBackendImage(config: ResolvedMediaModel, input: Ge
         log(`media backend task status task_id=${task.id} status=${status}`)
       }
     }
-    if (task.status !== 'succeeded' || !task.outputs?.length) throw new MediaProviderError(`media_generation_${task.status}`)
+    const taskContext = `task_id=${task.id}:model_id=${config.id}`
+    if (task.status !== 'succeeded') {
+      const reason = [task.error_code, task.error_message].filter(value => typeof value === 'string' && value.trim()).join(':')
+      const explanation = task.status === 'unknown'
+        ? '网关无法确认图片任务结果；请先核对原任务和扣费记录，不要直接重新提交。'
+        : '图片任务未成功，网关未提供具体原因。'
+      const detail = task.status === 'unknown' && reason ? `${reason}:${explanation}` : reason || explanation
+      throw new MediaProviderError(`media_generation_${task.status}:${taskContext}:${detail}`)
+    }
+    if (!task.outputs?.length) throw new MediaProviderError(`media_output_missing:${taskContext}`)
     const output = task.outputs[0]!
     const url = gatewayUrl(config, output.url)
     const response = await fetchImpl(url, { headers: { 'X-Api-Key': config.apiKey, Accept: 'image/png, image/jpeg, image/webp' } })

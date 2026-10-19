@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
- * [OUTPUT]: 导出资源详情 hook、常显的共享按钮与操作菜单，以及编辑、删除、预览弹窗。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；支持切换表单时仅清除旧错误，不重建弹窗。
  * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -108,6 +108,7 @@ export function ResourceDialog({
   submitLabel,
   successText,
   wide = false,
+  resetKey,
 }: {
   title: string
   description?: string
@@ -123,10 +124,13 @@ export function ResourceDialog({
   successText?: string
   /** 表格式内容放不进默认宽度时加宽 */
   wide?: boolean
+  /** 切换表单时清除旧提交错误，不改变弹窗身份或保存中的保护。 */
+  resetKey?: string
 }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  useEffect(() => { setFailure(null) }, [resetKey])
   const sending = useRef(false),
     active = useRef(true)
   useEffect(() => {

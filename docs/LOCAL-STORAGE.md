@@ -11,13 +11,13 @@
 - `POST /api/v1/models` 创建个人模型；`GET/PUT/DELETE /api/v1/models/{id}` 读取、修改、删除自己的模型。
 - `AgentModel.id` 是资源身份，默认选择、会话、专家配置均引用这个 ID。
 - `AgentModel.model` 是网关调用标识，新版服务端下发 `model_id@id`。运行时经 `@monkeyai/protocol/model-gateway` 统一成 `上游型号@资源id` 后送入 engine 的 `model_config.model`：服务端已拼好的原样保留，只给上游型号的补上 `@id`，只给 id 的保持裸 id。思考能力匹配只用去掉后缀的上游型号。
-- `UserModelInput.model_id` 是上游型号；`base_url`、`api_key` 是上游配置，仅在个人模型编辑接口使用。
+- `UserModelInput.model_id` 是上游型号；`base_url`、`api_key` 是上游配置，仅在个人模型编辑接口使用。对话模型使用 `advanced_config`，图片/视频分别使用 `kind/provider/image_config` 或 `kind/provider/video_config`，不提交 Token 能力或可自设的平台价格。
 - `display_name` 允许重复。新增永远由服务端分配新 ID，改名保留 ID，客户端不按名字去重或更新记录。
 - 归属按 `ownership_type=system|user` 与 `user.id` 判断。自己的个人模型可编辑，分享来的只展示与调用。
 - 编辑需要先获取 `UserModel`，不能把模型目录转换成上游编辑配置。创建时密钥必填，更新时省略或空字符串保留旧密钥；密钥不在响应中返回。
 - 创建或修改成功后刷新模型目录。提交失败直接显示错误，不产生本地待提交模型。
-- 新增时可以先列出服务商的型号再挑：`_monkeyai/config/models/discover` 由运行时用填写的接口地址和密钥直接请求服务商的模型列表（OpenAI 两种协议请求 `{base_url}/models`，Anthropic 补 `/v1` 后请求 `/models` 并按 `after_id` 翻页）；renderer 受 CSP 与 CORS 限制发不出这个请求。密钥只用于本次请求，不落盘、不记日志，请求不跟随跳转。能力按服务商响应字段、引擎能力表、界面默认值三级预填，前两级都没有的标“能力待确认”。
-- 保存前可以先试调用：`_monkeyai/config/models/test` 用同一组接入信息向服务商发一次最小请求（`/chat/completions`、`/responses` 或 `/v1/messages`，提示词一个词、输出上限压到最小），确认这个型号真的调得通。服务商不接受输出上限参数时（推理型号常见）去掉该参数重试一次；Anthropic 的 `max_tokens` 是必填项，不做这种重试。调不通是正常结果，返回 `ok: false` 加分类原因与服务商的说明，只有输入本身不合法才算请求错误；说明里抹掉密钥并截断。这个方法有两种形态：给接入信息测还没保存的草稿，直连服务商；给 `id` 测已保存的模型，服务端不回传密钥，改走网关地址加网关密钥、型号用 `上游型号@资源id`，与真实对话同一条路径。编辑时改了接口地址或型号又没填新密钥，就只能重填密钥后再测，避免拿旧配置的结果当成新配置可用。
+- 新增对话模型时可以先列出服务商的型号再挑：`_monkeyai/config/models/discover` 由运行时用填写的接口地址和密钥直接请求服务商的模型列表（OpenAI 两种协议请求 `{base_url}/models`，Anthropic 补 `/v1` 后请求 `/models` 并按 `after_id` 翻页）；renderer 受 CSP 与 CORS 限制发不出这个请求。密钥只用于本次请求，不落盘、不记日志，请求不跟随跳转。能力按服务商响应字段、引擎能力表、界面默认值三级预填，前两级都没有的标“能力待确认”。
+- 对话模型保存前可以先试调用（媒体表单不使用此入口，保存不产生隐式付费生成）：`_monkeyai/config/models/test` 用同一组接入信息向服务商发一次最小请求（`/chat/completions`、`/responses` 或 `/v1/messages`，提示词一个词、输出上限压到最小），确认这个型号真的调得通。服务商不接受输出上限参数时（推理型号常见）去掉该参数重试一次；Anthropic 的 `max_tokens` 是必填项，不做这种重试。调不通是正常结果，返回 `ok: false` 加分类原因与服务商的说明，只有输入本身不合法才算请求错误；说明里抹掉密钥并截断。这个方法有两种形态：给接入信息测还没保存的草稿，直连服务商；给 `id` 测已保存的模型，服务端不回传密钥，改走网关地址加网关密钥、型号用 `上游型号@资源id`，与真实对话同一条路径。编辑时改了接口地址或型号又没填新密钥，就只能重填密钥后再测，避免拿旧配置的结果当成新配置可用。
 - 列型号与试调用共用一份失败分类 `UPSTREAM_REASONS`（`@monkeyai/protocol`），界面按分类取文案，认不出的码退回原始文案。
 - 勾选多个后经 `_monkeyai/config/models/create-many` 批量新建：运行时先按单条规则校验全部输入，再逐条 `POST /api/v1/models`，逐条返回结果，目录只刷新一次；已建成的不回滚，失败的留在对话框里改后重试。
 

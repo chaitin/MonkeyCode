@@ -1831,6 +1831,10 @@
                 "tool_states": {}
               }
             ]
+          },
+          "identity": {
+            "product_name": "MonkeyAI",
+            "workspace_name": ""
           }
         },
         "mcp_servers": null
@@ -1896,6 +1900,10 @@
                 "tool_states": {}
               }
             ]
+          },
+          "identity": {
+            "product_name": "MonkeyAI",
+            "workspace_name": ""
           }
         },
         "mcp_servers": null
@@ -1969,6 +1977,10 @@
               "tool_states": {}
             }
           ]
+        },
+        "identity": {
+          "product_name": "MonkeyAI",
+          "workspace_name": ""
         }
       }
     ]

@@ -17,8 +17,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// SchemaVersion 是 meta.json 的格式版本。
-const SchemaVersion = 1
+// SchemaVersion 是 meta.json 的检查点版本；版本 2 重建旧投影，补齐全部画布节点引用。
+const SchemaVersion = 2
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter

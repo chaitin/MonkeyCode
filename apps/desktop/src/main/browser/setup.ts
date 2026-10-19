@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器桥接、账号、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制；停用时只返回不可用状态。
+ * [OUTPUT]: 按宿主能力启用浏览器控制并同步复制扩展路径；停用时只返回不可用状态。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,7 @@ import { onPrefsChanged, readPrefs } from '../prefs'
 import { NativeBrowserBridge } from './native-bridge'
 import { BrowserService } from './service'
 import { BrowserResearch } from './research'
+import { EmbeddedBrowser } from './embedded'
 import { BrowserOperationStore } from './operations'
 import { browserExtensionId, browserHostRegistered, hasBrowserHostRegistration, registerBrowserHost, unregisterBrowserHost, type NativeRegistrationOptions } from './native-registration'
 
@@ -55,13 +56,13 @@ export function setupBrowserControl(enabled = true): void {
   const extensionDirectory = app.isPackaged ? join(resourcesDir, 'browser-extension') : resolve(__dirname, '../../../browser-extension/dist-dev')
   const registration: NativeRegistrationOptions = { platform: process.platform, homeDir: homedir(), userData: app.getPath('userData'), executable, extensionDirectory, version: app.getVersion(), appImage: Boolean(process.env.APPIMAGE), configHome: process.env.XDG_CONFIG_HOME, development: !app.isPackaged }
   bridge = new NativeBrowserBridge(executable)
-  const research = new BrowserResearch()
+  const research = new BrowserResearch(undefined, (scope, tabId, tool, signal, run) => currentService.withBuiltinPage(scope, tabId, tool, signal, run))
   service = new BrowserService(bridge, accountId => {
     let store = stores.get(accountId)
     if (!store) { store = new BrowserOperationStore(join(profileDir(accountId), 'browser')); stores.set(accountId, store) }
     return store
-  }, (scope, queries, signal) => research.search(scope, queries, signal), (scope, url, signal) => research.open(scope, url, signal))
-  const currentService = service, currentBridge = bridge
+  }, (scope, queries, signal) => research.search(scope, queries, signal), (scope, url, signal) => research.open(scope, url, signal), new EmbeddedBrowser())
+  const currentService: BrowserService = service, currentBridge = bridge
   ready = service.start()
   void ready.catch(() => {})
   // The extension popup is MonkeyAI's own surface, so it follows the app's language.
@@ -75,7 +76,7 @@ export function setupBrowserControl(enabled = true): void {
   const status = (): BrowserHostStatus => {
     let extensionId = ''
     try { extensionId = browserExtensionId(extensionDirectory) } catch { /* Report the missing extension bundle below. */ }
-    return { available: bridgeReady && Boolean(extensionId), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
+    return { available: bridgeReady && Boolean(extensionId), builtinAvailable: Boolean(currentService.hostDescriptor), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
   }
   const publish = () => {
     statusVersion++
@@ -124,9 +125,9 @@ export function setupBrowserControl(enabled = true): void {
   })
   // Typing the folder into the picker is the only reliable way through "Load
   // unpacked", so hand the user something they can paste.
-  handle('browser-control:copy-extension-path', none, async () => {
+  handle('browser-control:copy-extension-path', none, () => {
     if (!existsSync(join(extensionDirectory, 'manifest.json'))) throw new Error('browser_extension_missing')
-    await clipboard.writeText(extensionDirectory)
+    clipboard.writeText(extensionDirectory)
     return extensionDirectory
   })
   handle('browser-control:control', args => {

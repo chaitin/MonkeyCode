@@ -49,7 +49,7 @@ func splitAttachmentMessage(message, workspace string) splitMessage {
 			id := str(value["id"])
 			title := str(value["title"])
 			nodeType := str(value["nodeType"])
-			if id == "" || title == "" || (nodeType != "image" && nodeType != "html") {
+			if id == "" || title == "" || (nodeType != "image" && nodeType != "html" && nodeType != "video" && nodeType != "audio" && nodeType != "text" && nodeType != "media-project") {
 				break
 			}
 			nodes = append([]canvasNode{{ID: id, Title: title, NodeType: nodeType}}, nodes...)

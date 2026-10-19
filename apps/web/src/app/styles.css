@@ -98,8 +98,8 @@ html.ohos-titlebar .app-titlebar {
   container-type: inline-size;
 }
 
-/* 普通任务打开工作区时，对话和工作区是两张圆角卡片，中间留出画布同款间隙。
-   未打开时槽位不生成盒子，避免把分栏从侧栏内容区里拆出去。 */
+/* 普通会话始终沿用完整圆角面板，工作区展开时并排增加一张卡片。
+   首页与已有独立布局的设计会话保留自己的容器，不叠加外框。 */
 .workspace-stage-slot {
   display: contents;
 }
@@ -172,6 +172,10 @@ html.ohos-titlebar .app-titlebar {
   border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
   border-radius: 0;
   background: var(--background);
+}
+
+.workspace-stage.is-single .chat-page > [data-slot='page-header'] {
+  padding-left: 16px;
 }
 
 .workspace-chat-dock {
@@ -250,15 +254,25 @@ body.is-chat-dragging .workspace-stage-gap {
   background-size: 20px 20px;
 }
 
-/* 会话头部与画布、聊天区域保持一致的悬浮卡片层级。 */
+/* 圆角由会话外层面板统一承载；页头作为内部工具栏，不再单独套一层框。 */
 .chat-page > [data-slot='page-header'] {
-  height: 52px;
-  margin: 8px 14px 0;
-  padding-inline: 18px;
-  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
-  border-radius: 14px;
+  height: var(--panel-header-height);
+  margin: 0;
+  padding-inline: 16px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 0;
   background: var(--background);
   box-shadow: none;
+}
+
+.session-page-header {
+  container: session-header / inline-size;
+}
+
+@container session-header (max-width: 480px) {
+  .session-header-action-label { display: none; }
+  .session-header-action { width: var(--control-height-sm); padding-inline: 0; }
 }
 
 /* 正文靠近标题栏和输入框时逐渐淡出，避免滚动内容在边缘被硬切；py-6 的两端留白保证滚到头尾时正文不落进渐变里。

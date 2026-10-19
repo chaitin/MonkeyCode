@@ -5,7 +5,7 @@ async function previewSource(path: string, read: (path: string) => Promise<Sessi
   const preview = await read(path)
   if (preview.kind === 'html' && typeof preview.content === 'string') return { type: 'html', content: await hydrateHtmlAssets(path, preview.content, read) }
   if (preview.kind === 'image' && typeof preview.imageUrl === 'string') return { type: 'image', content: preview.imageUrl }
-  throw new Error('canvas_preview_source_unavailable')
+  throw new Error(`canvas_preview_source_unavailable (${preview.reason ?? preview.kind}): ${path}`)
 }
 
 const htmlAttribute = (value: string): string => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')

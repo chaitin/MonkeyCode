@@ -11,6 +11,7 @@ import { needsMediaProjectAudioRetime, scheduleMediaProjectRetimedAudio } from '
 import { waitForMediaProjectTask } from './media-project-abort'
 import { mediaProjectSpeedEngine } from './media-project-speed'
 import { mediaProjectFontDescriptor, prepareMediaProjectFont } from './media-project-fonts'
+import { hasMediaProjectBlend, mediaProjectBlend } from './media-project-blending'
 
 export type MediaProjectVideoFormat = 'webm' | 'mp4'
 export interface MediaProjectExportProgress { phase: 'loading' | 'mixing' | 'rendering' | 'encoding'; progress: number }
@@ -369,8 +370,14 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
   const output = new bunny.Output({ format: outputFormat, target })
   let effectRenderer: ColorGradingRenderer | undefined
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
-  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
-  if (!ctx) throw new Error('无法创建视频合成画布')
+  const outputContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
+  if (!outputContext) throw new Error('无法创建视频合成画布')
+  // 先在透明场景中混合，再铺黑底编码；单层 Multiply 不能错误地与黑色底板相乘。
+  const scene = node.tracks.some(track => !track.hidden && track.clips.some(clip => clip.kind !== 'audio' && hasMediaProjectBlend(clip))) ? document.createElement('canvas') : undefined
+  if (scene) { scene.width = width; scene.height = height }
+  const ctx = scene ? scene.getContext('2d', { alpha: true }) : outputContext
+  if (!ctx) throw new Error('无法创建透明混合画布')
+  let textLayer: HTMLCanvasElement | undefined
   const cancel = () => {
     for (const asset of assets.values()) asset.input?.dispose()
     void output.cancel().catch(() => {})
@@ -443,11 +450,13 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
     checkAbort(options.signal)
     await output.start()
     if (audio && audioSource) { await audioSource.add(audio); audioSource.close() }
-    if (loaded.some(item => hasMediaProjectEffects(item.clip.effects, item.clip.colorGrading))) effectRenderer = new ColorGradingRenderer(document.createElement('canvas'), { preserveAlpha: true, verify: 'on-change' })
+    if (loaded.some(item => hasMediaProjectEffects(item.clip.effects, item.clip.colorGrading, item.clip.chromaKey, item.clip.masks))) effectRenderer = new ColorGradingRenderer(document.createElement('canvas'), { preserveAlpha: true, verify: 'on-change' })
     for (let frame = 0; frame < frameCount; frame++) {
       checkAbort(options.signal)
       const timestamp = frame / settings.frameRate, currentMs = timestamp * 1000
-      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.globalCompositeOperation = 'source-over'
+      if (scene) ctx.clearRect(0, 0, width, height)
+      else { ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, canvas.height) }
       const render = mediaProjectTransitionRender(videoClips, currentMs, node.tracks)
       for (const item of loaded) {
         if (item.track.kind !== 'video' || !render.visible(item.clip)) continue
@@ -460,10 +469,12 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
         if (opacity <= 0) continue
         const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width
         const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
-        const effect = hasMediaProjectEffects(item.clip.effects, item.clip.colorGrading) ? mediaProjectEffectGrading(item.clip.effects, item.clip.colorGrading) : undefined
-        const graded = effect && effectRenderer ? effectRenderer.render(source, sourceWidth, sourceHeight, effect.grading, timestamp, Math.max(width, height), effect.extras) : source
+        const effect = hasMediaProjectEffects(item.clip.effects, item.clip.colorGrading, item.clip.chromaKey, item.clip.masks) ? mediaProjectEffectGrading(item.clip.effects, item.clip.colorGrading, item.clip.chromaKey) : undefined
+        const graded = effect && effectRenderer ? effectRenderer.render(source, sourceWidth, sourceHeight, effect.grading, timestamp, Math.max(width, height), effect.extras, item.clip.masks) : source
         ctx.save()
-        ctx.globalAlpha = opacity * (item.clip.transform?.opacity ?? 1)
+        const blend = mediaProjectBlend(item.clip)
+        ctx.globalCompositeOperation = blend.operation
+        ctx.globalAlpha = opacity * (item.clip.transform?.opacity ?? 1) * blend.opacity
         // 与预览一致：外层转场变换/裁切，内层片段变换，不混用两者的坐标系。
         const transition = enter ?? render.exitTransform(item.clip)
         if (transition) {
@@ -476,9 +487,27 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
         ctx.restore()
       }
       if (render.fade) { ctx.save(); ctx.globalAlpha = render.fade.opacity; ctx.fillStyle = render.fade.color; ctx.fillRect(0, 0, width, height); ctx.restore() }
-      ctx.save(); ctx.scale(width / node.width, height / node.height)
-      for (const track of node.tracks.filter(candidate => !candidate.hidden && (candidate.kind === 'text' || candidate.kind === 'subtitle'))) for (const clip of track.clips) if (clip.kind === 'text' && currentMs >= clip.startMs && currentMs < clip.startMs + clip.durationMs) drawSubtitle(ctx, clip.text, clip.style, node.width, node.height)
-      ctx.restore()
+      for (const track of node.tracks.filter(candidate => !candidate.hidden && (candidate.kind === 'text' || candidate.kind === 'subtitle'))) for (const clip of track.clips) if (clip.kind === 'text' && currentMs >= clip.startMs && currentMs < clip.startMs + clip.durationMs) {
+        ctx.save()
+        if (hasMediaProjectBlend(clip)) {
+          if (!textLayer) { textLayer = document.createElement('canvas'); textLayer.width = width; textLayer.height = height }
+          const textContext = textLayer.getContext('2d', { alpha: true })
+          if (!textContext) throw new Error('无法创建文字混合画布')
+          textContext.clearRect(0, 0, width, height)
+          textContext.save(); textContext.scale(width / node.width, height / node.height)
+          drawSubtitle(textContext, clip.text, { ...clip.style, opacity: 1 }, node.width, node.height)
+          textContext.restore()
+          const blend = mediaProjectBlend(clip)
+          ctx.globalCompositeOperation = blend.operation
+          ctx.globalAlpha = (clip.style.opacity ?? 1) * blend.opacity
+          ctx.drawImage(textLayer, 0, 0)
+        } else {
+          ctx.scale(width / node.width, height / node.height)
+          drawSubtitle(ctx, clip.text, clip.style, node.width, node.height)
+        }
+        ctx.restore()
+      }
+      if (scene) { outputContext.fillStyle = '#000000'; outputContext.fillRect(0, 0, width, height); outputContext.drawImage(scene, 0, 0) }
       await videoSource.add(timestamp, Math.min(1 / settings.frameRate, durationMs / 1000 - timestamp))
       emit(options, 'rendering', .1 + .85 * (frame + 1) / frameCount)
       if (frame % 5 === 4) await new Promise<void>(resolve => setTimeout(resolve, 0))
@@ -502,6 +531,8 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
     for (const item of loaded) await item.frames?.return().catch(() => {})
     for (const asset of assets.values()) { asset.input?.dispose(); asset.image?.removeAttribute('src') }
     canvas.width = canvas.height = 1
+    if (scene) scene.width = scene.height = 1
+    if (textLayer) textLayer.width = textLayer.height = 1
   }
 }
 

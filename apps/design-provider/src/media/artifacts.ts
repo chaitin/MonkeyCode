@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { GeneratedMediaArtifact, MediaSource, SaveMediaArtifactInput } from './types.ts'
 import type { DesignSessions } from '../sessions.ts'
 
-// 媒体产物落在设计会话工作区的 .monkeyai/media：图片和视频在 generated/，生成记录在 records/。读参考图只读工作区内的普通文件。
+// 媒体产物与记录落在 .monkeyai/media；参考素材只读工作区内普通文件，音视频须由调用方显式声明类型并验证文件头。
 export class MediaArtifactStore {
   private readonly sessions: DesignSessions
 
@@ -28,7 +28,7 @@ export class MediaArtifactStore {
     return { sourcePath, mimeType: input.mimeType, size: input.data.length }
   }
 
-  async read(sessionId: string, sourcePath: string, options: { allowCanvasSvg?: boolean } = {}): Promise<MediaSource> {
+  async read(sessionId: string, sourcePath: string, options: { allowCanvasSvg?: boolean; referenceMedia?: 'audio' | 'video' } = {}): Promise<MediaSource> {
     const session = await this.sessions.context(sessionId)
     if (!sourcePath || sourcePath.includes('\0') || isAbsolute(sourcePath)) throw new Error('invalid_media_source')
     const workspace = realpathSync(session.cwd)
@@ -39,7 +39,7 @@ export class MediaArtifactStore {
     const path = realpathSync(requested)
     if (!inside(workspace, path)) throw new Error('invalid_media_source')
     const data = readFileSync(path)
-    const mimeType = sniffMime(data) ?? (options.allowCanvasSvg && sourcePath.startsWith('.monkeyai/design/') && sourcePath.endsWith('.svg') && isSafeSvg(data) ? 'image/svg+xml' : null)
+    const mimeType = (options.referenceMedia ? sniffReferenceMedia(data, options.referenceMedia) : sniffMime(data)) ?? (options.allowCanvasSvg && sourcePath.startsWith('.monkeyai/design/') && sourcePath.endsWith('.svg') && isSafeSvg(data) ? 'image/svg+xml' : null)
     if (!mimeType) throw new Error('invalid_media_source')
     return { data, mimeType, sourcePath }
   }
@@ -48,6 +48,15 @@ export class MediaArtifactStore {
 function inside(root: string, path: string): boolean {
   const value = relative(root, path)
   return value === '' || (value !== '..' && !value.startsWith('..' + sep) && !isAbsolute(value))
+}
+
+function sniffReferenceMedia(data: Buffer, type: 'audio' | 'video'): string | null {
+  const mp4 = data.length >= 12 && data.subarray(4, 8).toString('ascii') === 'ftyp'
+  if (type === 'video') return mp4 ? 'video/mp4' : data.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])) ? 'video/webm' : null
+  if (mp4) return 'audio/mp4'
+  if (data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WAVE') return 'audio/wav'
+  if (data.subarray(0, 3).toString('ascii') === 'ID3' || data.length >= 2 && data[0] === 0xff && (data[1]! & 0xe0) === 0xe0) return 'audio/mpeg'
+  return null
 }
 
 function sniffMime(data: Buffer): string | null {

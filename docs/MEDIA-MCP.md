@@ -1,10 +1,10 @@
 # Media MCP 本地调试
 
-当前内置 `monkeyai-media` 随 MonkeyAI Runtime 在本地启动，并只注入设计会话。Runtime 从服务端模型目录分别读取第一个图片模型和视频模型，并统一通过 MonkeyAI 媒体网关调用；上游具体模型、网关地址和短期调用凭证不会暴露给 OMA。VTracer 等本地处理工具不读取媒体模型配置。
+当前内置 `monkeyai-media` 随 MonkeyAI Runtime 在本地启动，并只注入设计会话。Runtime 按显式模型、会话选择或目录默认读取图片/视频模型，并统一通过 MonkeyAI 媒体网关调用；上游具体模型、网关地址和短期调用凭证不会暴露给 OMA。VTracer 等本地处理工具不读取媒体模型配置。
 
 ## 配置与启动
 
-图片与视频模型目录、网关地址和调用凭证由 ConfigSync 从服务端同步。客户端不保存 Agnes、Grok、MiniMax 等上游 Provider 的直连地址或密钥，也不提供本地媒体模型选择入口。
+图片与视频模型目录、网关地址和调用凭证由 ConfigSync 从服务端同步。客户端在设置中配置个人媒体模型，但上游密钥由账号服务器保存、只写不回填，媒体生成始终走网关。会话与画布分别提供媒体模型选择；个人模型支持共享给用户、分组或全部成员，接收者不会获得上游密钥。
 
 ## 端到端验证
 
@@ -36,9 +36,9 @@ media_generate_image
 - `image_to_video`：传一个 `first_frame`。
 - `last_frame_to_video`：传一个 `last_frame`。
 - `first_last_to_video`：各传一个 `first_frame` 和 `last_frame`。
-- `reference_image_to_video`：传 1–9 个 `reference_image`。
+- `reference_image_to_video`：按当前模型能力传 `reference_image`，平台最多 30 张，具体上限可更小。
 
-可选参数是 `resolution`、`aspect_ratio` 和 `duration_seconds`。工具只暴露平台统一取值，当前模型是否支持具体模式与组合仍由视频网关校验。上传给网关的参考图仅支持 PNG/JPEG、单张最大 10 MB，因此其它格式（webp/gif/svg）会先统一转成 PNG 再上传，转换后仍超过 10 MB 才会失败。输出限制为 MP4/WebM、最大 256 MB。任务默认最多等待 20 分钟。
+可选参数是 `resolution`、`aspect_ratio`、`duration_seconds` 和仅部分型号支持的 `generate_audio`。时长平台上限为 30 秒；分辨率保留目录公布的大小写。省略参数时使用目录中的模式默认值，客户端按类型、模式限制与条件规则校验，最终仍由网关校验。空提示词仅在该型号/模式不要求 prompt 时接受。上传给网关的参考图仅支持 PNG/JPEG、单张最大 10 MB，因此其它格式（webp/gif/svg）会先统一转成 PNG 再上传，转换后仍超过 10 MB 才会失败。输出限制为 MP4/WebM、最大 256 MB。任务默认最多等待 20 分钟。
 
 ## 图片处理工具
 
@@ -68,6 +68,6 @@ Runtime 将长边限制到 2048 像素，拒绝超过 10,000 条路径、超过 
 ## 当前边界
 
 - Media MCP 只调用 MonkeyAI 媒体网关，不直连 Agnes、Grok、MiniMax 等上游 Provider。
-- Runtime 当前分别使用服务端模型目录中的第一个图片模型和第一个视频模型。
+- 未指定媒体模型时使用会话选择或目录默认；显式选择失效会报错，不偷偷换模型。
 - 视频任务是异步协议；MCP 工具轮询期间会发送状态进度，等待终态后才返回本地产物路径，当前不提供取消。
 - 尺寸、比例、时长及上游模型能力由后端接口校验。

@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+async function setup(t: { after(fn: () => Promise<void>): void }, kind: 'duration' | 'advance') {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const questions = [{ header: kind === 'duration' ? '目标片长' : '稿件确认', question: '是否采用当前建议？', multiSelect: false, options: [{ label: '10 秒', description: '内容驱动推荐' }, { label: '暂不确认', description: '保留内容' }] }]
+  const root: any = { id: 'root', type: 'text', title: '猫咪', content: '猫走到碗前，观察豆子再伸爪，白猫回头。', production: { version: 1, revision: 0, stage: 'storyboard', sealed: true, targetDurationMs: 4000, confirmation: { id: 'question', kind, questions }, jobs: [{ id: 'script', nodeId: 'script-node', kind: 'script', title: '剧本', status: 'pending', dependsOn: [] }, ...[1, 2, 3].map(order => ({ id: `shot-${order}`, nodeId: `shot-node-${order}`, title: `分镜${order}`, kind: 'storyboard', order, durationMs: 1000, status: 'pending', dependsOn: [] }))] } }
+  root.production.durationRecommendation = { sourceNodeId: root.id, sourceContent: root.content, recommendedDurationMs: 10000, notes: '完整动作、观察反应与切点留白，不削减原剧情。', timing: { events: [{ kind: 'action', startMs: 0, endMs: 8000, description: '走近、观察、伸爪及白猫回头', basis: '文本估计：先走近再观察，最后反应，不能全部并行' }] } }
+  const state: any = { documents: { s: { nodes: [root] } } }
+  const loader = createSourceLoader({ '@/entities/design-canvas/store': { useDesignCanvas: (selector: (value: any) => any) => selector(state) }, './MediaProjectVisuals': { useWorkspaceMediaUrl: () => null } })
+  const { ProductionQuestionDetails } = loader.load(loader.source('features/design-canvas/ProductionQuestionDetails.tsx'))
+  const container = document.createElement('div'); document.body.append(container)
+  const mount = createRoot(container)
+  const render = () => React.act(async () => mount.render(React.createElement(ProductionQuestionDetails, { sessionId: 's', designPath: '.monkeyai/design/canvas', questions })))
+  t.after(async () => { await React.act(async () => mount.unmount()); container.remove(); dom.close() })
+  await render()
+  return { container, root, render }
+}
+
+test('duration confirmation exposes recommended film length and the complete content timeline, not a fixed length preset', async t => {
+  const f = await setup(t, 'duration')
+  assert.match(f.container.textContent!, /来源暂估.*推荐整片 10 秒.*内容估时 8 秒/)
+  assert.match(f.container.textContent!, /0–8 秒：走近、观察、伸爪及白猫回头/)
+  assert.match(f.container.textContent!, /不能全部并行/)
+  assert.match(f.container.textContent!, /不是实测/)
+  assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /当前目标不足以容纳完整内容/)
+  const details = f.container.querySelector('details')!
+  assert.equal(details.open, false, '详细预算默认折叠，不堆在确认问题下')
+  assert.match(details.textContent!, /完整动作、观察反应与切点留白/)
+  assert.match(details.textContent!, /不能全部并行/)
+  const visible = f.container.cloneNode(true) as HTMLElement
+  visible.querySelectorAll('details').forEach(node => node.remove())
+  assert.doesNotMatch(visible.textContent!, /完整动作、观察反应|0–8|不能全部并行/)
+  assert.equal(f.root.production.targetDurationMs, 4000, '展示建议不修改用户目标')
+  f.root.content += '新增一段对白。'
+  await f.render()
+  assert.equal(f.container.querySelector('[data-production-duration-recommendation]'), null)
+  assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /重新评估/)
+})
+
+test('storyboard confirmation displays fragmented-pacing warnings without treating 3 seconds as a shot minimum', async t => {
+  const f = await setup(t, 'advance')
+  assert.match(f.container.textContent!, /连续3镜均短于3秒/)
+  assert.match(f.container.textContent!, /刻意|有意快剪/)
+  assert.match(f.container.textContent!, /不是镜长下限/)
+  assert.equal(f.root.production.jobs.filter((job: any) => job.kind === 'storyboard').length, 3)
+})
+
+test('production instructions stay concise without dropping per-video consent or adding fixed model limits', () => {
+  const loader = createSourceLoader({})
+  const { productionPrompt } = loader.load(loader.source('features/design-canvas/production-workflow.ts'))
+  for (const target of ['storyboard', 'film']) {
+    const prompt = productionPrompt({ id: 'root' }, target)
+    assert.ok(prompt.length < 4500, '制作提示不应重新堆叠重复规则')
+    assert.match(prompt, /单独payment确认本段视频/)
+    assert.match(prompt, /每次图片\/视频结果先进入本段组向用户展示/)
+    assert.match(prompt, /不能替用户判废、改拍或自动重生成/)
+    assert.match(prompt, /直接视频跳过生图和首帧验收/)
+    assert.match(prompt, /不猜默认或额外施加统一时长上限/)
+    assert.doesNotMatch(prompt, /任务4[–-]15秒|不合格不能进入视频/)
+  }
+})
+
+test('production instructions keep initial estimates internal and do not edit headers to trigger reassessment', () => {
+  const loader = createSourceLoader({})
+  const { productionPrompt } = loader.load(loader.source('features/design-canvas/production-workflow.ts'))
+  const prompt = productionPrompt({ id: 'root' })
+  assert.match(prompt, /初估只用于内部规划，不调用片长确认/)
+  assert.match(prompt, /已有可容纳完整内容的用户目标就沿用/)
+  assert.match(prompt, /不要为同步标题调用正文编辑工具/)
+  assert.match(prompt, /依据放折叠详情/)
+  assert.match(prompt, /复核静默执行/)
+})

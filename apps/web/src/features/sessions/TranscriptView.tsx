@@ -22,7 +22,7 @@ import { friendlyError } from '@/shared/errors'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
-import { PermissionCard, QuestionCard } from './InteractionCards'
+import { PermissionCard, QuestionCard, type QuestionDetailsRenderer } from './InteractionCards'
 import { CompactionNotice } from './CompactionNotice'
 import { ContinuationNotice } from './ContinuationNotice'
 import { ErrorNotice } from './ErrorNotice'
@@ -64,20 +64,20 @@ type FilePart = Extract<MessagePart, { type: 'file' }>
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
 export type OpenWorkspaceFile = (path: string, options?: { label?: string; fileRef?: DeviceFileRef }) => void
 
-export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
+export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false, renderQuestionDetails }: { renderQuestionDetails?: QuestionDetailsRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
   // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
   const streaming = view.newerCursor === null && view.status === 'running'
   return (
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
-      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} />
+      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} />
       <LatestPill view={view} />
     </StickToBottom>
   )
 }
 
-function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere }: { view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
+function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere, renderQuestionDetails }: { renderQuestionDetails?: QuestionDetailsRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
@@ -246,7 +246,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
         <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard key={view.ask.id} ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
-      {atLatest && view.question && (!questionShownElsewhere || view.question.loading || view.question.error) && <QuestionCard key={view.question.version ?? view.question.requestId} ask={view.question} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && view.question && (!questionShownElsewhere || view.question.loading || view.question.error) && <QuestionCard key={view.question.version ?? view.question.requestId} ask={view.question} renderQuestionDetails={renderQuestionDetails} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
@@ -335,9 +335,9 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
   const files = fileParts.filter(part => !isImageFile(part.name))
   const images = fileParts.filter(part => isImageFile(part.name))
   const text = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).body] : []).filter(Boolean)
-  const hasChips = Boolean(template || preferenceTags.length || nodes.length || files.length)
+  const hasChips = Boolean(template || preferenceTags.length || nodes.length)
   return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}`} data-message-id={id} data-role="user">
-    {(hasChips || images.length > 0) && <div className="flex max-w-full flex-col items-end gap-1">
+    {(hasChips || files.length > 0 || images.length > 0) && <div className="flex max-w-full flex-col items-end gap-1">
       {hasChips && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {template && <div className={contextChipClass} role="group" aria-label={t('design.template')}>
           {template.previewUrl && <img src={template.previewUrl} alt="" className="h-6 w-5 shrink-0 rounded object-cover" />}
@@ -350,6 +350,8 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
           <HugeiconsIcon icon={Layers01Icon} size={14} className="shrink-0" />
           <span className="min-w-0 truncate">{part.title}</span>
         </div>)}
+      </div>}
+      {files.length > 0 && <div className="flex max-w-full flex-col items-end gap-1">
         {files.map((part, index) => {
           const content = <>
             <HugeiconsIcon icon={File01Icon} size={14} className="shrink-0" />

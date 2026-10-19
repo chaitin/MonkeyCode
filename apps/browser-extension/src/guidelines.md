@@ -5,7 +5,7 @@
 成员清单：
 
 - `worker.ts`：Native Messaging 后台入口；协商工具、保存回执并按 grant 派发命令。
-- `page.ts`：CDP 页面执行器；合并 AX 与 DOM 目标，快照预算优先保留引用，绑定文档身份后执行输入。
+- `page.ts`：扩展与桌面内置浏览器共用的 CDP 页面执行器；宿主可注入平台键位，合并 AX 与 DOM 目标，快照预算优先保留引用，绑定文档身份后执行输入。
 - `targets.ts`：DOMSnapshot 提供子节点优先的点击候选；固定 DOM 函数检查名称、跨 Shadow DOM 祖先状态与遮挡。
 - `frames.ts`：CDP frame 适配；维护 OOPIF 会话、文档句柄、隔离上下文及坐标转换。
 - `downloads.ts`：Chrome 下载执行器；按 grant 跟踪下载，撤权或重启时取消遗留任务。

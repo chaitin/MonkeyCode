@@ -250,7 +250,13 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   style.textContent = `.design-canvas-node-content { pointer-events: none; }\n${readFileSync(new URL('../src/features/design-canvas/canvas-groups.css', import.meta.url), 'utf8')}`
   document.head.append(style)
   const previousResize = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver')
-  Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } })
+  const resizeCallbacks = new Set<() => void>()
+  Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class {
+    callback: () => void
+    constructor(callback: () => void) { this.callback = callback }
+    observe() { resizeCallbacks.add(this.callback) }
+    disconnect() { resizeCallbacks.delete(this.callback) }
+  } })
   // 'a' 的来源文稿放在组外；来源迭代不应额外显示同步状态或改写组内文稿。
   const initial = documentOf([shot('a', 0, { sourceNodeId: 'outside', sourceContent: shot('outside').content }), shot('b', 520), shot('outside', 1100)])
   const f = storeFixture(initial)
@@ -458,13 +464,19 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   const groupNavigation = container.querySelector('[aria-label="分组导航"]')!
   assert.ok(groupNavigation)
   const backButton = groupNavigation.querySelector<HTMLButtonElement>('button')!
-  assert.equal(backButton.textContent, '主画布', '返回入口不再使用字符箭头')
-  assert.ok(backButton.querySelector('svg[aria-hidden="true"]'))
+  assert.equal(backButton.textContent, '主画布', '返回入口使用简洁文字，不再用左右箭头夹住文字')
+  assert.equal(backButton.getAttribute('title'), '返回主画布')
+  assert.equal(backButton.querySelector('svg'), null)
+  const separator = groupNavigation.querySelector('.design-canvas-group-breadcrumb-separator')!
+  assert.equal(separator.textContent, '/')
+  assert.equal(separator.getAttribute('aria-hidden'), 'true', '层级分隔符不作为操作或朗读内容')
+  assert.equal(getComputedStyle(backButton).backgroundColor, 'rgba(0, 0, 0, 0)', '与画布工具栏一致，返回按钮默认无底色')
   assert.equal(getComputedStyle(backButton).textDecoration, 'none', '返回入口不使用链接下划线')
   const currentLocation = groupNavigation.querySelector('[aria-current="location"]')!
   assert.equal(currentLocation.textContent, group.title)
   assert.equal(currentLocation.getAttribute('title'), group.title, '长分组名可悬停查看全称')
   assert.ok(currentLocation.querySelector('svg[aria-hidden="true"]'))
+  assert.equal(getComputedStyle(currentLocation).backgroundColor, 'rgba(0, 0, 0, 0)', '当前位置不再叠加一层胶囊底色')
   assert.deepEqual(navigation.nodes.map((node: CanvasNode) => node.id), ['a', 'b'])
   assert.equal(container.querySelector('[data-canvas-node="outside"]'), null)
   assert.equal(container.querySelector(`[data-canvas-node="${group.id}"]`), null)
@@ -642,4 +654,23 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   await React.act(async () => f.useDesignCanvas.getState().apply('s', ungroupCanvasNodes(f.persisted().nodes, group.id)))
   assert.equal(container.querySelector('[aria-label="分组导航"]'), null, '组在另一端取消时安全返回主画布')
   assert.equal(container.querySelectorAll('[data-canvas-node]').length, 3)
+
+  await React.act(async () => resizeCallbacks.forEach(callback => callback()))
+  await React.act(async () => navigation.onView({ x: 125, y: 80 }, .75, 'custom'))
+  const cameraBeforeResult = container.querySelector<HTMLElement>('.design-canvas-world')!.style.transform
+  const resultGroup: GroupCanvasNode = { id: 'generated-roles', type: 'group', title: '角色图', x: 120000, y: 90000, width: 300, height: 220, zIndex: 9 }
+  await React.act(async () => f.external({ type: 'node.batch', operations: [
+    { type: 'node.create', node: resultGroup },
+    { type: 'node.create', node: { id: 'generated-cat', type: 'image', source: 'assets/images/cat.png', groupId: resultGroup.id, x: 50000, y: 1000, width: 400, height: 300, zIndex: 10 } },
+  ] }))
+  assert.equal(container.querySelector<HTMLElement>('.design-canvas-world')!.style.transform, cameraBeforeResult, '异步新增结果不能抢走用户的手动视野')
+  const locate = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '定位新增结果')
+  assert.ok(locate, '视野外的新增结果有明确定位入口')
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) })
+  const resultGeometry = structuredClone(f.persisted().nodes)
+  await React.act(async () => locate!.click())
+  assert.deepEqual(f.useDesignCanvas.getState().selected.s.nodeIds, [resultGroup.id], '定位主画布上的收纳卡，而不是隐藏的成员坐标')
+  const resultLeft = navigation.offset.x + resultGroup.x * navigation.scale, resultTop = navigation.offset.y + resultGroup.y * navigation.scale
+  assert.ok(resultLeft >= 24 && resultTop >= 72 && resultLeft + resultGroup.width * navigation.scale <= 876 && resultTop + resultGroup.height * navigation.scale <= 604, '点击后结果完整进入实际可视区')
+  assert.deepEqual(f.persisted().nodes, resultGeometry, '定位只改变镜头，不搬动原容器')
 })

@@ -1423,7 +1423,7 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   await React.act(async () => (container.querySelector('.design-video-settings-trigger') as HTMLButtonElement).click())
   assert.ok(container.querySelector('[role="dialog"][aria-label="视频生成设置"]'), '点击参数应展示统一设置弹窗')
   assert.equal(container.querySelector('.design-video-settings .design-video-model-options'), null, '参数配置不应重复显示模型')
-  assert.deepEqual([...container.querySelectorAll('[role="tab"]')].map(item => item.textContent), ['全能参考'], '生成方式只展示全能参考和首尾帧')
+  assert.deepEqual([...container.querySelectorAll('[role="tab"]')].map(item => item.textContent), ['全能参考', '首帧'], '只展示参考与当前模型可用的关键帧入口')
   assert.deepEqual([...container.querySelectorAll('.design-video-resolution-options button')].map(item => item.textContent), ['480p', '720p', '1080p'], '文生视频使用自身参数范围')
   await React.act(async () => ([...container.querySelectorAll('[role="tab"]')].find(item => item.textContent === '全能参考') as HTMLButtonElement).click())
   assert.deepEqual([...container.querySelectorAll('.design-video-resolution-options button')].map(item => item.textContent), ['480p', '720p'], '参考图模式使用自身参数范围')

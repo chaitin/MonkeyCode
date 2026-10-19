@@ -91,7 +91,7 @@ interface SessionsState {
   queue(request: SessionQueueRequest): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void
-  answerQuestion(id: string, answers: Answer[]): void
+  answerQuestion(id: string, answers: Answer[]): Promise<void>
   dismissQuestion(id: string): void
   setMode(id: string, mode: string): Promise<void>
   setModel(id: string, model: string, thinking?: ModelThinking | null): Promise<void>
@@ -198,6 +198,9 @@ export const useSessions = create<SessionsState>((set, get) => {
     set((state) => ({ views: { ...state.views, [id]: { ...emptyView(id, summary?.cwd ?? ''), ...summary } } }))
   }
   const interactions = createInteractions({ views: () => get().views, patchView, ensureView, setStatus, syncRequest: attention.syncRequest, nextId: defaultIds.nextId,
+    prepareQuestionAnswer: request => get().views[request.sessionId]?.design
+      ? useDesignCanvas.getState().prepareProductionQuestion(request.sessionId, request.questions)
+      : undefined,
     readInteraction: (reference, signal) => clientInteractionReads.read(reference, signal),
     submitAnswer: async request => {
       const agent = await connect()

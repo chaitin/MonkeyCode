@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面模型目录、identity 网关密钥和资源同步接口。
- * [OUTPUT]: 提供配置同步、模型视图、网关密钥和同步状态。
+ * [OUTPUT]: 提供配置同步、模型视图、网关密钥、品牌身份和同步状态。
  * [POS]: sync 的配置生命周期入口，与 resources.go 协作刷新账号配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,21 +59,23 @@ type Options struct {
 
 // ConfigSync 维护模型目录与网关密钥。
 type ConfigSync struct {
-	o          Options
-	directory  controlplane.Catalog
-	mu         gosync.Mutex
-	state      string
-	errText    string
-	stopped    bool
-	keyInvalid bool
-	skipped    map[string]bool
-	running    chan struct{}
-	modelsRun  chan struct{}
-	ticker     *time.Ticker
-	stopPoll   chan struct{}
-	cachedKey  string
-	cached     []models.AgentModel
-	cachedGate *models.Gateway
+	o           Options
+	directory   controlplane.Catalog
+	mu          gosync.Mutex
+	state       string
+	errText     string
+	stopped     bool
+	keyInvalid  bool
+	skipped     map[string]bool
+	running     chan struct{}
+	modelsRun   chan struct{}
+	ticker      *time.Ticker
+	stopPoll    chan struct{}
+	cachedKey   string
+	cached      []models.AgentModel
+	cachedGate  *models.Gateway
+	branding    *controlplane.Branding
+	brandingRun chan struct{}
 
 	// OnChanged：目录或密钥变化；OnStatus：状态变化。由组合根登记
 	OnChanged func()
@@ -307,6 +309,11 @@ func (c *ConfigSync) Refresh(ctx context.Context) error {
 	go func() {
 		defer wg.Done()
 		c.refreshModels(ctx)
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		c.RefreshBranding(ctx)
 	}()
 	if c.o.Resources != nil {
 		wg.Add(1)

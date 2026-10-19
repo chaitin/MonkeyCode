@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖视频模型配置、参考图片与 fetch。
- * [OUTPUT]: 提供视频任务提交、接单持久化、按原 ID 恢复、有限重试、轮询和下载，保留失败原因。
+ * [OUTPUT]: 按目录默认值/模式约束提交视频及音频参数，接单持久化、原 ID 恢复、有限重试、轮询下载，并从 MP4 补齐缺失尺寸。
  * [POS]: MonkeyAI 视频网关适配器；供应商差异由服务端屏蔽。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { MAX_VIDEO_DURATION_SECONDS, VIDEO_RESOLUTIONS, VIDEO_ASPECT_RATIOS, videoParameterConstraint, videoParameterAllowed } from '@monkeyai/protocol'
+import { readVideoDimensions } from './video-metadata.ts'
 import { MediaProviderError } from './errors.ts'
 import type { GenerateVideoInput, GeneratedVideo, MediaTaskOptions, ResolvedVideoModel } from './types.ts'
 
@@ -15,8 +17,8 @@ interface VideoTask {
   output?: {
     url: string
     mime_type: string
-    width: number
-    height: number
+    width?: number
+    height?: number
     duration_ms: number
     byte_size: number
   }
@@ -27,9 +29,7 @@ const DEFAULT_TIMEOUT_MS = 20 * 60_000
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024
 const MAX_RETRIES = 2
 const PERMANENT_FAILURE = /invalid|unsupported|policy|moderation|content_filter|safety|sensitive|copyright|auth|permission|quota|balance|credit|billing|审核|违规|余额/i
-const VIDEO_PARAMETER_NAMES = new Set(['resolution', 'aspect_ratio', 'duration_seconds'])
-const VIDEO_RESOLUTIONS = new Set(['480p', '720p', '1080p', '768P', '2K'])
-const VIDEO_ASPECT_RATIOS = new Set(['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
+const VIDEO_PARAMETER_NAMES = new Set(['resolution', 'aspect_ratio', 'duration_seconds', 'generate_audio', 'seed'])
 
 export async function generateBackendVideo(config: ResolvedVideoModel, input: GenerateVideoInput, fetchImpl: typeof globalThis.fetch = globalThis.fetch, log: (line: string) => void = () => {}, onProgress?: (status: string, elapsedMs: number) => void, taskOptions: MediaTaskOptions = {}): Promise<GeneratedVideo> {
   if (config.protocol !== 'monkeyai_video') throw new MediaProviderError('unsupported_media_protocol')
@@ -46,6 +46,8 @@ export async function generateBackendVideo(config: ResolvedVideoModel, input: Ge
     const references = await Promise.all((taskOptions.resume ? [] : input.references).map(async reference => ({
       role: reference.role,
       file_id: await retry(() => upload(config, reference.source.data, reference.source.mimeType, fetchImpl, deadline), transientFailure),
+      ...(reference.start_seconds === undefined ? {} : { start_seconds: reference.start_seconds }),
+      ...(reference.require_audio === undefined ? {} : { require_audio: reference.require_audio }),
     })))
     const task = await retry(async () => {
       // A lost submission response may already have created a billable task. Only explicit rate limits are safe to resend.
@@ -80,7 +82,7 @@ export async function generateBackendVideo(config: ResolvedVideoModel, input: Ge
       return task
     }, error => !taskOptions.resume && error instanceof MediaProviderError && error.message.startsWith('media_video_generation_failed') && !PERMANENT_FAILURE.test(error.message))
     const output = task.output!
-    if (!Number.isInteger(output.width) || output.width <= 0 || !Number.isInteger(output.height) || output.height <= 0 || !Number.isInteger(output.duration_ms) || output.duration_ms <= 0) throw new MediaProviderError('media_video_output_invalid_metadata')
+    if (!Number.isSafeInteger(output.duration_ms) || output.duration_ms <= 0) throw new MediaProviderError('media_video_output_invalid_metadata')
     const result = await retry(async () => {
       const response = await fetchImpl(gatewayUrl(config, output.url), { redirect: 'error', signal: requestSignal(deadline), headers: { 'X-Api-Key': config.apiKey, Accept: 'video/mp4, video/webm' } })
       if (!response.ok) throw new MediaProviderError(`media_video_output_download_failed:${errorMessage(response, await responseJson(response))}`, response.status)
@@ -93,7 +95,12 @@ export async function generateBackendVideo(config: ResolvedVideoModel, input: Ge
       return { data, mimeType }
     }, transientFailure)
     log(`media video backend complete task_id=${task.id} duration_ms=${Date.now() - startedAt} bytes=${result.data.length} mime_type=${result.mimeType}`)
-    return { ...result, width: output.width, height: output.height, durationMs: output.duration_ms, taskId: task.id }
+    const validDimension = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0 && Number(value) <= 8192
+    const dimensions = validDimension(output.width) && validDimension(output.height)
+      ? { width: output.width, height: output.height }
+      : readVideoDimensions(result.data, result.mimeType)
+    if (!dimensions) throw new MediaProviderError('media_video_output_invalid_metadata')
+    return { ...result, ...dimensions, durationMs: output.duration_ms, taskId: task.id }
   } catch (error) {
     const reason = error instanceof Error ? error.message.replace(/[\r\n]+/g, ' ') : String(error)
     log(`media video backend failed mode=${input.mode} model_id=${config.id} duration_ms=${Date.now() - startedAt} error=${reason}`)
@@ -102,10 +109,12 @@ export async function generateBackendVideo(config: ResolvedVideoModel, input: Ge
 }
 
 async function upload(config: ResolvedVideoModel, data: Buffer, mimeType: string, fetchImpl: typeof globalThis.fetch, deadline: number): Promise<string> {
-  if (!['image/png', 'image/jpeg'].includes(mimeType)) throw new MediaProviderError('media_video_reference_invalid_content_type')
-  if (!data.length || data.length > 10 * 1024 * 1024) throw new MediaProviderError('media_video_reference_invalid_size')
+  const extensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'video/mp4': 'mp4', 'video/webm': 'webm' }
+  const extension = extensions[mimeType]
+  if (!extension) throw new MediaProviderError('media_video_reference_invalid_content_type')
+  if (!data.length || data.length > (mimeType.startsWith('image/') ? 10 : 30) * 1024 * 1024) throw new MediaProviderError('media_video_reference_invalid_size')
   const form = new FormData()
-  form.append('file', new Blob([data], { type: mimeType }), mimeType === 'image/jpeg' ? 'reference.jpg' : 'reference.png')
+  form.append('file', new Blob([data], { type: mimeType }), `reference.${extension}`)
   const response = await fetchImpl(gatewayUrl(config, 'videos/inputs'), { method: 'POST', redirect: 'error', signal: requestSignal(deadline), headers: { 'X-Api-Key': config.apiKey, Accept: 'application/json' }, body: form })
   const value = await responseJson(response)
   if (!response.ok || typeof value.file_id !== 'string' || !value.file_id) throw new MediaProviderError(errorMessage(response, value), response.status)
@@ -150,29 +159,28 @@ async function retryVideoOperation<T>(operation: () => Promise<T>, canRetry: (er
 function normalizeVideoParameters(value: Record<string, unknown>, config: ResolvedVideoModel, mode: GenerateVideoInput['mode']): Record<string, unknown> {
   if (config.config && !config.config.modes.includes(mode)) throw new MediaProviderError(`unsupported_media_video_mode:${mode}`)
   for (const key of Object.keys(value)) if (!VIDEO_PARAMETER_NAMES.has(key)) throw new MediaProviderError(`unsupported_media_video_parameter:${key}`)
-  const parameters: Record<string, unknown> = {}
-  if (value.resolution !== undefined) {
-    if (typeof value.resolution !== 'string' || !VIDEO_RESOLUTIONS.has(value.resolution)) throw new MediaProviderError('invalid_media_video_resolution')
-    parameters.resolution = value.resolution
+  const parameters: Record<string, unknown> = { ...config.config?.defaults?.[mode], ...value }
+  if (parameters.resolution !== undefined) {
+    if (typeof parameters.resolution !== 'string' || !(VIDEO_RESOLUTIONS as readonly string[]).includes(parameters.resolution)) throw new MediaProviderError('invalid_media_video_resolution')
   }
-  if (value.aspect_ratio !== undefined) {
-    if (typeof value.aspect_ratio !== 'string' || !VIDEO_ASPECT_RATIOS.has(value.aspect_ratio)) throw new MediaProviderError('invalid_media_video_aspect_ratio')
-    parameters.aspect_ratio = value.aspect_ratio
+  if (parameters.aspect_ratio !== undefined) {
+    if (typeof parameters.aspect_ratio !== 'string' || !(VIDEO_ASPECT_RATIOS as readonly string[]).includes(parameters.aspect_ratio)) throw new MediaProviderError('invalid_media_video_aspect_ratio')
   }
-  if (value.duration_seconds !== undefined) {
-    if (!Number.isInteger(value.duration_seconds) || Number(value.duration_seconds) < 1 || Number(value.duration_seconds) > 15) throw new MediaProviderError('invalid_media_video_duration')
-    parameters.duration_seconds = value.duration_seconds
+  if (parameters.duration_seconds !== undefined) {
+    if (!Number.isInteger(parameters.duration_seconds) || Number(parameters.duration_seconds) < 1 || Number(parameters.duration_seconds) > MAX_VIDEO_DURATION_SECONDS) throw new MediaProviderError('invalid_media_video_duration')
   }
+  if (parameters.generate_audio !== undefined && typeof parameters.generate_audio !== 'boolean') throw new MediaProviderError('invalid_media_video_audio')
+  if (parameters.seed !== undefined && !Number.isSafeInteger(parameters.seed)) throw new MediaProviderError('invalid_media_video_seed')
   if (config.config) {
     const definitions = new Map(config.config.params.map(parameter => [parameter.name, parameter]))
-    const limits = config.config.limits?.[mode] ?? {}
     for (const [name, parameter] of Object.entries(parameters)) {
       const definition = definitions.get(name)
       if (!definition) throw new MediaProviderError(`unsupported_media_video_parameter:${name}`)
-      const constraint = { ...definition, ...limits[name] }
-      if (constraint.choices?.length && !constraint.choices.some(choice => choice === parameter)) throw new MediaProviderError(`unsupported_media_video_parameter_value:${name}:${String(parameter)}`)
-      if (typeof parameter === 'number' && (constraint.min !== undefined && parameter < constraint.min || constraint.max !== undefined && parameter > constraint.max)) throw new MediaProviderError(`unsupported_media_video_parameter_value:${name}:${parameter}`)
+      const constraint = videoParameterConstraint(config.config, mode, name, parameters)!
+      if (!videoParameterAllowed(parameter, definition, constraint)) throw new MediaProviderError(`unsupported_media_video_parameter_value:${name}:${String(parameter)}`)
     }
+  } else if (parameters.generate_audio !== undefined || parameters.seed !== undefined) {
+    throw new MediaProviderError(`unsupported_media_video_parameter:${parameters.seed !== undefined ? 'seed' : 'generate_audio'}`)
   }
   return parameters
 }

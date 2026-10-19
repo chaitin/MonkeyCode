@@ -71,6 +71,11 @@ test('an initial video task requires the asynchronous media tool and a canvas vi
   assert.match(task, /call `media_generate_video`.*pass its `source_path`.*to `canvas_create_video`/s)
   assert.match(task, /asynchronous video task succeeds.*video node is on the canvas/s)
   assert.match(task, /Do not fall back to an HTML animation/)
+  assert.match(task, /Create the current segment group before asking how it starts/)
+  assert.match(task, /separately confirm the concrete generation request for EACH video/)
+  assert.match(task, /Immediately put each generated video in its segment group for playback/)
+  assert.match(task, /the user decides acceptance, changes, or a reshoot/)
+  assert.match(task, /Never discard, change the staging, or regenerate unseen material/)
 })
 
 test('design task guides result-oriented image editing without prescribing a special-case workflow', t => {

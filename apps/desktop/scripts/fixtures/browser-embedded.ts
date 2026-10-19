@@ -1,0 +1,162 @@
+/**
+ * [INPUT]: 依赖真实 Electron、内置浏览器宿主与页面自动化适配器，所有网页来自临时本机服务器。
+ * [OUTPUT]: 验证发现、快照、点击、输入、按键、滚动、iframe、截图、导航及关闭面板后继续执行。
+ * [POS]: 内置浏览器端到端夹具；不连接用户账号或外部网站。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { app, BrowserWindow } from 'electron'
+import { BrowserHost } from '../../src/main/browser-host'
+import { bindEmbeddedBrowser } from '../../src/main/browser/research'
+import { EmbeddedBrowser } from '../../src/main/browser/embedded'
+import type { BrowserSnapshot, BrowserToolArguments, BrowserToolName } from '@monkeyai/protocol/browser'
+
+app.setPath('userData', process.argv[2])
+app.whenReady().then(async () => {
+  app.dock?.hide()
+  const site = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (req.url === '/frame') { res.end('<button onclick="this.textContent=\'Frame done\'">Frame action</button>'); return }
+    if (req.url === '/next') { res.end('<h1>Next page</h1>'); return }
+    res.end(`<!doctype html><title>Built-in automation</title><h1>Current user page</h1>
+      <label>Message <input aria-label="Message"></label>
+      <input type="password" aria-label="Password" value="secret-not-for-agent">
+      <button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Apply</button>
+      <button onclick="confirm('Confirm test action')">Dialog action</button>
+      <output>Not applied</output><div style="cursor:pointer" onclick="this.textContent='Custom done'">Custom action</div>
+      <iframe src="/frame"></iframe><a href="/next">Next</a>
+      <div style="height:2500px">Scroll space</div><p>Bottom text</p>`)
+  })
+  site.listen(0, '127.0.0.1')
+  await once(site, 'listening')
+  const url = `http://127.0.0.1:${(site.address() as { port: number }).port}`
+  const owner = new BrowserWindow({ show: false, width: 1000, height: 800, webPreferences: { sandbox: true, contextIsolation: true } })
+  const host = new BrowserHost()
+  bindEmbeddedBrowser(host)
+  const embedded = new EmbeddedBrowser()
+  const scope = { accountId: 'test-account', sessionId: 'test-session' }
+  try {
+    await owner.loadURL('data:text/html,<input placeholder="Host chat">')
+    host.navigate(owner, scope, url, 1)
+    const contents = host.contents(owner, scope)
+    if (contents.isLoading()) await once(contents, 'did-finish-load')
+    assert.deepEqual(embedded.list(scope), [])
+    host.show(owner, scope, { x: 0, y: 0, width: 900, height: 700 })
+    const [tab] = embedded.list(scope)
+    assert.ok(tab)
+    assert.equal(tab.active, true)
+    assert.deepEqual(embedded.list({ ...scope, sessionId: 'other-session' }), [])
+    let phase = 'grant'
+    const focusEvents: string[] = []
+    owner.on('focus', () => focusEvents.push(phase + ':visible=' + owner.isVisible()))
+    const initialWindowFocus = owner.isFocused()
+    const backgroundThrottling = contents.getBackgroundThrottling()
+    const grant = { id: 'test-grant', tabId: tab.tabId, revision: 1, expiresAt: Date.now() + 60_000 }
+    const initialized = await embedded.request(scope, { kind: 'grant', grant })
+    assert.equal(initialized.page?.url, url + '/')
+    let seq = 0
+    const sendCommand = contents.debugger.sendCommand.bind(contents.debugger)
+    contents.debugger.sendCommand = async (...args) => {
+      try { return await sendCommand(...args) }
+      catch (error) { console.error('CDP command failed:', args[0], error); throw error }
+    }
+    const call = async (tool: BrowserToolName, args: BrowserToolArguments = {}) => {
+      phase = tool
+      try { return await embedded.request(scope, { kind: 'execute', operationId: 'call-' + ++seq, grantId: grant.id, revision: grant.revision, tool, args, deadline: Date.now() + 15_000, expiresAt: Date.now() + 60_000 }) }
+      catch (error) { if ((error as Error).message !== 'stale_ref' && (error as Error).message !== 'paused') console.error('Browser tool failed:', tool); throw error }
+    }
+    const snapshot = async () => (await call('browser_snapshot')).data as BrowserSnapshot
+    let snap = await snapshot()
+    assert.ok(snap.nodes.some(node => node.name === 'Current user page'))
+    assert.ok(!JSON.stringify(snap).includes('secret-not-for-agent'))
+    const input = snap.nodes.find(node => node.name === 'Message' && node.ref)!
+    assert.ok(input?.ref)
+    const filled = await call('browser_fill', { snapshotId: snap.snapshotId, ref: input.ref!, text: '自动化输入完整验证' })
+    assert.equal((filled.data as { valueMatches: boolean }).valueMatches, true)
+    snap = await snapshot()
+    const apply = snap.nodes.find(node => node.name === 'Apply' && node.ref)!
+    await call('browser_click', { snapshotId: snap.snapshotId, ref: apply.ref! })
+    await call('browser_wait', { condition: 'text', value: '自动化输入完整验证' })
+    assert.equal(await contents.executeJavaScript('document.querySelector("output").textContent'), '自动化输入完整验证')
+    snap = await snapshot()
+    const custom = snap.nodes.find(node => node.name === 'Custom action' && node.ref)!
+    assert.ok(custom?.ref, 'custom non-ARIA targets remain clickable')
+    await call('browser_click', { snapshotId: snap.snapshotId, ref: custom.ref! })
+    await call('browser_wait', { condition: 'text', value: 'Custom done' })
+    assert.ok((await snapshot()).nodes.some(node => node.name === 'Custom done'))
+    const frames = (await call('browser_frames')).data as { id: string; main: boolean }[]
+    const frame = frames.find(frame => !frame.main)!
+    assert.ok(frame)
+    const frameSnapshot = (await call('browser_snapshot', { frameId: frame.id })).data as BrowserSnapshot
+    const button = frameSnapshot.nodes.find(node => node.name === 'Frame action' && node.ref)!
+    await call('browser_click', { snapshotId: frameSnapshot.snapshotId, ref: button.ref! })
+    await call('browser_wait', { frameId: frame.id, condition: 'text', value: 'Frame done' })
+    const updatedFrame = (await call('browser_snapshot', { frameId: frame.id })).data as BrowserSnapshot
+    assert.ok(updatedFrame.nodes.some(node => node.name === 'Frame done'))
+    const screenshot = await call('browser_screenshot')
+    assert.equal(screenshot.image?.mimeType, 'image/jpeg')
+    assert.ok(screenshot.image!.data.length > 100)
+    snap = await snapshot()
+    await call('browser_scroll', { snapshotId: snap.snapshotId, direction: 'down', pixels: 500 })
+    assert.ok(await contents.executeJavaScript('scrollY > 0'))
+    await assert.rejects(call('browser_press_key', { snapshotId: snap.snapshotId, key: 'Home' }), /stale_ref/)
+    // 收起只隐藏视图；后续输入仍落在同一 WebContents，不新开网页或重置登录态。
+    host.hide(owner, scope)
+    assert.equal(embedded.list(scope)[0].active, false)
+    phase = 'restore'
+    const nativeFocusBeforeRestore = contents.isFocused()
+    const restored = host.restore(owner, scope)
+    assert.equal(contents.isFocused(), nativeFocusBeforeRestore, 'reading saved pages must not change focus')
+    assert.equal(restored.activeTabId, 'main')
+    assert.equal(restored.tabs[0].url, url + '/')
+    assert.deepEqual(restored.tabs[0].navigation, { id: 1, url: url + '/' })
+    assert.equal(host.contents(owner, scope).id, contents.id)
+    phase = 'reshow'
+    host.show(owner, scope, { x: 0, y: 0, width: 900, height: 700 })
+    assert.equal(await contents.executeJavaScript('document.querySelector("input").value'), '自动化输入完整验证')
+    assert.ok((await snapshot()).nodes.some(node => node.name === 'Custom done'), 'reopening must preserve in-page state, not reload the URL')
+    host.hide(owner, scope)
+    assert.equal(owner.isFocused(), initialWindowFocus, 'restoring retained pages must not activate a background window: ' + focusEvents.join(', '))
+    snap = await snapshot()
+    const message = snap.nodes.find(node => node.name === 'Message' && node.ref)!
+    await call('browser_fill', { snapshotId: snap.snapshotId, ref: message.ref!, text: '后台继续' })
+    assert.equal(await contents.executeJavaScript('document.querySelector("input").value'), '后台继续')
+    snap = await snapshot()
+    const hiddenApply = snap.nodes.find(node => node.name === 'Apply' && node.ref)!
+    await call('browser_click', { snapshotId: snap.snapshotId, ref: hiddenApply.ref! })
+    await call('browser_wait', { condition: 'text', value: '后台继续' })
+    assert.equal(await contents.executeJavaScript('document.querySelector("output").textContent'), '后台继续')
+    assert.equal((await call('browser_screenshot')).image?.mimeType, 'image/jpeg')
+    assert.equal(embedded.list(scope)[0].active, false)
+    snap = await snapshot()
+    await call('browser_press_key', { snapshotId: snap.snapshotId, key: 'ArrowLeft' })
+    snap = await snapshot()
+    const dialogButton = snap.nodes.find(node => node.name === 'Dialog action' && node.ref)!
+    await call('browser_click', { snapshotId: snap.snapshotId, ref: dialogButton.ref! })
+    const dialogs = (await call('browser_dialogs')).data as { id: string; message: string }[]
+    assert.equal(dialogs[0]?.message, 'Confirm test action')
+    await call('browser_handle_dialog', { dialogId: dialogs[0].id, action: 'dismiss' })
+    await call('browser_navigate', { url: url + '/next' })
+    assert.ok((await snapshot()).nodes.some(node => node.name === 'Next page'))
+    await assert.rejects(embedded.request({ ...scope, sessionId: 'other-session' }, { kind: 'pause', grantId: grant.id }), /tab_not_granted/)
+    await embedded.request(scope, { kind: 'pause', grantId: grant.id })
+    await assert.rejects(snapshot(), /paused/)
+    grant.revision++
+    await embedded.request(scope, { kind: 'resume', grant })
+    assert.ok((await snapshot()).snapshotId)
+    await embedded.request(scope, { kind: 'revoke', grantId: grant.id })
+    assert.equal(contents.debugger.isAttached(), false, 'revocation must detach the debugger')
+    assert.equal(contents.getBackgroundThrottling(), backgroundThrottling, 'revocation must restore background throttling')
+    // 焦点断言放在恢复步骤之后、原生 confirm 测试之前，避免把后续对话框的系统激活归因于恢复。
+    assert.equal(host.has(owner, scope), true, 'revoking automation never closes the user page')
+    host.close(owner, scope)
+    assert.deepEqual(embedded.list(scope), [])
+    console.log('内置浏览器自动化冒烟通过：发现、读取、点击、输入、按键、滚动、iframe、截图、导航、后台继续、会话隔离及撤权')
+  } finally {
+    host.release()
+    owner.destroy()
+    site.close()
+  }
+}).then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1) })

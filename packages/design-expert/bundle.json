@@ -2,11 +2,12 @@
   "schema_version": 1,
   "kind": "expert",
   "id": "monkeyai-design",
-  "version": "1.9.0",
+  "version": "1.12.3",
   "entry": "expert.json",
   "requires": {
     "host_tools": [
       "canvas_get_document",
+      "canvas_production",
       "canvas_get_selection",
       "design_await_style_choice",
       "canvas_create_html",
@@ -18,7 +19,9 @@
       "design_jury_submit",
       "canvas_create_image",
       "canvas_create_video",
+      "canvas_compose_media_project",
       "canvas_create_layer_group",
+      "canvas_group_story_assets",
       "canvas_update_node",
       "canvas_delete_node",
       "design_catalog_search",

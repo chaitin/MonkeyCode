@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、控制面替身与加密凭据文件。
- * [OUTPUT]: 验证凭据交接、换发、角色隔离、撤销顺序和日志保密。
+ * [OUTPUT]: 验证凭据交接、换发、角色隔离、公开品牌无凭据、撤销顺序和日志保密。
  * [POS]: 跨进程的账号身份契约回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -62,8 +62,12 @@ test('handed-over tokens are sealed, refreshed before expiry, and revoked in ord
   const beforeHandoff = cp!.requests.length
   await host.request('_monkeyai/auth/credentials', { server: cp!.url, tokens: { accessToken: 'relogin-access', refreshToken: 'relogin-refresh', expiresAt: new Date(Date.now() + 7200_000).toISOString() } })
   await wire.request('_monkeyai/config/sync', {})
-  const afterHandoff = cp!.requests.slice(beforeHandoff).filter((request) => request.path.startsWith('/api/'))
+  const handoffRequests = cp!.requests.slice(beforeHandoff)
+  const afterHandoff = handoffRequests.filter((request) => request.path.startsWith('/api/v1/'))
   assert.ok(afterHandoff.length > 0 && afterHandoff.every((request) => request.authorization === 'Bearer relogin-access'), JSON.stringify(afterHandoff))
+  const branding = handoffRequests.filter((request) => request.path === '/api/auth/v1/branding')
+  assert.ok(branding.length > 0)
+  assert.ok(branding.every((request) => request.authorization === null), JSON.stringify(branding))
   assert.deepEqual(plaintextFiles(rt.profileDir, ['relogin-access', 'relogin-refresh']), [])
   await host.close()
   await page.close()

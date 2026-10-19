@@ -26,11 +26,24 @@ class Bridge extends EventEmitter {
     return { page }
   }
 }
+class Embedded extends EventEmitter {
+  connectionId = 'builtin-browser'
+  tools = [...BROWSER_LEGACY_TOOLS]
+  calls = []
+  active = true
+  action = async request => ({ page, data: request.tool === 'browser_snapshot' ? { snapshotId: 'snapshot1', nodes: [{ ref: 'e1', role: 'button', name: 'Run', depth: 0 }], truncated: false, omitted: 0 } : { inputDispatched: true } })
+  list(scope) { return scope.sessionId === 'session1' && scope.accountId === 'account1' ? [{ tabId: 77, ...page, active: this.active, windowId: 1 }] : [] }
+  async request(scope, request) {
+    this.calls.push({ scope, request })
+    return request.kind === 'execute' ? this.action(request) : { page }
+  }
+}
+const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 async function fixture(t, hello = {}, builtin = {}) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-browser-test-'))
   const bridge = new Bridge(), stores = new Map()
   const storeFor = account => { if (!stores.has(account)) stores.set(account, new BrowserOperationStore(join(root, account))); return stores.get(account) }
-  const service = new BrowserService(bridge, storeFor, builtin.research, builtin.open)
+  const service = new BrowserService(bridge, storeFor, builtin.research, builtin.open, builtin.control)
   await service.start()
   const descriptor = service.activateRuntime('account1')
   const register = (sessionId = 'session1', extra = {}) => service.register({ sessionId, mode: 'auto', enabled: true, supportsImages: true, tools: BROWSER_TOOL_NAMES, ...extra })
@@ -60,6 +73,122 @@ async function fixture(t, hello = {}, builtin = {}) {
   t.after(async () => { await service.close(); rmSync(root, { recursive: true, force: true }) })
   return { root, bridge, service, descriptor, register, grant, attach, call, live, store: storeFor('account1'), scope: { accountId: 'account1', sessionId: 'session1' } }
 }
+
+test('built-in pages use the existing MCP lifecycle without an extension or foreground controls', async t => {
+  const embedded = new Embedded()
+  const f = await fixture(t, {}, { control: embedded })
+  f.bridge.emit('disconnected', 'connection1')
+  f.register('session2')
+  const tabs = (await f.call('browser_tabs', {}, 'builtin-list')).data
+  assert.equal(tabs.length, 1)
+  const tab = tabs[0]
+  assert.equal(tab.connectionId, 'builtin-browser')
+  assert.equal(tab.active, true)
+  assert.equal(tab.tools.includes('browser_focus_tab'), false)
+  assert.equal((await f.call('browser_tabs', {}, 'other-list', 'session2')).data.length, 0)
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'other-snapshot', 'session2')).error.code, 'tab_not_granted')
+  const snapshot = await f.call('browser_snapshot', { tabId: tab.id }, 'builtin-snapshot')
+  assert.equal(snapshot.outcome, 'succeeded')
+  assert.equal(snapshot.data.snapshotId, 'snapshot1')
+  const args = { tabId: tab.id, snapshotId: 'snapshot1', ref: 'e1' }
+  assert.equal((await f.call('browser_click', args, 'builtin-click')).outcome, 'succeeded')
+  assert.equal((await f.call('browser_click', args, 'builtin-click')).outcome, 'succeeded')
+  assert.equal(embedded.calls.filter(call => call.request.tool === 'browser_click').length, 1, 'durable replay must not click twice')
+  embedded.active = false
+  assert.equal((await f.call('browser_tabs', {}, 'closed-panel-list')).data[0].active, false)
+  await f.service.control(f.scope, tab.id, 'pause')
+  assert.equal((await f.call('browser_click', args, 'paused-click')).error.code, 'paused')
+  await f.service.control(f.scope, tab.id, 'resume')
+  assert.equal((await f.call('browser_click', args, 'resumed-click')).outcome, 'succeeded')
+  f.register('session1', { tools: ['browser_tabs', 'browser_snapshot'] })
+  assert.equal((await f.call('browser_click', args, 'disabled-click')).error.code, 'browser_tools_disabled')
+  f.register()
+  assert.equal((await f.call('browser_download', { tabId: tab.id, url: page.url }, 'unsupported')).error.code, 'unsupported_capability')
+  embedded.emit('event', f.scope, { kind: 'tab', grantId: tab.id, reason: 'browser_disconnected' })
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'closed-page')).error.code, 'browser_disconnected')
+  assert.equal(f.bridge.executions.length, 0, 'built-in calls never dispatch to the native extension')
+})
+
+test('built-in host navigation and research cannot bypass pause, takeover, unknown outcomes or revocation', async t => {
+  const navigated = [], embedded = new Embedded()
+  let f
+  f = await fixture(t, {}, {
+    control: embedded,
+    open: (scope, url, signal) => f.service.withBuiltinPage(scope, 77, 'browser_builtin_open', signal, async () => { navigated.push(url); return { url, title: 'Page', text: 'body' } }),
+    research: (scope, queries, signal) => f.service.withBuiltinPage(scope, 77, 'browser_research', signal, async () => { navigated.push(...queries); return [] }),
+  })
+  f.bridge.emit('disconnected', 'connection1')
+  const tab = (await f.call('browser_tabs', {}, 'list')).data[0]
+  await f.attach(tab)
+  let seq = 0
+  const hostCalls = () => Promise.all([
+    f.call('browser_builtin_open', { url: page.url }, 'open-' + ++seq),
+    f.call('browser_research', { queries: ['one', 'two', 'three'] }, 'search-' + ++seq),
+  ])
+  for (const [action, code] of [['pause', 'paused'], ['takeOver', 'user_control']]) {
+    await f.service.control(f.scope, tab.id, action)
+    assert.ok((await hostCalls()).every(result => result.error.code === code))
+    assert.equal(navigated.length, 0)
+  }
+  await f.service.control(f.scope, tab.id, 'resume')
+  assert.ok((await hostCalls()).every(result => result.outcome === 'succeeded'))
+  assert.equal(navigated.length, 4)
+  embedded.action = async () => { throw new BrowserControlError('browser_disconnected', '', true) }
+  await f.call('browser_click', { tabId: tab.id, snapshotId: 'snapshot1', ref: 'e1' }, 'unknown-click')
+  assert.ok((await hostCalls()).every(result => result.error.code === 'outcome_unknown'))
+  assert.equal(navigated.length, 4)
+  const unknown = f.live()[0]
+  await f.service.control(f.scope, tab.id, 'resolveUnknown', unknown.unknownOperationId, unknown.revision)
+  await f.service.control(f.scope, tab.id, 'revoke')
+  assert.ok((await hostCalls()).every(result => result.error.code === 'browser_disconnected'))
+  assert.equal(navigated.length, 4)
+})
+
+test('built-in host reads share the interaction queue and pause cancels an in-flight research wait', async t => {
+  const embedded = new Embedded(), entered = deferred(), clickStarted = deferred(), releaseClick = deferred(), researchStarted = deferred()
+  const events = []
+  let f
+  f = await fixture(t, {}, {
+    control: embedded,
+    open: (scope, url, signal) => {
+      entered.resolve()
+      return f.service.withBuiltinPage(scope, 77, 'browser_builtin_open', signal, async () => { events.push('open'); return { url, title: 'Page', text: 'body' } })
+    },
+    research: (scope, _queries, signal) => f.service.withBuiltinPage(scope, 77, 'browser_research', signal, async current => {
+      researchStarted.resolve()
+      return new Promise((_, reject) => current.addEventListener('abort', () => reject(new BrowserControlError('cancelled')), { once: true }))
+    }),
+  })
+  f.bridge.emit('disconnected', 'connection1')
+  const tab = (await f.call('browser_tabs', {}, 'list')).data[0]
+  await f.attach(tab)
+  embedded.action = async () => { events.push('click-start'); clickStarted.resolve(); await releaseClick.promise; events.push('click-end'); return { page, data: { inputDispatched: true } } }
+  const click = f.call('browser_click', { tabId: tab.id, snapshotId: 'snapshot1', ref: 'e1' }, 'click')
+  await clickStarted.promise
+  const open = f.call('browser_builtin_open', { url: page.url }, 'open')
+  await entered.promise
+  assert.deepEqual(events, ['click-start'])
+  releaseClick.resolve()
+  assert.equal((await click).outcome, 'succeeded')
+  assert.equal((await open).outcome, 'succeeded')
+  assert.deepEqual(events, ['click-start', 'click-end', 'open'])
+  const search = f.call('browser_research', { queries: ['one', 'two', 'three'] }, 'search')
+  await researchStarted.promise
+  await f.service.control(f.scope, tab.id, 'pause')
+  assert.equal((await search).outcome, 'cancelled')
+  assert.equal(f.live()[0].state, 'paused')
+})
+
+test('pausing a visible built-in page does not block an independent hidden research page', async t => {
+  const embedded = new Embedded(), f = await fixture(t, {}, { control: embedded })
+  f.bridge.emit('disconnected', 'connection1')
+  const tab = (await f.call('browser_tabs', {}, 'list')).data[0]
+  await f.attach(tab)
+  await f.service.control(f.scope, tab.id, 'pause')
+  let ran = false
+  await f.service.withBuiltinPage(f.scope, 88, 'browser_research', new AbortController().signal, async () => { ran = true })
+  assert.equal(ran, true)
+})
 
 test('MCP rejects missing authentication, webpage origins and forged tool identities', async t => {
   const f = await fixture(t)

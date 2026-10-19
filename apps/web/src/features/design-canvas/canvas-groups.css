@@ -31,10 +31,12 @@
 .design-canvas-group-preview > div { display: flex; align-items: center; gap: .6em; min-width: 0; }
 .design-canvas-group-preview > div > :first-child { width: .4em; height: .4em; border-radius: 50%; background: currentColor; opacity: .4; flex-shrink: 0; }
 .design-canvas-group-preview > div > :last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.design-canvas-group-card > button { display: inline-flex; align-items: center; align-self: flex-end; flex-shrink: 0; gap: .45em; margin-top: auto; padding: .5em .75em; border: 1px solid var(--border); border-radius: .6em; background: var(--background); color: inherit; font-size: .85em; white-space: nowrap; cursor: pointer; pointer-events: auto; }
-.design-canvas-group-card > button > svg { flex-shrink: 0; }
-.design-canvas-group-card > button:hover { background: var(--accent); color: var(--accent-foreground); }
-.design-canvas-group-card > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.design-canvas-group-actions { display: flex; justify-content: flex-end; gap: .5em; margin-top: auto; flex-shrink: 0; }
+.design-canvas-group-card > button, .design-canvas-group-actions > button { display: inline-flex; align-items: center; align-self: flex-end; flex-shrink: 0; gap: .45em; margin-top: auto; padding: .5em .75em; border: 1px solid var(--border); border-radius: .6em; background: var(--background); color: inherit; font-size: .85em; white-space: nowrap; cursor: pointer; pointer-events: auto; }
+.design-canvas-group-card > button > svg, .design-canvas-group-actions > button > svg { flex-shrink: 0; }
+.design-canvas-group-card > button:hover, .design-canvas-group-actions > button:hover:not(:disabled) { background: var(--accent); color: var(--accent-foreground); }
+.design-canvas-group-actions > button:disabled { opacity: .45; cursor: not-allowed; }
+.design-canvas-group-card > button:focus-visible, .design-canvas-group-actions > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .design-canvas-group-breadcrumb {
   position: absolute;
   top: 14px;
@@ -45,22 +47,24 @@
   align-items: center;
   gap: 4px;
   max-width: calc(100% - 160px);
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--background) 94%, transparent);
+  min-height: 40px;
+  padding: 3px 8px 3px 4px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--background) 96%, white);
   backdrop-filter: blur(12px);
-  box-shadow: 0 2px 4px #00000004, 0 6px 20px #00000008;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 16px rgb(0 0 0 / 0.06);
   color: var(--foreground);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .design-canvas-group-breadcrumb svg { flex-shrink: 0; }
-.design-canvas-group-breadcrumb > button { display: inline-flex; align-items: center; flex-shrink: 0; gap: 6px; min-height: 32px; padding: 6px 9px; border-radius: 8px; color: var(--muted-foreground); font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color .15s, color .15s; }
-.design-canvas-group-breadcrumb > button:hover { background: var(--accent); color: var(--accent-foreground); text-decoration: none; }
+.design-canvas-group-breadcrumb > button { display: inline-flex; align-items: center; flex-shrink: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--muted-foreground); font: inherit; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color .15s, color .15s; }
+.design-canvas-group-breadcrumb > button:hover { background: var(--muted); color: var(--foreground); text-decoration: none; }
 .design-canvas-group-breadcrumb > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.design-canvas-group-breadcrumb-separator { color: var(--muted-foreground); opacity: .5; }
-.design-canvas-group-breadcrumb > strong { display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 32px; padding: 6px 10px; border-radius: 8px; background: color-mix(in oklab, var(--muted) 65%, transparent); font-weight: 500; }
+.design-canvas-group-breadcrumb-separator { flex-shrink: 0; color: var(--muted-foreground); opacity: .5; font-weight: 400; }
+.design-canvas-group-breadcrumb > strong { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 0 8px; font-weight: 500; }
 .design-canvas-group-breadcrumb > strong > svg { color: var(--muted-foreground); }
 .design-canvas-group-breadcrumb > strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .design-canvas-group-breadcrumb.is-group-leave-target { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent), 0 3px 12px #00000008; }

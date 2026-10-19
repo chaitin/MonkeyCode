@@ -34,7 +34,7 @@ OpenDesign 上游仓库：`/Users/caiqj/project/company/baizhiyun/open-design/od
 
 ## 内置 Drama Skills
 
-`skills/short-drama*/` 来自 https://github.com/zenstory-ai/drama-skills，固定提交 `c2426e03c0e7722bebcc6a488b6658dc38c65ac3`，MIT 授权，每个技能目录附上游 LICENSE。保留 11 个技能的 SKILL.md、参考资料和模板，在入口添加 MonkeyAI 适配说明；不分发上游 scripts/、Dashboard 或供应商 adapter。当前开放文本创作流程，produce/edit 仅作计划参考，禁止执行外部生产。`rules/text-whiteboard-contract.md` 是 MonkeyAI 自有画布集成契约。
+`skills/short-drama*/` 来自 https://github.com/zenstory-ai/drama-skills，固定提交 `c2426e03c0e7722bebcc6a488b6658dc38c65ac3`，MIT 授权，每个技能目录附上游 LICENSE。保留 11 个技能的 SKILL.md、参考资料和模板，在入口添加 MonkeyAI 适配说明；不分发上游 scripts/、Dashboard 或供应商 adapter。MonkeyAI 1.12.1 在本地适配中包含整片连续性规划、分镜图预审、镜头与生成任务解耦及原生媒体工程组装，并增加通过原生画布工具按真实来源与类别自动收纳分镜、角色图、场景图及分镜图，并按本轮触发文稿就近放置结果与收纳卡，提供视野外新增结果定位，并逐镜原子、增量保存和按真实节点恢复参数截断后的缺失镜头；这些是 MonkeyAI 自有实现，不宣称来自上游或属于行业标准。媒体生产须明确授权，使用当前 Host 工具，不执行上游生产脚本。`rules/text-whiteboard-contract.md` 与 `skills/short-drama-storyboard/references/short-drama-continuity.md` 是自有画布集成契约。
 
 ## 明确未迁移
 

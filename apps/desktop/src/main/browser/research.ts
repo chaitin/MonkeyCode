@@ -30,6 +30,8 @@ export interface BrowserResearchResult {
   pageQuery?: string
 }
 
+export type BrowserPageAccess = <T>(scope: BrowserScope, rawTabId: number, tool: 'browser_research' | 'browser_builtin_open', signal: AbortSignal, run: (signal: AbortSignal) => Promise<T>) => Promise<T>
+
 const SEARCH_ENDPOINT = 'https://www.baidu.com/s?wd='
 const BACKGROUND_TAB = 'agent-background'
 const MAX_HITS = 8
@@ -45,6 +47,10 @@ export function reportEmbeddedBrowserVisibility(scope: BrowserScope, visible: bo
 
 export function bindEmbeddedBrowser(host: BrowserHost): void {
   embedded = host
+}
+
+export function embeddedBrowserPages(scope: BrowserScope): ReturnType<BrowserHost['automationPages']> {
+  return embedded?.automationPages(scope) ?? []
 }
 
 function clean(value: unknown, max: number): string {
@@ -144,7 +150,7 @@ export class BrowserResearch {
     if (application) return application
     const window = BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed())
     return window ? workspaceOwner(window.webContents) ?? undefined : undefined
-  }) {}
+  }, private readonly access: BrowserPageAccess = (_scope, _tabId, _tool, signal, run) => run(signal)) {}
 
   private target(scope: BrowserScope, foreground: boolean): BrowserScope & { tabId: string } {
     return { ...scope, tabId: foreground ? 'main' : BACKGROUND_TAB }
@@ -162,14 +168,18 @@ export class BrowserResearch {
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
     // 可见状态只来自客户端，Agent 不能通过参数或工具改变面板开关。
     const foreground = this.visibility(scope).visible
-    if (foreground) this.presentResearch(owner, scope, url.href)
     const target = this.target(scope, foreground)
     const contents = embedded.contents(owner, target)
-    if (!foreground) embedded.hide(owner, target)
-    const loading = waitForLoad(contents, url.href, signal)
-    embedded.navigate(owner, target, url.href)
-    await loading
-    return readArticle(contents)
+    return this.access(scope, contents.id, 'browser_builtin_open', signal, async current => {
+      if (current.aborted) throw new Error('cancelled')
+      if (foreground && this.visibility(scope).visible) this.presentResearch(owner, scope, url.href)
+      if (!foreground) embedded!.hide(owner, target)
+      const loading = waitForLoad(contents, url.href, current)
+      embedded!.navigate(owner, target, url.href)
+      await loading
+      if (current.aborted) throw new Error('cancelled')
+      return readArticle(contents)
+    })
   }
 
   async search(scope: BrowserScope, queries: string[], signal: AbortSignal): Promise<BrowserResearchResult[]> {
@@ -183,14 +193,18 @@ export class BrowserResearch {
       const url = searchUrl(query)
       // 每条查询重新读取用户选择，关闭面板不打断检索。
       const foreground = this.visibility(scope).visible
-      if (foreground) this.presentResearch(owner, scope, url)
       const target = this.target(scope, foreground)
       const contents = embedded.contents(owner, target)
-      if (!foreground) embedded.hide(owner, target)
-      const loading = waitForLoad(contents, url, signal)
-      embedded.navigate(owner, target, url)
-      await loading
-      const parsed = await readSearch(contents, query)
+      const parsed = await this.access(scope, contents.id, 'browser_research', signal, async current => {
+        if (current.aborted) throw new Error('cancelled')
+        if (foreground && this.visibility(scope).visible) this.presentResearch(owner, scope, url)
+        if (!foreground) embedded!.hide(owner, target)
+        const loading = waitForLoad(contents, url, current)
+        embedded!.navigate(owner, target, url)
+        await loading
+        if (current.aborted) throw new Error('cancelled')
+        return readSearch(contents, query)
+      })
       results.push({ query, hits: parsed.hits, summary: parsed.summary, searchUrl: parsed.pageUrl, pageQuery: parsed.pageQuery })
     }
     return results

@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖媒体后端、图像处理、会话模型与产物存储。
- * [OUTPUT]: 提供图片、视频及派生媒体操作，并按调用绑定取消信号。
+ * [OUTPUT]: 提供图片、视频及派生媒体操作、无凭据的图片/视频模型配置查询，并按调用绑定取消信号。
  * [POS]: 媒体业务层；请求取消只作用于该调用的网络与后续保存，不修改共享服务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { MAX_VIDEO_REFERENCES, codePointLength, videoConditionMatches } from '@monkeyai/protocol'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import { backendEditParameters, backendUpscaleParameters, generateBackendImage } from './backend.ts'
@@ -55,14 +56,30 @@ export class MediaService {
     return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), preserveQuality: options.preserveQuality }, undefined, options)
   }
 
+  async getImageModel(sessionId: string, modelId?: string) {
+    const config = await this.model(sessionId, { model: modelId })
+    return { model: config.id, image_config: config.config ?? null }
+  }
+
+  async getVideoModel(sessionId: string, args: Record<string, unknown>) {
+    if (Object.keys(args).some(key => key !== 'model')) throw new Error('invalid_media_video_model_query')
+    const config = await this.videoModel(sessionId, optionalString(args.model, 200, 'invalid_media_video_model'))
+    return { model: config.id, provider_model: config.model, video_config: config.config ?? null }
+  }
+
   async generateVideo(sessionId: string, args: Record<string, unknown>, progress?: (status: string, elapsedMs: number) => void, taskOptions: MediaTaskOptions = {}) {
-    const prompt = requiredString(args.prompt, 2_000, 'invalid_media_generate_video')
     const mode = videoMode(args.mode)
     const model = optionalString(args.model, 200, 'invalid_media_video_model')
-    const references = taskOptions.resume ? [] : await videoReferences(args.references, sourcePath => this.deps.readSource(sessionId, sourcePath, { allowCanvasSvg: true }))
+    const references = taskOptions.resume ? [] : await videoReferences(args.references, (sourcePath, role) => this.deps.readSource(sessionId, sourcePath, role === 'reference_audio' ? { referenceMedia: 'audio' } : role === 'reference_video' ? { referenceMedia: 'video' } : { allowCanvasSvg: true }))
     if (!taskOptions.resume) validateVideoReferences(mode, references)
     const config = resumeModel(await this.videoModel(sessionId, taskOptions.resume?.modelId ?? model), taskOptions)
-    const input: GenerateVideoInput = { model, prompt, mode, parameters: mediaParameters(args), references }
+    const parameters = { ...config.config?.defaults?.[mode], ...mediaParameters(args) }
+    const required = config.config?.prompt_required_when
+    const promptRequired = required ? required.some(condition => videoConditionMatches(condition, mode, parameters)) : true
+    if (typeof args.prompt !== 'string' || codePointLength(args.prompt) > (config.config?.prompt_max_characters ?? 2000) || !taskOptions.resume && promptRequired && !args.prompt.trim()) throw new Error('invalid_media_generate_video')
+    const prompt = args.prompt.trim()
+    if (!taskOptions.resume) validateVideoReferences(mode, references, config)
+    const input: GenerateVideoInput = { model, prompt, mode, parameters: taskOptions.resume ? mediaParameters(args) : parameters, references }
     const generated = await generateBackendVideo(config, input, this.deps.fetch, this.deps.log, progress, taskOptions)
     const artifact = await this.deps.saveArtifact(sessionId, {
       data: generated.data,
@@ -314,30 +331,49 @@ function videoMode(value: unknown): GenerateVideoInput['mode'] {
   if (value === 'text_to_video' || value === 'image_to_video' || value === 'last_frame_to_video' || value === 'first_last_to_video' || value === 'reference_image_to_video') return value
   throw new Error('invalid_media_generate_video')
 }
-async function videoReferences(value: unknown, read: (sourcePath: string) => Promise<MediaSource> | MediaSource): Promise<VideoReferenceInput[]> {
+async function videoReferences(value: unknown, read: (sourcePath: string, role: VideoReferenceInput['role']) => Promise<MediaSource> | MediaSource): Promise<VideoReferenceInput[]> {
   if (value === undefined) return []
-  if (!Array.isArray(value) || value.length > 9) throw new Error('invalid_media_video_references')
+  if (!Array.isArray(value) || value.length > MAX_VIDEO_REFERENCES) throw new Error('invalid_media_video_references')
   return Promise.all(value.map(async item => {
-    if (!record(item) || Object.keys(item).some(key => key !== 'role' && key !== 'source_path')) throw new Error('invalid_media_video_references')
+    if (!record(item) || Object.keys(item).some(key => !['role', 'source_path', 'start_seconds', 'require_audio'].includes(key))) throw new Error('invalid_media_video_references')
     const role = item.role
-    if (role !== 'first_frame' && role !== 'last_frame' && role !== 'reference_image') throw new Error('invalid_media_video_references')
+    if (role !== 'first_frame' && role !== 'last_frame' && role !== 'reference_image' && role !== 'reference_audio' && role !== 'reference_video') throw new Error('invalid_media_video_references')
+    if (role !== 'reference_video' && (item.start_seconds !== undefined || item.require_audio !== undefined)) throw new Error('invalid_media_video_references')
+    if (item.start_seconds !== undefined && (typeof item.start_seconds !== 'number' || !Number.isFinite(item.start_seconds) || item.start_seconds < 0)) throw new Error('invalid_media_video_references')
+    if (item.require_audio !== undefined && typeof item.require_audio !== 'boolean') throw new Error('invalid_media_video_references')
     const sourcePath = requiredString(item.source_path, 2_000, 'invalid_media_video_references')
-    return { role, source: await videoReferenceSource(await read(sourcePath)) }
+    const source = await read(sourcePath, role)
+    if (role === 'reference_audio' || role === 'reference_video') {
+      if (!source.mimeType.startsWith(role === 'reference_audio' ? 'audio/' : 'video/')) throw new Error('invalid_media_video_references')
+      return { role, source, ...(item.start_seconds === undefined ? {} : { start_seconds: item.start_seconds as number }), ...(item.require_audio === undefined ? {} : { require_audio: item.require_audio as boolean }) }
+    }
+    return { role, source: await videoReferenceSource(source) }
   }))
 }
-/** 视频后端只收 PNG/JPEG：画布上的 webp/gif/svg 参考图在这里统一转成 PNG，不让素材格式决定能不能生成。 */
+/** 图片参考只收 PNG/JPEG：webp/gif/svg 在这里统一转成 PNG；音视频参考不进入图片处理。 */
 async function videoReferenceSource(source: MediaSource): Promise<MediaSource> {
   return ['image/png', 'image/jpeg'].includes(source.mimeType) ? source : normalizeImage(source)
 }
-function validateVideoReferences(mode: GenerateVideoInput['mode'], references: VideoReferenceInput[]): void {
+function validateVideoReferences(mode: GenerateVideoInput['mode'], references: VideoReferenceInput[], config?: ResolvedVideoModel): void {
   const roles = references.map(reference => reference.role)
   const count = (role: VideoReferenceInput['role']) => roles.filter(value => value === role).length
   const valid = mode === 'text_to_video' ? references.length === 0
     : mode === 'image_to_video' ? references.length === 1 && count('first_frame') === 1
       : mode === 'last_frame_to_video' ? references.length === 1 && count('last_frame') === 1
         : mode === 'first_last_to_video' ? references.length === 2 && count('first_frame') === 1 && count('last_frame') === 1
-          : references.length >= 1 && references.length <= 9 && count('reference_image') === references.length
+          : references.length >= 1 && references.length <= MAX_VIDEO_REFERENCES && references.every(reference => reference.role.startsWith('reference_'))
   if (!valid) throw new Error('invalid_media_video_references')
+  if (!config) return
+  const modeSpec = config.config?.reference_modes?.find(spec => spec.mode === mode)
+  if (modeSpec && (modeSpec.required_roles.some(role => !roles.includes(role as VideoReferenceInput['role'])) || roles.some(role => ![...modeSpec.required_roles, ...modeSpec.optional_roles].includes(role)))) throw new Error('invalid_media_video_references')
+  for (const reference of references) {
+    const spec = config.config?.references?.find(spec => spec.role === reference.role)
+    if (!spec) {
+      if (reference.role === 'reference_audio' || reference.role === 'reference_video' || mode === 'reference_image_to_video' && count('reference_image') > 9) throw new Error('invalid_media_video_references')
+      continue
+    }
+    if (count(reference.role) > spec.max_count || spec.mime?.length > 0 && !spec.mime.includes(reference.source.mimeType) || reference.source.data.length > spec.max_bytes) throw new Error('invalid_media_video_references')
+  }
 }
 function processedParameters(args: Record<string, unknown>): Record<string, unknown> { const parameters = mediaParameters(args); if (parameters.quality === '4K') throw new Error('media_processed_image_size_too_large'); return { ...parameters, quality: parameters.quality ?? '1K' } }
 function isCutoutQualityError(error: unknown): boolean {

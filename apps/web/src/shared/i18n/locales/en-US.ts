@@ -264,6 +264,7 @@ export default {
   design: {
     remoteUnavailable: 'Remote windows do not support creating design tasks yet. Standard tasks remain available.',
     remoteHistoryOnly: 'You can view this design session’s history, approvals and files. Use the execution device to edit the canvas or continue designing.',
+    comingSoon: 'Not available yet', templatesLoadFailed: 'Templates could not be loaded. Retry, or describe your task to start without one.',
     taskMode: 'Task mode', primaryCategory: 'Primary design category', secondaryCategory: 'Secondary design category', clearPrimaryCategory: 'Clear primary category', selectType: 'Select a design type first', posterDesign: 'Poster design', logoDesign: 'Logo design', brandDesign: 'Brand design', memeDesign: 'Meme design', imageGeneration: 'Image generation', prototypeDesign: 'Web prototype design', pptxDesign: 'PPTX design', videoGeneration: 'Video generation', gameDesign: 'Game design', audioDesign: 'Audio design', webPrototype: 'Web prototype', standardTask: 'Standard task', designTask: 'Design task', type: 'Design type', category: 'Design category', unavailable: 'Unavailable', previousExamples: 'View previous examples', nextExamples: 'View next examples',
     prototypeTemplateRequest: 'Create a web prototype using the files and assets in the selected “{{name}}” template bundle.', pptxTemplateRequest: 'Create a PPTX presentation using the files and assets in the selected “{{name}}” template bundle.', templateStyle: 'Template style and requirements: ',
     template: 'Template', optional: 'Optional', chooseTemplate: 'Choose template', designSystem: 'Design system', whenNoTemplate: 'Without a template', chooseDesignSystem: 'Choose design system', resources: 'Design resources', notSelected: 'Not selected', notConnected: 'Not connected',
@@ -549,7 +550,7 @@ export default {
     title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
-      open: 'Open browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser',
+      open: 'Open browser', close: 'Collapse browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser',
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or click a local server link in the terminal.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
       errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid HTTP or HTTPS URL.', load: 'Could not load this page. Check the URL or start the local server.' },
     },

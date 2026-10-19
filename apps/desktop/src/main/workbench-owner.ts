@@ -20,6 +20,7 @@ export interface WorkspaceOwner {
   focus(): void
   on: EventEmitter['on']
   once: EventEmitter['once']
+  removeListener: EventEmitter['removeListener']
 }
 
 /** 原生对话框仍接收真实窗口；页面身份不随显示容器变化。 */

@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖媒体能力的数据边界。
- * [OUTPUT]: 提供媒体模型、请求、产物、可恢复任务引用和依赖类型。
+ * [OUTPUT]: 提供带模式默认值/条件规则的媒体模型、多模态参考请求、产物、可恢复任务引用和依赖类型。
  * [POS]: 媒体服务与后端适配器的共享契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { ImageModelConfig } from '@monkeyai/protocol'
+import type { ImageModelConfig, VideoModelConfig } from '@monkeyai/protocol'
 
 export interface ResolvedMediaModel {
   id: string
@@ -23,11 +23,7 @@ export interface ResolvedVideoModel {
   baseUrl: string
   apiKey: string
   model: string
-  config?: {
-    modes: GenerateVideoInput['mode'][]
-    limits?: Partial<Record<GenerateVideoInput['mode'], Record<string, { choices?: unknown[]; min?: number; max?: number; step?: number }>>>
-    params: Array<{ name: string; type: string; choices?: unknown[]; min?: number; max?: number; step?: number }>
-  }
+  config?: Pick<VideoModelConfig, 'modes' | 'params'> & Partial<Omit<VideoModelConfig, 'modes' | 'params'>>
   headers?: Record<string, string>
   timeoutMs?: number
 }
@@ -67,8 +63,11 @@ export interface GenerateImageInput {
 }
 
 export interface VideoReferenceInput {
-  role: 'first_frame' | 'last_frame' | 'reference_image'
+  role: 'first_frame' | 'last_frame' | 'reference_image' | 'reference_audio' | 'reference_video'
   source: MediaSource
+  /** 以下两项仅 reference_video 使用；省略时保留上游默认行为。 */
+  start_seconds?: number
+  require_audio?: boolean
 }
 
 export interface GenerateVideoInput {
@@ -103,7 +102,7 @@ export interface SaveMediaArtifactInput {
 export interface MediaServiceDeps {
   resolveModel(sessionId: string, modelId?: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
   resolveVideoModel?(sessionId: string, modelId?: string): ResolvedVideoModel | null | Promise<ResolvedVideoModel | null>
-  readSource(sessionId: string, sourcePath: string, options?: { allowCanvasSvg?: boolean }): MediaSource | Promise<MediaSource>
+  readSource(sessionId: string, sourcePath: string, options?: { allowCanvasSvg?: boolean; referenceMedia?: 'audio' | 'video' }): MediaSource | Promise<MediaSource>
   saveArtifact(sessionId: string, input: SaveMediaArtifactInput): GeneratedMediaArtifact | Promise<GeneratedMediaArtifact>
   fetch?: typeof globalThis.fetch
   log?: (line: string) => void

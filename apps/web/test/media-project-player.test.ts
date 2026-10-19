@@ -138,7 +138,7 @@ async function hoverPlayer(t: TestContext, projectKind = 'video', empty = false)
     frames.clear()
     callbacks.forEach(callback => callback(now))
   })
-  const toggle = () => React.act(async () => container.querySelector<HTMLButtonElement>('.media-project-player-controls button:nth-child(2)')!.click())
+  const toggle = () => React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="播放媒体工程"], [aria-label="暂停媒体工程"]')!.click())
   const playing = () => Boolean(container.querySelector('[aria-label="暂停媒体工程"]'))
   const slider = () => container.querySelector<HTMLInputElement>('[aria-label="媒体工程播放位置"]')!
   return { container, player, pointer, tick, toggle, playing, slider, frames }
@@ -173,6 +173,26 @@ test('canvas video projects preview silently on hover, loop, and pause in place 
   await f.pointer('pointerover')
   await f.tick(500)
   assert.equal(f.slider().value, '1000', '重新悬浮从暂停位置继续')
+})
+
+test('canvas video projects use the video overlay instead of a layout-consuming footer', async t => {
+  const f = await hoverPlayer(t)
+  const controls = f.container.querySelector<HTMLElement>('.video-playback-controls')!
+  assert.ok(controls)
+  assert.equal(controls.hidden, true)
+  assert.equal(f.container.querySelector('.media-project-player-controls'), null)
+  assert.equal(f.player.tabIndex, 0, '键盘可先聚焦画面再进入播放控件')
+  await f.pointer('pointerover')
+  assert.equal(controls.hidden, false)
+  assert.ok(controls.querySelector('[aria-label="全屏播放"]'))
+  assert.ok(f.slider().classList.contains('video-playback-progress'))
+  assert.equal(controls.querySelector('.video-playback-time')!.textContent, '00:00 / 00:06')
+  await React.act(async () => controls.querySelector<HTMLButtonElement>('[aria-label="开启声音"]')!.click())
+  assert.equal(f.playing(), true)
+  assert.equal(f.container.querySelector('video')!.muted, false)
+  await f.pointer('pointerout', document.body)
+  assert.equal(controls.hidden, true)
+  assert.equal(f.playing(), true, '开启声音会接管悬浮预览，移开后继续播放')
 })
 
 test('manual project playback is audible and survives pointer leave, but manual pause wins over hover', async t => {

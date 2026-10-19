@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供BrowserPane，提供会话浏览器的标签、地址导航与内容模式。
+ * [OUTPUT]: 提供 BrowserPane，恢复宿主已有标签并消费显式导航，重挂载不刷新网页。
  * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,6 +45,13 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const [tabs, setTabs] = useState<{ id: string; title: string }[]>([{ id: 'main', title: '' }])
   const [activeTab, setActiveTab] = useState('main')
   const navigated = useRef<number | null>(null)
+  const scopeKey = JSON.stringify([scope.accountId, scope.sessionId])
+  const [restored, setRestored] = useState<{ scope: string; ok: boolean } | null>(null)
+  const restoring = useRef(false)
+  const [restoreVersion, setRestoreVersion] = useState(0)
+  const hydrated = restored?.scope === scopeKey
+  const navigationRef = useRef(navigation)
+  navigationRef.current = navigation
   const activeTabRef = useRef(activeTab)
   const tabStates = useRef(new Map<string, BrowserState>())
   const pendingFocus = useRef(false)
@@ -67,7 +74,52 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     tabStates.current.clear()
     navigated.current = null
     separateTabs.current = false
+    setRestored(null)
   }, [scope.accountId, scope.sessionId])
+  useEffect(() => {
+    if (!active) return
+    let current = true
+    restoring.current = true
+    setRestored(null)
+    const before = new Map(tabStates.current)
+    if (host.kind !== 'electron' || !host.browser) {
+      restoring.current = false
+      setRestored({ scope: scopeKey, ok: true })
+      return
+    }
+    void host.browser.restore(scope).then(saved => {
+      if (!current) return
+      const states = new Map(saved.tabs.map(tab => {
+        const id = tab.tabId || 'main', latest = tabStates.current.get(id)
+        return [id, latest && latest !== before.get(id) ? latest : tab] as const
+      }))
+      tabStates.current = states
+      setTabs([{ id: 'main', title: states.get('main')?.title || '' }, ...[...states].filter(([id]) => id !== 'main').map(([id, tab]) => ({ id, title: tab.title || '' }))])
+      const selected = states.has(saved.activeTabId) ? saved.activeTabId : 'main'
+      activeTabRef.current = selected
+      setActiveTab(selected)
+      const next = states.get(selected) ?? null
+      setState(next)
+      setUrl(next && next.url !== 'about:blank' ? next.url : '')
+      setError(next?.error ? 'load' : null)
+      separateTabs.current = true
+      const request = navigationRef.current
+      if (request) {
+        try {
+          const expected = browserUrl(request.url)
+          if ([...states.values()].some(tab => tab.navigation?.id === request.id && tab.navigation.url === expected)) navigated.current = request.id
+        } catch { /* 非法地址由导航入口显示地址错误，不把恢复已有页面判为失败。 */ }
+      }
+      restoring.current = false
+      setRestored({ scope: scopeKey, ok: true })
+    }).catch(() => {
+      if (!current) return
+      restoring.current = false
+      setError('host')
+      setRestored({ scope: scopeKey, ok: false })
+    })
+    return () => { current = false }
+  }, [scope.accountId, scope.sessionId, active, restoreVersion])
   const accept = (next: BrowserState) => {
     if (visibleContent || next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
     const tabId = next.tabId || 'main'
@@ -115,17 +167,18 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     }).catch(() => {})
     return () => { current = false }
   }, [active, visibleContent])
-  const navigate = async (input: string) => {
+  const navigate = async (input: string, navigationId?: number) => {
     try {
       const normalized = browserUrl(input)
       setUrl(normalized === 'about:blank' ? '' : normalized)
       if (!host.browser) throw new Error('host')
-      accept(await host.browser.navigate(targetRef.current, normalized))
+      accept(await host.browser.navigate(targetRef.current, normalized, navigationId))
     } catch (error) {
       setError((error as Error).message === 'invalid_browser_url' ? 'url' : 'host')
     }
   }
   useEffect(() => {
+    if (!hydrated || !restored?.ok || restoring.current) return
     if (visibleContent && navigation) {
       setUrl(navigation.url)
       setState(null)
@@ -135,9 +188,9 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     }
     if (!active || !navigation || navigated.current === navigation.id) return
     navigated.current = navigation.id
-    if (design) void loadTab('main', navigation.url)
-    else void navigate(navigation.url)
-  }, [active, navigation?.id, scope.accountId, scope.sessionId, visibleContent, design, activeTab])
+    if (design) void loadTab('main', navigation.url, navigation.id)
+    else void navigate(navigation.url, navigation.id)
+  }, [active, navigation?.id, scope.accountId, scope.sessionId, visibleContent, design, activeTab, restored])
   const action = (action: 'back' | 'forward' | 'reload' | 'stop' | 'download') => {
     address.current?.blur()
     if (visibleContent) {
@@ -175,12 +228,12 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const rememberTab = () => {
     if (state) tabStates.current.set(activeTabRef.current, { ...state, tabId: activeTabRef.current })
   }
-  const loadTab = async (id: string, input: string) => {
+  const loadTab = async (id: string, input: string, navigationId?: number) => {
     try {
       const normalized = browserUrl(input)
       if (activeTabRef.current === id) setUrl(normalized === 'about:blank' ? '' : normalized)
       if (!host.browser) throw new Error('host')
-      const next = await host.browser.navigate({ ...scope, tabId: id }, normalized)
+      const next = await host.browser.navigate({ ...scope, tabId: id }, normalized, navigationId)
       if (next.tabId === id) separateTabs.current = true
       const stamped = { ...next, tabId: id }
       tabStates.current.set(id, stamped)
@@ -234,7 +287,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const viewScope: BrowserTarget = { ...scope, tabId: activeTab }
   const blank = !state || state.url === 'about:blank'
   const viewport = (
-    <NativeViewport surface="browser" identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && !visibleContent && !blank && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
+    <NativeViewport surface="browser" identity={JSON.stringify([viewScope, pageTurnUrl])} active={active && hydrated && restored?.ok && !visibleContent && host.kind === 'electron' && !!host.browser} className="workspace-browser-viewport"
       snapshotKey={state && state.url !== 'about:blank' && !state.error ? JSON.stringify([state.url, state.loading, activeTab]) : null}
       show={bounds => host.browser.show(viewScope, bounds, pageTurnUrl)} onShown={accept} hide={() => host.browser.hide(viewScope)}
       capture={() => host.browser.capture(viewScope)} onError={() => setError('host')}>
@@ -243,6 +296,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
           <GlobePlaceholder />
           <p>{t('workspace.browser.errors.' + error)}</p>
           {state?.error && <small>{state.error}</small>}
+          {error === 'host' && host.kind === 'electron' && <Button type="button" variant="outline" size="sm" onClick={() => setRestoreVersion(value => value + 1)}>{t('session.retry')}</Button>}
           {error === 'load' && (
             <Button type="button" variant="outline" size="sm" onClick={() => action('reload')}>
               {t('session.retry')}
@@ -258,6 +312,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
       ) : null)}
     </NativeViewport>
   )
+  if (!hydrated) return <div className="workspace-browser"><div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
   return (
     <div className="workspace-browser">
       {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>

@@ -11,6 +11,7 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   const navigations: Array<{ tabId?: string; url: string }> = []
   const actions: string[] = []
   const browser = {
+    restore: async () => ({ tabs: [], activeTabId: 'main' }),
     navigate: async (target: { accountId: string; sessionId: string; tabId?: string }, url: string) => {
       navigations.push({ tabId: target.tabId, url })
       return { ...target, tabId: target.tabId ?? 'main', url, title: '', loading: false, canGoBack: false, canGoForward: false }
@@ -104,6 +105,7 @@ test('workspace browser offers Chrome cookie import', async t => {
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const imports: Array<{ accountId: string; sessionId: string; url: string }> = []
   const browser = {
+    restore: async () => ({ tabs: [], activeTabId: 'main' }),
     navigate: async (target: { accountId: string; sessionId: string }, url: string) => ({ ...target, url, title: '', loading: false, canGoBack: false, canGoForward: false }),
     onState: () => () => {},
     onFocusAddress: () => () => {},

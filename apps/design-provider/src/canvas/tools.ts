@@ -3,7 +3,11 @@ import { agentResult, type ToolContext, type ToolHandler } from '@monkeyai/capab
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, DesignTaskSelection, ImageCanvasNode, VideoGenerationParameters } from '@monkeyai/protocol'
 import { HTML_ARTIFACT_SIZE_HINT } from '@monkeyai/protocol/html-artifact'
+import { errorDetail } from '../errors.ts'
+import { MAX_CANVAS_GROUP_MEMBERS } from '@monkeyai/protocol'
 import { DesignCanvasService } from './service.ts'
+import { parseCanvasOperation } from './store.ts'
+import type { CanvasProductionService } from './production.ts'
 import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTemplates, type CatalogGet } from '../catalog/catalog.ts'
 
 // 引擎用的画布工具（MCP 服务 monkeyai-canvas）。会话由请求头 X-MonkeyAI-Session-ID 给出；改动经 changed 推给界面。
@@ -16,7 +20,7 @@ type JuryChanged = (sessionId: string, result: Record<string, unknown>) => void
 export function errorReason(error: unknown): string {
   const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason
   if (reason === 'canvas_html_too_large') return `${reason}: ${HTML_ARTIFACT_SIZE_HINT}`
-  return typeof reason === 'string' ? reason : error instanceof Error ? error.message : String(error)
+  return errorDetail(error)
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -84,12 +88,34 @@ const NODE_PATCH_SCHEMA = {
 
 const CREATE_SLIDE_DESCRIPTION = 'PPTX 的每一页都必须传 slide_index，从 1 开始，与最终 .pptx 页序一致，封面是 1。edit-existing-deck 继承源稿风格时传 style_source=inherited；Host 仅在 DESIGN.md 与 EDIT_PLAN.json 都已存在时接受。'
 
+const textRoles = ['note', 'outline', 'script', 'storyboard', 'assets'] as const
+const placementNodeSchema = { type: 'string', description: '本次触发生成的真实文稿节点ID。新容器在该文稿附近自动避让排布，不修改该文稿；以分镜为参照的新图片/视频放在分镜组外的主画布，不继承分镜组，随后按稳定片段ID归组。不要传图片/视频锚点，不与 anchor_node_id 混用。' }
+
+const productionReferenceSchema = { type: 'object', properties: { nodeId: { type: 'string' }, jobId: { type: 'string' }, tailOfJobId: { type: 'string', description: '前一视频经用户确认的实际剪辑尾帧；先建立视频依赖，生成前才解析真实图片，禁止用计划尾帧冒充。' }, primary: { const: true, description: '仅多图参考模式：恰好一个reference_image声明为主要起始帧。' }, role: { enum: ['first_frame', 'last_frame', 'reference_image', 'reference_audio', 'reference_video'] }, start_seconds: { type: 'number', minimum: 0 }, require_audio: { type: 'boolean' } }, oneOf: [{ required: ['nodeId'], not: { anyOf: [{ required: ['jobId'] }, { required: ['tailOfJobId'] }] } }, { required: ['jobId'], not: { anyOf: [{ required: ['nodeId'] }, { required: ['tailOfJobId'] }] } }, { required: ['tailOfJobId'], not: { anyOf: [{ required: ['nodeId'] }, { required: ['jobId'] }] } }], additionalProperties: false }
+const productionTimingSchema = { type: 'object', properties: { events: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: { kind: { enum: ['dialogue', 'action', 'pause', 'reaction'] }, startMs: { type: 'integer', minimum: 0 }, endMs: { type: 'integer', minimum: 1 }, description: { type: 'string', minLength: 1, maxLength: 2000 }, basis: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['kind', 'startMs', 'endMs', 'description', 'basis'], additionalProperties: false } } }, required: ['events'], additionalProperties: false }
+const continuityStateSchema = { type: 'object', minProperties: 1, maxProperties: 20, propertyNames: { minLength: 1, maxLength: 80 }, additionalProperties: { type: 'string', minLength: 1, maxLength: 200 }, description: '实体ID→可见事实；起终记录相同实体。同场连续边界后镜startState逐项等于前镜endState；机位另写prompt，不混入状态。未出现/离场也明确记录。' }
+const productionContinuitySchema = { type: 'object', properties: { sceneId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$', description: '稳定场景ID，如kitchen；换机位不换场景ID。' }, previousVideoJobId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$' }, boundary: { enum: ['opening', 'action', 'eyeline', 'cut', 'ellipsis', 'scene_change'] }, startState: continuityStateSchema, endState: continuityStateSchema, transitionIn: { type: 'string', minLength: 1, maxLength: 300 }, transitionOut: { type: 'string', minLength: 1, maxLength: 300 } }, required: ['sceneId', 'boundary', 'startState', 'endState', 'transitionIn', 'transitionOut'], additionalProperties: false }
+const productionJobSchema = {
+  type: 'object', required: ['id', 'kind', 'title', 'dependsOn'], additionalProperties: false,
+  properties: {
+    id: { type: 'string' }, kind: { enum: ['script', 'assets', 'storyboard', 'plan', 'image', 'video', 'project'] }, title: { type: 'string', maxLength: 200 },
+    dependsOn: { type: 'array', maxItems: 500, items: { type: 'string' } }, retry_rejected: { const: true, description: '仅用户已拒绝的完成视频可重新登记；保留原节点、原请求与任务记录，新节点与费用须重新批准。' }, imageRole: { enum: ['character', 'scene', 'keyframe', 'other'], description: '图片用途；角色图必须经用户看图确认。未分类旧图也需确认，不得错标绕过。' }, durationMs: { type: 'number', exclusiveMinimum: 0 }, order: { type: 'integer', minimum: 1, maximum: 200 },
+    members: { type: 'array', maxItems: 200, items: { type: 'object', properties: { shotId: { type: 'string' }, sourceStartMs: { type: 'number', minimum: 0 }, sourceEndMs: { type: 'number', exclusiveMinimum: 0 } }, required: ['shotId', 'sourceStartMs', 'sourceEndMs'], additionalProperties: false } },
+    continuity: productionContinuitySchema,
+    media: { oneOf: [
+      { type: 'object', properties: { kind: { const: 'image' }, prompt: { type: 'string', minLength: 1, maxLength: 20000 }, model: { type: 'string', description: '可省略；Host优先保留当前任务模型，新任务自动绑定会话已选图片模型，不需查找ID。' }, reference: productionReferenceSchema, parameters: { type: 'object', description: '缺省字段由Host沿用当前任务参数或所选图片模型默认值，count默认1；显式字段保留。', properties: { aspect_ratio: { type: 'string' }, quality: { enum: ['1K', '2K', '4K'] }, count: { const: 1 } }, additionalProperties: false } }, required: ['kind', 'prompt'], additionalProperties: false },
+      { type: 'object', properties: { kind: { const: 'video' }, prompt: { type: 'string', maxLength: 2000 }, model: { type: 'string', description: '可省略；Host优先保留当前任务模型，新任务沿用用户已确认的production.videoSettings.modelId。' }, mode: { enum: ['text_to_video', 'image_to_video', 'last_frame_to_video', 'first_last_to_video', 'reference_image_to_video'], description: '可省略；Host沿用本段startChoice、当前任务或已确认整片策略。显式模式仍须符合用户确认。' }, references: { type: 'array', maxItems: 30, items: productionReferenceSchema }, parameters: { type: 'object', description: '比例、分辨率和声音缺省时由Host沿用当前任务或已确认视频设置；生成时长仍须明确声明。', properties: { aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'integer', minimum: 4, maximum: 15 }, generate_audio: { type: 'boolean' }, seed: { type: 'integer', minimum: 0 } }, required: ['duration_seconds'], additionalProperties: false } }, required: ['kind', 'prompt', 'references', 'parameters'], additionalProperties: false },
+    ] },
+  },
+}
+
 export const CANVAS_TOOLS: Tool[] = [
   { name: 'canvas_get_document', description: '读取当前设计会话的画布文档和全部节点。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'canvas_production', description: '持久制作流程：剧本→分镜→成片。先initialize复用记录，再read；按next_action执行，成功后read继续。required_arguments需结合真实正文补齐，不是工具参数。只处理当前root_id及execution.active_media_job_ids，已授权run_job_ids/resume_job_ids不重复授权或提交。stopAfter=storyboard时分镜完成即停，等待分镜组“生成视频”按钮采用并进入film。用户确认仅经prepare_confirmation签发、原样AskUserQuestion，可信界面先保存再返回；Agent不能代调answer_confirmation/advance/approve/set_duration。每段先有独立分组，再segment_start选择已验收前段尾帧、新首帧或模型支持的无首帧视频。需要生图时先确认图片生成，结果上画布经image_review验收后，单独payment确认本段视频；run后视频进入本段组，以video_review供用户播放决定采用或重做。自检只给建议，不替用户判废、改拍或自动重生成；拒绝/暂缓即停，重拍用plan(retry_rejected=true)保留旧版本并重新确认。未知任务reconcile_job_ids仅在用户继续时查询原任务一次，仍未知即停，不sleep或新建付费任务。plan登记本阶段完整清单并sealed，不批量准备未来片段。Host补齐已选模型、默认参数和videoSettings，无需为补齐模型ID读取本地文件；显式配置及原请求优先，视频duration_seconds必须给出。当前段startChoice.mode优先，不静默改模型/比例/分辨率/声音。参考用真实nodeId/jobId/tailOfJobId；图生连续动作接前段实际剪辑尾帧，换机位可派生keyframe，换场不机械继承；用户选无首帧时说明一致性风险。image_to_video仅first_frame；reference_image_to_video唯一主图primary=true；first_last_to_video仅用于确认过的精确终点控制或模型必要能力。视频members按镜序覆盖全部分镜及真实区间，continuity声明场景、前段、边界、起终状态及交接；完整编译视频prompt≤2000字符。write原子保存，expected_source_content绑定来源，改已完成正文还需expected_content；变更带最新expected_revision。recommend_duration按完整剧本事件估时，推荐不是用户目标；仅缺目标或真实冲突才询问duration，不反复确认已有可用片长。分镜durationMs、连续order、唯一时长行及timing.events一致，write后review_timing复核。预算不足讨论延长或取舍，不自动改目标、删词或加速。修复按read.recovery定向动作：repair_video_strategy修策略；repair_timing只修等价时长元数据后再review_timing；保留文稿、成功素材、原请求和任务ID，不回退重建。remove_job_ids仅移除未提交、无产物且无引用的图片任务，不删除素材。compose仅在全部视频已验收后装配真实区间，工程不等于已导出MP4；fail只记录文稿阻塞。生成确认描述内容和参数，不询问积分或未知费用。详细缺口以read返回的state/execution/recovery为准。', inputSchema: { type: 'object', properties: { root_id: { type: 'string' }, action: { enum: ['initialize', 'read', 'recommend_duration', 'prepare_confirmation', 'plan', 'repair_video_strategy', 'write', 'repair_timing', 'review_timing', 'run', 'compose', 'fail'] }, expected_revision: { type: 'integer', minimum: 0 }, confirmation_kind: { enum: ['duration', 'advance', 'video_settings', 'segment_start', 'image_review', 'video_review', 'payment'] }, video_mode: { enum: ['text_to_video', 'image_to_video', 'last_frame_to_video', 'first_last_to_video', 'reference_image_to_video'] }, job_id: { type: 'string' }, jobs: { type: 'array', maxItems: 500, items: productionJobSchema }, remove_job_ids: { type: 'array', maxItems: 500, uniqueItems: true, items: { type: 'string' }, description: '仅plan：移除未提交、无成功产物且不再被任何任务依赖/引用的图片任务，供修订普通续拍清单时清理多余计划尾帧。保留原画布节点与文件，不删除成功素材或已接单记录。' }, sealed: { type: 'boolean' }, recommended_duration_ms: { type: 'integer', minimum: 1, maximum: 86400000 }, timing: productionTimingSchema, expected_content: { type: 'string', maxLength: 20000 }, passed: { type: 'boolean' }, notes: { type: 'string', minLength: 1, maxLength: 2000 }, content: { type: 'string', maxLength: 20000 }, expected_source_content: { type: 'string', maxLength: 20000 }, error: { type: 'string', maxLength: 2000 } }, required: ['root_id', 'action'], additionalProperties: false } },
   { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；选中收纳组时同时返回组内成员，groupId 表示所属组，分组并未合并正文；精修任务必须先调用。选中的 HTML 节点会额外返回可直接写入的 artifact_path；用户要求往该容器放置或修改网页内容时，无论容器是否为空都复用此节点并提交，不要复制或再创建 HTML 节点。首次填充空网页或演示文稿容器时，本工具会先等待用户选择或跳过设计风格。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'design_await_style_choice', description: '等待用户选择或跳过设计风格；选择完成后在同一轮继续。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_create_html', description: CREATE_HTML_DESCRIPTION + CREATE_SLIDE_DESCRIPTION, inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' }, slide_index: { type: 'integer', minimum: 1, description: 'PPTX 页序。slide_deck 必填且唯一；其他设计类型请省略，误传合法值时忽略。' }, style_source: { type: 'string', enum: ['inherited'], description: '仅用于 edit-existing-deck，表示页面继承源 PPTX 的已验证 DESIGN.md。' } }, additionalProperties: false } },
-  { name: 'canvas_create_text', description: '创建可编辑的备忘、剧本或分镜文本节点。已有选中文本时用 canvas_update_node 原位修改，不新建副本。content 使用 Markdown；新建分镜等下游文稿时传 source_node_id，自动沿用来源文本的尺寸和字号并记录正文快照，避免固定小卡片在缩放后不可读；再用 node.update 设置 textRole。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string', maxLength: 20000 }, source_node_id: { type: 'string', description: '来源文本节点 ID。未显式指定的宽高及文字样式继承来源，并记录 sourceNodeId/sourceContent。' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['x', 'y'], additionalProperties: false } },
+  { name: 'canvas_create_text', description: '创建可编辑的备忘、剧本或分镜文本节点。已有选中文本时用 canvas_update_node 原位修改，不新建副本。content 使用 Markdown；新建分镜等下游文稿时传 source_node_id，自动沿用来源文本的尺寸和字号并记录正文快照，避免固定小卡片在缩放后不可读；传 text_role=storyboard 可在同一次创建中原子保存本镜正文、角色与来源，按镜增量写回，不先写整份工作稿。传 source_node_id 时应省略 x/y，由 Host 在来源右侧按固定三列网格排列；placement_node_id 可指定当前视觉设定等触发文稿，来源关联仍由 source_node_id 决定。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string', maxLength: 20000 }, text_role: { type: 'string', enum: [...textRoles], description: '本次创建的文稿角色，默认 note。分镜传 storyboard，与正文和来源一起原子保存。' }, source_node_id: { type: 'string', description: '来源文本节点 ID。未显式指定的宽高及文字样式继承来源，并记录 sourceNodeId/sourceContent。' }, placement_node_id: placementNodeSchema, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, anyOf: [{ required: ['source_node_id'] }, { required: ['x', 'y'] }], additionalProperties: false } },
   { name: 'canvas_add_artifact_asset', description: '把工作区内已有图片安全复制到指定 HTML Artifact，并返回可直接写入 HTML/CSS 的相对路径。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, source_path: { type: 'string' } }, required: ['node_id', 'source_path'], additionalProperties: false } },
   { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。' + HTML_ARTIFACT_SIZE_HINT, inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, allow_duplicate: { type: 'boolean', description: '仅当用户明确要求完全重复页面时设为 true。' } }, required: ['node_id'], additionalProperties: false } },
   { name: 'canvas_prepare_pptx', description: '依据当前设计画布中按 slide_index 排序的 HTML 页面生成可编辑 PPTX 导出清单，返回 manifest_path 和页数；只适用于 slide_deck。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
@@ -124,9 +150,30 @@ export const CANVAS_TOOLS: Tool[] = [
       additionalProperties: false,
     },
   },
-  { name: 'canvas_create_image', description: '把工作区内已有图片写入画布；本工具不生成图片且不接受 prompt。需要生图时先调用 media_generate_image，再把 source_path 原样传入。若用户消息引用了一个已选图片容器，必须传其节点 ID 为 anchor_node_id：空容器会被原位填充；非空容器会被保留，并在其右侧留出间距创建同尺寸的新图片容器，方便对照结果。不得自行删除原容器或把结果叠在原图上。', inputSchema: { type: 'object', properties: { source_path: { type: 'string', description: '工作区内已有图片路径，通常来自 media_generate_image 的 source_path。' }, anchor_node_id: { type: 'string', description: '作为放置参照的已选图片容器节点 ID；空容器原位填充，非空容器保留且结果自动放到其右侧。' }, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['source_path'], additionalProperties: false } },
-  { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。width 和 height 只在未指定比例时用来对齐容器；generation_parameters.aspect_ratio 才决定容器比例，选 1:1 容器就必须是 1:1。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: 'string' }, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0, description: '成片像素宽度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, height: { type: 'number', exclusiveMinimum: 0, description: '成片像素高度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
+  { name: 'canvas_create_image', description: '把工作区内已有图片写入画布；本工具不生成图片且不接受 prompt。需要生图时先调用 media_generate_image，再把 source_path 原样传入。若用户消息引用了一个已选图片容器，必须传其节点 ID 为 anchor_node_id：空容器会被原位填充；非空容器会被保留，并在其右侧留出间距创建沿用展示长边、按实际图片比例的新容器，方便对照结果；空容器的1:1只是占位，不能强制裁切或拉伸成片。不得自行删除原容器或把结果叠在原图上。', inputSchema: { type: 'object', properties: { source_path: { type: 'string', description: '工作区内已有图片路径，通常来自 media_generate_image 的 source_path。' }, anchor_node_id: { type: 'string', description: '作为放置参照的已选图片容器节点 ID；空容器原位填充，非空容器保留且结果自动放到其右侧。' }, placement_node_id: placementNodeSchema, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['source_path'], additionalProperties: false } },
+  { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。width 和 height 只在未指定比例时用来对齐容器；generation_parameters.aspect_ratio 才决定容器比例，选 1:1 容器就必须是 1:1。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: 'string' }, placement_node_id: placementNodeSchema, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0, description: '成片像素宽度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, height: { type: 'number', exclusiveMinimum: 0, description: '成片像素高度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, generate_audio: { type: 'boolean' }, seed: { type: 'integer' }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
+  {
+    name: 'canvas_compose_media_project',
+    description: '按已确认顺序和素材区间，把当前画布里的真实分镜图、视频及音频组装为一个新的可编辑视频工程。只传真实节点ID，不传路径。图片必须给 duration_ms；音视频默认沿用节点裁剪区间，可显式给 source_start_ms/source_end_ms。画面与声音分别按输入顺序追加；start_ms 可指定落点，同轨不能重叠。expected_duration_ms 校验整片预算。保留全部源节点，不自动加速、循环、配乐、转场或修补缺镜，不修改已有工程。容器尚未烘焙的调色、水印、字幕或图片变换需先导出。结果是可播放工程，不是已导出MP4，也不代表连续性质量通过；静帧工程只能称动态分镜预览。',
+    inputSchema: { type: 'object', properties: {
+      title: { type: 'string', minLength: 1, maxLength: 200 }, placement_node_id: placementNodeSchema,
+      clips: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'object', properties: {
+        node_id: { type: 'string' }, title: { type: 'string', maxLength: 200 }, start_ms: { type: 'number', minimum: 0 }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, source_start_ms: { type: 'number', minimum: 0 }, source_end_ms: { type: 'number', exclusiveMinimum: 0 },
+      }, required: ['node_id'], additionalProperties: false } },
+      expected_duration_ms: { type: 'number', exclusiveMinimum: 0 }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 },
+    }, required: ['title', 'clips'], additionalProperties: false },
+  },
   { name: 'canvas_create_layer_group', description: '把 media_extract_layers 的成功结果原子导入为对齐的图片图层组。传 anchor_node_id 时，空图片容器原位填充；非空图片容器保留，新图层组自动放到其右侧并保持内部对齐。只有隔离的画布分层任务可传 replace_anchor=true，将预建副本原位替换为图层组。', inputSchema: { type: 'object', properties: { layers: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object', properties: { source_path: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['background', 'object', 'text', 'effect'] } }, required: ['source_path', 'title'], additionalProperties: false } }, anchor_node_id: { type: 'string', description: '作为新图层组放置参照的图片容器节点 ID。' }, replace_anchor: { type: 'boolean', description: '仅隔离分层任务使用：原位替换预建副本，避免额外保留一份副本。' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['layers'], additionalProperties: false } },
+  {
+    name: 'canvas_group_story_assets',
+    description: '将本次成功生成或明确复用的分镜、角色图、场景图、分镜图或视频片段，按来源剧本自动收入独立收纳组。source_node_id 必须是当前画布真实来源文本ID，node_ids 只传本批真实节点ID；storyboards 必须是该来源的 storyboard 文本，clips 允许空白占位或已填充的图片与视频混合，占位容器创建时即入组，不等生成完成；入组不改变 empty 标记或制作状态。用同一个稳定 segment_id 将本段首帧、计划尾帧、实际剪辑尾帧与视频放在同组，segment_title 是展示名称（如片段 01），不得按图片/视频类型拆开；其余类别必须是已填充图片。Host 按来源ID、类别及片段ID复用分组，不按相似标题猜测；支持追加、重试、重命名后复用。已有其他分组的素材保留原归属并在 preserved_node_ids 返回，不强制挪组。必须检查 grouping_complete=true、group_on_main_canvas=true 才能宣称全部归组成功；false 时按返回的真实归属处理，不能把调用成功当作归组完成。不合并或复制素材，不改原文、文件或尺寸；分镜和片段组的新成员自动避让网格排列，已有成员坐标不变。仅clips可用空node_ids预建当前片段组，其他类别不建空组；不支持嵌套。缺节点、跨来源分镜、锁定、忙碌或容量超限整体失败。生成流程中自动调用，无需让用户手动分组。',
+    inputSchema: { type: 'object', properties: {
+      source_node_id: { type: 'string' }, placement_node_id: placementNodeSchema, kind: { enum: ['storyboards', 'characters', 'scenes', 'keyframes', 'clips'] },
+      segment_id: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$', description: 'kind=clips 时必填：同段稳定身份，原生制作用视频 job ID；独立制作用首次视频节点 ID，重做仍沿用。其他类别不传。' },
+      segment_title: { type: 'string', minLength: 1, maxLength: 100, description: 'kind=clips 的片段展示名；不作为匹配依据，重命名后仍复用原组。' },
+      node_ids: { type: 'array', minItems: 0, maxItems: MAX_CANVAS_GROUP_MEMBERS, uniqueItems: true, items: { type: 'string' }, description: '真实成员ID；仅clips允许空列表预建片段组。' },
+    }, required: ['source_node_id', 'kind', 'node_ids'], additionalProperties: false },
+  },
   {
     name: 'canvas_update_node',
     description: '通过 Canvas Operation 移动、缩放、更新或重排节点；参数必须放在 operation 内。node.update 的 patch.type 必须与目标节点类型一致，例如更新分镜：{"operation":{"type":"node.update","nodeId":"目标ID","patch":{"type":"text","content":"正文","textRole":"storyboard"}}}。文字样式直接放在 patch 内；文本节点不传 style、id 或 versions。参数校验失败后先按错误修正再继续，不得用相同错误结构批量重试。仅合成预览时不要调用本工具。',
@@ -167,6 +214,7 @@ export function canvasToolsForDesignType(designType?: DesignTaskSelection['desig
 
 export class CanvasTools {
   private readonly service: DesignCanvasService
+  private readonly production?: CanvasProductionService
   private readonly session: (headers: Record<string, unknown>) => string
   private readonly changed: Changed
   private readonly capture: Capture
@@ -176,8 +224,9 @@ export class CanvasTools {
   private readonly logoBatchPending = new Map<string, Promise<void>>()
   private readonly styleChoiceWaiters = new Map<string, Set<() => void>>()
 
-  constructor(options: { service: DesignCanvasService; session(headers: Record<string, unknown>): string; changed: Changed; capture: Capture; juryChanged: JuryChanged; catalogGet?: CatalogGet }) {
+  constructor(options: { production?: CanvasProductionService; service: DesignCanvasService; session(headers: Record<string, unknown>): string; changed: Changed; capture: Capture; juryChanged: JuryChanged; catalogGet?: CatalogGet }) {
     this.service = options.service
+    this.production = options.production
     this.session = options.session
     this.changed = options.changed
     this.capture = options.capture
@@ -190,7 +239,7 @@ export class CanvasTools {
     try {
       const operation = record(args.operation) ? args.operation : undefined
       const nodeIds = [args.node_id, args.anchor_node_id, operation?.nodeId, ...(Array.isArray(args.include_node_ids) ? args.include_node_ids : [])].filter((id): id is string => typeof id === 'string')
-      const mutating = ['canvas_add_artifact_asset', 'canvas_commit_html', 'canvas_create_image', 'canvas_create_video', 'canvas_create_layer_group', 'canvas_update_node', 'canvas_delete_node', 'canvas_capture_preview'].includes(name)
+      const mutating = ['canvas_add_artifact_asset', 'canvas_commit_html', 'canvas_create_image', 'canvas_create_video', 'canvas_create_layer_group', 'canvas_delete_node', 'canvas_capture_preview'].includes(name)
       // 分层子任务写回时可复用外层任务的目标；按任务计数，不能提前释放外层保护。
       const result = mutating ? await this.service.activity.run(sessionId, nodeIds, 'processing', () => this.call(sessionId, name, args, context), false) : await this.call(sessionId, name, args, context)
       return agentResult(result)
@@ -295,6 +344,11 @@ export class CanvasTools {
   }
 
   private async call(sessionId: string, name: string, args: Record<string, unknown>, context?: ToolContext): Promise<Record<string, unknown>> {
+    if (name === 'canvas_production') {
+      if (!this.production) throw new Error('production_unavailable')
+      return this.production.call(sessionId, args, false, (status, elapsedMs) => { void context?.progress(elapsedMs, undefined, status) })
+    }
+    if (name === 'canvas_update_node' && record(args.operation) && record(args.operation.patch) && 'production' in args.operation.patch) throw new Error('production_use_dedicated_tool')
     if (name === 'design_await_style_choice') {
       if (!context) throw new Error('style_choice_wait_unavailable')
       return this.awaitStyleChoice(sessionId, context.signal)
@@ -337,11 +391,17 @@ export class CanvasTools {
       this.changed(sessionId, result.operation, result.document)
       return { node: result.node, artifact_path: result.artifactPath, document: result.document }
     }
+    if (name === 'canvas_group_story_assets') {
+      const result = await this.service.groupStoryAssets(sessionId, args as unknown as import('./story-groups.ts').StoryGroupInput)
+      if (result.operation) this.changed(sessionId, result.operation, result.document)
+      return { ...result, ...(!result.grouping_complete ? { guidance: '尚未全部收入目标组，不得宣称归组完成。检查 preserved_node_ids 与 document 中的真实 groupId；主画布上的片段组自身必须无 groupId，素材必须属于该片段组。保留用户已有分组，不擅自强制挪组。' } : {}) }
+    }
     if (name === 'canvas_create_text') {
-      const title = optionalString(args.title), content = optionalString(args.content), sourceNodeId = optionalString(args.source_node_id)
+      const title = optionalString(args.title), content = optionalString(args.content), sourceNodeId = optionalString(args.source_node_id), placementNodeId = optionalString(args.placement_node_id)
+      const role = optionalString(args.text_role), textRole = textRoles.find(value => value === role)
       const x = optionalNumber(args.x), y = optionalNumber(args.y), width = optionalNumber(args.width), height = optionalNumber(args.height)
-      if (title === null || content === null || sourceNodeId === null || x === undefined || y === undefined || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_text')
-      const result = await this.service.createText(sessionId, { title, content, sourceNodeId, x, y, width, height, contentFormat: 'markdown' })
+      if (title === null || content === null || sourceNodeId === null || placementNodeId === null || role !== undefined && textRole === undefined || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_text')
+      const result = await this.service.createText(sessionId, { title, content, textRole, sourceNodeId, placementNodeId, x, y, width, height, contentFormat: 'markdown' })
       this.changed(sessionId, result.operation, result.document)
       return { node: result.node, document: result.document }
     }
@@ -368,7 +428,9 @@ export class CanvasTools {
       const sourcePath = args.source_path, title = optionalString(args.title), x = optionalNumber(args.x), y = optionalNumber(args.y), width = optionalNumber(args.width), height = optionalNumber(args.height)
       if (typeof sourcePath !== 'string' || title === null || (args.anchor_node_id !== undefined && typeof args.anchor_node_id !== 'string') || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_image')
       const replaceNodeId = args.anchor_node_id as string | undefined
-      const result = await this.service.createImage(sessionId, { sourcePath, replaceNodeId, placeBeside: true, title, x, y, width, height })
+      const placementNodeId = optionalString(args.placement_node_id)
+      if (placementNodeId === null) throw new Error('invalid_canvas_create_image')
+      const result = await this.service.createImage(sessionId, { sourcePath, replaceNodeId, placementNodeId, placeBeside: true, title, x, y, width, height })
       this.changed(sessionId, result.operation, result.document)
       return { node: result.node, document: result.document }
     }
@@ -377,14 +439,23 @@ export class CanvasTools {
       if (typeof sourcePath !== 'string' || title === null || durationMs === undefined || Number.isNaN(durationMs) || durationMs <= 0 || (args.anchor_node_id !== undefined && typeof args.anchor_node_id !== 'string') || [x, y, width, height].some(value => Number.isNaN(value))) throw new Error('invalid_canvas_create_video')
       let parameters: VideoGenerationParameters | undefined
       if (args.generation_parameters !== undefined) {
-        if (!record(args.generation_parameters) || Object.keys(args.generation_parameters).some(key => !['model', 'aspect_ratio', 'resolution', 'duration_seconds', 'fps'].includes(key))) throw new Error('invalid_canvas_video_parameters')
+        if (!record(args.generation_parameters) || Object.keys(args.generation_parameters).some(key => !['model', 'aspect_ratio', 'resolution', 'duration_seconds', 'generate_audio', 'seed', 'fps'].includes(key))) throw new Error('invalid_canvas_video_parameters')
         const raw = args.generation_parameters
+        if (raw.generate_audio !== undefined && typeof raw.generate_audio !== 'boolean') throw new Error('invalid_canvas_video_parameters')
+        if (raw.seed !== undefined && !Number.isSafeInteger(raw.seed)) throw new Error('invalid_canvas_video_parameters')
         if ([raw.model, raw.aspect_ratio, raw.resolution].some(value => value !== undefined && typeof value !== 'string') || [raw.duration_seconds, raw.fps].some(value => value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value <= 0))) throw new Error('invalid_canvas_video_parameters')
-        parameters = { ...(typeof raw.model === 'string' ? { model: raw.model } : {}), ...(typeof raw.aspect_ratio === 'string' ? { aspectRatio: raw.aspect_ratio } : {}), ...(typeof raw.resolution === 'string' ? { resolution: raw.resolution } : {}), ...(typeof raw.duration_seconds === 'number' ? { durationSeconds: raw.duration_seconds } : {}), ...(typeof raw.fps === 'number' ? { fps: raw.fps } : {}) }
+        parameters = { ...(typeof raw.model === 'string' ? { model: raw.model } : {}), ...(typeof raw.aspect_ratio === 'string' ? { aspectRatio: raw.aspect_ratio } : {}), ...(typeof raw.resolution === 'string' ? { resolution: raw.resolution } : {}), ...(typeof raw.duration_seconds === 'number' ? { durationSeconds: raw.duration_seconds } : {}), ...(typeof raw.fps === 'number' ? { fps: raw.fps } : {}), ...(typeof raw.generate_audio === 'boolean' ? { generateAudio: raw.generate_audio } : {}), ...(typeof raw.seed === 'number' ? { seed: raw.seed } : {}) }
       }
-      const result = await this.service.createVideo(sessionId, { sourcePath, replaceNodeId: args.anchor_node_id as string | undefined, title, x, y, width, height, durationMs, parameters })
+      const placementNodeId = optionalString(args.placement_node_id)
+      if (placementNodeId === null) throw new Error('invalid_canvas_create_video')
+      const result = await this.service.createVideo(sessionId, { sourcePath, replaceNodeId: args.anchor_node_id as string | undefined, placementNodeId, title, x, y, width, height, durationMs, parameters })
       this.changed(sessionId, result.operation, result.document)
       return { node: result.node, document: result.document }
+    }
+    if (name === 'canvas_compose_media_project') {
+      const result = await this.service.composeMediaProject(sessionId, args as unknown as import('./composition.ts').CompositionInput)
+      this.changed(sessionId, result.operation, result.document)
+      return { node: result.node, document: result.document, quality_verdict: result.quality_verdict }
     }
     if (name === 'canvas_create_layer_group') {
       if (!Array.isArray(args.layers)) throw new Error('invalid_canvas_layer_group')
@@ -414,7 +485,13 @@ export class CanvasTools {
     if (name === 'canvas_update_node') {
       if (!record(args.operation) || args.operation.type === 'node.create' || args.operation.type === 'node.delete' || args.operation.type === 'node.batch') throw new Error('invalid_canvas_operation')
       if (typeof args.operation.nodeId !== 'string') throw new Error('invalid_canvas_operation')
-      const result = await this.service.apply(sessionId, args.operation)
+      const nodeId = args.operation.nodeId
+      const operation = parseCanvasOperation(args.operation)
+      // 同步落盘前校验真实占用，不给本次更新加一层会被自己误判的 processing 锁。
+      const result = await this.service.apply(sessionId, operation, () => {
+        this.service.activity.assertIdle(sessionId, [nodeId])
+        return operation
+      })
       this.changed(sessionId, result.operation, result.document)
       return { document: result.document }
     }

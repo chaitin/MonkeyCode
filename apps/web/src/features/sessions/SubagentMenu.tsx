@@ -25,9 +25,9 @@ export function SubagentMenu({ sessionId, tasks }: { sessionId: string; tasks: S
   const label = running ? `${t('tasks.title')}, ${t('tasks.runningCount', { count: running })}` : t('tasks.title')
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="ghost" size="sm" className="subagent-menu-trigger gap-1.5 text-xs text-muted-foreground" aria-label={label} title={label} data-running={running || undefined} />}>
-        <HugeiconsIcon icon={HierarchySquare02Icon} size={14} />
-        {t('tasks.title')}
+      <PopoverTrigger render={<Button variant="ghost" size="sm" className="subagent-menu-trigger gap-1.5 text-sm text-muted-foreground" aria-label={label} title={label} data-running={running || undefined} />}>
+        <HugeiconsIcon icon={HierarchySquare02Icon} size={16} aria-hidden="true" />
+        <span className="session-header-action-label">{t('tasks.title')}</span>
         {running > 0 && <span className="subagent-menu-count" aria-hidden="true">{running}</span>}
       </PopoverTrigger>
       <PopoverContent align="end" className="subagent-menu">

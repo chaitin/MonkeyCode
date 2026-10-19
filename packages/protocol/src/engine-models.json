@@ -1,5 +1,5 @@
 {
-  "revision": "701f49276e1eadb480b5bb9fd237314a01090918",
+  "revision": "65e835eb42f72b56935cfe530e435e751410c60a",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -209,6 +209,7 @@
       "thinking_control": "binary"
     },
     "model:*minimax-m3*": {
+      "context_window": 1000000,
       "thinking_control": "binary"
     },
     "model:*minimax-m2.7*": {

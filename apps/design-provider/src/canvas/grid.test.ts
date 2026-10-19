@@ -484,7 +484,7 @@ test('slide deck html nodes keep unique slide indexes and recover omitted indexe
   assert.equal(realpathSync(manifest.slides[0]!.artifact_path), realpathSync(cover.artifactPath))
 })
 
-test('new image containers use larger proportional defaults without resizing anchored results', async t => {
+test('new image containers use proportional defaults and anchored results retain the display long edge', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-image-size-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas' } }) } as unknown as DesignSessions
@@ -504,10 +504,10 @@ test('new image containers use larger proportional defaults without resizing anc
   const explicit = await canvas.createImage('session', { sourcePath: 'square.svg', width: 360, height: 240 })
   assert.deepEqual([explicit.node.width, explicit.node.height], [360, 240])
   const anchored = await canvas.createImage('session', { sourcePath: 'landscape.svg', replaceNodeId: explicit.node.id, placeBeside: true })
-  assert.deepEqual([anchored.node.width, anchored.node.height], [360, 240], '已有容器及其生成副本保留用户设定的尺寸')
+  assert.deepEqual([anchored.node.width, anchored.node.height], [360, 180], '原图保留手动尺寸，生成副本沿用长边并按实际比例展示')
 })
 
-test('new containers inherit manual long edges without changing aspect ratios or anchored sizes', async t => {
+test('new containers inherit manual long edges while filled media follows actual aspect ratios', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-preferred-size-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas' } }) } as unknown as DesignSessions
@@ -529,14 +529,14 @@ test('new containers inherit manual long edges without changing aspect ratios or
   const explicit = (await canvas.createImage('session', { sourcePath: 'portrait.svg', width: 300, height: 200 })).node
   assert.deepEqual([explicit.width, explicit.height], [300, 200], '显式展示尺寸优先')
   const anchored = (await canvas.createImage('session', { sourcePath: 'portrait.svg', replaceNodeId: image.id, placeBeside: true })).node
-  assert.deepEqual([anchored.width, anchored.height], [720, 480], '以已有容器为参照时仍沿用来源尺寸')
+  assert.deepEqual([anchored.width, anchored.height], [405, 720], '以已有容器为参照时沿用长边，不把竖图裁成旧横向容器')
   const blankVideo = (await canvas.createBlankVideo('session', { x: 0, y: 0 })).node
   assert.deepEqual([blankVideo.width, blankVideo.height], [400, 400], '图片偏好不影响视频')
   await canvas.apply('session', { type: 'node.resize', nodeId: blankVideo.id, width: 450, height: 800, userInitiated: true })
   const video = (await canvas.createVideo('session', { sourcePath: 'video.mp4', durationMs: 6000, width: 1920, height: 1080 })).node
   assert.deepEqual([video.width, video.height], [800, 450], '成片分辨率只提供比例，不覆盖展示长边')
   const squareVideo = (await canvas.createVideo('session', { sourcePath: 'video.mp4', durationMs: 6000, width: 1920, height: 1080, parameters: { aspectRatio: '1:1' } })).node
-  assert.deepEqual([squareVideo.width, squareVideo.height], [800, 800])
+  assert.deepEqual([squareVideo.width, squareVideo.height], [800, 450], '实际成片像素优先，不能按请求字段把横片裁成方片')
   const newBlankVideo = (await canvas.createBlankVideo('session', { x: 0, y: 0 })).node
   assert.deepEqual([newBlankVideo.width, newBlankVideo.height], [800, 800])
   const filledVideo = (await canvas.createVideo('session', { sourcePath: 'video.mp4', replaceNodeId: blankVideo.id, durationMs: 6000, parameters: { aspectRatio: 'adaptive' } })).node
@@ -578,13 +578,13 @@ test('image anchors fill empty containers and place occupied-container results b
   assert.equal(filled.node.id, blank.id)
   assert.equal(filled.node.empty, undefined)
   assert.equal(filled.document.nodes.length, 1)
-  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 400, height: 400 })
+  assert.deepEqual({ x: filled.node.x, y: filled.node.y, width: filled.node.width, height: filled.node.height }, { x: 10, y: 20, width: 400, height: 400 * 2 / 3 })
 
   const adjacent = await canvas.createImage('session', { sourcePath: 'second.svg', replaceNodeId: filled.node.id, placeBeside: true, title: 'Second' })
   assert.notEqual(adjacent.node.id, filled.node.id)
   assert.equal(adjacent.document.nodes.length, 2)
   assert.ok(adjacent.document.nodes.some(node => node.id === filled.node.id), 'occupied source container must remain')
-  assert.deepEqual({ x: adjacent.node.x, y: adjacent.node.y, width: adjacent.node.width, height: adjacent.node.height }, { x: 442, y: 20, width: 400, height: 400 })
+  assert.deepEqual({ x: adjacent.node.x, y: adjacent.node.y, width: adjacent.node.width, height: adjacent.node.height }, { x: 442, y: 20, width: 400, height: 400 * 2 / 3 })
   assert.ok(adjacent.node.zIndex > filled.node.zIndex)
   assert.equal(adjacent.operation.type, 'node.create')
 
@@ -632,9 +632,9 @@ test('video anchors fill empty containers and retain prior generations as versio
   assert.equal(widescreen.parameters?.aspectRatio, '16:9')
   const squared = await canvas.createVideo('session', { sourcePath: 'second.mp4', replaceNodeId: widescreen.id, durationMs: 4000, width: 1280, height: 720, parameters: { aspectRatio: '1:1' } })
   assert.equal(squared.node.parameters?.aspectRatio, '1:1')
-  assert.deepEqual({ x: squared.node.x, y: squared.node.y, width: squared.node.width, height: squared.node.height }, { x: 90, y: -40, width: 480, height: 480 }, '选了 1:1 时容器必须是 1:1')
+  assert.deepEqual({ x: squared.node.x, y: squared.node.y, width: squared.node.width, height: squared.node.height }, { x: 10, y: 20, width: 640, height: 360 }, '实际返回横片不能被请求中的1:1或旧占位框裁切')
   const kept = await canvas.createVideo('session', { sourcePath: 'second.mp4', replaceNodeId: squared.node.id, durationMs: 4000, width: 1024, height: 1024, parameters: { aspectRatio: '16:9' } })
-  assert.deepEqual({ x: kept.node.x, y: kept.node.y, width: kept.node.width, height: kept.node.height }, { x: 10, y: 20, width: 640, height: 360 }, '成片像素不能覆盖已选比例')
+  assert.deepEqual({ x: kept.node.x, y: kept.node.y, width: kept.node.width, height: kept.node.height }, { x: 90, y: -40, width: 480, height: 480 }, '实际返回方片按方片展示，不伪装为请求的16:9')
 })
 
 test('GIF imports preserve animated image bytes', async t => {

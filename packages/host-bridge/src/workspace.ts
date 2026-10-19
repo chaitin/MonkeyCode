@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
- * [OUTPUT]: 导出浏览器、HTML/Office 预览、终端接口及原生视口诊断类型。
+ * [OUTPUT]: 导出浏览器已有页面恢复/导航消费记录、HTML/Office 预览、终端接口及原生视口诊断类型。
  * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,6 +72,12 @@ export interface BrowserState extends WorkspaceScope {
   canGoBack: boolean
   canGoForward: boolean
   error?: string
+  /** 已消费的显式导航，面板重建后不可再导航回旧入口。 */
+  navigation?: { id: number; url: string }
+}
+export interface BrowserWorkspaceState {
+  tabs: BrowserState[]
+  activeTabId: string
 }
 export type BrowserAction = 'back' | 'forward' | 'reload' | 'stop' | 'download'
 export interface ChromeProfileOffer {
@@ -80,12 +86,14 @@ export interface ChromeProfileOffer {
 }
 export type BrowserTarget = WorkspaceScope & { tabId?: string }
 export interface BrowserHost {
+  /** 只读取当前窗口内已有页面；不创建、不导航、不显示原生视图。 */
+  restore(scope: WorkspaceScope): Promise<BrowserWorkspaceState>
   /** 仅当前地址与 pageTurnUrl 相同的幻灯片页面启用方向键和空格翻页。 */
   show(scope: BrowserTarget, bounds: BrowserBounds, pageTurnUrl?: string): Promise<BrowserState>
   hide(scope: BrowserTarget): Promise<void>
   close(scope: BrowserTarget): Promise<void>
   capture(scope: BrowserTarget): Promise<string>
-  navigate(scope: BrowserTarget, url: string): Promise<BrowserState>
+  navigate(scope: BrowserTarget, url: string, navigationId?: number): Promise<BrowserState>
   action(scope: BrowserTarget, action: BrowserAction): Promise<BrowserState>
   chromeProfile?(): Promise<ChromeProfileOffer>
   importChromeCookies?(scope: BrowserTarget, url: string): Promise<{ imported: number; skipped: number }>

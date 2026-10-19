@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布、媒体、设计会话与 runtime 请求接口。
- * [OUTPUT]: 提供 UI_TOOLS、uiTools 和不经 Agent 的可恢复画布媒体生成入口；视频容器异步复用 AI 标题流程，失败回退截取标题，保留手动名称并防止旧请求覆盖。视频写回按选定比例对齐容器；工程可从工作区导入媒体资源而不创建画布容器或提前保存草稿；界面新建/导入接受收纳组归属，分组操作检查成员的实际活动状态。
+ * [OUTPUT]: 提供三阶段制作的用户确认入口，共享媒体恢复协调器，并提供 UI_TOOLS、uiTools 和不经 Agent 的可恢复画布媒体生成入口；视频容器异步复用 AI 标题流程，失败回退截取标题，保留手动名称并防止旧请求覆盖。媒体写回优先实际像素比例，无实际尺寸才用选定比例，不强制沿用1:1占位；工程可从工作区导入媒体资源而不创建画布容器或提前保存草稿；界面新建/导入接受收纳组归属，分组操作检查成员的实际活动状态。
  * [POS]: 设计界面的 MCP 工具入口；经 runtime 转发请求，由设计能力执行画布和媒体操作；工程自产媒体按块落盘后用会话绑定凭证导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_STATE_CHANGED, DESIGN_UI_TOOLS, type CanvasMediaImportSource, type CanvasDocument, type CanvasGenerationInput, type CanvasMediaRequest, type CanvasOperation, type DesignCatalogRequest } from '@monkeyai/protocol'
 import type { DesignCanvasService } from './canvas/service.ts'
 import { CanvasGenerationService } from './canvas/generation.ts'
+import type { CanvasProductionService } from './canvas/production.ts'
 import { parseCanvasOperation } from './canvas/store.ts'
 import { errorReason } from './canvas/tools.ts'
 import { loadDesignCatalog, loadDesignCatalogDetail, type McpServerSummary } from './catalog/catalog.ts'
@@ -35,6 +36,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'design_state', description: '设计会话的状态：创建时的选择与之后的风格选择', inputSchema: object(session, ['sessionId']) },
   { name: 'design_style_decision', description: '首次生成网页原型或 PPTX 前记录用户的风格选择或明确跳过', inputSchema: object({ ...session, decision: { type: 'string', enum: ['selected', 'skipped'] }, styleRef: { type: 'object' } }, ['sessionId', 'decision']) },
   { name: 'design_system_set', description: '选择或清除当前设计系统并物化完整规范包', inputSchema: object({ ...session, designSystemRef: { type: 'object' } }, ['sessionId']) },
+  { name: 'canvas_production', description: '用户确认三阶段制作的推进或本批付费任务；进度保存在画布并可重开续接。', inputSchema: object({ ...session, root_id: { type: 'string' }, action: { enum: ['initialize', 'advance', 'approve', 'set_duration', 'answer_confirmation'] }, confirmation_id: { type: 'string' }, review_frame: { type: 'object', properties: { input: { type: 'object' }, data_url: { type: 'string', maxLength: 14680064 } }, required: ['input', 'data_url'], additionalProperties: false }, answers: { type: 'array', items: { type: 'object' }, maxItems: 4 }, target_duration_ms: { type: 'integer', minimum: 1, maximum: 86400000 }, expected_revision: { type: 'integer' }, job_ids: { type: 'array', items: { type: 'string' } } }, ['sessionId', 'root_id', 'action']) },
   { name: 'canvas_get', description: '读取会话的画布', inputSchema: object(session, ['sessionId']) },
   { name: 'canvas_apply', description: '用 Canvas Operation 修改画布', inputSchema: object({ ...session, operation: { type: 'object' } }, ['sessionId', 'operation']) },
   { name: 'canvas_duplicate', description: '复制一个或多个画布容器，并为 HTML 容器复制独立的 Artifact', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } } }, ['sessionId', 'nodeIds']) },
@@ -59,13 +61,15 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_update_html', description: '基于编辑时读取的原始文件内容保存 HTML 容器属性，外部修改时拒绝覆盖', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' }, expectedContent: { type: 'string' } }, ['sessionId', 'nodeId', 'content', 'expectedContent']) },
   { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
   { name: 'canvas_media', description: '对画布图片执行消除背景、钢笔抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告。消除背景的 prompt 是可选的主体描述，留空则自动判断', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'pen_cutout', 'grid_slice', 'erase'] }, path: { type: 'array', items: bezierAnchorSchema }, points: { type: 'array', items: pointSchema }, strokes: { type: 'array', items: strokeSchema }, radius: { type: 'number' }, replaceNodeId: { type: 'string' }, prompt: { type: 'string' } }, ['sessionId', 'nodeId', 'action']) },
-  { name: 'canvas_generate_media', description: '按画布输入框提交的模型、模式、参考图与参数直接生成媒体并写回指定容器，不经过 Agent。', inputSchema: object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['image', 'video'] }, retry: { type: 'boolean', description: '重试上一请求；已完成时取回结果，不再次提交生成。' }, prompt: { type: 'string' }, model: { type: 'string' }, mode: { type: 'string' }, references: { type: 'array', items: { type: 'object' } }, parameters: { type: 'object' } }, ['sessionId', 'nodeId', 'kind', 'prompt', 'parameters']) },
+  { name: 'canvas_generate_media', description: '按画布输入框提交的模型、模式、参考图与参数直接生成媒体并写回指定容器，不经过 Agent。', inputSchema: object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['image', 'video'] }, referenceNodeId: { type: 'string' }, retry: { type: 'boolean', description: '重试上一请求；已完成时取回结果，不再次提交生成。' }, prompt: { type: 'string' }, model: { type: 'string' }, mode: { type: 'string' }, references: { type: 'array', items: { type: 'object' } }, parameters: { type: 'object' } }, ['sessionId', 'nodeId', 'kind', 'prompt', 'parameters']) },
   { name: 'canvas_resume_media', description: '恢复容器原有的图片或视频生成任务，不重新提交生成。', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
   { name: 'canvas_prepare_pptx', description: '准备已提交的演示文稿页面，返回桌面端可读取的工作区相对清单路径', inputSchema: object(session, ['sessionId']) },
 ]
 if (UI_TOOLS.some((tool, index) => tool.name !== DESIGN_UI_TOOLS[index])) throw new Error('design UI tools out of sync with the protocol list')
 
 export interface UiToolOptions {
+  generations?: CanvasGenerationService
+  production?: CanvasProductionService
   canvas: DesignCanvasService
   media: MediaService
   sessions: DesignSessions
@@ -102,7 +106,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
   const changed = (sessionId: string, result: { document: CanvasDocument; operation: CanvasOperation }) =>
     options.notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
 
-  const generations = new CanvasGenerationService(canvas, media, sessions, changed, async (sessionId, prompt) => {
+  const generations = options.generations ?? new CanvasGenerationService(canvas, media, sessions, changed, async (sessionId, prompt) => {
     const result = await options.request<{ title?: string }>('_monkeyai/session/generate-title', { sessionId, prompt, contentOnly: true })
     return typeof result?.title === 'string' ? result.title : undefined
   })
@@ -349,12 +353,18 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       return { document: result.document }
     },
     canvas_media: mediaAction,
+    canvas_production: async args => {
+      if (!options.production) throw new Error('production_unavailable')
+      if (!['initialize', 'advance', 'approve', 'set_duration', 'answer_confirmation'].includes(String(args.action))) throw new Error('invalid_production_action')
+      return options.production.call(text(args.sessionId, 'invalid_session_id'), args, true)
+    },
     canvas_generate_media: async (args, context) => {
       const sessionId = text(args.sessionId, 'invalid_session_id'), nodeId = text(args.nodeId, 'invalid_canvas_node_id')
       const { document } = await canvas.get(sessionId)
       const node = document.nodes.find(item => item.id === nodeId)
       if (!node || node.locked || node.type !== args.kind || (node.type !== 'image' && node.type !== 'video') || node.type === 'video' && node.clips?.length) throw RequestError.invalidParams({ reason: 'invalid_canvas_generation_target' })
-      const prompt = text(args.prompt, 'invalid_media_prompt')
+      if (typeof args.prompt !== 'string' || node.type === 'image' && !args.prompt.trim()) throw RequestError.invalidParams({ reason: 'invalid_media_prompt' })
+      const prompt = args.prompt
       if (!record(args.parameters)) throw RequestError.invalidParams({ reason: 'invalid_media_parameters' })
       const generateTitle = () => {
         void options.request('_monkeyai/session/generate-title', { sessionId, prompt }).catch(error => {
@@ -367,7 +377,9 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       if (node.type === 'image') generateTitle()
       // 图片可以指定模型，也可以不指定（省略即按会话选择回落）
       const imageModel = node.type === 'image' && args.model !== undefined ? text(args.model, 'invalid_media_model') : undefined
-      const input = { nodeId, prompt, kind: node.type, parameters: args.parameters, ...(node.type === 'video' ? { model: args.model, mode: args.mode, references: args.references } : imageModel ? { model: imageModel } : {}) } as CanvasGenerationInput
+      const referenceNodeId = args.referenceNodeId === undefined ? undefined : text(args.referenceNodeId, 'invalid_canvas_image_source')
+      if (referenceNodeId && node.type !== 'image') throw RequestError.invalidParams({ reason: 'invalid_canvas_image_source' })
+      const input = { nodeId, prompt, kind: node.type, parameters: args.parameters, ...(referenceNodeId ? { referenceNodeId } : {}), ...(node.type === 'video' ? { model: args.model, mode: args.mode, references: args.references } : imageModel ? { model: imageModel } : {}) } as CanvasGenerationInput
       return generations.generate(sessionId, input, (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }, args.retry === true)
     },
     canvas_resume_media: async (args, context) => generations.resume(text(args.sessionId, 'invalid_session_id'), text(args.nodeId, 'invalid_canvas_node_id'), (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }),

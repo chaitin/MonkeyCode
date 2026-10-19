@@ -63,6 +63,7 @@ function fixture() {
         focus: () => {
           view.focused = true
           if (view.owner) view.owner.webContents.focused = false
+          view.listeners.focus?.()
         },
         close: () => { view.destroyed = true },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
@@ -118,6 +119,111 @@ function fixture() {
   return { host: new module.BrowserHost(), views, owner }
 }
 const bounds = { x: 600, y: 0, width: 600, height: 800 }
+
+test('automation discovers only user-opened HTTP pages in the exact account and session, without creating or showing views', () => {
+  const f = fixture(), owner = f.owner(1)
+  const scope = { accountId: 'account-a', sessionId: 'session-a' }
+  assert.deepEqual(f.host.automationPages(scope), [])
+  assert.equal(f.views.length, 0)
+  f.host.navigate(owner, scope, 'https://example.com/current')
+  assert.deepEqual(f.host.automationPages(scope), [], 'navigation alone does not expose a background page')
+  f.host.show(owner, scope, bounds)
+  assert.equal(f.host.automationPages(scope)[0].contents, f.views[0].webContents)
+  assert.equal(f.host.automationPages(scope)[0].active, true)
+  assert.deepEqual(f.host.automationPages({ ...scope, sessionId: 'other' }), [])
+  assert.deepEqual(f.host.automationPages({ ...scope, accountId: 'other' }), [])
+  f.host.navigate(owner, { ...scope, tabId: 'agent-background' }, 'https://example.com/research')
+  assert.equal(f.host.automationPages(scope).length, 1)
+  f.host.hide(owner, scope)
+  const focusCalls = owner.focusCalls
+  assert.equal(f.host.automationPages(scope)[0].active, false, 'closing the panel preserves the authorized page')
+  assert.equal(owner.focusCalls, focusCalls)
+  assert.equal(f.views[0].visible, false)
+  f.host.close(owner, scope)
+  assert.deepEqual(f.host.automationPages(scope), [])
+})
+
+test('restoration reads the original pages and selected tab without navigating, attaching or focusing', async () => {
+  const f = fixture(), owner = f.owner(1), other = f.owner(2)
+  const scope = { accountId: 'a', sessionId: 's' }
+  assert.deepEqual(f.host.restore(owner, scope), { tabs: [], activeTabId: 'main' })
+  assert.equal(f.views.length, 0)
+  f.host.navigate(owner, scope, 'https://example.com/admin', 17)
+  f.host.show(owner, scope, bounds)
+  f.host.navigate(owner, scope, 'https://example.com/admin/unsaved-form')
+  f.host.navigate(owner, { ...scope, tabId: 'tab-second' }, 'about:blank')
+  f.host.show(owner, { ...scope, tabId: 'tab-second' }, bounds)
+  f.host.hide(owner, { ...scope, tabId: 'tab-second' })
+  f.host.navigate(owner, { ...scope, tabId: 'agent-background' }, 'https://example.com/research')
+  f.host.navigate(other, scope, 'https://example.com/other-window')
+  f.host.show(other, scope, bounds)
+  await new Promise(resolve => setImmediate(resolve))
+  const before = { views: f.views.length, focus: owner.focusCalls, shown: f.views.map(view => view.visible) }
+  const restored = f.host.restore(owner, scope)
+  assert.equal(restored.activeTabId, 'tab-second')
+  assert.deepEqual(restored.tabs.map(tab => tab.tabId), ['main', 'tab-second'])
+  assert.equal(restored.tabs[0].url, 'https://example.com/admin/unsaved-form')
+  assert.deepEqual(restored.tabs[0].navigation, { id: 17, url: 'https://example.com/admin' })
+  restored.tabs[0].navigation.id = 999
+  assert.equal(f.host.restore(owner, scope).tabs[0].navigation.id, 17)
+  assert.deepEqual(f.host.restore(owner, { ...scope, sessionId: 'other-session' }).tabs, [])
+  assert.deepEqual(f.host.restore(owner, { ...scope, accountId: 'other-account' }).tabs, [])
+  assert.deepEqual({ views: f.views.length, focus: owner.focusCalls, shown: f.views.map(view => view.visible) }, before)
+  f.host.close(owner, { ...scope, tabId: 'tab-second' })
+  assert.equal(f.host.restore(owner, scope).activeTabId, 'main')
+})
+
+test('a script navigation after the tool returns restores chat focus on native focus events', async () => {
+  const f = fixture(), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  f.host.navigate(owner, scope, 'https://example.com/current')
+  f.host.show(owner, scope, bounds)
+  await new Promise(resolve => setImmediate(resolve))
+  const view = f.views[0]
+  view.listeners['did-start-navigation']({ isMainFrame: true })
+  view.webContents.focus()
+  assert.equal(owner.webContents.isFocused(), false)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(owner.webContents.isFocused(), true, 'late native focus cannot steal keyboard input after a command returns')
+})
+
+test('a delayed load cannot focus an inactive window or override a newer explicit user click', async () => {
+  const f = fixture(), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  f.host.navigate(owner, scope, 'https://example.com/current')
+  f.host.show(owner, scope, bounds)
+  await new Promise(resolve => setImmediate(resolve))
+  const view = f.views[0]
+  let complete
+  view.webContents.loadURL = () => new Promise(resolve => { complete = resolve })
+  f.host.navigate(owner, scope, 'https://example.com/slow')
+  view.webContents.focus()
+  owner.setFocused(false)
+  const before = owner.focusCalls
+  complete()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(owner.focusCalls, before, 'neither focus events nor load completion can activate the inactive host')
+
+  owner.setFocused(true)
+  f.host.navigate(owner, scope, 'https://example.com/another-slow')
+  view.listeners['before-mouse-event']({}, { type: 'mouseDown' })
+  view.webContents.focus()
+  complete()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(owner.webContents.isFocused(), false, 'the user explicitly clicked the page; old callbacks must not reclaim input')
+})
+
+test('a detached page with stale logical focus never refocuses the already active chat', async () => {
+  const f = fixture(), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  f.host.navigate(owner, scope, 'https://example.com/current')
+  f.host.show(owner, scope, bounds)
+  await new Promise(resolve => setImmediate(resolve))
+  f.views[0].listeners['did-start-navigation']({ isMainFrame: true })
+  f.host.hide(owner, scope)
+  const before = owner.focusCalls
+  f.views[0].webContents.focus()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(owner.webContents.isFocused(), true)
+  assert.equal(owner.focusCalls, before, 'detached WebContents.isFocused can be true without owning the keyboard')
+})
 
 test('browser keys stay in the page except at the explicitly selected slide URL', async () => {
   const f = fixture(), owner = f.owner(1)

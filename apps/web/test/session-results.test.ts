@@ -133,6 +133,7 @@ async function fixture(language = 'zh-CN') {
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/entities/session-file/ChangedFileList': { ChangedFileList: 'ChangedFileList' },
     './session-results.css': {},
+    './task-progress.css': {},
     './changed-files.css': {},
     './file-panel.css': {},
   }
@@ -222,7 +223,7 @@ test('workspace orders frequent tools first and file view mode changes keep the 
 test('the composer plan starts compact, shows the current step, and expands without struck-through completed items', async () => {
   for (const language of ['zh-CN', 'en-US']) {
     const f = await fixture(language)
-    const { TaskProgress } = f.load('features/sessions/TaskProgress.tsx')
+    const { TaskProgress } = f.load('shared/ui/TaskProgress.tsx')
     const task = f.mount(TaskProgress, {
       plan: [
         { content: 'Build project', status: 'completed' },

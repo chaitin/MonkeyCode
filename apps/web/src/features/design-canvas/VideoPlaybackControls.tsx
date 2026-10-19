@@ -18,6 +18,34 @@ export function autoplayPreviewMedia(media: HTMLVideoElement) {
 
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
 
+/** 普通视频与工程合成预览共用悬浮播放条的自动隐藏约定。 */
+export function useVideoControlsIdle(controls: RefObject<HTMLDivElement | null>, playing: boolean, visible: boolean, fullscreen: boolean, inline = false, source = '') {
+  const [idle, setIdle] = useState(false)
+  useEffect(() => {
+    const player = controls.current?.parentElement
+    if (!player || inline) return
+    let timer: number | undefined
+    const reveal = () => {
+      setIdle(false)
+      window.clearTimeout(timer)
+      if (!playing || !visible && !fullscreen) return
+      timer = window.setTimeout(() => {
+        const focused = document.activeElement
+        if (controls.current?.matches(':hover') || controls.current?.contains(focused) && focused?.matches(':focus-visible')) return
+        setIdle(true)
+      }, 1500)
+    }
+    const events = ['pointermove', 'pointerdown', 'focusin', 'focusout', 'keydown']
+    reveal()
+    events.forEach(event => player.addEventListener(event, reveal))
+    return () => {
+      window.clearTimeout(timer)
+      events.forEach(event => player.removeEventListener(event, reveal))
+    }
+  }, [controls, visible, fullscreen, playing, inline, source])
+  return idle
+}
+
 export function VideoPlaybackControls({ video, source, visible = true, disabled = false, layout = 'overlay', startMs, endMs, durationMs, onBeforePlay }: {
   video: RefObject<HTMLVideoElement | null>; source: string; visible?: boolean; disabled?: boolean; layout?: 'overlay' | 'inline'
   startMs?: number; endMs?: number; durationMs?: number; onBeforePlay?(media: HTMLVideoElement): void
@@ -26,7 +54,7 @@ export function VideoPlaybackControls({ video, source, visible = true, disabled 
   const [state, setState] = useState({ playing: false, muted: false, current: 0, duration: 0 })
   const [fullscreen, setFullscreen] = useState(false)
   const [fullscreenError, setFullscreenError] = useState('')
-  const [idle, setIdle] = useState(false)
+  const idle = useVideoControlsIdle(controls, state.playing, visible, fullscreen, layout === 'inline', source)
   useEffect(() => {
     const media = video.current
     if (!media) return
@@ -41,28 +69,6 @@ export function VideoPlaybackControls({ video, source, visible = true, disabled 
     document.addEventListener('fullscreenchange', sync)
     return () => document.removeEventListener('fullscreenchange', sync)
   }, [])
-  useEffect(() => {
-    const player = controls.current?.parentElement
-    if (!player || layout === 'inline') return
-    let timer: number | undefined
-    const reveal = () => {
-      setIdle(false)
-      window.clearTimeout(timer)
-      if (!state.playing || !visible && !fullscreen) return
-      timer = window.setTimeout(() => {
-        const focused = document.activeElement
-        if (controls.current?.matches(':hover') || controls.current?.contains(focused) && focused?.matches(':focus-visible')) return
-        setIdle(true)
-      }, 1500)
-    }
-    const events = ['pointermove', 'pointerdown', 'focusin', 'focusout', 'keydown']
-    reveal()
-    events.forEach(event => player.addEventListener(event, reveal))
-    return () => {
-      window.clearTimeout(timer)
-      events.forEach(event => player.removeEventListener(event, reveal))
-    }
-  }, [visible, fullscreen, state.playing, source, layout])
   const { start, end } = videoPlaybackBounds({ duration: state.duration }, startMs, endMs, durationMs)
   const current = Math.max(start, Math.min(end, state.current))
   const progress = end > start ? (current - start) / (end - start) * 100 : 0

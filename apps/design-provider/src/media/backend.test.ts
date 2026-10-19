@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体网关适配器和请求替身。
- * [OUTPUT]: 提供生图归属和下载边界测试。
+ * [OUTPUT]: 提供生图归属、下载边界、任务异常诊断及原任务恢复不重提测试。
  * [POS]: 媒体 HTTP 契约验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -157,6 +157,48 @@ test('backend image errors preserve nested status, code, and message', async () 
     () => generateBackendImage(config, { prompt: 'Draw safely', parameters: {} }, async () => Response.json({ error: { code: 'insufficient_credits', message: '积分不足' } }, { status: 402 })),
     /media_backend_error:402:insufficient_credits:积分不足/,
   )
+})
+
+for (const status of ['failed', 'unknown', 'expired'] as const) {
+  test(`backend preserves ${status} task diagnostics after polling without resubmission`, async () => {
+    const calls: string[] = [], accepted: string[] = [], logs: string[] = []
+    await assert.rejects(() => generateBackendImage(config, { prompt: 'Draw safely', parameters: {} }, async (input, init) => {
+      calls.push(`${init?.method ?? 'GET'} ${new URL(String(input)).pathname}`)
+      return init?.method === 'POST'
+        ? Response.json({ id: 'task-diagnosis', status: 'pending' })
+        : Response.json({ id: 'task-diagnosis', status, error_code: 'upstream_error', error_message: '上游任务响应异常' })
+    }, line => logs.push(line), { accepted: async task => { accepted.push(task.id) } }), (error: Error) => {
+      assert.match(error.message, new RegExp(`^media_generation_${status}:task_id=task-diagnosis:model_id=image-1:upstream_error:上游任务响应异常`))
+      if (status === 'unknown') assert.match(error.message, /不要直接重新提交/)
+      return true
+    })
+    assert.deepEqual(calls, ['POST /v1/images/generations', 'GET /v1/images/tasks/task-diagnosis'])
+    assert.deepEqual(accepted, ['task-diagnosis'])
+    assert.match(logs.at(-1)!, /task_id=task-diagnosis:model_id=image-1:upstream_error:上游任务响应异常/)
+    assert.doesNotMatch(logs.join('\n'), /Draw safely|invoke-key/)
+  })
+}
+
+test('unknown image result without a provider reason explains uncertainty and keeps task identity', async () => {
+  await assert.rejects(() => generateBackendImage(config, { prompt: 'test', parameters: {} }, async () => Response.json({ id: 'task-unknown', status: 'unknown' })), /media_generation_unknown:task_id=task-unknown:model_id=image-1:网关无法确认图片任务结果/)
+})
+
+test('succeeded image task without outputs reports missing output rather than generation succeeded', async () => {
+  await assert.rejects(() => generateBackendImage(config, { prompt: 'test', parameters: {} }, async () => Response.json({ id: 'task-empty', status: 'succeeded', outputs: [] })), /media_output_missing:task_id=task-empty:model_id=image-1/)
+})
+
+test('image task recovery only queries the saved task without uploading or submitting', async () => {
+  const calls: string[] = []
+  const result = await generateBackendImage(config, { prompt: 'test', parameters: {}, images: [{ data: Buffer.from('reference'), mimeType: 'image/png' }] }, async (input, init) => {
+    assert.equal(init?.method, undefined)
+    const path = new URL(String(input)).pathname
+    calls.push(path)
+    return path.endsWith('/tasks/task-original')
+      ? Response.json({ id: 'task-original', status: 'succeeded', outputs: [{ url: '/v1/images/outputs/original', mime_type: 'image/png' }] })
+      : new Response(Buffer.from('image'), { headers: { 'content-type': 'image/png' } })
+  }, undefined, { resume: { id: 'task-original', baseUrl: config.baseUrl, modelId: config.id, providerModel: config.model }, accepted: async () => { assert.fail('recovery cannot create another task') } })
+  assert.equal(result.data.toString(), 'image')
+  assert.deepEqual(calls, ['/v1/images/tasks/task-original', '/v1/images/outputs/original'])
 })
 
 test('backend image output cannot redirect the invocation key to another origin', async () => {

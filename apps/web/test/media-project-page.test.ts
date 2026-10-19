@@ -217,7 +217,7 @@ test('画布导出实际导入合成视频，继承分组并保留原工程草�
   const ui = await setup(t, [{ ...project, groupId: 'group', x: 100, y: 200 }])
   await ui.addTextClip()
   const clickLabel = async (label: string) => {
-    const button = [...ui.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.querySelector('strong')?.textContent === label)!
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.querySelector('strong')?.textContent === label)!
     assert.ok(button, label)
     await React.act(async () => button.click())
   }
@@ -236,7 +236,7 @@ for (const format of ['mp4', 'wav'] as const) test(`超过 30 MiB 的 ${format} 
   const ui = await setup(t, [project], '', { exportBlob: blob })
   await ui.addTextClip()
   for (const label of ['导出', '导出到画布', format === 'mp4' ? '1080p 标准' : '仅音频（WAV）']) {
-    const button = [...ui.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.querySelector('strong')?.textContent === label)!
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.querySelector('strong')?.textContent === label)!
     assert.ok(button, label)
     await React.act(async () => button.click())
   }
@@ -259,7 +259,7 @@ test('返回画布不取消导出，后台完成导入不抢选区；关闭应�
   const ui = await setup(t, [ready], '', { encodeGate: gate })
   t.after(finish)
   for (const label of ['导出', '导出到画布', '720p 快速']) {
-    const button = [...ui.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === label || button.textContent === label || button.querySelector('strong')?.textContent === label)!
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === label || button.textContent === label || button.querySelector('strong')?.textContent === label)!
     assert.ok(button, label)
     await React.act(async () => button.click())
   }

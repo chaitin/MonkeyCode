@@ -25,7 +25,7 @@ test('画中画使用原版11个预设和高亮容差，保留无关变换', () 
   assert.equal(original.scaleX, 1)
 })
 
-test('调整效果分区顺序与原版一致，画中画高级控制可用而未迁移能力明确禁用', async t => {
+test('调整效果只展示有实际逻辑的分区，未迁移能力没有入口', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const { MediaProjectAdjustPanel } = loader.load(loader.source('features/design-canvas/MediaProjectAdjustPanel.tsx')) as any
@@ -38,13 +38,14 @@ test('调整效果分区顺序与原版一致，画中画高级控制可用而�
   const click = async (selector: string) => { await React.act(async () => host.querySelector<HTMLButtonElement>(selector)!.click()); await render() }
   await render()
   await click('#adjust-tab-effects')
-  assert.deepEqual([...host.querySelectorAll('.media-project-effects-disclosure')].map(item => item.textContent), ['背景移除', '粒子效果', '色键（绿幕）', '运动跟踪', '视频效果', '绿幕', '画中画', '蒙版', '嵌套序列', '调整图层'])
+  assert.deepEqual([...host.querySelectorAll('.media-project-effects-disclosure')].map(item => item.textContent), ['视频效果', '色键 / 绿幕', '画中画', '基础蒙版'])
   assert.ok([...host.querySelectorAll('.media-project-effects-disclosure')].every(item => item.getAttribute('aria-expanded') === 'false'), '原版 Ot 默认收起')
   assert.equal(host.querySelector('.media-project-adjust-heading'), null)
   for (const section of [...host.querySelectorAll<HTMLButtonElement>('.media-project-effects-disclosure')]) await React.act(async () => section.click())
-  assert.equal(host.querySelector<HTMLInputElement>('[aria-label="启用色键"]')!.disabled, true)
-  assert.equal(host.querySelector<HTMLInputElement>('[aria-label="追踪区域宽度"]')!.value, '200')
-  assert.ok(host.textContent!.includes('暂未支持'))
+  for (const id of ['background-removal', 'particle-effects', 'chroma-key', 'motion-tracking', 'nested', 'adjustment']) assert.equal(host.querySelector(`[data-section-id="${id}"]`), null)
+  assert.ok(host.querySelector('[aria-label="启用色键"]'))
+  assert.equal(host.querySelector('[aria-label="追踪区域宽度"]'), null)
+  assert.doesNotMatch(host.textContent!, /暂未支持|Enable Green Screen|创建复合素材|添加调整图层/)
   assert.ok(host.textContent!.includes('No effects applied'))
   assert.equal(host.querySelectorAll('.media-project-pip-presets button').length, 11)
   await click('[aria-label="画中画左上"]')

@@ -4,7 +4,8 @@
 
 成员清单：
 
-- `attachments.go`：解析消息末尾的附件行与画布引用；统一导出本机路径到文件 URI 的转换；`PromptText` 供上报提取不含附件行的输入正文。
+- `attachments.go`：拆分消息末尾由本应用生成的附件行与全部六种画布节点引用（image/html/video/audio/text/media-project），统一投影为气泡上方的标签；统一导出本机路径到文件 URI 的转换；`PromptText` 供上报提取不含附件及节点行的输入正文。
+- `attachments_test.go`：覆盖全部节点类型、混合多选和附件关联、非法引用保留、实时投影及旧检查点重建后的标签与正文分离。
 - `connectorkeys.go`：服务端连接器在资源选择里的服务键（server/<id>），以及把旧版按服务名记的连接器选择迁到服务键。
 - `connectorkeys_test.go`：验证旧选择按已知 ID 精确迁移、新旧并存时旧键优先、认不出的旧键不动，迁移后写回 prefs.json。
 - `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。

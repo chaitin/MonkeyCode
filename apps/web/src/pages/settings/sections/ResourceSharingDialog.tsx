@@ -253,6 +253,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
           <DialogTitle>{t('settings.resources.sharing.title', { name: resource.name })}</DialogTitle>
           <DialogDescription>
             {t('settings.resources.sharing.description')}
+            {resource.kind === 'model' && <span className="mt-2 block">{t('settings.resources.sharing.modelHint')}</span>}
             {resource.kind === 'rule' && <span className="mt-2 block">{t('settings.resources.sharing.ruleHint')}</span>}
             {resource.kind === 'connector' && <span className="mt-2 block">{t('settings.resources.sharing.connectorHint')}</span>}
             {resource.kind === 'expert' && <span className="mt-2 block">{t('settings.resources.sharing.expertHint')}</span>}

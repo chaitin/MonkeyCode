@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖审批与提问投影、服务标签、工具详情和通用界面控件。
- * [OUTPUT]: 展示交互正文、加载与重试；正文未就绪时不展示回答按钮。
+ * [OUTPUT]: 展示交互正文、加载与重试及制作验收详情；等待真实产物就绪与异步保存，失败可重试。
  * [POS]: 会话交互卡片，与消息转录和交互仲裁分别负责展示与行为。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { Badge } from '@monkeyai/ui/components/badge'
@@ -52,13 +52,18 @@ export function PermissionCard({ ask, cwd, onAnswer }: { ask: PermissionAsk; cwd
   )
 }
 
+export type QuestionDetailsRenderer = (onReviewReady: (ready: boolean) => void) => ReactNode
+
 const OTHER = '__other__'
 
 /** 引擎的提问：单选用 RadioGroup，多选用 Checkbox，都带一个"其他"自由输入 */
-export function QuestionCard({ ask, onSubmit, onSkip }: { ask: QuestionAsk; onSubmit: (answers: Answer[]) => void; onSkip: () => void }) {
+export function QuestionCard({ ask, renderQuestionDetails, onSubmit, onSkip }: { ask: QuestionAsk; renderQuestionDetails?: QuestionDetailsRenderer; onSubmit: (answers: Answer[]) => void | Promise<void>; onSkip: () => void }) {
   const { t } = useTranslation()
   const [picked, setPicked] = useState<Record<number, string[]>>({})
   const [custom, setCustom] = useState<Record<number, string>>({})
+  const [submitting, setSubmitting] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [reviewReady, setReviewReady] = useState(true)
   if (ask.loading || ask.error) return <div data-interaction="question" className="mr-12 rounded-lg border p-3"><div className="text-sm font-medium">{t('question.title')}</div><InteractionReadStatus ask={ask} /></div>
 
   const selectedOf = (i: number) => picked[i] ?? []
@@ -69,21 +74,25 @@ export function QuestionCard({ ask, onSubmit, onSkip }: { ask: QuestionAsk; onSu
       return { ...p, [i]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] }
     })
 
-  const complete = ask.questions.every((_, i) => {
+  const approvingImage = Boolean(renderQuestionDetails) && ask.questions.some((q, index) => ['角色图确认', '画面确认', '视频确认'].includes(q.header) && selectedOf(index).includes(q.options[0]!.label))
+  const complete = (!approvingImage || reviewReady) && ask.questions.every((_, i) => {
     const sel = selectedOf(i)
     if (sel.includes(OTHER)) return (custom[i] ?? '').trim() !== ''
     return sel.length > 0
   })
 
-  const submit = () => {
-    onSubmit(
-      ask.questions.map((q, i) => {
+  const submit = async () => {
+    if (submitting) return
+    setSubmitting(true); setSaveError('')
+    try {
+      await onSubmit(ask.questions.map((q, i) => {
         const sel = selectedOf(i)
         const isCustom = sel.includes(OTHER)
         const selected = isCustom ? [...sel.filter((x) => x !== OTHER), (custom[i] ?? '').trim()] : sel
         return { header: q.header, question: q.question, selected, ...(isCustom ? { custom: true } : {}) }
-      }),
-    )
+      }))
+    } catch (error) { setSaveError(error instanceof Error ? error.message : String(error)) }
+    finally { setSubmitting(false) }
   }
 
   return (
@@ -105,13 +114,13 @@ export function QuestionCard({ ask, onSubmit, onSkip }: { ask: QuestionAsk; onSu
               <div className="grid gap-2">
                 {options.map((o) => (
                   <Label key={o.value} className="flex cursor-pointer items-start gap-2 font-normal">
-                    <Checkbox checked={sel.includes(o.value)} onCheckedChange={() => toggle(i, q, o.value)} className="mt-0.5" />
+                    <Checkbox disabled={submitting} checked={sel.includes(o.value)} onCheckedChange={() => toggle(i, q, o.value)} className="mt-0.5" />
                     <OptionText label={o.label} description={o.description} />
                   </Label>
                 ))}
               </div>
             ) : (
-              <RadioGroup value={sel[0] ?? null} onValueChange={(v) => toggle(i, q, String(v))}>
+              <RadioGroup disabled={submitting} value={sel[0] ?? null} onValueChange={(v) => toggle(i, q, String(v))}>
                 {options.map((o) => (
                   <Label key={o.value} className="flex cursor-pointer items-start gap-2 font-normal">
                     <RadioGroupItem value={o.value} className="mt-0.5" />
@@ -123,22 +132,25 @@ export function QuestionCard({ ask, onSubmit, onSkip }: { ask: QuestionAsk; onSu
             {sel.includes(OTHER) && (
               <Input
                 autoFocus
+                disabled={submitting}
                 placeholder={t('question.otherPlaceholder')}
                 value={custom[i] ?? ''}
                 onChange={(e) => setCustom((c) => ({ ...c, [i]: e.target.value }))}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && complete) submit()
+                  if (e.key === 'Enter' && complete) void submit()
                 }}
               />
             )}
           </div>
         )
       })}
+      {renderQuestionDetails?.(setReviewReady)}
+      {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
       <div className="flex gap-2">
-        <Button size="sm" disabled={!complete} onClick={submit}>
-          {t('question.submit')}
+        <Button size="sm" disabled={!complete || submitting} onClick={() => void submit()}>
+          {submitting && <Spinner className="size-3" />}{t('question.submit')}
         </Button>
-        <Button size="sm" variant="outline" onClick={onSkip}>
+        <Button size="sm" variant="outline" disabled={submitting} onClick={onSkip}>
           {t('question.skip')}
         </Button>
       </div>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
- * [OUTPUT]: 提供设计能力及媒体依赖组装、按会话类型隔离的画布工具定义，普通任务开放图片生成、图片编辑与视频生成。
+ * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，按目标与参考归属限制分镜生成经过制作状态机且不误拦独立素材，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志。
  * [POS]: 设计进程组合根；凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,18 +12,22 @@ import { startLoopbackMcp, statelessMcp, UiMcpEndpoint, type CapabilityProvider,
 import { CAPABILITY_SESSION_HEADER, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_MCP_NAME, DESIGN_CANVAS_TOOLS, DESIGN_CAPABILITY_ID, DESIGN_JURY_CHANGED, DESIGN_MEDIA_MCP_NAME, DESIGN_UI_MCP_NAME, DESIGN_UI_TOOLS, runtimeCapabilityUrl, type CapabilityCreateResponse, type CapabilityManifest, type CapabilitySessionRequest, type RuntimeEndpoint } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { DesignCanvasService } from './canvas/service.ts'
+import { CanvasGenerationService } from './canvas/generation.ts'
+import { CanvasProductionService } from './canvas/production.ts'
 import { CANVAS_TOOLS, CanvasTools, canvasToolsForDesignType } from './canvas/tools.ts'
 import type { McpServerSummary } from './catalog/catalog.ts'
 import type { RuntimeRequest } from './layers.ts'
 import { MediaArtifactStore } from './media/artifacts.ts'
 import { MediaService } from './media/media-service.ts'
 import { MEDIA_MCP_TOOLS, MEDIA_TOOLS, mediaTools } from './media/tools.ts'
+import { requireStoryboardProduction } from './media/production-guard.ts'
 import type { ResolvedMediaModel, ResolvedVideoModel } from './media/types.ts'
 import { capturePreview } from './preview/render.ts'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
 import { designSelection, initializeDesignTask } from './task/task.ts'
 import { prepareDesignTemplate } from './task/template.ts'
 import { uiTools, UI_TOOLS } from './ui.ts'
+import { errorDetail } from './errors.ts'
 
 // 设计能力（docs/RUNTIME-ARCHITECTURE.md 第 6 节）：画布、媒体与设计目录。一个回环端口上挂三个 MCP 服务：
 //   monkeyai-canvas、monkeyai-media 给引擎（无会话，按 X-MonkeyAI-Session-ID 区分会话），
@@ -33,7 +37,7 @@ import { uiTools, UI_TOOLS } from './ui.ts'
 /** 拖入画布的图片可达 14 MB（data URL） */
 const MAX_BODY_BYTES = 20 * 1024 * 1024
 const PRELOAD = [...DESIGN_CANVAS_TOOLS.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...MEDIA_MCP_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)]
-const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_edit_image', 'media_generate_video'] as const
+const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_edit_image', 'media_generate_video', 'media_get_video_model'] as const
 export const BUILTIN_DESIGN_EXPERT_ID = 'monkeyai-design'
 /** 引擎重启换凭据后，界面那条路（经 runtime 的 /cap）要等 runtime 收到新清单才换头；这段时间旧凭据照样认 */
 const PREVIOUS_BEARER_GRACE_MS = 30_000
@@ -87,8 +91,18 @@ export class DesignCapability implements CapabilityProvider {
       ...(options.fetch ? { fetch: options.fetch } : {}),
     })
     const notify = (method: string, params: Record<string, unknown>) => this.ui.notify(method, params)
+    const changed = (sessionId: string, result: { operation: import('@monkeyai/protocol').CanvasOperation; document: import('@monkeyai/protocol').CanvasDocument }) => notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, ...result })
+    const generations = new CanvasGenerationService(this.canvas, this.media, this.sessions, changed, async (sessionId, prompt) => {
+      const result = await options.request<{ title?: string }>('_monkeyai/session/generate-title', { sessionId, prompt, contentOnly: true })
+      return typeof result?.title === 'string' ? result.title : undefined
+    })
+    const production = new CanvasProductionService(this.canvas, generations, this.sessions, changed, async () => {
+      const config = await options.request<{ models: { all: import('@monkeyai/protocol').ModelListing[] } }>(M.configGet.name, {})
+      return config.models.all
+    }, (sessionId, modelId) => this.media.getVideoModel(sessionId, modelId ? { model: modelId } : {}), (sessionId, modelId) => this.media.getImageModel(sessionId, modelId))
     this.canvasTools = new CanvasTools({
       service: this.canvas,
+      production,
       // 分层 Agent 的一次性会话写的是主会话的画布，界面按主会话收改动
       session: headers => this.sessions.owner(sessionHeader(headers)),
       changed: (sessionId, operation, document) => {
@@ -104,7 +118,7 @@ export class DesignCapability implements CapabilityProvider {
       tools: UI_TOOLS,
       // 应答走 SSE：分层的进度通知随同一个请求送达
       json: false,
-      call: uiTools({ canvas: this.canvas, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId) }),
+      call: uiTools({ canvas: this.canvas, production, generations, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId) }),
     })
   }
 
@@ -124,9 +138,18 @@ export class DesignCapability implements CapabilityProvider {
           version: this.options.version,
           tools: MEDIA_TOOLS,
           call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log,
-            canvasTarget: async (sessionId, nodeId, kind, work) => {
+            beforeGenerate: async (sessionId, _tool, args) => {
               const owner = this.sessions.owner(sessionId)
-              const node = (await this.canvas.get(owner)).document.nodes.find(node => node.id === nodeId)
+              const context = await this.sessions.context(owner)
+              if (!context.payload.canvasId) return
+              requireStoryboardProduction((await this.canvas.get(owner)).document, args)
+            },
+            canvasTarget: async (sessionId, nodeId, kind, work, tool) => {
+              const owner = this.sessions.owner(sessionId)
+              const { document } = await this.canvas.get(owner)
+              const productionRoot = document.nodes.find(node => node.type === 'text' && node.production?.jobs.some(job => job.media && job.nodeId === nodeId))
+              if (tool !== 'media_vectorize_image' && productionRoot?.type === 'text') throw new Error(`production_managed_target_use_run:${JSON.stringify({ root_id: productionRoot.id, job_id: productionRoot.production!.jobs.find(job => job.nodeId === nodeId)!.id })}`)
+              const node = document.nodes.find(node => node.id === nodeId)
               if (!node || node.type !== kind) throw new Error('canvas_generation_target_changed')
               if (node.locked) throw new Error('canvas_generation_target_locked')
               return this.canvas.activity.run(owner, [nodeId], 'generating', work, owner === sessionId)
@@ -176,7 +199,7 @@ export class DesignCapability implements CapabilityProvider {
             // 设计会话收窄 OhMyDesign 连接器：只留简报相关的工具，会话由本机画布承载
             restrict_servers: [{ match: ['get_design_brief_schema', 'create_design_session'], whitelist: [...DESIGN_AGENT_TOOL_ALLOWLIST] }],
           },
-          // 普通任务：提供通用生图、图片编辑与视频生成，不加载设计专家、画布或设计任务规则
+          // 普通任务：提供通用生图、图片编辑、视频能力查询与视频生成，不加载设计专家、画布或设计任务规则
           media: {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
             preload_tools: ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`),
@@ -269,12 +292,11 @@ export class DesignCapability implements CapabilityProvider {
     }
   }
 
-  /** 引擎看到的是稳定的原因码；传输层或渲染能力的原话只进日志 */
+  /** 原始渲染错误同时交给调用方与日志，不用通用错误码覆盖真实原因。 */
   private previewFailure(error: unknown): Error {
-    const message = error instanceof Error ? error.message : String(error)
-    if (/^[a-z][a-z0-9_]*$/.test(message)) return error instanceof Error ? error : new Error(message)
-    this.options.log(`canvas preview failed: ${message.replace(/[\r\n]+/g, ' ')}`)
-    return new Error('canvas_preview_failed')
+    const message = errorDetail(error)
+    if (!/^[a-z][a-z0-9_]*$/.test(message)) this.options.log(`canvas preview failed: ${message.replace(/[\r\n]+/g, ' ')}`)
+    return error instanceof Error ? error : new Error(message)
   }
 
   private renderClient(): Promise<Client> {

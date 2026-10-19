@@ -73,7 +73,7 @@ test('audio playback uses a local blob URL and the play button starts media', { 
   URL.revokeObjectURL = () => {}
   window.HTMLMediaElement.prototype.play = async function () { played += 1 }
   window.HTMLMediaElement.prototype.pause = function () {}
-  const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/voice.m4a' }) }) } })
+  const loader = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/voice.m4a' }) }) }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
   const { AudioNodeContent } = loader.load(loader.source('features/design-canvas/AudioNodeContent.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
@@ -98,4 +98,41 @@ test('audio playback uses a local blob URL and the play button starts media', { 
   assert.equal(play.disabled, false)
   await React.act(async () => play.click())
   assert.equal(played, 1)
+})
+
+test('audio trim uses the shared modal and restores the opening control after Escape', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({ request: () => new Promise(() => {}) }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+  })
+  const { AudioTrimDialog } = loader.load(loader.source('features/design-canvas/AudioNodeContent.tsx'))
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  t.after(async () => { await React.act(async () => root.unmount()); host.remove(); dom.close() })
+  function Harness() {
+    const [open, setOpen] = React.useState(false)
+    return React.createElement(React.Fragment, null,
+      React.createElement('button', { onClick: () => setOpen(true) }, 'open trim'),
+      open && React.createElement(AudioTrimDialog, { sessionId: 's', designPath: 'd', node: { id: 'a', source: 'a.wav', durationMs: 5000 }, onClose: () => setOpen(false), onConfirm() {} }),
+    )
+  }
+  await React.act(async () => root.render(React.createElement(Harness)))
+  const opener = host.querySelector('button')!
+  opener.focus()
+  await React.act(async () => opener.click())
+  await dom.settle()
+  const dialog = document.querySelector<HTMLElement>('.audio-trim-dialog')!
+  assert.equal(dialog.getAttribute('data-slot'), 'dialog-content')
+  assert.equal(dialog.getAttribute('role'), 'dialog')
+  assert.ok(dialog.contains(document.activeElement))
+  assert.ok(document.querySelector('[data-slot="dialog-overlay"]'))
+  await React.act(async () => {
+    dialog.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  await dom.settle()
+  assert.equal(document.querySelector('.audio-trim-dialog'), null)
+  assert.ok(document.activeElement === opener, '关闭后焦点回到打开按钮')
 })

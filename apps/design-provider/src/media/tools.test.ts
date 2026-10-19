@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
+import type { VideoModelConfig } from '@monkeyai/protocol'
 import { MediaService } from './media-service.ts'
 import { MEDIA_TOOLS, mediaTools } from './tools.ts'
 
@@ -83,11 +84,75 @@ test('video tool exposes the platform modes, references, and normalized paramete
   assert.equal((generate.inputSchema.properties?.model as Record<string, any>).maxLength, 200)
   assert.deepEqual((generate.inputSchema.properties?.mode as Record<string, any>).enum, ['text_to_video', 'image_to_video', 'last_frame_to_video', 'first_last_to_video', 'reference_image_to_video'])
   const references = generate.inputSchema.properties?.references as Record<string, any>
-  assert.equal(references.maxItems, 9)
-  assert.deepEqual(references.items.properties.role.enum, ['first_frame', 'last_frame', 'reference_image'])
+  assert.equal(references.maxItems, 30)
+  assert.deepEqual(references.items.properties.role.enum, ['first_frame', 'last_frame', 'reference_image', 'reference_audio', 'reference_video'])
+  assert.equal(references.items.properties.start_seconds.type, 'number')
+  assert.equal(references.items.properties.start_seconds.minimum, 0)
+  assert.equal(references.items.properties.require_audio.type, 'boolean')
   const parameters = generate.inputSchema.properties?.parameters as Record<string, any>
   assert.equal(parameters.additionalProperties, false)
-  assert.deepEqual(Object.keys(parameters.properties), ['resolution', 'aspect_ratio', 'duration_seconds'])
+  assert.deepEqual(Object.keys(parameters.properties), ['resolution', 'aspect_ratio', 'duration_seconds', 'generate_audio', 'seed'])
+  assert.equal(parameters.properties.duration_seconds.maximum, 30)
+  assert.ok(parameters.properties.resolution.enum.includes('720P'))
+  assert.ok(parameters.properties.resolution.enum.includes('4k'))
+  assert.match(generate.description!, /media_get_video_model/)
+  assert.match(parameters.properties.generate_audio.description, /false/)
+  const query = MEDIA_TOOLS.find(tool => tool.name === 'media_get_video_model')!
+  assert.deepEqual(Object.keys(query.inputSchema.properties!), ['model'])
+  assert.equal(query.inputSchema.additionalProperties, false)
+})
+
+test('internal image configuration queries use session selection without exposing credentials or generating media', async () => {
+  const calls: Array<[string, string | undefined]> = []
+  const config = { default_quality: '2K', default_aspect_ratio: '16:9' }
+  const service = new MediaService({
+    resolveModel: (sessionId, modelId) => {
+      calls.push([sessionId, modelId])
+      if (modelId === 'missing') return null
+      return { id: modelId ?? `${sessionId}-image`, protocol: 'monkeyai_image', model: 'provider-image', baseUrl: 'https://gateway.test/v1', apiKey: 'private-key', headers: { Authorization: 'secret' }, ...(modelId === 'legacy' ? {} : { config }) }
+    },
+    readSource: () => { throw new Error('must not read sources') },
+    saveArtifact: () => { throw new Error('must not save artifacts') },
+    fetch: async () => { throw new Error('must not generate media') },
+  })
+  assert.deepEqual(await service.getImageModel('a'), { model: 'a-image', image_config: config })
+  assert.equal((await service.getImageModel('b')).model, 'b-image')
+  const explicit = await service.getImageModel('a', 'chosen')
+  assert.deepEqual(explicit, { model: 'chosen', image_config: config })
+  assert.doesNotMatch(JSON.stringify(explicit), /private-key|Authorization|apiKey|baseUrl/)
+  assert.deepEqual(calls, [['a', undefined], ['b', undefined], ['a', 'chosen']])
+  assert.equal((await service.getImageModel('a', 'legacy')).image_config, null)
+  await assert.rejects(service.getImageModel('a', 'missing'), /media_model_not_configured/)
+  assert.equal(MEDIA_TOOLS.some(tool => tool.name === 'media_get_image_model'), false, '内部补齐不新增Agent查询工具')
+})
+
+test('video capability queries resolve the session default or explicit model without exposing credentials or performing media work', async () => {
+  const calls: Array<[string, string | undefined]> = []
+  const config: VideoModelConfig = { modes: ['text_to_video'], params: [{ name: 'duration_seconds', type: 'integer', min: 4, max: 12 }], defaults: { text_to_video: { duration_seconds: 5 } }, param_rules: [], references: [], reference_modes: [], prompt_max_characters: 2000, prompt_required_when: [{ modes: ['text_to_video'] }] }
+  const service = new MediaService({
+    resolveModel: () => { throw new Error('must not resolve an image model') },
+    resolveVideoModel: (sessionId, modelId) => {
+      calls.push([sessionId, modelId])
+      if (modelId === 'missing') return null
+      return { id: modelId ?? `${sessionId}-default`, protocol: 'monkeyai_video', model: 'agnes-video-2.5@resource', baseUrl: 'https://gateway.test/v1', apiKey: 'private-key', headers: { Authorization: 'secret' }, ...(modelId === 'legacy' ? {} : { config }) }
+    },
+    readSource: () => { throw new Error('must not read sources') },
+    saveArtifact: () => { throw new Error('must not save artifacts') },
+    fetch: async () => { throw new Error('must not call a media gateway') },
+  })
+  const handle = mediaTools({ media: service, session: headers => String(headers['x-monkeyai-session-id']) })
+  const query = (session: string, args: Record<string, unknown> = {}) => handle('media_get_video_model', args, { headers: { 'x-monkeyai-session-id': session }, signal: new AbortController().signal, progress: async () => {} })
+  assert.equal((await query('a')).structuredContent?.model, 'a-default')
+  assert.equal((await query('b')).structuredContent?.model, 'b-default')
+  const explicit = await query('a', { model: 'chosen' })
+  assert.deepEqual(explicit.structuredContent, { model: 'chosen', provider_model: 'agnes-video-2.5@resource', video_config: config })
+  assert.doesNotMatch(JSON.stringify(explicit), /private-key|Authorization|apiKey|baseUrl/)
+  assert.deepEqual(calls, [['a', undefined], ['b', undefined], ['a', 'chosen']])
+  assert.equal((await query('a', { model: 'legacy' })).structuredContent?.video_config, null)
+  assert.equal((await query('a', { model: 'missing' })).isError, true)
+  assert.equal((await query('a', { model: 1 })).isError, true)
+  assert.equal((await query('a', { prompt: 'not a generation' })).isError, true)
+  assert.equal((await query('a', { anchor_node_id: 'node' })).isError, true)
 })
 
 test('verbatim user-prompt tool sends session-owned text to the image provider', async t => {

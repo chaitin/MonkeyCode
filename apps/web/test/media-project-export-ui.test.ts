@@ -54,13 +54,13 @@ async function setup(t: TestContext, node?: MediaProjectCanvasNode, options: { i
     assert.ok(button, label)
     await React.act(async () => button.click())
   }
-  return { host, calls, project, render, click, saved: () => saved, closed: () => closed, exportSignal: () => exportSignal, reportProgress: async (value: MediaProjectExportProgress) => { await React.act(async () => reportProgress?.(value)) } }
+  return { host, calls, project, render, click, settle: dom.settle, saved: () => saved, closed: () => closed, exportSignal: () => exportSignal, reportProgress: async (value: MediaProjectExportProgress) => { await React.act(async () => reportProgress?.(value)) } }
 }
 
 test('本地和画布导出提供相同预设，并复用同一编码设置', async t => {
   const h = await setup(t)
   await h.render()
-  const labels = () => [...h.host.querySelectorAll('.media-project-export-submenu strong')].map(item => item.textContent)
+  const labels = () => [...document.querySelectorAll('.media-project-export-submenu strong')].map(item => item.textContent)
   await h.click('导出'); await h.click('导出到本地')
   const local = labels()
   assert.deepEqual(local, ['720p 快速', '1080p 标准', '1080p 流畅', '4K 高画质', 'WebM', '仅音频（WAV）', '自定义导出…'])
@@ -74,6 +74,32 @@ test('本地和画布导出提供相同预设，并复用同一编码设置', as
   assert.equal(h.calls.find(call => call.destination === 'canvas')!.blob!.type, 'video/mp4')
   assert.equal(h.saved(), 0, '生成独立视频，不冒充保存工程')
   assert.equal(h.closed(), 0, '不关闭编辑器或丢弃未保存草稿')
+})
+
+test('导出菜单支持键盘定位、Escape 关闭和焦点恢复', async t => {
+  const h = await setup(t)
+  await h.render()
+  const trigger = h.host.querySelector<HTMLButtonElement>('[aria-label="导出"]')!
+  trigger.focus()
+  await h.click('导出')
+  await h.settle()
+  const menu = document.querySelector<HTMLElement>('.media-project-export-menu')!
+  assert.ok(menu)
+  const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  const key = async (value: string) => {
+    await React.act(async () => {
+      const target = document.activeElement ?? menu
+      target.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }))
+    })
+    await h.settle()
+  }
+  await key('Home')
+  assert.ok(document.activeElement === items[0], 'Home 聚焦第一个菜单项')
+  await key('End')
+  assert.ok(document.activeElement === items.at(-1), 'End 聚焦最后一个菜单项')
+  await key('Escape')
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  assert.ok(document.activeElement === trigger, 'Escape 恢复导出按钮焦点')
 })
 
 test('自定义导出保留目标，宽高按工程比例联动并提交实际编码参数', async t => {

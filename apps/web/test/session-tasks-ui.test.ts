@@ -97,7 +97,7 @@ test('a resumed background agent is visible in the composer even when an old pla
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot) },
-    '@/features/sessions/TaskProgress': { TaskProgress: () => createElement('span', null, 'Previous plan') },
+    '@/shared/ui/TaskProgress': { TaskProgress: () => createElement('span', null, 'Previous plan') },
     './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
   }
   for (const [path, component] of [

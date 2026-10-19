@@ -59,7 +59,7 @@ test('the composer status line prefers background tasks, then the plan, then too
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot) },
-    '@/features/sessions/TaskProgress': { TaskProgress: () => createElement('span', null, 'PLAN') },
+    '@/shared/ui/TaskProgress': { TaskProgress: () => createElement('span', null, 'PLAN') },
     '@/features/sessions/ToolProgressSummary': { ToolProgressSummary: ({ progress }: { progress: { summary: string } }) => createElement('span', null, 'PROGRESS:' + progress.summary) },
     './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
   }

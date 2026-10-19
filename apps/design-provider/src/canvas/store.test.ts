@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MEDIA_PROJECT_EFFECT_PARAMETERS, type AudioCanvasNode, type CanvasDocument, type HtmlCanvasNode, type ImageCanvasNode, type MediaProjectCanvasNode, type TextCanvasNode, type VideoCanvasNode } from '@monkeyai/protocol'
+import { MEDIA_PROJECT_BLEND_MODES, MEDIA_PROJECT_EFFECT_PARAMETERS, type AudioCanvasNode, type CanvasDocument, type HtmlCanvasNode, type ImageCanvasNode, type MediaProjectCanvasNode, type TextCanvasNode, type VideoCanvasNode } from '@monkeyai/protocol'
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { CanvasError, CanvasStore, applyCanvasOperation, parseCanvasDocument, parseCanvasOperation } from './store.ts'
 
@@ -302,11 +302,71 @@ test('媒体工程文字样式保存重开保留描边阴影、透明背景与�
   assert.doesNotThrow(() => parse({ backgroundColor: 'transparent', shadowColor: 'transparent' }))
 })
 
+test('基础蒙版保存重开保留多形状，拒绝非法坐标、数量、参数与音频', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Masks' })
+  const mask = { id: 'mask', shape: 'rectangle' as const, points: [{ x: .25, y: .25 }, { x: .75, y: .75 }], feathering: 0, expansion: 0, opacity: 1, inverted: false }
+  const node = project({ durationMs: 1000, tracks: [{ id: 'v', kind: 'video', name: '画面', clips: [
+    { id: 'image', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 500, masks: [mask, { ...mask, id: 'ellipse', shape: 'ellipse', feathering: 10, expansion: -4, opacity: .5, inverted: true }] },
+    { id: 'video', kind: 'video', source: 'assets/videos/a.mp4', startMs: 500, durationMs: 500, masks: [{ ...mask, shape: 'polygon', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: .5, y: 1 }] }] },
+  ] }] })
+  store.apply(location, { type: 'node.create', node })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks, node.tracks)
+  const parse = (masks: unknown) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ id: 'v', kind: 'video', name: '画面', clips: [{ ...node.tracks[0]!.clips[0], masks }] }] } })
+  assert.doesNotThrow(() => parse([]))
+  for (const opacity of [0, 1]) for (const expansion of [-100, 100]) assert.doesNotThrow(() => parse([{ ...mask, opacity, expansion, feathering: 100 }]))
+  for (const patch of [{ id: '' }, { shape: 'freehand' }, { inverted: 1 }, { feathering: -1 }, { feathering: 101 }, { expansion: Infinity }, { expansion: -101 }, { opacity: NaN }, { opacity: 1.1 }, { opacity: -1 }, { points: [] }, { points: [{ x: 0, y: 0 }] }, { points: [{ x: -1, y: 0 }, { x: 1, y: 1 }] }, { points: [{ x: 0, y: 0, extra: 1 }, { x: 1, y: 1 }] }, { extra: true }]) assert.throws(() => parse([{ ...mask, ...patch }]))
+  for (const value of [null, {}, [mask, mask], Array.from({ length: 9 }, (_, i) => ({ ...mask, id: `m${i}` })), [{ ...mask, shape: 'polygon', points: mask.points }], [{ ...mask, shape: 'polygon', points: Array.from({ length: 17 }, () => ({ x: .5, y: .5 })) }]]) assert.throws(() => parse(value))
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ id: 'a', kind: 'audio', name: '音频', clips: [{ id: 'audio', kind: 'audio', source: 'assets/audio/a.wav', startMs: 0, durationMs: 1000, masks: [mask] }] }] } }))
+})
+
+test('色键保存重开保留配置与停用状态，拒绝非法颜色、范围、字段及音频文字', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Chroma key' })
+  const key = { enabled: true, keyColor: { r: 0, g: 1, b: 0 }, tolerance: 0, edgeSoftness: .1, spillSuppression: .5 }
+  const node = project({ durationMs: 1000, tracks: [{ id: 'v', kind: 'video', name: '画面', clips: [
+    { id: 'image', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 500, chromaKey: key },
+    { id: 'video', kind: 'video', source: 'assets/videos/a.mp4', startMs: 500, durationMs: 500, chromaKey: { ...key, enabled: false } },
+  ] }] })
+  store.apply(location, { type: 'node.create', node })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks, node.tracks)
+  const parse = (chromaKey: unknown) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ id: 'v', kind: 'video', name: '画面', clips: [{ ...node.tracks[0]!.clips[0], chromaKey }] }] } })
+  for (const value of [0, 1]) assert.doesNotThrow(() => parse({ enabled: false, keyColor: { r: value, g: value, b: value }, tolerance: value, edgeSoftness: value, spillSuppression: value }))
+  for (const patch of [{ enabled: 1 }, { keyColor: '#00ff00' }, { keyColor: { r: 0, g: 1 } }, { keyColor: { r: 0, g: 1, b: 0, a: 1 } }, { keyColor: { r: -1, g: 1, b: 0 } }, { keyColor: { r: 0, g: NaN, b: 0 } }, { tolerance: -.01 }, { tolerance: 1.01 }, { tolerance: Infinity }, { edgeSoftness: '0.1' }, { spillSuppression: NaN }, { extra: true }]) assert.throws(() => parse({ ...key, ...patch }))
+  for (const value of [null, [], {}]) assert.throws(() => parse(value))
+  const audio = { id: 'audio', kind: 'audio', source: 'assets/audio/a.wav', startMs: 0, durationMs: 1000 }
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ id: 'a', kind: 'audio', name: '音频', clips: [{ ...audio, chromaKey: key }] }] } }))
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ id: 't', kind: 'text', name: '文字', clips: [{ id: 'text', kind: 'text', text: 'HI', startMs: 0, durationMs: 1000, style: { fontFamily: 'Arial', fontSize: 48, fontWeight: 700, color: '#ffffff', textAlign: 'center', lineHeight: 1.2, letterSpacing: 0 }, chromaKey: key }] }] } }))
+})
+
+test('混合模式与独立不透明度在图像及文字保存重开后保留，拒绝未支持模式和音频', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Blending' })
+  const node = project({ durationMs: 1000, tracks: [
+    { id: 'v', kind: 'video', name: '画面', clips: [{ id: 'visual', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 1000, blendMode: 'multiply', blendOpacity: 35 }] },
+    { id: 't', kind: 'text', name: '文字', clips: [{ id: 'text', kind: 'text', text: 'HI', startMs: 0, durationMs: 1000, blendMode: 'screen', blendOpacity: 0, style: { fontFamily: 'Arial', fontSize: 48, fontWeight: 700, color: '#ffffff', textAlign: 'center', lineHeight: 1.2, letterSpacing: 0 } }] },
+  ] })
+  store.apply(location, { type: 'node.create', node })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks, node.tracks)
+  for (const track of node.tracks) {
+    const parse = (patch: Record<string, unknown>) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...track, clips: [{ ...track.clips[0], ...patch }] }] } })
+    for (const blendMode of MEDIA_PROJECT_BLEND_MODES) assert.doesNotThrow(() => parse({ blendMode }))
+    for (const blendOpacity of [0, 50, 100]) assert.doesNotThrow(() => parse({ blendOpacity }))
+    for (const patch of [{ blendMode: 'hue' }, { blendMode: ['screen'] }, { blendMode: null }, { blendOpacity: -1 }, { blendOpacity: 101 }, { blendOpacity: NaN }, { blendOpacity: Infinity }, { blendOpacity: '50' }, { blendOpacity: null }]) assert.throws(() => parse(patch))
+  }
+  const audio = project({ projectKind: 'audio', durationMs: 1000, tracks: [{ id: 'a', kind: 'audio', name: '音频', clips: [{ id: 'audio', kind: 'audio', source: 'assets/audio/a.wav', startMs: 0, durationMs: 1000 }] }] })
+  assert.doesNotThrow(() => parseCanvasOperation({ type: 'node.create', node: audio }))
+  for (const blend of [{ blendMode: 'screen' as const }, { blendOpacity: 50 }]) assert.throws(() => parseCanvasOperation({ type: 'node.create', node: { ...audio, tracks: [{ ...audio.tracks[0]!, clips: [{ ...audio.tracks[0]!.clips[0]!, ...blend }] }] } }))
+})
+
 test('media project visual adjustments persist and reject invalid or audio-only transforms', t => {
   const { workspace, store } = fixture(t)
   const location = { workspace, canvasId: 'canvas-1' }
   store.create(workspace, { id: 'canvas-1', title: 'Adjustments' })
-  const transform = { x: .25, y: .75, scaleX: 1.5, scaleY: .5, rotation: 30, opacity: .4, fitMode: 'cover' as const, borderRadius: 48 }
+  const transform = { x: .25, y: .75, scaleX: 1.5, scaleY: .5, rotation: 30, opacity: .4, fitMode: 'cover' as const, borderRadius: 48, crop: { x: .25, y: .1, width: .5, height: .8 } }
   const colorGrading = {
     lutIntensity: 100, vibrance: 0, saturation: -30, temperature: 20, tint: 0, hue: 0,
     brightness: -50, exposure: 0, contrast: 10, blacks: 0, whites: 0, highlights: 0, shadows: 0,
@@ -318,7 +378,7 @@ test('media project visual adjustments persist and reject invalid or audio-only 
   store.apply(location, { type: 'node.create', node })
   const persisted = new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode
   assert.deepEqual(persisted.tracks[0]!.clips[0], clip, '保存重开必须保留变换、负向调色及零强度效果')
-  for (const patch of [{ x: NaN }, { scaleX: -1 }, { scaleY: 3.1 }, { rotation: 181 }, { opacity: 2 }, { fitMode: 'invalid' }, { borderRadius: -1 }, { borderRadius: 201 }, { borderRadius: NaN }, { extra: 1 }]) {
+  for (const patch of [{ x: NaN }, { scaleX: -1 }, { scaleY: 3.1 }, { rotation: 181 }, { opacity: 2 }, { fitMode: 'invalid' }, { borderRadius: -1 }, { borderRadius: 201 }, { borderRadius: NaN }, { crop: null }, { crop: { x: 0, y: 0, width: 0, height: 1 } }, { crop: { x: -1, y: 0, width: .5, height: 1 } }, { crop: { x: .6, y: 0, width: .5, height: 1 } }, { crop: { x: 0, y: NaN, width: .5, height: 1 } }, { crop: { x: 0, y: 0, width: .04, height: 1 } }, { crop: { x: 0, y: 0, width: 1, height: 1, extra: 1 } }, { extra: 1 }]) {
     assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, transform: { ...transform, ...patch } }] }] } }))
   }
   assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, colorGrading: { ...colorGrading, brightness: -101 } }] }] } }))

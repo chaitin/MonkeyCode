@@ -84,6 +84,76 @@ test('HTML canvas nodes resolve oversized embedded images through protected link
   assert.doesNotMatch(f.container.textContent ?? '', /内容加载失败/)
 })
 
+test('HTML canvas nodes report the missing referenced image instead of a missing HTML file', async t => {
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
+  const f = await fixture(t, page, async (_method, args) => args.path?.endsWith('.png')
+    ? { path: args.path, kind: 'unavailable', reason: 'missing' }
+    : { path: args.path, kind: 'html', content: '<img src="assets/missing.png">' })
+  const alert = f.container.querySelector('[role="alert"]')?.textContent ?? ''
+  assert.match(alert, /图片资源不可用（missing）/)
+  assert.ok(alert.includes('.monkeyai/design/s/artifacts/page/assets/missing.png'))
+  assert.doesNotMatch(alert, /生成文件不存在或读取失败/)
+  assert.equal(f.container.querySelector('iframe'), null)
+})
+
+test('HTML canvas asset failures retain their underlying request error and recover on reload', async t => {
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
+  let fail = true
+  const f = await fixture(t, page, async (_method, args) => {
+    if (args.path?.endsWith('.png')) {
+      if (fail) throw { message: 'Invalid params', data: { reason: 'workspace_missing' } }
+      return { path: args.path, kind: 'image', imageUrl: 'data:image/png;base64,aGVsbG8=' }
+    }
+    return { path: args.path, kind: 'html', content: '<img src="assets/hero.png">' }
+  })
+  const alert = f.container.querySelector('[role="alert"]')?.textContent ?? ''
+  assert.match(alert, /图片资源读取失败/)
+  assert.match(alert, /workspace_missing/)
+  assert.ok(alert.includes('.monkeyai/design/s/artifacts/page/assets/hero.png'))
+  assert.doesNotMatch(alert, /Invalid params|生成文件不存在或读取失败/)
+  fail = false
+  f.state.documents.s.updatedAt++
+  await f.render()
+  assert.equal(f.container.querySelector('[role="alert"]'), null)
+  assert.ok(f.container.querySelector('iframe'))
+})
+
+test('canvas read retries retain the final request error instead of reporting a missing file', async t => {
+  let attempts = 0
+  const f = await fixture(t, poster, async () => {
+    attempts++
+    throw new Error(attempts < 3 ? 'temporary_read_failure' : 'EACCES: permission denied')
+  })
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+  const alert = f.container.querySelector('[role="alert"]')?.textContent ?? ''
+  assert.equal(attempts, 3)
+  assert.match(alert, /EACCES: permission denied/)
+  assert.ok(alert.includes('.monkeyai/design/s/assets/images/composite.png'))
+  assert.doesNotMatch(alert, /canvas_asset_unavailable|生成文件不存在或读取失败/)
+})
+
+test('oversized canvas images retain protected-link request failures', async t => {
+  const f = await fixture(t, poster, async method => {
+    if (method === '_monkeyai/workspace/link') throw new Error('workspace_link_denied')
+    return { kind: 'unavailable', reason: 'too_large' }
+  })
+  const alert = f.container.querySelector('[role="alert"]')?.textContent ?? ''
+  assert.match(alert, /workspace_link_denied/)
+  assert.doesNotMatch(alert, /文件超过预览大小限制/)
+})
+
+test('unavailable canvas previews display the returned reason and requested path', async t => {
+  for (const reason of ['missing', 'too_large', 'binary', 'not_file'] as const) await t.test(reason, async t => {
+    const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
+    const f = await fixture(t, page, async (_method, args) => ({ path: args.path, kind: 'unavailable', reason }))
+    if (reason === 'missing') await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+    const alert = f.container.querySelector('[role="alert"]')?.textContent ?? ''
+    assert.ok(alert.includes(`（${reason}）`))
+    assert.ok(alert.includes('.monkeyai/design/s/artifacts/page/index.html'))
+    assert.doesNotMatch(alert, /生成文件不存在或读取失败/)
+  })
+})
+
 test('poster navigation follows agent geometry only while running and preserves custom views', async t => {
   const f = await fixture(t, poster, undefined, undefined, { width: 1000, height: 700 })
   assert.equal(f.navigation().followNodeChanges, false)
