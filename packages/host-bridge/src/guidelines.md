@@ -15,7 +15,7 @@
 - `files.ts`：签名文件、保存计划及原生预览链接请求；界面只应答所属窗口请求，不能指定原生保存路径。
 
 公开品牌使用 `GET /api/auth/v1/branding`。
-响应字段为 `product_name` 和 `workspace_name`。
+响应字段为 `product_name` 和 `workspace_name`，后者是团队名称而不是文件系统工作区。
 Electron 由主进程请求，渲染进程只经 HostApi 查询。
 该接口不依赖账号、OAuth 或运行时。
 

@@ -300,7 +300,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 只读团队数据（账单、任务历史、资料）：renderer 用短时效 token 直连控制面，与 Web 版同一套数据层
 ```
 
-品牌使用公开接口 `GET /api/auth/v1/branding`，响应直接返回 `{product_name, workspace_name}`。登录前由 `HostApi.getBranding` 查询；Electron 主进程发起不带凭据的请求，不依赖 runtime。请求禁用 HTTP 缓存，错误状态立即取消响应体。前端按服务器地址保存内存缓存；登录页优先跟随待登录历史账号，否则跟随输入草稿，工作台跟随当前账号。成功结果复用一分钟；失败保留同服务器缓存，不延长新鲜期，首次失败显示默认品牌；默认品牌按界面语言为「百智办公」或 MonkeyAI，服务器产品名留空时同样按语言兜底。返回窗口或网络恢复时重新查询。产品名和团队名用于登录页、侧栏、首页、账号设置和窗口标题。Runtime 也独立无凭据读取同一接口，通过 `resource_config.identity` 将两个字段传给主 Agent 及所有子 Agent；创建、恢复、普通输入前和定时同步时刷新，不依赖模型版本，不受子 Agent 省略规则影响，细节见 [资源配置](RESOURCE-CONFIG.md#部署身份的传递与更新)。安装包名称、应用 ID、钥匙串与数据目录不随品牌变化。
+品牌使用公开接口 `GET /api/auth/v1/branding`，响应直接返回 `{product_name, workspace_name}`。登录前由 `HostApi.getBranding` 查询；Electron 主进程发起不带凭据的请求，不依赖 runtime。请求禁用 HTTP 缓存，错误状态立即取消响应体。前端按服务器地址保存内存缓存；登录页优先跟随待登录历史账号，否则跟随输入草稿，工作台跟随当前账号。成功结果复用一分钟；失败保留同服务器缓存，不延长新鲜期，首次失败显示默认品牌；默认品牌按界面语言为「百智办公」或 MonkeyAI，服务器产品名留空时同样按语言兜底。返回窗口或网络恢复时重新查询。产品名和团队名用于登录页、侧栏、首页、账号设置和窗口标题。Runtime 也独立无凭据读取同一接口，将 `workspace_name` 映射为 `team_name` 并构造完整身份说明字符串，通过 `resource_config.identity` 交给引擎；引擎只将原文动态注入主 Agent 及所有子 Agent；创建、恢复、普通输入前和定时同步时刷新，不依赖模型版本，不受子 Agent 省略规则影响，细节见 [资源配置](RESOURCE-CONFIG.md#部署身份的传递与更新)。安装包名称、应用 ID、钥匙串与数据目录不随品牌变化。
 
 
 模型目录响应由 `GET /api/v1/models` 提供 `{version, model_gateway, models}`。

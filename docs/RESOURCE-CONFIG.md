@@ -70,7 +70,7 @@
 | 字段 | 类型 | 必填 | 语义 |
 |---|---|:--:|---|
 | `revision` | number | ✓ | 每会话单调递增，从 `(meta.resourceRevision ?? 0) + 1` 起。引擎在快照里回显生效到哪一版 |
-| `identity` | `{ product_name: string; workspace_name: string }` | | 当前部署的对外产品名与工作区名，来源为服务端公开品牌接口；不作为可关闭的规则，不含任意提示词或凭据 |
+| `identity` | `string` | | 客户端构造的完整身份说明；服务端只提供产品名与团队名数据，不提供任意提示词或凭据；不作为可关闭的规则 |
 | `rules` | `EngineResourceRef[]` | ✓ | 全量。团队规则在前、个人在后，保留各组内的源顺序 |
 | `skills` | `EngineResourceRef[]` | ✓ | 全量，但排除当前专家自带的技能（已打进专家包） |
 | `experts` | `EngineResourceRef[]` | ✓ | 全量，选中的那个排在数组末尾 |
@@ -79,11 +79,11 @@
 
 ### 部署身份的传递与更新
 
-Runtime 直接无凭据读取 `GET /api/auth/v1/branding`，只取现有 `product_name`、`workspace_name`；不跟随重定向，正文上限 64 KiB、请求上限 5 秒。缓存仅在当前账号的 Runtime 内存中；失败保留同服务器最后有效值，首次失败及空产品名使用与界面一致的默认品牌，空工作区名表示未指定。
+Runtime 直接无凭据读取 `GET /api/auth/v1/branding`，只取现有 `product_name`、`workspace_name`，由客户端生成完整身份说明字符串，其中 JSON 使用 `product_name` 与 `team_name`，再写入引擎的 `resource_config.identity`；不跟随重定向，正文上限 64 KiB、请求上限 5 秒。缓存仅在当前账号的 Runtime 内存中；失败保留同服务器最后有效值，首次失败及空产品名使用与界面一致的默认品牌，空团队名表示未指定。
 
 普通/单轮会话创建、恢复及普通用户输入前重新读取；配置定时刷新也独立读取，品牌变化不依赖模型目录版本。`resources.go` 在最终配置中加入身份，并把身份纳入配置指纹和失败重试戳：只改品牌也会递增 revision 更新所有活动顶层会话，不能错误复用旧请求。单轮临时会话使用创建时的身份快照。
 
-引擎将身份作为独立的动态 `Product identity` 上下文加入每次模型请求，不改变固定系统提示的签名边界，不写入聊天历史。前台/后台及保留后经 SendMessage 续跑的子 Agent 读取同一实时身份；包括 `explore`、`plan`、`verification`、`code-reviewer`、`ohmyagent-guide` 等省略项目规则的类型。品牌更新在下次模型请求生效，已发出的请求不会被改写。恢复与模型切换重新使用当前配置，不从旧对话里的产品名推断身份。
+客户端负责身份区块的标题、JSON 转义及身份约束；引擎只接收 `identity` 字符串并动态注入每次模型请求，不解析品牌字段、不生成品牌说明，不改变固定系统提示的签名边界，不写入聊天历史。`workspace_name` 只保留在服务端品牌接口边界，不出现在身份说明中。前台/后台及保留后经 SendMessage 续跑的子 Agent 读取同一实时身份；包括 `explore`、`plan`、`verification`、`code-reviewer`、`ohmyagent-guide` 等省略项目规则的类型。品牌更新在下次模型请求生效，已发出的请求不会被改写。恢复与模型切换重新使用当前配置，不从旧对话里的产品名推断身份。
 
 产品身份不替换专家职责或子 Agent 的工作名/类型，不推断组织所有权、模型供应商或额外能力，也不自动套用到用户作品的品牌。引擎版本、目录、工具名称及包名仍是技术标识，不随品牌改名。
 

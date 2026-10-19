@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎 JSON-RPC 数据契约。
- * [OUTPUT]: 提供模型配置、部署身份、资源、轮次与事件类型。
+ * [OUTPUT]: 提供模型配置、客户端身份说明字符串、资源、轮次与事件类型。
  * [POS]: 引擎适配层的共享数据边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -125,21 +125,15 @@ type ResourceRef struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// AgentIdentity 是部署的展示身份，不代替专家职责或子代理名字。
-type AgentIdentity struct {
-	ProductName   string `json:"product_name"`
-	WorkspaceName string `json:"workspace_name"`
-}
-
 // ResourceConfig 是会话的完整资源配置。
 type ResourceConfig struct {
-	Identity     *AgentIdentity `json:"identity,omitempty"`
-	Revision     int64          `json:"revision"`
-	Rules        []ResourceRef  `json:"rules"`
-	Skills       []ResourceRef  `json:"skills"`
-	Experts      []ResourceRef  `json:"experts"`
-	BuiltinTools ToolFilter     `json:"builtin_tools"`
-	MCPConfig    MCPConfig      `json:"mcp_config"`
+	Identity     string        `json:"identity,omitempty"`
+	Revision     int64         `json:"revision"`
+	Rules        []ResourceRef `json:"rules"`
+	Skills       []ResourceRef `json:"skills"`
+	Experts      []ResourceRef `json:"experts"`
+	BuiltinTools ToolFilter    `json:"builtin_tools"`
+	MCPConfig    MCPConfig     `json:"mcp_config"`
 }
 
 type MCPConfig struct {

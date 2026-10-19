@@ -9,6 +9,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 export interface Branding {
   /** 服务器没有定制时为空串，界面按语言换成 defaultBranding 的名字 */
   productName: string
+  /** 当前部署的团队名称，空串表示未指定；字段名沿用服务端的 workspace_name */
   workspaceName: string
 }
 

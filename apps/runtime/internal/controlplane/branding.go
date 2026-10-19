@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号服务器地址、HTTP 与运行时取消信号。
- * [OUTPUT]: 无凭据读取并校验公开品牌的产品名与工作区名。
+ * [OUTPUT]: 无凭据读取并校验公开品牌的产品名与团队名。
  * [POS]: 品牌公开接口边界；不跟随重定向、不接收任意提示词或额外服务端字段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +19,8 @@ import (
 const DefaultProductName = "MonkeyAI"
 
 type Branding struct {
-	ProductName   string `json:"product_name"`
+	ProductName string `json:"product_name"`
+	// WorkspaceName 是当前部署的团队名称，字段名沿用服务端协议，空串表示未指定。
 	WorkspaceName string `json:"workspace_name"`
 }
 
