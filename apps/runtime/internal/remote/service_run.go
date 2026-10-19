@@ -28,6 +28,10 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 		}
 		status := s.Status()
 		status.Reason = serviceReason(err)
+		// 界面只认原因码；具体错误只进日志，排查时才知道是握手、租约还是时钟
+		if s.opts.Log != nil {
+			s.opts.Log("remote access: " + status.Reason + ": " + err.Error())
+		}
 		if status.Device != nil && status.Device.PendingRevoke {
 			status.Phase = "revocation_pending"
 		} else {

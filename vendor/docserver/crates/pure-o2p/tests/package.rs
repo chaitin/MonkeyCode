@@ -30,6 +30,27 @@ fn reads_zip_parts_and_rejects_unsafe_names() {
 }
 
 #[test]
+fn reads_utf8_and_cp437_part_names() {
+    let name = "word/caf\u{e9}.xml";
+    let package = Package::open(Cursor::new(zip_with(&[(name, b"utf8")]))).unwrap();
+    assert_eq!(package.read(name).unwrap(), b"utf8");
+
+    let raw_name = b"word/cafX.xml";
+    let mut bytes = zip_with(&[("word/cafX.xml", b"cp437")]);
+    let offsets: Vec<_> = bytes
+        .windows(raw_name.len())
+        .enumerate()
+        .filter_map(|(offset, window)| (window == raw_name).then_some(offset))
+        .collect();
+    assert_eq!(offsets.len(), 2);
+    for offset in offsets {
+        bytes[offset + 8] = 0x82; // CP437 中的带尖音符字母 e。
+    }
+    let package = Package::open(Cursor::new(bytes)).unwrap();
+    assert_eq!(package.read(name).unwrap(), b"cp437");
+}
+
+#[test]
 fn normalizes_backslashes_and_keeps_the_first_duplicate_part() {
     let bytes = zip_with(&[
         ("word\\document.xml", b"first"),

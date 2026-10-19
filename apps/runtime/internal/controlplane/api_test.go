@@ -88,6 +88,51 @@ func TestErrorPreservesRecoveryFieldsWithoutServerMessages(t *testing.T) {
 	}
 }
 
+// 失败请求写一行日志：带方法、路径、状态码、服务端 code 和压成一行、截到 200 字的 message；token 和查询参数不进日志，界面文案仍不带服务端消息。
+func TestFetchLogsFailuresWithSanitizedServerMessageAndWithoutToken(t *testing.T) {
+	long := strings.Repeat("长", 230)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"model_error","message":"视频模型能力配置无效\n  第二行\t` + long + `"}}`))
+	}))
+	defer server.Close()
+	var lines []string
+	api := New(server.URL, func(context.Context) (string, error) { return "token-secret", nil })
+	api.Log = func(line string) { lines = append(lines, line) }
+	defer api.Stop()
+	_, err := api.Fetch(context.Background(), "/api/v1/models?page=1", RequestOptions{Method: http.MethodPost, Body: []byte(`{"api_key":"body-secret"}`)})
+	var failure *Error
+	if !asError(err, &failure) || failure.Status != 400 || failure.Code != "model_error" {
+		t.Fatalf("unexpected error: %#v", err)
+	}
+	if len(lines) != 1 {
+		t.Fatalf("expected one log line, got %d: %q", len(lines), lines)
+	}
+	line := lines[0]
+	for _, want := range []string{"control plane: POST ", "/api/v1/models: HTTP 400 model_error: 视频模型能力配置无效 第二行 "} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("log line %q missing %q", line, want)
+		}
+	}
+	for _, secret := range []string{"token-secret", "body-secret", "page=1", "\n", "\t"} {
+		if strings.Contains(line, secret) {
+			t.Fatalf("log line leaked %q: %q", secret, line)
+		}
+	}
+	if !strings.HasSuffix(line, "…") || strings.Count(line, "长") != logDetailLimit-len([]rune("视频模型能力配置无效 第二行 ")) {
+		t.Fatalf("detail not truncated to %d runes: %q", logDetailLimit, line)
+	}
+	if strings.Contains(failure.Error(), "视频") {
+		t.Fatal("server message leaked into the user-facing error")
+	}
+
+	api.Stop()
+	lines = nil
+	if _, err := api.Fetch(context.Background(), "/api/v1/models", RequestOptions{}); err == nil || len(lines) != 1 || !strings.Contains(lines[0], "network request failed") {
+		t.Fatalf("network failure not logged: %v %q", err, lines)
+	}
+}
+
 // pagedCatalog 按 page 参数吐 100 行一页的目录；rows 是全部行，服务端按原样分页。
 func pagedCatalog(t *testing.T, rows []map[string]any) (*API, *atomic.Int32) {
 	t.Helper()

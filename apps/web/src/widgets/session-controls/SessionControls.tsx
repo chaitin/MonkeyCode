@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖模型目录、账号品牌、设置状态、思考能力规则与共享菜单组件。
  * [OUTPUT]: 提供 SessionControls，显示当前模型与深度，在主菜单侧边选择并保存思考偏好。
- * [POS]: 首页与会话页共用的分组模型列表；仅共享模型在行内展示所有者。
+ * [POS]: 首页与会话页共用的分组模型列表；仅共享模型在行内展示所有者，仅团队模型展示积分倍率。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Fragment, useEffect, useRef, useState } from 'react'
@@ -53,15 +53,16 @@ export function SessionControls({
     if (disabled) setOpen(false)
   }, [disabled])
 
-  // -- 展示：归属由分组说明，共享模型补充所有者，倍率始终可见。 --
+  // -- 展示：归属由分组说明，共享模型补充所有者；自己配置与他人分享的模型走所有者的密钥，不按积分计费，只有团队模型显示倍率。 --
   const owner = (model: ModelListing) => {
     const category = resourceCategory(model, userId)
     if (category === 'team') return workspaceName || t('session.modelGroups.team')
     if (category === 'mine') return t('session.modelGroups.mine')
     return model.user?.name?.trim() || model.user?.email?.trim() || t('session.modelGroups.shared')
   }
+  const billed = (model: ModelListing) => resourceCategory(model, userId) === 'team'
   const rate = (model: ModelListing) => Number.isFinite(model.credit_multiplier) && model.credit_multiplier >= 0 ? `${model.credit_multiplier}×` : '—'
-  const description = (model: ModelListing) => `${model.display_name} · ${owner(model)} · ${t('settings.models.creditRate')}: ${rate(model)}`
+  const description = (model: ModelListing) => [model.display_name, owner(model), billed(model) ? `${t('settings.models.creditRate')}: ${rate(model)}` : ''].filter(Boolean).join(' · ')
   const visible = models.filter(model => [model.display_name, modelUpstreamLabel(model), owner(model), model.user?.name, model.user?.email].filter(Boolean).join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     .sort((a, b) => compareResourceNames({ id: a.id, name: a.display_name }, { id: b.id, name: b.display_name }))
   const groups = groupResources(visible, userId)
@@ -133,7 +134,7 @@ export function SessionControls({
                   const title = description(model) + (model.ready ? '' : ' · ' + t('session.modelUnavailable'))
                   return (
                     <DropdownMenuRadioItem key={model.id} value={model.id} closeOnClick
-                      className="composer-menu-model-row" data-selected={selected || undefined} data-shared={category === 'shared' || undefined}
+                      className="composer-menu-model-row" data-selected={selected || undefined} data-category={category}
                       disabled={!model.ready} label={model.display_name} onClick={() => select(model, preferred)}
                       title={title} aria-label={title}
                     >
@@ -142,7 +143,7 @@ export function SessionControls({
                       </span>
                       <span className="composer-menu-model-name">{model.display_name}</span>
                       {category === 'shared' && <span className="composer-model-owner" title={owner(model)}>{owner(model)}</span>}
-                      <span className="composer-model-rate" title={t('settings.models.creditRate')}>{rate(model)}</span>
+                      {category === 'team' && <span className="composer-model-rate" title={t('settings.models.creditRate')}>{rate(model)}</span>}
                     </DropdownMenuRadioItem>
                   )
                 })}

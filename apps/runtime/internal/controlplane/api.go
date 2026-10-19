@@ -23,24 +23,28 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Error 是控制面请求的失败：Status 0 表示网络层失败。
+// Detail 是服务端 message 的净化摘要，只写日志，不进界面文案。
 type Error struct {
 	Status     int
 	Message    string
 	Code       string
+	Detail     string
 	AckedTurn  *int64
 	StateSeq   *int64
 	RetryAfter time.Duration
 }
 
-// responseError 只保留恢复字段，不透传服务端消息和任意 references。
+// responseError 只保留恢复字段，服务端消息净化后只留作日志摘要，不透传任意 references。
 func responseError(response *http.Response, message string) *Error {
 	e := &Error{Status: response.StatusCode, Message: message}
 	var body struct {
 		Error struct {
 			Code       string `json:"code"`
+			Message    string `json:"message"`
 			References struct {
 				AckedTurn *int64 `json:"acked_turn"`
 				StateSeq  *int64 `json:"state_seq"`
@@ -51,6 +55,7 @@ func responseError(response *http.Response, message string) *Error {
 		if len(body.Error.Code) <= 80 && strings.IndexFunc(body.Error.Code, func(r rune) bool { return r != '_' && (r < 'a' || r > 'z') }) < 0 {
 			e.Code = body.Error.Code
 		}
+		e.Detail = logDetail(body.Error.Message)
 		if n := body.Error.References.AckedTurn; n != nil && *n >= 0 {
 			e.AckedTurn = n
 		}
@@ -67,6 +72,33 @@ func responseError(response *http.Response, message string) *Error {
 }
 
 func (e *Error) Error() string { return e.Message }
+
+const logDetailLimit = 200
+
+// logDetail 把服务端消息压成一行可打印文本并截到 200 字，日志里能看到拒绝原因又不会被撑爆。
+func logDetail(message string) string {
+	fields := strings.FieldsFunc(message, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+	detail := strings.Join(fields, " ")
+	if runes := []rune(detail); len(runes) > logDetailLimit {
+		detail = string(runes[:logDetailLimit]) + "…"
+	}
+	return detail
+}
+
+// logFailure 给每个失败的控制面请求写一行日志：方法、路径、状态码和服务端的 code 与 message 摘要；不含 token、查询参数和请求体。
+func (a *API) logFailure(failure *Error) {
+	if a.Log == nil {
+		return
+	}
+	line := failure.Message
+	if failure.Code != "" {
+		line += " " + failure.Code
+	}
+	if failure.Detail != "" {
+		line += ": " + failure.Detail
+	}
+	a.Log("control plane: " + line)
+}
 
 // IsStatus 判断错误是否是给定状态码的控制面错误。
 func IsStatus(err error, status int) bool {
@@ -95,6 +127,8 @@ type API struct {
 	cancel    context.CancelFunc
 	// Rejected 在服务端以 401 拒掉 token 时调用：给出一把新的就用它把请求重发一次，给不出就把 401 报给调用方
 	Rejected func(ctx context.Context, token string) (string, error)
+	// Log 收每个失败请求的一行摘要；为空则不记
+	Log func(string)
 }
 
 // New 建客户端；token 每次请求时取（会在到期前续期）。
@@ -180,7 +214,9 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 	response, err := client.Do(request)
 	if err != nil {
 		release()
-		return nil, &Error{Status: 0, Message: fmt.Sprintf("%s %s: network request failed", method, safe)}
+		failure := &Error{Status: 0, Message: fmt.Sprintf("%s %s: network request failed", method, safe)}
+		a.logFailure(failure)
+		return nil, failure
 	}
 	if response.StatusCode == http.StatusUnauthorized && a.Rejected != nil && !options.retried {
 		// 服务端不认这把 token：重新登录换过、或被服务端撤销。让身份保管换一把（看文件、续期），换到了就重发一次
@@ -194,12 +230,15 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 			options.retried = true
 			return a.Fetch(parent, path, options)
 		}
-		return nil, &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
+		failure := &Error{Status: response.StatusCode, Message: fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode)}
+		a.logFailure(failure)
+		return nil, failure
 	}
 	if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotModified {
 		failure := responseError(response, fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode))
 		response.Body.Close()
 		release()
+		a.logFailure(failure)
 		return nil, failure
 	}
 	response.Body = &releasingBody{ReadCloser: response.Body, release: release}

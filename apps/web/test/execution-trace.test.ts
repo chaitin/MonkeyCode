@@ -243,12 +243,19 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   const detail = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-detail')
   const trigger = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary')
 
-  // 执行中：正文自动展开并内联，不再套第二层折叠，也不重复显示首行预览
+  // 执行中也默认收起：原始思考流没有信息量，只留「正在思考」和转圈；点开后正文内联，不套第二层折叠，也不重复显示首行预览
   const streamingTree = f.assistant({ parts, toolCalls: {}, running: true, streaming: true })
   const streamingTrace = elements(streamingTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
-  const open = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })()
+  const renderStreaming = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })
+  const collapsedStreaming = renderStreaming()
+  assert.equal(collapsedStreaming.props.open, false)
+  assert.equal(label(collapsedStreaming).props.children, 'session.thoughtStreaming')
+  assert.equal(trigger(collapsedStreaming).props.title, 'session.thoughtExpand')
+  assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Spinner'), true)
+  assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Markdown'), false)
+  collapsedStreaming.props.onOpenChange(true)
+  const open = renderStreaming()
   assert.equal(open.props.open, true)
-  assert.equal(label(open).props.children, 'session.thoughtStreaming')
   assert.equal(trigger(open).props.title, 'session.thoughtCollapse')
   assert.equal(elements(open).some((node) => typeof node.type === 'function' && node.type.name === 'ThoughtStep'), false, '纯思考不再套第二层折叠')
   assert.equal(elements(open).filter((node) => node.type === 'ol').length, 0, '一条思考不值得排成列表')

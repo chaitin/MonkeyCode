@@ -22,7 +22,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 
 quick-xml = "0.41"
 roxmltree = "0.20"
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 ttf-parser = "0.25"

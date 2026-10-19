@@ -59,7 +59,8 @@ export function ModelsSection() {
               modelUpstreamLabel(model),
               chat ? t('settings.models.contextSummary', { size: model.context_window_tokens.toLocaleString() }) : '',
               chat && model.supports_vision ? t('settings.models.visionTag') : '',
-              model.credit_multiplier !== 1 ? t('settings.models.creditMultiplier', { value: model.credit_multiplier }) : '',
+              // 只有团队模型按积分计费；自己配置与他人分享的模型走所有者的密钥，不显示倍率
+              resourceCategory(model, userId) === 'team' && model.credit_multiplier !== 1 ? t('settings.models.creditMultiplier', { value: model.credit_multiplier }) : '',
               resourceSharingSummary(model, t),
             ].filter(Boolean).join(' · ')
             return <ResourceRow key={model.id} icon={AiBrain01Icon} name={model.display_name} metadata={metadata} user={model.user ?? null}
@@ -91,6 +92,7 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const upstream = modelUpstreamLabel(model)
+  const category = resourceCategory(model, userId)
   const fields = [
     [t('settings.models.type'), modelProtocolLabel(model.protocol)],
     ...(upstream ? [[t('settings.models.model'), upstream]] : []),
@@ -101,10 +103,10 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
           [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
         ]
       : [[t('settings.models.usage'), modelKindUsage(model.kind, t)]]),
-    ...(model.credit_multiplier !== 1 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier })]] : []),
+    ...(category === 'team' && model.credit_multiplier !== 1 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier })]] : []),
   ]
   return (
-    <ResourceDetailsDialog title={model.display_name} description={t('settings.resources.categories.' + resourceCategory(model, userId))} onClose={onClose}>
+    <ResourceDetailsDialog title={model.display_name} description={t('settings.resources.categories.' + category)} onClose={onClose}>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-5 text-sm">
         {fields.map(([label, value]) => (
           <div key={label} className="space-y-1">

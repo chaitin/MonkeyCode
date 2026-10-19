@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话存储、目录迁移和统一文件 URI 转换。
-// [OUTPUT]: 验证数据目录迁移后历史、附件和会话元信息保持一致。
+// [OUTPUT]: 用跨平台绝对路径验证数据目录迁移后历史、附件和会话元信息保持一致。
 // [POS]: 存储迁移回归测试，覆盖多次迁移及事件区间边界。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -484,18 +484,19 @@ func TestRelocateDefaultWorkspaceRules(t *testing.T) {
 }
 
 func TestRebasePath(t *testing.T) {
-	cwd := filepath.Join("/data", "workspaces", "chat-1")
-	old := filepath.Join("/old", "workspaces", "chat-1")
-	older := filepath.Join("/older", "workspaces", "chat-1")
+	base := t.TempDir()
+	cwd := filepath.Join(base, "data", "workspaces", "chat-1")
+	old := filepath.Join(base, "old", "workspaces", "chat-1")
+	older := filepath.Join(base, "older", "workspaces", "chat-1")
 	for input, want := range map[string]string{
-		filepath.Join(old, "src", "a.go"):   filepath.Join(cwd, "src", "a.go"),
-		filepath.Join(older, "b.txt"):       filepath.Join(cwd, "b.txt"),
-		old:                                 cwd,
-		filepath.Join(old, "..", "x.txt"):   filepath.Join(old, "..", "x.txt"),
-		filepath.Join("/old", "elsewhere"):  filepath.Join("/old", "elsewhere"),
-		filepath.Join(cwd, "c.txt"):         filepath.Join(cwd, "c.txt"),
-		filepath.Join("relative", "d.txt"):  filepath.Join("relative", "d.txt"),
-		filepath.Join(old+"-other", "e.go"): filepath.Join(old+"-other", "e.go"),
+		filepath.Join(old, "src", "a.go"):       filepath.Join(cwd, "src", "a.go"),
+		filepath.Join(older, "b.txt"):           filepath.Join(cwd, "b.txt"),
+		old:                                     cwd,
+		filepath.Join(old, "..", "x.txt"):       filepath.Join(old, "..", "x.txt"),
+		filepath.Join(base, "old", "elsewhere"): filepath.Join(base, "old", "elsewhere"),
+		filepath.Join(cwd, "c.txt"):             filepath.Join(cwd, "c.txt"),
+		filepath.Join("relative", "d.txt"):      filepath.Join("relative", "d.txt"),
+		filepath.Join(old+"-other", "e.go"):     filepath.Join(old+"-other", "e.go"),
 	} {
 		if got := rebasePath(cwd, []string{old, older}, input); got != want {
 			t.Errorf("rebasePath(%s) = %s, want %s", input, got, want)

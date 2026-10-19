@@ -10,7 +10,7 @@
 
 - `configuration.ts`：发送前捕获包括媒体模型在内的会话配置版本，冲突刷新但不重放，旧回执不覆盖新视图。
 
-- `AssistantMessage.tsx`：渲染单条助手消息，将正文与执行过程分组展示。
+- `AssistantMessage.tsx`：渲染单条助手消息，将正文与执行过程分组展示；带工具的执行段生成中自动展开、结束收起，纯思考段始终默认收起，手动展开的保留。
 - `AssistantMessageBoundary.tsx`：隔离单条消息的渲染异常，回退纯文本并提供重试。
 - `BackgroundActivity.tsx`：展示后台任务数量，点击进入任务列表。
 - `CompactionNotice.tsx`：展示上下文压缩方式与释放用量。

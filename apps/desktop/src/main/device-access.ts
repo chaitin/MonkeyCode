@@ -9,17 +9,13 @@ import type { RemoteServiceStatus } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { flag, handle, liveWindows } from './ipc'
-import { localRuntimeRequest, runtimeRequest, runtimeStatus, setDeviceRemoteChangedListener } from './runtime'
+import { localRuntimeRequest, runtimeReasonError, runtimeRequest, runtimeStatus, setDeviceRemoteChangedListener } from './runtime'
 
 export function setupDeviceAccess(): void {
   handle('device:remote:status', args => [args[0] === undefined ? false : flag(args[0], ErrorCode.invalidRequest)] as [boolean], (event, refresh) => localRuntimeRequest<RemoteServiceStatus>(event.sender, M.deviceRemoteStatus.name, { refresh }))
   handle('device:remote:set', args => [flag(args[0], ErrorCode.invalidRequest)] as [boolean], async (event, enabled) => {
     try { return await localRuntimeRequest<RemoteServiceStatus>(event.sender, M.deviceRemoteSet.name, { enabled }) }
-    catch (error) {
-      const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason
-      if (typeof reason === 'string' && /^[a-z_]{1,80}$/.test(reason)) throw new Error(reason)
-      throw error
-    }
+    catch (error) { throw runtimeReasonError(error) }
   })
   setDeviceRemoteChangedListener(() => {
     for (const win of liveWindows()) win.webContents.send('device:remote:changed')

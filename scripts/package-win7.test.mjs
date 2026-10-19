@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 flavor 规则、清单、构建命令与临时双宿主目录。
- * [OUTPUT]: 验证 Windows 发布者复用、目标隔离与源码测试的 CI 前置条件。
+ * [OUTPUT]: 验证 Windows 发布者复用、目标隔离、MSVC 路径转义与源码测试的 CI 前置条件。
  * [POS]: Win7 发行边界回归；不把伪造工具链当作成功构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,50 @@ const load = createRequire(new URL('../apps/desktop/package.json', import.meta.u
 const yaml = load('js-yaml')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const target = parsePackageArgs(['--win7'])
+
+test('MSVC 激活保留含空格和 & 的路径，批处理失败不能继续', { skip: process.platform !== 'win32' }, t => {
+  const project = mkdtempSync(join(tmpdir(), 'msvc activation '))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const installation = join(project, 'Visual Studio & Build Tools')
+  const tools = join(installation, 'Common7', 'Tools')
+  mkdirSync(tools, { recursive: true })
+  const developer = join(tools, 'VsDevCmd.bat')
+  const environment = join(project, 'github-env')
+  const script = readFileSync(join(root, 'scripts/activate-msvc.ps1'), 'utf8')
+  const activation = script.slice(script.indexOf('$developer ='))
+  assert.ok(activation.startsWith('$developer ='))
+  const probe = join(project, 'activate.ps1')
+  for (const mode of ['Legacy', 'Standard']) {
+    writeFileSync(probe, `$ErrorActionPreference = 'Stop'\n$PSNativeCommandArgumentPassing = '${mode}'\n$installation = '${installation.replaceAll("'", "''")}'\n${activation}`)
+    writeFileSync(environment, '')
+    writeFileSync(developer, [
+      '@echo off',
+      'if not "%~1"=="-arch=x64" exit /b 21',
+      'if not "%~2"=="-host_arch=x64" exit /b 22',
+      'set "VSCMD_ARG_TGT_ARCH=x64"',
+      'set "VCToolsVersion=fixture-msvc"',
+      'set "WindowsSDKVersion=fixture-sdk"',
+      'set "INCLUDE=C:\\SDK Path\\include;C:\\Other & SDK\\include"',
+      'set "MONKEYAI_PRIVATE=not-exported"',
+      'exit /b 0',
+      '',
+    ].join('\r\n'))
+    const options = { env: { ...process.env, GITHUB_ENV: environment }, encoding: 'utf8', timeout: 30_000 }
+    const output = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', probe], options)
+    assert.match(output, /MSVC fixture-msvc; SDK fixture-sdk/)
+    const exported = readFileSync(environment, 'utf8')
+    assert.match(exported, /^VSCMD_ARG_TGT_ARCH=x64$/m)
+    assert.match(exported, /^INCLUDE=C:\\SDK Path\\include;C:\\Other & SDK\\include$/m)
+    assert.ok(!exported.includes('MONKEYAI_PRIVATE'))
+    writeFileSync(developer, '@echo off\r\nexit /b 37\r\n')
+    writeFileSync(environment, '')
+    assert.throws(() => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', probe], { ...options, stdio: 'pipe' }), error => {
+      assert.match(error.stderr, /VsDevCmd failed with exit code 37/)
+      return true
+    })
+    assert.equal(readFileSync(environment, 'utf8'), '')
+  }
+})
 
 test('子模块源码测试与无子模块的 quality 检查分开，完整检查仍执行源码回归', () => {
   const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))

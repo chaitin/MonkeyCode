@@ -15,24 +15,28 @@ import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { notifyError } from '@/shared/notify-error'
+import { errorMessage } from '@/shared/errors'
+
 
 export function DeviceSwitcher() {
   const { t } = useTranslation()
   const { show: showSettings } = useSettingsDialog()
+  // 列表失败的原因码沿用远程访问的文案，认不出的原因给通用提示并带上代码
+  const failureText = (reason: string) => /^[a-z_]{1,80}$/.test(reason) ? t(`settings.remoteAccess.reasons.${reason}`, { defaultValue: t('settings.devices.failedWithCode', { code: reason }) }) : t('settings.devices.failed')
   const target = windowTarget?.()
   const [directory, setDirectory] = useState<DeviceDirectory | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState('')
   const generation = useRef(0)
   const refresh = useCallback(async () => {
     const current = ++generation.current
-    setLoading(true); setFailed(false)
+    setLoading(true); setFailure('')
     try {
       const result = await host.devices.list()
-      if (current === generation.current) { setDirectory(result); setFailed(false) }
-    } catch { if (current === generation.current) setFailed(true) }
+      if (current === generation.current) { setDirectory(result); setFailure('') }
+    } catch (error) { if (current === generation.current) setFailure(errorMessage(error)) }
     finally { if (current === generation.current) setLoading(false) }
   }, [])
   useEffect(() => () => { generation.current++ }, [])
@@ -72,7 +76,7 @@ export function DeviceSwitcher() {
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
           {loading && <div role="status" className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground"><Spinner className="size-3" />{t('settings.devices.loading')}</div>}
-          {failed && <p role="alert" className="px-2 py-1.5 text-xs text-muted-foreground">{t('settings.devices.failed')}</p>}
+          {failure && <p role="alert" className="px-2 py-1.5 text-xs text-muted-foreground">{failureText(failure)}</p>}
           <DropdownMenuSeparator />
           {remote && <>
             <DropdownMenuItem onClick={() => { void open(target.machineId, true) }}><HugeiconsIcon icon={LinkSquare01Icon} size={16} />{t('settings.devices.openInNewWindow')}</DropdownMenuItem>

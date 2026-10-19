@@ -1774,7 +1774,9 @@ test('model rows describe what is actually called instead of an opaque identifie
     return found
   }
   assert.match(row('deepseek-v4-flash'), /Anthropic · deepseek-v4-flash · settings.models.contextSummary · settings.models.visionTag/)
-  assert.match(row('kimi-k2'), /Anthropic · kimi-k2 · settings.models.contextSummary · settings.models.creditMultiplier · settings.resources.sharing.shared/)
+  // 自己配置的模型走自己的密钥，不按积分计费，列表不显示倍率
+  assert.match(row('kimi-k2'), /Anthropic · kimi-k2 · settings.models.contextSummary · settings.resources.sharing.shared/)
+  assert.doesNotMatch(row('kimi-k2'), /creditMultiplier/)
   // 目录只给了资源 ID 的老格式，没有型号可展示，也绝不把 UUID 当型号显示
   assert.match(row('Legacy'), /Anthropic · settings.models.contextSummary/)
   for (const row of rows) assert.doesNotMatch(row, /[0-9a-f]{8}-|aaaaaaaa|bbbbbbbb|cccccccc/, 'no resource identifier fragments in the list')

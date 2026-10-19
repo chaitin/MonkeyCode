@@ -90,15 +90,18 @@ function ExecutionTrace({
 }) {
   const { t } = useTranslation()
   const executing = running && current
-  const [open, setOpen] = useState(executing)
-  // 后续正文出现或执行结束时收起；当前段追加步骤时保留手动展开状态。
-  useEffect(() => setOpen(executing), [executing])
+  // 整段只有思考时不套第二层折叠：外层直接当这段思考的标题，正文内联。
+  // 判断放在组件内部而不是分发处，这样块从纯思考长出工具时只是换渲染分支，不会重挂载丢掉展开状态。
+  const pureThought = block.steps.every(({ part }) => part.type === 'thought')
+  // 带工具的执行段生成中自动展开，能看到在读什么、跑什么；后续正文出现或执行结束时收起，当前段追加步骤时保留手动展开状态。
+  // 纯思考段不自动展开：原始思考流是半句半句的草稿，盯着看没有信息量，还把正文往下顶；点开的保留。
+  const autoOpen = executing && !pureThought
+  const [open, setOpen] = useState(autoOpen)
+  useEffect(() => setOpen(autoOpen), [autoOpen])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const active = running && (current || calls.some((call) => call.status === 'in_progress' || call.status === 'pending'))
   const failed = calls.filter((call) => call.status === 'failed').length
-  // 整段只有思考时不套第二层折叠：外层直接当这段思考的标题，正文内联。
-  // 判断放在组件内部而不是分发处，这样块从纯思考长出工具时只是换渲染分支，不会重挂载丢掉展开状态。
-  const thoughts = block.steps.every(({ part }) => part.type === 'thought') ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
+  const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-trace">

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
- * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新品牌并由客户端生成身份说明字符串交给 Agent。
+ * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新品牌并由客户端生成身份说明字符串交给 Agent；按系统错误码保留非空工作区。
  * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -141,6 +141,7 @@ func New(opts Options) (*App, error) {
 			}
 		}
 		a.api = controlplane.New(opts.ServerURL, func(ctx context.Context) (string, error) { return a.identity.AccessToken(ctx) })
+		a.api.Log = log
 		a.api.Rejected = a.identity.Rejected
 		a.billing = billing.NewClient(a.api, opts.UserID, log)
 		a.feedback = billing.NewFeedback(a.api, opts.ClientVersion, opts.Platform, log)
@@ -539,10 +540,6 @@ func (a *App) removeDefaultWorkspace(stored *store.SessionInfo, withFiles bool) 
 		a.log("session " + stored.ID + ": workspace " + cwd + " not removed: " + err.Error())
 	}
 	return err
-}
-
-func isNotEmpty(err error) bool {
-	return strings.Contains(err.Error(), "directory not empty") || strings.Contains(err.Error(), "file exists")
 }
 
 // CredentialsHandoff 报出 init 交来的凭据有没有落盘（saved / unsaved）；没交时为空。

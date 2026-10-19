@@ -25,15 +25,16 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null } = {}) {
-  const account = create(() => ({ account: { id: 'account-a', server: { url: 'https://server.test' } } }))
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string } = {}) {
+  let logouts = 0
+  const account = create(() => ({ account: { id: 'account-a', server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
   const listeners = new Set<() => void>()
   const writes: boolean[] = []
   let statusReads = 0, directoryReads = 0
   let value = initial
   const host = { devices: {
     target: async () => options.target ?? null,
-    list: async () => { directoryReads++; return { supported: true, devices: [] } },
+    list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); return { supported: true, devices: [] } },
     open: async () => {},
   }, remoteAccess: {
     status: async (_refresh?: boolean): Promise<RemoteServiceStatus> => { statusReads++; return value },
@@ -47,6 +48,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
     '@/services/host': { host, windowTarget: () => options.target ?? null },
     '@/entities/account/store': { useAuth: account },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
+    '@/shared/notify-error': { notifyError: () => {} },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/checkbox': { Checkbox: ({ checked, disabled, onCheckedChange }: { checked: boolean; disabled: boolean; onCheckedChange: (value: boolean) => void }) => React.createElement('button', { role: 'checkbox', 'aria-checked': checked, disabled, onClick: () => onCheckedChange(!checked) }) },
   })
@@ -57,7 +59,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   await React.act(async () => { root.render(React.createElement(React.StrictMode, null, React.createElement(View))) })
   t.after(async () => { await React.act(async () => root.unmount()); node.remove() })
   const checkbox = () => node.querySelector<HTMLButtonElement>('[role=checkbox]')!
-  return { node, host, writes, account, listeners, checkbox, reads: () => ({ status: statusReads, directory: directoryReads }), setStatus: (next: RemoteServiceStatus) => { value = next } }
+  return { node, host, writes, account, listeners, checkbox, reads: () => ({ status: statusReads, directory: directoryReads }), setStatus: (next: RemoteServiceStatus) => { value = next }, logouts: () => logouts }
 }
 
 test('remote access settings use the local host and refresh from notifications', async t => {
@@ -112,4 +114,26 @@ test('a local device settings page still loads the directory and local access sw
   assert.equal(f.checkbox().getAttribute('aria-checked'), 'false')
   await React.act(async () => { f.checkbox().click() })
   assert.deepEqual(f.writes, [true])
+})
+
+test('a login without remote access permission offers to sign out and in again', async t => {
+  const denied = await fixture(t, { ...state(false, 'error'), reason: 'permission_denied' })
+  assert.match(denied.node.textContent ?? '', /reasons\.permission_denied/)
+  const relogin = [...denied.node.querySelectorAll('button')].find(button => button.textContent === 'settings.remoteAccess.relogin')!
+  await React.act(async () => { relogin.click() })
+  assert.equal(denied.logouts(), 1)
+  const other = await fixture(t, { ...state(false, 'error'), reason: 'device_revoked' })
+  assert.equal([...other.node.querySelectorAll('button')].some(button => button.textContent === 'settings.remoteAccess.relogin'), false)
+  const unknown = await fixture(t, { ...state(false, 'error'), reason: 'device_binding_failed' })
+  assert.match(unknown.node.textContent ?? '', /settings\.remoteAccess\.failedWithCode code=device_binding_failed/)
+})
+
+test('device list failures name a known reason and stay generic otherwise', async t => {
+  const denied = await fixture(t, state(false), { directory: true, listError: 'permission_denied' })
+  assert.match(denied.node.textContent ?? '', /settings\.remoteAccess\.reasons\.permission_denied/)
+  const unknown = await fixture(t, state(false), { directory: true, listError: 'invalid_device_directory' })
+  assert.match(unknown.node.textContent ?? '', /settings\.devices\.failedWithCode code=invalid_device_directory/)
+  const generic = await fixture(t, state(false), { directory: true, listError: 'Invalid request' })
+  assert.match(generic.node.textContent ?? '', /settings\.devices\.failed(?! code)/)
+  assert.doesNotMatch(generic.node.textContent ?? '', /reasons\.Invalid|failedWithCode/)
 })

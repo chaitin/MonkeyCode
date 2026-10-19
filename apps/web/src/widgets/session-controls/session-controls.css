@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖全局设计变量、composer 菜单基础样式与 SessionControls 的状态属性。
- * [OUTPUT]: 提供模型入口、分组列表、共享所有者列、倍率对齐与底部两行操作布局。
+ * [OUTPUT]: 提供模型入口、分组列表、共享所有者列、团队倍率对齐与底部两行操作布局。
  * [POS]: widgets/session-controls 的专属样式，由 SessionControls 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,7 +37,7 @@
   text-align: right;
 }
 
-/* -- 弹层：共享模型四列对齐，其余名称跨两列；倍率完整显示。 -- */
+/* -- 弹层：三列网格，末列由团队倍率或共享所有者占用，我的模型名称跨到行尾。 -- */
 .composer-menu.composer-model-menu {
   display: flex;
   flex-direction: column;
@@ -76,7 +76,7 @@
 }
 .composer-model-list > [data-slot='dropdown-menu-radio-group'] {
   display: grid;
-  grid-template-columns: 27px minmax(0, 1fr) minmax(40px, 56px) max-content;
+  grid-template-columns: 27px minmax(0, 1fr) max-content;
   column-gap: 10px;
 }
 .composer-model-list [data-slot='dropdown-menu-group'] {
@@ -109,8 +109,8 @@
 .composer-menu-model-row[data-disabled] {
   cursor: default;
 }
-.composer-menu-model-row:not([data-shared]) .composer-menu-model-name {
-  grid-column: 2 / 4;
+.composer-menu-model-row[data-category='mine'] .composer-menu-model-name {
+  grid-column: 2 / -1;
 }
 .composer-model-icon {
   display: grid;
@@ -132,6 +132,7 @@
   filter: brightness(0) invert(1);
 }
 .composer-model-owner {
+  max-width: 112px;
   font-size: var(--text-xs);
   color: var(--muted-foreground);
   text-align: right;

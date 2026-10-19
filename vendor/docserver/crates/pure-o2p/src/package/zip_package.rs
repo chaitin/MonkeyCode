@@ -69,7 +69,10 @@ impl Package {
                 continue;
             }
             // `PackageUri::new` 会统一反斜杠并规范化 `..`/`.`。
-            let uri = PackageUri::new(entry.name())?;
+            let name = entry.name().map_err(|error| {
+                ConvertError::InvalidInput(format!("invalid ZIP entry name: {error}"))
+            })?;
+            let uri = PackageUri::new(name.as_ref())?;
             let size = entry.size();
             let compressed = entry.compressed_size();
             if size > MAX_PART_SIZE || size.saturating_add(total) > MAX_TOTAL_SIZE {

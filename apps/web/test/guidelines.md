@@ -163,7 +163,7 @@
 - `edit-menu.test.ts`：回归场景包括：an editable field gets the full edit menu with platform shortcuts。
 - `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
 - `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
-- `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths。
+- `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths；带工具的执行段生成中自动展开并在正文出现或结束时收起；纯思考段生成中也默认收起，点开才内联全文。
 - `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
 - `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
@@ -197,7 +197,7 @@
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
-- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。
+- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态；没有远程权限时只在该原因下出现退出并重新登录按钮，设备列表失败按已知原因码显示文案，认不出的原因码连同代码一起显示。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
 - `session-controls-preview.ts`：装配控件、首页、普通会话与设计会话；支持 sidebar、accent 和 devices/device=win，设备目录与点击使用合成数据，覆盖侧栏、菜单及设置。
