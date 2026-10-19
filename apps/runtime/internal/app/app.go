@@ -141,6 +141,7 @@ func New(opts Options) (*App, error) {
 			}
 		}
 		a.api = controlplane.New(opts.ServerURL, func(ctx context.Context) (string, error) { return a.identity.AccessToken(ctx) })
+		a.api.Log = log
 		a.api.Rejected = a.identity.Rejected
 		a.billing = billing.NewClient(a.api, opts.UserID, log)
 		a.feedback = billing.NewFeedback(a.api, opts.ClientVersion, opts.Platform, log)
