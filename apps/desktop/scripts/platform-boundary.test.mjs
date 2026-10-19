@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖 TypeScript 符号解析、桌面源码与平台安装接口。
- * [OUTPUT]: 验证平台调用边界、安装顺序，以及两版工作台预览的归属、移动和回收。
+ * [OUTPUT]: 验证平台调用边界、安装顺序，以及两版工作台预览的归属、移动和回收；
+ *           被主进程 fork 出来的实例不装配平台直接退出，深链等正常启动不受影响。
  * [POS]: 平台边界门禁；通过真实类型区分 NativeView 与 Electron 原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -154,4 +155,43 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
   assert.ok(pages.every(page => page.webContents.dead))
   assert.equal(popup.contentView.children.length, 0)
   assert.throws(() => platform.createView(-2, 'orphan'), /owner no longer exists/)
+})
+
+test('被主进程 fork 出来的实例（带 IPC 通道和 ELECTRON_RUN_AS_NODE）不安装平台、不求值业务，直接退出；深链等正常启动不受影响', t => {
+  const exits = []
+  t.mock.method(process, 'exit', code => { exits.push(code); throw new Error('exited') })
+  const load = registry => loadPlatformModule('install-modern', { './index': registry, './modern': { modernPlatform: {} }, '@monkeyai/design-provider?modulePath': 'design-fixture' })
+  // Electron 44 关闭 RunAsNode 后实测：fork 出来的实例是完整的主进程，带着 process.send 与 ELECTRON_RUN_AS_NODE=1
+  const { forkedChild } = load(loadPlatformModule('index'))
+  assert.equal(forkedChild({ ELECTRON_RUN_AS_NODE: '1' }, () => {}), true)
+  assert.equal(forkedChild({}, () => {}), false, '只有 IPC 通道：别的程序带 IPC 启动的正常实例')
+  assert.equal(forkedChild({ ELECTRON_RUN_AS_NODE: '1' }, undefined), false, '只有环境变量：用户全局设了它')
+  const env = process.env.ELECTRON_RUN_AS_NODE
+  const send = Object.getOwnPropertyDescriptor(process, 'send')
+  const argv = process.argv
+  try {
+    process.env.ELECTRON_RUN_AS_NODE = '1'
+    Object.defineProperty(process, 'send', { value: () => true, configurable: true, writable: true })
+    process.argv = [argv[0], 'C:\\Program Files\\MonkeyAI\\resources\\app.asar.unpacked\\node_modules\\node-pty\\lib\\conpty_console_list_agent', '1234']
+    const forked = loadPlatformModule('index')
+    assert.throws(() => load(forked), /exited/)
+    assert.throws(() => forked.desktopPlatform(), /not been installed/)
+    assert.deepEqual(exits, [0])
+  } finally {
+    if (env === undefined) delete process.env.ELECTRON_RUN_AS_NODE
+    else process.env.ELECTRON_RUN_AS_NODE = env
+    if (send) Object.defineProperty(process, 'send', send)
+    else delete process.send
+    process.argv = argv
+  }
+  // 以这个名字结尾的深链没有 IPC 通道：照常安装
+  const registry = loadPlatformModule('index')
+  process.argv = [argv[0], 'monkeyai://open/conpty_console_list_agent']
+  try {
+    load(registry)
+  } finally {
+    process.argv = argv
+  }
+  assert.equal(registry.desktopPlatform().designProviderEntry, 'design-fixture')
+  assert.deepEqual(exits, [0])
 })

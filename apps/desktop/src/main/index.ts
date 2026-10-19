@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议及原生恢复策略。
- * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台，装配原生接口与退出清理。
+ * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台，装配原生接口与退出清理；
+ * Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,13 +61,13 @@ import { productName, resolveLocale } from './locale'
 import { applyApplicationMenu } from './app-menu'
 import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
-import { setupUpdater, type UpdaterHandle } from './updater'
+import { sessionEnding, setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 import { persistFileAccess, restoreProjectAccess } from './ohos-file-access'
 import { listSystemFonts } from './fonts'
 import { locationPaths, resolveStartup, type Startup } from './data-location'
 import { runMigration, runRecovery } from './data-migration'
-import { setupDataStorage } from './data-storage'
+import { migrationScheduled, setupDataStorage } from './data-storage'
 import { setupOhosTitlebar } from './titlebar-ohos'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
@@ -176,6 +177,14 @@ function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
   owner?.webContents.once('did-finish-load', () => { if (owner && !quitting) workbenches.activate(owner) })
   win.on('closed', () => {
     if (mainWindow === win) { mainWindow = null; mainWorkbench = null }
+  })
+  // Windows 关机或注销：系统会在退出途中结束进程，这时启动的安装器装不完。收进托盘的窗口同样收到这个事件。
+  // 只是重启管理器要求关闭应用（close-app）时会话并不结束，不管；Electron 22 不给原因，由更新器过一阵自己恢复
+  win.on('session-end', event => {
+    const reasons = (event as { reasons?: unknown } | undefined)?.reasons
+    if (Array.isArray(reasons) && reasons.length > 0 && reasons.every(reason => reason === 'close-app')) return
+    writeLog('info', 'main', `windows session is ending (${Array.isArray(reasons) ? reasons.join(',') : 'no reason given'}); updates will not be installed on this quit`)
+    sessionEnding()
   })
   if (THEMED_TITLE_BAR) {
     // 主题切换（设置页或系统）后同步按钮区颜色，否则会和页面标题条出现色差
@@ -398,7 +407,7 @@ function onReady(): void {
     userDataDir: app.getPath('userData'),
   }))
   handle('fonts:list', none, () => listSystemFonts())
-  setupDataStorage({ source: startup.kind === 'env' ? 'env' : startup.kind === 'normal' ? startup.source : 'default', ...dataPaths })
+  setupDataStorage({ source: startup.kind === 'env' ? 'env' : startup.kind === 'normal' ? startup.source : 'default', ...dataPaths, updateInstalling: () => updater?.getStatus().state === 'installing' })
   // Linux Wayland 的窗口图标要 .desktop，AppImage 不自带系统入口；查询随时可用，安装只在该平台成功
   handle('linux:desktopEntry:status', none, () => linuxDesktopEntryStatus())
   handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry())
@@ -493,7 +502,8 @@ function onReady(): void {
   // 改为建窗口时 setMenuBarVisibility(false) 只隐藏不删除，快捷键照常生效。
   createTray()
   // 更新器先于窗口装配，资源持续不可读时原生恢复入口才能检查更新。
-  updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], security: platform.updateSecurity, prepareInstall: pauseRuntimeForUpdate })
+  // 迁移排定后不再安装：安装器会结束重启后的迁移窗口，迁移完成后的下一次启动再提供安装
+  updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], security: platform.updateSecurity, prepareInstall: pauseRuntimeForUpdate, canInstall: () => migrationScheduled() ? ErrorCode.dataMigrationPending : undefined })
   createWindow()
   mainWorkbench?.webContents.once('did-finish-load', () => {
     setLoginStorageUnavailableHandler(() => { void showSecureStorageHelp() })

@@ -1,6 +1,7 @@
 /**
- * [INPUT]: 依赖 Electron 应用路径与对话框、位置记录与迁移文件操作、账号数据密钥检查、更新器的退出安装开关、重启入口、可信 IPC 与日志。
- * [OUTPUT]: 导出 setupDataStorage：注册数据存储位置 IPC（只在 Windows 上接受更改）；正常启动后补写数据目录标识、收掉迁移残留、删除迁移前的旧数据。
+ * [INPUT]: 依赖 Electron 应用路径与对话框、位置记录与迁移文件操作、账号数据密钥检查、更新器的退出安装开关与安装状态、重启入口、可信 IPC 与日志。
+ * [OUTPUT]: 导出 setupDataStorage：注册数据存储位置 IPC（只在 Windows 上接受更改，更新正在安装时拒绝）；正常启动后补写数据目录标识、收掉迁移残留、删除迁移前的旧数据。
+ * 导出 migrationScheduled，供更新器在迁移排定后拒绝安装。
  * [POS]: 正常模式下的数据存储位置宿主（docs/DATA-LOCATION-PLAN.md）；迁移与位置不可用两种启动模式在 data-migration.ts。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,6 +55,8 @@ export interface DataStorageOptions {
   cleanupDelayMs?: number
   /** 只有 Windows 能在设置里更改位置；默认取当前平台，测试里指定 */
   platform?: NodeJS.Platform
+  /** 更新是否正在安装（即将退出并启动安装器）：这时排定迁移，重启后的迁移窗口会被安装器结束 */
+  updateInstalling?: () => boolean
 }
 
 // 选择与确认之间不能太久：目标目录、剩余空间都可能变
@@ -74,6 +77,11 @@ let cleanupTimer: ReturnType<typeof setTimeout> | null = null
 let applying = false
 
 const currentDir = () => app.getPath('userData')
+
+/** 迁移已排定、正在退出重启：更新器据此拒绝安装，免得安装器结束重启后的迁移窗口 */
+export function migrationScheduled(): boolean {
+  return applying
+}
 const log = (level: 'info' | 'warn' | 'error', message: string) => writeLog(level, 'main', `[data-location] ${message}`)
 
 /**
@@ -109,6 +117,8 @@ function requireChangeable(): void {
   if (options.source === 'env') throw new CodedError(ErrorCode.dataLocationLocked)
   // 设置里的更改入口只在 Windows 上提供（docs/DATA-LOCATION-PLAN.md 第 13 节）；启动解析、迁移与恢复本身各平台通用，已有的位置记录照常生效
   if ((options.platform ?? process.platform) !== 'win32') throw new CodedError(ErrorCode.invalidRequest)
+  // 安装器即将启动：它会结束安装目录里的所有进程，包括重启后的迁移窗口（docs/WINDOWS-UPDATE-HARDENING-PLAN.md 4.7）
+  if (options.updateInstalling?.()) throw new CodedError(ErrorCode.updateInProgress)
 }
 
 function measure(): Promise<DataUsage> {
@@ -185,6 +195,12 @@ async function apply(token: string, deleteSource: boolean, startFresh: boolean):
     mkdirSync(choice.target, { recursive: true, mode: 0o700 })
     createdTarget = true
     await restrictToCurrentUser(choice.target)
+  }
+  // 设置权限要跑外部命令：这段时间里更新可能已经开始安装。再查一次，查完立即置位，中间没有让出执行，
+  // 更新器之后读到的就是已排定的迁移
+  if (options.updateInstalling?.()) {
+    if (createdTarget) await rmdir(choice.target).catch(() => {})
+    throw new CodedError(ErrorCode.updateInProgress)
   }
   // 退出要等运行时收尾（十几秒）：这期间不再开始删除旧数据，免得删到马上要切过去的目录
   applying = true

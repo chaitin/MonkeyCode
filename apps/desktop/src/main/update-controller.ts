@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度与受保护安装。
- * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数。
+ * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度、受保护安装与安装前置条件。
+ * [OUTPUT]: 提供更新控制器（宿主拒绝安装时保留已下载的状态）、偏好校验与发行说明归一函数。
  * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，安装器解释 Windows 重启参数。
  * 偏好由宿主持久化，runtime 不参与更新决策。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -76,7 +76,7 @@ export function createUpdateController(
   updater: AppUpdater,
   notify: (status: UpdateStatus) => void,
   requiresElevation = false,
-  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number; scheduleInstall?: (install: () => void) => void; install?: (silent: boolean) => Promise<void>; installOnQuit?: boolean } = {},
+  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number; scheduleInstall?: (install: () => void) => void; install?: (silent: boolean) => Promise<void>; installOnQuit?: boolean; canInstall?: () => ErrorCode | undefined } = {},
 ) {
   const base = { installOnQuit: options.installOnQuit ?? !requiresElevation, requiresElevation }
   const now = options.now ?? Date.now
@@ -225,6 +225,9 @@ export function createUpdateController(
     install() {
       if (status.state === 'installing') return
       if (status.state !== 'downloaded') throw new Error(ErrorCode.updateNotReady)
+      // 宿主此刻不能退出安装（数据位置迁移已排定）：拒绝这一次，保留已下载的状态，之后还能再装
+      const blocked = options.canInstall?.()
+      if (blocked) throw new Error(blocked)
       prompt = false
       publish({ state: 'installing' })
       setImmediate(() => {

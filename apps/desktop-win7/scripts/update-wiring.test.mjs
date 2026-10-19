@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享更新宿主、真实更新控制器与 NSIS、IPC 替身。
- * [OUTPUT]: 验证共享发布者、验签接线、feed 摘要、安装前回收及失败恢复。
+ * [OUTPUT]: 验证共享发布者、验签接线、feed 摘要、安装前回收及失败恢复；Windows 会话结束时不再启动安装器，过了宽限期进程还在就恢复。
  * [POS]: 更新策略组合回归；不启动真实安装器或接触签名服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,8 +15,9 @@ const require = createRequire(import.meta.url), ts = require('typescript')
 const source = ts.transpileModule(readFileSync(new URL('../../desktop/src/main/updater.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const publishers = ['MonkeyAI']
+const SESSION_END_GRACE_MS = 30
 
-function fixture(t, { names = publishers, fail = false, files } = {}) {
+function fixture(t, { names = publishers, fail = false, files, gate } = {}) {
   const updater = new EventEmitter(), lifecycle = new EventEmitter(), calls = [], handlers = new Map()
   const release = { version: '26.1015.2', downloadedFile: '/fixture/legacy.exe', files: files ?? [{ url: 'legacy.exe', sha512: 'feed-digest' }] }
   Object.assign(updater, {
@@ -31,6 +32,8 @@ function fixture(t, { names = publishers, fail = false, files } = {}) {
     verify: async (names, file) => { calls.push({ verify: names, file }); return null },
     install: async (names, file, args, digest, prepare) => {
       calls.push({ install: names, file, args, digest })
+      // 验签要几秒到几十秒：测试在这期间让会话结束
+      if (gate) await gate
       await prepare()
       calls.push('launch')
       if (fail) throw new Error('launch rejected')
@@ -46,9 +49,9 @@ function fixture(t, { names = publishers, fail = false, files } = {}) {
   }
   const module = { exports: {} }
   new Function('require', 'exports', 'module', 'process', source)(id => id in deps ? deps[id] : require(id), module.exports, module, { platform: 'win32', resourcesPath: '/fixture', env: { MONKEYAI_UPDATE_URL: 'https://modern-must-not-use.invalid' } })
-  const host = module.exports.setupUpdater(() => {}, { security, prepareInstall: async () => { calls.push('stop'); return () => calls.push('resume') } })
+  const host = module.exports.setupUpdater(() => {}, { security, prepareInstall: async () => { calls.push('stop'); return () => calls.push('resume') }, sessionEndGraceMs: SESSION_END_GRACE_MS })
   t.after(() => lifecycle.emit('will-quit'))
-  return { updater, host, calls, handlers }
+  return { updater, host, calls, handlers, updaterModule: module.exports }
 }
 
 test('受保护更新接收公司名配置，安装采用 feed 摘要并先回收运行时', async t => {
@@ -82,4 +85,33 @@ test('缺少发布者或唯一安装摘要时拒绝安装', async t => {
   ambiguous.host.install(); await tick(); await tick()
   assert.deepEqual(ambiguous.calls, [])
   assert.equal(ambiguous.host.getStatus().state, 'error')
+})
+
+test('验签期间 Windows 会话开始结束：不回收运行时、不启动安装器，报会话结束', async t => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const f = fixture(t, { gate })
+  await tick(); await f.handlers.get('update:download')({}, '26.1015.2')
+  f.host.install(); await tick(); await tick()
+  assert.equal(f.calls.length, 1, '正在验签')
+  f.updaterModule.sessionEnding()
+  release()
+  await tick(); await tick()
+  assert.deepEqual(f.calls.slice(1), [], '不回收运行时，也不启动安装器')
+  assert.deepEqual([f.host.getStatus().state, f.host.getStatus().message], ['error', 'update_session_ending'])
+})
+
+test('会话结束后拒绝安装、不进入验签，已下载的状态不变；过了宽限期进程还在（会话没有结束）就能再装', async t => {
+  const f = fixture(t)
+  await tick(); await f.handlers.get('update:download')({}, '26.1015.2')
+  assert.equal(f.host.getStatus().state, 'downloaded')
+  f.updaterModule.sessionEnding()
+  assert.throws(() => f.handlers.get('update:install')(), /update_session_ending/)
+  f.host.install(); await tick(); await tick()
+  assert.deepEqual(f.calls, [], '没有进入验签')
+  assert.equal(f.host.getStatus().state, 'downloaded')
+  await new Promise(resolve => setTimeout(resolve, SESSION_END_GRACE_MS * 3))
+  f.host.install(); await tick(); await tick()
+  assert.deepEqual(f.calls.slice(1), ['stop', 'launch', 'quit'])
+  assert.equal(f.updater.autoInstallOnAppQuit, false, '兼容版本来就不在退出时安装，恢复后仍是 false')
 })

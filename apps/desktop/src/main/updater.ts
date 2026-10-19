@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖 Electron、发布者配置、更新控制器与可选验签、暂停运行时接口。
- * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装。
+ * [INPUT]: 依赖 Electron、发布者配置、更新控制器与可选验签、暂停运行时接口、宿主的安装前置条件。
+ * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
+ * sessionEnding 供 Windows 会话结束时撤掉这次退出的安装（排队的主动安装、还没启动安装器的受保护安装、退出时安装），过一阵进程还在就恢复。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
  * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { app, BrowserWindow, Notification } from 'electron'
+import { app, BrowserWindow, dialog, Notification } from 'electron'
 import { autoUpdater, type NsisUpdater } from 'electron-updater'
 import type { UpdateSecurity } from '../platform'
 import { load } from 'js-yaml'
@@ -18,6 +19,8 @@ import { readPrefs, writePrefsPatch } from './prefs'
 import { ErrorCode } from '@monkeyai/protocol'
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+/** 会话真的结束时，进程在这之内就被系统结束了；过了还在运行，说明会话没有结束 */
+export const SESSION_END_GRACE_MS = 60 * 1000
 const version = (args: unknown[]): [string] => [text(args[0], ErrorCode.invalidUpdateVersion, 64)]
 const autoDownload = (args: unknown[]): [boolean] => [flag(args[0], ErrorCode.invalidUpdatePreference)]
 
@@ -33,15 +36,41 @@ export interface UpdaterHandle {
   install(): void
 }
 
+/** 由 setupUpdater 提供：会话结束时撤掉这次退出的安装，过一阵恢复 */
+let suspendForSessionEnd: (() => void) | undefined
+/** 迁移数据位置的重启关掉了退出时安装：会话结束后的恢复不能把它打开 */
+let migrationRestart = false
+
 /**
  * 为迁移数据位置而重启时，不顺带安装已下载的更新：退出时启动的安装器会结束重启后的迁移窗口。
- * 更新包留在缓存里，下次启动由更新控制器重新打开退出时安装。
+ * 更新包留在缓存里，下次启动由更新控制器重新打开退出时安装。迁移排定后宿主经 canInstall 拒绝新的安装，
+ * 正在安装时也不能排定迁移（data-storage.ts），所以这里不会碰上进行中的安装。
  */
 export function skipInstallOnQuit(): void {
+  migrationRestart = true
   autoUpdater.autoInstallOnAppQuit = false
 }
 
-export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}, options: { override?: string; security?: UpdateSecurity; prepareInstall?: () => Promise<() => void> } = { override: process.env.MONKEYAI_UPDATE_URL }): UpdaterHandle {
+/**
+ * Windows 会话要结束（关机、注销）：系统会在退出途中结束进程，这时启动的安装器装不完、留下一半的文件。
+ * 撤掉排队的主动安装，还在验签的受保护安装不再启动安装器，退出时也不安装。会话真的结束时进程很快就没了；
+ * 过了 SESSION_END_GRACE_MS 还在运行，说明会话没有结束（Electron 22 分不清重启管理器只是要求关闭应用），就恢复。
+ */
+export function sessionEnding(): void {
+  suspendForSessionEnd?.()
+}
+
+export interface UpdaterOptions {
+  override?: string
+  security?: UpdateSecurity
+  prepareInstall?: () => Promise<() => void>
+  /** 现在不能安装时返回错误码（例如数据位置迁移已排定），安装请求以它拒绝，已下载的状态不变 */
+  canInstall?: () => ErrorCode | undefined
+  /** 测试用：会话结束后多久恢复安装 */
+  sessionEndGraceMs?: number
+}
+
+export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}, options: UpdaterOptions = { override: process.env.MONKEYAI_UPDATE_URL }): UpdaterHandle {
   const preferences = readUpdatePreferences(readPrefs().updates)
   const broadcast = (status: UpdateStatus) => {
     for (const win of liveWindows()) {
@@ -67,6 +96,11 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   if (!app.isPackaged) return inactive('unsupported')
   const override = options.override
   let guardedInstall: ((silent: boolean) => Promise<void>) | undefined
+  // 会话正在结束：受保护安装在验签与回收运行时之后不再启动安装器
+  let sessionEnded = false
+  const assertSessionActive = () => {
+    if (sessionEnded) throw new Error(ErrorCode.updateSessionEnding)
+  }
   try {
     if (override) {
       const url = new URL(override)
@@ -100,9 +134,15 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       })
       guardedInstall = async silent => {
         if (!downloaded) throw new Error('更新缺少已校验的安装文件信息')
+        assertSessionActive()
         let resume: (() => void) | undefined
         try {
-          await security.install(publishers, downloaded.file, ['--updated', ...(silent ? ['/S'] : []), '--force-run', ...(nsis.installDirectory ? [`/D=${nsis.installDirectory}`] : [])], downloaded.sha512, async () => { resume = await options.prepareInstall!() })
+          await security.install(publishers, downloaded.file, ['--updated', ...(silent ? ['/S'] : []), '--force-run', ...(nsis.installDirectory ? [`/D=${nsis.installDirectory}`] : [])], downloaded.sha512, async () => {
+            // 验签与回收运行时可能要几十秒：期间系统开始关机或注销，就不再启动安装器
+            assertSessionActive()
+            resume = await options.prepareInstall!()
+            assertSessionActive()
+          })
           app.quit()
         } catch (error) { resume?.(); throw error }
       }
@@ -152,6 +192,8 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     preferences,
     install: guardedInstall,
     installOnQuit: guardedInstall ? false : undefined,
+    // 会话正在结束时同样拒绝：已下载的状态不变，过了宽限期还能再装
+    canInstall: () => sessionEnded ? ErrorCode.updateSessionEnding : options.canInstall?.(),
     savePreferences: updates => { writePrefsPatch({ updates }) },
     // NSIS 会终止仍占用安装目录的进程；先走 before-quit，等待 runtime 收尾。
     scheduleInstall: !guardedInstall && process.platform === 'win32' ? install => {
@@ -167,6 +209,22 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   handle('update:remind', version, (_event, target) => controller.remindLater(target))
   handle('update:auto-download', autoDownload, (_event, enabled) => controller.setAutoDownload(enabled))
   handle('update:install', none, () => controller.install())
+  let sessionTimer: ReturnType<typeof setTimeout> | undefined
+  let installOnQuit = autoUpdater.autoInstallOnAppQuit
+  suspendForSessionEnd = () => {
+    if (pendingInstall) console.log('[updater] the scheduled installation is cancelled because the windows session is ending')
+    pendingInstall = undefined
+    if (!sessionEnded) installOnQuit = autoUpdater.autoInstallOnAppQuit
+    sessionEnded = true
+    autoUpdater.autoInstallOnAppQuit = false
+    clearTimeout(sessionTimer)
+    sessionTimer = setTimeout(() => {
+      sessionEnded = false
+      if (!migrationRestart) autoUpdater.autoInstallOnAppQuit = installOnQuit
+      console.log('[updater] the windows session did not end; updates can be installed again')
+    }, options.sessionEndGraceMs ?? SESSION_END_GRACE_MS)
+    sessionTimer.unref()
+  }
   void controller.check()
   const timer = setInterval(() => void controller.check(), CHECK_INTERVAL_MS)
   timer.unref()
@@ -177,9 +235,11 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     install?.()
     clearInterval(timer)
     clearTimeout(reminder)
+    clearTimeout(sessionTimer)
     controller.dispose()
   })
-  // 托盘和兜底对话框的调用都可能来得不是时候（版本对不上、还没下载完），控制器会拒绝，这里咽掉即可
+  // 托盘和兜底对话框的调用都可能来得不是时候（版本对不上、还没下载完），控制器会拒绝，这里咽掉即可。
+  // 宿主拒绝（迁移数据位置已排定）是用户需要知道的：托盘没有界面，用原生对话框说明
   return {
     active: true,
     getStatus: () => controller.getStatus(),
@@ -188,6 +248,20 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       const { version: target } = controller.getStatus()
       if (target) void controller.download(target).catch(() => {})
     },
-    install: () => { try { controller.install() } catch {} },
+    install: () => {
+      try {
+        controller.install()
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== ErrorCode.dataMigrationPending) return
+        const chinese = String(readPrefs().locale ?? app.getLocale()).startsWith('zh')
+        void dialog.showMessageBox({
+          type: 'info',
+          message: chinese ? '数据存储位置的迁移会在下次启动时进行' : 'The data location will be moved on the next start',
+          detail: chinese ? '请在迁移完成后再安装更新。' : 'Install the update after the move finishes.',
+          buttons: [chinese ? '好' : 'OK'],
+          noLink: true,
+        }).catch(() => {})
+      }
+    },
   }
 }

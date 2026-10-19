@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖 PE 产物字节与边界校验。
- * [OUTPUT]: 只读解析架构、导入、节与签名区域，不加载代码。
+ * [OUTPUT]: 只读解析架构、导入、节与签名区域，以及版本资源里的文件版本；不加载代码。
  * [POS]: 随包程序与原生模块共用的二进制解析层。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-/** Minimal, bounds-checked PE inspection for build artifacts; never loads code. */
-export function inspectPe(data) {
+/** PE 头、节表、数据目录与 RVA 换算：inspectPe 与 peFileVersion 共用同一份带边界检查的解析 */
+function peLayout(data) {
   const bound = (offset, size) => {
     if (!Number.isSafeInteger(offset) || offset < 0 || offset + size > data.length) throw new Error('PE data is out of bounds')
     return offset
@@ -35,13 +35,19 @@ export function inspectPe(data) {
     if (!section) throw new Error('PE RVA has no file-backed section')
     return bound(section.raw + rva - section.virtual, size)
   }
+  const dir = index => index < directoryCount ? { rva: u32(directory + index * 8), size: u32(directory + index * 8 + 4) } : { rva: 0, size: 0 }
+  return { bound, u16, u32, pe, optional, plus, directory, sections, offsetOf, dir }
+}
+
+/** Minimal, bounds-checked PE inspection for build artifacts; never loads code. */
+export function inspectPe(data) {
+  const { u16, u32, pe, optional, plus, directory, sections, offsetOf, dir } = peLayout(data)
   const stringAt = rva => {
     const start = offsetOf(rva)
     const end = data.indexOf(0, start)
     if (end < start || end - start > 4096) throw new Error('Invalid PE string')
     return data.toString('utf8', start, end)
   }
-  const dir = index => index < directoryCount ? { rva: u32(directory + index * 8), size: u32(directory + index * 8 + 4) } : { rva: 0, size: 0 }
   const functionsAt = rva => {
     const names = [], width = plus ? 8 : 4
     for (let i = 0; i < data.length / width; i++) {
@@ -103,4 +109,42 @@ export function peUnsignedPayload(data) {
   payload.fill(0, pe.checksumOffset, pe.checksumOffset + 4)
   payload.fill(0, pe.securityDirectoryOffset, pe.securityDirectoryOffset + 8)
   return payload
+}
+
+/**
+ * VS_FIXEDFILEINFO 里的文件版本：资源目录逐级找 RT_VERSION 的第一个名字、第一种语言，不在整个文件里搜特征字节。
+ * 没有版本资源时返回 null；结构不完整时抛出。ms、ls 按无符号 32 位返回。
+ */
+export function peFileVersion(data) {
+  const { bound, u16, u32, offsetOf, dir } = peLayout(data)
+  const resourceRva = dir(2).rva
+  if (!resourceRva) return null
+  const base = offsetOf(resourceRva, 16)
+  // IMAGE_RESOURCE_DIRECTORY：12 字节头、命名项数、ID 项数，之后每项 8 字节（名字或 ID、指向下一级或数据）
+  const entries = offset => {
+    const count = u16(bound(offset, 16) + 12) + u16(offset + 14)
+    if (count > 4096) throw new Error('Invalid PE resource directory')
+    return Array.from({ length: count }, (_, i) => ({ name: u32(offset + 16 + i * 8), target: u32(offset + 20 + i * 8) }))
+  }
+  const subdirectory = target => {
+    if (!(target & 0x80000000)) throw new Error('Invalid PE resource directory')
+    return base + (target & 0x7fffffff)
+  }
+  const version = entries(base).find(entry => entry.name === 16)
+  if (!version) return null
+  const first = entries(subdirectory(version.target))[0]
+  if (!first) return null
+  const language = entries(subdirectory(first.target))[0]
+  if (!language || language.target & 0x80000000) throw new Error('Invalid PE version resource')
+  const dataEntry = bound(base + language.target, 16)
+  const size = u32(dataEntry + 4)
+  const start = offsetOf(u32(dataEntry), size)
+  // VS_VERSIONINFO：长度、值长度、类型各 2 字节，键名 "VS_VERSION_INFO"，按 4 字节对齐后是 VS_FIXEDFILEINFO
+  const key = 'VS_VERSION_INFO'
+  if (size < 6 + (key.length + 1) * 2 || data.toString('utf16le', start + 6, start + 6 + key.length * 2) !== key) throw new Error('Invalid PE version resource')
+  if (u16(start + 2) < 52) return null
+  const fixed = start + ((6 + (key.length + 1) * 2 + 3) & ~3)
+  if (fixed + 52 > start + size || u32(fixed) !== 0xfeef04bd) throw new Error('Invalid PE version resource')
+  const ms = u32(fixed + 8), ls = u32(fixed + 12)
+  return { ms, ls, parts: [ms >>> 16, ms & 0xffff, ls >>> 16, ls & 0xffff] }
 }

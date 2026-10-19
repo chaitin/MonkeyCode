@@ -43,6 +43,7 @@
 - `UI-ARCHITECTURE.md`：应用级页面与设备工作台、默认同窗口切换和可选独立窗口；记录现状与目标边界。
 - `WIN7-ACCEPTANCE.md`：兼容版工具包、可独立运行的 Go 终端套件、包内 runtime 探针、W01–W15 人工清单与交付阻塞。
 - `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、差距、设计、阶段与验收；取代 `feat-win7` 分支的实现；P1 已落地，P2–P5 与试装修复见 4.10–4.25；新任务与更新检查已修源码，待重打包与目标机验收。
+- `WINDOWS-UPDATE-HARDENING-PLAN.md`：Windows 更新半更新的根因、安装器校验与阶段日志、安装器内的同卷临时目录、关机与迁移互斥、fork 守卫的加固方案；已实现并按两轮代码审查修正（第 10、11 节），Windows 原生验证待执行，实现出入见文末。
 
 `research/` 保存带日期的接口、存储调查与跨仓协议补丁，见 [research/guidelines.md](research/guidelines.md)。
 方案文档中的实施状态以正文为准。

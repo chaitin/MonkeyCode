@@ -11,7 +11,7 @@ import { useUpdateStatus } from './useUpdateStatus'
 import { useUpdateDialog } from './dialog-store'
 import { AutoDownloadOption } from './AutoDownloadOption'
 import './update-dialog.css'
-import { errorMessage } from '@/shared/errors'
+import { friendlyError } from '@/shared/errors'
 
 export function UpdateDialog() {
   const { t } = useTranslation()
@@ -43,7 +43,7 @@ export function UpdateDialog() {
     let active = true
     setHistory(null)
     void host.getReleaseHistory().then(notes => { if (active) setHistory(notes) })
-      .catch(error => { if (active) { setHistory([]); setError(errorMessage(error)) } })
+      .catch(error => { if (active) { setHistory([]); setError(friendlyError(error, t)) } })
     return () => { active = false }
   }, [open, mode])
 
@@ -71,7 +71,7 @@ export function UpdateDialog() {
     choosing.current = true
     setBusy(true)
     setError('')
-    try { await action(); close() } catch (error) { setError(errorMessage(error)) }
+    try { await action(); close() } catch (error) { setError(friendlyError(error, t)) }
     finally { choosing.current = false; setBusy(false) }
   }
   const dismiss = () => {
@@ -82,11 +82,11 @@ export function UpdateDialog() {
   const download = () => {
     if (!status.version) return
     setError('')
-    void host.downloadUpdate(status.version).catch(error => setError(errorMessage(error)))
+    void host.downloadUpdate(status.version).catch(error => setError(friendlyError(error, t)))
   }
   const install = () => {
     setError('')
-    void host.installUpdate().catch(error => setError(errorMessage(error)))
+    void host.installUpdate().catch(error => setError(friendlyError(error, t)))
   }
   const description = hasRelease && !notesOnly
     ? t('settings.updates.versionChange', { current: currentVersion || '—', version: status.version })
@@ -135,7 +135,7 @@ export function UpdateDialog() {
         {ready && status.requiresElevation && <p className="px-6 pb-4 text-xs text-muted-foreground">{t('settings.updates.elevation')}</p>}
         {canDownload && <div className="px-6 pb-5"><AutoDownloadOption enabled={status.autoDownload ?? false} disabled={busy} onError={setError} /></div>}
         {(error || (!notesOnly && status.state === 'error')) && (
-          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-sm break-words text-destructive">{error || t('settings.updates.error', { message: status.message ?? '' })}</p>
+          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-sm break-words text-destructive">{error || t('settings.updates.error', { message: status.message ? friendlyError(status.message, t) : '' })}</p>
         )}
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-muted/20 px-6 py-4">
           {canDownload ? (

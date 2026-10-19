@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PE 产物字节与边界校验。
- * [OUTPUT]: 验证pe-file的校验失败与边界行为。
+ * [OUTPUT]: 验证pe-file的校验失败与边界行为，以及从版本资源读出文件版本。
  * [POS]: 二进制边界回归；只读真实 PE 夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,10 +9,12 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { inspectPe, peUnsignedPayload } from './pe-file.mjs'
+import { inspectPe, peFileVersion, peUnsignedPayload } from './pe-file.mjs'
 
 const require = createRequire(new URL('../apps/desktop-win7/package.json', import.meta.url))
 const pty = join(dirname(require.resolve('node-pty/package.json')), 'prebuilds/win32-x64/pty.node')
+// 现代桌面的 node-pty 带着微软签发的 ConPTY，版本资源齐全
+const conpty = join(dirname(createRequire(new URL('../apps/desktop/package.json', import.meta.url)).resolve('node-pty/package.json')), 'prebuilds/win32-x64/conpty/OpenConsole.exe')
 
 test('PE inspection reads the actual Windows addon without loading it', () => {
   const result = inspectPe(readFileSync(pty))
@@ -47,4 +49,23 @@ test('signing normalization preserves executable data and rejects certificates o
   assert.notDeepEqual(peUnsignedPayload(signed), peUnsignedPayload(data))
   signed.writeUInt32LE(pe.sections.find(section => section.executable).raw, pe.securityDirectoryOffset)
   assert.throws(() => peUnsignedPayload(signed), /certificate bounds/)
+})
+
+
+test('文件版本按资源目录逐级读出；没有版本资源时返回 null，版本资源残缺时报错', () => {
+  const data = readFileSync(conpty)
+  const version = peFileVersion(data)
+  assert.equal(version.parts.length, 4)
+  assert.ok(version.parts.every(part => Number.isInteger(part) && part >= 0 && part <= 0xffff))
+  assert.equal(version.ms, version.parts[0] * 0x10000 + version.parts[1])
+  assert.equal(version.ls, version.parts[2] * 0x10000 + version.parts[3])
+  assert.equal(peFileVersion(readFileSync(pty)), null, 'pty.node 没有版本资源')
+  // 把 VS_FIXEDFILEINFO 的签名改坏：不能把别的字节当成版本
+  const broken = Buffer.from(data)
+  const signature = Buffer.alloc(4)
+  signature.writeUInt32LE(0xfeef04bd)
+  const at = broken.indexOf(signature, broken.indexOf(Buffer.from('VS_VERSION_INFO', 'utf16le')))
+  broken[at] ^= 0xff
+  assert.throws(() => peFileVersion(broken), /version resource/)
+  assert.throws(() => peFileVersion(data.subarray(0, 30)), /Not a PE/)
 })
