@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际交互协调器和可控正文读取。
- * [OUTPUT]: 验证加载、重试、排队、先取消后正文及持久回答边界。
+ * [OUTPUT]: 验证加载、重试、排队、先取消后正文及持久回答边界，等待异步回答完成。
  * [POS]: 审批正文生命周期回归；读失败和断线不能成为用户拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,7 +80,7 @@ test('only the visible interaction reads its body, and disconnect abandons a pen
   f.interactions.answer('s', 'allow')
   await a
   assert.equal(f.reads.length, 2)
-  f.interactions.answerQuestion('s', []); f.interactions.dismissQuestion('s')
+  await f.interactions.answerQuestion('s', []); f.interactions.dismissQuestion('s')
   assert.equal(f.answers.length, 1)
   f.interactions.cancelAll('s', true)
   await b

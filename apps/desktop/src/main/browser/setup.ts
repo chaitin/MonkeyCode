@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器桥接、账号、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制；停用时只返回不可用状态。
+ * [OUTPUT]: 按宿主能力启用浏览器控制并同步复制扩展路径；停用时只返回不可用状态。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -125,9 +125,9 @@ export function setupBrowserControl(enabled = true): void {
   })
   // Typing the folder into the picker is the only reliable way through "Load
   // unpacked", so hand the user something they can paste.
-  handle('browser-control:copy-extension-path', none, async () => {
+  handle('browser-control:copy-extension-path', none, () => {
     if (!existsSync(join(extensionDirectory, 'manifest.json'))) throw new Error('browser_extension_missing')
-    await clipboard.writeText(extensionDirectory)
+    clipboard.writeText(extensionDirectory)
     return extensionDirectory
   })
   handle('browser-control:control', args => {

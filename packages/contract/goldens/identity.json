@@ -1,6 +1,10 @@
 {
   "startup": [
     {
+      "request": "GET /api/auth/v1/branding",
+      "authorization": null
+    },
+    {
       "request": "GET /api/v1/connectors?page=1&page_size=100",
       "authorization": "Bearer contract-access-refreshed"
     },
@@ -24,20 +28,20 @@
       "request": "POST /api/v1/api-keys",
       "authorization": "Bearer contract-access-refreshed",
       "json": {
+        "expires_in_days": 365,
         "name": "MonkeyAI Desktop · contract",
         "scopes": [
           "model:invoke",
           "mcp:invoke"
-        ],
-        "expires_in_days": 365
+        ]
       }
     },
     {
       "request": "POST /oauth/token",
       "authorization": null,
       "form": {
-        "grant_type": "refresh_token",
         "client_id": "monkeyai-desktop",
+        "grant_type": "refresh_token",
         "refresh_token": "contract-refresh"
       }
     }

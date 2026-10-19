@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 使用发行版、存储后端和原生对话框的隔离环境。
+ * [INPUT]: 使用发行版、存储后端、同步剪贴板和原生对话框的隔离环境。
  * [OUTPUT]: 验证安装指引、已有 D-Bus 会话复用、启动静默与恢复动作。
  * [POS]: 桌面安全存储故障的行为回归；不安装软件、不访问真实密钥库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -45,7 +45,7 @@ function fixture({ platform = 'linux', available = false, responses = [3], env =
     electron: {
       app,
       safeStorage: { getSelectedStorageBackend: () => backend },
-      clipboard: { writeText: async text => { if (failCopy) throw new Error('clipboard unavailable'); copies.push(text) } },
+      clipboard: { writeText: text => { if (failCopy) throw new Error('clipboard unavailable'); copies.push(text) } },
       dialog: { showMessageBox: async options => {
         calls.push(options)
         onDialog(options)

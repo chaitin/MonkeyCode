@@ -78,7 +78,7 @@
       },
       "files": []
     },
-    "eventSeq": 36,
+    "eventSeq": 66,
     "messages": [
       {
         "id": "u-turn-3",
@@ -100,7 +100,9 @@
             "type": "text",
             "text": "第一轮 👋"
           }
-        ]
+        ],
+        "startedAt": 1791369529411,
+        "endedAt": 1791369529422
       },
       {
         "id": "u-turn-12",
@@ -126,7 +128,9 @@
             "type": "text",
             "text": "tool finished"
           }
-        ]
+        ],
+        "startedAt": 1791369529440,
+        "endedAt": 1791369529475
       }
     ],
     "toolCalls": {
@@ -149,7 +153,7 @@
     "newerCursor": null
   },
   "outline d4d40964-b5b3-434e-80df-859bfe00a2e8": {
-    "eventSeq": 36,
+    "eventSeq": 66,
     "entries": [
       {
         "id": "u-turn-3",
@@ -202,7 +206,7 @@
       },
       "files": []
     },
-    "eventSeq": 13,
+    "eventSeq": 23,
     "messages": [
       {
         "id": "u-turn-1",
@@ -224,7 +228,9 @@
             "type": "text",
             "text": "第二个会话"
           }
-        ]
+        ],
+        "startedAt": 1791369529534,
+        "endedAt": 1791369529548
       }
     ],
     "toolCalls": {},
@@ -232,7 +238,7 @@
     "newerCursor": null
   },
   "outline d717e504-59b3-4b10-af52-7d60a7788467": {
-    "eventSeq": 13,
+    "eventSeq": 23,
     "entries": [
       {
         "id": "u-turn-1",
