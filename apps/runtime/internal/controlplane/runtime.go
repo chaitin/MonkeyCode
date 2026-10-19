@@ -1,10 +1,11 @@
 // [INPUT]: 依赖已确认 issuer 的 HTTP 客户端与 OAuth 发现文档。
 // [OUTPUT]: 提供远程能力发现、版本协商、签名公钥；桥接和文件地址跟随 server 协议。
-// [POS]: 设备连接前的控制面发现边界；请求不携带 OAuth，也不跟随重定向。
+// [POS]: 设备连接前的控制面发现边界；请求不携带 OAuth，也不跟随重定向；文档被网关拦下或不是 JSON 时视为未提供扩展。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,7 +40,9 @@ type RuntimeMetadata struct {
 	SigningKeys    []access.SigningKey `json:"access_signing_keys,omitempty"`
 }
 
-// DiscoverRuntime 缺少扩展时返回 nil，旧服务端继续使用原本机路径。
+// DiscoverRuntime 缺少扩展时返回 nil，旧服务端继续使用原本机路径。404、登录网关的拦截（跳转、401、403）
+// 和登录页之类不是 JSON 文档的响应都算缺少扩展：文档必须公开可读，客户端不跟跳转、不换协议，这些部署下
+// 远程访问就是不可用，不当成故障。网络失败和其他状态码可以重试；声明了扩展但内容不合规才是 ErrRuntimeMetadata。
 // 声明业务代理能力时必须提供可验证的签名公钥，业务入口再核对每次断言。
 func (a *API) DiscoverRuntime(ctx context.Context) (*RuntimeMetadata, error) {
 	server, err := identity.NormalizeServerURL(a.ServerURL)
@@ -62,31 +65,34 @@ func (a *API) DiscoverRuntime(ctx context.Context) (*RuntimeMetadata, error) {
 		return nil, &Error{Message: "runtime discovery: network request failed"}
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusNotFound {
+	if discoveryAbsent(response.StatusCode) {
 		return nil, nil
 	}
 	if response.StatusCode != http.StatusOK {
 		return nil, &Error{Status: response.StatusCode, Message: "runtime discovery: unexpected HTTP status"}
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, runtimeDiscoveryLimit+1))
-	if err != nil || len(data) > runtimeDiscoveryLimit {
-		return nil, ErrRuntimeMetadata
+	if err != nil {
+		return nil, &Error{Message: "runtime discovery: reading response failed"}
 	}
-	var document struct {
-		Issuer  string           `json:"issuer"`
-		Runtime *RuntimeMetadata `json:"monkeyai_runtime"`
-	}
-	if json.Unmarshal(data, &document) != nil {
-		return nil, ErrRuntimeMetadata
-	}
-	if document.Runtime == nil {
+	// 超长或不是 JSON 对象的正文是登录页之类的兜底页面，不是发现文档
+	var document map[string]json.RawMessage
+	if len(data) > runtimeDiscoveryLimit || json.Unmarshal(data, &document) != nil || document == nil {
 		return nil, nil
 	}
-	issuer, err := identity.NormalizeServerURL(document.Issuer)
+	runtimeField := bytes.TrimSpace(document["monkeyai_runtime"])
+	if len(runtimeField) == 0 || bytes.Equal(runtimeField, []byte("null")) {
+		return nil, nil
+	}
+	var issuerValue string
+	meta := &RuntimeMetadata{}
+	if json.Unmarshal(document["issuer"], &issuerValue) != nil || json.Unmarshal(runtimeField, meta) != nil {
+		return nil, ErrRuntimeMetadata
+	}
+	issuer, err := identity.NormalizeServerURL(issuerValue)
 	if err != nil || issuer != server {
 		return nil, ErrRuntimeMetadata
 	}
-	meta := document.Runtime
 	parsedID, err := uuid.Parse(meta.ServerID)
 	if err != nil || parsedID.String() != meta.ServerID || !versionList(meta.RuntimeAPI) || !versionList(meta.TunnelVersions) {
 		return nil, ErrRuntimeMetadata
@@ -110,6 +116,11 @@ func (a *API) DiscoverRuntime(ctx context.Context) (*RuntimeMetadata, error) {
 		}
 	}
 	return meta, nil
+}
+
+// discoveryAbsent 判断服务端没有公开发现文档：不存在，或被登录网关拦下（跳转、401、403）。
+func discoveryAbsent(status int) bool {
+	return status == http.StatusNotFound || status == http.StatusUnauthorized || status == http.StatusForbidden || (status >= 300 && status < 400)
 }
 
 func versionList(versions []int) bool {

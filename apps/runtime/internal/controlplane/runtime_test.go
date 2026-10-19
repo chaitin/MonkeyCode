@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 HTTP/HTTPS 发现替身与控制面客户端。
-// [OUTPUT]: 验证旧服务器兼容、issuer 绑定、能力版本和地址边界。
+// [OUTPUT]: 验证旧服务器兼容、issuer 绑定、能力版本和地址边界；网关拦截与非文档响应视为旧服务器。
 // [POS]: 远程发现回归；确认发现不会发送 token 或跟随跳转。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -109,25 +109,46 @@ func testRuntimeDiscovery(t *testing.T, scheme string) {
 	}
 }
 
-func TestRuntimeDiscoveryDoesNotFollowRedirectsOrReadUnboundedBodies(t *testing.T) {
+// 发现文档被登录网关拦下、不存在或不是 JSON 文档时都算旧服务端：不跟跳转，不读超长正文；服务端故障才报错。
+func TestRuntimeDiscoveryTreatsBlockedOrMissingDocumentAsUnsupported(t *testing.T) {
 	for _, scheme := range []string{"http", "https"} {
-		t.Run(scheme, func(t *testing.T) { testRuntimeDiscoveryLimits(t, scheme) })
+		t.Run(scheme, func(t *testing.T) { testRuntimeDiscoveryAbsence(t, scheme) })
 	}
 }
 
-func testRuntimeDiscoveryLimits(t *testing.T, scheme string) {
+func testRuntimeDiscoveryAbsence(t *testing.T, scheme string) {
 	mode := "redirect"
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var server *httptest.Server
+	server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/.well-known/oauth-authorization-server" {
 			t.Error("redirect followed")
 		}
 		switch mode {
 		case "redirect":
 			http.Redirect(w, r, "/other", 302)
-		case "large":
-			_, _ = w.Write([]byte(strings.Repeat(" ", runtimeDiscoveryLimit+1)))
+		case "sso":
+			http.Redirect(w, r, "https://sso.example.test/login?next=discovery", 302)
+		case "login":
+			w.WriteHeader(401)
+		case "forbidden":
+			w.WriteHeader(403)
 		case "missing":
 			w.WriteHeader(404)
+		case "html":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<!doctype html><title>Sign in</title>"))
+		case "large":
+			_, _ = w.Write([]byte(strings.Repeat(" ", runtimeDiscoveryLimit+1)))
+		case "array":
+			_, _ = w.Write([]byte("[]"))
+		case "null runtime":
+			_, _ = w.Write([]byte(`{"issuer":"` + server.URL + `","monkeyai_runtime":null}`))
+		case "broken runtime":
+			_, _ = w.Write([]byte(`{"issuer":"` + server.URL + `","monkeyai_runtime":"soon"}`))
+		case "outage":
+			w.WriteHeader(502)
+		case "throttled":
+			w.WriteHeader(429)
 		}
 	}))
 	if scheme == "https" {
@@ -139,15 +160,19 @@ func testRuntimeDiscoveryLimits(t *testing.T, scheme string) {
 	api := New(server.URL, func(context.Context) (string, error) { return "secret", nil })
 	api.client = server.Client()
 	defer api.Stop()
-	if _, err := api.DiscoverRuntime(context.Background()); !IsStatus(err, 302) {
-		t.Fatal(err)
+	for _, mode = range []string{"redirect", "sso", "login", "forbidden", "missing", "html", "large", "array", "null runtime"} {
+		if got, err := api.DiscoverRuntime(context.Background()); err != nil || got != nil {
+			t.Fatalf("%s: %v %v", mode, got, err)
+		}
 	}
-	mode = "large"
+	mode = "broken runtime"
 	if _, err := api.DiscoverRuntime(context.Background()); !errors.Is(err, ErrRuntimeMetadata) {
 		t.Fatal(err)
 	}
-	mode = "missing"
-	if got, err := api.DiscoverRuntime(context.Background()); err != nil || got != nil {
-		t.Fatal(err)
+	for name, status := range map[string]int{"outage": 502, "throttled": 429} {
+		mode = name
+		if _, err := api.DiscoverRuntime(context.Background()); !IsStatus(err, status) {
+			t.Fatalf("%s: %v", mode, err)
+		}
 	}
 }

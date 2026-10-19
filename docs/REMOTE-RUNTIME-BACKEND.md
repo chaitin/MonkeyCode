@@ -231,7 +231,7 @@ version 为非空字符串或非负 JavaScript 安全整数，由服务端维护
 
 features 的值均为布尔值。终端扩展实施后可增加 `terminal_ws: true`；缺失或 false 时不开放远程终端，也不影响执行端的本机终端。该扩展不使用数字版本位，终端业务版本由 initialize 中的 `_meta.terminal.version` 表达。
 
-客户端沿用用户配置的 server 协议，无需额外开关。HTTP server 使用 HTTP API、WS 隧道和 HTTP 文件地址；HTTPS server 对应 HTTPS、WSS 和 HTTPS。issuer 必须与 server 一致；发现地址协议不匹配时拒绝，不自动换协议重试。代理 http_base 固定为 server 基址加目标设备路径；文件链接必须匹配发现中的 files_origin。
+客户端沿用用户配置的 server 协议，无需额外开关。HTTP server 使用 HTTP API、WS 隧道和 HTTP 文件地址；HTTPS server 对应 HTTPS、WSS 和 HTTPS。issuer 必须与 server 一致；发现地址协议不匹配时拒绝，不自动换协议重试。发现文档必须不带凭据就能读到：返回 404、跳转、401、403 或登录页之类的非 JSON 响应时，客户端一律视为服务端未提供扩展，只显示尚未提供远程访问，不报错也不重试，部署在 SSO 网关之后的服务端需要放行这个路径。网络失败和 5xx 等其他状态码按故障重试；声明了 monkeyai_runtime 但内容不合规才按配置错误处理。代理 http_base 固定为 server 基址加目标设备路径；文件链接必须匹配发现中的 files_origin。
 
 公钥直接随该发现响应发布，首期不新增专用公钥端点。只从已确认的 issuer 更新，沿用其 HTTP/HTTPS 协议，不能采纳客户端或资源目录指定的任意地址。新公钥先发布再签发，保留覆盖缓存和有效租约的重叠期。HTTP/WS 不提供传输加密；此选择不改变签名、归属、权限、期限和禁止重定向的校验。
 
