@@ -26,7 +26,7 @@
 - `resources.test.ts`：服务端资源（docs/RESOURCE-CONFIG.md）：目录同步下来的规则、技能、专家与连接器，加上本机导入的规则与技能；多语言、标签与头像图标原样到界面，头像只按目录 id 代取；升级前按旧服务名记的连接器默认选择读出时迁到 mcp/server/<id>。
 - `resume-cancel.test.ts`：会话还在引擎里恢复（session/create resume 没回）时用户取消：引擎迟一步建好的实例没人用，runtime 要把它销毁。
 - `run-once.test.ts`：一次性会话（docs/RUNTIME-ARCHITECTURE.md 4.5）：session/new 带 _meta.runOnce，只跑一轮；。
-- `running.test.ts`：一个客户端在跑的会话，另一个客户端中途载入：先收到回放，再跟上实时更新；取消后两边都看到收尾。
+- `running.test.ts`：一个客户端在跑的会话，另一个客户端中途载入：先收到回放，再跟上实时更新；取消后两边都看到收尾。轮次刚开始的占位回复 parts 为 [] 且已带起点时间。
 - `sessions.test.ts`：会话的一生：新建、对话、列表、历史、大纲、改名、置顶、换模式、关闭，另一个客户端载入回放并接着对话，最后删除。
 - `sharing.test.ts`：验证 sharing 的行为。
 - `skill-commands.test.ts`：用户以 "/名字" 点名技能：没启用、不可直接使用、同名启用了多个，都要报错，不能悄悄当普通消息送给引擎；。

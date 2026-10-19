@@ -27,7 +27,7 @@
 - `ErrorNotice.tsx`：展示转录中的错误记录。
 - `FileMentionMenu.tsx`：展示工作区文件候选、加载状态与重试入口。
 - `MediaModelPicker.tsx`：宿主关闭设计时隐藏入口；既有会话只回显 runtime 确认值，保存中禁用重复提交，失败可重试，新建任务由父组件持有选择。
-- `MessageMetadata.tsx`：展示消息日期、时间及复制和复用操作。
+- `MessageMetadata.tsx`：展示消息日期、时间、用时及复制和复用操作；流式中在同一页脚位显示每秒走字的已用时，起点来自 runtime，本机只补最后一段内容之后的间隔，时钟偏差不进来。
 - `PendingMessages.tsx`：展示待发送队列与带设备身份的附件，提供编辑、删除、排序和立即发送动作。
 - `ReplyFiles.tsx`：展示本轮成功改动的文件摘要，文件打开动作交给页面。
 - `SessionHeader.tsx`：组合会话标题、项目与工作区入口。
@@ -39,7 +39,7 @@
 - `SubagentStep.tsx`：展示 Agent 调用的任务说明与结果，详细记录通过子会话打开。
 - `TaskProgress.tsx`：展示计划步骤与当前执行活动。
 - `ToolProgressSummary.tsx`：展示工具批次摘要与进度。
-- `TranscriptView.tsx`：用户正文的文件引用边框显式采用 primary-foreground；组合消息行、分页与贴底滚动；文件打开和图片读取保留设备引用。
+- `TranscriptView.tsx`：用户正文的文件引用边框显式采用 primary-foreground；组合消息行、分页与贴底滚动；文件打开和图片读取保留设备引用。助手消息的页脚位固定在底部：流式中是已用时，结束后是时间与用时。
 - `attention.ts`：保存会话待响应状态与提醒队列。
 - `composer.css`：输入框、附件、能力菜单和专家标识样式；普通与设计任务共用靠左的操作栏和靠右的发送按钮，导入 composer-layout。
 - `composer-layout.css`：编辑区、顶部内容行、画布外观和缩略图布局；顶部内容正常占位，新建设计任务保留项目选择底栏，已有设计会话隐藏底栏；展开面板与遮罩共用内容区边界。
@@ -49,6 +49,7 @@
 - `design-resource-picker.css`：设计资源检索与选择面板样式；按输入卡片宽度切换文字和图标入口。
 - `design-system-catalog.ts`：读取内置设计系统目录。
 - `design-system-zh.ts`：提供设计系统名称与分类的中文映射。
+- `duration.ts`：一轮用时的本地化文案，只取最粗的两档单位，为零的档位省略，不足一秒单独说。
 - `drafts.ts`：缓存按账号与会话隔离的草稿；保留本机上传源或执行设备文件引用，经注入入口保存。
 - `execution-trace.css`：助手执行过程与工具步骤的展示样式。
 - `hooks.ts`：定义会话与其他 feature 的协作回调，由 app 组合根接线。
@@ -59,7 +60,7 @@
 - `mention-query.ts`：解析与补全输入框中的文件引用，生成消息中的引用片段。
 - `mention-search.ts`：防抖查询文件候选，缓存结果并隔离过期响应。
 - `message-blocks.ts`：将相邻思考与工具调用合成执行过程块，保留正文顺序。
-- `message-metadata.css`：消息日期、时间与消息操作的展示样式。
+- `message-metadata.css`：消息日期、时间、用时与消息操作的展示样式。
 - `outline.ts`：构造轮次列表与导航点，并计算当前轮次和历史分页位置。
 - `pending-messages.css`：待发送队列的折叠、编辑与排序布局。
 - `session-groups.ts`：按项目、置顶与时间分组会话，隔离归档和子代理会话。
@@ -77,7 +78,7 @@
 - `style-card.ts`：根据设计状态与问题判断风格选择卡片是否显示。
 - `subagent.css`：子任务列表、执行步骤与子会话弹窗的展示样式。
 - `thinking.ts`：将模型能力转换为可选思考档位，并恢复或归一化模型偏好。
-- `transcript.ts`：合并会话通知、消息与历史页，保持顺序和对象身份；消息分片兼容路径保留协议全部六种画布节点引用，包含文本白板和媒体工程，忽略未知类型。保留设备文件引用。
+- `transcript.ts`：合并会话通知、消息与历史页，保持顺序和对象身份；通知里的回复起点和状态通知里的用时按 id 补到已有消息上；消息分片兼容路径保留协议全部六种画布节点引用，包含文本白板和媒体工程，忽略未知类型。保留设备文件引用。
 - `types.ts`：定义会话摘要、执行标识、转录视图、历史区间与待响应请求类型。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

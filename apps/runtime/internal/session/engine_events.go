@@ -272,9 +272,17 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 			m.notifyQueue(s)
 		}
 	}
-	if len(recorded.MessageOrigins) > 0 {
+	if len(recorded.MessageOrigins) > 0 || len(recorded.MessageTimings) > 0 {
+		// 来源状态和用时都只是已有消息的元信息：不带正文，客户端按 id 合并
+		params := map[string]any{"sessionId": s.stored.ID, "state": map[string]any{}, "finish": false, "eventSeq": recorded.EventSeq}
+		if len(recorded.MessageOrigins) > 0 {
+			params["messageOrigins"] = recorded.MessageOrigins
+		}
+		if len(recorded.MessageTimings) > 0 {
+			params["messageTimings"] = recorded.MessageTimings
+		}
 		for _, client := range m.deps.Clients.Targets(s.stored.ID) {
-			client.Notify("_monkeyai/session/state", map[string]any{"sessionId": s.stored.ID, "state": map[string]any{}, "finish": false, "eventSeq": recorded.EventSeq, "messageOrigins": recorded.MessageOrigins})
+			client.Notify("_monkeyai/session/state", params)
 		}
 	}
 	// 在处理 ACK 的同一个事件中回显和出队，不能等续体：同一批 stdout 里可能紧跟模型输出甚至轮次结束
@@ -587,6 +595,10 @@ func (m *Manager) notifyClient(s *LiveSession, update Update, extra map[string]a
 	}
 	if message != nil && message.ID == messageID {
 		meta["messageAt"] = message.At
+		if message.StartedAt != 0 {
+			// 回复的起点：客户端据此在流式中显示已用时
+			meta["messageStartedAt"] = message.StartedAt
+		}
 		if message.Origin != nil {
 			meta["messageOrigin"] = message.Origin
 		}

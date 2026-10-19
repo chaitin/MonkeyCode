@@ -142,6 +142,8 @@
 - `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
 - `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
 - `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths。
+- `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
+- `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
 - `feedback-dialog.test.ts`：回归场景包括：opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer。
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
@@ -208,7 +210,7 @@
 - `tool-presentation.test.ts`：回归场景包括：tool summaries describe the action and target without changing protocol input or commands。
 - `tool-summary-ui.test.ts`：回归场景包括：the progress bar shows the engine snapshot and yields to more urgent waiting states。
 - `transcript-render.test.ts`：回归场景包括：prototype style question is not rendered as a second question card。
-- `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
+- `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。

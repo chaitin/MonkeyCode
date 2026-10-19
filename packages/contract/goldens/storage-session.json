@@ -10,8 +10,8 @@
         "id": 2,
         "method": "session/switchMode",
         "params": {
-          "session_id": "<id:1>",
-          "permission_mode": "default"
+          "permission_mode": "default",
+          "session_id": "<id:1>"
         }
       }
     },
@@ -39,8 +39,8 @@
         "id": 3,
         "method": "session/sendMessage",
         "params": {
-          "session_id": "<id:1>",
-          "message": "echo:第一轮 👋"
+          "message": "echo:第一轮 👋",
+          "session_id": "<id:1>"
         }
       }
     },
@@ -211,8 +211,8 @@
         "id": 4,
         "method": "session/sendMessage",
         "params": {
-          "session_id": "<id:1>",
-          "message": "tool:Read:文件内容"
+          "message": "tool:Read:文件内容",
+          "session_id": "<id:1>"
         }
       }
     },
@@ -346,8 +346,8 @@
         "id": 5,
         "method": "permission/respond",
         "params": {
-          "request_id": "<id:4>",
-          "approved": true
+          "approved": true,
+          "request_id": "<id:4>"
         }
       }
     },
@@ -566,24 +566,25 @@
     "title": "存储金样",
     "titleSource": "user",
     "model": "model",
+    "thinking": {
+      "enabled": true,
+      "effort": "medium"
+    },
     "resourceRevision": 1,
     "resourceIds": [],
     "resourcePreferences": {
       "enabled": {},
       "tool_states": {},
       "builtin_tools": {
-        "whitelist": [],
-        "blacklist": []
+        "blacklist": [],
+        "whitelist": []
       },
       "connector_bindings": {}
     },
     "resourcePreferencesRevision": 1,
     "skillSelectionVersion": 2,
-    "thinking": {
-      "enabled": true,
-      "effort": "medium"
-    },
     "mode": "default",
+    "configurationRevision": 1,
     "status": "idle",
     "createdAt": "<time>",
     "updatedAt": "<time>",
@@ -602,8 +603,7 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 4,
-    "view_seq": 36,
-    "configurationRevision": 1
+    "view_seq": 36
   },
   "<id:1>/replay.jsonl": [
     {
@@ -631,6 +631,8 @@
         "id": "a-turn-3",
         "role": "assistant",
         "at": "<ms>",
+        "startedAt": "<ms>",
+        "endedAt": "<ms>",
         "parts": [
           {
             "type": "text",
@@ -665,6 +667,8 @@
         "id": "a-turn-12",
         "role": "assistant",
         "at": "<ms>",
+        "startedAt": "<ms>",
+        "endedAt": "<ms>",
         "parts": [
           {
             "type": "tool_call",
@@ -686,9 +690,9 @@
           "input": {
             "command": "fake Read"
           },
-          "startedAt": "<ms>",
-          "isError": false,
           "output": "文件内容",
+          "isError": false,
+          "startedAt": "<ms>",
           "endedAt": "<ms>"
         }
       }

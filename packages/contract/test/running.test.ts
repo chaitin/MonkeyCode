@@ -60,10 +60,11 @@ test('history read at the start of a turn shows the pending reply with empty par
   const started = wire.frames.length
   const hanging = prompt(wire, sessionId, 'hang')
   await turnStarted(wire, sessionId, started)
-  const page = await wire.request<{ messages: { id: string; role: string; at: number; parts: unknown[] }[] }>('_monkeyai/session/messages', { sessionId, limit: 50 })
+  const page = await wire.request<{ messages: { id: string; role: string; at: number; startedAt?: number; parts: unknown[] }[] }>('_monkeyai/session/messages', { sessionId, limit: 50 })
   const reply = page.messages.find((message) => message.role === 'assistant')
   assert.ok(reply && Number.isInteger(reply.at), 'the reply placeholder exists as soon as the turn starts')
-  assert.deepEqual({ ...reply, at: 0 }, { id: 'a-turn-1', role: 'assistant', at: 0, parts: [] }, 'the placeholder reply is an empty array, never null')
+  assert.ok(Number.isInteger(reply.startedAt), 'the placeholder carries the start of the reply from the moment the turn begins')
+  assert.deepEqual({ ...reply, at: 0, startedAt: 0 }, { id: 'a-turn-1', role: 'assistant', at: 0, startedAt: 0, parts: [] }, 'the placeholder reply is an empty array, never null')
   assert.ok((page.messages.find((message) => message.role === 'user')?.parts.length ?? 0) > 0)
   wire.notify('session/cancel', { sessionId })
   assert.equal((await hanging).stopReason, 'cancelled')

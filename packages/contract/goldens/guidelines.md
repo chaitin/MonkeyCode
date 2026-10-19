@@ -25,6 +25,6 @@
 - `turn-queue.json`：排队消息的协议期望，准备和提交期间保留同一 preparationId。
 - `workspace.json`：目录与文件查询期望。
 
-只在契约变化已经核对后显式更新金样。
+只在契约变化已经核对后显式更新金样。助手消息带 startedAt / endedAt，轮次收尾时多一条带 messageTimings 的状态通知。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

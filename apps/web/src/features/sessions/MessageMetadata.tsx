@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, Copy01Icon, Edit02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import type { ViewMessage } from './store'
 import { userMessageBody } from './transcript'
+import { formatDuration } from './duration'
 import './message-metadata.css'
 
 function messageDate(at: number | undefined): Date | null {
@@ -38,6 +40,36 @@ export function MessageDateSeparator({ at }: { at: number }) {
   )
 }
 
+/** 助手回复的用时：runtime 记录的起止之差；旧记录和用户消息没有 */
+export function replyDuration(message: ViewMessage): number | undefined {
+  return message.role === 'assistant' && message.startedAt !== undefined && message.endedAt !== undefined ? Math.max(0, message.endedAt - message.startedAt) : undefined
+}
+
+/**
+ * 流式中的页脚：已用时 = runtime 记录的（最后一段内容时间 − 起点）+ 最后一段内容到达后本机经过的时间。
+ * 两段各在自己的时钟里算，远程运行时与本机的时钟偏差进不来；中途打开会话时少算的只是连上之前的那一小段。
+ * 每秒只重渲染这一行，正文是 memo 过的不跟着重画；回复结束后同一位置换成带用时的页脚。
+ */
+export function MessageElapsed({ message }: { message: ViewMessage }) {
+  const { t } = useTranslation()
+  // 最后一段内容在本机到达的时刻：at 变了才重新记
+  const seen = useMemo(() => ({ at: message.at, client: Date.now() }), [message.at])
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [])
+  if (message.startedAt === undefined) return null
+  // 正在跑就至少显示 1 秒，不说“不到 1 秒”
+  const elapsed = Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, Date.now() - seen.client))
+  return (
+    <div className="message-footer" data-role="assistant" role="status">
+      <Spinner className="size-3" />
+      <span className="message-duration">{t('session.elapsed', { duration: formatDuration(elapsed, t) })}</span>
+    </div>
+  )
+}
+
 /** 一轮回复只提供一个入口，复制正文原文，保留 Markdown 和代码。用户消息另有“编辑后重新发送”，把原文和附件放回输入框。 */
 export function MessageFooter({ message, onReuse }: { message: ViewMessage; onReuse?: (message: ViewMessage) => void }) {
   const { t, i18n } = useTranslation()
@@ -49,6 +81,7 @@ export function MessageFooter({ message, onReuse }: { message: ViewMessage; onRe
     return () => clearTimeout(timer)
   }, [state])
   const date = messageDate(message.at)
+  const duration = replyDuration(message)
   const steer = message.origin?.type === 'steer' ? message.origin : undefined
   const text = message.parts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text).trim()] : []).filter(Boolean).join('\n\n')
   const label = t(`session.${state === 'copied' ? 'copied' : state === 'failed' ? 'copyFailed' : 'copy'}`)
@@ -82,6 +115,7 @@ export function MessageFooter({ message, onReuse }: { message: ViewMessage; onRe
           </TooltipContent>
         </Tooltip>
       )}
+      {duration !== undefined && <span className="message-duration">{t('session.duration.label', { duration: formatDuration(duration, t) })}</span>}
       {text && (
         <Tooltip>
           <TooltipTrigger render={

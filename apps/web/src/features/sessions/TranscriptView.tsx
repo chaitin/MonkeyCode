@@ -27,7 +27,7 @@ import { CompactionNotice } from './CompactionNotice'
 import { ContinuationNotice } from './ContinuationNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
-import { MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
+import { MessageDateSeparator, MessageElapsed, MessageFooter, messageDay } from './MessageMetadata'
 import { ReplyFiles } from './ReplyFiles'
 import { submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { mentionSegments } from './mention-query'
@@ -474,7 +474,8 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
               </div>
             )}
           </div>
-          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} /> : null}
+          {/* 页脚位固定在回复底部：流式中是每秒走字的已用时，结束后换成时间、用时和复制，位置不变 */}
+          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} /> : streaming && message.parts.length > 0 ? <MessageElapsed message={message} /> : null}
         </div>
       )}
     </Fragment>

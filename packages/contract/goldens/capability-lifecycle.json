@@ -15,26 +15,26 @@
     {
       "reply": 1,
       "result": {
-        "protocolVersion": 1,
         "agentCapabilities": {
-          "loadSession": true,
-          "promptCapabilities": {
-            "image": false,
-            "embeddedContext": true
-          },
-          "sessionCapabilities": {
-            "list": {},
-            "delete": {},
-            "close": {}
-          },
           "_meta": {
             "capabilities": {}
+          },
+          "loadSession": true,
+          "promptCapabilities": {
+            "embeddedContext": true,
+            "image": false
+          },
+          "sessionCapabilities": {
+            "close": {},
+            "delete": {},
+            "list": {}
           }
         },
         "agentInfo": {
           "name": "monkeyai-runtime",
           "version": "<version>"
-        }
+        },
+        "protocolVersion": 1
       }
     },
     {
@@ -155,20 +155,20 @@
     {
       "reply": 3,
       "result": {
-        "revision": 1,
         "capabilities": [
           {
+            "available": false,
             "id": "contract",
-            "version": "1.0.0",
+            "reason": "engine_not_started",
             "servers": [
               "contract-tools",
               "contract-ui"
             ],
             "state": "ready",
-            "available": false,
-            "reason": "engine_not_started"
+            "version": "1.0.0"
           }
-        ]
+        ],
+        "revision": 1
       }
     },
     {
@@ -186,8 +186,8 @@
         "stopped": false,
         "servers": {},
         "payload": {
-          "taskFile": "IGNORED.md",
-          "note": "页面给的负载"
+          "note": "页面给的负载",
+          "taskFile": "IGNORED.md"
         }
       }
     },
@@ -222,9 +222,9 @@
           }
         },
         "payload": {
-          "taskFile": "TASK.md",
+          "createdBy": "capability",
           "note": "页面给的负载",
-          "createdBy": "capability"
+          "taskFile": "TASK.md"
         }
       }
     },
@@ -242,16 +242,16 @@
     {
       "reply": 4,
       "result": {
-        "cwd": "<root>/workspace",
-        "model": "model",
-        "supportsImages": false,
         "capabilities": {
           "contract": {
-            "taskFile": "TASK.md",
+            "createdBy": "capability",
             "note": "页面给的负载",
-            "createdBy": "capability"
+            "taskFile": "TASK.md"
           }
-        }
+        },
+        "cwd": "<root>/workspace",
+        "model": "model",
+        "supportsImages": false
       }
     },
     {
@@ -269,9 +269,9 @@
         "stopped": true,
         "servers": {},
         "payload": {
-          "taskFile": "TASK.md",
+          "createdBy": "capability",
           "note": "页面给的负载",
-          "createdBy": "capability"
+          "taskFile": "TASK.md"
         }
       }
     },
@@ -315,8 +315,8 @@
     {
       "reply": 5,
       "result": {
-        "revision": 2,
-        "capabilities": []
+        "capabilities": [],
+        "revision": 2
       }
     }
   ],
@@ -332,27 +332,16 @@
     {
       "reply": 1,
       "result": {
-        "protocolVersion": 1,
         "agentCapabilities": {
-          "loadSession": true,
-          "promptCapabilities": {
-            "image": false,
-            "embeddedContext": true
-          },
-          "sessionCapabilities": {
-            "list": {},
-            "delete": {},
-            "close": {}
-          },
           "_meta": {
             "capabilities": {
               "contract": {
-                "version": "1.0.0",
                 "servers": [
                   "contract-tools",
                   "contract-ui"
                 ],
-                "state": "ready"
+                "state": "ready",
+                "version": "1.0.0"
               }
             },
             "terminal": {
@@ -363,12 +352,23 @@
               "runtimeInstanceId": "<runtime:1>",
               "version": 1
             }
+          },
+          "loadSession": true,
+          "promptCapabilities": {
+            "embeddedContext": true,
+            "image": false
+          },
+          "sessionCapabilities": {
+            "close": {},
+            "delete": {},
+            "list": {}
           }
         },
         "agentInfo": {
           "name": "monkeyai-runtime",
           "version": "<version>"
-        }
+        },
+        "protocolVersion": 1
       }
     },
     {
@@ -379,20 +379,20 @@
     {
       "reply": 2,
       "result": {
-        "revision": 1,
         "capabilities": [
           {
+            "available": false,
             "id": "contract",
-            "version": "1.0.0",
+            "reason": "engine_not_started",
             "servers": [
               "contract-tools",
               "contract-ui"
             ],
             "state": "ready",
-            "available": false,
-            "reason": "engine_not_started"
+            "version": "1.0.0"
           }
-        ]
+        ],
+        "revision": 1
       }
     },
     {
@@ -415,49 +415,49 @@
     {
       "reply": 3,
       "result": {
-        "sessionId": "<id:1>",
-        "modes": {
-          "currentModeId": "auto",
-          "availableModes": [
-            {
-              "id": "auto",
-              "name": "自动",
-              "description": "普通操作自动放行，越界和危险操作询问"
-            },
-            {
-              "id": "default",
-              "name": "逐项审批",
-              "description": "每个有副作用的操作都询问"
-            },
-            {
-              "id": "plan",
-              "name": "只读",
-              "description": "只读分析，拒绝所有写操作"
-            },
-            {
-              "id": "bypassPermissions",
-              "name": "免审批",
-              "description": "跳过所有检查，谨慎使用"
-            }
-          ]
-        },
         "_meta": {
+          "capabilities": {
+            "contract": {
+              "createdBy": "capability",
+              "note": "页面给的负载",
+              "taskFile": "TASK.md"
+            }
+          },
+          "contextWindow": 2000,
           "cwd": "<root>/workspace",
           "isDefaultWorkspace": false,
           "model": "model",
           "thinking": {
             "enabled": true,
             "effort": "medium"
-          },
-          "contextWindow": 2000,
-          "capabilities": {
-            "contract": {
-              "taskFile": "TASK.md",
-              "note": "页面给的负载",
-              "createdBy": "capability"
-            }
           }
-        }
+        },
+        "modes": {
+          "availableModes": [
+            {
+              "description": "普通操作自动放行，越界和危险操作询问",
+              "id": "auto",
+              "name": "自动"
+            },
+            {
+              "description": "每个有副作用的操作都询问",
+              "id": "default",
+              "name": "逐项审批"
+            },
+            {
+              "description": "只读分析，拒绝所有写操作",
+              "id": "plan",
+              "name": "只读"
+            },
+            {
+              "description": "跳过所有检查，谨慎使用",
+              "id": "bypassPermissions",
+              "name": "免审批"
+            }
+          ],
+          "currentModeId": "auto"
+        },
+        "sessionId": "<id:1>"
       }
     },
     {
@@ -476,67 +476,85 @@
     {
       "recv": "_monkeyai/session/state",
       "params": {
+        "eventSeq": 1,
+        "finish": false,
         "sessionId": "<id:1>",
         "state": {
           "status": "running"
-        },
-        "finish": false,
-        "eventSeq": 1
-      }
-    },
-    {
-      "recv": "session/update",
-      "params": {
-        "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "user_message_chunk",
-          "content": {
-            "type": "text",
-            "text": "echo:用一下能力"
-          }
-        },
-        "_meta": {
-          "eventSeq": 3,
-          "updateIndex": 0,
-          "messageId": "u-turn-1",
-          "messageAt": "<ms>",
-          "messageCanvasNodes": []
         }
       }
     },
     {
       "recv": "session/update",
       "params": {
+        "_meta": {
+          "eventSeq": 3,
+          "messageAt": "<ms>",
+          "messageCanvasNodes": [],
+          "messageId": "u-turn-1",
+          "messageStartedAt": "<ms>",
+          "updateIndex": 0
+        },
         "sessionId": "<id:1>",
         "update": {
-          "sessionUpdate": "agent_message_chunk",
           "content": {
-            "type": "text",
-            "text": "用一下能力"
-          }
-        },
+            "text": "echo:用一下能力",
+            "type": "text"
+          },
+          "sessionUpdate": "user_message_chunk"
+        }
+      }
+    },
+    {
+      "recv": "session/update",
+      "params": {
         "_meta": {
           "eventSeq": 6,
-          "updateIndex": 0,
+          "messageAt": "<ms>",
           "messageId": "a-turn-1",
-          "messageAt": "<ms>"
+          "messageStartedAt": "<ms>",
+          "updateIndex": 0
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "content": {
+            "text": "用一下能力",
+            "type": "text"
+          },
+          "sessionUpdate": "agent_message_chunk"
         }
       }
     },
     {
       "recv": "_monkeyai/session/state",
       "params": {
+        "eventSeq": 9,
+        "finish": false,
+        "messageTimings": [
+          {
+            "id": "a-turn-1",
+            "startedAt": "<ms>",
+            "endedAt": "<ms>"
+          }
+        ],
+        "sessionId": "<id:1>",
+        "state": {}
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "eventSeq": 10,
+        "finish": true,
+        "queueContinues": false,
         "sessionId": "<id:1>",
         "state": {
-          "status": "idle",
           "context": {
             "used": 25,
             "window": 2000
-          }
-        },
-        "finish": true,
-        "eventSeq": 10,
-        "queueContinues": false
+          },
+          "status": "idle"
+        }
       }
     },
     {
@@ -544,11 +562,11 @@
       "result": {
         "stopReason": "end_turn",
         "usage": {
+          "cachedReadTokens": null,
+          "cachedWriteTokens": null,
           "inputTokens": 20,
           "outputTokens": 5,
-          "totalTokens": 25,
-          "cachedReadTokens": null,
-          "cachedWriteTokens": null
+          "totalTokens": 25
         }
       }
     },
@@ -588,8 +606,8 @@
     {
       "reply": 7,
       "result": {
-        "revision": 2,
-        "capabilities": []
+        "capabilities": [],
+        "revision": 2
       }
     }
   ],
@@ -644,8 +662,8 @@
         "skills": [],
         "experts": [],
         "builtin_tools": {
-          "whitelist": [],
-          "blacklist": []
+          "blacklist": [],
+          "whitelist": []
         },
         "mcp_config": {
           "servers": [
@@ -654,15 +672,15 @@
               "transport": "streamable-http",
               "url": "<capability>/mcp/tools",
               "headers": {
-                "x-capability-secret": "registered-header",
-                "X-MonkeyAI-Session-ID": "<id:1>"
+                "X-MonkeyAI-Session-ID": "<id:1>",
+                "x-capability-secret": "registered-header"
               },
-              "enabled": true,
               "tool_filter": {
                 "whitelist": [
                   "echo"
                 ]
               },
+              "enabled": true,
               "tool_states": {}
             }
           ]

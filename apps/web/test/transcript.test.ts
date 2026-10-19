@@ -422,3 +422,21 @@ test('the error banner stands down when the transcript already carries the error
   view = applyState(view, state('turn failed'))
   assert.equal(view.errorInTranscript, undefined, '新错误没带标记就不该沿用旧的 true')
 })
+
+test('turn-end timings attach to the finished assistant messages and leave other rows untouched', () => {
+  const view = { ...emptyView('s', '/w'), messages: [{ id: 'u1', role: 'user' as const, at: 1, parts: [] }, { id: 'a1', role: 'assistant' as const, at: 9, parts: [{ type: 'text' as const, text: 'hi' }] }] }
+  const next = applyState(view, { sessionId: 's', state: {}, finish: false, eventSeq: 5, messageTimings: [{ id: 'a1', startedAt: 1, endedAt: 9 }, { id: 'missing', startedAt: 0, endedAt: 1 }] })
+  assert.deepEqual(next.messages[1], { id: 'a1', role: 'assistant', at: 9, parts: [{ type: 'text', text: 'hi' }], startedAt: 1, endedAt: 9 })
+  assert.equal(next.messages[0], view.messages[0])
+  // 没有用时也没有来源变化：消息数组原样保留
+  assert.equal(applyState(view, { sessionId: 's', state: { status: 'idle' }, finish: true, eventSeq: 6 }).messages, view.messages)
+})
+
+test('the reply start from notification meta lands on the assistant message and survives later chunks', () => {
+  const i = ids()
+  let view = applyUpdate(emptyView('s', '/w'), text('Hel', { messageId: 'a1', messageAt: 5, messageStartedAt: 2 }), i)
+  view = applyUpdate(view, text('lo', { messageId: 'a1', messageAt: 8 }), i)
+  assert.deepEqual(view.messages[0], { id: 'a1', role: 'assistant', at: 8, startedAt: 2, parts: [{ type: 'text', text: 'Hello' }] })
+  view = applyUpdate(view, tool('t1', {}, { messageId: 'a1', messageAt: 9, messageStartedAt: 2 }), i)
+  assert.equal(view.messages[0].startedAt, 2)
+})

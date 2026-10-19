@@ -217,7 +217,11 @@ export interface StoredMessage {
   /** 发起这条输入的队列条目 ID，关联发送占位、实时确认和历史记录。 */
   queueMessageId?: string
   role: 'user' | 'assistant'
+  /** 用户消息是发送时间；助手消息跟着最后一段内容走 */
   at: number
+  /** 只有助手消息有：建立到停止接收内容的区间，界面据此显示一轮用时；旧记录没有 */
+  startedAt?: number
+  endedAt?: number
   parts: MessagePart[]
   files?: SessionFileChange[]
   origin?:
@@ -443,6 +447,8 @@ export interface SessionStateNotification {
   queueContinues?: boolean
   /** 已有消息的来源状态变化，正文仍通过 session/update 传输。 */
   messageOrigins?: { id: string; origin: NonNullable<StoredMessage['origin']> }[]
+  /** 这条事件收尾的助手消息的起止时间；正文早已送达，这里只补用时。 */
+  messageTimings?: { id: string; startedAt: number; endedAt: number }[]
 }
 
 export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'plan', 'resourceIds', 'resourcePreferences'] as const

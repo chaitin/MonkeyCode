@@ -301,6 +301,8 @@ export default {
     executionNoOutput: '无输出',
     executionStatus: { completed: '已完成', failed: '调用失败', running: '执行中', unfinished: '未完成' },
     thinkingDepth: '思考深度',
+    duration: { label: '用时 {{duration}}', hours: '{{count}}小时', minutes: '{{count}}分钟', seconds: '{{count}}秒', underSecond: '不到 1 秒' },
+    elapsed: '已用时 {{duration}}',
     modelAndThinking: '模型与思考深度',
     modelGroups: { team: '团队', mine: '我的', shared: '共享' },
     noModelsInGroup: '暂无模型',

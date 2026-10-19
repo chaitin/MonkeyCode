@@ -88,11 +88,13 @@ export function appendText(message: ViewMessage, type: 'text' | 'thought', text:
 }
 
 /** 拿到当前正在生成的 assistant 消息，没有就补一条 */
-function withAssistant(v: SessionView, fn: (m: ViewMessage) => ViewMessage, ids: TranscriptIds, messageId?: string, at?: number, origin?: ViewMessage['origin']): SessionView {
+function withAssistant(v: SessionView, fn: (m: ViewMessage) => ViewMessage, ids: TranscriptIds, messageId?: string, at?: number, origin?: ViewMessage['origin'], startedAt?: number): SessionView {
   const index = messageId ? v.messages.findIndex(m => m.id === messageId && m.role === 'assistant') : v.messages.at(-1)?.role === 'assistant' ? v.messages.length - 1 : -1
   const existing = v.messages[index]
-  if (existing) return { ...v, messages: v.messages.map((m, i) => i === index ? fn({ ...m, at: at ?? m.at, ...(origin ? { origin } : {}) }) : m) }
-  return { ...v, messages: [...v.messages, fn({ id: messageId ?? ids.nextId('a'), role: 'assistant', at: at ?? ids.now(), parts: [], ...(origin ? { origin } : {}) })] }
+  // 起点随每条通知重复给出，值不变；流式中的已用时从它算起
+  const stamp = { ...(origin ? { origin } : {}), ...(startedAt !== undefined ? { startedAt } : {}) }
+  if (existing) return { ...v, messages: v.messages.map((m, i) => i === index ? fn({ ...m, at: at ?? m.at, ...stamp }) : m) }
+  return { ...v, messages: [...v.messages, fn({ id: messageId ?? ids.nextId('a'), role: 'assistant', at: at ?? ids.now(), parts: [], ...stamp })] }
 }
 
 const snapshotPosition = (eventSeq: number): SessionUpdatePosition => ({ eventSeq, updateIndex: Number.MAX_SAFE_INTEGER })
@@ -176,8 +178,9 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
   if (v.newerCursor !== null && !PASSIVE_UPDATES.has(u.sessionUpdate)) return v.newMessages ? v : { ...v, newMessages: true }
   const messageId = typeof _meta?.messageId === 'string' ? _meta.messageId : undefined
   const messageAt = typeof _meta?.messageAt === 'number' && Number.isFinite(_meta.messageAt) ? _meta.messageAt : undefined
+  const messageStartedAt = typeof _meta?.messageStartedAt === 'number' && Number.isFinite(_meta.messageStartedAt) ? _meta.messageStartedAt : undefined
   const origin = _meta?.messageOrigin as unknown as ViewMessage['origin']
-  const assistant = (fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, ids, messageId, messageAt, origin)
+  const assistant = (fn: (m: ViewMessage) => ViewMessage) => withAssistant(v, fn, ids, messageId, messageAt, origin, messageStartedAt)
   switch (u.sessionUpdate) {
     case 'agent_message_chunk': {
       if (u.content.type !== 'text') return v
@@ -217,7 +220,7 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
       const next = mergeToolCall(v.toolCalls[u.toolCallId], u, _meta as Record<string, unknown> | undefined)
       const attached = v.messages.some((m) => m.parts.some((part) => part.type === 'tool_call' && part.toolCallId === next.id))
       const base = { ...v, toolCalls: { ...v.toolCalls, [next.id]: next } }
-      const result = attached ? base : withAssistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }), ids, messageId, messageAt, origin)
+      const result = attached ? base : withAssistant(base, (m) => ({ ...m, parts: [...m.parts, { type: 'tool_call', toolCallId: next.id }] }), ids, messageId, messageAt, origin, messageStartedAt)
       return Array.isArray(_meta?.messageFiles) && messageId
         ? { ...result, messages: result.messages.map((message) => (message.id === messageId ? { ...message, files: _meta.messageFiles as unknown as SessionFileChange[] } : message)) }
         : result
@@ -284,13 +287,16 @@ export function applyToolSummary(view: SessionView, notification: SessionToolSum
 
 /** 运行时的会话状态通知：更新元信息、队列和消息来源状态。 */
 export function applyState(view: SessionView, notification: SessionStateNotification): SessionView {
-  const { state, queue, eventSeq, messageOrigins } = notification
+  const { state, queue, eventSeq, messageOrigins, messageTimings } = notification
   const currentConfig = (state.configurationRevision ?? view.configurationRevision ?? 0) >= (view.configurationRevision ?? 0)
   return {
     ...view,
-    ...(messageOrigins?.length ? { messages: view.messages.map(message => {
-      const update = messageOrigins.find(item => item.id === message.id)
-      return update && eventSeq >= (message.originSeq ?? -1) ? { ...message, origin: update.origin, originSeq: eventSeq } : message
+    ...(messageOrigins?.length || messageTimings?.length ? { messages: view.messages.map(message => {
+      const update = messageOrigins?.find(item => item.id === message.id)
+      const origin = update && eventSeq >= (message.originSeq ?? -1) ? { origin: update.origin, originSeq: eventSeq } : null
+      // 用时只在轮次收尾时给一次，没有先后之争，直接覆盖
+      const timing = messageTimings?.find(item => item.id === message.id)
+      return origin || timing ? { ...message, ...origin, ...(timing ? { startedAt: timing.startedAt, endedAt: timing.endedAt } : {}) } : message
     }) } : {}),
     ...(queue && eventSeq >= (view.queueSeq ?? -1) ? { queue, queueSeq: eventSeq, queueError: undefined } : {}),
     ...(state.status ? { status: state.status } : {}),

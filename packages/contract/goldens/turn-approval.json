@@ -15,55 +15,57 @@
   {
     "recv": "_monkeyai/session/state",
     "params": {
+      "eventSeq": 4,
+      "finish": false,
       "sessionId": "<id:1>",
       "state": {
         "status": "running"
-      },
-      "finish": false,
-      "eventSeq": 4
-    }
-  },
-  {
-    "recv": "session/update",
-    "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "user_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "tool:Bash:listed files"
-        }
-      },
-      "_meta": {
-        "eventSeq": 6,
-        "updateIndex": 0,
-        "messageId": "u-turn-3",
-        "messageAt": "<ms>",
-        "messageCanvasNodes": []
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
+      "_meta": {
+        "eventSeq": 6,
+        "messageAt": "<ms>",
+        "messageCanvasNodes": [],
+        "messageId": "u-turn-3",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
       "sessionId": "<id:1>",
       "update": {
-        "sessionUpdate": "tool_call",
-        "toolCallId": "<tc:1>",
-        "title": "Bash fake Bash",
-        "name": "Bash",
+        "content": {
+          "text": "tool:Bash:listed files",
+          "type": "text"
+        },
+        "sessionUpdate": "user_message_chunk"
+      }
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "_meta": {
+        "eventSeq": 9,
+        "messageAt": "<ms>",
+        "messageId": "a-turn-3",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
         "kind": "execute",
-        "status": "in_progress",
+        "locations": [],
+        "name": "Bash",
         "rawInput": {
           "command": "fake Bash"
         },
-        "locations": []
-      },
-      "_meta": {
-        "eventSeq": 9,
-        "updateIndex": 0,
-        "messageId": "a-turn-3",
-        "messageAt": "<ms>"
+        "sessionUpdate": "tool_call",
+        "status": "in_progress",
+        "title": "Bash fake Bash",
+        "toolCallId": "<tc:1>"
       }
     }
   },
@@ -71,34 +73,34 @@
     "recv": "session/request_permission",
     "id": "<request:1>",
     "params": {
-      "sessionId": "<id:1>",
-      "toolCall": {
-        "toolCallId": "<tc:1>",
-        "title": "Bash fake Bash",
-        "name": "Bash",
-        "kind": "execute",
-        "status": "pending",
-        "rawInput": {
-          "command": "fake Bash"
-        }
-      },
       "options": [
         {
-          "optionId": "allow",
           "kind": "allow_once",
-          "name": "允许一次"
+          "name": "允许一次",
+          "optionId": "allow"
         },
         {
-          "optionId": "allow_always",
           "kind": "allow_always",
-          "name": "总是允许"
+          "name": "总是允许",
+          "optionId": "allow_always"
         },
         {
-          "optionId": "reject",
           "kind": "reject_once",
-          "name": "拒绝"
+          "name": "拒绝",
+          "optionId": "reject"
         }
-      ]
+      ],
+      "sessionId": "<id:1>",
+      "toolCall": {
+        "kind": "execute",
+        "name": "Bash",
+        "rawInput": {
+          "command": "fake Bash"
+        },
+        "status": "pending",
+        "title": "Bash fake Bash",
+        "toolCallId": "<tc:1>"
+      }
     }
   },
   {
@@ -113,108 +115,128 @@
   {
     "recv": "session/update",
     "params": {
+      "_meta": {
+        "eventSeq": 14,
+        "messageAt": "<ms>",
+        "messageId": "a-turn-3",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
       "sessionId": "<id:1>",
       "update": {
-        "sessionUpdate": "tool_call_update",
-        "toolCallId": "<tc:1>",
-        "title": "Bash fake Bash",
-        "name": "Bash",
+        "content": [
+          {
+            "content": {
+              "text": "listed files",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ],
         "kind": "execute",
-        "status": "completed",
+        "locations": [],
+        "name": "Bash",
         "rawInput": {
           "command": "fake Bash"
         },
-        "locations": [],
-        "content": [
-          {
-            "type": "content",
-            "content": {
-              "type": "text",
-              "text": "listed files"
-            }
-          }
-        ],
-        "rawOutput": "listed files"
-      },
-      "_meta": {
-        "eventSeq": 14,
-        "updateIndex": 0,
-        "messageId": "a-turn-3",
-        "messageAt": "<ms>"
+        "rawOutput": "listed files",
+        "sessionUpdate": "tool_call_update",
+        "status": "completed",
+        "title": "Bash fake Bash",
+        "toolCallId": "<tc:1>"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "tool "
-        }
-      },
       "_meta": {
         "eventSeq": 16,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-3",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "tool ",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "finis"
-        }
-      },
       "_meta": {
         "eventSeq": 17,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-3",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "finis",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "hed"
-        }
-      },
       "_meta": {
         "eventSeq": 18,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-3",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "hed",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "_monkeyai/session/state",
     "params": {
+      "eventSeq": 21,
+      "finish": false,
+      "messageTimings": [
+        {
+          "id": "a-turn-3",
+          "startedAt": "<ms>",
+          "endedAt": "<ms>"
+        }
+      ],
+      "sessionId": "<id:1>",
+      "state": {}
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "eventSeq": 22,
+      "finish": true,
+      "queueContinues": false,
       "sessionId": "<id:1>",
       "state": {
-        "status": "idle",
         "context": {
           "used": 45,
           "window": 2000
-        }
-      },
-      "finish": true,
-      "eventSeq": 22,
-      "queueContinues": false
+        },
+        "status": "idle"
+      }
     }
   },
   {
@@ -222,11 +244,11 @@
     "result": {
       "stopReason": "end_turn",
       "usage": {
+        "cachedReadTokens": null,
+        "cachedWriteTokens": null,
         "inputTokens": 32,
         "outputTokens": 13,
-        "totalTokens": 45,
-        "cachedReadTokens": null,
-        "cachedWriteTokens": null
+        "totalTokens": 45
       }
     }
   },
@@ -246,55 +268,57 @@
   {
     "recv": "_monkeyai/session/state",
     "params": {
+      "eventSeq": 23,
+      "finish": false,
       "sessionId": "<id:1>",
       "state": {
         "status": "running"
-      },
-      "finish": false,
-      "eventSeq": 23
-    }
-  },
-  {
-    "recv": "session/update",
-    "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "user_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "tool:Write"
-        }
-      },
-      "_meta": {
-        "eventSeq": 25,
-        "updateIndex": 0,
-        "messageId": "u-turn-20",
-        "messageAt": "<ms>",
-        "messageCanvasNodes": []
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
+      "_meta": {
+        "eventSeq": 25,
+        "messageAt": "<ms>",
+        "messageCanvasNodes": [],
+        "messageId": "u-turn-20",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
       "sessionId": "<id:1>",
       "update": {
-        "sessionUpdate": "tool_call",
-        "toolCallId": "<tc:2>",
-        "title": "Write fake Write",
-        "name": "Write",
+        "content": {
+          "text": "tool:Write",
+          "type": "text"
+        },
+        "sessionUpdate": "user_message_chunk"
+      }
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "_meta": {
+        "eventSeq": 28,
+        "messageAt": "<ms>",
+        "messageId": "a-turn-20",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
         "kind": "edit",
-        "status": "in_progress",
+        "locations": [],
+        "name": "Write",
         "rawInput": {
           "command": "fake Write"
         },
-        "locations": []
-      },
-      "_meta": {
-        "eventSeq": 28,
-        "updateIndex": 0,
-        "messageId": "a-turn-20",
-        "messageAt": "<ms>"
+        "sessionUpdate": "tool_call",
+        "status": "in_progress",
+        "title": "Write fake Write",
+        "toolCallId": "<tc:2>"
       }
     }
   },
@@ -302,34 +326,34 @@
     "recv": "session/request_permission",
     "id": "<request:2>",
     "params": {
-      "sessionId": "<id:1>",
-      "toolCall": {
-        "toolCallId": "<tc:2>",
-        "title": "Write fake Write",
-        "name": "Write",
-        "kind": "edit",
-        "status": "pending",
-        "rawInput": {
-          "command": "fake Write"
-        }
-      },
       "options": [
         {
-          "optionId": "allow",
           "kind": "allow_once",
-          "name": "允许一次"
+          "name": "允许一次",
+          "optionId": "allow"
         },
         {
-          "optionId": "allow_always",
           "kind": "allow_always",
-          "name": "总是允许"
+          "name": "总是允许",
+          "optionId": "allow_always"
         },
         {
-          "optionId": "reject",
           "kind": "reject_once",
-          "name": "拒绝"
+          "name": "拒绝",
+          "optionId": "reject"
         }
-      ]
+      ],
+      "sessionId": "<id:1>",
+      "toolCall": {
+        "kind": "edit",
+        "name": "Write",
+        "rawInput": {
+          "command": "fake Write"
+        },
+        "status": "pending",
+        "title": "Write fake Write",
+        "toolCallId": "<tc:2>"
+      }
     }
   },
   {
@@ -344,108 +368,128 @@
   {
     "recv": "session/update",
     "params": {
+      "_meta": {
+        "eventSeq": 33,
+        "messageAt": "<ms>",
+        "messageId": "a-turn-20",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
       "sessionId": "<id:1>",
       "update": {
-        "sessionUpdate": "tool_call_update",
-        "toolCallId": "<tc:2>",
-        "title": "Write fake Write",
-        "name": "Write",
+        "content": [
+          {
+            "content": {
+              "text": "Error: permission denied",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ],
         "kind": "edit",
-        "status": "failed",
+        "locations": [],
+        "name": "Write",
         "rawInput": {
           "command": "fake Write"
         },
-        "locations": [],
-        "content": [
-          {
-            "type": "content",
-            "content": {
-              "type": "text",
-              "text": "Error: permission denied"
-            }
-          }
-        ],
-        "rawOutput": "Error: permission denied"
-      },
-      "_meta": {
-        "eventSeq": 33,
-        "updateIndex": 0,
-        "messageId": "a-turn-20",
-        "messageAt": "<ms>"
+        "rawOutput": "Error: permission denied",
+        "sessionUpdate": "tool_call_update",
+        "status": "failed",
+        "title": "Write fake Write",
+        "toolCallId": "<tc:2>"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "tool "
-        }
-      },
       "_meta": {
         "eventSeq": 35,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-20",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "tool ",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "was d"
-        }
-      },
       "_meta": {
         "eventSeq": 36,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-20",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "was d",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "enied"
-        }
-      },
       "_meta": {
         "eventSeq": 37,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-20",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "enied",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "_monkeyai/session/state",
     "params": {
+      "eventSeq": 40,
+      "finish": false,
+      "messageTimings": [
+        {
+          "id": "a-turn-20",
+          "startedAt": "<ms>",
+          "endedAt": "<ms>"
+        }
+      ],
+      "sessionId": "<id:1>",
+      "state": {}
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "eventSeq": 41,
+      "finish": true,
+      "queueContinues": false,
       "sessionId": "<id:1>",
       "state": {
-        "status": "idle",
         "context": {
           "used": 80,
           "window": 2000
-        }
-      },
-      "finish": true,
-      "eventSeq": 41,
-      "queueContinues": false
+        },
+        "status": "idle"
+      }
     }
   },
   {
@@ -453,11 +497,11 @@
     "result": {
       "stopReason": "end_turn",
       "usage": {
+        "cachedReadTokens": null,
+        "cachedWriteTokens": null,
         "inputTokens": 20,
         "outputTokens": 15,
-        "totalTokens": 35,
-        "cachedReadTokens": null,
-        "cachedWriteTokens": null
+        "totalTokens": 35
       }
     }
   }

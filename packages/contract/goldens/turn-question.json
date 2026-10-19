@@ -15,71 +15,73 @@
   {
     "recv": "_monkeyai/session/state",
     "params": {
+      "eventSeq": 1,
+      "finish": false,
       "sessionId": "<id:1>",
       "state": {
         "status": "running"
-      },
-      "finish": false,
-      "eventSeq": 1
-    }
-  },
-  {
-    "recv": "session/update",
-    "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "user_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "question:选择|要哪一个？|甲,乙"
-        }
-      },
-      "_meta": {
-        "eventSeq": 3,
-        "updateIndex": 0,
-        "messageId": "u-turn-1",
-        "messageAt": "<ms>",
-        "messageCanvasNodes": []
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
+      "_meta": {
+        "eventSeq": 3,
+        "messageAt": "<ms>",
+        "messageCanvasNodes": [],
+        "messageId": "u-turn-1",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
       "sessionId": "<id:1>",
       "update": {
-        "sessionUpdate": "tool_call",
-        "toolCallId": "<tc:1>",
-        "title": "AskUserQuestion",
-        "name": "AskUserQuestion",
+        "content": {
+          "text": "question:选择|要哪一个？|甲,乙",
+          "type": "text"
+        },
+        "sessionUpdate": "user_message_chunk"
+      }
+    }
+  },
+  {
+    "recv": "session/update",
+    "params": {
+      "_meta": {
+        "eventSeq": 6,
+        "messageAt": "<ms>",
+        "messageId": "a-turn-1",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
         "kind": "other",
-        "status": "in_progress",
+        "locations": [],
+        "name": "AskUserQuestion",
         "rawInput": {
           "questions": [
             {
-              "question": "要哪一个？",
               "header": "选择",
               "multiSelect": false,
               "options": [
                 {
-                  "label": "甲",
-                  "description": ""
+                  "description": "",
+                  "label": "甲"
                 },
                 {
-                  "label": "乙",
-                  "description": ""
+                  "description": "",
+                  "label": "乙"
                 }
-              ]
+              ],
+              "question": "要哪一个？"
             }
           ]
         },
-        "locations": []
-      },
-      "_meta": {
-        "eventSeq": 6,
-        "updateIndex": 0,
-        "messageId": "a-turn-1",
-        "messageAt": "<ms>"
+        "sessionUpdate": "tool_call",
+        "status": "in_progress",
+        "title": "AskUserQuestion",
+        "toolCallId": "<tc:1>"
       }
     }
   },
@@ -87,8 +89,6 @@
     "recv": "_monkeyai/session/question",
     "id": "<request:1>",
     "params": {
-      "sessionId": "<id:1>",
-      "requestId": "<id:2>",
       "questions": [
         {
           "question": "要哪一个？",
@@ -105,7 +105,9 @@
             }
           ]
         }
-      ]
+      ],
+      "requestId": "<id:2>",
+      "sessionId": "<id:1>"
     }
   },
   {
@@ -125,124 +127,144 @@
   {
     "recv": "session/update",
     "params": {
+      "_meta": {
+        "eventSeq": 11,
+        "messageAt": "<ms>",
+        "messageId": "a-turn-1",
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
       "sessionId": "<id:1>",
       "update": {
-        "sessionUpdate": "tool_call_update",
-        "toolCallId": "<tc:1>",
-        "title": "AskUserQuestion",
-        "name": "AskUserQuestion",
+        "content": [
+          {
+            "content": {
+              "text": "answered: 乙",
+              "type": "text"
+            },
+            "type": "content"
+          }
+        ],
         "kind": "other",
-        "status": "completed",
+        "locations": [],
+        "name": "AskUserQuestion",
         "rawInput": {
           "questions": [
             {
-              "question": "要哪一个？",
               "header": "选择",
               "multiSelect": false,
               "options": [
                 {
-                  "label": "甲",
-                  "description": ""
+                  "description": "",
+                  "label": "甲"
                 },
                 {
-                  "label": "乙",
-                  "description": ""
+                  "description": "",
+                  "label": "乙"
                 }
-              ]
+              ],
+              "question": "要哪一个？"
             }
           ]
         },
-        "locations": [],
-        "content": [
-          {
-            "type": "content",
-            "content": {
-              "type": "text",
-              "text": "answered: 乙"
-            }
-          }
-        ],
-        "rawOutput": "answered: 乙"
-      },
-      "_meta": {
-        "eventSeq": 11,
-        "updateIndex": 0,
-        "messageId": "a-turn-1",
-        "messageAt": "<ms>"
+        "rawOutput": "answered: 乙",
+        "sessionUpdate": "tool_call_update",
+        "status": "completed",
+        "title": "AskUserQuestion",
+        "toolCallId": "<tc:1>"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "answe"
-        }
-      },
       "_meta": {
         "eventSeq": 13,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-1",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "answe",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "red: "
-        }
-      },
       "_meta": {
         "eventSeq": 14,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-1",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "red: ",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "session/update",
     "params": {
-      "sessionId": "<id:1>",
-      "update": {
-        "sessionUpdate": "agent_message_chunk",
-        "content": {
-          "type": "text",
-          "text": "乙"
-        }
-      },
       "_meta": {
         "eventSeq": 15,
-        "updateIndex": 0,
+        "messageAt": "<ms>",
         "messageId": "a-turn-1",
-        "messageAt": "<ms>"
+        "messageStartedAt": "<ms>",
+        "updateIndex": 0
+      },
+      "sessionId": "<id:1>",
+      "update": {
+        "content": {
+          "text": "乙",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
       }
     }
   },
   {
     "recv": "_monkeyai/session/state",
     "params": {
+      "eventSeq": 18,
+      "finish": false,
+      "messageTimings": [
+        {
+          "id": "a-turn-1",
+          "startedAt": "<ms>",
+          "endedAt": "<ms>"
+        }
+      ],
+      "sessionId": "<id:1>",
+      "state": {}
+    }
+  },
+  {
+    "recv": "_monkeyai/session/state",
+    "params": {
+      "eventSeq": 19,
+      "finish": true,
+      "queueContinues": false,
       "sessionId": "<id:1>",
       "state": {
-        "status": "idle",
         "context": {
           "used": 42,
           "window": 2000
-        }
-      },
-      "finish": true,
-      "eventSeq": 19,
-      "queueContinues": false
+        },
+        "status": "idle"
+      }
     }
   },
   {
@@ -250,11 +272,11 @@
     "result": {
       "stopReason": "end_turn",
       "usage": {
+        "cachedReadTokens": null,
+        "cachedWriteTokens": null,
         "inputTokens": 31,
         "outputTokens": 11,
-        "totalTokens": 42,
-        "cachedReadTokens": null,
-        "cachedWriteTokens": null
+        "totalTokens": 42
       }
     }
   }

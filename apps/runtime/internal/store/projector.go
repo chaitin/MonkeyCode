@@ -40,7 +40,8 @@ type projection struct {
 func (p *projection) ensurePending(event *Event, params map[string]any) *pendingTurn {
 	if p.pending == nil {
 		id := "turn-" + strconv.FormatInt(event.Seq, 10)
-		assistant := &Message{ID: "a-" + id, Role: "assistant", At: parseMillis(event.At), Parts: []Part{}}
+		at := parseMillis(event.At)
+		assistant := &Message{ID: "a-" + id, Role: "assistant", At: at, StartedAt: at, Parts: []Part{}}
 		if params["source"] == "notification" {
 			assistant.Origin = &Origin{Type: "notification"}
 		}
@@ -51,6 +52,14 @@ func (p *projection) ensurePending(event *Event, params map[string]any) *pending
 		last.At = parseMillis(event.At)
 	}
 	return p.pending
+}
+
+// endedAfter 给出不早于消息起点的结束时间：事件时间戳倒退时按零时长处理，不让用时变成负数。
+func endedAfter(message *Message, at int64) *int64 {
+	if at < message.StartedAt {
+		at = message.StartedAt
+	}
+	return &at
 }
 
 func (t *pendingTurn) last() *Message {
@@ -83,6 +92,12 @@ func finishProjection(p *projection, seq int64, at string) []*ReplayRecord {
 	for _, message := range turn.messages {
 		if message.Origin != nil && message.Origin.Type == "steer" && message.Origin.State == "received" {
 			message.Origin = &Origin{Type: "steer", State: "deferred"}
+		}
+	}
+	// 回复到这一刻停止接收内容；被 steer 接管的那条已经在插入时记过
+	for _, message := range turn.messages {
+		if message.Role == "assistant" && message.EndedAt == nil {
+			message.EndedAt = endedAfter(message, parseMillis(at))
 		}
 	}
 	// 前台子代理随轮次一起结束
@@ -307,8 +322,12 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		turn := p.ensurePending(event, params)
 		if data["source"] == "steer" {
 			split := splitAttachmentMessage(stringify(data["message"]), p.info.Cwd)
+			at := parseMillis(event.At)
 			if last := turn.last(); last != nil && last.Role == "assistant" && len(last.Parts) == 0 {
 				turn.messages = turn.messages[:len(turn.messages)-1]
+			} else if last != nil && last.Role == "assistant" && last.EndedAt == nil {
+				// 之后的内容都记到新回复上：原回复的用时到插入这一刻为止
+				last.EndedAt = endedAfter(last, at)
 			}
 			parts := canvasNodeParts(split.CanvasNodes)
 			if split.Text != "" {
@@ -317,8 +336,8 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 			parts = append(parts, split.Files...)
 			seq := strconv.FormatInt(event.Seq, 10)
 			turn.messages = append(turn.messages,
-				&Message{ID: "u-steer-" + seq, Role: "user", At: parseMillis(event.At), Parts: parts, Origin: &Origin{Type: "steer", State: "received"}, QueueMessageID: event.QueueMessageID},
-				&Message{ID: "a-steer-" + seq, Role: "assistant", At: parseMillis(event.At), Parts: []Part{}},
+				&Message{ID: "u-steer-" + seq, Role: "user", At: at, Parts: parts, Origin: &Origin{Type: "steer", State: "received"}, QueueMessageID: event.QueueMessageID},
+				&Message{ID: "a-steer-" + seq, Role: "assistant", At: at, StartedAt: at, Parts: []Part{}},
 			)
 			turn.streamed = ""
 			return nil

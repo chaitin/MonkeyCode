@@ -110,11 +110,20 @@ type RecordedEvent struct {
 	MessageID      string
 	Finished       bool
 	MessageOrigins []MessageOrigin
+	// MessageTimings 是这条事件收尾的助手消息的起止时间；正文早已实时送达，客户端只补用时
+	MessageTimings []MessageTiming
 }
 
 type MessageOrigin struct {
 	ID     string  `json:"id"`
 	Origin *Origin `json:"origin"`
+}
+
+// MessageTiming 是一条已结束的助手消息的起止时间（毫秒）。
+type MessageTiming struct {
+	ID        string `json:"id"`
+	StartedAt int64  `json:"startedAt"`
+	EndedAt   int64  `json:"endedAt"`
 }
 
 // Store 是一个 profile 下的全部会话记录。
@@ -564,6 +573,12 @@ func (s *Store) Record(id string, input EventInput) (*RecordedEvent, error) {
 			origins = append(origins, MessageOrigin{ID: m.ID, Origin: m.Origin})
 		}
 	}
+	var timings []MessageTiming
+	for _, rec := range records {
+		if m := rec.Message; m != nil && m.Role == "assistant" && m.EndedAt != nil {
+			timings = append(timings, MessageTiming{ID: m.ID, StartedAt: m.StartedAt, EndedAt: *m.EndedAt})
+		}
+	}
 	if st.pending == nil || input.Direction == "out" {
 		s.flushLocked(id)
 	} else if st.flushTimer == nil {
@@ -574,7 +589,7 @@ func (s *Store) Record(id string, input EventInput) (*RecordedEvent, error) {
 			s.flushLocked(id)
 		})
 	}
-	return &RecordedEvent{EventSeq: st.viewSeq, MessageID: st.lastMessageID, Finished: len(records) > 0 && st.pending == nil, MessageOrigins: origins}, nil
+	return &RecordedEvent{EventSeq: st.viewSeq, MessageID: st.lastMessageID, Finished: len(records) > 0 && st.pending == nil, MessageOrigins: origins, MessageTimings: timings}, nil
 }
 
 func (s *Store) persist(st *state) error {

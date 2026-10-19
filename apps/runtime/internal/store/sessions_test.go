@@ -358,3 +358,66 @@ func TestHistoryRejectsNonConversationMessagesAndUnsafeIDs(t *testing.T) {
 		}
 	}
 }
+
+func (f *historyFixture) recordAt(direction, method string, params map[string]any, at string) *RecordedEvent {
+	f.t.Helper()
+	params["session_id"] = "session"
+	b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	recorded, err := f.store.Record("session", EventInput{Direction: direction, Message: b, At: at})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return recorded
+}
+
+// 助手消息带起止时间：起点是建立它的事件，终点是 turn/stopped 或被 steer 接管的那一刻；收尾的记录把用时报给客户端。
+func TestAssistantMessagesCarryTurnTimings(t *testing.T) {
+	f := newHistoryFixture(t)
+	at := func(second int) string { return fmt.Sprintf("2026-09-08T00:00:%02dZ", second) }
+	ms := func(second int) int64 { return parseMillis(at(second)) }
+	f.recordAt("out", "session/sendMessage", map[string]any{"message": "hello"}, at(1))
+	f.recordAt("in", "event/stream", map[string]any{"type": "model_delta", "data": map[string]any{"text": "first"}}, at(3))
+	if recorded := f.recordAt("in", "event/stream", map[string]any{"type": "user_message", "data": map[string]any{"source": "steer", "message": "also"}}, at(5)); len(recorded.MessageTimings) != 0 {
+		t.Fatalf("steer must not report timings before the turn ends: %+v", recorded.MessageTimings)
+	}
+	f.recordAt("in", "event/stream", map[string]any{"type": "model_delta", "data": map[string]any{"text": "second"}}, at(6))
+	recorded := f.recordAt("in", "turn/stopped", map[string]any{"stop_reason": "end_turn"}, at(9))
+
+	want := []MessageTiming{{ID: "a-turn-1", StartedAt: ms(1), EndedAt: ms(5)}, {ID: "a-steer-3", StartedAt: ms(5), EndedAt: ms(9)}}
+	if !reflect.DeepEqual(recorded.MessageTimings, want) {
+		t.Fatalf("timings = %+v, want %+v", recorded.MessageTimings, want)
+	}
+	timings := map[string]MessageTiming{}
+	for _, m := range f.page(f.store, PageOptions{}).Messages {
+		if m.Role == "user" {
+			if m.StartedAt != 0 || m.EndedAt != nil {
+				t.Fatalf("user message %s must not carry timings: %+v", m.ID, m)
+			}
+			continue
+		}
+		if m.EndedAt == nil {
+			t.Fatalf("assistant message %s has no end: %+v", m.ID, m)
+		}
+		timings[m.ID] = MessageTiming{ID: m.ID, StartedAt: m.StartedAt, EndedAt: *m.EndedAt}
+	}
+	for _, w := range want {
+		if timings[w.ID] != w {
+			t.Fatalf("history %s = %+v, want %+v", w.ID, timings[w.ID], w)
+		}
+	}
+	// 新输入打断进行中的轮次：原回复在上一条事件处收尾，用时不会倒退成负数
+	f.recordAt("out", "session/sendMessage", map[string]any{"message": "again"}, at(12))
+	f.recordAt("in", "event/stream", map[string]any{"type": "model_delta", "data": map[string]any{"text": "third"}}, at(14))
+	interrupted := f.recordAt("out", "session/sendMessage", map[string]any{"message": "newer"}, at(10))
+	if got := interrupted.MessageTimings; len(got) != 1 || got[0].ID != "a-turn-6" || got[0].StartedAt != ms(12) || got[0].EndedAt != ms(14) {
+		t.Fatalf("interrupted timings = %+v", got)
+	}
+	f.recordAt("in", "turn/stopped", map[string]any{"stop_reason": "end_turn"}, at(11))
+	last := f.page(f.store, PageOptions{}).Messages
+	if m := last[len(last)-1]; m.Role != "assistant" || m.StartedAt != ms(10) || m.EndedAt == nil || *m.EndedAt != ms(11) {
+		t.Fatalf("latest assistant message = %+v", m)
+	}
+}

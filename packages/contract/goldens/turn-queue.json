@@ -14,11 +14,11 @@
       "reply": {
         "stopReason": "end_turn",
         "usage": {
+          "cachedReadTokens": null,
+          "cachedWriteTokens": null,
           "inputTokens": 19,
           "outputTokens": 9,
-          "totalTokens": 28,
-          "cachedReadTokens": null,
-          "cachedWriteTokens": null
+          "totalTokens": 28
         }
       }
     },
@@ -31,9 +31,9 @@
         "text": "echo:排队的第一条"
       },
       "reply": {
-        "sessionId": "<id:1>",
+        "eventSeq": "<seq>",
         "queue": {
-          "paused": false,
+          "editingIds": [],
           "messages": [
             {
               "id": "first",
@@ -41,9 +41,9 @@
               "attachments": []
             }
           ],
-          "editingIds": []
+          "paused": false
         },
-        "eventSeq": "<seq>"
+        "sessionId": "<id:1>"
       }
     },
     {
@@ -55,9 +55,9 @@
         "text": "echo:会被删掉"
       },
       "reply": {
-        "sessionId": "<id:1>",
+        "eventSeq": "<seq>",
         "queue": {
-          "paused": false,
+          "editingIds": [],
           "messages": [
             {
               "id": "first",
@@ -70,9 +70,9 @@
               "attachments": []
             }
           ],
-          "editingIds": []
+          "paused": false
         },
-        "eventSeq": "<seq>"
+        "sessionId": "<id:1>"
       }
     },
     {
@@ -83,9 +83,9 @@
         "id": "second"
       },
       "reply": {
-        "sessionId": "<id:1>",
+        "eventSeq": "<seq>",
         "queue": {
-          "paused": false,
+          "editingIds": [],
           "messages": [
             {
               "id": "first",
@@ -93,9 +93,9 @@
               "attachments": []
             }
           ],
-          "editingIds": []
+          "paused": false
         },
-        "eventSeq": "<seq>"
+        "sessionId": "<id:1>"
       }
     },
     {
@@ -105,9 +105,9 @@
         "action": "get"
       },
       "reply": {
-        "sessionId": "<id:1>",
+        "eventSeq": "<seq>",
         "queue": {
-          "paused": false,
+          "editingIds": [],
           "messages": [
             {
               "id": "first",
@@ -115,9 +115,9 @@
               "attachments": []
             }
           ],
-          "editingIds": []
+          "paused": false
         },
-        "eventSeq": "<seq>"
+        "sessionId": "<id:1>"
       }
     },
     {
@@ -127,66 +127,93 @@
         "action": "get"
       },
       "reply": {
-        "sessionId": "<id:1>",
+        "eventSeq": "<seq>",
         "queue": {
-          "paused": false,
+          "editingIds": [],
           "messages": [],
-          "editingIds": []
+          "paused": false
         },
-        "eventSeq": "<seq>"
+        "sessionId": "<id:1>"
       }
     }
   ],
   "streams": {
     "_monkeyai/session/state <id:1>": [
       {
+        "eventSeq": "<seq>",
+        "finish": false,
         "sessionId": "<id:1>",
         "state": {
           "status": "running"
-        },
-        "finish": false,
-        "eventSeq": "<seq>"
+        }
       },
       {
+        "eventSeq": "<seq>",
+        "finish": false,
+        "messageTimings": [
+          {
+            "id": "a-turn-<1>",
+            "startedAt": "<ms>",
+            "endedAt": "<ms>"
+          }
+        ],
+        "sessionId": "<id:1>",
+        "state": {}
+      },
+      {
+        "eventSeq": "<seq>",
+        "finish": true,
+        "queueContinues": true,
         "sessionId": "<id:1>",
         "state": {
-          "status": "idle",
           "context": {
             "used": 28,
             "window": 2000
-          }
-        },
-        "finish": true,
-        "eventSeq": "<seq>",
-        "queueContinues": true
+          },
+          "status": "idle"
+        }
       },
       {
+        "eventSeq": "<seq>",
+        "finish": false,
         "sessionId": "<id:1>",
         "state": {
           "status": "running"
-        },
-        "finish": false,
-        "eventSeq": "<seq>"
+        }
       },
       {
+        "eventSeq": "<seq>",
+        "finish": false,
+        "messageTimings": [
+          {
+            "id": "a-turn-<2>",
+            "startedAt": "<ms>",
+            "endedAt": "<ms>"
+          }
+        ],
+        "sessionId": "<id:1>",
+        "state": {}
+      },
+      {
+        "eventSeq": "<seq>",
+        "finish": true,
+        "queueContinues": false,
         "sessionId": "<id:1>",
         "state": {
-          "status": "idle",
           "context": {
             "used": 55,
             "window": 2000
-          }
-        },
-        "finish": true,
-        "eventSeq": "<seq>",
-        "queueContinues": false
+          },
+          "status": "idle"
+        }
       }
     ],
     "_monkeyai/session/state <id:1> queue": [
       {
-        "sessionId": "<id:1>",
+        "eventSeq": "<seq>",
+        "finish": false,
         "queue": {
-          "paused": false,
+          "editingIds": [],
           "messages": [
             {
               "id": "first",
@@ -194,16 +221,16 @@
               "attachments": []
             }
           ],
-          "editingIds": []
+          "paused": false
         },
-        "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
+        "sessionId": "<id:1>",
+        "state": {}
       },
       {
-        "sessionId": "<id:1>",
+        "eventSeq": "<seq>",
+        "finish": false,
         "queue": {
-          "paused": false,
+          "editingIds": [],
           "messages": [
             {
               "id": "first",
@@ -216,52 +243,16 @@
               "attachments": []
             }
           ],
-          "editingIds": []
+          "paused": false
         },
-        "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
+        "sessionId": "<id:1>",
+        "state": {}
       },
       {
-        "sessionId": "<id:1>",
-        "queue": {
-          "paused": false,
-          "messages": [
-            {
-              "id": "first",
-              "text": "echo:排队的第一条",
-              "attachments": []
-            }
-          ],
-          "editingIds": []
-        },
         "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
-      },
-      {
-        "sessionId": "<id:1>",
+        "finish": false,
         "queue": {
-          "paused": false,
-          "messages": [
-            {
-              "id": "first",
-              "text": "echo:排队的第一条",
-              "attachments": []
-            }
-          ],
-          "submittingId": "first",
           "editingIds": [],
-          "preparationId": "<id:2>"
-        },
-        "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
-      },
-      {
-        "sessionId": "<id:1>",
-        "queue": {
-          "paused": false,
           "messages": [
             {
               "id": "first",
@@ -269,19 +260,36 @@
               "attachments": []
             }
           ],
+          "paused": false
+        },
+        "sessionId": "<id:1>",
+        "state": {}
+      },
+      {
+        "eventSeq": "<seq>",
+        "finish": false,
+        "queue": {
+          "editingIds": [],
+          "messages": [
+            {
+              "id": "first",
+              "text": "echo:排队的第一条",
+              "attachments": []
+            }
+          ],
+          "paused": false,
+          "preparationId": "<id:2>",
+          "submittingId": "first"
+        },
+        "sessionId": "<id:1>",
+        "state": {}
+      },
+      {
+        "eventSeq": "<seq>",
+        "finish": false,
+        "queue": {
           "dispatchingId": "first",
-          "submittingId": "first",
           "editingIds": [],
-          "preparationId": "<id:2>"
-        },
-        "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
-      },
-      {
-        "sessionId": "<id:1>",
-        "queue": {
-          "paused": false,
           "messages": [
             {
               "id": "first",
@@ -289,140 +297,164 @@
               "attachments": []
             }
           ],
+          "paused": false,
+          "preparationId": "<id:2>",
+          "submittingId": "first"
+        },
+        "sessionId": "<id:1>",
+        "state": {}
+      },
+      {
+        "eventSeq": "<seq>",
+        "finish": false,
+        "queue": {
           "dispatchingId": "first",
-          "submittingId": "first",
-          "submittingMessageId": "u-turn-<1>",
           "editingIds": [],
-          "preparationId": "<id:2>"
+          "messages": [
+            {
+              "id": "first",
+              "text": "echo:排队的第一条",
+              "attachments": []
+            }
+          ],
+          "paused": false,
+          "preparationId": "<id:2>",
+          "submittingId": "first",
+          "submittingMessageId": "u-turn-<2>"
         },
-        "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
+        "sessionId": "<id:1>",
+        "state": {}
       },
       {
-        "sessionId": "<id:1>",
-        "queue": {
-          "paused": false,
-          "messages": [],
-          "submittingId": "first",
-          "submittingMessageId": "u-turn-<1>",
-          "editingIds": [],
-          "preparationId": "<id:2>"
-        },
         "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
+        "finish": false,
+        "queue": {
+          "editingIds": [],
+          "messages": [],
+          "paused": false,
+          "preparationId": "<id:2>",
+          "submittingId": "first",
+          "submittingMessageId": "u-turn-<2>"
+        },
+        "sessionId": "<id:1>",
+        "state": {}
       },
       {
-        "sessionId": "<id:1>",
-        "queue": {
-          "paused": false,
-          "messages": [],
-          "editingIds": []
-        },
         "eventSeq": "<seq>",
-        "state": {},
-        "finish": false
+        "finish": false,
+        "queue": {
+          "editingIds": [],
+          "messages": [],
+          "paused": false
+        },
+        "sessionId": "<id:1>",
+        "state": {}
       }
     ],
     "session/update <id:1>": [
       {
-        "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "user_message_chunk",
-          "content": {
-            "type": "text",
-            "text": "slow:1500"
-          }
-        },
         "_meta": {
           "eventSeq": "<seq>",
-          "updateIndex": 0,
-          "messageId": "u-turn-<2>",
-          "messageAt": "<ms>",
-          "messageCanvasNodes": []
-        }
-      },
-      {
-        "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "agent_message_chunk",
-          "content": {
-            "type": "text",
-            "text": "slow "
-          }
-        },
-        "_meta": {
-          "eventSeq": "<seq>",
-          "updateIndex": 0,
-          "messageId": "a-turn-<2>",
-          "messageAt": "<ms>"
-        }
-      },
-      {
-        "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "agent_message_chunk",
-          "content": {
-            "type": "text",
-            "text": "done"
-          }
-        },
-        "_meta": {
-          "eventSeq": "<seq>",
-          "updateIndex": 0,
-          "messageId": "a-turn-<2>",
-          "messageAt": "<ms>"
-        }
-      },
-      {
-        "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "user_message_chunk",
-          "content": {
-            "type": "text",
-            "text": "echo:排队的第一条"
-          }
-        },
-        "_meta": {
-          "eventSeq": "<seq>",
-          "updateIndex": 0,
-          "messageId": "u-turn-<1>",
           "messageAt": "<ms>",
           "messageCanvasNodes": [],
-          "queueMessageId": "first"
+          "messageId": "u-turn-<1>",
+          "messageStartedAt": "<ms>",
+          "updateIndex": 0
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "content": {
+            "text": "slow:1500",
+            "type": "text"
+          },
+          "sessionUpdate": "user_message_chunk"
         }
       },
       {
-        "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "agent_message_chunk",
-          "content": {
-            "type": "text",
-            "text": "排队的第一"
-          }
-        },
         "_meta": {
           "eventSeq": "<seq>",
-          "updateIndex": 0,
+          "messageAt": "<ms>",
           "messageId": "a-turn-<1>",
-          "messageAt": "<ms>"
+          "messageStartedAt": "<ms>",
+          "updateIndex": 0
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "content": {
+            "text": "slow ",
+            "type": "text"
+          },
+          "sessionUpdate": "agent_message_chunk"
         }
       },
       {
-        "sessionId": "<id:1>",
-        "update": {
-          "sessionUpdate": "agent_message_chunk",
-          "content": {
-            "type": "text",
-            "text": "条"
-          }
-        },
         "_meta": {
           "eventSeq": "<seq>",
-          "updateIndex": 0,
+          "messageAt": "<ms>",
           "messageId": "a-turn-<1>",
-          "messageAt": "<ms>"
+          "messageStartedAt": "<ms>",
+          "updateIndex": 0
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "content": {
+            "text": "done",
+            "type": "text"
+          },
+          "sessionUpdate": "agent_message_chunk"
+        }
+      },
+      {
+        "_meta": {
+          "eventSeq": "<seq>",
+          "messageAt": "<ms>",
+          "messageCanvasNodes": [],
+          "messageId": "u-turn-<2>",
+          "messageStartedAt": "<ms>",
+          "queueMessageId": "first",
+          "updateIndex": 0
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "content": {
+            "text": "echo:排队的第一条",
+            "type": "text"
+          },
+          "sessionUpdate": "user_message_chunk"
+        }
+      },
+      {
+        "_meta": {
+          "eventSeq": "<seq>",
+          "messageAt": "<ms>",
+          "messageId": "a-turn-<2>",
+          "messageStartedAt": "<ms>",
+          "updateIndex": 0
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "content": {
+            "text": "排队的第一",
+            "type": "text"
+          },
+          "sessionUpdate": "agent_message_chunk"
+        }
+      },
+      {
+        "_meta": {
+          "eventSeq": "<seq>",
+          "messageAt": "<ms>",
+          "messageId": "a-turn-<2>",
+          "messageStartedAt": "<ms>",
+          "updateIndex": 0
+        },
+        "sessionId": "<id:1>",
+        "update": {
+          "content": {
+            "text": "条",
+            "type": "text"
+          },
+          "sessionUpdate": "agent_message_chunk"
         }
       }
     ]

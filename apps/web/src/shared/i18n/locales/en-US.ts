@@ -322,6 +322,8 @@ export default {
     executionNoOutput: 'No output',
     executionStatus: { completed: 'Completed', failed: 'Call failed', running: 'Running', unfinished: 'Unfinished' },
     thinkingDepth: 'Thinking depth',
+    duration: { label: 'Took {{duration}}', hours: '{{count}}h', minutes: '{{count}}m', seconds: '{{count}}s', underSecond: 'under 1s' },
+    elapsed: 'Running for {{duration}}',
     modelAndThinking: 'Model and thinking depth',
     modelGroups: { team: 'Team', mine: 'Mine', shared: 'Shared' },
     noModelsInGroup: 'No models',

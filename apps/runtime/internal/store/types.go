@@ -233,13 +233,17 @@ type Origin struct {
 }
 
 type Message struct {
-	ID             string       `json:"id"`
-	QueueMessageID string       `json:"queueMessageId,omitempty"`
-	Role           string       `json:"role"`
-	At             int64        `json:"at"`
-	Parts          []Part       `json:"parts"`
-	Files          []FileChange `json:"files,omitempty"`
-	Origin         *Origin      `json:"origin,omitempty"`
+	ID             string `json:"id"`
+	QueueMessageID string `json:"queueMessageId,omitempty"`
+	Role           string `json:"role"`
+	At             int64  `json:"at"`
+	// StartedAt / EndedAt 只记在助手消息上：建立到停止接收内容的区间，界面据此显示一轮用时。
+	// At 跟着最后一段内容走，所以起点要单独记；旧记录没有这两个键就不显示用时。
+	StartedAt int64        `json:"startedAt,omitempty"`
+	EndedAt   *int64       `json:"endedAt,omitempty"`
+	Parts     []Part       `json:"parts"`
+	Files     []FileChange `json:"files,omitempty"`
+	Origin    *Origin      `json:"origin,omitempty"`
 }
 
 type ToolCall struct {

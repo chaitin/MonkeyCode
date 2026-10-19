@@ -69,6 +69,9 @@ func (m *Manager) LoadSession(ctx context.Context, id string, client Client) (ma
 			}
 			replay := func(update Update, extra map[string]any) {
 				meta := map[string]any{"messageId": message.ID, "messageAt": message.At, "eventSeq": page.EventSeq, "replay": true, "messageCanvasNodes": canvasNodes}
+				if message.StartedAt != 0 {
+					meta["messageStartedAt"] = message.StartedAt
+				}
 				for k, v := range extra {
 					meta[k] = v
 				}

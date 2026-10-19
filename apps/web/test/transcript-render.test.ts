@@ -33,7 +33,7 @@ test('prototype style question is not rendered as a second question card', async
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
   })
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
   const { emptyView, userMessageBody } = loader.load(loader.source('features/sessions/transcript.ts'))
@@ -97,7 +97,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: ({ streaming }: { streaming: boolean }) => React.createElement('p', { 'data-streaming': streaming }, 'Previous answer') },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
   })
   const { emptyView, applyMessage, applyPage, applyUpdate } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -222,7 +222,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
       },
     },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
   })
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { TranscriptView, pickToolCalls } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -338,7 +338,7 @@ test('a scroll target is honoured by the transcript after unlocking stick-to-bot
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
   })
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -430,7 +430,7 @@ test('an accepted steer waits at the transcript tail, explains why, and links to
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     './AssistantMessage': { AssistantMessage: () => React.createElement('p', null, 'Working') },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
   })
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -528,7 +528,7 @@ test('user messages render @path references as chips that open the workspace fil
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
   })
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -571,7 +571,7 @@ test('office/pdf attachment chips open the workspace preview, other files stay p
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
   })
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))

@@ -20,6 +20,19 @@
   transition: opacity 120ms ease;
 }
 
+/* 一轮用时：和时间同一灰度，跟在时间后面用间隔点连起来（14:32 · 用时 2分钟 51秒）；流式中是每秒走字的已用时 */
+.message-duration {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+  transition: opacity 120ms ease;
+}
+.message-time + .message-duration::before {
+  content: '·';
+  margin-right: 6px;
+  opacity: 0.6;
+}
+
 .message-steer { color: var(--muted-foreground); }
 /* 后台回报续跑的一轮：和压缩记录同一套居中分隔线，兼作与上一轮的界线 */
 .message-origin {
@@ -74,7 +87,9 @@
 }
 
 .chat-message:hover .message-time,
-.chat-message:focus-within .message-time {
+.chat-message:focus-within .message-time,
+.chat-message:hover .message-duration,
+.chat-message:focus-within .message-duration {
   opacity: 1;
 }
 
@@ -103,6 +118,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .message-time,
+  .message-duration,
   .message-footer .message-copy,
   .message-footer .message-action {
     transition: none;
