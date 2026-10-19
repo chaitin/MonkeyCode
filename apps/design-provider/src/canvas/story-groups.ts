@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { MAX_CANVAS_GROUP_MEMBERS, type CanvasAtomicOperation, type CanvasDocument, type CanvasOperation, type GroupCanvasNode } from '@monkeyai/protocol'
 import { CanvasError } from './store.ts'
-import { placementNear, placementText, textGridPosition, textPlacementNear, visiblePlacementSource } from './source-placement.ts'
+import { placementNear, placementText, textGridPosition, visiblePlacementSource } from './source-placement.ts'
 
 const GROUP_LABELS = { storyboards: '分镜', characters: '角色图', scenes: '场景图', keyframes: '分镜图', clips: '视频片段' } as const
 export interface StoryGroupInput {
@@ -53,7 +53,7 @@ export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput)
   const group: GroupCanvasNode = existing ?? {
     id, type: 'group', title: `${source.title?.trim().slice(0, 100) || '短剧'} · ${input.kind === 'clips' ? input.segment_title?.trim() || GROUP_LABELS.clips : GROUP_LABELS[input.kind]}`,
     ...(input.kind === 'clips'
-      ? textPlacementNear({ ...document, nodes: document.nodes.filter(node => !excluded.has(node.id)) }, anchor, { width: 300, height: 220 }, undefined)
+      ? textGridPosition(document.nodes.filter(node => !node.groupId && !excluded.has(node.id)), { x: anchor.x, y: anchor.y + anchor.height + 48 }, { width: 300, height: 220 })
       : placementNear(document, anchor, { width: 300, height: 220 }, undefined, excluded)),
     width: 300, height: 220, zIndex: Math.max(-1, ...document.nodes.map(node => node.zIndex)) + 1,
   }

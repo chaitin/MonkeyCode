@@ -175,7 +175,7 @@ test('segment groups mix frames and video, isolate segments and reuse renamed st
   assert.throws(() => planStoryGroup(placeholders, input('characters', 'first')), /invalid_canvas_story_group/)
 })
 
-test('segment cards fill three columns to the right of the storyboard group instead of surrounding it', () => {
+test('segment cards start on the next row below storyboards and fill three columns without moving manuscripts', () => {
   const storyboardGroup: GroupCanvasNode = { id: 'storyboards', type: 'group', title: '分镜', x: 1000, y: 200, width: 300, height: 220, zIndex: 1 }
   const shots = Array.from({ length: 7 }, (_, index) => text(`shot-${index}`, { textRole: 'storyboard', sourceNodeId: 'script', groupId: storyboardGroup.id, x: -9000 + index * 500, y: -8000 }))
   let current = document([text('script', { x: 0 }), storyboardGroup, ...shots, text('distant', { x: 90000 })])
@@ -187,7 +187,7 @@ test('segment cards fill three columns to the right of the storyboard group inst
     current = applyCanvasOperation(current, plan.operation!)
     cards.push(plan.group!)
   }
-  assert.deepEqual(cards.map(group => [group.x - storyboardGroup.x, group.y - storyboardGroup.y]), [[348, 0], [696, 0], [1044, 0], [348, 268], [696, 268], [1044, 268], [348, 536]])
+  assert.deepEqual(cards.map(group => [group.x - storyboardGroup.x, group.y - storyboardGroup.y]), [[0, 268], [348, 268], [696, 268], [0, 536], [348, 536], [696, 536], [0, 804]])
   for (const node of [storyboardGroup, ...shots]) assert.deepEqual(current.nodes.find(item => item.id === node.id), node)
   const first = cards[0]!
   current = applyCanvasOperation(current, { type: 'node.update', nodeId: first.id, patch: { type: 'group', x: -3000, y: 4000 } })
@@ -196,11 +196,11 @@ test('segment cards fill three columns to the right of the storyboard group inst
   assert.deepEqual([retry.group!.x, retry.group!.y], [-3000, 4000], '重读不能覆盖手动位置')
 })
 
-test('segment grid skips occupied cells without placing cards above or left of storyboards', () => {
-  let current = document([text('script'), image('first'), text('obstacle', { x: 568, y: 40, width: 300, height: 220 })])
+test('segment grid skips occupied cells on the next row instead of overlapping existing content', () => {
+  let current = document([text('script'), image('first'), text('obstacle', { x: 20, y: 388, width: 300, height: 220 })])
   const plan = planStoryGroup(current, { ...input('clips', 'first'), segment_id: 'video-01' })
   current = applyCanvasOperation(current, plan.operation!)
-  assert.deepEqual([plan.group!.x, plan.group!.y], [916, 40])
+  assert.deepEqual([plan.group!.x, plan.group!.y], [368, 388])
   assert.equal(current.nodes.find(node => node.id === 'first')!.groupId, plan.group!.id)
 })
 

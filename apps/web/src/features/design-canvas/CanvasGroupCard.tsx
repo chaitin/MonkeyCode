@@ -4,7 +4,7 @@ import { FolderOpenIcon } from '@hugeicons/core-free-icons'
 import type { CanvasNode, GroupCanvasNode } from '@monkeyai/protocol'
 import './canvas-groups.css'
 
-export function CanvasGroupCard({ node, members, dropActive = false, renameDisabled = false, onRename, onEnter }: { node: GroupCanvasNode; members: CanvasNode[]; dropActive?: boolean; renameDisabled?: boolean; onRename?(title: string): void; onEnter(): void }) {
+export function CanvasGroupCard({ node, members, dropActive = false, renameDisabled = false, generateVideoDisabled = false, onGenerateVideo, onRename, onEnter }: { node: GroupCanvasNode; members: CanvasNode[]; dropActive?: boolean; renameDisabled?: boolean; generateVideoDisabled?: boolean; onGenerateVideo?(): void; onRename?(title: string): void; onEnter(): void }) {
   const storyboard = members.length > 0 && members.every(member => member.type === 'text' && member.textRole === 'storyboard')
   const [draft, setDraft] = useState<string>()
   // Escape unmounts the input before it can blur, so the pending commit has to be discarded explicitly.
@@ -21,6 +21,7 @@ export function CanvasGroupCard({ node, members, dropActive = false, renameDisab
     setDraft(undefined)
     if (title && title !== (node.title?.trim() ?? '')) onRename?.(title)
   }
+  const enterButton = <button type="button" aria-label={`进入分组：${node.title || '未命名分组'}`} onPointerDown={event => event.stopPropagation()} onClick={onEnter}><HugeiconsIcon icon={FolderOpenIcon} size="1.25em" strokeWidth={1.7} aria-hidden="true" /><span>进入分组</span></button>
   return <div className="design-canvas-group-card" style={{ fontSize: node.width / 300 * 14 }}>
     <div className="design-canvas-group-heading">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" /></svg>
@@ -62,6 +63,9 @@ export function CanvasGroupCard({ node, members, dropActive = false, renameDisab
       {!members.length && <span>还没有容器</span>}
     </div>
     {dropActive && <div className="design-canvas-group-drop-label" role="status">松手加入分组</div>}
-    <button type="button" aria-label={`进入分组：${node.title || '未命名分组'}`} onPointerDown={event => event.stopPropagation()} onClick={onEnter}><HugeiconsIcon icon={FolderOpenIcon} size="1.25em" strokeWidth={1.7} aria-hidden="true" /><span>进入分组</span></button>
+    {onGenerateVideo ? <div className="design-canvas-group-actions">
+      <button type="button" disabled={generateVideoDisabled} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onGenerateVideo() }}>生成视频</button>
+      {enterButton}
+    </div> : enterButton}
   </div>
 }

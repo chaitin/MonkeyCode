@@ -168,6 +168,62 @@ test('saving a script exposes its adoption gate and keeps the stage in progress 
   assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
 })
 
+test('storyboard entry persists its stop boundary and only the group button adopts it into film', async t => {
+  const f = await fixture(t)
+  await f.call('initialize', { stop_after: 'storyboard', target_duration_ms: 4000 }, true)
+  await toStoryboards(f)
+  const before = f.document()
+  for (let read = 0; read < 2; read++) {
+    f.restart()
+    const result = await f.call('read')
+    assert.equal(result.next_action, undefined)
+    assert.equal((result.recovery as any).storyboard_complete.root_id, f.root.id)
+    assert.deepEqual((result.agent_plan as any).entries.map((entry: any) => entry.status), ['completed', 'completed', 'pending'])
+    assert.deepEqual(f.document(), before, '停止点和重读不能改变已生成的分镜及画布排布')
+  }
+  await f.call('initialize')
+  assert.equal(f.current().production!.stopAfter, 'storyboard', 'Agent重新初始化不能解除停止点')
+  await assert.rejects(f.revise('advance'), /production_user_confirmation_required/)
+  await assert.rejects(f.revise('prepare_confirmation', { confirmation_kind: 'advance' }), /production_storyboard_button_required/)
+  await assert.rejects(f.revise('plan', { sealed: false, jobs: [{ id: 'image', kind: 'image', title: '不能提前准备图片', dependsOn: [] }] }), /production_wrong_stage/)
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+  await f.revise('advance', {}, true)
+  assert.equal(f.current().production!.stage, 'film')
+  assert.equal(f.current().production!.stopAfter, undefined)
+  assert.ok(f.current().production!.storyboardSnapshots!.length)
+  assert.equal(((await f.call('read')).next_action as any).arguments.confirmation_kind, 'video_settings')
+  for (const node of before.nodes.filter(node => node.id !== f.root.id)) assert.deepEqual(f.document().nodes.find(item => item.id === node.id), node)
+})
+
+test('resuming storyboard generation replaces an old advance question without accepting its stale answer', async t => {
+  const f = await fixture(t)
+  await toStoryboards(f)
+  await f.revise('prepare_confirmation', { confirmation_kind: 'advance' })
+  const pending = f.current().production!.confirmation!
+  await f.call('initialize', { stop_after: 'storyboard' }, true)
+  assert.equal(f.current().production!.confirmation, undefined)
+  assert.equal((await f.call('read')).next_action, undefined)
+  await assert.rejects(f.revise('answer_confirmation', { confirmation_id: pending.id, answers: pending.questions.map(q => ({ header: q.header, question: q.question, selected: [q.options[0]!.label] })) }, true), /production_confirmation_changed/)
+  assert.equal(f.current().production!.stage, 'storyboard')
+})
+
+test('the video button cannot adopt incomplete, edited or concurrently revised storyboards', async t => {
+  const f = await fixture(t)
+  await f.call('initialize', { stop_after: 'storyboard', target_duration_ms: 4000 }, true)
+  await toStoryboards(f)
+  const revision = f.current().production!.revision
+  const shot = f.current().production!.jobs.find(job => job.kind === 'storyboard')!
+  const node = f.document().nodes.find(node => node.id === shot.nodeId) as TextCanvasNode
+  await f.canvas.apply('s', { type: 'node.update', nodeId: node.id, patch: { type: 'text', content: `${node.content}\n猫咪停下观察。` } })
+  await assert.rejects(f.revise('advance', {}, true), /production_storyboard_not_ready/)
+  const edited = await f.call('read')
+  assert.equal((edited.recovery as any).storyboard_complete, undefined)
+  await f.revise('review_timing', { job_id: shot.id, expected_content: `${node.content}\n猫咪停下观察。`, passed: true, notes: '重读新增观察反应后核对，完整动作仍在四秒内完成。' })
+  await assert.rejects(f.call('advance', { expected_revision: revision }, true), /production_revision_conflict/)
+  await f.revise('advance', {}, true)
+  assert.equal(f.current().production!.stage, 'film')
+})
+
 test('reviewing all storyboards exposes a separate adoption gate before film preparation', async t => {
   const f = await fixture(t)
   await toStoryboards(f)

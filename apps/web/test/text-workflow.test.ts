@@ -41,10 +41,16 @@ test('a new ordinary note never resumes the only unrelated production, and downs
   assert.throws(() => productionSource(documentOf([{ ...boards, sourceNodeId: boards.id }]), boards.id), /恢复.*来源/)
 })
 
-test('one request creates the native Plan and keeps all stages in the same continuation, with real questions and paid gates', () => {
+test('storyboard generation creates the native Plan but stops before media; film uses a separate continuation', () => {
   const prompt = productionPrompt(note)
   for (const pattern of [/现在就开始执行/, /initialize/, /不传目标时长/, /TaskList/, /TaskGet/, /TaskCreate/, /TaskUpdate/, /read.agent_plan.entries/, /AskUserQuestion等待|AskUserQuestion.*等待/, /系统.*落库|系统.*保存/, /取消、拒绝/, /不循环重问/, /short-drama-develop/, /short-drama-assets/, /short-drama-storyboard/, /short-drama-video-prompts/, /targetDurationMs/, /timing.events/, /第二遍逐句核算/, /review_timing/, /文本估计/, /repair_timing/, /不传 content/, /submitted.*供应商任务ID/, /不.*清空/, /不能.*Plan.*冒充/]) assert.match(prompt, pattern)
   assert.doesNotMatch(prompt, /本轮只完成|然后等待用户确认剧本|由界面推进|点击制作面板|确认目标时长.*正式弹窗/)
+  assert.match(prompt, /用户已点击“生成分镜”/)
+  assert.match(prompt, /storyboard_complete.*结束本轮/)
+  assert.match(prompt, /不能 prepare_confirmation\(advance\).*等待用户点击分镜分组/)
+  const film = productionPrompt(note, 'film')
+  assert.match(film, /用户已点击“生成视频”/)
+  assert.match(film, /按镜序生成全部片段.*分镜组下方另起一行/)
 })
 
 test('production reads media capabilities through tools instead of appending a catalog to the user message', () => {
@@ -130,6 +136,9 @@ test('cost estimates use catalog rates and multipliers without inventing missing
 
 test('production persistence rejects invalid dependency graphs and oversized snapshots', () => {
   assert.deepEqual(parseProduction(root.production), root.production)
+  assert.equal(parseProduction({ ...root.production, stopAfter: 'storyboard' }).stopAfter, 'storyboard')
+  assert.throws(() => parseProduction({ ...root.production, stopAfter: 'script' }), /invalid_canvas_production/)
+  assert.throws(() => parseProduction({ ...root.production, stage: 'film', stopAfter: 'storyboard' }), /invalid_canvas_production/)
   assert.throws(() => parseProduction({ ...root.production, jobs: [{ ...root.production!.jobs[0], dependsOn: ['script'] }] }), /invalid_canvas_production/)
   assert.throws(() => parseProduction({ ...root.production, scriptSnapshot: 'x'.repeat(20001) }), /invalid_canvas_production/)
 })

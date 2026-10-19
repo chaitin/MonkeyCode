@@ -168,6 +168,7 @@ export class CanvasProductionService {
     const rootId = args.root_id
     if (['advance', 'approve', 'set_duration', 'answer_confirmation'].includes(String(args.action)) && !user) fail('production_user_confirmation_required')
     if (args.action === 'initialize' && args.target_duration_ms !== undefined && !user) fail('production_user_confirmation_required')
+    if (args.stop_after !== undefined && (args.action !== 'initialize' || args.stop_after !== 'storyboard' || !user)) fail('production_user_confirmation_required')
     if (args.target_duration_ms !== undefined && !['initialize', 'set_duration'].includes(String(args.action))) fail('production_target_duration_user_only')
     if (args.action === 'set_duration') return this.mutate(sessionId, rootId, this.revision(args), (document, _root, production) => {
       if (!validProductionDuration(args.target_duration_ms)) fail('production_target_duration_required')
@@ -188,11 +189,18 @@ export class CanvasProductionService {
     if (args.action === 'initialize') {
       const { document } = await this.canvas.get(sessionId)
       const root = source(document, rootId)
-      if (root.production) return { document, production: root.production }
+      if (root.production) {
+        if (args.stop_after === 'storyboard' && root.production.stage !== 'film' && root.production.stopAfter !== 'storyboard') return this.mutate(sessionId, rootId, root.production.revision, (_document, _root, production) => {
+          production.stopAfter = 'storyboard'
+          if (production.confirmation?.kind === 'advance') delete production.confirmation
+          return []
+        })
+        return { document, production: root.production }
+      }
       if (!root.content.trim()) fail('production_source_empty')
       if (args.target_duration_ms !== undefined && !validProductionDuration(args.target_duration_ms)) fail('production_target_duration_required')
       const adopted = root.textRole === 'script'
-      const production: CanvasProduction = { version: 1, revision: 0, stage: 'script', sealed: true, ...(args.target_duration_ms === undefined ? {} : { targetDurationMs: args.target_duration_ms as number }), jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: adopted ? root.id : randomUUID(), status: adopted ? 'completed' : 'pending', dependsOn: [] }] }
+      const production: CanvasProduction = { version: 1, revision: 0, stage: 'script', sealed: true, ...(args.stop_after === 'storyboard' ? { stopAfter: 'storyboard' as const } : {}), ...(args.target_duration_ms === undefined ? {} : { targetDurationMs: args.target_duration_ms as number }), jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: adopted ? root.id : randomUUID(), status: adopted ? 'completed' : 'pending', dependsOn: [] }] }
       const result = await this.canvas.apply(sessionId, undefined, latest => {
         const current = source(latest, rootId)
         if (current.production || current.content !== root.content) fail('production_revision_conflict')
@@ -213,6 +221,7 @@ export class CanvasProductionService {
     if (args.action === 'prepare_confirmation') {
       const current = await this.canvas.get(sessionId)
       const { root, production } = manifest(current.document, rootId)
+      if (args.confirmation_kind === 'advance' && production.stage === 'storyboard' && production.stopAfter === 'storyboard' && !productionState(root, current.document).stale) fail('production_storyboard_button_required')
       if (args.confirmation_kind === 'segment_start') requireCurrent(root, current.document)
       const video = ['video_settings', 'segment_start'].includes(String(args.confirmation_kind)) ? await this.videoModel?.(sessionId, production.videoSettings?.modelId) : undefined
       if (args.confirmation_kind === 'payment') await this.validateVideoModes(sessionId, production)
@@ -364,7 +373,7 @@ export class CanvasProductionService {
         tool: 'canvas_production', arguments: { root_id: rootId, action: timingRepair.action, job_id: timingRepair.job_id, expected_revision: production.revision },
         source_node_id: timingNode!.id,
         required_arguments: timingRepair.action === 'review_timing' ? ['expected_content', 'passed', 'notes', 'timing'] : ['content', 'expected_source_content', 'timing'],
-        note: '这是Agent应继续完成的内部逐镜复核，不是等待用户选择。读取document.nodes中该文稿完整正文；review_timing以其作为expected_content，第二遍逐句核算完整起势、原文对白、动作、停顿、反应和交接，检查无理由碎镜并在notes说明保留切点的依据；事件区间并集须覆盖镜长，不把并行动作重复计时或只加长秒数留空。所属候选生成段另规划两端合计默认2秒、有依据才增至4秒的剪辑余量，逐端写原动作准备/自然延续/已有反应及依据，不新增剧情或静止填充，不重复计入成片，不自动改已有请求。若需write，保留叙事并从script读取expected_source_content。不得默认批量通过、删词或改短镜长；有实质内容/时长冲突才同轮调用AskUserQuestion。执行后read处理下一镜，复核全部完成再签发统一分镜确认，不能以正文“继续吗”结束。',
+        note: '这是Agent应继续完成的内部逐镜复核，不是等待用户选择。读取document.nodes中该文稿完整正文；review_timing以其作为expected_content，第二遍逐句核算完整起势、原文对白、动作、停顿、反应和交接，检查无理由碎镜并在notes说明保留切点的依据；事件区间并集须覆盖镜长，不把并行动作重复计时或只加长秒数留空。所属候选生成段另规划两端合计默认2秒、有依据才增至4秒的剪辑余量，逐端写原动作准备/自然延续/已有反应及依据，不新增剧情或静止填充，不重复计入成片，不自动改已有请求。若需write，保留叙事并从script读取expected_source_content。不得默认批量通过、删词或改短镜长；有实质内容/时长冲突才同轮调用AskUserQuestion。执行后read处理下一镜，复核全部完成后按read继续；recovery.storyboard_complete存在时本次分镜生成结束，等待分镜组上的生成视频按钮，不签发统一推进问答，不能以正文“继续吗”代替按钮。',
       }
       let confirmationKind: ProductionConfirmation['kind'] | undefined
       if (!state.stale && execution.review_video_job_ids.length) confirmationKind = 'video_review'
@@ -372,7 +381,7 @@ export class CanvasProductionService {
       else if (!execution.resume_job_ids.length && !execution.reconcile_job_ids.length) {
         if (needsDuration) confirmationKind = 'duration'
         else if (production.stage === 'film' && (!production.videoSettings || this.needsStrategyConfirmation(production)) && !state.stale) confirmationKind = 'video_settings'
-        else if ((state.ready && production.stage !== 'film' || state.stale) && !timingRepair) confirmationKind = 'advance'
+        else if ((state.ready && production.stage !== 'film' && production.stopAfter !== production.stage || state.stale) && !timingRepair) confirmationKind = 'advance'
         else if (!state.stale && production.videoSettings && execution.start_choice_required && !execution.continuity_issues.some(issue => ['production_video_mode_mismatch', 'production_actual_tail_required'].includes(issue.code))) confirmationKind = 'segment_start'
         else if (!nextAction && !planIssues.length && payment && !execution.start_choice_paused && !execution.start_plan_required && !execution.blocked_job_ids.length && !execution.rejected_image_job_ids.length && !execution.rejected_video_job_ids.length) confirmationKind = 'payment'
       }
@@ -416,6 +425,7 @@ export class CanvasProductionService {
         root_id: rootId, revision: production.revision,
         execution, next_action: nextAction,
         recovery: {
+          storyboard_complete: production.stage === 'storyboard' && production.stopAfter === 'storyboard' && state.ready && !state.stale ? { root_id: rootId, location: '分镜分组上的“生成视频”按钮', note: '本次分镜生成已完成，停止执行并保留当前画布。不要签发分镜推进问答、自动进入成片或生成媒体；等待用户点击生成视频。' } : undefined,
           user_action: needsDuration ? { action: 'confirm_target_duration', root_id: rootId, title: root.title, tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_confirmation', confirmation_kind: 'duration', expected_revision: production.revision }, location: '现有 AskUserQuestion 问答', note: '按返回的questions原样调用AskUserQuestion并等待；系统保存实际用户回答后自动继续，不需要制作面板或再点开始。'  } : undefined,
           duration_recommendation: recommendAction,
           duration_conflict: !recommendation.provisional && recommendation.targetTooShort ? { target_duration_ms: production.targetDurationMs, content_duration_ms: recommendation.contentDurationMs, recommended_duration_ms: recommendation.recommendation!.recommendedDurationMs, note: '当前内容放不下；可用prepare_confirmation(duration)让用户确认推荐片长，或先让用户明确内容取舍。用户刚选择自定义短片长或暂缓后暂停，不循环重问、不自动删改剧情；改稿后重新估时。' } : undefined,
@@ -440,6 +450,10 @@ export class CanvasProductionService {
     }
     if (args.action === 'advance') return this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
       const state = productionState(root, document)
+      if (production.stage === 'storyboard' && production.stopAfter === 'storyboard' && !state.stale) {
+        if (confirmation) fail('production_storyboard_button_required')
+        if (!state.ready) fail('production_storyboard_not_ready')
+      }
       if (state.stale && production.jobs.some(job => this.canvas.activity.tasks(sessionId).some(item => item.nodeId === job.nodeId))) fail('production_media_in_progress')
       if (state.stale === 'script') {
         production.jobs = production.jobs.filter(job => job.kind === 'script')
@@ -467,6 +481,7 @@ export class CanvasProductionService {
         this.assertTiming(productionTimingState(production, document.nodes).issues)
         production.storyboardSnapshots = production.jobs.filter(job => productionStage(job.kind) === 'storyboard').map(job => ({ nodeId: job.nodeId, content: source(document, job.nodeId).content }))
         production.stage = 'film'; production.sealed = false
+        delete production.stopAfter
       }
       return []
     }, confirmation)

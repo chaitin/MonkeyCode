@@ -12,11 +12,25 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
   if (options.mediaStatus) {
     note.production = { version: 1, revision: 1, stage: 'film', sealed: true, jobs: [{ id: 'last-video', kind: 'video', title: '最后一镜', nodeId: 'video', status: options.mediaStatus, dependsOn: [], error: options.mediaError }] }
   }
-  const prompts: string[] = [], opened: boolean[] = [], mutations: unknown[] = []
+  const prompts: string[] = [], opened: boolean[] = [], mutations: unknown[] = [], productionCalls: any[] = []
   const state: any = {
     documents: { s: { id: 'canvas', schemaVersion: 1, title: '制作', nodes: [note], createdAt: 1, updatedAt: 1 } },
     loading: {}, errors: {}, splitting: {}, processing: {}, generating: {}, selected: { s: { nodeIds: ['root'], focusedNodeId: 'root' } },
     load: async () => {}, apply: async (...args: unknown[]) => { mutations.push(args) }, select: () => {}, undo: async () => {}, redo: async () => {}, changed: () => {}, activityChanged: () => {}, juryChanged: () => {},
+  }
+  state.production = async (sessionId: string, request: any) => {
+    productionCalls.push({ sessionId, ...request })
+    if (request.action === 'initialize') {
+      note.production ??= { version: 1, revision: 0, stage: 'script', sealed: true, jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: 'script-output', status: 'pending', dependsOn: [] }] }
+      note.production.stopAfter = 'storyboard'
+    } else if (request.action === 'advance') {
+      assert.equal(request.expected_revision, note.production!.revision)
+      note.production!.stage = 'film'
+      note.production!.sealed = false
+      delete note.production!.stopAfter
+      note.production!.revision++
+    }
+    return state.documents[sessionId]
   }
   if (options.mediaStatus) state.documents.s.nodes.push({ id: 'video', type: 'video', empty: true, x: 500, y: 0, width: 640, height: 360, zIndex: 1 })
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
@@ -43,12 +57,12 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
     React.createElement('div', { className: 'design-session-chat' }, React.createElement(TaskProgress, { plan: [{ content: '剧本', status: 'in_progress' }, { content: '分镜', status: 'pending' }, { content: '成片', status: 'pending' }], running: props.agentRunning }), React.createElement('textarea', { 'aria-label': '聊天输入框', defaultValue: '保留我的草稿' }))))
   await React.act(async () => render())
   await dom.settle()
-  return { container, prompts, opened, mutations, note, state, render }
+  return { container, prompts, opened, mutations, productionCalls, note, state, render }
 }
 
-test('clicking Make Video immediately sends the Agent request without a second start action or custom panel', async t => {
+test('clicking Generate Storyboards persists the stop boundary before requesting only manuscript generation', async t => {
   const f = await setup(t)
-  const button = [...f.container.querySelectorAll('button')].find(item => item.textContent === '制作视频')!
+  const button = [...f.container.querySelectorAll('button')].find(item => item.textContent === '生成分镜')!
   assert.ok(button)
   await React.act(async () => button.click())
   assert.equal(f.prompts.length, 1)
@@ -60,6 +74,9 @@ test('clicking Make Video immediately sends the Agent request without a second s
   assert.doesNotMatch(f.prompts[0]!, /不停在界面确认点/)
   assert.match(f.prompts[0]!, /media_models/)
   assert.doesNotMatch(f.prompts[0]!, /当前可用媒体目录|image_config|"video_config":/)
+  assert.match(f.prompts[0]!, /本次只生成到分镜为止/)
+  assert.match(f.prompts[0]!, /storyboard_complete.*结束本轮/)
+  assert.deepEqual(f.productionCalls, [{ sessionId: 's', root_id: 'root', action: 'initialize', stop_after: 'storyboard' }])
   assert.equal(f.opened.length, 1)
   assert.equal(f.mutations.length, 0, '入口不伪造时长、费用或画布产物')
   assert.equal(f.container.querySelector('[aria-label="视频制作流程"]'), null)
@@ -79,15 +96,80 @@ test('native Agent Plan remains visible across canvas/browser switching and does
   assert.equal(f.container.querySelector('.task-progress')?.closest('[hidden]'), null)
   assert.equal(input.value, '保留我的草稿')
   await React.act(async () => toggle.click())
-  const resume = [...f.container.querySelectorAll('button')].find(item => item.textContent === '继续制作')!
+  const resume = [...f.container.querySelectorAll('button')].find(item => item.textContent === '生成分镜')!
   await React.act(async () => resume.click())
   assert.equal(f.prompts.length, 1)
   assert.equal(f.container.querySelectorAll('.task-progress').length, 1)
 })
 
+function addReadyStoryboards(f: Awaited<ReturnType<typeof setup>>) {
+  const group = { id: 'storyboards', type: 'group', title: '已改名的分镜组', x: 1000, y: 200, width: 300, height: 220, zIndex: 2 }
+  const boards = [1, 2].map(order => ({ ...f.note, production: undefined, id: `board-${order}`, title: `分镜 ${order}`, content: '时长：2 秒\n猫咪看向鱼。', textRole: 'storyboard' as const, sourceNodeId: f.note.id, groupId: group.id, x: 9000 + order * 500 }))
+  f.note.production = { version: 1, revision: 7, stage: 'storyboard', stopAfter: 'storyboard', sealed: true, targetDurationMs: 4000, scriptSnapshot: f.note.content, jobs: [
+    { id: 'script', kind: 'script', title: '剧本', nodeId: f.note.id, status: 'completed', dependsOn: [] },
+    ...boards.map((board, index) => {
+      const timing = { events: [{ kind: 'action' as const, startMs: 0, endMs: 2000, description: '猫咪看向鱼', basis: '文本估计：转头并保留观察反应' }] }
+      return { id: `shot-${index + 1}`, kind: 'storyboard' as const, title: board.title!, nodeId: board.id, status: 'completed' as const, order: index + 1, durationMs: 2000, dependsOn: ['script'], timing, timingReview: { content: board.content, durationMs: 2000, timing, passed: true, notes: '第二遍检查完整动作与反应，无对白。' } }
+    }),
+  ] }
+  f.state.documents.s = { ...f.state.documents.s, nodes: [...f.state.documents.s.nodes, group, ...boards], updatedAt: 2 }
+  return { group, boards }
+}
+
+test('the storyboard group adopts all reviewed shots once and sends film continuation without changing the layout', async t => {
+  const f = await setup(t)
+  const { group, boards } = addReadyStoryboards(f)
+  await React.act(async () => f.render())
+  const button = f.container.querySelector(`[data-canvas-node="${group.id}"] .design-canvas-group-actions button`) as HTMLButtonElement
+  assert.equal(button.textContent, '生成视频')
+  assert.equal(button.disabled, false)
+  const before = structuredClone(f.state.documents.s.nodes.filter((node: any) => node.id !== f.note.id))
+  const production = f.state.production
+  let release!: () => void
+  f.state.production = async (...args: any[]) => { await new Promise<void>(resolve => { release = resolve }); return production(...args) }
+  await React.act(async () => { button.click(); button.click() })
+  assert.equal(f.prompts.length, 0, '先持久采用分镜，再启动后续生成')
+  await React.act(async () => release())
+  assert.deepEqual(f.productionCalls, [{ sessionId: 's', root_id: f.note.id, action: 'advance', expected_revision: 7 }])
+  assert.equal(f.note.production!.stage, 'film')
+  assert.equal(f.prompts.length, 1)
+  assert.match(f.prompts[0]!, /用户已点击“生成视频”/)
+  assert.match(f.prompts[0]!, /按镜序生成全部片段.*分镜组下方另起一行/)
+  assert.match(f.prompts[0]!, /不再重复确认采用分镜/)
+  assert.deepEqual(f.state.documents.s.nodes.filter((node: any) => node.id !== f.note.id), before)
+  assert.equal(boards.every(board => board.groupId === group.id), true)
+  assert.equal(f.container.querySelector('[aria-label="分组导航"]'), null, '生成视频不会误触进入分组')
+})
+
+test('a failed storyboard adoption never sends the film request and keeps the group available for retry', async t => {
+  const f = await setup(t)
+  const { group } = addReadyStoryboards(f)
+  f.state.production = async () => { throw new Error('production_revision_conflict') }
+  await React.act(async () => f.render())
+  const button = f.container.querySelector(`[data-canvas-node="${group.id}"] .design-canvas-group-actions button`) as HTMLButtonElement
+  await React.act(async () => button.click())
+  assert.equal(f.prompts.length, 0)
+  assert.equal(f.note.production!.stage, 'storyboard')
+  assert.equal(button.disabled, false)
+})
+
+test('the group video button stays disabled until every storyboard is reviewed and never appears on unrelated groups', async t => {
+  const f = await setup(t)
+  const { group, boards } = addReadyStoryboards(f)
+  const shot = f.note.production!.jobs.find(job => job.kind === 'storyboard')!
+  delete shot.timingReview
+  f.state.documents.s.nodes.push({ ...group, id: 'unrelated', title: '普通分组' }, { ...boards[0], id: 'other-board', groupId: 'unrelated' })
+  await React.act(async () => f.render())
+  const button = f.container.querySelector(`[data-canvas-node="${group.id}"] .design-canvas-group-actions button`) as HTMLButtonElement
+  assert.equal(button.disabled, true)
+  await React.act(async () => button.click())
+  assert.equal(f.productionCalls.length, 0)
+  assert.equal(f.container.querySelector('[data-canvas-node="unrelated"] .design-canvas-group-actions'), null)
+})
+
 for (const options of [{ running: true }, { disabled: true }]) test(`busy or unavailable sessions cannot start a second production: ${JSON.stringify(options)}`, async t => {
   const f = await setup(t, options)
-  const button = [...f.container.querySelectorAll('button')].find(item => item.textContent === '制作视频')!
+  const button = [...f.container.querySelectorAll('button')].find(item => item.textContent === '生成分镜')!
   assert.equal(button.disabled, true)
   await React.act(async () => button.click())
   assert.equal(f.prompts.length, 0)
@@ -95,10 +177,10 @@ for (const options of [{ running: true }, { disabled: true }]) test(`busy or una
 
 test('send failure preserves the original document and does not create guessed settings or paid tasks', async t => {
   const f = await setup(t, { fail: true })
-  const button = [...f.container.querySelectorAll('button')].find(item => item.textContent === '制作视频')!
+  const button = [...f.container.querySelectorAll('button')].find(item => item.textContent === '生成分镜')!
   await React.act(async () => button.click())
   assert.equal(f.note.content, '猫咪找到鱼')
-  assert.equal(f.note.production, undefined)
+  assert.equal(f.note.production!.stopAfter, 'storyboard', '发送失败仍可安全重试，不丢失已持久化的停止点')
   assert.equal(f.mutations.length, 0)
   assert.equal(f.prompts.length, 0)
   assert.equal(button.disabled, false)

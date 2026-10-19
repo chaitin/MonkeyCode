@@ -56,6 +56,8 @@ export interface CanvasProduction {
   revision: number
   stage: ProductionStage
   sealed: boolean
+  /** 分镜入口只完成文稿，等待分镜组上的可信用户操作再进入成片。 */
+  stopAfter?: 'storyboard'
   /** 由用户确认，不得从分镜合计反推或由 Agent 修改。 */
   targetDurationMs?: number
   durationRecommendation?: ProductionDurationRecommendation
@@ -74,7 +76,8 @@ const positive = (value: unknown): value is number => typeof value === 'number' 
 
 export function parseProduction(value: unknown): CanvasProduction {
   const fail = (): never => { throw new Error('invalid_canvas_production') }
-  if (!record(value) || Object.keys(value).some(key => !['version', 'revision', 'stage', 'sealed', 'targetDurationMs', 'durationRecommendation', 'confirmation', 'videoSettings', 'jobs', 'scriptSnapshot', 'storyboardSnapshots'].includes(key)) || value.version !== 1 || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0 || !stages.includes(value.stage as ProductionStage) || typeof value.sealed !== 'boolean' || !Array.isArray(value.jobs) || value.jobs.length < 1 || value.jobs.length > 500) return fail()
+  if (!record(value) || Object.keys(value).some(key => !['version', 'revision', 'stage', 'sealed', 'stopAfter', 'targetDurationMs', 'durationRecommendation', 'confirmation', 'videoSettings', 'jobs', 'scriptSnapshot', 'storyboardSnapshots'].includes(key)) || value.version !== 1 || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0 || !stages.includes(value.stage as ProductionStage) || typeof value.sealed !== 'boolean' || !Array.isArray(value.jobs) || value.jobs.length < 1 || value.jobs.length > 500) return fail()
+  if (value.stopAfter !== undefined && (value.stopAfter !== 'storyboard' || value.stage === 'film')) fail()
   if (value.targetDurationMs !== undefined && !validProductionDuration(value.targetDurationMs)) fail()
   if (value.durationRecommendation !== undefined && !validDurationRecommendation(value.durationRecommendation)) fail()
   if (value.confirmation !== undefined && !validProductionConfirmation(value.confirmation)) fail()
@@ -260,12 +263,12 @@ export function productionPlanEntries(root: TextCanvasNode, document: CanvasDocu
   const effectiveStage = state.stale === 'script' ? 'script' : state.stale === 'storyboard' || state.timing.issues.length && root.production!.stage !== 'script' ? 'storyboard' : root.production!.stage
   const current = stages.indexOf(effectiveStage)
   const names = { script: '剧本', storyboard: '分镜', film: '成片' }
-  const descriptions = { script: '读取来源，独立保存完整剧本，等待用户确认；不生成媒体。', storyboard: '自动完成设定、导演计划和逐镜分镜，复核时长后等待用户统一确认；不生成付费媒体。', film: '每次只确认和准备当前视频必要图片、生成该视频并原生提问验收；用户确认真实剪辑尾帧后才准备下一段。恢复原任务，不先批量生成全部首帧或预建后续容器，不把Plan勾选当成产物完成。' }
+  const descriptions = { script: '读取来源，独立保存完整剧本，等待用户确认；不生成媒体。', storyboard: '自动完成设定、导演计划和逐镜分镜，复核时长后停止，等待用户点击分镜组的生成视频按钮采用分镜；不生成付费媒体。', film: '每次只确认和准备当前视频必要图片、生成该视频并原生提问验收；用户确认真实剪辑尾帧后才准备下一段。恢复原任务，不先批量生成全部首帧或预建后续容器，不把Plan勾选当成产物完成。' }
   return stages.map((stage, index) => ({
     stage,
     content: `[制作 ${root.id}] ${names[stage]}`,
     description: descriptions[stage],
-    status: index < current || stage === 'film' && index === current && state.ready && !state.stale && !state.timing.issues.length ? 'completed' : index === current ? 'in_progress' : 'pending',
+    status: index < current || (stage === 'film' || stage === 'storyboard' && root.production!.stopAfter === 'storyboard') && index === current && state.ready && !state.stale && !state.timing.issues.length ? 'completed' : index === current ? 'in_progress' : 'pending',
     priority: 'high',
     metadata: { production_root_id: root.id, production_stage: stage },
   }))
