@@ -38,7 +38,7 @@
 - `dpapi.ts`：与随包 DPAPI 解密程序（monkeyai-dpapi，仅 Windows）的进程边界：密文经 stdin 交出、明文从 stdout 读回，不弹窗口，失败一律带 chrome_import_unavailable。
 - `device-windows.ts`：主进程按工作台页面保存设备与账号代次，拒绝目标替换和迟到连接结果；旧服务端保留明确的本机作用域。
 - `device-connections.ts`：按设备串行申请和续期；握手拒绝当前票据时沿原连接重新核验，迟到失败不覆盖新票据；关窗暂停续期，失效连接经服务端确认后丢弃。
-- `device-directory.ts`：可信设备选择、同窗口工作台与独立窗口入口；账号请求和设置入口独立准入，本机执行及访问开关仍隔离。
+- `device-directory.ts`：可信设备选择、同窗口工作台与独立窗口入口；账号请求和设置入口独立准入，本机执行及访问开关仍隔离；列表失败把原因码交给界面。
 - `device-session.ts`：按账号和完整设备键生成短分区目录，首次打开原子迁移旧目录并保留恢复记录；冲突或迁移失败拒绝空分区回退。协议走平台，CSP 跟随服务器协议；账号删除覆盖新旧目录。
 - `device-access.ts`：本机远程访问的可信 IPC 与状态通知；休眠前暂停、恢复后重建授权，事件按顺序提交。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
@@ -64,7 +64,7 @@
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：定位 runtime、引擎、Office 预览及 DPAPI 程序；安装版从 Resources/bin/ 读取，鸿蒙使用固定 libs/arm64 目录；开发版从 resources/bin/<os>-<arch>/ 读取且允许环境变量覆盖。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
-- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾）、页面端点、控制端账号业务代理与原生传输作用域；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。
+- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾）、页面端点、控制端账号业务代理与原生传输作用域；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。

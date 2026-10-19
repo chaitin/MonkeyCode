@@ -197,7 +197,7 @@
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
-- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。
+- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态；没有远程权限时只在该原因下出现退出并重新登录按钮，设备列表失败按已知原因码显示文案，认不出的原因码连同代码一起显示。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
 - `session-controls-preview.ts`：装配控件、首页、普通会话与设计会话；支持 sidebar、accent 和 devices/device=win，设备目录与点击使用合成数据，覆盖侧栏、菜单及设置。

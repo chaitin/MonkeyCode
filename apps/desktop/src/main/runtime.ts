@@ -412,6 +412,12 @@ export async function runtimeRequest<T>(method: string, params: unknown): Promis
   return capabilities.request<T>(method, params)
 }
 
+// runtime 的 "Invalid request" 信封本身不说明原因，原因码在 data.reason 里；跨 IPC 只保留 message，所以要转成 Error 才能到界面
+export function runtimeReasonError(error: unknown): unknown {
+  const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason
+  return typeof reason === 'string' && /^[a-z_]{1,80}$/.test(reason) ? new Error(reason) : error
+}
+
 const deviceWindows = new DeviceWindows()
 let serverIdentity: { accountId: string; serverUrl: string; serverId: string } | null = null
 const deviceConnections = new DeviceConnections(async (target, connectionId) => {

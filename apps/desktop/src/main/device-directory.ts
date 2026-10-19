@@ -7,7 +7,7 @@
 import type { WebContents } from 'electron'
 import { ErrorCode, type DeviceTarget } from '@monkeyai/protocol'
 import { flag, handle, none, setTargetAccessCheck, text, trustedWindow } from './ipc'
-import { runtimeDevices, runtimeTarget, setDeviceScopeChangedListener } from './runtime'
+import { runtimeDevices, runtimeReasonError, runtimeTarget, setDeviceScopeChangedListener } from './runtime'
 
 const remoteHostChannels = new Set([
   'runtime:endpoint', 'devices:target', 'devices:list', 'devices:open', 'devices:local', 'devices:close',
@@ -45,7 +45,8 @@ export function setupDeviceDirectory(options: {
   })
   setDeviceScopeChangedListener(() => { selection++; options.clear() })
   handle('devices:target', none, event => runtimeTarget(event.sender))
-  handle('devices:list', none, event => runtimeDevices(event.sender))
+  // 列表失败时把原因码交给界面，没权限和没功能要说清楚
+  handle('devices:list', none, event => runtimeDevices(event.sender).catch(error => { throw runtimeReasonError(error) }))
   handle('devices:local', none, () => { selection++; options.local() })
   handle('devices:close', none, event => { selection++; options.close(event.sender) })
   handle('settings:open', args => [text(args[0], ErrorCode.invalidRequest, 32)] as [string], (event, section) => { selection++; options.openSettings(event.sender, section) })

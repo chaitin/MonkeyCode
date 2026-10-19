@@ -12,10 +12,12 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useAuth } from '@/entities/account/store'
 import { errorMessage } from '@/shared/errors'
+import { notifyError } from '@/shared/notify-error'
 
 export function RemoteAccessSection() {
   const { t } = useTranslation()
   const account = useAuth(s => s.account)
+  const logout = useAuth(s => s.logout)
   const accountKey = JSON.stringify([account?.id, account?.server.url])
   const [status, setStatus] = useState<RemoteServiceStatus | null>(null)
   const [failure, setFailure] = useState('')
@@ -59,8 +61,10 @@ export function RemoteAccessSection() {
     }
   }
 
-  const reason = failure || status?.reason
-  const message = reason ? t(`settings.remoteAccess.reasons.${reason}`, { defaultValue: t('settings.remoteAccess.failed') }) : ''
+  const reason = failure || status?.reason || ''
+  // 认不出的原因码也要露出来，截图就能定位；不像代码的错误文本只给通用提示
+  const code = /^[a-z_]{1,80}$/.test(reason) ? reason : ''
+  const message = !reason ? '' : code ? t(`settings.remoteAccess.reasons.${code}`, { defaultValue: t('settings.remoteAccess.failedWithCode', { code }) }) : t('settings.remoteAccess.failed')
   const enabled = status?.device?.enabled ?? false
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -73,7 +77,11 @@ export function RemoteAccessSection() {
         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">{t('settings.remoteAccess.hint')}</p>
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{saving ? t('settings.remoteAccess.saving') : t(`settings.remoteAccess.phases.${status?.phase ?? 'checking'}`)}</p>
         {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
-        <Button variant="outline" size="sm" disabled={saving} onClick={() => { void refresh(true) }}>{t('settings.remoteAccess.refresh')}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" disabled={saving} onClick={() => { void refresh(true) }}>{t('settings.remoteAccess.refresh')}</Button>
+          {/* 权限是登录时申请的，刷新 token 不会补上，只能退出后重新登录；退出后路由守卫自己转到登录页 */}
+          {reason === 'permission_denied' && <Button variant="outline" size="sm" disabled={saving} onClick={() => { logout().catch(notifyError) }}>{t('settings.remoteAccess.relogin')}</Button>}
+        </div>
       </section>
     </div>
   )
