@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖共享更新宿主、真实更新控制器与 NSIS、IPC 替身。
- * [OUTPUT]: 验证共享发布者、验签接线、feed 摘要、安装前回收及失败恢复；Windows 会话结束时不再启动安装器，过了宽限期进程还在就恢复。
+ * [OUTPUT]: 验证共享发布者、验签接线、feed 摘要、安装前回收及失败恢复；验签失败时界面拿到错误码、原因进日志；
+ *           Windows 会话结束时不再启动安装器，过了宽限期进程还在就恢复。
  * [POS]: 更新策略组合回归；不启动真实安装器或接触签名服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +18,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 const publishers = ['MonkeyAI']
 const SESSION_END_GRACE_MS = 30
 
-function fixture(t, { names = publishers, fail = false, files, gate } = {}) {
+function fixture(t, { names = publishers, fail = false, files, gate, verifyError } = {}) {
   const updater = new EventEmitter(), lifecycle = new EventEmitter(), calls = [], handlers = new Map()
   const release = { version: '26.1015.2', downloadedFile: '/fixture/legacy.exe', files: files ?? [{ url: 'legacy.exe', sha512: 'feed-digest' }] }
   Object.assign(updater, {
@@ -29,7 +30,7 @@ function fixture(t, { names = publishers, fail = false, files, gate } = {}) {
   })
   const electron = { app: { isPackaged: true, once: lifecycle.once.bind(lifecycle), quit: () => calls.push('quit') }, Notification: { isSupported: () => false } }
   const security = {
-    verify: async (names, file) => { calls.push({ verify: names, file }); return null },
+    verify: async (names, file) => { calls.push({ verify: names, file }); if (verifyError) throw new Error(verifyError); return null },
     install: async (names, file, args, digest, prepare) => {
       calls.push({ install: names, file, args, digest })
       // 验签要几秒到几十秒：测试在这期间让会话结束
@@ -114,4 +115,12 @@ test('会话结束后拒绝安装、不进入验签，已下载的状态不变�
   f.host.install(); await tick(); await tick()
   assert.deepEqual(f.calls.slice(1), ['stop', 'launch', 'quit'])
   assert.equal(f.updater.autoInstallOnAppQuit, false, '兼容版本来就不在退出时安装，恢复后仍是 false')
+})
+
+test('下载后验签失败：界面拿到可读的错误码，具体原因写进日志', async t => {
+  const f = fixture(t, { verifyError: 'Unable to verify the update signature: timed out after 60 s' })
+  const warnings = []
+  t.mock.method(console, 'warn', message => { warnings.push(message) })
+  await assert.rejects(f.updater.verifyUpdateCodeSignature(['SDK CN'], 'fixture.exe'), /^Error: update_verification_failed$/)
+  assert.match(warnings.join('\n'), /verification failed: Unable to verify the update signature: timed out after 60 s/)
 })

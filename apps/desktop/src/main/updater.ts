@@ -2,6 +2,7 @@
  * [INPUT]: 依赖 Electron、发布者配置、更新控制器与可选验签、暂停运行时接口、宿主的安装前置条件。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
  * sessionEnding 供 Windows 会话结束时撤掉这次退出的安装（排队的主动安装、还没启动安装器的受保护安装、退出时安装），过一阵进程还在就恢复。
+ * 受保护安装的验签失败以 update_verification_failed 交给界面，具体原因写进日志。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
  * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -123,7 +124,15 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       if (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !name.trim())) throw new Error('更新发布者名称缺失')
       if (!('verifyUpdateCodeSignature' in autoUpdater) || !options.prepareInstall) throw new Error('受保护的 NSIS 安装入口不可用')
       const nsis = autoUpdater as NsisUpdater
-      nsis.verifyUpdateCodeSignature = (_names, file) => security.verify(publishers, file)
+      // 具体原因（超时、退出码、发布者不符等）只进日志；界面拿到错误码，给出可读的说明
+      nsis.verifyUpdateCodeSignature = async (_names, file) => {
+        try {
+          return await security.verify(publishers, file)
+        } catch (error) {
+          console.warn(`[updater] update signature verification failed: ${error instanceof Error ? error.message : String(error)}`)
+          throw new Error(ErrorCode.updateVerificationFailed)
+        }
+      }
       nsis.disableWebInstaller = true
       let downloaded: { file: string; sha512: string } | undefined
       nsis.on('update-downloaded', event => {
@@ -144,7 +153,11 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
             assertSessionActive()
           })
           app.quit()
-        } catch (error) { resume?.(); throw error }
+        } catch (error) {
+          resume?.()
+          console.warn(`[updater] protected installation did not start: ${error instanceof Error ? error.message : String(error)}`)
+          throw error
+        }
       }
     }
     if (!autoUpdater.isUpdaterActive()) return inactive('unsupported')

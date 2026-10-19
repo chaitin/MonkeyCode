@@ -704,6 +704,18 @@ canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 
 
 日志位于 `.cache/win7-frame-*.log`。本轮未验证 Win7 实机、真实更新源、签名下载和安装；没有重打安装包、移动现有 tag 或 push。旧包的检查更新入口受影响，须手动安装包含此修复的新包后再验收自动更新。
 
+### 4.26 下载后验签在 PowerShell 2.0 上挂起
+
+兼容版第一次在真实 Win7 上走完应用内更新：26.1017.2 差分下载 26.1019.1 成功，随后报 `Unable to verify the update signature`，下载完约 20 秒才出现。
+
+实机诊断（Win7 SP1 x64，PowerShell 2.0，奇安信天擎）：在 PowerShell 里原样执行客户端的验签命令，10.3 秒正常退出，签名有效、发布者与产品名一致，输出经客户端自己的解析和发布者比对也全部通过；刚写出的副本 3.9 秒。按 Node `execFile` 的方式让 stdin 保持为打开的管道，同一命令输出完全部 6 行结果后不退出，30 秒后仍在运行；加上 `-InputFormat None` 后 3.5 秒退出。安装前的授权握手（`[Console]::ReadLine()` 读 `INSTALL`）在 `-InputFormat None` 下照常工作。
+
+原因：PowerShell 在 stdin 被重定向时把它当作命令输入，等它关闭才退出。`execFile` 给子进程的 stdin 是一直开着的管道，客户端 20 秒后杀掉进程并报这句笼统的错误，退出码、是否超时和错误输出都被丢掉。electron-updater 自带的验签和本仓的安装前置检查都传了 `-InputFormat None`，`update-signature.ts` 移植时漏掉了；现有单测全部使用执行替身，从没经 Node 真实运行过这段 PowerShell。
+
+修复：验签命令（下载后与安装前两种模式）加 `-InputFormat None`；下载后验签的执行器立即关闭 stdin，失败时在错误里写明超时、退出码或错误输出摘要；时限从 20 秒放宽到 60 秒，冷启动的实测已用掉一半。宿主把下载后验签的失败记进日志，界面改用 `update_verification_failed` 的中文说明。单测断言命令参数，用等待 stdin 关闭的子进程验证执行器，去掉关闭 stdin 后同一用例按超时失败；Windows CI 上新增经 Node 真实执行验签的用例。
+
+影响：验签在已安装的客户端里执行，26.1017.2 和 26.1019.1 的兼容版都无法应用内更新，需要手动安装一次带此修复的版本，之后自动更新才恢复。
+
 ## 5. 从 feat-win7 搬什么
 
 | 处理 | 内容 |

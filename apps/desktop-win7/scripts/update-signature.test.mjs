@@ -1,6 +1,7 @@
 /**
- * [INPUT]: 依赖共享 Windows 发布者配置、文件系统、锁定验签协议与执行替身。
- * [OUTPUT]: 提供验证签名结果、发布者、摘要、路径替换与受保护启动。
+ * [INPUT]: 依赖共享 Windows 发布者配置、文件系统、锁定验签协议、执行替身，以及 Windows 上的真实 PowerShell。
+ * [OUTPUT]: 提供验证签名结果、发布者、摘要、路径替换与受保护启动；PowerShell 不读输入管道，默认执行器关闭 stdin 并说明失败原因，
+ *           Windows 上经 Node 真实执行验签能自行结束。
  * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,10 +10,10 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, renameSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { verifyUpdateSignature, parseSignatureResult, installVerifiedUpdate, quoteWindowsArgument } from '../src/adapters/update-signature.ts'
+import { verifyUpdateSignature, parseSignatureResult, installVerifiedUpdate, quoteWindowsArgument, runSignatureVerifier, VERIFY_TIMEOUT_MS } from '../src/adapters/update-signature.ts'
 import { publisherMatches } from '../src/adapters/publisher-dn.mts'
 
 const publisher = 'CN=MonkeyAI, O=Chaitin, C=CN'
@@ -36,6 +37,9 @@ test('a valid full publisher matches independent of DN ordering; paths are passe
     assert.equal(options.shell, undefined)
     assert.equal(options.env.MONKEYAI_VERIFY_UPDATE_FILE, f.file)
     assert.equal(options.env.MONKEYAI_VERIFY_UPDATE_MODE, 'verify')
+    // 不加 -InputFormat None 时，PowerShell 2.0 输出结果后一直等输入管道关闭，直到被超时杀掉（Win7 实机复现）
+    assert.deepEqual(args.slice(0, -1), ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-EncodedCommand'])
+    assert.equal(options.timeout, VERIFY_TIMEOUT_MS)
     assert.equal(args.includes(f.file), false)
     assert.match(Buffer.from(args.at(-1), 'base64').toString('utf16le'), /WildcardPattern\]::Escape\(\$file\)/)
     assert.match(options.env.PSModulePath, /System32\\WindowsPowerShell\\v1\.0\\Modules$/)
@@ -107,8 +111,9 @@ test('restoring the original inode after verifying another payload (ABA) is reje
 })
 
 function helper(t, output, behavior = 'start') {
-  return (_executable, _args, options) => {
+  return (_executable, args, options) => {
     assert.equal(options.env.MONKEYAI_VERIFY_UPDATE_MODE, 'install')
+    assert.deepEqual(args.slice(0, -1), ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-EncodedCommand'])
     const script = `process.stdout.write(process.argv[1]); process.stdin.once('data', data => { if (data.toString() !== 'INSTALL\\n') process.exit(3); if (process.argv[2] === 'fail') process.exit(4); process.stdout.write('MONKEYAI_UPDATE_STARTED\\n'); process.stdin.destroy(); });`
     const child = spawn(process.execPath, ['-e', script, output, behavior], { stdio: 'pipe' })
     t.after(() => child.kill())
@@ -163,4 +168,22 @@ test('安装授权等待运行时回收，回收失败不发送 INSTALL', async 
     spawn: helper(t, f.result()), timeout: 2000,
     beforeLaunch: async () => { throw new Error('runtime shutdown failed') },
   }), /runtime shutdown failed/)
+})
+
+test('默认执行器立即关闭子进程的输入，失败时说明是超时、退出码还是错误输出', async () => {
+  // 子进程要等输入关闭才输出：execFile 默认留着 stdin 管道，不关就一直等到超时
+  const waitsForStdin = "process.stdin.resume(); process.stdin.on('end', () => process.stdout.write('stdin closed'))"
+  assert.equal(await runSignatureVerifier(process.execPath, ['-e', waitsForStdin], { timeout: 10_000 }), 'stdin closed')
+  await assert.rejects(runSignatureVerifier(process.execPath, ['-e', 'process.exit(3)'], { timeout: 10_000 }), /exited with code 3/)
+  await assert.rejects(runSignatureVerifier(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { timeout: 300 }), /timed out/)
+  await assert.rejects(runSignatureVerifier(process.execPath, ['-e', "process.stderr.write('verifier\\nfailed')"], { timeout: 10_000 }), /stderr: verifier failed/)
+})
+
+test('Windows 上经 Node 真实执行 PowerShell 验签能自行结束并给出结果', { skip: process.platform !== 'win32', timeout: 3 * VERIFY_TIMEOUT_MS }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'monkeyai-real-signature-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const file = join(directory, 'signed.exe')
+  copyFileSync(process.execPath, file)
+  // node.exe 不是兼容版安装包：签名有效时报产品不符，未签名的自编 Node 报签名无效。两种都说明 PowerShell 跑完、结果解析通过
+  await assert.rejects(verifyUpdateSignature(['北京长亭未来科技有限公司'], file), /^Error: Update (?:is not a MonkeyAI Legacy installer|signature is not valid)$/)
 })

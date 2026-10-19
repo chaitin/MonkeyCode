@@ -176,6 +176,7 @@ export default {
       update_in_progress: 'An update is being installed and the app is about to restart. Change the data location after the update finishes.',
       data_migration_pending: 'Moving the data location is scheduled for the next start of the app. Install the update after the move finishes.',
       update_session_ending: 'Windows is shutting down, signing out, or asked the app to close, so the update was not installed. You can install it a little later.',
+      update_verification_failed: 'The downloaded update could not be verified, so it was not installed. Download it again to retry; if it still fails, get the latest installer and install it manually.',
       workspace_host_unavailable: 'Workspace features are not available in this environment.', browser_unavailable: 'The built-in browser is unavailable.', chrome_import_unavailable: 'The local decryptor is unavailable or could not unlock the Chrome key.', html_preview_unavailable: 'The preview is unavailable.', office_preview_unavailable: 'The preview is unavailable.',
       terminal_exited: 'The terminal has exited.', terminal_not_found: 'The terminal no longer exists.',
       terminal_unavailable: 'The terminal on this execution device is unavailable.',

@@ -102,6 +102,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -T
 
 macOS 上的 Electron 22.3.27 已通过真实终端界面与工作台移动，覆盖接管、窄窗口、刷新、Vim 中文/emoji 保存和 top 交互退出。`pnpm test:terminal --winpty --legacy` 将同一界面接到 Windows WinPTY；该运行结果仍待补充，字符插入也不代表 Windows 输入法已测。
 
+W11 首次在真实 Win7 SP1（PowerShell 2.0、奇安信天擎）上执行：26.1017.2 下载 26.1019.1 后验签进程等输入管道关闭而超时，原因与修复见兼容方案 4.26；修复版装上后需重跑 W11。
+
 交付阻塞：真实 Win7、裸 SP1 和企业镜像尚未提供；Mac 交叉编译、签名与 NSIS 生成已通过；Windows 安装/CHECKONLY、原生 Rust 构建与签名升级尚未实跑；首版裁减、维护期限和更新地址仍需确认。不能因自动子集通过而将这些项目改成已完成。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

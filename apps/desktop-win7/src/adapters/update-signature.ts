@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享发布者匹配、PowerShell 2.0 验签、文件摘要、父目录锁与安装前回调。
- * [OUTPUT]: 提供签名验证、文件身份与受保护安装启动。
+ * [OUTPUT]: 提供签名验证、文件身份与受保护安装启动；验签进程失败时说明是超时、退出码还是错误输出。
  * [POS]: Win7 更新安全边界；任何验证失败都拒绝安装。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,11 +13,29 @@ import { publisherMatches, validatePublishers } from './publisher-dn.mts'
 import { updateFileLockSource } from './update-file-lock.ts'
 
 export type SignatureRunner = (executable: string, args: string[], options: ExecFileOptions) => Promise<string>
-const run: SignatureRunner = (executable, args, options) => new Promise((resolve, reject) => {
-  execFile(executable, args, { ...options, encoding: 'utf8' }, (error, stdout, stderr) => {
-    if (error || stderr.trim()) reject(new Error('Unable to verify the update signature'))
+/** 下载后验签给 PowerShell 的时间：PowerShell 2.0 冷启动、编译文件锁、校验约 150 MB 的安装包，再加安全软件的检查 */
+export const VERIFY_TIMEOUT_MS = 60_000
+
+/** 失败原因写进错误信息，宿主记进日志：超时、退出码和错误输出要分得清 */
+function runnerFailure(error: (Error & { code?: unknown; killed?: boolean; signal?: unknown }) | null, stderr: string, timeout: number | undefined): Error {
+  const output = stderr.replace(/\s+/g, ' ').trim().slice(0, 300)
+  const reason = error?.killed ? `timed out after ${Math.round((timeout ?? 0) / 1000)} s`
+    : typeof error?.code === 'number' ? `PowerShell exited with code ${error.code}`
+    : error ? (typeof error.code === 'string' ? error.code : error.message)
+    : 'PowerShell wrote to stderr'
+  return new Error(`Unable to verify the update signature: ${reason}${output ? `; stderr: ${output}` : ''}`)
+}
+
+/**
+ * 默认的验签执行器。输入管道必须立即关闭：execFile 给子进程的 stdin 是一直开着的管道，
+ * PowerShell 2.0 输出完结果后还会等它关闭，最后被超时杀掉（命令行另带 -InputFormat None）
+ */
+export const runSignatureVerifier: SignatureRunner = (executable, args, options) => new Promise((resolve, reject) => {
+  const child = execFile(executable, args, { ...options, encoding: 'utf8' }, (error, stdout, stderr) => {
+    if (error || stderr.trim()) reject(runnerFailure(error, stderr, options.timeout))
     else resolve(stdout)
   })
+  child.stdin?.end()
 })
 
 export const updateSignatureScript = `
@@ -97,7 +115,9 @@ function verifierCommand(file: string, windowsDirectory?: string) {
   env.PSModulePath = win32.join(win32.dirname(executable), 'Modules')
   env.MONKEYAI_VERIFY_UPDATE_FILE = file
   env.MONKEYAI_VERIFY_UPDATE_MODE = 'verify'
-  return { executable, args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(updateSignatureScript, 'utf16le').toString('base64')], env }
+  // -InputFormat None：不把输入管道当作命令输入去读。不加时 PowerShell 2.0 会一直等输入管道关闭才退出；
+  // 安装模式用 [Console]::ReadLine() 读授权，不受影响（Win7 实机已验证）
+  return { executable, args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-EncodedCommand', Buffer.from(updateSignatureScript, 'utf16le').toString('base64')], env }
 }
 
 function validateResult(publishers: string[], file: string, sha512: string, stdout: string): void {
@@ -114,7 +134,7 @@ export async function verifyUpdateSignature(publishers: string[], file: string, 
   validatePublishers(publishers)
   const before = await fingerprint(file)
   const { executable, args, env } = verifierCommand(file, options.windowsDirectory)
-  const stdout = await (options.run ?? run)(executable, args, { env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 })
+  const stdout = await (options.run ?? runSignatureVerifier)(executable, args, { env, windowsHide: true, timeout: VERIFY_TIMEOUT_MS, maxBuffer: 64 * 1024 })
   validateResult(publishers, file, before.sha512, stdout)
   if (before.identity !== (await fingerprint(file)).identity) throw new Error('Update changed during signature verification')
   return null
