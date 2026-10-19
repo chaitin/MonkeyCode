@@ -1,17 +1,16 @@
 /**
- * [INPUT]: 依赖 Electron、发布者配置、更新控制器与可选验签、暂停运行时接口、宿主的安装前置条件。
+ * [INPUT]: 依赖 Electron、更新控制器与宿主的安装前置条件。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
- * sessionEnding 供 Windows 会话结束时撤掉这次退出的安装（排队的主动安装、还没启动安装器的受保护安装、退出时安装），过一阵进程还在就恢复。
- * 受保护安装的验签失败以 update_verification_failed 交给界面，具体原因写进日志。
- * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。
+ * sessionEnding 供 Windows 会话结束时撤掉这次退出的安装（排队的主动安装、退出时安装），过一阵进程还在就恢复。
+ * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。两版 Windows 都走 electron-updater 的标准下载与安装；
+ * 兼容版在 Win7 上不核对安装包签名（electron-updater 自己会跳过），只靠 HTTPS 与更新源里的 sha512。
  * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, readFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { app, BrowserWindow, dialog, Notification } from 'electron'
-import { autoUpdater, type NsisUpdater } from 'electron-updater'
-import type { UpdateSecurity } from '../platform'
+import { autoUpdater } from 'electron-updater'
 import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
@@ -63,8 +62,6 @@ export function sessionEnding(): void {
 
 export interface UpdaterOptions {
   override?: string
-  security?: UpdateSecurity
-  prepareInstall?: () => Promise<() => void>
   /** 现在不能安装时返回错误码（例如数据位置迁移已排定），安装请求以它拒绝，已下载的状态不变 */
   canInstall?: () => ErrorCode | undefined
   /** 测试用：会话结束后多久恢复安装 */
@@ -96,12 +93,8 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   }
   if (!app.isPackaged) return inactive('unsupported')
   const override = options.override
-  let guardedInstall: ((silent: boolean) => Promise<void>) | undefined
-  // 会话正在结束：受保护安装在验签与回收运行时之后不再启动安装器
+  // 会话正在结束：这段时间里拒绝新的安装
   let sessionEnded = false
-  const assertSessionActive = () => {
-    if (sessionEnded) throw new Error(ErrorCode.updateSessionEnding)
-  }
   try {
     if (override) {
       const url = new URL(override)
@@ -116,49 +109,6 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       const config = load(readFileSync(file, 'utf8')) as { provider?: string; url?: string } | null
       if (!config?.provider) return inactive('unconfigured')
       if (config.provider === 'generic' && (!config.url || new URL(config.url).hostname === 'updates.monkeyai.example.com')) return inactive('unconfigured')
-    }
-    const security = options.security
-    if (security) {
-      const config = load(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8')) as { publisherName?: string | string[] }
-      const publishers = typeof config?.publisherName === 'string' ? [config.publisherName] : config?.publisherName
-      if (!Array.isArray(publishers) || !publishers.length || publishers.some(name => typeof name !== 'string' || !name.trim())) throw new Error('更新发布者名称缺失')
-      if (!('verifyUpdateCodeSignature' in autoUpdater) || !options.prepareInstall) throw new Error('受保护的 NSIS 安装入口不可用')
-      const nsis = autoUpdater as NsisUpdater
-      // 具体原因（超时、退出码、发布者不符等）只进日志；界面拿到错误码，给出可读的说明
-      nsis.verifyUpdateCodeSignature = async (_names, file) => {
-        try {
-          return await security.verify(publishers, file)
-        } catch (error) {
-          console.warn(`[updater] update signature verification failed: ${error instanceof Error ? error.message : String(error)}`)
-          throw new Error(ErrorCode.updateVerificationFailed)
-        }
-      }
-      nsis.disableWebInstaller = true
-      let downloaded: { file: string; sha512: string } | undefined
-      nsis.on('update-downloaded', event => {
-        const matching = event.files.filter(file => {
-          try { return decodeURIComponent(new URL(file.url, 'https://update.invalid/').pathname).split('/').at(-1) === basename(event.downloadedFile) } catch { return false }
-        })
-        downloaded = matching.length === 1 ? { file: event.downloadedFile, sha512: matching[0]!.sha512 } : undefined
-      })
-      guardedInstall = async silent => {
-        if (!downloaded) throw new Error('更新缺少已校验的安装文件信息')
-        assertSessionActive()
-        let resume: (() => void) | undefined
-        try {
-          await security.install(publishers, downloaded.file, ['--updated', ...(silent ? ['/S'] : []), '--force-run', ...(nsis.installDirectory ? [`/D=${nsis.installDirectory}`] : [])], downloaded.sha512, async () => {
-            // 验签与回收运行时可能要几十秒：期间系统开始关机或注销，就不再启动安装器
-            assertSessionActive()
-            resume = await options.prepareInstall!()
-            assertSessionActive()
-          })
-          app.quit()
-        } catch (error) {
-          resume?.()
-          console.warn(`[updater] protected installation did not start: ${error instanceof Error ? error.message : String(error)}`)
-          throw error
-        }
-      }
     }
     if (!autoUpdater.isUpdaterActive()) return inactive('unsupported')
   } catch (error) { return inactive('error', (error as Error).message) }
@@ -203,13 +153,11 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     }
   }, requiresElevation, {
     preferences,
-    install: guardedInstall,
-    installOnQuit: guardedInstall ? false : undefined,
     // 会话正在结束时同样拒绝：已下载的状态不变，过了宽限期还能再装
     canInstall: () => sessionEnded ? ErrorCode.updateSessionEnding : options.canInstall?.(),
     savePreferences: updates => { writePrefsPatch({ updates }) },
     // NSIS 会终止仍占用安装目录的进程；先走 before-quit，等待 runtime 收尾。
-    scheduleInstall: !guardedInstall && process.platform === 'win32' ? install => {
+    scheduleInstall: process.platform === 'win32' ? install => {
       pendingInstall = install
       app.quit()
     } : undefined,

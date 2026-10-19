@@ -64,14 +64,14 @@
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：定位 runtime、引擎、Office 预览及 DPAPI 程序；安装版从 Resources/bin/ 读取，鸿蒙使用固定 libs/arm64 目录；开发版从 resources/bin/<os>-<arch>/ 读取且允许环境变量覆盖。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
-- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督与更新暂停恢复、页面端点、控制端账号业务代理与原生传输作用域；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。
+- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾）、页面端点、控制端账号业务代理与原生传输作用域；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。
 - `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
 - `tray-menu.ts`：生成中英文托盘动作；更新入口按更新状态显示，安全存储入口由 Linux 宿主提供。
 - `update-controller.ts`：协调更新状态、提醒与偏好持久化；下载就绪后交给宿主调度安装，宿主给出的前置条件不满足时拒绝并保留已下载状态；沿用旧客户端兼容参数，由 Windows 安装器显示主动更新进度并自动重启。
-- `updater.ts`：读取发布者配置，接入可选验签与锁内安装；装配更新源、可信 IPC、定时检查与系统通知；覆盖更新地址时保持单段 Range；Windows 主动更新在 will-quit 阶段启动安装器；迁移排定时拒绝安装，托盘入口用原生对话框说明；迁移数据位置的重启不在退出时安装；Windows 会话结束时撤掉排队的主动安装与退出时安装，正在验签的受保护安装不再启动安装器，新的安装请求以 update_session_ending 拒绝，过了宽限期进程还在就恢复；受保护安装的下载后验签失败以 update_verification_failed 交给界面，原因写进日志。安装器换临时目录的事由安装器自己做（scripts/windows-update-temp.nsh）。
+- `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；两版 Windows 都走 electron-updater 的标准下载与安装，兼容版在 Win7 上不核对安装包签名（electron-updater 自己会跳过），只靠 HTTPS 与 sha512；覆盖更新地址时保持单段 Range；Windows 主动更新在 will-quit 阶段启动安装器；迁移排定时拒绝安装，托盘入口用原生对话框说明；迁移数据位置的重启不在退出时安装；Windows 会话结束时撤掉排队的主动安装与退出时安装，新的安装请求以 update_session_ending 拒绝，过了宽限期进程还在就恢复。安装器换临时目录的事由安装器自己做（scripts/windows-update-temp.nsh）。
 - `web-payload.ts`：界面文件不可读时的原生文案与恢复策略；合并并发提示，提供重载、可用更新与退出，失败后再次唤起可重试。
 - `web-protocol.ts`：主窗口本地资源传输；关键文件读取失败后有限重试，每次重新校验路径，记录失败路径与错误码，耗尽后通知原生恢复入口；错误响应不缓存。
 - `web-security.ts`：校验界面来源、导航与真实路径边界；SPA 路由回落到 index.html，缺失结果保留底层文件错误供协议层诊断。

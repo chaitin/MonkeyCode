@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度、受保护安装与安装前置条件。
+ * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度与安装前置条件。
  * [OUTPUT]: 提供更新控制器（宿主拒绝安装时保留已下载的状态）、偏好校验与发行说明归一函数。
  * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，安装器解释 Windows 重启参数。
  * 偏好由宿主持久化，runtime 不参与更新决策。
@@ -76,9 +76,9 @@ export function createUpdateController(
   updater: AppUpdater,
   notify: (status: UpdateStatus) => void,
   requiresElevation = false,
-  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number; scheduleInstall?: (install: () => void) => void; install?: (silent: boolean) => Promise<void>; installOnQuit?: boolean; canInstall?: () => ErrorCode | undefined } = {},
+  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number; scheduleInstall?: (install: () => void) => void; canInstall?: () => ErrorCode | undefined } = {},
 ) {
-  const base = { installOnQuit: options.installOnQuit ?? !requiresElevation, requiresElevation }
+  const base = { installOnQuit: !requiresElevation, requiresElevation }
   const now = options.now ?? Date.now
   let prefs = readUpdatePreferences(options.preferences)
   let status: UpdateStatus = { state: 'idle', revision: 0, autoDownload: prefs.autoDownload, ...base }
@@ -234,11 +234,8 @@ export function createUpdateController(
         if (disposed || status.state !== 'installing') return
         const install = () => {
           if (disposed || status.state !== 'installing') return
-          // 保留现代安装器的主动更新参数；兼容宿主使用受保护的安装入口。
-          try {
-            if (options.install) void options.install(true).catch(fail)
-            else updater.quitAndInstall(true, true)
-          } catch (error) { fail(error) }
+          // 保留现代安装器的主动更新参数：静默安装，装完自动打开
+          try { updater.quitAndInstall(true, true) } catch (error) { fail(error) }
         }
         try {
           if (options.scheduleInstall) options.scheduleInstall(install)

@@ -110,7 +110,6 @@ export const ErrorCode = {
   updateNotReady: 'update_not_ready',
   updateInProgress: 'update_in_progress', // 更新正在安装、即将退出：这时不能再排定数据位置迁移
   updateSessionEnding: 'update_session_ending', // Windows 会话正在结束（关机、注销）：这次不启动安装器，过一阵还在运行就能再装
-  updateVerificationFailed: 'update_verification_failed', // 兼容版下载的更新包没通过签名验证或验证进程失败：不安装，具体原因在日志里
   invalidUpdatePreference: 'invalid_update_preference',
   invalidUpdateVersion: 'invalid_update_version',
 

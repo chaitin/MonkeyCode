@@ -15,7 +15,7 @@
 沿用的约束：
 
 - 一个仓库、一条主线。Win7 差异放进独立入口和适配层，不复制业务代码，不长期维护分叉分支（`release-gate.mjs` 也要求发行提交在 `origin/main` 上）。
-- 数据密钥、凭据的保护强度不因兼容版降低；更新包验签失败必须阻止安装。
+- 数据密钥、凭据的保护强度不因兼容版降低。更新包原要求验签失败必须阻止安装；4.27 起兼容版不再在客户端核对签名，只靠 HTTPS 与更新源的 sha512。
 - 现代版的行为不因兼容工作改变。先合进主线的改动（4.9 节）都要对现代版零行为差异。
 
 终端迁移按[远程终端技术方案](REMOTE-TERMINAL-PLAN.md)实施。当前工作树已接入 runtime 和 Web，但 Desktop 的旧 node-pty 及打包依赖仍待清理，Go WinPTY 尚无目标机通过证据。迁移后由 Go runtime 持有 WinPTY，保留 DLL、agent、许可及签名；兼容构建继续使用补丁 Go 工具链和 CGO_ENABLED=0。完整程序还须验证新加入的 Goja 与 xterm 内核。Win7 作为控制端不依赖本机 ConPTY，作为执行端须完成 Go WinPTY 与目标机回收验收。不能通过移除终端能力来完成迁移，也不能直接删除现有 WinPTY 发行资源。
@@ -133,7 +133,7 @@ P1 已隔离下表的 Electron 调用。表中业务位置仍保留，具体原�
 
 - 引擎：老分支的 overlay（编码构造改 `New-Object`、工具说明改成 2.0 基线、剪贴板改 Windows Forms）在当前引擎上仍然逐字节适用。变化是 `internal/cli` 现在已经链接进 `cmd/ohmyagent`，剪贴板这处改写成了真正生效的代码。除此之外引擎没有新增 5.x 专有语法；Windows 默认 shell 已经改为 Cmd 工具。
 - 主进程：P1 已将 `fonts.ts` 的 `::new()` 和成员枚举改为 `Add-Type`、`New-Object`、`ForEach-Object`。逐行输出和解析不变；PowerShell 2.0 目标机尚未执行。
-- 更新验签：见 3.2 节。老分支的严格验签适配（`update-signature.ts`、`publisher-dn.ts`、`update-file-lock.ts`）要保留。
+- 更新验签：见 3.2 节。老分支的严格验签适配（`update-signature.ts`、`publisher-dn.ts`、`update-file-lock.ts`）要保留。（4.27 起只保留打包校验用的 `publisher-dn.mts`）
 
 ### 3.7 打包门禁
 
@@ -280,7 +280,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 
 - 产品名 `MonkeyAI Legacy`，appId `com.chaitin.monkeyai.win7`，数据目录 `%APPDATA%\MonkeyAI Legacy`；与现代版数据不共享，也不自动迁移。
 - 构建共用 `MONKEYAI_UPDATE_BASE_URL` 根地址；Win7 自动追加 `/win7/x64/`，现代 Windows 追加 `/win/x64/`。运行时覆盖完整更新地址仍用 `MONKEYAI_WIN7_UPDATE_URL`。
-- 严格验签：只用 PowerShell 2.0 能执行的命令输出结果，验签、读取产品信息和 SHA512 在同一把文件锁下完成，安装前重新核对 feed 摘要。发布者配置缺失就失败，不放行。
+- 严格验签：只用 PowerShell 2.0 能执行的命令输出结果，验签、读取产品信息和 SHA512 在同一把文件锁下完成，安装前重新核对 feed 摘要。发布者配置缺失就失败，不放行。（4.27 起移除）
 - 签名证书与现代版相同，`publisherName` 统一读取 `apps/desktop/electron-builder.yml`。公司名匹配证书 CN，DN 配置逐项匹配指定属性；Win7 机器必须先装 SHA-2 补丁。
 - 版本号与现代版一致，同一个 tag 出两个 Windows 包。
 
@@ -533,7 +533,7 @@ pnpm package --win7 --dir --unsigned
 - 平台视图增加 `detachWhenHidden` 策略，保留主线后台浏览器不挂载、不抢键盘输入的修复。
 - 共享 preload 保留 `saveFile` 与 `dataLocation`。数据启动解析使用宿主自己的名称和环境变量，兼容版的存储位置记录继续独立。
 - 设置分区以纯函数接收平台和能力；Win7 保留存储入口，关闭浏览器控制入口。主线的存储页测试不依赖运行时宿主模块。
-- 更新控制器保留现代安装器的主动进度参数和迁移重启跳过安装的逻辑；Win7 保留严格验签与锁内安装。
+- 更新控制器保留现代安装器的主动进度参数和迁移重启跳过安装的逻辑；Win7 保留严格验签与锁内安装（4.27 起移除）。
 - Win7 未签名文件名采用主线的 `-unsigned` 后缀；命名模板、校验清单、更新索引和安装器 smoke 共用命名规则。
 - WebDAV 按 flavor 选择宿主目录、版本及 `win7/x64` 目标。现代目标保留主线签名降级和上传流程；Win7 tag 保持严格签名。
 
@@ -715,6 +715,14 @@ canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 
 修复：验签命令（下载后与安装前两种模式）加 `-InputFormat None`；下载后验签的执行器立即关闭 stdin，失败时在错误里写明超时、退出码或错误输出摘要；时限从 20 秒放宽到 60 秒，冷启动的实测已用掉一半。宿主把下载后验签的失败记进日志，界面改用 `update_verification_failed` 的中文说明。单测断言命令参数，用等待 stdin 关闭的子进程验证执行器，去掉关闭 stdin 后同一用例按超时失败；Windows CI 上新增经 Node 真实执行验签的用例。
 
 影响：验签在已安装的客户端里执行，26.1017.2 和 26.1019.1 的兼容版都无法应用内更新，需要手动安装一次带此修复的版本，之后自动更新才恢复。
+
+### 4.27 放弃客户端验签，兼容版改走标准更新流程
+
+4.26 修复后，26.1019.2 在真实 Win7 上下载并核对成功，点「重启安装」却失败：安装前复验启动的 PowerShell 立即崩溃（`powershell 已停止工作`，最深帧 `ConsoleControl.GetActiveScreenBufferHandle`），应用报 `Update verifier exited before starting the installer`。原因是安装前复验用 `detached` 启动 PowerShell，Windows 上这意味着没有控制台，PowerShell 2.0 的控制台宿主起不来。同一段代码里传给安装器的参数全部加了引号，NSIS 只认后面跟空格或行尾的 `/S`，带引号的 `"/S"` 不会静默安装。这条安装路径此前从未在真实 Win7 上跑到过。
+
+决定：兼容版不再在客户端核对签名，改走与普通版相同的 electron-updater 下载与安装流程。electron-updater 自带的核对在 Windows 6.1 上会记一条警告并跳过，安装包完整性靠 HTTPS 与更新源里的 sha512；electron-builder 的 `verifyUpdateCodeSignature` 与 `publisherName` 保留，打包时仍核对产物签名者。删除 `update-signature.ts`、`update-file-lock.ts`、共享主进程的 `UpdateSecurity` 与受保护安装、运行时的更新暂停，以及对应测试与错误码。兼容版因此也有了退出时安装。
+
+影响：安装前复验同样在已安装的客户端里执行，26.1019.3 及更早的兼容版都装不上更新，用户需要手动安装一次本版本之后的任何版本。再要恢复签名核对，应在 Go 运行时里直接调用系统接口，不再经过 PowerShell。
 
 ## 5. 从 feat-win7 搬什么
 

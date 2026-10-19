@@ -88,7 +88,7 @@ app.whenReady().then(async()=>{
     assert.throws(scope.assertCurrent,/invalid_sender/,'after renderer reload');assert.equal((await call(remote,'runtime:endpoint')).token,relay.token);
     console.log('RUNTIME_IPC_OK '+JSON.stringify({electron:process.versions.electron,host:process.platform,localEndpoint:true,remoteEndpoint:true,directory:true,remoteStatus:true,broadcast:true,crashRecovery:true}));
   } finally {
-    await runtime.pauseRuntimeForUpdate();
+    await runtime.stopRuntime();
     const destroyed=[local,remote].filter(value=>!value.webContents.isDestroyed()).map(value=>once(value.webContents,'destroyed'));
     local.dispose();remote.dispose();await Promise.all(destroyed);
   }

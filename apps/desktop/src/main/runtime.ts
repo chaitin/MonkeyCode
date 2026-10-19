@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、注入的 WebSocket。
- * [OUTPUT]: 提供含更新暂停与恢复的运行时生命周期、固定页面端点、账号业务代理与原生传输作用域；握手失败重验票据，账号变化清空凭据。
+ * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与原生传输作用域；握手失败重验票据，账号变化清空凭据。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -101,7 +101,6 @@ let activeServerUrl: string | null = null
 let transition: Promise<void> = Promise.resolve()
 let stopping: Promise<void> | null = null
 let quitting = false
-let updatePaused = false
 let restart: RestartState = initialRestartState()
 let backoff: { cancel: () => void } | null = null
 /** 就绪的运行时报来的本机 HTTP 面 */
@@ -207,7 +206,7 @@ async function start(account: Account): Promise<void> {
     idle()
     throw error
   }
-  if (quitting || updatePaused || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
+  if (quitting || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) { closeBrowserRuntime(); idle(); return }
   // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
   // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
   const token = randomBytes(32).toString('base64url')
@@ -335,14 +334,14 @@ function stop(): Promise<void> {
 
 /** 让运行时跟随当前账号：有账号就按它的 profile 跑，没有就停；意外退出后按退避拉起，熔断中不拉起 */
 export function syncRuntimeToAccount(): Promise<void> {
-  if (quitting || updatePaused) return Promise.resolve()
+  if (quitting) return Promise.resolve()
   transition = transition.catch(() => {}).then(async () => {
-    if (quitting || updatePaused) return
+    if (quitting) return
     const account = currentAccount()
     const wanted = account ? profileDir(account.id) : null
     if (wanted === activeProfile && account?.server.url === activeServerUrl && child) return
     await stop()
-    if (quitting || updatePaused || !currentAccount()) return
+    if (quitting || !currentAccount()) return
     const delay = restartDelayMs(restart, Date.now())
     if (delay === null) return
     if (delay > 0) {
@@ -350,7 +349,7 @@ export function syncRuntimeToAccount(): Promise<void> {
       if (!(await waitBackoff(delay))) return
     }
     const latest = currentAccount()
-    if (!quitting && !updatePaused && latest) await start(latest)
+    if (!quitting && latest) await start(latest)
   })
   return transition
 }
@@ -542,18 +541,9 @@ async function readyRuntime(sender: WebContents, rejectedToken?: string): Promis
   return endpoint
 }
 
-/** 安装前暂停并回收运行时；失败时由更新器释放暂停，恢复当前账号。 */
-export async function pauseRuntimeForUpdate(): Promise<() => void> {
-  if (quitting || updatePaused) throw new Error(ErrorCode.runtimeUnavailable)
-  updatePaused = true
-  try { await stop() } catch (error) { updatePaused = false; throw error }
-  let released = false
-  return () => {
-    if (released) return
-    released = true
-    updatePaused = false
-    if (!quitting) void syncRuntimeToAccount()
-  }
+/** 烟测收尾用：停掉运行时子进程，不改变退出状态；正常退出由 before-quit 处理 */
+export function stopRuntime(): Promise<void> {
+  return stop()
 }
 
 /** 本机宿主操作也要检查窗口、账号、进程与主 frame；不采用迟到的旧账号结果。 */

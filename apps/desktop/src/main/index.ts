@@ -45,7 +45,7 @@ import { installLinuxDesktopEntry, linuxDesktopEntryStatus, promptLinuxDesktopEn
 import { showSecureStorageHelp } from './secure-storage-dialog'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
-import { pauseRuntimeForUpdate, bindRuntimeTarget, releaseRuntimeTarget, runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
+import { bindRuntimeTarget, releaseRuntimeTarget, runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { setupDeviceAccess } from './device-access'
 import { setupAccountRequests } from './account-requests'
 import { setupDeviceDirectory } from './device-directory'
@@ -503,7 +503,7 @@ function onReady(): void {
   createTray()
   // 更新器先于窗口装配，资源持续不可读时原生恢复入口才能检查更新。
   // 迁移排定后不再安装：安装器会结束重启后的迁移窗口，迁移完成后的下一次启动再提供安装
-  updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], security: platform.updateSecurity, prepareInstall: pauseRuntimeForUpdate, canInstall: () => migrationScheduled() ? ErrorCode.dataMigrationPending : undefined })
+  updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], canInstall: () => migrationScheduled() ? ErrorCode.dataMigrationPending : undefined })
   createWindow()
   mainWorkbench?.webContents.once('did-finish-load', () => {
     setLoginStorageUnavailableHandler(() => { void showSecureStorageHelp() })

@@ -334,7 +334,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 - loopback 服务：运行时的本机 HTTP 面只绑 127.0.0.1，每次启动换连接 token（经 stdin 交给壳，壳经 IPC 只交给主窗口的主 frame），WebSocket 以子协议带 token 并检查 Origin，`/files` 用签名地址；OAuth 回调同样只绑 127.0.0.1，每次登录换 state，错误的回调不打断等待。
 - 密钥：数据密钥在宿主密钥库（safeStorage），OAuth token 与网关密钥在运行时的凭据文件（用数据密钥封装）与内存；密钥经 stdin 交给运行时，不走环境变量与命令行参数，运行时拉起引擎与 MCP 探测时剥掉自己的凭据环境变量；不进 renderer、不进模型上下文、不进任何 JSON。`MONKEYAI_RUNTIME_BIN`、`MONKEYAI_OHMYAGENT_BIN` 这类换二进制的覆盖只在未打包的开发版生效。本机 MCP 的 headers 与 env 经 `_monkeyai/config/get` 只回传键名（`maskedKeys`），保存时空值表示保留。
 - 内嵌浏览器：禁 file 协议；setPermissionRequestHandler 默认拒绝。
-- 更新：客户端只接受 HTTPS 更新源（本机回环允许 http）；未签名的包只有 sha512 校验，没有发布者校验。Windows 安装器装完后核对 exe 文件版本与 app.asar 哈希等于本次构建，新旧文件混杂时重解一次，仍不符就报错且不启动；更新时安装目录与临时目录不同卷，安装器把旧版卸载程序继承的临时目录换到安装目录所在卷，卸载旧版的改名保持原子；挪过去的路径会超过 MAX_PATH、卷查不到（网络位置）时不换；所有卸载做完、打开应用前还原（[WINDOWS-UPDATE-HARDENING-PLAN.md](WINDOWS-UPDATE-HARDENING-PLAN.md)）。
+- 更新：客户端只接受 HTTPS 更新源（本机回环允许 http）；未签名的包只有 sha512 校验，没有发布者校验；Win7 兼容版不在客户端核对签名（electron-updater 在 Win7 上跳过），只靠 HTTPS 与更新源的 sha512。Windows 安装器装完后核对 exe 文件版本与 app.asar 哈希等于本次构建，新旧文件混杂时重解一次，仍不符就报错且不启动；更新时安装目录与临时目录不同卷，安装器把旧版卸载程序继承的临时目录换到安装目录所在卷，卸载旧版的改名保持原子；挪过去的路径会超过 MAX_PATH、卷查不到（网络位置）时不换；所有卸载做完、打开应用前还原（[WINDOWS-UPDATE-HARDENING-PLAN.md](WINDOWS-UPDATE-HARDENING-PLAN.md)）。
 - 审计：工具调用与审批的原始 RPC 进事件日志。【目标】独立的决策事件；上报只含元数据与用量。
 
 ## 8. 技术栈

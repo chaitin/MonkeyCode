@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 类型、宿主能力契约与 Web 请求类型。
- * [OUTPUT]: 定义宿主身份、传输、更新安全、原生视图、工作台与平台安装接口。
+ * [OUTPUT]: 定义宿主身份、传输、原生视图、工作台与平台安装接口。
  * [POS]: 桌面版本差异边界；业务只能读取已安装实现，平台不依赖主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,14 +31,8 @@ export interface NativeWorkbench {
 
 export type ProtocolHandler = (request: Request) => Response | Promise<Response>
 
-export interface UpdateSecurity {
-  verify(publishers: string[], file: string): Promise<null>
-  install(publishers: string[], file: string, args: string[], sha512: string, beforeLaunch: () => Promise<void>): Promise<void>
-}
-
 export interface DesktopPlatform {
   readonly terminalOptions?: { useConpty?: boolean; useConptyDll?: boolean }
-  readonly updateSecurity?: UpdateSecurity
   readonly features: HostFeatures
   readonly appName: string
   readonly appScheme: string

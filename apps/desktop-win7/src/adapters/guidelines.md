@@ -4,9 +4,7 @@
 
 成员清单：
 
-- `update-signature.ts`：用 PowerShell 2.0 校验签名、发布者与 feed 摘要；锁内等待运行时退出再启动安装；PowerShell 带 -InputFormat None 不读输入管道，下载后验签的执行器立即关闭 stdin，失败时写明超时、退出码或错误输出。
-- `publisher-dn.mts`：更新与打包共用的 ESM 发布者校验；公司名比对 CN，DN 按配置属性匹配，拒绝重复属性与歧义。
-- `update-file-lock.ts`：锁住安装文件和每一级父目录，拒绝重解析点、写入与重命名。
+- `publisher-dn.mts`：打包校验用的 ESM 发布者比对（verify-win7-package.mjs 核对签名者与 app-update.yml 的 publisherName）；公司名比对 CN，DN 按配置属性匹配，拒绝重复属性与歧义。客户端不再在 Win7 上核对更新包签名。
 
 - `platform.ts`：BrowserView 工作台分组、跨窗口移动、导航和固定宿主身份；把 ws 构造器交给 runtime。
 - `install.ts`：在共享业务求值前安装 Win7 平台。

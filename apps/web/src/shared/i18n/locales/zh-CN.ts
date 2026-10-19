@@ -164,7 +164,6 @@ export default {
       update_in_progress: '更新正在安装，应用即将重启。请在更新完成后再更改数据存储位置。',
       data_migration_pending: '数据存储位置的迁移已经排定，会在应用下次启动时进行。请在迁移完成后再安装更新。',
       update_session_ending: '系统正在关机、注销或要求关闭应用，这次没有安装更新。稍后可以再安装。',
-      update_verification_failed: '更新包没有通过签名验证，这次没有安装。请点「重新下载」再试；仍然失败时，请获取最新安装包手动安装。',
       workspace_host_unavailable: '当前环境不支持工作区功能。', browser_unavailable: '内置浏览器不可用。', chrome_import_unavailable: '本机解密程序不可用或无法解开 Chrome 的密钥。', html_preview_unavailable: '预览不可用。', office_preview_unavailable: '预览不可用。',
       terminal_exited: '终端已退出。', terminal_not_found: '终端已不存在。',
       terminal_unavailable: '当前执行设备的终端暂不可用。',

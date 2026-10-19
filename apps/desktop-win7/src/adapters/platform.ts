@@ -7,7 +7,6 @@
 import { BrowserView, BrowserWindow, protocol, session } from 'electron'
 import WebSocket from 'ws'
 import type { DesktopPlatform, NativeView, NativeWorkbench } from '../../../desktop/src/platform'
-import { verifyUpdateSignature, installVerifiedUpdate } from './update-signature'
 import { features } from '../features'
 import { fetch } from './fetch'
 import { registerProtocol } from './protocol'
@@ -48,10 +47,6 @@ function nativeView(owner: () => BrowserWindow, webPreferences: Electron.WebPref
 export const platform: DesktopPlatform = {
   features,
   terminalOptions: { useConpty: false, useConptyDll: false },
-  updateSecurity: {
-    verify: verifyUpdateSignature,
-    install: (publishers, file, args, sha512, beforeLaunch) => installVerifiedUpdate(publishers, file, args, sha512, { beforeLaunch }),
-  },
   appName: 'MonkeyAI Legacy',
   appScheme: 'monkeyai-legacy',
   developmentAppScheme: 'monkeyai-legacy-dev',

@@ -70,6 +70,7 @@ win:
   target:
     - target: nsis
       arch: x64
+  # electron-updater 自带的签名核对在 Win7（6.1）上会跳过；保留它和 publisherName，打包时仍核对产物签名者
   verifyUpdateCodeSignature: true
   signtoolOptions:
     sign: ../desktop/scripts/win-sign.cjs
