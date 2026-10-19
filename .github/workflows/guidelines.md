@@ -16,7 +16,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 签名凭据缺失只降级不失败，因此正式发版前要确认 job 日志里没有降级 warning。
 签名与公证值仅交给签名模式的预检和打包步骤；打包脚本再只把它们交给 electron-builder 子进程。Windows 签名验证步骤只在签名模式运行。
 
-鸿蒙是独立的 `ohos` job，不并进 desktop 的 build matrix：容器镜像是 `harmonyos-app-builder`（内含 DevEco command-line-tools 与官方 Electron OHOS 运行时），打包工具是 hvigor 而不是 electron-builder，产物是 HAP 与 AGC 用的 .app。镜像名编码 DevEco 与 Electron 的版本，因为 `compatibleSdkVersion`、签名 `compatibleVersion` 与运行时三者必须配套。签名凭据缺 `OHOS_CERT_BASE64`/`OHOS_PROFILE_BASE64`/`OHOS_KEY_PWD`/`OHOS_STORE_PWD` 任一项即降级为 `--unsigned`，只出未签名 HAP。
+鸿蒙是独立的 `ohos` job，不并进 desktop 的 build matrix：容器镜像是 `harmonyos-app-builder`（内含 DevEco command-line-tools 与官方 Electron OHOS 运行时），打包工具是 hvigor 而不是 electron-builder，产物是 HAP 与 AGC 用的 .app。镜像名编码 DevEco 与 Electron 的版本，因为 `compatibleSdkVersion`、签名 `compatibleVersion` 与运行时三者必须配套。签名凭据缺 `OHOS_CERT_BASE64`/`OHOS_PROFILE_BASE64`/`OHOS_KEY_PWD`/`OHOS_STORE_PWD` 任一项即降级为 `--unsigned`，只出未签名 HAP。版本不在这里设：`package-ohos.mjs` 从 `apps/desktop/package.json` 的 version 推导 `versionName` 与 `versionCode`，发版时同一个值已由 `pnpm release:prepare` 写进 `harmony/AppScope/app.json5`。
 Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
 Linux 在 Node 安装后执行终端 race、Chromium 界面及校准链路压力测试。现代 Windows 验证 ConPTY 界面与强制 WinPTY；win7 job 验证强制 WinPTY 和 Electron 22 界面。真实 Web 服务经 WS/yamux 驱动原生 PTY；这些 CI 定义仍须运行，不能代替 Win7 目标机验收。
