@@ -17,36 +17,13 @@ import { isMain } from './is-main.mjs'
 import { seedHarmonyProject } from './harmony-hap-dep-seed.mjs'
 import { signOhosArtifacts } from './harmony-hap-sign.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
-import { isValidVersion, parseVersion } from './version-format.mjs'
+import { versionCodeOf } from './version-format.mjs'
 import { resolveSigningMode } from './signing-mode.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** HarmonyOS versionCode 是 32 位有符号整数 */
-const HARMONY_VERSION_CODE_MAX = 2_147_483_647
-
-/**
- * HarmonyOS 的 versionCode 是 32 位有符号整数（上限 2147483647），且每次上架必须严格递增。
- *
- * 直接拼 YYMMDD + zz：`YY×10^6 + MM×10^4 + DD×10^2 + zz`，例 26.1016.7 → 26101607。
- * 位数固定八位，最大 99123199，远低于上限；日期位单调，zz 两位所以同一天内也单调。
- *
- * 与 desktop 的 `YY.MDD.N` 只差一个前导零：MDD 的 904 就是 MM=9、DD=04，
- * 所以这里用 parseVersion 解出来的 month/day 各补两位，不要拿 MDD 直接乘。
- *
- * zz 只留两位，因此当天第 100 个包开始无法映射 —— 上游允许到 65535，
- * 但一天发 100 个包不现实，遇到时报错好过悄悄生成重复的 versionCode。
- */
-export function versionCodeOf(version) {
-  const parsed = parseVersion(version)
-  if (!isValidVersion(parsed)) throw new Error(`版本号 ${version} 不是合法的 YY.MDD.N，无法映射成 HarmonyOS versionCode`)
-  if (parsed.build > 99) {
-    throw new Error(`版本号 ${version} 的当天序号 ${parsed.build} 超过 99：HarmonyOS 的 versionCode 用两位表示当天序号（YYMMDDzz）`)
-  }
-  const code = (parsed.year % 100) * 1_000_000 + parsed.month * 10_000 + parsed.day * 100 + parsed.build
-  if (code > HARMONY_VERSION_CODE_MAX) throw new Error(`版本号 ${version} 映射出的 versionCode ${code} 超过 HarmonyOS 上限 ${HARMONY_VERSION_CODE_MAX}`)
-  return code
-}
+// 映射规则在 version-format（纯函数、无 fs），这里转出去，调用点不用改
+export { versionCodeOf }
 
 /**
  * 把版本写进 app.json5。包名可选由 OHOS_BUNDLE_NAME 覆盖（默认用仓库里的值）；

@@ -9,8 +9,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { nextVersion, runVersionCommand } from './version.mjs'
-import { VERSION_TIME_ZONE, calendarDate, compareVersions, dateKey, isValidVersion, parseVersion } from './version-format.mjs'
+import { nextVersion, runVersionCommand, writeDesktopVersions } from './version.mjs'
+import { VERSION_TIME_ZONE, calendarDate, compareVersions, dateKey, isValidVersion, parseVersion, versionCodeOf } from './version-format.mjs'
 
 const at = text => new Date(`${text}T12:00:00Z`)
 
@@ -86,4 +86,48 @@ test('the command rewrites only the desktop package version inside the given roo
   assert.match(runVersionCommand(['2026-09-10'], root), /-> 26\.910\.5/)
   assert.throws(() => runVersionCommand(['v26.231.1'], root), /版本不像日期/)
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, '26.910.5', 'a rejected input leaves the file alone')
+})
+
+test('HarmonyOS versionCode 是 YYMMDD + 两位当天序号', () => {
+  assert.equal(versionCodeOf('26.1016.7'), 26101607)
+  assert.equal(versionCodeOf('26.904.1'), 26090401, 'MDD 不补零，但 MM/DD 各自要补两位')
+  assert.equal(versionCodeOf('26.101.1'), 26010101)
+  // 当天序号超过两位就没法映射，必须报错而不是悄悄生成重复的 versionCode
+  assert.throws(() => versionCodeOf('26.1016.100'), /超过 99/)
+  assert.throws(() => versionCodeOf('26.231.1'), /不是合法的/)
+})
+
+test('发版时鸿蒙的 app.json5 跟着一起改', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-harmony-version-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  mkdirSync(join(root, 'harmony/AppScope'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1019.4' }, null, 2) + '\n')
+  // 带注释的 JSON5：只能按字段名替换，整体解析再写回会把注释丢掉
+  writeFileSync(join(root, 'harmony/AppScope/app.json5'), [
+    '{',
+    '  "app": {',
+    '    "bundleName": "com.chaitin.monkeyai",',
+    '    // 版本由 scripts/version.mjs 统一写',
+    '    "versionCode": 26101702,',
+    '    "versionName": "26.1017.2",',
+    '  },',
+    '}',
+    '',
+  ].join('\n'))
+  const files = writeDesktopVersions(root, '26.1019.5')
+  assert.deepEqual(files, ['apps/desktop/package.json', 'harmony/AppScope/app.json5'])
+  const app = readFileSync(join(root, 'harmony/AppScope/app.json5'), 'utf8')
+  assert.match(app, /"versionName": "26\.1019\.5"/)
+  assert.match(app, /"versionCode": 26101905/)
+  assert.match(app, /版本由 scripts\/version\.mjs 统一写/, '注释要保留')
+  assert.equal(JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8')).version, '26.1019.5')
+})
+
+test('没有鸿蒙工程时发版照常进行', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-no-harmony-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1019.4' }) + '\n')
+  assert.deepEqual(writeDesktopVersions(root, '26.1019.5'), ['apps/desktop/package.json'])
 })
