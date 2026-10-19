@@ -107,7 +107,7 @@ test('the log rotates by size and keeps a bounded history in order', t => {
 test('diagnostics IPC reports versions with the log location and opens the log folder', async t => {
   const f = fixture(t)
   f.logging.setupLogging(f.dir)
-  f.logging.setupDiagnosticsIpc(() => 'ready')
+  f.logging.setupDiagnosticsIpc(() => 'ready', () => ({ osName: 'linux', osVersion: '6.0.0', hostname: 'dev-box' }))
   const info = await f.handlers.get('diagnostics:get')()
   assert.equal(info.name, 'MonkeyAI Test')
   assert.equal(info.version, '1.2.3')
@@ -140,7 +140,7 @@ function viewportDiagnostic() {
 test('viewport diagnostics pass through preload into main.log with structural fields only', async t => {
   const f = fixture(t)
   f.logging.setupLogging(f.dir)
-  f.logging.setupDiagnosticsIpc(() => 'ready')
+  f.logging.setupDiagnosticsIpc(() => 'ready', () => ({ osName: 'linux', osVersion: '6.0.0', hostname: 'dev-box' }))
   let host
   const electron = {
     contextBridge: { exposeInMainWorld: (_name, value) => { host = value } },
@@ -174,7 +174,7 @@ test('viewport diagnostics pass through preload into main.log with structural fi
 test('viewport diagnostic IPC rejects malformed, oversized and contradictory records before logging', t => {
   const f = fixture(t)
   f.logging.setupLogging(f.dir)
-  f.logging.setupDiagnosticsIpc(() => 'ready')
+  f.logging.setupDiagnosticsIpc(() => 'ready', () => ({ osName: 'linux', osVersion: '6.0.0', hostname: 'dev-box' }))
   const report = f.handlers.get('diagnostics:native-viewport')
   const before = readFileSync(f.file, 'utf8')
   for (const mutate of [

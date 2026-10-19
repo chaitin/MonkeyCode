@@ -29,6 +29,14 @@
         "path": "libs/arm64-v8a/rg"
       }
     ],
+    "requestPermissions": [
+      {
+        // 读用户在「关于本机」里设置的设备名（settings.display.DEVICE_NAME）。
+        // system_basic：apl=normal 的 Profile 不带 ACL 时会被 hvigor 过滤，
+        // 那时 settings 返回出厂默认名，主进程回退到 OH_GetMarketName，功能不受影响。
+        "name": "ohos.permission.READ_LOCAL_DEVICE_NAME"
+      }
+    ],
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",

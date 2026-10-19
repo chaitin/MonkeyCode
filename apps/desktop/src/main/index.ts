@@ -64,6 +64,7 @@ import { trayMenuTemplate } from './tray-menu'
 import { sessionEnding, setupUpdater, type UpdaterHandle } from './updater'
 import { setupSessionNotifications } from './session-notifications'
 import { persistFileAccess, restoreProjectAccess } from './ohos-file-access'
+import { deviceName, osName as platformOsName, osVersion } from './os-info'
 import { listSystemFonts } from './fonts'
 import { locationPaths, resolveStartup, type Startup } from './data-location'
 import { runMigration, runRecovery } from './data-migration'
@@ -294,7 +295,9 @@ function applyTrayMenu(status = updater?.getStatus()): void {
     ...(process.platform === 'linux' ? { secureStorageHelp: () => { void showSecureStorageHelp() } } : {}),
   }
   // 更新器没真正启用时（更新源缺失或配置有误）check/download/install 都是空实现，这一项不能出现在菜单里
-  tray?.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(locale, actions, updater?.active ? status : undefined)))
+  // 鸿蒙的系统托盘会在应用菜单后追加自己的「退出」，见 tray-menu.ts 的 quitInMenu
+  const quitInMenu = (process.platform as string) !== 'ohos'
+  tray?.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate(locale, actions, updater?.active ? status : undefined, quitInMenu)))
 }
 
 // 资源重试耗尽后使用原生界面；窗口关联保证提示不会被随后显示的白屏盖住。
@@ -411,7 +414,7 @@ function onReady(): void {
   // Linux Wayland 的窗口图标要 .desktop，AppImage 不自带系统入口；查询随时可用，安装只在该平台成功
   handle('linux:desktopEntry:status', none, () => linuxDesktopEntryStatus())
   handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry())
-  setupDiagnosticsIpc(runtimeStatus)
+  setupDiagnosticsIpc(runtimeStatus, () => ({ osName: platformOsName(), osVersion: osVersion(), hostname: deviceName() }))
 
   desktopPlatform().registerAppProtocol(WEB_SCHEME, createWebProtocolHandler({
     webDir,
