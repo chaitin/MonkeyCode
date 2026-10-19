@@ -602,6 +602,8 @@ export const settingsEn = {
     details: 'Environment',
     detailsHint: 'Versions and data folders',
     platform: 'Platform',
+    osVersion: 'OS version',
+    hostname: 'Hostname',
     version: 'Version',
     engine: 'Engine',
     protocol: 'Protocol version',
