@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 提供 Work 与 Design 新建会话页面，按任务类型展示设计资源，并同步提交所选项目身份与目录。
+ * [OUTPUT]: 提供普通任务与设计任务的新建会话页面，标题只显示产品名，按任务类型展示设计资源，并同步提交所选项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -170,7 +170,8 @@ export function HomePage() {
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
-          <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={`${productName} ${designMode ? 'Design' : 'Work'}`}>{productName} {designMode ? 'Design' : 'Work'}</span></h1>
+          {/* 只显示产品名：服务器可以自定义名称，拼上 Work / Design 常常读不通，任务类型由下面的切换显示 */}
+          <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></h1>
           {host.features?.design !== false && <DesignTaskPicker active={designMode} designUnavailable={remote ? t('design.remoteUnavailable') : undefined} onChange={(active) => {
             if (remote && active) return
             setDesignMode(active)
