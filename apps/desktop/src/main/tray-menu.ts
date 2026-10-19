@@ -86,15 +86,20 @@ export function trayUpdateItem(locale: Locale, actions: TrayActions, status?: Up
   }
 }
 
-/** Menu.buildFromTemplate 的模板；纯数据，便于测试 */
-export function trayMenuTemplate(locale: Locale, actions: TrayActions, status?: UpdateStatus): TrayItem[] {
+/**
+ * Menu.buildFromTemplate 的模板；纯数据，便于测试。
+ *
+ * `quitInMenu` 为 false 时不放「退出」项：鸿蒙的状态栏托盘由系统在应用菜单之后
+ * 自动追加一个「退出」（走 TrayExitResponse，仍然会经过应用的退出流程），
+ * 我们自己再放一个就出现两个「退出」。
+ */
+export function trayMenuTemplate(locale: Locale, actions: TrayActions, status?: UpdateStatus, quitInMenu = true): TrayItem[] {
   const labels = TRAY_LABELS[locale]
   const update = trayUpdateItem(locale, actions, status)
   return [
     { label: labels.show, click: actions.show },
     ...(update ? [{ type: 'separator' as const }, update] : []),
     ...(actions.secureStorageHelp ? [{ label: labels.secureStorageHelp, click: actions.secureStorageHelp }] : []),
-    { type: 'separator' },
-    { label: labels.quit, click: actions.quit },
+    ...(quitInMenu ? [{ type: 'separator' as const }, { label: labels.quit, click: actions.quit }] : []),
   ]
 }

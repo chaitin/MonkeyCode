@@ -122,3 +122,11 @@ test('产品名按文案语言取：中文叫百智办公，英文叫 MonkeyAI�
   assert.equal(productName(resolveLocale(undefined, 'zh-TW')), '百智办公')
   assert.equal(productName(resolveLocale('en-US', 'zh-CN')), 'MonkeyAI')
 })
+
+test('鸿蒙不自己放退出项：系统托盘会追加一个', () => {
+  const { actions: handlers } = actions()
+  const menu = trayMenuTemplate('zh-CN', handlers, undefined, false)
+  assert.deepEqual(menu.map((item) => item.label ?? item.type), ['显示百智办公'])
+  // 其他平台保持原样
+  assert.deepEqual(trayMenuTemplate('zh-CN', handlers, undefined, true).map((item) => item.label ?? item.type), ['显示百智办公', 'separator', '退出'])
+})
