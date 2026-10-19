@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话与项目投影、设置入口、SidebarBrand、DeviceSwitcher 和名称表单。
- * [OUTPUT]: 提供设备切换、会话导航、项目操作、批量选择和设置入口。
+ * [INPUT]: 依赖会话与项目投影、设置入口、SidebarBrand、DeviceSwitcher、名称表单和壳层传入的宽度保存回调。
+ * [OUTPUT]: 提供设备切换、会话导航、项目操作、批量选择、设置入口，以及右缘手柄的点击折叠与拖动调宽。
  * [POS]: 工作台侧栏组合层；品牌展示与项目名称表单由子组件承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,6 +80,7 @@ import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { host } from '@/services/host'
 import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
+import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { pointAnchor } from '@/shared/ui/pointAnchor'
@@ -93,7 +94,8 @@ const selectable = (s: SessionSummary) => s.status !== 'running'
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 
-export function AppSidebar() {
+// 侧栏宽度由壳层保存：右缘手柄拖完把像素宽度交给 onResize，壳层写偏好并通过 --sidebar-width 应用回来
+export function AppSidebar({ onResize }: { onResize?: (width: number) => void } = {}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -614,7 +616,8 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-      <SidebarRail />
+      {/* 右缘手柄：点击折叠或展开，拖动调宽；宽度范围和偏好校验用同一对常量 */}
+      <SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} title={t('nav.sidebarRail')} />
       <DropdownMenu open={rowMenuOpen && Boolean(menuSession || menuProject)} onOpenChange={(open) => setRowMenuOpen(open)}>
         <DropdownMenuContent anchor={rowMenu ? pointAnchor(rowMenu.x, rowMenu.y) : undefined} side="bottom" align="start" sideOffset={2} className="sidebar-popup">
           {menuSession ? sessionMenu(menuSession) : menuProject ? projectMenu(menuProject) : null}

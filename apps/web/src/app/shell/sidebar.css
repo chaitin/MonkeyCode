@@ -23,6 +23,17 @@
   box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
 }
 
+/* 右缘手柄一半压在容器外，被上面的 overflow: hidden 切掉，露在侧栏里的是靠内的 8px。组件默认把那道 2px 的线画在
+   手柄正中，正好落在切掉的那一侧，悬停时只有光标变了、线看不见。把线挪到内侧那半，悬停和拖动中都亮着：
+   光标说"能拖"，线说"从这里拖"。 */
+.app-sidebar [data-slot='sidebar-rail']::after {
+  inset-inline-start: auto;
+  inset-inline-end: 50%;
+}
+.group[data-resizing] .app-sidebar [data-slot='sidebar-rail']::after {
+  background: var(--sidebar-border);
+}
+
 /* 收起态是贴边的窄图标栏，不带阴影。 */
 .group[data-collapsible='icon'] .app-sidebar[data-slot='sidebar-container'] {
   overflow: visible;

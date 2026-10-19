@@ -28,7 +28,7 @@
 - `select.tsx`：选择列表。
 - `separator.tsx`：分隔线。
 - `sheet.tsx`：基于 Dialog 的边缘抽屉。
-- `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文。
+- `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 点击切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。
 - `skeleton.tsx`：加载占位。
 - `sonner.tsx`：主题化提示消息出口。
 - `spinner.tsx`：加载旋转图标。

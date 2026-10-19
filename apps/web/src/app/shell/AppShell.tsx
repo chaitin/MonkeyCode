@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板与凭证配置弹窗。
- * [OUTPUT]: 提供工作台布局与当前账号的窗口标题同步。
+ * [OUTPUT]: 提供工作台布局（含侧栏展开状态与拖出的宽度）与当前账号的窗口标题同步。
  * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,8 @@ export function AppShell() {
   const branding = useBranding()
   useBrandingTitle(branding)
   const sidebarOpen = usePrefs((s) => s.sidebarOpen)
+  // 拖过手柄才有值；没有就让组件用默认的 16rem
+  const sidebarWidth = usePrefs((s) => s.sidebarWidth)
   const update = usePrefs((s) => s.update)
   const prefWorkspaceChatSide = usePrefs((s) => s.workspaceChatSide)
   const context = useContextPanel()
@@ -58,12 +60,13 @@ export function AppShell() {
     <SidebarProvider
       className="app-shell"
       // 收起态图标栏。3rem 对齐 sidebar.css 里 32px 按钮的 8px 侧内边距，紧凑但不贴边。
-      style={{ '--sidebar-width-icon': '3rem' } as CSSProperties}
+      // 展开宽度跟着偏好走：侧栏右缘手柄拖完把像素宽度存回来，下次启动照旧。
+      style={{ '--sidebar-width-icon': '3rem', ...(sidebarWidth ? { '--sidebar-width': `${sidebarWidth}px` } : null) } as CSSProperties}
       open={sidebarOpen}
       onOpenChange={(open) => update({ sidebarOpen: open })}
     >
       <GlobalHotkeys />
-      <AppSidebar />
+      <AppSidebar onResize={(width) => update({ sidebarWidth: width })} />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <OperationRecovery />
         <div className={cardWorkspace ? `workspace-stage${workspaceChatSide === 'right' ? ' is-chat-right' : ''}` : 'workspace-stage-slot'}>

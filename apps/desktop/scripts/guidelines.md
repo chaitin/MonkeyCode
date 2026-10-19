@@ -70,7 +70,7 @@
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
 - `office-preview-host.test.mjs`：验证文件拉取、缓存与上传流程，以及预览视图隔离、撤销和数量上限。
 - `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。
-- `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；主题色只校验标识形状，不改原生外观。
+- `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；主题色只校验标识形状，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
 - `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
 - `preview-page-turn.test.mjs`：验证 preview-page-turn 的行为。

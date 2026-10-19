@@ -59,17 +59,22 @@ const brandingLoader = createSourceLoader({
   '@/services/host': { host: { getBranding: async ({ url }: { url: string }) => ({ productName: url === 'https://a.invalid' ? '百智办公' : '另一产品', workspaceName: '团队' }) } },
 })
 const hostFeatures = { browserControl: true }
+// 偏好可改、写入可查：侧栏宽度那条测试要看壳层读了什么、存了什么
+const prefWrites: Record<string, unknown>[] = []
+const prefs: Record<string, unknown> = { sidebarOpen: true, update(patch: Record<string, unknown>) { prefWrites.push(patch) } }
+let sidebarProps: { onResize?: (width: number) => void } = {}
 const dependencies: Record<string, unknown> = {
   '@/services/host': { host: { features: hostFeatures } },
   react: React,
   'react/jsx-runtime': require('react/jsx-runtime'),
   'react-resizable-panels': panels,
   'react-router': { useNavigate: () => () => {}, Outlet: () => React.createElement('textarea', { defaultValue: 'Draft' }) },
-  '@monkeyai/ui/components/sidebar': { SidebarProvider: Wrapper, SidebarInset: Wrapper },
+  // Provider 替身只保留 style：侧栏宽度是以 CSS 变量传下去的
+  '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/pages/settings/sections/ConnectorSetupDialog': { ConnectorSetupDialog: Empty },
-  '@/shared/prefs/store': { usePrefs: (select: any) => select({ sidebarOpen: true, update() {} }) },
+  '@/shared/prefs/store': { usePrefs: (select: any) => select(prefs) },
   '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
   '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },
@@ -77,7 +82,7 @@ const dependencies: Record<string, unknown> = {
   '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => React.createElement('div', { 'data-browser-control': true }) },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [] } } }) },
-  './AppSidebar': { AppSidebar: Empty },
+  './AppSidebar': { AppSidebar: (props: typeof sidebarProps) => { sidebarProps = props; return null } },
   './WorkspaceChatDock': { WorkspaceChatDock: Empty },
   '@/features/workspace/WorkspacePanel': { WorkspacePanel: ({ browserControl }: { browserControl?: React.ReactNode }) => React.createElement('div', null, 'Workspace', browserControl) },
   '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
@@ -167,4 +172,20 @@ test('关闭浏览器控制能力时保留工作区而不挂载控制面板', as
   hostFeatures.browserControl = true
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
   assert.ok(container.querySelector('[data-browser-control]'))
+})
+
+test('侧栏宽度偏好写进 --sidebar-width，手柄拖完的宽度存回偏好', async t => {
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  t.after(async () => { delete prefs.sidebarWidth; prefWrites.length = 0; await React.act(async () => root.unmount()); container.remove() })
+  await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  const shell = container.querySelector<HTMLElement>('[data-shell]')!
+  assert.equal(shell.style.getPropertyValue('--sidebar-width'), '', '没拖过时不设宽度，组件用默认值')
+  assert.equal(shell.style.getPropertyValue('--sidebar-width-icon'), '3rem')
+  // 手柄松手：壳层把像素宽度存进偏好，再以 CSS 变量应用回来
+  sidebarProps.onResize!(333)
+  assert.deepEqual(prefWrites.at(-1), { sidebarWidth: 333 })
+  prefs.sidebarWidth = 333
+  await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  assert.equal(shell.style.getPropertyValue('--sidebar-width'), '333px')
 })

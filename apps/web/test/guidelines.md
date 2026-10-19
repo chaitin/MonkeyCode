@@ -170,7 +170,7 @@
 - `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
 - `pending-messages.test.ts`：回归场景包括：compact queue supports keyboard movement, native dragging, sending and collapsing。
-- `prefs-store.test.ts`：回归场景包括：saved themes agree with native appearance and invalid values default to following the system；下线或非法的主题色退回墨色。
+- `prefs-store.test.ts`：回归场景包括：saved themes agree with native appearance and invalid values default to following the system；下线或非法的主题色退回墨色；侧栏宽度只在 200–480 内恢复，拖完的宽度原样转发宿主。
 - `project-sort.test.ts`：回归场景包括：a project sorts its own tasks by created or updated time in either direction, and remembers the choice。
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
@@ -195,6 +195,7 @@
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click。
 - `session-status.test.ts`：回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
 - `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含折叠项目的圆点合成）。
+- `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；没接 `onResize` 时仍是点击切换。
 - `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
 - `sidebar-update.test.ts`：回归场景包括：the sidebar entry follows what the user already decided about this version；the settings row grows an update entry that opens only the update dialog（点击只开更新弹窗，不连带打开设置，避免设置弹窗盖住它）。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
@@ -215,7 +216,7 @@
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。
 - `workspace-files.test.ts`：跨平台文件导航与读取恢复；目标终端按协商开放，恢复不创建，缺能力时不挂载，远程浏览器仍隔离。
-- `workspace-layout.test.ts`：验证关闭宿主控制能力时不挂载控制面板；验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器。
+- `workspace-layout.test.ts`：验证关闭宿主控制能力时不挂载控制面板；验证面板切换保留草稿，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好。
 
 [helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。
 

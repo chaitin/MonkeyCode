@@ -16,12 +16,20 @@ export type Accent = (typeof ACCENTS)[number]
 export type Locale = 'zh-CN' | 'en-US'
 export type DesignChatSide = 'left' | 'right'
 
+/** 侧栏手柄能拖出的宽度范围（像素）；桌面宿主的白名单用同一对数字，改一处要改两处 */
+export const SIDEBAR_WIDTH_MIN = 200
+export const SIDEBAR_WIDTH_MAX = 480
+const DESIGN_CHAT_WIDTH_MIN = 320
+const DESIGN_CHAT_WIDTH_MAX = 960
+
 export interface Prefs {
   theme: Theme
   /** 强调色，与明暗模式独立组合 */
   accent: Accent
   locale: Locale
   sidebarOpen: boolean
+  /** 用户拖动过的侧栏宽度（像素）；未设置时用组件默认的 16rem，所以默认值不落盘 */
+  sidebarWidth?: number
   /** 设计会话里对话栏停在画布的哪一侧 */
   designChatSide: DesignChatSide
   /** 普通任务打开工作区时，对话卡片停在哪一侧 */
@@ -44,11 +52,18 @@ export const DEFAULT_PREFS: Prefs = {
 
 const KEYS = Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]
 
+/** 拖出来的宽度只在范围内恢复：越界或不是数字就当没拖过，回到默认宽度 */
+function boundedWidth(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? Math.round(value) : undefined
+}
+
 function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   const out: Partial<Prefs> = {}
-  if (typeof raw.designChatWidth === 'number' && Number.isFinite(raw.designChatWidth) && raw.designChatWidth >= 320 && raw.designChatWidth <= 960) {
-    out.designChatWidth = Math.round(raw.designChatWidth)
-  }
+  // 可选键不在 DEFAULT_PREFS 里，单独校验
+  const sidebarWidth = boundedWidth(raw.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)
+  if (sidebarWidth !== undefined) out.sidebarWidth = sidebarWidth
+  const designChatWidth = boundedWidth(raw.designChatWidth, DESIGN_CHAT_WIDTH_MIN, DESIGN_CHAT_WIDTH_MAX)
+  if (designChatWidth !== undefined) out.designChatWidth = designChatWidth
   for (const key of KEYS) {
     const value = raw[key]
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark') continue

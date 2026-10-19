@@ -33,6 +33,7 @@ export default {
     home: 'Home',
     search: 'Search sessions',
     showSidebar: 'Show sidebar',
+    sidebarRail: 'Click to toggle the sidebar, drag to resize',
     account: 'Account',
     logout: 'Sign out',
     language: 'Language',

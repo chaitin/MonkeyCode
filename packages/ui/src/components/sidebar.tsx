@@ -213,10 +213,11 @@ function Sidebar({
       onPointerLeave={expandOnHover ? () => { setHovered(false); setHoverSuppressed(false) } : undefined}
     >
       {/* This is what handles the sidebar gap on desktop */}
+      {/* 拖手柄调宽时（data-resizing）占位和容器都不做宽度过渡，跟手 */}
       <div
         data-slot="sidebar-gap"
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
+          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear group-data-[resizing]:transition-none",
           "group-data-[layout-collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -228,7 +229,7 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
+          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear group-data-[resizing]:transition-none data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -275,8 +276,93 @@ function SidebarTrigger({
   )
 }
 
-function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar()
+// 手柄一直画着调宽光标，所以给了 onResize 就真的能拖：拖动中直接改 wrapper 上的 --sidebar-width，松手把最终像素宽度
+// 交给调用方保存；没拖出距离的按下仍是一次点击，照旧切换折叠。折叠态里拖动先把侧栏钉开，再跟着指针走。
+const RESIZE_DRAG_THRESHOLD = 3
+
+function SidebarRail({
+  className,
+  onClick,
+  onPointerDown,
+  onResize,
+  minWidth = 200,
+  maxWidth = 480,
+  ...props
+}: React.ComponentProps<"button"> & {
+  /** 提供后手柄可拖动调宽；回调的是松手时的像素宽度，已夹在 minWidth 与 maxWidth 之间 */
+  onResize?: (width: number) => void
+  minWidth?: number
+  maxWidth?: number
+}) {
+  const { toggleSidebar, open, setOpen, isMobile } = useSidebar()
+  // 松手后浏览器还会补一次 click，刚拖完不能顺手把侧栏折叠了
+  const dragged = React.useRef(false)
+  const stopRef = React.useRef<(() => void) | null>(null)
+  React.useEffect(() => () => stopRef.current?.(), [])
+
+  const startResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+    onPointerDown?.(event)
+    dragged.current = false
+    if (!onResize || isMobile || event.button !== 0 || event.defaultPrevented) return
+    const rail = event.currentTarget
+    const wrapper = rail.closest<HTMLElement>('[data-slot="sidebar-wrapper"]')
+    const root = rail.closest<HTMLElement>('[data-slot="sidebar"]')
+    const container = rail.closest<HTMLElement>('[data-slot="sidebar-container"]')
+    if (!wrapper || !root || !container) return
+    stopRef.current?.()
+    event.preventDefault()
+    const pointerId = event.pointerId
+    const startX = event.clientX
+    const startWidth = container.getBoundingClientRect().width
+    const direction = container.dataset.side === "right" ? -1 : 1
+    // 别拖到比窗口一半还宽：主区至少得留一半
+    const limit = Math.max(minWidth, Math.min(maxWidth, Math.floor(window.innerWidth / 2)))
+    const previous = wrapper.style.getPropertyValue("--sidebar-width")
+    let width: number | undefined
+    let shield: HTMLDivElement | undefined
+    try { rail.setPointerCapture(pointerId) } catch { /* 测试环境的合成事件没有指针捕获 */ }
+
+    const finish = (commit: boolean) => {
+      stopRef.current = null
+      window.removeEventListener("pointermove", move, true)
+      window.removeEventListener("pointerup", end, true)
+      window.removeEventListener("pointercancel", cancel, true)
+      window.removeEventListener("blur", cancel)
+      shield?.remove()
+      root.removeAttribute("data-resizing")
+      if (width === undefined) return
+      if (commit) onResize(width)
+      else if (previous) wrapper.style.setProperty("--sidebar-width", previous)
+      else wrapper.style.removeProperty("--sidebar-width")
+    }
+    const move = (next: PointerEvent) => {
+      if (next.pointerId !== pointerId) return
+      const delta = (next.clientX - startX) * direction
+      if (width === undefined) {
+        // 手一抖不算拖，过了阈值才开始调宽
+        if (Math.abs(delta) < RESIZE_DRAG_THRESHOLD) return
+        dragged.current = true
+        // 拖动中关掉宽度过渡，不然侧栏总落后指针一拍；遮罩盖住全页，光标稳定、下面的内容也不会接到悬停
+        root.setAttribute("data-resizing", "")
+        shield = document.createElement("div")
+        shield.style.cssText = "position:fixed;inset:0;z-index:2147483646;cursor:col-resize;touch-action:none"
+        document.body.append(shield)
+        if (!open) setOpen(true)
+      }
+      next.preventDefault()
+      width = Math.round(Math.min(limit, Math.max(minWidth, startWidth + delta)))
+      wrapper.style.setProperty("--sidebar-width", `${width}px`)
+    }
+    const end = (next: PointerEvent) => {
+      if (next.pointerId === pointerId) finish(true)
+    }
+    const cancel = () => finish(false)
+    stopRef.current = cancel
+    window.addEventListener("pointermove", move, true)
+    window.addEventListener("pointerup", end, true)
+    window.addEventListener("pointercancel", cancel, true)
+    window.addEventListener("blur", cancel)
+  }
 
   return (
     <button
@@ -284,7 +370,15 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       data-slot="sidebar-rail"
       aria-label="Toggle Sidebar"
       tabIndex={-1}
-      onClick={toggleSidebar}
+      onPointerDown={startResize}
+      onClick={(event) => {
+        if (dragged.current) {
+          dragged.current = false
+          return
+        }
+        onClick?.(event)
+        if (!event.defaultPrevented) toggleSidebar()
+      }}
       title="Toggle Sidebar"
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
@@ -293,6 +387,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
         "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
         "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
         "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
+        onResize && "touch-none",
         className
       )}
       {...props}

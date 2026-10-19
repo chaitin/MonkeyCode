@@ -30,6 +30,7 @@ export default {
     home: '首页',
     search: '搜索会话',
     showSidebar: '展开侧边栏',
+    sidebarRail: '点击折叠或展开侧边栏，拖动调整宽度',
     account: '账号',
     logout: '退出登录',
     language: '语言',

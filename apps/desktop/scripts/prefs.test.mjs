@@ -103,12 +103,13 @@ test('missing or invalid theme values fall back to system appearance', t => {
 
 test('renderer preference patches accept only known keys with the right types', t => {
   const f = fixture(t, { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } })
-  for (const patch of [null, [], 'dark', { theme: 1 }, { locale: 42 }, { locale: 'zh CN' }, { sidebarOpen: 'yes' }, { updates: { autoDownload: false } }, { theme: 'light', extra: true }, { workspaceChatSide: 'top' }, { accent: 1 }, { accent: '' }, { accent: 'Blue' }, { accent: '#ff0000' }]) {
+  // 侧栏手柄拖出的宽度只收 200–480 像素，与 apps/web 的范围一致
+  for (const patch of [null, [], 'dark', { theme: 1 }, { locale: 42 }, { locale: 'zh CN' }, { sidebarOpen: 'yes' }, { sidebarWidth: 199 }, { sidebarWidth: 481 }, { sidebarWidth: '300' }, { sidebarWidth: Number.NaN }, { updates: { autoDownload: false } }, { theme: 'light', extra: true }, { workspaceChatSide: 'top' }, { accent: 1 }, { accent: '' }, { accent: 'Blue' }, { accent: '#ff0000' }]) {
     assert.throws(() => f.set(patch), /invalid_prefs/)
   }
   assert.deepEqual(f.read(), { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } }, 'rejected patches leave the file untouched')
-  f.set({ theme: 'light', locale: 'en-US', sidebarOpen: false, workspaceChatSide: 'right' })
-  assert.deepEqual(f.read(), { theme: 'light', locale: 'en-US', sidebarOpen: false, workspaceChatSide: 'right', updates: { autoDownload: true } }, 'main-only keys survive renderer patches')
+  f.set({ theme: 'light', locale: 'en-US', sidebarOpen: false, sidebarWidth: 300, workspaceChatSide: 'right' })
+  assert.deepEqual(f.read(), { theme: 'light', locale: 'en-US', sidebarOpen: false, sidebarWidth: 300, workspaceChatSide: 'right', updates: { autoDownload: true } }, 'main-only keys survive renderer patches')
 })
 
 test('accent color is stored as a plain identifier and does not touch the native appearance', t => {

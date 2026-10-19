@@ -52,6 +52,19 @@ test('saved design chat widths are restored only within supported bounds', async
   }
 })
 
+test('saved sidebar widths are restored only within the draggable range and drags are forwarded to the host', async () => {
+  // 范围与侧栏手柄的 minWidth / maxWidth 一致：越界的值当没拖过，回到组件默认宽度
+  for (const [value, expected] of [[320, 320], [319.6, 320], [200, 200], [480, 480], [199, undefined], [481, undefined], [Number.NaN, undefined], ['320', undefined]] as const) {
+    const { store } = fixture({ sidebarWidth: value })
+    await store.getState().hydrate()
+    assert.equal(store.getState().sidebarWidth, expected)
+  }
+  const { store, writes } = fixture({})
+  store.getState().update({ sidebarWidth: 333 })
+  assert.equal(store.getState().sidebarWidth, 333)
+  assert.deepEqual(writes.at(-1), { sidebarWidth: 333 })
+})
+
 test('theme selection updates the page and forwards the same mode to the native host', () => {
   const { store, writes } = fixture({})
   for (const theme of ['dark', 'light', 'system']) {

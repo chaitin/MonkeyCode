@@ -58,7 +58,7 @@
 - `office-preview-server.ts`：按需启动并监督本机 Office 预览服务，取得端点并在退出时回收。
 - `paths.ts`：开发时从源码目录取，打包后由 electron-builder 的 extraResources 复制到 Resources/。
 - `pptx-export.ts`：校验工作区导出路径，复用设计技能导出器，通过离屏窗口生成并保存可编辑 PPTX。
-- `prefs.ts`：保存设备偏好与稳定 machine_id；向所有工作台广播界面偏好，renderer 不可改写机器标识。
+- `prefs.ts`：保存设备偏好与稳定 machine_id；向所有工作台广播界面偏好，renderer 不可改写机器标识。renderer 可写的键有白名单，侧栏宽度 `sidebarWidth` 只收 200–480 像素，与 apps/web 的范围一致。
 - `preview-page-turn.ts`：实现 preview-page-turn 的模块边界；入口 previewPageTurn、consumePreviewPageTurn。
 - `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
