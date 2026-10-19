@@ -283,7 +283,7 @@ test('whiteboard only warns when the document differs from its saved editor stat
 test('real canvas opens the whiteboard on double click without redundant buttons or leaking text shortcuts', async t => {
   const dom = createWhiteboardDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const operations: any[] = []
+  const operations: any[] = [], productionCalls: any[] = []
   let undos = 0, redos = 0
   let sendWorkflow: ((prompt: string) => Promise<void>) | undefined
   let workflowDisabled = false
@@ -293,6 +293,13 @@ test('real canvas opens the whiteboard on double click without redundant buttons
     load: async () => {}, apply: async (_id: string, operation: any) => {
       operations.push(operation)
       if (operation.type === 'node.update') state.documents.s = { ...state.documents.s, nodes: state.documents.s.nodes.map((node: any) => node.id === operation.nodeId ? { ...node, ...operation.patch } : node) }
+    },
+    production: async (sessionId: string, request: any) => {
+      productionCalls.push({ sessionId, ...request })
+      const document = state.documents[sessionId]
+      const source = document.nodes.find((node: any) => node.id === request.root_id)
+      source.production = { version: 1, revision: 0, stage: 'script', stopAfter: request.stop_after, sealed: false, jobs: [] }
+      return document
     },
     select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { state.selected.s = { nodeIds, focusedNodeId } },
     undo: async () => { undos++ }, redo: async () => { redos++ },
@@ -372,12 +379,15 @@ test('real canvas opens the whiteboard on double click without redundant buttons
   const toolbar = container.querySelector('[aria-label="文本容器工具"]')!
   assert.doesNotMatch(toolbar.textContent ?? '', /生成故事方案|确认方案|做视觉设定|拆分镜|规划整片/)
   assert.equal(container.querySelector('[aria-label="视频制作流程"]'), null, '普通文本不默认加入故事制作')
-  const start = [...toolbar.querySelectorAll('button')].find(button => button.textContent === '制作视频')!
+  const start = [...toolbar.querySelectorAll('button')].find(button => button.textContent === '生成分镜')!
+  assert.ok(start)
   await React.act(async () => start.click())
+  assert.deepEqual(productionCalls, [{ sessionId: 's', root_id: note.id, action: 'initialize', stop_after: 'storyboard' }])
   assert.equal(container.querySelector('[aria-label="视频制作流程"]'), null, '制作直接融入原生Plan，不创建第二套面板')
   assert.equal(prompts.length, 1, '点击立即开始Agent规划，但不能冒充用户确认或费用批准')
   assert.match(prompts[0]!, /AskUserQuestion/)
   assert.match(prompts[0]!, /不传目标时长|不传目标/)
+  assert.match(prompts[0]!, /本次只生成到分镜为止/)
   workflowDisabled = true
   await render(); await enter(true)
   const editorSave = [...document.querySelectorAll<HTMLButtonElement>('.text-whiteboard-dialog button')].find(button => button.textContent === '保存')!
