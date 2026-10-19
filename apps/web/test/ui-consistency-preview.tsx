@@ -1,0 +1,96 @@
+/**
+ * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
+ * [OUTPUT]: 提供完整会话面板与页头、基础控件、音频模态、媒体工程及窄栏调整面板的浏览器验收入口。
+ * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createBrowserHost } from '@monkeyai/host-bridge'
+import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import type { AudioCanvasNode, MediaProjectCanvasNode, MediaProjectClip, MediaProjectTrack, ModelListing } from '@monkeyai/protocol'
+import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
+import '../src/app/styles.css'
+import '../src/features/design-canvas/design-canvas.css'
+
+const params = new URLSearchParams(location.search)
+document.documentElement.classList.toggle('dark', params.get('theme') === 'dark')
+document.documentElement.dataset.accent = params.get('accent') ?? 'ink'
+const wav = new Uint8Array(44 + 44_100 * 2 * 3)
+const header = new DataView(wav.buffer)
+for (const [offset, value] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']] as const) for (let i = 0; i < value.length; i++) wav[offset + i] = value.charCodeAt(i)
+header.setUint32(4, wav.length - 8, true); header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true)
+header.setUint32(24, 44_100, true); header.setUint32(28, 88_200, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true); header.setUint32(40, wav.length - 44, true)
+const audioUrl = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
+installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : request.method.includes('workspace/link') ? { url: audioUrl } : {})
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
+const { initI18n } = await import('../src/shared/i18n')
+await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
+const { Button } = await import('@monkeyai/ui/components/button')
+const { AudioTrimDialog } = await import('../src/features/design-canvas/AudioNodeContent')
+const { MediaProjectEditor } = await import('../src/features/design-canvas/MediaProjectTools')
+const { MediaProjectAdjustPanel } = await import('../src/features/design-canvas/MediaProjectAdjustPanel')
+const { DesignTaskPicker, DesignCategoryPicker, DesignExamples } = await import('../src/features/sessions/DesignTaskPicker')
+const { MediaModelPicker } = await import('../src/features/sessions/MediaModelPicker')
+const { SelectField } = await import('../src/shared/ui/SelectField')
+const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
+
+function HeaderPreview() {
+  const [panel, setPanel] = useState<'browser' | 'workspace' | null>(null)
+  const session = { id: 'preview', title: '生成一段四秒视频并检查会话页头在长标题下的显示效果', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
+  const header = <SessionHeader session={session} sidebarTrigger={false}
+    browser={{ visible: panel === 'browser', toggle: () => setPanel(value => value === 'browser' ? null : 'browser') }}
+    workspace={{ visible: panel === 'workspace', toggle: () => setPanel(value => value === 'workspace' ? null : 'workspace') }}
+    designChat={params.get('dock') === 'design' ? { visible: true, toggle() {} } : undefined} />
+  const conversation = <div className="chat-page flex h-full min-h-0 flex-col">{header}
+    <div className="chat-scroll min-h-0 flex-1 overflow-y-auto" data-preview-scroll><div className="chat-column py-6">
+      {Array.from({ length: 32 }, (_, index) => <p key={index} className="mb-4 text-sm">滚动验收 {index + 1}：内容在面板内部滚动，页头与草稿区域保持可达。</p>)}
+    </div></div>
+    <div className="chat-column py-4"><textarea aria-label="验收草稿" defaultValue="保留未发送的文字" className="w-full rounded-lg border border-border p-3 text-sm" /></div>
+  </div>
+  const surface = params.get('dock') === 'design'
+    ? <div className="design-session-body"><div className="design-session-chat">{header}</div></div>
+    : <div className={`workspace-stage${params.get('dock') === 'workspace' ? '' : ' is-single'}`}><div className="workspace-stage-card h-full min-w-0 flex-1">{conversation}</div></div>
+  return <div className="flex" style={{ height: '100svh' }}>{surface}</div>
+}
+
+const models: ModelListing[] = (['image', 'video'] as const).map(kind => ({ id: kind, model: 'preview', kind, display_name: kind === 'image' ? '预览生图模型' : '预览视频模型', ready: true, source: 'system', protocol: kind === 'image' ? 'image_generation' : 'video_generation', ownership_type: 'system', user: { id: 'preview', name: 'Preview' }, credit_multiplier: 1, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false }))
+const audio: AudioCanvasNode = { id: 'audio', type: 'audio', title: '音频剪辑验收', source: 'voice.wav', durationMs: 3000, x: 0, y: 0, width: 480, height: 112, zIndex: 0 }
+const project: MediaProjectCanvasNode = { id: 'project', type: 'media-project', projectKind: 'video', title: 'UI 验收工程', durationMs: 6000, x: 0, y: 0, width: 1920, height: 1080, zIndex: 0, tracks: [{ id: 'text', kind: 'text', name: '文字', clips: [{ id: 'caption', kind: 'text', text: '用户作品的字体和颜色保持独立', startMs: 0, durationMs: 6000, style: { fontFamily: 'Arial', fontSize: 56, fontWeight: 400, color: '#ffffff', textAlign: 'center', lineHeight: 1.4, letterSpacing: 0 } }] }] }
+function AdjustPreview() {
+  const kind = params.get('kind') ?? 'video'
+  const text = { id: 'text', kind: 'text' as const, text: '窄栏文字样式验收', startMs: 0, durationMs: 4460, style: { fontFamily: 'Arial', fontSize: 48, fontWeight: 700, color: '#ffffff', textAlign: 'center' as const, lineHeight: 1.2, letterSpacing: 0 } }
+  const [clip, setClip] = useState<MediaProjectClip>(() => kind === 'text' || kind === 'subtitle' ? text : {
+    id: 'visual', kind: kind === 'audio' ? 'audio' : kind === 'image' ? 'image' : 'video', title: '按照分镜01生成雨落画面视频——检查很长的片段名称', source: 'assets/images/preview.png', startMs: 0, durationMs: 4460,
+    ...(kind === 'audio' ? {} : { effects: [{ kind: 'blur' as const, intensity: .5 }], chromaKey: { enabled: true, keyColor: { r: 0, g: 1, b: 0 }, tolerance: .3, edgeSoftness: .1, spillSuppression: .5 }, masks: [{ id: 'mask', shape: 'rectangle' as const, points: [{ x: .25, y: .25 }, { x: .75, y: .75 }], feathering: 0, expansion: 0, opacity: 1, inverted: false }] }),
+  })
+  const track: MediaProjectTrack = { id: 'track', kind: kind === 'subtitle' ? 'subtitle' : kind === 'text' ? 'text' : kind === 'audio' ? 'audio' : 'video', name: '验收轨道', clips: [clip], locked: params.get('locked') === 'true' }
+  return <div className="media-project-editor" style={{ width: Math.min(Number(params.get('width')) || 330, innerWidth), height: '100svh' }}>
+    <div className="media-project-workspace"><aside className="media-project-library" style={{ width: '100%' }}><div className="media-project-library-content">
+      <MediaProjectAdjustPanel clip={clip} track={track} projectSize={{ width: 1920, height: 1080 }} sourceSize={{ width: 1920, height: 1080 }} onCrop={() => {}} onChange={update => setClip(current => update(current))} />
+    </div></aside></div><output data-adjust-value hidden>{JSON.stringify(clip)}</output>
+  </div>
+}
+
+function Preview() {
+  const [mode, setMode] = useState(true)
+  const [open, setOpen] = useState(false)
+  const [ratio, setRatio] = useState('16:9')
+  const [model, setModel] = useState({})
+  if (params.get('scene') === 'header') return <HeaderPreview />
+  if (params.get('scene') === 'adjust') return <AdjustPreview />
+  if (params.get('scene') === 'media') return <div className="media-project-page"><MediaProjectEditor sessionId="preview" designPath="preview" node={project} nodes={[]} onClose={() => {}} onConfirm={async () => {}} onExportToCanvas={async () => {}} /></div>
+  return <main style={{ maxWidth: 960, margin: '0 auto', padding: 24 }}>
+    <h1 className="mb-6 text-lg font-semibold">MonkeyAI · UI 一致性验收</h1>
+    <DesignTaskPicker active={mode} onChange={setMode} />
+    <div className="my-6"><DesignCategoryPicker onPrimaryChange={() => {}} /></div>
+    <div className="flex flex-wrap items-center gap-4">
+      <Button onClick={() => setOpen(true)}>打开音频剪辑</Button>
+      <div style={{ width: 140 }}><SelectField label="画幅" value={ratio} options={['16:9', '1:1', '9:16'].map(value => ({ value, label: value }))} onChange={setRatio} /></div>
+      <MediaModelPicker value={model} onChange={setModel} models={models} />
+    </div>
+    <DesignExamples value={{ designType: 'prototype', templateRef: null, designSystemRef: null, mediaModelId: null }} loading={false} catalog={{ templates: [], designSystems: [], ohMyInspireMcpConnected: false, error: '离线验收：检查失败说明与重试入口' }} onRetry={() => {}} onChange={() => {}} onUse={() => {}} />
+    {open && <AudioTrimDialog sessionId="preview" designPath="preview" node={audio} onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} />}
+  </main>
+}
+createRoot(document.getElementById('root')!).render(<Preview />)

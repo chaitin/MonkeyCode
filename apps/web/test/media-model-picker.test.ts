@@ -122,6 +122,55 @@ test('choosing a model closes the panel and writes it to the session', async (t)
   assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型MiniMax H3'], '重开容器后按用户所选回显')
 })
 
+test('a pending choice keeps the confirmed model and prevents duplicate submission', async (t) => {
+  let finish!: () => void
+  const f = fixture(() => new Promise<void>(resolve => { finish = resolve }))
+  t.after(f.close)
+  await f.render()
+  await f.open()
+  const choice = [...f.rows(1)].find(button => button.textContent === 'MiniMax H3')!
+  await React.act(async () => { choice.click(); choice.click() })
+  assert.equal(f.selections.length, 1)
+  assert.equal(f.panel()!.getAttribute('aria-busy'), 'true')
+  assert.deepEqual(f.state.getState().views, {})
+  assert.match(f.trigger()!.getAttribute('aria-label')!, /Grok Video 1\.5/)
+  assert.ok([...f.rows(1)].every(button => button.disabled))
+  await React.act(async () => finish())
+  assert.equal(f.panel(), null)
+  assert.deepEqual(f.state.getState().views.s1, { mediaVideoModelId: 'minimax' })
+})
+
+test('a rejected choice keeps the old model, reports failure and allows retry', async (t) => {
+  let fail = true
+  const f = fixture(async () => { if (fail) throw new Error('not saved') })
+  t.after(f.close)
+  await f.render()
+  await f.open()
+  const choose = () => [...f.rows(1)].find(button => button.textContent === 'MiniMax H3')!.click()
+  await React.act(async () => choose())
+  assert.equal(f.errors.length, 1)
+  assert.deepEqual(f.state.getState().views, {})
+  assert.match(f.trigger()!.getAttribute('aria-label')!, /Grok Video 1\.5/)
+  assert.equal(f.panel()!.getAttribute('aria-busy'), 'false')
+  fail = false
+  await React.act(async () => choose())
+  assert.deepEqual(f.state.getState().views.s1, { mediaVideoModelId: 'minimax' })
+})
+
+test('a late save from the previous session cannot replace the current selection', async (t) => {
+  let finish!: () => void
+  const f = fixture(() => new Promise<void>(resolve => { finish = resolve }))
+  t.after(f.close)
+  await f.render()
+  await f.open()
+  await React.act(async () => [...f.rows(1)].find(button => button.textContent === 'MiniMax H3')!.click())
+  await f.render({ sessionId: 's2' })
+  await React.act(async () => finish())
+  assert.equal(f.state.getState().views.s2, undefined)
+  assert.deepEqual(f.state.getState().views.s1, { mediaVideoModelId: 'minimax' })
+  assert.match(f.trigger()!.getAttribute('aria-label')!, /Grok Video 1\.5/)
+})
+
 test('a task without a session reports the choice upward instead of touching session state', async (t) => {
   const f = fixture()
   t.after(f.close)
@@ -164,7 +213,7 @@ test('a rejected save keeps the confirmed selection, reports the error, and perm
   assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型Grok Video 1.5'])
   assert.deepEqual(f.errors.map(String), ['Error: permission_denied'])
   fail = false
-  await f.open()
+  assert.ok(f.panel(), '保存失败保留面板供原位重试')
   await React.act(async () => [...f.rows(0)].find(button => button.textContent === 'Grok Image 2.0')!.click())
   assert.equal(f.selections.length, 2)
   assert.equal(f.tooltipLines()[0], '生图模型Grok Image 2.0')

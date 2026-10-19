@@ -37,7 +37,7 @@ const { arrangeMediaProjectClips, moveMediaProjectClip, moveMediaProjectClipToTr
   moveMediaProjectClipToTrack(tracks: MediaProjectTrack[], options: { trackId: string; targetTrackId: string; clipId: string; startMs: number }): MediaProjectTrack[]
 }
 
-const { audioPeaksInRange } = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => ({}) }) } }).load(loader.source('features/design-canvas/AudioNodeContent.tsx')) as {
+const { audioPeaksInRange } = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => ({}) }) }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} }).load(loader.source('features/design-canvas/AudioNodeContent.tsx')) as {
   audioPeaksInRange(peaks: number[], sourceDurationMs: number, fromMs: number, durationMs: number, bars: number): number[]
 }
 
@@ -888,6 +888,16 @@ test('toolbar shortcuts ignore keys typed into library fields', async t => {
   assert.equal(container.querySelectorAll('[data-kind="subtitle"] .media-project-clip').length, 1, '输入框内 Delete 不删除片段')
   await React.act(async () => search.dispatchEvent(new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })))
   assert.ok(container.querySelector('[aria-label="播放媒体工程"]'), '输入框内空格不触发播放')
+  const exportButton = container.querySelector<HTMLButtonElement>('[aria-label="导出"]')!
+  exportButton.focus()
+  const space = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+  await React.act(async () => exportButton.dispatchEvent(space))
+  assert.equal(space.defaultPrevented, false, '保留按钮的原生空格激活行为')
+  assert.ok(container.querySelector('[aria-label="播放媒体工程"]'), '按钮内空格不抢成播放')
+  const handled = new window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })
+  handled.preventDefault()
+  await React.act(async () => container.dispatchEvent(handled))
+  assert.equal(container.querySelectorAll('[data-kind="subtitle"] .media-project-clip').length, 1, '已由局部组件处理的按键不能再次删除片段')
 })
 
 test('toolbar keeps timeline zoom and exposes track, layer and subtitle menus without shortcuts', async t => {
@@ -971,12 +981,17 @@ for (const projectKind of ['video', 'audio'] as const) test(`media project node 
     await Promise.resolve()
   })
   if (projectKind === 'video') assert.match(container.textContent ?? '', /标题/)
-  const start = container.querySelector<HTMLButtonElement>('[aria-label="跳至工程开头"]')!
-  assert.equal(start.title, '跳至工程开头', '紧凑播放器的图标按钮悬浮时显示名称')
+  if (projectKind === 'audio') {
+    const start = container.querySelector<HTMLButtonElement>('[aria-label="跳至工程开头"]')!
+    assert.equal(start.title, '跳至工程开头', '音频播放器保留跳转与悬浮名称')
+  } else {
+    assert.ok(container.querySelector('.video-playback-controls'), '视频工程复用画布视频悬浮控制')
+    assert.ok(container.querySelector('[aria-label="媒体工程播放位置"]'), '进度条保留定位能力')
+  }
   const play = container.querySelector<HTMLButtonElement>('[aria-label="播放媒体工程"]')!
-  assert.equal(play.title, '播放媒体工程', '播放按钮悬浮时显示当前操作名称')
+  assert.equal(play.getAttribute('aria-label'), '播放媒体工程', '播放按钮保留无障碍名称')
   await React.act(async () => { play.click(); await Promise.resolve() })
-  assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="暂停媒体工程"]')!.title, '暂停媒体工程')
+  assert.ok(container.querySelector<HTMLButtonElement>('[aria-label="暂停媒体工程"]'), '播放后更新暂停操作名称')
   assert.ok(played >= 1)
   if (projectKind === 'audio') assert.ok(container.querySelector('audio'), '音频片段不受画面转场影响，必须始终挂载并播放')
 })

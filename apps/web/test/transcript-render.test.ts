@@ -46,7 +46,7 @@ test('prototype style question is not rendered as a second question card', async
   const view = {
     ...emptyView('s', '/w'),
     design: { designType: 'prototype' },
-    messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'canvas_node', id: 'hero', title: '首屏', nodeType: 'html' }, { type: 'file', name: 'brief.pdf', uri: 'file:///brief.pdf' }, { type: 'text', text: '设计花卉网站\n\n本次设计偏好：视觉风格「Aurora dark」：深色渐变。设计系统「Arc Browser」：现代产品界面。' }] }],
+    messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'canvas_node', id: 'hero', title: '首屏', nodeType: 'html' }, { type: 'file', name: 'brief.pdf', uri: 'file:///brief.pdf' }, { type: 'file', name: 'logs.zip', uri: 'file:///logs.zip' }, { type: 'text', text: '设计花卉网站\n\n本次设计偏好：视觉风格「Aurora dark」：深色渐变。设计系统「Arc Browser」：现代产品界面。' }] }],
     question: { requestId: 'q', questions: [{ header: '视觉风格', question: '请选择落地页的视觉风格', options: [{ label: '自然花艺', description: '奶油白' }], multiSelect: false }], resolve: () => {} },
   } as SessionView
   useSessions.setState({ views: { s: view } })
@@ -62,12 +62,17 @@ test('prototype style question is not rendered as a second question card', async
   assert.equal(message.textContent?.includes('设计花卉网站'), true)
   assert.equal(message.querySelector('.bg-primary')?.textContent?.includes('本次设计偏好'), false)
   const bubble = message.querySelector('.bg-primary')!
-  for (const label of ['首屏', 'brief.pdf']) {
+  for (const label of ['首屏', 'brief.pdf', 'logs.zip']) {
     const chip = message.querySelector(`[aria-label="${label}"]`)
     assert.equal(chip?.classList.contains('message-context-chip'), true)
     assert.equal(bubble.contains(chip), false)
     assert.equal(chip?.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
   }
+  const fileList = message.querySelector('[aria-label="brief.pdf"]')!.parentElement!
+  assert.equal(fileList, message.querySelector('[aria-label="logs.zip"]')!.parentElement)
+  assert.equal(fileList.classList.contains('flex-col'), true, 'each file attachment occupies a separate row')
+  assert.equal(fileList.classList.contains('items-end'), true)
+  assert.equal(fileList.contains(preferenceNotes[0]!), false, 'files are separate from context tags')
   // 页面没能把它显示成风格卡片（设计状态还没拿到、画布上已经有页面）：问题卡照常出现，一个提问不能哪儿都看不见
   await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
   assert.ok(container.querySelector('[data-interaction="question"]'), 'the question card is the fallback')

@@ -126,7 +126,7 @@ test('multiple previewable containers without a target show the default browser 
   assert.equal(browserProps.at(-1)?.sidebar, undefined)
 })
 
-test('web prototype and PPTX tasks are selectable while video tasks are disabled', async t => {
+test('web prototype, PPTX and video tasks are selectable and respect the disabled state', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const choices: Array<{ primary: string; category?: string }> = []
@@ -169,14 +169,14 @@ test('web prototype and PPTX tasks are selectable while video tasks are disabled
   await React.act(async () => pptx.click())
   assert.equal(choices.some(choice => choice.primary === 'pptx'), true)
   const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
-  assert.equal(video.disabled, true, '视频任务入口应置灰不可用')
-  assert.equal(video.title, 'design.unavailable')
-  const choicesBeforeVideoClick = [...choices]
+  assert.equal(video.disabled, false, '视频任务入口应可用')
   await React.act(async () => video.click())
-  assert.deepEqual(choices, choicesBeforeVideoClick, '禁用的视频任务不应切换分类')
-  const audioDesign = buttons.find(item => item.textContent === 'design.audioDesign')!
+  assert.deepEqual(choices.at(-1), { primary: 'video', category: 'video' }, '视频任务应切换到视频分类')
+  const audioDesign = buttons.find(item => item.textContent?.startsWith('design.audioDesign'))!
   assert.equal(audioDesign.disabled, true, '音频设计入口应置灰')
-  assert.equal(buttons.indexOf(audioDesign), buttons.indexOf(buttons.find(item => item.textContent === 'design.gameDesign')!) + 1, '音频设计排在游戏设计之后')
+  assert.equal(audioDesign.title, 'design.comingSoon', '不可用入口说明尚未开放')
+  assert.ok(buttons.indexOf(video) < buttons.findIndex(item => item.disabled), '可用入口排在未开放入口之前')
+  assert.equal(buttons.indexOf(audioDesign), buttons.indexOf(buttons.find(item => item.textContent?.startsWith('design.gameDesign'))!) + 1, '音频设计排在游戏设计之后')
   await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { disabled: true, onPrimaryChange: (primary: string, category?: string) => choices.push({ primary, category }) })))
   const disabledVideo = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.videoGeneration')!
   assert.equal(disabledVideo.disabled, true, '视频任务应遵循整体禁用状态')

@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import type { CanvasMediaResponse, CanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
+import type { CanvasMediaResponse, CanvasNode, VideoCanvasNode, VideoModelConfig } from '@monkeyai/protocol'
+import { CanvasTools } from '../src/canvas/tools.ts'
 import { CanvasStore } from '../src/canvas/store.ts'
 import { DesignCanvasService } from '../src/canvas/service.ts'
 import { MediaArtifactStore } from '../src/media/artifacts.ts'
@@ -12,7 +13,7 @@ import { MediaService } from '../src/media/media-service.ts'
 import type { DesignSessions } from '../src/sessions.ts'
 import { uiTools } from '../src/ui.ts'
 
-async function fixture(t: TestContext, titleRequest?: (params: { sessionId: string; prompt: string; contentOnly?: boolean }) => Promise<{ title?: string } | void>) {
+async function fixture(t: TestContext, titleRequest?: (params: { sessionId: string; prompt: string; contentOnly?: boolean }) => Promise<{ title?: string } | void>, videoConfig?: VideoModelConfig) {
   const cwd = mkdtempSync(join(tmpdir(), 'canvas-direct-generation-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd, payload: { canvasId: 'canvas', designType: 'video' } }) } as unknown as DesignSessions
@@ -30,9 +31,9 @@ async function fixture(t: TestContext, titleRequest?: (params: { sessionId: stri
     resolveModel: () => ({ id: 'image', protocol: 'monkeyai_image', baseUrl: 'https://gateway.test/v1', apiKey: 'key', model: 'image@image', config: { qualities: ['1K', '2K'], aspect_ratios: ['1:1', '9:16'], allowed_aspect_ratios: { '1K': ['1:1', '9:16'], '2K': ['9:16'] } } }),
     resolveVideoModel: (_sessionId, modelId) => {
       modelIds.push(modelId)
-      return modelId === 'chosen-video' ? { id: modelId, protocol: 'monkeyai_video', baseUrl: 'https://gateway.test/v1', apiKey: 'key', model: 'upstream@chosen-video' } : null
+      return modelId === 'chosen-video' ? { id: modelId, protocol: 'monkeyai_video', baseUrl: 'https://gateway.test/v1', apiKey: 'key', model: 'upstream@chosen-video', config: videoConfig } : null
     },
-    readSource: (sessionId, sourcePath) => artifacts.read(sessionId, sourcePath),
+    readSource: (sessionId, sourcePath, options) => artifacts.read(sessionId, sourcePath, options),
     saveArtifact: (sessionId, input) => artifacts.save(sessionId, input),
     fetch: async (input, init) => {
       const path = new URL(String(input)).pathname
@@ -41,7 +42,7 @@ async function fixture(t: TestContext, titleRequest?: (params: { sessionId: stri
       if (path.endsWith('/inputs')) return Response.json({ file_id: `ref-${requests.length}` }, { status: 201 })
       if (path === '/v1/videos/generations' || path === '/v1/videos/tasks/task') {
         const square = body?.params?.aspect_ratio === '1:1'
-        return Response.json({ id: 'task', status: 'succeeded', output: { url: '/v1/video.mp4', mime_type: 'video/mp4', width: square ? 720 : 1280, height: square ? 720 : 720, duration_ms: 6000, byte_size: mp4.length } }, { status: 202 })
+        return Response.json({ id: 'task', status: 'succeeded', output: { url: '/v1/video.mp4', mime_type: 'video/mp4', width: square ? 720 : 1280, height: square ? 720 : 720, duration_ms: videoConfig && typeof body?.params?.duration_seconds === 'number' ? body.params.duration_seconds * 1000 : 6000, byte_size: mp4.length } }, { status: 202 })
       }
       if (path === '/v1/video.mp4') return new Response(mp4, { headers: { 'content-type': 'video/mp4' } })
       if (path === '/v1/images/generations' || path === '/v1/images/edits') return Response.json({ id: 'image-task', status: 'succeeded', outputs: [{ url: '/v1/image.png', mime_type: 'image/png' }] }, { status: 202 })
@@ -58,7 +59,7 @@ async function fixture(t: TestContext, titleRequest?: (params: { sessionId: stri
   }, notify: method => { notifications.push(method) }, mcpServers: async () => [], resolveStyleChoice: () => {} })
   let handle = makeHandle()
   const call = (input: Record<string, unknown>) => handle('canvas_generate_media', { sessionId: 'session', ...input }, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
-  return { canvas, media, requests, modelIds, notifications, titleRequests, call, invoke: (name: string, args: Record<string, unknown>) => handle(name, args, { headers: {}, signal: new AbortController().signal, progress: async () => {} }), restart: () => { handle = makeHandle() } }
+  return { cwd, artifacts, canvas, media, requests, modelIds, notifications, titleRequests, call, invoke: (name: string, args: Record<string, unknown>) => handle(name, args, { headers: {}, signal: new AbortController().signal, progress: async () => {} }), restart: () => { handle = makeHandle() } }
 }
 
 const titleSettled = () => new Promise<void>(resolve => setImmediate(resolve))
@@ -291,6 +292,76 @@ test('restoring an accepted video does not repeat a pending AI title request', a
   assert.equal((await f.canvas.get('session')).document.nodes[0].title, '雨夜行人')
 })
 
+test('personal Seedance audio and duration survive the UI gateway, canvas persistence and Agent import', async t => {
+  const config: VideoModelConfig = {
+    modes: ['reference_image_to_video'], defaults: { reference_image_to_video: { resolution: '720p', aspect_ratio: 'adaptive', duration_seconds: 6, generate_audio: true } },
+    params: [{ name: 'resolution', type: 'string', choices: ['720p'] }, { name: 'aspect_ratio', type: 'string', choices: ['adaptive'] }, { name: 'duration_seconds', type: 'integer', min: 4, max: 30, step: 1 }, { name: 'generate_audio', type: 'boolean', choices: [true, false] }],
+    references: [{ role: 'reference_image', media_type: 'image', max_count: 30, mime: ['image/png'], max_bytes: 10 << 20 }], reference_modes: [], prompt_max_characters: 2000, prompt_required_when: [{ modes: ['text_to_video'] }],
+  }
+  const f = await fixture(t, undefined, config)
+  const target = await f.canvas.createVideo('session', { sourcePath: 'original.mp4', durationMs: 3000 })
+  const result = await f.call({ nodeId: target.node.id, kind: 'video', model: 'chosen-video', prompt: '', mode: 'reference_image_to_video', references: [{ role: 'reference_image', source_path: 'reference.png' }], parameters: { resolution: '720p', aspect_ratio: 'adaptive', duration_seconds: 30, generate_audio: false } })
+  assert.equal(result.isError, undefined, JSON.stringify(result))
+  const node = (await f.canvas.get('session')).document.nodes.find(node => node.id === target.node.id) as VideoCanvasNode
+  assert.equal(node.parameters?.generateAudio, false)
+  assert.equal(node.parameters?.durationSeconds, 30)
+  assert.equal(f.requests.find(request => request.path === '/v1/videos/generations')!.body!.params.generate_audio, false)
+  assert.ok(node.source)
+  const agentTools = new CanvasTools({ service: f.canvas, session: () => 'session', changed: () => {}, capture: async () => { throw new Error('not used') }, juryChanged: () => {} })
+  const imported = await agentTools.handle('canvas_create_video', { source_path: (node.source.startsWith('.monkeyai') ? node.source : '.monkeyai/design/canvas/' + node.source), duration_ms: 30000, generation_parameters: { generate_audio: false, duration_seconds: 30 } }, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
+  assert.equal(imported.isError, undefined, JSON.stringify(imported))
+  const importedNode = (imported.structuredContent as { node: VideoCanvasNode }).node
+  assert.equal(importedNode.parameters?.generateAudio, false)
+})
+
+test('catalog-declared audio/video references and seed survive UI submission and canvas persistence', async t => {
+  const config: VideoModelConfig = {
+    modes: ['reference_image_to_video'], defaults: { reference_image_to_video: { resolution: '720P', aspect_ratio: '16:9', duration_seconds: 5 } },
+    params: [{ name: 'resolution', type: 'string', choices: ['720P'] }, { name: 'aspect_ratio', type: 'string', choices: ['16:9'] }, { name: 'duration_seconds', type: 'integer', min: 4, max: 12 }, { name: 'seed', type: 'integer', min: 0, max: 1000 }],
+    references: [
+      { role: 'reference_audio', media_type: 'audio', max_count: 1, mime: ['audio/wav'], max_bytes: 30 << 20 },
+      { role: 'reference_video', media_type: 'video', max_count: 1, mime: ['video/mp4'], max_bytes: 30 << 20 },
+    ], reference_modes: [{ mode: 'reference_image_to_video', required_roles: [], optional_roles: ['reference_audio', 'reference_video'] }], prompt_max_characters: 2000,
+  }
+  const f = await fixture(t, undefined, config)
+  writeFileSync(join(f.cwd, 'voice.wav'), Buffer.from('RIFF0000WAVEfmt '))
+  await assert.rejects(f.artifacts.read('session', 'voice.wav'), /invalid_media_source/, '通用图片读取不因支持参考音频而放宽')
+  await assert.rejects(f.artifacts.read('session', 'reference.png', { referenceMedia: 'audio' }), /invalid_media_source/, '不能把图片伪装成音频')
+  const target = await f.canvas.createBlankVideo('session', { x: 0, y: 0 })
+  const references = [{ role: 'reference_audio', source_path: 'voice.wav' }, { role: 'reference_video', source_path: 'original.mp4', start_seconds: 35, require_audio: false }]
+  const input = { nodeId: target.node.id, kind: 'video', model: 'chosen-video', prompt: '按动作参考和声音生成', mode: 'reference_image_to_video', references, parameters: { seed: 0 } }
+  const result = await f.call(input)
+  assert.equal(result.isError, undefined, JSON.stringify(result))
+  const request = f.requests.find(request => request.path === '/v1/videos/generations')!.body!
+  assert.equal(request.params.seed, 0)
+  assert.deepEqual(request.references, [{ role: 'reference_audio', file_id: 'ref-1' }, { role: 'reference_video', file_id: 'ref-2', start_seconds: 35, require_audio: false }])
+  const saved = JSON.parse(readFileSync(join(f.cwd, '.monkeyai/design/canvas/generation-tasks/session', `${target.node.id}.json`), 'utf8'))
+  assert.deepEqual(saved.request.references, references, '恢复请求不能丢失逐视频参考选项')
+  const node = (await f.canvas.get('session')).document.nodes.find(node => node.id === target.node.id) as VideoCanvasNode
+  assert.equal(node.parameters?.seed, 0)
+  const uploads = f.requests.filter(request => request.path.endsWith('/inputs')).length
+  await assert.rejects(f.media.generateVideo('session', { ...input, references: [...references, references[0]] }), /invalid_media_video_references/)
+  assert.equal(f.requests.filter(request => request.path.endsWith('/inputs')).length, uploads, '参考素材超额在上传前拒绝')
+  await assert.rejects(f.media.generateVideo('session', { ...input, parameters: { seed: 1.5 } }), /invalid_media_video_seed/)
+  for (const options of [{ start_seconds: -1 }, { start_seconds: Infinity }, { start_seconds: NaN }, { start_seconds: '35' }, { require_audio: 'false' }, { require_audio: null }]) {
+    await assert.rejects(f.media.generateVideo('session', { ...input, references: [{ role: 'reference_video', source_path: 'original.mp4', ...options }] }), /invalid_media_video_references/)
+  }
+  await assert.rejects(f.media.generateVideo('session', { ...input, references: [{ role: 'reference_audio', source_path: 'voice.wav', require_audio: false }] }), /invalid_media_video_references/)
+  assert.equal(f.requests.filter(request => request.path.endsWith('/inputs')).length, uploads, '非法逐视频选项在上传前拒绝')
+  await f.media.generateVideo('session', { ...input, references: [{ role: 'reference_video', source_path: 'original.mp4', start_seconds: 0, require_audio: true }] })
+  const zeroReference = f.requests.filter(request => request.path === '/v1/videos/generations').at(-1)!.body!.references[0]
+  assert.equal(zeroReference.role, 'reference_video')
+  assert.match(zeroReference.file_id, /^ref-/)
+  assert.equal(zeroReference.start_seconds, 0)
+  assert.equal(zeroReference.require_audio, true)
+  await f.media.generateVideo('session', { ...input, references: [{ role: 'reference_video', source_path: 'original.mp4' }] })
+  assert.deepEqual(Object.keys(f.requests.filter(request => request.path === '/v1/videos/generations').at(-1)!.body!.references[0]).sort(), ['file_id', 'role'], '未设置选项不注入默认值')
+  const tools = new CanvasTools({ service: f.canvas, session: () => 'session', changed: () => {}, capture: async () => { throw new Error('not used') }, juryChanged: () => {} })
+  const imported = await tools.handle('canvas_create_video', { source_path: `.monkeyai/design/canvas/${node.source}`, duration_ms: 5000, generation_parameters: { seed: 0 } }, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
+  assert.equal(imported.isError, undefined, JSON.stringify(imported))
+  assert.equal((imported.structuredContent as { node: VideoCanvasNode }).node.parameters?.seed, 0)
+})
+
 test('canvas video generation binds model, mode, references and parameters without an agent and keeps history', async t => {
   const f = await fixture(t)
   const original = await f.canvas.createVideo('session', { sourcePath: 'original.mp4', x: 12, y: 34, durationMs: 3000, parameters: { model: 'old-model', aspectRatio: '1:1', resolution: '480p' } })
@@ -302,7 +373,7 @@ test('canvas video generation binds model, mode, references and parameters witho
   const output = (result.structuredContent as { result: CanvasMediaResponse }).result
   const video = output.document.nodes[0] as VideoCanvasNode
   assert.deepEqual(output.nodeIds, [original.node.id])
-  assert.deepEqual([video.x, video.y], [92, -26])
+  assert.deepEqual([video.x, video.y, video.width, video.height], [12, 34, 640, 360], '自适应按实际成片比例重排，不沿用旧方形占位')
   assert.deepEqual(video.parameters, { model: 'chosen-video', aspectRatio: 'adaptive', resolution: '720p', durationSeconds: 6 })
   assert.equal(video.versions?.[0]?.source, original.node.source)
   assert.equal(video.title, '用户原始描述')

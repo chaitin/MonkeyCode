@@ -23,6 +23,7 @@ async function fixture(t: TestContext) {
   const requests: Array<{ path: string; method: string }> = []
   let interrupt = true
   let terminal = false
+  let unknown = false
   let downloadBarrier: (() => Promise<void>) | undefined
   let submissionBarrier: (() => Promise<void>) | undefined
   let gateway = 'https://gateway.test/v1'
@@ -40,10 +41,10 @@ async function fixture(t: TestContext) {
         const path = new URL(String(input)).pathname
         requests.push({ path, method: init?.method ?? 'GET' })
         if (path.endsWith('/inputs')) return Response.json({ file_id: 'reference' })
-        if (path.includes('/images/') && !path.endsWith('.png')) return Response.json({ id: 'image-task', status: 'succeeded', outputs: [{ url: '/v1/image.png', mime_type: 'image/png' }] })
+        if (path.includes('/images/') && !path.endsWith('.png')) return Response.json({ id: 'image-task', status: unknown ? 'unknown' : 'succeeded', outputs: [{ url: '/v1/image.png', mime_type: 'image/png' }] })
         if (path.includes('/videos/')) {
           if (path.endsWith('/generations')) await submissionBarrier?.()
-          return Response.json({ id: 'video-task', status: terminal ? 'failed' : 'succeeded', output: { url: '/v1/video.mp4', mime_type: 'video/mp4', width: 1280, height: 720, duration_ms: 6000, byte_size: mp4.length } })
+          return Response.json({ id: 'video-task', status: unknown ? 'unknown' : terminal ? 'failed' : 'succeeded', output: { url: '/v1/video.mp4', mime_type: 'video/mp4', width: 1280, height: 720, duration_ms: 6000, byte_size: mp4.length } })
         }
         if (path === '/v1/image.png' || path === '/v1/video.mp4') {
           if (interrupt) throw new Error('simulated_process_interruption')
@@ -66,7 +67,7 @@ async function fixture(t: TestContext) {
       return apply(...args)
     })
   }
-  return { makeProvider, requests, recordPath, interruptWriteback, continue: () => { interrupt = false }, failTask: () => { terminal = true }, pauseDownloads: (barrier: () => Promise<void>) => { downloadBarrier = barrier }, pauseSubmissions: (barrier: () => Promise<void>) => { submissionBarrier = barrier }, changeGateway: () => { gateway = 'https://different-gateway.test/v1' } }
+  return { makeProvider, requests, recordPath, interruptWriteback, continue: () => { interrupt = false }, failTask: () => { terminal = true }, setUnknown: (value: boolean) => { unknown = value }, pauseDownloads: (barrier: () => Promise<void>) => { downloadBarrier = barrier }, pauseSubmissions: (barrier: () => Promise<void>) => { submissionBarrier = barrier }, changeGateway: () => { gateway = 'https://different-gateway.test/v1' } }
 }
 
 for (const kind of ['image', 'video'] as const) {
@@ -103,6 +104,28 @@ for (const kind of ['image', 'video'] as const) {
     assert.deepEqual((empty.structuredContent as { result: CanvasGetResponse }).result.generationTasks, [])
     const otherSession = await restarted.call('canvas_resume_media', { nodeId: original.node.id }, 'other-session')
     assert.equal(otherSession.isError, true, '会话不能恢复另一个会话的任务')
+  })
+}
+
+for (const kind of ['image', 'video'] as const) {
+  test(`${kind} unknown result queries the original task after restart, never POSTs again`, async t => {
+    const f = await fixture(t)
+    f.continue(); f.setUnknown(true)
+    const first = f.makeProvider()
+    const blank = kind === 'image' ? await first.canvas.createBlankImage('session', { x: 0, y: 0 }) : await first.canvas.createBlankVideo('session', { x: 0, y: 0 })
+    const input = { nodeId: blank.node.id, kind, prompt: '保留未知原任务', parameters: kind === 'image' ? { quality: '1K', aspect_ratio: '1:1', count: 1 } : {}, ...(kind === 'video' ? { model: 'video', mode: 'text_to_video', references: [] } : {}) }
+    assert.equal((await first.call('canvas_generate_media', input)).isError, true)
+    const restarted = f.makeProvider()
+    const response = await restarted.call('canvas_get')
+    const task = (response.structuredContent as { result: CanvasGetResponse }).result.generationTasks![0]!
+    assert.equal(task.resumable, true)
+    assert.deepEqual(task.providerTask, { id: `${kind}-task`, modelId: kind })
+    assert.equal((await restarted.call('canvas_resume_media', { nodeId: blank.node.id })).isError, true, '仍未知则返回原任务诊断，不试探新生成')
+    f.setUnknown(false)
+    const recovered = await f.makeProvider().call('canvas_resume_media', { nodeId: blank.node.id })
+    assert.equal(recovered.isError, undefined, JSON.stringify(recovered))
+    assert.equal(f.requests.filter(request => request.method === 'POST').length, 1)
+    assert.equal(f.requests.filter(request => request.path.endsWith(`/tasks/${kind}-task`)).length, 2)
   })
 }
 

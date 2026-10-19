@@ -39,8 +39,10 @@ export async function openFrameSource(url: string, signal?: AbortSignal) {
   video.crossOrigin = 'anonymous'
   video.muted = true
   video.preload = 'auto'
-  await waitForMedia(video, 'onloadedmetadata', () => { video.src = url }, signal)
-  return video
+  try {
+    await waitForMedia(video, 'onloadedmetadata', () => { video.src = url }, signal)
+    return video
+  } catch (error) { releaseFrameSource(video); throw error }
 }
 
 export function releaseFrameSource(video: HTMLVideoElement) {
@@ -64,6 +66,10 @@ export interface VideoFrameStripOptions {
   /** 帧图长边上限：胶片条只是缩略图，够看清画面即可。 */
   maxEdge?: number
   quality?: number
+  /** 普通缩略图保留50ms余量；正式剪辑尾帧仅退1ms，不能落到出点之后。 */
+  endPaddingMs?: number
+  /** 正式验收不把过短/未知时长的素材静默夹到文件末尾。 */
+  strictTime?: boolean
   /** 每取到一帧就回调一次，调用方可以边取边铺，不必等整条取完。 */
   onFrame?(index: number, dataUrl: string): void
   signal?: AbortSignal
@@ -76,7 +82,7 @@ export interface VideoFrameStripOptions {
  */
 export async function captureVideoFrames(url: string, timesMs: number[], options: VideoFrameStripOptions = {}): Promise<void> {
   if (!url || !timesMs.length || typeof document === 'undefined') return
-  const { maxEdge = 160, quality = .72, onFrame, signal } = options
+  const { maxEdge = 160, quality = .72, endPaddingMs = 50, strictTime = false, onFrame, signal } = options
   const video = await openFrameSource(url, signal)
   try {
     const canvas = document.createElement('canvas')
@@ -85,7 +91,8 @@ export async function captureVideoFrames(url: string, timesMs: number[], options
     for (const [index, timeMs] of timesMs.entries()) {
       if (signal?.aborted) return
       const seconds = Math.max(0, timeMs) / 1000
-      await seekFrameSource(video, duration > 0 ? clamp(seconds, 0, Math.max(0, duration - .05)) : seconds, signal)
+      if (strictTime && (duration <= 0 || seconds > duration)) throw new Error('实际视频短于剪辑区间或时长不可核验，不能用文件末帧代替计划出点')
+      await seekFrameSource(video, duration > 0 ? clamp(seconds, 0, Math.max(0, duration - Math.max(1, endPaddingMs) / 1000)) : seconds, signal)
       const width = video.videoWidth
       const height = video.videoHeight
       // 画面还没解出来（尺寸为 0）说明这一帧读不到，继续往下取只会一直拿到黑帧。

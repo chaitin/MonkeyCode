@@ -6,6 +6,63 @@ import { DESIGN_CANVAS_TOOLS } from '@monkeyai/protocol'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
 import { EXPERT_DIR, startDesign } from './harness.ts'
 
+test('bundled expert separates deployment identity from design responsibilities and technical identifiers', () => {
+  const prompt = readFileSync(join(EXPERT_DIR, 'prompt.md'), 'utf8')
+  assert.match(prompt, /^# Design Expert\n/)
+  assert.match(prompt, /产品名称与所属工作区以运行时提供的 Product identity 为准/)
+  assert.match(prompt, /不改写工具标识或用户作品的品牌/)
+  assert.match(prompt, /资深数字产品设计师/)
+  assert.match(prompt, /mcp__monkeyai_browser__browser_tabs/)
+})
+
+test('storyboard planning merges fragments, budgets full performance and declares bounded editing handles', () => {
+  const duration = readFileSync(join(EXPERT_DIR, 'skills/short-drama-storyboard/references/video-duration-contract.md'), 'utf8')
+  for (const pattern of [
+    /先合并无意义碎镜/,
+    /看见→伸手→拿起→转身/,
+    /每个保留的切点须有信息、情绪、视角或节奏变化的理由/,
+    /重估核心表演时长/,
+    /起势、完整动作\/逐字对白、必要停顿、反应和自然交接/,
+    /两端合计默认预留 \*\*2 秒\*\*/,
+    /合计 \*\*2–4 秒\*\*/,
+    /不是两端各加 2–4 秒，也不是每个成员分镜分别加/,
+    /分别写秒数、具体可见内容和依据/,
+    /不新增剧情、重复台词或新增独立动作/,
+    /不用发呆、定格、黑场、慢动作或空白占时/,
+    /候选素材总时长 = 成片使用时长 \+ 两端素材余量/,
+    /核心 6 秒.*候选素材共 8 秒.*素材 1–7 秒/,
+    /production_shot_unbudgeted_time/,
+    /本节不新增档位选择策略/,
+    /本轮不新增跨段动作重叠策略/,
+    /未经确认不修改已提交任务/,
+  ]) assert.match(duration, pattern)
+  for (const path of [
+    'rules/text-whiteboard-contract.md',
+    'skills/short-drama-storyboard/SKILL.md',
+    'skills/short-drama-storyboard/references/short-drama-continuity.md',
+    'skills/short-drama-video-prompts/SKILL.md',
+    'skills/short-drama-produce/SKILL.md',
+  ]) {
+    const entry = readFileSync(join(EXPERT_DIR, path), 'utf8')
+    assert.match(entry, /两端合计默认 2 秒/, path)
+    assert.match(entry, /4 秒/, path)
+    assert.match(entry, /不新增.*剧情/, path)
+    assert.match(entry, /余量.*不.*计入成片/, path)
+  }
+})
+
+test('duration contracts defer confirmation until a complete script and distinguish metadata from rewrites', () => {
+  const contract = readFileSync(join(EXPERT_DIR, 'rules/text-whiteboard-contract.md'), 'utf8')
+  const duration = readFileSync(join(EXPERT_DIR, 'skills/short-drama-storyboard/references/video-duration-contract.md'), 'utf8')
+  for (const entry of [contract, duration]) {
+    assert.match(entry, /内部.*暂估|初估只作内部/)
+    assert.match(entry, /确认一次/)
+    assert.match(entry, /折叠详情|详细依据折叠/)
+    assert.match(entry, /Host.*原子同步/)
+    assert.match(entry, /不使估时或.*快照失效|不使估时或已确认剧本失效/)
+  }
+})
+
 // 内置设计专家（packages/design-expert）：设计能力在清单的 provides.experts 里交给 runtime，runtime 校验后发布进专家目录。
 // 这里起真 runtime 让它发布，核对设置视图里的专家摘要与发布出来的包。
 
@@ -95,14 +152,25 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
     assert.match(entry, /video-duration-contract\.md/, '剧本、分镜与视频提示词共享同一时长契约')
     assert.match(entry, /4–15 秒/, '每个创作阶段都明确统一规划边界')
   }
-  assert.match(durationContract, /每段视频 \*\*4–15 秒，整数\*\*/)
-  assert.match(durationContract, /默认一镜一生成.*共用同一个「时长」.*均在 4–15 秒内/)
+  assert.match(durationContract, /每个生成任务按 \*\*4–15 秒，整数\*\*/)
+  assert.match(durationContract, /镜头、任务和成片片段不是同一单位，不默认一镜一生成/)
   assert.match(durationContract, /产品 4–15 秒整数边界.*交集/)
   assert.match(durationContract, /交集为空时停止/)
   assert.match(durationContract, /不是宣称所有模型都支持其中每个整数/)
-  assert.match(durationContract, /短于 4 秒先合并.*超过 15 秒.*拆分/)
-  assert.match(durationContract, /不能默认用「生成 4 秒再裁成 1–3 秒」/)
+  assert.match(durationContract, /不再以模型最低输出时长规定每个剪辑镜头的下限/)
   assert.match(durationContract, /各镜时长合计必须等于已接受的整片目标/)
+  for (const entry of [textContract, durationContract]) {
+    assert.match(entry, /targetDurationMs/)
+    assert.match(entry, /timing\.events/)
+    assert.match(entry, /review_timing/)
+    assert.match(entry, /repair_timing/)
+    assert.match(entry, /供应商任务 ID/)
+    assert.match(entry, /文本估计/)
+    assert.match(entry, /复核.*绑定.*正文/)
+    assert.match(entry, /不能.*反推|不.*反推/)
+  }
+  assert.match(storyboardSkill, /第二遍|单独 review_timing/)
+  for (const pattern of [/一键制作视频的原生流程/, /prepare_confirmation/, /AskUserQuestion/, /videoSettings/, /比例、分辨率/, /肢体数量、关节连接、左右、比例/, /真实图片确认/, /未确认、取消、拒绝/, /新图用新任务并另行确认生成内容/]) assert.match(textContract, pattern)
   assert.match(scriptSkill, /不是把整集或每个场景限制为 15 秒/)
   assert.match(scriptSkill, /不提前生成正式分镜/)
   assert.match(scriptSkill, /用户现成剧本若无法满足，先说明冲突，不静默删改原文/)
@@ -116,30 +184,76 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(durationContract, /seedance-2\.0.*4–15 秒/)
   assert.match(durationContract, /seedance-2\.5.*4–30 秒/)
   assert.match(durationContract, /Agnes.*未确认，不填猜测值/)
-  assert.match(durationContract, /duration_seconds.*1–15 的整数/)
+  assert.match(durationContract, /duration_seconds.*1–30 的整数/)
+  assert.match(durationContract, /agnes-video-2\.5.*4–12 秒，整数/)
   assert.match(durationContract, /duration=-1.*不得原样传入当前工具/)
   assert.match(durationContract, /生成时长待确认、不可提交/)
-  assert.match(durationContract, /每镜只写一个「时长」/)
-  assert.match(durationContract, /分镜写几秒，视频提示词、正文时间线和单镜生成请求就使用几秒/)
-  assert.match(durationContract, /不提供特殊裁取例外，也不引入第二套镜长/)
-  assert.match(durationContract, /动作、完整台词、必要反应和终点都必须在本镜时长内完成/)
-  assert.match(durationContract, /已有旧稿若声明不同的成片与请求秒数，先回到分镜统一时长并取得确认/)
-  assert.match(durationContract, /不能仅把请求秒数截到上限、删台词/)
-  assert.match(durationContract, /创作者另行接受多镜任务.*当前模型 \/ 模式支持、参考条件就绪/)
+  assert.match(durationContract, /只有计划明确列出素材入出点与工程落点并经确认时/)
+  assert.match(durationContract, /不能在生成后临时用裁切删除关键动作、台词、反应或改变已确认镜长/)
   assert.match(durationContract, /任务时长严格等于成员时长之和/)
   assert.match(durationContract, /目标总时长、分镜数、分镜时长合计、生成任务数、待确认项/)
-  assert.match(durationContract, /整片总时长等于各镜时长之和/)
   assert.match(videoPromptSkill, /请求时长属于具体模型、模式、分辨率与当前工具共同允许的档位/)
-  assert.match(videoPromptSkill, /正文时间线与单镜生成请求原样使用分镜的同一秒数/)
+  assert.doesNotMatch(videoPromptSkill, /同一连续时空中相邻正式生成段.*默认选择/)
   const motionStage = readFileSync(join(expertPath, 'skills/short-drama-video-prompts/references/stage-contract.md'), 'utf8')
   const motionReview = readFileSync(join(expertPath, 'skills/short-drama-video-prompts/references/review-and-fixtures.md'), 'utf8')
   const seedanceDialect = readFileSync(join(expertPath, 'skills/short-drama-video-prompts/references/seedance-2.0.md'), 'utf8')
   for (const entry of [durationContract, textContract, storyboardSkill, videoPromptSkill, modelProfile, seedanceDialect, motionStage, motionReview]) {
-    assert.match(entry, /每镜只写一个「时长」/, '创作、生成与下游审查使用同一时长')
-    assert.doesNotMatch(entry, /生成时长、剪辑区间、生成任务|生成素材时长合计|只有用户明确要求特殊剪辑时|已接受特殊剪辑方案/, '不得恢复双时长或特殊裁取例外')
+    assert.match(entry, /每镜只写一个「时长」/, '镜头预算仍唯一，生成任务另有明确成员映射')
+    assert.doesNotMatch(entry, /默认每镜 4–15 秒|统一按每镜 4–15 秒|不提供特殊裁取例外/, '不再把生成任务档位强加到剪辑镜头')
   }
-  assert.match(motionStage, /VID-01 \/ VID-04 校验这一同一秒数/)
+  assert.match(motionStage, /VID-01 \/ VID-04 校验成员镜头预算/)
   assert.match(motionStage, /Explicit segment timing sums exactly to its shot's accepted duration/)
+  const continuity = readFileSync(join(expertPath, 'skills/short-drama-storyboard/references/short-drama-continuity.md'), 'utf8')
+  for (const entry of [textContract, storyboardSkill, videoPromptSkill]) assert.match(entry, /short-drama-continuity\.md/)
+  for (const boundary of ['接动作', '接视线', '正常切镜', '时间省略', '场景切换']) assert.ok(continuity.includes(boundary), boundary)
+  assert.match(continuity, /角色板和空场景板都不是分镜图/)
+  for (const pattern of [/优先 `image_to_video`/, /reference_image_to_video/, /primary=true/, /tailOfJobId/, /previousVideoJobId/, /startState.*endState/, /transitionIn.*transitionOut/, /图生图继承前镜首帧/, /实际素材出点/, /不把收尾|不能放在被丢弃的余段/]) assert.match(continuity, pattern)
+  for (const entry of [continuity, textContract]) {
+    assert.match(entry, /先生成并确认第一段首帧.*实际剪辑尾帧.*下一段首帧/)
+    assert.match(entry, /不.*每段.*先制作尾帧|不.*每段.*先生成尾帧/)
+    assert.match(entry, /boundary=action必须.*实际尾帧|boundary=action必须.*tailOfJobId/)
+    assert.match(entry, /前段已完成动作\/对白/)
+    assert.match(entry, /media.prompt只写本段.*脚本/)
+    assert.doesNotMatch(entry, /优先 `first_last_to_video`|模式按当前能力优先首尾帧/)
+  }
+  assert.match(textContract, /videoSettings.mode.*不能由Agent传 `video_mode` 绕过/)
+  assert.match(textContract, /endFrameControl=true.*旧默认首尾帧/)
+  assert.match(textContract, /video_strategy_repair.*repair_video_strategy\(expected_revision\).*Host确定性原子恢复/)
+  assert.match(textContract, /保留已有project装配任务.*缺装配元数据自动补齐/)
+  assert.match(textContract, /实际尾帧 `tailOfJobId`.*不得退回.*继承前一镜首帧/)
+  assert.match(textContract, /plan_repair.issues.*field\/jobId\/missing_ids/)
+  assert.match(textContract, /remove_job_ids.*保留画布节点\/文件/)
+  assert.match(textContract, /模型ID、原始模式.*折叠详情/)
+  assert.match(continuity, /供应商支持但当前工具未开放|当前媒体工具不支持/)
+  assert.match(continuity, /脚本里|脚本中的路径|只在分镜里写路径/)
+  assert.match(continuity, /canvas_compose_media_project/)
+  assert.match(continuity, /quality|质量证据/)
+  assert.match(continuity, /工程保存是可编辑时间线，不等于已经导出 MP4/)
+  assert.match(continuity, /6 秒内同时完成三次吹火、推磨、蒸米、拌缸和跨夜糖化/)
+  assert.ok(DESIGN_CANVAS_TOOLS.includes('canvas_compose_media_project'))
+  assert.ok(DESIGN_CANVAS_TOOLS.includes('canvas_group_story_assets'))
+  assert.match(textContract, /每批分镜、角色图、场景图和分镜图成功写回后，自动调用 `canvas_group_story_assets`/)
+  for (const kind of ['storyboards', 'characters', 'scenes', 'keyframes', 'clips']) assert.ok(textContract.includes(`kind=${kind}`))
+  assert.match(textContract, /首帧、计划尾帧.*实际剪辑尾帧与对应视频用 `kind=clips`.*同一个.*片段 01/)
+  assert.match(textContract, /`segment_id`.*视频 job ID.*重拍继续沿用/)
+  assert.match(textContract, /跨段共用帧保留原所属组.*真实节点 ID 引用.*不复制/)
+  assert.match(textContract, /`approve\/run`.*占位.*片段归属一起原子落盘/)
+  assert.match(textContract, /`read`.*补收纳已有空占位、旧产物及重拍保留版本/)
+  assert.match(textContract, /占位保持 `empty` 与任务状态.*不为整理提前铺出未来段占位/)
+  assert.match(textContract, /`grouping_errors`.*不能将成功素材当作生成失败/)
+  assert.match(textContract, /已有其他分组的节点返回 `preserved_node_ids` 并保持原归属/)
+  assert.match(textContract, /不能只搜索主画布可见节点/)
+  assert.match(textContract, /placement_node_id=本轮触发文稿ID/)
+  assert.match(textContract, /不替代 `source_node_id` 的真实原剧本关联/)
+  assert.match(textContract, /文稿位于收纳组内时，新的平级收纳卡靠近其主画布父组/)
+  assert.match(textContract, /定位新增结果/)
+  assert.match(textContract, /同一次 `canvas_create_text`.*`text_role=storyboard`.*原子保存/)
+  assert.match(textContract, /不先用 Write\/Edit 拼出整集临时 Markdown、JSON 或 JavaScript 工作稿/)
+  assert.match(textContract, /收到 `invalid_tool_input`.*不重放相同的大请求/)
+  assert.match(textContract, /不因写入失败而把 30 镜改成 20 镜/)
+  assert.match(textContract, /不重复在每次新建参数中发送整篇剧本/)
+  assert.doesNotMatch(textContract, /新容器在原剧本右侧/)
+  assert.match(storyboardSkill, /canvas_group_story_assets.*kind=storyboards/)
   const shotCraft = readFileSync(join(expertPath, 'skills/short-drama-storyboard/references/shot-craft.md'), 'utf8')
   assert.match(shotCraft, /一句台词不必对应一个镜头/)
   assert.doesNotMatch(shotCraft, /默认一句一镜|\*\*一句台词一个镜头\*\*/)
@@ -255,7 +369,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(artifactContract, /返回的 `node\.id`/)
   // 包的版本与宿主工具要求：源目录的 bundle.json 原样发布
   const source = JSON.parse(readFileSync(join(EXPERT_DIR, 'bundle.json'), 'utf8')) as { version: string; requires: { host_tools: string[] } }
-  assert.equal(source.version, '1.9.0')
+  assert.equal(source.version, '1.12.3')
   assert.deepEqual(source.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
   const publishedBundle = JSON.parse(readFileSync(join(expertPath, 'bundle.json'), 'utf8')) as { version: string }
   assert.equal(publishedBundle.version, source.version)

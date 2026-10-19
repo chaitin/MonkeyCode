@@ -4,6 +4,7 @@ import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, ImageCanvasN
 import type { DesignCanvasService } from '../canvas/service.ts'
 import type { DesignSessions } from '../sessions.ts'
 import { compositePreview } from './composite.ts'
+import { errorDetail } from '../errors.ts'
 
 // 节点截图（canvas_capture_preview）：设计能力自己读画布文件、把资源内联进 HTML，交给渲染能力 monkeyai-render 在隐藏窗口里截图。
 // 以前是 runtime 广播截图请求、哪个界面先答算哪个；现在只有一条路。
@@ -30,7 +31,12 @@ export function readWorkspacePreview(cwd: string, path: string): SessionFilePrev
   const requested = resolve(root, path)
   if (!inside(root, requested)) return unavailable('missing')
   let real: string
-  try { real = realpathSync(requested) } catch { return unavailable('missing') }
+  try { real = realpathSync(requested) }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return unavailable('missing')
+    throw error
+  }
   if (!inside(root, real)) return unavailable('missing')
   const stat = lstatSync(real)
   if (!stat.isFile()) return unavailable('not_file')
@@ -72,7 +78,7 @@ export async function capturePreview(input: {
         ] }, async path => path === target.path ? source : read(path))
       }
       else if (source.kind === 'image' && source.imageUrl) html = `<!doctype html><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:fill}</style><img src="${source.imageUrl}" alt="">`
-      else throw new Error('canvas_preview_source_unavailable')
+      else throw new Error(`canvas_preview_source_unavailable (${source.reason ?? source.kind}): ${target.path}`)
     }
     const dataUrl = await input.render({ sessionId, path: target.path, html, width, height })
     return canvas.savePreview(sessionId, nodeId, dataUrl, includeNodeIds?.length ? { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds], compositeMode: target.compositeMode ?? 'current' } : undefined)
@@ -80,7 +86,7 @@ export async function capturePreview(input: {
     if (!includeNodeIds?.length) throw error
     const structured = (error as { data?: { reason?: unknown } } | null)?.data?.reason
     const failureReason = typeof structured === 'string' ? structured : error instanceof Error && /^[a-z][a-z0-9_]+$/.test(error.message) ? error.message : 'canvas_preview_failed'
-    const message = failureReason === 'canvas_preview_blank' ? '合成结果为空白，请重新合成' : `合成失败：${failureReason}`
+    const message = failureReason === 'canvas_preview_blank' ? '合成结果为空白，请重新合成' : `合成失败：${errorDetail(error)}\n路径：${target.path}`
     const failed = await canvas.saveCompositeFailure(sessionId, { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds], compositeMode: target.compositeMode ?? 'current', message })
     return { ...failed, failureReason }
   }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
- * [OUTPUT]: 验证面板切换保留草稿，普通任务工作区分块，侧栏未挂载时标题仍跟随账号。
+ * [OUTPUT]: 验证普通会话稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
  * [POS]: 工作台组合层回归；会话与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,6 +50,8 @@ after(() => {
 const { createRoot } = await import('react-dom/client')
 const panels = await import('react-resizable-panels')
 let visible = false
+let sessionId = 's'
+let designSession = false
 const Wrapper = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
 const Empty = () => null
 const brandingAuth = create(() => ({ account: { server: { kind: 'private' as const, url: 'https://a.invalid' } } }))
@@ -79,11 +81,11 @@ const dependencies: Record<string, unknown> = {
   '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },
   '@/features/sessions/OperationRecovery': { OperationRecovery: Empty },
-  '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'files' } }) },
+  '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId }, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => React.createElement('div', { 'data-browser-control': true }) },
-  '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [] } } }) },
+  '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [], design: designSession ? { designType: 'image' } : undefined } } }) },
   './AppSidebar': { AppSidebar: (props: typeof sidebarProps) => { sidebarProps = props; return null } },
-  './WorkspaceChatDock': { WorkspaceChatDock: Empty },
+  './WorkspaceChatDock': { WorkspaceChatDock: () => React.createElement('div', { className: 'workspace-chat-dock' }) },
   '@/features/workspace/WorkspacePanel': { WorkspacePanel: ({ browserControl }: { browserControl?: React.ReactNode }) => React.createElement('div', null, 'Workspace', browserControl) },
   '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
   '@/features/sessions/SessionNotifications': { SessionNotifications: Empty },
@@ -124,16 +126,25 @@ for (const initiallyVisible of [false, true]) {
     const layout = () => Object.fromEntries([...container.querySelectorAll<HTMLElement>('[data-panel]')].map((panel) => [panel.id, Number(panel.style.flexGrow)]))
     await render(initiallyVisible)
     assert.deepEqual(layout(), initiallyVisible ? { conversation: 40, workspace: 60 } : { conversation: 100 })
-    assert.equal(Boolean(container.querySelector('.workspace-stage')), initiallyVisible)
+    assert.ok(container.querySelector('.workspace-stage'), '普通会话始终使用完整外层面板')
+    assert.equal(Boolean(container.querySelector('.workspace-stage.is-single')), !initiallyVisible)
+    assert.equal(Boolean(container.querySelector('.workspace-chat-dock')), initiallyVisible)
+    const card = container.querySelector('.workspace-stage-card')!
+    assert.ok(card)
     const draft = container.querySelector('textarea')!
     draft.value = 'Keep this unsent message'
     for (let i = 0; i < 3; i++) {
       await render(false)
       assert.deepEqual(layout(), { conversation: 100 })
-      assert.equal(container.querySelector('.workspace-stage'), null)
+      assert.ok(container.querySelector('.workspace-stage.is-single'))
+      assert.equal(container.querySelector('.workspace-stage-card'), card, '关闭工作区不替换对话外层容器')
+      assert.equal(container.querySelector('.workspace-chat-dock'), null)
       await render(true)
       assert.deepEqual(layout(), { conversation: 40, workspace: 60 })
       assert.ok(container.querySelector('.workspace-stage'))
+      assert.equal(container.querySelector('.workspace-stage.is-single'), null)
+      assert.equal(container.querySelector('.workspace-stage-card'), card)
+      assert.ok(container.querySelector('.workspace-chat-dock'))
       const separator = container.querySelector('[role="separator"]')!
       await React.act(async () => separator.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
       const resized = layout()
@@ -145,6 +156,27 @@ for (const initiallyVisible of [false, true]) {
     }
     await render(false)
     assert.deepEqual(layout(), { conversation: 100 })
+  })
+}
+
+for (const kind of ['home', 'design'] as const) {
+  test(`${kind} keeps its own surface without an extra conversation frame`, async t => {
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    sessionId = kind === 'home' ? '' : 's'
+    designSession = kind === 'design'
+    visible = false
+    t.after(async () => {
+      await React.act(async () => root.unmount())
+      container.remove()
+      sessionId = 's'
+      designSession = false
+    })
+    await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+    assert.equal(container.querySelector('.workspace-stage'), null)
+    assert.equal(container.querySelector('.workspace-stage-card'), null)
+    assert.equal(container.querySelector('.workspace-chat-dock'), null)
+    assert.ok(container.querySelector('textarea'), '页面内容仍存在')
   })
 }
 

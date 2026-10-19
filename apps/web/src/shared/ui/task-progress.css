@@ -1,0 +1,18 @@
+.task-progress { font-family:var(--font-sans); letter-spacing:normal; }
+.task-progress-trigger { display:flex; align-items:center; gap:8px; width:100%; min-width:0; padding:4px 6px; border:0; border-radius:6px; background:transparent; text-align:left; cursor:pointer; font-size:var(--text-xs); line-height:18px; color:var(--foreground); }
+.task-progress-trigger:hover { background:color-mix(in oklab,var(--muted) 40%,transparent); }
+.task-progress[data-completed] .task-progress-trigger { width:auto; max-width:100%; color:var(--muted-foreground); }
+.task-progress[data-completed] .task-progress-label { flex:initial; font-weight:var(--weight-regular); }
+.task-progress-label { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:var(--weight-medium); }
+.task-progress-count { flex-shrink:0; color:var(--muted-foreground); font-variant-numeric:tabular-nums; font-size:var(--text-xs); }
+.task-progress-chevron { flex-shrink:0; color:var(--muted-foreground); transition:transform 120ms; }
+.task-progress-chevron[data-open] { transform:rotate(180deg); }
+.task-progress-dot { display:block; flex-shrink:0; width:5px; height:5px; margin:0 4px; border-radius:50%; background:var(--muted-foreground); opacity:.45; }
+.task-progress-steps { list-style:none; margin:0; padding:4px 6px 8px; max-height:180px; overflow:auto; scrollbar-width:thin; }
+.task-progress-steps li { display:flex; align-items:baseline; gap:9px; padding:3px 0; font-size:var(--text-xs); line-height:18px; overflow-wrap:anywhere; }
+.task-progress-steps li[data-status='completed'] { color:var(--muted-foreground); }
+.task-progress-steps li[data-status='in_progress'] { font-weight:var(--weight-medium); }
+.task-progress-marker { display:flex; align-items:center; justify-content:center; width:13px; flex-shrink:0; align-self:flex-start; height:18px; }
+.task-progress-done,.task-progress-steps li[data-status='completed'] .task-progress-marker { color:var(--muted-foreground); }
+.task-progress-trigger:focus-visible,.task-progress-step-link:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+@media(prefers-reduced-motion:reduce) { .task-progress-chevron { transition:none; } }

@@ -137,6 +137,27 @@ async function fixture(t: TestContext) {
   return { container, useDesignCanvas, viewport, render, select, click, pointer, audioJobs, frameJobs, gifJobs, audioImported, errors }
 }
 
+test('first-frame generation stays inside its existing placeholder without rendering a third image container', async t => {
+  const f = await fixture(t)
+  const first = { ...nodes.find(node => node.id === 'empty-image')!, title: '首帧01', x: 0 }, video = { ...nodes.find(node => node.id === 'empty-video')!, title: '视频01', x: 250 }
+  await React.act(async () => f.useDesignCanvas.setState({
+    documents: { s: { ...f.useDesignCanvas.getState().documents.s, nodes: [first, video] } },
+    activity: { s: { sessionId: 's', revision: 1, tasks: [{ nodeId: first.id, kind: 'generating' }] } },
+  }))
+  assert.equal(f.container.querySelectorAll('[data-canvas-node]').length, 2)
+  assert.equal(f.container.querySelectorAll('[data-canvas-node].is-image').length, 1)
+  assert.match(f.container.querySelector(`[data-canvas-node="${first.id}"]`)!.textContent!, /图片生成中/)
+  assert.doesNotMatch(f.container.querySelector(`[data-canvas-node="${video.id}"]`)!.textContent!, /图片生成中/)
+  assert.equal(f.container.querySelector('.design-canvas-generation-placeholder'), null, '状态占位应覆盖原首帧内容，不在旁边冒出另一个卡片')
+  await React.act(async () => f.useDesignCanvas.setState({
+    documents: { s: { ...f.useDesignCanvas.getState().documents.s, nodes: [{ ...first, source: 'assets/images/finished.png', empty: undefined }, video] } },
+    activity: { s: { sessionId: 's', revision: 2, tasks: [] } },
+  }))
+  assert.equal(f.container.querySelectorAll('[data-canvas-node]').length, 2)
+  assert.equal(f.container.querySelectorAll('[data-canvas-node].is-image').length, 1)
+  assert.doesNotMatch(f.container.querySelector(`[data-canvas-node="${first.id}"]`)!.textContent!, /图片生成中/)
+})
+
 test('all lock sources stay isolated by container and session for every node type', async t => {
   const f = await fixture(t)
   for (const source of ['processing', 'generating', 'activity', 'agentProcessing', 'locked'] as const) {

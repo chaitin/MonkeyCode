@@ -17,7 +17,7 @@ test('GPU grading downsamples preview uploads and rejects unsupported full-resol
     getParameter: (key: number) => key === 3 ? [4096, 4096] : 4096,
     getShaderParameter: () => true, getProgramParameter: () => true, isContextLost: () => false,
     getError: () => error, getExtension: () => null,
-    texImage2D: (...args: any[]) => { const source = args.at(-1); uploads.push({ width: source.width, height: source.height }) },
+    texImage2D: (...args: any[]) => { if (args.length !== 6) return; const source = args.at(-1); uploads.push({ width: source.width, height: source.height }) },
   }, { get: (target: any, key: string) => key in target ? target[key] : key.toUpperCase() === key ? 10 : () => ({}) })
   window.HTMLCanvasElement.prototype.getContext = ((kind: string) => kind === 'webgl2' ? gl : { clearRect() {}, drawImage() {} }) as any
   const loader = createSourceLoader({})

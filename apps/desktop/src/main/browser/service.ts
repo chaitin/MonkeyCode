@@ -7,15 +7,17 @@
 import { EventEmitter } from 'node:events'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { BROWSER_ID, BROWSER_TOOL_NAMES, BROWSER_UI_CHANGED, BROWSER_UI_TOOLS, BrowserControlError, browserCapabilities, browserOrigin, browserToolAccess, negotiateBrowserProtocol, parseBrowserTool, type BrowserBridgeRequest, type BrowserConnection, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserHostDescriptor, type BrowserListedTab, type BrowserOperation, type BrowserPage, type BrowserResult, type BrowserScope, type BrowserSessionRegistration, type BrowserSessionState, type BrowserTab, type BrowserToolArguments, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
+import { BROWSER_ID, BROWSER_PROTOCOL_VERSION, BROWSER_TOOL_NAMES, BROWSER_UI_CHANGED, BROWSER_UI_TOOLS, BrowserControlError, browserCapabilities, browserOrigin, browserToolAccess, negotiateBrowserProtocol, parseBrowserTool, type BrowserBridgeRequest, type BrowserConnection, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserHostDescriptor, type BrowserListedTab, type BrowserOperation, type BrowserPage, type BrowserResult, type BrowserScope, type BrowserSessionRegistration, type BrowserSessionState, type BrowserTab, type BrowserToolArguments, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import type { BrowserBridge } from './native-bridge.ts'
 import type { BrowserResearchPage, BrowserResearchResult } from './research.ts'
 import { BrowserOperationStore, type BrowserOperationRecord } from './operations.ts'
 import { BrowserMcpServer, sameBrowserToken } from './mcp-server.ts'
 import { UiMcpEndpoint, structuredResult } from '@monkeyai/capability-kit'
 import type { BrowserUploadLease } from './uploads.ts'
+import type { EmbeddedBrowserControl } from './embedded.ts'
 
 type Target = { scope: BrowserScope; tab: BrowserTab; rawTabId: number; grantedAt: number; controlVersion: number; active?: AbortController; activeTool?: BrowserToolName; tail: Promise<void>; queued: number }
+type BuiltinPageQueue = { scope: BrowserScope; rawTabId: number; tail: Promise<void>; queued: number; active?: AbortController }
 const RECOVERY: Record<string, string> = {
   invalid_browser_identity: 'The engine did not attach its tool call identity, so this action cannot be made safe to retry. Report this; do not work around it.',
   tab_not_granted: 'Call browser_tabs for the current list; a tab another conversation is driving is not in it.',
@@ -42,7 +44,8 @@ export class BrowserService extends EventEmitter {
   private storeFor: (accountId: string) => BrowserOperationStore
   private sessions = new Map<string, BrowserSessionRegistration>()
   private targets = new Map<string, Target>()
-  private discovered = new Map<string, { connectionId: string; rawTabId: number; url: string; title: string }>()
+  private builtinPages = new Map<string, BuiltinPageQueue>()
+  private discovered = new Map<string, { connectionId: string; rawTabId: number; url: string; title: string; scope?: BrowserScope }>()
   private locale = ''
   private connections = new Map<string, BrowserConnection>()
   private executing = new Map<string, { hash: string; task: Promise<CallToolResult> }>()
@@ -53,14 +56,21 @@ export class BrowserService extends EventEmitter {
   private ui: UiMcpEndpoint
   private expiry: ReturnType<typeof setInterval>
   private readonly research: ((scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>) | undefined
+  private readonly embedded: EmbeddedBrowserControl | undefined
   private readonly builtinOpen: ((scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>) | undefined
 
-  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>) {
-    super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research; this.builtinOpen = builtinOpen
+  constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>, embedded?: EmbeddedBrowserControl) {
+    super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research; this.builtinOpen = builtinOpen; this.embedded = embedded
     this.mcp = new BrowserMcpServer({ authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)), call: (name, args, meta, signal) => this.call(name, args, meta, signal) })
     // 界面读控制状态、操作记录与产物：经 runtime 的 /cap 转发到这里，变化时推通知
     this.ui = new UiMcpEndpoint({ name: 'monkeyai-browser-ui', version: '1.0.0', tools: BROWSER_UI_TOOLS, call: async (name, args) => this.uiCall(name, args) })
     this.mcp.attachUi(this.ui)
+    embedded?.on('event', (scope, event) => {
+      if (!('grantId' in event)) return
+      const target = this.targets.get(event.grantId)
+      if (target?.scope.accountId !== scope.accountId || target.scope.sessionId !== scope.sessionId) return
+      void this.onEvent(embedded.connectionId, event).catch(() => this.revokeTarget(target, 'browser_operation_failed'))
+    })
     bridge.on('event', (connectionId, event) => { void this.onEvent(connectionId, event).catch(error => {
       const reason = error instanceof BrowserControlError ? error.code : 'invalid_bridge_message'
       try { this.bridge.reject?.(connectionId, reason) } catch { /* A closed connection already revokes its targets. */ }
@@ -103,6 +113,8 @@ export class BrowserService extends EventEmitter {
     this.discovered.clear()
     for (const target of this.targets.values()) this.revokeTarget(target, reason)
     this.targets.clear()
+    for (const page of this.builtinPages.values()) page.active?.abort()
+    this.builtinPages.clear()
   }
   register(value: BrowserSessionRegistration): void {
     if (!this.descriptor) throw new BrowserControlError('browser_unavailable')
@@ -116,6 +128,7 @@ export class BrowserService extends EventEmitter {
       else if (value.stopped) { target.controlVersion++; target.active?.abort(); if (target.tab.state === 'running' || target.tab.state === 'ready') { target.tab.state = 'paused'; target.tab.reason = 'turn_cancelled' } }
       else if (previous?.stopped && target.tab.reason === 'turn_cancelled' && target.tab.state === 'paused') { target.tab.state = 'ready'; delete target.tab.reason }
     }
+    for (const page of this.builtinPages.values()) if (page.scope.sessionId === value.sessionId && (!value.enabled || value.mode === 'plan' || value.stopped)) page.active?.abort()
     this.changed(value.sessionId)
   }
   private registered(scope: BrowserScope): BrowserSessionRegistration {
@@ -164,7 +177,7 @@ export class BrowserService extends EventEmitter {
     this.targets.set(tabId, target)
     if (request.kind === 'open') this.changed(sessionId)
     try {
-      const result = await this.bridge.request(target.tab.connectionId, request, { timeoutMs: request.kind === 'open' ? 30_000 : 10_000 })
+      const result = await this.request(target, request, { timeoutMs: request.kind === 'open' ? 30_000 : 10_000 })
       if (this.instance !== epoch || !this.sessions.get(sessionId)?.enabled || this.sessions.get(sessionId)?.stopped || this.targets.get(tabId) !== target || target.controlVersion || ['revoked', 'needs_rebind'].includes(target.tab.state)) throw new BrowserControlError('session_not_registered')
       if (!result.page) throw new BrowserControlError('invalid_bridge_message')
       if (request.kind === 'open') {
@@ -196,21 +209,68 @@ export class BrowserService extends EventEmitter {
     if (this.targets.has(id(tabId))) return
     const entry = this.discovered.get(tabId)
     if (!entry) return // An unknown handle stays `tab_not_granted` for the model.
+    if (entry.scope && (entry.scope.accountId !== scope.accountId || entry.scope.sessionId !== scope.sessionId)) throw new BrowserControlError('tab_not_granted')
     const connection = this.runnableConnection(scope, entry.connectionId)
     if ([...this.targets.values()].some(target => target.rawTabId === entry.rawTabId && target.tab.connectionId === entry.connectionId && !['revoked', 'needs_rebind'].includes(target.tab.state))) throw new BrowserControlError('tab_in_use')
     const target: Target = { scope: { ...scope }, rawTabId: entry.rawTabId, grantedAt: Date.now(), controlVersion: 0, tail: Promise.resolve(), queued: 0, tab: { id: tabId, connectionId: entry.connectionId, title: entry.title, url: entry.url, documentVersion: '', state: 'paused', revision: 1, expiresAt: Date.now() + 30 * 60_000, tools: [...connection.tools] } }
     await this.activate(target, { kind: 'grant', grant: this.extensionGrant(target) })
   }
+  private connection(connectionId: string): BrowserConnection | undefined {
+    if (this.embedded?.connectionId === connectionId) return { id: connectionId, installationId: connectionId, browser: 'MonkeyAI built-in', version: '1', connectedAt: 0, protocol: BROWSER_PROTOCOL_VERSION, tools: this.embedded.tools }
+    return this.connections.get(connectionId)
+  }
+  private builtinPage(scope: BrowserScope, rawTabId: number): BuiltinPageQueue {
+    const key = JSON.stringify([scope.accountId, scope.sessionId, rawTabId])
+    let page = this.builtinPages.get(key)
+    if (!page) { page = { scope: { ...scope }, rawTabId, tail: Promise.resolve(), queued: 0 }; this.builtinPages.set(key, page) }
+    return page
+  }
+  private builtinTarget(scope: BrowserScope, rawTabId: number): Target | undefined {
+    return [...this.targets.values()].reverse().find(target => target.scope.accountId === scope.accountId && target.scope.sessionId === scope.sessionId && target.tab.connectionId === this.embedded?.connectionId && target.rawTabId === rawTabId)
+  }
+  private operationQueue(target: Target): Target | BuiltinPageQueue {
+    return target.tab.connectionId === this.embedded?.connectionId ? this.builtinPage(target.scope, target.rawTabId) : target
+  }
+  /** 检索/打开和快照/输入共享同一原生页面队列；不能借无 tabId 的入口绕过暂停或接管。 */
+  async withBuiltinPage<T>(scope: BrowserScope, rawTabId: number, tool: 'browser_research' | 'browser_builtin_open', signal: AbortSignal, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const epoch = this.descriptor, initial = this.builtinTarget(scope, rawTabId), revision = initial?.tab.revision, controlVersion = initial?.controlVersion
+    this.assertRunnable(scope, initial, tool)
+    const page = this.builtinPage(scope, rawTabId)
+    if (page.queued >= 16) throw new BrowserControlError('browser_busy')
+    return this.enqueue(page, async () => {
+      if (signal.aborted) throw new BrowserControlError('cancelled')
+      if (this.descriptor !== epoch) throw new BrowserControlError('session_not_registered')
+      const target = this.builtinTarget(scope, rawTabId)
+      this.assertRunnable(scope, target, tool)
+      if (initial && (target !== initial || target.tab.revision !== revision || target.controlVersion !== controlVersion)) throw new BrowserControlError('stale_grant')
+      const abort = new AbortController(), combined = AbortSignal.any([signal, abort.signal])
+      page.active = abort
+      try {
+        const result = await run(combined)
+        if (combined.aborted) throw new BrowserControlError('cancelled')
+        if (this.descriptor !== epoch) throw new BrowserControlError('session_not_registered')
+        this.assertRunnable(scope, this.builtinTarget(scope, rawTabId), tool)
+        return result
+      } finally {
+        if (page.active === abort) delete page.active
+      }
+    })
+  }
+  private request(target: Target, request: BrowserBridgeRequest, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<BrowserWireResult> {
+    return this.embedded?.connectionId === target.tab.connectionId
+      ? this.embedded.request(target.scope, request, options)
+      : this.bridge.request(target.tab.connectionId, request, options)
+  }
   private runnableConnection(scope: BrowserScope, connectionId: string): BrowserConnection {
     const registration = this.registered(scope)
     if (!registration.enabled || registration.mode === 'plan' || registration.stopped) throw new BrowserControlError('browser_tools_disabled')
-    const connection = this.connections.get(connectionId)
+    const connection = this.connection(connectionId)
     if (!connection) throw new BrowserControlError('browser_disconnected')
     return connection
   }
   /** Stable handles for tabs the model may not have touched yet. */
-  private discover(connectionId: string, item: BrowserListedTab): string {
-    for (const [handle, entry] of this.discovered) if (entry.connectionId === connectionId && entry.rawTabId === item.tabId) {
+  private discover(connectionId: string, item: BrowserListedTab, scope?: BrowserScope): string {
+    for (const [handle, entry] of this.discovered) if (entry.connectionId === connectionId && entry.rawTabId === item.tabId && entry.scope?.accountId === scope?.accountId && entry.scope?.sessionId === scope?.sessionId) {
       // A live target would keep this tab out of the listing, so a handle that
       // still has one was released: taking the tab again has to be a new grant.
       if (!this.targets.has(handle)) { entry.url = item.url; entry.title = item.title; return handle }
@@ -219,7 +279,7 @@ export class BrowserService extends EventEmitter {
     }
     if (this.discovered.size >= 256) this.discovered.delete(this.discovered.keys().next().value!)
     const handle = randomUUID()
-    this.discovered.set(handle, { connectionId, rawTabId: item.tabId, url: item.url, title: item.title })
+    this.discovered.set(handle, { connectionId, rawTabId: item.tabId, url: item.url, title: item.title, ...(scope ? { scope: { ...scope } } : {}) })
     return handle
   }
   /** What browser_tabs reports: every web tab this conversation could take, minus
@@ -240,7 +300,18 @@ export class BrowserService extends EventEmitter {
         if (held.has(connection.id + '/' + item.tabId)) continue
         const safe = { tabId: item.tabId, url: item.url, title: item.title.slice(0, 1024), active: item.active === true, windowId: Number.isSafeInteger(item.windowId) ? item.windowId : -1 }
         // revision 0 and no expiry: nothing is attached until the model uses it.
-        listed.push({ id: this.discover(connection.id, safe), connectionId: connection.id, title: safe.title, url: safe.url, documentVersion: '', state: 'ready', revision: 0, expiresAt: 0, tools: [...connection.tools] })
+        listed.push({ id: this.discover(connection.id, safe), connectionId: connection.id, title: safe.title, url: safe.url, active: safe.active, documentVersion: '', state: 'ready', revision: 0, expiresAt: 0, tools: [...connection.tools] })
+      }
+    }
+    if (this.embedded) {
+      for (const item of this.embedded.list(scope)) {
+        if (held.has(this.embedded.connectionId + '/' + item.tabId)) {
+          const target = [...this.targets.values()].find(target => target.tab.connectionId === this.embedded!.connectionId && target.rawTabId === item.tabId)
+          const tab = own.find(tab => tab.id === target?.tab.id)
+          if (tab) Object.assign(tab, { active: item.active, url: item.url, title: item.title })
+          continue
+        }
+        listed.push({ id: this.discover(this.embedded.connectionId, item, scope), connectionId: this.embedded.connectionId, title: item.title, url: item.url, active: item.active, documentVersion: '', state: 'ready', revision: 0, expiresAt: 0, tools: [...this.embedded.tools] })
       }
     }
     return [...own, ...listed]
@@ -267,15 +338,17 @@ export class BrowserService extends EventEmitter {
   async control(scope: BrowserScope, tabId: string, action: 'pause' | 'takeOver' | 'resume' | 'revoke' | 'focus' | 'resolveUnknown', operationId?: string, grantRevision?: number): Promise<void> {
     const target = this.target(scope, tabId)
     if (action === 'revoke') { this.revokeTarget(target, 'user_revoked'); return }
-    if (action === 'focus') { await this.bridge.request(target.tab.connectionId, { kind: 'focus', grantId: target.tab.id }); return }
+    if (action === 'focus') { await this.request(target, { kind: 'focus', grantId: target.tab.id }); return }
     if (action === 'pause' || action === 'takeOver') {
       target.controlVersion++
       if (target.tab.state !== 'outcome_unknown') { target.tab.state = action === 'pause' ? 'paused' : 'user_control'; target.tab.reason = action === 'pause' ? 'user_paused' : 'user_control' }
-      target.active?.abort(); this.changed(scope.sessionId)
-      await this.bridge.request(target.tab.connectionId, { kind: 'pause', grantId: target.tab.id }).catch(() => {})
+      target.active?.abort()
+      if (target.tab.connectionId === this.embedded?.connectionId) this.builtinPage(scope, target.rawTabId).active?.abort()
+      this.changed(scope.sessionId)
+      await this.request(target, { kind: 'pause', grantId: target.tab.id }).catch(() => {})
       return
     }
-    if (target.active) throw new BrowserControlError('tab_busy')
+    if (target.active || target.tab.connectionId === this.embedded?.connectionId && this.builtinPage(scope, target.rawTabId).active) throw new BrowserControlError('tab_busy')
     if (target.tab.state === 'outcome_unknown' && (action !== 'resolveUnknown' || target.tab.unknownOperationId !== operationId || target.tab.revision !== grantRevision)) throw new BrowserControlError('outcome_unknown')
     if (['revoked', 'needs_rebind'].includes(target.tab.state)) throw new BrowserControlError('tab_not_granted')
     const registration = this.registered(scope)
@@ -283,7 +356,7 @@ export class BrowserService extends EventEmitter {
     const epoch = this.descriptor, controlVersion = ++target.controlVersion
     target.tab.revision++
     target.tab.expiresAt = Math.min(Date.now() + 30 * 60_000, target.grantedAt + 8 * 3600_000)
-    const result = await this.bridge.request(target.tab.connectionId, { kind: 'resume', grant: this.extensionGrant(target) })
+    const result = await this.request(target, { kind: 'resume', grant: this.extensionGrant(target) })
     if (this.descriptor !== epoch || this.targets.get(tabId) !== target || target.controlVersion !== controlVersion || !this.sessions.get(scope.sessionId)?.enabled || this.sessions.get(scope.sessionId)?.stopped || ['revoked', 'needs_rebind'].includes(target.tab.state)) throw new BrowserControlError('stale_grant')
     if (!result.page) throw new BrowserControlError('invalid_bridge_message')
     this.applyPage(target, result.page)
@@ -294,6 +367,7 @@ export class BrowserService extends EventEmitter {
     id(sessionId)
     this.sessions.delete(sessionId)
     for (const [tabId, target] of this.targets) if (target.scope.sessionId === sessionId) { this.revokeTarget(target, 'session_closed'); this.targets.delete(tabId) }
+    for (const [key, page] of this.builtinPages) if (page.scope.sessionId === sessionId) { page.active?.abort(); this.builtinPages.delete(key) }
     if (remove && this.accountId) this.storeFor(this.accountId).remove(sessionId)
     this.changed(sessionId)
   }
@@ -302,9 +376,10 @@ export class BrowserService extends EventEmitter {
     target.controlVersion++
     target.tab.state = 'revoked'; target.tab.reason = reason; target.tab.revision++
     target.active?.abort()
+    if (target.tab.connectionId === this.embedded?.connectionId) this.builtinPage(target.scope, target.rawTabId).active?.abort()
     this.storeFor(target.scope.accountId).uploads.forget(target.scope.sessionId, target.tab.id)
     target.tab.uploads = []
-    void this.bridge.request(target.tab.connectionId, { kind: 'revoke', grantId: target.tab.id }, { timeoutMs: 1500 }).catch(() => {})
+    void this.request(target, { kind: 'revoke', grantId: target.tab.id }, { timeoutMs: 1500 }).catch(() => {})
     this.changed(target.scope.sessionId)
   }
   private applyPage(target: Target, value: BrowserPage): void {
@@ -319,7 +394,7 @@ export class BrowserService extends EventEmitter {
       this.connections.set(connectionId, { id: connectionId, installationId: id(event.installationId), browser: event.browser.slice(0, 80), version: event.version.slice(0, 80), connectedAt: Date.now(), protocol, tools })
       this.bridge.welcome(connectionId, tools, { locale: this.locale }); this.changed(); return
     }
-    if (!this.connections.has(connectionId)) throw new BrowserControlError('browser_disconnected')
+    if (!this.connection(connectionId)) throw new BrowserControlError('browser_disconnected')
     const target = this.targets.get(event.grantId)
     if (!target || target.tab.connectionId !== connectionId) return
     if (['revoked', 'needs_rebind'].includes(target.tab.state)) return
@@ -338,10 +413,13 @@ export class BrowserService extends EventEmitter {
       target.controlVersion++
       if (target.tab.state !== 'outcome_unknown') target.tab.state = event.reason === 'user_control' ? 'user_control' : 'paused'
       target.tab.reason = String(event.reason).slice(0, 80)
-      if (event.reason !== 'outcome_unknown') target.active?.abort()
+      if (event.reason !== 'outcome_unknown') {
+        target.active?.abort()
+        if (target.tab.connectionId === this.embedded?.connectionId) this.builtinPage(target.scope, target.rawTabId).active?.abort()
+      }
     } else if (event.kind === 'tab') {
       if (event.page) { try { this.applyPage(target, event.page) } catch { /* Keep the authorization boundary paused. */ } }
-      else { target.controlVersion++; target.tab.state = 'needs_rebind'; target.tab.reason = String(event.reason).slice(0, 80); target.active?.abort(); this.storeFor(target.scope.accountId).uploads.forget(target.scope.sessionId, target.tab.id); target.tab.uploads = [] }
+      else { target.controlVersion++; target.tab.state = 'needs_rebind'; target.tab.reason = String(event.reason).slice(0, 80); target.active?.abort(); if (target.tab.connectionId === this.embedded?.connectionId) this.builtinPage(target.scope, target.rawTabId).active?.abort(); this.storeFor(target.scope.accountId).uploads.forget(target.scope.sessionId, target.tab.id); target.tab.uploads = [] }
     }
     this.changed(target.scope.sessionId)
   }
@@ -364,9 +442,9 @@ export class BrowserService extends EventEmitter {
     if (name === 'browser_screenshot' && !registration.supportsImages) throw new BrowserControlError('model_vision_unavailable')
     if (!target) return registration
     if (target.tab.expiresAt <= Date.now()) throw new BrowserControlError('grant_expired')
-    if (!this.connections.has(target.tab.connectionId) || ['revoked', 'needs_rebind'].includes(target.tab.state)) throw new BrowserControlError('browser_disconnected')
-    if (!this.connections.get(target.tab.connectionId)!.tools.includes(name)) throw new BrowserControlError('unsupported_capability')
-    if (browserToolAccess(name) === 'interact' && target.tab.state === 'outcome_unknown') throw new BrowserControlError('outcome_unknown')
+    if (!this.connection(target.tab.connectionId) || ['revoked', 'needs_rebind'].includes(target.tab.state)) throw new BrowserControlError('browser_disconnected')
+    if (!desktopOnly && !this.connection(target.tab.connectionId)!.tools.includes(name)) throw new BrowserControlError('unsupported_capability')
+    if ((desktopOnly || browserToolAccess(name) === 'interact') && target.tab.state === 'outcome_unknown') throw new BrowserControlError('outcome_unknown')
     if (['paused', 'user_control'].includes(target.tab.state)) throw new BrowserControlError(target.tab.state)
     return registration
   }
@@ -406,9 +484,9 @@ export class BrowserService extends EventEmitter {
       const target = name === 'browser_tabs' || opening || builtinOnly ? undefined : this.target(scope, String(args.tabId))
       operation.grantRevision = target?.tab.revision
       this.assertRunnable(scope, target, name)
-      if (args.frameId !== undefined && !this.connections.get(target!.tab.connectionId)?.tools.includes('browser_frames')) throw new BrowserControlError('unsupported_capability')
+      if (args.frameId !== undefined && !this.connection(target!.tab.connectionId)?.tools.includes('browser_frames')) throw new BrowserControlError('unsupported_capability')
       if (name === 'browser_close_tab' && !target?.tab.createdByAgent) throw new BrowserControlError('tab_close_not_owned')
-      if (target && target.queued >= 16) throw new BrowserControlError('browser_busy')
+      if (target && this.operationQueue(target).queued >= 16) throw new BrowserControlError('browser_busy')
       const timeout = ['browser_navigate', 'browser_open_tab', 'browser_research', 'browser_builtin_open'].includes(name) ? 30_000 : name === 'browser_wait' ? Number(args.timeoutMs ?? 10_000) : 10_000
       const deadline = Date.now() + timeout
       const run = async () => {
@@ -468,7 +546,7 @@ export class BrowserService extends EventEmitter {
           if (target.tab.state !== 'outcome_unknown') target.tab.state = 'running'
           this.changed(scope.sessionId)
           dispatched = true
-          const result = await this.bridge.request(target.tab.connectionId, { kind: 'execute', operationId, grantId: target.tab.id, revision: target.tab.revision, tool: name, args, deadline, expiresAt: target.tab.expiresAt, ...(files ? { files } : {}) }, { signal: combined, timeoutMs: Math.max(1, deadline - Date.now()) })
+          const result = await this.request(target, { kind: 'execute', operationId, grantId: target.tab.id, revision: target.tab.revision, tool: name, args, deadline, expiresAt: target.tab.expiresAt, ...(files ? { files } : {}) }, { signal: combined, timeoutMs: Math.max(1, deadline - Date.now()) })
           if (!result.page) throw new BrowserControlError('invalid_bridge_message', '', browserToolAccess(name) === 'interact')
           this.applyPage(target, result.page)
           if (name === 'browser_close_tab') this.revokeTarget(target, 'tab_closed')
@@ -484,7 +562,7 @@ export class BrowserService extends EventEmitter {
           store.save(record)
           return this.encode({ ...operation, data: result.data }, result)
         } catch (error) {
-          if (childGrantId && target) void this.bridge.request(target.tab.connectionId, { kind: 'revoke', grantId: childGrantId }, { timeoutMs: 1500 }).catch(() => {})
+          if (childGrantId && target) void this.request(target, { kind: 'revoke', grantId: childGrantId }, { timeoutMs: 1500 }).catch(() => {})
           const failure = error instanceof BrowserControlError ? error : new BrowserControlError('browser_operation_failed', error instanceof Error ? error.message : 'browser_operation_failed', dispatched)
           const uncertain = dispatched && browserToolAccess(name) === 'interact' && failure.uncertain
           const code = uncertain ? 'outcome_unknown' : failure.code
@@ -499,7 +577,7 @@ export class BrowserService extends EventEmitter {
           if (target) { if (target.active === abort) { delete target.active; delete target.activeTool }; if (target.tab.state === 'running') target.tab.state = 'ready'; this.changed(scope.sessionId) }
         }
       }
-      const task = target ? this.enqueue(target, run) : run()
+      const task = target ? this.enqueue(this.operationQueue(target), run) : run()
       this.executing.set(key, { hash, task })
       try { return await task } finally { this.executing.delete(key) }
     } catch (error) {
@@ -512,7 +590,7 @@ export class BrowserService extends EventEmitter {
       return this.encode(result)
     }
   }
-  private enqueue<T>(target: Target, run: () => Promise<T>): Promise<T> {
+  private enqueue<T>(target: { tail: Promise<void>; queued: number }, run: () => Promise<T>): Promise<T> {
     target.queued++
     const task = target.tail.then(run, run).finally(() => { target.queued-- })
     target.tail = task.then(() => {}, () => {})

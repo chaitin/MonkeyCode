@@ -1,4 +1,4 @@
-import { MEDIA_PROJECT_EFFECT_PARAMETERS, type MediaProjectClip, type MediaProjectEffect, type MediaProjectEffectKind, type MediaProjectEffectParameter, type MediaProjectMediaClip, type MediaProjectTrack, type VideoColorGrading } from '@monkeyai/protocol'
+import { MEDIA_PROJECT_EFFECT_PARAMETERS, type MediaProjectClip, type MediaProjectChromaKey, type MediaProjectMask, type MediaProjectEffect, type MediaProjectEffectKind, type MediaProjectEffectParameter, type MediaProjectMediaClip, type MediaProjectTrack, type VideoColorGrading } from '@monkeyai/protocol'
 import { COLOR_GROUPS, DEFAULT_COLOR_GRADING, hasColorGrading } from './color-grading'
 import type { MediaProjectEffectUniforms } from './color-grading-renderer'
 
@@ -117,9 +117,10 @@ export function setMediaProjectEffectParameter(effects: MediaProjectEffect[], ki
  * 效果链按固定顺序叠加成一个调色参数对象。着色器里卷积类效果（锐化/模糊/清晰度）
  * 无法叠加多次，所以同类效果只取第一个，不与用户可见的强度滑块冲突。
  */
-export function mediaProjectEffectGrading(effects: MediaProjectEffect[] | undefined, colorGrading?: VideoColorGrading): { grading: VideoColorGrading; extras: MediaProjectEffectUniforms } {
+export function mediaProjectEffectGrading(effects: MediaProjectEffect[] | undefined, colorGrading?: VideoColorGrading, chromaKey?: MediaProjectChromaKey): { grading: VideoColorGrading; extras: MediaProjectEffectUniforms } {
   const grading: VideoColorGrading = { ...DEFAULT_COLOR_GRADING }
   const extras: MediaProjectEffectUniforms = {}
+  if (chromaKey?.enabled) Object.assign(extras, { fxKeyEnabled: 1, fxKeyR: chromaKey.keyColor.r, fxKeyG: chromaKey.keyColor.g, fxKeyB: chromaKey.keyColor.b, fxKeyTolerance: chromaKey.tolerance, fxKeySoftness: chromaKey.edgeSoftness, fxKeySpill: chromaKey.spillSuppression })
   let mono = 0
   for (const item of effects ?? []) {
     if (item.enabled === false) continue
@@ -169,6 +170,6 @@ export function mediaProjectEffectGrading(effects: MediaProjectEffect[] | undefi
 }
 
 /** 只判断是否需要走 GPU 通道，避免无效果的片段白白付出一次上传开销。 */
-export function hasMediaProjectEffects(effects: MediaProjectEffect[] | undefined, colorGrading?: VideoColorGrading): boolean {
-  return Boolean(effects?.some(item => item.enabled !== false && item.intensity > 0)) || hasColorGrading(colorGrading)
+export function hasMediaProjectEffects(effects: MediaProjectEffect[] | undefined, colorGrading?: VideoColorGrading, chromaKey?: MediaProjectChromaKey, masks?: MediaProjectMask[]): boolean {
+  return Boolean(masks?.length) || Boolean(chromaKey?.enabled) || Boolean(effects?.some(item => item.enabled !== false && item.intensity > 0)) || hasColorGrading(colorGrading)
 }

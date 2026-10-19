@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议包的领域类型与常量。
- * [OUTPUT]: 提供设备与终端协议、画布媒体、分块导出、视频调色/LUT 和字幕数据的公共导出。
+ * [OUTPUT]: 提供逐段起始确认、制作时长与连续性、视频能力约束、设备与终端协议、画布媒体、分块导出、视频调色/LUT 和字幕数据的公共导出。
  * [POS]: 各客户端共享的协议入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,10 +33,25 @@ export { FEEDBACK_CATEGORIES, FEEDBACK_PLATFORMS, FEEDBACK_IMAGE_TYPES, FEEDBACK
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, RemovedSkill, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { connectorServerKey, isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
 export { ROOT_GROUP_ID } from './resources.ts'
+export { parseProduction, productionStage, productionOutput, productionState, productionRoot, productionNeedsApproval, productionResultUnknown, productionExecution, productionPlanEntries } from './production.ts'
+export { productionVideoInput, productionVideoCapturable, productionVideoDecision, productionVideoTail, productionVideoOrder, productionTailCaptureMs, sameProductionVideoInput } from './production-video-review.ts'
+export type { ProductionVideoInput, ProductionVideoReview, ProductionVideoAttempt } from './production-video-review.ts'
+export { productionNeedsImageReview } from './production.ts'
+export { productionStartVideo, productionStartMatches } from './production-start.ts'
+export type { ProductionStartChoice } from './production-start.ts'
+export { productionContinuityIssues, productionMediaPrompt, productionFirstFrame } from './production-continuity.ts'
+export type { ProductionContinuity, ProductionContinuityIssue } from './production-continuity.ts'
+export { productionContentDuration, productionDurationSource, productionDurationRecommendationState, productionPacingWarnings, validDurationRecommendation, normalizeScriptTargetDuration } from './production-duration.ts'
+export type { ProductionDurationRecommendation } from './production-duration.ts'
+export type { CanvasProduction, ProductionStage, ProductionJob, ProductionJobKind, ProductionMedia, ProductionReference } from './production.ts'
+export { productionQuestionMatches, productionDurationAnswer, productionEstimate, validProductionVideoSettings } from './production-confirmation.ts'
+export type { ProductionQuestion, ProductionConfirmation, ProductionVideoSettings } from './production-confirmation.ts'
+export { storyboardDuration, normalizeStoryboardDuration, productionDurationIssues, productionTimingState, shotTimingIssues, validProductionDuration, validTimingBudget } from './production-timing.ts'
+export type { ProductionTimingBudget, ProductionTimingReview, ProductionTimingIssue } from './production-timing.ts'
 export { DESIGN_TYPES, DESIGN_AGENT_TOOL_ALLOWLIST } from './design.ts'
-export { MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, CANVAS_EXPORT_CHUNK_BYTES, MAX_CANVAS_EXPORT_BYTES, DESIGN_CANVAS_TOOLS, DESIGN_CAPABILITY_ID, DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME, DESIGN_UI_MCP_NAME, DESIGN_UI_TOOLS, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_MEDIA_STAGES } from './design-canvas.ts'
+export { MAX_MEDIA_PROJECT_MASKS, MEDIA_PROJECT_BLEND_MODES, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, CANVAS_EXPORT_CHUNK_BYTES, MAX_CANVAS_EXPORT_BYTES, DESIGN_CANVAS_TOOLS, DESIGN_CAPABILITY_ID, DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME, DESIGN_UI_MCP_NAME, DESIGN_UI_TOOLS, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_MEDIA_STAGES } from './design-canvas.ts'
 export type { DesignType, DesignTaskPhase, DesignResourceRef, DesignCatalogItem, DesignCatalogRequest, DesignCatalogDetailRequest, DesignCatalog, DesignTaskSelection, DesignSnapshotState, DesignTaskState } from './design'
-export type { CanvasMediaImportSource, CanvasExportUploadRequest, CanvasDocument, CanvasNodeBase, ImageCanvasNode, HtmlCanvasNode, VideoCanvasNode, AudioCanvasNode, TextCanvasNode, GroupCanvasNode, CanvasTextStyle, CanvasTextRole, CanvasTextVersion, MediaProjectKind, MediaProjectTrackKind, MediaProjectTransform, MediaProjectSpeedKeyframe, MediaProjectFreezeFrame, MediaProjectSpeedRamp, MediaProjectMediaClip, MediaProjectTextStyle, MediaProjectTextClip, MediaProjectClip, MediaProjectTrack, MediaProjectCanvasNode, MediaProjectEffect, MediaProjectEffectKind, MediaProjectEffectParameter, MediaProjectTransition, MediaProjectTransitionKind, VideoCanvasVersion, VideoGenerationParameters, VideoTimelineClip, VideoSequenceCanvas, VideoWatermark, VideoSubtitle, VideoColorLut, VideoColorGrading, CanvasNode, CanvasPoint, CanvasBezierAnchor, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasGenerationInput, CanvasGenerationTask, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasJuryResult, CanvasChangedNotification, CanvasActivityNotification } from './design-canvas'
+export type { CanvasMediaImportSource, CanvasExportUploadRequest, CanvasDocument, CanvasNodeBase, ImageCanvasNode, HtmlCanvasNode, VideoCanvasNode, AudioCanvasNode, TextCanvasNode, GroupCanvasNode, CanvasTextStyle, CanvasTextRole, CanvasTextVersion, MediaProjectKind, MediaProjectTrackKind, MediaProjectTransform, MediaProjectMask, MediaProjectChromaKey, MediaProjectBlendMode, MediaProjectSpeedKeyframe, MediaProjectFreezeFrame, MediaProjectSpeedRamp, MediaProjectMediaClip, MediaProjectTextStyle, MediaProjectTextClip, MediaProjectClip, MediaProjectTrack, MediaProjectCanvasNode, MediaProjectEffect, MediaProjectEffectKind, MediaProjectEffectParameter, MediaProjectTransition, MediaProjectTransitionKind, VideoCanvasVersion, VideoGenerationParameters, VideoTimelineClip, VideoSequenceCanvas, VideoWatermark, VideoSubtitle, VideoColorLut, VideoColorGrading, CanvasNode, CanvasPoint, CanvasBezierAnchor, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasGenerationInput, CanvasGenerationTask, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasJuryResult, CanvasChangedNotification, CanvasActivityNotification } from './design-canvas'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
 export { VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, videoSequenceCrop } from './video-sequence.ts'
 export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX } from './sessions.ts'
@@ -159,6 +174,7 @@ export type {
   MCPTool,
   MCPGateway,
 } from './resources'
+export { MAX_VIDEO_DURATION_SECONDS, MAX_VIDEO_REFERENCES, VIDEO_RESOLUTIONS, VIDEO_ASPECT_RATIOS, videoConditionMatches, videoParameterConstraint, videoParameterAllowed } from './video-parameters.ts'
 export { CHAT_PROTOCOLS, UPSTREAM_REASONS, isChatModel } from './models.ts'
 export type {
   AgentModel,
@@ -179,6 +195,9 @@ export type {
   ThinkingEffort,
   UserModel,
   UserModelInput,
+  UserModelProtocol,
+  MediaModelProvider,
+  UserVideoModelConfig,
   CreateUserModelInput,
   DiscoverModelsInput,
   DiscoveredModel,

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记，独立传递部署身份并纳入热更新指纹。
  * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,7 @@ import (
 const NewSessionPreparationMs = 120_000
 
 type pendingStamp struct {
+	identity     engine.AgentIdentity
 	preferences  int64
 	catalog      int64
 	capabilities int64
@@ -71,6 +72,7 @@ type resourcesDeps struct {
 	broadcast  func(method string, params any)
 	log        func(line string)
 	apiKey     func() string
+	identity   func() *engine.AgentIdentity
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
@@ -164,12 +166,20 @@ func newResources(deps resourcesDeps) *Resources {
 
 func (r *Resources) library() *Library { return r.deps.library }
 
-// decorate 按会话把在线能力装进配置；新建会话在拿到 ID 之前也能调用。
+// decorate 按会话把部署身份与在线能力装进配置；普通与单轮会话共用。
 func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope) *engine.ResourceConfig {
+	config.Identity = r.identity()
 	if r.deps.capabilities == nil {
 		return config
 	}
 	return r.deps.capabilities.Decorate(config, preferences, scope)
+}
+
+func (r *Resources) identity() *engine.AgentIdentity {
+	if r.deps.identity == nil {
+		return nil
+	}
+	return r.deps.identity()
 }
 
 // preloadTools：显式选择的工具与能力要求的入口工具在最终策略内预加载。
@@ -604,13 +614,16 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 		summary = r.deps.capabilities.Summary()
 	}
 	// 工具名上限随模型协议变，换模型后要按新上限重算连接器白名单
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.toolNameLimit})
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.toolNameLimit, stamp.identity})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
 func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
 	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
+	if identity := r.identity(); identity != nil {
+		stamp.identity = *identity
+	}
 	if r.deps.capabilities != nil {
 		stamp.capabilities = r.deps.capabilities.Revision()
 	}

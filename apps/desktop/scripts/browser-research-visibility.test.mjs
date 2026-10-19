@@ -20,11 +20,12 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture() {
+function fixture(access) {
   const sent = []
   const listeners = {}
   let url = 'about:blank'
   const contents = {
+    id: 77,
     on: (name, listener) => { (listeners[name] ??= []).push(listener) },
     removeListener: (name, listener) => { listeners[name] = (listeners[name] ?? []).filter(item => item !== listener) },
     isDestroyed: () => false,
@@ -57,10 +58,37 @@ function fixture() {
   })
   research.bindEmbeddedBrowser(host)
   const scope = { accountId: 'account-a', sessionId: 'session-a' }
-  return { research, host, owner, sent, scope, service: new research.BrowserResearch(() => owner) }
+  return { research, host, owner, sent, scope, service: new research.BrowserResearch(() => owner, access) }
 }
 
 const navigatedTabs = f => f.host.calls.filter(call => call[0] === 'navigate').map(call => call[1])
+
+test('page access is checked before presenting, navigating or reading a paused built-in page', async () => {
+  const checked = []
+  const f = fixture(async (scope, tabId, tool) => { checked.push([scope, tabId, tool]); throw new Error('paused') })
+  f.research.reportEmbeddedBrowserVisibility(f.scope, true)
+  await assert.rejects(f.service.open(f.scope, 'https://example.com/source', new AbortController().signal), /paused/)
+  await assert.rejects(f.service.search(f.scope, ['one', 'two', 'three'], new AbortController().signal), /paused/)
+  assert.deepEqual(checked.map(item => item.slice(1)), [[77, 'browser_builtin_open'], [77, 'browser_research']])
+  assert.ok(checked.every(item => item[0] === f.scope))
+  assert.deepEqual(navigatedTabs(f), [])
+  assert.deepEqual(f.sent, [])
+})
+
+test('each research query reacquires the actual page access and cannot continue after user pause', async () => {
+  let paused = false, accessCount = 0
+  const f = fixture(async (_scope, _tabId, _tool, signal, run) => {
+    accessCount++
+    if (paused) throw new Error('paused')
+    return run(signal)
+  })
+  f.research.reportEmbeddedBrowserVisibility(f.scope, true)
+  f.host.afterRead = () => { paused = true }
+  await assert.rejects(f.service.search(f.scope, ['one', 'two', 'three'], new AbortController().signal), /paused/)
+  assert.equal(accessCount, 2)
+  assert.deepEqual(navigatedTabs(f), ['main'])
+  assert.equal(f.sent.length, 1)
+})
 
 test('searching and reading keep a closed browser hidden without a panel control entry point', async () => {
   const f = fixture()

@@ -1,4 +1,5 @@
-import type { VideoColorGrading, VideoColorLut } from '@monkeyai/protocol'
+import type { MediaProjectMask, VideoColorGrading, VideoColorLut } from '@monkeyai/protocol'
+import { MediaProjectMaskRasterizer } from './media-project-masks'
 import { DEFAULT_COLOR_GRADING } from './color-grading'
 
 const EFFECT_UNIFORM_DEFAULTS = {
@@ -8,6 +9,7 @@ const EFFECT_UNIFORM_DEFAULTS = {
   fxMotionAngle: 0, fxMotionDistance: -1, fxRadialCenterX: .5, fxRadialCenterY: .5,
   fxChromaticAmount: -1, fxChromaticAngle: 0, fxShadowX: 0, fxShadowY: 0,
   fxShadowBlur: 0, fxShadowOpacity: 1, fxShadowCustom: 0,
+  fxKeyEnabled: 0, fxKeyR: 0, fxKeyG: 1, fxKeyB: 0, fxKeyTolerance: .3, fxKeySoftness: .1, fxKeySpill: .5,
 }
 
 const VERTEX_SHADER = `#version 300 es
@@ -21,6 +23,8 @@ precision highp sampler3D;
 in vec2 uv;
 out vec4 outputColor;
 uniform sampler2D source;
+uniform sampler2D maskTexture;
+uniform bool useMask;
 uniform sampler3D lut;
 uniform bool useLut;
 uniform vec3 domainMin, domainMax;
@@ -30,10 +34,34 @@ uniform bool preserveAlpha;
 ${Object.keys(EFFECT_UNIFORM_DEFAULTS).map(key => `uniform float ${key};`).join('\n')}
 ${Object.keys(DEFAULT_COLOR_GRADING).map(key => `uniform float ${key === 'smooth' ? 'smoothing' : key};`).join('\n')}
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-vec3 sampleSource(vec2 p) { return texture(source, clamp(p, vec2(0.0), vec2(1.0))).rgb; }
+// 原版 kD：RGB 欧氏距离、1.732 倍容差、线性柔边，不能换成 smoothstep。
+float keyMatte(vec3 c) {
+  if (fxKeyEnabled < 0.5) return 1.0;
+  float d = distance(c, vec3(fxKeyR, fxKeyG, fxKeyB));
+  float threshold = fxKeyTolerance * 1.732, edge = fxKeySoftness * 0.5;
+  if (d <= threshold - edge) return 0.0;
+  if (d >= threshold + edge) return 1.0;
+  return (d - threshold + edge) / (2.0 * edge);
+}
+vec3 sampleSource(vec2 p) {
+  vec3 c = texture(source, clamp(p, vec2(0.0), vec2(1.0))).rgb;
+  if (fxKeyEnabled > 0.5 && fxKeySpill > 0.0) {
+    float matte = keyMatte(c);
+    if (matte > 0.0 && matte < 1.0) {
+      float amount = fxKeySpill * (1.0 - matte);
+      if (fxKeyG >= fxKeyR && fxKeyG >= fxKeyB) c.g -= max(0.0, c.g - (c.r + c.b) * 0.5) * amount;
+      else if (fxKeyB >= fxKeyR) c.b -= max(0.0, c.b - (c.r + c.g) * 0.5) * amount;
+      else c.r -= max(0.0, c.r - (c.g + c.b) * 0.5) * amount;
+      c = floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    }
+  }
+  return c;
+}
 float sampleAlpha(vec2 p) {
   if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) return 0.0;
-  return texture(source, p).a;
+  vec4 c = texture(source, p);
+  // 保留原素材透明度，不能像原版 CPU 实现那样将透明 PNG 重新变为不透明。
+  return c.a * keyMatte(c.rgb) * (useMask ? texture(maskTexture, p).a : 1.0);
 }
 float effectRadius(float radius) { return radius * sourcePixel.x / pixel.x; }
 float shadowAlphaAt(vec2 p) {
@@ -151,6 +179,8 @@ export class ColorGradingRenderer {
   private verify: ColorGradingOptions['verify']
   private sourceCanvas?: HTMLCanvasElement
   private preserveAlpha: boolean
+  private maskRasterizer?: MediaProjectMaskRasterizer
+  private maskTextures = new Map<string, WebGLTexture>()
 
   constructor(private canvas: HTMLCanvasElement | OffscreenCanvas, options: ColorGradingOptions = {}) {
     this.verify = options.verify ?? 'always'
@@ -188,16 +218,17 @@ export class ColorGradingRenderer {
     const position = gl.getAttribLocation(program, 'position')
     gl.enableVertexAttribArray(position)
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0)
-    for (let index = 0; index < 2; index++) {
+    for (let index = 0; index < 3; index++) {
       const texture = gl.createTexture()!
       this.textures.push(texture)
-      const target = index === 0 ? gl.TEXTURE_2D : gl.TEXTURE_3D
+      const target = index === 1 ? gl.TEXTURE_3D : gl.TEXTURE_2D
       gl.activeTexture(gl.TEXTURE0 + index)
       gl.bindTexture(target, texture)
       gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
       gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
       gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
       gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      if (index === 2) gl.texImage2D(target, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]))
       if (index === 1) {
         gl.texParameteri(target, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
         gl.texImage3D(target, 0, gl.RGB16F, 1, 1, 1, 0, gl.RGB, gl.FLOAT, new Float32Array([0, 0, 0]))
@@ -205,6 +236,7 @@ export class ColorGradingRenderer {
     }
     gl.uniform1i(this.location('source'), 0)
     gl.uniform1i(this.location('lut'), 1)
+    gl.uniform1i(this.location('maskTexture'), 2)
   }
 
   private location(name: string) {
@@ -212,7 +244,27 @@ export class ColorGradingRenderer {
     return this.locations.get(name)!
   }
 
-  render(source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | OffscreenCanvas, width: number, height: number, grading: VideoColorGrading, time = 0, maxSize = Infinity, extras?: MediaProjectEffectUniforms) {
+  private maskTexture(masks: MediaProjectMask[], width: number, height: number, scale: number): WebGLTexture {
+    const key = JSON.stringify([width, height, scale, masks]), gl = this.gl
+    const cached = this.maskTextures.get(key)
+    if (cached) { this.maskTextures.delete(key); this.maskTextures.set(key, cached); return cached }
+    const canvas = (this.maskRasterizer ??= new MediaProjectMaskRasterizer()).render(masks, width, height, scale)
+    const texture = gl.createTexture()
+    if (!texture) throw new Error('无法分配蒙版 GPU 纹理')
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
+      if (gl.getError() !== gl.NO_ERROR) throw new Error('蒙版 GPU 上传失败')
+    } catch (error) { gl.deleteTexture(texture); throw error }
+    // 控制缓存数量，避免拖动参数不断积累 GPU 纹理；复用片段时无需重新栅格化。
+    if (this.maskTextures.size >= 4) { const oldest = this.maskTextures.entries().next().value!; gl.deleteTexture(oldest[1]); this.maskTextures.delete(oldest[0]) }
+    this.maskTextures.set(key, texture)
+    return texture
+  }
+
+  render(source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | OffscreenCanvas, width: number, height: number, grading: VideoColorGrading, time = 0, maxSize = Infinity, extras?: MediaProjectEffectUniforms, masks?: MediaProjectMask[]) {
     const gl = this.gl
     if (gl.isContextLost()) throw new Error('GPU 调色上下文已丢失，请重新打开调色工具')
     // 预览可以降采样；导出不能静默降分辨率或返回黑帧。
@@ -247,6 +299,9 @@ export class ColorGradingRenderer {
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, grading.lut.size, grading.lut.size, grading.lut.size, 0, gl.RGB, gl.FLOAT, new Float32Array(grading.lut.data))
       this.currentLut = grading.lut
     }
+    gl.activeTexture(gl.TEXTURE0 + 2)
+    gl.bindTexture(gl.TEXTURE_2D, masks?.length ? this.maskTexture(masks, targetWidth, targetHeight, ratio) : this.textures[2]!)
+    gl.uniform1i(this.location('useMask'), masks?.length ? 1 : 0)
     gl.uniform1i(this.location('useLut'), grading.lut ? 1 : 0)
     gl.uniform1f(this.location('lutSize'), grading.lut?.size ?? 1)
     gl.uniform3fv(this.location('domainMin'), grading.lut?.domainMin ?? [0, 0, 0])
@@ -266,6 +321,8 @@ export class ColorGradingRenderer {
 
   dispose() {
     if (this.sourceCanvas) this.sourceCanvas.width = this.sourceCanvas.height = 1
+    this.maskRasterizer?.dispose()
+    this.maskTextures.forEach(texture => this.gl.deleteTexture(texture)); this.maskTextures.clear()
     this.textures.forEach(texture => this.gl.deleteTexture(texture))
     this.gl.deleteBuffer(this.buffer)
     this.gl.deleteProgram(this.program)

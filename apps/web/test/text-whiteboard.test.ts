@@ -16,6 +16,32 @@ function createWhiteboardDom() {
 
 const note = { id: 'text-1', type: 'text', title: '猫咪侦探', x: 0, y: 0, width: 280, height: 180, zIndex: 0, content: '## 故事方案\n\n猫咪发现**脚印**。\n\n- 雨夜\n- 失踪的鱼', contentFormat: 'markdown', textRole: 'outline', fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0 }
 
+test('storyboard editor shows three stages and saves without exposing internal production buttons', async t => {
+  const dom = createWhiteboardDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({ '@hugeicons/core-free-icons': {}, '@hugeicons/react': { HugeiconsIcon: () => null } })
+  const { TextWhiteboardEditor } = loader.load(loader.source('features/design-canvas/TextWhiteboard.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); await new Promise(resolve => setTimeout(resolve, 10)); container.remove(); dom.close() })
+  const events: string[] = []
+  let closed = 0
+  await React.act(async () => root.render(React.createElement(TextWhiteboardEditor, {
+    node: { ...note, textRole: 'storyboard' }, onClose: () => closed++,
+    onSave: async (content: string) => { events.push('save'); assert.match(content, /新增交接/) },
+  })))
+  await dom.settle()
+  const footer = document.querySelector('footer')!
+  assert.deepEqual([...document.querySelectorAll('.text-whiteboard-flow-step')].map(element => element.textContent?.replace(/^\d/, '')), ['剧本', '分镜', '成片'])
+  for (const label of ['规划整片衔接', '生成分镜图预览', '生成镜头并组装']) assert.ok(![...footer.querySelectorAll('button')].some(button => button.textContent === label), label)
+  const body = document.querySelector('[aria-label="白板正文"]') as any
+  await React.act(async () => body.editor.commands.insertContent('新增交接'))
+  await React.act(async () => [...footer.querySelectorAll('button')].find(button => button.textContent === '保存')!.click())
+  assert.deepEqual(events, ['save'])
+  assert.equal(closed, 1)
+})
+
 test('whiteboard previews rich text and editor saves Markdown before preparing the next stage', async t => {
   const dom = createWhiteboardDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
@@ -41,7 +67,7 @@ test('whiteboard previews rich text and editor saves Markdown before preparing t
   assert.equal(container.querySelector('.text-whiteboard-card-footer'), null)
   const saved: string[] = [], steps: string[] = []
   let closed = 0
-  await React.act(async () => root.render(React.createElement(TextWhiteboardEditor, { node: { ...note, sourceNodeId: 'source', sourceContent: '旧版正文' }, onClose: () => closed++, onSave: async (content: string) => { saved.push(content); steps.push('save') }, onWorkflow: (action: string) => steps.push(action) })))
+  await React.act(async () => root.render(React.createElement(TextWhiteboardEditor, { node: { ...note, sourceNodeId: 'source', sourceContent: '旧版正文' }, onClose: () => closed++, onSave: async (content: string) => { saved.push(content); steps.push('save') } })))
   await dom.settle()
   assert.match(document.querySelector('footer')?.textContent ?? '', /文稿已保存/)
   assert.equal(document.querySelector('.text-whiteboard-notice'), null)
@@ -75,13 +101,13 @@ test('whiteboard previews rich text and editor saves Markdown before preparing t
   await dom.settle()
   assert.equal(closed, 0, 'Escape 只关闭确认框，不退出编辑器')
   assert.equal(document.querySelector('[aria-label="编辑文本白板"]')?.hasAttribute('inert'), false)
-  const next = [...document.querySelectorAll('button')].find(button => button.textContent === '确认方案，写剧本')!
+  const next = [...document.querySelectorAll('button')].find(button => button.textContent === '保存')!
   await React.act(async () => next.click())
   assert.equal(closed, 1)
   assert.equal(saved.length, 1)
   assert.match(saved[0]!, /新线索/)
   assert.match(saved[0]!, /\*\*脚印\*\*/)
-  assert.deepEqual(steps, ['save', 'script'])
+  assert.deepEqual(steps, ['save'])
 })
 
 test('whiteboard handles empty notes, legacy plain text, unsafe markup, history and concurrent updates', async t => {
@@ -340,53 +366,21 @@ test('real canvas opens the whiteboard on double click without redundant buttons
   assert.equal(Boolean(document.querySelector('[aria-label="编辑文本白板"]')), false)
 
   const prompts: string[] = []
-  let release: () => void = () => {}
-  sendWorkflow = async prompt => { prompts.push(prompt); await new Promise<void>(resolve => { release = resolve }) }
-  const cases = [
-    ['note', '生成故事方案', 'short-drama-develop'], ['outline', '确认方案，写剧本', 'short-drama-write'],
-    ['script', '确认剧本，做视觉设定', 'short-drama-assets'], ['assets', '生成角色图/场景图', 'media_generate_image'],
-    ['assets', '确认设定，拆分镜', 'short-drama-storyboard'],
-  ]
-  for (const [role, label, instruction] of cases) {
-    state.documents.s.nodes = [{ ...note, textRole: role }]
-    await render()
-    const button = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="文本容器工具"] button')].find(item => item.textContent === label)!
-    const before = prompts.length
-    await React.act(async () => { button.click(); button.click() })
-    assert.equal(prompts.length, before + 1, '同一帧连点只发送一次')
-    assert.match(prompts.at(-1)!, new RegExp(instruction!))
-    assert.equal(button.disabled, true, '发送确认前禁用重复提交')
-    await React.act(async () => release())
-    assert.equal(button.disabled, false)
-  }
-  sendWorkflow = async () => { throw new Error('发送失败') }
-  state.documents.s.nodes = [{ ...note, textRole: 'note' }]
+  sendWorkflow = async prompt => { prompts.push(prompt) }
+  state.documents.s.nodes = [{ ...note, textRole: 'note', content: '视频提示词，不是故事方案' }]
   await render()
-  const workflowButton = () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="文本容器工具"] button')].find(item => item.textContent === '生成故事方案')!
-  await React.act(async () => workflowButton().click())
-  assert.deepEqual(failures, ['发送失败'], '工具栏发送失败明确提示且允许重试')
-  assert.equal(workflowButton().disabled, false)
+  const toolbar = container.querySelector('[aria-label="文本容器工具"]')!
+  assert.doesNotMatch(toolbar.textContent ?? '', /生成故事方案|确认方案|做视觉设定|拆分镜|规划整片/)
+  assert.equal(container.querySelector('[aria-label="视频制作流程"]'), null, '普通文本不默认加入故事制作')
+  const start = [...toolbar.querySelectorAll('button')].find(button => button.textContent === '制作视频')!
+  await React.act(async () => start.click())
+  assert.equal(container.querySelector('[aria-label="视频制作流程"]'), null, '制作直接融入原生Plan，不创建第二套面板')
+  assert.equal(prompts.length, 1, '点击立即开始Agent规划，但不能冒充用户确认或费用批准')
+  assert.match(prompts[0]!, /AskUserQuestion/)
+  assert.match(prompts[0]!, /不传目标时长|不传目标/)
   workflowDisabled = true
   await render(); await enter(true)
-  assert.equal(workflowButton().disabled, true)
-  const editorWorkflowButton = () => [...document.querySelectorAll<HTMLButtonElement>('.text-whiteboard-dialog button')].find(item => item.textContent === '生成故事方案')!
-  const editorSave = () => [...document.querySelectorAll<HTMLButtonElement>('.text-whiteboard-dialog button')].find(item => item.textContent === '保存')!
-  assert.equal(editorWorkflowButton().disabled, true)
-  assert.equal(editorSave().disabled, false, '会话忙碌只限制发送，不限制空闲文稿保存')
-  workflowDisabled = false
-  await render()
-  const draftBody = document.querySelector('[aria-label="白板正文"]') as any
-  await React.act(async () => draftBody.editor.commands.insertContent(' 新想法'))
-  const beforeSave = operations.length
-  await React.act(async () => editorWorkflowButton().click())
-  assert.equal(operations.length, beforeSave + 1, '先保存最新正文再发送请求')
-  assert.match(state.documents.s.nodes[0].content, /新想法/)
-  assert.ok(document.querySelector('[aria-label="编辑文本白板"]'), '发送失败不关闭白板')
-  assert.match(document.querySelector('.text-whiteboard-dialog [role="alert"]')?.textContent ?? '', /发送失败/)
-  assert.equal(editorWorkflowButton().disabled, false, '自己的成功保存不应变成并发冲突，失败后能重试')
-  sendWorkflow = async prompt => { prompts.push(prompt) }
-  await render()
-  await React.act(async () => editorWorkflowButton().click())
-  assert.equal(operations.length, beforeSave + 1, '重试发送不重复保存文稿')
-  assert.equal(Boolean(document.querySelector('[aria-label="编辑文本白板"]')), false)
+  const editorSave = [...document.querySelectorAll<HTMLButtonElement>('.text-whiteboard-dialog button')].find(button => button.textContent === '保存')!
+  assert.equal(editorSave.disabled, false, '制作忙碌不限制空闲文稿保存')
+  assert.deepEqual(failures, [])
 })

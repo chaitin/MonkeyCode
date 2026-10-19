@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源编辑、共享、凭证、能力选择和导入流程的交互约束。
+ * [OUTPUT]: 验证资源编辑、共享、凭证及导入，模型类型切换不重建弹窗/遮罩且保留独立草稿，媒体接入与原生提交。
  * [POS]: 设置界面的集成交互回归；覆盖表单状态和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1337,6 +1337,296 @@ test('new models require credentials and submit the configured upstream model se
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
 
+async function chooseModelOption(id: string, label: string) {
+  await click(document.getElementById(id) as HTMLElement)
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === label)
+  assert.ok(option, label)
+  await React.act(async () => { option.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
+}
+
+test('switching model types preserves the dialog shell, backdrop, picker and per-type drafts', async t => {
+  const writes: any[] = []
+  const view = await mount(t, ModelsSection, { saveModel: async (input: any) => {
+    writes.push(input)
+    if (input.kind === 'image') throw new Error('image_save_failed')
+  } })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.models.addTitle', view))
+  const selectors = ['[data-slot="dialog-portal"]', '[data-slot="dialog-overlay"]', '[data-slot="dialog-content"]', '[role="dialog"] form', '#model-kind']
+  const shell = selectors.map(selector => {
+    const node = document.querySelector(selector)
+    assert.ok(node, selector)
+    return node
+  })
+  const removed: Node[] = []
+  const observer = new dom.window.MutationObserver((records: MutationRecord[]) => {
+    for (const record of records) for (const node of record.removedNodes) if (shell.some(target => node === target || node.contains(target))) removed.push(node)
+  })
+  observer.observe(document.body, { childList: true, subtree: true })
+  t.after(() => observer.disconnect())
+  const switchTo = async (kind: string) => {
+    await chooseModelOption('model-kind', 'settings.models.media.' + kind)
+    selectors.forEach((selector, index) => assert.equal(document.querySelector(selector), shell[index], `${selector} must not remount when switching to ${kind}`))
+    assert.equal(document.querySelectorAll('[data-slot="dialog-overlay"]').length, 1)
+    assert.equal(removed.length, 0, 'type changes must never detach the modal shell, even temporarily')
+  }
+  const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value
+  await type('model-name', 'Chat draft')
+  await type('model-upstream', 'chat-model')
+  await type('model-url', 'https://chat.invalid/v1')
+  await type('model-key', 'chat-key')
+  await type('model-context', '8192')
+  await type('model-output', '1024')
+
+  await switchTo('image')
+  assertMediaConnectionFields()
+  assert.equal(value('model-key'), '', 'credentials must not be copied into another model type')
+  await chooseModelOption('media-preset', 'Grok Image')
+  assert.equal(document.getElementById('media-preset')!.textContent, 'Grok Image')
+  await type('model-name', 'Image draft')
+  await type('model-url', 'https://image.invalid/v1')
+  await type('model-key', 'image-key')
+
+  await switchTo('video')
+  assertMediaConnectionFields()
+  assert.equal(value('model-key'), '')
+  await chooseModelOption('media-preset', 'MiniMax H3')
+  await type('model-name', 'Video draft')
+  await type('model-url', 'https://video.invalid/v1')
+  await type('model-key', 'video-key')
+
+  await switchTo('image')
+  assert.equal(value('model-name'), 'Image draft')
+  assert.equal(value('model-url'), 'https://image.invalid/v1')
+  assert.equal(value('model-key'), 'image-key')
+  assert.equal(value('model-upstream'), 'grok-imagine-image-2.0')
+  assert.equal(document.getElementById('media-preset')!.textContent, 'Grok Image')
+  await switchTo('text')
+  assert.equal(value('model-name'), 'Chat draft')
+  assert.equal(value('model-upstream'), 'chat-model')
+  assert.equal(value('model-url'), 'https://chat.invalid/v1')
+  assert.equal(value('model-key'), 'chat-key')
+  assert.equal(value('model-context'), '8192')
+  assert.equal(value('model-output'), '1024')
+  await switchTo('video')
+  assert.equal(value('model-name'), 'Video draft')
+  assert.equal(value('model-url'), 'https://video.invalid/v1')
+  assert.equal(value('model-key'), 'video-key')
+  assert.equal(document.getElementById('media-preset')!.textContent, 'MiniMax H3')
+
+  await switchTo('image')
+  await React.act(async () => { (shell[3] as HTMLFormElement).requestSubmit(); await tick() })
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /image_save_failed/)
+  await switchTo('video')
+  assert.equal(document.querySelector('[role="dialog"] [role="alert"]'), null, 'errors from another type must clear without remounting the dialog')
+  observer.disconnect()
+  await React.act(async () => { (shell[3] as HTMLFormElement).requestSubmit(); await tick() })
+  assert.deepEqual(writes.map(input => input.kind), ['image', 'video'])
+  assert.equal(writes[1].display_name, 'Video draft')
+  assert.equal(writes[1].api_key, 'video-key')
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+function assertMediaConnectionFields() {
+  const dialog = document.querySelector('[role="dialog"]')!
+  for (const id of ['model-name', 'model-upstream', 'model-url', 'model-key']) assert.ok(document.getElementById(id), id)
+  assert.deepEqual([...dialog.querySelectorAll('[role="combobox"]')].map(item => item.id), ['model-kind', 'media-preset'])
+  assert.equal(dialog.querySelector('[role="checkbox"], [role="switch"], input[type="number"], [data-slot="collapsible"]'), null, 'connection setup must not expose generation parameters or capability controls')
+  assert.doesNotMatch(dialog.textContent!, /settings.models.media.advanced|settings.models.media.mode\.|settings.models.media.defaultQuality|settings.models.media.defaultRatio/)
+  assert.doesNotMatch(dialog.textContent!, /settings.models.media.credentialsHint|settings.models.media.parametersHint|settings.models.media.costHint/, 'media setup must not render the removed footer explanations')
+}
+
+test('personal media creation supports five provider families without chat discovery or paid testing', async t => {
+  for (const fixture of [
+    { kind: 'image', label: 'GPT Image · Images API', provider: 'openai_images', model: 'gpt-image-2.5-sunburst' },
+    { kind: 'image', label: 'GPT Image · Responses API', provider: 'openai_responses_image', model: 'gpt-5' },
+    { kind: 'image', label: 'Grok Image', provider: 'xai', model: 'grok-imagine-image-2.0' },
+    { kind: 'image', label: 'Agnes Image 2.5 Flash', provider: 'agnes', model: 'agnes-image-2.5-flash' },
+    { kind: 'video', label: 'Grok Imagine Video 1.5', provider: 'xai', model: 'grok-imagine-video-1.5' },
+    { kind: 'video', label: 'MiniMax H3', provider: 'minimax', model: 'MiniMax-H3' },
+    { kind: 'video', label: 'Agnes Video 2.5', provider: 'agnes', model: 'agnes-video-2.5' },
+    { kind: 'video', label: 'Agnes Video 2.5 Flash', provider: 'agnes', model: 'agnes-video-2.5-flash' },
+    { kind: 'video', label: 'Seedance 2.0', provider: 'volcengine', model: 'doubao-seedance-2-0-260128' },
+    { kind: 'video', label: 'Seedance 2.5', provider: 'volcengine', model: 'doubao-seedance-2-5-260628' },
+  ]) await t.test(fixture.label, async t => {
+    const writes: any[][] = []
+    const view = await mount(t, ModelsSection, { saveModel: async (...args: any[]) => { writes.push(args) }, discoverModels: () => assert.fail('media is not chat discovery'), testModel: () => assert.fail('no paid test on save') })
+    await click(button('settings.resources.categories.mine'))
+    await click(button('settings.models.addTitle', view))
+    await chooseModelOption('model-kind', 'settings.models.media.' + fixture.kind)
+    await chooseModelOption('media-preset', fixture.label)
+    assert.equal(document.getElementById('model-context'), null)
+    assert.equal(document.getElementById('model-protocol'), null)
+    assert.doesNotMatch(document.querySelector('[role="dialog"]')!.textContent!, /settings.models.fetchModels|settings.models.testModel/)
+    assertMediaConnectionFields()
+    await type('model-name', fixture.label)
+    await type('model-url', 'https://upstream.invalid/v1')
+    assert.equal(button('settings.common.save').disabled, true)
+    await type('model-key', ' private-credential ')
+    assert.equal(button('settings.common.save').disabled, false)
+    await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+    assert.equal(writes.length, 1)
+    const input = writes[0]![0]
+    assert.equal(input.kind, fixture.kind)
+    assert.equal(input.protocol, fixture.kind + '_generation')
+    assert.equal(input.provider, fixture.provider)
+    assert.equal(input.model_id, fixture.model)
+    assert.equal(input.api_key, 'private-credential')
+    assert.equal(input.advanced_config, undefined)
+    const preset = load(resolve(source, 'features/settings/media-models.ts')).MEDIA_MODEL_PRESETS.find((item: { label: string }) => item.label === fixture.label)
+    if (fixture.kind === 'image') assert.deepEqual(input.image_config, preset.image, 'image capabilities and defaults must be filled automatically')
+    if (fixture.kind === 'video') assert.deepEqual(input.video_config, { modes: preset.video.modes, defaults: preset.video.defaults }, 'all supported modes and their defaults must be filled automatically')
+  })
+})
+
+test('personal image connection edits preserve saved capabilities and defaults', async t => {
+  const data = config()
+  const model = { id: 'image-own', model: 'gpt-image-2.5-sunburst@image-own', display_name: 'Saved image', source: 'mine', kind: 'image', protocol: 'image_generation', ownership_type: 'user', user: { id: 'me', name: 'Me' }, credit_multiplier: 1, ready: true, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false }
+  data.models.all = [model]
+  const saved = { id: model.id, kind: 'image', provider: 'openai_images', protocol: 'image_generation', display_name: model.display_name, model_id: 'gpt-image-2.5-sunburst', base_url: 'https://upstream.invalid/v1', api_key_configured: true, image_config: { qualities: ['1K', '4K'], aspect_ratios: ['16:9', '9:16'], default_quality: '4K', default_aspect_ratio: '9:16' } }
+  const writes: any[][] = []
+  const view = await mount(t, ModelsSection, { config: data, getModel: async () => saved, saveModel: async (...args: any[]) => { writes.push(args) } })
+  await click(button('settings.resources.categories.mine'))
+  await click(button(model.display_name, view))
+  assertMediaConnectionFields()
+  await type('model-name', 'Renamed image')
+  await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0]![0].image_config, saved.image_config, 'connection edits must preserve custom capabilities and defaults')
+  assert.equal(writes[0]![0].api_key, undefined)
+
+  await click(button(model.display_name, view))
+  assertMediaConnectionFields()
+  await type('model-url', 'https://replacement.invalid/v1')
+  await type('model-key', 'new-image-key')
+  await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+  assert.equal(writes.length, 2)
+  assert.equal(writes[1]![0].base_url, 'https://replacement.invalid/v1')
+  assert.equal(writes[1]![0].api_key, 'new-image-key')
+  assert.deepEqual(writes[1]![0].image_config, saved.image_config)
+  assert.equal(writes[1]![1], model.id)
+
+  await click(button(model.display_name, view))
+  await chooseModelOption('media-preset', 'Grok Image')
+  await type('model-key', 'grok-image-key')
+  await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+  const preset = load(resolve(source, 'features/settings/media-models.ts')).MEDIA_MODEL_PRESETS.find((item: { id: string }) => item.id === 'grok-image')
+  assert.equal(writes.length, 3)
+  assert.equal(writes[2]![0].provider, 'xai')
+  assert.equal(writes[2]![0].model_id, preset.modelId)
+  assert.deepEqual(writes[2]![0].image_config, preset.image, 'explicitly switching providers must use the target preset')
+})
+
+test('personal video connection edits preserve saved modes, defaults, explicit audio false and limits', async t => {
+  const data = config()
+  const model = { id: 'seedance-own', model: 'doubao-seedance-2-5-260628@seedance-own', display_name: 'Saved Seedance', source: 'mine', kind: 'video', protocol: 'video_generation', ownership_type: 'user', user: { id: 'me', name: 'Me' }, credit_multiplier: 1, ready: true, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false }
+  data.models.all = [model]
+  const saved = { id: model.id, kind: 'video', provider: 'volcengine', protocol: 'video_generation', display_name: model.display_name, model_id: 'doubao-seedance-2-5-260628', base_url: 'https://upstream.invalid/v1', api_key_configured: true, video_config: {
+    modes: ['text_to_video', 'image_to_video'],
+    defaults: { text_to_video: { resolution: '1080p', aspect_ratio: '9:16', duration_seconds: 30, generate_audio: false }, image_to_video: { resolution: '480p', aspect_ratio: 'adaptive', duration_seconds: 14, generate_audio: false } },
+    limits: { text_to_video: { duration_seconds: { min: 5, max: 30, step: 2 } }, image_to_video: { duration_seconds: { min: 6, max: 14, step: 2 } } },
+  } }
+  const writes: any[][] = []
+  const view = await mount(t, ModelsSection, { config: data, getModel: async () => saved, saveModel: async (...args: any[]) => { writes.push(args) } })
+  await click(button('settings.resources.categories.mine'))
+  await click(button(model.display_name, view))
+  assertMediaConnectionFields()
+  await type('model-name', 'Renamed Seedance')
+  await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0]![0].video_config, saved.video_config, 'connection edits must preserve all saved values and limits')
+  assert.equal(writes[0]![0].api_key, undefined)
+
+  await click(button(model.display_name, view))
+  assertMediaConnectionFields()
+  await type('model-url', 'https://replacement.invalid/v1')
+  await type('model-key', 'new-video-key')
+  await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+  assert.equal(writes.length, 2)
+  assert.equal(writes[1]![0].api_key, 'new-video-key')
+  assert.deepEqual(writes[1]![0].video_config, saved.video_config)
+  assert.equal(writes[1]![1], model.id)
+
+  await click(button(model.display_name, view))
+  await chooseModelOption('media-preset', 'MiniMax H3')
+  await type('model-key', 'minimax-key')
+  await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+  const { MEDIA_MODEL_PRESETS, userVideoConfig } = load(resolve(source, 'features/settings/media-models.ts'))
+  const preset = MEDIA_MODEL_PRESETS.find((item: { id: string }) => item.id === 'minimax-video')
+  assert.equal(writes.length, 3)
+  assert.equal(writes[2]![0].provider, 'minimax')
+  assert.deepEqual(writes[2]![0].video_config, userVideoConfig(preset.video), 'switching providers must not leak the previous limits or audio defaults')
+})
+
+test('incompatible saved media capabilities block saving without silently resetting values', async t => {
+  const { MEDIA_MODEL_PRESETS } = load(resolve(source, 'features/settings/media-models.ts'))
+  for (const fixture of [
+    { name: 'empty image qualities', preset: 'gpt-images', change: (saved: any) => { saved.image_config.qualities = [] } },
+    { name: 'unavailable image default', preset: 'grok-image', change: (saved: any) => { saved.image_config.default_aspect_ratio = 'invalid' } },
+    { name: 'empty video modes', preset: 'minimax-video', change: (saved: any) => { saved.video_config.modes = [] } },
+    { name: 'invalid zero-based duration step', preset: 'minimax-video', change: (saved: any) => {
+      saved.video_config.defaults.text_to_video.duration_seconds = 7
+      saved.video_config.limits = { text_to_video: { duration_seconds: { min: 5, max: 10, step: 2 } } }
+    } },
+    { name: 'unsupported frame aspect ratio', preset: 'seedance-2.5', change: (saved: any) => { saved.video_config.defaults.image_to_video.aspect_ratio = '16:9' } },
+  ]) await t.test(fixture.name, async t => {
+    const preset = MEDIA_MODEL_PRESETS.find((item: { id: string }) => item.id === fixture.preset)
+    const data = config()
+    const model = { id: 'invalid-own', model: `${preset.modelId}@invalid-own`, display_name: 'Existing media', source: 'mine', kind: preset.kind, protocol: `${preset.kind}_generation`, ownership_type: 'user', user: { id: 'me', name: 'Me' }, credit_multiplier: 1, ready: true, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false }
+    data.models.all = [model]
+    const saved: any = { id: model.id, kind: preset.kind, provider: preset.provider, protocol: model.protocol, display_name: model.display_name, model_id: preset.modelId, base_url: 'https://upstream.invalid/v1', api_key_configured: true, ...(preset.image ? { image_config: structuredClone(preset.image) } : { video_config: { modes: [...preset.video.modes], defaults: structuredClone(preset.video.defaults) } }) }
+    fixture.change(saved)
+    const original = structuredClone(saved)
+    let writes = 0
+    const view = await mount(t, ModelsSection, { config: data, getModel: async () => saved, saveModel: async () => { writes++ } })
+    await click(button('settings.resources.categories.mine'))
+    await click(button(model.display_name, view))
+    assertMediaConnectionFields()
+    assert.equal(button('settings.common.save').disabled, true)
+    assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.models.media.invalidCapabilities/)
+    await type('model-name', 'Renamed')
+    await React.act(async () => { (document.getElementById('model-name') as HTMLInputElement).form!.requestSubmit(); await tick() })
+    assert.equal(writes, 0)
+    assert.deepEqual(saved, original, 'incompatible settings must not be silently replaced by presets')
+  })
+})
+
+test('editing personal video preserves valid stepped defaults, credentials and recipient permissions', async t => {
+  const data = config()
+  const model = { id: 'video-own', model: 'MiniMax-H3@video-own', display_name: 'My video', source: 'mine', kind: 'video', protocol: 'video_generation', ownership_type: 'user', user: { id: 'me', name: 'Me' }, credit_multiplier: 1, ready: true, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false }
+  data.models.all = [model]
+  const saved = { id: model.id, kind: 'video', provider: 'minimax', protocol: 'video_generation', display_name: model.display_name, model_id: 'MiniMax-H3', base_url: 'https://upstream.invalid', api_key_configured: true, video_config: { modes: ['text_to_video'], defaults: { text_to_video: { resolution: '768P', aspect_ratio: '16:9', duration_seconds: 8 } }, limits: { text_to_video: { duration_seconds: { min: 5, max: 10, step: 2 } } } } }
+  const writes: any[][] = []
+  const recipientsReads: unknown[][] = []
+  const view = await mount(t, ModelsSection, { config: data, getModel: async () => saved, saveModel: async (...args: any[]) => { writes.push(args) }, getRecipients: async (...args: unknown[]) => { recipientsReads.push(args); return { users: [], groups: [] } } })
+  await click(button('settings.resources.categories.mine'))
+  for (const value of [6, 8, 10]) {
+    saved.video_config.defaults.text_to_video.duration_seconds = value
+    await click(button('My video', view))
+    assertMediaConnectionFields()
+    assert.equal((document.getElementById('model-key') as HTMLInputElement).value, '')
+    assert.equal(button('settings.common.save').disabled, false)
+    await type('model-name', 'Updated video')
+    const form = (document.getElementById('model-name') as HTMLInputElement).form!
+    assert.equal(form.checkValidity(), true)
+    await React.act(async () => { form.requestSubmit(); await tick() })
+    const input = writes.at(-1)!
+    assert.equal(input[0].video_config.defaults.text_to_video.duration_seconds, value)
+    assert.equal(input[1], model.id)
+    assert.equal(input[0].api_key, undefined)
+    assert.deepEqual(input[0].video_config.limits, saved.video_config.limits)
+  }
+  assert.equal(writes.length, 3, 'all valid stepped defaults must survive native submission')
+  await click(button('settings.resources.sharing.title: My video', view))
+  assert.deepEqual(recipientsReads, [['model', model.id]])
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.resources.sharing.modelHint/)
+  await click(button('settings.resources.sharing.close'))
+  await React.act(async () => settings.setState({ config: { ...data, models: { ...data.models, all: [{ ...model, source: 'shared', user: { id: 'owner', name: 'Owner' } }] } }, getModel: () => assert.fail('recipient cannot request owner configuration') }))
+  await click(button('settings.resources.categories.shared'))
+  await click(button('My video', view))
+  assert.equal(document.getElementById('media-preset'), null, 'recipient opens public details')
+})
+
 test('adding models can list the provider, prefill capabilities and create several at once, keeping failures for retry', async (t) => {
   const discovered: unknown[] = [], created: any[][] = []
   const view = await mount(t, ModelsSection, {
@@ -1585,7 +1875,7 @@ test('local MCP edits retain transport configuration and preserve other servers'
   assert.deepEqual(messages, ['settings.liveResources.saved'])
 })
 
-test('non-chat models are listed by kind and cannot be edited as conversation models', async (t) => {
+test('personal media uses media editors while unknown kinds remain read-only', async (t) => {
   const data: any = config()
   const base = { source: 'mine', ownership_type: 'user', user: { id: 'me', name: 'Me' }, supports_vision: false, credit_multiplier: 1, ready: true }
   data.models.all = [
@@ -1600,7 +1890,7 @@ test('non-chat models are listed by kind and cannot be edited as conversation mo
     // 服务端给的类型和协议是任意字符串：撞上原型链上的键也只能当普通文案
     { ...base, id: 'odd', model: 'odd', display_name: 'Odd model', protocol: 'toString', kind: 'constructor', context_window_tokens: 0, max_output_tokens: 0 },
   ]
-  const view = await mount(t, ModelsSection, { config: data, getModel: () => assert.fail('生图模型没有编辑入口，不该读取编辑接口') })
+  const view = await mount(t, ModelsSection, { config: data, getModel: async () => ({ id: 'poster', kind: 'image', provider: 'xai', protocol: 'image_generation', model_id: 'grok-imagine-image-2.0', display_name: 'Poster model', base_url: 'https://upstream.invalid/v1', api_key_configured: true, image_config: { qualities: ['1K', '2K'], aspect_ratios: ['1:1'], default_quality: '2K', default_aspect_ratio: '1:1' } }) })
   await click(button('settings.resources.categories.mine', view))
   const row = (name: string) => button(name, view).closest('[data-resource-row]')!
   assert.match(view.textContent!, /Poster model/, '生图模型留在模型列表里')
@@ -1613,13 +1903,14 @@ test('non-chat models are listed by kind and cannot be edited as conversation mo
   assert.match(row('Chat model').textContent!, /Anthropic · settings.models.contextSummary/)
   await click(button('settings.resources.actions: Poster model', view))
   const items = [...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent)
-  assert.ok(!items.includes('settings.common.edit'), '生图模型不能按对话模型编辑')
+  assert.ok(items.includes('settings.common.edit'), '个人生图模型可通过独立媒体表单编辑')
   assert.ok(items.includes('settings.common.remove'), '仍可删除')
   assert.ok(!items.includes('settings.resources.sharing.action'), '共享不再藏在 ⋯ 里')
   assert.ok(button('settings.resources.sharing.title: Poster model', view), '共享是这一行上常显的按钮')
   await React.act(async () => { document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick() })
   await click(button('Poster model', view))
-  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.models.usages.image/, '详情说明它给什么模式用')
+  assert.ok(document.getElementById('media-preset'), '图片使用媒体配置表单')
+  assert.equal(document.getElementById('model-context'), null, '不要求媒体填写 Token 能力')
   await React.act(async () => { document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await tick() })
   await click(button('Voice model', view))
   assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.models.usages.other/, '没见过的类型说明暂不支持')

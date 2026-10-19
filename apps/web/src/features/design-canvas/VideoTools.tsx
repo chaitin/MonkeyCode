@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, type ModelListing, type VideoCanvasNode, type VideoGenerationParameters, type VideoMode, type VideoTimelineClip, type VideoWatermark, type VideoSequenceCanvas } from '@monkeyai/protocol'
+import { MAX_VIDEO_DURATION_SECONDS, MAX_VIDEO_REFERENCES, videoParameterAllowed, videoConditionMatches, videoParameterConstraint as parameterConstraint, VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, type ModelListing, type VideoCanvasNode, type VideoGenerationParameters, type VideoMode, type VideoTimelineClip, type VideoWatermark, type VideoSequenceCanvas } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon, Maximize01Icon, Minimize01Icon } from '@hugeicons/core-free-icons'
@@ -13,10 +13,13 @@ import { VideoSubtitleOverlay, type VideoSubtitleEditor } from './VideoSubtitleT
 import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from './VideoPlaybackControls'
 import { clamp, openFrameSource, releaseFrameSource, seekFrameSource } from './video-frame-source'
 import { sequenceCanvasRatio, sequenceCanvasSize, sequencePanCrop, sequenceClips, sequenceFrameDuration, sequencePlaybackPosition } from './image-sequence'
+import { scriptGenerationDuration, scriptReferenceBindings, scriptReferenceErrors, videoPromptWithTexts } from './video-script-materials'
 
 type ComposerMode = 'text' | 'reference' | 'first' | 'last' | 'first-last'
 export interface VideoFrameOption { id: string; title: string; sourcePath: string }
 export interface VideoTextOption { id: string; title: string; content: string }
+export interface VideoMediaOption extends VideoFrameOption { role: 'reference_audio' | 'reference_video' }
+const MEDIA_ROLE_LABELS = { reference_audio: '参考音频', reference_video: '参考视频' }
 
 function textMaterialLabel(option: VideoTextOption) {
   const lines = option.content.split(/\r?\n/).map(line => line
@@ -29,21 +32,17 @@ function textMaterialLabel(option: VideoTextOption) {
     preview: lines.join(' ').slice(0, 120),
   }
 }
-function videoPromptWithTexts(prompt: string, texts: VideoTextOption[]) {
-  return [prompt, ...texts.map(text => text.content)].map(content => content.trim()).filter(Boolean).join('\n\n')
-}
 
 function MaterialIcon({ image = false }: { image?: boolean }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{image ? <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m4 18 5-5 4 4 3-3 4 4" /></> : <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></>}</svg>
 }
 
-export interface VideoGenerationRequest { mode: VideoMode; references: Array<{ role: 'first_frame' | 'last_frame' | 'reference_image'; sourcePath: string }> }
+export interface VideoGenerationRequest { mode: VideoMode; references: Array<{ role: 'first_frame' | 'last_frame' | 'reference_image' | VideoMediaOption['role']; sourcePath: string; startSeconds?: number; requireAudio?: boolean }> }
 const MODEL_ICON = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7v2M4 5v6M6 3.5v9M8 6v4M10 4.5v7M12 6v4M14 7v2" /></svg>
 // 与会话输入框的媒体模型面板同一个对勾，尺寸写在属性上，不受各处 svg 规则影响
 const MODEL_CHECK = <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
 const COMPOSER_VIDEO_MODES: Record<ComposerMode, VideoMode> = { text: 'text_to_video', reference: 'reference_image_to_video', first: 'image_to_video', last: 'last_frame_to_video', 'first-last': 'first_last_to_video' }
 const COMPOSER_MODE_LABELS: Record<ComposerMode, string> = { text: '文生视频', reference: '全能参考', first: '首帧', last: '尾帧', 'first-last': '首尾帧' }
-const COMPOSER_TAB_MODES: ComposerMode[] = ['reference', 'first-last']
 const defaultComposerMode = (model: ModelListing | undefined): ComposerMode => (Object.keys(COMPOSER_VIDEO_MODES) as ComposerMode[]).find(mode => model?.video_config?.modes.includes(COMPOSER_VIDEO_MODES[mode])) ?? 'text'
 
 function stringChoices(values: unknown[] | undefined): string[] {
@@ -52,28 +51,8 @@ function stringChoices(values: unknown[] | undefined): string[] {
 
 type VideoParameterConstraint = { choices?: unknown[]; min?: number; max?: number; step?: number }
 
-export function videoParameterConstraint(model: ModelListing | undefined, mode: VideoMode, name: string): VideoParameterConstraint | undefined {
-  const config = model?.video_config
-  if (!config || !config.modes.includes(mode)) return undefined
-  const parameter = config.params.find(item => item.name === name)
-  if (!parameter) return undefined
-  let constraint: VideoParameterConstraint = { choices: parameter.choices, min: parameter.min, max: parameter.max, step: parameter.step }
-  const restrict = (next: VideoParameterConstraint | undefined) => {
-    if (!next) return
-    if (next.choices?.length) {
-      const allowed = new Set(next.choices)
-      constraint.choices = constraint.choices?.filter(value => allowed.has(value)) ?? next.choices
-    }
-    if (next.min !== undefined) constraint.min = constraint.min === undefined ? next.min : Math.max(constraint.min, next.min)
-    if (next.max !== undefined) constraint.max = constraint.max === undefined ? next.max : Math.min(constraint.max, next.max)
-    if (next.step !== undefined) constraint.step = next.step
-  }
-  restrict(config.limits?.[mode]?.[name])
-  for (const rule of config.param_rules ?? []) {
-    if (rule.name !== name || rule.when.modes && !rule.when.modes.includes(mode) || rule.when.param_equals && Object.keys(rule.when.param_equals).length) continue
-    restrict(rule)
-  }
-  return constraint
+export function videoParameterConstraint(model: ModelListing | undefined, mode: VideoMode, name: string, parameters: Record<string, unknown> = {}): VideoParameterConstraint | undefined {
+  return parameterConstraint(model?.video_config, mode, name, parameters)
 }
 
 export function videoAspectRatios(model: ModelListing | undefined, mode: VideoMode): string[] {
@@ -923,7 +902,7 @@ export function VideoPreviewDialog({ sessionId, designPath, node, onClose }: {
   </div>
 }
 
-export function VideoPromptComposer({ sessionId, node, models = [], disabled, frameOptions = [], textOptions = [], onSubmit, onAspectRatioChange }: { sessionId: string; node: VideoCanvasNode; models?: ModelListing[]; disabled?: boolean; frameOptions?: VideoFrameOption[]; textOptions?: VideoTextOption[]; onSubmit?(prompt: string, parameters: VideoGenerationParameters, generation?: VideoGenerationRequest): Promise<void> | void; onAspectRatioChange?(aspectRatio: string): Promise<void> | void }) {
+export function VideoPromptComposer({ sessionId, node, models = [], disabled, frameOptions = [], textOptions = [], mediaOptions = [], onSubmit, onAspectRatioChange }: { sessionId: string; node: VideoCanvasNode; models?: ModelListing[]; disabled?: boolean; frameOptions?: VideoFrameOption[]; textOptions?: VideoTextOption[]; mediaOptions?: VideoMediaOption[]; onSubmit?(prompt: string, parameters: VideoGenerationParameters, generation?: VideoGenerationRequest): Promise<void> | void; onAspectRatioChange?(aspectRatio: string): Promise<void> | void }) {
   const [prompt, setPrompt] = useState('')
   const [selectedTexts, setSelectedTexts] = useState<VideoTextOption[]>([])
   const [submitting, setSubmitting] = useState(false)
@@ -937,6 +916,11 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
   const [firstFrameId, setFirstFrameId] = useState('')
   const [lastFrameId, setLastFrameId] = useState('')
   const [referenceIds, setReferenceIds] = useState<string[]>([])
+  const [mediaIds, setMediaIds] = useState<string[]>([])
+  const [videoReferenceId, setVideoReferenceId] = useState<string>()
+  const [videoReferenceOptions, setVideoReferenceOptions] = useState<Record<string, { startSeconds?: string; invalidStart?: boolean; requireAudio?: boolean }>>({})
+  const [seed, setSeed] = useState<string>()
+  const [inheritParameters, setInheritParameters] = useState(true)
   const settingsPanel = useRef<HTMLElement>(null)
   const settingsTrigger = useRef<HTMLButtonElement>(null)
   const modelPanel = useRef<HTMLElement>(null)
@@ -945,6 +929,7 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
   const [aspectRatio, setAspectRatio] = useState('')
   const [resolution, setResolution] = useState('')
   const [duration, setDuration] = useState('')
+  const [generateAudio, setGenerateAudio] = useState<boolean>()
   const [modelId, setModelId] = useState(node.parameters?.model ?? '')
   const videoModels = useMemo(() => models.filter(model => model.kind === 'video' && model.ready), [models])
   const videoModel = useMemo(() => videoModels.find(model => model.id === modelId || model.model === modelId) ?? (modelId ? undefined : videoModels[0]), [modelId, videoModels])
@@ -952,20 +937,29 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
   // 配了什么就说什么：目录里一个视频模型都没有时不摆模型入口，也不写「默认视频模型」占位
   const videoModelName = videoModel?.display_name ?? node.parameters?.model ?? ''
   const availableModes = useMemo(() => new Set(videoModel?.video_config?.modes ?? []), [videoModel])
-  const generationMode = availableModes.has(COMPOSER_VIDEO_MODES[preferredGenerationMode]) ? preferredGenerationMode : defaultComposerMode(videoModel)
+  const preferredMode = availableModes.has(COMPOSER_VIDEO_MODES[preferredGenerationMode]) ? preferredGenerationMode : defaultComposerMode(videoModel)
+  const isKeyframeMode = preferredMode === 'first' || preferredMode === 'last' || preferredMode === 'first-last'
+  const generationMode = isKeyframeMode && firstFrameId && !lastFrameId && availableModes.has('image_to_video') ? 'first' : isKeyframeMode && lastFrameId && !firstFrameId && availableModes.has('last_frame_to_video') ? 'last' : isKeyframeMode && firstFrameId && lastFrameId && availableModes.has('first_last_to_video') ? 'first-last' : preferredMode
   const videoMode = COMPOSER_VIDEO_MODES[generationMode]
-  const imageComposerMode = (['reference', 'first', 'last', 'first-last'] as const).find(mode => availableModes.has(COMPOSER_VIDEO_MODES[mode]))
-  const tabModes = COMPOSER_TAB_MODES.filter(mode => availableModes.has(COMPOSER_VIDEO_MODES[mode]))
-  const ratioValues = useMemo(() => videoAspectRatios(videoModel, videoMode), [videoMode, videoModel])
-  const resolutionValues = useMemo(() => stringChoices(videoParameterConstraint(videoModel, videoMode, 'resolution')?.choices), [videoMode, videoModel])
-  const durationConstraint = useMemo(() => videoParameterConstraint(videoModel, videoMode, 'duration_seconds'), [videoMode, videoModel])
-  const inherited = useMemo(() => ({
-    aspectRatio: node.parameters?.aspectRatio ?? '',
-    resolution: node.parameters?.resolution ?? '',
-    duration: node.parameters?.durationSeconds ?? (node.durationMs ? node.durationMs / 1000 : 6),
-  }), [node.durationMs, node.parameters])
+  const imageComposerMode = (['reference', 'first', 'last', 'first-last'] as const).find(mode => {
+    const spec = videoModel?.video_config?.reference_modes?.find(spec => spec.mode === COMPOSER_VIDEO_MODES[mode])
+    return availableModes.has(COMPOSER_VIDEO_MODES[mode]) && (mode !== 'reference' || !spec || [...spec.required_roles, ...spec.optional_roles].includes('reference_image'))
+  })
+  const frameTabMode = (['first-last', 'first', 'last'] as const).find(mode => availableModes.has(COMPOSER_VIDEO_MODES[mode]))
+  const tabModes: ComposerMode[] = [...availableModes.has('reference_image_to_video') ? ['reference' as const] : [], ...frameTabMode ? [frameTabMode] : []]
   const modeDefaults = videoModel?.video_config?.defaults?.[videoMode]
-  const defaultAspectRatio = typeof modeDefaults?.aspect_ratio === 'string' ? modeDefaults.aspect_ratio : ''
+  const isAgnes = /^agnes-video-2\.5(?:-flash)?(?:@|$)/.test(videoModel?.model ?? '')
+  const parameterContext = { ...modeDefaults, ...(inheritParameters && node.parameters?.resolution ? { resolution: node.parameters.resolution } : {}), ...(inheritParameters && node.parameters?.aspectRatio ? { aspect_ratio: node.parameters.aspectRatio } : {}), ...(resolution ? { resolution } : {}), ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}) }
+  const ratioValues = stringChoices(videoParameterConstraint(videoModel, videoMode, 'aspect_ratio', parameterContext)?.choices)
+  const resolutionValues = stringChoices(videoParameterConstraint(videoModel, videoMode, 'resolution', parameterContext)?.choices)
+  const inherited = useMemo(() => ({
+    aspectRatio: inheritParameters ? node.parameters?.aspectRatio ?? '' : '',
+    resolution: inheritParameters ? node.parameters?.resolution ?? '' : '',
+    duration: inheritParameters && (!node.empty || node.parameters?.model) ? node.parameters?.durationSeconds ?? (node.durationMs ? node.durationMs / 1000 : undefined) : undefined,
+  }), [inheritParameters, node.durationMs, node.empty, node.parameters])
+  const supportsAudio = videoModel?.video_config?.params.some(parameter => parameter.name === 'generate_audio' && parameter.type === 'boolean') ?? false
+  const selectedAudio = generateAudio ?? (inheritParameters ? node.parameters?.generateAudio : undefined) ?? (modeDefaults?.generate_audio === true)
+  const defaultAspectRatio = isAgnes ? '16:9' : typeof modeDefaults?.aspect_ratio === 'string' ? modeDefaults.aspect_ratio : ''
   const selectedAspectRatioValue = ratioValues.includes(aspectRatio) ? aspectRatio : ratioValues.includes(inherited.aspectRatio) ? inherited.aspectRatio : ratioValues.includes(defaultAspectRatio) ? defaultAspectRatio : ratioValues[0] ?? ''
   const selectedAspectRatio = selectedAspectRatioValue === 'adaptive' ? '自适应' : selectedAspectRatioValue || '不可用'
   const defaultResolution = typeof modeDefaults?.resolution === 'string' ? modeDefaults.resolution : ''
@@ -990,21 +984,88 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
     document.addEventListener('pointerdown', closeOutside, true)
     return () => document.removeEventListener('pointerdown', closeOutside, true)
   }, [modelOpen])
-  const durationMin = durationConstraint?.min ?? 1
-  const durationMax = durationConstraint?.max ?? durationMin
+  const selectedContext = { ...parameterContext, aspect_ratio: selectedAspectRatioValue, resolution: selectedResolution, ...(supportsAudio ? { generate_audio: selectedAudio } : {}) }
+  const durationConstraint = videoParameterConstraint(videoModel, videoMode, 'duration_seconds', selectedContext)
+  const seedDefinition = videoModel?.video_config?.params.find(parameter => parameter.name === 'seed' && parameter.type === 'integer')
+  const seedConstraint = videoParameterConstraint(videoModel, videoMode, 'seed', selectedContext)
+  const seedValue = seed ?? (inheritParameters && node.parameters?.seed !== undefined ? String(node.parameters.seed) : typeof modeDefaults?.seed === 'number' ? String(modeDefaults.seed) : '')
+  const seedNumber = seedValue.trim() ? Number(seedValue) : undefined
+  const seedError = seedDefinition && seedNumber !== undefined && (!seedConstraint || !videoParameterAllowed(seedNumber, seedDefinition, seedConstraint)) ? '随机种子必须符合当前模型的整数范围。' : ''
+  const durationValues = durationConstraint ? Array.from({ length: MAX_VIDEO_DURATION_SECONDS }, (_, index) => index + 1).filter(value => videoParameterAllowed(value, { type: 'integer' }, durationConstraint)) : [1]
+  const durationMin = durationValues[0] ?? 1
+  const durationMax = durationValues.at(-1) ?? durationMin
   const durationStep = durationConstraint?.step ?? 1
-  const configuredDuration = typeof modeDefaults?.duration_seconds === 'number' ? modeDefaults.duration_seconds : durationMin
+  const configuredDuration = isAgnes && durationValues.includes(5) ? 5 : typeof modeDefaults?.duration_seconds === 'number' ? modeDefaults.duration_seconds : durationMin
   const inheritedDuration = Number(inherited.duration)
-  const defaultDuration = inheritedDuration >= durationMin && inheritedDuration <= durationMax ? inheritedDuration : configuredDuration
-  const selectedDuration = clamp(Number(duration || defaultDuration), durationMin, durationMax)
+  const defaultDuration = Number.isFinite(inheritedDuration) && inheritedDuration > 0 ? inheritedDuration : configuredDuration
+  const requestedDuration = clamp(Number(duration || defaultDuration), durationMin, durationMax)
+  const selectedDuration = durationValues.reduce((nearest, value) => Math.abs(value - requestedDuration) < Math.abs(nearest - requestedDuration) ? value : nearest, durationMin)
+  const durationIndex = durationValues.indexOf(selectedDuration)
   const promptMaxCharacters = videoModel?.video_config?.prompt_max_characters ?? 2000
   const generationPrompt = videoPromptWithTexts(prompt, selectedTexts)
   const promptTooLong = generationPrompt.length > promptMaxCharacters
+  const promptRules = videoModel?.video_config?.prompt_required_when
+  const promptRequired = promptRules ? promptRules.some(condition => videoConditionMatches(condition, videoMode, { aspect_ratio: selectedAspectRatioValue, resolution: selectedResolution, duration_seconds: selectedDuration, ...(supportsAudio ? { generate_audio: selectedAudio } : {}) })) : true
+  const promptReady = Boolean(generationPrompt) || !promptRequired
+  const referenceSpec = videoModel?.video_config?.reference_modes?.find(spec => spec.mode === videoMode)
+  const supportsReferenceRole = (role: string) => !referenceSpec || [...referenceSpec.required_roles, ...referenceSpec.optional_roles].includes(role)
+  const isAgnesFlash = /^agnes-video-2\.5-flash(?:@|$)/.test(videoModel?.model ?? '')
+  const maxReferences = supportsReferenceRole('reference_image') ? Math.min(isAgnesFlash ? 5 : MAX_VIDEO_REFERENCES, videoModel?.video_config?.references?.find(reference => reference.role === 'reference_image')?.max_count ?? 9) : 0
+  const mediaSpecs = (videoModel?.video_config?.references ?? []).filter(spec => (spec.role === 'reference_audio' || spec.role === 'reference_video') && spec.max_count > 0 && supportsReferenceRole(spec.role) && !(isAgnesFlash && spec.role === 'reference_video')).map(spec => isAgnesFlash && spec.role === 'reference_audio' ? { ...spec, max_count: Math.min(3, spec.max_count) } : spec)
+  const supportsVideoReferenceOptions = isAgnes && mediaSpecs.some(spec => spec.role === 'reference_video')
+  const selectedMedia = mediaIds.flatMap(id => mediaOptions.find(option => option.id === id) ?? [])
+  const referenceCount = referenceIds.filter(id => frameOptions.some(option => option.id === id)).length + selectedMedia.length
+  const mediaAllowed = selectedMedia.every(option => mediaSpecs.some(spec => spec.role === option.role && selectedMedia.filter(item => item.role === option.role).length <= spec.max_count))
   const firstFrame = frameOptions.find(option => option.id === firstFrameId)
   const lastFrame = frameOptions.find(option => option.id === lastFrameId)
-  const referenceFrames = frameOptions.filter(option => referenceIds.includes(option.id))
-  const frameSlots = generationMode === 'first-last' ? ['first_frame', 'last_frame'] as const : generationMode === 'first' ? ['first_frame'] as const : generationMode === 'last' ? ['last_frame'] as const : []
-  const framesReady = availableModes.has(videoMode) && (frameSlots.length ? frameSlots.every(role => role === 'first_frame' ? firstFrame : lastFrame) : generationMode === 'reference' ? referenceFrames.length > 0 : true)
+  const referenceFrames = referenceIds.flatMap(id => frameOptions.find(option => option.id === id) ?? [])
+  const requiredFrameSlots = generationMode === 'first-last' ? ['first_frame', 'last_frame'] as const : generationMode === 'first' ? ['first_frame'] as const : generationMode === 'last' ? ['last_frame'] as const : []
+  const frameSlots = isKeyframeMode && availableModes.has('first_last_to_video') ? ['first_frame', 'last_frame'] as const : requiredFrameSlots
+  const referenceRoles = [...referenceFrames.map(() => 'reference_image'), ...selectedMedia.map(option => option.role)]
+  const referencesReady = referenceCount > 0 && referenceCount <= MAX_VIDEO_REFERENCES && referenceFrames.length <= maxReferences && mediaAllowed && (referenceSpec?.required_roles.every(role => referenceRoles.includes(role)) ?? true)
+  const framesReady = availableModes.has(videoMode) && (!durationConstraint || durationValues.length > 0) && (requiredFrameSlots.length ? requiredFrameSlots.every(role => role === 'first_frame' ? firstFrame : lastFrame) : generationMode === 'reference' ? referencesReady : true)
+  const generation: VideoGenerationRequest = { mode: videoMode, references: generationMode === 'reference' ? [...referenceFrames.map(frame => ({ role: 'reference_image' as const, sourcePath: frame.sourcePath })), ...selectedMedia.map(option => {
+    const options = supportsVideoReferenceOptions && option.role === 'reference_video' ? videoReferenceOptions[option.id] : undefined
+    return { role: option.role, sourcePath: option.sourcePath, ...(options?.startSeconds?.trim() ? { startSeconds: Number(options.startSeconds) } : {}), ...(options?.requireAudio === undefined ? {} : { requireAudio: options.requireAudio }) }
+  })] : requiredFrameSlots.flatMap(role => {
+    const frame = role === 'first_frame' ? firstFrame : lastFrame
+    return frame ? [{ role, sourcePath: frame.sourcePath }] : []
+  }) }
+  const scriptReferences = scriptReferenceBindings(selectedTexts, frameOptions)
+  const scriptTiming = scriptGenerationDuration(selectedTexts)
+  const timingError = scriptTiming.error ?? (scriptTiming.duration !== undefined && !durationConstraint ? '当前模型未公开可确认的时长参数，无法按脚本时长提交。' : scriptTiming.duration !== undefined && scriptTiming.duration !== selectedDuration ? `脚本要求 ${scriptTiming.duration} 秒，当前请求为 ${selectedDuration} 秒；请选择匹配的合法时长或先修订任务计划。` : '')
+  const referenceErrors = scriptReferenceErrors(scriptReferences, videoMode, generation.references)
+  const mediaError = generationMode === 'reference' && !mediaAllowed ? '所选音视频参考不符合当前模型的类型或数量限制，请移除不兼容素材或切换模型。' : ''
+  const videoReferenceErrors = supportsVideoReferenceOptions && generationMode === 'reference' ? selectedMedia.flatMap(option => {
+    const value = option.role === 'reference_video' ? videoReferenceOptions[option.id]?.startSeconds?.trim() : undefined
+    return videoReferenceOptions[option.id]?.invalidStart || value && (!Number.isFinite(Number(value)) || Number(value) < 0) ? [`参考视频「${option.title}」的起点必须为非负秒数。`] : []
+  }) : []
+  const scriptErrors = [...referenceErrors, ...(timingError ? [timingError] : []), ...(seedError ? [seedError] : []), ...(mediaError ? [mediaError] : []), ...videoReferenceErrors]
+  const matchScriptReferences = () => {
+    if (scriptReferences.errors.length) { setMaterialError(scriptReferences.errors.join('；')); return }
+    const bindings = scriptReferences.bindings
+    const starts = bindings.filter(binding => binding.role === 'first_frame')
+    const ends = bindings.filter(binding => binding.role === 'last_frame')
+    const assets = bindings.filter(binding => binding.role === 'reference_image')
+    let mode: ComposerMode | undefined
+    if (!assets.length && starts.length === 1 && ends.length === 1 && availableModes.has('first_last_to_video')) mode = 'first-last'
+    else if (!assets.length && starts.length === 1 && !ends.length && availableModes.has('image_to_video')) mode = 'first'
+    else if (!assets.length && !starts.length && ends.length === 1 && availableModes.has('last_frame_to_video')) mode = 'last'
+    else if (bindings.length && availableModes.has('reference_image_to_video')) mode = 'reference'
+    const ids = [...new Set(bindings.map(binding => binding.image.id))]
+    if (!mode || mode === 'reference' && ids.length > maxReferences) { setMaterialError('当前模型无法完整挂载脚本要求的参考图，请调整模型或明确修订脚本绑定。'); return }
+    if (scriptTiming.duration !== undefined) {
+      const constraint = videoParameterConstraint(videoModel, COMPOSER_VIDEO_MODES[mode], 'duration_seconds', selectedContext)
+      if (!constraint || !videoParameterAllowed(scriptTiming.duration, { type: 'integer' }, constraint)) { setMaterialError('当前模型或生成方式不支持脚本要求的时长，请先修订任务计划。'); return }
+      setDuration(String(scriptTiming.duration))
+    }
+    setGenerationMode(mode)
+    setReferenceIds(mode === 'reference' ? ids : [])
+    setFirstFrameId(mode === 'first' || mode === 'first-last' ? starts[0]!.image.id : '')
+    setLastFrameId(mode === 'last' || mode === 'first-last' ? ends[0]!.image.id : '')
+    setAspectRatio('')
+    setMaterialError('')
+  }
   const copyNodeId = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) void navigator.clipboard.writeText(node.id).catch(() => {})
   }
@@ -1015,34 +1076,52 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
       setMaterialError('')
       setSettingsOpen(false)
       setModelOpen(false)
+      setVideoReferenceId(undefined)
     }
+  }
+  const removeMedia = (id: string) => {
+    setMediaIds(ids => ids.filter(value => value !== id))
+    setVideoReferenceOptions(options => { const next = { ...options }; delete next[id]; return next })
+    setVideoReferenceId(current => current === id ? undefined : current)
   }
   const pickerImageMode = generationMode === 'text' ? imageComposerMode : generationMode
   // 已经选好画面素材时换模型保留当前生成方式和素材（否则用户得重挑一遍）；没有素材时回到新模型的默认方式。
   const selectVideoModel = (model: ModelListing) => {
-    const keepFrames = Boolean(firstFrameId || lastFrameId || referenceIds.length) && (model.video_config?.modes ?? []).includes(videoMode)
+    const keepFrames = Boolean(firstFrameId || lastFrameId || referenceIds.length || mediaIds.length) && (model.video_config?.modes ?? []).includes(videoMode)
     setModelId(model.id)
+    setInheritParameters(model.id === node.parameters?.model || model.model === node.parameters?.model)
+    setSeed(undefined)
+    setVideoReferenceId(undefined)
     if (!keepFrames) {
       setGenerationMode(defaultComposerMode(model))
       setFirstFrameId('')
       setLastFrameId('')
       setReferenceIds([])
+      setMediaIds([])
+      setVideoReferenceOptions({})
     }
     setAspectRatio('')
     setResolution('')
     setDuration('')
+    setGenerateAudio(undefined)
     setFramePicker(undefined)
     setModelOpen(false)
   }
   const selectImage = (option: VideoFrameOption) => {
     if (!pickerImageMode) return
     if (generationMode !== pickerImageMode) { setGenerationMode(pickerImageMode); setAspectRatio('') }
-    if (framePicker === 'first_frame') setFirstFrameId(option.id)
-    else if (framePicker === 'last_frame') setLastFrameId(option.id)
+    if (framePicker === 'first_frame') setFirstFrameId(id => id === option.id ? '' : option.id)
+    else if (framePicker === 'last_frame') setLastFrameId(id => id === option.id ? '' : option.id)
     else if (pickerImageMode === 'first' || pickerImageMode === 'first-last' && !firstFrame) setFirstFrameId(option.id)
     else if (pickerImageMode === 'last' || pickerImageMode === 'first-last') setLastFrameId(option.id)
-    else setReferenceIds(ids => ids.includes(option.id) ? ids.filter(id => id !== option.id) : ids.length < 9 ? [...ids, option.id] : ids)
+    else setReferenceIds(ids => ids.includes(option.id) ? ids.filter(id => id !== option.id) : ids.length < maxReferences ? [...ids, option.id] : ids)
     setFramePicker(undefined)
+  }
+  const selectMode = (mode: ComposerMode) => {
+    setGenerationMode(mode)
+    setAspectRatio('')
+    setFramePicker(undefined)
+    setMaterialError('')
   }
   const materialPicker = <PopoverContent align="start" sideOffset={8} collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }} className="design-video-frame-picker" finalFocus={() => focusPromptAfterPicker.current ? promptInput.current : true} aria-label={framePicker === 'material' ? '添加画布素材' : framePicker === 'first_frame' ? '选择首帧' : '选择尾帧'} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -1066,6 +1145,8 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
             if (!selected && length > promptMaxCharacters) { setMaterialError(`添加后共 ${length} 字，超过当前模型 ${promptMaxCharacters} 字上限，请先精简脚本或补充说明。`); return }
             focusPromptAfterPicker.current = true
             setSelectedTexts(next)
+            const timing = scriptGenerationDuration(next)
+            if (timing.duration !== undefined && durationValues.includes(timing.duration)) setDuration(String(timing.duration))
             setMaterialError('')
             setFramePicker(undefined)
             promptInput.current?.focus({ preventScroll: true })
@@ -1075,30 +1156,37 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
       <div role="group" aria-label="图片容器">
         <div className="design-video-material-heading"><span>图片</span><small>作为画面参考 · {frameOptions.length}</small></div>
         {framePicker === 'material' && !imageComposerMode && <p className="design-video-material-empty">当前模型不支持图片生成视频</p>}
-        {frameOptions.length ? frameOptions.map(option => <button type="button" role="option" aria-label={option.title} title={option.title} aria-selected={framePicker === 'first_frame' ? firstFrameId === option.id : framePicker === 'last_frame' ? lastFrameId === option.id : generationMode === 'reference' ? referenceIds.includes(option.id) : firstFrameId === option.id || lastFrameId === option.id} key={option.id} disabled={disabled || submitting || !pickerImageMode || pickerImageMode === 'reference' && referenceFrames.length >= 9 && !referenceIds.includes(option.id)} onClick={() => selectImage(option)}><MaterialThumb sessionId={sessionId} sourcePath={option.sourcePath} /><span className="design-video-material-copy"><strong>{option.title}</strong></span><svg className="design-video-material-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 8 3 3 7-7" /></svg></button>) : <p className="design-video-material-empty">画布中暂无可用图片</p>}
+        {frameOptions.length ? frameOptions.map(option => <button type="button" role="option" aria-label={option.title} title={option.title} aria-selected={framePicker === 'first_frame' ? firstFrameId === option.id : framePicker === 'last_frame' ? lastFrameId === option.id : generationMode === 'reference' ? referenceIds.includes(option.id) : firstFrameId === option.id || lastFrameId === option.id} key={option.id} disabled={disabled || submitting || !pickerImageMode || pickerImageMode === 'reference' && (referenceFrames.length >= maxReferences || referenceCount >= MAX_VIDEO_REFERENCES) && !referenceIds.includes(option.id)} onClick={() => selectImage(option)}><MaterialThumb sessionId={sessionId} sourcePath={option.sourcePath} /><span className="design-video-material-copy"><strong>{option.title}</strong></span><svg className="design-video-material-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 8 3 3 7-7" /></svg></button>) : <p className="design-video-material-empty">画布中暂无可用图片</p>}
       </div>
+      {(generationMode === 'reference' ? mediaSpecs : []).map(spec => {
+        const role = spec.role as VideoMediaOption['role']
+        const options = mediaOptions.filter(option => option.role === role)
+        const count = selectedMedia.filter(option => option.role === role).length
+        return <div role="group" aria-label={MEDIA_ROLE_LABELS[role]} key={role}>
+          <div className="design-video-material-heading"><span>{MEDIA_ROLE_LABELS[role]}</span><small>{count} / {spec.max_count}</small></div>
+          {options.length ? options.map(option => <button type="button" role="option" key={option.id} aria-label={option.title} aria-selected={mediaIds.includes(option.id)} disabled={disabled || submitting || !mediaIds.includes(option.id) && (count >= spec.max_count || referenceCount >= MAX_VIDEO_REFERENCES)} onClick={() => { if (mediaIds.includes(option.id)) removeMedia(option.id); else setMediaIds(ids => [...ids, option.id]); setFramePicker(undefined) }}><span className="design-video-material-thumb">{role === 'reference_audio' ? '音频' : '视频'}</span><span className="design-video-material-copy"><strong>{option.title}</strong></span></button>) : <p className="design-video-material-empty">画布中暂无可用{role === 'reference_audio' ? '音频' : '视频'}</p>}
+        </div>
+      })}
     </div>
   </PopoverContent>
   const addMaterial = <Popover open={framePicker === 'material'} onOpenChange={open => changePicker('material', open)}>
-    <PopoverTrigger render={<button type="button" className="design-video-add" aria-label="添加参考素材" title="选择画布中的文本或图片容器" disabled={disabled || submitting} />}>＋</PopoverTrigger>
+    <PopoverTrigger render={<button type="button" className="design-video-add" aria-label="添加参考素材" title={mediaSpecs.length && generationMode === 'reference' ? '选择画布中的文本、图片、音频或视频容器' : '选择画布中的文本或图片容器'} disabled={disabled || submitting} />}>＋</PopoverTrigger>
     {framePicker === 'material' && materialPicker}
   </Popover>
   return <form className={'design-video-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成视频" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
     if (event.key === 'Escape' && framePicker) { event.preventDefault(); event.stopPropagation(); setFramePicker(undefined) }
   }} onSubmit={event => {
     event.preventDefault()
-    if (!generationPrompt || promptTooLong || !onSubmit || submitting || disabled || !videoModel || !framesReady) return
+    if (!promptReady || promptTooLong || scriptErrors.length || !onSubmit || submitting || disabled || !videoModel || !framesReady) return
     setSubmitting(true)
     const parameters: VideoGenerationParameters = {
       ...(videoModel ? { model: videoModel.id } : {}),
       ...(selectedAspectRatioValue ? { aspectRatio: selectedAspectRatioValue } : {}),
       ...(selectedResolution ? { resolution: selectedResolution } : {}),
       ...(durationConstraint ? { durationSeconds: selectedDuration } : {}),
+      ...(supportsAudio ? { generateAudio: selectedAudio } : {}),
+      ...(seedDefinition && seedNumber !== undefined ? { seed: seedNumber } : {}),
     }
-    const generation: VideoGenerationRequest = { mode: videoMode, references: generationMode === 'reference' ? referenceFrames.map(frame => ({ role: 'reference_image', sourcePath: frame.sourcePath })) : frameSlots.flatMap(role => {
-      const frame = role === 'first_frame' ? firstFrame : lastFrame
-      return frame ? [{ role, sourcePath: frame.sourcePath }] : []
-    }) }
     void Promise.resolve().then(() => onSubmit(generationPrompt, parameters, generation)).then(() => { setPrompt(''); setSelectedTexts([]) }).catch(() => {}).finally(() => setSubmitting(false))
   }}>
     <div className="design-video-composer-body">
@@ -1108,12 +1196,28 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
           const selected = role === 'first_frame' ? firstFrame : lastFrame
           return <Popover key={role} open={framePicker === role} onOpenChange={open => changePicker(role, open)}><PopoverTrigger render={<button type="button" className={'design-video-frame-slot' + (selected ? ' has-frame' : '')} aria-label={`配置${label}`} title={selected?.title} disabled={disabled || submitting} />}>{selected ? <FrameThumb sessionId={sessionId} sourcePath={selected.sourcePath} /> : <span>＋</span>}<small>{label}</small></PopoverTrigger>{framePicker === role && materialPicker}</Popover>
         })}
+        {generationMode === 'reference' && selectedMedia.map(option => {
+          const options = videoReferenceOptions[option.id]
+          return <span className="design-video-text-attachment" key={option.id}>
+            {supportsVideoReferenceOptions && option.role === 'reference_video' ? <Popover open={videoReferenceId === option.id} onOpenChange={open => { setVideoReferenceId(open ? option.id : undefined); if (open) { setSettingsOpen(false); setModelOpen(false); setFramePicker(undefined) } }}>
+              <PopoverTrigger render={<button type="button" className="design-video-reference-trigger" aria-label={`配置参考视频 ${option.title}`} title="设置参考起点与声音" disabled={disabled || submitting} />}><span>参考视频 · {option.title}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m5 6 3 3 3-3" /></svg></PopoverTrigger>
+              {videoReferenceId === option.id && <PopoverContent align="start" sideOffset={8} className="design-video-reference-settings" aria-label={`参考视频设置 ${option.title}`} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation() }}>
+                <label><span>起点（秒）</span><input type="number" min={0} step="any" placeholder="默认" aria-label={`参考起点 ${option.title}`} value={options?.startSeconds ?? ''} aria-invalid={Boolean(options?.invalidStart || options?.startSeconds?.trim() && (!Number.isFinite(Number(options.startSeconds)) || Number(options.startSeconds) < 0))} disabled={disabled || submitting} onChange={event => setVideoReferenceOptions(values => ({ ...values, [option.id]: { ...values[option.id], startSeconds: event.target.value, invalidStart: event.target.validity.badInput } }))} /></label>
+                <div><span>参考声音</span><Select value={options?.requireAudio === undefined ? 'default' : String(options.requireAudio)} disabled={disabled || submitting} onValueChange={value => { if (value !== null) setVideoReferenceOptions(values => ({ ...values, [option.id]: { ...values[option.id], requireAudio: value === 'default' ? undefined : value === 'true' } })) }}>
+                  <SelectTrigger className="canvas-select-trigger" size="sm" aria-label={`参考声音 ${option.title}`}><SelectValue>{options?.requireAudio === undefined ? '默认' : options.requireAudio ? '使用' : '不使用'}</SelectValue></SelectTrigger>
+                  <SelectContent className="canvas-select-menu design-video-reference-menu" positionerClassName="canvas-select-positioner" align="start" alignItemWithTrigger={false} sideOffset={5} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}><SelectItem className="canvas-select-item" value="default">默认</SelectItem><SelectItem className="canvas-select-item" value="true">使用</SelectItem><SelectItem className="canvas-select-item" value="false">不使用</SelectItem></SelectContent>
+                </Select></div>
+              </PopoverContent>}
+            </Popover> : <span>{MEDIA_ROLE_LABELS[option.role]} · {option.title}</span>}
+            <button type="button" aria-label={`移除${MEDIA_ROLE_LABELS[option.role]} ${option.title}`} disabled={disabled || submitting} onClick={() => removeMedia(option.id)}>×</button>
+          </span>
+        })}
         {generationMode === 'reference' && referenceFrames.map(frame => <button type="button" className="design-video-frame-slot has-frame" aria-label={`移除参考图 ${frame.title}`} title={frame.title} key={frame.id} disabled={disabled || submitting} onClick={() => setReferenceIds(ids => ids.filter(id => id !== frame.id))}><FrameThumb sessionId={sessionId} sourcePath={frame.sourcePath} /></button>)}
         {selectedTexts.map(text => {
           const label = textMaterialLabel(text)
           return <span className="design-video-text-attachment" key={text.id} title={`${label.title}\n${text.content}`}>
             <MaterialIcon /><span>{label.title}</span>
-            <button type="button" aria-label={`移除文本附件 ${label.title}`} disabled={disabled || submitting} onClick={() => setSelectedTexts(texts => texts.filter(item => item.id !== text.id))}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
+            <button type="button" aria-label={`移除文本附件 ${label.title}`} disabled={disabled || submitting} onClick={() => { setSelectedTexts(texts => texts.filter(item => item.id !== text.id)); setMaterialError('') }}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
           </span>
         })}
         {addMaterial}
@@ -1129,6 +1233,8 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
         <span title="脚本附件与补充说明的总字数">{generationPrompt.length} / {promptMaxCharacters}</span>
       </div>
     </div>
+    {scriptReferences.declared && <div className="design-video-composer-meta"><button type="button" disabled={disabled || submitting} onClick={matchScriptReferences}>按脚本匹配参考图</button><span>{referenceErrors.length ? '参考绑定待补齐' : `已核对 ${scriptReferences.bindings.length} 项参考绑定`}</span></div>}
+    {(scriptErrors.length > 0 || materialError) && !framePicker && <p className="design-video-material-error" role="alert">{materialError || scriptErrors.join('；')}</p>}
     {promptTooLong && <p className="design-video-material-error" role="alert">脚本附件与补充说明共 {generationPrompt.length} 字，超过当前模型 {promptMaxCharacters} 字上限，请精简内容或移除附件。</p>}
     {modelOpen && canChooseModel && <section ref={modelPanel} className="design-video-model-picker-popover" role="dialog" aria-label="选择视频模型"><div className="design-video-model-options">{videoModels.map(model => {
       const active = videoModel?.id === model.id
@@ -1137,8 +1243,9 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
     {settingsOpen && <section ref={settingsPanel} className="design-video-settings" role="dialog" aria-label="视频生成设置">
       {tabModes.length > 0 && <span className="design-video-settings-label">生成方式</span>}
       {tabModes.length > 0 && <div className="design-video-mode-tabs" role="tablist" aria-label="生成方式">
-        {tabModes.map(mode => <button type="button" role="tab" aria-selected={generationMode === mode} key={mode} onClick={() => { setGenerationMode(mode); setAspectRatio(''); setFramePicker(undefined) }}>{COMPOSER_MODE_LABELS[mode]}</button>)}
+        {tabModes.map(mode => <button type="button" role="tab" aria-selected={generationMode === mode || mode === frameTabMode && isKeyframeMode} key={mode} disabled={disabled || submitting} onClick={() => selectMode(mode)}>{COMPOSER_MODE_LABELS[mode]}</button>)}
       </div>}
+      {generationMode === 'reference' && <div className="design-video-reference-limits" aria-label="参考素材数量"><span>图片 {referenceFrames.length}/{maxReferences}</span>{mediaSpecs.map(spec => <span key={spec.role}>{spec.role === 'reference_audio' ? '音频' : '视频'} {selectedMedia.filter(option => option.role === spec.role).length}/{spec.max_count}</span>)}</div>}
       <span className="design-video-settings-label">比例</span>
       <div className="design-video-ratio-grid">
         {ratioValues.map(value => <button type="button" key={value} className={selectedAspectRatioValue === value ? 'is-selected' : undefined} aria-pressed={selectedAspectRatioValue === value} onClick={() => { setAspectRatio(value); void onAspectRatioChange?.(value) }}>
@@ -1147,17 +1254,19 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
         </button>)}
         {!ratioValues.length && <span role="status">当前模型不支持此生成方式</span>}
       </div>
+      {supportsAudio && <div className="design-video-resolution-options"><button type="button" role="switch" aria-label="生成音频" aria-checked={selectedAudio} className={selectedAudio ? 'is-selected' : undefined} onClick={() => setGenerateAudio(!selectedAudio)}>生成音频：{selectedAudio ? '开启' : '关闭'}</button></div>}
       <span className="design-video-settings-label">清晰度</span>
       <div className="design-video-resolution-options">
         {resolutionValues.map(value => <button type="button" key={value} className={selectedResolution === value ? 'is-selected' : undefined} aria-pressed={selectedResolution === value} onClick={() => setResolution(value)}>{value}</button>)}
       </div>
-      <div className="design-video-duration-heading"><span className="design-video-settings-label">时长</span><div><button type="button" aria-label="减少视频时长" disabled={selectedDuration <= durationMin} onClick={() => setDuration(String(Math.max(durationMin, selectedDuration - durationStep)))}>−</button><strong>{selectedDuration}</strong><small>s</small><button type="button" aria-label="增加视频时长" disabled={selectedDuration >= durationMax} onClick={() => setDuration(String(Math.min(durationMax, selectedDuration + durationStep)))}>＋</button></div></div>
+      <div className="design-video-duration-heading"><span className="design-video-settings-label">时长</span><div><button type="button" aria-label="减少视频时长" disabled={selectedDuration <= durationMin} onClick={() => setDuration(String(durationValues[Math.max(0, durationIndex - 1)] ?? durationMin))}>−</button><strong>{selectedDuration}</strong><small>s</small><button type="button" aria-label="增加视频时长" disabled={selectedDuration >= durationMax} onClick={() => setDuration(String(durationValues[Math.min(durationValues.length - 1, durationIndex + 1)] ?? durationMax))}>＋</button></div></div>
       <input className="design-video-duration-range" aria-label="视频时长" type="range" min={durationMin} max={durationMax} step={durationStep} value={selectedDuration} onChange={event => setDuration(event.target.value)} style={{ '--video-duration-progress': `${durationMax === durationMin ? 100 : (selectedDuration - durationMin) / (durationMax - durationMin) * 100}%` } as CSSProperties} />
       <div className="design-video-duration-scale" aria-hidden="true"><span>{durationMin}s</span><span>{Math.round((durationMin + durationMax) / 2)}s</span><span>{durationMax}s</span></div>
+      {seedDefinition && <details className="design-video-seed"><summary>随机种子</summary><input aria-label="随机种子" type="number" step={seedConstraint?.step ?? 1} min={seedConstraint?.min} max={seedConstraint?.max} placeholder="随机" title="留空使用模型默认值，未设置时随机" value={seedValue} disabled={disabled || submitting} onChange={event => setSeed(event.target.value)} /></details>}
     </section>}
     <div className="design-video-composer-controls">
       {videoModels.length > 0 && <>
-        {canChooseModel ? <button ref={modelTrigger} type="button" className="design-video-model" title={`视频模型：${videoModelName} · 点击切换`} aria-label={`选择视频模型，当前为${videoModelName}`} aria-expanded={modelOpen} onClick={() => { setModelOpen(value => !value); setSettingsOpen(false); setFramePicker(undefined) }}>
+        {canChooseModel ? <button ref={modelTrigger} type="button" className="design-video-model" title={`视频模型：${videoModelName} · 点击切换`} aria-label={`选择视频模型，当前为${videoModelName}`} aria-expanded={modelOpen} onClick={() => { setModelOpen(value => !value); setSettingsOpen(false); setFramePicker(undefined); setVideoReferenceId(undefined) }}>
           {MODEL_ICON}
           <span>{videoModelName}</span>
         </button> : <span className="design-video-model" title={videoModelName}>
@@ -1166,7 +1275,7 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
         </span>}
         <span className="design-video-divider" aria-hidden="true" />
       </>}
-      <button ref={settingsTrigger} type="button" className="design-video-settings-trigger" aria-label={`视频生成参数：${COMPOSER_MODE_LABELS[generationMode]}，${selectedAspectRatio}，${selectedResolution}，${selectedDuration}秒`} aria-expanded={settingsOpen} onClick={() => { setSettingsOpen(value => !value); setModelOpen(false); setFramePicker(undefined) }}>
+      <button ref={settingsTrigger} type="button" className="design-video-settings-trigger" aria-label={`视频生成参数：${COMPOSER_MODE_LABELS[generationMode]}，${selectedAspectRatio}，${selectedResolution}，${selectedDuration}秒`} aria-expanded={settingsOpen} onClick={() => { setSettingsOpen(value => !value); setModelOpen(false); setFramePicker(undefined); setVideoReferenceId(undefined) }}>
         <span>{COMPOSER_MODE_LABELS[generationMode]}</span>
         <span className="is-ratio"><span className="design-video-ratio-icon" aria-hidden="true" />{selectedAspectRatio}</span>
         <span>{selectedResolution}</span>
@@ -1174,7 +1283,7 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
       </button>
       <span className="design-video-control-spacer" />
       {submitting && <span className="design-video-submit-status" role="status">正在创建视频…</span>}
-      <button type="submit" aria-label="开始重新生成视频" disabled={disabled || submitting || !generationPrompt || promptTooLong || !onSubmit || !videoModel || !framesReady}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>
+      <button type="submit" aria-label="开始重新生成视频" disabled={disabled || submitting || !promptReady || promptTooLong || scriptErrors.length > 0 || !onSubmit || !videoModel || !framesReady}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>
     </div>
   </form>
 }

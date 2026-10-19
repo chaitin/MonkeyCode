@@ -7,9 +7,13 @@ import type { VideoCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-test('canvas-local media dialogs are constrained by their parent grid rather than the entire window', () => {
+test('video dialogs stay within the canvas grid and portalled audio dialogs stay within the host viewport', () => {
   const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
-  for (const kind of ['audio', 'video']) {
+  const audio = css.match(/\.audio-trim-dialog\[data-slot='dialog-content'\] \{([^}]+)\}/)![1]!
+  assert.match(audio, /width:min\(720px,calc\(100vw - 32px\)\)/)
+  assert.match(audio, /max-height:calc\(100svh - var\(--titlebar-height\) - 32px\)/)
+  assert.match(audio, /overflow:auto/)
+  for (const kind of ['video']) {
     const backdrop = css.match(new RegExp(`\\.${kind}-trim-backdrop \\{([^}]+)\\}`))![1]!
     assert.match(backdrop, /grid-template-rows:minmax\(0,1fr\)/)
     assert.match(backdrop, /grid-template-columns:minmax\(0,1fr\)/)

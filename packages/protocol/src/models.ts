@@ -1,7 +1,7 @@
 // https://github.com/chaitin/MonkeyCode/blob/main/monkeyai/backend/api/agent.yaml
 // 模型目录用于调用，UserModel 用于编辑；model 和 model_id 的语义不同。
 import type { GroupSummary, ResourceOwnership } from './resources'
-/** 对话协议：能送进引擎跑一轮对话的那几种。个人模型的创建与编辑也只认这些。 */
+/** 对话协议：仅这些协议能送进引擎跑一轮对话；媒体模型通过网关调用。 */
 export type ModelProtocol = 'openai_chat_completions' | 'openai_responses' | 'anthropic'
 export type TextModelProtocol = ModelProtocol
 export const CHAT_PROTOCOLS = ['openai_chat_completions', 'openai_responses', 'anthropic'] as const satisfies readonly ModelProtocol[]
@@ -101,15 +101,24 @@ export interface ModelDirectory {
   models: AgentModel[]
 }
 
+export type MediaModelProvider = 'openai_images' | 'openai_responses_image' | 'xai' | 'minimax' | 'agnes' | 'volcengine'
+export type UserModelProtocol = TextModelProtocol | 'image_generation' | 'video_generation'
+export type UserVideoModelConfig = Pick<VideoModelConfig, 'modes' | 'defaults' | 'limits'>
+
 export interface UserModelInput {
   /** 上游型号，仅在创建和编辑时提交给服务端 */
   model_id: string
   display_name: string
-  protocol: TextModelProtocol
+  protocol: UserModelProtocol
+  kind?: 'text' | 'image' | 'video'
+  provider?: MediaModelProvider | 'passthrough'
   base_url: string
   /** 更新时省略或为空都保留原密钥 */
   api_key?: string
-  advanced_config: ModelCapabilities
+  /** 仅对话模型使用，媒体模型不提交 Token 能力。 */
+  advanced_config?: ModelCapabilities
+  image_config?: ImageModelConfig
+  video_config?: UserVideoModelConfig
 }
 
 export interface CreateUserModelInput extends UserModelInput {

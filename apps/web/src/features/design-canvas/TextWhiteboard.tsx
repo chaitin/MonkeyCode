@@ -10,7 +10,7 @@ import { Logout01Icon } from '@hugeicons/core-free-icons'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import { TEXT_ROLE_LABELS, TEXT_WORKFLOW_LABELS, assetVisualAction, nextTextAction, type TextWorkflowAction } from './text-workflow'
+import { TEXT_ROLE_LABELS } from './text-workflow'
 import './text-whiteboard.css'
 
 function WhiteboardIcon({ name }: { name: 'document' | 'write' | 'spark' | 'arrow' | 'close' | 'list' | 'ordered' | 'undo' | 'redo' | 'history' | 'chevron' }) {
@@ -73,7 +73,7 @@ function FormatBar({ editor, disabled }: { editor: Editor; disabled: boolean }) 
   </div>
 }
 
-export function TextWhiteboardEditor({ node, disabled = false, workflowDisabled = false, onClose, onSave, onWorkflow }: { node: TextCanvasNode; disabled?: boolean; workflowDisabled?: boolean; onClose(): void; onSave(content: string): Promise<void>; onWorkflow?(action: TextWorkflowAction): void | Promise<void> }) {
+export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }: { node: TextCanvasNode; disabled?: boolean; onClose(): void; onSave(content: string): Promise<void> }) {
   const original = useRef({ content: node.content, format: node.contentFormat })
   const savedDocument = useRef<Editor['state']['doc'] | null>(null)
   const savingRef = useRef(false)
@@ -103,8 +103,8 @@ export function TextWhiteboardEditor({ node, disabled = false, workflowDisabled 
   }, [])
   const conflict = node.content !== original.current.content || node.contentFormat !== original.current.format
   const close = () => { if (saving) return; if (dirty) setDiscardOpen(true); else onClose() }
-  const save = async (action?: TextWorkflowAction) => {
-    if (!editor || disabled || savingRef.current || discardOpen || conflict || length > 20000 || action && workflowDisabled) return
+  const save = async () => {
+    if (!editor || disabled || savingRef.current || discardOpen || conflict || length > 20000) return
     savingRef.current = true; setSaving(true); setError('')
     try {
       if (dirty) {
@@ -114,13 +114,10 @@ export function TextWhiteboardEditor({ node, disabled = false, workflowDisabled 
         original.current = { content, format: 'markdown' }
         savedDocument.current = submittedDocument; updateDraft(editor)
       }
-      if (action) await onWorkflow?.(action)
       onClose()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存或发送失败，请重试') }
     finally { savingRef.current = false; setSaving(false) }
   }
-  const next = nextTextAction(node)
-  const visual = assetVisualAction(node)
   const history = node.versions ?? []
   const firstDraft = history.findIndex(version => version.content.trim())
   const counts = new Map<NonNullable<TextCanvasNode['textRole']>, number>()
@@ -144,7 +141,7 @@ export function TextWhiteboardEditor({ node, disabled = false, workflowDisabled 
   }}>
     <section ref={panel} className="text-whiteboard-dialog" role="dialog" aria-modal="true" aria-label="编辑文本白板" tabIndex={-1} inert={discardOpen}>
       <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span><h2>{node.title || '文本容器'}</h2></div></div><button type="button" aria-label="关闭白板" title="退出编辑" disabled={saving} onClick={close}><HugeiconsIcon icon={Logout01Icon} size={18} strokeWidth={1.65} aria-hidden="true" /></button></header>
-      <div className="text-whiteboard-flow">{(['note', 'outline', 'script', 'assets', 'storyboard'] as const).map((role, index) => <span key={role} className={'text-whiteboard-flow-step' + ((node.textRole ?? 'note') === role ? ' is-current' : '')}><span className="text-whiteboard-flow-number">{index + 1}</span>{role === 'note' ? '想法' : TEXT_ROLE_LABELS[role]}{index < 4 && <span className="text-whiteboard-flow-line" />}</span>)}</div>
+      {(node.production || node.textRole && node.textRole !== 'note') && <div className="text-whiteboard-flow">{(['剧本', '分镜', '成片'] as const).map((label, index) => <span key={label} className={'text-whiteboard-flow-step' + ((node.production?.stage === 'film' ? 2 : node.production?.stage === 'storyboard' || node.textRole === 'storyboard' || node.textRole === 'assets' ? 1 : 0) === index ? ' is-current' : '')}><span className="text-whiteboard-flow-number">{index + 1}</span>{label}{index < 2 && <span className="text-whiteboard-flow-line" />}</span>)}</div>}
       {conflict && <p className="text-whiteboard-error" role="alert">文稿已在其他地方更新。请保留需要的草稿文字，关闭后重新打开，避免覆盖新内容。</p>}
       {editor && <FormatBar editor={editor} disabled={disabled || saving} />}
       <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content && !dirty && <span className="text-whiteboard-placeholder">写下灵感、备忘，或一个故事的开头…</span>}</div>
@@ -159,9 +156,7 @@ export function TextWhiteboardEditor({ node, disabled = false, workflowDisabled 
           </DropdownMenuContent>
         </DropdownMenu>}
         <button type="button" disabled={disabled || saving || conflict || length > 20000} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button>
-        {onWorkflow && visual && <button type="button" disabled={disabled || workflowDisabled || saving || conflict || length > 20000} onClick={() => void save(visual)}><WhiteboardIcon name="spark" />{TEXT_WORKFLOW_LABELS[visual]}</button>}
-        {onWorkflow && next && <button type="button" className="is-primary" disabled={disabled || workflowDisabled || saving || conflict || length > 20000} onClick={() => void save(next)}><WhiteboardIcon name="spark" />{TEXT_WORKFLOW_LABELS[next]}<WhiteboardIcon name="arrow" /></button>}
-      </footer><p className="text-whiteboard-footnote">点击流程按钮会先保存文稿并直接发送请求；每一步仍需点击确认，不会自动连跑。</p>
+      </footer><p className="text-whiteboard-footnote">文稿独立保存；制作阶段和断点续接统一在画布的制作面板中操作。</p>
     </section>
     <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
       <AlertDialogContent portalContainer={backdrop} className="whiteboard-discard-confirm" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); setDiscardOpen(false) } }}>

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 个人模型详情、媒体表单状态和设置接口。
+ * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿。
+ * [POS]: 设置模型编辑入口，统一承载保存、加载和类型选择。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -16,8 +22,9 @@ import { useSettings, type ModelType, type UserModel } from '@/features/settings
 import { errorMessage } from '@/shared/errors'
 import { SecretInput } from '@/shared/ui/SecretInput'
 import { ResourceDialog } from '../ResourceEditor'
+import { MediaModelFields, ModelKindField, useMediaModelForm, type EditableModelKind } from './MediaModelDialog'
 
-/** 个人模型只认对话协议；目录里的生图协议不能在这里选 */
+/** 对话模型的接口类型；图片和视频使用独立能力表单。 */
 const CHAT_TYPES: Record<ModelType, string> = { openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses', anthropic: 'Anthropic' }
 /** 服务商列表和引擎能力表都不知道时的预填值；填进表格后照常可改 */
 const DEFAULT_CAPABILITIES: ModelCapabilities = { context_window_tokens: 200000, max_output_tokens: 32000, supports_vision: false }
@@ -85,6 +92,8 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
     createMany = useSettings((s) => s.createModels),
     testModel = useSettings((s) => s.testModel)
   const [model, setModel] = useState<UserModel | null>(null)
+  const [kind, setKind] = useState<EditableModelKind>('text')
+  const media = useMediaModelForm({ id, kind, model })
   const [loading, setLoading] = useState(Boolean(id)),
     [error, setError] = useState<unknown>(null),
     [retry, setRetry] = useState(0)
@@ -122,12 +131,13 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
           setModel(value)
           setName(value.display_name)
           setUpstream(value.model_id)
-          setProtocol(value.protocol)
+          setKind(value.kind ?? 'text')
+          if (value.protocol === 'openai_chat_completions' || value.protocol === 'openai_responses' || value.protocol === 'anthropic') setProtocol(value.protocol)
           setUrl(value.base_url)
           setKey('')
-          setContext(String(value.advanced_config.context_window_tokens))
-          setOutput(String(value.advanced_config.max_output_tokens))
-          setVision(value.advanced_config.supports_vision)
+          setContext(String(value.advanced_config?.context_window_tokens ?? ''))
+          setOutput(String(value.advanced_config?.max_output_tokens ?? ''))
+          setVision(value.advanced_config?.supports_vision ?? false)
         })
         .catch((err) => {
           if (active) setError(err)
@@ -306,15 +316,18 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
     <ResourceDialog
       title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
       onClose={onClose}
-      valid={valid}
+      valid={kind === 'text' ? valid : media.valid}
+      resetKey={kind}
       loading={loading}
       error={error}
       reload={id ? () => setRetry((value) => value + 1) : undefined}
-      wide={discovery.state === 'ready'}
-      submitLabel={batch ? t('settings.models.addMany', { count: selected.length }) : undefined}
-      successText={batch ? t('settings.models.addedMany', { count: selected.length }) : undefined}
-      onSave={() => (batch ? submitBatch() : submitSingle())}
+      wide={kind === 'text' && discovery.state === 'ready'}
+      submitLabel={kind === 'text' && batch ? t('settings.models.addMany', { count: selected.length }) : undefined}
+      successText={kind === 'text' && batch ? t('settings.models.addedMany', { count: selected.length }) : undefined}
+      onSave={kind === 'text' ? () => (batch ? submitBatch() : submitSingle()) : media.submit}
     >
+      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={next => { resetDiscovery(); setTests(new Map()); setKind(next) }} />
+      {kind !== 'text' ? <MediaModelFields form={media} /> : <>
       <Field>
         <FieldLabel htmlFor="model-protocol">{t('settings.models.type')}</FieldLabel>
         <Select
@@ -504,6 +517,7 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
           </Field>
         </>
       )}
+      </>}
     </ResourceDialog>
   )
 }

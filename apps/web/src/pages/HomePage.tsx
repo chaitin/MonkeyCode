@@ -81,7 +81,7 @@ export function HomePage() {
   const [selectedStyle, setSelectedStyle] = useState<DesignCatalogItem | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
   const suggestedPrompt = useRef<string | null>(null)
-  const { catalog: designCatalog, loading: designCatalogLoading } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
+  const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
   useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesignMode(false); setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); setMediaModels({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
@@ -278,6 +278,7 @@ export function HomePage() {
           onChange={setDesign}
           catalog={designCatalog}
           loading={designCatalogLoading}
+          onRetry={retryDesignCatalog}
           onUse={(item) => {
             setSelectedTemplate(item)
             if (design.designType === 'prototype' || design.designType === 'slide_deck') {

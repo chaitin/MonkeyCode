@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、浏览器协议与下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、标签标识及下载文件名去重。
+ * [OUTPUT]: 提供 BrowserHost、已有页面只读恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面不抢键盘输入；下载落点由宿主提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { basename, extname, join } from 'node:path'
 import type { WorkspaceOwner } from './workbench-owner'
 import { app, Notification, shell, session, type Session, type WebContents } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
-import { browserUrl, type BrowserBounds, type BrowserState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { browserUrl, type BrowserBounds, type BrowserState, type BrowserWorkspaceState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { forwardHotkey } from './hotkeys'
 import { chromeProfileSummary, readChromeCookies } from './chrome-login'
@@ -27,6 +27,9 @@ interface Page {
   state: BrowserState
   visible: boolean
   nativeVisible: boolean
+  userOpened: boolean
+  lastShown: number
+  preserveHostFocus: boolean
   pageTurnUrl?: string
 }
 
@@ -77,6 +80,7 @@ export function uniqueDownloadPath(directory: string, filename: string, exists: 
 
 export class BrowserHost {
   private pages = new Map<string, Page>()
+  private shownSequence = 0
   private readonly options: BrowserHostOptions
   private downloadSessions = new Set<string>()
   constructor(options: Partial<BrowserHostOptions> = {}) {
@@ -97,16 +101,16 @@ export class BrowserHost {
     page.view.setVisible(visible)
     page.nativeVisible = visible
     // 首次展示可能扰动窗口内部焦点；收起已聚焦页面时也要把输入交回主界面。
-    if (ownerFocused && (hostFocused || !visible && browserFocused)) page.owner.webContents.focus()
+    if (ownerFocused && page.owner.isFocused() && !page.owner.webContents.isFocused() && (hostFocused || !visible && browserFocused)) page.owner.webContents.focus()
   }
 
   /**
    * 已挂载的原生视图加载页面时，Chromium 会把窗口内部的键盘焦点交给它：窗口本身不失焦，
-   * 用户只看到输入框光标消失。hostHadFocus 必须在加载前取——加载一旦发生，焦点就已经被交出去了。
-   * 只在主界面本来持有输入时交还；用户正在页面里操作时宿主无焦点，不会捣回来。
+   * 用户只看到输入框光标消失。必须在导航开始前记录主界面是否持有输入，收到原生 focus 后在下一事件轮交还，避免重入原生焦点分配。
+   * 用户手动输入/点击页面会取消归还，避免旧加载回调覆盖用户选择；窗口失焦后绝不执行 focus。
    */
-  private restoreHostFocus(page: Page, hostHadFocus: boolean): void {
-    if (!hostHadFocus || page.owner.isDestroyed() || page.view.webContents.isDestroyed()) return
+  private restoreHostFocus(page: Page): void {
+    if (!page.preserveHostFocus || !page.nativeVisible || page.owner.isDestroyed() || !page.owner.isFocused() || page.view.webContents.isDestroyed()) return
     if (page.view.webContents.isFocused() && !page.owner.webContents.isFocused()) page.owner.webContents.focus()
   }
 
@@ -130,6 +134,18 @@ export class BrowserHost {
     return Boolean(page && !page.view.webContents.isDestroyed())
   }
 
+  restore(owner: WorkspaceOwner, scope: WorkspaceScope): BrowserWorkspaceState {
+    const pages = [...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && page.userOpened && !page.view.webContents.isDestroyed())
+    const selected = pages.reduce<Page | undefined>((last, page) => !last || page.lastShown > last.lastShown ? page : last, undefined)
+    return { tabs: pages.map(page => ({ ...page.state, ...(page.state.navigation ? { navigation: { ...page.state.navigation } } : {}) })), activeTabId: selected?.tabId ?? 'main' }
+  }
+
+  /** 只发现用户展示过的网页，不创建页面，也不暴露预览协议或后台检索页。 */
+  automationPages(scope: WorkspaceScope): { owner: WorkspaceOwner; contents: WebContents; tabId: string; active: boolean }[] {
+    return [...this.pages.values()].filter(page => page.userOpened && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && !page.owner.isDestroyed() && !page.view.webContents.isDestroyed() && /^https?:\/\//.test(page.view.webContents.getURL()))
+      .map(page => ({ owner: page.owner, contents: page.view.webContents, tabId: page.tabId, active: page.visible }))
+  }
+
   private ensure(owner: WorkspaceOwner, scope: BrowserTarget): Page {
     const tabId = browserTabId(scope)
     scope = { accountId: scope.accountId, sessionId: scope.sessionId, tabId }
@@ -142,9 +158,17 @@ export class BrowserHost {
     isolated.setPermissionCheckHandler(() => false)
     this.installDownloads(isolated, partition)
     const view = desktopPlatform().createView(owner.id, partition, { detachWhenHidden: true })
-    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
+    const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
+    // 页面脚本的延迟导航在工具返回之后仍会抢原生焦点，不能只在命令完成时补救。
+    contents.on('did-start-navigation', details => {
+      if (details.isMainFrame) page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
+    })
+    contents.on('focus', () => { setImmediate(() => this.restoreHostFocus(page)) })
+    contents.on('before-mouse-event', (_event, input) => {
+      if (input.type === 'mouseDown') page.preserveHostFocus = false
+    })
     const send = () => {
       if (contents.isDestroyed() || owner.isDestroyed() || this.pages.get(key) !== page) return
       Object.assign(page.state, {
@@ -199,6 +223,7 @@ export class BrowserHost {
       return { action: 'deny' }
     })
     contents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown') page.preserveHostFocus = false
       const modifier = process.platform === 'darwin' ? input.meta : input.control
       if (input.type === 'keyDown' && modifier && !input.alt && input.key.toLowerCase() === 'l') {
         event.preventDefault()
@@ -240,6 +265,7 @@ export class BrowserHost {
     })
     page.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
     page.visible = bounds.width > 0 && bounds.height > 0
+    if (page.visible) { page.userOpened = true; page.lastShown = ++this.shownSequence }
     const visible = page.visible && page.state.url !== 'about:blank' && !page.state.error
     this.setPageVisible(page, visible)
     // 不要把焦点交给原生视图。否则浏览器执行时会打断主界面的输入与画布操作。
@@ -282,16 +308,17 @@ export class BrowserHost {
     return this.ensure(owner, scope).view.webContents
   }
 
-  navigate(owner: WorkspaceOwner, scope: BrowserTarget, input: string): BrowserState {
+  navigate(owner: WorkspaceOwner, scope: BrowserTarget, input: string, navigationId?: number): BrowserState {
     const url = browserUrl(input)
     const page = this.ensure(owner, scope)
     page.state.url = url
+    if (navigationId !== undefined) page.state.navigation = { id: navigationId, url }
     page.state.error = undefined
     page.state.loading = true
     this.setPageVisible(page, page.visible && url !== 'about:blank')
     // 加载前记录主界面是否持有输入；检索会连续导航，每次都要按需交还。
-    const hostHadFocus = owner.webContents.isFocused()
-    void page.view.webContents.loadURL(url).then(() => this.restoreHostFocus(page, hostHadFocus)).catch(() => {}) // did-fail-load 提供页面级错误
+    page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
+    void page.view.webContents.loadURL(url).then(() => this.restoreHostFocus(page)).catch(() => {}) // did-fail-load 提供页面级错误
     return { ...page.state }
   }
 

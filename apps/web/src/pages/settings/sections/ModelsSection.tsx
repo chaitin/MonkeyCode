@@ -50,9 +50,10 @@ export function ModelsSection() {
         actions={category === 'mine' && <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}>
         <ResourceList label={t('settings.sections.models')} empty={!library.total}>
           {library.visible.map(({ value: model }) => {
-            // 对话之外的模型（生图、视频或将来新增的类型）留在目录里，能看能共享，但不能当对话模型编辑或选用
+            // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。
             const chat = isChatModel(model)
-            const editable = category === 'mine' && model.source === 'mine' && chat
+            const supported = chat || model.kind === 'image' && model.protocol === 'image_generation' || model.kind === 'video' && model.protocol === 'video_generation'
+            const editable = category === 'mine' && model.source === 'mine' && supported
             const metadata = [
               chat ? modelProtocolLabel(model.protocol) : modelKindLabel(model, t),
               modelUpstreamLabel(model),
@@ -63,7 +64,7 @@ export function ModelsSection() {
             ].filter(Boolean).join(' · ')
             return <ResourceRow key={model.id} icon={AiBrain01Icon} name={model.display_name} metadata={metadata} user={model.user ?? null}
               onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
-              actions={category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={chat ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
+              actions={category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={editable ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}
             />
           })}
         </ResourceList>

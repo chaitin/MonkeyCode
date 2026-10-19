@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖窗口设备目标、会话投影、设计画布、工作区面板与账号设置。
- * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框；文稿流程按钮直接复用消息发送路径且不改聊天草稿，提供独立媒体工程入口，同步浏览器可见状态。
+ * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框；制作流程复用原生 Plan，文稿流程按钮复用消息发送且不改聊天草稿，提供独立媒体工程入口，同步浏览器可见状态。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,11 +35,12 @@ import { useAuth } from '@/entities/account/store'
 import { useProjects } from '@/features/projects/store'
 import { PageHeader } from '@/shared/layout/PageHeader'
 import { DisconnectedBanner } from '@/features/sessions/DisconnectedBanner'
-import { TaskProgress } from '@/features/sessions/TaskProgress'
+import { TaskProgress } from '@/shared/ui/TaskProgress'
 import { ToolProgressSummary } from '@/features/sessions/ToolProgressSummary'
 import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
+import { ProductionQuestionDetails } from '@/features/design-canvas/ProductionQuestionDetails'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { hasPendingStyleChoice } from '@/features/sessions/session-status'
 import { userMessageBody } from '@/features/sessions/transcript'
@@ -211,7 +212,7 @@ export function SessionPage() {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} projectName={project?.name} workspace={{ visible: workspace.visible, show: () => workspace.show('files') }} sidebarTrigger={false} />
+      <SessionHeader session={view} projectName={project?.name} workspace={{ visible: workspace.visible, toggle: () => workspace.visible ? workspace.toggle() : workspace.show('files') }} sidebarTrigger={false} />
       <DisconnectedBanner />
       <p role="status" className="chat-column px-4 py-3 text-sm text-muted-foreground">{t('design.remoteHistoryOnly')}</p>
       <div ref={transcriptRef} className="chat-body"><div className="chat-main">
@@ -286,7 +287,7 @@ export function SessionPage() {
       await recordStyleDecision('selected', item.ref)
       savePreferences(item, designSystem, true, 'style')
       if (styleQuestion) {
-        answerQuestion(view.id, [{ header: styleQuestion.header, question: styleQuestion.question, selected: [t('design.preference.style', { name: item.name, description: item.description })], custom: true }])
+        await answerQuestion(view.id, [{ header: styleQuestion.header, question: styleQuestion.question, selected: [t('design.preference.style', { name: item.name, description: item.description })], custom: true }])
       } else if (styleGateToolWaiting) {
         await steerStyleChoice(message)
       } else {
@@ -308,12 +309,13 @@ export function SessionPage() {
     if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
     await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem)), files, view.design ? selected : undefined)
   }
+  const activitySlot = !running && backgroundTasks > 0 ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} /> : view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : view.toolProgress ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} /> : undefined
   const conversation = <>
     <DisconnectedBanner />
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} />
+        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} renderQuestionDetails={view.design && view.question ? onReviewReady => <ProductionQuestionDetails sessionId={view.id} designPath={view.design!.localDesignPath} questions={view.question!.questions} onReviewReady={onReviewReady} /> : undefined} />
         {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" data-interaction="question" aria-label={t('design.styleCard.ariaLabel')}>
           <strong>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckTitle' : 'design.styleCard.title')}</strong><span>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckHint' : 'design.styleCard.hint')}</span>
           <DesignStyleSuggestions request={initialRequest} designType={view.design?.designType === 'slide_deck' ? 'slide_deck' : 'prototype'} onSelect={chooseCardStyle} />
@@ -349,7 +351,7 @@ export function SessionPage() {
               sessionId={view.id}
               running={running}
               activity={activity}
-              activitySlot={!running && backgroundTasks > 0 ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} /> : view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : view.toolProgress ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} /> : undefined}
+              activitySlot={activitySlot}
               disabled={!ready || awaitingUserChoice}
               controlsDisabled={!ready}
               configuring={view.configuring}
@@ -408,7 +410,12 @@ export function SessionPage() {
     </div>
   </>
 
-  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)} browser={!view.design ? { visible: workspace.visible && workspace.view.tab === 'browser', show: () => workspace.show('browser') } : undefined} workspace={{ visible: workspace.visible && workspace.view.tab !== 'browser', show: () => workspace.show(workspace.view.tab === 'browser' ? 'changes' : workspace.view.tab) }} designChat={view.design ? { visible: !designChatCollapsed, toggle: () => rememberChat(!designChatCollapsed) } : undefined} sidebarTrigger={false} />
+  const browserVisible = workspace.visible && workspace.view.tab === 'browser'
+  const workspaceVisible = workspace.visible && workspace.view.tab !== 'browser'
+  const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
+    browser={!view.design ? { visible: browserVisible, toggle: () => browserVisible ? workspace.hide() : workspace.show('browser') } : undefined}
+    workspace={{ visible: workspaceVisible, toggle: () => workspaceVisible ? workspace.hide() : workspace.show(workspace.view.tab === 'browser' ? 'changes' : workspace.view.tab) }}
+    designChat={view.design ? { visible: !designChatCollapsed, toggle: () => rememberChat(!designChatCollapsed) } : undefined} sidebarTrigger={false} />
 
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`} data-composer-region>
@@ -422,7 +429,7 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
-          <DesignCanvas sessionId={view.id} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} onSendTextPrompt={async prompt => {
+          <DesignCanvas sessionId={view.id} onOpenProduction={() => rememberChat(false)} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} onSendTextPrompt={async prompt => {
             const current = useSessions.getState()
             const session = current.views[view.id]
             if (!current.ready || !session || session.status === 'running' || session.sending || session.queue?.submittingId || session.ask || session.question || awaitingUserChoice) throw new Error('当前会话尚未就绪或正在处理请求，请稍后重试')
@@ -444,8 +451,8 @@ export function SessionPage() {
               if (!parameters.model || !generation) throw new Error('请选择视频模型和生成方式')
               await useDesignCanvas.getState().generate(view.id, {
                 kind: 'video', nodeId: node.id, prompt, model: parameters.model, mode: generation.mode,
-                references: generation.references.map(reference => ({ role: reference.role, source_path: reference.sourcePath })),
-                parameters: { ...(parameters.aspectRatio === undefined ? {} : { aspect_ratio: parameters.aspectRatio }), ...(parameters.resolution === undefined ? {} : { resolution: parameters.resolution }), ...(parameters.durationSeconds === undefined ? {} : { duration_seconds: parameters.durationSeconds }) },
+                references: generation.references.map(reference => ({ role: reference.role, source_path: reference.sourcePath, ...(reference.startSeconds === undefined ? {} : { start_seconds: reference.startSeconds }), ...(reference.requireAudio === undefined ? {} : { require_audio: reference.requireAudio }) })),
+                parameters: { ...(parameters.aspectRatio === undefined ? {} : { aspect_ratio: parameters.aspectRatio }), ...(parameters.resolution === undefined ? {} : { resolution: parameters.resolution }), ...(parameters.durationSeconds === undefined ? {} : { duration_seconds: parameters.durationSeconds }), ...(parameters.generateAudio === undefined ? {} : { generate_audio: parameters.generateAudio }), ...(parameters.seed === undefined ? {} : { seed: parameters.seed }) },
               })
             } catch (error) {
               if (activeGenerationScope.current === generationScope) toast.error(errorMessage(error))

@@ -1,126 +1,143 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { TextCanvasNode } from '@monkeyai/protocol'
-import { assetVisualAction, fitTextOverview, nextTextAction, textSourceChanged, textWorkflowPrompt } from '../src/features/design-canvas/text-workflow.ts'
+import { productionNeedsApproval, productionRoot, productionState, productionPlanEntries, parseProduction, productionDurationAnswer, type CanvasDocument, type ModelListing, type TextCanvasNode } from '@monkeyai/protocol'
+import { fitTextOverview, textSourceChanged } from '../src/features/design-canvas/text-workflow.ts'
+import { productionEstimate, productionPrompt, productionSource } from '../src/features/design-canvas/production-workflow.ts'
 import { blankContainerPlacement } from '../src/features/design-canvas/container-placement.ts'
 import { fitView } from '../src/features/design-canvas/navigation-geometry.ts'
 
 const note: TextCanvasNode = { id: 'text-1', type: 'text', x: 0, y: 0, width: 280, height: 180, zIndex: 0, content: '猫咪侦探', contentFormat: 'markdown', textRole: 'note', fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0 }
+const documentOf = (nodes: CanvasDocument['nodes']): CanvasDocument => ({ schemaVersion: 1, id: 'canvas', title: '短剧', nodes, createdAt: 1, updatedAt: 1 })
+const root: TextCanvasNode = { ...note, production: { version: 1, revision: 1, stage: 'script', sealed: true, targetDurationMs: 4000, jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: 'script-node', status: 'pending', dependsOn: [] }] } }
 
 test('new whiteboards match image dimensions at every zoom without magnifying notebook text', () => {
   const viewport = { width: 1200, height: 900 }
   for (const scale of [0.01, 0.05, 0.29, 0.5, 1, 2, 3.61, 4]) {
     const input = { origin: { x: 500, y: 300 }, viewport, offset: { x: 0, y: 0 }, scale }
-    const rect = blankContainerPlacement({ ...input, kind: 'text' })
-    assert.deepEqual(rect, blankContainerPlacement({ ...input, kind: 'image' }))
+    assert.deepEqual(blankContainerPlacement({ ...input, kind: 'text' }), blankContainerPlacement({ ...input, kind: 'image' }))
   }
-  const view = fitTextOverview([note], [note], viewport, {}, fitView([note], viewport))
-  assert.equal(view.scale, 1)
+  assert.equal(fitTextOverview([note], [note], viewport, {}, fitView([note], viewport)).scale, 1)
   const old = { ...note, fontSize: 32, width: 360, height: 120 }
   assert.equal(fitTextOverview([old], [old], viewport, {}, fitView([old], viewport)).scale * old.fontSize, 14)
-  const video = { id: 'v', type: 'video' as const, x: 0, y: 0, width: 244, height: 244, zIndex: 0, source: '', empty: true as const }
-  const original = fitView([video], viewport)
-  assert.equal(fitTextOverview([video], [video], viewport, {}, original), original)
 })
 
-test('script actions stop at each confirmation and refer to current canvas content', () => {
-  assert.equal(nextTextAction(note), 'outline')
-  assert.equal(nextTextAction({ ...note, textRole: 'outline' }), 'script')
-  assert.equal(nextTextAction({ ...note, textRole: 'script' }), 'assets')
-  assert.equal(nextTextAction({ ...note, textRole: 'assets' }), 'storyboard')
-  assert.equal(nextTextAction({ ...note, textRole: 'storyboard' }), undefined)
-  assert.equal(nextTextAction({ ...note, textRole: 'note' }), 'outline')
-  assert.equal(assetVisualAction({ ...note, textRole: 'assets' }), 'visuals')
-  assert.equal(assetVisualAction({ ...note, textRole: 'script' }), undefined)
-  assert.equal(assetVisualAction(note), undefined)
-  for (const action of ['outline', 'script', 'assets', 'storyboard'] as const) {
-    const prompt = textWorkflowPrompt(note, action)
-    assert.match(prompt, /text-1/)
-    assert.match(prompt, /读取该节点最新正文/)
-    assert.match(prompt, /不生成图片、视频、配音或音乐/)
-    assert.doesNotMatch(prompt, /猫咪侦探/, '不把旧正文当成新的事实来源')
-  }
-  assert.match(textWorkflowPrompt(note, 'outline'), /等我确认后再写完整剧本/)
-  assert.match(textWorkflowPrompt(note, 'storyboard'), /sourceNodeId.*sourceContent/)
-  assert.match(textWorkflowPrompt(note, 'storyboard'), /source_node_id=原剧本ID/)
-  assert.match(textWorkflowPrompt(note, 'storyboard'), /省略 width\/height.*沿用原剧本的容器尺寸和字号/)
-  assert.doesNotMatch(textWorkflowPrompt(note, 'storyboard'), /新建紧凑文本卡片/)
+test('real outputs, not Plan checkmarks, determine readiness and source ownership', () => {
+  const saved = structuredClone(root)
+  saved.production!.jobs[0]!.status = 'completed'
+  assert.equal(productionState(saved, documentOf([saved])).ready, false)
+  const script = { ...note, id: 'script-node', textRole: 'script' as const }
+  assert.equal(productionState(saved, documentOf([saved, script])).ready, true)
+  assert.equal(productionSource(documentOf([saved, script]), script.id).id, saved.id)
+  const group = { id: 'shots', type: 'group' as const, x: 0, y: 0, width: 300, height: 200, zIndex: 0 }
+  assert.equal(productionRoot(documentOf([saved, { ...script, groupId: group.id }, group]), group.id)?.id, saved.id)
 })
 
-test('visual settings come between the script and the storyboard, and only confirmed assets get images', () => {
-  const script = textWorkflowPrompt({ ...note, textRole: 'script' }, 'assets')
-  assert.match(script, /short-drama-assets/)
-  assert.match(script, /按人物、造型、地点、道具分节/)
-  assert.match(script, /识别锚点必须可见、可生成、可比较/)
-  assert.match(script, /不写图片提示词，不生成媒体/)
-  assert.match(script, /textRole=assets/)
-  assert.match(script, /sourceNodeId=原剧本ID/)
-  assert.match(script, /完成后停下，等我确认再生成角色图和场景图/)
-  const visuals = textWorkflowPrompt({ ...note, textRole: 'assets' }, 'visuals')
-  assert.match(visuals, /media_generate_image/)
-  assert.match(visuals, /canvas_create_image/)
-  assert.match(visuals, /每个有识别锚点的角色一张角色板/)
-  assert.match(visuals, /显式传 x\/y.*不与已有节点重叠/)
-  assert.match(visuals, /不虚构设定没有的身份、服装、品牌或文字/)
-  assert.match(visuals, /不生成视频、配音或音乐/)
-  assert.doesNotMatch(visuals, /只创作文稿/, '资产出图是已确认的媒体生成，不再套用纯文稿边界')
-  const storyboard = textWorkflowPrompt({ ...note, textRole: 'assets' }, 'storyboard')
-  assert.match(storyboard, /沿它的 sourceNodeId 找到本次要拆分镜的原剧本/)
-  assert.doesNotMatch(storyboard, /缺少的视觉设定列为待确认/)
+test('a new ordinary note never resumes the only unrelated production, and downstream documents follow their actual source', () => {
+  const other = { ...root, id: 'other' }, script = { ...note, id: 'script-node', textRole: 'script' as const }
+  assert.equal(productionSource(documentOf([other, note]), note.id).id, note.id)
+  assert.equal(productionRoot(documentOf([root, other])), undefined)
+  const boards = { ...note, id: 'boards', textRole: 'storyboard' as const, sourceNodeId: script.id }
+  assert.equal(productionSource(documentOf([root, script, boards]), boards.id).id, root.id)
+  assert.throws(() => productionSource(documentOf([{ ...boards, sourceNodeId: boards.id }]), boards.id), /恢复.*来源/)
 })
 
-test('storyboards use one container per shot and reuse only the matching source and shot', () => {
-  const prompt = textWorkflowPrompt({ ...note, textRole: 'script' }, 'storyboard')
-  assert.match(prompt, /每个镜头一个独立文本容器/)
-  assert.match(prompt, /禁止把多个镜头合并写进同一个容器/)
-  assert.match(prompt, /标题包含明确镜号/)
-  assert.match(prompt, /sourceNodeId=原剧本ID 且镜号相同.*复用已有单镜节点/)
-  assert.match(prompt, /不能只凭来源相同就反复覆盖同一节点/)
-  assert.match(prompt, /旧的合并分镜稿仅作拆分参考，保留不覆盖/)
-  assert.match(prompt, /缺失的镜头逐个调用 canvas_create_text/)
-  assert.match(prompt, /按镜号从左到右、从上到下网格排列.*不重叠/)
-  assert.match(prompt, /对每个镜头节点分别用 canvas_update_node/)
-  assert.doesNotMatch(prompt, /复用引用该剧本的已有分镜节点；/)
+test('one request creates the native Plan and keeps all stages in the same continuation, with real questions and paid gates', () => {
+  const prompt = productionPrompt(note)
+  for (const pattern of [/现在就开始执行/, /initialize/, /不传目标时长/, /TaskList/, /TaskGet/, /TaskCreate/, /TaskUpdate/, /read.agent_plan.entries/, /AskUserQuestion等待|AskUserQuestion.*等待/, /系统.*落库|系统.*保存/, /取消、拒绝/, /不循环重问/, /short-drama-develop/, /short-drama-assets/, /short-drama-storyboard/, /short-drama-video-prompts/, /targetDurationMs/, /timing.events/, /第二遍逐句核算/, /review_timing/, /文本估计/, /repair_timing/, /不传 content/, /submitted.*供应商任务ID/, /不.*清空/, /不能.*Plan.*冒充/]) assert.match(prompt, pattern)
+  assert.doesNotMatch(prompt, /本轮只完成|然后等待用户确认剧本|由界面推进|点击制作面板|确认目标时长.*正式弹窗/)
 })
 
-test('script requests plan complete video segments within four to fifteen seconds', () => {
-  const prompt = textWorkflowPrompt({ ...note, textRole: 'outline' }, 'script')
-  assert.match(prompt, /每段视频 4–15 秒，整数/)
-  assert.match(prompt, /完整对白、动作、停顿和反应/)
-  assert.match(prompt, /具体模型合法档位的交集/)
-  assert.match(prompt, /短内容合并.*语义与可见状态闭合处留拆段点/)
-  assert.match(prompt, /不靠加速台词、截词或默认生成后裁取短镜补救/)
-  assert.match(prompt, /各段预算合计满足整片目标/)
-  assert.match(prompt, /场景和整集可以跨多段.*不提前输出正式分镜/)
-  assert.match(prompt, /完成后停下，等我确认再做视觉设定/)
+test('production reads media capabilities through tools instead of appending a catalog to the user message', () => {
+  const prompt = productionPrompt(note)
+  assert.match(prompt, /canvas_production\(read\).*media_models/)
+  assert.match(prompt, /media_get_video_model.*video_config/)
+  assert.doesNotMatch(prompt, /当前可用媒体目录|image_config|JSON\.stringify|"kind":"(?:image|video)"/)
 })
 
-test('storyboard requests use one duration for planning, prompts and generation', () => {
-  const prompt = textWorkflowPrompt({ ...note, textRole: 'script' }, 'storyboard')
-  assert.match(prompt, /每镜 4–15 秒，整数/)
-  assert.match(prompt, /分镜、视频提示词与单镜生成请求必须使用同一时长/)
-  assert.match(prompt, /短于 4 秒先合并同场相关内容，超过 15 秒先拆分/)
-  assert.match(prompt, /不默认生成后裁取短镜来绕过规划/)
-  assert.match(prompt, /具体模型、模式、分辨率和合法时长档位并取交集/)
-  assert.match(prompt, /不能只检查 min\/max/)
-  assert.match(prompt, /生成时长待确认、不可提交/)
-  assert.match(prompt, /每镜只写一个「时长」，不提供特殊裁取例外/)
-  assert.match(prompt, /旧稿出现两套秒数时先回到分镜统一并取得确认/)
-  assert.match(prompt, /完整对白、必要动作和终点必须在本镜时长内完成/)
-  assert.doesNotMatch(prompt, /剪辑区间|区分成片时长与生成时长|生成素材时长合计/)
-  assert.match(prompt, /短镜不一律补长.*超上限按可见状态闭合点拆分/)
-  assert.match(prompt, /不机械地一句台词一镜，不设固定分镜数量/)
-  assert.match(prompt, /目标总时长、分镜数、分镜时长合计、生成任务数和待确认项/)
-  assert.match(prompt, /各镜合计满足整片目标/)
-  assert.match(prompt, /未确认编组时只给候选任务数/)
-  assert.doesNotMatch(prompt, /Grok|MiniMax|Agnes|Seedance/, '入口不复制容易过期的模型时长表')
+test('production plans real first frames, explicit boundary states and transition cut points instead of independent video guesses', () => {
+  const prompt = productionPrompt(root)
+  for (const pattern of [/优先image_to_video，仅传first_frame/, /不支持时用reference_image_to_video/, /role=reference_image且primary=true/, /仅明确要求精确结束画面.*才选first_last_to_video/, /tailOfJobId/, /image\.reference=\{tailOfJobId/, /prepare_confirmation\(video_review\)/, /真实用户确认，再准备下一镜/, /previousVideoJobId/, /startState.*endState/, /transitionIn.*transitionOut/, /实际剪辑出点/, /不能拿请求中的计划状态冒充实际视频观察结果/, /continuity_issues/]) assert.match(prompt, pattern)
+  assert.doesNotMatch(prompt, /仅当前视频模式确有需要才生成参考图\/关键帧/)
+  assert.doesNotMatch(prompt, /优先first_last_to_video|先准备并验收本段首帧和目标尾帧/)
+  for (const pattern of [/先生成并确认第一段首帧.*实际剪辑尾帧.*作为第二段首帧/, /不预先为每段生图制作尾帧/, /boundary=action必须引用前段实际尾帧/, /前段已完成动作\/对白/, /media.prompt只写本段后续脚本/, /不重演前段.*不抢演后段/]) assert.match(prompt, pattern)
 })
 
-test('upstream changes mark downstream drafts without mutating their content', () => {
-  const storyboard = { ...note, id: 'boards', textRole: 'storyboard' as const, content: '镜头1', sourceNodeId: note.id, sourceContent: note.content }
-  assert.equal(textSourceChanged(storyboard, [note, storyboard]), false)
-  assert.equal(textSourceChanged(storyboard, [{ ...note, content: '新的剧本' }, storyboard]), true)
-  assert.equal(textSourceChanged(storyboard, [storyboard]), true)
-  assert.equal(storyboard.content, '镜头1')
-  assert.equal(textSourceChanged(note, [note]), false)
+test('duration recommendations precede target confirmation and avoid forcing overloaded content into fragmented shots', () => {
+  const prompt = productionPrompt(root)
+  for (const pattern of [/recommend_duration/, /recommended_duration_ms/, /完整对白、动作、必要停顿、反应、入出镜交接/, /推荐不是已授权的片长/, /完整剧本保存后按真实正文估时/, /正文剧情、对白、动作实质变化才重估/, /不因旧标题数字要求重估或再次确认/, /不能自动删剧情、加速或用更多碎镜硬塞/, /不把每个动作或每句对白各拆一镜/, /3秒不是硬下限/, /不能一律用默认5秒或最低档/, /required_arguments/]) assert.match(prompt, pattern)
+})
+
+test('generation confirmation describes outputs rather than asking for payment consent', () => {
+  const prompt = productionPrompt(root)
+  assert.match(prompt, /生成内容问答说明将生成哪些图片或视频及其参数/)
+  assert.match(prompt, /不展示积分估算、不询问费用/)
+  assert.doesNotMatch(prompt, /重新确认费用|原生费用问答|计入费用/)
+  assert.match(prompt, /videoSettings.mode是用户已确认的策略/)
+  assert.match(prompt, /video_strategy_repair.*repair_video_strategy.*Host原子恢复/)
+  assert.match(prompt, /Host保留project装配任务.*缺装配元数据自动补齐/)
+  assert.match(prompt, /实际剪辑尾帧tailOfJobId.*不得改成继承前镜首帧/)
+  assert.match(prompt, /plan_repair.issues.*field\/jobId\/missing_ids/)
+  assert.match(prompt, /plan.remove_job_ids.*保留原节点\/文件/)
+  assert.match(prompt, /模型UUID、原始模式.*折叠详情/)
+})
+
+test('basic video settings and character anatomy review are explicit user decisions before dependent media', () => {
+  const prompt = productionPrompt(root)
+  for (const pattern of [/video_settings/, /比例、分辨率、声音/, /videoSettings/, /不能静默改比例/, /imageRole=character/, /肢体.*关节.*左右.*比例/, /image_review/, /未确认.*不得生成依赖视频/, /保留原图/, /确认要重新生成的内容/]) assert.match(prompt, pattern)
+})
+
+test('already authorized work and unknown tasks are never turned into another payment loop', () => {
+  const prompt = productionPrompt(root)
+  assert.match(prompt, /approved_job_ids只表示已有许可，不是本轮可执行列表/)
+  assert.match(prompt, /只执行当前段run_job_ids及原任务resume_job_ids/)
+  assert.match(prompt, /未来段即使已批准也等前段验收/)
+  assert.match(prompt, /payment_required=false 是无需新授权，不是未授权/)
+  assert.match(prompt, /reconcile_job_ids 只查询原任务一次/)
+  assert.match(prompt, /不 sleep、不试其他镜头、不换模型/)
+  assert.match(prompt, /不先批量生成全部关键帧/)
+})
+
+test('the Agent Plan is stable across reopening and completes manuscript stages only after adoption', () => {
+  const pending = productionPlanEntries(root, documentOf([root]))
+  assert.deepEqual(pending.map(entry => entry.stage), ['script', 'storyboard', 'film'])
+  assert.deepEqual(pending.map(entry => entry.status), ['in_progress', 'pending', 'pending'])
+  const saved = structuredClone(root); saved.production!.jobs[0]!.status = 'completed'
+  assert.equal(productionPlanEntries(saved, documentOf([saved]))[0]!.status, 'in_progress')
+  const document = documentOf([saved, { ...note, id: 'script-node', content: '完整剧本' }])
+  assert.deepEqual(productionPlanEntries(saved, document).map(entry => entry.status), ['in_progress', 'pending', 'pending'])
+  assert.deepEqual(productionPlanEntries(JSON.parse(JSON.stringify(saved)), JSON.parse(JSON.stringify(document))), productionPlanEntries(saved, document))
+})
+
+test('duration answers accept explicit seconds and minutes, never estimates or malformed values', () => {
+  for (const [answer, expected] of [['90 秒', 90000], ['1分30秒', 90000], ['1.5分钟', 90000], ['0.125 s', 125], ['120', 120000]] as const) assert.equal(productionDurationAnswer(answer), expected)
+  for (const answer of ['大概差不多', '0', '-10秒', '86401秒', '0.0001秒', '跟分镜一样']) assert.equal(productionDurationAnswer(answer), undefined)
+})
+
+test('recoverable media resumes without renewed approval; terminal failure needs a new authorization', () => {
+  const media = { kind: 'image' as const, prompt: '橘猫', model: 'image', parameters: { quality: '1K' as const, count: 1 as const, aspect_ratio: '1:1' } }
+  const job = { id: 'image', kind: 'image' as const, nodeId: 'output', title: '橘猫', dependsOn: [], status: 'failed' as const, media, error: 'media_generation_timeout' }
+  assert.equal(productionNeedsApproval(job, []), false)
+  assert.equal(productionNeedsApproval({ ...job, error: 'media_generation_failed' }, []), true)
+  assert.equal(productionNeedsApproval({ ...job, error: 'media_generation_unknown' }, []), false)
+})
+
+test('cost estimates use catalog rates and multipliers without inventing missing prices', () => {
+  const job = { id: 'video', kind: 'video' as const, nodeId: 'out', title: '镜头', dependsOn: [], status: 'pending' as const, media: { kind: 'video' as const, prompt: '发现鱼', model: 'v', mode: 'text_to_video' as const, parameters: { duration_seconds: 6, resolution: '720p' }, references: [] } }
+  const models = [{ id: 'v', credit_multiplier: 2, video_pricing: { rates: [{ resolution: '720p', credits_per_second: '1.5' }] } }] as ModelListing[]
+  assert.equal(productionEstimate(job, models), 18)
+  assert.equal(productionEstimate(job, []), undefined)
+})
+
+test('production persistence rejects invalid dependency graphs and oversized snapshots', () => {
+  assert.deepEqual(parseProduction(root.production), root.production)
+  assert.throws(() => parseProduction({ ...root.production, jobs: [{ ...root.production!.jobs[0], dependsOn: ['script'] }] }), /invalid_canvas_production/)
+  assert.throws(() => parseProduction({ ...root.production, scriptSnapshot: 'x'.repeat(20001) }), /invalid_canvas_production/)
+})
+
+test('upstream changes remain detectable without mutating downstream drafts', () => {
+  const board = { ...note, id: 'boards', textRole: 'storyboard' as const, content: '镜头1', sourceNodeId: note.id, sourceContent: note.content }
+  assert.equal(textSourceChanged(board, [note, board]), false)
+  assert.equal(textSourceChanged(board, [{ ...note, content: '新剧本' }, board]), true)
+  assert.equal(textSourceChanged(board, [board]), true)
+  assert.equal(board.content, '镜头1')
 })

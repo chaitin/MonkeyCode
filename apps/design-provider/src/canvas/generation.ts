@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布、媒体服务、会话工作区与原子文件写入。
- * [OUTPUT]: 持久保存图片/视频任务关联，视频接单时回退命名并异步复用 AI 标题，校验任务身份与视频源，区分重试和新生成，恢复时合并最新展示属性（包括收纳组归属）并释放失效绑定。
+ * [OUTPUT]: 未知结果只允许查询已保存的原任务ID，不能当失败重新提交；支持制作流程显式图片参考节点，持久保存图片/视频任务关联，视频接单时回退命名并异步复用 AI 标题，校验任务身份与视频源，区分重试和新生成，恢复时合并最新展示属性（包括收纳组归属）并释放失效绑定；显式新生成复用空占位时先归档旧终态记录，保留原供应商请求且不制造第二个空壳。
  * [POS]: 画布输入框生成的持久任务协调器；不保存 API Key，不自动重提接单结果不明的请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ interface SavedTask {
   error?: string
 }
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
-const terminalFailure = (error: string) => /^media_(?:video_)?generation_(?:failed|unknown|expired)(?::|$)|^canvas_generation_(?:target_changed|writeback_conflict)$/.test(error)
+const terminalFailure = (error: string) => /^media_(?:video_)?generation_(?:failed|expired)(?::|$)|^canvas_generation_(?:target_changed|writeback_conflict)$/.test(error)
 const createdNodes = (operation: CanvasOperation) => (operation.type === 'node.batch' ? operation.operations : [operation]).flatMap(item => item.type === 'node.create' ? [item.node] : [])
 
 function operationApplied(document: CanvasDocument, operation: CanvasOperation) {
@@ -56,7 +56,7 @@ function rebaseWriteback(saved: SavedTask, current: ImageCanvasNode | VideoCanva
       if (latest[key] === undefined) delete output[key]
       else output[key] = structuredClone(latest[key])
     }
-    if (changed.some(key => ['x', 'y', 'width', 'height'].includes(key))) {
+    if (changed.some(key => ['width', 'height'].includes(key))) {
       Object.assign(node, { x: current.x, y: current.y, width: current.width, height: current.height })
     }
     if (node.id !== current.id) {
@@ -135,7 +135,7 @@ export class CanvasGenerationService {
       const active = this.active.has(this.key(sessionId, saved.request.nodeId))
       if (!active) this.invalidateTarget(root, saved, document)
       const interrupted = saved.status === 'submitting' && !active
-      return [{ request: saved.request, status: interrupted || saved.status === 'failed' ? 'failed' : 'running', resumable: active || this.resumable(saved), ...(interrupted ? { error: 'media_task_submission_interrupted' } : saved.error ? { error: saved.error } : {}) }]
+      return [{ request: saved.request, status: interrupted || saved.status === 'failed' ? 'failed' : 'running', resumable: active || this.resumable(saved), ...(saved.task ? { providerTask: { id: saved.task.id, modelId: saved.task.modelId } } : {}), ...(interrupted ? { error: 'media_task_submission_interrupted' } : saved.error ? { error: saved.error } : {}) }]
     })
   }
 
@@ -159,6 +159,11 @@ export class CanvasGenerationService {
       }
       const node = document.nodes.find(item => item.id === request.nodeId)
       if (!node || node.locked || node.type !== request.kind || (node.type !== 'image' && node.type !== 'video') || node.type === 'image' && node.layerGroupId) throw new Error('invalid_canvas_generation_target')
+      if (previous) {
+        // 复用同一空容器也必须保留旧请求；未知/可恢复任务已在上面拦截，不能借归档重提。
+        const history = safeDirectory(safeDirectory(root, 'history'), request.nodeId)
+        atomicWrite(join(history, `${randomUUID()}.json`), Buffer.from(JSON.stringify(previous) + '\n'))
+      }
       const saved: SavedTask = { schemaVersion: 1, sessionId, canvasId, request, originalSource: node.source, status: 'submitting', ...(request.kind === 'video' ? { titleRequest: previous?.request.prompt === request.prompt && previous.titleRequest ? previous.titleRequest : { id: randomUUID(), started: false } } : {}) }
       this.write(root, saved)
       return this.execute(root, saved, progress)
@@ -193,7 +198,7 @@ export class CanvasGenerationService {
   }
 
   private startVideoTitle(root: string, saved: SavedTask) {
-    if (!this.generateTitle || saved.request.kind !== 'video') return
+    if (!this.generateTitle || saved.request.kind !== 'video' || !saved.request.prompt.trim()) return
     saved.titleRequest ??= { id: randomUUID(), started: false }
     if (saved.titleRequest.started) return
     saved.titleRequest.started = true
@@ -291,7 +296,10 @@ export class CanvasGenerationService {
       const input = { prompt: request.prompt, parameters: request.parameters, ...(request.kind === 'image' && request.model ? { model: request.model } : {}) }
       let result
       if (request.kind === 'image' && node.type === 'image') {
-        const generated = node.empty || saved.task
+        const reference = !saved.task && request.referenceNodeId ? await this.canvas.imageTarget(sessionId, request.referenceNodeId, true) : undefined
+        const generated = reference
+          ? await this.media.edit(sessionId, { ...input, source_path: reference.sourcePath }, { preserveQuality: true, ...taskOptions })
+          : node.empty || saved.task
           ? await this.media.generate(sessionId, input, { preserveQuality: true, ...taskOptions })
           : await this.media.edit(sessionId, { ...input, source_path: (await this.canvas.imageTarget(sessionId, request.nodeId, true)).sourcePath }, { preserveQuality: true, ...taskOptions })
         await checkTarget()
@@ -302,7 +310,7 @@ export class CanvasGenerationService {
         const parameters = request.parameters
         result = await this.canvas.createVideo(sessionId, {
           sourcePath: generated.source_path, replaceNodeId: request.nodeId, prompt: request.prompt, generatedTitle: () => this.read(root, request.nodeId, sessionId, saved.canvasId)?.titleRequest?.value, durationMs: generated.duration_ms, width: generated.width, height: generated.height,
-          parameters: { model: generated.model, ...(parameters.aspect_ratio === undefined ? {} : { aspectRatio: parameters.aspect_ratio }), ...(parameters.resolution === undefined ? {} : { resolution: parameters.resolution }), ...(parameters.duration_seconds === undefined ? {} : { durationSeconds: parameters.duration_seconds }) }, beforeApply,
+          parameters: { model: generated.model, ...(parameters.aspect_ratio === undefined ? {} : { aspectRatio: parameters.aspect_ratio }), ...(parameters.resolution === undefined ? {} : { resolution: parameters.resolution }), ...(parameters.duration_seconds === undefined ? {} : { durationSeconds: parameters.duration_seconds }), ...(parameters.generate_audio === undefined ? {} : { generateAudio: parameters.generate_audio }), ...(parameters.seed === undefined ? {} : { seed: parameters.seed }) }, beforeApply,
         })
       } else throw new Error('invalid_canvas_generation_target')
       saved.status = 'completed'

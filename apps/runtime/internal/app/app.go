@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
- * [OUTPUT]: 提供App 组合根和进程生命周期。
+ * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新服务端品牌身份。
  * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -225,10 +225,18 @@ func New(opts Options) (*App, error) {
 		Engine:        eng,
 		Store:         a.store,
 		Library:       a.library,
-		Models:        a.models,
-		Local:         a.local,
-		ProfileDir:    opts.ProfileDir,
-		Clients:       a.clients,
+		Identity: func() *engine.AgentIdentity {
+			if a.configSync != nil {
+				if branding := a.configSync.Branding(); branding != nil {
+					return &engine.AgentIdentity{ProductName: branding.ProductName, WorkspaceName: branding.WorkspaceName}
+				}
+			}
+			return &engine.AgentIdentity{ProductName: controlplane.DefaultProductName}
+		},
+		Models:     a.models,
+		Local:      a.local,
+		ProfileDir: opts.ProfileDir,
+		Clients:    a.clients,
 		InteractionRPC: func(client session.Client) bool {
 			return access.FromContext(client.Context()) != nil && a.clients.InteractionReplies(client)
 		},
@@ -312,6 +320,10 @@ func (a *App) broadcast(method string, params any) { a.clients.Broadcast(method,
 
 // ensureEngine 启动引擎（只启动一次；失败后下次再试）。
 func (a *App) ensureEngine(ctx context.Context) error {
+	// 创建、恢复和每次普通输入都会经过这里；不能只在引擎首次启动时取品牌。
+	if a.configSync != nil {
+		a.configSync.RefreshBranding(ctx)
+	}
 	a.mu.Lock()
 	if a.engineOnce != nil {
 		pending := a.engineOnce

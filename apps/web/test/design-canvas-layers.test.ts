@@ -12,7 +12,9 @@ test('image failure controls keep compact screen-space typography and dimensions
   const failure = css.match(/\.design-image-failure \{([^}]+)\}/)![1]!
   assert.match(failure, /transform: scale\(var\(--design-failure-inverse-scale/)
   assert.match(failure, /transform-origin: top right/)
-  assert.match(failure, /font-size: 12px/)
+  assert.match(failure, /font-size: var\(--text-xs\)/)
+  const theme = readFileSync(new URL('../../../packages/ui/src/styles/theme.css', import.meta.url), 'utf8')
+  assert.match(theme, /--text-xs:\s*0\.75rem;/, '共用次要字号保持12px基准')
   const button = css.match(/\.design-image-failure button \{([^}]+)\}/)![1]!
   assert.match(button, /height: 24px/)
   assert.match(button, /font: inherit/)
@@ -149,26 +151,33 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const flowerContent = container.querySelector('[data-canvas-node="flower"] .design-canvas-node-content') as HTMLElement
   await doubleClickAt(100, 80, flowerContent)
   assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null)
-  await t.test('double-click creation only enables image and web prototype containers', async () => {
+  await t.test('double-click creation enables all container types', async () => {
     await doubleClickAt(500, 400)
     const createOptions = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')]
     assert.equal(createOptions.length, 6, '保留所有容器类型入口')
-    for (const label of ['图片容器', '网页原型容器']) {
-      assert.equal(createOptions.find(button => button.querySelector('strong')?.textContent === label)?.disabled, false, `${label}入口应保持可用`)
-    }
-    for (const label of ['视频容器', '视频工程', '音频工程', '文本容器']) {
+    for (const label of ['图片容器', '视频容器', '视频工程', '音频工程', '文本容器', '网页原型容器']) {
       const option = createOptions.find(button => button.querySelector('strong')?.textContent === label)!
-      assert.equal(option.disabled, true, `${label}入口应置灰不可用`)
-      assert.equal(option.title, '暂不可用')
-      await React.act(async () => option.click())
-      assert.ok(container.querySelector('[aria-label="选择容器类型"]'), '点击禁用项不关闭菜单')
+      assert.equal(option.disabled, false, `${label}入口应可用`)
+      assert.equal(option.title, '', '开放入口不再提示暂不可用')
     }
-    assert.deepEqual([videos.length, projects.length, texts.length], [0, 0, 0], '禁用项不能触发创建')
     const clickCreate = async (label: string) => {
       await doubleClickAt(500, 400)
       const option = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes(label))!
       await React.act(async () => option.click())
+      assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, `${label}创建后关闭菜单`)
     }
+    await clickCreate('视频容器')
+    assert.equal(videos.length, 1, '视频容器入口应触发创建')
+    assert.equal(videos[0].input.x !== undefined && videos[0].input.width > 0 && videos[0].input.height > 0, true)
+    await clickCreate('视频工程')
+    await clickCreate('音频工程')
+    assert.deepEqual(projects.map(project => project.input.projectKind), ['video', 'audio'], '视频与音频工程按对应类型创建')
+    for (const project of projects) {
+      assert.equal(project.input.x !== undefined && project.input.width > 0 && project.input.height > 0, true)
+    }
+    await clickCreate('文本容器')
+    assert.equal(texts.length, 1, '文本容器入口应触发创建')
+    assert.equal(texts[0].input.fontSize > 0, true, '文本容器按当前缩放换算屏幕字号')
     await clickCreate('图片容器')
     assert.equal(images.length, 1, '图片容器入口应触发创建')
     assert.equal(images[0].input.x !== undefined && images[0].input.width > 0 && images[0].input.height > 0, true, '图片容器按双击位置与视口换算创建')

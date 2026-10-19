@@ -8,6 +8,7 @@ import { MEDIA_PROJECT_FONT_ACCEPT, MEDIA_PROJECT_FONT_GROUPS, MEDIA_PROJECT_FON
 import { MediaProjectIcon } from './MediaProjectVisuals'
 import { MediaProjectSpeedPanel, type MediaProjectSpeedProps } from './MediaProjectSpeedPanel'
 import { MediaProjectInspectorEffects } from './MediaProjectInspectorEffects'
+import { MEDIA_PROJECT_BLEND_OPTIONS } from './media-project-blending'
 
 interface MediaProjectAdjustPanelProps {
   clip?: MediaProjectClip
@@ -21,6 +22,7 @@ interface MediaProjectAdjustPanelProps {
   hasLinkedAudio?: boolean
   projectSize?: { width: number; height: number }
   sourceSize?: { width: number; height: number }
+  onCrop?(clip: MediaProjectMediaClip): void
   onSpeedChange?: MediaProjectSpeedProps['onSpeedChange']
 }
 
@@ -40,6 +42,16 @@ export function mediaProjectAdjustTabs(clip: MediaProjectClip, track?: MediaProj
 
 function Section({ title, children, onReset, disabled }: { title: string; children: ReactNode; onReset?(): void; disabled?: boolean }) {
   return <section className="media-project-adjust-section"><div className="media-project-adjust-section-title"><h4>{title}</h4>{onReset && <button type="button" disabled={disabled} aria-label={`重置${title}`} onClick={onReset}>重置</button>}</div>{children}</section>
+}
+
+function BlendControls({ clip, disabled, onChange }: { clip: MediaProjectClip; disabled: boolean; onChange: MediaProjectAdjustPanelProps['onChange'] }) {
+  const update = (patch: Pick<MediaProjectClip, 'blendMode' | 'blendOpacity'>) => onChange(current => {
+    if (current.kind === 'audio') return current
+    const { blendMode, blendOpacity, ...rest } = current
+    // 与 Provider 文字回显的字段顺序一致，不能因 JSON 键序变化误清保存后的撤销历史。
+    return { ...rest, blendMode: patch.blendMode ?? blendMode ?? 'normal', blendOpacity: patch.blendOpacity ?? blendOpacity ?? 100 }
+  })
+  return <Section title="混合"><div className="media-project-adjust-lut"><span>混合模式</span><SelectField label="混合模式" value={clip.blendMode ?? 'normal'} options={MEDIA_PROJECT_BLEND_OPTIONS} menuClassName="media-project-adjust-select-menu" disabled={disabled} onChange={value => { const option = MEDIA_PROJECT_BLEND_OPTIONS.find(item => item.value === value); if (option) update({ blendMode: option.value }) }} /></div><RangeField label="混合不透明度" value={clip.blendOpacity ?? 100} min={0} max={100} unit="%" disabled={disabled} onChange={blendOpacity => update({ blendOpacity })} /><p className="media-project-adjust-empty">与下方画面合成；独立于变换中的不透明度。</p></Section>
 }
 
 function RangeField({ label, value, min, max, step = 1, unit = '', slider = true, disabled, onChange }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; slider?: boolean; disabled: boolean; onChange: (value: number) => void }) {
@@ -63,7 +75,7 @@ function EffectRow({ effect, disabled, onChange, onParameter, onEnabled, onReset
   </div>
 }
 
-function MediaAdjust({ clip, tab, disabled, projectSize, sourceSize, onChange }: { clip: MediaProjectMediaClip; tab: AdjustTab; disabled: boolean; projectSize: { width: number; height: number }; sourceSize?: { width: number; height: number }; onChange: MediaProjectAdjustPanelProps['onChange'] }) {
+function MediaAdjust({ clip, tab, disabled, projectSize, sourceSize, onCrop, onChange }: { clip: MediaProjectMediaClip; tab: AdjustTab; disabled: boolean; projectSize: { width: number; height: number }; sourceSize?: { width: number; height: number }; onCrop?: MediaProjectAdjustPanelProps['onCrop']; onChange: MediaProjectAdjustPanelProps['onChange'] }) {
   const transform = clip.transform ?? DEFAULT_MEDIA_PROJECT_TRANSFORM
   const changeTransform = (patch: Partial<MediaProjectTransform>) => onChange(current => current.kind === 'text' || current.kind === 'audio' ? current : { ...current, transform: { ...DEFAULT_MEDIA_PROJECT_TRANSFORM, ...current.transform, ...patch } })
   if (tab === 'audio') return <Section title="音频" onReset={() => onChange(current => current.kind === 'text' ? current : { ...current, volume: 1 })} disabled={disabled}><RangeField label="音量" value={(clip.volume ?? 1) * 100} min={0} max={100} unit="%" disabled={disabled} onChange={value => onChange(current => current.kind === 'text' ? current : { ...current, volume: value / 100 })} /></Section>
@@ -76,7 +88,7 @@ function MediaAdjust({ clip, tab, disabled, projectSize, sourceSize, onChange }:
     <RangeField label="不透明度" value={transform.opacity * 100} min={0} max={100} unit="%" disabled={disabled} onChange={value => changeTransform({ opacity: value / 100 })} />
     <RangeField label="圆角" value={transform.borderRadius ?? 0} min={0} max={200} unit="px" disabled={disabled} onChange={value => changeTransform({ borderRadius: value })} />
     <div className="media-project-adjust-align" role="group" aria-label="适配模式"><span>适配模式</span>{(['contain', 'cover', 'stretch'] as const).map(mode => <button key={mode} type="button" aria-pressed={transform.fitMode === mode} disabled={disabled} onClick={() => changeTransform({ fitMode: mode })}>{mode === 'contain' ? '适应' : mode === 'cover' ? '填充' : '拉伸'}</button>)}</div>
-  </Section><Section title="对齐"><div className="media-project-adjust-align" role="group" aria-label="水平对齐"><span>水平</span>{([{ value: 'left', label: '左对齐' }, { value: 'center-x', label: '水平居中' }, { value: 'right', label: '右对齐' }] as const).map(item => <button key={item.value} type="button" disabled={disabled} onClick={() => changeTransform(mediaProjectAlignment(transform, sourceSize ?? projectSize, projectSize, item.value))}>{item.label}</button>)}</div><div className="media-project-adjust-align" role="group" aria-label="垂直对齐"><span>垂直</span>{([{ value: 'top', label: '顶部对齐' }, { value: 'center-y', label: '垂直居中' }, { value: 'bottom', label: '底部对齐' }] as const).map(item => <button key={item.value} type="button" disabled={disabled} onClick={() => changeTransform(mediaProjectAlignment(transform, sourceSize ?? projectSize, projectSize, item.value))}>{item.label}</button>)}</div><button type="button" disabled={disabled} onClick={() => changeTransform({ x: .5, y: .5 })}>画布居中</button></Section></>
+  </Section>{onCrop && <Section title="画面裁剪"><button type="button" className="media-project-crop-start" disabled={disabled} onClick={() => onCrop(clip)}>{transform.crop ? '调整裁剪' : '裁剪画面'}</button>{transform.crop && <><p className="media-project-adjust-empty">裁剪区域：{Math.round(transform.crop.width * 100)}% × {Math.round(transform.crop.height * 100)}%<br />位置：({Math.round(transform.crop.x * 100)}%, {Math.round(transform.crop.y * 100)}%)</p><button type="button" disabled={disabled} onClick={() => changeTransform({ crop: undefined })}>重置裁剪</button></>}</Section>}<Section title="对齐"><div className="media-project-adjust-align" role="group" aria-label="水平对齐"><span>水平</span>{([{ value: 'left', label: '左对齐' }, { value: 'center-x', label: '水平居中' }, { value: 'right', label: '右对齐' }] as const).map(item => <button key={item.value} type="button" disabled={disabled} onClick={() => changeTransform(mediaProjectAlignment(transform, sourceSize ?? projectSize, projectSize, item.value))}>{item.label}</button>)}</div><div className="media-project-adjust-align" role="group" aria-label="垂直对齐"><span>垂直</span>{([{ value: 'top', label: '顶部对齐' }, { value: 'center-y', label: '垂直居中' }, { value: 'bottom', label: '底部对齐' }] as const).map(item => <button key={item.value} type="button" disabled={disabled} onClick={() => changeTransform(mediaProjectAlignment(transform, sourceSize ?? projectSize, projectSize, item.value))}>{item.label}</button>)}</div><button type="button" disabled={disabled} onClick={() => changeTransform({ x: .5, y: .5 })}>画布居中</button></Section></>
   if (tab === 'color') {
     const grading = clip.colorGrading ?? DEFAULT_COLOR_GRADING
     return <><Section title="调色" onReset={() => onChange(current => current.kind === 'text' || current.kind === 'audio' ? current : { ...current, colorGrading: { ...DEFAULT_COLOR_GRADING } })} disabled={disabled}><p className="media-project-adjust-empty">拖动滑块，当前画面实时更新；暂停时同样生效。</p><div className="media-project-adjust-lut"><span>预设</span><SelectField label="调色预设" disabled={disabled} value={grading.lut?.name ?? ''} menuClassName="media-project-adjust-select-menu" options={[{ value: '', label: '无' }, ...(grading.lut && !LUT_PRESETS.some(name => name === grading.lut?.name) ? [{ value: grading.lut.name, label: grading.lut.name }] : []), ...LUT_PRESETS.map(name => ({ value: name, label: name }))]} onChange={name => { const lut = name === grading.lut?.name ? grading.lut : presetLut(name); onChange(current => { if (current.kind === 'text' || current.kind === 'audio') return current; const next = { ...DEFAULT_COLOR_GRADING, ...current.colorGrading }; delete next.lut; return { ...current, colorGrading: lut ? { ...next, lut, lutIntensity: 100 } : next } }) }} /></div>{grading.lut && <RangeField label="预设强度" value={grading.lutIntensity} min={0} max={100} unit="%" disabled={disabled} onChange={value => onChange(current => current.kind === 'text' || current.kind === 'audio' ? current : { ...current, colorGrading: { ...DEFAULT_COLOR_GRADING, ...current.colorGrading, lutIntensity: value } })} />}</Section>{COLOR_GROUPS.map(group => <Section key={group.title} title={group.title}>{group.controls.map(control => <RangeField key={control.key} label={control.label} value={grading[control.key]} min={control.min} max={100} disabled={disabled} onChange={value => onChange(current => current.kind === 'text' || current.kind === 'audio' ? current : { ...current, colorGrading: { ...DEFAULT_COLOR_GRADING, ...current.colorGrading, [control.key]: value } })} />)}</Section>)}</>
@@ -147,7 +159,7 @@ function TextAdjust({ clip, tab, subtitle, disabled, projectSize, onChange }: { 
   </>
 }
 
-export function MediaProjectAdjustPanel({ clip, track, disabled = false, onChange, onBeginChange, onEndChange, currentMs = 0, getCurrentMs, hasLinkedAudio, onSpeedChange, projectSize = { width: 1920, height: 1080 }, sourceSize }: MediaProjectAdjustPanelProps) {
+export function MediaProjectAdjustPanel({ clip, track, disabled = false, onChange, onBeginChange, onEndChange, currentMs = 0, getCurrentMs, hasLinkedAudio, onSpeedChange, projectSize = { width: 1920, height: 1080 }, sourceSize, onCrop }: MediaProjectAdjustPanelProps) {
   const tabs = clip ? mediaProjectAdjustTabs(clip, track) : []
   const [selectedTab, setSelectedTab] = useState<AdjustTab>('transform')
   const active = tabs.includes(selectedTab) ? selectedTab : tabs[0] ?? 'transform'
@@ -169,7 +181,8 @@ export function MediaProjectAdjustPanel({ clip, track, disabled = false, onChang
     {active !== 'effects' && <header className="media-project-adjust-heading"><div><strong>{name}</strong><span>{track?.kind === 'subtitle' ? '字幕' : clip.kind === 'text' ? '文字' : clip.kind === 'video' ? '视频' : clip.kind === 'image' ? '图片' : '音频'} · {time(clip.durationMs)}</span></div>{locked && <span className="media-project-adjust-locked">轨道已锁定</span>}</header>}
     <div className="media-project-adjust-tabs" role="tablist" aria-label="片段属性类型">{tabs.map(tab => <button key={tab} id={`adjust-tab-${tab}`} type="button" role="tab" aria-selected={active === tab} aria-controls={`adjust-panel-${tab}`} onClick={() => setSelectedTab(tab)}><MediaProjectIcon name={tabIcons[tab]} size={13} />{tabNames[tab]}</button>)}</div>
     <div className="media-project-adjust-scroll" id={`adjust-panel-${active}`} role="tabpanel" aria-labelledby={`adjust-tab-${active}`}>
-      {active === 'speed' && clip.kind !== 'text' ? <MediaProjectSpeedPanel clip={clip} disabled={locked} currentMs={currentMs} getCurrentMs={getCurrentMs} hasLinkedAudio={hasLinkedAudio} onChange={onChange} onSpeedChange={onSpeedChange} onBeginChange={onBeginChange} onEndChange={onEndChange} /> : clip.kind === 'text' ? <TextAdjust clip={clip} tab={active} subtitle={track?.kind === 'subtitle'} disabled={locked} projectSize={projectSize} onChange={onChange} /> : <MediaAdjust clip={clip} tab={active} disabled={locked} projectSize={projectSize} sourceSize={sourceSize} onChange={onChange} />}
+      {active === 'speed' && clip.kind !== 'text' ? <MediaProjectSpeedPanel clip={clip} disabled={locked} currentMs={currentMs} getCurrentMs={getCurrentMs} hasLinkedAudio={hasLinkedAudio} onChange={onChange} onSpeedChange={onSpeedChange} onBeginChange={onBeginChange} onEndChange={onEndChange} /> : clip.kind === 'text' ? <TextAdjust clip={clip} tab={active} subtitle={track?.kind === 'subtitle'} disabled={locked} projectSize={projectSize} onChange={onChange} /> : <MediaAdjust clip={clip} tab={active} disabled={locked} projectSize={projectSize} sourceSize={sourceSize} onCrop={onCrop} onChange={onChange} />}
+      {active === 'transform' && clip.kind !== 'audio' && <BlendControls clip={clip} disabled={locked} onChange={onChange} />}
       {active !== 'effects' && <Section title="片段"><dl className="media-project-adjust-meta"><div><dt>开始时间</dt><dd>{time(clip.startMs)}</dd></div><div><dt>时长</dt><dd>{time(clip.durationMs)}</dd></div></dl></Section>}
     </div>
   </div>

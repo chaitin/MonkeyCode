@@ -7,8 +7,11 @@ license: MIT
 ## MonkeyAI 内置适配（先于下文上游工作流执行）
 
 本分发固定上游 c2426e03c0e7722bebcc6a488b6658dc38c65ac3，仅内置创作指令、参考资料与模板，不分发或执行上游 scripts/、Dashboard、供应商 adapter 和剪辑生产程序。下文脚本命令是上游说明，不是当前环境的执行步骤；不得寻找或下载这些缺失脚本。
-遵守专家的 text-whiteboard-contract：画布文本节点是当前文稿的唯一事实来源；按用户当前阶段停止，用 Canvas MCP 写回 Markdown 正文，不把文件当成另一份独立可编辑真相。只在用户明确要求时产生下一阶段文稿。
-当前第一版开放想法、故事方案、剧本、视觉设定与分镜创作，并可在画布上按已确认的视觉设定生成角色图和场景图。produce/edit 仅可解释计划与依赖，不执行生产。任何媒体生成必须另经用户明确确认并使用 MonkeyAI 已有工具，不要求用户填写供应商凭据。
+遵守专家的text-whiteboard-contract，画布是唯一事实来源。用户点击“制作视频”或来源已有production时，必须通过canvas_production的read/next_action/run管理生产，不能退回下文上游的“单job完成即交还控制权”，也不能绕过状态机直接media_generate_image/media_edit_image/media_generate_video批量出图再canvas_create_image拼回。只准备execution.active_video_job_id当前段及active_media_job_ids所需图片；不得将后续所有首帧塞进本段dependsOn。只在当前视频实际生成、自动截取剪辑尾帧并原生AskUserQuestion验收通过后，才准备下一段。共享角色/场景与已有合格图片复用，不删旧图、不重复生成。
+
+分镜逐镜review_timing等内部工作未完成、且工具可继续执行时，必须本轮接着做，不以“下一步会继续”“继续执行吗”正文收尾。真正需要用户确认稿件、图片或视频时，prepare_confirmation后同一轮原样调用AskUserQuestion并等待，禁止只写文字问题让用户猜下一步；回答后read继续。明确缺参、取消/拒绝、供应商unknown原任务查询仍未知时暂停并说明真实原因，不能为保持自动化重提付费任务。独立单项创作才沿用用户指定的单项范围。
+沿用已确认的核心表演与素材余量预算：每个独立生成段两端合计默认 2 秒、有依据才增至 4 秒，余量须为原动作准备、自然延续或已有反应，不新增剧情或静止填充，不重复计入成片。候选预算不是提交授权，不自动增加已有请求时长，不新增跨段动作重叠或模型档位选择策略；缺少合法、完整且已确认的预算时回到分镜规划，不由生产阶段压缩表演硬塞。
+先读 text-whiteboard-contract 引用的整片连续性契约。画布生产从已确认计划和可复制执行正文建立任务，集中展示真实参考、数量、模型、模式、参数与装配区间并确认后，才使用 MonkeyAI 当前媒体工具。逐个结果写回原生图片/视频节点，按真实区间用 canvas_compose_media_project 组装新工程；保留原素材，失败不静默跳过、不自动重复计费。上游 prepare/confirm/execute 和 adapter 脚本不执行，不要求用户填写供应商凭据；供应商完成不代表质量通过，工程不等于已导出 MP4。
 
 
 

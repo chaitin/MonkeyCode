@@ -68,8 +68,8 @@
   border-radius: 999px;
   background: var(--background);
   color: var(--muted-foreground);
-  font-size: 13px;
-  font-weight: 450;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-demibold);
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 .new-session-suggestions > button:hover {

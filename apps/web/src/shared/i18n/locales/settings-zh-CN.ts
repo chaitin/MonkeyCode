@@ -65,6 +65,7 @@ export const settingsZh = {
       action: '共享',
       title: '共享“{{name}}”',
       description: '接收者可使用资源，不能编辑或转共享。',
+      modelHint: '接收者通过网关使用你的模型，不会获得 API Key；调用会消耗你的上游账户额度。',
       ruleHint: '接收者收到后默认不启用，由他们自己在规则设置或单个对话里打开。是否必选由管理员在后台决定，共享时设置不了。',
       connectorHint: '需要认证时，接收者使用自己的凭证。共享不会复制你的密钥，也不会开放服务模板的管理权限。',
       expertHint: '共享专家不会自动共享其依赖。接收者还需要拥有相关模型、规则、技能和工具的使用权限，否则专家可能暂不可用。',
@@ -251,6 +252,13 @@ export const settingsZh = {
     loadError: '设置加载失败，请重新打开设置。',
   },
   models: {
+    media: {
+      kind: '模型类型', text: '对话', image: '图片', video: '视频', providerModel: '接入类型与型号',
+      modelHint: '使用上游型号，不是显示名称；视频及 Agnes 型号必须与服务端支持的型号一致。',
+      urlHint: '填写对应接口的基础地址（含版本路径）。视频地址不允许查询参数或片段。',
+      unsupported: '当前客户端不支持编辑此接入类型或型号，请重新选择受支持的接入配置。', invalid: '请检查接入信息和模型能力配置。',
+      invalidCapabilities: '现有能力配置与当前客户端不兼容，无法保存。请更换受支持的接入配置或更新客户端；原配置不会自动重置。',
+    },
     search: '搜索模型名称、型号、接口类型或创建者',
     resourceId: '模型标识',
     supported: '支持',

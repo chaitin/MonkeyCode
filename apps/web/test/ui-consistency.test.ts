@@ -1,0 +1,127 @@
+/**
+ * [INPUT]: 真实设计入口、目录 hook 与共享浮层，使用隔离的目录和翻译替身。
+ * [OUTPUT]: 验证目录状态、减少动态效果、主操作配色，以及页头稳定入口和面板展开反馈。
+ * [POS]: UI 一致性行为回归；不请求网络或生成媒体。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+
+function fixture(loadCatalog: () => Promise<unknown> = async () => ({ templates: [], designSystems: [] })) {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const state = { designCatalog: loadCatalog, designCatalogDetail: async () => ({}) }
+  const loader = createSourceLoader({
+    '@/features/sessions/store': { useSessions: (selector: (state: unknown) => unknown) => selector(state) },
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+    'react-i18next': fakeTranslation(),
+    '@/shared/prefs/store': { usePrefs: (selector: (state: { sidebarOpen: boolean }) => unknown) => selector({ sidebarOpen: true }) },
+    './SubagentMenu': { SubagentMenu: () => null },
+  })
+  const components = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  const { SessionHeader } = loader.load(loader.source('features/sessions/SessionHeader.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  return { SessionHeader: SessionHeader as typeof import('../src/features/sessions/SessionHeader.tsx').SessionHeader, DesignExamples: components.DesignExamples as React.ComponentType<Record<string, unknown>>, DesignCategoryPicker: components.DesignCategoryPicker as React.ComponentType<Record<string, unknown>>, useDesignCatalog: components.useDesignCatalog as typeof import('../src/features/sessions/DesignTaskPicker.tsx').useDesignCatalog, container, render: async (element: React.ReactNode) => React.act(async () => root.render(element)), close: async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() } }
+}
+
+test('a failed design catalog offers retry and a successful empty catalog does not look like an error', async t => {
+  let calls = 0
+  const f = fixture(async () => {
+    calls++
+    if (calls === 1) throw new Error('catalog unavailable')
+    return { templates: [], designSystems: [], ohMyInspireMcpConnected: true }
+  })
+  t.after(f.close)
+  function Harness() {
+    const { catalog, loading, retry } = f.useDesignCatalog('prototype', 'prototype')
+    return React.createElement(f.DesignExamples, { value: { designType: 'prototype' }, catalog, loading, onRetry: retry, onChange() {}, onUse() {} })
+  }
+  await f.render(React.createElement(Harness))
+  assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /design.templatesLoadFailed/)
+  const retry = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === 'session.retry')!
+  assert.ok(retry)
+  await React.act(async () => retry.click())
+  assert.equal(calls, 2)
+  assert.equal(f.container.querySelector('[role="alert"]'), null)
+  assert.equal(f.container.querySelector('[role="status"]')!.textContent, 'design.templatesEmpty')
+})
+
+test('example navigation respects reduced motion instead of forcing smooth scrolling', async t => {
+  const f = fixture()
+  t.after(f.close)
+  window.matchMedia = () => ({ matches: true }) as MediaQueryList
+  await f.render(React.createElement(f.DesignExamples, {
+    value: { designType: 'prototype' }, loading: false,
+    catalog: { templates: [{ name: 'Example', ref: { id: 'one' } }] }, onChange() {}, onUse() {},
+  }))
+  const calls: ScrollToOptions[] = []
+  f.container.querySelector<HTMLElement>('.design-example-rail')!.scrollBy = (options?: ScrollToOptions | number, y?: number) => { calls.push(typeof options === 'number' ? { left: options, top: y } : options ?? {}) }
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="design.nextExamples"]')!.click())
+  assert.deepEqual(calls, [{ left: 520, behavior: 'auto' }])
+})
+
+test('unreleased design categories explain why they cannot be used', async t => {
+  const f = fixture()
+  t.after(f.close)
+  await f.render(React.createElement(f.DesignCategoryPicker, { onPrimaryChange() {} }))
+  const unavailable = [...f.container.querySelectorAll<HTMLButtonElement>('button:disabled')]
+  assert.equal(unavailable.length, 4)
+  assert.ok(unavailable.every(button => button.title === 'design.comingSoon' && button.textContent!.includes('design.comingSoon')))
+})
+
+test('session header actions remain visible and reflect switching and collapsing the current panel', async t => {
+  const f = fixture()
+  t.after(f.close)
+  const session = { id: 'preview', title: '生成一段视频并检查会话页头', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
+  function Harness() {
+    const [panel, setPanel] = React.useState<'browser' | 'workspace' | null>(null)
+    return React.createElement(f.SessionHeader, { session, sidebarTrigger: false,
+      browser: { visible: panel === 'browser', toggle: () => setPanel(value => value === 'browser' ? null : 'browser') },
+      workspace: { visible: panel === 'workspace', toggle: () => setPanel(value => value === 'workspace' ? null : 'workspace') },
+    })
+  }
+  await f.render(React.createElement(Harness))
+  const browser = f.container.querySelector<HTMLButtonElement>('[aria-label="workspace.browser.open"]')!
+  const workspace = f.container.querySelector<HTMLButtonElement>('[aria-label="workspace.open"]')!
+  assert.ok(browser && workspace)
+  assert.match(browser.className, /text-sm/)
+  assert.match(browser.className, /h-8/)
+  assert.equal(browser.getAttribute('aria-expanded'), 'false')
+  await React.act(async () => browser.click())
+  assert.equal(browser.getAttribute('aria-expanded'), 'true')
+  assert.equal(browser.getAttribute('aria-label'), 'workspace.browser.close')
+  assert.equal(f.container.querySelectorAll('button').length, 2, '打开面板后入口不消失')
+  await React.act(async () => workspace.click())
+  assert.equal(browser.getAttribute('aria-expanded'), 'false')
+  assert.equal(workspace.getAttribute('aria-expanded'), 'true')
+  assert.equal(workspace.getAttribute('aria-label'), 'workspace.close')
+  await React.act(async () => workspace.click())
+  assert.equal(workspace.getAttribute('aria-expanded'), 'false')
+  assert.equal(f.container.querySelector('[role="status"]')?.textContent, 'status.interrupted')
+  let collapsed = 0
+  await f.render(React.createElement(f.SessionHeader, { session, sidebarTrigger: false,
+    designChat: { visible: true, toggle: () => { collapsed++ } },
+    browser: { visible: false, toggle() {} }, workspace: { visible: false, toggle() {} },
+  }))
+  assert.equal(f.container.querySelector('[aria-label="workspace.browser.open"]'), null)
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="收起对话"]')!.click())
+  assert.equal(collapsed, 1)
+})
+
+test('filled actions pair the accent fill with its readable foreground, not the on-page text color', () => {
+  const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
+  for (const selector of ['.html-element-editor button.is-primary', '.audio-trim-dialog > footer button.is-primary', '.media-project-editor button.is-primary', '.media-project-effect-check', '.media-project-editor .media-project-transition-boundary.is-drop-target']) {
+    const start = css.indexOf(`${selector} {`)
+    assert.notEqual(start, -1, selector)
+    const declarations = css.slice(start, css.indexOf('}', start))
+    assert.match(declarations, /background:\s*var\(--primary\)/, selector)
+    assert.match(declarations, /color:\s*var\(--primary-foreground\)/, selector)
+  }
+})

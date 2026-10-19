@@ -1,4 +1,5 @@
 import type { VideoMode } from './models.ts'
+import type { CanvasProduction } from './production.ts'
 
 export const DESIGN_CANVAS_SCHEMA_VERSION = 1 as const
 /** 单次画布批操作的条数上限，保证一次 apply 原子落盘。 */
@@ -15,6 +16,7 @@ export type CanvasExportUploadRequest =
   | { action: 'cancel'; uploadId: string }
 export const DESIGN_CANVAS_TOOLS = [
   'canvas_get_document',
+  'canvas_production',
   'canvas_get_selection',
   'design_await_style_choice',
   'canvas_create_html',
@@ -26,7 +28,9 @@ export const DESIGN_CANVAS_TOOLS = [
   'design_jury_submit',
   'canvas_create_image',
   'canvas_create_video',
+  'canvas_compose_media_project',
   'canvas_create_layer_group',
+  'canvas_group_story_assets',
   'canvas_update_node',
   'canvas_delete_node',
   'design_catalog_search',
@@ -46,6 +50,7 @@ export const DESIGN_UI_TOOLS = [
   'design_state',
   'design_style_decision',
   'design_system_set',
+  'canvas_production',
   'canvas_get',
   'canvas_apply',
   'canvas_duplicate',
@@ -150,13 +155,15 @@ export interface VideoGenerationParameters {
   aspectRatio?: string
   resolution?: string
   durationSeconds?: number
+  generateAudio?: boolean
+  seed?: number
   fps?: number
 }
 
 /** 画布输入框的结构化生成请求，不经过 Agent 改写参数。 */
 export type CanvasGenerationInput = { nodeId: string; prompt: string } & (
-  | { kind: 'image'; model?: string; parameters: { aspect_ratio: string; quality: '1K' | '2K' | '4K'; count: 1 } }
-  | { kind: 'video'; model: string; mode: VideoMode; references: Array<{ role: 'first_frame' | 'last_frame' | 'reference_image'; source_path: string }>; parameters: { aspect_ratio?: string; resolution?: string; duration_seconds?: number } }
+  | { kind: 'image'; model?: string; referenceNodeId?: string; parameters: { aspect_ratio: string; quality: '1K' | '2K' | '4K'; count: 1 } }
+  | { kind: 'video'; model: string; mode: VideoMode; references: Array<{ role: 'first_frame' | 'last_frame' | 'reference_image' | 'reference_audio' | 'reference_video'; source_path: string; start_seconds?: number; require_audio?: boolean }>; parameters: { aspect_ratio?: string; resolution?: string; duration_seconds?: number; generate_audio?: boolean; seed?: number } }
 )
 
 export interface VideoCanvasVersion {
@@ -306,6 +313,8 @@ export interface CanvasTextVersion {
 }
 
 export interface TextCanvasNode extends CanvasNodeBase, CanvasTextStyle {
+  /** 三阶段制作记录，只由专用制作工具推进。 */
+  production?: CanvasProduction
   type: 'text'
   content: string
   contentFormat?: 'plain' | 'markdown'
@@ -369,6 +378,8 @@ export interface MediaProjectTransform {
   rotation: number
   opacity: number
   fitMode: 'contain' | 'cover' | 'stretch'
+  /** 原素材内的归一化裁剪区域，宽高至少 5% 且不越源边界；省略表示完整素材。 */
+  crop?: CanvasCrop
   /** 适配后画面的圆角，使用工程像素，不改变源素材。 */
   borderRadius?: number
 }
@@ -392,6 +403,33 @@ export interface MediaProjectSpeedRamp {
   freezeFrames: MediaProjectFreezeFrame[]
   pitchCorrection: boolean
 }
+export const MEDIA_PROJECT_BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion'] as const
+export type MediaProjectBlendMode = typeof MEDIA_PROJECT_BLEND_MODES[number]
+
+export const MAX_MEDIA_PROJECT_MASKS = 8
+export interface MediaProjectMask {
+  id: string
+  shape: 'rectangle' | 'ellipse' | 'polygon'
+  /** 原素材内归一化坐标；矩形为两角，椭圆为中心及半径点，多边形为3–16顶点。 */
+  points: CanvasPoint[]
+  /** 原素材像素，0–100。 */
+  feathering: number
+  /** 原素材像素，−100–100。 */
+  expansion: number
+  /** 蒙版 Alpha，0–1；多个蒙版顺序相乘。 */
+  opacity: number
+  inverted: boolean
+}
+
+export interface MediaProjectChromaKey {
+  enabled: boolean
+  keyColor: { r: number; g: number; b: number }
+  /** 原版归一化参数，各值均为 0–1。 */
+  tolerance: number
+  edgeSoftness: number
+  spillSuppression: number
+}
+
 export interface MediaProjectMediaClip {
   id: string
   kind: 'video' | 'audio' | 'image'
@@ -405,9 +443,14 @@ export interface MediaProjectMediaClip {
   speed?: number
   reversed?: boolean
   speedRamp?: MediaProjectSpeedRamp
+  blendMode?: MediaProjectBlendMode
+  /** 原版混合不透明度，0–100，独立于变换不透明度。 */
+  blendOpacity?: number
   effects?: MediaProjectEffect[]
   transform?: MediaProjectTransform
   colorGrading?: VideoColorGrading
+  chromaKey?: MediaProjectChromaKey
+  masks?: MediaProjectMask[]
   transition?: MediaProjectTransition
 }
 
@@ -435,6 +478,8 @@ export interface MediaProjectTextClip {
   startMs: number
   durationMs: number
   style: MediaProjectTextStyle
+  blendMode?: MediaProjectBlendMode
+  blendOpacity?: number
 }
 
 export type MediaProjectClip = MediaProjectMediaClip | MediaProjectTextClip
@@ -479,7 +524,7 @@ export type CanvasNodePatch =
   | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
   | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; colorGrading?: VideoColorGrading | null; subtitles?: VideoSubtitle[] | null; clips?: VideoTimelineClip[]; sequenceCanvas?: VideoSequenceCanvas | null; loopCount?: number | null })
   | (CanvasNodeCommonPatch & { type: 'audio'; source?: string; durationMs?: number; trimStartMs?: number | null; trimEndMs?: number | null })
-  | (CanvasNodeCommonPatch & { type: 'text'; content?: string; contentFormat?: 'plain' | 'markdown' | null; textRole?: CanvasTextRole | null; sourceNodeId?: string | null; sourceContent?: string | null; fontFamily?: string; fontSize?: number; fontWeight?: number; color?: string; textAlign?: CanvasTextStyle['textAlign']; lineHeight?: number; letterSpacing?: number; backgroundColor?: string | null; opacity?: number })
+  | (CanvasNodeCommonPatch & { type: 'text'; production?: CanvasProduction | null; content?: string; contentFormat?: 'plain' | 'markdown' | null; textRole?: CanvasTextRole | null; sourceNodeId?: string | null; sourceContent?: string | null; fontFamily?: string; fontSize?: number; fontWeight?: number; color?: string; textAlign?: CanvasTextStyle['textAlign']; lineHeight?: number; letterSpacing?: number; backgroundColor?: string | null; opacity?: number })
   | (CanvasNodeCommonPatch & { type: 'media-project'; projectKind?: MediaProjectKind; durationMs?: number; tracks?: MediaProjectTrack[] })
   | (CanvasNodeCommonPatch & { type: 'group' })
 
@@ -498,6 +543,7 @@ export interface CanvasGenerationTask {
   request: CanvasGenerationInput
   status: 'running' | 'failed'
   resumable: boolean
+  providerTask?: { id: string; modelId: string }
   error?: string
 }
 export interface CanvasActivityNotification {

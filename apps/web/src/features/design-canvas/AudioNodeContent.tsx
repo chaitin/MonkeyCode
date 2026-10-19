@@ -1,7 +1,16 @@
+/**
+ * [INPUT]: 音频节点、工作区链接与公共模态组件。
+ * [OUTPUT]: 波形播放、非破坏性剪辑及共享焦点/键盘管理的剪辑弹窗。
+ * [POS]: 画布音频内容；界面跟随应用主题，不改变源音频。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AudioCanvasNode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { Button } from '@monkeyai/ui/components/button'
+import { MediaProjectIcon } from './MediaProjectVisuals'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -166,7 +175,7 @@ export function AudioNodeContent({ sessionId, path, node }: { sessionId: string;
       const element = audio.current
       if (!element) return
       if (element.paused) { if (element.currentTime * 1000 < startMs || element.currentTime * 1000 >= endMs) seek(startMs); void element.play().catch(() => setPlaying(false)) } else element.pause()
-    }}>{playing ? '❚❚' : '▶'}</button>
+    }}><MediaProjectIcon name={playing ? 'pause' : 'play'} size={16} /></button>
     <button type="button" className="design-canvas-audio-wave" aria-label="调整音频播放位置" disabled={!url} onPointerDown={event => event.stopPropagation()} onClick={event => {
       const rect = event.currentTarget.getBoundingClientRect()
       seek(startMs + (event.clientX - rect.left) / rect.width * (endMs - startMs))
@@ -200,7 +209,6 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
 }) {
   const url = useAudioUrl(sessionId, `${designPath}/${node.source}`)
   const audio = useRef<HTMLAudioElement>(null)
-  const dialog = useRef<HTMLElement>(null)
   const drag = useRef<{ pointerId: number; x: number; value: number; width: number } | null>(null)
   const [durationMs, setDurationMs] = useState(node.durationMs)
   const [startMs, setStartMs] = useState(node.trimStartMs ?? 0)
@@ -210,13 +218,6 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
   const [zoom, setZoom] = useState(1)
   const peaks = useAudioPeaks(url, 480 * zoom)
   const minimum = Math.min(100, Math.max(1, durationMs))
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    dialog.current?.focus()
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => { window.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus() }
-  }, [onClose])
   const seek = (milliseconds: number) => {
     const next = clamp(milliseconds, 0, durationMs)
     setCurrentMs(next)
@@ -272,13 +273,13 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
     }
   }
   const selectionWidth = Math.max(0, endMs - startMs)
-  return <div className="audio-trim-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget) onClose() }}>
-    <section ref={dialog} tabIndex={-1} className="audio-trim-dialog" role="dialog" aria-modal="true" aria-labelledby="audio-trim-title" aria-describedby="audio-trim-hint" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent showCloseButton={false} className="audio-trim-dialog" aria-labelledby="audio-trim-title" aria-describedby="audio-trim-hint" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
+      if (event.key === 'Tab' || event.key === 'Escape') return
       event.stopPropagation()
-      if (event.key === 'Escape') { event.preventDefault(); onClose() }
-      else if (event.key === ' ' && !(event.target as HTMLElement).closest('input,button')) { event.preventDefault(); togglePlayback() }
+      if (event.key === ' ' && !(event.target as HTMLElement).closest('input,button')) { event.preventDefault(); togglePlayback() }
     }}>
-      <header><div><h2 id="audio-trim-title">剪辑音频</h2><p id="audio-trim-hint">{node.title?.trim() ? `${node.title.trim()} · ` : ''}拖动两端手柄保留片段</p></div><button type="button" aria-label="关闭音频剪辑" onClick={onClose}>×</button></header>
+      <header><div><DialogTitle id="audio-trim-title">剪辑音频</DialogTitle><DialogDescription id="audio-trim-hint">{node.title?.trim() ? `${node.title.trim()} · ` : ''}拖动两端手柄保留片段</DialogDescription></div><DialogClose render={<Button type="button" variant="ghost" size="icon-sm" aria-label="关闭音频剪辑" />}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg></DialogClose></header>
       <div className="audio-trim-scroll">
         <div className="audio-trim-timeline" style={{ width: `${zoom * 100}%` }} onPointerDown={event => {
           if (!url || event.button !== 0 || (event.target as HTMLElement).closest('.audio-trim-handle,.audio-trim-playhead')) return
@@ -319,6 +320,6 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
         setCurrentMs(time)
         if (time >= endMs) { event.currentTarget.pause(); event.currentTarget.currentTime = startMs / 1000; setCurrentMs(startMs) }
       }} />}
-    </section>
-  </div>
+    </DialogContent>
+  </Dialog>
 }

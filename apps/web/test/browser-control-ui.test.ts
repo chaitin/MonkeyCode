@@ -1,17 +1,17 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, createElement } from 'react'
-import type { BrowserHostStatus, BrowserSessionState, BrowserTab } from '@monkeyai/protocol/browser'
+import { BROWSER_BUILTIN_CONNECTION_ID, type BrowserHostStatus, type BrowserSessionState, type BrowserTab } from '@monkeyai/protocol/browser'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const connection = { id: 'chrome', installationId: 'test', browser: 'Chrome', version: '1', connectedAt: 0, protocol: 3, tools: [] }
 const page: BrowserTab = { id: 'page', connectionId: 'chrome', title: 'Example', url: 'https://example.com', documentVersion: '1', state: 'ready', revision: 2, expiresAt: 0, tools: ['browser_upload'] }
 
-async function fixture(t: TestContext, options: { registered?: boolean; connected?: boolean; tabs?: BrowserTab[] } = {}) {
+async function fixture(t: TestContext, options: { registered?: boolean; connected?: boolean; builtinAvailable?: boolean; tabs?: BrowserTab[] } = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
-  const status: BrowserHostStatus = { available: true, instance: 'test', stateVersion: 1, registered: options.registered ?? true, extensionId: 'test', extensionPath: '/test/extension', connections: options.connected === false ? [] : [connection] }
+  const status: BrowserHostStatus = { available: true, builtinAvailable: options.builtinAvailable ?? false, instance: 'test', stateVersion: 1, registered: options.registered ?? true, extensionId: 'test', extensionPath: '/test/extension', connections: options.connected === false ? [] : [connection] }
   const state: BrowserSessionState = { available: true, instance: 'test', sessionId: 'session', stateVersion: 1, enabled: true, mode: 'auto', tabs: options.tabs ?? [] }
   const calls: unknown[][] = []
   const notices: { kind: string; message: string; description?: string }[] = []
@@ -136,6 +136,36 @@ test('failed page actions show an error toast, while a failed refresh cannot tur
   assert.equal(f.state.tabs[0].state, 'paused')
   assert.deepEqual(f.notices.at(-1), { kind: 'success', message: 'browserControl.feedback.pause.success' })
   assert.equal(f.notices.length, 2)
+})
+
+test('built-in pages pause and resume without native-host registration or an extension', async t => {
+  const f = await fixture(t, { registered: false, connected: false, builtinAvailable: true, tabs: [{ ...page, connectionId: BROWSER_BUILTIN_CONNECTION_ID }] })
+  assert.equal(f.container.querySelector('.browser-setup'), null)
+  assert.equal(f.buttons('focus').length, 0, 'built-in pages never advertise an unsupported focus action')
+  await f.click('pause')
+  await f.click('resume')
+  assert.equal(f.state.tabs[0].state, 'ready')
+  await f.click('disable')
+  await f.click('enable')
+  assert.equal(f.state.enabled, true)
+  assert.equal(f.calls.some(call => call[0] === 'register'), false)
+})
+
+test('built-in unknown results can be confirmed without an extension, but disconnected extension pages remain blocked', async t => {
+  const f = await fixture(t, { registered: false, connected: false, builtinAvailable: true, tabs: [
+    { ...page, connectionId: BROWSER_BUILTIN_CONNECTION_ID, state: 'outcome_unknown', unknownOperationId: 'builtin-operation' },
+    { ...page, id: 'extension-page', state: 'outcome_unknown', unknownOperationId: 'extension-operation' },
+  ] })
+  const verify = f.buttons('verify')
+  assert.equal(verify.length, 2)
+  assert.equal(verify[0].disabled, false)
+  assert.equal(verify[1].disabled, true)
+  await act(async () => verify[0].click())
+  assert.deepEqual(f.calls.find(call => call[0] === 'resolve'), ['resolve', { accountId: 'account', sessionId: 'session' }, 'page', 'builtin-operation', 2])
+  f.status.builtinAvailable = false
+  f.state.tabs[0].state = 'paused'
+  await f.publish()
+  assert.equal(f.buttons('resume')[0].disabled, true, 'a stopped desktop runtime must still block built-in recovery')
 })
 
 test('an uncertain action requires checking its specific result and cannot be resumed while disconnected', async t => {

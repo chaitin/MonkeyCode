@@ -1,4 +1,4 @@
-import type { BrowserHostStatus } from '@monkeyai/protocol/browser'
+import { BROWSER_BUILTIN_CONNECTION_ID, type BrowserHostStatus, type BrowserTab } from '@monkeyai/protocol/browser'
 
 /**
  * Setup is a chain, and an earlier open link makes the later one pointless. The
@@ -35,4 +35,13 @@ export function browserSteps(status: BrowserHostStatus): BrowserStep[] {
 /** The one thing left to do, or nothing when the browser is ready to use. */
 export function browserBlockingStep(status: BrowserHostStatus): BrowserStepId | null {
   return browserSteps(status).find(step => step.blocking)?.id ?? null
+}
+
+/** 会话可只用内置浏览器；扩展安装状态只约束扩展页面。 */
+export function browserSessionBlockingStep(status: BrowserHostStatus): BrowserStepId | null {
+  return status.builtinAvailable ? null : browserBlockingStep(status)
+}
+
+export function browserTabBlockingStep(status: BrowserHostStatus, tab: BrowserTab): BrowserStepId | null {
+  return tab.connectionId === BROWSER_BUILTIN_CONNECTION_ID ? status.builtinAvailable ? null : 'native' : browserBlockingStep(status)
 }

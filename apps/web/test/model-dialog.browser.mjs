@@ -1,0 +1,74 @@
+/**
+ * [INPUT]: 真实模型表单、Vite 样式管线与本机 Chromium。
+ * [OUTPUT]: 验证真实指针/键盘切换，无运行时异常、弹窗重建或遮罩动画重启。
+ * [POS]: 隔离浏览器回归：node apps/web/test/model-dialog.browser.mjs。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+const require = createRequire(import.meta.url)
+const { createServer } = require('vite')
+const { chromium } = require('playwright')
+const web = fileURLToPath(new URL('../', import.meta.url))
+const output = mkdtempSync(join(tmpdir(), 'monkeyai-model-dialog-'))
+const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } })
+let browser
+try {
+  await server.listen()
+  const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
+  assert.ok(executablePath, '没有可用的本机 Chromium')
+  browser = await chromium.launch({ executablePath, headless: true })
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  const url = new URL('/test/model-dialog-preview.html', server.resolvedUrls.local[0]).href
+  for (const [width, height] of [[1280, 900], [960, 600], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto(url)
+    await page.getByRole('button', { name: '新增测试模型', exact: true }).click()
+    await page.locator('#model-kind').waitFor()
+    await page.locator('[data-slot="dialog-overlay"]').evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+    await page.evaluate(() => {
+      const selectors = ['[data-slot="dialog-overlay"]', '[data-slot="dialog-content"]', '#model-kind']
+      const nodes = selectors.map(selector => document.querySelector(selector))
+      const probe = { selectors, nodes, removed: 0, animations: 0 }
+      window.modelDialogProbe = probe
+      const observer = new MutationObserver(records => {
+        for (const record of records) for (const removed of record.removedNodes) if (nodes.some(node => removed === node || removed.contains(node))) probe.removed++
+      })
+      observer.observe(document.body, { subtree: true, childList: true })
+      nodes[0].addEventListener('animationstart', () => probe.animations++)
+    })
+    for (const label of ['图片', '视频', '对话', '视频', '图片', '对话']) {
+      await page.locator('#model-kind').click()
+      await page.getByRole('option', { name: label, exact: true }).click()
+      await page.waitForFunction(label => document.getElementById('model-kind')?.textContent === label, label)
+      const state = await page.evaluate(() => ({
+        stable: window.modelDialogProbe.nodes.every((node, index) => node === document.querySelector(window.modelDialogProbe.selectors[index])),
+        removed: window.modelDialogProbe.removed, animations: window.modelDialogProbe.animations,
+        focus: document.activeElement?.id,
+        alerts: [...document.querySelectorAll('[role="alert"]')].map(node => node.textContent),
+      }))
+      console.log(JSON.stringify({ width, height, label, ...state }))
+      assert.ok(state.stable && state.removed === 0 && state.animations === 0, '切换触发弹窗重建或遮罩动画')
+      assert.deepEqual(state.alerts, [], '切换出现错误提示')
+      assert.deepEqual(errors, [], '真实浏览器出现运行时错误')
+    }
+    await page.locator('#model-kind').focus()
+    await page.keyboard.press('ArrowDown')
+    await page.getByRole('option', { name: '图片', exact: true }).waitFor()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    assert.deepEqual(errors, [], '键盘切换出现运行时错误')
+    await page.screenshot({ path: join(output, `model-dialog-${width}x${height}.png`) })
+  }
+  console.log(`浏览器回归通过；截图目录：${output}`)
+} finally {
+  await browser?.close()
+  await server.close()
+}

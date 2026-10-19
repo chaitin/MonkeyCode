@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
- * [OUTPUT]: 提供个人模型读写、用户搜索和模型共享接口。
+ * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。
  * [POS]: sync 的模型写入边界，修改后等待并刷新内存目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,7 +45,7 @@ func trimmedString(value any) (string, bool) {
 func validateModelInput(value any, creating bool) (map[string]any, error) {
 	input, ok := value.(map[string]any)
 	protocol, _ := input["protocol"].(string)
-	if !ok || !chatProtocol(protocol) {
+	if !ok || (!chatProtocol(protocol) && protocol != "image_generation" && protocol != "video_generation") {
 		return nil, errors.New("Invalid model protocol")
 	}
 	modelID, hasModel := trimmedString(input["model_id"])
@@ -62,16 +62,6 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
 		return nil, errors.New("Invalid upstream URL")
 	}
-	advanced, ok := input["advanced_config"].(map[string]any)
-	if !ok {
-		return nil, errors.New("Invalid model capabilities")
-	}
-	contextWindow, okContext := isSafeInteger(advanced["context_window_tokens"])
-	maxOutput, okOutput := isSafeInteger(advanced["max_output_tokens"])
-	supportsVision, okVision := advanced["supports_vision"].(bool)
-	if !okContext || contextWindow <= 0 || !okOutput || maxOutput <= 0 || !okVision {
-		return nil, errors.New("Invalid model capabilities")
-	}
 	apiKey, hasKey := input["api_key"]
 	if hasKey {
 		if _, ok := apiKey.(string); !ok {
@@ -85,15 +75,45 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 		}
 	}
 	body := map[string]any{
-		"model_id":        strings.TrimSpace(modelID),
-		"display_name":    strings.TrimSpace(displayName),
-		"protocol":        protocol,
-		"base_url":        strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		"advanced_config": map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision},
+		"model_id":     strings.TrimSpace(modelID),
+		"display_name": strings.TrimSpace(displayName),
+		"protocol":     protocol,
+		"base_url":     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 	}
 	if hasKey {
 		body["api_key"] = apiKey
 	}
+	kind, _ := input["kind"].(string)
+	provider, _ := input["provider"].(string)
+	if chatProtocol(protocol) {
+		if kind != "" && kind != "text" || provider != "" && provider != "passthrough" || input["image_config"] != nil || input["video_config"] != nil {
+			return nil, errors.New("Invalid model kind or provider")
+		}
+		advanced, ok := input["advanced_config"].(map[string]any)
+		contextWindow, okContext := isSafeInteger(advanced["context_window_tokens"])
+		maxOutput, okOutput := isSafeInteger(advanced["max_output_tokens"])
+		supportsVision, okVision := advanced["supports_vision"].(bool)
+		if !ok || !okContext || contextWindow <= 0 || !okOutput || maxOutput <= 0 || !okVision {
+			return nil, errors.New("Invalid model capabilities")
+		}
+		body["advanced_config"] = map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision}
+		return body, nil
+	}
+	if input["advanced_config"] != nil {
+		return nil, errors.New("Media models do not accept token capabilities")
+	}
+	if protocol == "image_generation" {
+		if kind != "image" || input["video_config"] != nil || !imageProvider(provider) || !validUserImageConfig(input["image_config"]) {
+			return nil, errors.New("Invalid image model configuration")
+		}
+		body["image_config"] = input["image_config"]
+	} else {
+		if kind != "video" || input["image_config"] != nil || !videoProviderModel(provider, strings.TrimSpace(modelID)) || !validUserVideoConfig(input["video_config"]) || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, errors.New("Invalid video model configuration")
+		}
+		body["video_config"] = input["video_config"]
+	}
+	body["kind"], body["provider"] = kind, provider
 	return body, nil
 }
 

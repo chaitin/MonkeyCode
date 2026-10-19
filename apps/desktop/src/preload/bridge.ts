@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 向主页面暴露 window.monkeyai，包括工作台显示、应用设置、账号代理、偏好广播和原生文件接口。
+ * [OUTPUT]: 向主页面暴露 window.monkeyai，包括工作台显示、应用设置、账号代理、偏好广播、浏览器页面恢复与导航消费标识和原生文件接口。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -137,12 +137,13 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       revoke: url => ipcRenderer.invoke('workspace:office-preview:revoke', url),
     },
     browser: {
+      restore: scope => ipcRenderer.invoke('workspace:browser:restore', scope),
       show: (sessionId, bounds, pageTurnUrl) => ipcRenderer.invoke('workspace:browser:show', sessionId, bounds, pageTurnUrl),
       hide: sessionId => ipcRenderer.invoke('workspace:browser:hide', sessionId),
       close: sessionId => ipcRenderer.invoke('workspace:browser:close', sessionId),
       focusHost: () => ipcRenderer.sendSync('workspace:browser:focus-host'),
       capture: sessionId => ipcRenderer.invoke('workspace:browser:capture', sessionId),
-      navigate: (sessionId, url) => ipcRenderer.invoke('workspace:browser:navigate', sessionId, url),
+      navigate: (sessionId, url, navigationId) => ipcRenderer.invoke('workspace:browser:navigate', sessionId, url, navigationId),
       action: (sessionId, action) => ipcRenderer.invoke('workspace:browser:action', sessionId, action),
       chromeProfile: () => ipcRenderer.invoke('workspace:browser:chrome-profile'),
       importChromeCookies: (scope, url) => ipcRenderer.invoke('workspace:browser:import-chrome-cookies', scope, url),

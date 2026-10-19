@@ -4,6 +4,7 @@
  *           持续被拒绝时提示带上状态码；凭证需要重新认证（403）时提示点名对应连接器。
  *           升级前按旧服务名记的连接器选择在激活时迁到服务键并写回，引擎接受的配置记下服务名到服务键的对照。
  *           目录中的模型协议变化后，延期配置应用会按新协议重算工具过滤。
+ *           引擎替身可记录身份配置，供普通/单轮创建及恢复、热更新协议验证。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -389,8 +390,9 @@ func TestResourcesEngineProcess(t *testing.T) {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params struct {
-				SessionID string `json:"session_id"`
-				Resume    string `json:"resume"`
+				SessionID string          `json:"session_id"`
+				Resume    string          `json:"resume"`
+				Config    json.RawMessage `json:"resource_config"`
 			} `json:"params"`
 		}
 		if decoder.Decode(&request) != nil {
@@ -399,11 +401,26 @@ func TestResourcesEngineProcess(t *testing.T) {
 		if len(request.ID) == 0 {
 			continue
 		}
+		if path := os.Getenv("MONKEYAI_TEST_IDENTITY_LOG"); path != "" && len(request.Params.Config) > 0 {
+			file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := file.Write(append(request.Params.Config, '\n')); err != nil {
+				t.Fatal(err)
+			}
+			if err := file.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
 		result := map[string]any{}
 		if request.Method == "session/create" {
 			id := request.Params.Resume
 			if id == "" {
 				id = request.Params.SessionID
+			}
+			if id == "" {
+				id = "55555555-5555-4555-8555-555555555555"
 			}
 			result["session_id"] = id
 			result["resumed"] = request.Params.Resume != ""

@@ -134,12 +134,16 @@ test('ordinary media profile exposes image and video generation without loading 
     'mcp__monkeyai-media__media_edit_image',
     'mcp__monkeyai-media__media_generate_image',
     'mcp__monkeyai-media__media_generate_video',
+    'mcp__monkeyai-media__media_get_video_model',
   ])
   assert.equal(creation.resource_config.mcp_config.servers.some(server => server.name === 'monkeyai-canvas'), false)
   const media = creation.resource_config.mcp_config.servers.find(server => server.name === 'monkeyai-media')
-  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_edit_image', 'media_generate_video'])
+  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_edit_image', 'media_generate_video', 'media_get_video_model'])
   assert.equal(media?.headers?.['X-MonkeyAI-Session-ID'], sessionId)
   assert.equal(creation.resource_config.rules.some(rule => rule.path.includes('/.monkeyai/design/')), false)
+  const query = await f.agentTool(sessionId, 'monkeyai-media', 'media_get_video_model', {})
+  assert.equal(query.isError, true)
+  assert.match(query.text ?? '', /media_video_model_not_configured/, 'read-only query reaches the runtime model resolver, not an unknown tool')
 })
 
 test('canvas HTML definitions stay session-scoped across concurrent prototype and PPT clients and restart', async t => {
@@ -197,7 +201,10 @@ test('canvas HTML definitions stay session-scoped across concurrent prototype an
 
   const before = entry(prototypeId).headers!.Authorization
   await f.restartDesign()
-  await eventually(() => [prototypeId, deckId].every(sessionId => entry(sessionId).headers?.Authorization !== before), 'new credentials pushed to both sessions')
+  await eventually(() => [prototypeId, deckId].every(sessionId => {
+    const authorization = entry(sessionId)?.headers?.Authorization
+    return typeof authorization === 'string' && authorization !== before
+  }), 'new credentials pushed to both sessions')
   await checkDefinitions()
 })
 
@@ -757,7 +764,7 @@ test('users can create a transparent image container without uploading a file', 
   await sharp({ create: { width: 320, height: 180, channels: 4, background: '#336699ff' } }).png().toFile(join(f.workspace, replacementPath))
   const replaced = await f.agentTool<{ node?: ImageCanvasNode; document?: { nodes: ImageCanvasNode[] } }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: replacementPath, anchor_node_id: node!.id, title: '猫咪' })
   assert.equal(replaced.result?.node?.id, node?.id)
-  assert.deepEqual(replaced.result?.node && [replaced.result.node.x, replaced.result.node.y, replaced.result.node.width, replaced.result.node.height], [-80, 240, 480, 360])
+  assert.deepEqual(replaced.result?.node && [replaced.result.node.x, replaced.result.node.y, replaced.result.node.width, replaced.result.node.height], [-80, 240, 480, 270])
   assert.equal(replaced.result?.document?.nodes.length, 1)
 
   const free = await f.agentTool<{ node?: ImageCanvasNode }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: replacementPath, title: '自由图片' })

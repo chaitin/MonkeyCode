@@ -59,9 +59,6 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled={disabled} onClick={() => onPrimaryChange('logo', 'logo')}>
       <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.logoDesign')}
     </button>
-    <button type="button" disabled>
-      <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.brandDesign')}
-    </button>
     <button type="button" disabled={disabled} onClick={() => onPrimaryChange('image', 'image')}>
       <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.imageGeneration')}
     </button>
@@ -71,17 +68,20 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     <button type="button" disabled={disabled} onClick={() => onPrimaryChange('pptx', 'pptx')}>
       <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.pptxDesign')}
     </button>
-    <button type="button" disabled>
-      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}
-    </button>
-    <button type="button" disabled title={t('design.unavailable')}>
+    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('video', 'video')}>
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
     </button>
-    <button type="button" disabled>
-      <HugeiconsIcon icon={GameControllerIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.gameDesign')}
+    <button type="button" disabled title={t('design.comingSoon')}>
+      <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.brandDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
     </button>
-    <button type="button" disabled>
-      <HugeiconsIcon icon={MusicNote01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.audioDesign')}
+    <button type="button" disabled title={t('design.comingSoon')}>
+      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
+    </button>
+    <button type="button" disabled title={t('design.comingSoon')}>
+      <HugeiconsIcon icon={GameControllerIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.gameDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
+    </button>
+    <button type="button" disabled title={t('design.comingSoon')}>
+      <HugeiconsIcon icon={MusicNote01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.audioDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
     </button>
   </div>
   return null
@@ -100,6 +100,7 @@ export function useDesignCatalog(designType: DesignType | undefined, category: D
   const loadCatalog = useSessions((state) => state.designCatalog)
   const [catalog, setCatalog] = useState<DesignCatalog>()
   const [loading, setLoading] = useState(false)
+  const [revision, setRevision] = useState(0)
   useEffect(() => {
     if (!designType || !category) {
       setCatalog(undefined)
@@ -114,27 +115,28 @@ export function useDesignCatalog(designType: DesignType | undefined, category: D
       if (!cancelled) { setCatalog({ templates: [], designSystems: [], ohMyInspireMcpConnected: false, error: error instanceof Error ? error.message : String(error) }); setLoading(false) }
     })
     return () => { cancelled = true }
-  }, [category, designType, loadCatalog])
-  return { catalog, loading }
+  }, [category, designType, loadCatalog, revision])
+  return { catalog, loading, retry: () => setRevision(value => value + 1) }
 }
 
 export function InspirationGuide() {
   const { t } = useTranslation()
   return <aside className="inspiration-guide" aria-label={t('design.inspirationGuide')}>
     <span className="inspiration-guide-label">{t('design.inspirationGuide')}</span>
-    <button type="button" disabled>
+    <button type="button" disabled title={t('design.comingSoon')}>
       <HugeiconsIcon icon={SparklesIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
-      <span>{t('design.ohMyInspireTemplates')}</span>
+      <span>{t('design.ohMyInspireTemplates')}</span><span className="design-unavailable-label">{t('design.comingSoon')}</span>
     </button>
   </aside>
 }
 
-export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
+export function DesignExamples({ value, onChange, catalog, loading, onUse, onRetry }: {
   value: DesignTaskSelection
   onChange(value: DesignTaskSelection): void
   catalog?: DesignCatalog
   loading: boolean
   onUse(item: DesignCatalogItem): void
+  onRetry?(): void
 }) {
   const { t } = useTranslation()
   const loadDetail = useSessions((state) => state.designCatalogDetail)
@@ -172,9 +174,13 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse }: {
   }
   if (!loading && items.length === 0) return <section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
     <header><h2 id="design-examples-title">{t('home.examples')}</h2></header>
-    <p className="design-examples-empty" role="status">{catalog?.error || t('design.templatesEmpty')}</p>
+    <div className="design-examples-empty" role={catalog?.error ? 'alert' : 'status'}>
+      <p>{catalog?.error ? t('design.templatesLoadFailed') : t('design.templatesEmpty')}</p>
+      {catalog?.error && <p className="mt-2 break-words">{catalog.error}</p>}
+      {catalog?.error && onRetry && <Button type="button" size="sm" variant="outline" className="mt-3" onClick={onRetry}>{t('session.retry')}</Button>}
+    </div>
   </section>
-  const scroll = (direction: -1 | 1) => rail.current?.scrollBy({ left: direction * 520, behavior: 'smooth' })
+  const scroll = (direction: -1 | 1) => rail.current?.scrollBy({ left: direction * 520, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   return <><section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
     <header>
       <h2 id="design-examples-title">{t('home.examples')}</h2>

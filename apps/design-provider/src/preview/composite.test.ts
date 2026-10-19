@@ -5,6 +5,13 @@ import { compositePreview } from './composite.ts'
 
 const image = (path: string, value: string): SessionFilePreview => ({ path, kind: 'image', imageUrl: `data:image/png;base64,${value}` })
 
+test('composite source errors retain the failed path and preview reason', async () => {
+  await assert.rejects(compositePreview({
+    requestId: 'preview', sessionId: 'session', nodeId: 'image', path: 'large.png', width: 320, height: 240,
+    layers: [{ nodeId: 'image', type: 'image', path: 'large.png', x: 0, y: 0, width: 320, height: 240, zIndex: 0 }],
+  }, async path => ({ path, kind: 'unavailable', reason: 'too_large' })), /canvas_preview_source_unavailable \(too_large\): large\.png/)
+})
+
 test('composite preview preserves image transforms and scales intrinsic HTML content', async () => {
   const html = await compositePreview({
     requestId: 'preview-1',

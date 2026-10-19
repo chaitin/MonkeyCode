@@ -52,9 +52,9 @@ function AppearanceSection() {
     <div className="flex min-w-0 flex-col gap-8">
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.theme')}</h3>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.appearance.theme')}>
           {THEMES.map((v) => (
-            <Button key={v} size="sm" variant={theme === v ? 'default' : 'outline'} onClick={() => update({ theme: v })}>
+            <Button key={v} size="sm" variant={theme === v ? 'default' : 'outline'} aria-pressed={theme === v} onClick={() => update({ theme: v })}>
               {t(`settings.appearance.${v}`)}
             </Button>
           ))}
@@ -80,12 +80,13 @@ function AppearanceSection() {
       </section>
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.language')}</h3>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.appearance.language')}>
           {LOCALES.map((l) => (
             <Button
               key={l.value}
               size="sm"
               variant={locale === l.value ? 'default' : 'outline'}
+              aria-pressed={locale === l.value}
               onClick={() => {
                 update({ locale: l.value })
                 setLocale(l.value)
@@ -145,7 +146,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     <div className={cn('flex w-full min-w-0 flex-col gap-6', isResourceSection && 'gap-4')}>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <h2 className={cn('text-lg font-semibold', isResourceSection && 'text-2xl tracking-tight')}>{t(`settings.sections.${section}`)}</h2>
+          <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
           {isResourceSection && <RefreshResources />}
           {section === 'billing' && <BillingRefresh />}
         </div>

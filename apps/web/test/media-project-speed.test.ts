@@ -135,7 +135,26 @@ test('倒放或高速素材准备和解码期间播放头等待，首帧就绪�
   assert.ok(position() > 0, '首帧就绪后从等待位置继续播放')
 })
 
-test('速度面板实际修改预设、倒放、曲线、定格和重置，复杂能力明确禁用', async t => {
+test('图片速度面板不展示无效的倒放与音高控制，但仍能调整展示时长', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const { MediaProjectSpeedPanel } = loader.load(loader.source('features/design-canvas/MediaProjectSpeedPanel.tsx')) as any
+  const host = document.createElement('div'); document.body.append(host)
+  const root = createRoot(host)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  let current: MediaProjectMediaClip = { id: 'image', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 4000, reversed: true }
+  const render = async () => React.act(async () => root.render(React.createElement(MediaProjectSpeedPanel, { clip: current, disabled: false, currentMs: 0, onChange(update: (clip: MediaProjectMediaClip) => MediaProjectMediaClip) { current = update(current) } })))
+  await render()
+  assert.equal(host.querySelector('[aria-label="倒放素材"]'), null)
+  assert.ok(![...host.querySelectorAll('button')].some(button => ['倒放', '音高修正'].includes(button.textContent ?? '')))
+  assert.doesNotMatch(host.textContent!, /已倒放|防抖|光流插帧|暂未支持/)
+  await React.act(async () => host.querySelector<HTMLButtonElement>('[aria-label="速度 2×"]')!.click())
+  await render()
+  assert.equal(current.durationMs, 2000)
+  assert.doesNotMatch(host.textContent!, /已倒放/)
+})
+
+test('速度面板保留实际变速能力，不显示未实现的防抖和光流开关', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   window.HTMLCanvasElement.prototype.getContext = (() => null) as any
@@ -148,8 +167,8 @@ test('速度面板实际修改预设、倒放、曲线、定格和重置，复�
   const button = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes(text))!
   const click = async (text: string) => { await React.act(async () => button(text).click()); await render() }
   await render()
-  assert.equal(host.querySelector<HTMLInputElement>('[aria-label="Stabilize"]')!.disabled, true)
-  assert.match(host.textContent!, /防抖 · 暂未支持/)
+  assert.equal(host.querySelector('[aria-label="Stabilize"]'), null)
+  assert.doesNotMatch(host.textContent!, /防抖|暂未支持/)
   await click('2×')
   assert.equal(current.speed, 2); assert.equal(current.durationMs, 2000)
   await click('倒放素材')
@@ -165,7 +184,8 @@ test('速度面板实际修改预设、倒放、曲线、定格和重置，复�
   assert.equal(current.speedRamp!.keyframes.length, 0); assert.equal(current.speedRamp!.freezeFrames.length, 0)
   assert.equal(current.durationMs, 4000)
   await click('0.5×')
-  assert.equal(host.querySelector<HTMLInputElement>('[aria-label="平滑慢动作"]')!.disabled, true)
+  assert.equal(host.querySelector('[aria-label="平滑慢动作"]'), null)
+  assert.doesNotMatch(host.textContent!, /光流插帧/)
   locked = true; await render()
   assert.ok([...host.querySelectorAll<HTMLButtonElement>('.media-project-speed-presets button')].every(button => button.disabled))
 })

@@ -41,9 +41,10 @@ export function AppShell() {
   const workspaceChatSide = (sessionId && readSessionUiState(sessionId).workspaceChatSide) || prefWorkspaceChatSide
   const cwd = useSessions((s) => (sessionId ? s.views[sessionId]?.cwd : undefined))
   const files = useSessions((s) => (sessionId ? s.views[sessionId]?.files : undefined))
-  // 设计会话自己有圆角分块；普通任务打开工作区时，才把对话和工作区收成两张卡片。
+  // 设计会话自己有圆角分块；普通对话的外层卡片不随工作区开关出现或消失。
   const designSession = useSessions((s) => Boolean(sessionId && s.views[sessionId]?.design))
-  const cardWorkspace = context.visible && !designSession
+  const cardConversation = Boolean(sessionId) && !designSession
+  const cardWorkspace = cardConversation && context.visible
   const groupRef = useGroupRef()
   const appliedVisibility = useRef<boolean | null>(null)
   const handleLayoutChanged = useCallback(
@@ -69,10 +70,10 @@ export function AppShell() {
       <AppSidebar onResize={(width) => update({ sidebarWidth: width })} />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <OperationRecovery />
-        <div className={cardWorkspace ? `workspace-stage${workspaceChatSide === 'right' ? ' is-chat-right' : ''}` : 'workspace-stage-slot'}>
+        <div className={cardConversation ? `workspace-stage${workspaceChatSide === 'right' ? ' is-chat-right' : ''}${context.visible ? '' : ' is-single'}` : 'workspace-stage-slot'}>
           <Group groupRef={groupRef} onLayoutChanged={handleLayoutChanged} orientation="horizontal" className="min-h-0 flex-1">
             <Panel id="conversation" defaultSize="40%" minSize="25%" className="min-w-0">
-              <div className={cardWorkspace ? 'workspace-stage-card h-full min-w-0' : 'h-full min-w-0 overflow-x-hidden overflow-y-auto'}>
+              <div className={cardConversation ? 'workspace-stage-card h-full min-w-0' : 'h-full min-w-0 overflow-x-hidden overflow-y-auto'}>
                 {cardWorkspace && <WorkspaceChatDock side={workspaceChatSide} onSideChange={side => { if (sessionId) writeSessionUiState(sessionId, { workspaceChatSide: side }); update({ workspaceChatSide: side }) }} />}
                 <Outlet />
               </div>

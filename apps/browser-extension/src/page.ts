@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 protocol/browser 的工具契约；依赖 frames 的 CDP 与文档身份、targets 的 DOM 目标检查。
  * [OUTPUT]: 导出 BrowserPageController 与 Cdp，提供授权页面的快照、输入、等待和文件控件操作。
- * [POS]: 扩展的单标签页执行器；worker 派发命令，元素引用绑定快照与 frame 文档。
+ * [POS]: 扩展与桌面内置浏览器共用的单标签页执行器；宿主注入 CDP，元素引用绑定快照与 frame 文档。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserControlError, browserOrigin, browserToolAccess, type BrowserDialog, type BrowserExtensionGrant, type BrowserNode, type BrowserPage, type BrowserSnapshot, type BrowserToolArguments, type BrowserToolName, type BrowserUploadPath, type BrowserWireResult } from '@monkeyai/protocol/browser'
@@ -34,6 +34,7 @@ function clipped(value: unknown, limit: number): string { return String(value ??
 
 export class BrowserPageController {
   private cdp: Cdp
+  private readonly mac: boolean
   private grant: BrowserExtensionGrant
   private documentVersion = crypto.randomUUID()
   private snapshotId = ''
@@ -54,7 +55,7 @@ export class BrowserPageController {
   private releaseMouse: { x: number; y: number } | undefined
   private lastPage: BrowserPage | undefined
 
-  constructor(cdp: Cdp, grant: BrowserExtensionGrant) { this.cdp = cdp; this.grant = grant; this.frames = new BrowserFrames(cdp, grant.tabId) }
+  constructor(cdp: Cdp, grant: BrowserExtensionGrant, mac = /Mac/.test(navigator.userAgent)) { this.cdp = cdp; this.grant = grant; this.mac = mac; this.frames = new BrowserFrames(cdp, grant.tabId) }
   get tabId(): number { return this.grant.tabId }
   get id(): string { return this.grant.id }
   get revision(): number { return this.grant.revision }
@@ -501,7 +502,7 @@ export class BrowserPageController {
   private async key(requested: string, ctx: ActionContext): Promise<void> {
     if (this.dialog) return
     const key = requested === 'Shift+Tab' ? 'Tab' : requested === 'SelectAll' ? 'a' : requested
-    const modifiers = requested === 'Shift+Tab' ? 8 : requested === 'SelectAll' ? (/Mac/.test(navigator.userAgent) ? 4 : 2) : 0
+    const modifiers = requested === 'Shift+Tab' ? 8 : requested === 'SelectAll' ? (this.mac ? 4 : 2) : 0
     const windowsVirtualKeyCode = KEY_CODES[key]
     if (!windowsVirtualKeyCode) throw new BrowserControlError('invalid_browser_arguments')
     const commands = requested === 'SelectAll' ? ['selectAll'] : requested === 'Backspace' ? ['deleteBackward'] : requested === 'Delete' ? ['deleteForward'] : undefined

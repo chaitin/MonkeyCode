@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { DESIGN_MEDIA_STAGES, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
+import { productionVideoInput, sameProductionVideoInput, type ProductionVideoInput, productionQuestionMatches, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 import { canvasOperationNodeIds } from './activity'
@@ -24,6 +24,8 @@ const nodeRevisions = new Map<string, Map<string, number>>()
 const selectionRevisions = new Map<string, number>()
 let nextApplyId = 0
 let generationEpoch = 0
+interface CachedVideoFrame { rootId: string; confirmationId: string; jobId: string; input: ProductionVideoInput; dataUrl: string }
+const productionVideoFrames = new Map<string, CachedVideoFrame>()
 
 function enqueueSelectionSync(sessionId: string, selection: CanvasSelection): Promise<void> {
   const task = (selectionSyncs.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
@@ -66,6 +68,10 @@ interface CanvasViewState {
   createMediaProject(sessionId: string, input: { groupId?: string; projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
   createText(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number; fontSize?: number }): Promise<string | undefined>
   createHtml(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  production(sessionId: string, request: { root_id: string; action: 'initialize' | 'advance' | 'approve' | 'set_duration' | 'answer_confirmation'; confirmation_id?: string; review_frame?: { input: ProductionVideoInput; data_url: string }; answers?: Array<{ header: string; question: string; selected: string[] }>; target_duration_ms?: number; expected_revision?: number; job_ids?: string[] }): Promise<CanvasDocument>
+  cacheProductionVideoFrame(sessionId: string, frame: CachedVideoFrame): void
+  releaseProductionVideoFrame(sessionId: string, confirmationId: string): void
+  answerProductionQuestion(sessionId: string, questions: Array<{ header: string; question: string; multiSelect?: boolean; options: Array<{ label: string; description?: string }> }>, answers: Array<{ header: string; question: string; selected: string[] }>): Promise<void>
   load(sessionId: string): Promise<void>
   /**
    * 通知流断开又接上后补读：读过的画布换成设计能力手里的最新版（读的同时到了更新的就不动），
@@ -189,6 +195,62 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const family = node?.type === 'group' ? nodes.filter(item => item.id === nodeId || item.groupId === nodeId) : nodes.filter(item => item.id === nodeId || node?.groupId && item.id === node.groupId)
     return family.some(item => Boolean(item.locked || item.type === 'html' && item.draft || state.processing[sessionId]?.[item.id] || state.generating[sessionId]?.[item.id] || state.agentProcessing[sessionId]?.[item.id] || state.activity[sessionId]?.tasks.some(task => task.nodeId === item.id)))
   },
+  cacheProductionVideoFrame: (sessionId, frame) => {
+    const document = get().documents[sessionId], root = document?.nodes.find(node => node.id === frame.rootId)
+    if (!document || root?.type !== 'text' || root.production?.confirmation?.id !== frame.confirmationId || root.production.confirmation.kind !== 'video_review') return
+    const job = root.production.jobs.find(job => job.id === frame.jobId), input = job && productionVideoInput(root.production, job, document.nodes)
+    if (input && sameProductionVideoInput(input, frame.input)) productionVideoFrames.set(sessionId, structuredClone(frame))
+  },
+  releaseProductionVideoFrame: (sessionId, confirmationId) => { if (productionVideoFrames.get(sessionId)?.confirmationId === confirmationId) productionVideoFrames.delete(sessionId) },
+  answerProductionQuestion: async (sessionId, questions, answers) => {
+    if (!questions.some(question => ['目标片长', '画面比例', '输出分辨率', '生成声音', '稿件确认', '角色图确认', '画面确认', '视频确认', '生成内容', '生成费用', '制作参数'].includes(question.header))) return
+    const epoch = generationEpoch
+    const { document } = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
+    if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
+    const matches = document.nodes.filter(node => node.type === 'text' && node.production?.confirmation?.questions.every(expected => questions.some(actual => productionQuestionMatches(expected, actual))))
+    if (!matches.length) return
+    if (matches.length !== 1) throw new Error('制作确认来源不唯一，请取消并让 Agent 重新读取制作记录')
+    const root = matches[0]!
+    if (root.type !== 'text') return
+    const confirmation = root.production!.confirmation!
+    const approvingImage = ['image_review', 'video_review'].includes(confirmation.kind) && confirmation.questions.some(question => answers.some(answer => answer.question === question.question && answer.selected.includes(question.options[0]!.label)))
+    const displayedRoot = get().documents[sessionId]?.nodes.find(node => node.id === root.id)
+    if (approvingImage && (displayedRoot?.type !== 'text' || displayedRoot.production?.confirmation?.id !== confirmation.id)) throw new Error('实际验收图片尚未就绪，请等待图片显示后再确认；也可以暂不确认。')
+    let reviewFrame: { input: ProductionVideoInput; data_url: string } | undefined
+    if (confirmation.kind === 'video_review' && approvingImage) {
+      const cached = productionVideoFrames.get(sessionId), job = root.production!.jobs.find(job => job.id === confirmation.jobIds?.[0]), input = job && productionVideoInput(root.production!, job, document.nodes)
+      if (!cached || cached.rootId !== root.id || cached.confirmationId !== confirmation.id || cached.jobId !== job?.id || !input || !sameProductionVideoInput(cached.input, input)) throw new Error('实际视频尾帧尚未就绪或素材已变化，请等待自动截帧后再确认')
+      reviewFrame = { input: cached.input, data_url: cached.dataUrl }
+    }
+    try {
+      await get().production(sessionId, { root_id: root.id, action: 'answer_confirmation', confirmation_id: confirmation.id, expected_revision: confirmation.revision, answers, ...(reviewFrame ? { review_frame: reviewFrame } : {}) })
+      get().releaseProductionVideoFrame(sessionId, confirmation.id)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const hints: Array<[string, string]> = [
+        ['production_revision_conflict', '制作版本已变化，本次确认尚未保存。请取消，让 Agent 重新读取后确认。'],
+        ['production_confirmation_changed', '文稿或素材已变化，本次确认尚未保存。请取消并重新核对最新内容。'],
+        ['production_video_parameter_combination_unsupported', '当前模型不支持这组比例和分辨率，请调整组合后重试；参数尚未保存。'],
+        ['production_video_capabilities_changed', '所选模型或能力已变化，请取消并重新确认当前支持的参数。'],
+        ['production_video_setting_invalid', '所填参数不在当前模型支持范围内，请使用题目列出的支持值。'],
+        ['production_duration_answer_invalid', '请输入大于0且不超过86400秒的明确时长，例如90秒或1分30秒。'],
+      ]
+      throw new Error(hints.find(([code]) => message.includes(code))?.[1] ?? `确认未保存：${message}`, { cause: error })
+    }
+  },
+  production: async (sessionId, request) => {
+    const epoch = generationEpoch
+    const result = await designCall<CanvasApplyResponse>('canvas_production', { sessionId, ...request })
+    if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
+    set(state => {
+      const current = state.documents[sessionId]
+      const oldRoot = current?.nodes.find(node => node.id === request.root_id)
+      const incomingRoot = result.document.nodes.find(node => node.id === request.root_id)
+      if (oldRoot?.type === 'text' && incomingRoot?.type === 'text' && (oldRoot.production?.revision ?? -1) > (incomingRoot.production?.revision ?? -1)) return state
+      return { documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, current, result)) } }
+    })
+    return get().documents[sessionId]!
+  },
   load: async (sessionId) => {
     const epoch = generationEpoch
     set(state => ({ loading: { ...state.loading, [sessionId]: true }, errors: { ...state.errors, [sessionId]: undefined } }))
@@ -227,9 +289,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   restoreGenerations: (sessionId, tasks) => {
     for (const task of tasks ?? []) {
       const { nodeId } = task.request
-      const node = get().documents[sessionId]?.nodes.find(item => item.id === nodeId)
+      const document = get().documents[sessionId]
+      const node = document?.nodes.find(item => item.id === nodeId)
       if (!node || node.locked || node.type !== task.request.kind || get().processing[sessionId]?.[nodeId]) continue
-      if (task.resumable) {
+      // 制作视频的恢复和付费重试仍由制作记录驱动，不转成自由生成任务。
+      if (task.request.kind === 'video' && document?.nodes.some(root => root.type === 'text' && root.production?.jobs.some(job => job.kind === 'video' && job.nodeId === nodeId))) continue
+      if (task.resumable && !/^media_(?:video_)?generation_unknown(?::|$)/.test(task.error ?? '')) {
         void get().generate(sessionId, task.request, 'resume').catch(() => {})
       } else if (task.status === 'failed') {
         set(state => ({
@@ -659,6 +724,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   juryChanged: (value) => set(state => ({ jury: { ...state.jury, [value.sessionId]: value } })),
   reset: () => {
     generationEpoch++
+    productionVideoFrames.clear()
     pendingApplies.clear()
     applyQueues.clear()
     nodeRevisions.clear()

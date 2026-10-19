@@ -65,6 +65,7 @@ export const settingsEn = {
       action: 'Share',
       title: 'Share “{{name}}”',
       description: 'Recipients can use this resource, but cannot edit or reshare it.',
+      modelHint: 'Recipients use your model through the gateway without receiving the API key. Their calls consume your upstream account balance.',
       ruleHint: 'Recipients start with the rule off and turn it on themselves, in rule settings or in a single conversation. Whether a rule is required is decided by an administrator, not here.',
       connectorHint: 'When authentication is needed, recipients use their own credentials. Sharing does not copy your keys or grant access to manage the service template.',
       expertHint: 'Sharing an expert does not share its dependencies. Recipients also need access to the referenced models, rules, skills and tools, or the expert may be unavailable.',
@@ -251,6 +252,13 @@ export const settingsEn = {
     loadError: 'Could not load settings. Reopen settings to retry.',
   },
   models: {
+    media: {
+      kind: 'Model kind', text: 'Chat', image: 'Image', video: 'Video', providerModel: 'Provider and model',
+      modelHint: 'Use the upstream model ID, not its display name. Video and Agnes model IDs must match the server-supported models.',
+      urlHint: 'Enter the API base URL, including its version path. Video URLs cannot contain query parameters or fragments.',
+      unsupported: 'This provider or model cannot be edited by this client. Select a supported configuration.', invalid: 'Check the connection and model capabilities.',
+      invalidCapabilities: 'The saved capabilities are incompatible with this client and cannot be saved. Choose a supported configuration or update the client. Existing settings will not be reset automatically.',
+    },
     search: 'Search models, model IDs, API types or creators',
     resourceId: 'Model identifier',
     supported: 'Supported',

@@ -4,7 +4,7 @@
  * [POS]: 会话媒体模型入口；关闭设计时隐藏，保存期间保留确认值，失败可重试，多端选择随投影同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelListing } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
@@ -31,6 +31,13 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
   const [saving, setSaving] = useState(false)
   const image = useSessions(state => sessionId ? state.views[sessionId]?.mediaImageModelId : undefined)
   const video = useSessions(state => sessionId ? state.views[sessionId]?.mediaVideoModelId : undefined)
+  const inFlight = useRef(false)
+  const request = useRef(0)
+  useEffect(() => {
+    setSaving(false)
+    inFlight.current = false
+    return () => { request.current += 1 }
+  }, [sessionId])
   const controlled = value !== undefined
   const current = controlled ? { mediaImageModelId: value.image, mediaVideoModelId: value.video } : { mediaImageModelId: image, mediaVideoModelId: video }
   const imageModels = useMemo(() => models.filter(model => model.kind === 'image' && model.ready), [models])
@@ -48,18 +55,26 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
   const summary = groups.map(item => `${item.label} ${item.active?.display_name}`).join('，')
 
   const choose = async (key: MediaModelKey, id: string) => {
-    if (disabled || saving) return
+    if (disabled || inFlight.current) return
     const next = { ...current, [key]: id }
-    setOpen(false)
     if (controlled) {
       onChange?.({ image: next.mediaImageModelId, video: next.mediaVideoModelId })
+      setOpen(false)
       return
     }
     if (!sessionId) return
+    const version = ++request.current
+    inFlight.current = true
     setSaving(true)
-    try { await useSessions.getState().setMediaModels(sessionId, key === 'mediaImageModelId' ? { image: id } : { video: id }) }
-    catch (error) { notifyError(error) }
-    finally { setSaving(false) }
+    try {
+      await useSessions.getState().setMediaModels(sessionId, key === 'mediaImageModelId' ? { image: id } : { video: id })
+      if (request.current !== version) return
+      setOpen(false)
+    } catch (error) {
+      if (request.current === version) notifyError(error)
+    } finally {
+      if (request.current === version) { inFlight.current = false; setSaving(false) }
+    }
   }
 
   const group = (label: string, key: MediaModelKey, list: ModelListing[], active: ModelListing | undefined) => <div className="media-model-group" key={key}>
@@ -85,7 +100,7 @@ export function MediaModelPicker({ sessionId, models = [], disabled, value, onCh
         </dl>
       </TooltipContent>
     </Tooltip>
-    <PopoverContent align="start" side="top" sideOffset={8} collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }} className="media-model-panel" aria-label="媒体模型">
+    <PopoverContent align="start" side="top" sideOffset={8} collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }} className="media-model-panel" aria-label="媒体模型" aria-busy={saving}>
       {groups.map(item => group(item.label, item.key, item.list, item.active))}
     </PopoverContent>
   </Popover>

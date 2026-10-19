@@ -1,0 +1,167 @@
+/**
+ * [INPUT]: 真实 BrowserPane、React 生命周期和保留原生页面的宿主替身。
+ * [OUTPUT]: 验证收起/重开、重挂载、标签、会话隔离及导航消费记录恢复，不刷新用户页面。
+ * [POS]: 浏览器面板状态恢复回归；不访问用户账号或外部网站。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as React from 'react'
+import { browserUrl, type BrowserState, type BrowserTarget, type BrowserWorkspaceState, type WorkspaceScope } from '@monkeyai/host-bridge'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+async function fixture(t: TestContext) {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const scope = { accountId: 'a', sessionId: 's' }
+  const pages = new Map<string, BrowserState>()
+  const listeners = new Set<(state: BrowserState) => void>()
+  const navigations: Array<{ tabId: string; url: string; navigationId?: number }> = []
+  let selected = 'main'
+  const key = (target: BrowserTarget) => JSON.stringify([target.accountId, target.sessionId, target.tabId ?? 'main'])
+  const read = (target: BrowserTarget) => {
+    let page = pages.get(key(target))
+    if (!page) { page = { ...target, tabId: target.tabId ?? 'main', url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false }; pages.set(key(target), page) }
+    return page
+  }
+  const saved = (target: WorkspaceScope): BrowserWorkspaceState => ({ tabs: [...pages.values()].filter(page => page.accountId === target.accountId && page.sessionId === target.sessionId).map(page => structuredClone(page)), activeTabId: selected })
+  let restore: (target: WorkspaceScope) => Promise<BrowserWorkspaceState> = async target => saved(target)
+  const browser = {
+    restore: (target: WorkspaceScope) => restore(target),
+    navigate: async (target: BrowserTarget, url: string, navigationId?: number) => {
+      navigations.push({ tabId: target.tabId ?? 'main', url, navigationId })
+      const page = read(target)
+      Object.assign(page, { url, title: url === 'about:blank' ? '' : 'Admin' })
+      if (navigationId !== undefined) page.navigation = { id: navigationId, url }
+      return structuredClone(page)
+    },
+    show: async (target: BrowserTarget) => { selected = target.tabId ?? 'main'; return structuredClone(read(target)) },
+    hide: async () => {}, close: async (target: BrowserTarget) => { pages.delete(key(target)) },
+    action: async () => { throw new Error('restoration must not reload') },
+    capture: async () => '', chromeProfile: async () => ({ available: false }),
+    onState: (listener: (state: BrowserState) => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    onFocusAddress: () => () => {},
+  }
+  type ViewportProps = { identity: string; active: boolean; show(bounds: object): Promise<BrowserState>; onShown(state: BrowserState): void; hide(): Promise<void>; children?: React.ReactNode }
+  function Viewport(props: ViewportProps) {
+    const callbacks = React.useRef(props); callbacks.current = props
+    React.useEffect(() => {
+      if (!props.active) return
+      let current = true
+      void callbacks.current.show({ x: 0, y: 0, width: 600, height: 400 }).then(state => { if (current) callbacks.current.onShown(state) })
+      return () => { current = false; void callbacks.current.hide() }
+    }, [props.active, props.identity])
+    return React.createElement('div', { 'data-native-active': String(props.active) }, props.children)
+  }
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    sonner: { toast: { success() {}, error() {} } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': new Proxy({}, { get: () => ({}) }),
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/input': { Input: React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>((props, ref) => React.createElement('input', { ...props, ref })) },
+    '@monkeyai/host-bridge': { browserUrl },
+    '@/services/host': { host: { kind: 'electron', browser } },
+    '@/shared/errors': { errorMessage: (error: unknown) => String(error) },
+    './DesignBrowserChrome': {
+      BrowserLoginOffer: () => null,
+      BrowserTabs: ({ tabs, activeTabId, onSelectTab, onNewTab }: { tabs: { id: string; title: string }[]; activeTabId: string; onSelectTab(id: string): void; onNewTab(): void }) => React.createElement('div', null,
+        ...tabs.map(tab => React.createElement('button', { key: tab.id, 'data-tab': tab.id, 'aria-selected': tab.id === activeTabId, onClick: () => onSelectTab(tab.id) }, tab.title || tab.id)),
+        React.createElement('button', { 'data-new-tab': '', onClick: onNewTab }, 'new')),
+    },
+    './NativeViewport': { NativeViewport: Viewport },
+  })
+  const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
+  const container = document.createElement('div'); document.body.append(container)
+  let root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  type Props = { scope?: WorkspaceScope; active?: boolean; navigation?: { id: number; url: string } | null }
+  const render = async (props: Props = {}) => { await React.act(async () => root.render(React.createElement(BrowserPane, { scope, active: true, navigation: null, ...props }))) }
+  return { scope, pages, navigations, container, render, saved,
+    address: () => container.querySelector<HTMLInputElement>('[aria-label="workspace.browser.address"]')!,
+    restoreWith: (fn: typeof restore) => { restore = fn },
+    remount: async (props: Props = {}) => { await React.act(async () => root.unmount()); root = createRoot(container); await render(props) },
+    emit: async (target: BrowserTarget, url: string) => {
+      const page = read(target); page.url = url
+      await React.act(async () => { for (const listener of listeners) listener(structuredClone(page)) })
+    },
+  }
+}
+
+test('reopening a remounted browser restores the live page without replaying its old navigation', async t => {
+  const f = await fixture(t)
+  const navigation = { id: 1, url: 'https://example.test/admin' }
+  await f.render({ navigation })
+  await f.emit(f.scope, 'https://example.test/admin/unsaved-form')
+  assert.equal(f.address().value, 'https://example.test/admin/unsaved-form')
+  await f.remount({ navigation })
+  assert.equal(f.address().value, 'https://example.test/admin/unsaved-form')
+  assert.equal(f.navigations.length, 1, 'restoring may not navigate or reload an already handled URL')
+  assert.equal(f.container.querySelector('.design-browser-start'), null)
+  assert.equal(f.container.querySelector('[data-native-active="true"]') !== null, true)
+  await f.remount({ navigation: { id: 2, url: 'https://example.test/new-request' } })
+  assert.equal(f.address().value, 'https://example.test/new-request')
+  assert.equal(f.navigations.length, 2, 'a genuinely new explicit request must still navigate')
+})
+
+test('restored navigation matching uses the normalized URL, including the implicit trailing slash', async t => {
+  const f = await fixture(t)
+  const navigation = { id: 1, url: 'https://example.test' }
+  await f.render({ navigation })
+  assert.equal(f.navigations[0].url, 'https://example.test/')
+  await f.emit(f.scope, 'https://example.test/admin/unsaved-form')
+  await f.remount({ navigation })
+  assert.equal(f.address().value, 'https://example.test/admin/unsaved-form')
+  assert.equal(f.navigations.length, 1)
+})
+
+test('restoration preserves all tabs and the selected tab while a hidden page can keep updating', async t => {
+  const f = await fixture(t)
+  const navigation = { id: 1, url: 'https://example.test/admin' }
+  await f.render({ navigation })
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-new-tab]')!.click())
+  const selected = f.container.querySelector<HTMLButtonElement>('[data-tab][aria-selected="true"]')!.dataset.tab!
+  await f.emit({ ...f.scope, tabId: selected }, 'https://example.test/second')
+  const count = f.navigations.length
+  await f.render({ active: false, navigation })
+  await f.emit({ ...f.scope, tabId: selected }, 'https://example.test/second/agent-updated')
+  await f.remount({ navigation })
+  assert.equal(f.container.querySelectorAll('[data-tab]').length, 2)
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, selected)
+  assert.equal(f.address().value, 'https://example.test/second/agent-updated')
+  assert.equal(f.navigations.length, count)
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-tab="main"]')!.click())
+  assert.equal(f.address().value, navigation.url)
+  assert.equal(f.navigations.length, count, 'switching restored native tabs must not reload them')
+})
+
+test('a late restore response cannot replace a different account or conversation', async t => {
+  const f = await fixture(t)
+  let finish!: (state: BrowserWorkspaceState) => void
+  f.restoreWith(async target => target.sessionId === 's' ? new Promise(resolve => { finish = resolve }) : { tabs: [], activeTabId: 'main' })
+  await f.render()
+  const other = { accountId: 'other-account', sessionId: 'other-session' }
+  await f.render({ scope: other })
+  await React.act(async () => finish({ tabs: [{ ...f.scope, tabId: 'main', url: 'https://private.test/admin', title: 'Private', loading: false, canGoBack: false, canGoForward: false }], activeTabId: 'main' }))
+  assert.equal(f.address().value, '')
+  assert.ok(!f.container.textContent?.includes('Private'))
+  assert.match(f.container.textContent ?? '', /广告位招租/)
+  assert.equal(f.navigations.length, 0)
+})
+
+test('failed restoration offers a read-only retry instead of reopening a stale URL', async t => {
+  const f = await fixture(t)
+  const navigation = { id: 1, url: 'https://example.test/admin' }
+  await f.render({ navigation })
+  await f.emit(f.scope, 'https://example.test/admin/unsaved-form')
+  f.restoreWith(async () => { throw new Error('restore failed') })
+  await f.remount({ navigation })
+  assert.equal(f.navigations.length, 1)
+  assert.match(f.container.textContent ?? '', /workspace.browser.errors.host/)
+  f.restoreWith(async target => f.saved(target))
+  await React.act(async () => [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'session.retry')!.click())
+  assert.equal(f.address().value, 'https://example.test/admin/unsaved-form')
+  assert.equal(f.navigations.length, 1)
+})

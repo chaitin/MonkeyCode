@@ -17,13 +17,14 @@ export interface InteractionOptions {
   setStatus(id: string, status: SessionStatus): void
   syncRequest(id: string): void
   nextId(prefix: string): string
+  beforeQuestionAnswer?(request: QuestionRequest, answers: Answer[]): Promise<void>
   submitAnswer?(request: InteractionAnswerRequest): Promise<void>
   readInteraction?(reference: InteractionReference, signal: AbortSignal): Promise<InteractionBody>
   failed?(error: unknown): void
 }
 
 type ReplyMetadata = { requestId: string; interactionVersion: string }
-type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; reference?: InteractionReference; reading?: AbortController }
+type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; submission?: Promise<void>; reference?: InteractionReference; reading?: AbortController }
 const metadata = (value: unknown): ReplyMetadata | undefined => {
   const meta = value as { answerMethod?: unknown; requestId?: unknown; interactionVersion?: unknown } | undefined
   return meta?.answerMethod === '_monkeyai/session/interaction/answer' && typeof meta.requestId === 'string' && typeof meta.interactionVersion === 'string' ? { requestId: meta.requestId, interactionVersion: meta.interactionVersion } : undefined
@@ -136,7 +137,7 @@ export function createInteractions(options: InteractionOptions) {
     if (!entry.rpc || !options.submitAnswer) return false
     if (entry.submitting) return true
     entry.submitting = true
-    void options.submitAnswer({ sessionId: id, ...entry.rpc, answerId: crypto.randomUUID(), response }).then(() => {
+    entry.submission = options.submitAnswer({ sessionId: id, ...entry.rpc, answerId: crypto.randomUUID(), response }).then(() => {
       const entries = waiting.get(id) ?? []
       if (!entries.includes(entry)) return
       release(entry, true)
@@ -144,7 +145,8 @@ export function createInteractions(options: InteractionOptions) {
       if (retained.length) waiting.set(id, retained)
       else waiting.delete(id)
       showNext(id)
-    }, error => { entry.submitting = false; options.failed?.(error) })
+    }, error => { entry.submitting = false; options.failed?.(error); throw error })
+    void entry.submission.catch(() => {})
     return true
   }
 
@@ -155,12 +157,21 @@ export function createInteractions(options: InteractionOptions) {
     entry.ask.resolve({ outcome: { outcome: 'selected', optionId } })
     advance(id)
   }
-  const answerQuestion = (id: string, answers: Answer[]) => {
+  const questionSaves = new Map<Waiting, Promise<void>>()
+  const answerQuestion = (id: string, answers: Answer[]): Promise<void> => {
     const entry = waiting.get(id)?.[0]
-    if (entry?.kind !== 'question' || entry.ask.loading || entry.ask.error) return
-    if (submit(id, entry, { answers })) return
-    entry.ask.resolve({ answers })
-    advance(id)
+    if (entry?.kind !== 'question' || entry.ask.loading || entry.ask.error) return Promise.resolve()
+    const active = questionSaves.get(entry)
+    if (active) return active
+    const save = (async () => {
+      if (options.beforeQuestionAnswer) await options.beforeQuestionAnswer({ sessionId: id, requestId: entry.ask.requestId, questions: entry.ask.questions }, answers)
+      if (waiting.get(id)?.[0] !== entry) return
+      if (submit(id, entry, { answers })) { await entry.submission; return }
+      entry.ask.resolve({ answers })
+      advance(id)
+    })().finally(() => { questionSaves.delete(entry) })
+    questionSaves.set(entry, save)
+    return save
   }
   const dismissQuestion = (id: string) => {
     const entry = waiting.get(id)?.[0]

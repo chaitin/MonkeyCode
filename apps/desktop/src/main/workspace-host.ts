@@ -185,6 +185,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     if (!browser.has(owner, active)) await sessionWorkspace(active)
     return { owner, scope: active }
   }
+  handle('workspace:browser:restore', (args): [unknown] => [scope(args[0])], (event, value) => browser.restore(ownerOf(event), activeScope(value)))
   handle('workspace:browser:show', (args): [unknown, BrowserBounds, string | undefined] => [scope(args[0]), record(args[1], ErrorCode.invalidBrowserBounds) as unknown as BrowserBounds, args[2] === undefined ? undefined : text(args[2], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, area, pageTurnUrl) => {
     const { owner, scope } = await browserScope(event, value)
     return browser.show(owner, scope, area, pageTurnUrl)
@@ -204,9 +205,9 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     const { owner, scope } = await browserScope(event, value)
     return browser.capture(owner, scope)
   })
-  handle('workspace:browser:navigate', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192)], async (event, value, input) => {
+  handle('workspace:browser:navigate', (args): [unknown, string, number | undefined] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), args[2] === undefined ? undefined : integer(args[2], ErrorCode.invalidBrowserUrl, 0, Number.MAX_SAFE_INTEGER)], async (event, value, input, navigationId) => {
     const { owner, scope } = await browserScope(event, value)
-    return browser.navigate(owner, scope, input)
+    return browser.navigate(owner, scope, input, navigationId)
   })
   handle('workspace:browser:action', (args): [unknown, BrowserAction] => {
     if (!BROWSER_ACTIONS.includes(args[1] as BrowserAction)) throw new Error(ErrorCode.invalidBrowserAction)

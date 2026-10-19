@@ -1,6 +1,6 @@
 {
   "name": "@monkeyai/design-expert",
-  "version": "1.9.0",
+  "version": "1.12.3",
   "private": true,
   "description": "Versioned MonkeyAI Design Expert bundle for local and remote agent runtimes"
 }

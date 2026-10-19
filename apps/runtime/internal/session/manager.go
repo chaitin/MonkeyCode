@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎、会话存储、资源与上报依赖。
-// [OUTPUT]: 组装 Manager，维护会话与客户端的生命周期索引。
+// [OUTPUT]: 组装 Manager，维护会话与客户端的生命周期索引，输入前刷新部署身份。
 // [POS]: session 的组合层，业务实现按职责分布在同包文件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -61,6 +61,7 @@ type Deps struct {
 	EnsureEngine   func(ctx context.Context) error
 	Closing        func() bool
 	InteractionRPC func(Client) bool
+	Identity       func() *engine.AgentIdentity
 	// Capabilities 把在线能力装进会话；为空时没有能力系统
 	Capabilities *Capabilities
 	// Resources 是账号资源目录（没登录时为 nil）；SyncCatalogs 立即同步一次服务端目录；ModelsCatalog 给出模型清单与目录是否就绪
@@ -124,6 +125,7 @@ func NewManager(deps Deps) *Manager {
 		broadcast:     deps.Clients.Broadcast,
 		log:           deps.Log,
 		apiKey:        deps.APIKey,
+		identity:      deps.Identity,
 		capabilities:  deps.Capabilities,
 		resources:     deps.Resources,
 		syncCatalogs:  deps.SyncCatalogs,
