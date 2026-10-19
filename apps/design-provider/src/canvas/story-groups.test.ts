@@ -25,6 +25,21 @@ function fixture(t: { after(fn: () => void): void }, nodes = document().nodes) {
   return { workspace, store, location, service: new DesignCanvasService(sessions, store) }
 }
 
+test('current clip group can exist before any media and is reused when the first frame arrives', () => {
+  const initial = document([text('script'), image('first')])
+  const request = { ...input('clips'), segment_id: 'video-01', segment_title: '片段 01' }
+  const empty = planStoryGroup(initial, request)
+  assert.ok(empty.operation)
+  let current = applyCanvasOperation(initial, empty.operation)
+  assert.equal(current.nodes.filter(node => node.groupId === empty.group!.id).length, 0)
+  assert.equal(planStoryGroup(current, request).operation, undefined)
+  const populated = planStoryGroup(current, { ...request, node_ids: ['first'] })
+  assert.equal(populated.group!.id, empty.group!.id)
+  current = applyCanvasOperation(current, populated.operation!)
+  assert.equal(current.nodes.find(node => node.id === 'first')!.groupId, empty.group!.id)
+  assert.throws(() => planStoryGroup(initial, input('characters')), /invalid_canvas_story_group/)
+})
+
 test('MCP storyboard placement leaves new media on the main canvas and verifies the final clip group', async t => {
   const board: GroupCanvasNode = { id: 'boards', type: 'group', title: '分镜', x: 3000, y: 2000, width: 300, height: 220, zIndex: 2 }
   const shot = text('shot', { textRole: 'storyboard', sourceNodeId: 'script', groupId: board.id, x: 90000, y: 90000 })

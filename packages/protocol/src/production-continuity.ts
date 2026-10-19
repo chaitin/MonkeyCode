@@ -125,7 +125,7 @@ export function productionContinuityIssues(production: CanvasProduction, nodes: 
     const previous = videos[index - 1]
     if (!previous ? c.boundary !== 'opening' || c.previousVideoJobId !== undefined : c.boundary === 'opening' || c.previousVideoJobId !== previous.id) issue('production_continuity_order_mismatch', 'previousVideoJobId 必须指向镜序中的前一视频；仅片头使用 opening。')
     if (Object.keys(c.startState).some(key => c.endState[key] === undefined) || Object.keys(c.endState).some(key => c.startState[key] === undefined)) issue('production_continuity_state_incomplete', '起终状态必须逐项记录相同实体，离场、遮挡或未出现也要明确写出。')
-    if (previous && c.boundary === 'action' && !ancestry(first).has(`tail:${previous.id}`)) issue('production_actual_tail_required', '接动作必须以经确认的前段实际剪辑尾帧为首帧，或由该实际尾帧图生图派生新机位首帧；不能用计划尾帧或仅继承前段首帧冒充实际动作进度。使用tailOfJobId预先登记符号依赖，前段验收后解析，不改已提交的原请求。')
+    if (previous && !textStart && c.boundary === 'action' && !ancestry(first).has(`tail:${previous.id}`)) issue('production_actual_tail_required', '接动作必须以经确认的前段实际剪辑尾帧为首帧，或由该实际尾帧图生图派生新机位首帧；不能用计划尾帧或仅继承前段首帧冒充实际动作进度。使用tailOfJobId预先登记符号依赖，前段验收后解析，不改已提交的原请求。')
     if (previous?.continuity) {
       const p = previous.continuity
       if (c.boundary === 'scene_change' ? c.sceneId === p.sceneId : c.sceneId !== p.sceneId) issue('production_continuity_scene_mismatch', '同场边界必须沿用 sceneId；换场必须明确 scene_change。')

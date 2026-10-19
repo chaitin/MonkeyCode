@@ -169,7 +169,8 @@ export class CanvasProductionService {
       for (const job of production.jobs) if (job.kind === 'image' && (job.imageRole === 'character' ? 'characters' : job.imageRole === 'scene' ? 'scenes' : 'keyframes') === kind) add(group, job.nodeId)
       groups.push(group)
     }
-    for (const group of groups.filter(group => group.node_ids.length)) {
+    const currentVideoId = root?.type === 'text' ? productionExecution(root, document).active_video_job_id : undefined
+    for (const group of groups.filter(group => group.node_ids.length || group.kind === 'clips' && group.segment_id === currentVideoId)) {
       try {
         const result = await this.canvas.groupStoryAssets(sessionId, group)
         document = result.document

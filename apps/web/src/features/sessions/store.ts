@@ -198,9 +198,9 @@ export const useSessions = create<SessionsState>((set, get) => {
     set((state) => ({ views: { ...state.views, [id]: { ...emptyView(id, summary?.cwd ?? ''), ...summary } } }))
   }
   const interactions = createInteractions({ views: () => get().views, patchView, ensureView, setStatus, syncRequest: attention.syncRequest, nextId: defaultIds.nextId,
-    beforeQuestionAnswer: async (request, answers) => {
-      if (get().views[request.sessionId]?.design) await useDesignCanvas.getState().answerProductionQuestion(request.sessionId, request.questions, answers)
-    },
+    prepareQuestionAnswer: request => get().views[request.sessionId]?.design
+      ? useDesignCanvas.getState().prepareProductionQuestion(request.sessionId, request.questions)
+      : undefined,
     readInteraction: (reference, signal) => clientInteractionReads.read(reference, signal),
     submitAnswer: async request => {
       const agent = await connect()

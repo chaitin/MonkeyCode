@@ -23,7 +23,7 @@ export function segmentStartOptions(production: CanvasProduction, document: Canv
   const tail = c?.previousVideoJobId ? productionVideoTail(production, c.previousVideoJobId, document.nodes) : undefined
   const sameStart = c && previous?.continuity && c.sceneId === previous.continuity.sceneId && isDeepStrictEqual(c.startState, previous.continuity.endState)
   if (imageMode && tail && sameStart && c && !['opening', 'scene_change', 'ellipsis'].includes(c.boundary)) options.push({ method: 'previous_tail', mode: imageMode, label: labels.previous_tail, description: '直接采用已验收视频的实际剪辑尾帧，不额外生图；请核对下方真实尾帧。' })
-  if (supports('text_to_video') && c && ['opening', 'scene_change', 'ellipsis'].includes(c.boundary)) options.push({ method: 'text', mode: 'text_to_video', label: labels.text, description: '仅按本段脚本生成视频；缺少画面约束，一致性较弱，生成后仍需验收。' })
+  if (supports('text_to_video')) options.push({ method: 'text', mode: 'text_to_video', label: labels.text, description: '仅按本段脚本生成视频；缺少画面约束，一致性较弱，生成后仍需验收。' })
   if (!options.length) throw new Error('production_segment_start_unsupported')
   const preferred = tail && (productionFirstFrame(job)?.tailOfJobId || c?.boundary === 'action') ? 'previous_tail' : 'new_image'
   options.sort((a, b) => Number(b.method === preferred) - Number(a.method === preferred))

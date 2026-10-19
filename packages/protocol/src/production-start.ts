@@ -16,7 +16,7 @@ export function productionStartMatches(job: ProductionJob) {
   const choice = job.startChoice, media = job.media
   if (!choice || choice.method === 'paused' || media?.kind !== 'video' || media.mode !== choice.mode) return false
   const first = productionFirstFrame(job)
-  if (choice.method === 'text') return media.mode === 'text_to_video' && media.references.length === 0 && ['opening', 'scene_change', 'ellipsis'].includes(job.continuity?.boundary ?? '')
+  if (choice.method === 'text') return media.mode === 'text_to_video' && media.references.length === 0
   if (choice.method === 'previous_tail') return Boolean(first?.tailOfJobId && first.tailOfJobId === job.continuity?.previousVideoJobId && !['opening', 'scene_change', 'ellipsis'].includes(job.continuity?.boundary ?? ''))
   return Boolean(first && !first.tailOfJobId)
 }

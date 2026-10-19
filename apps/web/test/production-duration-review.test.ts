@@ -49,6 +49,21 @@ test('storyboard confirmation displays fragmented-pacing warnings without treati
   assert.equal(f.root.production.jobs.filter((job: any) => job.kind === 'storyboard').length, 3)
 })
 
+test('production instructions stay concise without dropping per-video consent or adding fixed model limits', () => {
+  const loader = createSourceLoader({})
+  const { productionPrompt } = loader.load(loader.source('features/design-canvas/production-workflow.ts'))
+  for (const target of ['storyboard', 'film']) {
+    const prompt = productionPrompt({ id: 'root' }, target)
+    assert.ok(prompt.length < 4500, '制作提示不应重新堆叠重复规则')
+    assert.match(prompt, /单独payment确认本段视频/)
+    assert.match(prompt, /每次图片\/视频结果先进入本段组向用户展示/)
+    assert.match(prompt, /不能替用户判废、改拍或自动重生成/)
+    assert.match(prompt, /直接视频跳过生图和首帧验收/)
+    assert.match(prompt, /不猜默认或额外施加统一时长上限/)
+    assert.doesNotMatch(prompt, /任务4[–-]15秒|不合格不能进入视频/)
+  }
+})
+
 test('production instructions keep initial estimates internal and do not edit headers to trigger reassessment', () => {
   const loader = createSourceLoader({})
   const { productionPrompt } = loader.load(loader.source('features/design-canvas/production-workflow.ts'))

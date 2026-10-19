@@ -145,6 +145,7 @@ test('production schema retains explicit configuration fields but permits host-b
   assert.equal(media[1].required.includes('mode'), false)
   assert.deepEqual(media[1].properties.parameters.required, ['duration_seconds'])
   assert.match(tool.description!, /无需为补齐模型ID读取本地文件/)
+  assert.ok(tool.description!.length < 1800, '工具只保留调用契约，详细状态由read给出，不堆叠整套任务提示')
 })
 
 test('plan binds the selected image model and confirmed video settings before authorization without generating', async t => {
@@ -166,7 +167,7 @@ test('plan binds the selected image model and confirmed video settings before au
   assert.deepEqual(f.current().production!.jobs.find(job => job.id === image.id)!.media, image.media)
   await assert.rejects(f.call('run', { job_id: 'reference' }), /production_(?:payment|segment_start)_confirmation_required/)
   await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
-  await f.call('run', { job_id: 'video-01' })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'video-01' })
   assert.equal((f.requests[0] as any).model, 'user-selected-image')
   assert.deepEqual((f.requests[0] as any).parameters, image.media!.parameters)
   assert.equal((f.requests[1] as any).model, 'video-model')
@@ -282,7 +283,7 @@ test('automatic video defaults preserve confirmed false audio and explicit param
 
 test('omitted configuration on replanning preserves accepted requests across selection changes and restart', async t => {
   const f = await fixture(t, true); await toFilm(f)
-  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review'); await confirm(f, 'payment')
   await assert.rejects(f.call('run', { job_id: 'video-01' }), /media_video_generation_timeout/)
   const before = structuredClone(f.current().production!)
   f.imageSelection.model = 'different-default'
@@ -329,8 +330,151 @@ async function toSequentialFilm(f: Awaited<ReturnType<typeof fixture>>, derived 
     ...[1, 2].map(index => ({ id: `video-0${index}`, kind: 'video', title: `镜头${index}`, dependsOn: [], continuity: { ...continuity(index === 2 ? 'video-01' : undefined), ...(index === 2 && !derived ? { boundary: 'action' as const } : {}) }, members: [{ shotId: `shot-0${index}`, sourceStartMs: 0, sourceEndMs: 2000 }], media: { kind: 'video', model: 'video-model', prompt: '猫看向蓝碗', mode: 'image_to_video', parameters: { duration_seconds: 4, resolution: '720p', aspect_ratio: '4:3' }, references: [{ role: 'first_frame', ...(index === 1 ? { jobId: 'reference' } : derived ? { jobId: 'next-frame' } : { tailOfJobId: 'video-01' }) }] } })),
     { id: 'project', kind: 'project', title: '逐段成片', dependsOn: ['video-01', 'video-02'] },
   ] })
-  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review'); await confirm(f, 'payment')
 }
+
+for (const timeout of [false, true]) test(`native frontend answers drive script to two-segment assembly without repeated gates: timeout=${timeout}`, async t => {
+  const f = await fixture(t, timeout)
+  let recovered = false
+  const { createSourceLoader } = await import('../../../web/test/helpers/load-source.ts')
+  const savedKinds: string[] = []
+  const loader = createSourceLoader({ '@/services/design': { DESIGN_MEDIA_TIMEOUT_MS: 600000, designCall: async (tool: string, args: Record<string, unknown>) => {
+    assert.equal(args.sessionId, 's')
+    if (tool === 'canvas_get') return { document: f.document() }
+    assert.equal(tool, 'canvas_production')
+    savedKinds.push(f.current().production!.confirmation!.kind)
+    return f.call(String(args.action), args, true)
+  } } })
+  const { useDesignCanvas: ui } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  ui.getState().reset()
+  t.after(() => ui.getState().reset())
+  const frame = `data:image/png;base64,${(await sharp({ create: { width: 4, height: 3, channels: 3, background: 'orange' } }).png().toBuffer()).toString('base64')}`
+  const answerNext = async (kind: string) => {
+    let read = await f.call('read'), next = read.next_action as any
+    assert.equal(next.arguments.confirmation_kind ?? f.current().production!.confirmation?.kind, kind)
+    if (next.tool === 'canvas_production') { read = await f.call(next.arguments.action, next.arguments); next = read.next_action }
+    assert.equal(next.tool, 'AskUserQuestion', '真正签发并展示后才能接受用户回答')
+    const pending = f.current().production!.confirmation!
+    ui.setState({ documents: { s: f.document() } })
+    if (kind === 'video_review') {
+      const job = f.current().production!.jobs.find(job => job.id === pending.jobIds![0])!
+      ui.getState().cacheProductionVideoFrame('s', { rootId: f.root.id, confirmationId: pending.id, jobId: job.id, input: productionVideoInput(f.current().production!, job, f.document().nodes)!, dataUrl: frame })
+    }
+    const before = savedKinds.length
+    await ui.getState().prepareProductionQuestion('s', next.arguments.questions)(pending.questions.map(q => ({ header: q.header, question: q.question, selected: [q.options[0]!.label] })))
+    assert.equal(savedKinds.length, before + 1, '每个回答必须真正写入一次，不能只回给Agent')
+    assert.equal(f.current().production!.confirmation, undefined)
+  }
+  await f.call('initialize')
+  await f.revise('write', { job_id: 'script', content: '# 剧本\n猫咪发现丢失的鱼。' })
+  await recommend(f, 4000, 4000)
+  await answerNext('duration'); await answerNext('advance')
+  assert.equal(f.current().production!.stage, 'storyboard')
+  await f.revise('write', { job_id: 'assets', content: '# 视觉设定\n橘猫，厨房，鱼。' })
+  await f.revise('plan', { sealed: true, jobs: [1, 2].map(index => ({ id: `shot-0${index}`, kind: 'storyboard', title: `分镜 ${index}`, durationMs: 2000, order: index, dependsOn: ['plan'] })) })
+  await f.revise('write', { job_id: 'plan', content: '# 制作计划\n厨房同机位连续观察蓝碗。' })
+  for (const index of [1, 2]) {
+    const content = `# 分镜 ${index}\n时长：2 秒\n橘猫观察蓝碗。`
+    await f.revise('write', { job_id: `shot-0${index}`, content, timing: { events: [{ kind: 'action', startMs: 0, endMs: 2000, description: '橘猫视线落定蓝碗', basis: '文本估计：观察与反应' }] } })
+    await f.revise('review_timing', { job_id: `shot-0${index}`, expected_content: content, passed: true, notes: '逐句复核观察与反应完整，保持同机位衔接。' })
+  }
+  await answerNext('advance'); await answerNext('video_settings')
+  await f.revise('plan', { sealed: true, jobs: [
+    { id: 'reference', kind: 'image', imageRole: 'keyframe', title: '厨房首帧', dependsOn: [], media: { kind: 'image', prompt: '橘猫在厨房观察蓝碗', model: 'image-model', parameters: { quality: '1K', aspect_ratio: '4:3', count: 1 } } },
+    ...[1, 2].map(index => ({ id: `video-0${index}`, kind: 'video', title: `片段 ${index}`, dependsOn: [], continuity: { ...continuity(index === 2 ? 'video-01' : undefined), ...(index === 2 ? { boundary: 'action' as const } : {}) }, members: [{ shotId: `shot-0${index}`, sourceStartMs: 0, sourceEndMs: 2000 }], media: { kind: 'video', model: 'video-model', prompt: '橘猫继续观察蓝碗', mode: 'image_to_video', parameters: { duration_seconds: 4, resolution: '720p', aspect_ratio: '4:3' }, references: [{ role: 'first_frame', ...(index === 1 ? { jobId: 'reference' } : { tailOfJobId: 'video-01' }) }] } })),
+    { id: 'project', kind: 'project', title: '两段成片', dependsOn: ['video-01', 'video-02'] },
+  ] })
+  for (let step = 0; step < 20; step++) {
+    const read = await f.call('read'), next = read.next_action as any
+    if (!next) break
+    if (next.tool === 'AskUserQuestion' || next.arguments.action === 'prepare_confirmation') await answerNext(next.arguments.confirmation_kind ?? f.current().production!.confirmation!.kind)
+    else {
+      assert.ok(['run', 'compose'].includes(next.arguments.action), `出现未预期阻断：${JSON.stringify(next)}`)
+      try { await f.call(next.arguments.action, next.arguments) } catch (error) {
+        if (!timeout || recovered || !(error instanceof Error) || !error.message.includes('media_video_generation_timeout')) throw error
+        recovered = true
+        f.restart()
+        assert.equal(((await f.call('read')).next_action as any).arguments.action, 'run', '重开后恢复原任务，不重新授权或重提付费生成')
+      }
+    }
+  }
+  assert.equal(recovered, timeout)
+  assert.equal(productionState(f.current(), f.document()).ready, true)
+  assert.deepEqual(savedKinds, ['duration', 'advance', 'advance', 'video_settings', 'segment_start', 'payment', 'image_review', 'payment', 'video_review', 'segment_start', 'payment', 'video_review'])
+  assert.deepEqual(f.counts(), { images: 1, submissions: 2, resumes: timeout ? 1 : 0 })
+  assert.equal(f.document().nodes.find(node => node.id === f.current().production!.jobs.find(job => job.kind === 'project')!.nodeId)?.type, 'media-project')
+})
+
+test('a following action segment offers all supported starts and direct text video still needs its own confirmation', async t => {
+  const f = await fixture(t); await toSequentialFilm(f)
+  await f.call('run', { job_id: 'video-01' }); await confirm(f, 'video_review')
+  await f.revise('prepare_confirmation', { confirmation_kind: 'segment_start' })
+  const options = f.current().production!.confirmation!.questions[0]!.options
+  assert.ok(options.some(option => /上一段实际尾帧/.test(option.label)))
+  assert.ok(options.some(option => /生成新首帧/.test(option.label)))
+  assert.ok(options.some(option => /不使用首帧/.test(option.label)))
+  await confirm(f, 'segment_start', (_header, labels) => labels.find(label => /不使用首帧/.test(label))!)
+  assert.deepEqual(productionExecution(f.current(), f.document()).continuity_issues, [])
+  await assert.rejects(f.call('run', { job_id: 'video-02' }), /production_payment_confirmation_required/)
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'video-02' })
+  assert.equal(f.requests.at(-1)!.mode, 'text_to_video')
+  assert.deepEqual(f.requests.at(-1)!.references, [])
+  assert.doesNotMatch(f.requests.at(-1)!.prompt, /按挂载首帧开始/)
+  assert.equal(((await f.call('read')).next_action as any).arguments.confirmation_kind, 'video_review')
+})
+
+test('current segment group exists before start choice, and video generation needs its own confirmation after frame review', async t => {
+  const f = await fixture(t); await toFilm(f, false)
+  const read = await f.call('read')
+  const groups = f.document().nodes.filter(node => node.type === 'group' && node.title?.includes('片段 01'))
+  assert.equal(groups.length, 1)
+  const groupId = groups[0]!.id
+  assert.equal(f.document().nodes.filter(node => node.groupId === groupId).length, 0, '起始方式未选择时只建片段组，不伪造已生成素材')
+  assert.equal((read.next_action as any).arguments.confirmation_kind, 'segment_start')
+  await confirm(f, 'segment_start'); await confirm(f, 'payment')
+  assert.equal(f.current().production!.jobs.find(job => job.id === 'reference')!.approved, true)
+  assert.notEqual(f.current().production!.jobs.find(job => job.id === 'video-01')!.approved, true, '生成首帧的确认不能同时授权视频')
+  await f.call('run', { job_id: 'reference' })
+  assert.equal(f.document().nodes.find(node => node.id === f.current().production!.jobs.find(job => job.id === 'reference')!.nodeId)!.groupId, groupId)
+  await confirm(f, 'image_review')
+  assert.deepEqual(productionExecution(f.current(), f.document()).pending_approval_job_ids, ['video-01'])
+  assert.equal(((await f.call('read')).next_action as any).arguments.confirmation_kind, 'payment')
+  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_payment_confirmation_required/)
+  assert.deepEqual(f.counts(), { images: 1, submissions: 0, resumes: 0 })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'video-01' })
+  const video = f.current().production!.jobs.find(job => job.id === 'video-01')!
+  assert.equal(f.document().nodes.find(node => node.id === video.nodeId)!.groupId, groupId)
+  assert.equal(((await f.call('read')).next_action as any).arguments.confirmation_kind, 'video_review')
+  await assert.rejects(f.revise('fail', { job_id: 'video-01', error: 'Agent自检认为不合格' }), /production_job_frozen/)
+  assert.equal(f.counts().submissions, 1)
+})
+
+test('image review issues only the current execution scope and remains actionable with preserved unrelated images', async t => {
+  const f = await fixture(t); await toFilm(f)
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' })
+  const production = structuredClone(f.current().production!)
+  const reference = production.jobs.find(job => job.id === 'reference')!
+  const image = f.document().nodes.find(node => node.id === reference.nodeId)!
+  production.jobs.push({ id: 'preserved-frame', nodeId: 'preserved-image', kind: 'image', imageRole: 'keyframe', title: '保留的后镜旧首帧', status: 'completed', dependsOn: [], media: structuredClone(reference.media) })
+  await f.canvas.apply('s', { type: 'node.batch', operations: [
+    { type: 'node.create', node: { ...image, id: 'preserved-image' } },
+    { type: 'node.update', nodeId: f.root.id, patch: { type: 'text', production } },
+  ] })
+  assert.deepEqual(productionExecution(f.current(), f.document()).review_image_job_ids, ['reference'])
+  const prepared = await f.revise('prepare_confirmation', { confirmation_kind: 'image_review' })
+  assert.deepEqual(f.current().production!.confirmation!.jobIds, ['reference'])
+  assert.equal((prepared.next_action as any).tool, 'AskUserQuestion', '签发后不能仍要求重新签发同一个确认')
+  const confirmationId = f.current().production!.confirmation!.id
+  await f.revise('prepare_confirmation', { confirmation_kind: 'image_review' })
+  assert.equal(f.current().production!.confirmation!.id, confirmationId, '相同输入应复用待回答的问题')
+  await confirm(f, 'image_review')
+  const continued = await f.call('read')
+  assert.equal((continued.next_action as any).arguments.action, 'prepare_confirmation')
+  assert.equal((continued.next_action as any).arguments.confirmation_kind, 'payment')
+  await confirm(f, 'payment')
+  assert.equal(((await f.call('read')).next_action as any).arguments.job_id, 'video-01')
+  assert.equal(f.current().production!.jobs.find(job => job.id === 'preserved-frame')!.reviewedSource, undefined)
+})
 
 test('saving a script exposes its adoption gate and keeps the stage in progress until a real answer', async t => {
   const f = await fixture(t)
@@ -512,7 +656,7 @@ for (const derived of [false, true]) test(`a text-generated first segment suppor
   const first = f.current().production!.jobs.find(job => job.id === 'video-01')!, tail = first.videoReview!.tailFrame!
   await confirm(f, 'segment_start'); await confirm(f, 'payment')
   if (derived) {
-    await f.call('run', { job_id: 'next-frame' }); await confirm(f, 'image_review')
+    await f.call('run', { job_id: 'next-frame' }); await confirm(f, 'image_review'); await confirm(f, 'payment')
     assert.ok(f.requests.some(request => request.kind === 'image' && request.source_path?.endsWith(tail.source)))
   }
   await f.call('run', { job_id: 'video-02' }); await confirm(f, 'video_review'); await f.call('compose', { job_id: 'project' })
@@ -525,6 +669,7 @@ for (const derived of [false, true]) test(`a text-generated first segment suppor
 test('replanning a terminal failed video permits start reselection while retaining its archived request', async t => {
   const f = await fixture(t, 'media_video_generation_failed:bad-video'); await toFilm(f)
   await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  await confirm(f, 'payment')
   await assert.rejects(f.call('run', { job_id: 'video-01' }), /media_video_generation_failed/)
   const original = structuredClone(f.current().production!.jobs.find(job => job.id === 'video-01')!)
   await f.revise('plan', { sealed: true, jobs: [{ id: original.id, kind: original.kind, title: original.title, dependsOn: original.dependsOn, members: original.members, continuity: original.continuity, media: { ...original.media!, prompt: `${original.media!.prompt}，修正动作后重新生成` } }] })
@@ -603,7 +748,7 @@ test('a following segment confirms its real tail or loops through a newly planne
   await f.revise('prepare_confirmation', { confirmation_kind: 'segment_start' })
   const options = f.current().production!.confirmation!.questions[0]!.options
   assert.match(options[0]!.label, /按推荐：使用上一段实际尾帧/)
-  assert.equal(options.some(option => /直接生成视频/.test(option.label)), false, '连续动作不能失去真实尾帧约束')
+  assert.equal(options.some(option => /直接生成视频/.test(option.label)), true, '模型支持时由用户决定是否放弃首帧图像约束')
   await confirm(f, 'segment_start', (_header, labels) => labels.find(label => label === '生成新首帧')!)
   assert.equal(((await f.call('read')).next_action as any).arguments.action, 'plan')
   await assert.rejects(f.revise('prepare_confirmation', { confirmation_kind: 'payment' }), /production_segment_start_plan_required/)
@@ -613,7 +758,7 @@ test('a following segment confirms its real tail or loops through a newly planne
     { id: video.id, kind: video.kind, title: video.title, dependsOn: [], members: video.members, continuity: video.continuity, media: { ...video.media!, references: [{ role: 'first_frame', jobId: 'reframed' }] } },
   ] })
   await confirm(f, 'payment'); await f.call('run', { job_id: 'reframed' })
-  await assert.rejects(f.call('run', { job_id: video.id }), /production_image_review_required/)
+  await assert.rejects(f.call('run', { job_id: video.id }), /production_image_review_required|production_payment_confirmation_required/)
   await confirm(f, 'image_review', () => '需要修改')
   assert.equal((await f.call('read')).next_action, undefined)
   await confirm(f, 'segment_start', (_header, labels) => labels.find(label => /上一段实际尾帧/.test(label))!)
@@ -639,13 +784,13 @@ test('first frame review can repeat revisions without reverting stages, overwrit
     ] })
     await assert.rejects(f.call('run', { job_id: id }), /production_payment_confirmation_required/)
     await confirm(f, 'payment'); await f.call('run', { job_id: id })
-    await assert.rejects(f.call('run', { job_id: video.id }), /production_image_review_required/)
+    await assert.rejects(f.call('run', { job_id: video.id }), /production_image_review_required|production_payment_confirmation_required/)
     assert.equal(f.counts().submissions, 0)
     assert.equal(f.current().production!.stage, 'film')
     previousId = id
   }
   for (const node of preserved) assert.deepEqual(f.document().nodes.find(item => item.id === node.id), node)
-  await confirm(f, 'image_review'); await f.call('run', { job_id: 'video-01' })
+  await confirm(f, 'image_review'); await confirm(f, 'payment'); await f.call('run', { job_id: 'video-01' })
   assert.deepEqual(f.counts(), { images: 3, submissions: 1, resumes: 0 })
 })
 
@@ -701,7 +846,7 @@ test('only current-segment content is confirmed or allocated; next media uses it
     { type: 'node.update', nodeId: shot.nodeId, patch: { type: 'text', width: 120, height: 80 } },
     { type: 'node.update', nodeId: script.nodeId, patch: { type: 'text', x: 10000, width: 1200 } },
   ] })
-  assert.deepEqual(productionExecution(f.current(), f.document()).pending_approval_job_ids, ['next-frame', 'video-02'])
+  assert.deepEqual(productionExecution(f.current(), f.document()).pending_approval_job_ids, ['next-frame'])
   await confirm(f, 'payment')
   const placeholder = f.document().nodes.find(node => node.id === nextFrame.nodeId)!
   assert.equal(placeholder.width, 120, '首帧不应跟随远处大剧本尺寸放大')
@@ -716,7 +861,8 @@ test('current segment placeholders are grouped before any generation and legacy 
   await confirm(f, 'payment')
   const groupId = f.document().nodes.find(node => node.id === first.nodeId)!.groupId!
   assert.ok(groupId)
-  for (const id of [first.nodeId, video.nodeId]) {
+  assert.equal(f.document().nodes.some(node => node.id === video.nodeId), false, '视频未单独确认前不创建其占位')
+  for (const id of [first.nodeId]) {
     const node = f.document().nodes.find(node => node.id === id)!
     assert.ok('empty' in node && node.empty)
     assert.equal(node.groupId, groupId)
@@ -724,12 +870,12 @@ test('current segment placeholders are grouped before any generation and legacy 
   assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
   for (const document of f.changes) for (const node of document.nodes) if ([first.nodeId, video.nodeId].includes(node.id)) assert.equal(node.groupId, groupId, '创建通知中占位容器就已在片段组，不能先散落再补收纳')
   const production = structuredClone(f.current().production)
-  await f.canvas.apply('s', { type: 'node.update', nodeId: video.nodeId, patch: { type: 'video', groupId: null } })
+  await f.canvas.apply('s', { type: 'node.update', nodeId: first.nodeId, patch: { type: 'image', groupId: null } })
   const unrelated = await f.canvas.createBlankImage('s', { x: -1000, y: -1000 })
   f.restart()
   const repaired = await f.call('read')
   assert.equal(repaired.grouping_errors, undefined)
-  assert.equal(f.document().nodes.find(node => node.id === video.nodeId)!.groupId, groupId)
+  assert.equal(f.document().nodes.find(node => node.id === first.nodeId)!.groupId, groupId)
   assert.deepEqual(f.document().nodes.find(node => node.id === unrelated.node.id), unrelated.node, '不能扫入用户无关空容器')
   assert.deepEqual(f.current().production, production)
   assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 }, '补收纳不触发生成或改变确认')
@@ -792,7 +938,7 @@ test('read backfills legacy loose outputs without changing production or moving 
 test('locked collection reports a grouping error without failing or resubmitting successful video', async t => {
   const f = await fixture(t); await toSequentialFilm(f, true)
   await f.call('run', { job_id: 'video-01' }); await confirm(f, 'video_review')
-  await confirm(f, 'payment'); await f.call('run', { job_id: 'next-frame' }); await confirm(f, 'image_review')
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'next-frame' }); await confirm(f, 'image_review'); await confirm(f, 'payment')
   const frame = f.current().production!.jobs.find(job => job.id === 'next-frame')!
   const groupId = f.document().nodes.find(node => node.id === frame.nodeId)!.groupId!
   const looseVideo = f.current().production!.jobs.find(job => job.id === 'video-02')!
@@ -883,8 +1029,8 @@ test('next camera keyframe edits the confirmed actual tail, and is not prepared 
   await confirm(f, 'payment')
   await f.call('run', { job_id: 'next-frame' })
   assert.ok(f.requests.filter(request => request.kind === 'image').at(-1)!.source_path?.endsWith(tail.source))
-  await assert.rejects(f.call('run', { job_id: 'video-02' }), /production_image_review_required/)
-  await confirm(f, 'image_review'); await f.call('run', { job_id: 'video-02' }); await confirm(f, 'video_review')
+  await assert.rejects(f.call('run', { job_id: 'video-02' }), /production_image_review_required|production_payment_confirmation_required/)
+  await confirm(f, 'image_review'); await confirm(f, 'payment'); await f.call('run', { job_id: 'video-02' }); await confirm(f, 'video_review')
   assert.deepEqual(f.counts(), { images: 2, submissions: 2, resumes: 0 })
 })
 
@@ -987,7 +1133,7 @@ test('first/last capable models receive the prepared and reviewed first and targ
     { id: 'project', kind: 'project', title: '成片', dependsOn: ['v'] },
   ] })
   await confirm(f, 'payment')
-  const placeholderIds = ['first', 'last', 'v'].map(id => f.current().production!.jobs.find(job => job.id === id)!.nodeId)
+  const placeholderIds = ['first', 'last'].map(id => f.current().production!.jobs.find(job => job.id === id)!.nodeId)
   const placeholderGroup = f.document().nodes.find(node => node.id === placeholderIds[0])!.groupId!
   assert.ok(placeholderGroup)
   for (const id of placeholderIds) {
@@ -1010,7 +1156,7 @@ test('first/last capable models receive the prepared and reviewed first and targ
       assert.deepEqual(f.counts(), { images: 1, submissions: 0, resumes: 0 })
     }
   }
-  await f.call('run', { job_id: 'v' })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'v' })
   const request = f.requests.find(request => request.kind === 'video')!
   assert.deepEqual(request.references!.map(ref => ref.role), ['first_frame', 'last_frame'])
   for (const [index, id] of ['first', 'last'].entries()) {
@@ -1037,7 +1183,7 @@ test('multi-image fallback really sends its primary, character and scene referen
   ] })
   await confirm(f, 'payment')
   for (const id of ['first', 'character', 'scene']) { await f.call('run', { job_id: id }); await confirm(f, 'image_review') }
-  await f.call('run', { job_id: 'v' })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'v' })
   const request = f.requests.find(request => request.kind === 'video')!
   assert.equal(request.references!.length, 3)
   assert.ok(request.references!.every(ref => ref.role === 'reference_image' && ref.primary === undefined))
@@ -1092,19 +1238,25 @@ test('generation confirmation describes concrete outputs without credit estimate
   await toFilm(f)
   await f.revise('prepare_confirmation', { confirmation_kind: 'payment' })
   const pending = f.current().production!.confirmation!
-  assert.deepEqual(pending.jobIds, ['reference', 'video-01'])
+  assert.deepEqual(pending.jobIds, ['reference'])
   const question = pending.questions[0]!
   assert.equal(question.header, '生成内容')
   assert.equal(question.options[0]!.label, '确认生成并继续')
   assert.equal(question.options[1]!.label, '暂不生成')
-  assert.match(question.question, /将生成1张图片和1段视频/)
-  assert.match(question.question, /视频验收后截取实际尾帧续拍/)
+  assert.match(question.question, /将生成1张图片/)
+  assert.doesNotMatch(question.question, /1段视频/, '首帧授权不包含尚未展示并验收的下游视频')
   assert.ok(question.question.length < 120)
   assert.doesNotMatch(question.question, /image-model|video-model|image_to_video|first_last_to_video/)
   assert.doesNotMatch(JSON.stringify(pending.questions), /积分|费用|报价|计费/)
   assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
   await f.call('answer_confirmation', { confirmation_id: pending.id, expected_revision: pending.revision, answers: pending.questions.map(question => ({ header: question.header, question: question.question, selected: [question.options[0]!.label] })) }, true)
-  assert.deepEqual(productionExecution(f.current(), f.document()).approved_job_ids, ['reference', 'video-01'])
+  assert.deepEqual(productionExecution(f.current(), f.document()).approved_job_ids, ['reference'])
+  await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  await f.revise('prepare_confirmation', { confirmation_kind: 'payment' })
+  const video = f.current().production!.confirmation!
+  assert.deepEqual(video.jobIds, ['video-01'])
+  assert.match(video.questions[0]!.question, /将生成1段视频/)
+  assert.match(video.questions[0]!.question, /视频验收后截取实际尾帧续拍/)
 })
 
 test('native recovery seals the screenshot-style partial plan without guessing project or reusing the previous first frame', async t => {
@@ -1211,9 +1363,9 @@ test('legacy first-last plans recover strategy before reissuing generation quest
   await confirm(f, 'segment_start')
   await f.revise('prepare_confirmation', { confirmation_kind: 'payment' })
   const question = f.current().production!.confirmation!.questions[0]!.question
-  assert.match(question, /将生成1张图片和1段视频/)
+  assert.match(question, /将生成1张图片/)
   assert.doesNotMatch(question, /first_last_to_video|image-model|旧计划尾帧/)
-  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review'); await f.call('run', { job_id: 'video-01' })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review'); await confirm(f, 'payment'); await f.call('run', { job_id: 'video-01' })
   assert.equal(f.requests.find(request => request.kind === 'video')!.mode, 'image_to_video')
   assert.deepEqual(f.counts(), { images: 1, submissions: 1, resumes: 0 })
   await assert.rejects(f.revise('plan', { sealed: false, jobs: [], remove_job_ids: ['reference'] }), /production_job_removal_not_allowed/)
@@ -1263,7 +1415,7 @@ test('read directs an already approved batch to execute after reopening, without
   const before = await f.call('read')
   assert.equal((before.state as Record<string, unknown>).payment_required, true)
   assert.equal('payment' in (before.state as Record<string, unknown>), false, 'Agent 不再接收易被误读为授权状态的 payment 字段')
-  assert.deepEqual((before.execution as ReturnType<typeof productionExecution>).pending_approval_job_ids, ['reference', 'video-01'])
+  assert.deepEqual((before.execution as ReturnType<typeof productionExecution>).pending_approval_job_ids, ['reference'])
   assert.equal((before.next_action as any).arguments.confirmation_kind, 'payment')
   await f.revise('approve', { job_ids: ['reference', 'video-01'] }, true)
   f.restart()
@@ -1630,8 +1782,10 @@ test('legacy approved but unsubmitted videos must repair continuity and renew on
   await f.revise('plan', { sealed: true, jobs: [{ id: video.id, kind: video.kind, title: video.title, dependsOn: [], members: video.members, media: video.media, continuity: continuity() }] })
   assert.equal(f.current().production!.jobs.find(job => job.id === 'video-01')!.approved, undefined)
   assert.equal(f.current().production!.jobs.find(job => job.id === 'reference')!.approved, true)
-  assert.deepEqual(((await f.call('read')).execution as ReturnType<typeof productionExecution>).pending_approval_job_ids, ['video-01'])
-  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+  assert.deepEqual(((await f.call('read')).execution as ReturnType<typeof productionExecution>).pending_approval_job_ids, [], '先完成并验收已授权图片，之后才单独确认视频')
+  await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  assert.deepEqual(productionExecution(f.current(), f.document()).pending_approval_job_ids, ['video-01'])
+  assert.deepEqual(f.counts(), { images: 1, submissions: 0, resumes: 0 })
 })
 
 test('media generation protects only its target, leaving source and other documents editable', async t => {
@@ -2107,11 +2261,11 @@ test('character images stop downstream video until the user approves the exact g
   const read = await f.call('read')
   assert.equal((read.next_action as any).arguments.confirmation_kind, 'image_review')
   assert.deepEqual((read.execution as ReturnType<typeof productionExecution>).run_job_ids, [])
-  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_image_review_required/)
+  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_image_review_required|production_payment_confirmation_required/)
   await f.revise('prepare_confirmation', { confirmation_kind: 'image_review' }); f.restart()
   await confirm(f, 'image_review')
   assert.equal(f.current().production!.jobs.find(job => job.id === 'reference')!.reviewedSource, actual.type === 'image' ? actual.source : undefined)
-  await f.call('run', { job_id: 'video-01' })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'video-01' })
   await confirm(f, 'video_review')
   assert.deepEqual(f.counts(), { images: 1, submissions: 1, resumes: 0 })
 })
@@ -2123,11 +2277,11 @@ test('deferring a character review pauses without rejecting the asset or losing 
   const image = f.current().production!.jobs.find(job => job.id === 'reference')!
   assert.equal(image.reviewedSource, undefined)
   assert.equal(image.rejectedSource, undefined)
-  assert.equal(f.current().production!.jobs.find(job => job.id === 'video-01')!.approved, true)
-  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_image_review_required/)
+  assert.equal(f.current().production!.jobs.find(job => job.id === 'video-01')!.approved, undefined)
+  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_image_review_required|production_payment_confirmation_required/)
   assert.equal(((await f.call('read')).next_action as any).arguments.confirmation_kind, 'image_review')
   await confirm(f, 'image_review')
-  await f.call('run', { job_id: 'video-01' })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'video-01' })
   await confirm(f, 'video_review')
   assert.deepEqual(f.counts(), { images: 1, submissions: 1, resumes: 0 })
 })
@@ -2148,13 +2302,13 @@ test('a rejected character is repaired as a separately authorized image and only
   assert.equal(f.counts().images, 1)
   await confirm(f, 'payment')
   await f.call('run', { job_id: 'fixed-character' })
-  await assert.rejects(f.call('run', { job_id: 'fixed-keyframe' }), /production_image_review_required/)
+  await assert.rejects(f.call('run', { job_id: 'fixed-keyframe' }), /production_image_review_required|production_payment_confirmation_required/)
   await confirm(f, 'image_review')
   assert.deepEqual(productionExecution(f.current(), f.document()).rejected_image_job_ids, [])
   await f.call('run', { job_id: 'fixed-keyframe' })
-  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_image_review_required/)
+  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_image_review_required|production_payment_confirmation_required/)
   await confirm(f, 'image_review')
-  await f.call('run', { job_id: 'video-01' })
+  await confirm(f, 'payment'); await f.call('run', { job_id: 'video-01' })
   await confirm(f, 'video_review')
   assert.deepEqual(f.document().nodes.find(node => node.id === oldNode.id), oldNode)
   assert.deepEqual(f.counts(), { images: 3, submissions: 1, resumes: 0 })

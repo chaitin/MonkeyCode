@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话视图、审批/提问协议和当前请求提醒。
- * [OUTPUT]: 按会话排队展示交互，收口回答、撤回和断线放弃等待。
+ * [OUTPUT]: 按会话排队展示交互，展示时绑定确认来源，保存后回传；RPC重试复用已保存答案和受理ID。
  * [POS]: 界面交互协调器；界面离开与用户拒绝使用不同回复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ export interface InteractionOptions {
   setStatus(id: string, status: SessionStatus): void
   syncRequest(id: string): void
   nextId(prefix: string): string
+  prepareQuestionAnswer?(request: QuestionRequest): ((answers: Answer[]) => Promise<void>) | undefined
   beforeQuestionAnswer?(request: QuestionRequest, answers: Answer[]): Promise<void>
   submitAnswer?(request: InteractionAnswerRequest): Promise<void>
   readInteraction?(reference: InteractionReference, signal: AbortSignal): Promise<InteractionBody>
@@ -24,7 +25,7 @@ export interface InteractionOptions {
 }
 
 type ReplyMetadata = { requestId: string; interactionVersion: string }
-type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; submission?: Promise<void>; reference?: InteractionReference; reading?: AbortController }
+type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; submission?: Promise<void>; reference?: InteractionReference; reading?: AbortController; saveAnswer?: (answers: Answer[]) => Promise<void>; savedAnswers?: string; answerId?: string; submittedResponse?: string }
 const metadata = (value: unknown): ReplyMetadata | undefined => {
   const meta = value as { answerMethod?: unknown; requestId?: unknown; interactionVersion?: unknown } | undefined
   return meta?.answerMethod === '_monkeyai/session/interaction/answer' && typeof meta.requestId === 'string' && typeof meta.interactionVersion === 'string' ? { requestId: meta.requestId, interactionVersion: meta.interactionVersion } : undefined
@@ -78,6 +79,7 @@ export function createInteractions(options: InteractionOptions) {
         entry.ask = { ...entry.ask, toolCall: params.toolCall, options: params.options, loading: false, error: undefined, retry: undefined }
       } else {
         const params = body.params as unknown as QuestionRequest
+        entry.saveAnswer = options.prepareQuestionAnswer?.({ sessionId: id, requestId: entry.ask.requestId, questions: params.questions })
         entry.ask = { ...entry.ask, questions: params.questions, loading: false, error: undefined, retry: undefined }
       }
       entry.reference = undefined
@@ -113,7 +115,7 @@ export function createInteractions(options: InteractionOptions) {
     })
   const onQuestion = (req: QuestionRequest): Promise<QuestionResponse> =>
     new Promise(resolve => {
-      enqueue(req.sessionId, { kind: 'question', rpc: metadata(req._meta), ask: { requestId: req.requestId, version: metadata(req._meta)?.interactionVersion, questions: req.questions, resolve } })
+      enqueue(req.sessionId, { kind: 'question', rpc: metadata(req._meta), saveAnswer: options.prepareQuestionAnswer?.(req), ask: { requestId: req.requestId, version: metadata(req._meta)?.interactionVersion, questions: req.questions, resolve } })
     })
 
   const onRequestCancelled = (info: RequestCancelled) => {
@@ -136,8 +138,12 @@ export function createInteractions(options: InteractionOptions) {
   const submit = (id: string, entry: Waiting, response: Record<string, unknown>): boolean => {
     if (!entry.rpc || !options.submitAnswer) return false
     if (entry.submitting) return true
+    const serialized = JSON.stringify(response)
+    if (entry.submittedResponse && entry.submittedResponse !== serialized) throw new Error('回答已提交，不能在结果待确认时更换答案，请重试原回答')
+    entry.submittedResponse = serialized
+    entry.answerId ??= crypto.randomUUID()
     entry.submitting = true
-    entry.submission = options.submitAnswer({ sessionId: id, ...entry.rpc, answerId: crypto.randomUUID(), response }).then(() => {
+    entry.submission = options.submitAnswer({ sessionId: id, ...entry.rpc, answerId: entry.answerId, response }).then(() => {
       const entries = waiting.get(id) ?? []
       if (!entries.includes(entry)) return
       release(entry, true)
@@ -164,10 +170,16 @@ export function createInteractions(options: InteractionOptions) {
     const active = questionSaves.get(entry)
     if (active) return active
     const save = (async () => {
-      if (options.beforeQuestionAnswer) await options.beforeQuestionAnswer({ sessionId: id, requestId: entry.ask.requestId, questions: entry.ask.questions }, answers)
+      const captured = structuredClone(answers), serialized = JSON.stringify(captured)
+      if (entry.savedAnswers && entry.savedAnswers !== serialized) throw new Error('确认已保存，不能更换答案；请重试原回答以完成提交')
+      if (!entry.savedAnswers) {
+        if (entry.saveAnswer) await entry.saveAnswer(captured)
+        else if (options.beforeQuestionAnswer) await options.beforeQuestionAnswer({ sessionId: id, requestId: entry.ask.requestId, questions: entry.ask.questions }, captured)
+        entry.savedAnswers = serialized
+      }
       if (waiting.get(id)?.[0] !== entry) return
-      if (submit(id, entry, { answers })) { await entry.submission; return }
-      entry.ask.resolve({ answers })
+      if (submit(id, entry, { answers: captured })) { await entry.submission; return }
+      entry.ask.resolve({ answers: captured })
       advance(id)
     })().finally(() => { questionSaves.delete(entry) })
     questionSaves.set(entry, save)
@@ -175,7 +187,7 @@ export function createInteractions(options: InteractionOptions) {
   }
   const dismissQuestion = (id: string) => {
     const entry = waiting.get(id)?.[0]
-    if (entry?.kind !== 'question' || entry.ask.loading || entry.ask.error) return
+    if (entry?.kind !== 'question' || entry.ask.loading || entry.ask.error || entry.savedAnswers) return
     if (submit(id, entry, { cancelled: true })) return
     entry.ask.resolve({ cancelled: true })
     advance(id)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实交互协调器与最小会话视图。
- * [OUTPUT]: 验证请求排队、撤回、断线放弃、用户拒绝，以及制作先落盘再持久回答、失败重试和迟到隔离。
+ * [OUTPUT]: 验证请求排队、来源绑定、先落盘再回传、同ID幂等重试，以及撤回、断线放弃和迟到隔离。
  * [POS]: 多端审批的界面语义回归；自动关闭不能生成用户答案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,6 +59,35 @@ test('a failed production save or RPC keeps the question retryable without advan
   failRpc = false
   await f.interactions.answerQuestion('s', [])
   await response
+  assert.equal(f.views.s.question, null)
+})
+
+test('question identity binds at delivery and a failed RPC retries only the committed answer with the same answer ID', async () => {
+  const calls: any[] = []
+  let bound = 'original', saved = 0, fail = true
+  const f = fixture({
+    prepareQuestionAnswer: () => {
+      const identity = bound
+      return async () => { assert.equal(identity, 'original'); saved++ }
+    },
+    submitAnswer: async request => { calls.push(request); if (fail) throw new Error('ack_lost') },
+  })
+  const response = f.interactions.onQuestion({ sessionId: 's', requestId: 'production', questions: [], _meta: { requestId: 'production', interactionVersion: randomUUID(), answerMethod: '_monkeyai/session/interaction/answer' } })
+  bound = 'replacement'
+  const answers = [{ header: '本段起始方式', question: '如何开始？', selected: ['不使用首帧，直接生成视频'] }]
+  await assert.rejects(f.interactions.answerQuestion('s', answers), /ack_lost/)
+  assert.equal(saved, 1)
+  assert.equal(f.views.s.question?.requestId, 'production')
+  await assert.rejects(f.interactions.answerQuestion('s', [{ ...answers[0], selected: ['生成新首帧'] }]), /确认已保存，不能更换答案/)
+  f.interactions.dismissQuestion('s')
+  assert.equal(f.views.s.question?.requestId, 'production', '已保存的确认不能再用取消覆盖')
+  fail = false
+  await f.interactions.answerQuestion('s', answers)
+  await response
+  assert.equal(saved, 1, '重试回传不重新写已消费的确认')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].answerId, calls[1].answerId, '受理回执丢失也必须复用幂等ID')
+  assert.deepEqual(calls[0].response, calls[1].response)
   assert.equal(f.views.s.question, null)
 })
 

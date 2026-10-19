@@ -24,6 +24,9 @@ const nodeRevisions = new Map<string, Map<string, number>>()
 const selectionRevisions = new Map<string, number>()
 let nextApplyId = 0
 let generationEpoch = 0
+type ProductionQuestions = Array<{ header: string; question: string; multiSelect?: boolean; options: Array<{ label: string; description?: string }> }>
+type ProductionAnswers = Array<{ header: string; question: string; selected: string[] }>
+interface ProductionQuestionBinding { rootId: string; confirmationId: string }
 interface CachedVideoFrame { rootId: string; confirmationId: string; jobId: string; input: ProductionVideoInput; dataUrl: string }
 const productionVideoFrames = new Map<string, CachedVideoFrame>()
 
@@ -71,7 +74,8 @@ interface CanvasViewState {
   production(sessionId: string, request: { root_id: string; action: 'initialize' | 'advance' | 'approve' | 'set_duration' | 'answer_confirmation'; confirmation_id?: string; review_frame?: { input: ProductionVideoInput; data_url: string }; answers?: Array<{ header: string; question: string; selected: string[] }>; target_duration_ms?: number; stop_after?: 'storyboard'; expected_revision?: number; job_ids?: string[] }): Promise<CanvasDocument>
   cacheProductionVideoFrame(sessionId: string, frame: CachedVideoFrame): void
   releaseProductionVideoFrame(sessionId: string, confirmationId: string): void
-  answerProductionQuestion(sessionId: string, questions: Array<{ header: string; question: string; multiSelect?: boolean; options: Array<{ label: string; description?: string }> }>, answers: Array<{ header: string; question: string; selected: string[] }>): Promise<void>
+  prepareProductionQuestion(sessionId: string, questions: ProductionQuestions): (answers: ProductionAnswers) => Promise<void>
+  answerProductionQuestion(sessionId: string, questions: ProductionQuestions, answers: ProductionAnswers, binding?: ProductionQuestionBinding): Promise<void>
   load(sessionId: string): Promise<void>
   /**
    * 通知流断开又接上后补读：读过的画布换成设计能力手里的最新版（读的同时到了更新的就不动），
@@ -202,17 +206,45 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     if (input && sameProductionVideoInput(input, frame.input)) productionVideoFrames.set(sessionId, structuredClone(frame))
   },
   releaseProductionVideoFrame: (sessionId, confirmationId) => { if (productionVideoFrames.get(sessionId)?.confirmationId === confirmationId) productionVideoFrames.delete(sessionId) },
-  answerProductionQuestion: async (sessionId, questions, answers) => {
-    if (!questions.some(question => ['目标片长', '画面比例', '输出分辨率', '生成声音', '稿件确认', '角色图确认', '画面确认', '视频确认', '生成内容', '生成费用', '制作参数'].includes(question.header))) return
+  prepareProductionQuestion: (sessionId, questions) => {
+    const epoch = generationEpoch
+    const captured = structuredClone(questions)
+    const bind = (document?: CanvasDocument): ProductionQuestionBinding | undefined => {
+      const roots = document?.nodes.filter(node => node.type === 'text' && node.production?.confirmation?.questions.every(expected => captured.some(actual => productionQuestionMatches(expected, actual)))) ?? []
+      if (roots.length > 1) throw new Error('制作确认来源不唯一，请取消并让 Agent 重新读取制作记录')
+      const root = roots[0]
+      return root?.type === 'text' ? { rootId: root.id, confirmationId: root.production!.confirmation!.id } : undefined
+    }
+    const displayedDocument = get().documents[sessionId]
+    const pending = (async () => {
+      const displayed = bind(displayedDocument)
+      const { document } = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
+      if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
+      const latest = bind(document)
+      if (displayed && (!latest || latest.rootId !== displayed.rootId || latest.confirmationId !== displayed.confirmationId)) throw new Error('制作确认已变化，本次回答尚未保存，请取消并重新核对最新内容')
+      return latest
+    })()
+    void pending.catch(() => {})
+    return async answers => {
+      const binding = await pending
+      if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
+      await get().answerProductionQuestion(sessionId, captured, answers, binding)
+    }
+  },
+  answerProductionQuestion: async (sessionId, questions, answers, binding) => {
     const epoch = generationEpoch
     const { document } = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
     if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
     const matches = document.nodes.filter(node => node.type === 'text' && node.production?.confirmation?.questions.every(expected => questions.some(actual => productionQuestionMatches(expected, actual))))
-    if (!matches.length) return
+    if (!matches.length) {
+      if (binding || document.nodes.some(node => node.type === 'text' && node.production?.confirmation?.questions.some(expected => questions.some(actual => expected.header === actual.header)))) throw new Error('制作确认已变化，本次回答尚未保存，请取消并重新核对最新内容')
+      return
+    }
     if (matches.length !== 1) throw new Error('制作确认来源不唯一，请取消并让 Agent 重新读取制作记录')
     const root = matches[0]!
     if (root.type !== 'text') return
     const confirmation = root.production!.confirmation!
+    if (binding && (root.id !== binding.rootId || confirmation.id !== binding.confirmationId)) throw new Error('制作确认已变化，本次回答尚未保存，请取消并重新核对最新内容')
     const approvingImage = ['image_review', 'video_review'].includes(confirmation.kind) && confirmation.questions.some(question => answers.some(answer => answer.question === question.question && answer.selected.includes(question.options[0]!.label)))
     const displayedRoot = get().documents[sessionId]?.nodes.find(node => node.id === root.id)
     if (approvingImage && (displayedRoot?.type !== 'text' || displayedRoot.production?.confirmation?.id !== confirmation.id)) throw new Error('实际验收图片尚未就绪，请等待图片显示后再确认；也可以暂不确认。')
@@ -223,7 +255,9 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       reviewFrame = { input: cached.input, data_url: cached.dataUrl }
     }
     try {
-      await get().production(sessionId, { root_id: root.id, action: 'answer_confirmation', confirmation_id: confirmation.id, expected_revision: confirmation.revision, answers, ...(reviewFrame ? { review_frame: reviewFrame } : {}) })
+      const saved = await get().production(sessionId, { root_id: root.id, action: 'answer_confirmation', confirmation_id: confirmation.id, expected_revision: confirmation.revision, answers, ...(reviewFrame ? { review_frame: reviewFrame } : {}) })
+      const savedRoot = saved.nodes.find(node => node.id === root.id)
+      if (savedRoot?.type !== 'text' || !savedRoot.production || savedRoot.production.revision <= confirmation.revision || savedRoot.production.confirmation?.id === confirmation.id) throw new Error('制作服务未返回已保存的确认状态，请保留当前问题并重试')
       get().releaseProductionVideoFrame(sessionId, confirmation.id)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

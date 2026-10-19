@@ -16,7 +16,7 @@ export interface StoryGroupInput {
 /** 用来源与类别定位系统分组，标题只用于展示；重命名和重试都不会串到其他剧本。 */
 export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput): { group?: GroupCanvasNode; operation?: CanvasOperation; grouped_node_ids: string[]; preserved_node_ids: string[] } {
   const fail = (): never => { throw new CanvasError('invalid_canvas_story_group') }
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['source_node_id', 'kind', 'node_ids', 'placement_node_id', 'segment_id', 'segment_title'].includes(key)) || typeof input.source_node_id !== 'string' || typeof input.kind !== 'string' || !Object.hasOwn(GROUP_LABELS, input.kind) || !Array.isArray(input.node_ids) || !input.node_ids.length || input.node_ids.length > MAX_CANVAS_GROUP_MEMBERS || input.node_ids.some(id => typeof id !== 'string') || new Set(input.node_ids).size !== input.node_ids.length || input.node_ids.includes(input.source_node_id)) return fail()
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['source_node_id', 'kind', 'node_ids', 'placement_node_id', 'segment_id', 'segment_title'].includes(key)) || typeof input.source_node_id !== 'string' || typeof input.kind !== 'string' || !Object.hasOwn(GROUP_LABELS, input.kind) || !Array.isArray(input.node_ids) || !input.node_ids.length && input.kind !== 'clips' || input.node_ids.length > MAX_CANVAS_GROUP_MEMBERS || input.node_ids.some(id => typeof id !== 'string') || new Set(input.node_ids).size !== input.node_ids.length || input.node_ids.includes(input.source_node_id)) return fail()
   if (input.kind === 'clips' ? typeof input.segment_id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.segment_id) || input.segment_title !== undefined && (typeof input.segment_title !== 'string' || !input.segment_title.trim() || input.segment_title.length > 100) : input.segment_id !== undefined || input.segment_title !== undefined) return fail()
   const byId = new Map(document.nodes.map(node => [node.id, node]))
   const source = byId.get(input.source_node_id)
@@ -47,7 +47,7 @@ export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput)
   const members = nodes.filter(node => !node.groupId || node.groupId === id)
   const added = members.filter(node => node.groupId !== id)
   const result = { grouped_node_ids: members.map(node => node.id), preserved_node_ids: preserved.map(node => node.id) }
-  if (!added.length) return { ...result, ...(existing ? { group: existing } : {}) }
+  if (!added.length && (existing || input.node_ids.length)) return { ...result, ...(existing ? { group: existing } : {}) }
   const anchor = visiblePlacementSource(document, placement)
   const excluded = new Set(added.map(node => node.id))
   const group: GroupCanvasNode = existing ?? {
@@ -58,7 +58,7 @@ export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput)
     width: 300, height: 220, zIndex: Math.max(-1, ...document.nodes.map(node => node.zIndex)) + 1,
   }
   const operations: CanvasAtomicOperation[] = existing ? [] : [{ type: 'node.create', node: group }]
-  if (['storyboards', 'clips'].includes(input.kind)) {
+  if (['storyboards', 'clips'].includes(input.kind) && added.length) {
     const placed = document.nodes.filter(node => node.groupId === id)
     const size = { width: Math.max(...[...placed, ...added].map(node => node.width)), height: Math.max(...[...placed, ...added].map(node => node.height)) }
     const collator = new Intl.Collator('zh-CN', { numeric: true })

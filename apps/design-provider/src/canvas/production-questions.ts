@@ -1,4 +1,4 @@
-import { productionVideoInput, productionState, productionExecution, productionNeedsImageReview, type CanvasDocument, type TextCanvasNode, type ProductionConfirmation, type ProductionQuestion, type ProductionVideoSettings, type VideoModelConfig, type VideoMode } from '@monkeyai/protocol'
+import { productionVideoInput, productionState, productionExecution, type CanvasDocument, type TextCanvasNode, type ProductionConfirmation, type ProductionQuestion, type ProductionVideoSettings, type VideoModelConfig, type VideoMode } from '@monkeyai/protocol'
 
 export type ProductionVideoConfig = Pick<VideoModelConfig, 'modes' | 'params'> & Partial<Omit<VideoModelConfig, 'modes' | 'params'>>
 const fail = (reason: string): never => { throw new Error(reason) }
@@ -45,7 +45,7 @@ export function buildProductionConfirmation(root: TextCanvasNode, document: Canv
     return { kind, jobIds: [job.id], questions: [q('视频确认', `「${job.title}」已生成。请播放实际视频，核对完整动作/对白、人物道具和场景，并检查自动截取的实际剪辑尾帧（出点${input.cutMs / 1000}秒，不是不用的文件余段）。确认表示认可实际镜尾可供下一段衔接；有偏差请先说明修改或调整计划。未确认不准备下一段或装配；重做保留原片，并另行说明和确认要重新生成的内容。`, adopt)] }
   }
   if (kind === 'image_review') {
-    const jobs = production.jobs.filter(job => productionNeedsImageReview(job, document.nodes))
+    const jobs = production.jobs.filter(job => execution.review_image_job_ids.includes(job.id))
     if (!jobs.length) fail('production_image_review_not_required')
     return { kind, jobIds: jobs.map(job => job.id), questions: [q(jobs.some(job => job.imageRole === 'keyframe' || job.imageRole === 'scene') ? '画面确认' : '角色图确认', `请检查下面实际图片：${jobs.map(job => job.title).join('、')}。肢体数量、关节连接、左右对应、身体比例、人物身份和服装是否正确？首帧还须对照前镜检查食物/道具种类颜色、门窗布局、入场位置、视线与动作进度；正常换机位不改变这些事实。首帧不能提前出现镜尾状态。未确认不生成依赖视频；需要修图时保留原图，另行说明和确认要重新生成的内容。`, adopt)] }
   }

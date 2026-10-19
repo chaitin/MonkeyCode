@@ -243,7 +243,7 @@ export function productionExecution(root: TextCanvasNode, document: CanvasDocume
     approved_job_ids: media.filter(job => job.approved).map(job => job.id),
     reconcile_job_ids: allMedia.filter(productionResultUnknown).map(job => job.id),
     blocked_job_ids: blockedJobs,
-    pending_approval_job_ids: media.filter(job => (!currentVideo || currentChain.has(job.id)) && productionNeedsApproval(job, document.nodes)).map(job => job.id),
+    pending_approval_job_ids: media.filter(job => (!currentVideo || currentChain.has(job.id)) && (job.kind !== 'video' || dependenciesReady(job)) && productionNeedsApproval(job, document.nodes)).map(job => job.id),
     active_video_job_id: currentVideo?.id,
     active_media_job_ids: media.filter(job => !currentVideo || currentChain.has(job.id)).map(job => job.id),
     start_choice_job_id: startVideo?.id,

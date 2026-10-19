@@ -42,8 +42,8 @@ test('direct Media MCP cannot submit generation to a production-owned future tar
   const blocked = await f.agentTool(sessionId, 'monkeyai-media', 'media_generate_image', { anchor_node_id: 'future-image', prompt: '直接批量生成未来首帧' })
   assert.equal(blocked.isError, true)
   assert.ok(blocked.text)
-  assert.match(blocked.text, /production_managed_target_use_run/)
-  assert.match(blocked.text, /future-frame/)
+  assert.match(blocked.text, /storyboard_media_requires_production/)
+  assert.match(blocked.text, /canvas_production/)
   assert.match(blocked.text, new RegExp(rootId))
 })
 
