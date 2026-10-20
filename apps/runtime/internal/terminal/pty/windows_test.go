@@ -1,7 +1,7 @@
 //go:build windows
 
 // [INPUT]: 依赖真实 Windows 控制台、当前测试程序及显式提供的 WinPTY 资源。
-// [OUTPUT]: 验证两种原生后端、中文 I/O、尺寸、退出码、Job 回收与阻塞管道取消。
+// [OUTPUT]: 验证两种原生后端、中文 I/O、异步生效的尺寸、退出码、Job 回收与阻塞管道取消。
 // [POS]: Windows 执行探针；交叉编译不等同于这些用例已执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -38,20 +38,37 @@ func TestWindowsTerminalHelper(t *testing.T) {
 		fmt.Printf("CHILD:%d\n", child.Process.Pid)
 		_ = child.Wait()
 	case "interactive":
+		handle, _ := windows.GetStdHandle(windows.STD_OUTPUT_HANDLE)
+		initial, ok := consoleWindowSize(handle)
+		if !ok {
+			os.Exit(93)
+		}
 		fmt.Print("READY\n")
 		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 		if err != nil {
 			os.Exit(92)
 		}
-		handle, _ := windows.GetStdHandle(windows.STD_OUTPUT_HANDLE)
-		var screen windows.ConsoleScreenBufferInfo
-		if err := windows.GetConsoleScreenBufferInfo(handle, &screen); err != nil {
-			os.Exit(93)
+		// ResizePseudoConsole 只向 conhost 的信号线程投递尺寸，可能晚于输入线程交付这一行；
+		// 轮询到尺寸改变再回答，resize 从未生效时仍会报告初始尺寸。
+		size := initial
+		for deadline := time.Now().Add(2 * time.Second); size == initial && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			if size, ok = consoleWindowSize(handle); !ok {
+				os.Exit(93)
+			}
 		}
-		fmt.Printf("SIZE:%d,%d\nANSWER:%s\n", screen.Window.Right-screen.Window.Left+1, screen.Window.Bottom-screen.Window.Top+1, strings.TrimSpace(line))
+		fmt.Printf("SIZE:%d,%d\nANSWER:%s\n", size.Cols, size.Rows, strings.TrimSpace(line))
 		os.Exit(7)
 	}
 	os.Exit(0)
+}
+
+func consoleWindowSize(handle windows.Handle) (Size, bool) {
+	var screen windows.ConsoleScreenBufferInfo
+	if err := windows.GetConsoleScreenBufferInfo(handle, &screen); err != nil {
+		return Size{}, false
+	}
+	return Size{Cols: int(screen.Window.Right-screen.Window.Left) + 1, Rows: int(screen.Window.Bottom-screen.Window.Top) + 1}, true
 }
 
 func windowsBackends(t *testing.T) []Backend {
