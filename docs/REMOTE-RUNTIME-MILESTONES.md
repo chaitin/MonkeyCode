@@ -26,7 +26,7 @@
 ### 1.2 暂缓项与后续范围
 
 - **运行中按轮次安全停止**：当前锁定引擎 `0508ae4b48e1` 已包含 `cancelExecution`，真实模型/MCP 和 runtime 远程 ACP 回归通过；实际发行物与双机 UI 仍待验收。停止当前轮次与后台任务独立停止的语义保持不变，见[交付状态](OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md)。
-- **独立运行与 Mobile**：仍属后续阶段。二期分支先承接一期收尾核验，下一阶段的实现顺序按产品优先级确定。
+- **独立运行与 Mobile**：二期已从独立 runtime 授权开始实施，当前为协议与凭据模块；命令入口、安装身份和服务运行仍待接线。Mobile 随后推进，见第 8、9 节。
 - **远程画布写入、交互浏览器与跨账号执行设备共享**：保留各自的能力边界。应用级账号资源的 C/S 业务与这些执行端能力分开验收。
 
 一期收尾以真实用户流程和故障恢复记录为依据；源码合并、测试包生成和单次连通不等于全部验收完成。核验过程及证据见[双机联调记录](REMOTE-RUNTIME-TESTING.md#2026-10-19一期收尾核验)。
@@ -364,6 +364,12 @@ HTML 资源批次通过目录与编码拒绝、请求关联、容量、超时、
 首期联合验收使用真实 Mac/Win 发行物和第三个控制客户端，覆盖双向继续旧会话、首答竞争、附件与产物，以及控制端退出和目标端退出的不同结果。
 
 ## 8. 独立运行阶段
+
+2026-10-20 开始客户端第二期，第一批落在 `internal/identity`。`AuthorizeDevice` 已实现同源发现、设备码申请、按 interval/slow_down 轮询、授权回执与用户校验，以及失败后的 token 清理；显示回调不含 device_code 或 token。凭据记录实际 clientId，Desktop 与独立授权不能互相覆盖，独立授权族更换不复用旧网关密钥。
+
+本批是可测试的授权模块，还不是可独立部署的产品。`login --device-code --state-dir`、安装身份/SecretSource、独立 serve、status/logout、系统服务和同机接管均未接线，下列交付项继续保持未完成。下一批先完成状态根与凭据目录分离，再接命令和 standalone 发布；不修改由服务端团队负责的代码。
+
+当日只读检查 115 已声明 device_authorization_endpoint、设备码 grant 和 device_grant。该结果只证明发现入口已声明，不证明 monkeyai-runtime 的真实授权和上线已经联合验收。
 
 - [ ] 新增 monkeyai-runtime OAuth client、设备码申请、浏览器确认、轮询兑换和取消恢复。
 - [ ] 安装状态根提供 machine_id、设备密钥与 SecretSource；无 Desktop 也能完成授权和重启。

@@ -8,7 +8,7 @@
 
 2026-10-17 客户端设备工作台调整不新增服务端接口。默认同窗口切换与可选独立窗口复用同一设备、连接和票据协议。账号资源管理复用已有账号 API，目标执行配置与资源准备继续由 runtime 提供。下文既有资源读取与写入代理保留兼容契约，不代表应用资源页面必须经过远程执行设备。
 
-[远程终端方案](REMOTE-TERMINAL-PLAN.md#11-服务端需要修改什么)扩展既有代理：在 `monkeyai_runtime.features` 声明布尔位 `terminal_ws: true`，新增 `/proxy/terminal` 数据 WebSocket 路径，按 session:control 验权并支持 monkeyai.terminal.v1 子协议。执行端 runtime 结合后端可用性和连接权限返回 `_meta.terminal`；Web 校验版本、解析配置及预算，只读取 initialize，不直接读取发现文档。设备、票据、授权与数据库结构沿用。
+服务端团队按[远程终端服务端实施契约](REMOTE-TERMINAL-BACKEND.md)扩展既有代理：在 `monkeyai_runtime.features` 声明布尔位 `terminal_ws: true`，新增 `/proxy/terminal` 数据 WebSocket 路径，按 session:control 验权并支持 monkeyai.terminal.v1 子协议。执行端 runtime 结合后端可用性和连接权限返回 `_meta.terminal`；Web 校验版本、解析配置及预算，只读取 initialize，不直接读取发现文档。设备、票据、授权与数据库结构沿用。
 
 截至 2026-10-18，本仓 runtime 与测试中转已经接线。MonkeyCode 的 `feat/remote-terminal` 工作树在 `0c2f7d16` 上完成代理扩展，真实 PostgreSQL 回归和真实 runtime + Web 客户端跨仓测试通过，覆盖执行、断开保活、续接、接管、尺寸和关闭。本轮未部署 115，不能由这些隔离测试推断线上状态。全量后端测试中的账单统计 404 已在未修改的基线复现，完整套件尚未全绿。
 
@@ -144,6 +144,10 @@ owner 和 grant_id 来自认证。服务端按 owner/machine 查询设备，验�
 `POST /oauth/token` 增加 device_code grant。pending、slow_down、拒绝、过期、重复消费按协议返回。兑换事务锁定申请、确认 owner/device、公钥与权限，签发专用授权族并标 consumed；只有一次成功，提交后响应丢失需重新授权。
 
 成功响应增加 server_id、machine_id、grant_id 和已批准 scope。执行端验证 /api/v1/me 后原子落盘，控制握手证明后才能发布执行服务；待证明授权不能上报为已上线。取消或落盘失败撤销未采用的凭据，--json 不输出秘密。
+
+2026-10-20 客户端授权模块已实现该契约，CLI 和独立安装状态尚未接线。设备码 token 响应须包含非空 access_token/refresh_token、Bearer token_type、正整数 expires_in、上述三个小写 UUID 和空格分隔的 scope 字符串。client 将调用方请求的 scopes 作为必需权限；批准集合不匹配会拒绝采用并撤销已取得的 token。发现、验证地址和 token/revoke 端点必须与配置的 server 同源；设备码流程不跟随重定向、不猜测未声明的设备授权入口。
+
+interval 省略时使用 5 秒，slow_down 每次增加 5 秒；expires_in 和 interval 使用整数秒，设备码有效期客户端最多接受一小时。尚未兑换时取消只停止轮询，待服务端申请记录到期；已经取得 token 后，用户校验、归属校验、保存失败或取消会撤销该 token。兑换网络失败不自动重新申请设备码，也不把未知结果当成成功。
 
 同设备重授权保留安装身份和公钥，替换专用执行授权。同机托管接管沿用原 machine_id、私钥和会话数据，先停止旧执行进程，再经新独立授权证明切换 deployment_mode；解绑原 host_grant_id，但不撤销 Desktop 自身的用户授权。
 

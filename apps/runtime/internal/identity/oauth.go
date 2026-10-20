@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 discovery.go 的 OAuth 端点与 Desktop 权限，以及 HTTP 和 token 类型。
-// [OUTPUT]: 提供 token 兑换、刷新和撤销；登录兑换仅记录已知权限，不记录凭据。
-// [POS]: identity 的 OAuth 凭据传输层；限制跨源跳转，错误只保留已归一化的代码。
+// [INPUT]: 依赖 discovery.go 的 OAuth 端点、client 归属、Desktop 权限，以及 HTTP 和 token 类型。
+// [OUTPUT]: 按实际 client 兑换、刷新和撤销 token；登录兑换仅记录已知权限，不记录凭据。
+// [POS]: identity 的 OAuth 凭据传输层；独立凭据不跨源或跟随重定向，错误只保留已归一化的代码。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
@@ -64,7 +64,21 @@ func originOf(value string) string {
 
 // RefreshTokens 用 refresh token 换一套新 token。
 func RefreshTokens(ctx context.Context, endpoints Endpoints, refreshToken string) (*TokenSet, error) {
-	return tokenRequest(ctx, endpoints.Token, url.Values{"grant_type": {"refresh_token"}, "client_id": {ClientID}, "refresh_token": {refreshToken}}, nil)
+	if !validClient(endpoints.ClientID) {
+		return nil, errCredentialClient
+	}
+	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {oauthClient(endpoints.ClientID)}, "refresh_token": {refreshToken}}
+	if endpoints.ClientID == RuntimeClientID {
+		if !deviceURL(endpoints.ServerURL, endpoints.Token, false) {
+			return nil, deviceOAuthError("invalid_device_endpoint")
+		}
+		body, err := deviceJSON(ctx, endpoints.Token, form, "")
+		if err != nil {
+			return nil, err
+		}
+		return parseOAuthTokens(body)
+	}
+	return tokenRequest(ctx, endpoints.Token, form, nil)
 }
 
 // tokenRequest 向 token 端点换一套 token；登录调用方可记录已知权限，服务端原文不进日志。
@@ -89,10 +103,9 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values, log fun
 		}
 		return nil, &OAuthError{Code: code, Message: fmt.Sprintf("token endpoint returned %d", response.StatusCode)}
 	}
-	access, ok1 := body["access_token"].(string)
-	refresh, ok2 := body["refresh_token"].(string)
-	if !ok1 || !ok2 {
-		return nil, &OAuthError{Code: "invalid_token_response", Message: "token response is missing access_token or refresh_token"}
+	tokens, err := parseOAuthTokens(body)
+	if err != nil {
+		return nil, err
 	}
 	if log != nil {
 		state, scope := "omitted", ""
@@ -104,6 +117,15 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values, log fun
 		}
 		log(fmt.Sprintf("oauth login token: scope=%s granted_desktop_scope=%q", state, scope))
 	}
+	return tokens, nil
+}
+
+func parseOAuthTokens(body map[string]any) (*TokenSet, error) {
+	access, ok1 := body["access_token"].(string)
+	refresh, ok2 := body["refresh_token"].(string)
+	if !ok1 || !ok2 || access == "" || refresh == "" {
+		return nil, &OAuthError{Code: "invalid_token_response", Message: "token response is missing access_token or refresh_token"}
+	}
 	expiresIn := 1800.0
 	if value, ok := body["expires_in"].(float64); ok && value > 0 {
 		// 离谱的到期时间按十年算：溢出会让到期时刻落到过去，每次调用都去续期
@@ -114,13 +136,21 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values, log fun
 
 // RevokeToken 撤销一个 token；失败不影响本地退出。
 func RevokeToken(ctx context.Context, endpoints Endpoints, token string) {
-	form := url.Values{"token": {token}, "client_id": {ClientID}}
+	if !validClient(endpoints.ClientID) || endpoints.ClientID == RuntimeClientID && !deviceURL(endpoints.ServerURL, endpoints.Revoke, false) {
+		return
+	}
+	form := url.Values{"token": {token}, "client_id": {oauthClient(endpoints.ClientID)}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoints.Revoke, strings.NewReader(form.Encode()))
 	if err != nil {
 		return
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response, err := httpClient.Do(request)
+	client := *httpClient
+	if endpoints.ClientID == RuntimeClientID {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client.Jar = nil
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return
 	}

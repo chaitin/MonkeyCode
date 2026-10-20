@@ -1,5 +1,5 @@
 // [INPUT]: 依赖所选 server 的 OAuth 元数据、同源 HTTP 客户端与登录取消信号。
-// [OUTPUT]: 提供有界完整文档解析、兼容的 DiscoverEndpoints，以及新登录的传输重试与明确失败。
+// [OUTPUT]: 提供携带 client 归属的端点类型、有界完整文档解析，以及新登录的传输重试与明确失败。
 // [POS]: identity 的端点与权限发现边界；登录拒绝静默降级，续期与撤销保留约定端点回退。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -20,6 +20,8 @@ import (
 // Endpoints 是登录、续期与撤销用到的 OAuth 端点；Scope 只用于新登录授权。
 // Settled 表示服务器明确答复过，供已有身份缓存端点。
 type Endpoints struct {
+	ClientID  string
+	ServerURL string
 	Authorize string
 	Token     string
 	Revoke    string
@@ -71,7 +73,7 @@ func DiscoverEndpoints(ctx context.Context, serverURL string) Endpoints {
 }
 
 func discoverEndpoints(ctx context.Context, serverURL string) endpointDiscovery {
-	out := endpointDiscovery{endpoints: Endpoints{Authorize: serverURL + "/oauth/authorize", Token: serverURL + "/oauth/token", Revoke: serverURL + "/oauth/revoke", Settled: true}}
+	out := endpointDiscovery{endpoints: Endpoints{ServerURL: serverURL, Authorize: serverURL + "/oauth/authorize", Token: serverURL + "/oauth/token", Revoke: serverURL + "/oauth/revoke", Settled: true}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/.well-known/oauth-authorization-server", nil)
 	if err != nil {
 		out.reason = "invalid_request"

@@ -12,6 +12,14 @@ OhMyAgent 的 `4333966` 已实现按执行轮次取消，当前锁定提交 `050
 
 此前“等待引擎交付”已不适用于当前源码。执行设备必须运行包含新引擎的版本；仅更新控制端无法补齐能力。当前验证使用本机签名租约和模型服务，没有新增正式中转、Mac/Win 安装包或双机 UI 验收记录。运行命令与交付边界见[条件取消交付状态](OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md)。
 
+### 2026-10-20：二期独立设备授权模块
+
+客户端 `internal/identity` 新增设备码授权与专用 client 归属。真实 HTTP 替身验证申请表单、缺省 interval、pending/slow_down、过期、取消、授权回执与用户校验、错误清理、跨源/重定向和响应预算。凭据沿用 AES-GCM 信封，新增 clientId/deviceGrant；独立授权与 Desktop 不能互相读取或覆盖，刷新与撤销沿用实际 client。取锁失败不绕过事务，授权族更换不继承旧网关密钥。
+
+当日只读发现确认 115 已声明设备授权入口和 grant，但没有向 115 发起设备授权、兑换 token 或修改服务端。本轮不是 headless 上线验收：安装身份与密钥来源、--state-dir 命令、独立 serve 和系统服务仍待接线。
+
+验证：Go 全量测试最终通过，identity、CLI、controlplane、remote 的相关竞态回归与 go vet 通过。首次全量曾有一次 `TestServicePublishesOnlyWhenEnabledAndReconnectsSameProcess` 的 TempDir 清理失败；当前和提交前基线各重复该用例 30 次均通过，最终全量也通过，尚不能据此确认那次清理失败的根因。新增并发刷新/重授权用例另经 identity 竞态回归通过。
+
 ### 2026-10-20：发现恢复与重连文件域名修正
 
 review 复现了两处缺口：一次无效发现响应或暂时缺少托管能力，会使后台循环永久停止；真实 Desktop 重连可能复用旧文件域名，而原 Go 回归主动换票，没有覆盖宿主缓存。
