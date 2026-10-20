@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖系统 tar、临时目录与一个最小归档。
- * [OUTPUT]: 验证 extractArchive 在目标路径含盘符风格字符时仍能解压，且只取指定成员。
- * [POS]: Win7 解包助手回归；防止有人改回 `tar -C <绝对路径>` 的写法。
+ * [OUTPUT]: 验证 extractArchive 在盘符样式路径下解压、按成员筛选与排除。
+ * [POS]: Win7 解包助手回归；防止改回 `tar -C <绝对路径>`，也防止符号链接重新让 Windows 解包失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { extractArchive } from './tar-extract.mjs'
@@ -47,4 +47,24 @@ test('只解出指定的成员', () => {
   extractArchive(archive, destination, { members: ['tree/package/deps/LICENSE'] })
   assert.ok(existsSync(join(destination, 'tree/package/deps/LICENSE')))
   assert.equal(existsSync(join(destination, 'tree/package/keep.txt')), false)
+})
+
+test('排除指定成员：Windows 上的符号链接不会让整次解包失败', t => {
+  const { base, destination } = windowsishDirectory()
+  const source = join(base, 'linked')
+  mkdirSync(join(source, 'pkg/brew'), { recursive: true })
+  writeFileSync(join(source, 'pkg/brew/formula.rb'), 'ruby')
+  writeFileSync(join(source, 'Cargo.lock'), 'lock')
+  try {
+    symlinkSync('pkg/brew', join(source, 'HomebrewFormula'))
+  } catch {
+    return t.skip('当前用户/平台不允许创建符号链接，无法构造夹具')
+  }
+  const archive = join(base, 'linked.tar.gz')
+  execFileSync('tar', ['-czf', archive, '-C', base, 'linked'])
+
+  extractArchive(archive, destination, { exclude: ['linked/HomebrewFormula'] })
+  assert.equal(existsSync(join(destination, 'linked/HomebrewFormula')), false)
+  assert.equal(readFileSync(join(destination, 'linked/Cargo.lock'), 'utf8'), 'lock')
+  assert.equal(readFileSync(join(destination, 'linked/pkg/brew/formula.rb'), 'utf8'), 'ruby')
 })

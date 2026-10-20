@@ -46,7 +46,9 @@ export async function buildWin7Ripgrep({ output = ripgrepOutput } = {}) {
   const staging = mkdtempSync(join(cache, 'source-'))
   const source = join(staging, 'ripgrep-14.1.1')
   try {
-    extractArchive(archive, staging)
+    // HomebrewFormula 是指向 pkg/brew 的符号链接，Windows runner 没有创建链接的权限；
+    // 它不参与编译，解包时直接排除
+    extractArchive(archive, staging, { exclude: ['ripgrep-14.1.1/HomebrewFormula'] })
     if (digest(readFileSync(join(source, 'Cargo.lock'))) !== ripgrepLock.cargoLockSha256) throw new Error('Unexpected ripgrep Cargo.lock')
     const target = join(staging, 'target')
     const { env, record: msvc } = rustBuildEnvironment(ripgrepLock.rust, source, target)
