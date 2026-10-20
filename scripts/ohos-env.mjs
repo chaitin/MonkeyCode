@@ -6,7 +6,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { accessSync, constants as fsConstants, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './is-main.mjs'
@@ -20,6 +20,23 @@ const OHOS_TARGET = 'aarch64-unknown-linux-ohos'
 const AARCH64 = 0xb7
 const ELF_TLSDESC = 1031n
 const SHT_RELA = 4
+
+/** 文件存在但当前用户打不开；root 下恒为 false（root 不受权限位限制） */
+export function inaccessible(file, mode = fsConstants.R_OK) {
+  try {
+    accessSync(file, mode)
+    return false
+  } catch (error) {
+    return error.code !== 'ENOENT'
+  }
+}
+
+/** 报「缺少」还是「没权限」：两者在 Node 里都表现为 existsSync 为 false，很容易误判成镜像没装好 */
+function fileProblem(label, file, mode = fsConstants.R_OK) {
+  if (!existsSync(file)) return `缺少 ${label}：${file}`
+  if (inaccessible(file, mode)) return `${label} 存在但当前用户（uid ${process.getuid?.() ?? '?'}）没有访问权限：${file}`
+  return undefined
+}
 
 /** 镜像里 Electron OHOS 运行时的关键文件；任一项缺失说明 runtime 包不完整或版本不对 */
 export const RUNTIME_FILES = [
@@ -73,14 +90,16 @@ export function sdkProblems(project, environment = process.env) {
   }
 
   const problems = []
+  // clang 与 hvigorw 需要执行位，其余文件只要可读
   const required = [
-    ['clang', join(native, 'llvm/bin/clang')],
-    ['clang++', join(native, 'llvm/bin/clang++')],
+    ['clang', join(native, 'llvm/bin/clang'), fsConstants.R_OK | fsConstants.X_OK],
+    ['clang++', join(native, 'llvm/bin/clang++'), fsConstants.R_OK | fsConstants.X_OK],
     ['node_api.h', join(native, 'sysroot/usr/include/node_api.h')],
     ['hap-sign-tool.jar', join(native, '..', 'toolchains/lib/hap-sign-tool.jar')],
   ]
-  for (const [name, file] of required) {
-    if (!existsSync(file)) problems.push(`OHOS SDK 不完整，缺少 ${name}：${file}（检查 DEVECO_HOME）`)
+  for (const [name, file, mode] of required) {
+    const problem = fileProblem(name, file, mode)
+    if (problem) problems.push(`${problem}（检查 DEVECO_HOME 与镜像内的读权限）`)
   }
 
   const metadata = join(native, 'oh-uni-package.json')
@@ -90,6 +109,8 @@ export function sdkProblems(project, environment = process.env) {
   }
   if (!existsSync(metadata)) {
     problems.push(`SDK 缺少 ${metadata}：无法确认 API 级别与 compatibleSdkVersion 配套`)
+  } else if (inaccessible(metadata)) {
+    problems.push(`SDK 元数据不可读（当前用户没有权限）：${metadata}`)
   } else {
     const api = sdkApi(readFileSync(metadata, 'utf8'), metadata)
     if (api < compatible) problems.push(`SDK API ${api} 低于 build-profile 的 compatibleSdkVersion(${compatible})`)
@@ -100,8 +121,18 @@ export function sdkProblems(project, environment = process.env) {
     problems.push('未设置 HARMONY_RUNTIME_DIR：需要 harmonyos-app-builder 镜像提供 Electron OHOS 运行时')
   } else {
     for (const relative of RUNTIME_FILES) {
-      const file = join(runtime, relative)
-      if (!existsSync(file)) problems.push(`Electron OHOS 运行时不完整，缺少 ${file}`)
+      const problem = fileProblem('Electron OHOS 运行时文件', join(runtime, relative))
+      if (problem) problems.push(problem)
+    }
+  }
+
+  // 容器 uid 与 workspace 属主不一致时，pnpm store 与 node_modules 的属主会混在一起，
+  // 同一台 runner 上的后续 job 连 git clean 都做不了。
+  const workspace = environment.GITHUB_WORKSPACE?.trim()
+  if (workspace && existsSync(workspace) && typeof process.getuid === 'function') {
+    const owner = statSync(workspace).uid
+    if (owner !== process.getuid()) {
+      problems.push(`当前用户（uid ${process.getuid()}）不是 workspace 属主（uid ${owner}）：容器应以 runner 用户的 uid 运行（--user / 镜像 USER）`)
     }
   }
   return problems

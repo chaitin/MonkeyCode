@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { RUNTIME_FILES, OHOS_ARTIFACTS, artifactProblems, compatibleApi, elfTargetProblems, sdkApi, sdkProblems, tlsDescCount, toolchainProblems } from './ohos-env.mjs'
@@ -37,6 +37,8 @@ function fakeSdk(project) {
     join(native, 'oh-uni-package.json'),
     join(deveco, 'sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar'),
   ]) touch(file)
+  // clang 需要执行位：预检按 R_OK|X_OK 判定，缺执行位会被判成"没有访问权限"
+  for (const file of ['llvm/bin/clang', 'llvm/bin/clang++']) chmodSync(join(native, file), 0o755)
   writeFileSync(join(native, 'oh-uni-package.json'), '{ "apiVersion": "26" }')
 
   const runtime = join(deveco, 'electron-runtime')
@@ -61,11 +63,11 @@ test('环境齐全时不报问题，缺一项就点名具体文件', () => {
 
   const broken = { ...environment, HARMONY_RUNTIME_DIR: join(environment.DEVECO_HOME, 'nowhere') }
   const problems = sdkProblems(project, broken)
-  assert.equal(problems.filter(problem => problem.includes('Electron OHOS 运行时不完整')).length, RUNTIME_FILES.length)
+  assert.equal(problems.filter(problem => problem.includes('Electron OHOS 运行时文件')).length, RUNTIME_FILES.length)
 
   const native = join(environment.DEVECO_HOME, 'sdk/default/openharmony/native')
   rmSync(join(native, 'llvm/bin/clang'))
-  assert.deepEqual(sdkProblems(project, environment), [`OHOS SDK 不完整，缺少 clang：${join(native, 'llvm/bin/clang')}（检查 DEVECO_HOME）`])
+  assert.deepEqual(sdkProblems(project, environment), [`缺少 clang：${join(native, 'llvm/bin/clang')}（检查 DEVECO_HOME 与镜像内的读权限）`])
 })
 
 test('SDK API 低于兼容级别或签名版本不一致都会被拒绝', () => {
@@ -77,6 +79,18 @@ test('SDK API 低于兼容级别或签名版本不一致都会被拒绝', () => 
   const problems = sdkProblems(project, environment)
   assert.ok(problems.some(problem => problem.includes('与签名脚本的 20 不一致')))
   assert.ok(problems.some(problem => problem.includes('SDK API 19 低于')))
+})
+
+test('文件存在但当前用户打不开时报权限，而不是报缺少', t => {
+  if (process.getuid?.() === 0) return t.skip('root 不受权限位限制')
+  const project = temporaryProject()
+  const environment = fakeSdk(project)
+  const native = join(environment.DEVECO_HOME, 'sdk/default/openharmony/native')
+  chmodSync(join(native, 'sysroot/usr/include/node_api.h'), 0o000)
+  const problems = sdkProblems(project, environment)
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /node_api\.h 存在但当前用户/)
+  assert.doesNotMatch(problems[0], /缺少/)
 })
 
 test('工具链按固定版本与 OHOS target 核对，找不到命令时报告而不是崩溃', () => {

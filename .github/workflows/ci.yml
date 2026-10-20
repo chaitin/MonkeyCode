@@ -262,10 +262,9 @@ jobs:
       # SDK 兼容级别与 Electron 运行时必须配套，升级时改这里与 desktop.yml 并重建镜像。
       # 不给 credentials：镜像在阿里云私有仓库，凭据由 runner 上的 docker login 提供。
       image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
-      # 与 runner 用户同 uid/gid：镜像默认 root，会在共享 workspace 里留下 root 属主的 node_modules，
-      # 同一台 runner 上后续 job（ci 用户）连 checkout 的 git clean 都做不了。
-      # 1001 与 monkeyai-ci 镜像的 RUNNER_UID/RUNNER_GID 默认值一致，runner 用户必须也是 1001。
-      options: --init --user 1001:1001
+      # 不写 --user：镜像自己以 ci(1001) 运行，与 runner 用户一致。这里再写一遍只会多一个
+      # 需要同步的地方；uid 不一致时 ohos-env.mjs 会比对 workspace 属主并直接失败。
+      options: --init
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
