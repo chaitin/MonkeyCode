@@ -690,3 +690,83 @@ test('office/pdf attachment chips open the workspace preview, other files stay p
   await React.act(async () => { (bubble.querySelector('[aria-label="报告.xlsx"]') as HTMLButtonElement).click() })
   assert.deepEqual(opened, [['.monkeyai/uploads/attachment-1/1-report.xlsx', '报告.xlsx']], 'opens the workspace path with the original attachment name as label')
 })
+
+// 远程目标先上传附件再入队：入队确认前，用户发出的内容要立刻在消息流里占位并显示上传进度，不能让输入框清空后一片空白。
+test('a local submission is shown with upload progress until the queue records it', async t => {
+  const dom = createMarkdownDom()
+  const { create } = createRequire(import.meta.url)('zustand')
+  const { createRoot } = await import('react-dom/client')
+  const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    // 占位里的图片要走宿主预览：这里把来源种类记在 DOM 上核对
+    '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name, source }: { name: string; source: { kind: string } }) => React.createElement('span', { className: 'attachment-image', 'data-kind': source.kind }, name) },
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true, scrollToBottom: async () => {} }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
+    './AssistantMessage': { AssistantMessage: () => React.createElement('p', null, 'Reply') },
+    './ReplyFiles': { ReplyFiles: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => React.createElement('span', { className: 'activity' }, 'activity') },
+  })
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  let view: SessionView = emptyView('s', '/w')
+  const render = async (patch: Partial<SessionView>) => React.act(async () => {
+    view = { ...view, ...patch }
+    useSessions.setState({ views: { s: view } })
+    root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
+  })
+  const submission = { id: 'q1', text: 'Review this', attachments: [{ name: 'report.pdf', uri: 'monkeyai-upload-source:report' }, { name: 'shot.png', uri: 'monkeyai-upload-source:shot' }, { name: 'old.png', uri: 'old.png', fileRef: { serverId: 'srv', userId: 'u', machineId: 'm', sessionId: 's', path: 'old.png' } }] }
+  await render({ sending: true, submission })
+  const local = () => container.querySelector('[data-message-id="submission:q1"]')
+  assert.equal(local()?.getAttribute('data-role'), 'user')
+  assert.match(local()!.textContent!, /Review this/)
+  assert.match(local()!.textContent!, /report.pdf/)
+  assert.match(local()!.querySelector('[role="status"]')!.textContent!, /session.queue.submitting/)
+  assert.doesNotMatch(container.textContent!, /session.empty/)
+  const kinds = Object.fromEntries([...local()!.querySelectorAll('.attachment-image')].map(node => [node.textContent, node.getAttribute('data-kind')]))
+  assert.deepEqual(kinds, { 'shot.png': 'host', 'old.png': 'workspace' }, 'local files preview through the host like the composer thumbnail; reused device files go to the device')
+
+  await render({ submission: { ...submission, upload: { index: 1, count: 2, sent: 3 * 1024 * 1024, total: 10 * 1024 * 1024 } } })
+  assert.match(local()!.querySelector('[role="status"]')!.textContent!, /session.queue.uploadingMany index=1 count=2 sent=3.0 MB total=10.0 MB/)
+  await render({ submission: { ...submission, upload: { index: 1, count: 1, sent: 0, total: 512 } } })
+  assert.match(local()!.querySelector('[role="status"]')!.textContent!, /session.queue.uploading .*sent=0 B total=512 B/)
+  // 最后一个字节也确认后，剩下的是完成受理和入队：回到普通的「正在发送」
+  await render({ submission: { ...submission, upload: { index: 2, count: 2, sent: 512, total: 512 } } })
+  assert.match(local()!.querySelector('[role="status"]')!.textContent!, /session.queue.submitting/)
+
+  // 运行中发送：占位排在这一轮的活动行之后，这条消息会进待发送列表，不是对当前回复的打断
+  await render({ status: 'running', messages: [{ id: 'a1', role: 'assistant', at: 1, parts: [{ type: 'text', text: 'Reply' }] }] })
+  const activity = container.querySelector('.message-activity-slot')!
+  assert.ok(activity, 'the live reply keeps its activity line while a local submission waits')
+  assert.equal(activity.compareDocumentPosition(local()!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  await render({ status: 'idle', messages: [] })
+
+  // 队列记下这条消息后由队列气泡接手，同一条消息只显示一个气泡
+  await render({ queue: { paused: false, submittingId: 'q1', messages: [{ id: 'q1', text: 'Review this', attachments: [{ name: 'report.pdf', path: 'uploads/report.pdf', isImage: false }] }] } })
+  assert.equal(local(), null)
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
+  assert.ok(container.querySelector('[data-message-id="submitting:q1"]'))
+
+  await render({ queue: undefined, submission: undefined, sending: false })
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 0)
+  await render({ submission, newerCursor: 'history' })
+  assert.equal(local(), null, 'the placeholder belongs at the live tail, not inside older history')
+  assert.deepEqual(view.messages, [], 'the placeholder never creates a history record')
+
+  // 引擎回显比入队回执先到：历史里已有这条消息时占位让位，不出现两个气泡
+  await render({ newerCursor: null, submission, queue: { paused: false, messages: [] }, messages: [{ id: 'u1', queueMessageId: 'q1', role: 'user', at: 2, parts: [{ type: 'text', text: 'Review this' }] }] })
+  assert.equal(local(), null)
+  assert.equal(container.querySelectorAll('.chat-message[data-role="user"]').length, 1)
+})

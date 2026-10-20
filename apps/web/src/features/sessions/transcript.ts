@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化媒体选择，保留设备文件引用。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化媒体选择，保留设备文件引用；给出队列尚未记录的本地提交。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { CanvasNodeReference, DeviceFileRef } from '@monkeyai/protocol'
 import { codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
-import type { HistoryLoad, LoadedPage, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
+import type { HistoryLoad, LoadedPage, LocalSubmission, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 
 // 会话投影的纯函数 reducer：输入旧 view 和一条通知，输出新 view，不碰 store，也不发请求。
 // 正文、思考、工具按事件顺序追加为 parts，只合并相邻的同类文本块；工具后续更新只改工具数据，不改块的位置。
@@ -73,6 +73,21 @@ export function userMessageBody(text: string) {
 /** 正在提交的普通消息显示在消息流里；队列仍负责持久化，收到引擎回显后才进入正式历史。 */
 export function submittingMessage(queue?: SessionQueueSnapshot, messages: ViewMessage[] = []) {
   return queue?.messages.find(message => message.id === queue.submittingId && !message.steer && !messages.some(record => record.id === queue.submittingMessageId))
+}
+
+/** 入队确认前的本地消息：队列快照或历史一旦带上同 id 的条目，就改由它们显示，不重复占位。 */
+export function localSubmission(view: Pick<SessionView, 'submission' | 'queue' | 'messages'>) {
+  const submission = view.submission
+  if (!submission) return undefined
+  if (view.queue?.messages.some(message => message.id === submission.id)) return undefined
+  if (view.messages.slice(-20).some(message => message.queueMessageId === submission.id)) return undefined
+  return submission
+}
+
+/** 还有字节没被执行设备确认的附件上传；全部确认后剩下的是完成受理和入队，按普通发送显示。 */
+export function submissionUpload(submission: Pick<LocalSubmission, 'upload'>) {
+  const upload = submission.upload
+  return upload && (upload.index < upload.count || upload.sent < upload.total) ? upload : undefined
 }
 
 /** 前端最多累积这么多页历史；再往一端拼就从另一端整页丢弃 */

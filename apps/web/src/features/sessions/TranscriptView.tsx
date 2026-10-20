@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、交互卡片与文件打开回调。
- * [OUTPUT]: 展示消息、输入与交互，支持页面注入独立业务确认卡片，保留文件身份及历史、状态读取重试入口。
+ * [OUTPUT]: 展示消息、入队前的本地提交（含附件上传进度）与交互，支持页面注入独立业务确认卡片，保留文件身份及历史、状态读取重试入口。
  * [POS]: 会话转录视图；每行独立订阅消息，文件读取由预览实体承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
+import { formatBytes } from '@/shared/bytes'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
@@ -30,7 +31,7 @@ import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { replyActivity } from './reply-activity'
 import { ReplyFiles } from './ReplyFiles'
-import { submittingMessage, userMessageBody, visibleUserParts } from './transcript'
+import { localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { mentionSegments } from './mention-query'
 import { pendingSteers, steerWaitReason } from './steer-wait'
 
@@ -113,6 +114,12 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
   const atLatest = view.newerCursor === null
   const submission = atLatest ? submittingMessage(view.queue) : undefined
   const submitting = atLatest ? submittingMessage(view.queue, view.messages) : undefined
+  // 还没拿到入队确认的消息：远程目标先上传附件再入队，上传期间就用它占位并显示进度，不让消息流一片空白
+  const local = atLatest ? localSubmission(view) : undefined
+  const upload = local && submissionUpload(local)
+  const localFooter = upload
+    ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { index: upload.index, count: upload.count, sent: formatBytes(upload.sent), total: formatBytes(upload.total) })
+    : t('session.queue.submitting')
   const running = atLatest && view.status === 'running'
   // 在等用户授权或回答时，活动行说清楚在等谁，不算在等模型
   const attention = view.ask ? 'awaitingApproval' as const : view.question ? 'awaitingInput' as const : undefined
@@ -218,7 +225,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
         </p>
       )}
 
-      {view.messages.length === 0 && !submitting && !view.loading && (
+      {view.messages.length === 0 && !submitting && !local && !view.loading && (
         <Empty>
           <EmptyHeader>
             <EmptyDescription>{t('session.empty')}</EmptyDescription>
@@ -260,6 +267,20 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
       {liveReply && <div className="message-activity-slot"><MessageActivity message={liveReply} activity={replyActivity(liveReply.parts, view.toolCalls)} attention={attention} /></div>}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
+      {/* 入队确认前的本地消息排在这一轮和已送达的插入消息之后：空闲时它马上成为提交中的气泡，运行中它会进待发送列表。
+          附件还在本机，图片按草稿里的宿主预览显示，文件不可点开 */}
+      {local && <UserMessage
+        sessionId={view.id}
+        id={`submission:${local.id}`}
+        local
+        template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
+        parts={[
+          ...(local.text ? [{ type: 'text' as const, text: local.text }] : []),
+          ...local.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })),
+        ]}
+      >
+        <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{localFooter}</div>
+      </UserMessage>}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
         <Alert variant="destructive" className="mr-12">
@@ -335,7 +356,8 @@ function splitDesignPreferenceTags(preference: string) {
   return tags.length > 0 ? tags : [preference]
 }
 
-function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
+/** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览（和输入框缩略图同一份缓存），不向执行设备要文件 */
+function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
   const { t } = useTranslation()
   const visible = visibleUserParts(parts)
   const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
@@ -377,7 +399,7 @@ function UserMessage({ sessionId, id, parts, template, pending, onOpenWorkspaceF
       {images.length > 0 && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {images.map((part, index) => (
           // 附件属于执行设备；完整引用交给文件服务，进入视口才加载。
-          <AttachmentImage key={`${part.uri}-${index}`} source={{ kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} name={part.name} />
+          <AttachmentImage key={`${part.uri}-${index}`} source={local && !part.fileRef ? { kind: 'host', uri: part.uri } : { kind: 'workspace', sessionId, path: part.uri, fileRef: part.fileRef }} name={part.name} />
         ))}
       </div>}
     </div>}

@@ -314,7 +314,7 @@ runtime、Web 恢复记录和 Desktop 分块发送已接线。`_monkeyai/uploads
 
 Web 在设备分区的 IndexedDB `monkeyai-uploads` 保存目标、会话、本机引用、摘要和 uploadId，严格提交后才申请槽位。重试先查询已确认偏移；已确认的槽位过期时使用新上传标识。main 每块重新取得当前票据，禁止重定向，不发送 Cookie；只接受窗口绑定的目标。窗口销毁或主 frame 重载中断传输，账号变更使旧结果失效。
 
-完成结果保存到客户端记录后，消息只提交 uploadId。消息受理成功后回收上传源，断线不自动重发消息。未声明上传能力时禁用远程附件选择、拖放和粘贴。目标工作区文件的历史引用和原生预览仍按后文的文件授权方案接入，不转换成控制端文件路径。
+完成结果保存到客户端记录后，消息只提交 uploadId。上传期间消息流先用本地提交占位，Desktop 每块确认后经 `uploads:progress` 推送已传字节，页脚显示第几个文件及进度；消息受理成功后回收上传源，断线不自动重发消息。未声明上传能力时禁用远程附件选择、拖放和粘贴。目标工作区文件的历史引用和原生预览仍按后文的文件授权方案接入，不转换成控制端文件路径。
 
 `_monkeyai/uploads/status` 与 `/cancel` 接收 `{sessionId, uploadId}`。完成使用 `_monkeyai/uploads/complete`，另带 `_meta.operationId`，通过现有操作查询恢复结果。能力由 initialize 的 `_meta.uploads` 声明。上述入口及消息引用均检查 files:write，完整作用域来自已核验设备身份。
 

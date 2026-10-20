@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际上传协调器、可控原生发送器、持久记录与 ACP 替身。
- * [OUTPUT]: 验证先记录后请求、续传、确认丢失、目标变更和消息附件转换。
+ * [OUTPUT]: 验证先记录后请求、续传、确认丢失、目标变更、逐块进度和消息附件转换。
  * [POS]: 控制端上传业务回归；不把自动重发消息作为恢复手段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { ClientContext } from '@agentclientprotocol/sdk'
-import type { HostUploads, UploadSendRequest } from '@monkeyai/host-bridge'
+import type { HostUploads, UploadProgress, UploadSendRequest } from '@monkeyai/host-bridge'
 import { deviceKey, type DeviceTarget, type SessionQueueRequest, type UploadSnapshot } from '@monkeyai/protocol'
 import type { ClientUpload, UploadStorage } from '../src/services/acp/upload-storage'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -31,14 +31,19 @@ const message = (): SessionQueueRequest => ({ sessionId: 'session', action: 'add
 function fixture(t: TestContext, storage = new MemoryStorage()) {
   const slots = new Map<string, UploadSnapshot>(), calls: string[] = [], sends: UploadSendRequest[] = [], released: string[] = [], forgotten: string[] = []
   let loseCreate = false, failSend = false
+  let chunkListener: ((progress: UploadProgress) => void) | undefined
   const native: HostUploads = {
     prepare: async () => ({ sourceId: randomUUID(), name: 'photo.png', size: 10, sha256: 'a'.repeat(64) }),
     send: async request => {
       sends.push(request)
+      // 宿主逐块通知：先确认到 4 字节，失败就停在那里，否则继续到文件末尾
+      chunkListener?.({ sourceId: request.sourceId, sessionId: request.sessionId, uploadId: request.uploadId, offset: 4, size: 10 })
       slots.get(request.uploadId)!.offset = failSend ? 4 : 10
       if (failSend) { failSend = false; throw new Error('network unavailable') }
+      chunkListener?.({ sourceId: request.sourceId, sessionId: request.sessionId, uploadId: request.uploadId, offset: 10, size: 10 })
     },
     release: async id => { released.push(id) }, forget: async value => { forgotten.push(value) },
+    onProgress: listener => { chunkListener = listener; return () => { chunkListener = undefined } },
   }
   const agent = { request: async (method: string, params: Record<string, unknown>) => {
     calls.push(method)
@@ -211,4 +216,27 @@ test('removing an unsent attachment releases its local snapshot and remote slot'
   assert.deepEqual(f.forgotten, [uri])
   await f.client.discard('file:///unselected.txt')
   assert.deepEqual(f.forgotten, [uri])
+})
+
+test('upload progress follows host chunk receipts per file and ends at the full size', async t => {
+  const f = fixture(t)
+  const seen: { index: number; count: number; sent: number; total: number }[] = []
+  const second = 'monkeyai-upload-source:' + randomUUID()
+  const request: SessionQueueRequest = { sessionId: 'session', action: 'add', id: randomUUID(), text: 'two files', attachments: [{ uri, name: 'photo.png' }, { name: 'old.png', fileRef: { ...identity, sessionId: 'session', path: 'old.png' } }, { uri: second, name: 'photo.png' }] }
+  await f.client.prepare(f.agent, request, progress => seen.push(progress))
+  // 已存设备的引用不算待上传文件；两个本机文件按序号上报，每个都从 0 起、经宿主确认的 4 字节到 10 字节收尾
+  assert.deepEqual(seen.filter(item => item.index === 1).map(item => item.sent), [0, 0, 4, 10, 10])
+  assert.deepEqual(seen.filter(item => item.index === 2).map(item => item.sent), [0, 0, 4, 10, 10])
+  assert.ok(seen.every(item => item.count === 2 && item.total === 10))
+  assert.equal(seen.findIndex(item => item.index === 2) > seen.map(item => item.index).lastIndexOf(1), true, 'files upload one after another')
+
+  // 续传：新文件第一次在 4 字节处中断，重试从已确认的 4 字节继续，而不是从 0 重传
+  const third = 'monkeyai-upload-source:' + randomUUID()
+  const retry = (): SessionQueueRequest => ({ sessionId: 'session', action: 'add', id: randomUUID(), text: 'retry', attachments: [{ uri: third, name: 'photo.png' }] })
+  f.failSend()
+  const resumed: number[] = []
+  await assert.rejects(f.client.prepare(f.agent, retry(), progress => resumed.push(progress.sent)), /network unavailable/)
+  f.client.detach(); f.client.attach(f.agent, target, support)
+  await f.client.prepare(f.agent, retry(), progress => resumed.push(progress.sent))
+  assert.deepEqual(resumed, [0, 0, 4, 0, 4, 4, 10, 10])
 })

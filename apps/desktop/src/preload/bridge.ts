@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 向主页面暴露 window.monkeyai，包括工作台显示、应用设置、账号代理、偏好广播、浏览器页面恢复与导航消费标识和原生文件接口。
+ * [OUTPUT]: 向主页面暴露 window.monkeyai，包括工作台显示、应用设置、账号代理、偏好广播、浏览器页面恢复与导航消费标识、原生文件接口和上传进度订阅。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -98,6 +98,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       send: request => ipcRenderer.invoke('uploads:send', request),
       release: sourceId => ipcRenderer.invoke('uploads:release', sourceId),
       forget: uri => ipcRenderer.invoke('uploads:forget', uri),
+      onProgress: listener => subscribe('uploads:progress', listener),
     },
     remoteAccess: {
       status: refresh => ipcRenderer.invoke('device:remote:status', refresh),

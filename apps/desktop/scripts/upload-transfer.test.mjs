@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实临时文件、原生附件快照、分块发送器和可控网络。
- * [OUTPUT]: 验证快照恢复、目标隔离、流式字节、票据轮换与关闭取消。
+ * [OUTPUT]: 验证快照恢复、目标隔离、流式字节、逐块进度、票据轮换与关闭取消。
  * [POS]: Desktop 上传的文件与网络边界回归，不读取用户目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,10 +61,10 @@ test('oversized input is rejected before copying and unfinished snapshots are re
 })
 
 for (const scheme of ['http', 'https']) test(`${scheme} sender uses negotiated chunks and obtains the current ticket for each request`, async t => {
-  const f = await fixture(t, Buffer.alloc(2 * 1024 * 1024 + 17, 19)), chunks = [], urls = [], tokens = []
+  const f = await fixture(t, Buffer.alloc(2 * 1024 * 1024 + 17, 19)), chunks = [], urls = [], tokens = [], progress = []
   const httpBase = endpoint().httpBase.replace('https:', scheme + ':')
   let offset = 0, ticket = 0
-  const service = new UploadTransfer({ target, selections: f.selections, assertCurrent: () => {}, endpoint: async () => ({ ...endpoint(`ticket-${++ticket}`), httpBase }), fetch: async (url, options) => {
+  const service = new UploadTransfer({ target, selections: f.selections, assertCurrent: () => {}, endpoint: async () => ({ ...endpoint(`ticket-${++ticket}`), httpBase }), progress: event => { progress.push(event); if (progress.length === 1) throw new Error('listener failure must not stop the transfer') }, fetch: async (url, options) => {
     urls.push(url); tokens.push(options.headers.Authorization)
     assert.equal(options.redirect, 'error'); assert.equal(options.credentials, 'omit')
     assert.equal(options.headers['Upload-Offset'], String(offset))
@@ -80,6 +80,9 @@ for (const scheme of ['http', 'https']) test(`${scheme} sender uses negotiated c
   assert.equal(chunks.length, 9)
   assert.equal(new Set(tokens).size, chunks.length)
   assert.ok(urls.every(url => url === httpBase + 'uploads/' + uploadId))
+  // 每块被确认后上报一次累计字节数，最后一次等于文件大小；进度监听器抛错不影响传输
+  assert.deepEqual(progress.map(event => event.offset), chunks.map((_, index) => chunks.slice(0, index + 1).reduce((sum, chunk) => sum + chunk.length, 0)))
+  assert.ok(progress.every(event => event.sourceId === source.sourceId && event.sessionId === 'session' && event.uploadId === uploadId && event.size === f.data.length))
   await assert.rejects(service.send({ sourceId: source.sourceId, sessionId: 'session', uploadId, offset: 0 }), /upload_source_unavailable/)
 })
 

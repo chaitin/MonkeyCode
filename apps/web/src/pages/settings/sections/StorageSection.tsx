@@ -28,22 +28,12 @@ import { host, windowTarget } from '@/services/host'
 import { friendlyError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { PathRow } from '../shared'
+import { formatBytes } from '@/shared/bytes'
 
 // 旧数据在后台删除时轮询状态，删完就停
 const CLEANUP_POLL_MS = 2000
 // 上次迁移的提示只在一周内显示，之后就不再打扰
 const RESULT_VISIBLE_MS = 7 * 24 * 60 * 60 * 1000
-
-export function formatBytes(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let value = bytes
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024
-    unit += 1
-  }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`
-}
 
 export function StorageSection() {
   const { t } = useTranslation()

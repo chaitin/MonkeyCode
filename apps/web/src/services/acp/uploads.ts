@@ -1,17 +1,20 @@
 /**
  * [INPUT]: 依赖可信 ACP 目标、宿主文件发送、上传记录与持久操作协调器。
- * [OUTPUT]: 上传本机附件或保留同会话文件引用；消息受理后只回收本机上传源。
+ * [OUTPUT]: 上传本机附件或保留同会话文件引用，逐块上报进度；消息受理后只回收本机上传源。
  * [POS]: 选择附件到提交消息的流程；断线只保留恢复依据，不自动重放消息。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ClientContext } from '@agentclientprotocol/sdk'
-import type { FileAttachment, HostUploads } from '@monkeyai/host-bridge'
+import type { FileAttachment, HostUploads, UploadProgress } from '@monkeyai/host-bridge'
 import { deviceKey, ErrorCode, parseDeviceFileRef, parseDeviceIdentity, parseUploadSnapshot, uploadSourceId, UPLOAD_CHUNK_BYTES_MAX, UPLOAD_FILE_BYTES_MAX, type DeviceIdentity, type DeviceTarget, type QueueInputAttachment, type ReferencedAttachment, type SessionQueueRequest, type UploadSnapshot, type UploadSupport } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import { acknowledgeOperation, clientOperations, requestWithRecovery } from './operations'
 import { IndexedUploadStorage, uploadKey, type ClientUpload, type UploadStorage } from './upload-storage'
 
 interface Connection { agent: ClientContext; target: DeviceIdentity; support: UploadSupport | null }
+/** 一条消息的附件上传进度：第 index 个（从 1 起）共 count 个待上传文件，当前文件已传 sent / total 字节 */
+export interface AttachmentUploadProgress { index: number; count: number; sent: number; total: number }
+type ProgressReport = (sent: number, total: number) => void
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const reason = (error: unknown): string => object(error) && object(error.data) && typeof error.data.reason === 'string' ? error.data.reason : error instanceof Error ? error.message : ''
 function supportOf(value: unknown): UploadSupport | null {
@@ -29,7 +32,11 @@ export class ClientUploads {
   private used = new WeakMap<object, ClientUpload[]>()
   private listeners = new Set<() => void>()
   private availability = { remote: false, available: true }
-  constructor(private readonly native: HostUploads, private readonly storage: UploadStorage = new IndexedUploadStorage()) {}
+  /** 正在经宿主发送的上传：宿主逐块通知时按 uploadId 找到要更新的进度回调 */
+  private readonly transfers = new Map<string, (event: UploadProgress) => void>()
+  constructor(private readonly native: HostUploads | undefined, private readonly storage: UploadStorage = new IndexedUploadStorage()) {
+    native?.onProgress?.(event => this.transfers.get(event.uploadId)?.(event))
+  }
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   getSnapshot = () => this.availability
   attach(agent: ClientContext, target: DeviceTarget | undefined, support: unknown): void {
@@ -52,16 +59,16 @@ export class ClientUploads {
     return result
   }
 
-  private upload(connection: Connection, sessionId: string, uri: string): Promise<ClientUpload> {
+  private upload(connection: Connection, sessionId: string, uri: string, report: ProgressReport): Promise<ClientUpload> {
     const key = uploadKey(connection.target, sessionId, uri)
     const previous = this.pending.get(key)
     if (previous) return previous
-    const task = this.run(connection, sessionId, uri).finally(() => { if (this.pending.get(key) === task) this.pending.delete(key) })
+    const task = this.run(connection, sessionId, uri, report).finally(() => { if (this.pending.get(key) === task) this.pending.delete(key) })
     this.pending.set(key, task)
     return task
   }
 
-  private async run(connection: Connection, sessionId: string, uri: string): Promise<ClientUpload> {
+  private async run(connection: Connection, sessionId: string, uri: string, report: ProgressReport): Promise<ClientUpload> {
     this.current(connection)
     if (!connection.support || !this.native) throw new Error(ErrorCode.uploadsUnavailable)
     uploadSourceId(uri)
@@ -69,6 +76,7 @@ export class ClientUploads {
     try {
       this.current(connection)
       if (source.size > Math.min(UPLOAD_FILE_BYTES_MAX, connection.support.maxFileBytes)) throw new Error(ErrorCode.uploadTooLarge)
+      report(0, source.size)
       const key = uploadKey(connection.target, sessionId, uri), entries = await this.storage.list(connection.target)
       this.current(connection)
       let entry = entries.find(value => value.key === key)
@@ -97,13 +105,18 @@ export class ClientUploads {
       this.current(connection)
       let receipt: unknown
       if (status.state !== 'completed') {
-        await this.native.send({ sourceId: source.sourceId, sessionId, uploadId: entry.uploadId, offset: status.offset, chunkBytes: connection.support.maxChunkBytes })
+        const { uploadId } = entry
+        report(status.offset, source.size)
+        this.transfers.set(uploadId, event => { if (event.sessionId === sessionId && event.offset <= source.size) report(event.offset, source.size) })
+        try { await this.native.send({ sourceId: source.sourceId, sessionId, uploadId, offset: status.offset, chunkBytes: connection.support.maxChunkBytes }) }
+        finally { this.transfers.delete(uploadId) }
         this.current(connection)
         receipt = await requestWithRecovery(connection.agent, '_monkeyai/uploads/complete', { sessionId, uploadId: entry.uploadId })
         this.current(connection)
         status = this.checked(entry, receipt)
         if (status.state !== 'completed') throw new Error(ErrorCode.invalidUploadResponse)
       }
+      report(source.size, source.size)
       entry = { ...entry, completed: status }
       await this.storage.put(entry)
       this.current(connection)
@@ -116,7 +129,8 @@ export class ClientUploads {
     } finally { await this.native.release(source.sourceId).catch(() => {}) }
   }
 
-  async prepare(agent: ClientContext, request: SessionQueueRequest): Promise<SessionQueueRequest> {
+  /** 远程目标：把本机附件逐个上传后换成 uploadId；onProgress 按文件序号上报已传字节，供界面占位 */
+  async prepare(agent: ClientContext, request: SessionQueueRequest, onProgress?: (progress: AttachmentUploadProgress) => void): Promise<SessionQueueRequest> {
     const connection = this.connection
     if (!connection) {
       if (this.availability.remote) throw new Error(ErrorCode.uploadsUnavailable)
@@ -137,9 +151,11 @@ export class ClientUploads {
       return file
     })
     const uploads: ClientUpload[] = [], attachments: NonNullable<typeof request.attachments> = []
+    const count = checked.filter(file => !file.fileRef && file.uploadId === undefined).length
     for (const file of checked) {
       if (file.fileRef || file.uploadId !== undefined) { attachments.push(file); continue }
-      const entry = await this.upload(connection, request.sessionId, file.uri)
+      const index = uploads.length + 1
+      const entry = await this.upload(connection, request.sessionId, file.uri, (sent, total) => onProgress?.({ index, count, sent, total }))
       uploads.push(entry); attachments.push({ uploadId: entry.uploadId, name: entry.name })
     }
     this.current(connection)
@@ -156,7 +172,7 @@ export class ClientUploads {
       if (deviceKey(entry.target) !== deviceKey(connection.target)) return
       await Promise.allSettled([
         connection.agent.request('_monkeyai/uploads/cancel', { sessionId: entry.sessionId, uploadId: entry.uploadId }),
-        this.native.forget(entry.uri),
+        this.native?.forget(entry.uri),
         this.storage.remove(entry.key),
       ])
     }

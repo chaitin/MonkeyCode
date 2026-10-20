@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、历史分页与可控 ACP 和宿主目标。
- * [OUTPUT]: 验证历史状态、输入提交、设计创建边界及跨连接响应隔离。
+ * [OUTPUT]: 验证历史状态、输入提交与入队前占位、设计创建边界及跨连接响应隔离。
  * [POS]: 会话编排回归；远程设计在提交前拒绝，普通任务保留媒体配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1286,4 +1286,35 @@ test('a session the runtime built without the optional design capability still o
   assert.equal(f.store.getState().views.degraded.cwd, '/workspace')
   assert.deepEqual(f.store.getState().views.degraded.design, undefined)
   assert.equal(f.requests.some(request => request.method === '_monkeyai/session/queue'), true)
+})
+
+test('a message occupies the transcript as a local submission from send until the queue confirms it', async () => {
+  const f = fixture()
+  const { localSubmission } = f.loader.load(f.loader.source('features/sessions/transcript.ts'))
+  await f.store.getState().open('s')
+  let finish!: (value: unknown) => void
+  f.setResponder(() => new Promise(resolve => { finish = resolve }))
+  const file = { name: 'report.pdf', uri: 'monkeyai-upload-source:report', size: 10 * 1024 * 1024 }
+  const sending = f.store.getState().send('s', 'inspect', [file])
+  await new Promise(resolve => setImmediate(resolve))
+  const queued = f.requests.find(r => r.method === '_monkeyai/session/queue')
+  const view = f.store.getState().views.s
+  // 远程目标上传附件期间队列里还没有这条消息；本地占位带着用户看到的正文和附件
+  assert.equal(view.sending, true)
+  assert.deepEqual(view.submission, { id: queued.params.id, text: 'inspect', attachments: [{ name: 'report.pdf', uri: 'monkeyai-upload-source:report' }] })
+  assert.deepEqual(localSubmission(view), view.submission)
+  assert.equal(localSubmission({ ...view, queue: { paused: false, submittingId: queued.params.id, messages: [{ id: queued.params.id, text: 'inspect', attachments: [] }] } }), undefined, 'the queue bubble takes over once the item is recorded')
+  finish({ sessionId: 's', eventSeq: 20, queue: { paused: false, submittingId: queued.params.id, messages: [{ id: queued.params.id, text: 'inspect', attachments: [{ name: 'report.pdf', path: 'uploads/report.pdf' }] }] } })
+  await sending
+  assert.equal(f.store.getState().views.s.sending, false)
+  assert.equal(f.store.getState().views.s.submission, undefined)
+})
+
+test('a failed submission leaves no local placeholder behind', async () => {
+  const f = fixture()
+  await f.store.getState().open('s')
+  f.setResponder(() => { throw Object.assign(new Error('Internal error'), { data: { details: 'queue failed' } }) })
+  await assert.rejects(f.store.getState().send('s', 'inspect'), error => errors.errorMessage(error) === 'queue failed')
+  assert.equal(f.store.getState().views.s.submission, undefined)
+  assert.equal(f.store.getState().views.s.sending, false)
 })

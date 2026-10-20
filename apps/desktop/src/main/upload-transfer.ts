@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖已选择的本机快照、可信目标端点、Node 文件流和宿主网络实现。
- * [OUTPUT]: 提供文件摘要准备、有界分块发送及窗口销毁后的取消。
+ * [OUTPUT]: 提供文件摘要准备、有界分块发送、逐块进度回调及窗口销毁后的取消。
  * [POS]: Desktop 数据通道；沿用可信端点的 HTTP/HTTPS 协议，不接受 renderer 指定 URL 或连接凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
 import { open, type FileHandle } from 'node:fs/promises'
 import { deviceKey, ErrorCode, UPLOAD_CHUNK_BYTES_MAX, type DeviceIdentity, type RuntimeEndpoint } from '@monkeyai/protocol'
-import type { UploadPreparedSource, UploadSendRequest } from '@monkeyai/host-bridge'
+import type { UploadPreparedSource, UploadProgress, UploadSendRequest } from '@monkeyai/host-bridge'
 import { UploadSelections } from './upload-selections.ts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -21,6 +21,8 @@ interface Options {
   endpoint: () => Promise<RuntimeEndpoint>
   assertCurrent: () => void
   fetch: (url: string, options: RequestInit) => Promise<Response>
+  /** 每块被执行设备确认后调用；只用于界面进度，抛错不影响传输 */
+  progress?: (event: UploadProgress) => void
 }
 
 export class UploadTransfer {
@@ -102,6 +104,7 @@ export class UploadTransfer {
         if (response.headers.get('Upload-Offset') !== String(offset + length) || response.headers.get('Upload-Length') !== String(source.info.size) || response.headers.get('Upload-State') !== 'uploading') throw new Error(ErrorCode.invalidUploadResponse)
         offset += length
       } finally { await response.body?.cancel() }
+      try { this.options.progress?.({ sourceId: request.sourceId, sessionId: request.sessionId, uploadId: request.uploadId, offset, size: source.info.size }) } catch { /* 进度只服务界面，监听器出错不影响传输 */ }
     }
     this.current()
   }

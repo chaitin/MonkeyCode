@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { SessionHistoryPage } from '@monkeyai/protocol'
 import type { SessionNotification } from '@agentclientprotocol/sdk'
-import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, emptyView, mergeToolCall, replayable, submittingMessage, visibleUserParts, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
+import { applyMessage, applyPage, applyState, applyToolProgress, applyToolSummary, applyUpdate, emptyView, localSubmission, mergeToolCall, replayable, submissionUpload, submittingMessage, visibleUserParts, summaryFromState, summaryFromUpdate, MAX_HISTORY_PAGES, type BufferedEvent, type TranscriptIds } from '../src/features/sessions/transcript.ts'
 
 // 会话投影 reducer 是纯函数：给定旧 view 和一条通知，输出新 view。这里不碰 store、不发请求。
 
@@ -439,4 +439,18 @@ test('the reply start from notification meta lands on the assistant message and 
   assert.deepEqual(view.messages[0], { id: 'a1', role: 'assistant', at: 8, startedAt: 2, parts: [{ type: 'text', text: 'Hello' }] })
   view = applyUpdate(view, tool('t1', {}, { messageId: 'a1', messageAt: 9, messageStartedAt: 2 }), i)
   assert.equal(view.messages[0].startedAt, 2)
+})
+
+test('a local submission yields to the queue item or history record with its id, and counts as uploading only while bytes remain', () => {
+  const submission = { id: 'q1', text: 'hello', attachments: [] }
+  const view = { ...emptyView('s', '/w'), submission }
+  assert.equal(localSubmission(view), submission)
+  assert.equal(localSubmission({ ...view, queue: { paused: false, submittingId: 'q1', messages: [{ id: 'q1', text: 'hello', attachments: [] }] } }), undefined)
+  assert.equal(localSubmission({ ...view, queue: { paused: false, messages: [{ id: 'other', text: 'later', attachments: [] }] } }), submission, 'other queue items do not hide it')
+  assert.equal(localSubmission({ ...view, messages: [{ id: 'u1', queueMessageId: 'q1', role: 'user', at: 1, parts: [] }] }), undefined)
+  assert.equal(localSubmission({ ...view, submission: undefined }), undefined)
+  assert.equal(submissionUpload({ upload: undefined }), undefined)
+  assert.deepEqual(submissionUpload({ upload: { index: 1, count: 1, sent: 4, total: 10 } }), { index: 1, count: 1, sent: 4, total: 10 })
+  assert.deepEqual(submissionUpload({ upload: { index: 1, count: 2, sent: 10, total: 10 } }), { index: 1, count: 2, sent: 10, total: 10 }, 'the next file is still to come')
+  assert.equal(submissionUpload({ upload: { index: 2, count: 2, sent: 10, total: 10 } }), undefined)
 })

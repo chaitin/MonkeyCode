@@ -21,7 +21,7 @@
 - `app-menu.test.mjs`：应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案；Windows / Linux 只留快捷键用的几组。
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。
-- `upload-transfer.test.mjs`：真实附件快照、重启恢复、目标隔离、HTTP/HTTPS 分块字节、逐块换票和关闭中断。
+- `upload-transfer.test.mjs`：真实附件快照、重启恢复、目标隔离、HTTP/HTTPS 分块字节、逐块换票与进度回调（监听器抛错不中断传输）和关闭中断。
 - `remote-files.test.mjs`：HTTP/HTTPS 签发链接归一到可信设备代理；验证 ticket 轮换、拒绝向外部地址发送凭据、范围与大小、下载原子替换、关闭中断及诊断脱敏。
 - `remote-files-smoke.mjs`：真实 Electron 文件网络回归；服务只开放带 ticket 的 /api/v1 代理，验证中文路径、预览、下载、HEAD、Range、Cookie 隔离、拒绝重定向及失败诊断。
 - `file-link-requests.test.mjs`：原生预览链接请求的关联、容量、超时、取消与窗口失效回归。

@@ -44,7 +44,7 @@ import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { hasPendingStyleChoice } from '@/features/sessions/session-status'
-import { userMessageBody } from '@/features/sessions/transcript'
+import { submissionUpload, userMessageBody } from '@/features/sessions/transcript'
 import { subscribeGeneratedMedia } from '@/features/sessions/media-preview'
 import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
@@ -259,7 +259,9 @@ export function SessionPage() {
         ? 'awaitingInput'
         : view.queue?.submittingId
           ? view.queue.preparing ? 'preparing' : 'submitting'
-          : view.status === 'error'
+          : view.submission
+            ? submissionUpload(view.submission) ? 'uploading' : 'submitting'
+            : view.status === 'error'
             ? 'error'
             : running
               ? 'running'

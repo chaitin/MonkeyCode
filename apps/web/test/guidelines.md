@@ -65,7 +65,7 @@
 - `interaction-cards.test.ts`：真实卡片的加载、重试和正文就绪后回答入口。
 
 - `operations.test.ts`：提交前预算与落盘、存储失败及实际重读、响应丢失查询、并发终态防回退、目标隔离与上传完成去重。
-- `uploads.test.ts`：上传恢复与消息来源转换；复用旧文件不访问原生上传源，全部引用先校验作用域。
+- `uploads.test.ts`：上传恢复与消息来源转换；复用旧文件不访问原生上传源，全部引用先校验作用域；进度按文件序号跟随宿主逐块确认，续传从已确认偏移继续。
 - `remote-attachments.test.ts`：按上传能力禁用入口，验证源文件回收和复用附件草稿；远程引用保留到提交。
 - `file-links.test.ts`：签发链接归一到设备代理、签发合并、单次续签、权限拒绝和保存位置复用；跨设备与跨会话引用在任何读取前拒绝，已归一链接不依赖原文件域名。
 - `operation-recovery.test.ts`：恢复查询与定位，存储失败的重试进度、结果和详情；恢复输入只写草稿，保护已提交消息和已有草稿。
@@ -215,7 +215,7 @@
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
 - `session-create.test.ts`：验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
-- `session-store.test.ts`：回归场景包括：session file summaries survive paging and live changes update the summary while older messages remain visible。
+- `session-store.test.ts`：回归场景包括：session file summaries survive paging and live changes update the summary while older messages remain visible；a message occupies the transcript as a local submission from send until the queue confirms it。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
@@ -238,7 +238,7 @@
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
 - `tool-presentation.test.ts`：回归场景包括：tool summaries describe the action and target without changing protocol input or commands。
 - `tool-summary-ui.test.ts`：回归场景包括：the progress bar shows the engine snapshot and yields to more urgent waiting states。
-- `transcript-render.test.ts`：回归场景包括：prototype style question is not rendered as a second question card。
+- `transcript-render.test.ts`：回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖受信任窗口、固定设备绑定、原生附件快照与平台网络。
- * [OUTPUT]: 注册上传 IPC，提供原生选择结果转换和安全预览。
+ * [OUTPUT]: 注册上传 IPC，提供原生选择结果转换、安全预览与分块进度广播。
  * [POS]: 上传宿主组合根；窗口销毁、重载或账号变更使在途传输失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,7 +45,12 @@ function transfer(sender: WebContents) {
   const existing = transfers.get(sender)
   if (existing) { existing.scope.assertCurrent(); return existing }
   const scope = captureRemoteRuntime(sender)
-  const service = new UploadTransfer({ ...scope, selections: selectionStore(scope.profile), fetch: (url, options) => desktopPlatform().fetch(url, options) })
+  const service = new UploadTransfer({
+    ...scope,
+    selections: selectionStore(scope.profile),
+    fetch: (url, options) => desktopPlatform().fetch(url, options),
+    progress: event => { if (!sender.isDestroyed()) sender.send('uploads:progress', event) },
+  })
   const entry = { scope, service }
   transfers.set(sender, entry)
   const close = () => {

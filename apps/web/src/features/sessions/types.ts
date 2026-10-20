@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义前端会话摘要、带配置版本及媒体选择的投影与交互状态，区分回答已保存和回执待完成。
+ * [OUTPUT]: 定义前端会话摘要、带配置版本及媒体选择的投影、入队前的本地提交与交互状态，区分回答已保存和回执待完成。
  * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState } from '@monkeyai/protocol'
+import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { QuestionCardAsk } from '@/shared/ui/QuestionCard'
@@ -79,6 +79,14 @@ export interface PermissionAsk {
 
 export type QuestionAsk = QuestionCardAsk
 
+/** 入队确认前的本地消息：正文与附件照用户所选显示，upload 只在远程目标上传附件时出现 */
+export interface LocalSubmission {
+  id: string
+  text: string
+  attachments: { name: string; uri: string; fileRef?: DeviceFileRef }[]
+  upload?: { index: number; count: number; sent: number; total: number }
+}
+
 export interface SessionView {
   id: string
   configurationRevision?: number
@@ -131,6 +139,8 @@ export interface SessionView {
   scrollTarget?: { messageId: string; token: number }
   /** 本客户端正在等待入队确认。 */
   sending: boolean
+  /** 入队确认前本客户端正在发送的消息；远程目标先上传附件再入队，上传期间靠它在消息流里占位并显示进度 */
+  submission?: LocalSubmission
   /** 本轮工具执行的进度快照：按更大的 sequence 原地替换，轮次结束即清除。瞬态，不进历史 */
   toolProgress?: { summary: string; sequence: number }
   /** 整个会话的用户轮次，供对话大纲使用；会话页打开后加载，之后每次历史页更新都刷新。未加载时为 undefined */
