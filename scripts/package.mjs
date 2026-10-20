@@ -25,7 +25,7 @@ import { assertReleaseGate } from './release-gate.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
 
-import { prepareWin7Native, inspectWin7Native } from './native-win7.mjs'
+import { prepareWin7Native, inspectWin7Native, inspectRuntimeWinpty } from './native-win7.mjs'
 import { verifyWin7Package } from './verify-win7-package.mjs'
 import { inspectWin7Office, officeOutput } from './office-win7.mjs'
 import { inspectWin7Ripgrep, ripgrepOutput } from './ripgrep-win7.mjs'
@@ -351,6 +351,17 @@ export function verifyRuntimePayload(project, target, output = join(desktopDirec
   console.log('[package] 运行时二进制与许可核对通过')
 }
 
+/** 普通 Windows 包也随 runtime 带 WinPTY：1809 一代系统没有可用的 ConPTY。构建输入与产物都按锁定摘要核对，签过名的 DLL 和 agent 按未签名载荷核对 */
+export function verifyRuntimeWinptyPayload(project, target, output = join(desktopDirectory(project, target), 'dist'), { inspect = inspectRuntimeWinpty } = {}) {
+  const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
+  const packed = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'bin/winpty')
+  const source = join(binaryDirectory(project, target), 'winpty')
+  for (const directory of [source, packed]) if (!existsSync(directory)) throw new Error(`缺少 runtime 的 WinPTY 资源目录：${directory}`)
+  inspect(source)
+  inspect(packed, { allowSigned: true })
+  console.log('[package] runtime 的 WinPTY 资源核对通过')
+}
+
 /** 桌面端按需拉起的是 Rust 预览服务：产物里必须带着目标平台的 office-preview-server，否则 office 文件预览不可用 */
 export function verifyOfficePreviewPayload(project, target, output = join(desktopDirectory(project, target), 'dist')) {
   const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
@@ -466,6 +477,7 @@ async function main() {
   verifyWebPayload(root, target)
   if (target.flavor !== 'win7') verifyPptxPayload(root, target)
   verifyRuntimePayload(root, target)
+  if (target.os === 'win' && target.flavor !== 'win7') verifyRuntimeWinptyPayload(root, target)
   verifyOfficePreviewPayload(root, target)
   verifyOfficePreviewFontsPayload(root, target)
   if (target.flavor !== 'win7') verifyBrowserPayload(root, target)

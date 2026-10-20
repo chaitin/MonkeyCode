@@ -87,6 +87,10 @@ extraResources:
       - office-preview-server.exe
       - font_subtitution.yaml
       - monkeyai-runtime-LICENSES.txt
+      # runtime 的 WinPTY 资源，只有 Windows 目标的目录里有：1809 一代系统没有可用的 ConPTY 时用它
+      - winpty/winpty.dll
+      - winpty/winpty-agent.exe
+      - winpty/LICENSE
 npmRebuild: false
 # node-pty 的 prebuilds 里带着全部平台架构的预编译文件；每个目标只保留自己那一份，
 # 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，

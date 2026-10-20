@@ -4,7 +4,7 @@
 
 终端执行归目标 runtime；网络附着不拥有 shell 生命周期。
 平台适配、VT 状态与默认终端生命周期已接入 App 和独立 WebSocket。
-WinPTY 发行资源已接线；Windows/Win7 运行与最终包门禁尚未完成。
+两版 Windows 包都随包 WinPTY，普通包按 build 号在 ConPTY 与 WinPTY 间选择；两种后端已在现代 Windows 真机通过探针，发版流水线的包内门禁仍待执行。
 实现进度与完整契约见 [远程终端方案](../../../../docs/REMOTE-TERMINAL-PLAN.md)。
 
 成员清单：

@@ -23,7 +23,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `go-win7.mjs`：同一临时 SDK 构建引擎与 runtime；后者固定 WinPTY，并记录可执行文件旁的 DLL、agent 与许可来源。
 - `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，source-only 不要求已安装 Node 依赖。
 - `terminal-test.mjs`：终端跨语言、真实浏览器/两版 Electron 的交互和小帧回放门禁；独立执行链路压力，Windows 可强制 WinPTY。
-- `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；不加载用户账号。
+- `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；Windows 上先核对随包 WinPTY 资源；不加载用户账号。
 - `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可，合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。
 - `native-win7.mjs`：校验锁定原生归档；分别准备旧 N-API 绑定和仅含 DLL、agent、许可的 runtime 目录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
@@ -89,7 +89,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
 - `package-fuses.test.mjs`：验证 package-fuses 的行为。
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
-- `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
+- `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件（Windows 目标含 runtime 的 winpty/ 子目录）、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
 - `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
 - `package-native-build.cjs`：本目录的配置或资源文件。
 - `package-native-smoke.cjs`：本目录的配置或资源文件。
@@ -101,7 +101,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
 - `release.mjs`：一键发版准备：算下一个版本、生成并要求填好日志、提交并打 tag，可选推送。
 - `release.test.mjs`：用临时 origin 仓库验证发版准备的流程与拦截。
-- `runtime-go.mjs`：用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可。
+- `runtime-go.mjs`：用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证四平台前置条件、发行门禁、无依赖启动、签名模式判定步骤、固定工具链与缓存，以及 Linux 容器两项 smoke 的显式 sandbox 开关隔离。
 - `sign-ohos.mjs`：本地补签名：拿已有的未签名 HAP 与 .app 模板，用 signature/{debug,release} 下的材料签名，可选 --install 装到设备；不重跑 stage 与 hvigor。

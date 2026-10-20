@@ -21,7 +21,8 @@
 - `io_windows.go`：Overlapped 管道和逐次 I/O 取消；等待内核结束使用缓冲后才释放资源。
 - `process_windows.go`：Windows 进程与 Job 监督、尾部输出排空和统一释放顺序。
 - `conpty_windows.go`：动态解析 ConPTY，build 18309 以下报告不可用；声明空标准句柄避免 shell 继承 runtime 的 stdio 管道，在子进程恢复执行前绑定 Job。
-- `backend_windows.go`：普通 Windows 构建固定选择 ConPTY。
+- `backend_windows.go`：普通 Windows 构建按 build 号选择后端：18309 起系统 ConPTY，更早的 Windows 10 用随包 WinPTY。
+- `backend_windows_test.go`：build 号分界的后端选择回归，不读取真实系统版本。
 - `winpty_windows.go`：锁定目录中的 DLL C ABI 与 agent，先绑定 Job 再 spawn，并显式限制原生超时。
 - `startup_windows.go`：串行原生 open；按父 PID、映像和创建时间回收未交回句柄的 agent，失败保持准入保护。
 - `backend_win7_windows.go`：兼容构建固定选择 WinPTY，拒绝静默后端回退。

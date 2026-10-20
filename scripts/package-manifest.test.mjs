@@ -46,7 +46,8 @@ test('the bin filter in electron-builder.yml is exactly the manifest, and the ma
   const bin = configuration().extraResources.find(entry => entry.to === 'bin')
   assert.deepEqual(bin.filter, BIN_FILTER, 'bin 过滤器必须与 scripts/package-manifest.mjs 的 BIN_FILTER 一致')
   assert.deepEqual(BIN_PROGRAMS, [...GO_PROGRAMS, ...WINDOWS_PROGRAMS, ...RUST_PROGRAMS])
-  assert.deepEqual(binFiles('win'), ['font_subtitution.yaml', 'monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime-LICENSES.txt', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'])
+  // Windows 目标的 bin 还带 runtime 的 WinPTY 子目录；mac/linux 没有
+  assert.deepEqual(binFiles('win'), ['font_subtitution.yaml', 'monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime-LICENSES.txt', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe', 'winpty/LICENSE', 'winpty/winpty-agent.exe', 'winpty/winpty.dll'])
   // DPAPI 只在 Windows 存在：mac/linux 的包里没有 monkeyai-dpapi，核对工具链时也不看它
   assert.deepEqual(binFiles('mac'), ['font_subtitution.yaml', 'monkeyai-browser-host', 'monkeyai-runtime', 'monkeyai-runtime-LICENSES.txt', 'office-preview-server', 'ohmyagent'])
   assert.deepEqual(binFiles('linux'), binFiles('mac'))
@@ -69,6 +70,12 @@ test('the real extraResources filter copies only manifest files out of the bin d
     // 这次事故里混进去的是别的分支编的二进制；开发版连接程序、笔记、系统文件同样不能进
     for (const name of ['monkeyai-browser-host-dev', 'monkeyai-browser-host-dev.exe', 'office-preview-server-old', 'notes.txt', '.DS_Store']) {
       assert.equal(filter(join(from, name), touch(join(from, name))), false, `${target.os}: ${name} 不能进包`)
+    }
+    if (target.os === 'win') {
+      assert.ok(filter(join(from, 'winpty'), statSync(join(from, 'winpty'))), 'builder traverses the runtime WinPTY directory')
+      const extra = join(from, 'winpty/pty.node')
+      assert.equal(filter(extra, touch(extra)), false, '旧的 N-API 绑定不进包')
+      assert.match(binDirectoryProblems(from, 'win').join('\n'), /winpty\/pty.node/)
     }
   }
 })
@@ -114,7 +121,7 @@ test('Resources and bin are checked against the manifest on every platform', t =
     for (const name of ['app.asar', 'app-update.yml', 'icon.png', ...extras[os]]) writeFileSync(join(resources, name), '')
     for (const name of ['app.asar.unpacked', 'web', 'browser-extension', 'design-expert', 'tray', 'fonts']) mkdirSync(join(resources, name))
     if (os === 'mac') mkdirSync(join(resources, 'zh_CN.lproj'))
-    for (const name of binFiles(os)) writeFileSync(join(resources, 'bin', name), '')
+    for (const name of binFiles(os)) touch(join(resources, 'bin', name))
     assert.deepEqual(resourcesProblems(resources, os), [], `${os} 的标准布局必须通过`)
     // 别的分支留下的二进制、不该出现的顶层文件、缺少的程序都要指出来
     writeFileSync(join(resources, 'bin', 'office-preview-server-old'), '')

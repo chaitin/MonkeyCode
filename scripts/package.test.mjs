@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { BUILD_INPUTS, MINIMUM_FREE_BYTES, binaryDirectory, cleanBuildInputs, freeDiskBytes, installerEnvironment, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyDiskSpace, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, verifyWindowsSignatures, webPayloadDir,
 webPayloadProblems,
 windowsPublisherName,
-windowsSignedFiles,
+windowsSignedFiles, verifyRuntimeWinptyPayload,
 windowsSigningPlan,
 writePackageChecksums } from './package.mjs'
 import { parseDn } from './win-sign.mjs'
@@ -688,7 +688,7 @@ test('the bin directory must contain exactly the manifest before electron-builde
     const bin = binaryDirectory(root, target)
     mkdirSync(bin, { recursive: true })
     assert.throws(() => verifyBinDirectory(root, target), /bin 缺少 /)
-    for (const name of binFiles(target.os)) writeFileSync(join(bin, name), 'fixture')
+    for (const name of binFiles(target.os)) { mkdirSync(dirname(join(bin, name)), { recursive: true }); writeFileSync(join(bin, name), 'fixture') }
     verifyBinDirectory(root, target)
     writeFileSync(join(bin, 'monkeyai-browser-host-dev'), 'dev helper')
     assert.throws(() => verifyBinDirectory(root, target), /混入清单之外的文件：monkeyai-browser-host-dev/)
@@ -728,7 +728,7 @@ test('the packaged Resources are checked against the manifest and the build info
   const resources = dirname(webPayloadDir(output, target))
   mkdirSync(join(resources, 'bin'), { recursive: true })
   assert.throws(() => verifyResources(root, target, output), /bin 缺少 /)
-  for (const name of binFiles('win')) writeFileSync(join(resources, 'bin', name), 'fixture')
+  for (const name of binFiles('win')) { mkdirSync(dirname(join(resources, 'bin', name)), { recursive: true }); writeFileSync(join(resources, 'bin', name), 'fixture') }
   for (const name of ['web', 'browser-extension', 'design-expert', 'tray', 'app.asar.unpacked']) mkdirSync(join(resources, name), { recursive: true })
   for (const name of ['app-update.yml', 'icon.png', 'elevate.exe']) writeFileSync(join(resources, name), '')
   // 构建信息随 out/ 进 asar，用真实的 asar 打包核对读回
@@ -824,13 +824,13 @@ test('after packaging every Windows executable is read back: signed, timestamped
   const output = join(root, 'apps/desktop/dist')
   const files = windowsSignedFiles(root, target, output)
   assert.equal(files[0], join(output, 'win-unpacked/MonkeyAI.exe'))
-  assert.deepEqual(files.slice(1, -1).sort(), ['monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe'].map(name => join(output, 'win-unpacked/resources/bin', name)), '五个随包程序一个不少，字体映射不是 PE 不在内')
+  assert.deepEqual(files.slice(1, -1).sort(), ['monkeyai-browser-host.exe', 'monkeyai-dpapi.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'ohmyagent.exe', 'winpty/winpty-agent.exe'].map(name => join(output, 'win-unpacked/resources/bin', name)), '五个随包程序和 WinPTY agent 一个不少，字体映射、DLL 和许可不在内')
   assert.equal(files.at(-1), join(output, 'MonkeyAI-26.1012.1-win-x64.exe'))
-  assert.equal(windowsSignedFiles(root, { ...target, dir: true }, output).length, 6, '--dir 没有安装包')
+  assert.equal(windowsSignedFiles(root, { ...target, dir: true }, output).length, 7, '--dir 没有安装包')
   assert.ok(windowsSignedFiles(root, { os: 'win', arch: 'arm64' }, output)[0].includes('win-arm64-unpacked'))
   const resources = join(output, 'win-unpacked/resources')
   mkdirSync(join(resources, 'bin'), { recursive: true })
-  for (const file of files) writeFileSync(file, 'MZ')
+  for (const file of files) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, 'MZ') }
   writeFileSync(join(resources, 'app-update.yml'), 'provider: generic\nurl: https://updates.example.test/win/x64/\npublisherName: Chaitin\n')
   const chaitin = { signed: true, subject: 'CN=Chaitin, O=Chaitin, C=CN', dn: parseDn('CN=Chaitin, O=Chaitin, C=CN'), timestamped: true }
   const inspect = () => chaitin
@@ -896,4 +896,25 @@ test('electron-builder.yml 的默认产物名与签名模板一致，未签名�
   assert.ok(!args({ os: 'mac', arch: 'arm64' }).some(arg => arg.startsWith('--config.artifactName=')))
   assert.deepEqual(artifactNamePrefixes('MonkeyAI', '26.1016.2', { os: 'mac', arch: 'arm64', unsigned: true }), ['MonkeyAI-26.1016.2-mac-arm64-unsigned.', 'MonkeyAI-26.1016.2-mac-aarch64-unsigned.'])
   assert.deepEqual(artifactNamePrefixes('MonkeyAI', '26.1016.2', { os: 'win', arch: 'x64' }), ['MonkeyAI-26.1016.2-win-x64.', 'MonkeyAI-26.1016.2-win-x86_64.', 'MonkeyAI-26.1016.2-win-amd64.'])
+})
+
+test('the Windows package ships the runtime WinPTY resources and checks both copies against the lock', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ productName: 'MonkeyAI' }))
+  const target = { os: 'win', arch: 'x64' }
+  const output = join(root, 'apps/desktop/dist')
+  const packed = join(dirname(webPayloadDir(output, target)), 'bin/winpty')
+  const source = join(binaryDirectory(root, target), 'winpty')
+  const calls = []
+  const inspect = (directory, options) => { calls.push([directory, options]) }
+  // 构建输入和产物缺一个都不行
+  assert.throws(() => verifyRuntimeWinptyPayload(root, target, output, { inspect }), /WinPTY 资源目录/)
+  mkdirSync(source, { recursive: true })
+  assert.throws(() => verifyRuntimeWinptyPayload(root, target, output, { inspect }), /WinPTY 资源目录/)
+  mkdirSync(packed, { recursive: true })
+  verifyRuntimeWinptyPayload(root, target, output, { inspect })
+  // 构建输入按原始摘要核对，产物里的 DLL 和 agent 可能已签名，按未签名载荷核对
+  assert.deepEqual(calls, [[source, undefined], [packed, { allowSigned: true }]])
+  assert.throws(() => verifyRuntimeWinptyPayload(root, target, output, { inspect: () => { throw new Error('Win7 native checksum mismatch: winpty.dll') } }), /checksum mismatch/)
 })

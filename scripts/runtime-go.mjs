@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 Go runtime 源码、Desktop 版本和固定工具链配置。
-// [OUTPUT]: 提供 runtimeBinaryPath、buildRuntime 和按平台编译的命令入口；随程序写入第三方许可。
+// [OUTPUT]: 提供 runtimeBinaryPath、buildRuntime 和按平台编译的命令入口；随程序写入第三方许可，Windows 目标另准备 WinPTY 资源目录。
 // [POS]: 开发与打包共用的 runtime 构建脚本；二进制写入 Desktop 平台资源目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // 把 Go 内核（apps/runtime）编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/，
@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
 import { goEnvironment } from './toolchains.mjs'
 import { buildRuntimeLicenses } from './runtime-licenses.mjs'
+import { prepareRuntimeWinpty } from './native-win7.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -25,7 +26,7 @@ export function runtimeBinaryPath(project, { os, arch }) {
   return join(project, 'apps/desktop/resources/bin', `${os}-${arch}`, os === 'win' ? 'monkeyai-runtime.exe' : 'monkeyai-runtime')
 }
 
-export function buildRuntime(project, { os, arch }) {
+export async function buildRuntime(project, { os, arch }) {
   // ohos 用 linux/arm64：鸿蒙内核直接执行标准 ELF，CGO 关闭的静态 Go 可执行文件可直接运行。
   const GOOS = { mac: 'darwin', win: 'windows', linux: 'linux', ohos: 'linux' }[os]
   const GOARCH = { x64: 'amd64', arm64: 'arm64' }[arch]
@@ -46,6 +47,8 @@ export function buildRuntime(project, { os, arch }) {
     throw error
   }
   buildRuntimeLicenses(project, { directory: dirname(out), env })
+  // Windows 10 1809 一代没有可用的 ConPTY，runtime 在这些系统上改用旁边 winpty/ 目录里的锁定 WinPTY；两版 Windows 包都带。
+  if (os === 'win') await prepareRuntimeWinpty({ output: join(dirname(out), 'winpty') })
   console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
   return out
 }
@@ -57,5 +60,5 @@ if (isMain(import.meta.url)) {
       arch: { type: 'string', default: process.arch === 'arm64' ? 'arm64' : 'x64' },
     },
   })
-  buildRuntime(root, values)
+  await buildRuntime(root, values)
 }

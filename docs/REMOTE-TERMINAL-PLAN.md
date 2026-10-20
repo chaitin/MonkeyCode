@@ -145,7 +145,7 @@ close 也能关闭 starting 实例，并使用同一代次检查回收迟到结�
 | 执行环境 | 后端与约束 |
 | --- | --- |
 | macOS / Linux | Unix PTY；继续使用当前登录 shell 行为 |
-| 普通 Windows 发行物 | ConPTY；与 node-pty 一致要求 build 18309（Windows 10 1903）以上并检查所需 API 可用；1809 与 Windows Server 2019 不声明终端能力 |
+| 普通 Windows 发行物 | 与 node-pty 相同的版本策略：build 18309（Windows 10 1903）起用系统 ConPTY 并检查所需 API；1809、LTSC 2019 与 Windows Server 2019 用随包 WinPTY，资源缺失才不声明终端能力 |
 | Win7 SP1 x64 兼容发行物 | 固定 WinPTY；在现代 Windows 上运行兼容版时也使用此后端 |
 
 系统原生 ConPTY 不支持 Win7。[CreatePseudoConsole 要求](https://learn.microsoft.com/en-us/windows/console/createpseudoconsole) WinPTY 提供独立 DLL 与 agent，可用于旧 Windows。[WinPTY 项目](https://github.com/rprichard/winpty)
@@ -164,9 +164,9 @@ close 也能关闭 starting 实例，并使用同一代次检查回收迟到结�
 
 兼容 runtime 沿用 [Win7 Go 工具链](../build/toolchains/go-win7.lock.json)及 `CGO_ENABLED=0`。新增依赖必须通过该工具链编译、PE 导入检查和目标机执行。不得在 Win7 初始化时强制解析 ConPTY API；版本判断不能代替 API 可用性检查。若依赖要求 cgo 或引入不兼容 API，平台验证阶段必须更换适配，不能放宽兼容门槛。
 
-`scripts/go-win7.mjs` 的 runtime 构建已加入 `monkeyai_win7` 标记，并记录到构建来源。该构建固定选择 WinPTY；普通 Windows 构建选择 ConPTY。标记不改变引擎构建。测试通过内部后端工厂强制选择 WinPTY，不向 renderer 开放后端或 DLL 路径选择。
+`scripts/go-win7.mjs` 的 runtime 构建已加入 `monkeyai_win7` 标记，并记录到构建来源。该构建固定选择 WinPTY；普通 Windows 构建按系统 build 号在 ConPTY 与随包 WinPTY 之间选择，`scripts/runtime-go.mjs` 为 Windows 目标准备同一份锁定资源，清单、签名与打包核验由 package-manifest 和 package.mjs 覆盖。标记不改变引擎构建。测试通过内部后端工厂强制选择 WinPTY，不向 renderer 开放后端或 DLL 路径选择。
 
-WinPTY 的 Go 调用路径已新增，尚未在 Windows 实际执行。完成该后端的输入、尺寸和回收验证前，不移除兼容版现有 node-pty 链路。
+WinPTY 的 Go 调用路径已通过兼容包在现代 Windows 真机执行，ConPTY 路径经探针在同类机器通过。旧 node-pty 链路的移除按第 12 节迁移清单推进。
 
 ### 5.3 启动与回收
 

@@ -40,9 +40,9 @@ export function goPrograms(os, flavor) {
   return os === 'win' ? [...GO_PROGRAMS, ...WINDOWS_PROGRAMS] : GO_PROGRAMS
 }
 
-/** 目标平台的 bin 目录必须恰好包含的文件 */
+/** 目标平台的 bin 目录必须恰好包含的文件；Windows 目标还带 runtime 的 winpty/ 子目录，1809 一代系统没有可用的 ConPTY 时用它 */
 export function binFiles(os, flavor) {
-  return [...binPrograms(os, flavor).map(name => programFile(name, os)), ...BIN_DATA_FILES, ...(flavor === 'win7' ? WINPTY_RUNTIME_FILES.map(name => 'winpty/' + name) : [])].sort()
+  return [...binPrograms(os, flavor).map(name => programFile(name, os)), ...BIN_DATA_FILES, ...(os === 'win' ? WINPTY_RUNTIME_FILES.map(name => 'winpty/' + name) : [])].sort()
 }
 
 /**
@@ -50,7 +50,7 @@ export function binFiles(os, flavor) {
  * 过滤器本身不区分平台，所以 mac/linux 的包里不带 Windows 专有程序是由 binDirectoryProblems 保证的：
  * 打包前 bin 目录必须恰好等于该平台的 binFiles，多出来（哪怕是清单里别的平台的程序）就直接失败。
  */
-export const BIN_FILTER = [...BIN_PROGRAMS.flatMap(name => [name, `${name}.exe`]), ...BIN_DATA_FILES]
+export const BIN_FILTER = [...BIN_PROGRAMS.flatMap(name => [name, `${name}.exe`]), ...BIN_DATA_FILES, ...WINPTY_RUNTIME_FILES.map(name => 'winpty/' + name)]
 
 /** bin 目录与清单的差异；少了装上起不来，多了就是别的分支或旧构建留下的残留。清单按平台取，Windows 才有 DPAPI 解密程序 */
 export function binDirectoryProblems(directory, os, flavor) {
