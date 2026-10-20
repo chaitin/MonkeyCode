@@ -259,11 +259,9 @@ jobs:
     timeout-minutes: 60
     container:
       # 与 desktop.yml 的 ohos job 同一个镜像；镜像名编码 DevEco、SDK 兼容级别与 Electron 版本，必须一起升级。
+      # 不给 credentials：镜像可能在 GHCR 之外，凭据由 runner 上的 docker login 提供。
       image: ${{ secrets.OHOS_BUILDER_IMAGE || 'ghcr.io/chaitin/harmonyos-app-builder:deveco26.0.0.851-electron40.0.1' }}
       options: --init
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

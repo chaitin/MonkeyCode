@@ -399,13 +399,11 @@ jobs:
       # 镜像名编码版本：DevEco 26.0.0.851 → HarmonyOS SDK 26.0.0.105 (API 26)
       # → build-profile.json5 的 compatibleSdkVersion 6.0.0(20) → 签名 compatibleVersion 20。
       # 这四项必须一起变，所以 tag 直接把前两项写进去。
+      # 不给 credentials：镜像可能在 GHCR 之外，凭据由 runner 上的 docker login 提供。
       image: ${{ secrets.OHOS_BUILDER_IMAGE || 'ghcr.io/chaitin/harmonyos-app-builder:deveco26.0.0.851-electron40.0.1' }}
       options: --init
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     env:
       # 版本号不在这里设：package-ohos.mjs 从 apps/desktop/package.json 的 version
       # 推导 versionName 与 HarmonyOS 的 versionCode，和桌面端共用同一个来源（scripts/version.mjs）。
