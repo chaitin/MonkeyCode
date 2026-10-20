@@ -399,7 +399,7 @@ jobs:
       # 镜像名编码版本：DevEco 26.0.0.851 → HarmonyOS SDK 26.0.0.105 (API 26)
       # → build-profile.json5 的 compatibleSdkVersion 6.0.0(20) → 签名 compatibleVersion 20。
       # 这四项必须一起变，所以 tag 直接把前两项写进去。
-      image: ${{ vars.OHOS_BUILDER_IMAGE || 'ghcr.io/chaitin/harmonyos-app-builder:deveco26.0.0.851-electron40.0.1' }}
+      image: ${{ secrets.OHOS_BUILDER_IMAGE || 'ghcr.io/chaitin/harmonyos-app-builder:deveco26.0.0.851-electron40.0.1' }}
       options: --init
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
