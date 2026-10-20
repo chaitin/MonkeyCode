@@ -452,6 +452,7 @@ export default {
     nextMessage: 'You can draft your next message',
     permissions: 'Permissions',
     switchMode: 'Switch to {{mode}}',
+    currentMode: 'Current',
     modeHelp: {
       auto: 'Routine actions run automatically. Protected actions pause for your approval.',
       default: 'Ask for approval before taking action',
@@ -615,7 +616,7 @@ export default {
     experts: {
       label: 'Expert', title: 'Choose a role for this task', hint: 'Choose one expert or use the general assistant. An expert brings its own instructions and skills.',
       existingHint: 'The current role applies to this entire conversation. Choosing another role starts a new conversation; existing messages stay here.',
-      current: 'Current role', currentRole: 'Current role: {{name}}', useGeneral: 'Use the general assistant', changeHint: 'Changing roles starts a new conversation. Your current messages stay here.', includes: 'Included skills: {{names}}', search: 'Search experts or specialties', newConversation: 'Start a conversation with this role', manage: 'Manage experts',
+      current: 'Current role', currentRole: 'Current role: {{name}}', useGeneral: 'Use the general assistant', clearHint: 'Click × to switch back to the general assistant', changeHint: 'Changing roles starts a new conversation. Your current messages stay here.', includes: 'Included skills: {{names}}', search: 'Search experts or specialties', newConversation: 'Start a conversation with this role', manage: 'Manage experts',
       libraryHint: 'Create and manage experts here. Choose a role from the Expert control when starting a conversation.',
     },
     issues: {

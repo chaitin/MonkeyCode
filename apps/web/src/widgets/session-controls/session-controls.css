@@ -168,7 +168,12 @@
   width: 174px;
 }
 
-/* -- 窄栏：缩减模型按钮边距。 -- */
+/* -- 窄栏：档位与 composer.css 的收缩阶梯对齐。思考深度在菜单顶部仍可见，先于授权文字让位；基础规则在本文件靠前，这里才能盖住。 -- */
+@container composer (max-width: 580px) {
+  .composer-model-depth {
+    display: none;
+  }
+}
 @container composer (max-width: 360px) {
   .composer-model {
     padding-inline: 5px;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖国际化、共享按钮与浮层组件，接收权限和上下文投影。
- * [OUTPUT]: 提供 PermissionControl 与 ContextUsage，展示权限切换和上下文操作。
+ * [OUTPUT]: 提供 PermissionControl 与 ContextUsage，展示权限切换和上下文操作；权限浮层按图标列出各模式并标出当前模式。
  * [POS]: 输入框底栏的状态控件；动作由 ConversationComposer 注入，不读取会话仓库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,11 +12,15 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 
+const modeIcon = (mode: string) => (mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon)
+
 export function PermissionControl({ mode, disabled, onChange }: { mode: string; disabled?: boolean; onChange(mode: SessionPermissionMode): void }) {
   const { t } = useTranslation()
   const nextMode: SessionPermissionMode = mode === 'auto' ? 'bypassPermissions' : 'auto'
   const label = t('mode.' + mode, { defaultValue: mode })
   const switchHint = t('composer.switchMode', { mode: t('mode.' + nextMode) })
+  // 窄栏只剩图标，浮层里每个模式都带上图标并标出当前项，用户才对得上号；点击只在两种信任模式间切换，其他模式仍列在最前。
+  const rows = mode === 'auto' || mode === 'bypassPermissions' ? ['auto', 'bypassPermissions'] : [mode, 'auto', 'bypassPermissions']
   return (
     <Tooltip>
       <TooltipTrigger
@@ -35,20 +39,22 @@ export function PermissionControl({ mode, disabled, onChange }: { mode: string; 
           />
         }
       >
-        <HugeiconsIcon icon={mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon} size={14} strokeWidth={1.6} className="composer-permission-icon size-3.5" />
+        <HugeiconsIcon icon={modeIcon(mode)} size={14} strokeWidth={1.6} className="composer-permission-icon size-3.5" />
         <span className="composer-permission-label">{label}</span>
       </TooltipTrigger>
       <TooltipContent side="top" align="center" sideOffset={8} className="composer-tooltip composer-permission-tooltip">
         <div className="space-y-3">
           <dl className="space-y-2">
-            <div>
-              <dt className="font-medium">{t('mode.auto')}</dt>
-              <dd className="opacity-80">{t('composer.modeHelp.auto')}</dd>
-            </div>
-            <div>
-              <dt className="font-medium">{t('mode.bypassPermissions')}</dt>
-              <dd className="opacity-80">{t('composer.modeHelp.bypassPermissions')}</dd>
-            </div>
+            {rows.map(item => (
+              <div key={item} className="composer-permission-mode" data-current={item === mode ? '' : undefined}>
+                <dt className="composer-permission-mode-name">
+                  <HugeiconsIcon icon={modeIcon(item)} size={14} strokeWidth={1.6} className="size-3.5" aria-hidden="true" />
+                  <span className="font-medium">{t('mode.' + item, { defaultValue: item })}</span>
+                  {item === mode && <span className="composer-permission-current">{t('composer.currentMode')}</span>}
+                </dt>
+                <dd className="opacity-80">{t('composer.modeHelp.' + item, { defaultValue: '' })}</dd>
+              </div>
+            ))}
           </dl>
           <p className="opacity-60">{switchHint}</p>
         </div>

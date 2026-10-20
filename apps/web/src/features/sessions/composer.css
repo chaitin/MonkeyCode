@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量。
- * [OUTPUT]: 提供输入框、能力菜单、专家标识与附件样式，操作栏统一靠左，发送按钮统一靠右。
+ * [OUTPUT]: 提供输入框、能力菜单、专家标识与附件样式，操作栏统一靠左，发送按钮统一靠右；窄栏按信息价值分档收缩，授权文字晚于思考深度和专家名让位。
  * [POS]: features/sessions 的输入区域样式入口，由 ConversationComposer 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -670,11 +670,38 @@
   line-height: 1.6;
   font-weight: var(--weight-regular);
 }
-.composer-permission-tooltip {
+.composer-permission-tooltip,
+.composer-expert-tooltip {
   width: min(280px, calc(100vw - 24px));
   max-width: min(280px, calc(100vw - 24px));
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.composer-expert-tooltip {
+  width: auto;
+}
+/* 窄栏按钮只剩图标，浮层里每行带同款图标并给当前模式打标，用户才知道眼前的图标是哪一档。 */
+.composer-permission-mode-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-permission-mode-name > svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.composer-permission-mode:not([data-current]) {
+  opacity: 0.7;
+}
+.composer-permission-current {
+  margin-left: 2px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: var(--weight-medium);
+  opacity: 0.85;
 }
 .composer-context-detail {
   display: block;
@@ -773,12 +800,16 @@
   opacity: 0.65;
 }
 
+/*
+ * 窄栏收缩阶梯：按信息价值决定谁先让位。发送、「+」、授权图标和上下文圆环永不收；
+ * 左组从不收缩，断点之间的零碎溢出一律由模型名省略吸收，所以各档要保证收完后模型名有地方；
+ * 授权文字是安全状态，留到 400 才收；专家头像比名字重要；思考深度和各菜单入口的说明文字价值最低，580 就收。
+ * 思考深度和模型按钮内边距的档位写在 session-controls.css，设计资源选择器的 580 档在 design-resource-picker.css。
+ */
 @container composer (max-width: 580px) {
-  .composer-permission-label,
   .media-model-label {
     display: none;
   }
-  .composer-permission,
   .media-model-trigger {
     padding-inline: 6px;
   }
@@ -804,6 +835,12 @@
     max-width: 9em;
   }
 }
+@container composer (max-width: 480px) {
+  /* 专家只留头像；名称在读屏文本里，名称和说明在 title 里。 */
+  .composer-expert-name {
+    display: none;
+  }
+}
 @container composer (max-width: 440px) {
   .composer-toolbar {
     --composer-toolbar-inset: 8px;
@@ -812,6 +849,14 @@
   }
   .composer-key-hint {
     display: none;
+  }
+}
+@container composer (max-width: 400px) {
+  .composer-permission-label {
+    display: none;
+  }
+  .composer-permission {
+    padding-inline: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -831,21 +876,6 @@
   .composer-options,
   .composer-permission {
     padding-inline: 4px;
-  }
-  /* 最窄时只留图标；名称在读屏文本里，名称和说明在 title 里。 */
-  .composer-expert-name {
-    display: none;
-  }
-}
-@container composer (max-width: 260px) {
-  .composer-permission {
-    padding-inline: 6px;
-  }
-  .composer-permission-icon {
-    display: block;
-  }
-  .composer-permission-label {
-    display: none;
   }
 }
 
