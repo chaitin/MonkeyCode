@@ -27,7 +27,8 @@ import { CompactionNotice } from './CompactionNotice'
 import { ContinuationNotice } from './ContinuationNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
-import { MessageDateSeparator, MessageElapsed, MessageFooter, messageDay } from './MessageMetadata'
+import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
+import { replyActivity } from './reply-activity'
 import { ReplyFiles } from './ReplyFiles'
 import { submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { mentionSegments } from './mention-query'
@@ -45,6 +46,9 @@ const PREFETCH_PX = 240
 const JUMP_OFFSET_PX = 12
 
 /** 一条消息用到的工具卡片子集；浅比较后，无关工具的更新不会触发这条消息重渲染 */
+/** 只有系统注记的一条记录（空闲时的手动压缩，或一轮还没说话就失败）：只有分隔线，没有气泡和页脚 */
+const isSystemRecord = (message: ViewMessage) => message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error')
+
 export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: ViewMessage['parts']): Record<string, ViewToolCall> {
   let picked: Record<string, ViewToolCall> | null = null
   for (const part of parts) {
@@ -108,7 +112,10 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
   const submission = atLatest ? submittingMessage(view.queue) : undefined
   const submitting = atLatest ? submittingMessage(view.queue, view.messages) : undefined
   const running = atLatest && view.status === 'running'
-  const waiting = running && !submission && !view.ask && !view.question
+  // 在等用户授权或回答时，活动行说清楚在等谁，不算在等模型
+  const attention = view.ask ? 'awaitingApproval' as const : view.question ? 'awaitingInput' as const : undefined
+  // 正在进行的这条回复：活动行是这一轮的页脚，挂在授权、提问卡片之后，而不是消息里
+  const liveReply = running && !submission && view.messages[last]?.role === 'assistant' && !isSystemRecord(view.messages[last]) ? view.messages[last] : undefined
 
   // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。
   const firstId = view.messages[0]?.id
@@ -225,7 +232,6 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           previousAt={view.messages[i - 1]?.at}
           streaming={running && !submission && i === last}
           submitting={Boolean(submission && m.id === view.queue?.submittingMessageId)}
-          waiting={waiting && i === last}
           running={running}
           cwd={view.cwd}
           onOpenFile={onOpenFile}
@@ -247,6 +253,9 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard key={view.ask.id} ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
       {atLatest && view.question && (!questionShownElsewhere || view.question.loading || view.question.error) && <QuestionCard key={view.question.version ?? view.question.requestId} ask={view.question} renderQuestionDetails={renderQuestionDetails} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {/* 这一轮的页脚：在卡片之后，始终是这一轮的最后一样东西。整个视图只挂这一个，卡片出现消失时不重挂，用时不会跳回去；
+          紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
+      {liveReply && <div className="message-activity-slot"><MessageActivity message={liveReply} activity={replyActivity(liveReply.parts, view.toolCalls)} attention={attention} /></div>}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (
@@ -300,7 +309,6 @@ interface MessageRowProps {
   previousAt: number | undefined
   streaming: boolean
   submitting: boolean
-  waiting: boolean
   running: boolean
   cwd: string
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
@@ -428,7 +436,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, waiting, running, cwd, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -451,7 +459,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
         <UserMessage sessionId={sessionId} id={message.id} parts={message.parts} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile}>
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} />}
         </UserMessage>
-      ) : message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error') ? (
+      ) : isSystemRecord(message) ? (
         // 只有系统注记的一条记录（空闲时的手动压缩，或一轮还没说话就失败）：只有分隔线，没有气泡和页脚。
         // 页脚的复制按钮只收正文，留着它就是个复制空串的按钮
         <div className="chat-message flex min-w-0 flex-col" data-message-id={message.id} data-role="system">
@@ -469,16 +477,9 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
               <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} />
               {!streaming && message.files?.length ? <ReplyFiles files={message.files} cwd={cwd} onOpenFile={onOpenFile} /> : null}
             </AssistantMessageBoundary>
-            {/* 第一段内容到达之前：和执行过程里正在做的那一步同款静态节点，动画只留给输入框上方的状态行 */}
-            {waiting && message.parts.length === 0 && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="running-node" />
-                {t('session.thinking')}
-              </div>
-            )}
           </div>
-          {/* 页脚位固定在回复底部：流式中是每秒走字的已用时，结束后换成时间、用时和复制，位置不变 */}
-          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} /> : streaming && message.parts.length > 0 ? <MessageElapsed message={message} /> : null}
+          {/* 页脚位固定在回复底部：结束后是时间、用时和复制；运行中的活动行由转录在卡片之后统一挂，这里不放 */}
+          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} /> : null}
         </div>
       )}
     </Fragment>

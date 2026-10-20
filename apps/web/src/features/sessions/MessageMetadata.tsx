@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components
 import type { ViewMessage } from './store'
 import { userMessageBody } from './transcript'
 import { formatDuration } from './duration'
+import type { ReplyActivity } from './reply-activity'
 import './message-metadata.css'
 
 function messageDate(at: number | undefined): Date | null {
@@ -44,32 +45,62 @@ export function replyDuration(message: ViewMessage): number | undefined {
   return message.role === 'assistant' && message.startedAt !== undefined && message.endedAt !== undefined ? Math.max(0, message.endedAt - message.startedAt) : undefined
 }
 
+/** 没有新内容多久算在等模型：工具在跑、在等用户回应时不算 */
+export const STALL_MS = 20_000
+/** 等到这么久再补一句可以停 */
+export const NUDGE_MS = 120_000
+
 /**
- * 流式中的页脚：已用时 = runtime 记录的（最后一段内容时间 − 起点）+ 最后一段内容到达后本机经过的时间。
- * 两段各在自己的时钟里算，远程运行时与本机的时钟偏差进不来；中途打开会话时少算的只是连上之前的那一小段。
+ * 运行中的回复末尾：活动行。闪烁的星形 + 跟着阶段走的动词 + 整轮用时 + 已输出字数。
+ * 字数在涨就说明模型在出内容；停了就是在等，超过 STALL_MS 改说"等待模型响应"并给出多久没有新内容，超过 NUDGE_MS 补一句可以停。
+ * 整轮用时 = runtime 记录的（最后一段内容时间 − 起点）+ 最后一段内容到达后本机经过的时间：两段各在自己的时钟里算，
+ * 远程运行时与本机的时钟偏差进不来。"多久没有新内容"另外从工具跑完、用户回应完重新起算，长命令跑完不会立刻被说成卡住。
+ * 在等用户授权或回答时没有东西在跑：星形停下、动词不扫光，只静态说明在等谁。
  * 每秒只重渲染这一行，正文是 memo 过的不跟着重画；回复结束后同一位置换成带用时的页脚。
- * 不挂转圈：走字本身就说明还在跑，整屏的动画只留给输入框上方的状态行。
  */
-export function MessageElapsed({ message }: { message: ViewMessage }) {
-  const { t } = useTranslation()
+export function MessageActivity({ message, activity, attention }: {
+  message: ViewMessage
+  activity: ReplyActivity
+  /** 在等用户授权或回答：说清楚在等谁，不算在等模型 */
+  attention?: 'awaitingApproval' | 'awaitingInput'
+}) {
+  const { t, i18n } = useTranslation()
   // 最后一段内容在本机到达的时刻：at 变了才重新记
   const seen = useMemo(() => ({ at: message.at, client: Date.now() }), [message.at])
+  // 安静从什么时候算起：新内容、工具跑完、用户回应完都重新算
+  const quietSince = useMemo(() => Date.now(), [message.at, activity.busy, attention])
   const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
   }, [])
-  if (message.startedAt === undefined) return null
+  const now = Date.now()
+  const quiet = Math.max(0, now - quietSince)
+  const stalled = !attention && !activity.busy && quiet >= STALL_MS
+  const { phase } = activity
+  const verb = attention ? t('composer.activity.' + attention)
+    : stalled ? t('session.activity.waiting')
+    : phase.kind === 'tool' ? t('session.activity.tool', { action: t('tools.actions.' + phase.action) })
+    : t('session.activity.' + phase.kind)
   // 正在跑就至少显示 1 秒，不说“不到 1 秒”
-  const elapsed = Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, Date.now() - seen.client))
+  const elapsed = message.startedAt === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
   return (
-    <div className="message-footer" data-role="assistant" role="status">
-      <span className="message-duration">{t('session.elapsed', { duration: formatDuration(elapsed, t) })}</span>
-    </div>
+    <>
+      <div className="message-footer message-activity" data-role="assistant" data-stalled={stalled || undefined} data-paused={attention ? '' : undefined} role="status">
+        <span className="activity-glyph" aria-hidden="true" />
+        <span className={'message-activity-verb' + (attention ? '' : ' activity-shine')}>{verb}</span>
+        {elapsed !== undefined && <span className="message-activity-time">{formatDuration(elapsed, t)}</span>}
+        {stalled ? <span className="message-activity-detail">{t('session.activity.quiet', { duration: formatDuration(quiet, t) })}</span>
+          : activity.chars > 0 && <span className="message-activity-detail">{t('session.activity.output', { count: activity.chars, formatted: activity.chars.toLocaleString(i18n.language) })}</span>}
+      </div>
+      {stalled && quiet >= NUDGE_MS && <p className="message-activity-nudge">{t('session.activity.nudge')}</p>}
+    </>
   )
 }
 
 /** 一轮回复只提供一个入口，复制正文原文，保留 Markdown 和代码。用户消息另有“编辑后重新发送”，把原文和附件放回输入框。 */
+const clock = (date: Date, language: string) => date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
 export function MessageFooter({ message, onReuse }: { message: ViewMessage; onReuse?: (message: ViewMessage) => void }) {
   const { t, i18n } = useTranslation()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -79,7 +110,9 @@ export function MessageFooter({ message, onReuse }: { message: ViewMessage; onRe
     const timer = setTimeout(() => setState('idle'), 2000)
     return () => clearTimeout(timer)
   }, [state])
-  const date = messageDate(message.at)
+  // 回复的时间是这一轮结束的时刻，写明"结束于"，免得和开始时间混淆；用户消息是发送时间，照旧只放时刻
+  const reply = message.role === 'assistant'
+  const date = messageDate(reply ? message.endedAt ?? message.at : message.at)
   const duration = replyDuration(message)
   const steer = message.origin?.type === 'steer' ? message.origin : undefined
   const text = message.parts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text).trim()] : []).filter(Boolean).join('\n\n')
@@ -107,7 +140,7 @@ export function MessageFooter({ message, onReuse }: { message: ViewMessage; onRe
       {date && (
         <Tooltip>
           <TooltipTrigger render={<time dateTime={date.toISOString()} aria-label={fullTime} tabIndex={0} className="message-time rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
-            {date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+            {reply ? t('session.endedAt', { time: clock(date, i18n.language) }) : clock(date, i18n.language)}
           </TooltipTrigger>
           <TooltipContent side="bottom" align={message.role === 'user' ? 'end' : 'start'} className="whitespace-nowrap">
             {fullTime}

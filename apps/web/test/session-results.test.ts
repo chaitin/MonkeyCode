@@ -234,10 +234,9 @@ test('the composer plan starts compact, shows the current step, and expands with
     const closed = task.render()
     assert.equal(closed.props.open, false)
     assert.ok(text(closed).includes('Run checks'))
-    // 运行中标题行只让文字扫光，不挂转圈；展开后正在做的那一步是执行过程同款的静态节点
+    // 运行中标题行只放文字，不挂转圈也不扫光（动的是回复末尾的活动行）；展开后正在做的那一步是执行过程同款的静态节点
     const shining = (tree: any) => elements(tree).filter((node) => typeof node.props?.className === 'string' && node.props.className.split(' ').includes('activity-shine'))
-    assert.equal(shining(closed).length, 1)
-    assert.equal(shining(closed)[0].props.className, 'task-progress-label activity-shine')
+    assert.equal(shining(closed).length, 0)
     assert.equal(elements(closed).some((node) => node.type === 'Spinner'), false)
     assert.ok(text(closed).includes(f.i18n.t('taskProgress.count', { done: 1, total: 2 })))
     assert.equal(
@@ -255,7 +254,6 @@ test('the composer plan starts compact, shows the current step, and expands with
     task.props.running = false
     task.props.plan[1].status = 'completed'
     assert.ok(text(task.render()).includes(f.i18n.t('taskProgress.completed')))
-    assert.equal(shining(task.render()).length, 0, 'the finished plan stops shimmering')
     assert.equal(task.render().props.open, false, 'the finished plan returns to its compact summary')
     task.props.activity = 'awaitingApproval'
     assert.ok(text(task.render()).includes(f.i18n.t('composer.activity.awaitingApproval')))

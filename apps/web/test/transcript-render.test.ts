@@ -33,7 +33,7 @@ test('prototype style question is not rendered as a second question card', async
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
   })
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
   const { emptyView, userMessageBody } = loader.load(loader.source('features/sessions/transcript.ts'))
@@ -78,6 +78,60 @@ test('prototype style question is not rendered as a second question card', async
   assert.ok(container.querySelector('[data-interaction="question"]'), 'the question card is the fallback')
 })
 
+test('the activity line is the last thing in the running turn, after a pending question card', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { create } = createRequire(import.meta.url)('zustand')
+  const useSessions = create(() => ({ dismissQuestion: async () => {} }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@monkeyai/ui/components/radio-group': { RadioGroup: Passthrough, RadioGroupItem: () => null },
+    '@monkeyai/ui/components/label': { Label: Passthrough },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
+    './AssistantMessage': { AssistantMessage: () => null },
+    './MessageMetadata': {
+      messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => React.createElement('div', { 'data-footer': '' }),
+      MessageActivity: ({ attention, activity }: { attention?: string; activity: { chars: number } }) => React.createElement('div', { 'data-activity': attention ?? 'live', 'data-chars': activity.chars }),
+    },
+  })
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const reply = { id: 'a', role: 'assistant', at: 2, startedAt: 1, parts: [{ type: 'text', text: '你想这轮处理哪些？' }] }
+  const view = { ...emptyView('s', '/w'), status: 'running', messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'text', text: '看看还有什么问题' }] }, reply] } as unknown as SessionView
+  useSessions.setState({ views: { s: view } })
+  const render = (next: SessionView) => React.act(async () => root.render(React.createElement(TranscriptView, { view: next, onOpenFile() {} })))
+  await render(view)
+  const activity = () => container.querySelector('[data-activity]')
+  assert.equal(activity()?.getAttribute('data-activity'), 'live')
+  assert.equal(activity()?.getAttribute('data-chars'), String('你想这轮处理哪些？'.length))
+  assert.equal(container.querySelectorAll('[data-activity]').length, 1)
+  assert.equal(container.querySelector('[data-message-id="a"] [data-footer]'), null, '运行中这条回复不放结束页脚')
+  // 提问卡出现：活动行在卡片下面，说明在等你回答
+  const question = { requestId: 'q', questions: [{ header: '本轮范围', question: '这轮想处理哪些？', options: [{ label: '小屏与移动端', description: '' }], multiSelect: true }], resolve: () => {} }
+  await render({ ...view, question } as unknown as SessionView)
+  const card = container.querySelector('[data-interaction="question"]')!
+  assert.ok(card)
+  assert.equal(activity()?.getAttribute('data-activity'), 'awaitingInput')
+  assert.equal(card.compareDocumentPosition(activity()!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  // 一轮结束：活动行消失，回复带上自己的页脚
+  await render({ ...view, status: 'idle' } as unknown as SessionView)
+  assert.equal(activity(), null)
+  assert.ok(container.querySelector('[data-message-id="a"] [data-footer]'))
+})
+
 test('a submitting message appears as a user bubble until the authoritative echo arrives', async t => {
   const dom = createMarkdownDom()
   const { create } = createRequire(import.meta.url)('zustand')
@@ -102,7 +156,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: ({ streaming }: { streaming: boolean }) => React.createElement('p', { 'data-streaming': streaming }, 'Previous answer') },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
   })
   const { emptyView, applyMessage, applyPage, applyUpdate } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -227,7 +281,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
       },
     },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
   })
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { TranscriptView, pickToolCalls } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -343,7 +397,7 @@ test('a scroll target is honoured by the transcript after unlocking stick-to-bot
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
   })
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -435,7 +489,7 @@ test('an accepted steer waits at the transcript tail, explains why, and links to
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     './AssistantMessage': { AssistantMessage: () => React.createElement('p', null, 'Working') },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
   })
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -533,7 +587,7 @@ test('user messages render @path references as chips that open the workspace fil
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
   })
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -576,7 +630,7 @@ test('office/pdf attachment chips open the workspace preview, other files stay p
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': { AssistantMessage: () => null },
     './ReplyFiles': { ReplyFiles: () => null },
-    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageElapsed: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
   })
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))

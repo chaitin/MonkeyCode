@@ -11,7 +11,7 @@
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知的展示样式。
 - `notify-error.ts`：错误提示入口，复用错误文案解析与通知展示。
-- `ui/activity.css`：运行指示样式——进行中节点 running-node 与状态行文字扫光 activity-shine；关闭动效时扫光退回静态字。由 app/providers 全局引入。
+- `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的闪烁星形 activity-glyph（纯 CSS 换字符）与文字扫光 activity-shine（色调可用变量换）；关闭动效时都退回静态。由 app/providers 全局引入。
 - `session-ui-state.ts`：按会话保存本机布局；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
 - `workspace-image-drag.ts`：工作区图片拖动到消息输入区的元数据约定。
 - `workspace-path.ts`：跨平台工作区路径和 file URI 的显示与解析。

@@ -130,7 +130,17 @@
   background: color-mix(in oklab, var(--muted-foreground) 50%, var(--background));
 }
 .execution-thought-label {
+  flex-shrink: 0;
   font-size: inherit;
+}
+/* 进行中的思考：标签后面跟最新的一截，单行、比摘要再淡一档；按宽度截好的尾巴放不下时再省略 */
+.execution-thought-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+  opacity: 0.6;
 }
 .execution-thought-text {
   padding: 2px 0 5px;

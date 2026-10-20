@@ -12,14 +12,14 @@ export function TaskProgress({ plan, running, activity, title, onSelectStep, chi
   const done = plan.filter(step => step.status === 'completed').length
   const current = plan.find(step => step.status === 'in_progress')
   const waiting = activity && activity !== 'running'
-  // 运行中标题行只让文字扫光；展开的步骤里正在做的那一步用执行过程同款的静态节点
+  // 运行中标题行只放文字（动的是回复末尾的活动行）；展开的步骤里正在做的那一步用执行过程同款的静态节点
   const live = running && !waiting
   const label = title ?? (waiting ? t('composer.activity.' + activity) : running ? current?.content || t('composer.activity.running') : done === plan.length ? t('taskProgress.completed') : t('taskProgress.title'))
   if (!plan.length) return null
   return <Collapsible open={open} onOpenChange={setOpen} className="task-progress" data-completed={!running && !waiting && done === plan.length || undefined}>
     <CollapsibleTrigger className="task-progress-trigger">
       {live ? null : done === plan.length && !waiting ? <HugeiconsIcon icon={Tick02Icon} size={13} className="task-progress-done" /> : <span className="task-progress-dot" />}
-      <span className={'task-progress-label' + (live ? ' activity-shine' : '')} title={label} role="status">{label}</span>
+      <span className="task-progress-label" title={label} role="status">{label}</span>
       <span className="task-progress-count">{t('taskProgress.count', { done, total: plan.length })}</span>
       <HugeiconsIcon icon={ArrowDown01Icon} size={12} className="task-progress-chevron" data-open={open || undefined} aria-hidden="true" />
     </CollapsibleTrigger>

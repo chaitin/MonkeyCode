@@ -14,6 +14,7 @@ import { groupAssistantParts, type ProcessBlock } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
+import { thoughtTail } from './thought-preview'
 import './execution-trace.css'
 
 // memo：只接收自己这条消息的 parts 和用到的工具卡片；流式期间其它消息的 props 不变，不重渲染。
@@ -101,6 +102,8 @@ function ExecutionTrace({
   const active = running && (current || calls.some((call) => call.status === 'in_progress' || call.status === 'pending'))
   const failed = calls.filter((call) => call.status === 'failed').length
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
+  // 正在思考且收起时露出最新的一截：有些模型一想几分钟，只写"正在思考"像是卡住了
+  const thoughtPreview = thoughts !== null && executing && !open ? thoughtTail(thoughts) : ''
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-trace">
@@ -108,7 +111,8 @@ function ExecutionTrace({
         <HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.7} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
         <span className="execution-summary-label">{thoughts !== null ? t(executing ? 'session.thoughtStreaming' : 'session.thought') : t('session.executionProcess')}</span>
         {/* 副标题位放引擎生成的批次小结，没有才退回调用次数。
-            纯思考这里什么都不放：原始思考流截出来的半句话不值得占这个位置，点开就能看全文。 */}
+            纯思考只在进行中、收起时放最新的一截，表明还在想；想完就不放了：截出来的半句话事后没有信息量，点开就能看全文。 */}
+        {thoughtPreview && <span className="execution-thought-preview" aria-hidden="true">{thoughtPreview}</span>}
         {thoughts === null &&
           (block.summary ? (
             <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
@@ -148,6 +152,8 @@ function ExecutionTrace({
 function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  // 正在想的那一步露出最新的一截，内容到了就往前走；展开后下面就是全文，不再重复
+  const preview = streaming && !open ? thoughtTail(text) : ''
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
@@ -155,6 +161,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
       </span>
       <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger">
         <span className="execution-thought-label">{t(streaming ? 'session.thoughtStreaming' : 'session.thought')}</span>
+        {preview && <span className="execution-thought-preview" aria-hidden="true">{preview}</span>}
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
       </CollapsibleTrigger>
       <CollapsibleContent>{open && <Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" />}</CollapsibleContent>

@@ -27,6 +27,56 @@
   opacity: 0.7;
   transition: opacity 120ms ease;
 }
+/* 运行中的活动行：星形 + 动词 + 整轮用时 + 已输出字数（或多久没有新内容），各段之间用间隔点连起来。
+   太久没有新内容时星形和动词换成琥珀色，和输入框状态行的等待色一致。 */
+.message-activity {
+  --activity-warning: #98601a;
+  --activity-warning-glint: #d6b27e;
+  gap: 7px;
+  /* 和执行过程的步骤同一字号：这是运行中视线落点上唯一在动的一行，比结束后的页脚大一号 */
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.dark .message-activity {
+  --activity-warning: #deb57b;
+  --activity-warning-glint: #8a6a3e;
+}
+.message-activity .activity-glyph {
+  margin-left: -2px;
+}
+.message-activity-verb {
+  font-weight: var(--weight-medium);
+}
+.message-activity-time + .message-activity-detail::before {
+  content: '·';
+  margin-right: 7px;
+  opacity: 0.6;
+}
+/* 在等用户：没有东西在跑，星形停下并退成灰色 */
+.message-activity[data-paused] .activity-glyph {
+  color: var(--muted-foreground);
+}
+.message-activity[data-paused] .activity-glyph::before {
+  animation: none;
+}
+/* 活动行挂在转录的卡片之后；紧跟回复时贴回回复下方：抵消阅读列的 1rem 间距，留下和消息内部一样的 0.125rem */
+.chat-message[data-role='assistant'] + .message-activity-slot {
+  margin-top: calc(0.125rem - 1rem);
+}
+.message-activity[data-stalled] .activity-glyph {
+  color: var(--activity-warning);
+}
+.message-activity[data-stalled] .message-activity-verb {
+  --activity-shine-base: var(--activity-warning);
+  --activity-shine-glint: var(--activity-warning-glint);
+}
+.message-activity-nudge {
+  margin: 0 0 4px 22px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
 .message-time + .message-duration::before {
   content: '·';
   margin-right: 6px;

@@ -24,17 +24,16 @@ test('the progress bar shows the engine snapshot and yields to more urgent waiti
   await render({ progress: { summary: '正在运行测试' }, running: true })
   assert.equal(container.querySelector('.tool-progress-label')?.textContent, '正在运行测试')
   assert.equal(container.querySelector('[role="status"]')?.getAttribute('aria-live'), 'polite')
-  // 运行中文字扫光（整屏唯一的动画），不再挂转圈和圆点
-  assert.ok(container.querySelector('.tool-progress-label.activity-shine'), '运行中文字扫光')
+  // 运行中只放文字：动的是回复末尾的活动行，这里不挂转圈、圆点，也不扫光
+  assert.equal(container.querySelector('.activity-shine'), null)
   assert.equal(container.querySelector('.spin'), null)
   assert.equal(container.querySelector('.task-progress-dot'), null)
   // 只有一句话：没有计数之类和这句话同时变、又说不清单位的附加物
   assert.equal(container.querySelector('.task-progress-count'), null)
 
-  // 等待授权、已中断这类状态比进度更要紧：顶掉摘要，停止扫光，换成静态圆点
+  // 等待授权、已中断这类状态比进度更要紧：顶掉摘要，换成静态圆点
   await render({ progress: { summary: '正在运行测试' }, running: true, activity: 'awaitingApproval' })
   assert.equal(container.querySelector('.tool-progress-label')?.textContent, 'composer.activity.awaitingApproval')
-  assert.equal(container.querySelector('.activity-shine'), null)
   assert.ok(container.querySelector('.task-progress-dot'))
 })
 

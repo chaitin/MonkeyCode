@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证页脚用时的显示条件与流式中已用时的计时方式。
+ * [OUTPUT]: 验证页脚用时的显示条件，以及运行中活动行的计时、阶段动词、已输出字数和"等待模型响应"的判定。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,7 @@ function load() {
     '@monkeyai/ui/components/spinner': { Spinner: () => React.createElement('span', { 'data-spinner': '' }) },
     './message-metadata.css': {},
   })
-  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as { MessageFooter: React.ComponentType<{ message: ViewMessage }>; MessageElapsed: React.ComponentType<{ message: ViewMessage }> }
+  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as { MessageFooter: React.ComponentType<{ message: ViewMessage }>; MessageActivity: React.ComponentType<any> }
 }
 
 async function mount(t: { after(fn: () => Promise<void> | void): void }) {
@@ -44,34 +44,91 @@ test('the finished footer shows the duration only for assistant messages that ca
   const reply: ViewMessage = { id: 'a', role: 'assistant', at: 1_000_000, startedAt: 829_000, endedAt: 1_000_000, parts: [{ type: 'text', text: 'done' }] }
   await render(React.createElement(MessageFooter, { message: reply }))
   assert.equal(durationText(container), 'session.duration.label duration=session.duration.minutes count=2 session.duration.seconds count=51')
-  // 时间和用时相邻，样式用相邻选择器补间隔点
+  // 时间和用时相邻，样式用相邻选择器补间隔点；回复的时间写明是结束时刻，取 runtime 记的结束时间
   assert.equal(container.querySelector('.message-time + .message-duration') !== null, true)
+  const ended = new Date(1_000_000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  assert.equal(container.querySelector('.message-time')?.textContent, `session.endedAt time=${ended}`)
   await render(React.createElement(MessageFooter, { message: { ...reply, endedAt: undefined } }))
   assert.equal(durationText(container), null)
   await render(React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at: 1_000_000, startedAt: 1, endedAt: 2, parts: [{ type: 'text', text: 'hi' }] } }))
   assert.equal(durationText(container), null)
+  assert.equal(container.querySelector('.message-time')?.textContent, ended, '用户消息是发送时刻，只放时间')
 })
 
-test('the streaming footer counts from the runtime start and keeps ticking on the local clock without double counting new chunks', async (t) => {
+test('the activity line counts the whole turn from the runtime start and keeps ticking without double counting new chunks', async (t) => {
   // runtime 时钟和本机时钟故意错开：本机 now 从 50s 开始，runtime 的起点在 1s
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
-  const { MessageElapsed } = load()
+  const { MessageActivity } = load()
   const { container, render } = await mount(t)
   const streaming: ViewMessage = { id: 'a', role: 'assistant', at: 81_000, startedAt: 1_000, parts: [{ type: 'text', text: 'wor' }] }
-  await render(React.createElement(MessageElapsed, { message: streaming }))
-  // 走字本身就说明还在跑，不再挂转圈；整屏的动画只留给输入框上方的状态行
-  assert.equal(container.querySelector('[role="status"]') !== null, true)
+  const activity = { phase: { kind: 'replying' }, busy: false, chars: 3 }
+  const show = (message: ViewMessage) => render(React.createElement(MessageActivity, { message, activity }))
+  const time = () => container.querySelector('.message-activity-time')?.textContent ?? null
+  await show(streaming)
+  // 活动行：闪烁的星形 + 阶段动词，不用转圈
+  const line = container.querySelector('[role="status"].message-activity')!
+  assert.ok(line.querySelector('.activity-glyph'))
+  assert.equal(line.querySelector('.message-activity-verb')?.textContent, 'session.activity.replying')
   assert.equal(container.querySelector('[data-spinner]'), null)
-  assert.equal(durationText(container), 'session.elapsed duration=session.duration.minutes count=1 session.duration.seconds count=20')
+  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=20')
   // 本机过了 3 秒：runtime 没有新内容，照样走字
   await React.act(async () => { t.mock.timers.tick(3_000) })
-  assert.equal(durationText(container), 'session.elapsed duration=session.duration.minutes count=1 session.duration.seconds count=23')
+  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=23')
   // 新内容到达，runtime 时间推进到 89s：以它为准重新起算，之前本机补的 3 秒不再叠加
-  await render(React.createElement(MessageElapsed, { message: { ...streaming, at: 90_000 } }))
-  assert.equal(durationText(container), 'session.elapsed duration=session.duration.minutes count=1 session.duration.seconds count=29')
+  await show({ ...streaming, at: 90_000 })
+  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=29')
   await React.act(async () => { t.mock.timers.tick(1_000) })
-  assert.equal(durationText(container), 'session.elapsed duration=session.duration.minutes count=1 session.duration.seconds count=30')
-  // 老运行时没有起点：不显示
-  await render(React.createElement(MessageElapsed, { message: { ...streaming, startedAt: undefined } }))
-  assert.equal(container.querySelector('[role="status"]'), null)
+  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=30')
+  // 老运行时没有起点：照样说在做什么，只是不显示用时
+  await show({ ...streaming, startedAt: undefined })
+  assert.equal(time(), null)
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.replying')
+})
+
+test('the activity line shows output while it grows, and says it is waiting once nothing new arrives for 20 seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
+  const { MessageActivity } = load()
+  const { container, render } = await mount(t)
+  const message: ViewMessage = { id: 'a', role: 'assistant', at: 50_000, startedAt: 40_000, parts: [{ type: 'thought', text: '想' }] }
+  const show = (activity: Record<string, unknown>, extra: Record<string, unknown> = {}) => render(React.createElement(MessageActivity, { message, activity, ...extra }))
+  const thinking = { phase: { kind: 'thinking' }, busy: false, chars: 2340 }
+  const verb = () => container.querySelector('.message-activity-verb')?.textContent
+  const detail = () => container.querySelector('.message-activity-detail')?.textContent
+  const stalled = () => container.querySelector('.message-activity')?.hasAttribute('data-stalled')
+  await show(thinking)
+  assert.equal(verb(), 'session.activity.thinking')
+  assert.equal(detail(), 'session.activity.output count=2340 formatted=2,340', '字数在涨就说明模型在出内容')
+  await React.act(async () => { t.mock.timers.tick(19_000) })
+  assert.equal(stalled(), false)
+  // 20 秒没有新内容：改说在等模型，并给出多久没有新内容；字数不再显示
+  await React.act(async () => { t.mock.timers.tick(1_000) })
+  assert.equal(stalled(), true)
+  assert.equal(verb(), 'session.activity.waiting')
+  assert.equal(detail(), 'session.activity.quiet duration=session.duration.seconds count=20')
+  assert.equal(container.querySelector('.message-activity-nudge'), null)
+  // 两分钟：补一句可以继续等或停止
+  await React.act(async () => { t.mock.timers.tick(100_000) })
+  assert.equal(container.querySelector('.message-activity-nudge')?.textContent, 'session.activity.nudge')
+
+  // 工具在跑：没有新内容是正常的，说在跑的工具，不算在等模型
+  await show({ phase: { kind: 'tool', action: 'command' }, busy: true, chars: 2340 })
+  assert.equal(stalled(), false)
+  assert.equal(verb(), 'session.activity.tool action=tools.actions.command')
+  await React.act(async () => { t.mock.timers.tick(180_000) })
+  assert.equal(stalled(), false, '长命令跑多久都不算卡')
+  // 工具跑完从头起算：不会因为之前那三分钟立刻被说成在等模型
+  await show({ phase: { kind: 'working' }, busy: false, chars: 2340 })
+  assert.equal(stalled(), false)
+  assert.equal(verb(), 'session.activity.working')
+
+  // 在等用户授权：说清楚在等谁，多久都不算在等模型；没有东西在跑，星形停下、动词不扫光
+  await show(thinking, { attention: 'awaitingApproval' })
+  await React.act(async () => { t.mock.timers.tick(60_000) })
+  assert.equal(verb(), 'composer.activity.awaitingApproval')
+  assert.equal(stalled(), false)
+  assert.equal(container.querySelector('.message-activity')?.hasAttribute('data-paused'), true)
+  assert.equal(container.querySelector('.message-activity-verb')?.classList.contains('activity-shine'), false)
+  await show(thinking)
+  assert.equal(container.querySelector('.message-activity')?.hasAttribute('data-paused'), false)
+  assert.equal(container.querySelector('.message-activity-verb')?.classList.contains('activity-shine'), true)
 })

@@ -1,8 +1,8 @@
 /*
  * [INPUT]: 依赖全局设计变量；蓝色取页头"执行中"状态点同一个色值。
- * [OUTPUT]: 提供 running-node（正在进行的那一项）与 activity-shine（状态行文字扫光）两种运行指示。
- * [POS]: 会话界面的运行指示约定：一屏只留一处在动——状态行的文字扫光；执行过程里正在跑的那一步用静态节点标出。
- *        转圈（Spinner）只留给真正在等加载的地方。
+ * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（活动行的闪烁星形）与 activity-shine（文字扫光）三种运行指示。
+ * [POS]: 会话界面的运行指示约定：执行过程里正在跑的那一步用静态节点标出；运行中在动的是回复末尾的活动行（星形 + 扫光动词），
+ *        没有活动行的状态（后台任务、创建会话等）由输入框上方的状态行扫光。转圈（Spinner）只留给真正在等加载的地方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
@@ -16,11 +16,38 @@
   border-radius: 50%;
 }
 
-/* 状态行文字扫光：整屏唯一的动画。底色用前景色，扫过的一段退到次要灰，明暗主题都成立。
-   用 text-fill-color 透出渐变而不改 color：各处标签自己的 color 规则不会和这里抢优先级，省略号也一起扫。
-   关闭动效时退回静态前景色。 */
+/* 活动行的星形：在几个星形字符之间来回切换，像在闪烁。纯 CSS 换字符，不用定时器，也不让组件重渲染；
+   定宽居中，字符宽度不同也不会推动后面的文字。关闭动效时停在 ✻。 */
+.activity-glyph {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 1.25em;
+  font-size: 1.15em;
+  line-height: 1;
+  text-align: center;
+  color: var(--color-blue-500, #2b7fff);
+}
+.activity-glyph::before {
+  content: '\273B';
+  animation: activity-glyph 1.3s steps(1) infinite;
+}
+@keyframes activity-glyph {
+  0% { content: '\00B7'; }
+  10% { content: '\2722'; }
+  20% { content: '\2733'; }
+  30% { content: '\2736'; }
+  40% { content: '\273B'; }
+  50% { content: '\273D'; }
+  60% { content: '\273B'; }
+  70% { content: '\2736'; }
+  80% { content: '\2733'; }
+  90% { content: '\2722'; }
+}
+
+/* 文字扫光：底色默认前景色，扫过的一段退到次要灰，明暗主题都成立；所在位置可用两个变量换成别的色调。
+   用 text-fill-color 透出渐变而不改 color：各处标签自己的 color 规则不会和这里抢优先级，省略号也一起扫。 */
 .activity-shine {
-  background: linear-gradient(90deg, var(--foreground) 0 36%, var(--muted-foreground) 50%, var(--foreground) 64% 100%);
+  background: linear-gradient(90deg, var(--activity-shine-base, var(--foreground)) 0 36%, var(--activity-shine-glint, var(--muted-foreground)) 50%, var(--activity-shine-base, var(--foreground)) 64% 100%);
   background-size: 220% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -31,10 +58,14 @@
   from { background-position: 120% 0; }
   to { background-position: -120% 0; }
 }
+
 @media (prefers-reduced-motion: reduce) {
+  .activity-glyph::before {
+    animation: none;
+  }
   .activity-shine {
     animation: none;
     background: none;
-    -webkit-text-fill-color: var(--foreground);
+    -webkit-text-fill-color: var(--activity-shine-base, var(--foreground));
   }
 }

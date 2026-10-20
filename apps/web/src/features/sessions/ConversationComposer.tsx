@@ -664,9 +664,10 @@ function ComposerBody({
     <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {(activitySlot || currentActivity) && <div className="composer-status">
         <div className="composer-status-content">{activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
-          {/* 进行中只让文字扫光，不另挂转圈：一屏只留这一处在动；等待和异常状态才挂静态圆点 */}
+          {/* 不挂转圈。任务运行中动的是回复末尾的活动行，这里只放文字；创建、准备、压缩这些还没有活动行的进行态让文字扫光；
+              等待和异常状态挂静态圆点 */}
           {!activeWork && <span className="composer-activity-dot" aria-hidden="true" />}
-          <span className={'composer-activity-label' + (activeWork ? ' activity-shine' : '')}>{t('composer.activity.' + currentActivity)}</span>
+          <span className={'composer-activity-label' + (activeWork && currentActivity !== 'running' ? ' activity-shine' : '')}>{t('composer.activity.' + currentActivity)}</span>
         </div>}</div>
         {running && onCancel && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={disabled}
           aria-label={t('session.cancel')} title={t('session.cancel') + (expanded ? '' : ' · Esc')} onClick={() => void onCancel().catch(showError)}>

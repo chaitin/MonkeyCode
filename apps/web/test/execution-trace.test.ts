@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
+import * as thoughtPreview from '../src/features/sessions/thought-preview.ts'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
@@ -52,6 +53,7 @@ function fixture() {
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     './message-blocks': blocks,
+    './thought-preview': thoughtPreview,
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
@@ -132,6 +134,8 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   const renderThought = f.renderer(thought)
   const collapsedThought = renderThought()
   assert.equal(collapsedThought.props.open, false)
+  const thoughtTailNode = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-thought-preview')
+  assert.equal(thoughtTailNode(collapsedThought).props.children, 'Private work detail', '正在想的那一步露出最新的一截')
   assert.equal(elements(collapsedThought).some((node) => node.props?.className === 'running-node'), true)
   assert.equal(
     elements(collapsedThought).some((node) => node.type === 'Markdown'),
@@ -139,7 +143,9 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   )
   thought.props.text += ' streamed tail'
   assert.equal(renderThought().props.open, false)
+  assert.equal(thoughtTailNode(renderThought()).props.children, 'Private work detail streamed tail', '内容到了预览跟着往前走')
   collapsedThought.props.onOpenChange(true)
+  assert.equal(thoughtTailNode(renderThought()), undefined, '展开后不重复预览')
   assert.equal(elements(renderThought()).find((node) => node.type === 'Markdown').props.text, 'Private work detail streamed tail')
   const tool = elements(expanded).find((node) => typeof node.type === 'function' && node.type.name === 'ToolStep')
   const renderTool = f.renderer(tool)
@@ -285,8 +291,12 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   assert.equal(trigger(collapsedStreaming).props.title, 'session.thoughtExpand')
   assert.equal(elements(collapsedStreaming).some((node) => node.props?.className === 'running-node'), true)
   assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Markdown'), false)
+  // 进行中收起时副标题位露出最新的一截：只写"正在思考"，长时间思考像是卡住了
+  const preview = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-thought-preview')
+  assert.equal(preview(collapsedStreaming).props.children, parts[0].text)
   collapsedStreaming.props.onOpenChange(true)
   const open = renderStreaming()
+  assert.equal(preview(open), undefined, '展开后下面就是全文，不再重复')
   assert.equal(open.props.open, true)
   assert.equal(trigger(open).props.title, 'session.thoughtCollapse')
   assert.equal(elements(open).some((node) => typeof node.type === 'function' && node.type.name === 'ThoughtStep'), false, '纯思考不再套第二层折叠')
@@ -304,6 +314,7 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   assert.equal(label(closed).props.children, 'session.thought')
   assert.equal(trigger(closed).props.title, 'session.thoughtExpand')
   assert.equal(detail(closed), undefined, '收起时也不放预览：原始思考流截出的半句话没有信息量')
+  assert.equal(preview(closed), undefined, '想完了就不再放最新一截')
   assert.equal(elements(closed).some((node) => node.type === 'Markdown'), false)
 
   // 同一个块长出工具后立刻回到执行过程形态——组件类型不变，所以不会重挂载丢掉展开状态
