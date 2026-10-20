@@ -375,6 +375,8 @@ test('four unchanged storyboards use two legal ten-second tasks with handles and
   await confirm(f, 'payment'); await f.call('run', { job_id: 'first-frame' }); await confirm(f, 'image_review')
   await confirm(f, 'payment'); await f.call('run', { job_id: 'group-1' })
   assert.deepEqual(productionExecution(f.current(), f.document()).review_video_job_ids, ['group-1'])
+  const first = f.current().production!.jobs.find(job => job.id === 'group-1')!
+  for (const [index, shot] of savedShots.entries()) assert.equal(f.document().nodes.find(node => node.id === shot.id)!.groupId, index < 2 ? first.segmentGroupId : shot.groupId, '只收纳已生成片段的全部成员分镜，未来片段仍保留在分镜组')
   assert.ok(!f.current().production!.jobs.find(job => job.id === 'group-2')!.approved)
   await confirm(f, 'segment_review')
   f.restart()
@@ -384,9 +386,57 @@ test('four unchanged storyboards use two legal ten-second tasks with handles and
   assert.equal(productionState(f.current(), f.document()).ready, true)
   assert.deepEqual(f.counts(), { images: 1, submissions: 2, resumes: 0 })
   assert.deepEqual(f.requests.filter(request => request.kind === 'video').map(request => request.parameters?.duration_seconds), [10, 10])
-  assert.deepEqual(f.document().nodes.filter(node => node.type === 'text' && node.textRole === 'storyboard'), savedShots)
+  for (const [index, before] of savedShots.entries()) {
+    const after = f.document().nodes.find(node => node.id === before.id)!
+    const video = f.current().production!.jobs.find(job => job.id === `group-${Math.floor(index / 2) + 1}`)!
+    assert.equal(after.groupId, video.segmentGroupId)
+    const { groupId: _groupId, x: _x, y: _y, ...content } = after
+    const { groupId: _oldGroupId, x: _oldX, y: _oldY, ...original } = before
+    assert.deepEqual(content, original, '收纳只改变分组和位置，不改变分镜内容、来源、镜长或版本')
+  }
   const output = f.document().nodes.find(node => node.id === project.nodeId)
   assert.equal(output?.type === 'media-project' && output.durationMs, 16000, '20秒生成素材仅装配16秒核心，余量不计入用户目标')
+})
+
+test('reading an older generated clip backfills its original storyboards without changing production or submitting tasks', async t => {
+  const f = await fixture(t)
+  await toFilm(f); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review'); await f.call('run', { job_id: 'video-01' })
+  const video = f.current().production!.jobs.find(job => job.id === 'video-01')!, shot = f.current().production!.jobs.find(job => job.kind === 'storyboard')!
+  const script = f.current().production!.jobs.find(job => job.kind === 'script')!
+  const boards = f.document().nodes.find(node => node.type === 'group' && node.title?.endsWith(' · 分镜'))!
+  await f.canvas.apply('s', { type: 'node.update', nodeId: shot.nodeId, patch: { type: 'text', groupId: boards.id } })
+  const before = structuredClone(f.current().production), counts = f.counts(), original = structuredClone(f.document().nodes.find(node => node.id === shot.nodeId))
+  assert.equal(original?.type === 'text' && original.sourceNodeId, script.nodeId)
+  await f.canvas.apply('s', { type: 'node.update', nodeId: video.segmentGroupId!, patch: { type: 'group', title: '我命名的片段' } })
+  f.restart()
+  const result = await f.call('read')
+  assert.equal(result.grouping_errors, undefined)
+  assert.equal(f.document().nodes.find(node => node.id === shot.nodeId)!.groupId, video.segmentGroupId)
+  assert.equal(f.document().nodes.find(node => node.id === video.segmentGroupId)!.title, '我命名的片段')
+  assert.deepEqual(f.current().production, before)
+  assert.deepEqual(f.counts(), counts)
+  const saved = f.document()
+  await f.call('read')
+  assert.deepEqual(f.document(), saved, '重复读取不重排、不重复创建分镜或片段组')
+})
+
+test('blocked storyboard regrouping preserves generated video and retries only grouping after unlock', async t => {
+  const f = await fixture(t)
+  await toFilm(f); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  const shot = f.current().production!.jobs.find(job => job.kind === 'storyboard')!
+  const boardId = f.document().nodes.find(node => node.id === shot.nodeId)!.groupId!
+  await f.canvas.apply('s', { type: 'node.update', nodeId: boardId, patch: { type: 'group', locked: true } })
+  const result = await f.call('run', { job_id: 'video-01' })
+  assert.ok((result.grouping_errors as any[])?.some(error => error.error === 'canvas_node_locked'))
+  const video = f.current().production!.jobs.find(job => job.id === 'video-01')!
+  assert.equal(video.status, 'completed')
+  assert.equal(f.document().nodes.find(node => node.id === shot.nodeId)!.groupId, boardId)
+  const counts = f.counts(), before = structuredClone(video)
+  await f.canvas.apply('s', { type: 'node.update', nodeId: boardId, patch: { type: 'group', locked: false } })
+  await f.call('read')
+  assert.equal(f.document().nodes.find(node => node.id === shot.nodeId)!.groupId, video.segmentGroupId)
+  assert.deepEqual(f.current().production!.jobs.find(job => job.id === video.id), before)
+  assert.deepEqual(f.counts(), counts)
 })
 
 test('production schema retains explicit configuration fields but permits host-bound defaults', async () => {
@@ -1947,8 +1997,9 @@ test('production groups each segment with its frames and video, reuses renamed g
   const secondGroupId = f.document().nodes.find(node => node.id === second.nodeId)!.groupId!
   assert.notEqual(secondGroupId, frameGroup.id, '不同视频片段不能混为一组')
   assert.equal(f.document().nodes.find(node => node.id === second.videoReview!.tailFrame!.nodeId)!.groupId, secondGroupId)
-  assert.equal(f.document().nodes.filter(node => node.groupId === frameGroup.id).length, 3)
-  assert.equal(f.document().nodes.filter(node => node.groupId === secondGroupId).length, 2)
+  const memberShots = (job: typeof first) => (job.members ?? []).map(member => f.current().production!.jobs.find(candidate => candidate.id === member.shotId)!.nodeId)
+  assert.deepEqual(new Set(f.document().nodes.filter(node => node.groupId === frameGroup.id).map(node => node.id)), new Set([reference.nodeId, first.nodeId, first.videoReview!.tailFrame!.nodeId, ...memberShots(first)]), '片段组收齐本段分镜原文本、首帧、视频与实际剪辑尾帧')
+  assert.deepEqual(new Set(f.document().nodes.filter(node => node.groupId === secondGroupId).map(node => node.id)), new Set([second.nodeId, second.videoReview!.tailFrame!.nodeId, ...memberShots(second)]), '下一片段组只收本段成员，不提前搬运其他分镜')
   assert.equal(f.document().nodes.find(node => node.id === frameGroup.id)!.title, `自定义-${frameGroup.id}`)
   const before = structuredClone(f.document())
   f.restart(); await f.call('read'); await f.call('run', { job_id: 'video-02' })
@@ -2258,7 +2309,8 @@ test('first/last capable models receive the prepared and reviewed first and targ
   const groupId = f.document().nodes.find(node => node.id === video.nodeId)!.groupId!
   assert.ok(groupId)
   const frameIds = ['first', 'last'].map(id => f.current().production!.jobs.find(job => job.id === id)!.nodeId)
-  assert.deepEqual(new Set(f.document().nodes.filter(node => node.groupId === groupId).map(node => node.id)), new Set([...frameIds, video.nodeId, video.videoReview!.tailFrame!.nodeId]), '计划首尾帧、视频与实际剪辑尾帧四项同组')
+  const shotNodeId = f.current().production!.jobs.find(job => job.id === video.members![0]!.shotId)!.nodeId
+  assert.deepEqual(new Set(f.document().nodes.filter(node => node.groupId === groupId).map(node => node.id)), new Set([...frameIds, video.nodeId, video.videoReview!.tailFrame!.nodeId, shotNodeId]), '计划首尾帧、视频、实际剪辑尾帧与本段分镜原文本同组')
   assert.deepEqual(f.counts(), { images: 2, submissions: 1, resumes: 0 })
 })
 
@@ -3331,6 +3383,92 @@ test('a rejected character is repaired as a separately authorized image and only
   await confirm(f, 'segment_review')
   assert.deepEqual(f.document().nodes.find(node => node.id === oldNode.id), oldNode)
   assert.deepEqual(f.counts(), { images: 3, submissions: 1, resumes: 0 })
+})
+
+for (const answer of [
+  { selected: '需要修改啊，前面片段里都是中午的阳光了，你这个还是清晨', custom: true },
+  { selected: '请保持前镜的午后光线' },
+  { selected: '采用并生成本段视频', custom: true },
+  { selected: '只采用，暂不生成', custom: true },
+]) test(`custom image review preserves the source and blocks generation: ${JSON.stringify(answer)}`, async t => {
+  const f = await fixture(t)
+  await toFilm(f); await f.call('run', { job_id: 'reference' })
+  await f.revise('prepare_confirmation', { confirmation_kind: 'image_review' })
+  const pending = f.current().production!.confirmation!, image = f.current().production!.jobs.find(job => job.id === 'reference')!
+  const before = f.document().nodes.find(node => node.id === image.nodeId)
+  const answers = pending.questions.map(question => ({ header: question.header, question: question.question, ...answer, selected: [answer.selected] }))
+  const ui = f.ui()
+  const result = await ui('canvas_production', { sessionId: 's', root_id: f.root.id, action: 'answer_confirmation', confirmation_id: pending.id, expected_revision: pending.revision, answers }, {} as Parameters<typeof ui>[2])
+  assert.notEqual(result.isError, true, JSON.stringify(result))
+  assert.equal(f.current().production!.confirmation, undefined)
+  assert.equal(f.current().production!.revision, pending.revision + 1)
+  assert.deepEqual(f.document().nodes.find(node => node.id === image.nodeId), before)
+  assert.equal(f.current().production!.jobs.find(job => job.id === image.id)!.reviewedSource, undefined)
+  assert.equal(f.current().production!.jobs.find(job => job.id === image.id)!.rejectedSource, before?.type === 'image' ? before.source : undefined)
+  assert.notEqual(f.current().production!.jobs.find(job => job.id === 'video-01')!.approved, true)
+  f.restart()
+  assert.equal((await f.call('read')).next_action, undefined)
+  assert.deepEqual(productionExecution(f.current(), f.document()).rejected_image_job_ids, ['reference'])
+  await assert.rejects(f.call('run', { job_id: 'video-01' }), /production_payment_confirmation_required|production_image_review_required/)
+  assert.deepEqual(f.counts(), { images: 1, submissions: 0, resumes: 0 })
+})
+
+test('empty or malformed custom image reviews cannot consume the pending confirmation', async t => {
+  const f = await fixture(t)
+  await toFilm(f); await f.call('run', { job_id: 'reference' })
+  await f.revise('prepare_confirmation', { confirmation_kind: 'image_review' })
+  const pending = f.current().production!.confirmation!, before = f.document()
+  for (const selected of [[], [''], ['  \n '], [123], ['修改光线', '采用'], null]) {
+    const answers = pending.questions.map(question => ({ header: question.header, question: question.question, selected, custom: true }))
+    await assert.rejects(f.revise('answer_confirmation', { confirmation_id: pending.id, answers }, true), /invalid_production_answer/)
+    assert.deepEqual(f.document(), before)
+  }
+})
+
+for (const custom of [false, true]) test(`custom advance feedback never adopts the current storyboard: custom=${custom}`, async t => {
+  const f = await fixture(t)
+  await toStoryboards(f)
+  await f.revise('prepare_confirmation', { confirmation_kind: 'advance' })
+  const pending = f.current().production!.confirmation!, before = structuredClone(f.current().production!.jobs)
+  const answers = pending.questions.map(question => ({ header: question.header, question: question.question, selected: [custom ? question.options[0]!.label : '请先调整光线和场景连续性'], ...(custom ? { custom: true } : {}) }))
+  await f.revise('answer_confirmation', { confirmation_id: pending.id, answers }, true)
+  assert.equal(f.current().production!.confirmation, undefined)
+  assert.equal(f.current().production!.stage, 'storyboard')
+  assert.deepEqual(f.current().production!.jobs, before)
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+})
+
+for (const kind of ['segment_start', 'payment'] as const) test(`custom feedback matching an approval label cannot authorize ${kind}`, async t => {
+  const f = await fixture(t)
+  await toFilm(f, kind !== 'segment_start')
+  if (kind === 'payment') {
+    await f.call('run', { job_id: 'reference' })
+    await confirm(f, 'image_review', () => '只采用，暂不生成')
+    await f.revise('continue_segment', { job_id: 'video-01' }, true)
+  }
+  await f.revise('prepare_confirmation', { confirmation_kind: kind })
+  const pending = f.current().production!.confirmation!, counts = f.counts()
+  const answers = pending.questions.map(question => ({ header: question.header, question: question.question, selected: [question.options[0]!.label], custom: true }))
+  await f.revise('answer_confirmation', { confirmation_id: pending.id, answers }, true)
+  assert.equal(f.current().production!.confirmation, undefined)
+  assert.notEqual(f.current().production!.jobs.find(job => job.id === 'video-01')!.approved, true)
+  if (kind === 'segment_start') assert.equal(f.current().production!.jobs.find(job => job.id === 'video-01')!.startChoice!.method, 'paused')
+  assert.deepEqual(productionExecution(f.current(), f.document()).run_job_ids, [])
+  assert.deepEqual(f.counts(), counts)
+})
+
+test('custom revision feedback consumes only the question without creating a revision or capturing frames', async t => {
+  const f = await fixture(t); revisionCapabilities(f)
+  await toFilm(f); await f.call('run', { job_id: 'reference' }); await confirm(f, 'image_review')
+  await f.call('run', { job_id: 'video-01' }); await confirm(f, 'segment_review')
+  await f.revise('prepare_revision', { job_id: 'video-01', revision_plan: { instructions: '修改光线保持午后阳光', first: { kind: 'original' }, last: { kind: 'none' } } })
+  const pending = f.current().production!.confirmation!, jobs = structuredClone(f.current().production!.jobs), counts = f.counts()
+  const answers = pending.questions.map(question => ({ header: question.header, question: question.question, selected: [question.options[0]!.label], custom: true }))
+  await f.revise('answer_confirmation', { confirmation_id: pending.id, answers }, true)
+  assert.equal(f.current().production!.confirmation, undefined)
+  assert.deepEqual(f.current().production!.jobs, jobs)
+  assert.equal(f.current().production!.revisions, undefined)
+  assert.deepEqual(f.counts(), counts)
 })
 
 test('rejecting an anatomically wrong character preserves the picture and does not advance or recharge', async t => {

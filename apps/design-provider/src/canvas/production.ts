@@ -194,6 +194,7 @@ export class CanvasProductionService {
     const boundGroups = new Map<StoryGroupInput, string | undefined>()
     const assigned = new Set<string>()
     const byId = new Map(document.nodes.map(node => [node.id, node]))
+    const storyboardGroupId = storyGroupNodeId({ source_node_id: sourceId, kind: 'storyboards' })
     const add = (group: StoryGroupInput, id: string | undefined) => {
       const node = id ? byId.get(id) : undefined
       if (!node || node.groupId || assigned.has(node.id) || (node.type !== 'image' && node.type !== 'video') || !node.empty && !node.source || group.kind !== 'clips' && (node.type !== 'image' || node.empty)) return
@@ -212,6 +213,16 @@ export class CanvasProductionService {
       if (video.id !== selectedId && !byId.has(video.nodeId) && !video.previousAttempts?.some(attempt => byId.has(attempt.nodeId)) && !(video.segmentGroupId && document.nodes.some(node => node.groupId === video.segmentGroupId))) continue
       const group = this.segmentGroup(document, production, video)
       boundGroups.set(group, video.segmentGroupId)
+      const output = byId.get(video.nodeId)
+      if (output?.type === 'video' && !output.empty && output.source) {
+        for (const member of video.members ?? []) {
+          const shot = production.jobs.find(job => job.id === member.shotId && job.kind === 'storyboard')
+          const node = shot && byId.get(shot.nodeId)
+          if (node?.type !== 'text' || node.textRole !== 'storyboard' || node.sourceNodeId !== sourceId || node.groupId && node.groupId !== storyboardGroupId || assigned.has(node.id)) continue
+          group.node_ids.push(node.id)
+          assigned.add(node.id)
+        }
+      }
       addFrames(group, video.media)
       add(group, video.nodeId)
       add(group, video.videoReview?.tailFrame?.nodeId)
@@ -398,15 +409,17 @@ export class CanvasProductionService {
       if (!pending || pending.id !== args.confirmation_id || pending.revision !== args.expected_revision) return fail('production_confirmation_changed')
       if (pending.revision !== production.revision || pending.fingerprint !== confirmationFingerprint(source(document, rootId), document)) return fail('production_confirmation_changed')
       if (!Array.isArray(args.answers)) return fail('invalid_production_answer')
-      const answers = args.answers as Array<{ header: string; question: string; selected: string[] }>
+      const answers = args.answers as Array<{ header: string; question: string; selected: string[]; custom?: boolean }>
       for (const question of pending.questions) {
         const answer = answers.find(value => record(value) && value.header === question.header && value.question === question.question)
-        if (!answer || !Array.isArray(answer.selected) || answer.selected.length !== 1 || typeof answer.selected[0] !== 'string') fail('invalid_production_answer')
+        if (!answer || !Array.isArray(answer.selected) || answer.selected.length !== 1 || typeof answer.selected[0] !== 'string' || !answer.selected[0].trim()) fail('invalid_production_answer')
       }
-      const selected = answers.find(answer => answer.question === pending.questions[0]!.question)!.selected[0]!
+      const firstQuestion = pending.questions[0]!, answer = answers.find(answer => answer.header === firstQuestion.header && answer.question === firstQuestion.question)!
+      const selected = answer.selected[0]!
+      // “其它”是反馈，不代表采用或付费授权，即使自由输入恰好与按钮文案相同。
+      const custom = answer.custom === true || !firstQuestion.options.some(option => option.label === selected)
       if (pending.kind === 'segment_revision') {
-        if (!pending.questions[0]!.options.some(option => option.label === selected)) return fail('invalid_production_answer')
-        if (selected !== pending.questions[0]!.options[0]!.label) return this.mutate(sessionId, rootId, pending.revision, () => [], pending)
+        if (custom || selected !== firstQuestion.options[0]!.label) return this.mutate(sessionId, rootId, pending.revision, () => [], pending)
         const plan = pending.revisionPlan!, video = await this.videoModel?.(sessionId, plan.settings.modelId) ?? fail('production_video_capabilities_required')
         assertRevisionCapabilities(plan, video)
         const inputs = revisionFrameInputs(production, document, plan)
@@ -440,7 +453,7 @@ export class CanvasProductionService {
         const current = segmentStartConfirmation({ ...source(document, rootId), production }, document, video)
         if (!isDeepStrictEqual(current.video, pending.video)) fail('production_video_capabilities_changed')
         if (!isDeepStrictEqual(current.questions, pending.questions) || !isDeepStrictEqual(current.jobIds, pending.jobIds)) fail('production_segment_start_changed')
-        const index = pending.questions[0]!.options.findIndex(option => option.label === selected)
+        const index = custom ? -1 : firstQuestion.options.findIndex(option => option.label === selected)
         const method = Object.keys(pending.video!.choices)[index] as 'new_image' | 'previous_tail' | 'text' | undefined
         const protectedNodes = new Set((await this.generations.list(sessionId, document)).filter(item => item.status === 'running' || item.resumable || /^media_(?:video_)?generation_unknown(?::|$)/.test(item.error ?? '')).map(item => item.request.nodeId))
         const option = segmentStartOptions({ ...source(document, rootId), production }, document, video).options[index]
@@ -464,10 +477,9 @@ export class CanvasProductionService {
         return this.call(sessionId, { root_id: rootId, action: 'set_duration', expected_revision: pending.revision, target_duration_ms: duration }, true, progress, pending)
       }
       if (pending.kind !== 'video_settings') {
-        if (!pending.questions[0]!.options.some(option => option.label === selected)) fail('invalid_production_answer')
-        const adoptingOnly = pending.kind === 'image_review' && selected === '只采用，暂不生成'
-        if (selected !== pending.questions[0]!.options[0]!.label && !adoptingOnly) return this.mutate(sessionId, rootId, pending.revision, (document, _root, production) => {
-          if (pending.kind === 'image_review' && selected !== '暂不确认') {
+        const adoptingOnly = !custom && pending.kind === 'image_review' && selected === '只采用，暂不生成'
+        if ((custom || selected !== firstQuestion.options[0]!.label) && !adoptingOnly) return this.mutate(sessionId, rootId, pending.revision, (document, _root, production) => {
+          if (pending.kind === 'image_review' && (custom || selected !== '暂不确认')) {
             const rejected = new Set(pending.jobIds)
             for (const id of rejected) {
               const job = task(production, id), node = productionOutput(job, document.nodes)

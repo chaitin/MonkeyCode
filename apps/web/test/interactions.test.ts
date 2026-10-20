@@ -134,6 +134,19 @@ test('production questions wait for canonical Host content before becoming answe
   assert.deepEqual(saved, [answers])
 })
 
+test('custom production feedback is saved and returned to the Agent verbatim', async () => {
+  const saved: unknown[] = []
+  const { interactions, views } = fixture({ prepareQuestionAnswer: async request => ({ questions: request.questions, saveAnswer: async answers => { saved.push(answers) } }) })
+  const pending = interactions.onQuestion(question('image-feedback'))
+  await new Promise(resolve => setImmediate(resolve))
+  const q = views.s.question!.questions[0]!
+  const answers = [{ header: q.header, question: q.question, selected: ['需要修改啊，前面片段里都是中午的阳光了，你这个还是清晨'], custom: true }]
+  await interactions.answerQuestion('s', answers)
+  assert.deepEqual(saved, [answers])
+  assert.deepEqual(await pending, { answers })
+  assert.equal(views.s.question, null)
+})
+
 test('failed Host question preparation permits retry or cancellation but never saves an answer', async () => {
   let preparations = 0, saves = 0
   const { interactions, views } = fixture({ prepareQuestionAnswer: async request => {

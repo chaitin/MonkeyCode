@@ -660,7 +660,8 @@ export class DesignCanvasService {
       let next = document
       if (result.operation) {
         const groupId = result.group!.id
-        this.activity.assertIdle(sessionId, [...result.grouped_node_ids, groupId, ...document.nodes.filter(node => node.groupId === groupId).map(node => node.id)])
+        const groupIds = new Set([groupId, ...document.nodes.filter(node => result.grouped_node_ids.includes(node.id) && node.groupId && node.groupId !== groupId).map(node => node.groupId!)])
+        this.activity.assertIdle(sessionId, [...result.grouped_node_ids, ...groupIds, ...document.nodes.filter(node => node.groupId && groupIds.has(node.groupId)).map(node => node.id)])
         next = this.canvases.apply(location, parseCanvasOperation(result.operation))
       }
       const group = next.nodes.find(node => node.id === result.group?.id && node.type === 'group')

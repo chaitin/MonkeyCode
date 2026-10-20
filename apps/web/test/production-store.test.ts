@@ -179,6 +179,18 @@ test('revision approval binds trusted actual in-point captures and blocks stale 
   assert.deepEqual(calls.at(-1), ['canvas_production', { sessionId: 's', root_id: root.id, action: 'answer_confirmation', confirmation_id: 'native-question', expected_revision: 1, answers, revision_frames: [{ side: 'first', frame, data_url: 'data:image/png;base64,actual-frame' }] }])
 })
 
+test('custom revision feedback matching the approval label does not require a captured frame', async () => {
+  const { document, root, input } = videoDocument()
+  const q = { header: '片段修订', question: '是否确认修订方案？', multiSelect: false, options: [{ label: '确认修订方案', description: '建立新版本' }, { label: '需要调整方案', description: '不生成' }] }
+  root.production!.confirmation = { ...root.production!.confirmation!, kind: 'segment_revision', questions: [q], revisionFrames: [{ side: 'first', jobId: 'video-job', input, captureMs: input.members[0]!.sourceStartMs }] }
+  const calls: any[] = [], store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(document) : document } })
+  const answers = [{ header: q.header, question: q.question, selected: [q.options[0]!.label], custom: true }]
+  await store.getState().answerProductionQuestion('s', [q], answers)
+  const request = calls.find(([tool]) => tool === 'canvas_production')[1]
+  assert.deepEqual(request.answers, answers)
+  assert.equal(request.revision_frames, undefined)
+})
+
 test('archived production requests do not become freely retryable video tasks when the canvas reopens', () => {
   const { document, root } = videoDocument(), old = structuredClone(root.production!.jobs[0]!)
   old.nodeId = 'archived'; old.status = 'failed'; old.submitted = { kind: 'video', nodeId: old.nodeId, model: 'video-model', prompt: '旧请求', mode: 'image_to_video', references: [{ role: 'first_frame', source_path: 'assets/images/old.png' }], parameters: { duration_seconds: 4 } }
@@ -225,6 +237,15 @@ test('image refusal does not require image adoption or a screenshot', async () =
   const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(f.document) : f.document } })
   await store.getState().answerProductionQuestion('s', [f.q], [{ header: f.q.header, question: f.q.question, selected: ['需要修改'] }])
   assert.equal(calls.find(([tool]) => tool === 'canvas_production')[1].review_frame, undefined)
+})
+
+for (const selected of ['需要修改啊，前面片段里都是中午的阳光了，你这个还是清晨', '采用并生成本段视频', '只采用，暂不生成']) test(`custom image feedback keeps its text and custom marker without adopting the image: ${selected}`, async () => {
+  const f = imageReviewDocument(), calls: any[] = []
+  const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(f.document) : f.document } })
+  const answers = [{ header: f.q.header, question: f.q.question, selected: [selected], custom: true }]
+  await store.getState().answerProductionQuestion('s', [f.q], answers)
+  assert.deepEqual(calls.at(-1), ['canvas_production', { sessionId: 's', root_id: f.root.id, action: 'answer_confirmation', confirmation_id: f.root.production!.confirmation!.id, expected_revision: 1, answers }])
+  assert.equal(store.getState().documents.s.nodes[0].production.confirmation, undefined)
 })
 
 test('rewritten image option descriptions and order are restored before display, and refusal saves the exact Host confirmation', async () => {

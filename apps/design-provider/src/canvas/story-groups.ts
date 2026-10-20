@@ -40,15 +40,20 @@ export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput,
     if (input.kind === 'storyboards') {
       if (node.type !== 'text' || node.textRole !== 'storyboard' || node.sourceNodeId !== source.id) return fail()
     } else if (input.kind === 'clips') {
-      if ((node.type !== 'video' && node.type !== 'image') || !node.empty && !node.source) return fail()
+      if (node.type === 'text') {
+        if (node.textRole !== 'storyboard' || node.sourceNodeId !== source.id) return fail()
+      } else if ((node.type !== 'video' && node.type !== 'image') || !node.empty && !node.source) return fail()
     } else if (node.type !== 'image' || !node.source || node.empty) return fail()
     return node
   })
   const id = boundGroupId ?? storyGroupNodeId(input)
   const existing = byId.get(id)
   if (existing && existing.type !== 'group') throw new CanvasError('canvas_story_group_conflict')
-  const preserved = nodes.filter(node => node.groupId && node.groupId !== id)
-  const members = nodes.filter(node => !node.groupId || node.groupId === id)
+  const storyboardGroupId = storyGroupNodeId({ source_node_id: source.id, kind: 'storyboards' })
+  // 已生成片段可收回系统分镜组中的原文本；手动分组和其他片段的成员仍保留。
+  const canGroup = (node: typeof nodes[number]) => !node.groupId || node.groupId === id || input.kind === 'clips' && node.type === 'text' && node.groupId === storyboardGroupId
+  const preserved = nodes.filter(node => !canGroup(node))
+  const members = nodes.filter(canGroup)
   const added = members.filter(node => node.groupId !== id)
   const result = { grouped_node_ids: members.map(node => node.id), preserved_node_ids: preserved.map(node => node.id) }
   if (!added.length && (existing || input.node_ids.length)) return { ...result, ...(existing ? { group: existing } : {}) }
