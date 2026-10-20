@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖固定窗口目标、受信任文件域名、文件链接与宿主网络。
- * [OUTPUT]: 提供有界预览读取和流式下载到原生确认的位置。
- * [POS]: 控制端文件字节入口；拒绝重定向，不发送 OAuth、ticket 或 Cookie。
+ * [INPUT]: 依赖固定窗口目标、可信设备代理、当前连接票据、文件链接、宿主网络与诊断回调。
+ * [OUTPUT]: 提供有界预览读取、流式下载与请求失败诊断。
+ * [POS]: 控制端文件字节入口；只向设备代理发送 ticket，拒绝重定向与 Cookie；诊断不记录凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
@@ -21,6 +21,7 @@ interface Options {
   assertCurrent: () => void
   endpoint: () => Promise<RuntimeEndpoint>
   fetch: (url: string, options: RequestInit) => Promise<Response>
+  log?: (message: string) => void
 }
 interface Download {
   ref: DeviceFileRef
@@ -32,6 +33,20 @@ interface Download {
   fingerprint?: string
 }
 interface WaitingAsset { signal: AbortSignal; resolve(release: () => void): void; reject(error: Error): void; cleanup(): void }
+
+/** 只提取标准错误类型、网络错误码和已知重定向拒绝；原始异常可能包含文件 grant。 */
+function networkFailure(error: unknown) {
+  const describe = (value: unknown): { name: string; code?: string; reason?: 'redirect' } => {
+    if (!(value instanceof Error)) return { name: 'UnknownError' }
+    const name = ['Error', 'TypeError', 'AbortError', 'TimeoutError'].includes(value.name) ? value.name : 'Error'
+    const code = (value as NodeJS.ErrnoException).code
+    const networkCode = typeof code === 'string' && /^(?:E[A-Z0-9_]{1,63}|UND_ERR_[A-Z0-9_]{1,56})$/.test(code)
+      ? code : value.message.match(/\bnet::(ERR_[A-Z0-9_]{1,60})\b/)?.[1]
+    const redirect = value.message === "Attempted to redirect, but redirect policy was 'error'"
+    return { name, ...(networkCode ? { code: networkCode } : {}), ...(redirect ? { reason: 'redirect' as const } : {}) }
+  }
+  return { ...describe(error), ...(error instanceof Error && error.cause ? { cause: describe(error.cause) } : {}) }
+}
 
 export class RemoteFiles {
   private readonly options: Options
@@ -55,12 +70,22 @@ export class RemoteFiles {
     this.checkedRef(link.fileRef)
     const endpoint = await this.options.endpoint()
     this.current()
-    if (!endpoint.target || deviceKey(endpoint.target) !== deviceKey(this.options.target) || !endpoint.filesOrigin) throw new Error(ErrorCode.remoteFilesUnavailable)
-    const checked = checkedDeviceFileLink(link, this.options.target, endpoint.filesOrigin, purpose)
+    if (!endpoint.target || endpoint.target.transport !== 'relay' || deviceKey(endpoint.target) !== deviceKey(this.options.target)) throw new Error(ErrorCode.remoteFilesUnavailable)
+    if (!/^[A-Za-z0-9_-]{32,256}$/.test(endpoint.token)) throw new Error(ErrorCode.invalidDeviceTicket)
+    const checked = checkedDeviceFileLink(link, this.options.target, endpoint, purpose)
     const signals = [this.abort.signal, AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]
+    const requestSignal = AbortSignal.any(signals), started = performance.now()
+    const report = (stage: 'request' | 'response', error: unknown, status?: number) => {
+      this.options.log?.(`[remote-files] ${JSON.stringify({
+        stage, method, purpose, origin: new URL(checked.url).origin,
+        machineId: this.options.target.machineId,
+        elapsedMs: Math.round(performance.now() - started), status,
+        aborted: requestSignal.aborted, error: networkFailure(error),
+      })}`)
+    }
     let response: Response
-    try { response = await this.options.fetch(checked.url, { method, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.any(signals), headers: { 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) } }) }
-    catch { this.current(); throw new Error(ErrorCode.fileReadFailed) }
+    try { response = await this.options.fetch(checked.url, { method, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: requestSignal, headers: { Authorization: `Bearer ${endpoint.token}`, 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) } }) }
+    catch (error) { this.current(); report('request', error); throw new Error(ErrorCode.fileReadFailed) }
     try {
       this.current()
       if (response.status === 410) throw new Error(ErrorCode.fileGrantExpired)
@@ -69,7 +94,10 @@ export class RemoteFiles {
       if (response.status === 503) throw new Error(ErrorCode.deviceOffline)
       if (response.status !== 200 && !(range && response.status === 206) || method === 'GET' && !response.body) throw new Error(ErrorCode.fileReadFailed)
       return response
-    } catch (error) { await response.body?.cancel().catch(() => {}); throw error }
+    } catch (error) {
+      if (error instanceof Error && error.message !== ErrorCode.deviceTargetChanged) report('response', error, response.status)
+      await response.body?.cancel().catch(() => {}); throw error
+    }
   }
   private reserve(): () => void {
     this.current()

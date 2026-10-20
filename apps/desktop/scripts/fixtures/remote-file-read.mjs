@@ -1,17 +1,30 @@
 /**
- * [INPUT]: 从 stdin 读取 Go 测试签发的文件链接、目标与临时保存位置。
- * [OUTPUT]: 用真实 Desktop 读取器预览并保存文件，输出结果供 Go 核对。
+ * [INPUT]: 从 stdin 读取 Go 签发的文件链接、设备代理、轮换票据、另一连接票据与临时位置。
+ * [OUTPUT]: 经设备代理预览并保存，验证另一连接不能复用原文件 grant，输出内容供 Go 核对。
  * [POS]: 文件中转到原生消费的互通夹具；测试进程只信任显式提供的测试 CA。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { readFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
 import { RemoteFiles } from '../../src/main/remote-files.ts'
 
 let text = ''
 for await (const chunk of process.stdin) text += chunk
 const input = JSON.parse(text)
-const files = new RemoteFiles({ target: input.target, assertCurrent: () => {}, endpoint: async () => ({ target: { ...input.target, transport: 'relay', name: 'Win' }, token: 'unused', httpBase: input.origin, filesOrigin: input.origin }), fetch })
+const endpoint = { target: { ...input.target, transport: 'relay', name: 'Win' }, token: input.ticket, httpBase: input.httpBase, filesOrigin: input.origin }
+const files = new RemoteFiles({
+  target: input.target, assertCurrent: () => {},
+  endpoint: async () => endpoint,
+  fetch: (url, options) => {
+    assert.ok(url.startsWith(input.httpBase + 'files/'))
+    assert.equal(new Headers(options.headers).get('Authorization'), `Bearer ${input.ticket}`)
+    return fetch(url, options)
+  },
+})
 try {
+  const other = new RemoteFiles({ target: input.target, assertCurrent: () => {}, endpoint: async () => ({ ...endpoint, token: input.otherTicket }), fetch })
+  try { await assert.rejects(other.preview(input.preview), { message: 'file_access_denied' }) }
+  finally { await other.close() }
   const preview = await files.preview(input.preview)
   const id = files.choose(input.download.fileRef, input.destination)
   await files.save(id, input.download)

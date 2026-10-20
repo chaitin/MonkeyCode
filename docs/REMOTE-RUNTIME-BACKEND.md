@@ -46,7 +46,7 @@ runtime 在 attach 中校验视图代次及旧附着归属，确认替换后拒�
 
 独立部署阶段增加 `POST /oauth/device/authorization`、`POST /api/auth/v1/device/decision`，以及 /device 验证页、token 的 device grant、client-requests 展示分支。独立授权与 Desktop 首次握手使用同一设备记录。
 
-聚合会话目录单独交付，经 session_index 能力位开放；首期可以直接访问目标 session/list。独立文件 origin 使用同一代理实现，但单独校验文件凭据。
+聚合会话目录单独交付，经 session_index 能力位开放；首期可以直接访问目标 session/list。当前 Desktop 文件读取统一使用设备代理的 files/，同时校验连接 ticket 与文件 grant。
 
 ## 3. 通用契约
 
@@ -223,7 +223,7 @@ version 为非空字符串或非负 JavaScript 安全整数，由服务端维护
 | --- | --- |
 | server_id | 稳定控制面实例 UUID |
 | bridge_url | 受部署配置约束的 WS/WSS 地址；协议与 issuer 对应 |
-| files_origin | 与 issuer 协议一致的 HTTP/HTTPS 文件传输 origin，例如 https://files.example.com；不含路径或凭据，不作为多个产物共同执行的 origin |
+| files_origin | 与 issuer 协议一致的 HTTP/HTTPS 签发链接 origin，不含路径或凭据；当前 Desktop 仅用它校验原链接，实际读取走 http_base |
 | preview_origin_template | 可选；仅在支持 HTTP 产物隔离时发布，按已授权产物生成独立执行 origin |
 | access_signing_keys | 带 kid 的公钥集合，用于执行端验证访问断言 |
 | runtime_api、tunnel_versions | 受支持版本范围 |
@@ -231,7 +231,7 @@ version 为非空字符串或非负 JavaScript 安全整数，由服务端维护
 
 features 的值均为布尔值。终端扩展实施后可增加 `terminal_ws: true`；缺失或 false 时不开放远程终端，也不影响执行端的本机终端。该扩展不使用数字版本位，终端业务版本由 initialize 中的 `_meta.terminal.version` 表达。
 
-客户端沿用用户配置的 server 协议，无需额外开关。HTTP server 使用 HTTP API、WS 隧道和 HTTP 文件地址；HTTPS server 对应 HTTPS、WSS 和 HTTPS。issuer 必须与 server 一致；发现地址协议不匹配时拒绝，不自动换协议重试。发现文档必须不带凭据就能读到：返回 404、跳转、401、403 或登录页之类的非 JSON 响应时，客户端一律视为服务端未提供扩展，只显示尚未提供远程访问，不报错也不重试，部署在 SSO 网关之后的服务端需要放行这个路径。网络失败和 5xx 等其他状态码按故障重试；声明了 monkeyai_runtime 但内容不合规才按配置错误处理。代理 http_base 固定为 server 基址加目标设备路径；文件链接必须匹配发现中的 files_origin。
+客户端沿用用户配置的 server 协议，无需额外开关。HTTP server 使用 HTTP API、WS 隧道和 HTTP 文件地址；HTTPS server 对应 HTTPS、WSS 和 HTTPS。issuer 必须与 server 一致；发现地址协议不匹配时拒绝，不自动换协议重试。发现文档必须不带凭据就能读到：返回 404、跳转、401、403 或登录页之类的非 JSON 响应时，客户端一律视为服务端未提供扩展，只显示尚未提供远程访问，不报错也不重试，部署在 SSO 网关之后的服务端需要放行这个路径。网络失败和 5xx 等其他状态码按故障重试；声明了 monkeyai_runtime 但内容不合规才按配置错误处理。代理 http_base 固定为 server 基址加目标设备路径；签发的原始文件链接须匹配 files_origin，归一后的文件地址须匹配 http_base。
 
 公钥直接随该发现响应发布，首期不新增专用公钥端点。只从已确认的 issuer 更新，沿用其 HTTP/HTTPS 协议，不能采纳客户端或资源目录指定的任意地址。新公钥先发布再签发，保留覆盖缓存和有效租约的重叠期。HTTP/WS 不提供传输加密；此选择不改变签名、归属、权限、期限和禁止重定向的校验。
 
@@ -268,7 +268,7 @@ ticket 使用 32 字节随机值，默认有效期 15 分钟，只存 hash。控
 
 http_base 从受信任的部署配置生成，不采纳客户端的 publicBase 或任意 Host/转发头。票据失效和权限收窄必须传播到已有代理流，不能只检查建立连接的瞬间。
 
-控制端本机 runtime 会把发现结果中的 files_origin 附加到宿主 DeviceTicket/RuntimeEndpoint，供主进程校验文件地址。这是客户端内部字段，不要求连接接口再增加一次发现请求或重复返回同一配置。
+控制端本机 runtime 会把发现结果中的 files_origin 附加到宿主 DeviceTicket/RuntimeEndpoint，供主进程校验签发接口返回的原始文件链接。实际文件请求统一使用 http_base。files_origin 是客户端内部字段，不要求连接接口再增加一次发现请求或重复返回同一配置。
 
 首版控制客户端要求 http_base 等于当前服务器基址下的 `/api/v1/endpoints/{machine_id}/proxy/`，并拒绝连接接口的重定向。与请求目标不符的 machine_id、续期返回另一 connection_id、无共同协议、无效权限或不合理剩余寿命均拒绝。runtime 从 expires_in 扣除请求耗时，main 再用单调计时安排续期，不向界面提供 OAuth。
 
@@ -517,7 +517,11 @@ MCP 保留 session、协议版本和事件恢复头。断线后由客户端重�
 
 ### 文件授权、公开地址与执行 origin
 
-文件传输入口为 `{files_origin}/endpoints/{machine_id}/files/{grant}/{path...}`，共用代理引擎。它只接受限定文件 grant，不能扩大为 ACP/MCP 权限。解析出的 owner/machine/keyId 只能用于查找候选公钥；验签并确认路径一致后才成为可信设备身份，不能仅按 machine_id 查公钥或选路由。runtime 根据 ready 下发的可信 files_base 拼接链接；连接授权接口的 http_base 与此地址来自同一受信任部署配置。
+当前 Desktop 文件传输入口为 `{http_base}files/{grant}/{path...}`，即 `/api/v1/endpoints/{machine_id}/proxy/files/{grant}/{path...}`。请求通过 Authorization: Bearer 携带当前连接 ticket。服务端同时校验 ticket 与文件 grant，并核对二者的账号、连接、权限版本和文件范围，然后复用数据通道转发。
+
+runtime 仍根据 ready 的 files_base 签发 `{files_origin}/endpoints/{machine_id}/files/{grant}/{path...}`，保持已部署执行端与客户端的签发协议兼容。当前 Web 与 main 校验原链接后，只向宿主确认的 http_base 请求文件；files_origin 不作为实际传输目的地。旧独立文件入口保留给旧客户端，当前 Desktop 不访问或回退到该入口。
+
+文件 grant 不能扩大为 ACP/MCP 权限。解析出的 owner/machine/keyId 只能用于查找候选公钥；验签并确认路径一致后才成为可信设备身份，不能仅按 machine_id 查公钥或选路由。代理基址与签发基址均来自受信任部署配置，文件链接不能覆盖宿主确认的代理基址。
 
 当前本机 grant 使用进程随机 HMAC 密钥，签 sessionId 与到期时间，默认 12 小时，重启失效。远程已实现版本化 Ed25519 grant。首版只授权一个精确文件，支持 resource 和 download；共享文件 origin 不执行活动文档。HTTP 隔离执行预览的 artifact_id 与 preview_origin 扩展尚未实现，Desktop 仍按产物自定义 origin 接入。两种格式不混用：远程入口不接受本机 grant，本机已有链接语义保持不变。
 

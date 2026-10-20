@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实文件协调器、可控时间、ACP 和宿主读取。
- * [OUTPUT]: 验证文件身份隔离、签发合并、单次续签与保存位置复用。
+ * [OUTPUT]: 验证文件链接归一到设备代理、身份隔离、签发合并、单次续签与保存位置复用。
  * [POS]: 控制端文件链接生命周期回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,7 @@ function fixture(t: TestContext) {
   const loader = createSourceLoader({ '@/services/host': { host: { files: native } } })
   const { ClientFiles } = loader.load(loader.source('services/acp/files.ts')) as typeof import('../src/services/acp/files')
   const files = new ClientFiles(native, () => now)
-  const endpoint = { target, token: 'secret', httpBase: 'https://control.test/', filesOrigin: 'https://files.test' }
+  const endpoint = { target, token: 'secret', httpBase: `https://control.test/api/v1/endpoints/${target.machineId}/proxy/`, filesOrigin: 'https://files.test' }
   files.attach(agent, endpoint, support)
   t.after(() => files.detach())
   return { files, agent, native, calls, saves, endpoint, advance: (value: number) => { now += value }, reads: () => reads, choices: () => choices }
@@ -41,6 +41,27 @@ test('concurrent consumers share a grant and expiry uses elapsed time instead of
   assert.equal(f.calls.length, 1)
   f.advance(297_000); await f.files.link(f.agent, request); assert.equal(f.calls.length, 1)
   f.advance(2000); await f.files.link(f.agent, request); assert.equal(f.calls.length, 2)
+})
+
+test('native previews receive a proxy URL for a file link issued by the execution device', async t => {
+  const f = fixture(t)
+  f.native.preview = async link => {
+    assert.ok(link.url.startsWith(f.endpoint.httpBase + 'files/'))
+    assert.ok(!link.url.includes(f.endpoint.token))
+    return { path: ref.path, kind: 'text', content: 'ok' }
+  }
+  await f.files.preview(f.agent, { sessionId: ref.sessionId, path: ref.path, fileRef: ref })
+})
+
+test('canonical proxy links work when the endpoint has no legacy file origin', async t => {
+  const f = fixture(t)
+  f.files.attach(f.agent, { ...f.endpoint, filesOrigin: undefined }, support)
+  f.agent.request = (async () => {
+    const value = signed()
+    return { ...value, url: value.url.replace(`https://files.test/endpoints/${target.machineId}/`, f.endpoint.httpBase) }
+  }) as ClientContext['request']
+  await f.files.preview(f.agent, { sessionId: ref.sessionId, path: ref.path, fileRef: ref })
+  assert.equal(f.reads(), 1)
 })
 
 test('an expired file is signed again once while permission errors are never retried', async t => {

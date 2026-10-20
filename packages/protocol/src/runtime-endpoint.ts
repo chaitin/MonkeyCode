@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信运行时 HTTP 基址、连接 token 与标准 URL API。
- * [OUTPUT]: 提供 RuntimeEndpoint、ACP 地址和远程请求帧预算校验。
+ * [OUTPUT]: 提供 RuntimeEndpoint、ACP 地址和远程请求帧预算；文件域名仅用于签发链接校验。
  * [POS]: 界面、宿主、能力进程和契约测试共用的传输地址定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,7 @@ export interface RuntimeEndpoint {
   token: string
   target?: DeviceTarget
   connectionId?: string
+  /** 可选签发链接域名；文件字节统一从 httpBase 的 files/ 路径读取。 */
   filesOrigin?: string
 }
 

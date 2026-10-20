@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖可信运行时端点、ACP 文件签发和宿主字节读取。
- * [OUTPUT]: 合并文件链接签发，按相对期限续签，并提供预览和原生保存。
- * [POS]: 远程文件消费协调器；缓存只保存短期链接，文件身份使用完整设备引用。
+ * [OUTPUT]: 合并文件签发，将链接归一到设备代理，按相对期限续签并提供预览和保存。
+ * [POS]: 远程文件消费协调器；缓存不含 ticket，宿主逐次取得当前票据读取文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ClientContext } from '@agentclientprotocol/sdk'
@@ -9,7 +9,7 @@ import type { HostFiles, OfficePreviewHost, WorkspaceScope } from '@monkeyai/hos
 import { checkedDeviceFileLink, deviceFileKey, deviceKey, ErrorCode, parseDeviceFileRef, parseDeviceIdentity, type DeviceFileLink, type DeviceFileRef, type DeviceIdentity, type FileLinkSupport, type FilePurpose, type RuntimeEndpoint, type SessionFilePreview } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 
-interface Connection { agent: ClientContext; target: DeviceIdentity; origin: string; support: FileLinkSupport | null }
+interface Connection { agent: ClientContext; target: DeviceIdentity; endpoint: Pick<RuntimeEndpoint, 'httpBase' | 'filesOrigin'>; support: FileLinkSupport | null }
 interface Cached { link: DeviceFileLink; deadline: number }
 interface FileRequest { sessionId: string; path: string; fileRef?: DeviceFileRef }
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -35,7 +35,7 @@ export class ClientFiles {
     if (!this.remote || !endpoint?.target) return
     const support = object(value) && value.version === 1 && value.scope === 'file' && Array.isArray(value.purposes) && value.purposes.includes('resource') && value.purposes.includes('download') ? value as unknown as FileLinkSupport : null
     const target = parseDeviceIdentity({ serverId: endpoint.target.serverId, userId: endpoint.target.userId, machineId: endpoint.target.machineId })
-    this.connection = { agent, target, origin: endpoint.filesOrigin ?? '', support }
+    this.connection = { agent, target, endpoint: { httpBase: endpoint.httpBase, filesOrigin: endpoint.filesOrigin }, support }
     const connection = this.connection
     this.unsubscribe = this.native?.onLinkRequest?.(async request => {
       this.current(connection)
@@ -50,7 +50,7 @@ export class ClientFiles {
   private current(connection: Connection): void { if (this.connection !== connection) throw new Error(ErrorCode.deviceTargetChanged) }
   private available(agent: ClientContext): Connection {
     const connection = this.connection
-    if (!connection || !connection.support || !connection.origin || !this.native) throw new Error(ErrorCode.remoteFilesUnavailable)
+    if (!connection || !connection.support || !this.native) throw new Error(ErrorCode.remoteFilesUnavailable)
     if (connection.agent !== agent) throw new Error(ErrorCode.deviceTargetChanged)
     return connection
   }
@@ -84,7 +84,7 @@ export class ClientFiles {
         ? await agent.request('_monkeyai/files/link', { fileRef: request.fileRef, purpose })
         : await agent.request('_monkeyai/workspace/link', { sessionId: request.sessionId, path: request.path, purpose })
       this.current(connection)
-      const link = checkedDeviceFileLink(value, connection.target, connection.origin, purpose, expected)
+      const link = checkedDeviceFileLink(value, connection.target, connection.endpoint, purpose, expected)
       if (link.fileRef.sessionId !== request.sessionId) throw new Error(ErrorCode.invalidFileLink)
       const deadline = started + link.expires_in * 1000 - 1000
       if (this.now() >= deadline) throw new Error(ErrorCode.fileGrantExpired)

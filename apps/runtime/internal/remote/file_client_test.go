@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实中转、runtime 文件签发和 Desktop TypeScript 文件读取器。
-// [OUTPUT]: 验证原生预览与保存跨 TLS/yamux 读取执行设备内容。
+// [OUTPUT]: 验证 Desktop 经设备代理读取中文特殊路径；轮换 ticket 后原 grant 可用，另一连接被拒绝。
 // [POS]: MONKEYAI_TEST_FILE_CLIENT 指向 Node 夹具时执行的跨语言消费验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -30,11 +30,13 @@ func TestDesktopFileConsumerThroughRealRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := "来自执行设备的正文，控制端不读取同名本机路径。"
-	if err := os.WriteFile(filepath.Join(root, "result.txt"), []byte(content), 0600); err != nil {
+	path := "报告 100% #.txt"
+	if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
-	ws := f.connect(f.ticket(map[string]any{}))
-	ref := device.FileRef{Identity: f.id, SessionID: f.sessionID, Path: "result.txt"}
+	ticket := f.ticket(map[string]any{})
+	ws := f.connect(ticket)
+	ref := device.FileRef{Identity: f.id, SessionID: f.sessionID, Path: path}
 	links := map[string]filegrant.Link{}
 	for _, purpose := range []string{filegrant.Resource, filegrant.Download} {
 		reply := rpc(t, ws, "_monkeyai/files/link", map[string]any{"fileRef": ref, "purpose": purpose})
@@ -47,12 +49,17 @@ func TestDesktopFileConsumerThroughRealRelay(t *testing.T) {
 		}
 		links[purpose] = link
 	}
+	renewed := f.ticket(map[string]any{"connection_id": ticket.ID})
+	if renewed.ID != ticket.ID || renewed.Token == ticket.Token {
+		t.Fatal("ticket did not rotate within the original connection")
+	}
+	other := f.ticket(map[string]any{})
 	directory := t.TempDir()
 	ca := filepath.Join(directory, "test-ca.pem")
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.http.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	input, _ := json.Marshal(map[string]any{"target": f.id, "origin": f.http.URL, "preview": links[filegrant.Resource], "download": links[filegrant.Download], "destination": filepath.Join(directory, "saved.txt")})
+	input, _ := json.Marshal(map[string]any{"target": f.id, "origin": f.http.URL, "httpBase": renewed.Base, "ticket": renewed.Token, "otherTicket": other.Token, "preview": links[filegrant.Resource], "download": links[filegrant.Download], "destination": filepath.Join(directory, "saved.txt")})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "node", script)
@@ -66,6 +73,7 @@ func TestDesktopFileConsumerThroughRealRelay(t *testing.T) {
 	var result struct {
 		Preview struct {
 			Kind    string `json:"kind"`
+			Path    string `json:"path"`
 			Content string `json:"content"`
 		} `json:"preview"`
 		Saved       string `json:"saved"`
@@ -76,7 +84,7 @@ func TestDesktopFileConsumerThroughRealRelay(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Preview.Kind != "text" || result.Preview.Content != content || result.Saved != content || result.Staged != content || result.Asset != content || result.Fingerprint == "" {
+	if result.Preview.Kind != "text" || result.Preview.Path != path || result.Preview.Content != content || result.Saved != content || result.Staged != content || result.Asset != content || result.Fingerprint == "" {
 		t.Fatalf("consumer content differs: %+v", result)
 	}
 }

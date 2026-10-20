@@ -20,7 +20,7 @@
 - `errors.ts`：跨进程边界的错误码，只有一处定义。
 - `feedback.ts`：用户反馈：取值与上限和服务端 POST /api/v1/feedback 一致。客户端先按同样的规则拦下。
 - `html-artifact.ts`：共享原始 HTML 字节预算（2 MiB 减 16 KiB 预览加工预留）与工具超限指引；界面和截图共用基于 parse5 节点与源码位置的图片引用处理，仅改写真实图片属性、模板内容及 CSS；忽略注释、脚本和 CSS 示例字符串，不重排文档且正确转义属性；缺失资源显式失败，大图可回退受保护本机 /files/ 链接，CSP 图片来源限定该路径（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。
-- `files.ts`：文件链接、用途、能力与消费边界校验；核对可信 HTTP/HTTPS origin、设备、会话、路径和用途，有效期按剩余寿命消费。
+- `files.ts`：文件链接、用途和消费边界校验；签发链接校验 origin、设备、会话、路径和用途后，统一归一到可信 httpBase 的 files/；保留服务器路径前缀，返回链接不含 ticket。
 - `index.ts`：各客户端共享的协议入口；协议公共导出。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。

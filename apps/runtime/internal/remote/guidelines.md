@@ -12,7 +12,7 @@
 - `endpoint.go`：控制 ready 持久确认独立于数据附着；控制通道只装配 ACP，HTTP 正文经数据通道，负责续租、撤销与通道重建。
 - `files.go`：精确文件凭据的签发与复核；强制新授权核验，使用签名授时，公开地址匹配受信任配置。
 - `files_test.go`：HTTP/HTTPS 真实中转文件签发、无 ticket 读取、Range、共享 origin 活动内容隔离及撤销。
-- `file_client_test.go`：显式启用 Node 夹具后，经真实 TLS/yamux 验证 Desktop 读取和保存执行设备文件。
+- `file_client_test.go`：显式启用 Node 夹具后，经真实 TLS/yamux 验证中文、空格、百分号与井号路径；Desktop 经设备代理读取并保存，同连接 ticket 轮换保留文件授权，另一连接不能复用 grant。
 - `device_client_test.go`：显式启用 Node 夹具后，真实 Desktop 缓存经 TLS/yamux 重开二十次只占一个连接；撤销当前连接后重验并恢复读取。
 - `endpoint_test.go`：真实 WS/WSS/yamux 连到 App 的既有会话；验证修改、续租、数据重建、故障宽限和撤销。
 - `terminal_test.go`：真实中转与 Web 服务验证创建、shell 输出经伪终端返回、保活、接管、尺寸与关闭；浏览器执行目标可用的 Vim/top，核对 Unicode 文件与工作台移动。

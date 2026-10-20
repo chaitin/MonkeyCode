@@ -12,7 +12,8 @@
 - `installer-ui-probe.ps1`：通过原子文件握手接收测试进程 PID，支持 wizard（首次安装逐页确认）、update（升级限时查询完成文案、满进度与界面响应）与 error（等到文字对得上的原生错误框后点掉它，静默安装的卸载失败弹窗用它）三种模式；破损产物的失败不校验弹窗，由退出码与 install.log 判定。窗口归属按「可执行文件路径相同」或「祖先链上有握手 PID」判定，不只看握手 PID：安装器在 .onInit 里 SetSilent 改变静默状态时会重启自己，实测重启后 PID 与路径都变了。必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，中文末字节会吃掉换行、让注释吞掉下一行代码而整份脚本解析失败。
 - `remote-device-connections.mjs`：真实 Desktop 票据缓存经中转重开窗口与读取旧会话；验证撤销后重新核验并恢复，不打印凭据。
 - `remote-upload.mjs`：真实 Desktop 快照和分块发送器；Go 测试经 stdin 提供隔离文件与已授权 HTTP 入口。
-- `remote-file-read.mjs`：真实 Desktop 文件消费；使用 Go 测试签发的链接和测试 CA，经实际中转预览并保存文件。
+- `remote-file-read.mjs`：真实 Desktop 文件消费；使用 Go 签发的链接、轮换 ticket 和测试 CA，经设备代理预览并保存；另一连接的 ticket 不能复用原 grant。
+- `remote-files.ts`：真实 Electron 平台与 RemoteFiles 读取仅开放 /api/v1 文件代理的 HTTP 服务；验证 ticket、中文路径、预览、下载、HEAD、Range、断连与拒绝重定向；只写临时目录。
 - `remote-mcp.mjs`：真实 MCP SDK 的提供方和控制端；验证只读代理、会话别名、通知及终止。
 - `updater-http.cjs`：真实 Electron 更新下载夹具；验证 AppImage 差分，macOS 加验独立 blockmap 与不支持 Range 时的全量回退；不调用安装器。
 

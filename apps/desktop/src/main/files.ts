@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖可信 IPC、窗口目标、原生保存对话框、平台网络与远程字节读取器。
- * [OUTPUT]: 注册文件预览和下载接口，回收窗口的在途读取与临时文件。
+ * [INPUT]: 依赖可信 IPC、窗口目标、原生保存对话框、平台网络、日志与远程字节读取器。
+ * [OUTPUT]: 注册文件预览和下载接口，记录请求失败，回收窗口的在途读取与临时文件。
  * [POS]: Desktop 文件消费组合根；renderer 不得指定保存路径或授权域名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ import { RemoteFiles } from './remote-files'
 import type { OfficePreviewSource } from './office-preview-host'
 import { FileLinkRequests } from './file-link-requests'
 import { htmlResource } from './html-resources'
+import { writeLog } from './logging'
 import type { NativeFileLinkReply } from '@monkeyai/host-bridge'
 import type { HtmlResourceLoader } from './html-preview'
 
@@ -23,7 +24,11 @@ function reader(sender: WebContents) {
   const previous = readers.get(sender)
   if (previous) { previous.scope.assertCurrent(); return previous }
   const scope = captureRemoteRuntime(sender)
-  const files = new RemoteFiles({ ...scope, fetch: (url, options) => desktopPlatform().fetch(url, options) })
+  const files = new RemoteFiles({
+    ...scope,
+    fetch: (url, options) => desktopPlatform().fetch(url, options),
+    log: message => writeLog('warn', 'main', message),
+  })
   const links = new FileLinkRequests(request => sender.send('files:link-request', request), scope.assertCurrent)
   const entry = { scope, files, links }
   readers.set(sender, entry)

@@ -1,5 +1,5 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎与带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互，运行时集成使用 race。
+# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互与文件网络，运行时集成使用 race。
 # [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 校验代码，并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
@@ -308,6 +308,9 @@ jobs:
 
       - name: Test desktop
         run: pnpm --filter @monkeyai/desktop test
+
+      - name: Verify remote file access through Electron networking
+        run: pnpm --filter @monkeyai/desktop smoke:remote-files
 
       - name: Verify Windows installer update flow
         run: pnpm --filter @monkeyai/desktop smoke:installer

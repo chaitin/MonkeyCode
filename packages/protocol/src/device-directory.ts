@@ -25,7 +25,7 @@ export interface DeviceTicket {
   connectionId: string
   machineId: string
   httpBase: string
-  /** 本机身份层从受信任发现文档附加，非目标 runtime 自报。 */
+  /** 仅校验签发接口返回的文件链接；由本机身份层从受信任发现附加，不作为请求目的地。 */
   filesOrigin?: string
   token: string
   version: number
