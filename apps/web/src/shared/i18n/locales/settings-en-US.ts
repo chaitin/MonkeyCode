@@ -664,6 +664,7 @@ export const settingsEn = {
     cleanupFailed: 'The data in the old location could not be deleted. You can delete it manually: {{dir}}',
   },
   about: {
+    website: 'Website',
     credits: 'Third-party assets',
     viewLicense: 'Full license',
     misansHolder: 'Xiaomi Inc.',

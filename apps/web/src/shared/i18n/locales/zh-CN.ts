@@ -24,6 +24,9 @@ export default {
   billing: billingZh,
   app: { name: '百智办公' },
   nav: {
+    switchAccount: '切换账号',
+    website: '官网',
+    accountMenu: '账号菜单',
     newSession: '新建会话',
     recent: '最近',
     settings: '设置',

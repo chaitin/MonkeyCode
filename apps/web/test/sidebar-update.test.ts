@@ -94,7 +94,7 @@ test('the settings row grows an update entry that opens only the update dialog',
   })
   await React.act(async () => { root.render(React.createElement(RouterProvider, { router })); await new Promise(resolve => setImmediate(resolve)) })
 
-  const entry = () => container.querySelector<HTMLButtonElement>('.sidebar-settings .sidebar-settings-tail .sidebar-update')
+  const entry = () => container.querySelector<HTMLButtonElement>('.sidebar-user .sidebar-user-tail .sidebar-update')
   assert.equal(entry(), null, 'nothing to install, nothing in the row')
 
   await publish(available)

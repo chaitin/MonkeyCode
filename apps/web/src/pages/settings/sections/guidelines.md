@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `AboutSection.tsx`：展示第三方素材、权利人与许可原文入口；原文链接到权利人站点，分发副本在 public/licenses/。
+- `AboutSection.tsx`：官网一行与素材列表同款行样式（地址取自 shared/links），其下是第三方素材、权利人与许可原文入口；原文链接到权利人站点，分发副本在 public/licenses/。
 - `AccountSection.tsx`：组合当前身份、服务器团队名称和本机账号操作；品牌来自当前账号服务器。
 - `BillingSection.tsx`：积分设置页，入口 BillingRefresh、BillingSection；积分只在这一页展示，页面打开期间挂载积分同步，关闭即停。
 - `RemoteAccessSection.tsx`：本机远程访问开关与连接状态；经宿主调用，通知后重读，账号变化时丢弃旧结果；登录没有远程权限时提供退出并重新登录。

@@ -27,6 +27,9 @@ export default {
   billing: billingEn,
   app: { name: 'MonkeyAI' },
   nav: {
+    switchAccount: 'Switch account',
+    website: 'Website',
+    accountMenu: 'Account menu',
     newSession: 'New session',
     recent: 'Recent',
     settings: 'Settings',

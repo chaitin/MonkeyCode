@@ -663,6 +663,7 @@ export const settingsZh = {
     cleanupFailed: '原位置的数据没能删除，可以手动删除：{{dir}}',
   },
   about: {
+    website: '官网',
     credits: '第三方素材',
     viewLicense: '许可原文',
     misansHolder: '小米科技有限责任公司',

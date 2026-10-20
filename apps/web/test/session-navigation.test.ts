@@ -43,7 +43,7 @@ test('sidebar navigation commits before the click returns while another session 
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
-    '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null }), { getState: () => ({ hydrate: async () => {} }) }) },
+    '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null, accounts: [] }), { getState: () => ({ hydrate: async () => {} }) }) },
     '@/shared/prefs/store': { usePrefs: { getState: () => ({ hydrate: async () => {}, locale: 'en' }) } },
     '@/shared/i18n': { initI18n: async () => {} },
     './compose': { composeStores() {} },

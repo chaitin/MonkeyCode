@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖会话与项目投影、设置入口、SidebarBrand、DeviceSwitcher、名称表单和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、会话导航、项目操作、批量选择、设置入口，以及右缘手柄的点击折叠与拖动调宽。
- * [POS]: 工作台侧栏组合层；品牌展示与项目名称表单由子组件承担。
+ * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单和壳层传入的宽度保存回调。
+ * [OUTPUT]: 提供设备切换、会话导航、项目操作、批量选择，底部账号卡片，以及右缘手柄的点击折叠与拖动调宽。
+ * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
@@ -28,11 +28,11 @@ import {
   PinIcon,
   PinOffIcon,
   Search01Icon,
-  Settings02Icon,
 } from '@hugeicons/core-free-icons'
 import { SidebarBrand } from './SidebarBrand'
 import { DeviceSwitcher } from './DeviceSwitcher'
 import { NameDialog } from './NameDialog'
+import { SidebarUserMenu } from './SidebarUserMenu'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,10 +73,6 @@ import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
-import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
-import { FeedbackEntry } from '@/features/feedback/FeedbackEntry'
-import { UpdateAction } from '@/features/updates/UpdateAction'
-import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { host } from '@/services/host'
 import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
 import { notifyError } from '@/shared/notify-error'
@@ -99,8 +95,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { isOpen: settingsOpen, show: openSettings } = useSettingsDialog()
-  const showUpdate = useUpdateDialog((s) => s.show)
   const sessions = useSessions((s) => s.sessions)
   const ready = useSessions((s) => s.ready)
   const projects = useProjects((s) => s.projects)
@@ -599,22 +593,8 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
             </Button>
           </div>
         )}
-        <SidebarMenu>
-          {/* 积分入口不再放在侧栏；积分页仍在设置对话框里 */}
-          <FeedbackEntry />
-          <SidebarMenuItem className="sidebar-settings">
-            <SidebarMenuButton isActive={settingsOpen} aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => openSettings()}>
-              <HugeiconsIcon icon={Settings02Icon} size={16} />
-              <span>{t('nav.settings')}</span>
-            </SidebarMenuButton>
-            {/* 行尾这截浮在按钮上：更新入口自己接点击，快捷键提示不接鼠标，点到它仍然是打开设置 */}
-            {/* 更新入口只开更新弹窗，不连带打开设置：设置弹窗走路由、晚一拍挂载，会压在更新弹窗上面把它盖住 */}
-            <span className="sidebar-settings-tail">
-              <UpdateAction onOpen={() => showUpdate()} />
-              <HotkeyHint id="settings" />
-            </span>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        {/* 积分入口不再放在侧栏；积分页仍在设置对话框里 */}
+        <SidebarUserMenu />
       </SidebarFooter>
       {/* 右缘手柄：点击折叠或展开，拖动调宽；宽度范围和偏好校验用同一对常量 */}
       <SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} title={t('nav.sidebarRail')} />

@@ -87,9 +87,14 @@
   .group[data-collapsible='icon'] .sidebar-navigation,
   .group[data-collapsible='icon'] .sidebar-content > .sidebar-section,
   .group[data-collapsible='icon'] .sidebar-empty,
-  .group[data-collapsible='icon'] [data-slot='sidebar-footer'] [data-sidebar='menu-button'] > span,
-  .group[data-collapsible='icon'] .sidebar-settings-tail {
+  .group[data-collapsible='icon'] .sidebar-user-text,
+  .group[data-collapsible='icon'] .sidebar-user-tail {
     display: none;
+  }
+  /* 收起态只剩头像：32px 的按钮位里居中放 28px 的圆角方块 */
+  .group[data-collapsible='icon'] .sidebar-user-button {
+    justify-content: center;
+    padding: 0;
   }
   /* 收起态按钮是 32px。侧栏 3rem（48px）时左右各留 8px，紧凑但不贴边。 */
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
@@ -332,16 +337,85 @@
   padding: 10px;
 }
 
-/* 设置行尾：更新入口和快捷键提示并排浮在行上。整截不接鼠标，所以点快捷键那一片仍然落到设置按钮上；
-   只有更新入口自己把点击收回去，成为这行里第二个目标。 */
-.app-sidebar .sidebar-settings-tail {
+/* 底部账号行：头像 + 名字 + 邮箱两行，点开账号菜单。和顶部品牌区对称——上面是产品名加团队名，下面是人名加邮箱——
+   所以同样不带边框和底色，只在悬停和菜单打开时亮起。右端一截浮在行上，放更新入口和设置齿轮，两个都是自己的点击目标；
+   行给它们留出右侧空位，名字再长也不会压到下面。 */
+.app-sidebar .sidebar-user {
+  position: relative;
+}
+.app-sidebar .sidebar-user-button {
+  height: 44px;
+  padding: 0 52px 0 6px;
+  gap: 9px;
+  border-radius: 8px;
+}
+.app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
+/* 头像：有图用图，没图是产品 logo；都是和顶部品牌 logo 一样的圆角方块。
+   子菜单是独立挂到 body 上的，所以这几条不限定祖先，侧栏行和切换账号子菜单共用。 */
+.sidebar-user-avatar {
+  display: block;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.sidebar-user-avatar-sm {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.app-sidebar .sidebar-user-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.25;
+}
+.app-sidebar .sidebar-user-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.app-sidebar .sidebar-user-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.app-sidebar .sidebar-user-tail {
   position: absolute;
   inset-block: 0;
-  right: 8px;
+  right: 6px;
   display: flex;
   align-items: center;
-  gap: 5px;
-  pointer-events: none;
+  gap: 2px;
+}
+.app-sidebar .sidebar-user-settings {
+  display: flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.app-sidebar .sidebar-user-settings:is(:hover, :focus-visible, .is-active) {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
+.app-sidebar .sidebar-user-settings:focus-visible {
+  outline: 2px solid var(--sidebar-ring);
+  outline-offset: 1px;
 }
 .app-sidebar .sidebar-update {
   display: flex;
@@ -362,11 +436,6 @@
 .app-sidebar .sidebar-update:focus-visible {
   outline: 2px solid var(--sidebar-ring);
   outline-offset: 1px;
-}
-/* 鼠标停在更新入口上时，整行照常亮着：它浮在设置行上，行的高亮断掉会让人以为跳出了这一行 */
-.app-sidebar .sidebar-settings > [data-sidebar='menu-button']:has(~ .sidebar-settings-tail .sidebar-update:hover) {
-  background: var(--sidebar-accent);
-  color: var(--sidebar-accent-foreground);
 }
 /* 点过“稍后提醒我”的版本：入口还在，退到和说明文字一样的分量 */
 .app-sidebar .sidebar-update.is-postponed {
