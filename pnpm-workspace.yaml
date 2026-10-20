@@ -25,3 +25,4 @@ overrides:
 patchedDependencies:
   undici@5.29.0: patches/undici@5.29.0.patch
   markstream-react@2.0.8: patches/markstream-react@2.0.8.patch
+  '@electron/asar@3.4.1': patches/@electron+asar@3.4.1.patch

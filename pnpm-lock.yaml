@@ -8,6 +8,7 @@ overrides:
   jsdom@26.1.0>nwsapi: 2.2.25
 
 patchedDependencies:
+  '@electron/asar@3.4.1': 726047e687103936fcac26fc6ab54ab5e521fafccd8ecbea71521ee1c9a05c44
   markstream-react@2.0.8: 36f0a0133d8ae2d9d73a0690b24ccecff7b4de153e9c91fb0748a60677f3ea6f
   undici@5.29.0: 4ee076b887d9674605eff539933edb0265a2fd716e067ba9ad4d60e5d1c5f1a7
 
@@ -131,7 +132,7 @@ importers:
         version: 1.4.0(zod@3.25.76)
       '@electron/asar':
         specifier: 3.4.1
-        version: 3.4.1
+        version: 3.4.1(patch_hash=726047e687103936fcac26fc6ab54ab5e521fafccd8ecbea71521ee1c9a05c44)
       '@electron/fuses':
         specifier: 1.8.0
         version: 1.8.0
@@ -201,7 +202,7 @@ importers:
     devDependencies:
       '@electron/asar':
         specifier: 3.4.1
-        version: 3.4.1
+        version: 3.4.1(patch_hash=726047e687103936fcac26fc6ab54ab5e521fafccd8ecbea71521ee1c9a05c44)
       '@electron/fuses':
         specifier: 1.8.0
         version: 1.8.0
@@ -5984,7 +5985,7 @@ snapshots:
 
   '@electron-internal/extract-zip@1.0.5': {}
 
-  '@electron/asar@3.4.1':
+  '@electron/asar@3.4.1(patch_hash=726047e687103936fcac26fc6ab54ab5e521fafccd8ecbea71521ee1c9a05c44)':
     dependencies:
       commander: 5.1.0
       glob: 7.2.3
@@ -6069,7 +6070,7 @@ snapshots:
 
   '@electron/universal@2.0.3':
     dependencies:
-      '@electron/asar': 3.4.1
+      '@electron/asar': 3.4.1(patch_hash=726047e687103936fcac26fc6ab54ab5e521fafccd8ecbea71521ee1c9a05c44)
       '@malept/cross-spawn-promise': 2.0.0
       debug: 4.4.3
       dir-compare: 4.2.0
@@ -7637,7 +7638,7 @@ snapshots:
 
   app-builder-lib@26.16.1(dmg-builder@26.16.1)(electron-builder-squirrel-windows@26.16.1):
     dependencies:
-      '@electron/asar': 3.4.1
+      '@electron/asar': 3.4.1(patch_hash=726047e687103936fcac26fc6ab54ab5e521fafccd8ecbea71521ee1c9a05c44)
       '@electron/fuses': 1.8.0
       '@electron/get': 3.1.0
       '@electron/notarize': 2.5.0
@@ -8389,7 +8390,7 @@ snapshots:
 
   electron-winstaller@5.4.0:
     dependencies:
-      '@electron/asar': 3.4.1
+      '@electron/asar': 3.4.1(patch_hash=726047e687103936fcac26fc6ab54ab5e521fafccd8ecbea71521ee1c9a05c44)
       debug: 4.4.3
       fs-extra: 7.0.1
       lodash: 4.18.1
