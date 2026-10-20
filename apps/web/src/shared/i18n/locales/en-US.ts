@@ -317,7 +317,6 @@ export default {
     copyRetry: 'Copy failed. Try again.',
     executionProcess: 'Activity',
     executionCalls: '{{count}} tool calls',
-    executionFailures: '{{count}} failed',
     executionExpand: 'Expand activity',
     executionCollapse: 'Collapse activity',
     executionTool: 'Tool call',

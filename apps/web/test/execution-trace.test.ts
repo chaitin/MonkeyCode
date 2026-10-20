@@ -243,6 +243,20 @@ test('a running step is a static node on a highlighted row, and turns into a tic
   assert.equal(stale.props['data-active'], undefined)
 })
 
+test('failed calls are marked on their own rows, not counted again in the trace heading', () => {
+  const f = fixture()
+  const parts = [{ type: 'tool_call', toolCallId: 'a' }, { type: 'tool_call', toolCallId: 'b' }]
+  const toolCalls = {
+    a: { id: 'a', name: 'TaskOutput', title: 'Task output', status: 'failed' },
+    b: { id: 'b', name: 'TaskOutput', title: 'Task output', status: 'failed' },
+  }
+  const trace = elements(f.assistant({ parts, toolCalls, running: false, streaming: false })).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const heading = elements(f.renderer(trace)()).find((node) => node.props?.className === 'execution-summary')
+  // 每一行自己有叹号，标题上再数一遍"N 次失败"只是噪音：模型重试几次很常见，最后成没成看正文
+  assert.equal(JSON.stringify(heading.props.children).includes('executionFailures'), false)
+  assert.equal(elements(heading).some((node) => node.props?.className === 'execution-failed'), false)
+})
+
 test('the batch summary takes the sub-heading slot from the call count, leaving the trace label fixed', () => {
   const f = fixture()
   const parts = [

@@ -100,7 +100,6 @@ function ExecutionTrace({
   useEffect(() => setOpen(autoOpen), [autoOpen])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const active = running && (current || calls.some((call) => call.status === 'in_progress' || call.status === 'pending'))
-  const failed = calls.filter((call) => call.status === 'failed').length
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   // 正在思考且收起时露出最新的一截：有些模型一想几分钟，只写"正在思考"像是卡住了
   const thoughtPreview = thoughts !== null && executing && !open ? thoughtTail(thoughts) : ''
@@ -125,7 +124,6 @@ function ExecutionTrace({
             <span className="running-node" />
           </span>
         )}
-        {failed > 0 && <span className="execution-failed">{t('session.executionFailures', { count: failed })}</span>}
       </CollapsibleTrigger>
       <CollapsibleContent>
         {open && thoughts !== null && <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text execution-thought-solo" />}

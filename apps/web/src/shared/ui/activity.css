@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖全局设计变量；蓝色取页头"执行中"状态点同一个色值。
- * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（活动行的闪烁星形）与 activity-shine（文字扫光）三种运行指示。
- * [POS]: 会话界面的运行指示约定：执行过程里正在跑的那一步用静态节点标出；运行中在动的是回复末尾的活动行（星形 + 扫光动词），
+ * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（活动行的四点阵）与 activity-shine（文字扫光）三种运行指示。
+ * [POS]: 会话界面的运行指示约定：执行过程里正在跑的那一步用静态节点标出；运行中在动的是回复末尾的活动行（四点阵 + 扫光动词），
  *        没有活动行的状态（后台任务、创建会话等）由输入框上方的状态行扫光。转圈（Spinner）只留给真正在等加载的地方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,32 +16,28 @@
   border-radius: 50%;
 }
 
-/* 活动行的星形：在几个星形字符之间来回切换，像在闪烁。纯 CSS 换字符，不用定时器，也不让组件重渲染；
-   定宽居中，字符宽度不同也不会推动后面的文字。关闭动效时停在 ✻。 */
+/* 活动行的四点阵：2×2 四个小方块按顺时针依次亮起。纯 CSS 画，不依赖系统字体，各平台长得一样；
+   跟随所在行的文字颜色（默认"执行中"的蓝）。DOM 里四个格按行排，顺时针是 1、2、4、3，延时按这个顺序给。 */
 .activity-glyph {
-  display: inline-block;
+  display: inline-grid;
+  grid-template-columns: repeat(2, 5px);
+  grid-auto-rows: 5px;
+  gap: 2px;
   flex-shrink: 0;
-  width: 1.25em;
-  font-size: 1.15em;
-  line-height: 1;
-  text-align: center;
   color: var(--color-blue-500, #2b7fff);
 }
-.activity-glyph::before {
-  content: '\273B';
-  animation: activity-glyph 1.3s steps(1) infinite;
+.activity-glyph > i {
+  border-radius: 1.5px;
+  background: currentColor;
+  opacity: 0.2;
+  animation: activity-glyph 1.2s ease-in-out infinite;
 }
+.activity-glyph > i:nth-child(2) { animation-delay: 0.3s; }
+.activity-glyph > i:nth-child(4) { animation-delay: 0.6s; }
+.activity-glyph > i:nth-child(3) { animation-delay: 0.9s; }
 @keyframes activity-glyph {
-  0% { content: '\00B7'; }
-  10% { content: '\2722'; }
-  20% { content: '\2733'; }
-  30% { content: '\2736'; }
-  40% { content: '\273B'; }
-  50% { content: '\273D'; }
-  60% { content: '\273B'; }
-  70% { content: '\2736'; }
-  80% { content: '\2733'; }
-  90% { content: '\2722'; }
+  0%, 60%, 100% { opacity: 0.2; }
+  25% { opacity: 1; }
 }
 
 /* 文字扫光：底色默认前景色，扫过的一段退到次要灰，明暗主题都成立；所在位置可用两个变量换成别的色调。
@@ -60,8 +56,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .activity-glyph::before {
+  .activity-glyph > i {
     animation: none;
+    opacity: 0.55;
   }
   .activity-shine {
     animation: none;

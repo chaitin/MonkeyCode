@@ -296,7 +296,6 @@ export default {
     copyRetry: '复制失败，请重试',
     executionProcess: '执行过程',
     executionCalls: '{{count}} 次调用',
-    executionFailures: '{{count}} 次失败',
     executionExpand: '展开执行过程',
     executionCollapse: '收起执行过程',
     executionTool: '工具调用',

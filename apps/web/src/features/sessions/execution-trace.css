@@ -63,11 +63,6 @@
   flex-shrink: 0;
   margin-left: 2px;
 }
-.execution-failed {
-  font-size: var(--text-xs);
-  color: var(--destructive);
-  white-space: nowrap;
-}
 .execution-summary:focus-visible,
 .execution-tool-trigger:focus-visible {
   outline: 2px solid var(--ring);
