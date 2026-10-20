@@ -50,12 +50,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 
 # 非 root 用户：Electron 拒绝以 root 运行 sandbox，而 desktop 的沙箱授权又依赖 sudo -n。
-RUN if ! getent group "$RUNNER_GID" >/dev/null; then groupadd -g "$RUNNER_GID" ci; fi \
- && if getent passwd "$RUNNER_UID" >/dev/null; then \
-      usermod -l ci -d /home/ci -m "$(getent passwd "$RUNNER_UID" | cut -d: -f1)"; \
-    else useradd -m -u "$RUNNER_UID" -g "$RUNNER_GID" -s /bin/bash ci; fi \
- && printf '%s\n' 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci \
- && chmod 0440 /etc/sudoers.d/ci
+# 身份用 uid/gid 数字，不经用户名解析：基础镜像里若恰好已有同号用户，usermod -l 只改名字、
+# uid 不会跟着变，USER <名字> 就会落到别的 uid 上。没有对应条目时建一个 ci：git、ssh、sudo
+# 都按 uid 反查用户名。sudo 规则也按 uid 写（#<uid>），用户名不同也生效。
+RUN set -eux; \
+    if ! getent group "$RUNNER_GID" >/dev/null; then groupadd -g "$RUNNER_GID" ci; fi; \
+    if ! getent passwd "$RUNNER_UID" >/dev/null; then \
+      useradd -m -u "$RUNNER_UID" -g "$RUNNER_GID" -s /bin/bash ci; \
+    fi; \
+    mkdir -p /home/ci; \
+    chown "$RUNNER_UID:$RUNNER_GID" /home/ci; \
+    printf '%s\n' "#${RUNNER_UID} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/runner; \
+    chmod 0440 /etc/sudoers.d/runner
 
 # Rust：ci 的 cargo audit 与 desktop 的 rustup toolchain install 都依赖它。
 # 装到全局路径并放宽写权限，好让非 root 用户也能按 rust-toolchain.toml 补装固定版本。
@@ -64,5 +70,7 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
  && chmod -R a+w "$RUSTUP_HOME" "$CARGO_HOME" \
  && cargo --version && rustup --version
 
-USER ci
+# 数字 USER 不会带上家目录，显式给一个。
+ENV HOME=/home/ci
+USER ${RUNNER_UID}:${RUNNER_GID}
 WORKDIR /home/ci

@@ -185,25 +185,46 @@ RUN set -eux; \
 # 装进 runner 工具缓存，避免镜像里出现两套 Node（DevEco 的 tool/node 与 CI 用的那份）。
 
 # 非 root 用户：runner 不注入 --user，容器身份就是这里定的。以 root 跑会把挂载进来的
-# workspace 写成 root 属主，同一台 runner 上后续 job（ci 用户）连 git clean 都做不了。
-# sudo 保留给需要装系统包的步骤；uid/gid 必须与 runner 一致，否则写不进 workspace。
-RUN if ! getent group "$RUNNER_GID" >/dev/null; then groupadd -g "$RUNNER_GID" ci; fi \
- && if getent passwd "$RUNNER_UID" >/dev/null; then \
-      usermod -l ci -d /home/ci -m "$(getent passwd "$RUNNER_UID" | cut -d: -f1)"; \
-    else useradd -m -u "$RUNNER_UID" -g "$RUNNER_GID" -s /bin/bash ci; fi \
- && printf '%s\n' 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci \
- && chmod 0440 /etc/sudoers.d/ci
+# workspace 写成 root 属主，同一台 runner 上后续 job 连 git clean 都做不了。
+# 身份用 uid/gid 数字，不经用户名解析：基础镜像里若恰好已有同号用户，usermod -l 只改名字、
+# uid 不会跟着变，USER <名字> 就会落到别的 uid 上（实测踩过）。
+# 没有对应 passwd 条目时建一个 ci：git、ssh、sudo 都按 uid 反查用户名，缺条目会出错。
+# sudo 规则也按 uid 写（#<uid>），名字叫什么都无所谓。
+RUN set -eux; \
+    if ! getent group "$RUNNER_GID" >/dev/null; then groupadd -g "$RUNNER_GID" ci; fi; \
+    if ! getent passwd "$RUNNER_UID" >/dev/null; then \
+      useradd -m -u "$RUNNER_UID" -g "$RUNNER_GID" -s /bin/bash ci; \
+    fi; \
+    mkdir -p /home/ci; \
+    chown "$RUNNER_UID:$RUNNER_GID" /home/ci; \
+    printf '%s\n' "#${RUNNER_UID} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/runner; \
+    chmod 0440 /etc/sudoers.d/runner; \
+    test "$(id -u "$(getent passwd "$RUNNER_UID" | cut -d: -f1)")" = "$RUNNER_UID"
 
-USER ci
+# 数字 USER 不会带上家目录，显式给一个，本地 docker run 时 git/cargo 也才有地方写配置。
+ENV HOME=/home/ci
+USER ${RUNNER_UID}:${RUNNER_GID}
 WORKDIR /home/ci
 
-# 以 ci 的身份再自检一次：权限问题只能在非 root 下暴露，root 阶段永远通过。
+# 以运行用户再自检一次：权限问题只能在非 root 下暴露，root 阶段的断言永远通过。
+# 前半段按权限位扫全量（只读元数据，不复制文件）：目录要能进（o+x），其余要能读（o+r）。
+# 后半段真的把 CLI 跑起来，覆盖符号链接、node 运行时、JRE 这些纯元数据看不出来的依赖。
 RUN set -eux; \
+    test "$(id -u)" = "$RUNNER_UID"; \
+    unreadable="$(find /opt/harmonyos \( -type d ! -perm -o+rx \) -o \( ! -type d ! -perm -o+r \) -print -quit)"; \
+    if [ -n "$unreadable" ]; then \
+      echo "运行用户（uid $(id -u)）访问不到 /opt/harmonyos 下的条目：${unreadable}" >&2; \
+      exit 1; \
+    fi; \
     test -x "${DEVECO_HOME}/sdk/default/openharmony/native/llvm/bin/clang"; \
     test -x "${DEVECO_HOME}/bin/hvigorw"; \
     test -x "${DEVECO_HOME}/bin/ohpm"; \
     head -c 0 "${DEVECO_HOME}/sdk/default/openharmony/native/sysroot/usr/include/node_api.h"; \
     head -c 0 "${DEVECO_HOME}/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar"; \
-    head -c 0 "${HARMONY_RUNTIME_DIR}/web_engine/Index.ets"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/libs/libelectron.so"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/libs/libvk_swiftshader.so"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/web_engine/src/main/resources/resfile/icudtl.dat"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/web_engine/src/main/module.json5"; \
+    "${DEVECO_HOME}/sdk/default/openharmony/native/llvm/bin/clang" --version; \
     "${DEVECO_HOME}/bin/hvigorw" --version; \
     "${DEVECO_HOME}/bin/ohpm" --version
