@@ -386,6 +386,25 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # container.image 不接受 secrets 上下文，镜像名先由一个不装容器的小 job 读成 output。
+  # 不设回退：缺 OHOS_BUILDER_IMAGE 时在这里失败，避免打 tag 时悄悄用了另一个镜像。
+  ohos_image:
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.resolve.outputs.image }}
+    steps:
+      - name: Resolve the builder image
+        id: resolve
+        env:
+          OHOS_BUILDER_IMAGE: ${{ secrets.OHOS_BUILDER_IMAGE }}
+        run: |
+          if [ -z "${OHOS_BUILDER_IMAGE:-}" ]; then
+            echo "::error::未配置 OHOS_BUILDER_IMAGE Secret：鸿蒙构建需要指定 harmonyos-app-builder 镜像"
+            exit 1
+          fi
+          printf 'image=%s\n' "$OHOS_BUILDER_IMAGE" >> "$GITHUB_OUTPUT"
+
   # 鸿蒙：产物是 HAP 与 .app（AGC 只接受 .app），与桌面端的安装包不是同一种东西，
   # 所以单独一个 job 而不是并进 build 的 matrix —— 否则 20 多个步骤要逐个判断平台。
   #
@@ -393,14 +412,15 @@ jobs:
   # 官方 Electron OHOS 运行时（$HARMONY_RUNTIME_DIR），不再需要 setup-go 或 rustup：
   # 两套 Rust 工具链也预装在镜像里。Node 与 pnpm 仍由 workflow 提供，避免镜像里有两份 Node。
   ohos:
+    needs: [ohos_image]
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
       # 镜像名编码版本：DevEco 26.0.0.851 → HarmonyOS SDK 26.0.0.105 (API 26)
       # → build-profile.json5 的 compatibleSdkVersion 6.0.0(20) → 签名 compatibleVersion 20。
-      # 这四项必须一起变，所以 tag 直接把前两项写进去。
+      # 这四项必须一起变，所以完整的镜像名写在 OHOS_BUILDER_IMAGE Secret 里。
       # 不给 credentials：镜像可能在 GHCR 之外，凭据由 runner 上的 docker login 提供。
-      image: ${{ secrets.OHOS_BUILDER_IMAGE || 'ghcr.io/chaitin/harmonyos-app-builder:deveco26.0.0.851-electron40.0.1' }}
+      image: ${{ needs.ohos_image.outputs.image }}
       options: --init
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
