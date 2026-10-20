@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖React、共享 UI、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer。
+ * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 仅显示导航入口。
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@monkeyai/ui/components/input'
 import type { BrowserState } from '@monkeyai/host-bridge'
 
-export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, onNewTab, onFocusHost, onSelectTab, onCloseTab, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
+export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, onFocusHost, onSelectTab, onCloseTab, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
@@ -22,6 +22,8 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   onNavigate(): void
   onAction(action: 'back' | 'forward' | 'reload' | 'stop' | 'download'): void
   onShowCanvas(): void
+  surfaceNavigation?: ReactNode
+  navigationOnly?: boolean
   onNewTab(): void
   onFocusHost?(): void
   onSelectTab(id: string): void
@@ -37,7 +39,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
 }) {
   const canLeave = Boolean(state?.url && state.url !== 'about:blank')
   return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
-    <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} />
+    {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} surfaceNavigation={surfaceNavigation} />}
     <form className="design-browser-nav" onSubmit={event => { event.preventDefault(); onNavigate() }}>
       <span className="design-browser-nav-group">
         <IconButton label="后退" disabled={!state?.canGoBack} onClick={() => onAction('back')} icon={ArrowLeft01Icon} />
@@ -80,11 +82,12 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   </div>
 }
 
-export function BrowserTabs({ tabs, activeTabId, activeTitle, className, onShowCanvas, onNewTab, onSelectTab, onCloseTab }: {
+export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surfaceNavigation, onShowCanvas, onNewTab, onSelectTab, onCloseTab }: {
   tabs: { id: string; title: string }[]
   activeTabId: string
   activeTitle?: string
   className?: string
+  surfaceNavigation?: ReactNode
   onShowCanvas?(): void
   onNewTab(): void
   onSelectTab(id: string): void
@@ -92,13 +95,13 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, className, onShowC
 }) {
   const label = (tab: { id: string; title: string }) => tab.id === activeTabId ? (activeTitle || tab.title || '新标签页') : (tab.title || '新标签页')
   return <div className={'design-browser-tabs' + (className ? ` ${className}` : '')}>
-    {onShowCanvas && <button type="button" className="design-browser-canvas" onClick={onShowCanvas}>
+    {surfaceNavigation ?? (onShowCanvas && <button type="button" className="design-browser-canvas" onClick={onShowCanvas}>
       <CanvasIcon />
       画布
-    </button>}
-    <button type="button" className="design-browser-globe" aria-pressed="true" aria-label="浏览器" title="浏览器">
+    </button>)}
+    {!surfaceNavigation && <button type="button" className="design-browser-globe" aria-pressed="true" aria-label="浏览器" title="浏览器">
       <HugeiconsIcon icon={Globe02Icon} size={16} />
-    </button>
+    </button>}
     <div className="design-browser-tab-list">
       {tabs.map(tab => {
         const title = label(tab)

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
-import { productionDurationRecommendationState, productionPacingWarnings, productionMediaPrompt, productionQuestionMatches, productionVideoTail, type ProductionQuestion } from '@monkeyai/protocol'
+import { productionExecution, productionDurationRecommendationState, productionPacingWarnings, productionMediaPrompt, productionQuestionMatches, productionVideoTail, productionPreviousVideo, type CanvasProduction, type ProductionJob, type ProductionQuestion } from '@monkeyai/protocol'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
-import { ProductionVideoReview } from './ProductionVideoReview'
 import { useWorkspaceMediaUrl } from './MediaProjectVisuals'
 
 function ReviewImage({ sessionId, path, title, onLoaded }: { sessionId: string; path: string; title: string; onLoaded(ready: boolean): void }) {
@@ -18,26 +17,29 @@ function PreviousVideo({ sessionId, path, cutSeconds }: { sessionId: string; pat
 /** 原生问答中的附件与授权详情，不接管 Plan，也不提供另一套启动按钮。 */
 export function ProductionQuestionDetails({ sessionId, designPath, questions, onReviewReady }: { sessionId: string; designPath: string; onReviewReady?(ready: boolean): void; questions: Array<{ header: string; question: string; multiSelect?: boolean; options: Array<{ label: string; description?: string }> }> }) {
   const document = useDesignCanvas(state => state.documents[sessionId])
-  const root = document?.nodes.find(node => node.type === 'text' && node.production?.confirmation?.questions.every((expected: ProductionQuestion) => questions.some(actual => productionQuestionMatches(expected, actual))))
+  const roots = document?.nodes.filter(node => node.type === 'text' && node.production?.confirmation?.questions.every((expected: ProductionQuestion) => questions.some(actual => productionQuestionMatches(expected, actual)))) ?? []
+  const root = roots.length === 1 ? roots[0] : undefined
   const [loaded, setLoaded] = useState<Record<string, boolean>>({})
   const pending = root?.type === 'text' ? root.production!.confirmation : undefined
   const jobs = root?.type === 'text' ? root.production!.jobs.filter(job => pending?.jobIds?.includes(job.id)) : []
   const reviewKeys = jobs.map(job => { const node = document?.nodes.find(node => node.id === job.nodeId); return node?.type === 'image' && !node.empty ? `${node.id}:${node.source}` : '' })
   const reviewSignature = reviewKeys.join('|')
   useLayoutEffect(() => {
-    if (pending?.kind === 'video_review') { if (jobs.length !== 1) onReviewReady?.(false); return }
+    if (!pending && questions.some(question => ['角色图确认', '画面确认', '片段修订'].includes(question.header))) { onReviewReady?.(false); return }
+    if (pending?.kind === 'segment_revision') { onReviewReady?.(false); return }
     const reviewing = pending?.kind === 'image_review'
     onReviewReady?.(!reviewing || pending?.kind === 'image_review' && reviewKeys.length > 0 && reviewKeys.every(key => key !== '' && loaded[key] === true))
   }, [pending?.id, pending?.kind, reviewSignature, loaded, questions, onReviewReady])
-  if (!document || !pending || root?.type !== 'text') return null
-  if (pending.kind === 'video_review') return jobs[0] ? <ProductionVideoReview key={pending.id} sessionId={sessionId} designPath={designPath} document={document} root={root} job={jobs[0]} confirmationId={pending.id} onReady={onReviewReady} /> : <p role="alert">待验收视频不存在，请重新读取制作记录。</p>
+  if (!document || !pending || root?.type !== 'text') return questions.some(question => ['角色图确认', '画面确认', '片段修订'].includes(question.header)) ? <p role="alert">当前验收确认已失效或尚未同步，请取消后重新读取制作记录；不会采用或重新生成素材。</p> : null
+  if (pending.kind === 'segment_revision') return null
   if (pending.kind === 'segment_start') {
-    const job = jobs[0], previousId = job?.continuity?.previousVideoJobId
+    const job = jobs[0], previousId = job && productionPreviousVideo(root.production!, job)?.id
     const tail = previousId ? productionVideoTail(root.production!, previousId, document.nodes) : undefined
     return <section className="grid gap-3 text-sm" data-production-segment-start>
-      <p>仅选择当前段的起始方式；生成内容仍需确认，图片与视频生成后仍可提出修改。</p>
+      <p className="text-xs text-muted-foreground">选择方案同时确认选项中列出的生成内容；没有列出的任务不会生成。</p>
       {job?.continuity && <div><p className="font-medium">本段计划起点</p><ul>{Object.entries(job.continuity.startState).map(([key, fact]) => <li key={key}>{key}：{fact}</li>)}</ul><p>{job.continuity.transitionIn}</p></div>}
       {tail && pending.video?.choices.previous_tail && <ReviewImage key={`${tail.id}:${tail.source}`} sessionId={sessionId} path={`${designPath}/${tail.source}`} title="可采用的上一段实际剪辑尾帧" onLoaded={ready => setLoaded(previous => ({ ...previous, [`${tail.id}:${tail.source}`]: ready }))} />}
+      <GenerationDetails production={root.production!} jobs={root.production!.jobs.filter(job => productionExecution(root, document).active_media_job_ids.includes(job.id))} />
     </section>
   }
   if (pending.kind === 'duration') {
@@ -53,7 +55,7 @@ export function ProductionQuestionDetails({ sessionId, designPath, questions, on
     const warnings = productionPacingWarnings(root.production!)
     return warnings.length ? <section className="grid gap-2 text-sm" data-production-pacing-warning>{warnings.map(warning => <p key={warning.jobIds.join('|')} role="status">{warning.message}</p>)}</section> : null
   }
-  if (pending.kind === 'image_review') return <div className="grid gap-4" data-production-review>{jobs.map(job => {
+  if (pending.kind === 'image_review') return <div className="grid gap-4" data-production-review><details className="text-sm"><summary className="cursor-pointer">查看图片检查要点</summary><ul className="mt-2 grid list-disc gap-1 pl-5"><li>人物身份、服装，以及肢体数量、关节、左右和身体比例。</li><li>首帧中的道具种类和颜色、门窗布局、入场位置与前镜一致。</li><li>视线与动作进度衔接正确，不能提前出现镜尾状态；换机位不改变这些事实。</li></ul></details>{jobs.map(job => {
     const node = document.nodes.find(node => node.id === job.nodeId)
     const production = root.type === 'text' ? root.production! : undefined
     const video = production?.jobs.find(video => video.media?.kind === 'video' && video.media.references.some(ref => ref.role === 'first_frame' && (ref.jobId === job.id || ref.nodeId === job.nodeId)))
@@ -65,7 +67,11 @@ export function ProductionQuestionDetails({ sessionId, designPath, questions, on
       <ReviewImage sessionId={sessionId} path={`${designPath}/${node.source}`} title={job.title} onLoaded={ready => setLoaded(previous => ({ ...previous, [`${node.id}:${node.source}`]: ready }))} />
       {video?.continuity && <div className="text-xs"><p className="font-medium">计划起点（请核对实际画面，不代表已经通过）</p><ul>{Object.entries(video.continuity.startState).map(([key, fact]) => <li key={key}>{key}：{fact}</li>)}</ul><p>入镜衔接：{video.continuity.transitionIn}</p></div>}
     </section> : <p key={job.id} role="alert">{job.title} 的实际图片不可用，请勿确认。</p>
-  })}</div>
+  })}{pending.generationJobIds && <GenerationDetails production={root.production!} jobs={root.production!.jobs.filter(job => pending.generationJobIds!.includes(job.id))} />}</div>
   if (pending.kind !== 'payment') return null
-  return <div className="max-h-80 overflow-auto" data-production-generation-details>{jobs.map(job => <details key={job.id} className="border-b py-2"><summary className="cursor-pointer text-sm">{job.title} · {job.media?.kind === 'video' ? `${job.media.parameters.duration_seconds}秒视频` : '图片'}</summary><pre className="whitespace-pre-wrap break-words text-xs">{JSON.stringify({ model: job.media?.model, mode: job.media?.kind === 'video' ? job.media.mode : undefined, parameters: job.media?.parameters, references: job.media?.kind === 'video' ? job.media.references : job.media?.reference, members: job.members, continuity: job.continuity }, null, 2)}</pre><p className="whitespace-pre-wrap break-words text-xs">{root.type === 'text' ? productionMediaPrompt(root.production!, job) : job.media?.prompt}</p></details>)}</div>
+  return <GenerationDetails production={root.production!} jobs={jobs} />
+}
+
+function GenerationDetails({ production, jobs }: { production: CanvasProduction; jobs: ProductionJob[] }) {
+  return <div className="max-h-80 overflow-auto" data-production-generation-details>{jobs.map(job => <details key={job.id} className="border-b py-2"><summary className="cursor-pointer text-sm">{job.title} · {job.media?.kind === 'video' ? `${job.media.parameters.duration_seconds}秒视频` : '图片'}</summary><pre className="whitespace-pre-wrap break-words text-xs">{JSON.stringify({ model: job.media?.model, mode: job.media?.kind === 'video' ? job.media.mode : undefined, parameters: job.media?.parameters, references: job.media?.kind === 'video' ? job.media.references : job.media?.reference, members: job.members, continuity: job.continuity }, null, 2)}</pre><p className="whitespace-pre-wrap break-words text-xs">{productionMediaPrompt(production, job)}</p></details>)}</div>
 }

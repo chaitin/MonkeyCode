@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布、媒体服务、会话工作区与原子文件写入。
- * [OUTPUT]: 未知结果只允许查询已保存的原任务ID，不能当失败重新提交；支持制作流程显式图片参考节点，持久保存图片/视频任务关联，视频接单时回退命名并异步复用 AI 标题，校验任务身份与视频源，区分重试和新生成，恢复时合并最新展示属性（包括收纳组归属）并释放失效绑定；显式新生成复用空占位时先归档旧终态记录，保留原供应商请求且不制造第二个空壳。
+ * [OUTPUT]: 未知结果只允许查询已保存的原任务ID，不能当失败重新提交；支持制作流程显式图片参考节点，持久保存图片/视频任务关联，视频接单时回退命名并异步复用 AI 标题，校验任务身份与视频源，制作归档恢复还核对完整原请求且必须验证持久写回结果，区分重试和新生成，恢复时合并最新展示属性（包括收纳组归属）并释放失效绑定；显式新生成复用空占位时先归档旧终态记录，保留原供应商请求且不制造第二个空壳。
  * [POS]: 画布输入框生成的持久任务协调器；不保存 API Key，不自动重提接单结果不明的请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -170,7 +170,18 @@ export class CanvasGenerationService {
     })
   }
 
-  resume(sessionId: string, nodeId: string, progress: (status: string, elapsedMs: number) => void): Promise<CanvasMediaResponse> {
+  resume(sessionId: string, nodeId: string, progress: (status: string, elapsedMs: number) => void, expectedRequest?: CanvasGenerationInput): Promise<CanvasMediaResponse> {
+    if (expectedRequest) return (async () => {
+      const { root, canvasId } = await this.storage(sessionId)
+      const checkRequest = () => {
+        const saved = this.read(root, nodeId, sessionId, canvasId)
+        if (!saved || !isDeepStrictEqual(saved.request, expectedRequest)) throw new Error('canvas_generation_request_mismatch')
+      }
+      checkRequest()
+      const result = await this.resume(sessionId, nodeId, progress)
+      checkRequest()
+      return result
+    })()
     const key = this.key(sessionId, nodeId)
     const active = this.active.get(key)
     if (active) return active

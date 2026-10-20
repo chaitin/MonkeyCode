@@ -144,6 +144,12 @@ export function crossPreflightProblems({ triple, cross, viaXwin, viaZig }, chann
 /** 固定版本的工具链不在时让 rustup 装上，已安装时立刻返回；没有 rustup 就交给 cargo 自己处理 */
 export function ensureRustToolchain(channel, exec = execFileSync) {
   try {
+    exec('rustup', ['run', channel, 'rustc', '--version'], { stdio: 'ignore' })
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+  }
+  try {
     exec('rustup', ['toolchain', 'install', channel, '--profile', 'minimal', '--no-self-update'], { stdio: 'inherit' })
   } catch (error) {
     if (error.code === 'ENOENT') return false

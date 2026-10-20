@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、JSDOM 与 native-viewport 的遮挡和边界判断。
- * [OUTPUT]: 验证遮挡来源、动画目标筛选、透明节点过滤和原生视图裁切。
+ * [OUTPUT]: 验证弹窗和 Toast 遮挡来源、动画目标筛选、透明节点过滤和原生视图裁切。
  * [POS]: web/test 中的原生预览几何回归；组件生命周期由 session-results.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -102,6 +102,36 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   sidebar.style.display = ''
   sidebar.style.opacity = '0'
   assert.equal(nativeViewportObscured(viewport), false, 'an invisible sidebar does not obscure the preview')
+})
+
+test('Sonner toast without a dialog role yields the native preview only while visibly overlapping', t => {
+  const dom = new JSDOM('<!doctype html><body><div id="viewport"></div><ol data-sonner-toaster><li data-sonner-toast data-mounted="true"><span>提示</span></li></ol></body>')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous); else Reflect.deleteProperty(globalThis, 'getComputedStyle'); dom.window.close() })
+  const document = dom.window.document
+  const viewport = document.querySelector('#viewport') as HTMLElement
+  const toast = document.querySelector('[data-sonner-toast]') as HTMLElement
+  const toaster = toast.parentElement!
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(500, 100, 500, 600)
+  let rect = new dom.window.DOMRect(650, 550, 300, 100)
+  toast.getClientRects = () => [rect] as unknown as DOMRectList
+  document.elementsFromPoint = () => [toast.firstElementChild!, toast, viewport]
+  assert.equal(nativeViewportObstruction(viewport)?.element, toast, 'toast 没有 dialog role 也应识别')
+  assert.equal(nativeViewportMotionTarget(toast, viewport), true)
+  assert.equal(nativeViewportMotionTarget(toaster, viewport), true, 'toast 容器动画同样需要跟踪')
+  rect = new dom.window.DOMRect(100, 550, 300, 100)
+  assert.equal(nativeViewportObscured(viewport), false, '提示完全位于聊天区时不暂停预览')
+  rect = new dom.window.DOMRect(650, 550, 300, 100)
+  toast.style.opacity = '0'
+  assert.equal(nativeViewportObscured(viewport), false)
+  toast.style.opacity = '0.5'
+  assert.equal(nativeViewportObscured(viewport), true, '入场和退场中仍绘制的提示要保留在前面')
+  toaster.style.opacity = '0'
+  assert.equal(nativeViewportObscured(viewport), false)
+  toaster.style.opacity = '1'
+  toast.remove()
+  assert.equal(nativeViewportObscured(viewport), false, '提示移除后允许恢复原生预览')
 })
 
 test('motion tracking covers overlays and their ancestors but skips unrelated and decorative elements', t => {

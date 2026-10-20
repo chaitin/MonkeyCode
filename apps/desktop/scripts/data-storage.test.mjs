@@ -28,10 +28,10 @@ function loadModule(path, dependencies = {}) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-/** 启动后的清理在后台跑：轮询到条件成立，最多等两秒 */
+/** 启动后的清理在后台跑：给全量并行测试预留调度时间，超时必须明确失败。 */
 async function waitFor(predicate) {
   for (const started = Date.now(); !predicate(); ) {
-    if (Date.now() - started > 2000) return
+    assert.ok(Date.now() - started <= 10_000, '后台清理未在等待期限内完成')
     await settle()
   }
 }

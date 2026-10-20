@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { ensureRustToolchain } from './office-preview-server.mjs'
 import { GO_MODULES, RUST_TOOLCHAIN_FILE, goBinaryVersion, goEnvironment, goToolchainProblems, parseGoBinaryVersion, parseGoToolchain, parseRustChannel, pinnedGoToolchain, pinnedRustChannel } from './toolchains.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
@@ -20,6 +21,25 @@ test('every Go module pins the same toolchain and the Rust crate pins an exact c
   assert.equal(goEnvironment(project, { PATH: '/bin' }).GOTOOLCHAIN, versions[0])
   assert.equal(goEnvironment(project, { PATH: '/bin' }).PATH, '/bin')
   assert.match(pinnedRustChannel(project), /^\d+\.\d+\.\d+$/, `${RUST_TOOLCHAIN_FILE} 必须固定到具体版本，不能是 stable`)
+})
+
+test('installed pinned Rust is reused without network installation', () => {
+  const calls = []
+  assert.equal(ensureRustToolchain('1.89.0', (command, args) => { calls.push([command, args]) }), true)
+  assert.deepEqual(calls, [['rustup', ['run', '1.89.0', 'rustc', '--version']]])
+})
+
+test('missing pinned Rust is installed without swallowing installation failures', () => {
+  const calls = []
+  assert.equal(ensureRustToolchain('1.89.0', (command, args) => {
+    calls.push([command, args])
+    if (args[0] === 'run') throw new Error('toolchain not installed')
+  }), true)
+  assert.deepEqual(calls[1], ['rustup', ['toolchain', 'install', '1.89.0', '--profile', 'minimal', '--no-self-update']])
+  const unavailable = Object.assign(new Error('rustup unavailable'), { code: 'ENOENT' })
+  assert.equal(ensureRustToolchain('1.89.0', () => { throw unavailable }), false)
+  const network = new Error('network unavailable')
+  assert.throws(() => ensureRustToolchain('1.89.0', (_command, args) => { if (args[0] === 'run') throw new Error('not installed'); throw network }), error => error === network)
 })
 
 test('toolchain files are parsed strictly', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选能力范围、浏览器降级宿主、账号与原生能力契约，以及宿主和页面共用的标题栏高度。
+ * [OUTPUT]: 提供 HostApi、可选能力范围及原生契约，PPTX 导出返回绑定文件摘要的逐页排版校验与报告。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,9 +35,37 @@ export interface SlideDeckExportRequest {
   manifestPath: string
   outputPath: string
   fileName: string
+  /** 为 false 时只写入工作区，不弹出保存框。下载已有文件时不要重新生成。 */
+  saveDialog?: boolean
+  /** 优先保存经内容校验的交付文件；过期或缺失时先生成，不能直接信任同名文件。 */
+  reuseExisting?: boolean
+}
+
+export interface SlideDeckValidationIssue {
+  slide: number
+  severity: 'error' | 'warning'
+  code: string
+  message: string
+}
+
+export interface SlideDeckValidation {
+  version: 1
+  /** 排版质量状态；failed/unavailable 不表示文件生成失败，也不阻止预览。 */
+  status: 'passed' | 'warning' | 'failed' | 'unavailable'
+  checkedSlides: number
+  totalSlides: number
+  outputDigest: string
+  /** 工作区相对路径；报告写入失败或结果过期时为空，不能因此阻止已有 PPTX 预览。 */
+  reportPath: string
+  issues: SlideDeckValidationIssue[]
 }
 
 export interface SlideDeckExportResult {
+  /** 自动检查通过，或用户明确接受疑似视觉差异后才允许保存。 */
+  validationAccepted?: boolean
+  validation?: SlideDeckValidation
+  /** 实际导出输入与输出文件均未变化，复用已生成的可编辑 PPTX。 */
+  reused?: boolean
   saved: boolean
   path?: string
   workspacePath: string

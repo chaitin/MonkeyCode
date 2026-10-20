@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖窗口设备目标、会话投影、设计画布、工作区面板与账号设置。
- * [OUTPUT]: 提供 SessionPage，组合消息流、任务状态、队列与输入框；制作流程复用原生 Plan，文稿流程按钮复用消息发送且不改聊天草稿，提供独立媒体工程入口，同步浏览器可见状态。
+ * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@ import { queueAttachments } from '@/services/acp/uploads'
 import { toast } from 'sonner'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { useSessions, type ViewMessage } from '@/features/sessions/store'
+import { sendPptxRepairBatch } from '@/features/sessions/pptx-layout-repair'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
@@ -40,13 +41,15 @@ import { ToolProgressSummary } from '@/features/sessions/ToolProgressSummary'
 import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
-import { ProductionQuestionDetails } from '@/features/design-canvas/ProductionQuestionDetails'
+import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { hasPendingStyleChoice } from '@/features/sessions/session-status'
 import { userMessageBody } from '@/features/sessions/transcript'
 import { subscribeGeneratedMedia } from '@/features/sessions/media-preview'
 import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
+import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
+import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
 import { canvasSelectedContentNodes } from '@/features/design-canvas/canvas-groups'
 import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
@@ -315,7 +318,7 @@ export function SessionPage() {
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} renderQuestionDetails={view.design && view.question ? onReviewReady => <ProductionQuestionDetails sessionId={view.id} designPath={view.design!.localDesignPath} questions={view.question!.questions} onReviewReady={onReviewReady} /> : undefined} />
+        <TranscriptView view={view} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onReuseMessage={reuseMessage} renderQuestionCard={view.design ? props => <DesignProductionQuestion {...props} sessionId={view.id} designPath={view.design!.localDesignPath} /> : undefined} />
         {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" data-interaction="question" aria-label={t('design.styleCard.ariaLabel')}>
           <strong>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckTitle' : 'design.styleCard.title')}</strong><span>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckHint' : 'design.styleCard.hint')}</span>
           <DesignStyleSuggestions request={initialRequest} designType={view.design?.designType === 'slide_deck' ? 'slide_deck' : 'prototype'} onSelect={chooseCardStyle} />
@@ -422,6 +425,11 @@ export function SessionPage() {
       {!view.design && sessionHeader}
       {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
         <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => rememberChat(false)}
+          deck={view.design.designType === 'slide_deck'} workspaceTab={workspace.view.tab} workspaceFile={workspace.view.files} onShowWorkspace={workspace.show} onCloseWorkspace={workspace.hide}
+          workspace={workspace.visible ? navigation => <WorkspacePanel
+            cwd={view.cwd} files={view.files} navigation={navigation} navigationOnly={view.design?.designType === 'slide_deck'}
+            browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(workspace.scope)} scope={workspace.scope} active={workspace.view.tab === 'browser'} />}
+          /> : undefined}
           preview={showsBrowserPreview ? {
             designPath: view.design.localDesignPath,
             nodes: browserPreviewArtifacts,
@@ -429,7 +437,16 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: view.design.designType === 'slide_deck',
           } : undefined}>
-          <DesignCanvas sessionId={view.id} onOpenProduction={() => rememberChat(false)} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} onSendTextPrompt={async prompt => {
+          <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenProduction={() => rememberChat(false)} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} textWorkflowDisabledReason={!ready ? '会话连接尚未就绪，请等待恢复' : awaitingUserChoice ? '会话有待回答的问题，请先完成当前选择' : running ? '分镜已就绪，等待本轮执行结束后即可生成视频' : view.sending ? '消息正在发送，请稍后重试' : undefined} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
+            const current = useSessions.getState(), session = current.views[view.id]
+            if (!current.ready || !session || session.sending || session.queue?.submittingId) throw new Error('会话尚未就绪，请稍后重试')
+            rememberChat(false)
+            if (session.queue?.messages.some(message => message.text === prompt)) return
+            const id = crypto.randomUUID()
+            await current.queue({ sessionId: view.id, action: 'add', id, text: prompt })
+            try { await useSessions.getState().queue({ sessionId: view.id, action: 'sendNow', id }) }
+            catch (error) { throw new Error(`请求已保存在待发队列，但即时插入未完成，请在待发消息中继续：${errorMessage(error)}`, { cause: error }) }
+          }} onPptxRepairBatch={(prompt, signal) => sendPptxRepairBatch(view.id, prompt, signal)} onSendTextPrompt={async prompt => {
             const current = useSessions.getState()
             const session = current.views[view.id]
             if (!current.ready || !session || session.status === 'running' || session.sending || session.queue?.submittingId || session.ask || session.question || awaitingUserChoice) throw new Error('当前会话尚未就绪或正在处理请求，请稍后重试')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖跨进程错误的字符串和结构化 code 字段。
- * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数。
+ * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数，含 PPTX 保存快照失效错误。
  * [POS]: 宿主、界面与运行时共享的错误语义；界面按代码选择文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -168,6 +168,7 @@ export const ErrorCode = {
   officePreviewUnavailable: 'office_preview_unavailable',
   previewTooLarge: 'preview_too_large',
   editableExportEngineUnavailable: 'editable_export_engine_unavailable',
+  pptxValidationStale: 'pptx_validation_stale', // 保存前 PPTX 字节与已校验摘要不一致
   terminalNotFound: 'terminal_not_found',
   terminalExited: 'terminal_exited',
   terminalUnavailable: 'terminal_unavailable',

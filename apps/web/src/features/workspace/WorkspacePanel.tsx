@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备目标、终端能力、工作区状态、浏览器占用与各面板。
- * [OUTPUT]: 提供WorkspacePanel，组合当前会话的工作区页签。
+ * [OUTPUT]: 提供WorkspacePanel；设计主区复用左上角导航，PPTX交付预览不显示重复文件工具栏，普通文件操作保留。
  * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,14 +32,14 @@ const TABS = [
 
 const NO_FILES: SessionFileChange[] = []
 
-/** 右栏工作区。当前会话的工作目录和改动文件由壳层从会话投影里取出传进来，这里不读会话 store。 */
-export function WorkspacePanel({ cwd, files = NO_FILES, browserControl }: { cwd?: string; files?: SessionFileChange[]; browserControl?: ReactNode }) {
+/** 工作区可放在右栏或设计主展示区；目录和改动文件由组合层传入，不读取会话 store。 */
+export function WorkspacePanel({ cwd, files = NO_FILES, browserControl, navigation, navigationOnly = false }: { cwd?: string; files?: SessionFileChange[]; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean }) {
   const panel = useContextPanel()
   if (!panel.visible || cwd === undefined) return null
-  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} browserControl={browserControl} />
+  return <WorkspaceBody key={JSON.stringify(panel.scope)} panel={panel} cwd={cwd} files={files} browserControl={browserControl} navigation={navigation} navigationOnly={navigationOnly} />
 }
 
-function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode }) {
+function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigationOnly = false }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean }) {
   const { t } = useTranslation()
   const { scope, view } = panel
   const terminalSupport = useSyncExternalStore(clientTerminals.subscribe, clientTerminals.snapshot)
@@ -51,17 +51,17 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
   const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
   const count = changesSource === 'session' ? files.length : changeCount
   const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
-  const browserModes = browserControl ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
+  const browserModes = browserControl && !navigationOnly ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
     options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
     onChange={backend => panel.showBrowser(backend as 'personal' | 'embedded')} /> : null
-  const collapseButton = <Button variant="ghost" size="icon-sm" className="workspace-collapse shrink-0 text-muted-foreground" aria-label={t('workspace.close')} title={t('workspace.close')} onClick={panel.hide}>
+  const collapseButton = navigation ? null : <Button variant="ghost" size="icon-sm" className="workspace-collapse shrink-0 text-muted-foreground" aria-label={t('workspace.close')} title={t('workspace.close')} onClick={panel.hide}>
     <HugeiconsIcon icon={SidebarRight01Icon} size={16} />
   </Button>
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => { panel.show(tab as WorkspaceTab); if (tab === 'terminal') { const entry = clientTerminals.session(scope); void entry.firstOpen().catch(error => entry.report(error)) } }} className="workspace-tabs">
-        {(view.tab !== 'browser' || remote) && <div className="workspace-header">
-          <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
+        {(view.tab !== 'browser' || remote || navigation && (browserBackend !== 'embedded' || canvasOwnsBrowser)) && <div className={`workspace-header${navigation ? ' design-surface-header' : ''}`}>
+          {navigation ?? <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
             {TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab"
                 disabled={tab.id === 'terminal' && !terminalSupport}
@@ -72,7 +72,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
                 {tab.id === 'changes' && count !== null && count > 0 && <span className="workspace-tab-count" aria-hidden="true">{count > 999 ? '999+' : count}</span>}
               </TabsTrigger>
             ))}
-          </TabsList>
+          </TabsList>}
           {collapseButton}
         </div>}
         <TabsContent value="browser" keepMounted className="workspace-tab-body">
@@ -87,7 +87,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
                 <div className="browser-workspace-mode-row">{browserModes}{collapseButton}</div>
                 <p className="browser-canvas-notice">{t('workspace.browser.shownOnCanvas')}</p>
               </> : <div className="workspace-embedded-browser">
-                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} toolbarStart={browserModes} toolbarEnd={collapseButton} />
+                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} surfaceNavigation={navigation} navigationOnly={navigationOnly} toolbarStart={browserModes} toolbarEnd={collapseButton} />
               </div>}
             </div>
           </div>}
@@ -100,7 +100,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl }: { panel: ReturnTyp
             <FilesPane scope={scope} cwd={cwd} directory={view.directory ?? ''} active={view.tab === 'files' && !view.files} />
           </div>
           {view.files && (
-            <FileViewer key={selectionKey(view.files)} scope={scope} file={view.files} cwd={cwd} active={view.tab === 'files'} />
+            <FileViewer key={selectionKey(view.files)} scope={scope} file={view.files} cwd={cwd} active={view.tab === 'files'} hideToolbar={Boolean(navigation && navigationOnly && view.files.mode === 'preview' && /\.pptx$/i.test(view.files.path))} />
           )}
         </TabsContent>
         <TabsContent value="changes" keepMounted className="workspace-tab-body">

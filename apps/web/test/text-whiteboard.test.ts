@@ -385,8 +385,9 @@ test('real canvas opens the whiteboard on double click without redundant buttons
   assert.deepEqual(productionCalls, [{ sessionId: 's', root_id: note.id, action: 'initialize', stop_after: 'storyboard' }])
   assert.equal(container.querySelector('[aria-label="视频制作流程"]'), null, '制作直接融入原生Plan，不创建第二套面板')
   assert.equal(prompts.length, 1, '点击立即开始Agent规划，但不能冒充用户确认或费用批准')
-  assert.match(prompts[0]!, /AskUserQuestion/)
-  assert.match(prompts[0]!, /不传目标时长|不传目标/)
+  assert.match(prompts[0]!, /用户已点击“生成分镜”.*不再询问是否开始/)
+  assert.match(prompts[0]!, /short-drama-storyboard-workflow 的 storyboard route/)
+  assert.match(prompts[0]!, /复用原制作记录，以 read 为事实/)
   assert.match(prompts[0]!, /本次只生成到分镜为止/)
   workflowDisabled = true
   await render(); await enter(true)

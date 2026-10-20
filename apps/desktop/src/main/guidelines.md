@@ -57,7 +57,10 @@
 - `office-preview-host.ts`：通过平台托管本机与远程 Office 预览视图；远程源由已授权下载提供，不回退本机 runtime。
 - `office-preview-server.ts`：按需启动并监督本机 Office 预览服务，取得端点并在退出时回收。
 - `paths.ts`：开发时从源码目录取，打包后由 electron-builder 的 extraResources 复制到 Resources/。
-- `pptx-export.ts`：校验工作区导出路径，复用设计技能导出器，通过离屏窗口生成并保存可编辑 PPTX。
+- `pptx-delivery-cache.ts`：按清单、页面 HTML、实际读取的图片/CSS/字体、导出器与运行时版本、输出内容摘要复用交付；报告摘要单独验证，报告变化或丢失不使未变的 PPTX 失效，校验报告绑定输出 SHA-256；仅在输入和产物完整命中后继承原资源摘要，避免复检提前失败丢失依赖，不继承旧报告或未命中的旧摘要；输入或校验后产物变化时拒绝提交，记录原子落盘且重启仍可复用，不读取导出根之外的资源。
+- `pptx-export.ts`：校验工作区导出路径，保存快照变更使用共享 pptxValidationStale 错误码；整稿导出一次后检查全部页，内容未变时复用同一 PPTX 及报告，不创建离屏窗口；改页只使内容缓存失效，不自动导出；只读预览显式复用未变产物，报告缺失/检查不可用也不重复导出或复检；主动校对和另存仍检查报告有效性。检查异常、报告/缓存记录失败仍返回已生成文件及未核实状态，不阻止预览。硬错误/检查未完成不另存，疑似差异需明确接受；保存框结束后校验并写入同一份不可变字节快照，防止产物被替换。
+- `pptx-layout-check.ts`：对原稿/实际 PPTX 的文字、页面比例、位置/换行、越界和位图差异做纯判断；原生图表区域跳过像素及文字匹配，结构仍由导出器验证；像素差异是疑似问题，不直接判损坏。
+- `pptx-layout-validation.ts`：内部失败使用可读诊断，只通过校验结果返回失败状态，不冒充跨 IPC 错误码；仅通过本机 Office 服务转换实际 PPTX 字节，隔离 Chromium/PDF.js 逐页渲染并与安全 HTML 原稿对照；扫描全部问题页，单页失败继续，未完成不标通过；写入带页码与对照图的 HTML/JSON 报告，说明批量修复、每轮统一复检及最多3轮；回收仅本轮窗口/预览会话。
 - `prefs.ts`：保存设备偏好与稳定 machine_id；向所有工作台广播界面偏好，renderer 不可改写机器标识。renderer 可写的键有白名单，侧栏宽度 `sidebarWidth` 只收 200–480 像素，与 apps/web 的范围一致。
 - `preview-page-turn.ts`：实现 preview-page-turn 的模块边界；入口 previewPageTurn、consumePreviewPageTurn。
 - `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
@@ -65,7 +68,7 @@
 - `runtime-bin.ts`：定位 runtime、引擎、Office 预览及 DPAPI 程序；安装版从 Resources/bin/ 读取，鸿蒙使用固定 libs/arm64 目录；开发版从 resources/bin/<os>-<arch>/ 读取且允许环境变量覆盖。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
 - `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾）、页面端点、控制端账号业务代理与原生传输作用域；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。
-- `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话。
+- `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话；剪贴板兼容同步/异步返回，实际完成后才提示复制成功，异步失败仍保留手动指引。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。
 - `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
@@ -75,7 +78,7 @@
 - `web-payload.ts`：界面文件不可读时的原生文案与恢复策略；合并并发提示，提供重载、可用更新与退出，失败后再次唤起可重试。
 - `web-protocol.ts`：主窗口本地资源传输；关键文件读取失败后有限重试，每次重新校验路径，记录失败路径与错误码，耗尽后通知原生恢复入口；错误响应不缓存。
 - `web-security.ts`：校验界面来源、导航与真实路径边界；SPA 路由回落到 index.html，缺失结果保留底层文件错误供协议层诊断。
-- `workspace-host.ts`：装配工作区原生 IPC，向 runtime 确认会话目录；按工作台、会话及账号释放视图，删除账号数据时清理浏览器、预览与设备分区。
+- `workspace-host.ts`：装配工作区原生 IPC，向 runtime 确认会话目录；按工作台、会话及账号释放视图，删除账号数据时清理浏览器、预览与设备分区。演示文稿导出可要求只写入工作区或只保存已有文件。
 
 子模块：
 

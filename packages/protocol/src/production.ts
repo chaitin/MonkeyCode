@@ -2,9 +2,10 @@ import { productionVideoDecision, productionVideoOrder, validProductionVideoRevi
 import { normalizeScriptTargetDuration, validDurationRecommendation, type ProductionDurationRecommendation } from './production-duration.ts'
 import type { CanvasDocument, CanvasGenerationInput, CanvasNode, TextCanvasNode } from './design-canvas.ts'
 import { productionTimingState, validProductionDuration, validTimingBudget, validTimingReview, type ProductionTimingBudget, type ProductionTimingReview } from './production-timing.ts'
-import { productionContinuityIssues, validProductionContinuity, type ProductionContinuity } from './production-continuity.ts'
+import { productionContinuityIssues, productionBlockingContinuityIssues, validProductionContinuity, type ProductionContinuity } from './production-continuity.ts'
 import { validProductionConfirmation, validProductionVideoSettings, type ProductionConfirmation, type ProductionVideoSettings } from './production-confirmation.ts'
 import { productionStartVideo, productionStartMatches, type ProductionStartChoice } from './production-start.ts'
+import { validProductionRevisionPlan, validProductionRevisionFrameInput, type ProductionRevision } from './production-revision.ts'
 
 export type ProductionStage = 'script' | 'storyboard' | 'film'
 export type ProductionJobKind = 'script' | 'assets' | 'storyboard' | 'plan' | 'image' | 'video' | 'project'
@@ -39,6 +40,8 @@ export interface ProductionJob {
   continuity?: ProductionContinuity
   imageRole?: 'character' | 'scene' | 'keyframe' | 'other'
   videoReview?: ProductionVideoReview
+  /** 下一段导航已被用户点击；验收本身不自动切换片段。 */
+  nextSegmentRequested?: true
   startChoice?: ProductionStartChoice
   /** 已退出当前计划但须保留原请求/产物的图片记录。 */
   retired?: true
@@ -46,10 +49,14 @@ export interface ProductionJob {
   reviewedSource?: string
   rejectedSource?: string
   approved?: boolean
+  generationPaused?: true
   submitted?: CanvasGenerationInput
   referenceSources?: Record<string, string>
   outputSource?: string
   error?: string
+  revisionId?: string
+  revisionSettings?: ProductionVideoSettings
+  segmentGroupId?: string
 }
 export interface CanvasProduction {
   version: 1
@@ -63,9 +70,12 @@ export interface CanvasProduction {
   durationRecommendation?: ProductionDurationRecommendation
   confirmation?: ProductionConfirmation
   videoSettings?: ProductionVideoSettings
+  /** 可信片段卡片或已确认修订选中的目标；播放顺序不决定生成顺序。 */
+  selectedVideoJobId?: string
   jobs: ProductionJob[]
   scriptSnapshot?: string
   storyboardSnapshots?: Array<{ nodeId: string; content: string }>
+  revisions?: ProductionRevision[]
 }
 
 const stages: ProductionStage[] = ['script', 'storyboard', 'film']
@@ -76,20 +86,25 @@ const positive = (value: unknown): value is number => typeof value === 'number' 
 
 export function parseProduction(value: unknown): CanvasProduction {
   const fail = (): never => { throw new Error('invalid_canvas_production') }
-  if (!record(value) || Object.keys(value).some(key => !['version', 'revision', 'stage', 'sealed', 'stopAfter', 'targetDurationMs', 'durationRecommendation', 'confirmation', 'videoSettings', 'jobs', 'scriptSnapshot', 'storyboardSnapshots'].includes(key)) || value.version !== 1 || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0 || !stages.includes(value.stage as ProductionStage) || typeof value.sealed !== 'boolean' || !Array.isArray(value.jobs) || value.jobs.length < 1 || value.jobs.length > 500) return fail()
+  if (!record(value) || Object.keys(value).some(key => !['version', 'revision', 'stage', 'sealed', 'stopAfter', 'targetDurationMs', 'durationRecommendation', 'confirmation', 'videoSettings', 'selectedVideoJobId', 'jobs', 'scriptSnapshot', 'storyboardSnapshots', 'revisions'].includes(key)) || value.version !== 1 || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0 || !stages.includes(value.stage as ProductionStage) || typeof value.sealed !== 'boolean' || !Array.isArray(value.jobs) || value.jobs.length < 1 || value.jobs.length > 500) return fail()
   if (value.stopAfter !== undefined && (value.stopAfter !== 'storyboard' || value.stage === 'film')) fail()
   if (value.targetDurationMs !== undefined && !validProductionDuration(value.targetDurationMs)) fail()
   if (value.durationRecommendation !== undefined && !validDurationRecommendation(value.durationRecommendation)) fail()
   if (value.confirmation !== undefined && !validProductionConfirmation(value.confirmation)) fail()
   if (value.videoSettings !== undefined && !validProductionVideoSettings(value.videoSettings)) fail()
+  if (value.selectedVideoJobId !== undefined && (!id(value.selectedVideoJobId) || !value.jobs.some(job => record(job) && job.id === value.selectedVideoJobId && job.kind === 'video'))) fail()
   if (value.scriptSnapshot !== undefined && (typeof value.scriptSnapshot !== 'string' || value.scriptSnapshot.length > 20000)) fail()
   if (value.storyboardSnapshots !== undefined && (!Array.isArray(value.storyboardSnapshots) || value.storyboardSnapshots.length > 200 || value.storyboardSnapshots.some(item => !record(item) || !id(item.nodeId) || typeof item.content !== 'string' || item.content.length > 20000))) fail()
   for (const job of value.jobs) {
-    if (!record(job) || Object.keys(job).some(key => !['id', 'kind', 'title', 'nodeId', 'status', 'dependsOn', 'durationMs', 'timing', 'timingReview', 'order', 'members', 'media', 'continuity', 'imageRole', 'videoReview', 'startChoice', 'retired', 'previousAttempts', 'reviewedSource', 'rejectedSource', 'approved', 'submitted', 'referenceSources', 'outputSource', 'error'].includes(key)) || !id(job.id) || !id(job.nodeId) || typeof job.title !== 'string' || !job.title.trim() || job.title.length > 200 || !['script', 'assets', 'storyboard', 'plan', 'image', 'video', 'project'].includes(job.kind as string) || !['pending', 'running', 'completed', 'failed'].includes(job.status as string) || !Array.isArray(job.dependsOn) || job.dependsOn.length > 500 || job.dependsOn.some(item => !id(item))) fail()
+    if (!record(job) || Object.keys(job).some(key => !['id', 'kind', 'title', 'nodeId', 'status', 'dependsOn', 'durationMs', 'timing', 'timingReview', 'order', 'members', 'media', 'continuity', 'imageRole', 'videoReview', 'nextSegmentRequested', 'startChoice', 'retired', 'previousAttempts', 'reviewedSource', 'rejectedSource', 'approved', 'generationPaused', 'submitted', 'referenceSources', 'outputSource', 'error', 'revisionId', 'revisionSettings', 'segmentGroupId'].includes(key)) || !id(job.id) || !id(job.nodeId) || typeof job.title !== 'string' || !job.title.trim() || job.title.length > 200 || !['script', 'assets', 'storyboard', 'plan', 'image', 'video', 'project'].includes(job.kind as string) || !['pending', 'running', 'completed', 'failed'].includes(job.status as string) || !Array.isArray(job.dependsOn) || job.dependsOn.length > 500 || job.dependsOn.some(item => !id(item))) fail()
+    if (job.revisionId !== undefined && !id(job.revisionId) || job.revisionSettings !== undefined && (job.kind !== 'video' || !id(job.revisionId) || !validProductionVideoSettings(job.revisionSettings))) fail()
+    if (job.segmentGroupId !== undefined && (job.kind !== 'video' || !id(job.segmentGroupId))) fail()
+    if (job.generationPaused !== undefined && (job.kind !== 'video' || job.generationPaused !== true)) fail()
     if (job.retired !== undefined && (job.kind !== 'image' || job.retired !== true)) fail()
-    if (job.startChoice !== undefined && (job.kind !== 'video' || !record(job.startChoice) || Object.keys(job.startChoice).some(key => !['method', 'mode'].includes(key)) || !['new_image', 'previous_tail', 'text', 'paused'].includes(String(job.startChoice.method)) || !['image_to_video', 'reference_image_to_video', 'first_last_to_video', 'text_to_video'].includes(String(job.startChoice.mode)))) fail()
+    if (job.startChoice !== undefined && (job.kind !== 'video' || !record(job.startChoice) || Object.keys(job.startChoice).some(key => !['method', 'mode'].includes(key)) || !['new_image', 'previous_tail', 'text', 'paused'].includes(String(job.startChoice.method)) || !['image_to_video', 'reference_image_to_video', 'first_last_to_video', 'text_to_video', 'last_frame_to_video'].includes(String(job.startChoice.mode)))) fail()
     if (job.continuity !== undefined && (job.kind !== 'video' || !validProductionContinuity(job.continuity))) fail()
     if (job.videoReview !== undefined && (job.kind !== 'video' || !validProductionVideoReview(job.videoReview))) fail()
+    if (job.nextSegmentRequested !== undefined && (job.kind !== 'video' || job.nextSegmentRequested !== true)) fail()
     if (job.previousAttempts !== undefined && (job.kind !== 'video' || !Array.isArray(job.previousAttempts) || job.previousAttempts.length > 50 || job.previousAttempts.some((a: unknown) => !record(a) || !id(a.nodeId) || typeof a.source !== 'string' || !record(a.media) || !validProductionVideoReview(a.review)))) fail()
     if (job.imageRole !== undefined && (job.kind !== 'image' || !['character', 'scene', 'keyframe', 'other'].includes(String(job.imageRole))) || job.reviewedSource !== undefined && (job.kind !== 'image' || typeof job.reviewedSource !== 'string' || job.reviewedSource.length > 512)) fail()
     if (job.rejectedSource !== undefined && (job.kind !== 'image' || typeof job.rejectedSource !== 'string' || job.rejectedSource.length > 512)) fail()
@@ -127,6 +142,17 @@ export function parseProduction(value: unknown): CanvasProduction {
     visiting.delete(job.id); visited.add(job.id)
   }
   result.jobs.forEach(visit)
+  if (value.revisions !== undefined) {
+    if (!Array.isArray(value.revisions) || value.revisions.length > 50) fail()
+    const revisionIds = new Set<string>()
+    for (const revision of value.revisions as unknown[]) {
+      if (!record(revision)) return fail()
+      if (Object.keys(revision).some(key => !['id', 'createdAt', 'status', 'plan', 'replacedJobIds', 'baseJobs', 'frameInputs', 'firstReference', 'lastReference'].includes(key)) || !id(revision.id) || revisionIds.has(revision.id) || !Number.isFinite(revision.createdAt) || !['planning', 'working', 'completed', 'superseded'].includes(String(revision.status)) || !validProductionRevisionPlan(revision.plan) || !Array.isArray(revision.replacedJobIds) || !revision.replacedJobIds.length || revision.replacedJobIds.some(item => !id(item)) || new Set(revision.replacedJobIds).size !== revision.replacedJobIds.length || !Array.isArray(revision.frameInputs) || revision.frameInputs.length > 2 || !revision.frameInputs.every(validProductionRevisionFrameInput) || new Set(revision.frameInputs.map(frame => frame.side)).size !== revision.frameInputs.length) fail()
+      revisionIds.add(revision.id as string)
+      for (const field of ['firstReference', 'lastReference']) if (revision[field] !== undefined && (!record(revision[field]) || Object.keys(revision[field]).some(key => !['nodeId', 'jobId', 'tailOfJobId'].includes(key)) || Object.values(revision[field]).length !== 1 || !Object.values(revision[field]).every(id))) fail()
+      parseProduction({ ...value, revisions: undefined, confirmation: undefined, selectedVideoJobId: undefined, jobs: revision.baseJobs })
+    }
+  }
   return structuredClone(result)
 }
 
@@ -152,14 +178,23 @@ export function productionNeedsApproval(job: ProductionJob, nodes: CanvasNode[])
   return /^(?:media_(?:video_)?generation_(?:failed|expired)|canvas_generation_(?:not_resumable|target_changed|writeback_conflict|already_applied)|media_task_submission_interrupted)(?::|$)/.test(job.error ?? '')
 }
 
-function productionActiveChain(production: CanvasProduction, nodes: CanvasNode[]) {
-  const currentVideo = productionVideoOrder(production).find(job => job.status !== 'completed' || !productionOutput(job, nodes) || productionVideoDecision(production, job, nodes) !== 'accepted')
+/** 镜序关系不是素材依赖；只有实际挂载的视频/尾帧才要求前段产物就绪。 */
+export function productionDependencyIds(production: CanvasProduction, job: ProductionJob) {
+  const refs = job.media?.kind === 'image' ? job.media.reference ? [job.media.reference] : [] : job.media?.references ?? []
+  const referenced = refs.flatMap(ref => ref.tailOfJobId ? [ref.tailOfJobId] : ref.jobId ? [ref.jobId] : production.jobs.filter(item => item.nodeId === ref.nodeId).map(item => item.id))
+  return [...new Set([...job.dependsOn.filter(id => job.kind !== 'video' || production.jobs.find(item => item.id === id)?.kind !== 'video' || referenced.includes(id)), ...referenced])]
+}
+
+export function productionActiveChain(production: CanvasProduction, nodes: CanvasNode[]) {
+  const videos = productionVideoOrder(production)
+  const currentVideo = production.selectedVideoJobId ? videos.find(job => job.id === production.selectedVideoJobId) : videos.find(job => job.status !== 'completed' || !productionOutput(job, nodes) || productionVideoDecision(production, job, nodes) !== 'accepted')
   const ids = new Set<string>()
   const include = (id: string) => {
     if (ids.has(id)) return
     ids.add(id)
     const job = production.jobs.find(job => job.id === id)
-    job?.dependsOn.forEach(include)
+    if (job?.kind === 'video' && job.id !== currentVideo?.id) return
+    if (job) productionDependencyIds(production, job).forEach(include)
     const refs = job?.media?.kind === 'image' ? job.media.reference ? [job.media.reference] : [] : job?.media?.references ?? []
     for (const ref of refs) {
       const dependency = ref.tailOfJobId ?? ref.jobId ?? production.jobs.find(candidate => candidate.nodeId === ref.nodeId)?.id
@@ -177,22 +212,48 @@ export function productionState(root: TextCanvasNode, document: CanvasDocument) 
   const script = production.jobs.find(job => job.kind === 'script')
   const scriptNode = script && document.nodes.find(node => node.id === script.nodeId)
   const staleScript = production.stage !== 'script' && (scriptNode?.type !== 'text' || production.scriptSnapshot === undefined || normalizeScriptTargetDuration(scriptNode.content, production.targetDurationMs) !== normalizeScriptTargetDuration(production.scriptSnapshot, production.targetDurationMs))
-  const staleStoryboards = production.stage === 'film' && production.storyboardSnapshots?.some(snapshot => {
+  const active = productionActiveChain(production, document.nodes)
+  const scopedJobs = production.stage === 'film' && active.currentVideo ? production.jobs.filter(job => active.ids.has(job.id)) : production.jobs
+  const staleStoryboards = production.stage === 'film' && production.storyboardSnapshots?.filter(snapshot => scopedJobs.some(job => job.nodeId === snapshot.nodeId)).some(snapshot => {
     const node = document.nodes.find(item => item.id === snapshot.nodeId)
     return node?.type !== 'text' || node.content !== snapshot.content
   })
-  const staleReferences = production.stage === 'film' && production.jobs.filter(job => !job.retired).some(job => Object.entries(job.referenceSources ?? {}).some(([nodeId, expected]) => {
+  const staleReferences = production.stage === 'film' && scopedJobs.filter(job => !job.retired).some(job => Object.entries(job.referenceSources ?? {}).some(([nodeId, expected]) => {
     const node = document.nodes.find(item => item.id === nodeId)
     return !node || !('source' in node) || node.source !== expected
   }) || job.outputSource && document.nodes.some(node => node.id === job.nodeId && 'source' in node && node.source !== job.outputSource))
   const stale = staleScript ? 'script' as const : staleStoryboards || staleReferences ? 'storyboard' as const : undefined
   const timing = productionTimingState(production, document.nodes, root)
   const continuity = productionContinuityIssues(production, document.nodes)
-  const ready = production.sealed && jobs.length > 0 && completed === jobs.length && !timing.issues.length && !continuity.length && production.jobs.filter(job => job.kind === 'video').every(job => productionVideoDecision(production, job, document.nodes) === 'accepted')
-  const active = productionActiveChain(production, document.nodes)
-  const payment = production.stage === 'film' && production.sealed && !timing.issues.length && !continuity.length && jobs.some(job => (!active.currentVideo || active.ids.has(job.id)) && productionNeedsApproval(job, document.nodes))
+  const ready = production.sealed && jobs.length > 0 && completed === jobs.length && !timing.issues.length && !productionBlockingContinuityIssues(production, document.nodes).length && production.jobs.filter(job => job.kind === 'video').every(job => productionVideoDecision(production, job, document.nodes) === 'accepted')
+  const payment = production.stage === 'film' && Boolean(active.currentVideo) && !productionBlockingContinuityIssues(production, document.nodes).some(issue => active.ids.has(issue.jobId)) && jobs.some(job => active.ids.has(job.id) && productionNeedsApproval(job, document.nodes))
   const failed = jobs.filter(job => job.status === 'failed').length
   return { jobs, completed, total: jobs.length, ready, payment, failed, stale, timing, continuity }
+}
+
+/** 只匹配分镜组的实际制作归属，不回退到画布上唯一但无关的制作。 */
+export function productionStoryboardRoot(document: CanvasDocument, groupId: string): TextCanvasNode | undefined {
+  if (!document.nodes.some(node => node.id === groupId && node.type === 'group')) return undefined
+  const members = document.nodes.filter(node => node.groupId === groupId)
+  if (!members.length || members.some(node => node.type !== 'text' || node.textRole !== 'storyboard')) return undefined
+  const roots = document.nodes.filter((node): node is TextCanvasNode => node.type === 'text' && Boolean(node.production) && members.every(member => node.production!.jobs.some(job => job.kind === 'storyboard' && job.nodeId === member.id)))
+  return roots.length === 1 ? roots[0] : undefined
+}
+
+/** Agent 交付提示和画布按钮共用持久状态门槛；会话忙碌由界面单独说明。 */
+export function productionVideoBlockReason(root: TextCanvasNode, document: CanvasDocument): string | undefined {
+  if (root.locked) return '来源剧本已锁定，请先解锁'
+  if (!root.production) return '尚未建立制作记录'
+  if (root.production.stage === 'film') return undefined
+  if (root.production.stage !== 'storyboard') return '请先完成并采用剧本，再生成分镜'
+  const state = productionState(root, document)
+  if (state.stale) return '来源剧本已变化，请先重新核对分镜'
+  if (!root.production.sealed) return '分镜制作清单尚未封板，请先完成规划'
+  if (!state.total || state.completed !== state.total) return `分镜阶段任务尚未全部保存（${state.completed}/${state.total}）`
+  if (state.timing.issues.length) return state.timing.issues[0]!.message
+  if (state.continuity.length) return state.continuity[0]!.detail
+  if (!state.ready) return '制作校验尚未通过，请先完成剩余检查'
+  return undefined
 }
 
 /** 给执行方返回明确任务清单；payment=false 不是“没有授权”，而是“无需再确认”。 */
@@ -203,14 +264,15 @@ export function productionExecution(root: TextCanvasNode, document: CanvasDocume
   const allMedia = production.jobs.filter(job => job.media && !completed.has(job.id))
   const media = allMedia.filter(job => !job.retired)
   const { currentVideo, ids: currentChain } = productionActiveChain(production, document.nodes)
-  const continuityIssues = state.continuity
-  const blockedReason = state.stale ? 'inputs_changed' : production.stage !== 'film' ? 'not_film_stage' : !production.sealed ? 'plan_incomplete' : state.timing.issues.length ? 'timing_conflict' : continuityIssues.length ? 'continuity_conflict' : undefined
+  const continuityIssues = productionBlockingContinuityIssues(production, document.nodes).filter(issue => currentChain.has(issue.jobId))
+  const blockedReason = state.stale ? 'inputs_changed' : production.stage !== 'film' ? 'not_film_stage' : continuityIssues.length ? 'continuity_conflict' : undefined
+  const orderedVideos = productionVideoOrder(production)
+  const nextVideo = currentVideo && productionVideoDecision(production, currentVideo, document.nodes) === 'accepted' ? orderedVideos[orderedVideos.findIndex(job => job.id === currentVideo.id) + 1] : undefined
   const startVideo = productionStartVideo(production, document.nodes)
   const startPending = production.confirmation?.kind === 'segment_start' && production.confirmation.revision === production.revision && production.confirmation.jobIds?.[0] === startVideo?.id
   const startBlocked = Boolean(startVideo && (!productionStartMatches(startVideo) || startPending))
   const reviewJobs = production.jobs.filter(job => (!currentVideo || currentChain.has(job.id)) && productionNeedsImageReview(job, document.nodes))
-  const referencesOf = (job: ProductionJob) => job.media?.kind === 'image' ? job.media.reference ? [job.media.reference] : [] : job.media?.references ?? []
-  const dependencyIds = (job: ProductionJob) => [...new Set([...job.dependsOn, ...referencesOf(job).flatMap(ref => ref.tailOfJobId ? [ref.tailOfJobId] : ref.jobId ? [ref.jobId] : production.jobs.filter(item => item.nodeId === ref.nodeId).map(item => item.id))])]
+  const dependencyIds = (job: ProductionJob) => productionDependencyIds(production, job)
   const rejectedNeeded = (job: ProductionJob, seen = new Set<string>()): string[] => {
     if (seen.has(job.id)) return []
     seen.add(job.id)
@@ -232,29 +294,31 @@ export function productionExecution(root: TextCanvasNode, document: CanvasDocume
     const editingRejected = job.media?.kind === 'image' && output?.type === 'image' && dependency.rejectedSource === output.source && (job.media.reference?.jobId === dependency.id || job.media.reference?.nodeId === dependency.nodeId)
     return !needsReview || job.kind === 'image' && (job.imageRole === 'character' || editingRejected)
   })
-  const blockedJobs = media.filter(job => job.status === 'failed' && !job.approved && /^(?:unsupported_|invalid_media_|media_backend_error:(?:400|401|402|403|404|409|422):)/.test(job.error ?? '')).map(job => job.id)
-  const resumableDependenciesReady = (job: ProductionJob) => (!blockedReason || blockedReason === 'timing_conflict' || blockedReason === 'continuity_conflict') && job.dependsOn.every(id => completed.has(id))
+  const blockedJobs = media.filter(job => currentChain.has(job.id) && job.status === 'failed' && !job.approved && /^(?:unsupported_|invalid_media_|media_backend_error:(?:400|401|402|403|404|409|422):)/.test(job.error ?? '')).map(job => job.id)
+  const resumableDependenciesReady = (job: ProductionJob) => Boolean(job.submitted) || (!blockedReason || blockedReason === 'continuity_conflict') && dependencyIds(job).every(id => completed.has(id))
   return {
     payment_required: state.payment,
-    review_video_job_ids: productionVideoOrder(production).filter(job => (!currentVideo || job.id === currentVideo.id) && job.status === 'completed' && productionOutput(job, document.nodes) && productionVideoDecision(production, job, document.nodes) === undefined).map(job => job.id),
+    review_video_job_ids: orderedVideos.filter(job => job.id === currentVideo?.id && job.status === 'completed' && productionOutput(job, document.nodes) && productionVideoDecision(production, job, document.nodes) === undefined).map(job => job.id),
     rejected_video_job_ids: productionVideoOrder(production).filter(job => (!currentVideo || job.id === currentVideo.id) && productionVideoDecision(production, job, document.nodes) === 'rejected').map(job => job.id),
     review_image_job_ids: reviewJobs.map(job => job.id),
     rejected_image_job_ids: rejectedImages,
     approved_job_ids: media.filter(job => job.approved).map(job => job.id),
-    reconcile_job_ids: allMedia.filter(productionResultUnknown).map(job => job.id),
+    reconcile_job_ids: allMedia.filter(job => currentChain.has(job.id) && (job.kind !== 'video' || job.id === currentVideo?.id) && productionResultUnknown(job)).map(job => job.id),
     blocked_job_ids: blockedJobs,
-    pending_approval_job_ids: media.filter(job => (!currentVideo || currentChain.has(job.id)) && (job.kind !== 'video' || dependenciesReady(job)) && productionNeedsApproval(job, document.nodes)).map(job => job.id),
+    pending_approval_job_ids: media.filter(job => Boolean(currentVideo) && currentChain.has(job.id) && (job.kind !== 'video' || job.id === currentVideo?.id && dependenciesReady(job)) && productionNeedsApproval(job, document.nodes)).map(job => job.id),
+    next_video_job_id: nextVideo?.id,
     active_video_job_id: currentVideo?.id,
-    active_media_job_ids: media.filter(job => !currentVideo || currentChain.has(job.id)).map(job => job.id),
+    active_media_job_ids: media.filter(job => currentVideo && currentChain.has(job.id) && (job.kind !== 'video' || job.id === currentVideo.id)).map(job => job.id),
     start_choice_job_id: startVideo?.id,
     start_choice_required: Boolean(startVideo && !startVideo.startChoice),
     start_choice_paused: startVideo?.startChoice?.method === 'paused',
     start_plan_required: Boolean(startVideo?.startChoice && startVideo.startChoice.method !== 'paused' && !productionStartMatches(startVideo)),
-    run_job_ids: media.filter(job => !startBlocked && (!currentVideo || currentChain.has(job.id)) && job.approved && job.status !== 'running' && dependenciesReady(job)).map(job => job.id),
-    resume_job_ids: allMedia.filter(job => !blockedJobs.includes(job.id) && (job.status === 'running' || job.status === 'failed' && !job.approved && !productionResultUnknown(job) && !productionNeedsApproval(job, document.nodes)) && resumableDependenciesReady(job)).map(job => job.id),
+    run_job_ids: media.filter(job => !startBlocked && !currentVideo?.generationPaused && Boolean(currentVideo) && currentChain.has(job.id) && (job.kind !== 'video' || job.id === currentVideo?.id) && job.approved && job.status !== 'running' && dependenciesReady(job)).map(job => job.id),
+    resume_job_ids: allMedia.filter(job => currentChain.has(job.id) && (job.kind !== 'video' || job.id === currentVideo?.id) && !blockedJobs.includes(job.id) && (job.status === 'running' || job.status === 'failed' && !job.approved && !productionResultUnknown(job) && !productionNeedsApproval(job, document.nodes)) && resumableDependenciesReady(job)).map(job => job.id),
     compose_job_ids: production.jobs.filter(job => job.kind === 'project' && !completed.has(job.id) && dependenciesReady(job)).map(job => job.id),
     blocked_reason: blockedReason,
     continuity_issues: continuityIssues,
+    continuity_warnings: state.continuity.filter(issue => !continuityIssues.some(blocker => blocker.code === issue.code && blocker.jobId === issue.jobId)),
   }
 }
 
@@ -263,7 +327,7 @@ export function productionPlanEntries(root: TextCanvasNode, document: CanvasDocu
   const effectiveStage = state.stale === 'script' ? 'script' : state.stale === 'storyboard' || state.timing.issues.length && root.production!.stage !== 'script' ? 'storyboard' : root.production!.stage
   const current = stages.indexOf(effectiveStage)
   const names = { script: '剧本', storyboard: '分镜', film: '成片' }
-  const descriptions = { script: '读取来源，独立保存完整剧本，等待用户确认；不生成媒体。', storyboard: '自动完成设定、导演计划和逐镜分镜，复核时长后停止，等待用户点击分镜组的生成视频按钮采用分镜；不生成付费媒体。', film: '每次只确认和准备当前视频必要图片、生成该视频并原生提问验收；用户确认真实剪辑尾帧后才准备下一段。恢复原任务，不先批量生成全部首帧或预建后续容器，不把Plan勾选当成产物完成。' }
+  const descriptions = { script: '读取来源，独立保存完整剧本，等待用户确认；不生成媒体。', storyboard: '自动完成设定、导演计划和逐镜分镜，复核时长后停止，等待用户点击分镜组的生成视频按钮采用分镜；不生成付费媒体。', film: '按用户选中的任意片段确认首尾来源，组装实际输入，只生成或重做该片段。前后衔接仅提示，不要求其他片段验收或整片封板；不自动续作，不覆盖旧版本，已有任务查询原请求。' }
   return stages.map((stage, index) => ({
     stage,
     content: `[制作 ${root.id}] ${names[stage]}`,
@@ -277,6 +341,6 @@ export function productionPlanEntries(root: TextCanvasNode, document: CanvasDocu
 export function productionRoot(document: CanvasDocument, selectedId?: string): TextCanvasNode | undefined {
   const roots = document.nodes.filter((node): node is TextCanvasNode => node.type === 'text' && Boolean(node.production))
   const selected = document.nodes.find(node => node.id === selectedId)
-  const related = roots.find(root => root.id === selectedId || root.production!.jobs.some(job => job.nodeId === selectedId || selected?.type === 'group' && document.nodes.some(node => node.id === job.nodeId && node.groupId === selected.id)))
+  const related = roots.find(root => root.id === selectedId || [...root.production!.jobs, ...(root.production!.revisions ?? []).flatMap(revision => revision.baseJobs)].some(job => job.nodeId === selectedId || selected?.type === 'group' && document.nodes.some(node => node.id === job.nodeId && node.groupId === selected.id)))
   return related ?? (roots.length === 1 ? roots[0] : undefined)
 }

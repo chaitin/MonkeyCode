@@ -46,6 +46,7 @@ test('the composer status line prefers background tasks, then the plan, then too
   }
   const sessions = { views: { s: view }, sessions: [{ id: 's' }], ready: true, open: async () => {}, acknowledge() {}, queue: async () => {}, showSubagentList: () => {} }
   const dependencies: Record<string, unknown> = {
+    'markstream-react': await import('markstream-react'),
     'react-i18next': fakeTranslation(),
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },

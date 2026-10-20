@@ -40,6 +40,25 @@ test('current clip group can exist before any media and is reused when the first
   assert.throws(() => planStoryGroup(initial, input('characters')), /invalid_canvas_story_group/)
 })
 
+test('internal persisted clip binding wins over a newly inferred segment number', async t => {
+  const f = fixture(t)
+  const original = await f.service.groupStoryAssets('s', { ...input('clips'), segment_id: 'segment-5', segment_title: '片段 05' })
+  const groupId = original.group!.id
+  f.store.apply(f.location, { type: 'node.update', nodeId: groupId, patch: { type: 'group', title: '用户的片段 05', x: 4200, y: 1800 } })
+  const inferred = { ...input('clips', 'cat'), segment_id: 'segment-1', segment_title: '片段 01' }
+  const result = await f.service.groupStoryAssets('s', inferred, groupId)
+  assert.equal(result.group!.id, groupId)
+  assert.equal(result.group!.title, '用户的片段 05')
+  assert.deepEqual([result.group!.x, result.group!.y], [4200, 1800])
+  assert.equal(result.document.nodes.find(node => node.id === 'cat')!.groupId, groupId)
+  assert.equal(result.document.nodes.filter(node => node.type === 'group').length, 1)
+  assert.equal((await f.service.groupStoryAssets('s', inferred, groupId)).operation, undefined)
+  f.store.apply(f.location, { type: 'node.update', nodeId: groupId, patch: { type: 'group', locked: true } })
+  const before = f.store.get(f.location)
+  await assert.rejects(f.service.groupStoryAssets('s', { ...inferred, node_ids: ['room'] }, groupId), (error: any) => error.data?.reason === 'canvas_node_locked')
+  assert.deepEqual(f.store.get(f.location), before)
+})
+
 test('MCP storyboard placement leaves new media on the main canvas and verifies the final clip group', async t => {
   const board: GroupCanvasNode = { id: 'boards', type: 'group', title: '分镜', x: 3000, y: 2000, width: 300, height: 220, zIndex: 2 }
   const shot = text('shot', { textRole: 'storyboard', sourceNodeId: 'script', groupId: board.id, x: 90000, y: 90000 })

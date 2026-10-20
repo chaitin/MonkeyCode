@@ -61,6 +61,13 @@ test('managed targets and references stay protected even when an independent anc
   assert.throws(() => requireStoryboardProduction(managed), /storyboard_media_requires_production/, '省略目标仍不能绕过制作流程')
 })
 
+test('archived revision nodes and their frame references cannot become standalone paid generation targets', () => {
+  const old = { ...logo, id: 'old-video', type: 'video' as const, source: 'assets/videos/old.mp4' }, frame = { ...logo, id: 'old-first' }
+  const managed: CanvasDocument = { ...document, nodes: [{ ...script, production: { version: 1, revision: 1, stage: 'film', sealed: false, jobs: [], revisions: [{ baseJobs: [{ id: 'video', nodeId: old.id, kind: 'video', media: { kind: 'video', references: [{ nodeId: frame.id, role: 'first_frame' }] } }] } as any] } }, old, frame, logo] }
+  for (const args of [{ anchor_node_id: old.id }, { anchor_node_id: frame.id }, { source_path: mediaPath(old.source) }, { anchor_node_id: logo.id, references: [{ role: 'reference_video', source_path: mediaPath(old.source) }] }]) assert.throws(() => requireStoryboardProduction(managed, args), /storyboard_media_requires_production/)
+  assert.doesNotThrow(() => requireStoryboardProduction(managed, { anchor_node_id: logo.id }))
+})
+
 test('legacy storyboard group media is protected while independent media outside the group remains available', () => {
   const group = { id: 'story-group', type: 'group' as const, x: 0, y: 0, width: 300, height: 200, zIndex: 0 }
   const frame = { ...logo, id: 'legacy-frame', groupId: group.id }

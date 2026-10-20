@@ -60,6 +60,23 @@ test('account reset rejects a late production response instead of restoring the 
   assert.equal(store.getState().documents.s, undefined)
 })
 
+test('rewritten video setting wording is restored from the unique Host question before the real answer is saved', async () => {
+  const question = { header: '画面比例', question: '「文本容器」\n视频采用哪种画面比例？\n固定参数：输出分辨率=720P', multiSelect: false, options: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'].map(label => ({ label, description: label })) }
+  const document = documentOf(1), node = document.nodes[0] as TextCanvasNode
+  node.production!.confirmation = { id: 'video-settings', kind: 'video_settings', revision: 1, fingerprint: 'a'.repeat(64), questions: [question] }
+  const calls: any[] = []
+  const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(document) : document } })
+  store.setState({ documents: { s: document } })
+  const rewritten = { ...question, question: '确认采用16:9画面比例？' }
+  const prepared = await store.getState().prepareProductionQuestion('s', [rewritten])
+  assert.deepEqual(prepared.questions, [question], '必须先展示Host完整原题，而非直接接受改写题目')
+  assert.equal(calls.length, 1, '恢复题目不代表替用户保存答案')
+  const answers = [{ header: question.header, question: question.question, selected: ['16:9'] }]
+  await prepared.saveAnswer(answers)
+  assert.equal(calls.at(-1)[1].confirmation_id, 'video-settings')
+  assert.deepEqual(calls.at(-1)[1].answers, answers)
+})
+
 test('generation content answers are persisted through the native confirmation route', async () => {
   const question = { header: '生成内容', question: '将生成角色图和视频，是否继续？', multiSelect: false, options: [{ label: '确认生成并继续', description: '按清单生成' }, { label: '暂不生成', description: '保留进度' }] }
   const document = documentOf(1), node = document.nodes[0] as TextCanvasNode
@@ -100,6 +117,25 @@ for (const selected of ['按推荐：生成新首帧', '使用上一段实际尾
   assert.equal(returned, true)
 })
 
+for (const reason of ['production_segment_start_changed', 'production_video_capabilities_changed']) test(`start confirmation explains its actual invalidation reason: ${reason}`, async () => {
+  const question = { header: '本段起始方式', question: '片段08如何开始？', multiSelect: false, options: [{ label: '使用上一段实际尾帧', description: '实际剪辑出点' }, { label: '暂不决定', description: '' }] }
+  const document = documentOf(1), node = document.nodes[0] as TextCanvasNode
+  node.production!.confirmation = { id: 'tail-question', kind: 'segment_start', revision: 1, fingerprint: 'a'.repeat(64), questions: [question], jobIds: ['video-08'] }
+  const calls: any[] = []
+  const store = setup(async (tool, args) => { calls.push([tool, args]); if (tool === 'canvas_production') throw new Error(reason); return { document } })
+  store.setState({ documents: { s: document } })
+  await assert.rejects(store.getState().answerProductionQuestion('s', [question], [{ header: question.header, question: question.question, selected: ['使用上一段实际尾帧'] }]), (error: Error & { code?: string }) => {
+    if (reason === 'production_segment_start_changed') {
+      assert.match(error.message, /起始选项或待生成内容已更新/)
+      assert.doesNotMatch(error.message, /模型或能力已变化/)
+      assert.equal(error.code, 'production_confirmation_changed')
+    } else assert.match(error.message, /模型或能力已变化/)
+    return true
+  })
+  assert.equal(calls.length, 2, '失败后不得自动重试、重签授权或调用生成')
+  assert.equal(store.getState().documents.s.nodes[0].production.revision, 1)
+})
+
 test('a standalone video strategy answer uses the trusted confirmation route', async () => {
   const question = { header: '生成策略', question: '是否精确控制结束画面？', multiSelect: false, options: [{ label: '预先控制结束画面', description: '准备计划尾帧' }, { label: '按实际尾帧逐段续拍', description: '不额外生图' }] }
   const document = documentOf(1), node = document.nodes[0] as TextCanvasNode
@@ -120,42 +156,111 @@ function pendingDocument() {
   return document
 }
 
-function videoDocument() {
-  const document = pendingDocument(), root = document.nodes[0] as TextCanvasNode
-  const q = { ...question, header: '视频确认', question: '确认实际视频与尾帧？', options: [{ label: '确认采用并继续', description: '认可实际视频' }, { label: '需要修改', description: '保留原片' }] }
-  root.production!.confirmation = { ...root.production!.confirmation!, kind: 'video_review', questions: [q], jobIds: ['video-job'] }
-  root.production!.jobs = [{ id: 'video-job', kind: 'video', title: '视频', nodeId: 'video-node', status: 'completed', dependsOn: [], members: [{ shotId: 'shot', sourceStartMs: 0, sourceEndMs: 2000 }] }]
-  document.nodes.push({ id: 'video-node', type: 'video', source: 'assets/videos/actual.mp4', durationMs: 4000, width: 400, height: 300, x: 0, y: 0, zIndex: 0 })
-  return { document, root, q, input: productionVideoInput(root.production!, root.production!.jobs[0]!, document.nodes)! }
-}
-
-test('native video approval requires a cached actual-source tail and includes it only in the trusted UI answer', async () => {
-  const f = videoDocument(), calls: any[] = []
-  const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(f.document) : f.document } })
-  store.setState({ documents: { s: f.document } })
-  const answers = [{ header: f.q.header, question: f.q.question, selected: ['确认采用并继续'] }]
-  await assert.rejects(store.getState().answerProductionQuestion('s', [f.q], answers), /尾帧尚未就绪/)
+test('revision approval binds trusted actual in-point captures and blocks stale media before the Host write', async () => {
+  const { document, root, input } = videoDocument()
+  const q = { header: '片段修订', question: '改本段并保留其他片段？', multiSelect: false, options: [{ label: '确认修订方案', description: '只建立新版本' }, { label: '需要调整方案', description: '不生成' }] }
+  const frame = { side: 'first' as const, jobId: 'video-job', input, captureMs: input.members[0]!.sourceStartMs }
+  root.production!.confirmation = { ...root.production!.confirmation!, kind: 'segment_revision', questions: [q], revisionPlan: { targetJobId: 'video-job', instructions: '改机位，不改变镜长', first: { kind: 'current_start' }, last: { kind: 'none' }, settings: { modelId: 'video-model', mode: 'image_to_video', aspectRatio: '4:3', resolution: '720p' }, durationSeconds: 4 }, revisionFrames: [frame] }
+  const calls: any[] = []
+  const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(document) : document } })
+  store.setState({ documents: { s: document } })
+  const answers = [{ header: q.header, question: q.question, selected: [q.options[0]!.label] }]
+  await assert.rejects(store.getState().answerProductionQuestion('s', [q], answers), /实际入点帧尚未就绪/)
+  store.getState().cacheProductionRevisionFrames('s', root.production!.confirmation.id, [{ frame: { ...frame, captureMs: frame.captureMs + 1 }, data_url: 'data:image/png;base64,wrong-time' }])
+  await assert.rejects(store.getState().answerProductionQuestion('s', [q], answers), /实际入点帧尚未就绪/)
+  store.getState().cacheProductionRevisionFrames('s', root.production!.confirmation.id, [{ frame, data_url: 'data:image/png;base64,actual-frame' }])
+  const video = document.nodes.find(node => node.type === 'video')!
+  if (video.type !== 'video') throw new Error('fixture')
+  const source = video.source; video.source = 'assets/videos/changed.mp4'
+  await assert.rejects(store.getState().answerProductionQuestion('s', [q], answers), /素材已变化/)
   assert.equal(calls.filter(([tool]) => tool === 'canvas_production').length, 0)
-  store.getState().cacheProductionVideoFrame('s', { rootId: 'root', confirmationId: 'native-question', jobId: 'video-job', input: f.input, dataUrl: 'data:image/jpeg;base64,actual' })
-  await store.getState().answerProductionQuestion('s', [f.q], answers)
-  const saved = calls.find(([tool]) => tool === 'canvas_production')[1]
-  assert.deepEqual(saved.review_frame, { input: f.input, data_url: 'data:image/jpeg;base64,actual' })
-  store.setState({ documents: { s: f.document } })
-  await assert.rejects(store.getState().answerProductionQuestion('s', [f.q], answers), /尾帧尚未就绪/, '一次确认后清除缓存，不重复批准')
+  video.source = source
+  await store.getState().answerProductionQuestion('s', [q], answers)
+  assert.deepEqual(calls.at(-1), ['canvas_production', { sessionId: 's', root_id: root.id, action: 'answer_confirmation', confirmation_id: 'native-question', expected_revision: 1, answers, revision_frames: [{ side: 'first', frame, data_url: 'data:image/png;base64,actual-frame' }] }])
 })
 
-test('video refusal needs no screenshot and stale/cross-account frame caches cannot authorize a video', async () => {
-  const f = videoDocument(), calls: any[] = []
+test('archived production requests do not become freely retryable video tasks when the canvas reopens', () => {
+  const { document, root } = videoDocument(), old = structuredClone(root.production!.jobs[0]!)
+  old.nodeId = 'archived'; old.status = 'failed'; old.submitted = { kind: 'video', nodeId: old.nodeId, model: 'video-model', prompt: '旧请求', mode: 'image_to_video', references: [{ role: 'first_frame', source_path: 'assets/images/old.png' }], parameters: { duration_seconds: 4 } }
+  root.production!.revisions = [{ baseJobs: [old] } as any]
+  document.nodes.push({ id: old.nodeId, type: 'video', empty: true, x: 0, y: 0, width: 400, height: 300, zIndex: 1 })
+  const calls: unknown[] = [], store = setup(async (...args) => { calls.push(args); throw new Error('must_not_query') })
+  store.setState({ documents: { s: document } })
+  store.getState().restoreGenerations('s', [{ request: old.submitted, status: 'failed', resumable: true, error: 'media_video_generation_timeout:task_id=old-provider-id' }])
+  assert.deepEqual(calls, [])
+  assert.equal(store.getState().videoGenerationTasks.s?.archived, undefined)
+})
+
+function videoDocument() {
+  const document = pendingDocument(), root = document.nodes[0] as TextCanvasNode
+  root.production!.jobs = [{ id: 'video-job', kind: 'video', title: '视频', nodeId: 'video-node', status: 'completed', dependsOn: [], members: [{ shotId: 'shot', sourceStartMs: 0, sourceEndMs: 2000 }] }]
+  document.nodes.push({ id: 'video-node', type: 'video', source: 'assets/videos/actual.mp4', durationMs: 4000, width: 400, height: 300, x: 0, y: 0, zIndex: 0 })
+  return { document, root, input: productionVideoInput(root.production!, root.production!.jobs[0]!, document.nodes)! }
+}
+
+function imageReviewDocument() {
+  const document = pendingDocument(), root = document.nodes[0] as TextCanvasNode
+  const q = { ...question, header: '画面确认', question: '确认实际开场图？', options: [{ label: '采用并生成本段视频', description: '采用图片并生成视频' }, { label: '只采用，暂不生成', description: '只保存验收' }, { label: '需要修改', description: '保留原图' }] }
+  root.production!.confirmation = { ...root.production!.confirmation!, kind: 'image_review', questions: [q], jobIds: ['image-job'] }
+  root.production!.jobs = [{ id: 'image-job', kind: 'image', title: '开场图', nodeId: 'image-node', status: 'completed', dependsOn: [] }]
+  document.nodes.push({ id: 'image-node', type: 'image', source: 'assets/images/actual.png', width: 400, height: 300, x: 0, y: 0, zIndex: 0 })
+  return { document, root, q }
+}
+
+for (const label of ['采用并生成本段视频', '只采用，暂不生成']) test(`image adoption requires the displayed confirmation: ${label}`, async () => {
+  const f = imageReviewDocument(), calls: any[] = []
   const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(f.document) : f.document } })
+  const answers = [{ header: f.q.header, question: f.q.question, selected: [label] }]
+  await assert.rejects(store.getState().answerProductionQuestion('s', [f.q], answers), /实际验收图片尚未就绪/)
+  assert.equal(calls.filter(([tool]) => tool === 'canvas_production').length, 0)
   store.setState({ documents: { s: f.document } })
-  store.getState().cacheProductionVideoFrame('s', { rootId: 'root', confirmationId: 'native-question', jobId: 'video-job', input: { ...f.input, source: 'assets/videos/wrong.mp4' }, dataUrl: 'data:image/jpeg;base64,wrong' })
-  const positive = [{ header: f.q.header, question: f.q.question, selected: ['确认采用并继续'] }]
-  await assert.rejects(store.getState().answerProductionQuestion('s', [f.q], positive), /尾帧尚未就绪/)
-  await store.getState().answerProductionQuestion('s', [f.q], [{ ...positive[0], selected: ['需要修改'] }])
+  await store.getState().answerProductionQuestion('s', [f.q], answers)
+  const saved = calls.find(([tool]) => tool === 'canvas_production')[1]
+  assert.deepEqual(saved.answers, answers)
+  assert.equal(saved.review_frame, undefined)
+})
+
+test('image refusal does not require image adoption or a screenshot', async () => {
+  const f = imageReviewDocument(), calls: any[] = []
+  const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(f.document) : f.document } })
+  await store.getState().answerProductionQuestion('s', [f.q], [{ header: f.q.header, question: f.q.question, selected: ['需要修改'] }])
   assert.equal(calls.find(([tool]) => tool === 'canvas_production')[1].review_frame, undefined)
-  store.getState().cacheProductionVideoFrame('s', { rootId: 'root', confirmationId: 'native-question', jobId: 'video-job', input: f.input, dataUrl: 'data:image/jpeg;base64,actual' })
-  store.getState().reset(); store.setState({ documents: { s: f.document } })
-  await assert.rejects(store.getState().answerProductionQuestion('s', [f.q], positive), /尾帧尚未就绪/)
+})
+
+test('rewritten image option descriptions and order are restored before display, and refusal saves the exact Host confirmation', async () => {
+  const calls: any[] = [], store = setup(async (tool, args) => {
+    calls.push({ tool, args })
+    return { document: tool === 'canvas_get' ? review.document : confirmed(review.document) }
+  })
+  const review = imageReviewDocument()
+  review.q.options[0]!.description = '采用此视频及实际剪辑尾帧后才推进'
+  review.q.options[1]!.description = '保留原片，重拍另行确认'
+  const actual = { ...review.q, options: [...review.q.options].reverse().map(option => ({ ...option, description: 'Agent改写的建议，不可当成原确认' })) }
+  const before = structuredClone(actual)
+  const prepared = await store.getState().prepareProductionQuestion('s', [actual])
+  assert.deepEqual(prepared.questions, [review.q], '不是放宽提交校验，必须先展示Host原文和顺序')
+  assert.deepEqual(actual, before)
+  assert.deepEqual(store.getState().documents.s, review.document, '先同步真实视频与确认，验收预览才能关联')
+  assert.deepEqual(calls.map(call => call.tool), ['canvas_get'], '准备问答不能表达任何用户决定')
+  const answer = [{ header: review.q.header, question: review.q.question, selected: ['需要修改'] }]
+  await prepared.saveAnswer(answer)
+  assert.equal(calls.at(-1)!.args.confirmation_id, 'native-question')
+  assert.deepEqual(calls.at(-1)!.args.answers, answer)
+  assert.equal(calls.at(-1)!.args.review_frame, undefined, '要求修改不依赖截帧，也不会误采用视频')
+})
+
+test('preparation rejects altered image scope, labels and ambiguous sources before exposing answer controls', async () => {
+  const calls: any[] = [], review = imageReviewDocument()
+  const store = setup(async (tool, args) => { calls.push({ tool, args }); return { document: review.document } })
+  const variants = [
+    { ...review.q, question: `${review.q.question} 同时重做后续片段。` },
+    { ...review.q, options: review.q.options.map((option, index) => index ? option : { ...option, label: '确认重做全部视频' }) },
+    { ...review.q, options: [review.q.options[0]!, review.q.options[0]!] },
+  ]
+  for (const question of variants) await assert.rejects(store.getState().prepareProductionQuestion('s', [question]), (error: any) => error.code === 'production_confirmation_changed')
+  review.document.nodes.push({ ...structuredClone(review.root), id: 'other-root' })
+  await assert.rejects(store.getState().prepareProductionQuestion('s', [review.q]), /来源不唯一/)
+  assert.ok(calls.every(call => call.tool === 'canvas_get'))
 })
 
 test('native production answers bind the exact Host question and root, and save before returning', async () => {
@@ -181,7 +286,7 @@ for (const change of ['removed', 'reissued', 'other-root']) test(`displayed conf
   const calls: any[] = []
   const store = setup(async (tool, args) => { calls.push([tool, args]); return { document } })
   store.setState({ documents: { s: document } })
-  const answer = store.getState().prepareProductionQuestion('s', [question])
+  const prepared = await store.getState().prepareProductionQuestion('s', [question])
   await new Promise(resolve => setImmediate(resolve))
   document = structuredClone(document)
   const node = document.nodes[0] as TextCanvasNode
@@ -189,7 +294,7 @@ for (const change of ['removed', 'reissued', 'other-root']) test(`displayed conf
   else if (change === 'reissued') node.production!.confirmation!.id = 'new-confirmation'
   else node.id = 'different-root'
   store.setState({ documents: { s: document } })
-  await assert.rejects(answer(nativeAnswers), /确认已变化.*尚未保存/)
+  await assert.rejects(prepared.saveAnswer(nativeAnswers), /确认已变化.*尚未保存/)
   assert.equal(calls.filter(([tool]) => tool === 'canvas_production').length, 0)
 })
 
@@ -203,12 +308,12 @@ test('question capture reads an unloaded canvas and account reset invalidates th
   const document = pendingDocument(), calls: any[] = []
   const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(document) : document } })
   store.setState({ documents: {} })
-  const answer = store.getState().prepareProductionQuestion('s', [question])
-  await answer(nativeAnswers)
+  const prepared = await store.getState().prepareProductionQuestion('s', [question])
+  await prepared.saveAnswer(nativeAnswers)
   assert.deepEqual(calls.map(([tool]) => tool), ['canvas_get', 'canvas_get', 'canvas_production'])
   const stale = store.getState().prepareProductionQuestion('s', [question])
   store.getState().reset()
-  await assert.rejects(stale(nativeAnswers), /制作操作已失效/)
+  await assert.rejects(stale, /制作操作已失效/)
 })
 
 test('ambiguous or stale account confirmations never pick a different production implicitly', async () => {

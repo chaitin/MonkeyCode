@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 installer-payload-defines 脚本、@electron/asar 打出的真实 asar、带版本资源的真实 Windows 二进制与临时目录。
- * [OUTPUT]: 验证版本拆分与上限、应用目录的推断、从本次构建的 exe 读出完整版本、带预发布后缀时的回退、哈希写入、
+ * [OUTPUT]: 等待真实 ASAR 写流完成，再验证版本拆分与上限、应用目录的推断、从本次构建的 exe 读出完整版本、带预发布后缀时的回退、哈希写入、
  *           残留旧目录与缺目录或缺 exe 时失败、多架构跳过哈希，以及命令行（含经软链调用）的输出与退出码，拼错的参数名直接失败。
  * [POS]: windows-installer.nsh 编译期依赖的单元回归；NSIS 里的引用由 windows-installer-smoke.mjs 编译覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { finished } from 'node:stream/promises'
 import { peFileVersion } from '../../../scripts/pe-file.mjs'
 import { asarPackageVersion, parseVersion, payloadDefines, resolveAppDir } from './installer-payload-defines.mjs'
 
@@ -33,7 +34,8 @@ async function appDir(t, version) {
   writeFileSync(join(source, 'index.js'), 'module.exports = 1\n')
   const dir = join(root, 'out', 'win-unpacked')
   mkdirSync(join(dir, 'resources'), { recursive: true })
-  await asar.createPackage(source, join(dir, 'resources', 'app.asar'))
+  // asar 3.x 返回写流时只排入了最后一批写入，读取前还需等待写流完成。
+  await finished(await asar.createPackage(source, join(dir, 'resources', 'app.asar')))
   copyFileSync(exeFixture, join(dir, 'Probe.exe'))
   return { root, dir, archive: join(root, 'out', `probe-${version}-x64.nsis.7z`) }
 }

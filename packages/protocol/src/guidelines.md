@@ -17,7 +17,7 @@
 - `device-tunnel.ts`：设备证明消息与 Schema；协议版本数组有界且升序，签名覆盖能力声明并固定用途与字符串转义。
 - `engine-catalog.ts`：内置引擎 internal/provider/models.json 的桌面副本，由 scripts/engine-models.mjs 随引擎一起同步。
 - `engine-models.json`：随锁定引擎生成的模型能力表；源码版本、容量、图像支持与思考档位和 Go runtime 同步。
-- `errors.ts`：跨进程边界的错误码，只有一处定义。
+- `errors.ts`：跨进程边界的错误码，只有一处定义；pptxValidationStale 表示保存前产物已不同于校验快照。
 - `feedback.ts`：用户反馈：取值与上限和服务端 POST /api/v1/feedback 一致。客户端先按同样的规则拦下。
 - `html-artifact.ts`：共享原始 HTML 字节预算（2 MiB 减 16 KiB 预览加工预留）与工具超限指引；界面和截图共用基于 parse5 节点与源码位置的图片引用处理，仅改写真实图片属性、模板内容及 CSS；忽略注释、脚本和 CSS 示例字符串，不重排文档且正确转义属性；缺失资源显式失败，大图可回退受保护本机 /files/ 链接，CSP 图片来源限定该路径（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。
 - `files.ts`：文件链接、用途和消费边界校验；签发链接校验 origin、设备、会话、路径和用途后，统一归一到可信 httpBase 的 files/；保留服务器路径前缀，返回链接不含 ticket。
@@ -46,11 +46,17 @@
 
 `CanvasActivityNotification` / `DESIGN_CANVAS_ACTIVITY` 提供按会话、带单调 revision 的节点任务快照，区分 generating/processing；`CanvasGetResponse.activity` 用于首次加载及重连恢复。临时运行保护不复用持久 `node.locked`，不等同于会话运行。Agent 媒体工具使用显式 `anchor_node_id` 关联目标，不从当前选区推断。
 
-`production.ts` 定义三阶段 CanvasProduction、逐项任务与媒体依赖、运行时校验、真实产物及来源快照检查；productionExecution 明确区分已授权、待授权、可运行、恢复和装配任务，按当前视频依赖而非所有图片优先排程，payment_required=false 不能当成没有授权；productionResultUnknown 区分未知结果与明确失败，reconcile_job_ids 不进入自动恢复或新费用批准；productionPlanEntries 将真实制作状态投影为固定三阶段 Plan（带制作ID与阶段metadata），不另存一套临时进度；TextCanvasNode.production 随画布持久保存，专用 canvas_production 在 Agent 侧允许 initialize（不带目标）/read/recommend_duration/prepare_confirmation/plan/repair_video_strategy/write/repair_timing/review_timing/run/compose/fail；真实用户确认仍只由可信UI的answer_confirmation落盘，Agent不能直接批准。生成输入的 image.referenceNodeId 表示单张真实图生图参考，不能冒充多参考支持；持久请求、费用批准与成功产物绑定，不随文稿复制继承。
+`production.ts` 定义三阶段 CanvasProduction、逐项任务与媒体依赖、运行时校验、真实产物及来源快照检查；productionStoryboardRoot 统一按真实成员任务匹配唯一制作归属，productionVideoBlockReason 供画布按钮与 Host 分镜交付共用，保留封板、真实产物、时长复核和来源变化门槛；productionExecution 明确区分已授权、待授权、可运行、恢复和装配任务，按当前视频依赖而非所有图片优先排程，payment_required=false 不能当成没有授权；productionResultUnknown 区分未知结果与明确失败，reconcile_job_ids 不进入自动恢复或新费用批准；productionPlanEntries 将真实制作状态投影为固定三阶段 Plan（带制作ID与阶段metadata），不另存一套临时进度；TextCanvasNode.production 随画布持久保存，专用 canvas_production 在 Agent 侧允许 initialize（不带目标）/read/recommend_duration/prepare_confirmation/plan/repair_video_strategy/write/repair_timing/review_timing/run/fail；真实用户确认仍只由可信UI的answer_confirmation落盘，Agent不能直接批准。生成输入的 image.referenceNodeId 表示单张真实图生图参考，不能冒充多参考支持；持久请求、费用批准与成功产物绑定，不随文稿复制继承。
 
-`production-start.ts` 定义逐段起始方式 startChoice（new_image/previous_tail/text/paused），仅由可信UI回答 segment_start 保存，不能经Agent的plan伪写；缺选择、暂停或本段已重新签发且尚未回答segment_start时不返回新run任务，未决原供应商任务仍可查询。选择不代替生成授权或结果验收；改选仅影响本段未提交计划，旧素材保留，变更请求撤销旧授权；退出计划但已有请求/产物的图片用retired保留，不再阻塞完成或请求重生成，原任务查询仍可用。新修订图片可以显式引用被拒绝原图进行图生图，但视频仍必须等待新版图片验收。无首帧模式仅在模型和已确认画幅/时长等参数支持、且为片头/换场/时间省略时提供；连续动作仍须实际尾帧或其派生首帧。
+片段卡片控制验收与续作：`CanvasProduction.selectedVideoJobId`记录用户当前选段，`productionActiveChain`与`productionDependencyIds`仅限制本次处理范围，不强制按镜序生成；纯镜序视频依赖不阻塞新请求，真实素材依赖仍必须满足。`productionBlockingContinuityIssues`只保留输入/模式/引用等技术错误，衔接与同源问题通过`continuity_warnings`提示。生成单段不要求整片封板/预算复核，原任务始终可恢复；装配仍验证全部视频和镜头覆盖。
 
-`production-confirmation.ts`：Host签发的原生问答契约、严格题干/选项匹配、明确秒/分钟解析与目录费用估算；confirmation绑定来源、版本和实际内容。videoSettings保存用户确认的模式、模型、比例、分辨率及声音，未知能力不得猜；video.strategyVersion标记新版策略确认，endFrameControl只记录真实选择的首尾帧终点控制例外，Agent传video_mode不等于用户授权。未提交视频模式与确认值不同产生production_video_mode_mismatch，阻断清单封口/新生成并引导内部修订，已接单请求仍按原输入恢复；角色图 reviewedSource/rejectedSource绑定具体文件，未确认或拒绝阻止依赖视频，换图旧确认失效。原生问答保存失败不能返回成功或放行Agent，取消不是授权。
+可信UI通过 `accept_segment` 保存实际视频验收和真实剪辑尾帧，`reject_segment`保存退回修改，另点 `continue_segment` 才保存前段 `nextSegmentRequested`，末段 `preview_film` 直接装配工程；Agent不能调用这些动作。productionExecution 在前段验收但未点击续作时返回 `next_video_job_id`，不暴露未来图片/视频的新授权、运行或验收。修改视频后原确认失效，重验时清除续作标记；不迁移历史数据。
+
+`production-start.ts` 定义逐段起始方式 startChoice（new_image/previous_tail/text/paused），仅由可信UI回答 segment_start 保存，不能经Agent的plan伪写；缺选择、暂停或本段已重新签发且尚未回答segment_start时不返回新run任务，未决原供应商任务仍可查询。选项列出具体任务与参数时选择同时授权所列本段生成，不替代结果验收；改选仅影响本段未提交计划，旧素材保留，变更请求撤销旧授权；退出计划但已有请求/产物的图片用retired保留，不再阻塞完成或请求重生成，原任务查询仍可用。新修订图片可以显式引用被拒绝原图进行图生图，但视频仍必须等待新版图片验收。无首帧模式仅在模型和已确认画幅/时长等参数支持、且为片头/换场/时间省略时提供；连续动作仍须实际尾帧或其派生首帧。
+
+`production-revision.ts` 定义任意片段的明确范围、首尾来源、受支持配置与实际入点绑定；`CanvasProduction.revisions` 保存完整旧任务图、请求和取帧源，当前视频以新node/segmentGroupId分离版本，revisionSettings只来自可信方案，不更改全局旧设置。严格解析修订与最多两侧真实入点；帧相等比较字段值而非JSON属性顺序。普通Agent plan不能注入修订ID/配置或用旧采用授权新素材；已确认目标的首尾、模式/时长和成员归属保持锁定。当前工作图未封口不阻止原请求恢复，历史节点仍可解析到原root。`productionOriginalFirstFrame` 为Host与预览共用的原首帧解析：已提交段按完整submitted参考路径与primary位置绑定原文件，未提交已授权段按referenceSources绑定；只有未绑定的计划才解析当前符号引用。原文件不在画布就拒绝，不沿tailOfJobId漂移到前段新版或将替换图当原图。
+
+`production-confirmation.ts`：Host签发的原生问答契约、严格题干/选项匹配、明确秒/分钟解析与目录费用估算；confirmation绑定来源、版本和实际内容。videoSettings保存用户确认的模式、模型、比例、分辨率及声音，未知能力不得猜；endFrameControl只记录真实选择的首尾帧终点控制例外，Agent传video_mode不等于用户授权。未提交视频模式与确认值不同产生production_video_mode_mismatch，阻断清单封口/新生成并引导内部修订，已接单请求仍按原输入恢复；角色图 reviewedSource/rejectedSource绑定具体文件，未确认或拒绝阻止依赖视频，换图旧确认失效。image_review的generationJobIds限定合并授权的视频任务，“只采用，暂不生成”以generationPaused持久暂停；video_review旧问答已删除。唯一合法参数无需用户确认，其余原生问答保存失败不能返回成功或放行Agent，取消不是授权。
 
 `production-continuity.ts` 定义视频任务的 sceneId、前序任务、边界类型、可见起终状态及入出镜交接；默认每段新视频必须实际首帧；用户通过segment_start明确选择、且模型支持及剧情允许的text模式例外，不能由Agent擅自切换文生视频，同场首帧须经图生图共享真实图像祖先。同场连续边界按实体比较前镜终点/后镜起点，换机位不改身份、豆种、布局或动作进度。productionMediaPrompt 同时供费用展示与实际发送使用，将前段交出信息、本段脚本、状态、交接及 members 实际剪辑出点编入视频请求；前段交接在实片验收后生效，不以计划冒充实际观测，不重演已完成动作/对白、不倒退或抢演后段。前段文生视频没有计划首帧时，仍以tailOfJobId建立同场图像祖先，允许实片尾帧直接/派生续接，不放行独立无依据新图。boundary=action必须用前段tailOfJobId或其图生图派生首帧；已验收且实际文件仍匹配的真实尾帧nodeId亦认可，仅继承前段首帧则production_actual_tail_required阻断新计费，不把正常换机位、时间省略或换场强行续成同构图；首帧只编入起点，尾帧只编入终点，不把收尾留在工程丢弃的余段。完整视频正文限2000字符，超限阻断而非截断。execution.continuity_issues 给出明确缺口并阻断新计费，已接单原任务仍按原请求恢复，不强制重生成。角色、场景与首帧图片均绑定 reviewedSource/rejectedSource 确认，输入约束不等于实际视频连续性通过。
 

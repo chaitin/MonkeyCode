@@ -77,7 +77,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `layer-allowlist.json`：本目录的配置或资源文件。
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。
 - `notarization.mjs`：校验 API Key 或邮箱公证配置；准备临时私钥，并在成功或失败后清理。
-- `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
+- `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；固定版本已安装时本地探测后直接复用，避免每次dev启动联网同步，只有缺失时才安装且安装失败不吞错；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
 - `ohos-native-node-bin.mjs`：用 OHOS clang 编 node-pty、用 Rust 1.96.0 编 vectorizer；两者都没有可用的官方 OHOS 预编译产物。
 - `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。
 - `ohos-sharp-wasm.mjs`：把 @img/sharp-wasm32 与它的两个依赖装进 apps/desktop/node_modules；鸿蒙的 sharp 走 WebAssembly。

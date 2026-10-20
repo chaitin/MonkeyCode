@@ -396,11 +396,11 @@ export default {
     outputTruncated: '输出已截断，共 {{count}} 字符', loadFullOutput: '加载全文', loadFullOutputFailed: '加载全文失败，请重试',
   },
   question: {
-    title: 'Agent 想问你',
+    title: '需要确认',
     other: '其他',
     otherPlaceholder: '输入你的回答…',
-    submit: '提交',
-    skip: '跳过',
+    submit: '确认选择',
+    skip: '稍后回答',
   },
   mode: { auto: '部分信任', default: '逐项确认', plan: '仅规划', bypassPermissions: '完全信任' },
   composer: {
@@ -529,12 +529,18 @@ export default {
   },
   workspace: {
     previewObscured: '预览暂时隐藏，关闭弹层后恢复。',
-    title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区',
+    title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区', canvas: '画布', surfaces: '主展示区',
     tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
     browser: {
       open: '打开浏览器', close: '收起浏览器', address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开',
       empty: '在这里打开网页或预览项目', hint: '输入网址，或点击终端里的本地服务链接。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
       errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的 HTTP 或 HTTPS 网址。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
+      inspiration: {
+        title: '灵感导航', search: '搜索或输入网址', regionLabel: '站点地区', shuffle: '换一批',
+        region: { domestic: '国内', overseas: '国际' },
+        category: { filmMotion: '影视动态', visualDesign: '视觉设计', brandCreative: '品牌创意', architectureProduct: '建筑与产品' },
+        openSite: '在内置浏览器打开 {{title}}',
+      },
     },
     terminal: {
       controlling: '可输入', observing: '只读观察', claim: '接管输入', running: '运行中的终端', end: '结束终端', reconnect: '重新连接',

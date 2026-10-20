@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent } from 'react'
 import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
+import { productionExecution } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { notifyError } from '@/shared/notify-error'
@@ -9,6 +10,7 @@ import { SelectField } from '@/shared/ui/SelectField'
 import { designCall } from '@/services/design'
 import { toast } from 'sonner'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
+import type { DeliveryPreviewAction } from '@/shared/delivery-preview'
 import { canvasFrameDocument, hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import './design-canvas.css'
 import { CropSelection } from './CropSelection'
@@ -18,6 +20,8 @@ import { GridSizePicker } from './GridSizePicker'
 import { CanvasNavigation } from './CanvasNavigation'
 import { CanvasRecentResults } from './CanvasRecentResults'
 import { CanvasGroupCard } from './CanvasGroupCard'
+import { ProductionSegmentReviewDialog } from './ProductionSegmentReviewDialog'
+import { ProductionVideoSettingsDialog } from './ProductionVideoSettingsDialog'
 import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, createCanvasGroup, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes, type CanvasRect } from './canvas-groups'
 import { canvasContextActions, canvasNodeFile, revealContainerLabel } from './canvas-context-menu'
 import { canHandleCanvasWheel } from './canvas-wheel'
@@ -25,7 +29,9 @@ import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type
 import { canvasOffsetForView, readSessionUiState, writeSessionUiState, type SessionCanvasView } from '@/shared/session-ui-state'
 import { bounds, centerRect, fitView, fitSideEditorView, iframeViewportPoint, nodeBounds, sideEditorPanelPlacement } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
-import { canExportSlideDeck, exportSlideDeck, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
+import { registerDeliveryPreview } from './delivery-preview'
+import { repairSlideLayout } from './pptx-layout-repair'
+import { canExportSlideDeck, DELIVERY_PPTX, exportSlideDeck, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
@@ -47,7 +53,7 @@ import { blankContainerPlacement, estimatedNodeLabelWidth, nodeLabelStackLevels,
 import { COMPOSER_HEIGHT, composerPlacement, editorViewportInsets, htmlViewportInsets, imageViewportInsets, videoViewportInsets } from './composer-geometry'
 import { AudioNodeContent, AudioTrimDialog } from './AudioNodeContent'
 import { TextNodeCard, TextWhiteboardEditor, TextWhiteboardPreview } from './TextWhiteboard'
-import { productionMediaFeedback, productionPrompt, productionSource, productionStoryboardRoot, productionVideoReady } from './production-workflow'
+import { productionMediaFeedback, productionPrompt, productionRevisionPrompt, productionSegment, productionSegmentAction, productionSegmentPrompt, productionSource, productionStoryboardRoot, productionVideoBlockReason } from './production-workflow'
 import { host } from '@/services/host'
 import { workspaceAbsolutePath, workspaceRelativePath } from '@/shared/workspace-path'
 import { extractAudioFromVideo } from './audio-extraction'
@@ -405,13 +411,19 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
   onRegenerateImage?(node: ImageCanvasNode, prompt: string, parameters: ImageGenerationParameters): Promise<void>
   onRegenerateVideo?(node: VideoCanvasNode, prompt: string, parameters: VideoGenerationParameters, generation?: VideoGenerationRequest): Promise<void>
   onPreview?(nodeId: string): void
+  onOpenDeliveryPreview?(path: string): void
+  renderSurfaceNavigation?(previewAction: DeliveryPreviewAction): ReactNode
   onOpenMediaProject?(nodeId: string): void
   onSendTextPrompt?(prompt: string): Promise<void>
+  onPptxRepairBatch?(prompt: string, signal: AbortSignal): Promise<void>
+  onSendProductionRequest?(prompt: string): Promise<void>
+  productionRequestDisabled?: boolean
   onOpenProduction?(): void
   textWorkflowDisabled?: boolean
+  textWorkflowDisabledReason?: string
 }
 
-export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenMediaProject, onSendTextPrompt, onOpenProduction, textWorkflowDisabled = false, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
+export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenDeliveryPreview, renderSurfaceNavigation, onOpenMediaProject, onSendTextPrompt, onPptxRepairBatch, onSendProductionRequest, productionRequestDisabled = false, onOpenProduction, textWorkflowDisabled = false, textWorkflowDisabledReason, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const breadcrumb = useRef<HTMLElement>(null)
   const composerElement = useRef<HTMLElement>(null)
@@ -498,10 +510,15 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const updateEraseDraft = (stroke: EraseStroke | null) => { eraseDraftRef.current = stroke; setEraseDraft(stroke) }
   const clearEraseSelection = () => { updateEraseDraft(null); setEraseStrokes([]) }
   const [downloading, setDownloading] = useState(false)
+  const [deliveryBusy, setDeliveryBusy] = useState(false)
+  const [pptxRepairStatus, setPptxRepairStatus] = useState<string | null>(null)
+  const [repairingPptx, setRepairingPptx] = useState(false)
+  const pptxRepair = useRef<AbortController | null>(null)
+  useEffect(() => () => { pptxRepair.current?.abort() }, [sessionId])
   const [pptxProgress, setPptxProgress] = useState<PptxExportProgress | null>(null)
   const pptxProgressLabel = pptxProgress?.phase === 'rendering'
     ? (pptxProgress.completed ? `正在渲染 ${pptxProgress.completed}/${pptxProgress.total}` : '准备渲染…')
-    : pptxProgress ? '正在生成 PPTX…' : null
+    : pptxProgress?.phase === 'preparing' ? '正在准备预览…' : pptxProgress?.phase === 'validating' ? '整稿导出并校验中…' : pptxProgress ? '正在生成 PPTX…' : null
   const [requestingComposition, setRequestingComposition] = useState(false)
   const [compositionMode, setCompositionMode] = useState(false)
   const [compositeMode, setCompositeMode] = useState<CanvasCompositeMode>('current')
@@ -510,6 +527,73 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const [textEditingId, setTextEditingId] = useState<string>()
   const productionLaunching = useRef(false)
   const [productionSending, setProductionSending] = useState(false)
+  const [reviewingSegmentId, setReviewingSegmentId] = useState<string>()
+  const segmentReview = reviewingSegmentId && document ? productionSegmentAction(document, reviewingSegmentId) : undefined
+  const segmentReviewJob = segmentReview?.root.production?.jobs.find(job => job.id === segmentReview.jobId)
+  const actOnSegment = async (nodeId: string) => {
+    if (productionLaunching.current) return
+    const current = useDesignCanvas.getState().documents[sessionId]
+    const segment = current && productionSegmentAction(current, nodeId)
+    if (!segment?.action || segment.blockedReason || current?.nodes.find(node => node.id === nodeId)?.locked) return
+    if (segment.action === 'locate') {
+      const job = segment.root.production!.jobs.find(job => job.id === segment.jobId)!
+      locateCanvasResult(job.nodeId, true)
+      return
+    }
+    if (segment.action === 'review') { setReviewingSegmentId(nodeId); return }
+    if (textWorkflowDisabled || agentRunning || segment.action !== 'preview' && !onSendTextPrompt || segment.action === 'preview' && !onOpenMediaProject) return
+    productionLaunching.current = true; setProductionSending(true)
+    try {
+      let root = segment.root, jobId = segment.jobId
+      if (segment.action === 'preview') {
+        const updated = await useDesignCanvas.getState().production(sessionId, { root_id: root.id, action: 'preview_film', expected_revision: root.production!.revision })
+        const source = updated.nodes.find((node): node is TextCanvasNode => node.id === root.id && node.type === 'text')
+        const project = source?.production?.jobs.find(job => job.kind === 'project')
+        if (!project || !updated.nodes.some(node => node.id === project.nodeId && node.type === 'media-project')) throw new Error('整片工程尚未保存')
+        if (committedSessionId.current === sessionId) onOpenMediaProject?.(project.nodeId)
+        return
+      }
+      if (segment.action === 'next') {
+        const updated = await useDesignCanvas.getState().production(sessionId, { root_id: root.id, job_id: jobId, action: 'continue_segment', expected_revision: root.production!.revision })
+        const source = updated.nodes.find((node): node is TextCanvasNode => node.id === root.id && node.type === 'text')
+        if (!source?.production?.selectedVideoJobId || source.production.selectedVideoJobId === jobId) throw new Error('片段选择尚未保存，请重新检查')
+        root = source
+        const activeJobId = productionExecution(root, updated).active_video_job_id
+        if (!activeJobId) throw new Error('下一段尚未就绪，请重新检查')
+        jobId = activeJobId
+      } else {
+        const updated = await useDesignCanvas.getState().production(sessionId, { root_id: root.id, job_id: jobId, action: 'select_segment', expected_revision: root.production!.revision })
+        const source = updated.nodes.find((node): node is TextCanvasNode => node.id === root.id && node.type === 'text')
+        if (source?.production?.selectedVideoJobId !== jobId) throw new Error('片段选择尚未保存，请重新检查')
+        root = source
+      }
+      if (committedSessionId.current !== sessionId) return
+      onOpenProduction?.()
+      await onSendTextPrompt!(productionSegmentPrompt(root, jobId))
+    } catch (error) { notifyError(error, '片段操作失败') }
+    finally { productionLaunching.current = false; setProductionSending(false) }
+  }
+  const continueProductionVideo = async (nodeId: string) => {
+    if (!onSendTextPrompt || textWorkflowDisabled || agentRunning || productionLaunching.current) return
+    productionLaunching.current = true; setProductionSending(true)
+    try {
+      const current = useDesignCanvas.getState().documents[sessionId]
+      const segment = current && productionSegment(current, nodeId)
+      if (!segment || current?.nodes.find(node => node.id === nodeId)?.locked) throw new Error('片段归属已变化或已锁定，请重新检查')
+      const job = segment.root.production!.jobs.find(job => job.id === segment.jobId)
+      if (job?.nodeId !== nodeId) throw new Error('视频版本已变化，请重新查询旧版本')
+      // 查询原请求不依赖当前文稿、参考素材或新生成参数是否仍然可用。
+      const updated = await useDesignCanvas.getState().production(sessionId, { root_id: segment.root.id, job_id: segment.jobId, action: 'select_segment', expected_revision: segment.root.production!.revision })
+      const root = updated.nodes.find((node): node is TextCanvasNode => node.id === segment.root.id && node.type === 'text')
+      if (root?.production?.selectedVideoJobId !== segment.jobId) throw new Error('片段选择尚未保存，请重新检查')
+      if (committedSessionId.current !== sessionId) return
+      onOpenProduction?.()
+      await onSendTextPrompt(productionSegmentPrompt(root, segment.jobId))
+    } catch (error) { notifyError(error, '视频任务恢复失败') }
+    finally { productionLaunching.current = false; setProductionSending(false) }
+  }
+  const [videoSettingsQuestion, setVideoSettingsQuestion] = useState<{ sessionId: string; nodeId: string; root: TextCanvasNode }>()
+  useEffect(() => { setVideoSettingsQuestion(undefined) }, [sessionId])
   const startProduction = async (nodeId: string, target?: 'storyboard' | 'film') => {
     if (!onSendTextPrompt || textWorkflowDisabled || agentRunning || productionLaunching.current) return
     productionLaunching.current = true; setProductionSending(true)
@@ -523,17 +607,43 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         const initialized = await useDesignCanvas.getState().production(sessionId, { root_id: source.id, action: 'initialize', stop_after: 'storyboard' })
         source = productionSource(initialized, source.id)
       } else {
-        if (!productionVideoReady(source, current)) throw new Error('请先完成全部分镜及其时长复核')
+        const blockedReason = productionVideoBlockReason(source, current)
+        if (blockedReason) throw new Error(blockedReason)
         if (source.production!.stage === 'storyboard') {
           const advanced = await useDesignCanvas.getState().production(sessionId, { root_id: source.id, action: 'advance', expected_revision: source.production!.revision })
           source = productionSource(advanced, source.id)
           if (source.production?.stage !== 'film') throw new Error('分镜内容已变化，请检查后再生成视频')
+        }
+        if (!source.production!.videoSettings) {
+          const prepared = await useDesignCanvas.getState().production(sessionId, { root_id: source.id, action: 'prepare_confirmation', confirmation_kind: 'video_settings', expected_revision: source.production!.revision })
+          source = productionSource(prepared, source.id)
+          if (committedSessionId.current !== sessionId) return
+          if (source.production?.confirmation?.kind === 'video_settings') {
+            setVideoSettingsQuestion({ sessionId, nodeId, root: source })
+            return
+          }
+          if (!source.production?.videoSettings) throw new Error('视频参数尚未准备好，请重试')
         }
       }
       if (committedSessionId.current !== sessionId) return
       onOpenProduction?.()
       await onSendTextPrompt(productionPrompt(source, goal))
     } catch (error) { notifyError(error, '启动制作失败') }
+    finally { productionLaunching.current = false; setProductionSending(false) }
+  }
+  const requestProductionChange = async (nodeId: string, versionNodeId?: string) => {
+    if (productionLaunching.current || productionRequestDisabled || !onSendProductionRequest) return
+    productionLaunching.current = true; setProductionSending(true)
+    try {
+      const current = useDesignCanvas.getState().documents[sessionId]
+      if (!current) throw new Error('画布尚未加载')
+      const root = versionNodeId ? current.nodes.find((node): node is TextCanvasNode => node.id === nodeId && node.type === 'text') : undefined
+      const segment = !versionNodeId ? productionSegment(current, nodeId) : undefined
+      if (!root && !segment) throw new Error('片段归属已变化，请重新选择')
+      if (committedSessionId.current !== sessionId) return
+      onOpenProduction?.()
+      await onSendProductionRequest(versionNodeId && root ? `用户仅要求查询旧视频版本，root_id=${JSON.stringify(root.id)}，node_id=${JSON.stringify(versionNodeId)}。先read，核对recovery.video_revision.archived_tasks，再resume_version查询原任务；不得POST新请求、修改当前版本、取消旧任务或重新授权生成。` : productionRevisionPrompt(segment!.root, segment!.jobId, nodeId))
+    } catch (error) { notifyError(error, '提交片段请求失败') }
     finally { productionLaunching.current = false; setProductionSending(false) }
   }
   const [textPreviewId, setTextPreviewId] = useState<string>()
@@ -821,21 +931,63 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     } catch (error) { notifyError(error, '下载视频失败') }
     finally { setDownloading(false) }
   }
+  const slideNodes = () => document?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') ?? []
+  const previewDelivery = async () => {
+    if (downloading || pptxRepair.current || designType !== 'slide_deck') return
+    setDownloading(true)
+    setDeliveryBusy(true)
+    setPptxProgress(null)
+    try {
+      await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode: 'editable', saveDialog: false, reuseExisting: true, onProgress: setPptxProgress })
+      if (committedSessionId.current !== sessionId) return
+      onOpenDeliveryPreview?.(DELIVERY_PPTX)
+    } catch (error) { if (committedSessionId.current === sessionId) notifyError(new Error(pptxExportError(error)), '无法打开交付预览') }
+    finally { setDownloading(false); setDeliveryBusy(false); setPptxProgress(null) }
+  }
+  const repairPptxLayout = async () => {
+    if (downloading || pptxRepair.current || designType !== 'slide_deck' || textWorkflowDisabled || agentRunning || !onPptxRepairBatch) return
+    const controller = new AbortController()
+    pptxRepair.current = controller
+    setRepairingPptx(true)
+    setPptxRepairStatus(null)
+    try {
+      await repairSlideLayout({
+        signal: controller.signal,
+        validate: async () => {
+          const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode: 'editable', saveDialog: false })
+          if (!result.validation) throw new Error('pptx_layout_validation_unavailable')
+          return result.validation
+        },
+        repairBatch: onPptxRepairBatch,
+        onStatus: (message, kind) => {
+          if (controller.signal.aborted || committedSessionId.current !== sessionId) return
+          if (kind === 'progress') setPptxRepairStatus(message)
+          else toast[kind](message)
+        },
+      })
+    } catch (error) {
+      if (!controller.signal.aborted && committedSessionId.current === sessionId) notifyError(new Error(pptxExportError(error)), '排版校对已停止')
+    } finally {
+      if (pptxRepair.current === controller) { pptxRepair.current = null; setRepairingPptx(false); setPptxRepairStatus(null) }
+    }
+  }
+  const previewDeliveryRef = useRef(previewDelivery)
+  previewDeliveryRef.current = previewDelivery
+  useEffect(() => designType === 'slide_deck' ? registerDeliveryPreview(() => { void previewDeliveryRef.current() }) : undefined, [designType])
   const downloadPptx = async (mode: PptxExportMode) => {
-    if (downloading || designType !== 'slide_deck') return
+    if (downloading || pptxRepair.current || designType !== 'slide_deck') return
     setDownloading(true)
     setPptxProgress(null)
     try {
-      const result = await exportSlideDeck({
-        sessionId,
-        designPath,
-        nodes: (document?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') ?? []),
-        title: document?.title,
-        mode,
-        onProgress: setPptxProgress,
-      })
-      const label = mode === 'editable' ? '可编辑版' : '不可编辑版（图片）'
-      toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX（${label}）` : `已生成 ${result.slideCount} 页 PPTX（${label}），保存在工作区的 presentation.pptx`)
+      if (mode === 'editable') {
+        const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, reuseExisting: true, onProgress: setPptxProgress })
+        if (committedSessionId.current !== sessionId) return
+        if (result.validation && !result.validationAccepted && result.validation.status !== 'passed') { toast.warning('当前 PPTX 尚有排版问题或检查未完成，可使用“校对排版”处理。'); return }
+        toast.success(result.saved ? '已保存完成排版检查的可编辑 PPTX' : '当前可编辑 PPTX 及排版校验报告已保存在工作区')
+      } else {
+        const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, onProgress: setPptxProgress })
+        toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX（不可编辑版）` : `已生成 ${result.slideCount} 页 PPTX（不可编辑版），保存在工作区的 presentation.pptx`)
+      }
     } catch (error) { notifyError(new Error(pptxExportError(error)), '导出 PPTX 失败') }
     finally { setDownloading(false); setPptxProgress(null) }
   }
@@ -2201,6 +2353,19 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const text = node.type === 'text' ? node : undefined
     const group = node.type === 'group' ? node : undefined
     const storyboardRoot = group && document ? productionStoryboardRoot(document, group.id) : undefined
+    const generateVideoDisabledReason = storyboardRoot && document
+      ? productionVideoBlockReason(storyboardRoot, document)
+        ?? (nodeLocked ? group?.locked || document.nodes.some(member => member.groupId === group?.id && member.locked) ? '分镜组或组内分镜已锁定，请先解锁' : '分镜组正在处理，请等待完成'
+          : productionSending ? '正在启动视频制作，请勿重复提交'
+            : textWorkflowDisabled && textWorkflowDisabledReason ? textWorkflowDisabledReason
+              : agentRunning ? '分镜已就绪，等待本轮执行结束后即可生成视频'
+                : textWorkflowDisabled ? '会话尚未就绪或有待回答问题，请先处理' : undefined)
+      : '未找到唯一的分镜制作来源'
+    const revisableSegment = (group || video) && document ? productionSegment(document, node.id) : undefined
+    const segment = group && document ? productionSegmentAction(document, node.id) : undefined
+    const segmentBusy = Boolean(group && document?.nodes.some(member => member.groupId === group.id && isGenerating(member)))
+    const segmentLabel = segment?.action ? { review: '确认此片段', next: '生成下一段', preview: '预览整片', continue: segment.status === '待查询原任务' ? '查询原任务' : segment.status === '待制作' ? '生成此片段' : '继续制作', locate: '定位已有视频' }[segment.action] : undefined
+    const segmentDisabledReason = segment?.blockedReason ?? (nodeLocked ? '片段已锁定或正在处理' : productionSending ? '正在提交片段操作' : segment?.action === 'review' || segment?.action === 'locate' ? undefined : segmentBusy ? '正在生成中' : agentRunning ? '等待本轮执行结束' : textWorkflowDisabled ? textWorkflowDisabledReason || '会话尚未就绪或有待回答问题' : segment?.action === 'preview' ? !onOpenMediaProject ? '整片预览尚未就绪' : undefined : !onSendTextPrompt ? '会话尚未就绪' : undefined)
     const task = splitting?.[node.id]
     const videoGenerationTask = video ? videoGenerationTasks?.[node.id] : undefined
     const productionFeedback = video && document && !videoGenerationTask ? productionMediaFeedback(document, node.id) : undefined
@@ -2253,10 +2418,10 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {(multiSelection || toolbarNode?.id !== node.id || !containerToolbarStyle) && <MediaProjectExportStatus sessionId={sessionId} nodeId={node.id} availableWidth={node.width / labelScale} onLocateResult={locateCanvasResult} />}
       </div> : nodeLabelElement}
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' || generationActive ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
-        {group ? <CanvasGroupCard node={group} dropActive={dropGroup?.id === group.id} members={document?.nodes.filter(member => member.groupId === group.id) ?? []} renameDisabled={nodeLocked} onGenerateVideo={storyboardRoot && onSendTextPrompt ? () => void startProduction(group.id, 'film') : undefined} generateVideoDisabled={nodeLocked || textWorkflowDisabled || agentRunning || productionSending || !storyboardRoot || !document || !productionVideoReady(storyboardRoot, document)} onRename={title => void renameGroupCard(group.id, title)} onEnter={() => enterGroup(group.id)} /> : <NodeContent viewScale={scale} sessionId={sessionId} designPath={designPath} designType={designType} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml || node.type === 'text' && editingNode} statusText={task?.status === 'running' ? processingText : generationActive ? generationLabel : node.type === 'html' && agentProcessing?.[node.id] ? '正在更新网页' : undefined} generationActive={generationActive} previewWatermark={watermarkingVideoId === node.id ? watermarkPreview : undefined} subtitleEditor={subtitlingVideo?.id === node.id ? subtitleEditor : undefined} onVideoIntrinsicSize={node.type === 'video' ? (width, height) => { if (node.type === 'video') fitVideoNodeToMedia(node, width, height) } : undefined} onDone={() => setEditingHtmlId(undefined)} textDisabled={nodeLocked} />}
+        {group ? <CanvasGroupCard node={group} dropActive={dropGroup?.id === group.id} members={document?.nodes.filter(member => member.groupId === group.id) ?? []} renameDisabled={nodeLocked} onGenerateVideo={storyboardRoot && onSendTextPrompt ? () => void startProduction(group.id, 'film') : undefined} generateVideoDisabled={Boolean(generateVideoDisabledReason)} generateVideoDisabledReason={generateVideoDisabledReason} onReviseVideo={revisableSegment && onSendProductionRequest ? () => void requestProductionChange(group.id) : undefined} reviseVideoDisabled={productionRequestDisabled || productionSending} segmentAction={segment ? { label: segmentLabel, status: segmentBusy ? '生成中' : segment.status, disabled: Boolean(segmentDisabledReason), disabledReason: segmentDisabledReason } : undefined} onSegmentAction={segment?.action ? () => void actOnSegment(group.id) : undefined} onRename={title => void renameGroupCard(group.id, title)} onEnter={() => enterGroup(group.id)} /> : <NodeContent viewScale={scale} sessionId={sessionId} designPath={designPath} designType={designType} node={node} revision={document?.updatedAt ?? 0} editing={editingHtml || node.type === 'text' && editingNode} statusText={task?.status === 'running' ? processingText : generationActive ? generationLabel : node.type === 'html' && agentProcessing?.[node.id] ? '正在更新网页' : undefined} generationActive={generationActive} previewWatermark={watermarkingVideoId === node.id ? watermarkPreview : undefined} subtitleEditor={subtitlingVideo?.id === node.id ? subtitleEditor : undefined} onVideoIntrinsicSize={node.type === 'video' ? (width, height) => { if (node.type === 'video') fitVideoNodeToMedia(node, width, height) } : undefined} onDone={() => setEditingHtmlId(undefined)} textDisabled={nodeLocked} />}
       </div>
       {videoGenerationTask && ['failed', 'unconfirmed'].includes(videoGenerationTask.status) && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{videoGenerationTask.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{videoGenerationTask.error}</p><button type="button" disabled={nodeLocked || Boolean(processing?.[node.id])} onClick={() => void useDesignCanvas.getState().retryVideoGeneration(sessionId, node.id).catch(error => notifyError(error, '视频任务查询或重试失败'))}>{videoGenerationTask.status === 'unconfirmed' ? '继续查询' : '重试生成'}</button></div></div>}
-      {productionFeedback && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{productionFeedback.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{productionFeedback.error}</p><button type="button" disabled={nodeLocked || !onSendTextPrompt || textWorkflowDisabled || agentRunning || productionSending} onClick={() => void startProduction(productionFeedback.rootId, 'film')}>继续制作</button></div></div>}
+      {productionFeedback && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{productionFeedback.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{productionFeedback.error}</p><button type="button" disabled={productionFeedback.versionNodeId ? productionRequestDisabled || productionSending || !onSendProductionRequest : nodeLocked || !onSendTextPrompt || textWorkflowDisabled || agentRunning || productionSending} onClick={() => void (productionFeedback.versionNodeId ? requestProductionChange(productionFeedback.rootId, productionFeedback.versionNodeId) : continueProductionVideo(node.id))}>{productionFeedback.versionNodeId ? '查询旧版本' : '继续制作'}</button></div></div>}
       {generationActive && videoGenerationTask?.progress && <div className="design-video-generation-feedback is-retrying" role="status" aria-live="polite"><p>{videoGenerationTask.progress}</p></div>}
       {task?.status === 'running' && node.type === 'image' && <div className="design-image-processing is-running" role="status" aria-live="polite" aria-label={`${processingText}…`}><div className={'design-image-processing-pill' + (compactProcessing ? ' is-compact' : '')} style={processingPillStyle}><span className="design-image-processing-spinner" aria-hidden="true" /><span>{compactProcessing ? compactProcessingText : `${processingText}…`}</span></div></div>}
       {task?.status === 'failed' && <div className={'design-image-failure' + (node.width * scale < 180 ? ' is-compact' : '')} style={failureStyle} role="alert" aria-label={failureMessage ?? '图片处理未完成'} title={failureMessage} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><span className="design-image-failure-label">{task.action === 'extract_layers' ? '图层分离失败' : task.action === 'remove_background' ? '主体分离未完成' : '图片处理失败'}</span>{task.action !== 'erase' && <button className="design-image-failure-retry" type="button" disabled={nodeLocked} title="重新处理图片" aria-label="重试图片处理" onClick={() => retrySplitImage(node.id, task.action)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 5.5A5 5 0 1 0 13 9M12.6 2v3.5H9" /></svg><span>重试</span></button>}<button className="design-image-failure-close" type="button" title="关闭提示，保留图片" aria-label="关闭图片处理提示" onClick={() => dismissSplitFailure(sessionId, node.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg></button></div>}
@@ -2499,7 +2664,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {toolbarNode && !multiSelection && toolbarNode.type === 'html' && containerToolbarStyle && <div className={'design-canvas-editing-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          {onPreview && <button type="button" title={supportsBrowserPreview(designType, [toolbarNode]) ? '在浏览器中预览当前画布' : '暂不支持'} disabled={!supportsBrowserPreview(designType, [toolbarNode])} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
+          {designType === 'slide_deck' ? <button type="button" title="打开当前可编辑 PPTX；页面内容未变时复用已有文件" disabled={downloading || repairingPptx || !canExportSlideDeck} onClick={() => void previewDelivery()}>{deliveryBusy ? '准备预览…' : '预览'}</button> : onPreview && <button type="button" title={supportsBrowserPreview(designType, [toolbarNode]) ? '在浏览器中预览当前画布' : '暂不支持'} disabled={!supportsBrowserPreview(designType, [toolbarNode])} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {designType === 'image' && toolbarNode.preview && !toolbarNode.passThrough && <button type="button" title="从旧海报的预览图生成可独立移动的图层" disabled={selectedNodeProcessing} onClick={() => splitImage(toolbarNode.id)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>}
           {editingHtmlId === toolbarNode.id
             ? <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>
@@ -2531,6 +2696,11 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             <footer><button type="button" autoFocus disabled={importBusy} onClick={() => setSequenceDrop(undefined)}>取消</button><button type="button" className="is-primary" disabled={importBusy} onClick={() => void commitSequenceImages(sequenceDrop.nodeId, sequenceDrop.images.map(image => ({ ...image, expandGif: true })))}>{importBusy ? '分帧中…' : '展开动画帧并添加'}</button></footer>
           </section>
         </div>}
+        {videoSettingsQuestion?.sessionId === sessionId && videoSettingsQuestion.root.production?.confirmation?.kind === 'video_settings' && <ProductionVideoSettingsDialog key={videoSettingsQuestion.root.production.confirmation.id} sessionId={sessionId} rootId={videoSettingsQuestion.root.id} confirmation={videoSettingsQuestion.root.production.confirmation} onClose={() => setVideoSettingsQuestion(undefined)} onConfirmed={async () => {
+          if (committedSessionId.current !== sessionId) return
+          setVideoSettingsQuestion(undefined)
+          await startProduction(videoSettingsQuestion.nodeId, 'film')
+        }} />}
         {timelineVideo && <VideoTimelineDialog key={`${sessionId}:${timelineVideo.id}`} sessionId={sessionId} designPath={designPath} node={timelineVideo} onClose={() => setTimelineVideoId(undefined)} onConfirm={(clips, loopCount, original, canvas) => applyVideoTimeline(original ?? timelineVideo, clips, loopCount, canvas)} />}
         {coloringVideo && <VideoColorDialog key={`${sessionId}:${coloringVideo.id}`} sessionId={sessionId} designPath={designPath} node={coloringVideo} onClose={() => setColoringVideoId(undefined)} onConfirm={async (colorGrading, source) => {
           const latest = useDesignCanvas.getState().documents[sessionId]?.nodes.find(node => node.id === coloringVideo.id)
@@ -2548,6 +2718,9 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {subtitlingVideo && subtitleEditor && <VideoSubtitleTimeline key={`timeline:${sessionId}:${subtitlingVideo.id}:${subtitlingVideo.source}`} node={subtitlingVideo} editor={subtitleEditor} videoRoot={viewport} style={subtitleTimelineStyle} onClose={() => { if (!subtitleSaving) setSubtitleDraft(undefined) }} onConfirm={saveVideoSubtitles} />}
         {subtitlingVideo && subtitleEditor && <VideoSubtitlePanel key={`${sessionId}:${subtitlingVideo.id}:${subtitlingVideo.source}`} node={subtitlingVideo} editor={subtitleEditor} style={subtitleDialogStyle} onClose={() => { if (!subtitleSaving) setSubtitleDraft(undefined) }} />}
         {compositionMode && <div className={'design-canvas-compose-hint' + (canCompose ? ' is-ready' : '')} role="status">{selectedNodes.length === 0 ? '请选择要合成的图片和文字容器，可点击或框选' : compositionHint}<span>Esc 取消</span></div>}
+        {designType === 'slide_deck' && renderSurfaceNavigation && <div className="design-surface-switch" onPointerDown={event => event.stopPropagation()}>
+          {renderSurfaceNavigation({ onClick: () => void previewDelivery(), disabled: downloading || repairingPptx || !canExportSlideDeck, label: deliveryBusy ? (pptxProgressLabel ?? '正在准备预览…') : '预览' })}
+        </div>}
         {assetPanel && <CanvasAssetSidebar sessionId={sessionId} designType={designType} mode={assetPanel} layers={canvasLayerItems} selectedId={selected} refreshKey={document?.updatedAt ?? 0} onModeChange={setAssetPanel} onFocus={nodeId => { const node = document?.nodes.find(item => item.id === nodeId); if (node) focusLayer(node) }} onReorder={reorderLayer} onMove={moveLayer} onPlace={(path, name) => void placeAsset(path, name)} onUpload={files => void importLocalFiles(files, viewCenter())} onClose={() => setAssetPanel(null)} />}
         <div className="design-canvas-global-toolbar" role="toolbar" aria-label="画布工具" onPointerDown={event => event.stopPropagation()}>
           <button type="button" className="design-global-icon-button" aria-label="画布" title="画布上的文件" aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.5" /><path d="M2.25 5.75h11.5" /></svg></button>
@@ -2579,10 +2752,11 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             </DropdownMenu>
           </div></>}
           {designType === 'slide_deck' && <><span className="design-global-toolbar-divider" />
+          <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title="检查整稿并批量修正排版问题，每轮统一复检，最多 3 轮" onClick={() => void repairPptxLayout()}>{repairingPptx ? (pptxRepairStatus ?? '校对排版中…') : '校对排版'}</button>
           <DropdownMenu>
-            <DropdownMenuTrigger disabled={downloading || !canExportSlideDeck} title="可编辑版不保证格式；不可编辑版可保证格式"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{pptxProgressLabel ?? (downloading ? '正在导出…' : '导出 PPTX')}</span></DropdownMenuTrigger>
+            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="可编辑版下载刚检查的文件；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{!deliveryBusy && (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-container-menu design-compose-mode-menu">
-              <DropdownMenuItem title="元素可继续编辑，但不能保证格式与原稿完全一致" onClick={() => void downloadPptx('editable')}><span><strong>可编辑版本</strong><small>可继续编辑，不保证格式完全一致</small></span></DropdownMenuItem>
+              <DropdownMenuItem title="保存刚检查过的可编辑文件；设计已改时先生成一次" onClick={() => void downloadPptx('editable')}><span><strong>可编辑 PPTX</strong><small>保存当前交付文件，不重复生成</small></span></DropdownMenuItem>
               <DropdownMenuItem title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}><span><strong>不可编辑版本（图片）</strong><small>不可单独编辑，可保证格式</small></span></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu></>}
@@ -2599,6 +2773,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             {containerLayers.map(candidate => <button key={candidate.id} type="button" role="option" aria-selected={selected === candidate.id} className={selected === candidate.id ? 'is-active' : ''} onClick={() => beginEditing(candidate)}><span className="design-layer-kind">{candidate.layerKind === 'background' ? '背景' : candidate.layerKind === 'text' ? '文字' : candidate.layerKind === 'effect' ? '效果' : '对象'}</span><span className="design-layer-name">{candidate.title || candidate.id.slice(0, 6)}</span></button>)}
           </div>}
         </div>}
+        {document && segmentReview && segmentReviewJob && <ProductionSegmentReviewDialog key={`${sessionId}:${segmentReview.root.id}:${segmentReview.jobId}`} sessionId={sessionId} designPath={designPath} document={document} root={segmentReview.root} job={segmentReviewJob} onClose={() => setReviewingSegmentId(undefined)} />}
         {error && !document && <div className="design-canvas-overlay is-error">{error}</div>}
       </div>
     </div>

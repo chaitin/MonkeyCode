@@ -25,6 +25,37 @@ fn request(format: Format, bytes: Vec<u8>) -> Request {
 }
 
 #[test]
+fn xlsx_preview_normalizes_existing_borders_to_black_hairlines() {
+    let lines = [
+        "thin", "hair", "medium", "thick", "double", "dotted", "dashed", "dashDot",
+        "dashDotDot", "mediumDashed", "mediumDashDot", "mediumDashDotDot", "slantDashDot",
+        "none",
+    ];
+    let mut borders = String::from("<border/>");
+    let mut styles = String::from("<xf/>");
+    let mut cells = String::new();
+    for (index, line) in lines.iter().enumerate() {
+        borders.push_str(&format!("<border><left style=\"{line}\"><color rgb=\"FFFF0000\"/></left></border>"));
+        styles.push_str(&format!("<xf borderId=\"{}\"/>", index + 1));
+        cells.push_str(&format!("<c r=\"{}1\" s=\"{}\"><v>1</v></c>", (b'A' + index as u8) as char, index + 1));
+    }
+    let styles = format!("<styleSheet><borders>{borders}</borders><cellXfs>{styles}</cellXfs></styleSheet>");
+    let sheet = format!("<worksheet><sheetData><row r=\"1\">{cells}</row></sheetData></worksheet>");
+    let bytes = zip_with(&[
+        ("xl/workbook.xml", br#"<workbook xmlns:r="x"><sheets><sheet name="Lines" r:id="r1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", br#"<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/styles.xml", styles.as_bytes()),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+    ]);
+    let html = String::from_utf8(convert(request(Format::Xlsx, bytes)).unwrap().bytes).unwrap();
+    assert_eq!(html.matches("border-left:1px solid #000000;").count(), lines.len() - 1);
+    assert!(!html.contains("border-left:2px"));
+    assert!(!html.contains("border-left:3px"));
+    assert!(!html.contains("border-left:1px solid #ff0000"));
+    assert!(html.contains("border:1px solid #dedede"));
+}
+
+#[test]
 fn xlsx_inline_text_and_formulas_decode_entities_once() {
     let mut entries: [(&str, &[u8]); 3] = [
         ("xl/workbook.xml", br#"<workbook xmlns:r="x"><sheets><sheet name="One" r:id="r1"/></sheets></workbook>"#),
@@ -98,8 +129,47 @@ fn xlsx_html_is_self_contained_and_preserves_sheet_features() {
     assert!(html.contains("id=\"value\" rows=\"1\" readonly"));
     assert!(html.contains("dragHeaderSelection"));
     assert!(html.contains("@media (prefers-color-scheme: dark)"));
-    assert!(html.contains(".app{filter:invert(1) hue-rotate(180deg)}"));
-    assert!(html.contains(".grid td.selected,.grid th.selected{background:transparent!important"));
+    assert!(html
+        .contains(".formula,.viewer{background:#fff;filter:invert(1) hue-rotate(180deg)}"));
+    assert!(!html.contains(".app{filter:invert"));
+    assert!(html.contains("--sheet-green:#217346"));
+    assert!(html.contains("--sheet-green:#75ce9b"));
+    assert!(html.contains("overflow-x:auto;overflow-y:hidden"));
+    assert!(html.contains("white-space:nowrap;cursor:pointer"));
+    assert!(html.contains(".tabs button:focus-visible"));
+    assert!(html.contains("color:var(--sheet-green)"));
+    assert!(!html.contains(".tabs button.active{background:#635bff;color:white}"));
+    assert!(html.contains("background:#f3f3f3;color:#666"));
+    assert!(html.contains("border:1px solid #dedede"));
+    assert!(html.contains("height:40px;padding:5px 12px"));
+    assert!(html.contains("font:13px/18px system-ui"));
+    assert!(html.contains("aria-label=\"当前单元格\""));
+    assert!(html.contains("aria-label=\"单元格内容\""));
+    assert!(html.contains("class=\"formula-symbol\" aria-hidden=\"true\""));
+    assert!(html.contains(".grid thead th{position:sticky;top:0;z-index:2;height:26px"));
+    assert!(html.contains(".grid .row-number{position:sticky;top:auto;left:0"));
+    assert!(html.contains("corner.style.width='40px'"));
+    assert!(!html.contains("cornerHead.textContent='#'"));
+    assert!(html.contains("--selection-shade:rgba(0,0,0,.22)"));
+    assert!(html.contains(".grid td.selection-anchor{--selection-shade:transparent}"));
+    assert!(html.contains(".grid th.selected{background:#a0d4b7;color:#185c37;font-weight:500}"));
+    assert!(html.contains("--selection-green:#055e2b"));
+    assert!(html.contains("function paintSelectionEdges(kind,axisRange=null)"));
+    assert!(html.contains("while(!axis&&chosen.length&&expanded)"));
+    assert!(html.contains("paintSelectionEdges(kind,{lo,hi})"));
+    assert!(html.contains(".grid.is-axis-selection td.selected{box-shadow:none}"));
+    assert!(html.contains("function drawSelectionOverlay(view,bounds,axis)"));
+    assert!(html.contains("overlay.setAttribute('aria-hidden','true')"));
+    assert!(html.contains("new ResizeObserver"));
+    assert!(html.contains(".selection-outline::after{position:absolute;inset:-.5px;box-shadow:inset 0 0 0 1px var(--selection-green)"));
+    assert!(!html.contains("--edge-left:2px"));
+    assert!(html.contains("address.value=kind==='col'?label(lo)+':'+label(hi):lo+':'+hi"));
+    assert!(html.contains("document.querySelectorAll('.selection-outline').forEach(el=>el.remove())"));
+    assert!(html.contains("th.dataset.c=c"));
+    assert!(!html.contains("td.onclick="));
+    assert!(!html.contains("let anchor=null,focus=null,dragging=false"));
+    assert!(!html.contains("background:#dfe5ff"));
+    assert!(!html.contains(".grid td.selected,.grid th.selected{background:transparent!important"));
     assert!(!html.contains("Spreadsheet preview"));
     assert!(!html.contains("xl/worksheets/"));
 }

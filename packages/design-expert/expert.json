@@ -18,6 +18,9 @@
   ],
   "skills": [
     {"path": "skills/canvas-workflow"},
+    {"path": "skills/short-drama-storyboard-workflow"},
+    {"path": "skills/short-drama-video-workflow"},
+    {"path": "skills/short-drama-production-protocol"},
     {"path": "skills/short-drama"},
     {"path": "skills/short-drama-develop"},
     {"path": "skills/short-drama-novel-analyze"},

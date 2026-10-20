@@ -316,9 +316,93 @@
         {
           "id": "export",
           "description": "导出可编辑 PPTX",
-          "instructions": "确认所有 slide_index 连续、所有页面都已提交并通过评审。调用 canvas_prepare_pptx，先运行 `node {skill_root}/scripts/check_export_manifest.mjs <manifest_path>`，通过后使用返回的 manifest_path 导出真实可编辑 PPTX。导出后检查页数、顺序、可编辑文字和整页图片风险；包含 data-ppt-chart 时还要确认图表 XML、嵌入式工作簿数量和 Office/WPS 数据编辑能力。不得用截图或整页图片兜底。",
+          "instructions": "确认所有 slide_index 连续、所有页面都已提交并通过评审。调用 canvas_prepare_pptx，先运行 `node {skill_root}/scripts/check_export_manifest.mjs <manifest_path>`，通过后使用返回的 manifest_path 导出真实可编辑 PPTX。导出后检查页数、顺序、可编辑文字和整页图片风险；包含 data-ppt-chart 时还要确认图表 XML、嵌入式工作簿数量和 Office/WPS 数据编辑能力。不得用截图或整页图片兜底。只要可编辑文件成功生成，即使排版检查发现问题或不可用，也按 exported 推进；只有转换或文件写入确实失败才按 blocked 处理，不能用校验状态阻止文件生成和预览。",
           "write_policy": "deck-product",
-          "transitions": {"manual": {"exported": "deliver", "blocked": "deliver", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"exported": "verify-export", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "verify-export",
+          "description": "一次扫描整稿并汇总全部问题页",
+          "instructions": "读取桌面导出生成的真实 PPTX 排版校验 report.json 和全部问题页的原稿/产物对照。先扫描完整文稿，再整理全部问题页、原因和修复计划；不能发现一页就立即修改并导出。首次检查不计修复轮数。结构、页数、文字和排版检查均通过才进入 deliver；发现问题进入第1轮批量修复。Office 检查不可用、报告缺失或无法实际检查时进入 deliver-with-issues：已有可编辑 PPTX 照常保留并预览，说明质量未核实，不能把质量检查失败当成文件生成失败；不得拿 HTML 预览冒充 PPTX 验收，也不得自行循环重导出。疑似像素差异先检查是否为抗锯齿或原生图表的合理差别，不为消除像素差异破坏设计。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"passed": "deliver", "revise": "batch-repair-1", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "batch-repair-1",
+          "description": "第1轮：批量修复全部问题页",
+          "instructions": "这是最多3轮中的第1轮。根据上一份完整问题清单，一次性修改所有受影响 HTML Artifact/图表 JSON 并逐页提交；保持已通过页面和可编辑对象，不改变用户确认的内容。修改单页时可以用 canvas_capture_preview 做便宜的 HTML 检查，但禁止导出或渲染整套 PPTX。全部问题页都修改并提交后才能推进；不得只改一页就复检整稿，不得创建另一工作流或重置轮数规避上限。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"all_fixed": "reexport-1", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "reexport-1",
+          "description": "第1轮：仅整稿导出一次",
+          "instructions": "确认本轮所有问题页都已提交，再调用 canvas_prepare_pptx 并检查清单，触发一次完整可编辑 PPTX 导出及全稿校验。这里只能导出一次，不能在本步骤里继续修改和反复导出。保留本轮完整报告。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"exported": "verify-repair-1", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "verify-repair-1",
+          "description": "复核第1轮整稿结果",
+          "instructions": "读取第1轮实际 PPTX 的完整校验报告并检查全部问题页；没有问题才交付。仍有问题时先汇总全部剩余问题，再进入第2轮批量修复；本步骤禁止导出。无法完成实际校验时停止并报告阻塞。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"passed": "deliver", "revise": "batch-repair-2", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "batch-repair-2",
+          "description": "第2轮：批量修复全部剩余问题页",
+          "instructions": "这是最多3轮中的第2轮。按上一轮完整报告批量修复全部剩余问题页，全部修改并提交后才推进。单页只做 HTML 预览检查，禁止在修复中导出 PPTX；保持原生可编辑对象和已通过页面。不得重新开始工作流或重置计数。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"all_fixed": "reexport-2", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "reexport-2",
+          "description": "第2轮：仅整稿导出一次",
+          "instructions": "本轮所有问题页都已修改并提交后，重新准备和检查清单，只触发一次完整可编辑 PPTX 导出及全稿校验，并保存报告。本步骤不继续修复或重导出。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"exported": "verify-repair-2", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "verify-repair-2",
+          "description": "复核第2轮整稿结果",
+          "instructions": "读取第2轮实际 PPTX 的完整校验报告，扫描全部页并汇总全部剩余问题。不再有问题才能交付，否则进入最后一轮批量修复。不得在此步骤里反复导出；校验无法完成则停止。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"passed": "deliver", "revise": "batch-repair-3", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "batch-repair-3",
+          "description": "第3轮：最后一次批量修复",
+          "instructions": "这是第3轮，也是最后一轮自动批量修复。一次改完上一报告的全部剩余问题页，提交完再统一复检。修改过程中只做 HTML 检查，不得导出 PPTX，不得图片化降级，不得重置工作流或计数。无法修复的原因应写入剩余问题清单。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"all_fixed": "reexport-3", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "reexport-3",
+          "description": "第3轮：最后一次整稿导出复检",
+          "instructions": "所有修改已提交后，只重新导出一次整稿并生成真实 PPTX 校验报告。这是本次自动修复最后一次导出机会，不得在本步骤继续修复、重试导出或回到前面步骤。",
+          "write_policy": "deck-product",
+          "transitions": {"manual": {"exported": "verify-repair-3", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "verify-repair-3",
+          "description": "最终复核并强制结束自动修复",
+          "instructions": "读取第3轮整稿校验报告。通过则交付；仍有问题或检查不完整就进入 deliver-with-issues，保留最新可编辑产物、完整报告、具体剩余页码及原因，明确已达3轮上限；PPTX 照常可预览，不能把未修好的排版当成生成失败。绝不进入第4轮、再次导出、重置计数或改成整页图片冒充通过。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"passed": "deliver", "revise": "deliver-with-issues", "blocked": "deliver-with-issues", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "deliver-with-issues",
+          "description": "停止修复，保留可预览的PPTX并附剩余问题",
+          "instructions": "停止自动修改和重导出，但正常提供已生成的可编辑 PPTX 及实际预览入口，不用排版质量状态阻断生成和预览。向用户简要说明文件已生成、已完成的批量修复轮数、排版检查未通过或未完成及剩余问题页和原因；完整校验报告仅供内部诊断，不打开或附技术报告，不弹校验提示。第3轮仍有问题时明确达到自动修复上限，由用户决定后续；不得标记校验通过，不得图片化兜底，不自行重启修复。报告缺失时仍提供文件和预览，并说明未能生成检查报告。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"completed": "completed"}}
+        },
+        {
+          "id": "deliver-blocker",
+          "description": "报告实际文件生成失败",
+          "instructions": "仅在转换器或文件写入真正失败、没有可用的新 PPTX 时说明文件生成失败和具体原因；已有历史文件时说明它是上次产物。不得把排版检查失败、报告写入失败或三轮修复耗尽当成生成失败，这些情况应带着剩余问题保留可编辑文件及预览。",
+          "write_policy": "observe",
+          "transitions": {"manual": {"completed": "completed"}}
         },
         {
           "id": "deliver",

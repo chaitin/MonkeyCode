@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、交互卡片与文件打开回调。
- * [OUTPUT]: 展示消息、输入与交互，保留文件身份，提供历史及状态读取的重试入口。
+ * [OUTPUT]: 展示消息、输入与交互，支持页面注入独立业务确认卡片，保留文件身份及历史、状态读取重试入口。
  * [POS]: 会话转录视图；每行独立订阅消息，文件读取由预览实体承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,7 +22,7 @@ import { friendlyError } from '@/shared/errors'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
-import { PermissionCard, QuestionCard, type QuestionDetailsRenderer } from './InteractionCards'
+import { PermissionCard, QuestionCard, type QuestionCardProps, type QuestionDetailsRenderer } from './InteractionCards'
 import { CompactionNotice } from './CompactionNotice'
 import { ContinuationNotice } from './ContinuationNotice'
 import { ErrorNotice } from './ErrorNotice'
@@ -68,20 +68,22 @@ type FilePart = Extract<MessagePart, { type: 'file' }>
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
 export type OpenWorkspaceFile = (path: string, options?: { label?: string; fileRef?: DeviceFileRef }) => void
 
-export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false, renderQuestionDetails }: { renderQuestionDetails?: QuestionDetailsRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
+type QuestionCardRenderer = (props: QuestionCardProps) => ReactNode
+
+export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
   // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
   const streaming = view.newerCursor === null && view.status === 'running'
   return (
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
-      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} />
+      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <LatestPill view={view} />
     </StickToBottom>
   )
 }
 
-function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere, renderQuestionDetails }: { renderQuestionDetails?: QuestionDetailsRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
+function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
@@ -198,6 +200,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
     return () => observer.disconnect()
   }, [scrollRef])
 
+  const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: answers => answerQuestion(view.id, answers), onSkip: () => dismissQuestion(view.id) } : undefined
   return (
     <StickToBottom.Content scrollClassName="chat-scroll" className="chat-column flex flex-col gap-4 py-6">
       <div ref={topRef} className="chat-sentinel" aria-hidden="true" />
@@ -252,7 +255,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
         <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard key={view.ask.id} ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
-      {atLatest && view.question && (!questionShownElsewhere || view.question.loading || view.question.error) && <QuestionCard key={view.question.version ?? view.question.requestId} ask={view.question} renderQuestionDetails={renderQuestionDetails} onSubmit={(answers) => answerQuestion(view.id, answers)} onSkip={() => dismissQuestion(view.id)} />}
+      {atLatest && questionProps && (!questionShownElsewhere || questionProps.ask.loading || questionProps.ask.error) && <Fragment key={questionProps.ask.version ?? questionProps.ask.requestId}>{renderQuestionCard ? renderQuestionCard(questionProps) : <QuestionCard {...questionProps} />}</Fragment>}
       {/* 这一轮的页脚：在卡片之后，始终是这一轮的最后一样东西。整个视图只挂这一个，卡片出现消失时不重挂，用时不会跳回去；
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
       {liveReply && <div className="message-activity-slot"><MessageActivity message={liveReply} activity={replyActivity(liveReply.parts, view.toolCalls)} attention={attention} /></div>}
@@ -415,7 +418,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
     : reason.kind === 'agent' ? t('session.steer.waitAgent', { task: reason.summary || t('tools.actions.agent') })
     : t(STEER_WAIT_KEYS[reason.kind])
   const target = reason.kind === 'approval' || reason.kind === 'question' ? reason.kind : undefined
-  const reveal = () => document.querySelector<HTMLElement>(`[data-interaction="${target}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  const reveal = () => document.querySelector<HTMLElement>(target === 'question' ? '[data-interaction="question"], [data-interaction="production-revision"]' : `[data-interaction="${target}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   return steers.map((message, index) => <UserMessage
     key={message.id}
     sessionId={view.id}

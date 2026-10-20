@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话视图、审批/提问协议和当前请求提醒。
- * [OUTPUT]: 按会话排队展示交互，展示时绑定确认来源，保存后回传；RPC重试复用已保存答案和受理ID。
+ * [OUTPUT]: 按会话排队展示交互，制作提问等Host原文核定后展示，可信保存后发布 answerSaved 再回传；RPC重试复用已保存答案和受理ID。
  * [POS]: 界面交互协调器；界面离开与用户拒绝使用不同回复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ export interface InteractionOptions {
   setStatus(id: string, status: SessionStatus): void
   syncRequest(id: string): void
   nextId(prefix: string): string
-  prepareQuestionAnswer?(request: QuestionRequest): ((answers: Answer[]) => Promise<void>) | undefined
+  prepareQuestionAnswer?(request: QuestionRequest): Promise<{ questions: QuestionRequest['questions']; saveAnswer(answers: Answer[]): Promise<void> }> | undefined
   beforeQuestionAnswer?(request: QuestionRequest, answers: Answer[]): Promise<void>
   submitAnswer?(request: InteractionAnswerRequest): Promise<void>
   readInteraction?(reference: InteractionReference, signal: AbortSignal): Promise<InteractionBody>
@@ -64,6 +64,25 @@ export function createInteractions(options: InteractionOptions) {
     showNext(id)
   }
 
+  const prepareQuestion = (id: string, entry: Extract<Waiting, { kind: 'question' }>, request: QuestionRequest) => {
+    if (entry.reading) return
+    const pending = options.prepareQuestionAnswer?.(request)
+    if (!pending) { entry.ask = { ...entry.ask, loading: false }; return }
+    const abort = new AbortController()
+    entry.reading = abort
+    entry.ask = { ...entry.ask, loading: true, error: undefined, retry: () => prepareQuestion(id, entry, request) }
+    if (waiting.get(id)?.[0] === entry) showNext(id)
+    const current = () => !abort.signal.aborted && entry.reading === abort && Boolean(waiting.get(id)?.includes(entry))
+    void pending.then(prepared => {
+      if (!current()) return
+      entry.saveAnswer = prepared.saveAnswer
+      entry.ask = { ...entry.ask, questions: prepared.questions, loading: false, error: undefined, retry: undefined }
+    }, error => { if (current()) entry.ask = { ...entry.ask, loading: false, error: errorMessage(error) } }).finally(() => {
+      if (entry.reading === abort) entry.reading = undefined
+      if (!abort.signal.aborted && waiting.get(id)?.[0] === entry) showNext(id)
+    })
+  }
+
   const loadBody = (id: string, entry: Waiting) => {
     if (!entry.reference || entry.reading || waiting.get(id)?.[0] !== entry) return
     const reference = entry.reference, abort = new AbortController()
@@ -79,8 +98,10 @@ export function createInteractions(options: InteractionOptions) {
         entry.ask = { ...entry.ask, toolCall: params.toolCall, options: params.options, loading: false, error: undefined, retry: undefined }
       } else {
         const params = body.params as unknown as QuestionRequest
-        entry.saveAnswer = options.prepareQuestionAnswer?.({ sessionId: id, requestId: entry.ask.requestId, questions: params.questions })
         entry.ask = { ...entry.ask, questions: params.questions, loading: false, error: undefined, retry: undefined }
+        entry.reference = undefined
+        entry.reading = undefined
+        prepareQuestion(id, entry, { sessionId: id, requestId: entry.ask.requestId, questions: params.questions })
       }
       entry.reference = undefined
       if (waiting.get(id)?.[0] === entry) showNext(id)
@@ -115,7 +136,10 @@ export function createInteractions(options: InteractionOptions) {
     })
   const onQuestion = (req: QuestionRequest): Promise<QuestionResponse> =>
     new Promise(resolve => {
-      enqueue(req.sessionId, { kind: 'question', rpc: metadata(req._meta), saveAnswer: options.prepareQuestionAnswer?.(req), ask: { requestId: req.requestId, version: metadata(req._meta)?.interactionVersion, questions: req.questions, resolve } })
+      const entry: Extract<Waiting, { kind: 'question' }> = { kind: 'question', rpc: metadata(req._meta), ask: { requestId: req.requestId, version: metadata(req._meta)?.interactionVersion, questions: req.questions, resolve, loading: Boolean(options.prepareQuestionAnswer) } }
+      enqueue(req.sessionId, entry)
+      prepareQuestion(req.sessionId, entry, req)
+      if (waiting.get(req.sessionId)?.[0] === entry) showNext(req.sessionId)
     })
 
   const onRequestCancelled = (info: RequestCancelled) => {
@@ -176,6 +200,8 @@ export function createInteractions(options: InteractionOptions) {
         if (entry.saveAnswer) await entry.saveAnswer(captured)
         else if (options.beforeQuestionAnswer) await options.beforeQuestionAnswer({ sessionId: id, requestId: entry.ask.requestId, questions: entry.ask.questions }, captured)
         entry.savedAnswers = serialized
+        entry.ask = { ...entry.ask, answerSaved: true }
+        if (waiting.get(id)?.[0] === entry) showNext(id)
       }
       if (waiting.get(id)?.[0] !== entry) return
       if (submit(id, entry, { answers: captured })) { await entry.submission; return }
@@ -187,7 +213,7 @@ export function createInteractions(options: InteractionOptions) {
   }
   const dismissQuestion = (id: string) => {
     const entry = waiting.get(id)?.[0]
-    if (entry?.kind !== 'question' || entry.ask.loading || entry.ask.error || entry.savedAnswers) return
+    if (entry?.kind !== 'question' || entry.ask.loading || entry.savedAnswers) return
     if (submit(id, entry, { cancelled: true })) return
     entry.ask.resolve({ cancelled: true })
     advance(id)

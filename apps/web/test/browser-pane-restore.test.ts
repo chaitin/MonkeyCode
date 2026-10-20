@@ -147,7 +147,7 @@ test('a late restore response cannot replace a different account or conversation
   await React.act(async () => finish({ tabs: [{ ...f.scope, tabId: 'main', url: 'https://private.test/admin', title: 'Private', loading: false, canGoBack: false, canGoForward: false }], activeTabId: 'main' }))
   assert.equal(f.address().value, '')
   assert.ok(!f.container.textContent?.includes('Private'))
-  assert.match(f.container.textContent ?? '', /广告位招租/)
+  assert.ok(f.container.querySelector('[data-site-id="zcool.com.cn"]'), 'a blank restored browser shows the built-in inspiration catalog')
   assert.equal(f.navigations.length, 0)
 })
 

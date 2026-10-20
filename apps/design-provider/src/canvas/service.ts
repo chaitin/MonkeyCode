@@ -266,8 +266,8 @@ export class DesignCanvasService {
     }
   }
 
-  /** 仅保存本地解码得到的真实尾帧；调用方把图片节点与用户验收原子提交。 */
-  async saveVideoReviewFrame(sessionId: string, dataUrl: unknown) {
+  /** 仅保存本地解码得到的真实视频帧；调用方把图片节点与用户确认原子提交。 */
+  async saveVideoReviewFrame(sessionId: string, dataUrl: unknown, purpose: 'tail' | 'in' = 'tail') {
     if (typeof dataUrl !== 'string' || dataUrl.length > 14 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_production_video_frame' })
     const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl)
     if (!match) throw RequestError.invalidParams({ reason: 'invalid_production_video_frame' })
@@ -275,7 +275,7 @@ export class DesignCanvasService {
     if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'canvas_image_too_large' })
     const metadata = await sharp(bytes, { limitInputPixels: 20_000_000 }).metadata()
     if (!metadata.width || !metadata.height || !['png', 'jpeg'].includes(metadata.format ?? '') || (metadata.pages ?? 1) > 1) throw RequestError.invalidParams({ reason: 'invalid_production_video_frame' })
-    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType: metadata.format === 'png' ? 'image/png' : 'image/jpeg', model: 'local-video-frame', prompt: '实际视频剪辑尾帧，不调用生成模型' })
+    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType: metadata.format === 'png' ? 'image/png' : 'image/jpeg', model: 'local-video-frame', prompt: `实际视频剪辑${purpose === 'in' ? '入点' : '尾'}帧，不调用生成模型` })
     const imported = this.canvases.importImage(await this.location(sessionId), artifact.sourcePath)
     return { ...imported, width: metadata.width, height: metadata.height }
   }
@@ -652,11 +652,11 @@ export class DesignCanvasService {
     })
   }
 
-  async groupStoryAssets(sessionId: string, input: StoryGroupInput) {
+  async groupStoryAssets(sessionId: string, input: StoryGroupInput, boundGroupId?: string) {
     const location = await this.location(sessionId)
     return this.wrap(() => {
       const document = this.canvases.get(location)
-      const result = planStoryGroup(document, input)
+      const result = planStoryGroup(document, input, boundGroupId)
       let next = document
       if (result.operation) {
         const groupId = result.group!.id

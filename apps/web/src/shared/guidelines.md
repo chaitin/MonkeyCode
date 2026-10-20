@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `delivery-preview.ts`：画布与工作区导航共用的交付预览操作类型。
+- `ui/QuestionCard.tsx`：会话提问与视频设置共用的完整问答控件、输入投影与加载/重试状态；保留选项、自定义回答、异步保存和确认失效保护，不依赖业务 feature。
 - `ErrorBoundary.tsx`：React 渲染错误边界；通过 fallback 与 resetKeys 恢复局部界面。
 - `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制、设备隔离及本机提交记录错误。
 - `file-preview.ts`：浏览器降级 HTML 的 CSP 与项目预览入口判断。

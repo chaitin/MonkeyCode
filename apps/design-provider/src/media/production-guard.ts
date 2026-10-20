@@ -7,7 +7,7 @@ export function requireStoryboardProduction(document: CanvasDocument, args: Reco
   const storyboards = document.nodes.filter((node): node is TextCanvasNode => node.type === 'text' && node.textRole === 'storyboard')
   if (!roots.length && !storyboards.length) return
   const managedIds = new Set([...roots.map(root => root.id), ...storyboards.flatMap(node => [node.id, ...(node.sourceNodeId ? [node.sourceNodeId] : [])])])
-  for (const root of roots) for (const job of root.production!.jobs) {
+  for (const root of roots) for (const job of [...root.production!.jobs, ...(root.production!.revisions ?? []).flatMap(revision => revision.baseJobs)]) {
     managedIds.add(job.nodeId)
     if (job.videoReview?.tailFrame) managedIds.add(job.videoReview.tailFrame.nodeId)
     const media = [job.media, ...job.previousAttempts?.map(attempt => attempt.media) ?? []]

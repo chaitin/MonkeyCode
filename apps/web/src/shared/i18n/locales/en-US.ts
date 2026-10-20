@@ -418,11 +418,11 @@ export default {
     outputTruncated: 'Output truncated, {{count}} characters in total', loadFullOutput: 'Load full output', loadFullOutputFailed: 'Could not load the full output. Try again.',
   },
   question: {
-    title: 'The agent has a question',
+    title: 'Needs confirmation',
     other: 'Other',
     otherPlaceholder: 'Type your answer…',
-    submit: 'Submit',
-    skip: 'Skip',
+    submit: 'Confirm choice',
+    skip: 'Answer later',
   },
   mode: { auto: 'Partial trust', default: 'Ask each time', plan: 'Plan only', bypassPermissions: 'Full trust' },
   composer: {
@@ -551,12 +551,18 @@ export default {
   },
   workspace: {
     previewObscured: 'Preview temporarily hidden. Close the overlay to resume.',
-    title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace',
+    title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace', canvas: 'Canvas', surfaces: 'Main view',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
       open: 'Open browser', close: 'Collapse browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser',
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or click a local server link in the terminal.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
       errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid HTTP or HTTPS URL.', load: 'Could not load this page. Check the URL or start the local server.' },
+      inspiration: {
+        title: 'Inspiration', search: 'Search or enter a URL', regionLabel: 'Site region', shuffle: 'Shuffle',
+        region: { domestic: 'China', overseas: 'International' },
+        category: { filmMotion: 'Film & Motion', visualDesign: 'Visual Design', brandCreative: 'Brand & Creative', architectureProduct: 'Architecture & Product' },
+        openSite: 'Open {{title}} in the built-in browser',
+      },
     },
     terminal: {
       controlling: 'Input enabled', observing: 'Observing', claim: 'Take input control', running: 'Running terminals', end: 'End terminal', reconnect: 'Reconnect',

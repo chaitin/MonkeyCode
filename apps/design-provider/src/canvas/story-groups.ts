@@ -13,8 +13,12 @@ export interface StoryGroupInput {
   segment_title?: string
 }
 
-/** 用来源与类别定位系统分组，标题只用于展示；重命名和重试都不会串到其他剧本。 */
-export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput): { group?: GroupCanvasNode; operation?: CanvasOperation; grouped_node_ids: string[]; preserved_node_ids: string[] } {
+export function storyGroupNodeId(input: Pick<StoryGroupInput, 'source_node_id' | 'kind' | 'segment_id'>) {
+  return `story-${createHash('sha256').update(JSON.stringify(input.kind === 'clips' ? [input.source_node_id, input.kind, input.segment_id] : [input.source_node_id, input.kind])).digest('hex').slice(0, 32)}`
+}
+
+/** 默认按来源和类别定位；制作内部优先沿用已持久绑定的组，避免局部修订按列表重新编号。 */
+export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput, boundGroupId?: string): { group?: GroupCanvasNode; operation?: CanvasOperation; grouped_node_ids: string[]; preserved_node_ids: string[] } {
   const fail = (): never => { throw new CanvasError('invalid_canvas_story_group') }
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['source_node_id', 'kind', 'node_ids', 'placement_node_id', 'segment_id', 'segment_title'].includes(key)) || typeof input.source_node_id !== 'string' || typeof input.kind !== 'string' || !Object.hasOwn(GROUP_LABELS, input.kind) || !Array.isArray(input.node_ids) || !input.node_ids.length && input.kind !== 'clips' || input.node_ids.length > MAX_CANVAS_GROUP_MEMBERS || input.node_ids.some(id => typeof id !== 'string') || new Set(input.node_ids).size !== input.node_ids.length || input.node_ids.includes(input.source_node_id)) return fail()
   if (input.kind === 'clips' ? typeof input.segment_id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(input.segment_id) || input.segment_title !== undefined && (typeof input.segment_title !== 'string' || !input.segment_title.trim() || input.segment_title.length > 100) : input.segment_id !== undefined || input.segment_title !== undefined) return fail()
@@ -40,7 +44,7 @@ export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput)
     } else if (node.type !== 'image' || !node.source || node.empty) return fail()
     return node
   })
-  const id = `story-${createHash('sha256').update(JSON.stringify(input.kind === 'clips' ? [source.id, input.kind, input.segment_id] : [source.id, input.kind])).digest('hex').slice(0, 32)}`
+  const id = boundGroupId ?? storyGroupNodeId(input)
   const existing = byId.get(id)
   if (existing && existing.type !== 'group') throw new CanvasError('canvas_story_group_conflict')
   const preserved = nodes.filter(node => node.groupId && node.groupId !== id)

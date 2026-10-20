@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { productionVideoInput, productionTailCaptureMs, type CanvasDocument, type TextCanvasNode, type ProductionJob } from '@monkeyai/protocol'
-import { useDesignCanvas } from '@/entities/design-canvas/store'
+import { productionVideoInput, productionVideoCapturable, productionTailCaptureMs, type CanvasDocument, type TextCanvasNode, type ProductionJob, type ProductionVideoInput } from '@monkeyai/protocol'
 import { useWorkspaceMediaUrl } from './MediaProjectVisuals'
 import { captureProductionVideoTail } from './production-video-tail'
 
-export function ProductionVideoReview({ sessionId, designPath, document, root, job, confirmationId, onReady }: { sessionId: string; designPath: string; document: CanvasDocument; root: TextCanvasNode; job: ProductionJob; confirmationId: string; onReady?(ready: boolean): void }) {
+export function ProductionVideoReview({ sessionId, designPath, document, root, job, onFrame }: { sessionId: string; designPath: string; document: CanvasDocument; root: TextCanvasNode; job: ProductionJob; onFrame(frame: { input: ProductionVideoInput; data_url: string } | undefined): void }) {
   const input = productionVideoInput(root.production!, job, document.nodes)
   const key = JSON.stringify(input)
   const url = useWorkspaceMediaUrl(sessionId, input ? `${designPath}/${input.source}` : '')
@@ -14,15 +13,17 @@ export function ProductionVideoReview({ sessionId, designPath, document, root, j
   useEffect(() => {
     const controller = new AbortController()
     setFrame(''); setError(''); setVideoReady(false); setImageReady(false); rangeIndex.current = 0
-    if (url && input) void captureProductionVideoTail(url, input, controller.signal).then(dataUrl => {
+    if (url && input && productionVideoCapturable(input)) void captureProductionVideoTail(url, input, controller.signal).then(dataUrl => {
       if (controller.signal.aborted) return
-      useDesignCanvas.getState().cacheProductionVideoFrame(sessionId, { rootId: root.id, confirmationId, jobId: job.id, input, dataUrl })
       setFrame(dataUrl)
     }).catch(error => { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : String(error)) })
-    return () => { controller.abort(); useDesignCanvas.getState().releaseProductionVideoFrame(sessionId, confirmationId) }
-  }, [url, key, sessionId, root.id, job.id, confirmationId, retry])
-  useLayoutEffect(() => { onReady?.(Boolean(input && frame && videoReady && imageReady && !error)) }, [key, frame, videoReady, imageReady, error, onReady])
-  if (!input) return <p role="alert">视频实际时长或剪辑区间不可用，请修正后再验收，不会用其他帧替代。</p>
+    return () => { controller.abort() }
+  }, [url, key, retry])
+  useLayoutEffect(() => {
+    const ready = Boolean(input && productionVideoCapturable(input) && frame && videoReady && imageReady && !error)
+    onFrame?.(ready && input ? { input, data_url: frame } : undefined)
+  }, [key, frame, videoReady, imageReady, error, onFrame])
+  if (!input || !productionVideoCapturable(input)) return <p role="alert">视频实际时长或剪辑区间不可用，请修正后再验收，不会用其他帧替代。</p>
   const advance = () => {
     const video = player.current, range = input.members[rangeIndex.current]
     if (!video || !range || video.currentTime * 1000 < range.sourceEndMs - 1) return
@@ -41,7 +42,7 @@ export function ProductionVideoReview({ sessionId, designPath, document, root, j
       {target?.type === 'image' && !target.empty && <PlannedEnd sessionId={sessionId} path={`${designPath}/${target.source}`} />}
       <figure className="m-0"><figcaption className="text-sm font-medium">实际剪辑尾帧 · 出点 {input.cutMs / 1000} 秒</figcaption>{frame ? <img src={frame} alt={`${job.title} 实际剪辑尾帧`} className="mt-2 max-h-80 w-full rounded-md object-contain" onLoad={() => setImageReady(true)} onError={() => { setImageReady(false); setError('尾帧预览读取失败') }} /> : <p role="status">复用截帧工具自动解码中；不生成或猜测尾帧…</p>}</figure>
     </div>
-    <p className="text-xs">请播放核对完整动作、对白、角色与道具；确认才保存这张实际尾帧并继续下一段。{job.media?.kind === 'video' && job.media.mode === 'reference_image_to_video' ? '本段采用多图参考、首帧主导，不是严格首尾帧控制。' : ''}</p>
+    <p className="text-xs">请播放核对完整动作、对白、角色与道具；确认只保存当前片段和这张实际尾帧，不会自动生成下一段。{job.media?.kind === 'video' && job.media.mode === 'reference_image_to_video' ? '本段采用多图参考、首帧主导，不是严格首尾帧控制。' : ''}</p>
     {error && <div role="alert"><p>{error}</p><button type="button" className="underline" onClick={() => setRetry(value => value + 1)}>重新读取并截帧</button></div>}
   </section>
 }
