@@ -59,12 +59,9 @@
 }
 .execution-running {
   display: flex;
+  align-items: center;
   flex-shrink: 0;
-  margin-left: 1px;
-}
-.execution-running svg {
-  width: 12px;
-  height: 12px;
+  margin-left: 2px;
 }
 .execution-failed {
   font-size: var(--text-xs);
@@ -169,6 +166,19 @@
 }
 .execution-tool-trigger:disabled {
   cursor: default;
+}
+/* 正在执行的那一步：浅底把这一行从长列表里托出来，文字加深，位置不动。
+   底色向左包住节点（节点在步骤左侧 26px 处），左缘和执行过程标题行的悬停底色对齐。
+   节点和连接线都是绝对定位，画在这层底色之上。 */
+.execution-tool[data-active] > .execution-tool-trigger,
+.execution-thought[data-active] > .execution-tool-trigger {
+  width: calc(100% + 36px);
+  margin: 0 -6px 0 -30px;
+  padding-left: 30px;
+  padding-right: 10px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+  color: var(--foreground);
 }
 .execution-tool-name {
   flex-shrink: 0;

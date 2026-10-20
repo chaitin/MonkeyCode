@@ -97,6 +97,16 @@ test('context uses a ring in the toolbar and retains exact usage in its tooltip'
   assert.match(detail, /31%/)
 })
 
+test('context draws nothing until there is usage to show or compact', () => {
+  // 空环在工具栏里只像个转圈，也没有可压缩的内容：没有用量（未知或为 0）时整个入口不画
+  for (const context of [undefined, { size: 200000 }, { used: 0, size: 200000 }]) {
+    const composer = fixture().mount('context-empty', { context, onCompact: async () => {} })
+    assert.equal(composer.child('ContextUsage'), null, JSON.stringify(context))
+  }
+  const used = fixture().mount('context-used', { context: { used: 1, size: 200000 }, onCompact: async () => {} })
+  assert.notEqual(used.child('ContextUsage'), null)
+})
+
 test('file-only drafts deduplicate selections, remain separate by session, and submit real attachments', async () => {
   const f = fixture()
   const file = { name: 'notes.md', uri: 'file:///workspace/notes.md', size: 20 }

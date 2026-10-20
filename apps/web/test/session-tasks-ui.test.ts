@@ -117,8 +117,9 @@ test('a resumed background agent is visible in the composer even when an old pla
   const background = container.querySelector<HTMLButtonElement>('.composer-background')
   assert.ok(background)
   assert.match(background.textContent!, /composer.activity.background count=1/)
-  // 后台那些任务还在跑，这一行得动起来：静止的图标看着像一句说明
-  assert.ok(background.querySelector('.spinner'), 'the background line spins while those tasks run')
+  // 后台那些任务还在跑，这一行得动起来：静止的一行字看着像一句说明。动的是文字扫光，不再另挂转圈
+  assert.ok(background.querySelector('.activity-shine'), 'the background line shimmers while those tasks run')
+  assert.equal(background.querySelector('.spinner'), null)
   assert.doesNotMatch(container.textContent!, /Previous plan/)
   await act(async () => { background.click() })
   assert.deepEqual(shown, ['true'], 'the status line opens the header sub-agent list')

@@ -31,7 +31,7 @@
 - `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 点击切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。
 - `skeleton.tsx`：加载占位。
 - `sonner.tsx`：主题化提示消息出口。
-- `spinner.tsx`：加载旋转图标。
+- `spinner.tsx`：加载旋转图标，细弧线样式；只用于真正在等加载的地方，任务进行中不用它。
 - `status.tsx`：复用 Badge 显示状态、脉冲和可翻译标签。
 - `switch.tsx`：开关。
 - `table.tsx`：表格结构。

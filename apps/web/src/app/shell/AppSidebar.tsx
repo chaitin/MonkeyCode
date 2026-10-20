@@ -376,7 +376,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
               <HugeiconsIcon icon={open ? FolderOpenIcon : Folder01Icon} size={13} strokeWidth={1.5} />
               <span className="truncate">{project.name}</span>
             </SidebarMenuButton>
-            {badge && <span className="sidebar-status"><SessionStatusBadge status={badge.status} compact /></span>}
+            {badge && <span className="sidebar-status"><SessionStatusBadge status={badge.status} compact pulse /></span>}
             {open && <SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu>}
           </SidebarMenuItem>
         )
@@ -522,7 +522,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                       <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
                     </SidebarMenuButton>
                     {/* 折叠时行尾槽位里是其下任务合成的圆点；和会话行一样，悬停时让位给排序和 ⋯ */}
-                    {projectBadges[position] && <span className="sidebar-status"><SessionStatusBadge status={projectBadges[position].status} compact /></span>}
+                    {projectBadges[position] && <span className="sidebar-status"><SessionStatusBadge status={projectBadges[position].status} compact pulse /></span>}
                     <ProjectSortMenu project={project} onChange={(sort) => void setSort(project.id, sort).catch((err: unknown) => notifyError(err, t('projects.sort.failed')))} />
                     <DropdownMenu>
                       <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
@@ -786,7 +786,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
       </SidebarMenuButton>
       {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
           槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
-      {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact /></span>}
+      {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact pulse /></span>}
       <DropdownMenu>
         <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
           <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />

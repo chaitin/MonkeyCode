@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, Copy01Icon, Edit02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import type { ViewMessage } from './store'
 import { userMessageBody } from './transcript'
@@ -49,6 +48,7 @@ export function replyDuration(message: ViewMessage): number | undefined {
  * 流式中的页脚：已用时 = runtime 记录的（最后一段内容时间 − 起点）+ 最后一段内容到达后本机经过的时间。
  * 两段各在自己的时钟里算，远程运行时与本机的时钟偏差进不来；中途打开会话时少算的只是连上之前的那一小段。
  * 每秒只重渲染这一行，正文是 memo 过的不跟着重画；回复结束后同一位置换成带用时的页脚。
+ * 不挂转圈：走字本身就说明还在跑，整屏的动画只留给输入框上方的状态行。
  */
 export function MessageElapsed({ message }: { message: ViewMessage }) {
   const { t } = useTranslation()
@@ -64,7 +64,6 @@ export function MessageElapsed({ message }: { message: ViewMessage }) {
   const elapsed = Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, Date.now() - seen.client))
   return (
     <div className="message-footer" data-role="assistant" role="status">
-      <Spinner className="size-3" />
       <span className="message-duration">{t('session.elapsed', { duration: formatDuration(elapsed, t) })}</span>
     </div>
   )

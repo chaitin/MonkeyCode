@@ -7,13 +7,17 @@ const variants: Record<DisplayStatus, StatusProps['status']> = {
   running: 'maintenance', success: 'online', error: 'offline', interrupted: 'paused', awaitingApproval: 'degraded', awaitingInput: 'degraded',
 }
 
-export function SessionStatusBadge({ status, compact = false }: { status: DisplayStatus | null; compact?: boolean }) {
+/**
+ * pulse：只给侧栏这种并排很多会话、要一眼找出谁在跑的地方。会话页头本身就在看这一个会话，
+ * 点不再脉冲，整屏的动画留给输入框上方的状态行。
+ */
+export function SessionStatusBadge({ status, compact = false, pulse = false }: { status: DisplayStatus | null; compact?: boolean; pulse?: boolean }) {
   const { t } = useTranslation()
   if (!status) return null
   const label = t(`status.${status}`)
   return <Status status={variants[status]} role={compact ? 'img' : 'status'} aria-label={compact ? label : undefined} title={label}
     className={compact ? 'mr-1 h-auto border-0 bg-transparent p-0' : 'h-6 gap-1.5 px-2 font-normal'}>
-    <StatusIndicator pulse={status === 'running'} />
+    <StatusIndicator pulse={pulse && status === 'running'} />
     {!compact && <StatusLabel>{label}</StatusLabel>}
   </Status>
 }

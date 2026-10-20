@@ -403,12 +403,6 @@
   font-size: var(--text-xs);
   color: var(--muted-foreground);
 }
-.composer-activity-icon {
-  width: 13px;
-  height: 13px;
-  flex-shrink: 0;
-  color: var(--foreground);
-}
 .composer-activity-label {
   flex-shrink: 0;
   font-weight: var(--weight-medium);
@@ -906,9 +900,6 @@
   outline-offset: 2px;
 }
 /* 后台是次要活动：图标跟着文字走弱一档，不跟输入框正文抢 */
-.composer-background .composer-activity-icon {
-  color: var(--muted-foreground);
-}
 /* 媒体模型：左下工具行里的入口（外观与相邻的 ghost Button 一致，这里只管面板），悬浮提示里写当前生效的生图与生视频模型 */
 .media-model-tooltip {
   display: block;

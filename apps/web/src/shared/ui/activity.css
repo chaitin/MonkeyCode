@@ -1,0 +1,40 @@
+/*
+ * [INPUT]: 依赖全局设计变量；蓝色取页头"执行中"状态点同一个色值。
+ * [OUTPUT]: 提供 running-node（正在进行的那一项）与 activity-shine（状态行文字扫光）两种运行指示。
+ * [POS]: 会话界面的运行指示约定：一屏只留一处在动——状态行的文字扫光；执行过程里正在跑的那一步用静态节点标出。
+ *        转圈（Spinner）只留给真正在等加载的地方。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+
+/* 正在进行的那一项：空心节点，和已完成的勾、思考的灰点同属一套时间线标记；颜色与页头"执行中"的蓝点同义 */
+.running-node {
+  display: block;
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--color-blue-500, #2b7fff);
+  border-radius: 50%;
+}
+
+/* 状态行文字扫光：整屏唯一的动画。底色用前景色，扫过的一段退到次要灰，明暗主题都成立。
+   用 text-fill-color 透出渐变而不改 color：各处标签自己的 color 规则不会和这里抢优先级，省略号也一起扫。
+   关闭动效时退回静态前景色。 */
+.activity-shine {
+  background: linear-gradient(90deg, var(--foreground) 0 36%, var(--muted-foreground) 50%, var(--foreground) 64% 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: activity-shine 2.2s linear infinite;
+}
+@keyframes activity-shine {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-shine {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: var(--foreground);
+  }
+}

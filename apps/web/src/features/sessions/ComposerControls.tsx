@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖国际化、共享按钮与浮层组件，接收权限和上下文投影。
- * [OUTPUT]: 提供 PermissionControl 与 ContextUsage，展示权限切换和上下文操作；权限浮层按图标列出各模式并标出当前模式。
+ * [OUTPUT]: 提供 PermissionControl 与 ContextUsage，展示权限切换和上下文操作；权限浮层按图标列出各模式并标出当前模式；上下文还没有用量时不画空环。
  * [POS]: 输入框底栏的状态控件；动作由 ConversationComposer 注入，不读取会话仓库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -67,6 +67,8 @@ export function PermissionControl({ mode, disabled, onChange }: { mode: string; 
 export function ContextUsage({ context, onCompact, compactDisabled }: { context?: { used?: number; size?: number }; onCompact?: () => Promise<void>; compactDisabled?: boolean }) {
   const { t, i18n } = useTranslation()
   const used = context?.used !== undefined && Number.isFinite(context.used) ? Math.max(0, context.used) : undefined
+  // 还没有用量（新会话、刚压缩完或运行时没报）时不画：一个空环在工具栏里只像个转圈，也没有可压缩的东西
+  if (!used) return null
   const size = context?.size && Number.isFinite(context.size) && context.size > 0 ? context.size : undefined
   const ratio = used !== undefined && size ? used / size : undefined
   const percentage = ratio === undefined ? '—' : Math.round(ratio * 100) + '%'

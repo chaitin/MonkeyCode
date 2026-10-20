@@ -119,7 +119,7 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   const expanded = render()
   assert.equal(expanded.props.open, true)
   assert.equal(
-    elements(expanded).some((node) => node.type === 'Spinner'),
+    elements(expanded).some((node) => node.props?.className === 'running-node'),
     false,
   )
   assert.equal(
@@ -132,7 +132,7 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   const renderThought = f.renderer(thought)
   const collapsedThought = renderThought()
   assert.equal(collapsedThought.props.open, false)
-  assert.equal(elements(collapsedThought).some((node) => node.type === 'Spinner'), true)
+  assert.equal(elements(collapsedThought).some((node) => node.props?.className === 'running-node'), true)
   assert.equal(
     elements(collapsedThought).some((node) => node.type === 'Markdown'),
     false,
@@ -161,14 +161,14 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning streamed tail' }] as any, toolCalls)[1]
   const manuallyClosed = render()
   assert.equal(manuallyClosed.props.open, false, 'streaming updates preserve a manual collapse')
-  assert.equal(elements(manuallyClosed).some((node) => node.type === 'Spinner'), true)
+  assert.equal(elements(manuallyClosed).some((node) => node.props?.className === 'running-node'), true)
   assert.equal(elements(manuallyClosed).filter((node) => node.type === 'ol').length, 0)
   manuallyClosed.props.onOpenChange(true)
   const proseParts = [...parts, { type: 'thought', text: 'More reasoning streamed tail' }, { type: 'text', text: 'I will now install dependencies.' }]
   const prose = f.assistant({ parts: proseParts, toolCalls, running: true, streaming: true })
   Object.assign(trace.props, elements(prose).find((node) => node.type === trace.type).props)
   assert.equal(
-    elements(render()).some((node) => node.type === 'Spinner'),
+    elements(render()).some((node) => node.props?.className === 'running-node'),
     false,
   )
   assert.equal(render().props.open, false, 'new assistant text collapses the preceding process before the turn ends')
@@ -189,7 +189,7 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   assert.equal(renderNext().props.open, true, 'the new process automatically shows its steps')
   nextTrace.props.running = false
   nextTrace.props.current = false
-  assert.equal(elements(renderNext()).some((node) => node.type === 'Spinner'), false)
+  assert.equal(elements(renderNext()).some((node) => node.props?.className === 'running-node'), false)
   const finished = renderNext()
   assert.equal(finished.props.open, false)
   assert.equal(elements(finished).filter((node) => node.type === 'ol').length, 0)
@@ -203,6 +203,38 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   const history = f.assistant({ parts, toolCalls, running: true, streaming: false })
   const renderHistory = f.renderer(elements(history).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace'))
   assert.equal(renderHistory().props.open, false, 'historical steps start collapsed while another reply is running')
+})
+
+test('a running step is a static node on a highlighted row, and turns into a tick when it completes', () => {
+  const f = fixture()
+  const parts = [{ type: 'tool_call', toolCallId: 'done' }, { type: 'tool_call', toolCallId: 'run' }]
+  const calls = (status: string) => ({
+    done: { id: 'done', name: 'Read', title: 'Read notes', status: 'completed', input: { file_path: '/notes' } },
+    run: { id: 'run', name: 'Bash', title: 'Run tests', status, input: { command: 'npm test' } },
+  })
+  const steps = (status: string, running = true) => {
+    const tree = f.assistant({ parts, toolCalls: calls(status), running, streaming: running })
+    const trace = elements(tree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+    const render = f.renderer(trace)
+    let rendered = render()
+    // 回合结束后执行过程默认收起，手动展开再看步骤
+    if (!rendered.props.open) { rendered.props.onOpenChange(true); rendered = render() }
+    return elements(rendered).filter((node) => typeof node.type === 'function' && node.type.name === 'ToolStep').map((step) => f.renderer(step)())
+  }
+  const marks = (step: any) => elements(step).filter((node) => node.props?.className === 'running-node').length
+  const [finished, active] = steps('in_progress')
+  // 正在跑的那一步：根节点带 data-active（样式据此铺浅底），标记是静态的空心节点，不转圈
+  assert.equal(active.props['data-active'], true)
+  assert.equal(marks(active), 1)
+  assert.equal(elements(active).some((node) => node.type === 'Spinner'), false)
+  assert.equal(finished.props['data-active'], undefined)
+  assert.equal(marks(finished), 0)
+  const [, completed] = steps('completed')
+  assert.equal(completed.props['data-active'], undefined)
+  assert.equal(marks(completed), 0)
+  // 回合结束后还挂着 in_progress 的调用不再算进行中
+  const [, stale] = steps('in_progress', false)
+  assert.equal(stale.props['data-active'], undefined)
 })
 
 test('the batch summary takes the sub-heading slot from the call count, leaving the trace label fixed', () => {
@@ -243,7 +275,7 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   const detail = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-detail')
   const trigger = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary')
 
-  // 执行中也默认收起：原始思考流没有信息量，只留「正在思考」和转圈；点开后正文内联，不套第二层折叠，也不重复显示首行预览
+  // 执行中也默认收起：原始思考流没有信息量，只留「正在思考」和静态的进行中节点；点开后正文内联，不套第二层折叠，也不重复显示首行预览
   const streamingTree = f.assistant({ parts, toolCalls: {}, running: true, streaming: true })
   const streamingTrace = elements(streamingTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   const renderStreaming = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })
@@ -251,7 +283,7 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   assert.equal(collapsedStreaming.props.open, false)
   assert.equal(label(collapsedStreaming).props.children, 'session.thoughtStreaming')
   assert.equal(trigger(collapsedStreaming).props.title, 'session.thoughtExpand')
-  assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Spinner'), true)
+  assert.equal(elements(collapsedStreaming).some((node) => node.props?.className === 'running-node'), true)
   assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Markdown'), false)
   collapsedStreaming.props.onOpenChange(true)
   const open = renderStreaming()

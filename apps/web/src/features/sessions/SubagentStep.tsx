@@ -5,7 +5,6 @@ import { Alert02Icon, ArrowRight01Icon, StopIcon, Tick02Icon } from '@hugeicons/
 import type { SessionTask } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
-import { Spinner } from '@monkeyai/ui/components/spinner'
 import { continuedAgentId, describeTool } from '@/entities/tool-call/presentation'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
@@ -50,7 +49,7 @@ export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewTool
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-tool subagent-step" data-status={status}>
       <span className="execution-marker" data-status={active ? 'running' : status === 'completed' ? 'completed' : status === 'error' ? 'failed' : 'unfinished'} title={t('tasks.status.' + status)} aria-label={t('tasks.status.' + status)}>
-        {active ? <Spinner /> : status === 'completed' ? <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={1.8} /> : status === 'error' ? <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.6} /> : <span className="execution-thought-dot" />}
+        {active ? <span className="running-node" /> : status === 'completed' ? <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={1.8} /> : status === 'error' ? <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.6} /> : <span className="execution-thought-dot" />}
       </span>
       <CollapsibleTrigger className="execution-tool-trigger" title={[call.name, fullSummary].filter(Boolean).join(' · ')}>
         <span className="execution-tool-name">{t(continued ? 'tools.actions.agentResume' : task?.background ? 'tools.actions.agentBackground' : 'tools.actions.agent')}</span>

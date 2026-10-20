@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖主题偏好、共享提示组件，编辑、更新、反馈功能与工具卡片的连接名映射。
+ * [INPUT]: 依赖主题偏好、共享提示组件，编辑、更新、反馈功能与工具卡片的连接名映射；全局引入提示和运行指示样式。
  * [OUTPUT]: 提供 Providers，装配页面共用的上下文与全局弹窗。
  * [POS]: app 的 UI 组合层；反馈和更新弹窗在路由外各挂载一份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -14,6 +14,8 @@ import { UpdateDialog } from '@/features/updates/UpdateDialog'
 import { FeedbackDialog } from '@/features/feedback/FeedbackDialog'
 import { ServerLabelsProvider } from '@/features/settings/ServerLabelsProvider'
 import '@/shared/notifications.css'
+// 运行指示（进行中节点、状态行扫光）横跨会话、计划进度和子任务多个组件，和提示样式一样在组合根引入一次
+import '@/shared/ui/activity.css'
 
 // 组合根：所有 Provider 只在这里叠。
 export function Providers({ children }: { children: ReactNode }) {

@@ -59,7 +59,9 @@ test('the streaming footer counts from the runtime start and keeps ticking on th
   const { container, render } = await mount(t)
   const streaming: ViewMessage = { id: 'a', role: 'assistant', at: 81_000, startedAt: 1_000, parts: [{ type: 'text', text: 'wor' }] }
   await render(React.createElement(MessageElapsed, { message: streaming }))
-  assert.equal(container.querySelector('[role="status"] [data-spinner]') !== null, true)
+  // 走字本身就说明还在跑，不再挂转圈；整屏的动画只留给输入框上方的状态行
+  assert.equal(container.querySelector('[role="status"]') !== null, true)
+  assert.equal(container.querySelector('[data-spinner]'), null)
   assert.equal(durationText(container), 'session.elapsed duration=session.duration.minutes count=1 session.duration.seconds count=20')
   // 本机过了 3 秒：runtime 没有新内容，照样走字
   await React.act(async () => { t.mock.timers.tick(3_000) })

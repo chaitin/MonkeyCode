@@ -4,7 +4,6 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { MessagePart } from '@monkeyai/protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
-import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { continuedAgentId, describeTool } from '@/entities/tool-call/presentation'
@@ -116,9 +115,10 @@ function ExecutionTrace({
           ) : (
             calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>
           ))}
+        {/* 收起时挂和步骤列表里同一个静态节点：整屏唯一在动的是输入框上方的状态行 */}
         {active && !open && (
           <span className="execution-running" role="status" aria-label={t('status.running')}>
-            <Spinner />
+            <span className="running-node" />
           </span>
         )}
         {failed > 0 && <span className="execution-failed">{t('session.executionFailures', { count: failed })}</span>}
@@ -149,9 +149,9 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-thought">
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
-        {streaming ? <Spinner /> : <span className="execution-thought-dot" />}
+        {streaming ? <span className="running-node" /> : <span className="execution-thought-dot" />}
       </span>
       <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger">
         <span className="execution-thought-label">{t(streaming ? 'session.thoughtStreaming' : 'session.thought')}</span>
@@ -172,10 +172,10 @@ function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; runni
   const status = call.status === 'failed' ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool">
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-active={active || undefined}>
       <span className="execution-marker" data-status={status} title={t('session.executionStatus.' + status)} aria-label={t('session.executionStatus.' + status)}>
         {active ? (
-          <Spinner />
+          <span className="running-node" />
         ) : call.status === 'failed' ? (
           <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.6} />
         ) : call.status === 'completed' ? (

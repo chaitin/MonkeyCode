@@ -469,9 +469,10 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
               <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} />
               {!streaming && message.files?.length ? <ReplyFiles files={message.files} cwd={cwd} onOpenFile={onOpenFile} /> : null}
             </AssistantMessageBoundary>
+            {/* 第一段内容到达之前：和执行过程里正在做的那一步同款静态节点，动画只留给输入框上方的状态行 */}
             {waiting && message.parts.length === 0 && (
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Spinner />
+                <span className="running-node" />
                 {t('session.thinking')}
               </div>
             )}
