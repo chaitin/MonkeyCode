@@ -23,6 +23,9 @@ export async function terminalVT({ check = false, installed = true } = {}) {
   const browser = readFileSync(join(root, 'packages/protocol/src/terminal.ts'), 'utf8')
   const runtime = readFileSync(join(root, 'apps/runtime/internal/terminal/vt/emulator.go'), 'utf8')
   if (browser.match(/TERMINAL_PROFILE = '([^']+)'/)?.[1] !== lock.profile || runtime.match(/Profile\s*=\s*"([^"]+)"/)?.[1] !== lock.profile) throw new Error('Terminal parser profiles differ')
+  // 安装包探针写死 profile（它随 Win7 验收工具包分发，不能 import TS 常量），这里守住它与锁文件同步
+  const smoke = readFileSync(join(root, 'scripts/fixtures/terminal-service-smoke.cjs'), 'utf8')
+  if (smoke.match(/assert\.equal\(capability\.profile, '([^']+)'\)/)?.[1] !== lock.profile) throw new Error('Terminal smoke profile differs')
   if (!Number.isSafeInteger(lock.scrollback) || lock.scrollback < 0
     || Number(browser.match(/TERMINAL_SCROLLBACK = (\d+)/)?.[1]) !== lock.scrollback
     || Number(runtime.match(/Scrollback\s*=\s*(\d+)/)?.[1]) !== lock.scrollback) throw new Error('Terminal scrollback limits differ')

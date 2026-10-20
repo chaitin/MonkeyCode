@@ -25,7 +25,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `tar-extract.test.mjs`：在盘符样式的目标路径下验证解包、成员筛选与排除，防止改回 `-C <绝对路径>`。
 - `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
 - `go-win7.mjs`：同一临时 SDK 构建引擎与 runtime；后者固定 WinPTY，并记录可执行文件旁的 DLL、agent 与许可来源。
-- `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，source-only 不要求已安装 Node 依赖。
+- `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，并守住安装包探针里写死的 profile 与锁文件一致，source-only 不要求已安装 Node 依赖。
 - `terminal-test.mjs`：终端跨语言、真实浏览器/两版 Electron 的交互和小帧回放门禁；独立执行链路压力，Windows 可强制 WinPTY。
 - `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；Windows 上先核对随包 WinPTY 资源；不加载用户账号。
 - `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可，合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。

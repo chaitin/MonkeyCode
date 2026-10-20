@@ -51,7 +51,9 @@ async function connectACP(WebSocket, base, token) {
 async function checkTerminal({ client, initialized, WebSocket, base, token, sessionId, workspace, platform = process.platform }) {
   const capability = initialized.agentCapabilities?._meta?.terminal
   assert.equal(capability?.version, 1, 'installed runtime must expose its own terminal')
-  assert.equal(capability.profile, 'xterm6-unicode15-v1')
+  // 探针随安装包一起分发（Win7 验收工具包），不能 import TS 常量，只能写死；
+  // scripts/terminal-vt.mjs 的 --check 会核对这里与 terminal-vt.lock.json 一致。
+  assert.equal(capability.profile, 'xterm6-unicode15-v2')
   const slot = await client.request('_monkeyai/terminal/get', { sessionId })
   const identity = { sessionId, runtimeInstanceId: capability.runtimeInstanceId, terminalId: randomUUID() }
   await client.request('_monkeyai/terminal/open', { ...identity, expectedRevision: slot.slotRevision, cols: 80, rows: 24 })
