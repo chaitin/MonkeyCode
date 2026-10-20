@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎服务名分配、真实资源库与可控的连接器目录替身。
 // [OUTPUT]: 验证服务名确定、短且只含协议接受的字符，撞名逐档加长（目录外的连接器也一起分配）；resource_config 用派生的
-// 服务名、按服务键读选择，名字不被模型接受的连接器工具不下发，专家必需的连接器因此不可用时拦住发送。
+// 服务名并保留展示名称、按服务键读选择，名字不被模型接受的连接器工具不下发，专家必需的连接器因此不可用时拦住发送。
 // [POS]: 用户反馈工具名超过 128 个字符导致整轮失败的回归测试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -106,14 +106,14 @@ func TestConfigurationUsesServerNamesAndPreferenceKeys(t *testing.T) {
 		servers[server.PreferenceKey] = i
 	}
 	feishu := config.MCPConfig.Servers[servers["飞书"]]
-	if !regexp.MustCompile(`^l[0-9a-z]{6}$`).MatchString(feishu.Name) || !*feishu.Enabled || feishu.ToolStates["send"] {
+	if !regexp.MustCompile(`^l[0-9a-z]{6}$`).MatchString(feishu.Name) || feishu.DisplayName != "飞书" || !*feishu.Enabled || feishu.ToolStates["send"] {
 		t.Fatalf("local server with an invalid name: %+v", feishu)
 	}
 	if github := config.MCPConfig.Servers[servers["github"]]; github.Name != "github" || *github.Enabled {
 		t.Fatalf("valid local name is kept and its choice applies: %+v", github)
 	}
 	wanzhong := config.MCPConfig.Servers[servers[store.ConnectorServerKey(reportedConnector)]]
-	if wanzhong.Name != "coqwcog" || !*wanzhong.Enabled || wanzhong.ToolStates["search"] {
+	if wanzhong.Name != "coqwcog" || wanzhong.DisplayName != "万众" || !*wanzhong.Enabled || wanzhong.ToolStates["search"] {
 		t.Fatalf("connector reads its choices by server key: %+v", wanzhong)
 	}
 	// 64 的上限下，95 个字符的那个工具不下发；停用的工具本来就不在白名单里
@@ -137,7 +137,7 @@ func TestConfigurationUsesServerNamesAndPreferenceKeys(t *testing.T) {
 		}
 	}
 	// 送给引擎的 JSON 不带服务键
-	if data, _ := json.Marshal(config); strings.Contains(string(data), "server/") || strings.Contains(string(data), "飞书") {
+	if data, _ := json.Marshal(config); strings.Contains(string(data), "server/") || strings.Contains(string(data), "PreferenceKey") {
 		t.Fatalf("preference keys must not reach the engine: %s", data)
 	}
 }

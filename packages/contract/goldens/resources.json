@@ -1812,6 +1812,7 @@
             "servers": [
               {
                 "name": "<connector-name>",
+                "display_name": "搜索",
                 "transport": "streamable-http",
                 "url": "https://gateway.invalid/mcp/search",
                 "headers": {
@@ -1877,6 +1878,7 @@
             "servers": [
               {
                 "name": "<connector-name>",
+                "display_name": "搜索",
                 "transport": "streamable-http",
                 "url": "https://gateway.invalid/mcp/search",
                 "headers": {
@@ -1952,6 +1954,7 @@
           "servers": [
             {
               "name": "<connector-name>",
+              "display_name": "搜索",
               "transport": "streamable-http",
               "url": "https://gateway.invalid/mcp/search",
               "headers": {

@@ -32,7 +32,7 @@
 - `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
 - `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron 平台回归、双机联调与 115 历史证据；记录首期及 rebase 后修正、真实 Desktop 重开与重验回归及测试包边界，保留历史诊断。
 - `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 历史重排、小帧回放、输入序号及两版 Electron/并发链路通过；Windows 实机与 v2 重新组包待完成。
-- `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定。
+- `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建总预算、OAuth 权限发现、回环登录和桌面返回路径。
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
 - `SESSION-REPORTING-PLAN.md`：会话上报和使用统计的方案决策。

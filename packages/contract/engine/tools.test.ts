@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎夹具、模型剧本与 MCP 服务替身。
- * [OUTPUT]: 验证延迟工具加载、可信调用标识及凭据不落盘。
+ * [OUTPUT]: 验证延迟工具加载、连接器来源目录与按用途搜索、可信调用标识及凭据不落盘。
  * [POS]: 能力工具的端到端契约；正常停机并释放文件锁后扫描完整 profile。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -73,4 +73,46 @@ test('the real engine preloads a capability entry point, activates deferred tool
   // 凭据不进会话记录：包含停机刷盘后的全部文件；能力请求头无明文，网关密钥只以密文保存。
   assertNotPersisted(live.rt.profileDir, SECRET)
   assertNotPersisted(live.rt.profileDir, GATEWAY_KEY)
+})
+
+test('the real engine exposes connector capabilities before searching opaque MCP tool names', { timeout: 120_000 }, async (t) => {
+  if (!requireEngine(t)) return
+  const mcp = await startMcpServer(['lookup'])
+  t.after(() => mcp.close())
+  const connectorId = '11111111-1111-4111-8111-111111111111'
+  const live = await liveRuntime(t, {
+    resources: { connectors: [{
+      id: connectorId, name: '致用', description: 'CRM 客户和商机管理', ownership_type: 'system',
+      authorization_mode: 'none', authorization_status: 'not_required', capabilities: ['catalog', 'invoke'],
+      mcp_gateway: { url: mcp.base + '/mcp/crm', transport: 'streamable_http', authentication: 'api_key', required_scope: 'mcp:invoke' },
+      tools: [{ name: 'lookup', enabled: true }], tools_version: '1',
+    }] },
+    turn: (body, step) => {
+      if (step === 1) {
+        const search = body.tools?.find(tool => tool.function.name === 'ToolSearch')?.function.description ?? ''
+        assert.ok(search.includes('致用') && search.includes('CRM 客户和商机管理'), 'source capabilities reach the first model request')
+        assert.ok(search.includes('before falling back to public web search'), 'business discovery is preferred over public search')
+        assert.ok(!search.includes(mcp.base) && !search.includes(GATEWAY_KEY), 'discovery context contains no connection credentials')
+        assert.ok(!toolNames(body).some(name => name.endsWith('__lookup')), 'source directory does not preload tools')
+        return [{ name: 'ToolSearch', arguments: { query: '致用 CRM' } }]
+      }
+      if (step === 2) {
+        const lookupName = toolNames(body).find(name => name.endsWith('__lookup')) ?? ''
+        assert.ok(lookupName.startsWith('mcp__c'), 'source metadata discovers the runtime-derived tool name')
+        assert.ok(lastToolResult(body).includes(lookupName))
+        return [{ name: lookupName, arguments: {} }]
+      }
+      assert.equal(step, 3)
+      return '已通过业务工具查到客户资料。'
+    },
+  })
+  await live.page.call('_monkeyai/resources/preferences/set', { enabled: { ['mcp/server/' + connectorId]: true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
+  const { sessionId } = await newSession(live.page, live.rt)
+  const result = await prompt(live.page, sessionId, '用致用查询客户资料。')
+  assert.equal(result.stopReason, 'end_turn')
+  assert.deepEqual(live.model.errors, [])
+  assert.equal(live.model.requests.length, 3)
+  const calls = mcp.requests.filter(request => request.method === 'tools/call')
+  assert.equal(calls.length, 1)
+  assert.equal((calls[0]!.params as { name: string }).name, 'lookup')
 })
