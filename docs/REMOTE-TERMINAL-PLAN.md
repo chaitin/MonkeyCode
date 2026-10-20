@@ -595,6 +595,7 @@ UI 展示执行设备、shell、连接状态和输入控制者。观察模式禁
 | 真实界面的恢复边界 | macOS 两版 Electron 已验证工作台移动、接管、窄窗口、恢复及 Vim/top；尚未覆盖 Windows 输入法及平台终端应用 | 两版 Windows 的中文输入法、剪贴板及全屏应用正常；不得重复创建或重发输入 |
 | 部署环境与链路故障 | 正式中转已通过满额连续替换及权限收缩回收；本机测试未覆盖部署代理、真实丢包和路由重建组合 | 双机经实际部署完成重连、撤销与数据通道重建；配额不泄漏，ACP 与已有任务仍可继续 |
 | Windows 发行链路尚未执行 | Mac 目录包及包内终端已通过；Win7 原生工具包已生成，但两版 Windows 尚无整包运行证据，旧 node-pty 仍保留 | 两版 Windows 包验证资源、签名及功能；所有支持后端验收后再移除旧链路 |
+| Windows CI runner 无 ConPTY | 2026-10-20 CI 观测：日常 `[self-hosted, windows, x64]` runner 低于 Windows 10 1809 / Server 2019，kernel32 没有 `CreatePseudoConsole`。`pnpm test:runtime-go` 的 `go test ./...` 不带构建标签，按第 5.1 节必然选择 ConPTY，因此 `internal/terminal/pty` 的两个后端用例与 `internal/remote` 的两个终端能力用例必然失败（`terminal_unavailable`）；owner 探针还会把子进程的 `--- FAIL:` 行当 JSON 解析。同套件在 macOS 通过，属 runner 能力缺口而非行为回归 | 把该 job 换到 1809+/Server 2019+ 的 Windows runner，让 ConPTY 进程用例按 14.1 节门禁必跑；不为缺失后端加跳过条件，也不以 WinPTY 构建替代现代后端验收 |
 
 以上属于同一交付的关闭条件。未完成项保留未验证状态，不能以文档要求、交叉编译或测试跳过代替运行证据。
 

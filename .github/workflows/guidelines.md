@@ -20,6 +20,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 Go 按 apps/runtime/go.mod 的 toolchain 行安装，Rust 按 rust-toolchain.toml 安装；发行任务关闭 pnpm 与 Go 缓存。
 契约、设计和真实引擎在 race 构建上各执行一次；桌面测试仍使用普通 runtime。
 Linux 在 Node 安装后执行终端 race、Chromium 界面及校准链路压力测试。现代 Windows 验证 ConPTY 界面与强制 WinPTY；win7 job 验证强制 WinPTY 和 Electron 22 界面。真实 Web 服务经 WS/yamux 驱动原生 PTY；这些 CI 定义仍须运行，不能代替 Win7 目标机验收。
+当前 `[self-hosted, windows, x64]` runner 是低于 Windows 10 1809 / Server 2019 的现代 Windows，kernel32 没有 CreatePseudoConsole。`pnpm test:runtime-go` 的 `go test ./...` 不带构建标签、必然选择 ConPTY，因此 `internal/terminal/pty` 的两个后端用例和 `internal/remote` 的两个终端能力用例会失败并报 `terminal_unavailable`；这是 runner 能力缺口，不是行为回归（同套件在 macOS 通过）。在同一 runner 上，owner 探针还会把子进程的 `--- FAIL:` 行当 JSON 解析，报 `invalid character '-'`，同样源于后端不可用。关闭条件是换到 1809+/Server 2019+ 的 Windows runner，不放宽断言、不给 ConPTY 用例加跳过条件。
 浏览器扩展与 Native Host 构建一次，烟测复用产物。
 quality 无需引擎子模块；test:package 只运行独立测试。
 integration 与 Win7 tag 的 test:win7-source 核对真实子模块的 PowerShell overlay 和 ripgrep 导入。
