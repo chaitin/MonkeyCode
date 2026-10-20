@@ -106,18 +106,19 @@ RUN "${DEVECO_HOME}/bin/hvigorw" --version \
 # AppWindowAdapterBind 等一一对应，版本错配会在运行时表现为 undefined is not callable。
 ADD vendor.hap-builder/electron-runtime.tar.gz /opt/harmonyos/
 
-# ── 4b. 放宽归档权限（兜底）───────────────────────────────────────────────
-# 两个归档若是华为原样（root:root、目录 0700、文件 0600），镜像以非 root 运行时连
-# clang、node_api.h、hap-sign-tool.jar 都打不开，而 Node 的 existsSync 只会说「不存在」。
-# 正确做法是在重建 vendor 归档时就把权限写对，这样本层是空操作、不额外占空间：
-#   tar --owner=1001 --group=1001 --mode='u+rwX,go+rX' -czf command-line-tools.tar.gz command-line-tools
-#   tar --owner=1001 --group=1001 --mode='u+rwX,go+rX' -czf electron-runtime.tar.gz electron-runtime
-# 归档没修时这里兜底放宽，代价是 chmod 触发 overlayfs copy-up，本层把 13 GB 文件再存一份
-# （镜像我盘约 26 GB）。a+rX 只给目录和已有执行位的文件加执行权限，普通资源文件不会变可执行。
+# ── 4b. 归档权限 ───────────────────────────────────────────────────────────
+# 两个归档必须在打包时就写好权限：华为原样是 root:root、目录 0700、文件 0600，
+# 镜像以非 root 运行时连 clang、node_api.h、hap-sign-tool.jar 都打不开，而 Node 的
+# existsSync 只会报「不存在」，看起来像 SDK 没装好。这里不 chmod —— 改权限会让
+# overlayfs 把 13 GB 文件 copy-up 成新的一层，镜像体积翻倍。归档按下面的参数重建：
+#   tar --owner=1001 --group=1001 --mode='u+rwX,go+rX,o-w' -czf command-line-tools.tar.gz command-line-tools
+#   tar --owner=1001 --group=1001 --mode='u+rwX,go+rX,o-w' -czf electron-runtime.tar.gz electron-runtime
+# 下面这条只做校验：归档还是老权限就立刻失败，不会悄悄产出一个只能 root 用的镜像。
 RUN set -eux; \
-    if [ -n "$(find /opt/harmonyos ! -perm -o+r -print -quit)" ]; then \
-      echo "vendor 归档仍是非 root 不可读，放宽 /opt/harmonyos（建议按 4b 的 tar 参数重打归档）"; \
-      chmod -R a+rX /opt/harmonyos; \
+    unreadable="$(find /opt/harmonyos ! -perm -o+r -print -quit)"; \
+    if [ -n "$unreadable" ]; then \
+      echo "vendor 归档不是 a+rX（例如 ${unreadable}）：按 Dockerfile.hap-builder 4b 的 tar 参数重建" >&2; \
+      exit 1; \
     fi
 
 # ── 5. Rust：两套工具链 + OHOS target ─────────────────────────────────────
