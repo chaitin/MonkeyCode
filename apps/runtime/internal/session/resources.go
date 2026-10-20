@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记，独立传递部署身份并纳入热更新指纹。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记，独立传递部署身份并纳入热更新指纹；会话用上的凭证记成新会话默认绑定。
  * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -557,7 +557,7 @@ func (r *Resources) connectorProblem(issues []map[string]any) string {
 				}
 			}
 		}
-		messages := map[string]string{"credential_selection_required": "请选择本会话使用的凭证", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用", "resolution_failed": "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置", "tool_name_unsupported": "工具名不被当前模型接受，请换用其他模型或联系管理员调整工具名"}
+		messages := map[string]string{"credential_selection_required": "有多份凭证，请在连接器菜单里选择本会话使用的一份", "authorization_required": "需要配置或重新授权凭证", "missing_connector": "所需工具已不可用", "tools_unavailable": "没有可用操作，请在设置中测试此凭证", "expert_unavailable": "专家依赖暂不可用", "resolution_failed": "连接或所选凭证已不可用，请在工具菜单中重新选择或刷新配置", "tool_name_unsupported": "工具名不被当前模型接受，请换用其他模型或联系管理员调整工具名"}
 		message, ok := messages[code]
 		if !ok {
 			message = "所选资源暂不可用"
@@ -682,6 +682,24 @@ func (r *Resources) rememberConnections(s *LiveSession, result *Resolved) {
 		next := previous.Clone()
 		next.ConnectorBindings = result.Bindings
 		r.deps.writeState(s, store.StatePatch{"resourcePreferences": next, "resourcePreferencesRevision": preferencesRevision(s) + 1})
+	}
+}
+
+// rememberBindings 把会话实际用上的凭证记成新会话的默认绑定；和记模型一样，只在新建成功和用户明确切换时记，
+// 恢复旧会话不记。不持锁调用；记下了就通知界面刷新配置。
+func (r *Resources) rememberBindings(bindings map[string]string) {
+	if r.deps.local == nil || len(bindings) == 0 {
+		return
+	}
+	changed, err := r.deps.local.RememberConnectorBindings(bindings)
+	if err != nil {
+		if r.deps.log != nil {
+			r.deps.log("remember credentials: " + err.Error())
+		}
+		return
+	}
+	if changed && r.deps.broadcast != nil {
+		r.deps.broadcast("_monkeyai/config/changed", map[string]any{})
 	}
 }
 

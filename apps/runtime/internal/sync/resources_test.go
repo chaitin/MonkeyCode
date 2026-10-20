@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ResourceSync 和技能包 HTTP 测试夹具。
- * [OUTPUT]: 验证目录缓存、按需准备、撤权和失效描述符重试。
+ * [OUTPUT]: 验证目录缓存、按需准备、撤权和失效描述符重试；连接器默认开关跟随记住的凭证。
  * [POS]: sync 资源目录与技能下载协作的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -295,5 +295,26 @@ func TestResourceCatalogSkipsMalformedSkillsWithoutRelaxingChecksumValidation(t 
 	}
 	if warnings.Load() != 1 {
 		t.Fatalf("malformed row logged %d times", warnings.Load())
+	}
+}
+
+// 独立授权连接器的默认开关：记住的凭证还可用就开，失效不回退到别的；没记过只有一份时自动选。
+func TestConnectorDefaultEnabledFollowsRememberedCredential(t *testing.T) {
+	credential := func(id string) map[string]any {
+		return map[string]any{"id": id, "authorization_status": "authorized", "mcp_gateway": map[string]any{}}
+	}
+	connector := map[string]any{"id": "docs", "authorization_mode": "independent", "credentials": []any{credential("work"), credential("personal")}}
+	if ConnectorDefaultEnabled(connector, nil) {
+		t.Fatal("several credentials without a remembered choice must stay off")
+	}
+	if !ConnectorDefaultEnabled(connector, map[string]string{"docs": "personal"}) {
+		t.Fatal("a remembered, still authorized credential turns the connector on")
+	}
+	if ConnectorDefaultEnabled(connector, map[string]string{"docs": "revoked"}) {
+		t.Fatal("a remembered credential that is gone must not fall back to another one")
+	}
+	connector["credentials"] = []any{credential("work")}
+	if !ConnectorDefaultEnabled(connector, nil) {
+		t.Fatal("a single credential is still automatic")
 	}
 }

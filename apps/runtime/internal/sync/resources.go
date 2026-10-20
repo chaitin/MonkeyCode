@@ -679,10 +679,21 @@ func AvailableCredentials(connector map[string]any) []map[string]any {
 	return out
 }
 
-// ConnectorDefaultEnabled 是连接器在新会话里默认开不开。
-func ConnectorDefaultEnabled(connector map[string]any) bool {
+// ConnectorDefaultEnabled 是连接器在新会话里默认开不开：独立授权的要能定下用哪份凭证——
+// 记住的绑定仍可用就用它，没记过则只有一份可用时自动选；记住的凭证已失效不回退到别的。
+func ConnectorDefaultEnabled(connector map[string]any, bindings map[string]string) bool {
 	if connector["authorization_mode"] == "independent" {
-		return len(AvailableCredentials(connector)) == 1
+		available := AvailableCredentials(connector)
+		id, _ := connector["id"].(string)
+		if bound := bindings[id]; bound != "" {
+			for _, credential := range available {
+				if credential["id"] == bound {
+					return true
+				}
+			}
+			return false
+		}
+		return len(available) == 1
 	}
 	return IsCallableConnector(connector)
 }

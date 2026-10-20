@@ -608,7 +608,7 @@ export default {
       builtin: 'Built-in tools', connections: 'Connectors', connectionCount: '{{count}} connections', empty: 'No connectors yet. Add one in settings.', manage: 'Manage connectors',
       back: 'Back to connectors', availableTools: 'Available tools', searchOperations: 'Search tools', noAvailableTools: 'No tools available',
       toolCount_one: '{{count}} tool', toolCount_other: '{{count}} tools',
-      needsAuthorization: 'This connector needs a new or reauthorized credential.', chooseCredential: 'Choose a credential', openSettings: 'Open connector settings',
+      needsAuthorization: 'This connector needs a new or reauthorized credential.', chooseCredential: 'Choose a credential', chooseCredentialHint_one: 'Pick the credential to use in this conversation:', chooseCredentialHint_other: 'This connector has {{count}} credentials. Pick one to use in this conversation:', openSettings: 'Open connector settings',
       configureCredential: 'Configure credentials', configureConnection: 'Configure credentials for {{name}}',
       beforeStart: 'File and command tools follow the current permission mode. You can adjust individual tools here after starting the conversation.', discover: 'Available tools appear after connecting.',
     },

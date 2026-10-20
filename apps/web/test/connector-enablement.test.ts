@@ -362,17 +362,25 @@ for (const scope of ['draft', 'session'] as const) {
   })
 }
 
-test('composer requires an explicit credential choice when several credentials are available', async t => {
-  const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] }), false, 'session')
-  await f.openTools()
-  await f.click(f.toggle())
-  assert.equal(f.button('settings.credentials.enable').disabled, true)
-  assert.deepEqual(f.sessionWrites, [], 'an unresolved credential must not enable the session')
-  await f.click([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(element => element.textContent?.includes('Personal'))!)
-  await f.click(f.button('settings.credentials.enable'))
-  assert.deepEqual(f.credentialWrites, [['session', 'docs', 'personal']])
-  assert.deepEqual(f.writes, [])
-})
+for (const scope of ['draft', 'session'] as const) {
+  test(`composer ${scope} lists several credentials in the connector details and enables on choice`, async t => {
+    const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] }), false, scope)
+    await f.openTools()
+    await f.click(f.toggle())
+    // 有凭证可选只是没定：不弹设置页，进详情把凭证列出来选
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+    const options = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    assert.deepEqual(options.map(option => option.querySelector('.capability-name')?.textContent), ['Work', 'Personal'])
+    assert.equal(f.currentEnabled(), false, 'an unresolved credential must not enable the conversation')
+    assert.deepEqual(f.sessionWrites, []); assert.deepEqual(f.credentialWrites, [])
+    await f.click(options[1])
+    if (scope === 'session') assert.deepEqual(f.credentialWrites, [['session', 'docs', 'personal']])
+    else assert.deepEqual(f.changes, [{ kind: 'connector_credential', connectorId: 'docs', credentialId: 'personal' }])
+    assert.equal(f.currentEnabled(), true)
+    assert.deepEqual(f.writes, [], 'choosing a credential for one conversation never rewrites the defaults')
+    assert.equal(document.querySelector('[role="menuitemradio"]'), null, 'the picker gives way to the tool list once a credential is chosen')
+  })
+}
 
 test('composer does not silently replace an invalid saved binding with another available credential', async t => {
   const f = await fixture(t, connector({ credentials: [credential()] }), false, 'session')
@@ -380,11 +388,26 @@ test('composer does not silently replace an invalid saved binding with another a
   await act(async () => f.settings.setState({ sessionResources: { session: { ...state, preferences: { ...state.preferences, connector_bindings: { docs: 'revoked' } } } } }))
   await f.openTools()
   await f.click(f.toggle())
-  assert.ok(document.querySelector('[role="dialog"]'))
+  assert.equal(document.querySelector('[role="dialog"]'), null)
   assert.deepEqual(f.sessionWrites, [])
   assert.deepEqual(f.credentialWrites, [])
-  await f.click(f.button('settings.credentials.enable'))
+  const options = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+  assert.deepEqual(options.map(option => option.getAttribute('aria-checked')), ['false'], 'the remaining credential is offered, never preselected')
+  await f.click(options[0])
   assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
+})
+
+test('a remembered credential makes the connector usable in the next conversation without any prompt', async t => {
+  const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] }), undefined, 'draft')
+  assert.equal(f.nextConversationEnabled(), false)
+  // runtime 建会话后把用过的凭证记进全局偏好并推送配置
+  await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, connector_bindings: { docs: 'personal' } } } })))
+  assert.equal(f.nextConversationEnabled(), true, 'a remembered credential turns the connector on by default')
+  await f.openTools()
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+  await f.click(document.querySelector<HTMLElement>('[data-connector-id="server/docs"]')!)
+  assert.equal(document.querySelector('[role="menuitemradio"]'), null, 'nothing to pick: the remembered credential is in effect')
+  assert.equal(document.querySelector('[role="combobox"]')?.textContent, 'Personal')
 })
 
 test('an already enabled unauthorized connection offers a direct repair action instead of only retry', async t => {

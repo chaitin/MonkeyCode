@@ -5,6 +5,7 @@
  *           升级前按旧服务名记的连接器选择在激活时迁到服务键并写回，引擎接受的配置记下服务名到服务键的对照。
  *           目录中的模型协议变化后，延期配置应用会按新协议重算工具过滤。
  *           引擎替身可记录身份配置，供普通/单轮创建及恢复、热更新协议验证。
+ *           新建会话用上的凭证和会话里明确切换的凭证记成新会话默认绑定，恢复旧会话不记。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -313,6 +314,48 @@ func TestActivationMigratesLegacyConnectorChoices(t *testing.T) {
 	m.mu.Unlock()
 	if key != store.ConnectorServerKey(reportedConnector) {
 		t.Fatalf("accepted config must record server name to key, got %q", key)
+	}
+}
+
+// 和记住模型一样：新建会话解析出的凭证、会话里明确切换的凭证都成为之后新会话的默认；恢复旧会话不改默认。
+func TestUsedCredentialBecomesDefaultForNewSessions(t *testing.T) {
+	source := &connectorSource{}
+	source.publish(independentConnector(connectorKept, credentialKept, credentialExtra))
+	m, _ := resourcesManager(t, source)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	remembered := func() map[string]string { return m.deps.Local.ResourcePreferences().ConnectorBindings }
+	restored := storedSession(t, m, map[string]string{connectorKept: credentialExtra})
+	if err := m.ensureActive(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	if got := remembered(); len(got) != 0 {
+		t.Fatalf("restoring an old session must not change the default credential, got %v", got)
+	}
+	if prefs := m.deps.Library.CapturePreferences(nil); prefs.Enabled[store.ConnectorEnabledKey(connectorKept)] {
+		t.Fatal("two credentials without a remembered choice must leave the connector off by default")
+	}
+	changes := []any{map[string]any{"kind": "connector_credential", "connectorId": connectorKept, "credentialId": credentialExtra}}
+	created, err := m.NewSession(ctx, t.TempDir(), map[string]any{"model": "fixture", "resourceChanges": changes}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := remembered(); got[connectorKept] != credentialExtra {
+		t.Fatalf("the credential chosen for a new session must become the default, got %v", got)
+	}
+	prefs := m.deps.Library.CapturePreferences(nil)
+	if prefs.ConnectorBindings[connectorKept] != credentialExtra || !prefs.Enabled[store.ConnectorEnabledKey(connectorKept)] {
+		t.Fatalf("the next new session must start with the remembered credential and the connector on, got %v %v", prefs.ConnectorBindings, prefs.Enabled)
+	}
+	live := m.Find(created["sessionId"].(string))
+	if live == nil {
+		t.Fatal("created session must be live")
+	}
+	if _, err := m.resources.change(ctx, live, store.PreferenceChange{Kind: "connector_credential", ConnectorID: connectorKept, CredentialID: credentialKept}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := remembered(); got[connectorKept] != credentialKept {
+		t.Fatalf("switching the credential inside a session must update the default, got %v", got)
 	}
 }
 

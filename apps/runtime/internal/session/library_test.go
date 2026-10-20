@@ -119,6 +119,7 @@ func (s *connectorSource) answer(input map[string]any) *resourcesync.ExpertManif
 	for _, id := range input["connector_ids"].([]string) {
 		requested[id] = true
 	}
+	bindings, _ := input["connector_bindings"].(map[string]string)
 	connectors := []map[string]any{}
 	for _, connector := range s.Connectors() {
 		id, _ := connector["id"].(string)
@@ -130,8 +131,15 @@ func (s *connectorSource) answer(input map[string]any) *resourcesync.ExpertManif
 			copied[key] = value
 		}
 		if copied["authorization_mode"] == "independent" {
+			// 像服务端一样：绑定了哪份就用哪份，没绑定用第一份
 			if credentials := listAny(copied["credentials"]); len(credentials) > 0 {
-				copied["credential_id"] = credentials[0].(map[string]any)["id"]
+				chosen := credentials[0].(map[string]any)["id"]
+				for _, item := range credentials {
+					if c, _ := item.(map[string]any); c != nil && c["id"] == bindings[id] {
+						chosen = c["id"]
+					}
+				}
+				copied["credential_id"] = chosen
 			}
 		}
 		connectors = append(connectors, copied)

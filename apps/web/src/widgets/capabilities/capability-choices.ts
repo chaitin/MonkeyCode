@@ -62,7 +62,7 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
     prefs.enabled['mcp/' + server.name] ??= server.enabled !== false
     prefs.tool_states[server.name] = { ...server.tool_states, ...prefs.tool_states[server.name] }
   }
-  for (const server of config.server.connectors) prefs.enabled['mcp/' + connectorServerKey(server.id)] ??= connectionDefaultEnabled(server)
+  for (const server of config.server.connectors) prefs.enabled['mcp/' + connectorServerKey(server.id)] ??= connectionDefaultEnabled(server, prefs.connector_bindings)
   for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + connectorServerKey(server.id)] = true }
   for (const change of changes) {
     if (change.kind === 'skill_selection') { for (const id of Object.keys(prefs.enabled)) if (id.startsWith('skill/')) delete prefs.enabled[id]; for (const id of change.ids) prefs.enabled[id] = true }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
- * [OUTPUT]: 提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间。
+ * [OUTPUT]: 提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成后记住所用模型与凭证。
  * [POS]: session 的创建边界；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -460,6 +460,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)
 	m.rememberModel(modelID)
+	m.resources.rememberBindings(prepared.Resolved.Bindings)
 	response := map[string]any{"cwd": cwd, "isDefaultWorkspace": isDefaultWorkspace, "model": modelID, "thinking": selectedThinking, "contextWindow": nil}
 	if info.MediaImageModelID != "" {
 		response["mediaImageModelId"] = info.MediaImageModelID

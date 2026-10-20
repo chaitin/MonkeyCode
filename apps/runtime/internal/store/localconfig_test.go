@@ -56,3 +56,29 @@ func TestConcurrentDraftAndProjectWritesKeepEveryEntry(t *testing.T) {
 		t.Fatalf("%d of %d projects survived", len(projects), n)
 	}
 }
+
+// 会话用过的凭证记成新会话默认：只写有变化的条目，非法 ID 跳过，已有的默认开关原样保留。
+func TestRememberConnectorBindingsKeepsOtherDefaults(t *testing.T) {
+	local := NewLocalConfig(t.TempDir(), bytes.Repeat([]byte{7}, 32), false)
+	connector, credential, other := "11111111-1111-4111-8111-111111111111", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	if _, err := local.SetResourcePreferences(ResourcePreferences{Enabled: map[string]bool{ConnectorEnabledKey(connector): false}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := local.RememberConnectorBindings(map[string]string{connector: credential, "not an id": credential})
+	if err != nil || !changed {
+		t.Fatalf("first remembered credential must be written, changed %v err %v", changed, err)
+	}
+	got := local.ResourcePreferences()
+	if got.ConnectorBindings[connector] != credential || len(got.ConnectorBindings) != 1 {
+		t.Fatalf("only valid bindings are remembered, got %v", got.ConnectorBindings)
+	}
+	if enabled, set := got.Enabled[ConnectorEnabledKey(connector)]; !set || enabled {
+		t.Fatalf("remembering a credential must not touch the explicit default switch, got %v", got.Enabled)
+	}
+	if changed, err := local.RememberConnectorBindings(map[string]string{connector: credential}); err != nil || changed {
+		t.Fatalf("an unchanged binding must not rewrite preferences, changed %v err %v", changed, err)
+	}
+	if changed, err := local.RememberConnectorBindings(map[string]string{connector: other}); err != nil || !changed || local.ResourcePreferences().ConnectorBindings[connector] != other {
+		t.Fatalf("the latest credential wins, changed %v err %v bindings %v", changed, err, local.ResourcePreferences().ConnectorBindings)
+	}
+}

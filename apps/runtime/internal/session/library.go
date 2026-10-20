@@ -1302,7 +1302,7 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 			id, _ := connector["id"].(string)
 			key := store.ConnectorEnabledKey(id)
 			if _, set := result.Enabled[key]; !set {
-				result.Enabled[key] = resourcesync.ConnectorDefaultEnabled(connector)
+				result.Enabled[key] = resourcesync.ConnectorDefaultEnabled(connector, result.ConnectorBindings)
 			}
 		}
 	}

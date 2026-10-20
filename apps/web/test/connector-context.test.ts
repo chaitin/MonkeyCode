@@ -29,10 +29,27 @@ test('only one valid credential is automatic; explicit selections never fall bac
   const c = fixture().server.connectors[0]
   assert.equal(context.connectionDefaultEnabled(c), false)
   assert.equal(context.selectedCredential(c, {}), undefined)
+  // 上次用过的凭证还可用：默认开；它失效了不回退到另一份
+  assert.equal(context.connectionDefaultEnabled(c, { connector: 'b' }), true)
+  assert.equal(context.connectionDefaultEnabled(c, { connector: 'gone' }), false)
   c.credentials = c.credentials.slice(0, 1)
   assert.equal(context.connectionDefaultEnabled(c), true)
   assert.equal(context.selectedCredential(c, {})?.id, 'a')
   assert.equal(context.selectedCredential(c, { connector: 'b' }), undefined)
+  assert.equal(context.connectionDefaultEnabled(c, { connector: 'b' }), false)
+})
+test('a remembered credential resolves the draft without any choice', () => {
+  const catalog = fixture()
+  catalog.resourcePreferences.connector_bindings = { connector: 'b' }
+  const prefs = draftPreferences(catalog, [])
+  assert.equal(prefs.enabled['mcp/server/connector'], true)
+  const row = toolChoices(catalog, prefs).connections[0]
+  assert.equal(row.credential.selectedId, 'b'); assert.equal(row.issue, undefined)
+  assert.deepEqual(row.tools.map((t: any) => t.name), ['b_read'])
+  catalog.resourcePreferences.connector_bindings = { connector: 'gone' }
+  const stale = draftPreferences(catalog, [])
+  assert.equal(stale.enabled['mcp/server/connector'], false, 'a stale remembered credential neither enables nor falls back')
+  assert.equal(toolChoices(catalog, stale).connections[0].issue, 'credentialRequired')
 })
 
 test('capability discovery and loading never appear as user-controlled builtin tools', () => {

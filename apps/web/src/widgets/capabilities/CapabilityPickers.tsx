@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
- * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择。
- * [POS]: composer 能力菜单的交互视图；未满足凭证条件时交回协调器打开配置。
+ * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
+ * [POS]: composer 能力菜单的交互视图；没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
@@ -194,8 +194,14 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
   }, [activeKey])
   useEffect(() => { if (view?.kind === 'connection' && !connection) setView(null) }, [activeKey, Boolean(connection)])
   const open = (next: ConnectorView, search: string) => { restore.current = next; setToolQuery(search); setView(next) }
+  const unresolved = (item: ToolConnection) => Boolean(item.credential && !item.credential.choices.some(credential => credential.id === item.credential!.selectedId))
   const saveConnection = (item: ToolConnection, enabled: boolean) => {
-    if (enabled && (item.issue === 'authorizationRequired' || item.credential && !item.credential.choices.some(credential => credential.id === item.credential!.selectedId))) return onConfigureConnection(item)
+    if (enabled && item.credential?.choices.length && unresolved(item)) {
+      // 有凭证可选只是还没定：进详情就地选，选中即启用；不弹设置页
+      if (!(view?.kind === 'connection' && view.id === item.id)) open({ kind: 'connection', id: item.id }, '')
+      return Promise.resolve()
+    }
+    if (enabled && (item.issue === 'authorizationRequired' || unresolved(item))) return onConfigureConnection(item)
     return props.onChange({ ...item.change!, enabled })
   }
 
@@ -218,8 +224,8 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
           {t('capabilities.tools.configureCredential')}
         </DropdownMenuItem>}
       </div> : <>
-        {credential && (credential.choices.length > 1 || needsCredential) && <CredentialChoices value={credential} disabled={props.disabled || props.loading} onChange={async change => { await props.onChange(change); setToolQuery('') }} />}
-        {needsCredential ? <p className="capability-empty">{t('capabilities.tools.chooseCredential')}</p> : <>
+        {needsCredential ? <CredentialPicker value={credential!} disabled={props.disabled || props.loading} onChange={async change => { await props.onChange(change); setToolQuery('') }} /> : <>
+          {credential && credential.choices.length > 1 && <CredentialChoices value={credential} disabled={props.disabled || props.loading} onChange={async change => { await props.onChange(change); setToolQuery('') }} />}
           {connection?.issue && <Issue value={connection.issue} />}
           <div className="capability-tools-heading">{t('capabilities.tools.availableTools')}</div>
           <Search section="tools" query={toolQuery} onChange={setToolQuery} label={t('capabilities.tools.searchOperations')} />
@@ -252,6 +258,26 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
       {!visibleBuiltin.length && !visibleConnections.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.tools.empty')}</p>}
     </div>
   </Panel>
+}
+
+/** 凭证还没定时的详情正文：把每份凭证列成单选项，选中即为本次对话绑定并启用；小下拉加空白看不出要在哪选。 */
+function CredentialPicker({ value, disabled, onChange }: { value: NonNullable<ToolConnection['credential']>; disabled?: boolean; onChange: ChoiceProps['onChange'] }) {
+  const { t } = useTranslation()
+  const [pending, setPending] = useState<string | null>(null)
+  return <>
+    <p className="capability-credential-hint">{t('capabilities.tools.chooseCredentialHint', { count: value.choices.length })}</p>
+    <DropdownMenuRadioGroup value={value.choices.some(item => item.id === value.selectedId) ? value.selectedId : ''} aria-label={t('settings.credentials.select')} onValueChange={id => {
+      const credentialId = String(id)
+      if (!credentialId || pending) return
+      setPending(credentialId)
+      void Promise.resolve().then(() => onChange({ kind: 'connector_credential', connectorId: value.connectorId, credentialId })).catch(notifyError).finally(() => setPending(null))
+    }}>
+      {value.choices.map(item => <DropdownMenuRadioItem key={item.id} value={item.id} disabled={disabled || Boolean(pending)} closeOnClick={false} label={item.name} className="capability-choice">
+        <span className="capability-initial" aria-hidden="true">{pending === item.id ? <Spinner className="size-3.5" /> : item.name.slice(0, 1).toLocaleUpperCase()}</span>
+        <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span></span>
+      </DropdownMenuRadioItem>)}
+    </DropdownMenuRadioGroup>
+  </>
 }
 
 function CredentialChoices({ value, disabled, onChange }: { value: NonNullable<ToolConnection['credential']>; disabled?: boolean; onChange: ChoiceProps['onChange'] }) {

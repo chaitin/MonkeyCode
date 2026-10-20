@@ -223,6 +223,12 @@
   border-bottom: 1px solid var(--border);
   margin-bottom: 8px;
 }
+.capability-credential-hint {
+  padding: 4px 8px 8px;
+  font-size: var(--text-xs);
+  line-height: 17px;
+  white-space: normal;
+}
 .capability-tools-heading {
   padding: 4px 8px 8px;
   color: var(--muted-foreground);

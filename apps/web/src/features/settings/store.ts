@@ -390,7 +390,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (!connector) throw new Error('Connector is no longer available')
       const id = 'mcp/' + connectorServerKey(connector.id)
       if (prefs.enabled[id] !== undefined) return prefs
-      return { ...prefs, enabled: { ...prefs.enabled, [id]: connectionDefaultEnabled(connector) } }
+      return { ...prefs, enabled: { ...prefs.enabled, [id]: connectionDefaultEnabled(connector, prefs.connector_bindings) } }
     }),
     setToolEnabled: (server, name, enabled) => changeResources(p => ({ ...p, tool_states: { ...p.tool_states, [server]: { ...p.tool_states[server], [name]: enabled } } })),
     setBuiltinToolEnabled: (name, enabled) => changeResources(p => ({ ...p, builtin_tools: {

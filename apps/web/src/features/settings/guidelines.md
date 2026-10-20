@@ -6,7 +6,7 @@
 
 - `ResourceAvatar.tsx`：专家头像、连接器图标；经 runtime 取 data URL 并按账号和路径缓存，取不到时显示占位。
 - `ResourceToggle.tsx`：资源和工具开关；可注入启用前检查，保存期间禁用并统一报错。
-- `connector-context.ts`：可用凭证、默认启用与绑定解析规则；显式绑定失效不回退。
+- `connector-context.ts`：可用凭证、默认启用与绑定解析规则；能定下凭证（记住的绑定或唯一可用）才默认开，显式绑定失效不回退。
 - `connector-setup.ts`：保存一次凭证配置请求及启用回调；菜单卸载后交给页面弹窗继续。
 - `removed-skills.ts`：显示运行时的技能移除通知；按通知标识和时效去重。
 - `localized.ts`：服务端资源多语言的展示投影与多语言检索文本；编辑、保存和命令名仍用原文。

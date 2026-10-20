@@ -49,7 +49,7 @@ export function ToolsSection() {
     ...(config?.server.connectors ?? []).map(connector => ({
       id: 'server/' + connector.id, name: connector.name, category: resourceCategory(connector, userId),
       search: [resourceSearchText(connector), connector.user?.name, ...(connector.tools ?? []).map(tool => tool.name)].filter(Boolean).join(' '),
-      defaultUse: config?.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] ?? connectionDefaultEnabled(connector), tags: connector.tags, value: { kind: 'server' as const, connector },
+      defaultUse: config?.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] ?? connectionDefaultEnabled(connector, config?.resourcePreferences.connector_bindings), tags: connector.tags, value: { kind: 'server' as const, connector },
     })),
     ...(config?.mcp ?? []).map(server => ({
       id: 'local/' + server.name, name: server.name, category: 'mine' as const, search: [server.command, server.url].filter(Boolean).join(' '),
@@ -103,7 +103,7 @@ export function ToolsSection() {
                 <DropdownMenuItem onClick={() => setTools({ connector })}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
                 {connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
               </ResourceActions>
-              <ResourceToggle id={'mcp/' + connectorServerKey(connector.id)} name={connector.name} defaultEnabled={connectionDefaultEnabled(connector)} size="default" beforeEnable={async () => {
+              <ResourceToggle id={'mcp/' + connectorServerKey(connector.id)} name={connector.name} defaultEnabled={connectionDefaultEnabled(connector, config.resourcePreferences.connector_bindings)} size="default" beforeEnable={async () => {
                 if (connector.authorization_mode !== 'independent' || availableCredentials(connector).length) return true
                 // 固定关闭偏好，避免新增唯一凭证后默认规则提前启用连接器。
                 if (config.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] !== false) await setResourceEnabled('mcp/' + connectorServerKey(connector.id), false)

@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
 // [OUTPUT]: 提供 LocalConfig、资源路径及偏好和 MCP 配置校验函数。
-// [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据；读出资源选择时迁移旧版连接器键。
+// [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据；读出资源选择时迁移旧版连接器键；会话用过的凭证记成新会话的默认绑定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -253,6 +253,34 @@ func (l *LocalConfig) SetResourcePreferences(value ResourcePreferences) (Resourc
 		return ResourcePreferences{}, err
 	}
 	return clean, l.patch(map[string]any{"resources": clean, "skillSelectionVersion": 2})
+}
+
+// RememberConnectorBindings 记住会话实际用上的凭证，作为之后新会话的默认绑定（和记住模型一个思路）；
+// 返回是否真的改了。ID 不合法的条目跳过，其余默认选择原样保留。
+func (l *LocalConfig) RememberConnectorBindings(bindings map[string]string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	current := l.storedResourcePreferences()
+	changed := false
+	for id, credential := range bindings {
+		cleanID, err := ResourceID(id)
+		if err != nil {
+			continue
+		}
+		cleanCredential, err := ResourceID(credential)
+		if err != nil {
+			continue
+		}
+		if current.ConnectorBindings[cleanID] == cleanCredential {
+			continue
+		}
+		current.ConnectorBindings[cleanID] = cleanCredential
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	return true, l.patch(map[string]any{"resources": current})
 }
 
 // DisplayPreferences 是展示偏好；缺省开启工具小结。

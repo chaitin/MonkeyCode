@@ -586,7 +586,7 @@ export default {
       builtin: '内置工具', connections: '连接器', connectionCount: '{{count}} 个连接', empty: '还没有连接器，可前往设置添加。', manage: '管理连接器',
       back: '返回连接器', availableTools: '可用工具', searchOperations: '搜索工具', noAvailableTools: '暂无可用工具',
       toolCount: '包含 {{count}} 个工具',
-      needsAuthorization: '此连接器需要添加或重新授权凭证。', chooseCredential: '选择要使用的凭证', openSettings: '打开连接器设置',
+      needsAuthorization: '此连接器需要添加或重新授权凭证。', chooseCredential: '选择要使用的凭证', chooseCredentialHint: '这个连接器有 {{count}} 份凭证，选一份用于本次对话：', openSettings: '打开连接器设置',
       configureCredential: '配置凭证', configureConnection: '配置 {{name}} 的凭证',
       beforeStart: '文件、命令行等内置工具遵循当前权限模式。开始对话后，可以在这里逐项调整。', discover: '连接后显示可用工具。',
     },

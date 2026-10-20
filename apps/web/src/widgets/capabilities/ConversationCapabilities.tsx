@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置目录、会话偏好、草稿变更回调与凭证配置请求入口。
  * [OUTPUT]: 导出 ConversationCapabilities，组合能力菜单并提交当前对话的资源选择。
- * [POS]: composer 的能力协调器；配置前保留全局有效默认值，启用动作只写当前对话。
+ * [POS]: composer 的能力协调器；配置前保留全局有效默认值，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -92,7 +92,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
       onEnable: credentialId => change({ kind: 'connector_credential', connectorId: credential.connectorId, credentialId }) })
     props.onCloseMenu()
   }
-  const blockedConnection = tools.connections.find(connection => connection.selected && connection.credential && !connection.credential.choices.some(credential => credential.id === connection.credential!.selectedId))
+  // 已开启却一份可用凭证都没有：顶部给修复入口。有凭证可选只是没定的，在连接器详情里就地选，不另给按钮
+  const blockedConnection = tools.connections.find(connection => connection.selected && connection.credential && !connection.credential.choices.length)
   const failure = (error || state?.error) && <div role="alert" className="flex items-center gap-2 text-xs text-destructive"><span className="min-w-0 flex-1">{error || state?.error}</span><Button size="xs" variant="ghost" onClick={refresh}>{t('session.retry')}</Button></div>
   const feedback = (loading = common.loading) => <>
     {failure}
