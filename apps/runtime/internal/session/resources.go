@@ -34,7 +34,7 @@ import (
 const NewSessionPreparationMs = 120_000
 
 type pendingStamp struct {
-	identity     engine.AgentIdentity
+	identity     string
 	preferences  int64
 	catalog      int64
 	capabilities int64
@@ -72,7 +72,7 @@ type resourcesDeps struct {
 	broadcast  func(method string, params any)
 	log        func(line string)
 	apiKey     func() string
-	identity   func() *engine.AgentIdentity
+	identity   func() string
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
@@ -175,9 +175,9 @@ func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.Re
 	return r.deps.capabilities.Decorate(config, preferences, scope)
 }
 
-func (r *Resources) identity() *engine.AgentIdentity {
+func (r *Resources) identity() string {
 	if r.deps.identity == nil {
-		return nil
+		return ""
 	}
 	return r.deps.identity()
 }
@@ -621,9 +621,7 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 
 func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
 	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
-	if identity := r.identity(); identity != nil {
-		stamp.identity = *identity
-	}
+	stamp.identity = r.identity()
 	if r.deps.capabilities != nil {
 		stamp.capabilities = r.deps.capabilities.Revision()
 	}

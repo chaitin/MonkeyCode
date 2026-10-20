@@ -61,7 +61,7 @@ type Deps struct {
 	EnsureEngine   func(ctx context.Context) error
 	Closing        func() bool
 	InteractionRPC func(Client) bool
-	Identity       func() *engine.AgentIdentity
+	Identity       func() string
 	// Capabilities 把在线能力装进会话；为空时没有能力系统
 	Capabilities *Capabilities
 	// Resources 是账号资源目录（没登录时为 nil）；SyncCatalogs 立即同步一次服务端目录；ModelsCatalog 给出模型清单与目录是否就绪

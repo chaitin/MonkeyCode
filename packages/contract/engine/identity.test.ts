@@ -18,7 +18,7 @@ for (const protocol of ['openai_chat_completions', 'openai_responses'] as const)
       files: { [path]: jsonFile({ product_name: ' 团队助手 ', workspace_name: ' 研发团队 ', prompt: unexpected, api_key: unexpected }) },
     } })
     const created = await newSession(live.page, live.rt)
-    const check = async (sessionId: string, name: string, workspace: string) => {
+    const check = async (sessionId: string, name: string, team: string) => {
       const before = live.model.requests.length
       assert.equal((await prompt(live.page, sessionId, 'Who are you?')).stopReason, 'end_turn')
       const requests = live.model.requests.slice(before)
@@ -26,7 +26,8 @@ for (const protocol of ['openai_chat_completions', 'openai_responses'] as const)
       for (const request of requests) {
         const instructions = request.messages.filter(message => message.role === 'system' || message.role === 'developer')
           .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n')
-        assert.ok(instructions.includes(JSON.stringify({ product_name: name, workspace_name: workspace })), 'current server labels are model-visible instructions')
+        assert.ok(instructions.includes(JSON.stringify({ product_name: name, team_name: team })), 'current server labels are model-visible instructions')
+        assert.ok(!instructions.includes('"workspace_name"'), 'wire field name does not reach the model')
         assert.equal(instructions.split('# Product identity').length, 2, 'exactly one current identity block')
         assert.ok(!instructions.includes(unexpected), 'only the two public label fields cross the boundary')
       }

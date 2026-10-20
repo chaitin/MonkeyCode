@@ -43,7 +43,7 @@ export interface ModelMessage {
 export interface ModelRequest {
   model: string
   stream?: boolean
-  tools?: { function: { name: string } }[]
+  tools?: { function: { name: string; description?: string } }[]
   messages: ModelMessage[]
 }
 

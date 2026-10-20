@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
- * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新服务端品牌身份；按系统错误码保留非空工作区。
+ * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新品牌并由客户端生成身份说明字符串交给 Agent；按系统错误码保留非空工作区。
  * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -226,13 +226,13 @@ func New(opts Options) (*App, error) {
 		Engine:        eng,
 		Store:         a.store,
 		Library:       a.library,
-		Identity: func() *engine.AgentIdentity {
+		Identity: func() string {
 			if a.configSync != nil {
 				if branding := a.configSync.Branding(); branding != nil {
-					return &engine.AgentIdentity{ProductName: branding.ProductName, WorkspaceName: branding.WorkspaceName}
+					return productIdentityPrompt(branding.ProductName, branding.WorkspaceName)
 				}
 			}
-			return &engine.AgentIdentity{ProductName: controlplane.DefaultProductName}
+			return productIdentityPrompt(controlplane.DefaultProductName, "")
 		},
 		Models:     a.models,
 		Local:      a.local,

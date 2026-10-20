@@ -15,7 +15,7 @@
 - `load-running.json`：载入执行中会话的协议期望。
 - `projector-storage.json`：投影持久化的期望数据。
 - `projector-v1.json`：原始事件投影的期望结果。
-- `resources.json`：模型与资源配置下发期望，资源快照包含配置版本。
+- `resources.json`：模型与资源配置下发期望，资源快照包含配置版本，引擎 MCP 配置携带连接器展示名称。
 - `run-once.json`：单轮会话生命周期期望。
 - `session-lifecycle.json`：会话创建、修改和删除期望，协商终端解析配置 v2，模式通知包含配置版本。
 - `storage-session.json`：会话存储格式期望。

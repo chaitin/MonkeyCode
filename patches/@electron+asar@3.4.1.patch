@@ -1,0 +1,37 @@
+diff --git a/lib/disk.js b/lib/disk.js
+--- a/lib/disk.js
++++ b/lib/disk.js
+@@ -65,6 +65,15 @@
+         stream.on('end', () => resolve());
+     });
+ }
++// The archive is only complete once the write stream has flushed: end() returns the stream
++// itself, so callers used to resume while the tail of the file was still buffered.
++function closeStream(out) {
++    return new Promise((resolve, reject) => {
++        out.once('finish', () => resolve(out));
++        out.once('error', reject);
++        out.end();
++    });
++}
+ const writeFileListToStream = async function (dest, filesystem, out, lists, metadata) {
+     const { files, links } = lists;
+     for (const file of files) {
+@@ -85,7 +96,7 @@
+         const link = await wrapped_fs_1.default.readlink(file.filename);
+         await createSymlink(dest, filename, link);
+     }
+-    return out.end();
++    return closeStream(out);
+ };
+ async function writeFilesystem(dest, filesystem, lists, metadata) {
+     const out = await createFilesystemWriteStream(filesystem, dest);
+@@ -123,7 +134,7 @@
+         // the symlink needs to be recreated outside in .unpacked
+         await createSymlink(dest, file.filename, file.link);
+     }
+-    return out.end();
++    return closeStream(out);
+ }
+ function readArchiveHeaderSync(archivePath) {
+     const fd = wrapped_fs_1.default.openSync(archivePath, 'r');

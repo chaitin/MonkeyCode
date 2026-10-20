@@ -50,3 +50,21 @@ corepack pnpm --filter @monkeyai/web exec node --test test/markdown.test.ts
 
 `apps/web/test/mermaid-rendering.test.ts` 使用实际 Mermaid 与渲染器，覆盖中英文标签、显式换行、
 长文本自动换行、明暗主题和弹窗复制后的行位置。JSDOM 仅代替浏览器的文本测量和 stylesheet API。
+
+## @electron/asar 3.4.1：归档写完再返回
+
+`@electron/asar@3.4.1.patch` 修复 `createPackage()` 在数据写完之前就返回的问题。
+
+`lib/disk.js` 的 `writeFileListToStream` 和 `streamFilesystem` 结尾都写成 `return out.end()`。
+`WriteStream.end()` 返回的是流对象本身，不是 Promise，所以 `await createPackage()` 拿到控制权时，
+写流尾部可能还在缓冲区里没落盘。紧接着读归档的调用方——例如
+`apps/desktop/scripts/installer-payload-defines.mjs` 的 `asarPackageVersion()`——会读到截断的文件头，
+拿到 `null` 而不是版本号。
+
+补丁把两处改成 `closeStream()`：等 `finish` 事件再 resolve，出错时 reject。行为其余部分不变。
+
+本机复现（同一份输入，只改读取时机）：不打补丁时 20 次里有 4 次读到不完整的归档（577 字节的包只写了 539 字节）；
+打完补丁后 20 次全部完整。`apps/desktop/scripts/installer-payload-defines.test.mjs` 在打补丁前连跑 5 次 5 次失败，
+打补丁后连跑 5 次全过。
+
+依赖精确固定为 `3.4.1`；后续升级时应确认上游已把写流结束改成可等待，再删除补丁。

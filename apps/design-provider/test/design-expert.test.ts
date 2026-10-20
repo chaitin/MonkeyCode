@@ -9,7 +9,7 @@ import { EXPERT_DIR, startDesign } from './harness.ts'
 test('bundled expert separates deployment identity from design responsibilities and technical identifiers', () => {
   const prompt = readFileSync(join(EXPERT_DIR, 'prompt.md'), 'utf8')
   assert.match(prompt, /^# Design Expert\n/)
-  assert.match(prompt, /产品名称与所属工作区以运行时提供的 Product identity 为准/)
+  assert.match(prompt, /产品名称与所属团队名称以运行时提供的 Product identity 为准/)
   assert.match(prompt, /不改写工具标识或用户作品的品牌/)
   assert.match(prompt, /资深数字产品设计师/)
   assert.match(prompt, /mcp__monkeyai_browser__browser_tabs/)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好和能力专家清单。
- * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端规则与技能带多语言展示文本。
+ * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；连接器携带工具发现用的展示名称和用途。
  * [POS]: session 的资源编目与身份来源；会话和统计适配读取其快照。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1841,6 +1841,7 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 	servers := []engine.MCPServer{}
 	for _, server := range locals {
 		server.PreferenceKey = server.Name
+		server.DisplayName = server.Name
 		server.Name = names.Local[server.Name]
 		servers = append(servers, server)
 	}
@@ -1884,8 +1885,22 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 		fingerprint := []byte("[" + jsonText(connector["credential_id"]) + "," + jsonText(credentialRevision) + "," + jsonText(configRevision) + "," + jsonText(connector["tools_version"]) + "," + resourcesync.ToolsJSON(connector) + "]")
 		gateway, _ := connector["mcp_gateway"].(map[string]any)
 		gatewayURL, _ := gateway["url"].(string)
+		displayName, _ := connector["name"].(string)
+		description, _ := connector["description"].(string)
+		// 解析结果可能只含连接信息，展示元数据从同 ID 的账号目录补齐。
+		for _, known := range connectors {
+			if known["id"] == id {
+				if displayName == "" {
+					displayName, _ = known["name"].(string)
+				}
+				if description == "" {
+					description, _ = known["description"].(string)
+				}
+				break
+			}
+		}
 		enabled := len(tools) > 0
-		servers = append(servers, engine.MCPServer{Name: serverName, Transport: "streamable-http", URL: gatewayURL, Headers: map[string]string{"Authorization": "Bearer " + gatewayKey, "X-MonkeyAI-Resource-Version": hashHex(fingerprint)}, Enabled: &enabled, ToolFilter: filter, Connector: &engine.MCPConnector{ID: id, Provider: id}, PreferenceKey: store.ConnectorServerKey(id), DroppedTools: dropped})
+		servers = append(servers, engine.MCPServer{Name: serverName, DisplayName: displayName, Description: description, Transport: "streamable-http", URL: gatewayURL, Headers: map[string]string{"Authorization": "Bearer " + gatewayKey, "X-MonkeyAI-Resource-Version": hashHex(fingerprint)}, Enabled: &enabled, ToolFilter: filter, Connector: &engine.MCPConnector{ID: id, Provider: id}, PreferenceKey: store.ConnectorServerKey(id), DroppedTools: dropped})
 	}
 	// 服务名按分配规则不会重复；万一重复，留第一个，引擎遇到重名会拒绝整份配置
 	unique := map[string]bool{}

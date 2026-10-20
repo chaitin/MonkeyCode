@@ -70,7 +70,7 @@
 | 字段 | 类型 | 必填 | 语义 |
 |---|---|:--:|---|
 | `revision` | number | ✓ | 每会话单调递增，从 `(meta.resourceRevision ?? 0) + 1` 起。引擎在快照里回显生效到哪一版 |
-| `identity` | `{ product_name: string; workspace_name: string }` | | 当前部署的对外产品名与工作区名，来源为服务端公开品牌接口；不作为可关闭的规则，不含任意提示词或凭据 |
+| `identity` | `string` | | 客户端构造的完整身份说明；服务端只提供产品名与团队名数据，不提供任意提示词或凭据；不作为可关闭的规则 |
 | `rules` | `EngineResourceRef[]` | ✓ | 全量。团队规则在前、个人在后，保留各组内的源顺序 |
 | `skills` | `EngineResourceRef[]` | ✓ | 全量，但排除当前专家自带的技能（已打进专家包） |
 | `experts` | `EngineResourceRef[]` | ✓ | 全量，选中的那个排在数组末尾 |
@@ -79,11 +79,11 @@
 
 ### 部署身份的传递与更新
 
-Runtime 直接无凭据读取 `GET /api/auth/v1/branding`，只取现有 `product_name`、`workspace_name`；不跟随重定向，正文上限 64 KiB、请求上限 5 秒。缓存仅在当前账号的 Runtime 内存中；失败保留同服务器最后有效值，首次失败及空产品名使用与界面一致的默认品牌，空工作区名表示未指定。
+Runtime 直接无凭据读取 `GET /api/auth/v1/branding`，只取现有 `product_name`、`workspace_name`，由客户端生成完整身份说明字符串，其中 JSON 使用 `product_name` 与 `team_name`，再写入引擎的 `resource_config.identity`；不跟随重定向，正文上限 64 KiB、请求上限 5 秒。缓存仅在当前账号的 Runtime 内存中；失败保留同服务器最后有效值，首次失败及空产品名使用与界面一致的默认品牌，空团队名表示未指定。
 
 普通/单轮会话创建、恢复及普通用户输入前重新读取；配置定时刷新也独立读取，品牌变化不依赖模型目录版本。`resources.go` 在最终配置中加入身份，并把身份纳入配置指纹和失败重试戳：只改品牌也会递增 revision 更新所有活动顶层会话，不能错误复用旧请求。单轮临时会话使用创建时的身份快照。
 
-引擎将身份作为独立的动态 `Product identity` 上下文加入每次模型请求，不改变固定系统提示的签名边界，不写入聊天历史。前台/后台及保留后经 SendMessage 续跑的子 Agent 读取同一实时身份；包括 `explore`、`plan`、`verification`、`code-reviewer`、`ohmyagent-guide` 等省略项目规则的类型。品牌更新在下次模型请求生效，已发出的请求不会被改写。恢复与模型切换重新使用当前配置，不从旧对话里的产品名推断身份。
+客户端负责身份区块的标题、JSON 转义及身份约束；引擎只接收 `identity` 字符串并动态注入每次模型请求，不解析品牌字段、不生成品牌说明，不改变固定系统提示的签名边界，不写入聊天历史。`workspace_name` 只保留在服务端品牌接口边界，不出现在身份说明中。前台/后台及保留后经 SendMessage 续跑的子 Agent 读取同一实时身份；包括 `explore`、`plan`、`verification`、`code-reviewer`、`ohmyagent-guide` 等省略项目规则的类型。品牌更新在下次模型请求生效，已发出的请求不会被改写。恢复与模型切换重新使用当前配置，不从旧对话里的产品名推断身份。
 
 产品身份不替换专家职责或子 Agent 的工作名/类型，不推断组织所有权、模型供应商或额外能力，也不自动套用到用户作品的品牌。引擎版本、目录、工具名称及包名仍是技术标识，不随品牌改名。
 
@@ -101,6 +101,7 @@ Runtime 直接无凭据读取 `GET /api/auth/v1/branding`，只取现有 `produc
 | 字段 | 类型 | 语义 |
 |---|---|---|
 | `name` | string | 引擎服务名，也是模型看到的 `mcp__<name>__<工具>` 前缀，由运行时派生、不持久化：本机 MCP 的名字只含字母、数字、`_`、`-` 时原样用，否则为 `l` + 哈希；服务端 connector 为 `c` + 6 位哈希，撞名逐档加长（`session/servernames.go`，见 [MCP 工具名方案](MCP-TOOL-NAME-PLAN.md)） |
+| `display_name / description` | string | 工具发现的展示名称与用途；本机保留原始名称，服务端从解析结果取值、缺失时按 ID 从账号目录补齐。不改变工具身份、权限或预加载策略 |
 | `transport` | `'stdio' \| 'streamable-http'` | |
 | `command` / `args` / `env` | string / string[] / Record | stdio 用 |
 | `url` / `headers` | string / Record | streamable-http 用 |
@@ -112,6 +113,10 @@ Runtime 直接无凭据读取 `GET /api/auth/v1/branding`，只取现有 `produc
 `ToolFilter` = `{ whitelist?: string[]; blacklist?: string[] }`。`builtin_tools` 经 `toolFilter()` 校验：去重排序、两个键都在，拒绝 `mcp__` 前缀与 `CapabilitySearch` / `ToolSearch` / `ToolLoad` / `SkillSearch` / `SkillLoad` / `Skill` / `Workflow` / `StructuredOutput` 这些基础设施工具名。界面不提供它们的开关；读取旧账号、会话和专家配置时移除历史黑白名单中的这些名称，新写入仍严格拒绝。
 
 Desktop 使用 Agent 进程内的能力索引，按会话下发 `resource_config`。`CapabilitySearch` 同时发现工具与技能，每条结果包含 `type`、`id`、`generation` 和 `load_with`：工具交给 `ToolLoad`，技能交给 `SkillLoad`，版本从对应结果取值。界面区分两种结果并展示加载目标。`ToolSearch` / `SkillSearch` 仍用于明确类型的搜索，`Skill` 保留为历史别名。
+
+当前引擎的 `ToolSearch` 说明展示已授权 MCP 的精简来源目录：服务标识、展示名称和用途，不枚举所有工具或完整参数。名称与用途也参与工具索引检索，使派生的短服务名不丢失业务语义。目录按服务名稳定排序，总预算 16 KiB，展示名称/描述分别最多 256/1024 字节，UTF-8 安全截断，超限明确提示；元数据以 JSON 转义并标记为数据而非指令。连接地址、headers/env 不作为来源字段，误填进名称或描述的已知连接凭据及常见认证值先脱敏再索引。用户点名业务系统或请求相关内部业务数据时，指引优先使用已加载的业务工具或通过 `ToolSearch` 发现，不拿公开网页搜索代替私有数据；已有公开研究工具的普通网页检索不强制增加工具搜索。
+
+来源目录、索引与主/子 Agent 共用最新权限视图；禁用、删除、改名及用途更新在后续模型请求/搜索生效。只改展示元数据不重连；新增连接器仍需完成连接与 `tools/list` 才能发现具体工具。远端工具目录版本变化通过 `X-MonkeyAI-Resource-Version` 变化触发重连发现；仅上游静默新增工具、没有目录同步/连接刷新，不保证立即可见。
 
 创建和恢复会话时，Runtime 可同时传顶层 `preload_tools`（Engine 接口中的 `preloadTools`）。预加载清单来自本会话明确设为 true 的 MCP 单工具开关，并经过服务器启用状态、白名单、黑名单和专家约束过滤；默认启用整个连接器不代表预加载它的全部工具。Desktop 浏览器还预加载已授权的 `browser_tabs` 入口，其余浏览器工具按需加载。宿主 MCP 配置在创建/恢复请求中即下发，拿到真实 Session ID 并确认引擎接受后才登记浏览器执行权限。预加载只发现和装载 Schema，不执行工具，不制造聊天记录；指定工具不存在或连接失败时沿用引擎创建失败语义。
 
