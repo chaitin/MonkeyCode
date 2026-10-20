@@ -1,5 +1,5 @@
 # [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎、鸿蒙构建镜像与带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互与文件网络，运行时集成使用 race；鸿蒙预检工具链并编译原生组件。
+# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互与文件网络，运行时集成使用 race；鸿蒙预检工具链并编译原生组件；全局设置 Go/npm 国内镜像。
 # [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，鸿蒙复用发版镜像，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 校验代码，并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
@@ -19,6 +19,14 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+# 国内 runner 到官方源不稳：proxy.golang.org 超时、registry.npmjs.org 经常断流。
+# 放在顶层对所有 job 生效；cargo 没有等价的环境变量（[source] 表不支持），由各 job 自己写 config.toml。
+# 校验保持默认开启：goproxy.cn 代理 sumdb，npmmirror 同步上游 tarball 的 integrity，关闭只会掩盖投毒。
+env:
+  GOPROXY: https://goproxy.cn,direct
+  GOSUMDB: sum.golang.google.cn
+  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
 
 jobs:
   check:
