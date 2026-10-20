@@ -426,7 +426,8 @@ export interface HostApi {
   saveSlideDeck(scope: WorkspaceScope, fileName: string): Promise<{ saved: boolean; path?: string }>
   /**
    * 当前设备工作台的运行时地址与短期 token，页面用它经 WebSocket 连 /acp；本机目标由宿主按需启动。
-   * 远程握手失败可提交 rejectedToken 重新核验当前票据；不能改变页面目标，过期失败不使新票据失效。
+   * 远程建连前或握手失败时，可用 rejectedToken 提交当前票据以核验端点和文件域名。
+   * 不能改变页面目标；宿主已更新票据时复用新结果，旧票据的迟到请求不使新票据失效。
    * 拉不起来时 reject 错误码（no_active_account、runtime_failed、runtime_not_ready 等）。浏览器版没有本地运行时，返回 null。
    */
   getRuntimeEndpoint(rejectedToken?: string): Promise<RuntimeEndpoint | null>

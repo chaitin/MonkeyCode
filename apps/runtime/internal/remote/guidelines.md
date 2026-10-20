@@ -14,7 +14,7 @@
 - `files_test.go`：HTTP/HTTPS 真实中转文件签发、无 ticket 读取、Range、共享 origin 活动内容隔离及撤销。
 - `file_client_test.go`：显式启用 Node 夹具后，经真实 TLS/yamux 验证中文、空格、百分号与井号路径；Desktop 经设备代理读取并保存，同连接 ticket 轮换保留文件授权，另一连接不能复用 grant。
 - `device_client_test.go`：显式启用 Node 夹具后，真实 Desktop 缓存经 TLS/yamux 重开二十次只占一个连接；撤销当前连接后重验并恢复读取。
-- `endpoint_test.go`：真实 WS/WSS/yamux 连到 App 的既有会话；验证修改、跨两个完整租约周期的续租、数据重建、故障宽限和撤销；续租用例保留 CI 调度余量；夹具可选接收 runtime 日志。
+- `endpoint_test.go`：真实 WS/WSS/yamux 连到 App 的既有会话；可装配完整发布服务，验证修改、跨两个完整租约周期的续租、数据重建、故障宽限和撤销；续租用例保留 CI 调度余量；夹具可选接收 runtime 日志。
 - `terminal_test.go`：真实中转与 Web 服务验证创建、shell 输出经伪终端返回、保活、接管、尺寸与关闭；浏览器执行目标可用的 Vim/top，核对 Unicode 文件与工作台移动。
 - `terminal_replay_test.go`：可控字节源积累 1500 个小事件，通过产品 WebSocket 和原生浏览器完整回放；不以模拟 ACK 代替渲染。
 - `session_reads_test.go`：真实 TLS/yamux 的大历史、工具全文与只读队列；验证原文和设备身份，控制连接继续可用。
@@ -23,9 +23,11 @@
 - `terminal_pressure_test.go`：按往返中位数校准 100 Mbps/50 ms 链路（单程延迟不超过设定，调度停顿抬高的少数样本不再把延迟压低），失败时列出每次校准；在此链路下的 64 MiB 上传下载、SSE 与 PTY 并发及控制 P95；负载不足时输出终端状态与 runtime 记下的终端协议失败原因、错误码、首个连接错误和最近输出，避免 EOF 覆盖原始错误。
 - `approval_pressure_test.go`：独立引擎发起真实审批；通过操作接口回答，核对磁盘中的完成状态及引擎收到的唯一答案。
 - `config_reads_test.go`：真实 TLS/yamux 验证大配置数据读取、设置回执、设备身份及资源管理权限。
-- `service.go`：本机远程开关、状态、授时诊断及账号启停；先断开访问，再保存关闭状态与同步撤销。
-- `service_run.go`：身份恢复、条件撤销与发布重连；控制 ready 落盘后消费临时恢复意图，状态代次拒绝迟到结果；进入错误时把原因码和具体错误写日志。
+- `service.go`：本机远程开关、状态、授时诊断及账号启停；在线刷新合并为有界发现请求，关闭先断开访问，再保存状态与同步撤销。
+- `service_run.go`：身份恢复、条件撤销与发布重连；能力及地址变化重新协商；保存开启状态的设备在发现失效后关闭访问并退避恢复，身份和撤销错误停止重试；公钥原地刷新，迟到结果按代次丢弃。
 - `service_test.go`：真实中转验证恢复握手失败后重试、控制确认后不再恢复后续撤销，以及启停、重连、离线关闭与重新登录。
+- `service_refresh_test.go`：发现异常关闭访问后自动恢复、旧服务兼容、刷新合并及撤销/暂停/关闭竞争；未知能力和临时网络故障保留连接。
+- `service_capabilities_test.go`：真实中转与 App 验证定时和主动能力增减，旧 ACP 失效、原生终端保活及只读权限隔离。
 
 执行密钥复用 profile 数据密钥封装，独立于 OAuth 换发。
 状态文件不保存 boot、活动连接或恢复撤销的临时意图。

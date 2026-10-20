@@ -1,6 +1,6 @@
 // [INPUT]: 依赖服务状态代次、可信发现、设备开关和 endpoint 生命周期。
-// [OUTPUT]: 执行可取消的身份恢复、撤销重试、发布重连与公钥刷新。
-// [POS]: Service 的后台协调循环；网络等待不持有状态锁，控制 ready 落盘后才消费恢复意图。
+// [OUTPUT]: 执行可取消的身份恢复、撤销重试、发布重连及发现异常后的退避恢复。
+// [POS]: Service 的后台协调循环；在线能力变化重建隧道，沿用授权和开关，控制 ready 落盘后才消费恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
 
@@ -16,6 +16,8 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/tunnel"
 )
 
+var errEndpointChanged = errors.New("remote endpoint configuration changed")
+
 func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 	delay := s.opts.RetryMin
 	for ctx.Err() == nil && s.current(generation) {
@@ -26,8 +28,16 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 		if err == nil {
 			return
 		}
+		// 已核验的配置变化正常重连，不报授权故障，也不重新恢复已撤销的发布。
+		if errors.Is(err, errEndpointChanged) {
+			delay = s.opts.RetryMin
+			continue
+		}
 		status := s.Status()
 		status.Reason = serviceReason(err)
+		if errors.Is(err, ErrUnsupported) {
+			status.Supported = false
+		}
 		// 界面只认原因码；具体错误只进日志，排查时才知道是握手、租约还是时钟
 		if s.opts.Log != nil {
 			s.opts.Log("remote access: " + status.Reason + ": " + err.Error())
@@ -38,7 +48,10 @@ func (s *Service) run(ctx context.Context, generation uint64, restore bool) {
 			status.Phase = "error"
 		}
 		s.update(generation, status)
-		if terminalServiceError(err) {
+		// 已保存的开启意图允许重新发现；身份、凭据和撤销错误仍终止恢复。
+		retryDiscovery := status.Device != nil && status.Device.Enabled &&
+			(errors.Is(err, ErrUnsupported) || errors.Is(err, controlplane.ErrRuntimeMetadata) || errors.Is(err, controlplane.ErrRuntimeUpgrade))
+		if terminalServiceError(err) && !retryDiscovery {
 			return
 		}
 		wait := delay + time.Duration(rand.Int64N(int64(delay/4+1)))
@@ -89,6 +102,9 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 	}
 	if metadata == nil {
 		status := s.Status()
+		if status.Device != nil && status.Device.Enabled {
+			return ErrUnsupported
+		}
 		status.Phase = "unsupported"
 		status.Supported = false
 		s.update(generation, status)
@@ -171,8 +187,8 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 		return err
 	}
 	s.update(generation, ServiceStatus{Phase: "online", Supported: true, Device: &value})
-	keys := time.NewTicker(time.Minute)
-	defer keys.Stop()
+	discovery := time.NewTicker(s.opts.DiscoveryInterval)
+	defer discovery.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -183,25 +199,38 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 				err = tunnel.ErrClosed
 			}
 			return err
-		case <-keys.C:
-			fresh, err := s.opts.Discover(ctx)
-			if err != nil {
-				continue
-			}
-			if fresh == nil || !fresh.Features["runtime_relay"] {
-				return ErrUnsupported
-			}
-			if fresh.ServerID != metadata.ServerID {
-				return ErrIdentity
-			}
-			if fresh.BridgeURL != metadata.BridgeURL || fresh.FilesOrigin != metadata.FilesOrigin {
-				return tunnel.ErrClosed
-			}
-			if err := endpoint.UpdateSigningKeys(fresh.SigningKeys); err != nil {
-				return err
-			}
+		case <-discovery.C:
+		case <-s.refresh:
+		}
+		if err := s.refreshEndpoint(ctx, generation, endpoint, metadata); err != nil {
+			return err
 		}
 	}
+}
+
+func (s *Service) refreshEndpoint(ctx context.Context, generation uint64, endpoint *Endpoint, metadata *controlplane.RuntimeMetadata) error {
+	fresh, err := s.opts.Discover(ctx)
+	if ctx.Err() != nil || !s.current(generation) {
+		return context.Canceled
+	}
+	if err != nil {
+		// 临时网络故障保留现有连接，访问租约仍独立核验；不兼容或无效声明停止访问。
+		if terminalServiceError(err) {
+			return err
+		}
+		return nil
+	}
+	if fresh == nil || !fresh.Features["runtime_relay"] || !fresh.Features["desktop_managed"] {
+		return ErrUnsupported
+	}
+	if fresh.ServerID != metadata.ServerID {
+		return ErrIdentity
+	}
+	if fresh.BridgeURL != metadata.BridgeURL || fresh.FilesOrigin != metadata.FilesOrigin || fresh.Features["terminal_ws"] != metadata.Features["terminal_ws"] {
+		// 能力绑定在每次 ACP initialize 上；关闭旧访问后，客户端重连取得新能力。
+		return errEndpointChanged
+	}
+	return endpoint.UpdateSigningKeys(fresh.SigningKeys)
 }
 
 func serviceReason(err error) string {

@@ -236,6 +236,10 @@ VT 状态保留当前主屏幕、备用屏幕、最多 2000 行滚动历史及�
 
 控制面在既有发现文档中新增布尔能力位 `monkeyai_runtime.features.terminal_ws: true`。现有 `features` 对应 Go 的 `map[string]bool`，不能使用数字 1，也不在 `monkeyai_runtime` 顶层另放同名字段。
 
+在线 runtime 每分钟重新发现，也响应本机状态页的主动刷新。`terminal_ws` 改变时重新建立隧道，已有工作台沿原重连流程重新 initialize，不需要重新登录或切换远程访问开关。撤回能力会关闭旧访问，但不结束已有 PTY；能力恢复后仍通过 get/attach 续接同一终端，不重新创建 shell。签名公钥更新或未知能力位变化不要求重建隧道。
+
+已开启设备遇到无效发现声明时，先停止访问再退避发现；恢复校验通过后才能重新发布。明确撤销、身份改变和凭据失效不自动恢复。控制端重新建立 ACP 前先核验宿主当前票据及文件域名，再绑定终端和文件能力。
+
 发现结果由执行端 Go runtime 读取。`remote.Endpoint` 保存经过校验、绑定当前 server 和 endpoint 的能力快照，并随其 ACP 连接上下文交给 App 的终端能力判断。不能直接把可变全局 metadata 当作每条连接的协商结果，也不把功能位写成新的授权 scope。
 
 runtime 按连接生成 `initialize.agentCapabilities._meta.terminal`：

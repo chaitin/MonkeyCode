@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 会话连接、请求预算与远程数据能力；绑定/清理文件引用验证，远程握手失败最多核验换票一次。
+ * [OUTPUT]: 会话连接、请求预算与远程数据能力；绑定和清理文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。
  * [POS]: 当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -199,6 +199,12 @@ let generation = 0
 async function openChannel(signal: AbortSignal, opened: { close?: () => void; endpoint?: RuntimeEndpoint }): Promise<() => acp.Stream> {
   let endpoint = await host.getRuntimeEndpoint()
   signal.throwIfAborted()
+  // 先取得当前票据，再沿原逻辑连接核验。有效票据也可能绑定升级前的文件域名。
+  // 两步之间若宿主已完成更新，可复用它的新结果；不能让旧连接的 token 跳过更新后的缓存。
+  if (endpoint?.target?.transport === 'relay') {
+    endpoint = await host.getRuntimeEndpoint(endpoint.token)
+    signal.throwIfAborted()
+  }
   // 运行时刚崩溃时宿主可能还给出旧地址：连不上就再问一次，地址变了再试，没变就算这次失败，由调用方按自己的节奏重连
   let tried: RuntimeEndpoint | null = null
   let refreshed = false

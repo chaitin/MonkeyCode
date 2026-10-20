@@ -165,7 +165,7 @@
 
 - `account-avatar.test.ts`：回归场景包括：the account avatar comes through the host and falls back to the default picture（头像经宿主抓成 data URL、同一地址只抓一次，没地址或抓不到时显示默认头像，失败不缓存、下次挂载再试）。
 - `account-section.test.ts`：回归场景包括：退出登录过的账号当场标出来，点它走的是重新登录；退出登录要先确认，取消不退，确认后回到登录页。
-- `acp-connection.test.ts`：实际 SDK 验证连接协商、远程请求大小、通知隔离与 HTTP 资源分流；超限后连接仍可查询。远程握手仅核验换票一次，持续失败不能无限重试。
+- `acp-connection.test.ts`：实际 SDK 与 Desktop 票据缓存验证重连前文件域名刷新、在途旧续期及账号切换隔离；覆盖请求大小和 HTTP 资源分流，握手失败最多额外核验一次。
 - `acp-timeout.test.ts`：回归场景包括：request timeouts follow the method policy。
 - `attachment-image.test.ts`：图片按需读取、缩放保存与文件身份变化回归；迟到响应不替换另一设备的图片。
 - `auth-servers.test.ts`：验证手动地址规范化、空值与历史账号地址回填，不默认选择固定服务器。

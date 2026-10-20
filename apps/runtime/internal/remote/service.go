@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备身份、用户开关、服务端发现、条件撤销和 endpoint。
-// [OUTPUT]: 提供本机远程状态、显式启停、账号暂停和进程关闭。
+// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新、账号暂停和进程关闭。
 // [POS]: Desktop 托管执行端的生命周期入口；状态代次隔离迟到网络结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -18,7 +18,10 @@ import (
 
 var ErrUnsupported = errors.New("remote_access_unsupported")
 
-const serviceChangeTimeout = 15 * time.Second
+const (
+	serviceChangeTimeout     = 15 * time.Second
+	serviceDiscoveryInterval = time.Minute
+)
 
 type ServiceStatus struct {
 	Phase     string                `json:"phase"`
@@ -35,6 +38,8 @@ type ServiceOptions struct {
 	Changed  func(ServiceStatus)
 	RetryMin time.Duration
 	RetryMax time.Duration
+	// 默认每分钟刷新在线发现；测试可缩短周期。
+	DiscoveryInterval time.Duration
 }
 
 type Service struct {
@@ -48,6 +53,7 @@ type Service struct {
 	state      *State
 	status     ServiceStatus
 	closed     bool
+	refresh    chan struct{}
 }
 
 func NewService(options ServiceOptions) *Service {
@@ -58,7 +64,10 @@ func NewService(options ServiceOptions) *Service {
 	if options.RetryMax < options.RetryMin {
 		options.RetryMax = 30 * time.Second
 	}
-	return &Service{opts: options, binding: NewBinding(options.BindingOptions), status: ServiceStatus{Phase: "idle"}}
+	if options.DiscoveryInterval <= 0 {
+		options.DiscoveryInterval = serviceDiscoveryInterval
+	}
+	return &Service{opts: options, binding: NewBinding(options.BindingOptions), status: ServiceStatus{Phase: "idle"}, refresh: make(chan struct{}, 1)}
 }
 
 func (s *Service) Status() ServiceStatus {
@@ -127,10 +136,18 @@ func (s *Service) Start() {
 	go s.run(ctx, generation, false)
 }
 
-// Refresh 只重试尚未连接的服务，查看在线状态不会中断现有访问。
+// Refresh 在线时合并发现请求；配置不变就保留连接，未连接时沿用重试入口。
 func (s *Service) Refresh() {
-	status := s.Status()
-	if status.Phase != "online" && status.Phase != "connecting" && status.Phase != "checking" {
+	s.mu.Lock()
+	phase, closed := s.status.Phase, s.closed
+	if !closed && phase == "online" {
+		select {
+		case s.refresh <- struct{}{}:
+		default:
+		}
+	}
+	s.mu.Unlock()
+	if !closed && phase != "online" && phase != "connecting" && phase != "checking" {
 		s.Start()
 	}
 }

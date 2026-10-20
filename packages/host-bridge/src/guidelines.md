@@ -19,6 +19,8 @@
 - `uploads.ts`：原生上传准备、发送、逐块进度通知与回收接口；renderer 不能指定网络地址或凭据，进度只用于界面反馈。
 - `files.ts`：签名文件、保存计划、可撤销媒体代理及原生链接请求；链接保留资源/下载用途，界面不能指定原生保存路径。
 
+`getRuntimeEndpoint` 允许在远程建连前核验当前票据及文件域名，核验失败不回退缓存端点。
+
 公开品牌使用 `GET /api/auth/v1/branding`。
 响应字段为 `product_name` 和 `workspace_name`，后者是团队名称而不是文件系统工作区。
 Electron 由主进程请求，渲染进程只经 HostApi 查询。
