@@ -22,7 +22,11 @@ test('two session observers receive the same approval; the first answer closes t
   second.handle('session/request_permission', () => b.promise)
   const running = prompt(first, sessionId, 'tool:Bash:approved once')
   const received = (wire: typeof first) => wire.frames.some(frame => frame.direction === 'in' && frame.message.method === 'session/request_permission')
-  await first.until(() => received(first) && received(second), 'both observers received approval')
+  // until 只在自己这条连接收到帧时检查：两个观察者各等各的，否则后到的那个不会唤醒前者的等待
+  await Promise.all([
+    first.until(() => received(first), 'original observer received approval'),
+    second.until(() => received(second), 'second observer received approval'),
+  ])
   a.resolve(allow)
   await running
   await second.until(() => second.notifications('_monkeyai/session/request_cancelled').some(value => value.reason === 'answered_elsewhere'), 'losing prompt closed')
