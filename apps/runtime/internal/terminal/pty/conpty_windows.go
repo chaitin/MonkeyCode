@@ -1,7 +1,7 @@
 //go:build windows
 
 // [INPUT]: 依赖动态 ConPTY API、同步控制台管道与挂起创建的 Windows 进程。
-// [OUTPUT]: 提供 ConPTY 后端；清空子进程标准句柄，恢复子进程前绑定 kill-on-close Job。
+// [OUTPUT]: 提供 ConPTY 后端；低于 build 18309 报告不可用，清空子进程标准句柄，恢复子进程前绑定 kill-on-close Job。
 // [POS]: 现代 Windows 平台适配；不在加载包时解析 ConPTY，不替 Win7 选择后端。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -9,6 +9,7 @@ package pty
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"unsafe"
 
@@ -17,8 +18,14 @@ import (
 
 type conPTYBackend struct{}
 
+// node-pty 与 VS Code 同样只从 build 18309 起启用 ConPTY；1809 的实现存在输出、尺寸与关闭挂起缺陷。
+const minConPTYBuild = 18309
+
 func (conPTYBackend) Name() string { return "conpty" }
 func (conPTYBackend) Available() error {
+	if version := windows.RtlGetVersion(); version.BuildNumber < minConPTYBuild {
+		return fmt.Errorf("%w: windows build %d is older than %d", ErrUnavailable, version.BuildNumber, minConPTYBuild)
+	}
 	dll := windows.NewLazySystemDLL("kernel32.dll")
 	for _, name := range []string{"CreatePseudoConsole", "ResizePseudoConsole", "ClosePseudoConsole"} {
 		if err := dll.NewProc(name).Find(); err != nil {

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话查询、runtime 生命周期、PTY 后端与内存终端工厂。
-// [OUTPUT]: 提供默认终端查询、幂等创建和活动列表；只为已存在会话登记槽位。
+// [OUTPUT]: 提供默认终端查询、幂等创建和活动列表；后端不可用时记一行日志，只为已存在会话登记槽位。
 // [POS]: 每个 profile 的终端所有者；磁盘查询不持全局锁，断线不结束进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package terminal
@@ -119,6 +119,9 @@ func New(options Options) (*Manager, error) {
 	ctx, cancel := context.WithCancel(options.Context)
 	m := &Manager{options: options, ctx: ctx, cancel: cancel, id: uuid.NewString(), slots: map[string]*slot{}, instances: map[string]*instance{}, connections: map[string]*Connection{}, views: map[viewKey]*viewRecord{}}
 	m.backendErr = errors.Join(options.Backend.Available(), vt.Available())
+	if m.backendErr != nil && options.Log != nil {
+		options.Log("terminal backend unavailable: " + m.backendErr.Error())
+	}
 	return m, nil
 }
 

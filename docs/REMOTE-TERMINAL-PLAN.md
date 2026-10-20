@@ -145,7 +145,7 @@ close 也能关闭 starting 实例，并使用同一代次检查回收迟到结�
 | 执行环境 | 后端与约束 |
 | --- | --- |
 | macOS / Linux | Unix PTY；继续使用当前登录 shell 行为 |
-| 普通 Windows 发行物 | ConPTY；最低 Windows 10 1809、build 17763，或 Windows Server 2019，并检查所需 API 可用 |
+| 普通 Windows 发行物 | ConPTY；与 node-pty 一致要求 build 18309（Windows 10 1903）以上并检查所需 API 可用；1809 与 Windows Server 2019 不声明终端能力 |
 | Win7 SP1 x64 兼容发行物 | 固定 WinPTY；在现代 Windows 上运行兼容版时也使用此后端 |
 
 系统原生 ConPTY 不支持 Win7。[CreatePseudoConsole 要求](https://learn.microsoft.com/en-us/windows/console/createpseudoconsole) WinPTY 提供独立 DLL 与 agent，可用于旧 Windows。[WinPTY 项目](https://github.com/rprichard/winpty)
