@@ -417,6 +417,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # 检出目录的工作区属主来自 runner，容器里的 git 用的却是镜像用户：git 会以
+      # "dubious ownership" 拒绝所有操作，engine-source 等脚本读子模块指针时直接失败。
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
