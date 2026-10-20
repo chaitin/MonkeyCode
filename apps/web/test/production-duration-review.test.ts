@@ -55,22 +55,20 @@ test('production instructions stay concise without dropping per-video consent or
   for (const target of ['storyboard', 'film']) {
     const prompt = productionPrompt({ id: 'root' }, target)
     assert.ok(prompt.length < 4500, '制作提示不应重新堆叠重复规则')
-    assert.match(prompt, /单独payment确认本段视频/)
-    assert.match(prompt, /每次图片\/视频结果先进入本段组向用户展示/)
-    assert.match(prompt, /不能替用户判废、改拍或自动重生成/)
-    assert.match(prompt, /直接视频跳过生图和首帧验收/)
-    assert.match(prompt, /不猜默认或额外施加统一时长上限/)
+    assert.match(prompt, /复用原制作记录，以 read 为事实/)
+    assert.match(prompt, /Workflow\(status\)/)
+    assert.match(prompt, /使用 short-drama-(storyboard|video)-workflow/)
+    if (target === 'film') assert.match(prompt, /只生成当前片段.*不自动续作或装配整片/)
     assert.doesNotMatch(prompt, /任务4[–-]15秒|不合格不能进入视频/)
   }
 })
 
-test('production instructions keep initial estimates internal and do not edit headers to trigger reassessment', () => {
+test('storyboard entry leaves internal estimation and review to the native workflow', () => {
   const loader = createSourceLoader({})
   const { productionPrompt } = loader.load(loader.source('features/design-canvas/production-workflow.ts'))
   const prompt = productionPrompt({ id: 'root' })
-  assert.match(prompt, /初估只用于内部规划，不调用片长确认/)
-  assert.match(prompt, /已有可容纳完整内容的用户目标就沿用/)
-  assert.match(prompt, /不要为同步标题调用正文编辑工具/)
-  assert.match(prompt, /依据放折叠详情/)
-  assert.match(prompt, /复核静默执行/)
+  assert.match(prompt, /本次只生成到分镜为止，不进入视频制作/)
+  assert.match(prompt, /不再询问是否开始/)
+  assert.doesNotMatch(prompt, /recommended_duration_ms|targetDurationMs|review_timing/)
+  assert.match(prompt, /否则通过 Skill 加载并用 Workflow 选择 route/)
 })

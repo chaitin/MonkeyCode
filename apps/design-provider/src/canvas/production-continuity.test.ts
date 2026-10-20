@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseProduction, productionContinuityIssues, productionMediaPrompt, type CanvasProduction, type ProductionContinuity, type ProductionJob } from '@monkeyai/protocol'
+import { parseProduction, productionContinuityIssues, productionMediaPrompt, productionStartMatches, type CanvasProduction, type ProductionContinuity, type ProductionJob } from '@monkeyai/protocol'
 
 const before = { whiteCat: '白猫背对门蹲在蓝碗前', visitor: '深色虎斑猫在门外', bowl: '蓝碗内黄豆', layout: '门在白猫后方，柴堆靠左墙' }
 const after = { ...before, visitor: '深色虎斑猫停在白猫身后，未碰碗' }
@@ -33,19 +33,41 @@ test('a normal camera cut cannot replace beans, character identity or the entran
   }
 })
 
-test('every video needs an actual image first-frame role, not text, generic reference or a video node', () => {
+test('image-start modes require real first frames, while a last-frame-only mode needs no first frame', () => {
   for (const mode of ['text_to_video', 'last_frame_to_video', 'reference_image_to_video'] as const) {
     const p = fixture(), media = get(p, 'video-02').media!
     if (media.kind !== 'video') throw new Error('fixture')
     media.mode = mode
     media.references[0]!.role = mode === 'reference_image_to_video' ? 'reference_image' : 'last_frame'
-    assert.ok(codes(p).includes('production_first_frame_required'))
+    assert.equal(codes(p).includes('production_first_frame_required'), mode !== 'last_frame_to_video')
   }
   const p = fixture()
   const media = get(p, 'video-02').media!
   if (media.kind !== 'video') throw new Error('fixture')
   media.references[0]!.jobId = 'video-01'
   assert.ok(codes(p).includes('production_first_frame_unavailable'))
+})
+
+test('a start choice is not executable until all mode-specific frame roles are complete', () => {
+  const p = fixture(), video = get(p, 'video-02'), media = video.media!
+  if (media.kind !== 'video') throw new Error('fixture')
+  media.mode = 'first_last_to_video'
+  video.startChoice = { method: 'new_image', mode: media.mode }
+  assert.equal(productionStartMatches(video), false, '有首帧但无尾帧不能算起始方案已就绪')
+  const issue = productionContinuityIssues(p, []).find(issue => issue.code === 'production_first_frame_required')!
+  assert.match(issue.detail, /本段计划尾帧/)
+  assert.doesNotMatch(issue.detail, /多图参考/)
+  media.references.push({ role: 'last_frame', jobId: 'frame-01' })
+  assert.equal(productionStartMatches(video), true)
+  media.mode = 'image_to_video'; video.startChoice.mode = media.mode
+  assert.equal(productionStartMatches(video), false, '单图模式不接受混入尾帧')
+  media.references = [{ role: 'reference_image', jobId: 'frame-02' }]
+  media.mode = 'reference_image_to_video'; video.startChoice.mode = media.mode
+  assert.equal(productionStartMatches(video), false)
+  media.references[0]!.primary = true
+  assert.equal(productionStartMatches(video), true)
+  media.references.push({ role: 'reference_image', jobId: 'frame-01', primary: true })
+  assert.equal(productionStartMatches(video), false, '多图参考不能有两个主参考')
 })
 
 test('independent text-to-image keyframes are blocked for the same scene but a declared scene change is allowed', () => {

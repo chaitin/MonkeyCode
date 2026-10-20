@@ -52,6 +52,7 @@ const panels = await import('react-resizable-panels')
 let visible = false
 let sessionId = 's'
 let designSession = false
+let remote = false
 const Wrapper = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
 const Empty = () => null
 const brandingAuth = create(() => ({ account: { server: { kind: 'private' as const, url: 'https://a.invalid' } } }))
@@ -66,7 +67,7 @@ const prefWrites: Record<string, unknown>[] = []
 const prefs: Record<string, unknown> = { sidebarOpen: true, update(patch: Record<string, unknown>) { prefWrites.push(patch) } }
 let sidebarProps: { onResize?: (width: number) => void } = {}
 const dependencies: Record<string, unknown> = {
-  '@/services/host': { host: { features: hostFeatures } },
+  '@/services/host': { host: { features: hostFeatures }, windowTarget: () => remote ? { transport: 'relay' } : null },
   react: React,
   'react/jsx-runtime': require('react/jsx-runtime'),
   'react-resizable-panels': panels,
@@ -177,6 +178,28 @@ for (const kind of ['home', 'design'] as const) {
     assert.equal(container.querySelector('.workspace-stage-card'), null)
     assert.equal(container.querySelector('.workspace-chat-dock'), null)
     assert.ok(container.querySelector('textarea'), '页面内容仍存在')
+  })
+}
+
+for (const isRemote of [false, true]) {
+  test(`design workspace uses ${isRemote ? 'the history side panel remotely' : 'the main design surface locally'}`, async t => {
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    sessionId = 's'
+    designSession = true
+    remote = isRemote
+    visible = true
+    t.after(async () => {
+      await React.act(async () => root.unmount())
+      container.remove()
+      designSession = false
+      remote = false
+      visible = false
+    })
+    await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+    assert.equal(Boolean(container.querySelector('#workspace')), isRemote, '本机设计不能再挤出第三栏，远程历史仍需文件右栏')
+    assert.equal(container.querySelector('.workspace-stage-card'), null)
+    assert.ok(container.querySelector('textarea'), '设计页不能随工作区切换卸载')
   })
 }
 

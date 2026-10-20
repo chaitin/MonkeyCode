@@ -510,6 +510,8 @@ fn parse_styles(input: &[u8]) -> Result<Vec<Style>, ConvertError> {
                         current_border.clear();
                         current_edge = None;
                         current_edge_color = None;
+                        // 空边框也占用 borderId，不能让后续边框索引前移。
+                        borders.push(String::new());
                     }
                     b"left" | b"right" | b"top" | b"bottom" if section == Section::Borders => {
                         push_border_edge(
@@ -633,25 +635,20 @@ fn push_alignment(element: &BytesStart<'_>, style: Option<&mut Style>) {
     }
 }
 
-/// 追加一条边框 CSS；style 为空或 none 时跳过。
-fn push_border_edge(css: &mut String, edge: &str, style: Option<&str>, color: Option<&str>) {
+/// 预览中的已有边框统一为黑色细线；未设置边框的边仍使用默认灰色网格。
+fn push_border_edge(css: &mut String, edge: &str, style: Option<&str>, _color: Option<&str>) {
     let Some(spec) = style.and_then(border_line_style) else {
         return;
     };
-    let color = color.map(css_color).unwrap_or_else(|| "#000000".to_owned());
-    css.push_str(&format!("border-{edge}:{spec} {color};"));
+    css.push_str(&format!("border-{edge}:{spec} #000000;"));
 }
 
-/// XLSX 边框线型名到 CSS 线型的映射。
+/// 只归一化已有线型，不为 none 或未知线型补黑色边框。
 fn border_line_style(name: &str) -> Option<&'static str> {
     Some(match name {
-        "thin" | "hair" => "1px solid",
-        "medium" => "2px solid",
-        "thick" => "3px solid",
-        "double" => "3px double",
-        "dotted" => "1px dotted",
-        "dashed" | "dashDot" | "dashDotDot" | "mediumDashed" | "mediumDashDot"
-        | "mediumDashDotDot" | "slantDashDot" => "1px dashed",
+        "thin" | "hair" | "medium" | "thick" | "double" | "dotted" | "dashed" | "dashDot"
+        | "dashDotDot" | "mediumDashed" | "mediumDashDot" | "mediumDashDotDot"
+        | "slantDashDot" => "1px solid",
         _ => return None,
     })
 }
@@ -1495,15 +1492,60 @@ fn ods_cell_value(element: &BytesStart<'_>) -> Option<String> {
 /// 深色主题：仅在 `prefers-color-scheme: dark` 时生效。宿主把应用主题落成
 /// Electron `nativeTheme`，iframe 里的媒体查询因此能反映应用主题，不需要 URL 参数。
 ///
-/// 用 `filter: invert(1) hue-rotate(180deg)` 整页反色，而不是逐类覆盖颜色：产物里每个
+/// 用 `filter: invert(1) hue-rotate(180deg)` 对公式栏和表格区域反色，而不是逐类覆盖颜色：产物里每个
 /// 单元格都带内联 `color`/`background`（如默认 `color:#000000`），逐类规则要么被内联
-/// 压住、要么得用 `!important` 硬压而毁掉用户设的彩色文字。整页反色不改任何内联样式：
+/// 压住、要么得用 `!important` 硬压而毁掉用户设的彩色文字。区域反色不改任何内联样式：
 /// 反色把黑字变浅、浅底变深，`hue-rotate(180deg)` 再把色相转回，彩色单元格大致保持原色。
+/// Sheet 标签栏使用独立主题色，不参与反色，保证 Office 绿色在两种主题下保持可辨认。
 ///
-/// 选中态原本靠 `box-shadow: inset ... rgba(243,252,255,.58)` 的近白叠加，被整页反色后
-/// 变成近黑、看不出选中。这里不用「整块再反色」（那样选中区会变成刺眼的浅色块），改成把
-/// 叠加色换成深色半透明：反色后正好渲染成一层淡淡的浅色高光，可见但不扎眼；文字仍按原色相显示。
-const DARK_MODE_STYLE: &str = r##"<style>@media (prefers-color-scheme: dark){:root{color-scheme:dark}html,body{background:#0f1115}.app{filter:invert(1) hue-rotate(180deg)}.grid td.selected,.grid th.selected{background:transparent!important;box-shadow:inset 0 0 0 9999px rgba(0,0,0,.24)!important;outline:1px solid rgba(0,0,0,.6)!important;outline-offset:-1px}}</style>"##;
+/// 深色选区用反色前的 #055e2b，经过上述滤镜后接近页签的 #75ce9b。
+/// 内容选区只叠加中性灰；淡绿色仅用于选中标题，绿色边线只画在选区外缘，保留原文件的格式。
+const DARK_MODE_STYLE: &str = r##"<style>@media (prefers-color-scheme: dark){:root{color-scheme:dark}html,body{background:#0f1115}.formula,.viewer{background:#fff;filter:invert(1) hue-rotate(180deg)}.grid,.selection-outline{--selection-green:#055e2b}.grid th.selected{color:var(--selection-green)}}</style>"##;
+
+// 只定义预览控件与行列标题，不覆盖工作簿的单元格字体、填色或边框。
+const WORKBOOK_CHROME_STYLE: &str = r##"<style>
+.formula{display:flex;flex:none;align-items:center;gap:0;height:40px;padding:5px 12px;border-bottom:1px solid #e1e6e2;background:#fafbfa}
+.formula input,.formula textarea{height:28px;padding:4px 8px;border:1px solid transparent;border-radius:3px;outline:none;color:#35423a;font:13px/18px system-ui,"PingFang SC","Microsoft YaHei",sans-serif;box-shadow:none}
+.formula input{flex:none;width:72px;border-color:#d6ded8;background:#fff;font-weight:500;font-variant-numeric:tabular-nums;text-align:center}
+.formula textarea{flex:1;min-width:0;resize:none;overflow:auto;background:transparent;text-align:left}
+.formula textarea:hover{border-color:#dce3de;background:#fff}
+.formula input:focus-visible,.formula textarea:focus-visible{border-color:#82ac93;box-shadow:0 0 0 2px rgba(33,115,70,.12);background:#fff}
+.formula-symbol{display:flex;flex:none;align-items:center;justify-content:center;width:32px;height:18px;margin-left:10px;border-left:1px solid #dde3df;color:#7d8981;font:italic 15px Georgia,serif;user-select:none}
+.sheet{position:relative;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#bfc8c2 #f7f8f7}
+.grid th{background:#f3f3f3;color:#666;font:500 12px/1.3 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;text-align:center;font-variant-numeric:tabular-nums}
+.grid thead th{position:sticky;top:0;z-index:2;height:26px;padding:0 6px}
+.grid .row-number{position:sticky;top:auto;left:0;z-index:3;width:40px;padding:0 6px}
+.grid thead .grid-corner{left:0;z-index:4;cursor:default}
+.grid-corner::after{position:absolute;right:5px;bottom:5px;width:0;height:0;border-left:7px solid transparent;border-bottom:7px solid #b8c2bb;content:""}
+.grid thead th[data-c]:hover:not(.selected),.grid .row-number:hover:not(.selected){background:#e9eeeb;color:#46554b}
+</style>"##;
+
+const GRID_SELECTION_STYLE: &str = r##"<style>
+:root{color-scheme:light}
+.viewer,.grid{user-select:none}
+.grid{--selection-green:#217346}
+.grid td.selected{--selection-shade:rgba(0,0,0,.22);outline:none;box-shadow:inset 0 0 0 9999px var(--selection-shade)}
+.grid td.selection-anchor{--selection-shade:transparent}
+.grid.is-axis-selection td.selected{box-shadow:none}
+.selection-outline{position:absolute;z-index:1;pointer-events:none;--selection-green:#217346}
+.axis-selection-shade{position:absolute;inset:0;background-repeat:no-repeat}
+/* 折叠边框的坐标落在线条中心，向外各半像素才能与原网格重合，而非并排叠粗。 */
+.selection-outline::after{position:absolute;inset:-.5px;box-shadow:inset 0 0 0 1px var(--selection-green);content:""}
+.grid th.selected{background:#a0d4b7;color:#185c37;font-weight:500}
+.grid thead th.selected{border-bottom-color:var(--selection-green)}
+.grid .row-number.selected{border-right-color:var(--selection-green)}
+.formula,.formula input,.formula textarea{user-select:text}
+.grid thead th,.grid tbody th.row-number{cursor:pointer}
+</style>"##;
+
+const SHEET_TABS_STYLE: &str = r##"<style>
+.tabs{--sheet-bar:#f1f2f1;--sheet-text:#5f6361;--sheet-line:#d4d8d5;--sheet-hover:#e4e9e5;--sheet-active:#fff;--sheet-green:#217346;display:flex;align-items:flex-start;flex:none;gap:0;min-height:36px;padding:0 12px 4px;border-top:1px solid var(--sheet-line);background:var(--sheet-bar);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.tabs button{flex:none;min-width:72px;height:30px;padding:0 18px;border:1px solid transparent;border-top:0;border-radius:0 0 5px 5px;background:transparent;color:var(--sheet-text);font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}
+.tabs button:hover{background:var(--sheet-hover)}
+.tabs button.active{border-color:var(--sheet-line);background:var(--sheet-active);color:var(--sheet-green);font-weight:600;box-shadow:inset 0 -2px var(--sheet-green)}
+.tabs button:focus-visible{outline:2px solid var(--sheet-green);outline-offset:-4px}
+@media (prefers-color-scheme: dark){.tabs{--sheet-bar:#1c211e;--sheet-text:#b9c3bc;--sheet-line:#39443c;--sheet-hover:#2b352e;--sheet-active:#27382e;--sheet-green:#75ce9b}}
+</style>"##;
 
 fn render_html_data(sheets: &[Sheet]) -> String {
     let initial = sheets.iter().position(|sheet| !sheet.hidden).unwrap_or(0);
@@ -1583,36 +1625,91 @@ fn render_html_data(sheets: &[Sheet]) -> String {
         workbook.push_str("]}");
     }
     workbook.push_str("]}");
-    let template = r##"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;font:14px system-ui;color:#202532}*{box-sizing:border-box}.app{height:100vh;display:flex;flex-direction:column}.topbar,.formula,.tabs{flex:none;border-bottom:1px solid #e4e7ef;padding:8px 12px}.topbar{display:flex;justify-content:flex-end;gap:8px}.formula{display:flex;gap:8px;align-items:flex-start}.formula input,.formula textarea{border:1px solid #dfe3ec;border-radius:4px;padding:6px;text-align:left;height:32px}.formula input{width:70px}.formula textarea{flex:1;resize:none;text-align:left;vertical-align:top;overflow:auto}.viewer{flex:1;min-height:0}.sheet{display:none;height:100%;overflow:auto}.sheet.active{display:block}.grid{border-collapse:collapse;table-layout:fixed;width:max-content}.grid th,.grid td{border:1px solid #e4e7ef;padding:6px 8px;white-space:nowrap;vertical-align:middle}.grid th{position:sticky;top:0;background:#f8f9fc;color:#737b8c;z-index:2}.grid .row-number{position:sticky;left:0;background:#f8f9fc;z-index:3;width:48px}.grid td.selected{background:#dfe5ff;outline:1px solid #635bff}.tabs{display:flex;gap:6px;overflow:auto}.tabs button{padding:6px 12px;border:1px solid #dfe3ec;background:white;border-radius:5px}.tabs button.active{background:#635bff;color:white}</style></head><body><main class="app"><div class="formula"><input id="address" readonly><textarea id="value" rows="1" readonly></textarea></div><section id="viewer" class="viewer"></section><nav id="tabs" class="tabs"></nav></main><script>const workbook={workbook};const initial={initial};const viewer=document.getElementById('viewer'),tabs=document.getElementById('tabs'),address=document.getElementById('address'),value=document.getElementById('value');const esc=s=>s.replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));const colLabel=n=>{let s='';while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s};let selected=null;function render(){workbook.sheets.forEach((sheet,si)=>{const section=document.createElement('section');section.className='sheet'+(si===initial?' active':'');section.dataset.cols=sheet.cols;const table=document.createElement('table');table.className='grid';const colgroup=document.createElement('colgroup');let corner=document.createElement('col');corner.style.width='48px';colgroup.appendChild(corner);let totalWidth=48;for(let c=1;c<=sheet.cols;c++){if(sheet.hiddenCols.includes(c))continue;const col=document.createElement('col');const w=sheet.widths[c]?Math.ceil(+sheet.widths[c]*7+5):64;totalWidth+=w;col.style.width=w+'px';colgroup.appendChild(col)}table.style.width=totalWidth+'px';table.appendChild(colgroup);const thead=document.createElement('thead'),trh=document.createElement('tr'),cornerHead=document.createElement('th');cornerHead.textContent='#';trh.appendChild(cornerHead);for(let c=1;c<=sheet.cols;c++){if(sheet.hiddenCols.includes(c))continue;const th=document.createElement('th');th.textContent=colLabel(c);trh.appendChild(th)}thead.appendChild(trh);table.appendChild(thead);const body=document.createElement('tbody');const cells=new Map(sheet.cells.map(c=>[c.r+':'+c.c,c]));for(let r=1;r<=sheet.rows;r++){if(sheet.hiddenRows.includes(r))continue;const tr=document.createElement('tr');if(sheet.heights[r])tr.style.height=sheet.heights[r]+'px';const rn=document.createElement('th');rn.className='row-number';rn.textContent=r;tr.appendChild(rn);for(let c=1;c<=sheet.cols;c++){if(sheet.hiddenCols.includes(c))continue;const td=document.createElement('td');td.dataset.r=r;td.dataset.c=c;const cell=cells.get(r+':'+c);if(cell){td.style.cssText=cell.s;if(cell.h)td.innerHTML=cell.h;else td.textContent=cell.v;if(cell.l){const a=document.createElement('a');a.href=cell.l;a.textContent=td.textContent;td.replaceChildren(a)}}td.onclick=()=>selectCell(td);tr.appendChild(td)}body.appendChild(tr)}table.appendChild(body);section.appendChild(table);viewer.appendChild(section);const tab=document.createElement('button');tab.textContent=sheet.name;tab.className=si===initial?'active':'';tab.onclick=()=>activate(si);tabs.appendChild(tab)});};function activate(i){document.querySelectorAll('.sheet').forEach((s,n)=>s.classList.toggle('active',n===i));tabs.querySelectorAll('button').forEach((b,n)=>b.classList.toggle('active',n===i));selected=null}function selectCell(td){document.querySelectorAll('td.selected').forEach(c=>c.classList.remove('selected'));td.classList.add('selected');selected={r:+td.dataset.r,c:+td.dataset.c,td};address.value=colLabel(selected.c)+selected.r;value.value=td.innerText}document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='c'&&selected){e.preventDefault();navigator.clipboard.writeText(value.value)}if(selected&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();let r=selected.r+(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0),c=selected.c+(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0);const td=document.querySelector('.sheet.active td[data-r="'+r+'"][data-c="'+c+'"]');if(td)selectCell(td)}});render();</script></body></html>"##;
+    let template = r##"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;font:14px system-ui;color:#202532}*{box-sizing:border-box}.app{height:100vh;display:flex;flex-direction:column}.topbar{flex:none;border-bottom:1px solid #e4e7ef;padding:8px 12px}.topbar{display:flex;justify-content:flex-end;gap:8px}.viewer{flex:1;min-height:0}.sheet{display:none;height:100%;overflow:auto}.sheet.active{display:block}.grid{border-collapse:collapse;table-layout:fixed;width:max-content}.grid th,.grid td{border:1px solid #dedede;padding:6px 8px;white-space:nowrap;vertical-align:middle}.grid td.selected{background:#dfe5ff;outline:1px solid #635bff}</style></head><body><main class="app"><div class="formula"><input id="address" readonly aria-label="当前单元格"><span class="formula-symbol" aria-hidden="true">ƒx</span><textarea id="value" rows="1" readonly aria-label="单元格内容"></textarea></div><section id="viewer" class="viewer"></section><nav id="tabs" class="tabs"></nav></main><script>const workbook={workbook};const initial={initial};const viewer=document.getElementById('viewer'),tabs=document.getElementById('tabs'),address=document.getElementById('address'),value=document.getElementById('value');const esc=s=>s.replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));const colLabel=n=>{let s='';while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s};let selected=null;function render(){workbook.sheets.forEach((sheet,si)=>{const section=document.createElement('section');section.className='sheet'+(si===initial?' active':'');section.dataset.cols=sheet.cols;section.dataset.rows=sheet.rows;const table=document.createElement('table');table.className='grid';const colgroup=document.createElement('colgroup');let corner=document.createElement('col');corner.style.width='40px';colgroup.appendChild(corner);let totalWidth=40;for(let c=1;c<=sheet.cols;c++){if(sheet.hiddenCols.includes(c))continue;const col=document.createElement('col');const w=sheet.widths[c]?Math.ceil(+sheet.widths[c]*7+5):64;totalWidth+=w;col.style.width=w+'px';colgroup.appendChild(col)}table.style.width=totalWidth+'px';table.appendChild(colgroup);const thead=document.createElement('thead'),trh=document.createElement('tr'),cornerHead=document.createElement('th');cornerHead.className='grid-corner';trh.appendChild(cornerHead);for(let c=1;c<=sheet.cols;c++){if(sheet.hiddenCols.includes(c))continue;const th=document.createElement('th');th.dataset.c=c;th.textContent=colLabel(c);trh.appendChild(th)}thead.appendChild(trh);table.appendChild(thead);const body=document.createElement('tbody');const cells=new Map(sheet.cells.map(c=>[c.r+':'+c.c,c]));for(let r=1;r<=sheet.rows;r++){if(sheet.hiddenRows.includes(r))continue;const tr=document.createElement('tr');if(sheet.heights[r])tr.style.height=sheet.heights[r]+'px';const rn=document.createElement('th');rn.className='row-number';rn.textContent=r;tr.appendChild(rn);for(let c=1;c<=sheet.cols;c++){if(sheet.hiddenCols.includes(c))continue;const td=document.createElement('td');td.dataset.r=r;td.dataset.c=c;const cell=cells.get(r+':'+c);if(cell){td.style.cssText=cell.s;if(cell.h)td.innerHTML=cell.h;else td.textContent=cell.v;if(cell.l){const a=document.createElement('a');a.href=cell.l;a.textContent=td.textContent;td.replaceChildren(a)}}tr.appendChild(td)}body.appendChild(tr)}table.appendChild(body);section.appendChild(table);viewer.appendChild(section);const tab=document.createElement('button');tab.textContent=sheet.name;tab.className=si===initial?'active':'';tab.onclick=()=>activate(si);tabs.appendChild(tab)});};function activate(i){document.querySelectorAll('.sheet').forEach((s,n)=>s.classList.toggle('active',n===i));tabs.querySelectorAll('button').forEach((b,n)=>b.classList.toggle('active',n===i));selected=null}function selectCell(td){document.querySelectorAll('td.selected').forEach(c=>c.classList.remove('selected'));td.classList.add('selected');selected={r:+td.dataset.r,c:+td.dataset.c,td};address.value=colLabel(selected.c)+selected.r;value.value=td.innerText}document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='c'&&selected){e.preventDefault();navigator.clipboard.writeText(value.value)}if(selected&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();let r=selected.r+(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0),c=selected.c+(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0);const td=document.querySelector('.sheet.active td[data-r="'+r+'"][data-c="'+c+'"]');if(td)selectCell(td)}});render();</script></body></html>"##;
     let mut output = template
         .replace("{workbook}", &workbook)
         .replace("{initial}", &initial.to_string());
     output.push_str(r##"<script>(function(){workbook.sheets.forEach(function(data,index){const sheet=document.querySelectorAll('.sheet')[index];if(!sheet)return;data.merges.forEach(function(m){const r=m[0],c=m[1],rs=m[2],cs=m[3],a=sheet.querySelector('td[data-r="'+r+'"][data-c="'+c+'"]');if(!a)return;a.rowSpan=rs;a.colSpan=cs;for(let y=r;y<r+rs;y++)for(let x=c;x<c+cs;x++)if(y!==r||x!==c){const covered=sheet.querySelector('td[data-r="'+y+'"][data-c="'+x+'"]');if(covered)covered.style.display='none'}})})})();</script>"##);
     output.push_str(r##"<style>:root{color-scheme:light}.grid td{color:#202532}.grid td.selected{background:#dfe5ff!important;outline:2px solid #635bff;outline-offset:-2px}</style><script>(function(){const viewer=document.getElementById('viewer'),address=document.getElementById('address'),value=document.getElementById('value'),search=document.getElementById('search');let anchor=null,focus=null,dragging=false;const active=()=>document.querySelector('.sheet.active');const cell=(r,c)=>active()?.querySelector('td[data-r="'+r+'"][data-c="'+c+'"]');const label=n=>{let s='';while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s};const paint=()=>{const sheet=active();if(!sheet||!anchor||!focus)return;const r1=Math.min(anchor.r,focus.r),r2=Math.max(anchor.r,focus.r),c1=Math.min(anchor.c,focus.c),c2=Math.max(anchor.c,focus.c);sheet.querySelectorAll('td[data-r]').forEach(td=>td.classList.toggle('selected',+td.dataset.r>=r1&&+td.dataset.r<=r2&&+td.dataset.c>=c1&&+td.dataset.c<=c2))};const select=(td,extend)=>{const p={r:+td.dataset.r,c:+td.dataset.c};if(!extend)anchor=p;focus=p;address.value=label(p.c)+p.r;value.value=td.innerText;paint()};const move=key=>{if(!focus)return;let r=focus.r,c=focus.c;if(key==='ArrowUp')r--;if(key==='ArrowDown'||key==='Enter')r++;if(key==='ArrowLeft')c--;if(key==='ArrowRight')c++;if(key==='Home')c=1;if(key==='End')c=+active().dataset.cols;const td=cell(r,c);if(td){select(td,event.shiftKey);td.scrollIntoView({block:'nearest',inline:'nearest'})}};viewer.addEventListener('mousedown',e=>{const td=e.target.closest('td[data-r]');if(td){dragging=true;select(td,e.shiftKey);e.preventDefault()}});viewer.addEventListener('mouseover',e=>{const td=e.target.closest('td[data-r]');if(td&&dragging)select(td,true)});document.addEventListener('mouseup',()=>dragging=false);document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&anchor&&focus){e.preventDefault();const rows=[];for(let r=Math.min(anchor.r,focus.r);r<=Math.max(anchor.r,focus.r);r++){const row=[];for(let c=Math.min(anchor.c,focus.c);c<=Math.max(anchor.c,focus.c);c++)row.push(cell(r,c)?.innerText||'');rows.push(row.join('\t'))}navigator.clipboard?.writeText(rows.join('\n'));return}if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter'].includes(e.key)&&focus&&document.activeElement!==search&&document.activeElement!==value){e.preventDefault();move(e.key)}})})();</script>"##);
-    output.push_str(r##"<style>:root{color-scheme:light}.viewer,.grid{user-select:none}.grid td.selected,.grid th.selected{outline:1px solid #bfe0ff;outline-offset:0;box-shadow:inset 0 0 0 9999px rgba(243,252,255,.58)}.formula,.formula input,.formula textarea{user-select:text}.grid thead th,.grid tbody th.row-number{cursor:pointer}</style><script>(function(){const viewer=document.getElementById('viewer'),address=document.getElementById('address'),value=document.getElementById('value'),search=document.getElementById('search');let anchor=null,focus=null,drag=false,headerDrag=null,mouseX=0,mouseY=0,scrollFrame=0;const sheet=()=>document.querySelector('.sheet.active'),get=(r,c)=>sheet()?.querySelector('td[data-r="'+r+'"][data-c="'+c+'"]'),label=n=>{let s='';while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s};function paint(){if(!anchor||!focus)return;const r1=Math.min(anchor.r,focus.r),r2=Math.max(anchor.r,focus.r),c1=Math.min(anchor.c,focus.c),c2=Math.max(anchor.c,focus.c);sheet()?.querySelectorAll('td[data-r]').forEach(td=>td.classList.toggle('selected',+td.dataset.r>=r1&&+td.dataset.r<=r2&&+td.dataset.c>=c1&&+td.dataset.c<=c2))}function choose(td,extend){const p={r:+td.dataset.r,c:+td.dataset.c};if(!extend)anchor=p;focus=p;address.value=label(p.c)+p.r;value.value=td.innerText;paint()}function dragHeaderSelection(kind,start,end){const lo=Math.min(start,end),hi=Math.max(start,end);if(kind==='row'){sheet().querySelectorAll('td[data-r]').forEach(td=>td.classList.toggle('selected',+td.dataset.r>=lo&&+td.dataset.r<=hi));sheet().querySelectorAll('.row-number').forEach(th=>th.classList.toggle('selected',+th.textContent>=lo&&+th.textContent<=hi))}else{sheet().querySelectorAll('td[data-c]').forEach(td=>td.classList.toggle('selected',+td.dataset.c>=lo&&+td.dataset.c<=hi));sheet().querySelectorAll('thead th').forEach((th,i)=>th.classList.toggle('selected',i>=lo&&i<=hi))}}function autoScroll(){if(!drag){scrollFrame=0;return}const view=sheet();if(!view){scrollFrame=0;return}const rect=view.getBoundingClientRect(),edge=48,maxSpeed=32;let dx=0,dy=0;if(mouseX<rect.left+edge)dx=-Math.ceil((rect.left+edge-mouseX)/edge*maxSpeed);else if(mouseX>rect.right-edge)dx=Math.ceil((mouseX-(rect.right-edge))/edge*maxSpeed);if(mouseY<rect.top+edge)dy=-Math.ceil((rect.top+edge-mouseY)/edge*maxSpeed);else if(mouseY>rect.bottom-edge)dy=Math.ceil((mouseY-(rect.bottom-edge))/edge*maxSpeed);if(dx||dy){view.scrollBy(dx,dy);const td=document.elementFromPoint(mouseX,mouseY)?.closest('td[data-r]');if(td)choose(td,true)}scrollFrame=requestAnimationFrame(autoScroll)}function copy(text){if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).catch(()=>fallback(text))}else fallback(text)}function fallback(text){const ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;left:-9999px;top:0';document.body.appendChild(ta);ta.focus();ta.select();try{document.execCommand('copy')}finally{ta.remove()}}function copyRange(){if(!anchor||!focus)return;const rows=[];for(let r=Math.min(anchor.r,focus.r);r<=Math.max(anchor.r,focus.r);r++){const row=[];for(let c=Math.min(anchor.c,focus.c);c<=Math.max(anchor.c,focus.c);c++)row.push(get(r,c)?.innerText||'');rows.push(row.join('\t'))}copy(rows.join('\n'))}document.addEventListener('mousedown',e=>{if(e.button===2){e.preventDefault();e.stopImmediatePropagation();return}const row=e.target.closest('.row-number'),head=e.target.closest('thead th');if(row||head){headerDrag=row?{kind:'row',start:+row.textContent,end:+row.textContent}:{kind:'col',start:head.cellIndex,end:head.cellIndex};dragHeaderSelection(headerDrag.kind,headerDrag.start,headerDrag.end);e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('mouseover',e=>{if(headerDrag){const row=e.target.closest('.row-number'),head=e.target.closest('thead th');const end=headerDrag.kind==='row'?(row&&+row.textContent):(head&&head.cellIndex);if(end){headerDrag.end=end;dragHeaderSelection(headerDrag.kind,headerDrag.start,end)}}},true);document.addEventListener('contextmenu',e=>{if(e.target.closest('.grid')){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('keydown',e=>{if((e.target===value||e.target===address)&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'){e.stopImmediatePropagation();return}},true);viewer.addEventListener('mousedown',e=>{const td=e.target.closest('td[data-r]');if(td){drag=true;mouseX=e.clientX;mouseY=e.clientY;choose(td,e.shiftKey);if(!scrollFrame)scrollFrame=requestAnimationFrame(autoScroll);e.preventDefault()}});viewer.addEventListener('mouseover',e=>{if(drag){mouseX=e.clientX;mouseY=e.clientY;const td=e.target.closest('td[data-r]');if(td)choose(td,true)}});document.addEventListener('mousemove',e=>{if(drag){mouseX=e.clientX;mouseY=e.clientY;if(!scrollFrame)scrollFrame=requestAnimationFrame(autoScroll)}});document.addEventListener('mouseup',()=>{drag=false;headerDrag=null;if(scrollFrame){cancelAnimationFrame(scrollFrame);scrollFrame=0}});document.addEventListener('keydown',e=>{if(e.target===value||e.target===address)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&anchor&&focus){e.preventDefault();e.stopImmediatePropagation();copyRange();return}if(!focus||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter'].includes(e.key)||e.target===search)return;e.preventDefault();e.stopImmediatePropagation();let r=focus.r,c=focus.c;if(e.key==='ArrowUp')r--;if(e.key==='ArrowDown'||e.key==='Enter')r++;if(e.key==='ArrowLeft')c--;if(e.key==='ArrowRight')c++;if(e.key==='Home')c=1;if(e.key==='End')c=+sheet().dataset.cols;const td=get(r,c);if(td){choose(td,e.shiftKey);td.scrollIntoView({block:'nearest',inline:'nearest'})}},true)})();</script>"##);
+    output.push_str(r##"<style>:root{color-scheme:light}.viewer,.grid{user-select:none}.formula,.formula input,.formula textarea{user-select:text}.grid thead th,.grid tbody th.row-number{cursor:pointer}</style><script>(function(){const viewer=document.getElementById('viewer'),address=document.getElementById('address'),value=document.getElementById('value'),search=document.getElementById('search');let anchor=null,focus=null,activeCell=null,selectionBounds=null,axisSelection=null,drag=false,headerDrag=null,mouseX=0,mouseY=0,scrollFrame=0;const sheet=()=>document.querySelector('.sheet.active'),get=(r,c)=>sheet()?.querySelector('td[data-r="'+r+'"][data-c="'+c+'"]'),label=n=>{let s='';while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s};function paintSelectionEdges(kind,axisRange=null){
+  const view=sheet();if(!view)return;
+  const cells=[...view.querySelectorAll('td[data-r]')];
+  const visible=cells.filter(td=>td.style.display!=='none');
+  let chosen=visible.filter(td=>td.classList.contains('selected'));
+  const boundsOf=list=>list.reduce((b,td)=>({r1:Math.min(b.r1,+td.dataset.r),r2:Math.max(b.r2,+td.dataset.r+td.rowSpan-1),c1:Math.min(b.c1,+td.dataset.c),c2:Math.max(b.c2,+td.dataset.c+td.colSpan-1)}),{r1:Infinity,r2:-Infinity,c1:Infinity,c2:-Infinity});
+  let bounds=boundsOf(chosen),expanded=true;
+  const axis=kind==='row'||kind==='col';
+  if(axis){
+    // 标题选择严格按行列坐标裁切，合并格只参与显示，不扩大逻辑范围或复制范围。
+    bounds={r1:kind==='row'?axisRange.lo:1,r2:kind==='row'?axisRange.hi:+view.dataset.rows,c1:kind==='col'?axisRange.lo:1,c2:kind==='col'?axisRange.hi:+view.dataset.cols};
+    chosen=visible.filter(td=>+td.dataset.r<=bounds.r2&&+td.dataset.r+td.rowSpan-1>=bounds.r1&&+td.dataset.c<=bounds.c2&&+td.dataset.c+td.colSpan-1>=bounds.c1);
+  }
+  // 普通框选才按合并格扩展为完整矩形。
+  while(!axis&&chosen.length&&expanded){
+    chosen=visible.filter(td=>+td.dataset.r<=bounds.r2&&+td.dataset.r+td.rowSpan-1>=bounds.r1&&+td.dataset.c<=bounds.c2&&+td.dataset.c+td.colSpan-1>=bounds.c1);
+    const next=boundsOf(chosen);expanded=next.r1!==bounds.r1||next.r2!==bounds.r2||next.c1!==bounds.c1||next.c2!==bounds.c2;bounds=next;
+  }
+  selectionBounds=chosen.length?bounds:null;axisSelection=axis?kind:null;
+  view.querySelector('.grid').classList.toggle('is-axis-selection',axis);
+  const {r1,r2,c1,c2}=bounds,chosenSet=new Set(chosen);
+  if(!chosenSet.has(activeCell))activeCell=chosen[0]||null;
+  cells.forEach(td=>{
+    const on=chosenSet.has(td),r=+td.dataset.r,c=+td.dataset.c;
+    td.classList.toggle('selected',on);
+    td.classList.toggle('selection-anchor',on&&td===activeCell);
+    td.classList.toggle('selection-top',!axis&&on&&r===r1);
+    td.classList.toggle('selection-bottom',!axis&&on&&r+td.rowSpan-1===r2);
+    td.classList.toggle('selection-left',!axis&&on&&c===c1);
+    td.classList.toggle('selection-right',!axis&&on&&c+td.colSpan-1===c2);
+  });
+  view.querySelectorAll('.row-number').forEach(th=>th.classList.toggle('selected',kind!=='col'&&+th.textContent>=r1&&+th.textContent<=r2));
+  view.querySelectorAll('thead th').forEach(th=>th.classList.toggle('selected',kind!=='row'&&+th.dataset.c>=c1&&+th.dataset.c<=c2));
+  drawSelectionOverlay(view,selectionBounds,axis);
+}
+function drawSelectionOverlay(view,bounds,axis){
+  let overlay=view.querySelector('.selection-outline');
+  if(!bounds){overlay?.remove();return}
+  const columns=[...view.querySelectorAll('thead th[data-c]')].filter(th=>+th.dataset.c>=bounds.c1&&+th.dataset.c<=bounds.c2);
+  const rows=[...view.querySelectorAll('.row-number')].filter(th=>+th.textContent>=bounds.r1&&+th.textContent<=bounds.r2);
+  if(!columns.length||!rows.length){overlay?.remove();return}
+  if(!overlay){overlay=document.createElement('div');overlay.className='selection-outline';overlay.setAttribute('aria-hidden','true');const shade=document.createElement('div');shade.className='axis-selection-shade';overlay.appendChild(shade);view.appendChild(overlay)}
+  const origin=view.getBoundingClientRect(),left=columns[0].getBoundingClientRect().left,right=columns[columns.length-1].getBoundingClientRect().right,top=rows[0].getBoundingClientRect().top,bottom=rows[rows.length-1].getBoundingClientRect().bottom;
+  const width=right-left,height=bottom-top;
+  Object.assign(overlay.style,{left:(left-origin.left+view.scrollLeft-view.clientLeft)+'px',top:(top-origin.top+view.scrollTop-view.clientTop)+'px',width:width+'px',height:height+'px'});
+  overlay.classList.toggle('axis-selection',axis);
+  const shade=overlay.firstElementChild;shade.style.display=axis?'':'none';
+  if(!axis)return;
+  // 四块背景留出活动格，合并格的留白也裁切在指定行列内；边框统一由覆盖层绘制为 1px。
+  const active=activeCell.getBoundingClientRect(),x1=Math.max(0,Math.min(width,active.left-left)),x2=Math.max(0,Math.min(width,active.right-left)),y1=Math.max(0,Math.min(height,active.top-top)),y2=Math.max(0,Math.min(height,active.bottom-top));
+  const fill='linear-gradient(rgba(0,0,0,.22),rgba(0,0,0,.22))';
+  shade.style.backgroundImage=[fill,fill,fill,fill].join(',');
+  shade.style.backgroundPosition=`0px 0px,0px ${y2}px,0px ${y1}px,${x2}px ${y1}px`;
+  shade.style.backgroundSize=`${width}px ${y1}px,${width}px ${height-y2}px,${x1}px ${y2-y1}px,${width-x2}px ${y2-y1}px`;
+}
+const selectionResizeObserver=new ResizeObserver(()=>{if(selectionBounds)drawSelectionOverlay(sheet(),selectionBounds,!!axisSelection)});
+document.querySelectorAll('.grid').forEach(table=>selectionResizeObserver.observe(table));
+function paint(){if(!anchor||!focus)return;const r1=Math.min(anchor.r,focus.r),r2=Math.max(anchor.r,focus.r),c1=Math.min(anchor.c,focus.c),c2=Math.max(anchor.c,focus.c);sheet()?.querySelectorAll('td[data-r]').forEach(td=>td.classList.toggle('selected',+td.dataset.r+td.rowSpan-1>=r1&&+td.dataset.r<=r2&&+td.dataset.c+td.colSpan-1>=c1&&+td.dataset.c<=c2));paintSelectionEdges('cells')}function choose(td,extend){const p={r:+td.dataset.r,c:+td.dataset.c};if(!extend||!anchor){anchor=p;activeCell=td}focus=p;address.value=label(p.c)+p.r;value.value=td.innerText;paint()}function dragHeaderSelection(kind,start,end){const lo=Math.min(start,end),hi=Math.max(start,end);if(kind==='row'){sheet().querySelectorAll('td[data-r]').forEach(td=>td.classList.toggle('selected',+td.dataset.r+td.rowSpan-1>=lo&&+td.dataset.r<=hi));sheet().querySelectorAll('.row-number').forEach(th=>th.classList.toggle('selected',+th.textContent>=lo&&+th.textContent<=hi))}else{sheet().querySelectorAll('td[data-c]').forEach(td=>td.classList.toggle('selected',+td.dataset.c+td.colSpan-1>=lo&&+td.dataset.c<=hi));sheet().querySelectorAll('thead th').forEach(th=>th.classList.toggle('selected',+th.dataset.c>=lo&&+th.dataset.c<=hi))}const chosen=[...sheet().querySelectorAll('td.selected')].filter(td=>td.style.display!=='none');if(chosen.length){paintSelectionEdges(kind,{lo,hi});anchor=focus={r:Math.max(selectionBounds.r1,Math.min(selectionBounds.r2,+activeCell.dataset.r)),c:Math.max(selectionBounds.c1,Math.min(selectionBounds.c2,+activeCell.dataset.c))};address.value=kind==='col'?label(lo)+':'+label(hi):lo+':'+hi;value.value=activeCell.innerText}}function autoScroll(){if(!drag){scrollFrame=0;return}const view=sheet();if(!view){scrollFrame=0;return}const rect=view.getBoundingClientRect(),edge=48,maxSpeed=32;let dx=0,dy=0;if(mouseX<rect.left+edge)dx=-Math.ceil((rect.left+edge-mouseX)/edge*maxSpeed);else if(mouseX>rect.right-edge)dx=Math.ceil((mouseX-(rect.right-edge))/edge*maxSpeed);if(mouseY<rect.top+edge)dy=-Math.ceil((rect.top+edge-mouseY)/edge*maxSpeed);else if(mouseY>rect.bottom-edge)dy=Math.ceil((mouseY-(rect.bottom-edge))/edge*maxSpeed);if(dx||dy){view.scrollBy(dx,dy);const td=document.elementFromPoint(mouseX,mouseY)?.closest('td[data-r]');if(td)choose(td,true)}scrollFrame=requestAnimationFrame(autoScroll)}function copy(text){if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).catch(()=>fallback(text))}else fallback(text)}function fallback(text){const ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;left:-9999px;top:0';document.body.appendChild(ta);ta.focus();ta.select();try{document.execCommand('copy')}finally{ta.remove()}}document.getElementById('tabs').addEventListener('click',()=>{anchor=focus=activeCell=selectionBounds=axisSelection=null;document.querySelectorAll('.selection-outline').forEach(el=>el.remove());document.querySelectorAll('.is-axis-selection').forEach(el=>el.classList.remove('is-axis-selection'));document.querySelectorAll('.grid .selected').forEach(cell=>cell.classList.remove('selected','selection-anchor','selection-top','selection-bottom','selection-left','selection-right'));address.value='';value.value=''});function copyRange(){if(!selectionBounds)return;const rows=[];for(let r=selectionBounds.r1;r<=selectionBounds.r2;r++){const row=[];for(let c=selectionBounds.c1;c<=selectionBounds.c2;c++)row.push(get(r,c)?.innerText||'');rows.push(row.join('\t'))}copy(rows.join('\n'))}document.addEventListener('mousedown',e=>{if(e.button===2){e.preventDefault();e.stopImmediatePropagation();return}const row=e.target.closest('.row-number'),head=e.target.closest('thead th');if(row||head?.dataset.c){headerDrag=row?{kind:'row',start:+row.textContent,end:+row.textContent}:{kind:'col',start:+head.dataset.c,end:+head.dataset.c};dragHeaderSelection(headerDrag.kind,headerDrag.start,headerDrag.end);e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('mouseover',e=>{if(headerDrag){const row=e.target.closest('.row-number'),head=e.target.closest('thead th');const end=headerDrag.kind==='row'?(row&&+row.textContent):(head&&+head.dataset.c);if(end){headerDrag.end=end;dragHeaderSelection(headerDrag.kind,headerDrag.start,end)}}},true);document.addEventListener('contextmenu',e=>{if(e.target.closest('.grid')){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('keydown',e=>{if((e.target===value||e.target===address)&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'){e.stopImmediatePropagation();return}},true);viewer.addEventListener('mousedown',e=>{const td=e.target.closest('td[data-r]');if(td){drag=true;mouseX=e.clientX;mouseY=e.clientY;choose(td,e.shiftKey);if(!scrollFrame)scrollFrame=requestAnimationFrame(autoScroll);e.preventDefault()}});viewer.addEventListener('mouseover',e=>{if(drag){mouseX=e.clientX;mouseY=e.clientY;const td=e.target.closest('td[data-r]');if(td)choose(td,true)}});document.addEventListener('mousemove',e=>{if(drag){mouseX=e.clientX;mouseY=e.clientY;if(!scrollFrame)scrollFrame=requestAnimationFrame(autoScroll)}});document.addEventListener('mouseup',()=>{drag=false;headerDrag=null;if(scrollFrame){cancelAnimationFrame(scrollFrame);scrollFrame=0}});document.addEventListener('keydown',e=>{if(e.target===value||e.target===address)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&anchor&&focus){e.preventDefault();e.stopImmediatePropagation();copyRange();return}if(!focus||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter'].includes(e.key)||e.target===search)return;e.preventDefault();e.stopImmediatePropagation();let r=focus.r,c=focus.c;if(e.key==='ArrowUp')r--;if(e.key==='ArrowDown'||e.key==='Enter')r++;if(e.key==='ArrowLeft')c--;if(e.key==='ArrowRight')c++;if(e.key==='Home')c=1;if(e.key==='End')c=+sheet().dataset.cols;const td=get(r,c);if(td){choose(td,e.shiftKey);td.scrollIntoView({block:'nearest',inline:'nearest'})}},true)})();</script>"##);
     sanitize_generated_page(&mut output);
+    output.push_str(WORKBOOK_CHROME_STYLE);
+    output.push_str(GRID_SELECTION_STYLE);
+    output.push_str(SHEET_TABS_STYLE);
     output.push_str(DARK_MODE_STYLE);
     output
 }
 
 fn sanitize_generated_page(html: &mut String) {
+    // 先移除旧监听器：若先改写它的 CSS，标记会失配，鼠标拖选会同时触发两套状态。
+    let legacy_marker = "<style>:root{color-scheme:light}.grid td{color:#202532}.grid td.selected{background:#dfe5ff!important";
+    if let Some(start) = html.find(legacy_marker) {
+        if let Some(script_end) = html[start..].find("</script>") {
+            let end = start + script_end + "</script>".len();
+            html.replace_range(start..end, "");
+        }
+    }
     *html = html.replace(
         ".grid td.selected{background:#dfe5ff;outline:1px solid #635bff}",
-        ".grid td.selected{outline:1px solid #635bff}",
+        "",
     );
-    *html = html.replace(
-        ".grid td.selected{background:#dfe5ff!important;outline:2px solid #635bff;outline-offset:-2px}",
-        ".grid td.selected{outline:2px solid #635bff;outline-offset:-2px}",
-    );
-    let legacy_marker = "<style>:root{color-scheme:light}.grid td{color:#202532}.grid td.selected{background:#dfe5ff!important";
-    let Some(start) = html.find(legacy_marker) else {
-        return;
-    };
-    let Some(script_end) = html[start..].find("</script>") else {
-        return;
-    };
-    let end = start + script_end + "</script>".len();
-    html.replace_range(start..end, "");
 }
 
 fn render_html_legacy(sheets: &[Sheet]) -> String {

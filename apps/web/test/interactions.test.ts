@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实交互协调器与最小会话视图。
- * [OUTPUT]: 验证请求排队、来源绑定、先落盘再回传、同ID幂等重试，以及撤回、断线放弃和迟到隔离。
+ * [OUTPUT]: 验证请求排队、来源绑定、先落盘再发布已保存状态与回传、同ID幂等重试，以及撤回、断线放弃和迟到隔离。
  * [POS]: 多端审批的界面语义回归；自动关闭不能生成用户答案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { createInteractions } from '../src/features/sessions/interactions.ts'
 import type { SessionView } from '../src/features/sessions/types'
 import type { InteractionOptions } from '../src/features/sessions/interactions'
 import { randomUUID } from 'node:crypto'
+import type { QuestionRequest } from '../src/services/acp'
 
 function fixture(extra: Partial<InteractionOptions> = {}) {
   const views: Record<string, SessionView> = {}
@@ -18,6 +19,7 @@ function fixture(extra: Partial<InteractionOptions> = {}) {
   return { interactions, views }
 }
 const permission = (toolCallId: string) => ({ sessionId: 's', toolCall: { toolCallId }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' as const }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' as const }] })
+const question = (requestId: string): QuestionRequest => ({ sessionId: 's', requestId, questions: [{ header: '视频确认', question: '验收片段3？', multiSelect: false, options: [{ label: '需要修改', description: 'Agent修改的顺序' }, { label: '确认采用并继续', description: 'Agent修改的说明' }] }] })
 
 test('production answers save before durable RPC, deduplicate and preserve the next queued question', async () => {
   const calls: string[] = []
@@ -33,10 +35,12 @@ test('production answers save before durable RPC, deduplicate and preserve the n
   const first = f.interactions.answerQuestion('s', [])
   assert.equal(f.interactions.answerQuestion('s', []), first)
   assert.deepEqual(calls, ['save'])
+  assert.notEqual(f.views.s.question?.answerSaved, true, '保存尚未完成不能放开仅回传重试')
   saved()
   await Promise.resolve(); await Promise.resolve()
   assert.deepEqual(calls, ['save', 'rpc'])
   assert.equal(f.views.s.question?.requestId, 'production')
+  assert.equal(f.views.s.question?.answerSaved, true, '可信保存完成后、回执返回前发布已保存状态')
   acknowledged()
   await first; await response
   assert.equal(f.views.s.question?.requestId, 'next')
@@ -53,9 +57,11 @@ test('a failed production save or RPC keeps the question retryable without advan
   const response = f.interactions.onQuestion({ sessionId: 's', requestId: 'production', questions: [], _meta: { requestId: 'production', interactionVersion: randomUUID(), answerMethod: '_monkeyai/session/interaction/answer' } })
   await assert.rejects(f.interactions.answerQuestion('s', []), /save_failed/)
   assert.equal(f.views.s.question?.requestId, 'production')
+  assert.notEqual(f.views.s.question?.answerSaved, true, '保存失败后仍需重新校验业务前提')
   failSave = false
   await assert.rejects(f.interactions.answerQuestion('s', []), /rpc_failed/)
   assert.equal(f.views.s.question?.requestId, 'production')
+  assert.equal(f.views.s.question?.answerSaved, true, '仅回执失败不能退回未保存状态')
   failRpc = false
   await f.interactions.answerQuestion('s', [])
   await response
@@ -66,14 +72,15 @@ test('question identity binds at delivery and a failed RPC retries only the comm
   const calls: any[] = []
   let bound = 'original', saved = 0, fail = true
   const f = fixture({
-    prepareQuestionAnswer: () => {
+    prepareQuestionAnswer: async request => {
       const identity = bound
-      return async () => { assert.equal(identity, 'original'); saved++ }
+      return { questions: request.questions, saveAnswer: async () => { assert.equal(identity, 'original'); saved++ } }
     },
     submitAnswer: async request => { calls.push(request); if (fail) throw new Error('ack_lost') },
   })
   const response = f.interactions.onQuestion({ sessionId: 's', requestId: 'production', questions: [], _meta: { requestId: 'production', interactionVersion: randomUUID(), answerMethod: '_monkeyai/session/interaction/answer' } })
   bound = 'replacement'
+  await new Promise(resolve => setImmediate(resolve))
   const answers = [{ header: '本段起始方式', question: '如何开始？', selected: ['不使用首帧，直接生成视频'] }]
   await assert.rejects(f.interactions.answerQuestion('s', answers), /ack_lost/)
   assert.equal(saved, 1)
@@ -103,7 +110,79 @@ test('cancelling during a production save cannot answer or remove the next promp
   saved(); await save
   assert.deepEqual(calls, [])
   assert.equal(f.views.s.question?.requestId, 'next')
+  assert.notEqual(f.views.s.question?.answerSaved, true, '旧请求的迟到保存不能污染新问题')
   f.interactions.dismissQuestion('s'); await next
+})
+
+test('production questions wait for canonical Host content before becoming answerable', async () => {
+  let ready!: (value: { questions: QuestionRequest['questions']; saveAnswer(answers: unknown): Promise<void> }) => void
+  const saved: unknown[] = []
+  const { interactions, views } = fixture({ prepareQuestionAnswer: () => new Promise(resolve => { ready = resolve }) })
+  const rewritten = question('video-q'), canonical = [{ ...rewritten.questions[0]!, options: [...rewritten.questions[0]!.options].reverse() }]
+  const pending = interactions.onQuestion(rewritten)
+  assert.equal(views.s.question?.loading, true)
+  await interactions.answerQuestion('s', [])
+  interactions.dismissQuestion('s')
+  assert.equal(saved.length, 0)
+  ready({ questions: canonical, saveAnswer: async answers => { saved.push(answers) } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(views.s.question?.loading, false)
+  assert.deepEqual(views.s.question?.questions, canonical)
+  const answers = [{ header: '视频确认', question: '验收片段3？', selected: ['需要修改'] }]
+  await interactions.answerQuestion('s', answers)
+  assert.deepEqual(await pending, { answers })
+  assert.deepEqual(saved, [answers])
+})
+
+test('custom production feedback is saved and returned to the Agent verbatim', async () => {
+  const saved: unknown[] = []
+  const { interactions, views } = fixture({ prepareQuestionAnswer: async request => ({ questions: request.questions, saveAnswer: async answers => { saved.push(answers) } }) })
+  const pending = interactions.onQuestion(question('image-feedback'))
+  await new Promise(resolve => setImmediate(resolve))
+  const q = views.s.question!.questions[0]!
+  const answers = [{ header: q.header, question: q.question, selected: ['需要修改啊，前面片段里都是中午的阳光了，你这个还是清晨'], custom: true }]
+  await interactions.answerQuestion('s', answers)
+  assert.deepEqual(saved, [answers])
+  assert.deepEqual(await pending, { answers })
+  assert.equal(views.s.question, null)
+})
+
+test('failed Host question preparation permits retry or cancellation but never saves an answer', async () => {
+  let preparations = 0, saves = 0
+  const { interactions, views } = fixture({ prepareQuestionAnswer: async request => {
+    preparations++
+    if (preparations === 1) throw new Error('制作确认已变化')
+    return { questions: request.questions, saveAnswer: async () => { saves++ } }
+  } })
+  const first = interactions.onQuestion(question('first'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(views.s.question?.error ?? '', /确认已变化/)
+  await interactions.answerQuestion('s', [])
+  assert.equal(saves, 0)
+  views.s.question?.retry?.(); views.s.question?.retry?.()
+  assert.equal(preparations, 2, '读取中重试去重')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(views.s.question?.error, undefined)
+  interactions.dismissQuestion('s'); await first
+  const failed = fixture({ prepareQuestionAnswer: async () => { throw new Error('制作确认已变化') } })
+  const cancelled = failed.interactions.onQuestion(question('cancel'))
+  await new Promise(resolve => setImmediate(resolve))
+  failed.interactions.dismissQuestion('s')
+  assert.deepEqual(await cancelled, { cancelled: true })
+  assert.equal(saves, 0)
+})
+
+test('cancelled preparation cannot resurrect an old card or overwrite the next question', async () => {
+  let ready!: (value: { questions: QuestionRequest['questions']; saveAnswer(answers: unknown): Promise<void> }) => void
+  const { interactions, views } = fixture({ prepareQuestionAnswer: request => request.requestId === 'first' ? new Promise(resolve => { ready = resolve }) : undefined })
+  const first = interactions.onQuestion(question('first')), next = interactions.onQuestion(question('next'))
+  interactions.onRequestCancelled({ sessionId: 's', requestId: 'first', reason: 'answered_elsewhere' })
+  await first
+  ready({ questions: [], saveAnswer: async () => { throw new Error('不能保存已撤回的确认') } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(views.s.question?.requestId, 'next')
+  assert.deepEqual(views.s.question?.questions, question('next').questions)
+  interactions.cancelAll('s', true); await next
 })
 
 test('new requests wait behind the current approval instead of cancelling it', async () => {

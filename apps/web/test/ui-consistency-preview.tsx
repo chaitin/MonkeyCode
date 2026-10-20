@@ -1,10 +1,12 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供完整会话面板与页头、基础控件、音频模态、媒体工程及窄栏调整面板的浏览器验收入口。
+ * [OUTPUT]: 提供主区悬浮导航、会话面板与页头、基础控件、音频模态和媒体工程的隔离浏览器验收入口。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { DeliveryPreviewAction } from '../src/features/workspace/DesignSurfaceNavigation'
+import { MemoryRouter } from 'react-router'
 import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
@@ -22,7 +24,7 @@ for (const [offset, value] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'dat
 header.setUint32(4, wav.length - 8, true); header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true)
 header.setUint32(24, 44_100, true); header.setUint32(28, 88_200, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true); header.setUint32(40, wav.length - 44, true)
 const audioUrl = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
-installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : request.method.includes('workspace/link') ? { url: audioUrl } : {})
+installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : request.method.includes('workspace/link') ? { url: audioUrl } : request.method.includes('workspace/list') ? { path: '/preview', entries: [], nextOffset: null } : request.method.includes('workspace/changes') ? { git: true, files: [] } : {})
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
@@ -34,6 +36,33 @@ const { DesignTaskPicker, DesignCategoryPicker, DesignExamples } = await import(
 const { MediaModelPicker } = await import('../src/features/sessions/MediaModelPicker')
 const { SelectField } = await import('../src/shared/ui/SelectField')
 const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
+const { DesignSessionCanvas } = await import('../src/pages/DesignSessionCanvas')
+const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
+const { useContextPanel } = await import('../src/features/workspace/useContextPanel')
+
+function DesignNavigationCanvas({ renderSurfaceNavigation }: { renderSurfaceNavigation?: (action: DeliveryPreviewAction) => ReactNode }) {
+  const workspace = useContextPanel()
+  return <div style={{ height: '100%', padding: '90px 24px' }}>
+    {renderSurfaceNavigation && <div className="design-surface-switch">{renderSurfaceNavigation({
+      label: '预览', disabled: false,
+      onClick: () => workspace.openWorkspaceFile('presentation.pptx', { mode: 'preview' }),
+    })}</div>}
+    <textarea aria-label="画布草稿" defaultValue="保留我的画布草稿" />
+  </div>
+}
+
+function DesignNavigationPreview() {
+  const workspace = useContextPanel()
+  const deck = params.get('deck') === 'true'
+  useEffect(() => { if (params.get('surface') === 'files') workspace.show('files') }, [workspace.show])
+  return <div style={{ height: '100svh', padding: 12 }}><div style={{ height: '100%', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
+    <DesignSessionCanvas sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
+      workspaceTab={workspace.view.tab} workspaceFile={workspace.view.files} onShowWorkspace={workspace.show} onCloseWorkspace={workspace.hide}
+      workspace={workspace.visible ? navigation => <WorkspacePanel cwd="/preview" files={[]} navigation={navigation} navigationOnly={deck} /> : undefined}>
+      <DesignNavigationCanvas />
+    </DesignSessionCanvas>
+  </div></div>
+}
 
 function HeaderPreview() {
   const [panel, setPanel] = useState<'browser' | 'workspace' | null>(null)
@@ -77,6 +106,7 @@ function Preview() {
   const [open, setOpen] = useState(false)
   const [ratio, setRatio] = useState('16:9')
   const [model, setModel] = useState({})
+  if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
   if (params.get('scene') === 'header') return <HeaderPreview />
   if (params.get('scene') === 'adjust') return <AdjustPreview />
   if (params.get('scene') === 'media') return <div className="media-project-page"><MediaProjectEditor sessionId="preview" designPath="preview" node={project} nodes={[]} onClose={() => {}} onConfirm={async () => {}} onExportToCanvas={async () => {}} /></div>

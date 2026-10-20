@@ -1,10 +1,16 @@
+/**
+ * [INPUT]: 依赖真实引擎、runtime、模型剧本与 MCP 能力替身。
+ * [OUTPUT]: 验证专家资源、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
+ * [POS]: 专家发布与实际执行的端到端契约；生产生命周期测试不提交媒体任务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startMcpServer } from '../src/mcp-server.ts'
-import { liveRuntime, newSession, prompt, registerCapability, requireEngine, resourceItems, toolNames } from './harness.ts'
+import { lastToolResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, resourceItems, toolNames, type ToolCall } from './harness.ts'
 
 // 专家包在真引擎里：能力带来的专家包（内置设计专家）和本机编出来的专家都要被引擎接受，
 // 专家的提示词、规则、技能与内置工具白名单真的到模型那一轮，普通会话不受影响，重开后身份还在。
@@ -39,6 +45,67 @@ test('an expert package brought by a capability (the bundled design expert) is a
   const skills = (await resourceItems(live.page, created.sessionId)).filter((item) => item.kind === 'skill')
   for (const name of ['canvas-workflow', 'poster-design', 'craft-typography']) assert.ok(skills.some((item) => item.name === name && item.available), `${name} is available`)
   assert.ok(!skills.some((item) => item.reason === 'duplicate_skill_name'))
+})
+
+test('both bundled production workflows start through native Skill and Workflow tools and can restart after pausing', { timeout: 120_000 }, async t => {
+  if (!requireEngine(t)) return
+  const runs = [
+    { skill: 'short-drama-storyboard-workflow', route: 'storyboard' },
+    { skill: 'short-drama-video-workflow', route: 'film' },
+    { skill: 'short-drama-video-workflow', route: 'film' },
+  ]
+  const calls: ToolCall[] = runs.flatMap(({ skill, route }) => [
+    { name: 'Skill', arguments: { skill } },
+    { name: 'Workflow', arguments: { action: 'select_route', route } },
+    { name: 'Workflow', arguments: { action: 'complete_step', outcome: 'plan', evidence: 'Native workflow contract: inspect planning instructions only; no production actions or media calls.' } },
+    { name: 'Workflow', arguments: { action: 'complete_step', outcome: 'paused', evidence: 'Native workflow contract: pause this execution without performing production actions.' } },
+    { name: 'Workflow', arguments: { action: 'complete_step', outcome: 'ended', evidence: 'Native workflow contract: original production records and tasks remain unchanged.' } },
+  ])
+  const results: string[] = []
+  const live = await liveRuntime(t, {
+    turn: (body, step) => {
+      if (step > 1) results.push(lastToolResult(body))
+      const call = calls[step - 1]
+      return call ? [call] : 'Workflow lifecycle verified; no manuscript or media was generated.'
+    },
+  })
+  const bundle = JSON.parse(readFileSync(join(DESIGN_EXPERT, 'bundle.json'), 'utf8')) as { requires: { host_tools: string[] } }
+  const mcp = await startMcpServer(bundle.requires.host_tools)
+  t.after(() => mcp.close())
+  await registerCapability(live.rt, {
+    schema_version: 1, kind: 'capability', id: 'design', version: '1.0.0',
+    provides: {
+      mcp: [
+        { name: 'monkeyai-canvas', url: mcp.base + '/mcp/canvas', headers: {}, agent: true, tools: bundle.requires.host_tools },
+        { name: 'monkeyai-media', url: mcp.base + '/mcp/media', headers: {}, agent: true, tools: ['media_generate_image'] },
+      ],
+      experts: [{ id: DESIGN_EXPERT_ID, path: DESIGN_EXPERT }],
+    },
+    session: { profiles: { default: {} } },
+  })
+  await live.page.request('_monkeyai/config/sync', {})
+  const { sessionId } = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
+  const outcome = await prompt(live.page, sessionId, 'Verify native production workflow loading and pause/restart only; do not perform canvas or media actions.')
+  assert.deepEqual(live.model.errors, [])
+  assert.equal(outcome.stopReason, 'end_turn')
+  assert.equal(results.length, calls.length)
+  for (const [index, { route }] of runs.entries()) {
+    const offset = index * 5
+    assert.match(results[offset]!, /action=select_route/, 'Skill must actually activate the workflow, not just publish its files')
+    assert.match(results[offset + 1]!, new RegExp(`route=${route} current_step=inspect`))
+    assert.match(results[offset + 1]!, /原生制作公共协议/, 'the shared step skill is automatically loaded for either owner')
+    assert.doesNotMatch(results[offset + 1]!, /failed to load|cannot load internal skill/)
+    assert.match(results[offset + 2]!, new RegExp(`route=${route} current_step=plan`))
+    assert.doesNotMatch(results[offset + 2]!, /failed to load|cannot load internal skill/)
+    if (route === 'film') {
+      assert.match(results[offset + 2]!, /先核算完整表演与两端剪辑余量/)
+      assert.match(results[offset + 2]!, /read.recovery.video_grouping/)
+      assert.match(results[offset + 2]!, /交付单位是 video job/)
+    }
+    assert.match(results[offset + 3]!, new RegExp(`route=${route} current_step=pause`))
+    assert.match(results[offset + 4]!, /Workflow is completed/)
+  }
+  assert.equal(mcp.requests.filter(request => request.method === 'tools/call').length, 0, 'lifecycle verification does not submit production or generation work')
 })
 
 test('a local expert supplies its prompt, rules, skills and tool whitelist to the real engine and keeps its identity when reopened', { timeout: 120_000 }, async (t) => {

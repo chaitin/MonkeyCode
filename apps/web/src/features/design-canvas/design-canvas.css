@@ -169,18 +169,16 @@
 .design-surface-switch {
   position: absolute;
   z-index: 40;
-  top: 14px;
-  left: 14px;
+  top: 8px;
+  left: 12px;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 40px;
-  padding: 4px;
-  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--background) 96%, white);
+  max-width: calc(100% - 24px);
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--background);
   color: var(--muted-foreground);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 16px rgb(0 0 0 / 0.06);
 }
 
 .design-surface-switch button {
@@ -204,10 +202,15 @@
   padding: 0;
 }
 
-.design-surface-switch button:hover,
+.design-surface-switch button:hover:not(:disabled),
 .design-surface-switch button[aria-pressed='true'] {
   background: var(--muted);
   color: var(--foreground);
+}
+
+.design-surface-switch button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .design-surface-switch button:focus-visible {
@@ -226,7 +229,8 @@
 }
 
 .design-surface-pane.is-browser:not([hidden]),
-.design-surface-pane.is-preview:not([hidden]) {
+.design-surface-pane.is-preview:not([hidden]),
+.design-surface-pane.is-workspace:not([hidden]) {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -243,7 +247,8 @@
 }
 
 .design-session-canvas:has(.design-surface-pane.is-browser:not([hidden])) .design-surface-switch,
-.design-session-canvas:has(.design-surface-pane.is-preview:not([hidden])) .design-surface-switch {
+.design-session-canvas:has(.design-surface-pane.is-preview:not([hidden])) .design-surface-switch,
+.design-session-canvas:has(.design-surface-pane.is-workspace:not([hidden])) .design-surface-switch {
   display: none;
 }
 

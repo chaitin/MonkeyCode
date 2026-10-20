@@ -177,7 +177,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   handle('workspace:export-pptx', (args): [unknown, SlideDeckExportRequest] => {
     const request = args[1] as SlideDeckExportRequest | null
     if (!request || typeof request.manifestPath !== 'string' || typeof request.outputPath !== 'string' || typeof request.fileName !== 'string') throw new Error(ErrorCode.invalidPath)
-    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName }]
+    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName, ...(request.saveDialog === false ? { saveDialog: false } : {}), ...(request.reuseExisting === true ? { reuseExisting: true } : {}) }]
   }, async (event, value, request) => exportSlideDeck(event, (await sessionWorkspace(value)).cwd, request))
   const browserScope = async (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),

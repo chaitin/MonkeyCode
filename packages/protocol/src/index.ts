@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议包的领域类型与常量。
- * [OUTPUT]: 提供逐段起始确认、制作时长与连续性、视频能力约束、设备与终端协议、画布媒体、分块导出、视频调色/LUT 和字幕数据的公共导出。
+ * [OUTPUT]: 提供分镜视频入口就绪判断、逐段起始确认、源请求绑定的修订原首帧解析、制作时长与连续性、视频能力约束、设备与终端协议、画布媒体、分块导出、视频调色/LUT 和字幕数据的公共导出。
  * [POS]: 各客户端共享的协议入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,18 +33,20 @@ export { FEEDBACK_CATEGORIES, FEEDBACK_PLATFORMS, FEEDBACK_IMAGE_TYPES, FEEDBACK
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, RemovedSkill, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { connectorServerKey, isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
 export { ROOT_GROUP_ID } from './resources.ts'
-export { parseProduction, productionStage, productionOutput, productionState, productionRoot, productionNeedsApproval, productionResultUnknown, productionExecution, productionPlanEntries } from './production.ts'
-export { productionVideoInput, productionVideoCapturable, productionVideoDecision, productionVideoTail, productionVideoOrder, productionTailCaptureMs, sameProductionVideoInput } from './production-video-review.ts'
+export { parseProduction, productionActiveChain, productionDependencyIds, productionStage, productionOutput, productionState, productionRoot, productionStoryboardRoot, productionVideoBlockReason, productionNeedsApproval, productionResultUnknown, productionExecution, productionPlanEntries } from './production.ts'
+export { productionVideoInput, productionVideoCapturable, productionVideoDecision, productionVideoTail, productionVideoOrder, productionPreviousVideo, productionTailCaptureMs, sameProductionVideoInput } from './production-video-review.ts'
 export type { ProductionVideoInput, ProductionVideoReview, ProductionVideoAttempt } from './production-video-review.ts'
+export { validProductionRevisionPlan, validProductionRevisionFrameInput, sameProductionRevisionFrame, productionOriginalFirstFrame } from './production-revision.ts'
+export type { ProductionRevision, ProductionRevisionPlan, ProductionRevisionFrame, ProductionRevisionFrameInput } from './production-revision.ts'
 export { productionNeedsImageReview } from './production.ts'
 export { productionStartVideo, productionStartMatches } from './production-start.ts'
 export type { ProductionStartChoice } from './production-start.ts'
-export { productionContinuityIssues, productionMediaPrompt, productionFirstFrame } from './production-continuity.ts'
+export { productionContinuityIssues, productionBlockingContinuityIssues, productionMediaPrompt, productionFirstFrame } from './production-continuity.ts'
 export type { ProductionContinuity, ProductionContinuityIssue } from './production-continuity.ts'
 export { productionContentDuration, productionDurationSource, productionDurationRecommendationState, productionPacingWarnings, validDurationRecommendation, normalizeScriptTargetDuration } from './production-duration.ts'
 export type { ProductionDurationRecommendation } from './production-duration.ts'
 export type { CanvasProduction, ProductionStage, ProductionJob, ProductionJobKind, ProductionMedia, ProductionReference } from './production.ts'
-export { productionQuestionMatches, productionDurationAnswer, productionEstimate, validProductionVideoSettings } from './production-confirmation.ts'
+export { productionQuestionMatches, productionDurationAnswer, productionEstimate, productionQuestionOptionLimit, validProductionVideoSettings } from './production-confirmation.ts'
 export type { ProductionQuestion, ProductionConfirmation, ProductionVideoSettings } from './production-confirmation.ts'
 export { storyboardDuration, normalizeStoryboardDuration, productionDurationIssues, productionTimingState, shotTimingIssues, validProductionDuration, validTimingBudget } from './production-timing.ts'
 export type { ProductionTimingBudget, ProductionTimingReview, ProductionTimingIssue } from './production-timing.ts'

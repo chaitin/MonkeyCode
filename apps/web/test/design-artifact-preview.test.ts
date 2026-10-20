@@ -277,11 +277,13 @@ test('design preview pauses without remounting so browser tabs survive canvas sw
   let mounts = 0
   const focusedTargets: Array<string | undefined> = []
   const loader = createSourceLoader({
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }) },
-    './DesignBrowserSurface': { DesignBrowserSurface: ({ active, focusedNodeId }: { active: boolean; focusedNodeId?: string }) => {
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key === 'workspace.canvas' ? '画布' : key === 'workspace.tabs.browser' ? '浏览器' : key }) },
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ active, surfaceNavigation }: { active: boolean; surfaceNavigation?: React.ReactNode }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }, surfaceNavigation) },
+    './DesignBrowserSurface': { DesignBrowserSurface: ({ active, focusedNodeId, surfaceNavigation }: { active: boolean; focusedNodeId?: string; surfaceNavigation?: React.ReactNode }) => {
       focusedTargets.push(focusedNodeId)
       const [mount] = React.useState(() => ++mounts)
-      return React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active), 'data-mount': String(mount) })
+      return React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active), 'data-mount': String(mount) }, surfaceNavigation)
     } },
     '@/features/workspace/embedded-browser-lease': { claimEmbeddedBrowser: () => {}, releaseEmbeddedBrowser: () => {} },
     './DesignArtifactPreview': { DesignArtifactPreview: () => React.createElement('div', { 'data-testid': 'preview-renderer' }) },
@@ -296,7 +298,7 @@ test('design preview pauses without remounting so browser tabs survive canvas sw
   }, React.createElement('div', { 'data-testid': 'canvas' }))))
   assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
   assert.equal([...container.querySelectorAll('[role="tab"]')].some(tab => tab.textContent?.includes('原型预览') || tab.textContent?.includes('幻灯片预览')), false)
-  const toggle = container.querySelector('.design-surface-switch button') as HTMLButtonElement
+  const toggle = container.querySelector('.design-surface-switch button:nth-child(2)') as HTMLButtonElement
   const browser = () => container.querySelector('[data-testid="embedded-browser"]')
   assert.equal(toggle.textContent, '浏览器')
   assert.equal(browser()?.getAttribute('data-active'), 'false')
@@ -305,8 +307,9 @@ test('design preview pauses without remounting so browser tabs survive canvas sw
   assert.equal(browser()?.getAttribute('data-active'), 'true')
   assert.equal(focusedTargets.at(-1), undefined, 'the generic browser toggle must not guess from the canvas selection')
   assert.equal(browser()?.getAttribute('data-mount'), '1')
-  assert.equal(toggle.textContent, '画布')
-  await React.act(async () => toggle.click())
+  const canvasButton = container.querySelector('.design-surface-pane:not([hidden]) .design-surface-navigation button') as HTMLButtonElement
+  assert.equal(canvasButton.textContent, '画布')
+  await React.act(async () => canvasButton.click())
   assert.equal(browser()?.getAttribute('data-active'), 'false')
   assert.equal(browser()?.getAttribute('data-mount'), '1')
   assert.equal(mounts, 1)

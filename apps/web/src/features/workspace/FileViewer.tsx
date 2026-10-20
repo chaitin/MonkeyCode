@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
- * [OUTPUT]: 提供FileViewer，按文件来源读取内容并切换预览、源码和差异。
+ * [OUTPUT]: 提供FileViewer，按来源切换预览/源码/差异；允许已有画布导航的PPTX交付预览隐藏重复文件工具栏。
  * [POS]: workspace 文件查看入口；原生资源生命周期由各预览组件承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,7 +26,7 @@ import './file-panel.css'
 
 const OFFICE = /\.(docx|pptx|xlsx|pdf)$/i
 
-export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean }) {
+export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean; hideToolbar?: boolean }) {
   const { t } = useTranslation()
   const [data, setData] = useState<SessionFilePreview | null>(null)
   const [diff, setDiff] = useState<WorkspaceDiff | null>(null)
@@ -93,9 +93,9 @@ export function FileViewer({ scope, file, cwd, active }: { scope: WorkspaceScope
   }
   return (
     <div className="workspace-file-view">
-      <WorkspaceToolbar cwd={cwd} path={file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
+      {!hideToolbar && <WorkspaceToolbar cwd={cwd} path={file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
         onBack={back} backLabel={t(file.source === 'workspace' ? 'workspace.files.backToDirectory' : 'workspace.changes.backToList')}
-        onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={remote ? undefined : data?.path ?? file.path} onDownload={remote ? () => void download() : undefined} downloading={saving} />
+        onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={remote ? undefined : data?.path ?? file.path} onDownload={remote ? () => void download() : undefined} downloading={saving} />}
       {modes.length > 1 && <WorkspaceViewModes value={mode} options={modes.map(value => ({ value, label: t('files.' + value) }))} label={t('files.viewMode')} onChange={value => changeMode(value as FileMode)} />}
       {error && data && <p className="file-panel-notice" role="alert">{t('workspace.files.refreshError')}</p>}
       {error && !data ? (

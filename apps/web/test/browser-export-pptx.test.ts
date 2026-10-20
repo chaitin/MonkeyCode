@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+import type { SlideDeckValidation } from '@monkeyai/host-bridge'
 
 const entry = '.monkeyai/design/1/artifacts/slide/index.html'
 const asset = '.monkeyai/design/1/artifacts/slide/assets/large.png'
@@ -105,4 +106,59 @@ for (const mode of ['image', 'editable'] as const) test(`PPTX ${mode} export doe
   })
   const { exportSlideDeckInBrowser } = loader.load(loader.source('features/design-canvas/browser-export-pptx.ts'))
   await assert.rejects(exportSlideDeckInBrowser({ sessionId: 'session', designPath: '.monkeyai/design/1', nodes: [slide], fileName: 'presentation.pptx', mode }), /asset_link_failed/)
+})
+
+function deliveryFixture(options: { kind?: string; validation?: SlideDeckValidation | null } = {}) {
+  const calls = { prepared: 0, native: 0, browser: 0 }
+  const nativeRequests: Record<string, unknown>[] = []
+  const validation = options.validation === null ? undefined : options.validation ?? { version: 1, status: 'passed', checkedSlides: 1, totalSlides: 1, outputDigest: 'a'.repeat(64), reportPath: '.monkeyai/design/1/report.html', issues: [] }
+  const loader = createSourceLoader({
+    '@/services/host': { host: { kind: options.kind ?? 'electron', exportSlideDeck: async (_scope: unknown, request: Record<string, unknown>) => { calls.native++; nativeRequests.push(request); return { saved: false, slideCount: 1, workspacePath: '/workspace/presentation.pptx', validation, validationAccepted: validation?.status === 'passed' } } } },
+    '@/services/design': { designCall: async (method: string) => { assert.equal(method, 'canvas_prepare_pptx'); calls.prepared++; return { manifestPath: '.monkeyai/design/1/slide-manifest.json', outputPath: 'presentation.pptx', slideCount: 1 } } },
+    '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
+    './browser-export-pptx': { exportSlideDeckInBrowser: async () => { calls.browser++; return { saved: true, slideCount: 1 } } },
+  })
+  return { ...loader.load(loader.source('features/design-canvas/export-pptx.ts')), calls, nativeRequests }
+}
+const deliveryInput = { sessionId: 'session', designPath: '.monkeyai/design/1', nodes: [slide], mode: 'editable', saveDialog: false }
+
+for (const status of ['passed', 'warning', 'failed', 'unavailable'] as const) test(`editable delivery preserves complete ${status} validation instead of falling back to an unchecked export`, async () => {
+  const validation: SlideDeckValidation = { version: 1, status, checkedSlides: status === 'unavailable' ? 0 : 1, totalSlides: 1, outputDigest: 'b'.repeat(64), reportPath: '.monkeyai/design/1/report.html', issues: [] }
+  const f = deliveryFixture({ validation })
+  const result = await f.exportSlideDeck(deliveryInput)
+  assert.deepEqual(result.validation, validation)
+  assert.equal(result.validationAccepted, status === 'passed')
+  assert.equal(result.workspacePath, 'presentation.pptx')
+  assert.deepEqual(f.calls, { prepared: 1, native: 1, browser: 0 })
+})
+
+test('preview requests existing delivery without claiming that cached files are being exported or checked', async () => {
+  const f = deliveryFixture()
+  const phases: string[] = []
+  await f.exportSlideDeck({ ...deliveryInput, reuseExisting: true, onProgress: (progress: { phase: string }) => phases.push(progress.phase) })
+  assert.deepEqual(phases, ['preparing'])
+  assert.equal(f.nativeRequests[0]!.reuseExisting, true)
+  assert.equal(f.nativeRequests[0]!.saveDialog, false)
+  phases.length = 0
+  await f.exportSlideDeck({ ...deliveryInput, onProgress: (progress: { phase: string }) => phases.push(progress.phase) })
+  assert.deepEqual(phases, ['validating'], '主动校对仍走整稿复检')
+  assert.equal(f.nativeRequests[1]!.reuseExisting, undefined)
+})
+
+test('a legacy host response cannot masquerade as a checked editable PPTX', async () => {
+  const f = deliveryFixture({ validation: null })
+  await assert.rejects(f.exportSlideDeck(deliveryInput), /pptx_layout_validation_unavailable/)
+  assert.deepEqual(f.calls, { prepared: 1, native: 1, browser: 0 })
+})
+
+test('an environment without native layout validation never silently exports unchecked editable slides', async () => {
+  const f = deliveryFixture({ kind: 'browser' })
+  await assert.rejects(f.exportSlideDeck(deliveryInput), /pptx_layout_validation_unavailable/)
+  assert.deepEqual(f.calls, { prepared: 0, native: 0, browser: 0 })
+})
+
+test('only an explicit image-mode request uses the separate noneditable browser path', async () => {
+  const f = deliveryFixture({ kind: 'browser' })
+  await f.exportSlideDeck({ ...deliveryInput, mode: 'image' })
+  assert.deepEqual(f.calls, { prepared: 0, native: 0, browser: 1 })
 })

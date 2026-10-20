@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 使用发行版、存储后端和原生对话框的隔离环境。
+ * [INPUT]: 使用发行版、存储后端、同步/异步剪贴板和原生对话框的隔离环境。
  * [OUTPUT]: 验证安装指引、已有 D-Bus 会话复用、启动静默与恢复动作。
  * [POS]: 桌面安全存储故障的行为回归；不安装软件、不访问真实密钥库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -31,7 +31,7 @@ const base = {
   sessionBus: { state: 'missing' },
 }
 
-function fixture({ platform = 'linux', available = false, responses = [3], env = {}, files = [], buses = {}, locale = 'zh-CN', osRelease = base.osRelease, backend = 'basic_text', packaged = true, failDialog = false, failCopy = false, onDialog = () => {} } = {}) {
+function fixture({ platform = 'linux', available = false, responses = [3], env = {}, files = [], buses = {}, locale = 'zh-CN', osRelease = base.osRelease, backend = 'basic_text', packaged = true, failDialog = false, failCopy = false, writeClipboard, onDialog = () => {} } = {}) {
   const calls = [], copies = [], logs = [], reads = [], probes = []
   let quits = 0
   const app = {
@@ -45,7 +45,7 @@ function fixture({ platform = 'linux', available = false, responses = [3], env =
     electron: {
       app,
       safeStorage: { getSelectedStorageBackend: () => backend },
-      clipboard: { writeText: async text => { if (failCopy) throw new Error('clipboard unavailable'); copies.push(text) } },
+      clipboard: { writeText: writeClipboard ?? (async text => { if (failCopy) throw new Error('clipboard unavailable'); copies.push(text) }) },
       dialog: { showMessageBox: async options => {
         calls.push(options)
         onDialog(options)
@@ -201,6 +201,30 @@ test('clipboard failure is visible and leaves the guide available for manual set
   assert.deepEqual(f.copies, [])
   assert.equal(f.quits(), 0)
   assert.equal(f.logs[0][0], 'warn')
+})
+
+test('clipboard copy waits for completion and catches deferred write failures before updating the guide', async () => {
+  for (const fail of [false, true]) {
+    const started = Promise.withResolvers(), write = Promise.withResolvers()
+    const f = fixture({ responses: [0, 3], writeClipboard: text => { started.resolve(text); return write.promise } })
+    const shown = f.showSecureStorageHelp()
+    assert.match(await started.promise, /sudo apt/)
+    assert.equal(f.calls.length, 1, '复制仍在进行时不提前显示成功或打开下一页')
+    if (fail) write.reject(new Error('deferred clipboard failure'))
+    else write.resolve()
+    await shown
+    assert.match(f.calls[1].message, fail ? /无法复制.*手动/ : /已复制/)
+    assert.equal(f.logs.length, fail ? 1 : 0)
+  }
+})
+
+test('synchronous Electron clipboard writes still report completion', async () => {
+  let copied = ''
+  const f = fixture({ responses: [0, 3], writeClipboard: text => { copied = text } })
+  await f.showSecureStorageHelp()
+  assert.match(copied, /sudo apt/)
+  assert.match(f.calls[1].message, /已复制/)
+  assert.deepEqual(f.logs, [])
 })
 
 test('WSL reuses the bus hosting the keyring and never starts another daemon for an existing Secret Service', async () => {

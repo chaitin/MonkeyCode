@@ -7,7 +7,8 @@ import { productionVideoDecision, productionVideoOrder } from './production-vide
 export interface ProductionStartChoice { method: 'new_image' | 'previous_tail' | 'text' | 'paused'; mode: VideoMode }
 
 export function productionStartVideo(production: CanvasProduction, nodes: CanvasNode[]) {
-  const job = productionVideoOrder(production).find(job => job.status !== 'completed' || productionVideoDecision(production, job, nodes) !== 'accepted')
+  const videos = productionVideoOrder(production)
+  const job = production.selectedVideoJobId ? videos.find(job => job.id === production.selectedVideoJobId) : videos.find(job => job.status !== 'completed' || productionVideoDecision(production, job, nodes) !== 'accepted')
   return production.stage === 'film' && job?.status === 'pending' && !job.submitted ? job : undefined
 }
 
@@ -17,6 +18,11 @@ export function productionStartMatches(job: ProductionJob) {
   if (!choice || choice.method === 'paused' || media?.kind !== 'video' || media.mode !== choice.mode) return false
   const first = productionFirstFrame(job)
   if (choice.method === 'text') return media.mode === 'text_to_video' && media.references.length === 0
-  if (choice.method === 'previous_tail') return Boolean(first?.tailOfJobId && first.tailOfJobId === job.continuity?.previousVideoJobId && !['opening', 'scene_change', 'ellipsis'].includes(job.continuity?.boundary ?? ''))
+  const refs = media.references
+  if (media.mode === 'last_frame_to_video') return refs.length === 1 && refs[0]?.role === 'last_frame'
+  if (media.mode === 'image_to_video' && (refs.length !== 1 || refs[0]?.role !== 'first_frame')) return false
+  if (media.mode === 'first_last_to_video' && (refs.length !== 2 || refs.filter(ref => ref.role === 'first_frame').length !== 1 || refs.filter(ref => ref.role === 'last_frame').length !== 1)) return false
+  if (media.mode === 'reference_image_to_video' && (refs.some(ref => ref.role !== 'reference_image') || refs.filter(ref => ref.primary).length !== 1)) return false
+  if (choice.method === 'previous_tail') return Boolean(first?.tailOfJobId && first.tailOfJobId === job.continuity?.previousVideoJobId)
   return Boolean(first && !first.tailOfJobId)
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际工作区组件、文件协议、设备目标与可控宿主边界。
- * [OUTPUT]: 验证文件导航、目标终端能力与明确创建，以及远程浏览器隔离。
+ * [OUTPUT]: 验证文件导航、PPTX交付预览去除重复工具栏而保留画布入口、目标终端能力与远程浏览器隔离。
  * [POS]: 工作区界面回归；保留目标文件访问，显式隔离不支持的原生交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,7 +37,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean } = {}) {
+async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -81,7 +81,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
     if (method === '_monkeyai/workspace/diff') return { path: params.path, diff: '@@ change @@\n-old\n+new', truncated: false, untracked: false }
     if (method === '_monkeyai/workspace/read' || method === '_monkeyai/session/files/preview') {
       if (failRead) { failRead = false; throw new Error('Refresh failed') }
-      if (options.office && params.path.endsWith('.docx')) return { path: params.path, kind: 'unavailable', reason: 'binary' }
+      if (options.office && /\.(docx|pptx)$/i.test(params.path)) return { path: params.path, kind: 'unavailable', reason: 'binary' }
       return { path: params.path, kind: 'markdown', content: '# Document content', ...(method.includes('/session/') ? { tool: { id: 'write', name: 'Write', status: 'completed' } } : {}) }
     }
     throw new Error('Unexpected request: ' + method)
@@ -129,6 +129,11 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
     return { visible, scope, view, show: (tab: any) => useWorkspacePanel.getState().show(scope, tab), hide: () => useWorkspacePanel.getState().close(), openFile: (file: any, mode: any) => useWorkspacePanel.getState().selectFile(scope, { ...file, source: 'session', mode }) }
   } }
   const { WorkspacePanel } = load(resolve(import.meta.dirname, '../src/features/workspace/WorkspacePanel.tsx'))
+  const { DesignSurfaceNavigation } = load(resolve(import.meta.dirname, '../src/features/workspace/DesignSurfaceNavigation.tsx'))
+  const navigation = options.design || options.onShowCanvas ? React.createElement(DesignSurfaceNavigation, {
+    active: 'files', deck: Boolean(options.deck), previewActive: options.previewActive, terminalAvailable: Boolean(options.terminal), onCanvas: options.onShowCanvas ?? (() => {}),
+    onBrowser: () => useWorkspacePanel.getState().show(scope, 'browser'), onWorkspace: (tab: any) => useWorkspacePanel.getState().show(scope, tab),
+  }) : undefined
   useWorkspacePanel.getState().show(scope, 'files')
   const container = document.createElement('div')
   document.body.append(container)
@@ -141,7 +146,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
     dom.close()
     keys.forEach((key, index) => saved[index] ? Object.defineProperty(globalThis, key, saved[index]!) : Reflect.deleteProperty(globalThis, key))
   })
-  await React.act(async () => root.render(React.createElement(WorkspacePanel, { cwd: '/project', files: sessionFiles })))
+  await React.act(async () => root.render(React.createElement(WorkspacePanel, { cwd: '/project', files: sessionFiles, navigation, navigationOnly: options.deck })))
   await dom.settle()
   const visible = <T extends Element>(elements: T[]) => elements.filter(element => !element.closest('[hidden]'))
   const button = (name: string) => {
@@ -200,6 +205,63 @@ test('workspace images expose their session-relative path for internal canvas dr
   await React.act(async () => image.dispatchEvent(event))
   assert.equal(dataTransfer.effectAllowed, 'copy')
   assert.deepEqual(JSON.parse(values.get(WORKSPACE_IMAGE_DRAG_TYPE)!), { sessionId: 's', path: 'poster.png', name: 'poster.png' })
+})
+
+test('a workspace hosted on the design surface uses the shared left navigation without a separate return action', async t => {
+  let returned = 0
+  const f = await fixture(t, { onShowCanvas: () => { returned++ } })
+  await f.click('docs')
+  await f.click('Architecture.md')
+  assert.ok(f.active('.workspace-file-view'))
+  assert.deepEqual([...f.container.querySelectorAll('.workspace-header .design-surface-navigation button')].map(button => button.textContent?.trim()), ['画布', '文件', '浏览器', '变更', '终端'])
+  assert.equal(f.container.querySelector('.workspace-collapse'), null)
+  assert.equal(f.container.querySelector('.workspace-tab-list'), null)
+  await f.click('画布')
+  assert.equal(returned, 1)
+  assert.equal(f.current().files.path, 'docs/Architecture.md', '返回画布不清空文件选择或改写工作区文件')
+})
+
+test('PPTX delivery preview removes the duplicate toolbar while preserving native preview and canvas navigation', async t => {
+  let returned = 0
+  const f = await fixture(t, { design: true, deck: true, previewActive: true, office: true, onShowCanvas: () => { returned++ } })
+  await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: 'presentation.pptx', mode: 'preview', label: '交付预览' }))
+  await f.dom.settle()
+  assert.ok(f.active('[data-office-preview="presentation.pptx"]'))
+  const navigation = f.container.querySelector('.workspace-header .design-surface-navigation')!
+  assert.deepEqual([...navigation.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布', '预览'])
+  assert.deepEqual([...navigation.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['浏览器', '变更', '文件', '终端'])
+  assert.equal(navigation.querySelector('[aria-label="画布"]')?.getAttribute('aria-pressed'), 'false')
+  assert.equal(navigation.querySelector('[aria-label="预览"]')?.getAttribute('aria-pressed'), 'true')
+  assert.ok(navigation.querySelector('[aria-label="预览"] svg circle'), '预览沿用画布页的眼睛图标')
+  await f.click('预览')
+  assert.equal(f.current().files.path, 'presentation.pptx', '点击已选中的预览不重开或修改当前文件')
+  assert.equal(f.active('.workspace-file-view .workspace-toolbar'), undefined, '去掉产生遮挡提示的返回、路径及刷新行')
+  assert.equal(f.active('.workspace-file-view [aria-label="返回所在目录"]'), undefined)
+  await f.click('画布')
+  assert.equal(returned, 1, '统一画布导航仍然可以返回')
+  assert.equal(f.current().files.path, 'presentation.pptx', '隐藏工具栏不改写文件选择或产物路径')
+})
+
+test('ordinary workspace PPTX previews retain file navigation and refresh without a canvas return entry', async t => {
+  const f = await fixture(t, { office: true })
+  await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: 'presentation.pptx', mode: 'preview' }))
+  await f.dom.settle()
+  assert.ok(f.active('[data-office-preview="presentation.pptx"]'))
+  assert.ok(f.active('.workspace-file-view .workspace-toolbar'))
+  assert.ok(f.refresh())
+  await f.click('返回所在目录')
+  assert.equal(f.current().files, null)
+})
+
+test('a PPT workspace keeps full shared navigation while preserving the actual file viewer', async t => {
+  const f = await fixture(t, { design: true, deck: true, office: true })
+  await f.click('report.docx')
+  assert.ok(f.active('[data-office-preview]'))
+  assert.deepEqual([...f.container.querySelectorAll('.workspace-header button')].map(button => button.textContent?.trim()), ['画布', '文件', '预览', '浏览器', '变更', '终端'])
+  assert.equal(f.container.querySelector('.workspace-header [aria-label="文件"]')?.getAttribute('aria-pressed'), 'true')
+  assert.equal(f.container.querySelector('.workspace-tab-list'), null)
+  assert.equal(f.container.querySelector('.workspace-collapse'), null)
+  assert.ok(f.refresh(), '文件刷新与查看器操作不被移除')
 })
 
 test('one refresh action reloads the current folder/file, retains content on failure, and folder-reveal failures do not clear the preview', async t => {

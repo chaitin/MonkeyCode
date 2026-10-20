@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实设计调用链、画布 store、通知重连与本机宿主目标替身。
+ * [INPUT]: 依赖真实设计调用链、画布 store、通知重连、ESM 图标目录与本机宿主目标替身。
  * [OUTPUT]: 验证重连补读、选区恢复和读取期间新状态不被覆盖。
  * [POS]: 本机设计会话恢复回归；使用实际设计服务和可控 MCP 提供方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -62,6 +62,7 @@ test('after the notification stream comes back the page reads the canvas the age
   const connection = new Set<(connected: boolean) => void>()
   const reloads: string[] = []
   const loader = createSourceLoader({
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@modelcontextprotocol/sdk/client/index.js': { Client: capability.Client },
     '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport: class {} },
     '@monkeyai/protocol': protocol,

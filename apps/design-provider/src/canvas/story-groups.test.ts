@@ -40,6 +40,25 @@ test('current clip group can exist before any media and is reused when the first
   assert.throws(() => planStoryGroup(initial, input('characters')), /invalid_canvas_story_group/)
 })
 
+test('internal persisted clip binding wins over a newly inferred segment number', async t => {
+  const f = fixture(t)
+  const original = await f.service.groupStoryAssets('s', { ...input('clips'), segment_id: 'segment-5', segment_title: '片段 05' })
+  const groupId = original.group!.id
+  f.store.apply(f.location, { type: 'node.update', nodeId: groupId, patch: { type: 'group', title: '用户的片段 05', x: 4200, y: 1800 } })
+  const inferred = { ...input('clips', 'cat'), segment_id: 'segment-1', segment_title: '片段 01' }
+  const result = await f.service.groupStoryAssets('s', inferred, groupId)
+  assert.equal(result.group!.id, groupId)
+  assert.equal(result.group!.title, '用户的片段 05')
+  assert.deepEqual([result.group!.x, result.group!.y], [4200, 1800])
+  assert.equal(result.document.nodes.find(node => node.id === 'cat')!.groupId, groupId)
+  assert.equal(result.document.nodes.filter(node => node.type === 'group').length, 1)
+  assert.equal((await f.service.groupStoryAssets('s', inferred, groupId)).operation, undefined)
+  f.store.apply(f.location, { type: 'node.update', nodeId: groupId, patch: { type: 'group', locked: true } })
+  const before = f.store.get(f.location)
+  await assert.rejects(f.service.groupStoryAssets('s', { ...inferred, node_ids: ['room'] }, groupId), (error: any) => error.data?.reason === 'canvas_node_locked')
+  assert.deepEqual(f.store.get(f.location), before)
+})
+
 test('MCP storyboard placement leaves new media on the main canvas and verifies the final clip group', async t => {
   const board: GroupCanvasNode = { id: 'boards', type: 'group', title: '分镜', x: 3000, y: 2000, width: 300, height: 220, zIndex: 2 }
   const shot = text('shot', { textRole: 'storyboard', sourceNodeId: 'script', groupId: board.id, x: 90000, y: 90000 })
@@ -159,6 +178,46 @@ test('storyboard batches are sorted numerically into a compact grid and later ap
   const appended = saved.nodes.find(node => node.id === late.id)!
   assert.deepEqual([appended.x - group.x, appended.y - group.y], [548, 348])
   assert.equal(planStoryGroup(saved, input('storyboards', late.id)).operation, undefined)
+})
+
+test('clip groups collect multiple original storyboards from the source-bound automatic group', async t => {
+  const shots = [1, 2, 3].map(index => text(`shot-${index}`, { title: `分镜 ${index}`, textRole: 'storyboard', sourceNodeId: 'script' }))
+  const f = fixture(t, [text('script'), ...shots, image('frame')])
+  const boards = await f.service.groupStoryAssets('s', input('storyboards', ...shots.map(shot => shot.id)))
+  await f.service.apply('s', { type: 'node.update', nodeId: boards.group!.id, patch: { type: 'group', title: '已改名的分镜' } })
+  const before = f.store.get(f.location)
+  const request = { ...input('clips', 'shot-1', 'shot-2', 'frame'), segment_id: 'segment-1', segment_title: '片段 01' }
+  const result = await f.service.groupStoryAssets('s', request)
+  assert.deepEqual(result.preserved_node_ids, [])
+  assert.equal(result.grouping_complete, true)
+  for (const id of request.node_ids) assert.equal(result.document.nodes.find(node => node.id === id)!.groupId, result.group!.id)
+  assert.deepEqual(result.document.nodes.find(node => node.id === 'shot-3'), before.nodes.find(node => node.id === 'shot-3'))
+  for (const shot of shots) assert.equal((result.document.nodes.find(node => node.id === shot.id) as TextCanvasNode).content, shot.content)
+  assert.equal((await f.service.groupStoryAssets('s', request)).operation, undefined)
+  assert.equal((await f.service.groupStoryAssets('s', input('storyboards', 'shot-1'))).operation, undefined, '旧的分镜收纳不能把分镜再搬回去')
+  const other = await f.service.groupStoryAssets('s', { ...request, segment_id: 'segment-2' })
+  assert.deepEqual(other.preserved_node_ids, request.node_ids, '其他片段组不能抢走已收纳分镜或共享帧')
+})
+
+for (const blocker of ['locked-group', 'locked-shot', 'busy-group', 'busy-sibling'] as const) test(`moving storyboards into a clip group respects source protection: ${blocker}`, async t => {
+  const f = fixture(t, [text('script'), ...['shot-1', 'shot-2'].map(id => text(id, { textRole: 'storyboard', sourceNodeId: 'script' })), image('frame')])
+  const boards = await f.service.groupStoryAssets('s', input('storyboards', 'shot-1', 'shot-2'))
+  const id = blocker.endsWith('group') ? boards.group!.id : 'shot-2'
+  if (blocker.startsWith('locked')) await f.service.apply('s', { type: 'node.update', nodeId: id, patch: { type: id === boards.group!.id ? 'group' : 'text', locked: true } })
+  const before = f.store.get(f.location)
+  const move = () => f.service.groupStoryAssets('s', { ...input('clips', 'shot-1', 'frame'), segment_id: 'segment-1' })
+  if (blocker.startsWith('busy')) await f.service.activity.run('s', [id], 'generating', async () => { await assert.rejects(move(), /canvas_node_busy/) })
+  else await assert.rejects(move(), (error: any) => error.data?.reason === 'canvas_node_locked')
+  assert.deepEqual(f.store.get(f.location), before, '分镜转组失败时整个批次不落盘')
+})
+
+test('clip groups reject unrelated text and preserve manually grouped storyboards', () => {
+  const manual: GroupCanvasNode = { id: 'manual', type: 'group', title: '分镜', x: 0, y: 0, width: 300, height: 220, zIndex: 2 }
+  const current = document([text('script'), manual, text('shot', { textRole: 'storyboard', sourceNodeId: 'script', groupId: manual.id }), text('note'), text('foreign', { textRole: 'storyboard', sourceNodeId: 'other-script' })])
+  for (const id of ['note', 'foreign']) assert.throws(() => planStoryGroup(current, { ...input('clips', 'shot', id), segment_id: 'segment-1' }), /invalid_canvas_story_group/)
+  const plan = planStoryGroup(current, { ...input('clips', 'shot'), segment_id: 'segment-1' })
+  assert.deepEqual(plan.preserved_node_ids, ['shot'])
+  assert.equal(plan.operation, undefined)
 })
 
 test('segment groups mix frames and video, isolate segments and reuse renamed stable identities', () => {

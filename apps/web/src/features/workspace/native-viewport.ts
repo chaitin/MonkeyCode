@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 DOM 布局、含祖先透明度的计算样式和命中测试；使用宿主的 BrowserBounds 契约。
- * [OUTPUT]: 导出遮挡来源、命中规则、动画目标筛选与原生视图边界计算。
+ * [OUTPUT]: 导出含 Toast 的遮挡来源、命中规则、动画目标筛选与原生视图边界计算。
  * [POS]: workspace 原生视图的几何判断；供 NativeViewport 同步遮挡和裁切边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ export interface NativeViewportObstruction {
   style: CSSStyleDeclaration
 }
 
-const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], .design-chat-drag-shield'
+const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-sonner-toast], .design-chat-drag-shield'
 /** 悬停展开的侧栏是固定浮层，原生预览画在它上面；贴边的 1px 误差不算挡住。 */
 const SIDEBARS = '[data-slot="sidebar-container"], [data-slot="sidebar"][data-mobile="true"]'
 const SIDEBAR_OVERLAP = 8

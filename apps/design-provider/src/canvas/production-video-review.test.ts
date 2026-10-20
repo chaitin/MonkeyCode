@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseProduction, productionVideoInput, productionTailCaptureMs, productionVideoDecision, productionVideoTail, productionExecution, productionContinuityIssues, productionMediaPrompt, type CanvasDocument, type CanvasProduction, type TextCanvasNode } from '@monkeyai/protocol'
+import { parseProduction, productionOriginalFirstFrame, productionVideoInput, productionTailCaptureMs, productionVideoDecision, productionVideoTail, productionExecution, productionContinuityIssues, productionMediaPrompt, type CanvasDocument, type CanvasProduction, type TextCanvasNode } from '@monkeyai/protocol'
 
 function fixture() {
   const production: CanvasProduction = { version: 1, revision: 0, stage: 'film', sealed: true, targetDurationMs: 4000, jobs: [
@@ -16,6 +16,35 @@ function fixture() {
   return { production, root, document, first: production.jobs.find(job => job.id === 'v1')!, second: production.jobs.find(job => job.id === 'v2')! }
 }
 
+test('original multi-image first frame follows the submitted primary image, not image order or changed nodes', () => {
+  const f = fixture(), frame = f.document.nodes.find(node => node.id === 'frame1')!
+  if (f.first.media?.kind !== 'video' || frame.type !== 'image') throw new Error('fixture')
+  f.document.nodes.push({ ...frame, id: 'style', source: 'assets/images/style.png' })
+  f.first.media.mode = 'reference_image_to_video'
+  f.first.media.references = [{ role: 'reference_image', nodeId: 'style' }, { role: 'reference_image', jobId: 'frame1', primary: true }]
+  f.first.submitted = { nodeId: f.first.nodeId, kind: 'video', model: 'v', mode: 'reference_image_to_video', prompt: '原请求', parameters: { duration_seconds: 4 }, references: [{ role: 'reference_image', source_path: '.monkeyai/design/c/assets/images/style.png' }, { role: 'reference_image', source_path: '.monkeyai/design/c/assets/images/start.png' }] }
+  f.first.referenceSources = { style: 'assets/images/style.png', frame1: 'assets/images/start.png' }
+  assert.equal(productionOriginalFirstFrame(f.production, f.first, f.document)?.id, 'frame1')
+  f.document.nodes.push({ ...frame, id: 'original-copy' })
+  frame.source = 'assets/images/replaced.png'
+  assert.equal(productionOriginalFirstFrame(f.production, f.first, f.document)?.id, 'original-copy', '相同原文件的真实副本可用，不采用同节点后来替换的新图')
+  f.document.nodes = f.document.nodes.filter(node => node.id !== 'original-copy')
+  assert.equal(productionOriginalFirstFrame(f.production, f.first, f.document), undefined, '原文件不可用时拒绝，不回退到其他参考图')
+})
+
+test('an unsubmitted original frame may resolve the planned tail but submitted text video has no original image', () => {
+  const f = fixture(), input = productionVideoInput(f.production, f.first, f.document.nodes)!
+  f.first.videoReview = { input, decision: 'accepted', tailFrame: { nodeId: 'tail', source: 'assets/images/tail.png', captureMs: 1999 } }
+  f.document.nodes.push({ id: 'tail', type: 'image', source: 'assets/images/tail.png', x: 0, y: 0, width: 400, height: 300, zIndex: 0 })
+  assert.equal(productionOriginalFirstFrame(f.production, f.second, f.document)?.id, 'tail')
+  f.second.referenceSources = { tail: 'assets/images/tail.png' }
+  f.first.videoReview.tailFrame = { nodeId: 'new-tail', source: 'assets/images/new-tail.png', captureMs: 1999 }
+  f.document.nodes.push({ id: 'new-tail', type: 'image', source: 'assets/images/new-tail.png', x: 0, y: 0, width: 400, height: 300, zIndex: 0 })
+  assert.equal(productionOriginalFirstFrame(f.production, f.second, f.document)?.id, 'tail', '未提交但已有授权的原参考也保持referenceSources绑定')
+  f.second.submitted = { nodeId: f.second.nodeId, kind: 'video', model: 'v', mode: 'text_to_video', prompt: '没有图像输入的原请求', parameters: { duration_seconds: 4 }, references: [] }
+  assert.equal(productionOriginalFirstFrame(f.production, f.second, f.document), undefined)
+})
+
 test('actual cut tail uses final storyboard order, not file duration or maximum source time', () => {
   const f = fixture()
   f.first.members = [{ shotId: 'shot2', sourceStartMs: 0, sourceEndMs: 2000 }, { shotId: 'shot1', sourceStartMs: 2000, sourceEndMs: 4000 }]
@@ -25,8 +54,9 @@ test('actual cut tail uses final storyboard order, not file duration or maximum 
   assert.match(productionMediaPrompt(f.production, f.first), /实际剪辑出点：素材第2秒/)
 })
 
-test('completed video is not accepted without an actual source-bound tail and blocks the next video', () => {
+test('source-bound video adoption does not automatically select another segment', () => {
   const f = fixture(), input = productionVideoInput(f.production, f.first, f.document.nodes)!
+  f.production.selectedVideoJobId = 'v1'
   assert.equal(productionVideoDecision(f.production, f.first, f.document.nodes), undefined)
   assert.deepEqual(productionExecution(f.root, f.document).review_video_job_ids, ['v1'])
   assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v1')
@@ -37,6 +67,10 @@ test('completed video is not accepted without an actual source-bound tail and bl
   assert.equal(productionVideoDecision(f.production, f.first, f.document.nodes), 'accepted')
   assert.equal(productionVideoTail(f.production, 'v1', f.document.nodes)?.id, 'tail')
   assert.deepEqual(productionContinuityIssues(f.production, f.document.nodes), [])
+  assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v1')
+  assert.equal(productionExecution(f.root, f.document).next_video_job_id, 'v2')
+  assert.deepEqual(productionExecution(f.root, f.document).run_job_ids, [])
+  f.production.selectedVideoJobId = 'v2'
   assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v2')
 })
 
@@ -95,8 +129,9 @@ test('future first frames cannot be smuggled into the current video through depe
   assert.ok(productionContinuityIssues(f.production, f.document.nodes).some(issue => issue.jobId === 'v1' && issue.code === 'production_future_frame_dependency'))
 })
 
-test('already generated future images are preserved but not reviewed until their own video becomes current', () => {
+test('existing images are reviewed only for the user-selected segment', () => {
   const f = fixture(), input = productionVideoInput(f.production, f.first, f.document.nodes)!
+  f.production.selectedVideoJobId = 'v1'
   f.production.jobs.push({ id: 'future-frame', kind: 'image', imageRole: 'keyframe', title: '已有后镜首帧', nodeId: 'future-frame', status: 'completed', dependsOn: [] })
   f.document.nodes.push({ id: 'future-frame', type: 'image', source: 'assets/images/existing.png', x: 0, y: 0, width: 100, height: 100, zIndex: 0 })
   if (f.second.media?.kind !== 'video') throw new Error('fixture')
@@ -104,6 +139,8 @@ test('already generated future images are preserved but not reviewed until their
   assert.deepEqual(productionExecution(f.root, f.document).review_image_job_ids, [])
   f.first.videoReview = { input, decision: 'accepted', tailFrame: { nodeId: 'tail', source: 'assets/images/tail.png', captureMs: 1999 } }
   f.document.nodes.push({ id: 'tail', type: 'image', source: 'assets/images/tail.png', x: 0, y: 0, width: 100, height: 100, zIndex: 0 })
+  assert.deepEqual(productionExecution(f.root, f.document).review_image_job_ids, [])
+  f.production.selectedVideoJobId = 'v2'
   assert.deepEqual(productionExecution(f.root, f.document).review_image_job_ids, ['future-frame'])
   assert.ok(f.document.nodes.some(node => node.id === 'future-frame'), '不能因改成逐段生产而删除已有图片')
 })

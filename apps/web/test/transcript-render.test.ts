@@ -7,6 +7,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
 import type { SessionQueueSnapshot } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types.ts'
+import type { QuestionCardProps } from '../src/features/sessions/InteractionCards.tsx'
 
 test('prototype style question is not rendered as a second question card', async t => {
   const dom = createMarkdownDom()
@@ -112,7 +113,7 @@ test('the activity line is the last thing in the running turn, after a pending q
   const reply = { id: 'a', role: 'assistant', at: 2, startedAt: 1, parts: [{ type: 'text', text: '你想这轮处理哪些？' }] }
   const view = { ...emptyView('s', '/w'), status: 'running', messages: [{ id: 'u', role: 'user', at: 1, parts: [{ type: 'text', text: '看看还有什么问题' }] }, reply] } as unknown as SessionView
   useSessions.setState({ views: { s: view } })
-  const render = (next: SessionView) => React.act(async () => root.render(React.createElement(TranscriptView, { view: next, onOpenFile() {} })))
+  const render = (next: SessionView, renderQuestionCard?: (props: QuestionCardProps) => React.ReactNode) => React.act(async () => root.render(React.createElement(TranscriptView, { view: next, onOpenFile() {}, renderQuestionCard })))
   await render(view)
   const activity = () => container.querySelector('[data-activity]')
   assert.equal(activity()?.getAttribute('data-activity'), 'live')
@@ -126,6 +127,15 @@ test('the activity line is the last thing in the running turn, after a pending q
   assert.ok(card)
   assert.equal(activity()?.getAttribute('data-activity'), 'awaitingInput')
   assert.equal(card.compareDocumentPosition(activity()!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
+  const originalActivity = activity()
+  await render({ ...view, question } as unknown as SessionView, props => React.createElement('section', { 'data-interaction': 'production-revision' }, props.ask.requestId))
+  const revision = container.querySelector('[data-interaction="production-revision"]')!
+  assert.ok(revision, '业务确认卡与主线活动行同时保留')
+  assert.equal(container.querySelector('[data-interaction="question"]'), null)
+  assert.equal(activity(), originalActivity, '切换业务确认卡不重挂活动行')
+  assert.equal(container.querySelectorAll('[data-activity]').length, 1)
+  assert.equal(activity()?.getAttribute('data-activity'), 'awaitingInput')
+  assert.equal(revision.compareDocumentPosition(activity()!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)
   // 一轮结束：活动行消失，回复带上自己的页脚
   await render({ ...view, status: 'idle' } as unknown as SessionView)
   assert.equal(activity(), null)
@@ -470,7 +480,7 @@ test('steer footer keeps one message time while distinguishing waiting and unapp
   assert.equal(container.querySelector('.message-steer time'), null)
 })
 
-test('an accepted steer waits at the transcript tail, explains why, and links to a pending approval', async t => {
+test('an accepted steer links to approvals and injected revision cards, which remount for each interaction version', async t => {
   const dom = createMarkdownDom()
   const { create } = createRequire(import.meta.url)('zustand')
   const { createRoot } = await import('react-dom/client')
@@ -508,6 +518,11 @@ test('an accepted steer waits at the transcript tail, explains why, and links to
     useSessions.setState({ views: { s: view } })
     root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
   })
+  let renderQuestionCard: ((props: QuestionCardProps) => React.ReactNode) | undefined
+  const renderWithCard = () => React.act(async () => {
+    useSessions.setState({ views: { s: view } })
+    root.render(React.createElement(TranscriptView, { view, onOpenFile() {}, renderQuestionCard }))
+  })
   const steer = { id: 'q', text: 'Also update the docs', attachments: [], steer: { state: 'pending' as const, order: 3 } }
   const bubble = () => container.querySelector('[data-message-id="steer:q"]')
 
@@ -528,7 +543,29 @@ test('an accepted steer waits at the transcript tail, explains why, and links to
   await React.act(async () => { container.querySelector<HTMLButtonElement>('[data-message-id="steer:q"] button')!.click() })
   assert.deepEqual(reveals, ['approval'])
 
-  await render({ ask: null, messages: [...view.messages, { id: 'u-steer-9', role: 'user', at: 2, queueMessageId: 'q', parts: [{ type: 'text', text: 'Also update the docs' }] }] })
+  const submitted: unknown[] = []
+  let cancelled = 0
+  await React.act(async () => useSessions.setState({ answerQuestion: async (...args: unknown[]) => { submitted.push(args) }, dismissQuestion: () => { cancelled++ } }))
+  const Revision = ({ ask, onSubmit, onSkip }: QuestionCardProps) => {
+    const [boundVersion] = React.useState(ask.version)
+    return React.createElement('section', { 'data-interaction': 'production-revision', 'data-version': boundVersion }, React.createElement('button', { onClick: () => void onSubmit([{ header: '片段修订', question: '修订本段？', selected: ['确认修订方案'] }]) }, '确认修订方案'), React.createElement('button', { onClick: onSkip }, '取消'))
+  }
+  renderQuestionCard = props => React.createElement(Revision, props)
+  view = { ...view, ask: null, question: { requestId: 'revision-request', version: 'v1', questions: [], resolve() {} } }
+  await renderWithCard()
+  assert.equal(container.querySelector('[data-interaction="question"]'), null)
+  assert.equal(container.querySelector('[data-interaction="production-revision"]')?.getAttribute('data-version'), 'v1')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-message-id="steer:q"] button')!.click())
+  assert.deepEqual(reveals, ['approval', 'production-revision'])
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-interaction="production-revision"] button')!.click())
+  assert.deepEqual(submitted, [['s', [{ header: '片段修订', question: '修订本段？', selected: ['确认修订方案'] }]]])
+  view = { ...view, question: { ...view.question!, version: 'v2' } }
+  await renderWithCard()
+  assert.equal(container.querySelector('[data-interaction="production-revision"]')?.getAttribute('data-version'), 'v2', '同 requestId 的新交互版本不能保留旧确认状态')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-interaction="production-revision"] button:last-child')!.click())
+  assert.equal(cancelled, 1)
+
+  await render({ ask: null, question: null, messages: [...view.messages, { id: 'u-steer-9', role: 'user', at: 2, queueMessageId: 'q', parts: [{ type: 'text', text: 'Also update the docs' }] }] })
   assert.equal(bubble(), null, 'the real message replaces the bubble even before the queue snapshot catches up')
   await render({ newerCursor: 'history', messages: view.messages.slice(0, 1) })
   assert.equal(bubble(), null, 'pending steers belong at the live tail only')

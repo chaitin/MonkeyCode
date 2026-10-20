@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，恢复宿主已有标签并消费显式导航，重挂载不刷新网页。
- * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome。
+ * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。
+ * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -14,10 +14,11 @@ import { Input } from '@monkeyai/ui/components/input'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
+import { inspirationLogo, inspirationLogoBackground, inspirationRegion, inspirationSiteMark, inspirationSites, inspirationWindow, INSPIRATION_CATEGORY_ORDER, INSPIRATION_VISIBLE_COUNT, type InspirationCategoryId, type InspirationRegion, type InspirationSite } from './browser-inspiration'
 import { BrowserLoginOffer, BrowserTabs, DesignBrowserChrome } from './DesignBrowserChrome'
 import { NativeViewport } from './NativeViewport'
 
-export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd }: {
+export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -33,6 +34,8 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   onReloadContent?(): void
   toolbarStart?: ReactNode
   toolbarEnd?: ReactNode
+  surfaceNavigation?: ReactNode
+  navigationOnly?: boolean
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
@@ -312,11 +315,11 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
       ) : null)}
     </NativeViewport>
   )
-  if (!hydrated) return <div className="workspace-browser"><div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
+  if (!hydrated) return <div className="workspace-browser">{surfaceNavigation && <div className="design-browser-tabs">{surfaceNavigation}</div>}<div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
   return (
     <div className="workspace-browser">
-      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>
-        <BrowserTabs className="workspace-browser-tabs" tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} />
+      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>
+        {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : <BrowserTabs className="workspace-browser-tabs" tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} surfaceNavigation={surfaceNavigation} />}
         <form
         className="workspace-browser-toolbar"
         onSubmit={(event) => {
@@ -388,33 +391,57 @@ function samePreview(current?: string, expected?: string): boolean {
     return current === expected
   }
 }
-const AD_PLACEHOLDERS = Array.from({ length: 8 }, (_, index) => index)
+const INSPIRATION_CATEGORY_KEYS: Record<InspirationCategoryId, string> = {
+  filmMotion: 'workspace.browser.inspiration.category.filmMotion',
+  visualDesign: 'workspace.browser.inspiration.category.visualDesign',
+  brandCreative: 'workspace.browser.inspiration.category.brandCreative',
+  architectureProduct: 'workspace.browser.inspiration.category.architectureProduct',
+}
+
+function InspirationLogo({ site }: { site: InspirationSite }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <span className="design-browser-site-mark" aria-hidden="true">{inspirationSiteMark(site.title)}</span>
+  return <img src={inspirationLogo(site.id)} data-logo-background={inspirationLogoBackground(site.id)} alt="" width={16} height={16} onError={() => setFailed(true)} />
+}
 
 function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onValue(value: string): void; onNavigate(value: string): void }) {
+  const { t, i18n } = useTranslation()
+  const preferred = inspirationRegion(i18n?.language ?? 'zh')
+  const [region, setRegion] = useState<InspirationRegion>(preferred)
+  const [offset, setOffset] = useState(0)
+  useEffect(() => { setRegion(preferred); setOffset(0) }, [preferred])
   const submit = () => { if (value.trim()) onNavigate(value) }
+  const searchLabel = t('workspace.browser.inspiration.search')
   return <div className="design-browser-start">
     <div className="design-browser-start-search-wrap">
       <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.png" alt="百智办公浏览器" />
       <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); submit() }}>
-        <input value={value} onChange={event => onValue(event.target.value)} placeholder="搜索或输入网址" aria-label="搜索或输入网址" />
+        <input value={value} onChange={event => onValue(event.target.value)} placeholder={searchLabel} aria-label={searchLabel} />
       </form>
     </div>
     <section className="design-browser-inspiration" aria-labelledby="design-browser-inspiration-title">
       <header>
-        <div>
-          <h2 id="design-browser-inspiration-title">广告位招租</h2>
-          <span>优质网站展示合作</span>
+        <h2 id="design-browser-inspiration-title">{t('workspace.browser.inspiration.title')}</h2>
+        <div className="design-browser-inspiration-actions">
+          <button type="button" className="design-browser-inspiration-shuffle" data-inspiration-shuffle onClick={() => setOffset(current => current + INSPIRATION_VISIBLE_COUNT)}>{t('workspace.browser.inspiration.shuffle')}</button>
+          <div className="design-browser-region-switch" role="group" aria-label={t('workspace.browser.inspiration.regionLabel')}>
+            {(['domestic', 'overseas'] as const).map(item => <button type="button" key={item} data-region={item} aria-pressed={region === item} onClick={() => { setRegion(item); setOffset(0) }}>
+              {t(`workspace.browser.inspiration.region.${item}`)}
+              <span>{inspirationSites(item).length}</span>
+            </button>)}
+          </div>
         </div>
-        <small>8 个推荐位</small>
       </header>
       <div className="design-browser-inspiration-grid">
-        {AD_PLACEHOLDERS.map(index => <div className="design-browser-ad-slot" key={index}>
-          <span className="design-browser-ad-icon" aria-hidden="true">AD</span>
-          <span className="design-browser-ad-copy">
-            <strong>广告位招租</strong>
-            <small>期待优质站点入驻</small>
-          </span>
-        </div>)}
+        {INSPIRATION_CATEGORY_ORDER.map(category => <section className="design-browser-inspiration-category" key={category} aria-labelledby={`design-browser-inspiration-${category}`}>
+          <h3 id={`design-browser-inspiration-${category}`}>{t(INSPIRATION_CATEGORY_KEYS[category])}</h3>
+          <div>
+            {inspirationWindow(inspirationSites(region, category), offset).map(site => <button type="button" className="design-browser-site" key={site.id} data-site-id={site.id} title={site.url} aria-label={t('workspace.browser.inspiration.openSite', { title: site.title })} onClick={() => onNavigate(site.url)}>
+              <InspirationLogo site={site} />
+              <span className="design-browser-site-title">{site.title}</span>
+            </button>)}
+          </div>
+        </section>)}
       </div>
     </section>
   </div>

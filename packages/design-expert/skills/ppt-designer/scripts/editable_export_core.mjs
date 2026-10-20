@@ -223,7 +223,7 @@ export async function exportEditablePptx({ manifestFile, output, openBrowser }) 
       await page.addScriptTag({ content: bundle })
       const result = await page.evaluate(async () => {
         if (!window.domToPptx?.exportToPptx) return { error: 'editable_export_engine_unavailable' }
-        const slides = [...document.querySelectorAll('section.slide')]
+        const slides = [...document.querySelectorAll('body > section.slide')]
         const decodeSpec = encoded => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), char => char.charCodeAt(0))))
         const plans = slides.map(slide => {
           const slideRect = slide.getBoundingClientRect()

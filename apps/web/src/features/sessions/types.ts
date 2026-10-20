@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义前端会话摘要、带配置版本及媒体选择的投影与交互状态。
+ * [OUTPUT]: 定义前端会话摘要、带配置版本及媒体选择的投影与交互状态，区分回答已保存和回执待完成。
  * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
-import type { Question, QuestionResponse } from '@/services/acp'
+import type { QuestionCardAsk } from '@/shared/ui/QuestionCard'
 import type { ToolCallView } from '@/entities/tool-call/types'
 
 // 会话数据的前端投影类型：store、reducer、页面共用。
@@ -77,15 +77,7 @@ export interface PermissionAsk {
   retry?: () => void
 }
 
-export interface QuestionAsk {
-  requestId: string
-  version?: string
-  questions: Question[]
-  resolve: (r: QuestionResponse) => void
-  loading?: boolean
-  error?: string
-  retry?: () => void
-}
+export type QuestionAsk = QuestionCardAsk
 
 export interface SessionView {
   id: string

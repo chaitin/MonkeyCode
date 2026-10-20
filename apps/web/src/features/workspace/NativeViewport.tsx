@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、CSS 动画、遮挡判断与诊断适配器，以及调用方注入的展示、隐藏和截图动作。
- * [OUTPUT]: 导出 NativeViewport，同步原生视图、缓存画面与宿主诊断记录。
+ * [OUTPUT]: 导出 NativeViewport，同步原生视图、缓存画面与宿主诊断记录，跟踪弹窗及 Toast 状态变化。
  * [POS]: workspace 浏览器、HTML 与 Office 预览共用的原生视图生命周期。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -155,7 +155,7 @@ export function NativeViewport<T>({ surface, identity, snapshotKey = identity, a
     }
     const resize = new ResizeObserver(schedule), mutations = new MutationObserver(onMutations)
     resize.observe(element)
-    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'role', 'data-slot', 'data-open', 'data-closed', 'data-starting-style', 'data-ending-style', 'data-collapsible', 'data-state', 'data-layout-collapsible'] })
+    mutations.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'inert', 'role', 'data-slot', 'data-open', 'data-closed', 'data-starting-style', 'data-ending-style', 'data-collapsible', 'data-state', 'data-layout-collapsible', 'data-sonner-toast', 'data-mounted', 'data-visible', 'data-removed'] })
     window.addEventListener('resize', schedule)
     document.addEventListener('visibilitychange', schedule)
     document.addEventListener('scroll', schedule, true)

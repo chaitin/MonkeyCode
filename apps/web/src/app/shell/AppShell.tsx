@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板与凭证配置弹窗。
- * [OUTPUT]: 提供工作台布局（含侧栏展开状态与拖出的宽度）与当前账号的窗口标题同步。
+ * [OUTPUT]: 提供工作台布局与窗口标题同步；本机设计工作区由主展示区承载，不再额外展开右栏。
  * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizab
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
 import { ConnectorSetupDialog } from '@/pages/settings/sections/ConnectorSetupDialog'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { usePrefs } from '@/shared/prefs/store'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
@@ -43,19 +43,20 @@ export function AppShell() {
   const files = useSessions((s) => (sessionId ? s.views[sessionId]?.files : undefined))
   // 设计会话自己有圆角分块；普通对话的外层卡片不随工作区开关出现或消失。
   const designSession = useSessions((s) => Boolean(sessionId && s.views[sessionId]?.design))
+  const sideWorkspaceVisible = context.visible && !(designSession && windowTarget()?.transport !== 'relay')
   const cardConversation = Boolean(sessionId) && !designSession
-  const cardWorkspace = cardConversation && context.visible
+  const cardWorkspace = cardConversation && sideWorkspaceVisible
   const groupRef = useGroupRef()
   const appliedVisibility = useRef<boolean | null>(null)
   const handleLayoutChanged = useCallback(
     (layout: Layout) => {
       // 动态面板注册完才设置比例；普通更新和用户拖动不重置布局。
       const hasWorkspace = layout.workspace !== undefined
-      if (hasWorkspace !== context.visible || appliedVisibility.current === context.visible) return
-      appliedVisibility.current = context.visible
-      if (context.visible) groupRef.current?.setLayout({ conversation: 40, workspace: 60 })
+      if (hasWorkspace !== sideWorkspaceVisible || appliedVisibility.current === sideWorkspaceVisible) return
+      appliedVisibility.current = sideWorkspaceVisible
+      if (sideWorkspaceVisible) groupRef.current?.setLayout({ conversation: 40, workspace: 60 })
     },
-    [context.visible, groupRef],
+    [sideWorkspaceVisible, groupRef],
   )
   return (
     <SidebarProvider
@@ -70,7 +71,7 @@ export function AppShell() {
       <AppSidebar onResize={(width) => update({ sidebarWidth: width })} />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <OperationRecovery />
-        <div className={cardConversation ? `workspace-stage${workspaceChatSide === 'right' ? ' is-chat-right' : ''}${context.visible ? '' : ' is-single'}` : 'workspace-stage-slot'}>
+        <div className={cardConversation ? `workspace-stage${workspaceChatSide === 'right' ? ' is-chat-right' : ''}${sideWorkspaceVisible ? '' : ' is-single'}` : 'workspace-stage-slot'}>
           <Group groupRef={groupRef} onLayoutChanged={handleLayoutChanged} orientation="horizontal" className="min-h-0 flex-1">
             <Panel id="conversation" defaultSize="40%" minSize="25%" className="min-w-0">
               <div className={cardConversation ? 'workspace-stage-card h-full min-w-0' : 'h-full min-w-0 overflow-x-hidden overflow-y-auto'}>
@@ -78,7 +79,7 @@ export function AppShell() {
                 <Outlet />
               </div>
             </Panel>
-            {context.visible && (
+            {sideWorkspaceVisible && (
               <>
                 <Separator className={cardWorkspace ? 'workspace-stage-gap' : 'w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border'} />
                 <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">

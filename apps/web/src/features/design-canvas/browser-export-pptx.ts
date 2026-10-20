@@ -8,7 +8,7 @@ import { host } from '@/services/host'
 const PPTX_ENGINE_PATH = '/pptx-export/dom-to-pptx.bundle.js'
 
 export type PptxExportMode = 'editable' | 'image'
-export type PptxExportProgress = { phase: 'rendering' | 'packaging'; completed: number; total: number }
+export type PptxExportProgress = { phase: 'preparing' | 'rendering' | 'packaging' | 'validating'; completed: number; total: number }
 
 interface DomToPptxWindow extends Window {
   domToPptx?: { exportToPptx: (slides: Element[], options: Record<string, unknown>) => Promise<Blob> }

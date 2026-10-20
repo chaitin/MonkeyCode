@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器桥接、账号、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制；停用时只返回不可用状态。
+ * [OUTPUT]: 按宿主能力启用浏览器控制；跨 Electron 版本等待扩展路径复制完成，停用时只返回不可用状态。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -127,7 +127,8 @@ export function setupBrowserControl(enabled = true): void {
   // unpacked", so hand the user something they can paste.
   handle('browser-control:copy-extension-path', none, async () => {
     if (!existsSync(join(extensionDirectory, 'manifest.json'))) throw new Error('browser_extension_missing')
-    await clipboard.writeText(extensionDirectory)
+    // Electron 44 返回 Promise，Win7 的 Electron 22 则同步写入。
+    await Promise.resolve(clipboard.writeText(extensionDirectory))
     return extensionDirectory
   })
   handle('browser-control:control', args => {

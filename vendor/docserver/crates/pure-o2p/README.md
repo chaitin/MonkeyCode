@@ -21,3 +21,5 @@ pure-o2p --capabilities
 `Format`、`Request`、`Options`、`Output` 和 `convert` 构成基础转换 API。`Format::capability_report()` 返回供 UI 使用的稳定 JSON 能力报告。`Options` 暴露严格模式、字体目录、工作表选择器以及输入输出大小限制字段。
 
 当前 PDF 后端使用 crate 内部的 display-list renderer，负责页面、路径、文字、图片和链接的基本输出；工作簿使用自包含 HTML renderer。未实现或无法解析的内容通过结构化 `Warning` 返回，CLI 默认写入 stderr，严格模式将其视为失败。
+
+工作簿底部 Sheet 页签采用 Office 绿色，浅灰底栏、白底选中页签，长名称保持单行并支持横向滚动。表格默认采用灰白色行列标题和中性灰网格线；按 WPS 风格，选中标题为淡绿色，内容选区仅叠加半透明灰色，活动单元格不染色，绿色边线仅绘制在整个选区外缘，不覆盖原文件的单元格底色。点击行号或列字母严格选取指定行列，合并格不扩大高亮或复制范围；普通单元格框选仍扩展为完整的合并格矩形。公式栏使用 40px 工具栏、28px 等高字段和统一字体，行列标题使用 12px 中等字重及 26px 列标题高度；行号只固定左侧，不随纵向滚动堆叠到表头，原单元格字体、底色及合并结构不覆盖；已有边框仅在预览中统一为 1px 黑色实线，未设置边框的网格为 1px 灰线，选区外框统一为 1px 绿线且标题不加粗。深色主题仅反色公式栏和表格内容，页签使用独立的深色配色，避免绿色被反色。回归测试：`cargo test --manifest-path vendor/docserver/crates/pure-o2p/Cargo.toml --test workbook_html`。真实浏览器交互和像素回归：`node --test vendor/docserver/office-preview-server/tests/workbook-selection.test.mjs`（安装本地 Chrome 时可加 `PLAYWRIGHT_CHANNEL=chrome`）；使用仅含合成坐标数据的 XLSX 夹具，覆盖明暗主题、三种视口、横纵合并、隐藏行列、复制、滚动及 1px 选框与原边框重合。

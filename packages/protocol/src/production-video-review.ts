@@ -55,6 +55,10 @@ export function productionVideoTail(production: CanvasProduction, jobId: string,
   if (!input || !sameProductionVideoInput(input, review.input)) return undefined
   return nodes.find((node): node is ImageCanvasNode => node.id === review.tailFrame!.nodeId && node.type === 'image' && !node.empty && node.source === review.tailFrame!.source)
 }
+export function productionPreviousVideo(production: CanvasProduction, job: ProductionJob): ProductionJob | undefined {
+  const videos = productionVideoOrder(production), index = videos.findIndex(video => video.id === job.id)
+  return index > 0 ? videos[index - 1] : undefined
+}
 export const productionVideoOrder = (production: CanvasProduction) => {
   const order = new Map(production.jobs.filter(job => job.kind === 'storyboard').map(job => [job.id, job.order ?? 0]))
   return production.jobs.filter(job => job.kind === 'video').sort((a, b) => Math.min(...(a.members ?? []).map(m => order.get(m.shotId) ?? Infinity)) - Math.min(...(b.members ?? []).map(m => order.get(m.shotId) ?? Infinity)))

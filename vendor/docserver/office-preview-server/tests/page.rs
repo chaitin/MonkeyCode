@@ -21,6 +21,7 @@ async fn page_returns_html_for_unknown_id() {
     // xlsx 产物靠内联脚本建表，iframe 必须放行脚本，否则只剩空的公式栏
     assert!(body.contains(r#"sandbox="allow-scripts""#));
     assert!(body.contains(r#"src="/preview.js""#));
+    assert!(!body.contains("preview-id"), "debug IDs must not overlap sheet tabs");
     // 外壳默认浅色，深色在媒体查询里，跟随应用主题
     assert!(body.contains("background:#fff"));
     assert!(body.contains("@media (prefers-color-scheme: dark)"));
@@ -28,6 +29,7 @@ async fn page_returns_html_for_unknown_id() {
     let js = reqwest::get(format!("{base}/preview.js")).await.unwrap();
     assert_eq!(js.status(), 200);
     let js = js.text().await.unwrap();
+    assert!(!js.contains("preview-id"), "preview script must not access a removed debug label");
     assert!(js.contains("pdfjsLib.TextLayer"));
     assert!(js.contains("formatBytes"), "preview must show human-readable sizes");
     // 并发重排会让同一 canvas 上的两次 render 交错，画面上下颠倒；排版必须串行化

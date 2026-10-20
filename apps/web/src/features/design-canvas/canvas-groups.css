@@ -31,6 +31,7 @@
 .design-canvas-group-preview > div { display: flex; align-items: center; gap: .6em; min-width: 0; }
 .design-canvas-group-preview > div > :first-child { width: .4em; height: .4em; border-radius: 50%; background: currentColor; opacity: .4; flex-shrink: 0; }
 .design-canvas-group-preview > div > :last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.design-canvas-group-video-status { flex-shrink: 0; margin-bottom: .6em; color: var(--muted-foreground); font-size: .8em; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; pointer-events: auto; }
 .design-canvas-group-actions { display: flex; justify-content: flex-end; gap: .5em; margin-top: auto; flex-shrink: 0; }
 .design-canvas-group-card > button, .design-canvas-group-actions > button { display: inline-flex; align-items: center; align-self: flex-end; flex-shrink: 0; gap: .45em; margin-top: auto; padding: .5em .75em; border: 1px solid var(--border); border-radius: .6em; background: var(--background); color: inherit; font-size: .85em; white-space: nowrap; cursor: pointer; pointer-events: auto; }
 .design-canvas-group-card > button > svg, .design-canvas-group-actions > button > svg { flex-shrink: 0; }
