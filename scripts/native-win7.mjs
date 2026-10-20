@@ -5,7 +5,6 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, copyFileSync, writeFileSync, lstatSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -14,6 +13,7 @@ import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { peUnsignedPayload } from './pe-file.mjs'
 import { WINPTY_RUNTIME_FILES } from './package-manifest.mjs'
+import { extractArchive } from './tar-extract.mjs'
 
 import { inspectWin7Imports } from './win7-imports.mjs'
 
@@ -71,7 +71,7 @@ export async function prepareWin7Native({ cache = join(root, '.cache/native-win7
   const archive = await nativeArchive(cache)
   const temporary = mkdtempSync(join(cache, 'extract-'))
   try {
-    execFileSync('tar', ['-xzf', archive, '-C', temporary, ...Object.keys(nativeLock.files).map(name => 'package/prebuilds/win32-x64/' + name), 'package/deps/winpty/LICENSE'], { stdio: 'inherit' })
+    extractArchive(archive, temporary, { members: [...Object.keys(nativeLock.files).map(name => 'package/prebuilds/win32-x64/' + name), 'package/deps/winpty/LICENSE'] })
     const directory = join(temporary, 'package/prebuilds/win32-x64')
     const files = inspectWin7Native(directory)
     mkdirSync(output, { recursive: true })
@@ -92,7 +92,7 @@ export async function prepareRuntimeWinpty({ cache = join(root, '.cache/native-w
   const temporary = mkdtempSync(join(cache, 'runtime-'))
   try {
     const binaries = WINPTY_RUNTIME_FILES.filter(name => name !== 'LICENSE')
-    execFileSync('tar', ['-xzf', archive, '-C', temporary, ...binaries.map(name => 'package/prebuilds/win32-x64/' + name), 'package/deps/winpty/LICENSE'], { stdio: 'inherit' })
+    extractArchive(archive, temporary, { members: [...binaries.map(name => 'package/prebuilds/win32-x64/' + name), 'package/deps/winpty/LICENSE'] })
     const directory = join(temporary, 'package/prebuilds/win32-x64')
     copyFileSync(join(temporary, 'package/deps/winpty/LICENSE'), join(directory, 'LICENSE'))
     const files = inspectRuntimeWinpty(directory)

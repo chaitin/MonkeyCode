@@ -19,6 +19,10 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `msvc-win7.test.mjs`：拒绝被改动的安装包、清单外来源、未知工具链与越界 SDK 链接。
 - `office-win7.mjs`：原生或交叉编译 Office；复用输入前校验源码、工具链、摘要和字体。
 - `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
+- `tar-extract.mjs`：Win7 构建脚本共用的解包助手：把归档复制进目标目录，用 cwd 加纯相对名调用 tar。
+  Windows 的 GNU tar 把含冒号的参数当成 `host:path` 远程归档，`TAR_OPTIONS=--force-local` 只覆盖 `-f`、
+  救不了 `-C`（实测 tar 1.35 下 `-C C:\...` 必然 Cannot open），所以参数里不能出现盘符。
+- `tar-extract.test.mjs`：在盘符样式的目标路径下验证解包与成员筛选，防止改回 `-C <绝对路径>`。
 - `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
 - `go-win7.mjs`：同一临时 SDK 构建引擎与 runtime；后者固定 WinPTY，并记录可执行文件旁的 DLL、agent 与许可来源。
 - `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，source-only 不要求已安装 Node 依赖。

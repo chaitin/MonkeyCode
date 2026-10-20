@@ -12,6 +12,7 @@ import { gzipSync } from 'node:zlib'
 import { digest, inspectRustBinary, inspectRustBuildHost, rustBuildEnvironment, rustVersion } from './rust-win7.mjs'
 import { msvcLockSha256 } from './msvc-win7.mjs'
 import { isMain } from './is-main.mjs'
+import { extractArchive } from './tar-extract.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const lockFile = new URL('../build/toolchains/ripgrep-win7.lock.json', import.meta.url)
@@ -45,7 +46,7 @@ export async function buildWin7Ripgrep({ output = ripgrepOutput } = {}) {
   const staging = mkdtempSync(join(cache, 'source-'))
   const source = join(staging, 'ripgrep-14.1.1')
   try {
-    execFileSync('tar', ['-xzf', archive, '-C', staging], { stdio: 'inherit' })
+    extractArchive(archive, staging)
     if (digest(readFileSync(join(source, 'Cargo.lock'))) !== ripgrepLock.cargoLockSha256) throw new Error('Unexpected ripgrep Cargo.lock')
     const target = join(staging, 'target')
     const { env, record: msvc } = rustBuildEnvironment(ripgrepLock.rust, source, target)
