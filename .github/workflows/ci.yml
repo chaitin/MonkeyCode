@@ -251,37 +251,17 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  # container.image 不接受 secrets 上下文（只认 github/needs/strategy/matrix/vars/inputs），
-  # 所以先用一个不装容器的小 job 把 secret 读成 output，ohos 再通过 needs 引用。
-  # 镜像名必须由 Secret 显式给出：不设回退，缺配置时在这里直接失败，避免悄悄用上一个写死的 tag。
-  ohos_image:
-    runs-on: [self-hosted, linux, x64]
-    timeout-minutes: 5
-    outputs:
-      image: ${{ steps.resolve.outputs.image }}
-    steps:
-      - name: Resolve the builder image
-        id: resolve
-        env:
-          OHOS_BUILDER_IMAGE: ${{ secrets.OHOS_BUILDER_IMAGE }}
-        run: |
-          if [ -z "${OHOS_BUILDER_IMAGE:-}" ]; then
-            echo "::error::未配置 OHOS_BUILDER_IMAGE Secret：鸿蒙构建需要指定 harmonyos-app-builder 镜像"
-            exit 1
-          fi
-          printf 'image=%s\n' "$OHOS_BUILDER_IMAGE" >> "$GITHUB_OUTPUT"
-
-  # 鸿蒙出包依赖 harmonyos-app-builder 镜像里的 DevEco SDK、官方 Electron OHOS 运行时与两条 Rust 工具链，
+  # 鸿蒙出包依赖 ohos-hap-builder 镜像里的 DevEco SDK、官方 Electron OHOS 运行时与两条 Rust 工具链，
   # 这些都不受 pnpm 锁文件约束，镜像、SDK 或 Electron 漂移时应该在 PR 里失败，而不是等 tag 发版。
   # 这里只做环境预检与原生组件编译：类型、lint 与打包脚本测试已由 quality 覆盖，HAP 组装留给发版 job。
   ohos:
-    needs: [ohos_image]
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 60
     container:
-      # 与 desktop.yml 的 ohos job 同一个镜像；镜像名编码 DevEco、SDK 兼容级别与 Electron 版本，必须一起升级。
-      # 不给 credentials：镜像可能在 GHCR 之外，凭据由 runner 上的 docker login 提供。
-      image: ${{ needs.ohos_image.outputs.image }}
+      # 与 desktop.yml 的 ohos job 同一个镜像，写死不从 Variable/Secret 读：镜像里的 DevEco、
+      # SDK 兼容级别与 Electron 运行时必须配套，升级时改这里与 desktop.yml 并重建镜像。
+      # 不给 credentials：镜像在阿里云私有仓库，凭据由 runner 上的 docker login 提供。
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
       options: --init
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
