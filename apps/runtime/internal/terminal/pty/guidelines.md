@@ -20,7 +20,7 @@
 - `owner_windows_test.go`：隔离进程异常退出后的 Job 回收；现代 Windows 验证嵌套 Job，Win7 验证拒绝及无残留。
 - `io_windows.go`：Overlapped 管道和逐次 I/O 取消；等待内核结束使用缓冲后才释放资源。
 - `process_windows.go`：Windows 进程与 Job 监督、尾部输出排空和统一释放顺序。
-- `conpty_windows.go`：动态解析 ConPTY，在子进程恢复执行前绑定 Job。
+- `conpty_windows.go`：动态解析 ConPTY，声明空标准句柄避免 shell 继承 runtime 的 stdio 管道，在子进程恢复执行前绑定 Job。
 - `backend_windows.go`：普通 Windows 构建固定选择 ConPTY。
 - `winpty_windows.go`：锁定目录中的 DLL C ABI 与 agent，先绑定 Job 再 spawn，并显式限制原生超时。
 - `startup_windows.go`：串行原生 open；按父 PID、映像和创建时间回收未交回句柄的 agent，失败保持准入保护。

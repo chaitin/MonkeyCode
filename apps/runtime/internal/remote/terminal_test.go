@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实中转、runtime App、ACP、PTY 和可选 Web 客户端/界面探针。
-// [OUTPUT]: 验证 shell、保活、接管、两版 Electron 工作台移动和目标上可用的 Vim/top。
+// [OUTPUT]: 验证 shell 执行与输出经伪终端返回、保活、接管、两版 Electron 工作台移动和目标上可用的 Vim/top。
 // [POS]: 终端跨通道集成回归；单机夹具不替代 Mac/Win 双机或 Win7 验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -186,20 +186,25 @@ func TestTerminalThroughRealRelayExecutesOnTargetAndSurvivesDetach(t *testing.T)
 			break
 		}
 	}
-	command := "printf 'FROM_REMOTE_TERMINAL' > terminal-probe.txt\n"
+	// 标记经变量拼出，键入回显里不含 MARK_OUTPUT；只有 shell 自己的输出经伪终端返回时才能看到它。
+	command := "MKPROBE=MARK_; printf 'FROM_REMOTE_TERMINAL' > terminal-probe.txt; echo ${MKPROBE}OUTPUT\n"
 	if runtime.GOOS == "windows" {
-		command = "echo FROM_REMOTE_TERMINAL> terminal-probe.txt\r"
+		command = "set MKPROBE=MARK_& echo FROM_REMOTE_TERMINAL> terminal-probe.txt& call echo %MKPROBE%OUTPUT\r"
 	}
 	send(map[string]any{"type": "input", "inputSeq": 1, "controlGeneration": generation, "data": base64.StdEncoding.EncodeToString([]byte(command))})
-	for {
+	var output []byte
+	acknowledged := false
+	for !acknowledged || !bytes.Contains(output, []byte("MARK_OUTPUT")) {
 		_, data, err := socket.Read(ctx)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("shell output did not arrive through the terminal: %v\n%q", err, output)
 		}
 		var frame struct {
-			Type string `json:"type"`
-			Seq  uint64 `json:"seq"`
-			Code string `json:"code"`
+			Type  string `json:"type"`
+			Seq   uint64 `json:"seq"`
+			Code  string `json:"code"`
+			Data  string `json:"data"`
+			Nonce string `json:"nonce"`
 		}
 		if err := json.Unmarshal(data, &frame); err != nil {
 			t.Fatal(err)
@@ -210,8 +215,18 @@ func TestTerminalThroughRealRelayExecutesOnTargetAndSurvivesDetach(t *testing.T)
 		if frame.Type == "output" || frame.Type == "size" {
 			send(map[string]any{"type": "ack", "seq": frame.Seq})
 		}
+		if frame.Type == "output" {
+			raw, err := base64.StdEncoding.DecodeString(frame.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			output = append(output, raw...)
+		}
+		if frame.Type == "heartbeat" {
+			send(map[string]any{"type": "heartbeat", "nonce": frame.Nonce})
+		}
 		if frame.Type == "input_ack" {
-			break
+			acknowledged = true
 		}
 	}
 	path := filepath.Join(f.profile, "workspace", "terminal-probe.txt")

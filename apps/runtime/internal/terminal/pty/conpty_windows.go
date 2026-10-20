@@ -1,7 +1,7 @@
 //go:build windows
 
 // [INPUT]: 依赖动态 ConPTY API、同步控制台管道与挂起创建的 Windows 进程。
-// [OUTPUT]: 提供 ConPTY 后端；恢复子进程前绑定 kill-on-close Job。
+// [OUTPUT]: 提供 ConPTY 后端；清空子进程标准句柄，恢复子进程前绑定 kill-on-close Job。
 // [POS]: 现代 Windows 平台适配；不在加载包时解析 ConPTY，不替 Win7 选择后端。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -104,6 +104,9 @@ func (b conPTYBackend) Start(ctx context.Context, cfg Config) (result Process, e
 	startup := windows.StartupInfoEx{}
 	startup.Cb = uint32(unsafe.Sizeof(startup))
 	startup.ProcThreadAttributeList = attributes.List()
+	// 不声明此标志时，Windows 会把 runtime 自己的非控制台标准句柄（桌面端传入的 stdio 管道）复制给 shell，
+	// shell 的输出随之绕过伪控制台写进 runtime 的 stdout。三个句柄留空，子进程只能取得伪控制台的句柄。
+	startup.Flags = windows.STARTF_USESTDHANDLES
 	var pi windows.ProcessInformation
 	err = windows.CreateProcess(app, command, nil, nil, false, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_SUSPENDED, &env[0], cwd, &startup.StartupInfo, &pi)
 	runtime.KeepAlive(env)

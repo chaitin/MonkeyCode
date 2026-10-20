@@ -15,7 +15,7 @@
 - `file_client_test.go`：显式启用 Node 夹具后，经真实 TLS/yamux 验证 Desktop 读取和保存执行设备文件。
 - `device_client_test.go`：显式启用 Node 夹具后，真实 Desktop 缓存经 TLS/yamux 重开二十次只占一个连接；撤销当前连接后重验并恢复读取。
 - `endpoint_test.go`：真实 WS/WSS/yamux 连到 App 的既有会话；验证修改、续租、数据重建、故障宽限和撤销。
-- `terminal_test.go`：真实中转与 Web 服务验证创建、保活、接管、尺寸与关闭；浏览器执行目标可用的 Vim/top，核对 Unicode 文件与工作台移动。
+- `terminal_test.go`：真实中转与 Web 服务验证创建、shell 输出经伪终端返回、保活、接管、尺寸与关闭；浏览器执行目标可用的 Vim/top，核对 Unicode 文件与工作台移动。
 - `terminal_replay_test.go`：可控字节源积累 1500 个小事件，通过产品 WebSocket 和原生浏览器完整回放；不以模拟 ACK 代替渲染。
 - `session_reads_test.go`：真实 TLS/yamux 的大历史、工具全文与只读队列；验证原文和设备身份，控制连接继续可用。
 - `control_backpressure_test.go`：停止消费 64 MiB 下载正文，验证两条 ACP 仍可查询和变更；关闭下载只回收该数据流。
