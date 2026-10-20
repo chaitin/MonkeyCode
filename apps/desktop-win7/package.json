@@ -1,7 +1,7 @@
 {
   "name": "@monkeyai/desktop-win7",
   "productName": "MonkeyAI Legacy",
-  "version": "26.1019.7",
+  "version": "26.1020.1",
   "private": true,
   "description": "MonkeyAI Windows 7 SP1 x64 desktop host",
   "author": "Chaitin",
