@@ -1,9 +1,9 @@
-# [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎与带 linux/x64 标签的 self-hosted runner。
-# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互与文件网络，运行时集成使用 race。
-# [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，Windows x64 使用 self-hosted runner，check 汇总结果。
+# [INPUT]: 依赖 PR 或 main 提交、锁定依赖、go.mod 固定的 Go 工具链、真实引擎、鸿蒙构建镜像与带 linux/x64 标签的 self-hosted runner。
+# [OUTPUT]: 执行跨平台与终端 WS/yamux 门禁，报告 Chromium 108 CSS 差距；Windows 原生验证升级交互与文件网络，运行时集成使用 race；鸿蒙预检工具链并编译原生组件；全局设置 Go/npm 国内镜像。
+# [POS]: 日常校验入口；Linux 使用带 init 的 GHCR CI 容器与宿主机依赖缓存，鸿蒙复用发版镜像，Windows x64 使用 self-hosted runner，check 汇总结果。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 主分支与 PR 校验代码，并在 Windows 构建隔离安装夹具；发行包仍由 desktop.yml 在 tag 上构建。
-# Linux 任务（quality、integration、check）只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo，供 setup-chrome 装浏览器依赖。
+# Linux 任务（quality、integration、ohos、check）只认 self-hosted runner，不回退 ubuntu-latest；runner 需支持免密 sudo，供 setup-chrome 装浏览器依赖。
 name: ci
 
 on:
@@ -20,10 +20,20 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 国内 runner 到官方源不稳：proxy.golang.org 超时、registry.npmjs.org 经常断流。
+# 放在顶层对所有 job 生效；cargo 没有等价的环境变量（[source] 表不支持），由各 job 自己写 config.toml。
+# 校验保持默认开启：goproxy.cn 代理 sumdb，npmmirror 同步上游 tarball 的 integrity，关闭只会掩盖投毒。
+# pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI（ohos-sharp-wasm 用 npm pack）仍读 npm_config_，两者都要。
+env:
+  GOPROXY: https://goproxy.cn,direct
+  GOSUMDB: sum.golang.google.cn
+  PNPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+
 jobs:
   check:
     if: ${{ always() }}
-    needs: [quality, integration, windows, win7]
+    needs: [quality, integration, ohos, windows, win7]
     runs-on: [self-hosted, linux, x64]
     container: &linux_container
       image: ghcr.io/chaitin/monkeyai-ci:latest
@@ -39,11 +49,13 @@ jobs:
         env:
           QUALITY: ${{ needs.quality.result }}
           INTEGRATION: ${{ needs.integration.result }}
+          OHOS: ${{ needs.ohos.result }}
           WINDOWS: ${{ needs.windows.result }}
           WIN7: ${{ needs.win7.result }}
         run: |
           test "$QUALITY" = success
           test "$INTEGRATION" = success
+          test "$OHOS" = success
           test "$WINDOWS" = success
           test "$WIN7" = success
 
@@ -248,6 +260,70 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           compression-level: 0
+
+  # 鸿蒙出包依赖 ohos-hap-builder 镜像里的 DevEco SDK、官方 Electron OHOS 运行时与两条 Rust 工具链，
+  # 这些都不受 pnpm 锁文件约束，镜像、SDK 或 Electron 漂移时应该在 PR 里失败，而不是等 tag 发版。
+  # 这里只做环境预检与原生组件编译：类型、lint 与打包脚本测试已由 quality 覆盖，HAP 组装留给发版 job。
+  ohos:
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 60
+    container:
+      # 与 desktop.yml 的 ohos job 同一个镜像，写死不从 Variable/Secret 读：镜像里的 DevEco、
+      # SDK 兼容级别与 Electron 运行时必须配套，升级时改这里与 desktop.yml 并重建镜像。
+      # 不给 credentials：镜像在阿里云私有仓库，凭据由 runner 上的 docker login 提供。
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
+      # 不写 --user：镜像自己以 ci(1001) 运行，与 runner 用户一致。这里再写一遍只会多一个
+      # 需要同步的地方；uid 不一致时 ohos-env.mjs 会比对 workspace 属主并直接失败。
+      options: --init
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+
+      # 检出目录的工作区属主来自 runner，容器里的 git 用的却是镜像用户：git 会以
+      # "dubious ownership" 拒绝所有操作，engine-source 等脚本读子模块指针时直接失败。
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # SDK 组件、Electron OHOS 运行时、两套 Rust 工具链与 OHOS target、Go 固定版本、hvigor/ohpm 一次核对完。
+      - name: Verify the HarmonyOS build environment
+        run: node scripts/ohos-env.mjs
+
+      # Go 与 Rust 的随包二进制：engine/runtime 用 linux/arm64、office 预览服务用 OHOS clang 链接。
+      - name: Build Go binaries
+        run: |
+          node scripts/engine.mjs --os ohos --arch arm64
+          node scripts/runtime-go.mjs --os ohos --arch arm64
+
+      - name: Build office preview server
+        run: node scripts/office-preview-server.mjs --os ohos --arch arm64
+
+      # 四个自编 N-API 模块：deviceinfo、fileshare、node-pty 与 vectorizer；没有可用的官方 OHOS 预编译产物。
+      - name: Build native modules
+        run: node scripts/ohos-native-node-bin.mjs
+
+      - name: Extract ripgrep
+        run: node scripts/ohos-ripgrep.mjs
+
+      - name: Fetch sharp WebAssembly build
+        run: node scripts/ohos-sharp-wasm.mjs
+
+      # 架构、完整性由产物自身证明：混入 x64 产物或有 TLSDESC 的 .node 都在这里失败。
+      - name: Verify the native artifacts
+        run: node scripts/ohos-env.mjs --artifacts
 
   # Go 运行时、桌面主进程和 Web 测试加载器依赖本机路径与进程语义，需要在 Windows 上验证。
   # 这里运行 Go 单测、方法表核对、浏览器连接组件与 Web 测试，再让桌面端测试连接编好的 Go 内核；DPAPI 解密也只能在这里真正跑通。

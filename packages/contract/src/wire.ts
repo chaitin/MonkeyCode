@@ -120,20 +120,29 @@ export class Wire {
       .map((frame) => (frame.message.params ?? {}) as Record<string, unknown>)
   }
 
-  /** 等到条件成立；每收到一帧检查一次 */
+  /**
+   * 等到条件成立。每收到一帧检查一次，另按短间隔轮询：条件可能落在别的连接上
+   * （两个客户端都收到审批）或进程外（引擎日志、runtime 状态），只靠本连接的帧会一直等下去。
+   */
   async until(check: () => boolean, what: string, ms = 10_000): Promise<void> {
     if (check()) return
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiters.delete(waiter)
-        reject(new Error('timed out waiting for ' + what))
-      }, ms)
-      const waiter = () => {
-        if (!check()) return
+      let settled = false
+      const waiter = (): void => {
+        if (settled || !check()) return
+        settled = true
         clearTimeout(timer)
+        clearInterval(poll)
         this.waiters.delete(waiter)
         resolve()
       }
+      const timer = setTimeout(() => {
+        settled = true
+        clearInterval(poll)
+        this.waiters.delete(waiter)
+        reject(new Error('timed out waiting for ' + what))
+      }, ms)
+      const poll = setInterval(waiter, 20)
       this.waiters.add(waiter)
     })
   }

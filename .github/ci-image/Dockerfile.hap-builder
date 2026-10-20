@@ -8,7 +8,13 @@
 # [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
 #
 # 构建（上下文是 .github/ci-image）：
-#   docker build -f .github/ci-image/Dockerfile.hap-builder -t harmonyos-app-builder:latest .github/ci-image
+#   docker build -f .github/ci-image/Dockerfile.hap-builder -t chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest .github/ci-image
+#   docker push chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
+#
+# 容器以 ci（uid 1001）运行，与 runner 用户和 monkeyai-ci 镜像一致：runner 会挂载 workspace 到容器里，
+# 以 root 跑会把 pnpm store、node_modules 写成 root 属主，同一台 runner 上后续 job 的 git clean 会失败。
+# 华为的 command-line-tools 与运行时归档解出来是 root:root 的 0750/0700，必须显式放宽读权限，
+# 否则非 root 进程连 clang、hvigorw、hap-sign-tool.jar 都打不开（表现为 existsSync 为 false）。
 #
 # 构建上下文是 .github/ci-image，大文件全部放在 vendor.hap-builder/ 下（该目录被 .gitignore 排除，
 # 由运维在工作区预置，不进仓库）：
@@ -35,11 +41,15 @@
 #   → build-profile.json5 的 compatibleSdkVersion 6.0.0(20)
 #   → hap-sign-tool 的 -compatibleVersion 20
 #   Electron v40.0.1 (Chromium 144)
-# 镜像 tag 建议直接编码这几项，见文末。
+# 镜像 tag 固定为 latest，由 .github/workflows/{ci,desktop}.yml 里的 image 引用；换版本时两处一起改。
 
 FROM portus.in.chaitin.net/library/ubuntu:24.04
 
 ARG DEBIAN_FRONTEND=noninteractive
+# 容器运行用户与 runner 用户对齐（monkeyai-ci 用的也是这两个默认值）。
+# runner 不注入 --user，容器身份由镜像的 USER 决定；改成 root 会污染共享 workspace 的属主。
+ARG RUNNER_UID=1001
+ARG RUNNER_GID=1001
 
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
@@ -95,6 +105,21 @@ RUN "${DEVECO_HOME}/bin/hvigorw" --version \
 # web_engine 必须与 libs 同源同版本：libadapter.so 的 JSBinding 签名与 ArkTS 侧的
 # AppWindowAdapterBind 等一一对应，版本错配会在运行时表现为 undefined is not callable。
 ADD vendor.hap-builder/electron-runtime.tar.gz /opt/harmonyos/
+
+# ── 4b. 归档权限 ───────────────────────────────────────────────────────────
+# 两个归档必须在打包时就写好权限：华为原样是 root:root、目录 0700、文件 0600，
+# 镜像以非 root 运行时连 clang、node_api.h、hap-sign-tool.jar 都打不开，而 Node 的
+# existsSync 只会报「不存在」，看起来像 SDK 没装好。这里不 chmod —— 改权限会让
+# overlayfs 把 13 GB 文件 copy-up 成新的一层，镜像体积翻倍。归档按下面的参数重建：
+#   tar --owner=1001 --group=1001 --mode='u+rwX,go+rX,o-w' -czf command-line-tools.tar.gz command-line-tools
+#   tar --owner=1001 --group=1001 --mode='u+rwX,go+rX,o-w' -czf electron-runtime.tar.gz electron-runtime
+# 下面这条只做校验：归档还是老权限就立刻失败，不会悄悄产出一个只能 root 用的镜像。
+RUN set -eux; \
+    unreadable="$(find /opt/harmonyos ! -perm -o+r -print -quit)"; \
+    if [ -n "$unreadable" ]; then \
+      echo "vendor 归档不是 a+rX（例如 ${unreadable}）：按 Dockerfile.hap-builder 4b 的 tar 参数重建" >&2; \
+      exit 1; \
+    fi
 
 # ── 5. Rust：两套工具链 + OHOS target ─────────────────────────────────────
 # office-preview-server 用 rust-toolchain.toml 固定的 1.89.0；
@@ -159,7 +184,47 @@ RUN set -eux; \
 # Node 与 pnpm 不装进镜像：沿用 monkeyai-ci 的做法由 workflow 的 setup-node + pnpm/action-setup
 # 装进 runner 工具缓存，避免镜像里出现两套 Node（DevEco 的 tool/node 与 CI 用的那份）。
 
-# 以 root 运行：podman 是 rootless 模式，容器里的 root 映射到宿主当前用户（实测写入挂载目录
-# 的文件归属仍是 1000:1000），所以不会产生需要 sudo 才能删的文件。
-# 用 ci(1001) 反而会因为与宿主 uid 不一致而写不进挂载目录，除非额外加 --userns=keep-id。
-WORKDIR /root
+# 非 root 用户：runner 不注入 --user，容器身份就是这里定的。以 root 跑会把挂载进来的
+# workspace 写成 root 属主，同一台 runner 上后续 job 连 git clean 都做不了。
+# 身份用 uid/gid 数字，不经用户名解析：基础镜像里若恰好已有同号用户，usermod -l 只改名字、
+# uid 不会跟着变，USER <名字> 就会落到别的 uid 上（实测踩过）。
+# 没有对应 passwd 条目时建一个 ci：git、ssh、sudo 都按 uid 反查用户名，缺条目会出错。
+# sudo 规则也按 uid 写（#<uid>），名字叫什么都无所谓。
+RUN set -eux; \
+    if ! getent group "$RUNNER_GID" >/dev/null; then groupadd -g "$RUNNER_GID" ci; fi; \
+    if ! getent passwd "$RUNNER_UID" >/dev/null; then \
+      useradd -m -u "$RUNNER_UID" -g "$RUNNER_GID" -s /bin/bash ci; \
+    fi; \
+    mkdir -p /home/ci; \
+    chown "$RUNNER_UID:$RUNNER_GID" /home/ci; \
+    printf '%s\n' "#${RUNNER_UID} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/runner; \
+    chmod 0440 /etc/sudoers.d/runner; \
+    test "$(id -u "$(getent passwd "$RUNNER_UID" | cut -d: -f1)")" = "$RUNNER_UID"
+
+# 数字 USER 不会带上家目录，显式给一个，本地 docker run 时 git/cargo 也才有地方写配置。
+ENV HOME=/home/ci
+USER ${RUNNER_UID}:${RUNNER_GID}
+WORKDIR /home/ci
+
+# 以运行用户再自检一次：权限问题只能在非 root 下暴露，root 阶段的断言永远通过。
+# 前半段按权限位扫全量（只读元数据，不复制文件）：目录要能进（o+x），其余要能读（o+r）。
+# 后半段真的把 CLI 跑起来，覆盖符号链接、node 运行时、JRE 这些纯元数据看不出来的依赖。
+RUN set -eux; \
+    test "$(id -u)" = "$RUNNER_UID"; \
+    unreadable="$(find /opt/harmonyos \( -type d ! -perm -o+rx \) -o \( ! -type d ! -perm -o+r \) -print -quit)"; \
+    if [ -n "$unreadable" ]; then \
+      echo "运行用户（uid $(id -u)）访问不到 /opt/harmonyos 下的条目：${unreadable}" >&2; \
+      exit 1; \
+    fi; \
+    test -x "${DEVECO_HOME}/sdk/default/openharmony/native/llvm/bin/clang"; \
+    test -x "${DEVECO_HOME}/bin/hvigorw"; \
+    test -x "${DEVECO_HOME}/bin/ohpm"; \
+    head -c 0 "${DEVECO_HOME}/sdk/default/openharmony/native/sysroot/usr/include/node_api.h"; \
+    head -c 0 "${DEVECO_HOME}/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/libs/libelectron.so"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/libs/libvk_swiftshader.so"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/web_engine/src/main/resources/resfile/icudtl.dat"; \
+    head -c 0 "${HARMONY_RUNTIME_DIR}/web_engine/src/main/module.json5"; \
+    "${DEVECO_HOME}/sdk/default/openharmony/native/llvm/bin/clang" --version; \
+    "${DEVECO_HOME}/bin/hvigorw" --version; \
+    "${DEVECO_HOME}/bin/ohpm" --version

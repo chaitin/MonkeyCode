@@ -79,6 +79,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `notarization.mjs`：校验 API Key 或邮箱公证配置；准备临时私钥，并在成功或失败后清理。
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
 - `ohos-native-node-bin.mjs`：用 OHOS clang 编 node-pty、用 Rust 1.96.0 编 vectorizer；两者都没有可用的官方 OHOS 预编译产物。
+- `ohos-env.mjs`：鸿蒙构建环境与产物预检；构建前核对 DevEco SDK、Electron OHOS 运行时、Go/Rust 工具链及 OHOS target、hvigor/ohpm，并比对当前 uid 与 `GITHUB_WORKSPACE` 属主（容器身份必须与 runner 一致），构建后核对随包二进制均为 aarch64 且 `.node` 不含 TLSDESC。文件存在但当前用户打不开时报「没有访问权限」而不是「缺少」，避免把镜像权限问题误判成没装好。只读检查，不触发编译。
+- `ohos-env.test.mjs`：验证环境缺项、SDK 与 compatibleSdkVersion 错配、工具链缺失、ELF 架构与 TLSDESC 均被拒绝。
 - `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。
 - `ohos-sharp-wasm.mjs`：把 @img/sharp-wasm32 与它的两个依赖装进 apps/desktop/node_modules；鸿蒙的 sharp 走 WebAssembly。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。

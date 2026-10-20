@@ -13,7 +13,7 @@
 - `relay-fixture.ts`：从本仓构建并启动 Go TLS 中转替身；注入测试授权、控制故障并回收进程。
 - `mcp-server.ts`：能力进程那一侧的 MCP 服务替身：回环地址上的无状态 Streamable HTTP，应答一律是 JSON。
 - `normalize.ts`：归一时间、路径和身份；runtimeInstanceId 单独编号，保留能力字段并避免改变会话标识序列。
-- `wire.ts`：契约测试自己的 JSON-RPC 客户端：直接在 /acp 的 WebSocket 上收发，一帧一条消息，每帧都记下来。
+- `wire.ts`：契约测试自己的 JSON-RPC 客户端：直接在 /acp 的 WebSocket 上收发，一帧一条消息，每帧都记下来。`until` 同时按帧触发与 20ms 轮询，条件落在别的连接或进程外时不会一直等到超时。
 - `zip.ts`：最小的 zip 写入：全部 stored、时间戳为零，同样的内容永远得到同样的字节，技能包的 sha256 才能写进金样。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

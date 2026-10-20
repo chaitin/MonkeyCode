@@ -1,6 +1,6 @@
 # [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 构建现代、Win7 安装包与鸿蒙 HAP/.app，并校验包内终端，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名并提供原生验收工具包；无 GUI 会话时 Electron 冒烟失败但不阻断 job。
-# [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；鸿蒙单独一个 job 跑在 harmonyos-app-builder 镜像里；不恢复缓存。
+# [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；鸿蒙单独一个 job 跑在 ohos-hap-builder 镜像里；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
 # 现代目标签名凭据缺失或 matrix unsigned 为 true 时降级为 --unsigned；Win7 不自动降级。版本来源与更新地址门禁始终保留。
@@ -396,16 +396,16 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
-      # 镜像名编码版本：DevEco 26.0.0.851 → HarmonyOS SDK 26.0.0.105 (API 26)
-      # → build-profile.json5 的 compatibleSdkVersion 6.0.0(20) → 签名 compatibleVersion 20。
-      # 这四项必须一起变，所以 tag 直接把前两项写进去。
-      image: ${{ vars.OHOS_BUILDER_IMAGE || 'ghcr.io/chaitin/harmonyos-app-builder:deveco26.0.0.851-electron40.0.1' }}
+      # 写死不从 Variable/Secret 读：镜像里的 DevEco 26.0.0.851 → HarmonyOS SDK (API 26)
+      # → build-profile.json5 的 compatibleSdkVersion 6.0.0(20) → 签名 compatibleVersion 20
+      # 与 Electron 运行时必须配套，升级时改这里与 ci.yml 并重建镜像。
+      # 不给 credentials：镜像在阿里云私有仓库，凭据由 runner 上的 docker login 提供。
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
+      # 不写 --user：镜像自己以 ci(1001) 运行，与 runner 用户一致。这里再写一遍只会多一个
+      # 需要同步的地方；uid 不一致时 ohos-env.mjs 会比对 workspace 属主并直接失败。
       options: --init
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     env:
       # 版本号不在这里设：package-ohos.mjs 从 apps/desktop/package.json 的 version
       # 推导 versionName 与 HarmonyOS 的 versionCode，和桌面端共用同一个来源（scripts/version.mjs）。
@@ -418,6 +418,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
+
+      # 检出目录的工作区属主来自 runner，容器里的 git 用的却是镜像用户：git 会以
+      # "dubious ownership" 拒绝所有操作，engine-source 等脚本读子模块指针时直接失败。
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
