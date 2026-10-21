@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖实际安装目录、构建输入、发布者匹配、锁文件、来源记录与 CSS 分类。
- * [OUTPUT]: 核对宿主、两个 Go 程序、Office、嵌入 ripgrep、WinPTY 和更新隔离。
- * [POS]: Win7 组装及签名后的同一静态门禁；不把本机结果记成 Win7 验收。
+ * [INPUT]: 依赖实际安装目录、构建输入、发布者匹配、锁文件、来源记录、CSS 分类与 Electron 22 启动探针。
+ * [OUTPUT]: 核对宿主、Go/Office/WinPTY、更新隔离；最终校验另验证 app.asar 启动与包内依赖。
+ * [POS]: Win7 组装和最终交付门禁；最终启动失败阻止整理更新目录，不把构建机结果记成 Win7 验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
@@ -23,6 +23,7 @@ import { resourcesProblems, WIN7_BUILD_FILES, RUNTIME_LICENSE_FILE } from './pac
 import { appContentsProblems } from './package-contents.mjs'
 import { powerShellProvenance, verifyPowerShellPayload } from './powershell-win7.mjs'
 import { inspectSignature } from './win-sign.mjs'
+import { verifyStartup } from '../apps/desktop-win7/scripts/startup-smoke.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const desktop = join(root, 'apps/desktop-win7')
@@ -188,6 +189,11 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
     }
   }
   const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, runtimeWinpty, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), rootPatchSha256: toolchainLock.rootPatch.sha256, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, native, updates }
+  if (!afterPack) {
+    report.startup = await verifyStartup({ appDirectory: appOutDir, reportFile: join(dirname(appOutDir), 'win7-startup-verification.json') })
+    equal(report.startup.appAsarSha256, report.appAsarSha256, 'startup verified the same archive')
+    equal(digest(regular(archive)), report.appAsarSha256, 'archive unchanged during startup verification')
+  }
   const reportFile = join(dirname(appOutDir), afterPack ? 'win7-assembly-verification.json' : 'win7-package-verification.json')
   mkdirSync(dirname(reportFile), { recursive: true })
   writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n')

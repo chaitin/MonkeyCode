@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖扩展清单、本机宿主路径、用户目录和 Windows 注册表命令。
+ * [OUTPUT]: 提供扩展标识计算、宿主登记查询、写入和撤销接口。
+ * [POS]: setup 的系统登记边界；撤销前核对本安装实例保存的清单摘要。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'

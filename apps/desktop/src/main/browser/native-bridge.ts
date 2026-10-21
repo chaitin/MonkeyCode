@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本机桥接子进程、标准输入输出和共享浏览器帧协议。
+ * [OUTPUT]: 提供 BrowserBridge 契约与 NativeBrowserBridge，关联请求、取消和连接事件。
+ * [POS]: BrowserService 与浏览器扩展之间的传输边界；子进程只在 start 时启动。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'

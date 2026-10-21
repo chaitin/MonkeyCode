@@ -7,6 +7,7 @@
 - `capability.ts`：注册浏览器引擎服务和远程只读界面服务，同步能力生命周期。
 - `mcp-server.ts`：回环 HTTP 与两种 MCP 路由，校验 bearer、Origin 和请求大小。
 - `service.ts`：浏览器会话授权、执行与只读查询，按账号和会话隔离。
+- `embedded.ts`：复用扩展 CDP 执行器操作会话内的既有页面；授权和调试器按页面回收，不创建页面或切换系统焦点。
 - `native-bridge.ts`：接收原生宿主连接，关联浏览器扩展请求与应答。
 - `native-registration.ts`：按平台写入原生宿主登记，并保存本安装实例的标记。
 - `operations.ts`：保存浏览器操作与产物，记录关联原工具调用。

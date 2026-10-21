@@ -55,6 +55,10 @@ runtime 的 VT 状态使用锁定的 xterm 无界面内核。`node scripts/termi
 Web、运行时二进制和设计专家资源由 `extraResources` 单独复制。
 各平台的 `files` 必须继承同一正向白名单；只有排除项会触发 builder 的 `**/*` 默认匹配，误收整个桌面目录。
 
+Win7 的最终校验会启动实际 `app.asar` 的字节一致副本。独立 Electron 22 探针使用包内依赖、资源和元数据，验证登录页、preload IPC 与正常退出。探针拒绝包外模块，不注册系统协议，更新请求仅发往回环替身。发行程序及其 fuse 不变。检查失败时，`pnpm package --win7` 在生成校验和及整理更新目录前退出；日常 CI 和 tag 发行执行同一门禁。
+
+已有目录包可用 `pnpm --filter @monkeyai/desktop-win7 smoke:package` 复验。报告位于 `apps/desktop-win7/dist/win7-startup-verification.json`，记录 ASAR 摘要、构建主机及探针版本。需要 GUI 会话；构建机验证不能代替 Win7 上运行最终 EXE 与原生功能的验收。
+
 本机的 `.cache/dev-electron/` 可以保留多个开发包，不属于发布内容。
 `scripts/package-contents.mjs` 在整理更新目录前读取 ASAR 目录，拒绝缓存、源码、测试脚本和其他应用根文件。
 `pnpm test:package` 使用真实 builder 过滤器覆盖 macOS、Windows、Linux 的两种架构，核对正式代码及原生依赖筛选。

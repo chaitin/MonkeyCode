@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖可信文件选择结果、会话存活谓词、文件系统和内容摘要。
+ * [OUTPUT]: 提供 BrowserUploads 与 BrowserUploadLease，暂存授权文件并验证使用前的内容。
+ * [POS]: 浏览器上传的文件边界；授权不跨进程恢复，租约释放后回收过期副本。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, rm, rmdir, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'

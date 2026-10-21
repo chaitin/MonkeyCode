@@ -31,7 +31,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `native-win7.mjs`：校验锁定原生归档；分别准备旧 N-API 绑定和仅含 DLL、agent、许可的 runtime 目录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；Windows 上回归 MSVC 激活的路径转义与失败退出；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
-- `verify-win7-package.mjs`：组装和签名后逐项校验实际文件、执行节、来源记录与兼容 CSS。
+- `verify-win7-package.mjs`：组装和签名后核对文件、执行节、来源和兼容 CSS；最终阶段用 Electron 22 验证同一 ASAR 的隔离启动，失败阻止生成校验和及整理更新目录，另写 win7-startup-verification.json。
 
 - `win7-css-transform.test.mjs`：验证预乘 alpha、主题继承、HSL 局部作用域及跨层颜色覆盖的拒绝。
 

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器操作协议、按账号提供的存储根目录和 BrowserUploads。
+ * [OUTPUT]: 提供 BrowserOperationStore，保存操作日志、截图、快照和会话删除标记。
+ * [POS]: BrowserService 的持久化边界；未完成操作恢复为未知结果，删除标记阻止会话复活。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
