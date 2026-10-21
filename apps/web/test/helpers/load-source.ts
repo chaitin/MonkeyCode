@@ -18,7 +18,14 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
   const root = fileURLToPath(new URL('../../src/', import.meta.url))
   const ui = fileURLToPath(new URL('../../../../packages/ui/src/components/', import.meta.url))
   const uiAssets = fileURLToPath(new URL('../../../../packages/ui/src/assets/', import.meta.url))
+  /**
+   * `new URL(...).pathname` 在 Windows 上给出 `/C:/…`（盘符前多一个斜杠），
+   * 直接交给 fs 会变成 `C:\C:\…`：Linux 上完全正常，只有 Windows job 报 ENOENT。
+   * 调用方本该用 fileURLToPath，这里再兜一层，避免新增测试再踩一次。
+   */
+  const hostPath = (file: string): string => /^\/[A-Za-z]:[/\\]/.test(file) ? file.slice(1) : file
   function load(file: string): any {
+    file = hostPath(file)
     if (cache.has(file)) return cache.get(file)
     const module = { exports: {} as Record<string, unknown> }
     cache.set(file, module.exports)

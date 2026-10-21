@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import type { SlideDeckValidation } from '@monkeyai/host-bridge'
 import { repairSlideLayout } from '../src/features/design-canvas/pptx-layout-repair.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -55,7 +56,7 @@ function sessionFixture() {
   const requests: any[] = []
   const view: any = { status: 'idle', sending: false, ask: null, question: null, messages: [], queue: { messages: [], paused: false } }
   const state: any = { ready: true, views: { s: view }, queue: async (request: any) => { requests.push(request) } }
-  const { sendPptxRepairBatch } = createSourceLoader({ './store': { useSessions: { getState: () => state, subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) } } } }).load(new URL('../src/features/sessions/pptx-layout-repair.ts', import.meta.url).pathname)
+  const { sendPptxRepairBatch } = createSourceLoader({ './store': { useSessions: { getState: () => state, subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) } } } }).load(fileURLToPath(new URL('../src/features/sessions/pptx-layout-repair.ts', import.meta.url)))
   return { sendPptxRepairBatch, state, view, requests, listeners, update: () => { for (const listener of listeners) listener() } }
 }
 
