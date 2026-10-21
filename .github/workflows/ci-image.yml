@@ -1,11 +1,14 @@
-# [INPUT]: 依赖 build/ 分支上的 CI Dockerfile、可用 Docker 的 Linux x64 self-hosted runner 与 GITHUB_TOKEN。
+# [INPUT]: 依赖 .github/ci-image 下的 CI Dockerfile、可用 Docker 的 Linux x64 self-hosted runner 与 GITHUB_TOKEN。
 # [OUTPUT]: 向 GHCR 推送 Linux amd64 CI 镜像的 latest 与 sha-<commit> 标签。
-# [POS]: CI 基础镜像发布入口；仅手动触发，在宿主机上构建。
+# [POS]: CI 基础镜像发布入口；main 上镜像相关文件变更时触发，在宿主机上构建。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: ci-image
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/ci-image/**'
 
 permissions:
   contents: read
@@ -17,7 +20,6 @@ concurrency:
 
 jobs:
   build-image:
-    if: startsWith(github.ref, 'refs/heads/build/')
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 45
     steps:
