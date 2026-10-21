@@ -36,7 +36,8 @@ test('native save waits for the write to finish and preserves the exact bytes', 
   const pending = f.saveFile(f.event, data, '../video.mp4').then(result => { settled = true; return result })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(settled, false)
-  assert.equal(f.calls[0][1].defaultPath, '/Downloads/video.mp4')
+  // 默认路径由 join(app.getPath('downloads'), name) 拼出来：Windows 上是反斜杠
+  assert.equal(f.calls[0][1].defaultPath, join('/Downloads', 'video.mp4'))
   assert.deepEqual(f.calls[0][1].filters, [{ name: 'MP4', extensions: ['mp4'] }])
   assert.equal(f.calls[1][1], '/Desktop/video.mp4')
   assert.deepEqual([...f.calls[1][2]], [1, 2])

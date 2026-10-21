@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ErrorCode, errorCode } from '@monkeyai/protocol'
 import * as location from '../src/main/data-location.ts'
@@ -42,6 +42,8 @@ function fixture(t, { source = 'default', custom = false, keysReadable = true, p
   const appData = join(root, 'AppData')
   const defaultDir = join(appData, 'MonkeyAI')
   const paths = location.locationPaths({ platform: process.platform, localAppData: join(root, 'LocalAppData'), appData, name: 'MonkeyAI' })
+  // Windows 上位置记录在 %LOCALAPPDATA%\MonkeyAI 下，和 appData 不是同一个目录；测试会直接写它
+  mkdirSync(dirname(paths.file), { recursive: true })
   const userData = custom ? join(root, 'D', 'MonkeyAI') : defaultDir
   mkdirSync(userData, { recursive: true })
   mkdirSync(defaultDir, { recursive: true })

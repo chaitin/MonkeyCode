@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { ErrorCode, errorCode } from '@monkeyai/protocol'
 import {
   canonicalPath,
@@ -53,6 +53,9 @@ function sandbox(t) {
   const defaultDir = join(appData, 'MonkeyAI')
   mkdirSync(defaultDir, { recursive: true })
   const paths = locationPaths({ platform: process.platform, localAppData: join(root, 'LocalAppData'), appData, name: 'MonkeyAI' })
+  // Windows 上位置记录在 %LOCALAPPDATA%\MonkeyAI 下，与上面建好的 AppData 不是同一个目录；
+  // 测试直接写这个文件，所以要把它的父目录建出来（产品代码自己会 mkdir，测试不会）。
+  mkdirSync(dirname(paths.file), { recursive: true })
   return { root, defaultDir, ...paths, startup: { defaultDir, ...paths }, migration: { defaultDir, locationFile: paths.file } }
 }
 const readonlyDirs = []

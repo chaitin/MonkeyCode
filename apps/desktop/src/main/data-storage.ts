@@ -190,21 +190,30 @@ async function apply(token: string, deleteSource: boolean, startFresh: boolean):
     const free = freeSpace(choice.target)
     if (free !== null && free < requiredSpace(mode === 'copy' ? entry.bytes : 0)) throw new CodedError(ErrorCode.dataLocationNoSpace)
   }
-  let createdTarget = false
-  if (mode !== 'adopt' && !existsSync(choice.target)) {
-    mkdirSync(choice.target, { recursive: true, mode: 0o700 })
-    createdTarget = true
-    await restrictToCurrentUser(choice.target)
-  }
-  // 设置权限要跑外部命令：这段时间里更新可能已经开始安装。再查一次，查完立即置位，中间没有让出执行，
-  // 更新器之后读到的就是已排定的迁移
-  if (options.updateInstalling?.()) {
-    if (createdTarget) await rmdir(choice.target).catch(() => {})
-    throw new CodedError(ErrorCode.updateInProgress)
-  }
-  // 退出要等运行时收尾（十几秒）：这期间不再开始删除旧数据，免得删到马上要切过去的目录
+  // 退出要等运行时收尾（十几秒）：这期间不再开始删除旧数据，免得删到马上要切过去的目录。
+  // 置位必须早于下面那些会跑外部命令的步骤——Windows 上 restrictToCurrentUser 要调 icacls，耗时几百毫秒，
+  // 而启动时排定的清理定时器可能就在这段窗口里触发，把旧数据删掉。
   applying = true
   if (cleanupTimer) clearTimeout(cleanupTimer)
+  let createdTarget = false
+  try {
+    if (mode !== 'adopt' && !existsSync(choice.target)) {
+      mkdirSync(choice.target, { recursive: true, mode: 0o700 })
+      createdTarget = true
+      await restrictToCurrentUser(choice.target)
+    }
+    // 设置权限要跑外部命令：这段时间里更新可能已经开始安装。再查一次，查完立即置位，中间没有让出执行，
+    // 更新器之后读到的就是已排定的迁移
+    if (options.updateInstalling?.()) {
+      if (createdTarget) await rmdir(choice.target).catch(() => {})
+      throw new CodedError(ErrorCode.updateInProgress)
+    }
+  } catch (error) {
+    // 没排定迁移：恢复清理的排期，别让旧数据一直留着
+    applying = false
+    if (stored?.cleanup?.length) cleanupTimer = setTimeout(() => { void runCleanup() }, options.cleanupDelayMs ?? CLEANUP_DELAY_MS)
+    throw error
+  }
   try {
     writeLocationRecord(options.locationFile, {
       ...(stored ?? { version: 1 }),
@@ -214,6 +223,7 @@ async function apply(token: string, deleteSource: boolean, startFresh: boolean):
     // 记录写不进去（系统盘满）：不迁移，刚建的空目标也收掉
     applying = false
     if (createdTarget) await rmdir(choice.target).catch(() => {})
+    if (stored?.cleanup?.length) cleanupTimer = setTimeout(() => { void runCleanup() }, options.cleanupDelayMs ?? CLEANUP_DELAY_MS)
     log('error', `could not write the location record: ${describe(error)}`)
     throw new CodedError(ErrorCode.dataLocationRecord, error)
   }
