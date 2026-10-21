@@ -788,6 +788,16 @@ test('electron-builder hands every Windows executable to the signing-platform ho
   assert.equal(config.afterPack, undefined)
   assert.ok(!existsSync(new URL('../apps/desktop/scripts/after-pack.cjs', import.meta.url)))
   assert.ok(existsSync(new URL('../apps/desktop/scripts/win-sign.cjs', import.meta.url)))
+  // Win7 也必须指向自己包内的文件：electron-builder 26 只接受 workspace root 内的钩子模块，
+  // 而 pnpm workspace 根在上两级，`../desktop/...` 会被判越界（resolved 为 undefined 时 root 退化成 projectDir）。
+  const win7 = load(readFileSync(new URL('../apps/desktop-win7/electron-builder.yml', import.meta.url), 'utf8'))
+  assert.equal(win7.win.signtoolOptions.sign, 'scripts/win-sign.cjs')
+  assert.ok(existsSync(new URL('../apps/desktop-win7/scripts/win-sign.cjs', import.meta.url)))
+  assert.equal(
+    createRequire(new URL('../apps/desktop-win7/package.json', import.meta.url))('./scripts/win-sign.cjs'),
+    createRequire(new URL('../apps/desktop/package.json', import.meta.url))('./scripts/win-sign.cjs'),
+    'Win7 的钩子只是转发，实现必须与桌面端同一份',
+  )
   const name = windowsPublisherName(join(dirname(fileURLToPath(import.meta.url)), '..'))
   assert.ok(name === undefined || (typeof name === 'string' && name.length > 0))
 })
@@ -917,4 +927,29 @@ test('the Windows package ships the runtime WinPTY resources and checks both cop
   // 构建输入按原始摘要核对，产物里的 DLL 和 agent 可能已签名，按未签名载荷核对
   assert.deepEqual(calls, [[source, undefined], [packed, { allowSigned: true }]])
   assert.throws(() => verifyRuntimeWinptyPayload(root, target, output, { inspect: () => { throw new Error('Win7 native checksum mismatch: winpty.dll') } }), /checksum mismatch/)
+})
+
+test('NSIS 扩展脚本与它引用的同级文件必须先存在，缺少时列出目录内容', async t => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync: read } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { verifyInstallerIncludes } = await import('./package.mjs')
+  const project = mkdtempSync(join(tmpdir(), 'monkeyai-nsis-include-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const desktop = join(project, 'apps/desktop')
+  mkdirSync(join(desktop, 'scripts'), { recursive: true })
+  writeFileSync(join(desktop, 'electron-builder.yml'), 'nsis:\n  include: scripts/windows-installer.nsh\n')
+
+  const target = { os: 'win', arch: 'x64' }
+  assert.throws(() => verifyInstallerIncludes(project, target), /找不到 NSIS 扩展脚本/)
+
+  writeFileSync(join(desktop, 'scripts/windows-installer.nsh'), '!include "${__FILEDIR__}/windows-branding.nsh"\n')
+  assert.throws(() => verifyInstallerIncludes(project, target), /windows-branding\.nsh[\s\S]*scripts 下现有|windows-branding\.nsh/)
+
+  writeFileSync(join(desktop, 'scripts/windows-branding.nsh'), '!define X "y"\n')
+  assert.doesNotThrow(() => verifyInstallerIncludes(project, target))
+
+  // macOS / linux 目标不读 NSIS 配置
+  assert.doesNotThrow(() => verifyInstallerIncludes(project, { os: 'linux', arch: 'x64' }))
+  assert.equal(read(join(desktop, 'scripts/windows-branding.nsh'), 'utf8').startsWith('!define'), true)
 })

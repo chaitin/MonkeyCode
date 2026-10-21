@@ -13,9 +13,9 @@
 ; LangString 要在语言表装载之后定义：customHeader 在 addLangs 之后插入，安装器和卸载程序两边都有。
 ; -WX 下打包的每种语言都得有一条（installer-fixtures.test.mjs 核对与 electron-builder 的语言表一致）。
 ; exe、安装目录、卸载程序文件名仍是 ${PRODUCT_NAME}。
-!include "${__FILEDIR__}/windows-branding.nsh"
+!include "${__FILEDIR__}\windows-branding.nsh"
 ; 旧版卸载程序挪文件用的临时目录：更新时换到安装目录所在的卷上（只在安装器里展开）
-!include "${__FILEDIR__}/windows-update-temp.nsh"
+!include "${__FILEDIR__}\windows-update-temp.nsh"
 
 ; --- 定义了 customCheckAppRunning 之后，上游（allowOnlyOneInstallerInstance.nsh）不再引入 getProcessInfo.nsh、不再声明 $pid，
 ; 而下面包进来的上游检查仍要用它们；安装器和卸载程序两边都在这里补上 ---

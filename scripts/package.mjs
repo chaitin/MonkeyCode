@@ -388,6 +388,29 @@ export function verifyOfficePreviewFontsPayload(project, target, output = join(d
   console.log('[package] 随包字体核对通过')
 }
 
+/**
+ * electron-builder 把 nsis.include 解析成绝对路径交给 makensis，文件里的
+ * `!include "${__FILEDIR__}/..."` 再由 NSIS 按该文件的目录找同级文件。
+ * 少一个 NSIS 只报一行 `!include: could not find:`，看不出整个目录是什么样；
+ * 这里先按同样的规则核对一遍，失败时把目录内容一起打出来。
+ */
+export function verifyInstallerIncludes(project, target) {
+  if (target.os !== 'win') return
+  const desktop = desktopDirectory(project, target)
+  const config = loadYaml(readFileSync(join(desktop, 'electron-builder.yml'), 'utf8'))
+  const include = config?.nsis?.include
+  if (!include) return
+  const file = resolve(desktop, include)
+  if (!existsSync(file)) {
+    throw new Error(`找不到 NSIS 扩展脚本 ${file}（electron-builder.yml 的 nsis.include 指向 ${include}）；${dirname(file)} 下现有：${readdirSync(dirname(file)).join('、') || '（空）'}`)
+  }
+  const siblings = [...readFileSync(file, 'utf8').matchAll(/!include "\$\{__FILEDIR__\}[\\/]([^"]+)"/g)].map(match => match[1])
+  const missing = siblings.map(name => join(dirname(file), name)).filter(path => !existsSync(path))
+  if (missing.length) {
+    throw new Error(`NSIS 扩展脚本引用的同级文件不存在：\n  ${missing.join('\n  ')}\n${dirname(file)} 下现有：${readdirSync(dirname(file)).join('、') || '（空）'}`)
+  }
+}
+
 // sharp、vectorizer 按平台拆成可选依赖，打错平台的包照样能签名、公证，装上后 runtime 一启动就崩。
 export function verifyNativeModules(project, target, output = join(desktopDirectory(project, target), 'dist')) {
   const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
@@ -469,6 +492,7 @@ async function main() {
   for (const command of rest) run(command)
   verifyBinDirectory(root, target)
   verifyGoToolchains(root, target)
+  verifyInstallerIncludes(root, target)
   const info = collectBuildInfo({ project: root, target, version, release })
   writeBuildInfo(root, info)
   run(installer, installerEnvironment(target))
