@@ -180,7 +180,7 @@
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
 - `guard-web-preview.test.ts`：验证 HTML 预览宽度适配、纵向滚动与已有 viewport 保留，以及最大允许源文件经网页/幻灯片/媒体预览加工后不超过发布预算。
 - `home-project-session.test.ts`：验证宿主能力控制设计与浏览器入口；验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
-- `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working；新加的默认键撞上用户自己设的键时空着、设置页显示未设置；⌘K 不进宿主转发清单，只在有东西可搜时打开搜索弹窗。
+- `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working；新加的默认键撞上用户自己设的键时空着、设置页显示未设置；⌘K 不进宿主转发清单，只在有东西可搜时打开搜索弹窗；设置页的终端固定快捷键只在 macOS 列出 ⌘K 清屏。
 - `html-artifact.test.ts`：验证真实 HTML 属性/CSS 图片引用处理，忽略注释/脚本/纯文本/数据属性与 CSS 示例字符串；真实模板图片保留，CSS 属性引号正确转义，大图受保护链接及 CSP 文件路径限制；缺图、读取/链接失败和非法资源链接显式失败，不静默留下失效相对地址。
 - `html-element-editor.test.ts`：验证 iframe 点击跟随属性面板与排版设置，保存携带读取时的原始正文 `expectedContent`，自己保存后重新选择同一文档中的其他元素沿用刚保存的正文为基线、不误报并发冲突；正文滚轮转发默认关闭、显式启用后换算外层坐标并保留 delta/修饰键、阻止内层重复滚动、关闭后清理监听，启用时属性面板及网页容器内输入控件仍隔离滚动。
 - `image-preview.test.ts`：图片来源、缓存淘汰、失败重试与文件引用透传；相同路径按设备分别缓存。
@@ -203,6 +203,7 @@
 - `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
 - `pending-messages.test.ts`：回归场景包括：compact queue supports keyboard movement, native dragging, sending and collapsing。
+- `prompt-keys.test.ts`：画布提示框的回车规则：Enter 提交、Shift+Enter 与输入法回车（含 Safari 的 229）不提交；Windows 与 Windows 浏览器上 Ctrl+Enter 在光标处换行或替换选区、经 onChange 回写，不提交半截提示词；macOS 与 Linux 的 Ctrl+Enter 照常提交。
 - `prefs-store.test.ts`：回归场景包括：saved themes agree with native appearance and invalid values default to following the system；下线或非法的主题色退回墨色；侧栏宽度只在 200–480 内恢复，拖完的宽度原样转发宿主。
 - `project-sort.test.ts`：回归场景包括：a project sorts its own tasks by created or updated time in either direction, and remembers the choice。
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
@@ -238,8 +239,8 @@
 - `skill-library.test.ts`：回归场景包括：large skill libraries use stable natural ordering within their categories。
 - `storage-section.test.ts`：验证平台、能力与窗口目标共同筛选分区；回归场景包括：存储分区只在 Windows 上列出，展示位置、占用与上次迁移结果，Windows 上的凭据提示不提钥匙串，确认只回传计划 token，默认迁移并保留旧数据、勾选后才删除，选重新开始时不删且说明数据留在哪里，放不下现有数据时只能重新开始，直接使用已有数据时不提供删除，环境变量锁定与浏览器版无入口。远程窗口隐藏存储入口，深链接回到账户，直接渲染也不调用本机接口。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。
-- `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm。
-- `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点与剪贴板；恢复不启动 shell。
+- `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm；macOS 的 ⌘K 清屏，其他平台的 Ctrl+K 留给 shell，清屏的菜单标签只在 macOS 有。
+- `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。
 - `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
 - `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。

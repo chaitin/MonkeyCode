@@ -86,6 +86,8 @@ function load(file: string): any {
   new Function('require', 'exports', 'module', code)(
     (name: string) => {
       if (name in dependencies) return dependencies[name]
+      // 样式表在测试里没有意义，和共享的源码加载器一样跳过
+      if (name.endsWith('.css')) return {}
       if (name.startsWith('@monkeyai/ui/')) return load(localRequire.resolve(name))
       if (name.startsWith('.') || name.startsWith('@/')) {
         const base = name.startsWith('@/') ? resolve(source, name.slice(2)) : resolve(dirname(file), name)

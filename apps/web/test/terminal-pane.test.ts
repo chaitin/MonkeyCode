@@ -70,6 +70,8 @@ class ParsingTerminal extends Terminal {
   hasSelection() { return this.selection.length > 0 }
   getSelection() { return this.selection }
   selectAll() { this.selection = 'ALL' }
+  cleared = 0
+  clear() { this.cleared++; super.clear() }
   attachCustomKeyEventHandler(handler: (event: unknown) => boolean) { this.keyHandler = handler }
   write(data: string | Uint8Array, callback?: () => void) { super.write(data, () => { this.writes++; callback?.() }) }
 }
@@ -225,8 +227,13 @@ test('keyboard and context menu retain selection, paste normalization and focus;
   clipboard.text = 'echo pasted\n'
   await React.act(async () => { assert.equal(term.keyHandler!(key('KeyV', { meta: true })), false); await until(() => f.written.length > 0) })
   assert.deepEqual(f.written, ['echo pasted\r'])
+  // ⌘K 清屏，并且吃掉这个键，不落到全局快捷键上去打开搜索
+  const before = prevented
+  assert.equal(term.keyHandler!(key('KeyK', { meta: true })), false)
+  assert.equal(term.cleared, 1)
+  assert.equal(prevented, before + 1)
   const menuItems = () => Array.from(f.container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
-  assert.deepEqual(menuItems().map(item => item.textContent), ['workspace.terminal.copy⌘C', 'workspace.terminal.paste⌘V', 'workspace.terminal.selectAll⌘A', 'workspace.terminal.clear'])
+  assert.deepEqual(menuItems().map(item => item.textContent), ['workspace.terminal.copy⌘C', 'workspace.terminal.paste⌘V', 'workspace.terminal.selectAll⌘A', 'workspace.terminal.clear⌘K'])
   assert.equal(menuItems()[0]!.disabled, true)
   await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-menu="open"]')!.click())
   assert.deepEqual(menuItems().map(item => item.disabled), [false, false, false, false])

@@ -289,3 +289,21 @@ test('⌘K opens the search dialog without touching the sidebar, only when there
   assert.equal((await pressK()).defaultPrevented, true)
   assert.equal(useSearchDialog.getState().open, true)
 })
+
+test('the fixed terminal shortcuts list Cmd+K clear only on macOS, where the terminal takes it over', async () => {
+  for (const [platform, listed] of [['darwin', true], ['win32', false], ['linux', false]] as const) {
+    const { load, source } = createSourceLoader({
+      react: React,
+      'react/jsx-runtime': require('react/jsx-runtime'),
+      'react-i18next': fakeTranslation(),
+      '@monkeyai/host-bridge': bridgeModule.exports,
+      '@/services/host': { host: { platform, onHotkey: () => () => {} } },
+      '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ shortcuts: {}, update() {} }) },
+    })
+    const { ShortcutsSection } = load(source('pages/settings/sections/ShortcutsSection.tsx'))
+    const view = await mount(React.createElement(ShortcutsSection))
+    const clear = [...view.container.querySelectorAll('li')].find((row) => row.textContent?.includes('settings.shortcuts.terminal.clear'))
+    assert.equal(clear?.textContent, listed ? 'settings.shortcuts.terminal.clear⌘K' : undefined, platform)
+    await view.unmount()
+  }
+})

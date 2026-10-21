@@ -3,6 +3,7 @@ import type { ImageCanvasNode, ImageModelConfig, ModelListing } from '@monkeyai/
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Maximize01Icon, Minimize01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { submitOnEnter } from '@/shared/ui/prompt-keys'
 
 export interface ImageGenerationParameters {
   aspectRatio: string
@@ -122,7 +123,7 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
       <Button type="button" variant="ghost" size="icon-sm" className="design-image-expand" aria-label={expanded ? '收起输入框' : '展开输入框'} title={expanded ? '收起输入框' : '展开输入框'} onClick={() => setExpanded(value => !value)}>
         <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
       </Button>
-      <textarea aria-label="图片生成描述" maxLength={20000} rows={6} placeholder="描述希望重新生成的图片内容…" value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
+      <textarea aria-label="图片生成描述" maxLength={20000} rows={6} placeholder="描述希望重新生成的图片内容…" value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={submitOnEnter} />
       <div className="design-image-composer-meta"><button type="button" onClick={copyNodeId}>复制ID</button><span className="design-image-copy-icon" aria-hidden="true" /><span className="design-image-text-icon" aria-hidden="true">T</span><span>{prompt.length} / 20000</span></div>
     </div>
     {modelOpen && canChooseModel && <section ref={modelPanel} className="design-image-model-picker-popover" role="dialog" aria-label="选择图片模型"><div className="design-image-model-options">{imageModels.map(model => {

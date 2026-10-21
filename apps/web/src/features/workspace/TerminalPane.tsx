@@ -18,7 +18,7 @@ import { friendlyError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { useWorkspacePanel } from './store'
-import { terminalShortcut, terminalShortcutLabel, type TerminalClipboardAction } from './terminal-clipboard'
+import { terminalShortcut, terminalShortcutLabel, type TerminalClipboardAction, type TerminalKeyAction } from './terminal-clipboard'
 import { createTerminalDisplay, type WorkspaceTerminalDisplay } from './terminal-display'
 import { TerminalListDialog } from './TerminalListDialog'
 import '@xterm/xterm/css/xterm.css'
@@ -31,7 +31,7 @@ function terminalTheme(dark: boolean): ITheme {
 }
 
 /** 快捷键和右键菜单共用。粘贴经 term.paste 走 xterm 自己的换行归一和括号粘贴处理。 */
-function clipboardAction(term: Terminal, action: TerminalClipboardAction | 'clear'): void {
+function clipboardAction(term: Terminal, action: TerminalKeyAction): void {
   switch (action) {
     case 'copy':
       if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection()).catch(() => {})
@@ -133,7 +133,8 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
   const run = (action: Promise<unknown>) => { void action.catch(error => entry.report(error)) }
   const create = () => run(entry.create(display.current?.measure() ?? { cols: 80, rows: 24 }))
   const terminal = display.current?.terminal
-  const act = (action: TerminalClipboardAction | 'clear') => { if (terminal && (action !== 'paste' || state.controlling)) clipboardAction(terminal, action) }
+  const clearShortcut = terminalShortcutLabel('clear', host.platform)
+  const act = (action: TerminalKeyAction) => { if (terminal && (action !== 'paste' || state.controlling)) clipboardAction(terminal, action) }
   const menuItem = (action: TerminalClipboardAction, disabled: boolean) => (
     <ContextMenuItem disabled={disabled} onClick={() => act(action)}>
       {t('workspace.terminal.' + action)}<ContextMenuShortcut>{terminalShortcutLabel(action, host.platform)}</ContextMenuShortcut>
@@ -158,7 +159,7 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
         <ContextMenuContent>
           {menuItem('copy', !hasSelection)}{menuItem('paste', !state.controlling)}<ContextMenuSeparator />
           {menuItem('selectAll', !state.info)}
-          <ContextMenuItem disabled={!state.info} onClick={() => act('clear')}>{t('workspace.terminal.clear')}</ContextMenuItem>
+          <ContextMenuItem disabled={!state.info} onClick={() => act('clear')}>{t('workspace.terminal.clear')}{clearShortcut && <ContextMenuShortcut>{clearShortcut}</ContextMenuShortcut>}</ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
       {!support && <p className="workspace-terminal-notice" role="status">{t('errors.codes.terminal_unavailable')}</p>}

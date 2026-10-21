@@ -226,6 +226,7 @@ export const settingsZh = {
       copy: '终端：复制',
       paste: '终端：粘贴',
       selectAll: '终端：全选',
+      clear: '终端：清屏',
     },
     fixedHint: '这些按键按各平台的习惯固定，不可修改；终端里的其余按键都交给里面运行的程序。',
   },

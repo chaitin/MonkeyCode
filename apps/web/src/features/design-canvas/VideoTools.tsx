@@ -14,6 +14,7 @@ import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from
 import { clamp, openFrameSource, releaseFrameSource, seekFrameSource } from './video-frame-source'
 import { sequenceCanvasRatio, sequenceCanvasSize, sequencePanCrop, sequenceClips, sequenceFrameDuration, sequencePlaybackPosition } from './image-sequence'
 import { scriptGenerationDuration, scriptReferenceBindings, scriptReferenceErrors, videoPromptWithTexts } from './video-script-materials'
+import { submitOnEnter } from '@/shared/ui/prompt-keys'
 
 type ComposerMode = 'text' | 'reference' | 'first' | 'last' | 'first-last'
 export interface VideoFrameOption { id: string; title: string; sourcePath: string }
@@ -1225,7 +1226,7 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
       <Button type="button" variant="ghost" size="icon-sm" className="design-video-expand" aria-label={expanded ? '收起输入框' : '展开输入框'} title={expanded ? '收起输入框' : '展开输入框'} onClick={() => setExpanded(value => !value)}>
         <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
       </Button>
-      <textarea ref={promptInput} aria-label="视频生成描述" maxLength={promptMaxCharacters} rows={6} placeholder={selectedTexts.length ? '补充说明（可选），如画面风格、镜头运动…' : '描述视频内容，或通过＋添加脚本附件和图片…'} value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
+      <textarea ref={promptInput} aria-label="视频生成描述" maxLength={promptMaxCharacters} rows={6} placeholder={selectedTexts.length ? '补充说明（可选），如画面风格、镜头运动…' : '描述视频内容，或通过＋添加脚本附件和图片…'} value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={submitOnEnter} />
       <div className="design-video-composer-meta">
         <button type="button" onClick={copyNodeId}>复制ID</button>
         <span className="design-video-copy-icon" aria-hidden="true" />

@@ -3,14 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { strokeCombo } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Kbd } from '@monkeyai/ui/components/kbd'
-import { terminalShortcutLabel, type TerminalClipboardAction } from '@/features/workspace/terminal-clipboard'
+import { terminalShortcutLabel, type TerminalKeyAction } from '@/features/workspace/terminal-clipboard'
 import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
 import { checkBinding, DEFAULT_HOTKEYS, HOTKEYS, type BindingError, type HotkeyId } from '@/shared/hotkeys/registry'
 import { isMac, useHotkeyBindings } from '@/shared/hotkeys/useHotkey'
 import { usePrefs } from '@/shared/prefs/store'
 
-const TERMINAL_ACTIONS: TerminalClipboardAction[] = ['copy', 'paste', 'selectAll']
+const TERMINAL_ACTIONS: TerminalKeyAction[] = ['copy', 'paste', 'selectAll', 'clear']
 
 export function ShortcutsSection() {
   const { t } = useTranslation()
@@ -98,10 +98,11 @@ export function ShortcutsSection() {
             <span className="min-w-0 flex-1 truncate text-sm">{t('settings.shortcuts.closeDialog')}</span>
             <Shortcut combo="escape" />
           </li>
-          {TERMINAL_ACTIONS.map((action) => (
+          {/* 没有快捷键的动作（macOS 以外的清屏）不列 */}
+          {TERMINAL_ACTIONS.map((action) => [action, terminalShortcutLabel(action, host.platform)] as const).filter(([, label]) => label).map(([action, label]) => (
             <li key={action} className="flex items-center gap-3 px-4 py-3">
               <span className="min-w-0 flex-1 truncate text-sm">{t(`settings.shortcuts.terminal.${action}`)}</span>
-              <Kbd>{terminalShortcutLabel(action, host.platform)}</Kbd>
+              <Kbd>{label}</Kbd>
             </li>
           ))}
         </ul>

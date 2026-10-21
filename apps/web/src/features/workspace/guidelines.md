@@ -30,7 +30,7 @@
 - `NativeViewport.tsx`：同步原生视图、截图和显示决策；入场与退场的有限 CSS 动画和侧栏共用逐帧跟踪。
 - `OfficePreview.tsx`：本机及远程 Office 预览入口；远程签名失效单次续签，迟到视图撤销，转换失败可重试。
 - `OfficePreviewViewport.tsx`：将 Office 宿主接口接入 NativeViewport。
-- `TerminalPane.tsx`：显示目标 runtime 的终端，提供接管、创建、结束、恢复及剪贴板；打开外部链接失败只提示，不改终端连接。
+- `TerminalPane.tsx`：显示目标 runtime 的终端，提供接管、创建、结束、恢复、剪贴板与清屏（macOS 上 ⌘K）；打开外部链接失败只提示，不改终端连接。
 - `terminal-display.ts`：复用 xterm 显示和标题；与运行端共用滚动历史上限，保持 UTF-8 边界并隔离自动应答，按服务端尺寸渲染。
 - `TerminalListDialog.tsx`：活动终端占用、会话跳转与明确结束；配额满时仍可定位进程。
 - `WorkspacePanel.tsx`：组合工作区页签；可放在右栏或设计主展示区，后者由组合层注入统一左上角导航，移除独立返回按钮与重复通用页签；PPT主区预览PPTX时隐藏文件路径/返回/刷新行，保留统一画布/预览导航及真实预览，普通工作区与其他文件不受影响；终端只按目标能力开放，主动点击产生一次创建意图。
@@ -44,7 +44,7 @@
 - `native-viewport-diagnostics.ts`：提取结构与样式并去重上报；当前发送失败后允许重试，用代次隔离迟到失败。
 - `office-preview.css`：Office 原生视口的尺寸与背景。
 - `store.ts`：保存工作区开关、页签、带设备引用的文件选择、目录和浏览器导航。
-- `terminal-clipboard.ts`：跨平台终端剪贴板快捷键与菜单标签。
+- `terminal-clipboard.ts`：跨平台终端剪贴板快捷键与菜单标签；macOS 上终端自己接住 ⌘K 清屏，不让它落到全局快捷键打开搜索，其他平台的 Ctrl+K 照常交给 shell。
 - `useContextPanel.ts`：组合路由、账号和工作区状态；打开文件的回调保留设备引用。
 - `workspace-path.ts`：转导 shared/workspace-path，共用跨平台路径规则。
 - `workspace.css`：工作区页签、工具栏、列表和浏览器布局；统一导航按钮高32px、页头48px，次要入口悬浮/键盘展开，触屏保持可达、减少动效偏好关闭过渡；灵感目录使用主题字号与 MiSans 字重变量、16px 图标及 32px 行高，Logo 保留原色并使用固定对比衬底，无卡片和阴影，窄屏沿用两列/单列布局。

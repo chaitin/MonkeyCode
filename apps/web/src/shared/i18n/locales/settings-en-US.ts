@@ -226,6 +226,7 @@ export const settingsEn = {
       copy: 'Terminal: copy',
       paste: 'Terminal: paste',
       selectAll: 'Terminal: select all',
+      clear: 'Terminal: clear',
     },
     fixedHint: 'These follow each platform\u2019s conventions and cannot be changed; every other key inside the terminal goes to the program running there.',
   },
