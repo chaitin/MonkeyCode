@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖当前账号与本机账号列表、登录流程、设置 / 反馈 / 更新弹窗入口、宿主外链能力和共享的官网地址。
+ * [INPUT]: 依赖当前账号与本机账号列表、账号头像组件、登录流程、设置 / 反馈 / 更新弹窗入口、宿主外链能力和共享的官网地址。
  * [OUTPUT]: 提供侧栏底部的账号行：头像、名字和邮箱两行，点开账号菜单（账号、设置、切换账号、反馈、官网、退出登录），行尾常驻设置齿轮与更新入口。
  * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，菜单项照常可用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,6 +15,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
+import { AccountAvatar } from '@/entities/account/AccountAvatar'
 import { accountLabel, useAuth } from '@/entities/account/store'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
@@ -23,19 +24,8 @@ import { UpdateAction } from '@/features/updates/UpdateAction'
 import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { host } from '@/services/host'
 import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
-import { BrandLogo } from '@/shared/ui/BrandLogo'
 import { WEBSITE_URL } from '@/shared/links'
 import { notifyError } from '@/shared/notify-error'
-
-/** 头像：服务端给了图就用图，没给或加载失败就退回产品 logo，和顶部品牌区的那颗一样是圆角方块 */
-function UserAvatar({ src, className }: { src?: string; className?: string }) {
-  const [broken, setBroken] = useState(false)
-  useEffect(() => setBroken(false), [src])
-  const classes = cn('sidebar-user-avatar', className)
-  return src && !broken
-    ? <img className={classes} src={src} alt="" draggable={false} onError={() => setBroken(true)} aria-hidden="true" />
-    : <BrandLogo className={classes} alt="" draggable={false} aria-hidden="true" />
-}
 
 // 底部只有这一行：左边是“我是谁”，点开是围着这个人的事（账号、设置、切换账号、反馈、官网、退出）；
 // 右端的齿轮让最常用的设置仍然一下就到，更新入口像以前一样只在真有版本可装时才出现。
@@ -81,7 +71,7 @@ export function SidebarUserMenu() {
       <SidebarMenuItem className="sidebar-user" data-menu-open={menuOpen || undefined}>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="sidebar-user-button" aria-label={t('nav.accountMenu')} title={detail || undefined} />}>
-            <UserAvatar src={account?.user.avatarUrl} />
+            <AccountAvatar user={account?.user} className="sidebar-user-avatar" aria-hidden="true" />
             <span className="sidebar-user-text">
               <span className="sidebar-user-name">{name}</span>
               {detail && <span className="sidebar-user-sub">{detail}</span>}
@@ -111,7 +101,7 @@ export function SidebarUserMenu() {
                     const item = accountLabel(a)
                     return (
                       <DropdownMenuItem key={a.id} disabled={signIn.busy} onClick={() => setSwitching(a)}>
-                        <UserAvatar src={a.user.avatarUrl} className="sidebar-user-avatar-sm" />
+                        <AccountAvatar user={a.user} className="sidebar-user-avatar sidebar-user-avatar-sm" aria-hidden="true" />
                         <span className="flex min-w-0 flex-col">
                           <span className="truncate">{item.name}</span>
                           <span className="truncate text-xs text-muted-foreground">{a.loggedIn ? item.host : t('settings.account.signedOut')}</span>

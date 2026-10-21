@@ -11,8 +11,8 @@ import { app, dialog, type IpcMainInvokeEvent } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 import { trustedWindow } from './ipc'
 
-// 回复里的远程图片：渲染进程的 CSP 不放行外部来源，由主进程按用户点击抓取后以 data URL 交回。
-// 只在用户明确点击时调用；只接受 http(s)，按响应的 Content-Type 判定是图片，大小和时间都有上限。
+// 远程图片：渲染进程的 CSP 不放行外部来源，由主进程抓取后以 data URL 交回。回复里的图片只在用户明确点击时抓；
+// 账号头像的地址来自服务端的用户资料，账号行自动抓一次。只接受 http(s)，按响应的 Content-Type 判定是图片，大小和时间都有上限。
 // 保存图片：查看器里的 data URL 经系统保存对话框写到用户选的位置。
 
 type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailable'; reason: 'unsupported' | 'too_large' | 'missing' }

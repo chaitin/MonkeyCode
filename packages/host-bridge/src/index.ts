@@ -385,7 +385,7 @@ export interface HostApi {
   resolvePastedFiles(files: File[]): Promise<FileAttachment[]>
   /** 发送前的图片附件预览：只读图片扩展名的普通文件，有大小上限；浏览器版不支持 */
   previewAttachment(uri: string): Promise<AttachmentPreview>
-  /** 用户点击后抓取回复里的远程图片：只接受 http(s)，按 Content-Type 判定，有大小与时间上限；浏览器版不支持 */
+  /** 抓取远程图片（用户点击的回复图片、服务端给的账号头像）：只接受 http(s)，按 Content-Type 判定，有大小与时间上限；浏览器版不支持 */
   fetchRemoteImage(url: string): Promise<AttachmentPreview>
   /** 抓取当前窗口的画面作为反馈截图，按设备像素；调用方先把自己的弹窗收起。浏览器版 reject */
   captureWindow(): Promise<WindowCapture>

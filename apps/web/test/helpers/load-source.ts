@@ -39,6 +39,7 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
         if (name in dependencies) return dependencies[name]
         if (name.endsWith('.css')) return {}
         if (name.endsWith('.png')) return '/logo.png'
+        if (name.endsWith('.webp')) return '/' + name.split('/').at(-1)
         let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : name.startsWith('@monkeyai/ui/components/') ? resolve(ui, name.split('/').at(-1)!) : name.startsWith('@monkeyai/ui/assets/') ? resolve(uiAssets, name.slice('@monkeyai/ui/assets/'.length)) : name.startsWith('.') ? resolve(dirname(file), name) : undefined
         if (target) {
           // 目录导入落到 index 文件（如 @/services/acp）

@@ -87,6 +87,7 @@
 - `video-material-preview.tsx` / `video-config.browser.mjs`：视频输入框真实组件与目录样例，`?models` 显示H3/Agnes/Flash；浏览器检查深浅主题、桌面/矮屏/窄屏模式专属配置、素材选择、种子透传及面板边界，截图写临时目录，不连接真实账号。
 - `text-whiteboard-preview.html` / `text-whiteboard-preview.tsx`：真实白板组件的独立浏览器预览，样例文稿不调用模型。
 
+- `account-avatar.test.ts`：回归场景包括：the account avatar comes through the host and falls back to the default picture（头像经宿主抓成 data URL、同一地址只抓一次，没地址或抓不到时显示默认头像，失败不缓存、下次挂载再试）。
 - `account-section.test.ts`：回归场景包括：退出登录过的账号当场标出来，点它走的是重新登录。
 - `acp-connection.test.ts`：实际 SDK 验证连接协商、远程请求大小、通知隔离与 HTTP 资源分流；超限后连接仍可查询。远程握手仅核验换票一次，持续失败不能无限重试。
 - `acp-timeout.test.ts`：回归场景包括：request timeouts follow the method policy。
