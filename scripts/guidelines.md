@@ -12,7 +12,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-acceptance.test.mjs`：缺少套件、失败、异常、空输出、超时或跳过均不得记作原生验收通过。
 - [fixtures/guidelines.md](fixtures/guidelines.md)：目标机自动探针与临时夹具。
 
-- `activate-msvc.ps1`：先把 `call VsDevCmd.bat -arch=x64 -host_arch=x64` 与 `set` 写进临时 .bat，再执行该 .bat 并核对退出码，最后把工具链变量写入后续步骤环境。不把安装路径拼进 cmd 命令行：VS 装在 `Program Files` 下，路径含空格，`/s /c` 的引号剥离写不对时参数会被当成独立命令（实测 exit code 21）。
+- `activate-msvc.ps1`：把 `pushd <Tools>`、`call VsDevCmd.bat -arch=x64 -host_arch=x64`、`popd`、`set` 写进临时 .bat 再执行，核对退出码后把工具链变量写入后续步骤环境。安装路径只出现在 `pushd` 里，`call` 那一行用裸名，不与 cmd 的引号剥离规则纠缠——之前把带空格路径直接放进 `call` 时参数会被丢掉（实测 exit code 21）。
   测试只覆盖带空格的路径：真实安装路径不含 `&`，而 cmd 对 `&` 会做二次解析，`call` 里的引号挡不住，这条边界守不住也不算回归。
 - `prepare-win7-rust.mjs`：核对官方 nightly 清单，在独立缓存准备固定 Rust、rust-src 与 xwin；版本不符时重装 xwin。
 - `rust-win7.mjs`：共享 MSVC/LLVM 构建环境、源码摘要与静态 CRT/PE 检查。
