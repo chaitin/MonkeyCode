@@ -8,10 +8,9 @@ if (-not (Test-Path $vswhere)) { throw 'Install Visual Studio Build Tools with t
 $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'No Visual Studio x64 C++ tools found.' }
 $developer = Join-Path $installation 'Common7\Tools\VsDevCmd.bat'
-# 不在 cmd 命令行里拼 `"<路径>" ...`：安装路径含 & 时会被 cmd 当成命令分隔符，
-# 参数传不进去（实测 exit code 21），而 VS 装在 "Program Files" 下本来就有空格，
-# 再叠一层引号后 /s /c 的剥离规则也很难在 PowerShell 里写对。
-# 先把调用写进一个临时 .bat，再执行它：路径只在 set 与 call 里出现，不经过命令解析。
+# 不把安装路径拼进 cmd 命令行：VS 装在 "Program Files" 下，路径含空格，
+# PowerShell 的 /s /c 引号剥离规则很难一次写对（实测 -arch=x64 会被当成独立命令，
+# 结果是 exit code 21）。先把调用写进一个临时 .bat 再执行，引号只在文件里出现一次。
 $wrapper = Join-Path ([IO.Path]::GetTempPath()) ('monkeyai-vsdevcmd-' + [Guid]::NewGuid().ToString('N') + '.bat')
 try {
   # %ERRORLEVEL% 必须在 call 之后的独立行里展开；写在同一行会在解析时就替换成旧值。

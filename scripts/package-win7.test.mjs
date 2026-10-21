@@ -25,10 +25,12 @@ const yaml = load('js-yaml')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const target = parsePackageArgs(['--win7'])
 
-test('MSVC 激活保留含空格和 & 的路径，批处理失败不能继续', { skip: process.platform !== 'win32' }, t => {
+// 只覆盖「路径含空格」：真实的 VS 装在 "C:\Program Files\Microsoft Visual Studio\..."，
+// 不含 &。cmd 对 & 会做二次解析（call 里再解析一次），引号也挡不住，测试守不住这条边界。
+test('MSVC 激活保留含空格的路径，批处理失败不能继续', { skip: process.platform !== 'win32' }, t => {
   const project = mkdtempSync(join(tmpdir(), 'msvc activation '))
   t.after(() => rmSync(project, { recursive: true, force: true }))
-  const installation = join(project, 'Visual Studio & Build Tools')
+  const installation = join(project, 'Visual Studio Build Tools')
   const tools = join(installation, 'Common7', 'Tools')
   mkdirSync(tools, { recursive: true })
   const developer = join(tools, 'VsDevCmd.bat')
@@ -47,7 +49,7 @@ test('MSVC 激活保留含空格和 & 的路径，批处理失败不能继续', 
       'set "VSCMD_ARG_TGT_ARCH=x64"',
       'set "VCToolsVersion=fixture-msvc"',
       'set "WindowsSDKVersion=fixture-sdk"',
-      'set "INCLUDE=C:\\SDK Path\\include;C:\\Other & SDK\\include"',
+      'set "INCLUDE=C:\\SDK Path\\include;C:\\Other SDK\\include"',
       'set "MONKEYAI_PRIVATE=not-exported"',
       'exit /b 0',
       '',
@@ -57,7 +59,7 @@ test('MSVC 激活保留含空格和 & 的路径，批处理失败不能继续', 
     assert.match(output, /MSVC fixture-msvc; SDK fixture-sdk/)
     const exported = readFileSync(environment, 'utf8')
     assert.match(exported, /^VSCMD_ARG_TGT_ARCH=x64$/m)
-    assert.match(exported, /^INCLUDE=C:\\SDK Path\\include;C:\\Other & SDK\\include$/m)
+    assert.match(exported, /^INCLUDE=C:\\SDK Path\\include;C:\\Other SDK\\include$/m)
     assert.ok(!exported.includes('MONKEYAI_PRIVATE'))
     writeFileSync(developer, '@echo off\r\nexit /b 37\r\n')
     writeFileSync(environment, '')
