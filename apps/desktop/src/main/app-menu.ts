@@ -15,8 +15,8 @@ const APP_MENU_LABELS: Record<Locale, { about: string; services: string; hide: s
   'en-US': { about: 'About {name}', services: 'Services', hide: 'Hide {name}', hideOthers: 'Hide Others', unhide: 'Show All', quit: 'Quit {name}', website: '{name} Website' },
 }
 
-/** 产品官网；设置页「关于」分区展示的是同一个地址 */
-const WEBSITE_URL = 'https://work.baizhi.cloud/'
+/** 产品官网；设置页「关于」与侧栏账号菜单是同一个地址，各自带 UTM 的 content 区分入口（web 侧见 shared/links.ts） */
+const WEBSITE_URL = 'https://work.baizhi.cloud/?utm_source=monkeyai-desktop&utm_medium=app&utm_content=help-menu'
 
 /** 菜单模板；纯数据，便于测试。应用菜单和 Help 只有 macOS 有，Windows / Linux 的菜单栏本来就藏起来，只要 role 带的快捷键 */
 export function applicationMenuTemplate(locale: Locale, platform: NodeJS.Platform = process.platform): MenuItemConstructorOptions[] {

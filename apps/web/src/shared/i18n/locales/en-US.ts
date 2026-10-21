@@ -29,6 +29,7 @@ export default {
   nav: {
     switchAccount: 'Switch account',
     website: 'Website',
+    github: 'GitHub',
     accountMenu: 'Account menu',
     newSession: 'New session',
     recent: 'Recent',

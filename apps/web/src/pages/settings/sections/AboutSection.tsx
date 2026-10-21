@@ -7,7 +7,7 @@
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { host } from '@/services/host'
-import { WEBSITE_URL } from '@/shared/links'
+import { WEBSITE_URL, websiteUrl } from '@/shared/links'
 
 // 许可原文都放在权利人自己的站点上，随应用分发的副本在 public/licenses/ 里。
 // 小米那份的文件名是中文，这里用编码后的形式，避免宿主侧再做一次转义。
@@ -50,7 +50,7 @@ export function AboutSection() {
         <li className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">
           <span className="text-sm font-medium">{t('settings.about.website')}</span>
           <span className="ml-auto">
-            <ExternalLink url={WEBSITE_URL} label={WEBSITE_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')} />
+            <ExternalLink url={websiteUrl('about')} label={WEBSITE_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')} />
           </span>
         </li>
       </ul>

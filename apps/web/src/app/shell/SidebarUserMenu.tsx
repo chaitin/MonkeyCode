@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖当前账号与本机账号列表、账号头像组件、登录流程、设置 / 反馈 / 更新弹窗入口、宿主外链能力和共享的官网地址。
- * [OUTPUT]: 提供侧栏底部的账号行：头像、名字和邮箱两行，点开账号菜单（账号、设置、切换账号、反馈、官网、退出登录），行尾常驻设置齿轮与更新入口。
+ * [INPUT]: 依赖当前账号与本机账号列表、账号头像组件、登录流程、设置 / 反馈 / 更新弹窗入口、宿主外链能力和共享的官网、仓库地址。
+ * [OUTPUT]: 提供侧栏底部的账号行：头像、名字和邮箱两行，点开账号菜单（账号、设置、切换账号、反馈、官网、GitHub、退出登录），行尾常驻设置齿轮与更新入口。
  * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，菜单项照常可用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { AccountSummary } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Comment01Icon, Globe02Icon, LinkSquare01Icon, Logout01Icon, Settings02Icon, UserIcon, UserSwitchIcon } from '@hugeicons/core-free-icons'
+import { Comment01Icon, GithubIcon, Globe02Icon, LinkSquare01Icon, Logout01Icon, Settings02Icon, UserIcon, UserSwitchIcon } from '@hugeicons/core-free-icons'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
@@ -24,7 +24,7 @@ import { UpdateAction } from '@/features/updates/UpdateAction'
 import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { host } from '@/services/host'
 import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
-import { WEBSITE_URL } from '@/shared/links'
+import { GITHUB_URL, WEBSITE_URL, websiteUrl } from '@/shared/links'
 import { notifyError } from '@/shared/notify-error'
 
 // 底部只有这一行：左边是“我是谁”，点开是围着这个人的事（账号、设置、切换账号、反馈、官网、退出）；
@@ -49,7 +49,7 @@ export function SidebarUserMenu() {
   const detail = account?.user.email || label?.host || ''
   const others = accounts.filter((a) => a.id !== account?.id)
 
-  const openWebsite = () => void host.openExternal(WEBSITE_URL).catch((err: unknown) => notifyError(err))
+  const openLink = (url: string) => () => void host.openExternal(url).catch((err: unknown) => notifyError(err))
   // 退出和设置页里的那颗按钮一样不再确认：凭证作废、数据留在本机，回到登录页就能再进来
   const signOut = () => {
     logout().then(() => navigate('/login', { replace: true })).catch((err: unknown) => notifyError(err, t('settings.account.actionFailed')))
@@ -124,9 +124,14 @@ export function SidebarUserMenu() {
               <HugeiconsIcon icon={Comment01Icon} size={15} strokeWidth={1.6} />
               {t('feedback.entry')}
             </DropdownMenuItem>
-            <DropdownMenuItem title={WEBSITE_URL} onClick={openWebsite}>
+            <DropdownMenuItem title={WEBSITE_URL} onClick={openLink(websiteUrl('sidebar-menu'))}>
               <HugeiconsIcon icon={Globe02Icon} size={15} strokeWidth={1.6} />
               {t('nav.website')}
+              <HugeiconsIcon icon={LinkSquare01Icon} size={12} strokeWidth={1.8} className="ml-auto text-muted-foreground" />
+            </DropdownMenuItem>
+            <DropdownMenuItem title={GITHUB_URL} onClick={openLink(GITHUB_URL)}>
+              <HugeiconsIcon icon={GithubIcon} size={15} strokeWidth={1.6} />
+              {t('nav.github')}
               <HugeiconsIcon icon={LinkSquare01Icon} size={12} strokeWidth={1.8} className="ml-auto text-muted-foreground" />
             </DropdownMenuItem>
             <DropdownMenuSeparator />
