@@ -317,6 +317,12 @@ jobs:
   windows:
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 30
+    env:
+      # pnpm 由 pnpm/action-setup 每次都现装，没有可依赖的全局配置，所以用环境变量指定 store。
+      # 默认的 %LOCALAPPDATA%\pnpm\store 在这台 runner 上不跨 job 保留（实测连续两次
+      # reused 0 / downloaded 1088）。放到 workspace 旁边：checkout 的 git clean 只清仓库目录，
+      # 而该盘在 job 之间是持久的（上一轮 node_modules 还在，pnpm 才需要 Removing）。
+      PNPM_CONFIG_STORE_DIR: ${{ github.workspace }}/../.pnpm-store
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -384,6 +390,8 @@ jobs:
     env:
       # GNU tar 将 Windows 盘符按本地路径处理，避免把 C: 解析为远程主机。
       TAR_OPTIONS: --force-local
+      # 与 windows job 共用同一个 store，两个 job 跑在同一台 runner 上，可以互相复用。
+      PNPM_CONFIG_STORE_DIR: ${{ github.workspace }}/../.pnpm-store
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
