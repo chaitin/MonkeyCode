@@ -73,7 +73,9 @@ win:
   # electron-updater 自带的签名核对在 Win7（6.1）上会跳过；保留它和 publisherName，打包时仍核对产物签名者
   verifyUpdateCodeSignature: true
   signtoolOptions:
-    sign: ../desktop/scripts/win-sign.cjs
+    # 必须是本包内的路径：electron-builder 26 拒绝 workspace root 之外的钩子模块。
+    # scripts/win-sign.cjs 只是转发到 ../desktop/scripts/win-sign.cjs，两版共用一份实现。
+    sign: scripts/win-sign.cjs
     signingHashAlgorithms: [sha256]
     # package.mjs 从现代 Windows 配置注入同一个 publisherName。
 nsis:
