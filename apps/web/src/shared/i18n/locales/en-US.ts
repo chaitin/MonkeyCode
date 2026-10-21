@@ -29,7 +29,7 @@ export default {
   nav: {
     switchAccount: 'Switch account',
     website: 'Website',
-    github: 'GitHub',
+    hideIdentity: 'Hide name and email',
     accountMenu: 'Account menu',
     newSession: 'New session',
     recent: 'Recent',

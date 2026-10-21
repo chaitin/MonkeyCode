@@ -54,7 +54,7 @@ test('right-clicking a session or project opens the shared row menu, other spots
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
     '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null, accounts: [] }), { getState: () => ({ hydrate: async () => {} }) }) },
-    '@/shared/prefs/store': { usePrefs: { getState: () => ({ hydrate: async () => {}, locale: 'en' }) } },
+    '@/shared/prefs/store': { usePrefs: Object.assign((select: any) => select({ hideIdentity: false, update() {} }), { getState: () => ({ hydrate: async () => {}, locale: 'en' }) }) },
     '@/shared/i18n': { initI18n: async () => {} },
     './compose': { composeStores() {} },
     './providers': { Providers: Pass },

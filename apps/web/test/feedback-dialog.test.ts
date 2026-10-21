@@ -22,6 +22,9 @@ test('opening captures the page first, closing keeps the draft, reopening with a
   let shot = new Uint8Array([137, 80, 78, 71])
   const submitted: unknown[] = []
   const pass = ({ children }: any) => React.createElement('div', null, children)
+  // 截图那一刻侧栏的名字和邮箱要打着码，抓完就放开
+  const holdsAtCapture: number[] = []
+  let readHolds = () => -1
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     sonner: { toast: { success() {} } },
@@ -44,10 +47,12 @@ test('opening captures the page first, closing keeps the draft, reopening with a
       SelectTrigger: () => null, SelectContent: () => null, SelectItem: () => null, SelectValue: () => null,
     },
     '@/shared/ui/ZoomViewer': { ZoomViewer: ({ title, children }: any) => React.createElement('div', { 'data-zoom': title }, children) },
-    '@/services/host': { host: { kind: 'electron', captureWindow: async () => { captures++; return { mimeType: 'image/png', data: shot } } } },
+    '@/services/host': { host: { kind: 'electron', captureWindow: async () => { captures++; holdsAtCapture.push(readHolds()); return { mimeType: 'image/png', data: shot } } } },
     '@/services/feedback': { submitFeedback: async (input: unknown) => { submitted.push(input); return { data: { id: 'f1', created_at: 'now', attachments: [], created: true }, error: null } } },
   })
   const { useFeedbackDialog } = loader.load(loader.source('features/feedback/dialog-store.ts'))
+  const { useIdentityMask } = loader.load(loader.source('entities/account/identity.ts'))
+  readHolds = () => useIdentityMask.getState().holds
   const { FeedbackDialog } = loader.load(loader.source('features/feedback/FeedbackDialog.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
@@ -64,6 +69,8 @@ test('opening captures the page first, closing keeps the draft, reopening with a
   await React.act(async () => useFeedbackDialog.getState().show('bug'))
   await until(() => container.querySelector('[data-dialog]') !== null, 'the dialog opens after the capture')
   assert.equal(captures, 1)
+  assert.deepEqual(holdsAtCapture, [1], 'the identity mask is held while the page is captured')
+  assert.equal(useIdentityMask.getState().holds, 0, 'and released once the capture is attached')
   await until(() => container.querySelectorAll('img').length === 1, 'the capture is attached as a thumbnail')
   assert.equal(container.querySelector('img')?.getAttribute('alt'), 'screenshot-1.png')
   assert.match(container.querySelector('img')?.getAttribute('src') ?? '', /^data:image\/png;base64,/)

@@ -664,6 +664,7 @@ export const settingsZh = {
   },
   about: {
     website: '官网',
+    github: 'GitHub',
     credits: '第三方素材',
     viewLicense: '许可原文',
     misansHolder: '小米科技有限责任公司',

@@ -26,7 +26,7 @@ export default {
   nav: {
     switchAccount: '切换账号',
     website: '官网',
-    github: 'GitHub',
+    hideIdentity: '隐藏名字和邮箱',
     accountMenu: '账号菜单',
     newSession: '新建会话',
     recent: '最近',

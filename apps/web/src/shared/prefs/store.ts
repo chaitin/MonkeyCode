@@ -30,6 +30,8 @@ export interface Prefs {
   sidebarOpen: boolean
   /** 用户拖动过的侧栏宽度（像素）；未设置时用组件默认的 16rem，所以默认值不落盘 */
   sidebarWidth?: number
+  /** 侧栏账号行把名字和邮箱打码（李***、y***@…），共用屏幕时不把身份亮出来；反馈截图时不看这个开关也临时打码 */
+  hideIdentity: boolean
   /** 设计会话里对话栏停在画布的哪一侧 */
   designChatSide: DesignChatSide
   /** 普通任务打开工作区时，对话卡片停在哪一侧 */
@@ -45,6 +47,7 @@ export const DEFAULT_PREFS: Prefs = {
   accent: 'ink',
   locale: 'zh-CN',
   sidebarOpen: true,
+  hideIdentity: false,
   designChatSide: 'right',
   workspaceChatSide: 'left',
   shortcuts: {},

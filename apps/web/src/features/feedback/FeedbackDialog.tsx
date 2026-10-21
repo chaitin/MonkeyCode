@@ -13,6 +13,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { ZoomViewer } from '@/shared/ui/ZoomViewer'
+import { holdIdentityMask } from '@/entities/account/identity'
 import { submitFeedback } from '@/services/feedback'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
@@ -70,11 +71,15 @@ export function FeedbackDialog() {
     const run = async () => {
       const state = useFeedbackDialog.getState()
       if (host.kind === 'electron' && !state.open && state.draft.images.length === 0) {
+        // 截图前先把侧栏账号行的名字和邮箱打码，抓完放开：截图会发给别人，不带身份信息
+        const release = holdIdentityMask()
         try {
           await new Promise(resolve => setTimeout(resolve, CAPTURE_SETTLE_MS))
           await attach(await host.captureWindow())
         } catch {
           // 自动截图只是省一步，失败时照常打开
+        } finally {
+          release()
         }
       }
       reveal()

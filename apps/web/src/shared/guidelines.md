@@ -10,7 +10,7 @@
 - `bytes.ts`：按 1024 进制格式化字节数；存储设置与上传进度共用。
 - `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制、设备隔离及本机提交记录错误。
 - `file-preview.ts`：浏览器降级 HTML 的 CSP 与项目预览入口判断。
-- `links.ts`：产品官网与 GitHub 仓库地址，websiteUrl 给官网链接带 UTM 来源参数；侧栏账号菜单与设置页「关于」使用，桌面 Help 菜单另有同值常量。
+- `links.ts`：产品官网与 GitHub 仓库地址，websiteUrl 给官网链接带 UTM 来源参数；官网给侧栏账号菜单与设置页「关于」，仓库地址只在「关于」，桌面 Help 菜单另有同值常量。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知的展示样式。

@@ -26,6 +26,8 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   accent: value => typeof value === 'string' && /^[a-z]{1,32}$/.test(value),
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
+  // 侧栏账号行是否把名字和邮箱打码
+  hideIdentity: value => typeof value === 'boolean',
   // 侧栏手柄拖出的宽度，范围与 apps/web 的 SIDEBAR_WIDTH_MIN / MAX 一致
   sidebarWidth: value => typeof value === 'number' && Number.isFinite(value) && value >= 200 && value <= 480,
   designChatSide: value => value === 'left' || value === 'right',

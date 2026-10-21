@@ -665,6 +665,7 @@ export const settingsEn = {
   },
   about: {
     website: 'Website',
+    github: 'GitHub',
     credits: 'Third-party assets',
     viewLicense: 'Full license',
     misansHolder: 'Xiaomi Inc.',
