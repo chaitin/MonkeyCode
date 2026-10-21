@@ -36,8 +36,11 @@ test('MSVC 激活保留含空格的路径，批处理失败不能继续', { skip
   const developer = join(tools, 'VsDevCmd.bat')
   const environment = join(project, 'github-env')
   const script = readFileSync(join(root, 'scripts/activate-msvc.ps1'), 'utf8')
-  const activation = script.slice(script.indexOf('$developer ='))
-  assert.ok(activation.startsWith('$developer ='))
+  // 从 DevShell 分支之后开始：夹具里没有那个 DLL，脚本会走临时 .bat 的回退路径
+  const activation = script.slice(script.indexOf('$devShell ='))
+  assert.ok(activation.startsWith('$devShell ='))
+  assert.ok(activation.includes('Enter-VsDevShell'), '优先走 DevShell 模块')
+  assert.ok(activation.includes('call VsDevCmd.bat -arch=x64 -host_arch=x64'), '回退路径按裸名调用')
   const probe = join(project, 'activate.ps1')
   for (const mode of ['Legacy', 'Standard']) {
     writeFileSync(probe, `$ErrorActionPreference = 'Stop'\n$PSNativeCommandArgumentPassing = '${mode}'\n$installation = '${installation.replaceAll("'", "''")}'\n${activation}`)
