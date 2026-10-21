@@ -24,8 +24,11 @@ const wire = await Wire.connect(config.endpoint)
 const clients: TerminalClient[] = []
 const displays: ReturnType<typeof createDisplay>[] = []
 const scope = { accountId: 'interop', sessionId: config.sessionId }
+// 单个条件 20s：外层 Go 探针给整个客户端 30s（terminal_test.go 的 terminalClientProbe），这里留出余量。
+// 原来是 10s，在共享的 Linux runner 上会偶发超时——同一份代码本机 -race 下只需 1.5s，
+// 但 CI 上 PTY 启动 + goja 里的 xterm 初始化在有其它 job 抢 CPU 时会明显变慢。
 async function until(predicate: () => boolean | Promise<boolean>, description: string) {
-  const deadline = Date.now() + 10_000
+  const deadline = Date.now() + 20_000
   while (Date.now() < deadline) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 10)) }
   throw new Error('timeout: ' + description)
 }
