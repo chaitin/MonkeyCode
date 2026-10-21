@@ -1,6 +1,6 @@
 # harmony/
 
-> L2 | 父级: [guidelines.md](../guidelines.md)
+> L2 | 父级: [guidelines.md](../../guidelines.md)
 
 鸿蒙（HarmonyOS / OpenHarmony）工程的源码与构建资产。构建入口是
 `scripts/package-ohos.mjs`，与桌面端的 `scripts/package.mjs` 平级；本目录不含可执行脚本。
