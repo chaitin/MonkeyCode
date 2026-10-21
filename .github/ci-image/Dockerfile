@@ -9,8 +9,8 @@
 
 # 工具链镜像只用来取 Go 与 Node 的官方构建，不进入最终镜像。
 # ARG 必须声明在第一个 FROM 之前，FROM 里才能引用；COPY --from 不支持变量展开，所以先定义成阶段。
-ARG GO_IMAGE=portus.in.chaitin.net/library/golang:1.27
-ARG NODE_IMAGE=portus.in.chaitin.net/library/node:24
+ARG GO_IMAGE=golang:1.27
+ARG NODE_IMAGE=node:24
 FROM ${GO_IMAGE} AS go-dist
 FROM ${NODE_IMAGE} AS node-dist
 
