@@ -101,7 +101,7 @@
 - `windows-installer.nsh`：NSIS 主动更新显示独立活动进度；文件校验通过后填满进度条，完成提示停留 1.2 秒再自动启动一次；全用户安装保留上游提权错误提示，升级不追加目录名，后台更新静默；耗时日志保留调用方错误标志；包住上游进程检查写阶段日志与文案（关闭、移除、复制、检查）；更新时在 customInit 经 windows-update-temp.nsh 换临时目录（日志 update-temp），所有卸载做完后还原；旧版卸载程序运行后返回非零即中止并照上游弹窗（静默安装也弹，带退出码，文案用上游各语言的 uninstallFailed、中文单独给），启动不了时照上游继续；装上的 exe 文件版本（完整四段，从本次构建的 exe 读出）与 app.asar 哈希须等于编译期由 installer-payload-defines.mjs 记下的值，不符时结束残留进程、从 7z 包重解一次，仍不符报错退出、不启动；调用共享品牌宏提供「百智办公」和 MonkeyAI，electron-builder.yml 的 shortcutName / uninstallDisplayName 引用它，快捷方式与卸载条目由上游处理；更新进度文案同样用它；exe 与目录名不动。
 - `windows-update-temp.nsh`：两版安装器共用、只在安装器里展开；更新时安装目录与临时目录不同卷（按卷 GUID 比较，网络位置不换）就把本进程的 TMP、TEMP 换到安装目录真实位置旁边的 _<产品名>-update-temp，旧版卸载程序继承它，挪旧文件是同卷改名；挪过去的路径会超过 MAX_PATH 时不换；换之前与还原之后只收拾 NSIS 命名的条目，目录空了就删；MONKEYAI_UPDATE_TEMP_FORCE_REDIRECT 只给烟测，同卷也换。
 - `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；应用替身按版本编译并带文件版本，MONKEYAI_INSTALLER_APP_DIR 指向替身目录；Windows 验证首次安装向导、旧包升级、可见更新（同卷不换临时目录）、后台更新、阶段日志顺序、破损产物、exe 与本次构建不符（编译期读另一份应用目录，重解后仍拒绝）、旧版卸载程序返回失败（点掉带退出码的错误框）与卸载程序不见了时的退出码与日志状态；用只给烟测的编译开关在同卷上也换临时目录，核对替身卸载程序继承到的目录、真卸载程序在其中挪文件、装完删掉目录，以及深层文件让路径超过 MAX_PATH 时不换；应用目录覆盖只在每次构建期间设置；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
-- `workspace-host.test.mjs`：页面重载、关窗和账号移除的资源释放；实际 createWindow 创建远程窗口后验证 HTML/Office 回收接线。
+- `workspace-host.test.mjs`：页面重载、关窗和账号移除的资源释放；实际 createWindow 验证多显示器、屏幕边缘、小屏剩余偏移及 HTML/Office 回收接线。
 - `workspace-smoke.mjs`：安装现代平台后验证浏览器与 PTY；临时目录的工作区包解析仍有基线故障。
 
 子模块：

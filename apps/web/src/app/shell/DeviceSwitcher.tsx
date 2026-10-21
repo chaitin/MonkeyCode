@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主确认的工作台目标、账号设备目录、侧栏控件与应用设置入口。
- * [OUTPUT]: 提供侧栏设备菜单，选择设备并收纳弹出、关闭和管理动作。
+ * [OUTPUT]: 提供侧栏设备菜单，其他设备默认在独立窗口打开，收纳弹出、关闭和管理动作。
  * [POS]: 会话导航的执行位置入口；常态只显示设备名，不占用对话区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,12 +45,12 @@ export function DeviceSwitcher() {
   const selected = remote ? target.machineId : 'local'
   const devices = directory?.devices.filter(device => device.target.transport === 'relay') ?? []
   const name = remote ? target.name : t('settings.remoteAccess.thisComputer')
-  const open = async (id: string, newWindow = false) => {
+  const open = async (id: string) => {
     setMenuOpen(false)
     setBusy(true)
     try {
       if (id === 'local') await host.devices.local()
-      else await host.devices.open(id, { newWindow })
+      else await host.devices.open(id, { newWindow: true })
     } catch (error) { notifyError(error) }
     finally { setBusy(false) }
   }
@@ -79,7 +79,7 @@ export function DeviceSwitcher() {
           {failure && <p role="alert" className="px-2 py-1.5 text-xs text-muted-foreground">{failureText(failure)}</p>}
           <DropdownMenuSeparator />
           {remote && <>
-            <DropdownMenuItem onClick={() => { void open(target.machineId, true) }}><HugeiconsIcon icon={LinkSquare01Icon} size={16} />{t('settings.devices.openInNewWindow')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { void open(target.machineId) }}><HugeiconsIcon icon={LinkSquare01Icon} size={16} />{t('settings.devices.openInNewWindow')}</DropdownMenuItem>
             <DropdownMenuItem onClick={() => { void host.devices.close().catch(notifyError) }}><HugeiconsIcon icon={Cancel01Icon} size={16} />{t('settings.devices.closeWorkbench')}</DropdownMenuItem>
             <DropdownMenuSeparator />
           </>}

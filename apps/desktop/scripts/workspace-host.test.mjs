@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区宿主与原生视图替身。
- * [OUTPUT]: 经实际窗口创建接线，验证远程及本机页面重载、关窗和账号移除的资源释放。
+ * [OUTPUT]: 经实际窗口创建接线，验证屏幕内错位、多显示器及远程和本机页面的资源释放。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,16 @@ function loadModule(path, dependencies = {}) {
   const module = { exports: {} }
   new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : createRequire(path)(id), module.exports, module)
   return module.exports
+}
+
+function loadWindowFactory(dependencies, initialMainWindow = null) {
+  const file = join(desktop, 'index.ts')
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+  const factory = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'createWindow')
+  const offset = source.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(value => value.name.getText(source) === 'DEVICE_WINDOW_OFFSET'))
+  assert.ok(factory && offset)
+  const code = ts.transpileModule(offset.getText(source) + '\n' + factory.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  return new Function('initialMainWindow', ...Object.keys(dependencies), 'let mainWindow = initialMainWindow;\n' + code + '\nreturn createWindow;')(initialMainWindow, ...Object.values(dependencies))
 }
 
 const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/index.ts', import.meta.url)), {
@@ -144,15 +154,10 @@ test('the actual remote window factory wires preview cleanup on reload and close
   f.window.on = events.on.bind(events)
   Object.assign(f.window.webContents, { on: contents.on.bind(contents), once: contents.once.bind(contents), loadURL: async () => {}, setWindowOpenHandler() {} })
   Object.assign(f.window, { loadURL: async () => {}, setMenuBarVisibility() {} })
-  const file = join(desktop, 'index.ts')
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
-  const factory = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'createWindow')
-  assert.ok(factory)
-  const code = ts.transpileModule(factory.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const dependencies = {
     currentAccount: () => ({ id: 'acct', server: { url: 'https://server.test' } }),
     ErrorCode: {}, screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1400, height: 900 } }) },
-    BrowserWindow: class { constructor() { return f.window } },
+    BrowserWindow: class { static getFocusedWindow() { return null }; constructor() { return f.window } },
     productName: () => 'MonkeyAI', resolveLocale: () => 'en', readPrefs: () => ({}), app: { getLocale: () => 'en' },
     DeviceWorkbench: class { constructor() { return Object.assign(f.window, { setVisible() {} }) } },
     workbenches: { activate() {} }, configureWorkbench() {},
@@ -162,7 +167,7 @@ test('the actual remote window factory wires preview cleanup on reload and close
     shell: { openExternal: async () => {} }, isTrustedNavigation: () => true, preventPreviewNavigation() {}, watchRenderer() {},
     payloadRecovery: { loading() {} }, WEB_URL: 'app://monkeyai/',
   }
-  const createWindow = new Function(...Object.keys(dependencies), 'let mainWindow;\n' + code + '\nreturn createWindow;')(...Object.values(dependencies))
+  const createWindow = loadWindowFactory(dependencies)
   createWindow(f.target)
   const scope = { accountId: 'acct', sessionId: 'remote-session' }
   const fileRef = { ...f.target, sessionId: scope.sessionId, path: 'report.docx' }
@@ -178,4 +183,44 @@ test('the actual remote window factory wires preview cleanup on reload and close
   assert.deepEqual(f.calls.filter(call => /^(previews|office)\.release$/.test(call[0])), [
     ['previews.release', undefined, undefined, f.window.id], ['office.release', undefined, undefined, f.window.id],
   ])
+})
+
+test('device windows use the available offset on their source display without moving the original window', async t => {
+  const primary = { x: 0, y: 24, width: 2560, height: 1416 }
+  const cases = [
+    { name: 'main window stays centered', area: primary, local: true, expected: { x: 560, y: 282, width: 1440, height: 900 } },
+    { name: 'normal offset', area: primary, reference: { x: 560, y: 282, width: 1440, height: 900 }, expected: { x: 592, y: 314, width: 1440, height: 900 } },
+    { name: 'right and bottom edges', area: primary, reference: { x: 1120, y: 540, width: 1440, height: 900 }, expected: { x: 1088, y: 508, width: 1440, height: 900 } },
+    { name: 'secondary display left of primary', area: { x: -1920, y: 0, width: 1920, height: 1080 }, reference: { x: -1720, y: 80, width: 1440, height: 900 }, expected: { x: -1688, y: 112, width: 1440, height: 900 } },
+    { name: 'secondary display above primary', area: { x: 0, y: -1200, width: 1920, height: 1200 }, reference: { x: 240, y: -1100, width: 1440, height: 900 }, expected: { x: 272, y: -1068, width: 1440, height: 900 } },
+    { name: 'space reserved on small display', area: { x: 0, y: 0, width: 1366, height: 768 }, reference: { x: 0, y: 0, width: 1366, height: 768 }, expected: { x: 32, y: 32, width: 1334, height: 736 } },
+    { name: 'less than a full offset remains usable', area: { x: 0, y: 0, width: 980, height: 620 }, reference: { x: 0, y: 0, width: 980, height: 620 }, expected: { x: 20, y: 20, width: 960, height: 600 } },
+    { name: 'no spare space preserves visibility', area: { x: 0, y: 0, width: 800, height: 550 }, reference: { x: 0, y: 0, width: 800, height: 550 }, expected: { x: 0, y: 0, width: 800, height: 550 } },
+    { name: 'unfocused app uses its main window', area: primary, fallback: true, reference: { x: 560, y: 282, width: 1440, height: 900 }, expected: { x: 592, y: 314, width: 1440, height: 900 } },
+  ]
+  for (const scenario of cases) await t.test(scenario.name, () => {
+    const original = scenario.reference ? { ...scenario.reference } : null
+    const reference = original ? { isDestroyed: () => false, getBounds: () => original } : null
+    let matched = false
+    class Window extends EventEmitter {
+      static getFocusedWindow() { return scenario.fallback ? null : reference }
+      constructor(options) { super(); this.options = options }
+      setMenuBarVisibility() {}
+    }
+    const createWindow = loadWindowFactory({
+      BrowserWindow: Window, currentAccount: () => ({ id: 'acct' }),
+      screen: {
+        getPrimaryDisplay: () => ({ workArea: primary }),
+        getDisplayMatching: bounds => { assert.equal(bounds, original); matched = true; return { workArea: scenario.area } },
+      },
+      THEMED_TITLE_BAR: false, productName: () => 'MonkeyAI', resolveLocale: () => 'en', readPrefs: () => ({}), app: { getLocale: () => 'en' },
+      join, resourcesDir: '/resources',
+    }, scenario.fallback ? reference : null)
+    const { x, y, width, height, minWidth, minHeight } = createWindow(scenario.local ? undefined : { name: 'Win' }, true).options
+    assert.deepEqual({ x, y, width, height }, scenario.expected)
+    assert.ok(width >= minWidth && height >= minHeight)
+    assert.ok(x >= scenario.area.x && y >= scenario.area.y && x + width <= scenario.area.x + scenario.area.width && y + height <= scenario.area.y + scenario.area.height)
+    assert.equal(matched, Boolean(scenario.reference))
+    assert.deepEqual(original, scenario.reference ?? null)
+  })
 })

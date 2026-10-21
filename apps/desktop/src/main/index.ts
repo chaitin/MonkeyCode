@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议及原生恢复策略。
- * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台，装配原生接口与退出清理；
+ * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -101,6 +101,7 @@ const workbenches = new DeviceWorkbenches({
 
 // 主窗口 show 之后留给合成器一帧的时间再弹原生对话框（见 onReady 里的 .desktop 提示）
 const DESKTOP_ENTRY_PROMPT_DELAY_MS = 400
+const DEVICE_WINDOW_OFFSET = 32
 
 // 三个平台都不显示系统标题栏的名字（Windows / Linux 还有图标）：标题栏交给页面（见 web 的 .app-titlebar），原生按钮以 overlay 保留。
 // Windows / Linux 的按钮区颜色对应 @monkeyai/ui 主题里 --sidebar / --sidebar-foreground 两套值；主题色不改侧栏底色，这里不随它变。macOS 的红绿灯由系统绘制，没有颜色可设。
@@ -135,18 +136,30 @@ function showMainWindow(): void {
 function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
   const account = currentAccount()
   if (target && !account) throw new Error(ErrorCode.noActiveAccount)
+  const reference = target ? BrowserWindow.getFocusedWindow() ?? mainWindow : null
+  const referenceBounds = reference && !reference.isDestroyed() ? reference.getBounds() : null
   // Electron 在 macOS 上的默认居中按整屏 frame 算，不扣菜单栏，配上 titleBarStyle: 'hidden' 还会再上移，
-  // 结果被系统夹成贴着菜单栏。位置自己按工作区算，x/y 必须成对给。
-  const { x: areaX, y: areaY, width: areaWidth, height: areaHeight } = screen.getPrimaryDisplay().workArea
-  const width = Math.min(1440, areaWidth)
-  const height = Math.min(900, areaHeight)
+  // 位置按工作区算，x/y 成对给；设备窗口跟随当前屏幕，并为错开预留空间。
+  const { x: areaX, y: areaY, width: areaWidth, height: areaHeight } = (referenceBounds ? screen.getDisplayMatching(referenceBounds) : screen.getPrimaryDisplay()).workArea
+  const minWidth = Math.min(960, areaWidth), minHeight = Math.min(600, areaHeight)
+  const offset = referenceBounds ? DEVICE_WINDOW_OFFSET : 0
+  const width = Math.min(1440, Math.max(minWidth, areaWidth - offset))
+  const height = Math.min(900, Math.max(minHeight, areaHeight - offset))
+  const position = (previous: number | undefined, start: number, available: number, size: number) => {
+    if (previous === undefined) return Math.round(start + (available - size) / 2)
+    const end = start + available - size
+    // 两侧都不足 32 像素时仍利用剩余空间；距离相同时优先右下方。
+    const forward = Math.min(previous + offset, end), backward = Math.max(previous - offset, start)
+    const shifted = forward - previous >= previous - backward ? forward : backward
+    return Math.round(Math.max(start, Math.min(shifted, end)))
+  }
   const win = new BrowserWindow({
-    x: Math.round(areaX + (areaWidth - width) / 2),
-    y: Math.round(areaY + (areaHeight - height) / 2),
+    x: position(referenceBounds?.x, areaX, areaWidth, width),
+    y: position(referenceBounds?.y, areaY, areaHeight, height),
     width,
     height,
-    minWidth: Math.min(960, areaWidth),
-    minHeight: Math.min(600, areaHeight),
+    minWidth,
+    minHeight,
     show: false,
     // 页面载入后由 index.html 的 <title> 和 web 的品牌 hook 接管；界面文件读不出来时窗口只剩这个标题，所以也按语言给
     title: target ? `${target.name} · ${productName(resolveLocale(readPrefs().locale, app.getLocale()))}` : productName(resolveLocale(readPrefs().locale, app.getLocale())),

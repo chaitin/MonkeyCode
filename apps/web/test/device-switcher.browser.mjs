@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证标题栏留白、侧栏设备菜单、设置点击、远程操作与折叠布局，并输出截图。
+ * [OUTPUT]: 验证标题栏留白、侧栏设备默认新窗口、设置点击、远程操作与折叠布局，并输出截图。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,7 +41,7 @@ try {
   assert.equal(await page.getByRole('menuitemradio', { name: '这台电脑' }).getAttribute('aria-checked'), 'true')
   await page.screenshot({ animations: 'disabled', path: join(output, 'device-menu.png') })
   await windows.click()
-  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: false })
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('dialog').waitFor()
   await page.screenshot({ animations: 'disabled', path: join(output, 'application-settings.png') })
