@@ -27,7 +27,7 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255 } = {}) {
+function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames = false } = {}) {
   const views = []
   const resizes = []
   const jpegQualities = []
@@ -101,7 +101,8 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255 } = {}) {
         isDestroyed: () => window.destroyed,
         setWindowOpenHandler() {},
         on() {},
-        executeJavaScript: async () => true,
+        // stallFrames 模拟隐藏窗口不进合成器：rAF 永不触发
+        executeJavaScript: async script => stallFrames && String(script).includes('requestAnimationFrame') ? new Promise(() => {}) : true,
         debugger: protocol,
         invalidate() {},
         capturePage: async () => {
@@ -225,6 +226,16 @@ test('offscreen rendering accepts a large inlined image and captures without wai
     params: { format: 'png', fromSurface: true, captureBeyondViewport: false, clip: { x: 0, y: 0, width: 1080, height: 1080, scale: 1 } },
   })
   assert.match(dataUrl, /^data:image\/jpeg;base64,/)
+  assert.equal(f.views[0].destroyed, true)
+})
+
+test('a hidden window whose animation frames never fire still renders instead of hanging', async () => {
+  // Windows Server + Electron 22 上隐藏窗口不进合成器，requestAnimationFrame 永不触发；
+  // 没有上限时 render 会一直等，外层 30s 看门狗报「timeout: render」。
+  const f = fixture({ stallFrames: true })
+  const dataUrl = await f.host.render(1, scope, '/project/stalled.html', '<h1>stalled</h1>', 320, 240)
+  assert.match(dataUrl, /^data:image\/jpeg;base64,/)
+  assert.deepEqual(JSON.parse(Buffer.from(dataUrl.split(',')[1], 'base64').toString()), { width: 320, height: 240 })
   assert.equal(f.views[0].destroyed, true)
 })
 

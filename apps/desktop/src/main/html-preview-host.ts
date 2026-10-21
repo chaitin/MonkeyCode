@@ -26,6 +26,20 @@ export const MAX_PREVIEWS_PER_OWNER = 4
 /** 截图前最多等页面加载、字体和图片就绪这么久 */
 const RENDER_DEADLINE_MS = 20_000
 const CAPTURE_ATTEMPTS = 3
+/**
+ * 等两帧让布局与绘制落地。隐藏窗口（show: false + transparent）在部分 Windows 主机上不进合成器，
+ * requestAnimationFrame 永不触发，直接 await 会把整次截图无限挂住——实测 Electron 22 在
+ * Windows Server 上就卡在这里，外层 30s 看门狗报「timeout: render」。加个上限：等不到就继续截，
+ * 拿到空白图会让调用方重试或报错，而不是永远不返回。
+ */
+const FRAME_WAIT_MS = 500
+
+async function waitForFrames(contents: WebContents): Promise<void> {
+  await Promise.race([
+    contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'),
+    new Promise(resolve => setTimeout(resolve, FRAME_WAIT_MS)),
+  ])
+}
 
 async function captureAtTargetSize(contents: WebContents, width: number, height: number): Promise<NativeImage> {
   const debug = contents.debugger
@@ -38,7 +52,7 @@ async function captureAtTargetSize(contents: WebContents, width: number, height:
     // clip.scale 会与设备像素倍率相乘；固定为 1，让目标尺寸就是导出像素尺寸。
     await debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await debug.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
-    await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    await waitForFrames(contents)
     const result = await debug.sendCommand('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
@@ -241,7 +255,7 @@ export class HtmlPreviewHost {
       settled.catch(() => {})
       if (renderer.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
       for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
-        await renderer.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        await waitForFrames(renderer.webContents)
         renderer.webContents.invalidate()
         const image = await captureAtTargetSize(renderer.webContents, width, height)
         if (!image.isEmpty()) {
