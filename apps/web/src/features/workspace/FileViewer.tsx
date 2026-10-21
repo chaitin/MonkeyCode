@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
  * [OUTPUT]: 提供FileViewer，按来源切换预览/源码/差异；允许已有画布导航的PPTX交付预览隐藏重复文件工具栏。
- * [POS]: workspace 文件查看入口；原生资源生命周期由各预览组件承担。
+ * [POS]: workspace 文件查看入口；按引用的来源会话读取，源码支持行号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionFilePreview, WorkspaceDiff } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
@@ -18,6 +18,7 @@ import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { htmlRequiresServer } from '@/shared/file-preview'
 import { HtmlPreview } from './HtmlPreview'
 import { MarkdownPreview } from './MarkdownPreview'
+import { FileSource } from './FileSource'
 import { OfficePreview } from './OfficePreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
 import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
@@ -28,6 +29,8 @@ const OFFICE = /\.(docx|pptx|xlsx|pdf)$/i
 
 export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { scope: WorkspaceScope; file: FileSelection; cwd: string; active: boolean; hideToolbar?: boolean }) {
   const { t } = useTranslation()
+  const sourceScope = useMemo(() => file.origin ? { ...scope, sessionId: file.origin.sessionId } : scope, [scope, file.origin])
+  cwd = file.origin?.cwd ?? cwd
   const [data, setData] = useState<SessionFilePreview | null>(null)
   const [diff, setDiff] = useState<WorkspaceDiff | null>(null)
   const [error, setError] = useState(false)
@@ -36,7 +39,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
   const [saving, setSaving] = useState(false)
   const remote = windowTarget()?.transport === 'relay'
   const loaded = useRef('')
-  const requestKey = JSON.stringify([scope.accountId, scope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, revision])
+  const requestKey = JSON.stringify([sourceScope.accountId, sourceScope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, revision])
   const changeMode = (mode: FileMode) => useWorkspacePanel.getState().fileMode(scope, mode)
   useEffect(() => {
     if (!active || loaded.current === requestKey) return
@@ -46,7 +49,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
     void connect()
       .then(async (agent) => {
         if (!current) return
-        const request = { sessionId: scope.sessionId, path: file.path, fileRef: file.fileRef }
+        const request = { sessionId: sourceScope.sessionId, path: file.path, fileRef: file.fileRef }
         if (file.source === 'git') {
           const [result, contents] = await Promise.all([
             agent.request<WorkspaceDiff>('_monkeyai/workspace/diff', request),
@@ -69,7 +72,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
     return () => {
       current = false
     }
-  }, [scope.accountId, scope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, active, revision])
+  }, [sourceScope.accountId, sourceScope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, active, revision])
   const isOffice = OFFICE.test(file.path)
   const hasPreview = data && (['html', 'markdown', 'image'].includes(data.kind) || isOffice)
   const hasChanges = Boolean(data?.tool || diff)
@@ -82,18 +85,18 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
   const mode = modes.includes(file.mode) ? file.mode : modes[0]
   const relative = workspaceRelativePath(file.path, cwd)
   const back = () => file.source === 'workspace' && relative !== null
-    ? useWorkspacePanel.getState().openDirectory(scope, parentDirectory(relative))
+    ? useWorkspacePanel.getState().openDirectory(scope, parentDirectory(relative), file.origin)
     : useWorkspacePanel.getState().fileList(scope)
   const download = async () => {
     if (saving) return
     setSaving(true)
-    try { const agent = await connect(); await clientFiles.save(agent, { sessionId: scope.sessionId, path: file.path, fileRef: file.fileRef }) }
+    try { const agent = await connect(); await clientFiles.save(agent, { sessionId: sourceScope.sessionId, path: file.path, fileRef: file.fileRef }) }
     catch (error) { notifyError(error) }
     finally { setSaving(false) }
   }
   return (
     <div className="workspace-file-view">
-      {!hideToolbar && <WorkspaceToolbar cwd={cwd} path={file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path)}
+      {!hideToolbar && <WorkspaceToolbar cwd={cwd} path={file.path} currentLabel={file.label} onNavigate={path => useWorkspacePanel.getState().openDirectory(scope, path, file.origin)}
         onBack={back} backLabel={t(file.source === 'workspace' ? 'workspace.files.backToDirectory' : 'workspace.changes.backToList')}
         onRefresh={() => setRevision(value => value + 1)} loading={loading} revealPath={remote ? undefined : data?.path ?? file.path} onDownload={remote ? () => void download() : undefined} downloading={saving} />}
       {modes.length > 1 && <WorkspaceViewModes value={mode} options={modes.map(value => ({ value, label: t('files.' + value) }))} label={t('files.viewMode')} onChange={value => changeMode(value as FileMode)} />}
@@ -116,15 +119,15 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />
           ) : mode === 'changes' && data.tool ? (
-            <ToolDetails call={data.tool} cwd={cwd} sessionId={scope.sessionId} />
+            <ToolDetails call={data.tool} cwd={cwd} sessionId={sourceScope.sessionId} />
           ) : mode === 'content' ? (
-            <pre className="file-panel-source">{data.content}</pre>
+            <FileSource content={data.content ?? ''} position={file.position} />
           ) : mode === 'preview' && data.kind === 'image' ? (
             <img className="file-panel-image" src={data.imageUrl} alt={file.path.split(/[\\/]/).at(-1) ?? ''} />
           ) : mode === 'preview' && data.kind === 'markdown' ? (
-            <MarkdownPreview scope={scope} path={remote ? data.path : file.path} content={data.content ?? ''} active={active} />
+            <MarkdownPreview scope={sourceScope} path={remote ? data.path : file.path} content={data.content ?? ''} active={active} />
           ) : mode === 'preview' && isOffice && active ? (
-            <OfficePreview scope={scope} path={file.path} fileRef={file.fileRef} />
+            <OfficePreview scope={sourceScope} path={file.path} fileRef={file.fileRef} />
           ) : mode === 'preview' && data.kind === 'html' && !remote && htmlRequiresServer(data.content ?? '') ? (
             <div className="file-panel-empty">
               <p>{t('workspace.files.needsServer')}</p>
@@ -133,7 +136,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
               </Button>
             </div>
           ) : mode === 'preview' && data.kind === 'html' && active ? (
-            <HtmlPreview scope={scope} path={remote ? data.path : file.path} content={data.content ?? ''} />
+            <HtmlPreview scope={sourceScope} path={remote ? data.path : file.path} content={data.content ?? ''} />
           ) : null}
         </div>
       )}

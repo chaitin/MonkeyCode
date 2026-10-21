@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 提供 ACP 方法表和参数校验，包含媒体模型的配置版本与独立标题生成。
+ * [OUTPUT]: ACP 方法表和参数校验，包含文件引用批次预算、媒体模型配置版本与独立标题生成。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import type { LocalMcpServer } from './mcp'
 import type { ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import { isManifestError, parseCapabilityManifest, type CapabilitiesSnapshot, type CapabilityManifest, type CapabilityResetRequest, type CapabilitySessionRequest } from './capabilities.ts'
 import type { ComposerDraft, DraftTarget, HistoryDirection, SessionMessageNotification, SessionQueueRequest, SessionsDeleteRequest, SessionStateNotification, SessionTaskRequest, SessionToolProgressNotification, SessionToolSummaryNotification, ToolOutputRequest, WorkspaceSearchRequest } from './sessions'
-import { WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_SEARCH_QUERY_MAX } from './sessions.ts'
+import { WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_REFERENCE_BATCH_MAX, WORKSPACE_REFERENCE_PATH_MAX, type WorkspaceResolveRequest } from './sessions.ts'
 import { codePointLength } from './text.ts'
 import { DEVICE_UUID_PATTERN, parseDeviceFileRef } from './devices.ts'
 import type { UploadRequest, UploadIdentity, UploadCompleteRequest } from './uploads'
@@ -255,6 +255,12 @@ const workspaceSearchParams = described(WORKSPACE_SEARCH_FIELDS, `sessionId 与 
   return input
 })
 
+const WORKSPACE_RESOLVE_FIELDS = { ...session, paths: 'string[]' } as const
+const workspaceResolveParams = described(WORKSPACE_RESOLVE_FIELDS, `paths 为 1–${WORKSPACE_REFERENCE_BATCH_MAX} 个非空路径，每项 UTF-8 不超过 ${WORKSPACE_REFERENCE_PATH_MAX} 字节且不含 NUL/换行（invalid_paths）`, function (value: unknown): WorkspaceResolveRequest {
+  const input = shape<WorkspaceResolveRequest>(WORKSPACE_RESOLVE_FIELDS)(value)
+  if (!input.paths.length || input.paths.length > WORKSPACE_REFERENCE_BATCH_MAX || input.paths.some(path => !path || new TextEncoder().encode(path).length > WORKSPACE_REFERENCE_PATH_MAX || /[\0\r\n]/.test(path))) throw new InvalidParams('invalid_paths')
+  return input
+})
 const QUEUE_ACTIONS = ['get', 'add', 'update', 'move', 'remove', 'resume', 'sendNow', 'beginEdit', 'endEdit'] as const
 const OPERATION_ID = new RegExp(DEVICE_UUID_PATTERN)
 function validateOperationMeta(meta: SessionQueueRequest['_meta']): void {
@@ -334,6 +340,7 @@ export const MONKEYAI_METHODS = {
   workspaceList: request<{ sessionId: string; path?: string; offset?: number }>('_monkeyai/workspace/list', '列出工作区目录', shape({ ...session, path: 'string?', offset: 'number?' })),
   workspaceRead: request<{ sessionId: string; path: string }>('_monkeyai/workspace/read', '读取工作区文件', shape({ ...session, path: 'string' })),
   workspaceStat: request<{ sessionId: string; path: string }>('_monkeyai/workspace/stat', '读取工作区文件指纹（大小与修改时间）', shape({ ...session, path: 'string' })),
+  workspaceResolve: request<WorkspaceResolveRequest>('_monkeyai/workspace/resolve', '批量确认聊天文件引用，保留工作区边界与不可用原因', workspaceResolveParams),
   workspaceChanges: request<{ sessionId: string }>('_monkeyai/workspace/changes', '工作区改动列表', shape(session)),
   workspaceDiff: request<{ sessionId: string; path: string }>('_monkeyai/workspace/diff', '工作区文件差异', shape({ ...session, path: 'string' })),
   workspaceLink: request<{ sessionId: string; path: string; ttl?: number; purpose?: 'resource' | 'download' }>('_monkeyai/workspace/link', '会话文件链接；本机 ttl 毫秒、默认 12 小时、最多 24 小时，远程使用精确文件签名且最多五分钟', shape({ ...session, path: 'string', ttl: 'number?', purpose: 'string?' })),

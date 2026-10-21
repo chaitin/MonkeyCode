@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖路由会话标识、账号实体与 workspace/store。
- * [OUTPUT]: 提供工作区状态和稳定回调，打开文件时保留执行设备引用。
+ * [OUTPUT]: 提供工作区状态和稳定回调，按引用类型打开文件或目录，保留设备、来源会话与行号。
  * [POS]: workspace 路由适配层；调用方无需自行拼接账号与会话作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useMemo } from 'react'
 import { useMatch } from 'react-router'
-import type { DeviceFileRef, SessionFileChange } from '@monkeyai/protocol'
+import type { SessionFileChange } from '@monkeyai/protocol'
+import type { WorkspaceFileOptions } from '@/shared/workspace-reference'
 import { useAuth } from '@/entities/account/store'
 import { EMPTY_WORKSPACE, useWorkspacePanel, type BrowserBackend, type FileMode, type WorkspaceTab } from '@/features/workspace/store'
 
@@ -31,8 +32,10 @@ export function useContextPanel() {
   const openFile = useCallback((file: SessionFileChange, mode: FileMode = 'content') => {
     if (sessionId) useWorkspacePanel.getState().selectFile(scope, { source: 'session', path: file.path, fileRef: file.fileRef, toolCallId: file.toolCallId, messageId: file.messageId, mode })
   }, [sessionId, scope])
-  const openWorkspaceFile = useCallback((path: string, options?: { mode?: FileMode; label?: string; fileRef?: DeviceFileRef }) => {
-    if (sessionId) useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, fileRef: options?.fileRef, mode: options?.mode ?? 'preview', ...(options?.label ? { label: options.label } : {}) })
+  const openWorkspaceFile = useCallback((path: string, options?: WorkspaceFileOptions) => {
+    if (!sessionId) return
+    if (options?.kind === 'directory') useWorkspacePanel.getState().openDirectory(scope, path === '.' ? '' : path, options.origin)
+    else useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, fileRef: options?.fileRef, mode: options?.mode ?? 'preview', ...(options?.label ? { label: options.label } : {}), ...(options?.origin ? { origin: options.origin } : {}), ...(options?.position ? { position: options.position } : {}) })
   }, [sessionId, scope])
   const showBrowser = useCallback((backend: BrowserBackend = 'personal') => {
     if (sessionId) useWorkspacePanel.getState().selectBrowser(scope, backend)

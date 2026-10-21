@@ -583,6 +583,7 @@ export default {
     status: { completed: '已完成', in_progress: '进行中', pending: '待开始' },
   },
   files: {
+    reference: { checking: '正在确认文件', open: '查看文件', openDirectory: '查看目录', workspace: '当前工作区', copy: '复制路径', copied: '已复制', copyFailed: '复制失败，请重试', missing: '文件不存在或已被删除', outside: '文件位于当前会话工作区之外', denied: '无法访问该路径', invalid: '无法识别该文件路径', unsupported: '不支持此文件类型', unavailable: '暂时无法确认文件，点击重试' },
     download: '保存到本机',
     title: '文件', allFiles: '查看本会话的文件改动', sessionChanges: '本会话的文件改动', changed: '{{count}} 个文件有改动',
     operation: { created: '新增', updated: '修改', deleted: '删除' },

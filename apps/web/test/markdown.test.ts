@@ -7,6 +7,9 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
+import * as fileReference from '../src/shared/markdown/file-reference.ts'
+import * as workspacePath from '../src/shared/workspace-path.ts'
+import type { MarkdownFiles } from '../src/shared/markdown/MarkdownFile'
 
 const dom = createMarkdownDom()
 after(() => dom.close())
@@ -24,6 +27,7 @@ const dependencies: Record<string, unknown> = {
   '@monkeyai/ui/lib/utils': { cn },
   '@/services/host': { host: { openExternal: async (url: string) => { opened.push(url) } } },
   '@/shared/theme/ThemeProvider': { useIsDark: () => false },
+  '@/shared/workspace-path': workspacePath,
   'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
   '@hugeicons/react': { HugeiconsIcon: () => null },
   '@hugeicons/core-free-icons': {},
@@ -48,6 +52,10 @@ function loadComponent(name: string) {
   return module.exports
 }
 
+dependencies['./file-reference'] = fileReference
+dependencies['./file-reference.css'] = {}
+dependencies['./MarkdownFile'] = loadComponent('MarkdownFile')
+dependencies['./MarkdownFileBlock'] = loadComponent('MarkdownFileBlock')
 dependencies['./CodeBlock'] = loadComponent('CodeBlock')
 dependencies['./List'] = loadComponent('List')
 dependencies['./MermaidBlock'] = { MermaidBlock: markstream.MermaidBlockNode }
@@ -84,6 +92,214 @@ function LibraryMarkdown({ text, streaming }: { text: string; streaming: boolean
   return React.createElement(markstream.default, { content: text, final: !streaming, customId: 'monkeyai', fade: false, smoothStreaming: false })
 }
 const mountLibrary = (t: TestContext, text: string, streaming = false) => mount(t, text, streaming, LibraryMarkdown)
+
+function withFiles(files: MarkdownFiles) {
+  return (props: { text: string; streaming?: boolean }) => React.createElement(Markdown, { ...props, files })
+}
+
+test('file links validate their target, keep labels and line positions, and revalidate on click', async t => {
+  const requests: [string, boolean | undefined][] = []
+  const selected: unknown[] = []
+  const files: MarkdownFiles = {
+    paths: ['src/index.ts'],
+    resolve: async (path, refresh) => { requests.push([path, refresh]); return { input: path, status: 'resolved', path: 'src/index.ts', kind: 'file' } },
+    open: (file, position) => selected.push([file.path, position]),
+  }
+  const view = await mount(t, '[`different.ts`](file:///project/src/index.ts#L12) and `src/index.ts:3:2`', false, withFiles(files))
+  assert.deepEqual([...new Set(requests.map(item => item[0]))], ['file:///project/src/index.ts', 'src/index.ts'])
+  assert.equal(view.container.querySelectorAll('button[data-file-status="resolved"]').length, 2)
+  assert.equal(view.container.querySelector('button')!.textContent, 'different.ts')
+  assert.equal(view.container.querySelectorAll('button button').length, 0)
+  await React.act(async () => view.container.querySelectorAll<HTMLButtonElement>('button')[1]!.click())
+  assert.deepEqual(requests.at(-1), ['src/index.ts', true])
+  assert.deepEqual(selected, [['src/index.ts', { line: 3, column: 2 }]])
+})
+
+test('inline paths wait until the answer ends and links wait for closure; program code and commands stay literal', async t => {
+  const requests: string[] = []
+  const files: MarkdownFiles = { resolve: async path => { requests.push(path); return { input: path, status: 'missing' } }, open: () => assert.fail('not opened') }
+  const view = await mount(t, 'Read `src/index.ts', true, withFiles(files))
+  assert.equal(requests.length, 0)
+  await view.render('Read `src/index.ts` and [source](src/other.ts', true)
+  assert.equal(requests.length, 0)
+  assert.equal(requests.includes('src/other.ts'), false)
+  await view.render('Read `src/index.ts` and [source](src/other.ts)', true)
+  assert.ok(requests.includes('src/other.ts'))
+  assert.equal(requests.includes('src/index.ts'), false)
+  await view.render('Read `src/index.ts` and [source](src/other.ts)')
+  assert.ok(requests.includes('src/index.ts'))
+  requests.length = 0
+  await view.render('`cat src/a.ts` `npm run build` `python3 make_ppt.py`\n\n```ts\nsrc/code.ts\n```\n\nplain src/plain.ts')
+  assert.deepEqual(requests, [])
+})
+
+test('a follow-up listing makes the directory in a text block and bare filenames in a table clickable', async t => {
+  const cwd = '/Users/example/Library/Application Support/MonkeyAI Dev/profiles/account/workspaces/snake'
+  const requests: [string, boolean | undefined][] = [], selected: unknown[] = []
+  const files: MarkdownFiles = {
+    root: cwd,
+    resolve: async (path, refresh) => {
+      requests.push([path, refresh])
+      return { input: path, status: 'resolved', path: path === cwd ? '.' : path, kind: path === cwd ? 'directory' : 'file' }
+    },
+    open: file => selected.push([file.path, file.kind]),
+  }
+  const source = `文件都在当前工作区根目录：\n\n\`\`\`text\n${cwd}\n\`\`\`\n\n目录下的文件：\n\n| 文件 | 说明 |\n| --- | --- |\n| \`贪吃蛇-项目介绍.pptx\` | PPT 成品 |\n| \`make_ppt.py\` | 生成脚本 |`
+  const view = await mount(t, source, false, withFiles(files))
+  assert.deepEqual([...new Set(requests.map(item => item[0]))], [cwd, '贪吃蛇-项目介绍.pptx', 'make_ppt.py'])
+  const directory = view.container.querySelector<HTMLButtonElement>('.markdown-file-list button[data-file-status="resolved"]')!
+  assert.equal(directory.textContent, 'files.reference.workspace')
+  assert.ok(directory.title.includes(cwd))
+  assert.equal(view.container.textContent?.includes(cwd), false)
+  assert.equal(view.container.querySelector('.code-block-container'), null)
+  assert.equal(view.container.querySelectorAll('button[data-file-status="resolved"]').length, 3)
+  for (const button of view.container.querySelectorAll<HTMLButtonElement>('button[data-file-status="resolved"]')) await React.act(async () => button.click())
+  assert.deepEqual(selected, [['.', 'directory'], ['贪吃蛇-项目介绍.pptx', 'file'], ['make_ppt.py', 'file']])
+  assert.equal(requests.filter(item => item[1]).length, 3)
+  let copied = ''
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied = text } } })
+  t.after(() => clipboard ? Object.defineProperty(navigator, 'clipboard', clipboard) : Reflect.deleteProperty(navigator, 'clipboard'))
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('[aria-label="files.reference.copy"]')!.click())
+  assert.equal(copied, cwd)
+})
+
+test('path blocks wait for the closing fence, preserve literal spaces and do not interpret commands or source code', async t => {
+  const requests: string[] = []
+  const files: MarkdownFiles = { resolve: async path => { requests.push(path); return { input: path, status: 'missing' } }, open: () => assert.fail('not opened') }
+  const view = await mount(t, '```text\n/Users/example/Application Support/project', true, withFiles(files))
+  assert.equal(requests.length, 0)
+  await view.render('```text\n/Users/example/Application Support/project\n```', true)
+  assert.deepEqual([...new Set(requests)], ['/Users/example/Application Support/project'])
+  requests.length = 0
+  await view.render('```text\npython3 make_ppt.py\n```\n\n```python\noutput = "file.pptx"\n```\n\n```bash\n/project/file.pptx\n```')
+  assert.equal(requests.length, 0)
+  assert.equal(view.container.querySelector('.markdown-file-list'), null)
+})
+
+test('unverified or outside paths preserve the original code block', async t => {
+  let finish!: (result: protocol.WorkspaceReference) => void
+  const files: MarkdownFiles = {
+    resolve: path => new Promise(resolve => { finish = resolve }),
+    open: () => {},
+  }
+  const source = '```text\n/not-in-this-workspace/important.txt\n```'
+  t.after(() => finish?.({ input: '/not-in-this-workspace/important.txt', status: 'outside' }))
+  const view = await mount(t, source, false, withFiles(files))
+  assert.equal(view.container.querySelector('.markdown-file-list'), null)
+  assert.ok(view.container.textContent?.includes('/not-in-this-workspace/important.txt'))
+  await React.act(async () => finish({ input: '/not-in-this-workspace/important.txt', status: 'outside' }))
+  assert.equal(view.container.querySelector('.markdown-file-list'), null)
+  assert.ok(view.container.textContent?.includes('/not-in-this-workspace/important.txt'))
+})
+
+test('compact path blocks distinguish same-named files in different directories', async t => {
+  const files: MarkdownFiles = {
+    root: '/project',
+    resolve: async input => ({ input, status: 'resolved', path: input.replace('/project/', ''), kind: 'file' }),
+    open: () => {},
+  }
+  const view = await mount(t, '```text\n/project/src/index.ts\n/project/tests/index.ts\n```', false, withFiles(files))
+  assert.deepEqual([...view.container.querySelectorAll('.markdown-file-name')].map(el => el.textContent), ['src/index.ts', 'tests/index.ts'])
+})
+
+test('refresh keeps a verified directory compact while disabling access until the new result arrives', async t => {
+  const source = '```text\n/project\n```'
+  let files: MarkdownFiles = { contextKey: 'session', root: '/project', resolve: async input => ({ input, status: 'resolved', kind: 'directory', path: '.' }), open: () => assert.fail('checking references cannot open') }
+  const Dynamic = (props: { text: string }) => React.createElement(Markdown, { ...props, files })
+  const view = await mount(t, source, false, Dynamic)
+  let finish!: (value: protocol.WorkspaceReference) => void
+  const pending = new Promise<protocol.WorkspaceReference>(resolve => { finish = resolve })
+  t.after(() => finish({ input: '/project', status: 'missing' }))
+  files = { ...files, resolve: () => pending }
+  await view.render(source)
+  assert.equal(view.container.querySelector('.markdown-file-name')?.textContent, 'files.reference.workspace')
+  assert.equal(view.container.querySelector('button[data-file-status="resolved"]'), null)
+  assert.equal(view.container.querySelector('.code-block-container'), null)
+  await React.act(async () => finish({ input: '/project', status: 'missing' }))
+  assert.equal(view.container.querySelector('.markdown-file-list'), null)
+  assert.ok(view.container.textContent?.includes('/project'))
+})
+
+test('copy uses the resolved file path and follows a changed target after click revalidation', async t => {
+  let rootExists = false, copied = ''
+  const files: MarkdownFiles = {
+    root: '/project', paths: ['outputs/report.pptx'],
+    resolve: async input => input === 'report.pptx' && !rootExists ? { input, status: 'missing' } : { input, status: 'resolved', path: input, kind: 'file' },
+    open: () => {},
+  }
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied = text } } })
+  t.after(() => clipboard ? Object.defineProperty(navigator, 'clipboard', clipboard) : Reflect.deleteProperty(navigator, 'clipboard'))
+  const view = await mount(t, '```text\nreport.pptx\n```', false, withFiles(files))
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('.markdown-file-copy')!.click())
+  assert.equal(copied, '/project/outputs/report.pptx')
+  rootExists = true
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button[data-file-status="resolved"]')!.click())
+  assert.equal(view.container.querySelector('.markdown-file-name')?.textContent, 'report.pptx')
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('.markdown-file-copy')!.click())
+  assert.equal(copied, '/project/report.pptx')
+})
+
+test('bare file references prefer the root and only fall back to one recorded path after a missing result', async t => {
+  const requests: string[] = [], selected: string[] = []
+  let rootExists = false
+  const files: MarkdownFiles = {
+    paths: ['outputs/report.pptx', 'first/index.ts', 'second/index.ts'],
+    resolve: async path => {
+      requests.push(path)
+      return (path === 'report.pptx' && rootExists) || path === 'outputs/report.pptx'
+        ? { input: path, status: 'resolved', path, kind: 'file' }
+        : { input: path, status: 'missing' }
+    },
+    open: file => selected.push(file.path),
+  }
+  const view = await mount(t, '`report.pptx` and `index.ts`', false, withFiles(files))
+  assert.deepEqual([...new Set(requests)], ['report.pptx', 'index.ts', 'outputs/report.pptx'])
+  assert.equal(view.container.querySelectorAll('[data-file-status="resolved"]').length, 1)
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button[data-file-status="resolved"]')!.click())
+  assert.deepEqual(selected, ['outputs/report.pptx'])
+  // A new root file wins on click, without opening the previously cached fallback.
+  rootExists = true
+  requests.length = 0
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button[data-file-status="resolved"]')!.click())
+  assert.deepEqual(requests, ['report.pptx'])
+  assert.deepEqual(selected, ['outputs/report.pptx', 'report.pptx'])
+})
+
+test('deleted and outside files never open; unavailable validation can retry', async t => {
+  let status: protocol.WorkspaceReference['status'] = 'resolved'
+  const openedFiles: string[] = []
+  const files: MarkdownFiles = { resolve: async path => status === 'resolved' ? { input: path, status, path, kind: 'file' } : { input: path, status } as protocol.WorkspaceReference, open: file => openedFiles.push(file.path) }
+  const view = await mount(t, '[file](src/a.ts)', false, withFiles(files))
+  status = 'missing'
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.equal(view.container.querySelector('[data-file-status="missing"]')?.tagName, 'SPAN')
+  assert.deepEqual(openedFiles, [])
+  status = 'outside'
+  await view.render('[private](../private.txt)')
+  assert.equal(view.container.querySelector('[data-file-status="outside"]')?.tagName, 'SPAN')
+  status = 'unavailable'
+  await view.render('[retry](src/retry.ts)')
+  assert.equal(view.container.querySelector('[data-file-status="unavailable"]')?.tagName, 'BUTTON')
+  status = 'resolved'
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.deepEqual(openedFiles, ['src/retry.ts'])
+})
+
+test('an in-flight click cannot open a previous session after the file context changes', async t => {
+  let finish!: (value: protocol.WorkspaceReference) => void
+  const selected: string[] = []
+  let files: MarkdownFiles = { resolve: async (path, refresh) => refresh ? new Promise(resolve => { finish = resolve }) : { input: path, status: 'resolved', kind: 'file', path }, open: () => selected.push('old') }
+  const Dynamic = (props: { text: string }) => React.createElement(Markdown, { ...props, files })
+  const view = await mount(t, '`src/a.ts`', false, Dynamic)
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button')!.click())
+  files = { resolve: async path => ({ input: path, status: 'missing' }), open: () => selected.push('new') }
+  await view.render('`src/a.ts`')
+  await React.act(async () => finish({ input: 'src/a.ts', status: 'resolved', path: 'src/a.ts', kind: 'file' }))
+  assert.deepEqual(selected, [])
+  assert.equal(view.container.querySelector('[data-file-status="missing"]')?.tagName, 'SPAN')
+})
 
 // Forty blocks precede the tail, matching the library's default eager-render limit.
 const prefix = [

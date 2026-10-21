@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: Markdown 正文、流式状态和上层注入的图片/文件访问通道。
+ * [OUTPUT]: 受控 Markdown，文件引用经验证后打开，网页链接交给宿主。
+ * [POS]: 共享正文渲染入口；原始 HTML 保留为文本。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { memo, useCallback, useId, type MouseEvent } from 'react'
 import MarkdownRender, { setCustomComponents, withMarkstreamComponentDisplay, type NodeComponentProps, type NodeRendererCodeBlockProps, type NodeRendererProps } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
@@ -8,6 +14,7 @@ import { MarkdownList } from './List'
 import { MarkdownTable } from './MarkdownTable'
 import { MermaidBlock } from './MermaidBlock'
 import { MarkdownImage, MarkdownImageContext, type MarkdownImages } from './MarkdownImage'
+import { MarkdownFileContext, MarkdownInlineCode, MarkdownLink, type MarkdownFiles } from './MarkdownFile'
 
 // 模型输出与资源详情的 Markdown 渲染；用户消息和工具输出保持纯文本。
 // markstream-react 流式期间只重解析追加的尾部；代码块由 StreamingCodeBlock 接管：
@@ -34,6 +41,8 @@ setCustomComponents(CUSTOM_ID, {
   mermaid: MermaidBlock,
   // 图片按来源分流：data 直接显示，远程只给外开入口，工作区路径交给上层经会话读取
   image: withMarkstreamComponentDisplay(MarkdownImage, 'inline'),
+  link: withMarkstreamComponentDisplay(MarkdownLink, 'inline'),
+  inline_code: withMarkstreamComponentDisplay(MarkdownInlineCode, 'inline'),
   html_block: withMarkstreamComponentDisplay(RawHtmlBlock, 'block'),
   html_inline: withMarkstreamComponentDisplay(RawHtmlInline, 'inline'),
 })
@@ -101,6 +110,10 @@ const inlineMath: InlineRule = (state, silent) => {
 }
 
 function configureParser(md: MarkdownIt): MarkdownIt {
+  // file: is rendered by our controlled file component, never emitted as a browser URL.
+  const parser = md as unknown as { validateLink(url: string): boolean }
+  const validateLink = parser.validateLink.bind(parser)
+  parser.validateLink = url => /^file:/i.test(url) || validateLink(url)
   // 关掉 markdown-it 自己的 html 规则：块级 HTML 不再作为 html_block token 进入解析结果；
   // 行内标签由 markstream 另行识别，靠上面注册的自定义组件按原文显示。
   ;(md as unknown as { set(options: { html: boolean }): unknown }).set({ html: false })
@@ -127,16 +140,19 @@ interface MarkdownProps {
   className?: string
   /** 工作区路径图片的渲染方式；不给则这类图片只显示文件名 */
   images?: MarkdownImages
+  files?: MarkdownFiles
 }
 
 export type { MarkdownImages } from './MarkdownImage'
+export type { MarkdownFiles } from './MarkdownFile'
 
-export const Markdown = memo(function Markdown({ text, variant = 'document', streaming = false, className, images }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, variant = 'document', streaming = false, className, images, files }: MarkdownProps) {
   const isDark = useIsDark()
   const indexKey = useId()
 
-  // 链接一律交给系统浏览器；宿主只放行 http(s)
+  // 文件引用由 MarkdownFile 的按钮接管，其余链接交给宿主，宿主只放行 http(s)。
   const onClick = useCallback((e: MouseEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented) return
     const anchor = (e.target as HTMLElement).closest('a[href]')
     if (!anchor) return
     e.preventDefault()
@@ -147,6 +163,7 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
   return (
     <div className={cn('markdown', variant === 'chat' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} data-streaming={streaming || undefined} onClick={onClick}>
       <MarkdownImageContext.Provider value={images ?? null}>
+      <MarkdownFileContext.Provider value={files ?? null}>
         <CompactCodeBlocksContext.Provider value={variant === 'chat'}>
           <MarkdownRender
             customId={CUSTOM_ID}
@@ -164,6 +181,7 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
             codeBlockProps={codeBlockProps}
           />
         </CompactCodeBlocksContext.Provider>
+      </MarkdownFileContext.Provider>
       </MarkdownImageContext.Provider>
     </div>
   )

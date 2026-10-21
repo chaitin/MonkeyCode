@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证访问上下文、现有 ACP 路由与客户端登记表。
-// [OUTPUT]: 装配远程 ACP、正文读取、文件、上传和只读 MCP，交互正文要求控制权限。
+// [OUTPUT]: 远程 ACP、正文读取、文件、上传和只读 MCP；文件引用验证要求读取权限，交互正文要求控制权限。
 // [POS]: 隧道授权到会话业务的边界；缺少权限时不能退回本机角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -88,7 +88,7 @@ _monkeyai/projects/create _monkeyai/projects/update _monkeyai/projects/remove _m
 _monkeyai/session/rename _monkeyai/sessions/delete _monkeyai/session/compact _monkeyai/session/flags
 _monkeyai/session/resources/set _monkeyai/session/model/set _monkeyai/session/media-models/set _monkeyai/session/thinking/set _monkeyai/draft/set
 _monkeyai/preferences/model-thinking/set _monkeyai/session/interaction/answer`,
-		access.FilesRead: `_monkeyai/workspace/list _monkeyai/workspace/read _monkeyai/workspace/stat
+		access.FilesRead: `_monkeyai/workspace/list _monkeyai/workspace/read _monkeyai/workspace/stat _monkeyai/workspace/resolve
 _monkeyai/workspace/changes _monkeyai/workspace/diff _monkeyai/workspace/search
 _monkeyai/session/workspace _monkeyai/session/files/preview _monkeyai/workspace/link _monkeyai/files/link`,
 		access.FilesWrite: `_monkeyai/uploads/create _monkeyai/uploads/status _monkeyai/uploads/complete _monkeyai/uploads/cancel`,

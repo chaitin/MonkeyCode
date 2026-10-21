@@ -177,6 +177,10 @@ var methodFields = map[string][]fieldRule{
 		{Key: "sessionId", Type: "string"},
 		{Key: "path", Type: "string"},
 	},
+	"_monkeyai/workspace/resolve": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "paths", Type: "string[]"},
+	},
 	"_monkeyai/workspace/changes": {
 		{Key: "sessionId", Type: "string"},
 	},

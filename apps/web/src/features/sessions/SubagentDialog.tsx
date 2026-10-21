@@ -1,4 +1,10 @@
-import { useEffect } from 'react'
+/**
+ * [INPUT]: 子会话状态与页面注入的文件打开回调。
+ * [OUTPUT]: 子会话转录弹窗，打开文件时保留来源会话并收起弹窗。
+ * [POS]: 主会话内的子任务查看入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, Cancel01Icon, StopIcon } from '@hugeicons/core-free-icons'
@@ -7,6 +13,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
+import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 import { notifyError } from '@/shared/notify-error'
 import { useSessions } from './store'
 import { TranscriptView } from './TranscriptView'
@@ -17,7 +24,7 @@ import './subagent.css'
 // 子会话的完整记录：不换页面，在父会话上方弹窗显示，转录视图和主会话完全一样，只是没有输入框。
 // 子代理再派子代理时在弹窗内切换，给一个返回上一级的按钮，不叠弹窗。
 
-export function SubagentDialog({ onOpenFile }: { onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void }) {
+export function SubagentDialog({ onOpenFile, onOpenWorkspaceFile }: { onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile }) {
   const { t } = useTranslation()
   const id = useSessions((s) => s.subagent)
   const view = useSessions((s) => (id ? s.views[id] : undefined))
@@ -25,6 +32,10 @@ export function SubagentDialog({ onOpenFile }: { onOpenFile: (file: SessionFileC
   const loaded = Boolean(view)
   const open = useSessions((s) => s.open)
   const showSubagent = useSessions((s) => s.showSubagent)
+  const openReference = useCallback<OpenWorkspaceFile>((path, options) => {
+    onOpenWorkspaceFile?.(path, { ...options, origin: options?.origin ?? (id && view ? { sessionId: id, cwd: view.cwd } : undefined) })
+    showSubagent(null)
+  }, [onOpenWorkspaceFile, showSubagent, id, view?.cwd])
   const cancel = useSessions((s) => s.cancel)
   const parentId = view?.parent?.sessionId ?? summary?.parent?.sessionId
   const parentView = useSessions((s) => (parentId ? s.views[parentId] : undefined))
@@ -66,7 +77,7 @@ export function SubagentDialog({ onOpenFile }: { onOpenFile: (file: SessionFileC
         </div>
         <div className="subagent-dialog-body">
           {view ? (
-            <TranscriptView view={view} onOpenFile={onOpenFile} />
+            <TranscriptView view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile ? openReference : undefined} />
           ) : (
             <div className="subagent-dialog-loading">
               <Spinner />

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖协议包的领域类型与常量。
+ * [INPUT]: 依赖协议包的领域类型、文件引用验证契约与常量。
  * [OUTPUT]: 提供分镜视频入口就绪判断、逐段起始确认、源请求绑定的修订原首帧解析、制作时长与连续性、视频能力约束、设备与终端协议、画布媒体、分块导出、视频调色/LUT 和字幕数据的公共导出。
  * [POS]: 各客户端共享的协议入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -56,7 +56,7 @@ export type { DesignType, DesignTaskPhase, DesignResourceRef, DesignCatalogItem,
 export type { CanvasMediaImportSource, CanvasExportUploadRequest, CanvasDocument, CanvasNodeBase, ImageCanvasNode, HtmlCanvasNode, VideoCanvasNode, AudioCanvasNode, TextCanvasNode, GroupCanvasNode, CanvasTextStyle, CanvasTextRole, CanvasTextVersion, MediaProjectKind, MediaProjectTrackKind, MediaProjectTransform, MediaProjectMask, MediaProjectChromaKey, MediaProjectBlendMode, MediaProjectSpeedKeyframe, MediaProjectFreezeFrame, MediaProjectSpeedRamp, MediaProjectMediaClip, MediaProjectTextStyle, MediaProjectTextClip, MediaProjectClip, MediaProjectTrack, MediaProjectCanvasNode, MediaProjectEffect, MediaProjectEffectKind, MediaProjectEffectParameter, MediaProjectTransition, MediaProjectTransitionKind, VideoCanvasVersion, VideoGenerationParameters, VideoTimelineClip, VideoSequenceCanvas, VideoWatermark, VideoSubtitle, VideoColorLut, VideoColorGrading, CanvasNode, CanvasPoint, CanvasBezierAnchor, CanvasCrop, CanvasNodeCommonPatch, CanvasNodePatch, CanvasAtomicOperation, CanvasOperation, CanvasGetRequest, CanvasGetResponse, CanvasApplyRequest, CanvasApplyResponse, CanvasGenerationInput, CanvasGenerationTask, CanvasMediaRequest, CanvasMediaResponse, CanvasMediaProgressNotification, CanvasSelection, CanvasSelectionSetRequest, CanvasSelectionSetResponse, CanvasCompositeMode, CanvasPreviewLayer, CanvasPreviewRequestNotification, CanvasJuryResult, CanvasChangedNotification, CanvasActivityNotification } from './design-canvas'
 // 值导出必须带 .ts 扩展名：运行时在 Node 里直接加载源码，不带扩展名会解析失败；类型导出会被擦除，不受影响
 export { VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, videoSequenceCrop } from './video-sequence.ts'
-export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX } from './sessions.ts'
+export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_REFERENCE_BATCH_MAX, WORKSPACE_REFERENCE_PATH_MAX } from './sessions.ts'
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, methodContract, MAX_SESSIONS_DELETE, MAX_MODELS_CREATE } from './methods.ts'
 export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
 export { codePointLength, truncateCodePoints, tailCodePoints, compareCodePoints, compareNames, collapseWhitespace, WHITESPACE } from './text.ts'
@@ -119,6 +119,9 @@ export type {
   WorkspaceChange,
   WorkspaceChanges,
   WorkspaceDiff,
+  WorkspaceResolveRequest,
+  WorkspaceResolveResult,
+  WorkspaceReference,
   WorkspaceSearchRequest,
   WorkspaceSearchEntry,
   WorkspaceSearchResult,

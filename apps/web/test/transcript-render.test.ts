@@ -266,6 +266,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   const { createRoot } = await import('react-dom/client')
   let handlers: any
   const renders: Record<string, number> = {}
+  const knownFiles: Record<string, unknown> = {}
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
     // 缩略图会读取附件；这里只关心消息流本身
@@ -284,9 +285,10 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     './AssistantMessage': {
-      AssistantMessage: ({ parts, toolCalls }: { parts: { text?: string }[]; toolCalls: Record<string, unknown> }) => {
+      AssistantMessage: ({ parts, toolCalls, files }: { parts: { text?: string }[]; toolCalls: Record<string, unknown>; files?: unknown }) => {
         const key = parts[0]?.text ?? ''
         renders[key] = (renders[key] ?? 0) + 1
+        knownFiles[key] = files
         return React.createElement('p', { 'data-tools': Object.keys(toolCalls).join(',') }, parts.map((part) => part.text).join(''))
       },
     },
@@ -301,6 +303,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
       s: {
         ...loader.load(loader.source('features/sessions/transcript.ts')).emptyView('s', '/w'),
         status: 'running',
+        files: [{ path: '/w/outputs/report.pptx', operation: 'created', toolCallId: 't1', messageId: 'a1' }],
         messages: [
           { id: 'a1', role: 'assistant', at: 1, parts: [{ type: 'text', text: 'first' }, { type: 'tool_call', toolCallId: 't1' }] },
           { id: 'a2', role: 'assistant', at: 2, parts: [{ type: 'text', text: 'second' }] },
@@ -325,6 +328,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   await React.act(async () => root.render(React.createElement(Page)))
   assert.deepEqual({ ...renders }, { first: 1, second: 1 })
   assert.equal(container.querySelector('p')?.getAttribute('data-tools'), 't1', 'each message receives only the tool calls it references')
+  assert.deepEqual(knownFiles.second, [{ path: '/w/outputs/report.pptx', operation: 'created', toolCallId: 't1', messageId: 'a1' }], 'a follow-up reply receives files recorded in earlier replies')
 
   // 追加到第二条消息：第一条的 AssistantMessage 不重渲染
   await React.act(async () => {

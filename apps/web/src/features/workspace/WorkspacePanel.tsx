@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设备目标、终端能力、工作区状态、浏览器占用与各面板。
+ * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录状态、浏览器占用与各面板。
  * [OUTPUT]: 提供WorkspacePanel；设计主区复用左上角导航，PPTX交付预览不显示重复文件工具栏，普通文件操作保留。
  * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -50,7 +50,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
   const browserBackend = browserControl ? view.browserBackend : 'embedded'
   const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
   const count = changesSource === 'session' ? files.length : changeCount
-  const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.source, value.path, value.toolCallId, value.messageId])
+  const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.origin, value.source, value.path, value.toolCallId, value.messageId])
   const browserModes = browserControl && !navigationOnly ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
     options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
     onChange={backend => panel.showBrowser(backend as 'personal' | 'embedded')} /> : null
@@ -97,7 +97,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
         </TabsContent>
         <TabsContent value="files" keepMounted className="workspace-tab-body">
           <div className="workspace-pane-page" hidden={Boolean(view.files)}>
-            <FilesPane scope={scope} cwd={cwd} directory={view.directory ?? ''} active={view.tab === 'files' && !view.files} />
+            <FilesPane scope={scope} cwd={cwd} directory={view.directory ?? ''} origin={view.directoryOrigin} active={view.tab === 'files' && !view.files} />
           </div>
           {view.files && (
             <FileViewer key={selectionKey(view.files)} scope={scope} file={view.files} cwd={cwd} active={view.tab === 'files'} hideToolbar={Boolean(navigation && navigationOnly && view.files.mode === 'preview' && /\.pptx$/i.test(view.files.path))} />

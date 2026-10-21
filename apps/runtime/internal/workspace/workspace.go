@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话 cwd、文件系统、文件 URI 规则与有界 Git 子进程。
 // [OUTPUT]: 提供工作区路径、目录、预览、状态和改动查询。
-// [POS]: 工作区的路径边界；远程链接签发复用同一校验。
+// [POS]: 工作区路径边界；文件引用验证和远程链接签发复用相同校验及错误分类。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package workspace 是会话工作区的浏览入口（docs/LOCAL-STORAGE.md）：列目录、读文件、git 改动与 diff、模糊搜索。
 // 只访问会话工作区；逐层检查，连目录符号链接也不跟随。
@@ -32,6 +32,10 @@ const (
 )
 
 var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp", ".avif": "image/avif"}
+
+var errInvalidWorkspacePath = errors.New("Invalid workspace path")
+var errOutsideWorkspace = errors.New("Path is outside the workspace")
+var errWorkspaceSymlink = errors.New("Workspace symlinks are not followed")
 
 // Inside 判断 path 是否在 root 之内（含 root 自身）。
 func Inside(root, path string) bool {
@@ -76,7 +80,7 @@ func InputPath(originalCwd, root, input string) string {
 // Path 校验浏览入口的路径：必须在工作区内，逐层不跟随符号链接。
 func Path(root, input string) (string, error) {
 	if strings.ContainsRune(input, 0) {
-		return "", errors.New("Invalid workspace path")
+		return "", errInvalidWorkspacePath
 	}
 	if input == "" {
 		input = "."
@@ -87,7 +91,7 @@ func Path(root, input string) (string, error) {
 	}
 	path = filepath.Clean(path)
 	if !Inside(root, path) {
-		return "", errors.New("Path is outside the workspace")
+		return "", errOutsideWorkspace
 	}
 	rel, _ := filepath.Rel(root, path)
 	current := root
@@ -102,7 +106,7 @@ func Path(root, input string) (string, error) {
 				return "", err
 			}
 			if info.Mode()&os.ModeSymlink != 0 {
-				return "", errors.New("Workspace symlinks are not followed")
+				return "", errWorkspaceSymlink
 			}
 		}
 	}
@@ -111,7 +115,7 @@ func Path(root, input string) (string, error) {
 		return "", err
 	}
 	if !Inside(root, real) {
-		return "", errors.New("Path is outside the workspace")
+		return "", errOutsideWorkspace
 	}
 	return path, nil
 }

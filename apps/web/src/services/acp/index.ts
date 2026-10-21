@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 提供会话连接、请求预算与远程数据能力；远程握手失败最多核验换票一次。
+ * [OUTPUT]: 会话连接、请求预算与远程数据能力；绑定/清理文件引用验证，远程握手失败最多核验换票一次。
  * [POS]: 当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import { openWebSocket, webSocketStream } from './websocket-stream'
 import { attachOperations, clientOperations } from './operations'
 import { clientUploads } from './uploads'
 import { clientFiles } from './files'
+import { clientFileReferences } from './file-references'
 import { clientDirectories } from './directories'
 import { clientSessionReads } from './session-reads'
 import { clientConfigReads } from './config-reads'
@@ -318,6 +319,7 @@ export function connect(): Promise<acp.ClientContext> {
         (method, params) => isResourceWriteMethod(method) ? clientResourceWrites.submit(connectedAgent, method, params) : connectedAgent.request(method, params))
       clientUploads.attach(agentContext, opened.endpoint?.target, initialized.agentCapabilities?._meta?.uploads)
       clientFiles.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.fileLinks)
+      clientFileReferences.attach(agentContext, opened.endpoint)
       clientDirectories.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.directories)
       clientSessionReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.sessionReads)
       clientConfigReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.configReads)
@@ -348,6 +350,7 @@ export function disconnect(): void {
   clientOperations.detach()
   clientUploads.detach()
   clientFiles.detach()
+  clientFileReferences.detach()
   clientDirectories.detach()
   clientSessionReads.detach()
   clientConfigReads.detach()

@@ -53,6 +53,7 @@ function fixture() {
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     './message-blocks': blocks,
+    './useMessageFiles': { useMessageFiles: () => undefined },
     './thought-preview': thoughtPreview,
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },

@@ -44,6 +44,7 @@ function fixture(t: TestContext) {
   const operations = loader.load(loader.source('services/acp/operations.ts')) as typeof import('../src/services/acp/operations')
   const uploads = loader.load(loader.source('services/acp/uploads.ts')) as typeof import('../src/services/acp/uploads')
   const files = loader.load(loader.source('services/acp/files.ts')) as typeof import('../src/services/acp/files')
+  const references = loader.load(loader.source('services/acp/file-references.ts')) as typeof import('../src/services/acp/file-references')
   const directories = loader.load(loader.source('services/acp/directories.ts')) as typeof import('../src/services/acp/directories')
   const sessionReads = loader.load(loader.source('services/acp/session-reads.ts')) as typeof import('../src/services/acp/session-reads')
   const configReads = loader.load(loader.source('services/acp/config-reads.ts')) as typeof import('../src/services/acp/config-reads')
@@ -57,6 +58,7 @@ function fixture(t: TestContext) {
       if (id === './operations') return operations
       if (id === './uploads') return uploads
       if (id === './files') return files
+      if (id === './file-references') return references
       if (id === './directories') return directories
       if (id === './session-reads') return sessionReads
       if (id === './config-reads') return configReads

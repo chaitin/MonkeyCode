@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 助手消息分片、工具调用投影和服务名称映射。
- * [OUTPUT]: 正文与执行过程；工具行固定单行，身份与参数分开，展开显示实际结果。
+ * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
+ * [OUTPUT]: 带已验证文件引用的正文与执行过程；工具行固定单行，展开显示实际结果。
  * [POS]: 会话消息展示，保留执行过程的自动展开与手动折叠状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,9 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
-import type { MessagePart } from '@monkeyai/protocol'
+import type { MessagePart, SessionFileChange } from '@monkeyai/protocol'
+import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
+import { useMessageFiles } from './useMessageFiles'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
@@ -32,6 +34,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   streaming,
   running,
   cwd = '',
+  files,
+  onOpenWorkspaceFile,
 }: {
   sessionId?: string
   parts: MessagePart[]
@@ -39,7 +43,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   streaming: boolean
   running: boolean
   cwd?: string
+  files?: readonly SessionFileChange[]
+  onOpenWorkspaceFile?: OpenWorkspaceFile
 }) {
+  const fileReferences = useMessageFiles(sessionId, cwd, files, running, onOpenWorkspaceFile)
   const blocks = useMemo(() => groupAssistantParts(parts, toolCalls), [parts, toolCalls])
   // 回复里引用的工作区图片经本会话读取，相对路径按会话工作目录解析，工作区之外的读不到；远程图片点击后由宿主抓取
   const images = useMemo<MarkdownImages | undefined>(
@@ -56,7 +63,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     <>
       {blocks.map((block, index) =>
         block.type === 'text' ? (
-          <Markdown key={block.index} variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} />
+          <Markdown key={block.index} variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} files={fileReferences} />
         ) : block.type === 'compaction' ? (
           <CompactionNotice key={block.index} part={block.part} />
         ) : block.type === 'error' ? (

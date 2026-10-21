@@ -756,6 +756,23 @@
       }
     },
     {
+      "name": "_monkeyai/workspace/resolve",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "批量确认聊天文件引用，保留工作区边界与不可用原因",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "string[]"
+          }
+        },
+        "checks": "paths 为 1–32 个非空路径，每项 UTF-8 不超过 4096 字节且不含 NUL/换行（invalid_paths）"
+      }
+    },
+    {
       "name": "_monkeyai/workspace/changes",
       "direction": "client→runtime",
       "kind": "request",

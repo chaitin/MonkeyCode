@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖文件查看组件的类名与共享主题变量。
- * [OUTPUT]: 提供文件面板、源码、图片、HTML 和 Markdown 预览样式。
+ * [OUTPUT]: 文件面板、源码与引用行高亮、图片、HTML 和 Markdown 预览样式。
  * [POS]: workspace 文件查看布局，由 FileViewer 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,6 +64,8 @@
   border: 0;
   background: white;
 }
+.file-panel-source-selection { background: var(--accent); color: inherit; outline: 1px solid var(--border); }
+
 .file-panel-source {
   margin: 0;
   white-space: pre;

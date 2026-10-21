@@ -191,7 +191,9 @@
 - `login-page.test.ts`：验证本机账号继续登录、所选服务器品牌、历史账号等待与取消时的品牌切换。
 - `identity-mask.test.ts`：回归场景包括：names keep their first character and emails keep their domain；the sidebar row masks on the preference or while a capture holds it, and the menu toggle writes the preference。
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
-- `markdown.test.ts`：回归场景包括：completed answers replace deferred blocks when visibility changes without new content or props。
+- `markdown.test.ts`：Markdown 的延迟展示、流式正文、公式和 HTML 隔离；文件引用验证、点击刷新、流式等待及切换会话后的迟到响应；追问中的纯路径块显示紧凑目录入口，表格裸文件名可验证，根目录文件优先于唯一记录回退，未验证的块保留原文，刷新时保持已验证布局且暂停点击，同名文件保留相对目录，复制路径跟随实际目标。
+- `file-references.test.ts`：文件候选语法、纯路径块与命令/代码区分、路径预算、元数据批次、缓存、失效/点击刷新时重查在途结果、断线与远程设备身份隔离。
+- `message-file-references.test.ts`：消息文件引用绑定来源会话，会话产物路径归一化、去重及越界过滤；断线时新挂载的历史消息也不发起连接，重连后恢复验证。
 - `media-preview.test.ts`：验证生成图片路径、失败及无效输出过滤与订阅取消。
 - `localized-resources.test.ts`：验证服务端多语言文本的回退顺序、配置投影不改原文且容忍缺失列表、检索覆盖所有语言。
 - `mention-query.test.ts`：回归场景包括：an @ token is only recognized at the start or after whitespace, with the caret at its end and no selection。
@@ -246,7 +248,7 @@
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
 - `tool-presentation.test.ts`：回归真实命令、MCP 身份与参数分离、原始命名空间和参数类型保留、路径脱敏与输出解析。
 - `tool-summary-ui.test.ts`：回归场景包括：the progress bar shows the engine snapshot and yields to more urgent waiting states。
-- `transcript-render.test.ts`：回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。
+- `transcript-render.test.ts`：验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。

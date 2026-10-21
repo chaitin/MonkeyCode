@@ -1,5 +1,5 @@
 // [INPUT]: 依赖工作区路径校验、文件服务和 JSON-RPC 请求上下文。
-// [OUTPUT]: 提供工作区浏览、文件读取、Git 查询和受限文件链接路由。
+// [OUTPUT]: 工作区浏览、文件读取、Git 查询、批量文件引用验证和受限链接路由。
 // [POS]: runtime 的工作区接口边界；会话确定目录，HTTP 文件服务提供签名访问地址。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -76,6 +76,41 @@ func folderAvailable(cwd string) bool {
 }
 
 func (a *App) registerWorkspace() {
+	a.withParams("_monkeyai/workspace/resolve", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		paths, err := p.requireStrings("paths")
+		if err != nil {
+			return nil, err
+		}
+		if len(paths) == 0 || len(paths) > workspace.ReferenceBatchMax {
+			return nil, jsonrpc.InvalidParams("invalid_paths")
+		}
+		for _, path := range paths {
+			if path == "" || len(path) > workspace.ReferencePathMax || strings.ContainsAny(path, "\x00\r\n") {
+				return nil, jsonrpc.InvalidParams("invalid_paths")
+			}
+		}
+		id := p["sessionId"].(string)
+		stored, root, err := a.workspaceRoot(id)
+		if err != nil {
+			return nil, err
+		}
+		type item struct {
+			workspace.Reference
+			FileRef *device.FileRef `json:"fileRef,omitempty"`
+		}
+		items := make([]item, 0, len(paths))
+		for _, path := range paths {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			entry := item{Reference: workspace.ResolveReference(stored.Cwd, root, path)}
+			if auth := access.FromContext(ctx); auth != nil && entry.Status == "resolved" && entry.Kind == "file" {
+				entry.FileRef = &device.FileRef{Identity: auth.Authority().Identity(), SessionID: id, Path: entry.Path}
+			}
+			items = append(items, entry)
+		}
+		return map[string]any{"sessionId": id, "items": items}, nil
+	})
 	a.withParams("_monkeyai/workspace/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id := p["sessionId"].(string)
 		input, _ := p["path"].(string)

@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖 Zustand、WorkspaceScope、设备文件引用及会话界面偏好。
- * [OUTPUT]: 提供工作区选择类型、EMPTY_WORKSPACE 与 useWorkspacePanel。
+ * [OUTPUT]: 工作区状态与导航；文件和目录可携带来源会话，源码保留行号。
  * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { DeviceFileRef } from '@monkeyai/protocol'
+import type { FileOrigin } from '@/shared/workspace-reference'
+import type { FilePosition } from '@/shared/markdown/file-reference'
 import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
 
 export type WorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
@@ -22,12 +24,15 @@ export interface FileSelection {
   mode: FileMode
   /** 展示名（如附件的原始文件名）；不给就用磁盘上的文件名 */
   label?: string
+  origin?: FileOrigin
+  position?: FilePosition
 }
 export interface WorkspaceView {
   tab: WorkspaceTab
   files: FileSelection | null
   changes: FileSelection | null
   directory: string
+  directoryOrigin?: FileOrigin
   changesSource: ChangesSource
   browserBackend: BrowserBackend
   navigation: { id: number; url: string } | null
@@ -47,7 +52,7 @@ export const useWorkspacePanel = create<{
   selectFile(scope: WorkspaceScope, file: FileSelection): void
   fileMode(scope: WorkspaceScope, mode: FileMode): void
   fileList(scope: WorkspaceScope): void
-  openDirectory(scope: WorkspaceScope, path: string): void
+  openDirectory(scope: WorkspaceScope, path: string, origin?: FileOrigin): void
   changeSource(scope: WorkspaceScope, source: ChangesSource): void
   selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
@@ -92,7 +97,7 @@ export const useWorkspacePanel = create<{
       const tab = get().views[key(scope)]?.tab
       if (tab === 'files' || tab === 'changes') update(scope, { [tab]: null })
     },
-    openDirectory: (scope, path) => update(scope, { tab: 'files', directory: path, files: null }),
+    openDirectory: (scope, path, origin) => update(scope, { tab: 'files', directory: path, directoryOrigin: origin, files: null }),
     changeSource: (scope, source) => update(scope, { tab: 'changes', changesSource: source, changes: null }),
     selectBrowser: (scope, browserBackend) => update(scope, { tab: 'browser', browserBackend }),
     browse: (scope, url) => update(scope, { tab: 'browser', browserBackend: 'embedded', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),

@@ -1,0 +1,91 @@
+/**
+ * [INPUT]: Markdown 节点和上层注入的会话文件验证/打开通道。
+ * [OUTPUT]: 验证后可点击的文件引用与路径块入口；裸名先查根目录再回退唯一记录，点击重新验证。
+ * [POS]: 共享 Markdown 文件呈现，不依赖会话或工作区 store。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { InlineCodeNode, LinkNode } from 'markstream-react'
+import { useTranslation } from 'react-i18next'
+import type { WorkspaceReference } from '@monkeyai/protocol'
+import { fileCandidate, type FileCandidate, type FilePosition } from './file-reference'
+import './file-reference.css'
+
+export interface MarkdownFiles {
+  /** Keeps an already verified block's layout during refresh; never grants access. */
+  contextKey?: string
+  root?: string
+  paths?: readonly string[]
+  resolve(path: string, refresh?: boolean): Promise<WorkspaceReference>
+  open(file: Extract<WorkspaceReference, { status: 'resolved' }>, position?: FilePosition): void
+}
+export const MarkdownFileContext = createContext<MarkdownFiles | null>(null)
+const WithinLink = createContext(false)
+
+export async function resolveCandidate(files: MarkdownFiles, candidate: FileCandidate, refresh?: boolean) {
+  const result = await files.resolve(candidate.path, refresh)
+  return result.status === 'missing' && candidate.fallbackPath ? files.resolve(candidate.fallbackPath, refresh) : result
+}
+
+export function FileReference({ candidate, initialResult, onResolved, children }: { candidate: FileCandidate; initialResult?: WorkspaceReference; onResolved?(value: Extract<WorkspaceReference, { status: 'resolved' }>): void; children: ReactNode | ((reference: WorkspaceReference | null) => ReactNode) }) {
+  const files = useContext(MarkdownFileContext)!
+  const { t } = useTranslation()
+  const key = JSON.stringify([candidate.path, candidate.fallbackPath])
+  const [snapshot, setSnapshot] = useState<{ files: MarkdownFiles; key: string; value: WorkspaceReference } | null>(null)
+  const result = snapshot?.files === files && snapshot.key === key ? snapshot.value : null
+  const generation = useRef(0)
+  const busy = useRef(false)
+  const [opening, setOpening] = useState(false)
+  useEffect(() => {
+    const current = ++generation.current
+    const publish = (value: WorkspaceReference) => { if (generation.current === current) setSnapshot({ files, key, value }) }
+    busy.current = false
+    setOpening(false)
+    if (initialResult) publish(initialResult)
+    else void resolveCandidate(files, candidate).then(publish, () => publish({ input: candidate.path, status: 'unavailable' }))
+    return () => { generation.current++ }
+  }, [files, key, initialResult])
+  const status = opening ? 'checking' : result?.status ?? 'checking'
+  const label = t('files.reference.' + (status === 'resolved' ? result?.status === 'resolved' && result.kind === 'directory' ? 'openDirectory' : 'open' : status))
+  const title = `${result?.status === 'resolved' && result.input === candidate.fallbackPath ? result.path : candidate.path}\n${label}`
+  const content = typeof children === 'function' ? children(result) : children
+  const activate = async () => {
+    if (busy.current) return
+    busy.current = true
+    const current = generation.current
+    setOpening(true)
+    try {
+      const next = await resolveCandidate(files, candidate, true)
+      if (generation.current !== current) return
+      setSnapshot({ files, key, value: next })
+      if (next.status === 'resolved') { onResolved?.(next); files.open(next, candidate.position) }
+    } catch { if (generation.current === current) setSnapshot({ files, key, value: { input: candidate.path, status: 'unavailable' } }) }
+    finally { if (generation.current === current) { busy.current = false; setOpening(false) } }
+  }
+  if (result?.status !== 'resolved' && result?.status !== 'unavailable') return <span className="markdown-file-reference" data-file-status={status} title={title} aria-busy={status === 'checking' || undefined}>{content}</span>
+  return <button type="button" className="markdown-file-reference" data-file-status={status} title={title} aria-label={`${label}: ${candidate.path}`} aria-busy={opening || undefined} aria-disabled={opening || undefined} onClick={() => void activate()}>{content}</button>
+}
+
+export function MarkdownInlineCode(props: ComponentProps<typeof InlineCodeNode>) {
+  const files = useContext(MarkdownFileContext)
+  const withinLink = useContext(WithinLink)
+  const node = props.node as typeof props.node & { loading?: boolean; raw?: string }
+  // markstream also emits inline_code for unfinished backticks without a loading flag.
+  // Defer inference until the answer ends; explicit closed Markdown links can resolve during streaming.
+  const candidate = files && !withinLink && !node.loading && props.ctx?.final !== false ? fileCandidate(node.code, true, files.paths) : null
+  const content = <InlineCodeNode {...props} />
+  return candidate ? <FileReference candidate={candidate}>{content}</FileReference> : content
+}
+
+export function MarkdownLink(props: ComponentProps<typeof LinkNode>) {
+  const files = useContext(MarkdownFileContext)
+  const candidate = fileCandidate(props.node.href)
+  const content = props.node.children?.length && props.renderNode && props.ctx
+    ? props.node.children.map((node, index) => props.renderNode!(node, `${String(props.indexKey)}-file-${index}`, props.ctx!))
+    : props.node.text
+  return <WithinLink.Provider value={true}>
+    {candidate
+      ? files && !props.node.loading ? <FileReference candidate={candidate}>{content}</FileReference> : <span>{content}</span>
+      : <LinkNode {...props} />}
+  </WithinLink.Provider>
+}

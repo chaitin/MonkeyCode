@@ -1,0 +1,25 @@
+/* File verification only changes color/interaction, never the text's layout. */
+.markdown-file-reference {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+}
+button.markdown-file-reference { color: var(--primary-text); cursor: pointer; }
+button.markdown-file-reference > code { color: inherit; }
+button.markdown-file-reference:hover { text-decoration: underline; }
+button.markdown-file-reference:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
+.markdown-file-reference[data-file-status="unavailable"] { text-decoration: underline dotted; }
+
+.markdown-file-list { display: flex; flex-direction: column; gap: 2px; margin-block: 6px; }
+.markdown-file-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.markdown-file-row .markdown-file-reference { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 0; }
+.markdown-file-row .markdown-file-reference > svg { flex-shrink: 0; color: var(--mk-muted-fg); }
+.markdown-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.markdown-file-row .markdown-file-copy { flex-shrink: 0; color: var(--mk-muted-fg); opacity: 0; }
+.markdown-file-row:hover .markdown-file-copy, .markdown-file-row:focus-within .markdown-file-copy { opacity: 1; }
+@media (hover: none) { .markdown-file-row .markdown-file-copy { opacity: 1; } }

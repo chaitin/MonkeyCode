@@ -62,6 +62,7 @@ function service() {
       if (id === './operations') return { attachOperations() {}, clientOperations: { detach() {} } }
       if (id === './uploads') return { clientUploads: { attach() {}, detach() {} } }
       if (id === './files') return { clientFiles: { attach() {}, detach() {} } }
+      if (id === './file-references') return { clientFileReferences: { attach() {}, detach() {} } }
       if (id === './directories') return { clientDirectories: { attach() {}, detach() {} } }
       if (id === './session-reads') return { clientSessionReads: { attach() {}, detach() {} } }
       if (id === './config-reads') return { clientConfigReads: { attach() {}, detach() {} } }

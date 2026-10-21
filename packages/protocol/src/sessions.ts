@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 定义会话、消息、队列、工作区及其 ACP 请求和通知类型。
+ * [OUTPUT]: 会话、消息、队列、工作区及 ACP 类型；文件引用验证保留状态、规范路径和设备身份。
  * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -98,6 +98,16 @@ export interface WorkspaceDirectory { path: string; entries: WorkspaceFileEntry[
 export interface WorkspaceChange { path: string; previousPath?: string; operation: 'created' | 'updated' | 'deleted' | 'renamed' | 'conflict'; staged: boolean }
 export interface WorkspaceChanges { git: boolean; files: WorkspaceChange[] }
 export interface WorkspaceDiff { path: string; diff: string; truncated: boolean; untracked: boolean }
+
+/** Bounded metadata lookup for chat references; all paths are resolved by the execution device. */
+export interface WorkspaceResolveRequest { sessionId: string; paths: string[] }
+export type WorkspaceReference = { input: string } & (
+  | { status: 'resolved'; path: string; kind: 'file' | 'directory'; fileRef?: DeviceFileRef }
+  | { status: 'missing' | 'outside' | 'denied' | 'invalid' | 'unsupported' | 'unavailable' }
+)
+export interface WorkspaceResolveResult { sessionId: string; items: WorkspaceReference[] }
+export const WORKSPACE_REFERENCE_BATCH_MAX = 32
+export const WORKSPACE_REFERENCE_PATH_MAX = 4096
 
 /** `_monkeyai/workspace/search` 的参数：会话 id 或首页选好的文件夹二选一 */
 export interface WorkspaceSearchRequest { sessionId?: string; cwd?: string; query: string; limit?: number }

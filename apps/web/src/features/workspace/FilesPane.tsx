@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖ACP 目录分页查询、workspace/store 与共享图片拖动协议。
- * [OUTPUT]: 提供FilesPane，展示目录并按位置缓存条目和滚动位置。
+ * [OUTPUT]: 展示来源会话的目录，按位置缓存条目和滚动位置，导航保留来源。
  * [POS]: workspace 文件入口；选中文件交给 store，内容由 FileViewer 展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,15 +12,18 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import type { WorkspaceDirectory } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
+import type { FileOrigin } from '@/shared/workspace-reference'
 import { connect } from '@/services/acp'
 import { useWorkspacePanel } from './store'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { parentDirectory } from './workspace-path'
 import { isWorkspaceImagePath, serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
 
-export function FilesPane({ scope, cwd, active, directory = '' }: { scope: WorkspaceScope; cwd: string; active: boolean; directory?: string }) {
+export function FilesPane({ scope, cwd, active, directory = '', origin }: { scope: WorkspaceScope; cwd: string; active: boolean; directory?: string; origin?: FileOrigin }) {
   const { t } = useTranslation()
-  const locationKey = JSON.stringify([scope.accountId, scope.sessionId, directory])
+  const sessionId = origin?.sessionId ?? scope.sessionId
+  cwd = origin?.cwd ?? cwd
+  const locationKey = JSON.stringify([scope.accountId, sessionId, directory])
   const [cache, setCache] = useState<Record<string, WorkspaceDirectory>>({})
   const cacheRef = useRef(cache)
   const [loadingKey, setLoadingKey] = useState<string | null>(null)
@@ -31,7 +34,7 @@ export function FilesPane({ scope, cwd, active, directory = '' }: { scope: Works
   const data = cache[locationKey]
   const loading = loadingKey === locationKey
   const error = errorKey === locationKey
-  const navigate = (path: string) => useWorkspacePanel.getState().openDirectory(scope, path)
+  const navigate = (path: string) => useWorkspacePanel.getState().openDirectory(scope, path, origin)
 
   const load = async (offset = 0) => {
     const id = ++request.current
@@ -40,7 +43,7 @@ export function FilesPane({ scope, cwd, active, directory = '' }: { scope: Works
     try {
       const agent = await connect()
       if (id !== request.current) return
-      const next = await agent.request<WorkspaceDirectory>('_monkeyai/workspace/list', { sessionId: scope.sessionId, path: directory, offset })
+      const next = await agent.request<WorkspaceDirectory>('_monkeyai/workspace/list', { sessionId, path: directory, offset })
       if (id !== request.current) return
       const previous = cacheRef.current[locationKey]
       const listing = offset && previous ? { ...next, entries: [...previous.entries, ...next.entries] } : next
@@ -81,9 +84,9 @@ export function FilesPane({ scope, cwd, active, directory = '' }: { scope: Works
               onDragStart={event => {
                 if (!draggableImage) return
                 event.dataTransfer.effectAllowed = 'copy'
-                event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId: scope.sessionId, path, name: entry.name }))
+                event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId, path, name: entry.name }))
               }}
-              onClick={() => folder ? navigate(path) : useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, mode: /\.(html?|md|markdown|svg|png|jpe?g|gif|webp)$/i.test(path) ? 'preview' : 'content' })}>
+              onClick={() => folder ? navigate(path) : useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, origin, mode: /\.(html?|md|markdown|svg|png|jpe?g|gif|webp)$/i.test(path) ? 'preview' : 'content' })}>
               <HugeiconsIcon icon={folder ? Folder01Icon : File01Icon} size={16} />
               <span>{entry.name}</span>
               {folder && <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="workspace-directory-chevron" aria-hidden="true" />}

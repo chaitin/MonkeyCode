@@ -65,6 +65,7 @@
 - `session_http_test.go`：只读鉴权、方法白名单、并发回收及大历史不走控制回放的回归。
 - `state_details_test.go`：只读状态详情、文件身份、无广播及本机协商隔离。
 - `history_refresh_test.go`：隔离引擎接收大输入后，经远程 ACP 通知修订并通过 HTTP 读取原文；本机不能启用远程格式。
-- `workspace.go`：工作区文件（docs/LOCAL-STORAGE.md）：列目录、读文件、模糊搜索、git 改动与 diff，以及 /files 签名地址。
+- `workspace.go`：工作区目录、文件、Git 和签名地址；聊天引用按会话批量验证，远程文件带设备身份，受 files/read 权限保护。
+- `workspace_references_test.go`：实际远程 ACP 验证引用批次、设备身份、文件权限和 UTF-8 路径预算。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

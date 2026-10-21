@@ -605,6 +605,7 @@ export default {
     status: { completed: 'Completed', in_progress: 'In progress', pending: 'Not started' },
   },
   files: {
+    reference: { checking: 'Checking file', open: 'View file', openDirectory: 'View directory', workspace: 'Current workspace', copy: 'Copy paths', copied: 'Copied', copyFailed: 'Copy failed. Try again', missing: 'File does not exist or was deleted', outside: 'File is outside this session’s workspace', denied: 'This path cannot be accessed', invalid: 'Invalid file path', unsupported: 'Unsupported file type', unavailable: 'Could not verify this file. Click to retry' },
     download: 'Save to this computer',
     title: 'Files', allFiles: 'View files changed in this conversation', sessionChanges: 'Changes in this conversation', changed_one: '{{count}} file changed', changed_other: '{{count}} files changed',
     operation: { created: 'Added', updated: 'Modified', deleted: 'Deleted' },

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、交互卡片与文件打开回调。
  * [OUTPUT]: 展示消息、入队前的本地提交（含附件上传进度）与交互，支持页面注入独立业务确认卡片，保留文件身份及历史、状态读取重试入口。
- * [POS]: 会话转录视图；每行独立订阅消息，文件读取由预览实体承担。
+ * [POS]: 会话转录视图；每行独立订阅消息，助手正文注入会话文件记录、文件验证与打开入口，支持追问引用早先产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -10,7 +10,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowDown01Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
-import { isImageFile, type DesignCatalogItem, type DeviceFileRef, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
+import { isImageFile, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
@@ -20,6 +20,7 @@ import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
 import { formatBytes } from '@/shared/bytes'
+import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
@@ -67,7 +68,7 @@ type ReuseMessage = (message: ViewMessage) => void
 type FilePart = Extract<MessagePart, { type: 'file' }>
 
 /** 正文里 @ 引用的工作区文件：点 chip 在右栏预览 */
-export type OpenWorkspaceFile = (path: string, options?: { label?: string; fileRef?: DeviceFileRef }) => void
+export type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 
 type QuestionCardRenderer = (props: QuestionCardProps) => ReactNode
 
@@ -468,6 +469,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
     const m = s.views[sessionId]?.messages[index]
     return m && m.id === messageId ? m : undefined
   })
+  const sessionFiles = useSessions(s => s.views[sessionId]?.files)
   const toolCalls = useSessions(
     useShallow((s) => {
       const v = s.views[sessionId]
@@ -499,7 +501,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} />
+              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} />
               {!streaming && message.files?.length ? <ReplyFiles files={message.files} cwd={cwd} onOpenFile={onOpenFile} /> : null}
             </AssistantMessageBoundary>
           </div>

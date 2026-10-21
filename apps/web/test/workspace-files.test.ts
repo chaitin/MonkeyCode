@@ -37,7 +37,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
+async function fixture(t: TestContext, options: { content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -82,7 +82,7 @@ async function fixture(t: TestContext, options: { paginated?: boolean; office?: 
     if (method === '_monkeyai/workspace/read' || method === '_monkeyai/session/files/preview') {
       if (failRead) { failRead = false; throw new Error('Refresh failed') }
       if (options.office && /\.(docx|pptx)$/i.test(params.path)) return { path: params.path, kind: 'unavailable', reason: 'binary' }
-      return { path: params.path, kind: 'markdown', content: '# Document content', ...(method.includes('/session/') ? { tool: { id: 'write', name: 'Write', status: 'completed' } } : {}) }
+      return { path: params.path, kind: 'markdown', content: options.content ?? '# Document content', ...(method.includes('/session/') ? { tool: { id: 'write', name: 'Write', status: 'completed' } } : {}) }
     }
     throw new Error('Unexpected request: ' + method)
   } }
@@ -205,6 +205,37 @@ test('workspace images expose their session-relative path for internal canvas dr
   await React.act(async () => image.dispatchEvent(event))
   assert.equal(dataTransfer.effectAllowed, 'copy')
   assert.deepEqual(JSON.parse(values.get(WORKSPACE_IMAGE_DRAG_TYPE)!), { sessionId: 's', path: 'poster.png', name: 'poster.png' })
+})
+
+test('chat references use the source session for reading and keep it while navigating the containing directory', async t => {
+  const f = await fixture(t)
+  const origin = { sessionId: 'child-session', cwd: '/child-project' }
+  await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: 'docs/child.md', mode: 'content', origin, position: { line: 1 } }))
+  await f.dom.settle()
+  assert.deepEqual(f.requests.filter(request => request.method.endsWith('/read')).at(-1)?.params, { sessionId: 'child-session', path: 'docs/child.md' })
+  assert.equal(f.active('.file-panel-source [data-line="1"]')?.textContent, '# Document content')
+  assert.equal(f.active('.file-panel-source')?.textContent, '# Document content')
+  await f.click('返回所在目录')
+  assert.deepEqual(f.current().directoryOrigin, origin)
+  assert.deepEqual(f.requests.filter(request => request.method.endsWith('/list')).at(-1)?.params, { sessionId: 'child-session', path: 'docs', offset: 0 })
+  await f.click('Architecture.md')
+  assert.deepEqual(f.current().files.origin, origin)
+  assert.equal(f.requests.filter(request => request.method.endsWith('/read')).at(-1)?.params.sessionId, 'child-session')
+})
+
+test('source line navigation preserves the complete file including empty lines and updates without rereading', async t => {
+  const content = 'first\r\n\r\n目标行\r\nlast\r\n'
+  const f = await fixture(t, { content })
+  const file = { source: 'workspace', path: 'docs/lines.md', mode: 'content' }
+  for (const line of [3, 2, 50]) {
+    await React.act(async () => f.store.getState().selectFile(f.scope, { ...file, position: { line } }))
+    await f.dom.settle()
+    assert.equal(f.active('.file-panel-source')?.textContent, content)
+    const mark = f.active('.file-panel-source-selection')
+    if (line === 50) assert.equal(mark, undefined)
+    else assert.equal(mark?.dataset.line, String(line))
+  }
+  assert.equal(f.requests.filter(request => request.method.endsWith('/read')).length, 1)
 })
 
 test('a workspace hosted on the design surface uses the shared left navigation without a separate return action', async t => {

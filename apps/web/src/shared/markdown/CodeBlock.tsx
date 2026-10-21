@@ -1,6 +1,15 @@
+/**
+ * [INPUT]: Markdown 代码节点、流式状态、文件验证通道与代码显示选项。
+ * [OUTPUT]: 流式纯文本、闭合后高亮；纯路径文本块提供已验证的点击入口。
+ * [POS]: Markdown 代码块分流，程序代码和命令保持原有展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createContext, useContext } from 'react'
 import { CodeBlockNode, PreCodeNode, getLanguageIcon, languageMap, resolveLanguageId, type CodeBlockNodeProps, type CodeBlockOptions } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
+import { MarkdownFileContext } from './MarkdownFile'
+import { MarkdownFileBlock } from './MarkdownFileBlock'
+import { fileBlockCandidates } from './file-reference'
 
 // markstream-react 内置的 CodeBlockNode 在流式期间会把每个 chunk 都交给 stream-diffs 的静态 File 面板，
 // 等于每来一个 chunk 就用 shiki 重新渲染整块（CPU 随代码长度二次方增长）。
@@ -32,6 +41,7 @@ function displayLanguage(lang: string): string {
 
 export function StreamingCodeBlock(props: CodeBlockNodeProps) {
   const compactEnabled = useContext(CompactCodeBlocksContext)
+  const files = useContext(MarkdownFileContext)
   // 闭合围栏解析出的 code 带着结束行的换行（"a\nb\n"），高亮面板会把它画成多出来的空行；
   // 未闭合时没有这个换行，素文本也不画它。只去掉这一个换行，内容里真正的空行保留，
   // 否则高亮完成时块会长高一行，滚到底的视图跟着跳一下。
@@ -41,11 +51,11 @@ export function StreamingCodeBlock(props: CodeBlockNodeProps) {
   const options = props.codeBlockOptions ?? CODE_BLOCK_OPTIONS
   const padding = compact ? 4 : (options.padding ?? CODE_BLOCK_OPTIONS.padding)
   const lang = resolveLanguageId(node.language)
+  const paths = files && !props.loading && !node.diff ? fileBlockCandidates(code, node.language, files.paths) : null
+  const highlighted = <CodeBlockNode {...props} node={node} codeBlockOptions={compact ? { ...options, padding } : options} />
   return (
     <div className="markdown-code-block" data-compact={compact || undefined}>
-      {!props.loading ? (
-        <CodeBlockNode {...props} node={node} codeBlockOptions={compact ? { ...options, padding } : options} />
-      ) : (
+      {paths ? <MarkdownFileBlock rows={paths} fallback={highlighted} /> : !props.loading ? highlighted : (
         <div className={cn('code-block-container my-4 overflow-hidden rounded-lg border shadow-sm is-rendering', props.isDark && 'is-dark')}>
           <div className="code-block-header">
             <div className="code-header-main">
