@@ -62,10 +62,11 @@ jobs:
             unsigned: false
     runs-on: ${{ matrix.os }}
     env:
-      # pnpm 由 pnpm/action-setup 现装，没有可依赖的全局配置，store 位置用环境变量给。
-      # Windows 的默认 store 在 %LOCALAPPDATA% 下，不跨 job 保留；放到 workspace 旁边，
-      # checkout 的 git clean 只清仓库目录，而这个盘在 job 之间持久（四个目标共用一份 store）。
-      PNPM_CONFIG_STORE_DIR: ${{ github.workspace }}/../.pnpm-store
+      # 只给 Windows 指定 store：它的默认位置在 %LOCALAPPDATA% 下，这台 runner 上不跨 job 保留。
+      # macOS / linux 的默认 store 本就在持久目录里（容器例外，见 guidelines），不要覆盖。
+      # 取 workspace 的上一级：checkout 的 git clean 只清仓库目录，放在仓库外才不会被删。
+      # 非 Windows 给空串，pnpm 会回落到平台默认值。
+      PNPM_CONFIG_STORE_DIR: ${{ matrix.platform == 'win' && format('{0}/../.pnpm-store', github.workspace) || '' }}
     # 注意：job 级 env 里不能引用 runner 上下文（GitHub 会判整个 workflow 无效），
     # aliyun CLI 的安装目录因此在安装步骤里现算。
     container:
