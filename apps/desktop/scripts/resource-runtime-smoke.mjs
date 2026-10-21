@@ -31,7 +31,9 @@ const skillSource = join(directory, 'skill-source')
 mkdirSync(skillSource, { recursive: true })
 writeFileSync(join(skillSource, 'SKILL.md'), '---\nname: desktop-check\ndescription: Desktop verification\n---\nCheck the desktop runtime.')
 const requests = []
-const authorizations = new Set()
+// 记录每个控制面请求的路径与令牌：公开端点（品牌、OAuth 发现）本来就不带令牌，
+// 只按令牌集合比较会把它们当成「漏带了令牌」。
+const controlPlaneCalls = []
 let url
 const server = createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json')
@@ -46,7 +48,7 @@ const server = createServer(async (request, response) => {
     response.end('data: [DONE]\n\n')
     return
   }
-  authorizations.add(request.headers.authorization)
+  controlPlaneCalls.push({ path: request.url, authorization: request.headers.authorization })
   // 列表请求带分页参数（?page=1&page_size=100），按路径最后一段分派
   const kind = new URL(request.url, url).pathname.split('/').at(-1)
   if (kind === 'models') {
@@ -188,7 +190,14 @@ try {
   assert.doesNotMatch(rules(requestFor('Verify disabled personal rule.')), /DESKTOP_PERSONAL_RULE_MARKER/)
   assert.ok(requests.every(request => !JSON.stringify(request.messages.filter(message => message.role === 'user')).includes('DESKTOP_TEAM_RULE_MARKER')))
   assert.ok(!stderr.includes('fixture-gateway-secret'))
-  assert.deepEqual([...authorizations], ['Bearer fixture-access'], 'the runtime calls the control plane with the token it was handed')
+  // 运行时应只用 init 交给它的 access token；公开端点可以不带
+  const publicPaths = ['/api/auth/v1/branding', '/.well-known/oauth-authorization-server']
+  const isPublic = call => publicPaths.some(prefix => call.path.startsWith(prefix))
+  const authed = controlPlaneCalls.filter(call => !isPublic(call))
+  assert.ok(authed.length > 0, '运行时应访问过需要鉴权的控制面接口')
+  assert.deepEqual([...new Set(authed.map(call => call.authorization))], ['Bearer fixture-access'], `鉴权请求的令牌不一致：${JSON.stringify(authed.map(call => [call.path, call.authorization]))}`)
+  const anonymous = controlPlaneCalls.filter(call => call.authorization === undefined)
+  assert.ok(anonymous.every(isPublic), `这些请求没带令牌却没有被列为公开端点：${JSON.stringify(anonymous.map(call => call.path))}`)
   console.log('Electron resource integration verified: ' + JSON.stringify(result))
 } finally {
   clearTimeout(timer)
