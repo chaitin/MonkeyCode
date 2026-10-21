@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布服务、会话工具上下文与 MCP 取消信号。
+ * [OUTPUT]: 提供画布 MCP 工具；风格等待在首次读取前后检查取消，避免停止后重新悬挂。
+ * [POS]: 设计能力面向引擎的画布工具入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomInt } from 'node:crypto'
 import { agentResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
@@ -274,7 +280,10 @@ export class CanvasTools {
   }
 
   private async awaitStyleChoice(sessionId: string, signal: AbortSignal): Promise<Record<string, unknown>> {
+    if (signal.aborted) throw new Error('style_choice_wait_cancelled')
     const current = await this.service.styleChoice(sessionId)
+    // 读取期间可能已经取消；AbortSignal 不会向后来注册的监听器重放 abort。
+    if (signal.aborted) throw new Error('style_choice_wait_cancelled')
     if (current.decision || current.styleRef) return current
     await new Promise<void>((resolve, reject) => {
       const remove = () => {

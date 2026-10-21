@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型，输入与 Escape 退出按当前界面层级执行。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型，输入与 Escape 退出按当前界面层级执行；等待用户选择时仍可停止当前轮。
  * [POS]: 会话输入区入口；首页三行、会话两行，类型与附件共用顶部内容区，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -76,6 +76,7 @@ interface ComposerProps {
   newSession?: boolean
   placeholder?: string
   disabled?: boolean
+  /** 停止与权限切换等会话操作的禁用状态，默认跟随 disabled；等待用户选择时由页面保持可用。 */
   controlsDisabled?: boolean
   configuring?: boolean
   running?: boolean
@@ -649,7 +650,7 @@ function ComposerBody({
     // -- 先退出当前浮层；收起后再次按 Esc 才取消编辑或停止任务。 --
     if (event.key === 'Escape' && expanded) { event.preventDefault(); setExpanded(false); return }
     if (event.key === 'Escape' && currentDraft.current.editing) { event.preventDefault(); void cancelEditing(); return }
-    if (event.key === 'Escape' && running && onCancel && !disabled) { event.preventDefault(); void onCancel().catch(showError); return }
+    if (event.key === 'Escape' && running && onCancel && !controlsDisabled) { event.preventDefault(); void onCancel().catch(showError); return }
     if (event.key !== 'Enter') return
     if (!event.shiftKey) {
       event.preventDefault()
@@ -669,7 +670,7 @@ function ComposerBody({
           {!activeWork && <span className="composer-activity-dot" aria-hidden="true" />}
           <span className={'composer-activity-label' + (activeWork && currentActivity !== 'running' ? ' activity-shine' : '')}>{t('composer.activity.' + currentActivity)}</span>
         </div>}</div>
-        {running && onCancel && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={disabled}
+        {running && onCancel && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={controlsDisabled}
           aria-label={t('session.cancel')} title={t('session.cancel') + (expanded ? '' : ' · Esc')} onClick={() => void onCancel().catch(showError)}>
           <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{t('session.cancel')}
         </Button>}

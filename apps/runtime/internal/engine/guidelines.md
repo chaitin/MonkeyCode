@@ -4,8 +4,8 @@
 
 成员清单：
 
-- `ohmyagent.go`：客户端引擎适配器；显式会话 ID 先预分配目录（30 秒预算，是 150 秒新建预算的第一步），迟到的预分配回复触发 `session/delete` 回收；新建与恢复共享 120 秒初始化预算，调用方 context 可更早取消；转发生命周期事件，支持独立触发异步会话标题生成，以及通过 contentTitle 能力协商有界等待独立的容器标题结果；宿主停止后台命令及子代理时传 `suppress_continuation:true`，保留界面终态更新但不让停止通知唤醒模型。
-- `ohmyagent_test.go`：假管道驱动的适配器回归；预分配预算宽于 quickTimeout，超时后迟到的预分配被删除，且界面拿到的是原因码、引擎原文进运行日志；验证后台命令及子代理的手动停止请求都抑制模型续跑。
+- `ohmyagent.go`：客户端引擎适配器；显式会话 ID 先预分配目录（30 秒预算，是 150 秒新建预算的第一步），迟到的预分配回复触发 `session/delete` 回收；新建与恢复共享 120 秒初始化预算，调用方 context 可更早取消；转发生命周期事件，支持独立触发异步会话标题生成，以及通过 contentTitle 能力协商有界等待独立的容器标题结果；宿主停止后台命令及子代理时传 `suppress_continuation:true`，保留界面终态更新但不让停止通知唤醒模型；转发审批与提问撤回通知前清理请求索引。
+- `ohmyagent_test.go`：假管道驱动的适配器回归；预分配预算宽于 quickTimeout，超时后迟到的预分配被删除，且界面拿到的是原因码、引擎原文进运行日志；验证后台命令及子代理的手动停止请求都抑制模型续跑，以及撤回审批与提问只清理对应请求的索引。
 - `rpc.go`：ohmyagent --stdio 的 NDJSON JSON-RPC 2.0 客户端：一行一个 JSON，请求带 id，通知没有 id；超时报 `TimeoutError`，它自报原因码（engine_no_response）并把引擎原文写进运行日志。
 - `cancel_execution.go`：按 executionId 调用引擎原子取消；缺少 cancelExecution 能力时拒绝降级。
 - `cancel_execution_integration_test.go`：显式指定新引擎后验证两轮真实 stdio 取消；覆盖模型等待和 HTTP MCP 工具等待，旧标识不终止下一轮。

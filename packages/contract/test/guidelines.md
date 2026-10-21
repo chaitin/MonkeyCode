@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `approval-fanout.test.ts`：真实 ACP 观察者同时接收审批，首答后关闭其他提示，断线不生成拒绝。
+- `approval-fanout.test.ts`：真实 ACP 观察者同时接收审批，首答后关闭其他提示，断线不生成拒绝；审批或提问等待期间停止会撤回请求、持久化取消状态并丢弃迟到答案，重开会话不再投递旧请求。
 
 - `capabilities.test.ts`：能力协议（docs/RUNTIME-ARCHITECTURE.md 第 4 节）：注册与校验、会话点名能力后的生命周期请求（creating 的负载并进会话）、。
 - `client-reconnect.test.ts`：验证 client-reconnect 的行为。

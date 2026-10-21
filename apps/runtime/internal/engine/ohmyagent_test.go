@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 rpc 的收发路径、显式同步的假管道与引擎适配器的调用边界。
- * [OUTPUT]: 验证预分配预算宽于 quickTimeout、超时后迟到的预分配被删除，以及手动停止任务不触发模型续跑。
+ * [OUTPUT]: 验证预分配预算宽于 quickTimeout、超时后迟到的预分配被删除、手动停止任务不触发模型续跑，以及审批与提问撤回时清理请求索引。
  * [POS]: 引擎适配器回归；不依赖真实引擎进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,6 +77,33 @@ func fakeEngine(t *testing.T) (*OhMyAgent, *rpc, *bufio.Reader, chan string) {
 	}
 	engine := &OhMyAgent{rpc: connection, info: &Info{Capabilities: []string{"session/generate_id", "sessionDelete"}}, interactions: map[string]string{}, snapshots: map[string]*ResourceSnapshot{}, abandonedCreates: map[string]chan struct{}{}}
 	return engine, connection, bufio.NewReader(requests), diagnostics
+}
+
+func TestCancelledInteractionRemovesRequestIndex(t *testing.T) {
+	for _, kind := range []string{"permission", "question"} {
+		t.Run(kind, func(t *testing.T) {
+			engine := &OhMyAgent{interactions: map[string]string{}}
+			engine.dispatch(kind+"/request", json.RawMessage(`{"request_id":"cancelled","session_id":"s"}`))
+			engine.dispatch(kind+"/request", json.RawMessage(`{"request_id":"waiting","session_id":"other"}`))
+			if engine.interactions["cancelled"] != "s" {
+				t.Fatal("the pending request must be indexed before cancellation")
+			}
+			calls := 0
+			engine.handlers.RequestCancelled = append(engine.handlers.RequestCancelled, func(event RequestCancelled) {
+				calls++
+				if _, exists := engine.interactions["cancelled"]; exists {
+					t.Error("the cancelled request must be removed before notifying handlers")
+				}
+				if event.RequestID != "cancelled" || event.SessionID != "s" || event.Reason != "cancelled" {
+					t.Errorf("unexpected cancellation event: %+v", event)
+				}
+			})
+			engine.dispatch(kind+"/cancelled", json.RawMessage(`{"request_id":"cancelled","session_id":"s","reason":"cancelled"}`))
+			if calls != 1 || len(engine.interactions) != 1 || engine.interactions["waiting"] != "other" {
+				t.Fatalf("cancellation must preserve unrelated requests: calls=%d, interactions=%v", calls, engine.interactions)
+			}
+		})
+	}
 }
 
 func TestManualTaskCancellationSuppressesContinuation(t *testing.T) {

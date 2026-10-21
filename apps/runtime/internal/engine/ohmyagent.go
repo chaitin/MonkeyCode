@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖OhMyAgent 子进程公开 JSON-RPC 协议。
- * [OUTPUT]: 提供有界的引擎调用和类型化生命周期事件；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑。
+ * [OUTPUT]: 提供有界的引擎调用和类型化生命周期事件；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑；审批与提问撤回时清理请求索引。
  * [POS]: 客户端引擎适配器；不属于 vendor 引擎实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -368,8 +368,12 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 			handler(&QuestionRequest{RequestID: requestID, SessionID: sessionID, Questions: questions})
 		}
 	case "permission/cancelled", "question/cancelled":
+		requestID := stringify(params["request_id"])
+		e.mu.Lock()
+		delete(e.interactions, requestID)
+		e.mu.Unlock()
 		for _, handler := range e.handlers.RequestCancelled {
-			handler(RequestCancelled{RequestID: stringify(params["request_id"]), SessionID: sessionID, Reason: stringify(params["reason"])})
+			handler(RequestCancelled{RequestID: requestID, SessionID: sessionID, Reason: stringify(params["reason"])})
 		}
 	case "turn/started":
 		for _, handler := range e.handlers.TurnStarted {

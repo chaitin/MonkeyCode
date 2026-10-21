@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框与草稿逻辑，以及共享的 React 和宿主替身。
- * [OUTPUT]: 验证提交、附件、补全、权限与队列编辑的行为约束。
+ * [OUTPUT]: 验证提交、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
  * [POS]: 会话输入区行为回归；外观与展开布局由 composer-layout.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -662,14 +662,47 @@ test('stop stays in the task status row while the primary button only sends or s
   assert.equal(composer.button('session.cancel'), undefined)
 })
 
+test('pending approvals and questions allow stopping by button or Escape while message submission stays blocked', async () => {
+  for (const appearance of ['default', 'canvas']) for (const activity of ['awaitingApproval', 'awaitingInput']) {
+    let stopped = 0
+    const sent: string[] = []
+    const composer = fixture().mount(`${appearance}-${activity}`, {
+      appearance, activity, running: true, disabled: true, controlsDisabled: false,
+      onCancel: async () => { stopped++ },
+      onSubmit: async (text: string) => { sent.push(text) },
+    })
+    composer.text('Keep my next message')
+    assert.equal(composer.button('session.queue.add').props.disabled, true)
+    composer.key()
+    await tick()
+    assert.deepEqual(sent, [])
+    assert.equal(composer.button('session.cancel').props.disabled, false)
+    composer.button('session.cancel').props.onClick()
+    await tick()
+    assert.equal(stopped, 1)
+    assert.equal(composer.key({ key: 'Escape' }), true)
+    await tick()
+    assert.equal(stopped, 2)
+    assert.equal(composer.input().props.value, 'Keep my next message')
+  }
+})
+
 test('the stop action remains outside a custom task progress slot and respects disconnection', async () => {
   const f = fixture()
+  let stopped = 0
   const progress = jsx.jsx('div', { className: 'custom-progress', children: 'Current step' })
-  const composer = f.mount('progress-stop', { running: true, activitySlot: progress, onCancel: async () => {}, disabled: true })
+  const composer = f.mount('progress-stop', { running: true, activitySlot: progress, onCancel: async () => { stopped++ }, disabled: true })
   assert.equal(composer.statusButtons().length, 1)
   assert.equal(composer.button('session.cancel').props.disabled, true)
   assert.equal(elements(progress).some(node => node.props?.['aria-label'] === 'session.cancel'), false)
   assert.equal(composer.mainButtons()[0].props['aria-label'], 'session.queue.add')
+  for (const activity of ['running', 'awaitingApproval', 'awaitingInput']) {
+    Object.assign(composer.props, { activity, controlsDisabled: true })
+    assert.equal(composer.button('session.cancel').props.disabled, true)
+    assert.equal(composer.key({ key: 'Escape' }), false)
+    await tick()
+    assert.equal(stopped, 0)
+  }
 })
 
 test('a late edit save cannot restore a cleared account draft', async () => {
