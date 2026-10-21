@@ -12,7 +12,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-acceptance.test.mjs`：缺少套件、失败、异常、空输出、超时或跳过均不得记作原生验收通过。
 - [fixtures/guidelines.md](fixtures/guidelines.md)：目标机自动探针与临时夹具。
 
-- `activate-msvc.ps1`：用原始 CMD 命令行激活官方 Visual Studio x64 工具与 SDK，保留带空格的路径并核对退出码，写入后续步骤环境。
+- `activate-msvc.ps1`：先把 `call VsDevCmd.bat -arch=x64 -host_arch=x64` 与 `set` 写进临时 .bat，再执行该 .bat 并核对退出码，最后把工具链变量写入后续步骤环境。不把安装路径拼进 cmd 命令行：路径含 `&` 时会被当成命令分隔符，参数根本传不进去（实测 exit code 21）。
 - `prepare-win7-rust.mjs`：核对官方 nightly 清单，在独立缓存准备固定 Rust、rust-src 与 xwin；版本不符时重装 xwin。
 - `rust-win7.mjs`：共享 MSVC/LLVM 构建环境、源码摘要与静态 CRT/PE 检查。
 - `msvc-win7.mjs`：校验微软清单与安装包，锁文件变化时重新解包 SDK，并注入 LLVM 交叉编译参数。
@@ -22,7 +22,6 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `tar-extract.mjs`：Win7 构建脚本共用的解包助手：把归档复制进目标目录，用 cwd 加纯相对名调用 tar，可选 `exclude` 跳过不需要的成员（ripgrep 的 `HomebrewFormula` 是符号链接，Windows runner 默认没有创建链接的权限，留着会让整次解包失败）。
   Windows 的 GNU tar 把含冒号的参数当成 `host:path` 远程归档，`TAR_OPTIONS=--force-local` 只覆盖 `-f`、
   救不了 `-C`（实测 tar 1.35 下 `-C C:\...` 必然 Cannot open），所以参数里不能出现盘符。
-- `tar-extract.test.mjs`：在盘符样式的目标路径下验证解包、成员筛选与排除，防止改回 `-C <绝对路径>`。
 - `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。
 - `go-win7.mjs`：同一临时 SDK 构建引擎与 runtime；后者固定 WinPTY，并记录可执行文件旁的 DLL、agent 与许可来源。
 - `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，并守住安装包探针里写死的 profile 与锁文件一致，source-only 不要求已安装 Node 依赖。
@@ -84,7 +83,6 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；固定版本已安装时本地探测后直接复用，避免每次dev启动联网同步，只有缺失时才安装且安装失败不吞错；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
 - `ohos-native-node-bin.mjs`：用 OHOS clang 编 node-pty、用 Rust 1.96.0 编 vectorizer；两者都没有可用的官方 OHOS 预编译产物。
 - `ohos-env.mjs`：鸿蒙构建环境与产物预检；构建前核对 DevEco SDK、Electron OHOS 运行时、Go/Rust 工具链及 OHOS target、hvigor/ohpm，并比对当前 uid 与 `GITHUB_WORKSPACE` 属主（容器身份必须与 runner 一致），构建后核对随包二进制均为 aarch64 且 `.node` 不含 TLSDESC。文件存在但当前用户打不开时报「没有访问权限」而不是「缺少」，避免把镜像权限问题误判成没装好。只读检查，不触发编译。
-- `ohos-env.test.mjs`：验证环境缺项、SDK 与 compatibleSdkVersion 错配、工具链缺失、ELF 架构与 TLSDESC 均被拒绝。
 - `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。
 - `ohos-sharp-wasm.mjs`：把 @img/sharp-wasm32 与它的两个依赖装进 apps/desktop/node_modules；鸿蒙的 sharp 走 WebAssembly。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
