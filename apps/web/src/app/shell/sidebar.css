@@ -345,7 +345,7 @@
 }
 .app-sidebar .sidebar-user-button {
   height: 44px;
-  padding: 0 52px 0 6px;
+  padding: 0 64px 0 6px;
   gap: 9px;
   border-radius: 8px;
 }
@@ -419,13 +419,14 @@
 }
 .app-sidebar .sidebar-update {
   display: flex;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   border: 0;
   border-radius: 6px;
-  background: transparent;
+  background: color-mix(in oklab, var(--primary-text) 7%, transparent);
   color: var(--primary-text);
   cursor: pointer;
   pointer-events: auto;
@@ -433,12 +434,16 @@
 .app-sidebar .sidebar-update:is(:hover, :focus-visible) {
   background: color-mix(in oklab, var(--primary-text) 14%, transparent);
 }
+.app-sidebar .sidebar-update[data-state='error'] {
+  color: var(--destructive);
+}
 .app-sidebar .sidebar-update:focus-visible {
   outline: 2px solid var(--sidebar-ring);
   outline-offset: 1px;
 }
 /* 点过“稍后提醒我”的版本：入口还在，退到和说明文字一样的分量 */
 .app-sidebar .sidebar-update.is-postponed {
+  background: transparent;
   color: var(--muted-foreground);
 }
 .app-sidebar .sidebar-update.is-postponed:is(:hover, :focus-visible) {

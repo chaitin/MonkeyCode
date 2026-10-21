@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖应用设置事件、分区目录、路由 hook 和 SettingsSection。
- * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区。
+ * [INPUT]: 依赖应用设置事件、分区目录、路由 hook、宿主更新状态和 SettingsSection。
+ * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区，更新项按共享规则显示红点提醒。
  * [POS]: 应用页面的设置入口；接收远程工作台跳转，关闭或后退返回原工作台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,12 +15,16 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { SETTINGS_SECTION_GROUPS, SETTINGS_SECTIONS } from '@/features/settings/sections'
 import { host, windowTarget } from '@/services/host'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
+import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
+import { updateIndicator } from '@/features/updates/indicator'
 import { SettingsSection } from './SettingsSection'
 
 // 设置覆盖在当前工作台上；焦点、Esc 和嵌套编辑弹窗的关闭交给 Dialog 管理。
 export function SettingsDialog() {
   const { t } = useTranslation()
   const { isOpen, section, sections, show, close } = useSettingsDialog()
+  const { status: updateStatus } = useUpdateStatus()
+  const update = updateIndicator(updateStatus)
   const remote = windowTarget()?.transport === 'relay'
   const wasOpen = useRef(false)
   useEffect(() => host.applicationSettings?.onOpen(value => {
@@ -71,6 +75,10 @@ export function SettingsDialog() {
                     >
                       <HugeiconsIcon icon={s.icon} size={16} className={section === s.id ? 'text-primary-text' : undefined} />
                       <span className="truncate">{t(`settings.sections.${s.id}`)}</span>
+                      {s.id === 'updates' && update && <>
+                        <span aria-hidden="true" className="ml-auto size-1.5 shrink-0 rounded-full bg-destructive" />
+                        <span className="sr-only">{t('settings.updates.available', { version: update.version })}</span>
+                      </>}
                     </Button>
                   </li>
                 ))}
