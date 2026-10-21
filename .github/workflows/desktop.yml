@@ -3,7 +3,7 @@
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；鸿蒙单独一个 job 跑在 ohos-hap-builder 镜像里；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 # 推送版本 tag 后构建各平台安装包。配了 ARTIFACTS_WEBDAV 就把更新目录与校验清单传到 WebDAV（带版本号隔离），没配则沿用 GitHub artifact。
-# 现代目标签名凭据缺失或 matrix unsigned 为 true 时降级为 --unsigned；Win7 不自动降级。版本来源与更新地址门禁始终保留。
+# 现代目标签名凭据缺失时降级为 --unsigned（五个目标 unsigned: false，不强制未签名）；Win7 不自动降级。版本来源与更新地址门禁始终保留。
 # 发行门禁（scripts/release-gate.mjs）要比对全部 tag 和 origin/main，所以 checkout 拉完整历史和 tag。
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
 # Electron 冒烟需要 GUI 会话：macOS 无人登录 GUI 时 Electron 连不上 WindowServer 会崩溃。scripts/desktop-session.mjs 探测后写 available；无 GUI 时冒烟以 rc=1 明确失败但 continue-on-error 放行，有 GUI 时失败照常让 job 失败。
@@ -34,13 +34,13 @@ jobs:
             platform: mac
             artifact: mac-arm64
             arch: arm64
-            unsigned: true
+            unsigned: false
           - os: [self-hosted, macOS, ARM64]
             target: --mac --x64
             platform: mac
             artifact: mac-x64
             arch: x64
-            unsigned: true
+            unsigned: false
           - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win

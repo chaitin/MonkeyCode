@@ -186,7 +186,8 @@ test('签名模式由凭据探测决定，matrix 只强制 macOS 未签名，双
   const job = workflow.jobs.build
   assert.equal(job.strategy.matrix.include.length, 5)
   for (const target of job.strategy.matrix.include) {
-    assert.equal(target.unsigned, target.platform === 'mac')
+    // 没有目标强制未签名：是否签名一律由 signing-mode.mjs 按凭据判定
+    assert.equal(target.unsigned, false, `${target.artifact} 不该强制 unsigned`)
     if (target.platform === 'mac') assert.deepEqual(target.os, ['self-hosted', 'macOS', 'ARM64'])
   }
   const steps = job.steps
