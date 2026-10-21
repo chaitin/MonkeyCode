@@ -39,7 +39,9 @@ test('两层以上的路径只有在分隔符与 asar 一致时才读得到', as
   assert.equal(JSON.parse(asar.extractFile(archive, archivePath(deep))).version, '1.0.0')
   // 反过来就查不到：这正是 Windows 上正斜杠路径的处境（path.sep 与路径写法相反）
   assert.throws(() => asar.extractFile(archive, process.platform === 'win32' ? deep : deep.replaceAll('/', '\\')), /was not found in this archive/)
-  assert.deepEqual(asar.listPackage(archive).map(name => name.replaceAll('\\', '/')).sort(), [
+  // listPackage 用 path.join 拼路径：Windows 上分隔符不同，且会把 @scope/pkg 目录重复列一次，
+  // 这是 asar 自身的行为。这里只核对节点集合，不锁定它的平台差异。
+  assert.deepEqual([...new Set(asar.listPackage(archive).map(name => name.replaceAll('\\', '/')))].sort(), [
     '/node_modules',
     '/node_modules/@scope',
     '/node_modules/@scope/pkg',
