@@ -20,6 +20,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `msvc-win7.test.mjs`：拒绝被改动的安装包、清单外来源、未知工具链与越界 SDK 链接。
 - `office-win7.mjs`：原生或交叉编译 Office；复用输入前校验源码、工具链、摘要和字体。
 - `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
+- `asar-path.mjs`：读 app.asar 的脚本共用：把归档里的正斜杠路径换成当前平台分隔符。@electron/asar 的 `searchNodeFromDirectory` 用 `p.split(path.sep)` 逐级查表，Windows 上正斜杠的**两层以上**路径会被当成单个键名，报 `was not found in this archive`；一层路径（如 `out/build-info.json`）碰巧不受影响，所以只在 win7 出包时暴露。
+- `asar-path.test.mjs`：在 win32 语义下验证分隔符转换，并用真实归档复现反过来的失败，防止有人改回正斜杠。
 - `tar-extract.mjs`：Win7 构建脚本共用的解包助手：把归档复制进目标目录，用 cwd 加纯相对名调用 tar，可选 `exclude` 跳过不需要的成员（ripgrep 的 `HomebrewFormula` 是符号链接，Windows runner 默认没有创建链接的权限，留着会让整次解包失败）。Windows 上 zip 走 `windowsBsdtar()`（System32 的 bsdtar，`gzip: false`）：PATH 里的 tar 是 Git 的 GNU tar，不认 zip；原来用 `Expand-Archive` 会逐块发 `Write-Progress`，被重定向后序列化成成片的 CLIXML，把构建日志淹没。
   Windows 的 GNU tar 把含冒号的参数当成 `host:path` 远程归档，`TAR_OPTIONS=--force-local` 只覆盖 `-f`、
   救不了 `-C`（实测 tar 1.35 下 `-C C:\...` 必然 Cannot open），所以参数里不能出现盘符。
@@ -122,7 +124,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则；日期按 Asia/Shanghai。另含 HarmonyOS versionCode 的映射（versionCodeOf：YYMMDD + 两位当天序号）。
 - `version.mjs`：同步各宿主的版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；同时写 harmony/AppScope/app.json5（JSON5，按字段名替换以保留注释）；新版本必须高于当前版本。
 - `version.test.mjs`：验证 version 的行为。
-- `win-sign.mjs`：Windows Authenticode 签名的唯一实现：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
+- `win-sign.mjs`：Windows Authenticode 签名的唯一实现；读签名时 `Get-AuthenticodeSignature` 只负责信任链状态，签名者证书在它返回 `$null` 时用 `X509Certificate.CreateFromSignedFile` 兜底（实测 pwsh.exe 在资源管理器里签名有效，cmdlet 却给出空 Status 与空 Subject），状态为空时不判定为无效签名。其余内容：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
 - `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 与时间戳解析、Windows 漏判回退、主题解析、签名者识别与发布者匹配。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

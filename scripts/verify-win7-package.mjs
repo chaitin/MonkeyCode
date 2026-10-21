@@ -24,6 +24,7 @@ import { appContentsProblems } from './package-contents.mjs'
 import { powerShellProvenance, verifyPowerShellPayload } from './powershell-win7.mjs'
 import { inspectSignature } from './win-sign.mjs'
 import { verifyStartup } from '../apps/desktop-win7/scripts/startup-smoke.mjs'
+import { archivePath } from './asar-path.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const desktop = join(root, 'apps/desktop-win7')
@@ -65,20 +66,20 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   equal(pkg.version, json(join(root, 'apps/desktop/package.json')).version, 'shared product version')
   for (const [name, version] of Object.entries(pkg.dependencies)) {
     equal(packed.dependencies[name], version, `declared ${name}`)
-    equal(JSON.parse(asar.extractFile(archive, `node_modules/${name}/package.json`)).version, version, `installed ${name}`)
+    equal(JSON.parse(asar.extractFile(archive, archivePath(`node_modules/${name}/package.json`))).version, version, `installed ${name}`)
   }
   const sourceFiles = files(join(desktop, 'out'))
   const archiveFiles = asar.listPackage(archive).map(file => file.replace(/^[/\\]/, '').replaceAll('\\', '/'))
-  const outFiles = archiveFiles.filter(file => file.startsWith('out/') && 'size' in asar.statFile(archive, file)).map(file => file.slice(4)).sort()
+  const outFiles = archiveFiles.filter(file => file.startsWith('out/') && 'size' in asar.statFile(archive, archivePath(file))).map(file => file.slice(4)).sort()
   equal(outFiles, [...sourceFiles].sort(), 'host/runtime file inventory')
   for (const file of ['main/index.js', 'main/application.js', 'preload/index.js']) if (!outFiles.includes(file)) throw new Error('Missing compatibility bootstrap: ' + file)
   if (outFiles.some(file => /design-provider/.test(file))) throw new Error('Unexpected disabled design provider')
-  for (const file of sourceFiles) equal(digest(asar.extractFile(archive, `out/${file}`)), digest(regular(join(desktop, 'out', file))), `compiled ${file}`)
+  for (const file of sourceFiles) equal(digest(asar.extractFile(archive, archivePath(`out/${file}`))), digest(regular(join(desktop, 'out', file))), `compiled ${file}`)
   const nativeDirectory = join(resources, 'app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64')
   const native = inspectWin7Native(nativeDirectory, { allowSigned: true })
   const packedNative = archiveFiles.filter(file => /node_modules\/node-pty\/.+\.(node|exe|dll)$/.test(file))
   equal(packedNative.sort(), Object.keys(nativeLock.files).map(name => `node_modules/node-pty/prebuilds/win32-x64/${name}`).sort(), 'only the locked WinPTY backend is packaged')
-  for (const file of packedNative) if (!asar.statFile(archive, file).unpacked) throw new Error(`Native library is not unpacked: ${file}`)
+  for (const file of packedNative) if (!asar.statFile(archive, archivePath(file)).unpacked) throw new Error(`Native library is not unpacked: ${file}`)
   regular(join(resources, 'app.asar.unpacked/node_modules/node-pty/lib/windowsPtyAgent.js'))
 
   const sourceWeb = join(root, 'apps/web/dist-win7'), packagedWeb = join(resources, 'web')

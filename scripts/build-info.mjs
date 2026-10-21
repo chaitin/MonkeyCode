@@ -11,6 +11,7 @@ import { runGit } from './release-gate.mjs'
 import { targetGoToolchain, pinnedRustChannel } from './toolchains.mjs'
 
 import { desktopDirectory } from './package-config.mjs'
+import { archivePath } from './asar-path.mjs'
 
 /** 相对 apps/desktop 的位置；out/** 随 files 进 app.asar */
 export const BUILD_INFO_FILE = 'out/build-info.json'
@@ -52,7 +53,8 @@ export function writeBuildInfo(project, info) {
 export function readPackagedBuildInfo(resources) {
   const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
   const { extractFile } = load('@electron/asar')
-  return JSON.parse(extractFile(join(resources, 'app.asar'), BUILD_INFO_FILE).toString('utf8'))
+  // 经过 archivePath：asar 在 Windows 上按 path.sep 拆路径，正斜杠的深层路径查不到
+  return JSON.parse(extractFile(join(resources, 'app.asar'), archivePath(BUILD_INFO_FILE)).toString('utf8'))
 }
 
 /** 产物里的构建信息必须就是这次写进去的；版本、提交或目标对不上就是拷错了产物 */
