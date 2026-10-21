@@ -7,7 +7,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
+import { BrowserIcon, CloudIcon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
 import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
@@ -51,12 +51,37 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
   const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
   const count = changesSource === 'session' ? files.length : changeCount
   const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.origin, value.source, value.path, value.toolCallId, value.messageId])
-  const browserModes = browserControl && !navigationOnly ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
+  const showBrowserModes = Boolean(browserControl && !navigationOnly)
+  const showBrowser = (backend: string) => panel.showBrowser(backend as 'personal' | 'embedded')
+  // 设计主展示区把模式切换塞在地址栏一行，用紧凑的切换
+  const browserModes = showBrowserModes ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
     options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
-    onChange={backend => panel.showBrowser(backend as 'personal' | 'embedded')} /> : null
+    onChange={showBrowser} /> : null
+  // 其余情况浏览器的第一行就是页头：和改动、文件、终端同一套页签（图标加文字）、同样的行高和边距，从别的空间切过来收起按钮不挪位。
+  // 百智办公浏览器的标签行和地址栏在页头下面；没有系统浏览器可选时页头没东西可放，收起留在地址栏一行
+  const browserModeTabs = showBrowserModes ? <Tabs value={browserBackend} onValueChange={showBrowser}>
+    <TabsList className="workspace-tab-list" aria-label={t('workspace.tabs.browser')}>
+      <TabsTrigger value="personal" className="workspace-tab" title={t('browserControl.title')}>
+        <HugeiconsIcon icon={BrowserIcon} size={15} />
+        <span className="workspace-tab-label">{t('browserControl.title')}</span>
+      </TabsTrigger>
+      <TabsTrigger value="embedded" className="workspace-tab" title={t('browserControl.embedded')}>
+        <HugeiconsIcon icon={Globe02Icon} size={15} />
+        <span className="workspace-tab-label">{t('browserControl.embedded')}</span>
+      </TabsTrigger>
+      {/* 云浏览器还没做，先占位置灰 */}
+      <TabsTrigger value="cloud" className="workspace-tab" disabled title={t('browserControl.cloudSoon')}>
+        <HugeiconsIcon icon={CloudIcon} size={15} />
+        <span className="workspace-tab-label">{t('browserControl.cloud')}</span>
+      </TabsTrigger>
+    </TabsList>
+  </Tabs> : null
+  const inPanel = !navigation
+  const modeRow = inPanel && showBrowserModes
   const collapseButton = navigation ? null : <Button variant="ghost" size="icon-sm" className="workspace-collapse shrink-0 text-muted-foreground" aria-label={t('workspace.close')} title={t('workspace.close')} onClick={panel.hide}>
     <HugeiconsIcon icon={SidebarRight01Icon} size={16} />
   </Button>
+  const modeHeader = (browserModeTabs || collapseButton) && <div className="workspace-header browser-workspace-mode-row">{browserModeTabs}{collapseButton}</div>
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => { panel.show(tab as WorkspaceTab); if (tab === 'terminal') { const entry = clientTerminals.session(scope); void entry.firstOpen().catch(error => entry.report(error)) } }} className="workspace-tabs">
@@ -79,16 +104,20 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
           {remote ? <p role="status" className="p-4 text-sm text-muted-foreground">{unavailable}</p> :
           <div className="browser-workspace-body">
             <div className="browser-workspace-view" hidden={browserBackend !== 'personal'}>
-              <div className="browser-workspace-mode-row">{browserModes}{collapseButton}</div>
+              {modeHeader}
               {browserControl}
             </div>
             <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}>
               {canvasOwnsBrowser ? <>
-                <div className="browser-workspace-mode-row">{browserModes}{collapseButton}</div>
+                {modeHeader}
                 <p className="browser-canvas-notice">{t('workspace.browser.shownOnCanvas')}</p>
-              </> : <div className="workspace-embedded-browser">
-                <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} surfaceNavigation={navigation} navigationOnly={navigationOnly} toolbarStart={browserModes} toolbarEnd={collapseButton} />
-              </div>}
+              </> : <>
+                {modeRow && modeHeader}
+                <div className="workspace-embedded-browser">
+                  <BrowserPane scope={scope} active={view.tab === 'browser' && browserBackend === 'embedded'} navigation={view.navigation} surfaceNavigation={navigation} navigationOnly={navigationOnly}
+                    toolbarStart={inPanel ? undefined : browserModes} toolbarEnd={modeRow ? undefined : collapseButton} />
+                </div>
+              </>}
             </div>
           </div>}
         </TabsContent>

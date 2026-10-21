@@ -4,9 +4,9 @@
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { ReactNode, RefObject } from 'react'
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Input } from '@monkeyai/ui/components/input'
@@ -82,33 +82,37 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   </div>
 }
 
-export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surfaceNavigation, onShowCanvas, onNewTab, onSelectTab, onCloseTab }: {
+export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surfaceNavigation, bare = false, onShowCanvas, onNewTab, onSelectTab, onCloseTab }: {
   tabs: { id: string; title: string }[]
   activeTabId: string
   activeTitle?: string
   className?: string
   surfaceNavigation?: ReactNode
+  /** 只放标签：右栏里浏览器的身份在上面的模式切换里，新建标签在地址栏一行，这里不再放地球图标、新建和标签列表 */
+  bare?: boolean
   onShowCanvas?(): void
   onNewTab(): void
   onSelectTab(id: string): void
   onCloseTab(id: string): void
 }) {
   const label = (tab: { id: string; title: string }) => tab.id === activeTabId ? (activeTitle || tab.title || '新标签页') : (tab.title || '新标签页')
+  const list = useRef<HTMLDivElement>(null)
+  // 标签多到要横向滚动时，当前标签总在看得见的地方
+  useEffect(() => { list.current?.querySelector<HTMLElement>('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [activeTabId, tabs.length])
   return <div className={'design-browser-tabs' + (className ? ` ${className}` : '')}>
     {surfaceNavigation ?? (onShowCanvas && <button type="button" className="design-browser-canvas" onClick={onShowCanvas}>
       <CanvasIcon />
       画布
     </button>)}
-    {!surfaceNavigation && <button type="button" className="design-browser-globe" aria-pressed="true" aria-label="浏览器" title="浏览器">
+    {!surfaceNavigation && !bare && <button type="button" className="design-browser-globe" aria-pressed="true" aria-label="浏览器" title="浏览器">
       <HugeiconsIcon icon={Globe02Icon} size={16} />
     </button>}
-    <div className="design-browser-tab-list">
+    <div ref={list} className="design-browser-tab-list">
       {tabs.map(tab => {
         const title = label(tab)
         const active = tab.id === activeTabId
         return <div key={tab.id} className={'design-browser-tab' + (active ? ' is-active' : '')} data-browser-tab={tab.id} title={title}>
           <button type="button" className="design-browser-tab-main" aria-selected={active} onClick={() => onSelectTab(tab.id)}>
-            <HugeiconsIcon icon={SparklesIcon} size={14} />
             <span>{title}</span>
           </button>
           {tabs.length > 1 && <button type="button" className="design-browser-tab-close" aria-label="关闭标签" title="关闭标签" onClick={() => onCloseTab(tab.id)}>
@@ -117,17 +121,19 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surface
         </div>
       })}
     </div>
-    <button type="button" className="design-browser-tab-add" aria-label="新建标签" title="新建标签" onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onNewTab() } }}>
-      <HugeiconsIcon icon={Add01Icon} size={16} />
-    </button>
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="标签页" title="标签页" />}>
-        <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        {tabs.map(tab => <DropdownMenuItem key={tab.id} onClick={() => onSelectTab(tab.id)}>{label(tab)}</DropdownMenuItem>)}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    {!bare && <>
+      <button type="button" className="design-browser-tab-add" aria-label="新建标签" title="新建标签" onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onNewTab() } }}>
+        <HugeiconsIcon icon={Add01Icon} size={16} />
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="标签页" title="标签页" />}>
+          <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {tabs.map(tab => <DropdownMenuItem key={tab.id} onClick={() => onSelectTab(tab.id)}>{label(tab)}</DropdownMenuItem>)}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>}
   </div>
 }
 

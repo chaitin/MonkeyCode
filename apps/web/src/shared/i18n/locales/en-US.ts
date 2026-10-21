@@ -570,7 +570,7 @@ export default {
     title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace', canvas: 'Canvas', surfaces: 'Main view',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
-      open: 'Open browser', close: 'Collapse browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser',
+      open: 'Open browser', close: 'Collapse browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab',
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or click a local server link in the terminal.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
       errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid HTTP or HTTPS URL.', load: 'Could not load this page. Check the URL or start the local server.' },
       inspiration: {

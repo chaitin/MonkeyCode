@@ -274,7 +274,7 @@
 }
 .workspace-browser-tabs .design-browser-tab-list {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   align-items: center;
   gap: 4px;
@@ -307,9 +307,10 @@
   max-width: 220px;
   gap: 2px;
   padding: 0 4px 0 10px;
-  background: color-mix(in oklab, var(--muted) 42%, transparent);
+  background: transparent;
   color: var(--muted-foreground);
 }
+.workspace-browser-tabs .design-browser-tab:hover { background: color-mix(in oklab, var(--muted) 55%, transparent); }
 .workspace-browser-tabs .design-browser-tab.is-active {
   background: color-mix(in oklab, var(--muted) 78%, white);
   color: var(--foreground);
@@ -361,7 +362,35 @@
   cursor: pointer;
 }
 .workspace-browser-tabs .design-browser-tab-add:hover { background: var(--muted); }
+/* + 跟在最后一个标签后面，标签列表、⌄ 和收起留在行尾 */
+.workspace-browser-tabs .design-browser-tab-add { margin-right: auto; }
 .workspace-browser-tabs .design-browser-tab-add svg { pointer-events: none; }
+/* 右栏的标签行只在有多个标签时出现：标签平分宽度、一起缩窄，标题靠左、关闭在右，非当前标签之间一道竖线；
+   放不下才横向滚动，当前标签自动滚进视野 */
+.workspace-browser-tab-strip {
+  height: 36px;
+}
+.workspace-browser-tab-strip .design-browser-tab-list {
+  flex: 1;
+}
+.workspace-browser-tab-strip .design-browser-tab {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 72px;
+  justify-content: space-between;
+}
+.workspace-browser-tab-strip .design-browser-tab-main {
+  flex: 1;
+}
+.workspace-browser-tab-strip .design-browser-tab:not(.is-active) + .design-browser-tab:not(.is-active)::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -2.5px;
+  width: 1px;
+  background: color-mix(in oklab, var(--border) 85%, transparent);
+}
 .browser-workspace-toolbar-start {
   display: flex;
   flex: none;
@@ -798,20 +827,6 @@
   background: var(--muted);
   color: var(--foreground);
   font-weight: var(--weight-medium);
-}
-.browser-workspace-mode-row {
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
-}
-.browser-workspace-mode-row > .workspace-view-modes {
-  min-height: 42px;
-  flex: 1;
-  padding-inline: 8px;
-  border-bottom: 0;
-}
-.browser-workspace-mode-row > .workspace-collapse {
-  margin-right: 8px;
 }
 .workspace-mode-count {
   color: var(--muted-foreground);

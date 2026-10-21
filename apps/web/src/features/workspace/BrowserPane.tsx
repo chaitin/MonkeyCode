@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, LinkSquare01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, LinkSquare01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
@@ -315,11 +315,13 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
       ) : null)}
     </NativeViewport>
   )
+  // 右栏里只有一个标签页时不显示标签行，新建标签放在地址栏这一行；设计主展示区的标签行还放着页面导航，照旧常驻
+  const plainTabs = !surfaceNavigation && !navigationOnly
   if (!hydrated) return <div className="workspace-browser">{surfaceNavigation && <div className="design-browser-tabs">{surfaceNavigation}</div>}<div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
   return (
     <div className="workspace-browser">
       {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>
-        {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : <BrowserTabs className="workspace-browser-tabs" tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} surfaceNavigation={surfaceNavigation} />}
+        {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : (!plainTabs || displayTabs.length > 1) && <BrowserTabs className={'workspace-browser-tabs' + (plainTabs ? ' workspace-browser-tab-strip' : '')} tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} surfaceNavigation={surfaceNavigation} bare={plainTabs} />}
         <form
         className="workspace-browser-toolbar"
         onSubmit={(event) => {
@@ -368,6 +370,9 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
         >
           <HugeiconsIcon icon={LinkSquare01Icon} size={13} />
         </Button>
+        {plainTabs && <Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.newTab')} title={t('workspace.browser.newTab')} disabled={displayTabs.length >= 16} onClick={newTab}>
+          <HugeiconsIcon icon={Add01Icon} size={14} />
+        </Button>}
         {toolbarEnd}
       </form></>}
       {variant === 'workspace' && chromeOffer && <BrowserLoginOffer

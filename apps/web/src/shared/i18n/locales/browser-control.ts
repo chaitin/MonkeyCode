@@ -1,5 +1,5 @@
 export const browserControlZh = {
-  title: '系统浏览器', embedded: '百智办公浏览器', panelTitle: '让 AI 帮你操作网页', hint: '百智办公可以在你的 Chrome 或 Edge 中查看网页、点击和填写内容，沿用已登录的账号。',
+  title: '系统浏览器', embedded: '百智办公浏览器', cloud: '云浏览器', cloudSoon: '云浏览器即将推出', panelTitle: '让 AI 帮你操作网页', hint: '百智办公可以在你的 Chrome 或 Edge 中查看网页、点击和填写内容，沿用已登录的账号。',
   embeddedHint: '在应用内打开网页或预览本地项目；登录状态与 Chrome / Edge 独立。',
   setupTitle: '先连接你的浏览器', setupHint: '首次使用需要安装百智办公浏览器扩展。设置一次，以后打开浏览器就能用。',
   register: '开始连接', repair: '重新连接', openExtension: '在文件管理器中查看', copyPath: '复制扩展文件夹路径', pathCopied: '已复制，去选择窗口粘贴',
@@ -57,7 +57,7 @@ export const browserControlZh = {
   },
 }
 export const browserControlEn = {
-  title: 'System browser', embedded: 'MonkeyAI browser', panelTitle: 'Let AI work in your browser', hint: 'MonkeyAI can read pages, click and fill in forms in your Chrome or Edge, using your signed-in accounts.',
+  title: 'System browser', embedded: 'MonkeyAI browser', cloud: 'Cloud browser', cloudSoon: 'Cloud browser is coming soon', panelTitle: 'Let AI work in your browser', hint: 'MonkeyAI can read pages, click and fill in forms in your Chrome or Edge, using your signed-in accounts.',
   embeddedHint: 'Open websites or preview local projects here. Sign-ins are separate from Chrome / Edge.',
   setupTitle: 'Connect your browser first', setupHint: 'Install the MonkeyAI Browser extension once. After setup, keep your browser open to use it.',
   register: 'Connect browser', repair: 'Reconnect', openExtension: 'Show in file manager', copyPath: 'Copy extension folder path', pathCopied: 'Copied — paste in the folder picker',

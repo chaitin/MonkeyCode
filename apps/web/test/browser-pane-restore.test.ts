@@ -121,7 +121,7 @@ test('restoration preserves all tabs and the selected tab while a hidden page ca
   const f = await fixture(t)
   const navigation = { id: 1, url: 'https://example.test/admin' }
   await f.render({ navigation })
-  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-new-tab]')!.click())
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.newTab"]')!.click())
   const selected = f.container.querySelector<HTMLButtonElement>('[data-tab][aria-selected="true"]')!.dataset.tab!
   await f.emit({ ...f.scope, tabId: selected }, 'https://example.test/second')
   const count = f.navigations.length

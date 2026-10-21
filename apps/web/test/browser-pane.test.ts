@@ -157,8 +157,9 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   assert.equal(container.querySelector('[data-site-id="film-grab.com"] img')?.getAttribute('src'), '/browser-sites/inspiration/film-grab.com.png')
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-inspiration-shuffle]')!.click())
   assert.equal(container.querySelector('[data-site-id="savee.it"] img')?.getAttribute('data-logo-background'), 'dark')
-  assert.equal(container.querySelector<HTMLElement>('[data-testid="workspace-tab-count"]')!.textContent, '1')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="workspace-new-tab"]')!.click())
+  // 右栏里只有一个标签页时没有标签行，新建标签在地址栏这一行；有了第二个标签，标签行才出现
+  assert.equal(container.querySelector('[data-testid="workspace-tab-count"]'), null)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.newTab"]')!.click())
   assert.equal(container.querySelector<HTMLElement>('[data-testid="workspace-tab-count"]')!.textContent, '2')
   assert.match(navigations.at(-1)!.tabId!, /^tab-/)
   assert.equal(navigations.at(-1)!.url, 'about:blank')
