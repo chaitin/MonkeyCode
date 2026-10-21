@@ -328,17 +328,16 @@ jobs:
         with:
           node-version: 24
 
+      # 不保留 Actions 缓存：pnpm post 步骤每次要打包并上传几十 MB，自托管 runner 上收益不抵开销。
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          cache: true
+          cache: false
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: apps/runtime/go.mod
           check-latest: true
-          cache-dependency-path: |
-            apps/runtime/go.sum
-            apps/browser-native-host/go.sum
+          cache: false
 
       - name: Test the Go runtime
         run: pnpm test:runtime-go
