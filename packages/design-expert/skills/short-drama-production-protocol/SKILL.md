@@ -1,17 +1,28 @@
 ---
 name: short-drama-production-protocol
-description: 分镜与视频 workflow 自动加载的共享步骤协议；定义持久状态、用户确认、原子保存和恢复，不单独启动制作。
+description: 分镜与视频独立操作的共享协议；约束快照、授权、保存和恢复，不单独启动制作。
 ---
 
-# 原生制作公共协议
+# 独立创作操作公共协议
 
-- 两个 workflow 共用同一 root_id 的制作记录，不复制制作状态。Workflow 只编排当前步骤，document/production/execution/recovery/next_action 才是制作事实，不猜聊天进度。恢复时先 read，再选择符合真实阶段的步骤，不重做已完成内容。
-- 按 next_action 在同一轮继续：required_arguments 结合 document 中真实正文补齐，只传 arguments 与补齐字段，不把 source_node_id、note 等提示元数据当参数。每次写入或确认后重新 read，以最新 revision 决定下一步。普通读取、估时、内部复核静默执行，仅实质阻塞或用户决策才简短说明。
-- prepare_confirmation 带最新 expected_revision，AskUserQuestion 原样传 questions 并在同一轮等待。界面先保存真实回答再返回，回答后 read 继续，不要求用户再发“继续”。取消、拒绝、暂缓或修改要求就暂停依赖动作，不循环重问。Agent 不能调用 answer_confirmation/advance/approve/set_duration 冒充用户确认。用户暂停时用 Workflow 的 paused outcome 进入 pause 步骤，再 ended 结束本次执行，不改变或删除制作记录，也不把阶段计划标为完成；后续启动重新 read 恢复。Workflow 执行结束不是制作完成，不使用会永久锁住同名 workflow 的 cancelled 终态。
-- 剧本采用与分镜采用是两个独立的强制用户确认点：未确认剧本，不写视觉设定、整片计划或分镜；未确认分镜，不准备成片任务或生成媒体。剧本采用用签发问答；分镜采用只由分镜组“生成视频”按钮记录并推进 film，不能用 advance 问答替代按钮。点击按钮不代替后续逐段生成确认和媒体验收。
-- 视频生成后由片段分组卡片“确认此片段”验收，保存实际剪辑尾帧；验收本身不继续。用户可随时选择任意片段独立生成或重做，“生成下一段”只是导航，不要求前段验收、其他段完成或整片封口；末段确认后由“预览整片”直接装配并打开工程。read.recovery.segment_card 存在时结束当前轮/进入 paused，等待卡片操作，不签发 video_review 问答、不用聊天代替卡片、不自动续作或 compose。accept_segment/continue_segment/preview_film 仅可信UI调用；拒绝用同一卡片的reject_segment可信保存，Agent不得冒充。
-- 原生 Task Plan 按 read.agent_plan.entries 同步：TaskList 精确匹配 subject=entry.content，再 TaskGet 核对 metadata.production_root_id/stage，缺失才 TaskCreate（description、metadata 原样保留），并按真实 entry.status TaskUpdate。计划完成不等于媒体完成，不另建自定义面板。
-- 所有制作文稿用 canvas_production(write) 原子保存，不用通用正文编辑工具绕过制作记录。变更带最新 expected_revision，expected_source_content 绑定来源（script 来源 root，其余来源 script）；修改已完成正文还需 expected_content。冲突先重读，保留并发修改，不盲目重放。sealed 只表示清单完整，不表示用户采用或媒体完成。Bash 仅用于无副作用的正文字符计数等内部核算，不写临时文稿、不改 Host 文件、不扫描本地配置，不用 shell 网络请求绕过媒体工具或授权。
-- 时长以 production.targetDurationMs 为唯一用户目标，不能自行修改或由分镜合计反推。时长修复严格执行 read.next_action / recovery.timing_repair.action：分镜阶段用 write（携带当前 expected_content、script 的 expected_source_content 和真实 timing），不调用仅限 film 的 repair_timing；film 阶段用 repair_timing 只修等价镜长元数据，再 review_timing，保留剧情、授权和任务ID，不回退重建；真实剧情、镜长或素材变化不能借补录放行。按 read.recovery 定向恢复，不重建整份制作。
-- 任意片段修订无需加载或推进整片workflow，直接prepare_revision 明确目标、保留/续作范围、首尾实际来源与受支持配置，再原样原生问答；确认只新建版本，不授权生成，不改已采用分镜正文、对白、镜长和顺序。旧版本/原请求与旧工程保留，archived_tasks 只用 resume_version(node_id) 查询原ID，未封口的新计划不能阻塞所选片段生成或原任务查询；前后衔接风险只提示，不阻止用户选择。新素材另行逐段授权验收，另存新工程，不自动级联重做后段。
-- 保留画布排布、已保存文稿、真实素材、供应商请求和任务 ID。remove_job_ids 不删除真实素材。失败任务原目标为空时复用 nodeId 并归档旧请求，已有真实内容则保留旧版。旧 unassigned_generation_tasks 保留核对。
+本协议用于当前分镜 workflow；下文旧视频操作条款仅适用于用户明确要求恢复的已有记录，不约束新的媒体生成请求。视频制作方案生成后可自由使用，选中方案要求修改、生成图片或视频时，读取最新正文并按用户明确范围直接使用通用媒体工具，不启动短剧创作 workflow，不要求创建旧视频制作记录，也不新增费用确认或强制逐段验收阶段。缺少关键内容或与模型能力冲突才询问。
+
+仅恢复已有视频操作时，直接按 `canvas_production(read)` 的真实状态执行，不启动视频 workflow；按需读 [生产契约](references/production-contract.md) 与 [视频任务编组](references/video-task-grouping.md)，保留原任务 ID、输入和历史，不将旧记录的确认与停止条件套用到新的独立请求。
+
+- 文稿是独立可编辑内容，保存不创建操作。分镜方案、所选分镜的视频操作和工程各自独立，没有共同的剧本→分镜→成片阶段；工作流内部工序不是全局阶段。`production.kind` 创建后固定，只能为 storyboard 或 video。
+- `create_storyboards(root_id来源,operation_id,expected_source_content)` 新建分镜方案，返回新的 root_id；同稿可有多个方案，同次重试复用 operation_id。界面已经创建时直接 read，不再创建。此工具不负责新媒体生成；生成图片或视频使用通用媒体工具，已有 video 记录仅按真实状态恢复，不转换来源方案。
+- `source` 和输入任务的 `inputContent` 是本次操作的不可变来源。来源后续编辑、删除或移动只产生 `state.sourceUpdates` 差异，不覆盖下游、不级联重生成、不撤销已提交请求。展示原快照与当前正文；分镜可明确另建方案；已有视频输入不自动更新，也不据此新建视频制作记录。旧方案、媒体、供应商请求、历史和工程保留。读取创作输入以快照为准，不能用当前来源正文悄悄替换。
+- 以 `canvas_production(read)` 的 document/production/execution/recovery/next_action 为事实，不猜聊天进度。required_arguments 是待补字段提示，不是工具参数；用 arguments 加真实所需字段，每次变更或确认后重读最新 revision。普通读写、估时与复核静默继续，只有真实阻塞或用户决定才说明。
+- prepare_confirmation 带最新 expected_revision，原样 AskUserQuestion 并在同轮等待。Host 先可信保存真实回答再返回；回答后 read 继续。取消、拒绝、暂缓或自定义修改不是采用或生成许可，不循环重问。Agent 不调用 answer_confirmation/approve/set_duration/select_segment 冒充用户。生成授权绑定不可变输入、参数和明确范围，创建操作、修订确认或整体创作意图都不是付费授权。
+- 分镜操作保留完整内部创作：想法或方案先自动生成独立script，再script_review真实采用后自动继续视觉设定与可编辑分镜组；不预建分镜规划或视频制作方案；已有完整剧本输入直接复用，不强制重写。source快照不可改不等于禁止生成新剧本。流程文稿按角色保留专用工具，片段组只作素材收纳，不提供制作按钮。`write` 原子保存正文和状态；inputContent是外部只读输入不可写；新生成script是可编辑成果，不是输入占位。真实采用保存adoptedContent，下游使用采用快照，手工改稿不自动覆盖已生成成果。带 expected_source_content，修改已保存正文再带 expected_content；所有变更带最新 expected_revision。并发冲突重读，不覆盖用户修改。每次 `plan` 必须同时传 `jobs` 数组与 `sealed` 布尔值：清单仍在登记时传 `false`，清单完整时传 `true`；仅更新封口或 `remove_job_ids` 也须传 `jobs: []`。报错先按具体缺失字段修正，不能靠改镜长、依赖或来源正文试错。sealed 只表示操作清单完整，不表示采用或媒体完成。不通过普通正文工具绕过操作记录。
+- 分镜方案的 targetDurationMs 是用户确认的本方案目标，不由合计反推，也不修改来源稿标题。按完整来源快照 recommend_duration，依据对白、动作、停顿、反应和交接时间线估时，真实并行才重叠，不按固定字速；缺目标原生确认一次，超载讨论延长或取舍，不删词、加速或拆碎镜硬塞。时长问答的“其他”允许自然语言修改要求，不能要求用户改成纯数字格式；清晰的单一数值由Host保存目标，附带旧时长、新目标、剧情取舍或模糊条件的反馈原样交回对话，先理解全部要求再讨论调整，不把解析失败当拒绝提交，不丢弃附加条件或猜目标，不循环重发原推荐时长问题。每镜唯一规范时长行、完整 timing.events，保存后独立 review_timing；正文、镜长或预算修改使复核失效。修稿在来源分镜操作明确 write 并重审；视频输入快照不能借“修复”改写。
+- 分镜组必须先于视频制作方案完成。用户明确缩短目标时长时，允许按其取舍删镜、改镜、合镜和重排；plan.remove_job_ids 在来源分镜操作原子移除分镜任务及对应文本节点、清理依赖和连续镜序，不影响任何视频输入快照或媒体。普通画布删除/改正文也同步内部账本并使当前复核失效；sealed 不是永久锁定。原剧本推荐不锁死已删改且逐镜重新复核的短版，不允许只改秒数、加速或不经授权删剧情。
+- “视频制作方案”描述视频生成的分段、参数与素材，不是分镜创作前置文稿；普通分镜流程不自动生成；用户点击分镜组“生成视频制作方案”时，可信界面prepare_video_plan只在原storyboard操作登记绑定该组的plan文稿任务，按read.recovery.video_plan/next_action进入storyboard workflow的video_plan步骤，用当前已复核分镜write并带来源/正文/修订守卫，保存后即停；read始终保留本次job_id，不切到其他待生成组。此入口不创建video操作、媒体任务、空片段组、工程或授权，不签发视频参数与生成问答，不调用run。已有video操作仍可write(plan)更新。方案放分镜组右侧，不提前放空占位；分镜组位于剧本下方，上排来源、剧本、视觉设定保持不动。保存方案不自动触发媒体生成，已有方案不因来源编辑自动重建；这只是本次方案请求的边界，用户后续可按新指令自由使用方案。
+- 视频操作只对导入子集规划。按内容、时长、真实模型档位与多镜切换能力组合相邻镜头，不固定镜数、不默认一镜一视频；members 保存每镜真实区间，区间长度保持镜长。按不同操作隔离分镜方案和片段组，保留通用分组、自动收纳、局部片段卡片与独立验收/重做。视觉整理不得改动已提交请求、授权或业务输入。
+- 只处理selectedVideoJobId的必要图片与视频，其他片段、整片目标或封口不阻塞本段。每段分别经video_settings确认基本参数和是否指定首尾帧，首尾帧通过segment_start分别指定已有图、上一段已验收实际尾帧或新生图。新生图缺画面要求时先原生收齐；其他图可在“其他”中按名称或要求说明，反馈不冒充采用。本段参数保存在job.videoSettings，整片/上一段仅是建议，不能代替确认或授权。参数及素材来源选择都不生成，准备好实际请求后另行payment。参考角色/数量/模式服从实际能力，衔接风险仅提示，不强制继承前段尾帧；不猜默认、静默降级或切型号。
+- 只有 execution.run_job_ids 可新生成；已接单任务只恢复原 ID。unknown 不是失败，每次用户继续最多查询原任务一次，仍未知保留 ID 和诊断并暂停；不 sleep、新 POST、换模型或重新授权原请求，不重复计费。blocked_tasks 按真实缺口处理，无实际任务 ID 不声称已在生成。
+- 图片实际展示并验收，可“只采用，暂不生成”持久暂停，或明确展示后“采用并生成本段视频”。肢体、关节、左右、比例、身份、服装与起点状态须真实观察；无法观察说明待验收。视频落盘即停止，已有采用记录绑定实际剪辑出点尾帧；计划图、自然末尾与抽帧不能冒充完整验收。采用不自动开始下一段，下一段只是导航。已有结果落盘即结束当前执行/paused，不签发 video_review 问答，不自动装配。
+- 任意片段 prepare_revision 明确要求、首尾来源、配置和范围，默认仅目标段；用户明确续作才扩大范围。原样原生确认仅创建版本，不授权生成；不修改分镜剧情、对白、镜长或顺序，旧版本、原请求与工程保留。archived_tasks 只用 resume_version(node_id) 恢复原请求，生成中新结果归原版本。新版本另行授权和验收，不自动级联后段。
+- 工程是独立产物：`create_project(root_id排布参照,node_ids明确选择的已有视频,project_id)` 可跨操作、只选部分、按选择顺序装配；不要求其他分镜或片段完成，不创建 project 任务或推动视频操作。受管视频必须真实验收。project_id 幂等回执与可编辑轨道分离，重试不覆盖人工剪辑；另建工程保留旧工程。工程保存不等于 MP4 导出。
+- 不投影固定三阶段 Task Plan，不把未请求视频/装配作为未完成任务。通用任务清单仅追踪本次明确委托，不能以勾选代替产物。Bash 仅做无副作用的内部核算，不写临时文稿、Host 文件、扫描配置或绕过媒体工具。
+- 暂停用 Workflow paused→ended 结束本次执行，不删除记录、不使用永久 cancelled；后续重新 read 恢复。remove_job_ids 不删除实际媒体，运行只保护真实媒体目标，不锁整张画布。

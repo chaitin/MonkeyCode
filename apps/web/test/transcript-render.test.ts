@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、会话状态替身。
+ * [OUTPUT]: 验证消息交互和渲染隔离；补充消息分段不隐藏运行提示或伪装整轮结束。
+ * [POS]: 会话转录组件回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -140,6 +146,75 @@ test('the activity line is the last thing in the running turn, after a pending q
   await render({ ...view, status: 'idle' } as unknown as SessionView)
   assert.equal(activity(), null)
   assert.ok(container.querySelector('[data-message-id="a"] [data-footer]'))
+})
+
+test('a landed steer keeps the running indicator through the next assistant segment and only stops with runtime state', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { create } = createRequire(import.meta.url)('zustand')
+  const useSessions = create(() => ({}))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@monkeyai/ui/components/tooltip': { Tooltip: Passthrough, TooltipContent: () => null, TooltipTrigger: ({ render, children }: { render: React.ReactElement; children?: React.ReactNode }) => React.cloneElement(render, undefined, children) },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
+    './AssistantMessage': { AssistantMessage: () => null },
+    './ReplyFiles': { ReplyFiles: () => null },
+  })
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const { emptyView, applyMessage, applyState } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const reply = { id: 'a', role: 'assistant' as const, at: 2_000, startedAt: 1_000, parts: [{ type: 'text' as const, text: '正在修改海报流程' }] }
+  let view: SessionView = { ...emptyView('s', '/w'), status: 'running', messages: [reply] }
+  const render = async (patch: Partial<SessionView> = {}) => React.act(async () => {
+    view = { ...view, ...patch }
+    useSessions.setState({ views: { s: view } })
+    root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
+  })
+  const activity = () => container.querySelector('.message-activity')
+  await render()
+  const originalActivity = activity()
+  assert.ok(originalActivity)
+  // 引擎先回显补充消息，下一段助手正文还没到；这时可能正在整理上下文。
+  view = applyMessage(view, { sessionId: 's', eventSeq: 10, message: { id: 'u-steer-10', role: 'user', at: 3_000, origin: { type: 'steer', state: 'received' }, parts: [{ type: 'text', text: '你改完以后没有文字层和底图层了' }] } })
+  view = applyState(view, { sessionId: 's', eventSeq: 10, state: {}, messageTimings: [{ id: reply.id, startedAt: 1_000, endedAt: 3_000 }] })
+  await render()
+  assert.equal(activity(), originalActivity, '插入补充消息不能卸载运行提示')
+  assert.equal(activity()?.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
+  assert.equal(activity()?.querySelector('.message-activity-detail'), null, '用户补充消息不计入助手已输出字数')
+  const segment = container.querySelector('[data-message-id="a"] .message-time')
+  assert.match(segment?.textContent ?? '', /^session.segmentEndedAt /, '分段结束不能冒充整轮结束')
+  assert.equal(container.querySelector('.message-steer')?.textContent, 'session.steer.received')
+  // 历史快照可能先带来空助手占位，活动行仍是同一个节点。
+  const next = { id: 'a-steer-10', role: 'assistant' as const, at: 3_000, startedAt: 3_000, parts: [] }
+  await render({ messages: [...view.messages, next] })
+  assert.equal(activity(), originalActivity)
+  await render({ messages: [...view.messages.slice(0, -1), { ...next, at: 4_000, parts: [{ type: 'thought', text: '检查分层约束' }] }] })
+  assert.equal(activity(), originalActivity)
+  assert.equal(activity()?.querySelector('.message-activity-verb')?.textContent, 'session.activity.thinking')
+  for (const status of ['idle', 'interrupted', 'error'] as const) {
+    await render({ status })
+    assert.equal(activity(), null, `运行时进入 ${status} 才停止活动行`)
+    await render({ status: 'running' })
+    assert.ok(activity())
+  }
+  await render({ newerCursor: 'older-window' })
+  assert.equal(activity(), null, '历史窗口不显示当前运行提示')
+  await render({ newerCursor: null, messages: [view.messages[1]] })
+  assert.ok(activity(), '只加载到补充用户消息也要显示运行提示')
+  await render({ messages: [] })
+  assert.ok(activity(), '运行时已启动但正文未到也不能显示为空闲')
 })
 
 test('a submitting message appears as a user bubble until the authoritative echo arrives', async t => {

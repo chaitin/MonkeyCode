@@ -8,7 +8,7 @@ const fail = (code: string): never => { throw new Error(code) }
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 export function revisionPlan(production: CanvasProduction, jobId: unknown, value: unknown): ProductionRevisionPlan {
   const job = production.jobs.find(job => job.id === jobId && job.kind === 'video')
-  if (production.stage !== 'film' || !job || job.media?.kind !== 'video' || !job.members?.length) return fail('production_revision_target_unavailable')
+  if (production.kind !== 'video' || !job || job.media?.kind !== 'video' || !job.members?.length) return fail('production_revision_target_unavailable')
   if (!record(value) || Object.keys(value).some(key => !['targetJobId', 'continueFromJobId', 'instructions', 'first', 'last', 'settings', 'durationSeconds'].includes(key)) || value.targetJobId !== undefined && value.targetJobId !== jobId) return fail('production_revision_plan_invalid')
   if ((production.revisions?.length ?? 0) >= 50) return fail('production_revision_history_full')
   if (value.settings !== undefined && !record(value.settings)) return fail('production_revision_plan_invalid')
@@ -125,9 +125,6 @@ export function applyRevision(production: CanvasProduction, document: CanvasDocu
       media.references = [{ tailOfJobId: job.continuity.previousVideoJobId, role: media.mode === 'reference_image_to_video' ? 'reference_image' : 'first_frame', ...(media.mode === 'reference_image_to_video' ? { primary: true as const } : {}) }, ...media.references.filter(ref => ref.role === 'last_frame' || ['reference_audio', 'reference_video'].includes(ref.role ?? ''))]
     }
     job.dependsOn = [...new Set([...(job.members ?? []).map(member => member.shotId), ...media.references.flatMap(ref => [ref.jobId, ref.tailOfJobId]).filter((id): id is string => !!id)])]
-  }
-  for (const project of production.jobs.filter(job => job.kind === 'project')) {
-    project.nodeId = randomUUID(); project.status = 'pending'; delete project.error; delete project.submitted; delete project.approved; delete project.outputSource; delete project.referenceSources
   }
   // 保留旧图片记录，但未被新图依赖的未完成图片不能阻塞新工程或获得新授权。
   const needed = new Set(production.jobs.filter(job => job.kind !== 'image').flatMap(job => [...job.dependsOn, ...(job.media?.kind === 'video' ? job.media.references.flatMap(ref => ref.nodeId ? production.jobs.filter(image => image.nodeId === ref.nodeId).map(image => image.id) : []) : [])]))

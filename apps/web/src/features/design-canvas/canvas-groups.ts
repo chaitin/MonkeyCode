@@ -1,12 +1,12 @@
-import { MAX_CANVAS_GROUP_MEMBERS, type CanvasAtomicOperation, type CanvasNode, type CanvasOperation, type GroupCanvasNode } from '@monkeyai/protocol'
+import { isProductionRecord, MAX_CANVAS_GROUP_MEMBERS, type CanvasAtomicOperation, type CanvasNode, type CanvasOperation, type GroupCanvasNode } from '@monkeyai/protocol'
 
 export function canvasScopeNodes(nodes: CanvasNode[], groupId?: string): CanvasNode[] {
-  return nodes.filter(node => (node.groupId ?? undefined) === groupId)
+  return nodes.filter(node => !isProductionRecord(node) && (node.groupId ?? undefined) === groupId)
 }
 
 export function canvasSelectedContentNodes(nodes: CanvasNode[], nodeIds: string[]) {
   const selected = new Set(nodeIds)
-  return nodes.filter((node): node is Exclude<CanvasNode, GroupCanvasNode> => node.type !== 'group' && (selected.has(node.id) || node.groupId !== undefined && selected.has(node.groupId)))
+  return nodes.filter((node): node is Exclude<CanvasNode, GroupCanvasNode> => node.type !== 'group' && !isProductionRecord(node) && (selected.has(node.id) || node.groupId !== undefined && selected.has(node.groupId)))
 }
 
 export function createCanvasGroup(nodes: CanvasNode[], memberIds: string[], scale: number, id: string): CanvasOperation {

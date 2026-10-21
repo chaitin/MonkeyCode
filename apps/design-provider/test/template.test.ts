@@ -217,7 +217,7 @@ test('session creation prepares selected PPTX template before the first turn', a
   const context = JSON.parse(readFileSync(join(path, 'design-context.json'), 'utf8'))
   assert.equal(readFileSync(join(runtime.workspace, context.templateResources.path, 'slides.pptx'), 'utf8'), 'deck')
   assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /Save the finished presentation as a \.pptx file/)
-  assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /PPTX task, not a poster/)
+  assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /full PPTX workflow regardless of the initial workspace type; do not treat it as a poster/)
   assert.equal(f.calls.length, 2)
 })
 

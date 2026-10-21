@@ -7,13 +7,21 @@ export interface PosterFont {
   script: 'cjk' | 'latin' | 'mixed'
 }
 
-/** Stable catalog for poster/font pickers. CSS registration lives in poster-fonts.css. */
+/**
+ * Stable catalog for poster/font pickers. CSS registration lives in poster-fonts.css.
+ * 顺序即选择器顺序：先列支持汉字的字族（script 为 cjk/mixed），再列仅拉丁字族，
+ * 这样不依赖组件再做二次排序也能保持“中文一组、英文一组”。
+ */
 export const POSTER_FONTS: readonly PosterFont[] = [
   { family: 'MiSans VF', label: 'MiSans', category: 'sans', script: 'mixed' },
   { family: 'Noto Serif SC', label: '思源宋体 / Noto Serif SC', category: 'serif', script: 'mixed' },
+  { family: 'Smiley Sans', label: '得意黑 Smiley Sans', category: 'cjk-display', script: 'cjk' },
+  { family: 'Alimama DongFangDaKai', label: '阿里妈妈东方大楷', category: 'cjk-display', script: 'cjk' },
   { family: 'ZCOOL KuaiLe', label: '站酷快乐体', category: 'cjk-display', script: 'cjk' },
   { family: 'ZCOOL QingKe HuangYou', label: '站酷庆科黄油体', category: 'cjk-display', script: 'cjk' },
   { family: 'ZCOOL XiaoWei', label: '站酷小薇体', category: 'cjk-display', script: 'cjk' },
+  { family: 'LXGW WenKai Lite', label: '霞鹜文楷', category: 'serif', script: 'cjk' },
+  { family: 'LXGW Marker Gothic', label: '霞鹜漫黑', category: 'handwriting', script: 'cjk' },
   { family: 'Ma Shan Zheng', label: '马善政毛笔楷书', category: 'handwriting', script: 'cjk' },
   { family: 'Liu Jian Mao Cao', label: '刘建毛草', category: 'handwriting', script: 'cjk' },
   { family: 'Zhi Mang Xing', label: '志莽行书', category: 'handwriting', script: 'cjk' },

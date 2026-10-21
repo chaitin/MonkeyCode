@@ -89,7 +89,10 @@ test('the playback bar splits the rail from the transport bar and keeps the read
   await choose(button('工程分辨率'), '9:16')
   assert.match(button('工程分辨率').textContent!, /1080:1920/)
   assert.equal(dirty, true, '改分辨率跟改片段一样算未保存')
-  await React.act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === '保存工程')!.click())
+  const saveButton = [...container.querySelectorAll('button')].find(item => item.textContent === '保存')!
+  assert.ok(saveButton, '保存入口只显示「保存」')
+  assert.equal(saveButton.querySelector('svg path')!.getAttribute('d'), 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2ZM7 3v6h10V3M7 21v-8h10v8', '使用保存图标，不使用对勾')
+  await React.act(async () => saveButton.click())
   assert.deepEqual(saved, [{ durationMs: 6_000, size: { width: 1_080, height: 1_920 } }])
   assert.equal(dirty, false, '保存后不再算未保存')
   // 缩放只看画面：舞台整体缩放，可视区负责裁掉溢出。
@@ -213,6 +216,19 @@ test('manual project playback is audible and survives pointer leave, but manual 
   await f.tick(6_100)
   assert.equal(f.playing(), false, '主动播放不循环')
   assert.equal(f.slider().value, '0')
+})
+
+for (const kind of ['video', 'audio'] as const) test(`seeking during manual ${kind} project playback continues from the new position`, async t => {
+  const f = await hoverPlayer(t, kind)
+  await f.toggle()
+  await f.tick(1_000)
+  await typeInto(f.slider(), '4000')
+  await f.tick(100)
+  assert.equal(f.slider().value, '4100', '播放推进不能把拖动后的进度拉回旧位置')
+  assert.equal(f.playing(), true)
+  await typeInto(f.slider(), '500')
+  await f.tick(100)
+  assert.equal(f.slider().value, '600', '向前回拖也从新位置继续播放')
 })
 
 test('seeking stops project hover preview until the next pointer entry', async t => {

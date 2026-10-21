@@ -18,7 +18,7 @@
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
 - `accounts.test.mjs`：验证账号凭据生命周期、确认返回及窗口恢复；地址变化使用真实设备绑定模块验证监督器重启，后台密钥重试静默。
-- `app-menu.test.mjs`：应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案；Windows / Linux 只留快捷键用的几组。
+- `app-menu.test.mjs`：应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案；Windows / Linux 只留快捷键用的几组。装配比较结构与回调类型，不要求新建函数引用相等；官网回调通过 shell 打开带 Help 来源的入口。
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `upload-transfer.test.mjs`：真实附件快照、重启恢复、目标隔离、HTTP/HTTPS 分块字节、逐块换票与进度回调（监听器抛错不中断传输）和关闭中断。
@@ -78,6 +78,8 @@
 - `pptx-export-smoke.mjs`：真实 Electron 和本机 Office 服务导出/渲染两页，中英文标题正文保留原生文字；未修改及重载后文件/报告复用且不创建离屏窗口，校对后预览及报告缺失/检查不可用时不重导出或重复复检，主动校对恢复报告但不重导出，HTML/CSS/图片修改或输出丢失后重新生成；多页批量修改期间不导出，统一请求只重导出一次；注入检查异常仍返回真实可编辑文件，报告失效且复检提前失败后修改 CSS/图片仍重导出并验证真实文字新色值，恢复检查不重复生成，只用临时工作区和 profile。
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；主题色只校验标识形状，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
+- `poster-fonts.test.mjs`：验证字体声明解析不把中文显示名当字族，unicode-range 能区分中文与拉丁切片，声明残缺时直接失败。
+- `poster-fonts.browser.mjs`：真实 Chromium 验证海报字体按实际文本注入后在原文本节点生效；缺字回退、字体未加载和普通系统字体不被误判，核验探针清理干净。
 - `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
 - `preview-page-turn.test.mjs`：验证 preview-page-turn 的行为。
 - `renderer-recovery.test.mjs`：每隔十分钟 OOM 一次：每次都是新的一轮，永远原地重载，而不是白屏。

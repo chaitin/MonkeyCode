@@ -337,6 +337,7 @@ export default {
     executionStatus: { completed: 'Completed', failed: 'Call failed', running: 'Running', unfinished: 'Unfinished' },
     thinkingDepth: 'Thinking depth',
     endedAt: 'Ended {{time}}',
+    segmentEndedAt: 'This segment ended {{time}}',
     duration: { label: 'Took {{duration}}', hours: '{{count}}h', minutes: '{{count}}m', seconds: '{{count}}s', underSecond: 'under 1s' },
     activity: {
       working: 'Working…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',

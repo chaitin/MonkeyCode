@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎、runtime、模型剧本与 MCP 能力替身。
- * [OUTPUT]: 验证专家资源、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
+ * [OUTPUT]: 验证专家资源、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
  * [POS]: 专家发布与实际执行的端到端契约；生产生命周期测试不提交媒体任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,12 +47,150 @@ test('an expert package brought by a capability (the bundled design expert) is a
   assert.ok(!skills.some((item) => item.reason === 'duplicate_skill_name'))
 })
 
-test('both bundled production workflows start through native Skill and Workflow tools and can restart after pausing', { timeout: 120_000 }, async t => {
+test('native logo workflow asks for optional references and continues in the same turn without locking generation', { timeout: 120_000 }, async t => {
+  if (!requireEngine(t)) return
+  for (const mode of ['confirmed_absent', 'question_answered', 'reference_retry'] as const) await t.test(mode, async t => {
+    const unreadable = mode === 'reference_retry', ask = mode === 'question_answered'
+    let questionCount = 0
+    const advance = (outcome: string): ToolCall => ({ name: 'Workflow', arguments: { action: 'complete_step', outcome, evidence: 'Logo reference branch contract; tools are loopback-only stubs and generate no real media.' } })
+    const script: Array<{ call: ToolCall; result: RegExp }> = [
+      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /action=select_route/ },
+      { call: { name: 'Workflow', arguments: { action: 'select_route', route: 'logo' } }, result: /current_step=brand-brief/ },
+      { call: advance('ready'), result: /current_step=analyze-logo-reference/ },
+      { call: advance('missing_reference'), result: /outcome "missing_reference" is not allowed/ },
+      { call: { name: 'Workflow', arguments: { action: 'status' } }, result: /current_step=analyze-logo-reference/ },
+      ...(unreadable ? [{ call: advance('reference_unreadable'), result: /current_step=analyze-logo-reference/ }] : []),
+      ...(ask ? [{ call: { name: 'AskUserQuestion', arguments: { questions: [{
+        header: 'Logo 参考', question: '你有希望参考的 Logo 图片吗？', multiSelect: false,
+        options: [
+          { label: '没有参考图，直接设计', description: '根据品牌资料探索设计方向' },
+          { label: '有参考图，我来提供', description: '先提供图片，再分析参考并设计' },
+        ],
+      }] } }, result: /没有参考图，直接设计/ }] : []),
+      { call: advance(unreadable ? 'ready' : 'no_reference'), result: /current_step=inspect-canvas/ },
+      { call: advance('explore'), result: /current_step=search-logo-templates/ },
+      { call: advance('ready'), result: /current_step=plan-directions/ },
+      { call: advance('ready'), result: /current_step=create-concept-artifact/ },
+      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-canvas__canvas_create_html', limit: 1 } }, result: /mcp__monkeyai-canvas__connect/ },
+      { call: { name: 'mcp__monkeyai-canvas__connect', arguments: {} }, result: /Connected to MCP server monkeyai-canvas/ },
+      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-canvas__canvas_create_html', limit: 1 } }, result: /mcp__monkeyai-canvas__canvas_create_html/ },
+      { call: { name: 'mcp__monkeyai-canvas__canvas_create_html', arguments: { title: 'Logo branch contract' } }, result: /Logo branch contract/ },
+      { call: advance('html_created'), result: /current_step=build-concepts/ },
+      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-media__media_generate_image', limit: 1 } }, result: /mcp__monkeyai-media__connect/ },
+      { call: { name: 'mcp__monkeyai-media__connect', arguments: {} }, result: /Connected to MCP server monkeyai-media/ },
+      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-media__media_generate_image', limit: 1 } }, result: /mcp__monkeyai-media__media_generate_image/ },
+      { call: { name: 'mcp__monkeyai-media__media_generate_image', arguments: { prompt: 'Logo branch contract' } }, result: /Logo branch contract/ },
+      { call: advance('cancelled'), result: /Workflow is cancelled/ },
+    ]
+    const results: string[] = []
+    const live = await liveRuntime(t, { turn: (body, step) => {
+      if (step > 1) results.push(lastToolResult(body))
+      const entry = script[step - 1]
+      return entry ? [entry.call] : 'Logo reference branches verified with loopback-only tools.'
+    } })
+    const bundle = JSON.parse(readFileSync(join(DESIGN_EXPERT, 'bundle.json'), 'utf8')) as { requires: { host_tools: string[] } }
+    const mcp = await startMcpServer([...bundle.requires.host_tools, 'media_generate_image'])
+    t.after(() => mcp.close())
+    await registerCapability(live.rt, {
+      schema_version: 1, kind: 'capability', id: 'design', version: '1.0.0',
+      provides: {
+        mcp: [
+          { name: 'monkeyai-canvas', url: mcp.base + '/mcp/canvas', headers: {}, agent: true, tools: bundle.requires.host_tools },
+          { name: 'monkeyai-media', url: mcp.base + '/mcp/media', headers: {}, agent: true, tools: ['media_generate_image'] },
+        ],
+        experts: [{ id: DESIGN_EXPERT_ID, path: DESIGN_EXPERT }],
+      },
+      session: { profiles: { default: {} } },
+    })
+    await live.page.request('_monkeyai/config/sync', {})
+    const { sessionId } = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
+    live.page.handle('_monkeyai/session/question', params => {
+      questionCount += 1
+      const [question] = params.questions as Array<{ header: string; question: string }>
+      assert.equal(question?.header, 'Logo 参考')
+      assert.equal(mcp.requests.filter(request => request.method === 'tools/call').length, 0, 'generation waits for the real native question answer')
+      return { answers: [{ header: question!.header, question: question!.question, selected: ['没有参考图，直接设计'] }] }
+    })
+    const outcome = await prompt(live.page, sessionId, 'Verify optional Logo reference questions and loopback-only write gates; the test client answers, no real media generation.')
+    assert.deepEqual(live.model.errors, [])
+    assert.equal(outcome.stopReason, 'end_turn')
+    assert.equal(results.length, script.length)
+    assert.equal(questionCount, ask ? 1 : 0, 'ask only when reference intent is unknown; answer and generate within one prompt')
+    for (const [index, entry] of script.entries()) assert.match(results[index]!, entry.result, `step ${index}: ${JSON.stringify(entry.call.arguments)}`)
+    const calls = mcp.requests.filter(request => request.method === 'tools/call')
+    assert.deepEqual(calls.map(request => (request.params as { name: string }).name), ['canvas_create_html', 'media_generate_image'], 'both writes must reach the local stub instead of being blocked as cancelled')
+  })
+})
+
+test('native logo selection preserves all candidates and rerolls templates or fallback through a dedicated option', { timeout: 120_000 }, async t => {
+  if (!requireEngine(t)) return
+  for (const count of [4, 6]) await t.test(`${count} candidates plus reroll`, async t => {
+    const advance = (outcome: string): ToolCall => ({ name: 'Workflow', arguments: { action: 'complete_step', outcome, evidence: 'Branch-only contract fixture; no real concepts, artifacts or paid media are produced.' } })
+    const question = {
+      header: '选案', question: '选择一个方案继续，还是换一批？', multiSelect: false,
+      options: [
+        ...Array.from({ length: count }, (_, i) => ({ label: `${String.fromCharCode(65 + i)} 方案`, description: '概念方案契约测试选项' })),
+        { label: '换一批', description: '保留当前批次并探索新方向' },
+      ],
+    }
+    const script: Array<{ call: ToolCall; result: RegExp }> = [
+      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /action=select_route/ },
+      { call: { name: 'Workflow', arguments: { action: 'select_route', route: 'logo' } }, result: /current_step=brand-brief/ },
+      { call: advance('ready'), result: /current_step=analyze-logo-reference/ },
+      { call: advance('no_reference'), result: /current_step=inspect-canvas/ },
+      { call: advance('explore'), result: /current_step=search-logo-templates/ },
+      { call: advance(count === 4 ? 'ready' : 'fallback'), result: count === 4 ? /current_step=plan-directions/ : /current_step=plan-fallback-directions/ },
+      { call: advance('ready'), result: /current_step=create-concept-artifact/ },
+      { call: advance('html_created'), result: /current_step=build-concepts/ },
+      { call: advance('ready'), result: /current_step=commit-concepts/ },
+      { call: advance('committed'), result: /current_step=select-direction/ },
+      { call: { name: 'AskUserQuestion', arguments: { questions: [question] } }, result: /换一批/ },
+      { call: advance(count === 4 ? 'reroll_templates' : 'reroll_fallback'), result: count === 4 ? /current_step=search-logo-templates/ : /current_step=plan-fallback-directions/ },
+      { call: advance('cancelled'), result: /Workflow is cancelled/ },
+    ]
+    const results: string[] = []
+    const live = await liveRuntime(t, { turn: (body, step) => {
+      if (step > 1) results.push(lastToolResult(body))
+      return script[step - 1] ? [script[step - 1]!.call] : 'Logo reroll contract verified without real generation.'
+    } })
+    const bundle = JSON.parse(readFileSync(join(DESIGN_EXPERT, 'bundle.json'), 'utf8')) as { requires: { host_tools: string[] } }
+    const mcp = await startMcpServer([...bundle.requires.host_tools, 'media_generate_image'])
+    t.after(() => mcp.close())
+    await registerCapability(live.rt, {
+      schema_version: 1, kind: 'capability', id: 'design', version: '1.0.0',
+      provides: {
+        mcp: [
+          { name: 'monkeyai-canvas', url: mcp.base + '/mcp/canvas', headers: {}, agent: true, tools: bundle.requires.host_tools },
+          { name: 'monkeyai-media', url: mcp.base + '/mcp/media', headers: {}, agent: true, tools: ['media_generate_image'] },
+        ],
+        experts: [{ id: DESIGN_EXPERT_ID, path: DESIGN_EXPERT }],
+      },
+      session: { profiles: { default: {} } },
+    })
+    await live.page.request('_monkeyai/config/sync', {})
+    const { sessionId } = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
+    let questions = 0
+    live.page.handle('_monkeyai/session/question', params => {
+      questions += 1
+      const [actual] = params.questions as typeof question[]
+      assert.deepEqual(actual, question, 'the native question must retain all four/six candidates plus reroll')
+      return { answers: [{ header: question.header, question: question.question, selected: ['换一批'] }] }
+    })
+    const outcome = await prompt(live.page, sessionId, 'Verify native Logo reroll choices and transitions with known no-reference intent; do not generate any real media.')
+    assert.deepEqual(live.model.errors, [])
+    assert.equal(outcome.stopReason, 'end_turn')
+    assert.equal(questions, 1)
+    assert.equal(results.length, script.length)
+    for (const [i, entry] of script.entries()) assert.match(results[i]!, entry.result, `step ${i}`)
+    assert.equal(mcp.requests.filter(request => request.method === 'tools/call').length, 0, 'reroll branch testing never generates or vectorizes real media')
+  })
+})
+
+test('bundled storyboard workflow starts through native Skill and Workflow tools and can restart after pausing', { timeout: 120_000 }, async t => {
   if (!requireEngine(t)) return
   const runs = [
     { skill: 'short-drama-storyboard-workflow', route: 'storyboard' },
-    { skill: 'short-drama-video-workflow', route: 'film' },
-    { skill: 'short-drama-video-workflow', route: 'film' },
+    { skill: 'short-drama-storyboard-workflow', route: 'storyboard' },
   ]
   const calls: ToolCall[] = runs.flatMap(({ skill, route }) => [
     { name: 'Skill', arguments: { skill } },
@@ -93,15 +231,10 @@ test('both bundled production workflows start through native Skill and Workflow 
     const offset = index * 5
     assert.match(results[offset]!, /action=select_route/, 'Skill must actually activate the workflow, not just publish its files')
     assert.match(results[offset + 1]!, new RegExp(`route=${route} current_step=inspect`))
-    assert.match(results[offset + 1]!, /原生制作公共协议/, 'the shared step skill is automatically loaded for either owner')
+    assert.match(results[offset + 1]!, /# Skill: short-drama-production-protocol/, 'the shared protocol is automatically loaded for storyboard steps')
     assert.doesNotMatch(results[offset + 1]!, /failed to load|cannot load internal skill/)
     assert.match(results[offset + 2]!, new RegExp(`route=${route} current_step=plan`))
     assert.doesNotMatch(results[offset + 2]!, /failed to load|cannot load internal skill/)
-    if (route === 'film') {
-      assert.match(results[offset + 2]!, /先核算完整表演与两端剪辑余量/)
-      assert.match(results[offset + 2]!, /read.recovery.video_grouping/)
-      assert.match(results[offset + 2]!, /交付单位是 video job/)
-    }
     assert.match(results[offset + 3]!, new RegExp(`route=${route} current_step=pause`))
     assert.match(results[offset + 4]!, /Workflow is completed/)
   }

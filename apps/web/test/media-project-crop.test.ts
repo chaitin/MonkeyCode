@@ -109,7 +109,7 @@ test('裁剪拖动与比例切换只改局部草稿；应用、尺寸、撤销�
   await click('撤销')
   assert.equal(host.querySelector<HTMLElement>('.media-project-player-stage')!.dataset.projectWidth, '800')
   assert.equal(host.querySelector<HTMLButtonElement>('[aria-label="撤销"]')!.disabled, true)
-  await click('重做'); await click('保存工程')
+  await click('重做'); await click('保存')
   assert.deepEqual((saved[0]!.clips[0] as any).transform.crop, { x: .25, y: 0, width: .5, height: 1 })
   assert.deepEqual(savedSize, { width: 400, height: 400 })
   assert.equal('transform' in clip, false)

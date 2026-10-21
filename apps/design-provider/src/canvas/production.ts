@@ -1,21 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { isAbsolute, join, relative, sep } from 'node:path'
-import { lstatSync, realpathSync } from 'node:fs'
-import { productionActiveChain, productionDependencyIds, productionBlockingContinuityIssues, productionVideoOrder, productionVideoCapturable, productionVideoInput, productionVideoDecision, productionVideoTail, productionTailCaptureMs, sameProductionVideoInput, productionDurationSource, validDurationRecommendation, productionContinuityIssues, productionMediaPrompt, parseProduction, productionOutput, productionStage, productionState, productionStoryboardRoot, productionVideoBlockReason, productionExecution, productionResultUnknown, productionNeedsImageReview, productionPlanEntries, productionDurationIssues, productionTimingState, shotTimingIssues, normalizeStoryboardDuration, validProductionDuration, validTimingBudget, type ProductionConfirmation, type ModelListing, productionDurationAnswer, type ProductionTimingIssue, type CanvasAtomicOperation, type CanvasDocument, type CanvasGenerationInput, type CanvasNode, type CanvasOperation, type CanvasProduction, type ProductionJob, type ProductionReference, type TextCanvasNode } from '@monkeyai/protocol'
+import { productionStoryboardPlanScope, productionInputDurationJob, productionActiveChain, productionDependencyIds, productionBlockingContinuityIssues, productionVideoOrder, productionVideoDecision, productionVideoTail, productionDurationSource, validDurationRecommendation, productionContinuityIssues, productionMediaPrompt, parseProduction, productionOutput, productionState, productionExecution, productionResultUnknown, productionNeedsImageReview, productionDurationIssues, productionTimingState, shotTimingIssues, validProductionDuration, validTimingBudget, type ProductionConfirmation, type ModelListing, productionDurationAnswer, type ProductionTimingIssue, type CanvasAtomicOperation, type CanvasDocument, type CanvasGenerationInput, type CanvasNode, type CanvasOperation, type CanvasProduction, type ProductionJob, type ProductionReference, type TextCanvasNode } from '@monkeyai/protocol'
 import type { ImageModelConfig } from '@monkeyai/protocol'
 import type { DesignSessions } from '../sessions.ts'
 import type { DesignCanvasService } from './service.ts'
 import type { CanvasGenerationService } from './generation.ts'
-import { composeMediaProject } from './composition.ts'
-import { normalizeScriptTargetDuration } from '@monkeyai/protocol'
 import { placementNear, textPlacementNear } from './source-placement.ts'
 import { buildProductionConfirmation, productionVideoAnswers, productionVideoModeAnswer, videoSettingChoices, type ProductionVideoConfig } from './production-questions.ts'
 import { planStoryGroup, storyGroupNodeId, type StoryGroupInput } from './story-groups.ts'
 import { applyCanvasOperation } from './store.ts'
-import { ensureProductionProject, productionGenerationIssues, productionPlanIssues, productionVideoDurationOptions, repairProductionVideoStrategy } from './production-plan.ts'
+import { productionGenerationIssues, productionPlanIssues, productionVideoDurationOptions, repairProductionVideoStrategy } from './production-plan.ts'
 import { productionStartVideo, productionStartMatches } from '@monkeyai/protocol'
-import { applySegmentStart, segmentStartConfirmation, segmentStartOptions } from './production-start.ts'
+import { applySegmentStart, segmentStartAnswer, segmentStartConfirmation } from './production-start.ts'
 import { alignRevisionEnd, applyRevision, assertRevisionCapabilities, bindRevisionAudio, revisionConfirmation, revisionFrameInputs, revisionPlan } from './production-revision.ts'
 import { sameProductionRevisionFrame, type ProductionRevisionFrameInput } from '@monkeyai/protocol'
 
@@ -33,39 +29,27 @@ const manifest = (document: CanvasDocument, rootId: string) => {
   return { root, production: structuredClone(root.production) }
 }
 const task = (production: CanvasProduction, jobId: unknown) => production.jobs.find(job => job.id === jobId) ?? fail('production_job_not_found')
-const scriptNode = (document: CanvasDocument, production: CanvasProduction) => source(document, production.jobs.find(job => job.kind === 'script')!.nodeId)
+const scriptNode = (document: CanvasDocument, production: CanvasProduction) => {
+  const job = production.jobs.find(job => job.kind === 'script')!
+  const node = document.nodes.find(node => node.id === job.nodeId && node.type === 'text') as TextCanvasNode | undefined
+  const content = job.inputContent ?? job.adoptedContent ?? node?.content ?? fail('production_source_unavailable')
+  return { ...(node ?? source(document, production.id)), id: job.nodeId, content }
+}
 const dependenciesReady = (job: ProductionJob, production: CanvasProduction, document: CanvasDocument) => productionDependencyIds(production, job).every(id => {
   const dependency = task(production, id)
-  return dependency.status === 'completed' && productionOutput(dependency, document.nodes)
+  if (production.kind === 'storyboard' && job.kind === 'storyboard' && dependency.kind === 'plan') return true
+  return dependency.inputContent !== undefined || dependency.status === 'completed' && productionOutput(dependency, document.nodes)
 })
 const requireCurrent = (root: TextCanvasNode, document: CanvasDocument) => {
   if (productionState(root, document).stale) fail('production_inputs_changed')
-}
-
-/** 只允许与原快照内容等价的镜长元数据修订，不放行剧本、素材或正文变化。 */
-const timingRepairState = (root: TextCanvasNode, document: CanvasDocument) => {
-  const production = structuredClone(root.production!)
-  let changed = false
-  for (const snapshot of production.storyboardSnapshots ?? []) {
-    const node = document.nodes.find(item => item.id === snapshot.nodeId)
-    if (node?.type !== 'text') return undefined
-    if (node.content === snapshot.content) continue
-    const job = production.jobs.find(item => item.kind === 'storyboard' && item.nodeId === node.id)
-    if (!job || !validProductionDuration(job.durationMs)) return undefined
-    const normalized = normalizeStoryboardDuration(snapshot.content, job.durationMs)
-    if (normalized === undefined || normalized !== normalizeStoryboardDuration(node.content, job.durationMs)) return undefined
-    snapshot.content = node.content
-    changed = true
-  }
-  return { root: { ...root, production }, changed }
 }
 
 const confirmationFingerprint = (root: TextCanvasNode, document: CanvasDocument) => {
   const { confirmation: _confirmation, revision: _revision, ...production } = root.production!
   // 直接编辑文稿或替换素材不一定增加制作 revision，同时绑定实际输入。
   const ids = new Set([root.id, ...root.production!.jobs.map(job => job.nodeId), ...root.production!.jobs.flatMap(job => job.videoReview?.tailFrame ? [job.videoReview.tailFrame.nodeId] : []), ...root.production!.jobs.flatMap(job => job.media?.kind === 'image' ? job.media.reference?.nodeId ? [job.media.reference.nodeId] : [] : job.media?.references.flatMap(ref => ref.nodeId ? [ref.nodeId] : []) ?? [])])
-  const inputs = document.nodes.filter(node => ids.has(node.id)).map(node => ({ id: node.id, type: node.type, ...(node.type === 'text' ? { content: node.content } : 'source' in node ? { source: node.source, ...(node.type === 'video' ? { durationMs: node.durationMs, trimStartMs: node.trimStartMs ?? 0, trimEndMs: node.trimEndMs ?? node.durationMs } : {}) } : {}) }))
-  return createHash('sha256').update(JSON.stringify({ content: root.content, production, inputs })).digest('hex')
+  const inputs = document.nodes.filter(node => ids.has(node.id) && !root.production!.jobs.some(job => job.nodeId === node.id && job.inputContent !== undefined)).map(node => ({ id: node.id, type: node.type, ...(node.type === 'text' ? { content: node.content } : 'source' in node ? { source: node.source, ...(node.type === 'video' ? { durationMs: node.durationMs, trimStartMs: node.trimStartMs ?? 0, trimEndMs: node.trimEndMs ?? node.durationMs } : {}) } : {}) }))
+  return createHash('sha256').update(JSON.stringify({ production, inputs })).digest('hex')
 }
 
 function fillImagePlanParameters(parameters: Record<string, unknown>, config: ImageModelConfig | null) {
@@ -85,7 +69,17 @@ function fillImagePlanParameters(parameters: Record<string, unknown>, config: Im
   fail(`unsupported_media_parameter_combination:quality=${parameters.quality ?? config?.default_quality},aspect_ratio=${parameters.aspect_ratio ?? config?.default_aspect_ratio}`)
 }
 
-/** 三阶段记录与产物一起原子落盘；付费请求复用持久媒体任务，而不是重发提示词。 */
+/** 独立操作与产物一起原子落盘；付费请求复用持久媒体任务，而不是重发提示词。 */
+const storyboardVideoPlanId = (groupId: string) => `video-plan-${createHash('sha256').update(groupId).digest('hex').slice(0, 32)}`
+const isStoryboardVideoPlan = (job: ProductionJob) => job.kind === 'plan' && Boolean(job.storyboardGroupId) && job.id === storyboardVideoPlanId(job.storyboardGroupId!)
+function storyboardVideoPlanInput(document: CanvasDocument, root: TextCanvasNode, job: ProductionJob) {
+  const group = document.nodes.find(node => node.type === 'group' && node.id === job.storyboardGroupId)
+  const scope = productionStoryboardPlanScope(document, group?.id ?? '')
+  const shotIds = scope.nodeIds.map(id => root.production!.jobs.find(job => job.nodeId === id && job.kind === 'storyboard')?.id)
+  const valid = scope.root?.id === root.id && !scope.blockedReason && isDeepStrictEqual(shotIds, job.dependsOn)
+  return { group, scope, valid, blockedReason: scope.blockedReason ?? (valid ? undefined : '分镜组成员或镜序已变化，请重新点击生成视频制作方案') }
+}
+
 export class CanvasProductionService {
   private readonly active = new Map<string, Promise<Record<string, unknown>>>()
   private readonly canvas: DesignCanvasService
@@ -119,12 +113,11 @@ export class CanvasProductionService {
     const result = await this.execute(sessionId, args, user, progress, confirmation)
     if (['write', 'review_timing', 'recommend_duration'].includes(String(args.action))) {
       // 保存不等于采用：直接返回确认入口，避免只拿到 completed 文稿就继续下游。
-      return { ...result, ...await this.call(sessionId, { root_id: args.root_id, action: 'read' }) }
+      return { ...result, ...await this.call(sessionId, { root_id: args.root_id, action: 'read', job_id: args.job_id }) }
     }
-    if (['read', 'plan', 'run', 'resume_version', 'approve', 'answer_confirmation', 'accept_segment', 'reject_segment', 'select_segment', 'continue_segment', 'preview_film'].includes(String(args.action)) && typeof args.root_id === 'string') {
+    if (['read', 'plan', 'run', 'resume_version', 'approve', 'answer_confirmation', 'select_segment'].includes(String(args.action)) && typeof args.root_id === 'string') {
       const grouped = await this.groupMedia(sessionId, args.root_id)
       result.document = grouped.document
-      if (grouped.repaired) return { ...result, ...await this.call(sessionId, { root_id: args.root_id, action: 'read' }), ...(grouped.errors.length ? { grouping_errors: grouped.errors } : {}) }
       if (grouped.errors.length) result.grouping_errors = grouped.errors
     }
     return result
@@ -134,67 +127,16 @@ export class CanvasProductionService {
   private async groupMedia(sessionId: string, rootId: string) {
     let { document } = await this.canvas.get(sessionId)
     const root = document.nodes.find(node => node.id === rootId)
-    let production = root?.type === 'text' ? root.production : undefined
+    const production = root?.type === 'text' ? root.production : undefined
     const sourceId = production?.jobs.find(job => job.kind === 'script')?.nodeId
     const errors: Array<{ kind: StoryGroupInput['kind']; segment_id?: string; error: string }> = []
-    if (!production || !sourceId || !document.nodes.some(node => node.id === sourceId && node.type === 'text')) return { document, errors, repaired: false }
-    let repaired = false
+    if (!production || !sourceId || !document.nodes.some(node => node.id === sourceId && node.type === 'text')) return { document, errors }
     const videos = productionVideoOrder(production)
     const selectedId = production.selectedVideoJobId ?? videos[0]?.id
-    const scriptTitle = document.nodes.find(node => node.id === sourceId)?.title?.trim().slice(0, 100) || '短剧'
-    const futureGroups = videos.flatMap((job, index) => {
-      if (!index || job.id === selectedId || job.status !== 'pending' || job.submitted || job.outputSource || job.approved || job.startChoice || job.previousAttempts?.length || document.nodes.some(node => node.id === job.nodeId)) return []
-      const id = storyGroupNodeId({ source_node_id: sourceId, kind: 'clips', segment_id: `segment-${index + 1}` })
-      const title = `${scriptTitle} · 片段 ${String(index + 1).padStart(2, '0')}`
-      const group = document.nodes.find(node => node.id === id && node.type === 'group' && node.title === title && !node.locked && !node.groupId)
-      return group && !document.nodes.some(node => node.groupId === id) ? [{ id, title }] : []
-    })
-    const bindings = production.jobs.filter(job => job.kind === 'video').flatMap(job => {
-      const node = document.nodes.find(node => node.id === job.nodeId && node.type === 'video')
-      const group = document.nodes.find(group => group.id === node?.groupId && group.type === 'group')
-      const legacyId = storyGroupNodeId({ source_node_id: sourceId, kind: 'clips', segment_id: job.id })
-      return group?.id === legacyId && job.segmentGroupId !== group.id ? [{ jobId: job.id, nodeId: job.nodeId, groupId: group.id }] : []
-    })
-    if (bindings.length || futureGroups.length) {
-      try {
-        const result = await this.mutate(sessionId, rootId, production.revision, (latest, _root, current) => {
-          const operations: CanvasAtomicOperation[] = []
-          const pending = current.confirmation
-          const validConfirmation = pending?.fingerprint === confirmationFingerprint(_root, latest)
-          for (const candidate of futureGroups) {
-            if (latest.nodes.some(node => node.id === candidate.id && node.type === 'group' && node.title === candidate.title && !node.locked && !node.groupId) && !latest.nodes.some(node => node.groupId === candidate.id)) operations.push({ type: 'node.delete', nodeId: candidate.id })
-          }
-          for (const binding of bindings) {
-            const job = current.jobs.find(job => job.id === binding.jobId && job.nodeId === binding.nodeId)
-            if (!job || !latest.nodes.some(node => node.id === job.nodeId && node.groupId === binding.groupId)) continue
-            const oldGroup = latest.nodes.find(node => node.id === job.segmentGroupId && node.type === 'group')
-            const index = productionVideoOrder(current).findIndex(video => video.id === job.id)
-            const duplicateId = storyGroupNodeId({ source_node_id: sourceId, kind: 'clips', segment_id: `segment-${index + 1}` })
-            const scriptTitle = latest.nodes.find(node => node.id === sourceId)?.title?.trim().slice(0, 100) || '短剧'
-            if (oldGroup?.id === duplicateId && oldGroup.title === `${scriptTitle} · 片段 ${String(index + 1).padStart(2, '0')}` && !oldGroup.locked && !oldGroup.groupId && !latest.nodes.some(node => node.groupId === oldGroup.id) && !current.jobs.some(other => other.id !== job.id && other.segmentGroupId === oldGroup.id)) operations.push({ type: 'node.delete', nodeId: oldGroup.id })
-            job.segmentGroupId = binding.groupId
-          }
-          // 只修UI归属和空组，不改变任何媒体输入；保留原本有效的确认，避免把用户答案误报为失效。
-          if (pending && validConfirmation) {
-            pending.revision = current.revision + 1
-            pending.fingerprint = confirmationFingerprint(_root, latest)
-          }
-          return operations
-        })
-        document = result.document
-        production = manifest(document, rootId).production
-        repaired = true
-      } catch (error) {
-        const reason = record(error) && record(error.data) && typeof error.data.reason === 'string' ? error.data.reason : error instanceof Error ? error.message : String(error)
-        errors.push({ kind: 'clips', error: reason.slice(0, 2000) })
-        return { document, errors, repaired }
-      }
-    }
     const groups: StoryGroupInput[] = []
     const boundGroups = new Map<StoryGroupInput, string | undefined>()
     const assigned = new Set<string>()
     const byId = new Map(document.nodes.map(node => [node.id, node]))
-    const storyboardGroupId = storyGroupNodeId({ source_node_id: sourceId, kind: 'storyboards' })
     const add = (group: StoryGroupInput, id: string | undefined) => {
       const node = id ? byId.get(id) : undefined
       if (!node || node.groupId || assigned.has(node.id) || (node.type !== 'image' && node.type !== 'video') || !node.empty && !node.source || group.kind !== 'clips' && (node.type !== 'image' || node.empty)) return
@@ -213,16 +155,6 @@ export class CanvasProductionService {
       if (video.id !== selectedId && !byId.has(video.nodeId) && !video.previousAttempts?.some(attempt => byId.has(attempt.nodeId)) && !(video.segmentGroupId && document.nodes.some(node => node.groupId === video.segmentGroupId))) continue
       const group = this.segmentGroup(document, production, video)
       boundGroups.set(group, video.segmentGroupId)
-      const output = byId.get(video.nodeId)
-      if (output?.type === 'video' && !output.empty && output.source) {
-        for (const member of video.members ?? []) {
-          const shot = production.jobs.find(job => job.id === member.shotId && job.kind === 'storyboard')
-          const node = shot && byId.get(shot.nodeId)
-          if (node?.type !== 'text' || node.textRole !== 'storyboard' || node.sourceNodeId !== sourceId || node.groupId && node.groupId !== storyboardGroupId || assigned.has(node.id)) continue
-          group.node_ids.push(node.id)
-          assigned.add(node.id)
-        }
-      }
       addFrames(group, video.media)
       add(group, video.nodeId)
       add(group, video.videoReview?.tailFrame?.nodeId)
@@ -245,60 +177,76 @@ export class CanvasProductionService {
         if (result.operation) this.changed(sessionId, { operation: result.operation, document })
       } catch (error) {
         const reason = record(error) && record(error.data) && typeof error.data.reason === 'string' ? error.data.reason : error instanceof Error ? error.message : String(error)
-        errors.push({ kind: group.kind, ...(group.segment_id ? { segment_id: group.segment_id } : {}), error: reason.slice(0, 2000) })
+        const video = group.kind === 'clips' ? production.jobs.find(job => job.kind === 'video' && job.segmentGroupId === boundGroups.get(group)) : undefined
+        errors.push({ kind: group.kind, ...(group.segment_id ? { segment_id: video?.nodeId ?? group.segment_id } : {}), error: reason.slice(0, 2000) })
       }
     }
-    return { document, errors, repaired }
+    return { document, errors }
   }
 
   private async execute(sessionId: string, args: Record<string, unknown>, user: boolean, progress: (status: string, elapsedMs: number) => void, confirmation?: ProductionConfirmation): Promise<Record<string, unknown>> {
     if (typeof args.root_id !== 'string') return fail('invalid_production_root')
     const rootId = args.root_id
-    if (['advance', 'approve', 'set_duration', 'answer_confirmation', 'accept_segment', 'reject_segment', 'select_segment', 'continue_segment', 'preview_film'].includes(String(args.action)) && !user) fail('production_user_confirmation_required')
-    if (args.action === 'initialize' && args.target_duration_ms !== undefined && !user) fail('production_user_confirmation_required')
-    if (args.stop_after !== undefined && (args.action !== 'initialize' || args.stop_after !== 'storyboard' || !user)) fail('production_user_confirmation_required')
-    if (args.target_duration_ms !== undefined && !['initialize', 'set_duration'].includes(String(args.action))) fail('production_target_duration_user_only')
-    if (args.action === 'set_duration') return this.mutate(sessionId, rootId, this.revision(args), (document, _root, production) => {
+    if (['approve', 'set_duration', 'answer_confirmation', 'select_segment'].includes(String(args.action)) && !user) fail('production_user_confirmation_required')
+    if (args.target_duration_ms !== undefined && args.action !== 'set_duration') fail('production_target_duration_user_only')
+    if (args.action === 'set_duration') return this.mutate(sessionId, rootId, this.revision(args), (_document, _root, production) => {
+      const input = productionInputDurationJob(production)
+      if (production.kind !== 'storyboard' && !input) fail('production_target_duration_frozen')
+      if (input && confirmation?.kind !== 'duration') fail('production_user_confirmation_required')
       if (!validProductionDuration(args.target_duration_ms)) fail('production_target_duration_required')
-      const changed = production.targetDurationMs !== args.target_duration_ms
-      if (changed && production.stage === 'film' && production.targetDurationMs !== undefined) fail('production_target_duration_frozen')
+      if (input) input.durationMs = args.target_duration_ms
+      if (production.targetDurationMs !== args.target_duration_ms) production.sealed = false
       production.targetDurationMs = args.target_duration_ms
-      if (changed && production.stage === 'storyboard') production.sealed = false
-      const script = production.jobs.find(job => job.kind === 'script' && job.status === 'completed')
-      const node = document.nodes.find(node => node.id === script?.nodeId)
-      if (node?.type !== 'text') return []
-      const content = normalizeScriptTargetDuration(node.content, production.targetDurationMs)
-      if (content === node.content) return []
-      const recommendation = production.durationRecommendation
-      if (recommendation?.sourceNodeId === node.id && normalizeScriptTargetDuration(recommendation.sourceContent, production.targetDurationMs) === content) recommendation.sourceContent = content
-      if (production.scriptSnapshot !== undefined && normalizeScriptTargetDuration(production.scriptSnapshot, production.targetDurationMs) === content) production.scriptSnapshot = content
-      return [{ type: 'node.update', nodeId: node.id, patch: { type: 'text', content } }]
+      return []
     }, confirmation)
-    if (args.action === 'initialize') {
-      const { document } = await this.canvas.get(sessionId)
-      const root = source(document, rootId)
-      if (root.production) {
-        if (args.stop_after === 'storyboard' && root.production.stage !== 'film' && root.production.stopAfter !== 'storyboard') return this.mutate(sessionId, rootId, root.production.revision, (_document, _root, production) => {
-          production.stopAfter = 'storyboard'
-          if (production.confirmation?.kind === 'advance') delete production.confirmation
-          return []
-        })
-        return { document, production: root.production }
-      }
-      if (!root.content.trim()) fail('production_source_empty')
-      if (args.target_duration_ms !== undefined && !validProductionDuration(args.target_duration_ms)) fail('production_target_duration_required')
-      const adopted = root.textRole === 'script'
-      const production: CanvasProduction = { version: 1, revision: 0, stage: 'script', sealed: true, ...(args.stop_after === 'storyboard' ? { stopAfter: 'storyboard' as const } : {}), ...(args.target_duration_ms === undefined ? {} : { targetDurationMs: args.target_duration_ms as number }), jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: adopted ? root.id : randomUUID(), status: adopted ? 'completed' : 'pending', dependsOn: [] }] }
-      const result = await this.canvas.apply(sessionId, undefined, latest => {
-        const current = source(latest, rootId)
-        if (current.production || current.content !== root.content) fail('production_revision_conflict')
-        return { type: 'node.update', nodeId: rootId, patch: { type: 'text', production } }
+    if (args.action === 'create_storyboards') {
+      const kind = 'storyboard'
+      if (typeof args.operation_id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(args.operation_id)) fail('production_operation_id_required')
+      const operationId = args.operation_id
+      const result = await this.canvas.apply(sessionId, undefined, document => {
+        const existing = document.nodes.find(node => node.id === operationId)
+        if (existing) {
+          if (existing.type !== 'text' || existing.production?.kind !== kind || existing.production.source.nodeId !== rootId || existing.production.source.content !== args.expected_source_content) fail('production_operation_id_conflict')
+          return { type: 'node.update', nodeId: existing.id, patch: { type: 'text', production: existing.production } }
+        }
+        const original = source(document, rootId)
+        if (!original.content.trim() || original.content !== args.expected_source_content) fail('production_source_content_conflict')
+        const root: TextCanvasNode = { ...structuredClone(original), id: operationId, title: `${(original.title || '文稿').slice(0, 160)} · 分镜方案`, sourceNodeId: original.id, sourceContent: original.content, zIndex: document.nodes.length }
+        delete root.production; delete root.archivedProduction; delete root.versions; delete root.groupId; delete root.hidden; delete root.locked
+        Object.assign(root, textPlacementNear(document, original, root, undefined))
+        const adopted = original.textRole === 'script'
+        const jobs: ProductionJob[] = [
+          { id: 'script', kind: 'script', title: '剧本', nodeId: adopted ? original.id : randomUUID(), status: adopted ? 'completed' : 'pending', dependsOn: [], ...(adopted ? { inputContent: root.content } : {}) },
+          { id: 'assets', kind: 'assets', title: '视觉设定', nodeId: randomUUID(), status: 'pending', dependsOn: ['script'] },
+        ]
+        root.production = parseProduction({ version: 2, id: operationId, source: { nodeId: original.id, content: original.content }, revision: 0, kind, sealed: false, ...(original.production?.targetDurationMs === undefined ? {} : { targetDurationMs: original.production.targetDurationMs }), jobs })
+        const operations: CanvasAtomicOperation[] = [{ type: 'node.create', node: root }]
+        return { type: 'node.batch', operations }
       })
       this.changed(sessionId, result)
-      return { document: result.document, production }
+      return this.call(sessionId, { root_id: operationId, action: 'read' })
+    }
+    if (args.action === 'prepare_video_plan') {
+      await this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
+        if (production.kind !== 'storyboard' || typeof args.group_id !== 'string') fail('production_wrong_stage')
+        const scope = productionStoryboardPlanScope(document, args.group_id)
+        if (scope.root?.id !== root.id || scope.blockedReason) fail('production_video_plan_source_unavailable')
+        this.canvas.activity.assertIdle(sessionId, [root.id, args.group_id, ...scope.nodeIds])
+        const id = storyboardVideoPlanId(args.group_id)
+        const existing = production.jobs.find(job => job.id === id)
+        if (existing && (!isStoryboardVideoPlan(existing) || existing.storyboardGroupId !== args.group_id)) fail('production_video_plan_conflict')
+        const node = existing ? document.nodes.find(node => node.id === existing.nodeId) : undefined
+        if (node?.locked || document.nodes.some(group => group.id === node?.groupId && group.locked)) fail('canvas_node_locked')
+        if (node) this.canvas.activity.assertIdle(sessionId, [node.id])
+        const dependsOn = scope.nodeIds.map(nodeId => production.jobs.find(job => job.kind === 'storyboard' && job.nodeId === nodeId)!.id)
+        if (existing) { existing.status = 'pending'; existing.dependsOn = dependsOn; delete existing.error }
+        else production.jobs.push({ id, kind: 'plan', title: '视频制作方案', nodeId: randomUUID(), status: 'pending', dependsOn, storyboardGroupId: args.group_id })
+        return []
+      })
+      return this.call(sessionId, { root_id: rootId, action: 'read', job_id: storyboardVideoPlanId(args.group_id as string) })
     }
     if (args.action === 'recommend_duration') return this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
-      if (production.stage === 'film') fail('production_duration_recommendation_frozen')
+      if (production.kind === 'video') fail('production_duration_recommendation_frozen')
       const current = productionDurationSource(production, document.nodes, root) ?? fail('production_source_empty')
       if (args.expected_source_content !== current.content) fail('production_duration_recommendation_source_conflict')
       const recommendation = { sourceNodeId: current.id, sourceContent: current.content, timing: args.timing, recommendedDurationMs: args.recommended_duration_ms, notes: args.notes }
@@ -306,13 +254,10 @@ export class CanvasProductionService {
       production.durationRecommendation = structuredClone(recommendation)
       return []
     })
-    if (args.action === 'accept_segment' || args.action === 'reject_segment') {
-      return this.reviewVideo(sessionId, rootId, args.job_id, args.review_frame, this.revision(args), args.action === 'accept_segment' ? 'accepted' : 'rejected')
-    }
     if (args.action === 'select_segment') {
       await this.mutate(sessionId, rootId, this.revision(args), (document, _root, production) => {
         const job = task(production, args.job_id)
-        if (production.stage !== 'film' || job.kind !== 'video') fail('production_segment_unavailable')
+        if (production.kind !== 'video' || job.kind !== 'video') fail('production_segment_unavailable')
         const node = document.nodes.find(node => node.id === job.nodeId)
         if (node?.locked || document.nodes.some(group => group.id === (node?.groupId ?? job.segmentGroupId) && group.locked)) fail('production_source_unavailable')
         if (production.selectedVideoJobId !== job.id) delete production.confirmation
@@ -322,40 +267,10 @@ export class CanvasProductionService {
       })
       return this.call(sessionId, { root_id: rootId, action: 'read' })
     }
-    if (args.action === 'continue_segment') {
-      await this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
-        requireCurrent(root, document)
-        const paused = production.jobs.find(job => job.id === args.job_id && job.kind === 'video' && job.generationPaused)
-        if (paused && productionExecution({ ...root, production }, document).active_video_job_id === paused.id) {
-          delete paused.generationPaused
-          delete production.confirmation
-          return []
-        }
-        const videos = productionVideoOrder(production), index = videos.findIndex(job => job.id === args.job_id)
-        const previous = videos[index], next = videos[index + 1]
-        if (!previous || productionVideoDecision(production, previous, document.nodes) !== 'accepted' || !next) fail('production_next_segment_unavailable')
-        const video = document.nodes.find(node => node.id === previous.nodeId)
-        if (video?.locked || document.nodes.some(node => node.id === video?.groupId && node.locked)) fail('production_source_unavailable')
-        previous.nextSegmentRequested = true
-        production.selectedVideoJobId = next.id
-        delete next.generationPaused
-        delete production.confirmation
-        return []
-      })
-      return this.call(sessionId, { root_id: rootId, action: 'read' })
-    }
-    if (args.action === 'preview_film') {
-      const { document } = await this.canvas.get(sessionId), { root, production } = manifest(document, rootId)
-      requireCurrent(root, document)
-      if (this.revision(args) !== production.revision) fail('production_revision_conflict')
-      const project = production.jobs.find(job => job.kind === 'project') ?? fail('production_project_unavailable')
-      return this.compose(sessionId, rootId, project.id, production.revision)
-    }
     if (args.action === 'prepare_confirmation') {
-      if (!['duration', 'advance', 'video_settings', 'segment_start', 'image_review', 'payment'].includes(String(args.confirmation_kind))) fail('invalid_production_confirmation_kind')
+      if (!['duration', 'script_review', 'video_settings', 'segment_start', 'image_review', 'payment'].includes(String(args.confirmation_kind))) fail('invalid_production_confirmation_kind')
       const current = await this.canvas.get(sessionId)
       const { root, production } = manifest(current.document, rootId)
-      if (args.confirmation_kind === 'advance' && production.stage === 'storyboard' && production.stopAfter === 'storyboard' && !productionState(root, current.document).stale) fail('production_storyboard_button_required')
       if (args.confirmation_kind === 'segment_start') requireCurrent(root, current.document)
       const video = ['video_settings', 'segment_start'].includes(String(args.confirmation_kind)) ? await this.videoModel?.(sessionId, (args.confirmation_kind === 'segment_start' ? productionStartVideo(production, current.document.nodes)?.revisionSettings?.modelId : undefined) ?? production.videoSettings?.modelId) : undefined
       if (args.confirmation_kind === 'payment') await this.validateVideoModes(sessionId, production)
@@ -430,7 +345,7 @@ export class CanvasProductionService {
         for (const input of inputs) {
           const supplied = received.find(frame => record(frame) && frame.side === input.side)
           if (!record(supplied) || !sameProductionRevisionFrame(input, supplied.frame as ProductionRevisionFrameInput) || typeof supplied.data_url !== 'string') return fail('production_revision_frame_required')
-          const image = await this.canvas.saveVideoReviewFrame(sessionId, supplied.data_url, 'in')
+          const image = await this.canvas.saveProductionFrame(sessionId, supplied.data_url)
           frameNodes.push({ side: input.side, node: { id: randomUUID(), type: 'image', source: image.source, title: `${plan.targetJobId} 修订${input.side === 'first' ? '首' : '尾'}帧 · 实际入点`, x: 0, y: 0, width: 320, height: 320 * image.height / image.width, zIndex: document.nodes.length + frameNodes.length } })
         }
         const rawImages = (['first', 'last'] as const).filter(side => plan[side].kind === 'new_image').map(side => ({ id: randomUUID(), kind: 'image', title: `修订${side === 'first' ? '首' : '尾'}帧`, dependsOn: [], imageRole: 'keyframe', media: { kind: 'image', prompt: plan[side].prompt } }))
@@ -448,32 +363,40 @@ export class CanvasProductionService {
         }, pending)
         return this.call(sessionId, { root_id: rootId, action: 'read' })
       }
+      if (pending.kind === 'script_review') return this.mutate(sessionId, rootId, pending.revision, (document, _root, production) => {
+        if (!custom && selected === firstQuestion.options[0]!.label) {
+          const script = task(production, pending.jobIds?.[0]), output = productionOutput(script, document.nodes)
+          if (output?.type !== 'text') fail('production_confirmation_changed')
+          script.adoptedContent = output.content
+        }
+        return []
+      }, pending)
       if (pending.kind === 'segment_start') {
         const video = await this.videoModel?.(sessionId, pending.video?.modelId ?? production.videoSettings?.modelId) ?? fail('production_video_capabilities_required')
         const current = segmentStartConfirmation({ ...source(document, rootId), production }, document, video)
         if (!isDeepStrictEqual(current.video, pending.video)) fail('production_video_capabilities_changed')
         if (!isDeepStrictEqual(current.questions, pending.questions) || !isDeepStrictEqual(current.jobIds, pending.jobIds)) fail('production_segment_start_changed')
-        const index = custom ? -1 : firstQuestion.options.findIndex(option => option.label === selected)
-        const method = Object.keys(pending.video!.choices)[index] as 'new_image' | 'previous_tail' | 'text' | undefined
+        const option = segmentStartAnswer({ ...source(document, rootId), production }, document, video, pending, answers)
         const protectedNodes = new Set((await this.generations.list(sessionId, document)).filter(item => item.status === 'running' || item.resumable || /^media_(?:video_)?generation_unknown(?::|$)/.test(item.error ?? '')).map(item => item.request.nodeId))
-        const option = segmentStartOptions({ ...source(document, rootId), production }, document, video).options[index]
         if (option?.generationJobIds?.length) {
           const candidate = structuredClone(production)
-          applySegmentStart(candidate, document, task(candidate, pending.jobIds?.[0]), option, protectedNodes)
+          applySegmentStart(candidate, document, task(candidate, pending.jobIds?.[0]), option.choice, protectedNodes)
           await this.validateVideoModes(sessionId, candidate)
         }
         const blankImageSource = option?.generationJobIds?.length ? await this.canvas.prepareBlankImageSource(sessionId) : ''
         return this.mutate(sessionId, rootId, pending.revision, (document, root, production) => {
           requireCurrent(root, document)
+          const prepared = segmentStartConfirmation({ ...root, production }, document, video)
+          if (!isDeepStrictEqual(prepared.questions, pending.questions) || !isDeepStrictEqual(prepared.video, pending.video)) fail('production_segment_start_changed')
           const job = task(production, pending.jobIds?.[0])
-          applySegmentStart(production, document, job, { method: method ?? 'paused', mode: method ? pending.video!.choices[method]![0] as NonNullable<ProductionJob['startChoice']>['mode'] : pending.video!.mode }, protectedNodes)
+          applySegmentStart(production, document, job, option.choice, protectedNodes)
           return option?.generationJobIds?.length ? this.approveJobs(document, root, production, option.generationJobIds, blankImageSource) : []
         }, pending)
       }
       if (pending.kind === 'duration') {
         if (selected === '暂不确认') return this.mutate(sessionId, rootId, pending.revision, () => [], pending)
         const duration = productionDurationAnswer(selected)
-        if (duration === undefined) return fail('production_duration_answer_invalid:请输入大于0且不超过86400秒的时长，例如90秒或1分30秒。')
+        if (duration === undefined) return this.mutate(sessionId, rootId, pending.revision, () => [], pending)
         return this.call(sessionId, { root_id: rootId, action: 'set_duration', expected_revision: pending.revision, target_duration_ms: duration }, true, progress, pending)
       }
       if (pending.kind !== 'video_settings') {
@@ -537,7 +460,7 @@ export class CanvasProductionService {
         return generating ? this.approveJobs(document, root, production, pending.generationJobIds!, blankImageSource) : []
       }, pending)
       }
-      return this.call(sessionId, { root_id: rootId, action: pending.kind === 'advance' ? 'advance' : 'approve', expected_revision: pending.revision, ...(pending.jobIds ? { job_ids: pending.jobIds } : {}) }, true, progress, pending)
+      return this.call(sessionId, { root_id: rootId, action: 'approve', expected_revision: pending.revision, ...(pending.jobIds ? { job_ids: pending.jobIds } : {}) }, true, progress, pending)
     }
     if (args.action === 'read') {
       const { document } = await this.canvas.get(sessionId)
@@ -545,8 +468,9 @@ export class CanvasProductionService {
       const tasks = await this.generations.list(sessionId, document)
       const { jobs: _jobs, payment, ...state } = productionState(root, document)
       const recommendation = state.timing.recommendation
-      const needsDuration = production.targetDurationMs === undefined && !recommendation.required && (!recommendation.provisional || production.stage === 'film')
-      const recommendAction = recommendation.required ? { tool: 'canvas_production', arguments: { root_id: rootId, action: 'recommend_duration', expected_revision: production.revision }, source_node_id: recommendation.sourceNodeId, required_arguments: ['expected_source_content', 'timing', 'recommended_duration_ms', 'notes'], note: '从document.nodes按source_node_id读取当前完整正文，作为expected_source_content；该ID是提示元数据，不传给工具。独立于目标片长按对白、动作、停顿、反应和交接估时；顺序事件累加，真实并行才重叠。补齐timing、recommended_duration_ms及notes后调用，不可发空预算、按字数除语速或从分镜合计反推。推荐值不得短于内容时间线，不能把推荐写成用户已确认；估时及依据为内部工序，不在聊天逐项播报。来源暂估后先写完整剧本，不询问片长；已有可行用户目标则沿用。' } : undefined
+      const inputDuration = productionInputDurationJob(production)
+      const needsDuration = Boolean(inputDuration) || production.kind === 'storyboard' && production.targetDurationMs === undefined && !recommendation.required && !recommendation.provisional
+      const recommendAction = production.kind === 'storyboard' && recommendation.required ? { tool: 'canvas_production', arguments: { root_id: rootId, action: 'recommend_duration', expected_revision: production.revision }, source_node_id: recommendation.sourceNodeId, required_arguments: ['expected_source_content', 'timing', 'recommended_duration_ms', 'notes'], note: '从document.nodes按source_node_id读取当前完整正文，作为expected_source_content；该ID是提示元数据，不传给工具。独立于目标片长按对白、动作、停顿、反应和交接估时；顺序事件累加，真实并行才重叠。补齐timing、recommended_duration_ms及notes后调用，不可发空预算、按字数除语速或从分镜合计反推。推荐值不得短于内容时间线，不能把推荐写成用户已确认；估时及依据为内部工序，不在聊天逐项播报。来源暂估后先写完整剧本，不询问片长；已有可行用户目标则沿用。' } : undefined
       const derived = productionExecution(root, document)
       const blockedTasks = [...derived.blocked_job_ids, ...derived.resume_job_ids].flatMap(id => {
         const job = task(production, id)
@@ -557,29 +481,29 @@ export class CanvasProductionService {
       const planIssues = productionGenerationIssues(production, document)
       const runJobId = execution.resume_job_ids[0] ?? (!planIssues.length ? execution.run_job_ids[0] : undefined)
       let nextAction: Record<string, unknown> | undefined = runJobId ? { tool: 'canvas_production', arguments: { root_id: rootId, action: 'run', job_id: runJobId } } : undefined
-      const repairState = state.stale && timingRepairState(root, document)
-      const repairable = !state.stale || repairState && !productionState(repairState.root, document).stale
-      const timingIssue = production.stage !== 'film' && repairable ? state.timing.issues.find(issue => issue.jobId) : undefined
+      const repairable = !state.stale
+      const timingIssue = production.kind !== 'video' && repairable ? state.timing.issues.find(issue => issue.jobId) : undefined
       const timingJob = timingIssue ? production.jobs.find(job => job.id === timingIssue.jobId) : undefined
       const timingNode = timingJob ? document.nodes.find(node => node.id === timingJob.nodeId) : undefined
       const timingRepair = timingIssue && timingJob && timingNode?.type === 'text' ? {
-        job_id: timingJob.id, action: timingIssue.code.startsWith('production_timing_review_') ? 'review_timing' : production.stage === 'film' ? 'repair_timing' : 'write', expected_revision: production.revision, expected_content: timingNode.content,
+        job_id: timingJob.id, action: timingIssue.code.startsWith('production_timing_review_') ? 'review_timing' : production.kind === 'video' ? 'repair_timing' : 'write', expected_revision: production.revision, expected_content: timingNode.content,
         then: 'read 后第二遍 review_timing；必须给真实完整的 timing.events，不用占位预算或改短镜长，逐镜处理后再读下一项。',
       } : undefined
-      if (!nextAction && timingRepair && production.stage === 'storyboard') nextAction = {
+      if (!nextAction && timingRepair && production.kind === 'storyboard') nextAction = {
         tool: 'canvas_production', arguments: { root_id: rootId, action: timingRepair.action, job_id: timingRepair.job_id, expected_revision: production.revision },
         source_node_id: timingNode!.id,
         required_arguments: timingRepair.action === 'review_timing' ? ['expected_content', 'passed', 'notes', 'timing'] : ['content', 'expected_source_content', 'timing'],
-        note: '这是Agent应继续完成的内部逐镜复核，不是等待用户选择。读取document.nodes中该文稿完整正文；review_timing以其作为expected_content，第二遍逐句核算完整起势、原文对白、动作、停顿、反应和交接，检查无理由碎镜并在notes说明保留切点的依据；事件区间并集须覆盖镜长，不把并行动作重复计时或只加长秒数留空。所属候选生成段另规划两端合计默认2秒、有依据才增至4秒的剪辑余量，逐端写原动作准备/自然延续/已有反应及依据，不新增剧情或静止填充，不重复计入成片，不自动改已有请求。若需write，保留叙事并从script读取expected_source_content。不得默认批量通过、删词或改短镜长；有实质内容/时长冲突才同轮调用AskUserQuestion。执行后read处理下一镜，复核全部完成后按read继续；recovery.storyboard_complete存在时本次分镜生成结束，等待分镜组上的生成视频按钮，不签发统一推进问答，不能以正文“继续吗”代替按钮。',
+        note: '这是Agent应继续完成的内部逐镜复核，不是等待用户选择。读取document.nodes中该文稿完整正文；review_timing以其作为expected_content，第二遍逐句核算完整起势、原文对白、动作、停顿、反应和交接，检查无理由碎镜并在notes说明保留切点的依据；事件区间并集须覆盖镜长，不把并行动作重复计时或只加长秒数留空。所属候选生成段另规划两端合计默认2秒、有依据才增至4秒的剪辑余量，逐端写原动作准备/自然延续/已有反应及依据，不新增剧情或静止填充，不重复计入成片，不自动改已有请求。若需write，保留叙事并从script读取expected_source_content。不得默认批量通过、删词或改短镜长；有实质内容/时长冲突才同轮调用AskUserQuestion。执行后read处理下一镜，复核全部完成后按read继续；recovery.storyboard_complete存在时本次分镜生成结束，本轮不自动创建视频任务。用户可继续编辑分镜，不提示已移除的视频制作入口。',
       }
       let confirmationKind: ProductionConfirmation['kind'] | undefined
-      if (!state.stale && execution.review_image_job_ids.length) confirmationKind = 'image_review'
+      const script = production.jobs.find(job => job.kind === 'script')!
+      if (production.kind === 'storyboard' && script.inputContent === undefined && script.status === 'completed' && script.adoptedContent === undefined) confirmationKind = 'script_review'
+      else if (!state.stale && execution.review_image_job_ids.length) confirmationKind = 'image_review'
       else if (!execution.resume_job_ids.length && !execution.reconcile_job_ids.length) {
         if (needsDuration) confirmationKind = 'duration'
-        else if (production.stage === 'film' && (!this.hasVideoSettings(production)) && !state.stale) confirmationKind = 'video_settings'
-        else if ((state.ready && production.stage !== 'film' && production.stopAfter !== production.stage || state.stale) && !timingRepair) confirmationKind = 'advance'
+        else if (production.kind === 'video' && (!this.hasVideoSettings(production)) && !state.stale) confirmationKind = 'video_settings'
         else if (!state.stale && this.hasVideoSettings(production) && execution.start_choice_required) confirmationKind = 'segment_start'
-        else if (!nextAction && !planIssues.length && payment && !execution.start_choice_paused && !execution.start_plan_required && !execution.blocked_job_ids.length && !execution.rejected_image_job_ids.length && !execution.rejected_video_job_ids.length) confirmationKind = 'payment'
+        else if (!nextAction && !planIssues.length && production.jobs.filter(job => job.kind === 'plan' && job.inputContent === undefined).every(job => job.status === 'completed' && productionOutput(job, document.nodes)) && payment && !execution.start_choice_paused && !execution.start_plan_required && !execution.blocked_job_ids.length && !execution.rejected_image_job_ids.length && !execution.rejected_video_job_ids.length) confirmationKind = 'payment'
       }
       if (confirmationKind) {
         const pending = production.confirmation
@@ -599,29 +523,31 @@ export class CanvasProductionService {
           : { tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_confirmation', confirmation_kind: confirmationKind, expected_revision: production.revision } }
       }
       const strategyIssues = execution.continuity_issues.filter(issue => ['production_video_mode_mismatch', 'production_actual_tail_required'].includes(issue.code))
-      const missingProject = planIssues.some(issue => issue.field === 'jobs.project') && !production.jobs.some(job => job.kind === 'project')
-      const repair = !nextAction && !state.stale && production.stage === 'film' && production.videoSettings?.mode && (strategyIssues.length || missingProject) ? repairProductionVideoStrategy(production, document, new Set(tasks.map(item => item.request.nodeId))) : undefined
+      const repair = !nextAction && !state.stale && production.kind === 'video' && production.videoSettings?.mode && strategyIssues.length ? repairProductionVideoStrategy(production, document, new Set(tasks.map(item => item.request.nodeId))) : undefined
       if (repair && !isDeepStrictEqual(repair.production, production)) nextAction = {
         tool: 'canvas_production', arguments: { root_id: rootId, action: 'repair_video_strategy', expected_revision: production.revision },
         note: '执行Host确定性恢复，不自行重抄或猜测清单：保留已接单任务、镜头成员、装配任务与真实产物；连续动作改用前段实际剪辑尾帧tailOfJobId，绝不能改成继承前镜首帧。Host移出无引用的未提交尾帧任务并补齐机械装配依赖，返回剩余具体缺口；完成后read，不通过放宽校验反复尝试封口。',
       }
-      if (!nextAction && !state.stale && production.stage === 'film' && planIssues.length) nextAction = {
+      if (!nextAction && !state.stale && production.kind === 'video' && planIssues.length) nextAction = {
         tool: 'canvas_production', arguments: { root_id: rootId, action: 'plan', expected_revision: production.revision }, required_arguments: ['jobs', 'sealed'],
         note: '依据recovery.plan_repair.issues中的field/jobId/missing_ids只补真实缺口；不猜缺project，不把前镜首帧当实际尾帧，不重建整片或改动已接单任务。仅缺装配元数据时优先repair_video_strategy；缺视频正文、镜头映射或导演状态须按现有脚本补齐再封口。',
       }
-      if (!nextAction && !state.stale && production.stage === 'film' && execution.continuity_issues.length) nextAction = {
+      if (!nextAction && !state.stale && production.kind === 'video' && execution.continuity_issues.length) nextAction = {
         tool: 'canvas_production', arguments: { root_id: rootId, action: 'plan', expected_revision: production.revision }, required_arguments: ['jobs', 'sealed'],
         note: 'Host已无法机械修复此导演/参考缺口；严格依据recovery.continuity_repair.issues补齐对应job，不重写整片或偷改镜头时长。不得把前段首帧当实际尾帧，实际输出与计划冲突时保留产物并说明真正需要用户决策的冲突。',
       }
       if (!state.stale && execution.start_plan_required && !execution.resume_job_ids.length) nextAction = { tool: 'canvas_production', arguments: { root_id: rootId, action: 'plan', expected_revision: production.revision }, required_arguments: ['jobs', 'sealed'], note: '按当前视频已确认的startChoice准备本段计划：new_image须登记本段keyframe生图任务并挂载为首帧，同场从前段已确认实际尾帧派生；first_last_to_video还须另行登记并挂载本段计划尾帧，上段实际尾帧只能替代本段首帧，不能省略本段尾帧。保留旧素材和已接单任务；变更后重新确认生成内容。不得让用户退回剧本，也不能把缺首帧方案解释成不能修改。' }
       if (execution.start_choice_paused && !execution.resume_job_ids.length) nextAction = undefined
       if (production.jobs.some(job => job.id === execution.active_video_job_id && job.generationPaused) && !execution.resume_job_ids.length) nextAction = undefined
-      if (recommendAction && !state.stale && !execution.resume_job_ids.length && !execution.reconcile_job_ids.length) nextAction = recommendAction
-      if (!nextAction && production.stage === 'script' && recommendation.provisional) nextAction = {
+      if (recommendAction && confirmationKind !== 'script_review' && !state.stale && !execution.resume_job_ids.length && !execution.reconcile_job_ids.length) nextAction = recommendAction
+      if (production.kind === 'storyboard' && production.jobs.some(job => job.kind === 'script' && job.inputContent === undefined && job.status !== 'completed')) nextAction = {
         tool: 'canvas_production', arguments: { root_id: rootId, action: 'write', job_id: 'script', expected_revision: production.revision },
         source_node_id: rootId, required_arguments: ['content', 'expected_source_content'],
         note: '来源初估仅用于内部规划，不询问片长、不把暂估写成已确认目标。读取完整来源并写出完整可拍剧本；保存后read，按完整剧本估时再确认一次片长。',
       }
+      if (!nextAction && production.kind === 'storyboard' && !production.sealed && !planIssues.length && !state.timing.issues.length && production.jobs.some(job => job.kind === 'storyboard')) nextAction = { tool: 'canvas_production', arguments: { root_id: rootId, action: 'plan', expected_revision: production.revision, jobs: [], sealed: true }, note: '当前分镜内容、镜序和时长已完成核对，只登记当前分镜清单完成；这不是视频制作方案，不创建任何媒体任务。后续用户仍可删改合并并重新核对。' }
+      const videoPlan = production.kind === 'video' ? production.jobs.find(job => job.kind === 'plan' && job.inputContent === undefined && (job.status !== 'completed' || !productionOutput(job, document.nodes))) : undefined
+      if (videoPlan && production.jobs.some(job => job.kind === 'video') && !confirmationKind && !runJobId && !execution.start_choice_paused) nextAction = { tool: 'canvas_production', arguments: { root_id: rootId, action: 'write', job_id: videoPlan.id, expected_revision: production.revision }, required_arguments: ['content', 'expected_source_content'], source_node_id: script.nodeId, note: '先保存视频制作方案：依据已采用分镜快照和当前真实视频任务，说明分段成员、核心镜长、生成时长与逐端剪辑余量、场景衔接、参考来源、模型和参数；不改分镜、不把保存方案当生成授权。expected_source_content使用script.inputContent。' }
       const pendingStart = production.confirmation
       if (!state.stale && pendingStart?.kind === 'segment_start' && pendingStart.jobIds?.[0] === execution.start_choice_job_id) {
         let current: ReturnType<typeof segmentStartConfirmation> | undefined
@@ -637,63 +563,63 @@ export class CanvasProductionService {
           ? { tool: 'AskUserQuestion', arguments: { questions: pendingStart.questions }, note: '先展示本次签发的起始方式问题并等待真实回答；改选、暂停恢复和补齐首帧前的重新选择都不能被旧授权、验收或计划修复覆盖。' }
           : { tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_confirmation', confirmation_kind: 'segment_start', expected_revision: production.revision }, note: '起始选项、待生成内容或模型支持范围已更新，先重新签发当前真实选项；不要重复展示旧问题，也不沿用旧回答授权。' }
       }
+      if (inputDuration && !state.stale) {
+        const pending = production.confirmation
+        nextAction = pending?.kind === 'duration' && pending.revision === production.revision && pending.fingerprint === confirmationFingerprint(root, document)
+          ? { tool: 'AskUserQuestion', arguments: { questions: pending.questions }, note: '旧分镜未记录明确时长，请等待用户填写秒数；不猜时长、不改正文、不授权生成。' }
+          : { tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_confirmation', confirmation_kind: 'duration', expected_revision: production.revision } }
+      }
       const mediaModels = (await this.models()).filter(model => model.ready && (model.kind === 'image' || model.kind === 'video'))
       const pendingRevision = production.confirmation
       if (pendingRevision?.kind === 'segment_revision') nextAction = pendingRevision.revision === production.revision && pendingRevision.fingerprint === confirmationFingerprint(root, document)
         ? { tool: 'AskUserQuestion', arguments: { questions: pendingRevision.questions }, note: '展示原始修订方案与实际首尾来源，再由用户决定；不是生成授权。' }
         : { tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_revision', job_id: pendingRevision.revisionPlan!.targetJobId, revision_plan: pendingRevision.revisionPlan, expected_revision: production.revision } }
-      // 片段验收和下一段启动是卡片上的独立业务动作，不再让 Agent 用问答推进。
+      // 已完成的原任务不自动准备新请求或后续片段。
       const selectedVideo = production.jobs.find(job => job.id === execution.active_video_job_id)
-      const cardBoundary = !state.stale && production.stage === 'film' && (selectedVideo?.status === 'completed' && productionOutput(selectedVideo, document.nodes) || !execution.active_video_job_id && production.jobs.some(job => job.kind === 'video'))
-      if (cardBoundary && !execution.resume_job_ids.length && pendingRevision?.kind !== 'segment_revision') nextAction = undefined
+      const completedVideo = !state.stale && production.kind === 'video' && (selectedVideo?.status === 'completed' && productionOutput(selectedVideo, document.nodes) || !execution.active_video_job_id && production.jobs.some(job => job.kind === 'video'))
+      if (completedVideo && !execution.resume_job_ids.length && pendingRevision?.kind !== 'segment_revision') nextAction = undefined
       const recorded = [...new Map([...(production.revisions ?? []).flatMap(revision => revision.baseJobs), ...production.jobs].map(job => [job.nodeId, job])).values()]
       const historyTasks = recorded.filter(job => !production.jobs.some(current => current.nodeId === job.nodeId && !current.retired) && job.submitted && job.status !== 'completed').map(job => ({ job_id: job.id, node_id: job.nodeId, action: 'resume_version', note: '仅查询该旧版本原任务；不授权、新提交或替换当前版本。' }))
       const settings = production.videoSettings
-      const grouping = production.stage === 'film' && settings?.mode && !production.jobs.some(job => job.kind === 'video') ? {
+      const grouping = production.kind === 'video' && settings?.mode && !production.jobs.some(job => job.kind === 'video') ? {
         mode: settings.mode,
         duration_choices_seconds: productionVideoDurationOptions(mediaModels.find(model => model.kind === 'video' && model.id === settings.modelId)?.video_config, settings.mode, { aspect_ratio: settings.aspectRatio, resolution: settings.resolution, generate_audio: settings.generateAudio }),
         note: '首次视频规划先核算完整成员镜长与两端剪辑余量，再匹配合法时长档位，仅尝试合并相邻同场且状态连续的短镜；不预设每组镜数，不强行塞满或默认一镜一任务。每段只写一份完整执行正文，用members保留逐镜真实区间，不改已确认分镜。duration_choices_seconds未提供表示目录缺少所需能力，按已确认型号定向核对video_config，不猜默认；空数组表示当前模式/分辨率/参数没有合法档位，先解决冲突，不静默换配置。已有视频清单只定向修复，不重新编组已授权或已接单任务。',
       } : undefined
-      const storyboardGroups = document.nodes.filter(node => node.type === 'group' && !node.hidden && productionStoryboardRoot(document, node.id)?.id === rootId)
-      const unlockedStoryboardGroups = storyboardGroups.filter(group => !group.locked && !document.nodes.some(member => member.groupId === group.id && member.locked))
-      const activity = this.canvas.activity.tasks(sessionId)
-      const availableStoryboardGroups = unlockedStoryboardGroups.filter(group => !activity.some(task => task.nodeId === group.id || document.nodes.some(member => member.groupId === group.id && member.id === task.nodeId)))
-      const videoBlockReason = productionVideoBlockReason(root, document)
-        ?? (storyboardGroups.length === 0 ? '没有可用的分镜组入口，请先按真实制作归属收纳分镜'
-          : !unlockedStoryboardGroups.length ? '分镜组或组内分镜已锁定，请先解锁'
-            : !availableStoryboardGroups.length ? '分镜组正在处理，请等待完成'
-              : nextAction ? '仍有制作步骤或用户问题待处理，请先按 next_action 完成' : undefined)
-      const storyboardVideoEntry = production.stage === 'storyboard' && production.stopAfter === 'storyboard' ? {
-        ready: !videoBlockReason, blocked_reason: videoBlockReason,
-        group_ids: availableStoryboardGroups.map(group => group.id),
-        note: 'ready=true 只表示分镜和入口已就绪；先结束 Workflow 和本轮执行，再提示用户点击生成视频。ready=false 时继续内部工序或说明 blocked_reason，不得声称按钮可点击；不绕过校验、自动解锁或新建付费任务。',
-      } : undefined
+      // 分镜组方案只恢复本轮明确指定的任务，普通读取不能代选历史待办。
+      const requestedStoryboardPlan = production.kind === 'storyboard' && typeof args.job_id === 'string' ? production.jobs.find(job => job.id === args.job_id && isStoryboardVideoPlan(job)) : undefined
+      const storyboardPlan = production.kind === 'storyboard' ? production.jobs.find(job => isStoryboardVideoPlan(job) && job.id === args.job_id && (job.status !== 'completed' || !productionOutput(job, document.nodes))) : undefined
+      const storyboardPlanInput = storyboardPlan ? storyboardVideoPlanInput(document, root, storyboardPlan) : undefined
+      if (storyboardPlan) {
+        const saved = productionOutput(storyboardPlan, document.nodes)
+        nextAction = storyboardPlanInput!.valid ? { tool: 'canvas_production', arguments: { root_id: rootId, action: 'write', job_id: storyboardPlan.id, expected_revision: production.revision, ...(saved?.type === 'text' ? { expected_content: saved.content } : {}) }, source_node_id: script.nodeId, required_arguments: ['content', 'expected_source_content'], note: '用户仅要求生成本分镜组的视频制作方案。依据recovery.video_plan.node_ids中的当前完整分镜，保存可读的分段、逐镜执行正文、核心镜长、生成时长建议、逐端剪辑余量、首尾画面与参考要求、衔接及声音说明；不能只写摘要或待补占位。已知模型能力才写合法档位，未知项明确待确认，不猜已选参数。expected_source_content使用已采用script快照；保存后停止，不创建视频操作、媒体任务、空片段组或工程，不签发视频参数/生成授权，不调用run。' } : undefined
+      }
+      if (requestedStoryboardPlan && !storyboardPlan) nextAction = undefined
       // 授权摘要置前，不让长文稿/生成提示词挤掉真正决定是否执行的信息。
       return {
         root_id: rootId, revision: production.revision,
         execution, next_action: nextAction,
         recovery: {
-          storyboard_video_entry: storyboardVideoEntry,
-          storyboard_complete: storyboardVideoEntry?.ready ? { root_id: rootId, group_ids: storyboardVideoEntry.group_ids, location: '分镜分组上的“生成视频”按钮', note: '本次分镜生成已完成，停止执行并保留当前画布。不要签发分镜推进问答、自动进入成片或生成媒体；结束 Workflow 和本轮执行，提示“分镜已就绪，本轮执行结束后可点击生成视频”，不在运行中声称按钮已经可点。' } : undefined,
+          video_plan: storyboardPlan ? { job_id: storyboardPlan.id, group_id: storyboardPlanInput!.group?.id, node_ids: storyboardPlanInput!.scope.nodeIds, blocked_reason: storyboardPlanInput!.blockedReason, note: '此处只交付方案文稿，保存完成后结束本轮；视频生成入口仍保持移除。' } : undefined,
+          missing_manuscripts: production.jobs.filter(job => job.status === 'completed' && job.inputContent === undefined && !(production.kind === 'storyboard' && job.kind === 'plan') && ['script', 'assets', 'storyboard', 'plan'].includes(job.kind) && !productionOutput(job, document.nodes)).map(job => ({ job_id: job.id, kind: job.kind, node_id: job.nodeId })),
+          reentry_note: '记录完成不等于实际产物存在。恢复已有操作先核对真实文稿、素材和原请求ID；缺失提示不是补齐或新生成授权。不从分镜新建视频操作，不重建已有视频任务，不提示已移除的分组制作按钮。',
+          storyboard_complete: production.kind === 'storyboard' && state.ready && !nextAction && !storyboardPlan ? { root_id: rootId, note: '本次分镜生成已完成，停止执行并保留当前画布。不创建视频任务或工程，不提示已移除的视频制作入口。' } : undefined,
           user_action: needsDuration ? { action: 'confirm_target_duration', root_id: rootId, title: root.title, tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_confirmation', confirmation_kind: 'duration', expected_revision: production.revision }, location: '现有 AskUserQuestion 问答', note: '按返回的questions原样调用AskUserQuestion并等待；系统保存实际用户回答后自动继续，不需要制作面板或再点开始。'  } : undefined,
           duration_recommendation: recommendAction,
-          duration_conflict: !recommendation.provisional && recommendation.targetTooShort ? { target_duration_ms: production.targetDurationMs, content_duration_ms: recommendation.contentDurationMs, recommended_duration_ms: recommendation.recommendation!.recommendedDurationMs, note: '当前内容放不下；可用prepare_confirmation(duration)让用户确认推荐片长，或先让用户明确内容取舍。用户刚选择自定义短片长或暂缓后暂停，不循环重问、不自动删改剧情；改稿后重新估时。' } : undefined,
+          duration_conflict: !recommendation.provisional && state.timing.issues.some(issue => issue.code === 'production_content_duration_overloaded') ? { target_duration_ms: production.targetDurationMs, content_duration_ms: recommendation.contentDurationMs, recommended_duration_ms: recommendation.recommendation!.recommendedDurationMs, note: '当前内容放不下；可用prepare_confirmation(duration)让用户确认推荐片长，或先让用户明确内容取舍。用户刚选择自定义短片长或暂缓后暂停，不循环重问、不自动删改剧情；改稿后重新估时。' } : undefined,
           timing_repair: timingRepair,
           plan_repair: planIssues.length ? { issues: planIssues, note: '这是实际保存清单的逐项缺口，缺成片装配、缺视频或缺媒体请求分别报告；不能根据“计划不完整”猜测。' } : undefined,
           video_grouping: grouping,
           video_revision: { current: production.revisions?.at(-1), archived_tasks: historyTasks, note: '任何片段可prepare_revision(job_id,revision_plan)，Host签发范围/首尾/配置确认；UI保存后才建立新版本，保留旧节点与旧工程。只需补齐所选片段完整执行正文，再确认生成与验收，不等待其他片段或整片封口。旧请求仅按node_id执行resume_version查询原ID。只改视频制作，不改变已采用分镜正文/对白/镜长。' },
-          video_strategy_repair: strategyIssues.length || missingProject ? { action: 'repair_video_strategy', expected_revision: production.revision, mode: production.videoSettings?.mode, issues: strategyIssues, note: '先调用Host原子恢复，不让Agent手动重写清单。连续动作使用前段实际剪辑尾帧的tailOfJobId，不继承前段首帧代替；保留已接单请求、镜头/剪辑区间及已有装配任务，只清理无引用未提交占位任务。恢复后read，再按剩余结构化缺口处理，不能反复猜测封口。' } : undefined,
+          video_strategy_repair: strategyIssues.length ? { action: 'repair_video_strategy', expected_revision: production.revision, mode: production.videoSettings?.mode, issues: strategyIssues, note: '先调用Host原子恢复，不让Agent手动重写清单。连续动作使用前段实际剪辑尾帧的tailOfJobId，不继承前段首帧代替；保留已接单请求、镜头/剪辑区间及已有装配任务，只清理无引用未提交占位任务。恢复后read，再按剩余结构化缺口处理，不能反复猜测封口。' } : undefined,
           continuity_warnings: execution.continuity_warnings,
           continuity_repair: execution.continuity_issues.length ? { issues: execution.continuity_issues, action: 'plan', note: '保留已接单任务与成功素材；仅修订尚未提交的视频及必要首帧，先sealed=false登记完整依赖后再封口，变更项须重新说明和确认生成内容，不得自动重生成旧视频。' } : undefined,
-          segment_card: cardBoundary ? { review_job_id: execution.review_video_job_ids[0], next_job_id: execution.next_video_job_id, preview_ready: production.jobs.filter(job => job.kind === 'video').every(job => productionVideoDecision(production, job, document.nodes) === 'accepted'), note: '结束本轮执行，等待用户操作片段分组卡片。待验收时点击确认此片段；验收后另点生成下一段，最后一段确认后点击预览整片。不得用AskUserQuestion或聊天代替卡片，不自动准备下段图片、提交下段或装配整片。' } : undefined,
-          video_review: { pending_job_ids: execution.review_video_job_ids, rejected_job_ids: execution.rejected_video_job_ids, note: '视频生成后停止，等待片段分组卡片验收；可信UI取实际剪辑尾帧并保存，确认不自动开始下一段。拒绝保留原片，用plan的retry_rejected登记该任务重拍，旧任务/产物归档且新生成另行授权。不得自动沿用未验收的计划尾帧。' },
           segment_start: { job_id: execution.start_choice_job_id, required: execution.start_choice_required, paused: execution.start_choice_paused, plan_required: execution.start_plan_required, note: '每段准备图片或生成视频前先prepare_confirmation(segment_start)并原生问答；按推荐仅对本段有效，不代替生成授权和结果验收。暂不决定就暂停，不反复提问；用户明确恢复或改选时重新签发本段起始方式。图片验收需要修改时保留旧图，新建修订任务并改绑尚未提交的视频，重新确认修改后的生成内容。' },
           reconcile_job_ids: execution.reconcile_job_ids,
           blocked_tasks: blockedTasks,
           note: '先恢复已接单任务；时长缺失和旧分镜元数据走补录而非 advance 回退。unknown 只表示结果不明，不是失败/报废或一分钟冷却证据；每次用户继续最多查询原任务一次，仍未知就报告任务ID并停止，不能 sleep 试探、改模型重登记或让用户重复确认生成内容。blocked_tasks 是原持久记录明确不可恢复的任务，不重复 run；缺参/能力问题修正具体方案，余额/权限问题先解决外部阻塞，没有实际任务ID就不能声称已在生成。',
         },
-        state: { stage: production.stage, sealed: production.sealed, ...state, payment_required: payment },
-        agent_plan: { root_id: rootId, entries: productionPlanEntries(root, document), instruction: '使用 TaskList 按 entries.content 精确匹配 subject，再 TaskGet 核对 metadata.production_root_id/stage（TaskList 不含 metadata，不能直接按它过滤）；缺失时 TaskCreate，已有时 TaskUpdate，不重复建计划。subject 使用 entries.content、description 使用 entries.description，metadata 原样保留；新建后也立即 TaskUpdate 按真实 entries.status 同步，标记 Plan 完成不等于完成文稿、媒体或生成确认。' },
+        state: { stage: production.kind, sealed: production.sealed, ...state, payment_required: payment },
         authorization_note: 'payment_required 表示是否还有任务需要确认生成内容，不是是否已授权；false 不能解读为未授权。approved_job_ids 已获界面授权；run_job_ids 可直接执行，resume_job_ids 恢复原任务，均无需再次确认。blocked_reason 非空时先处理计划或来源阻塞，不把阻塞说成未授权。否则先执行 next_action，完成后 read 继续；只有封口清单中的 pending_approval_job_ids 中确实需要新授权的任务才提示确认生成内容，说明要生成的图片或视频及参数，不展示积分估算或要求费用确认；依赖待完成不是未获生成确认。',
         media_models: mediaModels.map(model => ({ id: model.id, name: model.display_name, kind: model.kind, image_config: model.image_config, video_config: model.video_config })),
         document, production, generation_tasks: tasks.filter(item => recorded.some(job => job.nodeId === item.request.nodeId)),
@@ -701,48 +627,6 @@ export class CanvasProductionService {
 
       }
     }
-    if (args.action === 'advance') return this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
-      const state = productionState(root, document)
-      if (production.stage === 'storyboard' && production.stopAfter === 'storyboard' && !state.stale) {
-        if (confirmation) fail('production_storyboard_button_required')
-        if (!state.ready) fail('production_storyboard_not_ready')
-      }
-      if (state.stale && production.jobs.some(job => this.canvas.activity.tasks(sessionId).some(item => item.nodeId === job.nodeId))) fail('production_media_in_progress')
-      if (state.stale === 'script') {
-        production.jobs = production.jobs.filter(job => job.kind === 'script')
-        production.stage = 'script'; production.sealed = true
-        delete production.selectedVideoJobId
-      } else if (state.stale === 'storyboard') {
-        const repair = timingRepairState(root, document)
-        if (repair?.changed && !productionState(repair.root, document).stale) fail('production_timing_repair_required')
-        production.jobs = production.jobs.filter(job => productionStage(job.kind) !== 'film')
-        production.stage = 'storyboard'; production.sealed = true
-        delete production.selectedVideoJobId
-        delete production.storyboardSnapshots
-        return []
-      } else {
-        this.assertTiming(state.timing.issues)
-        if (!state.ready) return []
-      }
-      if (production.stage === 'script') {
-        const script = scriptNode(document, production)
-        production.scriptSnapshot = script.content
-        production.jobs.push(
-          { id: 'assets', kind: 'assets', title: '视觉设定', nodeId: randomUUID(), status: 'pending', dependsOn: ['script'] },
-          { id: 'plan', kind: 'plan', title: '整片制作计划', nodeId: randomUUID(), status: 'pending', dependsOn: ['assets'] },
-        )
-        production.stage = 'storyboard'; production.sealed = false
-      } else if (production.stage === 'storyboard') {
-        this.assertTiming(productionTimingState(production, document.nodes).issues)
-        production.storyboardSnapshots = production.jobs.filter(job => productionStage(job.kind) === 'storyboard').map(job => ({ nodeId: job.nodeId, content: source(document, job.nodeId).content }))
-        production.stage = 'film'; production.sealed = false
-        delete production.stopAfter
-        const firstShot = production.jobs.filter(job => job.kind === 'storyboard').sort((a, b) => (a.order ?? 0) - (b.order ?? 0))[0]
-        const group = planStoryGroup(document, { source_node_id: scriptNode(document, production).id, kind: 'clips', segment_id: 'segment-1', segment_title: '片段 01', ...(firstShot ? { placement_node_id: firstShot.nodeId } : {}), node_ids: [] }).operation
-        return group ? group.type === 'node.batch' ? group.operations : [group] : []
-      }
-      return []
-    }, confirmation)
     if (args.action === 'repair_video_strategy') {
       const { document } = await this.canvas.get(sessionId)
       const { root, production } = manifest(document, rootId)
@@ -773,20 +657,26 @@ export class CanvasProductionService {
       const current = manifest(latest.document, rootId)
       if (this.revision(args) !== current.production.revision) fail('production_revision_conflict')
       requireCurrent(current.root, latest.document)
-      if (!Array.isArray(args.jobs) || args.jobs.length > 500 || typeof args.sealed !== 'boolean') fail('invalid_production_plan')
+      if (!Array.isArray(args.jobs)) fail('invalid_production_plan:jobs must be an array; pass [] when only updating sealed or remove_job_ids')
+      if (args.jobs.length > 500) fail('invalid_production_plan:jobs must contain at most 500 entries')
+      if (typeof args.sealed !== 'boolean') fail('invalid_production_plan:sealed is required and must be a boolean; use false while planning or true when the job list is complete; this does not authorize media generation')
+      if (productionInputDurationJob(current.production)) fail('production_target_duration_required')
       const jobs = await this.bindPlanMedia(sessionId, args.jobs, current.production)
       const recovering = new Set((await this.generations.list(sessionId, latest.document)).filter(item => item.resumable).map(item => item.request.nodeId))
       return this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
       requireCurrent(root, document)
-      if (!Array.isArray(args.jobs) || args.jobs.length > 500 || typeof args.sealed !== 'boolean') fail('invalid_production_plan')
+      if (!Array.isArray(args.jobs)) fail('invalid_production_plan:jobs must be an array; pass [] when only updating sealed or remove_job_ids')
+      if (args.jobs.length > 500) fail('invalid_production_plan:jobs must contain at most 500 entries')
+      if (typeof args.sealed !== 'boolean') fail('invalid_production_plan:sealed is required and must be a boolean; use false while planning or true when the job list is complete; this does not authorize media generation')
+      const operations: CanvasAtomicOperation[] = []
       for (const value of jobs) {
         if (!record(value) || Object.keys(value).some(key => !['id', 'kind', 'title', 'dependsOn', 'durationMs', 'order', 'members', 'media', 'continuity', 'imageRole', 'retry_rejected'].includes(key))) fail('invalid_production_job')
         if (value.retry_rejected !== undefined && value.retry_rejected !== true) fail('invalid_production_job')
         const { retry_rejected: retryRejected, ...fields } = value
         const definition = fields as unknown as Pick<ProductionJob, 'id' | 'kind' | 'title' | 'dependsOn' | 'durationMs' | 'order' | 'members' | 'media' | 'continuity' | 'imageRole'>
-        if (productionStage(definition.kind) !== production.stage) fail('production_wrong_stage')
+        if (production.kind === 'video' ? !['image', 'video'].includes(definition.kind) : definition.kind !== 'storyboard') fail('production_wrong_stage')
         const existing = production.jobs.find(job => job.id === definition.id)
-        const dependencies = [...new Set([...(definition.dependsOn ?? []), ...(definition.media?.kind === 'image' ? [definition.media.reference?.jobId, definition.media.reference?.tailOfJobId] : definition.media?.references.flatMap(ref => [ref.jobId, ref.tailOfJobId]) ?? []), ...(definition.members?.map(member => member.shotId) ?? []), definition.continuity?.previousVideoJobId].filter((id): id is string => Boolean(id)))]
+        const dependencies = [...new Set([...(definition.dependsOn ?? []).filter(id => !(production.kind === 'storyboard' && production.jobs.some(job => job.id === id && job.kind === 'plan'))), ...(definition.media?.kind === 'image' ? [definition.media.reference?.jobId, definition.media.reference?.tailOfJobId] : definition.media?.references.flatMap(ref => [ref.jobId, ref.tailOfJobId]) ?? []), ...(definition.members?.map(member => member.shotId) ?? []), ...(production.kind === 'video' && production.jobs.some(job => job.kind === 'plan' && job.inputContent === undefined) ? ['plan'] : []), definition.continuity?.previousVideoJobId].filter((id): id is string => Boolean(id)))]
         const candidate = { ...definition, dependsOn: dependencies, nodeId: existing?.nodeId ?? randomUUID(), status: 'pending' as const, ...(existing?.startChoice ? { startChoice: existing.startChoice } : {}), ...(existing?.revisionId ? { revisionId: existing.revisionId } : {}), ...(existing?.revisionSettings ? { revisionSettings: existing.revisionSettings } : {}), ...(existing?.segmentGroupId ? { segmentGroupId: existing.segmentGroupId } : {}) }
         if (existing) {
           const oldDefinition = { id: existing.id, kind: existing.kind, title: existing.title, dependsOn: existing.dependsOn, ...(existing.durationMs === undefined ? {} : { durationMs: existing.durationMs }), ...(existing.order === undefined ? {} : { order: existing.order }), ...(existing.members ? { members: existing.members } : {}), ...(existing.media ? { media: existing.media } : {}), ...(existing.continuity ? { continuity: existing.continuity } : {}), ...(existing.imageRole ? { imageRole: existing.imageRole } : {}) }
@@ -802,12 +692,13 @@ export class CanvasProductionService {
             if (!placeholder || placeholder.type !== definition.kind || !('empty' in placeholder) || !placeholder.empty) candidate.nodeId = randomUUID()
             production.jobs.splice(production.jobs.indexOf(existing), 1, { ...candidate, error: '原任务已失败；修改方案后的重新提交需另行授权，原产物保留。' })
           } else {
-            const revisingStoryboard = existing.kind === 'storyboard' && production.stage === 'storyboard' && existing.status === 'completed'
+            const revisingStoryboard = existing.kind === 'storyboard' && production.kind === 'storyboard' && existing.status === 'completed'
             const repairingContinuity = !existing.submitted && productionContinuityIssues(production, document.nodes).some(issue => issue.jobId === existing.id)
             const editingAfterRejection = production.jobs.some(job => job.videoReview?.decision === 'rejected' || job.status === 'pending' && job.previousAttempts?.at(-1)?.review.decision === 'rejected')
             const revisingStart = existing.kind === 'video' && existing.startChoice && existing.startChoice.method !== 'paused'
             if (!revisingStoryboard && existing.status !== 'pending' || existing.approved && !repairingContinuity && !editingAfterRejection && !revisingStart || existing.submitted) fail('production_job_frozen')
-            production.jobs.splice(production.jobs.indexOf(existing), 1, candidate)
+            const keepStoryboardContent = revisingStoryboard && existing.durationMs === candidate.durationMs
+            production.jobs.splice(production.jobs.indexOf(existing), 1, keepStoryboardContent ? { ...candidate, status: existing.status, ...(existing.timing ? { timing: existing.timing } : {}), ...(existing.timingReview ? { timingReview: existing.timingReview } : {}) } : candidate)
           }
         } else production.jobs.push(candidate)
       }
@@ -815,11 +706,19 @@ export class CanvasProductionService {
         if (!Array.isArray(args.remove_job_ids) || args.remove_job_ids.some(id => typeof id !== 'string') || new Set(args.remove_job_ids).size !== args.remove_job_ids.length) fail('invalid_production_job_removal')
         for (const id of args.remove_job_ids) {
           const job = task(production, id)
-          if (job.kind !== 'image' || job.status !== 'pending' || job.submitted || recovering.has(job.nodeId) || productionOutput(job, document.nodes)) fail('production_job_removal_not_allowed')
-          if (production.jobs.some(other => other.dependsOn.includes(job.id) || (other.media?.kind === 'image' ? other.media.reference ? [other.media.reference] : [] : other.media?.references ?? []).some(ref => ref.jobId === job.id || ref.nodeId === job.nodeId))) fail('production_job_still_referenced')
+          const storyboard = production.kind === 'storyboard' && job.kind === 'storyboard' && job.inputContent === undefined
+          if (!storyboard && (job.kind !== 'image' || job.status !== 'pending' || job.submitted || recovering.has(job.nodeId) || productionOutput(job, document.nodes))) fail('production_job_removal_not_allowed')
+          if (storyboard) {
+            const node = document.nodes.find(node => node.id === job.nodeId)
+            if (node?.locked || document.nodes.some(group => group.id === node?.groupId && group.locked)) fail('canvas_node_locked')
+            this.canvas.activity.assertIdle(sessionId, [job.nodeId])
+            if (node) operations.push({ type: 'node.delete', nodeId: job.nodeId })
+            for (const other of production.jobs) other.dependsOn = other.dependsOn.filter(id => id !== job.id)
+          } else if (production.jobs.some(other => other.dependsOn.includes(job.id) || (other.media?.kind === 'image' ? other.media.reference ? [other.media.reference] : [] : other.media?.references ?? []).some(ref => ref.jobId === job.id || ref.nodeId === job.nodeId))) fail('production_job_still_referenced')
           production.jobs = production.jobs.filter(other => other.id !== job.id)
         }
       }
+      if (production.kind === 'storyboard' && Array.isArray(args.remove_job_ids) && args.remove_job_ids.length) production.jobs.filter(job => job.kind === 'storyboard').sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((job, index) => { job.order = index + 1 })
       let revived = true
       while (revived) {
         revived = false
@@ -828,41 +727,16 @@ export class CanvasProductionService {
       for (const video of production.jobs.filter(job => job.kind === 'video')) video.segmentGroupId ??= storyGroupNodeId(this.segmentGroup(document, production, video))
       production.selectedVideoJobId ??= productionVideoOrder(production)[0]?.id
       production.sealed = args.sealed as boolean
-      if (production.sealed) ensureProductionProject(production, document)
       parseProduction(production)
       if (production.sealed) this.validatePlan(production, document)
       if (production.sealed) for (const revision of production.revisions ?? []) if (revision.status === 'planning') revision.status = 'working'
-      return []
+      return operations
       })
     }
-    if (args.action === 'repair_timing') return this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
-      if (args.content !== undefined) fail('production_timing_repair_metadata_only')
-      const job = task(production, args.job_id)
-      if (production.stage !== 'film' || job.kind !== 'storyboard' || job.status !== 'completed') fail('production_wrong_stage')
-      const node = source(document, job.nodeId)
-      if (args.expected_content !== node.content) fail('production_timing_content_conflict')
-      const repair = timingRepairState(root, document)
-      if (!repair) fail('production_inputs_changed')
-      requireCurrent(repair.root, document)
-      const snapshot = production.storyboardSnapshots?.find(item => item.nodeId === node.id)
-      if (!snapshot || !validProductionDuration(job.durationMs)) fail('production_timing_repair_unavailable')
-      const content = normalizeStoryboardDuration(node.content, job.durationMs)
-      if (content === undefined) fail('production_timing_repair_not_equivalent')
-      if (content.length > 20000) fail('invalid_canvas_text_content')
-      const timing = args.timing ?? job.timing
-      if (timing !== undefined) {
-        if (!validTimingBudget(timing)) fail('production_timing_budget_required')
-        this.assertTiming(shotTimingIssues({ ...job, timing }, content, false))
-      }
-      if (content !== node.content || !isDeepStrictEqual(job.timing, timing)) delete job.timingReview
-      if (timing !== undefined) job.timing = structuredClone(timing)
-      snapshot.content = content
-      return content === node.content ? [] : [{ type: 'node.update', nodeId: node.id, patch: { type: 'text', content } }]
-    })
     if (args.action === 'review_timing') return this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
       requireCurrent(root, document)
       const job = task(production, args.job_id)
-      if (job.kind !== 'storyboard' || job.status !== 'completed') fail('production_wrong_stage')
+      if (job.inputContent !== undefined || job.kind !== 'storyboard' || job.status !== 'completed') fail('production_wrong_stage')
       const node = source(document, job.nodeId)
       if (args.expected_content !== node.content) fail('production_timing_content_conflict')
       if (typeof args.passed !== 'boolean' || typeof args.notes !== 'string' || !args.notes.trim() || args.notes.length > 2000) fail('production_invalid_timing_review')
@@ -878,14 +752,21 @@ export class CanvasProductionService {
       const result = await this.mutate(sessionId, rootId, this.revision(args), (document, root, production) => {
         requireCurrent(root, document)
         const job = task(production, args.job_id)
-        if (productionStage(job.kind) !== production.stage || !['script', 'assets', 'storyboard', 'plan'].includes(job.kind)) fail('production_wrong_stage')
+        if (job.inputContent !== undefined || (production.kind === 'video' ? job.kind !== 'plan' : !['script', 'assets', 'storyboard', 'plan'].includes(job.kind))) fail('production_wrong_stage')
+        if (production.kind === 'storyboard' && job.kind === 'plan') {
+          const input = storyboardVideoPlanInput(document, root, job)
+          if (!isStoryboardVideoPlan(job) || !input.valid) fail('production_video_plan_source_unavailable')
+          this.canvas.activity.assertIdle(sessionId, [input.group!.id, ...input.scope.nodeIds])
+        }
         const saved = productionOutput(job, document.nodes)
         if (job.status === 'completed' && saved) {
           if (args.expected_content === undefined) return []
-          if (job.kind !== 'storyboard') fail('production_job_frozen')
+          if (job.kind !== 'storyboard' && job.kind !== 'plan' && (job.kind !== 'script' || job.adoptedContent !== undefined)) fail('production_job_frozen')
         }
-        if (job.kind === 'storyboard' && saved?.type === 'text' && args.expected_content === undefined) fail('production_timing_content_conflict')
+        if ((job.kind === 'storyboard' || isStoryboardVideoPlan(job)) && saved?.type === 'text' && args.expected_content === undefined) fail('production_timing_content_conflict')
         if (args.expected_content !== undefined && (saved?.type !== 'text' || saved.content !== args.expected_content)) fail('production_timing_content_conflict')
+        if (job.kind !== 'script' && !production.jobs.some(input => input.kind === 'script' && (input.inputContent !== undefined || input.adoptedContent !== undefined))) fail('production_script_review_required')
+        if (job.kind !== 'script' && production.jobs.some(job => job.kind === 'script' && job.inputContent === undefined && job.adoptedContent === undefined)) fail('production_script_review_required')
         if (!dependenciesReady(job, production, document)) fail('production_dependencies_pending')
         if (typeof args.content !== 'string' || !args.content.trim() || args.content.length > 20000) fail('invalid_canvas_text_content')
         const parent = job.kind === 'script' ? root : scriptNode(document, production)
@@ -907,7 +788,11 @@ export class CanvasProductionService {
           return [{ type: 'node.update', nodeId: existing.id, patch }]
         }
         const display = { width: parent.width, height: parent.height }
-        const node: TextCanvasNode = { id: job.nodeId, title: job.title, ...patch, ...display, ...textPlacementNear(document, parent, display, parent.groupId), ...(parent.groupId ? { groupId: parent.groupId } : {}), zIndex: document.nodes.length, fontFamily: parent.fontFamily, fontSize: parent.fontSize, fontWeight: parent.fontWeight, color: parent.color, textAlign: parent.textAlign, lineHeight: parent.lineHeight, letterSpacing: parent.letterSpacing }
+        const shot = job.kind === 'plan' ? production.jobs.find(shot => shot.kind === 'storyboard' && (production.kind !== 'storyboard' || job.dependsOn.includes(shot.id))) : undefined
+        const shotNode = shot ? document.nodes.find(node => node.id === shot.nodeId) : undefined
+        const group = shotNode?.groupId ? document.nodes.find(node => node.id === shotNode.groupId && node.type === 'group') : undefined
+        const position = group ? placementNear(document, group, display, parent.groupId) : textPlacementNear(document, parent, display, parent.groupId)
+        const node: TextCanvasNode = { id: job.nodeId, title: job.title, ...patch, ...display, ...position, ...(parent.groupId ? { groupId: parent.groupId } : {}), zIndex: document.nodes.length, fontFamily: parent.fontFamily, fontSize: parent.fontSize, fontWeight: parent.fontWeight, color: parent.color, textAlign: parent.textAlign, lineHeight: parent.lineHeight, letterSpacing: parent.letterSpacing }
         return [{ type: 'node.create', node }]
       })
       const production = result.production!
@@ -950,7 +835,7 @@ export class CanvasProductionService {
       requireCurrent(root, document)
       this.validateVideoSettings(production)
       this.assertContinuity(production, document)
-      if (production.stage !== 'film' || !jobIds.length) fail('invalid_production_approval')
+      if (production.kind !== 'video' || !jobIds.length) fail('invalid_production_approval')
       this.validatePlan(production, document)
       const operations: CanvasAtomicOperation[] = []
       const execution = productionExecution({ ...root, production }, document)
@@ -994,7 +879,7 @@ export class CanvasProductionService {
     const prefix = `${document.nodes.find(node => node.id === script.nodeId)?.title?.trim().slice(0, 100) || '短剧'} · `
     const originalTitle = originalGroup?.title?.startsWith(prefix) ? originalGroup.title.slice(prefix.length) : originalGroup?.title
     const title = originalTitle?.replace(/ · 修订\d+$/, '') || `片段 ${String(index + 1).padStart(2, '0')}`
-    return { source_node_id: script.nodeId, kind: 'clips', segment_id: video.revisionId ? video.nodeId : `segment-${index + 1}`, segment_title: `${title}${video.revisionId ? ` · 修订${revisionIndex + 1}` : ''}`.slice(0, 100), ...(placement?.type === 'text' && !placement.hidden ? { placement_node_id: placement.id } : {}), node_ids: [] }
+    return { source_node_id: script.nodeId, kind: 'clips', segment_id: video.revisionId ? video.nodeId : `${production.id}-segment-${index + 1}`, segment_title: `${title}${video.revisionId ? ` · 修订${revisionIndex + 1}` : ''}`.slice(0, 100), ...(placement?.type === 'text' && !placement.hidden ? { placement_node_id: placement.id } : {}), node_ids: [] }
   }
 
   private mediaPlaceholder(document: CanvasDocument, production: CanvasProduction, job: ProductionJob, blankImageSource: string): CanvasAtomicOperation[] {
@@ -1110,11 +995,11 @@ export class CanvasProductionService {
   }
 
   private validatePlan(production: CanvasProduction, document: CanvasDocument, wholeFilm = false) {
-    if (production.stage !== 'film' || wholeFilm) this.assertTiming(productionDurationIssues(production))
+    if (production.kind !== 'video' || wholeFilm) this.assertTiming(productionDurationIssues(production))
     if (wholeFilm) this.assertTiming(productionTimingState(production, document.nodes).issues)
-    const issues = production.stage === 'film' && !wholeFilm ? productionGenerationIssues(production, document) : productionPlanIssues(production)
+    const issues = production.kind === 'video' && !wholeFilm ? productionGenerationIssues(production, document) : productionPlanIssues(production)
     if (issues.length) fail(`${issues[0]!.code}:${JSON.stringify(issues)}`)
-    if (production.stage === 'film') this.assertContinuity(production, document)
+    if (production.kind === 'video') this.assertContinuity(production, document)
   }
 
   private resolveReference(ref: ProductionReference, document: CanvasDocument, production: CanvasProduction) {
@@ -1160,7 +1045,7 @@ export class CanvasProductionService {
     if (job.status === 'completed' && productionOutput(job, document.nodes)) return { document, production }
     let request = job.submitted
     const resume = job.status === 'running' || job.status === 'failed' && !job.approved
-    if (production.stage !== 'film') return fail('production_wrong_stage')
+    if (production.kind !== 'video') return fail('production_wrong_stage')
     if (!dependenciesReady(job, production, document) && !(resume && job.submitted)) return fail('production_dependencies_pending')
     if (!resume) {
       requireCurrent(root, document)
@@ -1234,58 +1119,4 @@ export class CanvasProductionService {
     }
   }
 
-  private async reviewVideo(sessionId: string, rootId: string, jobId: unknown, frame: unknown, revision: number, decision: 'accepted' | 'rejected') {
-    const { document } = await this.canvas.get(sessionId), { root, production } = manifest(document, rootId)
-    if (revision !== production.revision) fail('production_revision_conflict')
-    const reviewJob = task(production, jobId)
-    if (reviewJob.kind !== 'video' || reviewJob.status !== 'completed' || !productionOutput(reviewJob, document.nodes) || productionVideoDecision(production, reviewJob, document.nodes) !== undefined) fail('production_video_review_unavailable')
-    const input = productionVideoInput(production, task(production, jobId), document.nodes)
-    if (!input || !record(frame) || !isDeepStrictEqual(frame.input, input) || decision === 'accepted' && !productionVideoCapturable(input)) return fail('production_video_frame_required')
-    const saved = decision === 'accepted' ? await this.canvas.saveVideoReviewFrame(sessionId, frame.data_url) : undefined
-    return this.mutate(sessionId, rootId, revision, (document, root, production) => {
-      const job = task(production, jobId), current = productionVideoInput(production, job, document.nodes)
-      if (!current || !sameProductionVideoInput(current, input)) fail('production_confirmation_changed')
-      const video = document.nodes.find(node => node.id === job.nodeId)!
-      if (video.locked || document.nodes.some(node => node.id === video.groupId && node.locked)) fail('production_source_unavailable')
-      delete job.nextSegmentRequested
-      delete production.confirmation
-      if (!saved) { job.videoReview = { input: current, decision: 'rejected' }; return [] }
-      const nodeId = randomUUID(), scale = Math.min(400, Math.max(video.width, video.height)) / Math.max(saved.width, saved.height)
-      const size = { width: saved.width * scale, height: saved.height * scale }
-      const position = placementNear(document, video, size, video.groupId)
-      job.videoReview = { input: current, decision: 'accepted', tailFrame: { nodeId, source: saved.source, captureMs: productionTailCaptureMs(current) } }
-      return [{ type: 'node.create', node: { id: nodeId, type: 'image', title: `${job.title} · 实际剪辑尾帧`.slice(0, 200), source: saved.source, ...size, ...position, ...(video.groupId ? { groupId: video.groupId } : {}), zIndex: Math.max(0, ...document.nodes.map(node => node.zIndex)) + 1 } }]
-    })
-  }
-
-  private async compose(sessionId: string, rootId: string, jobId: unknown, revision?: number): Promise<Record<string, unknown>> {
-    const context = await this.sessions.context(sessionId)
-    return this.mutate(sessionId, rootId, revision, (document, root, production) => {
-      requireCurrent(root, document)
-      const job = task(production, jobId)
-      if (production.stage !== 'film' || job.kind !== 'project') fail('production_wrong_stage')
-      if (job.status === 'completed' && productionOutput(job, document.nodes)) return []
-      if (!dependenciesReady(job, production, document)) fail('production_dependencies_pending')
-      if (production.jobs.some(video => video.kind === 'video' && productionVideoDecision(production, video, document.nodes) !== 'accepted')) fail('production_video_review_required')
-      this.validatePlan(production, document, true)
-      production.sealed = true
-      const shots = production.jobs.filter(item => item.kind === 'storyboard').sort((a, b) => a.order! - b.order!)
-      const clips = shots.map(shot => {
-        const video = production.jobs.find(item => item.kind === 'video' && item.members?.some(member => member.shotId === shot.id))!
-        const member = video.members!.find(item => item.shotId === shot.id)!
-        return { node_id: video.nodeId, source_start_ms: member.sourceStartMs, source_end_ms: member.sourceEndMs, title: shot.title }
-      })
-      const composed = composeMediaProject(document, { title: job.title, placement_node_id: scriptNode(document, production).id, clips, expected_duration_ms: production.targetDurationMs! })
-      const rootPath = realpathSync(join(context.cwd, '.monkeyai/design', document.id))
-      for (const clip of composed.node.tracks.flatMap(track => track.clips)) {
-        if (clip.kind === 'text') continue
-        const path = realpathSync(join(rootPath, clip.source)), local = relative(rootPath, path)
-        if (!local || local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local) || !lstatSync(path).isFile()) fail('canvas_composition_source_unavailable')
-      }
-      this.canvas.activity.assertIdle(sessionId, composed.sourceIds)
-      job.status = 'completed'; delete job.error
-      for (const revision of production.revisions ?? []) if (revision.status === 'working') revision.status = 'completed'
-      return [{ type: 'node.create', node: { ...composed.node, id: job.nodeId } }]
-    })
-  }
 }

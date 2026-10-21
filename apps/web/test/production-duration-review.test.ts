@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as React from 'react'
+import { productionPacingWarnings } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 async function setup(t: { after(fn: () => Promise<void>): void }, kind: 'duration' | 'advance') {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const questions = [{ header: kind === 'duration' ? '目标片长' : '稿件确认', question: '是否采用当前建议？', multiSelect: false, options: [{ label: '10 秒', description: '内容驱动推荐' }, { label: '暂不确认', description: '保留内容' }] }]
-  const root: any = { id: 'root', type: 'text', title: '猫咪', content: '猫走到碗前，观察豆子再伸爪，白猫回头。', production: { version: 1, revision: 0, stage: 'storyboard', sealed: true, targetDurationMs: 4000, confirmation: { id: 'question', kind, questions }, jobs: [{ id: 'script', nodeId: 'script-node', kind: 'script', title: '剧本', status: 'pending', dependsOn: [] }, ...[1, 2, 3].map(order => ({ id: `shot-${order}`, nodeId: `shot-node-${order}`, title: `分镜${order}`, kind: 'storyboard', order, durationMs: 1000, status: 'pending', dependsOn: [] }))] } }
+  const root: any = { id: 'root', type: 'text', title: '猫咪', content: '猫走到碗前，观察豆子再伸爪，白猫回头。', production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'storyboard', sealed: true, targetDurationMs: 4000, confirmation: { id: 'question', kind, questions }, jobs: [{ inputContent: 'source', id: 'script', nodeId: 'script-node', kind: 'script', title: '剧本', status: 'completed', dependsOn: [] }, ...[1, 2, 3].map(order => ({ id: `shot-${order}`, nodeId: `shot-node-${order}`, title: `分镜${order}`, kind: 'storyboard', order, durationMs: 1000, status: 'pending', dependsOn: [] }))] } }
   root.production.durationRecommendation = { sourceNodeId: root.id, sourceContent: root.content, recommendedDurationMs: 10000, notes: '完整动作、观察反应与切点留白，不削减原剧情。', timing: { events: [{ kind: 'action', startMs: 0, endMs: 8000, description: '走近、观察、伸爪及白猫回头', basis: '文本估计：先走近再观察，最后反应，不能全部并行' }] } }
   const state: any = { documents: { s: { nodes: [root] } } }
   const loader = createSourceLoader({ '@/entities/design-canvas/store': { useDesignCanvas: (selector: (value: any) => any) => selector(state) }, './MediaProjectVisuals': { useWorkspaceMediaUrl: () => null } })
@@ -41,24 +42,25 @@ test('duration confirmation exposes recommended film length and the complete con
   assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /重新评估/)
 })
 
-test('storyboard confirmation displays fragmented-pacing warnings without treating 3 seconds as a shot minimum', async t => {
+test('legacy advance confirmation stays hidden while fragmented-pacing warnings remain advisory', async t => {
   const f = await setup(t, 'advance')
-  assert.match(f.container.textContent!, /连续3镜均短于3秒/)
-  assert.match(f.container.textContent!, /刻意|有意快剪/)
-  assert.match(f.container.textContent!, /不是镜长下限/)
+  assert.equal(f.container.textContent, '', '已移除的统一推进确认不再渲染')
+  const warnings = productionPacingWarnings(f.root.production).map(warning => warning.message).join('\n')
+  assert.match(warnings, /连续3镜均短于3秒/)
+  assert.match(warnings, /刻意|有意快剪/)
+  assert.match(warnings, /不是镜长下限/)
   assert.equal(f.root.production.jobs.filter((job: any) => job.kind === 'storyboard').length, 3)
 })
 
 test('production instructions stay concise without dropping per-video consent or adding fixed model limits', () => {
   const loader = createSourceLoader({})
   const { productionPrompt } = loader.load(loader.source('features/design-canvas/production-workflow.ts'))
-  for (const target of ['storyboard', 'film']) {
-    const prompt = productionPrompt({ id: 'root' }, target)
+  {
+    const prompt = productionPrompt({ id: 'root' })
     assert.ok(prompt.length < 4500, '制作提示不应重新堆叠重复规则')
-    assert.match(prompt, /复用原制作记录，以 read 为事实/)
+    assert.match(prompt, /先读取真实画布及制作记录/)
     assert.match(prompt, /Workflow\(status\)/)
     assert.match(prompt, /使用 short-drama-(storyboard|video)-workflow/)
-    if (target === 'film') assert.match(prompt, /只生成当前片段.*不自动续作或装配整片/)
     assert.doesNotMatch(prompt, /任务4[–-]15秒|不合格不能进入视频/)
   }
 })
@@ -68,7 +70,7 @@ test('storyboard entry leaves internal estimation and review to the native workf
   const { productionPrompt } = loader.load(loader.source('features/design-canvas/production-workflow.ts'))
   const prompt = productionPrompt({ id: 'root' })
   assert.match(prompt, /本次只生成到分镜为止，不进入视频制作/)
-  assert.match(prompt, /不再询问是否开始/)
+  assert.match(prompt, /用户已明确的不重复问/)
   assert.doesNotMatch(prompt, /recommended_duration_ms|targetDurationMs|review_timing/)
-  assert.match(prompt, /否则通过 Skill 加载并用 Workflow 选择 route/)
+  assert.match(prompt, /通过 Skill\/Workflow 管理本次执行/)
 })

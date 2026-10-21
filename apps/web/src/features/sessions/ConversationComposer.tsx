@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择时仍可停止当前轮。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮。
  * [POS]: 会话输入区入口；首页三行、会话两行，类型与附件共用顶部内容区，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */

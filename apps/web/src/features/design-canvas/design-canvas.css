@@ -1,7 +1,7 @@
 .design-canvas-recent-results { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .08); font-size: 12px; }
 .design-canvas-recent-results > span { min-width: 0; }
 .design-canvas-recent-results > button { flex: none; padding: 4px 8px; border-radius: 6px; background: var(--muted); color: var(--foreground); }
-.design-canvas-recent-results > button:first-of-type { color: var(--primary-text); }
+.design-canvas-recent-results > button:first-of-type { max-width: 16em; overflow: hidden; color: var(--primary-text); text-overflow: ellipsis; white-space: nowrap; }
 .design-canvas-recent-results > button:hover { background: var(--accent); }
 .design-canvas-drop-hint { position: absolute; inset: 12px; z-index: 3000; display: grid; place-items: center; border: 2px dashed var(--primary-text); border-radius: 12px; background: color-mix(in oklab, var(--background) 85%, transparent); color: var(--foreground); pointer-events: none; font-size: var(--text-sm); }
 .design-canvas-node-content.is-processing { contain: paint; }
@@ -2418,7 +2418,8 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   width: min(380px, calc(100vw - 32px));
   max-height: min(760px, calc(100vh - 32px));
   flex-direction: column;
-  overflow: hidden;
+  /* 下拉菜单留在原生 top layer 内，正文仍由 scroll 容器裁切，面板本身不能裁掉菜单。 */
+  overflow: visible;
   border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
   border-radius: 14px;
   background: color-mix(in oklab, var(--background) 96%, transparent);
@@ -2429,10 +2430,13 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 }
 .html-element-editor header,
 .html-element-editor footer { display: flex; flex: none; align-items: center; gap: 8px; padding: 13px 16px; background: color-mix(in oklab, var(--background) 92%, transparent); }
-.html-element-editor header { justify-content: space-between; border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent); }
+/* 标题栏可拖动，避开被遮挡的元素；按钮自身保持点击语义。 */
+.html-element-editor header { justify-content: space-between; border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent); border-radius: 13px 13px 0 0; cursor: grab; touch-action: none; user-select: none; }
+.html-element-editor header:active { cursor: grabbing; }
+.html-element-editor header button { cursor: pointer; }
 .html-element-editor header strong { display: block; font-size: var(--text-sm); font-weight: var(--weight-demibold); }
 .html-element-editor header small { display: block; margin-top: 3px; color: var(--muted-foreground); font-size: var(--text-xs); }
-.html-element-editor footer { border-top: 1px solid color-mix(in oklab, var(--border) 72%, transparent); box-shadow: 0 -5px 14px rgb(0 0 0 / 0.04); }
+.html-element-editor footer { border-top: 1px solid color-mix(in oklab, var(--border) 72%, transparent); border-radius: 0 0 13px 13px; box-shadow: 0 -5px 14px rgb(0 0 0 / 0.04); }
 .html-element-editor footer span { flex: 1; }
 .html-element-editor-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 12px; scrollbar-gutter: stable; }
 .html-element-editor fieldset { min-width: 0; margin: 9px 0 0; padding: 10px; border: 1px solid color-mix(in oklab, var(--border) 74%, transparent); border-radius: 9px; background: color-mix(in oklab, var(--background) 52%, transparent); }
@@ -3182,7 +3186,7 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .canvas-select-trigger svg { width:13px!important; height:13px!important }
 .canvas-select-menu { min-width:max(var(--anchor-width),76px); padding:3px; border:1px solid var(--border); border-radius:7px; font-size:var(--text-xs) }
 .canvas-select-item { min-height:28px; border-radius:5px; padding:5px 32px 5px 8px; font-size:var(--text-xs); cursor:pointer }
-/* 元素编辑器面板是 z-index:2147483000 的浮动层，比公共弹层默认的 z-50 高得多，浮层必须抬到它上面 */
+/* 普通浮层高于画布面板；原生 top layer 仍须由 portalContainer 保持菜单和面板处于同一顶层子树。 */
 .canvas-select-positioner { z-index:2147483001 }
 .video-watermark-form input[type="range"] { width:100%; height:16px; margin:0; accent-color:var(--foreground) }
 .video-watermark-style { display:grid; min-width:0; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px 8px }

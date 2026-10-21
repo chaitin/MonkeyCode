@@ -1,11 +1,28 @@
 /* 海报字体按需加载：声明不会触发未使用字体的网络请求。 */
 
+/* 得意黑本身是斜体字形，按 normal 声明才能被默认文字样式直接使用。 */
+@font-face {
+  font-family: 'Smiley Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/poster/cjk-display/smiley-sans.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Alimama DongFangDaKai';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/poster/cjk-display/alimama-dongfangdakai.woff2') format('woff2');
+}
+
 @font-face {
   font-family: 'ZCOOL KuaiLe';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-display/zcool-kuaile.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-display/zcool-kuaile.woff2') format('woff2');
 }
 
 @font-face {
@@ -13,7 +30,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-display/zcool-qingke-huangyou.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-display/zcool-qingke-huangyou.woff2') format('woff2');
 }
 
 @font-face {
@@ -21,7 +38,15 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-display/zcool-xiaowei.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-display/zcool-xiaowei.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'LXGW Marker Gothic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/poster/cjk-handwriting/lxgw-marker-gothic.woff2') format('woff2');
 }
 
 @font-face {
@@ -29,7 +54,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-handwriting/ma-shan-zheng.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-handwriting/ma-shan-zheng.woff2') format('woff2');
 }
 
 @font-face {
@@ -37,7 +62,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-handwriting/liu-jian-mao-cao.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-handwriting/liu-jian-mao-cao.woff2') format('woff2');
 }
 
 @font-face {
@@ -45,7 +70,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-handwriting/zhi-mang-xing.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-handwriting/zhi-mang-xing.woff2') format('woff2');
 }
 
 @font-face {
@@ -53,7 +78,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-handwriting/long-cang.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-handwriting/long-cang.woff2') format('woff2');
 }
 
 @font-face {
@@ -61,7 +86,15 @@
   font-style: normal;
   font-weight: 400 900;
   font-display: swap;
-  src: url('../assets/fonts/poster/cjk-serif/noto-serif-sc.ttf') format('truetype');
+  src: url('../assets/fonts/poster/cjk-serif/noto-serif-sc.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'LXGW WenKai Lite';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/poster/cjk-serif/lxgw-wenkai-lite.woff2') format('woff2');
 }
 
 @font-face {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
- * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，按目标与参考归属限制分镜生成经过制作状态机且不误拦独立素材，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志。
+ * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志。
  * [POS]: 设计进程组合根；凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,7 @@ import type { RuntimeRequest } from './layers.ts'
 import { MediaArtifactStore } from './media/artifacts.ts'
 import { MediaService } from './media/media-service.ts'
 import { MEDIA_MCP_TOOLS, MEDIA_TOOLS, mediaTools } from './media/tools.ts'
-import { requireStoryboardProduction } from './media/production-guard.ts'
+import { assertMediaTarget } from './media/production-guard.ts'
 import type { ResolvedMediaModel, ResolvedVideoModel } from './media/types.ts'
 import { capturePreview } from './preview/render.ts'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
@@ -138,20 +138,10 @@ export class DesignCapability implements CapabilityProvider {
           version: this.options.version,
           tools: MEDIA_TOOLS,
           call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log,
-            beforeGenerate: async (sessionId, _tool, args) => {
-              const owner = this.sessions.owner(sessionId)
-              const context = await this.sessions.context(owner)
-              if (!context.payload.canvasId) return
-              requireStoryboardProduction((await this.canvas.get(owner)).document, args)
-            },
-            canvasTarget: async (sessionId, nodeId, kind, work, tool) => {
+            canvasTarget: async (sessionId, nodeId, kind, work) => {
               const owner = this.sessions.owner(sessionId)
               const { document } = await this.canvas.get(owner)
-              const productionRoot = document.nodes.find(node => node.type === 'text' && node.production?.jobs.some(job => job.media && job.nodeId === nodeId))
-              if (tool !== 'media_vectorize_image' && productionRoot?.type === 'text') throw new Error(`production_managed_target_use_run:${JSON.stringify({ root_id: productionRoot.id, job_id: productionRoot.production!.jobs.find(job => job.nodeId === nodeId)!.id })}`)
-              const node = document.nodes.find(node => node.id === nodeId)
-              if (!node || node.type !== kind) throw new Error('canvas_generation_target_changed')
-              if (node.locked) throw new Error('canvas_generation_target_locked')
+              assertMediaTarget(document, nodeId, kind)
               return this.canvas.activity.run(owner, [nodeId], 'generating', work, owner === sessionId)
             },
           }),

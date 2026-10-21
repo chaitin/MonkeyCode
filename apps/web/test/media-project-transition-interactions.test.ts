@@ -39,7 +39,7 @@ async function harness(t: TestContext, options: { transition?: boolean; locked?:
     await React.act(async () => lane.dispatchEvent(event))
     return transfer
   }
-  const save = async () => { await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '保存工程')!.click()); return saved }
+  const save = async () => { await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '保存')!.click()); return saved }
   return { container, lane, button, click, drag, save, track }
 }
 

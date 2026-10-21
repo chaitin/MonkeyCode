@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话控制端、持久交互记录和引擎应答回调。
-// [OUTPUT]: 向观察者扇出交互，先持久受理首答，再关闭其他提示并提交引擎。
+// [OUTPUT]: 向观察者扇出交互，持久受理首答后提交引擎；确认失效独立于用户取消和答案。
 // [POS]: 会话审批与提问的仲裁层；断线或无观察者时不自动回答。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -42,7 +42,7 @@ type ApprovalDeps struct {
 	InteractionRPC    func(Client) bool
 	InteractionHTTP   func(Client) bool
 	RespondPermission func(context.Context, string, bool, bool) error
-	RespondQuestion   func(context.Context, string, []json.RawMessage, bool) error
+	RespondQuestion   func(context.Context, string, []json.RawMessage, bool, bool) error
 	Log               func(string)
 }
 
@@ -363,11 +363,18 @@ func normalizeAnswer(kind string, raw json.RawMessage) (json.RawMessage, error) 
 		return json.Marshal(map[string]any{"approved": value.Outcome.OptionID != "reject", "remember": value.Outcome.OptionID == "allow_always"})
 	}
 	var value struct {
-		Answers   []json.RawMessage `json:"answers"`
-		Cancelled bool              `json:"cancelled"`
+		Answers     []json.RawMessage `json:"answers"`
+		Cancelled   bool              `json:"cancelled"`
+		Invalidated bool              `json:"invalidated"`
 	}
 	if json.Unmarshal(raw, &value) != nil {
 		return nil, errors.New("invalid_answer")
+	}
+	if value.Invalidated {
+		if value.Cancelled || len(value.Answers) > 0 {
+			return nil, errors.New("invalid_answer")
+		}
+		return json.Marshal(map[string]any{"invalidated": true})
 	}
 	if value.Cancelled {
 		return json.Marshal(map[string]any{"answers": []any{}, "cancelled": true})
@@ -405,11 +412,12 @@ func (q *ApprovalQueue) respond(ctx context.Context, kind, requestID string, res
 		return q.deps.RespondPermission(ctx, requestID, value.Approved, value.Remember)
 	}
 	var value struct {
-		Answers   []json.RawMessage `json:"answers"`
-		Cancelled bool              `json:"cancelled"`
+		Answers     []json.RawMessage `json:"answers"`
+		Cancelled   bool              `json:"cancelled"`
+		Invalidated bool              `json:"invalidated"`
 	}
 	_ = json.Unmarshal(response, &value)
-	return q.deps.RespondQuestion(ctx, requestID, value.Answers, value.Cancelled)
+	return q.deps.RespondQuestion(ctx, requestID, value.Answers, value.Cancelled, value.Invalidated)
 }
 
 func (q *ApprovalQueue) ApprovePermissions(ctx context.Context, sessionID string) []*Interaction {

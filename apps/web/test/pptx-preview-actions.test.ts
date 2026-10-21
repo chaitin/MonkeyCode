@@ -7,7 +7,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import type { DeliveryPreviewAction } from '../src/features/workspace/DesignSurfaceNavigation.tsx'
 
-for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailable', 'unchanged'] as const) test(`PPT ${scenario} 使用统一通知，不向工具栏插入提示正文`, async t => {
+for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailable', 'unchanged', 'running', 'draft'] as const) test(`PPT ${scenario} 使用统一通知，不向工具栏插入提示正文`, async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const state: any = { documents: { s: { nodes: [], title: 'PPT', updatedAt: 1 } }, loading: {}, errors: {}, splitting: {}, processing: {}, generating: {}, selected: { s: { nodeIds: [] } }, load: async () => {} }
@@ -45,12 +45,13 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', cwd: '/workspace', designPath: '.monkeyai/design/s', designType: 'slide_deck', renderSurfaceNavigation, onOpenDeliveryPreview: (path: string) => opened.push({ path }), onPptxRepairBatch: async (prompt: string) => {
+  const render = (agentRunning = scenario === 'running') => React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', agentRunning, cwd: '/workspace', designPath: '.monkeyai/design/s', designType: 'slide_deck', renderSurfaceNavigation, onOpenDeliveryPreview: (path: string) => opened.push({ path }), onPptxRepairBatch: async (prompt: string) => {
     prompts.push(prompt)
     if (scenario === 'repair-failed') throw new Error('聊天区还有待发送消息，请先发送或移除这些消息，再校对排版。')
     if (scenario === 'success') await new Promise<void>(resolve => { finishRepair = resolve })
     fixed = scenario === 'success'
   } })))
+  await render()
   const action = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!
   const noInlineFeedback = () => assert.equal(container.querySelector('.design-pptx-feedback'), null)
   assert.ok(action('校对排版'))
@@ -65,7 +66,22 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   assert.equal(preview.disabled, false)
   assert.equal(container.querySelector('[aria-label="画布工具"]')!.contains(preview), false, '底部工具栏不再显示预览')
   assert.equal([...container.querySelectorAll('button')].filter(button => button.textContent === '预览').length, 1)
+  if (scenario === 'draft') state.documents.s.nodes.push({ id: 'draft-slide', type: 'html', slideIndex: 1, draft: true })
   await React.act(async () => preview.click())
+  if (scenario === 'running' || scenario === 'draft') {
+    assert.equal(requests.length, 0, '未完成时不调用 PPTX 导出')
+    assert.equal(opened.length, 0)
+    assert.deepEqual(errors, [], '未完成不是系统错误，不弹出红色错误提示')
+    assert.deepEqual(notices, [{ kind: 'warning', message: scenario === 'running'
+      ? 'PPT 设计任务仍在执行中，请等待任务结束后再预览。当前已生成的页面可在画布中查看。'
+      : '还有页面尚未完成，暂时无法生成 PPT 预览。请先继续完成设计任务，已生成的页面可在画布中查看。' }])
+    state.documents.s.nodes.length = 0
+    await render(false)
+    await React.act(async () => preview.click())
+    assert.equal(requests.length, 1, '任务完成后可以正常预览')
+    assert.deepEqual(opened.map(file => file.path), ['presentation.pptx'])
+    return
+  }
   assert.equal(requests.length, 1)
   assert.equal(requests[0].saveDialog, false)
   assert.equal(requests[0].reuseExisting, true)

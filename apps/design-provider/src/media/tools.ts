@@ -69,7 +69,6 @@ for (const tool of MEDIA_TOOLS) {
   if (tool.name === 'media_get_video_model') continue
   tool.inputSchema.properties = { ...tool.inputSchema.properties, anchor_node_id: { type: 'string', minLength: 1, maxLength: 200, description: '本次结果要填充的画布容器 ID；操作现有容器时必须填写，与后续 canvas_create_image/video 的 anchor_node_id 保持一致。仅作为参考的容器不要填写。' } }
   tool.description += ' 操作现有画布容器时传 anchor_node_id，任务期间只保护该容器，不锁定整个画布。'
-  if (['media_generate_image', 'media_generate_video', 'media_edit_image', 'media_generate_user_prompt'].includes(tool.name)) tool.description += ' 分镜素材改用canvas_production；本工具不能绕过逐段生成确认与用户验收。'
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -83,7 +82,6 @@ export interface MediaToolOptions {
   /** 分层 Agent 的会话：进度交给发起分层的界面调用 */
   progress?(sessionId: string): LayerProgress | undefined
   log?(line: string): void
-  beforeGenerate?(sessionId: string, tool: string, args: Record<string, unknown>): Promise<void>
   canvasTarget?(sessionId: string, nodeId: string, kind: 'image' | 'video', work: () => Promise<unknown>, tool: string): Promise<unknown>
 }
 
@@ -112,7 +110,6 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
     const startedAt = Date.now()
     log(`media tool start session_id=${sessionId} tool=${tool}`)
     try {
-      if (['media_generate_image', 'media_generate_video', 'media_edit_image', 'media_generate_user_prompt'].includes(tool)) await options.beforeGenerate?.(sessionId, tool, args)
       const anchor = args.anchor_node_id
       if (tool === 'media_get_video_model' && anchor !== undefined) throw new Error('invalid_media_video_model_query')
       if (anchor !== undefined && (typeof anchor !== 'string' || !anchor.trim() || !options.canvasTarget)) throw new Error('invalid_canvas_anchor')

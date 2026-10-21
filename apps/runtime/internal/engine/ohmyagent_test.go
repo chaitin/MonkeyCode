@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 rpc 的收发路径、显式同步的假管道与引擎适配器的调用边界。
- * [OUTPUT]: 验证预分配预算宽于 quickTimeout、超时后迟到的预分配被删除、手动停止任务不触发模型续跑，以及审批与提问撤回时清理请求索引。
+ * [OUTPUT]: 验证预分配预算宽于 quickTimeout、超时后迟到的预分配被删除、手动停止任务不触发模型续跑、审批与提问撤回时清理请求索引，以及确认失效不冒充用户取消。
  * [POS]: 引擎适配器回归；不依赖真实引擎进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -103,6 +103,25 @@ func TestCancelledInteractionRemovesRequestIndex(t *testing.T) {
 				t.Fatalf("cancellation must preserve unrelated requests: calls=%d, interactions=%v", calls, engine.interactions)
 			}
 		})
+	}
+}
+
+func TestQuestionInvalidationReachesEngineWithoutCancellationOrAnswers(t *testing.T) {
+	engine, connection, requests, _ := fakeEngine(t)
+	engine.interactions["question"] = "session"
+	result := make(chan error, 1)
+	go func() { result <- engine.RespondQuestion(context.Background(), "question", nil, false, true) }()
+	request := readEngineRequest(t, requests)
+	var params map[string]any
+	if err := json.Unmarshal(request.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if request.Method != "question/respond" || params["request_id"] != "question" || params["invalidated"] != true || params["cancelled"] != nil || params["answers"] != nil {
+		t.Fatalf("wrong invalidation: %s %s", request.Method, request.Params)
+	}
+	connection.handleLine([]byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"status":"ok"}}`, request.ID)))
+	if err := <-result; err != nil {
+		t.Fatal(err)
 	}
 }
 

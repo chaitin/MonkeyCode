@@ -3,7 +3,7 @@ import test from 'node:test'
 import { productionVideoInput, type CanvasDocument, type TextCanvasNode } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-const root = (revision: number): TextCanvasNode => ({ id: 'root', type: 'text', content: '原文', x: 0, y: 0, width: 400, height: 300, zIndex: 0, fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0, production: { version: 1, revision, stage: 'script', sealed: true, jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: 'script', status: 'pending', dependsOn: [] }] } })
+const root = (revision: number): TextCanvasNode => ({ id: 'root', type: 'text', content: '原文', x: 0, y: 0, width: 400, height: 300, zIndex: 0, fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0, production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision, kind: 'storyboard', sealed: true, jobs: [{ inputContent: 'source', id: 'script', kind: 'script', title: '剧本', nodeId: 'script', status: 'completed', dependsOn: [] }] } })
 const documentOf = (revision: number): CanvasDocument => ({ id: 'canvas', schemaVersion: 1, title: '制作', nodes: [root(revision)], createdAt: 1, updatedAt: 100 })
 function confirmed(document: CanvasDocument): CanvasDocument {
   const saved = structuredClone(document)
@@ -20,6 +20,22 @@ function setup(call: (...args: any[]) => Promise<unknown>) {
   useDesignCanvas.setState({ documents: { s: documentOf(0) }, selected: { s: { nodeIds: ['root'], focusedNodeId: 'root' } } })
   return useDesignCanvas
 }
+
+test('custom duration feedback is submitted verbatim, including the old duration, new target and editing requirements', async () => {
+  const question = { header: '目标片长', question: '建议整片180秒，是否采用？', multiSelect: false, options: [{ label: '180 秒', description: '推荐时长' }, { label: '暂不确认', description: '继续讨论' }] }
+  const document = documentOf(1), node = document.nodes[0] as TextCanvasNode
+  node.production!.confirmation = { id: 'duration', kind: 'duration', revision: 1, fingerprint: 'a'.repeat(64), questions: [question] }
+  const calls: any[] = []
+  const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(document) : document } })
+  store.setState({ documents: { s: document } })
+  const prepared = await store.getState().prepareProductionQuestion('s', [question])
+  const answers = [{ header: question.header, question: question.question, selected: ['180秒太长了，我想缩短到60秒，保留反转和关键对白。'], custom: true }]
+  await prepared.saveAnswer(answers)
+  const submissions = calls.filter(([tool]) => tool === 'canvas_production')
+  assert.equal(submissions.length, 1)
+  assert.deepEqual(submissions[0][1].answers, answers, '不截取成数字、不丢弃用户附加要求')
+  assert.equal((store.getState().documents.s.nodes[0] as TextCanvasNode).production!.confirmation, undefined)
+})
 
 test('a delayed UI confirmation cannot roll back newer production progress at the same canvas timestamp', async () => {
   let release!: () => void

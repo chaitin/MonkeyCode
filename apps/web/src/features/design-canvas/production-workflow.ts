@@ -1,24 +1,9 @@
-import { productionStoryboardRoot, productionVideoOrder, productionVideoDecision, productionState, productionOutput, type CanvasDocument, type TextCanvasNode } from '@monkeyai/protocol'
-export { productionEstimate, productionStoryboardRoot, productionVideoBlockReason } from '@monkeyai/protocol'
+import { productionStoryboardPlanScope, type CanvasDocument, type TextCanvasNode } from '@monkeyai/protocol'
 
-export function productionSource(document: CanvasDocument, sourceId: string): TextCanvasNode {
-  const find = (id: string) => document.nodes.find((node): node is TextCanvasNode => node.id === id && node.type === 'text')
-  const groupRoot = productionStoryboardRoot(document, sourceId)
-  if (groupRoot) return groupRoot
-  let source = find(sourceId)
-  if (!source) throw new Error('制作来源不存在')
-  const related = document.nodes.find((node): node is TextCanvasNode => node.type === 'text' && Boolean(node.production) && (node.id === sourceId || node.production!.jobs.some(job => job.nodeId === sourceId)))
-  if (related) return related
-  const visited = new Set<string>()
-  while (source.textRole === 'assets' || source.textRole === 'storyboard') {
-    if (visited.has(source.id) || !source.sourceNodeId) throw new Error('请先恢复这份文稿的来源剧本')
-    visited.add(source.id)
-    source = find(source.sourceNodeId)!
-    if (!source) throw new Error('来源剧本不存在')
-    const root = document.nodes.find((node): node is TextCanvasNode => node.type === 'text' && Boolean(node.production?.jobs.some(job => job.nodeId === source!.id)))
-    if (root) return root
-  }
-  return source
+export { productionStoryboardPlanScope }
+
+export function productionVideoPlanPrompt(root: TextCanvasNode, groupId: string): string {
+  return `用户点击分镜组“生成视频制作方案”，只委托方案文稿，不是制作视频。root_id=${JSON.stringify(root.id)}，group_id=${JSON.stringify(groupId)}，job_id=${JSON.stringify(root.production!.jobs.find(job => job.kind === 'plan' && job.storyboardGroupId === groupId)!.id)}。可信界面已prepare_video_plan，使用 short-drama-storyboard-workflow 的 storyboard route，通过Skill/Workflow恢复inspect，先canvas_production(read,root_id,job_id)，每次read均保留本次job_id，不切换到其他待生成方案；按recovery.video_plan与next_action进入video_plan步骤。只采用该组当前分镜、镜序、镜长和已采用剧本/视觉设定，不扩大到其他组、不改写分镜。完整生成可执行的视频制作方案，包含分段与逐镜秒段、核心镜长和生成时长建议、逐端余量、首尾画面与参考要求、镜头衔接、声音和完整执行提示词；已知模型能力才用真实合法档位，未知参数标为待确认，不伪造已确认设置。用canvas_production(write)按最新expected_revision保存，expected_source_content用已采用script快照，已有正文必须带expected_content，不覆盖并发修改。方案放该分镜组右侧，保存并read核对真实文稿后结束Workflow及本轮执行。不恢复已删除的制作视频入口，不创建视频操作、图片/视频任务、空片段组或工程，不调用run，不签发视频参数、首尾帧或生成授权问答。`
 }
 
 /** 空片段组通过Host绑定识别；旧分组仅按实际视频成员匹配，不按标题猜测。 */
@@ -26,7 +11,7 @@ export function productionSegment(document: CanvasDocument, nodeId: string): { r
   const node = document.nodes.find(node => node.id === nodeId)
   const matches: Array<{ root: TextCanvasNode; jobId: string }> = []
   for (const root of document.nodes) {
-    if (root.type !== 'text' || root.locked || root.production?.stage !== 'film') continue
+    if (root.type !== 'text' || root.locked || root.production?.kind !== 'video') continue
     const versions = [...root.production.jobs, ...(root.production.revisions ?? []).flatMap(revision => revision.baseJobs)]
     const ids = new Set(versions.filter(job => job.kind === 'video' && (job.segmentGroupId === nodeId || job.nodeId === nodeId || node?.type === 'group' && document.nodes.some(member => member.id === job.nodeId && member.groupId === node.id))).map(job => job.id))
     for (const jobId of ids) if (root.production.jobs.some(job => job.id === jobId && job.kind === 'video')) matches.push({ root, jobId })
@@ -34,39 +19,8 @@ export function productionSegment(document: CanvasDocument, nodeId: string): { r
   return matches.length === 1 ? matches[0] : undefined
 }
 
-export function productionSegmentAction(document: CanvasDocument, nodeId: string): { root: TextCanvasNode; jobId: string; action?: 'review' | 'next' | 'preview' | 'continue' | 'locate'; status: string; blockedReason?: string } | undefined {
-  const segment = productionSegment(document, nodeId)
-  if (!segment) return undefined
-  const { root, jobId } = segment, production = root.production!
-  const job = production.jobs.find(job => job.id === jobId)!
-  const node = document.nodes.find(node => node.id === nodeId)
-  // 当前版本动作不挂到历史结果上。
-  if (node?.type === 'video' && node.id !== job.nodeId || node?.type === 'group' && job.segmentGroupId !== node.id && !document.nodes.some(member => member.id === job.nodeId && member.groupId === node.id)) return undefined
-  const output = productionOutput(job, document.nodes)
-  if (node?.type === 'group' && output?.type === 'video' && output.groupId !== node.id) return { ...segment, action: 'locate', status: '视频在其他位置' }
-  const decision = productionVideoDecision(production, job, document.nodes)
-  const blockedReason = productionState({ ...root, production: { ...production, selectedVideoJobId: jobId } }, document).stale ? '本片段输入已变化，请先核对当前内容' : undefined
-  if (job.status === 'completed' && productionOutput(job, document.nodes) && decision === undefined) return { ...segment, action: 'review', status: '待验收', blockedReason }
-  if (decision === 'accepted') {
-    const videos = productionVideoOrder(production), next = videos[videos.findIndex(job => job.id === jobId) + 1]
-    const complete = videos.every(job => productionVideoDecision(production, job, document.nodes) === 'accepted')
-    return { ...segment, action: next ? 'next' : complete ? 'preview' : undefined, status: '已确认', blockedReason }
-  }
-  if (decision === 'rejected') return { ...segment, status: '待修改', blockedReason }
-  {
-    const unknown = job.status === 'running' || /generation_unknown|generation_timeout|submission_interrupted/.test(job.error ?? '')
-    return { ...segment, action: 'continue', status: job.status === 'failed' || unknown ? unknown ? '待查询原任务' : '生成失败' : '待制作', blockedReason }
-  }
-}
-
 export function productionSegmentPrompt(root: TextCanvasNode, jobId: string): string {
-  return `可信卡片已请求制作当前片段，root_id=${JSON.stringify(root.id)}，job_id=${JSON.stringify(jobId)}。先canvas_production read，以持久状态和next_action为准，只完成当前段的内容准备、原生生成内容确认和生成。视频落盘后结束本轮，等待片段分组卡片上的“确认此片段”；验收由独立卡片动作控制，用户也可随时选其他片段生成，不用AskUserQuestion代替，不自动进入下段或装配整片。已有任务只恢复原请求，失败不自动重提。本段独立执行，不必启动或推进整片workflow，不因前段未验收或整片未封板停下。首次准备或用户要求更换参考时，一次询问首帧、尾帧来源（已有图/重新生图/实际视频取帧/不用），用prepare_revision(job_id,revision_plan)确认；默认只生成本段，不追问整片重做范围。先按真实模型能力选兼容模式，不向用户询问内部字段。衔接风险只提示，不能代替用户选择或强制采用前段尾帧。`
-}
-
-export function productionRevisionPrompt(root: TextCanvasNode, jobId: string, selectedNodeId?: string): string {
-  return `用户点击“修改片段”，目标root_id=${JSON.stringify(root.id)}，job_id=${JSON.stringify(jobId)}，入口selected_node_id=${JSON.stringify(selectedNodeId)}（只作入口上下文，不是工具参数；如为历史版本先确认改动依据，不自动回滚）。这是提出修订，不是同意重做、取消原任务或付费生成。
-先用canvas_production read读取真实版本与模型能力，只询问本段修改要求及首帧、尾帧怎么来（沿用/指定图/重新生图/实际视频取帧/不用）。默认只重做目标片段并保留其他片段，只有用户明确要求才扩大范围；不要求先验收前段、完成当前段或整片封板。用prepare_revision签发完整方案，再原样展示Host原生AskUserQuestion；不可把普通文字答复冒充版本或生成授权。
-只修改视频制作，不改已采用分镜正文、剧情、对白、镜长或顺序。保留所有旧素材、已接单原请求和旧工程；未知旧版本只按node_id执行resume_version查询。确认后重写本次执行正文，分段重新确认生成与验收，最后另存新工程。本段独立执行，不必加载或推进整片workflow；前后衔接变化只提示，不阻止生成。`
+  return `用户要求查询已有视频任务，root_id=${JSON.stringify(root.id)}，job_id=${JSON.stringify(jobId)}。先canvas_production read核对已保存的请求ID，只查询或恢复原任务；unknown每次用户继续最多查询一次，仍未知保留原ID和诊断后停止。不新建视频操作，不准备或授权新生成，不POST新请求、不自动重试失败任务、不换模型或重复计费。原任务结果落盘后停止，不提示已移除的片段卡片按钮，不进入下一段或装配。`
 }
 
 /** 制作任务不经过自由生成输入框，容器直接读取随画布推送的持久状态。 */
@@ -81,9 +35,16 @@ export function productionMediaFeedback(document: CanvasDocument, nodeId: string
   }
 }
 
-export function productionPrompt(root: TextCanvasNode, target: 'storyboard' | 'film' = 'storyboard'): string {
-  const skill = target === 'storyboard' ? 'short-drama-storyboard-workflow' : 'short-drama-video-workflow'
-  return `用户已点击“${target === 'storyboard' ? '生成分镜' : '生成视频'}”，现在开始执行，不再询问是否开始。
-来源root_id=${JSON.stringify(root.id)}。使用 ${skill} 的 ${target} route：已有同名活动 workflow 时先 Workflow(status) 核对并恢复当前步骤，否则通过 Skill 加载并用 Workflow 选择 route。复用原制作记录，以 read 为事实。
-${target === 'storyboard' ? '本次只生成到分镜为止，不进入视频制作。' : '可信界面已采用分镜并进入 film；不再重复确认采用分镜，不重写文稿，只生成当前片段；视频落盘后停止，等待分组卡片验收和另点生成下一段，不自动续作或装配整片。'}`
+/**
+ * 文稿上只提供新建操作；续跑已有操作靠选中容器后在对话里说明，
+ * 不把来源文稿按钮变成历史任务入口。
+ */
+export function productionManuscriptAction(node: TextCanvasNode, document?: CanvasDocument): { label: string } | undefined {
+  if (node.textRole === 'storyboard') return undefined
+  if (document?.nodes.some(root => root.type === 'text' && root.production?.jobs.some(job => job.kind === 'plan' && job.storyboardGroupId && job.nodeId === node.id))) return undefined
+  return { label: node.textRole === 'script' ? '生成视觉设定与分镜' : node.textRole === 'assets' ? '生成分镜' : '生成剧本与分镜' }
+}
+
+export function productionPrompt(node: TextCanvasNode): string {
+  return `用户点击“生成分镜”。使用 short-drama-storyboard-workflow 的 storyboard route，通过 Skill/Workflow 管理本次执行，先用 Workflow(status) 核对；旧步骤已完成不代表新请求已完成，必要时从 inspect 重入。可信界面已创建独立操作 root_id=${JSON.stringify(node.id)}，先读取真实画布及制作记录，不再 initialize/advance 或另建重复操作。来源正文只在 source/inputContent 中读取；想法/方案先用 short-drama-write 创作独立完整剧本，经原生 script_review 采用后自动继续视觉设定和可编辑的逐镜分镜组；不创建视频制作方案。用户可按目标时长删、改、合并、重排分镜，必须同步账本与时长；已有来源剧本直接复用，不强制重写；来源后续变化只提示差异，不覆盖下游或自动生成视频。内部工序不逐项让用户批准；本次只生成到分镜为止，不进入视频制作。用户已明确的不重复问。真实用户选择经原生 AskUserQuestion 保存；授权绑定实际输入、参数和范围，已有请求只恢复原任务，unknown 不当失败重提。未经用户确认不删除或覆盖旧成果，不用推进面板。`
 }

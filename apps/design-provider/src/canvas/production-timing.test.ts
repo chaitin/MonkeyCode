@@ -80,7 +80,7 @@ test('timing review is tied to the exact body, timeline and registered duration'
 })
 
 test('production persistence validates timing data but can still read old drafts without inventing targets', () => {
-  const production: CanvasProduction = { version: 1, revision: 0, stage: 'storyboard', sealed: true, targetDurationMs: 4000, jobs: [shot] }
+  const production: CanvasProduction = { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'storyboard', sealed: true, targetDurationMs: 4000, jobs: [{ id: 'script', nodeId: 'script', kind: 'script', title: '来源剧本', status: 'completed', dependsOn: [], inputContent: '剧本来源' }, shot] }
   assert.deepEqual(parseProduction(production), production)
   assert.deepEqual(productionDurationIssues(production), [])
   assert.equal(productionDurationIssues({ ...production, targetDurationMs: 5000 })[0]!.actualMs, 4000)

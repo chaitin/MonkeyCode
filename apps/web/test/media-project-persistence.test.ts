@@ -50,7 +50,7 @@ async function setup(t: TestContext) {
   await render()
   const button = (label: string) => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
   const click = async (label: string) => { await React.act(async () => button(label).click()) }
-  const saveButton = () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存工程')!
+  const saveButton = () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!
   const save = async () => { await React.act(async () => saveButton().click()) }
   const shortcut = async (metaKey: boolean, target: EventTarget = document) => {
     const event = new window.KeyboardEvent('keydown', { key: 's', metaKey, ctrlKey: !metaKey, bubbles: true, cancelable: true })

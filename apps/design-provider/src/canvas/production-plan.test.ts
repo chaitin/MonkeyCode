@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parseProduction, sameProductionRevisionFrame, validProductionRevisionPlan, type ProductionRevisionPlan, type CanvasDocument, type CanvasProduction, type ProductionJob, type TextCanvasNode, type VideoModelConfig } from '@monkeyai/protocol'
-import { ensureProductionProject, productionPlanIssues, productionVideoDurationOptions, repairProductionVideoStrategy } from './production-plan.ts'
+import { productionPlanIssues, productionVideoDurationOptions, repairProductionVideoStrategy } from './production-plan.ts'
 import { alignRevisionEnd, applyRevision, assertRevisionCapabilities, bindRevisionAudio, revisionJobs, revisionPlan } from './production-revision.ts'
 import { generateBackendVideo } from '../media/video-backend.ts'
 
@@ -9,7 +9,7 @@ function fixture() {
   const text = (id: string, content: string): TextCanvasNode => ({ id, type: 'text', content, x: 0, y: 0, width: 280, height: 180, zIndex: 0, fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0 })
   const timing = { events: [{ kind: 'action' as const, startMs: 0, endMs: 2000, description: '猫观察蓝碗后停稳', basis: '文本估计，完整观察与反应' }] }
   const state = { cat: '白猫在蓝碗旁，视线落在蓝碗' }
-  const shots: ProductionJob[] = [1, 2].map(index => ({ id: `shot-${index}`, nodeId: `shot-node-${index}`, kind: 'storyboard', status: 'completed', title: `镜头${index}`, order: index, durationMs: 2000, dependsOn: [], timing, timingReview: { content: `镜头${index}\n时长：2秒`, durationMs: 2000, timing, passed: true, notes: '完整动作并留足可剪点' } }))
+  const shots: ProductionJob[] = [1, 2].map(index => ({ inputContent: `镜头${index}\n时长：2秒`, id: `shot-${index}`, nodeId: `shot-node-${index}`, kind: 'storyboard', status: 'completed', title: `镜头${index}`, order: index, durationMs: 2000, dependsOn: [], timing, timingReview: { content: `镜头${index}\n时长：2秒`, durationMs: 2000, timing, passed: true, notes: '完整动作并留足可剪点' } }))
   const frames: ProductionJob[] = [1, 2].flatMap(index => [
     { id: `frame-${index}`, nodeId: `frame-node-${index}`, kind: 'image', status: 'pending', title: `首帧${index}`, imageRole: 'keyframe', dependsOn: index === 2 ? ['frame-1'] : [], approved: true, media: { kind: 'image', model: 'image', prompt: '当前机位的冻结首帧', parameters: { aspect_ratio: '4:3', quality: '1K', count: 1 }, ...(index === 2 ? { reference: { jobId: 'frame-1' } } : {}) } },
     { id: `end-${index}`, nodeId: `end-node-${index}`, kind: 'image', status: 'pending', title: `计划尾帧${index}`, imageRole: 'keyframe', dependsOn: [`frame-${index}`], approved: true, media: { kind: 'image', model: 'image', prompt: '旧计划的结束画面', parameters: { aspect_ratio: '4:3', quality: '1K', count: 1 }, reference: { jobId: `frame-${index}` } } },
@@ -17,7 +17,7 @@ function fixture() {
   const videos: ProductionJob[] = [1, 2].map(index => ({ id: `video-${index}`, nodeId: `video-node-${index}`, kind: 'video', status: 'pending', title: `视频${index}`, dependsOn: [`shot-${index}`, `frame-${index}`, `end-${index}`, ...(index === 2 ? ['video-1'] : [])], approved: true, members: [{ shotId: `shot-${index}`, sourceStartMs: 0, sourceEndMs: 2000 }], continuity: { sceneId: 'kitchen', ...(index === 2 ? { previousVideoJobId: 'video-1' } : {}), boundary: index === 1 ? 'opening' : 'action', startState: state, endState: state, transitionIn: '延续观察动作', transitionOut: '视线落定在蓝碗' }, media: { kind: 'video', model: 'video', mode: 'first_last_to_video', prompt: '猫观察蓝碗后停稳。', references: [{ role: 'first_frame', jobId: `frame-${index}` }, { role: 'last_frame', jobId: `end-${index}` }], parameters: { duration_seconds: 4, aspect_ratio: '4:3', resolution: '720p' } } }))
   const nodes = [text('script', '猫咪观察蓝碗'), ...shots.map(job => text(job.nodeId, `镜头${job.order}\n时长：2秒`))]
   const document: CanvasDocument = { schemaVersion: 1, id: 'canvas', title: '续拍', nodes, createdAt: 1, updatedAt: 1 }
-  const production: CanvasProduction = parseProduction({ version: 1, revision: 4, stage: 'film', sealed: true, targetDurationMs: 4000, scriptSnapshot: nodes[0]!.content, storyboardSnapshots: nodes.slice(1).map(node => ({ nodeId: node.id, content: node.content })), videoSettings: { modelId: 'video', mode: 'image_to_video', aspectRatio: '4:3', resolution: '720p' }, jobs: [{ id: 'script', nodeId: 'script', kind: 'script', status: 'completed', title: '剧本', dependsOn: [] }, ...shots, ...frames, ...videos, { id: 'assembly', nodeId: 'user-project-node', kind: 'project', title: '用户改名的成片', status: 'pending', dependsOn: ['video-1', 'video-2'] }] })
+  const production: CanvasProduction = parseProduction({ version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 4, kind: 'video', sealed: true, targetDurationMs: 4000, videoSettings: { modelId: 'video', mode: 'image_to_video', aspectRatio: '4:3', resolution: '720p' }, jobs: [{ inputContent: 'source', id: 'script', nodeId: 'script', kind: 'script', status: 'completed', title: '剧本', dependsOn: [] }, ...shots, ...frames, ...videos] })
   return { production, document }
 }
 const job = (p: CanvasProduction, id: string) => p.jobs.find(job => job.id === id)!
@@ -114,13 +114,13 @@ test('grouping duration options intersect discrete slots, mode limits, condition
   assert.deepEqual(config, before, '只读推导，不改能力或用户参数')
   delete config.limits
   delete config.param_rules
-  assert.deepEqual(productionVideoDurationOptions(config, 'image_to_video', {}), Array.from({ length: 12 }, (_, index) => index + 4), '沿用production工具现有边界，不将供应商30秒当作当前工具可提交时长')
+  assert.deepEqual(productionVideoDurationOptions(config, 'image_to_video', {}), Array.from({ length: 30 }, (_, index) => index + 1), '以实际媒体工具1至30秒为总边界，再与当前型号的合法档位取交集')
 })
 
 test('grouping distinguishes unknown duration capabilities from an impossible configured combination', () => {
   assert.equal(productionVideoDurationOptions(null, 'image_to_video', {}), undefined)
   assert.equal(productionVideoDurationOptions({ modes: ['image_to_video'], params: [] }, 'image_to_video', {}), undefined)
-  assert.deepEqual(productionVideoDurationOptions({ modes: ['image_to_video'], params: [{ name: 'duration_seconds', type: 'integer', choices: [20, 30] }] }, 'image_to_video', {}), [])
+  assert.deepEqual(productionVideoDurationOptions({ modes: ['image_to_video'], params: [{ name: 'duration_seconds', type: 'integer', choices: [20, 30] }] }, 'image_to_video', {}), [20, 30])
 })
 
 test('duration options apply mode defaults exactly as the video backend does without overriding explicit false', async () => {
@@ -156,7 +156,6 @@ test('grouped video members retain every shot and require distinct room for the 
   first.members = [{ shotId: 'shot-1', sourceStartMs: 1000, sourceEndMs: 3000 }, { shotId: 'shot-2', sourceStartMs: 3000, sourceEndMs: 5000 }]
   if (first.media?.kind !== 'video') assert.fail('fixture video missing')
   first.media.parameters.duration_seconds = 6
-  job(f.production, 'assembly').dependsOn = ['video-1']
   assert.deepEqual(productionPlanIssues(f.production), [], '两镜共4秒加两端各1秒余量，可映射为一个6秒请求')
   first.media.parameters.duration_seconds = 4
   assert.ok(productionPlanIssues(f.production).some(issue => issue.code === 'production_invalid_clip_range'))
@@ -173,7 +172,6 @@ test('grouped video members retain every shot and require distinct room for the 
 test('legacy accepted member mappings remain queryable but cannot be submitted again with overlapping clips', () => {
   const f = fixture(), first = job(f.production, 'video-1')
   f.production.jobs = f.production.jobs.filter(job => job.id !== 'video-2')
-  job(f.production, 'assembly').dependsOn = [first.id]
   first.members = [{ shotId: 'shot-1', sourceStartMs: 0, sourceEndMs: 2000 }, { shotId: 'shot-2', sourceStartMs: 0, sourceEndMs: 2000 }]
   first.status = 'failed'; first.approved = false
   first.submitted = { kind: 'video', nodeId: first.nodeId, model: 'video', mode: 'first_last_to_video', prompt: '原接单请求', parameters: { duration_seconds: 4 }, references: [] }
@@ -203,30 +201,12 @@ test('native strategy repair preserves assembly and shot mapping while relaying 
   assert.deepEqual(repairProductionVideoStrategy(repaired.production, f.document).production, repaired.production, '重复恢复不改ID、不追加任务')
 })
 
-test('assembly metadata is completed deterministically but missing video content is never invented', () => {
+test('video diagnostics report media and shot coverage without coupling independent project assembly', () => {
   const f = fixture()
-  f.production.jobs = f.production.jobs.filter(job => job.kind !== 'project')
-  assert.ok(productionPlanIssues(f.production).some(issue => issue.field === 'jobs.project'))
-  const repaired = repairProductionVideoStrategy(f.production, f.document)
-  const project = repaired.production.jobs.find(job => job.kind === 'project')!
-  assert.equal(repaired.production.sealed, true)
-  assert.deepEqual(project.dependsOn, ['video-1', 'video-2'])
-  assert.equal(ensureProductionProject(repaired.production, f.document), project.id)
-  assert.equal(repaired.production.jobs.filter(job => job.kind === 'project').length, 1)
-  f.production.jobs = f.production.jobs.filter(job => job.kind !== 'video')
-  const incomplete = repairProductionVideoStrategy(f.production, f.document)
-  assert.equal(incomplete.production.sealed, false)
-  assert.equal(incomplete.production.jobs.filter(job => job.kind === 'video').length, 0)
-  assert.ok(incomplete.issues.some(issue => issue.field === 'jobs.video' && issue.missing_ids?.includes('shot-1')))
-})
-
-test('plan diagnostics distinguish project, media and exact shot coverage instead of guessing from one error', () => {
-  const f = fixture()
-  f.production.jobs = f.production.jobs.filter(job => job.kind !== 'project')
   delete job(f.production, 'video-1').media
   job(f.production, 'video-2').members = []
   const issues = productionPlanIssues(f.production)
-  assert.ok(issues.some(issue => issue.code === 'production_plan_incomplete' && issue.field === 'jobs.project'))
+  assert.ok(!issues.some(issue => issue.field === 'jobs.project'))
   assert.ok(issues.some(issue => issue.code === 'production_plan_incomplete' && issue.field === 'media' && issue.jobId === 'video-1'))
   assert.ok(issues.some(issue => issue.field === 'members' && issue.missing_ids?.includes('shot-2')))
 })

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { host } from '@/services/host'
@@ -48,7 +48,10 @@ const PANEL_MARGIN = 16
 const CJK_FONT_PREVIEW = '我爱 MonkeyAI 123'
 const LATIN_FONT_PREVIEW = 'MonkeyAI 123'
 const CHINESE_FONT_SAMPLE = '中文字体示例'
+/** Wingdings/Webdings 把私用区映到与 ASCII 相同的字形，用它可以识别纯图标字体。 */
+const ICON_FONT_PROBE = '\uF041'
 const chineseFontSupport = new Map<string, boolean>()
+const iconFonts = new Map<string, boolean>()
 const renderedTextSignatures = new Map<string, number | undefined>()
 
 type FontPreviewStyle = CSSProperties & { '--font-preview-family': string }
@@ -56,6 +59,8 @@ interface LocalFontData { family: string }
 const BUILT_IN_FONT_FAMILIES = POSTER_FONTS.map(font => font.family)
 const FONT_LABELS = new Map(POSTER_FONTS.map(font => [font.family, font.label]))
 const FONT_SCRIPTS = new Map(POSTER_FONTS.map(font => [font.family, font.script]))
+/** 内置字体按是否覆盖汉字分成两组；混合字体跟随中文字体，排在前面。 */
+const CJK_FONT_FAMILIES = new Set(POSTER_FONTS.filter(font => font.script !== 'latin').map(font => font.family))
 
 function quotedFontFamily(family: string): string {
   return `"${family.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
@@ -69,8 +74,26 @@ function usableFontFamilies(fonts: string[]): string[] {
   return [...new Set(fonts.map(font => font.trim()).filter(font => font && !font.startsWith('.')))].sort((a, b) => a.localeCompare(b))
 }
 
-function renderedTextSignature(fontFamily: string): number | undefined {
-  if (renderedTextSignatures.has(fontFamily)) return renderedTextSignatures.get(fontFamily)
+/**
+ * Wingdings/Webdings 一类图标字体把图标挂在 A–Z 上，选进列表只会显示一串看不懂的符号。
+ * 判定方式是私用区码位与字母 A 渲染结果完全一致：正常文字字体不会这样映射。
+ * 判定结果按字族缓存；画布不可用时一律保留，不因检测失败丢掉可用字体。
+ */
+function isIconFont(family: string): boolean {
+  const cached = iconFonts.get(family)
+  if (cached !== undefined) return cached
+  const quoted = quotedFontFamily(family)
+  const letter = renderedTextSignature(`${quoted}, serif`, 'A')
+  const privateUse = renderedTextSignature(`${quoted}, serif`, ICON_FONT_PROBE)
+  const fallback = renderedTextSignature('serif', 'A')
+  const icon = letter !== undefined && privateUse !== undefined && fallback !== undefined && letter !== fallback && letter === privateUse
+  iconFonts.set(family, icon)
+  return icon
+}
+
+function renderedTextSignature(fontFamily: string, text = CHINESE_FONT_SAMPLE): number | undefined {
+  const key = `${fontFamily}\u0000${text}`
+  if (renderedTextSignatures.has(key)) return renderedTextSignatures.get(key)
   try {
     const canvas = typeof OffscreenCanvas !== 'undefined'
       ? new OffscreenCanvas(320, 80)
@@ -80,12 +103,12 @@ function renderedTextSignature(fontFamily: string): number | undefined {
     if (!context) return undefined
     context.clearRect(0, 0, canvas.width, canvas.height)
     context.font = `48px ${fontFamily}`
-    context.fillText(CHINESE_FONT_SAMPLE, 4, 56)
+    context.fillText(text, 4, 56)
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
     let signature = 2166136261
     for (let index = 3; index < pixels.length; index += 4) signature = Math.imul(signature ^ pixels[index]!, 16777619)
     const result = signature >>> 0
-    renderedTextSignatures.set(fontFamily, result)
+    renderedTextSignatures.set(key, result)
     return result
   } catch {
     return undefined
@@ -154,7 +177,7 @@ function localFontFamilies(): Promise<string[]> {
         return []
       }
     }
-    return families
+    return families.filter(family => !isIconFont(family))
   })()
   return localFontFamiliesRequest
 }
@@ -170,6 +193,8 @@ function FontPicker({ value, onChange }: { value: string; onChange(value: string
   const options = fonts.includes(current) || !current ? fonts : [current, ...fonts]
   const builtInOptions = options.filter(font => BUILT_IN_FONT_FAMILIES.includes(font))
   const localOptions = options.filter(font => !BUILT_IN_FONT_FAMILIES.includes(font))
+  const cjkOptions = builtInOptions.filter(font => CJK_FONT_FAMILIES.has(font))
+  const latinOptions = builtInOptions.filter(font => !CJK_FONT_FAMILIES.has(font))
   const renderOption = (font: string) => <button key={font} type="button" role="option" aria-selected={font === current} className="html-element-editor-font-option" onClick={() => { onChange(font); setOpen(false) }}>
     <span style={fontPreviewStyle(font)}>{fontPreviewText(font)}</span><span>{FONT_LABELS.get(font) ?? font}</span>
   </button>
@@ -200,8 +225,10 @@ function FontPicker({ value, onChange }: { value: string; onChange(value: string
       <span style={fontPreviewStyle(current)}>{fontPreviewText(current)}</span><strong>{current || '选择字体'}</strong><span aria-hidden="true">⌄</span>
     </button>
     {open && <div className="html-element-editor-font-options" role="listbox" aria-label="字体">
-      {builtInOptions.length > 0 && <small className="html-element-editor-font-group">内置字体</small>}
-      {builtInOptions.map(renderOption)}
+      {cjkOptions.length > 0 && <small className="html-element-editor-font-group">内置字体 · 支持中文</small>}
+      {cjkOptions.map(renderOption)}
+      {latinOptions.length > 0 && <small className="html-element-editor-font-group">内置字体 · 仅英文</small>}
+      {latinOptions.map(renderOption)}
       {loadingFonts
         ? <small className="html-element-editor-font-group">本机字体 · 读取中…</small>
         : localOptions.length > 0 && <><small className="html-element-editor-font-group">本机字体</small>{localOptions.map(renderOption)}</>}
@@ -209,10 +236,14 @@ function FontPicker({ value, onChange }: { value: string; onChange(value: string
   </div>
 }
 
-function parseEditable(content: string): Document {
-  const document = new DOMParser().parseFromString(content, 'text/html')
+function indexEditableElements(document: Document): void {
   const elements = [...document.body.querySelectorAll<HTMLElement>('*')].filter(element => !['SCRIPT', 'STYLE', 'LINK', 'META'].includes(element.tagName))
   elements.forEach((element, index) => element.dataset.monkeyaiElement = String(index))
+}
+
+function parseEditable(content: string): Document {
+  const document = new DOMParser().parseFromString(content, 'text/html')
+  indexEditableElements(document)
   return document
 }
 
@@ -266,7 +297,7 @@ function applyDraft(element: HTMLElement, draft: ElementDraft): void {
   if (draft.dirty.width) style.width = `${Math.max(1, draft.width)}px`
   if (draft.dirty.height) style.height = `${Math.max(1, draft.height)}px`
   if (draft.dirty.opacity) style.opacity = String(Math.min(1, Math.max(0, draft.opacity)))
-  if (draft.dirty.html && !draft.image) element.innerHTML = draft.html
+  if (draft.dirty.html && !draft.image && element.innerHTML !== draft.html) element.innerHTML = draft.html
   if (draft.dirty.fontFamily) applyFontFamily(element, draft.fontFamily)
   for (const [key, property, value] of [
     ['color', 'color', draft.color], ['background', 'backgroundColor', draft.background],
@@ -286,12 +317,16 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
   const frame = useRef<HTMLIFrameElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const selectedElement = useRef<HTMLElement | undefined>(undefined)
+  const previewBase = useRef<HTMLElement | undefined>(undefined)
   const [sourceContent, setSourceContent] = useState(rawContent)
   const draftBase = useRef(rawContent)
   const disabledRef = useRef(disabled)
   disabledRef.current = disabled
   const [draft, setDraft] = useState<ElementDraft>()
   const [position, setPosition] = useState<PanelPosition>()
+  // Dragging is remembered while the editor stays open, so blocking panels do not snap back per layer.
+  const draggedPosition = useRef<PanelPosition | undefined>(undefined)
+  const dragOffset = useRef<{ pointerId: number; x: number; y: number } | undefined>(undefined)
   const [saving, setSaving] = useState(false)
   const [processing, setProcessing] = useState<string>()
   const editableContent = useMemo(() => documentHtml(parseEditable(content)), [content])
@@ -334,10 +369,55 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     const nextLeft = Math.max(PANEL_MARGIN, Math.min(position.left, window.innerWidth - bounds.width - PANEL_MARGIN))
     const maxTop = Math.max(PANEL_MARGIN, window.innerHeight - bounds.height - PANEL_MARGIN)
     const nextTop = Math.min(Math.max(position.top, PANEL_MARGIN), maxTop)
-    if (nextLeft !== position.left || nextTop !== position.top) setPosition({ left: nextLeft, top: nextTop })
+    if (nextLeft !== position.left || nextTop !== position.top) {
+      if (draggedPosition.current) draggedPosition.current = { left: nextLeft, top: nextTop }
+      setPosition({ left: nextLeft, top: nextTop })
+    }
   }, [position, draft])
 
   const conflict = Boolean(draft && draftBase.current !== sourceContent)
+
+  useLayoutEffect(() => {
+    const element = selectedElement.current
+    if (draft && !conflict && element?.isConnected) applyDraft(element, draft)
+  }, [draft, conflict])
+
+  const restorePreview = () => {
+    const element = selectedElement.current
+    const base = previewBase.current
+    if (!element || !base) return
+    const style = base.getAttribute('style')
+    if (style === null) element.removeAttribute('style')
+    else element.setAttribute('style', style)
+    if (element.innerHTML !== base.innerHTML) element.innerHTML = base.innerHTML
+  }
+
+  const startDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (saving || event.button !== 0 || (event.target as HTMLElement).closest('button')) return
+    const bounds = panel.current?.getBoundingClientRect()
+    if (!bounds) return
+    dragOffset.current = { pointerId: event.pointerId, x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    event.preventDefault()
+  }
+
+  const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const offset = dragOffset.current
+    const bounds = panel.current?.getBoundingClientRect()
+    if (!offset || offset.pointerId !== event.pointerId || !bounds) return
+    const next = {
+      left: Math.max(PANEL_MARGIN, Math.min(event.clientX - offset.x, window.innerWidth - bounds.width - PANEL_MARGIN)),
+      top: Math.max(PANEL_MARGIN, Math.min(event.clientY - offset.y, window.innerHeight - bounds.height - PANEL_MARGIN)),
+    }
+    draggedPosition.current = next
+    setPosition(next)
+  }
+
+  const endDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (dragOffset.current?.pointerId !== event.pointerId) return
+    dragOffset.current = undefined
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+  }
 
   const placeAtClick = (event: MouseEvent) => {
     const iframe = frame.current
@@ -356,16 +436,26 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
   }
 
   const select = (element: HTMLElement, event: MouseEvent) => {
-    if (disabledRef.current) return
-    draftBase.current = sourceContent
+    if (disabledRef.current || saving) return
+    if (element === selectedElement.current && !conflict) {
+      if (draggedPosition.current) setPosition(draggedPosition.current)
+      else placeAtClick(event)
+      return
+    }
     const document = element.ownerDocument
+    const key = element.dataset.monkeyaiElement!
+    restorePreview()
+    // Restoring an ancestor's HTML replaces descendants, including the original click target.
+    element = document.querySelector<HTMLElement>(`[data-monkeyai-element="${key}"]`) ?? element
+    draftBase.current = sourceContent
     document.querySelectorAll('[data-monkeyai-selected]').forEach(current => current.removeAttribute('data-monkeyai-selected'))
+    previewBase.current = element.cloneNode(true) as HTMLElement
     element.dataset.monkeyaiSelected = 'true'
     selectedElement.current = element
-    placeAtClick(event)
+    if (draggedPosition.current) setPosition(draggedPosition.current)
+    else placeAtClick(event)
     const style = document.defaultView!.getComputedStyle(element)
     const rect = element.getBoundingClientRect()
-    const key = element.dataset.monkeyaiElement!
     const rawElement = parseEditable(sourceContent).querySelector<HTMLElement>(`[data-monkeyai-element="${key}"]`)
     const imageKind = element.tagName === 'IMG' ? 'element' : style.backgroundImage && style.backgroundImage !== 'none' ? 'background' : undefined
     const backgroundIndex = imageKind === 'background' ? imageReferences(content).indexOf(backgroundUrl(style.backgroundImage) ?? '') : -1
@@ -424,8 +514,11 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
       applyDraft(element, draft)
       await persist(source)
       const live = selectedElement.current
-      if (live) applyDraft(live, draft)
-      setDraft(current => current ? { ...current, dirty: {} } : current)
+      if (live) {
+        indexEditableElements(live.ownerDocument)
+        previewBase.current = live.cloneNode(true) as HTMLElement
+      }
+      setDraft(current => current ? { ...current, key: live?.dataset.monkeyaiElement ?? current.key, dirty: {} } : current)
     } catch (error) { notifyError(error, '保存 HTML 组件属性失败') }
     finally { setSaving(false) }
   }
@@ -439,7 +532,9 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
       if (!element) throw new Error('html_component_not_found')
       element.remove()
       await persist(source)
-      selectedElement.current?.remove(); selectedElement.current = undefined; setDraft(undefined); setPosition(undefined)
+      const document = selectedElement.current?.ownerDocument
+      selectedElement.current?.remove(); selectedElement.current = undefined; previewBase.current = undefined; draggedPosition.current = undefined; setDraft(undefined); setPosition(undefined)
+      if (document) indexEditableElements(document)
     } catch (error) { notifyError(error, '删除 HTML 组件失败') }
     finally { setSaving(false) }
   }
@@ -453,27 +548,34 @@ export function HtmlElementEditor({ sessionId, nodeId, content, rawContent, fram
     finally { setProcessing(undefined) }
   }
 
-  const patch = <K extends keyof ElementDraft>(key: K, value: ElementDraft[K]) => setDraft(current => current ? { ...current, [key]: value, dirty: { ...current.dirty, [key]: true } } : current)
+  const patch = <K extends keyof ElementDraft>(key: K, value: ElementDraft[K]) => {
+    if (saving) return
+    setDraft(current => current ? { ...current, [key]: value, dirty: { ...current.dirty, [key]: true } } : current)
+  }
   const numeric = (label: string, key: 'x' | 'y' | 'width' | 'height' | 'opacity' | 'fontSize' | 'letterSpacing' | 'borderRadius' | 'borderWidth' | 'gap', step?: number) => draft && <label><span>{label}</span><input type="number" value={draft[key]} step={step} onChange={event => patch(key, number(event.target.value, draft[key]))} /></label>
   const spacingFields = (label: string, key: 'padding' | 'margin') => draft && <fieldset><legend>{label}</legend><div className="html-element-editor-grid">{['上', '右', '下', '左'].map((name, index) => <label key={name}><span>{name}</span><input type="number" value={draft[key][index]} onChange={event => { const next = [...draft[key]] as [number, number, number, number]; next[index] = number(event.target.value); patch(key, next) }} /></label>)}</div></fieldset>
-  const cancelSelection = () => { selectedElement.current?.removeAttribute('data-monkeyai-selected'); selectedElement.current = undefined; setDraft(undefined); setPosition(undefined) }
+  const cancelSelection = () => {
+    if (saving) return
+    restorePreview()
+    selectedElement.current?.removeAttribute('data-monkeyai-selected'); selectedElement.current = undefined; previewBase.current = undefined; draggedPosition.current = undefined; setDraft(undefined); setPosition(undefined)
+  }
   const localAsset = Boolean(draft?.assetPath && !/^(?:[a-z]+:|\/|#)/i.test(draft.assetPath) && !draft.assetPath.split(/[\\/]/).includes('..'))
   const elementLabel = draft?.imageKind === 'background' ? '背景图片' : draft?.image ? '图片' : draft?.tag === 'h1' || draft?.tag === 'h2' || draft?.tag === 'h3' ? '标题文字' : draft?.tag === 'p' || draft?.tag === 'span' ? '正文文字' : '文字元素'
 
   return <>
     <iframe ref={frame} title="HTML 内容编辑" sandbox="allow-same-origin" srcDoc={editableContent} style={frameStyle} onLoad={install} />
     {draft && position && createPortal(<div ref={panel} className="html-element-editor" popover="manual" role="dialog" aria-label={`${elementLabel}属性`} style={{ left: position.left, top: position.top }} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-      <header><div><strong>{elementLabel}</strong><small>{draft.image ? '调整视觉属性' : '调整内容与排版'}</small></div><button type="button" aria-label="关闭属性编辑" onClick={cancelSelection}>×</button></header>
+      <header title="拖动标题栏移动面板" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}><div><strong>{elementLabel}</strong><small>{draft.image ? '调整视觉属性' : '调整内容与排版'}</small></div><button type="button" aria-label="关闭属性编辑" disabled={saving} onClick={cancelSelection}>×</button></header>
       {conflict && <p role="alert">内容已在其它位置修改，请重新选择元素后再保存。</p>}
-      <div className="html-element-editor-scroll">
+      <div className="html-element-editor-scroll" inert={saving}>
         {!draft.image && <fieldset><legend>内容</legend><textarea value={draft.html} onChange={event => patch('html', event.target.value)} /></fieldset>}
         <fieldset><legend>基础</legend><div className="html-element-editor-grid">{numeric('X', 'x')}{numeric('Y', 'y')}{numeric('宽度', 'width')}{numeric('高度', 'height')}{numeric('不透明度', 'opacity', 0.1)}{numeric('圆角', 'borderRadius')}</div></fieldset>
-        {draft.image ? <fieldset><legend>图片</legend><label className="html-element-editor-row"><span>填充方式</span><SelectField label="填充方式" value={draft.objectFit} options={[{ value: 'cover', label: '裁切铺满' }, { value: 'contain', label: '完整显示' }, { value: 'fill', label: '拉伸铺满' }]} onChange={value => patch('objectFit', value)} /></label><div className="html-element-editor-image-tools"><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('remove_background')}>消除背景</button><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('repair')}>修复</button><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('upscale')}>高清</button></div>{!localAsset && <small>外部或内联图片不能使用图片工具</small>}</fieldset> : <fieldset><legend>文字</legend><label className="html-element-editor-row html-element-editor-font-row"><span>字体</span><FontPicker value={draft.fontFamily} onChange={value => patch('fontFamily', value)} /></label><div className="html-element-editor-grid">{numeric('字号', 'fontSize')}<label><span>字重</span><input value={draft.fontWeight} onChange={event => patch('fontWeight', event.target.value)} /></label><label><span>行高</span><input value={draft.lineHeight} onChange={event => patch('lineHeight', event.target.value)} /></label>{numeric('字距', 'letterSpacing')}</div><div className="html-element-editor-colors"><label><span>文字色</span><input type="color" value={draft.color} onChange={event => patch('color', event.target.value)} /></label><label><span>背景色</span><input type="color" value={draft.background} onChange={event => patch('background', event.target.value)} /></label></div></fieldset>}
-        <fieldset><legend>边框</legend><div className="html-element-editor-colors"><label><span>颜色</span><input type="color" value={draft.borderColor} onChange={event => patch('borderColor', event.target.value)} /></label>{numeric('宽度', 'borderWidth')}</div><label className="html-element-editor-row"><span>样式</span><SelectField label="边框样式" value={draft.borderStyle} options={[{ value: 'none', label: '无' }, { value: 'solid', label: '实线' }, { value: 'dashed', label: '虚线' }, { value: 'dotted', label: '点线' }]} onChange={value => patch('borderStyle', value)} /></label></fieldset>
+        {draft.image ? <fieldset><legend>图片</legend><label className="html-element-editor-row"><span>填充方式</span><SelectField portalContainer={panel} label="填充方式" value={draft.objectFit} options={[{ value: 'cover', label: '裁切铺满' }, { value: 'contain', label: '完整显示' }, { value: 'fill', label: '拉伸铺满' }]} onChange={value => patch('objectFit', value)} /></label><div className="html-element-editor-image-tools"><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('remove_background')}>消除背景</button><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('repair')}>修复</button><button type="button" disabled={disabled || conflict || saving || !localAsset || Boolean(processing)} onClick={() => void processImage('upscale')}>高清</button></div>{!localAsset && <small>外部或内联图片不能使用图片工具</small>}</fieldset> : <fieldset><legend>文字</legend><label className="html-element-editor-row html-element-editor-font-row"><span>字体</span><FontPicker value={draft.fontFamily} onChange={value => patch('fontFamily', value)} /></label><div className="html-element-editor-grid">{numeric('字号', 'fontSize')}<label><span>字重</span><input value={draft.fontWeight} onChange={event => patch('fontWeight', event.target.value)} /></label><label><span>行高</span><input value={draft.lineHeight} onChange={event => patch('lineHeight', event.target.value)} /></label>{numeric('字距', 'letterSpacing')}</div><div className="html-element-editor-colors"><label><span>文字色</span><input type="color" value={draft.color} onChange={event => patch('color', event.target.value)} /></label><label><span>背景色</span><input type="color" value={draft.background} onChange={event => patch('background', event.target.value)} /></label></div></fieldset>}
+        <fieldset><legend>边框</legend><div className="html-element-editor-colors"><label><span>颜色</span><input type="color" value={draft.borderColor} onChange={event => patch('borderColor', event.target.value)} /></label>{numeric('宽度', 'borderWidth')}</div><label className="html-element-editor-row"><span>样式</span><SelectField portalContainer={panel} label="边框样式" value={draft.borderStyle} options={[{ value: 'none', label: '无' }, { value: 'solid', label: '实线' }, { value: 'dashed', label: '虚线' }, { value: 'dotted', label: '点线' }]} onChange={value => patch('borderStyle', value)} /></label></fieldset>
         {spacingFields('内边距', 'padding')}{spacingFields('外边距', 'margin')}
-        <fieldset><legend>布局</legend><div className="html-element-editor-grid"><label><span>类型</span><SelectField label="类型" value={draft.display} options={[{ value: 'block', label: '块' }, { value: 'inline-block', label: '行内块' }, { value: 'flex', label: 'Flex' }, { value: 'grid', label: 'Grid' }, { value: 'none', label: '隐藏' }]} onChange={value => patch('display', value)} /></label><label><span>方向</span><SelectField label="方向" value={draft.flexDirection} options={[{ value: 'row', label: '水平' }, { value: 'column', label: '垂直' }, { value: 'row-reverse', label: '水平反向' }, { value: 'column-reverse', label: '垂直反向' }]} onChange={value => patch('flexDirection', value)} /></label><label><span>分布</span><SelectField label="分布" value={draft.justifyContent} options={[{ value: 'normal', label: '默认' }, { value: 'flex-start', label: '起始' }, { value: 'center', label: '居中' }, { value: 'flex-end', label: '末尾' }, { value: 'space-between', label: '两端' }, { value: 'space-around', label: '环绕' }]} onChange={value => patch('justifyContent', value)} /></label><label><span>对齐</span><SelectField label="对齐" value={draft.alignItems} options={[{ value: 'normal', label: '默认' }, { value: 'flex-start', label: '起始' }, { value: 'center', label: '居中' }, { value: 'flex-end', label: '末尾' }, { value: 'stretch', label: '拉伸' }]} onChange={value => patch('alignItems', value)} /></label>{numeric('间距', 'gap')}</div></fieldset>
+        <fieldset><legend>布局</legend><div className="html-element-editor-grid"><label><span>类型</span><SelectField portalContainer={panel} label="类型" value={draft.display} options={[{ value: 'block', label: '块' }, { value: 'inline-block', label: '行内块' }, { value: 'flex', label: 'Flex' }, { value: 'grid', label: 'Grid' }, { value: 'none', label: '隐藏' }]} onChange={value => patch('display', value)} /></label><label><span>方向</span><SelectField portalContainer={panel} label="方向" value={draft.flexDirection} options={[{ value: 'row', label: '水平' }, { value: 'column', label: '垂直' }, { value: 'row-reverse', label: '水平反向' }, { value: 'column-reverse', label: '垂直反向' }]} onChange={value => patch('flexDirection', value)} /></label><label><span>分布</span><SelectField portalContainer={panel} label="分布" value={draft.justifyContent} options={[{ value: 'normal', label: '默认' }, { value: 'flex-start', label: '起始' }, { value: 'center', label: '居中' }, { value: 'flex-end', label: '末尾' }, { value: 'space-between', label: '两端' }, { value: 'space-around', label: '环绕' }]} onChange={value => patch('justifyContent', value)} /></label><label><span>对齐</span><SelectField portalContainer={panel} label="对齐" value={draft.alignItems} options={[{ value: 'normal', label: '默认' }, { value: 'flex-start', label: '起始' }, { value: 'center', label: '居中' }, { value: 'flex-end', label: '末尾' }, { value: 'stretch', label: '拉伸' }]} onChange={value => patch('alignItems', value)} /></label>{numeric('间距', 'gap')}</div></fieldset>
       </div>
-      <footer><button type="button" className="is-delete" aria-label="删除组件" disabled={saving || disabled || conflict} onClick={() => void remove()}>删除</button><span /><button type="button" onClick={cancelSelection}>取消</button><button type="button" className="is-primary" disabled={saving || disabled || conflict} onClick={() => void apply()}>{saving ? '保存中…' : '保存'}</button></footer>
+      <footer><button type="button" className="is-delete" aria-label="删除组件" disabled={saving || disabled || conflict} onClick={() => void remove()}>删除</button><span /><button type="button" disabled={saving} onClick={cancelSelection}>取消</button><button type="button" className="is-primary" disabled={saving || disabled || conflict} onClick={() => void apply()}>{saving ? '保存中…' : '保存'}</button></footer>
     </div>, document.body)}
   </>
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 app-menu 与 locale 源码、Electron 替身。
- * [OUTPUT]: 验证应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案。
+ * [OUTPUT]: 验证应用菜单保留 Electron 默认结构与 role、按语言装配，并通过官网回调调用 shell。
  * [POS]: macOS 应用菜单文案回归；主进程没有 i18n 库，这里核对映射。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,8 @@ function loadModule(path, dependencies = {}) {
 }
 
 const built = []
-const electron = { Menu: { buildFromTemplate: template => ({ template }), setApplicationMenu: menu => built.push(menu.template) } }
+const opened = []
+const electron = { Menu: { buildFromTemplate: template => ({ template }), setApplicationMenu: menu => built.push(menu.template) }, shell: { openExternal: async url => { opened.push(url) } } }
 const { applicationMenuTemplate, applyApplicationMenu } = loadModule(join(desktop, 'app-menu.ts'), { electron, './locale': loadModule(join(desktop, 'locale.ts')) })
 
 const labels = items => items.map(item => item.label ?? item.type)
@@ -46,6 +47,13 @@ test('Windows / Linux 只要带快捷键的那几组 role，没有应用菜单�
   for (const platform of ['win32', 'linux']) {
     assert.deepEqual(applicationMenuTemplate('zh-CN', platform).map(item => item.role), ['fileMenu', 'editMenu', 'viewMenu', 'windowMenu'], platform)
   }
+})
+
+test('官网菜单使用 shell 打开带 Help 来源的产品官网', () => {
+  for (const locale of ['zh-CN', 'en-US']) {
+    applicationMenuTemplate(locale, 'darwin').at(-1).submenu[0].click()
+  }
+  assert.deepEqual(opened, Array(2).fill('https://work.baizhi.cloud/?utm_source=monkeyai-desktop&utm_medium=app&utm_content=help-menu'))
 })
 
 test('装配时按当前语言和当前平台建菜单', () => {

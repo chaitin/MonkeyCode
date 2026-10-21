@@ -63,8 +63,8 @@ export function normalizeStoryboardDuration(content: string, durationMs: number)
 }
 
 export function productionDurationIssues(production: CanvasProduction): ProductionTimingIssue[] {
+  if (production.kind === 'video') return []
   if (!milliseconds(production.targetDurationMs)) return [{ code: 'production_target_duration_required', message: '请先在制作面板确认目标总时长，不能按分镜合计反推目标。' }]
-  if (production.stage === 'script') return []
   const shots = production.jobs.filter(job => job.kind === 'storyboard')
   const issues: ProductionTimingIssue[] = shots.filter(job => !milliseconds(job.durationMs)).map(job => ({ code: 'production_shot_duration_required', jobId: job.id, message: `${job.title}（${job.id}）缺少合法的毫秒镜长。` }))
   if (production.sealed && !issues.length) {
@@ -108,10 +108,17 @@ export function productionTimingState(production: CanvasProduction, nodes: Canva
   const issues = productionDurationIssues(production)
   const recommendation = productionDurationRecommendationState(production, nodes, root)
   if (production.durationRecommendation && !recommendation.recommendation) issues.push({ code: 'production_duration_recommendation_stale', message: '内容估时已因文稿或来源变化失效，请按完整当前内容重新推荐，不能沿用旧片长建议。' })
-  if (recommendation.targetTooShort) issues.push({ code: 'production_content_duration_overloaded', expectedMs: production.targetDurationMs, actualMs: recommendation.contentDurationMs, message: `当前完整内容估计需要${recommendation.contentDurationMs! / 1000}秒，目标仅${production.targetDurationMs! / 1000}秒；推荐${recommendation.recommendation!.recommendedDurationMs / 1000}秒。延长须由用户确认，保留短片长则先明确内容取舍，不能切碎分镜、删词或加速硬塞。` })
-  if (production.stage !== 'script') for (const job of production.jobs.filter(job => job.kind === 'storyboard' && job.status === 'completed')) {
+  const shots = production.jobs.filter(job => job.kind === 'storyboard')
+  // 原剧本推荐不锁死用户剪短后的版本；每镜当前正文与完整表演预算必须已独立复核。
+  const reviewedCut = shots.length > 0 && shots.every(job => {
     const node = nodes.find(node => node.id === job.nodeId)
-    if (node?.type === 'text') issues.push(...shotTimingIssues(job, node.content))
+    return job.status === 'completed' && node?.type === 'text' && Boolean(node.content.trim()) && !shotTimingIssues(job, node.content).length
+  })
+  if (recommendation.targetTooShort && !reviewedCut) issues.push({ code: 'production_content_duration_overloaded', expectedMs: production.targetDurationMs, actualMs: recommendation.contentDurationMs, message: `当前完整内容估计需要${recommendation.contentDurationMs! / 1000}秒，目标仅${production.targetDurationMs! / 1000}秒；推荐${recommendation.recommendation!.recommendedDurationMs / 1000}秒。延长须由用户确认，保留短片长则先明确内容取舍，不能切碎分镜、删词或加速硬塞。` })
+  for (const job of production.jobs.filter(job => job.kind === 'storyboard' && job.status === 'completed')) {
+    const node = nodes.find(node => node.id === job.nodeId)
+    const content = job.inputContent ?? (node?.type === 'text' ? node.content : undefined)
+    if (content !== undefined) issues.push(...shotTimingIssues(job, content))
   }
   return { recommendation, pacingWarnings: productionPacingWarnings(production), targetDurationMs: production.targetDurationMs, shotsDurationMs: production.jobs.filter(job => job.kind === 'storyboard').reduce((sum, job) => sum + (job.durationMs ?? 0), 0), issues }
 }

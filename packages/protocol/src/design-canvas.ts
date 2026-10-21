@@ -313,8 +313,10 @@ export interface CanvasTextVersion {
 }
 
 export interface TextCanvasNode extends CanvasNodeBase, CanvasTextStyle {
-  /** 三阶段制作记录，只由专用制作工具推进。 */
+  /** 本次独立操作，仅由专用工具更新。 */
   production?: CanvasProduction
+  /** 旧版制作元数据原样保留，仅存档，不参与新操作的授权或执行。 */
+  archivedProduction?: Record<string, unknown>
   type: 'text'
   content: string
   contentFormat?: 'plain' | 'markdown'
@@ -496,6 +498,8 @@ export interface MediaProjectTrack {
 
 export interface MediaProjectCanvasNode extends CanvasNodeBase {
   type: 'media-project'
+  /** 创建请求回执独立于可编辑轨道，重试不覆盖人工剪辑。 */
+  creationInput?: { nodeIds: string[]; title: string }
   projectKind: MediaProjectKind
   durationMs: number
   tracks: MediaProjectTrack[]

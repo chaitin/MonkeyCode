@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 媒体工程草稿、预览时钟、共享导出任务和公共菜单。
- * [OUTPUT]: 多轨工程编辑与播放；画布视频工程复用视频容器的悬浮播放样式与隐藏约定，工程编辑页保持独立控制条。
+ * [OUTPUT]: 多轨工程编辑与播放；画布视频工程复用视频容器的悬浮播放样式与隐藏约定，工程编辑页保持独立控制条，保存入口使用保存图标与「保存」文案。
  * [POS]: 画布媒体工程内容与独立工程编辑器；修改先进入草稿，保存与导出分离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -572,6 +572,8 @@ function MediaProjectPlayer({ sessionId, designPath, node, compact = false, trac
   useEffect(() => {
     if (!playing) return
     startedAt.current = performance.now() - clock.value
+    // 定位不一定改变播放状态；进度条和时间轴的离散定位都要重置计时基准。
+    const unsubscribeSeek = clock.subscribeCommit(() => { startedAt.current = performance.now() - clock.value })
     let frame = 0
     const tick = (now: number) => {
       if (preparingClips.size) { startedAt.current = now - clock.value; frame = requestAnimationFrame(tick); return }
@@ -585,7 +587,7 @@ function MediaProjectPlayer({ sessionId, designPath, node, compact = false, trac
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
+    return () => { cancelAnimationFrame(frame); unsubscribeSeek() }
   }, [clock, durationMs, playing, previewing, preparingClips])
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.()
@@ -1384,7 +1386,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
         <button type="button" className="media-project-back-button" aria-label="返回画布" title="返回画布" disabled={saving} onClick={closeEditor}><MediaProjectIcon name="back" size={18} /></button>
         <div className="media-project-project-name"><h2 id="media-project-title">{node.projectKind === 'video' ? '视频剪辑' : '音频剪辑'}</h2><span className={dirty ? 'is-unsaved' : ''}>{saving ? '正在保存…' : dirty ? '有未保存的修改' : '修改已保存'}</span></div>
         <div className="media-project-topbar-actions">
-          <button type="button" disabled={invalidSubtitle || saving || saveConflict || node.locked || Boolean(cropClip)} title={cropClip ? '请先应用或取消画面裁剪' : saveConflict ? '工程已在其他地方更新，请先处理冲突' : invalidSubtitle ? '字幕内容不能为空' : '保存修改，继续编辑（⌘S / Ctrl+S）'} onClick={() => void save()}><MediaProjectIcon name="check" size={14} />{saving ? '保存中…' : '保存工程'}</button>
+          <button type="button" disabled={invalidSubtitle || saving || saveConflict || node.locked || Boolean(cropClip)} title={cropClip ? '请先应用或取消画面裁剪' : saveConflict ? '工程已在其他地方更新，请先处理冲突' : invalidSubtitle ? '字幕内容不能为空' : '保存修改，继续编辑（⌘S / Ctrl+S）'} onClick={() => void save()}><MediaProjectIcon name="save" size={14} />{saving ? '保存中…' : '保存'}</button>
           {exportProgress ? <>
             <div className="media-project-export-progress" role="progressbar" aria-label="媒体工程导出进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={exportPercent} aria-valuetext={`${exportPhase} ${exportPercent}%`}>
               <div className="media-project-export-progress-label"><span>{exportPhase}</span><strong>{exportPercent}%</strong></div>

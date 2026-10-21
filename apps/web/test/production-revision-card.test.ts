@@ -9,7 +9,7 @@ import type { SessionView } from '../src/features/sessions/types'
 function revisionDocument() {
   const question = { header: '片段修订', question: '修改本段，保留其他片段；只登记版本，不授权生成。', multiSelect: false, options: [{ label: '确认修订方案', description: '仅创建版本' }, { label: '需要调整方案', description: '不生成' }, { label: '暂不修改', description: '保留当前版本' }] }
   const confirmation = { id: 'revision', kind: 'segment_revision', revision: 1, questions: [question], jobIds: ['v1'], revisionFrames: [], revisionPlan: { targetJobId: 'v1', instructions: '换低机位，不改变动作对白与镜长', first: { kind: 'new_image', prompt: '低机位开场，之后单独授权' }, last: { kind: 'none' }, durationSeconds: 4, settings: { modelId: 'video-model', mode: 'image_to_video', aspectRatio: '4:3', resolution: '720p' } } }
-  const root = { id: 'root', type: 'text', content: '剧本', production: { version: 1, revision: 1, stage: 'film', sealed: true, confirmation, jobs: [{ id: 'v1', nodeId: 'one', kind: 'video', title: '第一段' }] } }
+  const root = { id: 'root', type: 'text', content: '剧本', production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 1, kind: 'video', sealed: true, confirmation, jobs: [{ id: 'v1', nodeId: 'one', kind: 'video', title: '第一段' }] } }
   const document = { id: 'canvas', schemaVersion: 1, title: '制作', createdAt: 1, updatedAt: 1, nodes: [root] }
   return { document, root, confirmation, question }
 }

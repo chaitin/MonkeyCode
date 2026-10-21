@@ -151,15 +151,21 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const flowerContent = container.querySelector('[data-canvas-node="flower"] .design-canvas-node-content') as HTMLElement
   await doubleClickAt(100, 80, flowerContent)
   assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null)
-  await t.test('double-click creation enables all container types', async () => {
+  await t.test('double-click creation disables audio projects and enables other container types', async () => {
     await doubleClickAt(500, 400)
     const createOptions = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')]
     assert.equal(createOptions.length, 6, '保留所有容器类型入口')
-    for (const label of ['图片容器', '视频容器', '视频工程', '音频工程', '文本容器', '网页原型容器']) {
+    for (const label of ['图片容器', '视频容器', '视频工程', '文本容器', '网页原型容器']) {
       const option = createOptions.find(button => button.querySelector('strong')?.textContent === label)!
       assert.equal(option.disabled, false, `${label}入口应可用`)
       assert.equal(option.title, '', '开放入口不再提示暂不可用')
     }
+    const audioOption = createOptions.find(button => button.querySelector('strong')?.textContent === '音频工程')!
+    assert.equal(audioOption.disabled, true, '音频工程入口暂时禁用')
+    assert.equal(audioOption.title, '暂不可用')
+    await React.act(async () => audioOption.click())
+    assert.equal(projects.length, 0, '点击禁用的音频工程不触发创建')
+    assert.ok(container.querySelector('[aria-label="选择容器类型"]'), '点击禁用项不关闭菜单')
     const clickCreate = async (label: string) => {
       await doubleClickAt(500, 400)
       const option = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="选择容器类型"] button')].find(button => button.textContent?.includes(label))!
@@ -170,8 +176,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     assert.equal(videos.length, 1, '视频容器入口应触发创建')
     assert.equal(videos[0].input.x !== undefined && videos[0].input.width > 0 && videos[0].input.height > 0, true)
     await clickCreate('视频工程')
-    await clickCreate('音频工程')
-    assert.deepEqual(projects.map(project => project.input.projectKind), ['video', 'audio'], '视频与音频工程按对应类型创建')
+    assert.deepEqual(projects.map(project => project.input.projectKind), ['video'], '只创建视频工程')
     for (const project of projects) {
       assert.equal(project.input.x !== undefined && project.input.width > 0 && project.input.height > 0, true)
     }

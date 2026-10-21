@@ -86,7 +86,7 @@ test('画中画预设即时更新预览，支持单步撤销重做、保存和�
   assert.match(visual(), /translate\(0%, 0%\).*scale\(1, 1\)/)
   await click('[aria-label="重做"]')
   assert.match(visual(), /scale\(0.3, 0.3\)/)
-  await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存工程')!.click())
+  await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!.click())
   const transform = saved[0].clips[0].transform
   const calls: Array<[string, ...unknown[]]> = []
   const ctx = Object.fromEntries(['save', 'restore', 'translate', 'rotate', 'scale', 'drawImage'].map(name => [name, (...values: unknown[]) => calls.push([name, ...values])]))

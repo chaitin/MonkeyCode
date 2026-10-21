@@ -29,5 +29,6 @@ export async function compositePreview(value: CanvasPreviewRequestNotification, 
     const iframeStyle = `display:block;border:0;background:transparent;width:${contentWidth}px;height:${contentHeight}px;transform:scale(${layer.width / contentWidth},${layer.height / contentHeight});transform-origin:top left`
     return `<div data-canvas-preview-primary style="${layerStyle(layer)}"><iframe srcdoc="${htmlAttribute(layer.content)}" style="${iframeStyle}" scrolling="no"></iframe></div>`
   }).join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:${value.width}px;height:${value.height}px;overflow:hidden;background:transparent;position:relative}img,iframe{display:block}</style></head><body>${content}</body></html>`
+  // 该标记同时是桌面截图层启用字体加载与字形核验的契约，改动需同步 poster-fonts.browser.mjs。
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:${value.width}px;height:${value.height}px;overflow:hidden;background:transparent;position:relative}img,iframe{display:block}</style></head><body${layers.some(layer => layer.type === 'image') ? ' data-monkeyai-poster-preview' : ''}>${content}</body></html>`
 }

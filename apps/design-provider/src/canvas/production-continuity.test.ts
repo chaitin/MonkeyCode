@@ -7,8 +7,9 @@ const after = { ...before, visitor: '深色虎斑猫停在白猫身后，未碰�
 function fixture(): CanvasProduction {
   const c = (previous = false): ProductionContinuity => ({ sceneId: 'kitchen', boundary: previous ? 'cut' : 'opening', ...(previous ? { previousVideoJobId: 'video-01' } : {}), startState: { ...(previous ? after : before) }, endState: { ...after }, transitionIn: previous ? '从前镜猫停住的状态切入近景，保持轴线与碗的位置' : '从门外开始，镜内只完成走到白猫身后', transitionOut: '虎斑猫停住、视线落在碗上后切出，不伸爪，不淡出' })
   const job = (id: string, kind: ProductionJob['kind']): ProductionJob => ({ id, nodeId: `node-${id}`, title: id, kind, status: 'pending', dependsOn: [] })
-  return { version: 1, revision: 0, stage: 'film', sealed: true, jobs: [
-    ...['01', '02'].map((id, index) => ({ ...job(`shot-${id}`, 'storyboard'), order: index + 1, durationMs: 2000 })),
+  return { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'video', sealed: true, jobs: [
+    { id: 'script', nodeId: 'script', title: '来源剧本', kind: 'script', status: 'completed', dependsOn: [], inputContent: '虎斑猫走入厨房，观察蓝碗。' },
+    ...['01', '02'].map((id, index) => ({ ...job(`shot-${id}`, 'storyboard'), status: 'completed' as const, inputContent: '猫咪观察蓝碗。', order: index + 1, durationMs: 2000 })),
     ...['01', '02'].map(id => ({ ...job(`frame-${id}`, 'image'), imageRole: 'keyframe' as const, media: { kind: 'image' as const, prompt: '厨房中景，保持蓝碗和门的位置', model: 'image-model', parameters: { count: 1 as const, aspect_ratio: '16:9', quality: '1K' as const }, ...(id === '02' ? { reference: { jobId: 'frame-01' } } : {}) } })),
     ...['01', '02'].map(id => ({ ...job(`video-${id}`, 'video'), members: [{ shotId: `shot-${id}`, sourceStartMs: 0, sourceEndMs: 2000 }], continuity: c(id === '02'), media: { kind: 'video' as const, model: 'video-model', prompt: id === '01' ? '虎斑猫从门外走到白猫身后并停住' : '虎斑猫观察碗中的黄豆，不伸爪', mode: 'image_to_video' as const, parameters: { duration_seconds: 4 }, references: [{ role: 'first_frame' as const, jobId: `frame-${id}` }] } })),
   ] }

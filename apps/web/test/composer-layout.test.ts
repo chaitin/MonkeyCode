@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证输入行数、新建任务项目入口可见性、附件样式隔离、展开控制与 Escape 按层退出的行为。
+ * [OUTPUT]: 验证输入行数、新建任务项目入口可见性、附件样式隔离、展开控制、等待问答时仍可停止与 Escape 按层退出。
  * [POS]: 输入框布局回归入口；首页三行、会话两行，画布外观由 appearance 显式选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,28 @@ test('image attachments match the add control without visible metadata', () => {
   assert.match(composerCss, /\.composer-file-image > \.composer-file-size\s*\{\s*display:\s*none/)
   assert.match(composerCss, /\.composer-file-image > \.composer-file-remove\s*\{[^}]*top:\s*2px[^}]*right:\s*2px[^}]*width:\s*16px[^}]*height:\s*16px/s)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-attachments\s*\{\s*padding:\s*0/)
+})
+
+test('waiting for a question blocks sending but never disables stopping the running turn', async () => {
+  let stopped = 0
+  const composer = fixture().mount('stop-awaiting-question', {
+    running: true, activity: 'awaitingInput', disabled: true, controlsDisabled: false,
+    onCancel: async () => { stopped++ },
+  })
+  composer.text('保留补充要求')
+  assert.equal(composer.button('session.queue.add').props.disabled, true)
+  const stop = composer.button('session.cancel')
+  assert.equal(stop.props.disabled, false)
+  await stop.props.onClick()
+  assert.equal(stopped, 1)
+  composer.key({ key: 'Escape' })
+  assert.equal(stopped, 2)
+})
+
+test('disconnected sessions still disable stopping instead of sending cancellation to an unavailable runtime', () => {
+  const composer = fixture().mount('stop-unavailable', { running: true, disabled: true, controlsDisabled: true, onCancel: async () => {} })
+  assert.equal(composer.button('session.cancel').props.disabled, true)
+  assert.equal(composer.key({ key: 'Escape' }), false)
 })
 
 test('Escape collapses expanded inputs without stopping a running turn or losing the draft', () => {

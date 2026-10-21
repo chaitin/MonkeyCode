@@ -2,7 +2,6 @@ import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TextCanvasNode } from '@monkeyai/protocol'
 import { TextNodeCard, TextWhiteboardEditor, TextWhiteboardPreview } from '../src/features/design-canvas/TextWhiteboard'
-import { TaskProgress } from '../src/shared/ui/TaskProgress'
 import { productionPrompt } from '../src/features/design-canvas/production-workflow'
 import { DesignCanvas } from '../src/features/design-canvas/DesignCanvas'
 import { useDesignCanvas } from '../src/entities/design-canvas/store'
@@ -18,7 +17,7 @@ function Preview() {
   const [editing, setEditing] = useState<string>()
   const [previewing, setPreviewing] = useState<string>()
   const [prompt, setPrompt] = useState('')
-  const productionNode: TextCanvasNode = { ...sample, production: { version: 1, revision: 1, stage: 'script', sealed: true, targetDurationMs: 60000, jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: 'script-output', status: 'pending', dependsOn: [] }] } }
+  const productionNode: TextCanvasNode = { ...sample, production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 1, kind: 'storyboard', sealed: true, targetDurationMs: 60000, jobs: [{ inputContent: 'source', id: 'script', kind: 'script', title: '剧本', nodeId: 'script-output', status: 'completed', dependsOn: [] }] } }
   const selected = nodes.find(node => node.id === editing)
   const preview = nodes.find(node => node.id === previewing)
   return <div style={{ minHeight: '100vh', background: '#f7f8fa', backgroundImage: 'radial-gradient(#dfe2e7 .8px, transparent .8px)', backgroundSize: '20px 20px', padding: '54px 64px', fontFamily: 'Inter, system-ui, sans-serif' }}>
@@ -31,9 +30,9 @@ function Preview() {
       <button type="button" onClick={() => setPreviewing(node.id)} style={{ marginTop: 14, marginRight: 16, fontSize: 12, color: '#8b919b' }}>预览完整文稿</button>
       <button type="button" onClick={() => setEditing(node.id)} style={{ marginTop: 14, fontSize: 12, color: '#8b919b' }}>{node.id === 'note' ? '打开白板' : node.id === 'memo' ? '编辑备忘' : '编辑完整文稿'} →</button>
     </div>)}</div>
-    <button type="button" style={{ marginTop: 48 }} onClick={() => setPrompt(productionPrompt(productionNode))}>制作视频（仅预览请求）</button>
-    <p style={{ marginTop: 20, color: '#9297a0', fontSize: 12 }}>剧本 → 分镜 → 成片 <span style={{ paddingLeft: 24 }}>内部工序自动处理，付费任务另行确认</span></p>
-    {prompt && <div style={{ maxWidth: 650, marginTop: 20, padding: 20, background: '#fff', border: '1px solid #ddd', borderRadius: 8 }}><strong>待发送的剧本请求（组件预览，不调用模型）</strong><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, marginTop: 12 }}>{prompt}</pre></div>}
+    <button type="button" style={{ marginTop: 48 }} onClick={() => setPrompt(productionPrompt(productionNode))}>生成分镜（仅预览请求）</button>
+    <p style={{ marginTop: 20, color: '#9297a0', fontSize: 12 }}>文稿独立保存 <span style={{ paddingLeft: 24 }}>需要时生成分镜</span></p>
+    {prompt && <div style={{ maxWidth: 650, marginTop: 20, padding: 20, background: '#fff', border: '1px solid #ddd', borderRadius: 8 }}><strong>待发送的分镜请求（组件预览，不调用模型）</strong><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, marginTop: 12 }}>{prompt}</pre></div>}
     {preview && <TextWhiteboardPreview key={preview.id} node={preview} onClose={() => setPreviewing(undefined)} />}
     {selected && <TextWhiteboardEditor key={selected.id} node={selected} onClose={() => setEditing(undefined)} onSave={async content => { setNodes(current => current.map(node => node.id === selected.id ? { ...node, content } : node)) }} />}
   </div>
@@ -41,12 +40,11 @@ function Preview() {
 const layout = new URLSearchParams(location.search).has('layout')
 if (layout) {
   const sessionId = 'production-layout-preview'
-  const root: TextCanvasNode = { ...sample, production: { version: 1, revision: 0, stage: 'script', sealed: true, targetDurationMs: 60000, jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: 'script-output', status: 'pending', dependsOn: [] }] } }
+  const root: TextCanvasNode = { ...sample, production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'storyboard', sealed: true, targetDurationMs: 60000, jobs: [{ inputContent: 'source', id: 'script', kind: 'script', title: '剧本', nodeId: 'script-output', status: 'completed', dependsOn: [] }] } }
   const extraNodes: TextCanvasNode[] = []
   if (new URLSearchParams(location.search).has('issues')) {
-    root.production!.stage = 'storyboard'
-    root.production!.scriptSnapshot = root.content
-    root.production!.jobs = [{ id: 'script', kind: 'script', title: '剧本', nodeId: root.id, status: 'completed', dependsOn: [] }]
+    root.production!.kind = 'storyboard'
+    root.production!.jobs = [{ inputContent: 'source', id: 'script', kind: 'script', title: '剧本', nodeId: root.id, status: 'completed', dependsOn: [] }]
     for (let index = 1; index <= 30; index++) {
       const id = `legacy-shot-${index}`
       root.production!.jobs.push({ id, kind: 'storyboard', title: `分镜 ${index}`, nodeId: id, status: 'completed', dependsOn: ['script'], order: index, durationMs: 2000 })
@@ -69,9 +67,9 @@ function LayoutPreview() {
       <div className="design-session-canvas">
         <div className="design-surface-switch"><button type="button" aria-label={browser ? '画布' : '浏览器'} onClick={() => setBrowser(!browser)}>{browser ? '画布' : '浏览器'}</button></div>
         <div className="design-surface-pane" hidden={browser}><DesignCanvas sessionId="production-layout-preview" cwd="/preview" designPath=".monkeyai/design/layout" designType="video" onOpenSettings={() => {}} onOpenFeedback={() => {}} onOpenProduction={() => setCollapsed(false)} onSendTextPrompt={async () => { throw new Error('布局预览不调用模型；制作进度保留') }} /></div>
-        <div className="design-surface-pane" hidden={!browser} style={{ padding: 80 }}>浏览器预览 · 制作流程在对话 Plan 中推进</div>
+        <div className="design-surface-pane" hidden={!browser} style={{ padding: 80 }}>浏览器预览 · 创作任务由用户主动发起</div>
       </div>
-      <div className="design-session-chat" hidden={collapsed} style={{ width: 360, padding: 20, display: 'flex', flexDirection: 'column' }}><button type="button" onClick={() => setCollapsed(true)}>收起对话</button><h2 style={{ marginTop: 30 }}>待确认剧本</h2><p style={{ marginTop: 12, flex: 1 }}>先检查剧情，再继续制作分镜。</p><ConversationComposer draftKey="production-layout-preview" modelControl={<span>模型</span>} mode="ask" onModeChange={() => {}} onSubmit={async () => {}} activitySlot={<TaskProgress plan={[{ content: '剧本', status: 'in_progress' }, { content: '分镜', status: 'pending' }, { content: '成片', status: 'pending' }]} running={false} />} placeholder="输入消息，继续按 Plan 制作…" /></div>
+      <div className="design-session-chat" hidden={collapsed} style={{ width: 360, padding: 20, display: 'flex', flexDirection: 'column' }}><button type="button" onClick={() => setCollapsed(true)}>收起对话</button><h2 style={{ marginTop: 30 }}>文稿已保存</h2><p style={{ marginTop: 12, flex: 1 }}>可继续编辑文稿，也可主动生成分镜；无需继续制作视频。</p><ConversationComposer draftKey="production-layout-preview" modelControl={<span>模型</span>} mode="ask" onModeChange={() => {}} onSubmit={async () => {}} placeholder="输入消息…" /></div>
     </div>
   </div>
 }

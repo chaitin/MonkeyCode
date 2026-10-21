@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { parseProduction, productionActiveChain, productionContinuityIssues, productionFirstFrame, productionOutput, productionVideoOrder, productionTimingState, videoParameterAllowed, videoParameterConstraint, type CanvasDocument, type CanvasProduction, type ProductionJob, type ProductionReference, type VideoMode, type VideoModelConfig } from '@monkeyai/protocol'
 
@@ -10,7 +9,7 @@ export function productionVideoDurationOptions(config: Pick<VideoModelConfig, 'm
   if (!config.modes.includes(mode)) return []
   // read的可选设置可能为undefined，等同JSON未传，不能清空网关的模式默认值。
   const effective = { ...config.defaults?.[mode], ...Object.fromEntries(Object.entries(parameters).filter(([, value]) => value !== undefined)) }
-  return Array.from({ length: 12 }, (_, index) => index + 4).filter(duration => {
+  return Array.from({ length: 30 }, (_, index) => index + 1).filter(duration => {
     const values: Record<string, unknown> = { ...effective, duration_seconds: duration }
     return Object.entries(values).every(([name, value]) => {
       const definition = config.params.find(item => item.name === name)
@@ -28,13 +27,12 @@ export function productionPlanIssues(production: CanvasProduction): ProductionPl
   if (production.jobs.filter(job => job.kind === 'script').length !== 1) add('production_plan_incomplete', 'jobs.script', '制作记录必须恰好有一个剧本任务。')
   if (shots.length > 200) add('production_too_many_shots', 'jobs.storyboard', '分镜不能超过200个。')
   if (shots.some((shot, index) => shot.order !== index + 1)) add('production_invalid_shot_order', 'jobs.storyboard.order', '分镜order必须从1连续编号。')
-  if (production.stage === 'storyboard') {
-    for (const kind of ['assets', 'plan', 'storyboard'] as const) if (!production.jobs.some(job => job.kind === kind)) add('production_plan_incomplete', `jobs.${kind}`, `缺少${kind === 'assets' ? '视觉设定' : kind === 'plan' ? '整片制作计划' : '分镜'}任务。`)
+  if (production.kind === 'storyboard') {
+    for (const kind of ['assets', 'storyboard'] as const) if (!production.jobs.some(job => job.kind === kind)) add('production_plan_incomplete', `jobs.${kind}`, `缺少${kind === 'assets' ? '视觉设定' : '分镜'}任务。`)
     for (const shot of shots) if (!shot.durationMs) add('production_plan_incomplete', 'durationMs', '分镜缺少时长。', shot.id)
   }
-  if (production.stage !== 'film') return issues
-  const videos = production.jobs.filter(job => job.kind === 'video'), projects = production.jobs.filter(job => job.kind === 'project')
-  if (projects.length !== 1) add('production_plan_incomplete', 'jobs.project', projects.length ? '存在多个成片装配任务，不能猜测使用哪个。' : '缺少成片装配任务；这是装配元数据，不是缺少首帧或尾帧。')
+  if (production.kind !== 'video') return issues
+  const videos = production.jobs.filter(job => job.kind === 'video')
   if (!videos.length) add('production_plan_incomplete', 'jobs.video', '缺少视频任务，需要按已确认分镜登记真实视频请求。', undefined, shots.map(shot => shot.id))
   for (const job of production.jobs) if ((job.kind === 'image' || job.kind === 'video') && !job.media) add('production_plan_incomplete', 'media', '缺少结构化媒体请求，不能用文字说明冒充。', job.id)
   const members = videos.flatMap(job => job.members ?? [])
@@ -50,10 +48,6 @@ export function productionPlanIssues(production: CanvasProduction): ProductionPl
     const ranges = [...video.members ?? []].sort((a, b) => a.sourceStartMs - b.sourceStartMs)
     if (ranges.some((member, index) => index > 0 && member.sourceStartMs < ranges[index - 1]!.sourceEndMs)) add('production_overlapping_clip_ranges', 'members', '同一视频的成员区间不能重叠；每镜完整表演必须使用独立素材时间。', video.id)
   }
-  if (projects.length === 1) {
-    const missing = videos.filter(video => !projects[0]!.dependsOn.includes(video.id)).map(video => video.id)
-    if (missing.length) add('production_dependencies_pending', 'dependsOn', '成片工程缺少视频依赖，不能漏装配。', projects[0]!.id, missing)
-  }
   for (const job of production.jobs) for (const ref of refsOf(job)) if (ref.jobId && !production.jobs.some(source => source.id === ref.jobId && (source.kind === 'image' || source.kind === 'video'))) add('production_reference_unavailable', 'media.references', '参考任务不存在或不是媒体任务。', job.id, [ref.jobId])
   return issues
 }
@@ -62,7 +56,7 @@ const refsOf = (job: ProductionJob): ProductionReference[] => job.media?.kind ==
 
 /** 单段生成不要求整片封板、工程和其他片段可执行；仍验证所选片段的真实输入。 */
 export function productionGenerationIssues(production: CanvasProduction, document: CanvasDocument): ProductionPlanIssue[] {
-  if (production.stage !== 'film') return productionPlanIssues(production)
+  if (production.kind !== 'video') return productionPlanIssues(production)
   const { currentVideo, ids } = productionActiveChain(production, document.nodes)
   if (!currentVideo) return productionPlanIssues(production)
   const issues = productionPlanIssues(production).filter(issue => issue.jobId && ids.has(issue.jobId))
@@ -102,26 +96,10 @@ const frameReference = (ref: ProductionReference, role: ProductionReference['rol
 }
 const sameReference = (a: ProductionReference | undefined, b: ProductionReference | undefined) => !!a && !!b && ['nodeId', 'jobId', 'tailOfJobId'].every(key => a[key as keyof ProductionReference] === b[key as keyof ProductionReference])
 
-/** 装配任务只登记已有视频的依赖，不创建媒体、不改变镜头或剪辑区间。 */
-export function ensureProductionProject(production: CanvasProduction, document: CanvasDocument): string | undefined {
-  if (production.stage !== 'film') return undefined
-  const videos = production.jobs.filter(job => job.kind === 'video'), projects = production.jobs.filter(job => job.kind === 'project')
-  if (!videos.length || projects.length > 1) return undefined
-  if (!projects.length) {
-    if (production.jobs.length >= 500) return undefined
-    const id = production.jobs.some(job => job.id === 'project') ? randomUUID() : 'project'
-    production.jobs.push({ id, nodeId: randomUUID(), kind: 'project', title: '成片工程', status: 'pending', dependsOn: videos.map(video => video.id) })
-    return id
-  }
-  const project = projects[0]!
-  if (project.status === 'pending' && !project.submitted && !productionOutput(project, document.nodes)) project.dependsOn = [...new Set([...project.dependsOn, ...videos.map(video => video.id)])]
-  return project.id
-}
-
 /** 只修订确定的策略/参考关系；不让Agent重新抄写整片，不改已接单请求、素材或叙事。 */
 export function repairProductionVideoStrategy(input: CanvasProduction, document: CanvasDocument, protectedNodeIds = new Set<string>()) {
   const production = structuredClone(input), mode = production.videoSettings?.mode
-  if (production.stage !== 'film' || !mode) throw new Error('production_video_settings_required')
+  if (production.kind !== 'video' || !mode) throw new Error('production_video_settings_required')
   const videos = productionVideoOrder(production), candidates = new Set<string>(), changed = new Set<string>()
   const mutable = (job: ProductionJob) => job.status === 'pending' && !job.submitted && !protectedNodeIds.has(job.nodeId) && !productionOutput(job, document.nodes)
   const update = (job: ProductionJob, apply: () => void) => {
@@ -173,9 +151,9 @@ export function repairProductionVideoStrategy(input: CanvasProduction, document:
       removed.push(id); pruned = true
     }
   }
-  const projectJobId = ensureProductionProject(production, document)
   const issues: ProductionPlanIssue[] = [...productionTimingState(production, document.nodes).issues.map(issue => ({ ...issue, field: 'timing', detail: issue.message })), ...productionPlanIssues(production), ...productionContinuityIssues(production, document.nodes).map(issue => ({ ...issue, field: 'continuity' }))]
   production.sealed = issues.length === 0
   if (!isDeepStrictEqual(input, production)) delete production.confirmation
-  return { production: parseProduction(production), changed_job_ids: [...changed], removed_job_ids: removed, project_job_id: projectJobId, issues }
+  return { production: parseProduction(production), changed_job_ids: [...changed], removed_job_ids: removed, issues }
 }
+

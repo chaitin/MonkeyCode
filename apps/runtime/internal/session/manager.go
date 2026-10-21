@@ -97,8 +97,8 @@ func NewManager(deps Deps) *Manager {
 		RespondPermission: func(ctx context.Context, requestID string, approved, remember bool) error {
 			return deps.Engine.RespondPermission(ctx, requestID, approved, remember)
 		},
-		RespondQuestion: func(ctx context.Context, requestID string, answers []json.RawMessage, cancelled bool) error {
-			return deps.Engine.RespondQuestion(ctx, requestID, answers, cancelled)
+		RespondQuestion: func(ctx context.Context, requestID string, answers []json.RawMessage, cancelled, invalidated bool) error {
+			return deps.Engine.RespondQuestion(ctx, requestID, answers, cancelled, invalidated)
 		},
 		Log: deps.Log,
 	})

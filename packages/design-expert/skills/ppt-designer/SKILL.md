@@ -16,7 +16,7 @@ PPTX 中的标题、正文和基础形状应是 Office 原生对象，可直接�
 
 ## Skill 加载契约
 
-本技能必须通过 `Skill` 以精确名称 `ppt-designer` 加载。加载成功后，`{skill_root}` 只使用当前 `DESIGN_TASK.md` 中 Host 写入的 `Host-provided PPT designer skill root`；禁止用 `Bash`、`find`、`grep`、`Glob`、`ToolSearch` 或其他本地目录扫描寻找、猜测或重建路径。Skill 加载成功前，不得读取或执行本技能的脚本、布局文件或文档；加载失败时停止并报告失败，不要回退到路径搜索。
+本技能必须通过 `Skill` 以精确名称 `ppt-designer` 加载。加载成功后，`{skill_root}` 只使用该次成功结果中当前专家包内置 `ppt-designer` 的 `Skill directory (absolute)` / `skill_root`；这是宿主解析并返回的技能目录，不是用户模板目录或其他同名技能路径。`DESIGN_TASK.md` 不需要重复提供技能目录字段，不得因任务文件未重复声明目录而阻塞或取消工作流；禁止用 `Bash`、`find`、`grep`、`Glob`、`ToolSearch` 或其他本地目录扫描寻找、猜测或重建路径。Skill 加载成功前，不得读取或执行本技能的脚本、布局文件或文档；加载失败时停止并报告失败，不要回退到路径搜索。
 
 ## Workflow 路由
 

@@ -63,7 +63,7 @@ export function productionOriginalFirstFrame(production: CanvasProduction, job: 
   return node && (job.referenceSources?.[node.id] === undefined || job.referenceSources[node.id] === node.source) ? node : undefined
 }
 export function validProductionRevisionPlan(v: unknown): v is ProductionRevisionPlan {
-  if (!record(v) || Object.keys(v).some(key => !['targetJobId', 'continueFromJobId', 'instructions', 'first', 'last', 'settings', 'durationSeconds'].includes(key)) || !id(v.targetJobId) || v.continueFromJobId !== undefined && !id(v.continueFromJobId) || typeof v.instructions !== 'string' || !v.instructions.trim() || v.instructions.length > 2000 || !validProductionVideoSettings(v.settings) || !v.settings.mode || !Number.isInteger(v.durationSeconds) || Number(v.durationSeconds) < 4 || Number(v.durationSeconds) > 15) return false
+  if (!record(v) || Object.keys(v).some(key => !['targetJobId', 'continueFromJobId', 'instructions', 'first', 'last', 'settings', 'durationSeconds'].includes(key)) || !id(v.targetJobId) || v.continueFromJobId !== undefined && !id(v.continueFromJobId) || typeof v.instructions !== 'string' || !v.instructions.trim() || v.instructions.length > 2000 || !validProductionVideoSettings(v.settings) || !v.settings.mode || !Number.isInteger(v.durationSeconds) || Number(v.durationSeconds) < 1 || Number(v.durationSeconds) > 30) return false
   return ['first', 'last'].every(side => {
     const frame = v[side]
     if (!record(frame) || Object.keys(frame).some(key => !['kind', 'nodeId', 'prompt'].includes(key)) || !(side === 'first' ? ['original', 'current_start', 'previous_tail', 'image', 'new_image', 'none'] : ['next_start', 'image', 'new_image', 'none']).includes(String(frame.kind))) return false

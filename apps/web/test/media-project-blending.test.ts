@@ -44,7 +44,7 @@ test('混合控件实时作用于整层，支持撤销重做与保存，不重�
   assert.equal(host.querySelector('.media-project-player-stage img'), image)
   await click('撤销'); assert.equal(wrap().style.opacity, '1'); assert.equal(wrap().style.mixBlendMode, 'multiply')
   await click('撤销'); assert.equal(wrap().style.mixBlendMode, 'normal')
-  await click('重做'); await click('重做'); await click('保存工程')
+  await click('重做'); await click('重做'); await click('保存')
   const persisted = saved[0]!.clips[0] as MediaProjectMediaClip
   assert.equal(persisted.blendMode, 'multiply'); assert.equal(persisted.blendOpacity, 50)
   assert.equal('blendMode' in clip, false)
@@ -70,7 +70,7 @@ test('文字先改混合透明度再选模式，保存规范化回显后仍可�
   await click('混合模式')
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === 'Multiply')!
   await React.act(async () => { option.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })); option.click() })
-  await click('保存工程')
+  await click('保存')
   assert.equal(host.querySelector<HTMLButtonElement>('[aria-label="撤销"]')!.disabled, false)
   await click('撤销')
   const text = host.querySelector<HTMLElement>('.media-project-player-subtitle')!

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖消息时间、会话活动与翻译资源。
+ * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈。
+ * [POS]: 会话消息页脚与唯一运行活动行。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -59,16 +65,17 @@ export const NUDGE_MS = 120_000
  * 每秒只重渲染这一行，正文是 memo 过的不跟着重画；回复结束后同一位置换成带用时的页脚。
  */
 export function MessageActivity({ message, activity, attention }: {
-  message: ViewMessage
+  message?: ViewMessage
   activity: ReplyActivity
   /** 在等用户授权或回答：说清楚在等谁，不算在等模型 */
   attention?: 'awaitingApproval' | 'awaitingInput'
 }) {
   const { t, i18n } = useTranslation()
   // 最后一段内容在本机到达的时刻：at 变了才重新记
-  const seen = useMemo(() => ({ at: message.at, client: Date.now() }), [message.at])
+  const at = message?.at
+  const seen = useMemo(() => ({ at, client: Date.now() }), [at])
   // 安静从什么时候算起：新内容、工具跑完、用户回应完都重新算
-  const quietSince = useMemo(() => Date.now(), [message.at, activity.busy, attention])
+  const quietSince = useMemo(() => Date.now(), [at, activity.busy, attention])
   const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     const timer = setInterval(tick, 1000)
@@ -83,7 +90,7 @@ export function MessageActivity({ message, activity, attention }: {
     : phase.kind === 'tool' ? t('session.activity.tool', { action: t('tools.actions.' + phase.action) })
     : t('session.activity.' + phase.kind)
   // 正在跑就至少显示 1 秒，不说“不到 1 秒”
-  const elapsed = message.startedAt === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
+  const elapsed = message?.startedAt === undefined || seen.at === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
   return (
     <>
       <div className="message-footer message-activity" data-role="assistant" data-stalled={stalled || undefined} data-paused={attention ? '' : undefined} role="status">
@@ -101,7 +108,7 @@ export function MessageActivity({ message, activity, attention }: {
 /** 一轮回复只提供一个入口，复制正文原文，保留 Markdown 和代码。用户消息另有“编辑后重新发送”，把原文和附件放回输入框。 */
 const clock = (date: Date, language: string) => date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
-export function MessageFooter({ message, onReuse }: { message: ViewMessage; onReuse?: (message: ViewMessage) => void }) {
+export function MessageFooter({ message, continued = false, onReuse }: { message: ViewMessage; continued?: boolean; onReuse?: (message: ViewMessage) => void }) {
   const { t, i18n } = useTranslation()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [copying, setCopying] = useState(false)
@@ -110,7 +117,7 @@ export function MessageFooter({ message, onReuse }: { message: ViewMessage; onRe
     const timer = setTimeout(() => setState('idle'), 2000)
     return () => clearTimeout(timer)
   }, [state])
-  // 回复的时间是这一轮结束的时刻，写明"结束于"，免得和开始时间混淆；用户消息是发送时间，照旧只放时刻
+  // 补充指令会结束前一段回复，但不结束任务；未收到结束时间时只显示时刻，不推断已完成。
   const reply = message.role === 'assistant'
   const date = messageDate(reply ? message.endedAt ?? message.at : message.at)
   const duration = replyDuration(message)
@@ -140,7 +147,7 @@ export function MessageFooter({ message, onReuse }: { message: ViewMessage; onRe
       {date && (
         <Tooltip>
           <TooltipTrigger render={<time dateTime={date.toISOString()} aria-label={fullTime} tabIndex={0} className="message-time rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
-            {reply ? t('session.endedAt', { time: clock(date, i18n.language) }) : clock(date, i18n.language)}
+            {reply && message.endedAt !== undefined ? t(continued ? 'session.segmentEndedAt' : 'session.endedAt', { time: clock(date, i18n.language) }) : clock(date, i18n.language)}
           </TooltipTrigger>
           <TooltipContent side="bottom" align={message.role === 'user' ? 'end' : 'start'} className="whitespace-nowrap">
             {fullTime}

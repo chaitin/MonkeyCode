@@ -127,7 +127,7 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
     return image(width, height)
   } }
   const platform = modernPlatformFixture({ BrowserWindow, WebContentsView, nativeImage, session })
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { '../platform': platform, electron: platform.electron, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { '../platform': platform, electron: platform.electron, './poster-fonts': { preparePosterFonts: async () => {} }, './poster-font-assets': { loadPosterFontCss: () => '', POSTER_FONT_FAMILIES: [] }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = [], sent = [], listeners = {}
     const webContents = {

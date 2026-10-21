@@ -3,10 +3,10 @@ import test from 'node:test'
 import { parseProduction, productionOriginalFirstFrame, productionVideoInput, productionTailCaptureMs, productionVideoDecision, productionVideoTail, productionExecution, productionContinuityIssues, productionMediaPrompt, type CanvasDocument, type CanvasProduction, type TextCanvasNode } from '@monkeyai/protocol'
 
 function fixture() {
-  const production: CanvasProduction = { version: 1, revision: 0, stage: 'film', sealed: true, targetDurationMs: 4000, jobs: [
-    { id: 'script', kind: 'script', title: '剧本', nodeId: 'script', status: 'completed', dependsOn: [] },
-    { id: 'shot1', kind: 'storyboard', title: '01', nodeId: 'shot1', status: 'completed', durationMs: 2000, order: 1, dependsOn: [] },
-    { id: 'shot2', kind: 'storyboard', title: '02', nodeId: 'shot2', status: 'completed', durationMs: 2000, order: 2, dependsOn: [] },
+  const production: CanvasProduction = { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'video', sealed: true, targetDurationMs: 4000, jobs: [
+    { inputContent: 'source', id: 'script', kind: 'script', title: '剧本', nodeId: 'script', status: 'completed', dependsOn: [] },
+    { inputContent: '时长：2 秒\n猫转头', id: 'shot1', kind: 'storyboard', title: '01', nodeId: 'shot1', status: 'completed', durationMs: 2000, order: 1, dependsOn: [] },
+    { inputContent: '时长：2 秒\n猫伸爪', id: 'shot2', kind: 'storyboard', title: '02', nodeId: 'shot2', status: 'completed', durationMs: 2000, order: 2, dependsOn: [] },
     { id: 'frame1', kind: 'image', imageRole: 'keyframe', title: '首帧', nodeId: 'frame1', status: 'completed', reviewedSource: 'assets/images/start.png', dependsOn: [] },
     { id: 'v1', kind: 'video', title: '视频1', nodeId: 'v1', status: 'completed', dependsOn: ['frame1'], members: [{ shotId: 'shot1', sourceStartMs: 0, sourceEndMs: 2000 }], media: { kind: 'video', model: 'v', prompt: '猫转头', mode: 'image_to_video', parameters: { duration_seconds: 4 }, references: [{ role: 'first_frame', jobId: 'frame1' }] }, continuity: { sceneId: 'room', boundary: 'opening', startState: { cat: '猫坐着' }, endState: { cat: '猫看碗' }, transitionIn: '猫坐着开始', transitionOut: '猫看碗后停稳' } },
     { id: 'v2', kind: 'video', title: '视频2', nodeId: 'v2', status: 'pending', approved: true, dependsOn: ['v1'], members: [{ shotId: 'shot2', sourceStartMs: 0, sourceEndMs: 2000 }], media: { kind: 'video', model: 'v', prompt: '猫伸爪', mode: 'image_to_video', parameters: { duration_seconds: 4 }, references: [{ role: 'first_frame', tailOfJobId: 'v1' }] }, continuity: { sceneId: 'room', previousVideoJobId: 'v1', boundary: 'action', startState: { cat: '猫看碗' }, endState: { cat: '猫伸爪后收回' }, transitionIn: '从看碗状态继续', transitionOut: '爪收回后切出' } },
@@ -58,7 +58,7 @@ test('source-bound video adoption does not automatically select another segment'
   const f = fixture(), input = productionVideoInput(f.production, f.first, f.document.nodes)!
   f.production.selectedVideoJobId = 'v1'
   assert.equal(productionVideoDecision(f.production, f.first, f.document.nodes), undefined)
-  assert.deepEqual(productionExecution(f.root, f.document).review_video_job_ids, ['v1'])
+  assert.equal('review_video_job_ids' in productionExecution(f.root, f.document), false)
   assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v1')
   assert.deepEqual(productionExecution(f.root, f.document).run_job_ids, [])
   f.first.videoReview = { input, decision: 'accepted', tailFrame: { nodeId: 'tail', source: 'assets/images/tail.png', captureMs: 1999 } }
@@ -68,7 +68,7 @@ test('source-bound video adoption does not automatically select another segment'
   assert.equal(productionVideoTail(f.production, 'v1', f.document.nodes)?.id, 'tail')
   assert.deepEqual(productionContinuityIssues(f.production, f.document.nodes), [])
   assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v1')
-  assert.equal(productionExecution(f.root, f.document).next_video_job_id, 'v2')
+  assert.equal('next_video_job_id' in productionExecution(f.root, f.document), false)
   assert.deepEqual(productionExecution(f.root, f.document).run_job_ids, [])
   f.production.selectedVideoJobId = 'v2'
   assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v2')

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖实际 JSON-RPC、观察者登记和交互落盘。
-// [OUTPUT]: 验证多端投递、首答仲裁、落选取消、无观察者等待与失效答案拒绝。
+// [OUTPUT]: 验证多端投递、首答仲裁、落选取消、无观察者等待与失效答案拒绝；确认失效独立落盘、幂等转发且不冒充用户决定。
 // [POS]: 审批扇出的并发回归；直接统计引擎收到的回答数。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,11 +20,58 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestQuestionInvalidationIsPersistedAndForwardedWithoutUserCancellation(t *testing.T) {
+	registry, queue, entry, calls := approvalFixture(t)
+	entry.Kind = "question"
+	entry.Method = "_monkeyai/session/question"
+	queue.deps.RespondQuestion = func(_ context.Context, id string, answers []json.RawMessage, cancelled, invalidated bool) error {
+		calls.Add(1)
+		if id != "request" || len(answers) != 0 || cancelled || !invalidated {
+			t.Errorf("wrong engine response: %s %v %v %v", id, answers, cancelled, invalidated)
+		}
+		return nil
+	}
+	client, wire := testClient(t, registry, nil)
+	registry.Watch("session", client)
+	queue.Enqueue("session", entry)
+	_ = readInteraction(t, wire)
+	answerID := uuid.NewString()
+	response := json.RawMessage(`{"invalidated":true}`)
+	record, err := queue.Answer(context.Background(), "session", "request", entry.Version, answerID, response, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != "resolved" || calls.Load() != 1 {
+		t.Fatalf("invalidation not resolved: %+v", record)
+	}
+	if _, err := queue.Answer(context.Background(), "session", "request", entry.Version, answerID, response, client); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatal("retry forwarded invalidation twice")
+	}
+	stored, err := queue.deps.Journal.Get("session", entry.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stored.Response), `"invalidated":true`) || strings.Contains(string(stored.Response), `"cancelled":true`) {
+		t.Fatalf("invalidation lost in journal: %+v", stored)
+	}
+}
+
+func TestQuestionInvalidationCannotIncludeUserDecisions(t *testing.T) {
+	for _, response := range []string{`{"invalidated":true,"cancelled":true}`, `{"invalidated":true,"answers":[{"selected":["yes"]}]}`} {
+		if _, err := normalizeAnswer("question", json.RawMessage(response)); err == nil {
+			t.Fatalf("mixed response accepted: %s", response)
+		}
+	}
+}
+
 func approvalFixture(t *testing.T) (*Registry, *ApprovalQueue, *Interaction, *atomic.Int64) {
 	t.Helper()
 	registry := NewRegistry(nil)
 	var calls atomic.Int64
-	queue := NewApprovalQueue(ApprovalDeps{Targets: registry.Controllers, Alive: registry.Alive, Journal: store.NewInteractions(t.TempDir()), Exists: func(string) bool { return true }, Flush: func(string) {}, Log: func(string) {}, RespondPermission: func(context.Context, string, bool, bool) error { calls.Add(1); return nil }, RespondQuestion: func(context.Context, string, []json.RawMessage, bool) error { calls.Add(1); return nil }})
+	queue := NewApprovalQueue(ApprovalDeps{Targets: registry.Controllers, Alive: registry.Alive, Journal: store.NewInteractions(t.TempDir()), Exists: func(string) bool { return true }, Flush: func(string) {}, Log: func(string) {}, RespondPermission: func(context.Context, string, bool, bool) error { calls.Add(1); return nil }, RespondQuestion: func(context.Context, string, []json.RawMessage, bool, bool) error { calls.Add(1); return nil }})
 	t.Cleanup(func() { queue.Clear("session") })
 	return registry, queue, &Interaction{Kind: "permission", RequestID: "request", Method: "session/request_permission", Params: map[string]any{"sessionId": "session", "toolCall": map[string]any{"toolCallId": "tool"}}}, &calls
 }

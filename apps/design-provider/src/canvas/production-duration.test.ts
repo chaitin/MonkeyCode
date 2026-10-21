@@ -11,7 +11,7 @@ const recommendation: ProductionDurationRecommendation = { sourceNodeId: root.id
   { kind: 'action', startMs: 7000, endMs: 10000, description: '伸爪靠近碗', basis: '完整动作，未碰到碗不能提前反应' },
   { kind: 'reaction', startMs: 10000, endMs: 12000, description: '白猫回头，视线落定并交出下一镜', basis: '动作后的顺序反应与交接' },
 ] } }
-const production = (): CanvasProduction => ({ version: 1, revision: 0, stage: 'script', sealed: true, durationRecommendation: structuredClone(recommendation), jobs: [{ id: 'script', nodeId: 'script-node', title: '剧本', kind: 'script', status: 'pending', dependsOn: [] }] })
+const production = (): CanvasProduction => ({ version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'storyboard', sealed: false, durationRecommendation: structuredClone(recommendation), jobs: [{ id: 'script', nodeId: 'script-node', title: '剧本', kind: 'script', status: 'completed', dependsOn: [] }] })
 
 test('duration recommendation counts the actual timeline rather than summing parallel events or reading a chosen target', () => {
   assert.equal(productionContentDuration(recommendation.timing), 12000)
@@ -34,7 +34,7 @@ test('content estimate rejects compressed recommendations, missing evidence, unk
 })
 
 test('too short a target blocks progression even when the fragmented shot durations add up exactly', () => {
-  const p = production(); p.stage = 'storyboard'; p.targetDurationMs = 9000
+  const p = production(); p.kind = 'storyboard'; p.targetDurationMs = 9000
   p.jobs.push(...[1, 2, 3, 4, 5, 6].map(order => ({ id: `shot-${order}`, nodeId: `shot-node-${order}`, title: `镜头${order}`, kind: 'storyboard' as const, status: 'pending' as const, dependsOn: [], order, durationMs: 1500 })))
   const state = productionTimingState(p, [root], root)
   assert.equal(state.shotsDurationMs, p.targetDurationMs)
@@ -81,7 +81,7 @@ test('only unambiguous standalone target metadata is normalized; narrative and p
 })
 
 test('short-cut warnings identify consecutive runs only, without imposing a shot minimum or altering the film', () => {
-  const p = production(); p.stage = 'storyboard'
+  const p = production(); p.kind = 'storyboard'
   const lengths = [1000, 1500, 2000, 6000, 1000, 2000]
   p.jobs.push(...lengths.map((durationMs, index) => ({ id: `shot-${index}`, nodeId: `node-${index}`, title: `分镜${index}`, kind: 'storyboard' as const, status: 'pending' as const, dependsOn: [], order: index + 1, durationMs })))
   const before = structuredClone(p), warnings = productionPacingWarnings(p)
@@ -97,6 +97,6 @@ test('legacy records with a user target are not given a fake estimate or forced 
   assert.deepEqual(productionTimingState(p, [root], root).issues, [])
   delete p.targetDurationMs
   assert.equal(productionDurationRecommendationState(p, [root], root).required, true)
-  p.stage = 'film'
+  p.kind = 'video'
   assert.equal(productionDurationRecommendationState(p, [root], root).required, false)
 })

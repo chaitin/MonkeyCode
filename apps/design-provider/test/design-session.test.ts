@@ -38,6 +38,68 @@ function backendMediaFetch(render: (body: Record<string, any>) => Buffer | Promi
 
 const design = (extra: Record<string, unknown> = {}) => ({ capabilities: { design: { ...selection, ...extra } } })
 
+test('an initial poster reuses a UI text container and retains separate background, text and composite nodes', async t => {
+  const f = await startDesign(t, { imageModel: false })
+  const client = f.client('layered-poster-ui')
+  await client.init()
+  const sessionId = await client.newSession(design({ designType: 'image', initialArtifactType: 'poster' }))
+  const forbidden = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_create_html', { poster_mode: 'text_only', pass_through: false })
+  assert.equal(forbidden.isError, true, '旧纯文字参数不再提供入口')
+  const missingImage = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_create_html', { width: 1080, height: 1440, pass_through: true })
+  assert.equal(missingImage.isError, true)
+  assert.match(missingImage.text ?? '', /poster_background_required/)
+  const created = await f.ui<{ nodeIds: string[] }>('canvas_create_html', { sessionId, x: 120, y: 240, width: 1080, height: 1440 })
+  const nodeId = created.nodeIds[0]!
+  await f.ui('canvas_select', { sessionId, nodeIds: [nodeId], focusedNodeId: nodeId })
+  const selected = await f.agentTool<{ nodes: Array<HtmlCanvasNode & { artifact_path: string }> }>(sessionId, 'monkeyai-canvas', 'canvas_get_selection', {})
+  assert.equal(selected.isError, undefined, selected.text)
+  const node = selected.result!.nodes[0]!
+  assert.equal(node.id, nodeId)
+  assert.equal(node.empty, true)
+  writeFileSync(join(node.artifact_path, 'index.html'), '<!doctype html><style>html,body{margin:0;background:transparent}h1{font-size:180px;color:white;transform:rotate(-8deg);transform-origin:left center}</style><h1>向上生长</h1>')
+  const blocked = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: nodeId })
+  assert.equal(blocked.isError, true)
+  assert.match(blocked.text ?? '', /poster_text_layer_required/)
+  writeFileSync(join(f.workspace, 'poster-background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440"><rect width="1080" height="1440" fill="#123456"/></svg>')
+  const background = await f.agentTool<{ node: ImageCanvasNode }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: 'poster-background.svg', title: '底图', x: 120, y: 240, width: 1080, height: 1440 })
+  assert.equal(background.isError, undefined, background.text)
+  const image = background.result!.node
+  const aligned = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_update_node', { operation: { type: 'node.update', nodeId, patch: { type: 'html', passThrough: true, zIndex: image.zIndex + 1 } } })
+  assert.equal(aligned.isError, undefined, aligned.text)
+  const committed = await f.agentTool<{ document: { nodes: Array<HtmlCanvasNode | ImageCanvasNode> } }>(sessionId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: nodeId })
+  assert.equal(committed.isError, undefined, committed.text)
+  assert.equal(committed.result!.document.nodes.length, 2)
+  const text = committed.result!.document.nodes.find(node => node.id === nodeId) as HtmlCanvasNode
+  assert.equal(text.passThrough, true)
+  assert.equal(text.empty, undefined)
+  assert.deepEqual([text.x, text.y, text.width, text.height], [image.x, image.y, image.width, image.height])
+  const captured = await f.agentTool<{ preview_path: string; composite_node: ImageCanvasNode }>(sessionId, 'monkeyai-canvas', 'canvas_capture_preview', { node_id: nodeId, include_node_ids: [image.id] })
+  assert.equal(captured.isError, undefined, captured.text)
+  const composite = captured.result!.composite_node
+  assert.equal(composite.title, '合成海报')
+  assert.equal(existsSync(captured.result!.preview_path), true)
+  assert.equal(new Set([nodeId, image.id, composite.id]).size, 3)
+  assert.notEqual(composite.source, image.source)
+  assert.match(f.renders[0]!.html, /向上生长/)
+  assert.match(f.renders[0]!.html, /rotate\(-8deg\)/)
+  assert.match(f.renders[0]!.html, /data:image\/(?:png|svg\+xml);base64/)
+  const reviews = ['designer', 'critic', 'brand', 'accessibility', 'copy'].map(role => ({ role, score: 8.5, summary: `${role} passed`, findings: [] }))
+  const jury = await f.agentTool<{ passed: boolean }>(sessionId, 'monkeyai-canvas', 'design_jury_submit', { node_id: nodeId, round: 1, reviews })
+  assert.equal(jury.isError, undefined, jury.text)
+  assert.equal(jury.result!.passed, true)
+  const previousCanvasUrl = f.currentConfig(sessionId)!.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')!.url
+  await f.restartDesign()
+  await eventually(() => {
+    const currentCanvasUrl = f.currentConfig(sessionId)?.mcp_config.servers.find(server => server.name === 'monkeyai-canvas')?.url
+    return Boolean(currentCanvasUrl && currentCanvasUrl !== previousCanvasUrl)
+  }, 'layered poster receives the restarted canvas endpoint')
+  const current = await f.agentTool<{ document: { nodes: Array<HtmlCanvasNode | ImageCanvasNode> } }>(sessionId, 'monkeyai-canvas', 'canvas_get_document', {})
+  assert.equal(current.result!.document.nodes.length, 3)
+  assert.ok(current.result!.document.nodes.some(node => node.id === image.id && node.type === 'image'))
+  assert.ok(current.result!.document.nodes.some(node => node.id === nodeId && node.type === 'html' && node.passThrough === true))
+  assert.ok(current.result!.document.nodes.some(node => node.id === composite.id && node.type === 'image'))
+})
+
 test('extracted layers have tight transparent bounds and independent persisted geometry, with progress reported', async (t) => {
   const pixels = Buffer.alloc(12 * 12 * 3)
   for (let i = 0; i < 144; i++) pixels.set([0, 255, 0], i * 3)
@@ -166,9 +228,9 @@ test('canvas HTML definitions stay session-scoped across concurrent prototype an
       const [prototypeTools, deckTools] = await Promise.all([prototype.listTools(), deck.listTools()])
       for (const tools of [prototypeTools.tools, deckTools.tools]) assert.deepEqual(tools.map(tool => tool.name), DESIGN_CANVAS_TOOLS)
       const html = prototypeTools.tools.find(tool => tool.name === 'canvas_create_html')!
-      assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), false)
+      assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), true, '网页任务也允许显式声明 PPT 页序')
       assert.equal(Object.hasOwn(html.inputSchema.properties!, 'style_source'), false)
-      assert.doesNotMatch(JSON.stringify(html), /PPTX|slide_index|style_source|edit-existing-deck/)
+      assert.doesNotMatch(JSON.stringify(html), /style_source|edit-existing-deck/)
       assert.deepEqual(deckTools.tools.find(tool => tool.name === 'canvas_create_html'), CANVAS_TOOLS.find(tool => tool.name === 'canvas_create_html'))
     }
   }
@@ -177,7 +239,7 @@ test('canvas HTML definitions stay session-scoped across concurrent prototype an
   const page = await f.agentTool<{ node: HtmlCanvasNode; artifact_path: string }>(prototypeId, 'monkeyai-canvas', 'canvas_create_html', { title: 'Web console' })
   assert.equal(page.isError, undefined, page.text)
   assert.equal(page.result!.node.slideIndex, undefined)
-  assert.equal(page.result!.node.draft, undefined)
+  assert.equal(page.result!.node.draft, true)
   writeFileSync(join(page.result!.artifact_path, 'index.html'), '<!doctype html><main><h1>Web console</h1></main>')
   assert.equal((await f.agentTool(prototypeId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: page.result!.node.id })).isError, undefined)
   const slides = new Map<number, string>()
@@ -505,8 +567,8 @@ test('engine tool calls without the session header are refused with a stable rea
   t.after(() => mcp.close())
   const tools = await mcp.listTools()
   const html = tools.tools.find(tool => tool.name === 'canvas_create_html')!
-  assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), false, 'unscoped discovery must not expose PPT parameters')
-  assert.equal(Object.hasOwn(html.inputSchema.properties!, 'style_source'), false)
+  assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), true, '通用发现保留完整工具定义，但不授予调用权限')
+  assert.equal(Object.hasOwn(html.inputSchema.properties!, 'style_source'), true)
   // 没有会话头的调用连工具都进不去：以协议错误拒绝，原因是稳定的 design_session_required
   await assert.rejects(mcp.callTool({ name: 'canvas_get_document', arguments: {} }), (error: Error) => /design_session_required/.test(error.message))
 })
@@ -782,7 +844,7 @@ test('users can create an editable HTML container at a canvas position', async (
   assert.deepEqual(node && [node.x, node.y, node.width, node.height], [-80, 240, 720, 450])
   assert.equal(node?.title, 'HTML 容器')
   assert.equal(node?.type === 'html' ? node.empty : undefined, true)
-  assert.equal(node?.type === 'html' ? node.draft : undefined, undefined)
+  assert.equal(node?.type === 'html' ? node.draft : undefined, false)
   const entry = node?.type === 'html' ? join(f.workspace, '.monkeyai/design', result.document.id, node.entry) : ''
   const content = readFileSync(entry, 'utf8')
   assert.match(content, /monkeyai-empty-container/)

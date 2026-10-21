@@ -25,7 +25,7 @@
 - `popover.tsx`：浮层内容。
 - `radio-group.tsx`：单选组。
 - `scroll-area.tsx`：Base UI 滚动区域和滚动条。
-- `select.tsx`：选择列表。
+- `select.tsx`：选择列表；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载。
 - `separator.tsx`：分隔线。
 - `sheet.tsx`：基于 Dialog 的边缘抽屉。
 - `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 点击切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。

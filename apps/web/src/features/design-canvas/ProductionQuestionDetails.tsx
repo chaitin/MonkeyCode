@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
-import { productionExecution, productionDurationRecommendationState, productionPacingWarnings, productionMediaPrompt, productionQuestionMatches, productionVideoTail, productionPreviousVideo, type CanvasProduction, type ProductionJob, type ProductionQuestion } from '@monkeyai/protocol'
+import { productionExecution, productionDurationRecommendationState, productionMediaPrompt, productionQuestionMatches, productionVideoTail, productionPreviousVideo, type CanvasProduction, type ProductionJob, type ProductionQuestion } from '@monkeyai/protocol'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { useWorkspaceMediaUrl } from './MediaProjectVisuals'
 
@@ -25,12 +25,17 @@ export function ProductionQuestionDetails({ sessionId, designPath, questions, on
   const reviewKeys = jobs.map(job => { const node = document?.nodes.find(node => node.id === job.nodeId); return node?.type === 'image' && !node.empty ? `${node.id}:${node.source}` : '' })
   const reviewSignature = reviewKeys.join('|')
   useLayoutEffect(() => {
-    if (!pending && questions.some(question => ['角色图确认', '画面确认', '片段修订'].includes(question.header))) { onReviewReady?.(false); return }
+    if (!pending && questions.some(question => ['剧本采用', '角色图确认', '画面确认', '片段修订'].includes(question.header))) { onReviewReady?.(false); return }
     if (pending?.kind === 'segment_revision') { onReviewReady?.(false); return }
+    if (pending?.kind === 'script_review') { onReviewReady?.(jobs.length === 1 && document?.nodes.some(node => node.id === jobs[0]!.nodeId && node.type === 'text' && Boolean(node.content.trim())) === true); return }
     const reviewing = pending?.kind === 'image_review'
     onReviewReady?.(!reviewing || pending?.kind === 'image_review' && reviewKeys.length > 0 && reviewKeys.every(key => key !== '' && loaded[key] === true))
   }, [pending?.id, pending?.kind, reviewSignature, loaded, questions, onReviewReady])
-  if (!document || !pending || root?.type !== 'text') return questions.some(question => ['角色图确认', '画面确认', '片段修订'].includes(question.header)) ? <p role="alert">当前验收确认已失效或尚未同步，请取消后重新读取制作记录；不会采用或重新生成素材。</p> : null
+  if (!document || !pending || root?.type !== 'text') return questions.some(question => ['剧本采用', '角色图确认', '画面确认', '片段修订'].includes(question.header)) ? <p role="alert">当前验收确认已失效或尚未同步，请取消后重新读取制作记录；不会采用或重新生成素材。</p> : null
+  if (pending.kind === 'script_review') {
+    const script = document.nodes.find(node => node.id === jobs[0]?.nodeId)
+    return script?.type === 'text' ? <details open><summary>{script.title || '待采用剧本'}</summary><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-sm">{script.content}</pre></details> : <p role="alert">剧本尚未同步，不能采用。</p>
+  }
   if (pending.kind === 'segment_revision') return null
   if (pending.kind === 'segment_start') {
     const job = jobs[0], previousId = job && productionPreviousVideo(root.production!, job)?.id
@@ -45,15 +50,11 @@ export function ProductionQuestionDetails({ sessionId, designPath, questions, on
   if (pending.kind === 'duration') {
     const estimate = productionDurationRecommendationState(root.production!, document.nodes, root)
     const recommendation = estimate.recommendation
-    if (!recommendation) return root.production!.stage === 'film' ? null : <p role="alert">当前文稿尚无有效的内容估时，请重新评估后再确认片长。</p>
+    if (!recommendation) return root.production!.kind === 'video' ? null : <p role="alert">当前文稿尚无有效的内容估时，请重新评估后再确认片长。</p>
     return <section className="grid gap-2 text-sm" data-production-duration-recommendation>
       <p className="text-xs">按文稿估计，非实际视频时长。</p>
       <details><summary className="cursor-pointer">查看估时依据</summary>{estimate.targetTooShort && <p role="alert">当前目标不足以容纳完整内容，需延长片长或调整内容。</p>}<p>{estimate.provisional ? '来源暂估 · ' : ''}推荐整片 {recommendation.recommendedDurationMs / 1000} 秒 · 内容估时 {estimate.contentDurationMs! / 1000} 秒</p><p>{recommendation.notes}</p><p className="text-xs">估时来自当前文稿，不是实测；真实并行动作可重叠，不把字数或分镜合计当作表演时长。</p><ol className="grid gap-2">{recommendation.timing.events.map((event, index) => <li key={index}>{event.startMs / 1000}–{event.endMs / 1000} 秒：{event.description}<p className="text-xs">依据：{event.basis}</p></li>)}</ol></details>
     </section>
-  }
-  if (pending.kind === 'advance') {
-    const warnings = productionPacingWarnings(root.production!)
-    return warnings.length ? <section className="grid gap-2 text-sm" data-production-pacing-warning>{warnings.map(warning => <p key={warning.jobIds.join('|')} role="status">{warning.message}</p>)}</section> : null
   }
   if (pending.kind === 'image_review') return <div className="grid gap-4" data-production-review><details className="text-sm"><summary className="cursor-pointer">查看图片检查要点</summary><ul className="mt-2 grid list-disc gap-1 pl-5"><li>人物身份、服装，以及肢体数量、关节、左右和身体比例。</li><li>首帧中的道具种类和颜色、门窗布局、入场位置与前镜一致。</li><li>视线与动作进度衔接正确，不能提前出现镜尾状态；换机位不改变这些事实。</li></ul></details>{jobs.map(job => {
     const node = document.nodes.find(node => node.id === job.nodeId)

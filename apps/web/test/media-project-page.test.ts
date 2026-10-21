@@ -101,7 +101,7 @@ async function setup(t: test.TestContext, nodes = [project], canvasError = '', o
     await React.act(async () => button.click())
   }
   const save = async () => {
-    const button = [...container.querySelectorAll<HTMLButtonElement>('.media-project-topbar-actions button')].find(button => button.textContent === '保存工程')!
+    const button = [...container.querySelectorAll<HTMLButtonElement>('.media-project-topbar-actions button')].find(button => button.textContent === '保存')!
     await React.act(async () => button.click())
   }
   const exportJobs = loader.load(loader.source('features/design-canvas/media-project-export-jobs.ts')).useMediaProjectExportJobs as typeof import('../src/features/design-canvas/media-project-export-jobs.ts').useMediaProjectExportJobs

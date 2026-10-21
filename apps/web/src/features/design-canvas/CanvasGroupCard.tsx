@@ -1,12 +1,11 @@
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { FolderOpenIcon } from '@hugeicons/core-free-icons'
 import type { CanvasNode, GroupCanvasNode } from '@monkeyai/protocol'
 import './canvas-groups.css'
 
-export function CanvasGroupCard({ node, members, dropActive = false, renameDisabled = false, generateVideoDisabled = false, generateVideoDisabledReason, reviseVideoDisabled = false, onGenerateVideo, onReviseVideo, segmentAction, onSegmentAction, onRename, onEnter }: { node: GroupCanvasNode; members: CanvasNode[]; dropActive?: boolean; renameDisabled?: boolean; generateVideoDisabled?: boolean; generateVideoDisabledReason?: string; reviseVideoDisabled?: boolean; segmentAction?: { label?: string; status: string; disabled?: boolean; disabledReason?: string }; onSegmentAction?(): void; onGenerateVideo?(): void; onReviseVideo?(): void; onRename?(title: string): void; onEnter(): void }) {
+export function CanvasGroupCard({ node, members, dropActive = false, renameDisabled = false, onGenerateVideoPlan, videoPlanDisabledReason, onRename, onEnter }: { node: GroupCanvasNode; members: CanvasNode[]; dropActive?: boolean; renameDisabled?: boolean; onGenerateVideoPlan?(): void; videoPlanDisabledReason?: string; onRename?(title: string): void; onEnter(): void }) {
   const storyboard = members.length > 0 && members.every(member => member.type === 'text' && member.textRole === 'storyboard')
-  const videoStatusId = useId()
   const [draft, setDraft] = useState<string>()
   // Escape unmounts the input before it can blur, so the pending commit has to be discarded explicitly.
   const cancelled = useRef(false)
@@ -64,12 +63,8 @@ export function CanvasGroupCard({ node, members, dropActive = false, renameDisab
       {!members.length && <span>还没有容器</span>}
     </div>
     {dropActive && <div className="design-canvas-group-drop-label" role="status">松手加入分组</div>}
-    {onGenerateVideo && generateVideoDisabled && generateVideoDisabledReason && <div id={videoStatusId} className="design-canvas-group-video-status" role="status" title={generateVideoDisabledReason}>{generateVideoDisabledReason}</div>}
-    {segmentAction && <div className="design-canvas-group-video-status" role="status">{segmentAction.status}{segmentAction.disabledReason ? ` · ${segmentAction.disabledReason}` : ''}</div>}
-    {onGenerateVideo || onReviseVideo || segmentAction?.label ? <div className="design-canvas-group-actions">
-      {onGenerateVideo && <button type="button" disabled={generateVideoDisabled} title={generateVideoDisabled ? generateVideoDisabledReason : undefined} aria-describedby={generateVideoDisabled && generateVideoDisabledReason ? videoStatusId : undefined} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onGenerateVideo() }}>生成视频</button>}
-      {segmentAction?.label && onSegmentAction && <button type="button" disabled={segmentAction.disabled} title={segmentAction.disabledReason} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onSegmentAction() }}>{segmentAction.label}</button>}
-      {onReviseVideo && <button type="button" disabled={reviseVideoDisabled} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onReviseVideo() }}>修改片段</button>}
+    {storyboard && onGenerateVideoPlan ? <div className="design-canvas-group-plan-actions">
+      <button type="button" disabled={Boolean(videoPlanDisabledReason)} title={videoPlanDisabledReason ?? '仅生成方案文稿，不提交视频生成'} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onGenerateVideoPlan() }}>生成视频制作方案</button>
       {enterButton}
     </div> : enterButton}
   </div>

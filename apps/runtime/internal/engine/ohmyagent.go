@@ -966,7 +966,7 @@ func (e *OhMyAgent) RespondPermission(ctx context.Context, requestID string, app
 }
 
 // RespondQuestion 回复提问。
-func (e *OhMyAgent) RespondQuestion(ctx context.Context, requestID string, answers []Answer, cancelled bool) error {
+func (e *OhMyAgent) RespondQuestion(ctx context.Context, requestID string, answers []Answer, cancelled, invalidated bool) error {
 	e.mu.Lock()
 	sessionID := e.interactions[requestID]
 	e.mu.Unlock()
@@ -980,7 +980,9 @@ func (e *OhMyAgent) RespondQuestion(ctx context.Context, requestID string, answe
 		return err
 	}
 	params := map[string]any{"request_id": requestID}
-	if cancelled {
+	if invalidated {
+		params["invalidated"] = true
+	} else if cancelled {
 		params["cancelled"] = true
 	} else {
 		if answers == nil {

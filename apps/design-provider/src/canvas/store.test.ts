@@ -33,6 +33,42 @@ function fixture(t: TestContext) {
   return { workspace, store: new CanvasStore() }
 }
 
+for (const stage of ['script', 'storyboard', 'film']) test(`old ${stage} canvas remains readable without changing files or activating old production`, t => {
+  const { workspace, store } = fixture(t)
+  store.create(workspace, { id: 'canvas-1', title: '旧画布' })
+  const input = { workspace, canvasId: 'canvas-1' }
+  const path = join(workspace, '.monkeyai/design/canvas-1/canvas.json')
+  const legacy = { version: 1, stage, revision: 17, sealed: true, scriptSnapshot: '原始剧本', jobs: [
+    { id: 'script', kind: 'script', nodeId: 'text-1', title: '剧本', status: 'completed', dependsOn: [] },
+    { id: 'video', kind: 'video', nodeId: 'video-1', title: '原视频', status: 'running', dependsOn: ['script'], approved: true, submitted: { nodeId: 'video-1', kind: 'video', model: 'original-model', parameters: { duration_seconds: 6 } } },
+    { id: 'project', kind: 'project', nodeId: 'project-1', title: '工程', status: 'completed', dependsOn: ['video'] },
+  ], revisions: [{ id: 'old-version', baseJobs: [{ nodeId: 'old-video', submitted: { request: 'original-request' } }] }] }
+  const group = { id: 'old-group', type: 'group', title: '我的原分组', x: 500, y: 600, width: 300, height: 220, zIndex: 6 }
+  const nodes = [textNode({ content: '用户最后编辑的剧本', contentFormat: 'markdown', versions: [{ content: '前一稿', createdAt: 5 }] }), image({ groupId: group.id }), video({ groupId: group.id }), audio(), project(), group]
+  const original = { ...document(), nodes: [{ ...nodes[0], production: legacy }, ...nodes.slice(1)] }
+  const bytes = JSON.stringify(original, null, 2)
+  writeFileSync(path, bytes)
+  const opened = store.get(input)
+  assert.equal(readFileSync(path, 'utf8'), bytes, '打开旧画布不得重写磁盘文件')
+  assert.deepEqual(opened.nodes.slice(1), nodes.slice(1), '原素材、工程、分组及布局原样保留')
+  const manuscript = opened.nodes[0] as TextCanvasNode
+  assert.equal(manuscript.content, '用户最后编辑的剧本')
+  assert.deepEqual(manuscript.versions, [{ content: '前一稿', createdAt: 5 }])
+  assert.equal(manuscript.production, undefined, '旧授权不得进入新操作执行路径')
+  assert.deepEqual(manuscript.archivedProduction, legacy, '供应商请求、旧授权、快照和修订记录完整存档')
+  store.apply(input, { type: 'node.move', nodeId: 'image-1', x: 700, y: 800 })
+  const reopened = new CanvasStore().get(input)
+  assert.deepEqual((reopened.nodes[0] as TextCanvasNode).archivedProduction, legacy, '另一次编辑和重启后也不能丢失旧记录')
+  assert.deepEqual(reopened.nodes.filter(node => node.id !== 'image-1'), opened.nodes.filter(node => node.id !== 'image-1'))
+  store.apply(input, { type: 'node.update', nodeId: 'text-1', patch: { type: 'text', content: '继续编辑原文稿' } })
+  assert.deepEqual((store.get(input).nodes[0] as TextCanvasNode).archivedProduction, legacy)
+  assert.equal(JSON.stringify(original, null, 2), bytes, '读取不修改输入对象')
+})
+
+test('invalid new production is not silently discarded as legacy data', () => {
+  assert.throws(() => parseCanvasDocument({ ...document(), nodes: [{ ...textNode(), production: { version: 2, jobs: [] } }] }), /invalid_canvas_production/)
+})
+
 test('text whiteboards validate Markdown, source links and bounded recoverable history', () => {
   let current = applyCanvasOperation(document(), { type: 'node.create', node: textNode({ content: '原稿' }) }, 20)
   for (let index = 0; index < 12; index++) {
@@ -159,6 +195,13 @@ test('HTML nodes preserve validated empty state, pass-through interaction and co
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ empty: 'yes' as never }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_empty')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ passThrough: 'yes' as never }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_pass_through')
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: html({ contentWidth: 0 }) }), (error: CanvasError) => error.reason === 'invalid_canvas_html_content_width')
+})
+
+test('obsolete text-only poster flags are not retained or accepted as HTML patches', () => {
+  const parsed = parseCanvasOperation({ type: 'node.create', node: { ...html(), posterMode: 'text_only' } })
+  assert.equal(parsed.type, 'node.create')
+  if (parsed.type === 'node.create') assert.equal('posterMode' in parsed.node, false)
+  assert.throws(() => parseCanvasOperation({ type: 'node.update', nodeId: 'html-1', patch: { type: 'html', posterMode: 'text_only' } }), (error: CanvasError) => error.reason === 'invalid_canvas_node_patch')
 })
 
 test('video title origins persist and title patches mark manual names', () => {

@@ -30,7 +30,7 @@ func TestDisconnectedInteractionsWaitForAnAnswerAfterReconnect(t *testing.T) {
 				Targets: registry.Controllers, Alive: registry.Alive, Journal: journal,
 				Exists: func(string) bool { return true }, Flush: func(string) {}, Log: func(string) {},
 				RespondPermission: func(_ context.Context, _ string, approved, _ bool) error { answers <- approved; return nil },
-				RespondQuestion: func(_ context.Context, _ string, result []json.RawMessage, cancelled bool) error {
+				RespondQuestion: func(_ context.Context, _ string, result []json.RawMessage, cancelled, invalidated bool) error {
 					answers <- !cancelled && len(result) > 0
 					return nil
 				},
