@@ -33,10 +33,13 @@ test('macOS 应用菜单：结构和 role 与 Electron 默认一致，带产品�
   assert.deepEqual(zh.map(item => item.role), ['appMenu', 'fileMenu', 'editMenu', 'viewMenu', 'windowMenu', 'help'])
   assert.deepEqual(labels(zh[0].submenu), ['关于百智办公', 'separator', '服务', 'separator', '隐藏百智办公', '隐藏其他', '显示全部', 'separator', '退出百智办公'])
   assert.deepEqual(zh[0].submenu.filter(item => item.role).map(item => item.role), ['about', 'services', 'hide', 'hideOthers', 'unhide', 'quit'], 'role 不动，Cmd+Q 和系统行为照旧')
-  assert.deepEqual(zh.at(-1).submenu, [], 'Help 只留系统搜索框，不带 Electron 官网链接')
+  // Help 换掉 Electron 官网链接，改为产品官网；系统的搜索框由 role 自带
+  assert.deepEqual(labels(zh.at(-1).submenu), ['百智办公官网'])
+  assert.equal(typeof zh.at(-1).submenu[0].click, 'function', '官网入口必须可点击')
 
   const en = applicationMenuTemplate('en-US', 'darwin')
   assert.deepEqual(labels(en[0].submenu), ['About MonkeyAI', 'separator', 'Services', 'separator', 'Hide MonkeyAI', 'Hide Others', 'Show All', 'separator', 'Quit MonkeyAI'])
+  assert.deepEqual(labels(en.at(-1).submenu), ['MonkeyAI Website'])
 })
 
 test('Windows / Linux 只要带快捷键的那几组 role，没有应用菜单和 Help', () => {
