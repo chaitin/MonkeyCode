@@ -427,6 +427,20 @@
       }
     }
   },
+  "_monkeyai/workspace/resolve": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
   "_monkeyai/workspace/changes": {
     "notObject": {
       "code": -32602,
