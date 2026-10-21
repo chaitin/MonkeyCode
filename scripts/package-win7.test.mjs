@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 flavor 规则、清单、构建命令与临时双宿主目录。
- * [OUTPUT]: 验证 Windows 发布者复用、目标隔离、MSVC 路径转义与源码测试的 CI 前置条件。
+ * [OUTPUT]: 验证 Windows 发布者复用、目标隔离、MSVC 激活方式与源码测试的 CI 前置条件。
  * [POS]: Win7 发行边界回归；不把伪造工具链当作成功构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,53 +25,19 @@ const yaml = load('js-yaml')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const target = parsePackageArgs(['--win7'])
 
-// 只覆盖「路径含空格」：真实的 VS 装在 "C:\Program Files\Microsoft Visual Studio\..."，
-// 不含 &。cmd 对 & 会做二次解析（call 里再解析一次），引号也挡不住，测试守不住这条边界。
-test('MSVC 激活保留含空格的路径，批处理失败不能继续', { skip: process.platform !== 'win32' }, t => {
-  const project = mkdtempSync(join(tmpdir(), 'msvc activation '))
-  t.after(() => rmSync(project, { recursive: true, force: true }))
-  const installation = join(project, 'Visual Studio Build Tools')
-  const tools = join(installation, 'Common7', 'Tools')
-  mkdirSync(tools, { recursive: true })
-  const developer = join(tools, 'VsDevCmd.bat')
-  const environment = join(project, 'github-env')
+// 脚本自身不再拼 cmd 命令行，改由微软的 DevShell 模块接收安装路径（含空格也没问题）。
+// 这里只做静态检查：真实验证是 win7 job 里的 pnpm package --win7——它必须实际调到 cl.exe。
+test('MSVC 激活通过 DevShell 模块接收安装路径，并只导出工具链变量', () => {
   const script = readFileSync(join(root, 'scripts/activate-msvc.ps1'), 'utf8')
-  // 从 DevShell 分支之后开始：夹具里没有那个 DLL，脚本会走临时 .bat 的回退路径
-  const activation = script.slice(script.indexOf('$devShell ='))
-  assert.ok(activation.startsWith('$devShell ='))
-  assert.ok(activation.includes('Enter-VsDevShell'), '优先走 DevShell 模块')
-  assert.ok(activation.includes('call VsDevCmd.bat -arch=x64 -host_arch=x64'), '回退路径按裸名调用')
-  const probe = join(project, 'activate.ps1')
-  for (const mode of ['Legacy', 'Standard']) {
-    writeFileSync(probe, `$ErrorActionPreference = 'Stop'\n$PSNativeCommandArgumentPassing = '${mode}'\n$installation = '${installation.replaceAll("'", "''")}'\n${activation}`)
-    writeFileSync(environment, '')
-    writeFileSync(developer, [
-      '@echo off',
-      'if not "%~1"=="-arch=x64" exit /b 21',
-      'if not "%~2"=="-host_arch=x64" exit /b 22',
-      'set "VSCMD_ARG_TGT_ARCH=x64"',
-      'set "VCToolsVersion=fixture-msvc"',
-      'set "WindowsSDKVersion=fixture-sdk"',
-      'set "INCLUDE=C:\\SDK Path\\include;C:\\Other SDK\\include"',
-      'set "MONKEYAI_PRIVATE=not-exported"',
-      'exit /b 0',
-      '',
-    ].join('\r\n'))
-    const options = { env: { ...process.env, GITHUB_ENV: environment }, encoding: 'utf8', timeout: 30_000 }
-    const output = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', probe], options)
-    assert.match(output, /MSVC fixture-msvc; SDK fixture-sdk/)
-    const exported = readFileSync(environment, 'utf8')
-    assert.match(exported, /^VSCMD_ARG_TGT_ARCH=x64$/m)
-    assert.match(exported, /^INCLUDE=C:\\SDK Path\\include;C:\\Other SDK\\include$/m)
-    assert.ok(!exported.includes('MONKEYAI_PRIVATE'))
-    writeFileSync(developer, '@echo off\r\nexit /b 37\r\n')
-    writeFileSync(environment, '')
-    assert.throws(() => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', probe], { ...options, stdio: 'pipe' }), error => {
-      assert.match(error.stderr, /VsDevCmd failed with exit code 37/)
-      return true
-    })
-    assert.equal(readFileSync(environment, 'utf8'), '')
-  }
+  assert.match(script, /Import-Module \$devShell/, '用微软的 DevShell 模块')
+  assert.match(script, /Enter-VsDevShell -VsInstallPath \$installation -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'/)
+  assert.match(script, /Test-Path \$devShell/, 'DLL 缺失时明确报错，而不是静默降级')
+  assert.ok(!script.includes('VsDevCmd.bat'), '不再自己拼 cmd 命令行')
+  assert.ok(!script.includes('New-Object System.Diagnostics.ProcessStartInfo'), '不再自己起 cmd 子进程')
+  assert.match(script, /\$env:VSCMD_ARG_TGT_ARCH -ne 'x64'/, '核对目标架构')
+  assert.match(script, /New-Object Text.UTF8Encoding \$false/, 'GITHUB_ENV 用无 BOM 的 UTF-8')
+  const whitelist = /\^\(PATH\|INCLUDE\|LIB\|LIBPATH\|VC\.\*\|VS\.\*\|WindowsSdk\.\*\|WindowsSDK\.\*\|UCRT\.\*\|UniversalCRT\.\*\|Platform\)\$/
+  assert.match(script, whitelist, '只导出工具链变量，不复制 runner 的令牌与代理')
 })
 
 test('子模块源码测试与无子模块的 quality 检查分开，完整检查仍执行源码回归', () => {
