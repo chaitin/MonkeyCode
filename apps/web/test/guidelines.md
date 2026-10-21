@@ -88,7 +88,7 @@
 - `text-whiteboard-preview.html` / `text-whiteboard-preview.tsx`：真实白板组件的独立浏览器预览，样例文稿不调用模型。
 
 - `account-avatar.test.ts`：回归场景包括：the account avatar comes through the host and falls back to the default picture（头像经宿主抓成 data URL、同一地址只抓一次，没地址或抓不到时显示默认头像，失败不缓存、下次挂载再试）。
-- `account-section.test.ts`：回归场景包括：退出登录过的账号当场标出来，点它走的是重新登录。
+- `account-section.test.ts`：回归场景包括：退出登录过的账号当场标出来，点它走的是重新登录；退出登录要先确认，取消不退，确认后回到登录页。
 - `acp-connection.test.ts`：实际 SDK 验证连接协商、远程请求大小、通知隔离与 HTTP 资源分流；超限后连接仍可查询。远程握手仅核验换票一次，持续失败不能无限重试。
 - `acp-timeout.test.ts`：回归场景包括：request timeouts follow the method policy。
 - `attachment-image.test.ts`：图片按需读取、缩放保存与文件身份变化回归；迟到响应不替换另一设备的图片。
@@ -227,6 +227,7 @@
 - `session-status.test.ts`：回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
 - `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含折叠项目的圆点合成）。
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；没接 `onResize` 时仍是点击切换。
+- `sidebar-logout.test.ts`：回归场景包括：signing out from the account menu asks first, and only the confirmation signs out。
 - `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
 - `sidebar-update.test.ts`：回归场景包括：the sidebar entry follows what the user already decided about this version；the settings row grows an update entry that opens only the update dialog（更新入口现在挂在底部账号卡片的行尾；点击只开更新弹窗，不连带打开设置，避免设置弹窗盖住它）。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。

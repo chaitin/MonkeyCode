@@ -159,6 +159,8 @@ export const settingsEn = {
     remove: 'Remove',
     removeTitle: 'Remove the account “{{name}}”?',
     removeDesc: 'The account is signed out and removed from this device. Its sessions stay on this device by default and come back when you sign in again. Data on the server is not affected.',
+    logoutTitle: 'Sign out?',
+    logoutDesc: 'Tasks running under this account are interrupted, its terminals close, and unsent input is discarded. Credentials on this device are revoked; conversations stay here and come back when you sign in again.',
     removeCurrentDesc: 'This is the current account, so removing it takes you back to the sign-in page. Its sessions stay on this device by default and come back when you sign in again. Data on the server is not affected.',
     removeDataOption: 'Also delete its sessions, workspace files, skill packages and embedded browser data on this device',
     serverTaken: 'This server already has the account “{{name}}”. Signing in as the same person switches to it.',

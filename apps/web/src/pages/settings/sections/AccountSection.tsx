@@ -26,9 +26,12 @@ import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { notifyError } from '@/shared/notify-error'
 
-/** 确认框的三段文案：切换分"有凭证"和"要重新登录"，移除分当前账号和其它账号 */
-function confirmText(confirming: { kind: 'switch' | 'remove'; account: AccountSummary } | null, currentId: string | undefined) {
+type Confirming = { kind: 'switch' | 'remove'; account: AccountSummary } | { kind: 'logout' }
+
+/** 确认框的三段文案：切换分"有凭证"和"要重新登录"，移除分当前账号和其它账号，退出登录只有一套 */
+function confirmText(confirming: Confirming | null, currentId: string | undefined) {
   const prefix = 'settings.account.'
+  if (confirming?.kind === 'logout') return { title: `${prefix}logoutTitle`, description: `${prefix}logoutDesc`, action: 'nav.logout' }
   if (confirming?.kind === 'remove') {
     return {
       title: `${prefix}removeTitle`,
@@ -59,7 +62,7 @@ export function AccountSection() {
   const signIn = useSignIn()
   const [pending, setPending] = useState<string | null>(null)
   // 换账号和移除账号都要先问一句：一个会中断当前账号正在跑的东西，一个会把账号从本机摘掉
-  const [confirming, setConfirming] = useState<{ kind: 'switch' | 'remove'; account: AccountSummary } | null>(null)
+  const [confirming, setConfirming] = useState<Confirming | null>(null)
   // 移除默认只删账号和凭证，会话记录等本机数据留给下次登录；勾选才连数据一起删，弹窗一关就回到不勾
   const [deleteData, setDeleteData] = useState(false)
   useEffect(() => { if (!confirming) setDeleteData(false) }, [confirming])
@@ -116,9 +119,7 @@ export function AccountSection() {
             variant="outline"
             size="sm"
             disabled={signIn.busy}
-            onClick={() => {
-              logout().then(() => navigate('/login', { replace: true })).catch(report)
-            }}
+            onClick={() => setConfirming({ kind: 'logout' })}
           >
             {t('nav.logout')}
           </Button>
@@ -167,7 +168,7 @@ export function AccountSection() {
       <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t(confirmText(confirming, account?.id).title, { name: confirming?.account.user.name ?? '' })}</AlertDialogTitle>
+            <AlertDialogTitle>{t(confirmText(confirming, account?.id).title, { name: confirming && confirming.kind !== 'logout' ? confirming.account.user.name : '' })}</AlertDialogTitle>
             <AlertDialogDescription>{t(confirmText(confirming, account?.id).description)}</AlertDialogDescription>
           </AlertDialogHeader>
           {confirming?.kind === 'remove' && (
@@ -184,6 +185,7 @@ export function AccountSection() {
                 const target = confirming
                 setConfirming(null)
                 if (!target) return
+                if (target.kind === 'logout') { logout().then(() => navigate('/login', { replace: true })).catch(report); return }
                 if (target.kind === 'remove') remove(target.account, { deleteData })
                 else pick(target.account)
               }}
