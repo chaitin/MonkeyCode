@@ -354,10 +354,33 @@ function inspectWithOpenssl(blob, run) {
   }
 }
 
+/**
+ * Get-AuthenticodeSignature 负责信任链状态（Valid / NotTrusted / HashMismatch…），
+ * 但它在部分主机上会返回 $null（实测 pwsh.exe 签名在资源管理器里有效、这里却拿到空 Status 和空 Subject），
+ * 此时状态与签名者都读不到。签名者改用 .NET 的 X509Certificate.CreateFromSignedFile 直接从文件取证书，
+ * 不依赖 cmdlet；状态拿不到就留空，交给调用方当作「未知」，不要误判成无效签名。
+ */
 function inspectWithPowerShell(file, blob, run) {
-  const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = Get-AuthenticodeSignature -LiteralPath '${file.replace(/'/g, "''")}'; @{ status = [string]$s.Status; subject = [string]$s.SignerCertificate.Subject; issuer = [string]$s.SignerCertificate.Issuer; timestamped = ($null -ne $s.TimeStamperCertificate) } | ConvertTo-Json -Compress`
-  const data = JSON.parse(run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
-  return { signed: true, subject: data.subject, dn: parseDn(data.subject), issuer: data.issuer, timestamped: Boolean(data.timestamped) || hasAuthenticodeTimestamp(blob), status: data.status, valid: data.status === 'Valid' }
+  const path = file.replace(/'/g, "''")
+  const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; `
+    + `$s = Get-AuthenticodeSignature -LiteralPath '${path}'; `
+    + `$c = $s.SignerCertificate; `
+    + `if ($null -eq $c) { try { $c = [Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile('${path}') } catch { $c = $null } }; `
+    + `@{ status = [string]$s.Status; subject = [string]$c.Subject; issuer = [string]$c.Issuer; timestamped = ($null -ne $s.TimeStamperCertificate) } | ConvertTo-Json -Compress`
+  const output = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  let data
+  try { data = JSON.parse(output) } catch { throw new Error(`签名读取返回了非 JSON：${String(output).trim().slice(0, 200)}`) }
+  if (!data.subject) throw new Error(`读不出签名证书：file=${file} status=${JSON.stringify(data.status)}`)
+  return {
+    signed: true,
+    subject: data.subject,
+    dn: parseDn(data.subject),
+    issuer: data.issuer,
+    timestamped: Boolean(data.timestamped) || hasAuthenticodeTimestamp(blob),
+    status: data.status,
+    // 状态为空表示 cmdlet 没给出结论，不能据此判定签名无效
+    ...(data.status ? { valid: data.status === 'Valid' } : {}),
+  }
 }
 
 /**

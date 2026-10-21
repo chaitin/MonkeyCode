@@ -339,6 +339,8 @@ test('a real Authenticode signature is read with the system tools when a signed 
   const detail = () => `file=${file} status=${JSON.stringify(info.status)} signed=${info.signed} subject=${JSON.stringify(info.subject)} timestamped=${JSON.stringify(info.timestamped)} candidates=${JSON.stringify(checked)}`
   assert.equal(info.signed, true, detail())
   assert.ok(info.dn.get('CN'), '读不出 CN：' + detail())
+  // 状态可能为空（cmdlet 没给结论），此时 valid 不应被判定成 false
+  if (!info.status) assert.equal(info.valid, undefined, '状态缺失时不能断言签名无效')
   assert.ok(publisherMatches(info.dn.get('CN'), info.dn))
   assert.equal(typeof info.timestamped, 'boolean')
 })
