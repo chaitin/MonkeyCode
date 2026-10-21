@@ -1,0 +1,68 @@
+/**
+ * [INPUT]: 真实会话、工具详情、目录组件与生产样式，隔离的运行时与示例数据。
+ * [OUTPUT]: 实际组件的单行长名称、命令与参数、审批和目录的交互预览。
+ * [POS]: 本地验收入口；不登录账号，不调用模型或执行命令。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createBrowserHost } from '@monkeyai/host-bridge'
+import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import type { ToolCallView } from '../src/entities/tool-call/types'
+import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
+import '../src/app/styles.css'
+import '../src/shared/ui/activity.css'
+
+const params = new URLSearchParams(location.search)
+document.documentElement.classList.toggle('dark', params.get('theme') === 'dark')
+document.documentElement.dataset.accent = 'ink'
+installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : {})
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
+const { initI18n } = await import('../src/shared/i18n')
+await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
+const { AssistantMessage } = await import('../src/features/sessions/AssistantMessage')
+const { ToolDetails } = await import('../src/entities/tool-call/ToolDetails')
+const { ToolCatalogItem } = await import('../src/entities/tool-call/ToolCatalogItem')
+const { ServerLabelsContext } = await import('../src/entities/tool-call/server-labels')
+const { Button } = await import('@monkeyai/ui/components/button')
+
+const makeCall = (id: string, name: string, input: unknown, output?: string, status: ToolCallView['status'] = 'completed'): ToolCallView => ({ id, name, title: name, input, output, status })
+const toolNames = ['queryaudits', 'querybugs', 'querydevices', 'queryrelease'].map(operation => 'cs-1e4d5facb1b34f0f1bdf08f5d2__release__release__' + operation)
+const workflow = [
+  makeCall('read', 'Read', { file_path: '/preview/package.json' }, '1\t{\n2\t  "name": "monkeyai"\n3\t}\n'),
+  makeCall('failed', 'mcp__directory__search_people', { query: 'chaitin' }, '连接超时，10 秒内未收到响应。', 'failed'),
+  makeCall('person', 'mcp__directory__search_people', { name: '李昌志', active_only: true, limit: 10 }, '{\n  "name": "李昌志",\n  "department": "产品研发部"\n}'),
+  makeCall('okr', 'mcp__zhiyong__cs-demo__okr__okr__getcurrentokr', { name: '李昌志', period: '2026 Q4' }, '{\n  "objectives": []\n}'),
+  makeCall('edit', 'Edit', { file_path: '/preview/package.json', old_string: '"test": "node test.js"', new_string: '"test": "node --test"' }, 'Updated package.json'),
+  makeCall('test', 'Bash', { command: 'pnpm test', description: '运行项目测试，确认配置修改没有影响现有行为。', timeout: 120000 }, '> monkeyai test\n> node --test\n\n✔ configuration\n✔ tool presentation\n✔ session lifecycle\n\nTests: 24 passed, 24 total\nDuration: 3.6s'),
+  makeCall('running', 'Bash', { command: 'pnpm dev:web', run_in_background: true }, undefined, 'in_progress'),
+]
+const namedCalls = toolNames.map((name, index) => makeCall('long-' + index, 'mcp__zhiyong__' + name, { id: 'demo-1042' }, '{"items":[],"total":0}'))
+const edgeCalls = [
+  makeCall('nested', 'mcp__unknown_service__search_documents', { query: 'release notes', filters: { status: 'open', owners: ['a', 'b'] }, active_only: false, offset: 0, ids: [], cursor: null, empty: '' }, '{partial'),
+  makeCall('long-operation', 'mcp__unknown_service__a_very_long_operation_name_with_no_namespace_separator', {}, '{}'),
+  makeCall('empty', 'mcp__unknown_service__list_workspaces', {}, ''),
+  makeCall('partial', 'mcp__unknown_service__streaming_tool', '{"query":', undefined, 'in_progress'),
+]
+const labels = new Map([['directory', '企业通讯录'], ['zhiyong', '致用']])
+
+function Preview() {
+  const [scene, setScene] = useState(params.get('scene') ?? 'workflow')
+  const [dark, setDark] = useState(params.get('theme') === 'dark')
+  const calls = scene === 'names' ? namedCalls : scene === 'edge' ? edgeCalls : workflow
+  return <ServerLabelsContext value={labels}>
+    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-8">
+      <header className="mb-8 flex items-center justify-between gap-4">
+        <div><h1 className="text-base font-medium">工具展示</h1><p className="mt-1 text-xs text-muted-foreground">本地应用组件 · 示例数据</p></div>
+        <Button size="sm" variant="ghost" onClick={() => { setDark(!dark); document.documentElement.classList.toggle('dark', !dark) }}>{dark ? '浅色' : '深色'}</Button>
+      </header>
+      <nav className="mb-6 flex flex-wrap gap-2" aria-label="预览场景">
+        {([['workflow', '会话记录'], ['names', '长工具名'], ['catalog', '工具列表'], ['edge', '复杂参数'], ['approval', '命令审批']] as const).map(([key, label]) => <Button key={key} variant={scene === key ? 'secondary' : 'ghost'} size="sm" aria-pressed={scene === key} onClick={() => setScene(key)}>{label}</Button>)}
+      </nav>
+      {scene === 'catalog' ? <section className="divide-y" aria-label="致用工具列表">{toolNames.map(name => <ToolCatalogItem key={name} name={name} description={'Release.Release_ALL.Release_ALL/' + name.slice(name.lastIndexOf('__') + 2)} />)}</section>
+        : scene === 'approval' ? <ToolDetails approval call={makeCall('approval', 'Bash', { command: 'pnpm install\npnpm build', description: '安装依赖并构建项目。', run_in_background: true, timeout: 120000 }, undefined, 'pending')} cwd="/preview" />
+        : <AssistantMessage key={scene} parts={calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))} toolCalls={Object.fromEntries(calls.map(call => [call.id, call]))} streaming running cwd="/preview" />}
+    </main>
+  </ServerLabelsContext>
+}
+createRoot(document.getElementById('root')!).render(<Preview />)

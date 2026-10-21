@@ -61,6 +61,7 @@ function fixture() {
     '@/entities/tool-call/presentation': presentation,
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
     '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
+    '@/entities/tool-call/ToolName': { ToolName: 'ToolName' },
     './execution-trace.css': {},
   }
   const module = { exports: {} as any }

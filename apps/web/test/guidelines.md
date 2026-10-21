@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `tool-call-app-preview.html` / `tool-call-app-preview.tsx`：实际会话、详情、目录组件与生产样式的本地验收入口；隔离运行时与示例数据，支持会话记录、长名、目录、复杂参数、后台命令审批及深浅主题。
+- `tool-call-preview.html` / `tool-call-preview.tsx` / `tool-call-preview.css`：工具调用展示的独立交互 demo；共享字体、主题与折叠组件。工具条目在所有宽度下保持单行，长名中间省略并保留操作尾部，完整原名用于悬停、详情与复制，不生成翻译或调用别名；详情内的原名也保持单行，可横向滚动。展开优先显示命令与结果，输出区提供一个图标复制入口，来源、耗时、说明与原始参数放进次级「调用详情」。授权前直接展示完整命令和工作目录。支持 `?open=test` 定位展开、`?scene=names` 查看截图中的长工具名、复杂参数、模拟重试/授权/停止及深浅主题和窄屏预览；所有数据与操作仅在页面内，不连接真实账号或执行工具。
 - `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
 - `terminal-display.test.ts`：真实 xterm 的 Unicode 和自动应答隔离；与 Go VT 共用历史淘汰、补屏、列重排及备用屏幕样例。
 - `terminal-preview.html`：真实终端组件的隔离浏览器入口。
@@ -238,9 +240,9 @@
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm。
 - `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点与剪贴板；恢复不启动 shell。
 - `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
-- `tool-details.test.ts`：回归场景包括：real detail components render translated command, file, search, and edit views without raw parameters；MCP 工具名显示连接名而不是派生的引擎服务名。
+- `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
-- `tool-presentation.test.ts`：回归场景包括：tool summaries describe the action and target without changing protocol input or commands。
+- `tool-presentation.test.ts`：回归真实命令、MCP 身份与参数分离、原始命名空间和参数类型保留、路径脱敏与输出解析。
 - `tool-summary-ui.test.ts`：回归场景包括：the progress bar shows the engine snapshot and yields to more urgent waiting states。
 - `transcript-render.test.ts`：回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。

@@ -406,6 +406,7 @@ export default {
       report: 'Report findings', structured: 'Organize results', other: 'Use tool',
     },
     fields: {
+      cwd: 'Working directory',
       file: 'File', folder: 'Search in', pattern: 'Pattern', include: 'File filter', url: 'URL', query: 'Query',
       subagent_type: 'Agent role', task_id: 'Task', operation: 'Operation', to: 'Recipient', name: 'Name', skill: 'Skill', capabilities: 'Load targets',
       startLine: 'Start line', limit: 'Line limit', timeout: 'Timeout', execution: 'Execution',
@@ -419,6 +420,7 @@ export default {
     bytes_one: '{{count}} byte', bytes_other: '{{count}} bytes', milliseconds: '{{count}} ms',
     background: 'Background', noMatches: 'No matches found', error: 'Error details', waitingOutput: 'Running, waiting for results…', noResult: 'No result returned',
     showAll: 'Show full content', emptyContent: 'Empty', copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed. Try again.',
+    callDetails: 'Call details', parameters: 'Parameters', noParameters: 'No parameters', copyName: 'Copy tool name',
     outputTruncated: 'Output truncated, {{count}} characters in total', loadFullOutput: 'Load full output', loadFullOutputFailed: 'Could not load the full output. Try again.',
   },
   question: {

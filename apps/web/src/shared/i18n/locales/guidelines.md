@@ -7,7 +7,7 @@
 - `branding.ts`：品牌展示的中英文文案；产品名由页面插值，团队名称标签独立于服务器名称。
 - `billing.ts`：实现 billing 的模块边界；入口 billingZh、billingEn。
 - `browser-control.ts`：实现 browser-control 的模块边界；入口 browserControlZh、browserControlEn。
-- `en-US.ts`：与中文资源键结构保持一致的英文界面文案，含设计主展示区导航入口。
+- `en-US.ts`：与中文资源键结构保持一致的英文界面文案，含设计主展示区导航入口；工具调用详情、原名复制与工作目录等界面文案不翻译 MCP 原始名称和参数键。
 - `settings-en-US.ts`：设置页面的英文文案，由 en-US 聚合。
 - `settings-zh-CN.ts`：设置页面的中文文案，由 zh-CN 聚合。
 - `zh-CN.ts`：全局中文界面文案，聚合浏览器、计费与设置模块文本；中文文案里产品叫「百智办公」、扩展叫「百智办公浏览器」（英文文案 MonkeyAI / MonkeyAI Browser）。

@@ -1,56 +1,24 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
- * [OUTPUT]: 提供 ToolDetails，展开工具输入、输出与执行结果。
- * [POS]: 通用工具详情入口；正文按需读取，浏览器工具交给专用组件。
+ * [OUTPUT]: 结果优先的工具详情，次级折叠区保留原始名称与参数；审批直接展示输入。
+ * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
-import { Copy01Icon, File01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
 import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
-import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, mcpToolLabel, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
+import { ToolName } from './ToolName'
+import { ToolCopyButton as CopyButton } from './ToolCopyButton'
+import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
 const PREVIEW_CHARS = 16_000
-
-function CopyButton({ text }: { text: string }) {
-  const { t } = useTranslation()
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
-  useEffect(() => {
-    if (state === 'idle') return
-    const timer = setTimeout(() => setState('idle'), 2000)
-    return () => clearTimeout(timer)
-  }, [state])
-  const label = t('tools.' + (state === 'idle' ? 'copy' : state === 'copied' ? 'copied' : 'copyFailed'))
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      className="tool-copy"
-      title={label}
-      aria-label={label}
-      onClick={() => {
-        void Promise.resolve()
-          .then(() => navigator.clipboard.writeText(text))
-          .then(
-            () => setState('copied'),
-            () => setState('failed'),
-          )
-      }}
-    >
-      <HugeiconsIcon icon={state === 'copied' ? Tick02Icon : Copy01Icon} size={12} aria-hidden="true" />
-      <span className="sr-only" role="status">
-        {state === 'idle' ? '' : label}
-      </span>
-    </Button>
-  )
-}
 
 function MoreButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation()
@@ -61,7 +29,7 @@ function MoreButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function Section({ title, copy, children, className = '' }: { title: string; copy?: string; children: ReactNode; className?: string }) {
+function Section({ title, copy, children, className = '' }: { title: ReactNode; copy?: string; children: ReactNode; className?: string }) {
   return (
     <section className={'tool-section ' + className}>
       <div className="tool-section-heading">
@@ -70,6 +38,23 @@ function Section({ title, copy, children, className = '' }: { title: string; cop
       </div>
       {children}
     </section>
+  )
+}
+
+/** 未知工具的契约来自服务端，不能靠本机字段白名单删掉 false、数组或嵌套参数。 */
+function ToolParameters({ input }: { input: unknown }) {
+  const { t } = useTranslation()
+  if (input === undefined) return <p className="tool-empty">{t('tools.noParameters')}</p>
+  const entries = Object.entries(inputRecord(input))
+  return (
+    <Section title={t('tools.parameters')} copy={JSON.stringify(input, null, 2)}>
+      {entries.length ? <dl className="tool-input-fields">
+        {entries.map(([key, value]) => <div key={key}>
+          <dt title={key}><code>{key}</code></dt>
+          <dd><ToolText text={typeof value === 'string' && value ? value : JSON.stringify(value, null, 2) ?? String(value)} /></dd>
+        </div>)}
+      </dl> : <ToolText text={JSON.stringify(input, null, 2) ?? String(input)} />}
+    </Section>
   )
 }
 
@@ -200,6 +185,10 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const input = inputRecord(call.input)
   const labels = useServerLabels()
   const { action } = describeTool(call, cwd, labels)
+  const identity = toolIdentity(call.name ?? '', labels)
+  const generic = action === 'other'
+  const isCommand = action === 'command' || action === 'commandBackground'
+  const isAgent = action === 'agent' || action === 'agentBackground'
   const command = inputText(input, 'command')
   const path = inputText(input, 'file_path', 'notebook_path', 'path')
   const changes = action === 'edit' ? editReplacements(input) : []
@@ -208,6 +197,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const fields: { key: string; value: string; copy?: string }[] = []
   const search = action === 'glob' || action === 'grep'
   const loadingCapability = action === 'toolLoad' || action === 'skillLoad'
+  if (isCommand && cwd) fields.push({ key: 'cwd', value: cwd, copy: cwd })
   if (loadingCapability) {
     const targets = capabilityTargets(input, labels)
     if (targets.length) fields.push({ key: 'capabilities', value: targets.join(', ') })
@@ -225,30 +215,38 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
 
   if (!approval && sessionId && call.name?.startsWith('mcp__monkeyai_browser__')) return <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId} />
 
+  const parameters = <>
+    <div className="tool-call-identity">
+      <code className="tool-full-name" tabIndex={0} title={call.name}>{call.name || t('session.executionTool')}</code>
+      {call.name && <CopyButton text={call.name} label={t('tools.copyName')} />}
+    </div>
+    {!generic && inputText(input, 'description') && <p className="tool-call-description">{inputText(input, 'description')}</p>}
+    {generic ? <ToolParameters input={call.input} /> : <>
+      {fields.length > 0 && <dl className="tool-fields">
+        {fields.map(field => <div key={field.key}>
+          <dt>{t('tools.fields.' + field.key)}</dt>
+          <dd title={field.copy ?? field.value}>
+            <span>{field.copy && field.value === '.' ? t('tools.currentFolder') : field.value}</span>
+            {field.copy && <CopyButton text={field.copy} />}
+          </dd>
+        </div>)}
+      </dl>}
+      {typeof input.prompt === 'string' && <Section title={t(isAgent ? 'tools.assignment' : 'tools.instructions')} copy={input.prompt}><ToolText text={input.prompt} prose /></Section>}
+    </>}
+  </>
+
   return (
-    <div className="execution-tool-details" data-status={status}>
-      <div className="tool-details-heading">
-        <code title={call.name}>{call.name ? mcpToolLabel(call.name, labels) : t('session.executionTool')}</code>
+    <div className="execution-tool-details tool-details-compact" data-status={status}>
+      {(approval || actions) && <div className="tool-details-heading">
+        <ToolName name={identity.name || t('session.executionTool')} />
         <span>{t(approval ? 'status.awaitingApproval' : 'session.executionStatus.' + status)}</span>
-        {/* 这条调用专有的入口（子代理的会话、后台命令的停止），跟在状态后面，不另起一行 */}
         {actions}
-      </div>
-      {fields.length > 0 && (
-        <dl className="tool-fields">
-          {fields.map((field) => (
-            <div key={field.key}>
-              <dt>{t('tools.fields.' + field.key)}</dt>
-              <dd title={field.copy ?? field.value}>
-                <span>{field.copy && field.value === '.' ? t('tools.currentFolder') : field.value}</span>
-                {field.copy && <CopyButton text={field.copy} />}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {action === 'command' && command && (
-        <Section title={t('tools.command')} copy={command} className="tool-command">
-          <ToolText text={command} />
+      </div>}
+      {approval && <div className="tool-call-body">{parameters}</div>}
+      {isCommand && command && (
+        <Section title={approval ? t('tools.command') : <code className="tool-full-name" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')}>
+          {approval && <ToolText text={command} />}
+          {output !== undefined ? output ? <ToolText text={output} /> : <p className="tool-empty">{t('session.executionNoOutput')}</p> : !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
         </Section>
       )}
       {action === 'write' && typeof input.content === 'string' && (
@@ -282,12 +280,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
           <ToolText text={input.new_source} />
         </Section>
       )}
-      {typeof input.prompt === 'string' && (
-        <Section title={t(action === 'agent' ? 'tools.assignment' : 'tools.instructions')} copy={input.prompt}>
-          <ToolText text={input.prompt} prose />
-        </Section>
-      )}
-      {output !== undefined ? (
+      {!(isCommand && command) && (output !== undefined ? (
         !output ? (
           <p className="tool-empty">{t('session.executionNoOutput')}</p>
         ) : call.status === 'failed' ? (
@@ -301,13 +294,13 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
         ) : action === 'capabilitySearch' || action === 'toolSearch' || action === 'skillSearch' || action === 'toolLoad' ? (
           <CapabilityOutput output={output} loading={action === 'toolLoad'} />
         ) : (
-          <Section title={t(action === 'agent' ? 'tools.agentResult' : action === 'skillLoad' || action === 'skill' ? 'tools.instructions' : 'tools.result')} copy={action === 'agent' ? agentResult(output) : output}>
-            <ToolText text={action === 'agent' ? agentResult(output) : output} prose={action === 'agent' || action === 'skillLoad' || action === 'skill'} />
+          <Section title={t(isAgent ? 'tools.agentResult' : action === 'skillLoad' || action === 'skill' ? 'tools.instructions' : 'tools.result')} copy={isAgent ? agentResult(output) : output}>
+            <ToolText text={isAgent ? agentResult(output) : output} prose={isAgent || action === 'skillLoad' || action === 'skill'} />
           </Section>
         )
       ) : (
         !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>
-      )}
+      ))}
       {full.truncated && (
         <p className="tool-truncated" role="status">
           <span>{t('tools.outputTruncated', { count: call.outputLength ?? 0 })}</span>
@@ -319,6 +312,14 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
           {full.state === 'failed' && <span className="text-destructive">{t('tools.loadFullOutputFailed')}</span>}
         </p>
       )}
+      {!approval && <details className="tool-call-details">
+        <summary>
+          <HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" />
+          <span>{t('tools.callDetails')}</span>
+          {identity.source && <span className="tool-call-source" title={identity.source}>{identity.source}</span>}
+        </summary>
+        <div className="tool-call-body">{parameters}</div>
+      </details>}
     </div>
   )
 }

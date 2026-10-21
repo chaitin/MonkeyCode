@@ -385,6 +385,7 @@ export default {
       report: '汇报发现', structured: '整理结果', other: '调用工具',
     },
     fields: {
+      cwd: '工作目录',
       file: '文件', folder: '搜索范围', pattern: '匹配条件', include: '文件类型', url: '网址', query: '搜索词',
       subagent_type: '执行角色', task_id: '任务', operation: '操作', to: '接收方', name: '名称', skill: '技能', capabilities: '加载目标',
       startLine: '起始行', limit: '行数上限', timeout: '超时时间', execution: '执行方式',
@@ -397,6 +398,7 @@ export default {
     fileCount: '{{count}} 个文件', matchCount: '{{count}} 处匹配', bytes: '{{count}} 字节', milliseconds: '{{count}} 毫秒',
     background: '后台执行', noMatches: '没有找到匹配项', error: '错误详情', waitingOutput: '正在执行，等待结果…', noResult: '未返回结果',
     showAll: '显示完整内容', emptyContent: '空内容', copy: '复制', copied: '已复制', copyFailed: '复制失败，请重试',
+    callDetails: '调用详情', parameters: '参数', noParameters: '无参数', copyName: '复制工具名',
     outputTruncated: '输出已截断，共 {{count}} 字符', loadFullOutput: '加载全文', loadFullOutputFailed: '加载全文失败，请重试',
   },
   question: {

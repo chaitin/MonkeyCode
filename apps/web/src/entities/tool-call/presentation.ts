@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供工具描述、路径展示和结构化输出解析。
+ * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示和结构化输出解析。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -70,6 +70,21 @@ export function mcpToolLabel(name: string, labels?: ReadonlyMap<string, string>)
   const match = /^mcp__(.+?)__(.+)$/.exec(name)
   const label = match && labels?.get(match[1])
   return match && label ? label + ' · ' + match[2] : name
+}
+
+/** 只拆解引擎约定的 MCP 包装；工具自身的 cs-… 等命名空间保留原样。 */
+export function toolIdentity(name: string, labels?: ReadonlyMap<string, string>) {
+  const match = /^mcp__(.+?)__(.+)$/.exec(name)
+  return { name: match ? match[2] : name, source: match ? labels?.get(match[1]) ?? match[1] : '' }
+}
+
+/** 按原参数顺序取一项；字段名和值不翻译，完整数据留在详情中。 */
+export function toolInputPreview(input: unknown): { key: string; value: string } | undefined {
+  const entry = Object.entries(inputRecord(input))[0]
+  if (!entry) return undefined
+  const [key, value] = entry
+  const text = typeof value === 'string' && value ? value : JSON.stringify(value) ?? String(value)
+  return { key, value: text.length > 160 ? text.slice(0, 160) + '…' : text }
 }
 
 export function capabilityName(id: string, labels?: ReadonlyMap<string, string>): string {
@@ -148,8 +163,8 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
   let path = false
   switch (base) {
     case 'command':
-      summary = inputText(input, 'description', 'command')
-      code = !inputText(input, 'description')
+      summary = inputText(input, 'command', 'description')
+      code = Boolean(inputText(input, 'command'))
       break
     case 'read':
     case 'write':
@@ -181,7 +196,10 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
   if (!summary && call.title && call.title !== name) {
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
-  if (action === 'other' && !summary) summary = mcpToolLabel(name, labels)
+  if (action === 'other' && name) {
+    summary = toolIdentity(name, labels).name
+    code = true
+  }
   return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: path ? displayPath(summary, cwd) : summary, code, isPath: path }
 }
 

@@ -91,10 +91,10 @@
 .execution-step:not(:last-child)::before {
   content: '';
   position: absolute;
-  /* 节点 top 6px + 高 14px */
-  top: 20px;
+  /* 节点 top 9px + 高 14px */
+  top: 23px;
   /* 下一步节点的 top */
-  bottom: -6px;
+  bottom: -9px;
   /* 节点 left -26px + 宽 14px 的一半 */
   left: -19px;
   border-left: 1px solid var(--border);
@@ -103,7 +103,7 @@
 .execution-marker {
   position: absolute;
   left: -26px;
-  top: 6px;
+  top: 9px;
   display: grid;
   place-items: center;
   width: 14px;
@@ -157,13 +157,15 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 26px;
+  height: var(--control-height-sm);
+  min-height: var(--control-height-sm);
   padding: 2px 4px 2px 0;
   line-height: 1.5;
   border-radius: 4px;
   background: transparent;
   border: 0;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 .execution-tool-trigger:hover:not(:disabled) {
@@ -172,21 +174,17 @@
 .execution-tool-trigger:disabled {
   cursor: default;
 }
-/* 正在执行的那一步：浅底把这一行从长列表里托出来，文字加深，位置不动。
-   底色向左包住节点（节点在步骤左侧 26px 处），左缘和执行过程标题行的悬停底色对齐。
-   节点和连接线都是绝对定位，画在这层底色之上。 */
+/* 进行态由静态蓝色节点和文字表达，步骤行不再增加一层底色。 */
 .execution-tool[data-active] > .execution-tool-trigger,
 .execution-thought[data-active] > .execution-tool-trigger {
-  width: calc(100% + 36px);
-  margin: 0 -6px 0 -30px;
-  padding-left: 30px;
-  padding-right: 10px;
-  border-radius: 6px;
-  background: color-mix(in oklab, var(--muted) 65%, transparent);
   color: var(--foreground);
 }
 .execution-tool-name {
   flex-shrink: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: inherit;
   font-family: inherit;
 }
@@ -202,10 +200,32 @@
   font-family: var(--font-mono);
   /* 不是 code / pre 标签，拿不到那条等宽字重兜底，这里自己钉住通用刻度的 400。 */
   font-weight: 400;
+  color: var(--foreground);
+  opacity: 1;
+}
+.execution-tool-identity {
+  flex: 0 1 auto;
+  max-width: min(100%, max(62%, 18ch), 28ch);
+}
+.execution-tool-parameter {
+  flex: 0 1 auto;
+  opacity: 1;
+}
+.execution-tool-parameter code {
+  font-family: var(--font-mono);
+  font-weight: 400;
 }
 .execution-tool-trigger > .execution-chevron {
   margin-left: auto;
-  opacity: 0.55;
+  opacity: 0;
+}
+.execution-tool-trigger:hover > .execution-chevron,
+.execution-tool-trigger:focus-visible > .execution-chevron,
+.execution-tool-trigger > .execution-chevron[data-open] {
+  opacity: 0.65;
+}
+@media (hover: none) {
+  .execution-tool-trigger > .execution-chevron { opacity: 0.65; }
 }
 .execution-tool-details {
   display: flex;
@@ -233,7 +253,8 @@
 }
 .tool-details-heading code {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: inherit;
 }
@@ -268,6 +289,101 @@
 }
 .tool-fields dd > span {
   min-width: 0;
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+/* 通用详情只给结果铺浅底；参数是次级展开区，不再包多层卡片。 */
+.execution-tool-details.tool-details-compact {
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 0;
+  background: transparent;
+}
+.tool-details-compact > .tool-section {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--muted) 55%, transparent);
+}
+.tool-command-result > .tool-section-heading > span {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+}
+.tool-command-result > .tool-section-heading { margin-bottom: 8px; }
+.tool-call-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-height-compact);
+  min-width: 0;
+  list-style: none;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tool-call-details > summary::-webkit-details-marker { display: none; }
+.tool-call-details > summary > svg { flex-shrink: 0; }
+.tool-call-details[open] > summary > svg { transform: rotate(90deg); }
+.tool-call-details > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.tool-call-source {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-call-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 0;
+}
+.tool-call-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tool-call-identity > code { flex: 1; }
+.tool-call-description {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+.tool-input-fields { margin: 0; }
+.tool-input-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 12px;
+  padding: 4px 0;
+}
+.tool-input-fields dt {
+  min-width: 0;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-input-fields dd { min-width: 0; margin: 0; }
+.tool-input-fields code { font-family: var(--font-mono); font-weight: 400; }
+.tool-details-compact .tool-code-lines,
+.tool-details-compact .tool-line-number { background: transparent; }
+.tool-details-compact .tool-code-lines { padding: 0; }
+.tool-details-compact .tool-line-number { font-family: var(--font-mono); font-weight: 400; }
+.tool-details-compact .tool-code-line { min-width: 0; }
+.tool-details-compact .tool-details-heading { border: 0; padding: 0; }
+.tool-details-compact .tool-details-heading > .tool-name { flex: 1; }
+.tool-details-compact .tool-diff { gap: 4px; }
+.tool-details-compact > .tool-empty { padding: 4px 0; }
+.tool-details-compact > .tool-change { min-width: 0; }
+.tool-command-result.tool-error > .tool-section-heading > span {
+  color: var(--destructive);
 }
 .browser-research-results {
   display: flex;

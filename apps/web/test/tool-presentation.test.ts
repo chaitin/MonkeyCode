@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentResult, capabilityResults, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches } from '../src/entities/tool-call/presentation.ts'
+import { agentResult, capabilityResults, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -9,9 +9,9 @@ test('tool summaries describe the action and target without changing protocol in
   const before = structuredClone(input)
   assert.deepEqual(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input }, '/repo'), {
     action: 'command',
-    summary: '查看项目结构',
-    fullSummary: '查看项目结构',
-    code: false,
+    summary: 'ls -la /repo/src',
+    fullSummary: 'ls -la /repo/src',
+    code: true,
     isPath: false,
   })
   assert.deepEqual(input, before)
@@ -69,9 +69,9 @@ test('only a SendMessage that actually resumed an agent points back at it', () =
 test('unknown and partially streamed tools retain their identity and do not invent a translation', () => {
   assert.deepEqual(describeTool({ name: 'mcp__docs__search', kind: 'search', title: 'mcp__docs__search', input: undefined }), {
     action: 'other',
-    summary: 'mcp__docs__search',
-    fullSummary: 'mcp__docs__search',
-    code: false,
+    summary: 'search',
+    fullSummary: 'search',
+    code: true,
     isPath: false,
   })
   assert.equal(describeTool({ name: 'constructor', kind: 'other', title: '', input: null }).action, 'other')
@@ -81,6 +81,21 @@ test('unknown and partially streamed tools retain their identity and do not inve
   assert.deepEqual(describeTool({ name: 'mcp__monkeyai_browser__browser_builtin_open', kind: 'fetch', title: 'browser_builtin_open', input: { url: 'https://example.com/source' } }), {
     action: 'webFetch', summary: 'https://example.com/source', fullSummary: 'https://example.com/source', code: false, isPath: false,
   })
+})
+
+test('MCP tool identity is independent of argument values and preserves the entire provider tool name', () => {
+  const name = 'cs-1e4d5facb1b34f0f1bdf08f5d2__release__release__queryaudits'
+  const call = { name: 'mcp__connector__' + name, title: '李昌志', input: { name: '李昌志', active: false } }
+  assert.equal(describeTool(call).summary, name)
+  assert.deepEqual(toolIdentity(call.name, new Map([['connector', '致用']])), { name, source: '致用' })
+  assert.deepEqual(toolIdentity(call.name), { name, source: 'connector' })
+  assert.deepEqual(toolIdentity(name), { name, source: '' })
+  assert.deepEqual(toolInputPreview(call.input), { key: 'name', value: '李昌志' })
+  for (const value of [false, 0, null, [], {}, '']) {
+    assert.deepEqual(toolInputPreview({ original_key: value }), { key: 'original_key', value: JSON.stringify(value) })
+  }
+  assert.equal(toolInputPreview({}), undefined)
+  assert.equal(toolInputPreview('{partial'), undefined)
 })
 
 test('read, search, and batch edit adapters preserve content and fall back on incomplete formats', () => {

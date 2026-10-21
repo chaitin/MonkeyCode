@@ -9,8 +9,8 @@
 - `BillingSection.tsx`：积分设置页，入口 BillingRefresh、BillingSection；积分只在这一页展示，页面打开期间挂载积分同步，关闭即停。
 - `RemoteAccessSection.tsx`：本机远程访问开关与连接状态；经宿主调用，通知后重读，账号变化时丢弃旧结果；登录没有远程权限时提供退出并重新登录。
 - `DeviceDirectorySection.tsx`：应用级设备目录、状态、同窗口选择和可选独立窗口；本机访问开关只在应用页面显示，丢弃旧账号回应；列表失败按原因码显示远程访问的文案。
-- `ConnectionTest.tsx`：连接测试的两个入口共用这里：编辑弹窗里按当前填写的内容测并把结果摆在表单下面；列表行菜单里对已保存的配置测并用 toast 报结果。
-- `ConnectorAccess.tsx`：读取凭证后同步连接器目录；配置与授权共用弹窗，目录失败可重试，启用可要求先选择可用凭证。
+- `ConnectionTest.tsx`：连接测试的两个入口共用这里：编辑弹窗按当前内容测试，以单行工具目录展示结果，完整名称和说明按需展开；列表菜单测试已保存的配置并用 toast 报结果。
+- `ConnectorAccess.tsx`：读取凭证后同步连接器目录；工具条目固定单行、长名中间省略，展开查看完整名称和说明；配置与授权共用弹窗，目录失败可重试，启用可要求先选择可用凭证。
 - `ConnectorDependencies.tsx`：实现 ConnectorDependencies 的模块边界；入口 ConnectorDependencies。
 - `ConnectorDialogs.tsx`：分“基本信息”“认证设置”两组创建或编辑连接器；描述拦截密钥形态，新建请求头认证时内联保存首份凭证，已有凭证由 ConnectorAccess 配置。
 - `ConnectorSetupDialog.tsx`：菜单外的凭证配置宿主；选择后启用当前对话，切换账号、页面或删除连接器时关闭。

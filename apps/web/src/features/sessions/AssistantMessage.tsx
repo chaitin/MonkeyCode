@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 助手消息分片、工具调用投影和服务名称映射。
+ * [OUTPUT]: 正文与执行过程；工具行固定单行，身份与参数分开，展开显示实际结果。
+ * [POS]: 会话消息展示，保留执行过程的自动展开与手动折叠状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -6,9 +12,10 @@ import type { MessagePart } from '@monkeyai/protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
-import { continuedAgentId, describeTool } from '@/entities/tool-call/presentation'
+import { continuedAgentId, describeTool, toolIdentity, toolInputPreview } from '@/entities/tool-call/presentation'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
+import { ToolName } from '@/entities/tool-call/ToolName'
 import type { ViewToolCall } from './store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
@@ -173,6 +180,8 @@ function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; runni
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
   const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd, labels)
+  const identity = action === 'other' && call.name ? toolIdentity(call.name, labels) : null
+  const parameter = identity ? toolInputPreview(call.input) : undefined
   const hasDetail = call.input !== undefined || call.output !== undefined
   const status = call.status === 'failed' ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 
@@ -189,9 +198,9 @@ function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; runni
           <span className="execution-thought-dot" />
         )}
       </span>
-      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail} title={[call.name, fullSummary].filter(Boolean).join(' · ')}>
-        <span className="execution-tool-name">{t('tools.actions.' + action)}</span>
-        {summary && (
+      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' · ')}>
+        {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' · ')} className="execution-tool-identity" /> : <span className="execution-tool-name">{t('tools.actions.' + action)}</span>}
+        {identity && parameter ? <span className="execution-tool-summary execution-tool-parameter"><code>{parameter.key}:</code> {parameter.value}</span> : !identity && summary && (
           <span className="execution-tool-summary" data-code={code || undefined}>
             {isPath && summary === '.' ? t('tools.currentFolder') : summary}
           </span>

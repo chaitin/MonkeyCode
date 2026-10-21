@@ -20,7 +20,12 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   }).outputText
   const localRequire = createRequire(url)
   const module = { exports: {} as any }
-  new Function('require', 'exports', 'module', 'navigator', code)((name: string) => dependencies[name] ?? localRequire(name), module.exports, module, navigator)
+  new Function('require', 'exports', 'module', 'navigator', code)((name: string) => {
+    if (name in dependencies) return dependencies[name]
+    if (name.endsWith('.css')) return {}
+    if (name === './ToolName' || name === './ToolCopyButton') return load(new URL(name + '.tsx', url), dependencies, navigator)
+    return localRequire(name)
+  }, module.exports, module, navigator)
   return module.exports
 }
 const button = load(new URL('../../../packages/ui/src/components/button.tsx', import.meta.url))
@@ -114,7 +119,7 @@ test('details preserve errors, unfamiliar tools, empty results, and long or inco
   assert.ok(render(call('Glob', { pattern: '*.ts' }, 'No files matched the pattern.')).includes(i18n.t('tools.noMatches')))
   const unfamiliar = render(call('mcp__service__tool', { query: 'release notes', filters: { status: 'open' } }, '{partial'))
   assert.ok(unfamiliar.includes('release notes') && unfamiliar.includes('{partial'))
-  assert.ok(!unfamiliar.includes('filters') && !unfamiliar.includes('&quot;status&quot;:'))
+  assert.ok(unfamiliar.includes('filters') && unfamiliar.includes('&quot;status&quot;:'), 'unknown parameters must remain inspectable with their original keys')
   const lengthy = render(call('Bash', { command: 'cat result' }, 'x'.repeat(20_000) + 'END_OF_OUTPUT'))
   assert.ok(lengthy.includes(i18n.t('tools.showAll')))
   assert.ok(!lengthy.includes('END_OF_OUTPUT'))
@@ -203,7 +208,7 @@ test('expanding long output preserves content; copying uses the full original va
   const output = Array.from({ length: 200 }, (_, i) => 'line ' + i).join('\n')
   const input = { command: 'cat /repo/a.txt', timeout: 5000 }
   const root = Details({ call: call('Bash', input, output), cwd: '/repo' })
-  const resultSection = elements(root).find((node) => node.type.name === 'Section' && node.props.copy === output)
+  const resultSection = elements(root).find((node) => node.type.name === 'Section' && node.props.copy === input.command + '\n\n' + output)
   const renderText = renderer(elements(resultSection).find((node) => node.type.name === 'ToolText'))
   const short = renderText()
   assert.ok(
@@ -217,10 +222,10 @@ test('expanding long output preserves content; copying uses the full original va
   assert.equal(elements(renderText()).find((node) => node.type === 'pre').props.children, output)
 
   const section = resultSection.type(resultSection.props)
-  const renderCopy = renderer(elements(section).find((node) => node.type.name === 'CopyButton'))
+  const renderCopy = renderer(elements(section).find((node) => node.type.name === 'ToolCopyButton'))
   renderCopy().props.onClick()
   await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(writes, [output])
+  assert.deepEqual(writes, [input.command + '\n\n' + output])
   assert.equal(renderCopy().props['aria-label'], i18n.t('tools.copied'))
 })
 
@@ -279,7 +284,33 @@ test('MCP tool names show the connection name instead of the derived engine serv
   assert.equal(presentation.mcpToolLabel('Read', labels), 'Read')
   assert.equal(presentation.capabilityName('tool:mcp:coqwcog:search', labels), '万众 CRM / search')
   assert.equal(presentation.capabilityName('tool:mcp:unknown:search', labels), 'unknown / search')
-  assert.equal(presentation.describeTool({ name: 'mcp__coqwcog__search', title: 'mcp__coqwcog__search', input: {} }, '', labels).summary, '万众 CRM · search')
+  assert.equal(presentation.describeTool({ name: 'mcp__coqwcog__search', title: 'mcp__coqwcog__search', input: {} }, '', labels).summary, 'search')
+  assert.equal(presentation.toolIdentity('mcp__coqwcog__search', labels).source, '万众 CRM')
+})
+
+test('background command approval exposes the full command and directory before any disclosure', async () => {
+  const i18n = await locale()
+  const command = 'pnpm install\npnpm build'
+  const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
+    call: call('Bash', { command, run_in_background: true, description: 'Build project' }, undefined, 'pending'), cwd: '/repo', approval: true,
+  })))
+  assert.ok(html.includes(command) && html.includes('/repo'))
+  assert.ok(html.includes(i18n.t('status.awaitingApproval')))
+  assert.ok(!html.includes('<details'), 'approval inputs must not require a second expansion')
+})
+
+test('MCP details keep original parameter keys, nested values, false, zero, null, empty strings and arrays', async () => {
+  const i18n = await locale()
+  const input = { query: '<script>literal</script>', filters: { status: 'open' }, active_only: false, offset: 0, cursor: null, ids: [], empty: '' }
+  const original = structuredClone(input)
+  const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: call('mcp__docs__search', input, 'result first') })))
+  for (const key of Object.keys(input)) assert.ok(html.includes('>' + key + '</code>'))
+  for (const value of ['false', '0', 'null', '[]', '&quot;&quot;']) assert.ok(html.includes('>' + value + '</pre>'), value)
+  assert.ok(html.includes('&lt;script&gt;literal&lt;/script&gt;'))
+  assert.ok(!html.includes('<script>'))
+  assert.ok(html.indexOf('result first') < html.indexOf('<details'))
+  assert.ok(!html.includes('<details class="tool-call-details" open'))
+  assert.deepEqual(input, original)
 })
 
 test('loading tools shows connection names for capability ids and engine tool names', () => {

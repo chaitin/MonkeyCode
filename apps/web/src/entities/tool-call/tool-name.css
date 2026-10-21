@@ -1,0 +1,82 @@
+/* 工具身份始终单行；省略只改变显示，完整名称仍在 DOM、提示与复制值里。 */
+.tool-name {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-size: inherit;
+  color: var(--foreground);
+}
+.tool-name-prefix {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-name[data-long] > .tool-name-prefix {
+  max-width: 8ch;
+  color: var(--muted-foreground);
+}
+.tool-name-suffix {
+  flex: 0 0 auto;
+}
+.tool-full-name {
+  display: block;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-weight: 400;
+  scrollbar-width: thin;
+}
+.tool-catalog-item {
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+.tool-catalog-item > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-height);
+  min-width: 0;
+  list-style: none;
+  cursor: pointer;
+}
+.tool-catalog-item > summary::-webkit-details-marker { display: none; }
+.tool-catalog-item > summary > svg {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+.tool-catalog-item[open] > summary > svg { transform: rotate(90deg); }
+.tool-catalog-item > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.tool-catalog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0 12px;
+}
+.tool-catalog-body > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tool-catalog-body .tool-full-name { flex: 1; }
+.tool-catalog-body > p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}

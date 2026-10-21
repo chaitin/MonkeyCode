@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及宿主的外部浏览器入口。
- * [OUTPUT]: 导出 ConnectorToolsDialog，提供凭证配置、授权、工具查询及可选的凭证选择启用。
+ * [OUTPUT]: 提供凭证配置、授权与单行工具目录；完整名称和说明按需展开。
  * [POS]: 连接器分区的访问配置界面；请求头与 OAuth 共用服务端凭证目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,7 @@ import { availableCredentials } from '@/features/settings/connector-context'
 import { host } from '@/services/host'
 import { ResourceDialog } from '../ResourceEditor'
 import { HeaderEditor, headersValid, type HeaderRow } from '../HeaderEditor'
-import { ClampedText } from '../ClampedText'
+import { ToolCatalogItem } from '@/entities/tool-call/ToolCatalogItem'
 import { errorMessage } from '@/shared/errors'
 
 /** 服务端新增的状态还没有文案时显示原文 */
@@ -146,7 +146,7 @@ function ConnectorTools({ id, credentialId, revision }: { id: string; credential
   if (value?.key !== key) return <Spinner />
   if (value.error) return <p role="alert" className="text-xs text-destructive">{errorMessage(value.error)}</p>
   return <div className="max-h-64 divide-y overflow-auto">
-    {value.tools?.map(tool => <div key={tool.name} className="space-y-1 py-2"><p className="text-sm font-medium">{tool.name}</p>{tool.description && <ClampedText text={tool.description} className="text-xs leading-5 text-muted-foreground" />}</div>)}
+    {value.tools?.map(tool => <ToolCatalogItem key={tool.name} name={tool.name} description={tool.description} />)}
     {!value.tools?.length && <p className="text-xs text-muted-foreground">{t('settings.tools.noTools')}</p>}
   </div>
 }

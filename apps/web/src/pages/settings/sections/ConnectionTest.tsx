@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 本机 MCP 配置、连接器测试接口和原始工具目录。
+ * [OUTPUT]: 连接测试反馈与单行工具目录，完整名称和说明按需展开。
+ * [POS]: 编辑弹窗与列表操作共用的连接测试界面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -6,7 +12,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings, type McpServer, type ServerConnector } from '@/features/settings/store'
 import { errorMessage } from '@/shared/errors'
-import { ClampedText } from '../ClampedText'
+import { ToolCatalogItem } from '@/entities/tool-call/ToolCatalogItem'
 
 // 连接测试的两个入口共用这里：编辑弹窗里按当前填写的内容测并把结果摆在表单下面；列表行菜单里对已保存的配置测并用 toast 报结果。
 // 本机 MCP 由运行时直接握手（_monkeyai/config/mcp/test），服务端连接器仍走控制面的测试接口。
@@ -109,9 +115,8 @@ export function LocalMcpTestPanel({ server, valid }: { server: McpServer; valid:
           {result.tools.length > 0 && (
             <ul className="max-h-40 divide-y overflow-auto rounded-md border">
               {result.tools.map((tool) => (
-                <li key={tool.name} className="space-y-0.5 px-3 py-1.5">
-                  <p className="text-sm font-medium">{tool.name}</p>
-                  {tool.description && <ClampedText text={tool.description} className="text-xs text-muted-foreground" />}
+                <li key={tool.name} className="min-w-0 px-3">
+                  <ToolCatalogItem name={tool.name} description={tool.description} />
                 </li>
               ))}
             </ul>
