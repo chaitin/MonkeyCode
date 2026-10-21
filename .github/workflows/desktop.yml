@@ -345,11 +345,12 @@ jobs:
 
       # Secret 优先，兼容同名 Variable。脚本输出 configured，避免在 if 中直接引用 Secret。
       # URL 可能带 Basic Auth 凭据，只注入上传步骤；未配置时由下一步归档到 GitHub。
+      # 证书校验默认关闭（内网 WebDAV 常用自签证书）；要开启就把 ARTIFACTS_WEBDAV_INSECURE 设成 0。
       - name: Upload artifacts to WebDAV
         id: upload-webdav
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
-          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
         run: node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}
 
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
@@ -502,7 +503,7 @@ jobs:
         id: upload-webdav
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
-          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
         run: node scripts/artifact-webdav.mjs --os ohos --arch arm64
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
