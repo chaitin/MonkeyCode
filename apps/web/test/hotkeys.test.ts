@@ -205,3 +205,102 @@ test('the settings page records a new key, refuses a taken one, and restores the
   await React.act(async () => reset.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
   assert.deepEqual(saved.at(-1), { shortcuts: {} })
 })
+
+test('a new default that lands on a key the user already took stays unbound instead of sharing it', async (t) => {
+  const { load, source } = createSourceLoader({ '@monkeyai/host-bridge': bridgeModule.exports })
+  const registry = load(source('shared/hotkeys/registry.ts'))
+  const bindings = registry.resolveHotkeys({ toggleWorkspace: 'mod+k' })
+  assert.equal(bindings.toggleWorkspace, 'mod+k')
+  assert.equal(bindings.searchSessions, '', 'the user’s own choice wins over a default added later')
+  // 搜索把 ⌘K 留给网页，宿主不替内嵌页面截它；空着的动作也不向宿主要键
+  assert.deepEqual(registry.forwardedCombos(registry.DEFAULT_HOTKEYS), ['mod+n', 'mod+,', 'mod+b', 'mod+shift+b'])
+  assert.deepEqual(registry.forwardedCombos(bindings), ['mod+n', 'mod+,', 'mod+b', 'mod+k'])
+
+  const { module, prefs } = loader()
+  prefs.shortcuts = { toggleWorkspace: 'mod+k' }
+  const fired: string[] = []
+  const Probe = () => {
+    module.useHotkey('searchSessions', () => fired.push('search'))
+    module.useHotkey('toggleWorkspace', () => fired.push('workspace'))
+    return null
+  }
+  const view = await mount(React.createElement(Probe))
+  t.after(view.unmount)
+  await React.act(async () => void window.dispatchEvent(keydown({ key: 'k', code: 'KeyK', metaKey: true })))
+  await React.act(async () => { for (const listener of hostListeners) listener('mod+k') })
+  assert.deepEqual(fired, ['workspace', 'workspace'], 'one key, one action')
+})
+
+test('the settings page shows an unbound action as not set, with nothing of its own to reset', async (t) => {
+  const prefs = { shortcuts: { toggleWorkspace: 'mod+k' } as Record<string, string>, update() {} }
+  const { load, source } = createSourceLoader({
+    react: React,
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'react-i18next': fakeTranslation(),
+    '@monkeyai/host-bridge': bridgeModule.exports,
+    '@/services/host': { host: { platform: 'darwin', onHotkey: () => () => {} } },
+    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select(prefs) },
+    '@/features/workspace/terminal-clipboard': { terminalShortcutLabel: () => '⌘C' },
+  })
+  const { ShortcutsSection } = load(source('pages/settings/sections/ShortcutsSection.tsx'))
+  const view = await mount(React.createElement(ShortcutsSection))
+  t.after(view.unmount)
+  const rowOf = (action: string) => [...view.container.querySelectorAll('li')].find((row) => row.textContent?.includes(`actions.${action}`))!
+  const resetOf = (action: string) => [...rowOf(action).querySelectorAll('button')].find((button) => button.textContent === 'settings.shortcuts.reset')!
+  assert.match(rowOf('searchSessions').textContent ?? '', /settings\.shortcuts\.unset/)
+  assert.equal(resetOf('searchSessions').disabled, true, 'resetting this row could not get ⌘K back')
+  assert.match(rowOf('toggleWorkspace').textContent ?? '', /⌘K/)
+  assert.equal(resetOf('toggleWorkspace').disabled, false)
+})
+
+test('⌘K opens a collapsed sidebar and asks it to search, only when there is something to search', async (t) => {
+  const { create } = require('zustand')
+  const sessions = create(() => ({ sessions: [] as unknown[] }))
+  const projects = create(() => ({ projects: [] as unknown[] }))
+  const sidebar = create(() => ({ open: false, isMobile: false }))
+  const opened: string[] = []
+  const sent: string[][] = []
+  const { load, source } = createSourceLoader({
+    react: React,
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    '@monkeyai/host-bridge': bridgeModule.exports,
+    'react-router': { useNavigate: () => () => {} },
+    '@monkeyai/ui/components/sidebar': {
+      useSidebar: () => ({ ...sidebar(), toggleSidebar() {}, setOpen: () => opened.push('sidebar'), setOpenMobile: () => opened.push('drawer') }),
+    },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ toggle() {}, available: false }) },
+    '@/services/host': { host: { platform: 'darwin', setHotkeys: async (list: string[]) => { sent.push(list) }, onHotkey: () => () => {} } },
+    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ shortcuts: {} }) },
+    '@/features/sessions/store': { useSessions: sessions },
+    '@/features/projects/store': { useProjects: projects },
+  })
+  const { GlobalHotkeys } = load(source('app/shell/GlobalHotkeys.tsx'))
+  const { useSidebarSearch } = load(source('app/shell/sidebar-search.ts'))
+  const view = await mount(React.createElement(GlobalHotkeys))
+  t.after(view.unmount)
+  const pressK = async () => {
+    const event = keydown({ key: 'k', code: 'KeyK', metaKey: true })
+    await React.act(async () => void window.dispatchEvent(event))
+    return event
+  }
+
+  assert.deepEqual(sent.at(-1), ['mod+n', 'mod+,', 'mod+b', 'mod+shift+b'], 'web pages in the embedded views keep their own ⌘K')
+  // 没东西可搜：按键放过去，也不白白把收着的侧栏展开（展开状态会存进偏好）
+  assert.equal((await pressK()).defaultPrevented, false)
+  assert.deepEqual(opened, [])
+  assert.equal(useSidebarSearch.getState().requests, 0)
+
+  await React.act(async () => sessions.setState({ sessions: [{ id: 'a' }] }))
+  assert.equal((await pressK()).defaultPrevented, true)
+  assert.deepEqual(opened, ['sidebar'], 'a collapsed sidebar opens first')
+  assert.equal(useSidebarSearch.getState().requests, 1)
+  await React.act(async () => sidebar.setState({ open: true }))
+  await pressK()
+  assert.deepEqual(opened, ['sidebar'], 'an open sidebar is left as it is')
+  assert.equal(useSidebarSearch.getState().requests, 2)
+  await React.act(async () => sidebar.setState({ isMobile: true }))
+  await pressK()
+  assert.deepEqual(opened, ['sidebar', 'drawer'], 'a narrow window opens the drawer instead')
+  assert.equal(useSidebarSearch.getState().requests, 3)
+})

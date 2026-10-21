@@ -203,6 +203,7 @@ export const settingsEn = {
     global: 'Global shortcuts',
     actions: {
       newSession: 'New session',
+      searchSessions: 'Search sessions and projects',
       settings: 'Open settings',
       toggleSidebar: 'Toggle sidebar',
       toggleWorkspace: 'Toggle workspace panel',
@@ -212,6 +213,7 @@ export const settingsEn = {
     reset: 'Reset',
     resetAll: 'Reset all',
     recording: 'Press the new combination…',
+    unset: 'Not set',
     hint: 'Click Change, then press the combination you want; Esc cancels. Every shortcut needs {{modifier}}, and two actions cannot share one combination.',
     errors: {
       invalid: 'That key cannot be used as a shortcut. Try another one.',

@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、会话导航、项目操作、批量选择，底部账号卡片，以及右缘手柄的点击折叠与拖动调宽。
- * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担。
+ * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarSearch、DeviceSwitcher、SidebarUserMenu、名称表单、⌘K 搜索请求和壳层传入的宽度保存回调。
+ * [OUTPUT]: 提供设备切换、会话与项目搜索、会话导航、项目操作、批量选择，底部账号卡片，以及右缘手柄的点击折叠与拖动调宽。
+ * [POS]: 工作台侧栏组合层；品牌展示、搜索框、底部账号卡片与项目名称表单由子组件承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -30,6 +31,8 @@ import {
   Search01Icon,
 } from '@hugeicons/core-free-icons'
 import { SidebarBrand } from './SidebarBrand'
+import { SidebarSearch } from './SidebarSearch'
+import { useSearchable, useSidebarSearch } from './sidebar-search'
 import { DeviceSwitcher } from './DeviceSwitcher'
 import { NameDialog } from './NameDialog'
 import { SidebarUserMenu } from './SidebarUserMenu'
@@ -55,7 +58,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarInput,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -75,6 +77,7 @@ import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
 import { host } from '@/services/host'
 import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
+import { isMac, shortcutKeys, useHotkeyBinding } from '@/shared/hotkeys/useHotkey'
 import { notifyError } from '@/shared/notify-error'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
 import { useListReorder } from '@/shared/ui/useListReorder'
@@ -119,9 +122,65 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   const setPinned = useSessions((s) => s.setPinned)
   const setArchived = useSessions((s) => s.setArchived)
   const [query, setQuery] = useState('')
-  // 会话和项目都能按名字搜；两样都没有时没什么可搜，搜索框收起，搜索词一并清掉，免得过滤停在那里却没处清
-  const searchable = sessions.length > 0 || projects.length > 0
-  useEffect(() => { if (!searchable) setQuery('') }, [searchable])
+  // 两样都没有时没什么可搜，放大镜收起，搜索词一并清掉，免得过滤停在那里却没处清
+  const searchable = useSearchable()
+  // 搜索平时不占一行：品牌行右端一个放大镜，点它或按 ⌘K，品牌行原地换成搜索框，列表原地过滤
+  const [searching, setSearching] = useState(false)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const searchToggle = useRef<HTMLButtonElement>(null)
+  // 只在打开的那一下聚焦：侧栏跨过窄窗口断点、抽屉重开时搜索框会重新挂载，那时不能把焦点从别处抢过来
+  const focusSearch = useRef(false)
+  // Esc 或 ✕ 收起后焦点回到打开搜索之前的地方（比如按 ⌘K 时正在打字的输入框），那里去不了就落在放大镜上
+  const searchReturnFocus = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (searchable) return
+    setQuery('')
+    setSearching(false)
+  }, [searchable])
+  useEffect(() => {
+    if (!searching || !focusSearch.current) return
+    focusSearch.current = false
+    searchInput.current?.focus()
+  }, [searching])
+  const openSearch = () => {
+    if (searching) {
+      searchInput.current?.focus()
+      searchInput.current?.select()
+      return
+    }
+    searchReturnFocus.current = document.activeElement as HTMLElement | null
+    focusSearch.current = true
+    setSearching(true)
+  }
+  /** restoreFocus 由搜索框决定：焦点还在它里面时才还回去，已经去了别处就不动 */
+  const closeSearch = (restoreFocus: boolean) => {
+    const back = searchReturnFocus.current
+    // 用完就放掉：侧栏一直挂着，留着引用会让已经关掉的页面整棵 DOM 都回收不了
+    searchReturnFocus.current = null
+    if (!restoreFocus) {
+      setSearching(false)
+      setQuery('')
+      return
+    }
+    flushSync(() => {
+      setSearching(false)
+      setQuery('')
+    })
+    const toggle = searchToggle.current
+    // 窄窗口里侧栏是抽屉，打开前的焦点在遮罩后面，还过去键盘就落到看不见的地方；只还给同一层里的元素
+    const reachable = back?.isConnected && back !== document.body && back.closest('[role="dialog"]') === toggle?.closest('[role="dialog"]')
+    ;(reachable ? back : toggle)?.focus()
+  }
+  // ⌘K 注册在 GlobalHotkeys，每按一次这里收到一次请求；挂载之前的请求不算
+  const searchRequests = useSidebarSearch((s) => s.requests)
+  const seenSearchRequests = useRef(searchRequests)
+  useEffect(() => {
+    if (searchRequests === seenSearchRequests.current) return
+    seenSearchRequests.current = searchRequests
+    if (searchable) openSearch()
+  }, [searchRequests])
+  // 默认键被用户给别的动作占了时搜索没有键，提示里就不写
+  const searchKeys = shortcutKeys(useHotkeyBinding('searchSessions')).join(isMac ? '' : '+')
   const [renaming, setRenaming] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [archivedOpen, setArchivedOpen] = useState(false)
@@ -419,10 +478,16 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
 
   return (
     <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
-      <SidebarBrand />
+      <SidebarBrand search={searching && <SidebarSearch ref={searchInput} value={query} onChange={setQuery} onClose={closeSearch} />}>
+        {searchable && (
+          <Button ref={searchToggle} variant="ghost" size="icon-sm" className="sidebar-search-toggle" aria-label={t('nav.search')} title={searchKeys ? `${t('nav.search')} (${searchKeys})` : t('nav.search')} onClick={openSearch}>
+            <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
+          </Button>
+        )}
+      </SidebarBrand>
       <DeviceSwitcher />
 
-      {/* 新建和搜索固定在列表上方，不跟着会话列表滚走 */}
+      {/* 新建会话固定在列表上方，不跟着会话列表滚走 */}
       <SidebarGroup className="sidebar-section sidebar-navigation gap-1">
         <SidebarGroupContent>
           <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true })}>
@@ -431,12 +496,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
             <HotkeyHint id="newSession" className="ml-auto" />
           </Button>
         </SidebarGroupContent>
-        {searchable && (
-          <SidebarGroupContent className="sidebar-search relative">
-            <HugeiconsIcon icon={Search01Icon} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" />
-            <SidebarInput placeholder={t('nav.search')} value={query} onChange={(e) => setQuery(e.target.value)} className="sidebar-search-input pl-8" />
-          </SidebarGroupContent>
-        )}
       </SidebarGroup>
 
       <SidebarContent

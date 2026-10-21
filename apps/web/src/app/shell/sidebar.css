@@ -83,13 +83,18 @@
     height: 28px;
   }
   .group[data-collapsible='icon'] .sidebar-brand > span,
-  .group[data-collapsible='icon'] .sidebar-brand [data-sidebar='trigger'],
+  .group[data-collapsible='icon'] .sidebar-brand-actions,
+  .group[data-collapsible='icon'] .sidebar-brand > .sidebar-search,
   .group[data-collapsible='icon'] .sidebar-navigation,
   .group[data-collapsible='icon'] .sidebar-content > .sidebar-section,
   .group[data-collapsible='icon'] .sidebar-empty,
   .group[data-collapsible='icon'] .sidebar-user-text,
   .group[data-collapsible='icon'] .sidebar-user-tail {
     display: none;
+  }
+  /* 搜索开着时收成窄栏：搜索框藏起来，品牌行照常只剩 logo，移入展开后搜索框原样回来 */
+  .group[data-collapsible='icon'] .sidebar-brand[data-searching] > img {
+    display: block;
   }
   /* 收起态只剩头像：32px 的按钮位里居中放 28px 的圆角方块 */
   .group[data-collapsible='icon'] .sidebar-user-button {
@@ -118,7 +123,7 @@
 }
 .app-sidebar .sidebar-content {
   gap: 10px;
-  /* 新建和搜索固定在列表上方，列表超长时上下两端都会被硬切：顶部滚到搜索框底下、底部滚到 footer 底下，
+  /* 新建会话固定在列表上方，列表超长时上下两端都会被硬切：顶部滚到它底下、底部滚到 footer 底下，
      两端各做一段渐变淡出；两端留白不小于渐变高度，滚到头时第一项和最后一项不会落进渐变里。
      键盘 Tab 把行滚进视野时也按同样的距离停，焦点行不会停在渐变里 */
   padding-block: 10px 16px;
@@ -133,15 +138,52 @@
   gap: 3px;
 }
 
-.app-sidebar .sidebar-search-input {
-  height: 32px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  font-size: var(--text-sm);
+/* 搜索打开时品牌行整行让给搜索框，Esc、✕ 或空着失焦就换回来。窄窗口的侧栏是挂到 body 上的抽屉，
+   没有 .app-sidebar 祖先，这几条不能限定在它下面。 */
+.sidebar-brand[data-searching] > :not(.sidebar-search) {
+  display: none;
 }
-.app-sidebar .sidebar-search-input:focus-visible {
+.sidebar-search {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+/* 品牌行左右留白是 16px / 12px，搜索框往外撑到 10px，和下面设备、新建会话两个框的左右边对齐 */
+.app-sidebar .sidebar-search {
+  margin-inline: -6px -2px;
+}
+.sidebar-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.sidebar-search .sidebar-search-input {
+  padding-inline: 31px 32px;
+}
+.sidebar-search-close {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.sidebar-search-close:hover {
   background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
+.sidebar-search-close:focus-visible {
+  outline: 2px solid var(--sidebar-ring);
+  outline-offset: 1px;
 }
 .app-sidebar [data-slot='sidebar-group-label'] {
   height: 24px;

@@ -48,11 +48,11 @@ export function useHotkeyBinding(id: HotkeyId): string {
   return useHotkeyBindings()[id]
 }
 
-/** 注册一个全局快捷键。`enabled` 为 false 时不监听，按键留给别人 */
+/** 注册一个全局快捷键。`enabled` 为 false 或这个动作空着没有键时不监听，按键留给别人 */
 export function useHotkey(id: HotkeyId, handler: () => void, enabled = true): void {
   const combo = useHotkeyBinding(id)
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !combo) return
     const onKeyDown = (event: KeyboardEvent) => {
       // 输入法组合期间的按键属于候选窗口；defaultPrevented 表示已经有人处理过（终端、编辑器）
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
@@ -69,7 +69,7 @@ export function useHotkey(id: HotkeyId, handler: () => void, enabled = true): vo
   }, [combo, handler, enabled])
 }
 
-/** 把 'mod+shift+b' 拆成显示用的按键数组：macOS 是 ['⌘','⇧','B']，其他平台是 ['Ctrl','Shift','B'] */
+/** 把 'mod+shift+b' 拆成显示用的按键数组：macOS 是 ['⌘','⇧','B']，其他平台是 ['Ctrl','Shift','B']；空着的动作没有键 */
 export function shortcutKeys(combo: string): string[] {
-  return comboKeys(combo, isMac)
+  return combo ? comboKeys(combo, isMac) : []
 }

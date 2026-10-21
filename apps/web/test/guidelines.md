@@ -180,7 +180,7 @@
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
 - `guard-web-preview.test.ts`：验证 HTML 预览宽度适配、纵向滚动与已有 viewport 保留，以及最大允许源文件经网页/幻灯片/媒体预览加工后不超过发布预算。
 - `home-project-session.test.ts`：验证宿主能力控制设计与浏览器入口；验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
-- `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working。
+- `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working；新加的默认键撞上用户自己设的键时空着、设置页显示未设置；⌘K 不进宿主转发清单，只在有东西可搜时展开侧栏并请求搜索。
 - `html-artifact.test.ts`：验证真实 HTML 属性/CSS 图片引用处理，忽略注释/脚本/纯文本/数据属性与 CSS 示例字符串；真实模板图片保留，CSS 属性引号正确转义，大图受保护链接及 CSP 文件路径限制；缺图、读取/链接失败和非法资源链接显式失败，不静默留下失效相对地址。
 - `html-element-editor.test.ts`：验证 iframe 点击跟随属性面板与排版设置，保存携带读取时的原始正文 `expectedContent`，自己保存后重新选择同一文档中的其他元素沿用刚保存的正文为基线、不误报并发冲突；正文滚轮转发默认关闭、显式启用后换算外层坐标并保留 delta/修饰键、阻止内层重复滚动、关闭后清理监听，启用时属性面板及网页容器内输入控件仍隔离滚动。
 - `image-preview.test.ts`：图片来源、缓存淘汰、失败重试与文件引用透传；相同路径按设备分别缓存。
@@ -227,7 +227,7 @@
 - `settings-editors.test.ts`：回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click。
 - `session-status.test.ts`：回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
-- `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含折叠项目的圆点合成）。
+- `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含折叠项目的圆点合成，以及放大镜与 ⌘K 打开搜索框、Esc 与 ✕ 收起时的焦点归还、抽屉里不把焦点还到遮罩后面、Tab 到 ✕ 不收起）。
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；没接 `onResize` 时仍是点击切换。
 - `sidebar-logout.test.ts`：回归场景包括：signing out from the account menu asks first, and only the confirmation signs out。
 - `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。

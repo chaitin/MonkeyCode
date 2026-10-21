@@ -72,13 +72,16 @@ export function ShortcutsSection() {
               <span className="min-w-0 flex-1 truncate text-sm">{t(`settings.shortcuts.actions.${id}`)}</span>
               {recording === id ? (
                 <span className="text-sm text-muted-foreground">{t('settings.shortcuts.recording')}</span>
-              ) : (
+              ) : bindings[id] ? (
                 <Shortcut combo={bindings[id]} />
+              ) : (
+                <span className="text-sm text-muted-foreground">{t('settings.shortcuts.unset')}</span>
               )}
               <Button size="sm" variant={recording === id ? 'default' : 'outline'} onClick={() => (recording === id ? stop() : start(id))}>
                 {t(recording === id ? 'settings.shortcuts.cancel' : 'settings.shortcuts.edit')}
               </Button>
-              <Button size="sm" variant="ghost" disabled={bindings[id] === DEFAULT_HOTKEYS[id]} onClick={() => reset(id)}>
+              {/* 空着是因为默认键被用户给别的动作占了，这一行自己没改过，恢复默认也拿不回那个键 */}
+              <Button size="sm" variant="ghost" disabled={bindings[id] === DEFAULT_HOTKEYS[id] || !(id in overrides)} onClick={() => reset(id)}>
                 {t('settings.shortcuts.reset')}
               </Button>
             </li>

@@ -203,6 +203,7 @@ export const settingsZh = {
     global: '全局快捷键',
     actions: {
       newSession: '新建会话',
+      searchSessions: '搜索会话和项目',
       settings: '打开设置',
       toggleSidebar: '显示/隐藏侧边栏',
       toggleWorkspace: '显示/隐藏工作区',
@@ -212,6 +213,7 @@ export const settingsZh = {
     reset: '恢复默认',
     resetAll: '全部恢复默认',
     recording: '按下新的组合键…',
+    unset: '未设置',
     hint: '点「修改」后直接按下想用的组合键，Esc 取消。组合键必须带 {{modifier}}，同一个组合不能给两个动作。',
     errors: {
       invalid: '这个按键不能用作快捷键，换一个试试。',
