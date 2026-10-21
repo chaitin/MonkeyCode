@@ -9,8 +9,8 @@
 - `REMOTE-RUNTIME-INTEROP-AUDIT-2026-10-16.md`：522557ce 的缺陷复现及 d7e04187 的正式源码复验；记录八项竞态回归、115 开发来源及 Windows 会话和文件读取通过，保留未验收范围。
 - `AGENT-RESOURCE-API-2026-09-11.md`：代理资源 API 的调查记录。
 - `SESSION-STORAGE-2026-09-12.json`：会话存储调查数据。
-- `CANCEL-EXECUTION-2026-10-13.md`：条件取消的跨仓契约、补丁基线、验证和未完成集成。
+- `CANCEL-EXECUTION-2026-10-13.md`：条件取消的历史跨仓契约、补丁基线、验证和未完成集成；当前交付要求见上级目录的 `OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md`。
 - `CANCEL-EXECUTION-2026-10-13.patch`：OhMyAgent 独立工作树的条件取消补丁，供上游评审应用。
-- `CANCEL-EXECUTION-2026-10-14.patch`：当前锁定基线上的条件取消补丁；补齐结束标识、定时轮次完成等待及无效目标拒绝。
+- `CANCEL-EXECUTION-2026-10-14.patch`：基于历史 `38d940a` 基线的条件取消补丁；补齐结束标识、定时轮次完成等待及无效目标拒绝，供当前基线重新集成参考。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

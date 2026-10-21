@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖操作存储、可信窗口目标、互斥取消目标和 ACP 请求函数。
- * [OUTPUT]: 串行保存并恢复操作终态；存储失败保留不含请求正文的诊断原因。
+ * [OUTPUT]: 串行保存并恢复操作终态；取消的即时与查询回执统一校验目标和结果；存储失败保留不含请求正文的诊断原因。
  * [POS]: 控制端的操作恢复协调器；重连只查询，业务代码确认消费后才移除记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,14 +52,18 @@ export function checkedOperationRecord(expected: Pick<ClientOperation, 'operatio
     if (expected.method === '_monkeyai/session/queue' && (record.clientMessageId !== expected.params.id || record.result.clientMessageId !== expected.params.id || record.result.action !== expected.params.action)) throw new Error(ErrorCode.invalidOperationResponse)
     if (expected.method === '_monkeyai/session/interaction/answer' && (record.result.answerId !== expected.params.answerId || record.result.requestId !== expected.params.requestId || record.result.interactionVersion !== expected.params.interactionVersion || record.result.state !== 'resolved')) throw new Error(ErrorCode.invalidOperationResponse)
     if (expected.method === 'session/delete' && record.result.deleted !== true) throw new Error(ErrorCode.invalidOperationResponse)
-    if (expected.method === 'session/cancel') {
-      const meta = expected.params._meta as Record<string, unknown>, key = meta.preparationId ? 'preparationId' : 'executionId'
-      if (record.result[key] !== meta[key] || typeof record.result.matched !== 'boolean' || typeof record.result.stopped !== 'boolean') throw new Error(ErrorCode.invalidOperationResponse)
-    }
+    if (expected.method === 'session/cancel') checkedCancellationResult(expected, record.result)
     if (expected.method === '_monkeyai/uploads/complete') checkedUploadResult(expected, record.result)
   }
   if ((record.state === 'failed' || record.state === 'outcome_unknown') && (!isObject(record.error) || typeof record.error.code !== 'number' || typeof record.error.message !== 'string')) throw new Error(ErrorCode.invalidOperationResponse)
   return record
+}
+
+function checkedCancellationResult(expected: Pick<ClientOperation, 'params'>, result: unknown): void {
+  const meta = expected.params._meta
+  if (!isObject(meta) || !isObject(result) || result.sessionId !== expected.params.sessionId) throw new Error(ErrorCode.invalidOperationResponse)
+  const key = meta.preparationId ? 'preparationId' : 'executionId'
+  if (typeof meta[key] !== 'string' || result[key] !== meta[key] || typeof result.matched !== 'boolean' || typeof result.stopped !== 'boolean' || (!result.matched && result.stopped)) throw new Error(ErrorCode.invalidOperationResponse)
 }
 
 function checkedUploadResult(expected: Pick<ClientOperation, 'target' | 'params'>, result: unknown): void {
@@ -165,6 +169,7 @@ export class ClientOperations {
     try {
       const result = await connection.request(method, pending.params)
       if (isResourceWriteMethod(method)) checkedResourceWriteReceipt(method, pending.params, result)
+      if (method === 'session/cancel') checkedCancellationResult(pending, result)
       if (method === '_monkeyai/uploads/complete') checkedUploadResult(pending, result)
       if (this.connection !== connection) throw new Error(ErrorCode.deviceTargetChanged)
       const sessionId = isObject(result) && typeof result.sessionId === 'string' ? result.sessionId : pending.sessionId

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实恢复协调器、可控存储与执行端请求替身。
- * [OUTPUT]: 验证提交预算、持久化顺序、终态防回退、断线恢复和目标隔离。
+ * [OUTPUT]: 验证提交预算、持久化顺序、终态防回退、断线恢复、目标隔离及取消回执校验。
  * [POS]: 控制端操作恢复的行为回归；不以请求重放模拟恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -398,4 +398,63 @@ test('preparation and execution cancellations retain different targets even with
   await Promise.all([preparation, execution])
   assert.equal((requests[0]._meta as Record<string, unknown>).preparationId, id)
   assert.equal((requests[1]._meta as Record<string, unknown>).executionId, id)
+})
+
+test('invalid cancellation receipts stay recoverable and never repeat the cancellation', async t => {
+  const invalidReceipts: [string, (valid: Record<string, unknown>, key: string) => unknown][] = [
+    ['missing result', () => null],
+    ['another session', valid => ({ ...valid, sessionId: 'another-session' })],
+    ['another target', (valid, key) => ({ ...valid, [key]: randomUUID() })],
+    ['wrong target kind', (valid, key) => ({ ...valid, [key]: undefined, [key === 'executionId' ? 'preparationId' : 'executionId']: valid[key] })],
+    ['missing matched', valid => ({ ...valid, matched: undefined })],
+    ['missing stopped', valid => ({ ...valid, stopped: undefined })],
+    ['null stopped', valid => ({ ...valid, stopped: null })],
+    ['wrong stopped type', valid => ({ ...valid, stopped: 'true' })],
+    ['stopped without matching', valid => ({ ...valid, matched: false, stopped: true })],
+  ]
+  for (const key of ['executionId', 'preparationId']) {
+    for (const [name, invalid] of invalidReceipts) {
+      await t.test(`${key}: ${name}`, async t => {
+        const f = fixture(t), id = randomUUID(), calls: string[] = []
+        const valid = { sessionId: 'session', [key]: id, matched: true, stopped: true }
+        const bad = invalid(valid, key)
+        let recovered = false
+        const connection = f.operations.attach(target, { ...support, methods: [...support.methods, 'session/cancel'] }, async (method, params) => {
+          calls.push(method)
+          if (method === 'session/cancel') return bad
+          assert.equal(method, '_monkeyai/operations/get')
+          const entry = [...f.storage.records.values()][0]
+          assert.equal(params.operationId, entry.operationId)
+          return { ...confirmed(entry, 'session'), result: recovered ? valid : bad }
+        })
+        await assert.rejects(f.operations.execute(connection, 'session/cancel', { sessionId: 'session', _meta: { [key]: id } }), /outcome_unknown/)
+        assert.equal(f.operations.getSnapshot().entries[0].state, 'outcome_unknown')
+        assert.equal([...f.storage.records.values()][0].result, undefined)
+        await f.operations.acknowledge(bad)
+        assert.equal(f.storage.records.size, 1, 'an invalid receipt cannot discard the recovery record')
+        recovered = true
+        await f.operations.refresh()
+        assert.deepEqual(calls, ['session/cancel', '_monkeyai/operations/get', '_monkeyai/operations/get'])
+        assert.equal(f.operations.getSnapshot().entries[0].state, 'completed')
+        assert.deepEqual([...f.storage.records.values()][0].result, valid)
+      })
+    }
+  }
+})
+
+test('cancellation receipts preserve stopped, still stopping and unmatched outcomes', async t => {
+  for (const key of ['executionId', 'preparationId']) {
+    for (const [matched, stopped] of [[true, true], [true, false], [false, false]]) {
+      await t.test(`${key}: matched=${matched}, stopped=${stopped}`, async t => {
+        const f = fixture(t), id = randomUUID()
+        const receipt = { sessionId: 'session', [key]: id, matched, stopped, ...(key === 'preparationId' ? { executionId: randomUUID() } : {}) }
+        const connection = f.operations.attach(target, { ...support, methods: [...support.methods, 'session/cancel'] }, async () => receipt)
+        const result = await f.operations.execute(connection, 'session/cancel', { sessionId: 'session', _meta: { [key]: id } })
+        assert.deepEqual(result, receipt)
+        assert.deepEqual([...f.storage.records.values()][0].result, receipt)
+        await f.operations.acknowledge(result)
+        assert.equal(f.storage.records.size, 0)
+      })
+    }
+  }
 })

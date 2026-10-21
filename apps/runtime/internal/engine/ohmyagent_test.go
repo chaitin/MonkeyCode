@@ -146,7 +146,7 @@ func TestManualTaskCancellationSuppressesContinuation(t *testing.T) {
 }
 
 func TestPrepareSessionOutlivesQuickTimeout(t *testing.T) {
-	// 预分配排在别的会话事件流后面是常态；它不能跟取消、销毁共用 5 秒的界面预算
+	// 预分配排在别的会话事件流后面是常态；它不能跟销毁、切模式共用 5 秒的界面预算
 	if prepareSessionTimeout <= quickTimeout {
 		t.Fatalf("预分配预算 %v 不比 quickTimeout %v 宽", prepareSessionTimeout, quickTimeout)
 	}

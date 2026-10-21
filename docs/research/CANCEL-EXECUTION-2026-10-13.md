@@ -1,6 +1,8 @@
 # 按执行标识取消
 
-当前补丁基于 OhMyAgent `38d940ae4095321be221574800cff32766898a0e`。
+面向当前引擎基线的交付要求见 [OhMyAgent 按执行轮次取消的交付要求](../OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md)。本文保留 2026-10-14 的补丁和验证记录。
+
+历史补丁基于 OhMyAgent `38d940ae4095321be221574800cff32766898a0e`。
 工作树位于 `/tmp/monkeyai-ohmyagent-cancel-38d940a`。
 补丁见 [CANCEL-EXECUTION-2026-10-14.patch](CANCEL-EXECUTION-2026-10-14.patch)。
 尚未提交或发布上游，也未更新 MonkeyAI 子模块指针。

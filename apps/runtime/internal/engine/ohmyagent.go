@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖OhMyAgent 子进程公开 JSON-RPC 协议。
- * [OUTPUT]: 提供有界的引擎调用和类型化生命周期事件；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑；审批与提问撤回时清理请求索引。
+ * [OUTPUT]: 提供有界的引擎调用和类型化生命周期事件；取消预算为引擎等待收尾留出余量；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑；审批与提问撤回时清理请求索引。
  * [POS]: 客户端引擎适配器；不属于 vendor 引擎实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,8 +24,10 @@ import (
 
 const (
 	readyTimeout = 20 * time.Second
-	// 取消、销毁、切模式、审批回复：引擎假死时不能拖住关停和界面
+	// 销毁、切模式、审批回复：引擎假死时不能拖住关停和界面
 	quickTimeout = 5 * time.Second
+	// 轮次取消会在引擎内部等待最多 5 秒收尾；宿主需给排队和回执投递留出余量。
+	cancelTimeout = 10 * time.Second
 	// 资源更新与查询；发消息不设超时，靠取消结束。
 	slowTimeout = 30 * time.Second
 	// 预分配会话 ID：只建目录，但回复要排在别的会话的事件流后面才轮得上。它和创建同属一次新建
@@ -723,7 +725,7 @@ func (e *OhMyAgent) Cancel(ctx context.Context, sessionID string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	result, err := current.call(ctx, "cancel", map[string]any{"session_id": sessionID}, sessionID, callOptions{timeout: quickTimeout})
+	result, err := current.call(ctx, "cancel", map[string]any{"session_id": sessionID}, sessionID, callOptions{timeout: cancelTimeout})
 	if err != nil {
 		return false, err
 	}
