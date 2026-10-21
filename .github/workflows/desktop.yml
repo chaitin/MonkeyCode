@@ -192,6 +192,21 @@ jobs:
           pnpm runtime:go
           pnpm --filter @monkeyai/desktop test
 
+      # electron-builder 会在构建期新建临时钥匙串导入 p12，而信任链只认同期搜索列表里可见的 CA。
+      # 这台 self-hosted runner 的 CLT 升级后只剩叶子证书：签出来的是 CSSMERR_TP_NOT_TRUSTED，
+      # find-identity -v 报 0 valid identities，electron-builder 直接跳过签名。
+      # 把 Apple 的两条 Developer ID 中间证书装进 System 钥匙串（-d 才对所有搜索列表可见），
+      # 让结果不依赖某台机器的历史状态。G1 与 G2 都装：不同年份签发的叶子证书挂在不同链上。
+      - name: Trust Apple Developer ID certificate authorities
+        if: matrix.platform == 'mac' && steps.signing.outputs.unsigned != 'true'
+        shell: bash
+        run: |
+          for ca in DeveloperIDCA DeveloperIDG2CA; do
+            curl -fsSL --retry 3 -o "/tmp/$ca.cer" "https://www.apple.com/certificateauthority/$ca.cer"
+            sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "/tmp/$ca.cer"
+          done
+          security find-certificate -a -c "Developer ID Certification Authority" -Z /Library/Keychains/System.keychain | grep -c "SHA-1 hash"
+
       - name: Build and package
         env: *release_environment
         run: pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
