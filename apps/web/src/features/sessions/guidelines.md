@@ -64,7 +64,7 @@
 - `outline.ts`：构造轮次列表与导航点，并计算当前轮次和历史分页位置。
 - `pptx-layout-repair.ts`：独立排版修复请求入队，按 queueMessageId 等待对应执行结束再允许整稿复检；按连接、授权、提问、执行与待发送消息区分阻塞原因，空队列暂停标记不阻塞主动修复；断连、中止或发送失败停止后续轮次。
 - `pending-messages.css`：待发送队列的折叠、编辑与排序布局。
-- `session-groups.ts`：按项目、置顶与时间分组会话，隔离归档和子代理会话。
+- `session-groups.ts`：按项目、置顶与时间分组会话，隔离归档和子代理会话；`timeGroupOf` 与 `sessionLabel` 供侧栏和搜索弹窗共用同一套时间段与会话名。
 - `session-results.css`：会话产物与文件摘要的展示样式。
 - `session-status.ts`：统一会话标记优先级、状态展示与项目状态汇总。
 - `skill-commands.ts`：解析输入开头的技能命令，按命令名、显示名和说明筛选候选并合并内置命令。

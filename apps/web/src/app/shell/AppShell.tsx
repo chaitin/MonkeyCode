@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板与凭证配置弹窗。
+ * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板、搜索弹窗与凭证配置弹窗。
  * [OUTPUT]: 提供工作台布局与窗口标题同步；本机设计工作区由主展示区承载，不再额外展开右栏。
  * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,6 +16,7 @@ import { usePrefs } from '@/shared/prefs/store'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
 import { GlobalHotkeys } from './GlobalHotkeys'
+import { SearchDialog } from './SearchDialog'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { WorkspaceChatDock } from './WorkspaceChatDock'
 import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
@@ -91,6 +92,7 @@ export function AppShell() {
         </div>
       </SidebarInset>
       <SettingsDialog />
+      <SearchDialog />
       <ConnectorSetupDialog />
       <SessionNotifications />
     </SidebarProvider>

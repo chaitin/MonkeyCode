@@ -1,7 +1,7 @@
 import { DEFAULT_PROJECT_SORT, type ProjectSort } from '@monkeyai/protocol'
 import type { SessionSummary } from './types'
 
-// 侧栏会话分组的纯函数：置顶跨项目排最前，归档收在最后，其余按最近活动分桶；项目下只显示既不置顶也不归档的任务。
+// 侧栏会话分组的纯函数（搜索弹窗也按同样的时间段分组）：置顶跨项目排最前，归档收在最后，其余按最近活动分桶；项目下只显示既不置顶也不归档的任务。
 // 子代理的子会话不进侧栏，从父会话的任务面板和工具卡进入。
 
 export type TimeGroupKey = 'today' | 'yesterday' | 'week' | 'older'
@@ -18,8 +18,25 @@ export interface SessionGroups {
 export const isArchived = (s: SessionSummary) => Boolean(s.archivedAt)
 export const isPinned = (s: SessionSummary) => Boolean(s.pinned) && !isArchived(s)
 
+/** 侧栏和搜索弹窗里显示的会话名：没有标题时用工作区目录名，默认工作区没有可读的目录名，用调用方给的文案 */
+export const sessionLabel = (s: { title: string; cwd: string; id: string; isDefaultWorkspace?: boolean }, fallback = '') =>
+  s.title || (s.isDefaultWorkspace ? fallback : s.cwd.split('/').pop() || s.id)
+
 const time = (value?: string) => Date.parse(value ?? '') || 0
-const byRecent = (a: SessionSummary, b: SessionSummary) => time(b.updatedAt) - time(a.updatedAt)
+export const byRecent = (a: SessionSummary, b: SessionSummary) => time(b.updatedAt) - time(a.updatedAt)
+
+/** 按最近活动落进哪一段：今天、昨天、过去 7 天、更早；侧栏分组和搜索弹窗用同一把尺子 */
+export function timeGroupOf(s: SessionSummary, now = Date.now()): TimeGroupKey {
+  const day = 24 * 60 * 60 * 1000
+  const start = new Date(now)
+  start.setHours(0, 0, 0, 0)
+  const startOfToday = start.getTime()
+  const t = time(s.updatedAt)
+  if (t >= startOfToday) return 'today'
+  if (t >= startOfToday - day) return 'yesterday'
+  if (t >= startOfToday - 7 * day) return 'week'
+  return 'older'
+}
 
 /** 项目下显示的任务：置顶和归档的各归各的分组；排序按项目自己记的方式，没记过就是最近活动在前 */
 export function projectTasks(sessions: SessionSummary[], projectId: string, sort: ProjectSort = DEFAULT_PROJECT_SORT): SessionSummary[] {
@@ -33,10 +50,6 @@ export function projectTasks(sessions: SessionSummary[], projectId: string, sort
 }
 
 export function groupSessions(sessions: SessionSummary[], inProject: (s: SessionSummary) => boolean, now = Date.now()): SessionGroups {
-  const day = 24 * 60 * 60 * 1000
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
-  const startOfToday = start.getTime()
   const buckets: Record<TimeGroupKey, SessionSummary[]> = { today: [], yesterday: [], week: [], older: [] }
   const pinned: SessionSummary[] = []
   const archived: SessionSummary[] = []
@@ -45,13 +58,7 @@ export function groupSessions(sessions: SessionSummary[], inProject: (s: Session
     if (isArchived(s)) archived.push(s)
     else if (isPinned(s)) pinned.push(s)
     else if (inProject(s)) continue
-    else {
-      const t = time(s.updatedAt)
-      if (t >= startOfToday) buckets.today.push(s)
-      else if (t >= startOfToday - day) buckets.yesterday.push(s)
-      else if (t >= startOfToday - 7 * day) buckets.week.push(s)
-      else buckets.older.push(s)
-    }
+    else buckets[timeGroupOf(s, now)].push(s)
   }
   archived.sort((a, b) => time(b.archivedAt ?? undefined) - time(a.archivedAt ?? undefined) || byRecent(a, b))
   return {

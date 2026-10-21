@@ -253,21 +253,17 @@ test('the settings page shows an unbound action as not set, with nothing of its 
   assert.equal(resetOf('toggleWorkspace').disabled, false)
 })
 
-test('⌘K opens a collapsed sidebar and asks it to search, only when there is something to search', async (t) => {
+test('⌘K opens the search dialog without touching the sidebar, only when there is something to search', async (t) => {
   const { create } = require('zustand')
   const sessions = create(() => ({ sessions: [] as unknown[] }))
   const projects = create(() => ({ projects: [] as unknown[] }))
-  const sidebar = create(() => ({ open: false, isMobile: false }))
-  const opened: string[] = []
   const sent: string[][] = []
   const { load, source } = createSourceLoader({
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
     '@monkeyai/host-bridge': bridgeModule.exports,
     'react-router': { useNavigate: () => () => {} },
-    '@monkeyai/ui/components/sidebar': {
-      useSidebar: () => ({ ...sidebar(), toggleSidebar() {}, setOpen: () => opened.push('sidebar'), setOpenMobile: () => opened.push('drawer') }),
-    },
+    '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ toggleSidebar() {} }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ toggle() {}, available: false }) },
     '@/services/host': { host: { platform: 'darwin', setHotkeys: async (list: string[]) => { sent.push(list) }, onHotkey: () => () => {} } },
@@ -276,7 +272,7 @@ test('⌘K opens a collapsed sidebar and asks it to search, only when there is s
     '@/features/projects/store': { useProjects: projects },
   })
   const { GlobalHotkeys } = load(source('app/shell/GlobalHotkeys.tsx'))
-  const { useSidebarSearch } = load(source('app/shell/sidebar-search.ts'))
+  const { useSearchDialog } = load(source('app/shell/search-dialog.ts'))
   const view = await mount(React.createElement(GlobalHotkeys))
   t.after(view.unmount)
   const pressK = async () => {
@@ -286,21 +282,10 @@ test('⌘K opens a collapsed sidebar and asks it to search, only when there is s
   }
 
   assert.deepEqual(sent.at(-1), ['mod+n', 'mod+,', 'mod+b', 'mod+shift+b'], 'web pages in the embedded views keep their own ⌘K')
-  // 没东西可搜：按键放过去，也不白白把收着的侧栏展开（展开状态会存进偏好）
+  // 没东西可搜：按键放过去
   assert.equal((await pressK()).defaultPrevented, false)
-  assert.deepEqual(opened, [])
-  assert.equal(useSidebarSearch.getState().requests, 0)
-
-  await React.act(async () => sessions.setState({ sessions: [{ id: 'a' }] }))
+  assert.equal(useSearchDialog.getState().open, false)
+  await React.act(async () => projects.setState({ projects: [{ id: 'p' }] }))
   assert.equal((await pressK()).defaultPrevented, true)
-  assert.deepEqual(opened, ['sidebar'], 'a collapsed sidebar opens first')
-  assert.equal(useSidebarSearch.getState().requests, 1)
-  await React.act(async () => sidebar.setState({ open: true }))
-  await pressK()
-  assert.deepEqual(opened, ['sidebar'], 'an open sidebar is left as it is')
-  assert.equal(useSidebarSearch.getState().requests, 2)
-  await React.act(async () => sidebar.setState({ isMobile: true }))
-  await pressK()
-  assert.deepEqual(opened, ['sidebar', 'drawer'], 'a narrow window opens the drawer instead')
-  assert.equal(useSidebarSearch.getState().requests, 3)
+  assert.equal(useSearchDialog.getState().open, true)
 })

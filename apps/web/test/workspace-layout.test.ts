@@ -81,6 +81,7 @@ const dependencies: Record<string, unknown> = {
   '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
   '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },
+  './SearchDialog': { SearchDialog: Empty },
   '@/features/sessions/OperationRecovery': { OperationRecovery: Empty },
   '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId }, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => React.createElement('div', { 'data-browser-control': true }) },

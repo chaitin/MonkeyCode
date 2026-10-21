@@ -1,11 +1,10 @@
 /**
- * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarSearch、DeviceSwitcher、SidebarUserMenu、名称表单、⌘K 搜索请求和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、会话与项目搜索、会话导航、项目操作、批量选择，底部账号卡片，以及右缘手柄的点击折叠与拖动调宽。
- * [POS]: 工作台侧栏组合层；品牌展示、搜索框、底部账号卡片与项目名称表单由子组件承担。
+ * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
+ * [OUTPUT]: 提供设备切换、搜索入口、会话导航、项目操作、批量选择，底部账号卡片，以及右缘手柄的点击折叠与拖动调宽。
+ * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -31,8 +30,7 @@ import {
   Search01Icon,
 } from '@hugeicons/core-free-icons'
 import { SidebarBrand } from './SidebarBrand'
-import { SidebarSearch } from './SidebarSearch'
-import { useSearchable, useSidebarSearch } from './sidebar-search'
+import { useSearchable, useSearchDialog } from './search-dialog'
 import { DeviceSwitcher } from './DeviceSwitcher'
 import { NameDialog } from './NameDialog'
 import { SidebarUserMenu } from './SidebarUserMenu'
@@ -69,7 +67,7 @@ import { useSessions, type SessionSummary } from '@/features/sessions/store'
 import { badgeOrder, hasPendingStyleChoice, rollupBadgeStatus, sessionBadgeStatus, type DisplayStatus } from '@/features/sessions/session-status'
 import { hasRunningAgents } from '@/features/sessions/attention'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
-import { groupSessions, isArchived, projectTasks, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
+import { groupSessions, isArchived, projectTasks, sessionLabel, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
 import type { Project, SessionDeleteOptions } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
@@ -84,9 +82,6 @@ import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { pointAnchor } from '@/shared/ui/pointAnchor'
 import './sidebar.css'
-
-export const sessionLabel = (s: { title: string; cwd: string; id: string; isDefaultWorkspace?: boolean }, fallback = '') =>
-  s.title || (s.isDefaultWorkspace ? fallback : s.cwd.split('/').pop() || s.id)
 
 /** 执行中的会话不能删除，也就不能被选中 */
 const selectable = (s: SessionSummary) => s.status !== 'running'
@@ -121,70 +116,14 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   const removeMany = useSessions((s) => s.removeMany)
   const setPinned = useSessions((s) => s.setPinned)
   const setArchived = useSessions((s) => s.setArchived)
-  const [query, setQuery] = useState('')
-  // 两样都没有时没什么可搜，放大镜收起，搜索词一并清掉，免得过滤停在那里却没处清
+  // 会话和项目都在搜索弹窗里按名字找；两样都没有时没什么可搜，放大镜不出现
   const searchable = useSearchable()
-  // 搜索平时不占一行：品牌行右端一个放大镜，点它或按 ⌘K，品牌行原地换成搜索框，列表原地过滤
-  const [searching, setSearching] = useState(false)
-  const searchInput = useRef<HTMLInputElement>(null)
-  const searchToggle = useRef<HTMLButtonElement>(null)
-  // 只在打开的那一下聚焦：侧栏跨过窄窗口断点、抽屉重开时搜索框会重新挂载，那时不能把焦点从别处抢过来
-  const focusSearch = useRef(false)
-  // Esc 或 ✕ 收起后焦点回到打开搜索之前的地方（比如按 ⌘K 时正在打字的输入框），那里去不了就落在放大镜上
-  const searchReturnFocus = useRef<HTMLElement | null>(null)
-  useEffect(() => {
-    if (searchable) return
-    setQuery('')
-    setSearching(false)
-  }, [searchable])
-  useEffect(() => {
-    if (!searching || !focusSearch.current) return
-    focusSearch.current = false
-    searchInput.current?.focus()
-  }, [searching])
-  const openSearch = () => {
-    if (searching) {
-      searchInput.current?.focus()
-      searchInput.current?.select()
-      return
-    }
-    searchReturnFocus.current = document.activeElement as HTMLElement | null
-    focusSearch.current = true
-    setSearching(true)
-  }
-  /** restoreFocus 由搜索框决定：焦点还在它里面时才还回去，已经去了别处就不动 */
-  const closeSearch = (restoreFocus: boolean) => {
-    const back = searchReturnFocus.current
-    // 用完就放掉：侧栏一直挂着，留着引用会让已经关掉的页面整棵 DOM 都回收不了
-    searchReturnFocus.current = null
-    if (!restoreFocus) {
-      setSearching(false)
-      setQuery('')
-      return
-    }
-    flushSync(() => {
-      setSearching(false)
-      setQuery('')
-    })
-    const toggle = searchToggle.current
-    // 窄窗口里侧栏是抽屉，打开前的焦点在遮罩后面，还过去键盘就落到看不见的地方；只还给同一层里的元素
-    const reachable = back?.isConnected && back !== document.body && back.closest('[role="dialog"]') === toggle?.closest('[role="dialog"]')
-    ;(reachable ? back : toggle)?.focus()
-  }
-  // ⌘K 注册在 GlobalHotkeys，每按一次这里收到一次请求；挂载之前的请求不算
-  const searchRequests = useSidebarSearch((s) => s.requests)
-  const seenSearchRequests = useRef(searchRequests)
-  useEffect(() => {
-    if (searchRequests === seenSearchRequests.current) return
-    seenSearchRequests.current = searchRequests
-    if (searchable) openSearch()
-  }, [searchRequests])
-  // 默认键被用户给别的动作占了时搜索没有键，提示里就不写
+  const setSearchOpen = useSearchDialog((s) => s.setOpen)
   const searchKeys = shortcutKeys(useHotkeyBinding('searchSessions')).join(isMac ? '' : '+')
   const [renaming, setRenaming] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [archivedOpen, setArchivedOpen] = useState(false)
-  // 置顶组、归档组里的项目文件夹默认折叠，搜索时自动展开；展开状态按“组:项目”记在内存里
+  // 置顶组、归档组里的项目文件夹默认折叠；展开状态按“组:项目”记在内存里
   const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(EMPTY_SELECTION)
   // 多选：⌘/Ctrl 点击切换、Shift 点击从上次点的那条选到这条；有选中时底部出现操作条
   const [selected, setSelected] = useState<ReadonlySet<string>>(EMPTY_SELECTION)
@@ -221,30 +160,17 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
     if ((event.nativeEvent as PointerEvent).pointerType === 'touch') swallowClick.current = true
   }
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return q ? sessions.filter((s) => sessionLabel(s, t('nav.newSession')).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q)) : sessions
-  }, [sessions, query, t])
-  const groups = useMemo(() => groupSessions(filtered, (session) => projects.some((project) => project.id === session.projectId)), [filtered, projects])
-  const projectRows = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return projects
-      .filter((project) => !q || (project.name + ' ' + project.cwd).toLowerCase().includes(q) || filtered.some((session) => session.projectId === project.id))
-      .map((project) => {
-        const active = pathname === `/projects/${project.id}` || sessions.some((session) => session.projectId === project.id && pathname === `/sessions/${session.id}`)
-        // 记录过的展开状态按账号保存在项目里；没记录过的项目只在包含当前页面时展开
-        const expanded = project.expanded ?? active
-        const nameMatches = (project.name + ' ' + project.cwd).toLowerCase().includes(q)
-        const tasks = projectTasks(nameMatches ? sessions : filtered, project.id, project.sort)
-        return { project, active, expanded, open: expanded || Boolean(q), tasks }
-      })
-  }, [projects, query, filtered, sessions, pathname])
-  // 搜索时归档组自动展开，命中的归档会话才看得见
-  const showArchived = archivedOpen || Boolean(query.trim())
+  const groups = useMemo(() => groupSessions(sessions, (session) => projects.some((project) => project.id === session.projectId)), [sessions, projects])
+  const projectRows = useMemo(() => projects.map((project) => {
+    const active = pathname === `/projects/${project.id}` || sessions.some((session) => session.projectId === project.id && pathname === `/sessions/${session.id}`)
+    // 记录过的展开状态按账号保存在项目里；没记录过的项目只在包含当前页面时展开
+    const expanded = project.expanded ?? active
+    return { project, active, expanded, tasks: projectTasks(sessions, project.id, project.sort) }
+  }), [projects, sessions, pathname])
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions])
   // 归档组跨项目、又不常看，属于项目的收进文件夹才知道来自哪里；置顶组是常用入口，直接平铺
   const archivedTree = useMemo(() => splitByProject(groups.archived, projects), [groups.archived, projects])
-  const folderOpen = (key: string) => expandedFolders.has(key) || Boolean(query.trim())
+  const folderOpen = (key: string) => expandedFolders.has(key)
   const toggleFolder = (key: string) =>
     setExpandedFolders((prev) => {
       const next = new Set(prev)
@@ -253,7 +179,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
       return next
     })
   // 折叠的项目和归档文件夹把其下任务的圆点合成到自己行尾；展开着的交给各自的会话行
-  const projectBadges = useBadgeRollups(projectRows.map((row) => (row.open ? [] : row.tasks)))
+  const projectBadges = useBadgeRollups(projectRows.map((row) => (row.expanded ? [] : row.tasks)))
   const folderBadges = useBadgeRollups(archivedTree.folders.map((folder) => (folderOpen(`archived:${folder.project.id}`) ? [] : folder.items)))
   /** 当前实际显示的会话顺序：置顶、项目下展开的任务、时间分组、展开的归档；Shift 选段按它算 */
   const visibleOrder = useMemo(() => {
@@ -263,18 +189,18 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
     ]
     return [
       ...groups.pinned.map((s) => s.id),
-      ...projectRows.flatMap((row) => (row.open ? row.tasks.map((s) => s.id) : [])),
+      ...projectRows.flatMap((row) => (row.expanded ? row.tasks.map((s) => s.id) : [])),
       ...groups.time.flatMap((group) => group.items.map((s) => s.id)),
-      ...(showArchived ? archived : []),
+      ...(archivedOpen ? archived : []),
     ]
-  }, [groups, projectRows, showArchived, archivedTree, expandedFolders, query])
+  }, [groups, projectRows, archivedOpen, archivedTree, expandedFolders])
   const selectableVisible = useMemo(() => visibleOrder.filter((id) => selectable(byId.get(id)!)), [visibleOrder, byId])
 
   const clearSelection = () => {
     setSelected(EMPTY_SELECTION)
     setLastPicked(null)
   }
-  // 搜索词变化、会话开始运行或被删掉后，看不见或不能删的项不再算选中
+  // 分组折叠、会话开始运行或被删掉后，看不见或不能删的项不再算选中
   useEffect(() => {
     const allowed = new Set(selectableVisible)
     setSelected((prev) => {
@@ -444,7 +370,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
     week: t('nav.week'),
     older: t('nav.older'),
   }
-  const nothingMatches = Boolean(query.trim()) && groups.pinned.length === 0 && groups.time.length === 0 && groups.archived.length === 0 && projectRows.length === 0
 
   // ⋯ 下拉和右键菜单是同一份条目
   const projectMenu = (project: Project) => (
@@ -478,9 +403,9 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
 
   return (
     <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
-      <SidebarBrand search={searching && <SidebarSearch ref={searchInput} value={query} onChange={setQuery} onClose={closeSearch} />}>
+      <SidebarBrand>
         {searchable && (
-          <Button ref={searchToggle} variant="ghost" size="icon-sm" className="sidebar-search-toggle" aria-label={t('nav.search')} title={searchKeys ? `${t('nav.search')} (${searchKeys})` : t('nav.search')} onClick={openSearch}>
+          <Button variant="ghost" size="icon-sm" className="sidebar-search-toggle" aria-label={t('nav.search')} aria-haspopup="dialog" title={searchKeys ? `${t('nav.search')} (${searchKeys})` : t('nav.search')} onClick={() => setSearchOpen(true)}>
             <HugeiconsIcon icon={Search01Icon} strokeWidth={2} />
           </Button>
         )}
@@ -553,7 +478,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
               </Button>
             )}
             <SidebarMenu className="sidebar-projects" {...projectReorder.listProps}>
-              {projectRows.map(({ project, active, expanded, open, tasks }, position) => (
+              {projectRows.map(({ project, active, expanded, tasks }, position) => (
                   <SidebarMenuItem
                     key={project.id}
                     className="sidebar-project"
@@ -562,14 +487,14 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                     <ListDropIndicator placement={projectReorder.placement(project.id)} />
                     <SidebarMenuButton
                       title={[project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd, projectBadges[position]?.summary].filter(Boolean).join('\n')}
-                      aria-expanded={open}
+                      aria-expanded={expanded}
                       data-context-project={project.id}
                       data-menu-open={menuOpenFor('project', project.id) || undefined}
                       {...projectReorder.handleProps(project.id)}
                       onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
                       className={cn('sidebar-project-toggle', active && 'font-medium', project.missing && 'is-missing')}
                     >
-                      <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
+                      <HugeiconsIcon icon={expanded ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
                       {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
                       <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
@@ -595,7 +520,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                         {t('projects.missingAction')}
                       </button>
                     )}
-                    {open && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu>}
+                    {expanded && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu>}
                   </SidebarMenuItem>
               ))}
             </SidebarMenu>
@@ -603,7 +528,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         </SidebarGroup>
 
         {sessions.length === 0 && projects.length === 0 && <p className="sidebar-empty px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions')}</p>}
-        {nothingMatches && <p className="sidebar-empty px-4 py-2 text-xs text-muted-foreground">{t('nav.noMatch')}</p>}
 
         {groups.time.map((group) => (
           <SidebarGroup key={group.key} className="sidebar-section">
@@ -616,11 +540,11 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
 
         {groups.archived.length > 0 && (
           <SidebarGroup className="sidebar-section sidebar-archived">
-            <SidebarGroupLabel render={<button type="button" className="sidebar-archived-toggle" aria-expanded={showArchived} title={t('nav.archivedHint')} onClick={() => setArchivedOpen((open) => !open)} />}>
+            <SidebarGroupLabel render={<button type="button" className="sidebar-archived-toggle" aria-expanded={archivedOpen} title={t('nav.archivedHint')} onClick={() => setArchivedOpen((open) => !open)} />}>
               <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} aria-hidden="true" />
               <span className="ml-1.5">{t('nav.archived')}</span>
             </SidebarGroupLabel>
-            {showArchived && (
+            {archivedOpen && (
               <SidebarGroupContent>
                 {renderArchived(archivedTree)}
               </SidebarGroupContent>

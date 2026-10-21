@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影与 DOM 替身。
- * [OUTPUT]: 验证置顶、归档、折叠项目的状态圆点合成、项目键盘排序，以及放大镜与 ⌘K 打开搜索框、收起时的焦点归还和显隐。
+ * [OUTPUT]: 验证置顶、归档、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
 
-// 侧栏的置顶组、折叠的归档组、行菜单里的置顶/归档，项目的键盘与菜单排序，以及没有会话时的搜索。
+// 侧栏的置顶组、折叠的归档组、行菜单里的置顶/归档，项目的键盘与菜单排序，以及搜索入口的显隐。
 test('pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard', { timeout: 15000 }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
@@ -217,93 +217,23 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.ok(archivedFolder.parentElement!.contains(link('b')), 'the archived project task sits in its project folder')
   assert.ok(!archivedFolder.parentElement!.contains(link('a')))
 
-  // 搜索：平时只是品牌行的放大镜，点它或 ⌘K 才出现搜索框；Esc 和 ✕ 收起，焦点还在搜索框里才还回打开前的位置。
-  // 焦点离开时空着就收起（Tab 到 ✕ 不算离开），有搜索词就留着。会话删光了但还有项目，放大镜留着，项目照样能搜；
-  // 会话和项目都没了才收起，搜索词一并清掉
-  const { useSidebarSearch } = loader.load(loader.source('app/shell/sidebar-search.ts'))
+  // 搜索入口：品牌行的放大镜打开搜索弹窗，侧栏自己不过滤。会话删光了但还有项目，放大镜留着；会话和项目都没了才收起
+  const { useSearchDialog } = loader.load(loader.source('app/shell/search-dialog.ts'))
   const toggle = () => container.querySelector<HTMLButtonElement>('button.sidebar-search-toggle')
-  const search = () => container.querySelector<HTMLInputElement>('input[placeholder="nav.search"]')
-  const closeButton = () => container.querySelector<HTMLButtonElement>('button.sidebar-search-close')!
-  const type = async (value: string) => React.act(async () => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search()!, value)
-    search()!.dispatchEvent(new window.Event('input', { bubbles: true }))
-  })
-  const press = async (key: string) => React.act(async () => { search()!.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
   const shows = (text: string) => [...container.querySelectorAll('p')].some(node => node.textContent === text)
-  const compose = () => [...container.querySelectorAll('button')].find(node => node.textContent === 'nav.newSession')!
-  const focus = async (node: HTMLElement) => React.act(async () => node.focus())
-  const requestSearch = async () => React.act(async () => useSidebarSearch.getState().request())
-  // Chromium 里点按钮会把焦点给它，jsdom 派发的 click 不会，先手动聚焦
-  const openFromMagnifier = async () => { await focus(toggle()!); await click(toggle()!) }
-  assert.ok(!search(), 'the box stays folded into the magnifier until asked for')
-  await openFromMagnifier()
-  assert.ok(document.activeElement === search(), 'the magnifier opens the box focused')
-  await type('zzz')
-  assert.equal(projectButton('p'), null)
-  await focus(compose())
-  assert.ok(search(), 'a query keeps the box open after focus leaves, so the filter stays visible and clearable')
-  await click(closeButton())
-  assert.ok(!search() && projectButton('p'), 'the close button clears the filter and folds the box')
-  assert.ok(document.activeElement === compose(), 'and leaves focus where the user went instead of pulling it back')
-
-  await openFromMagnifier()
-  await type('zzz')
-  await focus(compose())
-  await requestSearch()
-  assert.ok(document.activeElement === search(), '⌘K on an open box focuses it again')
-  let escapes = 0
-  const countEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') escapes++ }
-  document.addEventListener('keydown', countEscape)
-  await press('Escape')
-  document.removeEventListener('keydown', countEscape)
-  assert.ok(!search(), 'Escape closes the box')
-  assert.ok(projectButton('p'), 'and clears the filter')
-  assert.equal(escapes, 0, 'without passing Escape on, so the narrow-window drawer around the sidebar stays open')
-  assert.ok(document.activeElement === toggle(), 'a box opened from the magnifier hands focus back to it')
-  await focus(compose())
-  await requestSearch()
-  assert.ok(document.activeElement === search(), '⌘K opens the box from anywhere')
-  await press('Escape')
-  assert.ok(document.activeElement === compose(), 'and Escape returns focus to where ⌘K was pressed')
-
-  // 窄窗口里侧栏是抽屉（role=dialog），打开前的焦点在抽屉外面：还过去就落到遮罩底下了，改落在放大镜上
-  const page = container.querySelector<HTMLElement>('main')!
-  let sidebarRoot: HTMLElement = toggle()!
-  while (!sidebarRoot.parentElement!.contains(page)) sidebarRoot = sidebarRoot.parentElement!
-  page.tabIndex = -1
-  sidebarRoot.setAttribute('role', 'dialog')
-  await focus(page)
-  await requestSearch()
-  await press('Escape')
-  assert.ok(document.activeElement === toggle(), 'focus is only handed back inside the drawer')
-  sidebarRoot.removeAttribute('role')
-
-  await requestSearch()
-  await focus(closeButton())
-  assert.ok(search(), 'tabbing from the input to its close button stays inside the box')
-  await focus(compose())
-  assert.ok(!search(), 'an empty box folds away once focus leaves it')
-  await requestSearch()
-  await React.act(async () => search()!.blur())
-  assert.ok(!search(), 'including focus leaving for an embedded page or another window')
+  assert.equal(toggle()!.getAttribute('aria-haspopup'), 'dialog')
+  await click(toggle()!)
+  assert.equal(useSearchDialog.getState().open, true, 'the magnifier opens the search dialog')
+  await React.act(async () => useSearchDialog.getState().setOpen(false))
   await React.act(async () => useSessions.setState({ sessions: [] }))
   assert.ok(toggle(), 'projects alone are still searchable')
-  await click(toggle()!)
-  await type('zzz')
-  assert.ok(shows('nav.noMatch') && !shows('nav.noSessions'), 'a search over projects says no match, not no sessions')
-  await type('q')
-  assert.ok(projectButton('q') && !projectButton('p'), 'projects filter by name without any session')
+  assert.ok(projectButton('p') && projectButton('q'), 'the sidebar itself lists everything, unfiltered')
   projects.projects = []
   await React.act(async () => useSessions.setState({ sessions: [] }))
   assert.ok(!toggle(), 'nothing left to search hides the magnifier')
-  assert.ok(!search(), 'and closes the box')
-  assert.ok(shows('nav.noSessions') && !shows('nav.noMatch'), 'the leftover query is cleared, so only the empty state shows')
-  await requestSearch()
-  assert.ok(!search(), '⌘K has nothing to open when nothing is searchable')
+  assert.ok(shows('nav.noSessions'))
   projects.projects = [project('p')]
   await React.act(async () => useSessions.setState({ sessions: [] }))
-  assert.ok(!search(), 'the box does not reopen by itself')
-  await click(toggle()!)
-  assert.equal(search()!.value, '', 'the box comes back empty')
+  assert.ok(toggle(), 'the magnifier comes back with something to search')
   assert.ok(projectButton('p'))
 })
