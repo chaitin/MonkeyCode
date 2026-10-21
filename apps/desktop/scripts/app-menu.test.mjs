@@ -51,6 +51,9 @@ test('Windows / Linux 只要带快捷键的那几组 role，没有应用菜单�
 test('装配时按当前语言和当前平台建菜单', () => {
   applyApplicationMenu('zh-CN')
   assert.equal(built.length, 1)
-  // Windows / Linux 的第一项是 fileMenu，没有 submenu；按平台比对整份模板，三个平台的 CI 都能跑
-  assert.deepEqual(built[0], applicationMenuTemplate('zh-CN', process.platform))
+  // Help 里的官网项带 click 回调。deepStrictEqual 比较函数时要求引用相等，两次独立构造必然不等，
+  // 所以只比对结构：函数值换成占位符再比。Windows / Linux 的第一项是 fileMenu，没有 submenu，
+  // 三种平台都能跑。
+  const plain = items => JSON.parse(JSON.stringify(items, (_key, value) => typeof value === 'function' ? '[function]' : value))
+  assert.deepEqual(plain(built[0]), plain(applicationMenuTemplate('zh-CN', process.platform)))
 })
