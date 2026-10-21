@@ -1,11 +1,18 @@
-# [INPUT]: 依赖 ubuntu:24.04 与公网 apt/rustup 源；构建期安装 Linux CI 需要的编译链、Rust、无头图形与打包工具。
-# [OUTPUT]: 一个可执行本仓库全部 Linux CI 任务的镜像，以非 root 的 ci 用户运行并带免密 sudo。
-# [POS]: self-hosted runner 的 job 级 container 基础镜像；Node、Go、Chrome 仍由 workflow 的 setup 动作装进 runner 工具缓存。
+# [INPUT]: 依赖 ubuntu:24.04、官方 Go/Node 发行镜像与公网 apt/rustup 源；构建期安装 Linux CI 需要的编译链、Rust、无头图形与打包工具。
+# [OUTPUT]: 一个可执行本仓库全部 Linux CI 任务的镜像，内置 Go 与 Node，以非 root 的 ci 用户运行并带免密 sudo。
+# [POS]: self-hosted runner 的 job 级 container 基础镜像；Chrome 仍由 workflow 的 setup 动作装进 runner 工具缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
 #
 # 在 runner 同一台机器上构建：
 #   docker build -t monkeyai-ci:latest .github/ci-image
 # Actions 启动 job 容器时会 docker pull；接入 container 前需推到 runner 可访问的 registry。
+
+# 工具链镜像只用来取 Go 与 Node 的官方构建，不进入最终镜像。
+# ARG 必须声明在第一个 FROM 之前，FROM 里才能引用；COPY --from 不支持变量展开，所以先定义成阶段。
+ARG GO_IMAGE=portus.in.chaitin.net/library/golang:1.27
+ARG NODE_IMAGE=portus.in.chaitin.net/library/node:24
+FROM ${GO_IMAGE} AS go-dist
+FROM ${NODE_IMAGE} AS node-dist
 
 FROM ubuntu:24.04
 
@@ -19,7 +26,7 @@ ENV LANG=C.UTF-8 \
     TZ=UTC \
     RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
-    PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/usr/local/go/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # 基础与编译链：Go 的 race 构建和 node-pty、sharp 等原生模块都要 gcc/g++/make/python3。
 # sudo 供 desktop 的 Chrome/Electron 沙箱授权（sudo -n chown/chmod）使用。
@@ -48,6 +55,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       fakeroot dpkg dpkg-dev rpm cpio libarchive-tools \
       desktop-file-utils appstream \
  && rm -rf /var/lib/apt/lists/*
+
+# ── 工具链：Go 与 Node 内置在镜像里 ────────────────────────────────────────
+# 以前由 actions/setup-go 与 actions/setup-node 下载到 runner 的 toolcache。国内到
+# github.com/actions/go-versions 与 nodejs.org 的链路经常断，job 在第一步就失败；
+# 装进镜像后这两个 action 可以从 workflow 去掉（workflow 里只剩 ohos 与 Windows 用）。
+# 直接用官方发行镜像，不自己 curl：拿到的是官方构建，也不用维护校验和。
+# Go 版本高于 apps/runtime/go.mod 的 toolchain 行没关系：scripts/toolchains.mjs 会把
+# GOTOOLCHAIN 固定到 go1.26.9，go 命令自己按 GOPROXY 取对应工具链，这里的 go 只负责引导。
+COPY --from=go-dist /usr/local/go /usr/local/go
+COPY --from=node-dist /usr/local/bin /usr/local/bin
+COPY --from=node-dist /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=node-dist /usr/local/include/node /usr/local/include/node
+
+# 装完立刻在镜像里验一次：版本要能打印，npm 的软链要能解析到 lib/node_modules。
+RUN set -eux; \
+    go version; \
+    node --version; \
+    npm --version; \
+    test -x /usr/local/go/bin/gofmt
 
 # 非 root 用户：Electron 拒绝以 root 运行 sandbox，而 desktop 的沙箱授权又依赖 sudo -n。
 # 身份用 uid/gid 数字，不经用户名解析：基础镜像里若恰好已有同号用户，usermod -l 只改名字、

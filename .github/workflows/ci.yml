@@ -80,10 +80,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           cache: false
@@ -144,10 +140,6 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           cache: false
@@ -159,13 +151,8 @@ jobs:
           revision="$(node scripts/engine-source.mjs)"
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
-      # Go 版本来自 apps/runtime/go.mod 的 toolchain 行：发行包用哪个编译器，这里就用哪个测
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: apps/runtime/go.mod
-          check-latest: true
-          cache: false
-
+      # Go 与 Node 都内置在 monkeyai-ci 镜像里，不再由 setup-* 从 github.com/actions 下载；
+      # 编译版本仍由 apps/runtime/go.mod 的 toolchain 行经 GOTOOLCHAIN 固定成 go1.26.9。
       - name: Test the Go runtime
         run: pnpm test:runtime-go
 

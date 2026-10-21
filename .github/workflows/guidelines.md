@@ -34,11 +34,11 @@ tag 安装包上传仍为必过步骤：scripts/artifact-webdav.mjs 只在上传
 ARTIFACTS_WEBDAV_INSECURE 从同名 Secret 优先读取，兼容 Variable，只注入上传步骤；仅显式为 1 时跳过 WebDAV HTTPS 证书校验，不注入构建步骤，不修改全局 TLS 设置。
 ci 的 Linux 任务（check、quality、integration、ohos）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 ghcr.io/chaitin/monkeyai-ci:latest 的 job 容器，GITHUB_TOKEN 以 packages: read 权限拉取；ohos 改用 ohos-hap-builder 镜像，ci-image 构建任务仍在宿主机执行。
+monkeyai-ci 镜像内置 Go（golang:1.27）与 Node（node:24），quality、integration 与 desktop 的 linux-x64 因此不再跑 setup-node/setup-go——国内到 github.com/actions/go-versions 与 nodejs.org 经常断流，曾让 job 在第一步就失败。编译用的 Go 版本仍由 apps/runtime/go.mod 的 toolchain 行经 GOTOOLCHAIN 固定成 go1.26.9，由 goproxy.cn 下载到持久化的 GOMODCACHE。Windows 与 ohos 的 job 不在该镜像里，仍由各自的 setup 动作或镜像提供。
 Linux job 容器使用 --init 回收孤儿进程，避免进程退出测试被僵尸 PID 阻塞。
 日常 Windows CI 与 Windows x64 发行使用 [self-hosted, windows, x64]；macOS 双架构发行均使用 [self-hosted, macOS, ARM64]，没有 Windows ARM 构建任务。
 mac-x64 在固定 Rust 工具链（当前 1.89.0）安装 x86_64-apple-darwin target；构建保持 ARM64 Node，打包后下载同版本 x64 Electron 到 RUNNER_TEMP 并切换 x64 Node，两项原有 smoke 均经 Rosetta 执行。runner 必须预装 Rosetta，Node/Electron 架构探测失败直接阻断；不依赖保留的 ARM64 binaries，不修改共享 Electron 安装目录。
-macOS 两个目标经 matrix.proxy 走 HTTP 代理（http://10.9.255.3:8123，不能是 socks5）；job 级注入 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY，并设 ELECTRON_GET_USE_PROXY 让 @electron/get 去走代理（它默认完全不读代理变量）。Windows/Linux 的 proxy 为空串，ELECTRON_GET_USE_PROXY 也为空即 falsy，不启用代理。
-只有 HTTP CONNECT 代理能走通：builder-util 用 https-proxy-agent，@electron/get 用 undici EnvHttpProxyAgent（旧版经 global-agent），都不认 socks5，所以代理地址必须是 http://。builder-util 不读 NO_PROXY，@electron/get 会读。
+发行构建不再使用代理：matrix 里没有 proxy 字段，job 级也不注入 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY 与 ELECTRON_GET_USE_PROXY，五个目标都直连（包括两个 macOS 目标）。若将来恢复代理，注意只有 HTTP CONNECT 能走通：builder-util 用 https-proxy-agent、@electron/get 用 undici EnvHttpProxyAgent（旧版经 global-agent），都不认 socks5，且 @electron/get 默认完全不读代理变量，需要 ELECTRON_GET_USE_PROXY；builder-util 不读 NO_PROXY，@electron/get 会读。
 日常 Linux CI 将宿主机 /opt/monkeyai-ci-cache 挂载为 /ci-cache，持久化 pnpm store、Go 模块与编译缓存、Cargo 下载与工具缓存；初始化目录为当前容器用户所有，关闭 Linux pnpm/Go 的 Actions 远程缓存。Windows 与发行构建缓存策略不变。
 self-hosted runner 需支持免密 sudo（setup-chrome 装依赖），desktop 的 Linux 冒烟还需 xvfb-run。
 desktop 的 Linux job 容器禁止 Chromium 创建 namespace，设置 chrome-sandbox 的 owner/setuid 无法解决；仅资源与 payload smoke 命令显式设置 MONKEYAI_TEST_NO_SANDBOX=1，不传给打包步骤，macOS/Windows 保持默认参数，产品与发行 sandbox 保持启用。不为测试增加 SYS_ADMIN 或 privileged 容器权限。

@@ -35,28 +35,24 @@ jobs:
             artifact: mac-arm64
             arch: arm64
             unsigned: true
-            proxy: http://10.9.255.3:8123
           - os: [self-hosted, macOS, ARM64]
             target: --mac --x64
             platform: mac
             artifact: mac-x64
             arch: x64
             unsigned: true
-            proxy: http://10.9.255.3:8123
           - os: [self-hosted, windows, x64]
             target: --win --x64
             platform: win
             artifact: win-x64
             arch: x64
             unsigned: false
-            proxy: ''
           - os: [self-hosted, windows, x64]
             target: --win7
             platform: win
             artifact: win7-x64
             flavor: win7
             arch: x64
-            proxy: ''
             unsigned: false
           - os: [self-hosted, linux, x64]
             target: --linux --x64
@@ -64,15 +60,7 @@ jobs:
             artifact: linux-x64
             arch: x64
             unsigned: false
-            proxy: ''
     runs-on: ${{ matrix.os }}
-    env:
-      HTTP_PROXY: ${{ matrix.proxy }}
-      HTTPS_PROXY: ${{ matrix.proxy }}
-      ALL_PROXY: ${{ matrix.proxy }}
-      NO_PROXY: localhost,127.0.0.1
-      # @electron/get 默认不读代理环境变量；显式开启后它才走 HTTP(S)_PROXY（只支持 http 代理，不认 socks5）
-      ELECTRON_GET_USE_PROXY: ${{ matrix.proxy != '' && 'true' || '' }}
     # 注意：job 级 env 里不能引用 runner 上下文（GitHub 会判整个 workflow 无效），
     # aliyun CLI 的安装目录因此在安装步骤里现算。
     container:
@@ -93,7 +81,9 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # linux-x64 跑在 monkeyai-ci 容器里，Node 与 Go 都在镜像内；其余平台仍用 runner 的 toolcache。
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: matrix.platform != 'linux'
         with:
           node-version-file: .nvmrc
 
@@ -143,8 +133,10 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # Go 版本来自 apps/runtime/go.mod 的 toolchain 行，每个 Go 程序和本机打包用的是同一个编译器
+      # Go 版本来自 apps/runtime/go.mod 的 toolchain 行，每个 Go 程序和本机打包用的是同一个编译器；
+      # linux-x64 的 Go 在镜像内，其余平台由 setup-go 装进 runner 的 toolcache。
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        if: matrix.platform != 'linux'
         with:
           go-version-file: apps/runtime/go.mod
           check-latest: true
