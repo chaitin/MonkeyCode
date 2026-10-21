@@ -79,6 +79,41 @@ desktop 的 `MDD` 不补零（9 月 4 日是 `904`），但 versionCode 里必�
 `compatibleSdkVersion`（`build-profile.json5` 的 `6.0.0(20)`）与签名脚本的
 `-compatibleVersion 20` 必须一致，改一处就要同步改另一处。
 
+## 应用名称
+
+用户在桌面、终端、任务管理器里看到的名称来自资源 `app_name`，中文叫「百智办公」，
+英文叫 MonkeyAI —— 与界面里的产品名（`apps/desktop/src/main/locale.ts` 的 `productName`）一致。
+
+| 位置 | base（英文） | zh_CN |
+|---|---|---|
+| `AppScope/resources/*/element/string.json` 的 `app_name` | MonkeyAI | 百智办公 |
+| `electron/src/main/resources/*/element/string.json` 的 `EntryAbility_label` | MonkeyAI | 百智办公 |
+| 同上，`StatusBarEntryAbility_label`（托盘） | Application status bar | 百智办公 |
+
+以前只有 `base`，`app_name` 写死 MonkeyAI，中文系统里桌面图标与界面里的名字对不上。
+`en_US` 目录不是必需的：系统找不到对应语言就回落到 `base`。
+
+## 隐私政策
+
+上架审核要求首次启动或登录界面明确提示用户阅读隐私政策。实现方式是
+`pages/Index.ets` 的条件渲染：
+
+```
+privacyAccepted（preferences: monkeyai_privacy/accepted）
+├── false → PrivacyOverlay：ArkWeb 加载隐私政策全文 + 「同意并继续」
+└── true  → WebWindow：正常界面
+```
+
+关键点：未同意时 `WebWindow` 根本不创建，它的 `XComponent` 也就没有 `onLoad`，
+**Electron 主进程不会被拉起**。同意后 `@StorageLink` 变化驱动条件渲染切到主界面，
+不需要重启 ability。
+
+- 政策地址在 `electron/src/main/ets/util/Privacy.ets` 的 `PRIVACY_URL`
+- 状态存在应用级 preferences，卸载才清除
+- 隐私页用 **ArkWeb 的 `Web` 组件**渲染（应用市场对「渲染打开网页」的要求），
+  与本应用自身的 Electron 内容区分开
+- 隐私页没有 web 内容，自绘标题栏的拖动用 `PanGesture` + `moveWindowToAsync` 自己接
+
 ## 权限说明
 
 `web_engine/src/main/module.json5` 来自镜像里的官方版本，仓库不保存它。

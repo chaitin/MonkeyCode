@@ -10,11 +10,27 @@
     },
     {
       "name": "EntryAbility_label",
-      "value": "MonkeyAI"
+      "value": "百智办公"
     },
     {
       "name": "OpenNewWindow_label",
       "value": "打开新的窗口"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "百智办公"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "应用状态栏"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "请先阅读完整隐私政策，同意后即可开始使用。"
+    },
+    {
+      "name": "privacy_agree",
+      "value": "同意并继续"
     }
   ]
 }
