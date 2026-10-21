@@ -318,13 +318,27 @@ test('a real Authenticode signature is read with the system tools when a signed 
   const candidates = process.platform === 'win32'
     ? ['C:\\Program Files\\PowerShell\\7\\pwsh.exe', 'C:\\Program Files\\nodejs\\node.exe', 'C:\\Program Files\\Git\\cmd\\git.exe']
     : [join(homedir(), 'Library/Caches/cargo-xwin/xwin/crt/lib/x86_64/Microsoft.VisualC.STLCLR.dll')]
-  const file = candidates.find(candidate => {
-    try { return existsSync(candidate) && authenticodeTable(readFileSync(candidate)) !== null } catch { return false }
+  const checked = candidates.map(candidate => {
+    try {
+      const present = existsSync(candidate)
+      return { candidate, present, table: present && authenticodeTable(readFileSync(candidate)) !== null }
+    } catch (error) {
+      return { candidate, present: false, table: false, error: error.message }
+    }
   })
-  if (!file) { t.skip('本机没有带 Authenticode 签名的文件'); return }
-  const info = inspectSignature(file)
-  assert.equal(info.signed, true)
-  assert.ok(info.dn.get('CN'), `读不出 CN：${info.subject}`)
+  const file = checked.find(item => item.table)?.candidate
+  if (!file) { t.skip(`本机没有带 Authenticode 签名的文件：${JSON.stringify(checked)}`); return }
+  // 失败时把候选、文件、原始主题和状态全打出来：这条只在 Windows 上跑，
+  // 之前只报「读不出 CN：」加一个空串，完全看不出是哪个文件、PowerShell 报了什么。
+  let info
+  try {
+    info = inspectSignature(file)
+  } catch (error) {
+    assert.fail(`读取签名失败：file=${file} error=${error.message} candidates=${JSON.stringify(checked)}`)
+  }
+  const detail = () => `file=${file} status=${JSON.stringify(info.status)} signed=${info.signed} subject=${JSON.stringify(info.subject)} timestamped=${JSON.stringify(info.timestamped)} candidates=${JSON.stringify(checked)}`
+  assert.equal(info.signed, true, detail())
+  assert.ok(info.dn.get('CN'), '读不出 CN：' + detail())
   assert.ok(publisherMatches(info.dn.get('CN'), info.dn))
   assert.equal(typeof info.timestamped, 'boolean')
 })
