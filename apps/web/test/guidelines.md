@@ -117,7 +117,7 @@
 - `canvas-activity.test.ts`：验证节点活动快照恢复和乱序保护，运行节点拒绝修改且空闲节点的撤销/重做可用，Agent HTML 写入按实际路径关联，不锁只读工具或当前选区；并发创建与异步生成保留无关节点改动和用户新选区；迟到旧响应不撤回编辑期间用户已保存的内容；`changed` 通知重建选区对象不算用户切换选区，生成完成仍选中新结果。
 - `canvas-navigation.test.ts`：验证网页原型长页面按宽度/首屏适配、生成变长不缩小、手动滚动及视口变化不抢镜头、「合适」恢复首屏且幻灯片/混合海报不受影响；验证 Agent 修改已有节点位置/尺寸后自动适配、不停留在占位阶段的 100%、启停/内容/点选不缩放、本地拖拽与手动视图保留，以及小地图的运行中节点波纹与已完成节点标记；验证尺寸差异不丢失任何未隐藏节点、全部节点共用真实等比例投影、生成的大视频仍可点击聚焦且不修改视频引用、总范围随实际节点变化，以及单个大容器仍正常显示。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
-- `composer.test.ts`：验证草稿、附件、提交、权限、补全与队列编辑；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
+- `composer.test.ts`：验证草稿、附件、提交、权限、补全与队列编辑；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
 - `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发。
 - `connector-context.test.ts`：回归场景包括：only one valid credential is automatic; explicit selections never fall back；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
 - `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；用真实仓库检查有效默认值、取消和重试，切换账号或页面时取消。

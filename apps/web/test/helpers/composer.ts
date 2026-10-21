@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
- * [OUTPUT]: 提供输入框行为驱动器、样式、元素遍历与异步等待工具。
+ * [OUTPUT]: 提供可指定宿主与浏览器平台的输入框行为驱动器、样式、元素遍历与异步等待工具。
  * [POS]: composer 行为和布局测试共用的夹具，按测试隔离草稿与宿主回调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ export const tick = () => new Promise((resolve) => setImmediate(resolve))
 export const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 150)); await tick() }
 
 // 驱动真实组件的输入/选择/提交回调；提示浮层和原生文件对话框作为宿主边界。
-export function fixture() {
+export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
   // 草稿现在是模块级共享状态，每个夹具从干净状态开始
   drafts.clearDrafts()
   const notifications: string[] = []
@@ -46,7 +46,7 @@ export function fixture() {
   let resolveDrop = async (_files: unknown[]) => files
   let resolvePaste = async (_files: unknown[]) => files
   const host: { kind: string; platform: string; pickFiles?: () => Promise<unknown[]>; resolveDroppedFiles?: (files: unknown[]) => Promise<unknown[]>; resolvePastedFiles?: (files: unknown[]) => Promise<unknown[]> } = {
-    kind: 'electron', platform: 'darwin', pickFiles: async () => files,
+    kind: 'electron', platform, pickFiles: async () => files,
     resolveDroppedFiles: async (values) => { drops.push(values); return resolveDrop(values) },
     resolvePastedFiles: async (values) => { pastes.push(values); return resolvePaste(values) },
   }
@@ -88,11 +88,11 @@ export function fixture() {
   }
   const load = (source: string) => {
     const module = { exports: {} as any }
-    new Function('require', 'exports', 'module', source)((name: string) => {
+    new Function('require', 'exports', 'module', 'navigator', source)((name: string) => {
       if (name === '@monkeyai/protocol') return protocol
       if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
       return dependencies[name]
-    }, module.exports, module)
+    }, module.exports, module, { platform: browserPlatform })
     return module.exports
   }
   dependencies['./ComposerControls'] = load(controlsCode)
@@ -178,18 +178,21 @@ export function fixture() {
         attachmentImages: () => nodes().filter((node) => node.type === 'AttachmentImage'),
         key: (options: Record<string, unknown> = {}) => {
           let prevented = false
-          nodes()
-            .find((node) => node.type === 'textarea')
-            .props.onKeyDown({
-              key: 'Enter',
-              keyCode: 13,
-              shiftKey: false,
-              nativeEvent: {},
-              preventDefault: () => {
-                prevented = true
-              },
-              ...options,
-            })
+          const field = nodes().find((node) => node.type === 'textarea')
+          field.props.onKeyDown({
+            key: 'Enter',
+            keyCode: 13,
+            shiftKey: false,
+            ctrlKey: false,
+            altKey: false,
+            metaKey: false,
+            currentTarget: { value: field.props.value, selectionStart: field.props.value.length, selectionEnd: field.props.value.length, ownerDocument: {} },
+            nativeEvent: {},
+            preventDefault: () => {
+              prevented = true
+            },
+            ...options,
+          })
           return prevented
         },
       }

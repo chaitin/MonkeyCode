@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框与草稿逻辑，以及共享的 React 和宿主替身。
- * [OUTPUT]: 验证提交、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
+ * [OUTPUT]: 验证提交、Windows 换行、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
  * [POS]: 会话输入区行为回归；外观与展开布局由 composer-layout.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -232,6 +232,74 @@ test('Enter submits new tasks and existing conversations while respecting compos
   assert.ok(running.button('session.queue.add'))
   assert.equal(running.button('session.queue.add').props.disabled, true)
   assert.equal(running.mainButtons().length, 1)
+})
+
+test('Windows Ctrl+Enter inserts a newline at the caret or replaces the selection without submitting', async () => {
+  for (const platform of ['win32', 'web']) for (const newSession of [true, false]) {
+    const f = fixture({ platform, browserPlatform: 'Win32' })
+    const sent: string[] = []
+    const composer = f.mount('windows-newline', { newSession, onSubmit: async (text: string) => { sent.push(text) } })
+    for (const [text, start, end, expected] of [
+      ['', 0, 0, '\n'],
+      ['你好世界', 0, 0, '\n你好世界'],
+      ['你好世界', 2, 2, '你好\n世界'],
+      ['你好世界', 1, 3, '你\n界'],
+      ['你好世界', 4, 4, '你好世界\n'],
+    ] as const) {
+      composer.text(text)
+      const field = { value: text, selectionStart: start as number, selectionEnd: end as number, ownerDocument: {}, focus() {},
+        setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end } }
+      composer.input().props.ref.current = field
+      assert.equal(composer.key({ ctrlKey: true, currentTarget: field }), true)
+      await tick()
+      assert.equal(composer.input().props.value, expected)
+      assert.equal(drafts.peekDraft('windows-newline')?.text, expected)
+      assert.deepEqual([field.selectionStart, field.selectionEnd], [start + 1, start + 1])
+      assert.deepEqual(sent, [])
+    }
+    assert.equal(composer.key({ shiftKey: true }), false, 'Shift+Enter still uses native newline input')
+    composer.key()
+    await tick()
+    assert.deepEqual(sent, ['你好世界'], 'Enter still submits')
+  }
+})
+
+test('Windows Ctrl+Enter respects IME and inserts a newline before skill or file completion', async () => {
+  for (const completion of ['skill', 'file']) {
+    const sent: string[] = [], prepared: string[] = []
+    const composer = fixture({ platform: 'win32' }).mount('windows-completion-' + completion, {
+      skillCommands: [{ name: 'review', description: '', enableId: 'skill/review' }],
+      onPrepareSkill: async () => { prepared.push('review') },
+      searchFiles: async () => ({ entries: [{ path: 'src/main.ts', kind: 'file' }], indexed: 1, truncated: false }),
+      onSubmit: async (text: string) => { sent.push(text) },
+    })
+    const text = completion === 'skill' ? '/rev' : '@src'
+    composer.focus()
+    composer.text(text)
+    await settle()
+    assert.ok(completion === 'skill' ? composer.suggestions() : composer.mentions())
+    for (const options of [{ nativeEvent: { isComposing: true } }, { keyCode: 229 }, { defaultPrevented: true }]) {
+      assert.equal(composer.key({ ctrlKey: true, ...options }), false)
+      assert.equal(composer.input().props.value, text)
+    }
+    assert.equal(composer.key({ ctrlKey: true }), true)
+    await tick()
+    assert.equal(composer.input().props.value, text + '\n')
+    assert.equal(completion === 'skill' ? composer.suggestions() : composer.mentions(), undefined)
+    assert.deepEqual(sent, [])
+    assert.deepEqual(prepared, [])
+  }
+})
+
+test('Ctrl+Enter keeps submitting on macOS and Linux, including browsers', async () => {
+  for (const platform of ['darwin', 'linux', 'web']) for (const browserPlatform of ['MacIntel', 'Linux x86_64']) {
+    const sent: string[] = []
+    const composer = fixture({ platform, browserPlatform }).mount('other-platform', { onSubmit: async (text: string) => { sent.push(text) } })
+    composer.text('Send this message')
+    assert.equal(composer.key({ ctrlKey: true }), true)
+    await tick()
+    assert.deepEqual(sent, ['Send this message'])
+  }
 })
 
 test('file drops merge path metadata with existing attachments, preserve text, and do not submit', async () => {

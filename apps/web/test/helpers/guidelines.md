@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `composer.ts`：编译输入框与底栏控件，提供草稿、宿主、上传能力和交互驱动；样式按实际导入顺序合并。
+- `composer.ts`：编译输入框与底栏控件，提供草稿、可指定的宿主/浏览器平台、上传能力和交互驱动；样式按实际导入顺序合并。
 - `fake-websocket.ts`：ACP 与终端共用的可控 WebSocket；同时触发属性回调和事件监听器，记录发送帧与缓冲量。
 - `load-source.ts`：编译并加载 TS/TSX；source 通过 fileURLToPath 与 resolve 提供本机路径，解析源码别名并替换指定依赖；样式导入给空对象，png、webp 素材导入给路径串。load 会去掉 Windows 上 `URL.pathname` 带来的盘符前导斜杠（`/C:/…` → `C:/…`），否则只有 Windows job 会因 `C:\C:\…` 报 ENOENT。
 - `markdown-dom.ts`：安装隔离 DOM 与布局、可见性替身；测试结束时恢复全局对象。

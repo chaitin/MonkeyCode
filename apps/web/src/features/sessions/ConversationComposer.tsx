@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型，输入与 Escape 退出按当前界面层级执行；等待用户选择时仍可停止当前轮。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择时仍可停止当前轮。
  * [POS]: 会话输入区入口；首页三行、会话两行，类型与附件共用顶部内容区，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,6 +29,8 @@ import { ErrorCode } from '@monkeyai/protocol'
 import './composer.css'
 
 import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts'
+
+const isWindows = host.platform === 'win32' || (host.platform === 'web' && /Win/.test(navigator.platform))
 
 // dragenter/dragover 期间 files 可能为空，必须按类型识别文件拖放。
 const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.from(transfer.types).includes('Files'))
@@ -618,6 +620,15 @@ function ComposerBody({
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isWindows && event.key === 'Enter' && event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault()
+      const field = event.currentTarget
+      // 在候选确认前处理；原生编辑保留撤销历史，并通过 onChange 同步草稿。
+      if (field.ownerDocument.execCommand?.('insertText', false, '\n')) return
+      const { value, selectionStart, selectionEnd } = field
+      positionInput({ text: value.slice(0, selectionStart) + '\n' + value.slice(selectionEnd), caret: selectionStart + 1 })
+      return
+    }
     if (event.key === 'Escape' && event.repeat) { event.preventDefault(); return }
     if (event.key === 'Escape' && dragDepth.current) { event.preventDefault(); resetDrag(); return }
     if (skillMenuOpen) {
