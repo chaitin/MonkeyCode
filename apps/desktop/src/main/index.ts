@@ -32,6 +32,7 @@ import { saveFile } from './file-save'
 import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, text, trustedWindow } from './ipc'
+import { setDesignMediaOrigins } from './design-csp'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { desktopPlatform } from '../platform'
 import { isTrustedNavigation, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
@@ -437,6 +438,14 @@ function onReady(): void {
       if (!quitting) void payloadRecovery.report().catch(error => writeLog('error', 'main', `web payload recovery dialog failed: ${String(error)}`))
     },
   }))
+  // 渲染进程拿到设计资源 config 后上报 origin；CSP 在下一次 HTML 响应时生效
+  handle('design:media-origins', (args): [string[]] => {
+    const value = args[0]
+    if (!Array.isArray(value) || value.length > 8 || value.some(item => typeof item !== 'string' || item.length > 2048)) throw new Error(ErrorCode.invalidDesignOrigins)
+    return [value as string[]]
+  }, (_event, origins) => {
+    setDesignMediaOrigins(origins)
+  })
   setupOhosTitlebar()
   setupPrefs()
   setupHotkeys()

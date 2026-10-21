@@ -70,6 +70,7 @@ func (a *App) registerMethods() {
 	a.registerDirectories()
 	a.registerConfig()
 	a.registerResources()
+	a.registerDesignResources()
 	a.registerDeviceService()
 	a.registerOperations()
 	a.registerInteractionOperations()

@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bundledDesignSystemRef, bundledStyleRef, materializeDesignSystem, materializeVisualStyle } from './design-resources.ts'
+import { materializeDesignSystem, materializeVisualStyle } from './design-resources.ts'
 import { initializeDesignTask } from '../task/task.ts'
+import { createFixtureResources, designSystemRef, styleRef as fixtureStyleRef } from '../../test/resource-fixtures.ts'
+
+const resources = createFixtureResources()
 
 const temporary = (t: TestContext) => {
   const directory = mkdtempSync(join(tmpdir(), 'monkeyai-design-resources-'))
@@ -12,32 +15,42 @@ const temporary = (t: TestContext) => {
   return directory
 }
 
-test('selected visual style is materialized as a binding workspace contract', t => {
+test('selected visual style is materialized as a binding workspace contract', async t => {
   const root = temporary(t)
-  const ref = bundledStyleRef('prototype-swiss-minimal')!
-  const resource = materializeVisualStyle(root, ref)
-  assert.equal(resource.path, 'resources/styles/prototype-swiss-minimal')
+  const ref = fixtureStyleRef('prototype-swiss-minimal')
+  const resource = await materializeVisualStyle(root, ref, resources)
+  assert.match(resource.path, /^resources\/styles\/prototype-swiss-minimal_[a-f0-9]{24}$/)
   const guide = readFileSync(join(root, resource.path, 'STYLE.md'), 'utf8')
   assert.match(guide, /Selected Visual Style: Swiss minimal/)
   assert.match(guide, /Precise grid, red geometric accents, and disciplined whitespace/)
   assert.match(guide, /project's `DESIGN\.md`/)
-  assert.throws(() => materializeVisualStyle(root, { ...ref, digest: `sha256:${'0'.repeat(64)}` }), /catalog_or_has_changed/)
+  const manifest = JSON.parse(readFileSync(join(root, resource.path, 'resource.json'), 'utf8'))
+  assert.equal(manifest.catalog_id, ref.id)
+  assert.equal(manifest.content_digest, ref.digest)
+  await assert.rejects(materializeVisualStyle(root, { ...ref, digest: `sha256:${'0'.repeat(64)}` }, resources), /catalog_or_has_changed/)
 })
 
-test('selected design system materializes the complete bundled OpenDesign package', t => {
+test('selected design system materializes the remote package', async t => {
   const root = temporary(t)
-  const ref = bundledDesignSystemRef('apple')!
-  const resource = materializeDesignSystem(root, ref)
-  assert.deepEqual(resource.files, ['DESIGN.md', 'tokens.css', 'components.html'])
+  const ref = designSystemRef('apple')
+  const resource = await materializeDesignSystem(root, ref, resources)
+  assert.deepEqual(resource.files.sort(), ['DESIGN.md', 'components.html', 'tokens.css'])
   assert.match(readFileSync(join(root, resource.path, 'DESIGN.md'), 'utf8'), /Apple/i)
   assert.match(readFileSync(join(root, resource.path, 'tokens.css'), 'utf8'), /:root/)
   assert.match(readFileSync(join(root, resource.path, 'components.html'), 'utf8'), /<html/i)
-  assert.throws(() => materializeDesignSystem(root, { ...ref, version: 'catalog-stale' }), /catalog_or_has_changed/)
+  await assert.rejects(materializeDesignSystem(root, { ...ref, digest: `sha256:${'0'.repeat(64)}` }, resources), /catalog_or_has_changed/)
 })
 
-test('an initial poster task mandates independent image and text layers with optional text techniques', t => {
+test('resource directory names lower-case before replacing and never produce Windows reserved names', async (t) => {
+  assert.match((await materializeVisualStyle(temporary(t), { kind: 'style', id: 'Prototype:Big', version: 'release:rel-1', digest: `sha256:${'a'.repeat(64)}` }, {
+    ...resources,
+    detail: async () => ({ ref: { kind: 'style', id: 'Prototype:Big', version: 'release:rel-1', digest: `sha256:${'a'.repeat(64)}` }, name: 'Big', description: '', context: 'prototype' }),
+  })).path, /^resources\/styles\/prototype-big_[a-f0-9]{24}$/)
+})
+
+test('an initial poster task mandates independent image and text layers with optional text techniques', async t => {
   const cwd = temporary(t)
-  const state = initializeDesignTask(cwd, 'poster-session', {
+  const state = await initializeDesignTask(cwd, 'poster-session', {
     designType: 'image',
     designTypeSource: 'user',
     initialArtifactType: 'poster',
@@ -67,9 +80,9 @@ test('an initial poster task mandates independent image and text layers with opt
   assert.doesNotMatch(task, /Create HTML nodes with `canvas_create_html`, import workspace images/)
 })
 
-test('an initial video task requires the asynchronous media tool and a canvas video node', t => {
+test('an initial video task requires the asynchronous media tool and a canvas video node', async t => {
   const cwd = temporary(t)
-  const state = initializeDesignTask(cwd, 'video-session', {
+  const state = await initializeDesignTask(cwd, 'video-session', {
     designType: 'video',
     designTypeSource: 'user',
     initialArtifactType: 'video',
@@ -90,9 +103,9 @@ test('an initial video task requires the asynchronous media tool and a canvas vi
   assert.match(task, /Preserve normal independent media tools for explicit non-production media requests/)
 })
 
-test('design task guides result-oriented image editing without prescribing a special-case workflow', t => {
+test('design task guides result-oriented image editing without prescribing a special-case workflow', async t => {
   const cwd = temporary(t)
-  const state = initializeDesignTask(cwd, 'image-edit-session', {
+  const state = await initializeDesignTask(cwd, 'image-edit-session', {
     designType: 'image',
     designTypeSource: 'user',
     templateRef: null,
@@ -111,23 +124,23 @@ test('design task guides result-oriented image editing without prescribing a spe
   assert.doesNotMatch(task, /flat, strongly contrasting background/)
 })
 
-test('design task binds materialized style and system files into agent instructions', t => {
+test('design task binds materialized style and system files into agent instructions', async t => {
   const cwd = temporary(t)
-  const styleRef = bundledStyleRef('prototype-quiet-saas')!
-  const designSystemRef = bundledDesignSystemRef('linear-app')!
-  const state = initializeDesignTask(cwd, 'resource-session', {
+  const styleRef = fixtureStyleRef('prototype-quiet-saas')
+  const systemRef = designSystemRef('linear-app')
+  const state = await initializeDesignTask(cwd, 'resource-session', {
     designType: 'prototype',
     designTypeSource: 'user',
     templateRef: null,
-    designSystemRef,
+    designSystemRef: systemRef,
     styleRef,
     mediaModelId: null,
-  })
+  }, undefined, undefined, resources)
   const root = join(cwd, state.localDesignPath)
   const task = readFileSync(join(root, 'DESIGN_TASK.md'), 'utf8')
   const context = JSON.parse(readFileSync(join(root, 'design-context.json'), 'utf8'))
-  assert.match(task, /resources\/styles\/prototype-quiet-saas\/STYLE\.md/)
-  assert.match(task, /resources\/design-systems\/linear-app\//)
+  assert.match(task, /resources\/styles\/prototype-quiet-saas_[a-f0-9]{24}\/STYLE\.md/)
+  assert.match(task, /resources\/design-systems\/linear-app_[a-f0-9]{24}\//)
   assert.match(task, /`tokens\.css` supplies concrete tokens/)
   assert.match(task, /One canvas HTML node represents exactly one page/)
   assert.match(task, /whether the HTML container is empty or already contains content; do not copy it/)

@@ -2039,6 +2039,35 @@
       }
     },
     {
+      "name": "_monkeyai/design/resources/config",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取设计资源来源配置：respub base、本地 base 与当前快照；不含任何 secret",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/design/resources/token",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按目标申请短期设计资源 token：respub 用于 hub，monkeyai-media 仅用于本地媒体；machine_id 由 runtime 自行填充，token 只留在内存",
+      "params": {
+        "fields": {
+          "target": {
+            "enum": [
+              "respub",
+              "monkeyai-media"
+            ]
+          },
+          "refresh": {
+            "type": "boolean",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/resources/skills/packages/changed",
       "direction": "runtime→client",
       "kind": "notification",

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设计目录、内置设计系统、界面文案与共享图标。
+ * [INPUT]: 依赖设计目录、媒体 token、界面文案与共享图标。
  * [OUTPUT]: 提供设计资源选择器、风格建议与任务类别到风格范围的映射。
  * [POS]: sessions 的设计配置入口；窄输入栏收起按钮文字，完整名称保留在提示和可访问名称中。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,9 +10,10 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Layers01Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
 import type { DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
-import { loadBundledDesignSystems } from './design-system-catalog'
 import { SYSTEM_CATEGORY_ZH, SYSTEM_NAME_ZH } from './design-system-zh'
 import { useSessions } from './store'
+import { useDesignMedia } from './design-resource-media'
+import { designResourceFailure, designResourceFailureKey } from './design-resource-error'
 import './design-resource-picker.css'
 
 type Resource = 'style' | 'design-system'
@@ -48,7 +49,10 @@ function styleTypeOf(query: string): StyleContext | undefined {
 }
 
 async function loadPickerItems(load: (params?: DesignCatalogRequest) => Promise<DesignCatalog>, resource: Resource): Promise<{ items: DesignCatalogItem[]; error: string }> {
-  if (resource === 'design-system') return { items: await loadBundledDesignSystems(), error: '' }
+  if (resource === 'design-system') {
+    const result = await load({ resource: 'design-system' })
+    return { items: result.designSystems, error: result.error ?? '' }
+  }
   // 一次取齐再在本地按类型和搜索词筛选。不要把中文类型词交给服务端，否则「演示文稿」会搜空。
   const results = await Promise.all(STYLE_CONTEXTS.map(context => load({ designType: 'prototype', resource: 'style', context })))
   const seen = new Set<string>()
@@ -56,14 +60,16 @@ async function loadPickerItems(load: (params?: DesignCatalogRequest) => Promise<
   return { items: styles, error: styles.length ? '' : results.map(result => result.error).find(Boolean) ?? '' }
 }
 
-function styleThumbSrc(item: DesignCatalogItem): string {
-  return item.previewUrl?.startsWith('/design-styles/') ? item.previewUrl : `/design-styles/${item.ref.id}.webp`
+function StyleThumb({ item }: { item: DesignCatalogItem }) {
+  const media = useDesignMedia(item.previewUrl)
+  if (!media.src || media.failed) return <span className="design-resource-thumb" aria-hidden="true" />
+  return <img className="design-resource-thumb" src={media.src} alt="" onError={media.retry} />
 }
 
-function StyleThumb({ item }: { item: DesignCatalogItem }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <span className="design-resource-thumb" aria-hidden="true" />
-  return <img className="design-resource-thumb" src={styleThumbSrc(item)} alt="" onError={() => setFailed(true)} />
+function SelectedStylePreview({ item }: { item: DesignCatalogItem }) {
+  const media = useDesignMedia(item.previewUrl)
+  if (!media.src || media.failed) return null
+  return <img className="design-resource-selected-preview" src={media.src} alt="" onError={media.retry} />
 }
 
 const STYLE_TITLE_ZH: Record<string, string> = {
@@ -115,7 +121,7 @@ export function DesignStyleSuggestions({ request, designType = 'prototype', onSe
     <div className="design-style-suggestions">{suggestions.slice(batch * 3, batch * 3 + 3).map(item => {
       const display = localizedResource(item, 'style', i18n.language, designType)
       return <button type="button" key={item.ref.id} onClick={() => onSelect(item)}>
-        {item.previewUrl && <img src={`/design-styles/${item.ref.id}.webp`} alt="" loading="lazy" />}
+        <StyleThumb item={item} />
         <strong>{display.name}</strong><small>{display.description}</small>
       </button>
     })}</div>
@@ -164,11 +170,11 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
       return
     }
     let active = true
-    void loadBundledDesignSystems().then(systems => {
-      if (active) setResolvedSystem(systems.find(item => item.ref.id === selectedId) ?? null)
-    })
+    void load({ resource: 'design-system' }).then(result => {
+      if (active) setResolvedSystem(result.designSystems.find(item => item.ref.id === selectedId) ?? null)
+    }).catch(() => { if (active) setResolvedSystem(null) })
     return () => { active = false }
-  }, [resource, selectedId])
+  }, [resource, selectedId, load])
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
@@ -220,7 +226,7 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
   return <div className="design-resource-picker" ref={pickerRef} data-compact={compact || undefined}>
     <button type="button" className="design-resource-trigger" disabled={disabled} aria-expanded={open} aria-label={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} title={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} onClick={() => setOpen(value => !value)}>
       {compact && <HugeiconsIcon icon={resource === 'style' ? PaintBoardIcon : Layers01Icon} size={14} strokeWidth={1.6} className="design-resource-compact-icon" aria-hidden="true" />}
-      <span className="design-resource-summary">{effectiveSelected ? resource === 'design-system' && effectiveSelected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{effectiveSelected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <img className="design-resource-selected-preview" src={styleThumbSrc(effectiveSelected)} alt="" /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== effectiveSelected.ref.id ? selectedDisplay.name : label}</span> : label}</span>
+      <span className="design-resource-summary">{effectiveSelected ? resource === 'design-system' && effectiveSelected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{effectiveSelected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <SelectedStylePreview item={effectiveSelected} /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== effectiveSelected.ref.id ? selectedDisplay.name : label}</span> : label}</span>
       {compact && <span className="design-resource-chevron" aria-hidden="true" />}
     </button>
     {open && createPortal(<div ref={panelRef} className="design-resource-panel" data-resource={resource} style={panelStyle} role="dialog" aria-label={t('design.resource.choose', { label })}>
@@ -231,7 +237,7 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
         {STYLE_CONTEXTS.map(item => <button type="button" key={item} aria-pressed={activeType === item} onClick={() => { setTypeFilter(item); setQuery('') }}>{i18n.language.startsWith('zh') ? STYLE_TYPE_LABELS[item].zh : STYLE_TYPE_LABELS[item].en}</button>)}
       </div>}
       <div className="design-resource-list" data-columns="2" data-kind={resource}>
-        {loading ? <p>{t('design.resource.loading')}</p> : error ? <p role="alert">{error}</p> : visible.length === 0 ? <p>{t('design.resource.noMatches', { label })}</p> : visible.map(item => {
+        {loading ? <p>{t('design.resource.loading')}</p> : error ? <><p role="alert">{t('design.resourcesUnavailable', { reason: t(designResourceFailureKey(designResourceFailure(error))) })}</p>{designResourceFailure(error).detail && <p className="text-xs opacity-60">{designResourceFailure(error).detail}</p>}</> : visible.length === 0 ? <p>{t('design.resource.noMatches', { label })}</p> : visible.map(item => {
           const display = displayItem(item)
           return <button type="button" key={item.ref.id} className="design-resource-item" aria-pressed={selected?.ref.id === item.ref.id} onClick={() => { onSelect(item); setOpen(false) }}>
             {resource === 'style' ? <StyleThumb item={item} /> : <div className="design-resource-palette" aria-hidden="true">{(item.colors ?? []).slice(0, 6).map(color => <i key={color} style={{ backgroundColor: color }} />)}</div>}

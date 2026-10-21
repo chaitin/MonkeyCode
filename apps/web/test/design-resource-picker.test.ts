@@ -11,7 +11,7 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-const iconModules = { '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} }
+const iconModules = { '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {}, '@/services/design': { designCall: async () => ({ url: 'https://hub.example.com/x.png?token=t', expiresAt: '2030-01-01T00:00:00Z' }) } }
 
 test('creation picker opens a compact dropdown and closes on outside click or Escape', async t => {
   const dom = createMarkdownDom()
@@ -77,7 +77,8 @@ test('style search matches a type label instead of returning nothing', async t =
 test('design system picker resolves a saved reference into its selected system metadata', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: [] }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key === 'design.resource.system' ? 'Design system' : key }) } })
+  const systems = [{ ref: { kind: 'design-system', id: 'arc', version: 'release:r1', digest: 'sha256:saved' }, name: 'Arc Browser', description: '', colors: ['#111', '#eee', '#fc0'] }]
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: systems }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key === 'design.resource.system' ? 'Design system' : key }) } })
   const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
@@ -91,10 +92,14 @@ test('design system picker resolves a saved reference into its selected system m
   assert.ok((trigger.querySelector('.design-resource-selected-colors')?.children.length ?? 0) >= 2)
 })
 
-test('design system picker lists bundled systems, not visual styles', async t => {
+test('design system picker lists remote systems, not visual styles', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
-  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: [] }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'zh-CN' }, t: (key: string) => key === 'design.resource.system' ? '设计系统' : key }) } })
+  const systems = [
+    { ref: { kind: 'design-system', id: 'linear-app', version: 'release:r1', digest: 'sha256:a' }, name: 'Linear', description: '', category: 'product', colors: ['#000', '#fff'] },
+    { ref: { kind: 'design-system', id: 'apple', version: 'release:r1', digest: 'sha256:b' }, name: 'Apple', description: '', category: 'brand', colors: ['#111', '#eee'] },
+  ]
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: () => Promise<unknown> }) => unknown) => select({ designCatalog: async () => ({ styles: [], designSystems: systems }) }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'zh-CN' }, t: (key: string) => key === 'design.resource.system' ? '设计系统' : key }) } })
   const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
@@ -103,7 +108,7 @@ test('design system picker lists bundled systems, not visual styles', async t =>
   await React.act(async () => root.render(React.createElement(DesignResourcePicker, { resource: 'design-system', onSelect: () => {} })))
   await React.act(async () => container.querySelector<HTMLButtonElement>('.design-resource-trigger')!.click())
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 80)) })
-  assert.match(document.body.textContent ?? '', /设计系统 · 152/)
+  assert.match(document.body.textContent ?? '', /设计系统 · 2/)
   assert.match(document.body.textContent ?? '', /Linear/)
   assert.doesNotMatch(document.body.textContent ?? '', /Academic research/)
   assert.equal(document.body.querySelector('.design-resource-list')?.getAttribute('data-columns'), '2')

@@ -8,13 +8,14 @@ import { pathToFileURL } from 'node:url'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { structuredResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
-import { DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_STATE_CHANGED, DESIGN_UI_TOOLS, type CanvasMediaImportSource, type CanvasDocument, type CanvasGenerationInput, type CanvasMediaRequest, type CanvasOperation, type DesignCatalogRequest } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_STATE_CHANGED, DESIGN_UI_TOOLS, type CanvasMediaImportSource, type CanvasDocument, type CanvasGenerationInput, type CanvasMediaRequest, type CanvasOperation, type DesignCatalogRequest, type DesignResourceRef } from '@monkeyai/protocol'
 import type { DesignCanvasService } from './canvas/service.ts'
 import { CanvasGenerationService } from './canvas/generation.ts'
 import type { CanvasProductionService } from './canvas/production.ts'
 import { parseCanvasOperation } from './canvas/store.ts'
 import { errorReason } from './canvas/tools.ts'
-import { loadDesignCatalog, loadDesignCatalogDetail, type McpServerSummary } from './catalog/catalog.ts'
+import { loadDesignCatalog, loadDesignCatalogDetail, type DesignCatalogSource, type McpServerSummary } from './catalog/catalog.ts'
+import { DESIGN_NOT_CONFIGURED, type DesignResourceClient } from './catalog/resource-client.ts'
 import { runLayerAgent, type RuntimeRequest } from './layers.ts'
 import type { MediaService } from './media/media-service.ts'
 import type { DesignSessions } from './sessions.ts'
@@ -64,6 +65,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_generate_media', description: '按画布输入框提交的模型、模式、参考图与参数直接生成媒体并写回指定容器，不经过 Agent。', inputSchema: object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['image', 'video'] }, referenceNodeId: { type: 'string' }, retry: { type: 'boolean', description: '重试上一请求；已完成时取回结果，不再次提交生成。' }, prompt: { type: 'string' }, model: { type: 'string' }, mode: { type: 'string' }, references: { type: 'array', items: { type: 'object' } }, parameters: { type: 'object' } }, ['sessionId', 'nodeId', 'kind', 'prompt', 'parameters']) },
   { name: 'canvas_resume_media', description: '恢复容器原有的图片或视频生成任务，不重新提交生成。', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
   { name: 'canvas_prepare_pptx', description: '准备已提交的演示文稿页面，返回桌面端可读取的工作区相对清单路径', inputSchema: object(session, ['sessionId']) },
+  { name: 'design_resource_media', description: '按资源 ref 与媒体相对路径换取带短期 token 的完整地址；token 只出现在返回的 url 里', inputSchema: { type: 'object', properties: { ref: { type: 'object' }, path: { type: 'string' }, url: { type: 'string' }, refresh: { type: 'boolean' } }, additionalProperties: false } },
 ]
 if (UI_TOOLS.some((tool, index) => tool.name !== DESIGN_UI_TOOLS[index])) throw new Error('design UI tools out of sync with the protocol list')
 
@@ -78,6 +80,26 @@ export interface UiToolOptions {
   /** 用户自己配的 MCP 服务（判断 OhMyInspire 是否连着） */
   mcpServers(): Promise<McpServerSummary[]>
   resolveStyleChoice(sessionId: string): void
+  /** 双源设计资源目录 */
+  catalog: DesignCatalogSource
+  /** 设计资源客户端：风格/系统物化与媒体 token */
+  resources: DesignResourceClient
+  /** 当前使用的资源来源：respub 已配置则优先，其次本地，都不可用时用内置资源 */
+  source: () => Promise<'respub' | 'monkeyai' | 'bundled'>
+  /** 内置资源客户端；source 为 bundled 时使用 */
+  bundled?: DesignResourceClient
+}
+
+/** 按来源挑客户端：内置资源不分 respub/本地，统一走 bundled 实例。 */
+function pickResources(
+  options: { resources: DesignResourceClient; bundled?: DesignResourceClient },
+  origin: 'respub' | 'monkeyai' | 'bundled',
+): { client: DesignResourceClient; source: 'respub' | 'monkeyai' } {
+  if (origin === 'bundled') {
+    if (!options.bundled) throw RequestError.invalidParams({ reason: DESIGN_NOT_CONFIGURED })
+    return { client: options.bundled, source: 'monkeyai' }
+  }
+  return { client: options.resources, source: origin }
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -101,7 +123,7 @@ function operationNodeIds(operation: CanvasOperation): string[] {
 }
 
 export function uiTools(options: UiToolOptions): ToolHandler {
-  const { canvas, media, sessions } = options
+  const { canvas, media, sessions, catalog, source } = options
   canvas.activity.notify = value => options.notify(DESIGN_CANVAS_ACTIVITY, { ...value })
   const changed = (sessionId: string, result: { document: CanvasDocument; operation: CanvasOperation }) =>
     options.notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
@@ -174,8 +196,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
   }
 
   const handlers: Record<string, (args: Record<string, unknown>, context: ToolContext) => Promise<unknown>> = {
-    design_catalog: async args => loadDesignCatalog(await options.mcpServers().catch(() => []), args as DesignCatalogRequest),
-    design_catalog_detail: async args => loadDesignCatalogDetail(text(args.id, 'invalid_design_catalog_id')),
+    design_catalog: async args => loadDesignCatalog(catalog, await options.mcpServers().catch(() => []), args as DesignCatalogRequest),
+    design_catalog_detail: async args => loadDesignCatalogDetail(catalog, text(args.id, 'invalid_design_catalog_id')),
     design_state: async args => designState(await sessions.context(text(args.sessionId, 'invalid_session_id'))),
     design_style_decision: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
@@ -186,7 +208,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       if (args.decision === 'selected' && (args.styleRef === undefined || args.styleRef === null)) throw RequestError.invalidParams({ reason: 'style_ref_required' })
       const styleRef = args.decision === 'selected' ? resourceRef(args.styleRef, 'style') : null
       if (args.decision === 'selected' && !styleRef) throw RequestError.invalidParams({ reason: 'style_ref_required' })
-      persistDesignStyleDecision(context.cwd, current, args.decision, styleRef)
+      const target = pickResources(options, await source())
+      await persistDesignStyleDecision(context.cwd, current, args.decision, styleRef, target.client, target.source)
       options.resolveStyleChoice(sessionId)
       const design = designState(context)
       options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
@@ -197,7 +220,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const context = await sessions.context(sessionId)
       const current = designState(context)
       const designSystemRef = args.designSystemRef === undefined || args.designSystemRef === null ? null : resourceRef(args.designSystemRef, 'design-system')
-      persistDesignSystemSelection(context.cwd, current, designSystemRef)
+      const target = pickResources(options, await source())
+      await persistDesignSystemSelection(context.cwd, current, designSystemRef, target.client, target.source)
       const design = designState(context)
       options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
       return design
@@ -384,6 +408,18 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     },
     canvas_resume_media: async (args, context) => generations.resume(text(args.sessionId, 'invalid_session_id'), text(args.nodeId, 'invalid_canvas_node_id'), (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }),
     canvas_prepare_pptx: async args => canvas.preparePptxExport(text(args.sessionId, 'invalid_session_id')),
+    design_resource_media: async args => {
+      // 媒体地址有两种入口：按 ref + 相对 path 重新生成，或给服务端已生成的完整地址补 token。
+      if (typeof args.url === 'string') return (pickResources(options, await source())).client.mediaUrl(args.url, args.refresh === true)
+      const path = text(args.path, 'invalid_design_resource_path')
+      if (path.split('/').some(part => !part || part === '.' || part === '..')) throw RequestError.invalidParams({ reason: 'invalid_design_resource_path' })
+      const value = args.ref
+      if (!record(value) || typeof value.kind !== 'string') throw RequestError.invalidParams({ reason: 'invalid_design_resource_ref' })
+      const ref = resourceRef(value, value.kind as DesignResourceRef['kind'])
+      if (!ref) throw RequestError.invalidParams({ reason: 'invalid_design_resource_ref' })
+      const target = pickResources(options, await source())
+      return target.client.media(target.source, ref, path, args.refresh === true)
+    },
   }
 
   return async (name, args, context) => {

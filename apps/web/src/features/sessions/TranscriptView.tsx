@@ -4,6 +4,7 @@
  * [POS]: 会话转录视图；每行独立订阅消息，助手正文注入会话文件记录、文件验证与打开入口，支持追问引用早先产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useDesignMedia } from './design-resource-media'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
@@ -360,6 +361,12 @@ function splitDesignPreferenceTags(preference: string) {
   return tags.length > 0 ? tags : [preference]
 }
 
+function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
+  const media = useDesignMedia(previewUrl)
+  if (!media.src || media.failed) return null
+  return <img src={media.src} alt="" className="h-6 w-5 shrink-0 rounded object-cover" onError={media.retry} />
+}
+
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览（和输入框缩略图同一份缓存），不向执行设备要文件 */
 function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
   const { t } = useTranslation()
@@ -377,7 +384,7 @@ function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWor
     {(hasChips || files.length > 0 || images.length > 0) && <div className="flex max-w-full flex-col items-end gap-1">
       {hasChips && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {template && <div className={contextChipClass} role="group" aria-label={t('design.template')}>
-          {template.previewUrl && <img src={template.previewUrl} alt="" className="h-6 w-5 shrink-0 rounded object-cover" />}
+          <TemplateChipPreview previewUrl={template.previewUrl} />
           <span className="min-w-0 truncate">{template.name}</span>
         </div>}
         {preferenceTags.map((tag, index) => <div className={contextChipClass} role="note" aria-label={`${t('design.preference.header')} ${index + 1}`} title={tag} key={`${tag}-${index}`}>

@@ -31,6 +31,9 @@ func (a *App) registerAuth() {
 		if a.identity != nil {
 			a.identity.Logout(ctx)
 		}
+		for _, changed := range a.onCredentialsChanged {
+			changed()
+		}
 		return map[string]any{}, nil
 	})
 	a.withParams("_monkeyai/auth/credentials", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -73,6 +76,9 @@ func (a *App) registerAuth() {
 		}
 		if a.configSync != nil {
 			_ = a.configSync.Refresh(ctx)
+		}
+		for _, changed := range a.onCredentialsChanged {
+			changed()
 		}
 		a.mu.Lock()
 		a.closing = false

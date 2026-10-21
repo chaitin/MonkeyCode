@@ -41,6 +41,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     removeAccount: (id: string, options?: RemoveAccountOptions) => ipcRenderer.invoke('accounts:remove', id, options?.deleteData === true),
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
     revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
+    setDesignMediaOrigins: (origins: string[]) => ipcRenderer.invoke('design:media-origins', origins),
     exportSlideDeck: (scope, request) => ipcRenderer.invoke('workspace:export-pptx', scope, request),
     checkForUpdates: () => ipcRenderer.invoke('update:check'),
     getUpdateStatus: () => ipcRenderer.invoke('update:status'),

@@ -11,6 +11,8 @@ import type { MediaService } from '../media/media-service.ts'
 import { uiTools, UI_TOOLS } from '../ui.ts'
 import { CANVAS_TOOLS } from './tools.ts'
 import { planStoryGroup } from './story-groups.ts'
+import { designCatalogSource } from '../catalog/catalog.ts'
+import { createFixtureResources } from '../../test/resource-fixtures.ts'
 import { CanvasStore } from './store.ts'
 import { DesignCanvasService } from './service.ts'
 import { CanvasGenerationService } from './generation.ts'
@@ -80,7 +82,7 @@ async function fixture(t: { after(fn: () => void): void }, timeout: boolean | st
     return call(action, { expected_revision: current().production!.revision, ...(action === 'write' ? { expected_source_content: parent?.content } : {}), ...args }, user)
   }
   const restart = () => { production = new CanvasProductionService(new DesignCanvasService(sessions, new CanvasStore()), new CanvasGenerationService(canvas, media, sessions, changed), sessions, changed, async () => models, videoModel, imageModel) }
-  const ui = () => uiTools({ canvas, media, sessions, generations, production, request: async () => { throw new Error('unexpected_runtime_request') }, notify: () => {}, mcpServers: async () => [], resolveStyleChoice: () => {} })
+  const ui = () => uiTools({ catalog: designCatalogSource(createFixtureResources()), resources: createFixtureResources(), source: async () => 'respub', canvas, media, sessions, generations, production, request: async () => { throw new Error('unexpected_runtime_request') }, notify: () => {}, mcpServers: async () => [], resolveStyleChoice: () => {} })
   return { ui, workspace, manuscript, useSavedRoot: (node: TextCanvasNode) => { root = node }, get root() { return root }, canvas, document, current, call, revise, restart, models, videoConfig, videoModelIds, videoResult, imageSelection, imageModelCalls, requests, changes, imageQueries: () => imageQueries, setImageError: (value?: string) => { imageError = value }, counts: () => ({ submissions, resumes, images }) }
 }
 

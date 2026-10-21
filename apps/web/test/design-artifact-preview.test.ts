@@ -15,6 +15,7 @@ test('HTML preview defaults to page keyboard input and enables slide keys only e
   const shown: Array<[string, boolean]> = []
   let native: { show(area: object): Promise<void> } | undefined
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@/entities/design-canvas/html-artifact': { presentPrototypeMedia: (content: string) => content },
@@ -43,6 +44,7 @@ test('only a visible deck enables page turns, using its published slide address'
   const published = { id: 1, url: 'http://127.0.0.1:1234/files/slide' }
   const seen: Array<{ pageTurnUrl?: string; content?: React.ReactNode }> = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { pageTurnUrl?: string }) => { seen.push(props); return null } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { htmlPreview: { onPageTurn: () => () => {} } } },
@@ -72,6 +74,7 @@ test('browser preview displays full-resolution images through protected file lin
   const seen: Array<{ content?: React.ReactNode; contentTitle?: string }> = []
   const requests: Array<{ method: string; path: string }> = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; contentTitle?: string }) => { seen.push(props); return React.createElement('div', null, props.content) } },
     '@/services/acp': { connect: async () => ({ request: async (method: string, args: { path: string }) => { requests.push({ method, path: args.path }); return { url: 'http://127.0.0.1/files/original.png' } } }) },
     '@/services/host': { host: { htmlPreview: {} } },
@@ -100,6 +103,7 @@ test('multiple previewable containers without a target show the default browser 
   const browserProps: Array<{ navigation: unknown; content?: React.ReactNode; sidebar?: React.ReactNode }> = []
   const previewTargets: Array<string | undefined> = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { navigation: unknown; content?: React.ReactNode; sidebar?: React.ReactNode }) => { browserProps.push(props); return null } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
@@ -131,6 +135,7 @@ test('web prototype, PPTX and video tasks are selectable and respect the disable
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const choices: Array<{ primary: string; category?: string }> = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -206,6 +211,7 @@ test('video task loads video templates from the catalog', async t => {
     return { templates: [], designSystems: [] }
   }
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -232,6 +238,7 @@ test('prototype, PPTX, and video templates play preview video on hover and autop
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const item = { ref: { id: 'animated', kind: 'template' }, name: '动画网页', description: '', previewUrl: 'https://example.test/poster.png', previewVideoUrl: 'https://example.test/preview.mp4' }
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -254,7 +261,7 @@ test('prototype, PPTX, and video templates play preview video on hover and autop
     assert.equal(preview.querySelector('video'), null)
     await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
     const hoverVideo = preview.querySelector('video')
-    assert.equal(hoverVideo?.getAttribute('src'), item.previewVideoUrl, `${designType} cards play the catalog preview`)
+    assert.equal(hoverVideo?.getAttribute('src'), `${item.previewVideoUrl}?token=t`, `${designType} cards play the catalog preview`)
     assert.equal(hoverVideo?.muted, true)
     assert.equal(hoverVideo?.loop, true)
     await React.act(async () => preview.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })))
@@ -262,7 +269,7 @@ test('prototype, PPTX, and video templates play preview video on hover and autop
   }
   await React.act(async () => (container.querySelector('.design-example-card') as HTMLButtonElement).click())
   const detailVideo = container.querySelector<HTMLVideoElement>('.design-example-detail-media video')!
-  assert.equal(detailVideo?.getAttribute('src'), item.previewVideoUrl)
+  assert.equal(detailVideo?.getAttribute('src'), `${item.previewVideoUrl}?token=t`)
   assert.equal(detailVideo?.controls, false)
   assert.equal(detailVideo?.autoplay, true)
   assert.equal(detailVideo?.muted, true)
@@ -277,6 +284,7 @@ test('design preview pauses without remounting so browser tabs survive canvas sw
   let mounts = 0
   const focusedTargets: Array<string | undefined> = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key === 'workspace.canvas' ? '画布' : key === 'workspace.tabs.browser' ? '浏览器' : key }) },
     '@/features/workspace/BrowserPane': { BrowserPane: ({ active, surfaceNavigation }: { active: boolean; surfaceNavigation?: React.ReactNode }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }, surfaceNavigation) },
@@ -322,6 +330,7 @@ test('image slide browser preview publishes relative assets without inlining the
   const published: string[] = []
   let embedded = ''
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/services/acp': { connect: async () => ({ request: async (method: string, { path, content }: { path: string; content?: string }) => {
       if (method === '_monkeyai/workspace/publish') {
         published.push(content!)
@@ -360,6 +369,7 @@ test('slide preview and sidebar load oversized artifact images through protected
   const published: string[] = []
   const protectedUrl = 'http://127.0.0.1:3210/files/session.signature/assets/large.png'
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; sidebar?: React.ReactNode }) => React.createElement('div', null, props.sidebar, props.content) },
     '@/services/host': { host: { htmlPreview: {} } },
     '@/services/acp': { connect: async () => ({ request: async (method: string, params: { path: string; content?: string }) => {
@@ -391,6 +401,7 @@ test('prototype publication keeps local assets external when inlining would exce
   const requested: string[] = [], published: string[] = []
   const html = '<html><head></head><body><img src="assets/hero.jpg"><div style="background-image:url(assets/hero.jpg)"></div><img src="assets/product.jpg"><a href="../detail/index.html">详情</a></body></html>'
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/services/acp': { connect: async () => ({ request: async (method: string, { path, content }: { path: string; content?: string }) => {
       if (method === '_monkeyai/workspace/publish') {
         published.push(content!)
@@ -427,6 +438,7 @@ test('preview failures are visible and explicit retry republishes the page', asy
     const { createRoot } = createRequire(import.meta.url)('react-dom/client')
     let fail = true, attempts = 0
     const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
       '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; navigation: { url: string } | null; onReloadContent(): void }) => React.createElement('div', null,
         props.content ?? React.createElement('span', { 'data-preview-url': true }, props.navigation?.url),
         React.createElement('button', { 'data-reload': true, onClick: props.onReloadContent }, 'reload'),
@@ -469,6 +481,7 @@ test('a late preview failure cannot replace another conversation preview', async
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   let rejectOld: (reason: Error) => void = () => assert.fail('old request was not started')
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/services/acp': { connect: async () => ({ request: async (method: string, params: { sessionId: string }) => {
       if (params.sessionId === 'old') return new Promise((_resolve, reject) => { rejectOld = reject })
       return method.endsWith('/publish') ? { url: 'http://127.0.0.1:1234/files/current' } : { kind: 'html', content: '<main>current</main>' }
@@ -495,6 +508,7 @@ test('published browser previews add a responsive guard and never carry across c
   const published: string[] = []
   let activeSession = 'first'
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/services/acp': { connect: async () => ({ request: async (method: string, params: { sessionId: string; content?: string }) => {
       activeSession = params.sessionId
       if (method.endsWith('/publish')) {
@@ -531,6 +545,7 @@ test('prototype page selection uses fresh browser navigation and preserves autho
   ]
   const published: string[] = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/services/acp': { connect: async () => ({ request: async (method: string, params: { path: string; content?: string }) => {
       if (method.endsWith('/publish')) {
         published.push(params.content ?? '')
@@ -585,6 +600,7 @@ test('HTML slide preview identifies editable PPTX source and loads bounded artif
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const requested: string[] = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/services/acp': { connect: async () => ({ request: async (_method: string, { path }: { path: string }) => {
@@ -619,6 +635,7 @@ test('slide list appears only when a deck has pages', async t => {
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const seen: Array<{ navigation: { url: string } | null; sidebar?: React.ReactNode }> = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { navigation: { url: string } | null; sidebar?: React.ReactNode }) => {
       seen.push({ navigation: props.navigation, sidebar: props.sidebar })
       return React.createElement('div', null, props.sidebar)
@@ -655,6 +672,7 @@ test('slide preview keeps the previous frame until the next frame has loaded', a
   ]
   let readyId = 'cover'
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: ({ sidebar, content }: { sidebar?: React.ReactNode; content?: React.ReactNode }) => React.createElement('div', null, sidebar, content) },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },
@@ -699,6 +717,7 @@ test('same-slide edits and manual refresh show the newly published version, not 
   let gate: Promise<void> | undefined
   let publicationCount = 0
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { content?: React.ReactNode; onReloadContent(): void }) => React.createElement('div', null, props.content, React.createElement('button', { 'data-reload': true, onClick: props.onReloadContent }, 'reload')) },
     '@/services/host': { host: { htmlPreview: {} } },
     './SlidePageThumb': { SlidePageThumb: () => null },
@@ -751,6 +770,7 @@ test('slide preview keeps turning after the first arrow', async t => {
     { id: 'close', type: 'html', title: '结尾', entry: 'artifacts/close/index.html', slideIndex: 3, x: 0, y: 0, width: 1, height: 1, zIndex: 0 },
   ]
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: { sidebar?: React.ReactNode; content?: React.ReactNode }) => React.createElement('div', null, props.sidebar, props.content) },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'html', content: '<html></html>' }) }) },
     '@/services/host': { host: { kind: 'browser', htmlPreview: { onPageTurn: () => () => {} } } },

@@ -27,6 +27,7 @@ test('prototype style question is not rendered as a second question card', async
   }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -92,6 +93,7 @@ test('the activity line is the last thing in the running turn, after a pending q
   const useSessions = create(() => ({ dismissQuestion: async () => {} }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -227,6 +229,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
   }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     // 缩略图会读取附件；这里只关心消息流本身
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     'react-i18next': fakeTranslation(),
@@ -261,7 +264,7 @@ test('a submitting message appears as a user bubble until the authoritative echo
   assert.equal(pending()?.getAttribute('data-role'), 'user')
   assert.match(pending()!.textContent!, /First question/)
   assert.match(pending()!.textContent!, /冬季旅行手帐/)
-  assert.equal(pending()?.querySelector('img')?.getAttribute('src'), 'https://example.test/cover.png')
+  assert.equal(pending()?.querySelector('img')?.getAttribute('src'), 'https://example.test/cover.png?token=t')
   assert.match(pending()!.textContent!, /image.png/)
   assert.match(pending()!.textContent!, /session.queue.submitting/)
   assert.doesNotMatch(pending()!.textContent!, /composer.activity.preparing/)
@@ -344,6 +347,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
   const knownFiles: Record<string, unknown> = {}
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     // 缩略图会读取附件；这里只关心消息流本身
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     react: React,
@@ -466,6 +470,7 @@ test('a scroll target is honoured by the transcript after unlocking stick-to-bot
   const Scroller = ({ children }: { children?: React.ReactNode }) => React.createElement('div', { className: 'chat-scroll', ref: (el: HTMLElement | null) => { scrollRef.current = el } }, children)
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     // 缩略图会读取附件；这里只关心消息流本身
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     react: React,
@@ -533,6 +538,7 @@ test('steer footer keeps one message time while distinguishing waiting and unapp
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     // 缩略图会读取附件；这里只关心消息流本身
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
@@ -567,6 +573,7 @@ test('an accepted steer links to approvals and injected revision cards, which re
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const scrolls: string[] = []
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', { className: 'attachment-image' }, name) },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -655,6 +662,7 @@ test('user messages offer edit-and-resend while replies only offer copy', async 
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: () => null },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -690,6 +698,7 @@ test('user messages render @path references as chips that open the workspace fil
   const useSessions = create(() => ({ views: {} as Record<string, SessionView>, designCatalogDetail: async () => null }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', null, name) },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -733,6 +742,7 @@ test('office/pdf attachment chips open the workspace preview, other files stay p
   const useSessions = create(() => ({ views: {} as Record<string, SessionView>, designCatalogDetail: async () => null }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
+    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}) },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: ({ name }: { name: string }) => React.createElement('span', null, name) },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },

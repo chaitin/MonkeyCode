@@ -10,6 +10,8 @@ import { DesignCanvasService } from './service.ts'
 import type { DesignSessions } from '../sessions.ts'
 import type { MediaService } from '../media/media-service.ts'
 import { UI_TOOLS, uiTools } from '../ui.ts'
+import { designCatalogSource } from '../catalog/catalog.ts'
+import { createFixtureResources } from '../../test/resource-fixtures.ts'
 
 const group: GroupCanvasNode = { id: 'group-1', type: 'group', title: '第一幕', x: 10, y: 20, width: 300, height: 220, zIndex: 4 }
 const shot = (id: string, overrides: Partial<TextCanvasNode> = {}): TextCanvasNode => ({ id, type: 'text', title: id, content: `## ${id}\n镜头正文`, textRole: 'storyboard', contentFormat: 'markdown', x: 10, y: 20, width: 500, height: 500, zIndex: 1, fontFamily: 'Arial', fontSize: 20, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0, ...overrides })
@@ -150,7 +152,7 @@ test('UI creation persists scope immediately and generated media retains its gro
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'canvas', designType: 'video' } }) } as unknown as DesignSessions
   const service = new DesignCanvasService(sessions, store)
   await service.apply('s', { type: 'node.create', node: group })
-  const handle = uiTools({ canvas: service, sessions, media: {} as MediaService, request: async <T>() => ({} as T), notify() {}, mcpServers: async () => [], resolveStyleChoice() {} })
+  const handle = uiTools({ catalog: designCatalogSource(createFixtureResources()), resources: createFixtureResources(), source: async () => 'respub', canvas: service, sessions, media: {} as MediaService, request: async <T>() => ({} as T), notify() {}, mcpServers: async () => [], resolveStyleChoice() {} })
   const context = { headers: {}, signal: new AbortController().signal, progress: async () => {} }
   for (const name of ['canvas_create_text', 'canvas_create_video', 'canvas_create_image', 'canvas_create_html', 'canvas_create_media_project', 'canvas_import_image', 'canvas_import_video', 'canvas_import_audio']) assert.ok(UI_TOOLS.find(tool => tool.name === name)?.inputSchema.properties?.groupId)
   for (const name of ['canvas_create_text', 'canvas_create_video', 'canvas_create_image', 'canvas_create_html', 'canvas_create_media_project']) {

@@ -8,6 +8,7 @@
 - `branding.ts`：无凭据读取公开品牌根对象；禁用 HTTP 缓存，限制响应与超时，错误响应取消后返回 null；按语言给默认品牌（zh 开头为「百智办公」，其余 MonkeyAI，同一语言复用同一对象）；服务器产品名留空原样返回空串，由界面按语言兜底。
 - `browser-control.ts`：定义系统浏览器连接、授权、控制与状态订阅接口。
 - `browser-url.ts`：校验浏览器目标 URL，拒绝非网页协议。
+- `design-csp.ts`：生成 web 内容的响应头 CSP；设计资源 origin 只加入 img/media/connect，不放开脚本与默认来源。
 - `hotkeys.ts`：以物理键位规范化快捷键；宿主与前端共用匹配规则。
 - `index.ts`：导出 HostApi、可选宿主能力范围、账号、设备目录、原生文件保存、视口诊断与存储位置契约；附件携带设备引用，长期 OAuth 不进入界面；saveFile 等待选址与写入，取消返回 saved:false，浏览器版不支持；品牌查询复用 branding.ts，迁移确认只回传主进程签发的 token。固定目标端点支持票据重验；工作台选择、应用设置、账号请求和偏好广播使用独立宿主入口。原生窗口和页面共用标题栏高度。演示文稿导出可只写入工作区，或保存经内容校验的已有文件；结果标记 reused，过期或缺失时必须先生成。
 - `workspace.ts`：定义浏览器、HTML/Office 预览与终端接口，以及视图边界、状态和结构化遮挡诊断；browser.restore 只读恢复同工作台/账号/会话的已有标签，BrowserState.navigation 记录已消费导航，避免重建刷新页面。

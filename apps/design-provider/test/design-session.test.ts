@@ -9,7 +9,7 @@ import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_TOOLS
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
 import { CANVAS_TOOLS } from '../src/canvas/tools.ts'
-import { bundledDesignSystemRef, bundledStyleRef } from '../src/catalog/design-resources.ts'
+import { designSystemRef as fixtureDesignSystemRef, styleRef as fixtureStyleRef } from './resource-fixtures.ts'
 import { MEDIA_MCP_TOOLS } from '../src/media/tools.ts'
 import { designSelection } from '../src/task/task.ts'
 import { GATEWAY_KEY, eventually, selection, startDesign, until } from './harness.ts'
@@ -283,7 +283,7 @@ test('prototype style decision is recorded before generation and announced to ev
   const client = f.client('style-decision-ui')
   await client.init()
   const sessionId = await client.newSession(design())
-  const ref = bundledStyleRef('prototype-swiss-minimal')!
+  const ref = fixtureStyleRef('prototype-swiss-minimal')
   await assert.rejects(f.ui('design_style_decision', { sessionId, decision: 'selected' }), /style_ref_required/)
   const waiting = f.agentTool(sessionId, 'monkeyai-canvas', 'design_await_style_choice', {})
   const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
@@ -305,7 +305,7 @@ test('slide deck style decision is recorded and bound into the task file', async
   const client = f.client('slide-style-decision')
   await client.init()
   const sessionId = await client.newSession(design({ designType: 'slide_deck' }))
-  const ref = bundledStyleRef('deck-bento')!
+  const ref = fixtureStyleRef('deck-bento')
   const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
   assert.equal(selected.styleDecision, 'selected')
   assert.equal(selected.styleRef?.id, 'deck-bento')
@@ -334,7 +334,7 @@ test('design system changes are materialized and survive design state reloads', 
   const client = f.client('design-system-selection')
   await client.init()
   const sessionId = await client.newSession(design())
-  const ref = bundledDesignSystemRef('apple')!
+  const ref = fixtureDesignSystemRef('apple')
   const selected = await f.ui<DesignTaskState>('design_system_set', { sessionId, designSystemRef: ref })
   assert.equal(selected.designSystemRef?.id, ref.id)
   const root = join(f.workspace, selected.localDesignPath)

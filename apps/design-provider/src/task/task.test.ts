@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initializeDesignTask } from './task.ts'
 
-for (const designType of [undefined, 'slide_deck'] as const) test(`PPT instructions retain the full workflow in ${designType ?? 'general'} workspaces`, t => {
+for (const designType of [undefined, 'slide_deck'] as const) test(`PPT instructions retain the full workflow in ${designType ?? 'general'} workspaces`, async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'ppt-task-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const state = initializeDesignTask(cwd, 's', {
+  const state = await initializeDesignTask(cwd, 's', {
     ...(designType ? { designType, designTypeSource: 'user' as const } : {}),
     templateRef: null, designSystemRef: null, mediaModelId: null,
   })

@@ -4,6 +4,7 @@
  * [POS]: 远程窗口的存储与网络边界；会话数据仍由执行设备保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { webContentCsp } from './design-csp'
 import { createHash } from 'node:crypto'
 import { lstatSync, renameSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
@@ -94,6 +95,8 @@ export function deviceSession(accountId: string, target: DeviceTarget, serverUrl
     if (!(response.headers.get('Content-Type') ?? '').includes('text/html')) return response
     const headers = new Headers(response.headers)
     headers.delete('Content-Length'); headers.delete('Content-Encoding')
+    // 唯一生效的 CSP：页面 meta 已删除，这里按账号配置动态放行设计资源 origin。
+    headers.set('Content-Security-Policy', webContentCsp())
     return new Response(remoteWindowCsp(await response.text(), configuration.serverUrl), { status: response.status, headers })
   }
   desktopPlatform().registerPreviewProtocol(partition, WEB_SCHEME, async request => {

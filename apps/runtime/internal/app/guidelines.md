@@ -54,6 +54,8 @@
 - `methods_table.go`：生成全部客户端方法的参数校验，含终端四项方法；先导出协议 JSON，再运行 Go 生成器。
 - `params.go`：校验 ACP 参数类型，保留字段是否提供的区别。
 - `resources.go`：资源写入及热更新；标签与头像查询经协商数据通道读取，分组与技能上传错误保留原因码，正文不透传。
+- `design_resources.go`：注册设计资源 config/token 方法，并提供只代理 catalog JSON/ZIP 的本机桥接；路径按白名单校验，token 与媒体不经过桥接。
+- `design_resources_test.go`：桥接路径白名单、base 前缀保留与错误码不外泄的回归。
 - `sessions.go`：会话列表、历史分页、大纲、工具输出、项目与草稿；远程历史经 session 补齐文件身份。
 - `resource_writes.go`：文本资源的有界 HTTP 写入和持久小回执；保留 ETag，断线不释放执行预算，连接器凭据不进入此入口。
 - `resource_writes_test.go`：实际控制面验证大正文、重启去重、ETag 冲突、确认丢失、查询权限及断线后的预算归属。

@@ -2,12 +2,11 @@ import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { DesignTaskSelection } from '@monkeyai/protocol'
+import type { DesignResourceClient } from '../catalog/resource-client.ts'
 import { readZip } from './zip.ts'
 
-const BASE = 'https://design-prompt.app.baizhi.cloud'
 const MAX_DOWNLOAD = 100 * 1024 * 1024
 const MAX_CONTENTS = 250 * 1024 * 1024
-const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 const normalizeDigest = (value: unknown) => typeof value === 'string' ? value.replace(/^sha256:/, '').toLowerCase() : ''
 
@@ -22,45 +21,22 @@ function safePath(path: string): string {
   return path
 }
 
-async function boundedFetch(url: string, maxBytes: number, fetcher: typeof fetch): Promise<Buffer> {
-  const target = new URL(url, BASE)
-  // Download locations are supplied by the catalog, never by the model or a template file.
-  if (target.origin !== BASE || target.username || target.password) throw new Error('模板下载地址不受信任')
-  const response = await fetcher(target.href, { redirect: 'error', signal: AbortSignal.timeout(60_000) })
-  if (!response.ok) throw new Error(`模板下载失败：HTTP ${response.status}`)
-  if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('模板下载超过大小限制')
-  if (!response.body) throw new Error('模板下载内容为空')
-  const reader = response.body.getReader()
-  const chunks: Buffer[] = []
-  let size = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.length
-      if (size > maxBytes) throw new Error('模板下载超过大小限制')
-      chunks.push(Buffer.from(value))
-    }
-  } finally {
-    await reader.cancel()
-    reader.releaseLock()
-  }
-  return Buffer.concat(chunks)
-}
-
 /** Prepare selected prototype or slide-deck resources before the first agent turn; never silently fall back to blank. */
-export async function prepareDesignTemplate(cwd: string, selection: DesignTaskSelection | undefined, fetcher: typeof fetch = fetch): Promise<PreparedDesignTemplate | undefined> {
+export async function prepareDesignTemplate(cwd: string, selection: DesignTaskSelection | undefined, resources: DesignResourceClient, resourceSource: 'respub' | 'monkeyai' = 'respub'): Promise<PreparedDesignTemplate | undefined> {
   const ref = selection?.templateRef
   if ((selection?.designType !== 'prototype' && selection?.designType !== 'slide_deck') || !ref) return undefined
-  const payload: unknown = JSON.parse((await boundedFetch(`${BASE}/openapi/v1/catalog/templates/${encodeURIComponent(ref.id)}`, 4 * 1024 * 1024, fetcher)).toString('utf8'))
-  if (!record(payload) || (payload.code !== undefined && payload.code !== 0 && payload.code !== '0')) throw new Error('无法获取所选模板详情')
-  const detail = record(payload.data) ? payload.data : payload
-  if (detail.id !== ref.id || detail.asset_snapshot_id !== ref.version || normalizeDigest(detail.content_digest) !== normalizeDigest(ref.digest)) throw new Error('模板版本已变化，请重新选择模板')
-  if (detail.downloadable !== true || typeof detail.download_url !== 'string') throw new Error('所选模板没有可下载的资源包')
-  const archive = await boundedFetch(detail.download_url, MAX_DOWNLOAD, fetcher)
+  const detail = await resources.detail(resourceSource, 'template', ref.id, ref.digest)
+  if (detail.ref.id !== ref.id || normalizeDigest(detail.ref.digest) !== normalizeDigest(ref.digest)) throw new Error('模板版本已变化，请重新选择模板')
+  if (detail.downloadable !== true) throw new Error('所选模板没有可下载的资源包')
+  const downloaded = await resources.download(resourceSource, ref)
+  const archive = Buffer.from(downloaded.bytes)
+  if (archive.length > MAX_DOWNLOAD) throw new Error('模板下载超过大小限制')
+  // 容器摘要：响应 ETag 是整包 SHA-256；缺失时跳过容器比对，但仍逐文件与业务摘要校验。
+  if (downloaded.etag && /^[a-f0-9]{64}$/i.test(downloaded.etag) && downloaded.etag.toLowerCase() !== digest(archive)) throw new Error('模板资源包摘要不一致')
   const entries = readZip(archive, { maxFiles: 5000, maxBytes: MAX_CONTENTS })
   if (!entries.length) throw new Error('模板资源包为空')
   for (const entry of entries) safePath(entry.name)
+  const declared = new Map((detail.files ?? []).map(file => [safePath(file.path), file]))
   // The public API wraps bundles in catalog-template-<id>/ and may add bundled fonts.
   const wrapper = `catalog-template-${ref.id}/`
   const wrapped = entries.every(entry => entry.name.startsWith(wrapper))
@@ -70,6 +46,9 @@ export async function prepareDesignTemplate(cwd: string, selection: DesignTaskSe
     const key = file.name.normalize('NFC').toLowerCase()
     if (folded.has(key)) throw new Error('模板资源包含重复文件路径')
     folded.add(key)
+    // 逐文件摘要：以详情 files[] 为准；未列出的额外源文件只保留路径安全校验。
+    const expected = declared.get(file.name)
+    if (expected && (normalizeDigest(expected.sha256) !== digest(file.data) || expected.size !== file.data.length)) throw new Error('模板文件摘要不一致')
   }
   // Refuse existing symlink parents; each extraction gets a fresh directory and never overwrites a cache.
   let parent = cwd

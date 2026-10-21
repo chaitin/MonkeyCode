@@ -37,7 +37,7 @@ function validEndpoint(value: unknown): RuntimeEndpoint | null {
   return { httpBase: candidate.httpBase, token: candidate.token }
 }
 
-async function init(version: string, expertDir: string): Promise<void> {
+async function init(version: string, expertDir: string, debugAllowed: boolean): Promise<void> {
   const runtime = host = new CapabilityHost({
     WebSocket,
     name: 'monkeyai-design',
@@ -45,7 +45,12 @@ async function init(version: string, expertDir: string): Promise<void> {
     onSessionDeleted: sessionId => capability?.sessions.forget(sessionId),
     log,
   })
-  capability = new DesignCapability({ version, expertDir, request: (method, params) => runtime.request(method, params), endpoint: () => endpoint, log })
+  // 生产构建由宿主传 debug=false：即使环境变量存在也不读取 secret。
+  capability = new DesignCapability({
+    version, expertDir, request: (method, params) => runtime.request(method, params), endpoint: () => endpoint, log,
+    // development 与 debug 同源：未打包构建才允许读取调试 secret，也才输出设计资源请求日志。
+    ...(debugAllowed ? { development: true } : { debug: null }),
+  })
   await capability.start()
   runtime.addProvider(capability)
   if (endpoint) runtime.connect(endpoint)
@@ -53,9 +58,9 @@ async function init(version: string, expertDir: string): Promise<void> {
 }
 
 parentPort.on('message', ({ data }) => {
-  const message = (data ?? {}) as { type?: string; version?: unknown; expertDir?: unknown; endpoint?: unknown }
+  const message = (data ?? {}) as { type?: string; version?: unknown; expertDir?: unknown; endpoint?: unknown; debug?: unknown }
   if (message.type === 'init' && !capability && typeof message.version === 'string' && typeof message.expertDir === 'string') {
-    void init(message.version, message.expertDir).catch(error => { log(`start failed: ${(error as Error).message}`); process.exit(1) })
+    void init(message.version, message.expertDir, message.debug === true).catch(error => { log(`start failed: ${(error as Error).message}`); process.exit(1) })
   } else if (message.type === 'runtime') {
     endpoint = validEndpoint(message.endpoint)
     if (endpoint) host?.connect(endpoint)

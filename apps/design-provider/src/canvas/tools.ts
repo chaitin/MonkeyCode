@@ -14,7 +14,7 @@ import { MAX_CANVAS_GROUP_MEMBERS } from '@monkeyai/protocol'
 import { DesignCanvasService } from './service.ts'
 import { parseCanvasOperation } from './store.ts'
 import type { CanvasProductionService } from './production.ts'
-import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTemplates, type CatalogGet } from '../catalog/catalog.ts'
+import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTemplates, type DesignCatalogSource } from '../catalog/catalog.ts'
 
 // 引擎用的画布工具（MCP 服务 monkeyai-canvas）。会话由请求头 X-MonkeyAI-Session-ID 给出；改动经 changed 推给界面。
 
@@ -27,6 +27,11 @@ export function errorReason(error: unknown): string {
   const reason = (error as { data?: { reason?: unknown } } | null)?.data?.reason
   if (reason === 'canvas_html_too_large') return `${reason}: ${HTML_ARTIFACT_SIZE_HINT}`
   return errorDetail(error)
+}
+
+function requireCatalog(source: DesignCatalogSource | undefined): DesignCatalogSource {
+  if (!source) throw new Error('design_catalog_unavailable')
+  return source
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -228,19 +233,19 @@ export class CanvasTools {
   private readonly changed: Changed
   private readonly capture: Capture
   private readonly juryChanged: JuryChanged
-  private readonly catalogGet?: CatalogGet
+  private readonly catalog?: DesignCatalogSource
   private readonly usedLogoTemplates = new Map<string, Set<string>>()
   private readonly logoBatchPending = new Map<string, Promise<void>>()
   private readonly styleChoiceWaiters = new Map<string, Set<() => void>>()
 
-  constructor(options: { production?: CanvasProductionService; service: DesignCanvasService; session(headers: Record<string, unknown>): string; changed: Changed; capture: Capture; juryChanged: JuryChanged; catalogGet?: CatalogGet }) {
+  constructor(options: { production?: CanvasProductionService; service: DesignCanvasService; session(headers: Record<string, unknown>): string; changed: Changed; capture: Capture; juryChanged: JuryChanged; catalog?: DesignCatalogSource }) {
     this.service = options.service
     this.production = options.production
     this.session = options.session
     this.changed = options.changed
     this.capture = options.capture
     this.juryChanged = options.juryChanged
-    this.catalogGet = options.catalogGet
+    this.catalog = options.catalog
   }
 
   readonly handle: ToolHandler = async (name, args, context) => {
@@ -312,7 +317,7 @@ export class CanvasTools {
     try {
       const used = this.usedLogoTemplates.get(sessionId) ?? new Set<string>()
       const excluded = new Set([...used, ...excludeIds])
-      const pool = await loadLogoCatalogPool(this.catalogGet)
+      const pool = await loadLogoCatalogPool(requireCatalog(this.catalog))
       const seen = new Set<string>()
       const available = pool.filter(item => {
         const id = item.ref.id
@@ -330,7 +335,7 @@ export class CanvasTools {
       const templates = []
       for (const candidate of available) {
         try {
-          const detail = await loadDesignCatalogDetail(candidate.ref.id, this.catalogGet)
+          const detail = await loadDesignCatalogDetail(requireCatalog(this.catalog), candidate.ref.id)
           if (detail.examplePrompt?.trim()) {
             let previewSourcePath: string | undefined
             let previewStatus = detail.previewUrl ? 'unavailable' : 'none'
@@ -372,13 +377,13 @@ export class CanvasTools {
     if (name === 'design_catalog_search') {
       if (args.query !== undefined && (typeof args.query !== 'string' || args.query.length > 100)) throw new Error('invalid_design_catalog_query')
       if (args.page !== undefined && (typeof args.page !== 'number' || !Number.isInteger(args.page) || args.page < 1 || args.page > 100)) throw new Error('invalid_design_catalog_page')
-      const templates = await searchDesignCatalogTemplates(args.query as string ?? 'logo', args.page as number ?? 1, this.catalogGet)
+      const templates = await searchDesignCatalogTemplates(requireCatalog(this.catalog), args.query as string ?? 'logo', args.page as number ?? 1)
       return { templates }
     }
     if (name === 'design_catalog_detail') {
       if (typeof args.id !== 'string' || !args.id.trim() || args.id.length > 200) throw new Error('invalid_design_catalog_id')
       if (/^catalog-[a-f0-9]{12}$/i.test(args.id.trim())) throw new Error('invalid_design_catalog_template_id: expected templateRef.id, received a resource version')
-      return { template: await loadDesignCatalogDetail(args.id, this.catalogGet) }
+      return { template: await loadDesignCatalogDetail(requireCatalog(this.catalog), args.id as string) }
     }
     if (name === 'canvas_get_document') {
       const result = await this.service.get(sessionId)

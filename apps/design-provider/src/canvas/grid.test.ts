@@ -820,8 +820,10 @@ test('large MP4, WebM and WAV exports create canvas media without the external u
   const canvas = new DesignCanvasService(sessions, canvases)
   const project = await canvas.createMediaProject('session', { projectKind: 'video', x: 0, y: 0 })
   const { uiTools } = await import('../ui.ts')
+  const { designCatalogSource } = await import('../catalog/catalog.ts')
+  const { createFixtureResources } = await import('../../test/resource-fixtures.ts')
   let changes = 0
-  const handle = uiTools({ canvas, sessions, media: {} as import('../media/media-service.ts').MediaService, request: async <T>() => ({} as T), notify(method) { if (method === DESIGN_CANVAS_CHANGED) changes++ }, mcpServers: async () => [], resolveStyleChoice() {} })
+  const handle = uiTools({ catalog: designCatalogSource(createFixtureResources()), resources: createFixtureResources(), source: async () => 'respub', canvas, sessions, media: {} as import('../media/media-service.ts').MediaService, request: async <T>() => ({} as T), notify(method) { if (method === DESIGN_CANVAS_CHANGED) changes++ }, mcpServers: async () => [], resolveStyleChoice() {} })
   const context = { headers: {}, signal: new AbortController().signal, progress: async () => {} }
   const call = async <T>(tool: string, args: Record<string, unknown>): Promise<T> => {
     const response = await handle(tool, { sessionId: 'session', ...args }, context)

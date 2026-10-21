@@ -40,6 +40,8 @@
 - `device-connections.ts`：按设备串行申请和续期；握手拒绝当前票据时沿原连接重新核验，迟到失败不覆盖新票据；关窗暂停续期，失效连接经服务端确认后丢弃。
 - `device-directory.ts`：可信设备选择、同窗口工作台与独立窗口入口；账号请求和设置入口独立准入，本机执行及访问开关仍隔离；列表失败把原因码交给界面。
 - `device-session.ts`：按账号和完整设备键生成短分区目录，首次打开原子迁移旧目录并保留恢复记录；冲突或迁移失败拒绝空分区回退。协议走平台，CSP 跟随服务器协议；账号删除覆盖新旧目录。
+- `design-provider.ts`：设计能力进程的启动与重启；init 消息带 `debug: !app.isPackaged`，打包构建下 provider 不读取 respub 调试 secret。
+- `design-csp.ts`：保存渲染进程上报的设计资源 origin，为 HTML 响应生成唯一的响应头 CSP；页面 meta CSP 已删除，data:/blob: 与远程 origin 只进 img/media/connect。
 - `device-access.ts`：本机远程访问的可信 IPC 与状态通知；休眠前暂停、恢复后重建授权，事件按顺序提交。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。

@@ -427,6 +427,11 @@ export const MONKEYAI_METHODS = {
   resourcesConnectorsAuthorize: request<{ id: string; name: string; credentialId?: string; etag?: string }>('_monkeyai/resources/connectors/authorize', '发起连接器授权', shape({ ...byId, name: 'string', credentialId: 'string?', etag: 'string?' })),
   resourcesConnectorsAuthorization: request<{ id: string }>('_monkeyai/resources/connectors/authorization', '连接器授权状态', shape(byId)),
 
+  // ---------- 设计资源 ----------
+  // config 是唯一用固定路径拼的控制面请求；服务端默认返回的 base 即 {monkeyaiServer}/api/v1/design-resources
+  designResourcesConfig: request<Record<string, never>>('_monkeyai/design/resources/config', '读取设计资源来源配置：respub base、本地 base 与当前快照；不含任何 secret', shape({})),
+  designResourcesToken: request<{ target: 'respub' | 'monkeyai-media' }>('_monkeyai/design/resources/token', '按目标申请短期设计资源 token：respub 用于 hub，monkeyai-media 仅用于本地媒体；machine_id 由 runtime 自行填充，token 只留在内存', shape({ target: ['respub', 'monkeyai-media'], refresh: 'boolean?' })),
+
   // ---------- 运行时 → 客户端 ----------
   skillPackagesChanged: notify<SkillPackagesChanged>('_monkeyai/resources/skills/packages/changed', '技能包状态增量'),
   sessionState: notify<SessionStateNotification>('_monkeyai/session/state', '会话元信息变化（状态、标题、模型等）'),

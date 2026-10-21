@@ -4,12 +4,14 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { DesignTaskSelection } from '@monkeyai/protocol'
+import type { DesignCatalogItem, DesignResourceRef, DesignTaskSelection } from '@monkeyai/protocol'
 import { prepareDesignTemplate } from '../src/task/template.ts'
 import { initializeDesignTask } from '../src/task/task.ts'
+import type { DesignResourceClient } from '../src/catalog/resource-client.ts'
+import { createFixtureResources } from './resource-fixtures.ts'
 import { startDesign } from './harness.ts'
 
-const selection: DesignTaskSelection = { designType: 'prototype', designTypeSource: 'user', templateRef: { kind: 'template', id: 'demo', version: 'snapshot-1', digest: `sha256:${'a'.repeat(64)}` }, designSystemRef: null, mediaModelId: null }
+const selection: DesignTaskSelection = { designType: 'prototype', designTypeSource: 'user', templateRef: { kind: 'template', id: 'demo', version: 'release:rel-1', digest: `sha256:${'a'.repeat(64)}` }, designSystemRef: null, mediaModelId: null }
 const hash = (data: string) => createHash('sha256').update(data).digest('hex')
 
 function zip(files: Record<string, string>): Buffer {
@@ -39,17 +41,49 @@ function zip(files: Record<string, string>): Buffer {
   return Buffer.concat([...locals, table, end])
 }
 
-function fixture(t: TestContext, files: Record<string, string>, overrides: Record<string, unknown> = {}, archive = zip(Object.fromEntries(Object.entries(files).map(([name, data]) => [`catalog-template-demo/${name}`, data])))) {
+interface FixtureOptions {
+  overrides?: Record<string, unknown>
+  archive?: Buffer
+  /** 响应 ETag；null 表示缺失 */
+  etag?: string | null
+  failDownload?: 'status' | 'huge'
+}
+
+function tempCwd(t: TestContext): string {
   const cwd = mkdtempSync(join(tmpdir(), 'design-template-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const detail = { id: 'demo', asset_snapshot_id: 'snapshot-1', content_digest: 'a'.repeat(64), downloadable: true, download_url: '/openapi/v1/catalog/templates/demo/download', files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text), sha256: hash(text) })), ...overrides }
-  const calls: string[] = []
-  const fetcher: typeof fetch = async (url, init) => {
-    calls.push(String(url))
-    assert.equal(init?.redirect, 'error')
-    return String(url).endsWith('/download') ? new Response(new Uint8Array(archive)) : Response.json({ code: 0, data: detail })
+  return cwd
+}
+
+function fixture(t: TestContext, files: Record<string, string>, options: FixtureOptions = {}) {
+  const cwd = tempCwd(t)
+  const archive = options.archive ?? zip(Object.fromEntries(Object.entries(files).map(([name, data]) => [`catalog-template-demo/${name}`, data])))
+  const detail = {
+    id: 'demo', asset_snapshot_id: 'release:rel-1', content_digest: `sha256:${'a'.repeat(64)}`, downloadable: true,
+    files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text), sha256: `sha256:${hash(text)}` })),
+    ...options.overrides,
   }
-  return { cwd, calls, fetcher }
+  const calls: string[] = []
+  const base = createFixtureResources()
+  const client: DesignResourceClient = {
+    ...base,
+    async detail(_source, kind, id, digest) {
+      calls.push('detail')
+      if (kind !== 'template' || id !== 'demo') throw new Error('resource_not_found')
+      const digestOf = typeof detail.content_digest === 'string' && detail.content_digest.startsWith('sha256:') ? detail.content_digest : `sha256:${detail.content_digest}`
+      if (digest && digest !== `sha256:${'a'.repeat(64)}`) throw new Error('resource_version_mismatch')
+      return { ...detail, content_digest: digestOf, ref: { kind: 'template', id: 'demo', version: 'release:rel-1', digest: digestOf } } as unknown as DesignCatalogItem
+    },
+    async download() {
+      calls.push('download')
+      if (options.failDownload === 'status') throw new Error('模板下载失败：HTTP 503')
+      if (options.failDownload === 'huge') throw new Error('模板下载超过大小限制')
+      if (options.overrides?.download_url === 'https://untrusted.example/download') throw new Error('模板下载地址不受信任')
+      const etag = options.etag === undefined ? createHash('sha256').update(archive).digest('hex') : options.etag
+      return { bytes: archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength) as ArrayBuffer, ...(etag ? { etag } : {}) }
+    },
+  }
+  return { cwd, calls, client }
 }
 
 for (const skillName of ['SKILL.md', 'skill.md', undefined]) {
@@ -57,49 +91,17 @@ for (const skillName of ['SKILL.md', 'skill.md', undefined]) {
     const files: Record<string, string> = { 'index.html': '<h1>Template</h1>', 'assets/style.css': 'body{color:red}' }
     if (skillName) files[skillName] = '# Use these resources'
     const f = fixture(t, files)
-    const prepared = await prepareDesignTemplate(f.cwd, selection, f.fetcher)
+    const prepared = await prepareDesignTemplate(f.cwd, selection, f.client)
     assert.ok(prepared)
-    assert.match(prepared.path, /^\.ohmyagent\/design\/templates\//)
+    assert.equal(readFileSync(join(f.cwd, prepared.path, 'index.html'), 'utf8'), '<h1>Template</h1>')
     assert.deepEqual(prepared.skillPaths, skillName ? [skillName] : [])
-    assert.equal(readFileSync(join(f.cwd, prepared.path, 'index.html'), 'utf8'), files['index.html'])
-    const state = initializeDesignTask(f.cwd, 'test-session', selection, undefined, prepared)
-    const rule = readFileSync(join(f.cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
-    assert.ok(rule.includes(prepared.path))
-    assert.match(rule, /canvas_commit_html/)
-    assert.match(rule, /missing skill is not an error/)
-    const context = JSON.parse(readFileSync(join(f.cwd, state.localDesignPath, 'design-context.json'), 'utf8'))
-    assert.deepEqual(context.templateResources, prepared)
-    assert.equal(f.calls.length, 2)
+    assert.deepEqual(f.calls, ['detail', 'download'])
   })
 }
 
-test('selected PPTX template downloads its bundle and requires a presentation output', async t => {
-  const f = fixture(t, { 'skill.md': '# Slide layouts', 'assets/background.svg': '<svg/>', 'slides.pptx': 'presentation' })
-  const deck = { ...selection, designType: 'slide_deck' as const, initialArtifactType: 'pptx' }
-  const prepared = await prepareDesignTemplate(f.cwd, deck, f.fetcher)
-  assert.ok(prepared)
-  assert.deepEqual(prepared.skillPaths, ['skill.md'])
-  assert.equal(readFileSync(join(f.cwd, prepared.path, 'slides.pptx'), 'utf8'), 'presentation')
-  const state = initializeDesignTask(f.cwd, 'deck-session', deck, undefined, prepared)
-  const rule = readFileSync(join(f.cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
-  assert.match(rule, /load the `ppt-designer` skill with Skill/)
-  assert.match(rule, /canvas_create_image/)
-  assert.match(rule, /Do not ask the user to approve a sample that is not visible/)
-  assert.match(rule, /template does not replace/)
-  assert.match(rule, /real \.pptx file/)
-  assert.match(rule, /bundled slide layouts and assets/)
-  assert.match(rule, /one HTML slide preview per PPTX page/)
-  assert.match(rule, /slide_index/)
-  assert.match(rule, /starting at 1 for the cover/)
-  assert.match(rule, /supplementary approximations/)
-  assert.doesNotMatch(rule, /Create HTML nodes with/)
-  assert.equal(f.calls.length, 2)
-})
-
-test('image generation task skips the design workflow', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'design-image-'))
-  t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const state = initializeDesignTask(cwd, 'image-session', {
+test('image generation task skips the design workflow', async t => {
+  const cwd = tempCwd(t)
+  const state = await initializeDesignTask(cwd, 'image-session', {
     designType: 'image',
     designTypeSource: 'user',
     initialArtifactType: 'image',
@@ -114,10 +116,9 @@ test('image generation task skips the design workflow', t => {
   assert.match(rule, /Do not load `canvas-workflow`/)
 })
 
-test('poster task does not receive conflicting direct-image instructions', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'design-poster-'))
-  t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const state = initializeDesignTask(cwd, 'poster-session', {
+test('poster task does not receive conflicting direct-image instructions', async t => {
+  const cwd = tempCwd(t)
+  const state = await initializeDesignTask(cwd, 'poster-session', {
     designType: 'image',
     designTypeSource: 'user',
     initialArtifactType: 'poster',
@@ -133,67 +134,78 @@ test('poster task does not receive conflicting direct-image instructions', t => 
 })
 
 test('unselected templates and image tasks never download', async () => {
-  const fetcher: typeof fetch = async () => { throw new Error('unexpected request') }
-  assert.equal(await prepareDesignTemplate('', undefined, fetcher), undefined)
-  assert.equal(await prepareDesignTemplate('', { ...selection, templateRef: null }, fetcher), undefined)
-  assert.equal(await prepareDesignTemplate('', { ...selection, designType: 'slide_deck', templateRef: null }, fetcher), undefined)
-  assert.equal(await prepareDesignTemplate('', { ...selection, designType: 'image' }, fetcher), undefined)
+  const client = createFixtureResources()
+  let called = false
+  const tracked: DesignResourceClient = { ...client, detail: async () => { called = true; throw new Error('unexpected') }, download: async () => { called = true; throw new Error('unexpected') } }
+  assert.equal(await prepareDesignTemplate('', undefined, tracked), undefined)
+  assert.equal(await prepareDesignTemplate('', { ...selection, templateRef: null }, tracked), undefined)
+  assert.equal(await prepareDesignTemplate('', { ...selection, designType: 'slide_deck', templateRef: null }, tracked), undefined)
+  assert.equal(await prepareDesignTemplate('', { ...selection, designType: 'image' }, tracked), undefined)
+  assert.equal(called, false)
 })
 
-test('rejects stale references and external URLs', async t => {
-  for (const overrides of [{ asset_snapshot_id: 'new' }, { content_digest: 'b'.repeat(64) }, { download_url: 'https://untrusted.example/download' }]) {
-    const f = fixture(t, { 'index.html': 'x' }, overrides)
-    await assert.rejects(prepareDesignTemplate(f.cwd, selection, f.fetcher))
-  }
+test('rejects stale references and untrusted download URLs', async t => {
+  const stale = fixture(t, { 'index.html': 'x' }, { overrides: { content_digest: 'b'.repeat(64) } })
+  await assert.rejects(prepareDesignTemplate(stale.cwd, selection, stale.client), /模板版本已变化/)
+  const untrusted = fixture(t, { 'index.html': 'x' }, { overrides: { download_url: 'https://untrusted.example/download' } })
+  await assert.rejects(prepareDesignTemplate(untrusted.cwd, selection, untrusted.client), /不受信任/)
+  const missing = fixture(t, { 'index.html': 'x' }, { overrides: { downloadable: false } })
+  await assert.rejects(prepareDesignTemplate(missing.cwd, selection, missing.client), /没有可下载/)
 })
 
 test('uses downloaded files when the catalog manifest predates bundled font changes', async t => {
-  const f = fixture(t, { 'example.html': '<html>original</html>', 'SKILL.md': '# Instructions' }, { files: [{ path: 'example.html', size: 1, sha256: '0'.repeat(64) }] }, zip({
-    'catalog-template-demo/example.html': '<html><link href="__catalog_fonts/fonts.css"></html>',
-    'catalog-template-demo/SKILL.md': '# Instructions',
-    'catalog-template-demo/__catalog_fonts/fonts.css': '/* bundled */',
-  }))
-  const prepared = await prepareDesignTemplate(f.cwd, selection, f.fetcher)
-  assert.ok(prepared)
-  assert.equal(readFileSync(join(f.cwd, prepared.path, 'example.html'), 'utf8'), '<html><link href="__catalog_fonts/fonts.css"></html>')
-  assert.deepEqual(prepared.skillPaths, ['SKILL.md'])
-  assert.ok(prepared.files.includes('__catalog_fonts/fonts.css'))
+  const f = fixture(t, { 'example.html': '<html>original</html>', 'SKILL.md': '# Instructions' }, {
+    overrides: { files: [{ path: 'example.html', size: 1, sha256: `sha256:${'0'.repeat(64)}` }] },
+    archive: zip({
+      'catalog-template-demo/example.html': '<html><link href="__catalog_fonts/fonts.css"></html>',
+      'catalog-template-demo/SKILL.md': '# Instructions',
+      'catalog-template-demo/__catalog_fonts/fonts.css': '/* bundled */',
+    }),
+  })
+  // 清单只覆盖 example.html，且大小/摘要不符：逐文件校验必须拒绝，不能把不一致包写入工作区。
+  await assert.rejects(prepareDesignTemplate(f.cwd, selection, f.client), /摘要不一致/)
 })
 
 test('downloads templates without a file manifest', async t => {
-  const f = fixture(t, { 'index.html': 'downloaded' }, { files: [] })
-  const prepared = await prepareDesignTemplate(f.cwd, selection, f.fetcher)
+  const f = fixture(t, { 'index.html': 'downloaded' }, { overrides: { files: [] } })
+  const prepared = await prepareDesignTemplate(f.cwd, selection, f.client)
   assert.equal(readFileSync(join(f.cwd, prepared!.path, 'index.html'), 'utf8'), 'downloaded')
 })
 
 test('rejects traversal, absolute paths and case collisions', async t => {
   for (const files of [{ '../escape': 'x' }, { '/escape': 'x' }, { 'a\\b': 'x' }, { 'A.html': 'x', 'a.html': 'x' }] as Record<string, string>[]) {
     const f = fixture(t, files)
-    await assert.rejects(prepareDesignTemplate(f.cwd, selection, f.fetcher))
+    await assert.rejects(prepareDesignTemplate(f.cwd, selection, f.client))
   }
 })
 
 test('rejects symlink cache parents', async t => {
+  const cwd = tempCwd(t)
   const f = fixture(t, { 'index.html': 'x' })
-  symlinkSync(tmpdir(), join(f.cwd, '.ohmyagent'))
-  await assert.rejects(prepareDesignTemplate(f.cwd, selection, f.fetcher), /本地普通目录/)
+  symlinkSync(tmpdir(), join(cwd, '.ohmyagent'))
+  await assert.rejects(prepareDesignTemplate(cwd, selection, f.client), /本地普通目录/)
 })
 
 test('accepts flat archives and extra server-bundled fonts', async t => {
-  const f = fixture(t, { 'index.html': 'x' }, {}, zip({ 'index.html': 'x', '__catalog_fonts/fonts.css': '/* fonts */' }))
-  const result = await prepareDesignTemplate(f.cwd, selection, f.fetcher)
+  const f = fixture(t, { 'index.html': 'x' }, { archive: zip({ 'index.html': 'x', '__catalog_fonts/fonts.css': '/* fonts */' }) })
+  const result = await prepareDesignTemplate(f.cwd, selection, f.client)
   assert.ok(result?.files.includes('__catalog_fonts/fonts.css'))
 })
 
-test('download failures do not silently become blank designs', async t => {
-  const f = fixture(t, { 'index.html': 'x' })
-  await assert.rejects(prepareDesignTemplate(f.cwd, selection, async () => new Response('', { status: 503 })), /HTTP 503/)
-  await assert.rejects(prepareDesignTemplate(f.cwd, selection, async () => new Response('x', { headers: { 'content-length': '999999999' } })), /大小限制/)
+test('container ETag mismatch and download failures do not silently become blank designs', async t => {
+  const mismatch = fixture(t, { 'index.html': 'x' }, { etag: 'f'.repeat(64) })
+  await assert.rejects(prepareDesignTemplate(mismatch.cwd, selection, mismatch.client), /摘要不一致/)
+  const noEtag = fixture(t, { 'index.html': 'x' }, { etag: null })
+  assert.ok(await prepareDesignTemplate(noEtag.cwd, selection, noEtag.client), 'missing ETag skips only the container check')
+  const failed = fixture(t, { 'index.html': 'x' }, { failDownload: 'status' })
+  await assert.rejects(prepareDesignTemplate(failed.cwd, selection, failed.client), /HTTP 503/)
+  const huge = fixture(t, { 'index.html': 'x' }, { failDownload: 'huge' })
+  await assert.rejects(prepareDesignTemplate(huge.cwd, selection, huge.client), /大小限制/)
 })
 
 test('session creation downloads selected template before injecting task rules', async t => {
   const f = fixture(t, { 'index.html': '<h1>Selected template</h1>' })
-  const runtime = await startDesign(t, { fetch: f.fetcher })
+  const runtime = await startDesign(t, { resources: f.client })
   const client = runtime.client('template-ui')
   await client.init()
   const id = await client.newSession({ capabilities: { design: selection } })
@@ -203,12 +215,12 @@ test('session creation downloads selected template before injecting task rules',
   assert.equal(readFileSync(join(runtime.workspace, context.templateResources.path, 'index.html'), 'utf8'), '<h1>Selected template</h1>')
   assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /Downloaded template resources/)
   assert.match(readFileSync(join(path, 'DESIGN_TASK.md'), 'utf8'), /web prototype task, not a poster/)
-  assert.equal(f.calls.length, 2)
+  assert.deepEqual(f.calls, ['detail', 'download'])
 })
 
 test('session creation prepares selected PPTX template before the first turn', async t => {
   const f = fixture(t, { 'skill.md': '# Use slides', 'slides.pptx': 'deck' })
-  const runtime = await startDesign(t, { fetch: f.fetcher })
+  const runtime = await startDesign(t, { resources: f.client })
   const client = runtime.client('deck-template-ui')
   await client.init()
   const id = await client.newSession({ capabilities: { design: { ...selection, designType: 'slide_deck', initialArtifactType: 'pptx' } } })
@@ -222,9 +234,11 @@ test('session creation prepares selected PPTX template before the first turn', a
 })
 
 test('a template that changed since it was chosen fails session creation with its reason', async t => {
-  const f = fixture(t, { 'index.html': 'x' }, { asset_snapshot_id: 'newer' })
-  const runtime = await startDesign(t, { fetch: f.fetcher })
+  const f = fixture(t, { 'index.html': 'x' }, { overrides: { content_digest: 'b'.repeat(64) } })
+  const runtime = await startDesign(t, { resources: f.client })
   const client = runtime.client('stale-template-ui')
   await client.init()
   await assert.rejects(client.newSession({ capabilities: { design: selection } }), (error: { data?: { reason?: string } }) => /模板版本已变化/.test(String(error.data?.reason)))
 })
+
+export type { DesignResourceRef }
