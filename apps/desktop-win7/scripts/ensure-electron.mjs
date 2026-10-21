@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { extractArchive, windowsBsdtar } from '../../../scripts/tar-extract.mjs'
 
 const require = createRequire(import.meta.url)
 const packageFile = require.resolve('electron/package.json')
@@ -36,12 +37,10 @@ for await (const chunk of createReadStream(archive)) hash.update(chunk)
 if (hash.digest('hex') !== expected) throw new Error('Electron archive checksum mismatch')
 mkdirSync(dist, { recursive: true })
 if (platform === 'darwin') execFileSync('/usr/bin/ditto', ['-x', '-k', archive, dist], { stdio: 'inherit' })
-else if (platform === 'win32') {
-  const script = "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env:MONKEYAI_ELECTRON_ARCHIVE -DestinationPath $env:MONKEYAI_ELECTRON_DIST -Force"
-  execFileSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-    stdio: 'inherit', windowsHide: true, env: { ...process.env, MONKEYAI_ELECTRON_ARCHIVE: archive, MONKEYAI_ELECTRON_DIST: dist },
-  })
-} else execFileSync('unzip', ['-q', '-o', archive, '-d', dist], { stdio: 'inherit' })
+// zip 交给 System32 的 bsdtar：PATH 里的 tar 是 Git 的 GNU tar，不支持 zip；
+// Expand-Archive 会逐块发 Write-Progress，被重定向后序列化成成片的 CLIXML 日志。
+else if (platform === 'win32') extractArchive(archive, dist, { command: windowsBsdtar(), gzip: false })
+else execFileSync('unzip', ['-q', '-o', archive, '-d', dist], { stdio: 'inherit' })
 if (!existsSync(join(dist, binary)) || readFileSync(join(dist, 'version'), 'utf8').trim().replace(/^v/, '') !== version) throw new Error('Extracted Electron version is invalid')
 if (existsSync(join(dist, 'electron.d.ts'))) renameSync(join(dist, 'electron.d.ts'), join(root, 'electron.d.ts'))
 writeFileSync(pathFile, binary)

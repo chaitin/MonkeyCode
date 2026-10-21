@@ -20,7 +20,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `msvc-win7.test.mjs`：拒绝被改动的安装包、清单外来源、未知工具链与越界 SDK 链接。
 - `office-win7.mjs`：原生或交叉编译 Office；复用输入前校验源码、工具链、摘要和字体。
 - `office-win7.test.mjs`：验证跨主机暂存、源码/字节/字体不一致拒绝和缓存隔离。
-- `tar-extract.mjs`：Win7 构建脚本共用的解包助手：把归档复制进目标目录，用 cwd 加纯相对名调用 tar，可选 `exclude` 跳过不需要的成员（ripgrep 的 `HomebrewFormula` 是符号链接，Windows runner 默认没有创建链接的权限，留着会让整次解包失败）。
+- `tar-extract.mjs`：Win7 构建脚本共用的解包助手：把归档复制进目标目录，用 cwd 加纯相对名调用 tar，可选 `exclude` 跳过不需要的成员（ripgrep 的 `HomebrewFormula` 是符号链接，Windows runner 默认没有创建链接的权限，留着会让整次解包失败）。Windows 上 zip 走 `windowsBsdtar()`（System32 的 bsdtar，`gzip: false`）：PATH 里的 tar 是 Git 的 GNU tar，不认 zip；原来用 `Expand-Archive` 会逐块发 `Write-Progress`，被重定向后序列化成成片的 CLIXML，把构建日志淹没。
   Windows 的 GNU tar 把含冒号的参数当成 `host:path` 远程归档，`TAR_OPTIONS=--force-local` 只覆盖 `-f`、
   救不了 `-C`（实测 tar 1.35 下 `-C C:\...` 必然 Cannot open），所以参数里不能出现盘符。
 - `ripgrep-win7.mjs`：原生或交叉编译固定 ripgrep/PCRE2，验证来源后提供 Go overlay。

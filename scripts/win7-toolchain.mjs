@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { inspectWin7Imports } from './win7-imports.mjs'
+import { extractArchive, windowsBsdtar } from './tar-extract.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 export const toolchainLock = JSON.parse(readFileSync(new URL('../build/toolchains/go-win7.lock.json', import.meta.url), 'utf8'))
@@ -88,10 +89,10 @@ export async function prepareWin7Go({ cache = join(root, '.cache/toolchains'), l
   const staging = mkdtempSync(join(cache, 'go-win7-'))
   try {
     if (process.platform === 'darwin') execFileSync('/usr/bin/ditto', ['-x', '-k', archive, staging], { stdio: 'inherit' })
-    else if (process.platform === 'win32') {
-      const script = "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env:MONKEYAI_GO_ARCHIVE -DestinationPath $env:MONKEYAI_GO_STAGING -Force"
-      execFileSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'inherit', env: { ...process.env, MONKEYAI_GO_ARCHIVE: archive, MONKEYAI_GO_STAGING: staging } })
-    } else execFileSync('unzip', ['-q', archive, '-d', staging], { stdio: 'inherit' })
+    // zip 交给 System32 的 bsdtar：PATH 里的 tar 是 Git 的 GNU tar，不支持 zip；
+    // Expand-Archive 会逐块发 Write-Progress，被重定向后序列化成成片的 CLIXML 日志。
+    else if (process.platform === 'win32') extractArchive(archive, staging, { command: windowsBsdtar(), gzip: false })
+    else execFileSync('unzip', ['-q', archive, '-d', staging], { stdio: 'inherit' })
     const suffix = process.platform === 'win32' ? '.exe' : ''
     const directory = existsSync(join(staging, 'bin', 'go' + suffix)) ? staging : join(staging, 'go')
     applyRootPatch(directory)
