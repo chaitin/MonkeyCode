@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、本机文件或获准远程源、缓存、Office 转换服务和平台隔离视图。
- * [OUTPUT]: 提供 Office 预览视图、文件读取与转换请求的生命周期。
+ * [OUTPUT]: 提供跟随界面缩放的 Office 预览视图，以及文件读取与转换请求的生命周期。
  * [POS]: 桌面文档预览宿主；从工作区读取获准文件，在本机服务转换并展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,7 @@ import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { runtimeRequest } from './runtime'
 import { forwardHotkey } from './hotkeys'
+import { followUiScale } from './ui-scale'
 import { cacheGet, cachePut, cacheRemoveAccount, officeCacheKey } from './office-preview-cache'
 import { ensureOfficePreview, officePreviewEndpoint } from './office-preview-server'
 
@@ -212,6 +213,7 @@ export class OfficePreviewHost {
     if (!app.isPackaged) console.log(`[office-preview] ${url}`)
     const origin = new URL(baseUrl).origin
     const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
+    followUiScale(view.webContents)
     const preview: Preview = { ...scope, owner, ownerId: owner.id, id, view, visible: false }
     this.views.set(url, preview)
     applyColorScheme(view)

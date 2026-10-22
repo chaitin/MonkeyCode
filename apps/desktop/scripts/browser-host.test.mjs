@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖内置浏览器宿主和窗口替身。
+ * [INPUT]: 依赖内置浏览器宿主和窗口替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
  * [OUTPUT]: 验证页面键盘、焦点隔离、重载与设计页签生命周期。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -84,7 +84,7 @@ function fixture() {
   const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
   const platform = modernPlatformFixture({ WebContentsView, session })
-  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const owner = id => {
     const sent = [], listeners = {}
     const webContents = {

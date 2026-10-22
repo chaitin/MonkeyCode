@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、HTML 资源协议和快捷键转发。
- * [OUTPUT]: 导出 HtmlPreviewHost，提供预览、离屏截图、海报字体加载及字形来源核验和视图回收。
+ * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，离屏截图使用独立分区；保留海报字体核验和视图回收。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import { BrowserWindow, nativeImage, session, type NativeImage, type WebContents
 import { desktopPlatform, type NativeView } from '../platform'
 import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
+import { followUiScale } from './ui-scale'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages, type HtmlResourceLoader } from './html-preview'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -113,8 +114,9 @@ export class HtmlPreviewHost {
     if (ownerFocused && (hostFocused && !preview.owner.webContents.isFocused() || !visible && previewFocused)) preview.owner.webContents.focus()
   }
 
-  private isolated(accountId: string) {
-    const partition = 'persist:monkeyai-preview-' + accountId
+  private isolated(accountId: string, rendering = false) {
+    // Electron 22 的页面缩放按 origin/session 共享；导出使用独立分区，防止预览缩放改变产物尺寸。
+    const partition = (rendering ? 'monkeyai-preview-render-' : 'persist:monkeyai-preview-') + accountId
     const isolated = session.fromPartition(partition)
     if (!this.partitions.has(partition)) {
       desktopPlatform().registerPreviewProtocol(partition, HTML_PREVIEW_SCHEME, request => this.documents.response(request, accountId))
@@ -139,6 +141,7 @@ export class HtmlPreviewHost {
     this.evict(owner)
     const url = this.documents.create(owner.id, scope, path, content, undefined, resources)
     const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
+    followUiScale(view.webContents)
     const preview: Preview = { ...scope, owner, ownerId: owner.id, view, visible: false, pageTurns: false }
     this.views.set(url, preview)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -213,7 +216,7 @@ export class HtmlPreviewHost {
       height,
       paintWhenInitiallyHidden: true,
       webPreferences: {
-        partition: this.isolated(scope.accountId),
+        partition: this.isolated(scope.accountId, true),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,

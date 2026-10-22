@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设置页面的英文文案。
+ * [OUTPUT]: 提供 settingsEn，包含设置页面和界面大小滑块的六档文字描述。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -170,6 +170,13 @@ export const settingsEn = {
   appearance: {
     hint: 'Choose the interface theme, accent color and language. Changes take effect immediately.',
     theme: 'Theme',
+    uiScale: 'Interface size',
+    uiScaleDefault: '{{label}} (default)',
+    uiScaleSizes: { 85: 'Smallest', 90: 'Smaller', 95: 'Slightly smaller', 100: 'Standard', 110: 'Larger', 120: 'Largest' },
+    uiScaleSmall: 'Small',
+    uiScaleLarge: 'Large',
+    uiScaleReset: 'Restore default',
+    uiScaleHint: 'Resize the sidebar, conversations and workspace together. Release to apply.',
     system: 'System',
     light: 'Light',
     dark: 'Dark',

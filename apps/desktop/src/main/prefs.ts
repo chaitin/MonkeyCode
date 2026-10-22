@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 设备目录、可信工作台列表与原子文件替换。
- * [OUTPUT]: 提供设备偏好、工作台偏好广播和稳定 machine_id。
+ * [OUTPUT]: 提供设备偏好、六档显示缩放校验、工作台偏好广播和稳定 machine_id。
  * [POS]: 宿主设备身份来源；renderer 不可改写机器标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, nativeTheme } from 'electron'
 import { handle, liveWindows, none } from './ipc'
-import { normalizeCombo } from '@monkeyai/host-bridge'
+import { isUiScale, normalizeCombo } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 
 // UI 偏好由前端定义；宿主负责存取，并同步原生窗口和菜单的主题。
@@ -21,6 +21,7 @@ const file = () => join(app.getPath('userData'), 'prefs.json')
 
 // renderer 只能写这些键；`updates` 由更新控制器在主进程内写入，不经 IPC。
 const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
+  uiScale: isUiScale,
   theme: value => value === 'light' || value === 'dark' || value === 'system',
   // 主题色清单由前端定义，宿主只校验是不是一个颜色标识；认不出的值由前端退回默认色
   accent: value => typeof value === 'string' && /^[a-z]{1,32}$/.test(value),

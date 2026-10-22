@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 app-menu 与 locale 源码、Electron 替身。
- * [OUTPUT]: 验证应用菜单保留 Electron 默认结构与 role、按语言装配，并通过官网回调调用 shell。
+ * [OUTPUT]: 验证应用菜单结构、原生 role、缩放快捷键写入设备偏好、语言装配和官网回调。
  * [POS]: macOS 应用菜单文案回归；主进程没有 i18n 库，这里核对映射。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,8 +24,19 @@ function loadModule(path, dependencies = {}) {
 
 const built = []
 const opened = []
+let prefs = {}
 const electron = { Menu: { buildFromTemplate: template => ({ template }), setApplicationMenu: menu => built.push(menu.template) }, shell: { openExternal: async url => { opened.push(url) } } }
-const { applicationMenuTemplate, applyApplicationMenu } = loadModule(join(desktop, 'app-menu.ts'), { electron, './locale': loadModule(join(desktop, 'locale.ts')) })
+const { applicationMenuTemplate, applyApplicationMenu } = loadModule(join(desktop, 'app-menu.ts'), { electron, './locale': loadModule(join(desktop, 'locale.ts')), './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } } })
+
+test('zoom shortcuts use the shared settings steps, persist globally and reset to 100%', () => {
+  prefs = {}
+  const menu = applicationMenuTemplate('zh-CN', 'win32').find(item => item.role === 'viewMenu').submenu
+  const invoke = accelerator => menu.find(item => item.accelerator === accelerator).click()
+  for (const scale of [95, 90, 85, 85]) { invoke('CommandOrControl+-'); assert.equal(prefs.uiScale, scale) }
+  for (const scale of [90, 95, 100, 110, 120, 120]) { invoke('CommandOrControl+Plus'); assert.equal(prefs.uiScale, scale) }
+  invoke('CommandOrControl+0')
+  assert.equal(prefs.uiScale, 100)
+})
 
 const labels = items => items.map(item => item.label ?? item.type)
 

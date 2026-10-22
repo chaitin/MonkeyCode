@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Office 预览宿主源码、Electron 视图替身与文件传输替身。
+ * [INPUT]: 依赖 Office 预览宿主源码、Electron 视图替身与文件传输替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
  * [OUTPUT]: 验证缓存和上传流程、视图隔离、撤销、主题与数量上限。
  * [POS]: 桌面 Office 预览的宿主边界回归；子进程监督由独立测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -122,6 +122,7 @@ function fixture() {
     './office-preview-server': { ensureOfficePreview: async () => endpoint, officePreviewEndpoint: () => endpoint },
     './office-preview-cache': cache,
     './hotkeys': { forwardHotkey: () => false },
+    './ui-scale': { followUiScale() {} },
     'node:http': http.client,
     'node:https': http.client,
   })

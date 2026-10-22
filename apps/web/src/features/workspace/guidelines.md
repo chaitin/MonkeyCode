@@ -28,7 +28,7 @@
 - `HtmlPreview.tsx`：创建与撤销桌面 HTML 预览地址；浏览器端使用受限 iframe。
 - `HtmlPreviewViewport.tsx`：将 HTML 宿主接口与翻页选项接入 NativeViewport。
 - `MarkdownPreview.tsx`：展示普通 Markdown，按 frontmatter 选择隔离的 Marp 预览。
-- `NativeViewport.tsx`：同步原生视图、截图和显示决策；入场与退场的有限 CSS 动画和侧栏共用逐帧跟踪。
+- `NativeViewport.tsx`：同步原生视图、截图和显示决策；入场与退场的有限 CSS 动画和侧栏共用逐帧跟踪。 窗口 resize 时强制重新上报边界，覆盖缩放改变而固定 CSS 矩形不变的情况。
 - `OfficePreview.tsx`：本机及远程 Office 预览入口；远程签名失效单次续签，迟到视图撤销，转换失败可重试。
 - `OfficePreviewViewport.tsx`：将 Office 宿主接口接入 NativeViewport。
 - `TerminalPane.tsx`：显示目标 runtime 的终端，提供接管、创建、结束、恢复、剪贴板与清屏（macOS 上 ⌘K）；打开外部链接失败只提示，不改终端连接。

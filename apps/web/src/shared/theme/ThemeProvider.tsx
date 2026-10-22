@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖界面偏好和系统明暗模式。
- * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，向根元素应用主题和强调色。
+ * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，应用主题、强调色和原生窗口占位所需的缩放系数。
  * [POS]: 共享主题接缝；终端等内容组件读取解析后的明暗状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { uiScaleFactor } from '@monkeyai/host-bridge'
 import { usePrefs } from '@/shared/prefs/store'
 
 // 只创建一次 MediaQueryList；getSnapshot 每次渲染都会被调用，不能在里面反复 matchMedia
@@ -28,6 +29,11 @@ export function useIsDark(): boolean {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const dark = useIsDark()
   const accent = usePrefs((s) => s.accent)
+  const uiScale = usePrefs((s) => s.uiScale)
+  useLayoutEffect(() => {
+    // 页面缩放由桌面宿主执行；这里只供原生标题栏的 CSS 占位换算，不能再给 DOM 叠加 zoom。
+    document.documentElement.style.setProperty('--ui-scale', String(uiScaleFactor(uiScale)))
+  }, [uiScale])
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
   }, [dark])

@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖宿主偏好读写、广播与 Zustand。
- * [OUTPUT]: 提供界面偏好校验、恢复、保存与跨工作台同步。
+ * [OUTPUT]: 提供界面偏好（含六档界面缩放）校验、恢复、保存与跨工作台同步。
  * [POS]: Web 的设备级界面偏好，持久化由宿主承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
+import { DEFAULT_UI_SCALE, isUiScale, type UiScale } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 
 // UI 偏好在这里定义，宿主负责存取和原生界面主题同步。
@@ -24,6 +25,8 @@ const DESIGN_CHAT_WIDTH_MAX = 960
 
 export interface Prefs {
   theme: Theme
+  /** 整个应用的显示百分比；默认 100，独立于画布或文档的内容缩放。 */
+  uiScale: UiScale
   /** 强调色，与明暗模式独立组合 */
   accent: Accent
   locale: Locale
@@ -44,6 +47,7 @@ export interface Prefs {
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
+  uiScale: DEFAULT_UI_SCALE,
   accent: 'ink',
   locale: 'zh-CN',
   sidebarOpen: true,
@@ -69,6 +73,7 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   if (designChatWidth !== undefined) out.designChatWidth = designChatWidth
   for (const key of KEYS) {
     const value = raw[key]
+    if (key === 'uiScale' && !isUiScale(value)) continue
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark') continue
     // 去掉的颜色或手改的值退回默认墨色，不让根元素挂上没有色值的标识
     if (key === 'accent' && !ACCENTS.includes(value as Accent)) continue

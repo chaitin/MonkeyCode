@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议及原生恢复策略。
- * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
+ * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -52,6 +52,7 @@ import { setupAccountRequests } from './account-requests'
 import { setupDeviceDirectory } from './device-directory'
 import { deviceSession } from './device-session'
 import { DeviceWorkbench } from './device-workbench'
+import { followUiScale } from './ui-scale'
 import { DeviceWorkbenches } from './device-workbenches'
 import type { WorkspaceOwner } from './workbench-owner'
 import { currentAccount } from './accounts'
@@ -242,6 +243,7 @@ function createDeviceWorkbench(window: BrowserWindow, target: DeviceTarget): Dev
 }
 
 function configureWorkbench(win: WorkspaceOwner): void {
+  followUiScale(win.webContents)
   // 每个工作台独立校验页面导航；预览网页不取得应用 preload 或宿主权限。
   const openExternalOnly = (url: string) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)

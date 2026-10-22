@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选能力范围及原生契约，PPTX 导出返回绑定文件摘要的逐页排版校验与报告。
+ * [OUTPUT]: 提供 HostApi、共享界面缩放档位、可选能力范围及原生契约，PPTX 导出返回绑定文件摘要的逐页排版校验与报告。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,7 @@ export type { BrowserControlHost } from './browser-control'
 // 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）
 export { browserUrl } from './browser-url.ts'
 export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
+export { UI_SCALES, DEFAULT_UI_SCALE, isUiScale, uiScaleFactor, stepUiScale, type UiScale } from './ui-scale.ts'
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'

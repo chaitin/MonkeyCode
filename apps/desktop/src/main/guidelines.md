@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `ui-scale.ts`：在实际承载工作台、浏览器和 HTML/Office 预览的 WebContents 上恢复并同步界面缩放；仅使用 Electron 22 已有接口，导航重新应用、销毁释放监听。HTML 离屏导出使用独立 session，防止同源缩放影响产物尺寸；菜单缩放与设置共用偏好。
+
 - `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，普通平台继承现有环境。
 - `ohos-file-access.ts`：鸿蒙 picker 返回后固定目录授权；本机 runtime 就绪后恢复项目与会话目录授权。
 - `titlebar-ohos.ts`：鸿蒙标题栏的拖动、窗口按钮与最大化状态通道；按可信主 frame 查找窗口。
@@ -14,7 +16,7 @@
 - `device-workbenches.ts`：同窗口设备切换、可选独立窗口、应用设置返回和账号清理；一设备复用一份页面。
 
 - `accounts.ts`：串行协调账号变更并通知 runtime；协议可用时由浏览器确认返回，缺失时登录后恢复窗口；仅显式登录请求安全存储恢复指引，公开品牌 IPC 无需凭据；数据位置迁移后据各账号数据密钥能否解开决定是否删旧数据。
-- `app-menu.ts`：应用菜单照抄 Electron 默认结构与 role（快捷键靠它们），macOS 应用菜单里 About / Hide / Quit 的产品名按语言取（默认菜单用 app.name 拼，不跟 Bundle 本地化名走）；Help 放产品官网入口（与设置页「关于」同一地址，带 UTM 来源参数），系统搜索框由 role 自带。
+- `app-menu.ts`：应用菜单照抄 Electron 默认结构与 role（快捷键靠它们），macOS 应用菜单里 About / Hide / Quit 的产品名按语言取（默认菜单用 app.name 拼，不跟 Bundle 本地化名走）；Help 放产品官网入口（与设置页「关于」同一地址，带 UTM 来源参数），系统搜索框由 role 自带。 View 菜单的放大、缩小和实际大小改为写入设备级 uiScale，使用共享六档步进。
 - `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
 - `browser-host.ts`：按窗口、账号与会话托管浏览器视图；restore 只读取已展示页面与最后选中标签，不创建/导航/显示视图；显式导航消费记录随原生页保存，面板重挂载不重放旧 URL；导航开始记录聊天焦点，原生 focus 事件在下一轮按需归还，覆盖工具返回后的延迟导航；用户鼠标/按键取消旧归还意图，失焦窗口和已摘下视图不执行 focus，面板显隐也不重复聚焦。校验标签标识，生成不重名的下载路径并通知宿主。挂在窗口上的视图一加载网页，就把窗口内部的键盘输入交给它（窗口本身不失焦，用户只看到输入框光标消失），所以只有用户看得见的页面才挂载，后台页面留在窗口外：未挂载的页面照常加载和读内容，不参与绘制与输入分配。

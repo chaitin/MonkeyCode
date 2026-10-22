@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、浏览器协议与下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、已有页面只读恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
+ * [OUTPUT]: 提供 BrowserHost、全局显示缩放、已有页面只读恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面不抢键盘输入；下载落点由宿主提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ import { decryptDpapi } from './dpapi'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
+import { followUiScale } from './ui-scale'
 
 interface Page {
   scope: WorkspaceScope
@@ -161,6 +162,7 @@ export class BrowserHost {
     const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
+    followUiScale(contents)
     // 页面脚本的延迟导航在工具返回之后仍会抢原生焦点，不能只在命令完成时补救。
     contents.on('did-start-navigation', details => {
       if (details.isMainFrame) page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()

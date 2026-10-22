@@ -6,6 +6,8 @@
 
 - `powershell-environment.mjs`：复制 Windows PowerShell 子进程环境，移除所有大小写的 `PSModulePath`，避免经 Node 中转继承 PowerShell 7 模块路径；安装器的界面观察与 ACL 查询共用。
 - `powershell-environment.test.mjs`：真实子进程验证环境隔离与父环境不变；Windows 上复现模块路径缺失，并确认清理后 `Get-Acl` 重新可用。
+- `ui-scale.test.mjs`：默认 100%、六档恢复、跨工作台和预览同步、导航重新应用、重复注册与销毁回收。
+- `ui-scale-smoke.mjs`：真实 Electron 22/现代版在六档缩放和三种模拟 DPI 下核对标题栏占位、原生视图边界和逻辑视口、新页面恢复、导出分区隔离；命令为 `node apps/desktop/scripts/ui-scale-smoke.mjs`，仅写临时目录，本机内核结果不替代 Win7 实机验收。
 
 - `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
 

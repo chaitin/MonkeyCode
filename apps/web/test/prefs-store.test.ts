@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖偏好仓库与宿主替身。
- * [OUTPUT]: 验证偏好恢复、校验与保存。
+ * [OUTPUT]: 验证偏好恢复、校验与保存，包含默认 100% 和六档界面缩放的广播同步。
  * [POS]: 本机界面偏好的状态回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,21 @@ test('workspace chat side only accepts left or right', async () => {
     await store.getState().hydrate()
     assert.equal(store.getState().workspaceChatSide, expected)
   }
+})
+
+test('interface scale defaults to 100%, restores only supported choices and synchronizes between workbenches', async () => {
+  for (const value of [85, 90, 95, 100, 110, 120, undefined, null, '90', 0, 96, 125, NaN, Infinity]) {
+    const f = fixture({ uiScale: value })
+    await f.store.getState().hydrate()
+    assert.equal(f.store.getState().uiScale, [85, 90, 95, 100, 110, 120].includes(value as number) ? value : 100)
+  }
+  const f = fixture({})
+  await f.store.getState().hydrate()
+  f.store.getState().update({ uiScale: 90 })
+  assert.deepEqual(f.writes, [{ uiScale: 90 }])
+  f.listeners[0]({ uiScale: 85 })
+  assert.equal(f.store.getState().uiScale, 85)
+  assert.deepEqual(f.writes, [{ uiScale: 90 }], 'broadcasts do not write back')
 })
 
 test('saved design chat widths are restored only within supported bounds', async () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实偏好模块、临时目录与 Electron 替身。
- * [OUTPUT]: 验证偏好持久化、IPC 白名单和机器标识稳定性。
+ * [OUTPUT]: 验证偏好持久化、IPC 白名单、六档界面缩放和机器标识稳定性。
  * [POS]: 宿主设备身份与界面偏好的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,19 @@ const compile = file => ts.transpileModule(readFileSync(new URL(file, import.met
 }).outputText
 const code = compile('../src/main/prefs.ts')
 const ipcCode = compile('../src/main/ipc.ts')
+
+test('interface scale accepts exactly the six settings choices and rejects invalid patches atomically', t => {
+  const f = fixture(t, { theme: 'dark' })
+  for (const uiScale of [85, 90, 95, 100, 110, 120]) {
+    f.set({ uiScale })
+    assert.equal(f.read().uiScale, uiScale)
+    assert.equal(fixture(t, f.read()).get().uiScale, uiScale)
+  }
+  for (const uiScale of [null, '90', 0, 84, 96, 125, NaN, Infinity]) {
+    assert.throws(() => f.set({ theme: 'light', uiScale }), /invalid_prefs/)
+    assert.deepEqual(f.read(), { theme: 'dark', uiScale: 120 })
+  }
+})
 
 function fixture(t, saved) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-prefs-test-'))

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh，包含设置页面的中文文案。
+ * [OUTPUT]: 提供 settingsZh，包含设置页面和界面大小滑块的六档文字描述。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -170,6 +170,13 @@ export const settingsZh = {
   appearance: {
     hint: '选择界面主题、主题色和显示语言，修改后立即生效。',
     theme: '主题',
+    uiScale: '界面大小',
+    uiScaleDefault: '{{label}}（默认）',
+    uiScaleSizes: { 85: '最小', 90: '较小', 95: '稍小', 100: '标准', 110: '较大', 120: '最大' },
+    uiScaleSmall: '小',
+    uiScaleLarge: '大',
+    uiScaleReset: '恢复默认',
+    uiScaleHint: '侧栏、对话和工作区一起调整，松开滑块后生效。',
     system: '跟随系统',
     light: '浅色',
     dark: '深色',

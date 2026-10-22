@@ -15,6 +15,7 @@
 - `account-routing.test.ts`：账号查询不依赖远程连接；凭据写入不覆盖目标配置，刷新失败不重放保存。
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。
 - `device-switcher.browser.mjs`：真实工作台、菜单与设置点击；验证侧栏设备默认新窗口、返回本机、标题栏留白、远程动作和折叠状态，截图保存到临时目录。
+- `interface-size.browser.mjs`：真实外观设置的限宽滑块、六档文字、拖动结束提交一次、键盘调整与恢复默认；覆盖中英文、深浅主题和窄窗口，截图保存到临时目录。
 - `ui-consistency.test.ts`：页头面板入口保持可见、展开态与重复点击收起、设计对话入口隔离；目录失败重试与空态区分、不可用入口说明、减少动态效果滚动，以及实心主操作正确配对 primary / primary-foreground，避免深色主题文字失去对比度。
 - `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：完整会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题。
 - `ui-consistency.browser.mjs`：真实 Chromium 下检查完整会话圆角面板与内嵌页头、消息内部滚动及草稿区域可达性，避免只给页头套框、48px/32px/14px/16px尺寸、长标题窄栏及展开反馈，覆盖深浅主题、桌面/矮桌面/窄窗口、12px 字号下限与提示对比度、音频模态焦点循环/恢复、导出按钮空格行为与菜单边界，截图写临时目录。
@@ -207,7 +208,7 @@
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
 - `pending-messages.test.ts`：回归场景包括：compact queue supports keyboard movement, native dragging, sending and collapsing。
 - `prompt-keys.test.ts`：画布提示框的回车规则：Enter 提交、Shift+Enter 与输入法回车（含 Safari 的 229）不提交；Windows 与 Windows 浏览器上 Ctrl+Enter 在光标处换行或替换选区、经 onChange 回写，不提交半截提示词；macOS 与 Linux 的 Ctrl+Enter 照常提交。
-- `prefs-store.test.ts`：回归场景包括：saved themes agree with native appearance and invalid values default to following the system；下线或非法的主题色退回墨色；侧栏宽度只在 200–480 内恢复，拖完的宽度原样转发宿主。
+- `prefs-store.test.ts`：回归场景包括：saved themes agree with native appearance and invalid values default to following the system；下线或非法的主题色退回墨色；侧栏宽度只在 200–480 内恢复，拖完的宽度原样转发宿主。 同时覆盖六档界面缩放校验、默认 100%、持久化及工作台广播。
 - `project-sort.test.ts`：回归场景包括：a project sorts its own tasks by created or updated time in either direction, and remembers the choice。
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。

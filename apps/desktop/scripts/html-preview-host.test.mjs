@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主源码、现代平台与原生视图替身。
+ * [INPUT]: 依赖宿主源码、现代平台与原生视图替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
  * [OUTPUT]: 验证宿主生命周期、隔离与交互行为。
  * [POS]: 主进程宿主回归；平台调用经过真实现代适配器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -127,7 +127,7 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
     return image(width, height)
   } }
   const platform = modernPlatformFixture({ BrowserWindow, WebContentsView, nativeImage, session })
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { '../platform': platform, electron: platform.electron, './poster-fonts': { preparePosterFonts: async () => {} }, './poster-font-assets': { loadPosterFontCss: () => '', POSTER_FONT_FAMILIES: [] }, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { '../platform': platform, electron: platform.electron, './poster-fonts': { preparePosterFonts: async () => {} }, './poster-font-assets': { loadPosterFontCss: () => '', POSTER_FONT_FAMILIES: [] }, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
   const owner = id => {
     const added = [], removed = [], sent = [], listeners = {}
     const webContents = {
@@ -154,6 +154,15 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
   }
   return { host: new module.HtmlPreviewHost(), views, owner, resizes, jpegQualities, limit: module.MAX_PREVIEWS_PER_OWNER }
 }
+
+test('display previews and exports of the same file use different sessions so interface zoom cannot change output size', async () => {
+  const f = fixture(), owner = f.owner(1), scope = { accountId: 'account', sessionId: 'session' }
+  await f.host.create(owner, scope, 'poster.html', '<p>Poster</p>')
+  const result = await f.host.render(owner.id, scope, 'poster.html', '<p>Poster</p>', 800, 600)
+  assert.equal(f.views[0].options.webPreferences.partition, 'persist:monkeyai-preview-account')
+  assert.equal(f.views[1].options.webPreferences.partition, 'monkeyai-preview-render-account')
+  assert.deepEqual(JSON.parse(Buffer.from(result.split(',')[1], 'base64').toString()), { width: 800, height: 600 })
+})
 const scope = { accountId: 'account-a', sessionId: 'session-a' }
 const alive = views => views.filter(view => !view.destroyed).length
 
