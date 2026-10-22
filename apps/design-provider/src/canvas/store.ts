@@ -3,6 +3,7 @@ import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, m
 import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { parseProduction } from '@monkeyai/protocol'
+import { synchronizeStoryboardEdits } from './storyboard-edits.ts'
 import { VIDEO_SEQUENCE_MAX_EDGE, MAX_MEDIA_PROJECT_MASKS, MEDIA_PROJECT_BLEND_MODES, type MediaProjectBlendMode, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSequenceCanvas, type VideoSubtitle, type VideoWatermark, type MediaProjectTextStyle } from '@monkeyai/protocol'
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
@@ -519,7 +520,8 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.sourceNodeId === undefined ? {} : { sourceNodeId: value.sourceNodeId }),
       ...(value.sourceContent === undefined ? {} : { sourceContent: value.sourceContent }),
       ...(value.versions === undefined ? {} : { versions: value.versions }),
-      ...(value.production === undefined ? {} : { production: parseProduction(value.production) }),
+      ...(value.production === undefined || record(value.production) && value.production.version === 1 ? {} : { production: parseProduction(value.production) }),
+      ...(record(value.production) && value.production.version === 1 ? { archivedProduction: structuredClone(value.production) } : record(value.archivedProduction) ? { archivedProduction: structuredClone(value.archivedProduction) } : {}),
     } as CanvasNode
   }
   if (value.type === 'media-project') {
@@ -529,7 +531,12 @@ function parseNode(value: unknown): CanvasNode {
     const tracks = parseProjectTracks(value.tracks, value.projectKind)
     const calculatedDuration = tracks.flatMap(track => track.clips).reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)
     if (Math.abs(calculatedDuration - value.durationMs) > 1) fail('invalid_canvas_media_project')
-    return { ...base, type: 'media-project', projectKind: value.projectKind, durationMs: value.durationMs, tracks }
+    if (value.creationInput !== undefined) {
+      const input = value.creationInput
+      if (!record(input) || Object.keys(input).some(key => !['nodeIds', 'title'].includes(key)) || !Array.isArray(input.nodeIds) || !input.nodeIds.length || input.nodeIds.length > 200 || new Set(input.nodeIds).size !== input.nodeIds.length || typeof input.title !== 'string' || !input.title.trim() || input.title.length > 200) fail('invalid_canvas_media_project')
+      for (const id of input.nodeIds) validId(id, 'invalid_canvas_media_project')
+    }
+    return { ...base, type: 'media-project', projectKind: value.projectKind, durationMs: value.durationMs, tracks, ...(value.creationInput ? { creationInput: structuredClone(value.creationInput) as { nodeIds: string[]; title: string } } : {}) }
   }
   relativePath(value.entry, `artifacts/${value.id}/`, 'invalid_canvas_html_entry')
   if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_html_empty')
@@ -723,8 +730,13 @@ function updateNode(node: CanvasNode, patch: CanvasNodePatch, now: number): Canv
 }
 
 export function applyCanvasOperation(document: CanvasDocument, input: CanvasOperation | unknown, now = Date.now()): CanvasDocument {
+  const result = applyAtomicCanvasOperation(document, input, now)
+  return parseCanvasDocument({ ...result, nodes: synchronizeStoryboardEdits(document, result.nodes) }, document.id)
+}
+
+function applyAtomicCanvasOperation(document: CanvasDocument, input: CanvasOperation | unknown, now: number): CanvasDocument {
   const operation = parseCanvasOperation(input)
-  if (operation.type === 'node.batch') return operation.operations.reduce((current, item) => applyCanvasOperation(current, item, now), document)
+  if (operation.type === 'node.batch') return operation.operations.reduce((current, item) => applyAtomicCanvasOperation(current, item, now), document)
   const nodes = document.nodes.map(node => ({ ...node }))
   let containerLongEdges = document.containerLongEdges
   const index = 'nodeId' in operation ? nodes.findIndex(node => node.id === operation.nodeId) : -1

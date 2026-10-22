@@ -35,7 +35,7 @@ test('selected design system materializes the complete bundled OpenDesign packag
   assert.throws(() => materializeDesignSystem(root, { ...ref, version: 'catalog-stale' }), /catalog_or_has_changed/)
 })
 
-test('an initial poster task mandates the poster workflow and layered delivery', t => {
+test('an initial poster task mandates independent image and text layers with optional text techniques', t => {
   const cwd = temporary(t)
   const state = initializeDesignTask(cwd, 'poster-session', {
     designType: 'image',
@@ -54,6 +54,16 @@ test('an initial poster task mandates the poster workflow and layered delivery',
   assert.doesNotMatch(task, /returns to the canvas immediately/)
   assert.match(task, /independent image background.*transparent HTML text overlay.*`pass_through=true`/s)
   assert.match(task, /`canvas_capture_preview`.*`include_node_ids`.*`合成海报`/s)
+  assert.match(task, /Text-only posters are not allowed/)
+  assert.match(task, /Do not claim completion without all three nodes/)
+  assert.match(task, /reuse its node and artifact path.*`passThrough=true`/s)
+  assert.match(task, /Selectively apply text-layer rotation.*none is mandatory/s)
+  assert.match(task, /references\/builtin-fonts\.md/)
+  assert.match(task, /Select the title's exact built-in font family according to the theme, brand, language and actual copy/s)
+  assert.match(task, /do not force an artistic font onto every poster or use a Latin-only face for Chinese text/)
+  assert.match(task, /verifies actual text glyph sources.*not successful evidence/s)
+  assert.match(task, /Read the actual screenshot.*after changing fonts/s)
+  assert.doesNotMatch(task, /poster_mode|text_only/)
   assert.doesNotMatch(task, /Create HTML nodes with `canvas_create_html`, import workspace images/)
 })
 
@@ -71,15 +81,13 @@ test('an initial video task requires the asynchronous media tool and a canvas vi
   assert.match(task, /call `media_generate_video`.*pass its `source_path`.*to `canvas_create_video`/s)
   assert.match(task, /asynchronous video task succeeds.*video node is on the canvas/s)
   assert.match(task, /Do not fall back to an HTML animation/)
-  assert.match(task, /Create the current segment group before asking how it starts/)
-  assert.match(task, /A start option explicitly displaying concrete tasks and parameters authorizes only those tasks/)
-  assert.match(task, /Image review can combine adoption with the explicitly displayed current video request; adoption alone pauses generation/)
-  assert.match(task, /Use a separate generation question only when the concrete request was not already authorized/)
-  assert.match(task, /a whole-film request, ordinary image adoption, or another segment's authorization does not authorize this video/)
-  assert.match(task, /Do not require previous acceptance, other segment completion, whole-film sealing or the whole-film workflow/)
-  assert.match(task, /Immediately put each generated video in its segment group for playback/)
-  assert.match(task, /The user decides acceptance, changes, or a reshoot/)
-  assert.match(task, /Never discard, change the staging, or regenerate unseen material/)
+  assert.match(task, /Storyboard creation stops at saved, reviewed storyboard text/)
+  assert.match(task, /Video creation from storyboards and segment-card production controls are removed/)
+  assert.match(task, /preserve media, historical input\/review data, supplier requests and edited projects/)
+  assert.match(task, /query unknown original tasks by their original IDs, at most once per user continuation/)
+  assert.match(task, /never create a replacement paid submission or claim that reading a task authorizes generation/)
+  assert.match(task, /Do not manufacture acceptance or tail frames, automatically continue into other segments/)
+  assert.match(task, /Preserve normal independent media tools for explicit non-production media requests/)
 })
 
 test('design task guides result-oriented image editing without prescribing a special-case workflow', t => {

@@ -83,7 +83,7 @@ test('基础文字控件实际更新预览，撤销重做及保存保留样式',
   await click('水平居中')
   assert.equal(overlay().style.left, '50%')
   assert.equal(overlay().style.top, '80%', '单轴居中保留另一轴')
-  await click('保存工程')
+  await click('保存')
   const style = (saved[0]!.clips[0] as any).style
   assert.deepEqual([style.fontWeight, style.fontStyle, style.textDecoration, style.strokeWidth, style.shadowOffsetX, style.shadowBlur, style.x, style.y], [700, 'italic', 'underline', 4, 10, 8, .5, .8])
   assert.equal(clip.style.fontWeight, 400, '不改写传入的工程')
@@ -190,7 +190,7 @@ test('adjustment gestures update the paused stage immediately and commit one und
   assert.match(host.querySelector<HTMLElement>('.media-project-visual-transform')!.style.transform, /rotate\(0deg\)/)
   assert.equal(button('撤销').disabled, true, '拖动多个数值只留一条撤销记录')
   await React.act(async () => button('重做').click())
-  await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存工程')!.click())
+  await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!.click())
   assert.equal((saved[0]!.clips[0] as MediaProjectMediaClip).transform?.rotation, 60)
   assert.equal(visual.transform, undefined, '不修改原工程素材')
 })

@@ -33,7 +33,9 @@ export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput,
     const parent = byId.get(ancestor.sourceNodeId ?? '')
     ancestor = parent?.type === 'text' ? parent : undefined
   }
-  if (ancestor?.id !== source.id) return fail()
+  // 视频任务引用原分镜的输入快照，分镜的来源链不会改挂到新任务；仅允许已登记的快照用于定位。
+  const importedPlacement = input.kind === 'clips' && source.production?.kind === 'video' && source.production.jobs.some(job => job.kind === 'storyboard' && job.inputContent !== undefined && job.nodeId === placement.id)
+  if (ancestor?.id !== source.id && !importedPlacement) return fail()
   const nodes = input.node_ids.map(id => {
     const node = byId.get(id)
     if (!node) return fail()
@@ -61,7 +63,7 @@ export function planStoryGroup(document: CanvasDocument, input: StoryGroupInput,
   const excluded = new Set(added.map(node => node.id))
   const group: GroupCanvasNode = existing ?? {
     id, type: 'group', title: `${source.title?.trim().slice(0, 100) || '短剧'} · ${input.kind === 'clips' ? input.segment_title?.trim() || GROUP_LABELS.clips : GROUP_LABELS[input.kind]}`,
-    ...(input.kind === 'clips'
+    ...(['storyboards', 'clips'].includes(input.kind)
       ? textGridPosition(document.nodes.filter(node => !node.groupId && !excluded.has(node.id)), { x: anchor.x, y: anchor.y + anchor.height + 48 }, { width: 300, height: 220 })
       : placementNear(document, anchor, { width: 300, height: 220 }, undefined, excluded)),
     width: 300, height: 220, zIndex: Math.max(-1, ...document.nodes.map(node => node.zIndex)) + 1,

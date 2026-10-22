@@ -15,20 +15,29 @@ import { DesignCanvasService } from './service.ts'
 
 test('HTML tool schemas hide deck-only parameters and instructions outside PPT sessions', () => {
   const original = structuredClone(CANVAS_TOOLS)
-  for (const designType of ['prototype', 'image', 'video', undefined] as const) {
+  for (const designType of ['prototype', 'image', 'video'] as const) {
     const tools = canvasToolsForDesignType(designType)
     assert.deepEqual(tools.map(tool => tool.name), CANVAS_TOOLS.map(tool => tool.name))
     const html = tools.find(tool => tool.name === 'canvas_create_html')!
     assert.equal(html.inputSchema.additionalProperties, false)
-    assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), false)
+    assert.equal(Object.hasOwn(html.inputSchema.properties!, 'slide_index'), true, 'every session can declare a page order')
     assert.equal(Object.hasOwn(html.inputSchema.properties!, 'style_source'), false)
-    assert.doesNotMatch(JSON.stringify(html), /PPTX|slide_index|style_source|edit-existing-deck|DESIGN\.md|EDIT_PLAN/)
+    assert.doesNotMatch(JSON.stringify(html), /style_source|edit-existing-deck|EDIT_PLAN/)
+    assert.doesNotMatch(JSON.stringify(html), /PPTX 页序。slide_deck 必填且唯一/, 'deck-only wording stays scoped to decks')
     assert.match(html.description!, /canvas_get_selection.*canvas_commit_html/)
     assert.match(html.description!, /自动横向平铺.*真实的相对 artifact 路径/)
     assert.deepEqual(tools.filter(tool => tool.name !== 'canvas_create_html'), original.filter(tool => tool.name !== 'canvas_create_html'))
   }
+  assert.deepEqual(canvasToolsForDesignType(undefined), original, 'general workspaces support the full PPT workflow')
   assert.deepEqual(canvasToolsForDesignType('slide_deck'), original, 'PPT tool definitions stay unchanged')
   assert.deepEqual(CANVAS_TOOLS, original, 'session scoping never mutates the shared definitions')
+})
+
+test('poster HTML tools do not expose a text-only escape hatch', () => {
+  for (const name of ['canvas_create_html', 'canvas_commit_html']) {
+    const tool = CANVAS_TOOLS.find(tool => tool.name === name)!
+    assert.equal(Object.hasOwn(tool.inputSchema.properties!, 'poster_mode'), false)
+  }
 })
 
 test('session tool definitions do not share nested schema objects', () => {
@@ -90,6 +99,33 @@ test('an initial poster requires an aligned image background and transparent HTM
   await canvas.createImage('session', { sourcePath: 'background.svg', title: 'Replacement background', width: 1080, height: 1440 })
   const committed = await canvas.commitHtml('session', text.node.id)
   assert.equal(committed.document.nodes.find(node => node.id === text.node.id)?.type, 'html')
+})
+
+test('a precreated poster container still requires a separate aligned image and real text layer after reopening', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'poster-reuse-layered-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const location = { workspace, canvasId: 'test-canvas' }
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: location.canvasId, title: 'Layered poster' })
+  const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: location.canvasId, designType: 'image', initialArtifactType: 'poster' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const created = await canvas.createHtml('session', { userInitiated: true, empty: true, content: '<!-- monkeyai-empty-container -->', x: 120, y: 240, width: 1080, height: 1440 })
+  writeFileSync(join(created.artifactPath, 'index.html'), '<!doctype html><style>html,body{background:transparent}h1{transform:rotate(-8deg)}</style><h1>向上生长</h1>')
+  await assert.rejects(canvas.commitHtml('session', created.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_text_layer_required')
+  await canvas.apply('session', { type: 'node.update', nodeId: created.node.id, patch: { type: 'html', passThrough: true } })
+  const reopened = new DesignCanvasService(sessions, new CanvasStore())
+  await assert.rejects(reopened.commitHtml('session', created.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_background_required')
+  writeFileSync(join(workspace, 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440"><rect width="1080" height="1440" fill="#123456"/></svg>')
+  const background = await reopened.createImage('session', { sourcePath: 'background.svg', x: 120, y: 240, width: 1080, height: 1440 })
+  await reopened.apply('session', { type: 'node.update', nodeId: created.node.id, patch: { type: 'html', zIndex: background.node.zIndex + 1 } })
+  const committed = await reopened.commitHtml('session', created.node.id)
+  assert.equal(committed.document.nodes.length, 2)
+  const text = committed.document.nodes.find(node => node.id === created.node.id) as HtmlCanvasNode
+  assert.equal(text.passThrough, true)
+  assert.equal(text.empty, undefined)
+  assert.ok(text.zIndex > background.node.zIndex)
+  const target = await reopened.previewTarget('session', text.id, [background.node.id])
+  assert.deepEqual(target.layers?.map(layer => layer.nodeId), [background.node.id, text.id])
 })
 
 test('a visually blank composite preview is rejected before creating an output node', async t => {
@@ -285,7 +321,32 @@ test('a new web prototype cannot be created before a user style decision', async
   assert.equal(html.node.type, 'html')
 })
 
-test('non-deck HTML creation ignores a valid slide index through Canvas MCP', async t => {
+test('general design HTML artifacts persist their pending state until a successful commit', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-html-pending-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'Logo' })
+  const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: 'test-canvas' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const page = await canvas.createHtml('session', { title: 'Logo 概念板' })
+  assert.equal(page.node.draft, true, '未写 HTML 的概念板属于待提交产物，而不是缺失文件')
+  const location = { workspace, canvasId: 'test-canvas' }
+  const reopened = new CanvasStore()
+  const storedNode = () => reopened.get(location).nodes.find(node => node.id === page.node.id) as HtmlCanvasNode
+  assert.equal(storedNode().draft, true, '重开画布仍能识别待生成产物')
+  await assert.rejects(canvas.commitHtml('session', page.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'canvas_html_entry_missing')
+  assert.equal(storedNode().draft, true, '提交失败不能提前标记为已完成')
+  writeFileSync(join(page.artifactPath, 'index.html'), '<main>Logo concepts</main>')
+  assert.equal(storedNode().draft, true, '仅写入文件不代表整个产物已经提交')
+  await canvas.commitHtml('session', page.node.id)
+  assert.equal(storedNode().draft, false)
+  const empty = await canvas.createHtml('session', { title: '用户空容器', userInitiated: true, empty: true, draft: false, content: '<!-- monkeyai-empty-container -->' })
+  assert.equal(empty.node.draft, false, '用户预建空容器不冒充 Agent 生成任务')
+  const ready = await canvas.createHtml('session', { title: '已有内容', content: '<main>Ready</main>' })
+  assert.equal(ready.node.draft, undefined, '直接带内容创建的产物保持可见')
+})
+
+test('general workspace HTML creation honors an explicit slide index', async t => {
   for (const designType of ['prototype', 'image', 'video', undefined] as const) {
     await t.test(designType ?? 'general design', async t => {
       const workspace = mkdtempSync(join(tmpdir(), 'canvas-html-slide-index-'))
@@ -297,14 +358,15 @@ test('non-deck HTML creation ignores a valid slide index through Canvas MCP', as
       const notifications: unknown[] = []
       const tools = new CanvasTools({ service, session: () => 'session', changed: (...args) => notifications.push(args), capture: async () => { throw new Error('unused') }, juryChanged: () => {} })
       const call = (name: string, args: Record<string, unknown>) => tools.handle(name, args, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
-      for (const title of ['Console', 'Settings']) {
-        const created = await call('canvas_create_html', { title, slide_index: 1 })
+      // 显式页码是“这是一页幻灯片”的唯一信号，所有会话类型都按同一规则排页。
+      for (const [index, title] of ['Console', 'Settings'].entries()) {
+        const created = await call('canvas_create_html', { title, slide_index: index + 1 })
         assert.equal(created.isError, undefined, JSON.stringify(created))
         const { node, artifact_path: artifactPath } = created.structuredContent as { node: HtmlCanvasNode; artifact_path: string }
         assert.equal(node.type, 'html')
-        assert.equal(node.slideIndex, undefined)
-        assert.equal(node.draft, undefined)
-        assert.deepEqual([node.width, node.height], [1440, 900])
+        assert.equal(node.slideIndex, index + 1)
+        assert.equal(node.draft, true)
+        assert.deepEqual([node.width, node.height], [1920, 1080])
         const content = `<!doctype html><main><h1>${title}</h1><button>Run</button></main>`
         writeFileSync(join(artifactPath, 'index.html'), content)
         const committed = await call('canvas_commit_html', { node_id: node.id })
@@ -314,7 +376,8 @@ test('non-deck HTML creation ignores a valid slide index through Canvas MCP', as
       const nodes = (await service.get('session')).document.nodes
       assert.equal(nodes.length, 2)
       assert.equal(notifications.length, 4)
-      if (designType === 'prototype') assert.deepEqual(nodes.map(node => [node.x, node.y]), [[0, 0], [1488, 0]])
+      // 显式页序就是排页依据：所有会话类型都按页码横向展开，不能叠在一起。
+      assert.deepEqual(nodes.map(node => [node.x, node.y]), [[0, 0], [1920 + 48, 0]])
       const invalid = await call('canvas_create_html', { slide_index: 0 })
       assert.equal(invalid.isError, true)
       assert.equal((await service.get('session')).document.nodes.length, 2)
@@ -444,6 +507,43 @@ test('an existing deck edit can inherit its learned style without opening the st
   assert.equal(committed.document.nodes.find(node => node.id === empty.node.id)?.type === 'html'
     ? (committed.document.nodes.find(node => node.id === empty.node.id) as { empty?: boolean }).empty
     : undefined, undefined)
+})
+
+test('a general workspace deck exports once its pages declare indexes', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-general-deck-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'General deck' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', styleDecision: 'selected' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  await assert.rejects(canvas.preparePptx('session'), (error: { data?: { reason?: string } }) => error.data?.reason === 'not_a_slide_deck')
+  const cover = await canvas.createHtml('session', { title: 'Cover', slideIndex: 1, x: 700, y: 500 })
+  const agenda = await canvas.createHtml('session', { title: 'Agenda', slideIndex: 2, x: 700, y: 500 })
+  // 模型给的坐标不能把两页叠在一起，页码才是排页依据。
+  assert.deepEqual([cover.node.x, cover.node.y, agenda.node.x, agenda.node.y], [0, 0, 1920 + 48, 0])
+  for (const page of [cover, agenda]) writeFileSync(join(page.artifactPath, 'index.html'), `<h1>${page.node.title}</h1>`)
+  await canvas.commitHtml('session', cover.node.id)
+  await canvas.commitHtml('session', agenda.node.id)
+  const prepared = await canvas.preparePptx('session')
+  assert.equal(prepared.slideCount, 2)
+  const manifest = JSON.parse(readFileSync(prepared.manifestPath, 'utf8')) as { slides: Array<{ slide_index: number; artifact_path: string }> }
+  assert.deepEqual(manifest.slides.map(slide => slide.slide_index), [1, 2])
+})
+
+test('unindexed general workspace pages are not treated as a deck', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-general-web-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const canvases = new CanvasStore()
+  canvases.create(workspace, { id: 'test-canvas', title: 'General web' })
+  const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', styleDecision: 'selected' } }) } as unknown as DesignSessions
+  const canvas = new DesignCanvasService(sessions, canvases)
+  const page = await canvas.createHtml('session', { title: 'Landing', x: 260, y: 180 })
+  assert.equal(page.node.slideIndex, undefined)
+  assert.deepEqual([page.node.width, page.node.height], [1440, 900])
+  assert.deepEqual([page.node.x, page.node.y], [260, 180])
+  writeFileSync(join(page.artifactPath, 'index.html'), '<h1>Landing</h1>')
+  await canvas.commitHtml('session', page.node.id)
+  await assert.rejects(canvas.preparePptx('session'), (error: { data?: { reason?: string } }) => error.data?.reason === 'not_a_slide_deck')
 })
 
 test('slide deck html nodes keep unique slide indexes and recover omitted indexes', async t => {
@@ -632,9 +732,9 @@ test('video anchors fill empty containers and retain prior generations as versio
   assert.equal(widescreen.parameters?.aspectRatio, '16:9')
   const squared = await canvas.createVideo('session', { sourcePath: 'second.mp4', replaceNodeId: widescreen.id, durationMs: 4000, width: 1280, height: 720, parameters: { aspectRatio: '1:1' } })
   assert.equal(squared.node.parameters?.aspectRatio, '1:1')
-  assert.deepEqual({ x: squared.node.x, y: squared.node.y, width: squared.node.width, height: squared.node.height }, { x: 10, y: 20, width: 640, height: 360 }, '实际返回横片不能被请求中的1:1或旧占位框裁切')
+  assert.deepEqual({ x: squared.node.x, y: squared.node.y, width: squared.node.width, height: squared.node.height }, { x: widescreen.x, y: widescreen.y, width: 640, height: 360 }, '实际返回横片不能被请求中的1:1或旧占位框裁切')
   const kept = await canvas.createVideo('session', { sourcePath: 'second.mp4', replaceNodeId: squared.node.id, durationMs: 4000, width: 1024, height: 1024, parameters: { aspectRatio: '16:9' } })
-  assert.deepEqual({ x: kept.node.x, y: kept.node.y, width: kept.node.width, height: kept.node.height }, { x: 90, y: -40, width: 480, height: 480 }, '实际返回方片按方片展示，不伪装为请求的16:9')
+  assert.deepEqual({ x: kept.node.x, y: kept.node.y, width: kept.node.width, height: kept.node.height }, { x: widescreen.x + 80, y: widescreen.y - 60, width: 480, height: 480 }, '实际返回方片按方片展示，不伪装为请求的16:9')
 })
 
 test('GIF imports preserve animated image bytes', async t => {
@@ -867,7 +967,7 @@ test('layer groups fill empty anchors and sit beside occupied anchors', async t 
   assert.notEqual(adjacent.nodes[0]?.id, occupied.id)
   assert.equal(adjacent.document.nodes.length, 3)
   assert.ok(adjacent.document.nodes.some(node => node.id === occupied.id), 'occupied source image must remain')
-  assert.deepEqual({ x: adjacent.nodes[0]?.x, y: adjacent.nodes[0]?.y }, { x: 332, y: 100 })
+  assert.deepEqual({ x: adjacent.nodes[0]?.x, y: adjacent.nodes[0]?.y }, { x: occupied.x + occupied.width + 32, y: occupied.y })
 
   const replaced = await canvas.createLayerGroup('session', { replaceNodeId: occupied.id, replaceOccupied: true, layers: [{ sourcePath: 'layer.svg', title: 'Processed layer' }] })
   assert.equal(replaced.nodes[0]?.id, occupied.id)

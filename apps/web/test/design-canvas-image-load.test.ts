@@ -64,10 +64,53 @@ async function fixture(t: TestContext, node: CanvasNode | CanvasNode[] | null = 
     }
     dom.close()
   })
-  const render = async (agentRunning = false, designType = 'image') => React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType, agentRunning, onPreview: () => {} })))
+  const render = async (agentRunning = false, designType: string | null = 'image') => React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: designType ?? undefined, agentRunning, onPreview: () => {} })))
   await render()
   return { container, requests, state, render, navigation: () => navigationProps }
 }
+
+test('uncommitted Logo artifacts keep the generation animation between tool calls and stop it on interruption', async t => {
+  const page: CanvasNode = { id: 'concepts', type: 'html', title: 'Logo 概念板', entry: 'artifacts/concepts/index.html', draft: true, x: 0, y: 0, width: 1200, height: 1040, zIndex: 0 }
+  const f = await fixture(t, page, async (_method, args) => ({ path: args.path, kind: 'unavailable', reason: 'missing' }))
+  await f.render(true, null)
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+  const thinking = () => f.container.querySelector('.design-canvas-node-thinking')
+  assert.equal(thinking()?.textContent, '产物生成中')
+  assert.equal(thinking()?.querySelector('img')?.getAttribute('src'), '/composer-matrix-loader.svg')
+  assert.equal(f.container.querySelector('[role="alert"]'), null)
+  assert.deepEqual(f.requests, [], '未提交产物不应读取尚未写入的 HTML，动效不依赖某个工具正在运行')
+  await f.render(false, null)
+  assert.equal(thinking(), null, '停止或失败后不能继续伪装生成中')
+  assert.match(f.container.textContent ?? '', /产物尚未完成/)
+  assert.equal(f.container.querySelector('[role="alert"]'), null)
+  await f.render(true, null)
+  assert.equal(thinking()?.textContent, '产物生成中', '继续制作时恢复同一容器的动效')
+})
+
+test('committing an HTML artifact immediately replaces its animation without waiting for the agent to finish', async t => {
+  const draft: CanvasNode = { id: 'concepts', type: 'html', entry: 'artifacts/concepts/index.html', draft: true, x: 0, y: 0, width: 1200, height: 1040, zIndex: 0 }
+  const f = await fixture(t, draft, async (_method, args) => ({ path: args.path, kind: 'html', content: '<main>Logo concepts</main>' }))
+  await f.render(true, null)
+  assert.equal(f.container.querySelector('.design-canvas-node-thinking')?.textContent, '产物生成中')
+  f.state.documents.s = { nodes: [{ ...draft, draft: false }], updatedAt: 2 }
+  await f.render(true, null)
+  assert.equal(f.container.querySelector('.design-canvas-node-thinking'), null)
+  assert.match(f.container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /Logo concepts/)
+  assert.equal(f.requests.length, 1)
+})
+
+test('running agents do not hide missing committed HTML or animate user-created empty containers', async t => {
+  const page: CanvasNode = { id: 'done', type: 'html', entry: 'artifacts/done/index.html', draft: false, x: 0, y: 0, width: 1200, height: 1040, zIndex: 0 }
+  const empty: CanvasNode = { ...page, id: 'empty', entry: 'artifacts/empty/index.html', empty: true, draft: undefined, x: 1300 }
+  const f = await fixture(t, [page, empty], async (_method, args) => args.path?.includes('/empty/')
+    ? { path: args.path, kind: 'html', content: '<!-- monkeyai-empty-container -->' }
+    : { path: args.path, kind: 'unavailable', reason: 'missing' })
+  await f.render(true, null)
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+  assert.match(f.container.querySelector('[data-canvas-node="done"] [role="alert"]')?.textContent ?? '', /内容加载失败.*missing/)
+  assert.match(f.container.querySelector('[data-canvas-node="empty"]')?.textContent ?? '', /空白 HTML 容器/)
+  assert.equal(f.container.querySelector('.design-canvas-node-thinking'), null)
+})
 
 test('HTML canvas nodes resolve oversized embedded images through protected links', async t => {
   const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
@@ -112,10 +155,43 @@ test('HTML canvas asset failures retain their underlying request error and recov
   assert.ok(alert.includes('.monkeyai/design/s/artifacts/page/assets/hero.png'))
   assert.doesNotMatch(alert, /Invalid params|生成文件不存在或读取失败/)
   fail = false
-  f.state.documents.s.updatedAt++
-  await f.render()
+  const version = f.state.documents.s.updatedAt
+  const retry = [...f.container.querySelectorAll('button')].find(button => button.textContent === '重新加载')!
+  assert.ok(retry)
+  await React.act(async () => retry.click())
+  assert.equal(f.state.documents.s.updatedAt, version)
   assert.equal(f.container.querySelector('[role="alert"]'), null)
   assert.ok(f.container.querySelector('iframe'))
+})
+
+test('missing committed HTML recovers during generation without a canvas revision change', async t => {
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', draft: false, x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
+  let ready = false
+  const f = await fixture(t, page, async (_method, args) => ready
+    ? { path: args.path, kind: 'html', content: '<main>Recovered</main>' }
+    : { path: args.path, kind: 'unavailable', reason: 'missing' })
+  await f.render(true)
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+  assert.ok(f.container.querySelector('[role="alert"]'))
+  ready = true
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)) })
+  assert.equal(f.state.documents.s.updatedAt, 1)
+  assert.match(f.container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /Recovered/)
+  assert.equal(f.container.querySelector('[role="alert"]'), null)
+})
+
+test('a late failed request cannot replace a successful newer load', async t => {
+  const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
+  let finish!: (value: unknown) => void
+  let calls = 0
+  const f = await fixture(t, page, async (_method, args) => ++calls === 1
+    ? new Promise(resolve => { finish = resolve })
+    : { path: args.path, kind: 'html', content: '<main>New content</main>' })
+  // 同一版本的生命周期重读也必须使上一个请求失效。
+  await f.render(true)
+  await React.act(async () => { finish({ kind: 'unavailable', reason: 'binary' }) })
+  assert.match(f.container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /New content/)
+  assert.equal(f.container.querySelector('[role="alert"]'), null)
 })
 
 test('canvas read retries retain the final request error instead of reporting a missing file', async t => {

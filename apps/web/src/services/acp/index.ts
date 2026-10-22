@@ -58,6 +58,7 @@ export interface QuestionRequest {
 export interface QuestionResponse {
   answers?: Answer[]
   cancelled?: boolean
+  invalidated?: boolean
   _meta?: { abandoned?: boolean }
 }
 export interface RequestCancelled {

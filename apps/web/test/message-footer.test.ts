@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证页脚用时的显示条件，以及运行中活动行的计时、阶段动词、已输出字数和"等待模型响应"的判定。
+ * [OUTPUT]: 验证分段与结束页脚的语义，以及正文未到时仍可用的活动行计时、阶段与等待判定。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,7 @@ function load() {
     '@monkeyai/ui/components/spinner': { Spinner: () => React.createElement('span', { 'data-spinner': '' }) },
     './message-metadata.css': {},
   })
-  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as { MessageFooter: React.ComponentType<{ message: ViewMessage }>; MessageActivity: React.ComponentType<any> }
+  return loader.load(loader.source('features/sessions/MessageMetadata.tsx')) as { MessageFooter: React.ComponentType<{ message: ViewMessage; continued?: boolean }>; MessageActivity: React.ComponentType<any> }
 }
 
 async function mount(t: { after(fn: () => Promise<void> | void): void }) {
@@ -48,11 +48,30 @@ test('the finished footer shows the duration only for assistant messages that ca
   assert.equal(container.querySelector('.message-time + .message-duration') !== null, true)
   const ended = new Date(1_000_000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   assert.equal(container.querySelector('.message-time')?.textContent, `session.endedAt time=${ended}`)
+  await render(React.createElement(MessageFooter, { message: reply, continued: true }))
+  assert.equal(container.querySelector('.message-time')?.textContent, `session.segmentEndedAt time=${ended}`, '插入补充消息只结束当前分段')
   await render(React.createElement(MessageFooter, { message: { ...reply, endedAt: undefined } }))
   assert.equal(durationText(container), null)
+  assert.equal(container.querySelector('.message-time')?.textContent, ended, '没有结束时间时不能把最后输出时间标成已结束')
   await render(React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at: 1_000_000, startedAt: 1, endedAt: 2, parts: [{ type: 'text', text: 'hi' }] } }))
   assert.equal(durationText(container), null)
   assert.equal(container.querySelector('.message-time')?.textContent, ended, '用户消息是发送时刻，只放时间')
+})
+
+test('the activity line remains available before any assistant content arrives', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
+  const { MessageActivity } = load()
+  const { container, render } = await mount(t)
+  const activity = { phase: { kind: 'working' }, busy: false, chars: 0 }
+  await render(React.createElement(MessageActivity, { activity }))
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
+  assert.equal(container.querySelector('.message-activity-time'), null, '没有运行时起点时不伪造用时')
+  await React.act(async () => { t.mock.timers.tick(20_000) })
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.waiting')
+  const message: ViewMessage = { id: 'u-steer', role: 'user', at: 80_000, origin: { type: 'steer', state: 'received' }, parts: [{ type: 'text', text: '补充指令' }] }
+  await render(React.createElement(MessageActivity, { message, activity }))
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
+  assert.equal(container.querySelector('.message-activity-detail'), null)
 })
 
 test('the activity line counts the whole turn from the runtime start and keeps ticking without double counting new chunks', async (t) => {

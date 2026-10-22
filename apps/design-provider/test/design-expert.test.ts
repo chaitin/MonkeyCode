@@ -6,6 +6,44 @@ import { DESIGN_CANVAS_TOOLS } from '@monkeyai/protocol'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
 import { EXPERT_DIR, startDesign } from './harness.ts'
 
+test('storyboard video-plan workflow preserves the requested job on inspection and all subsequent reads', () => {
+  const workflow = JSON.parse(readFileSync(join(EXPERT_DIR, 'skills/short-drama-storyboard-workflow/workflow.json'), 'utf8'))
+  const steps = workflow.routes.find((route: any) => route.id === 'storyboard').steps
+  const inspect = steps.find((step: any) => step.id === 'inspect').instructions
+  const plan = steps.find((step: any) => step.id === 'video_plan').instructions
+  assert.match(inspect, /所有canvas_production\(read\).*root_id与job_id/)
+  assert.match(inspect, /不能省略job_id或改选其他待办/)
+  assert.match(plan, /read,root_id,job_id/)
+  assert.match(plan, /重读、冲突恢复及保存后的验证read也必须携带同一job_id/)
+})
+
+test('video workflow is removed while storyboard and shared protocol remain available', () => {
+  const manifest = JSON.parse(readFileSync(join(EXPERT_DIR, 'expert.json'), 'utf8'))
+  assert.ok(!manifest.skills.some((skill: { path: string }) => skill.path === 'skills/short-drama-video-workflow'))
+  for (const file of ['SKILL.md', 'workflow.json']) assert.equal(existsSync(join(EXPERT_DIR, 'skills/short-drama-video-workflow', file)), false)
+  for (const path of ['rules/text-whiteboard-contract.md', 'skills/short-drama-production-protocol/SKILL.md', 'skills/short-drama-storyboard-workflow/SKILL.md', 'skills/short-drama-storyboard-workflow/workflow.json']) {
+    const text = readFileSync(join(EXPERT_DIR, path), 'utf8')
+    assert.doesNotMatch(text, /\bcreate_video\b|recovery\.storyboard_input|storyboard_video_entry/)
+  }
+})
+
+test('video-plan continuation uses the storyboard workflow and ends after the requested manuscript', () => {
+  const workflow = JSON.parse(readFileSync(join(EXPERT_DIR, 'skills/short-drama-storyboard-workflow/workflow.json'), 'utf8'))
+  const route = workflow.routes.find((route: any) => route.id === 'storyboard')
+  const inspect = route.steps.find((step: any) => step.id === 'inspect')
+  assert.equal(inspect.transitions.manual.video_plan, 'video_plan')
+  assert.match(inspect.instructions, /recovery\.video_plan.*优先outcome=video_plan/)
+  const plan = route.steps.find((step: any) => step.id === 'video_plan')
+  assert.ok(plan)
+  assert.match(plan.instructions, /完整执行提示词/)
+  assert.match(plan.instructions, /expected_content.*并发修改/)
+  assert.match(plan.instructions, /保存后read.*outcome=saved结束Workflow及本轮/)
+  assert.match(plan.instructions, /不创建视频操作、不创建图片\/视频任务/)
+  assert.match(plan.instructions, /不调用run/)
+  assert.equal(plan.transitions.manual.saved, 'completed')
+  assert.equal(plan.transitions.manual.paused, 'pause')
+})
+
 test('bundled expert separates deployment identity from design responsibilities and technical identifiers', () => {
   const prompt = readFileSync(join(EXPERT_DIR, 'prompt.md'), 'utf8')
   assert.match(prompt, /^# Design Expert\n/)
@@ -13,6 +51,170 @@ test('bundled expert separates deployment identity from design responsibilities 
   assert.match(prompt, /不改写工具标识或用户作品的品牌/)
   assert.match(prompt, /资深数字产品设计师/)
   assert.match(prompt, /mcp__monkeyai_browser__browser_tabs/)
+})
+
+test('PPT skill root comes from the successful bundled Skill result, not a task-file field', () => {
+  for (const path of ['prompt.md', 'skills/ppt-designer/SKILL.md']) {
+    const text = readFileSync(join(EXPERT_DIR, path), 'utf8')
+    assert.match(text, /该次成功结果中当前专家包内置 `ppt-designer` 的 `Skill directory \(absolute\)` \/ `skill_root`/, path)
+    assert.match(text, /不是用户模板目录或其他同名技能路径/, path)
+    assert.match(text, /`DESIGN_TASK\.md` 不需要重复提供技能目录字段/, path)
+    assert.match(text, /不得因任务文件未重复声明目录而阻塞或取消工作流/, path)
+    assert.doesNotMatch(text, /Host-provided PPT designer skill root/, path)
+    assert.match(text, /停止并报告加载失败|加载失败时停止并报告失败/, path)
+    assert.match(text, /不要.*回退到路径搜索/, path)
+  }
+})
+
+test('poster typography techniques are optional and never replace the independent image background', () => {
+  const poster = readFileSync(join(EXPERT_DIR, 'skills/poster-design/SKILL.md'), 'utf8')
+  const fonts = readFileSync(join(EXPERT_DIR, 'skills/poster-design/references/builtin-fonts.md'), 'utf8')
+  for (const name of [
+    'MiSans VF', 'Noto Serif SC', 'Smiley Sans', 'Alimama DongFangDaKai', 'LXGW WenKai Lite',
+    'ZCOOL KuaiLe', 'ZCOOL QingKe HuangYou', 'ZCOOL XiaoWei', 'LXGW Marker Gothic',
+    'Ma Shan Zheng', 'Liu Jian Mao Cao', 'Zhi Mang Xing', 'Long Cang', 'Bebas Neue', 'Anton',
+    'Oswald', 'Archivo Black', 'Righteous', 'Bangers', 'Abril Fatface', 'Playfair Display',
+    'DM Serif Display', 'Pacifico', 'Lobster', 'Caveat',
+  ]) assert.ok(fonts.includes(`\`${name}\``), name)
+  assert.match(fonts, /主标题按主题选择内置字体，辅助信息优先可读，并检查实际渲染是否生效；不是每张强行使用艺术字体/)
+  assert.match(fonts, /日期、地点、价格、说明和行动信息优先使用 `MiSans VF` 等清晰字族/)
+  assert.match(fonts, /这些字体不作为中文标题的字族/)
+  assert.match(fonts, /只检查 CSS 声明或 `document.fonts.check\(\)`/)
+  assert.match(fonts, /核验通过不等于排版好看/)
+  assert.match(fonts, /日期、地点、价格、说明和行动信息/)
+  assert.match(poster, /主标题按主题、品牌、底图和真实文案选择可用的精确 `font-family`/)
+  assert.match(poster, /不是每张强行使用艺术字体/)
+  assert.match(poster, /不以 CSS 字体名冒充生效/)
+  for (const technique of ['旋转排布', '字号对比与放大', '局部色彩强调', '色块承托', '框线组织']) {
+    assert.ok(poster.includes(`| ${technique} |`), technique)
+  }
+  assert.match(poster, /不允许纯文字海报.*不能用整页 CSS 色块代替图片底图/)
+  assert.match(poster, /无字检查必须成立/)
+  assert.match(poster, /不是固定模板.*不是每张海报的必做清单/)
+  assert.match(poster, /可完全不使用.*不要求每张选择一个主导手法/)
+  assert.match(poster, /transform: rotate.*旋转文字组而不是整张海报或画布节点/)
+  assert.match(poster, /时间、地点、价格等必要事实保持常规方向/)
+  assert.match(poster, /不为套用排版手法强行改变底图构图/)
+  assert.match(poster, /默认只在 HTML\/CSS 文字层落实.*不因此重新生成已经成立的底图/)
+  assert.match(poster, /未采用的技巧出现.*不以装饰数量/)
+  assert.match(poster, /效果没有改善时撤回该效果/)
+  assert.match(poster, /缩略预览中主题识别与层级清楚.*目标观看尺寸的必要事实可读/)
+  assert.match(poster, /独立前景图层或准确遮罩.*不能把底图嵌回 HTML.*把文字烘焙进图片/s)
+  assert.match(poster, /能力不足时.*询问用户.*不自行降级/)
+  assert.match(poster, /媒体 Provider 不可用.*停止制作.*不交付纯文字替代品/)
+  assert.doesNotMatch(poster, /poster_mode|posterMode|text_only/)
+  const typography = readFileSync(join(EXPERT_DIR, 'skills/craft-typography/SKILL.md'), 'utf8')
+  assert.match(typography, /references\/builtin-fonts\.md/)
+  assert.match(typography, /主标题按主题、品牌、语言和实际标题选择内置字族/)
+})
+
+test('logo reference analysis asks once when unspecified and continues after no-reference answers without cancelling', () => {
+  const workflow = JSON.parse(readFileSync(join(EXPERT_DIR, 'skills/canvas-workflow/workflow.json'), 'utf8')) as {
+    routes: Array<{ id: string; steps: Array<{ id: string; instructions: string; transitions: { manual: Record<string, string> } }> }>
+  }
+  const logo = workflow.routes.find(route => route.id === 'logo')!
+  const analysis = logo.steps.find(step => step.id === 'analyze-logo-reference')!
+  assert.deepEqual(analysis.transitions.manual, {
+    ready: 'inspect-canvas', no_reference: 'inspect-canvas', reference_unreadable: 'analyze-logo-reference', cancelled: 'cancelled',
+  })
+  assert.match(analysis.instructions, /未附图且未明确.*AskUserQuestion.*询问一次.*没有参考图，直接设计.*有参考图，我来提供/)
+  assert.match(analysis.instructions, /等待真实回答.*同一轮继续.*不得.*正文.*结束/)
+  assert.match(analysis.instructions, /用户明确没有参考图.*立即开始.*不重复询问.*outcome=no_reference/)
+  assert.match(analysis.instructions, /有参考图，我来提供.*等待.*实际.*图片.*不.*无参考/)
+  assert.match(analysis.instructions, /无法读取已提供的图片时.*outcome=reference_unreadable.*停留.*cancelled.*用户明确取消/)
+  for (const skill of ['canvas-workflow', 'logo-design']) {
+    const text = readFileSync(join(EXPERT_DIR, `skills/${skill}/SKILL.md`), 'utf8')
+    assert.match(text, /AskUserQuestion.*询问一次/)
+    assert.match(text, /没有参考图，直接设计.*同一轮继续/)
+    assert.match(text, /已提供.*明确.*立即开始.*不重复询问/)
+  }
+  for (const outcome of ['no_reference', 'ready'] as const) {
+    let stepId: string = analysis.transitions.manual[outcome]
+    for (const [expected, decision] of [
+      ['inspect-canvas', 'explore'], ['search-logo-templates', 'ready'], ['plan-directions', 'ready'], ['create-concept-artifact', 'html_created'],
+    ]) {
+      assert.equal(stepId, expected, `${outcome} must reach the real concept-generation path`)
+      stepId = logo.steps.find(step => step.id === stepId)!.transitions.manual[decision]
+    }
+    assert.equal(stepId, 'build-concepts', 'the next operation generates actual bitmap choices, not a text-only request to choose')
+  }
+  assert.equal(analysis.transitions.manual.reference_unreadable, analysis.id, 'an unreadable supplied image remains retryable')
+  assert.equal(analysis.transitions.manual.cancelled, 'cancelled', 'explicit cancellation remains terminal')
+  const reference = workflow.routes.find(route => route.id === 'reference')!
+  assert.equal(reference.steps.find(step => step.id === 'analyze-reference')!.transitions.manual.missing_reference, 'cancelled', 'reference-driven recreation still requires its reference image')
+})
+
+test('logo selection explicitly offers every candidate plus reroll instead of hiding reroll in Other', () => {
+  const workflow = JSON.parse(readFileSync(join(EXPERT_DIR, 'skills/canvas-workflow/workflow.json'), 'utf8')) as {
+    routes: Array<{ id: string; steps: Array<{ id: string; instructions: string; transitions: { manual: Record<string, string> } }> }>
+  }
+  const selection = workflow.routes.find(route => route.id === 'logo')!.steps.find(step => step.id === 'select-direction')!
+  assert.match(selection.instructions, /AskUserQuestion.*全部方案.*独立.*换一批/)
+  assert.match(selection.instructions, /四案.*5 个.*六案.*7 个/)
+  assert.match(selection.instructions, /2–4.*不适用.*不得.*其他/)
+  assert.match(selection.instructions, /换一批.*reroll_templates.*reroll_fallback/)
+  assert.equal(selection.transitions.manual.reroll_templates, 'search-logo-templates')
+  assert.equal(selection.transitions.manual.reroll_fallback, 'plan-fallback-directions')
+  const logo = readFileSync(join(EXPERT_DIR, 'skills/logo-design/SKILL.md'), 'utf8')
+  assert.match(logo, /AskUserQuestion.*全部方案.*换一批.*5 个.*7 个/)
+  assert.match(logo, /不得.*其他.*换批/)
+  const contract = readFileSync(join(EXPERT_DIR, 'rules/text-whiteboard-contract.md'), 'utf8')
+  assert.match(contract, /2–4.*仅.*文稿.*不适用.*Logo/)
+  assert.match(contract, /Logo.*全部方案.*换一批.*5 个.*7 个.*其他/)
+})
+
+test('poster workflows retain image and editable text layers while selectively applying typography', () => {
+  const workflow = JSON.parse(readFileSync(join(EXPERT_DIR, 'skills/canvas-workflow/workflow.json'), 'utf8')) as {
+    routes: Array<{ id: string; steps: Array<{ id: string; instructions: string }> }>
+  }
+  for (const routeId of ['poster', 'reference']) {
+    const route = workflow.routes.find(item => item.id === routeId)
+    assert.ok(route, routeId)
+    const instructions = (id: string) => {
+      const step = route.steps.find(item => item.id === id)
+      assert.ok(step, `${routeId}/${id}`)
+      return step.instructions
+    }
+    const plan = instructions(routeId === 'poster' ? 'layout-plan' : 'plan-poster')
+    assert.match(plan, /可完全不使用.*不要求选一个主导手法/)
+    assert.match(plan, /不为套手法改变底图构图/)
+    assert.match(plan, /不允许纯文字海报/)
+    const create = instructions('create-artifact')
+    assert.match(create, /source_path.*canvas_create_image.*canvas_create_html.*pass_through=true/)
+    assert.match(create, /已选 HTML 容器.*复用.*canvas_update_node.*passThrough=true/)
+    const build = instructions(routeId === 'poster' ? 'build-poster' : 'build-layers')
+    assert.match(build, /选择性使用标题旋转、字号对比、局部色彩强调、承托色块或框线/)
+    assert.match(build, /根背景必须透明.*不得引用底图 source_path.*不得调用 canvas_add_artifact_asset 复制底图/)
+    assert.match(build, /媒体 Provider 不可用.*停止.*纯文字替代品|纯文字替代品.*媒体 Provider 不可用.*停止/)
+    assert.match(instructions('commit-node'), /独立 image 节点.*passThrough=true.*真实文字层/)
+    assert.match(instructions('commit-node'), /缺少任一层不得交付/)
+    for (const round of [1, 2, 3]) {
+      const review = instructions(`review-round-${round}`)
+      assert.match(review, /独立底图.*include_node_ids|include_node_ids.*独立底图/)
+      assert.match(review, /不要求未采用的技巧出现/)
+      assert.match(review, new RegExp(`round=${round}`))
+    }
+    assert.match(instructions('review-round-1'), /无字表达/)
+    assert.match(instructions('revise-1'), /旋转.*只修改.*HTML\/CSS 文字层/)
+    assert.match(instructions('deliver'), /独立底图 node.id.*透明文字层 node.id/)
+    assert.doesNotMatch(JSON.stringify(route), /poster_mode|posterMode|text_only/)
+  }
+})
+
+test('poster display typography and expressive color do not relax interface readability rules', () => {
+  const typography = readFileSync(join(EXPERT_DIR, 'skills/craft-typography/SKILL.md'), 'utf8')
+  const color = readFileSync(join(EXPERT_DIR, 'skills/craft-color/SKILL.md'), 'utf8')
+  assert.match(typography, /网页和常规阅读文字的基线.*不是海报展示字的硬限制/)
+  assert.match(typography, /不要机械套用网页正文像素、固定字号比例或常规 CJK 标题行距/)
+  assert.match(typography, /必要事实仍须在目标观看尺寸清晰可读/)
+  assert.match(typography, /正文通常 15–18px/)
+  assert.match(color, /表现型海报.*不强制中性色占多数/)
+  assert.match(color, /文字对比度要求不降低.*网页界面的配色纪律不因此放宽/)
+  assert.match(color, /正文与背景至少 4\.5:1.*大文本.*至少 3:1/)
+  const canvas = readFileSync(join(EXPERT_DIR, 'skills/canvas-workflow/SKILL.md'), 'utf8')
+  assert.match(canvas, /不允许纯文字海报/)
+  assert.match(canvas, /独立底图、透明真实文字层和「合成海报」三个节点/)
+  assert.doesNotMatch(canvas, /poster_mode|text_only/)
 })
 
 test('storyboard planning merges fragments, budgets full performance and declares bounded editing handles', () => {
@@ -76,7 +278,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.ok(expert, 'the design expert is published and ready')
   assert.ok(expert.skills.some(skill => skill.name === 'canvas-workflow'))
   assert.ok(expert.skills.some(skill => skill.name === 'short-drama-storyboard-workflow' && skill.invokable !== false))
-  assert.ok(expert.skills.some(skill => skill.name === 'short-drama-video-workflow' && skill.invokable !== false))
+  assert.ok(!expert.skills.some(skill => skill.name === 'short-drama-video-workflow'))
   assert.ok(expert.skills.some(skill => skill.name === 'short-drama-production-protocol' && skill.invokable !== false), '共享步骤技能不能带互斥的 internal owner')
   assert.ok(expert.skills.some(skill => skill.name === 'reference-image-style' && skill.invokable === false))
   assert.ok(expert.skills.some(skill => skill.name === 'poster-design'))
@@ -96,10 +298,13 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.ok(manifest.builtin_tools.whitelist.length === 0 || manifest.builtin_tools.whitelist.includes('AskUserQuestion'), '专家允许结构化提问工具')
   assert.ok(!manifest.builtin_tools.blacklist.includes('AskUserQuestion'), '专家不得禁用创作确认工具')
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/canvas-workflow'))
-  for (const name of ['short-drama-storyboard-workflow', 'short-drama-video-workflow']) {
+  for (const name of ['short-drama-storyboard-workflow']) {
     assert.ok(manifest.skills.some(skill => skill.path === `skills/${name}`))
     assert.deepEqual(JSON.parse(readFileSync(join(expertPath, 'skills', name, 'workflow.json'), 'utf8')), JSON.parse(readFileSync(join(EXPERT_DIR, 'skills', name, 'workflow.json'), 'utf8')))
   }
+  assert.ok(!manifest.skills.some(skill => skill.path === 'skills/short-drama-video-workflow'))
+  assert.equal(existsSync(join(expertPath, 'skills/short-drama-video-workflow/SKILL.md')), false)
+  assert.equal(existsSync(join(expertPath, 'skills/short-drama-video-workflow/workflow.json')), false)
   assert.ok(manifest.skills.some(skill => skill.path === 'skills/logo-design'))
   for (const name of ['short-drama', 'short-drama-develop', 'short-drama-write', 'short-drama-assets', 'short-drama-storyboard', 'short-drama-produce']) {
     assert.ok(manifest.skills.some(skill => skill.path === `skills/${name}`))
@@ -108,7 +313,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
     assert.equal(existsSync(join(expertPath, 'skills', name, 'scripts')), false)
   }
   const textContract = readFileSync(join(expertPath, 'rules', 'text-whiteboard-contract.md'), 'utf8')
-  const videoContract = readFileSync(join(expertPath, 'skills/short-drama-video-workflow/references/production-contract.md'), 'utf8')
+  const videoContract = readFileSync(join(expertPath, 'skills/short-drama-production-protocol/references/production-contract.md'), 'utf8')
   assert.match(textContract, /唯一可编辑事实来源/)
   assert.match(textContract, /canvas_create_text/)
   assert.match(textContract, /sourceContent/)
@@ -178,7 +383,9 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
     assert.match(entry, /不能.*反推|不.*反推/)
   }
   assert.match(storyboardSkill, /第二遍|单独 review_timing/)
-  assert.match(textContract, /分镜与视频的原生 Workflow 入口/)
+  assert.match(textContract, /分镜 Workflow 与文稿的自由使用/)
+  assert.match(textContract, /旧制作记录仅在用户明确要求查询原任务时按真实记录处理，不成为新生成的前置条件/)
+  assert.match(textContract, /失败或状态未知不得盲目重提导致重复计费/)
   for (const pattern of [/prepare_confirmation/, /AskUserQuestion/, /videoSettings/, /比例、分辨率/, /肢体数量、关节连接、左右、比例/, /真实图片确认/, /未确认、取消、拒绝/, /新图用新任务并另行确认生成内容/]) assert.match(videoContract, pattern)
   assert.match(scriptSkill, /不是把整集或每个场景限制为 15 秒/)
   assert.match(scriptSkill, /不提前生成正式分镜/)
@@ -230,7 +437,9 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(videoContract, /连续动作也允许用户选择无首帧，衔接风险只提示/)
   assert.match(videoContract, /选项明确展示具体任务与参数时，选择即同时授权所列本段生成/)
   assert.match(videoContract, /请求缺失时先补计划，再单独确认生成/)
-  assert.match(videoContract, /可选择任何段.*“生成下一段”只是便捷导航，不是下段生成门槛/)
+  assert.match(videoContract, /已有视频结果读取后停止，不自动续作或装配/)
+  assert.match(videoContract, /分镜组和片段组不提供制作、验收、下一段或整片预览按钮/)
+  assert.match(videoContract, /不制造新的采用记录或尾帧/)
   assert.match(videoContract, /videoSettings.mode.*不能由Agent传 `video_mode` 绕过/)
   assert.match(videoContract, /只有实际选择预先控制结束画面才保存 `endFrameControl=true`/)
   assert.match(videoContract, /video_strategy_repair.*repair_video_strategy\(expected_revision\).*Host确定性原子恢复/)
@@ -313,6 +522,9 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.ok(existsSync(join(expertPath, 'skills', 'ppt-designer', 'scripts', 'patch_pptx.py')))
   assert.ok(existsSync(join(expertPath, 'skills', 'ppt-designer', 'references', 'ppt-method', 'scripts', 'pptx_style_extract.py')))
   const pptSkill = readFileSync(join(expertPath, 'skills', 'ppt-designer', 'SKILL.md'), 'utf8')
+  for (const path of ['prompt.md', 'skills/ppt-designer/SKILL.md']) {
+    assert.equal(readFileSync(join(expertPath, path), 'utf8'), readFileSync(join(EXPERT_DIR, path), 'utf8'), `published ${path} matches source`)
+  }
   assert.match(pptSkill, /`edit-existing-deck` route.*继承源稿视觉风格.*不调用 `design_await_style_choice`.*不弹设计风格推荐卡片/s)
   assert.match(pptSkill, /仅在 `create-deck` route.*调用 `design_await_style_choice`.*`edit-existing-deck` route 禁止调用该工具/s)
   assert.match(pptSkill, /当前步骤是唯一进度来源.*立刻调用 `Workflow\(action=complete_step\)`.*不得在 `story` 步骤一次性提前完成/s)
@@ -329,12 +541,18 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(poster.steps.find(step => step.id === 'resolve-subject')?.instructions ?? '', /未解释的缩写.*媒体调用.*browser_research.*默认后台.*Agent 没有可见性参数或面板控制工具.*一次失败.*搜索摘要只用于发现.*browser_builtin_open.*不改变用户最新.*候选唯一.*两个或以上合理实体.*AskUserQuestion.*候选名称与类别.*停留在本步骤.*来源数量.*不得先做占位海报.*唯一指定实体.*保持用户选择.*Agent 不得展开或收起浏览器界面/s)
   assert.match(poster.steps.find(step => step.id === 'create-artifact')?.instructions ?? '', /media_generate_image 前保持用户选择.*Agent 不得展开或收起浏览器界面/s)
   const posterSkill = readFileSync(join(expertPath, 'skills', 'poster-design', 'SKILL.md'), 'utf8')
+  for (const path of [
+    'skills/poster-design/SKILL.md', 'skills/canvas-workflow/SKILL.md', 'skills/canvas-workflow/workflow.json',
+    'skills/craft-typography/SKILL.md', 'skills/craft-color/SKILL.md',
+  ]) assert.equal(readFileSync(join(expertPath, path), 'utf8'), readFileSync(join(EXPERT_DIR, path), 'utf8'), `published ${path} matches source`)
   assert.match(posterSkill, /主题事实门禁.*browser_research.*默认后台.*Agent 没有可见性参数或面板控制工具.*browser_builtin_open.*不改变用户最新.*候选唯一.*两个或以上合理实体.*AskUserQuestion.*停止制作.*保持用户选择.*Agent 不得展开或收起浏览器界面.*不得创建画布节点.*调用媒体工具/s)
   const logo = workflow.routes.find(route => route.id === 'logo')
   assert.ok(logo)
   assert.deepEqual(logo.steps.slice(0, 6).map(step => step.id), ['brand-brief', 'analyze-logo-reference', 'inspect-canvas', 'plan-user-direction', 'search-logo-templates', 'plan-directions'])
   assert.ok(logo.steps[1]?.skills?.includes('reference-image-style'))
-  assert.match(logo.steps[1]?.instructions ?? '', /有用户提供的 Logo 参考图时.*实际读取图片.*没有参考图时.*直接推进.*保持 logo route/)
+  assert.match(logo.steps[1]?.instructions ?? '', /有用户提供的 Logo 参考图时.*实际读取图片/)
+  assert.match(logo.steps[1]?.instructions ?? '', /明确无参考或问答选择直接设计后.*outcome=no_reference 直接推进到 inspect-canvas/)
+  assert.match(logo.steps[1]?.instructions ?? '', /没有参考图也能继续设计.*保持 logo route/)
   assert.match(logo.steps.find(step => step.id === 'search-logo-templates')?.instructions ?? '', /仅在用户未指定.*design_catalog_logo_batch.*category=logo.*随机.*四个.*未用过.*不走 q=logo.*exclude_ids.*previewSourcePath.*Read.*fallback.*六方向/)
   assert.equal(logo.steps.find(step => step.id === 'search-logo-templates')?.transitions.manual?.fallback, 'plan-fallback-directions')
   assert.match(logo.steps.find(step => step.id === 'plan-fallback-directions')?.instructions ?? '', /仅当.*报错.*剩余不足四个.*六个造型原理.*六条完整品牌化位图提示词.*不.*虚构模版/)

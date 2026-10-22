@@ -40,6 +40,45 @@ test('current clip group can exist before any media and is reused when the first
   assert.throws(() => planStoryGroup(initial, input('characters')), /invalid_canvas_story_group/)
 })
 
+test('video clip placement accepts only registered storyboard snapshots without moving the original shots', () => {
+  const boards: GroupCanvasNode = { id: 'boards', type: 'group', title: '原分镜', x: 3000, y: 2000, width: 300, height: 220, zIndex: 1 }
+  const shot = text('shot', { textRole: 'storyboard', sourceNodeId: 'script', groupId: boards.id, x: 90000, y: 90000 })
+  const other = text('other-shot', { textRole: 'storyboard', sourceNodeId: 'script' })
+  const root = text('video-task', { sourceNodeId: 'script', production: {
+    version: 2, id: 'video-task', kind: 'video', revision: 0, sealed: false,
+    source: { nodeId: 'script', content: '原始正文' },
+    jobs: [
+      { id: 'script', kind: 'script', title: '剧本', nodeId: 'video-task', status: 'completed', dependsOn: [], inputContent: '原始正文' },
+      { id: 'shot-01', kind: 'storyboard', title: '分镜 01', nodeId: shot.id, status: 'completed', dependsOn: ['script'], inputContent: shot.content, order: 1, durationMs: 4000 },
+    ],
+  } })
+  const current = document([text('script'), boards, shot, other, root, image('frame')])
+  const original = structuredClone(current)
+  const request: StoryGroupInput = { source_node_id: root.id, kind: 'clips', segment_id: root.id, placement_node_id: shot.id, node_ids: [] }
+  const plan = planStoryGroup(current, request)
+  const saved = applyCanvasOperation(current, plan.operation!)
+  assert.deepEqual(current, original, '分组规划不修改输入文档')
+  assert.deepEqual(saved.nodes.find(node => node.id === shot.id), shot, '原分镜的来源、内容、分组和位置均不改变')
+  assert.deepEqual([plan.group!.x, plan.group!.y], [boards.x, boards.y + boards.height + 48], '使用原分镜组的主画布坐标定位')
+  assert.equal(saved.nodes.filter(node => node.groupId === plan.group!.id).length, 0)
+  const populated = planStoryGroup(saved, { ...request, node_ids: ['frame'] })
+  assert.equal(populated.group!.id, plan.group!.id, '后续媒体收纳复用同一片段组')
+  assert.equal(applyCanvasOperation(saved, populated.operation!).nodes.find(node => node.id === 'frame')!.groupId, plan.group!.id)
+  assert.equal(planStoryGroup(saved, request).operation, undefined, '重试不会重复创建分组')
+
+  const second = structuredClone(root)
+  second.id = 'video-task-2'; second.production!.id = second.id; second.production!.jobs[0]!.nodeId = second.id
+  const another = planStoryGroup({ ...saved, nodes: [...saved.nodes, second] }, { ...request, source_node_id: second.id, segment_id: second.id })
+  assert.notEqual(another.group!.id, plan.group!.id, '两次视频任务引用同一分镜时仍保留独立分组')
+  assert.throws(() => planStoryGroup(current, { ...request, placement_node_id: other.id }), /invalid_canvas_story_group/, '未选中的同源分镜不能借用定位')
+  assert.throws(() => planStoryGroup(current, { ...request, node_ids: [shot.id] }), /invalid_canvas_story_group/, '定位授权不等于允许搬走原分镜')
+  assert.throws(() => planStoryGroup(current, { ...request, kind: 'characters', segment_id: undefined, node_ids: ['frame'] }), /invalid_canvas_story_group/, '快照定位仅用于视频片段分组')
+  const unfrozen = structuredClone(current)
+  const unfrozenRoot = unfrozen.nodes.find(node => node.id === root.id) as TextCanvasNode
+  delete unfrozenRoot.production!.jobs[1]!.inputContent
+  assert.throws(() => planStoryGroup(unfrozen, request), /invalid_canvas_story_group/, '没有输入快照的分镜引用仍被拒绝')
+})
+
 test('internal persisted clip binding wins over a newly inferred segment number', async t => {
   const f = fixture(t)
   const original = await f.service.groupStoryAssets('s', { ...input('clips'), segment_id: 'segment-5', segment_title: '片段 05' })

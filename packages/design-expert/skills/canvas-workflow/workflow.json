@@ -145,7 +145,7 @@
           "id": "plan-poster",
           "description": "按内置海报流程建立表达与版式",
           "skills": ["poster-design", "visual-direction", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "采用 poster 内置流程的核心表达、无字视觉命题、版式先行和减法标准。以样例图分析为视觉约束，先确定目标比例、主体区、标题区、辅助信息区、品牌/行动区、留白和裁切安全区；真实文案与底图提示词严格分离。",
+          "instructions": "采用 poster 内置流程的核心表达、无字视觉命题、版式先行和减法标准。以样例图分析为视觉约束，先确定目标比例、主体区、标题区、辅助信息区、品牌/行动区、留白和裁切安全区；真实文案与底图提示词严格分离。先读 poster-design 的 references/builtin-fonts.md，按参考、主题、品牌和语言选择主标题内置字族，辅助信息优先可读；记录精确 font-family 和字形依据，可以用常规字体，不是每张强行使用艺术字体。仅在样例或内容适合时参考 poster-design 的可选文字排布技巧，记录文字对象、尺度或方向；可完全不使用，不要求选一个主导手法，不为套手法改变底图构图。不允许纯文字海报，始终保留独立图片底图和透明真实文字层。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "inspect-canvas", "cancelled": "cancelled"}}
         },
@@ -167,7 +167,7 @@
         {
           "id": "create-artifact",
           "description": "创建独立底图与透明文字组件",
-          "instructions": "按目标比例调用 media_generate_image 生成无字底图，将返回的 source_path 原样传给 canvas_create_image，保存底图 node.id。随后在完全相同的位置和尺寸调用 canvas_create_html，并设置 pass_through=true，保存文字层 node.id 与 artifact_path。HTML 只承载透明文字和装饰，不得引用或复制底图；必要时用 canvas_update_node 保证文字层位于底图之上。",
+          "instructions": "按目标比例调用 media_generate_image 生成无字底图，将返回的 source_path 原样传给 canvas_create_image，保存底图 node.id。随后在完全相同的位置和尺寸调用 canvas_create_html，并设置 pass_through=true，保存文字层 node.id 与 artifact_path。新建节点分别命名为主题·底图和主题·文字层。用户指代已选 HTML 容器时复用其 node.id 与 artifact_path，改用 canvas_update_node 原位设置 passThrough=true 并对齐底图，不另建 HTML。HTML 只承载透明真实文字和局部装饰，不得引用或复制底图；必要时调整层级，使文字层位于底图之上。不允许省略图片底图。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"html_created": "build-layers", "cancelled": "cancelled"}}
         },
@@ -175,14 +175,14 @@
           "id": "build-layers",
           "description": "分别生成无字底图并排版真实文字图层",
           "skills": ["html-design", "image-design", "poster-design", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "在 Host 分配的 Artifact 内，依据 text_layer 和用户提供的真实文案用 HTML/CSS 建立透明、独立、可编辑的文字与品牌覆盖层。页面根背景必须透明，HTML 不得引用底图 source_path，也不得调用 canvas_add_artifact_asset 复制底图。底图已由独立图片节点承载。媒体 Provider 不可用时可改为不依赖图片的排版型 HTML 海报并明确限制，不得伪造图片节点或生成结果。",
+          "instructions": "在 Host 分配的 Artifact 内，依据 text_layer 和用户提供的真实文案用 HTML/CSS 建立透明、独立、可编辑的文字与品牌覆盖层。在真实 HTML 中分别落实 plan-poster 的主标题和辅助信息精确 font-family，中文不用仅拉丁文字体代替，换字体后重排断行、字号和字距。按文字区域和信息层级排版；适合时才在文字层选择性使用标题旋转、字号对比、局部色彩强调、承托色块或框线，不强行添加参考中没有的手法。根背景必须透明，HTML 不得引用底图 source_path，也不得调用 canvas_add_artifact_asset 复制底图。底图必须由独立图片节点承载，不允许纯文字替代品。媒体 Provider 不可用且没有可用底图时说明限制并停止，不伪造图片节点。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"ready": "commit-node", "cancelled": "cancelled"}}
         },
         {
           "id": "commit-node",
           "description": "提交样例图仿制节点并复核分层",
-          "instructions": "调用 canvas_commit_html，并确认 Host 接受提交；复核底图是独立 image 节点且不含文字，HTML 页面保持透明、未内嵌底图，所有文案仍是独立真实图层，两个节点位置和尺寸完全对齐。不得虚构提交成功。",
+          "instructions": "调用 canvas_commit_html，并确认 Host 接受提交；复核底图是独立 image 节点且不含文字，HTML 为 passThrough=true 的透明真实文字层、未内嵌底图，所有文案可编辑，两个节点位置和尺寸完全对齐且文字层在上。缺少任一层不得交付，不得虚构提交成功。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "review-round-1", "cancelled": "cancelled"}}
         },
@@ -190,7 +190,7 @@
           "id": "review-round-1",
           "description": "评审首轮仿制结果与图文分层",
           "skills": ["design-review", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "以 HTML 文字层的 node.id 作为 node_id 调用 canvas_capture_preview，并通过 include_node_ids 包含独立底图的 node.id，获取真实合成截图；固定五视角之外，检查风格证据、构图留白、底图 AI 文字和真实文字可读性。调用 design_jury_submit 提交 round=1，Host passed=true 才通过。",
+          "instructions": "以 HTML 文字层的 node.id 作为 node_id 调用 canvas_capture_preview，通过 include_node_ids 包含独立底图及实际参与合成的其他图片节点，获取真实合成截图。宿主会加载实际使用的内置字体并核对原文本节点字形来源；加载、缺字回退或核验失败时先修正，不能声称已生效。必须读取截图确认主标题字形与主题相符、辅助信息在目标尺寸可读，不以使用艺术字体加分。固定五视角之外，检查风格证据、构图留白、底图 AI 文字和真实文字可读性；命中海报时按 poster-design 检查三秒表达、无字表达、缩略层级及目标尺寸可读性。只评估实际采用的文字排布技巧是否改善画面，不要求未采用的技巧出现；旋转后不能越界或压住主体。调用 design_jury_submit 提交 round=1，Host passed=true 才通过。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-1", "cancelled": "cancelled"}}
         },
@@ -198,7 +198,7 @@
           "id": "revise-1",
           "description": "按失败层修复第一轮问题",
           "skills": ["design-refine", "html-design", "image-design", "poster-design"],
-          "instructions": "优先修复 must-fix。只有风格、主体、场景或关键氛围失败时才重新生成无字底图，并用新的 canvas_create_image 节点替换旧底图；确认新节点成功后才能删除旧底图，并保持位置、尺寸及层级。文案、层级、对比度、留白和位置问题只修改 HTML/CSS 文字层。修改文字层后重新 canvas_commit_html。",
+          "instructions": "优先修复 must-fix。只有风格、主体、场景或关键氛围失败时才重新生成无字底图，并用新的 canvas_create_image 节点替换旧底图；确认新节点成功后才能删除旧底图，并保持位置、尺寸及层级。文案、旋转、层级、对比度、承托色块、框线和文字位置问题只修改 HTML/CSS 文字层。图像侵占文字预留区域且无法通过排版容纳必要信息时才修正底图，不缩小必要信息补救；无改善的文字效果应撤回，不追加更多装饰。修改文字层后重新 canvas_commit_html。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "review-round-2", "cancelled": "cancelled"}}
         },
@@ -206,7 +206,7 @@
           "id": "review-round-2",
           "description": "执行第二轮样例图仿制评审",
           "skills": ["design-review", "reference-image-style"],
-          "instructions": "再次以文字层为 node_id、底图为 include_node_ids 调用 canvas_capture_preview，对照最初提取的样例图证据复查，并调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
+          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 调用 canvas_capture_preview，对照最初提取的样例图证据复查。重新核对内置字体的实际渲染、主标题与主题匹配及辅助信息可读性，沿用首轮的文字排布与分层专项标准，不要求未采用的技巧出现，并调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-2", "cancelled": "cancelled"}}
         },
@@ -222,7 +222,7 @@
           "id": "review-round-3",
           "description": "执行第三轮及最终样例图仿制评审",
           "skills": ["design-review", "reference-image-style"],
-          "instructions": "再次合成独立底图与文字层截图并调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，如实说明与参考图的剩余偏差、composite、must-fix 和风险。",
+          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 合成截图，沿用前两轮的风格、文字排布和分层标准，不要求未采用的技巧出现，并调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，如实说明与参考图的剩余偏差、composite、must-fix 和风险。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "limit_reached": "deliver", "cancelled": "cancelled"}}
         },
@@ -249,11 +249,11 @@
         },
         {
           "id": "analyze-logo-reference",
-          "description": "按需读取并分析 Logo 参考图",
+          "description": "确认可选参考图并按需读取分析",
           "skills": ["reference-image-style", "logo-design"],
-          "instructions": "有用户提供的 Logo 参考图时，实际读取图片，复用 reference-image-style 的视觉反推提示词及 Logo 适配维度，记录 reference_role、visible_evidence、style_profile、structure_profile、text_evidence、retain_or_avoid、logo_prompt_constraints 和 uncertainties；区分用户自有旧标、外部参考与未确认来源，不把画面推断当品牌事实。来源不明且影响延续或原创方式时先问；无法读取已提供的图片时停止并索取有效图片，不靠文件名猜测。自有旧标仅按用户要求保留特征，外部参考只迁移通用视觉语言，不复制具体轮廓、字形或负空间，更不得把参考图直接当生图原稿矢量化。没有参考图时记录无参考并直接推进，不虚构图像分析；始终保持 logo route，不切换到 reference route。",
+          "instructions": "先检查已有消息和附件：未附图且未明确是否有参考图时，使用 AskUserQuestion 询问一次是否有希望参考的 Logo 图片，选项包含『没有参考图，直接设计』和『有参考图，我来提供』。等待真实回答后在同一轮继续，不得只在正文里提问后结束，也不得要求用户再发一句继续。用户选择『有参考图，我来提供』时停留本步骤，等待实际收到的图片或可读路径，不把尚未提供的图片当作无参考，不提前生成。已提供参考图、用户明确没有参考图或要求立即开始时不重复询问；明确无参考或问答选择直接设计后，记录用户选择，以 outcome=no_reference 直接推进到 inspect-canvas。有用户提供的 Logo 参考图时，实际读取图片，复用 reference-image-style 的视觉反推提示词及 Logo 适配维度，记录 reference_role、visible_evidence、style_profile、structure_profile、text_evidence、retain_or_avoid、logo_prompt_constraints 和 uncertainties；区分用户自有旧标、外部参考与未确认来源，不把画面推断当品牌事实。来源不明且影响延续或原创方式时先问；无法读取已提供的图片时，调用 AskUserQuestion 索取有效图片，以 outcome=reference_unreadable 停留在本步骤，得到有效图片后重新读取，不靠文件名猜测；不得把读取失败或未提供图片当成 cancelled，只有用户明确取消任务才用 cancelled。自有旧标仅按用户要求保留特征，外部参考只迁移通用视觉语言，不复制具体轮廓、字形或负空间，更不得把参考图直接当生图原稿矢量化。没有参考图也能继续设计，不强制补图、不虚构图像分析；成功读取并分析参考图后以 outcome=ready 推进。始终保持 logo route，不切换到 reference route。",
           "write_policy": "observe",
-          "transitions": {"manual": {"ready": "inspect-canvas", "missing_reference": "cancelled", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"ready": "inspect-canvas", "no_reference": "inspect-canvas", "reference_unreadable": "analyze-logo-reference", "cancelled": "cancelled"}}
         },
         {
           "id": "inspect-canvas",
@@ -320,7 +320,7 @@
           "id": "select-direction",
           "description": "等待选案或换下一批",
           "skills": ["logo-design"],
-          "instructions": "展示本批真实位图：正常模版路径四案，fallback 路径六案；每案一句、最多两句说明品牌依据和可见结构，说明尚未矢量化。用户未选则等待；选中一个时记录位图 source_path 和修改意见，模版路径另记录模版 ID，以 selected 推进。用户要求换批：模版路径以 reroll_templates 返回 search-logo-templates，从 Logo 二级分类的未用 ID 随机取新四模版并携带此前所有 ID；不足四个则自动切至六方向 fallback；fallback 路径以 reroll_fallback 返回 plan-fallback-directions 新构思六方向。另建概念板保留旧批次，不因一次接口失败在每次换批时反复打断询问。若用户改为指定风格或提供样例图要求照其设计，以 user_direction 改走直接单方向，实际读取新样例图。不擅自选定或提前矢量化；概念板只做来源结构保真与基础拼写检查，不调用 design_jury_submit，正式五视角 Jury 在选案完成最终 SVG 变体后执行。",
+          "instructions": "展示本批真实位图：正常模版路径四案，fallback 路径六案；每案一句、最多两句说明品牌依据和可见结构，说明尚未矢量化。必须在同一轮调用 AskUserQuestion 单选，逐项列出本批全部方案，并追加独立的『换一批』选项：模版四案合计 5 个选项，fallback 六案合计 7 个选项。文稿创作问答的 2–4 项建议不适用于 Logo 选案，工具每题支持最多 16 项；不得为凑四项删掉方案或换批，不得让用户通过『其他』输入换批，也不要拆成第二道是否换批的问题。等待真实回答后继续，选『换一批』不算选中任何方案，不进入矢量化。用户未选则等待；选中一个时记录位图 source_path 和修改意见，模版路径另记录模版 ID，以 selected 推进。用户要求换批：模版路径以 reroll_templates 返回 search-logo-templates，从 Logo 二级分类的未用 ID 随机取新四模版并携带此前所有 ID；不足四个则自动切至六方向 fallback；fallback 路径以 reroll_fallback 返回 plan-fallback-directions 新构思六方向。另建概念板保留旧批次，不因一次接口失败在每次换批时反复打断询问。若用户改为指定风格或提供样例图要求照其设计，以 user_direction 改走直接单方向，实际读取新样例图。不擅自选定或提前矢量化；概念板只做来源结构保真与基础拼写检查，不调用 design_jury_submit，正式五视角 Jury 在选案完成最终 SVG 变体后执行。",
           "write_policy": "observe",
           "transitions": {"manual": {"selected": "create-final-artifact", "reroll_templates": "search-logo-templates", "reroll_fallback": "plan-fallback-directions", "user_direction": "plan-user-direction", "cancelled": "cancelled"}}
         },
@@ -431,9 +431,9 @@
         },
         {
           "id": "visual-proposition",
-          "description": "建立无文字也能成立的视觉命题",
+          "description": "建立可通过无字检查的视觉命题",
           "skills": ["poster-design", "visual-direction", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "围绕核心表达锁定一个主角、动作或关系、场景、情绪和视觉转折。执行无字检查：主体和情绪可辨，图像本身支持表达；若不成立先修正命题，不得用文字掩盖。",
+          "instructions": "在生成前说明遮住全部文字后，画面如何表达核心命题。锁定主角、动作或关系、场景、情绪和视觉转折；无字检查必须成立，图像不是与任务无关的漂亮背景。标题可以醒目，但不能因此省略独立图片底图或改做纯文字海报。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "layout-plan", "cancelled": "cancelled"}}
         },
@@ -441,14 +441,14 @@
           "id": "layout-plan",
           "description": "先确定版式、信息层级与留白",
           "skills": ["poster-design", "craft-typography", "craft-color"],
-          "instructions": "在生成底图前确定比例、主体区、标题区、辅助信息区、品牌/行动区、裁切安全区和有意留白；只选一个主导版式结构。记录真实文案及优先级，不虚构缺失事实。",
+          "instructions": "在生成前确定比例、主体区、标题区、辅助信息区、品牌/行动区、裁切安全区和有意留白，只选一个主导版式结构。记录真实文案及优先级、文字区域、主体避让和分层方式，不虚构缺失事实。先读 poster-design 的 references/builtin-fonts.md，按主题、品牌、语言和实际标题选择主标题内置字族，辅助信息优先可读；记录精确 font-family 和字形依据，可以用常规字体，不是每张强行使用艺术字体。仅在内容适合时参考 poster-design 的可选文字排布技巧，补充文字对象、尺度或方向；可完全不使用，不要求选一个主导手法。文字旋转、字号对比、局部强调、承托色块和框线在 HTML/CSS 中实现，不为套手法改变底图构图。不允许纯文字海报。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "create-artifact", "cancelled": "cancelled"}}
         },
         {
           "id": "create-artifact",
           "description": "创建独立底图与透明文字组件",
-          "instructions": "调用 media_generate_image 前保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面，也不得强制切回画布。依据视觉命题和版式计划调用 media_generate_image，只生成无文字、无字形、无 Logo、无水印的底图并保留规划留白；将成功返回的 source_path 原样交给 canvas_create_image，按目标位置和尺寸创建独立底图并保存 node.id。随后在相同位置和尺寸调用 canvas_create_html，设置 pass_through=true，保存透明文字层 node.id 与 artifact_path。",
+          "instructions": "调用 media_generate_image 前保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面，也不得强制切回画布。依据视觉命题和版式计划调用 media_generate_image，只生成无文字、无字形、无 Logo、无水印的底图并保留规划留白；将成功返回的 source_path 原样交给 canvas_create_image，按目标位置和尺寸创建独立底图并保存 node.id。随后在相同位置和尺寸调用 canvas_create_html，设置 pass_through=true，保存透明文字层 node.id 与 artifact_path。新建节点分别命名为主题·底图和主题·文字层。用户指代已选 HTML 容器时复用其 node.id 与 artifact_path，改用 canvas_update_node 原位设置 passThrough=true 并对齐底图，不另建 HTML。不允许省略图片底图。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"html_created": "build-poster", "cancelled": "cancelled"}}
         },
@@ -456,14 +456,14 @@
           "id": "build-poster",
           "description": "生成无字底图并完成真实文字排版",
           "skills": ["poster-design", "html-design", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "只在 Host 分配的 Artifact 内用 HTML/CSS 分层排版真实标题、必要事实、行动、品牌元素及必要色块装饰；页面根背景必须透明，不得引用底图 source_path，不得调用 canvas_add_artifact_asset 复制底图。媒体 Provider 不可用时可做不依赖图片节点的排版型海报并明确限制。完成后执行先删再排，只保留主角、主标题、核心事实及必要品牌/行动。",
+          "instructions": "只在 Host 分配的 Artifact 内用 HTML/CSS 分层排版真实标题、必要事实、行动和品牌元素。在真实 HTML 中分别落实 layout-plan 的主标题和辅助信息精确 font-family，中文不用仅拉丁文字体代替，换字体后重排断行、字号和字距。按文字区域和信息层级，适合时才选择性使用标题旋转、字号对比、局部色彩强调、承托色块或框线；不要求每张使用，不为加效果重新生成已经成立的底图。根背景必须透明，不得引用底图 source_path，不得调用 canvas_add_artifact_asset 复制底图，不用满版色块遮住底图，不把文字烘焙进图片。准确拼写、必要事实可读性与对比度不降低。媒体 Provider 不可用且没有可用底图时说明限制并停止，不交付纯文字替代品。执行先删再排，保留必要的承托色块与组织框线。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"ready": "commit-node", "cancelled": "cancelled"}}
         },
         {
           "id": "commit-node",
           "description": "提交分层海报节点",
-          "instructions": "调用 canvas_commit_html，并确认 Host 接受提交；复核底图为独立 image 节点、HTML 为 pass_through 的透明文字层且未内嵌底图、所有文字真实可编辑、两节点位置尺寸对齐。必要时用 canvas_update_node 调整层级，使文字层位于底图之上。不得虚构提交成功。",
+          "instructions": "调用 canvas_commit_html，并确认 Host 接受提交；复核底图为独立 image 节点、HTML 为 passThrough=true 的透明真实文字层且未内嵌底图、所有文字可编辑、两节点位置尺寸对齐。必要时用 canvas_update_node 调整层级，使文字层位于底图之上。缺少任一层不得交付，不得虚构提交成功。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "review-round-1", "cancelled": "cancelled"}}
         },
@@ -471,7 +471,7 @@
           "id": "review-round-1",
           "description": "执行第一轮海报专项五视角评审",
           "skills": ["poster-design", "design-review", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "以 HTML 文字层的 node.id 作为 node_id 调用 canvas_capture_preview，并通过 include_node_ids 包含独立底图的 node.id，获取真实合成截图；除固定五视角外检查三秒表达、无字表达、读取顺序、减法、文字真实性、留白与裁切安全，再调用 design_jury_submit 提交 round=1。Host passed=true 才通过。",
+          "instructions": "以 HTML 文字层的 node.id 作为 node_id 调用 canvas_capture_preview，通过 include_node_ids 包含独立底图及实际参与合成的其他图片节点，获取真实合成截图。宿主会加载实际使用的内置字体并核对原文本节点字形来源；加载、缺字回退或核验失败时先修正，不能声称已生效。必须读取截图确认主标题字形与主题相符、辅助信息在目标尺寸可读，不以使用艺术字体加分。除固定五视角外检查三秒表达、无字表达、读取顺序、减法、文字真实性、留白与裁切安全；按 poster-design 检查缩略层级及目标尺寸可读性。只评估实际采用的文字排布技巧是否改善画面，不要求未采用的技巧出现；旋转后不能越界或压住主体，不以装饰数量评分。再调用 design_jury_submit 提交 round=1，Host passed=true 才通过。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-1", "cancelled": "cancelled"}}
         },
@@ -479,7 +479,7 @@
           "id": "revise-1",
           "description": "按失败层修复第一轮问题",
           "skills": ["poster-design", "design-refine", "html-design"],
-          "instructions": "先修 must-fix。表达、主体或关键氛围失败才重新生成无字底图，并用新的独立 canvas_create_image 节点替换旧底图；层级、文字、对比度和留白问题只修改透明 HTML/CSS 文字层。执行先删再排，修改文字层后重新 canvas_commit_html。",
+          "instructions": "先修 must-fix。表达、主体或关键氛围失败才重新生成无字底图，并用新的独立 canvas_create_image 节点替换旧底图；旋转、层级、文字、对比度和文字留白问题只修改透明 HTML/CSS 文字层。图像侵占文字预留区域且无法通过排版容纳必要信息时才修正底图，不缩小必要信息补救；无改善的文字效果应撤回，不追加更多装饰。执行先删再排，修改文字层后重新 canvas_commit_html。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "review-round-2", "cancelled": "cancelled"}}
         },
@@ -487,7 +487,7 @@
           "id": "review-round-2",
           "description": "执行第二轮海报专项评审",
           "skills": ["poster-design", "design-review"],
-          "instructions": "再次以文字层为 node_id、底图为 include_node_ids 合成截图，并按相同海报标准调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
+          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 合成截图，重新核对内置字体的实际渲染、主标题与主题匹配及辅助信息可读性，沿用首轮的文字排布与分层专项标准，不要求未采用的技巧出现，调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-2", "cancelled": "cancelled"}}
         },
@@ -503,14 +503,14 @@
           "id": "review-round-3",
           "description": "执行第三轮及最终海报评审",
           "skills": ["poster-design", "design-review"],
-          "instructions": "再次合成独立底图与文字层截图并调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，明确 composite、must-fix 与风险。",
+          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 合成截图，重新核对内置字体的实际渲染、主标题与主题匹配及辅助信息可读性，沿用前两轮的文字排布与分层标准，不要求未采用的技巧出现，调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，明确 composite、must-fix 与风险。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "limit_reached": "deliver", "cancelled": "cancelled"}}
         },
         {
           "id": "deliver",
           "description": "交付海报及真实验证状态",
-          "instructions": "报告独立底图 node.id、透明文字层 node.id、核心表达、视觉命题、版式与减法取舍、真实合成预览路径、Jury 轮次、Host composite、通过状态与遗留问题。只声明实际完成内容。",
+          "instructions": "报告独立底图 node.id、透明文字层 node.id、合成海报 node.id、核心表达、视觉命题、版式与减法取舍、真实合成预览路径、Jury 轮次、Host composite、通过状态与遗留问题。缺少独立底图、文字层或合成海报时不得声称完成，只声明实际完成内容。",
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         }

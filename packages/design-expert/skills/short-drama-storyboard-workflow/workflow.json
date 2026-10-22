@@ -2,70 +2,146 @@
   "version": 2,
   "write_policies": {
     "production": {
-      "block_tools": ["Write", "Edit"],
-      "allow_tool_prefixes": ["mcp__monkeyai-canvas__", "mcp__monkeyai_browser__"]
+      "block_tools": [
+        "Write",
+        "Edit"
+      ],
+      "allow_tool_prefixes": [
+        "mcp__monkeyai-canvas__",
+        "mcp__monkeyai_browser__"
+      ]
     }
   },
   "routes": [
     {
       "id": "storyboard",
-      "description": "必要剧本处理与采用 → 视觉设定与规划 → 逐镜保存 → 第二遍复核 → 分镜完成即停止。",
+      "description": "独立来源快照 → 内容估时 → 视觉设定与分镜规划 → 逐镜保存及复核 → 交付本方案；不生成视频。",
       "steps": [
         {
           "id": "inspect",
-          "description": "读取真实制作阶段并恢复",
-          "skills": ["short-drama-production-protocol"],
-          "instructions": "首次以启动消息 root_id 调用 canvas_production(initialize)，不传目标时长或 stop_after 并复用已有记录；停止边界已由可信按钮保存，Agent 不代设。随后及每次回到本步骤都 read 并同步原生 Task Plan，核实 production.stopAfter=storyboard，否则报告入口状态缺失并 paused。只按真实阶段分流：recovery.storyboard_complete 存在才 outcome=complete；production.stage=script 时 outcome=script；stage=storyboard 且 assets/plan 未完成或清单未封口时 outcome=plan；清单已有而分镜正文未全部保存时 outcome=shots；仅剩逐镜复核或等价时长修复时 outcome=review。已在 film、来源实质失效或有无法自行解决的阻塞就 outcome=paused，不回退重建、不越阶段。此步骤只读取和分流，不执行媒体动作。",
+          "description": "读取独立分镜操作与实际工序",
+          "skills": [
+            "short-drama-production-protocol"
+          ],
           "write_policy": "production",
-          "transitions": {"manual": {"script": "script", "plan": "plan", "shots": "shots", "review": "review", "complete": "deliver", "paused": "pause"}}
+          "instructions": "界面启动已给新操作root_id，直接canvas_production(read)，不重复创建。聊天直接委托且尚未创建操作时，先读取明确来源；create_storyboards带operation_id和精确expected_source_content，改用返回的新root_id，同次重试复用operation_id。production.kind必须为storyboard；类型不符不转换已有操作。source与script.inputContent是不可变输入；state.sourceUpdates只展示差异，不自动采用或覆盖。用户点击“生成视频制作方案”后，本轮所有canvas_production(read)必须携带界面提示中的root_id与job_id，不能省略job_id或改选其他待办；recovery.video_plan存在时优先outcome=video_plan，仅为其指定的组生成方案；blocked_reason存在则paused，不能恢复全片创作或媒体生成。其余情况recovery.storyboard_complete存在才complete。next_action指向script写作、script_review、recommend_duration或duration问答时script；assets未完成、缺分镜清单或未sealed时plan；历史plan文稿不阻塞分镜；仍有未写镜头时shots；其余时长/复核问题review。无法自行处理才paused。此步骤仅读取、分流，不生成媒体。",
+          "transitions": {
+            "manual": {
+              "plan": "plan",
+              "shots": "shots",
+              "review": "review",
+              "complete": "deliver",
+              "paused": "pause",
+              "script": "script",
+              "video_plan": "video_plan"
+            }
+          }
         },
         {
           "id": "script",
-          "description": "完善完整剧本、估时并等待真实采用",
-          "skills": ["short-drama-production-protocol", "short-drama-develop", "short-drama-write"],
-          "instructions": "先 read；若已进入 storyboard 直接返回 inspect，不重写已采用剧本。保留原始想法，独立 write job_id=script。只补问会改变剧情的缺口，不删对白、动作或反应凑时长。初估只用于内部规划，不调用片长确认，先写完整剧本。之后按 read.recovery.duration_recommendation 调用 recommend_duration，带最新 expected_revision、完整 expected_source_content、timing.events、recommended_duration_ms、notes；顺序事件累加、真实并行才重叠，推荐不小于内容时间线，不按字数除固定语速或倒填目标。缺用户目标时 duration 确认一次；已有可容纳完整内容的用户目标就沿用，不因推荐变化重问。targetDurationMs 只由用户决定；内容超预算时讨论延长或取舍，不自动加速、删词或拆更多碎镜硬塞。确认题干只给结论和选择，依据放折叠详情；Host 同步独立目标时长元数据，不要为同步标题调用正文编辑工具。完整剧本保存、必要估时完成后按 next_action 签发 advance 问答确认采用；AskUserQuestion 返回后 read，只有真实进入 storyboard 才完成本步骤。取消、拒绝、暂缓或修改要求暂停依赖动作，outcome=paused；不循环重问。",
+          "description": "自动写剧本、真实采用与内容估时",
+          "skills": [
+            "short-drama-production-protocol",
+            "short-drama-write",
+            "short-drama-storyboard"
+          ],
           "write_policy": "production",
-          "transitions": {"manual": {"adopted": "inspect", "paused": "pause"}}
+          "instructions": "想法/故事方案入口按read.next_action用short-drama-write写完整可表演剧本，canvas_production(write,job_id=script)带production.source.content作为expected_source_content，原子保存独立script容器，保留来源原文。不能把“输入快照不可改”误读为禁止生成剧本。已有完整textRole=script来源直接复用，不强制重写。保存后按实际剧本recommend_duration，预算原文对白、动作、停顿、反应和交接，真实并行才重叠，不按字速或分镜合计估时。script_review签发采用当前剧本并继续文稿创作的原生问答，同轮等待真实用户，采用不授权生图/视频；修改或暂缓则paused。需要修改时保留原稿，write携带expected_content，不覆盖并发修改。采用后的adoptedContent冻结下游输入；后续手工改稿只提示差异，不级联覆盖。缺目标按duration原生问答确认一次，已有可行目标沿用，不改来源稿标题。超载讨论延长或取舍，不删词/加速/拆碎镜。采用与片长落实后read回inspect，自动继续视觉设定和逐镜分镜组，不创建视频制作方案，不为每个内部步骤再问是否开始。",
+          "transitions": {
+            "manual": {
+              "saved": "inspect",
+              "estimated": "inspect",
+              "paused": "pause"
+            }
+          }
         },
         {
           "id": "plan",
-          "description": "保存视觉设定与完整分镜清单",
-          "skills": ["short-drama-production-protocol", "short-drama-assets", "short-drama-storyboard"],
-          "instructions": "先 read 确认已采用剧本且 stage=storyboard，再从当前 script 正文创作；用 short-drama-assets write assets，用 short-drama-storyboard write plan，复用已完成文稿。规划自然动作单元与可剪切点，不逐动作/逐句机械拆镜；state.timing.pacingWarnings 是快剪风险，不是3秒硬下限。先合并无意义碎镜，再预算完整表演。同场延续身份、道具、位置、视线与动作进度，换机位不改变事实；镜尾在完整动作/对白之后，不默认叠化掩盖衔接。用 plan 登记完整分镜清单并 sealed，保留 assets/plan，逐镜声明稳定 id、durationMs、连续 order 和 dependsOn。合计符合用户目标；真实预算冲突交用户决定，不漏镜、不静默改目标。仅规划候选生成段的核心表演与剪辑余量，不登记图片、视频或 project，不读取媒体模型或准备媒体。每次变更后 read，清单完整后立即推进。",
+          "description": "保存视觉设定与独立分镜清单",
+          "skills": [
+            "short-drama-production-protocol",
+            "short-drama-assets",
+            "short-drama-storyboard"
+          ],
           "write_policy": "production",
-          "transitions": {"manual": {"planned": "inspect", "paused": "pause"}}
+          "instructions": "read核对kind=storyboard，从本操作script.inputContent或script.adoptedContent所指向的已采用剧本快照创作；只write assets，复用实际成功文稿，预期来源用该快照；不write plan，不预建“分镜规划”或“视频制作方案”。按自然动作单元和可剪切点规划，不逐动作/逐句机械拆镜；pacingWarnings不是3秒硬下限，先合并无意义碎镜，再预算完整表演。同场延续身份、道具、位置、视线和动作进度，换机位不改变事实；镜尾在完整动作/对白之后，不用默认叠化掩盖衔接。canvas_production(plan)仅登记分镜组的稳定镜头id、durationMs、连续order和dependsOn=[assets]；这是内部镜头清单，不是用户的视频制作方案。先创建并写完分镜组；sealed仅标记当前清单完成，不锁死编辑。合计符合用户确认的本方案目标，冲突交用户决定，不漏镜或静默改目标。仅规划候选段的核心表演和剪辑余量，不登记图片、视频或工程，不读媒体型号或准备付费任务。每次变更后read。",
+          "transitions": {
+            "manual": {
+              "planned": "inspect",
+              "paused": "pause"
+            }
+          }
         },
         {
           "id": "shots",
-          "description": "逐镜原子保存完整分镜",
-          "skills": ["short-drama-production-protocol", "short-drama-storyboard"],
-          "instructions": "先 read 核对清单、来源和实际已保存镜头，只补未完成项，不重写已成功文稿。每镜正文唯一“时长：N 秒”与 durationMs 一致；write 附 timing.events(kind/startMs/endMs/description/basis)，覆盖完整起势、原文对白、动作、停顿、反应与交接，说明文本估计而非实测。真实并行才重叠，事件区间并集覆盖完整镜长，不用空档或静止填充。每镜校验后立即用 canvas_production(write) 原子保存，不能用创作技能中的 canvas_create_text/canvas_update_node 绕过制作记录，也不先写整集临时稿。保存后 read 再处理下一镜；中断后按真实记录只补失败或缺失项，不因参数截断减少镜数或删剧情。全部保存后推进复核；next_action 已要求当前镜 review_timing 时可立即进入 review，之后回 inspect 继续未保存镜头。",
+          "description": "逐镜原子保存可编辑分镜",
+          "skills": [
+            "short-drama-production-protocol",
+            "short-drama-storyboard"
+          ],
           "write_policy": "production",
-          "transitions": {"manual": {"saved": "review", "paused": "pause"}}
+          "instructions": "read核对清单、来源快照与真实正文，只补缺失项。每镜唯一“时长：N 秒”与durationMs一致；write附timing.events(kind/startMs/endMs/description/basis)，覆盖完整起势、原文对白、动作、停顿、反应和交接。确可并行才重叠，区间并集覆盖完整镜长，不用空档或静止填充，不冒充实测。每镜校验后立即canvas_production(write)保存，不用普通canvas_create_text/canvas_update_node绕过操作，不写临时整集稿。修改已保存正文带expected_content，来源用script.inputContent或script.adoptedContent并带expected_source_content，所有写入带最新expected_revision；冲突保留并发修改。保存后read，再写下一镜或按next_action进入review。",
+          "transitions": {
+            "manual": {
+              "saved": "review",
+              "paused": "pause"
+            }
+          }
         },
         {
           "id": "review",
-          "description": "逐镜第二遍核算并核对完整交付",
-          "skills": ["short-drama-production-protocol", "short-drama-storyboard"],
-          "instructions": "按 read.next_action / recovery.timing_repair 逐镜处理。保存后第二遍核算完整正文，调用 review_timing(expected_revision,expected_content,passed,notes)，必要时补 timing；不能默认批量通过。notes 说明切点理由、完整表演、起势与反应，以及候选生成段两端合计默认2秒、有依据才增至4秒的剪辑余量；逐端写具体内容与依据，不新增剧情，余量不重复计入成片。时长修复严格执行 read.next_action / recovery.timing_repair.action：分镜阶段等价元数据问题也用 write，携带当前 expected_content、完整 content、script 的 expected_source_content 和真实 timing，随后 read 再 review_timing；不调用仅限 film 的 repair_timing。需要改已保存正文也用 write 携带相同并发保护并重新复核，不借补录放行真实变化。合计必须符合目标，不漏镜；冲突集中交用户决定，不自动缩短、加速或删词。每次复核后 read，未完成镜头回 inspect，全部完成且 recovery.storyboard_complete 存在才 outcome=complete。不得签发分镜 advance 问答或进入 film。",
+          "description": "逐镜第二遍核算并检查本方案交付",
+          "skills": [
+            "short-drama-production-protocol",
+            "short-drama-storyboard"
+          ],
           "write_policy": "production",
-          "transitions": {"manual": {"more": "inspect", "complete": "deliver", "paused": "pause"}}
+          "instructions": "按read.next_action逐镜第二遍核算完整正文，review_timing带expected_revision、expected_content、passed、notes，必要时补timing；不能默认批量通过。notes说明切点、完整表演、起势与反应，以及候选生成段两端合计默认2秒、有依据才至4秒的余量，逐端说明内容与依据，不新增剧情，不重复计入片长。正文、镜长或预算需改时在本分镜操作write并重新复核，不修改任何视频操作的只读输入。用户不接受推荐时长并明确要求缩短时，在本分镜操作按其取舍删镜、改写、合镜或重排，plan带remove_job_ids原子移除不保留的分镜任务及文本节点，保留的镜头写完整新版并重新复核，更新用户确认的目标时长；不能只删画布节点或改秒数硬塞。完整已复核新版分镜按新版预算验收，原剧本的推荐不是硬下限。无明确内容取舍时才交用户决定，不擅自删词、加速或改目标。每次read，未完成回inspect；recovery.storyboard_complete存在才complete。此方案独立可编辑；本次不自动创建视频操作。不提示已移除的视频制作入口。",
+          "transitions": {
+            "manual": {
+              "more": "inspect",
+              "complete": "deliver",
+              "paused": "pause"
+            }
+          }
+        },
+        {
+          "id": "video_plan",
+          "description": "用户明确请求后生成视频制作方案文稿，不生成视频",
+          "skills": ["short-drama-production-protocol", "short-drama-storyboard"],
+          "write_policy": "production",
+          "instructions": "先canvas_production(read,root_id,job_id)，保留界面提示指定的job_id，本步骤内重读、冲突恢复及保存后的验证read也必须携带同一job_id，不切换到其他组的待办；仅在recovery.video_plan存在且无blocked_reason时继续，采用其node_ids中的当前完整分镜、镜序、镜长及已采用script/视觉设定。为每个合理连续片段写完整视频制作方案：成员镜头和逐镜秒段、完整动作对白与镜头切换的执行正文、核心镜长、建议生成时长及逐端剪辑余量依据、首尾画面/参考需求、场景状态与衔接、声音对白音乐、可复制的完整执行提示词；不能只写摘要或待补占位。已公布模型能力才使用合法时长档位，未知型号或参数明确待确认，不把建议写成已确认，不凭空承诺首尾控制能力。按next_action用canvas_production(write)原子保存该plan任务，带最新expected_revision、已采用script快照的expected_source_content；已有正文必须带expected_content，冲突先read，不覆盖并发修改。方案位于本分镜组右侧，保留分镜、剧本和视觉设定的内容与位置。保存后read核对真实方案正文和completed状态，以outcome=saved结束Workflow及本轮，不进入deliver或任何视频工作流。仅交付方案文稿，不创建视频操作、不创建图片/视频任务、片段组或工程，不用plan登记媒体，不签发视频参数/首尾帧/生成授权问答，不调用run。",
+          "transitions": { "manual": { "saved": "completed", "paused": "pause" } }
         },
         {
           "id": "pause",
-          "description": "保留制作记录并结束本次执行",
-          "skills": ["short-drama-production-protocol"],
-          "instructions": "记录真实取消、暂缓、修改要求或具体阻塞，必要时简短说明；不重复提问、不执行依赖动作、不改制作记录或 Plan 完成状态。用 outcome=ended 结束本次 workflow 执行，不表示分镜完成；不使用 cancelled 终态，以免当前会话永久禁止再次启动同一 workflow。用户后续恢复时重新加载并 read，继续原制作记录。",
+          "description": "保留方案并结束本次执行",
+          "skills": [
+            "short-drama-production-protocol"
+          ],
           "write_policy": "production",
-          "transitions": {"manual": {"ended": "completed"}}
+          "instructions": "保留真实文稿、快照、分组和任务，简述实际阻塞或用户修改意图，不循环提问、不执行依赖动作。outcome=ended结束本次执行，不代表方案完成；不用cancelled永久终态。后续重新read恢复。",
+          "transitions": {
+            "manual": {
+              "ended": "completed"
+            }
+          }
         },
         {
           "id": "deliver",
-          "description": "在分镜完成边界停止",
-          "skills": ["short-drama-production-protocol"],
-          "instructions": "最后 read 核实 recovery.storyboard_complete 和 recovery.storyboard_video_entry.ready=true，按 agent_plan.entries 同步 Task Plan；缺失就返回 inspect，不以计划完成冒充分镜完成。ready=false 按 blocked_reason 继续内部工序；锁定、分组入口缺失或待用户决策等无法自行解决的阻塞走 paused，不自动解锁或重建。存在时保留当前画布排布，先结束 Workflow，最终只提示“分镜已就绪，本轮执行结束后可在分镜分组点击生成视频”。不能把回复已显示当作会话已空闲，不能在仍有执行或待回答问题时声称按钮已经可点。不签发 advance 问答、不进入 film 或准备媒体，不启动其他 workflow，立即结束本轮。",
+          "description": "交付独立分镜方案后停止",
+          "skills": [
+            "short-drama-production-protocol"
+          ],
           "write_policy": "production",
-          "transitions": {"manual": {"completed": "completed", "incomplete": "inspect", "paused": "pause"}}
+          "instructions": "最后read核对recovery.storyboard_complete；缺失就返回 inspect处理真实正文、逐镜复核及当前阻塞，不自动解锁或重建。保留画布排布，结束Workflow后简述本方案已保存，用户可继续编辑。分镜完成只取决于正文保存和复核，不检查视频入口；不提示制作视频按钮、不新增视频待办、不创建视频任务、图片或工程，不启动其他workflow。来源差异仅提示，方案不被自动覆盖。",
+          "transitions": {
+            "manual": {
+              "completed": "completed",
+              "incomplete": "inspect",
+              "paused": "pause"
+            }
+          }
         }
       ]
     }

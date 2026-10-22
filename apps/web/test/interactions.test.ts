@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实交互协调器与最小会话视图。
- * [OUTPUT]: 验证请求排队、来源绑定、先落盘再发布已保存状态与回传、同ID幂等重试，以及撤回、断线放弃和迟到隔离。
+ * [OUTPUT]: 验证请求排队、来源绑定、先落盘再发布已保存状态与回传、同ID幂等重试、失效制作确认自动取消，以及撤回、断线放弃和迟到隔离。
  * [POS]: 多端审批的界面语义回归；自动关闭不能生成用户答案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -170,6 +170,78 @@ test('failed Host question preparation permits retry or cancellation but never s
   failed.interactions.dismissQuestion('s')
   assert.deepEqual(await cancelled, { cancelled: true })
   assert.equal(saves, 0)
+})
+
+const staleConfirmation = () => Object.assign(new Error('制作确认已变化，本次回答尚未保存'), { code: 'production_confirmation_changed' })
+
+test('stale preparation closes automatically without showing an error or saving an answer', async () => {
+  let saves = 0
+  const { interactions, views } = fixture({ prepareQuestionAnswer: async () => { throw staleConfirmation() }, beforeQuestionAnswer: async () => { saves++ } })
+  const pending = interactions.onQuestion(question('stale'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(views.s.question, null)
+  assert.deepEqual(await pending, { invalidated: true })
+  assert.equal(saves, 0)
+})
+
+test('stale queued preparation removes only its own request', async () => {
+  const { interactions, views } = fixture({ prepareQuestionAnswer: request => request.requestId === 'stale' ? Promise.reject(staleConfirmation()) : undefined })
+  const first = interactions.onQuestion(question('first'))
+  const stale = interactions.onQuestion(question('stale'))
+  const next = interactions.onQuestion(question('next'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(await stale, { invalidated: true })
+  assert.equal(views.s.question?.requestId, 'first')
+  interactions.dismissQuestion('s'); await first
+  assert.equal(views.s.question?.requestId, 'next')
+  interactions.dismissQuestion('s'); await next
+})
+
+test('stale save invalidates through durable RPC without returning the old answer', async () => {
+  const calls: any[] = []
+  const { interactions, views } = fixture({ prepareQuestionAnswer: async request => ({ questions: request.questions, saveAnswer: async () => { throw staleConfirmation() } }), submitAnswer: async request => { calls.push(request) } })
+  const pending = interactions.onQuestion({ ...question('stale'), _meta: { requestId: 'stale', interactionVersion: randomUUID(), answerMethod: '_monkeyai/session/interaction/answer' } })
+  await new Promise(resolve => setImmediate(resolve))
+  const next = interactions.onQuestion(question('next'))
+  await interactions.answerQuestion('s', [{ header: '视频确认', question: '验收片段3？', selected: ['确认采用并继续'] }])
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].response, { invalidated: true })
+  assert.deepEqual(await pending, { cancelled: true, _meta: { abandoned: true } })
+  assert.equal(views.s.question?.requestId, 'next')
+  interactions.cancelAll('s', true); await next
+})
+
+test('failed invalidation retries only invalidation with the same durable ID', async () => {
+  const calls: any[] = []
+  let fail = true
+  const { interactions, views } = fixture({ prepareQuestionAnswer: async () => { throw staleConfirmation() }, submitAnswer: async request => { calls.push(request); if (fail) throw new Error('network_failed') } })
+  const pending = interactions.onQuestion({ ...question('stale'), _meta: { requestId: 'stale', interactionVersion: randomUUID(), answerMethod: '_monkeyai/session/interaction/answer' } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(views.s.question?.error, 'network_failed')
+  assert.deepEqual(views.s.question?.questions, [])
+  await interactions.answerQuestion('s', [])
+  fail = false
+  interactions.dismissQuestion('s')
+  views.s.question?.retry?.()
+  await new Promise(resolve => setImmediate(resolve))
+  await pending
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].answerId, calls[1].answerId)
+  assert.deepEqual(calls.map(call => call.response), [{ invalidated: true }, { invalidated: true }])
+  assert.equal(views.s.question, null)
+})
+
+test('late stale save failure cannot cancel the next question', async () => {
+  let reject!: (error: Error) => void
+  const { interactions, views } = fixture({ beforeQuestionAnswer: () => new Promise((_, fail) => { reject = fail }) })
+  const first = interactions.onQuestion(question('first'))
+  const saving = interactions.answerQuestion('s', [])
+  interactions.onRequestCancelled({ sessionId: 's', requestId: 'first', reason: 'answered_elsewhere' })
+  await first
+  const next = interactions.onQuestion(question('next'))
+  reject(staleConfirmation()); await saving
+  assert.equal(views.s.question?.requestId, 'next')
+  interactions.dismissQuestion('s'); await next
 })
 
 test('cancelled preparation cannot resurrect an old card or overwrite the next question', async () => {

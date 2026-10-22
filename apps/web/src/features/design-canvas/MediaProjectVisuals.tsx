@@ -6,6 +6,7 @@ const paths = {
   back: 'm14 6-6 6 6 6M8 12h12',
   close: 'm6 6 12 12M6 18 18 6',
   check: 'm5 12 4 4L19 6',
+  save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2ZM7 3v6h10V3M7 21v-8h10v8',
   plus: 'M12 5v14M5 12h14',
   video: 'M4 5h16v14H4zM4 9h16M4 15h16M8 5v14M16 5v14',
   videoTrack: 'M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M16 8h4M4 12h4M16 12h4M4 16h4M16 16h4',

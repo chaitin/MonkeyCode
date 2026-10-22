@@ -620,7 +620,7 @@
         "content": [
           {
             "type": "text",
-            "text": "{\"text\":\"界面调用\"}"
+            "text": "{\"result\":{\"text\":\"界面调用\"}}"
           }
         ],
         "structuredContent": {

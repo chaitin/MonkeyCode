@@ -9,7 +9,7 @@ export interface ProductionStartChoice { method: 'new_image' | 'previous_tail' |
 export function productionStartVideo(production: CanvasProduction, nodes: CanvasNode[]) {
   const videos = productionVideoOrder(production)
   const job = production.selectedVideoJobId ? videos.find(job => job.id === production.selectedVideoJobId) : videos.find(job => job.status !== 'completed' || productionVideoDecision(production, job, nodes) !== 'accepted')
-  return production.stage === 'film' && job?.status === 'pending' && !job.submitted ? job : undefined
+  return production.kind === 'video' && job?.status === 'pending' && !job.submitted ? job : undefined
 }
 
 /** 起始方式只授权输入策略，不授权生成或验收产物。 */
@@ -26,3 +26,4 @@ export function productionStartMatches(job: ProductionJob) {
   if (choice.method === 'previous_tail') return Boolean(first?.tailOfJobId && first.tailOfJobId === job.continuity?.previousVideoJobId)
   return Boolean(first && !first.tailOfJobId)
 }
+

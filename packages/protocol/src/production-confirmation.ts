@@ -16,7 +16,7 @@ export interface ProductionQuestion {
 /** Host 签发，原生问答的实际用户回答经 UI 通道保存；Agent 不能自行兑现。 */
 export interface ProductionConfirmation {
   id: string
-  kind: 'duration' | 'advance' | 'payment' | 'video_settings' | 'image_review' | 'segment_start' | 'segment_revision'
+  kind: 'duration' | 'script_review' | 'payment' | 'video_settings' | 'image_review' | 'segment_start' | 'segment_revision'
   revision: number
   fingerprint: string
   questions: ProductionQuestion[]
@@ -35,7 +35,7 @@ export function validProductionVideoSettings(value: unknown): value is Productio
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 export function validProductionConfirmation(value: unknown): value is ProductionConfirmation {
-  if (!record(value) || Object.keys(value).some(key => !['id', 'kind', 'revision', 'fingerprint', 'questions', 'jobIds', 'generationJobIds', 'video', 'revisionPlan', 'revisionFrames'].includes(key)) || typeof value.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.id) || !['duration', 'advance', 'payment', 'video_settings', 'image_review', 'segment_start', 'segment_revision'].includes(String(value.kind)) || !Number.isSafeInteger(value.revision) || Number(value.revision) < 0 || typeof value.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(value.fingerprint) || !Array.isArray(value.questions) || (value.questions.length < 1 || value.questions.length > 4)) return false
+  if (!record(value) || Object.keys(value).some(key => !['id', 'kind', 'revision', 'fingerprint', 'questions', 'jobIds', 'generationJobIds', 'video', 'revisionPlan', 'revisionFrames'].includes(key)) || typeof value.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.id) || !['duration', 'script_review', 'payment', 'video_settings', 'image_review', 'segment_start', 'segment_revision'].includes(String(value.kind)) || !Number.isSafeInteger(value.revision) || Number(value.revision) < 0 || typeof value.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(value.fingerprint) || !Array.isArray(value.questions) || (value.questions.length < 1 || value.questions.length > 4)) return false
   if (value.kind === 'segment_revision' ? !validProductionRevisionPlan(value.revisionPlan) || !Array.isArray(value.revisionFrames) || value.revisionFrames.length > 2 || !value.revisionFrames.every(validProductionRevisionFrameInput) : value.revisionPlan !== undefined || value.revisionFrames !== undefined) return false
   if (value.jobIds !== undefined && (!Array.isArray(value.jobIds) || value.jobIds.length > 500 || value.jobIds.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)))) return false
   if (value.generationJobIds !== undefined && (value.kind !== 'image_review' || !Array.isArray(value.generationJobIds) || !value.generationJobIds.length || value.generationJobIds.length > 500 || value.generationJobIds.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)))) return false

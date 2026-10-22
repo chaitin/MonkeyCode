@@ -1,9 +1,9 @@
-import { productionQuestionOptionLimit, productionOutput, productionState, productionExecution, type ProductionJob, type CanvasDocument, type TextCanvasNode, type ProductionConfirmation, type ProductionQuestion, type ProductionVideoSettings, type VideoModelConfig, type VideoMode } from '@monkeyai/protocol'
+import { productionInputDurationJob, productionQuestionOptionLimit, productionOutput, productionState, productionExecution, type ProductionJob, type CanvasDocument, type TextCanvasNode, type ProductionConfirmation, type ProductionQuestion, type ProductionVideoSettings, type VideoModelConfig, type VideoMode } from '@monkeyai/protocol'
 import { productionGenerationIssues } from './production-plan.ts'
 
 export type ProductionVideoConfig = Pick<VideoModelConfig, 'modes' | 'params'> & Partial<Omit<VideoModelConfig, 'modes' | 'params'>>
 const fail = (reason: string): never => { throw new Error(reason) }
-const modeLabels: Record<string, string> = { image_to_video: '按实际尾帧逐段续拍', reference_image_to_video: '按实际尾帧逐段续拍（多图参考）', first_last_to_video: '预先控制结束画面' }
+const modeLabels: Record<string, string> = { image_to_video: '按实际尾帧逐段续拍', reference_image_to_video: '按实际尾帧逐段续拍（多图参考）', first_last_to_video: '指定本段首帧和尾帧' }
 const fieldNames: Record<string, string> = { aspect_ratio: '画面比例', resolution: '输出分辨率', generate_audio: '生成声音' }
 const aspectRatioDescriptions: Record<string, string> = {
   '21:9': '超宽横屏，适合电影感短片、风景大片和宽银幕展示。',
@@ -18,7 +18,7 @@ export const settingLabel = (value: string | number | boolean) => typeof value =
 export const generationSummary = (jobs: ProductionJob[]) => jobs.map(job => `${job.title}（${job.media?.kind === 'video' ? `${job.media.parameters.duration_seconds}秒视频` : '图片'}，${Object.entries(job.media?.parameters ?? {}).filter(([key]) => key !== 'count').map(([key, value]) => `${fieldNames[key] ?? key}：${settingLabel(value as string | number | boolean)}`).join('，')}）`).join('；')
 export function readyGenerationJobs(root: TextCanvasNode, document: CanvasDocument): ProductionJob[] {
   const production = root.production!, execution = productionExecution(root, document)
-  if (execution.blocked_reason || execution.start_choice_required || execution.start_choice_paused || execution.start_plan_required || execution.blocked_job_ids.length || execution.run_job_ids.length || execution.resume_job_ids.length || execution.reconcile_job_ids.length || execution.review_image_job_ids.length || execution.review_video_job_ids.length || execution.rejected_video_job_ids.length || productionGenerationIssues(production, document).length) return []
+  if (execution.blocked_reason || execution.start_choice_required || execution.start_choice_paused || execution.start_plan_required || execution.blocked_job_ids.length || execution.run_job_ids.length || execution.resume_job_ids.length || execution.reconcile_job_ids.length || execution.review_image_job_ids.length || execution.rejected_video_job_ids.length || productionGenerationIssues(production, document).length) return []
   return production.jobs.filter(job => execution.pending_approval_job_ids.includes(job.id))
 }
 const matches = (when: { modes?: VideoMode[]; param_equals?: Record<string, unknown> }, mode: VideoMode, parameters: Record<string, unknown>) => (!when.modes || when.modes.includes(mode)) && Object.entries(when.param_equals ?? {}).every(([name, value]) => parameters[name] === value)
@@ -41,18 +41,20 @@ export function buildProductionConfirmation(root: TextCanvasNode, document: Canv
   const title = document.nodes.some(node => node.id !== root.id && node.type === 'text' && node.production && node.title === root.title) ? `${baseTitle} · ${root.id}` : baseTitle
   const q = (header: string, question: string, options: ProductionQuestion['options']): ProductionQuestion => ({ header, question: `「${title}」\n${question}`, multiSelect: false, options })
   const adopt = [{ label: '确认采用并继续', description: '新生成任务仍会单独确认。' }, { label: '需要修改', description: '保留原稿或素材，先讨论修改。' }, { label: '暂不确认', description: '' }]
-  if (kind === 'duration') {
-    if (production.stage === 'film' && production.targetDurationMs !== undefined) fail('production_target_duration_frozen')
-    const estimate = state.timing.recommendation
-    if (!estimate.recommendation && production.stage !== 'film') fail('production_duration_recommendation_required')
-    if (!estimate.recommendation) return { kind, questions: [q('目标片长', '请补录原先确认的整片时长，也可在“其他”填写。已有生成任务不变。', [60, 120, 180].map(seconds => ({ label: `${seconds} 秒`, description: '' })))] }
-    if (estimate.provisional) fail('production_duration_script_required')
-    const recommendation = estimate.recommendation
-    return { kind, questions: [q('目标片长', `${estimate.targetTooShort ? `当前${production.targetDurationMs! / 1000}秒放不下完整内容，建议改为` : '按完整剧本估计，建议整片'}${recommendation.recommendedDurationMs / 1000}秒，是否采用？`, [{ label: `${recommendation.recommendedDurationMs / 1000} 秒`, description: '采用建议片长并继续。' }, { label: '暂不确认', description: '' }])] }
+  if (kind === 'script_review') {
+    const job = production.jobs.find(job => job.kind === 'script')!
+    if (production.kind !== 'storyboard' || job.status !== 'completed' || job.inputContent !== undefined || job.adoptedContent !== undefined || productionOutput(job, document.nodes)?.type !== 'text') fail('production_script_review_not_required')
+    return { kind, jobIds: [job.id], questions: [q('剧本采用', '完整剧本已保存，是否采用这版剧本继续创作视觉设定和分镜？', [{ label: '采用剧本并继续', description: '只继续文稿创作，不授权图片或视频生成。' }, { label: '需要修改', description: '保留剧本，先按你的要求修改。' }, { label: '暂不继续', description: '保留已有文稿，不生成下游内容。' }])] }
   }
-  if (kind === 'advance') {
-    if (production.stage === 'film' && !state.stale || !state.ready && !state.stale) fail('production_stage_not_ready')
-    return { kind, questions: [q('稿件确认', state.stale ? '来源已修改，是否按当前稿更新下游计划？原素材保留。' : production.stage === 'script' ? '剧本已保存，是否采用当前稿并继续设定与分镜？' : '分镜及逐镜时长复核已保存，是否采用并继续准备成片？', adopt)] }
+  if (kind === 'duration') {
+    const input = productionInputDurationJob(production)
+    if (input) return { kind, jobIds: [input.id], questions: [q('分镜时长', '这份分镜未记录明确镜长。请选择实际时长，或在其他回答中填写秒数；不会改写原文，也不授权付费生成。', [{ label: '4 秒', description: '仅当完整内容适合此镜长时选择。' }, { label: '8 秒', description: '仅当完整内容适合此镜长时选择。' }, { label: '暂不确认', description: '保留文稿，暂停视频制作。' }])] }
+    if (production.kind !== 'storyboard') fail('production_target_duration_frozen')
+    const estimate = state.timing.recommendation
+    if (!estimate.recommendation) fail('production_duration_recommendation_required')
+    if (estimate.provisional) fail('production_duration_script_required')
+    const recommendation = estimate.recommendation!
+    return { kind, questions: [q('目标片长', `${estimate.targetTooShort ? `当前${production.targetDurationMs! / 1000}秒放不下完整内容，建议改为` : '按完整剧本估计，建议整片'}${recommendation.recommendedDurationMs / 1000}秒，是否采用？`, [{ label: `${recommendation.recommendedDurationMs / 1000} 秒`, description: '' }, ...(estimate.targetTooShort ? [{ label: `保留 ${production.targetDurationMs! / 1000} 秒，讨论取舍`, description: '不改目标、不自动删改剧情；先说明需要调整的内容。' }] : []), { label: '暂不确认', description: '' }])] }
   }
   if (kind === 'image_review') {
     const jobs = production.jobs.filter(job => execution.review_image_job_ids.includes(job.id))
@@ -86,7 +88,7 @@ export function buildProductionConfirmation(root: TextCanvasNode, document: Canv
     return { kind, video: { modelId: video!.model, mode, choices }, questions }
   }
   if (kind !== 'payment' || state.stale || !state.payment || execution.rejected_image_job_ids.length) fail('invalid_production_approval')
-  if (execution.run_job_ids.length || execution.resume_job_ids.length || execution.reconcile_job_ids.length || execution.compose_job_ids.length || execution.review_image_job_ids.length || execution.review_video_job_ids.length || execution.rejected_video_job_ids.length) fail('production_continue_authorized_first')
+  if (execution.run_job_ids.length || execution.resume_job_ids.length || execution.reconcile_job_ids.length || execution.review_image_job_ids.length || execution.rejected_video_job_ids.length) fail('production_continue_authorized_first')
   const jobs = production.jobs.filter(job => execution.pending_approval_job_ids.includes(job.id))
   const images = jobs.filter(job => job.kind === 'image').length, videos = jobs.filter(job => job.kind === 'video').length
   const summary = [images ? `${images}张图片` : '', videos ? `${videos}段视频` : ''].filter(Boolean).join('和')
@@ -116,3 +118,4 @@ export function productionVideoAnswers(pending: ProductionConfirmation, answers:
   const mode = (values.mode ?? video.mode) as VideoMode
   return { modelId: video.modelId, mode, ...(mode === 'first_last_to_video' ? { endFrameControl: true as const } : {}), aspectRatio: String(values.aspect_ratio), resolution: String(values.resolution), ...(values.generate_audio === undefined ? {} : { generateAudio: Boolean(values.generate_audio) }) }
 }
+

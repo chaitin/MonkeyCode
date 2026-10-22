@@ -33,7 +33,7 @@ export async function startMcpServer(tools: string[]): Promise<McpServer> {
     const reply = (result: unknown) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }))
     if (message.method === 'initialize') return reply({ protocolVersion: (message.params?.protocolVersion as string | undefined) ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'contract-capability', version: '1.0.0' } })
     if (message.method === 'tools/list') return reply({ tools: tools.map((name) => ({ name, description: `${name} tool`, inputSchema: { type: 'object' } })) })
-    if (message.method === 'tools/call') return reply({ content: [{ type: 'text', text: JSON.stringify(message.params?.arguments ?? {}) }], structuredContent: { result: message.params?.arguments ?? {} } })
+    if (message.method === 'tools/call') return reply({ content: [{ type: 'text', text: JSON.stringify({ result: message.params?.arguments ?? {} }) }], structuredContent: { result: message.params?.arguments ?? {} } })
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } }))
   }
   const server = createServer((request, response) => void handle(request, response).catch(() => response.destroy()))

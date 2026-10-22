@@ -10,25 +10,23 @@ try {
     await page.goto(`${process.env.WEB_PREVIEW_URL ?? 'http://localhost:5180'}/test/text-whiteboard-preview.html?layout&issues`)
     const input = page.locator('textarea.composer-input')
     await input.waitFor()
-    await input.fill('继续按 Plan 制作，保留我的输入')
-    await page.locator('.task-progress-trigger').click()
+    await input.fill('保留我的输入，分镜和视频按需生成')
     const layout = await page.evaluate(() => {
-      const plan = document.querySelector('.task-progress'), input = document.querySelector('textarea.composer-input')
-      const p = plan.getBoundingClientRect(), r = input.getBoundingClientRect()
-      return { inputVisible: r.height >= 40 && r.bottom <= innerHeight, planHeight: p.height, phases: plan.querySelectorAll('.task-progress-steps > li').length, customPanels: document.querySelectorAll('.canvas-production,.production-plan-slot,[aria-label="视频制作流程"]').length, inputReceivesClick: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === input }
+      const input = document.querySelector('textarea.composer-input')
+      const r = input.getBoundingClientRect()
+      return { inputVisible: r.height >= 40 && r.bottom <= innerHeight, plans: document.querySelectorAll('.task-progress').length, customPanels: document.querySelectorAll('.canvas-production,.production-plan-slot,[aria-label="视频制作流程"]').length, inputReceivesClick: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === input }
     })
     assert.equal(layout.inputVisible, true, `${width}px：旧诊断不能挤掉原生输入框`)
     assert.equal(layout.inputReceivesClick, true)
-    assert.ok(layout.planHeight <= 190, JSON.stringify(layout))
-    assert.equal(layout.phases, 3)
+    assert.equal(layout.plans, 0, '文稿不附带固定制作待办')
     assert.equal(layout.customPanels, 0)
     assert.equal(await page.getByRole('button', { name: '开始制作', exact: true }).count(), 0)
-    await page.screenshot({ path: `/tmp/monkeyai-native-plan-input-${width}.png` })
+    await page.screenshot({ path: `/tmp/monkeyai-decoupled-input-${width}.png` })
     await page.getByRole('button', { name: '浏览器', exact: true }).click()
-    assert.equal(await input.inputValue(), '继续按 Plan 制作，保留我的输入')
+    assert.equal(await input.inputValue(), '保留我的输入，分镜和视频按需生成')
     assert.equal(await input.isVisible(), true)
     assert.deepEqual(errors, [])
-    console.log(`${width}px：原生Plan、无重复制作面板、真实输入框与草稿均通过`)
+    console.log(`${width}px：无固定制作Plan、无重复面板、真实输入框与草稿均通过`)
     await page.close()
   }
 } finally { await browser.close() }

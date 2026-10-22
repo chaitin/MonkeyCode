@@ -1,10 +1,4 @@
-import { productionTailCaptureMs, type ProductionVideoInput } from '@monkeyai/protocol'
 import { captureVideoFrames } from './video-frame-source'
-
-/** 复用已有截帧解码器；取实际剪辑出点前的画面，不生成或猜测尾帧。 */
-export async function captureProductionVideoTail(url: string, input: ProductionVideoInput, signal?: AbortSignal): Promise<string> {
-  return captureProductionFrameAt(url, productionTailCaptureMs(input), signal)
-}
 
 export async function captureProductionFrameAt(url: string, captureMs: number, signal?: AbortSignal): Promise<string> {
   for (const quality of [.92, .82, .7]) {

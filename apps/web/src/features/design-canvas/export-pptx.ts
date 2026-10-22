@@ -13,7 +13,7 @@ export const DELIVERY_PPTX = 'presentation.pptx'
 
 const REASONS: Record<string, string> = {
   not_a_slide_deck: '当前不是演示文稿，无法导出 PPTX',
-  pptx_slide_not_committed: '还有页面未提交。等页面生成完成后再导出。',
+  pptx_slide_not_committed: '还有页面尚未完成，请先完成设计任务，再预览或下载 PPT。已生成的页面可在画布中查看。',
   invalid_pptx_slide_order: '页码不连续，无法导出 PPTX',
   account_unavailable: '请先登录后再导出 PPTX',
   pptx_export_unavailable: '当前环境无法导出 PPTX',
@@ -28,6 +28,13 @@ const REASONS: Record<string, string> = {
 
 export function pptxExportError(error: unknown): string {
   const message = errorMessage(error)
+  const slideIssue = /\bslide_([1-9]\d*)_(text_outside_canvas|unsafe_text_fit|lost_editable_text)\b/.exec(message)
+  if (slideIssue) {
+    const page = slideIssue[1]
+    if (slideIssue[2] === 'text_outside_canvas') return `第 ${page} 页有文字超出页面边界，暂时无法生成可编辑 PPT。请在任务结束后点击“校对排版”，或调整该页后重试。`
+    if (slideIssue[2] === 'unsafe_text_fit') return `第 ${page} 页的文字排版需要调整，暂时无法生成可编辑 PPT。请在任务结束后点击“校对排版”再重试。`
+    return `第 ${page} 页的文字未能完整转换为可编辑内容，请检查该页内容后重试。`
+  }
   const reason = message.split(':')[0]?.trim() ?? message
   if (reason === 'pptx_slide_render_failed') {
     const page = Number(message.split(':')[1]?.trim())

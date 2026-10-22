@@ -664,7 +664,7 @@ func (m *Manager) onQuestion(request *engine.QuestionRequest) {
 	s := m.sessions[request.SessionID]
 	m.mu.Unlock()
 	if s == nil {
-		_ = m.deps.Engine.RespondQuestion(context.Background(), request.RequestID, nil, true)
+		_ = m.deps.Engine.RespondQuestion(context.Background(), request.RequestID, nil, true, false)
 		return
 	}
 	params := map[string]any{"sessionId": s.stored.ID, "requestId": request.RequestID, "questions": request.Questions}

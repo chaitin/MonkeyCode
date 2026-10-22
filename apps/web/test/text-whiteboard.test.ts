@@ -16,7 +16,7 @@ function createWhiteboardDom() {
 
 const note = { id: 'text-1', type: 'text', title: '猫咪侦探', x: 0, y: 0, width: 280, height: 180, zIndex: 0, content: '## 故事方案\n\n猫咪发现**脚印**。\n\n- 雨夜\n- 失踪的鱼', contentFormat: 'markdown', textRole: 'outline', fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0 }
 
-test('storyboard editor shows three stages and saves without exposing internal production buttons', async t => {
+test('storyboard editor saves independent content without a fixed production pipeline', async t => {
   const dom = createWhiteboardDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({ '@hugeicons/core-free-icons': {}, '@hugeicons/react': { HugeiconsIcon: () => null } })
@@ -28,12 +28,14 @@ test('storyboard editor shows three stages and saves without exposing internal p
   const events: string[] = []
   let closed = 0
   await React.act(async () => root.render(React.createElement(TextWhiteboardEditor, {
-    node: { ...note, textRole: 'storyboard' }, onClose: () => closed++,
+    node: { ...note, textRole: 'storyboard', production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'video', sealed: true, jobs: [] } }, onClose: () => closed++,
     onSave: async (content: string) => { events.push('save'); assert.match(content, /新增交接/) },
   })))
   await dom.settle()
   const footer = document.querySelector('footer')!
-  assert.deepEqual([...document.querySelectorAll('.text-whiteboard-flow-step')].map(element => element.textContent?.replace(/^\d/, '')), ['剧本', '分镜', '成片'])
+  assert.equal(document.querySelector('.text-whiteboard-flow'), null)
+  assert.match(document.querySelector('.text-whiteboard-footnote')!.textContent!, /均由你主动发起/)
+  assert.doesNotMatch(document.querySelector('.text-whiteboard-footnote')!.textContent!, /制作阶段|制作面板/)
   for (const label of ['规划整片衔接', '生成分镜图预览', '生成镜头并组装']) assert.ok(![...footer.querySelectorAll('button')].some(button => button.textContent === label), label)
   const body = document.querySelector('[aria-label="白板正文"]') as any
   await React.act(async () => body.editor.commands.insertContent('新增交接'))
@@ -298,7 +300,9 @@ test('real canvas opens the whiteboard on double click without redundant buttons
       productionCalls.push({ sessionId, ...request })
       const document = state.documents[sessionId]
       const source = document.nodes.find((node: any) => node.id === request.root_id)
-      source.production = { version: 1, revision: 0, stage: 'script', stopAfter: request.stop_after, sealed: false, jobs: [] }
+      assert.equal(request.action, 'create_storyboards')
+      assert.equal(request.expected_source_content, source.content)
+      document.nodes.push({ ...structuredClone(source), id: request.operation_id, sourceNodeId: source.id, sourceContent: source.content, production: { version: 2, id: request.operation_id, source: { nodeId: source.id, content: source.content }, revision: 0, kind: 'storyboard', sealed: false, jobs: [] } })
       return document
     },
     select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { state.selected.s = { nodeIds, focusedNodeId } },
@@ -379,15 +383,19 @@ test('real canvas opens the whiteboard on double click without redundant buttons
   const toolbar = container.querySelector('[aria-label="文本容器工具"]')!
   assert.doesNotMatch(toolbar.textContent ?? '', /生成故事方案|确认方案|做视觉设定|拆分镜|规划整片/)
   assert.equal(container.querySelector('[aria-label="视频制作流程"]'), null, '普通文本不默认加入故事制作')
-  const start = [...toolbar.querySelectorAll('button')].find(button => button.textContent === '生成分镜')!
+  const start = [...toolbar.querySelectorAll('button')].find(button => button.textContent === '生成剧本与分镜')!
   assert.ok(start)
   await React.act(async () => start.click())
-  assert.deepEqual(productionCalls, [{ sessionId: 's', root_id: note.id, action: 'initialize', stop_after: 'storyboard' }])
+  assert.equal(productionCalls.length, 1)
+  assert.equal(productionCalls[0].action, 'create_storyboards')
+  assert.equal(productionCalls[0].root_id, note.id)
+  assert.equal(state.documents.s.nodes.find((node: any) => node.id === note.id).production, undefined, '创建独立操作不修改来源文稿')
   assert.equal(container.querySelector('[aria-label="视频制作流程"]'), null, '制作直接融入原生Plan，不创建第二套面板')
   assert.equal(prompts.length, 1, '点击立即开始Agent规划，但不能冒充用户确认或费用批准')
-  assert.match(prompts[0]!, /用户已点击“生成分镜”.*不再询问是否开始/)
+  assert.match(prompts[0]!, /用户点击“生成分镜”.*可信界面已创建独立操作/)
+  assert.match(prompts[0]!, /授权绑定实际输入、参数和范围/)
   assert.match(prompts[0]!, /short-drama-storyboard-workflow 的 storyboard route/)
-  assert.match(prompts[0]!, /复用原制作记录，以 read 为事实/)
+  assert.match(prompts[0]!, /先读取真实画布及制作记录/)
   assert.match(prompts[0]!, /本次只生成到分镜为止/)
   workflowDisabled = true
   await render(); await enter(true)

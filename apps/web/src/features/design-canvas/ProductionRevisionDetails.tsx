@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { productionOriginalFirstFrame, productionVideoTail, type CanvasDocument, type ProductionConfirmation, type ProductionRevisionFrameInput, type TextCanvasNode } from '@monkeyai/protocol'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { useWorkspaceMediaUrl } from './MediaProjectVisuals'
-import { captureProductionFrameAt } from './production-video-tail'
+import { captureProductionFrameAt } from './production-frame-capture'
 
 const frameNames = { original: '原首帧参考图', current_start: '原版实片的实际剪辑入点', previous_tail: '前段采用后的实际剪辑尾帧', next_start: '保留后段的实际剪辑入点', image: '指定真实图片', new_image: '新图片（尚未生成）', none: '不固定画面' }
 

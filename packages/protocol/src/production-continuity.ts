@@ -51,7 +51,7 @@ export function productionMediaPrompt(production: CanvasProduction, job: Product
 }
 
 export function productionContinuityIssues(production: CanvasProduction, nodes: CanvasNode[]): ProductionContinuityIssue[] {
-  if (production.stage !== 'film') return []
+  if (production.kind !== 'video') return []
   const issues: ProductionContinuityIssue[] = []
   const shotOrder = new Map(production.jobs.filter(job => job.kind === 'storyboard').map(job => [job.id, job.order ?? 0]))
   const videos = production.jobs.filter(job => job.kind === 'video').sort((a, b) => Math.min(...(a.members?.map(m => shotOrder.get(m.shotId) ?? Infinity) ?? [Infinity])) - Math.min(...(b.members?.map(m => shotOrder.get(m.shotId) ?? Infinity) ?? [Infinity])))

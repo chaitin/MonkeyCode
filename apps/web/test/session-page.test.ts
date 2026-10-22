@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证交付预览回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
+ * [OUTPUT]: 验证交付预览回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -285,7 +285,7 @@ test('approval and question prompts take priority while the send acknowledgement
   const Composer = () => null
   const Transcript = () => null, Canvas = () => null
   let remote = false
-  const canvas = { selected: { s: { nodeIds: ['empty-html'] } }, documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }] } } }
+  const canvas = { selected: { s: { nodeIds: ['empty-html'] } }, documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }, { id: 'note-a', type: 'text', title: '文本容器', content: '故事方案\n猫咪侦探' }, { id: 'note-b', type: 'text', title: '文本容器', content: '镜头拆解\n雨夜追踪' }] } } }
   const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
   const dependencies: Record<string, unknown> = {
@@ -303,6 +303,7 @@ test('approval and question prompts take priority while the send acknowledgement
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
+    '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
     '@/features/sessions/TranscriptView': { TranscriptView: Transcript },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
     '@/services/host': { host: {}, windowTarget: () => remote ? { transport: 'relay' } : null },
@@ -325,9 +326,9 @@ test('approval and question prompts take priority while the send acknowledgement
     return Children.toArray(node.props.children).map(findActivity).find(value => value !== undefined)
   }
   const activity = () => findActivity(module.exports.SessionPage!())
-  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string }> | undefined => {
+  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[] }> | undefined => {
     if (!isValidElement<{ children?: ReactNode }>(node)) return
-    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string }>
+    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[] }>
     return Children.toArray(node.props.children).map(findComposer).find(Boolean)
   }
   assert.equal(activity(), 'submitting')
@@ -352,6 +353,15 @@ test('approval and question prompts take priority while the send acknowledgement
     queue: { ...view.queue, submittingId: null },
   })
   assert.equal(findComposer(module.exports.SessionPage!())?.props.appearance, 'canvas', '设计会话显式选择画布布局')
+  assert.deepEqual(findComposer(module.exports.SessionPage!())?.props.selectedCanvasNodes, [{ id: 'empty-html', title: 'empty-html' }])
+  canvas.selected.s.nodeIds = []
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.selectedCanvasNodes, undefined)
+  canvas.selected.s.nodeIds = ['note-a', 'note-b']
+  assert.deepEqual(findComposer(module.exports.SessionPage!())?.props.selectedCanvasNodes, [
+    { id: 'note-a', title: '文本容器', preview: '故事方案 猫咪侦探' },
+    { id: 'note-b', title: '文本容器', preview: '镜头拆解 雨夜追踪' },
+  ])
+  canvas.selected.s.nodeIds = ['empty-html']
   const hasStyleCard = (node: ReactNode): boolean => {
     if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return false
     if (node.props.className?.split(' ').includes('design-style-card')) return true

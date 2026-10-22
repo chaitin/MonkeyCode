@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框与草稿逻辑，以及共享的 React 和宿主替身。
- * [OUTPUT]: 验证提交、Windows 换行、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
+ * [OUTPUT]: 验证实时画布选区提示、提交、Windows 换行、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
  * [POS]: 会话输入区行为回归；外观与展开布局由 composer-layout.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,32 @@ import * as jsx from 'react/jsx-runtime'
 import * as protocol from '@monkeyai/protocol'
 import { elements, fixture, settle, textContent, tick } from './helpers/composer.ts'
 const require = createRequire(import.meta.url)
+
+test('canvas selection follows the current containers without changing the draft and hides during queue editing', async () => {
+  const composer = fixture().mount('canvas-selection', {
+    appearance: 'canvas',
+    onSaveQueuedMessage: async () => {},
+    selectedCanvasNodes: [{ id: 'text-1', title: '文本容器', preview: 'EP001 视频制作方案' }],
+  })
+  composer.text('修改这个方案')
+  const selection = () => composer.find('div').find(node => node.props.className === 'composer-canvas-selection')
+  assert.match(textContent(selection()), /EP001 视频制作方案/)
+  assert.ok(!composer.find('span').some(node => node.props.children === 'composer.selectedCanvasNodes'), 'the selection heading is not visible')
+  assert.equal(composer.find('li').find(node => node.props.className === 'composer-file')?.props.title, '文本容器\nEP001 视频制作方案')
+  composer.props.selectedCanvasNodes = [{ id: 'text-2', title: '文本容器', preview: '参考图与人物设定' }, { id: 'text-3', title: '文本容器', preview: '方案二：镜头拆解' }]
+  assert.match(textContent(selection()), /参考图/)
+  assert.match(textContent(selection()), /方案二/)
+  assert.doesNotMatch(textContent(selection()), /EP001/)
+  assert.equal(composer.input().props.value, '修改这个方案')
+  await composer.edit({ id: 'queued', text: '排队中的消息', attachments: [] })
+  assert.equal(selection(), undefined)
+  composer.button('session.queue.cancelEdit').props.onClick()
+  await tick()
+  assert.match(textContent(selection()), /参考图/)
+  composer.props.selectedCanvasNodes = []
+  assert.equal(selection(), undefined)
+  assert.equal(composer.input().props.value, '修改这个方案')
+})
 
 test('composer activity follows running and approval states while preserving the next draft', () => {
   const composer = fixture().mount('activity', { running: true })

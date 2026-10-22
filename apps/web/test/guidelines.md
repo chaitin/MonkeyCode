@@ -64,7 +64,7 @@
 - `interactions.test.ts`：多交互排队、落选撤回与断线放弃等待的行为回归；Host问答异步准备期间不能答题，完成才展示原文，失败可重试或取消，撤回后的迟到结果不覆盖下一题。
 - `interaction-bodies.test.ts`：加载、重试、排队、先取消后正文和断线语义，未加载内容不能产生回答。
 - `interaction-reads.test.ts`：大交互正文、投递错配、读取取消及版本元信息校验。
-- `interaction-cards.test.ts`：真实卡片的加载、重试和正文就绪后回答入口。
+- `interaction-cards.test.ts`：真实卡片的加载、重试和正文就绪后回答入口；Logo 四案/六案完整展示全部方案及独立换批选项，第五/第七项点击后直接提交「换一批」，不使用其他或要求自由输入。
 
 - `operations.test.ts`：提交前预算与落盘、存储失败及实际重读、响应丢失查询、并发终态防回退、目标隔离与上传完成去重；取消回执校验目标和状态，异常后只查询原操作，区分仍在收尾与已停止。
 - `uploads.test.ts`：上传恢复与消息来源转换；复用旧文件不访问原生上传源，全部引用先校验作用域；进度按文件序号跟随宿主逐块确认，续传从已确认偏移继续。
@@ -72,16 +72,16 @@
 - `file-links.test.ts`：签发链接归一到设备代理、签发合并、单次续签、权限拒绝和保存位置复用；跨设备与跨会话引用在任何读取前拒绝，已归一链接不依赖原文件域名。
 - `operation-recovery.test.ts`：恢复查询与定位，存储失败的重试进度、结果和详情；恢复输入只写草稿，保护已提交消息和已有草稿。
 - `accent-color.test.ts`：验证主题色清单与 theme.css 色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充、悬停与页面主色在两种模式下的对比度，默认墨色与 preset 一致，以及设置色块写入偏好并同步到根元素。
-- `canvas-recent-results.test.ts`：旧作品、空占位与普通平移不抢镜头；视野外新增结果提供显式定位。Agent 生成非空文本时自动呈现一次，收纳后跟到可见组卡，自动呈现与用户选中用不同回调；手动操作时只保留提示。`design-canvas-groups.test.ts` 验证普通异步组卡不改手动视图、显式定位完整呈现且不改节点几何。
-- `text-whiteboard.test.ts`：真实富文本预览/编辑/Markdown 保存、历史草稿恢复（隐藏旧数据开头空容器及纯空白版本、从实际文稿按保存时类型独立编号为「想法 1、故事方案 1、故事方案 2、剧本 1」等，单份也带序号、缺失阶段按想法、跨阶段往返不重置同类计数且保留原顺序时间；仅有空占位时隐藏入口，不删除数据且保留后续主动清空版本）、旧纯文本兼容、恶意标记不执行、并发文稿更新阻止覆盖；来源变化不展示同步或上游状态提示，正常迭代不要求额外操作，仅保留当前文稿并发写入的冲突保护；卡片只展示正文/空白文案、不放操作按钮，工具栏无重复编辑按钮，不显示双击编辑提示，初始化或只读状态切换不误标为未保存；以真实编辑器文档基线验证空稿、非规范 Markdown 与旧纯文本在相同文档替换、撤销回原稿、恢复相同历史时不误报退出确认，也不为无改动保存重写格式；真实画布双击进入独立白板，覆盖指针捕获重定向至视口与最上层遮挡，锁定/处理中不进入，加载卡片真实样式验证正文维持指针穿透；删除、工具/平移/缩放和撤销重做不泄漏到画布，Cmd+S 只提交文稿；编辑器展示三阶段但不再堆内部工序按钮；普通文本点击「生成分镜」先持久化 stop_after=storyboard，再立即向Agent发送仅生成到分镜的请求，不再打开第二套面板或自动授予费用；制作忙碌不全局禁止空闲文稿保存。
+- `canvas-recent-results.test.ts`：旧作品、空占位与普通平移不抢镜头；视野外新增结果按出现顺序显式定位，点击前显示目的地，已定位结果不跨容器复活。Agent 只在当前容器内自动呈现非空文本，主画布收纳后跟到可见组卡，不主动切换容器；自动呈现与用户选中用不同回调，手动操作时只保留提示。`design-canvas-groups.test.ts` 验证普通异步组卡不改手动视图、显式定位进入目标容器并完整呈现新结果，且不改节点几何。
+- `text-whiteboard.test.ts`：真实富文本预览/编辑/Markdown 保存、历史草稿恢复（隐藏旧数据开头空容器及纯空白版本、从实际文稿按保存时类型独立编号为「想法 1、故事方案 1、故事方案 2、剧本 1」等，单份也带序号、缺失阶段按想法、跨阶段往返不重置同类计数且保留原顺序时间；仅有空占位时隐藏入口，不删除数据且保留后续主动清空版本）、旧纯文本兼容、恶意标记不执行、并发文稿更新阻止覆盖；来源变化不展示同步或上游状态提示，正常迭代不要求额外操作，仅保留当前文稿并发写入的冲突保护；卡片只展示正文/空白文案、不放操作按钮，工具栏无重复编辑按钮，不显示双击编辑提示，初始化或只读状态切换不误标为未保存；以真实编辑器文档基线验证空稿、非规范 Markdown 与旧纯文本在相同文档替换、撤销回原稿、恢复相同历史时不误报退出确认，也不为无改动保存重写格式；真实画布双击进入独立白板，覆盖指针捕获重定向至视口与最上层遮挡，锁定/处理中不进入，加载卡片真实样式验证正文维持指针穿透；删除、工具/平移/缩放和撤销重做不泄漏到画布，Cmd+S 只提交文稿；编辑器不展示固定制作阶段条，旧阶段记录不改变编辑器职责；普通文本点击「生成分镜」仅提交本次分镜意图，不提前修改制作记录，不再打开第二套面板或自动授予费用；制作忙碌不全局禁止空闲文稿保存。
 - `text-workflow.test.ts`：文稿几何、来源追溯、多制作不猜来源；生成分镜/视频分别发送小于400字符的原生 workflow 启动指令，只携带序列化来源和阶段，不内嵌完整生产手册或可编辑正文，活动 workflow 先读取状态恢复；覆盖时长显式解析、已授权/未知任务不重复计费、目录费率不猜、依赖和快照校验。完整制作流程契约迁至 design-provider 的 production-workflows.test.ts；canvas-lock-isolation.test 验证首帧生成状态覆盖原空占位，画布只有原图片与视频两节点，不出现第三个“生成中”卡片。
 - `production-video-review.test.ts`：完整原视频预览不在剪辑出点提前暂停或回跳，显式切换剪辑预览保留入出点、最终镜序和非连续区间跳转；切换不重建播放器、不重取尾帧，验收仍绑定实际剪辑出点与已解码视频/尾帧。
 - `production-segment-card.test.ts`：真实片段验收弹窗要求视频/真实剪辑尾帧可读、区间有效才可确认；换素材/裁剪立即失效，失败与未落盘响应不关闭，重试连点仅提交一次。按真实验收状态投影卡片动作，不按组名猜归属，不给旧组挂当前版动作。
-- `production-workspace.test.ts`（包含分镜组入口的全部真实比例选择、保存完成后再启动Agent、取消后重开、保存失败留卡、固定参数免问及已有参数复用）：新增分组卡片确认只打开实际预览、不向Agent发消息；下一段先可信落盘才准备内容，连点不重复、保存失败或未实际提交时不发送；末段直接装配打开真实工程，不经过Agent。真实DesignCanvas/DesignSessionCanvas点击即发送Agent请求，无第二个开始按钮、制作面板或自定义PlanSlot；原生Plan和聊天草稿保留，浏览器切换不卸载，忙碌时禁用，发送失败不创建猜测参数或任务；分镜视频入口覆盖逐镜复核、封板、未完成任务、来源变化、来源/分组/成员锁定的真实原因，区分待回答问题和本轮执行未结束，验证结束后即时恢复可点及无障碍说明关联。`text-whiteboard-preview.html?layout`预览真实父布局。
-- `production-plan.browser.mjs`：1280/940px真实ConversationComposer浏览器回归：原生Plan展开三阶段，无重复面板或开始按钮，30镜旧问题不挤输入框，浏览器切换及草稿保留。WEB_PREVIEW_URL指定独立本地预览端口，不连接付费模型。
+- `production-workspace.test.ts`（包含视频参数交回聊天AskUserQuestion、无弹窗、已有确认恢复；生成分镜入口只提交意图不提前修改记录，覆盖导演计划已有/删除分镜和根记录已到film时仍保持分镜意图）：新增分组卡片确认只打开实际预览、不向Agent发消息；下一段先可信落盘才准备内容，连点不重复、保存失败或未实际提交时不发送；末段直接装配打开真实工程，不经过Agent。真实DesignCanvas/DesignSessionCanvas点击即发送Agent请求，无第二个开始按钮、制作面板或自定义PlanSlot；通用用户任务清单和聊天草稿保留，不注入三阶段制作Plan，浏览器切换不卸载，忙碌时禁用，发送失败不创建猜测参数或任务；分镜视频入口覆盖逐镜复核、封板、未完成任务、来源变化、来源/分组/成员锁定的真实原因，区分待回答问题和本轮执行未结束，验证结束后即时恢复可点及无障碍说明关联。`text-whiteboard-preview.html?layout`预览真实父布局。
+- `production-plan.browser.mjs`：1280/940px真实ConversationComposer浏览器回归：无固定制作Plan、无重复面板或开始按钮，30镜旧问题不挤输入框，浏览器切换及草稿保留。WEB_PREVIEW_URL指定独立本地预览端口，不连接付费模型。
 - `production-duration.browser.mjs` / `production-duration-preview.tsx`：独立运行 `node apps/web/test/production-duration.browser.mjs`。真实Chromium、QuestionCard、ProductionQuestionDetails、交互Promise保存管道和画布Store，经隔离传输连接真实CanvasProductionService/CanvasStore；覆盖1280px新制作和390px已有61.8秒目标两种场景，来源初估无问答、109.3秒只确认一次、旧目标元数据原子同步、四次从磁盘重开无伪冲突、剧本与10镜分镜采用后进入成片参数阶段。详细依据默认折叠、先持久化再恢复问答；禁止生成/合成/素材授权与外部网络，截图/最终磁盘状态/调用记录保留临时目录。不连接原会话，不验证真实LLM的生成表现。后端入口使用Node脚本，与前端DOM类型环境隔离。
 - `production-panel.test.ts`：历史文件名保留，改为原生问答Promise生命周期回归：先保存真实回答再返回Agent；失败保留问题，重试不伪造成功；双击合并保存、取消不落库、旧请求保存完成不能放行新请求，普通问答不受影响。
-- `production-question-details.test.ts`：覆盖题头/正文分行、保留换行、独立单选/多选卡及空白说明不占行，展示改动不影响原题干/标签提交；模型八项比例完整显示，并验证点击第六项 9:16 原样提交；完整图片检查点默认折叠。组合真实实体store、交互队列、QuestionCard与视频验收详情，复现选项顺序/说明改写后还原Host原文、同步实片预览、点击“需要修改”先落盘再回传且不依赖尾帧截取；确认失效禁答并可取消。实际角色图路径与加载状态，图片替换使旧ready失效；原生问答仅采用图片时等待加载，拒绝可直接提交，保存失败显示错误并允许重试；费用保留参数/参考/实际完整提示词详情。页面注入附件，不让sessions反向依赖design-canvas。
+- `production-question-details.test.ts`：覆盖题头/正文分行、保留换行、独立单选/多选卡及空白说明不占行，展示改动不影响原题干/标签提交；起始问答的画布已有图片收成列表并原样提交，普通比例题不误收；模型八项比例完整显示，并验证点击第六项 9:16 原样提交；完整图片检查点默认折叠。组合真实实体store、交互队列、QuestionCard与视频验收详情，复现选项顺序/说明改写后还原Host原文、同步实片预览、点击“需要修改”先落盘再回传且不依赖尾帧截取；确认失效禁答并可取消。实际角色图路径与加载状态，图片替换使旧ready失效；原生问答仅采用图片时等待加载，拒绝可直接提交，保存失败显示错误并允许重试；费用保留参数/参考/实际完整提示词详情。页面注入附件，不让sessions反向依赖design-canvas。
 - `production-revision-card.test.ts`：修订方案独立于 Question 卡片，普通问题及加载失败不误路由，不按标题猜归属；核定唯一根与确认ID后删除/重签只失效不退回问答。直接确认/调整/拒绝、取消不提交、预览未就绪禁采用、双击去重、失败重试原答案及失效禁答；真实 store 与 interactions 验证先落盘再回传；未保存重试在换图/图片读取失败时禁采用、确认重签后所有旧答案禁重试，调整/拒绝仍不依赖图片；只有协调器发布 answerSaved 才允许在原确认已消费时重发回执，复用原受理ID且不重复 Host 写入，已保存不能取消。实际首尾帧解码、加载与来源变化失效另见 production-question-details。
 - `production-store.test.ts`：同时间戳下迟到的确认响应不能回滚更新的制作版本；制作确认不进入可撤销的编辑历史、不更改选区，账号重置后不恢复旧会话数据；重开unknown原任务不自动查询/锁定或新提交；原生问答提交仍精确匹配题干/选项并绑定确切根；展示前仅对完整题干及标签集合一致的改序/改说明还原Host原文，篡改题干、标签、重复标签和歧义根拒绝，换账号不写入，普通创作问答不冒充制作确认。
 - `video-script-materials.test.ts`：执行正文提取但不改普通附件，真实图片路径匹配、槽位编号与 role、缺失/歧义/PLAN/部分绑定阻断，实际挂载不能漏场景或改变顺序；单任务时长解析，不把独立镜头直接相加。
@@ -117,8 +117,8 @@
 - `canvas-activity.test.ts`：验证节点活动快照恢复和乱序保护，运行节点拒绝修改且空闲节点的撤销/重做可用，Agent HTML 写入按实际路径关联，不锁只读工具或当前选区；并发创建与异步生成保留无关节点改动和用户新选区；迟到旧响应不撤回编辑期间用户已保存的内容；`changed` 通知重建选区对象不算用户切换选区，生成完成仍选中新结果。
 - `canvas-navigation.test.ts`：验证网页原型长页面按宽度/首屏适配、生成变长不缩小、手动滚动及视口变化不抢镜头、「合适」恢复首屏且幻灯片/混合海报不受影响；验证 Agent 修改已有节点位置/尺寸后自动适配、不停留在占位阶段的 100%、启停/内容/点选不缩放、本地拖拽与手动视图保留，以及小地图的运行中节点波纹与已完成节点标记；验证尺寸差异不丢失任何未隐藏节点、全部节点共用真实等比例投影、生成的大视频仍可点击聚焦且不修改视频引用、总范围随实际节点变化，以及单个大容器仍正常显示。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
-- `composer.test.ts`：验证草稿、附件、提交、权限、补全与队列编辑；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
-- `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发。
+- `composer.test.ts`：验证草稿、附件、提交、权限、补全与队列编辑；实时画布选区不展示额外标题，同名文本容器展示正文摘要和悬停提示，随单选、多选及取消更新且不改草稿，排队编辑时隐藏并在取消编辑后恢复；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
+- `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
 - `connector-context.test.ts`：回归场景包括：only one valid credential is automatic; explicit selections never fall back；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
 - `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；用真实仓库检查有效默认值、取消和重试，切换账号或页面时取消。
 - `conversation-outline.test.ts`：回归场景包括：outline entries put the whole-session list first, append unknown local user messages and keep their identity。
@@ -133,7 +133,7 @@
 - `design-canvas-processing.test.ts`：验证发送前多选同步顺序；消除背景、分层、高清、修复和智能消除只锁定处理副本，读取/写回均针对副本，原图可移动及撤销/重做；处理成功或失败都保留原图新位置且只释放自身锁，不清除原图后来发起的任务保护。
 - `design-canvas-generation.test.ts`：验证用户选定模型与参数直连、不重复提交、逐会话/节点生成状态及完成、失败、账号重置清理、并发节点合并及撤销；视频失败原因和重试进度按容器隔离、手动重试原请求、锁定/删除节点禁用及迟到进度/错误隔离；加载/重连恢复图片和视频任务、不重复恢复、终态及模糊提交不自动重提、账号重置隔离迟到加载；显式重试携带 retry 标志，已完成应答丢失后只取回结果、不重复提交；视频查询超时后仅恢复持久任务、连续超时仍不重提、最终完成回填，未确认任务不自动续查，等待期间账号重置/锁定/删除停止续查，明确失败终止自动查询；已受理任务查询异常保留未确认状态，手动继续仅调用恢复接口。
 - `design-canvas-resync.test.ts`：回归场景包括：after the notification stream comes back the page reads the canvas the agent changed meanwhile and hands the selection back。
-- `design-canvas-image-load.test.ts`：验证真实 HTML 画布节点对内嵌超限图片使用受保护文件链接及对应 CSP；验证空画布手动缩放/平移后首次收到生成节点恢复适配、后续手动镜头/撤销重做保留，已有画布异步加载不误判为空画布；验证仅网页原型启用按宽度适配、滚轮查看后续内容不缩放或修改节点；长网页工具栏滚动时保持可操作、页面完全离屏隐藏且其他类型布局不变；真实 iframe 编辑正文滚轮接管画布、横纵平移、鼠标锚点缩放、重复加载不重复转发和退出清理；验证图片容器空白提示随 empty 状态而非名称变化、生成后移除占位文字，以及双海报未选中时预留输入框、HTML 在不同视口的紧凑适配且不影响幻灯片/混合海报、不修改已有节点尺寸，以及合成缩略图优先、错误回退、重新合成刷新与下载原图。
+- `design-canvas-image-load.test.ts`：验证 Logo 等未提交 HTML 产物跨工具调用持续显示原容器生成动效、不读取尚未提交的入口，停止/失败改为未完成，提交后不等待 Agent 结束即显示内容，真正丢失的已提交文件及用户空容器不被生成提示遮蔽；验证真实 HTML 画布节点对内嵌超限图片使用受保护文件链接及对应 CSP；验证空画布手动缩放/平移后首次收到生成节点恢复适配、后续手动镜头/撤销重做保留，已有画布异步加载不误判为空画布；验证仅网页原型启用按宽度适配、滚轮查看后续内容不缩放或修改节点；长网页工具栏滚动时保持可操作、页面完全离屏隐藏且其他类型布局不变；真实 iframe 编辑正文滚轮接管画布、横纵平移、鼠标锚点缩放、重复加载不重复转发和退出清理；验证图片容器空白提示随 empty 状态而非名称变化、生成后移除占位文字，以及双海报未选中时预留输入框、HTML 在不同视口的紧凑适配且不影响幻灯片/混合海报、不修改已有节点尺寸，以及合成缩略图优先、错误回退、重新合成刷新与下载原图。
 - `design-canvas-image-download.test.ts`：验证超预览上限的原图 Blob 可导出各格式，保留裁剪、旋转、翻转和透明度，及时释放临时地址。
 - `design-canvas-svg-download.test.ts`：回归场景包括：SVG source is downloadable without rasterizing or renaming another image。
 - `video-preview-dialog.test.ts`：验证预览弹窗沿用画布弹窗背景、宽度按画面比例收缩且尺寸不按整窗定宽高；打开即加载容器原片并显示播放条，画面就绪后自动播放一次、用户暂停后不再抢回，容器换成新源后重新自动播放，浏览器拒绝自动播放时静默停在首帧不报错；空格播放/暂停、Escape 关闭且快捷键不外泄、Tab 在弹窗内首尾循环、关闭后恢复原焦点；图片时间轴按时间轴播放器自动起播并支持空格暂停；调色节点复用调色播放器且同样自动播放与显示播放条，已保存的水印和字幕照常叠加，悬浮不再触发画布上的静音预览。
@@ -174,7 +174,7 @@
 - `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
 - `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths；带工具的执行段生成中自动展开并在正文出现或结束时收起；纯思考段生成中也默认收起，点开才内联全文。
 - `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
-- `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
+- `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；补充消息前仅标分段结束，没有 endedAt 不标已结束；正文未到时活动行仍可用且不伪造用时。流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
 - `feedback-dialog.test.ts`：回归场景包括：opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer。
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
@@ -182,7 +182,8 @@
 - `home-project-session.test.ts`：验证宿主能力控制设计与浏览器入口；验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
 - `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working；新加的默认键撞上用户自己设的键时空着、设置页显示未设置；⌘K 不进宿主转发清单，只在有东西可搜时打开搜索弹窗；设置页的终端固定快捷键只在 macOS 列出 ⌘K 清屏。
 - `html-artifact.test.ts`：验证真实 HTML 属性/CSS 图片引用处理，忽略注释/脚本/纯文本/数据属性与 CSS 示例字符串；真实模板图片保留，CSS 属性引号正确转义，大图受保护链接及 CSP 文件路径限制；缺图、读取/链接失败和非法资源链接显式失败，不静默留下失效相对地址。
-- `html-element-editor.test.ts`：验证 iframe 点击跟随属性面板与排版设置，保存携带读取时的原始正文 `expectedContent`，自己保存后重新选择同一文档中的其他元素沿用刚保存的正文为基线、不误报并发冲突；正文滚轮转发默认关闭、显式启用后换算外层坐标并保留 delta/修饰键、阻止内层重复滚动、关闭后清理监听，启用时属性面板及网页容器内输入控件仍隔离滚动。
+- `html-element-editor.test.ts`：验证所有 HTML 层的文字/字体、图片/背景填充、几何/边框/间距/容器布局参数在保存前即时预览且不写入；标题栏拖动可移动面板、限制在视口内、关闭前跨层沿用且不触发持久化；取消/关闭/切换层恢复基线、祖先回滚后正确选择子节点、重复点击保留草稿、保存失败可撤回、提交中禁止修改、锁定/内容冲突禁止覆盖、原始图片路径不被预览链接替换、增删嵌套节点后索引仍正确；保存携带原始正文 `expectedContent`，自己保存后重新选层不误报冲突；正文滚轮转发默认关闭，启用后换算外层坐标并保留 delta/修饰键，阻止内层重复滚动并清理监听，面板及输入控件隔离滚动。
+- `html-element-editor.browser.mjs`：真实 Chromium、实际组件和生产 CSS 验证文字、图片、背景及容器即时预览与保存/取消；实际拖动标题栏移动面板、换层沿用位置且保存前不写入；实际点击填充和布局下拉选项，防止原生 top layer 遮挡 portal 菜单；持久化隔离，截图保存到临时目录。
 - `image-preview.test.ts`：图片来源、缓存淘汰、失败重试与文件引用透传；相同路径按设备分别缓存。
 - `initial-design-preferences.test.ts`：回归场景包括：initial prototype and slide-deck messages carry selected design resources。
 - `list-reorder.test.ts`：回归场景包括：shared reorder resolves list gaps and isolates independent lists even when IDs match。
@@ -248,7 +249,7 @@
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
 - `tool-presentation.test.ts`：回归真实命令、MCP 身份与参数分离、原始命名空间和参数类型保留、路径脱敏与输出解析。
 - `tool-summary-ui.test.ts`：回归场景包括：the progress bar shows the engine snapshot and yields to more urgent waiting states。
-- `transcript-render.test.ts`：验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。
+- `transcript-render.test.ts`：验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载、不计入用户字数，分段时间不伪装整轮结束。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。

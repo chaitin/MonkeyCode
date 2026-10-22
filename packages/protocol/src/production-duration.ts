@@ -22,7 +22,7 @@ export function validDurationRecommendation(value: unknown): value is Production
 export function productionDurationSource(production: CanvasProduction, nodes: CanvasNode[], root?: TextCanvasNode): TextCanvasNode | undefined {
   const script = production.jobs.find(job => job.kind === 'script' && job.status === 'completed')
   const node = nodes.find(node => node.id === script?.nodeId)
-  if (node?.type === 'text' && node.content.trim()) return node
+  if (node?.type === 'text' && (script?.inputContent ?? script?.adoptedContent ?? node.content).trim()) return { ...node, content: script?.inputContent ?? script?.adoptedContent ?? node.content }
   return root ?? nodes.find((node): node is TextCanvasNode => node.id === production.durationRecommendation?.sourceNodeId && node.type === 'text')
 }
 /** 只同步唯一、独立的目标片长元数据行，不改对白、动作、段落预算或歧义行。 */
@@ -36,8 +36,8 @@ export function productionDurationRecommendationState(production: CanvasProducti
   const source = productionDurationSource(production, nodes, root)
   const saved = production.durationRecommendation
   const current = saved && source?.id === saved.sourceNodeId && normalizeScriptTargetDuration(source.content, production.targetDurationMs) === normalizeScriptTargetDuration(saved.sourceContent, production.targetDurationMs) ? saved : undefined
-  // 来源初估只作内部规划；完整剧本估时后才问片长，已计费原任务不被补录要求改写。
-  const required = production.stage !== 'film' && (production.targetDurationMs === undefined || saved !== undefined) && !current
+  // 推荐绑定本操作的来源快照；视频子集不继承整稿片长门槛。
+  const required = production.kind !== 'video' && (production.targetDurationMs === undefined || saved !== undefined) && !current
   const contentDurationMs = current ? productionContentDuration(current.timing) : undefined
   return {
     required, sourceNodeId: source?.id,

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CanvasDocument, CanvasNode, TextCanvasNode } from '@monkeyai/protocol'
 import type { DesignSessions } from '../sessions.ts'
-import { placementNear, textPlacementNear } from './source-placement.ts'
+import { avoidContainerOverlap, placementNear, textPlacementNear } from './source-placement.ts'
 import { planStoryGroup } from './story-groups.ts'
 import { composeMediaProject } from './composition.ts'
 import { CanvasStore } from './store.ts'
@@ -17,6 +17,49 @@ const image = (id: string, x: number, y: number): CanvasNode => ({ id, type: 'im
 const document = (nodes: CanvasNode[]): CanvasDocument => ({ id: 'canvas', schemaVersion: 1, title: '画布', nodes, createdAt: 1, updatedAt: 1 })
 const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 
+test('all independent containers avoid occupied positions without moving existing content', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-auto-placement-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const store = new CanvasStore(); store.create(workspace, { id: 'canvas', title: '放置' })
+  const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: 'canvas', styleDecision: 'skipped' } }) } as unknown as DesignSessions
+  const service = new DesignCanvasService(sessions, store)
+  writeFileSync(join(workspace, 'image.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>')
+  writeFileSync(join(workspace, 'video.mp4'), Buffer.from('video'))
+  const first = await service.createHtml('s', { x: 0, y: 0 })
+  const original = structuredClone(first.node)
+  const nodes: CanvasNode[] = [first.node]
+  nodes.push((await service.createHtml('s', {})).node)
+  nodes.push((await service.createImage('s', { sourcePath: 'image.svg' })).node)
+  nodes.push((await service.createVideo('s', { sourcePath: 'video.mp4', durationMs: 1000 })).node)
+  nodes.push((await service.createText('s', { x: 0, y: 0 })).node)
+  nodes.push((await service.createMediaProject('s', { x: 0, y: 0, projectKind: 'video' })).node)
+  nodes.push((await service.createHtml('s', { slideIndex: 1, width: 1200, height: 900 })).node)
+  nodes.push((await service.createHtml('s', { slideIndex: 2, width: 400, height: 300 })).node)
+  const addedSlide = (await service.createHtml('s', { userInitiated: true, empty: true })).node
+  assert.equal(addedSlide.slideIndex, 3, '通用工作区手动追加页面仍沿用 PPT 页序')
+  nodes.push(addedSlide)
+  for (let i = 0; i < nodes.length; i++) for (let j = 0; j < i; j++) assert.equal(overlaps(nodes[i]!, nodes[j]!), false)
+  const current = (await service.get('s')).document
+  assert.deepEqual(current.nodes.find(node => node.id === original.id), original)
+  assert.deepEqual(current.nodes.map(node => [node.x, node.y]), nodes.map(node => [node.x, node.y]))
+})
+
+test('same-group siblings avoid each other but intentional layers and fills stay aligned', () => {
+  const old = { ...image('old', 0, 0), groupId: 'g' }
+  const current = document([old])
+  const sibling = { ...image('new', 0, 0), groupId: 'g' }
+  avoidContainerOverlap(current, sibling)
+  assert.equal(overlaps(old, sibling), false)
+  const fill = { ...old }; avoidContainerOverlap(current, fill)
+  assert.deepEqual(fill, old)
+  const layer = { ...image('layer', 0, 0), groupId: 'g', layerGroupId: 'layers' }
+  avoidContainerOverlap(current, layer)
+  assert.deepEqual([layer.x, layer.y], [0, 0])
+  const overlay: CanvasNode = { id: 'text', type: 'html', entry: 'artifacts/text/index.html', passThrough: true, groupId: 'g', x: 0, y: 0, width: 400, height: 300, zIndex: 2 }
+  avoidContainerOverlap(current, overlay)
+  assert.deepEqual([overlay.x, overlay.y], [0, 0])
+})
+
 test('placement stays by the source instead of the canvas origin or a distant node', () => {
   const source = note('source')
   const current = document([source, image('distant', 90000, -80000)])
@@ -25,6 +68,14 @@ test('placement stays by the source instead of the canvas origin or a distant no
   assert.deepEqual(current, original)
   const busy = document([...current.nodes, image('right', 2448, 1000)])
   assert.deepEqual(placementNear(busy, source, { width: 300, height: 220 }, undefined), { x: 2000, y: 1348 })
+})
+
+test('internal task snapshots do not occupy layout space for real generated manuscripts or media', () => {
+  const source = note('source')
+  const record: TextCanvasNode = { ...note('operation', 2448, 1000), sourceNodeId: source.id, production: { version: 2, id: 'operation', kind: 'storyboard', source: { nodeId: source.id, content: source.content }, revision: 0, sealed: false, jobs: [] } }
+  const before = document([source]), after = document([source, record])
+  assert.deepEqual(textPlacementNear(after, source, source, undefined), textPlacementNear(before, source, source, undefined))
+  assert.deepEqual(placementNear(after, source, source, undefined), placementNear(before, source, source, undefined))
 })
 
 test('crowded and rotated sources find an actual free nearby slot without moving existing containers', () => {

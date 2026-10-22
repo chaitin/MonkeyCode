@@ -57,6 +57,7 @@ function SelectTrigger({
 function SelectContent({
   className,
   positionerClassName,
+  portalContainer,
   children,
   side = "bottom",
   sideOffset = 4,
@@ -71,9 +72,11 @@ function SelectContent({
   > & {
     /** 定位层自带 isolate + z-50 并形成层叠上下文，浮层比调用处面板更高时必须由调用方指定层级 */
     positionerClassName?: string
+    /** Native top-layer popovers must keep their menus inside the same top-layer subtree. */
+    portalContainer?: React.ComponentProps<typeof SelectPrimitive.Portal>["container"]
   }) {
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={portalContainer}>
       <SelectPrimitive.Positioner
         side={side}
         sideOffset={sideOffset}

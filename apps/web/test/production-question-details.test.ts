@@ -36,6 +36,42 @@ test('question cards separate headings, preserve line breaks and show only meani
   assert.deepEqual(submitted, questions.map((question, i) => ({ header: question.header, question: question.question, selected: [question.options[0]!.label] })), '展示优化不能改写可信回答')
 })
 
+test('segment start lists canvas images instead of repeating each image as a text card', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  Object.defineProperty(window, 'PointerEvent', { configurable: true, value: class extends window.MouseEvent { pointerType = 'mouse'; pointerId = 1; isPrimary = true } })
+  const image = (id: string, title: string) => ({ label: `使用已有图片：${title}（${id}）`, description: `图片 ID：${id}；来源：assets/images/${id}.png选择即确认生成：首帧。` })
+  const start = { header: '本段起始方式', question: '如何开始？', multiSelect: false, options: [{ label: '生成新首帧', description: '先看开场图片。' }, image('cat', '橘猫'), image('dog', '黑狗'), image('bird', '白鸟'), { label: '暂不决定', description: '先不选。' }] }
+  const ratio = { header: '画面比例', question: '使用哪档比例？', multiSelect: false, options: [{ label: '16:9', description: '横屏' }, { label: '9:16', description: '竖屏' }] }
+  const state = { documents: { s: { nodes: [{ id: 'cat', type: 'image', title: '橘猫', source: 'assets/images/cat.png', empty: false }, { id: 'dog', type: 'image', title: '黑狗', source: 'assets/images/dog.png', empty: false }, { id: 'bird', type: 'image', title: '', source: 'assets/images/bird.png', empty: false }] } } }
+  const useDesignCanvas = (select: (value: typeof state) => unknown) => select(state)
+  const loader = createSourceLoader({ '@/entities/design-canvas/store': { useDesignCanvas }, './MediaProjectVisuals': { useWorkspaceMediaUrl: (_id: string, path?: string) => path ? `http://localhost.test/${path}` : undefined }, '@/entities/tool-call/ToolDetails': { ToolDetails: () => null }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
+  const { DesignProductionQuestion } = loader.load(loader.source('pages/DesignProductionQuestion.tsx'))
+  let submitted: unknown
+  const container = document.createElement('div'); document.body.append(container)
+  const mount = createRoot(container)
+  t.after(async () => { await React.act(async () => mount.unmount()); container.remove(); dom.close() })
+  await React.act(async () => mount.render(React.createElement(DesignProductionQuestion, { sessionId: 's', designPath: '.monkeyai/design/canvas', ask: { requestId: 'start', questions: [start, ratio], resolve() {} }, onSubmit: async (value: unknown) => { submitted = value }, onSkip() {} })))
+  const list = container.querySelector('[data-canvas-image-list]')
+  assert.ok(list, '画布图片应收成列表')
+  assert.equal(list!.querySelectorAll('[role="radio"]').length, 3)
+  assert.deepEqual([...list!.querySelectorAll('img')].map(image => image.getAttribute('src')), ['http://localhost.test/.monkeyai/design/canvas/assets/images/cat.png', 'http://localhost.test/.monkeyai/design/canvas/assets/images/dog.png', 'http://localhost.test/.monkeyai/design/canvas/assets/images/bird.png'])
+  assert.equal(list!.textContent?.includes('图片 ID'), false, '列表不重复铺文件路径和图片 ID')
+  assert.equal(container.textContent?.match(/选择即确认生成：首帧。/g)?.length, 1, '相同授权说明只出现一次')
+  assert.equal([...list!.querySelectorAll('span')].some(span => span.textContent === '白鸟'), true, '无标题时用选项里的名称，不把节点 ID 当标题')
+  assert.ok([...container.querySelectorAll('label')].some(label => label.textContent?.includes('暂不决定') && !list!.contains(label)))
+  assert.equal(container.querySelectorAll('[data-canvas-image-list]').length, 1, '普通比例题不收成图片列表')
+  const cat = [...list!.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(radio => radio.getAttribute('aria-label') === '使用已有图片：橘猫（cat）')!
+  await React.act(async () => cat.click())
+  const ratioRadio = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find(radio => !list!.contains(radio) && radio.closest('label')?.textContent?.includes('9:16'))!
+  await React.act(async () => ratioRadio.click())
+  const submit = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'question.submit')!
+  await React.act(async () => submit.click())
+  assert.deepEqual(submitted, [
+    { header: start.header, question: start.question, selected: ['使用已有图片：橘猫（cat）'] },
+    { header: ratio.header, question: ratio.question, selected: ['9:16'] },
+  ])
+})
+
 test('video ratio question renders every model option and submits a choice beyond the fourth unchanged', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   Object.defineProperty(window, 'PointerEvent', { configurable: true, value: class extends window.MouseEvent { pointerType = 'mouse'; pointerId = 1; isPrimary = true } })
@@ -113,7 +149,7 @@ test('standalone revision card decodes both actual in-points and blocks approval
   const root: any = { id: 'root', type: 'text', production: { confirmation, jobs: [{ id: 'v1', nodeId: 'one', kind: 'video', title: '第一段' }, { id: 'v2', nodeId: 'two', kind: 'video', title: '第二段' }] } }
   const state = { documents: { s: { nodes: [root] } } }, captures: unknown[] = [], cached: any[] = [], answers: unknown[] = []
   const useDesignCanvas = Object.assign((select: (state: any) => unknown) => select(state), { getState: () => ({ cacheProductionRevisionFrames: (...args: any[]) => cached.push(args), releaseProductionRevisionFrames() {} }) })
-  const loader = createSourceLoader({ '@/entities/design-canvas/store': { useDesignCanvas }, './MediaProjectVisuals': { useWorkspaceMediaUrl: (_id: string, path: string) => `http://localhost.test/${path}` }, './production-video-tail': { captureProductionFrameAt: async (url: string, ms: number) => { captures.push([url, ms]); return `data:image/png;base64,actual-${ms}` } }, '@/entities/tool-call/ToolDetails': { ToolDetails: () => null }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
+  const loader = createSourceLoader({ '@/entities/design-canvas/store': { useDesignCanvas }, './MediaProjectVisuals': { useWorkspaceMediaUrl: (_id: string, path: string) => `http://localhost.test/${path}` }, './production-frame-capture': { captureProductionFrameAt: async (url: string, ms: number) => { captures.push([url, ms]); return `data:image/png;base64,actual-${ms}` } }, '@/entities/tool-call/ToolDetails': { ToolDetails: () => null }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
   const { DesignProductionQuestion } = loader.load(loader.source('pages/DesignProductionQuestion.tsx'))
   const container = document.createElement('div'); document.body.append(container)
   const mount = createRoot(container)
@@ -229,7 +265,7 @@ test('a reordered image review shows the Host choices and actual image, and Need
   Object.defineProperty(window, 'PointerEvent', { configurable: true, value: class extends window.MouseEvent { pointerType = 'mouse'; pointerId = 1; isPrimary = true } })
   const canonical = { header: '画面确认', question: '开场图已生成，是否采用？', multiSelect: false, options: [{ label: '确认采用并继续', description: '采用实际图片' }, { label: '需要修改', description: '保留原图，修改另行确认' }] }
   const image: any = { id: 'image', type: 'image', source: 'assets/images/actual.png', x: 400, y: 0, width: 400, height: 300, zIndex: 1 }
-  const note: any = { id: 'root', type: 'text', title: '测试', x: 0, y: 0, width: 400, height: 300, zIndex: 0, content: '剧本', production: { version: 1, revision: 1, stage: 'film', sealed: true, jobs: [{ id: 'shot', kind: 'storyboard', order: 1 }, { id: 'opening-image', nodeId: 'image', kind: 'image', title: '开场图', status: 'completed' }], confirmation: { id: 'host-review', kind: 'image_review', revision: 1, questions: [canonical], jobIds: ['opening-image'] } } }
+  const note: any = { id: 'root', type: 'text', title: '测试', x: 0, y: 0, width: 400, height: 300, zIndex: 0, content: '剧本', production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 1, kind: 'video', sealed: true, jobs: [{ id: 'shot', kind: 'storyboard', order: 1 }, { id: 'opening-image', nodeId: 'image', kind: 'image', title: '开场图', status: 'completed' }], confirmation: { id: 'host-review', kind: 'image_review', revision: 1, questions: [canonical], jobIds: ['opening-image'] } } }
   const document: any = { id: 'canvas', schemaVersion: 1, title: '测试', createdAt: 1, updatedAt: 1, nodes: [note, image] }
   const calls: any[] = []
   let release!: () => void
@@ -242,7 +278,7 @@ test('a reordered image review shows the Host choices and actual image, and Need
   }, DESIGN_MEDIA_TIMEOUT_MS: 600_000 } })
   const { useDesignCanvas } = storeLoader.load(storeLoader.source('entities/design-canvas/store.ts')) as typeof import('../src/entities/design-canvas/store')
   useDesignCanvas.getState().reset()
-  const loader = createSourceLoader({ '@/entities/design-canvas/store': { useDesignCanvas }, './MediaProjectVisuals': { useWorkspaceMediaUrl: (_id: string, path: string) => path ? `http://localhost.test/${path}` : undefined }, './production-video-tail': { captureProductionVideoTail: () => new Promise(() => {}) }, '@/entities/tool-call/ToolDetails': { ToolDetails: () => null }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
+  const loader = createSourceLoader({ '@/entities/design-canvas/store': { useDesignCanvas }, './MediaProjectVisuals': { useWorkspaceMediaUrl: (_id: string, path: string) => path ? `http://localhost.test/${path}` : undefined }, '@/entities/tool-call/ToolDetails': { ToolDetails: () => null }, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
   const { QuestionCard } = loader.load(loader.source('features/sessions/InteractionCards.tsx'))
   const { ProductionQuestionDetails } = loader.load(loader.source('features/design-canvas/ProductionQuestionDetails.tsx'))
   const views: Record<string, SessionView> = {}

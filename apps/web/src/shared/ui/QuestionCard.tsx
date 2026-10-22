@@ -21,7 +21,10 @@ export interface QuestionCardAsk {
   retry?: () => void
 }
 export type QuestionDetailsRenderer = (onReviewReady: (ready: boolean) => void) => ReactNode
-export type QuestionCardProps = { ask: QuestionCardAsk; renderQuestionDetails?: QuestionDetailsRenderer; onSubmit: (answers: Answer[]) => void | Promise<void>; onSkip: () => void }
+export type QuestionOptionView = { value: string; label: string; description?: string }
+/** 返回 null 时仍用默认单选/多选；返回节点则整组替换，不能改提交值。 */
+export type QuestionOptionsRenderer = (input: { questionIndex: number; question: Question; options: QuestionOptionView[]; selected: string[]; disabled: boolean; onSelect: (value: string) => void }) => ReactNode | null
+export type QuestionCardProps = { ask: QuestionCardAsk; renderQuestionDetails?: QuestionDetailsRenderer; renderOptions?: QuestionOptionsRenderer; onSubmit: (answers: Answer[]) => void | Promise<void>; onSkip: () => void }
 
 const OTHER = '__other__'
 const questionShell = 'mr-12 flex flex-col gap-3 rounded-[14px] border border-border bg-background p-4'
@@ -32,14 +35,14 @@ function questionPresentation(question: string) {
   return match ? { subject: match[1]!, body: match[2]! } : { subject: '', body: question }
 }
 
-function optionClass(selected: boolean, described: boolean) {
+export function questionOptionClass(selected: boolean, described: boolean) {
   return `flex min-w-0 cursor-pointer gap-3 rounded-md border px-3 font-normal transition-colors ${described ? 'items-start py-2.5' : 'items-center py-2'} ${
     selected ? 'border-primary-text/30 bg-primary-text/[0.06]' : 'border-border/70 bg-muted/25 hover:bg-muted/50'
   }`
 }
 
 /** 引擎的提问：单选用 RadioGroup，多选用 Checkbox，都带一个"其他"自由输入 */
-export function QuestionCard({ ask, renderQuestionDetails, onSubmit, onSkip }: QuestionCardProps) {
+export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubmit, onSkip }: QuestionCardProps) {
   const { t } = useTranslation()
   const [picked, setPicked] = useState<Record<number, string[]>>({})
   const [custom, setCustom] = useState<Record<number, string>>({})
@@ -57,7 +60,7 @@ export function QuestionCard({ ask, renderQuestionDetails, onSubmit, onSkip }: Q
       return { ...p, [i]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] }
     })
 
-  const approvingImage = Boolean(renderQuestionDetails) && ask.questions.some((q, index) => ['角色图确认', '画面确认', '片段修订'].includes(q.header) && selectedOf(index).some(label => label === q.options[0]!.label || label === '只采用，暂不生成'))
+  const approvingImage = Boolean(renderQuestionDetails) && ask.questions.some((q, index) => ['剧本采用', '角色图确认', '画面确认', '片段修订'].includes(q.header) && selectedOf(index).some(label => label === q.options[0]!.label || label === '只采用，暂不生成'))
   const complete = !invalidated && (!approvingImage || reviewReady) && ask.questions.every((_, i) => {
     const sel = selectedOf(i)
     if (sel.includes(OTHER)) return (custom[i] ?? '').trim() !== ''
@@ -88,16 +91,17 @@ export function QuestionCard({ ask, renderQuestionDetails, onSubmit, onSkip }: Q
           ...q.options.map((o) => ({ value: o.label, label: o.label, description: o.description })),
           { value: OTHER, label: t('question.other'), description: undefined },
         ]
+        const customOptions = renderOptions?.({ questionIndex: i, question: q, options, selected: sel, disabled: submitting || invalidated, onSelect: value => toggle(i, q, value) })
         return (
           <div key={i} className="flex min-w-0 flex-col gap-2.5">
             <div className="flex min-w-0 flex-col items-start gap-1">
               {context && <p className="m-0 text-xs text-muted-foreground">{context}</p>}
               <p className="m-0 whitespace-pre-wrap break-words text-sm font-medium leading-6">{presented.body}</p>
             </div>
-            {q.multiSelect ? (
+            {customOptions ?? (q.multiSelect ? (
               <div className="grid gap-2">
                 {options.map((o) => (
-                  <Label key={o.value} className={optionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
+                  <Label key={o.value} className={questionOptionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
                     <Checkbox disabled={submitting || invalidated} checked={sel.includes(o.value)} onCheckedChange={() => toggle(i, q, o.value)} className={o.description?.trim() ? 'mt-0.5' : ''} />
                     <OptionText label={o.label} description={o.description} />
                   </Label>
@@ -106,13 +110,13 @@ export function QuestionCard({ ask, renderQuestionDetails, onSubmit, onSkip }: Q
             ) : (
               <RadioGroup disabled={submitting || invalidated} className="gap-1.5" value={sel[0] ?? null} onValueChange={(v) => toggle(i, q, String(v))}>
                 {options.map((o) => (
-                  <Label key={o.value} className={optionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
+                  <Label key={o.value} className={questionOptionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
                     <RadioGroupItem value={o.value} className={o.description?.trim() ? 'mt-0.5' : ''} />
                     <OptionText label={o.label} description={o.description} />
                   </Label>
                 ))}
               </RadioGroup>
-            )}
+            ))}
             {sel.includes(OTHER) && (
               <Input
                 autoFocus

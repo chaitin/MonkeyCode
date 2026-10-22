@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话视图、审批/提问协议和当前请求提醒。
- * [OUTPUT]: 按会话排队展示交互，制作提问等Host原文核定后展示，可信保存后发布 answerSaved 再回传；RPC重试复用已保存答案和受理ID。
+ * [OUTPUT]: 按会话排队展示交互，制作提问等Host原文核定后展示，失效确认回传独立 invalidated 结果且不生成答案；可信保存后发布 answerSaved 再回传，RPC重试复用受理ID。
  * [POS]: 界面交互协调器；界面离开与用户拒绝使用不同回复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ export interface InteractionOptions {
 }
 
 type ReplyMetadata = { requestId: string; interactionVersion: string }
-type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; submission?: Promise<void>; reference?: InteractionReference; reading?: AbortController; saveAnswer?: (answers: Answer[]) => Promise<void>; savedAnswers?: string; answerId?: string; submittedResponse?: string }
+type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; submission?: Promise<void>; reference?: InteractionReference; reading?: AbortController; saveAnswer?: (answers: Answer[]) => Promise<void>; savedAnswers?: string; answerId?: string; submittedResponse?: string; invalidated?: boolean }
 const metadata = (value: unknown): ReplyMetadata | undefined => {
   const meta = value as { answerMethod?: unknown; requestId?: unknown; interactionVersion?: unknown } | undefined
   return meta?.answerMethod === '_monkeyai/session/interaction/answer' && typeof meta.requestId === 'string' && typeof meta.interactionVersion === 'string' ? { requestId: meta.requestId, interactionVersion: meta.interactionVersion } : undefined
@@ -64,6 +64,27 @@ export function createInteractions(options: InteractionOptions) {
     showNext(id)
   }
 
+  const staleQuestion = (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && error.code === 'production_confirmation_changed'
+  const expireQuestion = async (id: string, entry: Extract<Waiting, { kind: 'question' }>) => {
+    if (!waiting.get(id)?.includes(entry)) return
+    entry.invalidated = true
+    entry.reading?.abort()
+    entry.reading = undefined
+    entry.ask = { ...entry.ask, questions: [], loading: true, error: undefined, retry: undefined }
+    if (waiting.get(id)?.[0] === entry) showNext(id)
+    try {
+      if (submit(id, entry, { invalidated: true })) { await entry.submission; return }
+      entry.ask.resolve({ invalidated: true })
+      const retained = (waiting.get(id) ?? []).filter(value => value !== entry)
+      if (retained.length) waiting.set(id, retained); else waiting.delete(id)
+      showNext(id)
+    } catch (error) {
+      if (!waiting.get(id)?.includes(entry)) return
+      entry.ask = { ...entry.ask, loading: false, error: errorMessage(error), retry: () => { void expireQuestion(id, entry) } }
+      if (waiting.get(id)?.[0] === entry) showNext(id)
+    }
+  }
+
   const prepareQuestion = (id: string, entry: Extract<Waiting, { kind: 'question' }>, request: QuestionRequest) => {
     if (entry.reading) return
     const pending = options.prepareQuestionAnswer?.(request)
@@ -77,7 +98,11 @@ export function createInteractions(options: InteractionOptions) {
       if (!current()) return
       entry.saveAnswer = prepared.saveAnswer
       entry.ask = { ...entry.ask, questions: prepared.questions, loading: false, error: undefined, retry: undefined }
-    }, error => { if (current()) entry.ask = { ...entry.ask, loading: false, error: errorMessage(error) } }).finally(() => {
+    }, async error => {
+      if (!current()) return
+      if (staleQuestion(error)) { await expireQuestion(id, entry); return }
+      entry.ask = { ...entry.ask, loading: false, error: errorMessage(error) }
+    }).finally(() => {
       if (entry.reading === abort) entry.reading = undefined
       if (!abort.signal.aborted && waiting.get(id)?.[0] === entry) showNext(id)
     })
@@ -207,13 +232,17 @@ export function createInteractions(options: InteractionOptions) {
       if (submit(id, entry, { answers: captured })) { await entry.submission; return }
       entry.ask.resolve({ answers: captured })
       advance(id)
-    })().finally(() => { questionSaves.delete(entry) })
+    })().catch(async error => {
+      if (!entry.savedAnswers && staleQuestion(error)) { await expireQuestion(id, entry); return }
+      throw error
+    }).finally(() => { questionSaves.delete(entry) })
     questionSaves.set(entry, save)
     return save
   }
   const dismissQuestion = (id: string) => {
     const entry = waiting.get(id)?.[0]
     if (entry?.kind !== 'question' || entry.ask.loading || entry.savedAnswers) return
+    if (entry.invalidated) { void expireQuestion(id, entry); return }
     if (submit(id, entry, { cancelled: true })) return
     entry.ask.resolve({ cancelled: true })
     advance(id)

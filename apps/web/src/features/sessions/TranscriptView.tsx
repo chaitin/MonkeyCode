@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、交互卡片与文件打开回调。
- * [OUTPUT]: 展示消息、入队前的本地提交（含附件上传进度）与交互，支持页面注入独立业务确认卡片，保留文件身份及历史、状态读取重试入口。
+ * [OUTPUT]: 展示消息、入队前的本地提交（含附件上传进度）与交互，支持独立业务确认卡片；运行提示跟随会话状态，补充消息只切分回复、不表示整轮结束，保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；每行独立订阅消息，助手正文注入会话文件记录、文件验证与打开入口，支持追问引用早先产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -124,8 +124,9 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
   const running = atLatest && view.status === 'running'
   // 在等用户授权或回答时，活动行说清楚在等谁，不算在等模型
   const attention = view.ask ? 'awaitingApproval' as const : view.question ? 'awaitingInput' as const : undefined
-  // 正在进行的这条回复：活动行是这一轮的页脚，挂在授权、提问卡片之后，而不是消息里
-  const liveReply = running && !submission && view.messages[last]?.role === 'assistant' && !isSystemRecord(view.messages[last]) ? view.messages[last] : undefined
+  // 补充消息先于下一段助手正文到达时，任务仍在运行；不能用最后一条消息的角色判断是否结束。
+  const showActivity = running && !submission
+  const activityMessage = view.messages[last]
 
   // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。
   const firstId = view.messages[0]?.id
@@ -241,6 +242,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           messageId={m.id}
           template={m.id === firstUserId ? template : undefined}
           previousAt={view.messages[i - 1]?.at}
+          continued={view.messages[i + 1]?.origin?.type === 'steer'}
           streaming={running && !submission && i === last}
           submitting={Boolean(submission && m.id === view.queue?.submittingMessageId)}
           running={running}
@@ -266,7 +268,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
       {atLatest && questionProps && (!questionShownElsewhere || questionProps.ask.loading || questionProps.ask.error) && <Fragment key={questionProps.ask.version ?? questionProps.ask.requestId}>{renderQuestionCard ? renderQuestionCard(questionProps) : <QuestionCard {...questionProps} />}</Fragment>}
       {/* 这一轮的页脚：在卡片之后，始终是这一轮的最后一样东西。整个视图只挂这一个，卡片出现消失时不重挂，用时不会跳回去；
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
-      {liveReply && <div className="message-activity-slot"><MessageActivity message={liveReply} activity={replyActivity(liveReply.parts, view.toolCalls)} attention={attention} /></div>}
+      {showActivity && <div className="message-activity-slot"><MessageActivity message={activityMessage} activity={replyActivity(activityMessage?.role === 'assistant' ? activityMessage.parts : [], view.toolCalls)} attention={attention} /></div>}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 入队确认前的本地消息排在这一轮和已送达的插入消息之后：空闲时它马上成为提交中的气泡，运行中它会进待发送列表。
           附件还在本机，图片按草稿里的宿主预览显示，文件不可点开 */}
@@ -332,6 +334,7 @@ interface MessageRowProps {
   messageId: string
   template?: { name: string; previewUrl?: string }
   previousAt: number | undefined
+  continued: boolean
   streaming: boolean
   submitting: boolean
   running: boolean
@@ -462,7 +465,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -506,7 +509,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
             </AssistantMessageBoundary>
           </div>
           {/* 页脚位固定在回复底部：结束后是时间、用时和复制；运行中的活动行由转录在卡片之后统一挂，这里不放 */}
-          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} /> : null}
+          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} continued={continued} /> : null}
         </div>
       )}
     </Fragment>

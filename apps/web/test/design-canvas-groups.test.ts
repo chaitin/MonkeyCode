@@ -176,6 +176,32 @@ function storeFixture(initial: CanvasDocument) {
   }
 }
 
+test('storyboard deletion undo and redo restore the ledger with monotonic revisions and protect later edits', async () => {
+  const source = shot('script', 0, { textRole: 'script' })
+  const boards = [shot('a', 0, { content: '时长：2 秒\n猫回头。' }), shot('b', 520, { content: '时长：2 秒\n猫观察。' })]
+  const root = shot('operation', 1000, { textRole: 'note', production: { version: 2, id: 'operation', kind: 'storyboard', source: { nodeId: source.id, content: source.content }, revision: 0, sealed: true, targetDurationMs: 4000, jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: source.id, status: 'completed', dependsOn: [], inputContent: source.content }, ...boards.map((node, index) => ({ id: node.id, kind: 'storyboard' as const, title: node.title!, nodeId: node.id, status: 'completed' as const, dependsOn: ['script'], durationMs: 2000, order: index + 1 }))] } })
+  const f = storeFixture(documentOf([source, root, ...boards])), store = f.useDesignCanvas.getState()
+  const current = () => (f.persisted().nodes.find(node => node.id === root.id) as TextCanvasNode).production!
+  const shotIds = () => current().jobs.filter(job => job.kind === 'storyboard').map(job => job.id)
+  await store.apply('s', { type: 'node.delete', nodeId: 'a' })
+  assert.deepEqual(shotIds(), ['b'])
+  assert.equal(current().revision, 1)
+  await store.undo('s')
+  assert.deepEqual(shotIds(), ['a', 'b'])
+  assert.equal(current().revision, 2)
+  assert.equal(f.persisted().nodes.some(node => node.id === 'a'), true)
+  await store.redo('s')
+  assert.deepEqual(shotIds(), ['b'])
+  assert.equal(current().revision, 3)
+  const external = structuredClone(current())
+  external.jobs.find(job => job.id === 'b')!.title = '其他任务修改过的镜头'
+  external.revision++
+  f.external({ type: 'node.update', nodeId: root.id, patch: { type: 'text', production: external } })
+  await assert.rejects(store.undo('s'), /分镜已被其他操作修改/)
+  assert.deepEqual(current(), external)
+  f.useDesignCanvas.getState().reset()
+})
+
 test('grouping, moving, ungrouping, deletion and copying support undo/redo with valid membership', async () => {
   const initial = documentOf([shot('a'), shot('b', 520), shot('outside', 1100)])
   const f = storeFixture(initial), store = f.useDesignCanvas.getState()
@@ -664,13 +690,16 @@ test('real canvas groups from the context menu, navigates isolated content, rest
     { type: 'node.create', node: { id: 'generated-cat', type: 'image', source: 'assets/images/cat.png', groupId: resultGroup.id, x: 50000, y: 1000, width: 400, height: 300, zIndex: 10 } },
   ] }))
   assert.equal(container.querySelector<HTMLElement>('.design-canvas-world')!.style.transform, cameraBeforeResult, '异步新增结果不能抢走用户的手动视野')
-  const locate = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '定位新增结果')
+  const locate = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-label') === '定位新增结果')
   assert.ok(locate, '视野外的新增结果有明确定位入口')
+  assert.match(locate!.textContent!, /角色图/, '点击前显示要进入的容器')
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: true }) })
   const resultGeometry = structuredClone(f.persisted().nodes)
   await React.act(async () => locate!.click())
-  assert.deepEqual(f.useDesignCanvas.getState().selected.s.nodeIds, [resultGroup.id], '定位主画布上的收纳卡，而不是隐藏的成员坐标')
-  const resultLeft = navigation.offset.x + resultGroup.x * navigation.scale, resultTop = navigation.offset.y + resultGroup.y * navigation.scale
-  assert.ok(resultLeft >= 24 && resultTop >= 72 && resultLeft + resultGroup.width * navigation.scale <= 876 && resultTop + resultGroup.height * navigation.scale <= 604, '点击后结果完整进入实际可视区')
+  assert.ok(container.querySelector('[aria-label="分组导航"]'), '主动定位进入目标容器')
+  assert.deepEqual(f.useDesignCanvas.getState().selected.s.nodeIds, ['generated-cat'], '对准该批新结果，而不是停在主画布收纳卡')
+  const result = { x: 50000, y: 1000, width: 400, height: 300 }
+  const resultLeft = navigation.offset.x + result.x * navigation.scale, resultTop = navigation.offset.y + result.y * navigation.scale
+  assert.ok(resultLeft >= 24 && resultTop >= 72 && resultLeft + result.width * navigation.scale <= 876 && resultTop + result.height * navigation.scale <= 604, '点击后结果完整进入实际可视区')
   assert.deepEqual(f.persisted().nodes, resultGeometry, '定位只改变镜头，不搬动原容器')
 })

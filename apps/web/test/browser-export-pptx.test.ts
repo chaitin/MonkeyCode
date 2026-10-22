@@ -157,6 +157,20 @@ test('an environment without native layout validation never silently exports unc
   assert.deepEqual(f.calls, { prepared: 0, native: 0, browser: 0 })
 })
 
+test('PPTX export translates slide validation codes, including wrapped host errors, into actionable messages', () => {
+  const { pptxExportError } = deliveryFixture()
+  for (const message of [
+    'slide_3_text_outside_canvas',
+    '导出 PPT 失败：slide_3_text_outside_canvas',
+    "Error invoking remote method 'workspace:export-pptx': Error: slide_3_text_outside_canvas",
+  ]) {
+    assert.equal(pptxExportError(new Error(message)), '第 3 页有文字超出页面边界，暂时无法生成可编辑 PPT。请在任务结束后点击“校对排版”，或调整该页后重试。')
+  }
+  assert.match(pptxExportError(new Error('slide_12_unsafe_text_fit')), /第 12 页.*校对排版/)
+  assert.match(pptxExportError(new Error('slide_2_lost_editable_text')), /第 2 页.*检查该页内容/)
+  assert.match(pptxExportError(new Error('pptx_slide_not_committed')), /还有页面尚未完成.*画布中查看/)
+})
+
 test('only an explicit image-mode request uses the separate noneditable browser path', async () => {
   const f = deliveryFixture({ kind: 'browser' })
   await f.exportSlideDeck({ ...deliveryInput, mode: 'image' })

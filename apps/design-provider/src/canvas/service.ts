@@ -9,7 +9,7 @@ import { CanvasError, CanvasStore, parseCanvasOperation } from './store.ts'
 import { CanvasActivity } from './activity.ts'
 import { composeMediaProject, type CompositionInput } from './composition.ts'
 import { planStoryGroup, type StoryGroupInput } from './story-groups.ts'
-import { placementNear, placementText, textPlacementNear, visiblePlacementSource } from './source-placement.ts'
+import { avoidContainerOverlap, placementNear, placementText, textPlacementNear, visiblePlacementSource } from './source-placement.ts'
 import { CanvasExportUploads } from './export-uploads.ts'
 import type { CanvasBezierAnchor, CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
 import { MediaArtifactStore, isSafeSvg } from '../media/artifacts.ts'
@@ -175,6 +175,7 @@ export class DesignCanvasService {
         width: cropped.width, height: cropped.height, zIndex: Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1,
         rotation: target.node.rotation ?? 0, flipX: target.node.flipX ?? false, flipY: target.node.flipY ?? false, opacity: target.node.opacity ?? 1,
       }
+      avoidContainerOverlap(document, node)
       const operation: CanvasOperation = { type: 'node.create', node }
       return { document: this.canvases.apply(location, operation), operation, node }
     })
@@ -267,7 +268,7 @@ export class DesignCanvasService {
   }
 
   /** 仅保存本地解码得到的真实视频帧；调用方把图片节点与用户确认原子提交。 */
-  async saveVideoReviewFrame(sessionId: string, dataUrl: unknown, purpose: 'tail' | 'in' = 'tail') {
+  async saveProductionFrame(sessionId: string, dataUrl: unknown) {
     if (typeof dataUrl !== 'string' || dataUrl.length > 14 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_production_video_frame' })
     const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl)
     if (!match) throw RequestError.invalidParams({ reason: 'invalid_production_video_frame' })
@@ -275,7 +276,7 @@ export class DesignCanvasService {
     if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'canvas_image_too_large' })
     const metadata = await sharp(bytes, { limitInputPixels: 20_000_000 }).metadata()
     if (!metadata.width || !metadata.height || !['png', 'jpeg'].includes(metadata.format ?? '') || (metadata.pages ?? 1) > 1) throw RequestError.invalidParams({ reason: 'invalid_production_video_frame' })
-    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType: metadata.format === 'png' ? 'image/png' : 'image/jpeg', model: 'local-video-frame', prompt: `实际视频剪辑${purpose === 'in' ? '入点' : '尾'}帧，不调用生成模型` })
+    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType: metadata.format === 'png' ? 'image/png' : 'image/jpeg', model: 'local-video-frame', prompt: '本地解码的实际视频帧，不调用生成模型' })
     const imported = this.canvases.importImage(await this.location(sessionId), artifact.sourcePath)
     return { ...imported, width: metadata.width, height: metadata.height }
   }
@@ -543,6 +544,7 @@ export class DesignCanvasService {
       const imported = this.canvases.importAudio(location, sourcePath)
       const display = preferredContainerSize(document, 'audio', 480, 112)
       const node: AudioCanvasNode = { id: randomUUID(), type: 'audio', ...groupMembership(input.groupId), source: imported.source, title: input.name.trim() || '音频', x: input.x, y: input.y, ...display, zIndex: document.nodes.length, durationMs: input.durationMs }
+      avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
@@ -685,6 +687,7 @@ export class DesignCanvasService {
           if (!local || local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local) || !lstatSync(path).isFile()) throw new Error('invalid_source')
         } catch { throw new CanvasError('canvas_composition_source_unavailable') }
       }
+      avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation), quality_verdict: 'not_assessed' as const }
     })
@@ -703,6 +706,7 @@ export class DesignCanvasService {
       const base = { width: Math.max(1, Math.round(input.width ?? (input.projectKind === 'video' ? 1440 : 560))), height: Math.max(1, Math.round(input.height ?? (input.projectKind === 'video' ? 900 : 180))) }
       const display = input.width === undefined && input.height === undefined ? preferredContainerSize(document, 'media-project', base.width, base.height) : base
       const node: MediaProjectCanvasNode = { id: randomUUID(), type: 'media-project', ...groupMembership(input.groupId), projectKind: input.projectKind, title: input.projectKind === 'video' ? '视频工程' : '音频工程', x: input.x, y: input.y, ...display, zIndex: document.nodes.length, durationMs: 0, tracks }
+      avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
@@ -721,6 +725,7 @@ export class DesignCanvasService {
       const groupId = input.groupId ?? (placement ? placement.groupId : textSource?.groupId)
       const position = input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : textPlacementNear(document, placement!, display, groupId)
       const node: TextCanvasNode = { id: randomUUID(), type: 'text', ...groupMembership(groupId), title: input.title ?? '文本容器', content: input.content ?? '', contentFormat: input.contentFormat ?? 'markdown', textRole: input.textRole ?? 'note', ...position, ...display, zIndex: document.nodes.length, fontFamily: textSource?.fontFamily ?? 'Arial', fontSize: input.fontSize ?? textSource?.fontSize ?? 14, fontWeight: textSource?.fontWeight ?? 400, color: textSource?.color ?? '#111111', textAlign: textSource?.textAlign ?? 'left', lineHeight: textSource?.lineHeight ?? 1.6, letterSpacing: textSource?.letterSpacing ?? 0, ...(textSource ? { sourceNodeId: textSource.id, sourceContent: textSource.content } : {}) }
+      avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
@@ -751,6 +756,7 @@ export class DesignCanvasService {
       const base = { width: Math.max(1, Math.round(input.width ?? 400)), height: Math.max(1, Math.round(input.height ?? 400)) }
       const { width, height } = input.width === undefined && input.height === undefined ? preferredContainerSize(document, 'video', base.width, base.height) : base
       const node: VideoCanvasNode = { id: randomUUID(), type: 'video', ...groupMembership(input.groupId), title: '视频容器', x: input.x, y: input.y, width, height, zIndex: document.nodes.length, empty: true, parameters: { aspectRatio: reducedAspectRatio(width, height), durationSeconds: 6 }, versions: [] }
+      avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
     })
@@ -760,17 +766,7 @@ export class DesignCanvasService {
     const location = await this.location(sessionId)
     return this.wrap(() => {
       const document = this.migrateEmptyHtmlContainers(location, this.canvases.get(location))
-      // 旧的 slide deck 节点可能是在布局规则生效前创建的，仍然带有模型给出的
-      // 重叠坐标。首次读取时迁移到稳定的横向分页布局，避免预览看起来像多张幻灯片叠在一起。
-      if (location.designType === 'slide_deck') {
-        const slides = document.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html' && node.slideIndex !== undefined)
-          .sort((a, b) => a.slideIndex! - b.slideIndex!)
-        const operations = slides.flatMap((node, index) => {
-          const x = index * (node.width + 48)
-          return node.x === x && node.y === 0 ? [] : [{ type: 'node.move' as const, nodeId: node.id, x, y: 0 }]
-        })
-        if (operations.length) return { document: this.canvases.apply(location, { type: 'node.batch', operations }) }
-      }
+      // 放置只发生在创建时；读取不能撤销避让结果或用户手动布局。
       return { document }
     })
   }
@@ -1129,7 +1125,7 @@ export class DesignCanvasService {
     return this.wrap(() => {
       const designType = design.designType
       const current = this.migrateEmptyHtmlContainers(location, this.canvases.get(location))
-      const inheritedDeckStyle = designType === 'slide_deck' && input.styleSource === 'inherited' && hasInheritedDeckStyle(location.workspace)
+      const inheritedDeckStyle = (designType === 'slide_deck' || input.slideIndex !== undefined) && input.styleSource === 'inherited' && hasInheritedDeckStyle(location.workspace)
       if (!input.userInitiated && (designType === 'prototype' || designType === 'slide_deck') && !design?.styleDecision && !design?.styleRef && !inheritedDeckStyle
         && !current.nodes.some(node => node.type === 'html' && !node.empty)) throw new CanvasError(designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
       const requestedSlideIndex = input.slideIndex
@@ -1137,20 +1133,24 @@ export class DesignCanvasService {
       const usedSlideIndexes = new Set(current.nodes.flatMap(node => node.type === 'html' && node.slideIndex !== undefined ? [node.slideIndex] : []))
       let nextSlideIndex = 1
       while (usedSlideIndexes.has(nextSlideIndex)) nextSlideIndex += 1
-      // 通用创建工具可能误带合法页码；非 PPT 节点忽略它，不阻塞 HTML 创建。
-      const slideIndex = designType === 'slide_deck' ? requestedSlideIndex ?? nextSlideIndex : undefined
+      // 演示文稿会话自动排页；通用工作区只有显式给出页码时才当作同一份演示文稿的一页，
+      // 其余 HTML 仍按普通容器处理，避免网页原型被误编成幻灯片。
+      const slideIndex = designType === 'slide_deck' || input.userInitiated && usedSlideIndexes.size > 0
+        ? requestedSlideIndex ?? nextSlideIndex : requestedSlideIndex
       if (slideIndex !== undefined && usedSlideIndexes.has(slideIndex)) throw new Error('duplicate_canvas_slide_index')
+      // 概念板会先建容器再制作素材；首次提交前不能把尚未写入的入口当成丢失文件。
+      const draft = input.draft ?? (slideIndex !== undefined || !input.userInitiated && input.empty !== true && input.content === undefined ? true : undefined)
       const nodeId = randomUUID()
-      const contentWidth = input.width ?? (designType === 'slide_deck' ? 1920 : 1440)
-      const contentHeight = input.height ?? (designType === 'slide_deck' ? 1080 : 900)
+      const contentWidth = input.width ?? (designType === 'slide_deck' || slideIndex !== undefined ? 1920 : 1440)
+      const contentHeight = input.height ?? (designType === 'slide_deck' || slideIndex !== undefined ? 1080 : 900)
       const { width, height } = input.width === undefined && input.height === undefined ? preferredContainerSize(current, 'html', contentWidth, contentHeight) : { width: contentWidth, height: contentHeight }
       const prototypePages = designType === 'prototype' ? current.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') : []
       const prototypeX = prototypePages.length ? Math.max(...prototypePages.map(node => node.x + node.width)) + 48 : 0
       // A poster's first HTML node is the transparent text overlay. Refuse the generic
       // single-HTML path so a missed workflow route cannot silently flatten the poster.
       const firstPosterHtml = !input.userInitiated && design.initialArtifactType === 'poster' && !current.nodes.some(node => node.type === 'html')
-      const x = designType === 'slide_deck' && slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' && !input.freeform ? prototypeX : input.x ?? 0
-      const y = (designType === 'slide_deck' || (designType === 'prototype' && !input.freeform)) ? 0 : input.y ?? 0
+      const x = slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' && !input.freeform ? prototypeX : input.x ?? 0
+      const y = (slideIndex !== undefined || (designType === 'prototype' && !input.freeform)) ? 0 : input.y ?? 0
       if (firstPosterHtml) {
         if (input.passThrough !== true) throw new CanvasError('poster_text_layer_required')
         const background = current.nodes.some(node => node.type === 'image' && node.x === x && node.y === y && node.width === width && node.height === height)
@@ -1171,7 +1171,8 @@ export class DesignCanvasService {
         contentHeight,
         zIndex: this.canvases.get(location).nodes.length,
         ...(input.empty === undefined ? {} : { empty: input.empty }),
-        ...(slideIndex === undefined ? {} : { slideIndex, draft: input.draft ?? true }),
+        ...(slideIndex === undefined ? {} : { slideIndex }),
+        ...(draft === undefined ? {} : { draft }),
         entry: `artifacts/${nodeId}/index.html`,
         ...(input.passThrough === undefined ? {} : { passThrough: input.passThrough }),
       }
@@ -1180,6 +1181,7 @@ export class DesignCanvasService {
         if (!input.content.trim()) throw new CanvasError('invalid_canvas_html_content')
         this.canvases.updateHtmlArtifact(location, nodeId, input.content)
       }
+      avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       const document = this.canvases.apply(location, operation)
       return { document, operation, node, artifactPath }
@@ -1199,6 +1201,7 @@ export class DesignCanvasService {
 
   async createImage(sessionId: string, input: { groupId?: string; placementNodeId?: string; sourcePath: string; replaceNodeId?: string; placeBeside?: boolean; replaceOccupied?: boolean; title?: string; x?: number; y?: number; width?: number; height?: number; empty?: boolean; beforeApply?: (operation: CanvasOperation, target?: ImageCanvasNode) => void }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: ImageCanvasNode }> {
     const location = await this.location(sessionId)
+    const posterTask = (await this.sessions.context(sessionId)).payload.initialArtifactType === 'poster'
     const prepared = this.wrap(() => {
       const document = this.canvases.get(location)
       const replaced = input.replaceNodeId ? document.nodes.find(node => node.id === input.replaceNodeId) : undefined
@@ -1254,6 +1257,11 @@ export class DesignCanvasService {
         ...(replaced && replaced.empty !== true ? { rotation: replaced.rotation ?? 0, flipX: replaced.flipX ?? false, flipY: replaced.flipY ?? false, opacity: replaced.opacity ?? 1 } : {}),
         ...(input.empty ? { empty: true } : {}),
       }
+      // 用户先建海报文字占位、后补底图时，透明层标记可能尚未写回。
+      // 只豁免这一个严格同位同尺寸的空 HTML，其他容器仍正常避让。
+      const posterText = posterTask && !replaced ? document.nodes.find(item => item.type === 'html' && item.empty
+        && item.groupId === node.groupId && item.x === node.x && item.y === node.y && item.width === node.width && item.height === node.height) : undefined
+      avoidContainerOverlap(posterText ? { ...document, nodes: document.nodes.filter(item => item.id !== posterText.id) } : document, node)
       const operation: CanvasOperation = fillsContainer
         ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: replaced!.id }, { type: 'node.create', node }] }
         : parseCanvasOperation({ type: 'node.create', node })
@@ -1310,6 +1318,7 @@ export class DesignCanvasService {
         parameters, versions: versions.slice(-50), ...(target?.watermark ? { watermark: target.watermark } : {}),
         ...(target?.colorGrading ? { colorGrading: target.colorGrading } : {}),
       }
+      avoidContainerOverlap(document, node)
       const operation: CanvasOperation = target
         ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: target.id }, { type: 'node.create', node }] }
         : parseCanvasOperation({ type: 'node.create', node })
@@ -1337,8 +1346,12 @@ export class DesignCanvasService {
       const fillsContainer = replaced?.empty === true || Boolean(replaced && input.replaceOccupied)
       const groupId = input.replaceNodeId ?? randomUUID()
       const width = replaced?.width ?? input.width ?? 800, height = replaced?.height ?? input.height ?? 600
-      const baseX = replaced ? replaced.x + (!fillsContainer && input.placeBeside ? replaced.width + 32 : 0) : input.x ?? 0
-      const baseY = replaced?.y ?? input.y ?? 0
+      const footprint: ImageCanvasNode = { id: fillsContainer ? replaced!.id : randomUUID(), type: 'image', source: prepared[0]!.source,
+        ...groupMembership(replaced?.groupId), width, height,
+        x: replaced ? replaced.x + (!fillsContainer && input.placeBeside ? replaced.width + 32 : 0) : input.x ?? 0,
+        y: replaced?.y ?? input.y ?? 0, zIndex: 0 }
+      avoidContainerOverlap(document, footprint)
+      const baseX = footprint.x, baseY = footprint.y
       const baseZIndex = fillsContainer ? replaced!.zIndex : replaced ? Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1 : document.nodes.length
       const nodes = prepared.map(({ layer, source, crop }, index): ImageCanvasNode => ({
         id: index === 0 && fillsContainer ? replaced!.id : randomUUID(), type: 'image', title: layer.title.trim() || '图层',
@@ -1392,12 +1405,14 @@ export class DesignCanvasService {
 
   async preparePptx(sessionId: string): Promise<{ manifestPath: string; slideCount: number }> {
     const location = await this.location(sessionId)
-    if (location.designType !== 'slide_deck') throw new CanvasError('not_a_slide_deck')
     return this.wrap(() => {
+      // 导出依据画布上真实的页序声明，而不是会话创建时的类型：通用工作区里显式编页
+      // 的演示文稿同样可以导出，没有页序时仍然拒绝。
       const slides = this.canvases.get(location).nodes
         .filter((node): node is HtmlCanvasNode => node.type === 'html' && node.slideIndex !== undefined && !node.hidden)
         .sort((a, b) => a.slideIndex! - b.slideIndex!)
-      if (!slides.length || slides.some((node, index) => node.slideIndex !== index + 1)) throw new CanvasError('invalid_pptx_slide_order')
+      if (!slides.length) throw new CanvasError('not_a_slide_deck')
+      if (slides.some((node, index) => node.slideIndex !== index + 1)) throw new CanvasError('invalid_pptx_slide_order')
       if (slides.some(node => node.draft)) throw new CanvasError('pptx_slide_not_committed')
       const items = slides.map((node, index) => {
         const artifactPath = join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id)

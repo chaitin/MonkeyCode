@@ -37,7 +37,7 @@ async function applicationHarness(t: TestContext, locked = false) {
   const click = async (name: string) => { await React.act(async () => button(name).click()) }
   const doubleClick = async (name: string) => { await React.act(async () => button(name).dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }))) }
   const save = async () => {
-    await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存工程')!.click())
+    await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!.click())
     return saved
   }
   const values = new Map<string, string>()

@@ -316,6 +316,7 @@ export default {
     executionStatus: { completed: '已完成', failed: '调用失败', running: '执行中', unfinished: '未完成' },
     thinkingDepth: '思考深度',
     endedAt: '结束于 {{time}}',
+    segmentEndedAt: '本段结束于 {{time}}',
     duration: { label: '用时 {{duration}}', hours: '{{count}}小时', minutes: '{{count}}分钟', seconds: '{{count}}秒', underSecond: '不到 1 秒' },
     activity: {
       working: '正在处理…', thinking: '正在思考…', replying: '正在回复…', tool: '正在{{action}}…', waiting: '等待模型响应…',
@@ -458,6 +459,7 @@ export default {
     },
     addAttachment: '添加附件',
     attachments: '待发送的附件',
+    selectedCanvasNodes: '已选中画布容器',
     removeAttachment: '移除 {{name}}',
     attachmentHint: '添加图片、文档或其他文件，支持拖入或粘贴',
     mention: {

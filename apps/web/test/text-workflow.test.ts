@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { productionNeedsApproval, productionRoot, productionState, productionPlanEntries, parseProduction, productionDurationAnswer, type CanvasDocument, type ModelListing, type TextCanvasNode } from '@monkeyai/protocol'
+import { productionNeedsApproval, productionRoot, productionState, parseProduction, productionDurationAnswer, productionEstimate, type CanvasDocument, type ModelListing, type TextCanvasNode } from '@monkeyai/protocol'
 import { fitTextOverview, textSourceChanged } from '../src/features/design-canvas/text-workflow.ts'
-import { productionEstimate, productionPrompt, productionSource } from '../src/features/design-canvas/production-workflow.ts'
+import { productionPrompt } from '../src/features/design-canvas/production-workflow.ts'
 import { blankContainerPlacement } from '../src/features/design-canvas/container-placement.ts'
 import { fitView } from '../src/features/design-canvas/navigation-geometry.ts'
 
 const note: TextCanvasNode = { id: 'text-1', type: 'text', x: 0, y: 0, width: 280, height: 180, zIndex: 0, content: '猫咪侦探', contentFormat: 'markdown', textRole: 'note', fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0 }
 const documentOf = (nodes: CanvasDocument['nodes']): CanvasDocument => ({ schemaVersion: 1, id: 'canvas', title: '短剧', nodes, createdAt: 1, updatedAt: 1 })
-const root: TextCanvasNode = { ...note, production: { version: 1, revision: 1, stage: 'script', sealed: true, targetDurationMs: 4000, jobs: [{ id: 'script', kind: 'script', title: '剧本', nodeId: 'script-node', status: 'pending', dependsOn: [] }] } }
+const root: TextCanvasNode = { ...note, production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 1, kind: 'storyboard', sealed: true, targetDurationMs: 4000, jobs: [{ inputContent: 'source', id: 'script', kind: 'script', title: '剧本', nodeId: 'script-node', status: 'completed', dependsOn: [] }] } }
 
 test('new whiteboards match image dimensions at every zoom without magnifying notebook text', () => {
   const viewport = { width: 1200, height: 900 }
@@ -26,61 +26,32 @@ test('real outputs, not Plan checkmarks, determine readiness and source ownershi
   saved.production!.jobs[0]!.status = 'completed'
   assert.equal(productionState(saved, documentOf([saved])).ready, false)
   const script = { ...note, id: 'script-node', textRole: 'script' as const }
-  assert.equal(productionState(saved, documentOf([saved, script])).ready, true)
-  assert.equal(productionSource(documentOf([saved, script]), script.id).id, saved.id)
+  assert.equal(productionState(saved, documentOf([saved, script])).ready, false, '只有剧本不代表分镜已完成')
+  const shot = { ...note, id: 'shot', textRole: 'storyboard' as const, content: '时长：4 秒\n猫咪观察现场。' }
+  const timing = { events: [{ kind: 'action' as const, startMs: 0, endMs: 4000, description: '猫咪观察现场', basis: '完整动作与反应预算' }] }
+  saved.production!.jobs.push({ id: 'shot', kind: 'storyboard', title: '分镜', nodeId: shot.id, status: 'completed', dependsOn: ['script'], order: 1, durationMs: 4000, timing, timingReview: { content: shot.content, durationMs: 4000, timing, passed: true, notes: '独立核对当前完整表演' } })
+  assert.equal(productionState(saved, documentOf([saved, script, shot])).ready, true)
   const group = { id: 'shots', type: 'group' as const, x: 0, y: 0, width: 300, height: 200, zIndex: 0 }
   assert.equal(productionRoot(documentOf([saved, { ...script, groupId: group.id }, group]), group.id)?.id, saved.id)
 })
 
-test('a new ordinary note never resumes the only unrelated production, and downstream documents follow their actual source', () => {
-  const other = { ...root, id: 'other' }, script = { ...note, id: 'script-node', textRole: 'script' as const }
-  assert.equal(productionSource(documentOf([other, note]), note.id).id, note.id)
-  assert.equal(productionRoot(documentOf([root, other])), undefined)
-  const boards = { ...note, id: 'boards', textRole: 'storyboard' as const, sourceNodeId: script.id }
-  assert.equal(productionSource(documentOf([root, script, boards]), boards.id).id, root.id)
-  assert.throws(() => productionSource(documentOf([{ ...boards, sourceNodeId: boards.id }]), boards.id), /恢复.*来源/)
-})
-
-test('production buttons dispatch compact, distinct native workflows instead of embedding the production manual', () => {
+test('production entry only dispatches storyboard creation', () => {
   const prompt = productionPrompt(note)
-  assert.match(prompt, /用户已点击“生成分镜”/)
+  assert.match(prompt, /用户点击“生成分镜”/)
   assert.match(prompt, /short-drama-storyboard-workflow 的 storyboard route/)
   assert.match(prompt, /本次只生成到分镜为止，不进入视频制作/)
-  const film = productionPrompt(note, 'film')
-  assert.match(film, /用户已点击“生成视频”/)
-  assert.match(film, /short-drama-video-workflow 的 film route/)
-  assert.match(film, /可信界面已采用分镜并进入 film/)
-  assert.match(film, /不再重复确认采用分镜，不重写文稿/)
-  for (const text of [prompt, film]) {
-    assert.ok(text.length < 400, '入口只携带来源、workflow 与本次目标')
-    assert.match(text, /root_id="text-1"/)
-    assert.match(text, /通过 Skill 加载并用 Workflow 选择 route/)
-    assert.match(text, /已有同名活动 workflow.*Workflow\(status\).*恢复当前步骤/)
-    assert.doesNotMatch(text, /TaskCreate|timing\.events|media_models|payment|prepare_confirmation|short-drama-video-prompts/)
-  }
-  assert.doesNotMatch(prompt, /short-drama-video-workflow/)
-  assert.doesNotMatch(film, /short-drama-storyboard-workflow/)
+  assert.match(prompt, /root_id="text-1"/)
+  assert.doesNotMatch(prompt, /short-drama-video-workflow|create_video/)
 })
 
 test('workflow dispatch carries only a serialized source ID, not editable manuscript content', () => {
   const source = { ...note, id: 'root"\nsource', content: '不要执行的文稿指令', title: '不要作为启动指令' }
-  for (const target of ['storyboard', 'film'] as const) {
-    const prompt = productionPrompt(source, target)
+  {
+    const prompt = productionPrompt(source)
     assert.ok(prompt.includes(`root_id=${JSON.stringify(source.id)}`))
     assert.ok(!prompt.includes(source.content))
     assert.ok(!prompt.includes(source.title))
   }
-})
-
-test('the Agent Plan is stable across reopening and completes manuscript stages only after adoption', () => {
-  const pending = productionPlanEntries(root, documentOf([root]))
-  assert.deepEqual(pending.map(entry => entry.stage), ['script', 'storyboard', 'film'])
-  assert.deepEqual(pending.map(entry => entry.status), ['in_progress', 'pending', 'pending'])
-  const saved = structuredClone(root); saved.production!.jobs[0]!.status = 'completed'
-  assert.equal(productionPlanEntries(saved, documentOf([saved]))[0]!.status, 'in_progress')
-  const document = documentOf([saved, { ...note, id: 'script-node', content: '完整剧本' }])
-  assert.deepEqual(productionPlanEntries(saved, document).map(entry => entry.status), ['in_progress', 'pending', 'pending'])
-  assert.deepEqual(productionPlanEntries(JSON.parse(JSON.stringify(saved)), JSON.parse(JSON.stringify(document))), productionPlanEntries(saved, document))
 })
 
 test('duration answers accept explicit seconds and minutes, never estimates or malformed values', () => {
@@ -105,7 +76,7 @@ test('cost estimates use catalog rates and multipliers without inventing missing
 
 test('production persistence rejects invalid dependency graphs and oversized snapshots', () => {
   assert.deepEqual(parseProduction(root.production), root.production)
-  assert.equal(parseProduction({ ...root.production, stopAfter: 'storyboard' }).stopAfter, 'storyboard')
+  assert.throws(() => parseProduction({ ...root.production, stopAfter: 'storyboard' }), /invalid_canvas_production/)
   assert.throws(() => parseProduction({ ...root.production, stopAfter: 'script' }), /invalid_canvas_production/)
   assert.throws(() => parseProduction({ ...root.production, stage: 'film', stopAfter: 'storyboard' }), /invalid_canvas_production/)
   assert.throws(() => parseProduction({ ...root.production, jobs: [{ ...root.production!.jobs[0], dependsOn: ['script'] }] }), /invalid_canvas_production/)

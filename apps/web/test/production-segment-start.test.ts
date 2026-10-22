@@ -12,7 +12,7 @@ for (const linkage of ['valid', 'missing', 'wrong'] as const) test(`segment star
   const current: any = { id: 'current', nodeId: 'current-node', kind: 'video', dependsOn: [], status: 'pending', continuity: { sceneId: 'room', boundary: 'action', previousVideoJobId: previous.id, startState: { cat: '猫已拿起蓝碗' }, endState: { cat: '猫走向门口' }, transitionIn: '接着向门口走，不重演拿碗', transitionOut: '保持手持蓝碗' } }
   if (linkage === 'missing') delete current.continuity.previousVideoJobId
   if (linkage === 'wrong') current.continuity.previousVideoJobId = current.id
-  const root: any = { id: 'root', type: 'text', production: { version: 1, revision: 0, stage: 'film', sealed: true, selectedVideoJobId: 'current', jobs: [previous, current], confirmation: { id: 'question', kind: 'segment_start', jobIds: [current.id], video: { choices: { previous_tail: ['image_to_video'] } }, questions } } }
+  const root: any = { id: 'root', type: 'text', production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'video', sealed: true, selectedVideoJobId: 'current', jobs: [previous, current], confirmation: { id: 'question', kind: 'segment_start', jobIds: [current.id], video: { choices: { previous_tail: ['image_to_video'] } }, questions } } }
   const tail: any = { id: 'actual-tail', type: 'image', source: 'assets/images/actual-tail.png' }
   const nodes: any[] = [root, tail, { id: previous.nodeId, type: 'video', source: 'assets/videos/previous.mp4', durationMs: 4000 }]
   previous.videoReview = { decision: 'accepted', input: productionVideoInput(root.production, previous, nodes), tailFrame: { nodeId: tail.id, source: tail.source, captureMs: 1999 } }

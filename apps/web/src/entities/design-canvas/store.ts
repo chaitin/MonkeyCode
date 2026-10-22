@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { productionVideoInput, type ProductionVideoInput, productionQuestionMatches, sameProductionRevisionFrame, type ProductionRevisionFrameInput, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
+import { productionVideoInput, type CanvasProduction, productionQuestionMatches, sameProductionRevisionFrame, type ProductionRevisionFrameInput, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 import { canvasOperationNodeIds } from './activity'
@@ -7,7 +7,7 @@ import { canvasOperationNodeIds } from './activity'
 // 画布视图：文档、选区、撤销重做与媒体处理的进行状态。读写都经设计能力（services/design）；
 // 别的窗口或 Agent 的改动经设计能力的通知进来（changed、juryChanged）；通知流断过时由 resync 补读。
 
-interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation }
+interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation; storyboards?: Array<{ rootId: string; before: CanvasProduction; after: CanvasProduction }> }
 interface VideoGenerationTask { request: Extract<CanvasGenerationInput, { kind: 'video' }>; status: 'running' | 'checking' | 'waiting' | 'unconfirmed' | 'failed'; error?: string; progress?: string }
 type ProcessingNodes = Record<string, true>
 function videoFailureStatus(reason: string, accepted = false): 'unconfirmed' | 'failed' {
@@ -74,7 +74,7 @@ interface CanvasViewState {
   createMediaProject(sessionId: string, input: { groupId?: string; projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
   createText(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number; fontSize?: number }): Promise<string | undefined>
   createHtml(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  production(sessionId: string, request: { root_id: string; action: 'initialize' | 'advance' | 'approve' | 'set_duration' | 'prepare_confirmation' | 'answer_confirmation' | 'accept_segment' | 'reject_segment' | 'select_segment' | 'continue_segment' | 'preview_film'; confirmation_kind?: 'video_settings'; job_id?: string; confirmation_id?: string; review_frame?: { input: ProductionVideoInput; data_url?: string }; revision_frames?: Array<{ side: 'first' | 'last'; frame: ProductionRevisionFrameInput; data_url: string }>; answers?: ProductionAnswers; target_duration_ms?: number; stop_after?: 'storyboard'; expected_revision?: number; job_ids?: string[] }): Promise<CanvasDocument>
+  production(sessionId: string, request: { root_id: string; action: 'create_storyboards' | 'prepare_video_plan' | 'create_project' | 'approve' | 'set_duration' | 'prepare_confirmation' | 'answer_confirmation' | 'select_segment'; group_id?: string; confirmation_kind?: 'video_settings'; job_id?: string; confirmation_id?: string; revision_frames?: Array<{ side: 'first' | 'last'; frame: ProductionRevisionFrameInput; data_url: string }>; answers?: ProductionAnswers; target_duration_ms?: number; operation_id?: string; project_id?: string; node_ids?: string[]; title?: string; expected_source_content?: string; expected_revision?: number; job_ids?: string[] }): Promise<CanvasDocument>
   cacheProductionRevisionFrames(sessionId: string, confirmationId: string, frames: Array<{ frame: ProductionRevisionFrameInput; data_url: string }>): void
   releaseProductionRevisionFrames(sessionId: string, confirmationId: string): void
   prepareProductionQuestion(sessionId: string, questions: ProductionQuestions): Promise<PreparedProductionQuestion>
@@ -277,7 +277,6 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
         ['production_video_capabilities_changed', '所选模型或能力已变化，请取消并重新确认当前支持的参数。'],
         ['production_segment_start_changed', '本段起始选项或待生成内容已更新，本次选择尚未保存。请取消后重新读取最新选项；不会自动生成或重复收费。'],
         ['production_video_setting_invalid', '所填参数不在当前模型支持范围内，请使用题目列出的支持值。'],
-        ['production_duration_answer_invalid', '请输入大于0且不超过86400秒的明确时长，例如90秒或1分30秒。'],
       ]
       const hint = hints.find(([code]) => message.includes(code))
       if (hint && ['production_revision_conflict', 'production_confirmation_changed', 'production_segment_start_changed'].includes(hint[0])) throw changedProductionQuestion(hint[1])
@@ -367,7 +366,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
         recordNodeRevisions(sessionId, affectedNodeIds(before, operation), result.document.updatedAt)
         set(state => ({
           documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, errors: { ...state.errors, [sessionId]: undefined },
-          ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: replayOperation(operation) }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
+          ...(undo ? { past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), { undo, redo: replayOperation(operation), storyboards: storyboardHistory(before, result.document) }]) }, future: { ...state.future, [sessionId]: [] } } : {}),
         }))
       } catch (error) {
         removePendingApply(sessionId, pending.id)
@@ -710,7 +709,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const entry = get().past[sessionId]?.at(-1)
     if (!entry) return
     const document = get().documents[sessionId]
-    const operation = document ? preserveGroupMembers(document, entry.undo) : entry.undo
+    const operation = document ? storyboardHistoryOperation(document, entry, preserveGroupMembers(document, entry.undo), 'undo') : entry.undo
     if (operationBlocked(get(), sessionId, operation)) return
     const task = Promise.resolve().then(async () => {
       if (operationBlocked(get(), sessionId, operation)) return
@@ -726,7 +725,9 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     if (!entry || operationBlocked(get(), sessionId, entry.redo)) return
     const task = Promise.resolve().then(async () => {
       if (operationBlocked(get(), sessionId, entry.redo)) return
-      const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation: entry.redo })
+      const document = get().documents[sessionId]
+      const operation = document ? storyboardHistoryOperation(document, entry, entry.redo, 'redo') : entry.redo
+      const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
       set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, future: { ...state.future, [sessionId]: (state.future[sessionId] ?? []).filter(item => item !== entry) }, past: { ...state.past, [sessionId]: [...(state.past[sessionId] ?? []), entry] } }))
     })
     applyQueues.set(sessionId, task)
@@ -792,6 +793,30 @@ function applyPending(sessionId: string, document: CanvasDocument): CanvasDocume
 function applyLocally(document: CanvasDocument, operation: CanvasOperation): CanvasDocument {
   if (operation.type === 'node.batch') return operation.operations.reduce(simulate, document)
   return simulate(document, operation)
+}
+
+function storyboardHistory(before: CanvasDocument | undefined, after: CanvasDocument): HistoryEntry['storyboards'] {
+  return before?.nodes.flatMap(node => {
+    if (node.type !== 'text' || node.production?.kind !== 'storyboard') return []
+    const next = after.nodes.find(next => next.id === node.id)
+    if (next?.type !== 'text' || next.production?.kind !== 'storyboard' || JSON.stringify(node.production) === JSON.stringify(next.production)) return []
+    return [{ rootId: node.id, before: structuredClone(node.production), after: structuredClone(next.production) }]
+  })
+}
+
+function storyboardHistoryOperation(document: CanvasDocument, entry: HistoryEntry, operation: CanvasOperation, direction: 'undo' | 'redo'): CanvasOperation {
+  const patches: Exclude<CanvasOperation, { type: 'node.batch' }>[] = []
+  const comparable = ({ revision: _revision, confirmation: _confirmation, ...value }: CanvasProduction) => JSON.stringify(value)
+  for (const snapshot of entry.storyboards ?? []) {
+    const root = document.nodes.find(node => node.id === snapshot.rootId)
+    const expected = direction === 'undo' ? snapshot.after : snapshot.before
+    if (root?.type !== 'text' || !root.production || comparable(root.production) !== comparable(expected)) throw new Error('分镜已被其他操作修改，不能覆盖当前分镜清单，请重新核对')
+    const production = structuredClone(direction === 'undo' ? snapshot.before : snapshot.after)
+    production.revision = root.production.revision + 1
+    delete production.confirmation
+    patches.push({ type: 'node.update', nodeId: root.id, patch: { type: 'text', production } })
+  }
+  return patches.length ? { type: 'node.batch', operations: [...(operation.type === 'node.batch' ? operation.operations : [operation]), ...patches] } : operation
 }
 
 function inverse(document: CanvasDocument, operation: CanvasOperation): CanvasOperation | undefined {

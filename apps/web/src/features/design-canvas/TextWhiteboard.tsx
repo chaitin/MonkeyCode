@@ -13,12 +13,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { TEXT_ROLE_LABELS } from './text-workflow'
 import './text-whiteboard.css'
 
-function WhiteboardIcon({ name }: { name: 'document' | 'write' | 'spark' | 'arrow' | 'close' | 'list' | 'ordered' | 'undo' | 'redo' | 'history' | 'chevron' }) {
+function WhiteboardIcon({ name }: { name: 'document' | 'close' | 'list' | 'ordered' | 'undo' | 'redo' | 'history' | 'chevron' }) {
   return <svg className="text-whiteboard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {name === 'document' && <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></>}
-    {name === 'write' && <><path d="m15 5 4 4M5 19l4-1L20 7a2.8 2.8 0 0 0-4-4L5 14z" /><path d="M13 20h7" /></>}
-    {name === 'spark' && <><path d="m12 4 2.2 5.8L20 12l-5.8 2.2L12 20l-2.2-5.8L4 12l5.8-2.2zM20 2v4M18 4h4" /></>}
-    {name === 'arrow' && <path d="M5 12h14m-5-5 5 5-5 5" />}
     {name === 'close' && <path d="m6 6 12 12M6 18 18 6" />}
     {name === 'list' && <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3" /></>}
     {name === 'ordered' && <><path d="M10 6h10M10 12h10M10 18h10M3 4h1v5M3 9h2M3 15c0-2 3-2 3 0 0 1-3 2-3 4h3" /></>}
@@ -141,7 +138,6 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
   }}>
     <section ref={panel} className="text-whiteboard-dialog" role="dialog" aria-modal="true" aria-label="编辑文本白板" tabIndex={-1} inert={discardOpen}>
       <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span><h2>{node.title || '文本容器'}</h2></div></div><button type="button" aria-label="关闭白板" title="退出编辑" disabled={saving} onClick={close}><HugeiconsIcon icon={Logout01Icon} size={18} strokeWidth={1.65} aria-hidden="true" /></button></header>
-      {(node.production || node.textRole && node.textRole !== 'note') && <div className="text-whiteboard-flow">{(['剧本', '分镜', '成片'] as const).map((label, index) => <span key={label} className={'text-whiteboard-flow-step' + ((node.production?.stage === 'film' ? 2 : node.production?.stage === 'storyboard' || node.textRole === 'storyboard' || node.textRole === 'assets' ? 1 : 0) === index ? ' is-current' : '')}><span className="text-whiteboard-flow-number">{index + 1}</span>{label}{index < 2 && <span className="text-whiteboard-flow-line" />}</span>)}</div>}
       {conflict && <p className="text-whiteboard-error" role="alert">文稿已在其他地方更新。请保留需要的草稿文字，关闭后重新打开，避免覆盖新内容。</p>}
       {editor && <FormatBar editor={editor} disabled={disabled || saving} />}
       <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content && !dirty && <span className="text-whiteboard-placeholder">写下灵感、备忘，或一个故事的开头…</span>}</div>
@@ -156,7 +152,7 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
           </DropdownMenuContent>
         </DropdownMenu>}
         <button type="button" disabled={disabled || saving || conflict || length > 20000} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button>
-      </footer><p className="text-whiteboard-footnote">文稿独立保存；制作阶段和断点续接统一在画布的制作面板中操作。</p>
+      </footer><p className="text-whiteboard-footnote">文稿独立保存。生成分镜、生成视频均由你主动发起，不会随保存自动执行。</p>
     </section>
     <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
       <AlertDialogContent portalContainer={backdrop} className="whiteboard-discard-confirm" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); setDiscardOpen(false) } }}>

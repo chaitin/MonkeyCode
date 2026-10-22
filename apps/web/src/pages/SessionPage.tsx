@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影、设计画布、工作区面板与账号设置。
- * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态。
+ * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -227,6 +227,9 @@ export function SessionPage() {
 
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   const isPrototype = view.design?.designType === 'prototype'
+  // 会话类型决定默认形态，画布上真实的页序决定当前是不是一份演示文稿。
+  // 通用工作区里按页序建出来的页面需要同一套分页导航、预览与导出。
+  const isDeck = view.design?.designType === 'slide_deck' || (canvasDocument?.nodes.some(node => node.type === 'html' && node.slideIndex !== undefined) ?? false)
   // 浏览器是画布产物的统一预览器：已提交 HTML 和非空图片都可打开，不依赖会话类型。
   const browserPreviewArtifacts = previewableArtifacts(canvasDocument?.nodes)
   const showsBrowserPreview = supportsBrowserPreview(view.design?.designType, browserPreviewArtifacts)
@@ -344,6 +347,7 @@ export function SessionPage() {
             <ConversationComposer
               ref={composerRef}
               appearance={view.design ? 'canvas' : 'default'}
+              selectedCanvasNodes={view.design && canvasSelection?.nodeIds.length ? canvasSelectedContentNodes(canvasDocument?.nodes ?? [], canvasSelection?.nodeIds ?? []).map(node => ({ id: node.id, title: node.title?.trim() || node.id, ...(node.type === 'text' && node.content.trim() ? { preview: node.content.replace(/\s+/g, ' ').trim().slice(0, 160) } : {}) })) : undefined}
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
               designControls={view.design && styleContextForPrimary(view.design.designType) ? <>
@@ -427,9 +431,9 @@ export function SessionPage() {
       {!view.design && sessionHeader}
       {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
         <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => rememberChat(false)}
-          deck={view.design.designType === 'slide_deck'} workspaceTab={workspace.view.tab} workspaceFile={workspace.view.files} onShowWorkspace={workspace.show} onCloseWorkspace={workspace.hide}
+          deck={isDeck} workspaceTab={workspace.view.tab} workspaceFile={workspace.view.files} onShowWorkspace={workspace.show} onCloseWorkspace={workspace.hide}
           workspace={workspace.visible ? navigation => <WorkspacePanel
-            cwd={view.cwd} files={view.files} navigation={navigation} navigationOnly={view.design?.designType === 'slide_deck'}
+            cwd={view.cwd} files={view.files} navigation={navigation} navigationOnly={isDeck}
             browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(workspace.scope)} scope={workspace.scope} active={workspace.view.tab === 'browser'} />}
           /> : undefined}
           preview={showsBrowserPreview ? {
@@ -437,9 +441,9 @@ export function SessionPage() {
             nodes: browserPreviewArtifacts,
             focusedNodeId: canvasSelection?.focusedNodeId,
             revision: canvasDocument?.updatedAt,
-            deck: view.design.designType === 'slide_deck',
+            deck: isDeck,
           } : undefined}>
-          <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenProduction={() => rememberChat(false)} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} textWorkflowDisabledReason={!ready ? '会话连接尚未就绪，请等待恢复' : awaitingUserChoice ? '会话有待回答的问题，请先完成当前选择' : running ? '分镜已就绪，等待本轮执行结束后即可生成视频' : view.sending ? '消息正在发送，请稍后重试' : undefined} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
+          <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenProduction={() => rememberChat(false)} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
             const current = useSessions.getState(), session = current.views[view.id]
             if (!current.ready || !session || session.sending || session.queue?.submittingId) throw new Error('会话尚未就绪，请稍后重试')
             rememberChat(false)

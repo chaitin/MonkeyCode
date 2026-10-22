@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、HTML 资源协议和快捷键转发。
- * [OUTPUT]: 导出 HtmlPreviewHost，提供预览、离屏截图和视图回收。
+ * [OUTPUT]: 导出 HtmlPreviewHost，提供预览、离屏截图、海报字体加载及字形来源核验和视图回收。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,8 @@ import { forwardHotkey } from './hotkeys'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages, type HtmlResourceLoader } from './html-preview'
 import { ErrorCode } from '@monkeyai/protocol'
+import { preparePosterFonts } from './poster-fonts'
+import { loadPosterFontCss, POSTER_FONT_FAMILIES } from './poster-font-assets'
 
 interface Preview extends WorkspaceScope {
   owner: WorkspaceOwner
@@ -225,8 +227,14 @@ export class HtmlPreviewHost {
     renderer.webContents.on('will-redirect', event => event.preventDefault())
     try {
       // 外链图片一直不到、字体加载不完的页面不能让窗口永远留着：到期就按当时的样子截图
+      const poster = content.includes('<body data-monkeyai-poster-preview')
+      let fontsChecked = !poster
       const settled = (async () => {
         await renderer.loadURL(url)
+        if (poster) {
+          await preparePosterFonts(renderer.webContents, POSTER_FONT_FAMILIES, loadPosterFontCss)
+          fontsChecked = true
+        }
         await renderer.webContents.executeJavaScript(`(async () => {
           const waitImage = image => image.complete
             ? image.decode?.().catch(() => {})
@@ -250,7 +258,13 @@ export class HtmlPreviewHost {
       let deadline: ReturnType<typeof setTimeout> | undefined
       const expired = new Promise<'expired'>(resolve => { deadline = setTimeout(() => resolve('expired'), RENDER_DEADLINE_MS) })
       try {
-        if (await Promise.race([settled.then(() => 'settled' as const), expired]) === 'expired') console.warn(`[preview] render of ${path} did not settle within ${RENDER_DEADLINE_MS}ms; capturing as is`)
+        if (await Promise.race([settled.then(() => 'settled' as const), expired]) === 'expired') {
+          if (!fontsChecked) {
+            settled.catch(() => {})
+            throw new Error('海报字体核验超时，不能用默认字体截图冒充已生效，请重试或更换可用字体')
+          }
+          console.warn(`[preview] render of ${path} did not settle within ${RENDER_DEADLINE_MS}ms; capturing as is`)
+        }
       } finally { clearTimeout(deadline) }
       settled.catch(() => {})
       if (renderer.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
