@@ -1063,36 +1063,50 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   left: 50%;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 8px;
   min-height: 44px;
-  padding: 5px 7px;
-  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  padding: 4px 6px;
+  border: 0;
   border-radius: 22px;
-  background: color-mix(in oklab, var(--background) 97%, transparent);
-  box-shadow: 0 5px 18px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
+  background: color-mix(in oklab, var(--background) 96%, transparent);
+  color: var(--foreground);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.08);
   transform: translateX(-50%);
   backdrop-filter: blur(16px);
+}
+
+.design-global-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .design-canvas-global-toolbar button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   height: 34px;
   padding: 0 10px;
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--foreground);
+  color: inherit;
   cursor: pointer;
   font-size: var(--text-xs);
   white-space: nowrap;
 }
 
 .design-canvas-global-toolbar button:hover,
-.design-canvas-global-toolbar button[aria-pressed='true'] {
+.design-canvas-global-toolbar button[aria-pressed='true'],
+.design-canvas-global-toolbar button[data-state='open'] {
   background: var(--muted);
+}
+
+.design-canvas-global-toolbar button svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
 }
 
 .design-canvas-global-toolbar button:disabled {
@@ -1104,7 +1118,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-global-toolbar .design-global-icon-button {
   width: 34px;
   padding: 0;
-  border-radius: 999px;
+  border-radius: 10px;
 }
 
 .design-global-help-anchor {
@@ -1159,11 +1173,9 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-global-toolbar .design-global-help {
   width: 34px;
   padding: 0;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 999px;
-  font-size: var(--text-sm);
-  font-weight: 560;
-  line-height: 1;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
 }
 
 .design-help-menu {
@@ -1653,37 +1665,73 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-global-toolbar kbd,
 .design-tool-menu kbd {
   min-width: 16px;
-  color: var(--muted-foreground);
   font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-align: center;
 }
 
+.design-canvas-global-toolbar kbd { color: color-mix(in oklab, var(--foreground) 38%, var(--background)); }
+.design-tool-menu kbd { color: var(--muted-foreground); }
+
 .design-canvas-global-toolbar .design-global-tool-picker {
-  gap: 8px;
-  padding-inline: 11px 7px;
+  position: relative;
+  gap: 6px;
+  padding-inline: 10px;
   font-weight: 450;
+}
+
+.design-canvas-global-toolbar .design-global-tool-picker::before {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--text-xs);
+  font-weight: 450;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(4px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.design-canvas-global-toolbar .design-global-tool-picker:hover::before {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.design-canvas-global-toolbar .design-global-tool-picker[data-state='open']::before,
+.design-canvas-global-toolbar .design-global-tool-picker[aria-expanded='true']::before {
+  opacity: 0;
 }
 
 .design-canvas-global-toolbar .design-global-tool-picker[data-state='open'] {
   background: var(--muted);
 }
 
-.design-tool-shortcut-wide { min-width: 34px; }
+.design-canvas-global-toolbar .design-global-tool-chevron,
+.design-canvas-global-toolbar .design-global-compose-menu svg {
+  width: 12px;
+  height: 12px;
+  color: color-mix(in oklab, var(--foreground) 42%, var(--background));
+}
+
 .design-global-tool-chevron {
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0 -2px 0 2px;
-  padding-left: 7px;
-  border-left: 1px solid var(--border);
-  color: var(--muted-foreground);
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .design-global-tool-picker[data-state='open'] .design-global-tool-chevron {
   transform: rotate(180deg);
 }
 
 .design-tool-menu {
-  width: 168px;
+  width: 132px;
   padding: 4px;
   border: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
   border-radius: 12px;
@@ -1693,7 +1741,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 
 .design-tool-menu [data-slot='dropdown-menu-item'] {
   display: grid;
-  grid-template-columns: 15px 18px 1fr auto;
+  grid-template-columns: 15px 18px 1fr;
   gap: 8px;
   min-height: 36px;
   padding: 0 9px;
@@ -1721,28 +1769,21 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   color: var(--primary-foreground);
 }
 
-.design-global-toolbar-divider {
-  width: 1px;
-  height: 20px;
-  margin: 0 5px;
-  background: color-mix(in oklab, var(--border) 78%, transparent);
-}
-
 .design-global-compose-group {
   display: flex;
   align-items: stretch;
 }
 
 .design-canvas-global-toolbar .design-global-compose-group .design-global-compose {
-  border-radius: 7px 0 0 7px;
+  border-radius: 10px 0 0 10px;
 }
 
 .design-canvas-global-toolbar .design-global-compose-group .design-global-compose-menu {
-  width: 28px;
-  min-width: 28px;
+  width: 18px;
+  min-width: 18px;
   padding: 0;
-  border-left: 1px solid color-mix(in oklab, currentColor 18%, transparent);
-  border-radius: 0 7px 7px 0;
+  border: 0;
+  border-radius: 0 10px 10px 0;
 }
 
 .design-compose-mode-menu {

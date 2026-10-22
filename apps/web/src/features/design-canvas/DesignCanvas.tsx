@@ -35,7 +35,7 @@ import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiBackgroundEraserIcon, ArrowDown01Icon, Copy01Icon, Delete02Icon, Edit02Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, MagicWand01Icon, Layers01Icon, Download01Icon, SparklesIcon, Eraser01Icon, RepairIcon } from '@hugeicons/core-free-icons'
+import { AiBackgroundEraserIcon, ArrowDown01Icon, CanvasIcon, Copy01Icon, Cursor01Icon, Delete02Icon, Download01Icon, Edit02Icon, Eraser01Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, GridViewIcon, Layers01Icon, MagicWand01Icon, RepairIcon, SparklesIcon, TextCheckIcon } from '@hugeicons/core-free-icons'
 import { CanvasAssetSidebar, canvasLayers, type AssetPanelMode } from './CanvasAssetSidebar'
 import { CanvasHelpMenu, type CanvasHelpMenuProps } from './CanvasHelpMenu'
 import { supportsBrowserPreview } from './browser-preview'
@@ -2736,27 +2736,31 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         </div>}
         {assetPanel && <CanvasAssetSidebar sessionId={sessionId} designType={deckMode ? 'slide_deck' : designType} mode={assetPanel} layers={canvasLayerItems} selectedId={selected} refreshKey={document?.updatedAt ?? 0} onModeChange={setAssetPanel} onFocus={nodeId => { const node = document?.nodes.find(item => item.id === nodeId); if (node) focusLayer(node) }} onReorder={reorderLayer} onMove={moveLayer} onPlace={(path, name) => void placeAsset(path, name)} onUpload={files => void importLocalFiles(files, viewCenter())} onClose={() => setAssetPanel(null)} />}
         <div className="design-canvas-global-toolbar" role="toolbar" aria-label="画布工具" onPointerDown={event => event.stopPropagation()}>
-          <button type="button" className="design-global-icon-button" aria-label="画布" title="画布上的文件" aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.5" /><path d="M2.25 5.75h11.5" /></svg></button>
-          <button type="button" className="design-global-icon-button" aria-label="素材" title="可添加到画布的图片素材" aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /></button>
-          {selectedNodes.length > 0 && selectedNodes.every(node => node.type === 'video' && !node.empty && node.source) && <button type="button" disabled={selectedNodes.some(node => isNodeLocked(node)) || productionSending} onClick={() => void createVideoProject(selectedNodes.map(node => node.id)).catch(error => notifyError(error, '创建工程失败'))}>创建所选视频工程</button>}
-          <span className="design-global-toolbar-divider" />
+          <div className="design-global-toolbar-group">
+            <button type="button" className="design-global-icon-button" aria-label="画布" title="画布上的文件" aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><HugeiconsIcon icon={CanvasIcon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
+            <button type="button" className="design-global-icon-button" aria-label="素材" title="可添加到画布的图片素材" aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
+            {selectedNodes.length > 0 && selectedNodes.every(node => node.type === 'video' && !node.empty && node.source) && <button type="button" disabled={selectedNodes.some(node => isNodeLocked(node)) || productionSending} onClick={() => void createVideoProject(selectedNodes.map(node => node.id)).catch(error => notifyError(error, '创建工程失败'))}>创建所选视频工程</button>}
+          </div>
+          <div className="design-global-toolbar-group">
           <DropdownMenu>
-            <DropdownMenuTrigger className="design-global-tool-picker" aria-label="选择画布工具">
-              {tool === 'hand' || spacePan ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg> : <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 2 9 6-4 1.2L6 13 3 2Z" /></svg>}
-              <span>{tool === 'hand' || spacePan ? '移动' : '选择'}</span><kbd>{tool === 'hand' || spacePan ? 'H' : 'V'}</kbd>{(tool === 'hand' || spacePan) && <kbd className="design-tool-shortcut-wide">Space</kbd>}<svg className="design-global-tool-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+            <DropdownMenuTrigger className="design-global-tool-picker" aria-label={tool === 'hand' || spacePan ? '移动画布，快捷键 H，按住空格临时移动' : '选择画布工具，快捷键 V'} aria-keyshortcuts={tool === 'hand' || spacePan ? 'H Space' : 'V'} data-tip={tool === 'hand' || spacePan ? '快捷键 H，按住空格临时移动' : '快捷键 V'}>
+              {tool === 'hand' || spacePan ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg> : <HugeiconsIcon icon={Cursor01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />}
+              <span>{tool === 'hand' || spacePan ? '移动' : '选择'}</span><HugeiconsIcon className="design-global-tool-chevron" icon={ArrowDown01Icon} size={12} strokeWidth={1.5} aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" sideOffset={10} className="design-tool-menu" onPointerDown={event => event.stopPropagation()}>
-              <DropdownMenuItem className={tool === 'select' && !spacePan ? 'is-active' : undefined} onClick={() => selectTool('select')}><span className="design-tool-menu-check">{tool === 'select' && !spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 2 9 6-4 1.2L6 13 3 2Z" /></svg><span>选择</span><kbd>V</kbd></DropdownMenuItem>
-              <DropdownMenuItem className={tool === 'hand' || spacePan ? 'is-active' : undefined} onClick={() => selectTool('hand')}><span className="design-tool-menu-check">{tool === 'hand' || spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg><span>移动</span><kbd>H</kbd></DropdownMenuItem>
+              <DropdownMenuItem className={tool === 'select' && !spacePan ? 'is-active' : undefined} title="快捷键 V" aria-keyshortcuts="V" onClick={() => selectTool('select')}><span className="design-tool-menu-check">{tool === 'select' && !spacePan ? '✓' : ''}</span><HugeiconsIcon icon={Cursor01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>选择</span></DropdownMenuItem>
+              <DropdownMenuItem className={tool === 'hand' || spacePan ? 'is-active' : undefined} title="快捷键 H" aria-keyshortcuts="H" onClick={() => selectTool('hand')}><span className="design-tool-menu-check">{tool === 'hand' || spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg><span>移动</span></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {activeGroup && <><span className="design-global-toolbar-divider" />
-          <button type="button" aria-label="分组排布" title="按容器名称排序，以统一间距排列当前组的全部容器，保留原尺寸" disabled={activeGroupLocked || scopeNodes.length < 2} onClick={() => void arrangeGroup(activeGroup)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg><span>分组排布</span></button></>}
-          {!activeGroup && allowComposition && <><span className="design-global-toolbar-divider" />
+          </div>
+          {activeGroup && <div className="design-global-toolbar-group">
+          <button type="button" aria-label="分组排布" title="按容器名称排序，以统一间距排列当前组的全部容器，保留原尺寸" disabled={activeGroupLocked || scopeNodes.length < 2} onClick={() => void arrangeGroup(activeGroup)}><HugeiconsIcon icon={GridViewIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>分组排布</span></button>
+          </div>}
+          {!activeGroup && allowComposition && <div className="design-global-toolbar-group">
           <div className="design-global-compose-group">
-            <button type="button" className="design-global-compose" aria-pressed={compositionMode} disabled={requestingComposition || (compositionMode && !canCompose)} title={compositionMode ? compositionHint : '选择多个容器并合成为新的图片容器'} onClick={() => compositionMode ? compositeNode && void requestComposition(compositeNode.id) : activateComposition()}><HugeiconsIcon icon={MagicWand01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{requestingComposition ? '正在合成…' : compositionMode ? canCompose ? `${compositeMode === 'current' ? '按当前效果合成' : '自动对齐合成'} · ${selectedNodes.length}` : '请选择容器' : '合成图片'}</span></button>
+            <button type="button" className="design-global-compose" aria-pressed={compositionMode} disabled={requestingComposition || (compositionMode && !canCompose)} title={compositionMode ? compositionHint : '选择多个容器并合成为新的图片容器'} onClick={() => compositionMode ? compositeNode && void requestComposition(compositeNode.id) : activateComposition()}><HugeiconsIcon icon={MagicWand01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{requestingComposition ? '正在合成…' : compositionMode ? canCompose ? `${compositeMode === 'current' ? '按当前效果合成' : '自动对齐合成'} · ${selectedNodes.length}` : '请选择容器' : '合成图片'}</span></button>
             <DropdownMenu>
-              <DropdownMenuTrigger className="design-global-compose-menu" aria-label="选择合成模式" disabled={requestingComposition} onClick={() => { if (!compositionMode) activateComposition() }}><HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" /></DropdownMenuTrigger>
+              <DropdownMenuTrigger className="design-global-compose-menu" aria-label="选择合成模式" disabled={requestingComposition} onClick={() => { if (!compositionMode) activateComposition() }}><HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={1.5} aria-hidden="true" /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-compose-mode-menu">
                 <DropdownMenuRadioGroup value={compositeMode} onValueChange={value => setCompositeMode(value as CanvasCompositeMode)}>
                   <DropdownMenuRadioItem value="current"><span><strong>按当前效果合成</strong><small>保留位置、旋转、裁剪和透明度</small></span></DropdownMenuRadioItem>
@@ -2764,17 +2768,18 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-          </div></>}
-          {deckMode && <><span className="design-global-toolbar-divider" />
-          <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title="检查整稿并批量修正排版问题，每轮统一复检，最多 3 轮" onClick={() => void repairPptxLayout()}>{repairingPptx ? (pptxRepairStatus ?? '校对排版中…') : '校对排版'}</button>
+          </div>
+          </div>}
+          {deckMode && <div className="design-global-toolbar-group">
+          <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title="检查整稿并批量修正排版问题，每轮统一复检，最多 3 轮" onClick={() => void repairPptxLayout()}><HugeiconsIcon icon={TextCheckIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{repairingPptx ? (pptxRepairStatus ?? '校对排版中…') : '校对排版'}</span></button>
           <DropdownMenu>
-            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="另存已有 PPTX；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{!deliveryBusy && (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
+            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="另存已有 PPTX；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{!deliveryBusy && (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-container-menu design-compose-mode-menu">
               <DropdownMenuItem title="将已导出的 PPTX 复制到所选位置，不重新生成或校对" onClick={() => void downloadPptx('editable')}><span><strong>可编辑 PPTX</strong><small>保存当前交付文件，不重复生成</small></span></DropdownMenuItem>
               <DropdownMenuItem title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}><span><strong>不可编辑版本（图片）</strong><small>不可单独编辑，可保证格式</small></span></DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu></>}
-          <span className="design-global-toolbar-divider" />
+          </DropdownMenu>
+          </div>}
           <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} shortcutContext={{ tool, nodeTypes: scopeNodes.map(node => node.type), selectedTypes: scopeNodes.filter(node => selection.nodeIds.includes(node.id)).map(node => node.type), textEditing: Boolean(editingText), composition: compositionMode, inGroup: Boolean(activeGroupId) }} />
         </div>
         <CanvasRecentResults key={`recent:${sessionId}`} document={document} activeGroupId={activeGroupId} offset={offset} scale={scale} size={viewportSize} onLocate={nodeId => locateCanvasResult(nodeId, true)} followTextResults={agentRunning && !interaction && !editingText && !previewText} onReveal={nodeId => locateCanvasResult(nodeId, true, false)} />

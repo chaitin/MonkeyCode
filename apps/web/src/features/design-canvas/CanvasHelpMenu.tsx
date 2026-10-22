@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, BulbIcon, Comment01Icon, InboxIcon, KeyboardIcon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, BulbIcon, Comment01Icon, HelpCircleIcon, InboxIcon, KeyboardIcon } from '@hugeicons/core-free-icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { canvasShortcutGroups, type CanvasShortcutContext, type ShortcutChord, type ShortcutGroup } from './canvas-shortcuts'
 
@@ -90,7 +90,7 @@ export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedb
   return <div className="design-global-help-anchor">
     <DropdownMenu open={menuOpen} onOpenChange={open => { setMenuOpen(open); if (open) setPanel(null) }}>
       <DropdownMenuTrigger className="design-global-help" aria-label="帮助指南">
-        <span aria-hidden="true">?</span>
+        <HugeiconsIcon icon={HelpCircleIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side="top" sideOffset={36} className="design-help-menu" onPointerDown={event => event.stopPropagation()}>
         {items.map(item => <DropdownMenuItem key={item.id} className="design-help-menu-item" onClick={() => { setMenuOpen(false); setPanel(item.id) }}>
