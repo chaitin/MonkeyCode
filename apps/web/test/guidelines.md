@@ -174,7 +174,9 @@
 - `edit-menu.test.ts`：回归场景包括：an editable field gets the full edit menu with platform shortcuts。
 - `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
 - `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
-- `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths；带工具的执行段生成中自动展开并在正文出现或结束时收起；纯思考段生成中也默认收起，标题末尾不重复运行节点，点开才内联全文。
+- `execution-trace.browser.mjs`：真实会话页验证 26px 步骤、摘要灰度、悬停/键盘/触屏折叠提示、唯一阶段文案和停止入口；覆盖中英文、明暗主题、窄屏与减少动效，截图仅写临时目录。
+- `reply-activity.test.ts`：验证活动行仅在最新运行区间可见，普通提交让位、补充消息保留；覆盖阶段选择、工具忙闲与输出字数。
+- `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths；带工具的执行段生成中自动展开并在正文出现或结束时收起；纯思考段生成中也默认收起，标题固定且不重复运行节点，点开才内联全文。
 - `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
 - `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；补充消息前仅标分段结束，没有 endedAt 不标已结束；正文未到时活动行仍可用且不伪造用时。流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
@@ -250,7 +252,7 @@
 - `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
 - `tool-presentation.test.ts`：回归真实命令、MCP 身份与参数分离、原始命名空间和参数类型保留、路径脱敏与输出解析。
-- `tool-summary-ui.test.ts`：回归场景包括：the progress bar shows the engine snapshot and yields to more urgent waiting states。
+- `tool-summary-ui.test.ts`：验证摘要让位于等待提示、任务计划优先；回复已有活动行时不重复运行文案，查看历史时恢复摘要或默认状态。
 - `transcript-render.test.ts`：验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载、不计入用户字数，分段时间不伪装整轮结束。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。

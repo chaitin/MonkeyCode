@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 工具调用、父会话任务状态、工具详情组件和共用的执行步骤样式。
+ * [OUTPUT]: 子代理步骤摘要、任务状态和可展开的调用详情，提供子会话入口与后台停止操作。
+ * [POS]: AssistantMessage 的子代理步骤，按任务记录展示状态，子会话记录交给 SubagentDialog。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

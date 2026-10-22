@@ -1,4 +1,11 @@
+/*
+ * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
+ * [OUTPUT]: 带交互提示的文字标题、26px 单行步骤与节点连线；命令摘要使用次级文字色，详情保留正文对比度。
+ * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .execution-trace {
+  --execution-step-height: 26px;
   min-width: 0;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
@@ -13,9 +20,9 @@
   gap: 7px;
   max-width: 100%;
   min-height: 24px;
-  /* 上方负边距抵消内边距，让段落到执行过程的间距和段落到标题一致；左内边距让箭头落在列表圆点的位置上 */
+  /* 上方负边距抵消内边距；标题文字与回复正文左缘对齐。 */
   margin: -3px 0 0;
-  padding: 3px 7px 3px 5px;
+  padding: 3px 7px 3px 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -33,6 +40,19 @@
 }
 .execution-summary-label {
   white-space: nowrap;
+}
+.execution-toggle-hint {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.execution-summary:hover .execution-toggle-hint,
+.execution-summary:focus-visible .execution-toggle-hint {
+  opacity: 1;
+}
+@media (hover: none) {
+  .execution-toggle-hint { opacity: 1; }
 }
 /* 副标题位：调用次数或引擎给的小结。小结长度不受控，min-width:0 让它先于标签被压缩并省略 */
 .execution-summary-count,
@@ -57,12 +77,6 @@
 .execution-chevron[data-open] {
   transform: rotate(90deg);
 }
-.execution-running {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  margin-left: 2px;
-}
 .execution-summary:focus-visible,
 .execution-tool-trigger:focus-visible {
   outline: 2px solid var(--ring);
@@ -82,7 +96,7 @@
 }
 /* 连接线只画在节点之间：从这一步节点的下沿画到下一步节点的上沿，最后一步不画，首尾都不冒头。
    线不从节点底下穿过，节点不用垫底色遮线，放在弹窗这类别的底色上也不会露出方块。
-   横向落在节点中心，也就是摘要行箭头的轴线上。 */
+   横向落在步骤节点中心。 */
 .execution-step:not(:last-child) {
   /* 自己包住子元素的外边距（比如展开详情的下边距），下一步紧贴着这一步，线的终点才算得准。
      最后一步不画线，照旧让外边距和后面的内容合并，下方间距保持原样。 */
@@ -91,10 +105,9 @@
 .execution-step:not(:last-child)::before {
   content: '';
   position: absolute;
-  /* 节点 top 9px + 高 14px */
-  top: 23px;
-  /* 下一步节点的 top */
-  bottom: -9px;
+  /* 连线起止由同一行高计算，分别贴住当前节点下沿和下一节点上沿。 */
+  top: calc((var(--execution-step-height) + 14px) / 2);
+  bottom: calc((14px - var(--execution-step-height)) / 2);
   /* 节点 left -26px + 宽 14px 的一半 */
   left: -19px;
   border-left: 1px solid var(--border);
@@ -103,7 +116,7 @@
 .execution-marker {
   position: absolute;
   left: -26px;
-  top: 9px;
+  top: calc((var(--execution-step-height) - 14px) / 2);
   display: grid;
   place-items: center;
   width: 14px;
@@ -144,11 +157,6 @@
   opacity: 0.9;
   overflow-wrap: anywhere;
 }
-/* 整段只有思考时正文直接内联：左缘对齐触发行的文字（5 内边距 + 12 箭头 + 7 间距）。
-   必须写在 .execution-thought-text 之后——那条规则的 padding 简写会把 padding-left 冲掉。 */
-.execution-thought-solo {
-  padding-left: 24px;
-}
 .execution-tool {
   min-width: 0;
 }
@@ -157,9 +165,9 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: var(--control-height-sm);
-  min-height: var(--control-height-sm);
-  padding: 2px 4px 2px 0;
+  height: var(--execution-step-height);
+  min-height: var(--execution-step-height);
+  padding: 1px 4px 1px 0;
   line-height: 1.5;
   border-radius: 4px;
   background: transparent;
@@ -175,8 +183,7 @@
   cursor: default;
 }
 /* 进行态由静态蓝色节点和文字表达，步骤行不再增加一层底色。 */
-.execution-tool[data-active] > .execution-tool-trigger,
-.execution-thought[data-active] > .execution-tool-trigger {
+.execution-tool[data-active] > .execution-tool-trigger {
   color: var(--foreground);
 }
 .execution-tool-name {
@@ -200,12 +207,15 @@
   font-family: var(--font-mono);
   /* 不是 code / pre 标签，拿不到那条等宽字重兜底，这里自己钉住通用刻度的 400。 */
   font-weight: 400;
-  color: var(--foreground);
+  color: inherit;
   opacity: 1;
 }
 .execution-tool-identity {
   flex: 0 1 auto;
   max-width: min(100%, max(62%, 18ch), 28ch);
+}
+.execution-tool-trigger > .execution-tool-identity {
+  color: inherit;
 }
 .execution-tool-parameter {
   flex: 0 1 auto;
@@ -674,6 +684,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .execution-summary,
+  .execution-toggle-hint,
   .execution-chevron {
     transition: none;
   }

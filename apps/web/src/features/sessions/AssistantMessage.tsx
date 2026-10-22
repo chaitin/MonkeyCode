@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与执行过程；工具行固定单行，纯思考标题不重复显示运行节点。
+ * [OUTPUT]: 带已验证文件引用的正文与执行过程；文字标题提供折叠提示，步骤保留各自状态，实时阶段交给回复末尾活动行。
  * [POS]: 会话消息展示，保留执行过程的自动展开与手动折叠状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -113,7 +113,6 @@ function ExecutionTrace({
   const [open, setOpen] = useState(autoOpen)
   useEffect(() => setOpen(autoOpen), [autoOpen])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
-  const active = running && (current || calls.some((call) => call.status === 'in_progress' || call.status === 'pending'))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   // 正在思考且收起时露出最新的一截：有些模型一想几分钟，只写"正在思考"像是卡住了
   const thoughtPreview = thoughts !== null && executing && !open ? thoughtTail(thoughts) : ''
@@ -121,8 +120,7 @@ function ExecutionTrace({
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-trace">
       <CollapsibleTrigger className="execution-summary" title={t(thoughts !== null ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
-        <HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.7} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
-        <span className="execution-summary-label">{thoughts !== null ? t(executing ? 'session.thoughtStreaming' : 'session.thought') : t('session.executionProcess')}</span>
+        <span className="execution-summary-label">{t(thoughts !== null ? 'session.thought' : 'session.executionProcess')}</span>
         {/* 副标题位放引擎生成的批次小结，没有才退回调用次数。
             纯思考只在进行中、收起时放最新的一截，表明还在想；想完就不放了：截出来的半句话事后没有信息量，点开就能看全文。 */}
         {thoughtPreview && <span className="execution-thought-preview" aria-hidden="true">{thoughtPreview}</span>}
@@ -132,15 +130,10 @@ function ExecutionTrace({
           ) : (
             calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>
           ))}
-        {/* 带工具的执行段收起时保留运行节点；纯思考已有标题和回复末尾的活动行，不再在预览后重复标记。 */}
-        {active && !open && !pureThought && (
-          <span className="execution-running" role="status" aria-label={t('status.running')}>
-            <span className="running-node" />
-          </span>
-        )}
+        <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        {open && thoughts !== null && <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text execution-thought-solo" />}
+        {open && thoughts !== null && <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" />}
         {open && thoughts === null && (
           <ol className="execution-steps">
             {block.steps.map(({ part, index }) => (
@@ -172,7 +165,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
         {streaming ? <span className="running-node" /> : <span className="execution-thought-dot" />}
       </span>
       <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger">
-        <span className="execution-thought-label">{t(streaming ? 'session.thoughtStreaming' : 'session.thought')}</span>
+        <span className="execution-thought-label">{t('session.thought')}</span>
         {preview && <span className="execution-thought-preview" aria-hidden="true">{preview}</span>}
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
       </CollapsibleTrigger>

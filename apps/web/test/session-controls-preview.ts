@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实输入框、工作台、首页和会话页，以及隔离的模型与运行时夹具。
+ * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
  * [OUTPUT]: 提供控件、home、session、design-session 场景；支持主题、语言、侧栏及 devices/device=win 合成设备。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，偏好保存在页面内存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -14,6 +14,7 @@ import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, type ChatModelListi
 import type { SessionView } from '../src/features/sessions/types'
 import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
+import '../src/shared/ui/activity.css'
 import { applyWindowChrome } from '../src/app/window-chrome'
 
 const params = new URLSearchParams(location.search)

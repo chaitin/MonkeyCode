@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影、设计画布、工作区面板与账号设置。
+ * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
  * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航，文件入口返回原目录列表并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -38,6 +38,7 @@ import { PageHeader } from '@/shared/layout/PageHeader'
 import { DisconnectedBanner } from '@/features/sessions/DisconnectedBanner'
 import { TaskProgress } from '@/shared/ui/TaskProgress'
 import { ToolProgressSummary } from '@/features/sessions/ToolProgressSummary'
+import { hasReplyActivity } from '@/features/sessions/reply-activity'
 import { BackgroundActivity } from '@/features/sessions/BackgroundActivity'
 import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
@@ -317,7 +318,16 @@ export function SessionPage() {
     if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
     await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem)), files, view.design ? selected : undefined)
   }
-  const activitySlot = !running && backgroundTasks > 0 ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} /> : view.plan.length > 0 ? <TaskProgress plan={view.plan} running={running} activity={activity} /> : view.toolProgress ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} /> : undefined
+  // 普通运行状态交给回复末尾；空槽抑制输入框重复文案，停止按钮独立保留，计划与等待提示优先。
+  const activitySlot = !running && backgroundTasks > 0
+    ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} />
+    : view.plan.length > 0
+      ? <TaskProgress plan={view.plan} running={running} activity={activity} />
+      : activity === 'running' && hasReplyActivity(view)
+        ? <></>
+        : view.toolProgress
+          ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} />
+          : undefined
   const conversation = <>
     <DisconnectedBanner />
     <div ref={transcriptRef} className="chat-body">

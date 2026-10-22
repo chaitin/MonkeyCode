@@ -1,10 +1,16 @@
+/**
+ * [INPUT]: 真实工具摘要与会话页，隔离的会话状态、输入框插槽和 DOM。
+ * [OUTPUT]: 验证摘要与等待提示、计划的优先级，以及回复活动行存在时的去重与历史回退。
+ * [POS]: 会话页与输入框状态插槽的集成回归，不连接运行时。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
-// 工具摘要的两处展示：输入框上方的进度条（瞬态、原地替换）和执行过程标题上的批次小结。
+// 回复末尾已有活动行时不重复显示输入框摘要；历史区间和等待状态保留回退。
 
 test('the progress bar shows the engine snapshot and yields to more urgent waiting states', async (t) => {
   const dom = createMarkdownDom()
@@ -37,11 +43,11 @@ test('the progress bar shows the engine snapshot and yields to more urgent waiti
   assert.ok(container.querySelector('.task-progress-dot'))
 })
 
-test('the composer status line prefers background tasks, then the plan, then tool progress', async (t) => {
+test('the composer keeps plans and waiting states, and only falls back to progress without a reply activity', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const view: Record<string, unknown> = {
-    id: 's', cwd: '/w', status: 'running', mode: 'auto', messages: [], tasks: [], plan: [],
+    id: 's', cwd: '/w', status: 'running', mode: 'auto', messages: [], tasks: [], plan: [], newerCursor: null,
     toolProgress: { summary: '正在运行测试', sequence: 1 },
   }
   const sessions = { views: { s: view }, sessions: [{ id: 's' }], ready: true, open: async () => {}, acknowledge() {}, queue: async () => {}, showSubagentList: () => {} }
@@ -62,7 +68,7 @@ test('the composer status line prefers background tasks, then the plan, then too
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
-    '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot) },
+    '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot ?? 'DEFAULT ACTIVITY') },
     '@/shared/ui/TaskProgress': { TaskProgress: () => createElement('span', null, 'PLAN') },
     '@/features/sessions/ToolProgressSummary': { ToolProgressSummary: ({ progress }: { progress: { summary: string } }) => createElement('span', null, 'PROGRESS:' + progress.summary) },
     './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
@@ -82,7 +88,17 @@ test('the composer status line prefers background tasks, then the plan, then too
   const render = () => act(async () => root.render(createElement(SessionPage)))
 
   await render()
+  assert.doesNotMatch(container.textContent!, /PROGRESS:|DEFAULT ACTIVITY/, '回复末尾已有活动行，不重复摘要或默认文案')
+
+  view.newerCursor = 'newer'
+  await render()
   assert.match(container.textContent!, /PROGRESS:正在运行测试/)
+
+  view.newerCursor = null
+  view.ask = { id: 'approval' }
+  await render()
+  assert.match(container.textContent!, /PROGRESS:/, '等待授权保留状态入口')
+  view.ask = null
 
   // 有计划时计划优先：它带着步骤计数，信息量更大
   view.plan = [{ content: 'step', status: 'in_progress', priority: 'medium' }]
@@ -90,9 +106,13 @@ test('the composer status line prefers background tasks, then the plan, then too
   assert.match(container.textContent!, /PLAN/)
   assert.doesNotMatch(container.textContent!, /PROGRESS:/)
 
-  // 没有进度快照时什么都不显示，由 composer 自己的默认活动文案接管
+  // 没有进度快照时，回复活动行依然覆盖输入框的默认运行文案。
   view.plan = []
   view.toolProgress = undefined
   await render()
-  assert.doesNotMatch(container.textContent!, /PROGRESS:|PLAN/)
+  assert.doesNotMatch(container.textContent!, /PROGRESS:|PLAN|DEFAULT ACTIVITY/)
+
+  view.newerCursor = 'newer'
+  await render()
+  assert.match(container.textContent!, /DEFAULT ACTIVITY/, '查看历史时仍有运行状态兜底')
 })

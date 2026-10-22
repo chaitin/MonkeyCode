@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 工具批次摘要、运行状态与输入框活动类型。
+ * [OUTPUT]: 展示工具进度或优先级更高的等待提示。
+ * [POS]: 输入框的进度回退组件；SessionPage 在回复已有活动行时抑制普通运行摘要。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import type { ComposerActivity } from './ConversationComposer'
 import './session-results.css'

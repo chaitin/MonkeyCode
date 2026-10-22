@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话投影、分页状态、交互卡片与文件打开回调。
+ * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片与文件打开回调。
  * [OUTPUT]: 展示消息、入队前的本地提交（含附件上传进度）与交互，支持独立业务确认卡片；运行提示跟随会话状态，补充消息只切分回复、不表示整轮结束，保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；每行独立订阅消息，助手正文注入会话文件记录、文件验证与打开入口，支持追问引用早先产物。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -31,7 +31,7 @@ import { ContinuationNotice } from './ContinuationNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
-import { replyActivity } from './reply-activity'
+import { hasReplyActivity, replyActivity } from './reply-activity'
 import { ReplyFiles } from './ReplyFiles'
 import { localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { mentionSegments } from './mention-query'
@@ -126,7 +126,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
   // 在等用户授权或回答时，活动行说清楚在等谁，不算在等模型
   const attention = view.ask ? 'awaitingApproval' as const : view.question ? 'awaitingInput' as const : undefined
   // 补充消息先于下一段助手正文到达时，任务仍在运行；不能用最后一条消息的角色判断是否结束。
-  const showActivity = running && !submission
+  const showActivity = hasReplyActivity(view)
   const activityMessage = view.messages[last]
 
   // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。

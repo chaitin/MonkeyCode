@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 消息分片与工具名称、批次摘要。
+ * [OUTPUT]: 导出执行过程块类型和 groupAssistantParts，合并相邻步骤并保留正文顺序。
+ * [POS]: AssistantMessage 的分组投影；跳过计划工具，压缩与错误记录独立成块。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CompactionPart, ErrorPart, MessagePart } from '@monkeyai/protocol'
 
 type ProcessPart = Extract<MessagePart, { type: 'thought' | 'tool_call' }>

@@ -1,0 +1,142 @@
+/**
+ * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
+ * [OUTPUT]: 验证执行摘要的视觉层级、折叠提示、唯一运行文案与停止入口，截图保存到临时目录。
+ * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+
+const require = createRequire(import.meta.url), { chromium } = require('playwright')
+const root = fileURLToPath(new URL('..', import.meta.url))
+const output = mkdtempSync(join(tmpdir(), 'monkeyai-execution-trace-'))
+const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
+
+async function setPhase(page, phase) {
+  await page.evaluate(async next => {
+    const { useSessions } = await import('/src/features/sessions/store.ts')
+    const now = Date.now(), id = 'preview-session'
+    const call = (id, name, input, summary) => ({ id, name, title: name, status: 'completed', input, summary, output: '完成' })
+    const toolCalls = {
+      registry: call('registry', 'Bash', { command: 'npm config get registry' }, '检查 npm registry 连通性'),
+      mkdir: call('mkdir', 'Bash', { command: 'mkdir -p snake-react/src/{components,game,hooks} && ls -R snake-react' }),
+      package: call('package', 'Write', { file_path: '/workspace/snake-react/package.json', content: '{"name":"snake-react"}' }),
+      vite: call('vite', 'Write', { file_path: '/workspace/snake-react/vite.config.js', content: 'export default {}' }),
+      index: call('index', 'Write', { file_path: '/workspace/snake-react/index.html', content: '<div id="root"></div>' }, '创建 React Canvas 贪吃蛇 index.html'),
+    }
+    let parts = [
+      { type: 'tool_call', toolCallId: 'registry' },
+      { type: 'text', text: '我来搭建一个 Vite + React 的工程化版本，把游戏逻辑、渲染、UI 拆开。' },
+      ...['mkdir', 'package', 'vite', 'index'].map(toolCallId => ({ type: 'tool_call', toolCallId })),
+    ]
+    if (next === 'thinking') parts.push({ type: 'thought', text: 'Now constants, engine, render.' })
+    if (next === 'command') {
+      toolCalls.dev = { ...call('dev', 'Bash', { command: 'cd snake-react && npm install && npm run dev' }, '安装依赖并启动开发服务器'), status: 'in_progress' }
+      parts.push({ type: 'tool_call', toolCallId: 'dev' })
+    }
+    if (next === 'pure') parts = [{ type: 'thought', text: '先确认游戏状态与渲染边界，再连接键盘事件。' }]
+    if (next === 'done') parts.push({ type: 'text', text: '已用 React + Canvas 重写完成，工程在 `snake-react/`。\n\n可以开始运行并检查键盘控制。' })
+    useSessions.setState(state => ({ views: { ...state.views, [id]: {
+      ...state.views[id], status: next === 'done' ? 'idle' : 'running', newerCursor: null, tasks: [], plan: [], ask: null, question: null,
+      queue: { paused: false, messages: [] }, toolCalls, toolProgress: { summary: '创建 React Canvas 贪吃蛇 index.html', sequence: 1 },
+      messages: [
+        { id: 'user', role: 'user', parts: [{ type: 'text', text: '使用 react+canvas 来实现' }], at: now - 40_000 },
+        { id: 'assistant', role: 'assistant', parts, startedAt: now - 37_000, at: now, ...(next === 'done' ? { endedAt: now } : {}) },
+      ],
+    } } }))
+  }, phase)
+}
+
+let browser
+try {
+  await server.listen()
+  const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
+  assert.ok(executablePath, '需要本机 Chromium，可用 CHROME_PATH 指定')
+  browser = await chromium.launch({ executablePath, headless: true })
+  const errors = []
+  for (const [width, dark, touch, lang] of [[1280, false, false, 'zh'], [1280, true, false, 'zh'], [390, false, true, 'zh'], [960, true, false, 'en']]) {
+    const name = `${width}-${dark ? 'dark' : 'light'}-${lang}`
+    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch, isMobile: touch, reducedMotion: lang === 'en' ? 'reduce' : 'no-preference' })
+    page.setDefaultTimeout(15_000)
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&lang=${lang}${dark ? '&dark' : ''}`)
+    await page.locator('.conversation-composer').waitFor()
+    await setPhase(page, 'thinking')
+    await page.locator('.execution-thought-preview').waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    await page.mouse.move(0, 0)
+    assert.equal(await page.locator('.message-activity').count(), 1)
+    assert.ok((await page.locator('.message-activity .activity-glyph').boundingBox()).width > 0, '预览必须加载真实活动动效样式')
+    assert.ok((await page.locator('.execution-thought .running-node').boundingBox()).width > 0)
+    assert.equal(await page.locator('.composer-activity, .tool-progress, .execution-running').count(), 0)
+    assert.equal(await page.locator('.composer-stop').isEnabled(), true)
+    assert.equal(await page.locator('.execution-thought-label').innerText(), lang === 'en' ? 'Reasoning' : '思考过程')
+    const heading = page.locator('.execution-summary').last()
+    const hint = heading.locator('.execution-toggle-hint')
+    assert.equal(await heading.locator('svg').count(), 0)
+    assert.equal(await hint.innerText(), lang === 'en' ? 'Collapse' : '收起')
+    await page.waitForFunction(touch => getComputedStyle(document.querySelectorAll('.execution-toggle-hint')[1]).opacity === (touch ? '1' : '0'), touch)
+    const styles = await page.evaluate(() => {
+      const row = document.querySelector('.execution-tool-summary[data-code]')
+      return { code: getComputedStyle(row).color, trace: getComputedStyle(row.closest('.execution-trace')).color, prose: getComputedStyle(row.closest('.chat-message')).color,
+        heights: Array.from(document.querySelectorAll('.execution-tool-trigger')).map(row => row.getBoundingClientRect().height) }
+    })
+    assert.equal(styles.code, styles.trace)
+    assert.notEqual(styles.code, styles.prose)
+    assert.ok(styles.heights.every(height => height === 26))
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await page.screenshot({ path: join(output, `${name}-thinking.png`), animations: 'disabled' })
+    const before = await heading.boundingBox()
+    if (!touch) {
+      await heading.hover()
+      await page.waitForFunction(() => getComputedStyle(document.querySelectorAll('.execution-toggle-hint')[1]).opacity === '1')
+      assert.deepEqual(await heading.boundingBox(), before, '提示出现时不挤动标题')
+    }
+    await heading.click()
+    await page.locator('.execution-tool-trigger').first().waitFor({ state: 'hidden' })
+    assert.equal(await heading.getAttribute('aria-expanded'), 'false')
+    assert.equal(await hint.innerText(), lang === 'en' ? 'Expand' : '展开')
+    assert.equal(await page.locator('.message-activity').count(), 1)
+    await page.screenshot({ path: join(output, `${name}-collapsed.png`), animations: 'disabled' })
+    await heading.focus()
+    await page.keyboard.press('Space')
+    await page.locator('.execution-tool-trigger').first().waitFor()
+    assert.equal(await heading.getAttribute('aria-expanded'), 'true')
+    const command = page.locator('.execution-tool-trigger').first()
+    await command.click()
+    await page.locator('.execution-tool-details').first().waitFor()
+    assert.match(await page.locator('.execution-tool-details').first().innerText(), /mkdir -p snake-react/)
+
+    await setPhase(page, 'command')
+    await page.locator('.execution-tool[data-active]').waitFor()
+    assert.equal(await page.locator('.message-activity').count(), 1)
+    assert.equal(await page.locator('.composer-activity, .tool-progress, .execution-running').count(), 0)
+    await page.screenshot({ path: join(output, `${name}-command.png`), animations: 'disabled' })
+    await setPhase(page, 'done')
+    await page.locator('.message-activity').waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('.execution-summary[aria-expanded="true"]').count(), 0)
+    await page.screenshot({ path: join(output, `${name}-done.png`), animations: 'disabled' })
+
+    await setPhase(page, 'pure')
+    const pureHeading = page.locator('.execution-summary')
+    await page.locator('.execution-thought-preview').waitFor()
+    assert.equal(await pureHeading.getAttribute('aria-expanded'), 'false')
+    await pureHeading.focus()
+    await page.keyboard.press('Enter')
+    await page.locator('.execution-thought-text').waitFor()
+    assert.equal((await page.locator('.execution-summary-label').boundingBox()).x, (await page.locator('.execution-thought-text').boundingBox()).x)
+    await page.locator('.composer-stop').click()
+    await page.locator('.message-activity').waitFor({ state: 'hidden' })
+    await page.close()
+  }
+  assert.deepEqual(errors, [])
+  process.stdout.write(`执行过程浏览器回归通过，截图：${output}\n`)
+} finally {
+  if (browser) await browser.close()
+  await server.close()
+}

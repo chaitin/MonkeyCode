@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 features/sessions/reply-activity 的 replyActivity 与真实的工具动作描述。
- * [OUTPUT]: 验证活动行的阶段、工具在跑的判断与已输出字数。
+ * [OUTPUT]: 验证活动行的可见条件、阶段、工具在跑的判断与已输出字数。
  * [POS]: 回复末尾活动行数据推导的单元测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,18 @@ import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 const loader = createSourceLoader({})
-const { replyActivity } = loader.load(loader.source('features/sessions/reply-activity.ts'))
+const { hasReplyActivity, replyActivity } = loader.load(loader.source('features/sessions/reply-activity.ts'))
+
+test('reply activity stays in the latest running turn and yields to a normal submission', () => {
+  const view = { status: 'running', newerCursor: null, queue: { paused: false, messages: [] } }
+  assert.equal(hasReplyActivity(view), true)
+  for (const status of ['idle', 'error', 'interrupted']) assert.equal(hasReplyActivity({ ...view, status }), false)
+  assert.equal(hasReplyActivity({ ...view, newerCursor: 'newer' }), false)
+  const message = { id: 'q', text: 'Next request', attachments: [] }
+  const queue = { paused: false, submittingId: 'q', messages: [message] }
+  assert.equal(hasReplyActivity({ ...view, queue }), false)
+  assert.equal(hasReplyActivity({ ...view, queue: { ...queue, messages: [{ ...message, steer: true }] } }), true, '补充消息不隐藏当前活动行')
+})
 
 const call = (id: string, name: string, status: string) => ({ id, name, title: name, status, input: name === 'Bash' ? { command: 'npm test' } : { file_path: '/w/a.md' } })
 

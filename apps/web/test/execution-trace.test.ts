@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 真实消息分组、工具摘要与思考预览逻辑，以及隔离 Hook 状态的 AssistantMessage。
+ * [OUTPUT]: 验证步骤状态、自动折叠、手动展开和纯思考内容投影。
+ * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -169,7 +175,7 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning streamed tail' }] as any, toolCalls)[1]
   const manuallyClosed = render()
   assert.equal(manuallyClosed.props.open, false, 'streaming updates preserve a manual collapse')
-  assert.equal(elements(manuallyClosed).some((node) => node.props?.className === 'running-node'), true)
+  assert.equal(elements(manuallyClosed).some((node) => node.props?.className === 'running-node'), false, '当前阶段由回复末尾活动行展示')
   assert.equal(elements(manuallyClosed).filter((node) => node.type === 'ol').length, 0)
   manuallyClosed.props.onOpenChange(true)
   const proseParts = [...parts, { type: 'thought', text: 'More reasoning streamed tail' }, { type: 'text', text: 'I will now install dependencies.' }]
@@ -303,7 +309,7 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   const renderStreaming = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })
   const collapsedStreaming = renderStreaming()
   assert.equal(collapsedStreaming.props.open, false)
-  assert.equal(label(collapsedStreaming).props.children, 'session.thoughtStreaming')
+  assert.equal(label(collapsedStreaming).props.children, 'session.thought')
   assert.equal(trigger(collapsedStreaming).props.title, 'session.thoughtExpand')
   assert.equal(elements(collapsedStreaming).some((node) => node.props?.className === 'running-node'), false)
   assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Markdown'), false)
@@ -320,7 +326,7 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   assert.equal(detail(open), undefined, '思考不占副标题位')
   const markdown = elements(open).find((node) => node.type === 'Markdown')
   assert.equal(markdown.props.text, parts[0].text)
-  assert.equal(markdown.props.className, 'execution-thought-text execution-thought-solo')
+  assert.equal(markdown.props.className, 'execution-thought-text')
 
   // 结束收起：标题回到「思考过程」，副标题位放正文预览（换行折成一行）
   const doneTree = f.assistant({ parts, toolCalls: {}, running: false, streaming: false })

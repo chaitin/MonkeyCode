@@ -1,12 +1,17 @@
 /**
- * [INPUT]: 依赖一条助手回复的内容片段、它引用的工具调用状态与工具动作描述。
- * [OUTPUT]: 导出 replyActivity，推导这条回复当前在做什么、有没有工具在跑、已经输出了多少字。
- * [POS]: 回复末尾活动行的数据来源；纯函数，组件只管计时和展示。
+ * [INPUT]: 依赖会话状态、历史位置、提交队列，以及助手内容片段与工具动作描述。
+ * [OUTPUT]: 导出 hasReplyActivity 与 replyActivity，统一活动行可见条件并推导阶段、工具忙闲和已输出字数。
+ * [POS]: 回复末尾活动行的数据来源；会话页与转录共用可见条件，避免输入框重复显示运行摘要。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { MessagePart } from '@monkeyai/protocol'
 import { describeTool } from '@/entities/tool-call/presentation'
-import type { ViewToolCall } from './types'
+import type { SessionView, ViewToolCall } from './types'
+import { submittingMessage } from './transcript'
+
+export function hasReplyActivity(view: Pick<SessionView, 'status' | 'newerCursor' | 'queue'>): boolean {
+  return view.status === 'running' && view.newerCursor === null && !submittingMessage(view.queue)
+}
 
 export type ReplyPhase = { kind: 'working' | 'thinking' | 'replying' } | { kind: 'tool'; action: string }
 
