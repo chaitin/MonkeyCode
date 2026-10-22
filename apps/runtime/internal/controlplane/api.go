@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖HTTP、OAuth 令牌提供器与 JSON。
- * [OUTPUT]: 提供控制面请求、分页目录和安全错误字段；Accept 缺省为 JSON，可按需指定。
+ * [OUTPUT]: 提供控制面请求、分页目录和安全错误字段；区分续期暂时失败与登录失效，Accept 缺省为 JSON，可按需指定。
  * [POS]: 控制面传输入口；不透传服务端错误正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -153,12 +153,22 @@ type RequestOptions struct {
 	retried bool
 }
 
+// tokenFailure 不把续期的网络、服务端故障当成未登录；取消仍由调用方处理，底层错误不进入界面或日志。
+func (a *API) tokenFailure(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	failure := &Error{Status: 0, Code: "token_refresh_failed", Message: "暂时无法刷新登录状态，请检查网络或稍后重试"}
+	a.logFailure(failure)
+	return failure
+}
+
 // Fetch 发一个请求；非 2xx（304 除外）按 Error 返回，正文不进错误信息。
 func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*http.Response, error) {
 	parent := ctx
 	token, err := a.token(ctx)
 	if err != nil {
-		return nil, err
+		return nil, a.tokenFailure(err)
 	}
 	if token == "" {
 		return nil, &Error{Status: 401, Message: "需要重新登录"}
@@ -224,7 +234,7 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 		release()
 		next, err := a.Rejected(parent, token)
 		if err != nil {
-			return nil, err
+			return nil, a.tokenFailure(err)
 		}
 		if next != "" && next != token {
 			options.retried = true

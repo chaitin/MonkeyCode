@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 credentials.go 的凭据封装、oauth.go 的授权传输、profile 文件与 filelock。
-// [OUTPUT]: 提供 Identity、凭据归属校验，以及并发刷新、重新登录和退出协调。
+// [OUTPUT]: 提供 Identity、凭据归属校验，以及并发刷新、重新登录和退出协调；续期故障与缺少凭据分开返回，调用方取消只停止自己的等待。
 // [POS]: runtime 的账号身份协调层；登录、存储与 OAuth 请求各由同包专门文件实现。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 //
@@ -203,6 +203,7 @@ type Identity struct {
 type refreshing struct {
 	done  chan struct{}
 	token string
+	err   error
 }
 
 // New 读取已有凭据。
@@ -336,32 +337,44 @@ func (i *Identity) HasTokens() bool {
 	return current != nil && current.Tokens != nil
 }
 
-// AccessToken 是当前可用的 access token：快到期就先换新；拿不到返回空，调用方提示重新登录。
+// AccessToken 是当前可用的 access token：快到期就先换新；缺少有效授权返回空，续期暂时失败返回错误，不能当成需要重新登录。
 func (i *Identity) AccessToken(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if i.o.AccessToken != "" {
 		return i.o.AccessToken, nil
 	}
 	i.mu.Lock()
-	if i.refresh != nil {
-		pending := i.refresh
-		i.mu.Unlock()
-		select {
-		case <-pending.done:
-			return pending.token, nil
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
+	pending := i.refresh
+	if pending == nil {
+		pending = &refreshing{done: make(chan struct{})}
+		i.refresh = pending
+		go i.runRefresh(pending)
 	}
-	pending := &refreshing{done: make(chan struct{})}
-	i.refresh = pending
 	i.mu.Unlock()
-	token := i.fresh(ctx)
+	select {
+	case <-pending.done:
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return pending.token, pending.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// runRefresh 不借用某个调用方的取消信号：不能因关闭一个页面让其他请求失败，
+// 也不能丢掉服务端已经轮换出的凭据。发现与续期的 HTTP 请求各自有 httpTimeout 上限；
+// 没有调用方继续等待也完成保存，期间退出或重新登录仍由 fresh 核对当前凭据。
+func (i *Identity) runRefresh(pending *refreshing) {
+	token, err := i.fresh(context.Background())
 	i.mu.Lock()
 	pending.token = token
+	pending.err = err
 	i.refresh = nil
-	i.mu.Unlock()
 	close(pending.done)
-	return token, nil
+	i.mu.Unlock()
 }
 
 func (i *Identity) endpointsOf(ctx context.Context, server string) Endpoints {
@@ -419,13 +432,23 @@ func (i *Identity) Rejected(ctx context.Context, token string) (string, error) {
 	i.rejected = token
 	i.mu.Unlock()
 	next, err := i.AccessToken(ctx)
+	if err == nil && next == token {
+		// 可能等到了另一个请求在标记 rejected 之前读出的缓存；那次没有续期。
+		// 若续期已成功（服务端仍给了同一把 access token），saveLocked 会清掉标记，不再续第二次。
+		i.mu.Lock()
+		stillRejected := i.rejected == token
+		i.mu.Unlock()
+		if stillRejected {
+			next, err = i.AccessToken(ctx)
+		}
+	}
 	if err != nil || next == "" || next == token {
 		return "", err
 	}
 	return next, nil
 }
 
-func (i *Identity) fresh(ctx context.Context) string {
+func (i *Identity) fresh(ctx context.Context) (string, error) {
 	i.mu.Lock()
 	server := i.o.ServerURL
 	current := i.current()
@@ -436,33 +459,36 @@ func (i *Identity) fresh(ctx context.Context) string {
 	rejected := i.rejected
 	i.mu.Unlock()
 	if server == "" {
-		return ""
+		return "", nil
 	}
 	if tokens == nil {
 		// 内存里没有 token（没登录过，或 refresh token 失效后丢掉了）：看一眼文件，login 子命令可能刚替这个账号登录过
 		if tokens = i.adoptFile(); tokens == nil {
-			return ""
+			return "", nil
 		}
 	}
 	left := time.Until(parseTime(tokens.ExpiresAt)).Milliseconds()
 	if left > refreshBeforeMs && tokens.AccessToken != rejected {
-		return tokens.AccessToken
+		return tokens.AccessToken, nil
 	}
 	// 续期前先看一眼文件：login 子命令可能刚写了新 token，logout 可能刚删了文件，都以文件为准
 	if replaced, ok := i.reloadLocked(tokens); ok {
-		return replaced
+		return replaced, nil
 	}
 	i.mu.Lock()
 	current = i.current()
 	if current == nil || current.Tokens == nil {
 		i.mu.Unlock()
-		return ""
+		return "", nil
 	}
 	tokens = current.Tokens
 	i.mu.Unlock()
 	endpoints := i.endpointsOf(ctx, server)
 	renewed, err := RefreshTokens(ctx, endpoints, tokens.RefreshToken)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		code := "network_error"
 		var oauthErr *OAuthError
 		if errors.As(err, &oauthErr) {
@@ -471,24 +497,32 @@ func (i *Identity) fresh(ctx context.Context) string {
 		i.o.Log("access token refresh failed: " + code)
 		i.mu.Lock()
 		defer i.mu.Unlock()
+		latest := i.current()
+		if latest == nil || latest.Tokens != tokens {
+			if latest != nil && latest.Tokens != nil {
+				return latest.Tokens.AccessToken, nil
+			}
+			return "", nil
+		}
 		// refresh token 已失效，再试也没用：丢掉 token，等用户重新登录；续期在途时 login 写了新一套就换上它，不能把它删掉
-		if code == "invalid_grant" && i.current() != nil && i.current().Tokens == tokens {
+		if code == "invalid_grant" {
 			// 看文件和丢 token 在凭据锁里一起做：看完之后 login 再写的那套不会被这次删掉
 			defer i.lockFile()()
 			if stored := i.loginWrote(tokens); stored != nil {
 				i.o.Log("adopting credentials written by a login")
 				i.state = stored
 				i.rejected = ""
-				return stored.Tokens.AccessToken
+				return stored.Tokens.AccessToken, nil
 			}
 			rest := &Credentials{Server: i.current().Server, GatewayKey: i.current().GatewayKey}
 			_ = i.saveLocked(rest)
-			return ""
+			return "", nil
 		}
-		if time.Until(parseTime(tokens.ExpiresAt)).Milliseconds() > staleGraceMs {
-			return tokens.AccessToken
+		if tokens.AccessToken != i.rejected && time.Until(parseTime(tokens.ExpiresAt)).Milliseconds() > staleGraceMs {
+			return tokens.AccessToken, nil
 		}
-		return ""
+		// 网络波动、限流或服务端故障不代表授权失效；保留凭据供下次重试，不能用空 token 把它误报成 401。
+		return "", err
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -497,9 +531,9 @@ func (i *Identity) fresh(ctx context.Context) string {
 	if latest == nil || latest.Tokens != tokens {
 		go revokeTokens(context.Background(), endpoints, renewed)
 		if latest != nil && latest.Tokens != nil {
-			return latest.Tokens.AccessToken
+			return latest.Tokens.AccessToken, nil
 		}
-		return ""
+		return "", nil
 	}
 	// 续期在途时 login 写了新一套：以文件为准，续出来的这套撤销。看文件和写回在凭据锁里一起做，中间别的进程插不进来
 	defer i.lockFile()()
@@ -511,14 +545,14 @@ func (i *Identity) fresh(ctx context.Context) string {
 		}
 		i.state = stored
 		i.rejected = ""
-		return stored.Tokens.AccessToken
+		return stored.Tokens.AccessToken, nil
 	}
 	if rejected != "" {
 		// 这次续期是 401 逼出来的：换来的又被拒就不再换
 		i.renewedAfterReject = time.Now()
 	}
 	_ = i.saveLocked(&Credentials{Server: latest.Server, Tokens: renewed, GatewayKey: latest.GatewayKey})
-	return renewed.AccessToken
+	return renewed.AccessToken, nil
 }
 
 // reloadLocked 在续期前重读凭据文件：文件没了视为已退出登录；文件里有另一套 token 就换成它。

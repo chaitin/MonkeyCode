@@ -1,5 +1,5 @@
 // [INPUT]: 依赖隔离 HTTP 控制面、凭据文件和身份生命周期。
-// [OUTPUT]: 提供 OAuth 测试替身，验证续期、重新登录、退出和凭据重读。
+// [OUTPUT]: 提供 OAuth 测试替身，验证续期、并发错误传播与取消隔离，以及重新登录、退出和凭据重读。
 // [POS]: identity 的持久化与并发集成回归；替身不声明新增 scope，覆盖旧服务端路径。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -7,12 +7,14 @@ package identity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -96,6 +98,242 @@ func contains(list []string, value string) bool {
 
 func expiring(label string, in time.Duration) *TokenSet {
 	return &TokenSet{AccessToken: label + "-access", RefreshToken: label + "-refresh", ExpiresAt: time.Now().Add(in).UTC().Format(time.RFC3339Nano)}
+}
+
+// Done 被读取时说明调用方已进入可取消的等待；让并发回归不依赖 sleep 猜测时序。
+type observedWaitContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (c *observedWaitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}
+
+func TestConcurrentCallersShareRefreshFailure(t *testing.T) {
+	stub := newOAuthStub(t)
+	identity := New(Options{ProfileDir: t.TempDir(), DataKey: testKey(t), ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+	if err := identity.Adopt(&Credentials{Server: stub.server.URL, Tokens: expiring("old", -time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+	stub.tokenHook = func() string {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		return "temporarily_unavailable"
+	}
+	type result struct {
+		token string
+		err   error
+	}
+	done := make(chan result, 2)
+	request := func(ctx context.Context) {
+		token, err := identity.AccessToken(ctx)
+		done <- result{token, err}
+	}
+	go request(context.Background())
+	received(t, started, "the renewal request")
+	waiter := &observedWaitContext{Context: context.Background(), waiting: make(chan struct{})}
+	go request(waiter)
+	received(t, waiter.waiting, "the concurrent caller")
+	unblock()
+	for range 2 {
+		got := received(t, done, "the token result")
+		var failure *OAuthError
+		if got.token != "" || !errors.As(got.err, &failure) || failure.Code != "temporarily_unavailable" {
+			t.Fatalf("all callers must receive the renewal error, got %q %v", got.token, got.err)
+		}
+	}
+	if calls.Load() != 1 || !identity.HasTokens() {
+		t.Fatalf("concurrent failure must retain credentials and share one renewal: %d calls", calls.Load())
+	}
+}
+
+func TestRejectedTokenDoesNotReuseAConcurrentCachedResult(t *testing.T) {
+	stub := newOAuthStub(t)
+	identity := New(Options{Ephemeral: true, ServerURL: stub.server.URL, Log: func(string) {}})
+	if err := identity.Adopt(&Credentials{Server: stub.server.URL, Tokens: expiring("old", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	// 把另一次取 token 停在“已读出缓存、尚未发布结果”的位置；此时新的 401 才标记旧 token 被拒。
+	pending := &refreshing{done: make(chan struct{})}
+	identity.mu.Lock()
+	identity.refresh = pending
+	identity.mu.Unlock()
+	waiter := &observedWaitContext{Context: context.Background(), waiting: make(chan struct{})}
+	type result struct {
+		token string
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		token, err := identity.Rejected(waiter, "old-access")
+		done <- result{token, err}
+	}()
+	received(t, waiter.waiting, "the 401 recovery waiting on the cached result")
+	identity.mu.Lock()
+	pending.token = "old-access"
+	identity.refresh = nil
+	close(pending.done)
+	identity.mu.Unlock()
+	if got := received(t, done, "the 401 recovery"); got.err != nil || got.token != "access-1" {
+		t.Fatalf("stale cached result must not suppress renewal after 401: %q %v", got.token, got.err)
+	}
+	if stub.issued != 1 {
+		t.Fatalf("401 recovery must renew only once: %d", stub.issued)
+	}
+}
+
+func TestRejectedTokenDoesNotRepeatSuccessfulRenewalWithSameAccessToken(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/oauth/token" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		calls.Add(1)
+		_, _ = w.Write([]byte(`{"access_token":"old-access","refresh_token":"renewed-refresh","expires_in":60}`))
+	}))
+	defer server.Close()
+	identity := New(Options{Ephemeral: true, ServerURL: server.URL, Log: func(string) {}})
+	if err := identity.Adopt(&Credentials{Server: server.URL, Tokens: expiring("old", time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := identity.Rejected(context.Background(), "old-access"); next != "" || err != nil || calls.Load() != 1 {
+		t.Fatalf("successful renewal returning the same access token must not repeat: token=%q err=%v calls=%d", next, err, calls.Load())
+	}
+}
+
+func TestCancellingOneCallerDoesNotCancelSharedRefresh(t *testing.T) {
+	for _, cancelInitiator := range []bool{true, false} {
+		name := "waiting caller"
+		if cancelInitiator {
+			name = "initiating caller"
+		}
+		t.Run(name, func(t *testing.T) {
+			stub := newOAuthStub(t)
+			key := testKey(t)
+			identity := New(Options{ProfileDir: t.TempDir(), DataKey: key, ServerURL: stub.server.URL, UserID: "user-1", Log: func(string) {}})
+			if err := identity.Adopt(&Credentials{Server: stub.server.URL, Tokens: expiring("old", -time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+			started, release := make(chan struct{}), make(chan struct{})
+			var calls atomic.Int32
+			var releaseOnce sync.Once
+			unblock := func() { releaseOnce.Do(func() { close(release) }) }
+			defer unblock()
+			stub.tokenHook = func() string {
+				if calls.Add(1) == 1 {
+					close(started)
+				}
+				<-release
+				return ""
+			}
+			type result struct {
+				token string
+				err   error
+			}
+			request := func(ctx context.Context, done chan<- result) {
+				token, err := identity.AccessToken(ctx)
+				done <- result{token, err}
+			}
+			initiator, cancelFirst := context.WithCancel(context.Background())
+			defer cancelFirst()
+			first := make(chan result, 1)
+			go request(initiator, first)
+			received(t, started, "the renewal request")
+			waiting, cancelSecond := context.WithCancel(context.Background())
+			defer cancelSecond()
+			waiter := &observedWaitContext{Context: waiting, waiting: make(chan struct{})}
+			second := make(chan result, 1)
+			go request(waiter, second)
+			received(t, waiter.waiting, "the concurrent caller")
+			cancelled, active := second, first
+			if cancelInitiator {
+				cancelFirst()
+				cancelled, active = first, second
+			} else {
+				cancelSecond()
+			}
+			if got := received(t, cancelled, "the cancelled caller"); !errors.Is(got.err, context.Canceled) || got.token != "" {
+				t.Fatalf("cancelled caller must stop waiting: %q %v", got.token, got.err)
+			}
+			unblock()
+			if got := received(t, active, "the active caller"); got.err != nil || got.token != "access-1" {
+				t.Fatalf("one caller's cancellation must not fail another caller: %q %v", got.token, got.err)
+			}
+			stored, err := ReadCredentials(identity.file, key)
+			if calls.Load() != 1 || err != nil || stored == nil || stored.Tokens == nil || stored.Tokens.RefreshToken != "refresh-1" {
+				t.Fatalf("shared renewal must complete once and persist the rotated credentials: calls=%d error=%v", calls.Load(), err)
+			}
+		})
+	}
+}
+
+func TestRefreshAfterCallerCancellationCannotRestoreLoggedOutCredentials(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	revoked := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/oauth/token":
+			close(started)
+			<-release
+			_, _ = w.Write([]byte(`{"access_token":"renewed-access","refresh_token":"renewed-refresh","expires_in":1800}`))
+		case "/oauth/revoke":
+			_ = r.ParseForm()
+			revoked <- r.Form.Get("token")
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+	key := testKey(t)
+	identity := New(Options{ProfileDir: t.TempDir(), DataKey: key, ServerURL: server.URL, UserID: "user-1", Log: func(string) {}})
+	if err := identity.Adopt(&Credentials{Server: server.URL, Tokens: expiring("old", -time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := identity.AccessToken(ctx)
+		done <- err
+	}()
+	received(t, started, "the renewal request")
+	cancel()
+	if err := received(t, done, "the cancelled caller"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("caller cancellation was lost: %v", err)
+	}
+	identity.Logout(context.Background())
+	seen := map[string]bool{}
+	for range 2 {
+		seen[received(t, revoked, "the old token revocation")] = true
+	}
+	unblock()
+	for range 2 {
+		seen[received(t, revoked, "the late renewed token revocation")] = true
+	}
+	for _, token := range []string{"old-access", "old-refresh", "renewed-access", "renewed-refresh"} {
+		if !seen[token] {
+			t.Fatalf("logout did not revoke %s", token)
+		}
+	}
+	stored, err := ReadCredentials(identity.file, key)
+	if err != nil || stored != nil || identity.HasTokens() {
+		t.Fatalf("late renewal restored a logged-out account: %v", err)
+	}
 }
 
 // 续期与建网关密钥写回的文件要一直记着属于谁，不然别的用户的 login 会接着用这把密钥
