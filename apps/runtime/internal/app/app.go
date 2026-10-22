@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖身份、设备绑定、持久操作、终端、上传、会话存储、引擎和配置同步。
- * [OUTPUT]: 提供 App 组合根和进程生命周期，输入前刷新品牌并由客户端生成身份说明字符串交给 Agent；按系统错误码保留非空工作区。
- * [POS]: 组装运行时子系统；按账号隔离数据与凭据。
+ * [OUTPUT]: 提供 App 生命周期；独立业务等待设备证明，客户端从服务端品牌生成身份字符串，按系统错误码保留非空工作区。
+ * [POS]: 组装运行时子系统；托管沿用 profile 凭据，独立模式分开执行数据与授权路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package app 是 runtime 的组合根：对客户端讲 ACP（JSON-RPC 方法路由），对内驱动引擎、存储与同步。
@@ -10,6 +10,7 @@ package app
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -53,6 +54,9 @@ type Options struct {
 	MachineID      string
 	Device         reporting.Device
 	ProfileDir     string
+	CredentialsDir string
+	DeploymentMode string
+	ExecutionSeed  []byte
 	EngineBin      string
 	PermissionMode string
 	ServerURL      string
@@ -128,8 +132,26 @@ type engineStart struct {
 
 // New 建组合根并登记全部方法。
 func New(opts Options) (*App, error) {
+	if opts.DeploymentMode == "" {
+		opts.DeploymentMode = remote.DesktopManaged
+	}
+	clientID := identity.ClientID
+	if opts.DeploymentMode == remote.Standalone {
+		if opts.CredentialsDir == "" || filepath.Clean(opts.CredentialsDir) == filepath.Clean(opts.ProfileDir) ||
+			len(opts.ExecutionSeed) != ed25519.SeedSize || opts.MachineID == "" || opts.ServerURL == "" || opts.UserID == "" || len(opts.Credentials) != 0 {
+			return nil, errors.New("invalid_standalone_options")
+		}
+		clientID = identity.RuntimeClientID
+	} else if opts.DeploymentMode != remote.DesktopManaged {
+		return nil, errors.New("invalid_deployment_mode")
+	}
+	if opts.CredentialsDir == "" {
+		opts.CredentialsDir = opts.ProfileDir
+	}
 	a := &App{opts: opts, router: jsonrpc.NewRouter()}
 	log := a.log
+	var bindingAPI *controlplane.API
+	var onBound func()
 	a.local = store.NewLocalConfig(opts.ProfileDir, opts.DataKey, false)
 	sessions, err := store.NewStore(opts.ProfileDir, func(id string, err error) { log("session " + id + " is unreadable and was skipped: " + err.Error()) })
 	if err != nil {
@@ -140,7 +162,7 @@ func New(opts Options) (*App, error) {
 		a.handoff = "unsaved"
 	}
 	if opts.ServerURL != "" && opts.UserID != "" {
-		a.identity = identity.New(identity.Options{ProfileDir: opts.ProfileDir, DataKey: opts.DataKey, ServerURL: opts.ServerURL, UserID: opts.UserID, Log: log})
+		a.identity = identity.New(identity.Options{ProfileDir: opts.CredentialsDir, ClientID: clientID, DataKey: opts.DataKey, ServerURL: opts.ServerURL, UserID: opts.UserID, Log: log})
 		if handoff := identity.ParseHandoff(opts.Credentials); handoff != nil {
 			if err := a.identity.Adopt(handoff); err == nil {
 				a.handoff = "saved"
@@ -149,6 +171,13 @@ func New(opts Options) (*App, error) {
 		a.api = controlplane.New(opts.ServerURL, func(ctx context.Context) (string, error) { return a.identity.AccessToken(ctx) })
 		a.api.Log = log
 		a.api.Rejected = a.identity.Rejected
+		bindingAPI = a.api
+		if opts.DeploymentMode == remote.Standalone {
+			// OAuth 兑换只固定待证明的设备；模型密钥、设备资料和会话上报须等待私钥证明。
+			ready := make(chan struct{})
+			onBound = sync.OnceFunc(func() { close(ready) })
+			a.api = bindingAPI.AfterReady(ready)
+		}
 		a.billing = billing.NewClient(a.api, opts.UserID, log)
 		a.feedback = billing.NewFeedback(a.api, opts.ClientVersion, opts.Platform, log)
 		a.resources = configsync.NewResourceSync(configsync.ResourceOptions{ProfileDir: opts.ProfileDir, UserID: opts.UserID, API: a.api, Log: log})
@@ -181,6 +210,9 @@ func New(opts Options) (*App, error) {
 		device := opts.Device
 		device.MachineID, device.DeviceName = opts.MachineID, opts.DeviceName
 		device.ClientType, device.ClientVersion, device.RuntimeVersion = "desktop", opts.ClientVersion, Version
+		if opts.DeploymentMode == remote.Standalone {
+			device.ClientType = "runtime"
+		}
 		a.reporting, err = reporting.New(reporting.Options{ProfileDir: opts.ProfileDir, API: a.api, Device: device, Log: log, EngineVersion: func() string {
 			if info := eng.Info(); info != nil {
 				return info.Version
@@ -300,9 +332,10 @@ func New(opts Options) (*App, error) {
 	if a.api != nil && opts.MachineID != "" {
 		a.deviceService = remote.NewService(remote.ServiceOptions{BindingOptions: remote.BindingOptions{
 			ProfileDir: opts.ProfileDir, ServerURL: opts.ServerURL, UserID: opts.UserID,
+			CredentialsDir: opts.CredentialsDir, DeploymentMode: opts.DeploymentMode, ExecutionSeed: opts.ExecutionSeed,
 			MachineID: opts.MachineID, DeviceName: opts.DeviceName, DataKey: opts.DataKey,
-			Discover: a.api.DiscoverRuntime, AccessToken: a.identity.AccessToken, Log: log,
-		}, Handlers: a.RemoteHandlers(), Revoke: a.api.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
+			Discover: bindingAPI.DiscoverRuntime, AccessToken: a.identity.AccessToken, Log: log, OnBound: onBound,
+		}, Handlers: a.RemoteHandlers(), Revoke: bindingAPI.RevokeDevice, Changed: func(remote.ServiceStatus) { go a.broadcast("_monkeyai/device/remote/changed", map[string]any{}) }})
 		a.deviceService.Start()
 	}
 	return a, nil

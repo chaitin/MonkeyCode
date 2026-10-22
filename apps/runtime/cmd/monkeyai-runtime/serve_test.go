@@ -1,3 +1,7 @@
+// [INPUT]: 依赖托管 serve/logout、宿主管道和真实 profile 锁。
+// [OUTPUT]: 验证重复进程拒绝、运行中退出拒绝和凭据落盘回执。
+// [POS]: 托管 CLI 的兼容回归，与 standalone 子进程测试互补。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
 
 import (

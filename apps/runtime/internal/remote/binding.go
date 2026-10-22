@@ -1,6 +1,6 @@
 // [INPUT]: 依赖控制面能力发现、账号 token 提供器和本机设备状态。
-// [OUTPUT]: 提供异步设备身份绑定、状态查询、暂停与关闭；将认证失效和权限拒绝映射为明确状态。
-// [POS]: Desktop 托管 runtime 的身份生命周期；只认证，不建立业务隧道。
+// [OUTPUT]: 提供异步设备身份绑定、持久确认回调、状态查询、暂停与关闭；认证失效和权限拒绝映射为明确状态。
+// [POS]: 托管和独立 runtime 的身份生命周期；只认证，不建立业务隧道。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
 
@@ -12,23 +12,27 @@ import (
 	"sync"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
-	"github.com/chaitin/MonkeyAI/runtime/internal/device"
 	"github.com/chaitin/MonkeyAI/runtime/internal/tunnel"
 	"github.com/google/uuid"
 )
 
 type BindingOptions struct {
-	ProfileDir  string
-	ServerURL   string
-	UserID      string
-	MachineID   string
-	DeviceName  string
-	DataKey     []byte
-	BootID      string
-	Discover    func(context.Context) (*controlplane.RuntimeMetadata, error)
-	AccessToken func(context.Context) (string, error)
-	HTTPClient  *http.Client
-	Log         func(string)
+	ProfileDir     string
+	CredentialsDir string
+	DeploymentMode string
+	ExecutionSeed  []byte
+	ServerURL      string
+	UserID         string
+	MachineID      string
+	DeviceName     string
+	DataKey        []byte
+	BootID         string
+	Discover       func(context.Context) (*controlplane.RuntimeMetadata, error)
+	AccessToken    func(context.Context) (string, error)
+	HTTPClient     *http.Client
+	Log            func(string)
+	// 当前进程已校验并持久化服务端的设备绑定回执；不等待数据通道附着。
+	OnBound func()
 }
 
 type BindingStatus struct {
@@ -53,6 +57,7 @@ type Binding struct {
 
 func NewBinding(options BindingOptions) *Binding {
 	options.DataKey = append([]byte(nil), options.DataKey...)
+	options.ExecutionSeed = append([]byte(nil), options.ExecutionSeed...)
 	boot := options.BootID
 	if boot == "" {
 		boot = uuid.NewString()
@@ -147,7 +152,7 @@ func (b *Binding) bind(ctx context.Context) (BindingStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return BindingStatus{}, err
 	}
-	state, err := OpenState(StateOptions{ProfileDir: b.opts.ProfileDir, ServerURL: b.opts.ServerURL, Identity: device.Identity{ServerID: metadata.ServerID, UserID: b.opts.UserID, MachineID: b.opts.MachineID}, DataKey: b.opts.DataKey})
+	state, err := OpenState(b.opts.stateOptions(metadata.ServerID))
 	if err != nil {
 		return BindingStatus{}, err
 	}
@@ -157,7 +162,8 @@ func (b *Binding) bind(ctx context.Context) (BindingStatus, error) {
 func (b *Binding) bindState(ctx context.Context, metadata *controlplane.RuntimeMetadata, state *State, token string) (BindingStatus, error) {
 	connection, err := state.Dial(ctx, ConnectionOptions{
 		BridgeURL: metadata.BridgeURL, Token: token, HTTPClient: b.opts.HTTPClient,
-		Hello: tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "bind_identity", BootID: b.bootID, DisplayName: b.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH, DeploymentMode: "desktop_managed"},
+		OnReady: b.opts.OnBound,
+		Hello:   tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "bind_identity", BootID: b.bootID, DisplayName: b.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH, DeploymentMode: b.opts.deploymentMode()},
 	})
 	if err != nil {
 		return BindingStatus{}, err

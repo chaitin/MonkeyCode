@@ -82,12 +82,13 @@ export function artifactFiles(sources) {
 }
 
 /** 请求不跟随重定向，错误只输出状态码；每次重试重新打开文件，安装包不会整段读进内存。 */
-export function webdavRequest(url, { method, authorization, file, insecure = false, timeout = 180_000 }) {
+export function webdavRequest(url, { method, authorization, file, headers = {}, insecure = false, timeout = 180_000 }) {
   return new Promise((resolve, reject) => {
     const req = (url.startsWith('https:') ? https : http).request(url, {
       method,
       ...(url.startsWith('https:') ? { rejectUnauthorized: !insecure } : {}),
       headers: {
+        ...headers,
         ...(authorization ? { authorization } : {}),
         ...(file ? { 'content-length': statSync(file).size, 'content-type': 'application/octet-stream' } : { 'content-length': 0 }),
       },

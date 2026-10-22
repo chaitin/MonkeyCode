@@ -6,7 +6,7 @@
 
 - `reporting.go`：统计状态查询和退出准备路由；组合根注入上报服务。
 
-- `app.go`：组装会话、操作、上传与身份；创建、恢复与普通输入前刷新服务端品牌，由客户端将品牌生成完整身份字符串后向会话注入快照；串行删除会话树，确认默认工作区边界，普通会话删除时按系统错误码保留非空工作区；退出时取消已受理任务并收尾会话。
+- `app.go`：组装会话、操作、上传与身份；独立业务 API 等待设备证明，握手和撤销使用原客户端；客户端从服务端品牌生成身份字符串并注入会话，串行删除并保留非空工作区，退出时收尾任务。
 - `product_identity.go`：客户端生成身份说明字符串；服务端 workspace_name 映射为 team_name，JSON 转义标签并保留专家和子代理职责；引擎只注入原文。
 - `product_identity_test.go`：验证团队字段、危险标记转义、空团队名及空产品名行为。
 - `workspace_errors_windows.go` / `workspace_errors_unix.go`：按系统错误码识别非空目录，不依赖操作系统错误文本语言。
@@ -23,7 +23,7 @@
 - `remote_capabilities.go`：查询可远程读取的界面服务，核对设备和业务会话；能力撤回先于普通状态广播。
 - `remote_capabilities_test.go`：真实 HTTP 验证只读 MCP、字段大小写、跨连接会话拒绝、凭据替换及断流。
 - `mcp_interop_test.go`：显式启用 Node 夹具时验证 MCP SDK 的初始化、工具查询、SSE 与会话终止。
-- `devices.go`：宿主专用设备目录和票据入口；附加已核验文件域名，长期 OAuth 不交给 main 或 renderer。
+- `devices.go`：宿主专用设备目录和票据入口；附加已核验文件域名，并向独立 CLI 提供实际发布状态，长期 OAuth 不交给 main 或 renderer。
 - `directories.go`：工作目录浏览与能力声明；会话创建前同时核对控制和文件读取权限。
 - `directories_test.go`：真实 ACP 验证目录权限、项目与会话采用目标路径，浏览本身不创建会话。
 - `operations.go`：已验证设备的操作信封、查询与创建入口；普通创建在提交引擎前保存会话映射，查询沿用设备访问权限。

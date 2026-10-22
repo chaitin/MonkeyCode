@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务状态代次、可信发现、设备开关和 endpoint 生命周期。
-// [OUTPUT]: 执行可取消的身份恢复、撤销重试、发布重连及发现异常后的退避恢复。
+// [OUTPUT]: 执行身份恢复、撤销重试、发布重连及发现恢复；控制回执落盘即通知绑定完成。
 // [POS]: Service 的后台协调循环；在线能力变化重建隧道，沿用授权和开关，控制 ready 落盘后才消费恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -153,16 +153,21 @@ func (s *Service) reconcile(ctx context.Context, generation uint64, restore *boo
 				return err
 			}
 		}
-		s.update(generation, ServiceStatus{Phase: "disabled", Supported: metadata.Features["runtime_relay"] && metadata.Features["desktop_managed"], Device: &value})
+		s.update(generation, ServiceStatus{Phase: "disabled", Supported: s.opts.supports(metadata), Device: &value})
 		return nil
 	}
-	if !metadata.Features["runtime_relay"] || !metadata.Features["desktop_managed"] {
+	if !s.opts.supports(metadata) {
 		return ErrUnsupported
 	}
 	s.update(generation, ServiceStatus{Phase: "connecting", Supported: true, Device: &value})
 	endpoint, err := StartEndpoint(ctx, EndpointOptions{State: state, Metadata: metadata, AccessToken: s.opts.AccessToken, HTTPClient: s.opts.HTTPClient, Handlers: s.opts.Handlers,
-		Hello:          tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "publish", BootID: s.binding.bootID, DisplayName: s.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH, DeploymentMode: "desktop_managed", RestoreRevoked: *restore},
-		OnControlReady: func() { *restore = false },
+		Hello: tunnel.Hello{Type: "hello", Version: tunnel.Version, Channel: "control", Intent: "publish", BootID: s.binding.bootID, DisplayName: s.opts.DeviceName, Platform: runtime.GOOS, Arch: runtime.GOARCH, DeploymentMode: s.opts.deploymentMode(), RestoreRevoked: *restore},
+		OnControlReady: func() {
+			*restore = false
+			if s.opts.OnBound != nil {
+				s.opts.OnBound()
+			}
+		},
 	})
 	if err != nil {
 		return err
@@ -220,7 +225,7 @@ func (s *Service) refreshEndpoint(ctx context.Context, generation uint64, endpoi
 		}
 		return nil
 	}
-	if fresh == nil || !fresh.Features["runtime_relay"] || !fresh.Features["desktop_managed"] {
+	if !s.opts.supports(fresh) {
 		return ErrUnsupported
 	}
 	if fresh.ServerID != metadata.ServerID {

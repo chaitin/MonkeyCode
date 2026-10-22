@@ -123,6 +123,21 @@ func (f *deviceAuthFixture) authorize(ctx context.Context) (*Session, error) {
 	})
 }
 
+func TestDeviceAuthorizationRejectsUnexpectedServerBeforeRequestingCode(t *testing.T) {
+	f := newDeviceAuthFixture(t)
+	f.options.ExpectServerID = uuid.NewString()
+	_, err := f.authorize(t.Context())
+	var oauth *OAuthError
+	if !errors.As(err, &oauth) || oauth.Code != "server_mismatch" {
+		t.Fatalf("unexpected server accepted: %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.requests["/oauth/device/authorization"]) != 0 {
+		t.Fatal("requested a device code from the wrong control plane")
+	}
+}
+
 func (f *deviceAuthFixture) count(path string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

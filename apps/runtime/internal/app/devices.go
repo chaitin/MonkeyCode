@@ -1,5 +1,5 @@
 // [INPUT]: 依赖本机能力连接、设备服务状态和显式开关请求。
-// [OUTPUT]: 注册本机远程状态、开关与休眠恢复方法。
+// [OUTPUT]: 注册本机远程状态、开关与休眠恢复方法，并提供独立 CLI 的状态快照。
 // [POS]: 宿主到执行设备服务的边界；远程普通客户端不能操作发布开关。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -12,6 +12,14 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 )
+
+// RemoteStatus 返回进程实际发布状态；安装成功或本机 ready 不等于隧道在线。
+func (a *App) RemoteStatus() remote.ServiceStatus {
+	if a.deviceService == nil {
+		return remote.ServiceStatus{Phase: "unsupported"}
+	}
+	return a.deviceService.Status()
+}
 
 func (a *App) registerDeviceService() {
 	a.withParams("_monkeyai/devices/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {

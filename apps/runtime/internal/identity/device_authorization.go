@@ -1,6 +1,6 @@
-// [INPUT]: 依赖设备安装身份、执行公钥、设备授权发现和既有凭据 Session。
+// [INPUT]: 依赖设备安装身份、执行公钥、预期控制面 ID、授权发现和既有凭据 Session。
 // [OUTPUT]: 提供独立 runtime 的设备码授权、可展示信息及设备授权回执。
-// [POS]: 无浏览器授权流程；device_code/token 只留在内存，调用方保存成功后才能宣布完成。
+// [POS]: 无浏览器授权流程；申请前核对控制面，device_code/token 不出包，保存成功后才能宣布完成。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
@@ -33,7 +33,7 @@ type DeviceLoginOptions struct {
 	ServerURL, MachineID, ExecutionPublicKey string
 	DisplayName, Platform, Arch              string
 	Scopes                                   []string
-	ExpectUser                               string
+	ExpectUser, ExpectServerID               string
 	Authorize                                func(DeviceVerification)
 	Log                                      func(string)
 }
@@ -76,6 +76,9 @@ func authorizeDevice(ctx context.Context, o DeviceLoginOptions, wait func(contex
 	endpoints, err := discoverDeviceEndpoints(ctx, server)
 	if err != nil {
 		return nil, deviceContextError(ctx, err)
+	}
+	if o.ExpectServerID != "" && (!deviceUUID(o.ExpectServerID) || endpoints.ServerID != o.ExpectServerID) {
+		return nil, deviceOAuthError("server_mismatch")
 	}
 	for _, scope := range scopes {
 		if !slices.Contains(endpoints.Scopes, scope) {

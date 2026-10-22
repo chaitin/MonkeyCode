@@ -6,13 +6,14 @@
 
 - `design.go`：设计资源 config 读取与短期 token；config 与 token 都用服务端固定控制面路径（token 不读 config，服务端没有 config 接口时仍能签发 hub token），资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。token 的命中/刷新/合并/签发/失败各写一行 `design resources:` 诊断，另记 `machine_id + target` 的请求体与失败时的响应正文（经 `RequestOptions.CaptureErrorBody`，压缩截断到 512 字，与 device register 口径一致）；不含 token、OAuth 或会话内容。
 - `design_test.go`：base 形态、快照组合与配置边界的回归。
-- `api.go`：控制面传输入口；默认不透传服务端错误正文，每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；调用方显式传 `CaptureErrorBody` 时额外把非 2xx 正文净化、截到 512 字放进 `Error.Body` 供日志使用（仅签发 token 这类需要原文的接口开启）；控制面请求、分页目录和安全错误字段；读图片时可指定 Accept。获取或替换 token 暂时失败返回 Status 0 / token_refresh_failed，提示网络恢复后重试；取消不转成鉴权失败。token 和 401 恢复绑定 API 生命周期并前后检查取消，独立保留 HTTP 超时与响应体关闭的释放语义。
+- `api.go`：控制面传输入口；默认不透传服务端错误正文，每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；显式 CaptureErrorBody 将净化且截到 512 字的正文放进 Error.Body，仅用于指定接口诊断；读图片可指定 Accept。AfterReady 共享传输与关闭信号，业务请求等待设备证明且可取消。续期暂时失败返回 Status 0 / token_refresh_failed，取消不转成鉴权失败；token 和 401 恢复绑定 API 生命周期，HTTP 超时及正文关闭独立释放。
 - `branding.go`：无凭据读取公开产品名/团队名；禁用重定向、限制响应大小和时间，只接受既有品牌字段。
 - `branding_test.go`：公开品牌路径、无凭据、字段清洗、错误形状和重定向回归。
 - `localized.go`：展示字段清洗；多语言映射只留合法语言标签到非空文本，标签按 id 去重，读取路径只认本服务器路径。
 - `localized_test.go`：验证多语言、标签与读取路径的清洗只丢异常条目，解码不连累整行。
 - `api_test.go`：控制面传输契约验证；令牌刷新、错误字段及分页目录回归测试；失败日志带服务端原因摘要且不含 token。
 - `auth_test.go`：真实登录、凭据落盘与设备票据集成，验证发现暂时失败后首次登录即可连接设备；身份续期遇到断连、限流、服务端故障和异常响应不会误报重新登录，网络恢复后直接重试；验证 401 后续期失败、取消、错误脱敏、有效旧 token 兜底和 invalid_grant 保留网关密钥。
+- `readiness_test.go`：验证业务等待、调用方取消及原握手不受阻；共享 Stop 同时取消等待和证明后的认证。
 - `resourceclient.go`：资源读写（与 server/resource-client.ts 对应）；只读预览走公开接口并带上多语言文本，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。技能上传被服务端以 400/413 拒绝时返回 ErrSkillPackageRejected，不带服务端正文。
 - `skillupload_test.go`：验证新建与替换技能的 multipart 上传；Windows 路径在请求前规范化，文件内容保持一致；服务端拒绝包时只回哨兵，不泄露正文。
 - `expertimport.go`：已预检专家包的个人资源顺序导入；写入前校验连接映射和全部输入，保留部分成功结果，408 或回执未知时禁止自动重试。

@@ -11,7 +11,7 @@
 - `device_discovery.go`：严格同源的设备授权发现和有界 JSON 传输；不猜测端点、不跟重定向，不泄露错误正文。
 - `device_authorization.go`：设备码申请、按 interval/slow_down 轮询、取消和授权回执校验；复用 Session 保存和撤销，不创建安装身份或发布隧道。
 - `device_authorization_test.go`：真实 HTTP 覆盖设备码流程、轮询间隔、授权归属、失败清理和跨源/超长响应拒绝。
-- `credentials.go`：AES-GCM 凭据封装与原子文件读写；保留 clientId/deviceGrant，旧文件默认 Desktop，信封格式不变。
+- `credentials.go`：AES-GCM 凭据封装与原子文件读写；包外读取复用短锁，保留 clientId/deviceGrant，旧文件默认 Desktop。
 - `discovery.go`：共享 OAuth 端点解析及 client 归属字段；完整读取不超过 64 KiB 的单份 JSON，正文中断按传输失败重试且不缓存回退端点。登录权限取本版与服务端声明的交集，直接 404 或有效文档未声明权限时兼容默认授权。网络、408、429 和 5xx 最多尝试三次，遵守不超过五秒的 Retry-After，超限或整数溢出则报错；错误响应、跳转后的 404 和无效声明不降级，同源跳转返回有效文档仍可登录。续期与撤销保留约定端点回退。日志只记录状态、原因和已知申请权限。
 - `discovery_test.go`：真实 HTTP 验证错误发现不发起授权或改写凭据、暂时故障与正文中断恢复、完整 JSON 与大小边界、重试上限、Retry-After 溢出和取消；已有凭据继续刷新与撤销，正文中断后重新发现自定义端点，不永久缓存回退地址。
 - `oauth.go`：按实际 client 兑换、刷新和撤销 token；独立凭据不跨源或跟随重定向；登录兑换仅记录返回 scope 的状态与已知 Desktop 权限，不记录凭据。
@@ -26,7 +26,8 @@
 
 OAuth 授权码只经回环回调交换。
 设备码授权使用 monkeyai-runtime；展示回调只返回用户短码和验证地址，兑换码与 token 不出包。
-设备授权协议层已实现；--state-dir 命令、独立密钥来源和服务发布尚未接线。
+--state-dir 命令由 cmd 编排，安装身份和文件密钥来源由 installation 提供。
+identity 不选择执行目录、不启动服务、不导入 Desktop 数据。
 monkeyai://open 只唤起安装版窗口。
 monkeyai-dev://open 只唤起开发版窗口。
 monkeyai-legacy://open 只唤起兼容安装版。

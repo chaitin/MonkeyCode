@@ -1,3 +1,7 @@
+// [INPUT]: 依赖锁定引擎的模型能力表、源码修订和两端生成文件。
+// [OUTPUT]: 同步 Web 与 Go 的模型能力，保留内容相同的 CRLF 检出。
+// [POS]: 引擎构建的模型契约生成步骤，不执行模型调用。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 

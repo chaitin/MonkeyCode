@@ -21,7 +21,7 @@ export function packageEnvironment(environment = process.env) {
 }
 
 /** 签名与公证凭据（含签名平台令牌）只有 electron-builder 需要；go、cargo、vite、esbuild 这些构建子进程拿不到它们 */
-export const SIGNING_ENVIRONMENT = /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_)/
+export const SIGNING_ENVIRONMENT = /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_|MONKEYAI_RUNTIME_SIGNING_KEY$|MONKEYAI_RUNTIME_UPLOAD_URL$|ARTIFACTS_WEBDAV)/
 
 export function buildEnvironment(environment = process.env) {
   return Object.fromEntries(Object.entries(packageEnvironment(environment)).filter(([key]) => !SIGNING_ENVIRONMENT.test(key)))

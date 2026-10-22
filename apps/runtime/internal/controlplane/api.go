@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖HTTP、OAuth 令牌提供器与 JSON。
- * [OUTPUT]: 提供控制面请求、分页目录和安全错误字段；区分续期暂时失败与登录失效，Accept 缺省为 JSON，可按需指定；认证回调绑定 API 生命周期，Stop 取消认证与请求并阻止后续重试。
+ * [INPUT]: 依赖 HTTP、OAuth 令牌提供器、可选前置条件信号与 JSON。
+ * [OUTPUT]: 提供可取消等待的控制面请求和安全错误；AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。
  * [POS]: 控制面传输入口；不透传服务端错误正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -144,6 +144,7 @@ type API struct {
 	client    *http.Client
 	ctx       context.Context
 	cancel    context.CancelFunc
+	ready     <-chan struct{}
 	// Rejected 在服务端以 401 拒掉 token 时调用：给出一把新的就用它把请求重发一次，给不出就把 401 报给调用方
 	Rejected func(ctx context.Context, token string) (string, error)
 	// Log 收每个失败请求的一行摘要；为空则不记
@@ -158,6 +159,14 @@ func New(serverURL string, token func(ctx context.Context) (string, error)) *API
 
 // Stop 取消所有在途请求。
 func (a *API) Stop() { a.cancel() }
+
+// AfterReady 共享传输与关闭信号，业务请求等待前置条件；原客户端仍可完成前置握手与撤销。
+// 必须在并发使用前设置；等待不占 HTTP 超时预算，但受调用方取消和 Stop 控制。
+func (a *API) AfterReady(ready <-chan struct{}) *API {
+	copy := *a
+	copy.ready = ready
+	return &copy
+}
 
 // RequestOptions 是 Fetch 的可选项。
 type RequestOptions struct {
@@ -187,6 +196,21 @@ func (a *API) tokenFailure(err error) error {
 
 // Fetch 发一个请求；非 2xx（304 除外）按 Error 返回，正文不进错误信息。
 func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*http.Response, error) {
+	if a.ready != nil {
+		if err := a.ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-a.ctx.Done():
+			return nil, a.ctx.Err()
+		case <-a.ready:
+		}
+	}
 	method := strings.ToUpper(options.Method)
 	if method == "" {
 		method = http.MethodGet

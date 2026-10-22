@@ -1,0 +1,172 @@
+// [INPUT]: 依赖单文件资源、Linux 部署编排及 CLI 信号上下文。
+// [OUTPUT]: 提供 setup 用户选择、uninstall、包信息入口及安装/升级反馈；文件冲突说明失败条件与路径。
+// [POS]: 面向安装用户的可读反馈；JSON 模式保留真实阶段，不泄露执行凭据。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/bundledengine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/deployment"
+	"github.com/chaitin/MonkeyAI/runtime/internal/distribution"
+)
+
+func setupRuntime(args []string, uninstall bool) int {
+	name := "setup"
+	if uninstall {
+		name = "uninstall"
+	}
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	jsonOutput := flags.Bool("json", false, "print structured installation progress")
+	server := flags.String("server", "", "control plane URL")
+	serverID := flags.String("server-id", "", "expected control plane identity")
+	userID := flags.String("user", "", "expected account ID")
+	runAs := flags.String("run-as", "", "existing Linux user to run tasks; defaults to the sudo caller on first install")
+	deviceName := flags.String("name", "", "device display name")
+	installOnly := flags.Bool("install-only", false, "install a fresh service without authorization or machine identity")
+	reauthorize := flags.Bool("reauthorize", false, "authorize again after explicitly stopping the service")
+	purge := flags.Bool("purge", false, "remove installation-owned state after stopping the service")
+	yes := flags.Bool("yes", false, "confirm the data removal requested by --purge")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 || uninstall && specified(flags, "server", "server-id", "user", "run-as", "name", "install-only", "reauthorize") || !uninstall && specified(flags, "purge", "yes") || *installOnly && specified(flags, "server", "server-id", "user", "name", "reauthorize") || !uninstall && !*installOnly && *server == "" {
+		flags.Usage()
+		return 2
+	}
+	if *purge && !*yes {
+		fmt.Fprintln(os.Stderr, "--purge 会删除 /var/lib/monkeyai-runtime。确认后加 --yes；用户主目录和外部工作区保留。")
+		return 2
+	}
+	output := installationOutput(*jsonOutput)
+	bundle, err := bundledengine.Current()
+	if err != nil {
+		return installationFailure(err, *jsonOutput)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return installationFailure(err, *jsonOutput)
+	}
+	manager := deployment.New(bundle, executable, output)
+	ctx, cancel := runtimeContext()
+	defer cancel()
+	if uninstall {
+		err = manager.Uninstall(ctx, *purge)
+	} else {
+		err = manager.Setup(ctx, deployment.Options{Target: deployment.Target{Server: *server, ServerID: *serverID, UserID: *userID}, Name: *deviceName, RunAs: *runAs, InstallOnly: *installOnly, Reauthorize: *reauthorize})
+	}
+	if err != nil {
+		return installationFailure(err, *jsonOutput)
+	}
+	return 0
+}
+
+func bundleInformation(notices bool) int {
+	bundle, err := bundledengine.Current()
+	if err != nil {
+		return standaloneFailure(err)
+	}
+	if notices {
+		fmt.Fprint(os.Stdout, bundle.Licenses())
+	} else {
+		_ = json.NewEncoder(os.Stdout).Encode(bundle.Info)
+	}
+	return 0
+}
+
+func installedRuntimeStatus() int {
+	executable, err := os.Executable()
+	if err != nil {
+		return standaloneFailure(err)
+	}
+	ctx, cancel := runtimeContext()
+	defer cancel()
+	status, err := deployment.New(nil, executable, nil).InstalledStatus(ctx)
+	if err != nil {
+		emit("error", map[string]any{"reason": err.Error()})
+		return 1
+	}
+	data, _ := json.Marshal(status)
+	var fields map[string]any
+	_ = json.Unmarshal(data, &fields)
+	emit("status", fields)
+	return 0
+}
+
+func installationOutput(jsonOutput bool) deployment.Emit {
+	return func(event deployment.Event) {
+		if jsonOutput {
+			_ = json.NewEncoder(os.Stdout).Encode(event)
+			return
+		}
+		switch event["event"] {
+		case "checking_update":
+			fmt.Fprintln(os.Stdout, "正在检查更新…")
+		case "downloading_update":
+			fmt.Fprintf(os.Stdout, "正在下载并校验版本：%v\n", event["version"])
+		case "preparing_upgrade":
+			fmt.Fprintf(os.Stdout, "正在准备版本：%v；完成校验后再切换服务。\n", event["version"])
+		case "stopping_for_upgrade":
+			fmt.Fprintln(os.Stdout, "正在重启执行服务以完成升级；运行中的任务和终端会中断，会话和工作区保留。")
+		case "up_to_date":
+			fmt.Fprintf(os.Stdout, "当前已安装此版本：%v，无需重启。\n", event["version"])
+		case "upgraded":
+			if event["running"] == true {
+				fmt.Fprintf(os.Stdout, "已更新到 %v，执行服务已恢复运行。\n", event["version"])
+			} else {
+				fmt.Fprintf(os.Stdout, "已更新到 %v；升级前服务已停止，继续保持停止。\n", event["version"])
+			}
+		case "installed":
+			fmt.Fprintf(os.Stdout, "程序已安装：%v\n运行用户：%v；主目录：%v\n", event["version"], event["runAs"], event["home"])
+		case "authorize":
+			fmt.Fprintf(os.Stdout, "请在浏览器打开：%v\n输入设备码：%v\n等待确认设备授权…\n", event["verificationUri"], event["userCode"])
+		case "authorized":
+			fmt.Fprintln(os.Stdout, "设备授权已保存。")
+		case "connecting":
+			fmt.Fprintln(os.Stdout, "系统服务已启动，正在连接服务端…")
+		case "pending":
+			fmt.Fprintln(os.Stdout, "程序已安装，连接尚未完成。服务会继续重连；用 systemctl status monkeyai-runtime 和 journalctl -u monkeyai-runtime 检查状态。")
+		case "done":
+			if event["online"] == true {
+				fmt.Fprintf(os.Stdout, "设备已上线。请在 Desktop 的设备列表刷新并打开。\n设备 ID：%v\n", event["machineId"])
+			} else {
+				fmt.Fprintln(os.Stdout, "离线预装完成。服务尚未启用，尚未生成设备身份或授权。")
+			}
+		case "uninstalled":
+			fmt.Fprintf(os.Stdout, "服务已卸载。保留数据：%v；远端撤销仅表示已尝试，请在设备列表核对。\n", event["dataPreserved"])
+		}
+	}
+}
+
+func installationFailure(err error, jsonOutput bool) int {
+	var conflict *deployment.ConflictError
+	hasConflict := errors.As(err, &conflict)
+	if jsonOutput {
+		event := deployment.Event{"event": "error", "reason": err.Error()}
+		if hasConflict {
+			event["reason"], event["path"], event["details"] = deployment.ErrConflict.Error(), conflict.Path, conflict.Detail
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(event)
+	} else if hasConflict {
+		fmt.Fprintf(os.Stderr, "安装校验未通过：%s\n文件：%s\n", conflict.Detail, conflict.Path)
+	} else if errors.Is(err, deployment.ErrBusy) {
+		fmt.Fprintln(os.Stderr, "安装未继续：服务或安装事务仍在运行。升级、重新授权及卸载前，请明确执行 sudo systemctl stop monkeyai-runtime；这会中断该服务器上的运行任务和终端。")
+	} else if errors.Is(err, deployment.ErrDowngrade) {
+		fmt.Fprintln(os.Stderr, "安装未继续：当前安装器不支持降级，已有身份和会话数据已保留。请使用相同或更新版本。")
+	} else if errors.Is(err, distribution.ErrNotConfigured) || errors.Is(err, distribution.ErrNotPublished) {
+		fmt.Fprintln(os.Stderr, "自动更新频道尚未配置或发布，现有服务未停止。取得新版安装文件后，执行 sudo ./monkeyai-runtime upgrade 即可升级。")
+	} else if err.Error() == "installation_run_user_required" {
+		fmt.Fprintln(os.Stderr, "请从日常使用的非 root 账号执行 sudo 安装，或在 setup 后添加 --run-as <Linux 用户名>。不会自动创建账号或以 root 运行任务。")
+	} else {
+		fmt.Fprintf(os.Stderr, "操作未完成：%v\n", err)
+	}
+	return deployment.ErrorCode(err)
+}

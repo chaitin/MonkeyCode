@@ -1,6 +1,6 @@
 // [INPUT]: 依赖设备身份、用户开关、服务端发现、条件撤销和 endpoint。
 // [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新、账号暂停和进程关闭。
-// [POS]: Desktop 托管执行端的生命周期入口；状态代次隔离迟到网络结果。
+// [POS]: 托管与独立执行端共用的生命周期入口；状态代次隔离迟到网络结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
 
@@ -12,7 +12,6 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
-	"github.com/chaitin/MonkeyAI/runtime/internal/device"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 )
 
@@ -58,6 +57,7 @@ type Service struct {
 
 func NewService(options ServiceOptions) *Service {
 	options.DataKey = append([]byte(nil), options.DataKey...)
+	options.ExecutionSeed = append([]byte(nil), options.ExecutionSeed...)
 	if options.RetryMin <= 0 {
 		options.RetryMin = time.Second
 	}
@@ -185,7 +185,7 @@ func (s *Service) change(ctx context.Context, enabled, resume bool) (ServiceStat
 			return s.Status(), ErrUnsupported
 		}
 		metadata, err = s.opts.Discover(ctx)
-		if err == nil && (metadata == nil || !metadata.Features["runtime_relay"] || !metadata.Features["desktop_managed"]) {
+		if err == nil && !s.opts.supports(metadata) {
 			err = ErrUnsupported
 		}
 		if err == nil {
@@ -296,10 +296,10 @@ func (s *Service) loadStored() (*State, error) {
 	if state != nil {
 		return state, nil
 	}
-	return LoadStoredState(StateOptions{ProfileDir: s.opts.ProfileDir, ServerURL: s.opts.ServerURL, Identity: device.Identity{UserID: s.opts.UserID, MachineID: s.opts.MachineID}, DataKey: s.opts.DataKey})
+	return LoadStoredState(s.opts.stateOptions(""))
 }
 func (s *Service) openState(metadata *controlplane.RuntimeMetadata) (*State, error) {
-	return OpenState(StateOptions{ProfileDir: s.opts.ProfileDir, ServerURL: s.opts.ServerURL, Identity: device.Identity{ServerID: metadata.ServerID, UserID: s.opts.UserID, MachineID: s.opts.MachineID}, DataKey: s.opts.DataKey})
+	return OpenState(s.opts.stateOptions(metadata.ServerID))
 }
 
 func (s *Service) syncRevoke(ctx context.Context, state *State, metadata *controlplane.RuntimeMetadata) error {

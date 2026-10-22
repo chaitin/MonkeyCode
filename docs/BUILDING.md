@@ -248,3 +248,42 @@ codesign --verify --deep --strict --verbose=2 /path/to/MonkeyAI.app
 xcrun stapler validate /path/to/MonkeyAI.app
 spctl --assess --type execute --verbose=4 /path/to/MonkeyAI.app
 ```
+
+## 独立 runtime 单文件发行
+
+Linux Server 使用一个内嵌 OMA 的可执行文件。当前独立产物支持 Linux x64；控制端可以是 Mac 或 Windows Desktop。安装行为见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)。
+
+```sh
+pnpm package:runtime --development
+pnpm test:runtime-install
+```
+
+产物为 `dist/runtime/<version>/linux/x64/monkeyai-runtime`，内嵌引擎和许可。开发构建在 bundle-info 中标记 development，不签发正式频道。安装测试启动隔离的 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker。测试包含 Node 签名与 Go 验签互通、设备授权、真实 OMA、单命令升级、持久会话、重启与卸载重装，后端和模型使用替身。
+
+正式构建使用 `pnpm package:runtime`，继续要求干净工作区、版本 tag 与 main 来源。以下配置分开注入：
+
+| 配置 | 使用位置 |
+| --- | --- |
+| `MONKEYAI_UPDATE_BASE_URL` | 公开下载根；runtime 追加 `/runtime/`，与 Desktop 平台目录分开 |
+| `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
+| `MONKEYAI_RUNTIME_KEY_ID` | 签名与公钥索引，缺省 `runtime-v1` |
+| `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥，随两版 Desktop 构建内嵌 |
+| `MONKEYAI_RUNTIME_PUBLIC_KEYS` | 可选的 keyId → PEM JSON，供公钥轮换重叠期使用 |
+| `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合 |
+| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/` |
+
+公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
+
+```sh
+pnpm package:runtime
+pnpm test:runtime-install
+pnpm publish:runtime
+```
+
+`publish:runtime` 验证本地签名与文件摘要，使用 `If-None-Match: *` 保护版本文件，随后从公开 URL 下载核对字节，最后发布 `channels/stable.json`。该 JSON 同时包含 keyId、base64 payload 和签名。上传入口必须映射到配置的公开下载源；只有内部 WebDAV 归档并不足以完成发布。公开路径错误时发布会失败，且不更新频道。
+
+当前工作区的公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，runtime 频道路径为其下的 `/runtime/channels/stable.json`。2026-10-21 只读检查返回 404；正式频道尚未发布。该地址是配置值，不在业务代码中写死。
+
+`.github/workflows/runtime.yml` 支持版本 tag 正式发布和手动开发构建。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页核验频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
+
+独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出当前公钥，并合并 MONKEYAI_RUNTIME_PUBLIC_KEYS 中的轮换公钥；只嵌入公钥。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查频道，下载校验完成后自动停启。未发布频道或开发包缺少可信公钥时，仍可运行新文件的 `sudo ./monkeyai-runtime upgrade`。
