@@ -167,6 +167,8 @@
 }
 
 .design-surface-switch {
+  --design-switch-fill: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  --design-switch-ink: color-mix(in oklab, var(--foreground) 46%, var(--background));
   position: absolute;
   z-index: 40;
   top: 8px;
@@ -174,11 +176,39 @@
   display: flex;
   align-items: center;
   max-width: calc(100% - 24px);
-  height: 32px;
+  height: auto;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--design-switch-ink);
+}
+/* 画布浮层仍是一条。样式只借参照条的浅灰底、大圆角和安静图标，不多岔。 */
+.design-surface-switch .design-surface-navigation {
+  gap: 2px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--design-switch-fill);
+}
+.design-surface-switch .design-surface-navigation .design-surface-button {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--design-switch-ink);
+  box-shadow: none;
+}
+.design-surface-switch .design-surface-navigation .design-surface-button svg {
+  width: 16px;
+  height: 16px;
+}
+.design-surface-switch .design-surface-navigation .design-surface-button:hover:not(:disabled):not([aria-pressed='true']) {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+}
+.design-surface-switch .design-surface-navigation .design-surface-button[aria-pressed='true'] {
   background: var(--background);
-  color: var(--muted-foreground);
+  color: var(--foreground);
+  box-shadow: none;
 }
 
 .design-surface-switch button {
@@ -202,8 +232,8 @@
   padding: 0;
 }
 
-.design-surface-switch button:hover:not(:disabled),
-.design-surface-switch button[aria-pressed='true'] {
+.design-surface-switch button:hover:not(:disabled):not(.design-surface-button),
+.design-surface-switch button[aria-pressed='true']:not(.design-surface-button) {
   background: var(--muted);
   color: var(--foreground);
 }
