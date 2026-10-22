@@ -1,6 +1,9 @@
 .text-whiteboard-icon { display:block; flex:none; width:1.15em; height:1.15em; }
 .design-canvas-node.is-text { border-radius:10px; }
 .design-canvas-node.is-text:not(.is-selected):not(.is-node-editing) { --canvas-node-border-color:color-mix(in srgb,var(--foreground) 12%,transparent); --canvas-node-shadow:0 2px 5px rgb(0 0 0 / .025),0 12px 30px rgb(0 0 0 / .025); }
+/* 暗色里前景色混出来接近白，节点底又是写死的白，外圈会亮成一条白线。未选中时改成和容器组一样吃主题边框。 */
+.dark .design-canvas-node.is-text { background:var(--card); }
+.dark .design-canvas-node.is-text:not(.is-selected):not(.is-node-editing) { --canvas-node-border-color:color-mix(in oklab,var(--border) 85%,transparent); }
 .design-canvas-node.is-text .design-canvas-node-content { border-radius:inherit; }
 .text-whiteboard-card {
   display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%;
