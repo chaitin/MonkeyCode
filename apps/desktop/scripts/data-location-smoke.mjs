@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
-import { electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
+import { electronBinary, electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
 import { locationPaths } from '../src/main/data-location.ts'
 
 const require = createRequire(import.meta.url)
@@ -92,7 +92,7 @@ setTimeout(() => { process.stderr.write('data location smoke timed out\n'); app.
 const localAppDataFor = (appData) => join(appData, '..', 'LocalAppData')
 
 function run(appData, scenario) {
-  const child = spawn(require('electron'), electronSmokeArguments(join(directory, 'main.cjs')), { env: { ...electronEnvironment(), SMOKE_APPDATA: appData, SMOKE_LOCALAPPDATA: localAppDataFor(appData), SMOKE_SCENARIO: scenario }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(electronBinary(), electronSmokeArguments(join(directory, 'main.cjs')), { env: { ...electronEnvironment(), SMOKE_APPDATA: appData, SMOKE_LOCALAPPDATA: localAppDataFor(appData), SMOKE_SCENARIO: scenario }, stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = '', stderr = ''
   child.stdout.on('data', (chunk) => { stdout += chunk })
   child.stderr.on('data', (chunk) => { stderr += chunk })

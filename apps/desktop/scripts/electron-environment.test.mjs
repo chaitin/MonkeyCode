@@ -29,3 +29,26 @@ test('测试 Electron 参数默认保留 sandbox，仅精确的显式开关启�
     assert.deepEqual(source, original)
   }
 })
+
+test('ELECTRON_OVERRIDE_DIST_PATH 下按平台拼可执行文件，缺失时明确报错而不是给出裸 electron', async () => {
+  const { electronBinary } = await import('./electron-environment.mjs')
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-electron-binary-'))
+  try {
+    mkdirSync(join(root, 'Electron.app/Contents/MacOS'), { recursive: true })
+    writeFileSync(join(root, 'Electron.app/Contents/MacOS/Electron'), '')
+    assert.equal(
+      electronBinary({ environment: { ELECTRON_OVERRIDE_DIST_PATH: root }, platform: 'darwin' }),
+      join(root, 'Electron.app/Contents/MacOS/Electron'),
+    )
+    // 没有 override 时回落到 electron 包提供的路径
+    assert.equal(typeof electronBinary({ environment: {}, platform: 'linux' }), 'string')
+    // override 目录缺可执行文件时报错，不能退化成 <override>/electron
+    assert.throws(
+      () => electronBinary({ environment: { ELECTRON_OVERRIDE_DIST_PATH: join(root, 'missing') }, platform: 'darwin' }),
+      /ELECTRON_OVERRIDE_DIST_PATH 下没有/,
+    )
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

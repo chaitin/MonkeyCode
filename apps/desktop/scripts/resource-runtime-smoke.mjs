@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
+import { electronBinary, electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -172,7 +172,7 @@ app.whenReady().then(async () => {
   child.stdin.write(JSON.stringify({ type: 'init', serverUrl: options.serverUrl, userId: 'fixture', deviceName: 'Desktop smoke', dataKey: Buffer.alloc(32).toString('base64'), token, credentials, webOrigin: 'app://monkeyai' }) + '\\n');
 });
 `)
-const child = spawn(require('electron'), electronSmokeArguments(join(directory, 'main.cjs')), { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
+const child = spawn(electronBinary(), electronSmokeArguments(join(directory, 'main.cjs')), { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
 let stdout = '', stderr = ''
 child.stdout.on('data', chunk => { stdout += chunk })
 child.stderr.on('data', chunk => { stderr += chunk })

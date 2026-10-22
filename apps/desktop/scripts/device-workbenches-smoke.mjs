@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { ErrorCode } from '@monkeyai/protocol'
-import { electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
+import { electronBinary, electronEnvironment, electronSmokeArguments } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
 const sources = Object.fromEntries(['ipc', 'device-workbench', 'device-workbenches'].map(name => [name, ts.transpileModule(readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8'), {
@@ -141,7 +141,7 @@ app.whenReady().then(async()=>{
 `)
 
 try {
-  const child = spawn(require('electron'), electronSmokeArguments(join(dir, 'main.cjs')), { env: electronEnvironment(), stdio: 'inherit' })
+  const child = spawn(electronBinary(), electronSmokeArguments(join(dir, 'main.cjs')), { env: electronEnvironment(), stdio: 'inherit' })
   const timer = setTimeout(() => child.kill(), 45_000)
   try {
     const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve) })

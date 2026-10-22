@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { ErrorCode } from '@monkeyai/protocol'
-import { electronEnvironment } from './electron-environment.mjs'
+import { electronBinary, electronEnvironment } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -67,7 +67,7 @@ app.whenReady().then(async () => {
 `)
 
 try {
-  const child = spawn(require('electron'), [join(dir, 'main.cjs')], { env: electronEnvironment(), stdio: 'inherit' })
+  const child = spawn(electronBinary(), [join(dir, 'main.cjs')], { env: electronEnvironment(), stdio: 'inherit' })
   const timer = setTimeout(() => child.kill(), 25_000)
   try {
     const code = await new Promise((resolve, reject) => {

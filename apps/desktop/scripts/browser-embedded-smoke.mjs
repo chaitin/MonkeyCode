@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
-import { electronEnvironment } from './electron-environment.mjs'
+import { electronBinary, electronEnvironment } from './electron-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const { build } = createRequire(new URL('../../browser-extension/package.json', import.meta.url))('esbuild')
@@ -19,7 +19,7 @@ try {
   const entry = join(directory, 'main.cjs')
   const fixture = process.argv.includes('--focus') ? 'browser-focus.ts' : 'browser-embedded.ts'
   await build({ entryPoints: [fileURLToPath(new URL('./fixtures/' + fixture, import.meta.url))], outfile: entry, platform: 'node', format: 'cjs', bundle: true, external: ['electron'] })
-  const child = spawn(require('electron'), [entry, join(directory, 'profile')], { env: electronEnvironment(), stdio: 'inherit' })
+  const child = spawn(electronBinary(), [entry, join(directory, 'profile')], { env: electronEnvironment(), stdio: 'inherit' })
   const timer = setTimeout(() => child.kill(), 60_000)
   try { process.exitCode = (await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve) })) ?? 1 }
   finally { clearTimeout(timer) }
