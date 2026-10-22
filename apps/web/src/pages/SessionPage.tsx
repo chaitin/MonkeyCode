@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影、设计画布、工作区面板与账号设置。
- * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态。
+ * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -347,6 +347,7 @@ export function SessionPage() {
             <ConversationComposer
               ref={composerRef}
               appearance={view.design ? 'canvas' : 'default'}
+              selectedCanvasNodes={view.design && canvasSelection?.nodeIds.length ? canvasSelectedContentNodes(canvasDocument?.nodes ?? [], canvasSelection?.nodeIds ?? []).map(node => ({ id: node.id, title: node.title?.trim() || node.id, ...(node.type === 'text' && node.content.trim() ? { preview: node.content.replace(/\s+/g, ' ').trim().slice(0, 160) } : {}) })) : undefined}
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
               designControls={view.design && styleContextForPrimary(view.design.designType) ? <>

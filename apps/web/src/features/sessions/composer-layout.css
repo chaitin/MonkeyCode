@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开状态、内容区边界与全局设计变量。
- * [OUTPUT]: 提供顶部内容行、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。
+ * [OUTPUT]: 提供顶部内容行、实时画布选区提示、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。
  * [POS]: composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,29 @@
   flex-direction: column;
   width: 100%;
   min-height: 0;
+}
+.composer-canvas-selection {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.composer-canvas-selection-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.composer-canvas-selection-preview {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.composer-canvas-selection .composer-file {
+  min-width: 0;
+  max-width: 100%;
 }
 .composer-header-content {
   width: 100%;

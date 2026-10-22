@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮。
- * [POS]: 会话输入区入口；首页三行、会话两行，类型与附件共用顶部内容区，页面标记展开区域。
+ * [POS]: 会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
@@ -86,6 +86,7 @@ interface ComposerProps {
   activitySlot?: ReactNode
   pendingSlot?: ReactNode
   headerSlot?: ReactNode
+  selectedCanvasNodes?: { id: string; title: string; preview?: string }[]
   designControls?: ReactNode
   /** 输入框左下工具行的媒体模型选择；设计会话与普通会话都传 */
   mediaControls?: ReactNode
@@ -132,6 +133,7 @@ function ComposerBody({
   activitySlot,
   pendingSlot,
   headerSlot,
+  selectedCanvasNodes = [],
   designControls,
   mediaControls,
   appearance = 'default',
@@ -737,7 +739,7 @@ function ComposerBody({
               onPaste={onPaste}
               autoFocus
             />
-            {(canvasLayout || headerSlot || draft.editing || visibleFiles.length > 0) && (
+            {(canvasLayout || headerSlot || (!draft.editing && selectedCanvasNodes.length > 0) || draft.editing || visibleFiles.length > 0) && (
               <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
                 {canvasLayout && <Button
                   type="button"
@@ -753,6 +755,17 @@ function ComposerBody({
                 </Button>}
                 <div className="composer-header-content">
                   {headerSlot}
+                  {!draft.editing && selectedCanvasNodes.length > 0 && <div className="composer-canvas-selection" role="status" aria-live="polite">
+                    <ul className="composer-attachments" aria-label={t('composer.selectedCanvasNodes')}>
+                      {selectedCanvasNodes.map(node => <li key={node.id} className="composer-file" title={node.preview ? `${node.title}\n${node.preview}` : node.title}>
+                        <HugeiconsIcon icon={File01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
+                        <span className="composer-canvas-selection-text">
+                          <span className="composer-file-name">{node.title}</span>
+                          {node.preview && <span className="composer-canvas-selection-preview">{node.preview}</span>}
+                        </span>
+                      </li>)}
+                    </ul>
+                  </div>}
                   {draft.editing && <div className="composer-editing" role="status">
                     <span>{t('session.queue.editMessage')}</span>
                     <Button type="button" variant="ghost" size="icon-xs" disabled={submitting || picking} aria-label={t('session.queue.cancelEdit')} title={t('session.queue.cancelEdit')} onClick={cancelEditing}><HugeiconsIcon icon={Cancel01Icon} size={13} /></Button>
