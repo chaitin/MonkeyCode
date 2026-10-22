@@ -51,6 +51,7 @@ export async function exportSlideDeck(input: {
   mode: PptxExportMode
   saveDialog?: boolean
   reuseExisting?: boolean
+  confirmDifferences?: (validation: SlideDeckValidation) => Promise<boolean>
   onProgress?: (progress: PptxExportProgress) => void
 }): Promise<{ saved: boolean; slideCount: number; workspacePath: string; validation?: SlideDeckValidation; validationAccepted?: boolean }> {
   const fileName = `${(input.title || 'presentation').replace(/[\\/:*?"<>|\0]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'presentation'}.pptx`
@@ -63,13 +64,19 @@ export async function exportSlideDeck(input: {
   if (!accountId) throw new Error('account_unavailable')
   const prepared = await designCall<{ manifestPath: string; outputPath: string; slideCount: number }>('canvas_prepare_pptx', { sessionId: input.sessionId })
   input.onProgress?.({ phase: input.reuseExisting && input.saveDialog === false ? 'preparing' : 'validating', completed: 0, total: prepared.slideCount })
-  const saved = await host.exportSlideDeck({ accountId, sessionId: input.sessionId }, {
+  const scope = { accountId, sessionId: input.sessionId }
+  const request = {
     manifestPath: prepared.manifestPath,
     outputPath: prepared.outputPath,
     fileName,
     ...(input.saveDialog === false ? { saveDialog: false } : {}),
     ...(input.reuseExisting ? { reuseExisting: true } : {}),
-  })
+  }
+  let saved = await host.exportSlideDeck(scope, request)
   if (!saved.validation) throw new Error('pptx_layout_validation_unavailable')
+  if (input.saveDialog !== false && saved.validation.status === 'warning' && !saved.validationAccepted && input.confirmDifferences && await input.confirmDifferences(saved.validation)) {
+    saved = await host.exportSlideDeck(scope, { ...request, reuseExisting: true, acceptedWarningDigest: saved.validation.outputDigest })
+    if (!saved.validation) throw new Error('pptx_layout_validation_unavailable')
+  }
   return { saved: saved.saved, slideCount: saved.slideCount, workspacePath, validation: saved.validation, validationAccepted: saved.validationAccepted }
 }

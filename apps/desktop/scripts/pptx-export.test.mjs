@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PPTX 导出宿主源码和用 vm 执行脚本的 Electron 替身。
- * [OUTPUT]: 验证页面求值、报告独立失效与复检失败保留完整产物依赖、交付门禁及保存时产物替换防护。
+ * [OUTPUT]: 验证页面求值、报告独立失效与完整产物依赖；疑似差异由客户端接受同一摘要，交付门禁及保存时产物替换防护。
  * [POS]: 桌面可编辑 PPTX 导出的脚本执行边界回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -289,6 +289,34 @@ for (const state of ['passed', 'warning', 'failed', 'unavailable', 'report-chang
   assert.equal(await updated.current(), null, '原稿资源确实修改时不能盲目复用旧文件')
 })
 
+for (const status of ['passed', 'warning']) test(`download after repair saves the checked ${status} version without regenerating`, async t => {
+  const f = await deliveryFixture(t), destination = join(f.dir, 'download.pptx')
+  await writeFile(f.output, 'proofread editable pptx')
+  const validation = await validationFor(f.output, status), report = join(f.workspace, validation.reportPath)
+  await writeFile(report, 'final proofread report')
+  const cache = await nativeDeliveryCache(f)
+  await cache.capture(report)
+  assert.equal(await cache.commit(1, validation), true)
+  let saves = 0
+  const { exportSlideDeck } = fixture({
+    core: { exportEditablePptx: () => assert.fail('下载不应重新生成') },
+    validatePptxLayout: () => assert.fail('下载不应重复复检'),
+    dialog: { showMessageBox: () => assert.fail('不使用原生差异弹窗'), showSaveDialog: async () => { saves++; return { canceled: false, filePath: destination } } },
+  })
+  const request = { manifestPath: '.monkeyai/design/deck/slide-manifest.json', outputPath: 'presentation.pptx', fileName: 'deck.pptx', reuseExisting: true }
+  let result = await exportSlideDeck({}, f.workspace, request)
+  assert.equal(result.reused, true)
+  if (status === 'warning') {
+    assert.equal(saves, 0)
+    assert.equal(result.validationAccepted, false)
+    result = await exportSlideDeck({}, f.workspace, { ...request, acceptedWarningDigest: result.validation.outputDigest })
+  }
+  assert.equal(saves, 1)
+  assert.equal(result.saved, true)
+  assert.equal(result.validationAccepted, true)
+  assert.equal(await readFile(destination, 'utf8'), 'proofread editable pptx')
+})
+
 test('an output changed after checking cannot commit a successful validation', async t => {
   const f = await deliveryFixture(t)
   const cache = await f.create(), validation = await validationFor(f.output)
@@ -321,7 +349,7 @@ for (const status of ['failed', 'unavailable']) test(`${status} validation block
 test('suspected differences default to not saving, not silently accepting', async t => {
   const f = await deliveryFixture(t)
   let saves = 0
-  const { saveExported } = fixture({ dialog: { async showMessageBox(_owner, config) { assert.equal(config.defaultId, 0); assert.equal(config.cancelId, 0); assert.deepEqual(config.buttons, ['暂不保存', '接受差异并保存']); return { response: 0 } }, async showSaveDialog() { saves++; return { canceled: true } } } })
+  const { saveExported } = fixture({ dialog: { async showMessageBox() { assert.fail('差异确认不使用原生弹窗') }, async showSaveDialog() { saves++; return { canceled: true } } } })
   const result = await saveExported({}, f.output, 'deck.pptx', 1, true, await validationFor(f.output, 'warning'))
   assert.equal(result.saved, false)
   assert.equal(result.validationAccepted, false)
@@ -338,8 +366,9 @@ for (const status of ['passed', 'warning', 'failed', 'unavailable']) test(`previ
 
 test('only explicit acceptance can save the identical checked bytes despite suspected differences', async t => {
   const f = await deliveryFixture(t), destination = join(f.dir, 'download.pptx')
-  const { saveExported } = fixture({ dialog: { async showMessageBox() { return { response: 1 } }, async showSaveDialog() { return { canceled: false, filePath: destination } } } })
-  const result = await saveExported({}, f.output, 'deck.pptx', 1, true, await validationFor(f.output, 'warning'))
+  const { saveExported } = fixture({ dialog: { async showMessageBox() { assert.fail('差异确认不使用原生弹窗') }, async showSaveDialog() { return { canceled: false, filePath: destination } } } })
+  const validation = await validationFor(f.output, 'warning')
+  const result = await saveExported({}, f.output, 'deck.pptx', 1, true, validation, validation.outputDigest)
   assert.equal(result.saved, true)
   assert.equal(result.validationAccepted, true)
   assert.deepEqual(await readFile(destination), await readFile(f.output))
@@ -351,6 +380,21 @@ test('replacing the output while the save dialog is open cannot deliver unchecke
   const { saveExported } = fixture({ dialog: { async showSaveDialog() { await writeFile(f.output, 'replaced during save'); return { canceled: false, filePath: destination } } } })
   await assert.rejects(saveExported({}, f.output, 'deck.pptx', 1, true, validation), /pptx_validation_stale/)
   await assert.rejects(readFile(destination), /ENOENT/)
+})
+
+for (const status of ['passed', 'warning']) test(`accepting an old digest cannot save a newer ${status} file`, async t => {
+  const f = await deliveryFixture(t)
+  const { saveExported } = fixture({ dialog: { async showSaveDialog() { assert.fail('旧版本接受不能打开保存框') } } })
+  await assert.rejects(saveExported({}, f.output, 'deck.pptx', 1, true, await validationFor(f.output, status), '0'.repeat(64)), /pptx_validation_stale/)
+})
+
+for (const status of ['failed', 'unavailable']) test(`accepting a digest cannot bypass ${status} validation`, async t => {
+  const f = await deliveryFixture(t)
+  const validation = await validationFor(f.output, status)
+  const { saveExported } = fixture({ dialog: { async showSaveDialog() { assert.fail('不能绕过校验门禁') } } })
+  const result = await saveExported({}, f.output, 'deck.pptx', 1, true, validation, validation.outputDigest)
+  assert.equal(result.saved, false)
+  assert.equal(result.validationAccepted, false)
 })
 
 for (const status of ['warning', 'failed', 'unavailable']) test(`preview remains available with ${status} quality results and never prompts for acceptance`, async t => {

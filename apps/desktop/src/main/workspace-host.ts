@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
- * [OUTPUT]: 注册工作区原生接口；按工作台、会话和账号释放资源，按用户选择清空账号浏览数据。
+ * [OUTPUT]: 注册工作区原生接口，验证 PPTX 差异接受摘要；按工作台、会话和账号释放资源，按用户选择清空账号浏览数据。
  * [POS]: 工作区原生能力的装配层；运行目录由 runtime 确认，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -177,7 +177,8 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   handle('workspace:export-pptx', (args): [unknown, SlideDeckExportRequest] => {
     const request = args[1] as SlideDeckExportRequest | null
     if (!request || typeof request.manifestPath !== 'string' || typeof request.outputPath !== 'string' || typeof request.fileName !== 'string') throw new Error(ErrorCode.invalidPath)
-    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName, ...(request.saveDialog === false ? { saveDialog: false } : {}), ...(request.reuseExisting === true ? { reuseExisting: true } : {}) }]
+    if (request.acceptedWarningDigest !== undefined && (typeof request.acceptedWarningDigest !== 'string' || !/^[a-f0-9]{64}$/.test(request.acceptedWarningDigest))) throw new Error(ErrorCode.pptxValidationStale)
+    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName, ...(request.saveDialog === false ? { saveDialog: false } : {}), ...(request.reuseExisting === true ? { reuseExisting: true } : {}), ...(request.acceptedWarningDigest !== undefined ? { acceptedWarningDigest: request.acceptedWarningDigest } : {}) }]
   }, async (event, value, request) => exportSlideDeck(event, (await sessionWorkspace(value)).cwd, request))
   const browserScope = async (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),

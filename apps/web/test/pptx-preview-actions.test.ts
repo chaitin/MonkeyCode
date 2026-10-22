@@ -7,6 +7,28 @@ import { createSourceLoader } from './helpers/load-source.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import type { DeliveryPreviewAction } from '../src/features/workspace/DesignSurfaceNavigation.tsx'
 
+test('下载确认使用共享对话框展示全部问题并合并相同问题的页码', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({})
+  const { PptxDownloadDialog } = loader.load(loader.source('features/design-canvas/PptxDownloadDialog.tsx'))
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const answers: boolean[] = []
+  const issues = Array.from({ length: 10 }, (_, index) => ({ slide: index + 1, severity: 'warning', code: 'test', message: `待检查问题 ${index + 1}` }))
+  issues.push({ ...issues[0]!, slide: 11 })
+  await React.act(async () => root.render(React.createElement(PptxDownloadDialog, { validation: { checkedSlides: 11, totalSlides: 11, issues }, proofread: false, onConfirm: (value: boolean) => answers.push(value) })))
+  const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!
+  assert.ok(dialog.querySelector('[data-slot="alert-dialog-title"]'))
+  assert.match(dialog.textContent!, /下载前确认排版差异/)
+  assert.match(dialog.textContent!, /第 1、11 页/)
+  assert.match(dialog.textContent!, /待检查问题 10/, '不能像旧弹窗一样截断到前八条')
+  assert.equal(dialog.querySelectorAll('li').length, 10)
+  await React.act(async () => [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '返回检查')!.click())
+  assert.equal(answers[0], false)
+})
+
 for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailable', 'unchanged', 'running', 'draft'] as const) test(`PPT ${scenario} 使用统一通知，不向工具栏插入提示正文`, async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
@@ -30,7 +52,9 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
       input.onProgress?.({ phase: input.reuseExisting ? 'preparing' : 'validating', completed: 0, total: 11 })
       if (holdPreview && input.reuseExisting) await new Promise<void>(resolve => { finishPreview = resolve })
       if (scenario === 'preview-failed') throw new Error('preview_failed')
-      return { validation: { version: 1, status: scenario === 'unavailable' ? 'unavailable' : fixed ? 'passed' : 'warning', reportPath: 'internal/report.html', outputDigest: fixed ? 'fixed' : 'old', checkedSlides: 11, totalSlides: 11, issues: [{ slide: 11, severity: 'warning', code: 'layout', message: '文字越界' }] } }
+      const validation = { version: 1, status: scenario === 'unavailable' ? 'unavailable' : fixed ? 'passed' : 'warning', reportPath: 'internal/report.html', outputDigest: fixed ? 'fixed' : 'old', checkedSlides: 11, totalSlides: 11, issues: [{ slide: 11, severity: 'warning', code: 'layout', message: '文字越界' }] }
+      const accepted = input.saveDialog !== false && validation.status === 'warning' ? await input.confirmDifferences?.(validation) : validation.status === 'passed'
+      return { validation, validationAccepted: accepted, saved: input.saveDialog !== false && accepted }
     } },
     './CanvasNavigation': { CanvasNavigation: () => null },
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
@@ -123,6 +147,31 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
       await React.act(async () => finishPreview!())
       assert.equal(requests.at(-1).reuseExisting, true)
       assert.deepEqual(opened.map(file => file.path), ['presentation.pptx', 'presentation.pptx'])
+      holdPreview = false
+      await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('可编辑 PPTX'))!.click())
+      assert.equal(document.querySelector('[role="alertdialog"]'), null, '校对通过后直接下载，不再弹差异确认')
+      assert.equal(requests.at(-1).reuseExisting, true)
+      assert.match(notices.at(-1)!.message, /已保存通过排版检查/)
+    }
+    if (scenario === 'unchanged') {
+      const download = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('可编辑 PPTX'))!
+      const before = notices.length
+      await React.act(async () => download().click())
+      const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')!
+      assert.ok(dialog(), '下载差异使用共享客户端对话框')
+      assert.match(dialog().textContent!, /校对后仍有排版差异/)
+      assert.match(dialog().textContent!, /不是校对前的旧文件/)
+      assert.match(dialog().textContent!, /第 11 页/)
+      assert.equal(preview.disabled, true)
+      const dialogAction = (label: string) => [...dialog().querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!
+      await React.act(async () => dialogAction('返回检查').click())
+      assert.equal(document.querySelector('[role="alertdialog"]'), null)
+      assert.equal(notices.length, before, '取消不再追加误导性警告')
+      await React.act(async () => download().click())
+      await React.act(async () => dialogAction('接受差异并下载').click())
+      assert.equal(document.querySelector('[role="alertdialog"]'), null)
+      assert.match(notices.at(-1)!.message, /包含已确认的排版差异/)
+      assert.doesNotMatch(notices.at(-1)!.message, /通过排版检查/)
     }
     if (scenario === 'unavailable') {
       await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('可编辑 PPTX'))!.click())

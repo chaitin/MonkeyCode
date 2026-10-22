@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区导出清单、设计技能导出器和 Electron 离屏窗口。
- * [OUTPUT]: 生成可编辑 PPTX 并逐页校验，保存快照失效使用共享错误码；预览优先复用未变产物，不因报告失效重导出或重复复检，保存门禁独立。
+ * [OUTPUT]: 生成可编辑 PPTX 并逐页校验，客户端差异接受绑定同一文件摘要；预览优先复用未变产物，保存门禁独立且快照失效使用共享错误码。
  * [POS]: 桌面导出边界；校验文件路径并复用现有导出算法。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -153,7 +153,7 @@ async function exportSlideDeckNow(event: IpcMainInvokeEvent, cwdInput: string, r
     validation ??= { version: 1, status: 'unavailable', checkedSlides: 0, totalSlides: cachedSlides, outputDigest: createHash('sha256').update(await readFile(outputFile)).digest('hex'), reportPath: '', issues: [{ slide: 0, severity: 'warning', code: 'validation_unavailable', message: '当前预览复用已生成的 PPTX；排版报告不可用，需通过“校对排版”重新检查，不能将其标为通过。' }] }
     return { ...await saveExported(owner, outputFile, fileName, cachedSlides, false, validation), reused: true }
   }
-  if (cachedSlides !== null && validation && validation.status !== 'unavailable') return { ...await saveExported(owner, outputFile, fileName, cachedSlides, request.saveDialog !== false, validation), reused: true }
+  if (cachedSlides !== null && validation && validation.status !== 'unavailable') return { ...await saveExported(owner, outputFile, fileName, cachedSlides, request.saveDialog !== false, validation, request.acceptedWarningDigest), reused: true }
   const coreUrl = pathToFileURL(coreFile).href
   let core: { neutralizeSlideHtml(html: string): string; exportEditablePptx: (input: { manifestFile: string; output: string; openBrowser: (roots: { workspace: string; temp: string }) => Promise<{ openSourcePage: () => Promise<ExportPage>; openExportPage: () => Promise<ExportPage>; close: () => Promise<void> }> }) => Promise<{ slides: number; output: string }> }
   try {
@@ -187,7 +187,7 @@ async function exportSlideDeckNow(event: IpcMainInvokeEvent, cwdInput: string, r
     recorded = await cache.commit(exported.slides, validation)
   } catch {}
   if (!recorded) validation = { ...validation, status: 'unavailable', reportPath: '', issues: [...validation.issues, { slide: 0, severity: 'warning', code: 'validation_not_recorded', message: 'PPTX 已生成，可继续预览；校验记录未能保存或检查期间页面发生变化，不能将本轮标为通过。' }] }
-  return { ...await saveExported(owner, exported.output, fileName, exported.slides, request.saveDialog !== false, validation), reused: cachedSlides !== null }
+  return { ...await saveExported(owner, exported.output, fileName, exported.slides, request.saveDialog !== false, validation, request.acceptedWarningDigest), reused: cachedSlides !== null }
 }
 
 async function checkExportedPptx(input: Parameters<typeof validatePptxLayout>[0], slideCount: number): Promise<SlideDeckValidation> {
@@ -198,16 +198,13 @@ async function checkExportedPptx(input: Parameters<typeof validatePptxLayout>[0]
   }
 }
 
-async function saveExported(owner: BrowserWindow, outputFile: string, fileName: string, slideCount: number, saveDialog: boolean, validation: SlideDeckValidation): Promise<SlideDeckExportResult> {
+async function saveExported(owner: BrowserWindow, outputFile: string, fileName: string, slideCount: number, saveDialog: boolean, validation: SlideDeckValidation, acceptedWarningDigest?: string): Promise<SlideDeckExportResult> {
   const result = { saved: false, workspacePath: outputFile, slideCount, validation, validationAccepted: validation.status === 'passed' }
   if (!saveDialog || validation.status === 'failed' || validation.status === 'unavailable') return result
+  if (acceptedWarningDigest !== undefined && acceptedWarningDigest !== validation.outputDigest) throw new Error(ErrorCode.pptxValidationStale)
   if (validation.status === 'warning') {
-    const answer = await dialog.showMessageBox(owner, {
-      type: 'warning', title: 'PPTX 排版校验', message: '实际可编辑 PPTX 与 HTML 原稿存在疑似排版差异。',
-      detail: validation.issues.slice(0, 8).map(issue => `${issue.slide ? `第 ${issue.slide} 页：` : ''}${issue.message}`).join('\n'),
-      buttons: ['暂不保存', '接受差异并保存'], defaultId: 0, cancelId: 0, noLink: true,
-    })
-    if (answer.response !== 1) return result
+    // 差异确认使用客户端统一对话框；宿主只接受用户看到的同一版本。
+    if (acceptedWarningDigest !== validation.outputDigest) return result
     result.validationAccepted = true
   }
   const dialogResult = await dialog.showSaveDialog(owner, {

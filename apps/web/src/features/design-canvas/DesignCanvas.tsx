@@ -30,6 +30,8 @@ import { bounds, centerRect, fitView, fitSideEditorView, iframeViewportPoint, no
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
 import { registerDeliveryPreview } from './delivery-preview'
 import { repairSlideLayout } from './pptx-layout-repair'
+import type { SlideDeckValidation } from '@monkeyai/host-bridge'
+import { PptxDownloadDialog } from './PptxDownloadDialog'
 import { canExportSlideDeck, DELIVERY_PPTX, exportSlideDeck, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
@@ -579,6 +581,19 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const [pptxRepairStatus, setPptxRepairStatus] = useState<string | null>(null)
   const [repairingPptx, setRepairingPptx] = useState(false)
   const pptxRepair = useRef<AbortController | null>(null)
+  const lastPptxRepair = useRef<{ sessionId: string; report: SlideDeckValidation } | null>(null)
+  const [pptxDownloadConfirmation, setPptxDownloadConfirmation] = useState<{ sessionId: string; validation: SlideDeckValidation } | null>(null)
+  const pptxDownloadAnswer = useRef<((accepted: boolean) => void) | null>(null)
+  const answerPptxDownload = (accepted: boolean) => {
+    const answer = pptxDownloadAnswer.current
+    pptxDownloadAnswer.current = null
+    setPptxDownloadConfirmation(null)
+    answer?.(accepted)
+  }
+  useEffect(() => {
+    setPptxDownloadConfirmation(null)
+    return () => { pptxDownloadAnswer.current?.(false); pptxDownloadAnswer.current = null }
+  }, [sessionId])
   useEffect(() => () => { pptxRepair.current?.abort() }, [sessionId])
   const [pptxProgress, setPptxProgress] = useState<PptxExportProgress | null>(null)
   const pptxProgressLabel = pptxProgress?.phase === 'rendering'
@@ -981,7 +996,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     setRepairingPptx(true)
     setPptxRepairStatus(null)
     try {
-      await repairSlideLayout({
+      const report = await repairSlideLayout({
         signal: controller.signal,
         validate: async () => {
           const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode: 'editable', saveDialog: false })
@@ -995,6 +1010,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           else toast[kind](message)
         },
       })
+      if (!controller.signal.aborted && committedSessionId.current === sessionId) lastPptxRepair.current = { sessionId, report }
     } catch (error) {
       if (!controller.signal.aborted && committedSessionId.current === sessionId) notifyError(new Error(pptxExportError(error)), '排版校对已停止')
     } finally {
@@ -1010,10 +1026,19 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     setPptxProgress(null)
     try {
       if (mode === 'editable') {
-        const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, reuseExisting: true, onProgress: setPptxProgress })
+        let declined = false
+        const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, reuseExisting: true, onProgress: setPptxProgress, confirmDifferences: async validation => {
+          if (committedSessionId.current !== sessionId) return false
+          setPptxProgress(null)
+          setPptxDownloadConfirmation({ sessionId, validation })
+          const accepted = await new Promise<boolean>(resolve => { pptxDownloadAnswer.current = resolve })
+          declined = !accepted
+          return accepted
+        } })
         if (committedSessionId.current !== sessionId) return
+        if (declined) return
         if (result.validation && !result.validationAccepted && result.validation.status !== 'passed') { toast.warning('当前 PPTX 尚有排版问题或检查未完成，可使用“校对排版”处理。'); return }
-        toast.success(result.saved ? '已保存完成排版检查的可编辑 PPTX' : '当前可编辑 PPTX 及排版校验报告已保存在工作区')
+        if (result.saved) toast.success(result.validation?.status === 'warning' ? '已保存当前可编辑 PPTX，包含已确认的排版差异' : '已保存通过排版检查的可编辑 PPTX')
       } else {
         const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, onProgress: setPptxProgress })
         toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX（不可编辑版）` : `已生成 ${result.slideCount} 页 PPTX（不可编辑版），保存在工作区的 presentation.pptx`)
@@ -2787,6 +2812,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           </div>}
         </div>}
         {document && sourceChangesRoot && <ProductionSourceChanges root={sourceChangesRoot} document={document} disabled={productionSending || agentRunning || Boolean(textWorkflowDisabled)} onClose={() => setSourceChangesId(undefined)} onCreate={sourceChangesRoot.production!.kind === 'storyboard' ? () => { const root = sourceChangesRoot; setSourceChangesId(undefined); void startProduction(root.production!.source.nodeId) } : undefined} />}
+        {pptxDownloadConfirmation?.sessionId === sessionId && <PptxDownloadDialog validation={pptxDownloadConfirmation.validation} proofread={lastPptxRepair.current?.sessionId === sessionId && lastPptxRepair.current.report.outputDigest === pptxDownloadConfirmation.validation.outputDigest} onConfirm={answerPptxDownload} />}
         {error && !document && <div className="design-canvas-overlay is-error">{error}</div>}
       </div>
     </div>

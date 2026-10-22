@@ -16,6 +16,8 @@
 
 Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft 状态，当前会话运行时在原容器显示生成动效，类型不明确时写「产物生成中」，不依赖单次生图/裁剪/写文件工具忙闲，也不读取尚未提交的入口；停止或失败后保留「产物尚未完成」，提交后立即加载内容。已提交文件真正缺失仍报错，用户预建空容器不伪装生成中，PPT 草稿隐藏与导出门禁保持不变。回归见 `test/design-canvas-image-load.test.ts`。
 
+可编辑 PPTX 下载的疑似差异使用 `src/features/design-canvas/PptxDownloadDialog.tsx` 与共享 AlertDialog，不使用原生系统警告；显示全部问题并按页归组，明确同一文件的校对结束不等于检查通过。校对流程返回最终报告，下载确认只接受对应输出摘要；取消不追加误导性提示，文件变化不继承接受，检查通过不弹差异确认，失败/未完成不能接受绕过。跨会话或卸载关闭待确认请求，保存位置仍用系统文件选择框。
+
 `src/features/design-canvas/browser-export-pptx.ts` 的图片版与可编辑版导出共用受保护文件链接兜底，不因图片超过 workspace/read 内联上限而丢图；仅传顶层包装页给导出引擎，避免源页面的 section.slide 被重复计为一页；回归见 `test/browser-export-pptx.test.ts`。
 
 画布所有类型容器共用 `--canvas-node-ring` 描边层与 `--canvas-node-shadow` 装饰阴影，类型样式不得直接覆盖节点的 `box-shadow`。普通边框、选中/编辑态和缩放/旋转控制点保持屏幕 1px，水印/拖入高亮保留 1.5–2px 的固定屏幕线宽；使用逆缩放的无模糊阴影，不改回会先把小数线宽取整再随画布放大的 `outline` / `border`。空图片/HTML/视频容器的虚线用渐变伪元素绘制，框选、裁剪/切片辅助线、字幕编辑框与播放控件焦点描边、钢笔路径与擦除光标同样补偿画布缩放，视频全屏时重置逆缩放线宽；SVG 的 `non-scaling-stroke` 只能抵消内部坐标缩放，外层 CSS 缩放仍需逆缩放线宽。回归见 `test/canvas-selection.test.ts` 与独立运行的 `node apps/web/test/canvas-selection.browser.mjs`（需 Chromium/Chrome，覆盖 10%–800%、DPR 1/2、样式顺序与实际描边像素）。

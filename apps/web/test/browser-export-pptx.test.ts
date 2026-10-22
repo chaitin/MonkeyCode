@@ -113,7 +113,7 @@ function deliveryFixture(options: { kind?: string; validation?: SlideDeckValidat
   const nativeRequests: Record<string, unknown>[] = []
   const validation = options.validation === null ? undefined : options.validation ?? { version: 1, status: 'passed', checkedSlides: 1, totalSlides: 1, outputDigest: 'a'.repeat(64), reportPath: '.monkeyai/design/1/report.html', issues: [] }
   const loader = createSourceLoader({
-    '@/services/host': { host: { kind: options.kind ?? 'electron', exportSlideDeck: async (_scope: unknown, request: Record<string, unknown>) => { calls.native++; nativeRequests.push(request); return { saved: false, slideCount: 1, workspacePath: '/workspace/presentation.pptx', validation, validationAccepted: validation?.status === 'passed' } } } },
+    '@/services/host': { host: { kind: options.kind ?? 'electron', exportSlideDeck: async (_scope: unknown, request: Record<string, unknown>) => { calls.native++; nativeRequests.push(request); return { saved: request.acceptedWarningDigest !== undefined && request.acceptedWarningDigest === validation?.outputDigest, slideCount: 1, workspacePath: '/workspace/presentation.pptx', validation, validationAccepted: validation?.status === 'passed' || (request.acceptedWarningDigest !== undefined && request.acceptedWarningDigest === validation?.outputDigest) } } } },
     '@/services/design': { designCall: async (method: string) => { assert.equal(method, 'canvas_prepare_pptx'); calls.prepared++; return { manifestPath: '.monkeyai/design/1/slide-manifest.json', outputPath: 'presentation.pptx', slideCount: 1 } } },
     '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
     './browser-export-pptx': { exportSlideDeckInBrowser: async () => { calls.browser++; return { saved: true, slideCount: 1 } } },
@@ -143,6 +143,32 @@ test('preview requests existing delivery without claiming that cached files are 
   await f.exportSlideDeck({ ...deliveryInput, onProgress: (progress: { phase: string }) => phases.push(progress.phase) })
   assert.deepEqual(phases, ['validating'], '主动校对仍走整稿复检')
   assert.equal(f.nativeRequests[1]!.reuseExisting, undefined)
+})
+
+for (const accepted of [true, false]) test(`warning download forwards only the explicitly ${accepted ? 'accepted' : 'declined'} file digest`, async () => {
+  const validation: SlideDeckValidation = { version: 1, status: 'warning', checkedSlides: 1, totalSlides: 1, outputDigest: 'c'.repeat(64), reportPath: 'report.html', issues: [] }
+  const f = deliveryFixture({ validation })
+  let confirmations = 0
+  const result = await f.exportSlideDeck({ ...deliveryInput, saveDialog: true, reuseExisting: true, confirmDifferences: async (report: SlideDeckValidation) => {
+    confirmations++
+    assert.deepEqual(report, validation)
+    return accepted
+  } })
+  assert.equal(confirmations, 1)
+  assert.equal(f.nativeRequests.length, accepted ? 2 : 1)
+  assert.equal(f.nativeRequests[0]!.acceptedWarningDigest, undefined)
+  if (accepted) {
+    assert.equal(f.nativeRequests[1]!.acceptedWarningDigest, validation.outputDigest)
+    assert.equal(f.nativeRequests[1]!.reuseExisting, true)
+    assert.equal(f.calls.prepared, 1, '确认后保存同一份清单，不重建导出输入')
+  }
+  assert.equal(result.saved, accepted)
+})
+
+for (const status of ['passed', 'failed', 'unavailable'] as const) test(`${status} download does not ask the user to accept suspected differences`, async () => {
+  const f = deliveryFixture({ validation: { version: 1, status, checkedSlides: 1, totalSlides: 1, outputDigest: 'd'.repeat(64), reportPath: 'report.html', issues: [] } })
+  await f.exportSlideDeck({ ...deliveryInput, saveDialog: true, confirmDifferences: async () => assert.fail('此状态不可接受疑似差异') })
+  assert.equal(f.nativeRequests.length, 1)
 })
 
 test('a legacy host response cannot masquerade as a checked editable PPTX', async () => {
