@@ -4,6 +4,7 @@
 ;           更新时安装目录与临时目录不同卷，旧版卸载程序用安装目录旁边的临时目录，卸载完还原；
 ;           旧版卸载程序运行后失败即中止并照上游弹窗（静默安装也弹，带退出码），启动不了时照上游继续；
 ;           装上的 exe 文件版本或 app.asar 与本次构建不符时重新解压一次，仍不符就报错退出、不启动；
+;           核对通过后给安装目录追加 S-1-15-2-2 的可继承读取与执行，让 Chromium 沙箱子进程读得到程序文件（失败只记日志）；
 ;           各阶段写进 install.log；按安装器语言提供产品名 LangString。
 ; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程；快捷方式和卸载条目的名字交给上游按 LangString 处理。
 ; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -238,6 +239,7 @@ Var MonkeyAIIdentityFailedText
   ${EndIf}
   Push "identity-verified version=${MONKEYAI_VERSION_LOG} asar=${MONKEYAI_ASAR_LOG}"
   Call MonkeyAIInstallLog
+  Call MonkeyAIGrantSandboxAccess
   StrCpy $MonkeyAIValidated "1"
   Push "payload-verified"
   Call MonkeyAIInstallLog
@@ -558,6 +560,21 @@ Var MonkeyAIIdentityFailedText
     Pop $3
     Pop $2
     Pop $1
+    Pop $0
+  FunctionEnd
+
+  ; --- Chromium 的沙箱子进程（GPU 等）要靠「所有受限制的应用程序包」S-1-15-2-2 读取安装目录。Program Files 默认带这条，
+  ; 按用户安装或自选目录（%LOCALAPPDATA%\Programs、D:\…）多半没有，目录里还可能继承了已卸载应用留下的 S-1-15-2-* 条目：
+  ; GPU 进程初始化即断言退出（0x80000003），降级后照样崩，六次后整个应用退出（electron/electron#51761）。
+  ; 按 Electron 给安装器的要求（electron/electron#49143）只追加一条可继承的读取与执行，系统把它传播到目录里已有的文件；
+  ; 不删、不重置已有条目，失败只记日志 ---
+  Function MonkeyAIGrantSandboxAccess
+    Push $0
+    nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR" /grant *S-1-15-2-2:(OI)(CI)(RX) /C /Q'
+    Pop $0
+    Push "sandbox-acl result=$0"
+    Call MonkeyAIInstallLog
+    ClearErrors
     Pop $0
   FunctionEnd
 

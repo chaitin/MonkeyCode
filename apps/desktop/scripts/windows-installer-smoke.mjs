@@ -3,7 +3,7 @@
  * [OUTPUT]: 编译安装器；Windows 验证首次安装、可见完成状态、升级、失败提示及日志状态，
  *           以及阶段日志、同卷时不换临时目录、换过临时目录的升级（旧版卸载程序继承到它、装完还原并删掉目录）、
  *           挪过去的路径太长时不换、exe 与本次构建不符时重解后仍拒绝、旧版卸载失败即中止并弹出带退出码的错误框、
- *           卸载程序不见了照常升级。
+ *           卸载程序不见了照常升级；首次安装的目录带显式可继承的 S-1-15-2-2 读取与执行、目录里的 exe 继承到它。
  * [POS]: Windows 安装流程烟测；应用标识和名称均唯一，只安装临时替身，不调用签名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -183,6 +183,18 @@ function installLog() {
   return readFileSync(logPath).toString('utf16le')
 }
 
+const READ_AND_EXECUTE = 0x200a9
+
+/** 路径上 S-1-15-2-2（所有受限制的应用程序包）的允许条目；按 SID 读，不依赖系统语言里的账户名 */
+async function sandboxRules(path) {
+  const script = "$ErrorActionPreference = 'Stop'; (Get-Acl -LiteralPath $env:MONKEYAI_ACL_PATH).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-15-2-2' -and $_.AccessControlType -eq 'Allow' } | ForEach-Object { '{0}|{1}|{2}' -f [int]$_.FileSystemRights, $_.InheritanceFlags, $_.IsInherited }"
+  const { stdout } = await exec(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, MONKEYAI_ACL_PATH: path }, windowsHide: true, timeout: 30_000 })
+  return stdout.split(/\r?\n/).filter(Boolean).map(line => {
+    const [rights, inheritance, inherited] = line.split('|')
+    return { readAndExecute: (Number(rights) & READ_AND_EXECUTE) === READ_AND_EXECUTE, inheritance, inherited: inherited === 'True' }
+  })
+}
+
 /** 各阶段都在日志里，且按给出的顺序 */
 function assertStages(log, stages) {
   assert.deepEqual(stages.filter(stage => !log.includes(stage)), [], log)
@@ -258,6 +270,12 @@ try {
     assert.equal(readFileSync(freshProbe, 'utf8'), '\r\n', '首次安装保留完成页，按默认选项启动一次且不带升级标志')
     assert.match(installLog(), /begin requested-progress=0/)
     assert.doesNotMatch(installLog(), /progress-visible|update-complete|launch-result=/)
+    // 中文、空格目录上有显式、可继承的沙箱读取与执行，目录里已解压的 exe 继承到它
+    assert.match(installLog(), /sandbox-acl result=0/)
+    const directoryRules = await sandboxRules(freshInstall)
+    assert.ok(directoryRules.some(rule => rule.readAndExecute && !rule.inherited && rule.inheritance === 'ContainerInherit, ObjectInherit'), JSON.stringify(directoryRules))
+    const exeRules = await sandboxRules(join(freshInstall, executableName))
+    assert.ok(exeRules.some(rule => rule.readAndExecute && rule.inherited), JSON.stringify(exeRules))
     await uninstallFixture()
 
     // /D 必须最后，NSIS 会将余下的命令行作为完整目录，包括空格和中文。
@@ -279,7 +297,7 @@ try {
       ...(sameVolume ? ['update-temp skipped reason=same-volume'] : ['update-temp redirected']),
       'closing-old-version', 'old-version-closed', 'uninstall-old-version scope=SHELL_CONTEXT result=ok',
       ...(sameVolume ? [] : ['update-temp restored']),
-      'files-installed', 'identity-verified version=1.0.1.0 asar=ok', 'payload-verified',
+      'files-installed', 'identity-verified version=1.0.1.0 asar=ok', 'sandbox-acl result=0', 'payload-verified',
     ])
     if (sameVolume) assert.doesNotMatch(active, /update-temp restored/)
     assert.match(active, /update-complete/)

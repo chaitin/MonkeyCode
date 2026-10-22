@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖 Windows 夹具、两版安装配置、共享品牌宏、electron-builder 的语言表与 NSIS 模板。
  * [OUTPUT]: 验证 .ps1 是带 BOM 的 UTF-8、没有不生效的 \u 转义，.nsi 的 Quit 前都显式设了退出码，产品名 LangString 覆盖打包的每种语言，
- *           安装扩展挂靠的上游钩子、宏、变量与插入顺序仍在；卸载失败的弹窗、版本核对的约定；两版安装器更新时换临时目录、装完还原。
+ *           安装扩展挂靠的上游钩子、宏、变量与插入顺序仍在；卸载失败的弹窗、版本核对的约定；核对后只追加安装目录的沙箱读取权限；
+ *           两版安装器更新时换临时目录、装完还原。
  * [POS]: 两版 Windows 安装器的静态回归；原生编译与安装验证由各自 smoke 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -151,6 +152,21 @@ test('安装扩展：卸载程序运行失败才中止并照上游弹窗，期�
   assert.doesNotMatch(check, /\$appExe/)
   assert.match(extension, /!ifdef PRODUCT_FILENAME\s+!define \/redef MONKEYAI_PAYLOAD_ARGS `\$\{MONKEYAI_PAYLOAD_ARGS\} "--exe=\$\{PRODUCT_FILENAME\}\.exe"`/)
   assert.match(extension, /IntOp \$2 \$1 & \$\{MONKEYAI_EXPECTED_VERSION_LS_MASK\}/)
+})
+
+test('安装扩展：核对通过后给安装目录追加 S-1-15-2-2 的可继承读取与执行，只追加、失败不挡安装', () => {
+  const extension = readFileSync(join(directory, 'windows-installer.nsh'), 'utf8')
+  const install = extension.slice(extension.indexOf('!macro customInstall\n'), extension.indexOf('!macroend', extension.indexOf('!macro customInstall\n')))
+  // 文件核对通过之后、标记已校验（随后启动应用）之前
+  assert.match(install, /Push "identity-verified [^\n]+\n\s+Call MonkeyAIInstallLog\n\s+Call MonkeyAIGrantSandboxAccess\n\s+StrCpy \$MonkeyAIValidated "1"/)
+  const start = extension.indexOf('Function MonkeyAIGrantSandboxAccess')
+  assert.ok(start > extension.indexOf('!macro customHeader') && start < extension.lastIndexOf('!endif'), '只定义在安装器专用块里')
+  const grant = extension.slice(start, extension.indexOf('FunctionEnd', start))
+  // 无窗口执行系统目录里的 icacls；不加 /T：可继承条目由系统传播到已有文件，不给每个文件写显式条目
+  assert.match(grant, /nsExec::Exec '"\$SYSDIR\\icacls\.exe" "\$INSTDIR" \/grant \*S-1-15-2-2:\(OI\)\(CI\)\(RX\) \/C \/Q'/)
+  // 只追加：不重置、不替换、不删除用户目录上已有的条目；失败不中止、不弹窗
+  assert.doesNotMatch(grant, /\/reset|\/grant:r|\/remove|\/inheritance|\/T\b|Quit|Abort|MessageBox|SetErrorLevel/)
+  assert.match(grant, /Pop \$0\s+Push "sandbox-acl result=\$0"\s+Call MonkeyAIInstallLog\s+ClearErrors/)
 })
 
 test('两版安装器更新时换临时目录：初始化时换（提权后的内层实例也经过），所有卸载做完、打开应用之前还原', () => {
