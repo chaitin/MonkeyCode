@@ -48,6 +48,7 @@ import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
 import { bindRuntimeTarget, releaseRuntimeTarget, runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
 import { setupDeviceAccess } from './device-access'
+import { setupRuntimeInstaller } from './runtime-installer'
 import { setupAccountRequests } from './account-requests'
 import { setupDeviceDirectory } from './device-directory'
 import { deviceSession } from './device-session'
@@ -456,6 +457,7 @@ function onReady(): void {
   setupBrowserControl(platform.features.browserControl)
   setupRuntime({ webOrigin: webOrigin(webDevUrl), WebSocket: platform.WebSocket, browserControl: platform.features.browserControl })
   setupDeviceAccess()
+  setupRuntimeInstaller()
   setupAccountRequests()
   setupDeviceDirectory({
     open: (target, newWindow) => workbenches.open(target, newWindow),

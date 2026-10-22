@@ -11,6 +11,7 @@
 - `ui-scale.test.mjs`：默认 100%、六档恢复、跨工作台和预览同步、导航重新应用、重复注册与销毁回收。
 - `ui-scale-smoke.mjs`：真实 Electron 22/现代版在六档缩放和三种模拟 DPI 下核对标题栏占位、原生视图边界和逻辑视口、新页面恢复、导出分区隔离；命令为 `node apps/desktop/scripts/ui-scale-smoke.mjs`，仅写临时目录，本机内核结果不替代 Win7 实机验收。
 
+- `runtime-installer.test.mjs`：发行签名、下载可达性和目标能力；真实 shell 验证参数引用与校验失败不执行。
 - `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
 
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。

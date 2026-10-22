@@ -59,6 +59,13 @@ try {
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
   assert.equal(await page.getByRole('dialog').count(), 1, 'opening a device leaves Settings open')
   await page.screenshot({ animations: 'disabled', path: join(output, 'application-settings.png') })
+  await page.getByRole('button', { name: '设备', exact: true }).click()
+  await page.getByRole('button', { name: '添加设备', exact: true }).click()
+  await page.getByRole('button', { name: /Linux 服务器/ }).click()
+  await page.getByText('此客户端尚未配置服务器安装下载，请联系管理员。', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '复制安装命令', exact: true }).count(), 0)
+  await page.screenshot({ animations: 'disabled', path: join(output, 'add-linux-server.png') })
+  await page.getByRole('button', { name: '刷新设备列表', exact: true }).click()
   await page.getByRole('dialog').locator('button[aria-label]').first().click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
 

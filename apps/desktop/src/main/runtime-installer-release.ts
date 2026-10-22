@@ -1,0 +1,134 @@
+/**
+ * [INPUT]: 依赖宿主注入的 fetch、可信发行公钥、公开账号目标和 Node crypto。
+ * [OUTPUT]: 验证单文件发行清单与下载入口，生成有固定摘要的 POSIX 安装命令。
+ * [POS]: 安装入口的纯协议边界；不读取 OAuth，不执行命令，不信任 renderer 提供的 URL。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { createPublicKey, verify } from 'node:crypto'
+import type { RuntimeInstallOffer, RuntimeInstallReason } from '@monkeyai/host-bridge'
+import type { DesktopPlatform } from '../platform'
+
+export interface RuntimeDistribution { base: string; keys: Record<string, string> }
+export interface InstallTarget { server: string; serverId: string; userId: string }
+type Fetch = DesktopPlatform['fetch']
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
+const MAX_DOCUMENT = 96 * 1024
+
+export class RuntimeInstallError extends Error {
+  constructor(readonly reason: RuntimeInstallReason) { super(reason) }
+}
+const invalid = (): never => { throw new RuntimeInstallError('invalid_release') }
+
+export async function readInstallDocument(url: string, fetch: Fetch): Promise<unknown> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 10_000)
+  try {
+    const response = await fetch(url, { signal: controller.signal, redirect: 'error', cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/json' } })
+    if (!response.ok) { await response.body?.cancel(); throw new RuntimeInstallError(response.status === 404 ? 'not_published' : 'network_error') }
+    if (!response.body || Number(response.headers.get('content-length') ?? 0) > MAX_DOCUMENT) { await response.body?.cancel(); return invalid() }
+    const reader = response.body.getReader(), chunks: Uint8Array[] = []
+    let size = 0
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > MAX_DOCUMENT) { await reader.cancel(); return invalid() }
+        chunks.push(value)
+      }
+    } finally { reader.releaseLock() }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+  } catch (error) {
+    if (error instanceof RuntimeInstallError) throw error
+    throw new RuntimeInstallError('network_error')
+  } finally { clearTimeout(timeout) }
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid()
+  return value as Record<string, unknown>
+}
+
+function bytes(value: unknown, max: number): Buffer {
+  if (typeof value !== 'string' || value.length > max * 2) return invalid()
+  const decoded = Buffer.from(value, 'base64')
+  if (decoded.length > max || decoded.toString('base64') !== value) return invalid()
+  return decoded
+}
+
+export function verifyInstallOffer(raw: unknown, config: RuntimeDistribution, target: InstallTarget, now = Date.now()): RuntimeInstallOffer {
+  if (!uuid.test(target.serverId) || !uuid.test(target.userId)) return invalid()
+  const envelope = object(raw)
+  if (typeof envelope.keyId !== 'string' || !Object.hasOwn(config.keys, envelope.keyId)) return invalid()
+  const payload = bytes(envelope.payload, 64 * 1024), signature = bytes(envelope.signature, 64)
+  const publicKey = createPublicKey(config.keys[envelope.keyId]!)
+  if (publicKey.asymmetricKeyType !== 'ed25519' || signature.length !== 64 || !verify(null, payload, publicKey, signature)) return invalid()
+  const manifest = object(JSON.parse(payload.toString('utf8')) as unknown)
+  if (manifest.schema !== 1 || typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version)) return invalid()
+  const created = typeof manifest.createdAt === 'string' ? Date.parse(manifest.createdAt) : NaN
+  const expires = typeof manifest.expiresAt === 'string' ? Date.parse(manifest.expiresAt) : NaN
+  if (!Number.isFinite(created) || !Number.isFinite(expires) || expires <= created || expires - created > 180 * 86400_000 || created > now + 300_000) return invalid()
+  if (expires <= now) throw new RuntimeInstallError('release_expired')
+  if (!Array.isArray(manifest.artifacts) || manifest.artifacts.length !== 1) return invalid()
+  const artifact = object(manifest.artifacts[0])
+  if (artifact.os !== 'linux' || artifact.arch !== 'x64' || artifact.path !== `${manifest.version}/linux/x64/monkeyai-runtime` || typeof artifact.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Number.isSafeInteger(artifact.size) || (artifact.size as number) < 1 || (artifact.size as number) > 1024 ** 3) return invalid()
+  const base = new URL(config.base), url = new URL(artifact.path as string, base)
+  if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password || base.search || base.hash || !base.pathname.endsWith('/') || url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return invalid()
+  const server = new URL(target.server)
+  if (!['https:', 'http:'].includes(server.protocol) || server.username || server.password || server.search || server.hash) return invalid()
+  const result = { available: true as const, version: manifest.version, url: url.href, sha256: artifact.sha256, size: artifact.size as number, ...target }
+  return { ...result, command: installationCommand(result), localCommand: localInstallationCommand(result) }
+}
+
+const quote = (value: string): string => "'" + value.replace(/'/g, "'\\''") + "'"
+
+export function installationCommand(offer: Omit<RuntimeInstallOffer, 'command' | 'localCommand'>): string {
+  const setup = `setup --server ${quote(offer.server)} --server-id ${quote(offer.serverId)} --user ${quote(offer.userId)}`
+  return [
+    '(', '  set -eu',
+    '  [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || { echo "Linux x64 is required" >&2; exit 1; }',
+    '  command -v curl >/dev/null && command -v sha256sum >/dev/null',
+    '  runtime_install_dir="$(mktemp -d)"',
+    '  trap \'rm -rf "$runtime_install_dir"\' EXIT',
+    `  curl --fail --silent --show-error --retry 2 --connect-timeout 15 --max-time 300 --max-filesize ${offer.size} --output "$runtime_install_dir/monkeyai-runtime" ${quote(offer.url)}`,
+    `  printf '%s  %s\\n' ${quote(offer.sha256)} "$runtime_install_dir/monkeyai-runtime" | sha256sum --check --status`,
+    '  chmod 700 "$runtime_install_dir/monkeyai-runtime"',
+    '  if [ "$(id -u)" -eq 0 ]; then',
+    `    "$runtime_install_dir/monkeyai-runtime" ${setup}`,
+    '  else',
+    `    sudo -- "$runtime_install_dir/monkeyai-runtime" ${setup}`,
+    '  fi', ')',
+  ].join('\n')
+}
+
+function localInstallationCommand(offer: Omit<RuntimeInstallOffer, 'command' | 'localCommand'>): string {
+  return `printf '%s  %s\\n' ${quote(offer.sha256)} monkeyai-runtime | sha256sum --check --status && chmod 700 ./monkeyai-runtime && sudo ./monkeyai-runtime setup --server ${quote(offer.server)} --server-id ${quote(offer.serverId)} --user ${quote(offer.userId)}`
+}
+
+export async function loadInstallOffer(config: RuntimeDistribution, target: InstallTarget, fetch: Fetch): Promise<RuntimeInstallOffer> {
+  if (!config.base) throw new RuntimeInstallError('download_not_configured')
+  if (!Object.keys(config.keys).length) throw new RuntimeInstallError('signing_not_configured')
+  const raw = await readInstallDocument(new URL('channels/stable.json', config.base).href, fetch)
+  let offer: RuntimeInstallOffer
+  try { offer = verifyInstallOffer(raw, config, target) } catch (error) {
+    if (error instanceof RuntimeInstallError) throw error
+    return invalid()
+  }
+  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 10_000)
+  try {
+    const response = await fetch(offer.url, { method: 'HEAD', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+    await response.body?.cancel()
+    if (!response.ok) throw new RuntimeInstallError(response.status === 404 ? 'not_published' : 'network_error')
+    const size = response.headers.get('content-length')
+    if (size !== null && Number(size) !== offer.size) return invalid()
+    return offer
+  } catch (error) {
+    if (error instanceof RuntimeInstallError) throw error
+    throw new RuntimeInstallError('network_error')
+  } finally { clearTimeout(timeout) }
+}
+
+export function validateInstallServer(raw: unknown, target: InstallTarget): void {
+  const value = object(raw), runtime = object(value.monkeyai_runtime), features = object(runtime.features)
+  if (typeof value.issuer !== 'string' || value.issuer.replace(/\/$/, '') !== target.server.replace(/\/$/, '') || runtime.server_id !== target.serverId || features.device_grant !== true || features.runtime_relay !== true || !Array.isArray(value.grant_types_supported) || !value.grant_types_supported.includes('urn:ietf:params:oauth:grant-type:device_code') || typeof value.device_authorization_endpoint !== 'string' || new URL(value.device_authorization_endpoint).origin !== new URL(target.server).origin) throw new RuntimeInstallError('server_unsupported')
+}

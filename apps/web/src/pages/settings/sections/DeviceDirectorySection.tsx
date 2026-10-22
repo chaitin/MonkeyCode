@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主设备目录、当前账号与启动时已确认的固定窗口目标。
- * [OUTPUT]: 提供设备状态列表与「打开设备」入口；远程设备在独立窗口打开，本机仅展示状态，设置页保留。
+ * [OUTPUT]: 提供设备添加、状态列表与打开入口；远程设备在独立窗口打开，本机仅展示状态，设置页保留。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import { useAuth } from '@/entities/account/store'
 import { host, windowTarget } from '@/services/host'
 import { RemoteAccessSection } from './RemoteAccessSection'
 import { errorMessage } from '@/shared/errors'
+import { AddDeviceDialog } from './AddDeviceDialog'
 
 
 export function DeviceDirectorySection() {
@@ -55,7 +56,7 @@ export function DeviceDirectorySection() {
     <section className="space-y-3 border-t pt-5">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-medium">{t('settings.devices.otherDevices')}</h3>
-        <Button variant="outline" size="sm" disabled={loading} onClick={() => { void refresh() }}>{t('settings.remoteAccess.refresh')}</Button>
+        <div className="flex gap-2"><AddDeviceDialog key={scope} onRefresh={() => { void refresh() }} /><Button variant="outline" size="sm" disabled={loading} onClick={() => { void refresh() }}>{t('settings.remoteAccess.refresh')}</Button></div>
       </div>
       {failure && <p role="alert" className="text-sm text-destructive">{failureText(failure)}</p>}
       {loading && <p role="status" className="text-sm text-muted-foreground">{t('settings.devices.loading')}</p>}

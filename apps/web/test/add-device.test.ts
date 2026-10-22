@@ -1,0 +1,77 @@
+/**
+ * [INPUT]: 依赖真实添加设备组件、React DOM、账号 store 与宿主发行结果。
+ * [OUTPUT]: 验证未发布状态不生成命令、复制/离线下载流程及旧账号响应隔离。
+ * [POS]: 设备添加的交互回归；弹窗原语替换为 DOM，业务组件保持真实。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as React from 'react'
+import { create } from 'zustand'
+import type { RuntimeInstallAvailability, RuntimeInstallOffer } from '@monkeyai/host-bridge'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+const dom = createMarkdownDom()
+const { createRoot } = await import('react-dom/client')
+after(() => dom.close())
+
+const offer: RuntimeInstallOffer = { available: true, version: '26.1019.7', url: 'https://download.test/runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: 'server', userId: 'user', command: 'online installation command', localCommand: 'offline installation command' }
+
+async function fixture(t: import('node:test').TestContext, response: () => Promise<RuntimeInstallAvailability>) {
+  const account = create(() => ({ account: { id: 'account-a', user: { id: 'user-a', name: 'User A' }, server: { url: 'http://server.test' } } }))
+  const copied: string[] = [], downloads: unknown[] = []
+  let refreshes = 0
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
+  const Plain = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@/entities/account/store': { useAuth: account },
+    '@/services/host': { host: { devices: { installation: response, downloadInstaller: async (release: unknown) => { downloads.push(release); return { saved: true } } } } },
+    '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/dialog': { Dialog: ({ open, children }: React.PropsWithChildren<{ open: boolean }>) => open ? React.createElement('div', { role: 'dialog' }, children) : null, DialogContent: Plain, DialogHeader: Plain, DialogFooter: Plain, DialogTitle: Plain, DialogDescription: Plain },
+  })
+  const View = loader.load(loader.source('pages/settings/sections/AddDeviceDialog.tsx')).AddDeviceDialog
+  function Wrapper() { const id = account(state => state.account.id); return React.createElement(View, { key: id, onRefresh: () => { refreshes++ } }) }
+  const node = document.createElement('div'); document.body.append(node)
+  const root = createRoot(node)
+  await React.act(async () => root.render(React.createElement(Wrapper)))
+  t.after(async () => { await React.act(async () => root.unmount()); node.remove() })
+  const click = async (key: string) => {
+    const button = [...node.querySelectorAll('button')].find(button => button.textContent?.startsWith(key))
+    assert.ok(button, `missing button: ${key}`)
+    await React.act(async () => { button.click() })
+  }
+  await click('settings.devices.add')
+  return { node, click, copied, downloads, account, refreshes: () => refreshes }
+}
+
+test('unpublished installer explains the missing release and has no actionable command', async t => {
+  const f = await fixture(t, async () => ({ available: false, reason: 'not_published' }))
+  await f.click('settings.devices.install.linux')
+  assert.match(f.node.textContent ?? '', /settings.devices.install.reasons.not_published/)
+  assert.equal(f.node.querySelector('pre'), null)
+  assert.equal([...f.node.querySelectorAll('button')].some(button => button.textContent === 'settings.devices.install.copy'), false)
+})
+
+test('copying and downloading keep the selected release; offline command uses the transferred file', async t => {
+  const f = await fixture(t, async () => offer)
+  await f.click('settings.devices.install.linux')
+  await f.click('settings.devices.install.copy')
+  assert.deepEqual(f.copied, [offer.command])
+  await f.click('settings.devices.install.download')
+  assert.deepEqual(f.downloads, [{ version: offer.version, sha256: offer.sha256 }])
+  await f.click('settings.devices.install.copy')
+  assert.deepEqual(f.copied, [offer.command, offer.localCommand])
+  await f.click('settings.devices.install.refresh')
+  assert.equal(f.refreshes(), 1)
+})
+
+test('changing accounts closes the old flow and discards its late installation command', async t => {
+  let resolve!: (value: RuntimeInstallAvailability) => void
+  const f = await fixture(t, () => new Promise(done => { resolve = done }))
+  await f.click('settings.devices.install.linux')
+  await React.act(async () => { f.account.setState(state => ({ account: { ...state.account, id: 'account-b', user: { id: 'user-b', name: 'User B' } } })) })
+  await React.act(async () => { resolve(offer) })
+  assert.equal(f.node.querySelector('[role=dialog]'), null)
+  assert.equal(f.node.querySelector('pre'), null)
+})

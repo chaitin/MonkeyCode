@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖兼容入口、共享主进程、PPTX/独立截图禁用适配器、Rollup 语法树与固定 Electron 22。
- * [OUTPUT]: 构建 Node 16.17 目标的 main/preload，从模块图和产物加载语句拒绝现代图像原生依赖。
- * [POS]: Win7 构建边界；PPTX 实现在解析时替换，避免关闭的能力在启动时加载 sharp。
+ * [INPUT]: 依赖兼容入口、共享主进程、PPTX/独立截图禁用适配器、Rollup 语法树、发行公钥与固定 Electron 22。
+ * [OUTPUT]: 构建 Node 16.17 的 main/preload，嵌入公开下载配置，从模块图和产物加载语句拒绝现代图像原生依赖。
+ * [POS]: Win7 构建边界；禁用能力在解析时替换，避免启动时加载 sharp。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import { resolve } from 'node:path'
 import { normalizePath, type Plugin } from 'vite'
+import { runtimeInstallerConfig } from '../../scripts/runtime-installer-config.mjs'
 
 const bundled = ['@monkeyai/host-bridge', '@monkeyai/capability-kit']
 
@@ -71,6 +72,7 @@ function win7Capabilities(): Plugin {
 
 export default defineConfig({
   main: {
+    define: { __MONKEYAI_RUNTIME_DISTRIBUTION__: JSON.stringify(runtimeInstallerConfig()) },
     build: { target: 'node16.17', outDir: 'out/main', rollupOptions: { input: { index: resolve(__dirname, 'src/main.ts'), application: resolve(__dirname, '../desktop/src/main/index.ts') }, external: ['bufferutil', 'utf-8-validate'], output: { format: 'cjs' } } },
     plugins: [win7Capabilities(), externalizeDepsPlugin({ exclude: bundled })],
   },

@@ -6,6 +6,17 @@
  */
 export const settingsZh = {
   devices: {
+    add: '添加设备',
+    install: {
+      account: '使用账号 {{name}} · {{server}}', desktop: '另一台电脑', desktopDescription: 'Windows / macOS Desktop', linux: 'Linux 服务器', linuxDescription: '无需桌面环境，安装后持续运行',
+      desktopSteps: '在另一台电脑安装 Desktop，登录同一服务端和账号，在“设置 → 设备”开启远程访问，然后回来刷新设备列表。',
+      checking: '正在检查安装文件和服务器支持…', retry: '重试', back: '返回', refresh: '刷新设备列表',
+      run: '使用日常工作的账号，在 Linux x64 服务器终端执行安装命令；安装期间通过 sudo 获取权限。', transfer: '将下载文件传到服务器并命名为 monkeyai-runtime，在文件所在目录执行安装命令。',
+      authorize: '按终端显示的地址和设备码，在自己的浏览器确认账号与设备授权。', finish: '终端提示已上线后，刷新设备列表即可打开。安装完成后可以断开 SSH。',
+      copy: '复制安装命令', copied: '已复制', download: '下载安装文件', downloading: '正在下载…', showCommand: '查看安装命令',
+      failed: '暂时无法获取安装信息，请重试。', copyFailed: '复制失败，可以展开安装命令后手动复制。', downloadFailed: '安装文件下载或校验失败，请重试。',
+      reasons: { download_not_configured: '此客户端尚未配置服务器安装下载，请联系管理员。', signing_not_configured: '此客户端尚未配置安装文件校验信息，请联系管理员更新客户端。', not_published: '服务器安装文件尚未发布，请稍后重试。', invalid_release: '安装文件信息校验未通过，请重试或联系管理员。', release_expired: '安装版本信息已过期，请稍后刷新。', server_unsupported: '当前服务端尚未支持独立设备授权，请先更新服务端。', network_error: '无法读取安装文件信息，请检查网络后重试。' },
+    },
     switchDevice: '切换设备，当前为{{name}}', chooseDevice: '切换设备', manage: '管理设备…',
     executionDevice: '执行设备', open: '打开设备', savedOnDevice: '会话和文件保存在该设备',
     otherDevices: '账号下的设备', loading: '正在读取设备…', empty: '还没有可访问的设备。请在另一台电脑登录并开启远程访问。', failed: '暂时无法连接设备，请刷新状态后重试。', failedWithCode: '暂时无法连接设备，请刷新状态后重试。错误代码 {{code}}', opening: '正在打开…',

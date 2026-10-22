@@ -38,6 +38,7 @@ if (params.has('devices')) {
   const remote: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000004', transport: 'relay', name: 'Windows 工作站' }
   const record = (action: unknown) => { document.documentElement.dataset.deviceAction = JSON.stringify(action) }
   window.monkeyai.devices = {
+    ...createBrowserHost().devices,
     target: async () => params.get('device') === 'win' ? remote : local,
     list: async () => ({ supported: true, serverId: common.serverId, devices: [
       { target: local, platform: 'mac', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },

@@ -12,11 +12,97 @@ OhMyAgent 的 `4333966` 已实现按执行轮次取消，当前锁定提交 `050
 
 此前“等待引擎交付”已不适用于当前源码。执行设备必须运行包含新引擎的版本；仅更新控制端无法补齐能力。当前验证使用本机签名租约和模型服务，没有新增正式中转、Mac/Win 安装包或双机 UI 验收记录。运行命令与交付边界见[条件取消交付状态](OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md)。
 
+### 2026-10-22：当前交付状态复核
+
+只读发现请求返回 200，115 现已声明 `terminal_ws=true`，同时保留设备证明、独立授权、托管发布、中转和会话目录能力。该声明不代替真实终端、撤销和预算验收。正式 runtime 下载频道 `https://release.monkeycode-ai.com/public/monkeyai/desktop/runtime/channels/stable.json` 仍返回 404；设备页代码与签名发布脚本已实现，正式下载安装尚未交付。
+
+### 2026-10-22：安装冲突诊断
+
+用户执行本地包 upgrade 返回 `installation_target_conflict`。随后提供的记录确认活动包摘要前缀为 `39bcf4a05167`，account 只有 UID/GID；软链接匹配该版本，记录和 unit 均为 root:root 0600。新版拒绝缺少用户名、HOME 与 shell 的旧记录。用户决定卸载旧测试版后全新安装，不做旧格式兼容或数据迁移；兼容实现未加入代码。
+
+本次补充失败路径与条件；JSON 保留原 reason，增加 path/details。拒绝条件不变，不自动补写账号、不迁移数据。部署回归覆盖旧账号字段、未知字段、可写记录、非受管服务和外部软链接；均核对服务持续运行、记录未改写且诊断不打印配置内容。
+
+部署及命令包测试、部署 race、两包 vet、层间依赖与文档检查通过。隔离 Linux systemd 使用真实安装文件验证中文和 JSON 诊断、冲突退出码 4 与服务 PID 不变，随后完成正常升级、会话读取、卸载重装、启动时序及容器重启验证。诊断测试包位于 `dist/runtime-diagnostic/26.1019.7/linux/x64/monkeyai-runtime`，SHA-256 为 `a8be03c5c3607af1e567888092725ca15aa055f95a53f49b0b9fe222e9d3bef4`。该结果只确认诊断与拒绝行为，未宣称目标机器的升级问题已修复。
+
+### 2026-10-22：一条命令升级
+
+新增 upgrade。运行新安装文件时使用包内版本；运行已安装入口时读取内嵌下载源与发行公钥，验证频道、下载、摘要、平台及 bundle-info 后交接新安装器。无需重复输入 server 或运行用户，不重新授权。
+
+先准备完整版本，再停止受管服务。活动 systemd MainPID 必须与运行快照一致；手动进程占锁不被终止。安装记录保存待切换版本及 restartAfterUpgrade，切换中断后重跑继续。相同包不重启，停止状态保留，已正常启动但尚未清除的恢复标记不导致二次重启。
+
+Go 全量测试及 vet 通过；deployment/distribution/bundledengine/命令包的竞态检查通过。真实 HTTP 覆盖签名、未知公钥、过期、固定路径、重定向和损坏下载；Linux 套件验证 Node 发布信封可被 Go 验签，并实际升级运行中的服务、继续原会话、保留机器身份和授权、重复升级不更换 PID。服务重启与容器重启继续保留用户环境。失败注入覆盖停止、重载和启动失败后的恢复，坏包准备失败不停止旧服务。
+
+本次测试包为 `dist/runtime/26.1019.7/linux/x64/monkeyai-runtime`，SHA-256 为 `96654ae5be06420c28eb8670a1c4a523946bdf3396476fc397fe05a1f36c9446`。正式下载频道和发行签名尚未配置发布；当前可使用新文件的 upgrade，未将隔离测试当作正式自动下载升级已上线。未修改服务端代码。
+
+### 2026-10-22：首次设备证明与业务请求顺序
+
+用户日志显示同一进程在日志时间 09:39:23 申请 API key 和上报设备时均收到 403/permission_denied，一秒后才上线；引擎启动后再次上报成功。客户端激活远程工作台会调用配置同步，因此重新打开后能恢复消息发送。
+
+已用真实 standalone 子进程与延迟设备证明的中转替身复现。修复前，API key POST 与设备 PUT 都会抢在证明前发出。修复后，独立业务 API 等待控制 ready 校验并落盘，自动继续原请求；握手、发现及撤销使用不等待的同生命周期客户端。数据通道附着不影响已绑定的业务请求，进程退出和调用方取消会结束等待。Desktop 原有启动流程不变，正常的 403 不增加自动重试。
+
+Go 全量测试、vet，以及 controlplane/remote/app/命令包的 race 检查通过。新增回归覆盖无 Desktop 连接时自动取得密钥并上报、数据附着被阻塞仍可发请求，以及绑定未完成时正常退出。隔离 Linux 套件通过用户环境、真实引擎、服务重启、容器重启和上述三个启动时序场景；替身后端退出后的容器重启只验证进程与环境恢复。新包位于 `dist/runtime/26.1019.7/linux/x64/monkeyai-runtime`，包含此次修复及此前 EnvironmentFile 修正；SHA-256 为 `51c365a0659a948501a3779e7e0d4f8ce574ae8f5a5a0436a220e35a6638ffb8`。
+
+同一日志的 session PUT 400 是独立缺口：服务端校验、数据库 CHECK、统计筛选及管理端枚举未包含 runtime。已对照 MonkeyCode main `8cba98fb` 核验，交付要求见[会话上报补齐](REMOTE-RUNTIME-BACKEND.md#101-独立运行会话上报补齐2026-10-22)。本轮只读取服务端源码及公开发现，没有修改或部署后端代码。
+
+### 2026-10-22：日常用户与登录环境
+
+安装器默认选择 sudo 发起者，支持 `setup --run-as <Linux 用户名>`。root 直接安装必须指定已有非 root 用户；不创建账号、不迁移旧专用账号数据。runtime、OMA 和任务使用真实 HOME、登录 shell 及附加组，保留 systemd 开机托管。
+
+原生测试复现并修复了 EnvironmentFile 路径错误加引号的问题：systemd 忽略该配置，使显式环境变量丢失。unit 已使用路径原文；ExecStart 仍逐层转义 shell 参数。unit 权限调整为 0644，service.env 仍为 0600。
+
+隔离 Ubuntu 24.04/systemd 测试通过：
+
+- sudo 用户默认选择、root 显式选择、拒绝 root 执行与用户归属冲突。
+- 登录 profile 的无换行欢迎文本不破坏授权事件；profile 以选定 UID 执行。
+- 用户工具目录可解析，授权子进程可读取附加组授权的文件。
+- 实际 runtime 与 OMA 的进程环境包含用户 HOME、profile 变量和 environment.json 变量，不继承安装管理员的临时变量。
+- 真实引擎会话、服务重启、卸载重装及主进程崩溃后恢复通过。容器重启后仍自动运行，身份和用户环境保留；替身后端此时已退出，不记作重新上线。
+
+Go 全量测试及 vet 通过，Linux 安装套件同时执行部署包回归。测试包为 `dist/runtime-user/26.1019.7/linux/x64/monkeyai-runtime`，SHA-256 为 `2b87213e4975dd1809f7fe177cddc4fc908a2090c8c235219292326bfc32dfa3`，属于 development 构建。测试仍使用本仓控制面和模型替身，不代表新包已在 115 部署。
+
+用户同日反馈前一版摘要前缀 `39bcf4a05167` 的测试包已在真实 115 环境完成授权、上线、资源同步与模型/Bash 执行。该结论来自用户提供的部署状态，未直接登录服务器核验。真实 token 刷新、撤销、断网恢复和整机重启仍需验收。
+
+### 2026-10-21：Linux 单文件安装与设备入口
+
+已生成 `dist/runtime/26.1019.7/linux/x64/monkeyai-runtime`，约 31 MiB，内嵌锁定 OMA 与许可。它是 development 测试程序，不是正式发布产物。两端模型能力表的来源修订同步到锁定引擎 `8dd39402`。
+
+`pnpm test:runtime-install` 在隔离 Ubuntu 24.04/systemd 容器中通过：离线预装不产生设备身份、系统账号创建后的中断恢复、设备授权、非 root 运行、真实 OMA 新建和执行、服务停止重启、卸载重装后继续原会话、主进程崩溃后自动重启。容器再次重启后，systemd 自动启动服务，保留机器身份与授权；测试后端此时已退出，因此只核对运行恢复，不宣称已重新连通正式服务端。
+
+控制面、中转和模型使用本仓测试替身。Mac 上的 amd64 容器通过翻译运行，测试镜像放宽 journald 的 syscall 过滤以适配该环境；产品 unit 没有这项修改。真实 x64 服务器、Ubuntu 22.04、115 的独立授权和整机重启仍待验收。
+
+发行回归验证 Ed25519、过期与未知公钥拒绝、公开文件损坏不推广频道、同版本不覆盖，以及安装命令的真实 shell 参数引用与摘要失败不执行。设备页回归验证未发布状态、复制及离线下载、旧账号回应丢弃和下载版本变化拒绝。真实 Chromium 已验证添加服务器弹窗及既有设备切换、设置入口。
+
+本轮通过全工作区类型检查、212 项打包测试（另 1 项按既有平台条件跳过）、新增发布与安装入口回归、Go 核心包竞态检查、依赖分层和协议表校验。Windows amd64 命令测试程序交叉编译通过，不代表 Windows／Win7 原生安装验收。
+
+当前公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，`runtime/channels/stable.json` 只读检查返回 404。本次环境未提供正式上传与发行签名配置，未检查远端仓库的 Secret 值；本轮没有向正式下载源写入文件，也没有修改业务服务端。发布配置见 [BUILDING.md](BUILDING.md#独立-runtime-单文件发行)。
+
+### 2026-10-20：独立命令与安装状态根
+
+源码已接通 `login --device-code --state-dir`、独立 `serve`、`status` 和 `logout`。安装根保存固定机器身份和受限文件密钥来源，执行数据与 OAuth 凭据分开。独立握手使用 standalone；发布要求 device_grant，不额外依赖 desktop_managed。旧 Desktop 的 init/ready 和 stdin 生命周期继续兼容。
+
+真实子进程在 stdin 为 EOF 时完成授权和发布。Go 测试中转使用真实 WebSocket/yamux、设备证明与访问租约；验证远程读取持久会话、进程互斥、运行中退出拒绝、停机状态及重启后身份不变。安装文件测试覆盖权限、链接、密钥损坏和账号目录隔离。外部凭据读取复用短锁，避免 Windows 状态查询阻止刷新落盘。
+
+显式指定真实引擎 `8dd39402ce25034a0063b7a0a2bcb67f4785418e` 后，继续经远程 ACP 创建会话、发送消息、取得模型替身回复并写入历史；重启后读取前次创建的会话，再执行新的消息。模型目录、网关与模型 HTTP 使用本机替身，没有访问真实模型或用户账号。
+
+首次复用资源目录的旧缓存引擎 `95da8528970f` 时，session/new 返回 Invalid params；重新构建仓库锁定引擎后通过。独立部署必须同时更新匹配的 runtime 和引擎，不能只替换其中一个。
+
+验证：Go 全量测试和 vet 通过；CLI、installation、identity、remote、app 竞态测试通过，CLI 包含上述真实引擎路径。Windows/Linux amd64 交叉编译、Windows ACL 测试编译、层间依赖与 Go 方法表检查通过。Windows 原生 ACL、Win7、115 的实际设备授权与模型资源权限均未在本轮验收。未修改服务端团队代码。
+
+复跑真实引擎路径：
+
+```sh
+MONKEYAI_STANDALONE_ENGINE_BIN="/绝对路径/ohmyagent" \
+  go -C apps/runtime test -race ./cmd/monkeyai-runtime \
+  -run '^TestStandaloneLoginServeRestartAndLogout$' -count=1
+```
+
+手动部署见 [STANDALONE-RUNTIME.md](STANDALONE-RUNTIME.md)。系统服务安装、轮转和 Desktop 原地接管继续待办。
+
 ### 2026-10-20：二期独立设备授权模块
 
 客户端 `internal/identity` 新增设备码授权与专用 client 归属。真实 HTTP 替身验证申请表单、缺省 interval、pending/slow_down、过期、取消、授权回执与用户校验、错误清理、跨源/重定向和响应预算。凭据沿用 AES-GCM 信封，新增 clientId/deviceGrant；独立授权与 Desktop 不能互相读取或覆盖，刷新与撤销沿用实际 client。取锁失败不绕过事务，授权族更换不继承旧网关密钥。
 
-当日只读发现确认 115 已声明设备授权入口和 grant，但没有向 115 发起设备授权、兑换 token 或修改服务端。本轮不是 headless 上线验收：安装身份与密钥来源、--state-dir 命令、独立 serve 和系统服务仍待接线。
+当日只读发现确认 115 已声明设备授权入口和 grant，但没有向 115 发起设备授权、兑换 token 或修改服务端。该第一批仅包含授权模块；随后接通命令和状态根，进展见上节，仍不等于真实服务端上线验收。
 
 验证：Go 全量测试最终通过，identity、CLI、controlplane、remote 的相关竞态回归与 go vet 通过。首次全量曾有一次 `TestServicePublishesOnlyWhenEnabledAndReconnectsSameProcess` 的 TempDir 清理失败；当前和提交前基线各重复该用例 30 次均通过，最终全量也通过，尚不能据此确认那次清理失败的根因。新增并发刷新/重授权用例另经 identity 竞态回归通过。
 

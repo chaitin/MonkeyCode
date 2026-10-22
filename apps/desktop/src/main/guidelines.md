@@ -8,7 +8,10 @@
 
 - `ui-scale.ts`：在实际承载工作台、浏览器和 HTML/Office 预览的 WebContents 上恢复并同步界面缩放；仅使用 Electron 22 已有接口，导航重新应用、销毁释放监听。HTML 离屏导出使用独立 session，防止同源缩放影响产物尺寸；菜单缩放与设置共用偏好。
 
+- `os-info.ts`：读取并缓存系统名称、系统版本和设备名；鸿蒙版本来自随包 deviceinfo 原生模块，供登记与诊断共用。
 - `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，普通平台继承现有环境。
+- `runtime-installer.ts`：设备页的安装命令与原生下载入口，核对控制端账号及主 frame，校验完整下载后保存。
+- `runtime-installer-release.ts`：Ed25519 发行清单、目标能力和产物入口核验，生成固定版本与摘要的 Linux 命令。
 - `ohos-file-access.ts`：鸿蒙 picker 返回后固定目录授权；本机 runtime 就绪后恢复项目与会话目录授权。
 - `titlebar-ohos.ts`：鸿蒙标题栏的拖动、窗口按钮与最大化状态通道；按可信主 frame 查找窗口。
 - `titlebar-colors.ts`：按宿主策略提供透明或主题实色的原生按钮背景；现代宿主透出页面，Win7 对齐普通底色或浮雕颗粒面的平均色，避免黑块并保留正确的悬停明暗；符号色随主题，system 才跟随系统明暗。

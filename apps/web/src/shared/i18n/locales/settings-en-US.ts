@@ -6,6 +6,17 @@
  */
 export const settingsEn = {
   devices: {
+    add: 'Add device',
+    install: {
+      account: 'Account {{name}} · {{server}}', desktop: 'Another computer', desktopDescription: 'Windows / macOS Desktop', linux: 'Linux server', linuxDescription: 'Runs continuously without a desktop environment',
+      desktopSteps: 'Install Desktop on the other computer, sign in to the same server and account, enable remote access in Settings → Devices, then refresh this device list.',
+      checking: 'Checking the installer and server support…', retry: 'Retry', back: 'Back', refresh: 'Refresh devices',
+      run: 'Run the installation command on your Linux x64 server as your usual user. The installer uses sudo and runs tasks as that user.', transfer: 'Transfer the downloaded file to your server as monkeyai-runtime, then run the installation command from its directory.',
+      authorize: 'Open the address shown in the terminal in your browser and confirm the account and device code.', finish: 'Once the terminal reports that the device is online, refresh the device list to open it. You can disconnect SSH after installation.',
+      copy: 'Copy install command', copied: 'Copied', download: 'Download installer', downloading: 'Downloading…', showCommand: 'View install command',
+      failed: 'Could not load installation information. Please retry.', copyFailed: 'Could not copy. Expand the command and copy it manually.', downloadFailed: 'The installer could not be downloaded or verified. Please retry.',
+      reasons: { download_not_configured: 'Server installer downloads are not configured in this client. Contact your administrator.', signing_not_configured: 'Installer verification is not configured in this client. Ask your administrator for an updated client.', not_published: 'The server installer has not been published yet. Please retry later.', invalid_release: 'Installer information could not be verified. Retry or contact your administrator.', release_expired: 'Installer release information has expired. Please refresh later.', server_unsupported: 'This server does not support standalone device authorization yet. Update the server first.', network_error: 'Could not retrieve installer information. Check your connection and retry.' },
+    },
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
     executionDevice: 'Execution device', open: 'Open device', savedOnDevice: 'Conversations and files stay on this device',
     otherDevices: 'Devices on this account', loading: 'Loading devices…', empty: 'No devices are available yet. Sign in on another computer and enable remote access.', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', opening: 'Opening…',
