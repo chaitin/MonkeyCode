@@ -59,7 +59,7 @@
     #ead9b8 300deg,
     #c5d2de 360deg
   );
-  animation: design-task-metal-drift 9s linear infinite;
+  animation: design-task-metal-drift 18s linear infinite;
 }
 .design-task-modes::after {
   inset: -2.5px;
@@ -81,7 +81,7 @@
     rgba(232, 183, 204, 0) 338deg,
     transparent 360deg
   );
-  animation: design-task-light-sweep 3.6s linear infinite;
+  animation: design-task-light-sweep 9s linear infinite;
 }
 @keyframes design-task-metal-drift {
   to { --design-task-metal-angle: 360deg; }
