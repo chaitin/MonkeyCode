@@ -22,8 +22,7 @@
   background: var(--muted);
   background-clip: padding-box;
 }
-/* 外圈是两条各自在走的边，不是一整圈固定彩虹。
-   慢的是金属色本身，快的是从反方向扫过的光源；光源只占一小段，其余仍是金属。 */
+/* 外圈是能看清的冷银，高光要亮到发白。颜色只跟在光边，不涂成霓虹，也不收成灰线。 */
 .design-task-modes::before,
 .design-task-modes::after {
   content: '';
@@ -43,47 +42,46 @@
   padding: 2px;
   background: conic-gradient(
     from var(--design-task-metal-angle),
-    #c5d4e2 0deg,
-    #3ddcff 24deg,
-    #e7eef5 42deg,
-    #ff4fd8 66deg,
-    #f3eef2 86deg,
-    #ffe14a 110deg,
-    #e6edf4 130deg,
-    #4d7cff 156deg,
-    #eef2f7 176deg,
-    #ff8fd4 200deg,
-    #e8eef4 220deg,
-    #7ad7ff 246deg,
-    #e7eef5 266deg,
-    #ffd36a 292deg,
-    #e8eef4 312deg,
-    #ff4fd8 336deg,
-    #c5d4e2 360deg
+    #c5d2de 0deg,
+    #f7f9fb 22deg,
+    #8ecfe4 42deg,
+    #f4f7f9 62deg,
+    #e8b7cc 82deg,
+    #eef2f5 104deg,
+    #f0d4a4 124deg,
+    #e7eef3 146deg,
+    #b4c6e6 168deg,
+    #f5f7f9 190deg,
+    #e7c4d4 212deg,
+    #eef3f6 234deg,
+    #9fd4e6 256deg,
+    #f6f8f9 278deg,
+    #ead9b8 300deg,
+    #c5d2de 360deg
   );
   animation: design-task-metal-drift 9s linear infinite;
 }
 .design-task-modes::after {
-  inset: -3px;
-  padding: 3px;
+  inset: -2.5px;
+  padding: 2.5px;
   background: conic-gradient(
     from var(--design-task-light-angle),
     transparent 0deg,
-    transparent 28deg,
-    rgba(77, 124, 255, 0) 40deg,
-    rgba(77, 124, 255, .72) 54deg,
-    rgba(255, 225, 74, .4) 68deg,
-    transparent 84deg,
-    transparent 236deg,
-    rgba(61, 220, 255, 0) 252deg,
-    #3ddcff 274deg,
-    #ffffff 292deg,
-    #ffe14a 306deg,
-    #ff4fd8 322deg,
-    rgba(255, 79, 216, 0) 342deg,
+    rgba(255, 255, 255, 0) 18deg,
+    rgba(255, 255, 255, .82) 34deg,
+    rgba(158, 214, 234, .4) 48deg,
+    transparent 66deg,
+    transparent 214deg,
+    rgba(158, 214, 234, 0) 232deg,
+    #9ed6ea 252deg,
+    #ffffff 272deg,
+    #fff6e8 286deg,
+    #f0d4a4 302deg,
+    #e8b7cc 318deg,
+    rgba(232, 183, 204, 0) 338deg,
     transparent 360deg
   );
-  animation: design-task-light-sweep 3.4s linear infinite;
+  animation: design-task-light-sweep 3.6s linear infinite;
 }
 @keyframes design-task-metal-drift {
   to { --design-task-metal-angle: 360deg; }
