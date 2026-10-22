@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证开关请求、通知重读和迟到响应隔离；远程设备页不得调用本机访问接口。
+ * [OUTPUT]: 验证开关请求、通知重读和迟到响应隔离；设备仅在新窗口打开，远程设置不调用本机访问接口。
  * [POS]: 设置页的异步身份边界回归；控件原语只替换为原生表单元素。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { create } from 'zustand'
-import type { DeviceTarget, RemoteServiceStatus } from '@monkeyai/protocol'
+import type { DeviceDirectory, DeviceTarget, RemoteServiceStatus } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
@@ -25,17 +25,19 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices'] } = {}) {
   let logouts = 0
   const account = create(() => ({ account: { id: 'account-a', server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
   const listeners = new Set<() => void>()
   const writes: boolean[] = []
+  const opens: { machineId: string; options?: { newWindow?: boolean } }[] = []
+  let settingsCloses = 0
   let statusReads = 0, directoryReads = 0
   let value = initial
   const host = { devices: {
     target: async () => options.target ?? null,
-    list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); return { supported: true, devices: [] } },
-    open: async () => {},
+    list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); return { supported: true, devices: options.devices ?? [] } },
+    open: async (machineId: string, options?: { newWindow?: boolean }) => { opens.push({ machineId, options }) },
   }, remoteAccess: {
     status: async (_refresh?: boolean): Promise<RemoteServiceStatus> => { statusReads++; return value },
     setEnabled: async (enabled: boolean): Promise<RemoteServiceStatus> => { writes.push(enabled); value = state(enabled); return value },
@@ -43,7 +45,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   } }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
-    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ close: () => {} }) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ close: () => { settingsCloses++ } }) },
     '@monkeyai/host-bridge': { getHost: () => host },
     '@/services/host': { host, windowTarget: () => options.target ?? null },
     '@/entities/account/store': { useAuth: account },
@@ -59,7 +61,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   await React.act(async () => { root.render(React.createElement(React.StrictMode, null, React.createElement(View))) })
   t.after(async () => { await React.act(async () => root.unmount()); node.remove() })
   const checkbox = () => node.querySelector<HTMLButtonElement>('[role=checkbox]')!
-  return { node, host, writes, account, listeners, checkbox, reads: () => ({ status: statusReads, directory: directoryReads }), setStatus: (next: RemoteServiceStatus) => { value = next }, logouts: () => logouts }
+  return { node, host, writes, opens, settingsCloses: () => settingsCloses, account, listeners, checkbox, reads: () => ({ status: statusReads, directory: directoryReads }), setStatus: (next: RemoteServiceStatus) => { value = next }, logouts: () => logouts }
 }
 
 test('remote access settings use the local host and refresh from notifications', async t => {
@@ -114,6 +116,48 @@ test('a local device settings page still loads the directory and local access sw
   assert.equal(f.checkbox().getAttribute('aria-checked'), 'false')
   await React.act(async () => { f.checkbox().click() })
   assert.deepEqual(f.writes, [true])
+})
+
+test('device settings offer one new-window action per remote device and keep Settings open', async t => {
+  const remote: DeviceDirectory['devices'][number] = {
+    target: { serverId: 'server', userId: 'user', machineId: 'remote', transport: 'relay', name: 'Remote computer' },
+    platform: 'linux', arch: 'amd64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true,
+  }
+  const f = await fixture(t, state(false), { directory: true, devices: [
+    { ...remote, target: { ...remote.target, machineId: 'local', transport: 'local', name: 'Local computer' } },
+    remote,
+    { ...remote, target: { ...remote.target, machineId: 'offline', name: 'Offline computer' }, status: 'offline' },
+    { ...remote, target: { ...remote.target, machineId: 'disabled', name: 'Disabled access' }, accessState: 'disabled' },
+    { ...remote, target: { ...remote.target, machineId: 'unsupported', name: 'Unsupported computer' }, executionSupported: false },
+    { ...remote, target: { ...remote.target, machineId: 'incompatible', name: 'Incompatible computer' }, compatible: false },
+  ] })
+  const buttons = [...f.node.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.textContent === 'settings.devices.open')
+  assert.equal(buttons.length, 5, 'each remote device has one action, while this computer has none')
+  assert.equal(f.node.querySelectorAll('section > div.rounded-md').length, 6, 'this computer remains in the status list')
+  assert.ok(![...f.node.querySelectorAll('button')].some(button => button.textContent === 'settings.devices.openInNewWindow'), 'window placement does not add another user-facing choice')
+  assert.equal(buttons[0].disabled, false)
+  for (const button of buttons.slice(1)) {
+    assert.equal(button.disabled, true, 'unavailable devices cannot be opened')
+    await React.act(async () => button.click())
+  }
+  assert.deepEqual(f.opens, [])
+
+  const opening = deferred<void>()
+  const recordOpen = f.host.devices.open
+  f.host.devices.open = async (machineId, options) => { await recordOpen(machineId, options); await opening.promise }
+  await React.act(async () => buttons[0].click())
+  assert.deepEqual(f.opens, [{ machineId: 'remote', options: { newWindow: true } }])
+  assert.equal(buttons[0].textContent, 'settings.devices.opening')
+  assert.ok(buttons.every(button => button.disabled), 'opening disables repeated requests')
+  await React.act(async () => opening.resolve())
+  assert.equal(buttons[0].disabled, false)
+  assert.equal(buttons[0].textContent, 'settings.devices.open')
+  assert.equal(f.settingsCloses(), 0, 'opening a device preserves the settings page')
+
+  f.host.devices.open = async () => { throw new Error('device_offline') }
+  await React.act(async () => buttons[0].click())
+  assert.match(f.node.querySelector('[role="alert"]')!.textContent!, /device_offline/)
+  assert.equal(buttons[0].disabled, false, 'failed opens can be retried')
 })
 
 test('a login without remote access permission offers to sign out and in again', async t => {

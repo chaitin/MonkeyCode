@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证标题栏留白、侧栏设备默认新窗口、设置点击、远程操作与折叠布局，并输出截图。
+ * [OUTPUT]: 验证侧栏和设置均在新窗口打开设备，菜单无重复窗口操作；保留标题栏、管理入口和折叠布局检查。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,6 +44,20 @@ try {
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('dialog').waitFor()
+  await page.getByRole('navigation', { name: '设置', exact: true }).getByRole('button', { name: '设备', exact: true }).click()
+  const windowsRow = page.getByRole('dialog').getByText('Windows 工作站', { exact: true }).locator('..').locator('..')
+  const linuxRow = page.getByRole('dialog').getByText('Linux 开发机', { exact: true }).locator('..').locator('..')
+  const localRow = page.getByRole('dialog').getByText('MacBook Pro · 这台电脑', { exact: true }).locator('..').locator('..')
+  await windowsRow.getByRole('button', { name: '打开设备', exact: true }).waitFor()
+  assert.equal(await windowsRow.getByRole('button').count(), 1)
+  assert.equal(await localRow.getByRole('button').count(), 0)
+  assert.equal(await page.getByRole('button', { name: '打开', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '在新窗口打开', exact: true }).count(), 0)
+  assert.equal(await linuxRow.getByRole('button', { name: '打开设备', exact: true }).isDisabled(), true)
+  await page.evaluate(() => { delete document.documentElement.dataset.deviceAction })
+  await windowsRow.getByRole('button', { name: '打开设备', exact: true }).click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
+  assert.equal(await page.getByRole('dialog').count(), 1, 'opening a device leaves Settings open')
   await page.screenshot({ animations: 'disabled', path: join(output, 'application-settings.png') })
   await page.getByRole('dialog').locator('button[aria-label]').first().click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
@@ -53,17 +67,16 @@ try {
   await remote.waitFor()
   assert.equal(await page.getByRole('button', { name: '在新窗口打开' }).count(), 0)
   await remote.click()
-  await page.getByRole('menuitem', { name: '关闭工作台' }).waitFor()
+  await page.getByRole('menuitem', { name: '管理设备…' }).waitFor()
+  assert.equal(await page.getByRole('menuitem', { name: '在新窗口打开' }).count(), 0)
+  assert.equal(await page.getByRole('menuitem', { name: '关闭工作台' }).count(), 0)
   assert.equal(await page.getByRole('menuitemradio', { name: /Windows 工作站/ }).getAttribute('aria-checked'), 'true')
-  await page.getByRole('menuitem', { name: '在新窗口打开' }).click()
-  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
-  await remote.click()
   await page.getByRole('menuitem', { name: '管理设备…' }).click()
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { settings: 'devices' })
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
   await remote.click()
+  await page.getByRole('menuitem', { name: '管理设备…' }).waitFor()
   await page.screenshot({ animations: 'disabled', path: join(output, 'remote-menu.png') })
-  await page.getByRole('menuitem', { name: '关闭工作台' }).click()
-  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { close: true })
 
   await page.goto(base + '&device=win&dark')
   await remote.waitFor()

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主确认的工作台目标、账号设备目录、侧栏控件与应用设置入口。
- * [OUTPUT]: 提供侧栏设备菜单，其他设备默认在独立窗口打开，收纳弹出、关闭和管理动作。
+ * [OUTPUT]: 提供侧栏设备菜单，其他设备在独立窗口打开，本机返回主窗口；菜单保留设备选择和管理入口。
  * [POS]: 会话导航的执行位置入口；常态只显示设备名，不占用对话区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DeviceDirectory } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, Cancel01Icon, ComputerIcon, LinkSquare01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, ComputerIcon, Settings02Icon } from '@hugeicons/core-free-icons'
 import { host, windowTarget } from '@/services/host'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
@@ -78,11 +78,6 @@ export function DeviceSwitcher() {
           {loading && <div role="status" className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground"><Spinner className="size-3" />{t('settings.devices.loading')}</div>}
           {failure && <p role="alert" className="px-2 py-1.5 text-xs text-muted-foreground">{failureText(failure)}</p>}
           <DropdownMenuSeparator />
-          {remote && <>
-            <DropdownMenuItem onClick={() => { void open(target.machineId) }}><HugeiconsIcon icon={LinkSquare01Icon} size={16} />{t('settings.devices.openInNewWindow')}</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => { void host.devices.close().catch(notifyError) }}><HugeiconsIcon icon={Cancel01Icon} size={16} />{t('settings.devices.closeWorkbench')}</DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>}
           <DropdownMenuItem onClick={() => showSettings('devices')}><HugeiconsIcon icon={Settings02Icon} size={16} />{t('settings.devices.manage')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

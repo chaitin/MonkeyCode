@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh，包含设置页面和界面大小滑块的六档文字描述。
+ * [OUTPUT]: 提供 settingsZh，包含设置页面、打开设备操作和界面大小六档文字描述。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsZh = {
   devices: {
     switchDevice: '切换设备，当前为{{name}}', chooseDevice: '切换设备', manage: '管理设备…',
-    executionDevice: '执行设备', openInNewWindow: '在新窗口打开', closeWorkbench: '关闭工作台', savedOnDevice: '会话和文件保存在该设备',
-    otherDevices: '账号下的设备', loading: '正在读取设备…', empty: '还没有可访问的设备。请在另一台电脑登录并开启远程访问。', failed: '暂时无法连接设备，请刷新状态后重试。', failedWithCode: '暂时无法连接设备，请刷新状态后重试。错误代码 {{code}}', open: '打开', opening: '正在打开…',
+    executionDevice: '执行设备', open: '打开设备', savedOnDevice: '会话和文件保存在该设备',
+    otherDevices: '账号下的设备', loading: '正在读取设备…', empty: '还没有可访问的设备。请在另一台电脑登录并开启远程访问。', failed: '暂时无法连接设备，请刷新状态后重试。', failedWithCode: '暂时无法连接设备，请刷新状态后重试。错误代码 {{code}}', opening: '正在打开…',
     connectedTo: '执行设备：{{name}} · 会话和文件保存在该设备', remoteSettingsHint: '当前工作台连接到“{{name}}”。请在应用设置中管理设备连接，远程访问开关仍在执行设备上修改。',
     states: { online: '在线', offline: '离线', disabled: '未开启远程访问', revoked: '访问已撤销', auth_required: '需要重新登录', draining: '正在退出', updating: '正在更新', incompatible: '需要更新应用' },
   },

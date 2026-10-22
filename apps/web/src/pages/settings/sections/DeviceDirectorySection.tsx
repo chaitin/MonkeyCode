@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主设备目录、当前账号与启动时已确认的固定窗口目标。
- * [OUTPUT]: 提供设备状态列表、同窗口切换与独立窗口入口。
+ * [OUTPUT]: 提供设备状态列表与「打开设备」入口；远程设备在独立窗口打开，本机仅展示状态，设置页保留。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,13 +11,11 @@ import type { DeviceDirectory } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
 import { host, windowTarget } from '@/services/host'
 import { RemoteAccessSection } from './RemoteAccessSection'
-import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { errorMessage } from '@/shared/errors'
 
 
 export function DeviceDirectorySection() {
   const { t } = useTranslation()
-  const { close } = useSettingsDialog()
   // 列表失败的原因码沿用远程访问的文案，认不出的原因给通用提示并带上代码
   const failureText = (reason: string) => /^[a-z_]{1,80}$/.test(reason) ? t(`settings.remoteAccess.reasons.${reason}`, { defaultValue: t('settings.devices.failedWithCode', { code: reason }) }) : t('settings.devices.failed')
   const account = useAuth(state => state.account)
@@ -44,10 +42,10 @@ export function DeviceDirectorySection() {
     return () => { generation.current++ }
   }, [scope, refresh])
 
-  const open = async (machineId: string, newWindow = false) => {
+  const open = async (machineId: string) => {
     const current = generation.current
     setOpening(machineId); setFailure('')
-    try { await host.devices.open(machineId, { newWindow }); if (!newWindow) close() }
+    try { await host.devices.open(machineId, { newWindow: true }) }
     catch (error) { if (current === generation.current) setFailure(errorMessage(error)) }
     finally { if (current === generation.current) setOpening(null) }
   }
@@ -67,10 +65,7 @@ export function DeviceDirectorySection() {
           <p className="truncate text-sm font-medium">{device.target.name}{device.target.transport === 'local' ? ` · ${t('settings.remoteAccess.thisComputer')}` : ''}</p>
           <p className="text-xs text-muted-foreground">{device.platform} · {t(`settings.devices.states.${device.accessState === 'enabled' ? device.status : device.accessState}`)}</p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <Button size="sm" variant="outline" disabled={opening !== null || (device.target.transport !== 'local' && (!device.executionSupported || !device.compatible || device.status !== 'online' || device.accessState !== 'enabled'))} onClick={() => { void open(device.target.machineId) }}>{opening === device.target.machineId ? t('settings.devices.opening') : t('settings.devices.open')}</Button>
-          {device.target.transport === 'relay' && <Button size="sm" variant="ghost" disabled={opening !== null || !device.executionSupported || !device.compatible || device.status !== 'online' || device.accessState !== 'enabled'} onClick={() => { void open(device.target.machineId, true) }}>{t('settings.devices.openInNewWindow')}</Button>}
-        </div>
+        {device.target.transport === 'relay' && <Button size="sm" variant="outline" disabled={opening !== null || !device.executionSupported || !device.compatible || device.status !== 'online' || device.accessState !== 'enabled'} onClick={() => { void open(device.target.machineId) }}>{opening === device.target.machineId ? t('settings.devices.opening') : t('settings.devices.open')}</Button>}
       </div>)}
     </section>
   </div>

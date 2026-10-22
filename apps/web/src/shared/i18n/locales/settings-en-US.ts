@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设置页面和界面大小滑块的六档文字描述。
+ * [OUTPUT]: 提供 settingsEn，包含设置页面、打开设备操作和界面大小六档文字描述。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsEn = {
   devices: {
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
-    executionDevice: 'Execution device', openInNewWindow: 'Open in new window', closeWorkbench: 'Close workbench', savedOnDevice: 'Conversations and files stay on this device',
-    otherDevices: 'Devices on this account', loading: 'Loading devices…', empty: 'No devices are available yet. Sign in on another computer and enable remote access.', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', open: 'Open', opening: 'Opening…',
+    executionDevice: 'Execution device', open: 'Open device', savedOnDevice: 'Conversations and files stay on this device',
+    otherDevices: 'Devices on this account', loading: 'Loading devices…', empty: 'No devices are available yet. Sign in on another computer and enable remote access.', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', opening: 'Opening…',
     connectedTo: 'Execution device: {{name}} · Conversations and files stay on that device', remoteSettingsHint: 'This workbench is connected to “{{name}}”. Manage devices in application settings, and change remote access on the execution device.',
     states: { online: 'Online', offline: 'Offline', disabled: 'Remote access is off', revoked: 'Access revoked', auth_required: 'Sign in required', draining: 'Shutting down', updating: 'Updating', incompatible: 'App update required' },
   },

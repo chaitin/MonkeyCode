@@ -14,7 +14,7 @@
 
 - `account-routing.test.ts`：账号查询不依赖远程连接；凭据写入不覆盖目标配置，刷新失败不重放保存。
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。
-- `device-switcher.browser.mjs`：真实工作台、菜单与设置点击；验证侧栏设备默认新窗口、返回本机、标题栏留白、远程动作和折叠状态，截图保存到临时目录。
+- `device-switcher.browser.mjs`：真实工作台、菜单与设置点击；验证侧栏和设置均在新窗口打开设备、菜单无重复弹出和关闭项、设置保留、返回本机、标题栏留白及折叠状态，截图保存到临时目录。
 - `interface-size.browser.mjs`：真实外观设置的限宽滑块、六档文字、拖动结束提交一次、键盘调整与恢复默认；覆盖中英文、深浅主题和窄窗口，截图保存到临时目录。
 - `ui-consistency.test.ts`：页头面板入口保持可见、展开态与重复点击收起、设计对话入口隔离；目录失败重试与空态区分、不可用入口说明、减少动态效果滚动，以及实心主操作正确配对 primary / primary-foreground，避免深色主题文字失去对比度。
 - `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：完整会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题。
@@ -214,7 +214,7 @@
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
-- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态；没有远程权限时只在该原因下出现退出并重新登录按钮，设备列表失败按已知原因码显示文案，认不出的原因码连同代码一起显示。
+- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。远程设备只有新窗口入口，打开时禁用重复请求、失败可重试、设置保持打开，本机行只展示状态；没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
 - `session-controls-preview.ts`：装配控件、首页、普通会话与设计会话；支持 sidebar、accent 和 devices/device=win，设备目录与点击使用合成数据，覆盖侧栏、菜单及设置。
