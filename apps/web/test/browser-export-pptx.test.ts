@@ -145,30 +145,28 @@ test('preview requests existing delivery without claiming that cached files are 
   assert.equal(f.nativeRequests[1]!.reuseExisting, undefined)
 })
 
-for (const accepted of [true, false]) test(`warning download forwards only the explicitly ${accepted ? 'accepted' : 'declined'} file digest`, async () => {
-  const validation: SlideDeckValidation = { version: 1, status: 'warning', checkedSlides: 1, totalSlides: 1, outputDigest: 'c'.repeat(64), reportPath: 'report.html', issues: [] }
-  const f = deliveryFixture({ validation })
-  let confirmations = 0
-  const result = await f.exportSlideDeck({ ...deliveryInput, saveDialog: true, reuseExisting: true, confirmDifferences: async (report: SlideDeckValidation) => {
-    confirmations++
-    assert.deepEqual(report, validation)
-    return accepted
-  } })
-  assert.equal(confirmations, 1)
-  assert.equal(f.nativeRequests.length, accepted ? 2 : 1)
-  assert.equal(f.nativeRequests[0]!.acceptedWarningDigest, undefined)
-  if (accepted) {
-    assert.equal(f.nativeRequests[1]!.acceptedWarningDigest, validation.outputDigest)
-    assert.equal(f.nativeRequests[1]!.reuseExisting, true)
-    assert.equal(f.calls.prepared, 1, '确认后保存同一份清单，不重建导出输入')
-  }
-  assert.equal(result.saved, accepted)
+for (const saved of [true, false]) test(`download copies an existing PPTX through the save endpoint: saved=${saved}`, async () => {
+  const requests: unknown[][] = []
+  const loader = createSourceLoader({
+    '@/services/host': { host: { kind: 'electron', saveSlideDeck: async (...args: unknown[]) => { requests.push(args); return { saved } }, exportSlideDeck: () => assert.fail('下载不能导出或复检') } },
+    '@/services/design': { designCall: () => assert.fail('下载不能准备生成清单') },
+    '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
+    './browser-export-pptx': { exportSlideDeckInBrowser: () => assert.fail('下载不能退化成图片重新生成') },
+  })
+  const { downloadSlideDeck } = loader.load(loader.source('features/design-canvas/export-pptx.ts'))
+  assert.deepEqual(await downloadSlideDeck({ sessionId: 'session', title: '测试/文件' }), { saved })
+  assert.deepEqual(requests, [[{ accountId: 'account', sessionId: 'session' }, '测试 文件.pptx']])
 })
 
-for (const status of ['passed', 'failed', 'unavailable'] as const) test(`${status} download does not ask the user to accept suspected differences`, async () => {
-  const f = deliveryFixture({ validation: { version: 1, status, checkedSlides: 1, totalSlides: 1, outputDigest: 'd'.repeat(64), reportPath: 'report.html', issues: [] } })
-  await f.exportSlideDeck({ ...deliveryInput, saveDialog: true, confirmDifferences: async () => assert.fail('此状态不可接受疑似差异') })
-  assert.equal(f.nativeRequests.length, 1)
+test('missing delivery is reported without generating a new file', async () => {
+  const loader = createSourceLoader({
+    '@/services/host': { host: { kind: 'electron', saveSlideDeck: async () => { throw new Error('file_unavailable') }, exportSlideDeck: () => assert.fail('缺失文件不能自动导出') } },
+    '@/services/design': { designCall: () => assert.fail('不能触发生成') },
+    '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
+  })
+  const { downloadSlideDeck, pptxDownloadError } = loader.load(loader.source('features/design-canvas/export-pptx.ts'))
+  await assert.rejects(downloadSlideDeck({ sessionId: 'session' }), /file_unavailable/)
+  assert.match(pptxDownloadError(new Error("Error invoking remote method 'workspace:save-pptx': Error: file_unavailable")), /尚未生成.*先打开预览/)
 })
 
 test('a legacy host response cannot masquerade as a checked editable PPTX', async () => {

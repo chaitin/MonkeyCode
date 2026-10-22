@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -17,14 +17,14 @@ function fixture(options = {}) {
   const dependencies = {
     electron: {
       app: { getPath: () => '/Downloads' },
-      dialog: { showSaveDialog: async (owner, settings) => { assert.equal(owner, window); calls.push(['dialog', settings]); return options.result ?? { canceled: false, filePath: '/Desktop/video.mp4' } } },
+      dialog: { showSaveDialog: async (owner, settings) => { assert.equal(owner, window); calls.push(['dialog', settings]); await options.choose?.(); return options.result ?? { canceled: false, filePath: '/Desktop/video.mp4' } } },
     },
     './ipc': { trustedWindow: event => { if (!event.trusted) throw new Error('invalid_sender'); return window } },
-    'node:fs/promises': { writeFile: async (path, data) => { calls.push(['write', path, data]); await options.write?.(path, data) } },
+    'node:fs/promises': { ...require('node:fs/promises'), writeFile: async (path, data) => { calls.push(['write', path, data]); await options.write?.(path, data) } },
   }
   const module = { exports: {} }
   new Function('require', 'exports', 'module', code)(name => dependencies[name] ?? require(name), module.exports, module)
-  return { saveFile: module.exports.saveFile, calls, event }
+  return { saveFile: module.exports.saveFile, saveSlideDeck: module.exports.saveSlideDeck, calls, event }
 }
 
 test('native save waits for the write to finish and preserves the exact bytes', async () => {
@@ -75,4 +75,60 @@ test('a successful native save returns only after the file is readable at its de
   const bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])
   assert.deepEqual(await f.saveFile(f.event, bytes, 'video.mp4'), { saved: true, path })
   assert.deepEqual(new Uint8Array(await readFile(path)), bytes)
+})
+
+test('PPTX download copies existing bytes without a manifest, report, or exporter', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'monkeyai-save-pptx-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const source = join(dir, 'presentation.pptx'), destination = join(dir, 'copy.pptx')
+  const bytes = Buffer.from([80, 75, 3, 4, 0, 255])
+  await writeFile(source, bytes)
+  const f = fixture({ result: { canceled: false, filePath: destination }, write: writeFile })
+  assert.deepEqual(await f.saveSlideDeck(f.event, dir, '演示文稿.pptx'), { saved: true, path: destination })
+  assert.deepEqual(await readFile(destination), bytes)
+  assert.deepEqual(await readFile(source), bytes, '保留工作区原件')
+  assert.equal(f.calls.filter(call => call[0] === 'dialog').length, 1, '只有保存位置选择框')
+})
+
+test('PPTX download cancellation leaves the source unchanged and creates no copy', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'monkeyai-cancel-pptx-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(join(dir, 'presentation.pptx'), 'existing deck')
+  const f = fixture({ result: { canceled: true } })
+  assert.deepEqual(await f.saveSlideDeck(f.event, dir, 'deck.pptx'), { saved: false })
+  assert.equal(f.calls.length, 1)
+  assert.equal(await readFile(join(dir, 'presentation.pptx'), 'utf8'), 'existing deck')
+})
+
+test('PPTX download uses the chosen snapshot even if the workspace output changes during the dialog', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'monkeyai-snapshot-pptx-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const source = join(dir, 'presentation.pptx'), destination = join(dir, 'copy.pptx')
+  await writeFile(source, 'current exported deck')
+  const f = fixture({ result: { canceled: false, filePath: destination }, write: writeFile, choose: () => writeFile(source, 'later export') })
+  await f.saveSlideDeck(f.event, dir, 'deck.pptx')
+  assert.equal(await readFile(destination, 'utf8'), 'current exported deck')
+})
+
+test('missing or non-file PPTX delivery cannot silently trigger generation', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'monkeyai-missing-pptx-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const f = fixture()
+  await assert.rejects(f.saveSlideDeck(f.event, dir, 'deck.pptx'), /file_unavailable/)
+  await mkdir(join(dir, 'presentation.pptx'))
+  await assert.rejects(f.saveSlideDeck(f.event, dir, 'deck.pptx'), /file_unavailable/)
+  assert.deepEqual(f.calls, [])
+})
+
+test('PPTX download rejects an untrusted window and symlinks outside the workspace', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'monkeyai-outside-pptx-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const workspace = join(dir, 'workspace'), outside = join(dir, 'outside.pptx')
+  await mkdir(workspace); await writeFile(outside, 'private file')
+  const f = fixture()
+  await assert.rejects(f.saveSlideDeck({ trusted: false }, workspace, 'deck.pptx'), /invalid_sender/)
+  try { await symlink(outside, join(workspace, 'presentation.pptx')) }
+  catch (error) { if (['EPERM', 'EACCES'].includes(error.code)) { t.skip('当前系统不允许创建符号链接'); return }; throw error }
+  await assert.rejects(f.saveSlideDeck(f.event, workspace, 'deck.pptx'), /invalid_path/)
+  assert.deepEqual(f.calls, [])
 })
