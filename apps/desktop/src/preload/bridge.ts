@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 向主页面暴露 window.monkeyai，包括工作台显示、应用设置、账号代理、偏好广播、浏览器页面恢复与导航消费标识、原生文件接口和上传进度订阅。
+ * [OUTPUT]: 暴露 window.monkeyai，PPTX 原样另存使用独立 IPC；包含工作台、账号、偏好、浏览器恢复、文件及上传订阅。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,6 +43,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
     setDesignMediaOrigins: (origins: string[]) => ipcRenderer.invoke('design:media-origins', origins),
     exportSlideDeck: (scope, request) => ipcRenderer.invoke('workspace:export-pptx', scope, request),
+    saveSlideDeck: (scope, fileName) => ipcRenderer.invoke('workspace:save-pptx', scope, fileName),
     checkForUpdates: () => ipcRenderer.invoke('update:check'),
     getUpdateStatus: () => ipcRenderer.invoke('update:status'),
     getReleaseHistory: () => ipcRenderer.invoke('update:history'),

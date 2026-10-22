@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机 Chromium、真实制作服务和画布持久化、原生问答及交互保存管道。
- * [OUTPUT]: 从来源初估到分镜采用的浏览器复跑报告、截图与磁盘状态；禁止付费生成。
+ * [OUTPUT]: 从来源初估到剧本采用及分镜完成的浏览器复跑报告、截图与磁盘状态；不进入旧成片阶段，禁止付费生成。
  * [POS]: node apps/web/test/production-duration.browser.mjs；不连接原会话或真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,10 +37,10 @@ async function fixture(target) {
     let store = new CanvasStore();
     store.create(workspace, { id: 'canvas', title: '片长回归' });
     let canvas = new DesignCanvasService(sessions, store);
-    const { node: root } = await canvas.createText(sessionId, { x: 0, y: 0, content: '猫咪在厨房试探蓝碗，白猫转头后橘猫假装整理毛发。', title: '猫咪推理' });
+    let { node: root } = await canvas.createText(sessionId, { x: 0, y: 0, content: '猫咪在厨房试探蓝碗，白猫转头后橘猫假装整理毛发。', title: '猫咪推理' });
     const forbidMedia = async () => { mediaCalls++; throw new Error('复跑禁止调用付费生成'); };
     const media = { generate: forbidMedia, edit: forbidMedia, generateVideo: forbidMedia };
-    const makeProduction = () => new CanvasProductionService(canvas, new CanvasGenerationService(canvas, media, sessions, () => { }), sessions, () => { }, async () => [], async () => ({ model: 'isolated-video-model', video_config: { modes: ['image_to_video'], params: [{ name: 'aspect_ratio', type: 'string', choices: ['16:9'] }, { name: 'resolution', type: 'string', choices: ['720p'] }], defaults: {} } }));
+    const makeProduction = () => new CanvasProductionService(canvas, new CanvasGenerationService(canvas, media, sessions, () => { }), () => { });
     let production = makeProduction();
     const document = () => store.get(location);
     const current = () => document().nodes.find(node => node.id === root.id);
@@ -65,7 +65,9 @@ async function fixture(target) {
         return revise('recommend_duration', { expected_source_content: source.content, timing: { events: provisional ? [{ kind: 'action', startMs: 0, endMs: 60000, description: '来源故事的观察、试探、转头和反应', basis: '仅作来源初估，完整剧本尚未形成' }] : events }, recommended_duration_ms: provisional ? 61800 : 109300, notes: provisional ? '来源初估，仅供内部规划。' : '完整剧本估时81.6秒，建议109.3秒以保留现有动作、观察与反应；不新增剧情。' });
     };
     const restart = () => { store = new CanvasStore(); canvas = new DesignCanvasService(sessions, store); production = makeProduction(); };
-    await call('initialize', target === undefined ? {} : { target_duration_ms: target }, target !== undefined);
+    const initialized = await call('create_storyboards', { operation_id: 'storyboard-operation', expected_source_content: root.content });
+    root = initialized.document.nodes.find(node => node.id === initialized.root_id);
+    if (target !== undefined) await call('set_duration', { expected_revision: current().production.revision, target_duration_ms: target }, true);
     return { root, workspace, calls, call, revise, recommend, document, current, restart };
 }
 let active = await fixture();
@@ -161,32 +163,31 @@ try {
         assert.ok(visibleQuestion.length < 240);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '窄屏无横向溢出');
         await page.screenshot({ path: join(output, `${name}-duration.png`), fullPage: true });
-        await page.getByRole('button', { name: '提交', exact: true }).click();
+        await page.getByRole('button', { name: '确认选择', exact: true }).click();
         await page.locator('[data-replay-idle]').waitFor();
         assert.equal(active.current().production.targetDurationMs, 109300);
         const scriptJob = active.current().production.jobs.find(job => job.kind === 'script');
         const saved = active.document().nodes.find(node => node.id === scriptJob.nodeId);
-        assert.equal(saved.content, scriptContent.replace('61.8', '109.3'));
+        assert.equal(saved.content, scriptContent, '目标保存在分镜操作中，确认不重写已保存的剧本正文');
         for (let index = 0; index < 3; index++) {
             active.restart();
             const resumed = await active.call('read');
             assert.equal(resumed.state.stale, undefined);
             assert.deepEqual(resumed.state.timing.issues, []);
             assert.equal(resumed.recovery.duration_conflict, undefined);
-            assert.equal(resumed.next_action.arguments.confirmation_kind, 'advance');
+            assert.equal(resumed.next_action.arguments.confirmation_kind, 'script_review');
         }
-        await active.revise('prepare_confirmation', { confirmation_kind: 'advance' });
+        await active.revise('prepare_confirmation', { confirmation_kind: 'script_review' });
         await page.evaluate(() => window.productionReplay.showQuestion());
-        await page.getByRole('radio', { name: '确认采用并继续' }).click();
-        await page.getByRole('button', { name: '提交', exact: true }).click();
+        await page.getByRole('radio', { name: '采用剧本并继续' }).click();
+        await page.getByRole('button', { name: '确认选择', exact: true }).click();
         await page.locator('[data-replay-idle]').waitFor();
-        assert.equal(active.current().production.stage, 'storyboard');
-        assert.equal(active.current().production.scriptSnapshot, saved.content);
+        assert.equal(active.current().production.kind, 'storyboard');
+        assert.equal(active.current().production.jobs.find(job => job.kind === 'script').adoptedContent, saved.content);
         await active.revise('write', { job_id: 'assets', content: '# 视觉设定\n橘猫、白猫、蓝碗和厨房；保持角色位置与道具一致。' });
         const durations = [12000, 10000, 13000, 11000, 12000, 12000, 10000, 13000, 10000, 6300];
-        const shots = durations.map((durationMs, index) => ({ id: `shot-${index + 1}`, kind: 'storyboard', title: `分镜 ${index + 1}`, durationMs, order: index + 1, dependsOn: ['plan'] }));
+        const shots = durations.map((durationMs, index) => ({ id: `shot-${index + 1}`, kind: 'storyboard', title: `分镜 ${index + 1}`, durationMs, order: index + 1, dependsOn: ['assets'] }));
         await active.revise('plan', { sealed: true, jobs: shots });
-        await active.revise('write', { job_id: 'plan', content: '# 导演计划\n按完整内容安排观察、试探、转头和对视；片长109.3秒，保留已有反应与交接。' });
         for (const shot of shots) {
             const content = `# ${shot.title}\n时长：${shot.durationMs / 1000} 秒\n橘猫观察白猫和蓝碗，完成试探动作与视线反应。`;
             await active.revise('write', { job_id: shot.id, content, timing: { events: [{ kind: 'action', startMs: 0, endMs: shot.durationMs, description: '完成当前观察、试探与反应', basis: '隔离流程测试的完整镜内事件预算，不代表实测' }] } });
@@ -194,25 +195,23 @@ try {
         }
         const finalStoryboard = await active.call('read');
         assert.deepEqual(finalStoryboard.state.timing.issues, []);
-        assert.equal(finalStoryboard.next_action.arguments.confirmation_kind, 'advance');
-        await active.revise('prepare_confirmation', { confirmation_kind: 'advance' });
-        await page.evaluate(() => window.productionReplay.showQuestion());
-        await page.getByRole('radio', { name: '确认采用并继续' }).click();
-        await page.getByRole('button', { name: '提交', exact: true }).click();
-        await page.locator('[data-replay-idle]').waitFor();
+        assert.equal(finalStoryboard.next_action, undefined);
+        assert.ok(finalStoryboard.recovery.storyboard_complete);
         active.restart();
         const final = await active.call('read');
-        assert.equal(active.current().production.stage, 'film');
+        assert.equal(active.current().production.kind, 'storyboard');
         assert.deepEqual(final.state.timing.issues, []);
-        assert.equal(final.next_action.arguments.confirmation_kind, 'video_settings');
+        assert.equal(final.next_action, undefined);
+        assert.ok(final.recovery.storyboard_complete);
+        assert.equal(active.current().production.jobs.some(job => job.media), false);
         const ui = await page.evaluate(() => window.productionReplay.inspect());
-        assert.equal(ui.questionCount, 3, '只问一次片长，加剧本和分镜各一次采用确认');
-        assert.deepEqual(ui.resumed.map((item) => item.header), ['目标片长', '稿件确认', '稿件确认']);
+        assert.equal(ui.questionCount, 2, '只问一次片长和一次剧本采用，不恢复统一推进或视频参数确认');
+        assert.deepEqual(ui.resumed.map((item) => item.header), ['目标片长', '剧本采用']);
         assert.ok(ui.resumed.every((item) => item.targetDurationMs === 109300), '先保存实际片长再恢复问答');
-        assert.equal(active.calls.filter(call => call.action === 'answer_confirmation' && call.user).length, 3);
+        assert.equal(active.calls.filter(call => call.action === 'answer_confirmation' && call.user).length, 2);
         assert.deepEqual(errors, []);
         writeFileSync(join(output, `${name}-final.json`), JSON.stringify({ document: active.document(), read: final, ui: { questionCount: ui.questionCount, resumed: ui.resumed }, calls: active.calls }, null, 2));
-        report.push({ scenario: name, width, initialTargetMs: target ?? null, confirmedTargetMs: 109300, durationQuestions: 1, restartChecks: 4, finalStage: 'film', nextConfirmation: 'video_settings', mediaCalls, browserErrors: errors });
+        report.push({ scenario: name, width, initialTargetMs: target ?? null, confirmedTargetMs: 109300, durationQuestions: 1, restartChecks: 4, finalStage: 'storyboard', nextConfirmation: null, mediaCalls, browserErrors: errors });
         await page.close();
     }
     assert.equal(mediaCalls, 0);

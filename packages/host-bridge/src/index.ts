@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、共享界面缩放档位、可选能力范围及原生契约，PPTX 导出返回绑定文件摘要的逐页排版校验与报告。
+ * [OUTPUT]: 提供 HostApi、共享界面缩放档位、可选能力范围及原生契约，PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,8 @@ export interface SlideDeckExportRequest {
   saveDialog?: boolean
   /** 优先保存经内容校验的交付文件；过期或缺失时先生成，不能直接信任同名文件。 */
   reuseExisting?: boolean
+  /** 用户在客户端明确接受疑似差异的文件摘要；不接受其他版本，也不绕过硬错误或未完成检查。 */
+  acceptedWarningDigest?: string
 }
 
 export interface SlideDeckValidationIssue {
@@ -398,6 +400,8 @@ export interface HostApi {
   saveFile(data: Uint8Array, name: string): Promise<{ saved: boolean; path?: string }>
   /** 把已提交的演示文稿导出为可编辑 PPTX。 */
   exportSlideDeck(scope: WorkspaceScope, request: SlideDeckExportRequest): Promise<SlideDeckExportResult>
+  /** 将会话工作区已有 presentation.pptx 原样另存到用户选择的位置，不生成或校验排版。 */
+  saveSlideDeck(scope: WorkspaceScope, fileName: string): Promise<{ saved: boolean; path?: string }>
   /**
    * 当前设备工作台的运行时地址与短期 token，页面用它经 WebSocket 连 /acp；本机目标由宿主按需启动。
    * 远程握手失败可提交 rejectedToken 重新核验当前票据；不能改变页面目标，过期失败不使新票据失效。
@@ -616,6 +620,7 @@ export function createBrowserHost(): HostApi {
     },
     saveFile: unsupported,
     exportSlideDeck: unsupported,
+    saveSlideDeck: unsupported,
     // 浏览器里没有原生视图，键盘事件不会丢，不需要转发
     setHotkeys: async () => {},
     onHotkey: () => () => {},

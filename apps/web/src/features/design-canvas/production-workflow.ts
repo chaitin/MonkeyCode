@@ -3,7 +3,7 @@ import { productionStoryboardPlanScope, type CanvasDocument, type TextCanvasNode
 export { productionStoryboardPlanScope }
 
 export function productionVideoPlanPrompt(root: TextCanvasNode, groupId: string): string {
-  return `用户点击分镜组“生成视频制作方案”，只委托方案文稿，不是制作视频。root_id=${JSON.stringify(root.id)}，group_id=${JSON.stringify(groupId)}，job_id=${JSON.stringify(root.production!.jobs.find(job => job.kind === 'plan' && job.storyboardGroupId === groupId)!.id)}。可信界面已prepare_video_plan，使用 short-drama-storyboard-workflow 的 storyboard route，通过Skill/Workflow恢复inspect，先canvas_production(read,root_id,job_id)，每次read均保留本次job_id，不切换到其他待生成方案；按recovery.video_plan与next_action进入video_plan步骤。只采用该组当前分镜、镜序、镜长和已采用剧本/视觉设定，不扩大到其他组、不改写分镜。完整生成可执行的视频制作方案，包含分段与逐镜秒段、核心镜长和生成时长建议、逐端余量、首尾画面与参考要求、镜头衔接、声音和完整执行提示词；已知模型能力才用真实合法档位，未知参数标为待确认，不伪造已确认设置。用canvas_production(write)按最新expected_revision保存，expected_source_content用已采用script快照，已有正文必须带expected_content，不覆盖并发修改。方案放该分镜组右侧，保存并read核对真实文稿后结束Workflow及本轮执行。不恢复已删除的制作视频入口，不创建视频操作、图片/视频任务、空片段组或工程，不调用run，不签发视频参数、首尾帧或生成授权问答。`
+  return `用户点击分镜组“生成视频制作方案”，只委托方案文稿，不是制作视频。root_id=${JSON.stringify(root.id)}，group_id=${JSON.stringify(groupId)}，job_id=${JSON.stringify(root.production!.jobs.find(job => job.kind === 'plan' && job.storyboardGroupId === groupId)!.id)}。可信界面已prepare_video_plan，使用 short-drama-storyboard-workflow 的 storyboard route，通过Skill/Workflow恢复inspect，先canvas_production(read,root_id,job_id)，每次read均保留本次job_id，不切换到其他待生成方案；按recovery.video_plan与next_action进入video_plan步骤。只采用该组当前分镜、镜序、镜长和已采用剧本/视觉设定，不扩大到其他组、不改写分镜。完整生成可执行的视频制作方案，包含分段与逐镜秒段、核心镜长和生成时长建议、逐端余量、首尾画面与参考要求、镜头衔接、声音和完整执行提示词；已知模型能力才用真实合法档位，未知参数标为待确认，不伪造已确认设置。用canvas_production(write)按最新expected_revision保存，expected_source_content用已采用script快照，已有正文必须带expected_content，不覆盖并发修改。方案放该分镜组右侧，保存并read核对真实文稿后结束Workflow及本轮执行。不恢复已删除的制作视频入口，不创建视频操作、图片/视频任务、空片段组或工程，不签发视频参数、首尾帧或生成授权问答。`
 }
 
 /** 空片段组通过Host绑定识别；旧分组仅按实际视频成员匹配，不按标题猜测。 */
@@ -20,7 +20,7 @@ export function productionSegment(document: CanvasDocument, nodeId: string): { r
 }
 
 export function productionSegmentPrompt(root: TextCanvasNode, jobId: string): string {
-  return `用户要求查询已有视频任务，root_id=${JSON.stringify(root.id)}，job_id=${JSON.stringify(jobId)}。先canvas_production read核对已保存的请求ID，只查询或恢复原任务；unknown每次用户继续最多查询一次，仍未知保留原ID和诊断后停止。不新建视频操作，不准备或授权新生成，不POST新请求、不自动重试失败任务、不换模型或重复计费。原任务结果落盘后停止，不提示已移除的片段卡片按钮，不进入下一段或装配。`
+  return `用户要求查询已有视频任务，root_id=${JSON.stringify(root.id)}，job_id=${JSON.stringify(jobId)}。先canvas_production(read)核对recovery.submitted_tasks中的当前job_id与node_id，仅对该node_id调用resume_task查询原请求；unknown每次用户继续最多查询一次，仍未知保留原ID和诊断后停止。不新建视频操作，不准备或授权新生成，不POST新请求、不自动重试失败任务、不换模型或重复计费。原任务结果落盘后停止，不提示已移除的片段卡片按钮，不进入下一段或装配。`
 }
 
 /** 制作任务不经过自由生成输入框，容器直接读取随画布推送的持久状态。 */
@@ -31,7 +31,7 @@ export function productionMediaFeedback(document: CanvasDocument, nodeId: string
     const job = current ?? root.production.revisions?.flatMap(revision => revision.baseJobs).find(job => job.nodeId === nodeId && job.kind === 'video')
     if (!job || job.status !== 'failed' && job.status !== 'running') continue
     const unconfirmed = job.status === 'running' || /^media_(?:video_)?generation_(?:timeout|unknown)(?::|$)|^media_task_submission_interrupted(?::|$)/.test(job.error ?? '')
-    return { rootId: root.id, ...(current ? {} : { versionNodeId: job.nodeId }), status: unconfirmed ? 'unconfirmed' : 'failed', error: job.error || (unconfirmed ? '任务结果尚未确认，请继续制作以核对原任务。' : '生成未完成，请继续制作查看原因。') }
+    return { rootId: root.id, ...(current ? {} : { versionNodeId: job.nodeId }), status: unconfirmed ? 'unconfirmed' : 'failed', error: job.error || (unconfirmed ? '任务结果尚未确认，请继续查询以核对原任务。' : '生成未完成，请查询原任务查看原因。') }
   }
 }
 

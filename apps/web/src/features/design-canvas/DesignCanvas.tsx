@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent } from 'react'
 import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
-import { productionExecution, productionState } from '@monkeyai/protocol'
+import { productionState } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { notifyError } from '@/shared/notify-error'
@@ -21,7 +21,7 @@ import { CanvasNavigation } from './CanvasNavigation'
 import { CanvasRecentResults } from './CanvasRecentResults'
 import { CanvasGroupCard } from './CanvasGroupCard'
 import { ProductionSourceChanges } from './ProductionSourceChanges'
-import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, createCanvasGroup, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes, type CanvasRect } from './canvas-groups'
+import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, createCanvasGroup, groupBreadcrumbAvoidance, groupBreadcrumbChromeEdges, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes, type CanvasRect, type GroupBreadcrumbObstacle } from './canvas-groups'
 import { canvasContextActions, canvasNodeFile, revealContainerLabel } from './canvas-context-menu'
 import { canHandleCanvasWheel } from './canvas-wheel'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
@@ -30,12 +30,12 @@ import { bounds, centerRect, fitView, fitSideEditorView, iframeViewportPoint, no
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
 import { registerDeliveryPreview } from './delivery-preview'
 import { repairSlideLayout } from './pptx-layout-repair'
-import { canExportSlideDeck, DELIVERY_PPTX, exportSlideDeck, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
+import { canExportSlideDeck, DELIVERY_PPTX, downloadSlideDeck, exportSlideDeck, pptxDownloadError, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiBackgroundEraserIcon, ArrowDown01Icon, Copy01Icon, Delete02Icon, Edit02Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, MagicWand01Icon, Layers01Icon, Download01Icon, SparklesIcon, Eraser01Icon, RepairIcon } from '@hugeicons/core-free-icons'
+import { AiBackgroundEraserIcon, ArrowDown01Icon, CanvasIcon, Copy01Icon, Cursor01Icon, Delete02Icon, Download01Icon, Edit02Icon, Eraser01Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, GridViewIcon, Layers01Icon, MagicWand01Icon, RepairIcon, SparklesIcon, TextCheckIcon } from '@hugeicons/core-free-icons'
 import { CanvasAssetSidebar, canvasLayers, type AssetPanelMode } from './CanvasAssetSidebar'
 import { CanvasHelpMenu, type CanvasHelpMenuProps } from './CanvasHelpMenu'
 import { supportsBrowserPreview } from './browser-preview'
@@ -500,6 +500,49 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const [groupLocation, setGroupLocation] = useState<{ sessionId: string; id: string }>()
   const activeGroupId = groupLocation?.sessionId === sessionId ? groupLocation.id : undefined
   const activeGroup = document?.nodes.find(node => node.id === activeGroupId && node.type === 'group')
+  const [breadcrumbAvoidance, setBreadcrumbAvoidance] = useState<{ minLeft: number; maxWidth: number } | null>(null)
+  const breadcrumbNaturalWidth = useRef(0)
+  useLayoutEffect(() => {
+    const crumb = breadcrumb.current
+    const frame = viewport.current
+    breadcrumbNaturalWidth.current = 0
+    if (!activeGroup || !crumb || !frame) {
+      setBreadcrumbAvoidance(current => current === null ? current : null)
+      return
+    }
+    const scope = crumb.closest('.design-session-canvas') ?? crumb.closest('.design-canvas') ?? crumb.ownerDocument
+    const apply = () => {
+      const nav = breadcrumb.current
+      const box = viewport.current
+      if (!nav || !box) return
+      const frameBox = box.getBoundingClientRect()
+      const navBox = nav.getBoundingClientRect()
+      if (frameBox.width <= 0 || navBox.width <= 0) return
+      const title = nav.querySelector('strong span')
+      const titleClipped = title instanceof HTMLElement && title.scrollWidth > title.clientWidth + 1
+      if (!nav.classList.contains('is-avoiding-surface') || !titleClipped) breadcrumbNaturalWidth.current = navBox.width
+      const naturalWidth = breadcrumbNaturalWidth.current
+      if (naturalWidth <= 0) return
+      const obstacles: GroupBreadcrumbObstacle[] = []
+      for (const element of scope.querySelectorAll<HTMLElement>('.design-surface-switch:not([hidden]), .design-canvas-navigation')) {
+        const bounds = element.getBoundingClientRect()
+        obstacles.push({ kind: element.classList.contains('design-surface-switch') ? 'switch' : 'navigation', top: bounds.top, bottom: bounds.bottom, left: bounds.left - frameBox.left, right: bounds.right - frameBox.left, width: bounds.width, height: bounds.height })
+      }
+      const edges = groupBreadcrumbChromeEdges(frameBox.width, navBox.top, navBox.bottom, obstacles)
+      const avoidance = groupBreadcrumbAvoidance({ frameWidth: frameBox.width, naturalWidth, switchRight: edges.switchRight, rightLimit: edges.rightLimit })
+      setBreadcrumbAvoidance(current => {
+        if (!avoidance) return current === null ? current : null
+        return current && current.minLeft === avoidance.minLeft && current.maxWidth === avoidance.maxWidth ? current : avoidance
+      })
+    }
+    apply()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(apply)
+    observer.observe(frame)
+    observer.observe(crumb)
+    for (const element of scope.querySelectorAll<HTMLElement>('.design-surface-switch:not([hidden]), .design-canvas-navigation')) observer.observe(element)
+    return () => observer.disconnect()
+  }, [activeGroup?.id])
   const scopeNodes = useMemo(() => canvasScopeNodes(document?.nodes ?? [], activeGroupId), [document, activeGroupId])
   const scopeInput = activeGroupId ? { groupId: activeGroupId } : {}
   const parentGroupView = useRef<{ sessionId: string; offset: Point; scale: number } | null>(null)
@@ -540,6 +583,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const [pptxProgress, setPptxProgress] = useState<PptxExportProgress | null>(null)
   const pptxProgressLabel = pptxProgress?.phase === 'rendering'
     ? (pptxProgress.completed ? `正在渲染 ${pptxProgress.completed}/${pptxProgress.total}` : '准备渲染…')
+    : pptxProgress?.phase === 'saving' ? '正在保存 PPTX…'
     : pptxProgress?.phase === 'preparing' ? '正在准备预览…' : pptxProgress?.phase === 'validating' ? '整稿导出并校验中…' : pptxProgress ? '正在生成 PPTX…' : null
   const [requestingComposition, setRequestingComposition] = useState(false)
   const [compositionMode, setCompositionMode] = useState(false)
@@ -561,9 +605,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       const job = segment.root.production!.jobs.find(job => job.id === segment.jobId)
       if (job?.nodeId !== nodeId) throw new Error('视频版本已变化，请重新查询旧版本')
       // 查询原请求不依赖当前文稿、参考素材或新生成参数是否仍然可用。
-      const updated = await useDesignCanvas.getState().production(sessionId, { root_id: segment.root.id, job_id: segment.jobId, action: 'select_segment', expected_revision: segment.root.production!.revision })
-      const root = updated.nodes.find((node): node is TextCanvasNode => node.id === segment.root.id && node.type === 'text')
-      if (root?.production?.selectedVideoJobId !== segment.jobId) throw new Error('片段选择尚未保存，请重新检查')
+      const root = segment.root
       if (committedSessionId.current !== sessionId) return
       onOpenProduction?.()
       await onSendTextPrompt(productionSegmentPrompt(root, segment.jobId))
@@ -623,7 +665,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (!root) throw new Error('片段归属已变化，请重新选择')
       if (committedSessionId.current !== sessionId) return
       onOpenProduction?.()
-      await onSendProductionRequest(`用户仅要求查询旧视频版本，root_id=${JSON.stringify(root.id)}，node_id=${JSON.stringify(versionNodeId)}。先read，核对recovery.video_revision.archived_tasks，再resume_version查询原任务；不得POST新请求、修改当前版本、取消旧任务或重新授权生成。`)
+      await onSendProductionRequest(`用户仅要求查询旧视频版本，root_id=${JSON.stringify(root.id)}，node_id=${JSON.stringify(versionNodeId)}。先read，核对recovery.submitted_tasks中的原node_id，再resume_task(node_id)查询原任务；不得POST新请求、修改当前版本、取消旧任务或重新授权生成。`)
     } catch (error) { notifyError(error, '提交片段请求失败') }
     finally { productionLaunching.current = false; setProductionSending(false) }
   }
@@ -969,15 +1011,15 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     setPptxProgress(null)
     try {
       if (mode === 'editable') {
-        const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, reuseExisting: true, onProgress: setPptxProgress })
+        setPptxProgress({ phase: 'saving', completed: 0, total: 0 })
+        const result = await downloadSlideDeck({ sessionId, title: document?.title })
         if (committedSessionId.current !== sessionId) return
-        if (result.validation && !result.validationAccepted && result.validation.status !== 'passed') { toast.warning('当前 PPTX 尚有排版问题或检查未完成，可使用“校对排版”处理。'); return }
-        toast.success(result.saved ? '已保存完成排版检查的可编辑 PPTX' : '当前可编辑 PPTX 及排版校验报告已保存在工作区')
+        if (result.saved) toast.success('已保存当前 PPTX')
       } else {
         const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, onProgress: setPptxProgress })
         toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX（不可编辑版）` : `已生成 ${result.slideCount} 页 PPTX（不可编辑版），保存在工作区的 presentation.pptx`)
       }
-    } catch (error) { notifyError(new Error(pptxExportError(error)), '导出 PPTX 失败') }
+    } catch (error) { if (committedSessionId.current === sessionId) notifyError(new Error(mode === 'editable' ? pptxDownloadError(error) : pptxExportError(error)), mode === 'editable' ? '保存 PPTX 失败' : '导出 PPTX 失败') }
     finally { setDownloading(false); setPptxProgress(null) }
   }
   const requestComposition = async (primaryNodeId: string) => {
@@ -2396,7 +2438,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {group ? <CanvasGroupCard node={group} dropActive={dropGroup?.id === group.id} members={document?.nodes.filter(member => member.groupId === group.id) ?? []} renameDisabled={nodeLocked} onGenerateVideoPlan={onSendTextPrompt ? () => void generateVideoPlan(group.id) : undefined} videoPlanDisabledReason={nodeLocked ? '分镜组正在处理或已锁定' : productionSending ? '正在启动方案生成，请勿重复点击' : agentRunning ? '请等待当前执行结束' : textWorkflowDisabled ? '请先处理待回答问题或等待会话就绪' : document ? productionStoryboardPlanScope(document, group.id).blockedReason : '画布尚未加载'} onRename={title => void renameGroupCard(group.id, title)} onEnter={() => enterGroup(group.id)} /> : <NodeContent viewScale={scale} sessionId={sessionId} designPath={designPath} designType={deckMode ? 'slide_deck' : designType} node={node} revision={document?.updatedAt ?? 0} agentRunning={agentRunning} editing={editingHtml || node.type === 'text' && editingNode} statusText={task?.status === 'running' ? processingText : generationActive ? generationLabel : node.type === 'html' && agentProcessing?.[node.id] ? '正在更新网页' : undefined} generationActive={generationActive} previewWatermark={watermarkingVideoId === node.id ? watermarkPreview : undefined} subtitleEditor={subtitlingVideo?.id === node.id ? subtitleEditor : undefined} onVideoIntrinsicSize={node.type === 'video' ? (width, height) => { if (node.type === 'video') fitVideoNodeToMedia(node, width, height) } : undefined} onDone={() => setEditingHtmlId(undefined)} textDisabled={nodeLocked} />}
       </div>
       {videoGenerationTask && ['failed', 'unconfirmed'].includes(videoGenerationTask.status) && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{videoGenerationTask.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{videoGenerationTask.error}</p><button type="button" disabled={nodeLocked || Boolean(processing?.[node.id])} onClick={() => void useDesignCanvas.getState().retryVideoGeneration(sessionId, node.id).catch(error => notifyError(error, '视频任务查询或重试失败'))}>{videoGenerationTask.status === 'unconfirmed' ? '继续查询' : '重试生成'}</button></div></div>}
-      {productionFeedback && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{productionFeedback.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{productionFeedback.error}</p><button type="button" disabled={productionFeedback.versionNodeId ? productionRequestDisabled || productionSending || !onSendProductionRequest : nodeLocked || !onSendTextPrompt || textWorkflowDisabled || agentRunning || productionSending} onClick={() => void (productionFeedback.versionNodeId ? queryProductionVersion(productionFeedback.rootId, productionFeedback.versionNodeId) : continueProductionVideo(node.id))}>{productionFeedback.versionNodeId ? '查询旧版本' : '继续制作'}</button></div></div>}
+      {productionFeedback && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{productionFeedback.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{productionFeedback.error}</p><button type="button" disabled={productionFeedback.versionNodeId ? productionRequestDisabled || productionSending || !onSendProductionRequest : nodeLocked || !onSendTextPrompt || textWorkflowDisabled || agentRunning || productionSending} onClick={() => void (productionFeedback.versionNodeId ? queryProductionVersion(productionFeedback.rootId, productionFeedback.versionNodeId) : continueProductionVideo(node.id))}>{productionFeedback.versionNodeId ? '查询旧版本' : '继续查询'}</button></div></div>}
       {generationActive && videoGenerationTask?.progress && <div className="design-video-generation-feedback is-retrying" role="status" aria-live="polite"><p>{videoGenerationTask.progress}</p></div>}
       {task?.status === 'running' && node.type === 'image' && <div className="design-image-processing is-running" role="status" aria-live="polite" aria-label={`${processingText}…`}><div className={'design-image-processing-pill' + (compactProcessing ? ' is-compact' : '')} style={processingPillStyle}><span className="design-image-processing-spinner" aria-hidden="true" /><span>{compactProcessing ? compactProcessingText : `${processingText}…`}</span></div></div>}
       {task?.status === 'failed' && <div className={'design-image-failure' + (node.width * scale < 180 ? ' is-compact' : '')} style={failureStyle} role="alert" aria-label={failureMessage ?? '图片处理未完成'} title={failureMessage} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><span className="design-image-failure-label">{task.action === 'extract_layers' ? '图层分离失败' : task.action === 'remove_background' ? '主体分离未完成' : '图片处理失败'}</span>{task.action !== 'erase' && <button className="design-image-failure-retry" type="button" disabled={nodeLocked} title="重新处理图片" aria-label="重试图片处理" onClick={() => retrySplitImage(node.id, task.action)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 5.5A5 5 0 1 0 13 9M12.6 2v3.5H9" /></svg><span>重试</span></button>}<button className="design-image-failure-close" type="button" title="关闭提示，保留图片" aria-label="关闭图片处理提示" onClick={() => dismissSplitFailure(sessionId, node.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg></button></div>}
@@ -2440,7 +2482,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           setNodeContextMenu(undefined)
           begin(event, 'marquee')
         }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { const current = interactionRef.current; if (current?.pointerId === event.pointerId && current.lastClient && ['move', 'resize', 'rotate'].includes(current.kind)) finish({ type: 'pointercancel', pointerId: event.pointerId, clientX: current.lastClient.x, clientY: current.lastClient.y }); else releaseGesture(event.pointerId) }} onWheel={zoom}>
-        {activeGroup && <nav ref={breadcrumb} className={'design-canvas-group-breadcrumb' + (leaveGroupDrop ? ' is-group-leave-target' : '')} aria-label="分组导航" onPointerDown={event => event.stopPropagation()}>
+        {activeGroup && <nav ref={breadcrumb} className={'design-canvas-group-breadcrumb' + (leaveGroupDrop ? ' is-group-leave-target' : '') + (breadcrumbAvoidance ? ' is-avoiding-surface' : '')} style={breadcrumbAvoidance ? { '--group-breadcrumb-min-left': `${breadcrumbAvoidance.minLeft}px`, '--group-breadcrumb-max-width': `${breadcrumbAvoidance.maxWidth}px` } as CSSProperties : undefined} aria-label="分组导航" onPointerDown={event => event.stopPropagation()}>
           <button type="button" onClick={leaveGroup} title="返回主画布">主画布</button>
           <span className="design-canvas-group-breadcrumb-separator" aria-hidden="true">/</span>
           <strong aria-current="location" title={activeGroup.title || '未命名分组'}><HugeiconsIcon icon={FolderOpenIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{activeGroup.title || '未命名分组'}</span></strong>
@@ -2694,27 +2736,31 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         </div>}
         {assetPanel && <CanvasAssetSidebar sessionId={sessionId} designType={deckMode ? 'slide_deck' : designType} mode={assetPanel} layers={canvasLayerItems} selectedId={selected} refreshKey={document?.updatedAt ?? 0} onModeChange={setAssetPanel} onFocus={nodeId => { const node = document?.nodes.find(item => item.id === nodeId); if (node) focusLayer(node) }} onReorder={reorderLayer} onMove={moveLayer} onPlace={(path, name) => void placeAsset(path, name)} onUpload={files => void importLocalFiles(files, viewCenter())} onClose={() => setAssetPanel(null)} />}
         <div className="design-canvas-global-toolbar" role="toolbar" aria-label="画布工具" onPointerDown={event => event.stopPropagation()}>
-          <button type="button" className="design-global-icon-button" aria-label="画布" title="画布上的文件" aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.5" /><path d="M2.25 5.75h11.5" /></svg></button>
-          <button type="button" className="design-global-icon-button" aria-label="素材" title="可添加到画布的图片素材" aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /></button>
-          {selectedNodes.length > 0 && selectedNodes.every(node => node.type === 'video' && !node.empty && node.source) && <button type="button" disabled={selectedNodes.some(node => isNodeLocked(node)) || productionSending} onClick={() => void createVideoProject(selectedNodes.map(node => node.id)).catch(error => notifyError(error, '创建工程失败'))}>创建所选视频工程</button>}
-          <span className="design-global-toolbar-divider" />
+          <div className="design-global-toolbar-group">
+            <button type="button" className="design-global-icon-button" aria-label="画布" title="画布上的文件" aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><HugeiconsIcon icon={CanvasIcon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
+            <button type="button" className="design-global-icon-button" aria-label="素材" title="可添加到画布的图片素材" aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
+            {selectedNodes.length > 0 && selectedNodes.every(node => node.type === 'video' && !node.empty && node.source) && <button type="button" disabled={selectedNodes.some(node => isNodeLocked(node)) || productionSending} onClick={() => void createVideoProject(selectedNodes.map(node => node.id)).catch(error => notifyError(error, '创建工程失败'))}>创建所选视频工程</button>}
+          </div>
+          <div className="design-global-toolbar-group">
           <DropdownMenu>
-            <DropdownMenuTrigger className="design-global-tool-picker" aria-label="选择画布工具">
-              {tool === 'hand' || spacePan ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg> : <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 2 9 6-4 1.2L6 13 3 2Z" /></svg>}
-              <span>{tool === 'hand' || spacePan ? '移动' : '选择'}</span><kbd>{tool === 'hand' || spacePan ? 'H' : 'V'}</kbd>{(tool === 'hand' || spacePan) && <kbd className="design-tool-shortcut-wide">Space</kbd>}<svg className="design-global-tool-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+            <DropdownMenuTrigger className="design-global-tool-picker" aria-label={tool === 'hand' || spacePan ? '移动画布，快捷键 H，按住空格临时移动' : '选择画布工具，快捷键 V'} aria-keyshortcuts={tool === 'hand' || spacePan ? 'H Space' : 'V'} data-tip={tool === 'hand' || spacePan ? '快捷键 H，按住空格临时移动' : '快捷键 V'}>
+              {tool === 'hand' || spacePan ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg> : <HugeiconsIcon icon={Cursor01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />}
+              <span>{tool === 'hand' || spacePan ? '移动' : '选择'}</span><HugeiconsIcon className="design-global-tool-chevron" icon={ArrowDown01Icon} size={12} strokeWidth={1.5} aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" sideOffset={10} className="design-tool-menu" onPointerDown={event => event.stopPropagation()}>
-              <DropdownMenuItem className={tool === 'select' && !spacePan ? 'is-active' : undefined} onClick={() => selectTool('select')}><span className="design-tool-menu-check">{tool === 'select' && !spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 2 9 6-4 1.2L6 13 3 2Z" /></svg><span>选择</span><kbd>V</kbd></DropdownMenuItem>
-              <DropdownMenuItem className={tool === 'hand' || spacePan ? 'is-active' : undefined} onClick={() => selectTool('hand')}><span className="design-tool-menu-check">{tool === 'hand' || spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg><span>移动</span><kbd>H</kbd></DropdownMenuItem>
+              <DropdownMenuItem className={tool === 'select' && !spacePan ? 'is-active' : undefined} title="快捷键 V" aria-keyshortcuts="V" onClick={() => selectTool('select')}><span className="design-tool-menu-check">{tool === 'select' && !spacePan ? '✓' : ''}</span><HugeiconsIcon icon={Cursor01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>选择</span></DropdownMenuItem>
+              <DropdownMenuItem className={tool === 'hand' || spacePan ? 'is-active' : undefined} title="快捷键 H" aria-keyshortcuts="H" onClick={() => selectTool('hand')}><span className="design-tool-menu-check">{tool === 'hand' || spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg><span>移动</span></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {activeGroup && <><span className="design-global-toolbar-divider" />
-          <button type="button" aria-label="分组排布" title="按容器名称排序，以统一间距排列当前组的全部容器，保留原尺寸" disabled={activeGroupLocked || scopeNodes.length < 2} onClick={() => void arrangeGroup(activeGroup)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg><span>分组排布</span></button></>}
-          {!activeGroup && allowComposition && <><span className="design-global-toolbar-divider" />
+          </div>
+          {activeGroup && <div className="design-global-toolbar-group">
+          <button type="button" aria-label="分组排布" title="按容器名称排序，以统一间距排列当前组的全部容器，保留原尺寸" disabled={activeGroupLocked || scopeNodes.length < 2} onClick={() => void arrangeGroup(activeGroup)}><HugeiconsIcon icon={GridViewIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>分组排布</span></button>
+          </div>}
+          {!activeGroup && allowComposition && <div className="design-global-toolbar-group">
           <div className="design-global-compose-group">
-            <button type="button" className="design-global-compose" aria-pressed={compositionMode} disabled={requestingComposition || (compositionMode && !canCompose)} title={compositionMode ? compositionHint : '选择多个容器并合成为新的图片容器'} onClick={() => compositionMode ? compositeNode && void requestComposition(compositeNode.id) : activateComposition()}><HugeiconsIcon icon={MagicWand01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{requestingComposition ? '正在合成…' : compositionMode ? canCompose ? `${compositeMode === 'current' ? '按当前效果合成' : '自动对齐合成'} · ${selectedNodes.length}` : '请选择容器' : '合成图片'}</span></button>
+            <button type="button" className="design-global-compose" aria-pressed={compositionMode} disabled={requestingComposition || (compositionMode && !canCompose)} title={compositionMode ? compositionHint : '选择多个容器并合成为新的图片容器'} onClick={() => compositionMode ? compositeNode && void requestComposition(compositeNode.id) : activateComposition()}><HugeiconsIcon icon={MagicWand01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{requestingComposition ? '正在合成…' : compositionMode ? canCompose ? `${compositeMode === 'current' ? '按当前效果合成' : '自动对齐合成'} · ${selectedNodes.length}` : '请选择容器' : '合成图片'}</span></button>
             <DropdownMenu>
-              <DropdownMenuTrigger className="design-global-compose-menu" aria-label="选择合成模式" disabled={requestingComposition} onClick={() => { if (!compositionMode) activateComposition() }}><HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" /></DropdownMenuTrigger>
+              <DropdownMenuTrigger className="design-global-compose-menu" aria-label="选择合成模式" disabled={requestingComposition} onClick={() => { if (!compositionMode) activateComposition() }}><HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={1.5} aria-hidden="true" /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-compose-mode-menu">
                 <DropdownMenuRadioGroup value={compositeMode} onValueChange={value => setCompositeMode(value as CanvasCompositeMode)}>
                   <DropdownMenuRadioItem value="current"><span><strong>按当前效果合成</strong><small>保留位置、旋转、裁剪和透明度</small></span></DropdownMenuRadioItem>
@@ -2722,18 +2768,19 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-          </div></>}
-          {deckMode && <><span className="design-global-toolbar-divider" />
-          <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title="检查整稿并批量修正排版问题，每轮统一复检，最多 3 轮" onClick={() => void repairPptxLayout()}>{repairingPptx ? (pptxRepairStatus ?? '校对排版中…') : '校对排版'}</button>
+          </div>
+          </div>}
+          {deckMode && <div className="design-global-toolbar-group">
+          <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title="检查整稿并批量修正排版问题，每轮统一复检，最多 3 轮" onClick={() => void repairPptxLayout()}><HugeiconsIcon icon={TextCheckIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{repairingPptx ? (pptxRepairStatus ?? '校对排版中…') : '校对排版'}</span></button>
           <DropdownMenu>
-            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="可编辑版下载刚检查的文件；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{!deliveryBusy && (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
+            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="另存已有 PPTX；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{!deliveryBusy && (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-container-menu design-compose-mode-menu">
-              <DropdownMenuItem title="保存刚检查过的可编辑文件；设计已改时先生成一次" onClick={() => void downloadPptx('editable')}><span><strong>可编辑 PPTX</strong><small>保存当前交付文件，不重复生成</small></span></DropdownMenuItem>
+              <DropdownMenuItem title="将已导出的 PPTX 复制到所选位置，不重新生成或校对" onClick={() => void downloadPptx('editable')}><span><strong>可编辑 PPTX</strong><small>保存当前交付文件，不重复生成</small></span></DropdownMenuItem>
               <DropdownMenuItem title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}><span><strong>不可编辑版本（图片）</strong><small>不可单独编辑，可保证格式</small></span></DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu></>}
-          <span className="design-global-toolbar-divider" />
-          <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} />
+          </DropdownMenu>
+          </div>}
+          <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} shortcutContext={{ tool, nodeTypes: scopeNodes.map(node => node.type), selectedTypes: scopeNodes.filter(node => selection.nodeIds.includes(node.id)).map(node => node.type), textEditing: Boolean(editingText), composition: compositionMode, inGroup: Boolean(activeGroupId) }} />
         </div>
         <CanvasRecentResults key={`recent:${sessionId}`} document={document} activeGroupId={activeGroupId} offset={offset} scale={scale} size={viewportSize} onLocate={nodeId => locateCanvasResult(nodeId, true)} followTextResults={agentRunning && !interaction && !editingText && !previewText} onReveal={nodeId => locateCanvasResult(nodeId, true, false)} />
         <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} fitRevision={fitRevision} followNodeChanges={agentRunning} fitWebPages={designType === 'prototype'} fitInsets={fitInsets} focusedNodeId={selected} activeNodeIds={minimapActiveNodeIds} completedNodeIds={minimapCompletedNodeIds} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} onFocusNode={nodeId => { const node = document?.nodes.find(item => item.id === nodeId && !item.hidden); if (node) focusFromMinimap(node) }} />

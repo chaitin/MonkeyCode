@@ -59,6 +59,12 @@
   font-size: var(--text-sm);
   line-height: 18px;
 }
+/* 表面入口展开后与居中胶囊相交时，钉在入口右侧，避免按钮画在胶囊后面。 */
+.design-canvas-group-breadcrumb.is-avoiding-surface {
+  left: var(--group-breadcrumb-min-left);
+  transform: none;
+  max-width: var(--group-breadcrumb-max-width);
+}
 .design-canvas-group-breadcrumb svg { flex-shrink: 0; }
 .design-canvas-group-breadcrumb > button { display: inline-flex; align-items: center; flex-shrink: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--muted-foreground); font: inherit; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color .15s, color .15s; }
 .design-canvas-group-breadcrumb > button:hover { background: var(--muted); color: var(--foreground); text-decoration: none; }

@@ -37,9 +37,13 @@
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
+  padding: 0;
   overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   scrollbar-width: none;
 }
 .design-surface-navigation::-webkit-scrollbar { display: none; }
@@ -49,7 +53,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   max-width: 0;
   overflow: hidden;
   opacity: 0;
@@ -76,24 +80,42 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 9px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted-foreground);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  color: color-mix(in oklab, var(--foreground) 46%, var(--background));
   font: inherit;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
+  line-height: 1;
   cursor: pointer;
+  box-shadow: none;
 }
-.design-surface-navigation .design-surface-button:hover,
-.design-surface-navigation .design-surface-button[aria-pressed="true"] {
-  background: var(--muted);
+.design-surface-tip { display: inline-flex; flex: none; }
+.design-surface-tip > .design-surface-button:disabled { pointer-events: none; }
+.design-surface-navigation .design-surface-button span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.design-surface-navigation .design-surface-button svg { display: block; flex: none; width: 15px; height: 15px; }
+.design-surface-navigation .design-surface-button:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: color-mix(in oklab, var(--foreground) 9%, var(--background));
   color: var(--foreground);
 }
-.design-surface-navigation .design-surface-button[aria-pressed="true"] { font-weight: var(--weight-medium); }
+.design-surface-navigation .design-surface-button[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--foreground) 12%, var(--background));
+  color: var(--foreground);
+  box-shadow: none;
+}
 .design-surface-navigation .design-surface-button:disabled { opacity: 0.45; cursor: not-allowed; }
 .design-surface-navigation .design-surface-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .workspace-tab-list {

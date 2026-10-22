@@ -645,7 +645,7 @@ test('select tool drags a marquee on empty canvas; hand and middle button pan', 
     load: async () => {}, select: (_id: string, nodeIds: string[] = []) => { selections.push(nodeIds) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
-  const button = ({ children, onClick, ...rest }: any) => React.createElement('button', { onClick, 'aria-label': rest['aria-label'] }, children)
+  const button = ({ children, onClick, ...rest }: any) => React.createElement('button', { onClick, ...rest }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
     './ImageTools': { ImagePromptComposer: () => React.createElement('textarea', { 'aria-label': '图片生成描述' }) },
@@ -684,13 +684,13 @@ test('select tool drags a marquee on empty canvas; hand and middle button pan', 
   assert.equal(world(), initial, '框选时画布不应平移')
   await dispatch('pointerup', 90, 80)
   assert.deepEqual(selections.at(-1), [])
-  const hand = [...container.querySelectorAll('button')].find(node => node.textContent?.includes('移动') && node.textContent?.includes('H'))!
+  const hand = [...container.querySelectorAll('button')].find(node => node.getAttribute('aria-keyshortcuts') === 'H')!
   await React.act(async () => hand.click())
   await dispatch('pointerdown', 20, 20)
   await dispatch('pointermove', 90, 80)
   assert.notEqual(world(), initial, '移动工具仍可平移画布')
   await dispatch('pointerup', 90, 80)
-  const select = [...container.querySelectorAll('button')].find(node => node.textContent?.includes('选择') && node.textContent?.includes('V'))!
+  const select = [...container.querySelectorAll('button')].find(node => node.getAttribute('aria-keyshortcuts') === 'V')!
   await React.act(async () => select.click())
   const moved = world()
   await dispatch('pointerdown', 20, 20, 1)

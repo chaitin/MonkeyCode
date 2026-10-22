@@ -64,7 +64,7 @@ function Preview() {
   return <main className="min-h-svh bg-background p-6 text-foreground">
     <h1 className="mb-4 text-lg font-medium">片长确认 · 隔离复跑</h1>
     <div className="mx-auto max-w-xl">
-      {question ? <QuestionCard key={question.requestId} ask={question} onSubmit={answers => interactions.answerQuestion(sessionId, answers)} onSkip={() => interactions.dismissQuestion(sessionId)} renderQuestionDetails={onReviewReady => <ProductionQuestionDetails sessionId={sessionId} designPath=".monkeyai/design/canvas" questions={question.questions} onReviewReady={onReviewReady} />} /> : <p data-replay-idle>当前没有待确认问题</p>}
+      {question ? <QuestionCard key={question.requestId} ask={question} onSubmit={answers => interactions.answerQuestion(sessionId, answers)} onSkip={() => interactions.dismissQuestion(sessionId)} renderQuestionDetails={onReviewReady => <ProductionQuestionDetails sessionId={sessionId} questions={question.questions} onReviewReady={onReviewReady} />} /> : <p data-replay-idle>当前没有待确认问题</p>}
     </div>
   </main>
 }

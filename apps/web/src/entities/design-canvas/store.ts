@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { productionVideoInput, type CanvasProduction, productionQuestionMatches, sameProductionRevisionFrame, type ProductionRevisionFrameInput, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
+import { type CanvasProduction, productionQuestionMatches, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 import { canvasOperationNodeIds } from './activity'
@@ -29,9 +29,8 @@ type ProductionAnswers = Array<{ header: string; question: string; selected: str
 interface ProductionQuestionBinding { rootId: string; confirmationId: string }
 interface PreparedProductionQuestion { questions: Array<ProductionQuestions[number] & { multiSelect: boolean }>; saveAnswer(answers: ProductionAnswers): Promise<void> }
 const changedProductionQuestion = (message = '制作确认已变化，本次回答尚未保存，请取消并重新核对最新内容') => Object.assign(new Error(message), { code: 'production_confirmation_changed' })
-// 仅参数设置允许按唯一题头与完整选项集找回Host原题；展示前还原题干，实际保存仍严格匹配。付费/验收确认不放宽身份。
-const sameProductionQuestionIdentity = (expected: ProductionQuestions[number], actual: ProductionQuestions[number], settings = false) => expected.header === actual.header && (settings || expected.question === actual.question) && Boolean(expected.multiSelect) === Boolean(actual.multiSelect) && expected.options.length === actual.options.length && expected.options.every(option => actual.options.filter(candidate => candidate.label === option.label).length === 1)
-const productionRevisionFrames = new Map<string, { confirmationId: string; frames: Array<{ frame: ProductionRevisionFrameInput; data_url: string }> }>()
+// 分镜问答只绑定完整原题，不恢复已退役的媒体生成确认。
+const sameProductionQuestionIdentity = (expected: ProductionQuestions[number], actual: ProductionQuestions[number]) => expected.header === actual.header && expected.question === actual.question && Boolean(expected.multiSelect) === Boolean(actual.multiSelect) && expected.options.length === actual.options.length && expected.options.every(option => actual.options.filter(candidate => candidate.label === option.label).length === 1)
 
 function enqueueSelectionSync(sessionId: string, selection: CanvasSelection): Promise<void> {
   const task = (selectionSyncs.get(sessionId) ?? Promise.resolve()).catch(() => {}).then(async () => {
@@ -74,9 +73,7 @@ interface CanvasViewState {
   createMediaProject(sessionId: string, input: { groupId?: string; projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
   createText(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number; fontSize?: number }): Promise<string | undefined>
   createHtml(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  production(sessionId: string, request: { root_id: string; action: 'create_storyboards' | 'prepare_video_plan' | 'create_project' | 'approve' | 'set_duration' | 'prepare_confirmation' | 'answer_confirmation' | 'select_segment'; group_id?: string; confirmation_kind?: 'video_settings'; job_id?: string; confirmation_id?: string; revision_frames?: Array<{ side: 'first' | 'last'; frame: ProductionRevisionFrameInput; data_url: string }>; answers?: ProductionAnswers; target_duration_ms?: number; operation_id?: string; project_id?: string; node_ids?: string[]; title?: string; expected_source_content?: string; expected_revision?: number; job_ids?: string[] }): Promise<CanvasDocument>
-  cacheProductionRevisionFrames(sessionId: string, confirmationId: string, frames: Array<{ frame: ProductionRevisionFrameInput; data_url: string }>): void
-  releaseProductionRevisionFrames(sessionId: string, confirmationId: string): void
+  production(sessionId: string, request: { root_id: string; action: 'create_storyboards' | 'prepare_video_plan' | 'create_project' | 'set_duration' | 'prepare_confirmation' | 'answer_confirmation'; group_id?: string; confirmation_kind?: 'duration' | 'script_review'; job_id?: string; confirmation_id?: string; answers?: ProductionAnswers; target_duration_ms?: number; operation_id?: string; project_id?: string; node_ids?: string[]; title?: string; expected_source_content?: string; expected_revision?: number }): Promise<CanvasDocument>
   prepareProductionQuestion(sessionId: string, questions: ProductionQuestions): Promise<PreparedProductionQuestion>
   answerProductionQuestion(sessionId: string, questions: ProductionQuestions, answers: ProductionAnswers, binding?: ProductionQuestionBinding): Promise<void>
   load(sessionId: string): Promise<void>
@@ -202,22 +199,14 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const family = node?.type === 'group' ? nodes.filter(item => item.id === nodeId || item.groupId === nodeId) : nodes.filter(item => item.id === nodeId || node?.groupId && item.id === node.groupId)
     return family.some(item => Boolean(item.locked || item.type === 'html' && item.draft || state.processing[sessionId]?.[item.id] || state.generating[sessionId]?.[item.id] || state.agentProcessing[sessionId]?.[item.id] || state.activity[sessionId]?.tasks.some(task => task.nodeId === item.id)))
   },
-  cacheProductionRevisionFrames: (sessionId, confirmationId, frames) => {
-    const document = get().documents[sessionId], root = document?.nodes.find(root => root.type === 'text' && root.production?.confirmation?.id === confirmationId)
-    if (root?.type !== 'text' || root.production?.confirmation?.kind !== 'segment_revision') return
-    const expected = root.production.confirmation.revisionFrames ?? []
-    if (expected.length !== frames.length || expected.some(input => !frames.some(frame => sameProductionRevisionFrame(input, frame.frame)))) return
-    productionRevisionFrames.set(sessionId, { confirmationId, frames: structuredClone(frames) })
-  },
-  releaseProductionRevisionFrames: (sessionId, confirmationId) => { if (productionRevisionFrames.get(sessionId)?.confirmationId === confirmationId) productionRevisionFrames.delete(sessionId) },
   prepareProductionQuestion: async (sessionId, questions) => {
     const epoch = generationEpoch
     const captured = structuredClone(questions)
     const bind = (document?: CanvasDocument) => {
-      const roots = document?.nodes.filter(node => node.type === 'text' && node.production?.confirmation?.questions.length === captured.length && node.production.confirmation.questions.every(expected => captured.some(actual => sameProductionQuestionIdentity(expected, actual, node.production!.confirmation!.kind === 'video_settings')))) ?? []
+      const roots = document?.nodes.filter(node => node.type === 'text' && node.production?.kind === 'storyboard' && ['duration', 'script_review'].includes(node.production.confirmation?.kind ?? '') && node.production.confirmation?.questions.length === captured.length && node.production.confirmation.questions.every(expected => captured.some(actual => sameProductionQuestionIdentity(expected, actual)))) ?? []
       if (roots.length > 1) throw new Error('制作确认来源不唯一，请取消并让 Agent 重新读取制作记录')
       const root = roots[0]
-      return root?.type === 'text' ? { rootId: root.id, confirmationId: root.production!.confirmation!.id, questions: captured.map(actual => structuredClone(root.production!.confirmation!.questions.find(expected => sameProductionQuestionIdentity(expected, actual, root.production!.confirmation!.kind === 'video_settings'))!)) } : undefined
+      return root?.type === 'text' ? { rootId: root.id, confirmationId: root.production!.confirmation!.id, questions: captured.map(actual => structuredClone(root.production!.confirmation!.questions.find(expected => sameProductionQuestionIdentity(expected, actual))!)) } : undefined
     }
     const displayed = bind(get().documents[sessionId])
     const { document } = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
@@ -251,35 +240,19 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     if (root.type !== 'text') return
     const confirmation = root.production!.confirmation!
     if (binding && (root.id !== binding.rootId || confirmation.id !== binding.confirmationId)) throw changedProductionQuestion()
-    const approvingImage = confirmation.kind === 'image_review' && confirmation.questions.some(question => answers.some(answer => !answer.custom && answer.question === question.question && answer.selected.some(label => label === question.options[0]!.label || label === '只采用，暂不生成')))
-    const displayedRoot = get().documents[sessionId]?.nodes.find(node => node.id === root.id)
-    if (approvingImage && (displayedRoot?.type !== 'text' || displayedRoot.production?.confirmation?.id !== confirmation.id)) throw new Error('实际验收图片尚未就绪，请等待图片显示后再确认；也可以暂不确认。')
-    let revisionFrames: Array<{ side: 'first' | 'last'; frame: ProductionRevisionFrameInput; data_url: string }> | undefined
-    if (confirmation.kind === 'segment_revision' && answers.some(answer => !answer.custom && answer.question === confirmation.questions[0]!.question && answer.selected.includes(confirmation.questions[0]!.options[0]!.label))) {
-      const expected = confirmation.revisionFrames ?? [], cached = productionRevisionFrames.get(sessionId)
-      if (expected.length && (!cached || cached.confirmationId !== confirmation.id || expected.some(input => {
-        const job = root.production!.jobs.find(job => job.id === input.jobId), current = job && productionVideoInput(root.production!, job, document.nodes)
-        return !current || !sameProductionRevisionFrame(input, { ...input, input: current }) || !cached.frames.some(frame => sameProductionRevisionFrame(input, frame.frame))
-      }))) throw new Error('修订首尾的实际入点帧尚未就绪或素材已变化，请重新读取后确认')
-      revisionFrames = (cached?.confirmationId === confirmation.id ? cached.frames : []).map(frame => ({ ...frame, side: frame.frame.side }))
-    }
+    if (root.production!.kind !== 'storyboard' || !['duration', 'script_review'].includes(confirmation.kind)) throw changedProductionQuestion('旧媒体编排确认已停用，请取消；原任务只能查询，不会重新生成')
     try {
-      const saved = await get().production(sessionId, { root_id: root.id, action: 'answer_confirmation', confirmation_id: confirmation.id, expected_revision: confirmation.revision, answers, ...(revisionFrames ? { revision_frames: revisionFrames } : {}) })
+      const saved = await get().production(sessionId, { root_id: root.id, action: 'answer_confirmation', confirmation_id: confirmation.id, expected_revision: confirmation.revision, answers })
       const savedRoot = saved.nodes.find(node => node.id === root.id)
       if (savedRoot?.type !== 'text' || !savedRoot.production || savedRoot.production.revision <= confirmation.revision || savedRoot.production.confirmation?.id === confirmation.id) throw new Error('制作服务未返回已保存的确认状态，请保留当前问题并重试')
-      get().releaseProductionRevisionFrames(sessionId, confirmation.id)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const hints: Array<[string, string]> = [
         ['production_revision_conflict', '制作版本已变化，本次确认尚未保存。请取消，让 Agent 重新读取后确认。'],
         ['production_confirmation_changed', '文稿或素材已变化，本次确认尚未保存。请取消并重新核对最新内容。'],
-        ['production_video_parameter_combination_unsupported', '当前模型不支持这组比例和分辨率，请调整组合后重试；参数尚未保存。'],
-        ['production_video_capabilities_changed', '所选模型或能力已变化，请取消并重新确认当前支持的参数。'],
-        ['production_segment_start_changed', '本段起始选项或待生成内容已更新，本次选择尚未保存。请取消后重新读取最新选项；不会自动生成或重复收费。'],
-        ['production_video_setting_invalid', '所填参数不在当前模型支持范围内，请使用题目列出的支持值。'],
       ]
       const hint = hints.find(([code]) => message.includes(code))
-      if (hint && ['production_revision_conflict', 'production_confirmation_changed', 'production_segment_start_changed'].includes(hint[0])) throw changedProductionQuestion(hint[1])
+      if (hint && ['production_revision_conflict', 'production_confirmation_changed'].includes(hint[0])) throw changedProductionQuestion(hint[1])
       throw new Error(hint?.[1] ?? `确认未保存：${message}`, { cause: error })
     }
   },
@@ -771,7 +744,6 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   juryChanged: (value) => set(state => ({ jury: { ...state.jury, [value.sessionId]: value } })),
   reset: () => {
     generationEpoch++
-    productionRevisionFrames.clear()
     pendingApplies.clear()
     applyQueues.clear()
     nodeRevisions.clear()

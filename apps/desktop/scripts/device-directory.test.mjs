@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备窗口协调器、真实 preload、IPC 与窗口替身。
- * [OUTPUT]: 验证窗口复用、图片交互、文件保存及视口诊断放行，本机执行操作继续拒绝。
+ * [OUTPUT]: 验证窗口复用、图片交互、独立 PPTX 保存 IPC 及视口诊断；远程目标不能另存本机工作区。
  * [POS]: Desktop 设备窗口的身份及生命周期回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,8 +53,24 @@ test('unknown or offline targets cannot create a window and remote native calls 
   assert.equal(f.created.length,0)
   f.bindings.set(event.sender,target)
   assert.doesNotThrow(()=>f.check('runtime:endpoint',event))
-  for(const channel of ['workspace:terminal:open','dialog:pickFolder','workspace:export-pptx','device:remote:status','device:remote:set','diagnostics:get','diagnostics:openLogs','auth:logout'])assert.throws(()=>f.check(channel,event),/remote_host_unsupported/)
+  for(const channel of ['workspace:terminal:open','dialog:pickFolder','workspace:export-pptx','workspace:save-pptx','device:remote:status','device:remote:set','diagnostics:get','diagnostics:openLogs','auth:logout'])assert.throws(()=>f.check(channel,event),/remote_host_unsupported/)
   for(const channel of ['files:preview','files:choose-save','workspace:html-preview:create','diagnostics:native-viewport','session-notification:show','session-notification:dismiss'])assert.doesNotThrow(()=>f.check(channel,event))
+})
+
+test('PPTX download uses a separate save IPC and carries only scope and suggested name', async () => {
+  const calls = []
+  let host
+  const electron = {
+    contextBridge: { exposeInMainWorld: (_name, value) => { host = value } },
+    ipcRenderer: { invoke: async (channel, ...args) => { calls.push({ channel, args }); return { saved: true } }, on() {} },
+  }
+  const preload = ts.transpileModule(readFileSync(new URL('../src/preload/bridge.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const exposed = {}
+  new Function('require', 'exports', preload)(name => name === 'electron' ? electron : require(name), exposed)
+  exposed.exposeHostApi(() => '')
+  const scope = { accountId: 'account', sessionId: 'session' }
+  assert.deepEqual(await host.saveSlideDeck(scope, 'deck.pptx'), { saved: true })
+  assert.deepEqual(calls, [{ channel: 'workspace:save-pptx', args: [scope, 'deck.pptx'] }])
 })
 
 test('remote image actions reach the native handlers through the real preload', async () => {

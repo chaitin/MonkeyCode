@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseProduction, productionOriginalFirstFrame, productionVideoInput, productionTailCaptureMs, productionVideoDecision, productionVideoTail, productionExecution, productionContinuityIssues, productionMediaPrompt, type CanvasDocument, type CanvasProduction, type TextCanvasNode } from '@monkeyai/protocol'
+import { parseProduction, productionOriginalFirstFrame, productionVideoInput, productionTailCaptureMs, productionVideoDecision, productionVideoTail, productionContinuityIssues, productionMediaPrompt, type CanvasDocument, type CanvasProduction, type TextCanvasNode } from '@monkeyai/protocol'
 
 function fixture() {
   const production: CanvasProduction = { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'video', sealed: true, targetDurationMs: 4000, jobs: [
@@ -58,20 +58,13 @@ test('source-bound video adoption does not automatically select another segment'
   const f = fixture(), input = productionVideoInput(f.production, f.first, f.document.nodes)!
   f.production.selectedVideoJobId = 'v1'
   assert.equal(productionVideoDecision(f.production, f.first, f.document.nodes), undefined)
-  assert.equal('review_video_job_ids' in productionExecution(f.root, f.document), false)
-  assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v1')
-  assert.deepEqual(productionExecution(f.root, f.document).run_job_ids, [])
   f.first.videoReview = { input, decision: 'accepted', tailFrame: { nodeId: 'tail', source: 'assets/images/tail.png', captureMs: 1999 } }
   assert.equal(productionVideoDecision(f.production, f.first, f.document.nodes), undefined)
   f.document.nodes.push({ id: 'tail', type: 'image', source: 'assets/images/tail.png', x: 0, y: 0, width: 400, height: 300, zIndex: 0 })
   assert.equal(productionVideoDecision(f.production, f.first, f.document.nodes), 'accepted')
   assert.equal(productionVideoTail(f.production, 'v1', f.document.nodes)?.id, 'tail')
   assert.deepEqual(productionContinuityIssues(f.production, f.document.nodes), [])
-  assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v1')
-  assert.equal('next_video_job_id' in productionExecution(f.root, f.document), false)
-  assert.deepEqual(productionExecution(f.root, f.document).run_job_ids, [])
   f.production.selectedVideoJobId = 'v2'
-  assert.equal(productionExecution(f.root, f.document).active_video_job_id, 'v2')
 })
 
 test('a direct actual-tail node reference is trusted only while its source-bound review is still valid', () => {
@@ -136,12 +129,9 @@ test('existing images are reviewed only for the user-selected segment', () => {
   f.document.nodes.push({ id: 'future-frame', type: 'image', source: 'assets/images/existing.png', x: 0, y: 0, width: 100, height: 100, zIndex: 0 })
   if (f.second.media?.kind !== 'video') throw new Error('fixture')
   f.second.media.references = [{ role: 'first_frame', jobId: 'future-frame' }]
-  assert.deepEqual(productionExecution(f.root, f.document).review_image_job_ids, [])
   f.first.videoReview = { input, decision: 'accepted', tailFrame: { nodeId: 'tail', source: 'assets/images/tail.png', captureMs: 1999 } }
   f.document.nodes.push({ id: 'tail', type: 'image', source: 'assets/images/tail.png', x: 0, y: 0, width: 100, height: 100, zIndex: 0 })
-  assert.deepEqual(productionExecution(f.root, f.document).review_image_job_ids, [])
   f.production.selectedVideoJobId = 'v2'
-  assert.deepEqual(productionExecution(f.root, f.document).review_image_job_ids, ['future-frame'])
   assert.ok(f.document.nodes.some(node => node.id === 'future-frame'), '不能因改成逐段生产而删除已有图片')
 })
 

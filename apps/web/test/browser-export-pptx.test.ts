@@ -113,7 +113,7 @@ function deliveryFixture(options: { kind?: string; validation?: SlideDeckValidat
   const nativeRequests: Record<string, unknown>[] = []
   const validation = options.validation === null ? undefined : options.validation ?? { version: 1, status: 'passed', checkedSlides: 1, totalSlides: 1, outputDigest: 'a'.repeat(64), reportPath: '.monkeyai/design/1/report.html', issues: [] }
   const loader = createSourceLoader({
-    '@/services/host': { host: { kind: options.kind ?? 'electron', exportSlideDeck: async (_scope: unknown, request: Record<string, unknown>) => { calls.native++; nativeRequests.push(request); return { saved: false, slideCount: 1, workspacePath: '/workspace/presentation.pptx', validation, validationAccepted: validation?.status === 'passed' } } } },
+    '@/services/host': { host: { kind: options.kind ?? 'electron', exportSlideDeck: async (_scope: unknown, request: Record<string, unknown>) => { calls.native++; nativeRequests.push(request); return { saved: request.acceptedWarningDigest !== undefined && request.acceptedWarningDigest === validation?.outputDigest, slideCount: 1, workspacePath: '/workspace/presentation.pptx', validation, validationAccepted: validation?.status === 'passed' || (request.acceptedWarningDigest !== undefined && request.acceptedWarningDigest === validation?.outputDigest) } } } },
     '@/services/design': { designCall: async (method: string) => { assert.equal(method, 'canvas_prepare_pptx'); calls.prepared++; return { manifestPath: '.monkeyai/design/1/slide-manifest.json', outputPath: 'presentation.pptx', slideCount: 1 } } },
     '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
     './browser-export-pptx': { exportSlideDeckInBrowser: async () => { calls.browser++; return { saved: true, slideCount: 1 } } },
@@ -143,6 +143,30 @@ test('preview requests existing delivery without claiming that cached files are 
   await f.exportSlideDeck({ ...deliveryInput, onProgress: (progress: { phase: string }) => phases.push(progress.phase) })
   assert.deepEqual(phases, ['validating'], '主动校对仍走整稿复检')
   assert.equal(f.nativeRequests[1]!.reuseExisting, undefined)
+})
+
+for (const saved of [true, false]) test(`download copies an existing PPTX through the save endpoint: saved=${saved}`, async () => {
+  const requests: unknown[][] = []
+  const loader = createSourceLoader({
+    '@/services/host': { host: { kind: 'electron', saveSlideDeck: async (...args: unknown[]) => { requests.push(args); return { saved } }, exportSlideDeck: () => assert.fail('下载不能导出或复检') } },
+    '@/services/design': { designCall: () => assert.fail('下载不能准备生成清单') },
+    '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
+    './browser-export-pptx': { exportSlideDeckInBrowser: () => assert.fail('下载不能退化成图片重新生成') },
+  })
+  const { downloadSlideDeck } = loader.load(loader.source('features/design-canvas/export-pptx.ts'))
+  assert.deepEqual(await downloadSlideDeck({ sessionId: 'session', title: '测试/文件' }), { saved })
+  assert.deepEqual(requests, [[{ accountId: 'account', sessionId: 'session' }, '测试 文件.pptx']])
+})
+
+test('missing delivery is reported without generating a new file', async () => {
+  const loader = createSourceLoader({
+    '@/services/host': { host: { kind: 'electron', saveSlideDeck: async () => { throw new Error('file_unavailable') }, exportSlideDeck: () => assert.fail('缺失文件不能自动导出') } },
+    '@/services/design': { designCall: () => assert.fail('不能触发生成') },
+    '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
+  })
+  const { downloadSlideDeck, pptxDownloadError } = loader.load(loader.source('features/design-canvas/export-pptx.ts'))
+  await assert.rejects(downloadSlideDeck({ sessionId: 'session' }), /file_unavailable/)
+  assert.match(pptxDownloadError(new Error("Error invoking remote method 'workspace:save-pptx': Error: file_unavailable")), /尚未生成.*先打开预览/)
 })
 
 test('a legacy host response cannot masquerade as a checked editable PPTX', async () => {

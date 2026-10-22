@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
- * [OUTPUT]: 注册工作区原生接口；按工作台、会话和账号释放资源，按用户选择清空账号浏览数据。
+ * [OUTPUT]: 注册工作区原生接口，PPTX 下载与生成分离；按工作台、会话和账号释放资源，按用户选择清空账号浏览数据。
  * [POS]: 工作区原生能力的装配层；运行目录由 runtime 确认，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,7 @@ import { bindEmbeddedBrowser, reportEmbeddedBrowserVisibility } from './browser/
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { exportSlideDeck } from './pptx-export'
+import { saveSlideDeck } from './file-save'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { clearDeviceSessions } from './device-session'
 
@@ -174,10 +175,15 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   handle('workspace:office-preview:revoke', (args): [string] => [officeUrl(args[0])], (event, target) => {
     office.revoke(ownerOf(event), target)
   })
+  handle('workspace:save-pptx', (args): [unknown, string] => [scope(args[0]), text(args[1], ErrorCode.invalidPath, 255)], async (event, value, fileName) => {
+    if (!fileName.toLowerCase().endsWith('.pptx')) throw new Error(ErrorCode.invalidPath)
+    return saveSlideDeck(event, (await sessionWorkspace(value)).cwd, fileName)
+  })
   handle('workspace:export-pptx', (args): [unknown, SlideDeckExportRequest] => {
     const request = args[1] as SlideDeckExportRequest | null
     if (!request || typeof request.manifestPath !== 'string' || typeof request.outputPath !== 'string' || typeof request.fileName !== 'string') throw new Error(ErrorCode.invalidPath)
-    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName, ...(request.saveDialog === false ? { saveDialog: false } : {}), ...(request.reuseExisting === true ? { reuseExisting: true } : {}) }]
+    if (request.acceptedWarningDigest !== undefined && (typeof request.acceptedWarningDigest !== 'string' || !/^[a-f0-9]{64}$/.test(request.acceptedWarningDigest))) throw new Error(ErrorCode.pptxValidationStale)
+    return [scope(args[0]), { manifestPath: request.manifestPath, outputPath: request.outputPath, fileName: request.fileName, ...(request.saveDialog === false ? { saveDialog: false } : {}), ...(request.reuseExisting === true ? { reuseExisting: true } : {}), ...(request.acceptedWarningDigest !== undefined ? { acceptedWarningDigest: request.acceptedWarningDigest } : {}) }]
   }, async (event, value, request) => exportSlideDeck(event, (await sessionWorkspace(value)).cwd, request))
   const browserScope = async (event: IpcMainInvokeEvent, value: unknown) => {
     const owner = ownerOf(event),

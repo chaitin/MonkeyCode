@@ -11,6 +11,22 @@ export type { PptxExportMode, PptxExportProgress } from './browser-export-pptx'
 export const canExportSlideDeck = true
 export const DELIVERY_PPTX = 'presentation.pptx'
 
+const pptxFileName = (title?: string) => `${(title || 'presentation').replace(/[\\/:*?"<>|\0]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'presentation'}.pptx`
+
+export async function downloadSlideDeck(input: { sessionId: string; title?: string }): Promise<{ saved: boolean; path?: string }> {
+  if (host.kind !== 'electron' || typeof host.saveSlideDeck !== 'function') throw new Error('pptx_save_unavailable')
+  const accountId = useAuth.getState().account?.id
+  if (!accountId) throw new Error('account_unavailable')
+  return host.saveSlideDeck({ accountId, sessionId: input.sessionId }, pptxFileName(input.title))
+}
+
+export function pptxDownloadError(error: unknown): string {
+  const message = errorMessage(error)
+  if (message === 'file_unavailable') return '尚未生成可下载的 PPTX，请先打开预览或完成排版校对。'
+  if (message === 'pptx_save_unavailable') return '当前环境无法另存 PPTX，请更新并重启桌面端后重试。'
+  return REASONS[message] ?? `保存 PPTX 失败：${message}`
+}
+
 const REASONS: Record<string, string> = {
   not_a_slide_deck: '当前不是演示文稿，无法导出 PPTX',
   pptx_slide_not_committed: '还有页面尚未完成，请先完成设计任务，再预览或下载 PPT。已生成的页面可在画布中查看。',
@@ -53,7 +69,7 @@ export async function exportSlideDeck(input: {
   reuseExisting?: boolean
   onProgress?: (progress: PptxExportProgress) => void
 }): Promise<{ saved: boolean; slideCount: number; workspacePath: string; validation?: SlideDeckValidation; validationAccepted?: boolean }> {
-  const fileName = `${(input.title || 'presentation').replace(/[\\/:*?"<>|\0]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'presentation'}.pptx`
+  const fileName = pptxFileName(input.title)
   const workspacePath = DELIVERY_PPTX
   if (input.mode === 'image') return { ...await exportSlideDeckInBrowser({ ...input, fileName }), workspacePath }
   if (host.kind !== 'electron' || typeof host.exportSlideDeck !== 'function') {
@@ -63,13 +79,15 @@ export async function exportSlideDeck(input: {
   if (!accountId) throw new Error('account_unavailable')
   const prepared = await designCall<{ manifestPath: string; outputPath: string; slideCount: number }>('canvas_prepare_pptx', { sessionId: input.sessionId })
   input.onProgress?.({ phase: input.reuseExisting && input.saveDialog === false ? 'preparing' : 'validating', completed: 0, total: prepared.slideCount })
-  const saved = await host.exportSlideDeck({ accountId, sessionId: input.sessionId }, {
+  const scope = { accountId, sessionId: input.sessionId }
+  const request = {
     manifestPath: prepared.manifestPath,
     outputPath: prepared.outputPath,
     fileName,
     ...(input.saveDialog === false ? { saveDialog: false } : {}),
     ...(input.reuseExisting ? { reuseExisting: true } : {}),
-  })
+  }
+  const saved = await host.exportSlideDeck(scope, request)
   if (!saved.validation) throw new Error('pptx_layout_validation_unavailable')
   return { saved: saved.saved, slideCount: saved.slideCount, workspacePath, validation: saved.validation, validationAccepted: saved.validationAccepted }
 }

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
- * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，输入文字和操作入口共用左右留白。
+ * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，输入文字和操作入口共用左右留白。暗色输入卡片只在上沿放一条冷白短光，空闲时很淡，聚焦时再亮一档。
  * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由三行文字与实际内容撑开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -106,6 +106,41 @@
   border-color: color-mix(in srgb, var(--ring) 60%, var(--border));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent), 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
 }
+/* 暗色只在上沿吃一束冷白光。整圈转会和胶囊、发送按钮抢，光走到左右边还会掉进余光。 */
+.dark .new-session-entry .conversation-composer .composer-frame {
+  --composer-edge-peak: .62;
+  border-color: rgb(255 255 255 / 20%);
+}
+.dark .new-session-entry .conversation-composer .composer-frame::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  top: -1px;
+  left: 40%;
+  width: 20%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(197 214 226 / 0) 14%,
+    rgb(226 236 242 / calc(var(--composer-edge-peak) * .4)) 34%,
+    rgb(255 255 255 / var(--composer-edge-peak)) 50%,
+    rgb(226 236 242 / calc(var(--composer-edge-peak) * .4)) 66%,
+    transparent 100%
+  );
+  animation: new-session-edge-drift 9s ease-in-out infinite;
+}
+.dark .new-session-entry .conversation-composer .composer-frame:focus-within {
+  --composer-edge-peak: .94;
+  border-color: rgb(255 255 255 / 28%);
+  box-shadow: 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
+}
+@keyframes new-session-edge-drift {
+  0%, 18% { left: 32%; }
+  50% { left: 48%; }
+  82%, 100% { left: 32%; }
+}
 .new-session-entry .conversation-composer .composer-input {
   --composer-input-padding: 18px;
   padding-inline: var(--composer-home-inset);
@@ -162,4 +197,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .new-session-suggestions > button { transition: none; }
+  .dark .new-session-entry .conversation-composer .composer-frame::before { left: 40%; animation: none; }
 }

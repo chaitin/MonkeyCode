@@ -100,7 +100,8 @@ test('an initial video task requires the asynchronous media tool and a canvas vi
   assert.match(task, /query unknown original tasks by their original IDs, at most once per user continuation/)
   assert.match(task, /never create a replacement paid submission or claim that reading a task authorizes generation/)
   assert.match(task, /Do not manufacture acceptance or tail frames, automatically continue into other segments/)
-  assert.match(task, /Preserve normal independent media tools for explicit non-production media requests/)
+  assert.match(task, /For any new explicit image or video request, including one based on a selected production plan or storyboard, use normal independent media tools/)
+  assert.match(task, /without invoking a production workflow or adding per-segment confirmation or acceptance stages/)
 })
 
 test('design task guides result-oriented image editing without prescribing a special-case workflow', async t => {

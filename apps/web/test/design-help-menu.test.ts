@@ -13,8 +13,8 @@ test('canvas help button opens the guide menu', async (t) => {
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, className, ...rest }: any) => React.createElement('button', { type: 'button', className, onClick, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
-    '@hugeicons/react': { HugeiconsIcon: () => null },
-    '@hugeicons/core-free-icons': {},
+    '@hugeicons/react': { HugeiconsIcon: ({ icon, ...props }: any) => React.createElement('svg', { 'data-icon': icon, 'aria-hidden': props['aria-hidden'] }) },
+    '@hugeicons/core-free-icons': { HelpCircleIcon: 'help-circle' },
     '@monkeyai/ui/components/dropdown-menu': {
       DropdownMenu: wrapper,
       DropdownMenuTrigger: button,
@@ -29,7 +29,9 @@ test('canvas help button opens the guide menu', async (t) => {
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   // 设置与反馈弹窗由页面层传进来，帮助菜单自己不 import 别的 feature
   await React.act(async () => root.render(React.createElement(CanvasHelpMenu, { onOpenSettings: (section: string) => opened.push(section), onOpenFeedback: (category: string) => feedback.push(category) })))
-  assert.equal(container.querySelector('[aria-label="帮助指南"]')?.textContent, '?')
+  const helpButton = container.querySelector('button[aria-label="帮助指南"]')
+  assert.ok(helpButton)
+  assert.equal(helpButton.querySelector('svg[data-icon="help-circle"]')?.getAttribute('aria-hidden'), 'true')
   assert.deepEqual([...container.querySelectorAll('.design-help-menu-item')].map(item => item.textContent), ['教程', '反馈', '功能许愿', '快捷键'])
   const shortcuts = [...container.querySelectorAll('button')].find(item => item.textContent === '快捷键')!
   await React.act(async () => shortcuts.click())
@@ -59,4 +61,61 @@ test('canvas help button opens the guide menu', async (t) => {
   await React.act(async () => wishSubmit.click())
   assert.deepEqual(feedback, ['bug', 'feature'])
   assert.deepEqual(opened, ['shortcuts'], 'the feedback panel no longer detours through the settings dialog')
+})
+
+test('canvas shortcuts follow the current surface instead of one flat list', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const wrapper = ({ children }: any) => React.createElement('div', null, children)
+  const button = ({ children, onClick, className, ...rest }: any) => React.createElement('button', { type: 'button', className, onClick, 'aria-label': rest['aria-label'], 'aria-expanded': rest['aria-expanded'] }, children)
+  const loader = createSourceLoader({
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': {
+      DropdownMenu: wrapper,
+      DropdownMenuTrigger: button,
+      DropdownMenuContent: wrapper,
+      DropdownMenuItem: button,
+    },
+  })
+  const { CanvasHelpMenu } = loader.load(loader.source('features/design-canvas/CanvasHelpMenu.tsx'))
+  const { canvasShortcutGroups } = loader.load(loader.source('features/design-canvas/canvas-shortcuts.ts'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+
+  const blank = canvasShortcutGroups({ mac: true })
+  assert.deepEqual(blank.map((group: { id: string }) => group.id), ['view', 'edit'])
+  const textCanvas = canvasShortcutGroups({ mac: false, nodeTypes: ['text'] })
+  assert.equal(textCanvas.some((group: { id: string }) => group.id === 'image'), false)
+  const textGroup = textCanvas.find((group: { id: string }) => group.id === 'text')
+  assert.equal(textGroup.open, true)
+  assert.equal(textGroup.rows[0].label, '保存并退出')
+  assert.deepEqual(textGroup.rows[0].chords[0].keys, ['Ctrl', 'S'])
+  assert.equal(textGroup.rows[1].label, '退出编辑')
+  const pen = canvasShortcutGroups({ mac: true, tool: 'pen', nodeTypes: ['image', 'text'] })
+  assert.equal(pen[0].id, 'pen')
+  assert.equal(pen[0].open, true)
+  assert.match(pen[0].note, /⌥/)
+  assert.equal(pen.find((group: { id: string }) => group.id === 'image').open, false)
+
+  await React.act(async () => root.render(React.createElement(CanvasHelpMenu, {
+    onOpenSettings: () => undefined,
+    onOpenFeedback: () => undefined,
+    shortcutContext: { mac: true, nodeTypes: ['text', 'image'] },
+  })))
+  const shortcuts = [...container.querySelectorAll('button')].find(item => item.textContent === '快捷键')!
+  await React.act(async () => shortcuts.click())
+  const panel = container.querySelector('.design-help-panel')!
+  assert.match(panel.textContent ?? '', /保存并退出/)
+  assert.match(panel.textContent ?? '', /退出编辑/)
+  assert.equal(panel.querySelector('.is-shortcuts') ?? panel.classList.contains('is-shortcuts'), true)
+  assert.equal([...panel.querySelectorAll('kbd')].some(key => key.textContent === 'Alt / Option'), false)
+  const imageGroup = [...panel.querySelectorAll('button')].find(item => item.textContent?.startsWith('图片'))!
+  assert.equal(imageGroup.getAttribute('aria-expanded'), 'false')
+  assert.match(imageGroup.textContent ?? '', /裁剪/)
+  await React.act(async () => imageGroup.click())
+  assert.match(panel.textContent ?? '', /确认裁剪、抠图或切图/)
+  assert.doesNotMatch(panel.textContent ?? '', /Alt \/ Option/)
 })

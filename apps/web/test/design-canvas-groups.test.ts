@@ -8,7 +8,7 @@ import * as HugeiconsCore from '@hugeicons/core-free-icons'
 import type { CanvasDocument, CanvasNode, CanvasOperation, GroupCanvasNode, TextCanvasNode } from '@monkeyai/protocol'
 import { MAX_CANVAS_GROUP_MEMBERS } from '@monkeyai/protocol'
 import { applyCanvasOperation } from '../../design-provider/src/canvas/store.ts'
-import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, canvasSelectedContentNodes, createCanvasGroup, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes } from '../src/features/design-canvas/canvas-groups.ts'
+import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, canvasSelectedContentNodes, createCanvasGroup, groupBreadcrumbAvoidance, groupBreadcrumbChromeEdges, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes } from '../src/features/design-canvas/canvas-groups.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -113,6 +113,26 @@ test('removing members from a group returns them beside the card and stays undoa
   await store.undo('s')
   assert.deepEqual(f.persisted().nodes, grouped.nodes, '一次撤销还原归属与位置')
   f.useDesignCanvas.getState().reset()
+})
+
+test('group breadcrumb yields only when the centered pill would cover the surface switch', () => {
+  const band = { top: 14, bottom: 54 }
+  const clear = groupBreadcrumbChromeEdges(1200, band.top, band.bottom, [
+    { kind: 'switch', top: 8, bottom: 40, left: 12, right: 160, width: 148, height: 32 },
+    { kind: 'navigation', top: 200, bottom: 360, left: 980, right: 1180, width: 200, height: 160 },
+  ])
+  assert.deepEqual(clear, { switchRight: 160, rightLimit: 1200 }, '低于面包屑的小地图不构成右缘障碍')
+  assert.equal(groupBreadcrumbAvoidance({ frameWidth: 1200, naturalWidth: 220, switchRight: clear.switchRight, rightLimit: clear.rightLimit }), null, '收起的入口不碰到居中胶囊时保持居中')
+
+  const expanded = groupBreadcrumbChromeEdges(800, band.top, band.bottom, [
+    { kind: 'switch', top: 8, bottom: 40, left: 12, right: 430, width: 418, height: 32 },
+    { kind: 'navigation', top: 16, bottom: 58, left: 620, right: 784, width: 164, height: 42 },
+    { kind: 'switch', top: 8, bottom: 40, left: 0, right: 0, width: 0, height: 0 },
+  ])
+  assert.deepEqual(expanded, { switchRight: 430, rightLimit: 620 })
+  assert.deepEqual(groupBreadcrumbAvoidance({ frameWidth: 800, naturalWidth: 220, switchRight: expanded.switchRight, rightLimit: expanded.rightLimit }), { minLeft: 438, maxWidth: 174 })
+  assert.equal(groupBreadcrumbAvoidance({ frameWidth: 0, naturalWidth: 220, switchRight: 430, rightLimit: 620 }), null)
+  assert.equal(groupBreadcrumbAvoidance({ frameWidth: 800, naturalWidth: 0, switchRight: 430, rightLimit: 620 }), null)
 })
 
 test('the breadcrumb only accepts group members as a leave target', () => {

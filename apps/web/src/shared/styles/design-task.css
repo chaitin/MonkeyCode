@@ -1,15 +1,97 @@
+@property --design-task-metal-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --design-task-light-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
 .design-task-modes {
+  position: relative;
+  isolation: isolate;
   display: flex;
   width: fit-content;
   max-width: 100%;
   gap: 3px;
   margin-inline: auto;
   padding: 4px;
-  border: 1px solid var(--border);
+  border: 2px solid transparent;
   border-radius: 999px;
   background: var(--muted);
+  background-clip: padding-box;
+}
+/* 外圈是能看清的冷银，高光要亮到发白。颜色只跟在光边，不涂成霓虹，也不收成灰线。 */
+.design-task-modes::before,
+.design-task-modes::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  mask-image: linear-gradient(#fff 0 0), linear-gradient(#fff 0 0);
+  mask-clip: content-box, border-box;
+  mask-composite: exclude;
+  -webkit-mask-image: linear-gradient(#fff 0 0), linear-gradient(#fff 0 0);
+  -webkit-mask-clip: content-box, border-box;
+  -webkit-mask-composite: xor;
+}
+.design-task-modes::before {
+  inset: -2px;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--design-task-metal-angle),
+    #c5d2de 0deg,
+    #f7f9fb 22deg,
+    #8ecfe4 42deg,
+    #f4f7f9 62deg,
+    #e8b7cc 82deg,
+    #eef2f5 104deg,
+    #f0d4a4 124deg,
+    #e7eef3 146deg,
+    #b4c6e6 168deg,
+    #f5f7f9 190deg,
+    #e7c4d4 212deg,
+    #eef3f6 234deg,
+    #9fd4e6 256deg,
+    #f6f8f9 278deg,
+    #ead9b8 300deg,
+    #c5d2de 360deg
+  );
+  animation: design-task-metal-drift 18s linear infinite;
+}
+.design-task-modes::after {
+  inset: -2.5px;
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--design-task-light-angle),
+    transparent 0deg,
+    rgba(255, 255, 255, 0) 18deg,
+    rgba(255, 255, 255, .82) 34deg,
+    rgba(158, 214, 234, .4) 48deg,
+    transparent 66deg,
+    transparent 214deg,
+    rgba(158, 214, 234, 0) 232deg,
+    #9ed6ea 252deg,
+    #ffffff 272deg,
+    #fff6e8 286deg,
+    #f0d4a4 302deg,
+    #e8b7cc 318deg,
+    rgba(232, 183, 204, 0) 338deg,
+    transparent 360deg
+  );
+  animation: design-task-light-sweep 9s linear infinite;
+}
+@keyframes design-task-metal-drift {
+  to { --design-task-metal-angle: 360deg; }
+}
+@keyframes design-task-light-sweep {
+  to { --design-task-light-angle: -360deg; }
 }
 .design-task-modes button {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -336,7 +418,7 @@
   .design-example-detail-copy { border-top: 1px solid var(--border); border-left: 0; padding: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .design-task-modes button, .design-category-row button, .design-example-nav button, .design-example-preview { animation: none; transition: none; }
+  .design-task-modes::before, .design-task-modes::after, .design-task-modes button, .design-category-row button, .design-example-nav button, .design-example-preview { animation: none; transition: none; }
   .design-example-rail { scroll-behavior: auto; }
   .design-example-card.is-loading { animation: none; }
 }

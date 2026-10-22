@@ -120,3 +120,31 @@ export function ungroupCanvasNodes(nodes: CanvasNode[], groupId: string): Canvas
     { type: 'node.delete', nodeId: groupId },
   ] }
 }
+
+export type GroupBreadcrumbObstacle = { kind: 'switch' | 'navigation'; top: number; bottom: number; left: number; right: number; width: number; height: number }
+
+/** 只认和面包屑同一横带相交的障碍。左侧取表面入口右缘，右侧取画布导航左缘。 */
+export function groupBreadcrumbChromeEdges(frameWidth: number, crumbTop: number, crumbBottom: number, obstacles: GroupBreadcrumbObstacle[]) {
+  let switchRight = 0
+  let rightLimit = frameWidth
+  for (const obstacle of obstacles) {
+    if (obstacle.width <= 0 || obstacle.height <= 0 || obstacle.bottom <= crumbTop + 0.5 || obstacle.top >= crumbBottom - 0.5) continue
+    if (obstacle.kind === 'switch') switchRight = Math.max(switchRight, obstacle.right)
+    if (obstacle.kind === 'navigation') rightLimit = Math.min(rightLimit, obstacle.left)
+  }
+  return { switchRight, rightLimit }
+}
+
+/**
+ * 面包屑默认居中。只有居中后的左缘会伸进表面入口时才右移，并在右缘障碍前收缩。
+ * 返回 null 表示保持居中，避免入口收起后仍停在让位位置。
+ */
+export function groupBreadcrumbAvoidance(input: { frameWidth: number; naturalWidth: number; switchRight: number; rightLimit: number; gap?: number }): { minLeft: number; maxWidth: number } | null {
+  const gap = input.gap ?? 8
+  if (!(input.frameWidth > 0) || !(input.naturalWidth > 0)) return null
+  const minLeft = Math.ceil(Math.max(0, input.switchRight) + gap)
+  const rightLimit = input.rightLimit > 0 && input.rightLimit < input.frameWidth ? input.rightLimit : input.frameWidth
+  const centeredLeft = (input.frameWidth - input.naturalWidth) / 2
+  if (centeredLeft >= minLeft - 0.5) return null
+  return { minLeft, maxWidth: Math.max(0, Math.floor(rightLimit - gap - minLeft)) }
+}

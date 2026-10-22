@@ -5,7 +5,7 @@ import { productionVideoInput } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-for (const linkage of ['valid', 'missing', 'wrong'] as const) test(`segment start shows the actual accepted cut tail despite ${linkage} continuity linkage`, async t => {
+for (const linkage of ['valid', 'missing', 'wrong'] as const) test(`retired segment start stays blocked despite ${linkage} continuity linkage`, async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const questions = [{ header: '本段起始方式', question: '如何开始？', multiSelect: false, options: [{ label: '按推荐：使用上一段实际尾帧', description: '不额外生图' }, { label: '生成新首帧', description: '生成后确认' }, { label: '暂不决定', description: '暂停' }] }]
   const previous: any = { id: 'previous', nodeId: 'video-node', kind: 'video', dependsOn: [], status: 'completed', members: [{ shotId: 'shot', sourceStartMs: 0, sourceEndMs: 2000 }] }
@@ -24,9 +24,9 @@ for (const linkage of ['valid', 'missing', 'wrong'] as const) test(`segment star
   t.after(async () => { await React.act(async () => mount.unmount()); container.remove(); dom.close() })
   const render = () => React.act(async () => mount.render(React.createElement(ProductionQuestionDetails, { sessionId: 's', designPath: '.monkeyai/design/canvas', questions })))
   await render()
-  assert.match(container.textContent!, /本段计划起点.*猫已拿起蓝碗.*不重演拿碗/)
-  assert.match(container.textContent!, /选择方案同时确认选项中列出的生成内容/)
-  assert.equal(container.querySelector('img')!.getAttribute('src'), 'asset:.monkeyai/design/canvas/assets/images/actual-tail.png')
+  assert.match(container.querySelector('[role="alert"]')!.textContent!, /旧媒体编排确认已停用/)
+  assert.equal(container.querySelector('img, video, button'), null)
+  assert.equal(previous.videoReview.tailFrame.source, tail.source, '保留原验收记录但不恢复生成入口')
   tail.source = 'assets/images/replaced-tail.png'
   await render()
   assert.equal(container.querySelector('img'), null, '文件被替换后不能展示成原验收尾帧')

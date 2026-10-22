@@ -16,22 +16,26 @@ for (const status of ['passed', 'unavailable'] as const) test(`排版${status}�
 test('先完成全部页面修改再统一复检，通过后停止', async () => {
   const events: string[] = [], messages: string[] = []
   let validations = 0
-  await repairSlideLayout({
+  const result = await repairSlideLayout({
     validate: async () => { events.push('validate'); return ++validations === 1 ? report('warning') : report('passed', 'fixed') },
     repairBatch: async prompt => { events.push('repair'); assert.match(prompt, /第 1\/3 轮/); assert.match(prompt, /canvas_commit_html/); assert.match(prompt, /report.html/); assert.match(prompt, /不打开报告/); assert.match(prompt, /不要自行导出/) },
     onStatus: value => messages.push(value), signal: new AbortController().signal,
   })
   assert.deepEqual(events, ['validate', 'repair', 'validate'])
   assert.equal(messages.at(-1), '排版校对完成，检查通过')
+  assert.equal(result.status, 'passed')
+  assert.equal(result.outputDigest, 'fixed', '向下载交接最终复检的文件版本')
 })
 
 test('最多三个整稿修复批次，不会执行第四轮', async () => {
   let validations = 0, batches = 0
   const messages: string[] = []
-  await repairSlideLayout({ validate: async () => report('failed', String(++validations)), repairBatch: async () => { batches++ }, onStatus: value => messages.push(value), signal: new AbortController().signal })
+  const result = await repairSlideLayout({ validate: async () => report('failed', String(++validations)), repairBatch: async () => { batches++ }, onStatus: value => messages.push(value), signal: new AbortController().signal })
   assert.equal(batches, 3)
   assert.equal(validations, 4)
   assert.match(messages.at(-1)!, /第 11 页仍需处理/)
+  assert.equal(result.outputDigest, '4')
+  assert.equal(result.status, 'failed', '校对结束不能冒充检查通过')
 })
 
 test('没有实际修改时停止，不能拿同一份报告空转三轮', async () => {

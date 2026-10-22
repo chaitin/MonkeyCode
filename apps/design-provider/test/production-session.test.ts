@@ -13,9 +13,8 @@ test('UI duration confirmation reaches the real MCP route and persists a missing
   const initialized = await f.ui<{ root_id: string; production: CanvasProduction }>('canvas_production', { sessionId, root_id: created.result!.node.id, action: 'create_storyboards', operation_id: 'duration-operation', expected_source_content: created.result!.node.content })
   const rootId = initialized.root_id
   const repair = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_production', { root_id: rootId, action: 'repair_video_strategy', expected_revision: initialized.production.revision })
-  assert.equal(repair.isError, true, '未进入成片阶段不能伪造恢复成功')
-  assert.match(repair.text ?? '', /production_video_settings_required/)
-  assert.doesNotMatch(repair.text ?? '', /invalid_tool_input|invalid_production_action/, '原子恢复动作已通过真实runtime/MCP开放给Agent')
+  assert.equal(repair.isError, true, '退役的生成策略编排不能通过真实MCP执行')
+  assert.match(repair.text ?? '', /invalid_tool_input|invalid_production_action|Invalid arguments/)
   const updated = await f.ui<{ production: CanvasProduction; document: CanvasDocument }>('canvas_production', { sessionId, root_id: rootId, action: 'set_duration', expected_revision: initialized.production.revision, target_duration_ms: 5000 })
   assert.equal(updated.production.targetDurationMs, 5000)
   const legacy = structuredClone(updated.production)
