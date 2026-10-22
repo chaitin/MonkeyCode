@@ -390,9 +390,12 @@ export function verifyOfficePreviewFontsPayload(project, target, output = join(d
 
 /**
  * electron-builder 把 nsis.include 解析成绝对路径交给 makensis，文件里的
- * `!include "${__FILEDIR__}/..."` 再由 NSIS 按该文件的目录找同级文件。
+ * `!include "${__FILEDIR__}\..."` 再由 NSIS 按该文件的目录找相对文件。
  * 少一个 NSIS 只报一行 `!include: could not find:`，看不出整个目录是什么样；
  * 这里先按同样的规则核对一遍，失败时把目录内容一起打出来。
+ *
+ * 路径里的反斜杠是 NSIS 的跨平台写法（Windows 上必须用它，见 windows-installer.nsh），
+ * 但本仓库的 CI 也能在 Linux 上跑这个检查，所以拼路径前先把分隔符归一化到当前平台。
  */
 export function verifyInstallerIncludes(project, target) {
   if (target.os !== 'win') return
@@ -404,10 +407,12 @@ export function verifyInstallerIncludes(project, target) {
   if (!existsSync(file)) {
     throw new Error(`找不到 NSIS 扩展脚本 ${file}（electron-builder.yml 的 nsis.include 指向 ${include}）；${dirname(file)} 下现有：${readdirSync(dirname(file)).join('、') || '（空）'}`)
   }
-  const siblings = [...readFileSync(file, 'utf8').matchAll(/!include "\$\{__FILEDIR__\}[\\/]([^"]+)"/g)].map(match => match[1])
-  const missing = siblings.map(name => join(dirname(file), name)).filter(path => !existsSync(path))
+  const referenced = [...readFileSync(file, 'utf8').matchAll(/!include "\$\{__FILEDIR__\}([\\/][^"]+)"/g)]
+    .map(match => match[1].split(/[\\/]/).filter(Boolean).join(sep))
+  // 只核对最后的文件，不做越界判断：扩展脚本本来就允许引用仓库里其它目录
+  const missing = referenced.map(name => join(dirname(file), name)).filter(path => !existsSync(path))
   if (missing.length) {
-    throw new Error(`NSIS 扩展脚本引用的同级文件不存在：\n  ${missing.join('\n  ')}\n${dirname(file)} 下现有：${readdirSync(dirname(file)).join('、') || '（空）'}`)
+    throw new Error(`NSIS 扩展脚本引用的文件不存在：\n  ${missing.join('\n  ')}\n${dirname(file)} 下现有：${readdirSync(dirname(file)).join('、') || '（空）'}`)
   }
 }
 

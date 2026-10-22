@@ -7,9 +7,9 @@
 !include x64.nsh
 !include FileFunc.nsh
 !include TextFunc.nsh
-!include "${__FILEDIR__}/../resources/installer/powershell-probe.nsh"
-!include "${__FILEDIR__}/../../desktop/scripts/windows-branding.nsh"
-!include "${__FILEDIR__}/../../desktop/scripts/windows-update-temp.nsh"
+!include "${__FILEDIR__}\..\resources\installer\powershell-probe.nsh"
+!include "${__FILEDIR__}\..\..\desktop\scripts\windows-branding.nsh"
+!include "${__FILEDIR__}\..\..\desktop\scripts\windows-update-temp.nsh"
 
 ; --- addLangs 之后展开；安装器和卸载程序共用同一份名称 ---
 !macro customHeader

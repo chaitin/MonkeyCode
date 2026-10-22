@@ -953,3 +953,14 @@ test('NSIS 扩展脚本与它引用的同级文件必须先存在，缺少时列
   assert.doesNotThrow(() => verifyInstallerIncludes(project, { os: 'linux', arch: 'x64' }))
   assert.equal(read(join(desktop, 'scripts/windows-branding.nsh'), 'utf8').startsWith('!define'), true)
 })
+
+test('Win7 的 NSIS 扩展脚本用反斜杠引用同级与上级文件，Linux 上也能核对', async t => {
+  const { readFileSync: read } = await import('node:fs')
+  const source = read('apps/desktop-win7/build/installer.nsh', 'utf8')
+  // Windows 上的 makensis 不接受 `${__FILEDIR__}/x`（混用正斜杠时 !include 解析不到），
+  // Linux 上的预检要能把反斜杠归一化成当前平台分隔符。
+  for (const name of ['powershell-probe.nsh', 'windows-branding.nsh', 'windows-update-temp.nsh']) {
+    assert.ok(source.includes(name), `installer.nsh 必须引用 ${name}`)
+  }
+  assert.doesNotMatch(source, /\$\{__FILEDIR__\}\//, '不能混用正斜杠')
+})
