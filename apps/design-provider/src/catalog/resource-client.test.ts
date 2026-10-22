@@ -22,6 +22,11 @@ function config(overrides: Partial<DesignResourcesConfig> = {}): DesignResources
   }
 }
 
+/** 测试里云端 base 固定为 `base`，与内置常量解耦。 */
+function createClient(transport: ResourceTransport) {
+  return createResourceClient(transport, { respubBaseUrl: base })
+}
+
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify({ code: 0, message: '', data }), { status, headers: { 'content-type': 'application/json' } })
 }
@@ -69,16 +74,25 @@ test('snapshot 保留 base 的路径前缀并校验发布者', async () => {
     assert.equal(url, `${base}/catalog/snapshot`)
     return jsonResponse(snapshotBody)
   } })
-  const client = createResourceClient(rec.transport)
+  const client = createClient(rec.transport)
   const snapshot = await client.snapshot('respub')
   assert.equal(snapshot.revision, revision)
   assert.equal(snapshot.source.baseUrl, base)
   assert.equal(snapshot.source.publisherId, 'pub-1')
 })
 
-test('发布者不一致时报版本错误，不回退', async () => {
-  const rec = recorder({ remote: () => jsonResponse({ ...snapshotBody, publisher_id: 'other' }) })
-  await assert.rejects(createResourceClient(rec.transport).snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.code === 'resource_version_mismatch')
+test('本地快照发布者与 config 不一致时报版本错误', async () => {
+  const rec = recorder({
+    config: config({ respub: null }),
+    monkeyAI: () => jsonResponse({ publisher_id: 'other', release_id: 'rel-1', schema_version: 1, digest_schema: 'design-content-v1' }),
+  })
+  await assert.rejects(createClient(rec.transport).snapshot('monkeyai'), (error: unknown) => error instanceof DesignResourceError && error.code === 'resource_version_mismatch')
+})
+
+test('云端发布者以快照响应为准，不再要求与 config 一致', async () => {
+  const rec = recorder({ config: config({ publisher_id: 'another' }), remote: () => jsonResponse({ ...snapshotBody, publisher_id: 'hub-pub' }) })
+  const snapshot = await createClient(rec.transport).snapshot('respub')
+  assert.equal(snapshot.source.publisherId, 'hub-pub')
 })
 
 test('401 刷新一次 token 后重试，第二次仍 401 直接失败', async () => {
@@ -87,27 +101,27 @@ test('401 刷新一次 token 后重试，第二次仍 401 直接失败', async (
     attempts += 1
     return attempts === 1 ? new Response('', { status: 401 }) : jsonResponse(snapshotBody)
   } })
-  const snapshot = await createResourceClient(rec.transport).snapshot('respub')
+  const snapshot = await createClient(rec.transport).snapshot('respub')
   assert.equal(snapshot.revision, revision)
   assert.deepEqual(rec.tokens.map((t) => t.refresh), [false, true])
 
   let always = 0
   const failing = recorder({ remote: () => { always += 1; return new Response('', { status: 401 }) } })
-  await assert.rejects(createResourceClient(failing.transport).snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.code === 'unauthorized')
+  await assert.rejects(createClient(failing.transport).snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.code === 'unauthorized')
   assert.equal(always, 2)
 })
 
 test('403 不刷新、不重试', async () => {
   let attempts = 0
   const rec = recorder({ remote: () => { attempts += 1; return new Response('', { status: 403 }) } })
-  await assert.rejects(createResourceClient(rec.transport).snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.code === 'forbidden')
+  await assert.rejects(createClient(rec.transport).snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.code === 'forbidden')
   assert.equal(attempts, 1)
   assert.equal(rec.tokens.length, 1)
 })
 
 test('HTML 响应不会被当成空目录', async () => {
   const rec = recorder({ remote: () => new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } }) })
-  await assert.rejects(createResourceClient(rec.transport).snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.code === 'invalid_response')
+  await assert.rejects(createClient(rec.transport).snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.code === 'invalid_response')
 })
 
 test('列表参数按服务端字段原样传递，并固定 snapshot 与 publisher', async () => {
@@ -124,7 +138,7 @@ test('列表参数按服务端字段原样传递，并固定 snapshot 与 publis
       template_kind: 'bundle', downloadable: true, preview_url: `${base}/catalog/previews/linear.app/x.png`,
     }], total: 1, page: 1, page_size: 20, total_pages: 1, asset_snapshot_id: `current:${revision}` })
   } })
-  const items = await createResourceClient(rec.transport).list('respub', 'template', { pageSize: 20, templateKind: 'bundle' })
+  const items = await createClient(rec.transport).list('respub', 'template', { pageSize: 20, templateKind: 'bundle' })
   assert.equal(items.length, 1)
   assert.equal(items[0]?.ref.publisherId, 'pub-1')
   assert.equal(items[0]?.downloadable, true)
@@ -136,7 +150,7 @@ test('asset_snapshot_id 与请求快照不符时报版本错误', async () => {
     if (url.endsWith('/catalog/snapshot')) return jsonResponse(snapshotBody)
     return jsonResponse({ items: [{ id: 'x', name: 'x', content_digest: digest('c'), asset_snapshot_id: 'current:deadbeef' }] })
   } })
-  await assert.rejects(createResourceClient(rec.transport).list('respub', 'template'), (error: unknown) => error instanceof DesignResourceError && error.code === 'resource_version_mismatch')
+  await assert.rejects(createClient(rec.transport).list('respub', 'template'), (error: unknown) => error instanceof DesignResourceError && error.code === 'resource_version_mismatch')
 })
 
 test('本地来源经 runtime 桥接，不直接访问服务器', async () => {
@@ -147,7 +161,7 @@ test('本地来源经 runtime 桥接，不直接访问服务器', async () => {
       return jsonResponse({ publisher_id: 'pub-1', release_id: 'rel-1', schema_version: 1, digest_schema: 'design-content-v1' })
     },
   })
-  const snapshot = await createResourceClient(rec.transport).snapshot('monkeyai')
+  const snapshot = await createClient(rec.transport).snapshot('monkeyai')
   assert.equal(snapshot.releaseId, 'rel-1')
   assert.equal(rec.calls.filter((call) => call.kind === 'remote').length, 0)
 })
@@ -160,13 +174,13 @@ test('下载地址必须位于配置 base 之下', async () => {
     }
     return new Response('', { status: 404 })
   } })
-  const client = createResourceClient(rec.transport)
+  const client = createClient(rec.transport)
   await assert.rejects(client.download('respub', { kind: 'template', id: 'evil', version: `current:${revision}`, digest: digest('d'), publisherId: 'pub-1' }), (error: unknown) => error instanceof DesignResourceError && error.code === 'invalid_argument')
 })
 
 test('媒体 URL 只带一个 token，并保留 snapshot 与 publisher', async () => {
   const rec = recorder({ remote: () => jsonResponse(snapshotBody) })
-  const client = createResourceClient(rec.transport)
+  const client = createClient(rec.transport)
   const { url } = await client.media('respub', { kind: 'template', id: 'linear.app', version: `current:${revision}`, digest: digest('e') }, 'cover.png')
   const parsed = new URL(url)
   assert.equal(parsed.searchParams.getAll('token').length, 1)
@@ -177,7 +191,7 @@ test('媒体 URL 只带一个 token，并保留 snapshot 与 publisher', async (
 
 test('taxonomy 空数组保持数组，不返回 null', async () => {
   const rec = recorder({ remote: (url) => url.endsWith('/catalog/snapshot') ? jsonResponse(snapshotBody) : jsonResponse({ modes: [], categories: [], mode_categories: [], resource_categories: [] }) })
-  const taxonomy = await createResourceClient(rec.transport).taxonomy('respub')
+  const taxonomy = await createClient(rec.transport).taxonomy('respub')
   assert.deepEqual(taxonomy.modes, [])
   assert.deepEqual(taxonomy.categories, [])
 })
@@ -193,7 +207,7 @@ test('respub 不可用时按同摘要回退到本地，401/403/409 不回退', a
       return jsonResponse({ id: 'linear.app', name: 'Linear', description: '', content_digest: digest('b'), asset_snapshot_id: 'release:rel-1' })
     },
   })
-  const client = createResourceClient(rec.transport)
+  const client = createClient(rec.transport)
   const detail = await client.detail('respub', 'template', 'linear.app', digest('b'))
   assert.equal(detail.ref.version, 'release:rel-1')
   assert.equal(detail.ref.publisherId, 'pub-1')
@@ -204,33 +218,38 @@ test('respub 不可用时按同摘要回退到本地，401/403/409 不回退', a
       remote: (url) => url.endsWith('/catalog/snapshot') ? jsonResponse(snapshotBody) : new Response('', { status }),
       monkeyAI: () => { throw new Error('fallback must not happen') },
     })
-    await assert.rejects(createResourceClient(blocked.transport).detail('respub', 'template', 'linear.app', digest('b')))
+    await assert.rejects(createClient(blocked.transport).detail('respub', 'template', 'linear.app', digest('b')))
   }
 })
 
-test('没有可用来源时不发任何请求，直接返回 design_not_configured', async () => {
+test('云端探测失败且本地不可用时，本地发请求被拒并返回 design_not_configured', async () => {
   const rec = recorder({
+    // 云端 503：可回退
+    remote: () => new Response('', { status: 503 }),
     config: config({ respub: null, monkeyai: { base_url: 'https://demo.example.com/api/v1/design-resources', available: false, snapshot: null } }),
   })
-  const client = createResourceClient(rec.transport)
+  const client = createClient(rec.transport)
   assert.deepEqual(await client.available(), { respub: false, monkeyai: false })
-  // 本地 base 仍存在但快照未导入：不能向桥接发 snapshot 请求
-  await assert.rejects(client.snapshot('monkeyai'), (error: unknown) => error instanceof DesignResourceError && error.message === DESIGN_NOT_CONFIGURED)
+  // 探测失败后云端不再发请求
+  const before = rec.calls.filter(call => call.kind === 'remote').length
   await assert.rejects(client.snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.message === DESIGN_NOT_CONFIGURED)
-  assert.deepEqual(rec.calls, [], 'unavailable sources must not be requested')
-  assert.deepEqual(rec.tokens, [])
+  assert.equal(rec.calls.filter(call => call.kind === 'remote').length, before)
+  // 本地快照未导入：不向桥接发请求
+  await assert.rejects(client.snapshot('monkeyai'), (error: unknown) => error instanceof DesignResourceError && error.message === DESIGN_NOT_CONFIGURED)
+  assert.deepEqual(rec.calls.filter(call => call.kind === 'monkeyai'), [])
 })
 
-test('respub 未配置但本地可用时，available 只报本地', async () => {
+test('云端不可用但本地快照可用时，回退到本地', async () => {
   const rec = recorder({
+    remote: () => new Response('', { status: 503 }),
     config: config({ respub: null }),
     monkeyAI: (path) => path.startsWith('/catalog/snapshot')
       ? jsonResponse({ publisher_id: 'pub-1', release_id: 'rel-1', schema_version: 1, digest_schema: 'design-content-v1' })
       : jsonResponse({ items: [] }),
   })
-  const client = createResourceClient(rec.transport)
+  const client = createClient(rec.transport)
   assert.deepEqual(await client.available(), { respub: false, monkeyai: true })
   const snapshot = await client.snapshot('monkeyai')
   assert.equal(snapshot.releaseId, 'rel-1')
-  assert.equal(rec.calls.length, 1)
+  assert.equal(rec.calls.filter(call => call.kind === 'monkeyai').length, 1)
 })

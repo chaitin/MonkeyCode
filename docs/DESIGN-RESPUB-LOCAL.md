@@ -1,6 +1,20 @@
 # 本地验证 respub 设计资源
 
-本机直接验证 respub 时，仅在显式设置以下两项时启用。**这是非生产调试模式**：宿主只在未打包的开发构建里允许读取这两个变量；打包后即使环境变量存在也会被忽略。不设置时走 MonkeyAI `config` 下发的 base 与控制面签发的 token。
+## 默认来源
+
+客户端**内置**云端设计资源 base `https://hub.monkeycode-ai.com/api/design`，不再使用服务端 `config` 下发的 `respub.base_url`：
+
+1. 启动后先探测 `{内置 base}/catalog/snapshot`；
+2. 探测成功即走云端，token 仍向 MonkeyAI 服务端 `POST {config.monkeyai.base_url}/token`（`target=respub`）申请；**整个流程不请求 `config`**；
+3. 探测失败（网络、超时、5xx、404、非 JSON）才请求 `config`，改用 `monkeyai.base_url` 与服务端快照；
+4. 本地快照也不可用时切内置离线资源；
+5. `401` / `403` 直接报错，不切换到其他来源，避免权限问题被掩盖。
+
+调试模式（见下）可用环境变量覆盖内置 base，便于联调其它部署。
+
+## 本机直接验证 respub
+
+仅在显式设置以下两项时启用。**这是非生产调试模式**：宿主只在未打包的开发构建里允许读取这两个变量；打包后即使环境变量存在也会被忽略。不设置时走 MonkeyAI `config` 下发的 base 与控制面签发的 token。
 
 | 环境变量 | 用途 |
 | --- | --- |
@@ -13,8 +27,9 @@
 
 启用后的行为：
 
+- 用 `MONKEYAI_DESIGN_RESPUB_BASEURL` 覆盖内置 base（默认 `https://hub.monkeycode-ai.com/api/design`）。
 - design-provider 不再向服务端申请 `target=respub` 的 token，改为在本地用 secret 签发 HS256 token：`iss=monkeyai`、`aud=respub-design`、有效期 10 分钟。这样可以直接对线上 respub 做真实验证。
-- provider 会先请求 `{BASEURL}/catalog/snapshot` 读取真实的 `publisher_id`，再把它写进覆盖后的 config；服务端 `config` 不可用时仍可只走 hub。
+- 云端发布者来自 `{BASEURL}/catalog/snapshot` 响应；服务端 `config` 不可用时仍可只走 hub。
 - 服务端 `config` 里的本地渠道（`monkeyai`）保持原样，不被调试模式影响；`target=monkeyai-media` 仍走控制面签发。
 - 生产环境不得设置 `MONKEYAI_DESIGN_RESPUB_JWT_SECRET` 自行签 token；生产 token 必须来自 MonkeyAI `POST /api/v1/design-resources/token`，`target=respub`。该端点属于 MonkeyAI 控制面，与 respub base 无关。
 

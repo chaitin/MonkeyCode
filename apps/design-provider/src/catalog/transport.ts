@@ -47,33 +47,6 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   }
   const TOKEN_SKEW_MS = 30_000
 
-  const debugConfig = async (): Promise<DesignResourcesConfig> => {
-    // 调试只替换 respub：本地 base 与快照仍用服务端配置；取不到配置时按不可用处理。
-    let server: DesignResourcesConfig | null = null
-    try {
-      server = await options.request<DesignResourcesConfig>(M.designResourcesConfig.name, {})
-    } catch {
-      server = null
-    }
-    const baseUrl = debug!.baseUrl
-    const { token } = signRespubToken(debug!)
-    const snapshot = await fetcher(new URL('catalog/snapshot', baseUrl + '/').href, {
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-      redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
-    })
-    if (!snapshot.ok) throw new Error(`debug respub snapshot failed: HTTP ${snapshot.status}`)
-    const body: unknown = await snapshot.json().catch(() => null)
-    const data = body && typeof body === 'object' && 'data' in body ? (body as { data?: unknown }).data : body
-    const publisherId = data && typeof data === 'object' && typeof (data as { publisher_id?: unknown }).publisher_id === 'string' ? (data as { publisher_id: string }).publisher_id : ''
-    if (!publisherId) throw new Error('debug respub snapshot is missing publisher_id')
-    return {
-      schema_version: 1,
-      publisher_id: publisherId,
-      respub: { base_url: baseUrl },
-      monkeyai: server?.monkeyai ?? { base_url: '', available: false, snapshot: null },
-    }
-  }
   const requestConfig = async (): Promise<DesignResourcesConfig> => {
     try {
       const value = await options.request<DesignResourcesConfig>(M.designResourcesConfig.name, {})
@@ -105,7 +78,8 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   }
 
   return {
-    config: () => debug ? debugConfig() : requestConfig(),
+    // config 只在云端探测失败时才需要：此时才向服务端要本地 base 与快照身份。
+    config: () => requestConfig(),
     token: (target, refresh) => debug && target === 'respub'
       ? Promise.resolve(signRespubToken(debug))
       : requestToken(target, refresh ?? false),
@@ -133,5 +107,8 @@ function messageOf(error: unknown): string {
 }
 
 export function createDesignResourceClient(options: DesignTransportOptions): DesignResourceClient {
-  return createResourceClient(createDesignTransport(options))
+  return createResourceClient(createDesignTransport(options), {
+    // debug 可覆盖云端 base 便于联调其它部署；生产用内置常量。
+    ...(options.debug ? { respubBaseUrl: options.debug.baseUrl } : {}),
+  })
 }

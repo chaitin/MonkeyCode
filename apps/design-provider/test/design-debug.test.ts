@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createHmac } from 'node:crypto'
 import type { DesignResourcesConfig } from '@monkeyai/protocol'
 import { readDesignDebugConfig, signRespubToken, normalizeDebugBase } from '../src/config.ts'
-import { createDesignTransport } from '../src/catalog/transport.ts'
+import { createDesignTransport, createDesignResourceClient } from '../src/catalog/transport.ts'
 
 const base = 'https://hub.monkeycode-ai.com/api/design'
 const secret = 'fixture-secret'
@@ -48,55 +48,57 @@ test('本地签发的 token 使用 HS256、respub-design audience 与 10 分钟�
   assert.equal(signed.expires_at, '2026-01-02T03:14:05Z')
 })
 
-test('调试传输覆盖 respub base 与 publisher，并本地签发 respub token', async () => {
+test('debug 模式用配置的 base 直连 hub，respub token 本地签发', async () => {
   const config = readDesignDebugConfig({ allowed: true, env: env() })!
   const calls: { kind: string; value: string }[] = []
-  let serverConfig: DesignResourcesConfig = {
-    schema_version: 1,
-    respub: null,
-    monkeyai: { base_url: 'https://demo.example.com/api/v1/design-resources', available: true, snapshot: { publisher_id: 'pub-local', release_id: 'rel', schema_version: 1, digest_schema: 'design-content-v1' } },
-  }
-  const transport = createDesignTransport({
+  const client = createDesignResourceClient({
     request: async <T>(method: string): Promise<T> => {
       calls.push({ kind: method, value: method })
-      if (method === '_monkeyai/design/resources/config') return serverConfig as T
-      return { token: 'server-token', expires_at: '2030-01-01T00:00:00Z' } as T
+      // 本地渠道仍来自服务端 config；debug 只替换云端。
+      return {
+        schema_version: 1,
+        respub: null,
+        monkeyai: { base_url: 'https://demo.example.com/api/v1/design-resources', available: true, snapshot: { publisher_id: 'pub-local', release_id: 'rel', schema_version: 1, digest_schema: 'design-content-v1' } },
+      } as T
     },
-    endpoint: () => null,
+    endpoint: () => ({ httpBase: 'http://127.0.0.1:1234', token: 'local' }),
     debug: config,
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ kind: 'fetch', value: String(input) })
-      assert.equal(String(input), `${base}/catalog/snapshot`)
-      assert.match(new Headers(init?.headers).get('Authorization') ?? '', /^Bearer /)
-      return new Response(JSON.stringify(snapshotBody()), { status: 200, headers: { 'content-type': 'application/json' } })
+      const url = String(input)
+      calls.push({ kind: 'fetch', value: url })
+      if (url.startsWith(base)) {
+        assert.equal(url, `${base}/catalog/snapshot`)
+        assert.match(new Headers(init?.headers).get('Authorization') ?? '', /^Bearer /)
+        return new Response(JSON.stringify(snapshotBody('hub-pub')), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      // 本地桥接：由 runtime 注入 Bearer
+      const data = url.includes('/design-resources/catalog/snapshot')
+        ? { publisher_id: 'pub-local', release_id: 'rel', schema_version: 1, digest_schema: 'design-content-v1' }
+        : {}
+      return new Response(JSON.stringify({ code: 0, data }), { status: 200, headers: { 'content-type': 'application/json' } })
     }) as typeof fetch,
   })
 
-  const resolved = await transport.config()
-  assert.equal(resolved.respub?.base_url, base)
-  assert.equal(resolved.publisher_id, 'pub-debug')
-  assert.equal(resolved.monkeyai.base_url, 'https://demo.example.com/api/v1/design-resources')
-
-  const token = await transport.token('respub', false)
-  assert.equal(token.token.split('.').length, 3)
+  const snapshot = await client.snapshot('respub')
+  assert.equal(snapshot.source.baseUrl, base)
+  assert.equal(snapshot.source.publisherId, 'hub-pub', '云端发布者来自快照响应')
   assert.equal(calls.filter(call => call.kind === '_monkeyai/design/resources/token').length, 0, 'respub token is signed locally')
+  assert.equal(calls.filter(call => call.kind === '_monkeyai/design/resources/config').length, 0, '云端可用时不请求 config')
 
-  const media = await transport.token('monkeyai-media', false)
-  assert.equal(media.token, 'server-token', 'local media still comes from the control plane')
+  // 本地媒体仍走控制面签发
+  const media = await client.media('monkeyai', { kind: 'template', id: 'x', version: 'release:rel', digest: `sha256:${'a'.repeat(64)}` }, 'cover.png')
+  assert.ok(media.url.startsWith('https://demo.example.com/'))
 })
 
-test('调试传输在服务端 config 不可用时仍可直连 hub', async () => {
+test('debug 模式下服务端 config 不可用也能直连 hub', async () => {
   const config = readDesignDebugConfig({ allowed: true, env: env() })!
-  const transport = createDesignTransport({
-    request: async <T>(method: string): Promise<T> => {
-      if (method === '_monkeyai/design/resources/config') throw new Error('offline')
-      throw new Error('unexpected')
-    },
+  const client = createDesignResourceClient({
+    request: async () => { throw new Error('offline') },
     endpoint: () => null,
     debug: config,
     fetch: (async () => new Response(JSON.stringify(snapshotBody('hub-pub')), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch,
   })
-  const resolved = await transport.config()
-  assert.equal(resolved.publisher_id, 'hub-pub')
-  assert.equal(resolved.monkeyai.available, false, 'local channel stays unavailable without server config')
+  const snapshot = await client.snapshot('respub')
+  assert.equal(snapshot.source.publisherId, 'hub-pub')
+  assert.deepEqual(await client.available(), { respub: true, monkeyai: false })
 })

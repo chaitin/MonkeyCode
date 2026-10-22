@@ -10,6 +10,12 @@ const TOKEN_TTL_SECONDS = 600
 const DEFAULT_INSTANCE_ID = 'debug-instance'
 const DEFAULT_CLIENT_ID = 'debug-desktop'
 
+/**
+ * 内置的云端设计资源 base。客户端默认直接用它，不依赖服务端 config 下发的 respub 地址；
+ * 只有探测失败才回退到服务端快照。debug 环境变量可覆盖，便于联调其它部署。
+ */
+export const DEFAULT_RESPUB_BASE_URL = 'https://hub.monkeycode-ai.com/api/design'
+
 export interface DesignDebugConfig {
   /** 完整 base，已归一化掉尾斜杠 */
   baseUrl: string

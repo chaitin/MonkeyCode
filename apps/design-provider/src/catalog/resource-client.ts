@@ -4,6 +4,7 @@
  * [POS]: design-provider 的远程资源客户端；网络与身份全部由调用方注入，不读全局配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { DEFAULT_RESPUB_BASE_URL } from '../config.ts'
 import type {
   DesignCatalogItem, DesignFileRef, DesignResourceKind, DesignResourceRef, DesignResourceSnapshot,
   DesignResourcesConfig, DesignShortToken, DesignSourceKind, DesignTaxonomy, DesignTaxonomyTerm,
@@ -80,9 +81,31 @@ function notConfigured(): DesignResourceError {
   return new DesignResourceError('unavailable', 0, DESIGN_NOT_CONFIGURED)
 }
 
-export function createResourceClient(transport: ResourceTransport): DesignResourceClient {
+export interface ResourceClientOptions {
+  /**
+   * 云端 respub 的完整 base。默认使用内置常量，不读服务端 config 的 respub 字段；
+   * 只有显式传入（debug 联调）才覆盖。
+   */
+  respubBaseUrl?: string
+}
+
+/** 探测失败是否值得回退到服务端快照：网络、超时、5xx、404 与非 JSON 都算；权限问题不算。 */
+function fallbackable(error: unknown): boolean {
+  if (error instanceof DesignResourceError) {
+    return error.code === 'unavailable' || error.code === 'invalid_response' || error.code === 'resource_not_found' || error.code === 'snapshot_not_found'
+  }
+  // token 端点不可用之类的 ACP 失败同样回退；权限问题除外。
+  const message = error instanceof Error ? error.message : String(error)
+  return !/unauthorized|forbidden/i.test(message)
+}
+
+export function createResourceClient(transport: ResourceTransport, options: ResourceClientOptions = {}): DesignResourceClient {
+  // config 惰性加载：云端可用时完全不请求它。
   let config: DesignResourcesConfig | null = null
   const snapshots = new Map<DesignSourceKind, DesignResourceSnapshot>()
+  const respubBase = options.respubBaseUrl ? normalizeBase(options.respubBaseUrl) : DEFAULT_RESPUB_BASE_URL
+  /** 云端探测结论；'ok' 之后不再探测，'unavailable' 之后走服务端快照。 */
+  let respubProbe: 'ok' | 'unavailable' | undefined
 
   const currentConfig = async (refresh = false): Promise<DesignResourcesConfig> => {
     if (config && !refresh) return config
@@ -90,21 +113,25 @@ export function createResourceClient(transport: ResourceTransport): DesignResour
     return config
   }
 
-  /** 来源是否真的可用：respub 需要 base；本地还需要快照已导入。 */
+  /** 来源是否可用：云端看探测结论；本地需要快照已导入。 */
   const usable = (value: DesignResourcesConfig, source: DesignSourceKind): boolean => source === 'respub'
-    ? Boolean(value.respub?.base_url)
+    ? respubProbe !== 'unavailable'
     : Boolean(value.monkeyai.base_url && value.monkeyai.available && value.monkeyai.snapshot)
 
   const base = async (source: DesignSourceKind): Promise<string> => {
+    if (source === 'respub') {
+      if (respubProbe === 'unavailable') throw notConfigured()
+      return respubBase
+    }
     const value = await currentConfig()
     if (!usable(value, source)) throw notConfigured()
-    const raw = source === 'respub' ? value.respub!.base_url : value.monkeyai.base_url
-    return normalizeBase(raw)
+    return normalizeBase(value.monkeyai.base_url)
   }
 
   const publisher = async (source: DesignSourceKind): Promise<string> => {
+    if (source === 'respub') throw new DesignResourceError('invalid_response', 0, '云端发布者来自快照响应')
     const value = await currentConfig()
-    const id = source === 'respub' ? value.publisher_id : value.monkeyai.snapshot?.publisher_id
+    const id = value.monkeyai.snapshot?.publisher_id
     if (!id) throw new DesignResourceError('unavailable', 0, '设计资源配置缺少发布者')
     return id
   }
@@ -150,8 +177,11 @@ export function createResourceClient(transport: ResourceTransport): DesignResour
     await base(source)
     const data = await json(source, '/catalog/snapshot', new URLSearchParams())
     const publisherId = requiredString(data.publisher_id)
-    const expected = await publisher(source)
-    if (publisherId !== expected) throw new DesignResourceError('resource_version_mismatch', 409, '设计资源发布者与配置不一致')
+    // 云端发布者以快照响应为准；本地必须是 config 声明的那一份。
+    if (source === 'monkeyai') {
+      const expected = await publisher(source)
+      if (publisherId !== expected) throw new DesignResourceError('resource_version_mismatch', 409, '设计资源发布者与配置不一致')
+    }
     if (data.schema_version !== 1 || data.digest_schema !== 'design-content-v1') throw new DesignResourceError('invalid_response', 200, '设计资源快照版本不支持')
     const revision = typeof data.revision === 'string' ? data.revision : ''
     const releaseId = typeof data.release_id === 'string' ? data.release_id : ''
@@ -179,10 +209,12 @@ export function createResourceClient(transport: ResourceTransport): DesignResour
   // 只允许 respub → 本地：两端 publisher 必须一致，资源摘要由调用方继续校验。
   const alternate = async (source: DesignSourceKind): Promise<DesignSourceKind | null> => {
     if (source !== 'respub') return null
-    const value = await currentConfig()
-    if (!value.monkeyai.available || !value.monkeyai.snapshot) return null
-    if (value.publisher_id && value.monkeyai.snapshot.publisher_id !== value.publisher_id) return null
-    return 'monkeyai'
+    try {
+      const value = await currentConfig()
+      return value.monkeyai.available && value.monkeyai.snapshot ? 'monkeyai' : null
+    } catch {
+      return null
+    }
   }
 
   return {
@@ -266,10 +298,11 @@ export function createResourceClient(transport: ResourceTransport): DesignResour
     },
 
     async mediaUrl(value, refresh = false) {
-      const config = await currentConfig()
+      // 云端地址来自内置 base；本地地址需要 config，取不到就只试云端。
+      const config = await currentConfig().catch(() => null)
       const sources: { base?: string | undefined; target: 'respub' | 'monkeyai-media' }[] = [
-        { base: config.respub?.base_url, target: 'respub' },
-        { base: config.monkeyai.base_url, target: 'monkeyai-media' },
+        { base: respubBase, target: 'respub' },
+        { base: config?.monkeyai.base_url, target: 'monkeyai-media' },
       ]
       for (const candidate of sources) {
         if (!candidate.base) continue
@@ -285,17 +318,30 @@ export function createResourceClient(transport: ResourceTransport): DesignResour
     },
 
     async available() {
+      // 云端优先：探测一次快照；成功就完全不碰 config。
+      if (respubProbe === 'ok') return { respub: true, monkeyai: false }
+      if (respubProbe === undefined) {
+        try {
+          await ensureSnapshot('respub')
+          respubProbe = 'ok'
+          return { respub: true, monkeyai: false }
+        } catch (error) {
+          // 401/403 是权限问题，直接上抛，不切源掩盖。
+          if (!fallbackable(error)) throw error
+          respubProbe = 'unavailable'
+        }
+      }
       try {
         const value = await currentConfig()
-        return { respub: usable(value, 'respub'), monkeyai: usable(value, 'monkeyai') }
+        return { respub: false, monkeyai: usable(value, 'monkeyai') }
       } catch {
         return { respub: false, monkeyai: false }
       }
     },
 
     async isTrustedUrl(value) {
-      const config = await currentConfig()
-      const bases = [config.respub?.base_url, config.monkeyai.base_url].filter((item): item is string => typeof item === 'string' && item.length > 0)
+      const config = await currentConfig().catch(() => null)
+      const bases = [respubBase, config?.monkeyai.base_url].filter((item): item is string => typeof item === 'string' && item.length > 0)
       for (const candidate of bases) {
         try {
           trustedUrl(value, normalizeBase(candidate))

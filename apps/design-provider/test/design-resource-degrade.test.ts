@@ -172,3 +172,33 @@ test('内置资源客户端可直接物化内置风格与系统', async t => {
   assert.match(context.styleResources.path, /resources\/styles\/prototype-swiss-minimal_[a-f0-9]{24}/)
   assert.deepEqual(context.designSystemResources.files.sort(), ['DESIGN.md', 'components.html', 'tokens.css'])
 })
+
+test('云端探测失败才请求 config；云端可用时不碰 config', async () => {
+  const createClient = async (options: { cloudOk: boolean }) => {
+    const calls: string[] = []
+    const { createDesignResourceClient } = await import('../src/catalog/transport.ts')
+    const client = createDesignResourceClient({
+      request: async <T>(method: string): Promise<T> => {
+        calls.push(method)
+        if (method === '_monkeyai/design/resources/config') {
+          return { schema_version: 1, respub: null, monkeyai: { base_url: 'https://demo.example.com/api/v1/design-resources', available: false, snapshot: null } } as T
+        }
+        return { token: 'server-token', expires_at: '2030-01-01T00:00:00Z' } as T
+      },
+      endpoint: () => ({ httpBase: 'http://127.0.0.1:1234', token: 'local' }),
+      fetch: (async () => options.cloudOk
+        ? new Response(JSON.stringify({ code: 0, data: { publisher_id: 'hub-pub', revision: 'a'.repeat(64), schema_version: 1, digest_schema: 'design-content-v1' } }), { status: 200, headers: { 'content-type': 'application/json' } })
+        : new Response('', { status: 503 })) as typeof fetch,
+    })
+    return { client, calls }
+  }
+
+  const cloud = await createClient({ cloudOk: true })
+  const snapshot = await cloud.client.snapshot('respub')
+  assert.equal(snapshot.source.publisherId, 'hub-pub')
+  assert.deepEqual(cloud.calls, ['_monkeyai/design/resources/token'], '云端可用时只申请 token，不请求 config')
+
+  const offline = await createClient({ cloudOk: false })
+  assert.deepEqual(await offline.client.available(), { respub: false, monkeyai: false })
+  assert.ok(offline.calls.includes('_monkeyai/design/resources/config'), '探测失败后才读 config')
+})

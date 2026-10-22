@@ -81,7 +81,8 @@ test('development 传输会在 hub 与本地桥接两条路径都打日志', asy
     log: rec.log,
     fetch: okFetch,
   })
-  await transport.config()
+  // 云端探测直接走 remote；本地走桥接，两条路径都要有日志。
+  await transport.remote('https://hub.example.com/api/design/catalog/snapshot')
   await transport.monkeyAI('/catalog/snapshot?snapshot=release:rel')
   const starts = rec.parsed().filter(line => line.event === 'start')
   assert.ok(starts.some(line => line.origin === 'https://hub.example.com' && line.pathname === '/api/design/catalog/snapshot'))
