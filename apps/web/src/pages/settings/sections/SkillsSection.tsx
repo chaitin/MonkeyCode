@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的技能目录与包状态、skill-library 检索和宿主文件选择。
+ * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。
+ * [POS]: 设置页的技能分区；目录按资源归属分类，包准备与资源写入委托设置仓库。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'

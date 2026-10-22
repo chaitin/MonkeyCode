@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的服务端规则目录、账号身份和共享资源组件。
+ * [OUTPUT]: 导出 RulesSection，提供规则列表、个人规则编辑与新会话默认启用开关。
+ * [POS]: 设置页的规则分区；资源写入交给设置仓库，必选规则不提供关闭入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Shield01Icon } from '@hugeicons/core-free-icons'

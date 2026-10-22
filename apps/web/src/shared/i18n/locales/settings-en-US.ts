@@ -7,7 +7,7 @@
 export const settingsEn = {
   devices: {
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
-    executionDevice: 'Execution device', openInNewWindow: 'Open in new window', closeWorkbench: 'Close workbench', savedOnDevice: 'Conversations and files stay on this device', localDefaults: 'Conversation defaults and local tools apply to this computer',
+    executionDevice: 'Execution device', openInNewWindow: 'Open in new window', closeWorkbench: 'Close workbench', savedOnDevice: 'Conversations and files stay on this device',
     otherDevices: 'Devices on this account', loading: 'Loading devices…', empty: 'No devices are available yet. Sign in on another computer and enable remote access.', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', open: 'Open', opening: 'Opening…',
     connectedTo: 'Execution device: {{name}} · Conversations and files stay on that device', remoteSettingsHint: 'This workbench is connected to “{{name}}”. Manage devices in application settings, and change remote access on the execution device.',
     states: { online: 'Online', offline: 'Offline', disabled: 'Remote access is off', revoked: 'Access revoked', auth_required: 'Sign in required', draining: 'Shutting down', updating: 'Updating', incompatible: 'App update required' },

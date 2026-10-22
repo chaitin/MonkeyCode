@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖应用设置事件、分区目录、路由 hook、宿主更新状态和 SettingsSection。
  * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区，更新项按共享规则显示红点提醒。
- * [POS]: 应用页面的设置入口；接收远程工作台跳转，关闭或后退返回原工作台。
+ * [POS]: 应用页面的设置入口；资源作用范围由各分区说明。
+ *        接收远程工作台跳转，关闭或后退返回原工作台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef } from 'react'
@@ -47,7 +48,6 @@ export function SettingsDialog() {
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-5">
           <DialogTitle>{t('settings.title')}</DialogTitle>
-          {['skills', 'tools', 'rules'].includes(section) && <span className="text-xs text-muted-foreground">{t('settings.devices.localDefaults')}</span>}
           <div className="ml-auto flex items-center gap-2">
             <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={t('settings.close')} title={t('settings.close')} />}>
               <HugeiconsIcon icon={Cancel01Icon} size={16} />
