@@ -6,14 +6,15 @@ import { RequestError } from '@agentclientprotocol/sdk'
 import { CanvasStore } from '../canvas/store.ts'
 import type { DesignContext } from '../sessions.ts'
 import { materializeDesignSystem, materializeVisualStyle, type PreparedDesignResource } from '../catalog/design-resources.ts'
+import type { DesignResourceClient } from '../catalog/resource-client.ts'
 import { templateInstructions, type PreparedDesignTemplate } from './template.ts'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** 风格卡片选择发生在任务文件写完之后，必须回写上下文，后续轮次才能读到所选风格。 */
-export function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null) {
+export async function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub') {
   const dir = join(cwd, design.localDesignPath)
-  const resource = styleRef ? materializeVisualStyle(dir, styleRef) : null
+  const resource = styleRef ? await materializeVisualStyle(dir, styleRef, resources, source) : null
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
   if (isRecord(context)) {
@@ -29,9 +30,9 @@ export function persistDesignStyleDecision(cwd: string, design: DesignTaskState,
   writeFileSync(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference), { mode: 0o600 })
 }
 
-export function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null) {
+export async function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub') {
   const dir = join(cwd, design.localDesignPath)
-  const resource = designSystemRef ? materializeDesignSystem(dir, designSystemRef) : null
+  const resource = designSystemRef ? await materializeDesignSystem(dir, designSystemRef, resources, source) : null
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
   if (isRecord(context)) {
@@ -113,7 +114,12 @@ export function designState(context: DesignContext): DesignTaskState {
   }
 }
 
-export function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate): DesignTaskState {
+export interface DesignTaskInitOptions {
+  /** 资源不可用时降级：记录原因并跳过该资源，任务照常创建 */
+  onResourceUnavailable?(kind: 'template' | 'style' | 'design-system', reason: string): void
+}
+
+export async function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate, resources?: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub', options: DesignTaskInitOptions = {}): Promise<DesignTaskState> {
   const canvasId = randomUUID()
   const localDesignPath = `.monkeyai/design/${canvasId}`
   const target = join(cwd, '.monkeyai', 'design', canvasId)
@@ -128,8 +134,29 @@ export function initializeDesignTask(cwd: string, sessionId: string, selection: 
     snapshot: { localVersion: 0, remoteVersion: 0, status: 'local' },
     provider: PROVIDER_UNAVAILABLE,
   }
-  const styleResources = state.styleRef ? materializeVisualStyle(target, state.styleRef) : null
-  const designSystemResources = state.designSystemRef ? materializeDesignSystem(target, state.designSystemRef) : null
+  // 设计资源不可用只影响"能不能选资源"，不能阻断任务创建：失败就跳过该资源并记录原因。
+  const degrade = (kind: 'style' | 'design-system', error: unknown): null => {
+    options.onResourceUnavailable?.(kind, error instanceof Error ? error.message : String(error))
+    if (kind === 'style') state.styleRef = null
+    else state.designSystemRef = null
+    return null
+  }
+  let styleResources: PreparedDesignResource | null = null
+  let designSystemResources: PreparedDesignResource | null = null
+  if (resources) {
+    if (state.styleRef) {
+      try { styleResources = await materializeVisualStyle(target, state.styleRef, resources, source) }
+      catch (error) { degrade('style', error) }
+    }
+    if (state.designSystemRef) {
+      try { designSystemResources = await materializeDesignSystem(target, state.designSystemRef, resources, source) }
+      catch (error) { degrade('design-system', error) }
+    }
+  } else if (state.styleRef || state.designSystemRef) {
+    options.onResourceUnavailable?.('style', 'design_resource_client_required')
+    state.styleRef = null
+    state.designSystemRef = null
+  }
   writeFileSync(join(target, 'design-context.json'), JSON.stringify({
     schemaVersion: 1,
     designSessionId: state.designSessionId,

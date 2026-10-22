@@ -5,13 +5,15 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
-import type { DesignCatalog, DesignCatalogItem, DesignTaskSelection, DesignType } from '@monkeyai/protocol'
-import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, File01Icon, GameControllerIcon, Globe02Icon, Image02Icon, MusicNote01Icon, PaintBoardIcon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
+import type { DesignCatalog, DesignCatalogItem, DesignCatalogOrigin, DesignTaskSelection, DesignType } from '@monkeyai/protocol'
+import { AlertCircleIcon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, CloudServerIcon, File01Icon, GameControllerIcon, Globe02Icon, HardDriveIcon, Image02Icon, MusicNote01Icon, PaintBoardIcon, Refresh01Icon, ServerStack01Icon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { useSessions } from '@/features/sessions/store'
+import { useDesignMedia } from './design-resource-media'
+import { designResourceFailure, designResourceFailureKey } from './design-resource-error'
 import '@/shared/styles/design-task.css'
 
 export type DesignPrimaryCategory = 'poster' | 'logo' | 'image' | 'prototype' | 'pptx' | 'video'
@@ -29,6 +31,22 @@ export function DesignTaskPicker({ active, onChange, disabled, designUnavailable
   </div>
 }
 
+function DetailPreview({ item, videoFailed, onVideoError }: { item: DesignCatalogItem; videoFailed: boolean; onVideoError(): void }) {
+  const image = useDesignMedia(item.previewUrl)
+  const video = useDesignMedia(item.previewVideoUrl)
+  if (item.previewVideoUrl && !videoFailed && video.src) {
+    return <video className="design-example-motion" autoPlay muted loop playsInline preload="auto" poster={image.src} src={video.src} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => { video.retry(); onVideoError() }} />
+  }
+  if (image.src && !image.failed) return <img src={image.src} alt={item.name} onError={image.retry} />
+  return <TemplatePreview item={item} index={0} />
+}
+
+function SelectionPreviewTemplate({ template }: { template: DesignCatalogItem }) {
+  const media = useDesignMedia(template.previewUrl)
+  if (!media.src || media.failed) return null
+  return <img src={media.src} alt="" onError={media.retry} />
+}
+
 export function DesignSelectionChip({ primary, template, onRemove, disabled }: { primary: DesignPrimaryCategory; template?: DesignCatalogItem; onRemove(): void; disabled?: boolean }) {
   const { t } = useTranslation()
   return <div className="design-selection-chip">
@@ -37,7 +55,7 @@ export function DesignSelectionChip({ primary, template, onRemove, disabled }: {
       {t(primary === 'pptx' ? 'design.pptxDesign' : primary === 'prototype' ? 'design.prototypeDesign' : primary === 'poster' ? 'design.posterDesign' : primary === 'image' ? 'design.imageGeneration' : primary === 'video' ? 'design.videoGeneration' : 'design.logoDesign')}
     </span>
     {template && <span className="design-selection-template" title={template.name}>
-      {template.previewUrl && <img src={template.previewUrl} alt="" />}
+      <SelectionPreviewTemplate template={template} />
       <span>{template.name}</span>
     </span>}
     <button type="button" disabled={disabled} aria-label={t('design.clearPrimaryCategory')} onClick={onRemove}>
@@ -94,6 +112,20 @@ const categoryQueries: Record<DesignCategory, { mode: string; category?: string;
   prototype: { mode: 'prototype', query: '' },
   pptx: { mode: 'deck', query: '' },
   video: { mode: 'video', query: '' },
+}
+
+/**
+ * 设计资源来源角标：在线 hub、服务端快照、或两者都不可用时的内置离线资源。
+ * 只做展示，不放按钮；title 与 aria-label 给出完整说明。
+ */
+function ResourceModeBadge({ source }: { source?: DesignCatalogOrigin }) {
+  const { t } = useTranslation()
+  const mode = source === 'respub' ? 'online' : source === 'monkeyai' ? 'snapshot' : source === 'bundled' ? 'bundled' : 'unknown'
+  const label = t(`design.resourceMode.${mode}`)
+  const icon = mode === 'online' ? CloudServerIcon : mode === 'snapshot' ? ServerStack01Icon : mode === 'bundled' ? HardDriveIcon : CloudServerIcon
+  return <span className="design-resource-mode" data-mode={mode} title={label} aria-label={label} role="img">
+    <HugeiconsIcon icon={icon} size={14} strokeWidth={1.7} aria-hidden="true" />
+  </span>
 }
 
 export function useDesignCatalog(designType: DesignType | undefined, category: DesignCategory | undefined) {
@@ -172,25 +204,45 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
     setDetailError(null)
     setDetailLoading(false)
   }
-  if (!loading && items.length === 0) return <section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
-    <header><h2 id="design-examples-title">{t('home.examples')}</h2></header>
-    <div className="design-examples-empty" role={catalog?.error ? 'alert' : 'status'}>
-      <p>{catalog?.error ? t('design.templatesLoadFailed') : t('design.templatesEmpty')}</p>
-      {catalog?.error && <p className="mt-2 break-words">{catalog.error}</p>}
-      {catalog?.error && onRetry && <Button type="button" size="sm" variant="outline" className="mt-3" onClick={onRetry}>{t('session.retry')}</Button>}
-    </div>
-  </section>
+  if (!loading && items.length === 0) {
+    const failure = catalog?.error ? designResourceFailure(catalog.error) : null
+    return <section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
+      <header>
+        <h2 id="design-examples-title">{t('home.examples')}</h2>
+        <ResourceModeBadge source={catalog?.resourceSource} />
+      </header>
+      <div className="design-examples-empty" role={failure ? 'alert' : 'status'} data-failure={failure?.reason}>
+        <span className="design-examples-empty-icon" aria-hidden="true">
+          <HugeiconsIcon icon={failure ? AlertCircleIcon : SparklesIcon} size={18} strokeWidth={1.6} />
+        </span>
+        {failure
+          ? <>
+              <p className="design-examples-empty-title">{t('design.resourcesUnavailable', { reason: t(designResourceFailureKey(failure)) })}</p>
+              <p className="design-examples-empty-hint">{t('design.resourceUnavailableHint')}</p>
+              {failure.detail && <p className="design-examples-empty-detail">{failure.detail}</p>}
+            </>
+          : <p className="design-examples-empty-title">{t('design.templatesEmpty')}</p>}
+        {failure && onRetry && <button type="button" className="design-examples-retry" onClick={onRetry}>
+          <HugeiconsIcon icon={Refresh01Icon} size={13} strokeWidth={2} aria-hidden="true" />
+          {t('session.retry')}
+        </button>}
+      </div>
+    </section>
+  }
   const scroll = (direction: -1 | 1) => rail.current?.scrollBy({ left: direction * 520, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   return <><section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
     <header>
       <h2 id="design-examples-title">{t('home.examples')}</h2>
-      <div className="design-example-nav">
-        <button type="button" aria-label={t('design.previousExamples')} onClick={() => scroll(-1)}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-        <button type="button" aria-label={t('design.nextExamples')} onClick={() => scroll(1)}>
-          <HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
-        </button>
+      <div className="design-examples-tools">
+        <ResourceModeBadge source={catalog?.resourceSource} />
+        <div className="design-example-nav">
+          <button type="button" aria-label={t('design.previousExamples')} onClick={() => scroll(-1)}>
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label={t('design.nextExamples')} onClick={() => scroll(1)}>
+            <HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </header>
     <div ref={rail} className="design-example-rail">
@@ -228,11 +280,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
     <Dialog open={selectedItem !== null} onOpenChange={(open) => { if (!open) closeDetail() }}>
       {selectedItem && <DialogContent className="design-example-dialog">
         <div className="design-example-detail-media">
-          {(detail ?? selectedItem).previewVideoUrl && !detailVideoFailed
-            ? <video key={selectedItem.ref.id} className="design-example-motion" autoPlay muted loop playsInline preload="auto" poster={(detail ?? selectedItem).previewUrl} src={(detail ?? selectedItem).previewVideoUrl} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => setDetailVideoFailed(true)} />
-            : (detail ?? selectedItem).previewUrl
-              ? <img src={(detail ?? selectedItem).previewUrl} alt={(detail ?? selectedItem).name} />
-              : <TemplatePreview item={detail ?? selectedItem} index={0} />}
+          <DetailPreview item={detail ?? selectedItem} key={selectedItem.ref.id} onVideoError={() => setDetailVideoFailed(true)} videoFailed={detailVideoFailed} />
         </div>
         <div className="design-example-detail-copy">
           <DialogTitle>{(detail ?? selectedItem).name}</DialogTitle>
@@ -307,17 +355,18 @@ function startMutedPlayback(node: HTMLVideoElement | null) {
 }
 
 function TemplatePreview({ item, index, playOnHover = false }: { item: DesignCatalogItem; index: number; playOnHover?: boolean }) {
-  const [failed, setFailed] = useState(false)
   const [hovered, setHovered] = useState(false)
   const [videoFailed, setVideoFailed] = useState(false)
+  const image = useDesignMedia(item.previewUrl)
+  const video = useDesignMedia(item.previewVideoUrl)
   return <span className="design-example-preview" data-variant={index % 6}
     onMouseEnter={() => { if (playOnHover && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setHovered(true) }}
     onMouseLeave={() => setHovered(false)}>
-    {item.previewUrl && !failed
-      ? <img src={item.previewUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
+    {image.src && !image.failed
+      ? <img src={image.src} alt="" loading="lazy" onError={image.retry} />
       : <span className="design-example-mock" aria-hidden="true"><i /><i /><i /></span>}
-    {playOnHover && hovered && item.previewVideoUrl && !videoFailed &&
-      <video aria-hidden="true" muted autoPlay loop playsInline preload="auto" poster={item.previewUrl} src={item.previewVideoUrl} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => setVideoFailed(true)} />}
+    {playOnHover && hovered && video.src && !videoFailed &&
+      <video aria-hidden="true" muted autoPlay loop playsInline preload="auto" poster={image.src} src={video.src} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => { video.retry(); setVideoFailed(true) }} />}
   </span>
 }
 

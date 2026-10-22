@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { designMediaCsp } from '@monkeyai/host-bridge'
 import test from 'node:test'
 import type { CanvasCrop, MediaProjectTrack } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -19,8 +20,7 @@ const { mediaProjectVisualLayout, DEFAULT_MEDIA_PROJECT_TRANSFORM, mediaProjectA
 const valid = (crop: CanvasCrop) => { assert.ok(crop.x >= 0 && crop.y >= 0); assert.ok(crop.width >= .05 - 1e-9 && crop.height >= .05 - 1e-9); assert.ok(crop.x + crop.width <= 1 + 1e-9 && crop.y + crop.height <= 1 + 1e-9) }
 
 test('真实 CSP 允许导出读取本机预处理 Blob，但不开放额外脚本来源', () => {
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
-  const policy = html.match(/content="(default-src[^"]+)"/)![1]!.split(';').map(value => value.trim())
+  const policy = designMediaCsp([]).split(';').map(value => value.trim())
   assert.ok(policy.find(value => value.startsWith('connect-src '))!.split(/\s+/).includes('blob:'))
   assert.equal(policy.find(value => value.startsWith('script-src ')), "script-src 'self'")
 })

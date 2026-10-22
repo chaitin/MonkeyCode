@@ -117,6 +117,7 @@ export const ErrorCode = {
   invalidPrefs: 'invalid_prefs',
   invalidHotkeys: 'invalid_hotkeys', // renderer 报上来的全局快捷键清单写法不对
   invalidUrl: 'invalid_url',
+  invalidDesignOrigins: 'invalid_design_origins',
   invalidPath: 'invalid_path',
   logsOpenFailed: 'logs_open_failed',
   attachmentNotLocal: 'attachment_not_local',

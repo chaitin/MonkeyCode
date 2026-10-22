@@ -355,6 +355,8 @@ export interface HostApi {
   openExternal(url: string): Promise<void>
   /** 在系统文件管理器里定位到这个文件或目录；浏览器版无事发生 */
   revealInFolder(path: string): Promise<void>
+  /** 设计资源媒体的可信 origin：宿主据此生成响应头 CSP，其它地址不放行 */
+  setDesignMediaOrigins(origins: string[]): Promise<void>
   /** 立即检查更新，返回检查后的状态；开发版返回 unsupported */
   checkForUpdates(): Promise<UpdateStatus>
   /** 当前更新状态 */
@@ -554,6 +556,7 @@ export function createBrowserHost(): HostApi {
     },
     cancelLogin: async () => {},
     revealInFolder: async () => {},
+    setDesignMediaOrigins: async () => {},
     checkForUpdates: async () => ({ state: 'unsupported' }),
     getUpdateStatus: async () => ({ state: 'unsupported' }),
     getReleaseHistory: async () => [],
@@ -635,3 +638,5 @@ export function createBrowserHost(): HostApi {
 export function getHost(): HostApi {
   return window.monkeyai ?? createBrowserHost()
 }
+
+export { designMediaCsp } from './design-csp.ts'

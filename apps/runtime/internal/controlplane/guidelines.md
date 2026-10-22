@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `design.go`：设计资源 config 读取与短期 token；config 用固定路径，token 与资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。
+- `design_test.go`：base 形态、快照组合与配置边界的回归。
 - `api.go`：控制面传输入口；不透传服务端错误正文，但每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；控制面请求、分页目录和安全错误字段；读图片时可指定 Accept。
 - `branding.go`：无凭据读取公开产品名/团队名；禁用重定向、限制响应大小和时间，只接受既有品牌字段。
 - `branding_test.go`：公开品牌路径、无凭据、字段清洗、错误形状和重定向回归。

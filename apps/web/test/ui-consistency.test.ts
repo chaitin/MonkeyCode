@@ -35,7 +35,7 @@ test('a failed design catalog offers retry and a successful empty catalog does n
   let calls = 0
   const f = fixture(async () => {
     calls++
-    if (calls === 1) throw new Error('catalog unavailable')
+    if (calls === 1) throw new Error('design_unsupported')
     return { templates: [], designSystems: [], ohMyInspireMcpConnected: true }
   })
   t.after(f.close)
@@ -44,13 +44,36 @@ test('a failed design catalog offers retry and a successful empty catalog does n
     return React.createElement(f.DesignExamples, { value: { designType: 'prototype' }, catalog, loading, onRetry: retry, onChange() {}, onUse() {} })
   }
   await f.render(React.createElement(Harness))
-  assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /design.templatesLoadFailed/)
-  const retry = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === 'session.retry')!
+  const alert = f.container.querySelector('[role="alert"]')!
+  assert.match(alert.textContent!, /design.resourcesUnavailable/)
+  assert.match(alert.textContent!, /design.resourceFailure.unsupported/)
+  assert.equal(alert.getAttribute('data-failure'), 'unsupported')
+  const retry = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes('session.retry'))!
   assert.ok(retry)
   await React.act(async () => retry.click())
   assert.equal(calls, 2)
   assert.equal(f.container.querySelector('[role="alert"]'), null)
   assert.equal(f.container.querySelector('[role="status"]')!.textContent, 'design.templatesEmpty')
+})
+
+test('设计案例标题右侧显示当前设计资源来源', async t => {
+  const f = fixture(async () => ({ templates: [], designSystems: [], ohMyInspireMcpConnected: true }))
+  t.after(f.close)
+  const render = (resourceSource?: 'respub' | 'monkeyai' | 'bundled') => f.render(React.createElement(f.DesignExamples, {
+    value: { designType: 'prototype' }, loading: false,
+    catalog: { templates: [], designSystems: [], ohMyInspireMcpConnected: true, ...(resourceSource ? { resourceSource } : {}) },
+    onChange() {}, onUse() {},
+  }))
+  for (const [source, mode] of [['respub', 'online'], ['monkeyai', 'snapshot'], ['bundled', 'bundled']] as const) {
+    await render(source)
+    const badge = f.container.querySelector('.design-resource-mode')!
+    assert.equal(badge.getAttribute('data-mode'), mode)
+    assert.equal(badge.getAttribute('aria-label'), `design.resourceMode.${mode}`)
+  }
+  await render(undefined)
+  assert.equal(f.container.querySelector('.design-resource-mode')!.getAttribute('data-mode'), 'unknown')
+  // 图标在"设计案例"同一行的 header 里，不是卡片区域
+  assert.ok(f.container.querySelector('.design-examples > header .design-resource-mode'))
 })
 
 test('example navigation respects reduced motion instead of forcing smooth scrolling', async t => {

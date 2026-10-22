@@ -467,4 +467,9 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/resources/connectors/authorization": {
 		{Key: "id", Type: "string"},
 	},
+	"_monkeyai/design/resources/config": {},
+	"_monkeyai/design/resources/token": {
+		{Key: "target", Enum: []string{"respub", "monkeyai-media"}},
+		{Key: "refresh", Type: "boolean", Optional: true},
+	},
 }

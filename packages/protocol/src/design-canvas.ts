@@ -78,6 +78,7 @@ export const DESIGN_UI_TOOLS = [
   'canvas_generate_media',
   'canvas_resume_media',
   'canvas_prepare_pptx',
+  'design_resource_media',
 ] as const
 /** 界面服务推的通知：画布改动（CanvasChangedNotification）、评审结果（CanvasJuryResult）、设计状态（{ sessionId, design }） */
 export const DESIGN_CANVAS_CHANGED = 'notifications/monkeyai/canvas/changed'

@@ -473,6 +473,14 @@ export const useSessions = create<SessionsState>((set, get) => {
         if (!connection.current(current)) return
         connection.established()
         set({ ready: true, connectError: null, reconnectAt: null })
+        // 设计资源媒体来自运行时才知道的来源：把 origin 交给宿主注入 CSP，页面本身不再写静态放行。
+        void agent.request<{ respub: { base_url: string } | null; monkeyai: { base_url: string } }>('_monkeyai/design/resources/config', {})
+          .then((config) => {
+            const origins = [config.respub?.base_url, config.monkeyai.base_url]
+              .flatMap((value) => { try { return value ? [new URL(value).origin] : [] } catch { return [] } })
+            return window.monkeyai?.setDesignMediaOrigins?.(origins)
+          })
+          .catch(() => {})
         // 草稿存在运行时的 profile 里。写入口每次连上都要换成新连接的；
         // 只有挂载新账号（带 scope）时才读回来填缓存，重连时缓存里可能有更新的内容，不能被盘上的旧值盖掉。
         setDraftWriter((target, draft) => {

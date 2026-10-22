@@ -31,7 +31,8 @@ function start(): void {
   const stderr = runtimeOutputLogger('stderr', 'design')
   proc.stdout?.on('data', (data: Buffer) => stdout.write(data))
   proc.stderr?.on('data', (data: Buffer) => stderr.write(data))
-  proc.postMessage({ type: 'init', version: options.version, expertDir: options.expertDir })
+  // 只有未打包的开发构建允许 respub 直连调试；打包后即使环境变量存在也不启用。
+  proc.postMessage({ type: 'init', version: options.version, expertDir: options.expertDir, debug: !app.isPackaged })
   proc.postMessage({ type: 'runtime', endpoint })
   // 起来一阵没崩就算稳定，之后的崩溃从第一级退避重新算
   const settled = setTimeout(() => { restart = recordReady() }, RESTART_BACKOFF_MAX_MS)

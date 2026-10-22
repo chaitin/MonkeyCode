@@ -14,6 +14,8 @@ import { mediaTools } from '../src/media/tools.ts'
 import { assertMediaTarget } from '../src/media/production-guard.ts'
 import type { DesignSessions } from '../src/sessions.ts'
 import { uiTools } from '../src/ui.ts'
+import { designCatalogSource } from '../src/catalog/catalog.ts'
+import { createFixtureResources } from './resource-fixtures.ts'
 
 async function fixture(t: TestContext, titleRequest?: (params: { sessionId: string; prompt: string; contentOnly?: boolean }) => Promise<{ title?: string } | void>, videoConfig?: VideoModelConfig) {
   const cwd = mkdtempSync(join(tmpdir(), 'canvas-direct-generation-'))
@@ -54,7 +56,7 @@ async function fixture(t: TestContext, titleRequest?: (params: { sessionId: stri
   })
   const notifications: string[] = []
   const titleRequests: Array<{ method: string; params: unknown }> = []
-  const makeHandle = () => uiTools({ canvas, media, sessions, request: async <T>(method: string, params: unknown) => {
+  const makeHandle = () => uiTools({ catalog: designCatalogSource(createFixtureResources()), resources: createFixtureResources(), source: async () => 'respub', canvas, media, sessions, request: async <T>(method: string, params: unknown) => {
     assert.equal(method, '_monkeyai/session/generate-title', 'agent_must_not_be_called')
     titleRequests.push({ method, params })
     return (await titleRequest?.(params as { sessionId: string; prompt: string; contentOnly?: boolean }) ?? {}) as T

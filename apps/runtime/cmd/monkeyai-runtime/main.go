@@ -335,9 +335,10 @@ func serve(args []string) int {
 				logf("acp connection closed (websocket)")
 			}()
 		},
-		Files:      files.Serve,
-		Terminal:   a.LocalTerminalHTTP,
-		Capability: a.CapabilityTarget,
+		Files:           files.Serve,
+		Terminal:        a.LocalTerminalHTTP,
+		Capability:      a.CapabilityTarget,
+		DesignResources: a.DesignResourceHTTP,
 	})
 	if err != nil {
 		logf("http listen failed: %v", err)

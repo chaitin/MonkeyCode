@@ -1,32 +1,15 @@
+/**
+ * [INPUT]: 依赖统一设计资源客户端与本地文件系统。
+ * [OUTPUT]: 提供风格与设计系统的远程物化：安全目录名、resource.json 清单、按 files 清单写盘。
+ * [POS]: 设计资源的本地落盘边界；目录命名与摘要绑定，不再依赖内置 JSON。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { DesignResourceRef } from '@monkeyai/protocol'
-import stylesJson from './design-styles.json' with { type: 'json' }
-import systemsJson from './design-systems.json' with { type: 'json' }
-import packagesJson from './design-system-packages.json' with { type: 'json' }
-
-interface VisualStyle {
-  id: string
-  context: string
-  slug: string
-  title: string
-  description: string
-  variant: string
-  category: string
-}
-
-interface DesignSystem {
-  id: string
-  name: string
-  description: string
-  digest: string
-}
-
-interface DesignSystemPackage {
-  digest: string
-  files: Record<'DESIGN.md' | 'tokens.css' | 'components.html', string>
-}
+import type { DesignResourceClient } from './resource-client.ts'
+import { readZip } from '../task/zip.ts'
 
 export interface PreparedDesignResource {
   id: string
@@ -34,53 +17,106 @@ export interface PreparedDesignResource {
   files: string[]
 }
 
-const styles = stylesJson as VisualStyle[]
-const systems = systemsJson as DesignSystem[]
-const packages = packagesJson as Record<string, DesignSystemPackage>
+const MAX_SYSTEM_BYTES = 100 * 1024 * 1024
+const MAX_SYSTEM_FILES = 500
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 
-function catalogRef(kind: 'style' | 'design-system', id: string, digest: string): DesignResourceRef {
-  return { kind, id, version: `catalog-${digest.slice(7, 19)}`, digest }
+/** `<safe-slug>_<hash24>`；先转小写再替换，避免大写字母先被替换成 `-` 而丢首字符。 */
+export function resourceDirectoryName(ref: DesignResourceRef, publisherId: string | undefined): string {
+  let slug = ref.id.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+  if (!slug) slug = 'resource'
+  if (WINDOWS_RESERVED.test(slug)) slug = `r-${slug}`
+  const digest = createHash('sha256')
+    .update(`${publisherId ?? ''}\u0000${ref.kind}\u0000${ref.id}\u0000${ref.digest}`)
+    .digest('hex')
+    .slice(0, 24)
+  return `${slug}_${digest}`
 }
 
-export function bundledStyleRef(id: string): DesignResourceRef | undefined {
-  const style = styles.find(item => item.id === id)
-  if (!style) return undefined
-  const digest = `sha256:${createHash('sha256').update(JSON.stringify(style)).digest('hex')}`
-  return catalogRef('style', id, digest)
-}
-
-export function bundledDesignSystemRef(id: string): DesignResourceRef | undefined {
-  const system = systems.find(item => item.id === id)
-  return system ? catalogRef('design-system', id, system.digest) : undefined
-}
-
-function sameRef(actual: DesignResourceRef, expected: DesignResourceRef | undefined): boolean {
-  return Boolean(expected && actual.kind === expected.kind && actual.id === expected.id && actual.version === expected.version && actual.digest === expected.digest)
-}
-
-function safeResourceDirectory(root: string, kind: 'styles' | 'design-systems', id: string): string {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Error(`invalid_${kind.replace('-', '_')}_id`)
-  const directory = join(root, 'resources', kind, id)
+function resourceRoot(root: string, kind: 'styles' | 'design-systems', ref: DesignResourceRef): { directory: string; relative: string } {
+  const name = resourceDirectoryName(ref, ref.publisherId)
+  const relative = join('resources', kind, name)
+  const directory = join(root, relative)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  return directory
+  return { directory, relative }
 }
 
-export function materializeVisualStyle(root: string, ref: DesignResourceRef): PreparedDesignResource {
-  const expected = bundledStyleRef(ref.id)
-  if (!sameRef(ref, expected)) throw new Error('selected_visual_style_is_not_in_the_bundled_catalog_or_has_changed')
-  const style = styles.find(item => item.id === ref.id)!
-  const directory = safeResourceDirectory(root, 'styles', ref.id)
-  const body = `# Selected Visual Style: ${style.title}\n\n- ID: \`${style.id}\`\n- Context: \`${style.context}\`\n- Category: \`${style.category}\`\n- Variant: \`${style.variant}\`\n- Direction: ${style.description}\n\n## Usage contract\n\nThis is the user-selected visual direction. Before creating the artifact, turn it into concrete project rules for color, typography, spacing, composition, imagery, decoration, motion, and explicit avoidances. Record those decisions in the project's \`DESIGN.md\` and keep them stable across every page or screen. Do not treat the catalog preview as an asset.\n\nIf a design system is also selected, its \`DESIGN.md\`, \`tokens.css\`, and \`components.html\` provide the concrete brand primitives; this visual style controls composition, mood, and expression without replacing those primitives.\n`
-  writeFileSync(join(directory, 'STYLE.md'), body, { mode: 0o600 })
-  return { id: ref.id, path: `resources/styles/${ref.id}`, files: ['STYLE.md'] }
+function writeManifest(directory: string, ref: DesignResourceRef, files: string[], snapshot?: string) {
+  writeFileSync(join(directory, 'resource.json'), JSON.stringify({
+    ...(ref.publisherId ? { publisher_id: ref.publisherId } : {}),
+    kind: ref.kind,
+    catalog_id: ref.id,
+    snapshot: snapshot ?? ref.version,
+    content_digest: ref.digest,
+    files,
+  }, null, 2) + '\n', { mode: 0o600 })
 }
 
-export function materializeDesignSystem(root: string, ref: DesignResourceRef): PreparedDesignResource {
-  const expected = bundledDesignSystemRef(ref.id)
-  const bundle = packages[ref.id]
-  if (!sameRef(ref, expected) || !bundle || bundle.digest !== ref.digest) throw new Error('selected_design_system_is_not_in_the_bundled_catalog_or_has_changed')
-  const directory = safeResourceDirectory(root, 'design-systems', ref.id)
-  const files = ['DESIGN.md', 'tokens.css', 'components.html'] as const
-  for (const name of files) writeFileSync(join(directory, name), bundle.files[name], { mode: 0o600 })
-  return { id: ref.id, path: `resources/design-systems/${ref.id}`, files: [...files] }
+function safeEntryPath(path: string): string {
+  if (!path || /[\\\x00-\x1f\x7f:]/.test(path) || path.startsWith('/') || path.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('设计资源包含不安全的文件路径')
+  return path
+}
+
+export async function materializeVisualStyle(root: string, ref: DesignResourceRef, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub'): Promise<PreparedDesignResource> {
+  const detail = await resources.detail(source, 'style', ref.id, ref.digest)
+  if (detail.ref.digest !== ref.digest) throw new Error('selected_visual_style_is_not_in_the_bundled_catalog_or_has_changed')
+  const { directory, relative } = resourceRoot(root, 'styles', ref)
+  const lines = [
+    `# Selected Visual Style: ${detail.name || ref.id}`,
+    '',
+    `- ID: \`${ref.id}\``,
+    ...(detail.context ? [`- Context: \`${detail.context}\``] : []),
+    ...(detail.category ? [`- Category: \`${detail.category}\``] : []),
+    `- Direction: ${detail.description || ''}`,
+    '',
+    '## Usage contract',
+    '',
+    "This is the user-selected visual direction. Before creating the artifact, turn it into concrete project rules for color, typography, spacing, composition, imagery, decoration, motion, and explicit avoidances. Record those decisions in the project's `DESIGN.md` and keep them stable across every page or screen. Do not treat the catalog preview as an asset.",
+    '',
+    'If a design system is also selected, its `DESIGN.md` and token files provide the concrete brand primitives; this visual style controls composition, mood, and expression without replacing those primitives.',
+    '',
+  ]
+  writeFileSync(join(directory, 'STYLE.md'), lines.join('\n'), { mode: 0o600 })
+  writeManifest(directory, ref, ['STYLE.md'])
+  return { id: ref.id, path: relative.split('\\').join('/'), files: ['STYLE.md'] }
+}
+
+export async function materializeDesignSystem(root: string, ref: DesignResourceRef, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub'): Promise<PreparedDesignResource> {
+  const detail = await resources.detail(source, 'design-system', ref.id, ref.digest)
+  if (detail.ref.digest !== ref.digest) throw new Error('selected_design_system_is_not_in_the_bundled_catalog_or_has_changed')
+  const archive = await resources.download(source, ref)
+  if (archive.bytes.byteLength > MAX_SYSTEM_BYTES) throw new Error('design_system_package_too_large')
+  const entries = readZip(Buffer.from(archive.bytes), { maxFiles: MAX_SYSTEM_FILES })
+  const declared = new Map((detail.files ?? []).map(file => [safeEntryPath(file.path), file]))
+  const { directory, relative } = resourceRoot(root, 'design-systems', ref)
+  const written: string[] = []
+  const seen = new Set<string>()
+  for (const entry of entries) {
+    const name = safeEntryPath(entry.name)
+    const folded = name.normalize('NFC').toLowerCase()
+    if (seen.has(folded)) throw new Error('设计资源包含重复文件路径')
+    seen.add(folded)
+    const expected = declared.get(name)
+    if (expected) {
+      const actual = createHash('sha256').update(entry.data).digest('hex')
+      if (`sha256:${actual}` !== expected.sha256 || entry.data.length !== expected.size) throw new Error('design_system_file_digest_mismatch')
+    }
+    const destination = join(directory, name)
+    mkdirSync(dirname(destination), { recursive: true, mode: 0o700 })
+    // 重复物化是缓存命中：同摘要内容不重写，符号链接一律拒绝。
+    if (existsSync(destination)) {
+      if (lstatSync(destination).isSymbolicLink()) throw new Error('design_system_path_must_be_a_regular_file')
+      if (readFileSync(destination).equals(entry.data)) { written.push(name); continue }
+    }
+    writeFileSync(destination, entry.data, { mode: 0o600 })
+    written.push(name)
+  }
+  // DESIGN.md 正文以详情 content 为准；ZIP 内同名文件只作为回退。
+  if (typeof detail.content === 'string' && detail.content) {
+    writeFileSync(join(directory, 'DESIGN.md'), detail.content, { mode: 0o600 })
+    if (!written.includes('DESIGN.md')) written.push('DESIGN.md')
+  }
+  if (!written.length) throw new Error('design_system_package_empty')
+  writeManifest(directory, ref, written)
+  return { id: ref.id, path: relative.split('\\').join('/'), files: written }
 }

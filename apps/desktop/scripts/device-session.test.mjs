@@ -48,7 +48,7 @@ function fixture(t, existingRoot) {
   const module = { exports: {} }
   new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === '../platform' ? platform : name === './web-security' ? {
     WEB_SCHEME: 'app', resolveWebResource: async () => ({ status: 404 }), isTrustedNavigation: () => false,
-  } : require(name), module.exports, module)
+  } : name === './design-csp' ? { webContentCsp: () => "default-src 'self'; script-src 'self'" } : require(name), module.exports, module)
   return { root, partitions, calls, ...module.exports }
 }
 

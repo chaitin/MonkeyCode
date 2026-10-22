@@ -37,6 +37,9 @@ const (
 	shutdownGraceLimit = 2 * time.Second
 )
 
+// designPathPrefix 是设计资源桥接的固定前缀；具体路径由业务层再白名单校验。
+const designPathPrefix = "/design-resources/"
+
 var (
 	capPath   = regexp.MustCompile(`^/cap/([^/]+)/mcp$`)
 	filesPath = regexp.MustCompile(`^/files/([^/]+)/(.+)$`)
@@ -55,7 +58,9 @@ type Options struct {
 	Capability func(server string) http.Handler
 	// Files 处理 /files/<grant>/<path>；签名在 grant 里
 	Files func(w http.ResponseWriter, r *http.Request, grant, path string)
-	Log   func(line string)
+	// DesignResources 处理 /design-resources/*：只代理 catalog JSON/ZIP，token 由它自己注入
+	DesignResources func(w http.ResponseWriter, r *http.Request)
+	Log             func(line string)
 	// MaxFrameBytes 是单帧上限；默认 256 MiB，要盖住经 ACP 以 data URL 回传的最大画布预览截图
 	MaxFrameBytes int64
 }
@@ -174,6 +179,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet && path == "/health" {
 		reply(w, http.StatusOK, map[string]any{"status": "ok"})
+		return
+	}
+	if strings.HasPrefix(path, designPathPrefix) && h.opts.DesignResources != nil {
+		h.opts.DesignResources(w, r)
 		return
 	}
 	if match := capPath.FindStringSubmatch(path); match != nil {

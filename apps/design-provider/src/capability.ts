@@ -26,6 +26,13 @@ import { capturePreview } from './preview/render.ts'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
 import { designSelection, initializeDesignTask } from './task/task.ts'
 import { prepareDesignTemplate } from './task/template.ts'
+import { designCatalogSource } from './catalog/catalog.ts'
+import type { DesignResourcesConfig, DesignSourceKind } from '@monkeyai/protocol'
+import { createDesignResourceClient } from './catalog/transport.ts'
+import { createBundledResources } from './catalog/bundled-resources.ts'
+import type { DesignResourceClient } from './catalog/resource-client.ts'
+import { readDesignDebugConfig, type DesignDebugConfig } from './config.ts'
+import { DESIGN_NOT_CONFIGURED } from './catalog/resource-client.ts'
 import { uiTools, UI_TOOLS } from './ui.ts'
 import { errorDetail } from './errors.ts'
 
@@ -56,6 +63,12 @@ export interface DesignCapabilityOptions {
   log(line: string): void
   /** 测试替身：媒体网关请求 */
   fetch?: typeof globalThis.fetch
+  /** 测试替身：设计资源客户端；缺省时经 ACP、本机桥接与 hub 直连组装 */
+  resources?: DesignResourceClient
+  /** 非生产调试：undefined 表示按宿主许可与环境变量自动读取，null 表示显式禁用 */
+  debug?: DesignDebugConfig | null
+  /** development 构建：为设计资源请求输出 start/end 日志；false 时不创建包装 */
+  development?: boolean
 }
 
 export class DesignCapability implements CapabilityProvider {
@@ -66,6 +79,11 @@ export class DesignCapability implements CapabilityProvider {
   private server: LoopbackMcp | null = null
   readonly sessions: DesignSessions
   readonly canvas: DesignCanvasService
+  readonly resources: DesignResourceClient
+  /** 远程全部不可用时使用的内置资源；不参与远程请求 */
+  readonly bundled: DesignResourceClient
+  private readonly catalog: ReturnType<typeof designCatalogSource>
+  private readonly debug: DesignDebugConfig | null
   private readonly media: MediaService
   private readonly canvasTools: CanvasTools
   private readonly ui: UiMcpEndpoint
@@ -74,7 +92,20 @@ export class DesignCapability implements CapabilityProvider {
   constructor(options: DesignCapabilityOptions) {
     this.options = options
     this.sessions = new DesignSessions(sessionId => options.request(M.sessionWorkspace.name, { sessionId }))
-    this.canvas = new DesignCanvasService(this.sessions)
+    // 调试配置只影响 respub 直连；配置不合法时降级为未启用，不能让整个能力进程起不来。
+    this.debug = options.debug === undefined ? this.readDebugConfig() : options.debug
+    if (this.debug) options.log(`design respub debug mode: ${this.debug.baseUrl}`)
+    this.resources = options.resources ?? createDesignResourceClient({
+      request: options.request,
+      endpoint: options.endpoint,
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+      ...(this.debug ? { debug: this.debug } : {}),
+      ...(options.development ? { development: true, log: (line: string) => options.log(`[design-fetch] ${line}`) } : {}),
+      note: options.log,
+    })
+    this.bundled = createBundledResources()
+    this.catalog = designCatalogSource(this.resources, () => this.preferredSource(), this.bundled)
+    this.canvas = new DesignCanvasService(this.sessions, undefined, url => this.resources.isTrustedUrl(url))
     const artifacts = new MediaArtifactStore(this.sessions)
     this.media = new MediaService({
       resolveModel: async (sessionId, modelId) => {
@@ -111,6 +142,7 @@ export class DesignCapability implements CapabilityProvider {
       },
       capture: (sessionId, nodeId, includeNodeIds, compositeMode) => capturePreview({ canvas: this.canvas, sessions: this.sessions, render: input => this.renderHtml(input), sessionId, nodeId, ...(includeNodeIds ? { includeNodeIds } : {}), ...(compositeMode ? { compositeMode } : {}) }),
       juryChanged: (sessionId, result) => notify(DESIGN_JURY_CHANGED, { sessionId, nodeId: result.nodeId, round: result.round, composite: result.composite, mustFixCount: result.mustFixCount, passed: result.passed, reviewPath: result.reviewPath }),
+      catalog: this.catalog,
     })
     this.ui = new UiMcpEndpoint({
       name: DESIGN_UI_MCP_NAME,
@@ -118,8 +150,17 @@ export class DesignCapability implements CapabilityProvider {
       tools: UI_TOOLS,
       // 应答走 SSE：分层的进度通知随同一个请求送达
       json: false,
-      call: uiTools({ canvas: this.canvas, production, generations, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId) }),
+      call: uiTools({ canvas: this.canvas, production, generations, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId), catalog: this.catalog, resources: this.resources, bundled: this.bundled, source: () => this.preferredSource() }),
     })
+  }
+
+  private readDebugConfig(): DesignDebugConfig | null {
+    try {
+      return readDesignDebugConfig({ allowed: process.env.NODE_ENV !== 'production' })
+    } catch (error) {
+      this.options.log(`design respub debug mode ignored: ${error instanceof Error ? error.message : String(error)}`)
+      return null
+    }
   }
 
   async start(): Promise<void> {
@@ -227,13 +268,29 @@ export class DesignCapability implements CapabilityProvider {
     if (payload.profile && payload.profile !== 'default') return {}
     const selection = designSelection(stripRouting(payload))
     if (!selection) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
+    const origin = await this.preferredSource()
+    const activeResources = origin === 'bundled' ? this.bundled : this.resources
+    const source: DesignSourceKind = origin === 'bundled' ? 'monkeyai' : origin
     let template: Awaited<ReturnType<typeof prepareDesignTemplate>>
-    try { template = await prepareDesignTemplate(request.cwd, selection, this.options.fetch ?? fetch) }
-    // 模板下载与校验的错误是给人看的话（模板版本已变化、下载失败），原样作为原因交给界面
-    catch (error) { throw RequestError.invalidParams({ reason: error instanceof Error ? error.message : String(error) }) }
-    let state: ReturnType<typeof initializeDesignTask>
-    try { state = initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template) }
-    catch (error) {
+    if (origin === 'bundled') {
+      // 内置资源没有模板：直接跳过，任务照常创建。
+      this.options.log(`design session ${request.sessionId} uses bundled design resources: ${DESIGN_NOT_CONFIGURED}`)
+      template = undefined
+    } else {
+      try { template = await prepareDesignTemplate(request.cwd, selection, activeResources, source) }
+      catch (error) {
+        // 资源服务不可用时降级为无模板继续建会话；用户选的资源内容变了才让用户重新选择。
+        if (!isResourceUnavailable(error)) throw RequestError.invalidParams({ reason: error instanceof Error ? error.message : String(error) })
+        this.options.log(`design session ${request.sessionId} starts without a template: ${reasonOf(error)}`)
+        template = undefined
+      }
+    }
+    let state: Awaited<ReturnType<typeof initializeDesignTask>>
+    try {
+      state = await initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template, activeResources, source, {
+        onResourceUnavailable: (kind, reason) => this.options.log(`design session ${request.sessionId} starts without ${kind}: ${reason}`),
+      })
+    } catch (error) {
       // 工作区写不进去（权限、磁盘满）：是这个会话的问题，不是设计能力不在
       this.options.log(`design session ${request.sessionId} could not initialize its workspace: ${error instanceof Error ? error.message : String(error)}`)
       throw RequestError.invalidParams({ reason: 'design_workspace_init_failed' })
@@ -254,6 +311,15 @@ export class DesignCapability implements CapabilityProvider {
     const part = message?.parts.length === 1 ? message.parts[0] : undefined
     if (part?.type !== 'text' || !part.text || part.text.length > 20_000) throw new Error('user_logo_prompt_unavailable')
     return part.text
+  }
+
+  /** respub 已配置则优先，其次本地；两者都不可用时用内置资源，不再发远程请求。 */
+  private async preferredSource(): Promise<'respub' | 'monkeyai' | 'bundled'> {
+    if (this.debug) return 'respub'
+    const available = await this.resources.available()
+    if (available.respub) return 'respub'
+    if (available.monkeyai) return 'monkeyai'
+    return 'bundled'
   }
 
   /** 设计目录要知道用户有没有接 OhMyInspire 的 MCP */
@@ -327,4 +393,17 @@ function sessionHeader(headers: Record<string, unknown>): string {
 function stripRouting(payload: DesignPayload): Record<string, unknown> {
   const { profile: _profile, canvasId: _canvasId, localDesignPath: _path, styleDecision: _decision, ...selection } = payload as Record<string, unknown>
   return selection
+}
+
+/** 资源服务本身不可用（网络、未登录、没接接口）：可以降级继续；资源内容变化不算。 */
+function isResourceUnavailable(error: unknown): boolean {
+  const reason = reasonOf(error)
+  return reason.includes('design_unavailable') || reason.includes('design_unsupported') || reason.includes('design_unauthorized') || reason.includes('design_not_configured')
+    || reason.includes('failed to fetch') || reason.includes('fetch failed') || reason.includes('ECONN') || reason.includes('timeout')
+}
+
+function reasonOf(error: unknown): string {
+  const data = (error as { data?: { reason?: unknown } } | null)?.data?.reason
+  if (typeof data === 'string') return data
+  return error instanceof Error ? error.message : String(error)
 }

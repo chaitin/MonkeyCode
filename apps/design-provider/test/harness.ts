@@ -17,6 +17,7 @@ import { ACCESS_TOKEN, GATEWAY_KEY, MODEL_ID, REFRESH_TOKEN, startControlPlane }
 import { launchRuntime } from '../../../packages/contract/src/launch.ts'
 import type { Wire } from '../../../packages/contract/src/wire.ts'
 import { BUILTIN_DESIGN_EXPERT_ID, DesignCapability } from '../src/capability.ts'
+import { createFixtureResources } from './resource-fixtures.ts'
 
 // 设计能力的黑盒夹具：真 runtime（Go 内核 + 假引擎）+ 回环地址上的控制面替身 + 一个假的渲染能力；设计能力经 WebSocket 连 /acp 注册，
 // 界面经 /cap 用 MCP 调它，引擎的工具调用直接打到它登记在会话配置里的地址。
@@ -40,6 +41,8 @@ export interface DesignOptions {
   root?: string
   /** 假引擎的环境变量 */
   env?: Record<string, string>
+  /** 设计资源替身；缺省使用离线夹具 */
+  resources?: import('../src/catalog/resource-client.ts').DesignResourceClient
 }
 
 export interface EngineLogEntry {
@@ -123,7 +126,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   /** 起一个设计能力"进程"（新凭据、空内存）连到同一个 runtime；重启场景再调一次 */
   const launch = async () => {
     const h2 = new CapabilityHost({ WebSocket, name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
-    const d = new DesignCapability({ version: 'test', expertDir: EXPERT_DIR, request: (method, params) => h2.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}) })
+    const d = new DesignCapability({ version: 'test', expertDir: EXPERT_DIR, request: (method, params) => h2.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}), resources: options.resources ?? createFixtureResources() })
     await d.start()
     h2.addProvider(d)
     h2.connect(endpoint)

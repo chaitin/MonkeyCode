@@ -141,9 +141,12 @@ export class DesignCanvasService {
   private readonly selections = new Map<string, CanvasSelection>()
   private readonly exportUploads = new CanvasExportUploads()
 
-  constructor(sessions: DesignSessions, canvases = new CanvasStore()) {
+  private readonly trustedPreview: (url: string) => Promise<boolean>
+
+  constructor(sessions: DesignSessions, canvases = new CanvasStore(), trustedPreview: (url: string) => Promise<boolean> = async url => new URL(url).hostname === 'storage.baizhi.cloud') {
     this.sessions = sessions
     this.canvases = canvases
+    this.trustedPreview = trustedPreview
   }
 
   /** 会话删除：丢掉它的选区 */
@@ -215,7 +218,7 @@ export class DesignCanvasService {
   async saveCatalogPreview(sessionId: string, previewUrl: string): Promise<string> {
     await this.location(sessionId)
     const url = new URL(previewUrl)
-    if (url.protocol !== 'https:' || url.hostname !== 'storage.baizhi.cloud' || url.port || url.username || url.password) throw new Error('invalid_catalog_preview_url')
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || !(await this.trustedPreview(url.href))) throw new Error('invalid_catalog_preview_url')
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
     if (!response.ok || !response.body || Number(response.headers.get('content-length') ?? 0) > 5 * 1024 * 1024) throw new Error('catalog_preview_unavailable')
     const reader = response.body.getReader()

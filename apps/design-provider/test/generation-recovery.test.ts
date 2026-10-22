@@ -11,6 +11,8 @@ import { MediaArtifactStore } from '../src/media/artifacts.ts'
 import { MediaService } from '../src/media/media-service.ts'
 import { DesignSessions } from '../src/sessions.ts'
 import { uiTools } from '../src/ui.ts'
+import { designCatalogSource } from '../src/catalog/catalog.ts'
+import { createFixtureResources } from './resource-fixtures.ts'
 
 async function fixture(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'canvas-generation-recovery-'))
@@ -54,7 +56,7 @@ async function fixture(t: TestContext) {
         throw new Error(`unexpected_request:${path}`)
       },
     })
-    const handler = uiTools({ canvas, media, sessions, request: async <T>() => ({} as T), notify: () => {}, mcpServers: async () => [], resolveStyleChoice: () => {} })
+    const handler = uiTools({ canvas, media, sessions, request: async <T>() => ({} as T), notify: () => {}, mcpServers: async () => [], resolveStyleChoice: () => {}, catalog: designCatalogSource(createFixtureResources()), resources: createFixtureResources(), source: async () => 'respub' })
     const call = (tool: string, args: Record<string, unknown> = {}, sessionId = 'session') => handler(tool, { sessionId, ...args }, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
     return { canvas, media, store, call }
   }

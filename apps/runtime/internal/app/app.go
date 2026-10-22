@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,8 +105,13 @@ type App struct {
 	// resources 是账号资源目录，resourceClient 读写服务端资源；billing / feedback 是控制面的记账与反馈。没登录时都为 nil
 	resources      *configsync.ResourceSync
 	resourceClient *controlplane.ResourceClient
-	billing        *billing.Client
-	feedback       *billing.Feedback
+	// design 是设计资源的控制面配置与短期 token 缓存；designBridge 只代理 catalog JSON/ZIP
+	design       *controlplane.DesignResources
+	designBridge *http.Client
+	// onCredentialsChanged 在账号或凭据变化时执行，用于清空按账号派生的缓存
+	onCredentialsChanged []func()
+	billing              *billing.Client
+	feedback             *billing.Feedback
 	// defaultSkillPreparations 是设置页刚勾上的默认技能在后台准备的任务
 	defaultSkillPreparations map[string]*skillPreparation
 	mu                       sync.Mutex
@@ -147,6 +153,8 @@ func New(opts Options) (*App, error) {
 		a.feedback = billing.NewFeedback(a.api, opts.ClientVersion, opts.Platform, log)
 		a.resources = configsync.NewResourceSync(configsync.ResourceOptions{ProfileDir: opts.ProfileDir, UserID: opts.UserID, API: a.api, Log: log})
 		a.resourceClient = controlplane.NewResourceClient(a.api, opts.UserID)
+		a.design = controlplane.NewDesignResources(a.api, opts.MachineID)
+		a.designBridge = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		a.configSync = configsync.New(configsync.Options{API: a.api, UserID: opts.UserID, DeviceName: opts.DeviceName, Keys: a.identity, Resources: a.resources, Log: log})
 		a.models = models.NewRegistry(a.local, a.configSync)
 	} else {

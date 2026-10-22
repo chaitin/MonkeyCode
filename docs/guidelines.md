@@ -15,6 +15,9 @@
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
 - `DATA-LOCATION-PLAN.md`：自定义数据存储位置、整体迁移与普通对话工作目录修正的方案。
 - `DESIGN-CANVAS-ARCHITECTURE.md`：本地无限画布的目标、范围和架构。
+- `DESIGN-RESOURCES-INTEGRATION.md`：Desktop 双源设计资源接入的实施说明，含接口契约、目录命名、改造点、测试与验收。
+- `DESIGN-RESPUB-LOCAL.md`：通过临时 Node 环境配置本地 JWT 验证设计资源，包含 Desktop/独立 provider 启动、单样本烟测和凭据清除。
+- `DESIGN-RESPUB-PERFORMANCE.md`：Desktop 设计资源代理、目录合并与搜索防抖的修复、fixture 性能证据及取消边界。
 - `DEVICE-RUNTIME-DEFINITIONS.md`：设备目标、设备工作台、窗口、runtime 与访问连接的定义；账号和执行数据归属及旧会话兼容。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。
 - `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方。

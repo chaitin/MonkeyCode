@@ -36,6 +36,20 @@ export interface RuntimeEndpoint {
   filesOrigin?: string
 }
 
+/** 设计资源桥接的固定前缀；只代理 catalog JSON/ZIP，媒体不经过它 */
+export const RUNTIME_DESIGN_RESOURCES_PATH = '/design-resources'
+
+/**
+ * 设计资源桥接地址：path 是相对 catalog 后缀（如 /catalog/snapshot），由 runtime 追加到 config 返回的 base。
+ * 请求带 Authorization: Bearer <token>。
+ */
+export function runtimeDesignResourcesUrl(endpoint: RuntimeEndpoint, path: string, query = ''): string {
+  const base = endpoint.httpBase.endsWith('/') ? endpoint.httpBase : endpoint.httpBase + '/'
+  const url = new URL(RUNTIME_DESIGN_RESOURCES_PATH.slice(1) + (path.startsWith('/') ? path : '/' + path), base)
+  url.search = query
+  return url.href
+}
+
 /** 能力服务经 runtime 转发的 MCP 地址；请求带 Authorization: Bearer <token> */
 export function runtimeCapabilityUrl(endpoint: RuntimeEndpoint, server: string): string {
   return new URL(`cap/${encodeURIComponent(server)}/mcp`, endpoint.httpBase.endsWith('/') ? endpoint.httpBase : endpoint.httpBase + '/').href

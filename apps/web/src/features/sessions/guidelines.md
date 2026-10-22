@@ -48,8 +48,8 @@
 - `conversation-outline.css`：对话导航轨与轮次列表的布局样式。
 - `design-next-step.css`：设计后续动作菜单的布局样式。
 - `design-resource-picker.css`：设计资源检索与选择面板样式；按输入卡片宽度切换文字和图标入口。
-- `design-system-catalog.ts`：读取内置设计系统目录。
-- `design-system-zh.ts`：提供设计系统名称与分类的中文映射。
+- `design-system-zh.ts`：提供设计系统名称与分类的中文映射；目录本身来自远程。
+- `design-resource-media.ts`：媒体地址补短期 token，加载失败刷新一次；token 只出现在 URL 里。
 - `duration.ts`：一轮用时的本地化文案，只取最粗的两档单位，为零的档位省略，不足一秒单独说。
 - `drafts.ts`：缓存按账号与会话隔离的草稿；保留本机上传源或执行设备文件引用，经注入入口保存。
 - `execution-trace.css`：固定单行的工具步骤与思考预览；进行态用静态节点与文字，结果区域铺浅底，调用详情作为次级展开区。

@@ -17,17 +17,55 @@ export const DESIGN_TYPES = [
 export type DesignType = (typeof DESIGN_TYPES)[number]
 export type DesignTaskPhase = 'BRIEFING' | 'DESIGNING' | 'DESIGN_REVIEW' | 'READY_TO_GENERATE' | 'GENERATING_APPLICATION' | 'APPLICATION'
 
+export type DesignSourceKind = 'respub' | 'monkeyai'
+export type DesignResourceKind = 'template' | 'design-system' | 'style' | 'direction'
+
+export interface DesignResourceSource {
+  kind: DesignSourceKind
+  /** 完整 base，含路径前缀，不含尾斜杠 */
+  baseUrl: string
+  publisherId: string
+}
+
+export interface DesignResourceSnapshot {
+  source: DesignResourceSource
+  /** hub 使用 revision；本地使用 releaseId */
+  revision?: string
+  releaseId?: string
+  schemaVersion: 1
+  digestSchema: 'design-content-v1'
+}
+
+/**
+ * 固定快照参数：hub 为 `current:<revision>`，本地为 `release:<releaseId>`。
+ * 历史 hub 发布允许 `release:<UUID>`，但 Desktop 不作为新选择的来源。
+ */
+export type DesignSnapshotParameter = string
+
 export interface DesignResourceRef {
-  kind: 'template' | 'design-system' | 'style'
+  kind: DesignResourceKind
+  /** catalog_id */
   id: string
-  version: string
+  version: DesignSnapshotParameter
+  /** sha256:<64 位小写 hex> */
   digest: string
+  /** 旧 ref 可能缺失；读取时按当前 source 补，不改写旧数据 */
+  publisherId?: string
+}
+
+export interface DesignFileRef {
+  path: string
+  sha256: string
+  size: number
+  mime: string
+  role?: string
 }
 
 export interface DesignCatalogItem {
   ref: DesignResourceRef
   name: string
   description: string
+  /** 仅内存展示，禁止序列化进 ref / 任务文件 / 会话存储 */
   previewUrl?: string
   previewVideoUrl?: string
   previewWidth?: number
@@ -37,6 +75,71 @@ export interface DesignCatalogItem {
   context?: string
   colors?: string[]
   capabilities?: string[]
+  recommended?: boolean
+  localizedTitle?: Record<string, string>
+  localizedDescription?: Record<string, string>
+  localizedLabel?: Record<string, string>
+  prompt?: unknown
+  tokens?: unknown
+  files?: DesignFileRef[]
+  /** 设计系统详情正文；模板不返回 */
+  content?: string
+  metadata?: unknown
+  downloadUrl?: string
+  templateKind?: 'bundle' | 'prompt'
+  downloadable?: boolean
+  hasSkill?: boolean
+  skillPath?: string
+}
+
+export interface DesignTaxonomyTerm {
+  id: string
+  name: string
+  localizedName: Record<string, string>
+  parent_id?: string
+  count: number
+  provenance?: {
+    source_id: string
+    upstream_id: string
+    upstream_digest?: string
+    upstream_asset_snapshot_id?: string
+    upstream_url?: string
+  }
+}
+
+export interface DesignTaxonomy {
+  modes: DesignTaxonomyTerm[]
+  categories: DesignTaxonomyTerm[]
+  mode_categories: { mode_id: string; category_id: string }[]
+  resource_categories: { kind: string; id: string; mode_id: string; category_id: string }[]
+}
+
+export interface DesignResourcesConfig {
+  schema_version: 1
+  /** 服务端 omitempty：respub 来源缺失时无法校验发布者，必须拒绝使用 respub */
+  publisher_id?: string
+  respub: { base_url: string } | null
+  monkeyai: {
+    base_url: string
+    available: boolean
+    snapshot: {
+      publisher_id: string
+      release_id: string
+      schema_version: 1
+      digest_schema: 'design-content-v1'
+    } | null
+  }
+}
+
+export interface DesignTokenRequest {
+  machine_id: string
+  target: 'respub' | 'monkeyai-media'
+}
+
+export interface DesignShortToken {
+  token: string
+  /** RFC3339 */
+  expires_at: string
 }
 
 export interface DesignCatalogRequest {
@@ -52,12 +155,17 @@ export interface DesignCatalogDetailRequest {
   id: string
 }
 
+/** 当前实际使用哪个设计资源来源：在线 hub、服务端快照，或全部不可用时的内置资源。 */
+export type DesignCatalogOrigin = 'respub' | 'monkeyai' | 'bundled'
+
 export interface DesignCatalog {
   templates: DesignCatalogItem[]
   designSystems: DesignCatalogItem[]
   styles?: DesignCatalogItem[]
   /** Whether the full OhMyInspire MCP catalog is available to the agent. */
   ohMyInspireMcpConnected: boolean
+  /** 本次目录实际使用的来源；缺省表示尚未确定 */
+  resourceSource?: DesignCatalogOrigin
   error?: string
 }
 
