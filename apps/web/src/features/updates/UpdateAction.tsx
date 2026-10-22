@@ -1,30 +1,50 @@
 /**
- * [INPUT]: 依赖宿主更新状态、共享图标与翻译。
- * [OUTPUT]: 提供侧栏更新入口，以细线图标区分可更新、下载中、待重启与失败。
- * [POS]: 底部账号行的更新操作；点击只打开更新弹窗，保留跳过与稍后提醒的显示策略。
+ * [INPUT]: 依赖调用方的更新状态与检查动作、共享菜单 / 按钮、更新弹窗和翻译。
+ * [OUTPUT]: 统一检查 / 查看更新的刷新图标、文案、红点和点击行为；检查时旋转，已有结果直接打开弹窗。
+ * [POS]: 账号菜单与设置页共用的更新入口，调用方只选择菜单项或普通按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
+import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AlertCircleIcon, CircleArrowUp02Icon, Loading03Icon, RefreshIcon } from '@hugeicons/core-free-icons'
-import { cn } from '@monkeyai/ui/lib/utils'
-import { useUpdateStatus } from './useUpdateStatus'
+import { RefreshIcon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
+import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
+import { useUpdateDialog } from './dialog-store'
 import { updateIndicator } from './indicator'
-import { friendlyError } from '@/shared/errors'
+import { UpdateBadge } from './UpdateBadge'
 
-const icons = { available: CircleArrowUp02Icon, downloading: Loading03Icon, downloaded: RefreshIcon, error: AlertCircleIcon }
+interface UpdateActionProps {
+  status: UpdateStatus
+  check(): Promise<void>
+  variant?: 'button' | 'menu'
+}
 
-/** 侧栏账号行尾的更新入口：真有一版可装时才出现，点它只打开更新弹窗，不连带打开设置。 */
-export function UpdateAction({ onOpen }: { onOpen(): void }) {
+export function UpdateAction({ status, check, variant = 'button' }: UpdateActionProps) {
   const { t } = useTranslation()
-  const { status } = useUpdateStatus()
-  const update = updateIndicator(status)
-  if (!update) return null
-  // 四种状态各有现成的说法：发现新版本、正在下载 X%、已就绪待重启、更新失败
-  const label = t(`settings.updates.${update.state}`, { version: update.version, percent: Math.round(status.progress?.percent ?? 0), message: status.message ? friendlyError(status.message, t) : '' })
-  return (
-    <button type="button" className={cn('sidebar-update', update.postponed && 'is-postponed')} data-state={update.state} aria-label={label} aria-haspopup="dialog" title={label} onClick={onOpen}>
-      <HugeiconsIcon icon={icons[update.state]} size={16} strokeWidth={1.6} aria-hidden="true" className={cn(update.state === 'downloading' && 'animate-spin motion-reduce:animate-none')} />
-    </button>
+  const show = useUpdateDialog(state => state.show)
+  const checking = status.state === 'checking'
+  const installing = status.state === 'installing'
+  const view = Boolean(updateIndicator(status)) || ['downloading', 'downloaded'].includes(status.state)
+  const label = t(installing ? 'settings.updates.installing' : checking ? 'settings.updates.checking' : view ? 'settings.updates.view' : 'settings.updates.check')
+  const props = {
+    'aria-haspopup': 'dialog' as const,
+    'aria-busy': checking || installing,
+    disabled: installing,
+    onClick: () => {
+      show()
+      // 继续查看现有结果或进度；只有手动检查才请求宿主，避免重置已发现的版本。
+      if (!view && !checking && !installing) void check()
+    },
+  }
+  const content = (
+    <>
+      <HugeiconsIcon icon={RefreshIcon} size={16} strokeWidth={1.6} aria-hidden="true" className={checking ? 'animate-spin motion-reduce:animate-none' : undefined} />
+      {label}
+      <UpdateBadge status={status} className={variant === 'menu' ? 'ml-auto' : 'ml-1'} />
+    </>
   )
+  return variant === 'menu'
+    ? <DropdownMenuItem {...props}>{content}</DropdownMenuItem>
+    : <Button size="sm" variant="outline" {...props}>{content}</Button>
 }

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖受控开关值、宿主偏好写入、复选框和错误说明。
+ * [OUTPUT]: 导出 AutoDownloadOption，提交期间禁用开关，失败回传调用方。
+ * [POS]: 设置页与更新弹窗共用的自动下载选项；显示值随宿主状态更新。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'

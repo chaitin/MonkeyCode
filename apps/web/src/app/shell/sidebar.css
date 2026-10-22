@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
+ * [OUTPUT]: 定义侧栏折叠、会话状态、项目操作、菜单与账号行布局。
+ * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .app-sidebar,
 .sidebar-popup {
   font-family: var(--font-sans);
@@ -328,14 +334,14 @@
 }
 
 /* 底部账号行：头像 + 名字 + 邮箱两行，点开账号菜单。和顶部品牌区对称——上面是产品名加团队名，下面是人名加邮箱——
-   所以同样不带边框和底色，只在悬停和菜单打开时亮起。右端一截浮在行上，放更新入口和设置齿轮，两个都是自己的点击目标；
-   行给它们留出右侧空位，名字再长也不会压到下面。 */
+   所以同样不带边框和底色，只在悬停和菜单打开时亮起。头像红点提醒更新，右端齿轮直达设置；
+   行给齿轮留出右侧空位，名字再长也不会压到下面。 */
 .app-sidebar .sidebar-user {
   position: relative;
 }
 .app-sidebar .sidebar-user-button {
   height: 44px;
-  padding: 0 64px 0 6px;
+  padding: 0 36px 0 6px;
   gap: 9px;
   border-radius: 8px;
 }
@@ -407,40 +413,6 @@
   outline: 2px solid var(--sidebar-ring);
   outline-offset: 1px;
 }
-.app-sidebar .sidebar-update {
-  display: flex;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: color-mix(in oklab, var(--primary-text) 7%, transparent);
-  color: var(--primary-text);
-  cursor: pointer;
-  pointer-events: auto;
-}
-.app-sidebar .sidebar-update:is(:hover, :focus-visible) {
-  background: color-mix(in oklab, var(--primary-text) 14%, transparent);
-}
-.app-sidebar .sidebar-update[data-state='error'] {
-  color: var(--destructive);
-}
-.app-sidebar .sidebar-update:focus-visible {
-  outline: 2px solid var(--sidebar-ring);
-  outline-offset: 1px;
-}
-/* 点过“稍后提醒我”的版本：入口还在，退到和说明文字一样的分量 */
-.app-sidebar .sidebar-update.is-postponed {
-  background: transparent;
-  color: var(--muted-foreground);
-}
-.app-sidebar .sidebar-update.is-postponed:is(:hover, :focus-visible) {
-  background: var(--sidebar-border);
-  color: var(--sidebar-accent-foreground);
-}
-
 .sidebar-popup {
   min-width: 156px;
 }

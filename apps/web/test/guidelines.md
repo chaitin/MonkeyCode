@@ -237,7 +237,7 @@
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；没接 `onResize` 时仍是点击切换。
 - `sidebar-logout.test.ts`：回归场景包括：signing out from the account menu asks first, and only the confirmation signs out。
 - `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
-- `sidebar-update.test.ts`：回归场景包括：the sidebar entry follows what the user already decided about this version；the settings row grows an update entry that opens only the update dialog（更新入口现在挂在底部账号卡片的行尾；点击只开更新弹窗，不连带打开设置，避免设置弹窗盖住它）。
+- `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
 - `skill-import.test.ts`：通过共享加载器验证真实仓库的技能预览、串行导入、失败保留（含服务端拒绝包的 skill_package_rejected 原因码）与账号隔离。
 - `skill-library.test.ts`：回归场景包括：large skill libraries use stable natural ordering within their categories。

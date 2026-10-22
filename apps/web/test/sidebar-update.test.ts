@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏源码、React 路由和本机窗口宿主替身。
- * [OUTPUT]: 验证侧栏更新入口与独立更新弹窗。
+ * [OUTPUT]: 验证账号菜单与设置共用更新动作，状态文案、红点和手动检查一致，账号行尾只保留设置。
  * [POS]: 本机侧栏行为回归，宿主替身明确声明窗口目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,27 +16,27 @@ import * as errors from '../src/shared/errors.ts'
 const version = '26.922.1'
 const available = { state: 'available', version, canDownload: true } as any
 
-test('the sidebar entry follows what the user already decided about this version', () => {
+test('update badges respect skipped versions and postponed reminders', () => {
   const now = Date.now()
-  assert.equal(updateIndicator({ state: 'idle' } as any, now), null)
-  assert.equal(updateIndicator({ state: 'none', version } as any, now), null, 'the version alone is not an update')
-  assert.equal(updateIndicator({ state: 'checking' } as any, now), null)
+  assert.equal(updateIndicator({ state: 'idle' } as any), null)
+  assert.equal(updateIndicator({ state: 'none', version } as any), null, 'the version alone is not an update')
+  assert.equal(updateIndicator({ state: 'checking' } as any), null)
   // 下载已经开始或出错时 available 还留在状态里，canDownload 才是“现在能下”的那一位
-  assert.equal(updateIndicator({ ...available, canDownload: false }, now), null)
-  assert.deepEqual(updateIndicator(available, now), { state: 'available', version, postponed: false })
-  assert.deepEqual(updateIndicator({ state: 'downloading', version, progress: { percent: 42 } } as any, now), { state: 'downloading', version, postponed: false })
-  assert.deepEqual(updateIndicator({ state: 'downloaded', version } as any, now), { state: 'downloaded', version, postponed: false })
+  assert.equal(updateIndicator({ ...available, canDownload: false }), null)
+  assert.deepEqual(updateIndicator(available), { state: 'available', version })
+  assert.deepEqual(updateIndicator({ state: 'downloading', version, progress: { percent: 42 } } as any), { state: 'downloading', version })
+  assert.deepEqual(updateIndicator({ state: 'downloaded', version } as any), { state: 'downloaded', version })
   // 下载中断后那一版仍然等着装，入口要留着；检查本身失败、连版本都不知道时没什么可指向的
-  assert.deepEqual(updateIndicator({ ...available, state: 'error', message: 'network down' }, now), { state: 'error', version, postponed: false })
-  assert.equal(updateIndicator({ state: 'error', version, message: 'network down' } as any, now), null)
-  // 跳过是“别再提这一版”，入口消失；稍后提醒只是这次别打扰，入口留着但退一档
-  assert.equal(updateIndicator({ ...available, skipped: true }, now), null)
-  assert.equal(updateIndicator({ state: 'downloaded', version, skipped: true } as any, now), null)
-  assert.equal(updateIndicator({ ...available, remindAt: now + 86400000 }, now)?.postponed, true)
-  assert.equal(updateIndicator({ ...available, remindAt: now - 1 }, now)?.postponed, false, 'an expired reminder is back to normal')
+  assert.deepEqual(updateIndicator({ ...available, state: 'error', message: 'network down' }), { state: 'error', version })
+  assert.equal(updateIndicator({ state: 'error', version, message: 'network down' } as any), null)
+  // 跳过是“别再提这一版”，红点消失；稍后提醒只延后弹窗，仍然提示可手动查看
+  assert.equal(updateIndicator({ ...available, skipped: true }), null)
+  assert.equal(updateIndicator({ state: 'downloaded', version, skipped: true } as any), null)
+  assert.deepEqual(updateIndicator({ ...available, remindAt: now + 86400000 }), { state: 'available', version })
+  assert.deepEqual(updateIndicator({ ...available, remindAt: now - 1 }), { state: 'available', version }, 'reminder timing never hides a manually viewable update')
 })
 
-test('the settings row grows an update entry that opens only the update dialog', { timeout: 15000 }, async t => {
+test('account menu and Settings share update actions and badges without a duplicate row shortcut', { timeout: 15000 }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')
@@ -45,13 +45,15 @@ test('the settings row grows an update entry that opens only the update dialog',
   const { createMemoryRouter, RouterProvider } = require('react-router')
   const subscribers = new Set<(status: any) => void>()
   let status: any = { state: 'idle', revision: 0 }
+  let checks = 0
   const publish = async (next: any) => {
     status = { ...next, revision: status.revision + 1 }
     await React.act(async () => subscribers.forEach(listener => listener(status)))
   }
   const host = {
+    getAppInfo: async () => ({ version: '26.922.0', packaged: true }),
     getUpdateStatus: async () => status,
-    checkForUpdates: async () => status,
+    checkForUpdates: async () => { checks++; return status },
     onUpdateStatus: (listener: (status: any) => void) => { subscribers.add(listener); return () => subscribers.delete(listener) },
   }
   const Pass = ({ children }: any) => React.createElement('div', null, children)
@@ -71,18 +73,23 @@ test('the settings row grows an update entry that opens only the update dialog',
     '@/features/projects/store': { useProjects: (select: any) => select({ projects: [], loaded: true, error: null, load() {}, setExpanded: async () => {}, move: async () => {} }) },
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
+    '../shared': { SectionHint: Pass },
   }
   for (const name of ['button', 'dialog', 'alert-dialog', 'input']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: (_, key) => key === 'Button' ? Button : Pass })
   const List = ({ children, ...props }: any) => React.createElement('ul', props, children)
   const Item = ({ children, ...props }: any) => React.createElement('li', props, children)
   dependencies['@monkeyai/ui/components/sidebar'] = new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass })
-  dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' ? Button : Pass })
+  dependencies['@monkeyai/ui/components/dropdown-menu'] = new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' || key === 'DropdownMenuTrigger' ? Button : Pass })
   const loader = createSourceLoader(dependencies)
   const { useSessions } = loader.load(loader.source('features/sessions/store.ts'))
   const { useUpdateDialog } = loader.load(loader.source('features/updates/dialog-store.ts'))
   const { AppSidebar } = loader.load(loader.source('app/shell/AppSidebar.tsx'))
+  const { UpdatesSection } = loader.load(loader.source('pages/settings/sections/UpdatesSection.tsx'))
   useSessions.setState({ ready: true, sessions: [], views: {} })
-  const router = createMemoryRouter([{ path: '/', element: React.createElement(AppSidebar) }], { initialEntries: ['/'] })
+  const router = createMemoryRouter([{ path: '/', element: React.createElement(React.Fragment, null,
+    React.createElement(AppSidebar),
+    React.createElement('section', { 'data-updates-settings': true }, React.createElement(UpdatesSection)),
+  ) }], { initialEntries: ['/'] })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -94,33 +101,67 @@ test('the settings row grows an update entry that opens only the update dialog',
   })
   await React.act(async () => { root.render(React.createElement(RouterProvider, { router })); await new Promise(resolve => setImmediate(resolve)) })
 
-  const entry = () => container.querySelector<HTMLButtonElement>('.sidebar-user .sidebar-user-tail .sidebar-update')
-  assert.equal(entry(), null, 'nothing to install, nothing in the row')
+  const menuEntry = () => [...container.querySelectorAll<HTMLButtonElement>('.sidebar-user button[aria-haspopup="dialog"]')].find(button => button.textContent?.startsWith('settings.updates.'))!
+  const settingsEntry = () => container.querySelector<HTMLButtonElement>('[data-updates-settings] button[aria-haspopup="dialog"]')!
+  const avatar = () => container.querySelector('.sidebar-user-button')!
+  const expectActions = (key: string, hasUpdate: boolean, disabled = false) => {
+    for (const button of [menuEntry(), settingsEntry()]) {
+      assert.ok(button.textContent?.startsWith(`settings.updates.${key}`), `both entries use ${key}`)
+      assert.equal(button.getAttribute('aria-haspopup'), 'dialog')
+      assert.equal(button.disabled, disabled)
+      assert.equal(Boolean(button.querySelector('.bg-destructive')), hasUpdate)
+      if (hasUpdate) assert.match(button.textContent!, /settings\.updates\.available .*26\.922\.1/, 'the badge has an accessible version label')
+    }
+    assert.equal(Boolean(avatar().querySelector('.bg-destructive')), hasUpdate, 'updates remain visible with the account menu closed')
+    assert.equal(avatar().getAttribute('aria-label')!.includes(version), hasUpdate)
+    assert.equal(container.querySelectorAll('.sidebar-user-tail button').length, 1, 'the row has only the settings shortcut')
+  }
+  const openBoth = async () => {
+    for (const entry of [menuEntry, settingsEntry]) {
+      await React.act(async () => entry().click())
+      assert.equal(useUpdateDialog.getState().open, true)
+      assert.equal(useUpdateDialog.getState().mode, 'update')
+      assert.equal(router.state.location.search, '', 'opening updates never navigates to Settings')
+      await React.act(async () => useUpdateDialog.getState().close())
+    }
+  }
 
-  await publish(available)
-  assert.ok(entry(), 'an installable version shows up next to the shortcut hint')
-  assert.match(entry()!.getAttribute('aria-label')!, /^settings\.updates\.available .*26\.922\.1/)
-  assert.equal(entry()!.className.includes('is-postponed'), false)
+  expectActions('check', false)
+  await openBoth()
+  assert.equal(checks, 2, 'each idle entry performs one manual check')
 
-  await React.act(async () => entry()!.dispatchEvent(new (document.defaultView as any).MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })))
-  assert.equal(useUpdateDialog.getState().open, true, 'the click opens the release dialog')
-  assert.equal(useUpdateDialog.getState().mode, 'update', 'in update mode, not with the click event as the mode')
-  // 设置弹窗走路由、晚一拍挂载，一起开会盖住更新弹窗；所以这里只开一个窗口，不碰路由
-  assert.equal(router.state.location.search, '', 'and does not drag the settings dialog open underneath it')
-  await React.act(async () => useUpdateDialog.getState().close())
+  for (const next of [
+    available,
+    { ...available, canDownload: false, state: 'downloading', progress: { percent: 42 } },
+    { ...available, canDownload: false, state: 'downloaded' },
+    { ...available, state: 'error', message: 'network down' },
+    { ...available, remindAt: Date.now() + 86400000 },
+  ]) {
+    await publish(next)
+    expectActions('view', true)
+    await openBoth()
+    assert.equal(checks, 2, `${next.state} opens the existing update without checking again`)
+  }
 
-  // 下载中和下好待装都还是同一个入口，只是说法不同
-  await publish({ ...available, canDownload: false, state: 'downloading', progress: { percent: 42 } })
-  assert.match(entry()!.getAttribute('title')!, /^settings\.updates\.downloading .*percent=42/)
-  await publish({ ...available, canDownload: false, state: 'downloaded' })
-  assert.match(entry()!.getAttribute('title')!, /^settings\.updates\.downloaded/)
+  await publish({ state: 'checking' })
+  expectActions('checking', false)
+  await openBoth()
+  assert.equal(checks, 2, 'a running check can be reopened without starting another one')
+  assert.equal(menuEntry().getAttribute('aria-busy'), 'true')
 
-  // 下载断了：弹窗关掉之后，这个入口就是回去重试的路，不能跟着消失
-  await publish({ ...available, state: 'error', message: 'network down' })
-  assert.match(entry()!.getAttribute('title')!, /^settings\.updates\.error .*message=network down/)
+  await publish({ ...available, state: 'installing' })
+  expectActions('installing', false, true)
+  await React.act(async () => { menuEntry().click(); settingsEntry().click() })
+  assert.equal(useUpdateDialog.getState().open, false)
+  assert.equal(checks, 2, 'installation disables both entries')
 
-  await publish({ ...available, remindAt: Date.now() + 86400000 })
-  assert.ok(entry()!.className.includes('is-postponed'), 'postponing keeps the entry, quieter')
   await publish({ ...available, skipped: true })
-  assert.equal(entry(), null, 'skipping this version takes the entry away entirely')
+  expectActions('check', false)
+  await openBoth()
+  assert.equal(checks, 4, 'both entries still allow manual checks after skipping a version')
+
+  for (const state of ['none', 'error', 'unsupported', 'unconfigured']) {
+    await publish({ state })
+    expectActions('check', false)
+  }
 })

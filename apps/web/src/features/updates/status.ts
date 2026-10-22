@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖注入的宿主更新查询、检查及可选状态订阅接口。
+ * [OUTPUT]: 导出 watchUpdateStatus，提供刷新与清理方法，查询失败发布错误状态。
+ * [POS]: 更新状态的顺序保护；修订号或推送先后关系阻止迟到响应覆盖新状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { HostApi, UpdateStatus } from '@monkeyai/host-bridge'
 
 type UpdateHost = Pick<HostApi, 'getUpdateStatus' | 'checkForUpdates'> & Partial<Pick<HostApi, 'onUpdateStatus'>>

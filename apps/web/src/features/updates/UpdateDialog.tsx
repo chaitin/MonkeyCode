@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主更新操作、useUpdateStatus、弹窗状态与发行日志渲染。
+ * [OUTPUT]: 导出 UpdateDialog，展示检查、下载、安装及日志，并保存跳过与提醒偏好。
+ * [POS]: 全局更新弹窗；手动入口和宿主提醒共用，更新状态不写入设置路由。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import type { ReleaseNote } from '@monkeyai/host-bridge'
 import { useTranslation } from 'react-i18next'

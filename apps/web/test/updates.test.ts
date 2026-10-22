@@ -186,6 +186,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
   assert.deepEqual(calls.at(-1), ['remind', release.version])
 
   checkReply = deferred()
+  await React.act(async () => publish({ state: 'none' }))
   await click('Check for updates')
   await click('Cancel', popup()!)
   await React.act(async () => checkReply!.resolve(publish(release)))

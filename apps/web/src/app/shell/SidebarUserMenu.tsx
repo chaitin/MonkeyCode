@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号与本机账号列表、账号头像组件、登录流程、设置 / 反馈 / 更新弹窗入口、宿主外链能力、共享的官网地址，以及身份打码开关与界面偏好。
- * [OUTPUT]: 提供侧栏底部的账号行：头像、名字和邮箱两行，点开账号菜单（账号、设置、切换账号、隐藏名字和邮箱、反馈、官网、退出登录），切换与退出都先确认，行尾常驻设置齿轮与更新入口。
+ * [OUTPUT]: 提供侧栏底部账号行与账号菜单；菜单复用统一更新入口，头像与菜单用红点提醒，行尾保留设置；切换与退出都先确认。
  * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，菜单项照常可用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,15 +22,16 @@ import { useSignIn } from '@/features/auth/useSignIn'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { UpdateAction } from '@/features/updates/UpdateAction'
-import { useUpdateDialog } from '@/features/updates/dialog-store'
+import { UpdateBadge } from '@/features/updates/UpdateBadge'
+import { updateIndicator } from '@/features/updates/indicator'
+import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
 import { host } from '@/services/host'
 import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
 import { WEBSITE_URL, websiteUrl } from '@/shared/links'
 import { notifyError } from '@/shared/notify-error'
 import { usePrefs } from '@/shared/prefs/store'
 
-// 底部只有这一行：左边是“我是谁”，点开是围着这个人的事（账号、设置、切换账号、反馈、官网、退出）；
-// 右端的齿轮让最常用的设置仍然一下就到，更新入口像以前一样只在真有版本可装时才出现。
+// 更新统一收在账号菜单，头像红点提示新版本；右端齿轮直达设置。
 export function SidebarUserMenu() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -40,7 +41,8 @@ export function SidebarUserMenu() {
   const signIn = useSignIn()
   const { isOpen: settingsOpen, show: openSettings } = useSettingsDialog()
   const showFeedback = useFeedbackDialog((s) => s.show)
-  const showUpdate = useUpdateDialog((s) => s.show)
+  const { status: updateStatus, check: checkForUpdates } = useUpdateStatus()
+  const update = updateIndicator(updateStatus)
   const [menuOpen, setMenuOpen] = useState(false)
   // 切换要先问一句：当前账号正在跑的任务会断、终端会关（见设置页账号分区的同一个确认框）
   const [switching, setSwitching] = useState<AccountSummary | null>(null)
@@ -79,8 +81,11 @@ export function SidebarUserMenu() {
     <SidebarMenu>
       <SidebarMenuItem className="sidebar-user" data-menu-open={menuOpen || undefined}>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="sidebar-user-button" aria-label={t('nav.accountMenu')} title={detail || undefined} />}>
-            <AccountAvatar user={masked ? null : account?.user} className="sidebar-user-avatar" aria-hidden="true" />
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="sidebar-user-button" aria-label={update ? `${t('nav.accountMenu')} · ${t('settings.updates.available', { version: update.version })}` : t('nav.accountMenu')} title={detail || undefined} />}>
+            <span className="relative shrink-0">
+              <AccountAvatar user={masked ? null : account?.user} className="sidebar-user-avatar" aria-hidden="true" />
+              <UpdateBadge status={updateStatus} className="absolute top-0 right-0 ring-2 ring-sidebar" />
+            </span>
             <span className="sidebar-user-text">
               <span className="sidebar-user-name">{name}</span>
               {detail && <span className="sidebar-user-sub">{detail}</span>}
@@ -138,6 +143,7 @@ export function SidebarUserMenu() {
               <HugeiconsIcon icon={Comment01Icon} size={15} strokeWidth={1.6} />
               {t('feedback.entry')}
             </DropdownMenuItem>
+            <UpdateAction variant="menu" status={updateStatus} check={checkForUpdates} />
             <DropdownMenuItem title={WEBSITE_URL} onClick={openLink(websiteUrl('sidebar-menu'))}>
               <HugeiconsIcon icon={Globe02Icon} size={15} strokeWidth={1.6} />
               {t('nav.website')}
@@ -151,9 +157,8 @@ export function SidebarUserMenu() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {/* 行尾浮在这一行右端：更新入口只开更新弹窗（设置弹窗走路由、晚一拍挂载，一起开会盖住它），齿轮直接开设置 */}
+        {/* 行尾齿轮直达设置；更新操作统一在账号菜单里。 */}
         <span className="sidebar-user-tail">
-          <UpdateAction onOpen={() => showUpdate()} />
           <button
             type="button"
             className={cn('sidebar-user-settings', settingsOpen && 'is-active')}

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主版本与更新状态、统一更新入口和自动下载选项。
+ * [OUTPUT]: 展示应用版本、更新操作与偏好，检查 / 查看行为与账号菜单保持一致。
+ * [POS]: 设置的更新分区，版本日志由独立更新弹窗承载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AppInfo } from '@monkeyai/host-bridge'
@@ -7,6 +13,7 @@ import { host } from '@/services/host'
 import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
 import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { AutoDownloadOption } from '@/features/updates/AutoDownloadOption'
+import { UpdateAction } from '@/features/updates/UpdateAction'
 import { SectionHint } from '../shared'
 
 export function UpdatesSection() {
@@ -21,7 +28,6 @@ export function UpdatesSection() {
     return () => { active = false }
   }, [])
 
-  const inProgress = ['downloading', 'downloaded', 'installing'].includes(status.state)
   const unavailable = status.state === 'unsupported' || status.state === 'unconfigured'
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -32,9 +38,7 @@ export function UpdatesSection() {
           <p className="font-medium">{t('app.name')}</p>
           <p className="text-xs text-muted-foreground">{t('settings.updates.currentVersion', { version: info?.version ?? '—' })}</p>
         </div>
-        <Button size="sm" variant="outline" disabled={status.state === 'checking' || status.state === 'installing'} onClick={() => { show(); void check() }}>
-          {t(inProgress ? 'settings.updates.view' : status.state === 'checking' ? 'settings.updates.checking' : 'settings.updates.check')}
-        </Button>
+        <UpdateAction status={status} check={check} />
       </div>
       {unavailable ? <SectionHint>{t(`settings.updates.${status.state}`)}</SectionHint> : (
         <div className="space-y-3">
