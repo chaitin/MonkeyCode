@@ -167,8 +167,6 @@
 }
 
 .design-surface-switch {
-  --design-switch-fill: color-mix(in oklab, var(--foreground) 6%, var(--background));
-  --design-switch-ink: color-mix(in oklab, var(--foreground) 46%, var(--background));
   position: absolute;
   z-index: 40;
   top: 8px;
@@ -180,33 +178,46 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--design-switch-ink);
+  color: color-mix(in oklab, var(--foreground) 48%, var(--background));
 }
-/* 画布浮层仍是一条。样式只借参照条的浅灰底、大圆角和安静图标，不多岔。 */
+/* 画布浮层没有整条底板。每个按钮自己是浅灰白，背景保持透明。 */
 .design-surface-switch .design-surface-navigation {
-  gap: 2px;
-  padding: 4px;
-  border-radius: 16px;
-  background: var(--design-switch-fill);
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .design-surface-switch .design-surface-navigation .design-surface-button {
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--design-switch-ink);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  color: color-mix(in oklab, var(--foreground) 46%, var(--background));
   box-shadow: none;
 }
+.design-surface-switch .design-surface-navigation .design-surface-button span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .design-surface-switch .design-surface-navigation .design-surface-button svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 .design-surface-switch .design-surface-navigation .design-surface-button:hover:not(:disabled):not([aria-pressed='true']) {
-  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  background: color-mix(in oklab, var(--foreground) 9%, var(--background));
   color: var(--foreground);
 }
 .design-surface-switch .design-surface-navigation .design-surface-button[aria-pressed='true'] {
-  background: var(--background);
+  background: color-mix(in oklab, var(--foreground) 12%, var(--background));
   color: var(--foreground);
   box-shadow: none;
 }
