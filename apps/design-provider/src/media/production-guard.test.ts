@@ -3,12 +3,19 @@ import test from 'node:test'
 import type { CanvasDocument, TextCanvasNode } from '@monkeyai/protocol'
 import type { MediaService } from './media-service.ts'
 import { assertMediaTarget } from './production-guard.ts'
-import { mediaTools } from './tools.ts'
+import { MEDIA_TOOLS, mediaTools } from './tools.ts'
 
 const script: TextCanvasNode = { id: 'script', type: 'text', textRole: 'script', content: '剧本', x: 0, y: 0, width: 300, height: 200, zIndex: 0, fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0 }
 const image = { id: 'frame', type: 'image' as const, source: 'assets/images/frame.png', x: 600, y: 0, width: 300, height: 300, zIndex: 2 }
 const document: CanvasDocument = { schemaVersion: 1, id: 'canvas', title: '分镜', createdAt: 1, updatedAt: 1, nodes: [script, { ...script, id: 'shot', textRole: 'storyboard', sourceNodeId: script.id }, image] }
 const context = () => ({ headers: {}, signal: new AbortController().signal, progress: async () => {} })
+
+test('media descriptions do not route new generation back into the removed production flow', () => {
+  for (const name of ['media_generate_image', 'media_generate_video', 'media_edit_image', 'media_generate_user_prompt']) {
+    const tool = MEDIA_TOOLS.find(tool => tool.name === name)!
+    assert.doesNotMatch(tool.description!, /分镜素材改用|canvas_production|逐段生成确认/)
+  }
+})
 
 for (const tool of ['media_generate_image', 'media_generate_video', 'media_edit_image', 'media_generate_user_prompt']) {
   for (const anchored of [false, true]) test(`${tool} stays independent of storyboard records (anchor=${anchored})`, async () => {
@@ -29,7 +36,7 @@ for (const tool of ['media_generate_image', 'media_generate_video', 'media_edit_
       ...(anchored ? { anchor_node_id: target.id } : {}),
       ...(tool === 'media_generate_user_prompt' ? {} : { prompt: '用户明确的新请求' }),
       ...(tool === 'media_edit_image' ? { source_path: `.monkeyai/design/canvas/${image.source}` } : {}),
-      ...(tool === 'media_generate_video' ? { mode: 'text_to_video', references: [], parameters: { duration_seconds: 4 } } : {}),
+      ...(tool === 'media_generate_video' ? { mode: 'image_to_video', references: [{ role: 'first_frame', source_path: `.monkeyai/design/canvas/${image.source}` }], parameters: { duration_seconds: 4 } } : {}),
     }
     const result = await handle(tool, args, context())
     assert.notEqual(result.isError, true, JSON.stringify(result))
@@ -42,6 +49,7 @@ for (const tool of ['media_generate_image', 'media_generate_video', 'media_edit_
 for (const [name, saved, nodeId, kind, reason] of [
   ['missing target', document, 'absent', 'image', 'canvas_generation_target_changed'],
   ['wrong target type', document, image.id, 'video', 'canvas_generation_target_changed'],
+  ['text is context, not a media target', document, script.id, 'video', 'canvas_generation_target_changed'],
   ['locked target', { ...document, nodes: [{ ...image, locked: true }] }, image.id, 'image', 'canvas_generation_target_locked'],
   ['locked parent group', { ...document, nodes: [{ ...image, groupId: 'group' }, { id: 'group', type: 'group', x: 0, y: 0, width: 300, height: 300, zIndex: 0, locked: true }] }, image.id, 'image', 'canvas_generation_target_locked'],
 ] as const) test(`${name} is rejected before a paid submission`, async () => {

@@ -91,6 +91,17 @@ test('existing video operations use the shared protocol without activating a wor
   assert.doesNotMatch(contract, /short-drama-video-workflow/)
 })
 
+test('new generation follows user scope without a second payment or legacy review stage', () => {
+  const contract = read('rules/text-whiteboard-contract.md')
+  assert.match(contract, /这只约束本次写方案的范围，不限制用户后续如何使用方案/)
+  assert.match(contract, /用户明确要求生成时直接执行，不新增固定的费用确认、逐段参数确认或强制验收阶段/)
+  assert.match(contract, /文稿 ID 只作 `placement_node_id`，不能当作图片或视频的 `anchor_node_id`/)
+  assert.doesNotMatch(contract, /付费媒体授权仍分离|通过 AskUserQuestion 集中确认后才实际生成/)
+  const continuity = read('skills/short-drama-storyboard/references/short-drama-continuity.md')
+  assert.match(continuity, /用户要求「生成镜头并组装」时，按本次明确范围直接生成并装配/)
+  assert.doesNotMatch(continuity, /付费调用前仍集中展示|先展示本批准确图片数量、模型、参考与参数并确认/)
+})
+
 test('shared video grouping keeps legal duration slots and exact shot coverage', () => {
   const grouping = compact(read('skills/short-drama-production-protocol/references/video-task-grouping.md'))
   for (const pattern of [/已有videojobs.*不以减少调用为由重新编组/, /duration_choices_seconds/, /空集合.*无解/, /两端.*合计默认2秒/, /不跨过中间镜头拼组/, /每次加入都重新匹配档位/, /只比较.*最大值不够|仅检查小于最大值不够/, /放不下.*保持独立|没有合法的联合预算.*保持独立/, /同一plan步骤.*一次保存/, /整段prompt.*2000字符/, /精炼仍放不下就缩小候选组/, /不截断、删对白或改镜长/, /不额外签发“是否采用编组”问答/]) assert.match(grouping, pattern)

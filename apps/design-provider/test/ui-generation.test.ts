@@ -10,6 +10,8 @@ import { CanvasStore } from '../src/canvas/store.ts'
 import { DesignCanvasService } from '../src/canvas/service.ts'
 import { MediaArtifactStore } from '../src/media/artifacts.ts'
 import { MediaService } from '../src/media/media-service.ts'
+import { mediaTools } from '../src/media/tools.ts'
+import { assertMediaTarget } from '../src/media/production-guard.ts'
 import type { DesignSessions } from '../src/sessions.ts'
 import { uiTools } from '../src/ui.ts'
 
@@ -360,6 +362,38 @@ test('catalog-declared audio/video references and seed survive UI submission and
   const imported = await tools.handle('canvas_create_video', { source_path: `.monkeyai/design/canvas/${node.source}`, duration_ms: 5000, generation_parameters: { seed: 0 } }, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
   assert.equal(imported.isError, undefined, JSON.stringify(imported))
   assert.equal((imported.structuredContent as { node: VideoCanvasNode }).node.parameters?.seed, 0)
+})
+
+test('Agent can generate a video from a plan beside storyboards and save it without changing the plan', async t => {
+  const f = await fixture(t)
+  const plan = await f.canvas.createText('session', { title: '视频制作方案', content: '第一段：猫咪在窗边抬头。', x: 0, y: 0 })
+  await f.canvas.createText('session', { content: '猫咪在窗边抬头。', textRole: 'storyboard', sourceNodeId: plan.node.id })
+  const reference = await f.canvas.createImage('session', { sourcePath: 'reference.png', x: 600, y: 0 })
+  const context = { headers: {}, signal: new AbortController().signal, progress: async () => {} }
+  const media = mediaTools({ media: f.media, session: () => 'session', canvasTarget: async (_session, id, kind, work) => {
+    assertMediaTarget((await f.canvas.get('session')).document, id, kind)
+    return f.canvas.activity.run('session', [id], 'generating', work)
+  } })
+  const capabilities = await media('media_get_video_model', { model: 'chosen-video' }, context)
+  assert.equal(capabilities.isError, undefined, JSON.stringify(capabilities))
+  const generated = await media('media_generate_video', {
+    model: 'chosen-video', prompt: plan.node.content, mode: 'image_to_video',
+    references: [{ role: 'first_frame', source_path: `.monkeyai/design/canvas/${reference.node.source}` }],
+    parameters: { aspect_ratio: '16:9', resolution: '720p', duration_seconds: 6 },
+  }, context)
+  assert.equal(generated.isError, undefined, JSON.stringify(generated))
+  const output = generated.structuredContent as { source_path: string; duration_ms: number }
+  const tools = new CanvasTools({ service: f.canvas, session: () => 'session', changed: () => {}, capture: async () => { throw new Error('not used') }, juryChanged: () => {} })
+  const imported = await tools.handle('canvas_create_video', { source_path: output.source_path, duration_ms: output.duration_ms, placement_node_id: plan.node.id }, context)
+  assert.equal(imported.isError, undefined, JSON.stringify(imported))
+  const { document } = await f.canvas.get('session')
+  assert.deepEqual(document.nodes.find(node => node.id === plan.node.id), plan.node)
+  assert.equal(document.nodes.filter(node => node.type === 'video').length, 1)
+  assert.equal(document.nodes.some(node => node.type === 'text' && node.production), false)
+  const submissions = f.requests.filter(request => request.path === '/v1/videos/generations')
+  assert.equal(submissions.length, 1)
+  assert.equal(submissions[0]!.body!.prompt, plan.node.content)
+  assert.deepEqual(submissions[0]!.body!.references.map((reference: { role: string }) => reference.role), ['first_frame'])
 })
 
 test('canvas video generation binds model, mode, references and parameters without an agent and keeps history', async t => {
