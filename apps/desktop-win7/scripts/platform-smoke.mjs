@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { build } from 'esbuild'
 import { electronEnvironment } from '../../desktop/scripts/electron-environment.mjs'
+import { viteAssets } from './vite-assets.mjs'
 
 const require = createRequire(import.meta.url)
 const dir = mkdtempSync(join(tmpdir(), 'monkeyai-legacy-platform-'))
@@ -155,7 +156,7 @@ app.whenReady().then(async()=>{
 }).then(()=>{terminal?.release();previews?.release();server?.closeAllConnections();server?.close();app.exit(0)}).catch(error=>{console.error(phase,error);app.exit(1)});
 `)
 try {
-  await build({ entryPoints:[join(dir,'entry.ts')],outfile:join(dir,'main.cjs'),bundle:true,platform:'node',format:'cjs',target:'node16.17',external:['electron',require.resolve('node-pty')],nodePaths:[resolve(import.meta.dirname,'../node_modules')],plugins:[{name:'pty',setup(build){build.onResolve({filter:/^node-pty$/},()=>({path:require.resolve('node-pty'),external:true}))}}],logLevel:'warning' })
+  await build({ entryPoints:[join(dir,'entry.ts')],outfile:join(dir,'main.cjs'),bundle:true,platform:'node',format:'cjs',target:'node16.17',external:['electron',require.resolve('node-pty')],nodePaths:[resolve(import.meta.dirname,'../node_modules')],plugins:[viteAssets(),{name:'pty',setup(build){build.onResolve({filter:/^node-pty$/},()=>({path:require.resolve('node-pty'),external:true}))}}],logLevel:'warning' })
   const child=spawn(require('electron'),[join(dir,'main.cjs')],{env:electronEnvironment(),stdio:['ignore','pipe','pipe']})
   let output=''
   child.stdout.on('data',data=>{output+=data;process.stdout.write(data)})
