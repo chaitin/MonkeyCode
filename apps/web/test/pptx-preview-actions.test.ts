@@ -7,6 +7,42 @@ import { createSourceLoader } from './helpers/load-source.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import type { DeliveryPreviewAction } from '../src/features/workspace/DesignSurfaceNavigation.tsx'
 
+test('下载确认隔离画布指针、滚轮和快捷键，一次按下抬起即可操作', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({})
+  const { PptxDownloadDialog } = loader.load(loader.source('features/design-canvas/PptxDownloadDialog.tsx'))
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const answers: boolean[] = [], canvasEvents: string[] = []
+  const canvasEvent = (event: React.SyntheticEvent) => { canvasEvents.push(event.type); event.preventDefault() }
+  await React.act(async () => root.render(React.createElement('div', { onPointerDown: canvasEvent, onDoubleClick: canvasEvent, onWheel: canvasEvent, onKeyDown: canvasEvent }, React.createElement(PptxDownloadDialog, {
+    validation: { checkedSlides: 1, totalSlides: 1, issues: [] }, proofread: false, onConfirm: (value: boolean) => answers.push(value),
+  }))))
+  const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!
+  assert.equal(container.contains(dialog), false, '确认弹窗通过 Portal 挂到画布 DOM 之外')
+  const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('button')]
+  for (const label of ['返回检查', '接受差异并下载']) {
+    const button = buttons.find(button => button.textContent === label)!
+    const down = new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 })
+    await React.act(async () => {
+      button.dispatchEvent(down)
+      button.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0 }))
+      button.click()
+    })
+    assert.equal(down.defaultPrevented, false, '按钮按下不能被画布取消并抢走指针')
+  }
+  await React.act(async () => {
+    dialog.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, deltaY: 100 }))
+    dialog.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: ' ', code: 'Space' }))
+    dialog.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }))
+  })
+  assert.deepEqual(canvasEvents, [])
+  assert.ok(answers.includes(false))
+  assert.ok(answers.includes(true))
+})
+
 test('下载确认使用共享对话框展示全部问题并合并相同问题的页码', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
@@ -80,18 +116,18 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   const noInlineFeedback = () => assert.equal(container.querySelector('.design-pptx-feedback'), null)
   assert.ok(action('校对排版'))
   assert.equal(action('校验报告'), undefined)
-  const preview = container.querySelector<HTMLButtonElement>('.design-surface-switch [aria-label="预览"]')!
-  assert.ok(preview, 'PPT 预览入口位于左上角')
+  const preview = () => container.querySelector<HTMLButtonElement>('.design-surface-switch [aria-label="预览"]')!
+  assert.ok(preview(), 'PPT 预览入口位于左上角')
   const surfaceButtons = [...container.querySelectorAll<HTMLButtonElement>('.design-surface-switch .design-surface-navigation > .design-surface-button')]
   assert.deepEqual(surfaceButtons.map(button => button.getAttribute('aria-label')), ['画布', '预览'], '沿用画布/浏览器导航布局，仅将浏览器替换为预览')
   assert.equal(surfaceButtons[0].getAttribute('aria-pressed'), 'true')
-  assert.equal(preview.getAttribute('aria-pressed'), 'false')
+  assert.equal(preview().getAttribute('aria-pressed'), 'false')
   assert.ok(surfaceButtons.every(button => button.querySelector('svg[width="15"][height="15"]')))
-  assert.equal(preview.disabled, false)
-  assert.equal(container.querySelector('[aria-label="画布工具"]')!.contains(preview), false, '底部工具栏不再显示预览')
+  assert.equal(preview().disabled, false)
+  assert.equal(container.querySelector('[aria-label="画布工具"]')!.contains(preview()), false, '底部工具栏不再显示预览')
   assert.equal([...container.querySelectorAll('button')].filter(button => button.textContent === '预览').length, 1)
   if (scenario === 'draft') state.documents.s.nodes.push({ id: 'draft-slide', type: 'html', slideIndex: 1, draft: true })
-  await React.act(async () => preview.click())
+  await React.act(async () => preview().click())
   if (scenario === 'running' || scenario === 'draft') {
     assert.equal(requests.length, 0, '未完成时不调用 PPTX 导出')
     assert.equal(opened.length, 0)
@@ -101,7 +137,7 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
       : '还有页面尚未完成，暂时无法生成 PPT 预览。请先继续完成设计任务，已生成的页面可在画布中查看。' }])
     state.documents.s.nodes.length = 0
     await render(false)
-    await React.act(async () => preview.click())
+    await React.act(async () => preview().click())
     assert.equal(requests.length, 1, '任务完成后可以正常预览')
     assert.deepEqual(opened.map(file => file.path), ['presentation.pptx'])
     return
@@ -119,7 +155,7 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
     await React.act(async () => action('校对排版').click())
     if (scenario === 'success') {
       assert.ok(action('正在校对排版 1/3…')?.disabled, '执行进度仅更新按钮文字')
-      assert.equal(preview.disabled, true, '排版校对期间左上角预览不可重复触发')
+      assert.equal(preview().disabled, true, '排版校对期间左上角预览不可重复触发')
       noInlineFeedback()
       await React.act(async () => finishRepair!())
     }
@@ -162,13 +198,20 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
       assert.match(dialog().textContent!, /校对后仍有排版差异/)
       assert.match(dialog().textContent!, /不是校对前的旧文件/)
       assert.match(dialog().textContent!, /第 11 页/)
-      assert.equal(preview.disabled, true)
-      const dialogAction = (label: string) => [...dialog().querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!
-      await React.act(async () => dialogAction('返回检查').click())
+      assert.equal(preview().disabled, true)
+      const clickDialogAction = (label: string) => React.act(async () => {
+        const button = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!
+        const down = new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 })
+        button.dispatchEvent(down)
+        assert.equal(down.defaultPrevented, false, '真实画布不能抢走弹窗按钮的指针按下')
+        button.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, button: 0 }))
+        button.click()
+      })
+      await clickDialogAction('返回检查')
       assert.equal(document.querySelector('[role="alertdialog"]'), null)
       assert.equal(notices.length, before, '取消不再追加误导性警告')
       await React.act(async () => download().click())
-      await React.act(async () => dialogAction('接受差异并下载').click())
+      await clickDialogAction('接受差异并下载')
       assert.equal(document.querySelector('[role="alertdialog"]'), null)
       assert.match(notices.at(-1)!.message, /包含已确认的排版差异/)
       assert.doesNotMatch(notices.at(-1)!.message, /通过排版检查/)
@@ -179,7 +222,7 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
       assert.match(notices.at(-1)!.message, /可使用“校对排版”处理/)
     }
   }
-  assert.equal(preview.disabled, false, '操作结束后左上角预览恢复可用')
+  assert.equal(preview().disabled, false, '操作结束后左上角预览恢复可用')
   noInlineFeedback()
   const toolbar = container.querySelector('[role="toolbar"][aria-label="画布工具"]')
   assert.ok(toolbar)

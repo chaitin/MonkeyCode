@@ -12,8 +12,9 @@ export function PptxDownloadDialog({ validation, proofread, onConfirm }: {
     if (issue.slide > 0 && !pages.includes(issue.slide)) pages.push(issue.slide)
     groups.set(issue.message, pages)
   }
+  // Portal 的事件仍沿 React 组件树冒泡，不能让底层画布捕获按钮指针或接收快捷键。
   return <AlertDialog open onOpenChange={open => { if (!open) onConfirm(false) }}>
-    <AlertDialogContent>
+    <AlertDialogContent onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
       <AlertDialogHeader>
         <AlertDialogTitle>{proofread ? '校对后仍有排版差异' : '下载前确认排版差异'}</AlertDialogTitle>
         <AlertDialogDescription>{proofread
