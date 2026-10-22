@@ -870,10 +870,10 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-navigation {
   position: absolute;
   z-index: 10;
-  top: 16px;
-  right: 16px;
+  top: 8px;
+  right: 12px;
   display: flex;
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - 24px);
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
@@ -883,36 +883,48 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-navigation-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: 0 3px 14px rgb(0 0 0 / 0.08);
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: color-mix(in oklab, var(--foreground) 46%, var(--background));
+  box-shadow: none;
 }
 .design-canvas-navigation-bar button {
   display: inline-flex;
-  height: 32px;
-  min-width: 32px;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 0 8px;
+  gap: 4px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: transparent;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  color: inherit;
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+  box-shadow: none;
   cursor: pointer;
 }
-.design-canvas-navigation-bar button:hover,
-.design-canvas-navigation-bar button[aria-pressed='true'] { background: var(--muted); }
-.design-canvas-navigation button:focus-visible,
+.design-canvas-navigation-bar button:hover:not(:disabled),
+.design-canvas-navigation-bar button[data-state='open'] {
+  background: color-mix(in oklab, var(--foreground) 9%, var(--background));
+  color: var(--foreground);
+}
+.design-canvas-navigation-bar button[aria-pressed='true'] {
+  background: color-mix(in oklab, var(--foreground) 12%, var(--background));
+  color: var(--foreground);
+}
+.design-canvas-navigation-bar button.design-navigation-zoom {
+  width: auto;
+  padding: 0 8px;
+}
+.design-canvas-navigation button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .design-canvas-minimap svg:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.design-navigation-divider { height: 16px; width: 1px; background: var(--border); }
-.design-navigation-zoom { min-width: 70px; color: var(--muted-foreground); }
-.design-canvas-navigation-bar button svg { display: block; }
+.design-canvas-navigation-bar button svg { display: block; width: 15px; height: 15px; }
+.design-canvas-navigation-bar button.design-navigation-zoom svg { width: 12px; height: 12px; }
 .design-canvas-navigation-bar button svg rect { fill: none; stroke: currentColor; stroke-width: 1.4; }
 
 .design-canvas-settings {
