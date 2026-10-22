@@ -161,7 +161,23 @@ export async function launchRuntime(options: LaunchOptions = {}): Promise<Runtim
     endpoint,
     version,
     logs: () => output,
-    engineLog: () => existsSync(engineLogFile) ? readFileSync(engineLogFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [],
+    engineLog: () => {
+      if (!existsSync(engineLogFile)) return []
+      const lines = readFileSync(engineLogFile, 'utf8').split('\n').filter(Boolean)
+      const entries: { direction: 'in' | 'out'; message: Record<string, unknown> }[] = []
+      for (const [index, line] of lines.entries()) {
+        try {
+          entries.push(JSON.parse(line))
+        } catch (error) {
+          // 假引擎是边跑边追加写，测试又在 until() 里高频轮询：最后一行可能只落了一半
+          // （race 构建下写入窗口更长，实测撞出过 Unterminated string）。中间行解析失败仍然抛出，
+          // 那是真的损坏，不能被这里放过。
+          if (index === lines.length - 1) break
+          throw error
+        }
+      }
+      return entries
+    },
     async connect(wireOptions) {
       const wire = await Wire.connect(endpoint, wireOptions)
       wires.push(wire)
