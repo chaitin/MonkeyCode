@@ -13,8 +13,8 @@ test('canvas help button opens the guide menu', async (t) => {
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, className, ...rest }: any) => React.createElement('button', { type: 'button', className, onClick, 'aria-label': rest['aria-label'] }, children)
   const loader = createSourceLoader({
-    '@hugeicons/react': { HugeiconsIcon: () => null },
-    '@hugeicons/core-free-icons': {},
+    '@hugeicons/react': { HugeiconsIcon: ({ icon, ...props }: any) => React.createElement('svg', { 'data-icon': icon, 'aria-hidden': props['aria-hidden'] }) },
+    '@hugeicons/core-free-icons': { HelpCircleIcon: 'help-circle' },
     '@monkeyai/ui/components/dropdown-menu': {
       DropdownMenu: wrapper,
       DropdownMenuTrigger: button,
@@ -29,7 +29,9 @@ test('canvas help button opens the guide menu', async (t) => {
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   // 设置与反馈弹窗由页面层传进来，帮助菜单自己不 import 别的 feature
   await React.act(async () => root.render(React.createElement(CanvasHelpMenu, { onOpenSettings: (section: string) => opened.push(section), onOpenFeedback: (category: string) => feedback.push(category) })))
-  assert.equal(container.querySelector('[aria-label="帮助指南"]')?.textContent, '?')
+  const helpButton = container.querySelector('button[aria-label="帮助指南"]')
+  assert.ok(helpButton)
+  assert.equal(helpButton.querySelector('svg[data-icon="help-circle"]')?.getAttribute('aria-hidden'), 'true')
   assert.deepEqual([...container.querySelectorAll('.design-help-menu-item')].map(item => item.textContent), ['教程', '反馈', '功能许愿', '快捷键'])
   const shortcuts = [...container.querySelectorAll('button')].find(item => item.textContent === '快捷键')!
   await React.act(async () => shortcuts.click())

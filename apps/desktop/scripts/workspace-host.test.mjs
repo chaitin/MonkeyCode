@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖工作区宿主与原生视图替身。
+ * [INPUT]: 依赖工作区宿主、原生视图替身与禁止意外保存文件的边界替身。
  * [OUTPUT]: 经实际窗口创建接线，验证屏幕内错位、多显示器及远程和本机页面的资源释放。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -66,6 +66,7 @@ function fixture(remote = false, attach = true) {
     './browser/research': { bindEmbeddedBrowser() {} },
     './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')),
     './pptx-export': { exportSlideDeck: async () => ({}) },
+    './file-save': { saveSlideDeck: () => assert.fail('workspace lifecycle tests must not open a save dialog') },
     './device-session': { clearDeviceSessions: record('clearDeviceSessions') },
   })
   const windowListeners = {}, contentsListeners = {}

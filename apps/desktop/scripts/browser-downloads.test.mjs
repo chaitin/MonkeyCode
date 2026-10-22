@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖浏览器宿主与下载事件替身。
+ * [INPUT]: 依赖浏览器宿主、下载事件与界面缩放替身。
  * [OUTPUT]: 用 POSIX 和 Windows 路径验证重名避让、下载目录、通知与语言切换。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -54,7 +54,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
     },
   }
   const platform = modernPlatformFixture({ WebContentsView, session })
-  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const existing = new Set()
   const notifications = []
   const revealed = []
