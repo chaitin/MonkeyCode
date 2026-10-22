@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索入口、会话导航、项目操作、批量选择，底部账号卡片，以及右缘手柄的点击折叠与拖动调宽。
+ * [OUTPUT]: 提供设备切换、搜索与会话导航；新建会话请求聚焦输入框，并提供项目操作、批量选择、底部账号卡片与侧栏调宽。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -415,7 +415,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
       {/* 新建会话固定在列表上方，不跟着会话列表滚走 */}
       <SidebarGroup className="sidebar-section sidebar-navigation gap-1">
         <SidebarGroupContent>
-          <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true })}>
+          <Button className="sidebar-compose w-full justify-start" variant="outline" size="sm" onClick={() => navigate('/', { flushSync: true, state: { focusComposer: crypto.randomUUID() } })}>
             <HugeiconsIcon icon={NoteEditIcon} size={16} strokeWidth={1.6} />
             <span>{t('nav.newSession')}</span>
             <HotkeyHint id="newSession" className="ml-auto" />

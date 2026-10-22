@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主能力、窗口设备目标、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 提供普通任务与设计任务的新建会话页面，标题只显示产品名，按任务类型展示设计资源，并同步提交所选项目身份与目录。
+ * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
+ * [OUTPUT]: 提供普通任务与设计任务的新建会话页面，响应新建操作聚焦输入框，按任务类型展示设计资源，并同步提交所选项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -112,9 +112,9 @@ export function HomePage() {
   // 路由项目在本次渲染直接生效，不能等 effect 填目录，否则输入框可能用上一页的目录（或空目录）提交。
   const cwd = selectedProject?.cwd ?? choice?.cwd ?? requestedCwd
   const composer = useRef<ComposerHandle>(null)
-  // `/` 和 `/projects/:id` 是同一个 HomePage，路由之间切换不会重新挂载，输入框上的 autoFocus 只在
-  // 首次挂载时生效。换了项目就等于换了一个新任务的起点，光标得自己跟过去。
-  useEffect(() => { composer.current?.focus() }, [projectId])
+  // 页面复用时 autoFocus 不会重跑；切换项目或再次点击“新建会话”都显式聚焦。
+  // 设置弹窗沿用原路由 state，不会产生新的聚焦请求。
+  useEffect(() => { composer.current?.focus() }, [projectId, location.state?.focusComposer])
   const [busy, setBusy] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
   const missingProject = Boolean(selectedProjectId && !selectedProject)
