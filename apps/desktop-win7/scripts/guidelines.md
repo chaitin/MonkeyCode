@@ -20,8 +20,8 @@
 - `frames.test.mjs`：验证同 session 规则合并、默认拒绝、未知身份与销毁回收。
 - `platform-smoke.mjs`：真实 Electron 22 验证更新 IPC、广播和崩溃恢复，以及设备分区、工作台移动、预览、截图与 PTY；不能替代 Win7 验收。主进程源码用 Vite 构建，这里用 esbuild 打包同一份代码，因此需要 `vite-assets.mjs` 补上 `?raw`、`?asset` 与 `import.meta.glob`。内置看门狗 60s（render 自身预算 20s 结算 + 3 次截图重试），外部 SIGKILL 75s 必须晚于它，否则拿不到子进程打印的阶段名。
 - `preload.test.mjs`：验证原型路径 getter 不接受页面伪造属性。
-- `vite-assets.mjs`：esbuild 插件，让平台烟测能打包桌面主进程里的 Vite 资源语法（`?raw` 内联为字符串、`?asset` 内联为路径、`import.meta.glob` 在加载期展开成对象）。
-- `vite-assets.test.mjs`：验证 glob 展开（`**`、`*`、不存在的目录）与三种写法能被 esbuild 真正打包。
+- `vite-assets.mjs`：esbuild 插件，让平台烟测能打包桌面主进程里的 Vite 资源语法（`?raw` 内联为字符串、`?asset` 内联为原生绝对路径、`import.meta.glob` 在加载期展开成对象）；`expandGlob` 返回排序后的原生绝对路径。
+- `vite-assets.test.mjs`：验证 glob 展开（`**`、`*`、不存在的目录）与原生路径约定；打包夹具先解析临时目录软链，在含中文、空格和 `#` 的目录打包三种资源写法，并通过文件 URL 动态加载结果。
 - `prepare-resources.mjs`：重建图标和字体镜像，移除过期文件；编码 NSIS 探针到独立资源目录。
 - `package-bootstrap.cjs`：独立探针按包内元数据启动资源副本中的 app.asar；限制模块解析范围，错误直接退出，不注册系统协议或修改发行 fuse。
 - `startup-smoke.mjs`：共用源码与实包启动验证；实包模式复制最终资源并核对 ASAR 摘要，用 Electron 22 加载归档，验证登录、preload IPC 和正常退出；更新请求仅发往回环替身，输出独立报告。

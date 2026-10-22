@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 electron-builder/NSIS、正式安装扩展和原生探针；原子文件握手协调界面观察。
+ * [INPUT]: 依赖真实 electron-builder/NSIS、正式安装扩展和原生探针；隔离 PowerShell 模块路径，原子文件握手协调界面观察。
  * [OUTPUT]: 编译安装器；Windows 验证首次安装、可见完成状态、升级、失败提示及日志状态，
  *           以及阶段日志、同卷时不换临时目录、换过临时目录的升级（旧版卸载程序继承到它、装完还原并删掉目录）、
  *           挪过去的路径太长时不换、exe 与本次构建不符时重解后仍拒绝、旧版卸载失败即中止并弹出带退出码的错误框、
@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { windowsPowerShellEnvironment } from './powershell-environment.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder'))
@@ -135,7 +136,7 @@ async function runInstaller(installer, args, expectedCode = 0, interaction, env 
         '-File', join(desktop, 'scripts/fixtures/installer-ui-probe.ps1'),
         '-InstallerProcessFile', processFile, '-InstallerExecutable', installer, '-Mode', interaction.mode,
         ...(interaction.expectedText ? ['-ExpectedText', interaction.expectedText] : []),
-      ], { windowsHide: true, timeout: 50_000 })
+      ], { env: windowsPowerShellEnvironment(), windowsHide: true, timeout: 50_000 })
     : Promise.resolve()
   let child
   let timer
@@ -188,7 +189,7 @@ const READ_AND_EXECUTE = 0x200a9
 /** 路径上 S-1-15-2-2（所有受限制的应用程序包）的允许条目；按 SID 读，不依赖系统语言里的账户名 */
 async function sandboxRules(path) {
   const script = "$ErrorActionPreference = 'Stop'; (Get-Acl -LiteralPath $env:MONKEYAI_ACL_PATH).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-15-2-2' -and $_.AccessControlType -eq 'Allow' } | ForEach-Object { '{0}|{1}|{2}' -f [int]$_.FileSystemRights, $_.InheritanceFlags, $_.IsInherited }"
-  const { stdout } = await exec(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, MONKEYAI_ACL_PATH: path }, windowsHide: true, timeout: 30_000 })
+  const { stdout } = await exec(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], { env: windowsPowerShellEnvironment({ ...process.env, MONKEYAI_ACL_PATH: path }), windowsHide: true, timeout: 30_000 })
   return stdout.split(/\r?\n/).filter(Boolean).map(line => {
     const [rights, inheritance, inherited] = line.split('|')
     return { readAndExecute: (Number(rights) & READ_AND_EXECUTE) === READ_AND_EXECUTE, inheritance, inherited: inherited === 'True' }

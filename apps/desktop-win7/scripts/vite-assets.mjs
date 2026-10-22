@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 esbuild 插件接口与文件系统。
- * [OUTPUT]: 提供 viteAssets：让 esbuild 也能打包桌面主进程里的 Vite 资源语法。
+ * [OUTPUT]: 提供 viteAssets 插件与 expandGlob；资源值和 glob 结果均为原生绝对路径。
  * [POS]: Win7 平台烟测的构建补丁；主进程代码用 electron-vite 构建，这里用 esbuild 模拟。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */

@@ -4,6 +4,9 @@
 
 成员清单：
 
+- `powershell-environment.mjs`：复制 Windows PowerShell 子进程环境，移除所有大小写的 `PSModulePath`，避免经 Node 中转继承 PowerShell 7 模块路径；安装器的界面观察与 ACL 查询共用。
+- `powershell-environment.test.mjs`：真实子进程验证环境隔离与父环境不变；Windows 上复现模块路径缺失，并确认清理后 `Get-Acl` 重新可用。
+
 - `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
 
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
