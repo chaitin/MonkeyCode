@@ -62,7 +62,10 @@
 .text-whiteboard-dialog button:hover { background:var(--muted); }
 .text-whiteboard-dialog button:focus-visible { outline:2px solid var(--ring); outline-offset:3px; }
 .text-whiteboard-dialog button:disabled { opacity:.4; cursor:not-allowed; }
-.text-whiteboard-dialog > header > button { width:30px; height:30px; padding:6px; color:var(--muted-foreground); font-size:16px; }
+.text-whiteboard-heading-actions { display:flex; align-items:center; gap:6px; }
+.text-whiteboard-dialog > header > button,.text-whiteboard-heading-actions > button { width:30px; height:30px; padding:6px; color:var(--muted-foreground); font-size:16px; }
+.text-whiteboard-key { display:inline-flex; align-items:center; gap:3px; color:var(--muted-foreground); }
+.text-whiteboard-key kbd { min-width:16px; padding:1px 4px; border-radius:4px; background:var(--muted); font:inherit; font-size:10px; line-height:1.4; white-space:nowrap; }
 .text-whiteboard-format { display:flex; flex:none; align-items:center; flex-wrap:wrap; gap:3px; margin:0 20px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:color-mix(in srgb,var(--muted) 40%,transparent); }
 .text-whiteboard-format button { min-width:28px; height:28px; padding:5px 8px; border-radius:5px; font-size:12px; color:var(--muted-foreground); }
 .text-whiteboard-format button:hover { color:var(--foreground); background:var(--background); }
@@ -91,7 +94,8 @@
 .text-whiteboard-dialog footer { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:8px; border-top:1px solid var(--border); padding:14px 24px 10px; }
 .text-whiteboard-dialog footer > div { display:flex; flex:1; min-width:100px; flex-direction:column; gap:4px; color:var(--muted-foreground); font-size:10px; }
 .text-whiteboard-footer-separator { margin:0 8px; opacity:.45; }
-.text-whiteboard-dialog footer > button { border-color:var(--border); padding:8px 12px; font-size:12px; }
+.text-whiteboard-save-group { display:inline-flex; align-items:center; gap:6px; }
+.text-whiteboard-dialog footer > button,.text-whiteboard-save-group > button { border-color:var(--border); padding:8px 12px; font-size:12px; }
 .text-whiteboard-dialog footer .text-whiteboard-history-trigger { display:inline-flex; flex:none; align-items:center; justify-content:center; width:max-content; min-width:0; height:32px; gap:6px; padding:0 8px; border:0; border-radius:6px; box-shadow:none; color:var(--muted-foreground); background:transparent; font-size:12px; font-weight:400; line-height:1; white-space:nowrap; transition:background .15s,color .15s; }
 .text-whiteboard-dialog footer .text-whiteboard-history-trigger:hover:not(:disabled),.text-whiteboard-dialog footer .text-whiteboard-history-trigger[data-popup-open] { color:var(--foreground); background:color-mix(in srgb,var(--foreground) 5%,transparent); }
 .text-whiteboard-dialog footer .text-whiteboard-history-trigger:focus-visible { outline:1px solid var(--ring); outline-offset:2px; }
@@ -109,5 +113,5 @@
 .text-whiteboard-error { padding:8px 24px; font-size:12px; }
 .text-whiteboard-error { color:var(--destructive,#b42318); }
 .text-whiteboard-dialog footer .text-whiteboard-error { padding:0; }
-@media(max-width:600px) { .text-whiteboard-backdrop { padding:12px; } .text-whiteboard-dialog { height:calc(100dvh - 24px); } .text-whiteboard-dialog > header { padding:20px; } .text-whiteboard-format { margin:0 12px; } .text-whiteboard-page { padding:24px; } .text-whiteboard-placeholder { top:24px; left:24px; } .text-whiteboard-dialog footer { display:grid; grid-template-columns:1fr auto; gap:10px; padding:12px; } .text-whiteboard-dialog footer > div { grid-column:1 / -1; } .text-whiteboard-dialog footer .text-whiteboard-history-trigger { justify-self:start; } .text-whiteboard-dialog footer > button { justify-self:end; } }
+@media(max-width:600px) { .text-whiteboard-backdrop { padding:12px; } .text-whiteboard-dialog { height:calc(100dvh - 24px); } .text-whiteboard-dialog > header { padding:20px; } .text-whiteboard-format { margin:0 12px; } .text-whiteboard-page { padding:24px; } .text-whiteboard-placeholder { top:24px; left:24px; } .text-whiteboard-dialog footer { display:grid; grid-template-columns:1fr auto; gap:10px; padding:12px; } .text-whiteboard-dialog footer > div { grid-column:1 / -1; } .text-whiteboard-dialog footer .text-whiteboard-history-trigger { justify-self:start; } .text-whiteboard-dialog footer > button,.text-whiteboard-save-group { justify-self:end; } }
 @media(prefers-reduced-motion:reduce) { .text-whiteboard-dialog button,.text-whiteboard-history-trigger .text-whiteboard-icon:last-child { transition:none; } }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, BulbIcon, Comment01Icon, InboxIcon, KeyboardIcon } from '@hugeicons/core-free-icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { canvasShortcutGroups, type CanvasShortcutContext, type ShortcutChord, type ShortcutGroup } from './canvas-shortcuts'
 
 type HelpPanel = 'tutorial' | 'feedback' | 'wish' | 'shortcuts'
 
@@ -9,6 +10,7 @@ type HelpPanel = 'tutorial' | 'feedback' | 'wish' | 'shortcuts'
 export interface CanvasHelpMenuProps {
   onOpenSettings(section: 'diagnostics' | 'shortcuts'): void
   onOpenFeedback(category: 'bug' | 'feature'): void
+  shortcutContext?: CanvasShortcutContext
 }
 
 const items: Array<{ id: HelpPanel; label: string; icon: typeof BulbIcon }> = [
@@ -18,25 +20,55 @@ const items: Array<{ id: HelpPanel; label: string; icon: typeof BulbIcon }> = [
   { id: 'shortcuts', label: '快捷键', icon: KeyboardIcon },
 ]
 
-const undoShortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z'
-const canvasShortcuts = [
-  ['V', '选择、框选容器'],
-  ['H', '移动画布'],
-  ['Space', '按住临时移动'],
-  ['Z', '按住临时缩放，松开恢复选择和平移'],
-  ['+ / −', '放大 / 缩小'],
-  ['C', '裁剪'],
-  ['P', '钢笔抠图'],
-  ['E', '消除'],
-  ['Alt / Option', '闭合前拖锚点拉出手柄；闭合后拖直角锚点直接拉出手柄，按住 Alt 改为移动锚点'],
-  ['Backspace / Delete', '钢笔模式下回退最后一个锚点'],
-  ['Esc', '退出编辑或取消合成'],
-  [undoShortcut, '撤销；钢笔模式下回退锚点，Shift 重做'],
-]
+function chordText(chord: ShortcutChord): string {
+  const symbolic = chord.keys.every(key => key.length <= 1 || key === '⌫' || key === '⌥' || key === '⇧' || key === '⌘')
+  return chord.keys.join(symbolic ? '' : '+')
+}
 
-export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedback }: CanvasHelpMenuProps) {
+function ShortcutKeys({ chords }: { chords: ShortcutChord[] }) {
+  return <span className="design-help-keys">
+    {chords.map((chord, chordIndex) => <span key={chordIndex} className="design-help-chord">
+      {chordIndex > 0 && <span className="design-help-key-sep">或</span>}
+      {chord.keys.map((key, keyIndex) => <kbd key={`${chordIndex}-${keyIndex}`}>{key}</kbd>)}
+    </span>)}
+  </span>
+}
+
+function ShortcutGroups({ context }: { context?: CanvasShortcutContext }) {
+  const groups = canvasShortcutGroups(context)
+  const [override, setOverride] = useState<Record<string, boolean>>({})
+  const toggle = (group: ShortcutGroup) => setOverride(current => ({ ...current, [group.id]: !(current[group.id] ?? group.open) }))
+  return <div className="design-help-shortcuts" onWheel={event => event.stopPropagation()}>
+    {groups.map(group => {
+      const open = override[group.id] ?? group.open
+      return <section key={group.id} className={open ? 'is-open' : undefined}>
+        <button type="button" aria-expanded={open} onClick={() => toggle(group)}>
+          <span>{group.title}</span>
+          {open ? <span className="design-help-shortcut-chevron" aria-hidden="true" /> : <span className="design-help-shortcut-summary">{group.rows.slice(0, 3).map(item => `${chordText(item.chords[0]!)} ${item.label}`).join(' · ')}</span>}
+        </button>
+        {open && <>
+          <ul>
+            {group.rows.map(item => <li key={item.id}><ShortcutKeys chords={item.chords} /><span>{item.label}</span></li>)}
+          </ul>
+          {group.note && <p className="design-help-shortcut-note">{group.note}</p>}
+        </>}
+      </section>
+    })}
+  </div>
+}
+
+export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedback, shortcutContext }: CanvasHelpMenuProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<HelpPanel | null>(null)
+  const shortcutKey = [
+    shortcutContext?.tool ?? '',
+    shortcutContext?.nodeTypes?.join(',') ?? '',
+    shortcutContext?.selectedTypes?.join(',') ?? '',
+    shortcutContext?.textEditing ? '1' : '0',
+    shortcutContext?.composition ? '1' : '0',
+    shortcutContext?.inGroup ? '1' : '0',
+    shortcutContext?.mac === undefined ? '' : shortcutContext.mac ? 'mac' : 'other',
+  ].join('|')
 
   useEffect(() => {
     if (!panel) return
@@ -68,7 +100,7 @@ export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedb
         </DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
-    {panel && <section className="design-help-panel" role="dialog" aria-label={items.find(item => item.id === panel)?.label}>
+    {panel && <section className={'design-help-panel' + (panel === 'shortcuts' ? ' is-shortcuts' : '')} role="dialog" aria-label={items.find(item => item.id === panel)?.label}>
       <header>
         <strong>{items.find(item => item.id === panel)?.label}</strong>
         <button type="button" aria-label="关闭帮助" onClick={() => setPanel(null)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 12 12M12 4 4 12" /></svg></button>
@@ -89,7 +121,7 @@ export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedb
         <button type="button" onClick={() => { setPanel(null); showFeedback('feature') }}>提交许愿</button>
       </div>}
       {panel === 'shortcuts' && <div className="design-help-panel-body">
-        <ul>{canvasShortcuts.map(([key, label]) => <li key={key}><kbd>{key}</kbd><span>{label}</span></li>)}</ul>
+        <ShortcutGroups key={shortcutKey} context={shortcutContext} />
         <button type="button" onClick={() => { setPanel(null); show('shortcuts') }}>应用快捷键</button>
       </div>}
     </section>}

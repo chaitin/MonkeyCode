@@ -1231,6 +1231,114 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   font-size: var(--text-xs);
 }
 
+.design-help-panel.is-shortcuts {
+  width: 336px;
+  max-height: min(520px, calc(100dvh - 88px));
+}
+
+.design-help-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  max-height: min(420px, calc(100dvh - 180px));
+  overflow: auto;
+  margin: 0 -2px;
+  padding-right: 2px;
+}
+
+.design-help-shortcuts > section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.design-help-shortcuts > section > button,
+.design-canvas-global-toolbar .design-help-shortcuts > section > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 560;
+  letter-spacing: 0.02em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.design-canvas-global-toolbar .design-help-shortcuts > section > button:hover,
+.design-canvas-global-toolbar .design-help-shortcuts > section > button[aria-pressed='true'] {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.design-help-shortcut-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-weight: 450;
+  letter-spacing: 0;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.design-help-shortcut-chevron {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.design-help-shortcuts ul { gap: 1px; }
+
+.design-help-panel.is-shortcuts li {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+}
+
+.design-help-keys,
+.design-help-chord {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.design-help-panel.is-shortcuts kbd {
+  flex: none;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.design-help-key-sep {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.design-help-shortcut-note {
+  margin: 2px 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
 .design-canvas-asset-sidebar {
   position: absolute;
   z-index: 2147483647;

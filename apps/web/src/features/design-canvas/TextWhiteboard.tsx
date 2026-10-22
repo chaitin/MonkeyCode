@@ -10,6 +10,7 @@ import { Logout01Icon } from '@hugeicons/core-free-icons'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { canvasShortcutKeys } from './canvas-shortcuts'
 import { TEXT_ROLE_LABELS } from './text-workflow'
 import './text-whiteboard.css'
 
@@ -56,21 +57,23 @@ export function TextWhiteboardPreview({ node, onClose }: { node: TextCanvasNode;
 }
 
 function FormatBar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+  const keys = canvasShortcutKeys()
   const state = useEditorState({ editor, selector: ({ editor: current }) => ({ bold: current.isActive('bold'), italic: current.isActive('italic'), heading: current.isActive('heading', { level: 2 }), bullet: current.isActive('bulletList'), ordered: current.isActive('orderedList') }) })
   return <div className="text-whiteboard-format" role="toolbar" aria-label="富文本格式" onMouseDown={event => event.preventDefault()}>
     <button type="button" disabled={disabled} aria-label="标题" aria-pressed={state.heading} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>标题</button>
-    <button type="button" disabled={disabled} aria-label="加粗" aria-pressed={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></button>
-    <button type="button" disabled={disabled} aria-label="斜体" aria-pressed={state.italic} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></button>
+    <button type="button" disabled={disabled} aria-label="加粗" title={`加粗（${keys.mod}B）`} aria-pressed={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></button>
+    <button type="button" disabled={disabled} aria-label="斜体" title={`斜体（${keys.mod}I）`} aria-pressed={state.italic} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></button>
     <span />
     <button type="button" disabled={disabled} aria-label="无序列表" title="无序列表" aria-pressed={state.bullet} onClick={() => editor.chain().focus().toggleBulletList().run()}><WhiteboardIcon name="list" /></button>
     <button type="button" disabled={disabled} aria-label="有序列表" title="有序列表" aria-pressed={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()}><WhiteboardIcon name="ordered" /></button>
     <span />
-    <button type="button" disabled={disabled} aria-label="撤销" title="撤销" onClick={() => editor.chain().focus().undo().run()}><WhiteboardIcon name="undo" /></button>
-    <button type="button" disabled={disabled} aria-label="重做" title="重做" onClick={() => editor.chain().focus().redo().run()}><WhiteboardIcon name="redo" /></button>
+    <button type="button" disabled={disabled} aria-label="撤销" title={`撤销（${keys.mod}Z）`} onClick={() => editor.chain().focus().undo().run()}><WhiteboardIcon name="undo" /></button>
+    <button type="button" disabled={disabled} aria-label="重做" title={`重做（${keys.mod}${keys.shift}Z）`} onClick={() => editor.chain().focus().redo().run()}><WhiteboardIcon name="redo" /></button>
   </div>
 }
 
 export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }: { node: TextCanvasNode; disabled?: boolean; onClose(): void; onSave(content: string): Promise<void> }) {
+  const shortcutKeys = canvasShortcutKeys()
   const original = useRef({ content: node.content, format: node.contentFormat })
   const savedDocument = useRef<Editor['state']['doc'] | null>(null)
   const savingRef = useRef(false)
@@ -137,7 +140,7 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
     }
   }}>
     <section ref={panel} className="text-whiteboard-dialog" role="dialog" aria-modal="true" aria-label="编辑文本白板" tabIndex={-1} inert={discardOpen}>
-      <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span><h2>{node.title || '文本容器'}</h2></div></div><button type="button" aria-label="关闭白板" title="退出编辑" disabled={saving} onClick={close}><HugeiconsIcon icon={Logout01Icon} size={18} strokeWidth={1.65} aria-hidden="true" /></button></header>
+      <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span><h2>{node.title || '文本容器'}</h2></div></div><div className="text-whiteboard-heading-actions"><span className="text-whiteboard-key" aria-hidden="true"><kbd>Esc</kbd></span><button type="button" aria-label="关闭白板" title="退出编辑" disabled={saving} onClick={close}><HugeiconsIcon icon={Logout01Icon} size={18} strokeWidth={1.65} aria-hidden="true" /></button></div></header>
       {conflict && <p className="text-whiteboard-error" role="alert">文稿已在其他地方更新。请保留需要的草稿文字，关闭后重新打开，避免覆盖新内容。</p>}
       {editor && <FormatBar editor={editor} disabled={disabled || saving} />}
       <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content && !dirty && <span className="text-whiteboard-placeholder">写下灵感、备忘，或一个故事的开头…</span>}</div>
@@ -151,7 +154,7 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
             }}><span>{version.label}</span><time dateTime={new Date(version.createdAt).toISOString()}>{new Date(version.createdAt).toLocaleString()}</time></DropdownMenuItem>)}</div>
           </DropdownMenuContent>
         </DropdownMenu>}
-        <button type="button" disabled={disabled || saving || conflict || length > 20000} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button>
+        <div className="text-whiteboard-save-group"><button type="button" disabled={disabled || saving || conflict || length > 20000} title={`${shortcutKeys.mod}S 保存并退出`} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button><span className="text-whiteboard-key" aria-hidden="true"><kbd>{shortcutKeys.mod}</kbd><kbd>S</kbd></span></div>
       </footer><p className="text-whiteboard-footnote">文稿独立保存。生成分镜、生成视频均由你主动发起，不会随保存自动执行。</p>
     </section>
     <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
