@@ -41,7 +41,7 @@ func TestWinPTYStartupTimeoutReapsAnAgentThatNeverHandshakes(t *testing.T) {
 		}
 		t.Skip("WinPTY startup fault probe requires locked resources")
 	}
-	root := t.TempDir()
+	root := cleanupRetryingDir(t)
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,9 @@ func TestWinPTYStartupTimeoutReapsAnAgentThatNeverHandshakes(t *testing.T) {
 	handle, openErr := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_TERMINATE, false, uint32(pid))
 	if openErr == nil {
 		defer windows.CloseHandle(handle)
-		state, err := windows.WaitForSingleObject(handle, 0)
+		// TerminateJobObject 只设置终止标志，进程对象 signaled 是异步的：零超时检查会撞上这段延迟。
+		// 给一个远小于 CloseTimeout 的预算，仍能在 agent 真的没被杀掉时失败。
+		state, err := windows.WaitForSingleObject(handle, 2000)
 		if err != nil || state != windows.WAIT_OBJECT_0 {
 			_ = windows.TerminateProcess(handle, 1)
 			_, _ = windows.WaitForSingleObject(handle, 3000)
@@ -93,6 +95,31 @@ func TestWinPTYStartupTimeoutReapsAnAgentThatNeverHandshakes(t *testing.T) {
 	if startErr == nil || elapsed > CloseTimeout {
 		t.Fatalf("native startup budget: %v, %v", elapsed, startErr)
 	}
+}
+
+// cleanupRetryingDir 返回一个在测试结束时带重试删除的临时目录。
+// 进程终止后 Windows 还要释放被映射的 DLL，testing.TempDir 的 RemoveAll 抢在释放前
+// 会报 `unlinkat ...winpty.dll: Access is denied`，把已经通过的用例拖成失败。
+func cleanupRetryingDir(t *testing.T) string {
+	t.Helper()
+	directory, err := os.MkdirTemp("", "monkeyai-winpty-fault-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			err := os.RemoveAll(directory)
+			if err == nil || time.Now().After(deadline) {
+				if err != nil {
+					t.Logf("could not remove %s: %v", directory, err)
+				}
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	return directory
 }
 
 func jobProcesses(t *testing.T, job windows.Handle) []uint32 {
@@ -199,7 +226,9 @@ func TestWinPTYUnresponsiveAgentDoesNotBlockCloseOrResizeCleanup(t *testing.T) {
 				if time.Since(started) > CloseTimeout {
 					t.Fatal("cleanup exceeded native budget")
 				}
-				if result, err := windows.WaitForSingleObject(handle, 0); err != nil || result != windows.WAIT_OBJECT_0 {
+				// 同 TestWinPTYStartupTimeoutReapsAnAgentThatNeverHandshakes：终止是异步的，
+				// 零超时会偶发读到 WAIT_TIMEOUT，用有界预算区分「内核还在收尾」与「真的没杀」。
+				if result, err := windows.WaitForSingleObject(handle, 2000); err != nil || result != windows.WAIT_OBJECT_0 {
 					t.Fatalf("agent survived cleanup: %d %v", result, err)
 				}
 				if resize {
