@@ -133,6 +133,90 @@ test('inline paths wait until the answer ends and links wait for closure; progra
   assert.deepEqual(requests, [])
 })
 
+test('PATH explanations stay ordinary inline code when candidate files cannot be verified', async t => {
+  const paths = ['/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/usr/local/go/bin', '~/.local/bin', '~/.cargo/bin', '/opt/*/bin', '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin']
+  const requests: string[] = []
+  const failures = ['unavailable', 'missing', 'outside', 'denied', 'rejected', 'invalid', 'unsupported'] as const
+  const files: MarkdownFiles = {
+    resolve: async input => {
+      requests.push(input)
+      const status = failures[paths.indexOf(input)]
+      assert.ok(status, 'expressions must not reach file validation')
+      if (status === 'rejected') throw new Error('runtime_unavailable')
+      return { input, status }
+    },
+    open: () => assert.fail('unverified paths cannot open'),
+  }
+  const source = paths.map(path => '`' + path + '`').join('、')
+  const view = await mount(t, source, false, withFiles(files))
+  assert.deepEqual([...view.container.querySelectorAll('code')].map(code => code.textContent), paths)
+  assert.ok(!view.container.querySelector('.markdown-file-reference'))
+  assert.ok(!view.container.querySelector('button, a'))
+  assert.deepEqual([...new Set(requests)], paths.slice(0, 7))
+})
+
+test('inferred paths only gain file controls after verification and return to code if the file disappears', async t => {
+  let finish!: (value: protocol.WorkspaceReference) => void
+  const pending = new Promise<protocol.WorkspaceReference>(resolve => { finish = resolve })
+  let files: MarkdownFiles = {
+    resolve: async (input, refresh) => refresh ? { input, status: 'missing' } : pending,
+    open: () => assert.fail('failed click validation cannot open'),
+  }
+  const Dynamic = (props: { text: string }) => React.createElement(Markdown, { ...props, files })
+  const source = '`src/a.ts`'
+  const view = await mount(t, source, false, Dynamic)
+  assert.ok(!view.container.querySelector('.markdown-file-reference'))
+  assert.equal(view.container.querySelector('code')?.textContent, 'src/a.ts')
+  await React.act(async () => finish({ input: 'src/a.ts', status: 'resolved', path: 'src/a.ts', kind: 'file' }))
+  assert.equal(view.container.querySelector('button code')?.textContent, 'src/a.ts')
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.ok(!view.container.querySelector('.markdown-file-reference'))
+  assert.equal(view.container.querySelector('code')?.textContent, 'src/a.ts')
+  // A fresh connection/turn context retries verification without leaving a speculative retry link.
+  files = { ...files, resolve: async input => ({ input, status: 'resolved', path: input, kind: 'file' }) }
+  await view.render(source)
+  assert.equal(view.container.querySelector('button code')?.textContent, 'src/a.ts')
+})
+
+for (const failure of ['unavailable', 'rejected'] as const) test(`verified inline files can retry ${failure} validation without opening stale results or trusting another path or context`, async t => {
+  let available = true
+  const requests: [string, boolean | undefined][] = [], selected: string[] = []
+  let files: MarkdownFiles = {
+    resolve: async (input, refresh) => {
+      requests.push([input, refresh])
+      if (available) return { input, status: 'resolved', path: input, kind: 'file' }
+      if (failure === 'rejected') throw new Error('runtime_unavailable')
+      return { input, status: 'unavailable' }
+    },
+    open: file => selected.push(file.path),
+  }
+  const Dynamic = (props: { text: string }) => React.createElement(Markdown, { ...props, files })
+  const source = '`src/a.ts`'
+  const view = await mount(t, source, false, Dynamic)
+  available = false
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.ok(view.container.querySelector('button[data-file-status="unavailable"]'), 'a previously verified file must retain a retry control')
+  assert.deepEqual(selected, [])
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.ok(view.container.querySelector('button[data-file-status="unavailable"]'))
+  assert.deepEqual(selected, [])
+  available = true
+  await React.act(async () => view.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.deepEqual(selected, ['src/a.ts'])
+  assert.deepEqual(requests.filter(([, refresh]) => refresh), Array(3).fill(['src/a.ts', true]))
+
+  available = false
+  await view.render('`src/other.ts`')
+  assert.ok(!view.container.querySelector('.markdown-file-reference'), 'verification must not carry to another path')
+  available = true
+  await view.render(source)
+  assert.ok(view.container.querySelector('button[data-file-status="resolved"]'))
+  available = false
+  files = { ...files }
+  await view.render(source)
+  assert.ok(!view.container.querySelector('.markdown-file-reference'), 'verification must not carry to another connection or session')
+})
+
 test('a follow-up listing makes the directory in a text block and bare filenames in a table clickable', async t => {
   const cwd = '/Users/example/Library/Application Support/MonkeyAI Dev/profiles/account/workspaces/snake'
   const requests: [string, boolean | undefined][] = [], selected: unknown[] = []
@@ -298,7 +382,8 @@ test('an in-flight click cannot open a previous session after the file context c
   await view.render('`src/a.ts`')
   await React.act(async () => finish({ input: 'src/a.ts', status: 'resolved', path: 'src/a.ts', kind: 'file' }))
   assert.deepEqual(selected, [])
-  assert.equal(view.container.querySelector('[data-file-status="missing"]')?.tagName, 'SPAN')
+  assert.equal(view.container.querySelector('.markdown-file-reference'), null)
+  assert.equal(view.container.querySelector('code')?.textContent, 'src/a.ts')
 })
 
 // Forty blocks precede the tail, matching the library's default eager-render limit.

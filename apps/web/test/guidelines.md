@@ -193,8 +193,8 @@
 - `login-page.test.ts`：验证本机账号继续登录、所选服务器品牌、历史账号等待与取消时的品牌切换。
 - `identity-mask.test.ts`：回归场景包括：names keep their first character and emails keep their domain；the sidebar row masks on the preference or while a capture holds it, and the menu toggle writes the preference。
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
-- `markdown.test.ts`：Markdown 的延迟展示、流式正文、公式和 HTML 隔离；文件引用验证、点击刷新、流式等待及切换会话后的迟到响应；追问中的纯路径块显示紧凑目录入口，表格裸文件名可验证，根目录文件优先于唯一记录回退，未验证的块保留原文，刷新时保持已验证布局且暂停点击，同名文件保留相对目录，复制路径跟随实际目标。
-- `file-references.test.ts`：文件候选语法、纯路径块与命令/代码区分、路径预算、元数据批次、缓存、失效/点击刷新时重查在途结果、断线与远程设备身份隔离。
+- `markdown.test.ts`：Markdown 的延迟展示、流式正文、公式和 HTML 隔离；文件引用验证、点击刷新、流式等待及切换会话后的迟到响应；PATH 说明中未验证的路径保持普通代码，已验证文件临时故障可重试但不按旧结果打开，换路径/来源不沿用信任；追问中的纯路径块显示紧凑目录入口，表格裸文件名可验证，根目录文件优先于唯一记录回退，未验证的块保留原文，刷新时保持已验证布局且暂停点击，同名文件保留相对目录，复制路径跟随实际目标。
+- `file-references.test.ts`：文件候选语法、PATH 列表/星号问号/变量前缀排除，路由文件中的方括号/美元符号、时间戳冒号及 file URI 百分号编码兼容，Windows 盘符/UNC/扩展路径和行列号兼容、纯路径块与命令/代码区分、路径预算、元数据批次、缓存、失效/点击刷新时重查在途结果、断线与远程设备身份隔离。
 - `message-file-references.test.ts`：消息文件引用绑定来源会话，会话产物路径归一化、去重及越界过滤；断线时新挂载的历史消息也不发起连接，重连后恢复验证。
 - `media-preview.test.ts`：验证生成图片路径、失败及无效输出过滤与订阅取消。
 - `localized-resources.test.ts`：验证服务端多语言文本的回退顺序、配置投影不改原文且容忍缺失列表、检索覆盖所有语言。

@@ -1,10 +1,10 @@
 /**
  * [INPUT]: Markdown 节点和上层注入的会话文件验证/打开通道。
- * [OUTPUT]: 验证后可点击的文件引用与路径块入口；裸名先查根目录再回退唯一记录，点击重新验证。
+ * [OUTPUT]: 未确认的自动推断保持原文；显式或已验证引用暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
  * [POS]: 共享 Markdown 文件呈现，不依赖会话或工作区 store。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { InlineCodeNode, LinkNode } from 'markstream-react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceReference } from '@monkeyai/protocol'
@@ -27,24 +27,30 @@ export async function resolveCandidate(files: MarkdownFiles, candidate: FileCand
   return result.status === 'missing' && candidate.fallbackPath ? files.resolve(candidate.fallbackPath, refresh) : result
 }
 
-export function FileReference({ candidate, initialResult, onResolved, children }: { candidate: FileCandidate; initialResult?: WorkspaceReference; onResolved?(value: Extract<WorkspaceReference, { status: 'resolved' }>): void; children: ReactNode | ((reference: WorkspaceReference | null) => ReactNode) }) {
+export function FileReference({ candidate, inferred = false, initialResult, onResolved, children }: { candidate: FileCandidate; inferred?: boolean; initialResult?: WorkspaceReference; onResolved?(value: Extract<WorkspaceReference, { status: 'resolved' }>): void; children: ReactNode | ((reference: WorkspaceReference | null) => ReactNode) }) {
   const files = useContext(MarkdownFileContext)!
   const { t } = useTranslation()
   const key = JSON.stringify([candidate.path, candidate.fallbackPath])
-  const [snapshot, setSnapshot] = useState<{ files: MarkdownFiles; key: string; value: WorkspaceReference } | null>(null)
-  const result = snapshot?.files === files && snapshot.key === key ? snapshot.value : null
+  const [snapshot, setSnapshot] = useState<{ files: MarkdownFiles; key: string; value: WorkspaceReference; verified: boolean } | null>(null)
+  const currentSnapshot = snapshot?.files === files && snapshot.key === key ? snapshot : null
+  const result = currentSnapshot?.value ?? null
+  const publish = useCallback((value: WorkspaceReference) => setSnapshot(previous => ({
+    files, key, value,
+    // Retain retry eligibility only for transient failures in this exact file context.
+    verified: value.status === 'resolved' || Boolean(value.status === 'unavailable' && previous?.files === files && previous.key === key && previous.verified),
+  })), [files, key])
   const generation = useRef(0)
   const busy = useRef(false)
   const [opening, setOpening] = useState(false)
   useEffect(() => {
     const current = ++generation.current
-    const publish = (value: WorkspaceReference) => { if (generation.current === current) setSnapshot({ files, key, value }) }
+    const accept = (value: WorkspaceReference) => { if (generation.current === current) publish(value) }
     busy.current = false
     setOpening(false)
-    if (initialResult) publish(initialResult)
-    else void resolveCandidate(files, candidate).then(publish, () => publish({ input: candidate.path, status: 'unavailable' }))
+    if (initialResult) accept(initialResult)
+    else void resolveCandidate(files, candidate).then(accept, () => accept({ input: candidate.path, status: 'unavailable' }))
     return () => { generation.current++ }
-  }, [files, key, initialResult])
+  }, [files, key, initialResult, publish])
   const status = opening ? 'checking' : result?.status ?? 'checking'
   const label = t('files.reference.' + (status === 'resolved' ? result?.status === 'resolved' && result.kind === 'directory' ? 'openDirectory' : 'open' : status))
   const title = `${result?.status === 'resolved' && result.input === candidate.fallbackPath ? result.path : candidate.path}\n${label}`
@@ -57,11 +63,13 @@ export function FileReference({ candidate, initialResult, onResolved, children }
     try {
       const next = await resolveCandidate(files, candidate, true)
       if (generation.current !== current) return
-      setSnapshot({ files, key, value: next })
+      publish(next)
       if (next.status === 'resolved') { onResolved?.(next); files.open(next, candidate.position) }
-    } catch { if (generation.current === current) setSnapshot({ files, key, value: { input: candidate.path, status: 'unavailable' } }) }
+    } catch { if (generation.current === current) publish({ input: candidate.path, status: 'unavailable' }) }
     finally { if (generation.current === current) { busy.current = false; setOpening(false) } }
   }
+  // Never offer speculative links; previously verified files can retry a transient failure.
+  if (inferred && result?.status !== 'resolved' && !(result?.status === 'unavailable' && currentSnapshot?.verified)) return <>{content}</>
   if (result?.status !== 'resolved' && result?.status !== 'unavailable') return <span className="markdown-file-reference" data-file-status={status} title={title} aria-busy={status === 'checking' || undefined}>{content}</span>
   return <button type="button" className="markdown-file-reference" data-file-status={status} title={title} aria-label={`${label}: ${candidate.path}`} aria-busy={opening || undefined} aria-disabled={opening || undefined} onClick={() => void activate()}>{content}</button>
 }
@@ -74,7 +82,7 @@ export function MarkdownInlineCode(props: ComponentProps<typeof InlineCodeNode>)
   // Defer inference until the answer ends; explicit closed Markdown links can resolve during streaming.
   const candidate = files && !withinLink && !node.loading && props.ctx?.final !== false ? fileCandidate(node.code, true, files.paths) : null
   const content = <InlineCodeNode {...props} />
-  return candidate ? <FileReference candidate={candidate}>{content}</FileReference> : content
+  return candidate ? <FileReference candidate={candidate} inferred>{content}</FileReference> : content
 }
 
 export function MarkdownLink(props: ComponentProps<typeof LinkNode>) {

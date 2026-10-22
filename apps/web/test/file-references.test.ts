@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 文件候选解析器、实际元数据协调器、可控 ACP 与时间。
- * [OUTPUT]: 验证路径语法、批次预算、缓存刷新、远程身份与迟到响应隔离。
+ * [OUTPUT]: 验证路径语法及 PATH/模式排除、批次预算、缓存刷新、远程身份与迟到响应隔离。
  * [POS]: 聊天文件引用解析和服务边界回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,36 @@ test('inline inference accepts root filenames without guessing ambiguous matches
   assert.deepEqual(fileCandidate('src/.env', true), { path: 'src/.env' })
   assert.deepEqual(fileCandidate('assets/my image.png', true), { path: 'assets/my image.png' })
   assert.equal(fileCandidate('目录/' + '中'.repeat(1400) + '.md', true), null)
+})
+
+test('inference excludes PATH lists, globs and shell expansions without breaking literal platform paths', () => {
+  const expressions = [
+    '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin', '/usr/bin:', '/usr/bin:./bin',
+    'C:\\Windows;C:\\Program Files\\Go\\bin', '/project/a.ts:/project/b.ts:12',
+    '/opt/*/bin', 'src/**/*.ts', 'src/file?.ts',
+    '$HOME/.local/bin', '${HOME}/.local/bin', '%USERPROFILE%\\bin', '%ProgramFiles(x86)%\\Go\\bin',
+  ]
+  for (const raw of expressions) {
+    assert.equal(fileCandidate(raw, true), null, raw)
+    assert.equal(fileBlockCandidates(raw, 'text'), null, raw)
+  }
+  for (const raw of ['C:\\Program Files\\Go\\bin', 'C:/work/file.ts', String.raw`\\server\share\file.ts`, String.raw`\\?\C:\work\file.ts`, String.raw`\\?\UNC\server\share\file.ts`, 'file:///C:/work/file.ts', 'file://localhost/C:/work/file.ts', '~/project/file.ts']) {
+    assert.deepEqual(fileCandidate(raw + ':12:3', true), { path: raw, position: { line: 12, column: 3 } })
+  }
+  // Explicit links may intentionally name files whose literal names resemble patterns.
+  assert.deepEqual(fileCandidate('docs/literal%3F.md'), { path: 'docs/literal?.md' })
+})
+
+test('literal route names and percent-encoded file URIs reach verification without relying on file history', () => {
+  const paths = [
+    'app/[slug]/page.tsx', 'app/[...slug]/page.tsx', 'src/routes/posts.$postId.tsx',
+    'src/routes/$postId/index.tsx', '$postId.tsx', 'docs/{draft}.md', 'outputs/report-2026-10-22T10:15:30.csv',
+    'docs/a%20b%20c.md', 'file:///project/My%20First%20File.md', 'file:///project/%E4%B8%AD%E6%96%87.md',
+  ]
+  for (const path of paths) {
+    assert.deepEqual(fileCandidate(path + ':12:3', true), { path, position: { line: 12, column: 3 } })
+    assert.deepEqual(fileBlockCandidates(path, 'text')?.map(row => row.candidate), [{ path }])
+  }
 })
 
 test('plaintext path blocks recognize literal directories but exclude mixed code and bound metadata work', () => {

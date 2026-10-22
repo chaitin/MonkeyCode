@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Markdown 链接、行内代码、纯路径代码块及会话已记录的文件路径。
- * [OUTPUT]: 文件候选与独立行列位置；只识别语法，归属和存在性由 runtime 决定。
+ * [OUTPUT]: 文件候选与独立行列位置；排除 PATH 列表、星号/问号模式和变量前缀，歧义文件名的存在性由 runtime 决定。
  * [POS]: Markdown 文件引用纯函数；显式链接目标优先于显示名称。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@ const FILE_NAME = /(?:\.[a-z\d][a-z\d+_-]{0,15}|(?:^|\/)(?:Dockerfile|Makefile|R
 const ROOTED = /^(?:\/|~[\\/]|\.{1,2}[\\/]|[a-z]:[\\/]|\\\\|file:)/i
 const COMMAND = /^(?:cat|cd|ls|pwd|open|code|echo|printf|find|rg|grep|git|npm|pnpm|yarn|bun|node|python[\d.]*|pip[\d.]*|uv|go|cargo|rustc|java|javac|sh|bash|zsh|powershell|pwsh|cmd|curl|wget|rm|mv|cp|mkdir|touch|sudo|env)\s/i
 const DOTFILE = /^\.(?:env(?:\.[\w-]+)?|gitignore|gitattributes|npmrc|yarnrc|editorconfig|eslintrc|prettierrc)$/i
+const VARIABLE_ROOT = /^(?:\$(?:[a-z_]\w*|\{[^}]+\})|%[a-z_][a-z\d_()]*%)(?:[\\/]|$)/i
 
 export function fileCandidate(raw: string, inline = false, knownPaths: readonly string[] = [], directory = false): FileCandidate | null {
   let path = raw.trim()
@@ -36,7 +37,13 @@ export function fileCandidate(raw: string, inline = false, knownPaths: readonly 
   if (!path || /[\0\r\n\t]/.test(path)) return null
   if (SCHEME.test(path) && !WINDOWS.test(path) && !/^file:/i.test(path)) return null
   if (inline) {
-    if (/[|;&<>`\u2500-\u257f]/.test(path) || /^\$/.test(path) || COMMAND.test(path) || /\s--?\w/.test(path)) return null
+    const syntax = path.replace(/^\\\\[?.]\\/, '')
+    // Brackets, dollar signs and percent escapes also occur in real route files and file URIs.
+    // Ambiguous names reach the runtime as literals; they are never expanded as shell patterns.
+    if (/[|;&<>`*?\u2500-\u257f]/.test(syntax) || VARIABLE_ROOT.test(syntax) || COMMAND.test(syntax) || /\s--?\w/.test(syntax)) return null
+    // Ignore URI/volume prefixes when rejecting obvious PATH lists; timestamps may contain literal colons.
+    const withoutPrefix = syntax.replace(/^file:(?:\/\/[^/]*)?\/?/i, '').replace(/^[a-z]:[\\/]/i, '')
+    if (/:(?:[\\/]|~[\\/]|\.{1,2}[\\/]|[a-z]:[\\/]|$)/i.test(withoutPrefix)) return null
     const separator = path.search(/[\\/]/), whitespace = path.search(/\s/)
     if (separator >= 0 && whitespace >= 0 && whitespace < separator) return null
     if (separator < 0) {
