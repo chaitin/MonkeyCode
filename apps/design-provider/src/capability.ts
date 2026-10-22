@@ -127,10 +127,7 @@ export class DesignCapability implements CapabilityProvider {
       const result = await options.request<{ title?: string }>('_monkeyai/session/generate-title', { sessionId, prompt, contentOnly: true })
       return typeof result?.title === 'string' ? result.title : undefined
     })
-    const production = new CanvasProductionService(this.canvas, generations, this.sessions, changed, async () => {
-      const config = await options.request<{ models: { all: import('@monkeyai/protocol').ModelListing[] } }>(M.configGet.name, {})
-      return config.models.all
-    }, (sessionId, modelId) => this.media.getVideoModel(sessionId, modelId ? { model: modelId } : {}), (sessionId, modelId) => this.media.getImageModel(sessionId, modelId))
+    const production = new CanvasProductionService(this.canvas, generations, changed)
     this.canvasTools = new CanvasTools({
       service: this.canvas,
       production,

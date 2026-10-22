@@ -87,7 +87,7 @@ test('existing video recovery only queries the original request without generati
   const prompt = productionSegmentPrompt(root, 'video-02')
   assert.match(prompt, /root_id="operation"/)
   assert.match(prompt, /job_id="video-02"/)
-  assert.match(prompt, /只查询或恢复原任务/)
+  assert.match(prompt, /recovery.submitted_tasks.*resume_task查询原请求/)
   assert.match(prompt, /不POST新请求/)
   assert.match(prompt, /最多查询一次/)
   assert.doesNotMatch(prompt, /prepare_confirmation|prepare_revision|点击.*确认此片段/)

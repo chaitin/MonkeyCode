@@ -80,11 +80,10 @@ test('script timing, immutable user targets and per-shot second-pass reviews sur
 
 test('existing video operations use the shared protocol without activating a workflow', () => {
   const shared = compact(protocol)
-  assert.match(shared, /仅恢复已有视频操作时，直接按.*真实状态执行，不启动视频workflow/)
+  assert.match(shared, /已有video记录只保留读取和原请求恢复/)
   assert.match(shared, /references\/production-contract.md/)
-  assert.match(shared, /references\/video-task-grouping.md/)
-  assert.match(shared, /选中方案要求修改、生成图片或视频时.*直接使用通用媒体工具，不启动短剧创作workflow/)
-  assert.match(shared, /不要求创建旧视频制作记录.*不新增费用确认或强制逐段验收阶段/)
+  assert.match(shared, /新图片、视频请求按用户明确范围直接使用通用媒体工具/)
+  assert.match(shared, /不启动短剧或视频workflow.*不要求旧视频制作记录.*不新增费用确认/)
   const contract = read('rules/text-whiteboard-contract.md')
   assert.match(contract, /生成媒体直接使用.*media_generate_image.*media_edit_image.*media_generate_video.*不启动短剧或视频 workflow/)
   assert.match(contract, /先读取所选节点最新正文.*不因文稿角色、分组或旧制作记录限制用途/)
@@ -104,20 +103,21 @@ test('new generation follows user scope without a second payment or legacy revie
 
 test('shared video grouping keeps legal duration slots and exact shot coverage', () => {
   const grouping = compact(read('skills/short-drama-production-protocol/references/video-task-grouping.md'))
-  for (const pattern of [/已有videojobs.*不以减少调用为由重新编组/, /duration_choices_seconds/, /空集合.*无解/, /两端.*合计默认2秒/, /不跨过中间镜头拼组/, /每次加入都重新匹配档位/, /只比较.*最大值不够|仅检查小于最大值不够/, /放不下.*保持独立|没有合法的联合预算.*保持独立/, /同一plan步骤.*一次保存/, /整段prompt.*2000字符/, /精炼仍放不下就缩小候选组/, /不截断、删对白或改镜长/, /不额外签发“是否采用编组”问答/]) assert.match(grouping, pattern)
+  for (const pattern of [/已有请求保留原输入，不为减少调用重新编组/, /video_config.*limits\/choices\/step\/param_rules/, /空集合.*无解.*不能只比较最大值/, /两端合计默认2秒/, /不跨过中间镜头拼组/, /每次加入都重新匹配合法档位/, /没有合法的联合预算就保持独立/, /方案文稿任务write保存/, /prompt上限2000字符/, /精炼仍放不下则缩小候选组/, /不截断对白、动作或改镜长/, /不登记旧视频操作.*不要求逐段参数、生成授权或强制验收/]) assert.match(grouping, pattern)
 })
 
 test('native prompt specialists use one executable video prompt and one starting frame per generation group', () => {
   const videos = compact(read('skills/short-drama-video-prompts/SKILL.md'))
   const images = compact(read('skills/short-drama-image-prompts/SKILL.md'))
-  for (const pattern of [/交付单位是videojob/, /video-task-grouping.md/, /每段只写一份统一执行正文/, /不为每个MOTION条目自动新建视频任务/]) assert.match(videos, pattern)
-  for (const pattern of [/首帧只对应第一成员镜的冻结起点/, /不为每个成员分镜默认登记一张首帧/, /已验收尾帧直接复用，无首帧路线不补图/]) assert.match(images, pattern)
+  for (const pattern of [/方案只保存可编辑文稿/, /video-task-grouping.md/, /每段只写一份统一执行正文/, /不为每个MOTION条目自动新建视频任务/, /不通过canvas_production登记或提交媒体/]) assert.match(videos, pattern)
+  for (const pattern of [/首帧只对应第一成员镜的冻结起点/, /不为每个成员分镜默认准备一张首帧/, /已验收尾帧直接复用，无首帧路线不补图/]) assert.match(images, pattern)
 })
 
-test('shared video contract preserves authorization, revisions and original-task recovery', () => {
+test('shared video contract allows only original-task recovery, never retired orchestration', () => {
   const contract = compact(read('skills/short-drama-production-protocol/references/production-contract.md'))
-  for (const pattern of [/原样调用.*AskUserQuestion/, /unknown每次用户继续只查原任务一次，不新提交/, /稿件确认、普通图片采用不能被当成生成授权/, /默认只改目标片段并保留其他段/, /resume_version.*查询原ID/, /已有视频结果读取后停止，不自动续作或装配/, /不制造新的采用记录或尾帧/]) assert.match(contract, pattern)
-  assert.match(compact(protocol), /Agent不调用answer_confirmation\/approve\/set_duration\/select_segment冒充用户/)
+  for (const pattern of [/recovery.submitted_tasks/, /resume_task/, /不新提交/, /revisions.baseJobs/, /原请求/, /不.*新生成/]) assert.match(contract, pattern)
+  assert.doesNotMatch(contract, /resume_version|repair_video_strategy|select_segment|prepare_revision|action=run/)
+  assert.match(compact(protocol), /Agent不调用answer_confirmation\/set_duration冒充用户/)
   assert.match(compact(protocol), /工程保存不等于MP4导出/)
 })
 
@@ -127,7 +127,7 @@ test('shared confirmation and persistence rules preserve decisions without proje
   for (const text of [protocol, JSON.stringify(storyboard), read('rules/text-whiteboard-contract.md')]) {
     assert.doesNotMatch(text, /agent_plan|TaskList|TaskGet|TaskCreate|TaskUpdate|同步原生 Task Plan/)
   }
-  for (const pattern of [/required_arguments.*不是工具参数.*arguments加真实所需字段/, /原样AskUserQuestion/, /Host先可信保存真实回答再返回/, /回答后read继续/, /取消、拒绝、暂缓或自定义修改.*不循环重问/, /Agent不调用answer_confirmation\/approve\/set_duration/, /此工具不负责新媒体生成；生成图片或视频使用通用媒体工具/, /expected_revision/, /expected_source_content/, /expected_content/, /并发冲突重读/, /remove_job_ids不删除实际媒体/]) assert.match(shared, pattern)
+  for (const pattern of [/required_arguments.*不是工具参数.*arguments加真实所需字段/, /原样AskUserQuestion/, /Host先可信保存真实回答再返回/, /回答后read继续/, /取消、拒绝、暂缓或自定义修改.*不循环重问/, /Agent不调用answer_confirmation\/set_duration/, /此工具不负责新媒体生成；生成图片或视频使用通用媒体工具/, /expected_revision/, /expected_source_content/, /expected_content/, /并发冲突重读/, /remove_job_ids.*不删除实际媒体/]) assert.match(shared, pattern)
 })
 
 test('duration changes use one host-bound decision instead of a separate tradeoff question followed by confirmation', () => {

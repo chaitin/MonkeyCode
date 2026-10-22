@@ -28,27 +28,19 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, payment = fa
   return { container, readiness, document, render }
 }
 
-test('first-frame review shows actual previous video at the used cut point and the expected visible state', async t => {
+test('historical first-frame review is blocked without discarding media or continuity records', async t => {
   const f = await fixture(t)
-  assert.match(f.container.textContent!, /剪辑出点 2 秒/)
-  assert.match(f.container.textContent!, /蓝碗里是黄豆/)
-  assert.match(f.container.textContent!, /猫不重新进门/)
-  const video = f.container.querySelector('video')!
-  assert.ok(video.src.endsWith('assets/videos/previous.mp4'))
-  await React.act(async () => video.dispatchEvent(new window.Event('loadedmetadata')))
-  assert.equal(video.currentTime, 1.9, '展示工程实际出点附近，而不是4秒文件尾部')
-  assert.equal(f.readiness.at(-1), false, '新画面确认问题仍等待实际首帧加载')
-  await React.act(async () => f.container.querySelector('img')!.dispatchEvent(new window.Event('load')))
-  assert.equal(f.readiness.at(-1), true)
-  const image = f.document.nodes.find(node => node.type === 'image')!
-  if (image.type === 'image') image.source = 'assets/images/replaced.png'
+  const before = structuredClone(f.document)
+  assert.match(f.container.textContent!, /旧媒体编排确认已停用/)
+  assert.equal(f.container.querySelector('img, video, button'), null)
+  assert.equal(f.readiness.at(-1), false)
   await f.render()
-  assert.equal(f.readiness.at(-1), false, '换图不沿用旧的已加载状态')
+  assert.deepEqual(f.document, before, '历史状态只读，不撤销原采用或改变媒体')
 })
 
-test('payment details show the exact compiled transition and cut-point prompt, not only the author draft', async t => {
+test('historical payment questions cannot unlock generation', async t => {
   const f = await fixture(t, true)
-  assert.match(f.container.textContent!, /实际剪辑出点：素材第1.5秒/)
-  assert.match(f.container.textContent!, /出镜衔接：视线落定后切出/)
-  assert.match(f.container.textContent!, /previousVideoJobId/)
+  assert.match(f.container.textContent!, /原任务只能查询，不会重新生成/)
+  assert.equal(f.readiness.at(-1), false)
+  assert.equal(f.container.querySelector('button'), null)
 })

@@ -44,7 +44,8 @@ test('duration confirmation exposes recommended film length and the complete con
 
 test('legacy advance confirmation stays hidden while fragmented-pacing warnings remain advisory', async t => {
   const f = await setup(t, 'advance')
-  assert.equal(f.container.textContent, '', '已移除的统一推进确认不再渲染')
+  assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /旧媒体编排确认已停用/)
+  assert.equal(f.container.querySelector('button'), null, '已移除的统一推进不能继续执行')
   const warnings = productionPacingWarnings(f.root.production).map(warning => warning.message).join('\n')
   assert.match(warnings, /连续3镜均短于3秒/)
   assert.match(warnings, /刻意|有意快剪/)

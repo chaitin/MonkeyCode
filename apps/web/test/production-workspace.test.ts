@@ -34,9 +34,6 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
       assert.equal(request.expected_revision, root.production!.revision)
       root.production!.jobs.push({ id: 'video-plan-test', kind: 'plan', title: '视频制作方案', nodeId: 'video-plan-output', status: 'pending', dependsOn: root.production!.jobs.filter(job => job.kind === 'storyboard' && canvas.nodes.some(node => node.id === job.nodeId && node.groupId === request.group_id)).map(job => job.id), storyboardGroupId: request.group_id })
       root.production!.revision++
-    } else if (request.action === 'select_segment') {
-      note.production!.selectedVideoJobId = request.job_id
-      note.production!.revision++
     }
     const saved = state.documents[sessionId] as CanvasDocument
     state.documents[sessionId] = { ...saved, nodes: [...saved.nodes], updatedAt: saved.updatedAt + 1 }
@@ -390,21 +387,21 @@ test('send failure preserves the source and saved operation without creating set
   assert.equal(button.disabled, false)
 })
 
-test('production video failure is displayed without a local generation task and selects its segment before continuing', async t => {
+test('production video failure queries its original task without selecting or generating', async t => {
   const reason = 'media_video_generation_failed:供应商拒绝生成'
   const f = await setup(t, { mediaStatus: 'failed', mediaError: reason })
   const node = f.container.querySelector('[data-canvas-node="video"]')!
   assert.match(node.querySelector('[role="alert"]')?.textContent ?? '', /视频生成失败/)
   assert.ok(node.textContent?.includes(reason))
   const button = node.querySelector('.design-video-generation-feedback button') as HTMLButtonElement
-  assert.equal(button.textContent, '继续制作')
+  assert.equal(button.textContent, '继续查询')
   await React.act(async () => button.click())
   assert.equal(f.prompts.length, 1)
   assert.match(f.prompts[0]!, /root_id="root"/)
   assert.match(f.prompts[0]!, /job_id="last-video"/)
-  assert.match(f.prompts[0]!, /只查询或恢复原任务.*不POST新请求、不自动重试失败任务/)
+  assert.match(f.prompts[0]!, /resume_task查询原请求.*不POST新请求、不自动重试失败任务/)
   assert.doesNotMatch(f.prompts[0]!, /short-drama-video-workflow/)
-  assert.deepEqual(f.productionCalls, [{ sessionId: 's', root_id: 'root', job_id: 'last-video', action: 'select_segment', expected_revision: 1 }])
+  assert.deepEqual(f.productionCalls, [], '查询入口不修改片段选择或旧编排状态')
   assert.deepEqual(f.mutations, [], '不从容器直接调用自由生成或绕过制作授权')
 
   f.note.production!.jobs[0]!.status = 'completed'
@@ -413,7 +410,7 @@ test('production video failure is displayed without a local generation task and 
   assert.equal(node.querySelector('[role="alert"]'), null, '完成通知移除旧错误')
 })
 
-for (const mediaStatus of ['failed', 'running'] as const) test(`recovering an unconfirmed ${mediaStatus} video selects the clicked segment despite changed inputs and missing new-generation settings`, async t => {
+for (const mediaStatus of ['failed', 'running'] as const) test(`recovering an unconfirmed ${mediaStatus} video queries the clicked task without changing selection or requiring new-generation settings`, async t => {
   const f = await setup(t, { mediaStatus, mediaError: mediaStatus === 'failed' ? 'media_video_generation_unknown:task_id=original' : undefined })
   const production = f.note.production!
   production.jobs.unshift({ id: 'other-video', kind: 'video', title: '其他片段', nodeId: 'other-node', status: 'pending', dependsOn: [] })
@@ -428,12 +425,12 @@ for (const mediaStatus of ['failed', 'running'] as const) test(`recovering an un
   const button = f.container.querySelector<HTMLButtonElement>('[data-canvas-node="video"] .design-video-generation-feedback button')!
   assert.equal(button.disabled, false)
   await React.act(async () => { button.click(); button.click() })
-  assert.deepEqual(f.productionCalls, [{ sessionId: 's', root_id: 'root', job_id: 'last-video', action: 'select_segment', expected_revision: 1 }])
-  assert.equal(production.selectedVideoJobId, 'last-video')
+  assert.deepEqual(f.productionCalls, [], '查询入口不修改片段选择或旧编排状态')
+  assert.equal(production.selectedVideoJobId, 'other-video')
   assert.deepEqual(job, original, '恢复入口不改写已提交请求或重新授权生成')
   assert.equal(f.prompts.length, 1)
   assert.match(f.prompts[0]!, /root_id="root".*job_id="last-video"/)
-  assert.match(f.prompts[0]!, /只查询或恢复原任务.*不POST新请求、不自动重试失败任务/)
+  assert.match(f.prompts[0]!, /resume_task查询原请求.*不POST新请求、不自动重试失败任务/)
   assert.equal(document.querySelector('[role="dialog"]'), null, '查询原任务不要求重选视频参数')
   assert.deepEqual(f.mutations, [], '不直接提交新的自由生成任务')
 })
@@ -451,13 +448,13 @@ test('recovering a historical video queries its original node without selecting 
   await React.act(async () => button.click())
   assert.equal(f.requests.length, 1)
   assert.match(f.requests[0]!, /root_id="root".*node_id="video"/)
-  assert.match(f.requests[0]!, /resume_version查询原任务/)
+  assert.match(f.requests[0]!, /resume_task\(node_id\)查询原任务/)
   assert.deepEqual(f.productionCalls, [])
   assert.deepEqual(f.prompts, [])
   assert.deepEqual(production, before)
 })
 
-test('a video recovery without a persisted segment selection never sends an Agent prompt', async t => {
+test('original task recovery does not require or persist a segment selection', async t => {
   const f = await setup(t, { mediaStatus: 'running' })
   f.note.production!.selectedVideoJobId = undefined
   f.state.production = async (sessionId: string, request: any) => {
@@ -466,8 +463,10 @@ test('a video recovery without a persisted segment selection never sends an Agen
   }
   const button = f.container.querySelector<HTMLButtonElement>('[data-canvas-node="video"] .design-video-generation-feedback button')!
   await React.act(async () => button.click())
-  assert.equal(f.productionCalls.length, 1)
-  assert.equal(f.prompts.length, 0)
+  assert.equal(f.productionCalls.length, 0)
+  assert.equal(f.prompts.length, 1)
+  assert.match(f.prompts[0]!, /recovery.submitted_tasks.*resume_task/)
+  assert.equal(f.note.production!.selectedVideoJobId, undefined)
   assert.equal(button.disabled, false)
 })
 
