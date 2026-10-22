@@ -1,4 +1,4 @@
-// [INPUT]: 依赖既有安装记录、内嵌资源校验、系统服务和运行状态快照。
+// [INPUT]: 依赖既有安装记录、内嵌资源校验、共用维护准入与系统服务。
 // [OUTPUT]: 自动准备、停止、切换和恢复原运行状态；中断后沿 pending 与重启标记继续。
 // [POS]: 用户主动升级的事务；复用安装文件和状态查询，不重新登录或更换运行账号。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -89,23 +89,9 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 	if err := bundledengine.VerifyFile(m.binary(*record.Active), record.Active.SHA256, record.Active.Size); err != nil {
 		return err
 	}
-	state, err := m.System.Service(ctx, "state")
+	wasRunning, err := m.managedService(ctx, *record, m.binary(*record.Active), env)
 	if err != nil {
 		return err
-	}
-	status, err := m.status(ctx, *record, m.binary(*record.Active), env)
-	if err != nil {
-		return err
-	}
-	wasRunning := activeService(state)
-	if wasRunning {
-		pid, err := m.System.Service(ctx, "pid")
-		if err != nil || status.PID <= 0 || pid != strconv.Itoa(status.PID) || !status.Running {
-			return ErrBusy
-		}
-	} else if status.Busy || status.Running {
-		// 手动 serve 或授权命令占锁时，不能把它当作 systemd 的进程来终止。
-		return ErrBusy
 	}
 	if wasRunning && *record.Active == artifact && record.Pending == nil {
 		// 新进程已启动、但安装器尚未来得及清除恢复标记时，不再重启一次。
@@ -127,7 +113,7 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 			return err
 		}
 	}
-	status, err = m.status(ctx, *record, m.binary(*record.Active), env)
+	status, err := m.status(ctx, *record, m.binary(*record.Active), env)
 	if err != nil {
 		return err
 	}

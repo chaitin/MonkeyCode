@@ -1,5 +1,5 @@
 // [INPUT]: 依赖单文件资源、Linux 部署编排及 CLI 信号上下文。
-// [OUTPUT]: 提供 setup 用户选择、uninstall、包信息入口及安装/升级反馈；文件冲突说明失败条件与路径。
+// [OUTPUT]: 提供 setup 用户选择、自动停服卸载和维护反馈；彻底卸载须显式确认，冲突说明失败条件与路径。
 // [POS]: 面向安装用户的可读反馈；JSON 模式保留真实阶段，不泄露执行凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -30,7 +30,7 @@ func setupRuntime(args []string, uninstall bool) int {
 	deviceName := flags.String("name", "", "device display name")
 	installOnly := flags.Bool("install-only", false, "install a fresh service without authorization or machine identity")
 	reauthorize := flags.Bool("reauthorize", false, "authorize again after explicitly stopping the service")
-	purge := flags.Bool("purge", false, "remove installation-owned state after stopping the service")
+	purge := flags.Bool("purge", false, "remove installation-owned state and configuration; requires --yes")
 	yes := flags.Bool("yes", false, "confirm the data removal requested by --purge")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -43,7 +43,7 @@ func setupRuntime(args []string, uninstall bool) int {
 		return 2
 	}
 	if *purge && !*yes {
-		fmt.Fprintln(os.Stderr, "--purge 会删除 /var/lib/monkeyai-runtime。确认后加 --yes；用户主目录和外部工作区保留。")
+		fmt.Fprintln(os.Stderr, "--purge 会删除本安装的配置、授权、会话和状态目录内的工作区。确认后加 --yes；用户主目录和外部工作区保留。")
 		return 2
 	}
 	output := installationOutput(*jsonOutput)
@@ -64,6 +64,10 @@ func setupRuntime(args []string, uninstall bool) int {
 		err = manager.Setup(ctx, deployment.Options{Target: deployment.Target{Server: *server, ServerID: *serverID, UserID: *userID}, Name: *deviceName, RunAs: *runAs, InstallOnly: *installOnly, Reauthorize: *reauthorize})
 	}
 	if err != nil {
+		if uninstall && !*jsonOutput && errors.Is(err, deployment.ErrBusy) {
+			fmt.Fprintln(os.Stderr, "卸载未完成：另一个维护操作、启动中的服务或手动运行的进程仍占用安装，请稍后重试。")
+			return deployment.ErrorCode(err)
+		}
 		return installationFailure(err, *jsonOutput)
 	}
 	return 0
@@ -116,6 +120,8 @@ func installationOutput(jsonOutput bool) deployment.Emit {
 			fmt.Fprintf(os.Stdout, "正在准备版本：%v；完成校验后再切换服务。\n", event["version"])
 		case "stopping_for_upgrade":
 			fmt.Fprintln(os.Stdout, "正在重启执行服务以完成升级；运行中的任务和终端会中断，会话和工作区保留。")
+		case "stopping_for_uninstall":
+			fmt.Fprintln(os.Stdout, "正在停止执行服务并卸载；运行中的任务和终端会中断。")
 		case "up_to_date":
 			fmt.Fprintf(os.Stdout, "当前已安装此版本：%v，无需重启。\n", event["version"])
 		case "upgraded":
@@ -136,12 +142,17 @@ func installationOutput(jsonOutput bool) deployment.Emit {
 			fmt.Fprintln(os.Stdout, "程序已安装，连接尚未完成。服务会继续重连；用 systemctl status monkeyai-runtime 和 journalctl -u monkeyai-runtime 检查状态。")
 		case "done":
 			if event["online"] == true {
-				fmt.Fprintf(os.Stdout, "设备已上线。请在 Desktop 的设备列表刷新并打开。\n设备 ID：%v\n", event["machineId"])
+				fmt.Fprintf(os.Stdout, "设备已上线。在 Desktop 的“添加设备 → Linux 服务器 → 连接已安装的设备”中粘贴以下设备 ID 即可打开。\n设备 ID：%v\n", event["machineId"])
 			} else {
 				fmt.Fprintln(os.Stdout, "离线预装完成。服务尚未启用，尚未生成设备身份或授权。")
 			}
 		case "uninstalled":
-			fmt.Fprintf(os.Stdout, "服务已卸载。保留数据：%v；远端撤销仅表示已尝试，请在设备列表核对。\n", event["dataPreserved"])
+			if event["dataPreserved"] == true {
+				fmt.Fprintln(os.Stdout, "服务已卸载，身份与会话数据已保留。重新安装后可重新授权使用。")
+			} else {
+				fmt.Fprintln(os.Stdout, "服务、安装配置和本地数据已删除。重新安装将创建新设备。")
+			}
+			fmt.Fprintln(os.Stdout, "已尝试撤销远端授权；请在设备列表核对。")
 		}
 	}
 }
@@ -158,7 +169,7 @@ func installationFailure(err error, jsonOutput bool) int {
 	} else if hasConflict {
 		fmt.Fprintf(os.Stderr, "安装校验未通过：%s\n文件：%s\n", conflict.Detail, conflict.Path)
 	} else if errors.Is(err, deployment.ErrBusy) {
-		fmt.Fprintln(os.Stderr, "安装未继续：服务或安装事务仍在运行。升级、重新授权及卸载前，请明确执行 sudo systemctl stop monkeyai-runtime；这会中断该服务器上的运行任务和终端。")
+		fmt.Fprintln(os.Stderr, "安装未继续：服务或安装事务仍在运行。重新授权前请执行 sudo systemctl stop monkeyai-runtime；更新程序请使用 upgrade。")
 	} else if errors.Is(err, deployment.ErrDowngrade) {
 		fmt.Fprintln(os.Stderr, "安装未继续：当前安装器不支持降级，已有身份和会话数据已保留。请使用相同或更新版本。")
 	} else if errors.Is(err, distribution.ErrNotConfigured) || errors.Is(err, distribution.ErrNotPublished) {

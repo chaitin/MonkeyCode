@@ -1,5 +1,5 @@
 // [INPUT]: 依赖内嵌发行资源、系统监督适配、账号子命令与安装文件锁。
-// [OUTPUT]: 提供 Linux 安装、恢复和卸载；结果区分已安装、已授权和已上线。
+// [OUTPUT]: 提供 Linux 安装、恢复、自动停服卸载和配置清理；区分已安装、已授权和已上线。
 // [POS]: 独立安装事务；选定的日常用户拥有执行数据，管理员只写安装记录与程序。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -380,7 +380,7 @@ func (m *Manager) waitOnline(ctx context.Context, record Record, binary string, 
 	}
 }
 
-// Uninstall 默认保留身份、数据和运行账号；purge 必须由 CLI 明确确认。
+// Uninstall 自动停止已确认归属的服务；默认保留数据，purge 清除状态与配置。
 func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 	lock, err := m.lock(ctx)
 	if err != nil {
@@ -400,24 +400,39 @@ func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 	if err := m.checkEntrypoints(record); err != nil {
 		return err
 	}
-	state, err := m.System.Service(ctx, "state")
-	if err != nil {
-		return err
-	}
-	if activeService(state) {
-		return ErrBusy
+	if purge {
+		info, err := os.Lstat(m.Paths.State)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !owned(info, record.Account.UID, record.Account.GID)) {
+			return conflict(m.Paths.State, "待删除的状态目录与安装账号归属不一致")
+		}
 	}
 	env, err := m.environment(record.Account, false)
 	if err != nil {
 		return err
 	}
 	binary := m.Executable
+	running, err := m.managedService(ctx, *record, binary, env)
+	if err != nil {
+		return err
+	}
+	if running {
+		m.event("stopping_for_uninstall", nil)
+		if _, err := m.System.Service(ctx, "stop"); err != nil {
+			return err
+		}
+	}
 	status, err := m.status(ctx, *record, binary, env)
 	if err != nil {
 		return err
 	}
 	if status.Busy || status.Running {
 		return ErrBusy
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if status.Account != nil {
 		if _, err := m.System.Run(ctx, record.Account, binary, []string{"logout", "--state-dir", m.Paths.State}, env, nil); err != nil {
@@ -457,13 +472,33 @@ func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 				return err
 			}
 		}
-		record.Target = Target{}
-		if err := m.saveRecord(record); err != nil {
+		if err := m.purgeConfiguration(); err != nil {
 			return err
 		}
 	}
 	m.event("uninstalled", Event{"dataPreserved": !purge, "remoteRevocation": "attempted"})
 	return nil
+}
+
+// 锁文件必须保留同一个 inode；删除它会让两个安装器同时取得不同的锁。
+func (m *Manager) purgeConfiguration() error {
+	entries, err := os.ReadDir(m.Paths.Config)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == "install.lock" || entry.Name() == "install.json" {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(m.Paths.Config, entry.Name())); err != nil {
+			return err
+		}
+	}
+	// 最后删除记录；此前失败时仍可用下载的安装程序继续卸载。
+	if err := os.Remove(filepath.Join(m.Paths.Config, "install.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return syncDirectory(m.Paths.Config)
 }
 
 func ErrorCode(err error) int {

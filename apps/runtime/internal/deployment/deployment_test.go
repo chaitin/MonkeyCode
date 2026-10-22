@@ -34,6 +34,7 @@ type fakeSystem struct {
 	active         bool
 	serviceFailure map[string]int
 	beforeService  func(string)
+	pidOverride    string
 }
 
 func (*fakeSystem) Check(context.Context) error { return nil }
@@ -64,6 +65,9 @@ func (s *fakeSystem) Service(_ context.Context, action string) (string, error) {
 		s.status.PID = 0
 	}
 	if action == "pid" {
+		if s.pidOverride != "" {
+			return s.pidOverride, nil
+		}
 		return strconv.Itoa(s.status.PID), nil
 	}
 	if action == "state" {
@@ -92,6 +96,9 @@ func (s *fakeSystem) Run(_ context.Context, account Account, _ string, args []st
 		}
 	}
 	if args[0] == "logout" {
+		if s.active {
+			return nil, errors.New("revocation under running service")
+		}
 		s.status.Authorized = false
 	}
 	data, err := json.Marshal(s.status)

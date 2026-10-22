@@ -4,6 +4,8 @@
 
 Linux Server 已增加内嵌 OMA 的单文件、setup/uninstall 和 systemd 安装，见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)。正式签名频道尚未发布。 使用日常用户执行 `sudo ./monkeyai-runtime setup --server <地址>`；root 直接安装时加 `--run-as <Linux 用户名>`。本文保留跨平台开发 CLI，不代表各平台都提供了系统安装器。
 
+卸载执行 `sudo monkeyai-runtime uninstall`，自动停服并保留身份和会话。需要彻底删除本地授权、会话和安装配置时，执行 `sudo monkeyai-runtime uninstall --purge --yes`；用户主目录与外部工作区保留。安装完成后，可在 Desktop 添加设备弹窗粘贴终端返回的设备 ID，直接定位并打开。
+
 2026-10-22 用户反馈测试包已在 115 完成真实设备授权、上线与模型任务；刷新、撤销及本次运行账号调整仍需联合验收。Linux 安装及主动升级已实现：新文件执行 `sudo ./monkeyai-runtime upgrade` 自动停启；正式频道发布后，已安装入口的 `sudo monkeyai-runtime upgrade` 可自动下载并升级。后台静默更新和 Desktop 原地接管尚未实现。当前流程创建全新安装，不能直接指向已有 Desktop 的数据目录。
 
 面向用户的接入入口定为“设备 → 添加设备”：选择接入自己的电脑或服务器，在向导中取得安装程序、完成授权并等待上线。后续申请云电脑也从这个入口发起，由服务端准备执行环境。已有设备改为独立后台运行则放在该设备的详情或操作菜单，保留旧身份与会话。

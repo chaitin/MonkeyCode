@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖显式测试安装程序、隔离 Linux systemd 环境及既有授权/中转替身。
-// [OUTPUT]: 验证用户环境、真实执行、升级冲突诊断、一条命令升级与重启后身份保留。
+// [OUTPUT]: 验证用户环境、升级、自动停服卸载、彻底清理后新安装及重启身份保留。
 // [POS]: 系统安装的原生验收；仅由专用容器脚本显式开启，不修改日常测试机器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -290,8 +290,10 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 		}
 	}
 	installer = upgradeFile
-	run("systemctl", "stop", "monkeyai-runtime")
-	run(installer, "uninstall", "--json")
+	output = run(installer, "uninstall", "--json")
+	if !bytes.Contains(output, []byte(`"event":"stopping_for_uninstall"`)) {
+		t.Fatal("uninstall did not stop the active service", string(output))
+	}
 	if _, err := os.Stat("/etc/systemd/system/monkeyai-runtime.service"); !os.IsNotExist(err) {
 		t.Fatal("unit survived uninstall")
 	}
@@ -327,4 +329,39 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	f.waitDeviceStatus(t, machine, "online")
+	// 彻底卸载须显式确认；拒绝参数时保持现有服务运行。
+	before = strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", "monkeyai-runtime")))
+	if output, err := exec.Command(installer, "uninstall", "--purge", "--json").CombinedOutput(); err == nil || !bytes.Contains(output, []byte("--yes")) {
+		t.Fatal("purge did not require explicit confirmation", string(output), err)
+	}
+	if pid := strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", "monkeyai-runtime"))); pid != before {
+		t.Fatal("unconfirmed purge stopped service")
+	}
+	run(installer, "uninstall", "--purge", "--yes", "--json")
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatal("purge retained state", err)
+	}
+	entries, err := os.ReadDir("/etc/monkeyai-runtime")
+	if err != nil || len(entries) != 1 || entries[0].Name() != "install.lock" {
+		t.Fatal("purge retained configuration", entries, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, "group-only")); err != nil || string(data) != "group-ready" {
+		t.Fatal("purge changed user home", err)
+	}
+	// 新账号授权族使用新的替身后端，不能把旧设备授权套到新机器身份。
+	f = newStandaloneFixture(t)
+	if err := os.WriteFile("/etc/monkeyai-runtime/environment.json", []byte(`{"WORKSPACE_CONFIG_ENV":"from_service_config"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(installer, "setup", "--run-as", "developer", "--server", f.http.URL, "--server-id", f.serverID, "--user", f.userID, "--json")
+	if newKey, err := os.ReadFile(filepath.Join(root, "installation.key")); err != nil || bytes.Equal(key, newKey) {
+		t.Fatal("fresh installation reused the removed identity", err)
+	}
+	f.mu.Lock()
+	newMachine := f.machine
+	f.mu.Unlock()
+	if newMachine == machine {
+		t.Fatal("fresh installation reused the removed machine ID")
+	}
+	f.waitDeviceStatus(t, newMachine, "online")
 }

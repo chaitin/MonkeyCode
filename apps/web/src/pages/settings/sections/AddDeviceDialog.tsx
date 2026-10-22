@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、宿主核验的安装入口与设备目录刷新动作。
- * [OUTPUT]: 提供 Desktop 接入说明和 Linux 服务器的安装命令、下载及授权引导。
+ * [OUTPUT]: 提供 Desktop 接入说明、Linux 安装与下载，以及按设备 ID 打开已安装服务器。
  * [POS]: 应用级设备添加弹窗；安装发生在目标服务器，不模拟远端安装进度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
+import { ConnectInstalledDevice } from './ConnectInstalledDevice'
 
 export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
   const { t } = useTranslation()
@@ -93,6 +94,7 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
             </div>
             <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">{t('settings.devices.install.showCommand')}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{downloaded ? availability.localCommand : availability.command}</pre></details>
           </>}
+          <ConnectInstalledDevice onConnected={() => { changeOpen(false); onRefresh() }} />
         </div>}
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <DialogFooter>

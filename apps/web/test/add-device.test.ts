@@ -28,6 +28,7 @@ async function fixture(t: import('node:test').TestContext, response: () => Promi
     '@/entities/account/store': { useAuth: account },
     '@/services/host': { host: { devices: { installation: response, downloadInstaller: async (release: unknown) => { downloads.push(release); return { saved: true } } } } },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
     '@monkeyai/ui/components/dialog': { Dialog: ({ open, children }: React.PropsWithChildren<{ open: boolean }>) => open ? React.createElement('div', { role: 'dialog' }, children) : null, DialogContent: Plain, DialogHeader: Plain, DialogFooter: Plain, DialogTitle: Plain, DialogDescription: Plain },
   })
   const View = loader.load(loader.source('pages/settings/sections/AddDeviceDialog.tsx')).AddDeviceDialog

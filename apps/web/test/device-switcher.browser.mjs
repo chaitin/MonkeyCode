@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证侧栏和设置均在新窗口打开设备，菜单无重复窗口操作；保留标题栏、管理入口和折叠布局检查。
+ * [OUTPUT]: 验证侧栏、设置和安装后接入均在新窗口打开设备；覆盖等待、取消、设置保留及折叠布局。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,13 +59,20 @@ try {
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
   assert.equal(await page.getByRole('dialog').count(), 1, 'opening a device leaves Settings open')
   await page.screenshot({ animations: 'disabled', path: join(output, 'application-settings.png') })
-  await page.getByRole('button', { name: '设备', exact: true }).click()
   await page.getByRole('button', { name: '添加设备', exact: true }).click()
   await page.getByRole('button', { name: /Linux 服务器/ }).click()
   await page.getByText('此客户端尚未配置服务器安装下载，请联系管理员。', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '复制安装命令', exact: true }).count(), 0)
+  await page.getByText('连接已安装的设备', { exact: true }).click()
+  await page.getByLabel('设备 ID', { exact: true }).fill('10000000-0000-4000-8000-000000000005')
   await page.screenshot({ animations: 'disabled', path: join(output, 'add-linux-server.png') })
-  await page.getByRole('button', { name: '刷新设备列表', exact: true }).click()
+  await page.getByRole('dialog').last().getByRole('button', { name: '打开设备', exact: true }).click()
+  await page.getByText('正在等待该设备上线…', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '取消等待', exact: true }).click()
+  await page.evaluate(() => { document.documentElement.dataset.installedDeviceOnline = 'true' })
+  await page.getByRole('dialog').last().getByRole('button', { name: '打开设备', exact: true }).click()
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000005', newWindow: true })
   await page.getByRole('dialog').locator('button[aria-label]').first().click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
 
