@@ -1,12 +1,14 @@
 /**
- * [INPUT]: 依赖日志模块、共享协议、可注入路径规则与隔离文件目录。
- * [OUTPUT]: 验证日志轮转、诊断入口、原生视口上报校验与跨平台目录约定。
- * [POS]: 日志边界回归；真实文件权限按宿主能力校验，路径规则分别覆盖 POSIX 和 Windows。
+ * [INPUT]: 依赖日志模块、共享协议、隔离控制台与文件目录，以及真实子进程管道。
+ * [OUTPUT]: 验证控制台断开后持续落盘、日志轮转、诊断入口与跨平台目录约定。
+ * [POS]: 日志边界回归；覆盖同步与异步输出故障，真实文件权限按宿主能力校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
@@ -24,11 +26,20 @@ const ipcCode = compile('../src/main/ipc.ts')
 function fixture(t, pathApi = require('node:path')) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-logging-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  // 模块加载时会记住原始 console；先换成记录器，接管后的回显才能验证
+  // 隔离 console 和 process，故障注入不影响测试进程的输出与异常处理。
   const printed = { log: [], info: [], warn: [], error: [] }
-  const saved = { log: console.log, info: console.info, warn: console.warn, error: console.error }
-  for (const name of Object.keys(saved)) console[name] = (...args) => printed[name].push(format(...args))
-  t.after(() => Object.assign(console, saved))
+  const attempts = { log: 0, info: 0, warn: 0, error: 0 }
+  const failures = {}
+  const console = Object.fromEntries(Object.keys(printed).map(name => [name, (...args) => {
+    attempts[name]++
+    const stream = name === 'warn' || name === 'error' ? 'stderr' : 'stdout'
+    if (failures[stream]) throw failures[stream]
+    printed[name].push(format(...args))
+  }]))
+  const hostProcess = Object.assign(new EventEmitter(), {
+    platform: process.platform, arch: process.arch, versions: process.versions,
+    stdout: new EventEmitter(), stderr: new EventEmitter(),
+  })
   const handlers = new Map()
   const opened = []
   let openFailure = ''
@@ -44,8 +55,8 @@ function fixture(t, pathApi = require('node:path')) {
   const ipc = { exports: {} }
   new Function('require', 'exports', 'module', ipcCode)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : name === 'node:path' ? pathApi : require(name), module.exports, module)
-  return { dir, file: join(dir, 'main.log'), logging: module.exports, printed, handlers, opened, failOpen: value => { openFailure = value } }
+  new Function('require', 'exports', 'module', 'console', 'process', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : name === 'node:path' ? pathApi : require(name), module.exports, module, console, hostProcess)
+  return { dir, file: join(dir, 'main.log'), logging: module.exports, console, process: hostProcess, printed, attempts, failures, handlers, opened, failOpen: value => { openFailure = value } }
 }
 
 const lines = file => readFileSync(file, 'utf8').trimEnd().split('\n')
@@ -54,8 +65,8 @@ test('log lines carry time, level and source; console output and runtime streams
   const f = fixture(t)
   f.logging.setupLogging(f.dir)
   f.logging.writeLog('warn', 'main', 'hello')
-  console.log('formatted %s', 'value')
-  console.error(new Error('boom').message)
+  f.console.log('formatted %s', 'value')
+  f.console.error(new Error('boom').message)
   const stderr = f.logging.runtimeOutputLogger('stderr')
   stderr.write('[runtime] ready\n[runtime] [engine] listening on stdio\npart')
   stderr.write('ial line\n\n')
@@ -86,6 +97,131 @@ test('log lines carry time, level and source; console output and runtime streams
   assert.equal(f.logging.currentLogFile(), f.file)
   f.logging.flushLogs()
   assert.match(lines(f.file).at(-1), /main {4}quitting$/)
+})
+
+const pipeError = (code = 'EPIPE') => Object.assign(new Error(`${code}: broken output`), { code })
+
+test('a synchronous broken console cannot interrupt runtime lines, flushes or main logging', t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir)
+  f.failures.stdout = pipeError()
+  const runtime = f.logging.runtimeOutputLogger('stderr')
+  assert.doesNotThrow(() => {
+    runtime.write('[runtime] first\n[runtime] [engine] second\ntail')
+    runtime.flush()
+    f.console.log('main %s', 'log')
+    f.console.info('main info')
+    f.console.warn('healthy warning')
+    f.failures.stderr = pipeError()
+    f.console.error('error while disconnected')
+    f.console.warn('warning while disconnected')
+    f.logging.flushLogs()
+  })
+  assert.deepEqual(lines(f.file).slice(1).map(line => line.slice(line.indexOf(' ') + 1).trimEnd()), [
+    'info  runtime first', 'info  engine  second', 'info  runtime tail',
+    'info  main    main log', 'info  main    main info', 'warn  main    healthy warning',
+    'error main    error while disconnected', 'warn  main    warning while disconnected', 'info  main    quitting',
+  ])
+  assert.deepEqual(f.attempts, { log: 1, info: 0, warn: 1, error: 1 }, 'failed streams are not retried; healthy stderr still works')
+})
+
+for (const stream of ['stdout', 'stderr']) {
+  test(`${stream} asynchronous pipe failures stop only its echo while file logging continues`, t => {
+    const f = fixture(t)
+    f.logging.setupLogging(f.dir)
+    assert.doesNotThrow(() => f.process[stream].emit('error', pipeError()))
+    // 重复初始化不能恢复已经断开的管道，也不能重复添加监听器。
+    f.logging.setupLogging(f.dir)
+    assert.doesNotThrow(() => f.process[stream].emit('error', pipeError()))
+    f.console.log('stdout record')
+    f.console.error('stderr record')
+    assert.equal(f.printed.log.length, stream === 'stdout' ? 0 : 1)
+    assert.equal(f.printed.error.length, stream === 'stderr' ? 0 : 1)
+    assert.match(readFileSync(f.file, 'utf8'), /stdout record\n.*stderr record\n/)
+    assert.equal(f.process[stream].listenerCount('error'), 1)
+    assert.equal(f.process.listenerCount('uncaughtExceptionMonitor'), 1)
+    assert.equal(f.process.listenerCount('uncaughtException'), 0)
+  })
+}
+
+test('closed streams are skipped and unrelated console or stream errors still propagate', t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir)
+  const bug = new TypeError('unexpected console failure')
+  f.failures.stdout = bug
+  assert.throws(() => f.console.log('record before unexpected failure'), error => error === bug)
+  assert.match(readFileSync(f.file, 'utf8'), /record before unexpected failure/)
+  assert.throws(() => f.process.stderr.emit('error', bug), error => error === bug)
+  f.process.stdout.destroyed = true
+  f.process.stderr.writableEnded = true
+  assert.doesNotThrow(() => {
+    f.console.log('destroyed stdout')
+    f.console.error('ended stderr')
+  })
+  assert.equal(f.attempts.log, 1)
+  assert.equal(f.attempts.error, 0)
+  assert.match(readFileSync(f.file, 'utf8'), /destroyed stdout\n.*ended stderr\n/)
+})
+
+test('file write and rotation failures remain harmless when stderr is also broken', t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir, { maxBytes: 300, history: 2 })
+  f.failures.stderr = pipeError()
+  mkdirSync(`${f.file}.2`)
+  assert.doesNotThrow(() => f.logging.writeLog('info', 'main', `rotation failed ${'x'.repeat(300)}`))
+  assert.match(readFileSync(f.file, 'utf8'), /rotation failed/)
+  rmSync(f.dir, { recursive: true, force: true })
+  assert.doesNotThrow(() => {
+    f.logging.writeLog('info', 'main', 'cannot append')
+    f.logging.writeLog('info', 'main', 'still cannot append')
+  })
+  assert.equal(f.attempts.error, 1)
+  mkdirSync(f.dir)
+  f.logging.writeLog('info', 'main', 'disk recovered')
+  assert.match(readFileSync(f.file, 'utf8'), /disk recovered/)
+})
+
+test('a real child survives both output pipes closing and continues writing its log', { timeout: 10_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'monkeyai-broken-pipe-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const child = spawn(process.execPath, ['--input-type=commonjs', '-e', `
+    const { Console } = require('node:console');
+    const localRequire = require('node:module').createRequire(${JSON.stringify(import.meta.url)});
+    // Electron 的控制台可能把写错误直接抛出；使用相同的严格输出语义。
+    global.console = new Console({ stdout: process.stdout, stderr: process.stderr, ignoreErrors: false });
+    const loggingModule = { exports: {} };
+    new Function('require', 'exports', 'module', ${JSON.stringify(code)})(
+      name => name === 'electron' ? { app: { getVersion: () => 'test' } } : name === './ipc' ? {} : localRequire(name),
+      loggingModule.exports, loggingModule
+    );
+    const logging = loggingModule.exports;
+    logging.setupLogging(${JSON.stringify(dir)});
+    process.once('message', () => {
+      const runtime = logging.runtimeOutputLogger('stderr');
+      runtime.write('[runtime] before async failure\\n[runtime] [engine] still running\\n');
+      console.error('stderr after disconnect');
+      setImmediate(() => {
+        runtime.write('[runtime] after async failure\\ntrailing output');
+        runtime.flush();
+        console.info('main after disconnect');
+        logging.flushLogs();
+        process.disconnect();
+      });
+    });
+    process.send('ready');
+  `], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+  t.after(() => { if (child.exitCode === null) child.kill() })
+  const exit = once(child, 'exit')
+  assert.deepEqual(await once(child, 'message'), ['ready', undefined])
+  const closed = Promise.all([once(child.stdout, 'close'), once(child.stderr, 'close')])
+  child.stdout.destroy()
+  child.stderr.destroy()
+  await closed
+  child.send('write')
+  assert.deepEqual(await exit, [0, null], readFileSync(join(dir, 'main.log'), 'utf8'))
+  const log = readFileSync(join(dir, 'main.log'), 'utf8')
+  for (const message of ['before async failure', 'still running', 'stderr after disconnect', 'after async failure', 'trailing output', 'main after disconnect', 'quitting']) assert.ok(log.includes(message), message)
+  assert.doesNotMatch(log, /uncaughtException/)
 })
 
 test('the log rotates by size and keeps a bounded history in order', t => {

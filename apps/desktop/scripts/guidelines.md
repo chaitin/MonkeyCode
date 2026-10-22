@@ -69,7 +69,7 @@
 - `installer-payload-defines.mjs`：windows-installer.nsh 编译期经 !system 调用；参数按名字严格解析，拼错就失败；按本架构 7z 包所在的输出目录找到应用目录，从本次构建的 exe 读出完整文件版本（带预发布后缀的版本号写进 exe 的不是字面三段），算出 app.asar 的 SHA-256；多架构按版本号推前三段，带后缀时跳过版本比较；单架构找不到应用目录、exe 或版本资源，或应用目录版本不符时失败，打包随之中止；入口判断用 scripts/is-main.mjs，经软链调用也执行；MONKEYAI_INSTALLER_APP_DIR 供烟测指定替身目录。
 - `installer-payload-defines.test.mjs`：等待 asar 写流真正完成再读取夹具，验证版本拆分与上限、应用目录推断、从真实 Windows 二进制读出完整版本（含预发布版本号）、真实 asar 的版本读取与哈希、残留旧目录与缺目录、缺 exe 或版本资源时失败、多架构的回退、命令行（含经软链调用）的输出与退出码，拼错的参数名直接失败。
 - `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活筛选、空 URL、销毁与恢复，以及 frame 对象复用后的编号失效。
-- `logging.test.mjs`：验证日志回显、轮转及原生视口经 preload 落盘；使用真实协议导出核对字段脱敏，两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
+- `logging.test.mjs`：验证日志回显、轮转及原生视口经 preload 落盘；隔离控制台故障并通过真实子进程断管验证持续落盘和正常退出，覆盖同步与异步失败及磁盘故障。使用真实协议导出核对字段脱敏，两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
 - `office-preview-host.test.mjs`：验证文件拉取、缓存与上传流程，以及预览视图隔离、撤销和数量上限。
 - `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。

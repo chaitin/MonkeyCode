@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 Electron 用户数据目录、文件系统、宿主诊断契约和受校验的 IPC。
- * [OUTPUT]: 提供分来源日志、轮转与诊断入口，接收原生视口的结构化状态变化。
- * [POS]: 桌面宿主共用的文件日志边界；收集主进程与子进程诊断，不接收凭据。
+ * [INPUT]: 依赖 Electron 用户数据目录、文件系统、可失效的控制台输出与受校验的 IPC。
+ * [OUTPUT]: 提供优先落盘的分来源日志、轮转与诊断；控制台管道断开不影响业务回调。
+ * [POS]: 桌面宿主共用的日志边界；隔离同步与异步输出断管，不接管其他未捕获异常。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
@@ -39,6 +39,9 @@ interface LogState {
 let state: LogState | null = null
 // 接管前的控制台方法：运行时输出经日志模块回显时用它们，避免被接管后的 console 再记一次
 const original = { log: console.log, info: console.info, warn: console.warn, error: console.error }
+type ConsoleStream = 'stdout' | 'stderr'
+const disconnectedConsoleStreams = new Set<ConsoleStream>()
+let loggingHooksInstalled = false
 
 /**
  * 日志放在应用数据目录下的 logs/，三个平台一致，也不进 ~/Library/Logs 这类系统日志收集范围：
@@ -74,9 +77,14 @@ export function setupLogging(directory = defaultLogsDirectory(), options: { maxB
   let size = 0
   try { size = statSync(file).size } catch { /* 还没有日志文件 */ }
   state = { directory, file, size, maxBytes: options.maxBytes ?? MAX_LOG_BYTES, history: options.history ?? LOG_HISTORY, failed: false }
-  captureConsole()
-  // 只观察不接管：Electron 对主进程未捕获异常的默认处理（弹框）保持不变
-  process.on('uncaughtExceptionMonitor', (error, origin) => writeLog('error', 'main', `${origin}: ${describe(error)}`))
+  if (!loggingHooksInstalled) {
+    // 外部启动器退出后，继承的管道可能同步抛错，也可能异步发出 error；两条路径都只停用失效的输出。
+    for (const stream of ['stdout', 'stderr'] as const) process[stream].on('error', error => onConsoleError(stream, error))
+    captureConsole()
+    // 只观察不接管：Electron 对其他主进程未捕获异常的默认处理（弹框）保持不变。
+    process.on('uncaughtExceptionMonitor', (error, origin) => writeLog('error', 'main', `${origin}: ${describe(error)}`))
+    loggingHooksInstalled = true
+  }
   writeLog('info', 'main', `MonkeyAI ${app.getVersion()} starting on ${process.platform} ${process.arch}, electron ${process.versions.electron}, node ${process.versions.node}`)
 }
 
@@ -115,7 +123,7 @@ export function writeLog(level: LogLevel, source: LogSource, message: string): v
     state.failed = false
   } catch (error) {
     // 磁盘满或目录被删：只报一次，不刷屏，也不能因为日志写不进去影响应用
-    if (!state.failed) original.error(`[logging] cannot write ${state.file}: ${(error as Error).message}`)
+    if (!state.failed) echoConsole('error', [`[logging] cannot write ${state.file}: ${(error as Error).message}`])
     state.failed = true
   }
 }
@@ -131,18 +139,36 @@ function rotate(): void {
     }
     if (existsSync(file)) renameSync(file, `${file}.1`)
   } catch (error) {
-    original.error(`[logging] cannot rotate ${file}: ${(error as Error).message}`)
+    echoConsole('error', [`[logging] cannot rotate ${file}: ${(error as Error).message}`])
   }
   state.size = 0
 }
 
-/** console.* 同时写文件并原样输出到原控制台，开发时终端里照旧能看到 */
+/** 只处理控制台管道失效；不在这里再次写日志，避免磁盘与 stderr 同时失效时递归。 */
+function onConsoleError(stream: ConsoleStream, error: unknown): void {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  if (code !== 'EPIPE' && code !== 'ERR_STREAM_DESTROYED' && code !== 'ERR_STREAM_WRITE_AFTER_END') throw error
+  disconnectedConsoleStreams.add(stream)
+}
+
+/** 控制台只是文件日志的附加回显；失效后不再向该流写入，另一条流仍可正常使用。 */
+function echoConsole(method: keyof typeof original, args: unknown[]): void {
+  const stream = method === 'warn' || method === 'error' ? 'stderr' : 'stdout'
+  const output = process[stream]
+  if (disconnectedConsoleStreams.has(stream) || output.destroyed || output.writableEnded) return
+  try {
+    original[method].apply(console, args)
+  } catch (error) {
+    onConsoleError(stream, error)
+  }
+}
+
+/** console.* 先写文件，再原样回显；开发时终端里照旧能看到。 */
 function captureConsole(): void {
   const wrap = (method: 'log' | 'info' | 'warn' | 'error', level: LogLevel) => {
-    const base = original[method]
     console[method] = (...args: unknown[]) => {
-      base.apply(console, args)
       writeLog(level, 'main', format(...args))
+      echoConsole(method, args)
     }
   }
   wrap('log', 'info')
@@ -169,8 +195,8 @@ export function runtimeOutputLogger(stream: 'stdout' | 'stderr', fallback: LogSo
     const line = raw.trimEnd()
     if (!line) return
     const { source, message } = classify(line, fallback)
-    original.log(`[${source}] ${message}`)
     writeLog(stream === 'stderr' && source === 'main' ? 'warn' : 'info', source, message)
+    echoConsole('log', [`[${source}] ${message}`])
   }
   return {
     write(chunk) {
