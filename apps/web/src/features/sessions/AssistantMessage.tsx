@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与执行过程；工具行固定单行，展开显示实际结果。
+ * [OUTPUT]: 带已验证文件引用的正文与执行过程；工具行固定单行，纯思考标题不重复显示运行节点。
  * [POS]: 会话消息展示，保留执行过程的自动展开与手动折叠状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,8 +132,8 @@ function ExecutionTrace({
           ) : (
             calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>
           ))}
-        {/* 收起时挂和步骤列表里同一个静态节点：整屏唯一在动的是输入框上方的状态行 */}
-        {active && !open && (
+        {/* 带工具的执行段收起时保留运行节点；纯思考已有标题和回复末尾的活动行，不再在预览后重复标记。 */}
+        {active && !open && !pureThought && (
           <span className="execution-running" role="status" aria-label={t('status.running')}>
             <span className="running-node" />
           </span>

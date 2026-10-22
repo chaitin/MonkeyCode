@@ -297,7 +297,7 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   const detail = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-detail')
   const trigger = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary')
 
-  // 执行中也默认收起：原始思考流没有信息量，只留「正在思考」和静态的进行中节点；点开后正文内联，不套第二层折叠，也不重复显示首行预览
+  // 执行中也默认收起：只留「正在思考」和最新预览，不在末尾重复运行节点；点开后正文内联，不套第二层折叠，也不重复显示首行预览
   const streamingTree = f.assistant({ parts, toolCalls: {}, running: true, streaming: true })
   const streamingTrace = elements(streamingTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   const renderStreaming = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })
@@ -305,7 +305,7 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   assert.equal(collapsedStreaming.props.open, false)
   assert.equal(label(collapsedStreaming).props.children, 'session.thoughtStreaming')
   assert.equal(trigger(collapsedStreaming).props.title, 'session.thoughtExpand')
-  assert.equal(elements(collapsedStreaming).some((node) => node.props?.className === 'running-node'), true)
+  assert.equal(elements(collapsedStreaming).some((node) => node.props?.className === 'running-node'), false)
   assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Markdown'), false)
   // 进行中收起时副标题位露出最新的一截：只写"正在思考"，长时间思考像是卡住了
   const preview = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-thought-preview')
