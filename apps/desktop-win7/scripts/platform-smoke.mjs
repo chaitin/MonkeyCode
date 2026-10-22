@@ -44,7 +44,9 @@ app.on('window-all-closed',()=>{});
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(test) { const end=Date.now()+7000; while(!test()) { if(Date.now()>end) throw new Error('Native fixture timeout'); await delay(15); } }
 let owner,server,terminal,previews,phase='startup';
-setTimeout(()=>{console.error('Legacy platform timeout: '+phase);app.exit(2)},30000).unref();
+// 各阶段自身有时间上限（HTML render 的内部 settle 截止 20s + 3 次截图重试），
+// 外层只做兜底。30s 会在这个预算走完前先杀进程，报出看不出原因的「timeout: render」。
+setTimeout(()=>{console.error('Legacy platform timeout: '+phase);app.exit(2)},60000).unref();
 app.whenReady().then(async()=>{
   app.dock?.hide();
   let title='first',requests=0,failedClosed=false;
@@ -158,7 +160,8 @@ try {
   let output=''
   child.stdout.on('data',data=>{output+=data;process.stdout.write(data)})
   child.stderr.on('data',data=>{output+=data;process.stderr.write(data)})
-  const timer=setTimeout(()=>child.kill('SIGKILL'),45_000)
+  // 必须晚于子进程内的 60s 看门狗，否则杀掉时拿不到它自己打印的阶段名
+  const timer=setTimeout(()=>child.kill('SIGKILL'),75_000)
   try { const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve)});assert.equal(code,0,output);assert.match(output,/WIN7_PLATFORM_OK/) }
   finally { clearTimeout(timer) }
 } finally { rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100}) }
