@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实分区命名、现代平台适配、临时存储目录与 Electron 协议替身。
- * [OUTPUT]: 验证短路径、保留数据的分区迁移、设备隔离和两版目录清理。
+ * [INPUT]: 依赖真实分区命名、CSP、现代平台适配、临时存储目录与 Electron 协议替身。
+ * [OUTPUT]: 验证分区迁移与清理，以及实际页面响应的开发脚本授权和控制面来源。
  * [POS]: 远程窗口的浏览器存储和网络策略回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,15 @@ import { join, win32 } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
+function loadSource(path, dependencies = {}) {
+  const compiled = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const module = { exports: {} }
+  new Function('require', 'exports', 'module', compiled)(name => name in dependencies ? dependencies[name] : require(name), module.exports, module)
+  return module.exports
+}
+const security = loadSource('../src/main/web-security.ts')
 const code = ts.transpileModule(readFileSync(new URL('../src/main/device-session.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
@@ -30,26 +39,28 @@ function fixture(t, existingRoot) {
   if (!existingRoot) t.after(() => rmSync(root, { recursive: true, force: true }))
   const partitions = new Map(), calls = []
   const electron = {
-    app: { getPath: name => { assert.equal(name, 'sessionData'); return root } },
+    app: { isPackaged: false, getPath: name => { assert.equal(name, 'sessionData'); return root } },
     net: { fetch: async () => new Response('') },
     session: {
       fromPartition(key) {
-        if (!partitions.has(key)) partitions.set(key, {
-          key, protocol: { handle() {} }, fetch: async () => new Response(''),
-          closeAllConnections: async () => { calls.push([key, 'connections']) },
-          clearStorageData: async () => { calls.push([key, 'storage']) },
-          clearCache: async () => { calls.push([key, 'cache']) },
-        })
+        if (!partitions.has(key)) {
+          const handlers = new Map()
+          partitions.set(key, {
+            key, handlers, protocol: { handle: (scheme, handler) => handlers.set(scheme, handler) }, fetch: async () => new Response(''),
+            closeAllConnections: async () => { calls.push([key, 'connections']) },
+            clearStorageData: async () => { calls.push([key, 'storage']) },
+            clearCache: async () => { calls.push([key, 'cache']) },
+          })
+        }
         return partitions.get(key)
       },
     },
   }
   const platform = modernPlatformFixture(electron)
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === '../platform' ? platform : name === './web-security' ? {
-    WEB_SCHEME: 'app', resolveWebResource: async () => ({ status: 404 }), isTrustedNavigation: () => false,
-  } : name === './design-csp' ? { webContentCsp: () => "default-src 'self'; script-src 'self'" } : require(name), module.exports, module)
-  return { root, partitions, calls, ...module.exports }
+  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === '../platform' ? platform : name === './web-security' ? security
+    : name === './design-csp' ? loadSource('../src/main/design-csp.ts') : require(name), module.exports, module)
+  return { root, partitions, calls, electron, ...module.exports }
 }
 
 const sha = value => createHash('sha256').update(value).digest('hex')
@@ -113,14 +124,74 @@ test('remote UI storage isolates server, account and machine while retaining a t
 
 test('CSP permits only the selected control origin and keeps script restrictions', t => {
   const { remoteWindowCsp } = fixture(t)
-  const html = `<meta http-equiv="Content-Security-Policy" content="script-src 'self'; connect-src 'self' http://127.0.0.1:*">`
+  const policy = "script-src 'self'; img-src https://connect-src.cdn.test; connect-src 'self' http://127.0.0.1:*"
   for (const [http, ws] of [['http', 'ws'], ['https', 'wss']]) {
-    const modified = remoteWindowCsp(html, `${http}://control.test:9443/deployment`)
-    assert.equal(modified, html.replace("connect-src 'self' http://127.0.0.1:*", `connect-src 'self' http://127.0.0.1:* ${http}://control.test:9443 ${ws}://control.test:9443`))
+    const modified = remoteWindowCsp(policy, `${http}://control.test:9443/deployment`)
+    assert.equal(modified, policy.replace("connect-src 'self' http://127.0.0.1:*", `connect-src 'self' http://127.0.0.1:* ${http}://control.test:9443 ${ws}://control.test:9443`))
   }
   for (const invalid of ['ftp://control.test', 'file:///control.test', 'ws://control.test', 'https://user:pass@control.test', 'http://user:pass@control.test']) {
-    assert.throws(() => remoteWindowCsp(html, invalid), /Invalid remote server/)
+    assert.throws(() => remoteWindowCsp(policy, invalid), /Invalid remote server/)
   }
+})
+
+test('development responses authorize the actual React preamble without enabling arbitrary inline scripts', async t => {
+  const f = fixture(t)
+  const webRequire = createRequire(new URL('../../web/package.json', import.meta.url))
+  const react = (await import(webRequire.resolve('@vitejs/plugin-react'))).default
+  const preamble = react.preambleCode.replace('__BASE__', '/')
+  let html
+  f.electron.net.fetch = async (request, init) => {
+    assert.equal(init.credentials, 'omit')
+    if (request.url.startsWith('http://localhost:5180/')) {
+      assert.equal(init.cache, 'no-store')
+      assert.equal(init.headers.get('If-None-Match'), null)
+      assert.equal(init.headers.get('If-Modified-Since'), null)
+    } else assert.equal(init.cache, undefined)
+    return new Response(html, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-cache', 'ETag': '"vite-page"' } })
+  }
+  const selected = f.deviceSession('account-a', target, 'https://control.test:9443/deployment', f.root, 'http://localhost:5180')
+  for (const [path, newline] of [['/', '\n'], ['/sessions/test', '\r\n']]) {
+    html = `<script type="module">${preamble.replaceAll('\n', newline)}</script><script type="module" src="/@vite/client"></script>`
+    const response = await selected.handlers.get('http')(new Request(`http://localhost:5180${path}`, {
+      headers: { Accept: 'text/html', 'If-None-Match': '"cached-page"', 'If-Modified-Since': 'Wed, 21 Oct 2026 12:00:00 GMT' },
+    }))
+    const policy = response.headers.get('Content-Security-Policy')
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(response.headers.get('ETag'), null)
+    const hash = createHash('sha256').update(preamble).digest('base64')
+    assert.ok(policy.includes(`'sha256-${hash}'`), 'the returned CSP must authorize the injected preamble')
+    const scripts = policy.split(';').find(value => value.trim().startsWith('script-src '))
+    assert.doesNotMatch(scripts, /unsafe-inline|unsafe-eval/)
+    assert.match(policy, /connect-src[^;]* https:\/\/control\.test:9443 wss:\/\/control\.test:9443/)
+    assert.equal(await response.text(), html)
+  }
+  const external = await selected.handlers.get('http')(new Request('http://untrusted.test/'))
+  assert.equal(external.headers.get('Content-Security-Policy'), null)
+})
+
+test('packaged HTML keeps strict scripts and updates the actual response header when the server changes', async t => {
+  const f = fixture(t), html = '<script>window.untrustedInline = true</script><p>connect-src is page text</p>'
+  writeFileSync(join(f.root, 'index.html'), html)
+  f.electron.net.fetch = async () => new Response(html, { headers: { 'Content-Type': 'text/html', 'Content-Length': '1', 'Content-Encoding': 'gzip' } })
+  const selected = f.deviceSession('account-a', target, 'https://control.test', f.root, 'http://localhost:5180')
+  for (const server of ['https://control.test', 'http://changed.test:9443']) {
+    assert.equal(f.deviceSession('account-a', target, server, f.root), selected)
+    const response = await selected.handlers.get('app')(new Request('app://monkeyai/sessions/test'))
+    const policy = response.headers.get('Content-Security-Policy')
+    assert.equal(policy.split(';').find(value => value.trim().startsWith('script-src ')).trim(), "script-src 'self'")
+    assert.ok(policy.includes(`${server} ${server.replace('http', 'ws')}`))
+    if (server.includes('changed')) assert.doesNotMatch(policy, /control\.test/)
+    assert.equal(response.headers.get('Content-Length'), null)
+    assert.equal(response.headers.get('Content-Encoding'), null)
+    assert.equal(await response.text(), html, 'CSP updates must not rewrite the page body')
+  }
+})
+
+test('packaged applications never install the development HTTP interceptor', t => {
+  const f = fixture(t)
+  f.electron.app.isPackaged = true
+  const selected = f.deviceSession('account-a', target, 'https://control.test', f.root, 'http://localhost:5180')
+  assert.deepEqual([...selected.handlers.keys()], ['app'])
 })
 
 test('account removal clears opened targets even before Chromium writes a partition directory', async t => {

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实 Electron、对应平台、设备 session、页面协议和临时 profile。
- * [OUTPUT]: 验证重启及旧分区迁移后的 IndexedDB、账号清理、CSP 与 HTTP/WS 访问。
+ * [INPUT]: 依赖真实 Electron、Vite/React、对应平台、设备 session、页面协议和临时 profile。
+ * [OUTPUT]: 验证存储迁移与清理、响应头 CSP、HTTP/WS，以及 React 开发页面加载与热更新。
  * [POS]: 远程窗口存储的原生冒烟；不读取用户账号，不连接真实控制面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,29 +8,32 @@ import { writeModernPlatform } from './modern-platform-fixture.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { ErrorCode } from '@monkeyai/protocol'
 import { electronEnvironment } from './electron-environment.mjs'
+import { createServer as createViteServer } from 'vite'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
 const legacy = process.argv.includes('--legacy')
 const electronRequire = legacy ? createRequire(new URL('../../desktop-win7/package.json', import.meta.url)) : require
-const dir = mkdtempSync(join(tmpdir(), 'monkeyai-device-session-'))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'monkeyai-device-session-')))
 if (legacy) {
   await electronRequire('esbuild').build({ stdin: { contents: `import './apps/desktop-win7/src/compat/install.ts'; import './apps/desktop-win7/src/adapters/install.ts'; export { desktopPlatform } from './apps/desktop/src/platform/index.ts';`, resolveDir: fileURLToPath(new URL('../../../', import.meta.url)), loader: 'ts' }, outfile: join(dir, 'platform.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node16.17', external: ['electron'], logLevel: 'warning' })
 } else writeModernPlatform(dir)
 const profile = join(dir, 'profile'), web = join(dir, 'web')
 mkdirSync(profile); mkdirSync(web)
-const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'"><script src="/operations.js"></script><title>设备窗口测试</title><p>device window</p>`
+const html = `<!doctype html><html><head><meta charset="utf-8"><script src="/operations.js"></script><title>设备窗口测试</title></head><body><p>device window</p></body></html>`
 writeFileSync(join(web, 'index.html'), html)
 const sources = Object.fromEntries(Object.entries({
   errors: '../../../packages/protocol/src/errors.ts',
   devices: '../../../packages/protocol/src/devices.ts',
   security: '../src/main/web-security.ts',
+  designCsp: '../src/main/design-csp.ts',
+  sharedCsp: '../../../packages/host-bridge/src/design-csp.ts',
   sessions: '../src/main/device-session.ts',
   storage: '../../web/src/services/acp/operation-storage.ts',
   database: '../../web/src/services/acp/record-database.ts',
@@ -57,7 +60,27 @@ const browserBundle = `(() => {
 new Script(browserBundle)
 writeFileSync(join(web, 'operations.js'), browserBundle)
 
-writeFileSync(join(dir, 'main.cjs'), `
+// 使用真实 Vite 变换与 React Refresh，避免手写 preamble 掩盖插件注入顺序问题。
+const webRequire = createRequire(new URL('../../web/package.json', import.meta.url))
+const react = (await import(webRequire.resolve('@vitejs/plugin-react'))).default
+const probeSource = label => `import { useState } from 'react';
+export default function Probe() { const [count, setCount] = useState(0); return <button id="react-probe" onClick={() => setCount(count + 1)}>${label} {count}</button>; }`
+writeFileSync(join(web, 'Probe.tsx'), probeSource('ready'))
+writeFileSync(join(web, 'probe-entry.tsx'), `import { createRoot } from 'react-dom/client'; import Probe from './Probe'; createRoot(document.getElementById('react-root')).render(<Probe />);`)
+const vite = await createViteServer({
+  configFile: false, root: web, cacheDir: join(dir, 'vite-cache'), logLevel: 'error',
+  resolve: { alias: Object.fromEntries(['react', 'react-dom'].map(name => [name, join(webRequire.resolve(`${name}/package.json`), '..')])) },
+  plugins: [react(), { name: 'smoke-react-entry', transformIndexHtml: () => [
+    { tag: 'div', attrs: { id: 'react-root' }, injectTo: 'body' },
+    { tag: 'script', attrs: { type: 'module', src: '/probe-entry.tsx' }, injectTo: 'body' },
+  ] }],
+  server: { host: '127.0.0.1', port: 0, fs: { allow: [web, fileURLToPath(new URL('../../../', import.meta.url))] } },
+})
+try {
+  await vite.listen()
+  const viteUrl = vite.resolvedUrls.local[0]
+
+  writeFileSync(join(dir, 'main.cjs'), `
 const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
 const { createHash } = require('node:crypto');
@@ -78,6 +101,8 @@ function load(name) {
     if (id === './errors.ts') return errors;
     if (id === '@monkeyai/protocol') return { ...errors, ...load('devices') };
     if (id === './web-security') return load('security');
+    if (id === './design-csp') return load('designCsp');
+    if (id === '@monkeyai/host-bridge') return load('sharedCsp');
     return require(id);
   }, module.exports, module);
   return module.exports;
@@ -92,11 +117,18 @@ async function open(account, device, devUrl, serverUrl = 'https://control.test:9
   const hash = value => createHash('sha256').update(value).digest('hex');
   migrations.set(isolated.getStoragePath(), require('node:path').join(app.getPath('sessionData'), 'Partitions', 'monkeyai-device-' + hash(account) + '-' + hash(load('devices').deviceKey(device))));
   const win = new BrowserWindow({ show: false, webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  win.smokeMessages = [];
+  win.webContents.on('console-message', (...args) => { const [event, _level, message, line, source] = args; win.smokeMessages.push((event.message ?? message) + ' (' + (event.sourceId ?? source) + ':' + (event.lineNumber ?? line) + ')'); });
   windows.push(win);
   await win.loadURL(devUrl || 'app://monkeyai/');
-  const policy = await win.webContents.executeJavaScript(${JSON.stringify('document.querySelector(\'meta[http-equiv="Content-Security-Policy"]\').content')});
+  // 使用新 URL 读取完整响应，避免旧内核的 304 响应没有 CSP 头。
+  const policy = await win.webContents.executeJavaScript(${JSON.stringify('fetch(location.href + "?cspSmoke=" + Date.now()).then(response => response.headers.get("Content-Security-Policy"))')});
+  assert.equal(typeof policy, 'string', 'page response must include CSP: ' + (devUrl || 'app://monkeyai/'));
   assert.ok(policy.includes(new URL(serverUrl).origin + ' ' + new URL(serverUrl).origin.replace('http', 'ws')));
-  assert.match(policy, /script-src 'self'/);
+  const scripts = policy.split(';').find(value => value.trim().startsWith('script-src ')).trim();
+  assert.match(scripts, /^script-src 'self'/);
+  assert.doesNotMatch(scripts, /unsafe-inline|unsafe-eval/);
+  if (!devUrl) assert.equal(scripts, "script-src 'self'");
   return win;
 }
 const read = win => win.webContents.executeJavaScript('localStorage.getItem("draft")');
@@ -113,11 +145,16 @@ const writeOperation = (win, device) => {
   const entry = { version: 1, key: '', operationId, target, method: 'session/new', params: { cwd: '', _meta: { operationId } }, createdAt: 1, state: 'pending' };
   return win.webContents.executeJavaScript('(() => { const entry = ' + JSON.stringify(entry) + '; entry.key = window.operationKey(entry.target, entry.operationId); return window.operationStorage.put(entry); })()');
 };
+const waitForProbe = async (win, expected) => {
+  try { await win.webContents.executeJavaScript('new Promise((resolve, reject) => { const timeout = setTimeout(() => { clearInterval(poll); reject(new Error("React probe timeout")); }, 5000); const poll = setInterval(() => { if (document.getElementById("react-probe")?.textContent === ' + JSON.stringify(expected) + ') { clearTimeout(timeout); clearInterval(poll); resolve(true); } }, 20); })'); }
+  catch (error) { throw new Error('Expected ' + expected + ': ' + win.smokeMessages.join(' | ') + ' | ' + await win.webContents.executeJavaScript('document.body.innerText'), { cause: error }); }
+};
 app.whenReady().then(async () => {
   app.dock?.hide();
   try {
     if (phase === 'seed') {
       const first = await open('account-a', target);
+      assert.equal(await first.webContents.executeJavaScript('(() => { const script = document.createElement("script"); script.textContent = "window.untrustedInline = true"; document.head.appendChild(script); return typeof window.untrustedInline; })()'), 'undefined');
       await write(first, 'first draft');
       await writeOperation(first, target);
       await writeUpload(first, target);
@@ -134,6 +171,16 @@ app.whenReady().then(async () => {
       await writeOperation(otherAccount, target);
       await writeUpload(otherAccount, target);
       assert.equal(await read(first), 'first draft');
+      const reactWindow = await open('account-react', target, ${JSON.stringify(viteUrl)});
+      await waitForProbe(reactWindow, 'ready 0');
+      assert.equal(await reactWindow.webContents.executeJavaScript('typeof window.$RefreshReg$'), 'function');
+      await reactWindow.webContents.executeJavaScript('document.getElementById("react-probe").click()');
+      await waitForProbe(reactWindow, 'ready 1');
+      require('node:fs').writeFileSync(${JSON.stringify(join(web, 'Probe.tsx'))}, ${JSON.stringify(probeSource('updated'))});
+      await waitForProbe(reactWindow, 'updated 1');
+      assert.equal(await reactWindow.webContents.executeJavaScript('(() => { const script = document.createElement("script"); script.textContent = "window.untrustedInline = true"; document.head.appendChild(script); return typeof window.untrustedInline; })()'), 'undefined');
+      await reactWindow.loadURL(${JSON.stringify(new URL('/sessions/csp-smoke', viteUrl).href)});
+      await waitForProbe(reactWindow, 'updated 0');
       const server = createServer((req, res) => {
         if (req.url === '/operations.js') { res.setHeader('Content-Type', 'application/javascript'); res.end(${JSON.stringify(browserBundle)}); return; }
         res.setHeader('Access-Control-Allow-Origin', '*');
@@ -190,16 +237,20 @@ app.whenReady().then(async () => {
 }).then(() => { process.stdout.write('device-session ' + phase + ' passed\\n'); app.quit(); }).catch(error => { process.stderr.write(String(error.stack || error) + '\\n'); app.exit(1); });
 `)
 
-try {
   new Script(readFileSync(join(dir, 'main.cjs'), 'utf8'));
   for (const phase of ['seed', 'migrate', 'clear']) {
     // 上一进程已退出，换回旧目录名；下一进程必须搬迁真实数据库并读回未确认记录。
     if (phase === 'migrate') for (const [current, previous] of JSON.parse(readFileSync(join(dir, 'migrations.json'), 'utf8'))) renameSync(current, previous)
     const child = spawn(electronRequire('electron'), [join(dir, 'main.cjs'), phase], { env: electronEnvironment(), stdio: 'inherit' })
-    const timer = setTimeout(() => child.kill(), 30_000)
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; child.kill() }, 30_000)
     try {
       const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve) })
+      assert.equal(timedOut, false, `device-session ${phase} timed out`)
       assert.equal(code, 0, `device-session ${phase} failed`)
     } finally { clearTimeout(timer) }
   }
-} finally { rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) }
+} finally {
+  await vite.close()
+  rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+}
