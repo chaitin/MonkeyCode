@@ -21,7 +21,7 @@ import { CanvasNavigation } from './CanvasNavigation'
 import { CanvasRecentResults } from './CanvasRecentResults'
 import { CanvasGroupCard } from './CanvasGroupCard'
 import { ProductionSourceChanges } from './ProductionSourceChanges'
-import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, createCanvasGroup, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes, type CanvasRect } from './canvas-groups'
+import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, createCanvasGroup, groupBreadcrumbAvoidance, groupBreadcrumbChromeEdges, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes, type CanvasRect, type GroupBreadcrumbObstacle } from './canvas-groups'
 import { canvasContextActions, canvasNodeFile, revealContainerLabel } from './canvas-context-menu'
 import { canHandleCanvasWheel } from './canvas-wheel'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
@@ -500,6 +500,49 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const [groupLocation, setGroupLocation] = useState<{ sessionId: string; id: string }>()
   const activeGroupId = groupLocation?.sessionId === sessionId ? groupLocation.id : undefined
   const activeGroup = document?.nodes.find(node => node.id === activeGroupId && node.type === 'group')
+  const [breadcrumbAvoidance, setBreadcrumbAvoidance] = useState<{ minLeft: number; maxWidth: number } | null>(null)
+  const breadcrumbNaturalWidth = useRef(0)
+  useLayoutEffect(() => {
+    const crumb = breadcrumb.current
+    const frame = viewport.current
+    breadcrumbNaturalWidth.current = 0
+    if (!activeGroup || !crumb || !frame) {
+      setBreadcrumbAvoidance(current => current === null ? current : null)
+      return
+    }
+    const scope = crumb.closest('.design-session-canvas') ?? crumb.closest('.design-canvas') ?? crumb.ownerDocument
+    const apply = () => {
+      const nav = breadcrumb.current
+      const box = viewport.current
+      if (!nav || !box) return
+      const frameBox = box.getBoundingClientRect()
+      const navBox = nav.getBoundingClientRect()
+      if (frameBox.width <= 0 || navBox.width <= 0) return
+      const title = nav.querySelector('strong span')
+      const titleClipped = title instanceof HTMLElement && title.scrollWidth > title.clientWidth + 1
+      if (!nav.classList.contains('is-avoiding-surface') || !titleClipped) breadcrumbNaturalWidth.current = navBox.width
+      const naturalWidth = breadcrumbNaturalWidth.current
+      if (naturalWidth <= 0) return
+      const obstacles: GroupBreadcrumbObstacle[] = []
+      for (const element of scope.querySelectorAll<HTMLElement>('.design-surface-switch:not([hidden]), .design-canvas-navigation')) {
+        const bounds = element.getBoundingClientRect()
+        obstacles.push({ kind: element.classList.contains('design-surface-switch') ? 'switch' : 'navigation', top: bounds.top, bottom: bounds.bottom, left: bounds.left - frameBox.left, right: bounds.right - frameBox.left, width: bounds.width, height: bounds.height })
+      }
+      const edges = groupBreadcrumbChromeEdges(frameBox.width, navBox.top, navBox.bottom, obstacles)
+      const avoidance = groupBreadcrumbAvoidance({ frameWidth: frameBox.width, naturalWidth, switchRight: edges.switchRight, rightLimit: edges.rightLimit })
+      setBreadcrumbAvoidance(current => {
+        if (!avoidance) return current === null ? current : null
+        return current && current.minLeft === avoidance.minLeft && current.maxWidth === avoidance.maxWidth ? current : avoidance
+      })
+    }
+    apply()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(apply)
+    observer.observe(frame)
+    observer.observe(crumb)
+    for (const element of scope.querySelectorAll<HTMLElement>('.design-surface-switch:not([hidden]), .design-canvas-navigation')) observer.observe(element)
+    return () => observer.disconnect()
+  }, [activeGroup?.id])
   const scopeNodes = useMemo(() => canvasScopeNodes(document?.nodes ?? [], activeGroupId), [document, activeGroupId])
   const scopeInput = activeGroupId ? { groupId: activeGroupId } : {}
   const parentGroupView = useRef<{ sessionId: string; offset: Point; scale: number } | null>(null)
@@ -2440,7 +2483,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           setNodeContextMenu(undefined)
           begin(event, 'marquee')
         }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { const current = interactionRef.current; if (current?.pointerId === event.pointerId && current.lastClient && ['move', 'resize', 'rotate'].includes(current.kind)) finish({ type: 'pointercancel', pointerId: event.pointerId, clientX: current.lastClient.x, clientY: current.lastClient.y }); else releaseGesture(event.pointerId) }} onWheel={zoom}>
-        {activeGroup && <nav ref={breadcrumb} className={'design-canvas-group-breadcrumb' + (leaveGroupDrop ? ' is-group-leave-target' : '')} aria-label="分组导航" onPointerDown={event => event.stopPropagation()}>
+        {activeGroup && <nav ref={breadcrumb} className={'design-canvas-group-breadcrumb' + (leaveGroupDrop ? ' is-group-leave-target' : '') + (breadcrumbAvoidance ? ' is-avoiding-surface' : '')} style={breadcrumbAvoidance ? { '--group-breadcrumb-min-left': `${breadcrumbAvoidance.minLeft}px`, '--group-breadcrumb-max-width': `${breadcrumbAvoidance.maxWidth}px` } as CSSProperties : undefined} aria-label="分组导航" onPointerDown={event => event.stopPropagation()}>
           <button type="button" onClick={leaveGroup} title="返回主画布">主画布</button>
           <span className="design-canvas-group-breadcrumb-separator" aria-hidden="true">/</span>
           <strong aria-current="location" title={activeGroup.title || '未命名分组'}><HugeiconsIcon icon={FolderOpenIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{activeGroup.title || '未命名分组'}</span></strong>
