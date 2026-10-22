@@ -691,6 +691,44 @@ test('a clear custom duration can shorten an existing 180-second target to 60 se
   }
 })
 
+test('changing 68 seconds to 60 then accepting 68 uses one bound conflict question and survives restart', async t => {
+  const f = await fixture(t)
+  await createStoryboards(f); await recommend(f, 68000, 68000)
+  await confirm(f, 'duration', () => '60s')
+  assert.equal(f.current().production!.targetDurationMs, 60000)
+  assert.ok(((await f.call('read')).recovery as any).duration_conflict)
+  const prepared = await f.revise('prepare_confirmation', { confirmation_kind: 'duration' })
+  const pending = f.current().production!.confirmation!
+  assert.deepEqual((prepared.next_action as any).arguments.questions, pending.questions)
+  assert.equal((prepared.next_action as any).tool, 'AskUserQuestion')
+  assert.ok(pending.questions[0]!.options.some(option => option.label === '保留 60 秒，讨论取舍'))
+  f.restart()
+  assert.deepEqual(((await f.call('read')).next_action as any).arguments.questions, pending.questions)
+  await f.call('answer_confirmation', { confirmation_id: pending.id, expected_revision: pending.revision, answers: pending.questions.map(question => ({ header: question.header, question: question.question, selected: ['68 秒'] })) }, true)
+  f.restart()
+  const read = await f.call('read')
+  assert.equal(f.current().production!.targetDurationMs, 68000)
+  assert.equal(f.current().production!.confirmation, undefined)
+  assert.equal((read.recovery as any).duration_conflict, undefined)
+  assert.notEqual((read.next_action as any)?.tool, 'AskUserQuestion')
+  assert.notEqual((read.next_action as any)?.arguments.confirmation_kind, 'duration')
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+})
+
+test('keeping the shorter duration for discussion consumes the question without deleting content or immediately asking again', async t => {
+  const f = await fixture(t)
+  await createStoryboards(f, 60000); await recommend(f, 68000, 68000)
+  const jobs = structuredClone(f.current().production!.jobs)
+  await confirm(f, 'duration', () => '保留 60 秒，讨论取舍')
+  const read = await f.call('read')
+  assert.equal(f.current().production!.targetDurationMs, 60000)
+  assert.equal(f.current().production!.confirmation, undefined)
+  assert.deepEqual(f.current().production!.jobs, jobs)
+  assert.notEqual((read.next_action as any)?.tool, 'AskUserQuestion')
+  assert.notEqual((read.next_action as any)?.arguments.confirmation_kind, 'duration')
+  assert.deepEqual(f.counts(), { images: 0, submissions: 0, resumes: 0 })
+})
+
 test('storyboard UI can prepare and save all real ratio choices without authorizing generation or other confirmation kinds', async t => {
   const f = await fixture(t)
   f.videoConfig.params = [{ name: 'aspect_ratio', type: 'string', choices: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] }, { name: 'resolution', type: 'string', choices: ['720P'] }]

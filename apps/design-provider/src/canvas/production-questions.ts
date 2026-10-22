@@ -54,7 +54,7 @@ export function buildProductionConfirmation(root: TextCanvasNode, document: Canv
     if (!estimate.recommendation) fail('production_duration_recommendation_required')
     if (estimate.provisional) fail('production_duration_script_required')
     const recommendation = estimate.recommendation!
-    return { kind, questions: [q('目标片长', `${estimate.targetTooShort ? `当前${production.targetDurationMs! / 1000}秒放不下完整内容，建议改为` : '按完整剧本估计，建议整片'}${recommendation.recommendedDurationMs / 1000}秒，是否采用？`, [{ label: `${recommendation.recommendedDurationMs / 1000} 秒`, description: '' }, { label: '暂不确认', description: '' }])] }
+    return { kind, questions: [q('目标片长', `${estimate.targetTooShort ? `当前${production.targetDurationMs! / 1000}秒放不下完整内容，建议改为` : '按完整剧本估计，建议整片'}${recommendation.recommendedDurationMs / 1000}秒，是否采用？`, [{ label: `${recommendation.recommendedDurationMs / 1000} 秒`, description: '' }, ...(estimate.targetTooShort ? [{ label: `保留 ${production.targetDurationMs! / 1000} 秒，讨论取舍`, description: '不改目标、不自动删改剧情；先说明需要调整的内容。' }] : []), { label: '暂不确认', description: '' }])] }
   }
   if (kind === 'image_review') {
     const jobs = production.jobs.filter(job => execution.review_image_job_ids.includes(job.id))

@@ -130,6 +130,13 @@ test('shared confirmation and persistence rules preserve decisions without proje
   for (const pattern of [/required_arguments.*不是工具参数.*arguments加真实所需字段/, /原样AskUserQuestion/, /Host先可信保存真实回答再返回/, /回答后read继续/, /取消、拒绝、暂缓或自定义修改.*不循环重问/, /Agent不调用answer_confirmation\/approve\/set_duration/, /此工具不负责新媒体生成；生成图片或视频使用通用媒体工具/, /expected_revision/, /expected_source_content/, /expected_content/, /并发冲突重读/, /remove_job_ids不删除实际媒体/]) assert.match(shared, pattern)
 })
 
+test('duration changes use one host-bound decision instead of a separate tradeoff question followed by confirmation', () => {
+  const shared = compact(protocol)
+  assert.match(shared, /时长延长与内容取舍只用.*prepare_confirmation\(confirmation_kind=duration\).*同一道题/)
+  assert.match(shared, /由Host一次保存.*不另拟.*普通问题后再问一次/)
+  assert.match(shared, /目标已保存且可容纳内容就继续，不再确认相同目标/)
+})
+
 test('pausing ends only the current execution and allows the same workflow to start again', () => {
   for (const definition of [storyboard]) {
     for (const entry of steps(definition).filter(step => step.id !== 'pause')) assert.equal(entry.transitions.manual.paused, 'pause')

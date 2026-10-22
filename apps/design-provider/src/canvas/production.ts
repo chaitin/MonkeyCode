@@ -563,6 +563,10 @@ export class CanvasProductionService {
           ? { tool: 'AskUserQuestion', arguments: { questions: pendingStart.questions }, note: '先展示本次签发的起始方式问题并等待真实回答；改选、暂停恢复和补齐首帧前的重新选择都不能被旧授权、验收或计划修复覆盖。' }
           : { tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_confirmation', confirmation_kind: 'segment_start', expected_revision: production.revision }, note: '起始选项、待生成内容或模型支持范围已更新，先重新签发当前真实选项；不要重复展示旧问题，也不沿用旧回答授权。' }
       }
+      const durationConfirmation = production.confirmation
+      if (!state.stale && durationConfirmation?.kind === 'duration' && durationConfirmation.revision === production.revision && durationConfirmation.fingerprint === confirmationFingerprint(root, document)) {
+        nextAction = { tool: 'AskUserQuestion', arguments: { questions: durationConfirmation.questions }, note: '这是目标片长及取舍的唯一确认入口；原样询问，界面将真实回答保存为目标。不得另拟“延长或删减”问题再补问一次。回答后read，目标已满足内容时直接继续。' }
+      }
       if (inputDuration && !state.stale) {
         const pending = production.confirmation
         nextAction = pending?.kind === 'duration' && pending.revision === production.revision && pending.fingerprint === confirmationFingerprint(root, document)
@@ -606,7 +610,7 @@ export class CanvasProductionService {
           storyboard_complete: production.kind === 'storyboard' && state.ready && !nextAction && !storyboardPlan ? { root_id: rootId, note: '本次分镜生成已完成，停止执行并保留当前画布。不创建视频任务或工程，不提示已移除的视频制作入口。' } : undefined,
           user_action: needsDuration ? { action: 'confirm_target_duration', root_id: rootId, title: root.title, tool: 'canvas_production', arguments: { root_id: rootId, action: 'prepare_confirmation', confirmation_kind: 'duration', expected_revision: production.revision }, location: '现有 AskUserQuestion 问答', note: '按返回的questions原样调用AskUserQuestion并等待；系统保存实际用户回答后自动继续，不需要制作面板或再点开始。'  } : undefined,
           duration_recommendation: recommendAction,
-          duration_conflict: !recommendation.provisional && state.timing.issues.some(issue => issue.code === 'production_content_duration_overloaded') ? { target_duration_ms: production.targetDurationMs, content_duration_ms: recommendation.contentDurationMs, recommended_duration_ms: recommendation.recommendation!.recommendedDurationMs, note: '当前内容放不下；可用prepare_confirmation(duration)让用户确认推荐片长，或先让用户明确内容取舍。用户刚选择自定义短片长或暂缓后暂停，不循环重问、不自动删改剧情；改稿后重新估时。' } : undefined,
+          duration_conflict: !recommendation.provisional && state.timing.issues.some(issue => issue.code === 'production_content_duration_overloaded') ? { target_duration_ms: production.targetDurationMs, content_duration_ms: recommendation.contentDurationMs, recommended_duration_ms: recommendation.recommendation!.recommendedDurationMs, note: '当前内容放不下；延长与取舍统一用prepare_confirmation(duration)签发并原样AskUserQuestion，由界面一次保存目标，不另拟“延长到N秒”问题后再补问目标片长。内容取舍可在该问答自定义反馈，先理解全部条件再讨论。用户刚选择自定义短片长或暂缓后暂停，不循环重问、不自动删改剧情；改稿后重新估时。' } : undefined,
           timing_repair: timingRepair,
           plan_repair: planIssues.length ? { issues: planIssues, note: '这是实际保存清单的逐项缺口，缺成片装配、缺视频或缺媒体请求分别报告；不能根据“计划不完整”猜测。' } : undefined,
           video_grouping: grouping,
