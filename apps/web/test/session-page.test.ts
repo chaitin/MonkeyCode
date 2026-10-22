@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证交付预览回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
+ * [OUTPUT]: 验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,9 +54,17 @@ test('conversation subscriptions keep snapshots stable while configuration loads
   render()
 })
 
-test('text workflow and delivery preview callbacks preserve the composer draft', async () => {
+test('text workflow, delivery preview and file list navigation preserve the composer draft', async () => {
   const Canvas = () => null
+  const Surface = () => null
   const opened: unknown[][] = []
+  const tabs: string[] = []
+  const workspace = {
+    restore() {}, scope: {},
+    view: { directory: 'exports', directoryOrigin: { sessionId: 'source-session' } as { sessionId: string } | undefined },
+    openWorkspaceFile: (...args: unknown[]) => opened.push(args),
+    show: (tab: string) => tabs.push(tab),
+  }
   const sent: any[] = [], steps: string[] = []
   const view: any = { id: 's', cwd: '/w', status: 'idle', tasks: [], plan: [], messages: [], files: [], mode: 'auto', design: { designType: 'video', localDesignPath: '.monkeyai/design/s' } }
   let fail = false
@@ -76,7 +84,7 @@ test('text workflow and delivery preview callbacks preserve the composer draft',
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, scope: {}, view: {}, openWorkspaceFile: (...args: unknown[]) => opened.push(args) }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
@@ -85,22 +93,35 @@ test('text workflow and delivery preview callbacks preserve the composer draft',
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } } }) },
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
+    '@/pages/DesignSessionCanvas': { DesignSessionCanvas: Surface },
     '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
     '@/features/sessions/initial-design-preferences': { designPreferencesKey: () => 's', withDesignPreferences: (text: string) => text },
   }
   const ui = new Proxy({}, { get: () => () => null })
   const module = { exports: {} as { SessionPage?: () => ReactNode } }
   new Function('require', 'exports', 'module', code)((name: string) => dependencies[name] ?? ui, module.exports, module)
-  const findCanvas = (node: ReactNode): ReactElement<any> | undefined => {
+  const findElement = (node: ReactNode, type: typeof Canvas): ReactElement<any> | undefined => {
     if (!isValidElement<{ children?: ReactNode }>(node)) return
-    if (node.type === Canvas) return node
-    return Children.toArray(node.props.children).map(findCanvas).find(Boolean)
+    if (node.type === type) return node
+    return Children.toArray(node.props.children).map(child => findElement(child, type)).find(Boolean)
   }
-  const render = () => findCanvas(module.exports.SessionPage!())!.props
+  const render = () => findElement(module.exports.SessionPage!(), Canvas)!.props
   const props = render()
   props.onOpenDeliveryPreview('presentation.pptx')
   assert.deepEqual(opened, [['presentation.pptx', { mode: 'preview', label: '交付预览' }]])
   assert.deepEqual(sent, [], '预览文件不发送 Agent 请求')
+  const showWorkspace = () => findElement(module.exports.SessionPage!(), Surface)!.props.onShowWorkspace
+  showWorkspace()('files')
+  assert.deepEqual(opened.at(-1), ['exports', { kind: 'directory', origin: { sessionId: 'source-session' } }], '文件入口返回列表，保留目录和来源，不恢复 PPTX 预览')
+  assert.deepEqual(tabs, [], '文件入口不能只切页签，否则仍显示缓存的预览')
+  workspace.view.directory = ''
+  workspace.view.directoryOrigin = undefined
+  showWorkspace()('files')
+  assert.deepEqual(opened.at(-1), ['', { kind: 'directory', origin: undefined }], '根目录同样打开文件列表')
+  showWorkspace()('changes')
+  showWorkspace()('terminal')
+  assert.deepEqual(tabs, ['changes', 'terminal'], '其他入口仍使用原有页签切换')
+  assert.deepEqual(sent, [], '切换文件列表不发送 Agent 请求')
   for (const action of ['故事方案', '故事剧本', '视觉设定', '角色图/场景图', '分镜']) await props.onSendTextPrompt(`请求生成${action}`)
   assert.equal(sent.length, 5)
   assert.deepEqual(steps, ['sync', 'send', 'sync', 'send', 'sync', 'send', 'sync', 'send', 'sync', 'send'])

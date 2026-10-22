@@ -220,7 +220,7 @@
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
 - `session-notifications.test.ts`：回归场景包括：header and sidebar use the same request, execution, completion and error priority。
-- `session-page.test.ts`：回归文稿流程按钮直接复用会话发送及选区同步、保留聊天草稿/附件、忙碌断线与待审批答题保护、失败传播与重试，独立媒体工程导航和路径编码、会话订阅快照稳定性、审批/问答优先级、普通会话浏览器可见状态同步、远程窗口隔离本机浏览器及不监听检索通知主动展开，以及图片/视频直连生成不弹页面级生成提示、失败仍报一次原因、离开会话后迟到的成功或失败都不再弹出。
+- `session-page.test.ts`：回归设计主区文件入口返回文件列表并保留目录/来源、根目录导航与其他页签不变、交付预览不发送 Agent 请求，以及文稿流程按钮直接复用会话发送及选区同步、保留聊天草稿/附件、忙碌断线与待审批答题保护、失败传播与重试，独立媒体工程导航和路径编码、会话订阅快照稳定性、审批/问答优先级、普通会话浏览器可见状态同步、远程窗口隔离本机浏览器及不监听检索通知主动展开，以及图片/视频直连生成不弹页面级生成提示、失败仍报一次原因、离开会话后迟到的成功或失败都不再弹出。
 - `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，重新接收执行端状态后更新。
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
