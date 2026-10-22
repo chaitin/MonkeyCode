@@ -84,7 +84,8 @@ test('两版安装器按语言显示不同名称，快捷方式与卸载条目�
     assert.deepEqual(call?.slice(1), [english, chinese], name)
     const include = source.match(/!include "\$\{__FILEDIR__\}[\\/]([^"]*windows-branding\.nsh)"/)
     assert.ok(include, `${name} 必须引用共享语言表`)
-    assert.equal(resolve(dirname(installer), include[1]), join(directory, 'windows-branding.nsh'))
+    // Windows 上的 makensis 要求反斜杠：按任一分隔符拆开再拼，Linux 上也能核对（同 scripts/package.mjs 的预检）
+    assert.equal(resolve(dirname(installer), ...include[1].split(/[\\/]/)), join(directory, 'windows-branding.nsh'))
     assert.equal(config.nsis.shortcutName, '$(monkeyaiName)', name)
     assert.equal(config.nsis.uninstallDisplayName, uninstall, name)
     assert.equal(config.productName, english, name)
@@ -180,7 +181,7 @@ test('两版安装器更新时换临时目录：初始化时换（提权后的�
     const source = readFileSync(installer, 'utf8')
     const include = source.match(/!include "\$\{__FILEDIR__\}[\\/]([^"]*windows-update-temp\.nsh)"/)
     assert.ok(include, `${name} 必须引用共享的临时目录脚本`)
-    assert.equal(resolve(dirname(installer), include[1]), shared)
+    assert.equal(resolve(dirname(installer), ...include[1].split(/[\\/]/)), shared)
     const init = source.slice(source.indexOf('!macro customInit\n'), source.indexOf('!macroend', source.indexOf('!macro customInit\n')))
     assert.match(init, /\$\{If\} \$\{isUpdated\}\s+Call MonkeyAIUpdateTempRedirect/, `${name} 更新时在 customInit 里换`)
     // 安装段在卸载旧版、解压复制之后才插入 customInstall：它的第一件事是还原
