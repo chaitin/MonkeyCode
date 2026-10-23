@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { DesignChatSide } from '@/shared/prefs/store'
+import type { WorkspaceChatSide } from '@/shared/prefs/store'
 
 interface DragSession {
   pointerId: number
@@ -11,13 +11,13 @@ interface DragSession {
 
 // 六个点固定在普通任务对话卡片左上角。按住后整块跟着指针走，松手停到工作区左侧或右侧。
 export function WorkspaceChatDock({ side, onSideChange }: {
-  side: DesignChatSide
-  onSideChange(side: DesignChatSide): void
+  side: WorkspaceChatSide
+  onSideChange(side: WorkspaceChatSide): void
 }) {
   const [dragging, setDragging] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragSession | null>(null)
-  const previewRef = useRef<DesignChatSide>(side)
+  const previewRef = useRef<WorkspaceChatSide>(side)
   const sideRef = useRef(side)
   const onSideChangeRef = useRef(onSideChange)
   const stopDragRef = useRef<(() => void) | null>(null)
@@ -128,7 +128,7 @@ function stageOf(node: Element | null) {
   return stage instanceof HTMLElement ? stage : null
 }
 
-function movePanel(panel: HTMLElement, stage: HTMLElement, x: number, y: number, drag: DragSession, fallback: DesignChatSide) {
+function movePanel(panel: HTMLElement, stage: HTMLElement, x: number, y: number, drag: DragSession, fallback: WorkspaceChatSide) {
   const preview = sideFromPointer(stage, x, fallback)
   panel.style.position = 'fixed'
   panel.style.zIndex = '2147483645'
@@ -146,13 +146,13 @@ function clearPanelPlacement(panel: HTMLElement | null) {
   for (const property of ['position', 'z-index', 'left', 'top', 'width', 'height', 'max-height']) panel.style.removeProperty(property)
 }
 
-function sideFromPointer(stage: HTMLElement, x: number, fallback: DesignChatSide): DesignChatSide {
+function sideFromPointer(stage: HTMLElement, x: number, fallback: WorkspaceChatSide): WorkspaceChatSide {
   const rect = stage.getBoundingClientRect()
   if (rect.width <= 0) return fallback
   return x < rect.left + rect.width / 2 ? 'left' : 'right'
 }
 
-function paintDockPreview(stage: HTMLElement, preview: DesignChatSide, width: number) {
+function paintDockPreview(stage: HTMLElement, preview: WorkspaceChatSide, width: number) {
   stage.style.setProperty('--workspace-chat-dock-preview-width', `${width}px`)
   stage.classList.add('is-docking')
   stage.setAttribute('data-dock-preview', preview)

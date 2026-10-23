@@ -9,8 +9,9 @@ const poster: ImageCanvasNode = { id: 'poster', type: 'image', title: '合成海
 function fixture(t: TestContext, decodeFails = false) {
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
   const dom = new JSDOM('<!doctype html><html><body></body></html>')
-  const previousDocument = globalThis.document, previousImage = globalThis.Image
+  const previousDocument = globalThis.document, previousImage = globalThis.Image, previousParser = globalThis.DOMParser
   globalThis.document = dom.window.document
+  globalThis.DOMParser = dom.window.DOMParser
   const calls: Array<[string, ...unknown[]]> = []
   const blobs: Blob[] = [], revoked: string[] = [], downloads: string[] = []
   const canvases: HTMLCanvasElement[] = []
@@ -31,12 +32,16 @@ function fixture(t: TestContext, decodeFails = false) {
   dom.window.HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { downloads.push(this.download) }
   dom.window.HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
     canvases.push(this)
-    return Object.fromEntries(['fillRect', 'translate', 'rotate', 'scale', 'save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'clip', 'drawImage'].map(name => [name, (...args: unknown[]) => calls.push([name, ...args])]))
+    return {
+      ...Object.fromEntries(['fillRect', 'translate', 'rotate', 'scale', 'save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'clip', 'drawImage', 'arc', 'ellipse', 'rect', 'stroke', 'fill', 'fillText'].map(name => [name, (...args: unknown[]) => calls.push([name, ...args])])),
+      measureText: () => ({ actualBoundingBoxAscent: 120, actualBoundingBoxDescent: 16, actualBoundingBoxLeft: 0 }),
+    }
   }
   dom.window.HTMLCanvasElement.prototype.toBlob = function (callback: BlobCallback, type: string) { callback(new Blob(['encoded'], { type })) }
   t.after(() => {
     globalThis.document = previousDocument
     globalThis.Image = previousImage
+    globalThis.DOMParser = previousParser
     dom.window.close()
   })
   return { calls, blobs, revoked, downloads, canvases }
@@ -71,6 +76,20 @@ test('file-channel image exports preserve crop, rotation, flips and mask operati
   const draw = f.calls.find(([name]) => name === 'drawImage')!
   assert.deepEqual(draw.slice(2), [540, 720, 1080, 1440, -540, -720, 1080, 1440])
   assert.equal(f.calls.some(([name]) => name === 'fillRect'), false, 'PNG keeps its alpha channel')
+})
+
+test('raster downloads paint editable marks on top and SVG source stays unmarked', async t => {
+  const f = fixture(t)
+  const marked = { ...poster, markups: [
+    { id: 'stroke-1', kind: 'brush' as const, color: '#E23D3D', size: 0.02, opacity: 1, points: [{ x: 0.2, y: 0.3 }, { x: 0.4, y: 0.5 }] },
+    { id: 'label-1', kind: 'text' as const, color: '#111111', x: 0.1, y: 0.1, width: 0.3, height: 0.08, text: '新品', fontSize: 0.05, fontWeight: 600 as const },
+  ] }
+  await downloadCanvasImage(marked, [], '', async () => new Blob(['original'], { type: 'image/png' }), 'png')
+  assert.ok(f.calls.some(([name]) => name === 'stroke'))
+  assert.deepEqual(f.calls.find(([name]) => name === 'fillText')?.slice(1, 2), ['新品'])
+  f.calls.length = 0
+  await downloadCanvasImage({ ...marked, source: 'assets/images/poster.svg' }, [], '', async () => new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], { type: 'image/svg+xml' }), 'svg')
+  assert.equal(f.calls.some(([name]) => name === 'fillText'), false)
 })
 
 test('failed original decoding releases its Blob URL and creates no download', async t => {

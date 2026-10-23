@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实正文、工具审批、文件、问答、终端显示器与生产样式，隔离预览运行时。
- * [OUTPUT]: 验证默认禁选与正文例外、嵌套控件和原生编辑；终端只写合成输出，不运行命令。
+ * [OUTPUT]: 验证默认禁选与正文例外、嵌套控件和原生编辑；终端只写合成输出，不运行命令。另放对话和预览两块，核对全选不跨区。
  * [POS]: text-selection.browser.mjs 的本地夹具；工作台、设置、账单和白板另用各自真实页面夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
+import { installSelectScope } from '../src/shared/select-scope'
 import '../src/app/styles.css'
 import '../src/features/sessions/execution-trace.css'
 import '@xterm/xterm/css/xterm.css'
@@ -16,6 +17,7 @@ import '@xterm/xterm/css/xterm.css'
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : {})
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
 document.documentElement.classList.toggle('dark', new URLSearchParams(location.search).has('dark'))
+installSelectScope()
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n('zh-CN')
 const { Markdown } = await import('../src/shared/markdown/Markdown')
@@ -59,6 +61,8 @@ function Preview() {
     <QuestionCard ask={{ requestId: 'question', resolve() {}, questions: [{ header: '选择', question: '这一段问题正文允许复制吗？', multiSelect: false, options: [{ label: '允许', description: '选择该答案，不拖选标签' }] }] }} onSubmit={() => { document.documentElement.dataset.answered = 'true' }} onSkip={() => {}} />
     <div role="alert">错误详情可以复制<Button>重试按钮不可选</Button></div>
     <TerminalPreview />
+    <section className="chat-page" data-select-fixture="chat"><p className="select-text">对话正文可全选</p><textarea className="conversation-composer" aria-label="对话输入" defaultValue="输入框里的字" /></section>
+    <section className="workspace-panel" data-select-fixture="preview"><p className="select-text">预览正文可全选</p></section>
   </main>
 }
 createRoot(document.getElementById('root')!).render(<Preview />)

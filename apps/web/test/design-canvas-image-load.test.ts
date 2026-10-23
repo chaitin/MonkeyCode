@@ -74,9 +74,9 @@ test('uncommitted Logo artifacts keep the generation animation between tool call
   const f = await fixture(t, page, async (_method, args) => ({ path: args.path, kind: 'unavailable', reason: 'missing' }))
   await f.render(true, null)
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
-  const thinking = () => f.container.querySelector('.design-canvas-node-thinking')
-  assert.equal(thinking()?.textContent, '产物生成中')
-  assert.equal(thinking()?.querySelector('img')?.getAttribute('src'), '/composer-matrix-loader.svg')
+  const thinking = () => f.container.querySelector('[data-slot="image-generation"]')
+  assert.equal(thinking()?.querySelector('[aria-live]')?.textContent, '产物生成中')
+  assert.equal(thinking()?.getAttribute('data-state'), 'generating')
   assert.equal(f.container.querySelector('[role="alert"]'), null)
   assert.deepEqual(f.requests, [], '未提交产物不应读取尚未写入的 HTML，动效不依赖某个工具正在运行')
   await f.render(false, null)
@@ -84,17 +84,17 @@ test('uncommitted Logo artifacts keep the generation animation between tool call
   assert.match(f.container.textContent ?? '', /产物尚未完成/)
   assert.equal(f.container.querySelector('[role="alert"]'), null)
   await f.render(true, null)
-  assert.equal(thinking()?.textContent, '产物生成中', '继续制作时恢复同一容器的动效')
+  assert.equal(thinking()?.querySelector('[aria-live]')?.textContent, '产物生成中', '继续制作时恢复同一容器的动效')
 })
 
 test('committing an HTML artifact immediately replaces its animation without waiting for the agent to finish', async t => {
   const draft: CanvasNode = { id: 'concepts', type: 'html', entry: 'artifacts/concepts/index.html', draft: true, x: 0, y: 0, width: 1200, height: 1040, zIndex: 0 }
   const f = await fixture(t, draft, async (_method, args) => ({ path: args.path, kind: 'html', content: '<main>Logo concepts</main>' }))
   await f.render(true, null)
-  assert.equal(f.container.querySelector('.design-canvas-node-thinking')?.textContent, '产物生成中')
+  assert.equal(f.container.querySelector('[data-slot="image-generation"] [aria-live]')?.textContent, '产物生成中')
   f.state.documents.s = { nodes: [{ ...draft, draft: false }], updatedAt: 2 }
   await f.render(true, null)
-  assert.equal(f.container.querySelector('.design-canvas-node-thinking'), null)
+  assert.equal(f.container.querySelector('[data-slot="image-generation"]'), null)
   assert.match(f.container.querySelector('iframe')?.getAttribute('srcdoc') ?? '', /Logo concepts/)
   assert.equal(f.requests.length, 1)
 })
@@ -109,7 +109,7 @@ test('running agents do not hide missing committed HTML or animate user-created 
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
   assert.match(f.container.querySelector('[data-canvas-node="done"] [role="alert"]')?.textContent ?? '', /内容加载失败.*missing/)
   assert.match(f.container.querySelector('[data-canvas-node="empty"]')?.textContent ?? '', /空白 HTML 容器/)
-  assert.equal(f.container.querySelector('.design-canvas-node-thinking'), null)
+  assert.equal(f.container.querySelector('[data-slot="image-generation"]'), null)
 })
 
 test('HTML canvas nodes resolve oversized embedded images through protected links', async t => {

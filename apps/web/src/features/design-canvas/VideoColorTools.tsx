@@ -9,7 +9,7 @@ import { connect } from '@/services/acp'
 import { COLOR_GROUPS, DEFAULT_COLOR_GRADING, LUT_PRESETS, hasColorGrading, parseCubeLut, presetLut, type ColorParameter } from './color-grading'
 import { ColorGradingRenderer } from './color-grading-renderer'
 import './video-color.css'
-import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from './VideoPlaybackControls'
+import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from '@/shared/ui/VideoPlaybackControls'
 
 export function ColorGradedVideo({ url, grading, startMs = 0, endMs, durationMs, controlsVisible = true, controlsLayout = 'overlay', autoPlay = false, onBeforePlay, onError, onReady, children }: {
   url: string; grading?: VideoColorGrading | null; startMs?: number; endMs?: number; durationMs?: number

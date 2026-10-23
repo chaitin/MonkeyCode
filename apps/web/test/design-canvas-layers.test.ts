@@ -219,8 +219,12 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.equal(subject.tagName, 'TEXTAREA', '提示应换行展示，不能使用单行输入框')
   assert.match(subject.placeholder, /不填则自动识别/)
   const composer = subject.closest('form') as HTMLElement
-  assert.equal(composer.style.left, '100px', '输入框应以容器水平中心为锚点')
-  assert.equal(composer.style.transform, 'translateX(-50%)', '输入框相对容器居中')
+  const position = composer.closest<HTMLElement>('.design-image-composer-position')!
+  assert.equal(position.style.left, '100px', '输入框应以容器水平中心为锚点')
+  assert.equal(position.style.transform, 'translateX(-50%)', '输入框相对容器居中')
+  assert.ok(position.matches('.conversation-composer[data-canvas-layout]'))
+  assert.ok(composer.classList.contains('composer-frame'))
+  assert.ok(composer.querySelector('.composer-send'), '图片操作复用对话发送按钮')
   assert.deepEqual(splits, [], '点消除背景只打开输入框，不立刻开跑')
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(subject, '只要耳机'); subject.dispatchEvent(new window.Event('input', { bubbles: true })) })
@@ -232,6 +236,8 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   await React.act(async () => splitLayers.click())
   const layerRequirement = container.querySelector('[aria-label="图像分层要求"]') as HTMLTextAreaElement
   assert.match(layerRequirement.placeholder, /描述希望分成几层.*如果不输入，模型将自主判断层数/)
+  assert.ok(layerRequirement.closest('form')?.matches('.composer-frame'))
+  assert.ok(layerRequirement.closest('form')?.querySelector('.composer-send'))
   await React.act(async () => { setter?.call(layerRequirement, '分成 3 层：背景、人物、文字'); layerRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始图像分层"]') as HTMLButtonElement).click())
 
@@ -239,6 +245,8 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   await React.act(async () => repair.click())
   const repairRequirement = container.querySelector('[aria-label="重点修复区域"]') as HTMLTextAreaElement
   assert.match(repairRequirement.placeholder, /哪个部分/)
+  assert.ok(repairRequirement.closest('form')?.matches('.composer-frame'))
+  assert.ok(repairRequirement.closest('form')?.querySelector('.composer-send'))
   await React.act(async () => { setter?.call(repairRequirement, '重点修复人物面部'); repairRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始修复"]') as HTMLButtonElement).click())
   assert.deepEqual(splits.slice(1), [
@@ -557,8 +565,8 @@ test('web prototype toolbar remains visible while its HTML container is being ed
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'prototype', agentRunning: true, onPreview: () => {} })))
   assert.equal(container.textContent?.includes('内容不可用'), false)
   assert.ok(container.querySelector('.design-canvas-node-state.is-loading'), '未就绪网页在 Agent 运行时持续显示动态占位')
-  assert.equal(container.querySelector('.design-canvas-node-thinking')?.textContent, '正在更新网页')
-  assert.equal(container.querySelector<HTMLImageElement>('.design-canvas-node-thinking img')?.getAttribute('src'), '/composer-matrix-loader.svg')
+  assert.equal(container.querySelector('[data-slot="image-generation"] [aria-live]')?.textContent, '正在更新网页')
+  assert.equal(container.querySelector('[data-slot="image-generation"]')?.getAttribute('data-state'), 'generating')
   assert.equal(container.querySelector('.design-canvas-node .design-image-processing'), null, '网页容器不重复显示图片处理胶囊')
   state.documents.s = { nodes: [], updatedAt: 3 }
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', agentRunning: true })))

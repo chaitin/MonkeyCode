@@ -36,6 +36,9 @@ test('image prompt composer opens generation settings and submits selected optio
   const form = container.querySelector('.design-image-composer') as HTMLFormElement
   const textarea = container.querySelector('[aria-label="图片生成描述"]') as HTMLTextAreaElement
   assert.ok(form)
+  assert.ok(form.matches('.conversation-composer[data-canvas-layout] > .composer-frame'), '图片输入框复用对话输入框的画布外观')
+  assert.ok(form.querySelector('.design-image-add.composer-attachment svg'), '添加按钮使用共享图标而不是文字加号')
+  assert.ok(form.querySelector('button[type="submit"].composer-send svg'), '发送按钮复用对话输入框样式与图标')
   for (const target of [textarea, form.querySelector('.design-image-composer-controls')!]) {
     for (const modifiers of [{}, { ctrlKey: true }, { metaKey: true }]) {
       const wheel = new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: 20, deltaY: 100, ...modifiers })

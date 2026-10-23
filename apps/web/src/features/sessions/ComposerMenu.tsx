@@ -1,17 +1,18 @@
 /**
  * [INPUT]: 依赖输入框动作、能力状态和菜单组件。
- * [OUTPUT]: 提供输入区操作菜单及能力子菜单。
- * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。
+ * [OUTPUT]: 提供输入区操作菜单、Markdown 排版开关及能力子菜单。
+ * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。排版开关只写本机展示偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ArrowLeft01Icon, AtIcon, Attachment01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, ArrowLeft01Icon, AtIcon, Attachment01Icon, CodeIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
+import { usePrefs } from '@/shared/prefs/store'
 
 export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, filesDisabledHint, picking, side = 'top' }: {
   children?: (close: (focusTarget?: HTMLElement | null) => void) => ReactNode
@@ -43,10 +44,22 @@ export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, f
       {onMention && <DropdownMenuItem onClick={() => onMention(close)} title={t('composer.mention.hint')}>
         <HugeiconsIcon icon={AtIcon} size={16} /><span>{t('composer.mention.menuItem')}</span>
       </DropdownMenuItem>}
-      {(onAddFiles || onMention) && <DropdownMenuSeparator />}
+      {(onAddFiles || onMention) && children && <DropdownMenuSeparator />}
       {children?.(close)}
+      {(onAddFiles || onMention || children) && <DropdownMenuSeparator />}
+      <MarkdownToggle />
     </DropdownMenuContent>
   </DropdownMenu>
+}
+
+/** 本机展示开关：打开后用户气泡排版加粗和代码块，关闭后回到原文。不改输入框，也不改发出去的字符。 */
+function MarkdownToggle() {
+  const { t } = useTranslation()
+  const enabled = usePrefs(s => s.renderUserMarkdown)
+  const update = usePrefs(s => s.update)
+  return <DropdownMenuCheckboxItem checked={enabled} closeOnClick={false} title={t('composer.markdownHint')} onCheckedChange={checked => update({ renderUserMarkdown: checked === true })}>
+    <HugeiconsIcon icon={CodeIcon} size={16} /><span>{t('composer.markdown')}</span>
+  </DropdownMenuCheckboxItem>
 }
 
 export function ComposerSubmenu({ label, icon, children, disabled, onOpen }: {

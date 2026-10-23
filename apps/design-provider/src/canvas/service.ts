@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import sharp, { type Metadata } from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { MAX_CANVAS_BATCH_OPERATIONS, videoSequenceCanvas, videoSequenceCrop } from '@monkeyai/protocol'
@@ -14,6 +15,8 @@ import { CanvasExportUploads } from './export-uploads.ts'
 import type { CanvasBezierAnchor, CanvasCrop, CanvasPoint } from '@monkeyai/protocol'
 import { MediaArtifactStore, isSafeSvg } from '../media/artifacts.ts'
 import { cropCanvasImage, sliceCanvasImage, validateGridLines } from '../media/crop.ts'
+import { assignImageMarkups } from './image-markups.ts'
+import { compositeMarkedImage } from './markup-view.ts'
 import { layerBounds } from '../media/layer-bounds.ts'
 import type { DesignSessions } from '../sessions.ts'
 import { designState } from '../task/task.ts'
@@ -884,20 +887,54 @@ export class DesignCanvasService {
     const nodeIds = current.nodeIds.filter(id => existing.has(id))
     const selection = { nodeIds, ...(current.focusedNodeId && nodeIds.includes(current.focusedNodeId) ? { focusedNodeId: current.focusedNodeId } : {}) }
     this.selections.set(sessionId, selection)
-    const nodes = document.nodes.filter(node => nodeIds.includes(node.id) || node.groupId && nodeIds.includes(node.groupId)).map(node => node.type === 'html'
-      ? { ...node, artifact_path: join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id) }
-      : node)
+    const selectedNodes = document.nodes.filter(node => nodeIds.includes(node.id) || node.groupId && nodeIds.includes(node.groupId))
+    const nodes = await Promise.all(selectedNodes.map(async node => {
+      if (node.type === 'html') return { ...node, artifact_path: join(location.workspace, '.monkeyai/design', location.canvasId, 'artifacts', node.id) }
+      if (node.type !== 'image' || !node.markups?.length) return node
+      const marked = await this.markedView(location, node)
+      return marked ? { ...node, marked_source: marked.relativePath } : node
+    }))
     return { selection, nodes }
   }
 
-  /** 将当前选区中可作为模型输入的节点解析为附件源；其他节点类型在这里按需扩展。 */
+  /** 将当前选区中可作为模型输入的节点解析为附件源；有标注时附上叠好的可见图，不改原文件。 */
   async selectedAttachmentSources(sessionId: string): Promise<Array<{ name: string; path: string; canvasNodeId: string }>> {
     const location = await this.location(sessionId)
     const document = this.wrap(() => this.canvases.get(location))
     const selected = new Set(this.selections.get(sessionId)?.nodeIds ?? [])
-    return document.nodes
-      .filter((node): node is ImageCanvasNode => (selected.has(node.id) || node.groupId !== undefined && selected.has(node.groupId)) && node.type === 'image')
-      .map(node => ({ name: node.title?.trim() || '画布图片', path: join(location.workspace, '.monkeyai/design', location.canvasId, node.source), canvasNodeId: node.id }))
+    const images = document.nodes.filter((node): node is ImageCanvasNode => (selected.has(node.id) || node.groupId !== undefined && selected.has(node.groupId)) && node.type === 'image')
+    return Promise.all(images.map(async node => {
+      const sourcePath = join(location.workspace, '.monkeyai/design', location.canvasId, node.source)
+      const marked = node.markups?.length ? await this.markedView(location, node) : undefined
+      return { name: node.title?.trim() || '画布图片', path: marked?.path ?? sourcePath, canvasNodeId: node.id }
+    }))
+  }
+
+  /** 模型要看的那一张。原图保持可编辑，标注只画在这份副本上。 */
+  private async markedView(location: { workspace: string; canvasId: string }, node: ImageCanvasNode): Promise<{ path: string; relativePath: string } | undefined> {
+    if (!node.markups?.length) return undefined
+    const sourcePath = join(location.workspace, '.monkeyai/design', location.canvasId, node.source)
+    if (!existsSync(sourcePath) || !lstatSync(sourcePath).isFile()) return undefined
+    const source = lstatSync(sourcePath)
+    const stamp = createHash('sha256').update(JSON.stringify({ mtimeMs: source.mtimeMs, size: source.size, markups: node.markups, crop: node.crop ?? null, mask: node.mask ?? null, rotation: node.rotation ?? 0, flipX: node.flipX ?? false, flipY: node.flipY ?? false })).digest('hex').slice(0, 16)
+    const dir = join(location.workspace, '.monkeyai/design', location.canvasId, 'markup-views')
+    const name = `${node.id}-${stamp}.png`
+    const path = join(dir, name)
+    try {
+      if (!existsSync(path)) {
+        mkdirSync(dir, { recursive: true })
+        const png = await compositeMarkedImage(readFileSync(sourcePath), node)
+        const temp = join(dir, `.${node.id}-${stamp}.${process.pid}.png`)
+        writeFileSync(temp, png)
+        renameSync(temp, path)
+        for (const previous of readdirSync(dir)) {
+          if (previous.startsWith(`${node.id}-`) && previous !== name) rmSync(join(dir, previous), { force: true })
+        }
+      }
+      return { path, relativePath: relative(location.workspace, path).split(sep).join('/') }
+    } catch {
+      return undefined
+    }
   }
 
   async imageTarget(sessionId: string, nodeId: string, visibleOnly = false): Promise<{ sourcePath: string; node: ImageCanvasNode }> {
@@ -1258,6 +1295,7 @@ export class DesignCanvasService {
         zIndex: fillsContainer ? replaced!.zIndex : replaced ? Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1 : document.nodes.length,
         source: imported.source,
         ...(replaced && replaced.empty !== true ? { rotation: replaced.rotation ?? 0, flipX: replaced.flipX ?? false, flipY: replaced.flipY ?? false, opacity: replaced.opacity ?? 1 } : {}),
+        ...(fillsContainer && replaced?.markups?.length ? { markups: replaced.markups } : {}),
         ...(input.empty ? { empty: true } : {}),
       }
       // 用户先建海报文字占位、后补底图时，透明层标记可能尚未写回。
@@ -1356,11 +1394,13 @@ export class DesignCanvasService {
       avoidContainerOverlap(document, footprint)
       const baseX = footprint.x, baseY = footprint.y
       const baseZIndex = fillsContainer ? replaced!.zIndex : replaced ? Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1 : document.nodes.length
+      const keptMarkups = fillsContainer ? assignImageMarkups(replaced?.markups, prepared.map(item => item.crop), width, height) : []
       const nodes = prepared.map(({ layer, source, crop }, index): ImageCanvasNode => ({
         id: index === 0 && fillsContainer ? replaced!.id : randomUUID(), type: 'image', title: layer.title.trim() || '图层',
         x: baseX + crop.x * width, y: baseY + crop.y * height,
         width: crop.width * width, height: crop.height * height, zIndex: baseZIndex + index,
         source, crop, ...groupMembership(replaced?.groupId), layerGroupId: groupId, ...(layer.kind ? { layerKind: layer.kind } : {}),
+        ...(keptMarkups[index]?.length ? { markups: keptMarkups[index] } : {}),
       }))
       const operation: CanvasOperation = { type: 'node.batch', operations: [...(fillsContainer ? [{ type: 'node.delete' as const, nodeId: replaced!.id }] : []), ...nodes.map(node => ({ type: 'node.create' as const, node }))] }
       return { operation, nodes, groupId, document: this.canvases.apply(location, operation) }

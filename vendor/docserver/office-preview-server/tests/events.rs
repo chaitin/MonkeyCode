@@ -17,6 +17,7 @@ async fn events_reports_ready() {
     {
         let mut s = session.lock().unwrap();
         s.mime = Some("application/pdf".into());
+        s.font_warnings = vec!["requested font family missing; using registered fallback fonts".into()];
         s.doc_path = Some(std::path::PathBuf::from("/dev/null"));
         s.set_phase(office_preview_server::session::Phase::Ready);
     }
@@ -28,6 +29,7 @@ async fn events_reports_ready() {
     let text = res.text().await.unwrap();
     assert!(text.contains("ready"));
     assert!(text.contains("application/pdf"));
+    assert!(text.contains("\"fontWarnings\":[\"requested font family missing; using registered fallback fonts\"]"));
 }
 
 #[tokio::test]

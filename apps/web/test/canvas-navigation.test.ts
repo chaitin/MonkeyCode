@@ -1,12 +1,56 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import type { CanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement(React.Fragment, null, children)
+
+test('canvas navigation keeps separate compact buttons without an embossed toolbar plate', () => {
+  const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
+  const emboss = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8')
+  const body = (selector: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(match => match[1].trim() === selector)?.[2] ?? ''
+  const bar = body('.design-canvas-navigation-bar')
+  assert.match(bar, /gap:\s*6px;/)
+  assert.match(bar, /padding:\s*0;/)
+  assert.match(bar, /background:\s*transparent;/)
+  assert.match(bar, /box-shadow:\s*none;/)
+  const button = body('.design-canvas-navigation-bar button')
+  assert.match(button, /width:\s*28px;/)
+  assert.match(button, /height:\s*28px;/)
+  assert.match(button, /border-radius:\s*10px;/)
+  assert.match(button, /background:\s*color-mix\(in oklab, var\(--foreground\) 6%, var\(--background\)\);/)
+  assert.match(body('.design-canvas-navigation-bar button.design-navigation-zoom'), /width:\s*auto;/)
+  assert.doesNotMatch(emboss, /\.design-canvas-navigation-bar\b/, 'themes must not replace the standalone buttons with a shared plate')
+})
+
+test('zoom dropdown does not inherit the generic embossed menu trigger or its outer focus ring', t => {
+  const dom = createMarkdownDom()
+  t.after(() => dom.close())
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(match => match[1].includes('button:is(') && match[1].includes("[data-slot='dropdown-menu-trigger']"))
+  assert.equal(rules.length, 2)
+  // JSDOM does not emulate keyboard modality; use focus to exercise focus-visible selectors.
+  const selector = (rule: RegExpMatchArray) => rule[1].trim().replaceAll(':focus-visible', ':focus')
+  const zoom = document.createElement('button')
+  zoom.className = 'design-navigation-zoom'
+  zoom.dataset.slot = 'dropdown-menu-trigger'
+  zoom.setAttribute('aria-haspopup', 'menu')
+  const regular = zoom.cloneNode() as HTMLButtonElement
+  regular.className = ''
+  document.body.append(zoom, regular)
+  for (const theme of ['century-blue', 'textured-gray']) {
+    document.documentElement.dataset.theme = theme
+    zoom.focus()
+    assert.equal(document.activeElement, zoom)
+    assert.ok(rules.every(match => !zoom.matches(selector(match))), `${theme}: zoom must retain the flat navigation appearance and inset keyboard focus`)
+    regular.focus()
+    assert.ok(rules.every(match => regular.matches(selector(match))), `${theme}: other dropdowns must keep their themed appearance and focus indicator`)
+  }
+})
 
 test('fit responds to viewport and editor resizing but preserves manual views and active node drags', async t => {
   const dom = createMarkdownDom()

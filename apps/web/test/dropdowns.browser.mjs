@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实下拉验收页、生产样式及本机 Chromium。
- * [OUTPUT]: 验证冰川蓝/质感灰仅配色不同，按钮、列表、选中/禁用/焦点及真实定位一致。
+ * [OUTPUT]: 验证冰川蓝/质感灰仅配色不同，按钮、列表、选中/禁用/焦点及真实定位一致；图片容器输入框的模型名和比例入口保持平整。
  * [POS]: node apps/web/test/dropdowns.browser.mjs；截图保存到临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -169,7 +169,23 @@ try {
 
     const imageTrigger = page.locator('button.design-image-model')
     await imageTrigger.evaluate(el => el.scrollIntoView({ block: 'center' }))
-    assert.equal((await style(imageTrigger)).background, raised.background, '图片模型自定义下拉也应统一')
+    const imageTriggerStyle = await style(imageTrigger)
+    assert.equal(imageTriggerStyle.background, 'rgba(0, 0, 0, 0)', '图片容器输入框的模型入口保持平整，不再做成凸起胶囊')
+    assert.equal(imageTriggerStyle.shadow, 'none')
+    assert.equal(imageTriggerStyle.radius, '7px')
+    const hoverColor = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.backgroundColor = 'var(--emboss-hover)'
+      document.body.appendChild(probe)
+      const color = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return color
+    })
+    await imageTrigger.hover()
+    const hovered = await style(imageTrigger)
+    assert.equal(hovered.background, hoverColor, '悬停铺实色浅底，不用和纸面同色的 muted')
+    assert.equal(hovered.shadow, 'none', '悬停不能把凸起阴影加回来')
+    assert.notEqual(hovered.background, raised.background)
     await imageTrigger.click()
     const imageMenu = page.getByRole('dialog', { name: '选择图片模型', exact: true })
     await settle(imageMenu); await contained(imageMenu)
@@ -178,7 +194,14 @@ try {
     await imageMenu.getByRole('button', { name: '图片模型二', exact: true }).click()
     assert.ok((await imageTrigger.innerText()).includes('图片模型二'))
     const imageSettingsTrigger = page.locator('button.design-image-settings-trigger')
+    const imageSettingsStyle = await style(imageSettingsTrigger)
+    assert.equal(imageSettingsStyle.background, 'rgba(0, 0, 0, 0)', '比例入口同样保持平整')
+    assert.equal(imageSettingsStyle.shadow, 'none')
+    assert.equal(imageSettingsStyle.radius, '7px')
     await imageSettingsTrigger.click()
+    const expandedSettings = await style(imageSettingsTrigger)
+    assert.equal(expandedSettings.background, hoverColor, '展开时铺实色浅底')
+    assert.equal(expandedSettings.shadow, 'none', '展开不能把凸起阴影加回来')
     const imageSettings = page.getByRole('dialog', { name: '图片生成设置', exact: true })
     await settle(imageSettings); await contained(imageSettings)
     assert.equal((await style(imageSettings)).radius, menuStyle.radius)

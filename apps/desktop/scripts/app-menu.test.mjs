@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 app-menu 与 locale 源码、Electron 替身。
- * [OUTPUT]: 验证应用菜单结构、原生 role、缩放快捷键写入设备偏好、语言装配和官网回调。
+ * [OUTPUT]: 验证应用菜单结构、原生 role、全选打到焦点页面、缩放快捷键写入设备偏好、语言装配和官网回调。
  * [POS]: macOS 应用菜单文案回归；主进程没有 i18n 库，这里核对映射。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,8 +25,8 @@ function loadModule(path, dependencies = {}) {
 const built = []
 const opened = []
 let prefs = {}
-const electron = { Menu: { buildFromTemplate: template => ({ template }), setApplicationMenu: menu => built.push(menu.template) }, shell: { openExternal: async url => { opened.push(url) } } }
-const { applicationMenuTemplate, applyApplicationMenu } = loadModule(join(desktop, 'app-menu.ts'), { electron, './locale': loadModule(join(desktop, 'locale.ts')), './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } } })
+const electron = { Menu: { buildFromTemplate: template => ({ template }), setApplicationMenu: menu => built.push(menu.template) }, shell: { openExternal: async url => { opened.push(url) } }, webContents: { getFocusedWebContents: () => null } }
+const { applicationMenuTemplate, applyApplicationMenu, selectAllTarget } = loadModule(join(desktop, 'app-menu.ts'), { electron, './locale': loadModule(join(desktop, 'locale.ts')), './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } } })
 
 test('zoom shortcuts use the shared settings steps, persist globally and reset to 100%', () => {
   prefs = {}
@@ -58,6 +58,21 @@ test('Windows / Linux 只要带快捷键的那几组 role，没有应用菜单�
   for (const platform of ['win32', 'linux']) {
     assert.deepEqual(applicationMenuTemplate('zh-CN', platform).map(item => item.role), ['fileMenu', 'editMenu', 'viewMenu', 'windowMenu'], platform)
   }
+})
+
+test('全选走当前焦点页面，不退回主窗口把对话一起选中', () => {
+  const calls = []
+  const preview = { selectAll() { calls.push('preview') }, isDestroyed: () => false }
+  const host = { selectAll() { calls.push('host') }, isDestroyed: () => false }
+  assert.equal(selectAllTarget(preview, host), preview)
+  assert.equal(selectAllTarget(null, host), host)
+  assert.equal(selectAllTarget({ isDestroyed: () => true }, host), host)
+  const item = applicationMenuTemplate('zh-CN', 'darwin').find(entry => entry.role === 'editMenu').submenu.find(entry => entry.accelerator === 'CommandOrControl+A')
+  assert.equal(item.role, undefined, '不能再用默认 role，否则全选固定打到主窗口')
+  assert.equal(item.label, '全选')
+  electron.webContents.getFocusedWebContents = () => preview
+  item.click(null, { webContents: host })
+  assert.deepEqual(calls, ['preview'])
 })
 
 test('官网菜单使用 shell 打开带 Help 来源的产品官网', () => {

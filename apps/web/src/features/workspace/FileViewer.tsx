@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
- * [OUTPUT]: 提供FileViewer，按来源切换预览/源码/差异，HTML 文件支持双向滚动且源码保持原样；允许已有画布导航的PPTX交付预览隐藏重复文件工具栏。
+ * [OUTPUT]: 提供FileViewer，按来源切换视频/文档预览、源码与差异；允许已有画布导航的PPTX交付预览隐藏重复文件工具栏。
  * [POS]: workspace 文件查看入口；按引用的来源会话读取，源码支持行号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,11 +15,12 @@ import { clientFiles } from '@/services/acp/files'
 import { windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
-import { htmlRequiresServer, scrollableHtmlPreview } from '@/shared/file-preview'
+import { htmlRequiresServer, isVideoPreviewPath, scrollableHtmlPreview } from '@/shared/file-preview'
 import { HtmlPreview } from './HtmlPreview'
 import { MarkdownPreview } from './MarkdownPreview'
 import { FileSource } from './FileSource'
 import { OfficePreview } from './OfficePreview'
+import { VideoFilePreview } from './VideoFilePreview'
 import { useWorkspacePanel, type FileSelection, type FileMode } from './store'
 import { WorkspaceToolbar, WorkspaceViewModes } from './WorkspaceToolbar'
 import { parentDirectory, workspaceRelativePath } from './workspace-path'
@@ -75,7 +76,8 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
     }
   }, [sourceScope.accountId, sourceScope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, active, revision])
   const isOffice = OFFICE.test(file.path)
-  const hasPreview = data && (['html', 'markdown', 'image'].includes(data.kind) || isOffice)
+  const hasVideoPreview = !remote && isVideoPreviewPath(file.path) && data && !(data.kind === 'unavailable' && (data.reason === 'missing' || data.reason === 'not_file'))
+  const hasPreview = data && (['html', 'markdown', 'image'].includes(data.kind) || isOffice || hasVideoPreview)
   const hasChanges = Boolean(data?.tool || diff)
   const modes: FileMode[] = [
     ...(hasChanges && file.source !== 'workspace' ? ['changes' as const] : []),
@@ -83,7 +85,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
     ...(data?.content !== undefined ? ['content' as const] : []),
     ...(hasChanges && file.source === 'workspace' ? ['changes' as const] : []),
   ]
-  const mode = modes.includes(file.mode) ? file.mode : modes[0]
+  const mode = modes.includes(file.mode) ? file.mode : hasVideoPreview ? 'preview' : modes[0]
   const relative = workspaceRelativePath(file.path, cwd)
   const back = () => file.source === 'workspace' && relative !== null
     ? useWorkspacePanel.getState().openDirectory(scope, parentDirectory(relative), file.origin)
@@ -116,13 +118,15 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
         </div>
       ) : (
         <div className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown' || isOffice) ? ' file-panel-page' : '')} aria-busy={loading}>
-          {data.kind === 'unavailable' && !isOffice && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
+          {data.kind === 'unavailable' && !isOffice && !hasVideoPreview && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />
           ) : mode === 'changes' && data.tool ? (
             <ToolDetails call={data.tool} cwd={cwd} sessionId={sourceScope.sessionId} />
           ) : mode === 'content' ? (
             <FileSource content={data.content ?? ''} position={file.position} />
+          ) : mode === 'preview' && hasVideoPreview && loaded.current === requestKey ? (
+            <VideoFilePreview key={requestKey} scope={sourceScope} path={file.path} active={active} />
           ) : mode === 'preview' && data.kind === 'image' ? (
             <img className="file-panel-image" src={data.imageUrl} alt={file.path.split(/[\\/]/).at(-1) ?? ''} />
           ) : mode === 'preview' && data.kind === 'markdown' ? (

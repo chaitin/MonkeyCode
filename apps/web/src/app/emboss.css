@@ -5,7 +5,9 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /* 外壳是明亮的浅灰黏土，阅读面再亮一档。凸起靠短而软的左上高光和右下阴影，凹槽反过来。
-   大块聊天和画布不做成一排凸起灰卡。不改画布节点的 --canvas-node-ring / --canvas-node-shadow。 */
+   大块聊天和画布不做成一排凸起灰卡。不改画布节点的 --canvas-node-ring / --canvas-node-shadow。
+   首页创建任务的项目底栏保留上沿分隔线和略深底色，不跟输入区抹成一层。
+   弹窗关闭钮和设置左侧未选中项悬浮铺实色，不用 oklab 混色，否则 Windows 上过渡会停在透明。 */
 
 :root[data-theme='century-blue'] {
   --emboss-surface: oklch(0.958 0.005 250);
@@ -14,6 +16,8 @@
   --emboss-control: oklch(0.951 0.006 250);
   --emboss-ink: oklch(0.32 0.012 260);
   --emboss-ink-soft: oklch(0.48 0.01 260);
+  /* 悬浮用实色。oklab 混色从透明底做过渡时，Windows 经常停在透明，Mac 却能画出浅灰。 */
+  --emboss-hover: oklch(0.92 0.008 250);
   --emboss-highlight: oklch(1 0 0 / 0.9);
   --emboss-shade: oklch(0.52 0.02 250 / 0.2);
   --emboss-rim-light: oklch(1 0 0 / 0.42);
@@ -58,6 +62,7 @@
   --emboss-control: oklch(0.375 0.008 264);
   --emboss-ink: oklch(0.92 0.006 264);
   --emboss-ink-soft: oklch(0.72 0.01 264);
+  --emboss-hover: oklch(0.44 0.012 264);
   --emboss-highlight: oklch(0.52 0.012 264 / 0.85);
   --emboss-shade: oklch(0.08 0.01 264 / 0.5);
   --emboss-rim-light: oklch(0.62 0.012 264 / 0.75);
@@ -142,6 +147,22 @@
 :root[data-theme='century-blue'] .design-session-body.is-docking[data-dock-preview='right']::after,
 :root[data-theme='textured-gray'] .design-session-body.is-docking[data-dock-preview='right']::after{
   right: 14px;
+}
+
+:root[data-theme='century-blue'] .design-session-body.is-docking[data-dock-preview='top']::after,
+:root[data-theme='textured-gray'] .design-session-body.is-docking[data-dock-preview='top']::after{
+  top: 14px;
+  right: 14px;
+  bottom: auto;
+  left: 10px;
+}
+
+:root[data-theme='century-blue'] .design-session-body.is-docking[data-dock-preview='bottom']::after,
+:root[data-theme='textured-gray'] .design-session-body.is-docking[data-dock-preview='bottom']::after{
+  top: auto;
+  right: 14px;
+  bottom: 14px;
+  left: 10px;
 }
 
 :root[data-theme='century-blue'] .design-session-canvas,
@@ -461,15 +482,23 @@
   right: 16px;
 }
 
-:root[data-theme='century-blue'] .conversation-composer .composer-footnote,
-:root[data-theme='textured-gray'] .conversation-composer .composer-footnote,
-:root[data-theme='century-blue'] html .new-session-entry .composer-footnote,
-:root[data-theme='textured-gray'] html .new-session-entry .composer-footnote{
+:root[data-theme='century-blue'] .conversation-composer:not([data-new-session]) .composer-footnote,
+:root[data-theme='textured-gray'] .conversation-composer:not([data-new-session]) .composer-footnote{
   min-height: 0;
   padding: 6px 18px 12px;
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+
+/* 创建任务底栏要和上面的输入区分层。浮雕里 muted 与 card 同色，首页那条混色会消失，不能靠它。 */
+:root[data-theme='century-blue'] html .new-session-entry .composer-footnote,
+:root[data-theme='textured-gray'] html .new-session-entry .composer-footnote{
+  min-height: 45px;
+  padding: 5px var(--composer-home-inset) 8px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 21px 21px;
+  background: color-mix(in srgb, var(--emboss-well) 36%, var(--emboss-paper));
 }
 
 :root[data-theme='century-blue'] [data-slot='input']:focus-visible,
@@ -526,6 +555,16 @@
   box-shadow: var(--emboss-raise), 0 20px 48px oklch(0.02 0.008 264 / 0.5);
 }
 
+/* 关闭钮和设置左侧条目都是 ghost，悬浮底色走 --muted，和纸面同色。
+   不用 oklab 混色：按钮从透明底做颜色过渡时，Windows 会停在透明，Mac 仍能看见。直接铺实色。
+   选中条目保持主题色浅底，不盖成这块灰。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-slot='dialog-close']:not(:disabled):is(:hover, [aria-expanded='true']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .settings-nav [data-slot='button']:not(:disabled):not([aria-current='page']):is(:hover, [aria-expanded='true']){
+  background-color: var(--emboss-hover);
+  color: var(--emboss-ink);
+  transition-duration: 0s;
+}
+
 :root[data-theme='century-blue'] [data-slot='select-content'],
 :root[data-theme='textured-gray'] [data-slot='select-content']{
   border-color: transparent;
@@ -536,7 +575,7 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-/* 两种浮雕主题共用凸起下拉按钮与列表结构，仅通过主题变量区分配色；不覆盖锚点或展开方向。 */
+/* 两种浮雕主题共用凸起下拉按钮与列表结构；画布下载保留半透明底，缩放、附件和容器模型/比例入口保留平整按钮，不覆盖锚点或展开方向。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button:is(
   [data-slot='select-trigger'],
   [data-slot='dropdown-menu-trigger'],
@@ -545,12 +584,8 @@
   [aria-haspopup='listbox'],
   .design-resource-trigger,
   .media-model-trigger,
-  .design-grid-picker-trigger,
-  .design-image-model,
-  .design-video-model,
-  .design-image-settings-trigger,
-  .design-video-settings-trigger
-){
+  .design-grid-picker-trigger
+):not(.design-navigation-zoom, .composer-attachment, .design-canvas-node-download){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);
@@ -566,14 +601,56 @@
   [aria-haspopup='listbox'],
   .design-resource-trigger,
   .media-model-trigger,
-  .design-grid-picker-trigger,
-  .design-image-model,
-  .design-video-model,
+  .design-grid-picker-trigger
+):not(.design-navigation-zoom, .design-canvas-node-download):focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* 图片、视频容器输入框已经整块浮起。模型和比例再做成凸起胶囊，会在纸面上叠出两颗肥皂。
+   改回平整：默认透明，悬停和展开铺实色。不用 muted，它和纸面同色；也不用 oklab 混色，Windows 上会停在透明。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-image-composer,
+  .design-video-composer
+) :is(
+  button.design-image-model,
+  button.design-video-model,
+  .design-image-settings-trigger,
+  .design-video-settings-trigger
+){
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--emboss-ink-soft);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-image-composer,
+  .design-video-composer
+) :is(
+  button.design-image-model,
+  button.design-video-model,
+  .design-image-settings-trigger,
+  .design-video-settings-trigger
+):not(:disabled):is(:hover, [aria-expanded='true']){
+  background-color: var(--emboss-hover);
+  color: var(--emboss-ink);
+  box-shadow: none;
+  transition-duration: 0s;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-image-composer,
+  .design-video-composer
+) :is(
+  button.design-image-model,
+  button.design-video-model,
   .design-image-settings-trigger,
   .design-video-settings-trigger
 ):focus-visible{
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 /* 列表是平整浮层，不沿用大弹窗的 22px 圆角和四边凸起高光。 */
@@ -998,12 +1075,11 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-/* 画布工具条只让整块底板浮起，内部按钮保持平整；不改变定位和画布节点的装饰。 */
+/* 画布主工具条只让整块底板浮起，内部按钮保持平整；右上角导航保留独立按钮。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   .design-canvas-global-toolbar,
   .design-canvas-image-toolbar,
-  .design-canvas-editing-toolbar,
-  .design-canvas-navigation-bar
+  .design-canvas-editing-toolbar
 ){
   --canvas-tool-background: transparent;
   --canvas-tool-ink: var(--emboss-ink-soft);
@@ -1019,11 +1095,6 @@
   .design-canvas-editing-toolbar
 ){
   padding-block: 3px;
-}
-
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-canvas-navigation-bar{
-  gap: 2px;
-  padding: 4px;
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-global-toolbar-group{
@@ -1045,8 +1116,7 @@
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   .design-canvas-global-toolbar,
   .design-canvas-image-toolbar,
-  .design-canvas-editing-toolbar,
-  .design-canvas-navigation-bar
+  .design-canvas-editing-toolbar
 )[role='toolbar'] button:not(:where(.design-help-panel button)){
   border-color: transparent;
   border-radius: 8px;
@@ -1058,8 +1128,7 @@
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   .design-canvas-global-toolbar,
   .design-canvas-image-toolbar,
-  .design-canvas-editing-toolbar,
-  .design-canvas-navigation-bar
+  .design-canvas-editing-toolbar
 )[role='toolbar'] button:not(:where(.design-help-panel button)):not(:disabled):is(:hover, :active, [data-popup-open], [data-state='open'], [aria-expanded='true']){
   --canvas-tool-background: color-mix(in oklab, var(--emboss-ink) 7%, var(--emboss-paper));
   --canvas-tool-ink: var(--emboss-ink);
@@ -1068,8 +1137,7 @@
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   .design-canvas-global-toolbar,
   .design-canvas-image-toolbar,
-  .design-canvas-editing-toolbar,
-  .design-canvas-navigation-bar
+  .design-canvas-editing-toolbar
 )[role='toolbar'] button:not(:where(.design-help-panel button)):not(:disabled):is(.is-active, .design-global-tool-picker, [aria-pressed='true']){
   --canvas-tool-background: color-mix(in oklab, var(--primary) 16%, var(--emboss-paper));
   --canvas-tool-ink: var(--primary-text);
@@ -1093,8 +1161,7 @@
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   .design-canvas-global-toolbar,
   .design-canvas-image-toolbar,
-  .design-canvas-editing-toolbar,
-  .design-canvas-navigation-bar
+  .design-canvas-editing-toolbar
 )[role='toolbar'] button:not(:where(.design-help-panel button)):focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: -2px;

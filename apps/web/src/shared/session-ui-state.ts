@@ -4,7 +4,8 @@
  * [POS]: 本机界面布局的缓存；会话执行数据由 runtime 保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-export type SessionChatSide = 'left' | 'right'
+export type SessionWorkspaceChatSide = 'left' | 'right'
+export type SessionChatSide = SessionWorkspaceChatSide | 'top' | 'bottom'
 export type SessionSurface = 'canvas' | 'browser'
 export type SessionWorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
 export type SessionBrowserBackend = 'personal' | 'embedded'
@@ -20,8 +21,9 @@ export interface SessionCanvasView {
 export interface SessionUiState {
   designChatSide?: SessionChatSide
   designChatWidth?: number
+  designChatHeight?: number
   designChatCollapsed?: boolean
-  workspaceChatSide?: SessionChatSide
+  workspaceChatSide?: SessionWorkspaceChatSide
   designSurface?: SessionSurface
   canvasView?: SessionCanvasView
   workspaceOpen?: boolean
@@ -52,10 +54,12 @@ export function readSessionUiState(sessionId: string): SessionUiState {
     const centerX = finite(canvas?.centerX)
     const centerY = finite(canvas?.centerY)
     const width = finite(value.designChatWidth)
+    const height = finite(value.designChatHeight)
     return {
-      ...(value.designChatSide === 'left' || value.designChatSide === 'right' ? { designChatSide: value.designChatSide } : {}),
+      ...(value.designChatSide === 'left' || value.designChatSide === 'right' || value.designChatSide === 'top' || value.designChatSide === 'bottom' ? { designChatSide: value.designChatSide } : {}),
       ...(value.workspaceChatSide === 'left' || value.workspaceChatSide === 'right' ? { workspaceChatSide: value.workspaceChatSide } : {}),
       ...(width !== undefined && width >= 320 && width <= 960 ? { designChatWidth: Math.round(width) } : {}),
+      ...(height !== undefined && height >= 220 && height <= 720 ? { designChatHeight: Math.round(height) } : {}),
       ...(typeof value.designChatCollapsed === 'boolean' ? { designChatCollapsed: value.designChatCollapsed } : {}),
       ...(value.designSurface === 'canvas' || value.designSurface === 'browser' ? { designSurface: value.designSurface } : {}),
       ...(canvas?.mode === 'fit' || canvas?.mode === 'custom' ? { canvasView: { mode: canvas.mode, ...(scale !== undefined && scale > 0 && scale <= 4 ? { scale } : {}), ...(centerX !== undefined ? { centerX } : {}), ...(centerY !== undefined ? { centerY } : {}) } } : {}),

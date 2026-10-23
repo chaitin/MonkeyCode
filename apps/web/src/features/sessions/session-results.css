@@ -81,3 +81,52 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+
+.message-generated-image {
+  width: min(100%, 320px);
+  margin-block: 10px;
+}
+.message-generated-image [data-slot="image-generation"] [role="img"] {
+  max-height: 220px;
+}
+.message-generated-image-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.message-generated-image-open img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.message-generated-image-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.message-generated-image-download {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.message-generated-image-download:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
+.message-generated-image-download:disabled { opacity: .5; cursor: default; }
+.message-generated-image-download:focus-visible,
+.message-generated-image-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.message-generated-image-error { margin: 6px 0 0; color: var(--destructive); font-size: var(--text-xs); }

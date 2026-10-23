@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { ImageCanvasNode, ImageModelConfig, ModelListing } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Maximize01Icon, Minimize01Icon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { submitOnEnter } from '@/shared/ui/prompt-keys'
+import '@/shared/ui/composer.css'
 
 export interface ImageGenerationParameters {
   aspectRatio: string
@@ -112,14 +113,14 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) void navigator.clipboard.writeText(node.id).catch(() => {})
   }
 
-  return <form className={'design-image-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成图片" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onSubmit={event => {
+  return <div className="conversation-composer" data-canvas-layout><form className={'composer-frame design-image-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成图片" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onSubmit={event => {
     event.preventDefault()
     if (!prompt.trim() || !onSubmit || submitting || disabled || !operationSupported || !selectedAspectRatio || !selectedQuality) return
     setSubmitting(true)
     void Promise.resolve().then(() => onSubmit(prompt.trim(), { aspectRatio: selectedAspectRatio, quality: selectedQuality as ImageGenerationParameters['quality'], ...(imageModel ? { model: imageModel.id } : {}) })).then(() => setPrompt('')).catch(() => {}).finally(() => setSubmitting(false))
   }}>
     <div className="design-image-composer-body">
-      <button type="button" className="design-image-add" aria-label="添加参考图片" title="参考图片将在后续版本开放" disabled>＋</button>
+      <Button type="button" variant="ghost" size="icon-xs" className="design-image-add composer-tool composer-attachment" aria-label="添加参考图片" title="参考图片将在后续版本开放" disabled><HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" className="design-image-expand" aria-label={expanded ? '收起输入框' : '展开输入框'} title={expanded ? '收起输入框' : '展开输入框'} onClick={() => setExpanded(value => !value)}>
         <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
       </Button>
@@ -156,7 +157,7 @@ export function ImagePromptComposer({ node, models = [], disabled, onSubmit, onA
       <button ref={settingsTrigger} type="button" className="design-image-settings-trigger" aria-label={`图片生成参数：${aspectRatioLabel}，${selectedQuality || '不可用'}`} title={`容器尺寸：${node.width} × ${node.height}；生成比例：${selectedAspectRatio || '不可用'}`} aria-expanded={settingsOpen} onClick={() => { setSettingsOpen(value => !value); setModelOpen(false) }}><span className="design-image-ratio-summary"><span className="design-image-ratio-icon" aria-hidden="true" />{aspectRatioLabel}</span><span>·</span><span>{selectedQuality.toLowerCase() || '不可用'}</span></button>
       <span className="design-image-control-spacer" />
       {submitting && <span className="design-image-submit-status" role="status">正在创建图片…</span>}
-      <button type="submit" aria-label="开始重新生成图片" disabled={disabled || submitting || !prompt.trim() || !onSubmit || !operationSupported || !selectedAspectRatio || !selectedQuality}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>
+      <Button type="submit" size="icon-sm" className="composer-send" aria-label="开始重新生成图片" disabled={disabled || submitting || !prompt.trim() || !onSubmit || !operationSupported || !selectedAspectRatio || !selectedQuality}>{submitting ? '…' : <HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" />}</Button>
     </div>
-  </form>
+  </form></div>
 }

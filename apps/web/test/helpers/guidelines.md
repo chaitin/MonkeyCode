@@ -7,7 +7,7 @@
 - `composer.ts`：编译输入框与底栏控件，提供草稿、可指定的宿主/浏览器平台、上传能力和交互驱动；样式按实际导入顺序合并。
 - `fake-websocket.ts`：ACP 与终端共用的可控 WebSocket；同时触发属性回调和事件监听器，记录发送帧与缓冲量。
 - `load-source.ts`：编译并加载 TS/TSX；source 通过 fileURLToPath 与 resolve 提供本机路径，解析源码别名并替换指定依赖；样式导入给空对象，png、webp 素材导入给路径串。load 会去掉 Windows 上 `URL.pathname` 带来的盘符前导斜杠（`/C:/…` → `C:/…`），否则只有 Windows job 会因 `C:\C:\…` 报 ENOENT。
-- `markdown-dom.ts`：安装隔离 DOM 与布局、可见性替身；测试结束时恢复全局对象。
+- `markdown-dom.ts`：安装隔离 DOM 与布局、可见性替身；画布上下文返回空，测试结束时恢复全局对象。
 - `media-project-export-mock.ts`：记录媒体导出的帧、配置和释放顺序，注入解码等待及编码背压。
 - `preview-runtime.ts`：浏览器预览的 ACP 与 MCP 传输替身；提供请求应答、SSE 能力通知，保留其他 Fetch 请求。
 - `terminal-client.integration.ts`：Go 测试启动的真实 Web 客户端，验证跨 yamux 的执行、续接、观察与输入接管。

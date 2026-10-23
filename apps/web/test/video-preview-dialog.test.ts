@@ -43,13 +43,13 @@ async function setup(t: TestContext, patch: Partial<VideoCanvasNode> = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const playbackLoader = createSourceLoader({})
-  const playback = playbackLoader.load(playbackLoader.source('features/design-canvas/VideoPlaybackControls.tsx'))
+  const playback = playbackLoader.load(playbackLoader.source('shared/ui/VideoPlaybackControls.tsx'))
   const loader = createSourceLoader({
     '@/services/acp': { connect: async () => ({ request: async (_method: unknown, params: { path: string }) => ({ url: mediaUrl(params.path.split('/').pop()!) }) }) },
     './VideoColorTools': { ColorGradedVideo: ({ autoPlay, controlsVisible, children }: any) => React.createElement('div', { 'data-graded-video': true, 'data-autoplay': String(autoPlay), 'data-controls': String(controlsVisible) }, children) },
     './VideoSubtitleTools': { VideoSubtitleOverlay: ({ subtitles }: any) => React.createElement('div', { 'data-subtitle-overlay': true, 'data-count': String(subtitles.length) }) },
     // 播放条组件用替身观察可见性；自动播放与播放范围仍取真实模块，避免测到一份复制品。
-    './VideoPlaybackControls': {
+    '@/shared/ui/VideoPlaybackControls': {
       autoplayPreviewMedia: playback.autoplayPreviewMedia,
       videoPlaybackBounds: playback.videoPlaybackBounds,
       VideoPlaybackControls: ({ visible, layout }: any) => React.createElement('div', { 'data-playback-controls': true, 'data-visible': String(visible), 'data-layout': layout ?? 'overlay' }),

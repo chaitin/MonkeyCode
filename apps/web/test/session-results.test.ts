@@ -118,6 +118,7 @@ async function fixture(language = 'zh-CN') {
     './MarkdownPreview': { MarkdownPreview: 'MarkdownPreview' },
     './FileSource': { FileSource: 'FileSource' },
     './OfficePreview': { OfficePreview: 'OfficePreview' },
+    './VideoFilePreview': { VideoFilePreview: 'VideoFilePreview' },
     './office-preview.css': {},
     './WorkspaceToolbar': { WorkspaceToolbar: 'WorkspaceToolbar', WorkspaceViewModes: 'WorkspaceViewModes' },
     './workspace-path': workspacePath,
@@ -359,6 +360,50 @@ test('file previews load through ACP, delegate HTML rendering, and reuse content
   )
   assert.equal(f.requests.length, 1)
   mounted.dispose()
+})
+
+test('video files open as playable previews, preserve their source session, and keep unavailable files protected', async () => {
+  const f = await fixture()
+  const { preferredMode } = f.load('entities/session-file/ChangedFileList.tsx')
+  assert.equal(preferredMode({ path: 'clip.webm', operation: 'created' }), 'preview')
+  assert.equal(preferredMode({ path: 'clip.webm', operation: 'deleted' }), 'changes')
+  const { FileViewer } = f.load('features/workspace/FileViewer.tsx')
+  const path = '/original/clips/example.MP4'
+  f.setResponder(async params => ({ path: params.path, kind: 'unavailable', reason: 'too_large', tool: { id: 'video' } }))
+  const mounted = f.mount(FileViewer, {
+    scope: { accountId: 'account', sessionId: 'current' }, cwd: '/current', active: true,
+    file: { source: 'workspace', path, mode: 'content', origin: { sessionId: 'original', cwd: '/original' } },
+  })
+  mounted.render()
+  await tick()
+  const rendered = mounted.render()
+  const video = elements(rendered).find(node => node.type === 'VideoFilePreview')
+  assert.ok(video, '二进制/过大的视频不应继续显示无法预览')
+  assert.deepEqual(video.props.scope, { accountId: 'account', sessionId: 'original' })
+  assert.equal(video.props.path, path)
+  assert.equal(video.props.active, true)
+  assert.equal(elements(rendered).some(node => node.props.className === 'file-panel-notice'), false)
+  mounted.props.active = false
+  assert.equal(elements(mounted.render()).find(node => node.type === 'VideoFilePreview').props.active, false)
+  mounted.dispose()
+
+  for (const reason of ['missing', 'not_file']) {
+    f.setResponder(async () => ({ path, kind: 'unavailable', reason }))
+    const missing = f.mount(FileViewer, { scope: { accountId: 'account', sessionId: 's' }, cwd: '/', active: true, file: { source: 'workspace', path, mode: 'preview' } })
+    missing.render()
+    await tick()
+    const view = missing.render()
+    assert.equal(elements(view).some(node => node.type === 'VideoFilePreview'), false)
+    assert.ok(text(view).includes(f.i18n.t('files.unavailable.' + reason)))
+    missing.dispose()
+  }
+  f.dependencies['@/services/host'].windowTarget = () => ({ transport: 'relay' })
+  f.setResponder(async params => ({ path: params.path, kind: 'unavailable', reason: 'binary' }))
+  const remote = f.mount(FileViewer, { scope: { accountId: 'account', sessionId: 's' }, cwd: '/', active: true, file: { source: 'workspace', path, mode: 'preview' } })
+  remote.render()
+  await tick()
+  assert.equal(elements(remote.render()).some(node => node.type === 'VideoFilePreview'), false, '远程资源不绕过宿主鉴权链路')
+  remote.dispose()
 })
 
 test('closing a preview discards its late response and project entry points give a useful fallback', async () => {

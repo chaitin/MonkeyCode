@@ -419,7 +419,7 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
   const searchLabel = t('workspace.browser.inspiration.search')
   return <div className="design-browser-start">
     <div className="design-browser-start-search-wrap">
-      <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.png" alt="百智办公浏览器" />
+      <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.gif" alt="百智办公浏览器" />
       <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); submit() }}>
         <input value={value} onChange={event => onValue(event.target.value)} placeholder={searchLabel} aria-label={searchLabel} />
       </form>

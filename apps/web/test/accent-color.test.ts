@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证主题色清单与色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充色及其悬停态与页面主色在两种模式下的对比度，默认墨色不变、浮雕主题不覆盖强调色，以及设置色块到根元素的整条链路。
+ * [OUTPUT]: 验证主题色清单与色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充色及其悬停态与页面主色在两种模式下的对比度，默认墨色不变、浮雕主题不覆盖强调色，弹窗关闭钮在浮雕主题下有可见悬浮底，以及设置色块到根元素的整条链路。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -151,6 +152,51 @@ test('embossed themes use the selected accent for fills, labels, hover and selec
     assert.match(body(".app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected]"), /inset 3px 0 0 var\(--primary-text\)/)
   }
   assert.doesNotMatch(css, /--emboss-sage/, 'no separate fixed green palette remains')
+})
+
+test('embossed themes keep a visible hover fill on dialog close buttons', async (t) => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) => selectors!.includes("[data-slot='dialog-close']") && selectors!.includes(':hover'))
+  assert.ok(rule, 'dialog close hover is missing')
+  assert.match(rule[1]!, /data-theme='century-blue'/)
+  assert.match(rule[1]!, /data-theme='textured-gray'/)
+  assert.match(rule[1]!, /:not\(:disabled\)/)
+  assert.match(rule[1]!, /\.settings-nav \[data-slot='button'\]:not\(:disabled\):not\(\[aria-current='page'\]\)/)
+  assert.match(rule[2]!, /background-color:\s*var\(--emboss-hover\);/)
+  assert.match(rule[2]!, /transition-duration:\s*0s;/)
+  assert.doesNotMatch(rule[2]!, /color-mix|var\(--muted\)/, 'oklab mixes stay transparent through the Windows background transition')
+  const themes = blocks(css)
+  assert.equal(themes.get(":root[data-theme='century-blue']")?.['--emboss-hover'], 'oklch(0.92 0.008 250)')
+  assert.equal(themes.get(":root[data-theme='textured-gray']")?.['--emboss-hover'], 'oklch(0.44 0.012 264)')
+
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+  })
+  const ui = (name: string) => fileURLToPath(new URL(`../../../packages/ui/src/components/${name}`, import.meta.url))
+  const { Dialog, DialogClose, DialogContent, DialogTitle } = loader.load(ui('dialog.tsx'))
+  const { Button } = loader.load(ui('button.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+  })
+  await act(async () => {
+    root.render(createElement(Dialog, { open: true },
+      createElement(DialogContent, { showCloseButton: true, closeLabel: 'Close' },
+        createElement(DialogTitle, null, 'Settings'),
+        createElement(DialogClose, { render: createElement(Button, { variant: 'ghost', size: 'icon-sm', 'aria-label': 'settings-close' }) }, 'x'),
+      ),
+    ))
+  })
+  const custom = document.querySelector('[aria-label="settings-close"]')
+  const builtin = [...document.querySelectorAll('button')].find(button => button.getAttribute('aria-label') !== 'settings-close' && button.querySelector('.sr-only'))
+  assert.equal(custom?.getAttribute('data-slot'), 'dialog-close', 'settings close button must keep the dialog-close slot so the hover rule applies')
+  assert.equal(builtin?.getAttribute('data-slot'), 'dialog-close', 'default dialog close button must keep the dialog-close slot')
 })
 
 test('picking a swatch in appearance settings saves the accent and the whole page follows it', async (t) => {

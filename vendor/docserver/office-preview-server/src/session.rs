@@ -33,6 +33,7 @@ pub struct Session {
     pub phase: Phase,
     pub error: Option<String>,
     pub mime: Option<String>,
+    pub font_warnings: Vec<String>,
     pub doc_path: Option<std::path::PathBuf>,
     pub temp_path: Option<std::path::PathBuf>,
     /// 上传进度：已收字节数与总字节数（总数为 None 时进度不可知）。
@@ -51,6 +52,7 @@ impl Session {
             phase: Phase::Pending,
             error: None,
             mime: None,
+            font_warnings: Vec::new(),
             doc_path: None,
             temp_path: None,
             received: 0,

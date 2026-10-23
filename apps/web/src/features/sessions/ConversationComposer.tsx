@@ -26,7 +26,7 @@ import { beginMention, completeMention, mentionQuery } from './mention-query'
 import { createMentionSearch, type MentionSearchState } from './mention-search'
 import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, leadingSkillQuery, matchSkillCommands, slashQuery } from './skill-commands'
 import { ErrorCode } from '@monkeyai/protocol'
-import './composer.css'
+import '@/shared/ui/composer.css'
 
 import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts'
 

@@ -133,7 +133,7 @@ test('video capability queries resolve the session default or explicit model wit
     resolveModel: () => { throw new Error('must not resolve an image model') },
     resolveVideoModel: (sessionId, modelId) => {
       calls.push([sessionId, modelId])
-      if (modelId === 'missing') return null
+      if (sessionId === 'unconfigured' || modelId !== undefined && ['missing', 'default', '/', 'agnes'].includes(modelId)) return null
       return { id: modelId ?? `${sessionId}-default`, protocol: 'monkeyai_video', model: 'agnes-video-2.5@resource', baseUrl: 'https://gateway.test/v1', apiKey: 'private-key', headers: { Authorization: 'secret' }, ...(modelId === 'legacy' ? {} : { config }) }
     },
     readSource: () => { throw new Error('must not read sources') },
@@ -149,7 +149,21 @@ test('video capability queries resolve the session default or explicit model wit
   assert.doesNotMatch(JSON.stringify(explicit), /private-key|Authorization|apiKey|baseUrl/)
   assert.deepEqual(calls, [['a', undefined], ['b', undefined], ['a', 'chosen']])
   assert.equal((await query('a', { model: 'legacy' })).structuredContent?.video_config, null)
-  assert.equal((await query('a', { model: 'missing' })).isError, true)
+  for (const model of ['missing', 'default', '/', 'agnes']) {
+    const rejected = await query('a', { model })
+    assert.equal(rejected.isError, true)
+    assert.equal(rejected.structuredContent?.error, 'media_video_model_resolution_failed')
+    assert.equal(rejected.structuredContent?.model, model)
+    assert.equal(rejected.structuredContent?.submitted, false)
+    assert.match(String(rejected.structuredContent?.guidance), /省略 model/)
+    assert.doesNotMatch(JSON.stringify(rejected), /media_video_model_not_configured|private-key|Authorization|apiKey|baseUrl/)
+    assert.deepEqual(calls.at(-1), ['a', model], 'an invalid explicit ID must never fall back to the default')
+  }
+  const unconfigured = await query('unconfigured')
+  assert.equal(unconfigured.isError, true)
+  assert.match(JSON.stringify(unconfigured), /media_video_model_not_configured/)
+  assert.equal((await query('a', { model: '' })).isError, true)
+  assert.equal((await query('a', { model: null })).isError, true)
   assert.equal((await query('a', { model: 1 })).isError, true)
   assert.equal((await query('a', { prompt: 'not a generation' })).isError, true)
   assert.equal((await query('a', { anchor_node_id: 'node' })).isError, true)

@@ -20,6 +20,7 @@
   .sheet-note{display:flex;flex:none;align-items:center;height:28px;padding:0 12px;border-bottom:1px solid #e3e8e4;color:#7a847d;background:#fafbfa;font-size:12px}
   #html{width:100%;flex:1;min-height:0;border:0;display:block;background:#fff}
   #pdf-viewer{display:none;height:100%;min-height:0;flex-direction:column;background:#e9e6e0}
+  #font-warning{flex:none;padding:8px 16px;border-bottom:1px solid #e5d7aa;background:#fff8df;color:#765b14;font-size:12px}
   #toolbar{box-sizing:border-box;position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;padding:4px 16px;border-bottom:1px solid rgba(32,37,50,.08);background:rgba(255,255,255,.92);backdrop-filter:blur(10px)}
   .pager{position:absolute;left:50%;transform:translateX(-50%)}
   .toolbar-lead,.toolbar-tools{display:flex;align-items:center;gap:8px;min-width:0}
@@ -65,6 +66,7 @@
     #html,#html-wrap{background:#0f1115}
     .sheet-note{background:#12151b;border-color:#2c3340;color:#8f9b93}
     #pdf-viewer{background:#101318}
+    #font-warning{border-color:#5b4c27;background:#302916;color:#ead391}
     #toolbar{background:rgba(15,17,21,.92);border-color:#2c3340}
     .pager,.zoom-group{background:#171b22;border-color:#343c4b}
     #toolbar button{color:#e6e8ec}
@@ -121,6 +123,7 @@
         </div>
       </div>
     </div>
+    <div id="font-warning" role="status" hidden>部分原字体不可用，已使用替代字体，版式可能与原稿不同。</div>
     <div id="pdf-stage">
       <div id="pdf-thumbs" hidden></div>
       <div id="pdf-pages"></div>

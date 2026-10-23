@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留草稿。
+ * [OUTPUT]: 验证资源编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留草稿与弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关。
  * [POS]: 设置界面的集成交互回归；覆盖表单状态和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -58,8 +58,15 @@ let settings: UseBoundStore<StoreApi<any>>
 const messages: string[] = []
 const managedSections: string[] = []
 const authState = { account: { id: 'account', user: { id: 'me' } } }
-const importHost = { pickFiles: async (): Promise<{ name: string; uri: string }[]> => [], pickFolders: async (): Promise<string[]> => [] }
 const navigations: unknown[][] = []
+const prefWrites: unknown[] = []
+const importHost = {
+  pickFiles: async (): Promise<{ name: string; uri: string }[]> => [],
+  pickFolders: async (): Promise<string[]> => [],
+  setPrefs: async (patch: unknown) => { prefWrites.push(patch) },
+  getPrefs: async () => ({}),
+  onPrefsChanged: () => () => {},
+}
 const dependencies: Record<string, unknown> = {
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
@@ -574,6 +581,23 @@ test('composer actions preserve attachment and file reference entries', async t 
   menu = document.querySelector('.composer-options-menu')!
   await click(button('composer.mention.menuItem', menu))
   assert.deepEqual(calls, ['attachment', 'mention'])
+})
+
+test('more actions toggles markdown display without closing the menu', async t => {
+  const { usePrefs } = load(resolve(source, 'shared/prefs/store.ts'))
+  await React.act(async () => { usePrefs.setState({ renderUserMarkdown: true }) })
+  prefWrites.length = 0
+  t.after(() => { usePrefs.setState({ renderUserMarkdown: true }) })
+  const view = await mount(t, ComposerMenu, {}, { onAddFiles() {}, onMention() {} })
+  await click(button('composer.actions', view))
+  const item = button('composer.markdown', document.querySelector('.composer-options-menu')!)
+  assert.equal(item.getAttribute('aria-checked'), 'true')
+  assert.equal(item.getAttribute('title'), 'composer.markdownHint')
+  await click(item)
+  assert.equal(document.querySelector('.composer-options-menu'), item.parentElement, 'the switch stays in the open menu')
+  assert.equal(item.getAttribute('aria-checked'), 'false')
+  assert.equal(usePrefs.getState().renderUserMarkdown, false)
+  assert.deepEqual(prefWrites, [{ renderUserMarkdown: false }])
 })
 
 test('rules menu replaces permissions, keeps required rules automatic and saves the rest per conversation', async t => {

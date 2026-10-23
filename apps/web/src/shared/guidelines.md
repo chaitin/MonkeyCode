@@ -4,6 +4,7 @@
 
 成员清单：
 
+- `select-scope.ts`：记住最后一次点进的对话、输入框、预览、画布、侧栏、工程面板或弹窗，让全选只覆盖该区域里可选择的正文；点进预览后再全选会收起区域外输入框的选区。点在区域外不改范围，正在编辑的输入框不被抢走。
 - `delivery-preview.ts`：画布与工作区导航共用的交付预览操作类型。
 - `ui/SelectField.tsx`：受控下拉与分组/字体预览；portalContainer 可指定原生顶层面板内的菜单挂载位置，默认 body，事件不外泄到画布。
 - `ui/ZoomViewer.tsx`：图片附件、背景图片和 Mermaid 共用的弹窗缩放查看器；适应窗口、缩放与拖动平移，非 Tab/Escape 按键只在查看器内处理，不触发后方画布操作。
@@ -11,15 +12,19 @@
 - `ErrorBoundary.tsx`：React 渲染错误边界；通过 fallback 与 resetKeys 恢复局部界面。
 - `bytes.ts`：按 1024 进制格式化字节数；存储设置与上传进度共用。
 - `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制、设备隔离及本机提交记录错误。
-- `file-preview.ts`：浏览器降级 HTML 的 CSP、项目预览入口判断及普通文件的双向滚动兜底；只解锁根页面和真实溢出的顶层裁切容器，保留原始尺寸、内部裁切与现有滚动，检查后加载及动态新增内容，不修改源文件。
+- `file-preview.ts`：识别可尝试浏览器播放的视频容器；浏览器降级 HTML 的 CSP、项目预览入口判断及普通文件的双向滚动兜底；只解锁根页面和真实溢出的顶层裁切容器，保留原始尺寸、内部裁切与现有滚动，检查后加载及动态新增内容，不修改源文件。
+- `workspace-video.ts`：对话和文件视频共用的本机限时播放地址及原始字节保存；下载可取消并回收临时地址，远程视频不绕过宿主鉴权链路。
 - `links.ts`：产品官网与 GitHub 仓库地址，websiteUrl 给官网链接带 UTM 来源参数；官网给侧栏账号菜单与设置页「关于」，仓库地址只在「关于」，桌面 Help 菜单另有同值常量。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知的展示样式。
 - `notify-error.ts`：错误提示入口，复用错误文案解析与通知展示。
+- `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配，不依赖业务 feature。
+- `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、进度、静音、全屏和控件自动隐藏。
+- `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
 - `ui/prompt-keys.ts`：画布里图片、视频生成输入框和图片处理提示框共用的回车规则：Enter 提交所在表单，Shift+Enter 换行，Windows（含浏览器）上 Ctrl+Enter 也换行，和对话输入框一致；输入法候选中的回车不算。
 - `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的四点阵 activity-glyph（2×2 方块顺时针依次亮起）与文字扫光 activity-shine（色调可用变量换）；关闭动效时都退回静态。由 app/providers 全局引入。
-- `session-ui-state.ts`：按会话保存本机布局；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
+- `session-ui-state.ts`：按会话保存本机布局，含设计对话栏四边停靠、宽度和高度；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
 - `workspace-image-drag.ts`：工作区图片拖动到消息输入区的元数据约定。
 - `workspace-path.ts`：跨平台工作区路径和 file URI 的显示与解析。
 - `workspace-reference.ts`：聊天与工作区共用的打开回调，携带来源会话、设备引用、文件类型和代码位置。

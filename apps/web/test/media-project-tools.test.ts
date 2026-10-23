@@ -599,6 +599,100 @@ test('右键菜单对锁定轨道或工程禁用向前合并空隙', async t => 
   }
 })
 
+for (const volume of [undefined, .35, 0]) test(`audio separation preserves volume ${volume} and silences the original in one undo step`, async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  window.HTMLMediaElement.prototype.pause = function () {}
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const clip: MediaProjectMediaClip = { id: 'clip', kind: 'video', source: 'one.mp4', title: '原声视频', startMs: 0, durationMs: 4_000, sourceStartMs: 500, sourceEndMs: 4_500, ...(volume === undefined ? {} : { volume }) }
+  const node = { id: 'p', projectKind: 'video', width: 640, height: 360, tracks: [{ id: 'v', kind: 'video', name: '视频', clips: [clip] }] }
+  let saved: MediaProjectTrack[] = []
+  await React.act(async () => root.render(React.createElement(MediaProjectEditor, { sessionId: 's', designPath: 'd', node, nodes: [], onClose() {}, onConfirm(value: MediaProjectTrack[]) { saved = value } })))
+  const button = (name: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
+  const save = async () => React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!.click())
+  await React.act(async () => button('选择片段 原声视频').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+  await React.act(async () => button('分离音频').click())
+  await save()
+  assert.equal((saved[0]!.clips[0] as MediaProjectMediaClip).volume, 0)
+  const audio = saved[1]!.clips[0] as MediaProjectMediaClip
+  assert.equal(audio.volume, volume ?? 1)
+  assert.equal(audio.source, clip.source)
+  assert.equal(audio.sourceStartMs, clip.sourceStartMs)
+  assert.equal(audio.sourceEndMs, clip.sourceEndMs)
+  assert.equal(container.querySelector<HTMLVideoElement>('.media-project-player video')!.volume, 0)
+  assert.equal(container.querySelector<HTMLAudioElement>('.media-project-player audio')!.volume, volume ?? 1)
+  await React.act(async () => button('撤销').click())
+  assert.equal(button('撤销').disabled, true)
+  await save()
+  assert.deepEqual(saved, node.tracks)
+  await React.act(async () => button('重做').click())
+  await save()
+  assert.equal((saved[0]!.clips[0] as MediaProjectMediaClip).volume, 0)
+  assert.equal((saved[1]!.clips[0] as MediaProjectMediaClip).volume, volume ?? 1)
+})
+
+test('locked projects disable editing while retaining selection and playback', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  window.HTMLMediaElement.prototype.pause = function () {}
+  window.HTMLMediaElement.prototype.play = async function () {}
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  let dirty = false, saves = 0
+  const node = { id: 'p', projectKind: 'video', locked: true, width: 640, height: 360, tracks: tracks() }
+  await React.act(async () => root.render(React.createElement(MediaProjectEditor, { sessionId: 's', designPath: 'd', node, nodes: [], onClose() {}, onConfirm() { saves++ }, onDirtyChange(value: boolean) { dirty = value } })))
+  const button = (name: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
+  for (const name of ['添加轨道', '工程分辨率', '视频隐藏', '视频静音', '视频锁定', '删除视频', '添加 视频 到时间线']) {
+    assert.equal(button(name).disabled, true, `${name} 必须禁用`)
+    await React.act(async () => button(name).click())
+  }
+  await React.act(async () => button('文字').click())
+  for (const name of ['添加文本', '添加字幕']) {
+    const add = [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === name)!
+    assert.equal(add.disabled, true)
+    await React.act(async () => add.click())
+  }
+  await React.act(async () => button('选择片段 视频').click())
+  const ruler = container.querySelector<HTMLElement>('[aria-label="时间轴播放头"]')!
+  await React.act(async () => ruler.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  assert.equal(button('在播放头处分割片段').disabled, true)
+  assert.equal(container.querySelector('.media-project-trim-handle'), null)
+  for (const key of ['s', 'Delete']) await React.act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))
+  await React.act(async () => button('选择片段 视频').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+  for (const name of ['向前合并空隙', '分离音频', '删除片段']) assert.equal(container.querySelector<HTMLButtonElement>(`.media-project-clip-context-menu [aria-label="${name}"]`)!.disabled, true)
+  assert.equal(dirty, false)
+  assert.equal(saves, 0)
+  await React.act(async () => button('播放媒体工程').click())
+  assert.ok(button('暂停媒体工程'))
+})
+
+test('a project locked during subtitle reading rejects the late import', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  window.HTMLMediaElement.prototype.pause = function () {}
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const node = { id: 'p', projectKind: 'video', width: 640, height: 360, tracks: tracks() }
+  let dirty = false, finish!: (value: string) => void
+  const content = new Promise<string>(resolve => { finish = resolve })
+  const props = { sessionId: 's', designPath: 'd', nodes: [], onClose() {}, onConfirm() {}, onDirtyChange(value: boolean) { dirty = value } }
+  await React.act(async () => root.render(React.createElement(MediaProjectEditor, { ...props, node })))
+  const input = container.querySelector<HTMLInputElement>('[aria-label="导入字幕文件"]')!
+  Object.defineProperty(input, 'files', { value: [{ text: () => content }] })
+  await React.act(async () => input.dispatchEvent(new window.Event('change', { bubbles: true })))
+  await React.act(async () => root.render(React.createElement(MediaProjectEditor, { ...props, node: { ...node, locked: true } })))
+  await React.act(async () => finish('1\n00:00:01,000 --> 00:00:02,000\n迟到字幕'))
+  assert.equal(container.querySelector('[aria-label="选择片段 迟到字幕"]'), null)
+  assert.equal(dirty, false)
+})
+
 test('right-clicking a clip opens tools and deletes that clip', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
@@ -1190,12 +1284,86 @@ test('selected clips expose bright edge handles like the timeline reference', ()
 test('dragging a clip freely fills gaps and swaps overlapping clips', () => {
   const timeline = (clips: MediaProjectTrack['clips']) => layoutOf([...clips].sort((left, right) => left.startMs - right.startMs))
   const movedToFront = arrangeMediaProjectClips(arrangeClips(), 'b', 0)
-  assert.deepEqual(timeline(movedToFront), ['b:0', 'a:2000', 'c:6000'], '拖到第一段位置发生重叠时交换双方位置')
-  assert.deepEqual(layoutOf(movedToFront), ['a:2000', 'b:0', 'c:6000'], '交换时间轴位置不重排素材库使用的片段数组顺序')
+  assert.deepEqual(timeline(movedToFront), ['b:0', 'a:4000', 'c:6000'], '拖到第一段位置发生重叠时交换双方位置')
+  assert.deepEqual(layoutOf(movedToFront), ['a:4000', 'b:0', 'c:6000'], '交换时间轴位置不重排素材库使用的片段数组顺序')
   const movedToGap = arrangeMediaProjectClips(arrangeClips(), 'a', 8_000)
   assert.deepEqual(timeline(movedToGap), ['b:2000', 'c:6000', 'a:8000'], '拖到空白区域时落在指针对应的准确时间点')
-  assert.deepEqual(timeline(arrangeMediaProjectClips(arrangeClips(), 'c', 3_000)), ['a:0', 'c:2000', 'b:6000'], '拖到第二段上发生重叠时交换位置')
-  assert.deepEqual(timeline(arrangeMediaProjectClips(arrangeClips(), 'c', 0)), ['c:0', 'b:2000', 'a:6000'], '拖到第一段上时只交换重叠的两个片段')
+  assert.deepEqual(timeline(arrangeMediaProjectClips(arrangeClips(), 'c', 3_000)), ['a:0', 'c:2000', 'b:3000'], '拖到第二段上发生重叠时交换位置')
+  assert.deepEqual(timeline(arrangeMediaProjectClips(arrangeClips(), 'c', 0)), ['c:0', 'b:1000', 'a:5000'], '换位时按长度差平移中间片段，不覆盖任何片段')
+})
+
+test('unequal clip swaps preserve durations, gaps and array order without overlap', () => {
+  const clips: MediaProjectTrack['clips'] = [
+    { id: 'a', kind: 'image', source: 'a.png', startMs: 500, durationMs: 2_000 },
+    { id: 'b', kind: 'image', source: 'b.png', startMs: 3_000, durationMs: 4_000 },
+    { id: 'c', kind: 'image', source: 'c.png', startMs: 8_000, durationMs: 1_000 },
+  ]
+  for (const dragged of clips) for (const target of clips) {
+    if (dragged === target) continue
+    const moved = arrangeMediaProjectClips(clips, dragged.id, target.startMs)
+    const sorted = [...moved].sort((a, b) => a.startMs - b.startMs)
+    assert.deepEqual(moved.map(clip => [clip.id, clip.durationMs, clip.kind === 'text' ? clip.text : clip.source]), clips.map(clip => [clip.id, clip.durationMs, clip.kind === 'text' ? clip.text : clip.source]))
+    assert.equal(sorted[0]!.startMs, 500)
+    assert.equal(sorted.at(-1)!.startMs + sorted.at(-1)!.durationMs, 9_000)
+    for (let index = 1; index < sorted.length; index++) assert.ok(sorted[index]!.startMs >= sorted[index - 1]!.startMs + sorted[index - 1]!.durationMs)
+  }
+  const tracks: MediaProjectTrack[] = [{ id: 'v', kind: 'video', name: '视频', clips }]
+  assert.equal(moveMediaProjectClip(tracks, { trackId: 'v', clipId: 'a', startMs: 500 }), tracks, '原位落下不新增历史')
+})
+
+for (const [clipId, startMs] of [['b', 0], ['a', 2_000]] as const) test(`裁剪后换位 ${clipId} 保持非负起点并顺延冲突片段`, () => {
+  const original: MediaProjectTrack[] = [{ id: 'v', kind: 'video', name: '视频', clips: [
+    { id: 'a', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 2_000 },
+    { id: 'b', kind: 'image', source: 'assets/images/b.png', startMs: 2_000, durationMs: 1_000 },
+    { id: 'c', kind: 'image', source: 'assets/images/c.png', startMs: 3_000, durationMs: 1_000 },
+    { id: 'far', kind: 'image', source: 'assets/images/far.png', startMs: 20_000, durationMs: 1_000 },
+  ] }, tracks()[1]!]
+  const trimmed = trimMediaProjectClip(original, { trackId: 'v', clipId: 'a', edge: 'end', boundaryMs: 6_000 })
+  const before = structuredClone(trimmed)
+  const moved = moveMediaProjectClip(trimmed, { trackId: 'v', clipId, startMs })
+  assert.deepEqual(layoutOf(moved[0]!.clips), ['a:1000', 'b:0', 'c:7000', 'far:20000'])
+  assert.deepEqual(moved[0]!.clips.map(({ startMs: _, ...clip }) => clip), trimmed[0]!.clips.map(({ startMs: _, ...clip }) => clip), '素材、完整时长和数组顺序不变')
+  assert.deepEqual(trimmed, before, '不修改输入草稿')
+  assert.equal(moved[1], trimmed[1], '不移动其他轨道')
+})
+
+test('已有嵌套重叠的换位避开前方片段，支持无序数组和同起点片段', () => {
+  const clips: MediaProjectTrack['clips'] = [
+    { id: 'far', kind: 'image', source: 'far.png', startMs: 20_000, durationMs: 1_000 },
+    { id: 'b', kind: 'image', source: 'b.png', startMs: 4_000, durationMs: 2_000 },
+    { id: 'mid', kind: 'image', source: 'mid.png', startMs: 3_000, durationMs: 1_000 },
+    { id: 'a', kind: 'image', source: 'a.png', startMs: 2_000, durationMs: 6_000 },
+    { id: 'prefix', kind: 'image', source: 'prefix.png', startMs: 0, durationMs: 4_000 },
+    { id: 'c', kind: 'image', source: 'c.png', startMs: 6_000, durationMs: 1_000 },
+  ]
+  assert.deepEqual(layoutOf(arrangeMediaProjectClips(clips, 'b', 2_000)), ['far:20000', 'b:4000', 'mid:6000', 'a:7000', 'prefix:0', 'c:13000'])
+  const sameStart: MediaProjectTrack['clips'] = [
+    { id: 'a', kind: 'image', source: 'a.png', startMs: 0, durationMs: 6_000 },
+    { id: 'b', kind: 'image', source: 'b.png', startMs: 0, durationMs: 1_000 },
+    { id: 'c', kind: 'image', source: 'c.png', startMs: 2_000, durationMs: 2_000 },
+  ]
+  assert.deepEqual(layoutOf(arrangeMediaProjectClips(sameStart, 'b', 1_000)), ['a:1000', 'b:0', 'c:7000'])
+})
+
+for (const startMs of [0, 1_000]) test(`cross-track drop at ${startMs}ms inserts before occupied clips without overlap`, () => {
+  const clip = { id: 'a', kind: 'image' as const, source: 'a.png', startMs: 6_000, durationMs: 3_000 }
+  const tracks: MediaProjectTrack[] = [
+    { id: 'source', kind: 'video', name: '视频 1', clips: [clip] },
+    { id: 'target', kind: 'video', name: '视频 2', clips: [
+      { id: 'b', kind: 'image', source: 'b.png', startMs: 0, durationMs: 2_000 },
+      { id: 'c', kind: 'image', source: 'c.png', startMs: 2_500, durationMs: 1_000 },
+      { id: 'd', kind: 'image', source: 'd.png', startMs: 10_000, durationMs: 1_000 },
+    ] },
+  ]
+  const moved = moveMediaProjectClipToTrack(tracks, { trackId: 'source', targetTrackId: 'target', clipId: 'a', startMs })
+  assert.deepEqual(moved[0]!.clips, [])
+  assert.deepEqual(layoutOf(moved[1]!.clips), ['b:3000', 'c:5000', 'd:10000', 'a:0'])
+  assert.deepEqual(moved[1]!.clips.at(-1), { ...clip, startMs: 0 })
+  assert.deepEqual(layoutOf(tracks[1]!.clips), ['b:0', 'c:2500', 'd:10000'], '不修改输入轨道')
+  for (const lock of ['source', 'target']) {
+    const lockedTracks = tracks.map(track => ({ ...track, locked: track.id === lock }))
+    assert.equal(moveMediaProjectClipToTrack(lockedTracks, { trackId: 'source', targetTrackId: 'target', clipId: 'a', startMs }), lockedTracks)
+  }
 })
 
 test('dragging a clip keeps free positions and locked tracks bounded', () => {
@@ -1460,14 +1628,73 @@ test('dragging a clip body moves it along the track in a single undo step', asyn
   assert.ok(container.querySelector('.media-project-clip-placeholder'), '拖动中保留原位置占位')
   assert.deepEqual(libraryOrder(), ['第一段', '第二段'], '拖动视频轨道片段不改变素材库顺序')
   await pointer(second, 'pointerup', 0)
-  assert.deepEqual(layout(), ['选择片段 第一段:10%', '选择片段 第二段:0%'], '松手后才按顺序交换已有时间槽')
+  assert.deepEqual(layout(), ['选择片段 第一段:20%', '选择片段 第二段:0%'], '松手后按完整片段时长换位，不让长片段覆盖短片段')
   assert.equal(container.querySelector('.media-project-clip.is-dragging'), null, '松手后不再标记拖动中')
   assert.equal(playhead(), '0%', '松手不把播放头搬到片段开头')
   await pointer(second, 'pointermove', 500)
-  assert.deepEqual(layout(), ['选择片段 第一段:10%', '选择片段 第二段:0%'], '松手后不再跟随指针')
+  assert.deepEqual(layout(), ['选择片段 第一段:20%', '选择片段 第二段:0%'], '松手后不再跟随指针')
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="撤销"]')!.click())
   assert.deepEqual(layout(), ['选择片段 第一段:0%', '选择片段 第二段:10%'], '一次拖动只留一条历史')
   assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="撤销"]')!.disabled, true)
+})
+
+test('先裁剪再换位可以保存完整片段，并逐步撤销和重做', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  window.HTMLMediaElement.prototype.pause = function () {}
+  const captures = new WeakMap<HTMLElement, number>()
+  Object.assign(window.HTMLElement.prototype, {
+    setPointerCapture(this: HTMLElement, id: number) { captures.set(this, id) },
+    hasPointerCapture(this: HTMLElement, id: number) { return captures.get(this) === id },
+    releasePointerCapture(this: HTMLElement) { captures.delete(this) },
+  })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const node = { id: 'p', projectKind: 'video', width: 640, height: 360, tracks: [{ id: 'v', kind: 'video', name: '视频', clips: [
+    { id: 'a', kind: 'image', source: 'assets/images/a.png', title: '图片A', startMs: 0, durationMs: 2_000 },
+    { id: 'b', kind: 'image', source: 'assets/images/b.png', title: '图片B', startMs: 2_000, durationMs: 1_000 },
+  ] }] as MediaProjectTrack[] }
+  const saves: Array<{ clips: MediaProjectTrack['clips']; durationMs: number }> = []
+  await React.act(async () => root.render(React.createElement(MediaProjectEditor, { sessionId: 's', designPath: 'd', node, nodes: [], onClose() {}, onConfirm(value: MediaProjectTrack[], durationMs: number) {
+    assert.ok(value.every(track => track.clips.every(clip => clip.startMs >= 0)), '保存不能收到负起点')
+    saves.push({ clips: value[0]!.clips, durationMs })
+  } })))
+  const button = (name: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
+  const pointer = async (element: HTMLElement, type: string, clientX: number) => React.act(async () => {
+    const event = new window.MouseEvent(type, { clientX, button: 0, bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    element.dispatchEvent(event)
+  })
+  const save = async () => {
+    const count = saves.length
+    await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!.click())
+    assert.equal(saves.length, count + 1, '保存成功调用确认')
+    return saves.at(-1)!
+  }
+  container.querySelector<HTMLElement>('[data-track-id="v"]')!.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, right: 2000, top: 0, bottom: 68, width: 2000, height: 68, toJSON() {} })
+  await React.act(async () => button('选择片段 图片A').click())
+  const handle = container.querySelector<HTMLElement>('[aria-label="调整 图片A 的结束时间"]')!
+  await pointer(handle, 'pointerdown', 200)
+  await pointer(handle, 'pointermove', 600)
+  await pointer(handle, 'pointerup', 600)
+  const trimmed = await save()
+  assert.deepEqual(trimmed.clips.map(clip => [clip.id, clip.startMs, clip.durationMs]), [['a', 0, 6_000], ['b', 2_000, 1_000]])
+  const second = button('选择片段 图片B')
+  await pointer(second, 'pointerdown', 200)
+  await pointer(second, 'pointermove', 0)
+  await pointer(second, 'pointerup', 0)
+  const moved = await save()
+  assert.deepEqual(moved.clips.map(clip => [clip.id, clip.startMs, clip.durationMs]), [['a', 1_000, 6_000], ['b', 0, 1_000]])
+  assert.equal(moved.durationMs, 7_000)
+  await React.act(async () => button('撤销').click())
+  assert.deepEqual(await save(), trimmed, '一次撤销只回退换位，保留裁剪')
+  await React.act(async () => button('撤销').click())
+  assert.deepEqual((await save()).clips, node.tracks[0]!.clips, '第二次撤销回退裁剪')
+  assert.equal(button('撤销').disabled, true)
+  for (let index = 0; index < 2; index++) await React.act(async () => button('重做').click())
+  assert.deepEqual(await save(), moved, '重做恢复完整且可保存的换位结果')
 })
 
 test('the editor leaves blank and canvas containers out of the library until they are picked', async t => {

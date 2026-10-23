@@ -245,6 +245,8 @@ export default {
   routeError: { title: 'Something went wrong on this page', home: 'Back home', reload: 'Reload' },
   image: { open: 'View image', load: 'Click to load', save: 'Save image', saved: 'Saved to {{path}}', savedPlain: 'Saved', saveFailed: 'Could not save the image', reveal: 'Show in folder', openExternal: 'Open in browser', unavailable: 'Preview unavailable', too_large: 'Image too large to preview', unsupported: 'This format cannot be previewed', missing: 'File not found', binary: 'Preview unavailable', not_file: 'Preview unavailable', error: 'Could not read the image' },
   table: { copy: 'Copy table', copied: 'Copied', copyFailed: 'Copy failed. Try again.' },
+  imageGeneration: { preview: 'Generated image', queued: 'Waiting to generate', generating: 'Generating image', refining: 'Refining details', loading: 'Loading image…', complete: 'Image ready', ready: 'Generated image', error: 'Image generation failed', unavailable: 'The image is unavailable. Try again.', retry: 'Try again', save: 'Download image', saving: 'Downloading…', saveFailed: 'Could not download the image. Try again.' },
+  video: { preview: 'Video preview', generated: 'Generated video', queued: 'Waiting to generate video', generating: 'Generating video', loading: 'Loading video…', unavailable: 'Video playback is unavailable. Retry or download the original file.', save: 'Download video', saving: 'Downloading…', saveFailed: 'Could not download the video. Try again.', more: 'More video actions', volume: 'Video volume', speed: 'Playback speed', normalSpeed: 'Normal', pip: 'Picture in picture', exitPip: 'Exit picture in picture', pipFailed: 'Could not open picture in picture. Play the video and try again.' },
   diagram: { title: 'Mermaid diagram', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to window', actualSize: 'Actual size', close: 'Close', hint: 'Scroll to zoom · Drag to pan · + / − to zoom · Arrow keys to pan · 0 to fit' },
   home: {
     title: 'MonkeyAI, you and me',
@@ -444,6 +446,8 @@ export default {
   mode: { auto: 'Partial trust', default: 'Ask each time', plan: 'Plan only', bypassPermissions: 'Full trust' },
   composer: {
     actions: 'More actions', backToActions: 'Back to actions', expandInput: 'Expand input', collapseInput: 'Collapse input',
+    markdown: 'Markdown formatting',
+    markdownHint: 'Show headings, bold, inline code, and code blocks in message bubbles, including ones already sent. The text you send stays unchanged.',
     activity: {
       preparing: 'Preparing conversation…',
       submitting: 'Sending…',

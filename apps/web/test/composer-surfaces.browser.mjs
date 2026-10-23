@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、普通/设计会话及侧栏，生产主题和隔离预览运行时。
- * [OUTPUT]: 验证输入框整体浮雕/内部平整、侧栏平整及发送/模型/权限/选中/焦点状态。
+ * [OUTPUT]: 验证浅色首页失焦边界清晰且聚焦增强、输入框整体浮雕/内部平整、侧栏平整及发送/模型/权限/选中/焦点状态。
  * [POS]: node apps/web/test/composer-surfaces.browser.mjs；不连接账号、模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -122,6 +122,29 @@ try {
     await settle()
     assert.equal(await input.inputValue(), '平整按钮验收草稿', '控件操作不能丢失草稿')
     await page.screenshot({ path: join(output, `${name}.png`), animations: 'disabled' })
+  }
+  for (const width of [1280, 480]) for (const design of [false, true]) {
+    await page.setViewportSize({ width, height: 960 })
+    await open('home', 'light'); await frame.waitFor()
+    if (design) await page.getByRole('button', { name: '设计任务', exact: true }).click()
+    await input.focus(); await settle()
+    const outline = () => frame.evaluate(el => { const s = getComputedStyle(el); return [s.borderColor, s.boxShadow] })
+    const focused = await outline()
+    assert.equal(await frame.evaluate(el => getComputedStyle(el).borderColor === getComputedStyle(el).getPropertyValue('--ring').trim()), true, '浅色外框沿用聚焦边框颜色')
+    assert.match(focused[1], /0px 0px 0px 1px/, '浅色外框保留聚焦细环')
+    const focusedBox = await frame.boundingBox()
+    await page.screenshot({ path: join(output, `light-home-${design ? 'design' : 'normal'}-${width}-focus.png`), animations: 'disabled' })
+    await page.evaluate(() => document.activeElement?.blur()); await settle()
+    const blurred = await outline()
+    assert.notEqual(blurred[0], focused[0], '失焦边框比聚焦时更轻')
+    assert.equal(await frame.evaluate(el => getComputedStyle(el).borderColor === getComputedStyle(el).getPropertyValue('--border').trim()), false, '失焦不能退回原先过淡的默认边框')
+    assert.doesNotMatch(blurred[1], /0px 0px 0px 1px/, '淡外圈只在聚焦时出现')
+    assert.deepEqual(await frame.boundingBox(), focusedBox, '聚焦和失焦不能改变输入框尺寸与位置')
+    assert.equal(await shadow(page.locator('.composer-surface')), 'none', '内层不能再叠一圈')
+    await input.focus(); await settle()
+    assert.deepEqual(await outline(), focused, '再次聚焦恢复加深边框和淡外圈')
+    await page.evaluate(() => document.activeElement?.blur()); await settle()
+    await page.screenshot({ path: join(output, `light-home-${design ? 'design' : 'normal'}-${width}-blur.png`), animations: 'disabled' })
   }
   for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 1280, height: 960 })

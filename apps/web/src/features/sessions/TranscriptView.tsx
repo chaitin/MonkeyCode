@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片与文件打开回调。
- * [OUTPUT]: 展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求，保留历史和状态读取重试入口。
+ * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、文件打开回调与本机 Markdown 展示偏好。
+ * [OUTPUT]: 展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,6 +35,8 @@ import { hasReplyActivity, replyActivity } from './reply-activity'
 import { ReplyFiles } from './ReplyFiles'
 import { localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
 import { mentionSegments } from './mention-query'
+import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
+import { usePrefs } from '@/shared/prefs/store'
 import { pendingSteers, steerWaitReason } from './steer-wait'
 
 // 消息流。每条消息是一个 memo 过的行，只订阅自己的消息对象和用到的工具卡片；
@@ -257,6 +259,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           cwd={view.cwd}
           onOpenFile={onOpenFile}
           onOpenWorkspaceFile={onOpenWorkspaceFile}
+          inlineGeneratedImages={!view.design}
           onReuseMessage={onReuseMessage}
         />
       ))}
@@ -349,6 +352,8 @@ interface MessageRowProps {
   cwd: string
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
   onOpenWorkspaceFile?: OpenWorkspaceFile
+  /** 设计任务的图只出现在画布，不在对话里再贴一张。 */
+  inlineGeneratedImages?: boolean
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
   onReuseMessage?: ReuseMessage
 }
@@ -377,6 +382,7 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览（和输入框缩略图同一份缓存），不向执行设备要文件 */
 function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
   const { t } = useTranslation()
+  const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const visible = visibleUserParts(parts)
   const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
   const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
@@ -421,13 +427,37 @@ function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWor
         ))}
       </div>}
     </div>}
-    {text.length > 0 && <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground select-text">
-      {text.map((body, index) => <span key={index}>{mentionSegments(body).map((segment, segmentIndex) => segment.type === 'text'
-        ? <Fragment key={segmentIndex}>{segment.text}</Fragment>
-        : <MentionChip key={segmentIndex} path={segment.path} raw={segment.raw} onOpen={onOpenWorkspaceFile} />)}</span>)}
+    {text.length > 0 && <div className={`flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base wrap-break-word text-primary-foreground select-text${renderMarkdown ? '' : ' whitespace-pre-wrap'}`} data-user-markdown={renderMarkdown || undefined}>
+      {text.map((body, index) => renderMarkdown
+        ? <UserMarkdownBody key={index} text={body} onOpen={onOpenWorkspaceFile} />
+        : <span key={index}><MentionText text={body} onOpen={onOpenWorkspaceFile} /></span>)}
     </div>}
     {children}
   </div>
+}
+
+/** 偏好开启时的气泡正文。代码块里的 @路径 保持代码，不画成文件标记。 */
+function UserMarkdownBody({ text, onOpen }: { text: string; onOpen?: OpenWorkspaceFile }) {
+  return parseUserMarkdown(text).map((block, index) => {
+    if (block.type === 'code') return <pre key={index} data-language={block.language} className="user-markdown-code"><code>{block.text}</code></pre>
+    if (block.type === 'heading') return <div key={index} role="heading" aria-level={block.level} data-heading={block.level} className="user-markdown-heading">{block.children.map((inline, inlineIndex) => <MarkdownInline key={inlineIndex} inline={inline} onOpen={onOpen} />)}</div>
+    return <div key={index} className="whitespace-pre-wrap wrap-break-word">{block.lines.map((line, lineIndex) => <Fragment key={lineIndex}>
+      {lineIndex > 0 && '\n'}
+      {line.map((inline, inlineIndex) => <MarkdownInline key={inlineIndex} inline={inline} onOpen={onOpen} />)}
+    </Fragment>)}</div>
+  })
+}
+
+function MarkdownInline({ inline, onOpen }: { inline: UserMarkdownInline; onOpen?: OpenWorkspaceFile }) {
+  if (inline.type === 'code') return <code className="user-markdown-inline-code">{inline.text}</code>
+  if (inline.type === 'strong') return <strong>{inline.children.map((child, index) => <MarkdownInline key={index} inline={child} onOpen={onOpen} />)}</strong>
+  return <MentionText text={inline.text} onOpen={onOpen} />
+}
+
+function MentionText({ text, onOpen }: { text: string; onOpen?: OpenWorkspaceFile }) {
+  return mentionSegments(text).map((segment, index) => segment.type === 'text'
+    ? <Fragment key={index}>{segment.text}</Fragment>
+    : <MentionChip key={index} path={segment.path} raw={segment.raw} onOpen={onOpen} />)
 }
 
 /** 正文里的 @路径 画成 chip：工作区文件可点开右栏预览；目录和没有打开入口的地方只是标记。复制和复用仍用原文 */
@@ -479,7 +509,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onReuseMessage }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, inlineGeneratedImages, onReuseMessage }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -518,7 +548,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} />
+              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} inlineGeneratedImages={inlineGeneratedImages} />
               {!streaming && message.files?.length ? <ReplyFiles files={message.files} cwd={cwd} onOpenFile={onOpenFile} /> : null}
             </AssistantMessageBoundary>
           </div>

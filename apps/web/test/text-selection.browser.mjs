@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、设置、账单、正文、白板与终端显示器，Vite 生产样式及 Chromium。
- * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；覆盖深浅主题，截图写临时目录。
+ * [OUTPUT]: 实际鼠标拖选、原生剪贴板、编辑与会话多选回归；点进预览或对话后全选不跨区。覆盖深浅主题，截图写临时目录。
  * [POS]: 独立运行 node apps/web/test/text-selection.browser.mjs；只使用合成数据，不连接真实账号或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -123,6 +123,18 @@ try {
     await page.mouse.up()
     assert.match(await page.locator('[data-terminal-selection]').textContent(), /Terminal copy/)
     checks++
+    const previewText = page.locator('[data-select-fixture="preview"] .select-text')
+    const chatText = page.locator('[data-select-fixture="chat"] .select-text')
+    await previewText.click()
+    await style(previewText, 'text')
+    await style(chatText, 'none')
+    await style(page.getByRole('textbox', { name: '对话输入' }), 'none')
+    assert.match(await drag(page, previewText), /预览正文可全选/)
+    await chatText.click()
+    await style(chatText, 'text')
+    await style(previewText, 'none')
+    assert.match(await drag(page, chatText), /对话正文可全选/)
+    checks += 2
     await page.screenshot({ path: join(output, `content-${dark ? 'dark' : 'light'}.png`) })
 
     await go(`session-controls-preview.html?scene=session&sidebar${suffix}`)

@@ -11,7 +11,7 @@ async function setup(t: TestContext, patch: Partial<VideoCanvasNode> = {}, actua
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
     '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/frame.mp4' }) }) },
-    './VideoColorTools': {}, './VideoSubtitleTools': {}, './VideoPlaybackControls': {},
+    './VideoColorTools': {}, './VideoSubtitleTools': {}, '@/shared/ui/VideoPlaybackControls': {},
     '@hugeicons/react': {}, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': {}, '@monkeyai/ui/components/select': {},
   })
