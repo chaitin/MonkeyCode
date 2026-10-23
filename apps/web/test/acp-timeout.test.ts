@@ -104,6 +104,7 @@ test('request timeouts follow the method policy', () => {
   assert.equal(api.requestTimeout(acp.methods.agent.session.prompt), null)
   assert.equal(api.requestTimeout(acp.methods.agent.session.new), api.LONG_REQUEST_TIMEOUT_MS)
   assert.equal(api.requestTimeout('_monkeyai/resources/skills/import'), api.LONG_REQUEST_TIMEOUT_MS)
+  assert.equal(api.requestTimeout('_monkeyai/resources/experts/import'), api.EXPERT_IMPORT_TIMEOUT_MS)
   assert.equal(api.requestTimeout('_monkeyai/session/resources/set'), api.LONG_REQUEST_TIMEOUT_MS)
   assert.equal(api.requestTimeout('_monkeyai/session/messages'), api.REQUEST_TIMEOUT_MS)
   assert.equal(api.requestTimeout(acp.methods.agent.session.list), api.REQUEST_TIMEOUT_MS)

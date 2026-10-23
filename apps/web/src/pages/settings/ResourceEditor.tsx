@@ -108,6 +108,7 @@ export function ResourceDialog({
   submitLabel,
   successText,
   wide = false,
+  className,
   resetKey,
 }: {
   title: string
@@ -124,6 +125,8 @@ export function ResourceDialog({
   successText?: string
   /** 表格式内容放不进默认宽度时加宽 */
   wide?: boolean
+  /** 追加到弹窗容器，用于个别表单再加宽；与默认宽度冲突时以后者为准 */
+  className?: string
   /** 切换表单时清除旧提交错误，不改变弹窗身份或保存中的保护。 */
   resetKey?: string
 }) {
@@ -166,7 +169,7 @@ export function ResourceDialog({
         }
       }}
     >
-      <DialogContent className={'flex flex-col gap-0 overflow-hidden p-0 ' + (wide ? 'sm:max-w-3xl' : 'sm:max-w-xl')}>
+      <DialogContent className={'flex flex-col gap-0 overflow-hidden p-0 ' + (wide ? 'sm:max-w-3xl' : 'sm:max-w-xl') + (className ? ' ' + className : '')}>
         <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -260,7 +263,7 @@ export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedRes
   )
 }
 
-export function ResourceDetailsDialog({ title, description, children, onClose }: { title: ReactNode; description?: string; children: ReactNode; onClose: () => void }) {
+export function ResourceDetailsDialog({ title, description, media, children, onClose }: { title: ReactNode; description?: string; media?: ReactNode; children: ReactNode; onClose: () => void }) {
   const { t } = useTranslation()
   return (
     <Dialog
@@ -271,8 +274,13 @@ export function ResourceDetailsDialog({ title, description, children, onClose }:
     >
       <DialogContent className="flex w-[calc(100%-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <DialogHeader className="px-6 pt-6 pb-4 pr-12">
-          <DialogTitle>{title}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
+          <div className="flex min-w-0 items-start gap-3">
+            {media}
+            <div className="min-w-0 space-y-1">
+              <DialogTitle className={media ? 'text-xl' : undefined}>{title}</DialogTitle>
+              {description && <DialogDescription>{description}</DialogDescription>}
+            </div>
+          </div>
         </DialogHeader>
         <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5 [&_dd]:select-text">{children}</div>
         <DialogFooter className="border-t px-6 py-4">

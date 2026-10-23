@@ -1621,6 +1621,38 @@
       }
     },
     {
+      "name": "_monkeyai/resources/experts/discover",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "只读预检本机专家发布 ZIP，返回依赖与内容摘要",
+      "params": {
+        "fields": {
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/experts/import",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；部分失败不自动重试",
+      "params": {
+        "fields": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "connectors": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/resources/save",
       "direction": "client→runtime",
       "kind": "request",

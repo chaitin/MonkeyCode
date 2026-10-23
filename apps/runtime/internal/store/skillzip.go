@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 archive/zip、CRC 校验、本机文件读取和技能包限额。
- * [OUTPUT]: 提供原包校验、规范化文件读取和有界 ZIP 重写。
+ * [OUTPUT]: 提供技能与专家包共用的有界原包校验、线性路径冲突检查、规范化文件读取和 ZIP 重写。
  * [POS]: 本机导入按普通文件计数；上传按全部条目套同一本机上限，不镜像服务端策略限额；标准包不重写。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,12 +19,19 @@ import (
 )
 
 type skillZip struct {
-	data    []byte
-	archive *zip.Reader
-	names   []string
-	entries []ZipEntry
-	changed bool
+	data       []byte
+	archive    *zip.Reader
+	names      []string
+	entries    []ZipEntry
+	changed    bool
+	maxContent int
+	maxFiles   int
 }
+
+const (
+	zipMaxPathBytes = 4096
+	zipMaxPathDepth = 128
+)
 
 // readSkillZip 先校验原包，再提供规范化文件；本机读取不经过 ZIP 重写。
 func readSkillZip(file string) (*skillZip, error) {
@@ -40,16 +47,8 @@ func readSkillZip(file string) (*skillZip, error) {
 	if len(data) > skillMaxPackage {
 		return nil, errors.New("Skill ZIP exceeds 20 MiB")
 	}
-	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	// 严格 ZIP 模式拒绝所有反斜杠。保留读取结果，按下面的统一规则校验。
-	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		return nil, err
-	}
-	result := &skillZip{data: data, archive: archive, names: make([]string, len(archive.File))}
-	if err := result.validateHeaders(); err != nil {
-		return nil, err
-	}
-	if err := result.readEntries(); err != nil {
+	result, err := readBoundedZip(data, skillMaxPackage, skillMaxContent, skillMaxFiles, 0)
+	if err != nil {
 		return nil, err
 	}
 	if !hasManifestEntry(result.entries) {
@@ -58,18 +57,53 @@ func readSkillZip(file string) (*skillZip, error) {
 	return result, nil
 }
 
+// readBoundedZip 校验所有原始负载；maxEntries 为 0 时保留本机技能仅计普通文件的语义。
+func readBoundedZip(data []byte, maxPackage, maxContent, maxFiles, maxEntries int) (*skillZip, error) {
+	if len(data) > maxPackage {
+		return nil, errors.New("ZIP exceeds compressed size limit")
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	// 严格 ZIP 模式拒绝所有反斜杠。保留读取结果，按下面的统一规则校验。
+	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
+		return nil, err
+	}
+	if maxEntries > 0 && len(archive.File) > maxEntries {
+		return nil, errors.New("Too many entries in ZIP")
+	}
+	result := &skillZip{data: data, archive: archive, names: make([]string, len(archive.File)), maxContent: maxContent, maxFiles: maxFiles}
+	if err := result.validateHeaders(); err != nil {
+		return nil, err
+	}
+	if err := result.readEntries(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 // validateHeaders 只记录规范化名称，不修改供完整性校验读取的原始条目。
 func (z *skillZip) validateHeaders() error {
-	seen := make(map[string]bool, len(z.archive.File))
+	type pathNode struct {
+		children map[string]*pathNode
+		entry    bool
+		file     bool
+	}
+	root := &pathNode{}
 	files := 0
 	var expanded uint64
 	for i, file := range z.archive.File {
+		if len(file.Name) > zipMaxPathBytes {
+			return errors.New("ZIP paths cannot exceed 4096 bytes")
+		}
 		name := strings.ReplaceAll(file.Name, `\`, "/")
 		if file.FileInfo().IsDir() && !strings.HasSuffix(name, "/") {
 			name += "/"
 		}
-		key := strings.TrimSuffix(name, "/")
-		if key == "" || strings.ContainsAny(key, "\x00:") || path.IsAbs(key) || path.Clean(key) != key || key == ".." || strings.HasPrefix(key, "../") {
+		decoded := utf8Lossy([]byte(name))
+		if len(decoded) > zipMaxPathBytes {
+			return errors.New("ZIP paths cannot exceed 4096 bytes")
+		}
+		key := strings.TrimSuffix(decoded, "/")
+		if key == "" || key == "." || strings.ContainsAny(key, "\x00:") || path.IsAbs(key) || path.Clean(key) != key || key == ".." || strings.HasPrefix(key, "../") {
 			return errors.New("Skill packages cannot include unsafe paths")
 		}
 		if file.Mode()&os.ModeSymlink != 0 {
@@ -78,15 +112,40 @@ func (z *skillZip) validateHeaders() error {
 		if !file.Mode().IsRegular() && !file.FileInfo().IsDir() {
 			return errors.New("Skill packages can only include regular files")
 		}
-		if seen[key] {
+		components := strings.Split(key, "/")
+		if len(components) > zipMaxPathDepth {
+			return errors.New("ZIP paths cannot exceed 128 components")
+		}
+		// 每个组件仅插入一次；隐式父目录可随后声明，但不能随后变成文件。
+		node := root
+		for _, component := range components {
+			if node.file {
+				return errors.New("ZIP contains conflicting file and parent paths")
+			}
+			if node.children == nil {
+				node.children = make(map[string]*pathNode)
+			}
+			child := node.children[component]
+			if child == nil {
+				child = &pathNode{}
+				node.children[component] = child
+			}
+			node = child
+		}
+		if node.entry {
 			return errors.New("Skill packages cannot include duplicate paths")
 		}
-		seen[key] = true
+		directory := strings.HasSuffix(name, "/")
+		if !directory && len(node.children) != 0 {
+			return errors.New("ZIP contains conflicting file and parent paths")
+		}
+		node.entry = true
+		node.file = !directory
 		if file.Flags&1 != 0 {
 			return errors.New("Encrypted ZIP packages are not supported")
 		}
 		if file.Method != zip.Store && file.Method != zip.Deflate {
-			return fmt.Errorf("unsupported zip method %d for %s", file.Method, file.Name)
+			return fmt.Errorf("unsupported zip method %d for %q", file.Method, file.Name)
 		}
 		if strings.HasSuffix(name, "/") {
 			if file.UncompressedSize64 != 0 {
@@ -94,11 +153,11 @@ func (z *skillZip) validateHeaders() error {
 			}
 		} else {
 			files++
-			if files > skillMaxFiles {
+			if files > z.maxFiles {
 				return errors.New("Too many files in ZIP")
 			}
 		}
-		if file.UncompressedSize64 > uint64(skillMaxContent)-expanded {
+		if file.UncompressedSize64 > uint64(z.maxContent)-expanded {
 			return errors.New("ZIP contents exceed the size limit")
 		}
 		expanded += file.UncompressedSize64
@@ -112,7 +171,7 @@ func (z *skillZip) readEntries() error {
 	var expanded int64
 	for i, file := range z.archive.File {
 		directory := strings.HasSuffix(z.names[i], "/")
-		limit := int64(skillMaxContent) - expanded
+		limit := int64(z.maxContent) - expanded
 		if directory {
 			limit = 0
 		}

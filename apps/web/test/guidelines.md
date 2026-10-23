@@ -13,6 +13,7 @@
 - `design-canvas-media-project.test.ts`：验证真实画布拖入素材保留原节点，并支持撤销。
 - `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。
 - `design-resource-media.test.ts`：验证素材 URL 保留快照身份，且不重复附加访问令牌。
+- `expert-import.test.ts`：专家 ZIP store 的只读预检、SHA 与真实连接器 ID 透传、部分失败/未知结果保留、账号 scoped 守卫、relay 本机路径禁用与写入后刷新失败不重放。`settings-editors.test.ts` 同时覆盖入口替换、取消/格式/多选、解析可关闭、只读确认、重复点击、连接器映射、部分结果与账号切换隔离。
 - `image-sequence.test.ts`：验证图片序列排序、画幅、裁剪和播放时刻计算。
 - `image-sequence-interactions.test.ts`：验证拖入图片、GIF 展开确认、序列编辑与撤销。
 - `image-sequence-player.test.ts`：验证悬停播放、手动暂停、循环次数与沉浸播放。
@@ -271,7 +272,7 @@
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
-- `settings-editors.test.ts`：回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示。
+- `settings-editors.test.ts`：回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click。
 - `session-status.test.ts`：回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
 - `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含折叠项目的圆点合成，以及放大镜打开搜索弹窗、侧栏自身不过滤）。

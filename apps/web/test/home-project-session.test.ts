@@ -22,7 +22,9 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   let composer: any
   let onCommit: ((props: any) => void) | undefined
   let pickedFolder: string | null = null
-  const requests: { cwd: string; options: { projectId?: string } }[] = []
+  let locationState: unknown = null
+  const texts: string[] = []
+  const requests: { cwd: string; options: { projectId?: string; resourceChanges?: unknown[] } }[] = []
   const sessions = {
     ready: true,
     connectError: null,
@@ -32,10 +34,16 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
       return 'created'
     },
   }
-  const settings = { config: { experts: [], expertIssues: {}, models: { all: [{ id: 'model', ready: true }], default_model_id: 'model' } }, load: async () => {}, error: null }
+  const settings = { config: {
+    experts: [], expertIssues: {},
+    models: { all: [{ id: 'model', ready: true }], default_model_id: 'model' },
+    resourceSkills: [], resourceRules: [], mcp: [],
+    resourcePreferences: { connector_bindings: {}, enabled: {}, tool_states: {}, builtin_tools: {} },
+    server: { experts: [], skills: [], rules: [], connectors: [] },
+  }, load: async () => {}, error: null }
   const empty = () => null
   const loader = createSourceLoader({
-    'react-router': { useLocation: () => ({ search: '', state: null }), useNavigate: () => () => {}, useParams: () => ({ projectId }) },
+    'react-router': { useLocation: () => ({ search: '', state: locationState }), useNavigate: () => () => {}, useParams: () => ({ projectId }) },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@monkeyai/ui/components/button': { Button: empty },
     '@monkeyai/ui/components/sidebar': { SidebarTrigger: empty, useSidebar: () => ({ open: true, isMobile: false }) },
@@ -45,7 +53,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
     '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: empty },
-    '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: () => [] },
+    '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: () => [], catalogSkills: (config: any) => config.resourceSkills ?? [] },
     '@/widgets/capabilities/ExpertChip': { ExpertChip: empty },
     '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => {} },
     '@/features/settings/useLocalized': { useLocalizedConfig: () => settings.config },
@@ -55,10 +63,11 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/services/host': { host: { kind: 'electron', features }, windowTarget: () => undefined },
     '@/features/projects/useFolderPicker': { useFolderPicker: () => ({ available: true, pick: async () => pickedFolder, dialog: null }) },
     '@/widgets/session-controls/SessionControls': { SessionControls: empty },
-    '@/features/sessions/ConversationComposer': { ConversationComposer: (props: any) => {
+    '@/features/sessions/ConversationComposer': { ConversationComposer: React.forwardRef((props: any, ref) => {
+      React.useImperativeHandle(ref, () => ({ setText: () => {}, setTextIfEmpty: () => {}, setTextIfEmptyOrMatching: (text: string) => texts.push(text), focus() {}, insertMessage() {}, editQueuedMessage: async () => {} }))
       React.useLayoutEffect(() => { composer = props; onCommit?.(props) })
       return null
-    } },
+    }) },
     '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: empty, styleContextForPrimary: () => undefined },
     '@/features/sessions/initial-design-preferences': { withInitialDesignPreferences: (text: string) => text },
     '@/features/sessions/drafts': { newSessionDraftKey: () => 'draft' },
@@ -74,7 +83,9 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const render = () => React.act(async () => root.render(React.createElement(HomePage)))
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   return {
-    render, requests, container,
+    render, requests, container, texts,
+    settings: () => settings.config,
+    builder: (token: string) => { locationState = { expertBuilder: token } },
     composer: () => composer,
     project: (id?: string) => { projectId = id },
     projects: (values: Project[]) => { projects = values },
@@ -142,8 +153,7 @@ test('an unavailable selected project blocks creation instead of falling back to
   assert.equal(f.requests[0]?.cwd, first.cwd)
 })
 
-test('folder selection keeps independent folders separate and associates saved project folders', async t => {
-  const f = await fixture(t)
+test('folder selection keeps independent folders separate and associates saved project folders', async t => {  const f = await fixture(t)
   await f.render()
   await f.pick('/workspace/independent')
   await f.submit()
@@ -155,6 +165,35 @@ test('folder selection keeps independent folders separate and associates saved p
   assert.equal(f.requests[1]?.options.projectId, second.id)
 })
 
+
+test('AI 创建专家预填需求，只关联可用技能并关掉规则与连接器', async t => {
+  const f = await fixture(t)
+  Object.assign(f.settings(), {
+    resourceSkills: [
+      { id: 'skill/a', name: 'A', description: '', version: '1', enabled: true },
+      { id: 'skill/broken', name: 'Broken', description: '', version: '1', enabled: true, error: 'invalid_skill_package' },
+    ],
+    resourceRules: [
+      { id: 'rule/team', name: 'Team', content: '', required: false, source: 'team' },
+      { id: 'rule/required', name: 'Required', content: '', required: true, source: 'team' },
+    ],
+    mcp: [{ name: 'local', runtimeName: 'local' }],
+    server: { experts: [], skills: [], rules: [], connectors: [{ id: 'c1', name: 'Docs', runtimeName: 'c1' }] },
+  })
+  f.builder('token-1')
+  await f.render()
+  assert.deepEqual(f.texts, ['/expert-builder\nsettings.experts.aiPrompt'], '输入框预填命令与需求说明，只填一次')
+  await f.render()
+  assert.equal(f.texts.length, 1, '重新渲染不会覆盖用户已经改过的输入')
+  await f.submit()
+  assert.equal(f.requests[0]?.options.projectId, undefined, '不关联项目')
+  assert.deepEqual(f.requests[0]?.options.resourceChanges, [
+    { kind: 'skill_selection', ids: ['skill/a'] },
+    { kind: 'resource', id: 'rule/team', enabled: false },
+    { kind: 'resource', id: 'mcp/local', enabled: false },
+    { kind: 'resource', id: 'mcp/server/c1', enabled: false },
+  ])
+})
 
 for (const design of [undefined, true, false]) {
   test(`宿主设计能力 ${design} 决定首页是否显示入口`, async t => {

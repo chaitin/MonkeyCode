@@ -2,7 +2,7 @@ import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatModel } from '@monkeyai/protocol/models'
-import type { ConnectorDependency, ResourceOwnership, UserExpertInput } from '@monkeyai/protocol'
+import type { ConnectorDependency, LocalizedText, ResourceOwnership, UserExpertInput } from '@monkeyai/protocol'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
@@ -12,6 +12,8 @@ import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import { useLocalizedConfig } from '@/features/settings/useLocalized'
 import { resourceCategory } from '@/features/settings/resources'
+import { localizedNameWithSlug, skillSlug } from '@/features/settings/localized'
+import { ListFind, listFindText, listMatches } from './ListFind'
 import { ResourceDialog, useResourceDetail } from '../ResourceEditor'
 
 const FOLLOW = '__default__'
@@ -24,7 +26,8 @@ interface ExpertForm {
   skills: string[]
   connectors: ConnectorDependency[]
 }
-type Choice = { id: string; label: string }
+type Choice = { id: string; label: string; search: string }
+type ChoiceSource = ResourceOwnership & LocalizedText & { id: string; name: string; description?: string; command_name?: string | null }
 
 export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t } = useTranslation()
@@ -39,12 +42,14 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
     setForm({ name: expert.name, description: expert.description ?? '', prompt: expert.prompt ?? '', model: expert.default_model_id ?? '', rules: expert.rule_ids ?? [], skills: expert.skill_ids ?? [], connectors: expert.connectors ?? [] })
   }, [state.detail])
 
-  function choices(items: (ResourceOwnership & { id: string; name: string })[]): Choice[] {
+  /** slugOf：显示名被翻译时补进括号的原始标识；规则没有，技能用命令名 */
+  function choices(items: ChoiceSource[], slugOf?: (item: ChoiceSource) => string): Choice[] {
     const counts = new Map<string, number>()
     for (const item of items) counts.set(item.name, (counts.get(item.name) ?? 0) + 1)
     return items.map((item) => ({
       id: item.id,
-      label: [item.name, t('settings.resources.categories.' + resourceCategory(item, userId)), (counts.get(item.name) ?? 0) > 1 ? item.id.slice(0, 8) : ''].filter(Boolean).join(' · '),
+      label: [localizedNameWithSlug(item, slugOf?.(item)), t('settings.resources.categories.' + resourceCategory(item, userId)), (counts.get(item.name) ?? 0) > 1 ? item.id.slice(0, 8) : ''].filter(Boolean).join(' · '),
+      search: listFindText(item),
     }))
   }
   const modelItems: Record<string, string> = { [FOLLOW]: t('settings.experts.followDefault') }
@@ -65,8 +70,9 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
 
   return (
     <ResourceDialog
+      className="sm:max-w-5xl"
       title={t(id ? 'settings.experts.editServer' : 'settings.experts.addTitle')}
-      description={t('settings.experts.serverHint')}
+      description={t(id ? 'settings.experts.serverHint' : 'settings.experts.createHint')}
       successText={t('settings.common.savedNextSession')}
       onClose={onClose}
       loading={state.loading}
@@ -94,31 +100,51 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
         <FieldLabel htmlFor="server-expert-prompt">{t('settings.experts.systemPrompt')}</FieldLabel>
         <Textarea id="server-expert-prompt" value={form.prompt} rows={7} required onChange={(event) => setForm({ ...form, prompt: event.target.value })} />
       </Field>
-      <DependencyPicker label={t('settings.sections.rules')} prefix="expert-rule" items={choices(config?.server.rules ?? [])} selected={form.rules} onChange={(rules) => setForm({ ...form, rules })} />
-      <DependencyPicker label={t('settings.sections.skills')} prefix="expert-skill" items={choices(config?.server.skills ?? [])} selected={form.skills} onChange={(skills) => setForm({ ...form, skills })} />
-      <ConnectorDependencies items={config?.server.connectors ?? []} value={form.connectors} onChange={connectors => setForm({ ...form, connectors })} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="min-w-0 space-y-4">
+          <DependencyPicker label={t('settings.sections.rules')} findLabel={t('settings.experts.findRules')} prefix="expert-rule" items={choices(config?.server.rules ?? [])} selected={form.rules} onChange={(rules) => setForm({ ...form, rules })} />
+          <ConnectorDependencies items={config?.server.connectors ?? []} value={form.connectors} onChange={connectors => setForm({ ...form, connectors })} />
+        </div>
+        <div className="relative min-w-0">
+          <div className="h-full sm:absolute sm:inset-0">
+            <DependencyPicker fill label={t('settings.sections.skills')} findLabel={t('settings.experts.findSkills')} prefix="expert-skill" items={choices(config?.server.skills ?? [], skillSlug)} selected={form.skills} onChange={(skills) => setForm({ ...form, skills })} />
+          </div>
+        </div>
+      </div>
       <FieldDescription>{t('settings.experts.dependenciesHint')}</FieldDescription>
     </ResourceDialog>
   )
 }
 
-function DependencyPicker({ label, prefix, items, selected, onChange }: { label: string; prefix: string; items: Choice[]; selected: string[]; onChange: (ids: string[]) => void }) {
+function DependencyPicker({ label, findLabel, prefix, items, selected, onChange, fill = false }: { label: string; findLabel: string; prefix: string; items: Choice[]; selected: string[]; onChange: (ids: string[]) => void; fill?: boolean }) {
   const { t } = useTranslation()
+  const [query, setQuery] = useState('')
   const choices = [...items]
-  for (const id of selected) if (!choices.some((item) => item.id === id)) choices.push({ id, label: t('settings.experts.unavailableDependency', { id }) })
+  for (const id of selected) if (!choices.some((item) => item.id === id)) choices.push({ id, label: t('settings.experts.unavailableDependency', { id }), search: id })
+  const visible = choices.filter((item) => listMatches(query, item.search))
+  const list = <div className={(fill ? 'min-h-0 flex-1 ' : 'max-h-40 ') + 'space-y-2 overflow-y-auto rounded-md border p-3'}>
+    {visible.map((item) => (
+      <label key={item.id} className="flex items-start gap-3 text-sm">
+        <Checkbox id={prefix + '-' + item.id} aria-label={item.label} checked={selected.includes(item.id)} onCheckedChange={(checked) => onChange(checked ? [...new Set([...selected, item.id])] : selected.filter((id) => id !== item.id))} />
+        <span className="min-w-0 break-words">{item.label}</span>
+      </label>
+    ))}
+    {!visible.length && <p className="text-xs text-muted-foreground">{t('settings.experts.findNoMatches')}</p>}
+  </div>
+  const header = <div className="flex items-center justify-between gap-2">
+    <div className="text-sm font-medium">{label}</div>
+    {choices.length > 0 && <ListFind label={findLabel} query={query} onChange={setQuery} matches={visible.length} total={choices.length} />}
+  </div>
+  if (!fill) return (
+    <fieldset aria-label={label} className="min-w-0 space-y-2">
+      {header}
+      {choices.length ? list : <p className="text-xs text-muted-foreground">{t('settings.experts.noDependencies')}</p>}
+    </fieldset>
+  )
   return (
-    <fieldset className="min-w-0 space-y-2">
-      <legend className="text-sm font-medium">{label}</legend>
-      {choices.length ? (
-        <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
-          {choices.map((item) => (
-            <label key={item.id} className="flex items-start gap-3 text-sm">
-              <Checkbox id={prefix + '-' + item.id} aria-label={item.label} checked={selected.includes(item.id)} onCheckedChange={(checked) => onChange(checked ? [...new Set([...selected, item.id])] : selected.filter((id) => id !== item.id))} />
-              <span className="min-w-0 break-words">{item.label}</span>
-            </label>
-          ))}
-        </div>
-      ) : <p className="text-xs text-muted-foreground">{t('settings.experts.noDependencies')}</p>}
+    <fieldset aria-label={label} className="flex h-full min-h-0 flex-col gap-2">
+      <div className="shrink-0">{header}</div>
+      {choices.length ? list : <div className="min-h-0 flex-1 rounded-md border p-3"><p className="text-xs text-muted-foreground">{t('settings.experts.noDependencies')}</p></div>}
     </fieldset>
   )
 }

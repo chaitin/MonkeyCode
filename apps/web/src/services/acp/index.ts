@@ -120,11 +120,14 @@ export class AcpTimeoutError extends Error {
 
 export const REQUEST_TIMEOUT_MS = 30_000
 export const LONG_REQUEST_TIMEOUT_MS = 180_000
+export const EXPERT_IMPORT_TIMEOUT_MS = 600_000
 
 /** 每个方法的等待上限；null 表示不限时 */
 export function requestTimeout(method: string): number | null {
   // 一轮对话的时长由模型和工具决定，结束靠 session/cancel，不能限时
   if (method === acp.methods.agent.session.prompt) return null
+  // 专家包逐个上传完整技能，等待上限独立于单资源写入；超时后不能自动重放。
+  if (method === '_monkeyai/resources/experts/import') return EXPERT_IMPORT_TIMEOUT_MS
   // 会拉起引擎会话、下载或准备资源、连接 MCP 的调用：引擎冷启动和技能包下载都可能超过 30 秒
   if (
     method === acp.methods.agent.session.new ||

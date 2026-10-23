@@ -371,6 +371,14 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/resources/experts/details": {
 		{Key: "id", Type: "string"},
 	},
+	"_monkeyai/resources/experts/discover": {
+		{Key: "path", Type: "string"},
+	},
+	"_monkeyai/resources/experts/import": {
+		{Key: "path", Type: "string"},
+		{Key: "sha256", Type: "string"},
+		{Key: "connectors", Type: "object"},
+	},
 	"_monkeyai/resources/save": {
 		{Key: "kind", Enum: []string{"rule", "skill", "connector", "expert"}},
 		{Key: "id", Type: "string", Optional: true},

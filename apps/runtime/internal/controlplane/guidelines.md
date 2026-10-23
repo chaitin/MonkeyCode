@@ -6,7 +6,7 @@
 
 - `design.go`：设计资源 config 读取与短期 token；config 用固定路径，token 与资源请求用 config 返回的 base；缓存 30 秒提前刷新、同目标 singleflight，切账号即失效。
 - `design_test.go`：base 形态、快照组合与配置边界的回归。
-- `api.go`：控制面传输入口；不透传服务端错误正文，但每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；控制面请求、分页目录和安全错误字段；读图片时可指定 Accept。获取或替换 token 暂时失败返回 Status 0 / token_refresh_failed，提示网络恢复后重试；取消不转成鉴权失败。
+- `api.go`：控制面传输入口；不透传服务端错误正文，但每个失败请求写一行日志：方法、路径、状态码、服务端 code 与净化到 200 字的 message，不含 token、查询参数和请求体；控制面请求、分页目录和安全错误字段；读图片时可指定 Accept。获取或替换 token 暂时失败返回 Status 0 / token_refresh_failed，提示网络恢复后重试；取消不转成鉴权失败。token 和 401 恢复绑定 API 生命周期并前后检查取消，独立保留 HTTP 超时与响应体关闭的释放语义。
 - `branding.go`：无凭据读取公开产品名/团队名；禁用重定向、限制响应大小和时间，只接受既有品牌字段。
 - `branding_test.go`：公开品牌路径、无凭据、字段清洗、错误形状和重定向回归。
 - `localized.go`：展示字段清洗；多语言映射只留合法语言标签到非空文本，标签按 id 去重，读取路径只认本服务器路径。
@@ -15,6 +15,9 @@
 - `auth_test.go`：真实身份续期与控制面集成；断连、限流、服务端故障和异常响应不会误报重新登录，网络恢复后直接重试；验证 401 后续期失败、取消、错误脱敏、有效旧 token 兜底和 invalid_grant 保留网关密钥。
 - `resourceclient.go`：资源读写（与 server/resource-client.ts 对应）；只读预览走公开接口并带上多语言文本，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。技能上传被服务端以 400/413 拒绝时返回 ErrSkillPackageRejected，不带服务端正文。
 - `skillupload_test.go`：验证新建与替换技能的 multipart 上传；Windows 路径在请求前规范化，文件内容保持一致；服务端拒绝包时只回哨兵，不泄露正文。
+- `expertimport.go`：已预检专家包的个人资源顺序导入；写入前校验连接映射和全部输入，保留部分成功结果，408 或回执未知时禁止自动重试。
+- `expertimport_test.go`：HTTP mock 验证完整 ZIP、依赖 UUID、个人所有权、零写入校验、部分失败、取消和技能/规则/专家三阶段 408。
+- `api_lifecycle_test.go`：可控屏障验证 Stop 取消阻塞 token、401 恢复前后取消、正常续期重试及响应体关闭/Stop/超时生命周期。
 - `sharing.go`：实现 sharing 的模块边界；入口 ValidateShareTargets、Body、GroupRecipients、SearchGroups。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
 - `write_attempt.go`：记录变更请求是否已尝试发出；供持久操作区分本机校验失败与控制面结果未知。
 - `runtime.go`：HTTP/HTTPS issuer 的远程能力与公钥发现；桥接和文件地址跟随 server 协议，不跟跳转，身份不匹配和不兼容版本报错；404、网关拦截（跳转、401、403）和非 JSON 响应视为未提供扩展；按登记版本撤销设备。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖配置视图类型与 shared/i18n 的挑选规则。
- * [OUTPUT]: 导出 localizeResource、localizeExpert、localizeExpertDetails、localizeConfig，原文工具 resourceBaseName、inheritLocalization，以及搜索用的 resourceNameVariants、resourceSearchText。
+ * [OUTPUT]: 导出 localizeResource、localizeExpert、localizeExpertDetails、localizeConfig，原文工具 resourceBaseName、inheritLocalization，搜索用的 resourceNameVariants、resourceSearchText，以及补出原始标识的 skillSlug、localizedNameWithSlug。
  * [POS]: 服务端资源多语言的展示投影（纯函数，hooks 在 useLocalized.ts）；编辑表单、保存、去重和命令名仍用原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,6 +35,17 @@ export function resourceNameVariants(resource: { name: string }): string {
 export function resourceSearchText(resource: Translatable): string {
   const source = originals.get(resource) ?? resource
   return localizedVariants(source.name_i18n, source.name) + ' ' + localizedVariants(source.description_i18n, source.description ?? '')
+}
+
+/** 技能的命令名；服务端技能的名称本身就是命令名，command_name 缺省时退回未翻译的名称 */
+export function skillSlug(skill: { name: string; command_name?: string | null }): string {
+  return skill.command_name || resourceBaseName(skill)
+}
+
+/** 显示名是翻译时补出原始标识（技能的命令名、连接器的 slug）；未翻译或没有标识就只显示名称 */
+export function localizedNameWithSlug(resource: { name: string }, slug?: string | null): string {
+  if (!slug || slug === resource.name || resource.name === resourceBaseName(resource)) return resource.name
+  return resource.name + ' (' + slug + ')'
 }
 
 /** 按界面语言替换名称与描述；没有翻译的原样保留，规则这类没有基础描述的只在有翻译时补上 */
