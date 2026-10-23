@@ -1,6 +1,14 @@
+/**
+ * [INPUT]: 依赖全局快捷键目录、用户偏好、组合键录制与校验、终端平台标签和界面翻译。
+ * [OUTPUT]: 提供 ShortcutsSection，点击按键修改应用绑定，按平台列出终端快捷键。
+ * [POS]: 设置页的快捷键分区，沿用设置页内容宽度；应用绑定可修改，终端清单只读，场景内操作留在所属界面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { strokeCombo } from '@monkeyai/host-bridge'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { RotateLeft01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Kbd } from '@monkeyai/ui/components/kbd'
 import { terminalShortcutLabel, type TerminalKeyAction } from '@/features/workspace/terminal-clipboard'
@@ -56,7 +64,7 @@ export function ShortcutsSection() {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="flex w-full min-w-0 flex-col gap-8">
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-sm font-medium">{t('settings.shortcuts.global')}</h3>
@@ -66,47 +74,48 @@ export function ShortcutsSection() {
             </Button>
           )}
         </div>
-        <ul className="divide-y rounded-xl border">
+        <ul className="divide-y divide-border/60">
           {HOTKEYS.map(({ id }) => (
-            <li key={id} className="flex items-center gap-3 px-4 py-3">
-              <span className="min-w-0 flex-1 truncate text-sm">{t(`settings.shortcuts.actions.${id}`)}</span>
-              {recording === id ? (
-                <span className="text-sm text-muted-foreground">{t('settings.shortcuts.recording')}</span>
-              ) : bindings[id] ? (
-                <Shortcut combo={bindings[id]} />
-              ) : (
-                <span className="text-sm text-muted-foreground">{t('settings.shortcuts.unset')}</span>
-              )}
-              <Button size="sm" variant={recording === id ? 'default' : 'outline'} onClick={() => (recording === id ? stop() : start(id))}>
-                {t(recording === id ? 'settings.shortcuts.cancel' : 'settings.shortcuts.edit')}
+            <li key={id} className="flex min-h-11 items-center gap-3 py-1.5">
+              <span className="min-w-0 flex-1 text-sm">{t(`settings.shortcuts.actions.${id}`)}</span>
+              <Button
+                size="sm"
+                variant={recording === id ? 'secondary' : 'ghost'}
+                className="min-w-20 shrink-0 border border-border/70 px-2.5 font-normal [&_kbd]:min-w-0 [&_kbd]:bg-transparent [&_kbd]:px-0 [&_kbd]:text-sm [&_kbd]:font-normal [&_kbd]:text-foreground"
+                title={t(recording === id ? 'settings.shortcuts.cancel' : 'settings.shortcuts.edit')}
+                aria-label={`${t(recording === id ? 'settings.shortcuts.cancel' : 'settings.shortcuts.edit')} ${t(`settings.shortcuts.actions.${id}`)}`}
+                aria-pressed={recording === id}
+                onClick={() => (recording === id ? stop() : start(id))}
+              >
+                {recording === id ? (
+                  <span>{t('settings.shortcuts.recording')}</span>
+                ) : bindings[id] ? (
+                  <Shortcut combo={bindings[id]} />
+                ) : (
+                  <span className="text-muted-foreground">{t('settings.shortcuts.unset')}</span>
+                )}
               </Button>
-              {/* 空着是因为默认键被用户给别的动作占了，这一行自己没改过，恢复默认也拿不回那个键 */}
-              <Button size="sm" variant="ghost" disabled={bindings[id] === DEFAULT_HOTKEYS[id] || !(id in overrides)} onClick={() => reset(id)}>
-                {t('settings.shortcuts.reset')}
+              {/* 未改过的行保留对齐空间；空绑定不能通过恢复默认抢回其他动作占用的按键。 */}
+              <Button size="icon-sm" variant="ghost" className="size-7 shrink-0 text-muted-foreground disabled:invisible" title={t('settings.shortcuts.reset')} aria-label={`${t('settings.shortcuts.reset')} ${t(`settings.shortcuts.actions.${id}`)}`} disabled={bindings[id] === DEFAULT_HOTKEYS[id] || !(id in overrides)} onClick={() => reset(id)}>
+                <HugeiconsIcon icon={RotateLeft01Icon} size={14} aria-hidden="true" />
               </Button>
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted-foreground">
+        <p className={error ? 'text-sm text-destructive' : 'text-xs text-muted-foreground'} role={error ? 'alert' : undefined}>
           {error ? t(`settings.shortcuts.errors.${error}`, { modifier }) : t('settings.shortcuts.hint', { modifier })}
         </p>
       </section>
-      <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">{t('settings.shortcuts.fixed')}</h3>
-        <ul className="divide-y rounded-xl border">
-          <li className="flex items-center gap-3 px-4 py-3">
-            <span className="min-w-0 flex-1 truncate text-sm">{t('settings.shortcuts.closeDialog')}</span>
-            <Shortcut combo="escape" />
-          </li>
-          {/* 没有快捷键的动作（macOS 以外的清屏）不列 */}
-          {TERMINAL_ACTIONS.map((action) => [action, terminalShortcutLabel(action, host.platform)] as const).filter(([, label]) => label).map(([action, label]) => (
-            <li key={action} className="flex items-center gap-3 px-4 py-3">
-              <span className="min-w-0 flex-1 truncate text-sm">{t(`settings.shortcuts.terminal.${action}`)}</span>
-              <Kbd>{label}</Kbd>
+      <section className="flex flex-col gap-3 border-t pt-6">
+        <h3 className="text-sm font-medium">{t('settings.shortcuts.terminal.title')}</h3>
+        <ul>
+          {TERMINAL_ACTIONS.map(action => [action, terminalShortcutLabel(action, host.platform)] as const).filter(([, label]) => label).map(([action, label]) => (
+            <li key={action} className="flex min-h-9 items-center gap-3 py-1.5 pr-10">
+              <span className="min-w-0 flex-1 text-sm">{t(`settings.shortcuts.terminal.${action}`)}</span>
+              <span className="inline-flex min-w-20 shrink-0 justify-center"><Kbd className="h-auto bg-transparent px-0 text-sm font-normal">{label}</Kbd></span>
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted-foreground">{t('settings.shortcuts.fixedHint')}</p>
       </section>
     </div>
   )

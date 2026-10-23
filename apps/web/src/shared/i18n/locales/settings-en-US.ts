@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设置页面、打开设备、自定义背景与界面大小六档文案。
+ * [OUTPUT]: 提供 settingsEn，包含设置页面、设备、外观和应用与终端快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -227,7 +227,7 @@ export const settingsEn = {
     },
   },
   shortcuts: {
-    global: 'Global shortcuts',
+    global: 'App shortcuts',
     actions: {
       newSession: 'New session',
       searchSessions: 'Search sessions and projects',
@@ -235,27 +235,17 @@ export const settingsEn = {
       toggleSidebar: 'Toggle sidebar',
       toggleWorkspace: 'Toggle workspace panel',
     },
-    edit: 'Change',
-    cancel: 'Cancel',
-    reset: 'Reset',
-    resetAll: 'Reset all',
-    recording: 'Press the new combination…',
-    unset: 'Not set',
-    hint: 'Click Change, then press the combination you want; Esc cancels. Every shortcut needs {{modifier}}, and two actions cannot share one combination.',
+    edit: 'Change', cancel: 'Cancel', reset: 'Reset', resetAll: 'Reset all',
+    recording: 'Press keys…', unset: 'Not set',
+    hint: 'Click a shortcut to change it. Esc cancels.',
     errors: {
       invalid: 'That key cannot be used as a shortcut. Try another one.',
       needsModifier: 'Shortcuts must include {{modifier}}, otherwise they would swallow normal typing.',
       conflict: 'That combination is already assigned to another action.',
     },
-    fixed: 'Fixed shortcuts',
-    closeDialog: 'Close dialog',
     terminal: {
-      copy: 'Terminal: copy',
-      paste: 'Terminal: paste',
-      selectAll: 'Terminal: select all',
-      clear: 'Terminal: clear',
+      title: 'Terminal shortcuts', copy: 'Copy selected text', paste: 'Paste', selectAll: 'Select all', clear: 'Clear',
     },
-    fixedHint: 'These follow each platform\u2019s conventions and cannot be changed; every other key inside the terminal goes to the program running there.',
   },
   restart: {
     needed: 'Restart the engine to apply changes.',

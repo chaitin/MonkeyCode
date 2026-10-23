@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Base UI Tabs、样式变体和共享类名合并工具。
+ * [OUTPUT]: 提供页签容器、列表、触发器与内容面板，支持底色和下划线样式。
+ * [POS]: 共享页签组件；焦点、方向键导航和选中语义由 Base UI 提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖快捷键目录、界面偏好、宿主按键转发及宿主桥的按键匹配与显示能力。
+ * [OUTPUT]: 提供平台判定、当前绑定订阅、全局按键监听和组合键显示转换。
+ * [POS]: 页面与原生视图共用的全局按键接入层；弹窗、菜单和已消费的事件阻止工作台动作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo } from 'react'
 import { comboKeys, comboMatches } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'

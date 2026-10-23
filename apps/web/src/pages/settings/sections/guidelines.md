@@ -24,7 +24,7 @@
 - `ResourceSharingDialog.tsx`：实现 ResourceSharingDialog 的模块边界；入口 ResourceSharingDialog。分组标签页打开即不带关键词取前 100 个分组（弹窗内只加载一次，失败可重试），按 parent_id 组成树展示：根组置顶、可勾选并说明等于共享给全部成员，已共享对象列表里以「根分组」标签区分，同级按名称排序，父组缺失的分组作顶层，已共享的置灰勾选，上级已共享的下级标「已随上级共享」仍可勾选；输入关键词改走服务端搜索、结果平铺，清空恢复树；服务端以 group_list_unsupported 拒绝时显示提示并保留关键词搜索，不报错。
 - `RulesSection.tsx`：按资源归属展示服务端规则，个人规则编辑交给设置仓库；开关设置新会话默认值，必选规则不可关闭。
 - `ServerExpertDialog.tsx`：实现 ServerExpertDialog 的模块边界；入口 ServerExpertDialog。
-- `ShortcutsSection.tsx`：实现 ShortcutsSection 的模块边界；入口 ShortcutsSection。
+- `ShortcutsSection.tsx`：沿用设置页内容宽度，以平面列表展示应用绑定；点击按键录制新组合，改过的行显示恢复图标，保留冲突校验与全部恢复。终端复用平台标签，只读展示复制、粘贴、全选及 macOS 清屏；基础操作和画布、媒体的场景说明留在所属界面。
 - `SkillImportDialog.tsx`：实现 SkillImportDialog 的模块边界；入口 SkillImportDialog。服务端拒绝包的 skill_package_rejected 原因码翻成 importRejected 固定提示，不写死服务端的限额数字。
 - `SkillsSection.tsx`：按资源归属检索技能，提供预览、个人技能编辑与导入；包准备和资源写入委托设置仓库。开关设置新会话默认值，列表和详情的名称显示为「显示名 /命令名」。
 - `StorageSection.tsx`：存储分区（只在 Windows 上列出）：数据文件夹、占用空间、上次迁移与旧数据删除状态；只有「更改位置…」一个入口（迁回系统盘也是选一次位置），空目标可选迁移现有数据或在那里重新开始（放不下现有数据时只能重新开始，重新开始不删原数据），确认时只回传主进程签发的计划 token，迁移在重启后执行。远程窗口直接渲染时也不查询本机数据位置。

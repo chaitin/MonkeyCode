@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Base UI Popover、React 类型和共享类名合并工具。
+ * [OUTPUT]: 提供浮层、触发器、内容、标题、描述与关闭入口。
+ * [POS]: 共享非模态浮层；定位、焦点与关闭行为由 Base UI 提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 "use client"
 
 import * as React from "react"

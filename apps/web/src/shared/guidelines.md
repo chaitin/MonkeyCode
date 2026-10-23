@@ -32,6 +32,8 @@
 
 子模块：
 
+- [hotkeys/guidelines.md](hotkeys/guidelines.md)：全局快捷键目录、按键监听与组合键展示。
+
 - [theme/guidelines.md](theme/guidelines.md)：系统明暗与界面主题。
 
 - [prefs/guidelines.md](prefs/guidelines.md)：宿主偏好持久化与工作台间的界面同步。

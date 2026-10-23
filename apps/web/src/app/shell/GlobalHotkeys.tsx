@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖路由、侧栏上下文、设置与搜索弹窗、工作区面板、快捷键绑定和宿主转发能力。
+ * [OUTPUT]: 导出 GlobalHotkeys，注册工作台快捷键并同步宿主转发清单。
+ * [POS]: SidebarProvider 内的全局快捷键接线层；按键行为独立于入口提示的显示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import { useSidebar } from '@monkeyai/ui/components/sidebar'

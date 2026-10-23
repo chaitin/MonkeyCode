@@ -28,6 +28,7 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 
 ## UI 一致性
 
+- 设置快捷键由 `src/pages/settings/sections/ShortcutsSection.tsx` 用平面列表展示应用绑定和终端按键，点击组合键直接修改；外观与快捷键沿用设置页统一内容宽度。画布与媒体操作不重复列入设置；画布帮助继续使用 `src/features/design-canvas/canvas-shortcuts.ts`，删除容器和回退钢笔锚点同时列出 Backspace 与 Delete。
 - 视觉基础沿用 `packages/ui/src/styles/theme.css`：MiSans 与 JetBrains Mono、五档字号、用户强调色。常规/辅助/紧凑控件高度分别用 `--control-height` / `--control-height-sm` / `--control-height-compact`（36/32/28px），同级并排页头用 `--panel-header-height`。外层工作台容器保持14px圆角；普通会话始终由完整面板承载，不随工作区开关退回裸页面。页头作为面板内部的一行只保留底部分隔线，不独立套框。首页和设计会话保留自身容器，避免重复包裹。页头操作用32px按钮、14px文字和16px图标。
 - 应用控件正文与说明不靠缩到 9–11px 塞布局，使用已有字号与字重变量；等宽读数维持标准字重。画布内用户作品的字体、颜色、字号，以及媒体预览的黑底不属于 UI 令牌改写范围。
 - 主操作与页面主色分别用 `primary` / `primary-text`；控件、弹窗遵循深浅主题，不自行写死白底。固定区域用边线，浮层与模态阴影分别用 `--shadow-floating` / `--shadow-dialog`。

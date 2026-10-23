@@ -36,6 +36,12 @@ const bridgeModule = { exports: {} as any }
 new Function('require', 'exports', 'module', bridgeCode)(require, bridgeModule.exports, bridgeModule)
 const { strokeCombo, normalizeCombo, comboKeys, comboMatches } = bridgeModule.exports
 
+// -- 图标仅作装饰；行为测试不加载图标包的 CommonJS 入口。 --
+const iconMocks = {
+  '@hugeicons/core-free-icons': { RotateLeft01Icon: [] },
+  '@hugeicons/react': { HugeiconsIcon: () => null },
+}
+
 test('shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working', () => {
   const press = (extra: Record<string, unknown>) => ({ key: 'b', code: 'KeyB', meta: false, control: false, alt: false, shift: false, ...extra })
   assert.equal(strokeCombo(press({ meta: true }), true), 'mod+b')
@@ -169,6 +175,7 @@ test('the settings page records a new key, refuses a taken one, and restores the
   const saved: Record<string, unknown>[] = []
   const prefs = { shortcuts: {} as Record<string, string>, update: (patch: Record<string, unknown>) => { saved.push(patch); Object.assign(prefs, patch) } }
   const { load, source } = createSourceLoader({
+    ...iconMocks,
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': fakeTranslation(),
@@ -183,7 +190,7 @@ test('the settings page records a new key, refuses a taken one, and restores the
 
   const rowOf = (action: string) => [...view.container.querySelectorAll('li')].find((row) => row.textContent?.includes(action))!
   const record = async (action: string, init: KeyboardEventInit) => {
-    const edit = [...rowOf(action).querySelectorAll('button')].find((button) => button.textContent === 'settings.shortcuts.edit')!
+    const edit = [...rowOf(action).querySelectorAll('button')].find((button) => button.title === 'settings.shortcuts.edit')!
     await React.act(async () => edit.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
     await React.act(async () => void window.dispatchEvent(keydown(init)))
   }
@@ -201,7 +208,7 @@ test('the settings page records a new key, refuses a taken one, and restores the
   assert.deepEqual(saved, [{ shortcuts: { toggleSidebar: 'mod+shift+k' } }])
   assert.match(rowOf('toggleSidebar').textContent ?? '', /⌘⇧K/)
 
-  const reset = [...rowOf('toggleSidebar').querySelectorAll('button')].find((button) => button.textContent === 'settings.shortcuts.reset')!
+  const reset = [...rowOf('toggleSidebar').querySelectorAll('button')].find((button) => button.title === 'settings.shortcuts.reset')!
   await React.act(async () => reset.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
   assert.deepEqual(saved.at(-1), { shortcuts: {} })
 })
@@ -234,6 +241,7 @@ test('a new default that lands on a key the user already took stays unbound inst
 test('the settings page shows an unbound action as not set, with nothing of its own to reset', async (t) => {
   const prefs = { shortcuts: { toggleWorkspace: 'mod+k' } as Record<string, string>, update() {} }
   const { load, source } = createSourceLoader({
+    ...iconMocks,
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': fakeTranslation(),
@@ -246,7 +254,7 @@ test('the settings page shows an unbound action as not set, with nothing of its 
   const view = await mount(React.createElement(ShortcutsSection))
   t.after(view.unmount)
   const rowOf = (action: string) => [...view.container.querySelectorAll('li')].find((row) => row.textContent?.includes(`actions.${action}`))!
-  const resetOf = (action: string) => [...rowOf(action).querySelectorAll('button')].find((button) => button.textContent === 'settings.shortcuts.reset')!
+  const resetOf = (action: string) => [...rowOf(action).querySelectorAll('button')].find((button) => button.title === 'settings.shortcuts.reset')!
   assert.match(rowOf('searchSessions').textContent ?? '', /settings\.shortcuts\.unset/)
   assert.equal(resetOf('searchSessions').disabled, true, 'resetting this row could not get ⌘K back')
   assert.match(rowOf('toggleWorkspace').textContent ?? '', /⌘K/)
@@ -293,6 +301,7 @@ test('⌘K opens the search dialog without touching the sidebar, only when there
 test('the fixed terminal shortcuts list Cmd+K clear only on macOS, where the terminal takes it over', async () => {
   for (const [platform, listed] of [['darwin', true], ['win32', false], ['linux', false]] as const) {
     const { load, source } = createSourceLoader({
+      ...iconMocks,
       react: React,
       'react/jsx-runtime': require('react/jsx-runtime'),
       'react-i18next': fakeTranslation(),

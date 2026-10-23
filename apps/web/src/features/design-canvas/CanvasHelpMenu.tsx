@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布快捷键目录、当前工具上下文及页面注入的设置与反馈入口。
+ * [OUTPUT]: 提供 CanvasHelpMenu，展开指南、反馈和当前画布可用的快捷键。
+ * [POS]: 画布帮助入口；跨功能的弹窗由页面回调打开，按键说明复用独立目录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, BulbIcon, Comment01Icon, HelpCircleIcon, InboxIcon, KeyboardIcon } from '@hugeicons/core-free-icons'

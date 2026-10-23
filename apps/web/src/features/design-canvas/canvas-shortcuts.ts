@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 接收平台、画布工具、容器类型和编辑上下文。
+ * [OUTPUT]: 提供画布按键显示、分组清单及其类型；按当前表面筛选并排序。
+ * [POS]: 画布帮助的按键说明目录；按当前表面筛选，仅描述按键，不注册事件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export type CanvasShortcutTool = 'select' | 'hand' | 'zoom' | 'crop' | 'pen' | 'grid' | 'erase'
 
 export interface CanvasShortcutContext {
@@ -83,7 +89,7 @@ export function canvasShortcutGroups(context: CanvasShortcutContext = {}): Short
       open: canvasOpen,
       rows: [
         row('additive', [[keys.shift], [keys.mod]], '点选追加或取消'),
-        row('delete', [[keys.del]], '删除选中容器'),
+        row('delete', [[keys.del], ['Delete']], '删除选中容器'),
         row('undo', [[keys.mod, 'Z']], '撤销'),
         row('redo', [[keys.mod, keys.shift, 'Z']], '重做'),
         row('esc', [['Esc']], context.composition ? '取消合成' : context.inGroup ? '离开分组或退出编辑' : '退出编辑或取消选择'),
@@ -109,7 +115,7 @@ export function canvasShortcutGroups(context: CanvasShortcutContext = {}): Short
       note: `闭合前按住 ${keys.alt} 拖锚点拉出手柄。闭合后直接拖直角锚点拉出手柄，按住 ${keys.alt} 改为移动锚点。`,
       rows: [
         row('pen-alt', [[keys.alt]], '调整锚点'),
-        row('pen-back', [[keys.del]], '回退最后一个锚点'),
+        row('pen-back', [[keys.del], ['Delete']], '回退最后一个锚点'),
         row('pen-undo', [[keys.mod, 'Z']], '回退锚点'),
         row('pen-enter', [['Enter']], '完成抠图'),
       ],

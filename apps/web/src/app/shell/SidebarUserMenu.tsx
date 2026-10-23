@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号与本机账号列表、账号头像组件、登录流程、设置 / 反馈 / 更新弹窗入口、宿主外链能力、共享的官网地址，以及身份打码开关与界面偏好。
- * [OUTPUT]: 提供侧栏底部账号行与账号菜单；菜单复用统一更新入口，头像与菜单用红点提醒，行尾保留设置；切换与退出都先确认。
+ * [OUTPUT]: 提供侧栏底部账号行与账号菜单；设置菜单项仅展示图标与名称；菜单复用统一更新入口，头像与菜单用红点提醒，行尾保留设置；切换与退出都先确认。
  * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，菜单项照常可用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import type { AccountSummary } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Comment01Icon, Globe02Icon, LinkSquare01Icon, Logout01Icon, Settings02Icon, UserIcon, UserSwitchIcon, ViewOffSlashIcon } from '@hugeicons/core-free-icons'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { AccountAvatar } from '@/entities/account/AccountAvatar'
@@ -26,7 +26,6 @@ import { UpdateBadge } from '@/features/updates/UpdateBadge'
 import { updateIndicator } from '@/features/updates/indicator'
 import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
 import { host } from '@/services/host'
-import { HotkeyHint } from '@/shared/hotkeys/Shortcut'
 import { WEBSITE_URL, websiteUrl } from '@/shared/links'
 import { notifyError } from '@/shared/notify-error'
 import { usePrefs } from '@/shared/prefs/store'
@@ -101,7 +100,6 @@ export function SidebarUserMenu() {
             <DropdownMenuItem onClick={() => openSettings()}>
               <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} />
               {t('nav.settings')}
-              <DropdownMenuShortcut className="tracking-normal"><HotkeyHint id="settings" /></DropdownMenuShortcut>
             </DropdownMenuItem>
             {/* 本机还有别的账号时给子菜单列出来；只有当前这一个就直接是“添加账号” */}
             {others.length > 0 ? (

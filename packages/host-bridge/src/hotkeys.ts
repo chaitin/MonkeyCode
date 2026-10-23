@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 接收 DOM 或宿主键盘事件、平台标记和组合键字符串。
+ * [OUTPUT]: 提供 KeyStroke、组合键规范化、物理键匹配与平台显示转换。
+ * [POS]: 宿主与前端共用的纯按键协议；不依赖 DOM，也不注册事件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 快捷键的唯一表示法，renderer 和宿主共用：`mod+alt+shift+<键>`，mod 在 macOS 是 Cmd，其他平台是 Ctrl。
 //
 // 按键一律按**物理键位**（KeyboardEvent.code / Electron input.code）识别，不看 `key`：

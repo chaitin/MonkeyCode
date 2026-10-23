@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh，包含设置页面、打开设备、自定义背景与界面大小六档文案。
+ * [OUTPUT]: 提供 settingsZh，包含设置页面、设备、外观和应用与终端快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -227,7 +227,7 @@ export const settingsZh = {
     },
   },
   shortcuts: {
-    global: '全局快捷键',
+    global: '应用快捷键',
     actions: {
       newSession: '新建会话',
       searchSessions: '搜索会话和项目',
@@ -235,27 +235,17 @@ export const settingsZh = {
       toggleSidebar: '显示/隐藏侧边栏',
       toggleWorkspace: '显示/隐藏工作区',
     },
-    edit: '修改',
-    cancel: '取消',
-    reset: '恢复默认',
-    resetAll: '全部恢复默认',
-    recording: '按下新的组合键…',
-    unset: '未设置',
-    hint: '点「修改」后直接按下想用的组合键，Esc 取消。组合键必须带 {{modifier}}，同一个组合不能给两个动作。',
+    edit: '修改', cancel: '取消', reset: '恢复默认', resetAll: '全部恢复默认',
+    recording: '按下组合键…', unset: '未设置',
+    hint: '点击按键修改，Esc 取消。',
     errors: {
       invalid: '这个按键不能用作快捷键，换一个试试。',
       needsModifier: '组合键必须带 {{modifier}}，不然会影响正常输入。',
       conflict: '这个组合已经分配给别的动作了。',
     },
-    fixed: '固定快捷键',
-    closeDialog: '关闭弹窗',
     terminal: {
-      copy: '终端：复制',
-      paste: '终端：粘贴',
-      selectAll: '终端：全选',
-      clear: '终端：清屏',
+      title: '终端快捷键', copy: '复制选中文字', paste: '粘贴', selectAll: '全选', clear: '清屏',
     },
-    fixedHint: '这些按键按各平台的习惯固定，不可修改；终端里的其余按键都交给里面运行的程序。',
   },
   restart: {
     needed: '更改将在重启引擎后生效。',

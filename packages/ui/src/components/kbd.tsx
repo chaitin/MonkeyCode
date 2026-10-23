@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享类名合并工具与原生 kbd 属性。
+ * [OUTPUT]: 提供 Kbd 按键标记和 KbdGroup 组合布局。
+ * [POS]: 共享按键展示组件；调用方定义含义与交互，组件只负责排版。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { cn } from "cn"
 
 function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
