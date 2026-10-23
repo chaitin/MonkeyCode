@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实主题、选择框、菜单、弹窗、SelectField 与积分组件；本地固定选项。
- * [OUTPUT]: 冰川蓝/质感灰下拉样式及真实锚点、边缘翻转、滚动和顶层容器验收页。
+ * [OUTPUT]: 下拉与三种输入框的样式验收；composers 场景支持视频脚本参考绑定状态。
  * [POS]: 仅测试，不连接账号，不保存偏好，不调用模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,11 +15,13 @@ import { usePrefs, type Theme } from '../src/shared/prefs/store'
 import { SelectField } from '../src/shared/ui/SelectField'
 import { BillingPanel } from '../src/features/billing/BillingPanel'
 import { ImagePromptComposer } from '../src/features/design-canvas/ImageTools'
+import { VideoPromptComposer } from '../src/features/design-canvas/VideoTools'
+import { ConversationComposer } from '../src/features/sessions/ConversationComposer'
 import type { ModelListing, ImageCanvasNode } from '@monkeyai/protocol'
 import { initI18n } from '../src/shared/i18n'
 import '../src/app/styles.css'
 import '../src/features/design-canvas/design-canvas.css'
-import '../src/features/sessions/composer.css'
+import '../src/shared/ui/composer.css'
 import '../src/widgets/session-controls/session-controls.css'
 import '../src/app/emboss.css'
 
@@ -56,6 +58,14 @@ function Menu() {
 function Preview() {
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null)
   const [nativeValue, setNativeValue] = useState('30d')
+  if (params.has('composers')) {
+    const videoModel: ModelListing = { ...imageModels[0]!, kind: 'video', protocol: 'video_generation', image_config: undefined, video_config: { modes: ['text_to_video', 'first_last_to_video'], params: [], defaults: {}, references: [], reference_modes: [], prompt_max_characters: 2000 } }
+    return <ThemeProvider><TooltipProvider><main style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,360px),1fr))', alignItems: 'start', gap: 24, padding: 24, minHeight: '100vh', background: 'var(--background)' }}>
+      <section data-composer="conversation"><ConversationComposer draftKey="canvas-composer-style-preview" appearance="canvas" mode="auto" onModeChange={() => {}} modelControl={<span>模型</span>} onSubmit={async () => {}} /></section>
+      <section data-composer="image"><ImagePromptComposer node={imageNode} models={imageModels} onSubmit={() => {}} /></section>
+      <section data-composer="video"><VideoPromptComposer sessionId="preview" node={{ id: 'video-preview', type: 'video', empty: true, x: 0, y: 0, width: 800, height: 450, zIndex: 0 }} models={[videoModel]} textOptions={[{ id: 'script-preview', title: '分镜 01', content: '## 分镜 01\n- 输入参考图：REF-room（顺序：1）· assets/images/room.png《room》（用途：地理；控制：本镜；不得控制：其他状态）\n### 可复制提示词\n> 镜头缓慢向前推进。' }]} onSubmit={() => {}} /></section>
+    </main></TooltipProvider></ThemeProvider>
+  }
   return <ThemeProvider><TooltipProvider><main style={{ padding: 24, minHeight: '100vh', background: 'var(--background)', color: 'var(--foreground)' }}>
     <nav className="flex flex-wrap gap-2 mb-5">{(['light', 'dark', 'century-blue', 'textured-gray'] as const).map(theme => <button key={theme} data-test-theme={theme} onClick={() => usePrefs.setState({ theme })}>{theme}</button>)}</nav>
     <section className="flex flex-wrap gap-4 mb-6">

@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
 import * as thoughtPreview from '../src/features/sessions/thought-preview.ts'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
+import * as generatedVideo from '../src/features/sessions/generated-video.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
 
@@ -61,6 +62,10 @@ function fixture() {
     './message-blocks': blocks,
     './useMessageFiles': { useMessageFiles: () => undefined },
     './thought-preview': thoughtPreview,
+    './generated-video': generatedVideo,
+    './generated-image': { isImageGeneration: () => false },
+    './GeneratedVideo': { GeneratedVideo: 'GeneratedVideo', GeneratingVideo: 'GeneratingVideo' },
+    './GeneratedImage': { GeneratedImage: 'GeneratedImage' },
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
@@ -111,6 +116,24 @@ test('tool paths stay workspace-relative and redact external host paths', () => 
   const described = presentation.describeTool({ name: 'Write', kind: 'edit', title: 'Write research.md', input: { file_path: '/Users/alice/Library/Application Support/MonkeyAI/research.md' } }, '/workspace')
   assert.equal(described.summary, 'research.md')
   assert.equal(described.fullSummary, 'research.md')
+})
+
+test('generated videos stay visible outside the collapsed execution trace and belong only to their source message', () => {
+  const f = fixture()
+  const call = { id: 'video', name: 'mcp__monkeyai-media__media_generate_video', title: '生成视频', status: 'completed', output: JSON.stringify({ source_path: '.monkeyai/media/generated/clip.mp4' }) }
+  const props = { sessionId: 'source', parts: [{ type: 'tool_call', toolCallId: 'video' }, { type: 'text', text: '视频已生成。' }], toolCalls: { video: call }, running: false, streaming: false }
+  const tree = f.assistant(props)
+  const card = elements(tree).find(node => node.type === 'GeneratedVideo')
+  assert.equal(card.props.sessionId, 'source')
+  assert.equal(card.props.call, call)
+  const trace = elements(tree).find(node => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const collapsed = f.renderer(trace)()
+  assert.equal(collapsed.props.open, false)
+  assert.equal(elements(collapsed).some(node => node.type === 'GeneratedVideo'), false, '播放器不在执行过程或工具详情里')
+  assert.equal(elements(f.assistant({ ...props, toolCalls: { video: { ...call, status: 'in_progress' } } })).some(node => node.type === 'GeneratedVideo'), false)
+  assert.equal(elements(f.assistant({ ...props, parts: [{ type: 'text', text: '另一条回复' }] })).some(node => node.type === 'GeneratedVideo'), false)
+  const repeated = f.assistant({ ...props, parts: [...props.parts, { type: 'tool_call', toolCallId: 'video' }] })
+  assert.equal(elements(repeated).filter(node => node.type === 'GeneratedVideo').length, 1)
 })
 
 test('activity shows collapsed steps, preserves manual toggles, and collapses when assistant text follows or execution ends', () => {

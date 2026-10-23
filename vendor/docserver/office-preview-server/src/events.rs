@@ -29,7 +29,7 @@ pub async fn events(
         let mut last_progress: Option<String> = None;
         let mut last_state: Option<&'static str> = None;
         loop {
-            let (phase, error, mime, received, total, percent, stage) = {
+            let (phase, error, mime, received, total, percent, stage, font_warnings) = {
                 let s = session.lock().unwrap();
                 (
                     s.phase,
@@ -39,13 +39,14 @@ pub async fn events(
                     s.total,
                     s.progress,
                     s.progress_stage.clone(),
+                    s.font_warnings.clone(),
                 )
             };
             match phase {
                 Phase::Ready => {
                     let mime = mime.unwrap_or_else(|| "application/octet-stream".into());
                     let doc = format!("/p/{id}/doc?t={token}");
-                    let payload = serde_json::json!({ "mime": mime, "docUrl": doc }).to_string();
+                    let payload = serde_json::json!({ "mime": mime, "docUrl": doc, "fontWarnings": font_warnings }).to_string();
                     yield Ok(Event::default().event("ready").data(payload));
                     break;
                 }

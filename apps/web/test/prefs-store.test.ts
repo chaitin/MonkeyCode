@@ -37,6 +37,19 @@ test('saved themes agree with native appearance and invalid values default to fo
   }
 })
 
+test('design chat side accepts four edges and height stays in range', async () => {
+  for (const [value, expected] of [['left', 'left'], ['right', 'right'], ['top', 'top'], ['bottom', 'bottom'], ['middle', 'right']] as const) {
+    const { store } = fixture({ designChatSide: value })
+    await store.getState().hydrate()
+    assert.equal(store.getState().designChatSide, expected)
+  }
+  for (const [value, expected] of [[360, 360], [359.6, 360], [219, undefined], [721, undefined], ['360', undefined]] as const) {
+    const { store } = fixture({ designChatHeight: value })
+    await store.getState().hydrate()
+    assert.equal(store.getState().designChatHeight, expected)
+  }
+})
+
 test('workspace chat side only accepts left or right', async () => {
   for (const [value, expected] of [['left', 'left'], ['right', 'right'], ['top', 'left'], [1, 'left']] as const) {
     const { store } = fixture({ workspaceChatSide: value })
@@ -79,6 +92,21 @@ test('saved sidebar widths are restored only within the draggable range and drag
   store.getState().update({ sidebarWidth: 333 })
   assert.equal(store.getState().sidebarWidth, 333)
   assert.deepEqual(writes.at(-1), { sidebarWidth: 333 })
+})
+
+test('user markdown display defaults on and only restores a boolean', async () => {
+  const fresh = fixture({})
+  await fresh.store.getState().hydrate()
+  assert.equal(fresh.store.getState().renderUserMarkdown, true)
+  for (const [value, expected] of [[false, false], [true, true], ['true', true], [0, true]] as const) {
+    const { store } = fixture({ renderUserMarkdown: value })
+    await store.getState().hydrate()
+    assert.equal(store.getState().renderUserMarkdown, expected)
+  }
+  const { store, writes } = fixture({})
+  store.getState().update({ renderUserMarkdown: false })
+  assert.equal(store.getState().renderUserMarkdown, false)
+  assert.deepEqual(writes.at(-1), { renderUserMarkdown: false })
 })
 
 test('theme selection updates the page and forwards the same mode to the native host', () => {

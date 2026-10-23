@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 媒体工程草稿、预览时钟、共享导出任务和公共菜单。
- * [OUTPUT]: 多轨工程编辑与播放；画布视频工程复用视频容器的悬浮播放样式与隐藏约定，工程编辑页保持独立控制条，保存入口使用保存图标与「保存」文案。
+ * [OUTPUT]: 多轨工程编辑与播放；音频分离原子静音原片，锁定时统一保护草稿与编辑入口，保留只读预览和导出。
  * [POS]: 画布媒体工程内容与独立工程编辑器；修改先进入草稿，保存与导出分离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,7 +35,7 @@ import { ColorGradingRenderer } from './color-grading-renderer'
 import { MediaProjectClock, useMediaProjectRevision, useMediaProjectValue } from './media-project-clock'
 import { MediaProjectIcon, MediaProjectThumbnail, useWorkspaceMediaUrl } from './MediaProjectVisuals'
 import { MediaProjectFilmstrip } from './MediaProjectFilmstrip'
-import { useVideoControlsIdle } from './VideoPlaybackControls'
+import { useVideoControlsIdle } from '@/shared/ui/VideoPlaybackControls'
 
 const label = (kind: MediaProjectTrackKind) => kind === 'video' ? '视频' : kind === 'audio' ? '音频' : kind === 'text' ? '文本' : '字幕'
 const format = (value: number) => `${Math.floor(value / 60_000).toString().padStart(2, '0')}:${Math.floor(value % 60_000 / 1000).toString().padStart(2, '0')}.${Math.floor(value % 1000 / 100)}`
@@ -416,7 +416,7 @@ function MediaProjectStage({ sessionId, designPath, node, tracks, compact, size,
       })}
       {transitions.fade && <div className="media-project-player-fade" style={{ background: transitions.fade.color, opacity: transitions.fade.opacity }} aria-hidden="true" />}
       {node.projectKind === 'audio' && <div className="media-project-audio-overview" aria-hidden="true">{Array.from({ length: 52 }, (_, index) => <i key={index} style={{ height: `${18 + Math.abs(Math.sin(index * 1.37)) * 68}%` }} />)}</div>}
-      {active.filter(item => item.clip.kind === 'text').map(({ track, clip }) => clip.kind === 'text' && <MediaProjectTextOverlay key={`${track.id}:${clip.id}`} clip={clip} editable={!compact && track.kind === 'text' && !track.locked} selected={selectedClipId === clip.id} editing={editingTextClipId === clip.id} style={{ ...mediaProjectTextAppearance(clip.style, textScale), mixBlendMode: mediaProjectBlend(clip).mode, fontFamily: clip.style.fontFamily, fontSize: clip.style.fontSize * textScale, fontWeight: clip.style.fontWeight, color: clip.style.color, textAlign: clip.style.textAlign, lineHeight: clip.style.lineHeight, letterSpacing: clip.style.letterSpacing * textScale, padding: `${3 * textScale}px ${8 * textScale}px`, borderRadius: 4 * textScale, boxSizing: 'border-box', overflowWrap: 'anywhere', backgroundColor: clip.style.backgroundColor, opacity: (clip.style.opacity ?? 1) * mediaProjectBlend(clip).opacity, ...(clip.style.x === undefined && clip.style.y === undefined && clip.style.rotation === undefined ? {} : { right: 'auto', bottom: 'auto', left: `${(clip.style.x ?? .5) * 100}%`, top: `${(clip.style.y ?? .87) * 100}%`, margin: 0, transform: `translate(-50%, -50%) rotate(${clip.style.rotation ?? 0}deg) scale(${clip.style.scaleX ?? 1}, ${clip.style.scaleY ?? 1})` }) }} onSelect={() => onSelectTextClip?.(clip.id)} onBeginEdit={() => onBeginTextEdit?.(clip.id)} onChange={value => onTextChange?.(clip.id, value)} onBeginTransform={onBeginTextTransform} onTransform={change => onTextTransform?.(clip.id, change)} onEndTransform={onEndTextTransform} onEndEdit={onEndTextEdit} onCancelEdit={onCancelTextEdit} />)}
+      {active.filter(item => item.clip.kind === 'text').map(({ track, clip }) => clip.kind === 'text' && <MediaProjectTextOverlay key={`${track.id}:${clip.id}`} clip={clip} editable={!compact && track.kind === 'text' && !track.locked && !node.locked} selected={selectedClipId === clip.id} editing={editingTextClipId === clip.id} style={{ ...mediaProjectTextAppearance(clip.style, textScale), mixBlendMode: mediaProjectBlend(clip).mode, fontFamily: clip.style.fontFamily, fontSize: clip.style.fontSize * textScale, fontWeight: clip.style.fontWeight, color: clip.style.color, textAlign: clip.style.textAlign, lineHeight: clip.style.lineHeight, letterSpacing: clip.style.letterSpacing * textScale, padding: `${3 * textScale}px ${8 * textScale}px`, borderRadius: 4 * textScale, boxSizing: 'border-box', overflowWrap: 'anywhere', backgroundColor: clip.style.backgroundColor, opacity: (clip.style.opacity ?? 1) * mediaProjectBlend(clip).opacity, ...(clip.style.x === undefined && clip.style.y === undefined && clip.style.rotation === undefined ? {} : { right: 'auto', bottom: 'auto', left: `${(clip.style.x ?? .5) * 100}%`, top: `${(clip.style.y ?? .87) * 100}%`, margin: 0, transform: `translate(-50%, -50%) rotate(${clip.style.rotation ?? 0}deg) scale(${clip.style.scaleX ?? 1}, ${clip.style.scaleY ?? 1})` }) }} onSelect={() => onSelectTextClip?.(clip.id)} onBeginEdit={() => onBeginTextEdit?.(clip.id)} onChange={value => onTextChange?.(clip.id, value)} onBeginTransform={onBeginTextTransform} onTransform={change => onTextTransform?.(clip.id, change)} onEndTransform={onEndTextTransform} onEndEdit={onEndTextEdit} onCancelEdit={onCancelTextEdit} />)}
       {fontError && <span className="media-project-render-error" role="alert">{fontError}</span>}
       {!durationMs && <span className="media-project-player-empty">点击「添加素材」，从画布或资源文件导入</span>}
       </div>
@@ -470,7 +470,7 @@ function MediaProjectRatioMenu({ node, size, onSizeChange }: { node: MediaProjec
   const selected = MEDIA_PROJECT_RATIO_PRESETS.find(preset => preset.width === size.width && preset.height === size.height)
   const apply = (width: number, height: number) => onSizeChange?.({ width, height })
   return <DropdownMenu>
-    <DropdownMenuTrigger className="media-project-ratio-trigger" aria-label="工程分辨率" title="工程分辨率">
+    <DropdownMenuTrigger className="media-project-ratio-trigger" aria-label="工程分辨率" title="工程分辨率" disabled={node.locked || !onSizeChange}>
       <MediaProjectRatioMark width={size.width} height={size.height} maxWidth={13} maxHeight={9} />
       <span>{sizeKey(size)}</span>
     </DropdownMenuTrigger>
@@ -721,13 +721,14 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const currentNode = useRef(node)
   currentNode.current = node
   const applyTracks = (updater: (current: MediaProjectTrack[]) => MediaProjectTrack[], options?: { history?: boolean }) => setState(current => {
+    if (currentNode.current.locked) return current
     const next = updater(current.tracks)
     if (next === current.tracks) return current
     return options?.history === false ? { ...current, tracks: next } : { ...current, tracks: next, past: [...current.past.slice(-49), snapshot(current)], future: [] }
   })
-  const undo = () => setState(current => current.past.length ? { ...current.past[current.past.length - 1]!, past: current.past.slice(0, -1), future: [snapshot(current), ...current.future].slice(0, 50) } : current)
-  const redo = () => setState(current => current.future.length ? { ...current.future[0]!, past: [...current.past, snapshot(current)].slice(-50), future: current.future.slice(1) } : current)
-  const setSize = (next: { width: number; height: number }) => setState(current => sizeKey(next) === sizeKey(current.size) ? current : { ...current, size: next, past: [...current.past.slice(-49), snapshot(current)], future: [] })
+  const undo = () => setState(current => !currentNode.current.locked && current.past.length ? { ...current.past[current.past.length - 1]!, past: current.past.slice(0, -1), future: [snapshot(current), ...current.future].slice(0, 50) } : current)
+  const redo = () => setState(current => !currentNode.current.locked && current.future.length ? { ...current.future[0]!, past: [...current.past, snapshot(current)].slice(-50), future: current.future.slice(1) } : current)
+  const setSize = (next: { width: number; height: number }) => setState(current => currentNode.current.locked || sizeKey(next) === sizeKey(current.size) ? current : { ...current, size: next, past: [...current.past.slice(-49), snapshot(current)], future: [] })
   // 播放时钟不放进 React state：播放中每帧只通知播放头、读数和画面，编辑器只在离散定位时重渲染。
   const [clock] = useState(() => new MediaProjectClock())
   useMediaProjectRevision(clock)
@@ -810,7 +811,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const sourceTracks = (source: MediaProjectSource, current: MediaProjectTrack[] = tracks) => current.filter(track => !track.locked && track.kind === (source.kind === 'audio' ? 'audio' : 'video'))
   const appendSource = (source: MediaProjectSource, targetTrackId?: string, startMs?: number) => applyTracks(current => appendProjectSource(current, source, undefined, { targetTrackId, startMs }))
   const addSource = (source: MediaProjectSource) => {
-    if (!projectSourceAccepted(node.projectKind, source)) return
+    if (currentNode.current.locked || !projectSourceAccepted(node.projectKind, source)) return
     const matching = sourceTracks(source)
     if (matching.length > 1) { setSourceTrackChoice({ source, tracks: matching }); return }
     appendSource(source, matching[0]?.id)
@@ -844,15 +845,15 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const timelineEnd = timelineBaseEnd + timelineTailMs
   const timelineEndRef = useRef(timelineEnd)
   timelineEndRef.current = timelineEnd
-  const canSplitAt = (value: number) => Boolean(selectedTrack && !selectedTrack.locked && selectedClip && value > selectedClip.startMs && value < selectedClip.startMs + selectedClip.durationMs)
+  const canSplitAt = (value: number) => Boolean(!node.locked && selectedTrack && !selectedTrack.locked && selectedClip && value > selectedClip.startMs && value < selectedClip.startMs + selectedClip.durationMs)
   const canSplit = canSplitAt(currentMs)
   const transitionTrack = tracks.find(track => track.id === selectedTransition?.trackId)
   const transitionClip = transitionTrack?.clips.find((clip): clip is MediaProjectMediaClip => clip.id === selectedTransition?.clipId && clip.kind !== 'text' && Boolean(clip.transition) && mediaProjectTransitionBoundary(transitionTrack, clip))
   const totalClips = tracks.reduce((count, track) => count + track.clips.length, 0)
   const draggingClip = draggingClipId ? tracks.flatMap(track => track.clips).find(clip => clip.id === draggingClipId) : undefined
-  const canUndo = state.past.length > 0 && !cropClipId
-  const canRedo = state.future.length > 0 && !cropClipId
-  const trackBlocked = (kind: MediaProjectTrackKind) => tracks.length >= MEDIA_PROJECT_MAX_TRACKS && !tracks.some(track => track.kind === kind && !track.locked)
+  const canUndo = !node.locked && state.past.length > 0 && !cropClipId
+  const canRedo = !node.locked && state.future.length > 0 && !cropClipId
+  const trackBlocked = (kind: MediaProjectTrackKind) => Boolean(node.locked) || tracks.length >= MEDIA_PROJECT_MAX_TRACKS && !tracks.some(track => track.kind === kind && !track.locked)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     editor.current?.querySelector<HTMLButtonElement>('button')?.focus()
@@ -863,12 +864,13 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const updateTrack = (trackId: string, update: (track: MediaProjectTrack) => MediaProjectTrack, options?: { history?: boolean }) => applyTracks(current => current.map(track => track.id === trackId ? update(track) : track), options)
   const removeTrack = (trackId: string) => {
     const track = tracks.find(item => item.id === trackId)
-    if (!track || track.locked) return
+    if (currentNode.current.locked || !track || track.locked) return
     if (selectedTrack?.id === trackId) setSelectedClipId(undefined)
     applyTracks(current => current.filter(item => item.id !== trackId))
   }
   // 文本和字幕是两种轨道：文本由文字面板创建，字幕只通过导入字幕文件进入工程。
   const addTextClip = () => {
+    if (currentNode.current.locked) return
     let target = tracks.find(track => track.kind === 'text' && !track.locked)
     if (!target && trackBlocked('text')) return
     target ??= { id: crypto.randomUUID(), kind: 'text', name: '文本轨道', clips: [] }
@@ -881,8 +883,9 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const importSubtitles = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file) return
+    if (!file || currentNode.current.locked) return
     const cues = parseMediaProjectSrt(await file.text())
+    if (currentNode.current.locked || currentNode.current.id !== node.id) return
     let target = tracks.find(track => track.kind === 'subtitle' && !track.locked)
     if (!target && trackBlocked('subtitle')) return
     target ??= { id: crypto.randomUUID(), kind: 'subtitle', name: '字幕轨道', clips: [] }
@@ -986,7 +989,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   }
   const beginTextEdit = (clipId: string) => {
     const match = tracks.find(track => track.kind === 'text' && !track.locked && track.clips.some(clip => clip.id === clipId))
-    if (!match) return
+    if (!match || currentNode.current.locked) return
     setPlaying(false)
     textEditBase.current ??= tracks
     setSelectedClipId(clipId)
@@ -1018,14 +1021,16 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const separateVideoAudio = (trackId: string, clipId: string) => {
     const sourceTrack = tracks.find(track => track.id === trackId)
     const video = sourceTrack?.clips.find(clip => clip.id === clipId)
-    if (!sourceTrack || sourceTrack.locked || video?.kind !== 'video') return
+    if (currentNode.current.locked || !sourceTrack || sourceTrack.locked || video?.kind !== 'video') return
     const target = tracks.find(track => track.kind === 'audio' && !track.locked && track.clips.length === 0)
     if (!target && tracks.length >= MEDIA_PROJECT_MAX_TRACKS) return
-    const audioClip: MediaProjectMediaClip = { id: crypto.randomUUID(), kind: 'audio', source: video.source, title: `${video.title?.trim() || '视频'}（音频）`, startMs: video.startMs, durationMs: video.durationMs, sourceStartMs: video.sourceStartMs, sourceEndMs: video.sourceEndMs, volume: 1, speed: video.speed, reversed: video.reversed, speedRamp: video.speedRamp ? structuredClone(video.speedRamp) : undefined }
+    const audioClip: MediaProjectMediaClip = { id: crypto.randomUUID(), kind: 'audio', source: video.source, title: `${video.title?.trim() || '视频'}（音频）`, startMs: video.startMs, durationMs: video.durationMs, sourceStartMs: video.sourceStartMs, sourceEndMs: video.sourceEndMs, volume: video.volume ?? 1, speed: video.speed, reversed: video.reversed, speedRamp: video.speedRamp ? structuredClone(video.speedRamp) : undefined }
     const audioTrack = target ?? { id: crypto.randomUUID(), kind: 'audio' as const, name: `音频轨道 ${tracks.filter(track => track.kind === 'audio').length + 1}`, clips: [] }
     applyTracks(current => {
       const next = current.some(track => track.id === audioTrack.id) ? current : [...current, audioTrack]
-      return next.map(track => track.id === audioTrack.id ? { ...track, clips: [...track.clips, audioClip] } : track)
+      return next.map(track => track.id === audioTrack.id ? { ...track, clips: [...track.clips, audioClip] }
+        : track.id === sourceTrack.id ? { ...track, clips: track.clips.map(clip => clip.id === clipId ? { ...clip, volume: 0 } : clip) }
+          : track)
     })
     setSelectedClipId(audioClip.id)
     clock.commit(audioClip.startMs)
@@ -1043,7 +1048,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   }
   const removeClip = (trackId: string, clipId: string) => {
     const track = tracks.find(item => item.id === trackId)
-    if (!track || track.locked || !track.clips.some(clip => clip.id === clipId)) return
+    if (currentNode.current.locked || !track || track.locked || !track.clips.some(clip => clip.id === clipId)) return
     updateTrack(trackId, current => ({ ...current, clips: current.clips.filter(clip => clip.id !== clipId) }))
     if (selectedClipId === clipId) setSelectedClipId(undefined)
     setClipContextMenu(undefined)
@@ -1083,7 +1088,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   }
   const dropSourceOnTrack = (event: ReactDragEvent<HTMLElement>, track: MediaProjectTrack) => {
     const raw = event.dataTransfer.getData(MEDIA_PROJECT_SOURCE_DRAG_TYPE)
-    if (!raw || track.locked) return
+    if (!raw || currentNode.current.locked || track.locked) return
     event.preventDefault()
     event.stopPropagation()
     try {
@@ -1207,7 +1212,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
     trimTo(snapStart(drag.boundaryMs + ((drag.clientX - drag.x) + scrollDelta) / drag.width * drag.span, clipId, drag.boundaryMs), trackId, clipId, edge)
   }
   const beginTrim = (event: ReactPointerEvent<HTMLElement>, track: MediaProjectTrack, clip: MediaProjectClip, edge: MediaProjectTrimEdge, boundaryMs: number) => {
-    if (track.locked || event.button !== 0) return
+    if (currentNode.current.locked || track.locked || event.button !== 0) return
     event.preventDefault(); event.stopPropagation()
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -1235,6 +1240,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
     endTrim()
   }
   const keyTrim = (event: ReactKeyboardEvent<HTMLElement>, track: MediaProjectTrack, clip: MediaProjectClip, edge: MediaProjectTrimEdge, boundaryMs: number) => {
+    if (currentNode.current.locked || track.locked) return
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
       const step = event.shiftKey ? 10 : 100
@@ -1266,7 +1272,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const dragged = useRef(false)
   const beginClipDrag = (event: ReactPointerEvent<HTMLElement>, track: MediaProjectTrack, clip: MediaProjectClip) => {
     dragged.current = false
-    if (track.locked || event.button !== 0) return
+    if (currentNode.current.locked || track.locked || event.button !== 0) return
     const rect = event.currentTarget.closest('.media-project-track-lane')?.getBoundingClientRect()
     if (!rect?.width) return
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -1276,7 +1282,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const contextTrack = clipContextMenu ? tracks.find(track => track.id === clipContextMenu.trackId) : undefined
   const contextClip = contextTrack && clipContextMenu ? contextTrack.clips.find(clip => clip.id === clipContextMenu.clipId) : undefined
   const canCloseClipGap = !node.locked && Boolean(contextTrack && contextClip && mediaProjectClipGapStart(contextTrack, contextClip.id) !== undefined)
-  const canSeparateAudio = contextTrack?.kind === 'video' && !contextTrack.locked && contextClip?.kind === 'video' && (tracks.length < MEDIA_PROJECT_MAX_TRACKS || tracks.some(track => track.kind === 'audio' && !track.locked && track.clips.length === 0))
+  const canSeparateAudio = !node.locked && contextTrack?.kind === 'video' && !contextTrack.locked && contextClip?.kind === 'video' && (tracks.length < MEDIA_PROJECT_MAX_TRACKS || tracks.some(track => track.kind === 'audio' && !track.locked && track.clips.length === 0))
   const timelineLaneAt = (clientX: number, clientY: number) => {
     if (typeof document.elementFromPoint !== 'function') return undefined
     const element = document.elementFromPoint(clientX, clientY)
@@ -1439,8 +1445,8 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
           <span className="media-project-toolbar-divider" />
           <button type="button" className="media-project-icon-button" aria-label="在播放头处分割片段" title="分割（S）" disabled={!canSplit} onClick={() => { if (selectedTrack && selectedClip) applyTracks(current => splitMediaProjectClip(current, selectedTrack.id, selectedClip.id, clock.value)) }}><MediaProjectIcon name="split" /></button>
           <button type="button" className="media-project-icon-button" aria-label={transitionClip ? '删除转场' : '删除片段'} title="删除（Delete）" disabled={Boolean(node.locked) || (transitionClip ? transitionTrack?.locked : !selectedClip || selectedTrack?.locked)} onClick={removeSelectedClip}><MediaProjectIcon name="delete" /></button>
-          <span className="media-project-track-add"><button type="button" aria-label="添加轨道" title="添加轨道" aria-expanded={trackMenu} aria-haspopup="menu" onClick={() => { setTrackMenu(value => !value); setLayerMenu(false); setSubtitleMenu(false) }}><MediaProjectIcon name="plus" /><span className="media-project-toolbar-caret" /></button>
-            {trackMenu && <div className="media-project-track-menu" role="menu" aria-label="添加轨道">{node.projectKind === 'video' && <button type="button" role="menuitem" disabled={tracks.length >= MEDIA_PROJECT_MAX_TRACKS} onClick={() => { addTrack('video'); setTrackMenu(false) }}><MediaProjectIcon name="videoTrack" size={16} />视频轨道</button>}<button type="button" role="menuitem" disabled={tracks.length >= MEDIA_PROJECT_MAX_TRACKS} onClick={() => { addTrack('audio'); setTrackMenu(false) }}><MediaProjectIcon name="audioTrack" size={16} />音频轨道</button>{node.projectKind === 'video' && <button type="button" role="menuitem" disabled={tracks.length >= MEDIA_PROJECT_MAX_TRACKS} onClick={() => { addTrack('text'); setTrackMenu(false) }}><MediaProjectIcon name="textTrack" size={16} />文本轨道</button>}</div>}
+          <span className="media-project-track-add"><button type="button" aria-label="添加轨道" title="添加轨道" disabled={node.locked} aria-expanded={trackMenu} aria-haspopup="menu" onClick={() => { setTrackMenu(value => !value); setLayerMenu(false); setSubtitleMenu(false) }}><MediaProjectIcon name="plus" /><span className="media-project-toolbar-caret" /></button>
+            {trackMenu && <div className="media-project-track-menu" role="menu" aria-label="添加轨道">{node.projectKind === 'video' && <button type="button" role="menuitem" disabled={node.locked || tracks.length >= MEDIA_PROJECT_MAX_TRACKS} onClick={() => { addTrack('video'); setTrackMenu(false) }}><MediaProjectIcon name="videoTrack" size={16} />视频轨道</button>}<button type="button" role="menuitem" disabled={node.locked || tracks.length >= MEDIA_PROJECT_MAX_TRACKS} onClick={() => { addTrack('audio'); setTrackMenu(false) }}><MediaProjectIcon name="audioTrack" size={16} />音频轨道</button>{node.projectKind === 'video' && <button type="button" role="menuitem" disabled={node.locked || tracks.length >= MEDIA_PROJECT_MAX_TRACKS} onClick={() => { addTrack('text'); setTrackMenu(false) }}><MediaProjectIcon name="textTrack" size={16} />文本轨道</button>}</div>}
           </span>
           <span className="media-project-toolbar-divider" />
           <span className="media-project-layer-menu">
@@ -1469,10 +1475,10 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
           <div className="media-project-ruler"><div className="media-project-ruler-label">轨道 <span>{tracks.length}</span></div><MediaProjectRulerTrack clock={clock} durationMs={durationMs} timelineEnd={timelineEnd} onSeek={seek} onPause={() => setPlaying(false)} onAutoScroll={updateTimelineAutoScroll} onStopAutoScroll={stopTimelineAutoScroll} /></div>
           {tracks.map(track => <div className={`media-project-track${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`} key={track.id} data-kind={track.kind}>
             <div className="media-project-track-head"><div className="media-project-track-name"><MediaProjectIcon name={track.kind === 'video' ? 'video' : track.kind === 'audio' ? 'audio' : track.kind === 'subtitle' ? 'caption' : 'text'} size={15} /><strong title={track.name}>{track.name}</strong></div><div className="media-project-track-controls">
-              <button type="button" aria-label={`${track.name}${track.hidden ? '显示' : '隐藏'}`} title={track.hidden ? '显示轨道' : '隐藏轨道'} aria-pressed={!!track.hidden} onClick={() => updateTrack(track.id, current => ({ ...current, hidden: !current.hidden }))}><MediaProjectIcon name={track.hidden ? 'hidden' : 'eye'} size={15} /></button>
-              {track.kind !== 'subtitle' && track.kind !== 'text' && <button type="button" aria-label={`${track.name}${track.muted ? '取消静音' : '静音'}`} title={track.muted ? '取消静音' : '静音轨道'} aria-pressed={!!track.muted} onClick={() => updateTrack(track.id, current => ({ ...current, muted: !current.muted }))}><MediaProjectIcon name={track.muted ? 'muted' : 'volume'} size={15} /></button>}
-              <button type="button" aria-label={`${track.name}${track.locked ? '解锁' : '锁定'}`} title={track.locked ? '解锁轨道' : '锁定轨道'} aria-pressed={!!track.locked} onClick={() => updateTrack(track.id, current => ({ ...current, locked: !current.locked }))}><MediaProjectIcon name={track.locked ? 'lock' : 'unlock'} size={15} /></button>
-              <button type="button" className="media-project-track-delete" aria-label={`删除${track.name}`} title="删除轨道" disabled={track.locked} onClick={() => removeTrack(track.id)}><MediaProjectIcon name="delete" size={15} /></button>
+              <button type="button" aria-label={`${track.name}${track.hidden ? '显示' : '隐藏'}`} title={track.hidden ? '显示轨道' : '隐藏轨道'} disabled={node.locked} aria-pressed={!!track.hidden} onClick={() => updateTrack(track.id, current => ({ ...current, hidden: !current.hidden }))}><MediaProjectIcon name={track.hidden ? 'hidden' : 'eye'} size={15} /></button>
+              {track.kind !== 'subtitle' && track.kind !== 'text' && <button type="button" aria-label={`${track.name}${track.muted ? '取消静音' : '静音'}`} title={track.muted ? '取消静音' : '静音轨道'} disabled={node.locked} aria-pressed={!!track.muted} onClick={() => updateTrack(track.id, current => ({ ...current, muted: !current.muted }))}><MediaProjectIcon name={track.muted ? 'muted' : 'volume'} size={15} /></button>}
+              <button type="button" aria-label={`${track.name}${track.locked ? '解锁' : '锁定'}`} title={track.locked ? '解锁轨道' : '锁定轨道'} disabled={node.locked} aria-pressed={!!track.locked} onClick={() => updateTrack(track.id, current => ({ ...current, locked: !current.locked }))}><MediaProjectIcon name={track.locked ? 'lock' : 'unlock'} size={15} /></button>
+              <button type="button" className="media-project-track-delete" aria-label={`删除${track.name}`} title="删除轨道" disabled={node.locked || track.locked} onClick={() => removeTrack(track.id)}><MediaProjectIcon name="delete" size={15} /></button>
             </div></div>
             <div className="media-project-track-lane" data-track-id={track.id} onClick={event => { if (event.target === event.currentTarget || (event.target as Element).classList.contains('media-project-empty-track')) setSelectedClipId(undefined); seek(event.clientX, event.currentTarget) }} onDragOver={event => dragOverTrack(event, track)} onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) { setTransitionDropTarget(undefined); setTransitionDropHalf(undefined); setEffectDropTarget(undefined) } }} onDrop={event => dropOnTrack(event, track)}><MediaProjectPlayhead clock={clock} durationMs={durationMs} timelineEnd={timelineEnd} onPause={() => setPlaying(false)} onAutoScroll={updateTimelineAutoScroll} onStopAutoScroll={stopTimelineAutoScroll} />
               {track.clips.length === 0 ? <span className="media-project-empty-track">{track.kind === 'text' ? '从文字面板添加文本' : track.kind === 'subtitle' ? '导入字幕文件' : '从左侧素材库添加素材'}</span> : track.clips.map(clip => <Fragment key={clip.id}>
@@ -1481,7 +1487,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
                 {clip.kind === 'audio' ? <LazyAudioWaveform sessionId={sessionId} path={`${designPath}/${clip.source}`} sourceStartMs={clip.sourceStartMs ?? 0} durationMs={clip.durationMs} /> : clip.kind !== 'text' ? <span className="media-project-clip-visual">{clip.kind === 'video' ? <MediaProjectFilmstrip sessionId={sessionId} designPath={designPath} clip={clip} /> : <MediaProjectThumbnail sessionId={sessionId} path={`${designPath}/${clip.source}`} kind={clip.kind} />}</span> : null}
                 <span className="media-project-clip-label"><MediaProjectIcon name={clip.kind === 'text' ? 'text' : clip.kind} size={11} /><strong>{clip.kind === 'text' ? clip.text : clip.title || label(track.kind)}</strong></span>
               </button>
-                {selectedClipId === clip.id && !track.locked && (['start', 'end'] as const).map(edge => trimHandle(track, clip, edge))}
+                {selectedClipId === clip.id && !node.locked && !track.locked && (['start', 'end'] as const).map(edge => trimHandle(track, clip, edge))}
               </Fragment>)}
               {track.kind === 'video' && track.clips.map(clip => {
                 if (clip.kind === 'text' || !mediaProjectTransitionBoundary(track, clip)) return null
@@ -1495,7 +1501,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
           </div>)}
           {tracks.length === 0 && <div className="media-project-timeline-empty">从左侧选择素材，开始创建你的工程</div>}
         </div></div>
-        {clipContextMenu && <div className="media-project-clip-context-menu" role="menu" aria-label="片段工具" style={{ left: clipContextMenu.left, top: clipContextMenu.top }}><button type="button" role="menuitem" aria-label="向前合并空隙" disabled={!canCloseClipGap} onClick={() => closeClipGap(clipContextMenu.trackId, clipContextMenu.clipId)}><MediaProjectIcon name="start" size={14} />向前合并空隙</button>{contextClip?.kind === 'video' && <button type="button" className="media-project-clip-separate-audio" role="menuitem" aria-label="分离音频" disabled={!canSeparateAudio} onClick={() => separateVideoAudio(clipContextMenu.trackId, clipContextMenu.clipId)}><MediaProjectIcon name="audioTrack" size={14} />音频分离</button>}<button type="button" className="media-project-clip-delete" role="menuitem" aria-label="删除片段" disabled={!tracks.some(track => track.id === clipContextMenu.trackId && !track.locked)} onClick={() => removeClip(clipContextMenu.trackId, clipContextMenu.clipId)}><MediaProjectIcon name="delete" size={14} />删除片段</button></div>}
+        {clipContextMenu && <div className="media-project-clip-context-menu" role="menu" aria-label="片段工具" style={{ left: clipContextMenu.left, top: clipContextMenu.top }}><button type="button" role="menuitem" aria-label="向前合并空隙" disabled={!canCloseClipGap} onClick={() => closeClipGap(clipContextMenu.trackId, clipContextMenu.clipId)}><MediaProjectIcon name="start" size={14} />向前合并空隙</button>{contextClip?.kind === 'video' && <button type="button" className="media-project-clip-separate-audio" role="menuitem" aria-label="分离音频" disabled={!canSeparateAudio} onClick={() => separateVideoAudio(clipContextMenu.trackId, clipContextMenu.clipId)}><MediaProjectIcon name="audioTrack" size={14} />音频分离</button>}<button type="button" className="media-project-clip-delete" role="menuitem" aria-label="删除片段" disabled={node.locked || !tracks.some(track => track.id === clipContextMenu.trackId && !track.locked)} onClick={() => removeClip(clipContextMenu.trackId, clipContextMenu.clipId)}><MediaProjectIcon name="delete" size={14} />删除片段</button></div>}
       </section>
   </section>
 }

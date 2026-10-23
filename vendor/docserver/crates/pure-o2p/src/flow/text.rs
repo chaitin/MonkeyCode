@@ -494,59 +494,14 @@ pub(crate) fn styled_graphemes(paragraph: &FlowParagraph, text: &str) -> Vec<(St
     result
 }
 
-pub(crate) fn east_asian_em(
-    paragraph: &FlowParagraph,
-    registry: &FontRegistry,
-    ids: &[FontId],
-) -> f64 {
-    // East Asian character-based indents use the East Asian font's line height,
-    // not the first Latin run's point size.
-    paragraph
-        .runs
-        .iter()
-        .find_map(|run| {
-            let east_asian = run.east_asia_font.clone().or_else(|| {
-                run.text
-                    .chars()
-                    .any(|c| c as u32 >= 0x2e80)
-                    .then(|| run.font_family.clone())
-                    .flatten()
-            })?;
-            let size = run.font_size.unwrap_or(11.0);
-            let id = registry.resolve_family(
-                &east_asian,
-                run.bold == Some(true),
-                run.italic == Some(true),
-            )?;
-            let metrics = registry.metrics(id)?;
-            Some(
-                (f64::from(metrics.ascender) - f64::from(metrics.descender)
-                    + f64::from(metrics.line_gap))
-                    / f64::from(metrics.units_per_em)
-                    * size,
-            )
-        })
-        .or_else(|| {
-            ids.iter()
-                .find_map(|id| registry.metrics(*id))
-                .map(|metrics| {
-                    (f64::from(metrics.ascender) - f64::from(metrics.descender)
-                        + f64::from(metrics.line_gap))
-                        / f64::from(metrics.units_per_em)
-                        * paragraph
-                            .runs
-                            .first()
-                            .and_then(|r| r.font_size)
-                            .unwrap_or(11.0)
-                })
-        })
-        .unwrap_or_else(|| {
-            paragraph
-                .runs
-                .first()
-                .and_then(|r| r.font_size)
-                .unwrap_or(11.0)
-        })
+pub(crate) fn east_asian_em(paragraph: &FlowParagraph) -> f64 {
+    // 字符缩进使用字号对应的 em 宽度，不是 ascent/descent/lineGap 的行高。
+    // 字体缺失或被替换时，也不能改变“两字”的缩进距离。
+    paragraph.runs.iter()
+        .find(|run| run.east_asia_font.is_some() || run.text.chars().any(|c| c as u32 >= 0x2e80))
+        .or_else(|| paragraph.runs.first())
+        .and_then(|run| run.font_size)
+        .unwrap_or(11.0)
 }
 
 pub(crate) fn style_fonts(
@@ -589,14 +544,19 @@ pub(crate) fn compute_style_fonts(
         style.font_family.as_ref()
     };
     let preferred = family.and_then(|family| {
-        registry.resolve_family(family, style.bold == Some(true), style.italic == Some(true))
+        registry.resolve_family_with_fallback(family, style.bold == Some(true), style.italic == Some(true))
+    }).or_else(|| {
+        let fallback = if wide || style.hint_east_asia { "微软雅黑" } else { "Arial" };
+        registry.resolve_family_with_fallback(fallback, style.bold == Some(true), style.italic == Some(true))
     });
     let mut result = ids.to_vec();
     result.sort_by_key(|id| {
-        if Some(*id) == preferred || family.is_some_and(|f| registry.matches_family(*id, f)) {
+        if Some(*id) == preferred {
             0
-        } else {
+        } else if family.is_some_and(|f| registry.matches_family(*id, f)) {
             1
+        } else {
+            2
         }
     });
     result

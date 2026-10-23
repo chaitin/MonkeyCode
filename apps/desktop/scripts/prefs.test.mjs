@@ -123,6 +123,10 @@ test('renderer preference patches accept only known keys with the right types', 
   assert.deepEqual(f.read(), { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } }, 'rejected patches leave the file untouched')
   f.set({ theme: 'light', locale: 'en-US', sidebarOpen: false, sidebarWidth: 300, workspaceChatSide: 'right' })
   assert.deepEqual(f.read(), { theme: 'light', locale: 'en-US', sidebarOpen: false, sidebarWidth: 300, workspaceChatSide: 'right', updates: { autoDownload: true } }, 'main-only keys survive renderer patches')
+  f.set({ renderUserMarkdown: false })
+  assert.equal(f.read().renderUserMarkdown, false)
+  assert.throws(() => f.set({ renderUserMarkdown: 'yes' }), /invalid_prefs/)
+  assert.equal(f.read().renderUserMarkdown, false, 'a bad markdown switch does not replace the saved boolean')
 })
 
 test('accent color is stored as a plain identifier and does not touch the native appearance', t => {

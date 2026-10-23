@@ -269,6 +269,30 @@ fn zero_character_indent_falls_back_to_twips_indent() {
 }
 
 #[test]
+fn character_indents_use_em_width_and_keep_fixed_line_spacing() {
+    let body = r#"
+      <w:p><w:pPr><w:ind w:firstLineChars="200" w:firstLine="632"/><w:spacing w:line="579" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Missing CJK Font"/><w:sz w:val="32"/></w:rPr><w:t>A</w:t></w:r></w:p>
+      <w:p><w:pPr><w:ind w:leftChars="100" w:left="316"/><w:spacing w:line="579" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="32"/></w:rPr><w:t>A</w:t></w:r></w:p>
+      <w:p><w:pPr><w:ind w:leftChars="300" w:hangingChars="100"/><w:spacing w:line="579" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="32"/></w:rPr><w:t>A</w:t></w:r></w:p>
+    "#;
+    let pdf = docx_to_pdf(&layout_docx(body, 11906, 16838)).unwrap();
+    let origins = pdf_text_origins(&pdf.bytes);
+    assert_eq!(origins.len(), 3);
+    for (origin, expected) in origins.iter().zip([72.0, 56.0, 72.0]) {
+        assert!((origin.0 - expected).abs() < 0.01, "{origins:?}");
+    }
+    assert!((origins[1].1 - origins[0].1 - 28.95).abs() < 0.01);
+    assert!((origins[2].1 - origins[1].1 - 28.95).abs() < 0.01);
+
+    let aligned = |indent: &str| {
+        let body = format!(r#"<w:p><w:pPr><w:jc w:val="right"/><w:ind {indent}/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="32"/></w:rPr><w:t>A</w:t></w:r></w:p>"#);
+        let pdf = docx_to_pdf(&layout_docx(&body, 11906, 16838)).unwrap();
+        pdf_text_origins(&pdf.bytes)[0].0
+    };
+    assert!((aligned(r#"w:right="0""#) - aligned(r#"w:rightChars="400" w:right="1264""#) - 64.0).abs() < 0.01);
+}
+
+#[test]
 fn table_cell_right_tab_with_dot_leader_aligns_page_number() {
     // 目录项常放在表格单元格里：标题 + 右对齐（点前导）制表位 + 页码。
     // 页码应右对齐到制表位，标题与页码之间绘制点前导。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体后端、图像处理、会话模型与产物存储。
- * [OUTPUT]: 提供图片、视频及派生媒体操作、无凭据的图片/视频模型配置查询，并按调用绑定取消信号。
+ * [OUTPUT]: 提供图片、视频及派生媒体操作和无凭据的模型查询，区分显式视频模型解析失败与默认模型未配置，并按调用绑定取消信号。
  * [POS]: 媒体业务层；请求取消只作用于该调用的网络与后续保存，不修改共享服务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -298,7 +298,7 @@ export class MediaService {
 
   private async videoModel(sessionId: string, modelId?: string): Promise<ResolvedVideoModel> {
     const config = await this.deps.resolveVideoModel?.(sessionId, modelId)
-    if (!config) throw new Error('media_video_model_not_configured')
+    if (!config) throw new Error(modelId === undefined ? 'media_video_model_not_configured' : 'media_video_model_resolution_failed')
     validateVideoConfig(config)
     return config
   }

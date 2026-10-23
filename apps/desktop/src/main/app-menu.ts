@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖 Electron 的 Menu、shell 与主进程的语言、产品名。
- * [OUTPUT]: 导出应用菜单模板和按语言装配函数；缩放快捷键写入与设置页相同的设备偏好。
+ * [OUTPUT]: 导出应用菜单模板和按语言装配函数；缩放快捷键写入与设置页相同的设备偏好。全选打到当前焦点页面。
  * [POS]: 三平台共用的应用菜单；保留原生编辑和窗口行为，品牌文案本地化，Help 提供官网入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { Menu, shell, webContents, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { DEFAULT_UI_SCALE, stepUiScale } from '@monkeyai/host-bridge'
 import { productName, type Locale } from './locale'
 import { readPrefs, writePrefsPatch } from './prefs'
@@ -19,6 +19,49 @@ const APP_MENU_LABELS: Record<Locale, { about: string; services: string; hide: s
 
 /** 产品官网；设置页「关于」与侧栏账号菜单是同一个地址，各自带 UTM 的 content 区分入口（web 侧见 shared/links.ts） */
 const WEBSITE_URL = 'https://work.baizhi.cloud/?utm_source=monkeyai-desktop&utm_medium=app&utm_content=help-menu'
+
+/**
+ * 全选要落到当前真正有焦点的页面。默认 role 只会选主窗口，点进 HTML/Office 预览后再按菜单全选，会把对话一起圈进去。
+ * 主页面里的分栏再由页面按最后一次点击收窄。
+ */
+export function selectAllTarget(focused: WebContents | null, owner: WebContents | null): WebContents | null {
+  if (focused && !focused.isDestroyed()) return focused
+  if (owner && !owner.isDestroyed()) return owner
+  return null
+}
+
+function selectAllItem(locale: Locale): MenuItemConstructorOptions {
+  return {
+    label: locale === 'zh-CN' ? '全选' : 'Select All',
+    accelerator: 'CommandOrControl+A',
+    click: (_item, window) => {
+      const owner = (window as { webContents?: WebContents } | undefined)?.webContents ?? null
+      selectAllTarget(webContents.getFocusedWebContents(), owner)?.selectAll()
+    },
+  }
+}
+
+function editMenu(locale: Locale, platform: NodeJS.Platform): MenuItemConstructorOptions {
+  const selectAll = selectAllItem(locale)
+  const submenu: MenuItemConstructorOptions[] = [
+    { role: 'undo' },
+    { role: 'redo' },
+    { type: 'separator' },
+    { role: 'cut' },
+    { role: 'copy' },
+    { role: 'paste' },
+    ...(platform === 'darwin'
+      ? [
+          { role: 'pasteAndMatchStyle' as const },
+          { role: 'delete' as const },
+          selectAll,
+          { type: 'separator' as const },
+          { label: 'Speech', submenu: [{ role: 'startSpeaking' as const }, { role: 'stopSpeaking' as const }] },
+        ]
+      : [{ role: 'delete' as const }, { type: 'separator' as const }, selectAll]),
+  ]
+  return { role: 'editMenu', submenu }
+}
 
 /** 菜单模板；纯数据，便于测试。应用菜单和 Help 只有 macOS 有，Windows / Linux 的菜单栏本来就藏起来，只要 role 带的快捷键 */
 export function applicationMenuTemplate(locale: Locale, platform: NodeJS.Platform = process.platform): MenuItemConstructorOptions[] {
@@ -49,7 +92,7 @@ export function applicationMenuTemplate(locale: Locale, platform: NodeJS.Platfor
       { type: 'separator' }, { role: 'togglefullscreen' },
     ],
   }
-  const common: MenuItemConstructorOptions[] = [{ role: 'fileMenu' }, { role: 'editMenu' }, viewMenu, { role: 'windowMenu' }]
+  const common: MenuItemConstructorOptions[] = [{ role: 'fileMenu' }, editMenu(locale, platform), viewMenu, { role: 'windowMenu' }]
   const helpMenu: MenuItemConstructorOptions = {
     role: 'help',
     submenu: [{ label: label(text.website), click: () => { void shell.openExternal(WEBSITE_URL) } }],

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 pub struct Converted {
     pub bytes: Vec<u8>,
     pub mime: String,
+    pub font_warnings: Vec<String>,
 }
 
 /// 预览服务使用的字体目录，按优先级：
@@ -95,6 +96,12 @@ pub fn convert_bytes(
     Ok(Converted {
         bytes: output.bytes,
         mime: output.content_type,
+        font_warnings: output
+            .warnings
+            .into_iter()
+            .filter(|warning| warning.kind() == pure_o2p::WarningKind::FontFallback)
+            .map(|warning| warning.message)
+            .collect(),
     })
 }
 

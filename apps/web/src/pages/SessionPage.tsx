@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
- * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航，文件入口返回原目录列表并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。
+ * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航，文件入口返回原目录列表并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,7 +46,6 @@ import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
 import { hasPendingStyleChoice } from '@/features/sessions/session-status'
 import { submissionUpload, userMessageBody } from '@/features/sessions/transcript'
-import { subscribeGeneratedMedia } from '@/features/sessions/media-preview'
 import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
@@ -108,9 +107,6 @@ export function SessionPage() {
   const hasConfig = useSettings((s) => s.config !== null)
   const prepareSkillCommand = usePrepareSkillCommand({ sessionId: id })
   const workspace = useContextPanel()
-  useEffect(() => subscribeGeneratedMedia((sessionId, path) => {
-    if (sessionId === id && !view?.design) workspace.openWorkspaceFile(path, { mode: 'preview' })
-  }), [id, view?.design, workspace.openWorkspaceFile])
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -146,9 +142,12 @@ export function SessionPage() {
   }
   const prefChatSide = usePrefs(s => s.designChatSide)
   const prefChatWidth = usePrefs(s => s.designChatWidth)
+  const prefChatHeight = usePrefs(s => s.designChatHeight)
   const savedUi = readSessionUiState(id)
   const designChatSide = savedUi.designChatSide ?? prefChatSide
   const designChatWidth = savedUi.designChatWidth ?? prefChatWidth
+  const designChatHeight = savedUi.designChatHeight ?? prefChatHeight
+  const designChatBand = designChatSide === 'top' || designChatSide === 'bottom'
   const updatePrefs = usePrefs(s => s.update)
   const rememberChat = useCallback((collapsed: boolean) => {
     setDesignChatCollapsed(collapsed)
@@ -439,7 +438,7 @@ export function SessionPage() {
   return (
     <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`} data-composer-region>
       {!view.design && sessionHeader}
-      {view.design ? <div className={`design-session-body${designChatSide === 'left' ? ' is-chat-left' : ''}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
+      {view.design ? <div className={`design-session-body${designChatSide === 'right' ? '' : ` is-chat-${designChatSide}`}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
         <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => rememberChat(false)}
           deck={isDeck} workspaceTab={workspace.view.tab} workspaceFile={workspace.view.files} onShowWorkspace={tab => tab === 'files'
             ? workspace.openWorkspaceFile(workspace.view.directory, { kind: 'directory', origin: workspace.view.directoryOrigin })
@@ -495,8 +494,8 @@ export function SessionPage() {
             }
           }} />
         </DesignSessionCanvas>
-        <div id="design-session-chat" className="design-session-chat" style={designChatWidth ? { width: designChatWidth } : undefined} hidden={designChatCollapsed}>
-          <DesignChatDock side={designChatSide} width={designChatWidth} onSideChange={side => { writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} />{sessionHeader}{conversation}
+        <div id="design-session-chat" className="design-session-chat" style={designChatBand ? { width: '100%', ...(designChatHeight ? { height: designChatHeight } : {}) } : (designChatWidth ? { width: designChatWidth } : undefined)} hidden={designChatCollapsed}>
+          <DesignChatDock side={designChatSide} width={designChatWidth} height={designChatHeight} onSideChange={side => { writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} onHeightChange={height => { writeSessionUiState(id, { designChatHeight: height }); updatePrefs({ designChatHeight: height }) }} />{sessionHeader}{conversation}
         </div>
       </div> : conversation}
     </div>

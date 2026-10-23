@@ -35,7 +35,7 @@ const rows = [
   ['浏览器首页', `<form class="design-browser-start-search">${input()}</form>`],
 ]
 const fieldSelectors = ['input', '[data-search-field]', '.composer-model-search', '.capability-search', '.search-dialog-field', '.design-resource-panel input', '.design-canvas-asset-search input', '.media-project-source-search', '.design-browser-start-search']
-const styles = ['app/styles.css', 'features/sessions/composer.css', 'widgets/session-controls/session-controls.css', 'features/workspace/workspace.css', 'features/sessions/design-resource-picker.css', 'features/design-canvas/design-canvas.css', 'app/shell/search-dialog.css']
+const styles = ['app/styles.css', 'shared/ui/composer.css', 'widgets/session-controls/session-controls.css', 'features/workspace/workspace.css', 'features/sessions/design-resource-picker.css', 'features/design-canvas/design-canvas.css', 'app/shell/search-dialog.css']
 const html = `<html><head><meta charset="utf-8">${styles.map(path => `<link rel="stylesheet" href="/src/${path}?direct">`).join('')}</head><body><main style="padding:24px;max-width:640px;margin:auto">${rows.map(([label, markup], i) => `<section data-case="${i}" style="margin:16px 0"><p>${label}</p>${markup}</section>`).join('')}<div data-address-reference>${input('data-slot="input" class="design-browser-address" style="position:static;width:100%"')}</div><div data-unchanged>${sharedInput('type="text"')}<textarea data-slot="textarea">普通多行输入</textarea><button data-slot="select-trigger" class="billing-filter-select">积分下拉</button></div></main></body></html>`
 const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
 let browser

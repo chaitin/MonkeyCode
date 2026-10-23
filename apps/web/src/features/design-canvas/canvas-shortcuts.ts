@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 接收平台、画布工具、容器类型和编辑上下文。
+ * [INPUT]: 接收平台、画布工具（含图片标注）、容器类型和编辑上下文。
  * [OUTPUT]: 提供画布按键显示、分组清单及其类型；按当前表面筛选并排序。
  * [POS]: 画布帮助的按键说明目录；按当前表面筛选，仅描述按键，不注册事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-export type CanvasShortcutTool = 'select' | 'hand' | 'zoom' | 'crop' | 'pen' | 'grid' | 'erase'
+export type CanvasShortcutTool = 'select' | 'hand' | 'zoom' | 'crop' | 'pen' | 'grid' | 'erase' | 'markup'
 
 export interface CanvasShortcutContext {
   mac?: boolean
@@ -36,7 +36,7 @@ export interface ShortcutGroup {
   open: boolean
 }
 
-const IMAGE_TOOLS = new Set<CanvasShortcutTool>(['crop', 'pen', 'grid', 'erase'])
+const IMAGE_TOOLS = new Set<CanvasShortcutTool>(['crop', 'pen', 'grid', 'erase', 'markup'])
 
 export function isMacPlatform(platform = typeof navigator === 'undefined' ? '' : navigator.platform): boolean {
   return /Mac|iPhone|iPad|iPod/.test(platform)
@@ -67,7 +67,7 @@ export function canvasShortcutGroups(context: CanvasShortcutContext = {}): Short
   const selected = new Set(context.selectedTypes ?? [])
   const hasText = Boolean(context.textEditing) || types.has('text') || selected.has('text')
   const hasImage = types.has('image') || selected.has('image') || IMAGE_TOOLS.has(tool)
-  const specialized = Boolean(context.textEditing) || tool === 'pen' || tool === 'crop' || tool === 'erase' || tool === 'grid'
+  const specialized = Boolean(context.textEditing) || tool === 'pen' || tool === 'crop' || tool === 'erase' || tool === 'grid' || tool === 'markup'
   const canvasOpen = !specialized
   const groups: ShortcutGroup[] = [
     {
@@ -100,11 +100,14 @@ export function canvasShortcutGroups(context: CanvasShortcutContext = {}): Short
     groups.push({
       id: 'image',
       title: '图片',
-      open: tool === 'crop' || tool === 'erase' || tool === 'grid',
+      open: tool === 'crop' || tool === 'erase' || tool === 'grid' || tool === 'markup',
       rows: [
         row('crop', [['C']], '裁剪'),
         row('pen', [['P']], '钢笔抠图'),
         row('erase', [['E']], '消除'),
+        row('markup', [['M']], '画笔、图形和文字'),
+        row('markup-undo', [[keys.mod, 'Z']], '撤销上一笔'),
+        row('markup-redo', [[keys.mod, keys.shift, 'Z']], '重做'),
         row('enter', [['Enter']], '确认裁剪、抠图或切图'),
       ],
     })

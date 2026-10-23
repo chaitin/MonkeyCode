@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量。
  * [OUTPUT]: 提供输入框、能力菜单、专家标识与附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；窄栏按信息价值分档收缩，授权文字晚于思考深度和专家名让位。
- * [POS]: features/sessions 的输入区域样式入口，由 ConversationComposer 导入。
+ * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 @import './composer-layout.css';

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖应用设置事件、分区目录、路由 hook、宿主更新状态、共享更新红点和 SettingsSection。
- * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区，更新项复用 UpdateBadge 显示提醒。
+ * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区，更新项复用 UpdateBadge 显示提醒。左侧导航带 settings-nav，供浮雕主题铺未选中项悬浮。
  * [POS]: 应用页面的设置入口；资源作用范围由各分区说明。
  *        接收远程工作台跳转，关闭或后退返回原工作台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -54,7 +54,7 @@ export function SettingsDialog() {
           </div>
         </div>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav aria-label={t('settings.title')} className="flex shrink-0 gap-4 overflow-auto overscroll-contain border-b bg-muted/30 p-2 sm:w-44 sm:flex-col sm:border-r sm:border-b-0 sm:p-3">
+          <nav aria-label={t('settings.title')} className="settings-nav flex shrink-0 gap-4 overflow-auto overscroll-contain border-b bg-muted/30 p-2 sm:w-44 sm:flex-col sm:border-r sm:border-b-0 sm:p-3">
             {SETTINGS_SECTION_GROUPS.map(group => <div key={group} className={cn('shrink-0', group === 'support' && 'sm:mt-auto sm:pt-3')}>
               {group === 'support' ? <Separator className="mb-3 hidden sm:block" /> : <p className="mb-2 hidden px-2 text-xs font-medium text-muted-foreground sm:block">{t('settings.groups.' + group)}</p>}
               <ul className="flex w-max gap-1 sm:w-full sm:flex-col">

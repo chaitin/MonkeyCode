@@ -1,4 +1,5 @@
 import type { CanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
+import { paintImageMarkups } from './image-markups.ts'
 
 export type ImageExportFormat = 'png' | 'jpg' | 'webp' | 'svg'
 
@@ -65,6 +66,12 @@ export async function downloadCanvasImage(node: CanvasNode, members: ImageCanvas
     const region = imageNode?.crop ?? { x: 0, y: 0, width: 1, height: 1 }
     context.drawImage(image, region.x * image.naturalWidth, region.y * image.naturalHeight, region.width * image.naturalWidth, region.height * image.naturalHeight, -width / 2, -height / 2, width, height)
     context.restore()
+    if (imageNode?.markups?.length) {
+      context.save()
+      context.translate(-width / 2, -height / 2)
+      paintImageMarkups(context, imageNode.markups, width, height)
+      context.restore()
+    }
   }
   const mime = format === 'jpg' ? 'image/jpeg' : `image/${format}`
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('图片导出失败')), mime, 0.95))

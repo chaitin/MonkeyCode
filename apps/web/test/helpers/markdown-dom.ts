@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖React 与隔离 DOM。
- * [OUTPUT]: 提供布局、可见性和异步渲染测试环境。
+ * [OUTPUT]: 提供布局、可见性和异步渲染测试环境；画布上下文返回空，避免 jsdom 打印未实现错误。
  * [POS]: Web 测试的 DOM 边界，结束时恢复全局对象。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,6 +25,8 @@ export function createMarkdownDom() {
   dom.window.HTMLMediaElement.prototype.load = () => {}
   Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetWidth', { get: () => 720 })
   dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
+  // jsdom 没有 2D 画布，调用会先打印再抛错。生成点阵在拿不到上下文时自己停，测试里直接返回空。
+  dom.window.HTMLCanvasElement.prototype.getContext = () => null
 
   let id = 0
   const idle = new Map<number, (deadline: unknown) => void>()

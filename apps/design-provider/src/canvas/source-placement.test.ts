@@ -179,6 +179,43 @@ test('real MCP text, image and video placement uses current document geometry an
   assert.deepEqual(store.get(location), before, '非法放置引用不能创建半个节点')
 })
 
+test('empty canvas imports accept nullable targets and invalid placement can be corrected without regenerating', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'canvas-null-target-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const store = new CanvasStore(), location = { workspace, canvasId: 'canvas' }
+  store.create(workspace, { id: 'canvas', title: '空画布' })
+  const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: 'canvas' } }) } as unknown as DesignSessions
+  const service = new DesignCanvasService(sessions, store)
+  const tools = new CanvasTools({ service, session: () => 's', changed: () => {}, capture: async () => { throw new Error('unused') }, juryChanged: () => {} })
+  const call = (args: Record<string, unknown>) => tools.handle('canvas_create_image', args, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
+  writeFileSync(join(workspace, 'result.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>')
+  for (const name of ['canvas_create_image', 'canvas_create_video', 'canvas_create_layer_group']) {
+    const schema = CANVAS_TOOLS.find(tool => tool.name === name)!.inputSchema
+    assert.deepEqual((schema.properties!.anchor_node_id as { type: string[] }).type, ['string', 'null'])
+    assert.ok(!schema.required?.includes('anchor_node_id'))
+  }
+  const before = store.get(location)
+  for (const anchor_node_id of ['', '   ', 123]) {
+    const invalidAnchor = await call({ source_path: 'result.svg', anchor_node_id, placement_node_id: null })
+    assert.equal(invalidAnchor.isError, true)
+    assert.match(JSON.stringify(invalidAnchor), /invalid_canvas_anchor.*省略或传 null/)
+    assert.deepEqual(store.get(location), before)
+  }
+  const bad = await call({ source_path: 'result.svg', anchor_node_id: null, placement_node_id: '' })
+  assert.equal(bad.isError, true)
+  assert.match(JSON.stringify(bad), /invalid_canvas_placement_source.*省略或传 null.*不要重新生图/)
+  assert.deepEqual(store.get(location), before)
+  const created = await call({ source_path: 'result.svg', anchor_node_id: null, placement_node_id: null })
+  assert.notEqual(created.isError, true, JSON.stringify(created))
+  const node = created.structuredContent!.node as CanvasNode
+  const filled = await call({ source_path: 'result.svg', anchor_node_id: node.id, placement_node_id: null })
+  assert.notEqual(filled.isError, true, JSON.stringify(filled))
+  assert.equal(store.get(location).nodes.length, 2, '真实非空目标保留原图，结果旁置')
+  const invalid = await call({ source_path: 'result.svg', anchor_node_id: 'new-monkey-patrol', placement_node_id: null })
+  assert.equal(invalid.isError, true, '不存在的显式目标不能被静默降级为新建')
+  assert.equal(store.get(location).nodes.length, 2)
+})
+
 for (const [width, height] of [[1600, 900], [900, 1600], [1200, 800]]) test(`first image fill replaces the square placeholder with the actual ${width}:${height} aspect ratio`, async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-image-ratio-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))

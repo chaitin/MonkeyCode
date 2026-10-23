@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体服务、会话身份和 MCP 调用的取消及进度上下文。
- * [OUTPUT]: 提供引擎媒体工具定义与逐调用执行入口，按用户新指令直接生成，不依赖旧制作归属或逐段确认。
+ * [OUTPUT]: 提供引擎媒体工具定义与逐调用执行入口，明确可空输出目标及提交前拒绝的恢复指引。
  * [POS]: 引擎 MCP 到媒体业务的边界；取消信号随调用传递，不复用其他调用的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import { agentResult, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { LayerProgress } from '../sessions.ts'
 import { MediaService } from './media-service.ts'
+import { MediaTargetError } from './production-guard.ts'
 
 // 引擎用的媒体工具（MCP 服务 monkeyai-media）：视频能力只读查询、图片与视频生成、编辑、色键消除背景、分层、超分、矢量化。会话由请求头 X-MonkeyAI-Session-ID 给出。
 
@@ -24,7 +25,7 @@ const parametersProperty = {
   },
   additionalProperties: false,
 }
-const sourceProperty = { type: 'string', minLength: 1, maxLength: 2_000, description: '当前工作区内的图片路径。' }
+const sourceProperty = { type: 'string', minLength: 1, maxLength: 2_000, description: '当前工作区内真实存在的相对素材路径，不接受绝对路径、工作区外路径或符号链接。附件给出工作区内绝对路径时先转成工作区相对路径，不编造路径。' }
 const videoParametersProperty = {
   type: 'object',
   description: '先用 media_get_video_model 查询当前型号。这里只列平台参数合集，不代表当前型号都支持；仅传 video_config.params 声明的字段，并遵守模式默认值、param_rules 和 limits。',
@@ -67,8 +68,8 @@ export const MEDIA_TOOLS: Tool[] = [
 
 for (const tool of MEDIA_TOOLS) {
   if (tool.name === 'media_get_video_model') continue
-  tool.inputSchema.properties = { ...tool.inputSchema.properties, anchor_node_id: { type: 'string', minLength: 1, maxLength: 200, description: '本次结果要填充的画布容器 ID；操作现有容器时必须填写，与后续 canvas_create_image/video 的 anchor_node_id 保持一致。仅作为参考的容器不要填写。' } }
-  tool.description += ' 操作现有画布容器时传 anchor_node_id，任务期间只保护该容器，不锁定整个画布。'
+  tool.inputSchema.properties = { ...tool.inputSchema.properties, anchor_node_id: { type: ['string', 'null'], minLength: 1, maxLength: 200, description: '可选的已有输出容器 ID，只能使用 canvas_get_document / canvas_get_selection 返回的真实图片或视频节点 ID。空画布、新建结果或只有本地参考图时省略或传 null；不得传空字符串、标题、自拟 ID 或尚未创建的容器 ID。参考图路径只放 source_path / references，不是输出目标。指定已有目标时，与后续 canvas_create_image/video 的 anchor_node_id 保持一致。' } }
+  tool.description += ' 新建结果不需要预建容器，anchor_node_id 省略或传 null；仅操作真实已有输出容器时传其 ID，任务期间只保护该容器，不锁定整个画布。'
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -108,14 +109,16 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
     const handler = handlers[tool]
     if (!handler) throw new Error('unknown_media_tool')
     const startedAt = Date.now()
+    let workStarted = false
     log(`media tool start session_id=${sessionId} tool=${tool}`)
     try {
-      const anchor = args.anchor_node_id
+      const anchor = args.anchor_node_id ?? undefined
       if (tool === 'media_get_video_model' && anchor !== undefined) throw new Error('invalid_media_video_model_query')
       if (anchor !== undefined && (typeof anchor !== 'string' || !anchor.trim() || !options.canvasTarget)) throw new Error('invalid_canvas_anchor')
+      const work = () => { workStarted = true; return handler() }
       const result = typeof anchor === 'string'
-        ? await options.canvasTarget!(sessionId, anchor, tool === 'media_generate_video' ? 'video' : 'image', handler, tool)
-        : await handler()
+        ? await options.canvasTarget!(sessionId, anchor, tool === 'media_generate_video' ? 'video' : 'image', work, tool)
+        : await work()
       context.signal.throwIfAborted()
       if (!record(result)) throw new Error('media_result_invalid')
       log(`media tool complete session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} source_path=${typeof result.source_path === 'string' ? result.source_path : '-'} bytes=${typeof result.bytes === 'number' ? result.bytes : '-'}`)
@@ -123,6 +126,16 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
     } catch (error) {
       const reason = error instanceof Error ? error.message.replace(/[\r\n]+/g, ' ') : 'media_operation_failed'
       log(`media tool failed session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} error=${reason}`)
+      if (!workStarted && (error instanceof MediaTargetError || reason === 'invalid_canvas_anchor')) {
+        const targetReason = error instanceof MediaTargetError ? error.targetReason : 'invalid_anchor'
+        const guidance = targetReason === 'target_locked'
+          ? '输出目标或所属组已锁定，尚未提交生成。不要原样重试，也不要移除目标以绕过锁定；先向用户确认目标或解锁。'
+          : '输出目标不存在、类型不符或 ID 无效，尚未提交生成。先用 canvas_get_document / canvas_get_selection 核对真实节点。若本次是空画布、只有本地参考图或新建独立结果，anchor_node_id 省略或传 null，成功后用 canvas_create_image/video 导入；不预建容器，不编造 ID，不传空字符串。若用户指定已有容器，必须确认真实目标，不能擅自改成新建。修正参数后再调用，不得原样重试。'
+        return { ...agentResult({ error: reason, reason: targetReason, submitted: false, anchor_node_id: args.anchor_node_id, guidance }), isError: true }
+      }
+      if (reason === 'media_video_model_resolution_failed') {
+        return { ...agentResult({ error: reason, model: args.model, submitted: false, guidance: '指定的视频模型未能解析，不能据此断言会话默认模型未配置。model 必须使用目录返回的真实资源 ID；读取会话默认模型时省略 model，不传 default、/ 或显示名称。核对后再调用，不得原样重试，也不能擅自替换用户指定的模型。' }), isError: true }
+      }
       if (tool === 'media_generate_video' && /^unsupported_media_video_(?:parameter(?::|_value:)|mode:)/.test(reason)) {
         const model = await options.media.getVideoModel(sessionId, { model: args.model }).catch(() => null)
         return { ...agentResult({ error: reason, submitted: false, ...(model ?? {}), guidance: '请求在本地校验阶段被拒绝，尚未提交生成。按当前 video_config.params、模式规则和默认值修正参数；未声明的字段不能传。不得静默删掉用户明确要求的能力；不能满足时说明冲突。' }), isError: true }

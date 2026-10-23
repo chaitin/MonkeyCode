@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom')
-const files = ['design-canvas.css', 'canvas-groups.css', 'text-whiteboard.css', 'video-subtitles.css', 'video-playback.css']
+const files = ['design-canvas.css', 'canvas-groups.css', 'text-whiteboard.css', 'video-subtitles.css']
 const sources = files.map(file => readFileSync(new URL(`../src/features/design-canvas/${file}`, import.meta.url), 'utf8'))
+sources.push(readFileSync(new URL('../src/shared/ui/video-playback.css', import.meta.url), 'utf8'))
 
 function fixture(reverse = false) {
   const dom = new JSDOM('<style></style><div class="design-canvas-world"><div id="node"></div></div>')

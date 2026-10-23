@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话、工具详情、目录组件与生产样式，隔离的运行时与示例数据。
- * [OUTPUT]: 实际组件的单行长名称、命令与参数、审批和目录的交互预览。
+ * [OUTPUT]: 实际组件的工具展示、对话视频菜单及从文件列表打开视频的交互预览。
  * [POS]: 本地验收入口；不登录账号，不调用模型或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,12 +12,16 @@ import type { ToolCallView } from '../src/entities/tool-call/types'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
 import '../src/shared/ui/activity.css'
+import '../src/features/workspace/workspace.css'
 
 const params = new URLSearchParams(location.search)
 document.documentElement.classList.toggle('dark', params.get('theme') === 'dark')
 document.documentElement.dataset.accent = 'ink'
-installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : {})
-window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
+installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
+  : request.method === '_monkeyai/workspace/link' ? { url: new URL('/test/generated-video.webm', location.href).href }
+  : request.method === '_monkeyai/workspace/list' ? { path: '/preview', entries: [{ name: 'preview.webm', path: '/preview/preview.webm', kind: 'file' }], nextOffset: null }
+  : request.method === '_monkeyai/workspace/read' ? { path: '/preview/preview.webm', kind: 'unavailable', reason: 'binary' } : {})
+window.monkeyai = { ...createBrowserHost(), kind: ['video', 'file-video'].includes(params.get('scene') ?? '') ? 'browser' : 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
 const { AssistantMessage } = await import('../src/features/sessions/AssistantMessage')
@@ -25,6 +29,16 @@ const { ToolDetails } = await import('../src/entities/tool-call/ToolDetails')
 const { ToolCatalogItem } = await import('../src/entities/tool-call/ToolCatalogItem')
 const { ServerLabelsContext } = await import('../src/entities/tool-call/server-labels')
 const { Button } = await import('@monkeyai/ui/components/button')
+const { FileViewer } = await import('../src/features/workspace/FileViewer')
+const { FilesPane } = await import('../src/features/workspace/FilesPane')
+const { useWorkspacePanel } = await import('../src/features/workspace/store')
+const videoScope = { accountId: 'preview', sessionId: 'preview-video' }
+function VideoFileScene() {
+  const file = useWorkspacePanel(state => state.views['preview:preview-video']?.files)
+  return <section style={{ height: 450 }} aria-label="视频文件查看区">
+    {file ? <FileViewer scope={videoScope} cwd="/preview" file={file} active /> : <FilesPane scope={videoScope} cwd="/preview" active />}
+  </section>
+}
 
 const makeCall = (id: string, name: string, input: unknown, output?: string, status: ToolCallView['status'] = 'completed'): ToolCallView => ({ id, name, title: name, input, output, status })
 const toolNames = ['queryaudits', 'querybugs', 'querydevices', 'queryrelease'].map(operation => 'cs-1e4d5facb1b34f0f1bdf08f5d2__release__release__' + operation)
@@ -45,11 +59,12 @@ const edgeCalls = [
   makeCall('partial', 'mcp__unknown_service__streaming_tool', '{"query":', undefined, 'in_progress'),
 ]
 const labels = new Map([['directory', '企业通讯录'], ['zhiyong', '致用']])
+const videoCalls = [makeCall('video', 'mcp__monkeyai-media__media_generate_video', { prompt: '本地播放器样本' }, JSON.stringify({ source_path: '.monkeyai/media/generated/preview.webm', mime_type: 'video/webm', width: 640, height: 360, duration_ms: 4000 }))]
 
 function Preview() {
   const [scene, setScene] = useState(params.get('scene') ?? 'workflow')
   const [dark, setDark] = useState(params.get('theme') === 'dark')
-  const calls = scene === 'names' ? namedCalls : scene === 'edge' ? edgeCalls : workflow
+  const calls = scene === 'video' ? videoCalls : scene === 'names' ? namedCalls : scene === 'edge' ? edgeCalls : workflow
   return <ServerLabelsContext value={labels}>
     <main className="mx-auto max-w-4xl px-4 py-8 sm:px-8">
       <header className="mb-8 flex items-center justify-between gap-4">
@@ -57,11 +72,11 @@ function Preview() {
         <Button size="sm" variant="ghost" onClick={() => { setDark(!dark); document.documentElement.classList.toggle('dark', !dark) }}>{dark ? '浅色' : '深色'}</Button>
       </header>
       <nav className="mb-6 flex flex-wrap gap-2" aria-label="预览场景">
-        {([['workflow', '会话记录'], ['names', '长工具名'], ['catalog', '工具列表'], ['edge', '复杂参数'], ['approval', '命令审批']] as const).map(([key, label]) => <Button key={key} variant={scene === key ? 'secondary' : 'ghost'} size="sm" aria-pressed={scene === key} onClick={() => setScene(key)}>{label}</Button>)}
+        {([['workflow', '会话记录'], ['names', '长工具名'], ['catalog', '工具列表'], ['edge', '复杂参数'], ['approval', '命令审批'], ['video', '视频菜单'], ['file-video', '视频文件']] as const).map(([key, label]) => <Button key={key} variant={scene === key ? 'secondary' : 'ghost'} size="sm" aria-pressed={scene === key} onClick={() => setScene(key)}>{label}</Button>)}
       </nav>
-      {scene === 'catalog' ? <section className="divide-y" aria-label="致用工具列表">{toolNames.map(name => <ToolCatalogItem key={name} name={name} description={'Release.Release_ALL.Release_ALL/' + name.slice(name.lastIndexOf('__') + 2)} />)}</section>
+      {scene === 'file-video' ? <VideoFileScene /> : scene === 'catalog' ? <section className="divide-y" aria-label="致用工具列表">{toolNames.map(name => <ToolCatalogItem key={name} name={name} description={'Release.Release_ALL.Release_ALL/' + name.slice(name.lastIndexOf('__') + 2)} />)}</section>
         : scene === 'approval' ? <ToolDetails approval call={makeCall('approval', 'Bash', { command: 'pnpm install\npnpm build', description: '安装依赖并构建项目。', run_in_background: true, timeout: 120000 }, undefined, 'pending')} cwd="/preview" />
-        : <AssistantMessage key={scene} parts={calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))} toolCalls={Object.fromEntries(calls.map(call => [call.id, call]))} streaming running cwd="/preview" />}
+        : <AssistantMessage key={scene} sessionId={scene === 'video' ? 'preview-video' : undefined} parts={calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))} toolCalls={Object.fromEntries(calls.map(call => [call.id, call]))} streaming={scene !== 'video'} running={scene !== 'video'} cwd="/preview" />}
     </main>
   </ServerLabelsContext>
 }

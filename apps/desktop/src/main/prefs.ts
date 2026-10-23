@@ -30,11 +30,15 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   sidebarOpen: value => typeof value === 'boolean',
   // 侧栏账号行是否把名字和邮箱打码
   hideIdentity: value => typeof value === 'boolean',
+  // 用户气泡是否排版加粗和代码块；只影响本机展示
+  renderUserMarkdown: value => typeof value === 'boolean',
   // 侧栏手柄拖出的宽度，范围与 apps/web 的 SIDEBAR_WIDTH_MIN / MAX 一致
   sidebarWidth: value => typeof value === 'number' && Number.isFinite(value) && value >= 200 && value <= 480,
-  designChatSide: value => value === 'left' || value === 'right',
+  designChatSide: value => value === 'left' || value === 'right' || value === 'top' || value === 'bottom',
   workspaceChatSide: value => value === 'left' || value === 'right',
   designChatWidth: value => typeof value === 'number' && Number.isFinite(value) && value >= 320 && value <= 960,
+  // 贴顶/贴底时的对话栏高度，范围与 apps/web 的 DesignChatDock 一致
+  designChatHeight: value => typeof value === 'number' && Number.isFinite(value) && value >= 220 && value <= 720,
   // 改过的全局快捷键：动作 ID → 组合键，写法由 host-bridge 统一判定
   shortcuts: value =>
     Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&

@@ -412,7 +412,7 @@ pub(crate) fn render_inner_rounds(
                 ));
             }
         }
-        let em = east_asian_em(paragraph, &font_registry, &font_ids);
+        let em = east_asian_em(paragraph);
         // 字符单位缩进仅在其值非零时生效；Word 会写出 `*Chars="0"` 表示“改用
         // 对应的 twips 值”（如 `w:leftChars="0" w:left="880"` → 44pt），零值
         // 不能把 twips 缩进覆盖成 0。

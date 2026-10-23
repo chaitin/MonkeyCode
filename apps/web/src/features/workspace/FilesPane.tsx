@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖ACP 目录分页查询、workspace/store 与共享图片拖动协议。
- * [OUTPUT]: 展示来源会话的目录，按位置缓存条目和滚动位置，导航保留来源。
+ * [OUTPUT]: 展示来源会话的目录，保留来源与滚动位置，视频文件默认打开预览。
  * [POS]: workspace 文件入口；选中文件交给 store，内容由 FileViewer 展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,7 @@ import type { WorkspaceDirectory } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { FileOrigin } from '@/shared/workspace-reference'
 import { connect } from '@/services/acp'
+import { isVideoPreviewPath } from '@/shared/file-preview'
 import { useWorkspacePanel } from './store'
 import { WorkspaceToolbar } from './WorkspaceToolbar'
 import { parentDirectory } from './workspace-path'
@@ -86,7 +87,7 @@ export function FilesPane({ scope, cwd, active, directory = '', origin }: { scop
                 event.dataTransfer.effectAllowed = 'copy'
                 event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId, path, name: entry.name }))
               }}
-              onClick={() => folder ? navigate(path) : useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, origin, mode: /\.(html?|md|markdown|svg|png|jpe?g|gif|webp)$/i.test(path) ? 'preview' : 'content' })}>
+              onClick={() => folder ? navigate(path) : useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, origin, mode: isVideoPreviewPath(path) || /\.(html?|md|markdown|svg|png|jpe?g|gif|webp)$/i.test(path) ? 'preview' : 'content' })}>
               <HugeiconsIcon icon={folder ? Folder01Icon : File01Icon} size={16} />
               <span>{entry.name}</span>
               {folder && <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="workspace-directory-chevron" aria-hidden="true" />}

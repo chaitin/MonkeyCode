@@ -1,7 +1,55 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CanvasDocument, CanvasProduction, TextCanvasNode } from '@monkeyai/protocol'
-import { startDesign } from './harness.ts'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { CanvasDocument, CanvasProduction, ImageCanvasNode, TextCanvasNode } from '@monkeyai/protocol'
+import { PNG_DATA_URL, startDesign } from './harness.ts'
+
+test('empty canvas Media MCP corrects a future target and imports once with nullable placement', async t => {
+  const png = Buffer.from(PNG_DATA_URL.split(',')[1]!, 'base64')
+  let submissions = 0, uploads = 0
+  const f = await startDesign(t, { fetch: async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('/inputs')) { uploads++; return Response.json({ file_id: 'reference' }) }
+    if (path.endsWith('/edits')) {
+      submissions++
+      const body = JSON.parse(String(init?.body))
+      assert.deepEqual({ quality: body.quality, aspect_ratio: body.aspect_ratio, count: body.count }, { quality: '4K', aspect_ratio: '4:3', count: 1 })
+      return Response.json({ id: 'sprite-sheet-task', status: 'succeeded', outputs: [{ url: '/v1/result.png', mime_type: 'image/png' }] })
+    }
+    if (path === '/v1/result.png') return new Response(png, { headers: { 'content-type': 'image/png' } })
+    throw new Error(`unexpected_media_request:${path}`)
+  } })
+  const client = f.client('empty-canvas-media')
+  await client.init()
+  const sessionId = await client.newSession({ capabilities: { design: { templateRef: null, designSystemRef: null, mediaModelId: 'image-model' } } })
+  const task = f.created(sessionId)!.resource_config.rules.find(rule => rule.path.endsWith('/DESIGN_TASK.md'))!
+  const instructions = readFileSync(task.path, 'utf8')
+  assert.match(instructions, /empty canvas.*omit `anchor_node_id` or pass null/)
+  assert.match(instructions, /Omit `placement_node_id` or pass null/)
+  assert.match(instructions, /reuse an already generated source_path.*never regenerate/)
+  writeFileSync(join(f.workspace, 'reference.png'), png)
+  const input = { source_path: 'reference.png', prompt: '12 square frames in a 4-column 3-row grid', parameters: { quality: '4K', aspect_ratio: '4:3', count: 1 } }
+  const blocked = await f.agentTool<{ reason: string; submitted: boolean; guidance: string }>(sessionId, 'monkeyai-media', 'media_edit_image', { ...input, anchor_node_id: 'new-monkey-patrol' })
+  assert.equal(blocked.isError, true)
+  assert.equal(blocked.result!.reason, 'target_not_found')
+  assert.equal(blocked.result!.submitted, false)
+  assert.match(blocked.result!.guidance, /省略或传 null/)
+  assert.equal(submissions, 0)
+  assert.equal(uploads, 0)
+  const generated = await f.agentTool<{ source_path: string }>(sessionId, 'monkeyai-media', 'media_edit_image', { ...input, anchor_node_id: null })
+  assert.notEqual(generated.isError, true, generated.text)
+  assert.equal(submissions, 1)
+  assert.equal(uploads, 1)
+  const badPlacement = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: generated.result!.source_path, anchor_node_id: null, placement_node_id: '' })
+  assert.equal(badPlacement.isError, true)
+  assert.match(badPlacement.text!, /不要重新生图/)
+  const imported = await f.agentTool<{ node: ImageCanvasNode }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: generated.result!.source_path, anchor_node_id: null, placement_node_id: null })
+  assert.notEqual(imported.isError, true, imported.text)
+  assert.equal(imported.result!.node.type, 'image')
+  assert.equal((await f.ui<{ document: CanvasDocument }>('canvas_get', { sessionId })).document.nodes.length, 1)
+  assert.equal(submissions, 1, '导入修正必须复用成功图片，不增加付费请求')
+})
 
 test('UI duration confirmation reaches the real MCP route and persists a missing legacy target', async t => {
   const f = await startDesign(t)

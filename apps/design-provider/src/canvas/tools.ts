@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布服务、会话工具上下文与 MCP 取消信号。
- * [OUTPUT]: 提供画布 MCP 工具；风格等待在首次读取前后检查取消，避免停止后重新悬挂。
+ * [OUTPUT]: 提供画布 MCP 工具、可空媒体目标与放置引用，以及参数失败的恢复指引；风格等待检查取消。
  * [POS]: 设计能力面向引擎的画布工具入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,6 +52,7 @@ const PATCH_TYPE_PROPERTIES: Record<string, Record<string, unknown>> = {
     source: { type: 'string' }, preview: { type: ['string', 'null'] }, rotation: { type: 'number' },
     flipX: { type: 'boolean' }, flipY: { type: 'boolean' }, opacity: { type: 'number', minimum: 0, maximum: 1 },
     crop: { type: ['object', 'null'] }, mask: { type: ['array', 'null'], items: { type: 'object' } },
+    markups: { type: ['array', 'null'], maxItems: 200, items: { type: 'object' } },
     layerGroupId: { type: ['string', 'null'] }, layerKind: { enum: ['background', 'object', 'text', 'effect', null] },
     compositeKey: { type: 'string' }, compositeError: { type: ['string', 'null'] },
   },
@@ -100,7 +101,7 @@ const NODE_PATCH_SCHEMA = {
 const CREATE_SLIDE_DESCRIPTION = 'PPTX 的每一页都必须传 slide_index，从 1 开始，与最终 .pptx 页序一致，封面是 1。edit-existing-deck 继承源稿风格时传 style_source=inherited；Host 仅在 DESIGN.md 与 EDIT_PLAN.json 都已存在时接受。'
 
 const textRoles = ['note', 'outline', 'script', 'storyboard', 'assets'] as const
-const placementNodeSchema = { type: 'string', description: '本次触发生成的真实文稿节点ID。新容器在该文稿附近自动避让排布，不修改该文稿；以分镜为参照的新图片/视频放在分镜组外的主画布，不继承分镜组，随后按稳定片段ID归组。不要传图片/视频锚点，不与 anchor_node_id 混用。' }
+const placementNodeSchema = { type: ['string', 'null'], minLength: 1, description: '可选的真实非隐藏文稿节点 ID，仅在结果需要放到该文稿附近时填写。没有来源文稿、空画布或只有本地参考图时省略或传 null，不传空字符串或自拟 ID。新容器在文稿附近自动避让排布，不修改该文稿；以分镜为参照的新图片/视频放在分镜组外的主画布，不继承分镜组，随后按稳定片段ID归组。不要传图片/视频锚点，不与 anchor_node_id 混用。' }
 
 const productionTimingSchema = { type: 'object', properties: { events: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', properties: { kind: { enum: ['dialogue', 'action', 'pause', 'reaction'] }, startMs: { type: 'integer', minimum: 0 }, endMs: { type: 'integer', minimum: 1 }, description: { type: 'string', minLength: 1, maxLength: 2000 }, basis: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['kind', 'startMs', 'endMs', 'description', 'basis'], additionalProperties: false } } }, required: ['events'], additionalProperties: false }
 const productionJobSchema = {
@@ -134,7 +135,7 @@ export const CANVAS_TOOLS: Tool[] = [
       expected_source_content: { type: 'string', maxLength: 20000 }, error: { type: 'string', maxLength: 2000 },
     }, required: ['root_id', 'action'], additionalProperties: false },
   },
-  { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；选中收纳组时同时返回组内成员，groupId 表示所属组，分组并未合并正文；精修任务必须先调用。选中的 HTML 节点会额外返回可直接写入的 artifact_path；用户要求往该容器放置或修改网页内容时，无论容器是否为空都复用此节点并提交，不要复制或再创建 HTML 节点。首次填充空网页或演示文稿容器时，本工具会先等待用户选择或跳过设计风格。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'canvas_get_selection', description: '读取用户当前选择的节点标识和节点内容；选中收纳组时同时返回组内成员，groupId 表示所属组，分组并未合并正文；精修任务必须先调用。选中的 HTML 节点会额外返回可直接写入的 artifact_path；用户要求往该容器放置或修改网页内容时，无论容器是否为空都复用此节点并提交，不要复制或再创建 HTML 节点。首次填充空网页或演示文稿容器时，本工具会先等待用户选择或跳过设计风格。图片上有画笔、图形或文字时，额外返回 marked_source：这是用户看见的那张图，标注已经画在上面；source 仍是没有标注的原图，不要把标注写回原图。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'design_await_style_choice', description: '等待用户选择或跳过设计风格；选择完成后在同一轮继续。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'canvas_create_html', description: CREATE_HTML_DESCRIPTION + CREATE_SLIDE_DESCRIPTION, inputSchema: { type: 'object', properties: { title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 }, pass_through: { type: 'boolean' }, slide_index: { type: 'integer', minimum: 1, description: '演示文稿页序，从 1 开始且唯一。传入后画布按页码横向排页，该画布即可按此页序导出 PPTX；普通网页原型与海报请省略。' }, style_source: { type: 'string', enum: ['inherited'], description: '仅用于 edit-existing-deck，表示页面继承源 PPTX 的已验证 DESIGN.md。' } }, additionalProperties: false } },
   { name: 'canvas_create_text', description: '创建可编辑的备忘、剧本或分镜文本节点。已有选中文本时用 canvas_update_node 原位修改，不新建副本。content 使用 Markdown；新建分镜等下游文稿时传 source_node_id，自动沿用来源文本的尺寸和字号并记录正文快照，避免固定小卡片在缩放后不可读；传 text_role=storyboard 可在同一次创建中原子保存本镜正文、角色与来源，按镜增量写回，不先写整份工作稿。传 source_node_id 时应省略 x/y，由 Host 在来源右侧按固定三列网格排列；placement_node_id 可指定当前视觉设定等触发文稿，来源关联仍由 source_node_id 决定。', inputSchema: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string', maxLength: 20000 }, text_role: { type: 'string', enum: [...textRoles], description: '本次创建的文稿角色，默认 note。分镜传 storyboard，与正文和来源一起原子保存。' }, source_node_id: { type: 'string', description: '来源文本节点 ID。未显式指定的宽高及文字样式继承来源，并记录 sourceNodeId/sourceContent。' }, placement_node_id: placementNodeSchema, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, anyOf: [{ required: ['source_node_id'] }, { required: ['x', 'y'] }], additionalProperties: false } },
@@ -172,8 +173,8 @@ export const CANVAS_TOOLS: Tool[] = [
       additionalProperties: false,
     },
   },
-  { name: 'canvas_create_image', description: '把工作区内已有图片写入画布；本工具不生成图片且不接受 prompt。需要生图时先调用 media_generate_image，再把 source_path 原样传入。若用户消息引用了一个已选图片容器，必须传其节点 ID 为 anchor_node_id：空容器会被原位填充；非空容器会被保留，并在其右侧留出间距创建沿用展示长边、按实际图片比例的新容器，方便对照结果；空容器的1:1只是占位，不能强制裁切或拉伸成片。不得自行删除原容器或把结果叠在原图上。', inputSchema: { type: 'object', properties: { source_path: { type: 'string', description: '工作区内已有图片路径，通常来自 media_generate_image 的 source_path。' }, anchor_node_id: { type: 'string', description: '作为放置参照的已选图片容器节点 ID；空容器原位填充，非空容器保留且结果自动放到其右侧。' }, placement_node_id: placementNodeSchema, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['source_path'], additionalProperties: false } },
-  { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。width 和 height 只在未指定比例时用来对齐容器；generation_parameters.aspect_ratio 才决定容器比例，选 1:1 容器就必须是 1:1。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: 'string' }, placement_node_id: placementNodeSchema, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0, description: '成片像素宽度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, height: { type: 'number', exclusiveMinimum: 0, description: '成片像素高度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, generate_audio: { type: 'boolean' }, seed: { type: 'integer' }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
+  { name: 'canvas_create_image', description: '把工作区内已有图片写入画布；本工具不生成图片且不接受 prompt。需要生图时先调用 media_generate_image，再把 source_path 原样传入。若用户消息引用了一个已选图片容器，必须传其节点 ID 为 anchor_node_id：空容器会被原位填充；非空容器会被保留，并在其右侧留出间距创建沿用展示长边、按实际图片比例的新容器，方便对照结果；空容器的1:1只是占位，不能强制裁切或拉伸成片。不得自行删除原容器或把结果叠在原图上。', inputSchema: { type: 'object', properties: { source_path: { type: 'string', description: '工作区内已有图片路径，通常来自 media_generate_image 的 source_path。' }, anchor_node_id: { type: ['string', 'null'], minLength: 1, description: '可选的已选真实图片容器节点 ID；空容器原位填充，非空容器保留且结果自动放到其右侧。新建独立图片、空画布或只有本地参考图时省略或传 null；不得传空字符串、标题或自拟 ID。' }, placement_node_id: placementNodeSchema, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['source_path'], additionalProperties: false } },
+  { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。width 和 height 只在未指定比例时用来对齐容器；generation_parameters.aspect_ratio 才决定容器比例，选 1:1 容器就必须是 1:1。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: ['string', 'null'], minLength: 1, description: '可选的已有真实视频容器 ID。新建视频时省略或传 null，不传空字符串或自拟 ID。' }, placement_node_id: placementNodeSchema, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0, description: '成片像素宽度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, height: { type: 'number', exclusiveMinimum: 0, description: '成片像素高度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, generate_audio: { type: 'boolean' }, seed: { type: 'integer' }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
   {
     name: 'canvas_compose_media_project',
     description: '按已确认顺序和素材区间，把当前画布里的真实分镜图、视频及音频组装为一个新的可编辑视频工程。只传真实节点ID，不传路径。图片必须给 duration_ms；音视频默认沿用节点裁剪区间，可显式给 source_start_ms/source_end_ms。画面与声音分别按输入顺序追加；start_ms 可指定落点，同轨不能重叠。expected_duration_ms 校验整片预算。保留全部源节点，不自动加速、循环、配乐、转场或修补缺镜，不修改已有工程。容器尚未烘焙的调色、水印、字幕或图片变换需先导出。结果是可播放工程，不是已导出MP4，也不代表连续性质量通过；静帧工程只能称动态分镜预览。',
@@ -185,7 +186,7 @@ export const CANVAS_TOOLS: Tool[] = [
       expected_duration_ms: { type: 'number', exclusiveMinimum: 0 }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 },
     }, required: ['title', 'clips'], additionalProperties: false },
   },
-  { name: 'canvas_create_layer_group', description: '把 media_extract_layers 的成功结果原子导入为对齐的图片图层组。传 anchor_node_id 时，空图片容器原位填充；非空图片容器保留，新图层组自动放到其右侧并保持内部对齐。只有隔离的画布分层任务可传 replace_anchor=true，将预建副本原位替换为图层组。', inputSchema: { type: 'object', properties: { layers: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object', properties: { source_path: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['background', 'object', 'text', 'effect'] } }, required: ['source_path', 'title'], additionalProperties: false } }, anchor_node_id: { type: 'string', description: '作为新图层组放置参照的图片容器节点 ID。' }, replace_anchor: { type: 'boolean', description: '仅隔离分层任务使用：原位替换预建副本，避免额外保留一份副本。' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['layers'], additionalProperties: false } },
+  { name: 'canvas_create_layer_group', description: '把 media_extract_layers 的成功结果原子导入为对齐的图片图层组。传 anchor_node_id 时，空图片容器原位填充；非空图片容器保留，新图层组自动放到其右侧并保持内部对齐。只有隔离的画布分层任务可传 replace_anchor=true，将预建副本原位替换为图层组。', inputSchema: { type: 'object', properties: { layers: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object', properties: { source_path: { type: 'string' }, title: { type: 'string' }, kind: { type: 'string', enum: ['background', 'object', 'text', 'effect'] } }, required: ['source_path', 'title'], additionalProperties: false } }, anchor_node_id: { type: ['string', 'null'], minLength: 1, description: '可选的已有真实图片容器 ID，作为新图层组放置参照。没有目标时省略或传 null，不传空字符串或自拟 ID。' }, replace_anchor: { type: 'boolean', description: '仅隔离分层任务使用：原位替换预建副本，避免额外保留一份副本。' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, required: ['layers'], additionalProperties: false } },
   {
     name: 'canvas_group_story_assets',
     description: '将本次成功生成或明确复用的分镜、角色图、场景图、分镜图或视频片段，按来源剧本自动收入独立收纳组。source_node_id 必须是当前画布真实来源文本ID，node_ids 只传本批真实节点ID；storyboards 必须是该来源的 storyboard 文本，clips 允许同来源的分镜文本、空白占位或已填充的图片与视频混合，占位容器创建时即入组，不等生成完成；入组不改变 empty 标记或制作状态。用同一个稳定 segment_id 将本段首帧、计划尾帧、实际剪辑尾帧与视频放在同组，segment_title 是展示名称（如片段 01），不得按图片/视频类型拆开；其余类别必须是已填充图片。Host 按来源ID、类别及片段ID复用分组，不按相似标题猜测；支持追加、重试、重命名后复用。片段生成后可将对应的多个分镜文本从同来源系统分镜组收入片段组；已有手动分组或其他片段组的素材保留原归属并在 preserved_node_ids 返回，不强制挪组。必须检查 grouping_complete=true、group_on_main_canvas=true 才能宣称全部归组成功；false 时按返回的真实归属处理，不能把调用成功当作归组完成。不合并或复制素材，不改原文、文件或尺寸；分镜和片段组的新成员自动避让网格排列，已有成员坐标不变。仅clips可用空node_ids预建当前片段组，其他类别不建空组；不支持嵌套。缺节点、跨来源分镜、锁定、忙碌或容量超限整体失败。生成流程中自动调用，无需让用户手动分组。',
@@ -259,6 +260,10 @@ export class CanvasTools {
   readonly handle: ToolHandler = async (name, args, context) => {
     const sessionId = this.session(context.headers)
     try {
+      // 可选目标以 null 明确表示无引用；与省略一致，不把空字符串当作无目标。
+      args = { ...args }
+      for (const key of ['anchor_node_id', 'placement_node_id']) if (args[key] === null) delete args[key]
+      if (args.anchor_node_id !== undefined && (typeof args.anchor_node_id !== 'string' || !args.anchor_node_id.trim())) throw new Error('invalid_canvas_anchor')
       const operation = record(args.operation) ? args.operation : undefined
       const nodeIds = [args.node_id, args.anchor_node_id, operation?.nodeId, ...(Array.isArray(args.include_node_ids) ? args.include_node_ids : [])].filter((id): id is string => typeof id === 'string')
       const mutating = ['canvas_add_artifact_asset', 'canvas_commit_html', 'canvas_create_image', 'canvas_create_video', 'canvas_create_layer_group', 'canvas_delete_node', 'canvas_capture_preview'].includes(name)
@@ -267,6 +272,12 @@ export class CanvasTools {
       return agentResult(result)
     } catch (error) {
       let reason = errorReason(error)
+      if (reason === 'invalid_canvas_anchor') {
+        reason += ': anchor_node_id 只能是查询返回的真实已有媒体节点 ID；新建独立结果时省略或传 null，不传空字符串。不要原样重试，也不要重新生图。'
+      }
+      if (reason === 'invalid_canvas_placement_source') {
+        reason += ': placement_node_id 只能是 canvas_get_document 返回的真实非隐藏文本节点 ID，不是图片、视频、标题或文件路径。空画布或没有来源文稿时省略或传 null；不要传空字符串，不与 anchor_node_id 混用。此次未写入画布；复用已有 source_path 修正后导入，不要重新生图，不要原样重试。'
+      }
       if (name === 'canvas_update_node' && reason === 'invalid_canvas_node_patch') {
         const patch = record(args.operation) && record(args.operation.patch) ? args.operation.patch : undefined
         const properties = patch && typeof patch.type === 'string' ? PATCH_TYPE_PROPERTIES[patch.type] : undefined

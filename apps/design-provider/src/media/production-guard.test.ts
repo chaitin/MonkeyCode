@@ -74,3 +74,69 @@ test('read-only model queries and ordinary standalone generation remain availabl
   assert.equal(validations, 0)
   assert.equal(submissions, 1)
 })
+
+test('output targets are optional and nullable, never future container names', () => {
+  for (const tool of MEDIA_TOOLS.filter(tool => tool.name !== 'media_get_video_model')) {
+    const anchor = tool.inputSchema.properties!.anchor_node_id as { type: string[]; minLength: number; description: string }
+    assert.deepEqual(anchor.type, ['string', 'null'])
+    assert.equal(anchor.minLength, 1)
+    assert.ok(!tool.inputSchema.required?.includes('anchor_node_id'))
+    assert.match(anchor.description, /空画布.*省略或传 null/)
+    assert.match(anchor.description, /尚未创建/)
+  }
+})
+
+for (const anchor of [undefined, null]) test(`local reference edit on an empty canvas accepts no output target (${anchor})`, async () => {
+  let submissions = 0, validations = 0
+  const media = { withSignal: () => ({ edit: async (session: string, args: Record<string, unknown>) => {
+    assert.equal(session, 's')
+    assert.equal(args.source_path, 'reference.png')
+    submissions++
+    return { source_path: 'result.png' }
+  } }) } as unknown as MediaService
+  const handle = mediaTools({ media, session: () => 's', canvasTarget: async (_session, id, kind, work) => {
+    validations++
+    assertMediaTarget({ ...document, nodes: [] }, id, kind)
+    return work()
+  } })
+  const result = await handle('media_edit_image', { source_path: 'reference.png', prompt: '12 帧精灵图', ...(anchor === undefined ? {} : { anchor_node_id: anchor }) }, context())
+  assert.notEqual(result.isError, true, JSON.stringify(result))
+  assert.equal(submissions, 1)
+  assert.equal(validations, 0)
+})
+
+for (const [anchor, targetReason] of [['new-monkey-patrol', 'target_not_found'], [script.id, 'target_type_mismatch'], ['', 'invalid_anchor']] as const) {
+  test(`invalid output target ${JSON.stringify(anchor)} explains correction without submitting`, async () => {
+    let submissions = 0
+    const media = { withSignal: () => ({ edit: async () => { submissions++; return { source_path: 'result.png' } } }) } as unknown as MediaService
+    const handle = mediaTools({ media, session: () => 's', canvasTarget: async (_session, id, kind, work) => { assertMediaTarget(document, id, kind); return work() } })
+    const result = await handle('media_edit_image', { anchor_node_id: anchor, source_path: 'reference.png', prompt: '12 帧' }, context())
+    assert.equal(result.isError, true)
+    assert.equal(result.structuredContent!.submitted, false)
+    assert.equal(result.structuredContent!.reason, targetReason)
+    assert.match(String(result.structuredContent!.guidance), /省略或传 null/)
+    assert.match(String(result.structuredContent!.guidance), /不得原样重试/)
+    assert.equal(submissions, 0)
+  })
+}
+
+test('locked target feedback forbids bypassing the target', async () => {
+  const media = { withSignal: () => ({ edit: async () => { throw new Error('must not submit') } }) } as unknown as MediaService
+  const handle = mediaTools({ media, session: () => 's', canvasTarget: async (_session, id, kind, work) => {
+    assertMediaTarget({ ...document, nodes: [{ ...image, locked: true }] }, id, kind)
+    return work()
+  } })
+  const result = await handle('media_edit_image', { anchor_node_id: image.id }, context())
+  assert.equal(result.isError, true)
+  assert.equal(result.structuredContent!.reason, 'target_locked')
+  assert.equal(result.structuredContent!.submitted, false)
+  assert.match(String(result.structuredContent!.guidance), /不要移除目标以绕过锁定/)
+})
+
+test('errors after media work starts never claim the request was not submitted', async () => {
+  const media = { withSignal: () => ({ edit: async () => { throw new Error('invalid_canvas_anchor') } }) } as unknown as MediaService
+  const handle = mediaTools({ media, session: () => 's' })
+  const result = await handle('media_edit_image', { source_path: 'reference.png', prompt: '编辑' }, context())
+  assert.equal(result.isError, true)
+  assert.equal(result.structuredContent, undefined)
+})

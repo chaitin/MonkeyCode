@@ -50,6 +50,37 @@ mod layout_tests {
     use crate::model::display_list::DisplayOp;
 
     #[test]
+    fn substituted_font_and_requested_weight_stay_first_for_every_grapheme() {
+        use crate::text::{font_tests, FontStyle};
+        let regular = FontStyle::default();
+        let bold = FontStyle { bold: true, italic: false };
+        let (registry, ids) = font_tests::registry(&[
+            ("Apple Symbols", regular), ("Heiti SC", regular), ("Songti SC", regular), ("Heiti SC", bold),
+        ]);
+        for (family, is_bold, expected) in [("仿宋_GB2312", false, ids[2]), ("黑体", true, ids[3])] {
+            let style = FlowRun { font_family: Some(family.into()), east_asia_font: Some(family.into()), bold: Some(is_bold), ..FlowRun::default() };
+            for grapheme in ["文", "，", "1", "A"] {
+                let preferred = compute_style_fonts(&style, grapheme == "文", &registry, &ids);
+                assert_eq!(preferred[0], expected);
+                assert_eq!(select_font(grapheme, &registry, &preferred), Some(expected));
+            }
+        }
+    }
+
+    #[test]
+    fn character_indent_uses_east_asian_font_size_not_line_metrics() {
+        let paragraph = FlowParagraph {
+            runs: vec![
+                FlowRun { text: "A".into(), font_size: Some(10.0), ..FlowRun::default() },
+                FlowRun { text: "正文".into(), east_asia_font: Some("Missing Font".into()), font_size: Some(16.0), ..FlowRun::default() },
+            ],
+            ..FlowParagraph::default()
+        };
+        assert_eq!(east_asian_em(&paragraph), 16.0);
+        assert_eq!(east_asian_em(&FlowParagraph::default()), 11.0);
+    }
+
+    #[test]
     fn deobfuscates_odttf_with_mixed_endian_guid() {
         // 用一个真实字体做样本，按混合端序密钥混淆后再解回。
         let path =

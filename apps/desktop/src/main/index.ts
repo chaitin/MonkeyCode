@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
- * Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
+ * Windows / Linux 标题栏按钮区跟随当前主题，Linux 冰川蓝与磨砂灰透出页面颗粒背景；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -71,6 +71,7 @@ import { listSystemFonts } from './fonts'
 import { locationPaths, resolveStartup, type Startup } from './data-location'
 import { runMigration, runRecovery } from './data-migration'
 import { migrationScheduled, setupDataStorage } from './data-storage'
+import { titleBarOverlayColors } from './titlebar-colors'
 import { setupOhosTitlebar } from './titlebar-ohos'
 
 // 主进程负责窗口、账号凭据、运行时、原生工作区和更新；界面由 apps/web 提供。
@@ -106,10 +107,9 @@ const DESKTOP_ENTRY_PROMPT_DELAY_MS = 400
 const DEVICE_WINDOW_OFFSET = 32
 
 // 三个平台都不显示系统标题栏的名字（Windows / Linux 还有图标）：标题栏交给页面（见 web 的 .app-titlebar），原生按钮以 overlay 保留。
-// Windows / Linux 的按钮区颜色对应 @monkeyai/ui 主题里 --sidebar / --sidebar-foreground 两套值；主题色不改侧栏底色，这里不随它变。macOS 的红绿灯由系统绘制，没有颜色可设。
+// 按钮区跟随页面主题，不能只看系统深浅色；Linux 纹理主题透底，Windows 用颗粒后的平均色。macOS 的红绿灯由系统绘制，没有颜色可设。
 const THEMED_TITLE_BAR = process.platform !== 'darwin'
-const TITLE_BAR_COLORS = { light: { color: '#e7e8ee', symbolColor: '#3a3d46' }, dark: { color: '#2c2e34', symbolColor: '#eceef2' } }
-const titleBarColors = () => TITLE_BAR_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']
+const titleBarColors = () => titleBarOverlayColors(readPrefs().theme, nativeTheme.shouldUseDarkColors, process.platform)
 let workspaceHost: ReturnType<typeof setupWorkspaceHost> | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -203,10 +203,11 @@ function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
     sessionEnding()
   })
   if (THEMED_TITLE_BAR) {
-    // 主题切换（设置页或系统）后同步按钮区颜色，否则会和页面标题条出现色差
-    const applyTitleBarColors = () => win.setTitleBarOverlay(titleBarColors())
+    // 冰川蓝/浅色、磨砂灰/深色共用同一套系统明暗，nativeTheme 不一定会再发 updated，偏好里的主题也要单独跟上。
+    const applyTitleBarColors = () => { if (!win.isDestroyed()) win.setTitleBarOverlay(titleBarColors()) }
     nativeTheme.on('updated', applyTitleBarColors)
-    win.on('closed', () => nativeTheme.off('updated', applyTitleBarColors))
+    const unsubscribePrefs = onPrefsChanged((_next, patch) => { if (Object.hasOwn(patch, 'theme')) applyTitleBarColors() })
+    win.on('closed', () => { nativeTheme.off('updated', applyTitleBarColors); unsubscribePrefs() })
   }
   // Windows / Linux 的菜单画在窗口顶部，视觉上不要；只隐藏不删除，菜单里的快捷键才不会跟着没。
   // DevTools 和重新加载全部由默认菜单的 accelerator 提供（Ctrl+Shift+I、Ctrl+R），不再手动补 F12 / F5。

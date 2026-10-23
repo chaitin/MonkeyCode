@@ -1,0 +1,172 @@
+/**
+ * [INPUT]: 消息所属会话、图片生成/改图工具调用与工作区限时文件读取。
+ * [OUTPUT]: 对话记录内先占住比例的生成面，完成后在同一位置展示图片，支持放大与下载。
+ * [POS]: AssistantMessage 的可见产物，不放入可折叠的执行过程，不打开画布或文件预览。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useEffect, useRef, useState } from 'react'
+import { useGenerationCopy } from './generation-copy'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Download04Icon } from '@hugeicons/core-free-icons'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { ImageGeneration, type ImageGenerationStatus } from '@monkeyai/ui/components/image-generation'
+import { Dialog } from '@monkeyai/ui/components/dialog'
+import type { ToolCallView } from '@/entities/tool-call/types'
+import { fetchToolOutput } from '@/entities/tool-call/output'
+import { connect } from '@/services/acp'
+import { clientFiles } from '@/services/acp/files'
+import { host } from '@/services/host'
+import { ZoomViewer } from '@/shared/ui/ZoomViewer'
+import { generatedImage, imageGenerationAspect, imageGenerationPrompt, imageGenerationResolution, type GeneratedImageResult } from './generated-image'
+import './session-results.css'
+
+type Preview = { key: string; url?: string; failed?: boolean }
+
+function statusOf(call: ToolCallView, image: GeneratedImageResult | undefined, resolved: boolean): ImageGenerationStatus | undefined {
+  if (call.status === 'failed') return 'error'
+  if (call.status === 'pending') return 'queued'
+  if (image) return 'complete'
+  if (call.status === 'completed' && resolved) return 'error'
+  if (call.status === 'in_progress' || call.status === 'completed') return 'generating'
+  return undefined
+}
+
+export function GeneratedImage({ sessionId, call }: { sessionId: string; call: ToolCallView }) {
+  const copy = useGenerationCopy()
+  const [element, setElement] = useState<HTMLElement | null>(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined')
+  const [full, setFull] = useState<{ key: string; output: string }>()
+  const [preview, setPreview] = useState<Preview>({ key: '' })
+  const [attempt, setAttempt] = useState(0)
+  const [open, setOpen] = useState(false)
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const key = JSON.stringify([sessionId, call.id, call.status, call.output, call.outputTruncated])
+  const output = full?.key === key ? full.output : call.output
+  const image = generatedImage(output)
+  const resolved = !call.outputTruncated || full?.key === key
+  const status = statusOf(call, image, resolved)
+  const prompt = imageGenerationPrompt(call.input)
+  const current = preview.key === key ? preview : undefined
+  const automaticRetry = useRef(false)
+  const download = useRef<AbortController | null>(null)
+  const path = image?.path
+  const aspectRatio = imageGenerationAspect(call.input, image) ?? '1 / 1'
+  const resolution = imageGenerationResolution(image)
+
+  useEffect(() => {
+    if (visible || !element || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setVisible(true)
+    }, { rootMargin: '200px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [element, visible])
+
+  useEffect(() => {
+    automaticRetry.current = false
+    setSaving(false)
+    setSaveFailed(false)
+    setOpen(false)
+    setNatural(null)
+    return () => { download.current?.abort() }
+  }, [key])
+
+  useEffect(() => {
+    if (!visible || !image) return
+    let active = true
+    setPreview({ key })
+    void (async () => {
+      if (clientFiles.isRemote()) {
+        if (active) setPreview({ key, failed: true })
+        return
+      }
+      const agent = await connect()
+      if (!active) return
+      const link = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: image.path })
+      if (active) setPreview({ key, url: link.url, failed: !link.url })
+    })().catch(() => { if (active) setPreview({ key, failed: true }) })
+    return () => { active = false }
+  }, [image?.path, key, visible, attempt])
+
+  useEffect(() => {
+    if (!visible || image || !call.outputTruncated || full?.key === key) return
+    let active = true
+    void fetchToolOutput(sessionId, call.id).then(next => {
+      if (active) setFull({ key, output: next })
+    }).catch(() => { if (active) setFull({ key, output: call.output ?? '' }) })
+    return () => { active = false }
+  }, [call.id, call.output, call.outputTruncated, full?.key, image, key, sessionId, visible])
+
+  if (!status) return null
+  const waitingForUrl = status === 'complete' && !current?.url && !current?.failed
+  const displayStatus: ImageGenerationStatus = current?.failed ? 'error' : waitingForUrl ? 'generating' : status
+  const statusKey = current?.failed ? 'unavailable' : waitingForUrl ? 'loading' : status
+  const retry = () => { automaticRetry.current = false; setAttempt(value => value + 1) }
+  const save = async () => {
+    if (!path || saving) return
+    const abort = new AbortController()
+    download.current = abort
+    setSaving(true)
+    setSaveFailed(false)
+    try {
+      const agent = await connect()
+      abort.signal.throwIfAborted()
+      const link = await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path })
+      if (!link.url) throw new Error('image_source_unavailable')
+      const response = await fetch(link.url, { signal: abort.signal })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const blob = await response.blob()
+      abort.signal.throwIfAborted()
+      const name = path.split(/[\\/]/).at(-1) || 'image.png'
+      if (host.kind === 'electron') await host.saveFile(new Uint8Array(await blob.arrayBuffer()), name)
+      else {
+        const objectUrl = URL.createObjectURL(blob)
+        try {
+          const anchor = document.createElement('a')
+          anchor.href = objectUrl
+          anchor.download = name
+          document.body.append(anchor)
+          try { anchor.click() } finally { anchor.remove() }
+        } finally { window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000) }
+      }
+    } catch {
+      if (!abort.signal.aborted) setSaveFailed(true)
+    } finally {
+      if (download.current === abort && !abort.signal.aborted) { download.current = null; setSaving(false) }
+    }
+  }
+  const width = natural?.width ?? image?.width ?? 1
+  const height = natural?.height ?? image?.height ?? 1
+  return <section ref={setElement} className="message-generated-image" aria-label={copy('preview', 'imageGeneration.preview')}>
+    <ImageGeneration
+      status={displayStatus}
+      prompt={prompt}
+      resolution={resolution}
+      aspectRatio={aspectRatio}
+      size="fluid"
+      statusText={copy(statusKey === 'unavailable' ? 'unavailable' : statusKey, `imageGeneration.${statusKey}`)}
+      retryLabel={copy('retry', 'imageGeneration.retry')}
+      onRetry={current?.failed ? retry : undefined}
+      mediaClassName="[&_img]:object-contain [&>*]:object-contain"
+    >
+      {current?.url && !current.failed ? <button type="button" className="message-generated-image-open" aria-label={copy('open', 'image.open')} onClick={() => setOpen(true)}>
+        <img src={current.url} alt={prompt || copy('preview', 'imageGeneration.preview')} draggable={false} onLoad={event => setNatural({ width: event.currentTarget.naturalWidth || 1, height: event.currentTarget.naturalHeight || 1 })} onError={() => {
+          if (!automaticRetry.current) { automaticRetry.current = true; setAttempt(value => value + 1) }
+          else setPreview({ key, failed: true })
+        }} />
+      </button> : null}
+    </ImageGeneration>
+    {status === 'complete' && path && <div className="message-generated-image-actions">
+      <span>{copy('ready', 'imageGeneration.ready')}</span>
+      <button type="button" className="message-generated-image-download" aria-label={copy(saving ? 'saving' : 'save', saving ? 'imageGeneration.saving' : 'imageGeneration.save')} title={copy(saving ? 'saving' : 'save', saving ? 'imageGeneration.saving' : 'imageGeneration.save')} aria-busy={saving} disabled={saving} onClick={() => void save()}><HugeiconsIcon icon={Download04Icon} size={16} strokeWidth={1.6} aria-hidden="true" /></button>
+    </div>}
+    {saveFailed && <p className="message-generated-image-error" role="alert">{copy('saveFailed', 'imageGeneration.saveFailed')}</p>}
+    <Dialog open={open} onOpenChange={setOpen}>
+      {open && current?.url && <ZoomViewer title={prompt || copy('preview', 'imageGeneration.preview')} width={width} height={height}>
+        <img src={current.url} alt={prompt || copy('preview', 'imageGeneration.preview')} draggable={false} />
+      </ZoomViewer>}
+    </Dialog>
+  </section>
+}

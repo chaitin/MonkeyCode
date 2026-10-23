@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与执行过程；文字标题提供折叠提示，步骤保留各自状态，实时阶段交给回复末尾活动行。
+ * [OUTPUT]: 带已验证文件引用的正文与执行过程；成功生成的视频直接在记录内播放，普通任务的图片在同一条回复里从生成面变成成图，实时阶段交给回复末尾活动行。
  * [POS]: 会话消息展示，保留执行过程的自动展开与手动折叠状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,10 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
 import { thoughtTail } from './thought-preview'
+import { GeneratedVideo, GeneratingVideo } from './GeneratedVideo'
+import { isPendingVideoGeneration, isVideoGeneration } from './generated-video'
+import { GeneratedImage } from './GeneratedImage'
+import { isImageGeneration, isPendingImageGeneration } from './generated-image'
 import './execution-trace.css'
 
 // memo：只接收自己这条消息的 parts 和用到的工具卡片；流式期间其它消息的 props 不变，不重渲染。
@@ -36,6 +40,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   cwd = '',
   files,
   onOpenWorkspaceFile,
+  inlineGeneratedImages = true,
 }: {
   sessionId?: string
   parts: MessagePart[]
@@ -45,9 +50,16 @@ export const AssistantMessage = memo(function AssistantMessage({
   cwd?: string
   files?: readonly SessionFileChange[]
   onOpenWorkspaceFile?: OpenWorkspaceFile
+  /** 设计任务的图落在画布上，不再在对话里重复贴一张。 */
+  inlineGeneratedImages?: boolean
 }) {
   const fileReferences = useMessageFiles(sessionId, cwd, files, running, onOpenWorkspaceFile)
   const blocks = useMemo(() => groupAssistantParts(parts, toolCalls), [parts, toolCalls])
+  const videos = useMemo(() => [...new Set(parts.flatMap(part => part.type === 'tool_call' ? [part.toolCallId] : []))]
+    .map(id => toolCalls[id]).filter(isVideoGeneration), [parts, toolCalls])
+  const mediaCalls = useMemo(() => [...new Set(parts.flatMap(part => part.type === 'tool_call' ? [part.toolCallId] : []))].map(id => toolCalls[id]), [parts, toolCalls])
+  const pendingVideos = useMemo(() => mediaCalls.filter(call => isPendingVideoGeneration(call, running)), [mediaCalls, running])
+  const generatedImages = useMemo(() => mediaCalls.filter(call => inlineGeneratedImages ? isImageGeneration(call) : isPendingImageGeneration(call, running)), [inlineGeneratedImages, mediaCalls, running])
   // 回复里引用的工作区图片经本会话读取，相对路径按会话工作目录解析，工作区之外的读不到；远程图片点击后由宿主抓取
   const images = useMemo<MarkdownImages | undefined>(
     () =>
@@ -81,6 +93,9 @@ export const AssistantMessage = memo(function AssistantMessage({
           />
         ),
       )}
+      {sessionId && pendingVideos.map(call => <GeneratingVideo key={call.id} call={call} />)}
+      {sessionId && videos.map(call => <GeneratedVideo key={call.id} sessionId={sessionId} call={call} />)}
+      {sessionId && generatedImages.map(call => <GeneratedImage key={call.id} sessionId={sessionId} call={call} />)}
     </>
   )
 })

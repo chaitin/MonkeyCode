@@ -36,11 +36,26 @@ const image = (id: string) => ({ id, title: id, sourcePath: `.monkeyai/design/c/
 const slot = (id: string, purpose = '身份', order = 1) => `REF-${id}（顺序：${order}）· assets/images/${id}.png《${id}》（用途：${purpose}；控制：本镜；不得控制：其他状态）`
 const script = (references: string) => [{ id: 'shot', title: '分镜 01', content: `## 分镜 01\n- 输入参考图：${references}\n- 生成时长状态：管理备注\n### 可复制提示词\n> 猫从左侧走向灶口。\n> 保留环境声。` }]
 
+test('video prompt composer shares conversation controls and keeps add before frame attachments', async t => {
+  const f = await setup(t)
+  await f.render({})
+  const form = f.container.querySelector('form')!
+  assert.ok(form.matches('.conversation-composer[data-canvas-layout] > .composer-frame'))
+  assert.ok(form.querySelector('button[type="submit"].composer-send'))
+  const slots = form.querySelector('.design-video-frame-slots')!
+  assert.ok(slots.firstElementChild?.matches('.design-video-add.composer-attachment'), '所有生成方式的加号固定在附件行左上角')
+  await f.click(form.querySelector('.design-video-settings-trigger'))
+  await f.click(form.querySelector('[role="tab"]:last-child'))
+  assert.ok(slots.firstElementChild?.matches('.design-video-add.composer-attachment'), '首尾帧模式不把加号挤到帧槽之后')
+})
+
 test('script references are matched in slot order and required scene bindings cannot be omitted', async t => {
   const f = await setup(t)
   const props = { textOptions: script(`${slot('room', '地理')}；${slot('cat', '身份', 2)}`), frameOptions: [image('cat'), image('unused-girl'), image('room')] }
   await f.render(props)
   await f.attach()
+  assert.ok(f.container.querySelector('form > .design-video-reference-summary'), '参考核对状态独立占行，不挤入绝对定位的字数栏')
+  assert.equal(f.container.querySelectorAll('.design-video-composer-meta').length, 1)
   assert.equal(f.submit().disabled, true, '仅挂脚本不能冒充已挂载参考图')
   assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /脚本参考未挂载：room/)
   await React.act(async () => f.container.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))

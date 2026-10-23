@@ -181,6 +181,21 @@ test('image edits and batch operations stay validated and atomic', () => {
   assert.deepEqual(created.nodes[0], image())
 })
 
+test('image markups stay editable overlays and reject malformed strokes', () => {
+  const brush = { id: 'stroke-1', kind: 'brush' as const, color: '#E23D3D', size: 0.02, opacity: 1, points: [{ x: 0.1, y: 0.2 }, { x: 0.4, y: 0.5 }] }
+  const label = { id: 'label-1', kind: 'text' as const, color: '#111111', x: 0.2, y: 0.3, width: 0.4, height: 0.08, text: '新品', fontSize: 0.06, fontWeight: 600 as const }
+  const created = applyCanvasOperation(document(), { type: 'node.create', node: image({ markups: [brush, label] }) })
+  const node = created.nodes[0] as ImageCanvasNode
+  assert.deepEqual(node.markups, [brush, label])
+  const cleared = applyCanvasOperation(created, { type: 'node.update', nodeId: 'image-1', patch: { type: 'image', markups: null } })
+  assert.equal((cleared.nodes[0] as ImageCanvasNode).markups, undefined)
+  const reparsed = parseCanvasDocument(JSON.parse(JSON.stringify(created)))
+  assert.deepEqual((reparsed.nodes[0] as ImageCanvasNode).markups, [brush, label])
+  for (const markups of [[{ ...brush, color: 'red' }], [{ ...brush, points: [] }], [{ ...label, text: '' }], [{ ...brush, id: 'label-1' }, label], [{ ...brush, extra: true }]]) {
+    assert.throws(() => applyCanvasOperation(document(), { type: 'node.create', node: image({ markups }) }), (error: CanvasError) => error.reason === 'invalid_canvas_image_markup')
+  }
+})
+
 test('HTML nodes preserve validated empty state, pass-through interaction and content dimensions', () => {
   const created = applyCanvasOperation(document(), { type: 'node.create', node: html({ empty: true, passThrough: true, contentWidth: 1080, contentHeight: 1440 }) })
   const node = created.nodes[0] as HtmlCanvasNode

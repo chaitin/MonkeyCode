@@ -32,6 +32,39 @@ const { projectFileKind, readProjectFileDuration } = loader.load(loader.source('
 const { MediaProjectSourcePicker } = loader.load(loader.source('features/design-canvas/MediaProjectSourcePicker.tsx')) as { MediaProjectSourcePicker(props: Record<string, unknown>): React.ReactNode }
 const { MediaProjectMediaDialog } = loader.load(loader.source('features/design-canvas/MediaProjectMediaDialog.tsx')) as { MediaProjectMediaDialog(props: Record<string, unknown>): React.ReactNode }
 
+test('locking the project disables media import and adding clips and closes its open dialog', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  calls.length = 0
+  let adds = 0
+  const node = { id: 'p', projectKind: 'video', tracks: [{ id: 'v', kind: 'video', clips: [{ id: 'c', kind: 'image', source: 'one.png', title: '图片', startMs: 0, durationMs: 3_000 }] }] }
+  const props = { sessionId: 's', designPath: 'd', sources: [], onAdd() { adds++ } }
+  const render = async (locked: boolean) => React.act(async () => root.render(React.createElement(MediaProjectSourcePicker, { ...props, node: { ...node, locked } })))
+  await render(false)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.media-project-add-media')!.click())
+  assert.ok(container.querySelector('[role="dialog"]'))
+  await render(true)
+  assert.equal(container.querySelector('[role="dialog"]'), null)
+  const add = container.querySelector<HTMLButtonElement>('[aria-label="添加 图片 到时间线"]')!
+  assert.equal(add.disabled, true)
+  assert.equal(container.querySelector<HTMLButtonElement>('.media-project-add-media')!.disabled, true)
+  assert.equal(container.querySelector<HTMLElement>('.media-project-source-card')!.draggable, false)
+  await React.act(async () => add.click())
+  const drop = new window.Event('drop', { bubbles: true, cancelable: true })
+  Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'], files: [] } })
+  await React.act(async () => container.querySelector('.media-project-source-browser')!.dispatchEvent(drop))
+  assert.equal(container.querySelector('[role="dialog"]'), null)
+  assert.equal(adds, 0)
+  assert.equal(calls.length, 0)
+  await render(false)
+  assert.equal(container.querySelector('[role="dialog"]'), null, '解锁不自动重新打开旧弹窗')
+  assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="添加 图片 到时间线"]')!.disabled, false)
+})
+
 test('graphic panel imports only SVG files and marks them as graphics', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')

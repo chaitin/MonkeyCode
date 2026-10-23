@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实 DesignCanvas、主题和本地固定画布文档，隔离 ACP/MCP 预览运行时。
  * [OUTPUT]: 画布工具条轻底板/平按钮的真实交互验收页，不调用模型或修改真实文件。
- * [POS]: canvas-toolbars.browser.mjs 的夹具；支持主题和容器类型切换。
+ * [POS]: 画布浏览器验收夹具；支持主题、容器类型及 generating 视频状态切换。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createRoot } from 'react-dom/client'
@@ -46,7 +46,10 @@ const { ThemeProvider } = await import('../src/shared/theme/ThemeProvider')
 const { DesignCanvas } = await import('../src/features/design-canvas/DesignCanvas')
 const { useDesignCanvas } = await import('../src/entities/design-canvas/store')
 usePrefs.setState({ theme: query.get('theme') === 'century-blue' ? 'century-blue' : query.get('theme') === 'light' ? 'light' : query.get('theme') === 'dark' ? 'dark' : 'textured-gray' })
-useDesignCanvas.setState({ documents: { [sessionId]: canvas }, selected: { [sessionId]: { nodeIds: [node.id], focusedNodeId: node.id } } })
+useDesignCanvas.setState({ documents: { [sessionId]: canvas }, selected: { [sessionId]: { nodeIds: [node.id], focusedNodeId: node.id } }, ...(kind === 'video' && query.has('generating') ? {
+  generating: { [sessionId]: { [node.id]: true } },
+  videoGenerationTasks: { [sessionId]: { [node.id]: { status: 'running' as const, progress: '后端任务处理中', request: { kind: 'video' as const, nodeId: node.id, prompt: '预览', model: 'preview', mode: 'text_to_video' as const, references: [], parameters: {} } } } },
+} : {}) })
 createRoot(document.getElementById('root')!).render(<ThemeProvider>
   <main style={{ height: '100vh', display: 'flex', flexDirection: 'column', padding: 16, gap: 12, background: 'var(--background)' }}>
     <header className="flex items-center justify-between gap-3 text-sm" style={{ color: 'var(--foreground)' }}>

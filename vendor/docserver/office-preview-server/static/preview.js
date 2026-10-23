@@ -85,9 +85,12 @@ es.addEventListener('progress', (e) => {
   }
 });
 es.addEventListener('ready', (e) => {
-  const { mime, docUrl: url } = JSON.parse(e.data);
+  const { mime, docUrl: url, fontWarnings = [] } = JSON.parse(e.data);
   es.close();
   if (mime === 'application/pdf') {
+    const warning = document.getElementById('font-warning');
+    warning.hidden = fontWarnings.length === 0;
+    warning.title = fontWarnings.join('\n');
     statusText.textContent = '正在渲染页面…';
     showIndeterminate();
     renderPdf(url).catch((err) => showError(err && err.message ? err.message : String(err)));

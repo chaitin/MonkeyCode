@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { MAX_VIDEO_DURATION_SECONDS, MAX_VIDEO_REFERENCES, videoParameterAllowed, videoConditionMatches, videoParameterConstraint as parameterConstraint, VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, type ModelListing, type VideoCanvasNode, type VideoGenerationParameters, type VideoMode, type VideoTimelineClip, type VideoWatermark, type VideoSequenceCanvas } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Cancel01Icon, Maximize01Icon, Minimize01Icon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Cancel01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
@@ -10,11 +10,12 @@ import { connect } from '@/services/acp'
 import { ColorGradedVideo } from './VideoColorTools'
 import { hasColorGrading } from './color-grading'
 import { VideoSubtitleOverlay, type VideoSubtitleEditor } from './VideoSubtitleTools'
-import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from './VideoPlaybackControls'
+import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from '@/shared/ui/VideoPlaybackControls'
 import { clamp, openFrameSource, releaseFrameSource, seekFrameSource } from './video-frame-source'
 import { sequenceCanvasRatio, sequenceCanvasSize, sequencePanCrop, sequenceClips, sequenceFrameDuration, sequencePlaybackPosition } from './image-sequence'
 import { scriptGenerationDuration, scriptReferenceBindings, scriptReferenceErrors, videoPromptWithTexts } from './video-script-materials'
 import { submitOnEnter } from '@/shared/ui/prompt-keys'
+import '@/shared/ui/composer.css'
 
 type ComposerMode = 'text' | 'reference' | 'first' | 'last' | 'first-last'
 export interface VideoFrameOption { id: string; title: string; sourcePath: string }
@@ -187,7 +188,7 @@ export function handoffVideoHoverPreview(video: HTMLVideoElement) {
   releaseVideoHoverPreview(video, true)
 }
 
-export { videoPlaybackBounds } from './VideoPlaybackControls'
+export { videoPlaybackBounds } from '@/shared/ui/VideoPlaybackControls'
 
 const WATERMARK_WEIGHT: Record<VideoWatermark['fontWeight'], number> = { regular: 400, medium: 500, semibold: 600, bold: 700 }
 const WATERMARK_POSITIONS = [
@@ -1171,10 +1172,10 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
     </div>
   </PopoverContent>
   const addMaterial = <Popover open={framePicker === 'material'} onOpenChange={open => changePicker('material', open)}>
-    <PopoverTrigger render={<button type="button" className="design-video-add" aria-label="添加参考素材" title={mediaSpecs.length && generationMode === 'reference' ? '选择画布中的文本、图片、音频或视频容器' : '选择画布中的文本或图片容器'} disabled={disabled || submitting} />}>＋</PopoverTrigger>
+    <PopoverTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="design-video-add composer-tool composer-attachment" aria-label="添加参考素材" title={mediaSpecs.length && generationMode === 'reference' ? '选择画布中的文本、图片、音频或视频容器' : '选择画布中的文本或图片容器'} disabled={disabled || submitting} />}><HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" aria-hidden="true" /></PopoverTrigger>
     {framePicker === 'material' && materialPicker}
   </Popover>
-  return <form className={'design-video-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成视频" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
+  return <div className="conversation-composer" data-canvas-layout><form className={'composer-frame design-video-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成视频" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
     if (event.key === 'Escape' && framePicker) { event.preventDefault(); event.stopPropagation(); setFramePicker(undefined) }
   }} onSubmit={event => {
     event.preventDefault()
@@ -1192,6 +1193,7 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
   }}>
     <div className="design-video-composer-body">
       <div className={'design-video-frame-slots' + (generationMode === 'text' ? ' is-text-mode' : '')}>
+        {addMaterial}
         {frameSlots.map(role => {
           const label = role === 'first_frame' ? '首帧' : '尾帧'
           const selected = role === 'first_frame' ? firstFrame : lastFrame
@@ -1221,7 +1223,6 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
             <button type="button" aria-label={`移除文本附件 ${label.title}`} disabled={disabled || submitting} onClick={() => { setSelectedTexts(texts => texts.filter(item => item.id !== text.id)); setMaterialError('') }}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg></button>
           </span>
         })}
-        {addMaterial}
       </div>
       <Button type="button" variant="ghost" size="icon-sm" className="design-video-expand" aria-label={expanded ? '收起输入框' : '展开输入框'} title={expanded ? '收起输入框' : '展开输入框'} onClick={() => setExpanded(value => !value)}>
         <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
@@ -1234,7 +1235,7 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
         <span title="脚本附件与补充说明的总字数">{generationPrompt.length} / {promptMaxCharacters}</span>
       </div>
     </div>
-    {scriptReferences.declared && <div className="design-video-composer-meta"><button type="button" disabled={disabled || submitting} onClick={matchScriptReferences}>按脚本匹配参考图</button><span>{referenceErrors.length ? '参考绑定待补齐' : `已核对 ${scriptReferences.bindings.length} 项参考绑定`}</span></div>}
+    {scriptReferences.declared && <div className="design-video-reference-summary"><button type="button" disabled={disabled || submitting} onClick={matchScriptReferences}>按脚本匹配参考图</button><span>{referenceErrors.length ? '参考绑定待补齐' : `已核对 ${scriptReferences.bindings.length} 项参考绑定`}</span></div>}
     {(scriptErrors.length > 0 || materialError) && !framePicker && <p className="design-video-material-error" role="alert">{materialError || scriptErrors.join('；')}</p>}
     {promptTooLong && <p className="design-video-material-error" role="alert">脚本附件与补充说明共 {generationPrompt.length} 字，超过当前模型 {promptMaxCharacters} 字上限，请精简内容或移除附件。</p>}
     {modelOpen && canChooseModel && <section ref={modelPanel} className="design-video-model-picker-popover" role="dialog" aria-label="选择视频模型"><div className="design-video-model-options">{videoModels.map(model => {
@@ -1284,7 +1285,7 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
       </button>
       <span className="design-video-control-spacer" />
       {submitting && <span className="design-video-submit-status" role="status">正在创建视频…</span>}
-      <button type="submit" aria-label="开始重新生成视频" disabled={disabled || submitting || !promptReady || promptTooLong || scriptErrors.length > 0 || !onSubmit || !videoModel || !framesReady}>{submitting ? '…' : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg>}</button>
+      <Button type="submit" size="icon-sm" className="composer-send" aria-label="开始重新生成视频" disabled={disabled || submitting || !promptReady || promptTooLong || scriptErrors.length > 0 || !onSubmit || !videoModel || !framesReady}>{submitting ? '…' : <HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" />}</Button>
     </div>
-  </form>
+  </form></div>
 }

@@ -233,6 +233,8 @@ export default {
   routeError: { title: '页面出错了', home: '回到首页', reload: '重新加载' },
   image: { open: '查看图片', load: '点击加载', save: '保存图片', saved: '已保存到 {{path}}', savedPlain: '已保存', saveFailed: '保存图片失败', reveal: '在文件夹中显示', openExternal: '在浏览器中打开', unavailable: '无法预览', too_large: '图片过大，无法预览', unsupported: '这种格式无法预览', missing: '文件不存在', binary: '无法预览', not_file: '无法预览', error: '读取失败' },
   table: { copy: '复制表格', copied: '已复制', copyFailed: '复制失败，请重试' },
+  imageGeneration: { preview: '生成的图片', queued: '等待生成', generating: '正在生成图片', refining: '正在细化细节', loading: '正在读取图片…', complete: '图片已生成', ready: '生成的图片', error: '图片生成失败', unavailable: '图片暂时无法显示，可重试。', retry: '重试', save: '下载图片', saving: '正在下载…', saveFailed: '图片下载失败，请重试。' },
+  video: { preview: '视频预览', generated: '生成的视频', queued: '等待生成视频', generating: '正在生成视频', loading: '正在读取视频…', unavailable: '视频暂时无法播放，可重试或下载原文件。', save: '下载视频', saving: '正在下载…', saveFailed: '视频下载失败，请重试。', more: '更多视频操作', volume: '视频音量', speed: '播放速度', normalSpeed: '正常', pip: '画中画', exitPip: '退出画中画', pipFailed: '无法打开画中画，请先播放视频后重试。' },
   diagram: { title: 'Mermaid 图表', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口', actualSize: '原始大小', close: '关闭', hint: '滚轮缩放 · 拖动平移 · + / − 缩放 · 方向键移动 · 0 适应窗口' },
   home: {
     title: '百智办公，我和你',
@@ -422,6 +424,8 @@ export default {
   mode: { auto: '部分信任', default: '逐项确认', plan: '仅规划', bypassPermissions: '完全信任' },
   composer: {
     actions: '更多操作', backToActions: '返回操作菜单', expandInput: '展开输入框', collapseInput: '收起输入框',
+    markdown: 'Markdown 排版',
+    markdownHint: '气泡里显示标题、加粗、行内代码和代码块，已发送的也跟着变。不改变发出去的原文。',
     activity: {
       preparing: '正在准备会话…',
       submitting: '正在发送…',

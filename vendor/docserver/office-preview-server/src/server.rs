@@ -309,6 +309,7 @@ async fn ingest(
                 let mut s = session_clone.lock().unwrap();
                 s.doc_path = Some(doc);
                 s.mime = Some(out.mime);
+                s.font_warnings = out.font_warnings;
                 s.set_phase(Phase::Ready);
             }
             Err(e) => {

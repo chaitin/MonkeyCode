@@ -66,6 +66,16 @@ test('PPT skill root comes from the successful bundled Skill result, not a task-
   }
 })
 
+test('standalone media contracts do not require invented output or placement nodes', () => {
+  const canvas = readFileSync(join(EXPERT_DIR, 'rules/canvas-contract.md'), 'utf8')
+  assert.match(canvas, /空画布、只有文件参考.*anchor_node_id.*省略或传 `null`/)
+  assert.match(canvas, /不为生图预建占位容器/)
+  assert.match(canvas, /已生成的文件直接复用，不因导入失败而重新生图/)
+  assert.match(canvas, /锁定目标不得通过移除目标参数绕过/)
+  const text = readFileSync(join(EXPERT_DIR, 'rules/text-whiteboard-contract.md'), 'utf8')
+  assert.match(text, /placement_node_id=本轮触发文稿ID.*空画布、没有来源文稿或只有本地参考图时省略或传 `null`/)
+})
+
 test('poster typography techniques are optional and never replace the independent image background', () => {
   const poster = readFileSync(join(EXPERT_DIR, 'skills/poster-design/SKILL.md'), 'utf8')
   const fonts = readFileSync(join(EXPERT_DIR, 'skills/poster-design/references/builtin-fonts.md'), 'utf8')
@@ -584,7 +594,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(artifactContract, /返回的 `node\.id`/)
   // 包的版本与宿主工具要求：源目录的 bundle.json 原样发布
   const source = JSON.parse(readFileSync(join(EXPERT_DIR, 'bundle.json'), 'utf8')) as { version: string; requires: { host_tools: string[] } }
-  assert.equal(source.version, '1.12.3')
+  assert.equal(source.version, '1.12.4')
   assert.deepEqual(source.requires.host_tools, [...DESIGN_CANVAS_TOOLS])
   const publishedBundle = JSON.parse(readFileSync(join(expertPath, 'bundle.json'), 'utf8')) as { version: string }
   assert.equal(publishedBundle.version, source.version)

@@ -16,7 +16,7 @@ import { MermaidBlock } from './MermaidBlock'
 import { MarkdownImage, MarkdownImageContext, type MarkdownImages } from './MarkdownImage'
 import { MarkdownFileContext, MarkdownInlineCode, MarkdownLink, type MarkdownFiles } from './MarkdownFile'
 
-// 模型输出与资源详情的 Markdown 渲染；用户消息和工具输出保持纯文本。
+// 模型输出与资源详情的 Markdown 渲染。用户气泡有自己的受限排版，不走这里；工具输出保持纯文本。
 // markstream-react 流式期间只重解析追加的尾部；代码块由 StreamingCodeBlock 接管：
 // 未闭合时纯文本，闭合后高亮一次，不会像 @streamdown/code 那样每个 chunk 重新分词并缓存。
 

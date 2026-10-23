@@ -114,6 +114,50 @@ export interface CanvasNodeBase {
   groupId?: string
 }
 
+export const MAX_IMAGE_MARKUPS = 200
+export const MAX_IMAGE_MARKUP_POINTS = 2_000
+export const MAX_IMAGE_MARKUP_TEXT = 200
+
+/** 画在图片容器上的标注。坐标相对容器可见区域，不写入原图像素。 */
+export type ImageMarkup = ImageBrushMarkup | ImageShapeMarkup | ImageTextMarkup
+
+export interface ImageBrushMarkup {
+  id: string
+  kind: 'brush'
+  color: string
+  /** 线宽占容器短边的比例，随容器缩放。 */
+  size: number
+  opacity: number
+  points: CanvasPoint[]
+}
+
+export interface ImageShapeMarkup {
+  id: string
+  kind: 'rectangle' | 'ellipse' | 'line' | 'arrow'
+  color: string
+  /** 线宽占容器短边的比例，随容器缩放。 */
+  strokeWidth: number
+  x: number
+  y: number
+  /** 直线和箭头的宽高可以是负的，表示从起点指向反方向。 */
+  width: number
+  height: number
+}
+
+export interface ImageTextMarkup {
+  id: string
+  kind: 'text'
+  color: string
+  x: number
+  y: number
+  width: number
+  height: number
+  text: string
+  /** 字号占容器高度的比例，随容器缩放。 */
+  fontSize: number
+  fontWeight: 400 | 600 | 700
+}
+
 export interface ImageCanvasNode extends CanvasNodeBase {
   type: 'image'
   source: string
@@ -126,6 +170,8 @@ export interface ImageCanvasNode extends CanvasNodeBase {
   opacity?: number
   crop?: CanvasCrop
   mask?: CanvasPoint[]
+  /** 叠在原图上的画笔、图形和文字，不改原文件。 */
+  markups?: ImageMarkup[]
   layerGroupId?: string
   layerKind?: 'background' | 'object' | 'text' | 'effect'
   compositeKey?: string
@@ -525,7 +571,7 @@ export interface CanvasNodeCommonPatch {
 }
 
 export type CanvasNodePatch =
-  | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null; compositeKey?: string; compositeError?: string | null })
+  | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; markups?: ImageMarkup[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null; compositeKey?: string; compositeError?: string | null })
   | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
   | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; colorGrading?: VideoColorGrading | null; subtitles?: VideoSubtitle[] | null; clips?: VideoTimelineClip[]; sequenceCanvas?: VideoSequenceCanvas | null; loopCount?: number | null })
   | (CanvasNodeCommonPatch & { type: 'audio'; source?: string; durationMs?: number; trimStartMs?: number | null; trimEndMs?: number | null })

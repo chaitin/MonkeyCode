@@ -85,6 +85,37 @@ pub(super) fn family_matches(actual: &str, requested: &str) -> bool {
     key(actual) == key(requested)
 }
 
+/// 替代字体不是原字体的别名：保留缺字体诊断，并优先寻找相同字形类别。
+pub(super) fn family_fallbacks(requested: &str) -> &'static [&'static str] {
+    match requested.trim().to_ascii_lowercase().as_str() {
+        "宋体" | "宋體" | "simsun" | "新宋体" | "nsimsun" | "songti sc" | "stsong"
+        | "华文宋体" | "noto serif cjk sc" | "noto serif sc" | "source han serif sc" => &[
+            "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "SimSun",
+        ],
+        "仿宋" | "仿宋_gb2312" | "fangsong" | "fangsong_gb2312" | "stfangsong" | "华文仿宋" => &[
+            "STFangsong", "FZFangS-SC", "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "SimSun",
+        ],
+        "楷体" | "楷体_gb2312" | "kaiti" | "kaiti_gb2312" | "stkaiti" | "华文楷体" => &[
+            "Kaiti SC", "STKaiti", "FZKaiT-SC", "Kai", "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", "SimSun",
+        ],
+        "方正小标宋" | "方正小标宋简体" | "小标宋" | "fzxiaobiaosong-b05s" | "fzxiaobiaosong-z02s" => &[
+            "FZXiaoBiaoSong-B05S", "FZXiaoBiaoSong-Z02S", "FZXiaoBS-SC", "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "SimSun",
+        ],
+        "黑体" | "simhei" | "heiti" | "heiti sc" | "stheiti" => &[
+            "Heiti SC", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "SimHei",
+        ],
+        "微软雅黑" | "微软雅黑ui" | "microsoft yahei" | "microsoft yahei ui" | "msyh" | "msyhui"
+        | "等线" | "等线 light" | "dengxian" | "pingfang sc" | "noto sans cjk sc" | "noto sans sc" | "source han sans sc" => &[
+            "PingFang SC", "Heiti SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "SimHei",
+        ],
+        "calibri" | "carlito" => &["Carlito", "Arial", "Liberation Sans", "Helvetica", "DejaVu Sans"],
+        "cambria" | "caladea" => &["Caladea", "Times New Roman", "Liberation Serif", "DejaVu Serif"],
+        "times new roman" | "times" | "liberation serif" => &["Times New Roman", "Liberation Serif", "Times", "DejaVu Serif"],
+        "consolas" | "courier new" | "courier" | "liberation mono" => &["Consolas", "Courier New", "Liberation Mono", "Menlo", "DejaVu Sans Mono"],
+        _ => &[],
+    }
+}
+
 fn checksum(bytes: &[u8]) -> u32 {
     bytes.chunks(4).fold(0u32, |sum, chunk| {
         let mut word = [0; 4];

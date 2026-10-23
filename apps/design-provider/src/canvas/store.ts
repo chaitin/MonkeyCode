@@ -4,7 +4,7 @@ import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } fro
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { parseProduction } from '@monkeyai/protocol'
 import { synchronizeStoryboardEdits } from './storyboard-edits.ts'
-import { VIDEO_SEQUENCE_MAX_EDGE, MAX_MEDIA_PROJECT_MASKS, MEDIA_PROJECT_BLEND_MODES, type MediaProjectBlendMode, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSequenceCanvas, type VideoSubtitle, type VideoWatermark, type MediaProjectTextStyle } from '@monkeyai/protocol'
+import { VIDEO_SEQUENCE_MAX_EDGE, MAX_IMAGE_MARKUPS, MAX_IMAGE_MARKUP_POINTS, MAX_IMAGE_MARKUP_TEXT, MAX_MEDIA_PROJECT_MASKS, MEDIA_PROJECT_BLEND_MODES, type MediaProjectBlendMode, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type ImageMarkup, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSequenceCanvas, type VideoSubtitle, type VideoWatermark, type MediaProjectTextStyle } from '@monkeyai/protocol'
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 // 错误包含完整文件路径和原因链，不能再受文件名级别的 255 字符上限限制。
@@ -58,6 +58,48 @@ function parseCrop(value: unknown): { x: number; y: number; width: number; heigh
   positive(value.height, 'invalid_canvas_image_crop')
   if (value.width > 1 || value.height > 1 || value.x + value.width > 1.000001 || value.y + value.height > 1.000001) fail('invalid_canvas_image_crop')
   return { x: value.x, y: value.y, width: value.width, height: value.height }
+}
+
+const MARKUP_COLOR = /^#[0-9a-fA-F]{6}$/
+const MARKUP_KINDS = new Set(['brush', 'rectangle', 'ellipse', 'line', 'arrow', 'text'])
+
+function markupNumber(value: unknown, min: number, max: number): number {
+  finite(value, 'invalid_canvas_image_markup')
+  if (value < min || value > max) fail('invalid_canvas_image_markup')
+  return value
+}
+
+function markupPoint(value: unknown): { x: number; y: number } {
+  if (!record(value) || Object.keys(value).some(key => key !== 'x' && key !== 'y')) fail('invalid_canvas_image_markup')
+  return { x: markupNumber(value.x, -1, 2), y: markupNumber(value.y, -1, 2) }
+}
+
+function parseImageMarkups(value: unknown): ImageMarkup[] {
+  if (!Array.isArray(value) || value.length > MAX_IMAGE_MARKUPS) fail('invalid_canvas_image_markup')
+  const ids = new Set<string>()
+  return value.map(item => {
+    if (!record(item) || !MARKUP_KINDS.has(String(item.kind))) fail('invalid_canvas_image_markup')
+    validId(item.id, 'invalid_canvas_image_markup')
+    if (ids.has(item.id)) fail('invalid_canvas_image_markup')
+    ids.add(item.id)
+    if (typeof item.color !== 'string' || !MARKUP_COLOR.test(item.color)) fail('invalid_canvas_image_markup')
+    if (item.kind === 'brush') {
+      if (Object.keys(item).some(key => !['id', 'kind', 'color', 'size', 'opacity', 'points'].includes(key)) || !Array.isArray(item.points) || item.points.length < 1 || item.points.length > MAX_IMAGE_MARKUP_POINTS) fail('invalid_canvas_image_markup')
+      return { id: item.id, kind: 'brush', color: item.color, size: markupNumber(item.size, 0.002, 0.25), opacity: markupNumber(item.opacity, 0, 1), points: item.points.map(markupPoint) }
+    }
+    if (item.kind === 'text') {
+      if (Object.keys(item).some(key => !['id', 'kind', 'color', 'x', 'y', 'width', 'height', 'text', 'fontSize', 'fontWeight'].includes(key))) fail('invalid_canvas_image_markup')
+      if (typeof item.text !== 'string' || !item.text.trim() || item.text.length > MAX_IMAGE_MARKUP_TEXT || /[\u0000-\u001f]/.test(item.text)) fail('invalid_canvas_image_markup')
+      if (![400, 600, 700].includes(item.fontWeight as number)) fail('invalid_canvas_image_markup')
+      return { id: item.id, kind: 'text', color: item.color, x: markupNumber(item.x, -0.5, 1.5), y: markupNumber(item.y, -0.5, 1.5), width: markupNumber(item.width, 0.04, 1), height: markupNumber(item.height, 0.03, 1), text: item.text, fontSize: markupNumber(item.fontSize, 0.02, 0.3), fontWeight: item.fontWeight as 400 | 600 | 700 }
+    }
+    if (Object.keys(item).some(key => !['id', 'kind', 'color', 'strokeWidth', 'x', 'y', 'width', 'height'].includes(key))) fail('invalid_canvas_image_markup')
+    const width = markupNumber(item.width, -2, 2)
+    const height = markupNumber(item.height, -2, 2)
+    if ((item.kind === 'rectangle' || item.kind === 'ellipse') && (width < 0.005 || height < 0.005)) fail('invalid_canvas_image_markup')
+    if ((item.kind === 'line' || item.kind === 'arrow') && Math.hypot(width, height) < 0.005) fail('invalid_canvas_image_markup')
+    return { id: item.id, kind: item.kind as 'rectangle' | 'ellipse' | 'line' | 'arrow', color: item.color, strokeWidth: markupNumber(item.strokeWidth, 0.002, 0.25), x: markupNumber(item.x, -1, 2), y: markupNumber(item.y, -1, 2), width, height }
+  })
 }
 
 function parseMask(value: unknown): Array<{ x: number; y: number }> {
@@ -440,6 +482,7 @@ function parseNode(value: unknown): CanvasNode {
     if (value.flipX !== undefined && typeof value.flipX !== 'boolean') fail('invalid_canvas_image_flip')
     if (value.flipY !== undefined && typeof value.flipY !== 'boolean') fail('invalid_canvas_image_flip')
     if (value.opacity !== undefined) unit(value.opacity, 'invalid_canvas_image_opacity')
+    const markups = value.markups === undefined ? undefined : parseImageMarkups(value.markups)
     if (value.layerGroupId !== undefined) validId(value.layerGroupId, 'invalid_canvas_layer_group')
     if (value.layerKind !== undefined && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
     if (value.compositeKey !== undefined && (typeof value.compositeKey !== 'string' || !value.compositeKey || value.compositeKey.length > 512)) fail('invalid_canvas_composite_key')
@@ -454,6 +497,7 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.opacity === undefined ? {} : { opacity: value.opacity }),
       ...(value.crop === undefined ? {} : { crop: parseCrop(value.crop) }),
       ...(value.mask === undefined ? {} : { mask: parseMask(value.mask) }),
+      ...(markups?.length ? { markups } : {}),
       ...(value.layerGroupId === undefined ? {} : { layerGroupId: value.layerGroupId }),
       ...(value.layerKind === undefined ? {} : { layerKind: value.layerKind as 'background' | 'object' | 'text' | 'effect' }),
       ...(value.compositeKey === undefined ? {} : { compositeKey: value.compositeKey }),
@@ -563,7 +607,7 @@ function parseNode(value: unknown): CanvasNode {
 function parsePatch(value: unknown): CanvasNodePatch {
   if (!record(value) || (value.type !== 'image' && value.type !== 'html' && value.type !== 'video' && value.type !== 'audio' && value.type !== 'text' && value.type !== 'media-project' && value.type !== 'group')) fail('invalid_canvas_node_patch')
   const allowed = new Set(COMMON_PATCH_KEYS)
-  if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'layerGroupId', 'layerKind', 'compositeKey', 'compositeError']) allowed.add(key)
+  if (value.type === 'image') for (const key of ['source', 'preview', 'rotation', 'flipX', 'flipY', 'opacity', 'crop', 'mask', 'markups', 'layerGroupId', 'layerKind', 'compositeKey', 'compositeError']) allowed.add(key)
   else if (value.type === 'html') {
     allowed.add('entry')
     allowed.add('empty')
@@ -594,6 +638,7 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.opacity !== undefined) unit(value.opacity, 'invalid_canvas_image_opacity')
     if (value.crop !== undefined && value.crop !== null) parseCrop(value.crop)
     if (value.mask !== undefined && value.mask !== null) parseMask(value.mask)
+    if (value.markups !== undefined && value.markups !== null) parseImageMarkups(value.markups)
     if (value.layerGroupId !== undefined && value.layerGroupId !== null) validId(value.layerGroupId, 'invalid_canvas_layer_group')
     if (value.layerKind !== undefined && value.layerKind !== null && !['background', 'object', 'text', 'effect'].includes(String(value.layerKind))) fail('invalid_canvas_layer_kind')
     if (value.compositeError !== undefined && value.compositeError !== null && (typeof value.compositeError !== 'string' || !value.compositeError || value.compositeError.length > MAX_COMPOSITE_ERROR_LENGTH)) fail('invalid_canvas_composite_error')

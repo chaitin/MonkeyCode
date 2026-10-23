@@ -147,6 +147,8 @@ test('first-frame generation stays inside its existing placeholder without rende
   assert.equal(f.container.querySelectorAll('[data-canvas-node]').length, 2)
   assert.equal(f.container.querySelectorAll('[data-canvas-node].is-image').length, 1)
   assert.match(f.container.querySelector(`[data-canvas-node="${first.id}"]`)!.textContent!, /图片生成中/)
+  assert.ok(f.container.querySelector(`[data-canvas-node="${first.id}"] [data-slot="image-generation"]`), '图片生成中的容器使用点阵表面')
+  assert.equal(f.container.querySelector(`[data-canvas-node="${video.id}"] [data-slot="image-generation"]`), null)
   assert.doesNotMatch(f.container.querySelector(`[data-canvas-node="${video.id}"]`)!.textContent!, /图片生成中/)
   assert.equal(f.container.querySelector('.design-canvas-generation-placeholder'), null, '状态占位应覆盖原首帧内容，不在旁边冒出另一个卡片')
   await React.act(async () => f.useDesignCanvas.setState({

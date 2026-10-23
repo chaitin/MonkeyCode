@@ -13,6 +13,8 @@ import { useDesignCanvas } from '@/entities/design-canvas/store'
 import type { DeliveryPreviewAction } from '@/shared/delivery-preview'
 import { canvasFrameDocument, hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import './design-canvas.css'
+import '@/shared/ui/composer.css'
+import { Button } from '@monkeyai/ui/components/button'
 import { CropSelection } from './CropSelection'
 import { PenSelection } from './PenSelection'
 import { GridSliceSelection } from './GridSliceSelection'
@@ -35,13 +37,16 @@ import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiBackgroundEraserIcon, ArrowDown01Icon, CanvasIcon, Copy01Icon, Cursor01Icon, Delete02Icon, Download01Icon, Edit02Icon, Eraser01Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, GridViewIcon, Layers01Icon, MagicWand01Icon, RepairIcon, SparklesIcon, TextCheckIcon } from '@hugeicons/core-free-icons'
+import { AiBackgroundEraserIcon, ArrowDown01Icon, ArrowUp02Icon, CanvasIcon, Copy01Icon, Cursor01Icon, Delete02Icon, Download01Icon, Edit02Icon, Eraser01Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, GridViewIcon, Layers01Icon, MagicWand01Icon, RepairIcon, SparklesIcon, TextCheckIcon } from '@hugeicons/core-free-icons'
 import { CanvasAssetSidebar, canvasLayers, type AssetPanelMode } from './CanvasAssetSidebar'
 import { CanvasHelpMenu, type CanvasHelpMenuProps } from './CanvasHelpMenu'
 import { supportsBrowserPreview } from './browser-preview'
 import { parseWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
 import { DEFAULT_VIDEO_WATERMARK, VideoFrameDialog, VideoNodeContent, VideoPreviewDialog, VideoPromptComposer, VideoTimelineDialog, VideoTrimDialog, VideoWatermarkDialog, captureVideoFrame, type VideoGenerationRequest } from './VideoTools'
+import { ImageGeneration } from '@monkeyai/ui/components/image-generation'
 import { ImagePromptComposer, type ImageGenerationParameters } from './ImageTools'
+import { ImageMarkupLayer, ImageMarkupToolbar } from './ImageMarkupLayer'
+import { applyMarkupStyle, markupSizePx, type MarkupTool } from './image-markups.ts'
 import { VideoColorDialog } from './VideoColorTools'
 import { hasColorGrading } from './color-grading'
 import { VideoSubtitlePanel, type VideoSubtitleEditor } from './VideoSubtitleTools'
@@ -78,7 +83,7 @@ interface Point { x: number; y: number }
 interface EraseStroke { points: Point[]; size: number }
 interface ContainerMenu { left: number; top: number; origin: Point }
 interface NodeContextMenu { left: number; top: number; nodeIds: string[] }
-type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'pen' | 'grid' | 'erase'
+type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'pen' | 'grid' | 'erase' | 'markup'
 type PromptedImageAction = 'extract_layers' | 'remove_background' | 'repair'
 const isGifImage = (node: ImageCanvasNode) => /\.gif(?:$|[?#])/i.test(node.source)
 interface GifTimelineInfo { nodeId: string; frameCount: number; durationMs: number; loopCount: number; startMs: number }
@@ -222,6 +227,12 @@ function CanvasNodePlaceholder({ active, label }: { active: boolean; label?: str
   </div>
 }
 
+function CanvasGenerationSurface({ label, showStatus = true }: { label: string; showStatus?: boolean }) {
+  return <div className="design-canvas-node-state is-loading design-canvas-image-generation">
+    <ImageGeneration status="generating" size="fluid" aspectRatio="auto" resolution="" interactive={false} showStatus={showStatus} statusText={label} className="design-canvas-image-generation-surface" />
+  </div>
+}
+
 function CanvasNodeFailure({ title, detail, onRetry }: { title: string; detail: string; onRetry?(): void }) {
   return <div className="design-canvas-node-failure" role="alert">
     <span className="design-canvas-node-failure-icon" aria-hidden="true">!</span>
@@ -358,15 +369,15 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
     const timer = window.setTimeout(() => { automaticRetries.current++; setReload(value => value + 1) }, 1000)
     return () => window.clearTimeout(timer)
   }, [agentRunning, data])
-  if (node.type === 'video') return generationActive ? <CanvasNodePlaceholder active label={statusText} /> : <VideoNodeContent sessionId={sessionId} designPath={designPath} path={path} node={node} previewWatermark={previewWatermark} subtitleEditor={subtitleEditor} viewScale={viewScale} onIntrinsicSize={onVideoIntrinsicSize} />
+  if (node.type === 'video') return generationActive ? <CanvasGenerationSurface label={statusText ?? '视频生成中'} showStatus={false} /> : <VideoNodeContent sessionId={sessionId} designPath={designPath} path={path} node={node} previewWatermark={previewWatermark} subtitleEditor={subtitleEditor} viewScale={viewScale} onIntrinsicSize={onVideoIntrinsicSize} />
   if (node.type === 'audio') return <AudioNodeContent sessionId={sessionId} path={path!} node={node} />
   if (node.type === 'media-project') return <MediaProjectNodeContent sessionId={sessionId} designPath={designPath} node={node} />
   if (node.type === 'text') return <TextNodeCard node={node} />
   if (node.type === 'image' && node.compositeError) return <CanvasNodeFailure title="合成失败" detail={node.compositeError} />
-  if (generationActive) return <CanvasNodePlaceholder active label={statusText} />
+  if (generationActive) return <CanvasGenerationSurface label={statusText ?? '产物生成中'} />
   if (htmlDraft) return <div className="design-canvas-image-placeholder design-canvas-empty-html-placeholder"><strong>产物尚未完成</strong><span>在对话中继续生成</span></div>
-  if (!data) return <CanvasNodePlaceholder active label={statusText ?? '加载中'} />
-  if (node.type === 'html' && data.kind === 'unavailable' && statusText) return <CanvasNodePlaceholder active label={statusText} />
+  if (!data) return statusText ? <CanvasGenerationSurface label={statusText} /> : <CanvasNodePlaceholder active label="加载中" />
+  if (node.type === 'html' && data.kind === 'unavailable' && statusText) return <CanvasGenerationSurface label={statusText} />
   if (data.kind === 'unavailable') return <CanvasNodeFailure title={node.type === 'image' ? '图片加载失败' : '内容加载失败'} detail={data.loadError ?? unavailableDetail(data)} onRetry={retry} />
   if (imageFailure) return <CanvasNodeFailure title="图片加载失败" detail={imageFailure} onRetry={retry} />
   if (data.kind === 'image' && data.imageUrl) {
@@ -377,7 +388,7 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
       else setImageFailure('图片文件损坏或无法解码')
     }
     return node.type === 'image' && node.empty === true
-      ? <><img src={data.imageUrl} alt="" draggable={false} style={style} onError={onImageError} /><div className="design-canvas-image-placeholder"><strong>空白图片容器</strong><span>选中后，在对话中描述想放入的内容</span></div></>
+      ? <><img src={data.imageUrl} alt="" draggable={false} style={style} onError={onImageError} /><div className={'design-canvas-image-placeholder' + (node.markups?.length ? ' is-marked' : '')}>{!node.markups?.length && <><strong>空白图片容器</strong><span>选中后，在对话中描述想放入的内容</span></>}</div></>
       : <img src={data.imageUrl} alt={node.title ?? ''} draggable={false} style={style} onLoad={event => { if (node.title === '合成海报' && imageIsVisuallyBlank(event.currentTarget)) setImageFailure('合成结果为空白，请重新合成') }} onError={onImageError} />
   }
   if (node.type === 'html' && data.kind === 'html') {
@@ -567,6 +578,13 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const undoPenAnchor = useCallback(() => { setPenAnchors(current => current.slice(0, -1)); setPenClosed(false) }, [])
   const [gridColumns, setGridColumns] = useState([0.5])
   const [gridRows, setGridRows] = useState([0.5])
+  const [markupTool, setMarkupTool] = useState<MarkupTool>('brush')
+  const [markupColor, setMarkupColor] = useState('#E23D3D')
+  const [markupStrokeSize, setMarkupStrokeSize] = useState(5)
+  const [markupTextSize, setMarkupTextSize] = useState(18)
+  const [markupSelectionId, setMarkupSelectionId] = useState<string | null>(null)
+  const [markupLive, setMarkupLive] = useState(false)
+  const [markupDraftEpoch, setMarkupDraftEpoch] = useState(0)
   const [eraseSize, setEraseSize] = useState(40)
   const [eraseStrokes, setEraseStrokes] = useState<EraseStroke[]>([])
   const [eraseDraft, setEraseDraft] = useState<EraseStroke | null>(null)
@@ -1070,6 +1088,19 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       }
       if (coloringVideoId || subtitleDraft) return
       const typing = Boolean(target?.closest('input, textarea, select, [contenteditable="true"]'))
+      if (!typing && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (tool === 'pen' && !event.shiftKey && penAnchors.length) { undoPenAnchor(); return }
+        setMarkupDraftEpoch(value => value + 1)
+        void (event.shiftKey ? redo(sessionId) : undo(sessionId))
+        return
+      }
+      if (!typing && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        setMarkupDraftEpoch(value => value + 1)
+        void redo(sessionId)
+        return
+      }
       if (event.code === 'Space' && !typing) {
         event.preventDefault()
         if (!event.repeat) {
@@ -1094,14 +1125,22 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         if (bounds) zoomByRef.current(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2, event.key === '-' || event.key === '_' ? 1 / 1.25 : 1.25)
         return
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && tool === 'pen') { event.preventDefault(); if (!event.shiftKey && penAnchors.length) undoPenAnchor(); return }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); void (event.shiftKey ? redo(sessionId) : undo(sessionId)); return }
       if ((event.key === 'Delete' || event.key === 'Backspace') && tool === 'pen' && penAnchors.length) { event.preventDefault(); undoPenAnchor(); return }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && tool === 'markup') {
+        event.preventDefault()
+        if (markupSelectionId && selectedImage?.markups?.some(mark => mark.id === markupSelectionId)) {
+          const markups = selectedImage.markups.filter(mark => mark.id !== markupSelectionId)
+          setMarkupSelectionId(null)
+          void apply(sessionId, { type: 'node.update', nodeId: selectedImage.id, patch: { type: 'image', markups: markups.length ? markups : null } })
+        }
+        return
+      }
       const selectedNodesForDelete = scopeNodes.filter(node => selection.nodeIds.includes(node.id))
       if ((event.key === 'Delete' || event.key === 'Backspace') && selectedNodesForDelete.length && selectedNodesForDelete.every(node => !node.locked)) { event.preventDefault(); void deleteNodes(selectedNodesForDelete); return }
-      const next = ({ v: 'select', h: 'hand', c: 'crop', p: 'pen', e: 'erase' } as const)[event.key.toLowerCase() as 'v' | 'h' | 'c' | 'p' | 'e']
+      const next = ({ v: 'select', h: 'hand', c: 'crop', p: 'pen', e: 'erase', m: 'markup' } as const)[event.key.toLowerCase() as 'v' | 'h' | 'c' | 'p' | 'e' | 'm']
       if (next) {
         if (next === 'erase' && selectedImage && isGifImage(selectedImage)) return
+        if (next === 'markup' && !selectedImage) return
         setTool(next)
         if (next === 'hand') { setEditingNodeId(undefined); setEditingHtmlId(undefined) }
       }
@@ -1137,7 +1176,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
-  }, [activeGroupId, apply, coloringVideoId, subtitleDraft, compositionMode, containerMenu, cropImage, cropDraft, deleteNodes, document, editingHtmlId, editingNodeId, groupDelete, groupMove, groupMoveBusy, leaveGroup, nodeContextMenu, penAnchors.length, penCutoutImage, redo, renamingNode, scopeNodes, select, selectedImage, selection.nodeIds, sessionId, sliceImage, textEditingId, tool, undo, undoPenAnchor])
+  }, [activeGroupId, apply, coloringVideoId, subtitleDraft, compositionMode, containerMenu, cropImage, cropDraft, deleteNodes, document, editingHtmlId, editingNodeId, groupDelete, groupMove, groupMoveBusy, leaveGroup, markupSelectionId, nodeContextMenu, penAnchors.length, penCutoutImage, redo, renamingNode, scopeNodes, select, selectedImage, selection.nodeIds, sessionId, sliceImage, textEditingId, tool, undo, undoPenAnchor])
 
   const worldPoint = (event: Pick<ReactPointerEvent, 'clientX' | 'clientY'>, view = { offset, scale }): Point => {
     const bounds = viewport.current?.getBoundingClientRect()
@@ -1680,7 +1719,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     target?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y }))
   }
   const imagePointerDown = (event: ReactPointerEvent, node: CanvasNode) => {
-    if (tool === 'grid' || tool === 'pen') { event.stopPropagation(); return }
+    if (tool === 'grid' || tool === 'pen' || tool === 'markup') { event.stopPropagation(); return }
     if (tool === 'erase' && (node.type !== 'image' || processing?.[node.id])) { event.stopPropagation(); return }
     begin(event, tool === 'crop' && node.type === 'image' ? 'crop' : tool === 'erase' ? 'erase' : 'move', node)
   }
@@ -1697,6 +1736,20 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       .catch(error => notifyError(error, '智能消除失败'))
   }
   const setImage = (patch: Partial<Pick<ImageCanvasNode, 'rotation' | 'flipX' | 'flipY' | 'opacity'>> & { crop?: ImageCanvasNode['crop'] | null; mask?: ImageCanvasNode['mask'] | null }) => selectedImage && !isNodeLocked(selectedImage) && void apply(sessionId, { type: 'node.update', nodeId: selectedImage.id, patch: { type: 'image', ...patch } })
+  const commitMarkups = (node: ImageCanvasNode, markups: ImageCanvasNode['markups'], selectId?: string | null) => {
+    if (isNodeLocked(node) || processing?.[node.id]) return
+    if (selectId !== undefined) setMarkupSelectionId(selectId)
+    void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'image', markups: markups?.length ? markups : null } }).catch(error => notifyError(error, '标注没有保存'))
+  }
+  const selectMarkup = (node: ImageCanvasNode, id: string | null) => {
+    setMarkupSelectionId(id)
+    const mark = node.markups?.find(item => item.id === id)
+    if (!mark) return
+    setMarkupColor(mark.color)
+    const nextSize = Math.round(markupSizePx(mark, node.width, node.height))
+    if (mark.kind === 'text') setMarkupTextSize(nextSize)
+    else setMarkupStrokeSize(nextSize)
+  }
   const nodes = useMemo(() => scopeNodes.map(node => effectiveNode(node, interaction, pointer)).filter(node => !node.hidden && !(node.type === 'html' && node.draft && node.slideIndex !== undefined)), [scopeNodes, interaction, pointer])
   const dropMediaProject = interaction && pointer ? dropMediaProjectAt(interaction, pointer) : undefined
   const dropSequence = interaction && pointer ? dropSequenceAt(interaction, pointer) : undefined
@@ -2439,11 +2492,12 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       </div>
       {videoGenerationTask && ['failed', 'unconfirmed'].includes(videoGenerationTask.status) && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{videoGenerationTask.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{videoGenerationTask.error}</p><button type="button" disabled={nodeLocked || Boolean(processing?.[node.id])} onClick={() => void useDesignCanvas.getState().retryVideoGeneration(sessionId, node.id).catch(error => notifyError(error, '视频任务查询或重试失败'))}>{videoGenerationTask.status === 'unconfirmed' ? '继续查询' : '重试生成'}</button></div></div>}
       {productionFeedback && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{productionFeedback.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{productionFeedback.error}</p><button type="button" disabled={productionFeedback.versionNodeId ? productionRequestDisabled || productionSending || !onSendProductionRequest : nodeLocked || !onSendTextPrompt || textWorkflowDisabled || agentRunning || productionSending} onClick={() => void (productionFeedback.versionNodeId ? queryProductionVersion(productionFeedback.rootId, productionFeedback.versionNodeId) : continueProductionVideo(node.id))}>{productionFeedback.versionNodeId ? '查询旧版本' : '继续查询'}</button></div></div>}
-      {generationActive && videoGenerationTask?.progress && <div className="design-video-generation-feedback is-retrying" role="status" aria-live="polite"><p>{videoGenerationTask.progress}</p></div>}
+      {generationActive && video && <div className="design-video-generation-feedback is-retrying" role="status" aria-live="polite"><div><strong>{generationLabel}</strong>{videoGenerationTask?.progress && <p>{videoGenerationTask.progress}</p>}</div></div>}
       {task?.status === 'running' && node.type === 'image' && <div className="design-image-processing is-running" role="status" aria-live="polite" aria-label={`${processingText}…`}><div className={'design-image-processing-pill' + (compactProcessing ? ' is-compact' : '')} style={processingPillStyle}><span className="design-image-processing-spinner" aria-hidden="true" /><span>{compactProcessing ? compactProcessingText : `${processingText}…`}</span></div></div>}
       {task?.status === 'failed' && <div className={'design-image-failure' + (node.width * scale < 180 ? ' is-compact' : '')} style={failureStyle} role="alert" aria-label={failureMessage ?? '图片处理未完成'} title={failureMessage} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><span className="design-image-failure-label">{task.action === 'extract_layers' ? '图层分离失败' : task.action === 'remove_background' ? '主体分离未完成' : '图片处理失败'}</span>{task.action !== 'erase' && <button className="design-image-failure-retry" type="button" disabled={nodeLocked} title="重新处理图片" aria-label="重试图片处理" onClick={() => retrySplitImage(node.id, task.action)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 5.5A5 5 0 1 0 13 9M12.6 2v3.5H9" /></svg><span>重试</span></button>}<button className="design-image-failure-close" type="button" title="关闭提示，保留图片" aria-label="关闭图片处理提示" onClick={() => dismissSplitFailure(sessionId, node.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg></button></div>}
       {selected === node.id && !multiSelection && !nodeLocked && tool === 'select' && <button type="button" aria-label="调整节点尺寸" className="design-canvas-resize" onPointerDown={event => begin(event, 'resize', node)} />}
       {selected === node.id && !multiSelection && image && !nodeLocked && tool === 'select' && <button type="button" aria-label="旋转图片容器" className="design-canvas-rotate" onPointerDown={event => begin(event, 'rotate', node)} />}
+      {image && (image.markups?.length || selected === node.id && tool === 'markup') && <ImageMarkupLayer node={image} scale={scale} draftEpoch={markupDraftEpoch} interactive={selected === node.id && tool === 'markup' && !nodeLocked && !processing?.[node.id]} tool={markupTool} color={markupColor} size={markupTool === 'text' ? markupTextSize : markupStrokeSize} selectedId={selected === node.id ? markupSelectionId : null} liveStyle={markupLive && selected === node.id ? { color: markupColor, size: markupTool === 'text' || image.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text' ? markupTextSize : markupStrokeSize } : undefined} pointAt={event => imagePoint(image, worldPoint(event), false)} onSelect={id => selectMarkup(image, id)} onCommit={(markups, selectId) => commitMarkups(image, markups, selectId)} />}
       {selected === node.id && image && !nodeLocked && tool === 'crop' && <CropSelection node={image} crop={cropDraft} ratio={normalizedRatio} scale={scale} disabled={selectedNodeProcessing} onChange={setCropDraft} />}
       {selected === node.id && image && !nodeLocked && tool === 'pen' && <PenSelection node={image} anchors={penAnchors} closed={penClosed} scale={scale} disabled={selectedNodeProcessing} pointAt={event => imagePoint(image, worldPoint(event), false)} onChange={setPenAnchors} onClose={() => setPenClosed(true)} />}
       {selected === node.id && image && !nodeLocked && tool === 'grid' && <GridSliceSelection node={image} columns={gridColumns} rows={gridRows} scale={scale} disabled={selectedNodeProcessing} onChange={(axis, lines) => axis === 'columns' ? setGridColumns(lines) : setGridRows(lines)} />}
@@ -2534,7 +2588,16 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
               ? '描述希望分成几层，例如「分成 3 层：背景、人物、文字」；如果不输入，模型将自主判断层数'
               : '描述重点修复图片的哪个部分，例如「修复人物面部和手部」'
           const icon = action === 'remove_background' ? AiBackgroundEraserIcon : action === 'extract_layers' ? Layers01Icon : RepairIcon
-          return <form ref={composerRef} className="design-background-composer" style={imagePromptComposerStyle} aria-label={label} onPointerDown={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); if (selectedNodeProcessing || selectedCanvasImageIsGif || toolbarNode.locked) return; const failed = splitting?.[toolbarNode.id]?.status === 'failed' && splitting[toolbarNode.id]?.action === action; splitImage(toolbarNode.id, failed, action, imagePromptDraft.trim() || undefined); setImagePromptComposer(undefined); setImagePromptDraft('') }}><textarea ref={imagePromptRef} aria-label={inputLabel} placeholder={placeholder} value={imagePromptDraft} rows={3} maxLength={2000} disabled={selectedNodeProcessing || selectedCanvasImageIsGif} onChange={event => setImagePromptDraft(event.target.value)} onKeyDown={submitOnEnter} /><div className="design-background-composer-bar"><span className="design-background-composer-action"><HugeiconsIcon icon={icon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></span><button type="submit" aria-label={`开始${label}`} title={`开始${label}`} disabled={selectedNodeProcessing || selectedCanvasImageIsGif}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" /></svg></button></div></form>
+          const disabled = selectedNodeProcessing || selectedCanvasImageIsGif || toolbarNode.locked
+          return <div ref={composerRef} className="conversation-composer design-image-composer-position" data-canvas-layout style={imagePromptComposerStyle} onPointerDown={event => event.stopPropagation()}>
+            <form className="composer-frame design-background-composer" aria-label={label} onSubmit={event => { event.preventDefault(); if (disabled) return; const failed = splitting?.[toolbarNode.id]?.status === 'failed' && splitting[toolbarNode.id]?.action === action; splitImage(toolbarNode.id, failed, action, imagePromptDraft.trim() || undefined); setImagePromptComposer(undefined); setImagePromptDraft('') }}>
+              <textarea ref={imagePromptRef} aria-label={inputLabel} placeholder={placeholder} value={imagePromptDraft} rows={3} maxLength={2000} disabled={disabled} onChange={event => setImagePromptDraft(event.target.value)} onKeyDown={submitOnEnter} />
+              <div className="design-background-composer-bar">
+                <span className="design-background-composer-action"><HugeiconsIcon icon={icon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></span>
+                <Button type="submit" size="icon-sm" className="composer-send" aria-label={`开始${label}`} title={`开始${label}`} disabled={disabled}><HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" /></Button>
+              </div>
+            </form>
+          </div>
         })()}
         {selectedCanvasImage && imageComposerStyle && <div ref={composerRef} className="design-image-composer-position" style={imageComposerStyle}><ImagePromptComposer key={selectedCanvasImage.id} node={selectedCanvasImage} models={models} disabled={selectedNodeLocked || selectedCanvasImageIsGif} onAspectRatioChange={aspectRatio => resizeImageToAspectRatio(selectedCanvasImage, aspectRatio)} onSubmit={onRegenerateImage ? async (prompt, parameters) => { setGenerating(selectedCanvasImage.id, true); try { await onRegenerateImage(selectedCanvasImage, prompt, parameters) } finally { setGenerating(selectedCanvasImage.id, false) } } : undefined} /></div>}
         {selectedCanvasVideo && videoComposerStyle && <div ref={composerRef} className="design-video-composer-position" hidden={hideVideoComposer} style={videoComposerStyle}><VideoPromptComposer key={selectedCanvasVideo.id} sessionId={sessionId} node={selectedCanvasVideo} models={models} mediaOptions={document?.nodes.flatMap(item => item.id !== selectedCanvasVideo.id && (item.type === 'audio' || item.type === 'video' && !item.empty) && item.source ? [{ id: item.id, title: item.title?.trim() || (item.type === 'audio' ? '音频' : '视频'), sourcePath: `${designPath}/${item.source}`, role: item.type === 'audio' ? 'reference_audio' as const : 'reference_video' as const }] : [])} frameOptions={document?.nodes.flatMap(item => item.type === 'image' && !item.empty ? [{ id: item.id, title: item.title?.trim() || '图片', sourcePath: `${designPath}/${item.source}` }] : [])} textOptions={document?.nodes.flatMap(item => item.type === 'text' && item.content.trim() ? [{ id: item.id, title: item.title?.trim() || '文本', content: item.content }] : [])} disabled={selectedNodeLocked} onAspectRatioChange={aspectRatio => resizeVideoToAspectRatio(selectedCanvasVideo, aspectRatio)} onSubmit={onRegenerateVideo ? async (prompt, parameters, generation) => { setGenerating(selectedCanvasVideo.id, true); try { await onRegenerateVideo(selectedCanvasVideo, prompt, parameters, generation) } finally { setGenerating(selectedCanvasVideo.id, false) } } : undefined} /></div>}
@@ -2543,7 +2606,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           : <DropdownMenu>
             <DropdownMenuTrigger className="design-canvas-node-download" style={nodeDownloadStyle} aria-label="下载容器" title="下载" disabled={downloading || toolbarNode.type === 'html' && !toolbarNode.preview} onPointerDown={event => event.stopPropagation()}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.4} aria-hidden="true" /></DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={6} className="design-container-menu" onPointerDown={event => event.stopPropagation()}>
-              {canDownloadSvg(toolbarNode) && <DropdownMenuItem title="下载原始 SVG 文件（不包含画布上的裁切、旋转等编辑）" onClick={() => void downloadImage(toolbarNode, 'svg')}>SVG 源文件</DropdownMenuItem>}
+              {canDownloadSvg(toolbarNode) && <DropdownMenuItem title="下载原始 SVG 文件（不包含画布上的裁切、旋转、标注等编辑）" onClick={() => void downloadImage(toolbarNode, 'svg')}>SVG 源文件</DropdownMenuItem>}
               {(['png', 'jpg', 'webp'] as const).map(format => <DropdownMenuItem key={format} onClick={() => void downloadImage(toolbarNode, format)}>{format.toUpperCase()}</DropdownMenuItem>)}
               {toolbarNode.type === 'html' && deckMode && <><DropdownMenuSeparator /><DropdownMenuItem disabled={!canExportSlideDeck} title="元素可继续编辑，但不能保证格式与原稿完全一致" onClick={() => void downloadPptx('editable')}>PPTX（可编辑版）</DropdownMenuItem><DropdownMenuItem disabled={!canExportSlideDeck} title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}>PPTX（不可编辑版）</DropdownMenuItem></>}
             </DropdownMenuContent>
@@ -2551,7 +2614,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          {onPreview && <button type="button" title={toolbarNode.empty ? '暂不支持' : '在浏览器中预览图片'} disabled={toolbarNode.empty} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
+          {onPreview && <button type="button" title={toolbarNode.empty ? '暂不支持' : toolbarNode.markups?.length ? '在浏览器中预览原图，不含标注' : '在浏览器中预览图片'} disabled={toolbarNode.empty} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {editingNodeId === toolbarNode.id && tool === 'select' && <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>}
           {selectedCanvasImage && (tool === 'grid' ? <>
             <GridSizePicker columns={gridColumns.length + 1} rows={gridRows.length + 1} disabled={selectedNodeProcessing} onChange={(columns, rows) => {
@@ -2600,7 +2663,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             <button type="button" disabled={!eraseStrokes.length} onClick={clearEraseSelection}>清除</button>
             <button type="button" onClick={() => { clearEraseSelection(); setTool('select') }}>取消</button>
             <button type="button" className="design-crop-confirm" disabled={!eraseStrokes.length || selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => startErase(selectedCanvasImage)}>开始消除</button>
-          </> : <>
+          </> : tool === 'markup' ? <ImageMarkupToolbar tool={markupTool} color={markupColor} size={markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text' ? markupTextSize : markupStrokeSize} sizingText={markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text'} disabled={selectedNodeProcessing || selectedCanvasImage.locked} canDelete={Boolean(markupSelectionId)} canClear={Boolean(selectedCanvasImage.markups?.length)} onTool={setMarkupTool} onColor={value => { setMarkupColor(value); if (markupSelectionId) setMarkupLive(true) }} onColorCommit={value => { setMarkupColor(value); setMarkupLive(false); const mark = selectedCanvasImage.markups?.find(item => item.id === markupSelectionId); if (mark) commitMarkups(selectedCanvasImage, selectedCanvasImage.markups!.map(item => item.id === mark.id ? applyMarkupStyle(item, value, markupSizePx(item, selectedCanvasImage.width, selectedCanvasImage.height), selectedCanvasImage.width, selectedCanvasImage.height) : item)) }} onSize={value => { if (markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text') setMarkupTextSize(value); else setMarkupStrokeSize(value); if (markupSelectionId) setMarkupLive(true) }} onSizeCommit={() => { setMarkupLive(false); const mark = selectedCanvasImage.markups?.find(item => item.id === markupSelectionId); const nextSize = mark?.kind === 'text' ? markupTextSize : markupStrokeSize; if (mark) commitMarkups(selectedCanvasImage, selectedCanvasImage.markups!.map(item => item.id === mark.id ? applyMarkupStyle(item, item.color, nextSize, selectedCanvasImage.width, selectedCanvasImage.height) : item)) }} onDelete={() => { if (!markupSelectionId || !selectedCanvasImage.markups) return; const markups = selectedCanvasImage.markups.filter(mark => mark.id !== markupSelectionId); setMarkupSelectionId(null); commitMarkups(selectedCanvasImage, markups, null) }} onClear={() => { setMarkupSelectionId(null); commitMarkups(selectedCanvasImage, [], null) }} onDone={() => setTool('select')} /> : <>
             {selectedCanvasImageIsGif && <button type="button" title="将 GIF 分帧后放入相邻时间轴" disabled={selectedNodeProcessing || gifExpanding[`${sessionId}:${selectedCanvasImage.id}`]} onClick={() => void openGifTimeline(selectedCanvasImage)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{gifExpanding[`${sessionId}:${selectedCanvasImage.id}`] ? '分帧中…' : '时间轴编辑'}</span></button>}
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '涂抹图片中需要消除的区域（快捷键 E）'} disabled={selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => setTool('erase')}><HugeiconsIcon icon={Eraser01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>橡皮擦</span></button>
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '在容器下方描述要保留的主体，留空则自动识别'} disabled={selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'remove_background' }); setImagePromptDraft('') }}><HugeiconsIcon icon={AiBackgroundEraserIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>消除背景</span></button>
@@ -2608,7 +2671,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '描述要重点修复的区域，再生成修复副本'} disabled={selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'repair' }); setImagePromptDraft('') }}><HugeiconsIcon icon={RepairIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>修复</span></button>
             <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '复制图片容器，在副本中生成 2K 高清版本'} disabled={selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => splitImage(selectedCanvasImage.id, false, 'upscale')}><HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>高清</span></button>
           </>)}
-          {selectedCanvasImage && tool !== 'grid' && tool !== 'pen' && <DropdownMenu>
+          {selectedCanvasImage && tool !== 'grid' && tool !== 'pen' && tool !== 'markup' && <DropdownMenu>
             <DropdownMenuTrigger className="design-container-more" aria-label="更多容器操作" title="更多">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg>
             </DropdownMenuTrigger>
@@ -2618,6 +2681,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
                   <span>透明度 {Math.round((selectedCanvasImage.opacity ?? 1) * 100)}%</span>
                   <input aria-label="透明度" type="range" min="0" max="1" step="0.05" disabled={selectedNodeProcessing || selectedCanvasImage.locked} value={selectedCanvasImage.opacity ?? 1} onChange={event => setImage({ opacity: Number(event.target.value) })} />
                 </label>
+                <DropdownMenuItem title="在图片上画笔、放图形和写文字（快捷键 M）" disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('markup')}>标注</DropdownMenuItem>
                 <DropdownMenuItem disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('crop')}>裁剪</DropdownMenuItem>
                 <DropdownMenuItem title="用钢笔路径精确保留图片区域（快捷键 P）" disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('pen')}>钢笔抠图</DropdownMenuItem>
                 <DropdownMenuItem disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('grid')}>宫格切图</DropdownMenuItem>

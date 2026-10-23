@@ -322,8 +322,20 @@ impl FontRegistry {
                     .chain(std::iter::once(&font.family))
                     .any(|name| discovery::family_matches(name, family))
             })
-            .min_by_key(|font| style_distance(font.style, requested))
+            .min_by_key(|font| {
+                let exact = font.aliases.iter().chain(std::iter::once(&font.family))
+                    .any(|name| name.trim().eq_ignore_ascii_case(family.trim()));
+                (!exact, style_distance(font.style, requested))
+            })
             .map(|font| font.id)
+    }
+
+    /// Resolve the requested family first, then an ordered, category-preserving substitute.
+    pub fn resolve_family_with_fallback(&self, family: &str, bold: bool, italic: bool) -> Option<FontId> {
+        self.resolve_family(family, bold, italic).or_else(|| {
+            discovery::family_fallbacks(family).iter()
+                .find_map(|name| self.resolve_family(name, bold, italic))
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -657,6 +669,57 @@ fn face_has_glyph(face: &Face<'_>, character: char) -> bool {
             })
             .is_some()
     })
+}
+
+#[cfg(test)]
+pub(crate) mod font_tests {
+    use super::*;
+
+    pub(crate) fn registry(families: &[(&str, FontStyle)]) -> (FontRegistry, Vec<FontId>) {
+        let mut registry = FontRegistry::new();
+        let ids = families.iter().map(|(family, style)| {
+            registry.register_font_file(
+                family.to_string(), PathBuf::from("unused-test-font.ttf"), 0, *style,
+                FontMetrics {
+                    units_per_em: 1000, ascender: 1800, descender: -500, line_gap: 100,
+                    glyph_count: 1, typo_ascender: 1800, typo_descender: -500, typo_line_gap: 100,
+                    win_ascent: 1800, win_descent: -500, cap_height: 700, x_height: 500,
+                    use_typo_metrics: false, is_bold: style.bold, is_italic: style.italic,
+                    weight: if style.bold { 700 } else { 400 }, width: 5,
+                }, Vec::new(), vec![(0, 0x10ffff)],
+            )
+        }).collect();
+        (registry, ids)
+    }
+
+    #[test]
+    fn cjk_substitutes_preserve_serif_and_sans_categories() {
+        let regular = FontStyle::default();
+        let (registry, ids) = registry(&[("Apple Symbols", regular), ("Heiti SC", regular), ("Songti SC", regular)]);
+        for family in ["宋体", "仿宋_GB2312", "方正小标宋简体", "楷体_GB2312"] {
+            assert_eq!(registry.resolve_family_with_fallback(family, false, false), Some(ids[2]), "{family}");
+            assert!(!registry.matches_family(ids[2], family), "a replacement must not hide a missing-font warning");
+        }
+        for family in ["黑体", "微软雅黑", "等线"] {
+            assert_eq!(registry.resolve_family_with_fallback(family, false, false), Some(ids[1]), "{family}");
+        }
+    }
+
+    #[test]
+    fn exact_font_wins_over_compatible_or_cross_platform_substitutes() {
+        let regular = FontStyle::default();
+        let (registry, ids) = registry(&[("Noto Serif CJK SC", regular), ("Songti SC", regular), ("SimSun", regular)]);
+        assert_eq!(registry.resolve_family_with_fallback("SimSun", false, false), Some(ids[2]));
+        let (registry, ids) = self::registry(&[("Songti SC", regular), ("仿宋_GB2312", regular)]);
+        assert_eq!(registry.resolve_family_with_fallback("仿宋_GB2312", false, false), Some(ids[1]));
+    }
+
+    #[test]
+    fn unavailable_office_latin_fonts_use_readable_latin_substitutes() {
+        let regular = FontStyle::default();
+        let (registry, ids) = registry(&[("Apple Symbols", regular), ("Arial", regular)]);
+        assert_eq!(registry.resolve_family_with_fallback("Calibri", false, false), Some(ids[1]));
+    }
 }
 
 #[cfg(test)]

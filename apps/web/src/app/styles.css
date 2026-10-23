@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享 UI 变量、工作台结构与 Markdown 渲染样式。
- * [OUTPUT]: 提供工作台布局、普通/设计对话的面板宽度响应与文字选择边界；界面默认禁选，输入和显式正文保留选择。
+ * [OUTPUT]: 提供工作台布局、普通/设计对话的面板宽度响应与文字选择边界；界面默认禁选，输入和显式正文保留选择。点进区域后，全选不再跨到旁边的正文。
  * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,9 @@
 @import "katex/dist/katex.min.css";
 
 /* 放在基础层，让 select-text / select-none 和编辑器自身的规则可以按内容覆盖。
-   不拦截指针、键盘或复制事件，避免影响会话多选、画布拖动和终端自己的选区。 */
+   不拦截指针、键盘或复制事件，避免影响会话多选、画布拖动和终端自己的选区。
+   点进一个区域后，全选只保留该区域里的正文；区域外的可选正文暂时不可选。 */
+
 @layer base {
   body {
     -webkit-user-select: none;
@@ -26,6 +28,18 @@
     -webkit-user-select: none;
     user-select: none;
   }
+}
+
+/* 不放进基础层：必须压过组件自己的 user-select:text。当前焦点里的输入框仍只全选自己。 */
+html[data-select-scope] :is(input, textarea, .select-text, .pending-text, .browser-extension-path, .text-whiteboard-page, [role="alert"], [data-sonner-toast][data-type="error"] [data-description], [contenteditable]:not([contenteditable="false"])) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-select-scope] [data-select-scope="active"] :is(input, textarea, .select-text, .pending-text, .browser-extension-path, .text-whiteboard-page, [role="alert"], [data-sonner-toast][data-type="error"] [data-description], [contenteditable]:not([contenteditable="false"])),
+html[data-select-scope] :is(input, textarea, [contenteditable]:not([contenteditable="false"])):focus {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* markstream-react 在 .markstream-react 上把 --border / --muted 等重定义成 HSL 三元组，
@@ -386,6 +400,52 @@ body.is-chat-dragging .workspace-stage-gap {
 .markdown-chat {
   font-weight: var(--weight-normal);
   color: var(--chat-prose-color);
+}
+/* 用户气泡是深色底、浅色字，浮雕主题还会改成纸色和墨色。格式跟着气泡字色走，不用助手正文那套灰底。 */
+.chat-message[data-role='user'] [data-user-markdown] {
+  color: inherit;
+}
+.chat-message[data-role='user'] [data-user-markdown] strong {
+  font-weight: var(--weight-bold);
+  color: inherit;
+}
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-inline-code,
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-code {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-inline-code {
+  padding: 0 0.28em;
+  border-radius: 4px;
+  font-size: 0.9em;
+}
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-code {
+  margin: 0.35em 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 8px;
+  padding: 0.4em 0.65em;
+  font-size: 0.85em;
+  line-height: 1.5;
+  white-space: pre;
+}
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-heading {
+  font-weight: var(--weight-bold);
+  line-height: 1.35;
+  color: inherit;
+}
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-heading[data-heading='1'] {
+  font-size: 1.15em;
+}
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-heading[data-heading='2'] {
+  font-size: 1.08em;
+}
+.chat-message[data-role='user'] [data-user-markdown] [data-mention] {
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
 }
 .markdown-chat .strong-node {
   font-weight: var(--weight-strong);

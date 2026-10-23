@@ -15,13 +15,17 @@ export type Theme = 'system' | 'light' | 'dark' | 'century-blue' | 'textured-gra
 export const ACCENTS = ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
 export type Accent = (typeof ACCENTS)[number]
 export type Locale = 'zh-CN' | 'en-US'
-export type DesignChatSide = 'left' | 'right'
+export type WorkspaceChatSide = 'left' | 'right'
+export type DesignChatSide = WorkspaceChatSide | 'top' | 'bottom'
 
 /** 侧栏手柄能拖出的宽度范围（像素）；桌面宿主的白名单用同一对数字，改一处要改两处 */
 export const SIDEBAR_WIDTH_MIN = 200
 export const SIDEBAR_WIDTH_MAX = 480
 const DESIGN_CHAT_WIDTH_MIN = 320
 const DESIGN_CHAT_WIDTH_MAX = 960
+/** 与 DesignChatDock 的高度范围、桌面宿主白名单保持一致 */
+const DESIGN_CHAT_HEIGHT_MIN = 220
+const DESIGN_CHAT_HEIGHT_MAX = 720
 
 export interface Prefs {
   theme: Theme
@@ -36,12 +40,16 @@ export interface Prefs {
   sidebarWidth?: number
   /** 侧栏账号行把名字和邮箱打码（李***、y***@…），共用屏幕时不把身份亮出来；反馈截图时不看这个开关也临时打码 */
   hideIdentity: boolean
-  /** 设计会话里对话栏停在画布的哪一侧 */
+  /** 用户气泡是否排版加粗、行内代码和代码块。默认开。只影响本机展示，不改变发出去的原文 */
+  renderUserMarkdown: boolean
+  /** 设计会话里对话栏停在画布的哪一边 */
   designChatSide: DesignChatSide
-  /** 普通任务打开工作区时，对话卡片停在哪一侧 */
-  workspaceChatSide: DesignChatSide
+  /** 普通任务打开工作区时，对话卡片停在哪一侧；仍只有左右 */
+  workspaceChatSide: WorkspaceChatSide
   /** 用户拖动过的设计会话对话栏宽度；未设置时继续使用响应式默认宽度 */
   designChatWidth?: number
+  /** 贴顶或贴底时拖出的对话栏高度；未设置时用响应式默认高度，不覆盖左右宽度 */
+  designChatHeight?: number
   /** 改过的快捷键，动作 ID → 组合键；没改过的动作不出现在这里，用默认值 */
   shortcuts: Record<string, string>
 }
@@ -54,6 +62,7 @@ export const DEFAULT_PREFS: Prefs = {
   locale: 'zh-CN',
   sidebarOpen: true,
   hideIdentity: false,
+  renderUserMarkdown: true,
   designChatSide: 'right',
   workspaceChatSide: 'left',
   shortcuts: {},
@@ -73,6 +82,8 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   if (sidebarWidth !== undefined) out.sidebarWidth = sidebarWidth
   const designChatWidth = boundedWidth(raw.designChatWidth, DESIGN_CHAT_WIDTH_MIN, DESIGN_CHAT_WIDTH_MAX)
   if (designChatWidth !== undefined) out.designChatWidth = designChatWidth
+  const designChatHeight = boundedWidth(raw.designChatHeight, DESIGN_CHAT_HEIGHT_MIN, DESIGN_CHAT_HEIGHT_MAX)
+  if (designChatHeight !== undefined) out.designChatHeight = designChatHeight
   for (const key of KEYS) {
     const value = raw[key]
     if (key === 'customBackground') {
@@ -83,7 +94,8 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark' && value !== 'century-blue' && value !== 'textured-gray') continue
     // 去掉的颜色或手改的值退回默认墨色，不让根元素挂上没有色值的标识
     if (key === 'accent' && !ACCENTS.includes(value as Accent)) continue
-    if ((key === 'designChatSide' || key === 'workspaceChatSide') && value !== 'left' && value !== 'right') continue
+    if (key === 'designChatSide' && value !== 'left' && value !== 'right' && value !== 'top' && value !== 'bottom') continue
+    if (key === 'workspaceChatSide' && value !== 'left' && value !== 'right') continue
     // 快捷键的合法性由 resolveHotkeys 兜底（认不出来的当没改过），这里只保证是个字符串字典
     if (key === 'shortcuts') {
       if (value && typeof value === 'object' && !Array.isArray(value)) {

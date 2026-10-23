@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
- * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，输入文字和操作入口共用左右留白。暗色输入卡片只在上沿放一条冷白短光，空闲时很淡，聚焦时再亮一档。
+ * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，输入文字和操作入口共用左右留白。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
  * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由三行文字与实际内容撑开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -102,6 +102,15 @@
 .new-session-entry .composer-surface:focus-within,
 .new-session-entry .composer-frame:focus-within {
   border-color: transparent;
+}
+/* 浅色失焦仍看得清边界，聚焦外圈只由整张卡片承载。 */
+:root:not(.dark):not([data-theme]) .new-session-entry .composer-frame {
+  border-color: color-mix(in oklab, var(--ring) 60%, var(--border));
+}
+:root:not(.dark):not([data-theme]) .new-session-entry .composer-frame:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--ring) 20%, transparent),
+    0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
 }
 /* 暗色只在上沿吃一束冷白光。整圈转会和胶囊、发送按钮抢，光走到左右边还会掉进余光。 */
 .dark .new-session-entry .conversation-composer .composer-frame {

@@ -412,6 +412,7 @@ test('color dialog uses a persistent single-row timeline below the picture with 
   await React.act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(range, '3')
     range.dispatchEvent(new window.Event('input', { bubbles: true }))
+    range.dispatchEvent(new window.Event('pointerup', { bubbles: true }))
   })
   assert.equal(video.currentTime, 3)
   assert.equal(row.querySelector('.video-playback-time')!.textContent, '00:02')

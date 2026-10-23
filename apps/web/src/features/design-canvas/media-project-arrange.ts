@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 只依赖协议里的片段与轨道类型（类型导入，运行时无依赖）。
- * [OUTPUT]: 导出片段排布、同轨/跨轨移动与向前合并空隙的判定和更新函数。
+ * [OUTPUT]: 导出保留完整时长与非负起点的同轨换位、跨轨插入让位与向前合并空隙函数。
  * [POS]: design-canvas 媒体工程时间轴的排布规则，负责自由落位、重叠交换与关闭前方空隙。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import type { MediaProjectClip, MediaProjectTrack } from '@monkeyai/protocol'
  */
 export function arrangeMediaProjectClips(clips: MediaProjectClip[], clipId: string, startMs: number): MediaProjectClip[] {
   const dragged = clips.find(clip => clip.id === clipId)
-  if (!dragged) return clips
+  if (!dragged || Math.max(0, Math.round(startMs)) === dragged.startMs) return clips
   const start = Math.max(0, Math.round(startMs))
   const end = start + dragged.durationMs
   const others = clips.filter(clip => clip.id !== clipId)
@@ -21,14 +21,32 @@ export function arrangeMediaProjectClips(clips: MediaProjectClip[], clipId: stri
     .map(clip => ({ clip, overlap: Math.min(end, clip.startMs + clip.durationMs) - Math.max(start, clip.startMs) }))
     .filter(item => item.overlap > 0)
     .sort((left, right) => right.overlap - left.overlap)[0]?.clip
-  const settled = overlapped
-    ? clips.map(clip => clip.id === dragged.id
-      ? { ...clip, startMs: overlapped.startMs }
-      : clip.id === overlapped.id
-        ? { ...clip, startMs: dragged.startMs }
-        : clip)
-    : clips.map(clip => clip.id === dragged.id ? { ...clip, startMs: start } : clip)
-  return settled
+  if (!overlapped) return clips.map(clip => clip.id === dragged.id ? { ...clip, startMs: start } : clip)
+  const ordered = [...clips].sort((a, b) => a.startMs - b.startMs)
+  const from = ordered.findIndex(clip => clip.id === dragged.id)
+  const to = ordered.findIndex(clip => clip.id === overlapped.id)
+  const first = Math.min(from, to), last = Math.max(from, to)
+  let endMs = ordered.slice(0, first).reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), ordered[first]!.startMs)
+  const starts = new Map<string, number>()
+  // 裁剪可能留下重叠，不能把负间隙参与长度差平移；按原有非负间隙重建换位区间。
+  for (let index = first; index <= last; index++) {
+    if (index > first) {
+      const previous = ordered[index - 1]!, current = ordered[index]!
+      endMs += Math.max(0, current.startMs - previous.startMs - previous.durationMs)
+    }
+    const clip = index === from ? overlapped : index === to ? dragged : ordered[index]!
+    starts.set(clip.id, endMs)
+    endMs += clip.durationMs
+  }
+  for (const clip of ordered.slice(last + 1)) {
+    if (clip.startMs >= endMs) break
+    starts.set(clip.id, endMs)
+    endMs += clip.durationMs
+  }
+  return clips.map(clip => {
+    const nextStart = starts.get(clip.id) ?? clip.startMs
+    return nextStart === clip.startMs ? clip : { ...clip, startMs: nextStart }
+  })
 }
 
 /** 取同轨前方所有片段的最右端，防止嵌套重叠片段被误认成空隙；第一个片段可贴到零点。 */
@@ -58,7 +76,7 @@ export function moveMediaProjectClip(tracks: MediaProjectTrack[], options: { tra
   return tracks.map(item => item.id === track.id ? { ...item, clips } : item)
 }
 
-/** 跨轨移动片段：只允许落到相同类型且未锁定的轨道，目标轨道上的片段按同轨规则让位。 */
+/** 跨轨只允许同类未锁定轨道；占用处按插入处理，仅将后续冲突片段顺延，不移动其他轨道素材。 */
 export function moveMediaProjectClipToTrack(tracks: MediaProjectTrack[], options: { trackId: string; targetTrackId: string; clipId: string; startMs: number }): MediaProjectTrack[] {
   if (options.trackId === options.targetTrackId) return moveMediaProjectClip(tracks, options)
   const sourceTrack = tracks.find(track => track.id === options.trackId)
@@ -66,7 +84,20 @@ export function moveMediaProjectClipToTrack(tracks: MediaProjectTrack[], options
   const clip = sourceTrack?.clips.find(item => item.id === options.clipId)
   if (!sourceTrack || !targetTrack || !clip || sourceTrack.locked || targetTrack.locked || sourceTrack.kind !== targetTrack.kind) return tracks
   const moved = { ...clip, startMs: Math.max(0, Math.round(options.startMs)) }
-  const targetClips = arrangeMediaProjectClips([...targetTrack.clips, moved], moved.id, moved.startMs)
+  const occupied = targetTrack.clips.filter(item => item.startMs < moved.startMs + moved.durationMs && item.startMs + item.durationMs > moved.startMs).sort((a, b) => a.startMs - b.startMs)[0]
+  if (occupied) moved.startMs = occupied.startMs
+  let endMs = moved.startMs + moved.durationMs
+  const starts = new Map<string, number>()
+  for (const item of [...targetTrack.clips].sort((a, b) => a.startMs - b.startMs)) {
+    if (item.startMs < moved.startMs) continue
+    if (item.startMs >= endMs) break
+    starts.set(item.id, endMs)
+    endMs += item.durationMs
+  }
+  const targetClips = [...targetTrack.clips.map(item => {
+    const startMs = starts.get(item.id) ?? item.startMs
+    return startMs === item.startMs ? item : { ...item, startMs }
+  }), moved]
   return tracks.map(track => track.id === sourceTrack.id
     ? { ...track, clips: track.clips.filter(item => item.id !== clip.id) }
     : track.id === targetTrack.id
