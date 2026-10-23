@@ -168,8 +168,8 @@
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
 - `composer.test.ts`：验证草稿、附件、提交、权限、补全与队列编辑；实时画布选区不展示额外标题，同名文本容器展示正文摘要和悬停提示，随单选、多选及取消更新且不改草稿，排队编辑时隐藏并在取消编辑后恢复；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
 - `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
-- `connector-context.test.ts`：回归场景包括：only one valid credential is automatic; explicit selections never fall back；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
-- `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；用真实仓库检查有效默认值、取消和重试，切换账号或页面时取消。
+- `connector-context.test.ts`：验证连接器默认关闭、显式选择和专家必需依赖；凭证只决定工具目录，失效绑定不回退；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
+- `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；未明确开启的连接器保持关闭，配置凭证不写全局开关；用真实仓库检查取消、重试和默认选择隔离，切换账号或页面时取消。
 - `conversation-outline.test.ts`：回归场景包括：outline entries put the whole-session list first, append unknown local user messages and keep their identity。
 - `create-project-dialog.test.ts`：回归场景包括：a project folder can be typed without a native picker and only the suggested name follows the path。
 - `crop-geometry.test.ts`：回归场景包括：crop presets preserve their visual ratio on portrait images。

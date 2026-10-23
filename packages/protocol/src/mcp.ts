@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 runtime-resources 的工具筛选契约。
+ * [OUTPUT]: 导出本机 MCP 配置、凭据遮蔽标记与连接测试结果类型。
+ * [POS]: 客户端与运行时的本机 MCP 契约；配置视图只暴露凭据是否已保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ToolFilter } from './runtime-resources'
 
 /** 磁盘上有非空值、但在配置视图里被遮蔽的键 */

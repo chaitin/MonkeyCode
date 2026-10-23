@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖设置目录、资源偏好、会话快照和连接器凭证解析规则。
  * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数。
- * [POS]: composer 的纯数据层；凭证选择决定工具目录，显式绑定失效时保留未解决状态；连接以服务键为身份，快照按引擎服务名对齐。
+ * [POS]: composer 的纯数据层；服务端连接器默认关闭，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { availableCredentials, connectionDefaultEnabled, selectedCredential } from '@/features/settings/connector-context'
+import { availableCredentials, selectedCredential } from '@/features/settings/connector-context'
 import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
 import { connectorServerKey, isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
@@ -62,7 +62,7 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
     prefs.enabled['mcp/' + server.name] ??= server.enabled !== false
     prefs.tool_states[server.name] = { ...server.tool_states, ...prefs.tool_states[server.name] }
   }
-  for (const server of config.server.connectors) prefs.enabled['mcp/' + connectorServerKey(server.id)] ??= connectionDefaultEnabled(server, prefs.connector_bindings)
+  for (const server of config.server.connectors) prefs.enabled['mcp/' + connectorServerKey(server.id)] ??= false
   for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + connectorServerKey(server.id)] = true }
   for (const change of changes) {
     if (change.kind === 'skill_selection') { for (const id of Object.keys(prefs.enabled)) if (id.startsWith('skill/')) delete prefs.enabled[id]; for (const id of change.ids) prefs.enabled[id] = true }

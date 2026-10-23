@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖控制面分页目录、store 和 SkillPackages。
  * [OUTPUT]: 提供账号资源目录、专家依赖和按需准备入口；目录行的多语言、标签与头像路径清洗后透传。
- * [POS]: sync 的资源投影，目录刷新与技能包下载分离。
+ * [POS]: sync 的资源投影，目录刷新与技能包下载分离；目录提供授权与可调用状态，连接器启用选择由 session 生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package sync
@@ -677,25 +677,6 @@ func AvailableCredentials(connector map[string]any) []map[string]any {
 		}
 	}
 	return out
-}
-
-// ConnectorDefaultEnabled 是连接器在新会话里默认开不开：独立授权的要能定下用哪份凭证——
-// 记住的绑定仍可用就用它，没记过则只有一份可用时自动选；记住的凭证已失效不回退到别的。
-func ConnectorDefaultEnabled(connector map[string]any, bindings map[string]string) bool {
-	if connector["authorization_mode"] == "independent" {
-		available := AvailableCredentials(connector)
-		id, _ := connector["id"].(string)
-		if bound := bindings[id]; bound != "" {
-			for _, credential := range available {
-				if credential["id"] == bound {
-					return true
-				}
-			}
-			return false
-		}
-		return len(available) == 1
-	}
-	return IsCallableConnector(connector)
 }
 
 func (r *ResourceSync) report(key, line string) {

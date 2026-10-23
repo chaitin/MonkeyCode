@@ -9,7 +9,6 @@ import { connect, type ClientContext } from '@/services/acp'
 import { windowTarget } from '@/services/host'
 import { requestAccount } from '@/services/account'
 import { isAccountRequestMethod } from '@monkeyai/host-bridge'
-import { connectionDefaultEnabled } from './connector-context'
 import { clientConfigReads } from '@/services/acp/config-reads'
 import { configReadRevision, isConfigResourceRead, ErrorCode, type ConfigReadReference } from '@monkeyai/protocol'
 import { errorMessage } from '@/shared/errors'
@@ -173,7 +172,6 @@ interface SettingsState {
   receiveResources(state: SessionResourceState): void
   loadResources(sessionId: string): Promise<void>
   setResourceEnabled(id: string, enabled: boolean): Promise<void>
-  preserveConnectorDefault(connectorId: string): Promise<void>
   setToolEnabled(server: string, name: string, enabled: boolean): Promise<void>
   setBuiltinToolEnabled(name: string, enabled: boolean): Promise<void>
   config: ConfigView | null
@@ -389,13 +387,6 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (value) get().receiveResources(value)
     },
     setResourceEnabled: (id, enabled) => changeResources(p => ({ ...p, enabled: { ...p.enabled, [id]: enabled } })),
-    preserveConnectorDefault: connectorId => changeResources(prefs => {
-      const connector = get().config?.server.connectors.find(item => item.id === connectorId)
-      if (!connector) throw new Error('Connector is no longer available')
-      const id = 'mcp/' + connectorServerKey(connector.id)
-      if (prefs.enabled[id] !== undefined) return prefs
-      return { ...prefs, enabled: { ...prefs.enabled, [id]: connectionDefaultEnabled(connector, prefs.connector_bindings) } }
-    }),
     setToolEnabled: (server, name, enabled) => changeResources(p => ({ ...p, tool_states: { ...p.tool_states, [server]: { ...p.tool_states[server], [name]: enabled } } })),
     setBuiltinToolEnabled: (name, enabled) => changeResources(p => ({ ...p, builtin_tools: {
       whitelist: enabled && p.builtin_tools.whitelist?.length ? [...new Set([...p.builtin_tools.whitelist, name])] : p.builtin_tools.whitelist,

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好和能力专家清单。
- * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；连接器携带工具发现用的展示名称和用途。
- * [POS]: session 的资源编目与身份来源；会话和统计适配读取其快照。
+ * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端连接器未明确选择时默认关闭，专家必需依赖强制开启；连接器携带工具发现用的展示名称和用途。
+ * [POS]: session 的资源编目与身份来源；会话和统计适配读取其快照，阻塞解析只记录连接器身份与选择范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -1265,8 +1265,8 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	result := l.local.ResourcePreferences().Clone()
-	// 先按目录加上专家依赖的 ID 迁移旧版的连接器选择，再补默认值：否则目录还没同步时，
-	// 专家可选依赖的默认 true 会写在新键上，盖掉用户在旧版里明确关掉的选择
+	// 先用目录和专家依赖的 ID 迁移旧选择，再补默认值；
+	// 目录尚未同步时，也能保留按旧服务名保存的显式开关。
 	ids := l.ConnectorIDs()
 	if expert != nil {
 		for _, dependency := range expert.Definition.Connectors {
@@ -1302,7 +1302,7 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 			id, _ := connector["id"].(string)
 			key := store.ConnectorEnabledKey(id)
 			if _, set := result.Enabled[key]; !set {
-				result.Enabled[key] = resourcesync.ConnectorDefaultEnabled(connector, result.ConnectorBindings)
+				result.Enabled[key] = false
 			}
 		}
 	}
@@ -1312,7 +1312,7 @@ func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePrefe
 			if dependency.Required {
 				result.Enabled[key] = true
 			} else if _, set := result.Enabled[key]; !set {
-				result.Enabled[key] = true
+				result.Enabled[key] = false
 			}
 		}
 	}
@@ -1561,7 +1561,17 @@ func (l *Library) ResolveConnectors(ctx context.Context, preferences store.Resou
 	}
 	issues := []map[string]any{}
 	for _, issue := range result.Issues {
-		if id, ok := issue["connector_id"].(string); !ok || id == "" || selected[id] {
+		id, _ := issue["connector_id"].(string)
+		if blocking, _ := issue["blocking"].(bool); blocking && l.log != nil {
+			// 只记录身份与选择，避免凭据、网关地址或响应正文进入诊断日志。
+			code, _ := issue["code"].(string)
+			expertID := ""
+			if expert != nil {
+				expertID = expert.ID
+			}
+			l.log(fmt.Sprintf("connector resolution issue: connector_id=%q code=%q selected=%t selected_connector_ids=%q expert_id=%q", id, code, selected[id], order, expertID))
+		}
+		if id == "" || selected[id] {
 			issues = append(issues, issue)
 		}
 	}

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实资源库与一个可控的账号目录替身（连接器清单、就绪状态、解析请求记录）。
  * [OUTPUT]: 验证目录里已删除的连接器或凭证绑定不再送去解析也不再写回，目录未就绪时沿用原绑定，解析失败提示带上服务端状态码，
- *           以及 403 要求重新认证时能按目录点出是哪个连接器的凭证。
+ *           以及 403 要求重新认证时能按目录点出是哪个连接器的凭证；默认关闭可调用连接器，保留显式选择和专家必需依赖。
  * [POS]: 连接器解析的回归测试；复现删除 MCP 连接器后会话一直报"连接或所选凭证已不可用"的问题。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -171,6 +171,63 @@ func connectorLibrary(t *testing.T, source *connectorSource) (*Library, *[]strin
 	logs := &[]string{}
 	local := store.NewLocalConfig(profile, make([]byte, 32), true)
 	return NewLibrary(profile, local, source, func(line string) { *logs = append(*logs, line) }), logs
+}
+
+func TestConnectorDefaultsRequireAnEnableChoice(t *testing.T) {
+	for _, mode := range []string{"none", "centralized", "independent"} {
+		t.Run(mode, func(t *testing.T) {
+			connector := independentConnector(connectorKept, credentialKept)
+			connector["ownership_type"] = "system"
+			connector["authorization_mode"] = mode
+			connector["authorization_status"] = "authorized"
+			if mode == "none" {
+				connector["authorization_status"] = "not_required"
+			}
+			connector["capabilities"] = []any{"catalog", "invoke"}
+			connector["mcp_gateway"] = map[string]any{"url": "https://example.invalid/mcp", "transport": "streamable_http", "authentication": "api_key", "required_scope": "mcp:invoke"}
+			source := &connectorSource{ready: true, connectors: []map[string]any{connector}}
+			library, _ := connectorLibrary(t, source)
+			key := store.ConnectorEnabledKey(connectorKept)
+			if library.CapturePreferences(nil).Enabled[key] {
+				t.Fatal("callable catalog connectors must stay off without an enable choice")
+			}
+			if _, err := library.local.RememberConnectorBindings(map[string]string{connectorKept: credentialKept}); err != nil {
+				t.Fatal(err)
+			}
+			if library.CapturePreferences(nil).Enabled[key] {
+				t.Fatal("remembering a credential must not enable the connector")
+			}
+			for _, enabled := range []bool{true, false} {
+				prefs := library.local.ResourcePreferences()
+				prefs.Enabled[key] = enabled
+				if _, err := library.local.SetResourcePreferences(prefs); err != nil {
+					t.Fatal(err)
+				}
+				if got := library.CapturePreferences(nil).Enabled[key]; got != enabled {
+					t.Fatalf("explicit default must survive catalog capture: got %v, want %v", got, enabled)
+				}
+			}
+			expert := &CompiledExpert{Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: connectorKept, Required: true}}}}
+			if !library.CapturePreferences(expert).Enabled[key] {
+				t.Fatal("required expert dependencies must still be enabled")
+			}
+			disabled := false
+			if err := library.ValidateChange(store.PreferenceChange{Kind: "resource", ID: key, Enabled: &disabled}, expert); err == nil {
+				t.Fatal("a required expert dependency must reject disabling")
+			}
+			if err := library.ValidateChange(store.PreferenceChange{Kind: "resource", ID: key, Enabled: &disabled}, nil); err != nil {
+				t.Fatalf("ordinary connectors remain switchable: %v", err)
+			}
+		})
+	}
+}
+
+func TestOptionalExpertConnectorMissingFromCatalogStaysOff(t *testing.T) {
+	library, _ := connectorLibrary(t, &connectorSource{ready: true})
+	expert := &CompiledExpert{Definition: ExpertDefinition{Connectors: []ConnectorDependency{{ConnectorID: connectorKept}}}}
+	if library.CapturePreferences(expert).Enabled[store.ConnectorEnabledKey(connectorKept)] {
+		t.Fatal("an optional expert dependency must not bypass the disabled default when absent from the catalog")
+	}
 }
 
 func bothEnabled(bindings map[string]string) store.ResourcePreferences {

@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
- * [OUTPUT]: 导出 ToolsSection，组合连接器列表，实际命令和地址可复制；启用前引导补齐独立授权凭证。
+ * [OUTPUT]: 导出 ToolsSection，组合连接器列表，实际命令和地址可复制；服务端连接器未明确选择时默认关闭，启用前引导补齐独立授权凭证。
  * [POS]: 设置页的连接器分区；个人与本地连接器创建入口在所有分类可见，凭证与工具交给 ConnectorAccess。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { availableCredentials, connectionDefaultEnabled } from '@/features/settings/connector-context'
+import { availableCredentials } from '@/features/settings/connector-context'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { McpServerIcon } from '@hugeicons/core-free-icons'
@@ -49,7 +49,7 @@ export function ToolsSection() {
     ...(config?.server.connectors ?? []).map(connector => ({
       id: 'server/' + connector.id, name: connector.name, category: resourceCategory(connector, userId),
       search: [resourceSearchText(connector), connector.user?.name, ...(connector.tools ?? []).map(tool => tool.name)].filter(Boolean).join(' '),
-      defaultUse: config?.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] ?? connectionDefaultEnabled(connector, config?.resourcePreferences.connector_bindings), tags: connector.tags, value: { kind: 'server' as const, connector },
+      defaultUse: config?.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] ?? false, tags: connector.tags, value: { kind: 'server' as const, connector },
     })),
     ...(config?.mcp ?? []).map(server => ({
       id: 'local/' + server.name, name: server.name, category: 'mine' as const, search: [server.command, server.url].filter(Boolean).join(' '),
@@ -103,10 +103,8 @@ export function ToolsSection() {
                 <DropdownMenuItem onClick={() => setTools({ connector })}>{t(connector.authorization_mode === 'independent' ? 'settings.credentials.manage' : 'settings.tools.availableTools')}</DropdownMenuItem>
                 {connector.authorization_mode === 'none' && <DropdownMenuItem onClick={() => void testServer(connector)}>{t('settings.tools.test')}</DropdownMenuItem>}
               </ResourceActions>
-              <ResourceToggle id={'mcp/' + connectorServerKey(connector.id)} name={connector.name} defaultEnabled={connectionDefaultEnabled(connector, config.resourcePreferences.connector_bindings)} size="default" beforeEnable={async () => {
+              <ResourceToggle id={'mcp/' + connectorServerKey(connector.id)} name={connector.name} defaultEnabled={false} size="default" beforeEnable={() => {
                 if (connector.authorization_mode !== 'independent' || availableCredentials(connector).length) return true
-                // 固定关闭偏好，避免新增唯一凭证后默认规则提前启用连接器。
-                if (config.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] !== false) await setResourceEnabled('mcp/' + connectorServerKey(connector.id), false)
                 setTools({ connector, enable: true })
                 return false
               }} />

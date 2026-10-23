@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
- * [OUTPUT]: 验证凭证引导、目录同步、取消和重试，并检查后续新会话的有效默认值。
+ * [OUTPUT]: 验证凭证引导、目录同步、取消和重试；未明确开启的连接器保持关闭，配置凭证不写全局开关。
  * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -182,13 +182,13 @@ test('missing credentials open guidance; saving headers keeps the connector off 
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
   assert.match(document.body.textContent!, /settings.credentials.enableHint/)
   assert.equal(f.button('settings.credentials.enable').disabled, true)
-  assert.deepEqual(f.writes, [['mcp/server/docs', false]])
+  assert.deepEqual(f.writes, [])
   await f.addHeaders()
   assert.deepEqual(f.creations, [['docs', { name: 'Work', http_headers: { Authorization: 'Bearer secret' } }]])
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false', 'a newly available unique credential must not enable through the fallback default')
   assert.equal(f.button('settings.credentials.enable').disabled, false)
   await f.click(f.button('settings.credentials.enable'))
-  assert.deepEqual(f.writes, [['mcp/server/docs', false], ['mcp/server/docs', true]])
+  assert.deepEqual(f.writes, [['mcp/server/docs', true]])
   assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
@@ -199,7 +199,9 @@ for (const [name, item] of [
   ['an available credential', connector({ credentials: [credential()] })],
 ] as const) {
   test(`${name} can be enabled directly without credential guidance`, async t => {
-    const f = await fixture(t, item, false)
+    const f = await fixture(t, item)
+    assert.equal(f.toggle().getAttribute('aria-checked'), 'false', 'authorization alone must not enable the settings switch')
+    assert.equal(f.nextConversationEnabled(), false)
     await f.click(f.toggle())
     assert.deepEqual(f.writes, [['mcp/server/docs', true]])
     assert.equal(f.listCalls(), 0)
@@ -237,7 +239,7 @@ test('cancelling after saving a credential keeps the connector disabled', async 
   await f.addHeaders()
   await f.click(f.button('settings.common.cancel'))
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
-  assert.deepEqual(f.writes, [['mcp/server/docs', false]])
+  assert.deepEqual(f.writes, [])
   await f.click(f.toggle())
   assert.deepEqual(f.writes.at(-1), ['mcp/server/docs', true])
   assert.equal(document.querySelector('[role="dialog"]'), null, 'the saved credential is reused on the next attempt')
@@ -325,8 +327,8 @@ for (const scope of ['draft', 'session'] as const) {
       assert.equal(f.currentEnabled(), true)
       if (scope === 'draft') assert.deepEqual(f.changes.at(-1), { kind: 'connector_credential', connectorId: 'docs', credentialId: 'credential' })
       else assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
-      assert.deepEqual(f.writes, [['mcp/server/docs', false]], 'the original effective default is materialized without enabling it')
-      assert.deepEqual(f.settings.getState().config.resourcePreferences, { ...defaults, enabled: { 'mcp/server/docs': false } })
+      assert.deepEqual(f.writes, [], 'configuring a conversation never writes the global switch')
+      assert.deepEqual(f.settings.getState().config.resourcePreferences, defaults)
       assert.equal(f.nextConversationEnabled(), false)
       await f.openTools()
       assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
@@ -342,7 +344,7 @@ for (const scope of ['draft', 'session'] as const) {
     await f.click(f.button('settings.common.cancel'))
     assert.equal(f.currentEnabled(), false)
     assert.deepEqual(f.credentialWrites, [])
-    assert.deepEqual(f.writes, [['mcp/server/docs', false]])
+    assert.deepEqual(f.writes, [])
     assert.equal(f.nextConversationEnabled(), false, 'cancellation must not enable the connector in settings or future conversations')
     assert.equal(f.setup.getState().request, null)
     await f.openTools()
@@ -397,14 +399,17 @@ test('composer does not silently replace an invalid saved binding with another a
   assert.deepEqual(f.credentialWrites, [['session', 'docs', 'credential']])
 })
 
-test('a remembered credential makes the connector usable in the next conversation without any prompt', async t => {
+test('a remembered credential is reused only after the user enables the next conversation', async t => {
   const f = await fixture(t, connector({ credentials: [credential(), credential({ id: 'personal', name: 'Personal' })] }), undefined, 'draft')
   assert.equal(f.nextConversationEnabled(), false)
   // runtime 建会话后把用过的凭证记进全局偏好并推送配置
   await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, connector_bindings: { docs: 'personal' } } } })))
-  assert.equal(f.nextConversationEnabled(), true, 'a remembered credential turns the connector on by default')
+  assert.equal(f.nextConversationEnabled(), false, 'remembering a credential must not change the default switch')
   await f.openTools()
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
+  await f.click(f.toggle())
   assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
+  assert.equal(f.nextConversationEnabled(), false, 'enabling this draft leaves the next conversation off')
   await f.click(document.querySelector<HTMLElement>('[data-connector-id="server/docs"]')!)
   assert.equal(document.querySelector('[role="menuitemradio"]'), null, 'nothing to pick: the remembered credential is in effect')
   assert.equal(document.querySelector('[role="combobox"]')?.textContent, 'Personal')
@@ -483,36 +488,35 @@ for (const transition of ['navigate', 'switchAccount'] as const) {
   })
 }
 
-test('a failure to preserve the implicit default blocks credential configuration and can be retried', async t => {
+test('credential setup does not depend on saving global defaults', async t => {
   const f = await fixture(t, connector(), undefined, 'draft')
   f.failures.set('enable', new Error('Default preference save failed'))
   await f.openTools()
   await f.click(f.toggle())
-  assert.equal(document.querySelector('[role="dialog"]'), null)
-  assert.equal(f.setup.getState().request, null)
+  assert.ok(document.querySelector('[role="dialog"]'))
+  assert.ok(f.setup.getState().request)
   assert.equal(f.currentEnabled(), false)
   assert.equal(f.nextConversationEnabled(), false)
-  assert.match(f.messages.at(-1)!, /Default preference save failed/)
-  f.failures.delete('enable')
-  await f.click(f.toggle())
-  assert.ok(document.querySelector('[role="dialog"]'))
   await f.addHeaders()
+  await f.click(f.button('settings.credentials.enable'))
+  assert.equal(f.currentEnabled(), true)
+  assert.equal(f.preferenceSaves(), 0)
+  assert.deepEqual(f.writes, [])
   assert.equal(f.nextConversationEnabled(), false)
 })
 
-test('preserving a default retains explicit choices and materializes the current fallback only once', async t => {
-  const f = await fixture(t, connector({ credentials: [credential()] }))
+test('explicit default switches survive credential catalog refreshes', async t => {
+  const f = await fixture(t, connector({ credentials: [credential()] }), true)
   assert.equal(f.nextConversationEnabled(), true)
-  await act(async () => {
-    await Promise.all([f.settings.getState().preserveConnectorDefault('docs'), f.settings.getState().preserveConnectorDefault('docs')])
-  })
-  assert.deepEqual(f.writes, [['mcp/server/docs', true]])
-  assert.equal(f.settings.getState().config.resourcePreferences.enabled['mcp/server/docs'], true)
+  await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, server: { ...config.server, connectors: [connector()] } } })))
+  assert.equal(f.nextConversationEnabled(), true, 'losing authorization does not rewrite an explicit enable choice')
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'true')
   await act(async () => f.settings.getState().setResourceEnabled('mcp/server/docs', false))
-  await act(async () => f.settings.getState().preserveConnectorDefault('docs'))
-  assert.deepEqual(f.writes, [['mcp/server/docs', true], ['mcp/server/docs', false]])
-  assert.equal(f.preferenceSaves(), 2, 'existing explicit defaults do not issue another preference write')
+  await act(async () => f.settings.setState(({ config }) => ({ config: { ...config, server: { ...config.server, connectors: [connector({ credentials: [credential()] })] } } })))
+  assert.deepEqual(f.writes, [['mcp/server/docs', false]])
+  assert.equal(f.preferenceSaves(), 1, 'only the explicit switch change writes preferences')
   assert.equal(f.nextConversationEnabled(), false)
+  assert.equal(f.toggle().getAttribute('aria-checked'), 'false', 'restoring authorization must not turn the switch back on')
 })
 
 test('newly listed credentials refresh the older connector catalog before enabling', async t => {

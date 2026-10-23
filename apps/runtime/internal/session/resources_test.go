@@ -5,7 +5,7 @@
  *           升级前按旧服务名记的连接器选择在激活时迁到服务键并写回，引擎接受的配置记下服务名到服务键的对照。
  *           目录中的模型协议变化后，延期配置应用会按新协议重算工具过滤。
  *           引擎替身可记录身份配置，供普通/单轮创建及恢复、热更新协议验证。
- *           新建会话用上的凭证和会话里明确切换的凭证记成新会话默认绑定，恢复旧会话不记。
+ *           新建会话用上的凭证和会话里明确切换的凭证记成新会话默认绑定，恢复旧会话不记；记住凭证不启用之后的新会话。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -317,7 +317,7 @@ func TestActivationMigratesLegacyConnectorChoices(t *testing.T) {
 	}
 }
 
-// 和记住模型一样：新建会话解析出的凭证、会话里明确切换的凭证都成为之后新会话的默认；恢复旧会话不改默认。
+// 新建与明确切换会记住凭证，恢复旧会话不改默认绑定；这些操作都不改新会话的默认开关。
 func TestUsedCredentialBecomesDefaultForNewSessions(t *testing.T) {
 	source := &connectorSource{}
 	source.publish(independentConnector(connectorKept, credentialKept, credentialExtra))
@@ -344,8 +344,8 @@ func TestUsedCredentialBecomesDefaultForNewSessions(t *testing.T) {
 		t.Fatalf("the credential chosen for a new session must become the default, got %v", got)
 	}
 	prefs := m.deps.Library.CapturePreferences(nil)
-	if prefs.ConnectorBindings[connectorKept] != credentialExtra || !prefs.Enabled[store.ConnectorEnabledKey(connectorKept)] {
-		t.Fatalf("the next new session must start with the remembered credential and the connector on, got %v %v", prefs.ConnectorBindings, prefs.Enabled)
+	if prefs.ConnectorBindings[connectorKept] != credentialExtra || prefs.Enabled[store.ConnectorEnabledKey(connectorKept)] {
+		t.Fatalf("the next new session must remember the credential without enabling the connector, got %v %v", prefs.ConnectorBindings, prefs.Enabled)
 	}
 	live := m.Find(created["sessionId"].(string))
 	if live == nil {
@@ -356,6 +356,9 @@ func TestUsedCredentialBecomesDefaultForNewSessions(t *testing.T) {
 	}
 	if got := remembered(); got[connectorKept] != credentialKept {
 		t.Fatalf("switching the credential inside a session must update the default, got %v", got)
+	}
+	if m.deps.Library.CapturePreferences(nil).Enabled[store.ConnectorEnabledKey(connectorKept)] {
+		t.Fatal("switching a session credential must not enable future conversations")
 	}
 }
 

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置目录、会话偏好、草稿变更回调与凭证配置请求入口。
  * [OUTPUT]: 导出 ConversationCapabilities，组合能力菜单并提交当前对话的资源选择。
- * [POS]: composer 的能力协调器；配置前保留全局有效默认值，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
+ * [POS]: composer 的能力协调器；配置凭证不写全局开关，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -44,7 +44,6 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   const setBuiltin = useSettings(s => s.setSessionBuiltinToolEnabled)
   const confirmSkills = useSettings(s => s.confirmSessionSkills)
   const prepareSkill = useSettings(s => s.prepareSkill)
-  const preserveConnectorDefault = useSettings(s => s.preserveConnectorDefault)
   const showConnectorSetup = useConnectorSetup(s => s.show)
   const [error, setError] = useState<string | null>(null)
   const request = useRef(0)
@@ -82,11 +81,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     const credential = connection.credential
     if (!credential) { common.onManage('tools'); return }
     const current = request.current
-    // 凭证变动会改变隐式默认值；先固定原值，已有显式偏好不覆盖。
-    await preserveConnectorDefault(credential.connectorId)
-    if (current !== request.current) return
-    // 草稿固定为关闭，避免新增唯一凭证后默认规则提前开启；已开启的可选连接先关闭。
-    if (!connection.locked && (props.draft || connection.selected)) await change({ kind: 'resource', id: 'mcp/' + connection.id, enabled: false })
+    // 已开启的可选连接先关闭，修复凭证后由用户确认重新启用。
+    if (!connection.locked && connection.selected) await change({ kind: 'resource', id: 'mcp/' + connection.id, enabled: false })
     if (current !== request.current) return
     showConnectorSetup({ connectorId: credential.connectorId, credentialId: credential.selectedId,
       onEnable: credentialId => change({ kind: 'connector_credential', connectorId: credential.connectorId, credentialId }) })

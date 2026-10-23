@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖连接器凭证解析、真实草稿偏好投影和会话工具快照。
+ * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退。
+ * [POS]: 设置与会话的连接器选择回归；凭证决定工具目录，启用状态由资源偏好决定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -27,22 +33,34 @@ function fixture(): any {
 }
 test('only one valid credential is automatic; explicit selections never fall back', () => {
   const c = fixture().server.connectors[0]
-  assert.equal(context.connectionDefaultEnabled(c), false)
   assert.equal(context.selectedCredential(c, {}), undefined)
-  // 上次用过的凭证还可用：默认开；它失效了不回退到另一份
-  assert.equal(context.connectionDefaultEnabled(c, { connector: 'b' }), true)
-  assert.equal(context.connectionDefaultEnabled(c, { connector: 'gone' }), false)
+  // 记住的凭证只决定用哪份，失效时不回退到另一份。
+  assert.equal(context.selectedCredential(c, { connector: 'b' })?.id, 'b')
+  assert.equal(context.selectedCredential(c, { connector: 'gone' }), undefined)
   c.credentials = c.credentials.slice(0, 1)
-  assert.equal(context.connectionDefaultEnabled(c), true)
   assert.equal(context.selectedCredential(c, {})?.id, 'a')
   assert.equal(context.selectedCredential(c, { connector: 'b' }), undefined)
-  assert.equal(context.connectionDefaultEnabled(c, { connector: 'b' }), false)
 })
-test('a remembered credential resolves the draft without any choice', () => {
+test('callable catalog connectors stay off unless a default or draft choice enables them', () => {
+  for (const mode of ['none', 'centralized', 'independent']) {
+    const catalog = fixture()
+    const connector = catalog.server.connectors[0]
+    Object.assign(connector, { authorization_mode: mode, authorization_status: mode === 'none' ? 'not_required' : 'authorized', mcp_gateway: connector.credentials[0].mcp_gateway, credentials: connector.credentials.slice(0, 1) })
+    const key = 'mcp/server/connector'
+    assert.equal(draftPreferences(catalog, []).enabled[key], false, `${mode}: available authorization is not an enable choice`)
+    for (const enabled of [true, false]) {
+      catalog.resourcePreferences.enabled[key] = enabled
+      assert.equal(draftPreferences(catalog, []).enabled[key], enabled, `${mode}: preserve explicit defaults`)
+      assert.equal(draftPreferences(catalog, [{ kind: 'resource', id: key, enabled: !enabled }]).enabled[key], !enabled, `${mode}: a draft can override its own choice`)
+      assert.equal(catalog.resourcePreferences.enabled[key], enabled, 'draft changes leave global defaults intact')
+    }
+  }
+})
+test('a remembered credential resolves the tool catalog without enabling the draft', () => {
   const catalog = fixture()
   catalog.resourcePreferences.connector_bindings = { connector: 'b' }
   const prefs = draftPreferences(catalog, [])
-  assert.equal(prefs.enabled['mcp/server/connector'], true)
+  assert.equal(prefs.enabled['mcp/server/connector'], false)
   const row = toolChoices(catalog, prefs).connections[0]
   assert.equal(row.credential.selectedId, 'b'); assert.equal(row.issue, undefined)
   assert.deepEqual(row.tools.map((t: any) => t.name), ['b_read'])
@@ -85,6 +103,7 @@ test('stale credential inventories cannot cross selections, and revoked bindings
 })
 test('an active expert shows resolved tool scope and keeps required connections enabled', () => {
   const catalog = fixture(), expert = { connectors: [{ connector_id: 'connector', required: true }] }
+  catalog.resourcePreferences.enabled['mcp/server/connector'] = false
   const prefs = draftPreferences(catalog, [], expert)
   prefs.connector_bindings.connector = 'a'
   const row = toolChoices(catalog, prefs, { expert, connectors: [{ id: 'connector', credential_id: 'a', tools: [] }], snapshot: { items: [] } }).connections[0]

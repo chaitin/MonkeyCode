@@ -1,10 +1,17 @@
+/**
+ * [INPUT]: 依赖隔离的 Go runtime、控制面与引擎替身，通过公开 ACP 接口操作资源和会话。
+ * [OUTPUT]: 验证资源目录、专家依赖与显式选择下发；目录新增连接器不影响旧会话；已选连接器失效后可关闭并继续对话。
+ * [POS]: 资源协议的进程级回归；金样冻结目录与配置，新建、热更新和恢复共享选择边界。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
+import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { GATEWAY_KEY, jsonFile, type ServerResources } from '../src/control-plane.ts'
 import { expectGolden } from '../src/golden.ts'
-import { client, newSession, scenario, transcript } from '../src/harness.ts'
+import { client, newSession, prompt, scenario, transcript } from '../src/harness.ts'
 import type { Wire } from '../src/wire.ts'
 import { zip } from '../src/zip.ts'
 
@@ -141,4 +148,65 @@ test('server and local resources reach the session state and the engine configur
     engine: n.value({ created, updated }),
     server: n.value(server),
   })
+})
+
+test('new catalog connectors and their authorization issues do not block existing sessions', { timeout: 60_000 }, async (t) => {
+  const addedID = '77777777-7777-4777-8777-777777777777'
+  const { rt, cp } = await scenario(t, { resources: { connectors: [CONNECTOR_ROW] } })
+  const page = await client(rt)
+  const sessionId = await newSession(page, rt, { resourceChanges: [{ kind: 'resource', id: 'mcp/server/' + CONNECTOR, enabled: true }] })
+  const read = () => page.request<{ preferences: { enabled: Record<string, boolean> }; connectors: { id: string }[]; connectorIssues: unknown[]; error: string | null }>('_monkeyai/session/resources', { sessionId })
+  const initial = await read()
+  assert.equal(initial.preferences.enabled['mcp/server/' + CONNECTOR], true)
+
+  const added = { id: addedID, name: 'Tavily 在线搜索', ownership_type: 'system', authorization_mode: 'independent', authorization_method: 'http_header', credentials: [], tools: [] }
+  cp!.resources.connectors = [CONNECTOR_ROW, added]
+  // 控制面返回未选中连接器的阻塞问题；运行时只能采用当前会话选择的连接器及问题。
+  cp!.resources.resolve = () => ({ available: false, rules: [], skills: [], connectors: [CONNECTOR_ROW, added], issues: [{ connector_id: addedID, code: 'authorization_required', blocking: true }] })
+  const requestStart = cp!.requests.length
+  await page.request('_monkeyai/config/sync', {})
+  await settled(page, sessionId)
+
+  for (const restore of [false, true]) {
+    if (restore) await page.request('session/close', { sessionId })
+    assert.equal((await prompt(page, sessionId, 'echo:still available')).stopReason, 'end_turn')
+    const state = await read()
+    assert.deepEqual(state.preferences, initial.preferences, 'catalog refresh and restore preserve session choices')
+    assert.deepEqual(state.connectors.map((connector) => connector.id), [CONNECTOR])
+    assert.deepEqual(state.connectorIssues, [])
+    assert.equal(state.error, null)
+  }
+
+  const requests = cp!.requests.slice(requestStart).filter((request) => request.path === '/api/v1/resources/resolve')
+  assert.ok(requests.length >= 2, 'hot update and restoration both resolve resources')
+  for (const request of requests) {
+    const input = JSON.parse(request.body) as { connector_ids: string[] }
+    assert.deepEqual(input.connector_ids, [CONNECTOR], 'new connector is never sent as a session selection')
+  }
+})
+
+test('saved connector choices survive default changes and can be disabled after authorization expires', { timeout: 60_000 }, async (t) => {
+  const { rt, cp } = await scenario(t, { resources: { connectors: [CONNECTOR_ROW] } })
+  const page = await client(rt)
+  const key = 'mcp/server/' + CONNECTOR
+  const setDefault = (enabled: boolean) => page.request('_monkeyai/resources/preferences/set', { enabled: { [key]: enabled }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
+  await setDefault(true)
+  const sessionId = await newSession(page, rt)
+  await setDefault(false)
+
+  cp!.resources.connectors = [{ ...CONNECTOR_ROW, authorization_mode: 'independent', authorization_status: 'authorization_required', credentials: [], mcp_gateway: null, tools: [] }]
+  cp!.resources.resolve = () => ({ available: false, rules: [], skills: [], connectors: [], issues: [{ connector_id: CONNECTOR, code: 'authorization_required', blocking: true, detail: 'PRIVATE_RESOLUTION_DETAIL' }] })
+  await page.request('_monkeyai/config/sync', {})
+  await settled(page, sessionId)
+  await assert.rejects(prompt(page, sessionId, 'echo:blocked'), /需要配置或重新授权凭证/)
+  const blocked = await page.request<{ preferences: { enabled: Record<string, boolean> } }>('_monkeyai/session/resources', { sessionId })
+  assert.equal(blocked.preferences.enabled[key], true, 'changing defaults does not overwrite the existing session choice')
+  assert.ok(rt.logs().includes(`connector_id="${CONNECTOR}" code="authorization_required" selected=true`))
+  assert.ok(!rt.logs().includes('PRIVATE_RESOLUTION_DETAIL'), 'diagnostics omit server issue details')
+
+  await page.request('_monkeyai/session/resources/set', { sessionId, change: { kind: 'resource', id: key, enabled: false } })
+  assert.equal((await prompt(page, sessionId, 'echo:recovered')).stopReason, 'end_turn')
+  const state = await page.request<{ error: string | null; connectorIssues: unknown[] }>('_monkeyai/session/resources', { sessionId })
+  assert.equal(state.error, null)
+  assert.deepEqual(state.connectorIssues, [])
 })

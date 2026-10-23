@@ -2479,7 +2479,7 @@ test('rule default filtering includes required rules and preserves the team defa
   assert.equal(view.querySelector('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!.getAttribute('aria-checked'), 'true')
 })
 
-test('tool defaults combine remote authorization and local preferences in one personal table', async t => {
+test('tool default filtering uses explicit connector choices and local preferences', async t => {
   const data = config()
   const connection = { ownership_type: 'user', user: { id: 'me' }, authorization_mode: 'independent' }
   const credential = { id: 'credential', authorization_status: 'authorized', mcp_gateway: { url: 'https://gateway.invalid' } }
@@ -2494,12 +2494,12 @@ test('tool defaults combine remote authorization and local preferences in one pe
   assert.equal(view.querySelectorAll('table').length, 1)
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 5)
   await click(view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!)
-  assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
+  assert.equal(view.querySelectorAll('[data-resource-row]').length, 1)
   assert.ok(button('Local on', view))
-  assert.ok(button('Ready connection', view))
+  assert.doesNotMatch(view.textContent!, /Ready connection/, 'a usable credential does not put a connector into the defaults filter')
   await React.act(async () => settings.setState({ config: { ...data, resourcePreferences: { ...data.resourcePreferences, enabled: { 'mcp/server/multiple': true, 'mcp/server/ready': false } } } }))
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
-  assert.ok(button('Choose credential', view), 'an explicit preference overrides the credential-based default')
+  assert.ok(button('Choose credential', view), 'the defaults filter follows an explicit enable choice')
   assert.ok(button('Local on', view))
 })
 
