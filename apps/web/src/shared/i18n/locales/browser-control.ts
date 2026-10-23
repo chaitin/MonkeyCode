@@ -1,4 +1,11 @@
+/**
+ * [INPUT]: 无运行时依赖；文案由浏览器设置、控制面板与工具详情消费。
+ * [OUTPUT]: 导出 browserControlZh 与 browserControlEn。
+ * [POS]: 浏览器界面的中英文词表，统一连接、权限和页面操作反馈。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export const browserControlZh = {
+  resetSitePermissions: '重置网站权限', sitePermissionsHint: '清除当前账号在内置浏览器中保存的网站权限选择。刷新网页后，网站再次申请时会重新询问；Chrome / Edge 的权限不受影响。', sitePermissionsReset: '网站权限选择已重置，请刷新网页后重试', sitePermissionsResetFailed: '重置网站权限失败，请重试',
   title: '系统浏览器', embedded: '百智办公浏览器', cloud: '云浏览器', cloudSoon: '云浏览器即将推出', panelTitle: '让 AI 帮你操作网页', hint: '百智办公可以在你的 Chrome 或 Edge 中查看网页、点击和填写内容，沿用已登录的账号。',
   embeddedHint: '在应用内打开网页或预览本地项目；登录状态与 Chrome / Edge 独立。',
   setupTitle: '先连接你的浏览器', setupHint: '首次使用需要安装百智办公浏览器扩展。设置一次，以后打开浏览器就能用。',
@@ -57,6 +64,7 @@ export const browserControlZh = {
   },
 }
 export const browserControlEn = {
+  resetSitePermissions: 'Reset website permissions', sitePermissionsHint: 'Clear saved website permission choices for this account in the built-in browser. Reload the page to request permission again. Chrome and Edge permissions are unaffected.', sitePermissionsReset: 'Website permission choices reset. Reload the page and try again.', sitePermissionsResetFailed: 'Could not reset website permissions. Try again.',
   title: 'System browser', embedded: 'MonkeyAI browser', cloud: 'Cloud browser', cloudSoon: 'Cloud browser is coming soon', panelTitle: 'Let AI work in your browser', hint: 'MonkeyAI can read pages, click and fill in forms in your Chrome or Edge, using your signed-in accounts.',
   embeddedHint: 'Open websites or preview local projects here. Sign-ins are separate from Chrome / Edge.',
   setupTitle: 'Connect your browser first', setupHint: 'Install the MonkeyAI Browser extension once. After setup, keep your browser open to use it.',

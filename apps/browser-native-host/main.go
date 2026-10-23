@@ -25,8 +25,8 @@ import (
 var allowedExtensionIDs = "libpbmcohgkicjmbieofcjgkkgpdgfje"
 var componentVersion = "1.0.0"
 
-// Must match BROWSER_PROTOCOL_VERSION: the desktop refuses a helper it cannot talk to.
-const protocolVersion = 3
+// 与 BROWSER_PROTOCOL_VERSION 同步；不兼容组件不能建立桥接。
+const protocolVersion = 4
 const maxFrame = 256 * 1024
 
 type envelope struct {

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖共享主题变量与 BrowserControl 的样式类。
+ * [OUTPUT]: 提供浏览器安装步骤、设置、页面状态与操作区样式。
+ * [POS]: 浏览器用户控制界面的局部样式，不改变网页内容或工具行为。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* 面板正文与其它面板同档；URL、状态角标、提示这类附属信息才降到 12 */
 .browser-control-panel { padding: 14px 12px; display: flex; flex-direction: column; gap: 16px; height: 100%; min-width: 0; overflow: auto; font-size: var(--text-sm); }
 .browser-control-panel > * { flex-shrink: 0; }

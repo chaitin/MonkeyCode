@@ -8,6 +8,32 @@
 
 - `theme-background.browser.mjs`：真实工作台与外观设置的无默认图片、本地上传/重新编码/尺寸限制、完整缩略图与大图查看、25%/3px 默认值、取景界面已移除、新旧图片与窗口变化始终居中等比铺满、重开恢复、异常图片与写入失败回退；中英文明确的删除按钮，验证删除清空偏好/缩略图/壳层壁纸参数，重开不恢复图片。覆盖四种主题与跟随系统、首页/普通/设计会话和窄窗；打开设置及关闭嵌套大图后，跨标题栏逐像素对比无色带（每通道至多一级合成舍入），视觉遮罩完整覆盖窗口而交互区域仍让开标题栏，不扩大原生拖动范围。验证配色令牌不变、圆角内画布及工具栏逐像素一致（排除圆角外壳层和 2px 抗锯齿边缘）、处理不访问外部网络，截图保存临时目录，滑杆异常同时保存页面和弹窗诊断。复用 `session-controls-preview.html?background` 启用真实主题层。
 
+- `canvas-wheel.test.ts`：验证画布滚轮的目标归属与嵌入内容隔离。
+- `composer-geometry.test.ts`：验证创建、缩放和适配视口时为输入框与工具栏预留空间。
+- `design-canvas-media-project.test.ts`：验证真实画布拖入素材保留原节点，并支持撤销。
+- `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。
+- `design-resource-media.test.ts`：验证素材 URL 保留快照身份，且不重复附加访问令牌。
+- `image-sequence.test.ts`：验证图片序列排序、画幅、裁剪和播放时刻计算。
+- `image-sequence-interactions.test.ts`：验证拖入图片、GIF 展开确认、序列编辑与撤销。
+- `image-sequence-player.test.ts`：验证悬停播放、手动暂停、循环次数与沉浸播放。
+- `media-project-effect-application.test.ts`：验证效果双击与拖放应用，拒绝锁定轨道与非法载荷。
+- `media-project-effect-player.test.ts`：验证 GPU 效果初始化、暂停重绘与解码器复用。
+- `media-project-effect-previews.test.ts`：验证效果卡片共享实际素材取帧，取消过期请求并显示失败。
+- `media-project-transition-interactions.test.ts`：验证转场拖放、类型替换、时长编辑、删除与锁定。
+- `media-project-transition-previews.test.ts`：验证转场预览使用裁剪边界帧，迟到帧不覆盖新片段。
+- `media-project-transition-rendering.test.ts`：验证切点两侧播放与逐帧导出的素材时间、透明度及变换。
+- `model-dialog-preview.html`：加载模型切换浏览器夹具的 HTML 入口。
+- `model-dialog-preview.tsx`：以隔离运行时挂载真实模型表单与生产样式，不保存真实配置。
+- `model-dialog.browser.mjs`：验证真实浏览器的模型指针与键盘切换，不重建弹窗或重启遮罩动画。
+- `production-continuity-review.test.ts`：验证历史首帧复核与付款问题不再解锁生成，保留已有记录。
+- `production-duration-review.test.ts`：验证片长与稿件确认界面的行为。
+- `production-frame-capture.test.ts`：验证修订取帧保留真实源时间，拒绝静默截断。
+- `production-manuscript-tools.test.ts`：验证稿件操作使用目标任务与创作上下文。
+- `production-segment-start.test.ts`：验证历史分段起始入口不因连续性记录恢复执行。
+- `production-video-tail.browser.mjs`：以本地合成 MP4 验证裁剪尾帧、实际入点与素材过短拒绝。
+- `text-preview.test.ts`：验证文本预览只读、内容更新与画布快捷键隔离。
+- `thought-preview.test.ts`：验证思考预览保留最新内容、去除 Markdown 标记并按显示宽度截断。
+
 - `tool-call-app-preview.html` / `tool-call-app-preview.tsx`：实际会话、详情、目录组件与生产样式的本地验收入口；隔离运行时与示例数据，支持会话记录、长名、目录、复杂参数、后台命令审批及深浅主题。
 - `tool-call-preview.html` / `tool-call-preview.tsx` / `tool-call-preview.css`：工具调用展示的独立交互 demo；共享字体、主题与折叠组件。工具条目在所有宽度下保持单行，长名中间省略并保留操作尾部，完整原名用于悬停、详情与复制，不生成翻译或调用别名；详情内的原名也保持单行，可横向滚动。展开优先显示命令与结果，输出区提供一个图标复制入口，来源、耗时、说明与原始参数放进次级「调用详情」。授权前直接展示完整命令和工作目录。支持 `?open=test` 定位展开、`?scene=names` 查看截图中的长工具名、复杂参数、模拟重试/授权/停止及深浅主题和窄屏预览；所有数据与操作仅在页面内，不连接真实账号或执行工具。
 - `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
@@ -112,7 +138,7 @@
 - `branding.test.ts`：验证品牌请求合并、服务器隔离、防抖、失败立即重试、网络恢复与标题同步。
 - `browser-control-preview.html`：系统浏览器连接界面预览的 HTML 入口。
 - `browser-control-preview.ts`：装配浏览器连接界面预览；经 MCP 提供会话状态和变化通知，ACP 提供资源开关。显式打开个人浏览器面板，不跟随内置浏览器默认值。
-- `browser-control-ui.test.ts`：安装引导不误报连接；内置页无需注册原生扩展或连接扩展即可暂停/恢复、确认未知结果及重启会话开关，隐藏不支持的聚焦操作；混合页面按来源分别约束恢复，内置可用不放开断连扩展页。
+- `browser-control-ui.test.ts`：验证当前账号网站权限重置及成功、失败反馈；安装引导不误报连接；内置页无需注册原生扩展或连接扩展即可暂停/恢复、确认未知结果及重启会话开关，隐藏不支持的聚焦操作；混合页面按来源分别约束恢复，内置可用不放开断连扩展页。
 - `delivery-preview.test.ts`：预览入口注册、注销及旧画布清理不覆盖当前入口；交付内容缓存由桌面端内容校验与真实 Electron 冒烟覆盖。
 - `browser-export-pptx.test.ts`：生成与预览保留排版报告，不静默回退未检查的生成；下载只调用独立保存接口，保留选址取消、文件缺失错误，不调用清单准备、导出或校验。图片/可编辑引擎对超限图片使用受保护文件链接，链接失败明确终止；只有用户显式选择图片版才走不可编辑浏览器路径。
 - `pptx-layout-repair.test.ts`：整稿最多三轮修复，等待实际批次完成再复检，传回最终报告与文件摘要；校对结束不冒充检查通过，无有效修改、取消和修复失败及时停止。

@@ -7,10 +7,10 @@
 import { EventEmitter } from 'node:events'
 import { BROWSER_BUILTIN_CONNECTION_ID, BrowserControlError, browserOrigin, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserListedTab, type BrowserScope, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import { BrowserPageController, type Cdp } from '../../../../browser-extension/src/page.ts'
-import { embeddedBrowserPages } from './research.ts'
+import { embeddedBrowserPages, closeEmbeddedBrowserPage } from './research.ts'
 
 export const EMBEDDED_CONNECTION = BROWSER_BUILTIN_CONNECTION_ID
-export const EMBEDDED_TOOLS: BrowserToolName[] = ['browser_tabs', 'browser_snapshot', 'browser_screenshot', 'browser_navigate', 'browser_click', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_frames', 'browser_dialogs', 'browser_handle_dialog', 'browser_file_inputs', 'browser_upload', 'browser_upload_files']
+export const EMBEDDED_TOOLS: BrowserToolName[] = ['browser_tabs', 'browser_close_tab', 'browser_snapshot', 'browser_screenshot', 'browser_navigate', 'browser_click', 'browser_hover', 'browser_drag', 'browser_select', 'browser_read', 'browser_evaluate', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_frames', 'browser_dialogs', 'browser_handle_dialog', 'browser_file_inputs', 'browser_upload', 'browser_upload_files']
 export interface EmbeddedBrowserControl {
   readonly connectionId: string
   readonly tools: BrowserToolName[]
@@ -122,6 +122,12 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
     if (request.kind !== 'execute' || !this.tools.includes(request.tool)) throw new BrowserControlError('unsupported_capability')
     // 关闭面板后仍使用同一个已授权页面；页面被关闭/换会话则不能重新创建或串用。
     if (!this.pagesFor(scope).some(page => page.contents.id === entry!.controller.tabId)) throw new BrowserControlError('tab_not_granted')
+    if (request.tool === 'browser_close_tab') {
+      const page = await entry.controller.prepareCommand(request.tool, request.revision, request.deadline, options.signal ?? new AbortController().signal)
+      if (!closeEmbeddedBrowserPage(scope, entry.controller.tabId)) throw new BrowserControlError('tab_not_granted')
+      this.release(id)
+      return { page, data: { closed: true } }
+    }
     if (request.expiresAt !== undefined) entry.controller.renew(request.expiresAt, request.revision)
     const signal = AbortSignal.any([options.signal ?? new AbortController().signal, AbortSignal.timeout(Math.max(1, Math.min(options.timeoutMs ?? 30_000, request.deadline - Date.now())))])
     return entry.controller.execute(request.tool, request.args, request.revision, request.deadline, signal, request.files)

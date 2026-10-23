@@ -6,14 +6,15 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BROWSER_AGENT_TOOL_NAMES, BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BROWSER_TOOLS, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
+import { readFileSync } from 'node:fs'
+import { BROWSER_AGENT_TOOL_NAMES, BROWSER_EXTENSION_TOOL_NAMES, BROWSER_FRAME_LIMIT, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BROWSER_URL_LIMIT, BROWSER_TOOLS, BrowserMessageReader, browserCapabilities, browserMessageFrames, browserOrigin, negotiateBrowserProtocol, parseBrowserTool } from '@monkeyai/protocol/browser'
 
-test('tool input cannot introduce an identity or executable expression', () => {
+test('观察工具参数不能注入身份或脚本，脚本使用独立交互工具', () => {
   for (const field of ['sessionId', 'accountId', '_meta', 'script', '__proto__']) {
     const args = JSON.parse(JSON.stringify({ tabId: 't1' }).slice(0, -1) + `,"${field}":"evil"}`)
     assert.throws(() => parseBrowserTool('browser_snapshot', args), /invalid_browser_arguments/)
   }
-  assert.throws(() => parseBrowserTool('browser_press_key', { tabId: 't', snapshotId: 's', key: 'Meta+Q' }))
+  assert.equal(parseBrowserTool('browser_press_key', { tabId: 't', snapshotId: 's', key: 'Control+z' }).args.key, 'Control+z')
   assert.throws(() => parseBrowserTool('browser_wait', { tabId: 't', condition: 'text', value: 'ok', timeoutMs: Infinity }))
   assert.throws(() => parseBrowserTool('browser_builtin_open', { url: 'file:///etc/passwd' }), /invalid_browser_url/)
   assert.deepEqual(parseBrowserTool('browser_research', { queries: ['a', 'b', 'c'] }).args, { queries: ['a', 'b', 'c'] })
@@ -30,6 +31,11 @@ test('tool input cannot introduce an identity or executable expression', () => {
   for (const name of ['browser_research', 'browser_builtin_open']) {
     assert.equal(Object.hasOwn(BROWSER_TOOLS.find(tool => tool.name === name)!.inputSchema.properties, 'visible'), false)
   }
+})
+
+test('原生桥接与扩展、桌面使用同一协议版本', () => {
+  const native = readFileSync(new URL('../../browser-native-host/main.go', import.meta.url), 'utf8')
+  assert.equal(Number(native.match(/const protocolVersion = (\d+)/)?.[1]), BROWSER_PROTOCOL_VERSION)
 })
 
 test('origin matching retains scheme and port and rejects credentials and non-web schemes', () => {
@@ -73,4 +79,26 @@ test('mixed component versions negotiate only the shared protocol and explicitly
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_research'), false)
   assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_builtin_open'), false)
   for (const value of [null, 'browser_click', [null], ['browser.evaluate'], new Array(129).fill('browser_tabs')]) assert.throws(() => browserCapabilities(value), /invalid_browser_capabilities/)
+})
+
+test('任务输入支持单条检索、长表单和绝对路径上传，保留参数身份边界', () => {
+  assert.deepEqual(parseBrowserTool('browser_research', { queries: ['one focused query'] }).args.queries, ['one focused query'])
+  const target = { tabId: 't', snapshotId: 's', ref: 'e1' }
+  assert.equal(String(parseBrowserTool('browser_fill', { ...target, text: 'x'.repeat(65536) }).args.text).length, 65536)
+  for (const path of ['/tmp/report.txt', 'C:\\reports\\report.txt']) assert.deepEqual(parseBrowserTool('browser_upload', { ...target, paths: [path] }).args.paths, [path])
+  for (const args of [{ ...target }, { ...target, paths: ['relative.txt'] }, { ...target, paths: ['/tmp/a'], fileIds: ['f'] }]) assert.throws(() => parseBrowserTool('browser_upload', args), /invalid_browser_arguments/)
+  assert.equal(BROWSER_EXTENSION_TOOL_NAMES.includes('browser_recover'), false)
+  assert.equal(BROWSER_AGENT_TOOL_NAMES.includes('browser_recover'), true)
+})
+
+test('完整中文查询编码后的 URL 仍可导航、打开和下载；超出共享上限则拒绝', () => {
+  const query = '中'.repeat(4096)
+  parseBrowserTool('browser_research', { queries: [query] })
+  const url = 'https://www.baidu.com/s?wd=' + encodeURIComponent(query)
+  for (const name of ['browser_navigate', 'browser_builtin_open', 'browser_open_tab', 'browser_download']) {
+    const args = name === 'browser_navigate' || name === 'browser_download' ? { tabId: 'tab', url } : { url }
+    assert.equal(parseBrowserTool(name, args).args.url, url)
+    assert.throws(() => parseBrowserTool(name, { ...args, url: 'https://example.com/' + 'x'.repeat(BROWSER_URL_LIMIT) }), /invalid_browser_arguments/)
+  }
+  assert.throws(() => browserOrigin('https://example.com/' + '中'.repeat(BROWSER_URL_LIMIT / 3)), /invalid_browser_url/)
 })

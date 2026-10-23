@@ -16,7 +16,7 @@ pnpm dev
 
 `pnpm dev` 会准备开发版扩展和 native host。单独准备可以使用 `pnpm browser:prepare:dev`。
 
-修改扩展源码后重新构建，并在浏览器扩展管理页重新加载扩展。native host 异常退出时可在设置的「连接管理」中点击「重新连接」重启连接组件。
+当前桥接协议为 4，Desktop、helper 和扩展须同步更新。修改扩展源码后重新构建，并在浏览器扩展管理页重新加载扩展。native host 异常退出时可在设置的「连接管理」中点击「重新连接」重启连接组件。
 
 工作区「浏览器 → 系统浏览器」和「设置 → 浏览器」使用相同的连接引导：
 
@@ -36,40 +36,53 @@ pnpm dev
 
 对话默认带上 `monkeyai_browser`，不需要任何开启动作；手动关掉过浏览器工具的对话保持关闭。浏览器里任何一个页面的内容都可能左右 Agent 的下一步——页面文本始终按外部数据处理，但没有 origin 围栏，页面卡片上的暂停和停止使用是随时可用的刹车。
 
-工作区不提供手动选择上传文件的入口；协议中的上传工具仍只接受宿主预先暂存的文件句柄。下载管理需先在扩展 popup 授予下载管理权限；只跟踪工具发起的下载。
+上传工具接受执行设备的绝对路径，也接受已暂存的文件句柄。Agent 生成的文件可直接上传，无需手动选择。宿主先复制文件并校验内容。文件选中后，成功或结果未知的操作保留副本到页面关闭或解除控制，供网页稍后提交；确定失败的路径上传立即回收。下载管理需先在扩展 popup 授予下载权限；只跟踪工具发起的下载。
 
-浏览器面板不单独切换审批模式，沿用对话输入框中的「自动」或「免审批」设置。历史 `default` 模式仍由运行时兼容。`auto` 和 `bypassPermissions` 都不能绕过页面控制状态、暂停状态或结果待核对状态。当前引擎的 `plan` 模式不开放浏览器 MCP 工具。
+浏览器面板不单独切换审批模式，沿用对话输入框中的「自动」或「免审批」设置。历史 `default` 模式仍由运行时兼容。`auto` 和 `bypassPermissions` 都不能绕过页面控制状态、暂停状态或结果待核对状态。宿主在 `plan` 模式允许观察工具，拒绝交互工具；引擎自身的 MCP 权限判断仍可能阻止调用，不能据此宣称整个引擎已支持计划模式浏览器。
 
 ## 当前代码能力与范围
 
 | 工具 | 行为 |
 |---|---|
-| `browser_tabs` | 列出浏览器里所有 http(s) 标签页；列出不等于接管 |
+| `browser_tabs` | 列出外部浏览器 HTTP(S) 标签页，以及本会话的内置前台页、后台页和原生弹窗；列出不等于接管 |
 | `browser_snapshot` | 主 frame 或指定 frame 的可访问性结构、自定义点击目标、元素引用和截断标记 |
 | `browser_screenshot` | 页面 JPEG、给模型的 MCP image block、可回看的产物 |
 | `browser_navigate` | 导航到任意 http(s) 地址，复用浏览器 Cookie |
-| `browser_click` | 校验观察过的节点、名称、可见性和遮挡后派发点击；原生语义目标同时校验角色 |
-| `browser_fill` | 普通文本控件输入；返回是否与期望文本相符，不回传字段内容 |
-| `browser_press_key` | 枚举的页面按键，包含 Enter、Tab、方向键和全选 |
+| `browser_click` / `browser_hover` / `browser_drag` | 校验节点后点击、悬停或拖到同 frame 的另一元素；点击支持右键、中键和双击 |
+| `browser_fill` / `browser_select` | 填写文本、密码、日期、时间等控件，或按值选择原生下拉选项；返回值匹配结果 |
+| `browser_press_key` | 字符、功能键和组合键；`Mod` 对应当前平台的 Command 或 Control |
 | `browser_scroll` | 有限距离滚动及观察到的位置 |
 | `browser_wait` | 等待页面就绪、文本或 URL 片段，最多 30 秒 |
-| `browser_open_tab` / `browser_close_tab` / `browser_focus_tab` | 新开一个属于本对话的页、关闭本对话开的页、将页面置前 |
+| `browser_open_tab` / `browser_close_tab` | 在外部浏览器新开页面；关闭已接管的外部或内置页面，包含用户原先打开的页面 |
 | `browser_frames` | frame 关系和文档句柄，包含 OOPIF |
 | `browser_dialogs` / `browser_handle_dialog` | 观察并接受 / 拒绝指定 JS dialog |
-| `browser_upload_files` / `browser_file_inputs` / `browser_upload` | 查询用户选择的文件、观察文件控件并设置这些文件 |
+| `browser_upload_files` / `browser_file_inputs` / `browser_upload` | 查询暂存文件、观察文件控件，并上传绝对路径或文件句柄指定的文件 |
 | `browser_download` / `browser_downloads` / `browser_cancel_download` | 发起、跟踪和取消本对话为该页发起的下载 |
+| `browser_read` | 不导航，按偏移连续读取当前页面或 frame 正文 |
+| `browser_evaluate` | 在页面隔离上下文执行脚本；正常返回 JSON 值，遇到 JS dialog 返回待处理状态 |
+| `browser_recover` | 观察未知结果后恢复后续操作，不重放原动作 |
 
-扩展相关工具共 21 个。源码包含主 frame、Shadow DOM、iframe/OOPIF、dialog 和文件传输实现，兼容性与故障验收逐项进行。网页弹出的新页就是普通标签页，出现在 `browser_tabs` 里。坐标工具和 Safari / Firefox 支持属于后续设计。同一 Agent MCP 另有 `browser_research` 和 `browser_builtin_open` 两个工具，用桌面内置浏览器检索或读取网页，不进入扩展能力协商。这两个工具只在后台加载和读取页面，不挂到窗口上，因此不会把用户正在输入的键盘焦点交给不可见的页面；用户打开浏览器面板时页面才挂载显示。
+`browser_research`、`browser_builtin_open` 和 `browser_recover` 在宿主执行，不进入扩展能力协商。各标签页的 `tools` 返回实际可用能力。`browser_focus_tab` 仅供用户界面调用，Agent 不控制面板显隐或系统焦点。
+
+脚本打开 JS dialog 时，`browser_evaluate` 返回 `executionPending: true` 和 dialog。调用 `browser_handle_dialog` 后，原脚本继续执行；不要重放脚本。若先前操作已进入结果未知状态，仍可观察并处理 dialog，再取得新快照并调用 `browser_recover`。用户主动暂停时，交互仍需先由用户恢复。
+
+内置浏览器与扩展复用页面执行器。网页弹出的新页出现在 `browser_tabs` 中；内置弹窗保留 `window.opener` 和原分区，不把父页面改成弹窗地址。后台父页产生的弹窗保持隐藏。网站申请摄像头、麦克风、定位等权限时，宿主首次询问并按账号和网站记住选择；可在设置中点击「重置网站权限」，刷新网页后重新申请。重置仅作用于当前登录账号，旧弹窗的迟到选择不会重新写回；全屏、指针锁定和已净化的剪贴板写入直接允许。系统授权和网站自身要求仍生效。
+
+检索支持一至八条查询，每条最多 4,096 字符，默认百度，可选择 Bing 或 Google；不再要求至少三条或固定查询策略。URL 在参数、宿主和扩展共用 65,536 字符上限，覆盖中文查询编码后的地址。打开正文默认返回 32,768 字符，并提供 `total`、`truncated` 和 `nextOffset`，可用 `browser_read` 连续读取。后台页面不挂载到工作台；只有用户显示面板才挂载。Safari / Firefox 与屏幕坐标工具仍未提供。
 
 自定义 `div/span` 菜单缺少 ARIA 角色时，快照会根据 DOM 点击监听器或 `cursor: pointer` 补充 `clickable` 引用。补充目标限定在当前 frame，每次最多检查 200 个，超过上限会报告截断。手形光标是候选线索，不保证业务操作成功；点击仍需 `snapshotId + ref`，并复核同一节点的文字、可见性、禁用状态和遮挡。普通正文不会仅因含有目标文字就获得引用。
 
 候选具有可见名称后才去除重复祖先，无名装饰图标不会挤掉菜单引用。快照达到 1000 个节点或 60 KiB 节点正文上限时，优先裁减没有引用的正文，并记录 `omitted`。元素状态检查沿 Shadow DOM 宿主和插槽向上检查禁用、隐藏及 inert 状态。
 
-密码输入和验证码由用户接管。扩展默认不返回输入框值，密码字段不产生可填写引用。页面文本作为外部数据处理；工具不接受任意 JS、CDP 方法、Cookie 导出或模型指定的会话身份。
+密码框有可填写引用，允许按任务需要输入密码或验证码。普通表单值会进入快照，密码值在普通快照中省略，并标记 `protected`。这不是对截图、页面正文或显式脚本读取的通用脱敏承诺。
 
-按键和文本输入会检查实际焦点所在的 frame、Shadow DOM 和控件类型。网页脚本把焦点移到未授权 iframe 或密码框时会阻止输入；填写目标被换走时不会继续把文字写入其它控件。
+`ref` 是当前快照中的顺序编号，如 `e1`，不是随机数或永久元素 ID。随机 `snapshotId` 区分快照；每个 frame 分别保留最近一份快照。观察另一个 frame 或普通滚动不会直接废弃原引用。同 frame 重新快照、文档变化或暂停会使对应旧引用失效；操作前仍校验节点身份和当前状态。
 
-输入命令完成不等于业务提交成功。连接丢失且无法确定交互结果时，页面进入「等待核对结果」，后续交互停止。用户核对页面后再恢复，不能自动重放提交。
+`browser_evaluate` 支持页面隔离上下文中的 JavaScript 和 Promise，可访问 DOM，但不共享网页脚本的全局变量。取消只停止等待，无法撤销已经发生的脚本副作用。工具不接受任意 CDP 方法或模型自报的会话身份。
+
+按键和文本输入会检查实际焦点所在的 frame、Shadow DOM 和控件类型。网页脚本把填写焦点移到其它控件时会阻止继续输入；按键仍检查实际 frame 和控件，密码框不再被单独禁止。
+
+输入命令完成不等于业务提交成功。连接丢失且无法确定交互结果时，页面进入「等待核对结果」，后续交互停止。Agent 可先取新快照核对，再用 `browser_recover` 提交该快照和原操作 ID 以继续；恢复不会重放原动作。用户暂停或接管后，Agent 不能自行解除。用户也可通过界面核对恢复。
 
 ## 实现与生命周期
 
@@ -113,9 +126,11 @@ macOS / Linux 注册到用户级 Chrome 和 Edge NativeMessagingHosts；Windows 
 
 浏览器操作记录归 main 管理，路径为 `profiles/<accountId>/browser/sessions/<sessionId>/`。`operations.jsonl` 记录 intent、结果、拒绝及不确定状态；`artifacts/` 存放页面结构和截图。删除墓碑保存在 `browser/deleted.jsonl`，防止在途操作重新创建已删除记录。
 
-页面元素引用、控制状态和列出的标签页句柄只在内存中存在。单截图上限 2 MiB，单结构产物上限 128 KiB，每账号浏览器产物总量上限 256 MiB；清理旧产物后仍保留操作摘要。引擎自己的会话历史可能同时保存工具内容及图片，该配额只约束宿主产物。
+页面元素引用、控制状态和列出的标签页句柄只在内存中存在。授权以连接和会话生命周期为准，`expiresAt: 0` 表示不按空闲时长到期；不再有 30 分钟空闲和 8 小时总时长限制。单截图上限 2 MiB，单结构产物上限 128 KiB，每账号浏览器产物总量上限 256 MiB；清理旧产物后仍保留操作摘要。引擎自己的会话历史可能同时保存工具内容及图片，该配额只约束宿主产物。
 
-上传副本保存在会话 `uploads/` 下，单文件 64 MiB、每授权最多 10 个有效文件、每账号暂存 256 MiB，句柄有效期 15 分钟。过期、撤权和重启后自动回收副本，在途操作用租约保护文件。解除页面控制会取消可管理的未完成任务下载，已完成文件保留；下载权限被用户撤销时需在浏览器管理，或恢复权限后重试清理。发现下载跳转到未授权来源时，禁止回传文件路径并取消仍在进行的下载；这不等于跳转前的网络拦截。
+上传副本保存在会话 `uploads/` 下，单文件 64 MiB、每授权最多 10 个有效暂存句柄、每账号暂存 256 MiB。手动暂存句柄有效期 15 分钟；已选进网页的副本保留到页面关闭或解除控制，句柄过期只停止复用。未选中的副本到期回收，确定失败的路径上传立即回收。撤权和重启回收副本，在途操作用租约延后删除。
+
+解除页面控制会取消可管理的未完成任务下载，已完成文件保留；下载权限被用户撤销时需在浏览器管理，或恢复权限后重试清理。发现下载跳转到未授权来源时，禁止回传文件路径并取消仍在进行的下载；这不等于跳转前的网络拦截。
 
 验证命令：
 
@@ -128,4 +143,6 @@ pnpm browser:smoke
 
 独立的真实引擎测试验证 MCP 图片进入模型消息、可信工具调用 ID 与历史关联、凭据不落盘；Runtime 测试验证创建、取消、模式变化、重启、恢复和删除。Go helper 测试覆盖 framing 与 origin 校验，真实进程测试覆盖 Native Messaging 双向通信和关闭。
 
-CI 安装 Chrome for Testing，执行端到端验证并保存截图。本轮 macOS arm64 验收通过 791 项 Node 测试、Go helper 测试、真实 Electron Runtime 检查，以及 Chrome for Testing 152.0.7977.75 / Edge 148.0.3967.70 的全部工具与控制界面测试。已构建 `apps/desktop/dist/mac-arm64/MonkeyAI.app` 并核对资源和 fuses；Windows / Linux helper 交叉编译通过，注册逻辑由平台参数测试覆盖，系统级安装/签名仍由对应平台发布流程验证。
+CI 安装 Chrome for Testing，执行端到端验证并保存截图。2026-09-17 的 macOS arm64 历史验收通过 791 项 Node 测试、Go helper 测试、真实 Electron Runtime 检查，以及 Chrome for Testing 152.0.7977.75 / Edge 148.0.3967.70 的全部工具与控制界面测试。已构建 `apps/desktop/dist/mac-arm64/MonkeyAI.app` 并核对资源和 fuses；Windows / Linux helper 交叉编译通过，注册逻辑由平台参数测试覆盖，系统级安装/签名仍由对应平台发布流程验证。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 protocol/browser 的 URL 校验与错误；通过注入的 Cdp 读取 frame 和 DOM。
- * [OUTPUT]: 导出 Cdp、FrameTree、Frame 与 BrowserFrames，提供文档句柄、隔离上下文和坐标转换。
+ * [OUTPUT]: 导出 Cdp、FrameTree、Frame 与 BrowserFrames，提供文档句柄、隔离上下文和目标 CDP 会话坐标。
  * [POS]: page 的 frame 基础层；统一主文档、同进程 iframe 与 OOPIF 的文档身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -101,15 +101,17 @@ export class BrowserFrames {
     }
     return frame.contextId
   }
-  /** Convert viewport coordinates through each iframe and reject occluded or rotated owners. */
-  async rootPoint(frame: Frame, point: { x: number; y: number }): Promise<{ x: number; y: number }> {
+  /** 校验全部父 frame 的遮挡；输入坐标停在当前 CDP 会话的根 frame。 */
+  async inputPoint(frame: Frame, point: { x: number; y: number }): Promise<{ x: number; y: number }> {
     let current = frame, result = point
+    let input: { x: number; y: number } | undefined
     const seen = new Set<string>()
     while (current.parentId) {
       if (seen.has(current.id)) throw new BrowserControlError('stale_ref')
       seen.add(current.id)
       const parent = this.entries.get(current.parentId)
       if (!parent) throw new BrowserControlError('stale_ref')
+      if (parent.sessionId !== frame.sessionId && !input) input = { ...result }
       const { backendNodeId } = await this.cdp.send<{ backendNodeId: number }>(this.tabId, 'DOM.getFrameOwner', { frameId: current.id }, parent.sessionId)
       await this.cdp.send(this.tabId, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }, parent.sessionId)
       const { object } = await this.cdp.send<{ object: { objectId?: string } }>(this.tabId, 'DOM.resolveNode', { backendNodeId, executionContextId: await this.world(parent) }, parent.sessionId)
@@ -125,6 +127,6 @@ export class BrowserFrames {
       } finally { await this.cdp.send(this.tabId, 'Runtime.releaseObject', { objectId: object.objectId }, parent.sessionId).catch(() => {}) }
       current = parent
     }
-    return result
+    return input ?? result
   }
 }

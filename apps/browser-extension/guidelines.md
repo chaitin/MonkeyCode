@@ -4,7 +4,7 @@
 
 Chrome / Edge MV3 扩展通过 Native Messaging 接收桌面命令。
 工具契约来自 `packages/protocol/src/browser.ts`。
-扩展通过 CDP 执行命令，不接受模型提供的脚本。
+扩展通过 CDP 执行命令；`browser_evaluate` 接受脚本，在页面隔离上下文执行。
 
 成员清单：
 

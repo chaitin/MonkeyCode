@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、本地 HTTP fixture、esbuild 与工作区 Playwright；需要 Chrome 或指定浏览器路径。
- * [OUTPUT]: 验证真实 CDP 中自定义菜单、快照预算、引用失效、OOPIF 与 Shadow DOM 祖先状态。
+ * [OUTPUT]: 验证真实 CDP 的密码与表单、正文与搜索提取、键鼠与脚本、快照预算、跨 frame 引用和 OOPIF 输入路由。
  * [POS]: 页面执行器的浏览器回归；加载按扩展目标构建的代码，覆盖替身测试无法验证的浏览器行为。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
+import { readSearchContent } from '../src/content.ts'
 
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 body { margin: 20px; font: 16px sans-serif; }
@@ -60,7 +61,7 @@ after(async () => {
   if (server) await new Promise(resolve => server.close(resolve))
 })
 
-async function fixture(t) {
+async function fixture(t, mac) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   t.after(() => context.close())
   const page = await context.newPage()
@@ -73,11 +74,14 @@ async function fixture(t) {
     send: async (_tabId, method, params, sessionId) => {
       const target = sessionId ? childSessions.get(sessionId) : session
       assert.ok(target, '未知 CDP 会话：' + sessionId)
-      if (method.startsWith('Input.')) inputs.push({ method, params })
+      if (method.startsWith('Input.')) inputs.push({ method, params, sessionId })
       return target.send(method, params)
     },
   }
-  const controller = new BrowserPageController(cdp, { id: 'grant', tabId: 1, revision: 1, expiresAt: Date.now() + 60_000 })
+  const controller = new BrowserPageController(cdp, { id: 'grant', tabId: 1, revision: 1, expiresAt: Date.now() + 60_000 }, mac)
+  page.on('dialog', () => {})
+  session.on('Page.javascriptDialogOpening', event => controller.openDialog(event))
+  session.on('Page.javascriptDialogClosed', () => controller.closeDialog())
   await controller.initialize()
   const execute = (tool, args = {}) => controller.execute(tool, { tabId: 'tab', ...args }, 1, Date.now() + 10_000, new AbortController().signal)
   const snapshot = async args => (await execute('browser_snapshot', args)).data
@@ -91,7 +95,7 @@ async function fixture(t) {
     childSessions.set(id, await context.newCDPSession(frame))
     await controller.attachedFrame(id)
   }
-  return { page, execute, snapshot, reference, inputs, attachFrame }
+  return { page, controller, execute, snapshot, reference, inputs, attachFrame }
 }
 
 test('无角色的顶部导航和侧边菜单获得引用，原生按钮和输入继续可用', async t => {
@@ -108,11 +112,15 @@ test('无角色的顶部导航和侧边菜单获得引用，原生按钮和输�
   for (const label of ['普通正文', '隐藏菜单', '透明菜单']) assert.ok(!observed.nodes.some(node => node.name === label && node.ref), label)
   assert.ok(!observed.nodes.some(node => node.role === 'clickable' && node.name === '密码'), '密码框不能被 DOM 补充逻辑重新编号')
   const password = observed.nodes.find(node => node.name === '密码' && node.ref)
-  if (password) {
-    const before = f.inputs.length
-    await assert.rejects(f.execute('browser_fill', { snapshotId: observed.snapshotId, ref: password.ref, text: '禁止填写' }), /unsupported_target/)
-    assert.equal(f.inputs.length, before)
-  }
+  assert.ok(password, '密码框必须提供可填写引用')
+  assert.equal(password.protected, true)
+  assert.equal(password.value, undefined)
+  const result = await f.execute('browser_fill', { snapshotId: observed.snapshotId, ref: password.ref, text: 'user-provided-password' })
+  assert.equal(result.data.valueMatches, true)
+  assert.equal(await f.page.locator('input[type=password]').inputValue(), 'user-provided-password')
+  const filled = await f.snapshot()
+  assert.ok(!JSON.stringify(filled).includes('user-provided-password'))
+  assert.equal(filled.nodes.find(node => node.name === '普通输入' && node.ref).value, '演示内容')
   assert.ok(!JSON.stringify(observed).includes('PRIVATE-VALUE'))
   assert.ok(!observed.nodes.some(node => node.role === 'clickable' && node.name.includes('统计报表') && node.name.includes('系统设置')), '事件委托根节点不重复编号')
 })
@@ -153,7 +161,8 @@ test('关闭的 Shadow DOM 和指定 iframe 内的自定义菜单可以点击，
   assert.ok(!inside.nodes.some(node => node.name === '安全管理' && node.ref))
   await f.execute('browser_click', f.reference(inside, '框架菜单'))
   assert.deepEqual(await f.page.evaluate(() => window.clicks), ['shadow', 'frame'])
-  await assert.rejects(f.execute('browser_click', f.reference(observed, '安全管理')), /stale_ref/)
+  await f.execute('browser_click', f.reference(observed, '安全管理'))
+  assert.equal(await f.page.evaluate(() => window.clicks.at(-1)), 'security')
 })
 
 test('额外 DOM 目标达到上限时，快照明确报告截断', async t => {
@@ -232,4 +241,125 @@ test('跨进程 iframe 的自定义菜单使用自己的 CDP 会话与文档引�
   const observed = await f.snapshot({ frameId: frame.id })
   await f.execute('browser_click', f.reference(observed, '跨域菜单'))
   assert.equal(await child.locator('body').getAttribute('data-clicked'), 'yes')
+  assert.ok(f.inputs.filter(input => input.method === 'Input.dispatchMouseEvent').every(input => input.sessionId === 'cross'), 'OOPIF 鼠标输入必须发给该 frame 的 CDP 会话')
+})
+
+test('结构化表单值、组合键和长正文可以完整读取与填写', async t => {
+  const f = await fixture(t)
+  await f.page.evaluate(() => {
+    document.body.innerHTML = '<label>日期<input type="date" aria-label="日期"></label><label>时间<input type="time" aria-label="时间"></label><input type="range" aria-label="范围" min="100" max="1000" step="50"><select aria-label="状态"><option value="draft">草稿</option><option value="done">完成</option></select><input aria-label="快捷键"><p id="body"></p>'
+    document.querySelector('#body').textContent = '正文'.repeat(20000)
+    window.events = []
+    document.addEventListener('change', event => window.events.push(event.target.value))
+  })
+  const observed = await f.snapshot()
+  for (const [name, text] of [['日期', '2026-10-23'], ['时间', '12:34'], ['范围', '500']]) {
+    assert.equal((await f.execute('browser_fill', { ...f.reference(observed, name), text })).data.valueMatches, true)
+  }
+  assert.equal((await f.execute('browser_select', { ...f.reference(observed, '状态'), values: ['done'] })).data.valueMatches, true)
+  assert.deepEqual(await f.page.evaluate(() => window.events), ['2026-10-23', '12:34', '500', 'done'])
+  await f.execute('browser_click', f.reference(observed, '快捷键'))
+  await f.execute('browser_press_key', { snapshotId: observed.snapshotId, key: 'a' })
+  await f.execute('browser_press_key', { snapshotId: observed.snapshotId, key: 'Space' })
+  await f.execute('browser_press_key', { snapshotId: observed.snapshotId, key: 'Shift+b' })
+  assert.equal(await f.page.locator('[aria-label="快捷键"]').inputValue(), 'a B')
+  const all = await f.page.evaluate(() => document.body.innerText.replace(/\s+/g, ' '))
+  let offset = 0, combined = ''
+  do {
+    const result = (await f.execute('browser_read', { offset, limit: 7000 })).data
+    assert.equal(result.total, all.length)
+    combined += result.text
+    offset = result.nextOffset
+  } while (offset !== undefined)
+  assert.equal(combined, all)
+})
+
+test('悬停、右键和双击派发对应的真实浏览器事件', async t => {
+  const f = await fixture(t)
+  await f.page.evaluate(() => {
+    document.body.innerHTML = '<button>操作</button>'
+    window.events = []
+    const button = document.querySelector('button')
+    for (const name of ['mouseenter', 'contextmenu', 'dblclick']) button.addEventListener(name, event => { event.preventDefault(); window.events.push(name) })
+  })
+  const observed = await f.snapshot(), args = f.reference(observed, '操作')
+  await f.execute('browser_hover', args)
+  await f.execute('browser_click', { ...args, button: 'right' })
+  await f.execute('browser_click', { ...args, clickCount: 2 })
+  const events = await f.page.evaluate(() => window.events)
+  for (const name of ['mouseenter', 'contextmenu', 'dblclick']) assert.ok(events.includes(name), name)
+})
+
+test('拖拽产生按住鼠标的移动，页面脚本支持 Promise、frame 定位和错误详情', async t => {
+  const f = await fixture(t)
+  await f.page.evaluate(() => {
+    document.body.innerHTML = '<button id="source">拖动</button><button id="target" style="margin-left:200px">放下</button><iframe name="child" src="/child"></iframe>'
+    window.moves = []
+    document.addEventListener('mousemove', event => { if (event.buttons === 1) window.moves.push(event.clientX) })
+    document.querySelector('#target').addEventListener('mouseup', () => { document.body.dataset.dropped = 'yes' })
+  })
+  const observed = await f.snapshot()
+  await f.execute('browser_drag', { ...f.reference(observed, '拖动'), targetRef: f.reference(observed, '放下').ref })
+  assert.equal(await f.page.locator('body').getAttribute('data-dropped'), 'yes')
+  assert.ok((await f.page.evaluate(() => window.moves)).length > 1)
+  const result = await f.execute('browser_evaluate', { expression: 'Promise.resolve({dropped: document.body.dataset.dropped, count: document.querySelectorAll("button").length})' })
+  assert.deepEqual(result.data.value, { dropped: 'yes', count: 2 })
+  await f.page.frame({ name: 'child' }).waitForLoadState()
+  const frames = (await f.execute('browser_frames')).data
+  const child = frames.find(frame => frame.name === 'child')
+  assert.ok(child)
+  const frameResult = await f.execute('browser_evaluate', { frameId: child.id, expression: 'location.pathname' })
+  assert.equal(frameResult.data.value, '/child')
+  await assert.rejects(f.execute('browser_evaluate', { expression: 'document.body.dataset.changed="yes"; throw new Error("script-fixture-error")' }), error => {
+    assert.equal(error.code, 'page_script_failed')
+    assert.match(error.recovery, /script-fixture-error/)
+    assert.equal(error.uncertain, true)
+    return true
+  })
+  assert.equal(await f.page.locator('body').getAttribute('data-changed'), 'yes')
+})
+
+test('三种搜索页面分别提取候选链接，百度嵌套标题不重复返回', async t => {
+  const f = await fixture(t)
+  const pages = {
+    baidu: '<input name="wd" value="检索词"><div id="content_left"><div class="result c-container" mu="https://source.example/direct"><h3><a href="/redirect">候选</a></h3><div class="c-abstract">摘要</div></div></div>',
+    bing: '<input name="q" value="检索词"><ul id="b_results"><li class="b_algo"><h2><a href="https://source.example/direct">候选</a></h2><div class="b_caption"><p>摘要</p></div></li></ul>',
+    google: '<textarea name="q">检索词</textarea><div id="search"><a href="https://source.example/direct"><h3>候选</h3></a></div>',
+  }
+  for (const [engine, html] of Object.entries(pages)) {
+    await f.page.setContent(html)
+    const result = await f.page.evaluate('(' + readSearchContent.toString() + ')(' + JSON.stringify(engine) + ',8)')
+    assert.equal(result.pageQuery, '检索词')
+    assert.deepEqual(result.hits, [{ title: '候选', url: 'https://source.example/direct', snippet: engine === 'google' ? '' : '摘要' }])
+  }
+})
+
+test('平台组合键按词或整行删除，移动选择遵循修饰键', async t => {
+  for (const [mac, key, expected] of [[true, 'Alt+Backspace', 'one '], [true, 'Meta+Backspace', ''], [false, 'Control+Backspace', 'one '], [true, 'Meta+Shift+ArrowLeft', 'one two']]) {
+    const f = await fixture(t, mac)
+    const observed = await f.snapshot()
+    await f.execute('browser_fill', { ...f.reference(observed, '普通输入'), text: 'one two' })
+    await f.execute('browser_press_key', { snapshotId: observed.snapshotId, key })
+    const input = f.page.locator('input[aria-label="普通输入"]')
+    assert.equal(await input.inputValue(), expected, key)
+    if (key.includes('ArrowLeft')) assert.deepEqual(await input.evaluate(node => [node.selectionStart, node.selectionEnd]), [0, 7])
+  }
+})
+
+test('脚本弹窗返回待处理状态；未知结果下仍可关闭弹窗，手动暂停则拒绝', async t => {
+  const f = await fixture(t)
+  const result = await f.execute('browser_evaluate', { expression: 'document.body.dataset.before="once"; document.body.dataset.choice=confirm("Continue?")?"yes":"no"' })
+  assert.equal(result.data.executionPending, true)
+  assert.equal(result.data.dialog.message, 'Continue?')
+  await f.execute('browser_handle_dialog', { dialogId: result.data.dialog.id, action: 'dismiss' })
+  await f.page.waitForFunction(() => document.body.dataset.choice === 'no')
+  assert.equal(await f.page.locator('body').getAttribute('data-before'), 'once')
+  await f.snapshot()
+  const pending = await f.execute('browser_evaluate', { expression: 'alert("Observe before recovery")' })
+  f.controller.pause(true)
+  assert.equal((await f.execute('browser_dialogs')).data[0].id, pending.data.dialog.id)
+  await f.execute('browser_handle_dialog', { dialogId: pending.data.dialog.id, action: 'accept' })
+  await f.snapshot()
+  f.controller.pause()
+  await assert.rejects(f.execute('browser_handle_dialog', { dialogId: pending.data.dialog.id, action: 'accept' }), error => error.code === 'paused')
 })

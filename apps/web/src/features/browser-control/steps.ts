@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 protocol/browser 的宿主状态与页面来源。
+ * [OUTPUT]: 提供连接步骤及宿主、会话、页面阻塞状态的查询。
+ * [POS]: 浏览器界面的连接判断；内置页面不依赖扩展注册，系统页面逐个核对连接。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { BROWSER_BUILTIN_CONNECTION_ID, type BrowserHostStatus, type BrowserTab } from '@monkeyai/protocol/browser'
 
 /**

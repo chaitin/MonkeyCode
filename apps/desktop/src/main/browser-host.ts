@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖工作台宿主、平台隔离视图、浏览器协议与下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、全局显示缩放、已有页面只读恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
- * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面不抢键盘输入；下载落点由宿主提供。
+ * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
+ * [OUTPUT]: 提供 BrowserHost、全局显示缩放、已有页面只读恢复、包含后台页的会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
+ * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
@@ -18,6 +18,8 @@ import { consumePreviewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { followUiScale } from './ui-scale'
+import { BrowserPopups } from './browser/popups'
+import { installBrowserPermissions, forgetBrowserPermissions } from './browser/permissions'
 
 interface Page {
   scope: WorkspaceScope
@@ -82,6 +84,8 @@ export function uniqueDownloadPath(directory: string, filename: string, exists: 
 export class BrowserHost {
   private pages = new Map<string, Page>()
   private shownSequence = 0
+  private popups = new BrowserPopups()
+  private permissionSessions = new WeakSet<Session>()
   private readonly options: BrowserHostOptions
   private downloadSessions = new Set<string>()
   constructor(options: Partial<BrowserHostOptions> = {}) {
@@ -141,10 +145,17 @@ export class BrowserHost {
     return { tabs: pages.map(page => ({ ...page.state, ...(page.state.navigation ? { navigation: { ...page.state.navigation } } : {}) })), activeTabId: selected?.tabId ?? 'main' }
   }
 
-  /** 只发现用户展示过的网页，不创建页面，也不暴露预览协议或后台检索页。 */
+  /** 发现同会话全部 HTTP(S) 页面，包括后台检索页；不创建页面或改变可见性。 */
   automationPages(scope: WorkspaceScope): { owner: WorkspaceOwner; contents: WebContents; tabId: string; active: boolean }[] {
-    return [...this.pages.values()].filter(page => page.userOpened && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && !page.owner.isDestroyed() && !page.view.webContents.isDestroyed() && /^https?:\/\//.test(page.view.webContents.getURL()))
+    const pages = [...this.pages.values()].filter(page => page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && !page.owner.isDestroyed() && !page.view.webContents.isDestroyed() && /^https?:\/\//.test(page.view.webContents.getURL()))
       .map(page => ({ owner: page.owner, contents: page.view.webContents, tabId: page.tabId, active: page.visible }))
+    return [...pages, ...this.popups.list(scope)]
+  }
+
+  closeAutomation(scope: WorkspaceScope, contentsId: number): boolean {
+    const page = [...this.pages.values()].find(page => page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && page.view.webContents.id === contentsId)
+    if (page) { this.close(page.owner, { ...scope, tabId: page.tabId }); return true }
+    return this.popups.close(scope, contentsId)
   }
 
   private ensure(owner: WorkspaceOwner, scope: BrowserTarget): Page {
@@ -155,8 +166,10 @@ export class BrowserHost {
     if (current && !current.view.webContents.isDestroyed()) return current
     const partition = 'persist:monkeyai-browser-' + scope.accountId
     const isolated = session.fromPartition(partition)
-    isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
-    isolated.setPermissionCheckHandler(() => false)
+    if (!this.permissionSessions.has(isolated)) {
+      this.permissionSessions.add(isolated)
+      installBrowserPermissions(isolated, scope.accountId, contents => this.popups.owns(scope.accountId, contents) || [...this.pages.values()].some(page => page.scope.accountId === scope.accountId && page.view.webContents === contents && !page.owner.isDestroyed()))
+    }
     this.installDownloads(isolated, partition)
     const view = desktopPlatform().createView(owner.id, partition, { detachWhenHidden: true })
     const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
@@ -215,15 +228,7 @@ export class BrowserHost {
         event.preventDefault()
       }
     })
-    contents.setWindowOpenHandler(({ url }) => {
-      if (this.pages.get(key) !== page || owner.isDestroyed()) return { action: 'deny' }
-      try {
-        void this.navigate(owner, { accountId: page.scope.accountId, sessionId: page.scope.sessionId, tabId: page.tabId }, browserUrl(url))
-      } catch {
-        /* 不向系统交接未知协议 */
-      }
-      return { action: 'deny' }
-    })
+    this.popups.install(contents, owner.id, scope, () => page.visible)
     contents.on('before-input-event', (event, input) => {
       if (input.type === 'keyDown') page.preserveHostFocus = false
       const modifier = process.platform === 'darwin' ? input.meta : input.control
@@ -365,6 +370,7 @@ export class BrowserHost {
   }
 
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
+    this.popups.release(accountId, sessionId, ownerId)
     for (const [key, page] of this.pages) {
       if ((accountId && page.scope.accountId !== accountId) || (sessionId && page.scope.sessionId !== sessionId) || (ownerId && page.ownerId !== ownerId)) continue
       this.pages.delete(key)
@@ -373,11 +379,13 @@ export class BrowserHost {
   }
 
   retainAccount(accountId: string | null): void {
+    this.popups.retainAccount(accountId)
     for (const page of [...this.pages.values()]) if (page.scope.accountId !== accountId) this.release(page.scope.accountId)
   }
 
   async removeAccount(accountId: string): Promise<void> {
     this.release(accountId)
+    forgetBrowserPermissions(accountId)
     const isolated = session.fromPartition('persist:monkeyai-browser-' + accountId)
     await Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
   }

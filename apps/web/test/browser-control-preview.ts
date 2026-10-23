@@ -51,6 +51,7 @@ window.monkeyai = {
     unregisterNativeHost: async () => { hostState.registered = false; hostState.connections = []; changed(); return structuredClone(hostState) },
     openExtension: async () => {},
     copyExtensionPath: async () => { await navigator.clipboard.writeText(hostState.extensionPath!); return hostState.extensionPath! },
+    resetSitePermissions: async () => {},
     chooseUploadFiles: async () => [],
     pause: async () => { sessionState.tabs[0].state = 'paused'; changed() },
     takeOver: async () => { sessionState.tabs[0].state = 'user_control'; changed() },

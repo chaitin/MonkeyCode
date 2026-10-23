@@ -100,7 +100,7 @@ const frameInputs = []
 const site = createServer((req, res) => {
   if (req.url?.startsWith('/frame/')) {
     const label = req.url.slice('/frame/'.length).replace(/[^a-z]/g, '')
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<title>Frame ${label}</title><body style="margin:16px;min-height:650px"><label>${label} input <input aria-label="${label} input"></label><button onclick="document.querySelector('p').textContent='Clicked ${label}'">${label} action</button><p>Idle ${label}</p>${label === 'same' ? '<iframe name="nested" src="/frame/nested" style="margin:20px;border:4px solid;width:400px;height:160px"></iframe>' : ''}<script>addEventListener('focus',e=>{if(e.target===window)document.querySelector('input').focus()});addEventListener('keydown',e=>{if(e.key==='Enter')fetch('/frame-key')});addEventListener('input',e=>fetch('/frame-input?value='+encodeURIComponent(e.target.value)))</script></body>`)
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<title>Frame ${label}</title><body style="margin:16px;min-height:650px"><label>${label} input <input aria-label="${label} input"></label><button onclick="document.querySelector('p').textContent='Clicked ${label}'">${label} action</button><p>Idle ${label}</p>${label === 'same' ? '<iframe name="nested" src="/frame/nested" style="margin:20px;border:4px solid;width:400px;height:160px"></iframe>' : ''}<script>addEventListener('focus',e=>{if(e.target===window)document.querySelector('input').focus()});addEventListener('keydown',e=>{if(e.key==='Enter')fetch('/frame-key')});for(const type of ['pointerdown','pointerup','click'])addEventListener(type,e=>{document.body.dataset.pointer=JSON.stringify({type,x:e.clientX,y:e.clientY,target:e.target.outerHTML.slice(0,200)})});addEventListener('input',e=>fetch('/frame-input?value='+encodeURIComponent(e.target.value)))</script></body>`)
     return
   }
   if (req.url === '/upload') { void (async()=>{ for await(const chunk of req) uploaded += chunk.toString(); res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({ok:uploaded.includes('UPLOAD-FIXTURE')})) })(); return }
@@ -164,9 +164,9 @@ try {
     assert.equal(response.status, 200)
     const envelope = await response.json()
     assert.ok(envelope.result, JSON.stringify(envelope))
-    assert.equal(envelope.result.isError, Boolean(expectedError), JSON.stringify(envelope.result))
+    assert.equal(envelope.result.isError, Boolean(expectedError), JSON.stringify({ name, args, result: envelope.result }))
     if (expectedError) assert.equal(envelope.result.structuredContent.error.code, expectedError)
-    else exercisedTools.add(name)
+    else if (BROWSER_EXTENSION_TOOL_NAMES.includes(name)) exercisedTools.add(name)
     return envelope.result
   }
   // A tab is listed and taken on first use; nothing is shared by hand.
@@ -207,9 +207,32 @@ try {
     const button = observed.nodes.find(node => node.role === 'button' && node.name === name + ' action')
     assert.ok(field?.ref && button?.ref, JSON.stringify(observed))
     assert.equal((await tool('browser_fill', { tabId: tab.id, snapshotId: observed.snapshotId, ref: field.ref, text: 'FRAME-' + name })).structuredContent.data.valueMatches, true)
+    if (name === 'cross') await tool('browser_evaluate', { tabId: tab.id, expression: "window.addEventListener('pointerdown',e=>document.body.dataset.pointer=JSON.stringify({x:e.clientX,y:e.clientY,target:e.target.outerHTML.slice(0,200)}))" })
     await tool('browser_click', { tabId: tab.id, snapshotId: observed.snapshotId, ref: button.ref })
-    await tool('browser_wait', { tabId: tab.id, frameId: frame.id, condition: 'text', value: 'Clicked ' + name, timeoutMs: 3000 })
+    try { await tool('browser_wait', { tabId: tab.id, frameId: frame.id, condition: 'text', value: 'Clicked ' + name, timeoutMs: 3000 }) }
+    catch (error) {
+      const probe = await tool('browser_evaluate', { tabId: tab.id, frameId: frame.id, expression: '({pointer:document.body.dataset.pointer,rect:document.querySelector("button").getBoundingClientRect().toJSON(),scrollY})' })
+      const parentProbe = await tool('browser_evaluate', { tabId: tab.id, expression: '({pointer:document.body.dataset.pointer,rect:document.querySelector("iframe[name=cross]").getBoundingClientRect().toJSON(),scrollY})' })
+      console.error('Frame click diagnostic:', name, probe.structuredContent.data, parentProbe.structuredContent.data)
+      throw error
+    }
   }
+  await tool('browser_evaluate', { tabId: tab.id, expression: `document.body.insertAdjacentHTML('afterbegin', '<button>Drag source</button><button style="margin-left:100px">Drag target</button><select aria-label="Stage"><option value="draft">Draft</option><option value="done">Done</option></select>'); document.title` })
+  const controls = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
+  const reference = name => ({ tabId: tab.id, snapshotId: controls.snapshotId, ref: controls.nodes.find(node => node.name === name && node.ref).ref })
+  await tool('browser_hover', reference('Drag source'))
+  await tool('browser_drag', { ...reference('Drag source'), targetRef: reference('Drag target').ref })
+  await tool('browser_select', { ...reference('Stage'), values: ['done'] })
+  assert.equal((await tool('browser_fill', { ...reference('Password'), text: 'new-fixture-password' })).structuredContent.data.valueMatches, true)
+  assert.ok(!JSON.stringify((await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data).includes('new-fixture-password'))
+  assert.match((await tool('browser_read', { tabId: tab.id, offset: 0, limit: 10000 })).structuredContent.data.text, /Order form/)
+  const uncertain = await tool('browser_evaluate', { tabId: tab.id, expression: 'document.body.append(document.createTextNode("Recovery fixture marker")); throw new Error("fixture-after-mutation")' }, 'uncertain-script', 'outcome_unknown')
+  const inspected = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
+  assert.ok(inspected.nodes.some(node => node.name === 'Recovery fixture marker'))
+  await tool('browser_recover', { tabId: tab.id, snapshotId: inspected.snapshotId, operationId: uncertain.structuredContent.operationId })
+  const recovered = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
+  assert.notEqual(recovered.snapshotId, inspected.snapshotId)
+  assert.equal(recovered.nodes.filter(node => node.name === 'Recovery fixture marker' && node.role === 'StaticText').length, 1, 'recovery must not replay the script')
   const clickRoot = async label => {
     const snapshot = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
     const button = snapshot.nodes.find(node => node.role === 'button' && node.name === label)
@@ -227,11 +250,15 @@ try {
   assert.equal(dialogs[0].type, 'prompt')
   await tool('browser_handle_dialog', { tabId: tab.id, dialogId: dialogs[0].id, action: 'accept', promptText: 'Dialog handled' })
   await tool('browser_wait', { tabId: tab.id, condition: 'text', value: 'Dialog handled', timeoutMs: 3000 })
+  const scriptDialog = (await tool('browser_evaluate', { tabId: tab.id, expression: 'document.querySelector("#dialog-result").textContent = confirm("Script confirmation?") ? "Script accepted" : "Script dismissed"' })).structuredContent.data
+  assert.equal(scriptDialog.executionPending, true)
+  await tool('browser_handle_dialog', { tabId: tab.id, dialogId: scriptDialog.dialog.id, action: 'dismiss' })
+  await tool('browser_wait', { tabId: tab.id, condition: 'text', value: 'Script dismissed', timeoutMs: 3000 })
   await clickRoot('Open popup')
   // A popup is an ordinary tab now: listed, not controlled until it is used.
   const popped = await until(async () => (await tool('browser_tabs', {})).structuredContent.data.find(item => item.revision === 0 && item.id !== tab.id), 'popup listed')
   assert.ok(popped, 'a popup the page opened shows up as a tab')
-  await tool('browser_close_tab', { tabId: tab.id }, 'close-user-tab', 'tab_close_not_owned')
+  await tool('browser_close_tab', { tabId: popped.id }, 'close-page-popup')
   const created = await tool('browser_open_tab', { url: url + 'account' }, 'create-once')
   const childId = created.structuredContent.data.tab.id
   const again = await tool('browser_open_tab', { url: url + 'account' }, 'create-once')
@@ -254,6 +281,13 @@ try {
   await tool('browser_upload', { tabId: tab.id, snapshotId: uploadInputs.snapshotId, ref: uploadInput.ref, fileIds: [selected[0].id] })
   await tool('browser_wait', { tabId: tab.id, condition: 'text', value: 'Upload verified', timeoutMs: 5000 })
   assert.ok(uploaded.includes('UPLOAD-FIXTURE') && !uploaded.includes('SOURCE-CHANGED'))
+  uploaded = ''
+  writeFileSync(source, 'UPLOAD-FIXTURE-FROM-PATH')
+  await tool('browser_upload', { tabId: tab.id, snapshotId: uploadInputs.snapshotId, ref: uploadInput.ref, paths: [source] })
+  await until(() => uploaded.includes('UPLOAD-FIXTURE-FROM-PATH'), 'path upload reaches the real page')
+  const laterFile = (await tool('browser_evaluate', { tabId: tab.id, expression: 'document.querySelector("input[type=file]").files[0].text()' })).structuredContent.data
+  assert.equal(laterFile.value, 'UPLOAD-FIXTURE-FROM-PATH', 'the selected file remains readable after the upload tool has returned')
+  assert.equal(operations.uploads.list('test-session', tab.id).length, 1, 'path uploads leave no reusable staged handle')
   const download = (await tool('browser_download', { tabId: tab.id, url: url + 'download', filename: 'monkeyai-fixture.csv' })).structuredContent.data
   const completed = await until(async () => {
     const downloads = (await tool('browser_downloads', { tabId: tab.id })).structuredContent.data
@@ -279,7 +313,7 @@ try {
   await service.control({ accountId: 'test-account', sessionId: 'test-session' }, tab.id, 'resume')
   await tool('browser_snapshot', { tabId: tab.id })
   assert.deepEqual([...exercisedTools].sort(), [...BROWSER_EXTENSION_TOOL_NAMES].sort(), 'every extension browser tool must run successfully against the real extension')
-  const verified = ['extension connection', 'native messaging', 'MCP identity', 'every extension browser tool', 'same-origin, nested and cross-process frames', 'dialogs', 'new tabs and ownership', 'scoped immutable upload', 'authenticated managed download and cancellation', 'password filtering', 'input verification', 'closed Shadow DOM', 'deduplication', 'existing login session', 'stale reference rejection', 'pause and resume']
+  const verified = ['extension connection', 'native messaging', 'MCP identity', 'every extension browser tool', 'same-origin, nested and cross-process frames', 'dialogs', 'new tabs and ownership', 'scoped immutable upload', 'authenticated managed download and cancellation', 'password input and snapshot masking', 'direct path upload', 'page scripts and recovery without replay', 'input verification', 'closed Shadow DOM', 'deduplication', 'existing login session', 'stale reference rejection', 'pause and resume']
   if (process.env.MONKEYAI_BROWSER_PREVIEW_URL) {
     await tool('browser_download', { tabId: tab.id, url: url + 'slow-download', filename: 'revoked-download.bin' })
     await service.control({ accountId: 'test-account', sessionId: 'test-session' }, tab.id, 'revoke')
@@ -343,11 +377,11 @@ try {
     await tool('browser_click', { tabId: restricted.id, snapshotId: observed.snapshotId, ref: focus.ref })
     const passwordFocus = observed.nodes.find(node => node.name === 'Focus password' && node.role === 'button')
     await tool('browser_click', { tabId: restricted.id, snapshotId: observed.snapshotId, ref: passwordFocus.ref })
-    await tool('browser_press_key', { tabId: restricted.id, snapshotId: observed.snapshotId, key: 'Delete' }, 'protected-key', 'unsupported_target')
+    await tool('browser_press_key', { tabId: restricted.id, snapshotId: observed.snapshotId, key: 'Delete' }, 'password-key')
     const redirectInput = observed.nodes.find(node => node.name === 'Redirecting input' && node.role === 'textbox')
     await tool('browser_fill', { tabId: restricted.id, snapshotId: observed.snapshotId, ref: redirectInput.ref, text: 'UNGRANTED-SECRET' }, 'redirected-fill', 'outcome_unknown')
     assert.ok(!frameInputs.includes('UNGRANTED-SECRET'), 'redirected focus must not receive the intended field contents')
-    verified.push('text input cannot be redirected into another control, and a password field is never typed into')
+    verified.push('password keyboard input works; redirected text input still checks the intended control')
     // A tab the user simply has open is listed and usable on first touch.
     const opened = await cdp.evaluate(`chrome.tabs.create({url:${JSON.stringify(url + 'account')},active:false}).then(tab=>tab.id)`, popupSession)
     // revision 0 marks a listed-but-unattached tab, apart from this session's own history.

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、内置浏览器宿主与页面自动化适配器，所有网页来自临时本机服务器。
- * [OUTPUT]: 验证发现、快照、点击、输入、按键、滚动、iframe、截图、导航及关闭面板后继续执行。
+ * [OUTPUT]: 验证后台发现、密码填写、跨 frame 引用、原生登录弹窗与关闭、截图及暂停撤权。
  * [POS]: 内置浏览器端到端夹具；不连接用户账号或外部网站。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,20 +11,25 @@ import { app, BrowserWindow } from 'electron'
 import { BrowserHost } from '../../src/main/browser-host'
 import { bindEmbeddedBrowser } from '../../src/main/browser/research'
 import { EmbeddedBrowser } from '../../src/main/browser/embedded'
+import { installDesktopPlatform } from '../../src/platform'
+import { modernPlatform } from '../../src/platform/modern'
 import type { BrowserSnapshot, BrowserToolArguments, BrowserToolName } from '@monkeyai/protocol/browser'
 
 app.setPath('userData', process.argv[2])
 app.whenReady().then(async () => {
   app.dock?.hide()
+  installDesktopPlatform(modernPlatform)
   const site = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     if (req.url === '/frame') { res.end('<button onclick="this.textContent=\'Frame done\'">Frame action</button>'); return }
     if (req.url === '/next') { res.end('<h1>Next page</h1>'); return }
+    if (req.url === '/popup') { res.end('<title>Login popup</title><button onclick="opener.document.body.dataset.login=\'done\'">Complete login</button>'); return }
     res.end(`<!doctype html><title>Built-in automation</title><h1>Current user page</h1>
       <label>Message <input aria-label="Message"></label>
       <input type="password" aria-label="Password" value="secret-not-for-agent">
       <button onclick="document.querySelector('output').textContent=document.querySelector('input').value">Apply</button>
       <button onclick="confirm('Confirm test action')">Dialog action</button>
+      <button onclick="window.open('/popup','login','width=400,height=300')">Open login</button>
       <output>Not applied</output><div style="cursor:pointer" onclick="this.textContent='Custom done'">Custom action</div>
       <iframe src="/frame"></iframe><a href="/next">Next</a>
       <div style="height:2500px">Scroll space</div><p>Bottom text</p>`)
@@ -42,7 +47,8 @@ app.whenReady().then(async () => {
     host.navigate(owner, scope, url, 1)
     const contents = host.contents(owner, scope)
     if (contents.isLoading()) await once(contents, 'did-finish-load')
-    assert.deepEqual(embedded.list(scope), [])
+    assert.equal(embedded.list(scope).length, 1)
+    assert.equal(embedded.list(scope)[0].active, false)
     host.show(owner, scope, { x: 0, y: 0, width: 900, height: 700 })
     const [tab] = embedded.list(scope)
     assert.ok(tab)
@@ -71,6 +77,10 @@ app.whenReady().then(async () => {
     let snap = await snapshot()
     assert.ok(snap.nodes.some(node => node.name === 'Current user page'))
     assert.ok(!JSON.stringify(snap).includes('secret-not-for-agent'))
+    const password = snap.nodes.find(node => node.name === 'Password' && node.ref)!
+    assert.ok(password?.ref)
+    assert.equal(((await call('browser_fill', { snapshotId: snap.snapshotId, ref: password.ref, text: 'new-password' })).data as { valueMatches: boolean }).valueMatches, true)
+    assert.equal(await contents.executeJavaScript('document.querySelector("[type=password]").value'), 'new-password')
     const input = snap.nodes.find(node => node.name === 'Message' && node.ref)!
     assert.ok(input?.ref)
     const filled = await call('browser_fill', { snapshotId: snap.snapshotId, ref: input.ref!, text: '自动化输入完整验证' })
@@ -101,10 +111,32 @@ app.whenReady().then(async () => {
     snap = await snapshot()
     await call('browser_scroll', { snapshotId: snap.snapshotId, direction: 'down', pixels: 500 })
     assert.ok(await contents.executeJavaScript('scrollY > 0'))
-    await assert.rejects(call('browser_press_key', { snapshotId: snap.snapshotId, key: 'Home' }), /stale_ref/)
+    await call('browser_press_key', { snapshotId: snap.snapshotId, key: 'Home' })
     // 收起只隐藏视图；后续输入仍落在同一 WebContents，不新开网页或重置登录态。
     host.hide(owner, scope)
     assert.equal(embedded.list(scope)[0].active, false)
+    // 后台登录弹窗保留 opener；操作结束仅关闭子窗口。
+    snap = await snapshot()
+    const login = snap.nodes.find(node => node.name === 'Open login' && node.ref)!
+    const created = once(contents, 'did-create-window')
+    await call('browser_click', { snapshotId: snap.snapshotId, ref: login.ref })
+    const [popup] = await created as [BrowserWindow, unknown]
+    if (popup.webContents.isLoading()) await once(popup.webContents, 'did-finish-load')
+    const popupTab = embedded.list(scope).find(item => item.tabId === popup.webContents.id)!
+    assert.ok(popupTab, 'native login popup must be discoverable')
+    assert.equal(popup.isVisible(), false)
+    assert.equal(contents.getURL(), url + '/')
+    assert.equal(popup.webContents.session, contents.session)
+    assert.equal(await popup.webContents.executeJavaScript('!!window.opener'), true)
+    const popupGrant = { id: 'popup-grant', tabId: popupTab.tabId, revision: 1, expiresAt: 0 }
+    await embedded.request(scope, { kind: 'grant', grant: popupGrant })
+    const popupCall = (tool: BrowserToolName, args: BrowserToolArguments = {}) => embedded.request(scope, { kind: 'execute', operationId: 'popup-' + ++seq, grantId: popupGrant.id, revision: 1, tool, args, deadline: Date.now() + 15_000, expiresAt: 0 })
+    const popupSnap = (await popupCall('browser_snapshot')).data as BrowserSnapshot
+    await popupCall('browser_click', { snapshotId: popupSnap.snapshotId, ref: popupSnap.nodes.find(node => node.name === 'Complete login' && node.ref)!.ref })
+    assert.equal(await contents.executeJavaScript('document.body.dataset.login'), 'done')
+    await popupCall('browser_close_tab')
+    assert.equal(embedded.list(scope).length, 1)
+    assert.equal(popup.isDestroyed(), true)
     phase = 'restore'
     const nativeFocusBeforeRestore = contents.isFocused()
     const restored = host.restore(owner, scope)
@@ -153,7 +185,7 @@ app.whenReady().then(async () => {
     assert.equal(host.has(owner, scope), true, 'revoking automation never closes the user page')
     host.close(owner, scope)
     assert.deepEqual(embedded.list(scope), [])
-    console.log('内置浏览器自动化冒烟通过：发现、读取、点击、输入、按键、滚动、iframe、截图、导航、后台继续、会话隔离及撤权')
+    console.log('内置浏览器自动化冒烟通过：后台发现、密码填写、弹窗 opener、弹窗关闭、表单、iframe、截图、导航、后台继续、会话隔离及撤权')
   } finally {
     host.release()
     owner.destroy()

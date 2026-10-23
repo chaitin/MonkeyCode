@@ -84,7 +84,7 @@ function fixture() {
   const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
   const platform = modernPlatformFixture({ WebContentsView, session })
-  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './browser/permissions': { installBrowserPermissions() {}, forgetBrowserPermissions() {} }, './browser/popups': loadModule(join(desktop, 'browser/popups.ts'), { '@monkeyai/host-bridge': bridge }), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const owner = id => {
     const sent = [], listeners = {}
     const webContents = {
@@ -120,27 +120,28 @@ function fixture() {
 }
 const bounds = { x: 600, y: 0, width: 600, height: 800 }
 
-test('automation discovers only user-opened HTTP pages in the exact account and session, without creating or showing views', () => {
+test('automation discovers background and user-opened HTTP pages in the exact account and session, without creating or showing views', () => {
   const f = fixture(), owner = f.owner(1)
   const scope = { accountId: 'account-a', sessionId: 'session-a' }
   assert.deepEqual(f.host.automationPages(scope), [])
   assert.equal(f.views.length, 0)
   f.host.navigate(owner, scope, 'https://example.com/current')
-  assert.deepEqual(f.host.automationPages(scope), [], 'navigation alone does not expose a background page')
+  assert.equal(f.host.automationPages(scope).length, 1, 'background navigation exposes a page without showing it')
   f.host.show(owner, scope, bounds)
   assert.equal(f.host.automationPages(scope)[0].contents, f.views[0].webContents)
   assert.equal(f.host.automationPages(scope)[0].active, true)
   assert.deepEqual(f.host.automationPages({ ...scope, sessionId: 'other' }), [])
   assert.deepEqual(f.host.automationPages({ ...scope, accountId: 'other' }), [])
   f.host.navigate(owner, { ...scope, tabId: 'agent-background' }, 'https://example.com/research')
-  assert.equal(f.host.automationPages(scope).length, 1)
+  assert.equal(f.host.automationPages(scope).length, 2)
   f.host.hide(owner, scope)
   const focusCalls = owner.focusCalls
   assert.equal(f.host.automationPages(scope)[0].active, false, 'closing the panel preserves the authorized page')
   assert.equal(owner.focusCalls, focusCalls)
   assert.equal(f.views[0].visible, false)
   f.host.close(owner, scope)
-  assert.deepEqual(f.host.automationPages(scope), [])
+  assert.equal(f.host.automationPages(scope).length, 1)
+  assert.equal(f.host.automationPages(scope)[0].tabId, 'agent-background')
 })
 
 test('restoration reads the original pages and selected tab without navigating, attaching or focusing', async () => {

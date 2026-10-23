@@ -9,7 +9,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { BROWSER_TOOLS } from '@monkeyai/protocol/browser'
+import { BROWSER_MESSAGE_LIMIT, BROWSER_TOOLS } from '@monkeyai/protocol/browser'
 import type { UiMcpEndpoint } from '@monkeyai/capability-kit'
 
 export interface BrowserMcpHandler {
@@ -53,7 +53,7 @@ export class BrowserMcpServer {
         const chunks: Buffer[] = []
         for await (const chunk of req) {
           bytes += (chunk as Buffer).length
-          if (bytes > 128 * 1024) { res.writeHead(413).end(); return }
+          if (bytes > BROWSER_MESSAGE_LIMIT) { res.writeHead(413).end(); return }
           chunks.push(chunk as Buffer)
         }
         let body: unknown

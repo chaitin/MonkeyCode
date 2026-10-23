@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 design-canvas 的画布节点与 production 的制作任务类型。
+ * [OUTPUT]: 提供视频复核类型、校验、输入快照、镜序、裁剪取帧时刻与尾帧查询。
+ * [POS]: protocol 的视频复核纯函数；以当前素材快照核验记录，不读取或解码素材。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CanvasNode, ImageCanvasNode, VideoCanvasNode } from './design-canvas.ts'
 import type { CanvasProduction, ProductionJob } from './production.ts'
 

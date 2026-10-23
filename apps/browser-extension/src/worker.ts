@@ -12,7 +12,6 @@ declare const __MONKEYAI_BROWSER_NATIVE_HOST__: string | undefined
 const nativeHostName = typeof __MONKEYAI_BROWSER_NATIVE_HOST__ === 'string' ? __MONKEYAI_BROWSER_NATIVE_HOST__ : BROWSER_NATIVE_HOST
 
 const controllers = new Map<string, BrowserPageController>()
-const ownedGrants = new Set<string>()
 const active = new Map<string, { grantId: string; abort: AbortController }>()
 type JournalEntry = { id: string; state: 'pending' | 'complete' | 'unknown'; result?: BrowserWireResult; error?: { code: string; uncertain?: boolean } }
 const journal = new Map<string, JournalEntry>()
@@ -68,7 +67,6 @@ function detach(grantId: string): Promise<void> {
   if (!controller) return Promise.resolve()
   controller.stop(); cancelGrant(grantId); controllers.delete(grantId)
   void downloads.revoke(grantId).catch(() => {})
-  ownedGrants.delete(grantId)
   statusChanged()
   return chrome.debugger.detach({ tabId: controller.tabId }).catch(() => {})
 }
@@ -96,7 +94,7 @@ function disconnect(why: string): void {
 }
 function validGrant(value: unknown): BrowserExtensionGrant {
   const grant = value as BrowserExtensionGrant
-  if (!grant || typeof grant.id !== 'string' || !BROWSER_ID.test(grant.id) || !Number.isSafeInteger(grant.tabId) || grant.tabId < 0 || !Number.isSafeInteger(grant.revision) || grant.revision < 1 || !Number.isFinite(grant.expiresAt) || grant.expiresAt <= Date.now() || grant.expiresAt > Date.now() + 8 * 3600_000 + 1000) throw new BrowserControlError('invalid_grant')
+  if (!grant || typeof grant.id !== 'string' || !BROWSER_ID.test(grant.id) || !Number.isSafeInteger(grant.tabId) || grant.tabId < 0 || !Number.isSafeInteger(grant.revision) || grant.revision < 1 || !Number.isFinite(grant.expiresAt) || grant.expiresAt !== 0 && grant.expiresAt <= Date.now()) throw new BrowserControlError('invalid_grant')
   return grant
 }
 async function handle(request: BrowserBridgeRequest): Promise<BrowserWireResult> {
@@ -112,7 +110,7 @@ async function handle(request: BrowserBridgeRequest): Promise<BrowserWireResult>
       if (target.type !== 'page' || target.tabId === undefined || !target.url || listed.length >= 128) continue
       try { browserOrigin(target.url) } catch { continue }
       const tab = meta.get(target.tabId)
-      listed.push({ tabId: target.tabId, url: target.url.slice(0, 8192), title: (target.title ?? '').slice(0, 1024), active: tab?.active === true, windowId: tab?.windowId ?? -1 })
+      listed.push({ tabId: target.tabId, url: target.url, title: (target.title ?? '').slice(0, 1024), active: tab?.active === true, windowId: tab?.windowId ?? -1 })
     }
     return { data: listed }
   }
@@ -157,7 +155,6 @@ async function handle(request: BrowserBridgeRequest): Promise<BrowserWireResult>
       let result: BrowserWireResult
       try {
         result = await handle({ kind: 'grant', grant: { ...grant, tabId: created.id } })
-        ownedGrants.add(grant.id)
         result.createdTab = { tabId: created.id, grantId: grant.id }
       } catch (error) {
         // Nothing was controlled, so remove the tab and keep the failure certain.
@@ -210,8 +207,7 @@ async function handle(request: BrowserBridgeRequest): Promise<BrowserWireResult>
         } else if (name === 'browser_cancel_download') {
           result = { page, data: await downloads.cancel(grantId, String(args.downloadId)) }
         } else if (name === 'browser_close_tab') {
-          if (!ownedGrants.has(grantId)) throw new BrowserControlError('tab_close_not_owned')
-          controllers.delete(grantId); ownedGrants.delete(grantId); controller.stop()
+          controllers.delete(grantId); controller.stop()
           void downloads.revoke(grantId).catch(() => {})
           await chrome.debugger.detach({ tabId: controller.tabId }).catch(() => {})
           await chrome.tabs.remove(controller.tabId)

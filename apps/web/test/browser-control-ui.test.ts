@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖浏览器界面、React DOM、宿主与会话能力替身。
+ * [OUTPUT]: 验证连接步骤、页面操作反馈和当前账号网站权限重置。
+ * [POS]: 浏览器用户控制入口的组件回归；不调用实际浏览器或账号服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, createElement } from 'react'
@@ -8,7 +14,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const connection = { id: 'chrome', installationId: 'test', browser: 'Chrome', version: '1', connectedAt: 0, protocol: 3, tools: [] }
 const page: BrowserTab = { id: 'page', connectionId: 'chrome', title: 'Example', url: 'https://example.com', documentVersion: '1', state: 'ready', revision: 2, expiresAt: 0, tools: ['browser_upload'] }
 
-async function fixture(t: TestContext, options: { registered?: boolean; connected?: boolean; builtinAvailable?: boolean; tabs?: BrowserTab[] } = {}) {
+async function fixture(t: TestContext, options: { settings?: boolean; registered?: boolean; connected?: boolean; builtinAvailable?: boolean; tabs?: BrowserTab[] } = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const status: BrowserHostStatus = { available: true, builtinAvailable: options.builtinAvailable ?? false, instance: 'test', stateVersion: 1, registered: options.registered ?? true, extensionId: 'test', extensionPath: '/test/extension', connections: options.connected === false ? [] : [connection] }
@@ -46,6 +52,7 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
       onState: (listener: (next: BrowserHostStatus) => void) => { hostListeners.add(listener); return () => hostListeners.delete(listener) },
       registerNativeHost: async () => { calls.push(['register']); status.registered = true; publish(); return structuredClone(status) },
       copyExtensionPath: async () => { calls.push(['copy-path']); return status.extensionPath },
+      resetSitePermissions: control('reset-site-permissions'),
       focus: control('focus'), pause: control('pause', 'paused'), resume: control('resume', 'ready'), revoke: control('revoke', 'revoked'),
       chooseUploadFiles: control('upload'), resolveUnknown: control('resolve', 'ready'),
     } } },
@@ -56,12 +63,12 @@ async function fixture(t: TestContext, options: { registered?: boolean; connecte
       enableBrowser: async (id: string, enabled: boolean) => { calls.push(['enable', id, enabled]); state.enabled = enabled; publish() },
     },
   })
-  const { BrowserControlPanel } = loader.load(loader.source('features/browser-control/BrowserControl.tsx'))
+  const { BrowserControlPanel, BrowserConnectionSettings } = loader.load(loader.source('features/browser-control/BrowserControl.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await act(async () => root.unmount()); dom.close() })
-  await act(async () => root.render(createElement(BrowserControlPanel, { scope: { accountId: 'account', sessionId: 'session' }, active: true })))
+  await act(async () => root.render(options.settings ? createElement(BrowserConnectionSettings) : createElement(BrowserControlPanel, { scope: { accountId: 'account', sessionId: 'session' }, active: true })))
   const buttons = (label: string) => [...container.querySelectorAll('button')].filter(button => button.textContent === 'browserControl.' + label)
   const click = async (label: string) => {
     const matches = buttons(label).filter(button => !button.closest('details:not([open])'))
@@ -180,4 +187,16 @@ test('an uncertain action requires checking its specific result and cannot be re
   await f.click('verify')
   assert.deepEqual(f.calls.find(call => call[0] === 'resolve'), ['resolve', { accountId: 'account', sessionId: 'session' }, 'page', 'operation', 2])
   assert.equal(f.state.tabs[0].state, 'ready')
+})
+
+test('网站权限重置无需扩展连接，携带当前账号并等待宿主结果', async t => {
+  const f = await fixture(t, { settings: true, registered: false, connected: false })
+  f.failures.set('reset-site-permissions', new Error('invalid_browser_scope'))
+  await f.click('resetSitePermissions')
+  assert.equal(f.notices.at(-1)?.kind, 'error')
+  assert.equal(f.notices.at(-1)?.message, 'browserControl.sitePermissionsResetFailed')
+  f.failures.clear()
+  await f.click('resetSitePermissions')
+  assert.deepEqual(f.calls.filter(call => call[0] === 'reset-site-permissions'), [['reset-site-permissions', 'account'], ['reset-site-permissions', 'account']])
+  assert.equal(f.notices.at(-1)?.message, 'browserControl.sitePermissionsReset')
 })

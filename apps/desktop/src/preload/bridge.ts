@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 暴露 window.monkeyai，PPTX 原样另存使用独立 IPC；包含工作台、账号、偏好、浏览器恢复、文件及上传订阅。
+ * [OUTPUT]: 暴露 window.monkeyai，PPTX 原样另存使用独立 IPC；包含工作台、账号、偏好、浏览器恢复与权限重置、文件及上传订阅。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -162,6 +162,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       unregisterNativeHost: () => ipcRenderer.invoke('browser-control:unregister'),
       openExtension: () => ipcRenderer.invoke('browser-control:open-extension'),
       copyExtensionPath: () => ipcRenderer.invoke('browser-control:copy-extension-path'),
+      resetSitePermissions: accountId => ipcRenderer.invoke('browser-control:reset-site-permissions', accountId),
       chooseUploadFiles: (scope, tabId) => ipcRenderer.invoke('browser-control:choose-files', scope, tabId),
       pause: (scope, tabId) => ipcRenderer.invoke('browser-control:control', scope, tabId, 'pause'),
       takeOver: (scope, tabId) => ipcRenderer.invoke('browser-control:control', scope, tabId, 'takeOver'),

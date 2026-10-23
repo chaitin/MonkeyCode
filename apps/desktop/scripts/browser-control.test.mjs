@@ -1,7 +1,13 @@
+/**
+ * [INPUT]: 依赖浏览器服务、文件系统与 Node 测试替身。
+ * [OUTPUT]: 验证浏览器生命周期、会话隔离、路径上传与操作去重。
+ * [POS]: 桌面浏览器边界回归；仅使用临时目录和测试页面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync, appendFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, appendFileSync, existsSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -220,16 +226,16 @@ test('MCP does not expose or accept built-in browser panel controls', async t =>
 test('MCP searches and reads pages without accepting visibility arguments', async t => {
   const received = []
   const f = await fixture(t, {}, {
-    research: async (...args) => { received.push(['search', args.length]); return [] },
+    research: async (...args) => { received.push(['search', args.length, args[3]]); return [] },
     open: async (...args) => { received.push(['open', args.length]); return { url: args[1], title: 'Example', text: 'body' } },
   })
-  assert.equal((await f.call('browser_research', { queries: ['one', 'two', 'three'] }, 'search')).outcome, 'succeeded')
+  assert.equal((await f.call('browser_research', { queries: ['one'], engine: 'bing' }, 'search')).outcome, 'succeeded')
   assert.equal((await f.call('browser_builtin_open', { url: 'https://example.com/source' }, 'open')).outcome, 'succeeded')
   for (const visible of [false, true]) {
     assert.equal((await f.call('browser_research', { queries: ['one', 'two', 'three'], visible }, `search-${visible}`)).error.code, 'invalid_browser_arguments')
     assert.equal((await f.call('browser_builtin_open', { url: 'https://example.com/source', visible }, `open-${visible}`)).error.code, 'invalid_browser_arguments')
   }
-  assert.deepEqual(received, [['search', 3], ['open', 3]])
+  assert.deepEqual(received, [['search', 4, 'bing'], ['open', 3]])
 })
 
 test('a tab belongs to one conversation at a time, and another cannot reach it', async t => {
@@ -305,7 +311,7 @@ test('rotating a runtime invalidates its token and all existing page grants', as
 
 test('legacy extension connections can use base tools but cannot receive unadvertised commands', async t => {
   const f = await fixture(t, { tools: undefined }), tab = await f.grant()
-  assert.deepEqual(tab.tools, BROWSER_LEGACY_TOOLS)
+  assert.deepEqual(tab.tools, [...BROWSER_LEGACY_TOOLS, 'browser_recover'])
   const denied = await f.call('browser_frames', { tabId: tab.id }, 'new-tool')
   assert.equal(denied.error.code, 'unsupported_capability')
   assert.equal((await f.call('browser_snapshot', { tabId: tab.id, frameId: 'frame' }, 'new-frame-argument')).error.code, 'unsupported_capability')
@@ -317,7 +323,7 @@ test('legacy extension connections can use base tools but cannot receive unadver
 test('capabilities are negotiated per connection and unknown future tools are not enabled', async t => {
   const f = await fixture(t, { protocol: BROWSER_PROTOCOL_VERSION + 1, minProtocol: 1, tools: ['browser_tabs', 'browser_snapshot', 'browser_future_tool'] })
   const tab = await f.grant()
-  assert.deepEqual(tab.tools, ['browser_tabs', 'browser_snapshot'])
+  assert.deepEqual(tab.tools, ['browser_tabs', 'browser_snapshot', 'browser_recover'])
   assert.equal(f.service.listConnections()[0].protocol, BROWSER_PROTOCOL_VERSION)
   const returned = f.service.listConnections()
   returned[0].tools.push('browser_click')
@@ -428,4 +434,102 @@ test('a partial final journal record is repaired before new durable records are 
   assert.equal(reloaded.get('session1', 'call1').operation.outcome, 'unknown')
   reloaded.save({ ...record, operation: { ...record.operation, endedAt: 2, outcome: 'succeeded' } })
   assert.equal(new BrowserOperationStore(join(f.root, 'account1')).get('session1', 'call1').operation.outcome, 'succeeded')
+})
+
+test('可以关闭用户打开的页面，计划模式可以读取但不能点击', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  await f.attach(tab)
+  f.register('session1', { mode: 'plan' })
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'plan-read')).outcome, 'succeeded')
+  assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, 'plan-click')).error.code, 'browser_tools_disabled')
+  f.register()
+  assert.equal((await f.call('browser_close_tab', { tabId: tab.id }, 'close-user-page')).outcome, 'succeeded')
+  assert.equal(f.bridge.executions.filter(request => request.tool === 'browser_close_tab').length, 1)
+})
+
+test('未知结果可由 Agent 观察后恢复，但恢复不重放动作也不绕过用户暂停', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  f.bridge.action = async request => {
+    if (request.tool === 'browser_click') throw new BrowserControlError('connection_lost', '', true)
+    return { page, data: { snapshotId: 'checked', nodes: [], truncated: false, omitted: 0 } }
+  }
+  const unknown = await f.call('browser_click', { tabId: tab.id, snapshotId: 'old', ref: 'e1' }, 'uncertain')
+  assert.equal(unknown.outcome, 'unknown')
+  const args = { tabId: tab.id, snapshotId: 'checked', operationId: unknown.operationId }
+  assert.equal((await f.call('browser_recover', args, 'no-observation')).error.code, 'stale_ref')
+  await f.call('browser_snapshot', { tabId: tab.id }, 'observe-result')
+  assert.equal((await f.call('browser_recover', { ...args, operationId: 'other' }, 'wrong-operation')).error.code, 'stale_ref')
+  assert.equal((await f.call('browser_recover', args, 'recover')).outcome, 'succeeded')
+  assert.equal(f.live()[0].state, 'ready')
+  assert.equal(f.bridge.executions.filter(request => request.tool === 'browser_click').length, 1)
+  const second = await f.call('browser_click', { tabId: tab.id, snapshotId: 'new', ref: 'e1' }, 'uncertain-again')
+  await f.call('browser_snapshot', { tabId: tab.id }, 'observe-again')
+  await f.service.control(f.scope, tab.id, 'pause')
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'read-after-pause')).error.code, 'paused')
+  assert.equal((await f.call('browser_recover', { ...args, operationId: second.operationId }, 'after-pause')).error.code, 'paused')
+})
+
+test('MCP 支持大段填写与本机路径上传，文件在工具返回后仍可提交', async t => {
+  const f = await fixture(t), tab = await f.grant(), source = join(f.root, 'attachment.txt')
+  writeFileSync(source, 'UPLOAD-FROM-PATH')
+  let copied
+  f.bridge.action = async request => {
+    assert.equal(request.expiresAt, 0)
+    if (request.tool === 'browser_upload') {
+      copied = request.files[0].path
+      assert.notEqual(copied, source)
+      assert.equal(readFileSync(copied, 'utf8'), 'UPLOAD-FROM-PATH')
+      writeFileSync(source, 'CHANGED')
+      assert.equal(readFileSync(copied, 'utf8'), 'UPLOAD-FROM-PATH')
+    }
+    return { page, data: { valueMatches: true } }
+  }
+  assert.equal((await f.call('browser_fill', { tabId: tab.id, snapshotId: 's', ref: 'e1', text: '中文'.repeat(100000) }, 'long-fill')).outcome, 'succeeded')
+  assert.equal((await f.call('browser_upload', { tabId: tab.id, snapshotId: 's', ref: 'e1', paths: [source] }, 'path-upload')).outcome, 'succeeded')
+  assert.equal(readFileSync(copied, 'utf8'), 'UPLOAD-FROM-PATH')
+  assert.deepEqual(f.store.uploads.list('session1', tab.id), [])
+  assert.equal(f.live()[0].expiresAt, 0)
+  assert.equal(f.bridge.requests.find(request => request.kind === 'grant').grant.expiresAt, 0)
+  await f.service.control(f.scope, tab.id, 'revoke')
+  await f.store.uploads.collect()
+  assert.equal(existsSync(copied), false)
+})
+
+test('不确定的路径上传保留已交给页面的文件，确定失败的上传清理副本', async t => {
+  const f = await fixture(t), tab = await f.grant(), source = join(f.root, 'pending.txt')
+  writeFileSync(source, 'LATER-SUBMIT')
+  let copied
+  f.bridge.action = async request => {
+    if (request.tool !== 'browser_upload') return { page }
+    copied = request.files[0].path
+    throw new BrowserControlError('upload_interrupted', '', request.args.snapshotId === 'uncertain')
+  }
+  const args = { tabId: tab.id, ref: 'e1', paths: [source] }
+  assert.equal((await f.call('browser_upload', { ...args, snapshotId: 'certain' }, 'certain-upload')).outcome, 'failed')
+  assert.equal(existsSync(copied), false)
+  assert.equal((await f.call('browser_upload', { ...args, snapshotId: 'uncertain' }, 'uncertain-upload')).outcome, 'unknown')
+  assert.equal(readFileSync(copied, 'utf8'), 'LATER-SUBMIT')
+})
+
+test('未知结果可先处理已观察弹窗，再快照恢复；用户暂停仍禁止处理弹窗', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  const dialog = { id: 'dialog1', type: 'confirm', message: 'Continue?' }
+  f.bridge.action = async request => {
+    if (request.tool === 'browser_evaluate') {
+      f.bridge.emit('event', 'connection1', { kind: 'dialog', grantId: tab.id, dialog })
+      throw new BrowserControlError('cancelled', '', true)
+    }
+    if (request.tool === 'browser_handle_dialog') f.bridge.emit('event', 'connection1', { kind: 'dialog', grantId: tab.id })
+    return { page, data: { snapshotId: 'after-dialog', nodes: [], truncated: false, omitted: 0 } }
+  }
+  const unknown = await f.call('browser_evaluate', { tabId: tab.id, expression: 'confirm("Continue?")' }, 'script-dialog')
+  assert.equal(unknown.outcome, 'unknown')
+  assert.equal((await f.call('browser_handle_dialog', { tabId: tab.id, dialogId: dialog.id, action: 'dismiss' }, 'handle-dialog')).outcome, 'succeeded')
+  assert.equal(f.live()[0].unknownOperationId, unknown.operationId)
+  assert.equal((await f.call('browser_recover', { tabId: tab.id, snapshotId: 'after-dialog', operationId: unknown.operationId }, 'before-snapshot')).error.code, 'stale_ref')
+  await f.call('browser_snapshot', { tabId: tab.id }, 'after-dialog-snapshot')
+  assert.equal((await f.call('browser_recover', { tabId: tab.id, snapshotId: 'after-dialog', operationId: unknown.operationId }, 'after-dialog-recover')).outcome, 'succeeded')
+  await f.call('browser_evaluate', { tabId: tab.id, expression: 'confirm("Continue?")' }, 'second-script-dialog')
+  await f.service.control(f.scope, tab.id, 'pause')
+  assert.equal((await f.call('browser_handle_dialog', { tabId: tab.id, dialogId: dialog.id, action: 'dismiss' }, 'paused-dialog')).error.code, 'paused')
 })

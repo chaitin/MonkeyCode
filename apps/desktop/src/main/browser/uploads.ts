@@ -1,21 +1,21 @@
 /**
- * [INPUT]: 依赖可信文件选择结果、会话存活谓词、文件系统和内容摘要。
- * [OUTPUT]: 提供 BrowserUploads 与 BrowserUploadLease，暂存授权文件并验证使用前的内容。
- * [POS]: 浏览器上传的文件边界；授权不跨进程恢复，租约释放后回收过期副本。
+ * [INPUT]: 依赖执行设备文件路径、会话存活谓词、文件系统和内容摘要。
+ * [OUTPUT]: 提供 BrowserUploads 与 BrowserUploadLease，暂存并校验文件；页面选中的副本保留到撤权。
+ * [POS]: 浏览器上传的文件边界；暂存到期、命令失败或撤权时回收，活跃租约延后删除；授权不跨进程恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, rm, rmdir, stat } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { BROWSER_ID, BrowserControlError, type BrowserUploadFile, type BrowserUploadPath } from '@monkeyai/protocol/browser'
 
 const FILE_LIMIT = 64 * 1024 * 1024
 const STORE_LIMIT = 256 * 1024 * 1024
-type Upload = { sessionId: string; grantId: string; path: string; digest: string; summary: BrowserUploadFile; leases: number; retired: boolean }
-export interface BrowserUploadLease { files: BrowserUploadPath[]; release(): Promise<void> }
+type Upload = { sessionId: string; grantId: string; path: string; digest: string; summary: BrowserUploadFile; leases: number; retired: boolean; source: 'staged' | 'path'; retained: boolean }
+export interface BrowserUploadLease { files: BrowserUploadPath[]; retain(): void; release(): Promise<void> }
 
-/** Only the trusted native file picker can create an upload capability. */
+/** 原生选择与 Agent 路径上传共用快照、会话隔离和内容校验。 */
 export class BrowserUploads {
   private root: string
   private alive: (sessionId: string) => boolean
@@ -43,7 +43,7 @@ export class BrowserUploads {
   }
   private check(sessionId: string): void { if (!BROWSER_ID.test(sessionId) || !this.alive(sessionId)) throw new BrowserControlError('session_deleted') }
   list(sessionId: string, grantId: string): BrowserUploadFile[] {
-    return [...this.files.values()].filter(file => file.sessionId === sessionId && file.grantId === grantId && !file.retired && file.summary.expiresAt > this.now()).map(file => ({ ...file.summary }))
+    return [...this.files.values()].filter(file => file.sessionId === sessionId && file.grantId === grantId && file.source === 'staged' && !file.retired && file.summary.expiresAt > this.now()).map(file => ({ ...file.summary }))
   }
   stage(sessionId: string, grantId: string, paths: string[], current: () => void): Promise<BrowserUploadFile[]> {
     return this.serial(async () => { await this.sweep(); return this.stageBatch(sessionId, grantId, paths, current) })
@@ -106,7 +106,7 @@ export class BrowserUploads {
           } finally { await output.close() }
           this.check(sessionId); current()
           used += bytes
-          prepared.push({ sessionId, grantId, path: destination, digest: hash.digest('hex'), leases: 0, retired: false, summary: { id, name, size: bytes, expiresAt: this.now() + 15 * 60_000 } })
+          prepared.push({ sessionId, grantId, path: destination, digest: hash.digest('hex'), leases: 0, retired: false, source: 'staged', retained: false, summary: { id, name, size: bytes, expiresAt: this.now() + 15 * 60_000 } })
         } finally { await input.close() }
       }
       this.check(sessionId); current()
@@ -121,6 +121,23 @@ export class BrowserUploads {
       throw error
     }
   }
+  async acquirePaths(sessionId: string, grantId: string, paths: string[], current: () => void): Promise<BrowserUploadLease> {
+    if (paths.some(path => !isAbsolute(path) || path.includes('\0'))) throw new BrowserControlError('invalid_upload_file')
+    const staged = await this.stage(sessionId, grantId, paths, current)
+    let lease: BrowserUploadLease | undefined
+    try {
+      lease = await this.acquire(sessionId, grantId, staged.map(file => file.id))
+      current()
+      // 命令失败时回收；文件已交给页面时，由 retain 将生命周期交给页面授权。
+      for (const file of staged) { const entry = this.files.get(file.id); if (entry) entry.source = 'path' }
+      return lease
+    } catch (error) {
+      for (const file of staged) { const entry = this.files.get(file.id); if (entry) entry.retired = true }
+      await lease?.release()
+      await this.collect()
+      throw error
+    }
+  }
   acquire(sessionId: string, grantId: string, ids: string[]): Promise<BrowserUploadLease> {
     return this.serial(() => this.acquireBatch(sessionId, grantId, ids))
   }
@@ -129,7 +146,7 @@ export class BrowserUploads {
     if (!ids.length || ids.length > 10 || new Set(ids).size !== ids.length) throw new BrowserControlError('invalid_upload_file')
     const selected = ids.map(id => {
       const file = this.files.get(id)
-      if (!file || file.sessionId !== sessionId || file.grantId !== grantId || file.retired || file.summary.expiresAt <= this.now()) throw new BrowserControlError('upload_not_granted')
+      if (!file || file.sessionId !== sessionId || file.grantId !== grantId || file.source !== 'staged' || file.retired || file.summary.expiresAt <= this.now()) throw new BrowserControlError('upload_not_granted')
       return file
     })
     for (const file of selected) file.leases++
@@ -151,6 +168,10 @@ export class BrowserUploads {
     let released = false
     return {
       files: selected.map(file => ({ path: file.path, name: file.summary.name, size: file.summary.size })),
+      retain: () => {
+        if (released) return
+        for (const file of selected) if (!file.retired) file.retained = true
+      },
       release: () => {
         if (released) return Promise.resolve()
         released = true
@@ -165,7 +186,7 @@ export class BrowserUploads {
   collect(): Promise<void> { return this.serial(() => this.sweep()) }
   private async sweep(): Promise<void> {
     for (const [id, file] of this.files) {
-      if (file.leases || !file.retired && file.summary.expiresAt > this.now()) continue
+      if (file.leases || !file.retired && (file.retained || file.source === 'staged' && file.summary.expiresAt > this.now())) continue
       file.retired = true
       await rm(dirname(file.path), { recursive: true, force: true })
       this.files.delete(id)

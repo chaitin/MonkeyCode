@@ -1,0 +1,66 @@
+/**
+ * [INPUT]: 依赖浏览器装配源码、Electron 和账号替身。
+ * [OUTPUT]: 验证网站权限重置 IPC 只清除仍登录的当前账号。
+ * [POS]: 浏览器用户控制的账号边界回归；不启动原生桥接或网络服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import * as protocol from '@monkeyai/protocol/browser'
+
+const require = createRequire(import.meta.url), ts = require('typescript')
+
+function fixture() {
+  let account = { id: 'account-a' }, loggedIn = true
+  const handlers = new Map(), forgotten = []
+  class Bridge extends EventEmitter { async start() {} async stop() {} }
+  class Service extends EventEmitter {
+    async start() {}
+    setLocale() {}
+    listConnections() { return [] }
+  }
+  const dependencies = {
+    electron: { app: { isPackaged: false, getPath: () => '/fixture', getVersion: () => '1', getLocale: () => 'en-US', on() {} } },
+    '@monkeyai/protocol/browser': protocol,
+    '../accounts': { currentAccount: () => account, isLoggedIn: () => loggedIn, profileDir: () => '/fixture' },
+    '../ipc': {
+      handle: (name, parse, run) => handlers.set(name, { parse, run }), none: () => [], liveWindows: () => [],
+      text: (value, code, limit) => { if (typeof value !== 'string' || value.length > limit) throw new Error(code); return value },
+    },
+    '../paths': { resourcesDir: '/fixture' },
+    '../prefs': { readPrefs: () => ({}), onPrefsChanged() {} },
+    './native-bridge': { NativeBrowserBridge: Bridge },
+    './service': { BrowserService: Service },
+    './research': { BrowserResearch: class {} },
+    './embedded': { EmbeddedBrowser: class {} },
+    './operations': { BrowserOperationStore: class {} },
+    './permissions': { forgetBrowserPermissions: id => forgotten.push(id) },
+    './native-registration': { browserHostRegistered: () => false, hasBrowserHostRegistration: () => false, browserExtensionId: () => 'extension' },
+  }
+  const source = readFileSync(new URL('../src/main/browser/setup.ts', import.meta.url), 'utf8')
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  new Function('require', 'exports', 'module', '__dirname', code)(name => name in dependencies ? dependencies[name] : require(name), module.exports, module, '/fixture')
+  module.exports.setupBrowserControl()
+  const reset = id => {
+    const { parse, run } = handlers.get('browser-control:reset-site-permissions')
+    return run({}, ...parse([id]))
+  }
+  return { reset, forgotten, switchAccount: () => { account = { id: 'account-b' } }, signOut: () => { loggedIn = false } }
+}
+
+test('重置网站权限复核当前账号，拒绝切换账号后的旧请求及退出登录请求', () => {
+  const f = fixture()
+  f.reset('account-a')
+  assert.deepEqual(f.forgotten, ['account-a'])
+  assert.throws(() => f.reset('account-b'), /invalid_browser_scope/)
+  f.switchAccount()
+  assert.throws(() => f.reset('account-a'), /invalid_browser_scope/)
+  f.reset('account-b')
+  f.signOut()
+  assert.throws(() => f.reset('account-b'), /invalid_browser_scope/)
+  assert.deepEqual(f.forgotten, ['account-a', 'account-b'])
+})

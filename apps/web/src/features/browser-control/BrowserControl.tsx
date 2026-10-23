@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号状态、HostApi、浏览器会话能力和 steps 的连接判断。
+ * [OUTPUT]: 提供 BrowserConnectionSettings 与 BrowserControlPanel，展示连接、页面控制与网站权限重置。
+ * [POS]: 浏览器的用户控制入口；设置经本机宿主调用，会话状态经能力服务订阅。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -163,6 +169,7 @@ function BrowserConnected({ status, builtin = false }: { status: BrowserHostStat
 
 export function BrowserConnectionSettings() {
   const { t } = useTranslation(), { status, loading, refresh } = useBrowserConnection(), action = useBrowserAction()
+  const accountId = useAuth(state => state.account?.id)
   if (host.kind !== 'electron') return <p className="text-sm text-muted-foreground">{t('browserControl.desktopOnly')}</p>
   return <div className="browser-control-settings">
     <p className="browser-control-hint">{t('browserControl.hint')}</p>
@@ -177,6 +184,10 @@ export function BrowserConnectionSettings() {
         <Button variant="ghost" size="sm" disabled={action.busy} onClick={() => action.run(async () => { await host.browserControl.unregisterNativeHost(); await refresh() })}>{t('browserControl.unregister')}</Button>
       </div>
     </details>}
+    <div className="browser-connection-help">
+      <p className="browser-control-hint">{t('browserControl.sitePermissionsHint')}</p>
+      <Button variant="outline" size="sm" disabled={action.busy || !accountId} onClick={() => accountId && action.run(() => host.browserControl.resetSitePermissions(accountId), { success: t('browserControl.sitePermissionsReset'), failure: t('browserControl.sitePermissionsResetFailed') })}>{t('browserControl.resetSitePermissions')}</Button>
+    </div>
     {status.reason && <p className="browser-control-hint">{t('browserControl.errors.' + status.reason, { defaultValue: t('browserControl.failure') })}</p>}
     {action.error && <p className="browser-control-error" role="alert">{action.error}</p>}
   </div>

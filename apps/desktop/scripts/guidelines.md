@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `os-info.test.mjs`：以纯解析函数和 Electron 桩验证鸿蒙版本串与回退顺序。
+
 - `powershell-environment.mjs`：复制 Windows PowerShell 子进程环境，移除所有大小写的 `PSModulePath`，避免经 Node 中转继承 PowerShell 7 模块路径；安装器的界面观察与 ACL 查询共用。
 - `powershell-environment.test.mjs`：真实子进程验证环境隔离与父环境不变；Windows 上复现模块路径缺失，并确认清理后 `Get-Acl` 重新可用。
 - `ui-scale.test.mjs`：默认 100%、六档恢复、跨工作台和预览同步、导航重新应用、重复注册与销毁回收。
@@ -33,16 +35,18 @@
 - `html-resources.test.mjs`：产物目录、编码路径、资源类型、来源与预览关闭的边界回归。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
 - `browser-capability.test.mjs`：验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
-- `browser-control.test.mjs`：验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数；内置页无扩展也可发现/操作，沿用会话隔离、工具开关、暂停/恢复及持久回执去重；检索/打开不可绕过暂停、接管、未知结果和撤权，与点击共用页面队列，独立后台页不被误拦。
+- `browser-control.test.mjs`：验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数；内置页无扩展也可发现/操作，沿用会话隔离、工具开关、暂停/恢复及持久回执去重；检索/打开不可绕过暂停、接管、未知结果和撤权，与点击共用页面队列，独立后台页不被误拦；覆盖路径上传的成功、确定失败和结果未知生命周期，大段填写、长期授权与弹窗处理后的观察恢复，用户暂停不能被 Agent 解除。
 - `browser-embedded-focus.test.mjs`：CDP 命令挂起时模拟真实鼠标、按键及离开/返回窗口，验证旧焦点补偿不会覆盖新用户意图或重复聚焦聊天框。
-- `browser-embedded-smoke.mjs`：`--focus` 使用可见临时窗口验证原生焦点、延迟导航及其他窗口前台；默认真实 Electron 加载内置浏览器与共享 CDP 执行器，验证发现、快照、点击、输入、按键、滚动、iframe、截图、导航、收起后继续执行及撤权；只用临时 profile 和本机网页。
-- `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、会话隔离及成功/失败后不自动收起；真实页面访问守卫必须在呈现/导航/读取之前执行，每条查询重新取得访问权。
+- `browser-embedded-smoke.mjs`：`--focus` 使用可见临时窗口验证原生焦点、延迟导航及其他窗口前台；默认真实 Electron 加载内置浏览器与共享 CDP 执行器，验证后台发现、密码填写、原生弹窗与 opener、关闭、frame、截图及撤权；只用临时 profile 和本机网页。
+- `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、三种搜索引擎与长查询、会话隔离及成功/失败后不自动收起；真实页面访问守卫必须在呈现/导航/读取之前执行，每条查询重新取得访问权。
 - `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、通知和定位；存在文件集合与被测路径规则一致。
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；只读恢复已有标签/选中页/导航消费记录，背景检索不混入；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
-- `browser-native-bridge.test.mjs`：验证 browser-native-bridge 的行为。
+- `browser-native-bridge.test.mjs`：验证真实 helper 连接、Native Messaging 大结果分块、请求归属与关闭。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
-- `browser-uploads.test.mjs`：验证 browser-uploads 的行为。
+- `browser-uploads.test.mjs`：验证文件副本不可变、租约、过期、撤权、路径和手选上传后延迟读取、句柄到期与页面生命周期隔离，以及取消、撤权后的回收。
+- `browser-permissions.test.mjs`：验证网站权限首次询问、账号与来源隔离、选择重置，以及重置和导航后的迟到结果丢弃。
+- `browser-setup.test.mjs`：验证网站权限重置 IPC 的当前账号、账号切换和登录状态边界。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
 - `chrome-login.test.mjs`：验证缺少 SQLite 时仍可加载模块、Cookie 解密与过期时间；固定最近档案，失败不跨档案回退，跳过 CHIPS Cookie 并兼容旧版数据库。
 - `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。

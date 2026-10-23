@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖浏览器桥接、账号、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制；跨 Electron 版本等待扩展路径复制完成，停用时只返回不可用状态。
+ * [INPUT]: 依赖浏览器桥接、账号、网站权限、能力服务与可信 IPC。
+ * [OUTPUT]: 按宿主能力启用浏览器控制；复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ import { NativeBrowserBridge } from './native-bridge'
 import { BrowserService } from './service'
 import { BrowserResearch } from './research'
 import { EmbeddedBrowser } from './embedded'
+import { forgetBrowserPermissions } from './permissions'
 import { BrowserOperationStore } from './operations'
 import { browserExtensionId, browserHostRegistered, hasBrowserHostRegistration, registerBrowserHost, unregisterBrowserHost, type NativeRegistrationOptions } from './native-registration'
 
@@ -61,7 +62,7 @@ export function setupBrowserControl(enabled = true): void {
     let store = stores.get(accountId)
     if (!store) { store = new BrowserOperationStore(join(profileDir(accountId), 'browser')); stores.set(accountId, store) }
     return store
-  }, (scope, queries, signal) => research.search(scope, queries, signal), (scope, url, signal) => research.open(scope, url, signal), new EmbeddedBrowser())
+  }, (scope, queries, signal, engine) => research.search(scope, queries, signal, engine), (scope, url, signal) => research.open(scope, url, signal), new EmbeddedBrowser())
   const currentService: BrowserService = service, currentBridge = bridge
   ready = service.start()
   void ready.catch(() => {})
@@ -104,6 +105,11 @@ export function setupBrowserControl(enabled = true): void {
     return { accountId: account.id, sessionId: input.sessionId }
   }
   handle('browser-control:status', none, () => { registered = browserHostRegistered(registration); return status() })
+  handle('browser-control:reset-site-permissions', args => {
+    const account = currentAccount(), accountId = text(args[0], 'invalid_browser_scope', 128)
+    if (!account || account.id !== accountId || !isLoggedIn(accountId)) throw new Error('invalid_browser_scope')
+    return [accountId] as const
+  }, (_event, accountId) => forgetBrowserPermissions(accountId))
   handle('browser-control:choose-files', args => [scope(args[0]), text(args[1], 'invalid_browser_tab', 128)] as const, async (event, current, tabId) => {
     const result = await dialog.showOpenDialog(trustedWindow(event), { properties: ['openFile', 'multiSelections'] })
     if (result.canceled) return []

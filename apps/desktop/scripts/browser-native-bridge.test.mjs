@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖原生桥接、已构建 helper 与隔离的临时端点。
+ * [OUTPUT]: 验证真实进程的连接、Unicode 分块、请求归属和退出回收。
+ * [POS]: Desktop 与 Native Messaging 的传输验收，不连接用户浏览器。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'

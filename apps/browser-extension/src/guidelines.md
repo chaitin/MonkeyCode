@@ -5,9 +5,11 @@
 成员清单：
 
 - `worker.ts`：Native Messaging 后台入口；协商工具、保存回执并按 grant 派发命令。
-- `page.ts`：扩展与桌面内置浏览器共用的 CDP 页面执行器；宿主可注入平台键位，合并 AX 与 DOM 目标，快照预算优先保留引用，绑定文档身份后执行输入。
-- `targets.ts`：DOMSnapshot 提供子节点优先的点击候选；固定 DOM 函数检查名称、跨 Shadow DOM 祖先状态与遮挡。
-- `frames.ts`：CDP frame 适配；维护 OOPIF 会话、文档句柄、隔离上下文及坐标转换。
+- `page.ts`：扩展与内置浏览器共用的 CDP 执行器；按 frame 保存快照，校验目标后执行表单、键鼠与脚本；密码可写但普通快照不回显；脚本弹窗返回待处理状态，未知结果可先处理弹窗。
+- `targets.ts`：DOMSnapshot 提供密码类型与子节点优先的点击候选；DOM 函数检查名称、Shadow DOM 祖先与遮挡，原生 setter 更新结构化控件并派发事件。
+- `frames.ts`：CDP frame 适配；维护 OOPIF 会话、文档句柄和隔离上下文；校验父 frame 遮挡后将鼠标坐标转换到目标 CDP 会话。
+- `keys.ts`：将字符、功能键和组合键转换为页面 CDP 输入；平台差异由宿主传入，删除和选区命令按修饰键映射。
+- `content.ts`：序列化到页面的内容函数；正文返回总长度和续读位置，搜索按百度、Bing、Google 页面结构提取候选。
 - `downloads.ts`：Chrome 下载执行器；按 grant 跟踪下载，撤权或重启时取消遗留任务。
 - `popup.ts`：popup 状态展示与操作入口；向 worker 发消息，申请可选下载权限；标题和文案按桌面语言显示百智办公浏览器 / MonkeyAI Browser。
 - `popup.html`：popup 页面骨架；提供状态和操作区 DOM 容器。

@@ -9,6 +9,8 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { browserUrl } from '@monkeyai/host-bridge'
+import * as browserProtocol from '@monkeyai/protocol/browser'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -43,7 +45,7 @@ function fixture(access) {
     hide(_owner, scope) { this.hides++; calls.push(['hide', scope.tabId ?? 'main']) },
     navigate(_owner, scope, next) {
       calls.push(['navigate', scope.tabId ?? 'main', next])
-      url = next
+      url = browserUrl(next)
       for (const listener of listeners['did-finish-load'] ?? []) listener()
     },
   }
@@ -54,11 +56,11 @@ function fixture(access) {
   const research = loadModule(fileURLToPath(new URL('../src/main/browser/research.ts', import.meta.url)), {
     '../ipc': { applicationWorkspace: () => owner, workspaceOwner: () => owner },
     electron: { BrowserWindow: { getAllWindows: () => [] } },
-    '@monkeyai/protocol/browser': { browserOrigin: value => new URL(value).origin },
+    '@monkeyai/protocol/browser': browserProtocol,
   })
   research.bindEmbeddedBrowser(host)
   const scope = { accountId: 'account-a', sessionId: 'session-a' }
-  return { research, host, owner, sent, scope, service: new research.BrowserResearch(() => owner, access) }
+  return { research, host, owner, sent, scope, listenerCount: () => Object.values(listeners).reduce((count, items) => count + items.length, 0), service: new research.BrowserResearch(() => owner, access) }
 }
 
 const navigatedTabs = f => f.host.calls.filter(call => call[0] === 'navigate').map(call => call[1])
@@ -102,6 +104,24 @@ test('searching and reading keep a closed browser hidden without a panel control
   assert.equal(f.sent.length, 0)
   assert.deepEqual(navigatedTabs(f), Array(4).fill('agent-background'))
   assert.equal(f.host.hides, 4)
+})
+
+test('单条查询可选择百度、Bing 或 Google，长查询不被截成 200 字', async () => {
+  for (const [engine, hostname, parameter] of [['baidu', 'www.baidu.com', 'wd'], ['bing', 'www.bing.com', 'q'], ['google', 'www.google.com', 'q']]) {
+    const f = fixture(), query = '完整查询'.repeat(1024)
+    const results = await f.service.search(f.scope, [query], new AbortController().signal, engine)
+    assert.equal(results.length, 1)
+    const url = new URL(results[0].searchUrl)
+    assert.equal(url.hostname, hostname)
+    assert.equal(url.searchParams.get(parameter), query)
+  }
+})
+
+test('导航同步失败会撤掉加载监听，不留下计时器或迟到拒绝', async () => {
+  const f = fixture()
+  f.host.navigate = () => { throw new Error('browser_unavailable') }
+  await assert.rejects(f.service.search(f.scope, ['valid query'], new AbortController().signal), /browser_unavailable/)
+  assert.equal(f.listenerCount(), 0)
 })
 
 test('only the client can open the browser and keep subsequent reads foreground', async () => {

@@ -35,7 +35,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 2026-10-17 设备工作台调整：窗口不是存储隔离单位。执行数据仍由原设备 runtime 保存，控制端恢复记录包含 server/user/machine。Desktop 使用独立工作台页面复用既有设备分区；同窗口切换及页面弹出不清空或迁移 IndexedDB，未确认操作、上传引用和结果继续可恢复。关闭工作台回收页面，保留分区；删除账号数据仍按原规则清理。
 
-外部浏览器控制另有 main 管理的 `profiles/<accountId>/browser/sessions/<sessionId>/operations.jsonl`、`artifacts/` 与 `uploads/`。操作通过真实工具调用 ID 与引擎历史关联，原有 `events.jsonl` 仍只保留原始引擎消息。控制状态和元素引用不持久化；删除墓碑防止迟到操作恢复已删记录。上传副本按会话和标签页归属，15 分钟有效，过期 / 撤权后回收，在途租约结束前保留；新进程清理没有有效授权的旧副本。截图 / 结构产物与上传副本分别受每账号 256 MiB 配额约束。浏览器自身 Cookie 和完成的下载文件由 Chrome / Edge 持有。设备级 `browser-host/registration*.json` 记录 native host 安装状态及 manifest 摘要，只清理本安装实例的注册；AppImage 的稳定 helper 也放在该目录。详见 [浏览器控制](BROWSER-CONTROL.md)。
+外部浏览器控制另有 main 管理的 `profiles/<accountId>/browser/sessions/<sessionId>/operations.jsonl`、`artifacts/` 与 `uploads/`。操作通过真实工具调用 ID 与引擎历史关联，原有 `events.jsonl` 仍只保留原始引擎消息。控制状态和元素引用不持久化；删除墓碑防止迟到操作恢复已删记录。上传副本按会话和标签页归属；手动暂存句柄有效十五分钟，文件选中成功或结果未知时，副本保留到页面关闭或解除控制，不受句柄到期影响；确定失败的路径上传立即回收；未使用的手选副本到期回收，在途租约结束前保留；新进程清理没有有效授权的旧副本。截图 / 结构产物与上传副本分别受每账号 256 MiB 配额约束。浏览器自身 Cookie 和完成的下载文件由 Chrome / Edge 持有。设备级 `browser-host/registration*.json` 记录 native host 安装状态及 manifest 摘要，只清理本安装实例的注册；AppImage 的稳定 helper 也放在该目录。详见 [浏览器控制](BROWSER-CONTROL.md)。
 
 `<userData>` 默认是系统的应用数据目录（Windows 为 `%APPDATA%\MonkeyAI`）。Windows 上可以在「设置 → 存储」改到其他位置：把现有数据迁移过去，或者不迁移、在新位置从一份新数据开始（原位置的数据原样保留）；选中已有 MonkeyAI 数据的文件夹时直接使用那份数据。macOS 和 Linux 的设置里没有这个入口，要换位置用 `MONKEYAI_USER_DATA`；位置记录的读取与迁移、恢复流程各平台通用，已有记录照常生效。
 位置记录不放在任何数据目录里：Windows 是 `%LOCALAPPDATA%\MonkeyAI\data-location.json`（应用自己的文件夹，不随漫游配置文件到别的机器），其他平台是应用数据目录下的 `MonkeyAI.location.json`（那里的 `MonkeyAI` 目录就是默认数据目录，只能放在旁边）；开发版的名字是 `MonkeyAI Dev`。它由 main 写，记录当前数据目录、待执行的迁移、待删的旧数据（以及要迁到哪里之后才删）、失败迁移留下的待收拾目录和上次迁移结果；ready 前据它定下 userData。用户删掉旧数据文件夹不会带走它。位置不可用时，恢复界面用它旁边的临时 userData（Windows 是同一文件夹下的 `recovery\`，其他平台是 `MonkeyAI.recovery`）。
@@ -121,6 +121,8 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 删除账号数据前先关闭远程工作台，再清空该账号的新旧格式分区，包含本次启动未打开的目录。清理失败会中止账号移除并保留重试入口。
 
 远程窗口的 IndexedDB `monkeyai-operations` 保存控制端尚未消费的操作，键包含完整设备作用域和 operationId。内容包括参数、确认状态、简短结果及创建时的首次输入，不含连接票据。严格写事务完成后才发送；空间不足或记录损坏时拒绝降级成未记录的变更。界面消费确认后删除记录，重载后查询执行端。账号数据清理也清空该数据库。恢复首次输入只保存为目标会话草稿，已有草稿不会被直接替换。
+设备级 `prefs.json.browserSitePermissions` 由 main 保存内置浏览器的网站权限选择。键为账号 ID、网站 origin 和权限类型组成的 JSON 数组，值为允许或拒绝。麦克风和摄像头分别保存；删除账号数据时清理对应键。设置页可经专用 IPC 重置当前登录账号的选择，重置使在途询问失效。renderer 不能直接改写该字段。
+
 设备级 `prefs.json.updates` 保存自动下载开关、跳过的版本和提醒时间；由更新控制器写入，不随账号切换而改变。跳过仅匹配指定版本，稍后提醒延迟 24 小时，手动检查仍可重新下载。
 偏好文件采用临时文件写入后 rename，解析失败不会被当成空配置覆盖。
 账号切换或服务地址变更会串行停止旧 runtime 并启动新 runtime；UI 清除旧配置视图，失效请求不得回填到新连接。
