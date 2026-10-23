@@ -10,6 +10,7 @@ import type { RuntimeRequest } from '../layers.ts'
 import { createResourceClient, type DesignResourceClient, type ResourceTransport } from './resource-client.ts'
 import { createDesignFetchTrace, type DesignFetch } from './design-fetch.ts'
 import { signRespubToken, type DesignDebugConfig } from '../config.ts'
+import { errorDetail } from '../errors.ts'
 
 export interface DesignTransportOptions {
   /** 经能力连接向 runtime 发 ACP 请求 */
@@ -35,6 +36,8 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   const fetcher: DesignFetch = options.development ? createDesignFetchTrace(baseFetch, { log }) : baseFetch
   const debug = options.debug ?? null
   const note = options.note ?? ((line: string) => process.stderr.write(`[design] ${line}\n`))
+  // 逐个请求级别的日志（缓存命中）只在 development 构建输出，生产只留状态变化那几行。
+  const trace = options.development ? note : () => {}
 
   // config 与 token 只缓存在进程内存：config 端点抖动时仍能用缓存连上它指定的 hub。
   // 只有 hub 明确回 401/403 才作废，避免把权限问题掩盖成"继续用旧配置"。
@@ -55,7 +58,7 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
     } catch (error) {
       // 端点不可达时用缓存配置继续；缓存里没有就照原样失败。
       if (!cache.config) throw error
-      note(`design resources config unavailable, using cached config: ${messageOf(error)}`)
+      note(`design resources config unavailable, using cached config: ${errorDetail(error)}`)
       return cache.config
     }
   }
@@ -63,16 +66,26 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   const requestToken = async (target: 'respub' | 'monkeyai-media', refresh: boolean): Promise<DesignShortToken> => {
     const cached = cache.tokens.get(target)
     if (cached && !refresh && cached.expiresAt - Date.now() > TOKEN_SKEW_MS) {
+      trace(`design resources token ${target} cache hit, expires in ${remaining(cached.expiresAt)}`)
       return { token: cached.token, expires_at: new Date(cached.expiresAt).toISOString().replace(/\.\d{3}Z$/, 'Z') }
     }
+    note(`design resources token ${target} request started (${refresh ? 'forced refresh' : cached ? 'expiring soon' : 'cache miss'})`)
+    const started = Date.now()
     try {
       const value = await options.request<DesignShortToken>(M.designResourcesToken.name, { target, ...(refresh ? { refresh: true } : {}) })
       const expiresAt = Date.parse(value.expires_at)
       if (Number.isFinite(expiresAt)) cache.tokens.set(target, { token: value.token, expiresAt })
+      note(`design resources token ${target} issued in ${Date.now() - started}ms, expires_at=${value.expires_at}`)
       return value
     } catch (error) {
-      if (!cached) throw error
-      note(`design resources token unavailable, using cached ${target} token: ${messageOf(error)}`)
+      // ACP 的报错文案是固定的 "Invalid request"，真正的原因码在 data.reason 里。
+      const reason = errorDetail(error)
+      // 旧 token 已过期就不能再拿来用：宁可失败，也不要发一个注定 401 的请求。
+      if (!cached || cached.expiresAt <= Date.now()) {
+        note(`design resources token ${target} request failed after ${Date.now() - started}ms: ${reason}`)
+        throw error
+      }
+      note(`design resources token ${target} unavailable, using cached token (expires in ${remaining(cached.expiresAt)}): ${reason}`)
       return { token: cached.token, expires_at: new Date(cached.expiresAt).toISOString().replace(/\.\d{3}Z$/, 'Z') }
     }
   }
@@ -80,9 +93,13 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   return {
     // config 只在云端探测失败时才需要：此时才向服务端要本地 base 与快照身份。
     config: () => requestConfig(),
-    token: (target, refresh) => debug && target === 'respub'
-      ? Promise.resolve(signRespubToken(debug))
-      : requestToken(target, refresh ?? false),
+    token: (target, refresh) => {
+      if (!(debug && target === 'respub')) return requestToken(target, refresh ?? false)
+      // 调试模式的 token 在本地签发，不经过服务端；同样只记事件，不记 secret。
+      const signed = signRespubToken(debug)
+      note(`design resources token ${target} signed locally (debug), expires_at=${signed.expires_at}`)
+      return Promise.resolve(signed)
+    },
     async monkeyAI(path, init) {
       const endpoint = options.endpoint()
       if (!endpoint) throw new Error('runtime endpoint unavailable')
@@ -95,20 +112,22 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
     },
     async remote(url, init) {
       const response = await fetcher(url, init)
-      // hub 认不出凭据或拒绝访问：缓存配置与 token 一并作废，下次重新问 config 端点。
+      // hub 认不出凭据或拒绝访问：作废缓存的 token（与 config），下一次重新签发并探测。
       if (response.status === 401 || response.status === 403) invalidate(`hub HTTP ${response.status}`)
       return response
     },
   }
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+/** 剩余有效期的粗粒度描述，只用于诊断日志。 */
+function remaining(expiresAt: number): string {
+  return `${Math.max(0, Math.round((expiresAt - Date.now()) / 1000))}s`
 }
 
 export function createDesignResourceClient(options: DesignTransportOptions): DesignResourceClient {
   return createResourceClient(createDesignTransport(options), {
     // debug 可覆盖云端 base 便于联调其它部署；生产用内置常量。
     ...(options.debug ? { respubBaseUrl: options.debug.baseUrl } : {}),
+    note: options.note ?? ((line: string) => process.stderr.write(`[design] ${line}\n`)),
   })
 }

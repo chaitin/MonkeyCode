@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面 OAuth 传输、配置与短期 token 服务端契约。
-// [OUTPUT]: 提供设计资源 config 读取、token 申请与内存缓存；config 用固定路径，token 与资源请求用 config 返回的 base。
+// [OUTPUT]: 提供设计资源 config 读取、token 申请与内存缓存；config 与 token 都用服务端固定控制面路径，token 不依赖 config。
 // [POS]: 设计资源的控制面边界；不缓存 secret，切换账号即整体失效。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -17,8 +17,13 @@ import (
 	"time"
 )
 
-// designConfigPath 是唯一用固定路径拼接的控制面请求：它要返回 base_url，不能用 base_url 自己拼。
+// designConfigPath 是唯一用固定路径拼接的配置请求：它要返回 base_url，不能用 base_url 自己拼。
 const designConfigPath = "/api/v1/design-resources/config"
+
+// designTokenPath 用当前登录服务端的固定路径签发短期 token。它不读 config：
+// 云端 hub 的 token 必须在拿到任何服务端设计资源配置之前就能签发，否则服务端没部署
+// config 接口时整个 hub 渠道都不可用。
+const designTokenPath = "/api/v1/design-resources/token"
 
 // designSkew 是 token 提前刷新的窗口。
 const designSkew = 30 * time.Second
@@ -76,7 +81,6 @@ type designTokenState struct {
 type DesignResources struct {
 	api       *API
 	machineID string
-	client    *http.Client
 
 	mu sync.Mutex
 	// config 成功结果；unsupported 表示服务端明确没有这个接口，两者互斥
@@ -95,7 +99,7 @@ type designRefresh struct {
 
 // NewDesignResources 建设计资源客户端；machineID 取自 runtime 启动参数。
 func NewDesignResources(api *API, machineID string) *DesignResources {
-	return &DesignResources{api: api, machineID: machineID, client: &http.Client{}, tokens: map[string]designTokenState{}, refreshing: map[string]*designRefresh{}}
+	return &DesignResources{api: api, machineID: machineID, tokens: map[string]designTokenState{}, refreshing: map[string]*designRefresh{}}
 }
 
 // Reset 在账号、服务端或凭据变化时清空全部缓存；在途刷新结果按 generation 丢弃。
@@ -174,24 +178,25 @@ func (d *DesignResources) Token(ctx context.Context, target string, refresh bool
 	if target != "respub" && target != "monkeyai-media" {
 		return DesignToken{}, errors.New("invalid_design_target")
 	}
-	config, err := d.Config(ctx, false)
-	if err != nil {
-		return DesignToken{}, err
-	}
-	base, err := normalizeDesignBase(config.MonkeyAI.BaseURL)
-	if err != nil {
-		return DesignToken{}, ErrDesignUnavailable
-	}
 	now := time.Now()
 	d.mu.Lock()
+	reason := ""
 	if !refresh {
 		if state, ok := d.tokens[target]; ok && state.token != "" && state.expiresAt.Sub(now) > designSkew {
 			d.mu.Unlock()
+			d.logf("token %s cache hit, expires in %s", target, state.expiresAt.Sub(now).Truncate(time.Second))
 			return DesignToken{Token: state.token, ExpiresAt: state.expiresAt.UTC().Format(time.RFC3339)}, nil
 		}
+		reason = "cache miss"
+		if state, ok := d.tokens[target]; ok && state.token != "" {
+			reason = "expiring soon"
+		}
+	} else {
+		reason = "forced refresh"
 	}
 	if pending, ok := d.refreshing[target]; ok {
 		d.mu.Unlock()
+		d.logf("token %s refresh joined", target)
 		select {
 		case <-pending.done:
 			return pending.token, pending.err
@@ -203,8 +208,15 @@ func (d *DesignResources) Token(ctx context.Context, target string, refresh bool
 	d.refreshing[target] = pending
 	generation := d.generation
 	d.mu.Unlock()
+	d.logf("token %s request started (%s)", target, reason)
 
-	token, err := d.fetchToken(ctx, base, target)
+	started := time.Now()
+	token, err := d.fetchToken(ctx, target)
+	if err != nil {
+		d.logf("token %s request failed after %dms: %s", target, time.Since(started).Milliseconds(), designReason(err))
+	} else {
+		d.logf("token %s issued in %dms, expires_at=%s", target, time.Since(started).Milliseconds(), token.ExpiresAt)
+	}
 
 	d.mu.Lock()
 	delete(d.refreshing, target)
@@ -219,38 +231,70 @@ func (d *DesignResources) Token(ctx context.Context, target string, refresh bool
 	return token, err
 }
 
-func (d *DesignResources) fetchToken(ctx context.Context, base, target string) (DesignToken, error) {
-	body, err := json.Marshal(map[string]string{"machine_id": d.machineID, "target": target})
-	if err != nil {
-		return DesignToken{}, err
+// logf 写一行设计资源诊断。只写 target、原因分类、耗时、到期时间与请求体（machine_id + target）；
+// 不含 token、OAuth 或会话内容，与 device register 的请求体日志口径一致。
+func (d *DesignResources) logf(format string, args ...any) {
+	if d == nil || d.api == nil || d.api.Log == nil {
+		return
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/token", strings.NewReader(string(body)))
+	d.api.Log("design resources: " + fmt.Sprintf(format, args...))
+}
+
+// designReason 把签发失败折成稳定分类，避免把服务端原文或地址写进日志。
+func designReason(err error) string {
+	switch {
+	case errors.Is(err, ErrDesignUnauthorized):
+		return "design_unauthorized"
+	case errors.Is(err, ErrDesignUnsupported):
+		return "design_unsupported"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	default:
+		return "design_unavailable"
+	}
+}
+
+func (d *DesignResources) fetchToken(ctx context.Context, target string) (DesignToken, error) {
+	body, err := json.Marshal(map[string]string{"machine_id": d.machineID, "target": target})
 	if err != nil {
 		return DesignToken{}, ErrDesignUnavailable
 	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-	token, err := d.api.token(ctx)
+	// 签发失败时服务端只会说"配置缺失"或"字段为空"，凭状态码分不清是不是我们发错了；
+	// 与 device register 一致，把实际请求体记下来，服务端说哪个字段不对能直接对上。
+	// 这里只有设备标识与目标，不含 token、OAuth、会话正文或路径。
+	d.logf("token %s request body %s", target, body)
+	// 走 controlplane.API：OAuth 注入、401 换 token 重发、重定向与超时都由它统一处理。
+	response, err := d.api.Fetch(ctx, designTokenPath, RequestOptions{
+		Method:  http.MethodPost,
+		Body:    body,
+		Headers: http.Header{"Content-Type": []string{"application/json"}},
+		Timeout: 20 * time.Second,
+		// 签发失败的正文常常只有"对应签发配置缺失"这类一句话，服务端不一定放进 error.message；
+		// 这里保留净化后的原文，排查时能直接看到服务端回了什么。
+		CaptureErrorBody: true,
+	})
 	if err != nil {
-		return DesignToken{}, err
-	}
-	if token == "" {
-		return DesignToken{}, ErrDesignUnauthorized
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	response, err := d.client.Do(request.WithContext(ctx))
-	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return DesignToken{}, err
+		}
+		var failure *Error
+		if errors.As(err, &failure) {
+			if failure.Body != "" {
+				d.logf("token %s response body %s", target, failure.Body)
+			}
+			switch failure.Status {
+			case http.StatusUnauthorized, http.StatusForbidden:
+				// 签发阶段被拒是账号/设备问题，不能当成"hub 用不了"去回退本地。
+				return DesignToken{}, ErrDesignUnauthorized
+			case http.StatusNotFound:
+				return DesignToken{}, ErrDesignUnsupported
+			}
+		}
 		return DesignToken{}, ErrDesignUnavailable
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusUnauthorized {
-		return DesignToken{}, ErrDesignUnauthorized
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return DesignToken{}, ErrDesignUnavailable
-	}
 	var short DesignToken
 	if err := json.NewDecoder(io.LimitReader(response.Body, designBodyLimit)).Decode(&short); err != nil {
 		return DesignToken{}, ErrDesignUnavailable

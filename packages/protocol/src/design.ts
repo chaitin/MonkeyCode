@@ -131,6 +131,12 @@ export interface DesignResourcesConfig {
   }
 }
 
+/**
+ * 内置的云端设计资源 base。客户端先用服务端签发的短期 token 探测这里；
+ * 探测失败才去读服务端 config，所以这个地址不能依赖服务端下发。
+ */
+export const DEFAULT_DESIGN_RESPUB_BASE_URL = 'https://hub.monkeycode-ai.com/api/design'
+
 export interface DesignTokenRequest {
   machine_id: string
   target: 'respub' | 'monkeyai-media'

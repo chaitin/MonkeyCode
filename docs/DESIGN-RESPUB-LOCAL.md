@@ -4,17 +4,17 @@
 
 客户端**内置**云端设计资源 base `https://hub.monkeycode-ai.com/api/design`，不再使用服务端 `config` 下发的 `respub.base_url`：
 
-1. 启动后先探测 `{内置 base}/catalog/snapshot`；
-2. 探测成功即走云端，token 仍向 MonkeyAI 服务端 `POST {config.monkeyai.base_url}/token`（`target=respub`）申请；**整个流程不请求 `config`**；
-3. 探测失败（网络、超时、5xx、404、非 JSON）才请求 `config`，改用 `monkeyai.base_url` 与服务端快照；
+1. 启动后先向 MonkeyAI 服务端固定路径 `POST /api/v1/design-resources/token`（`target=respub`）申请短期 token；这一步**不读 `config`**；
+2. 用这把 token 探测内置 base 的 `{内置 base}/catalog/snapshot`；成功即走云端，**整个流程不请求 `config`**；
+3. 探测失败（网络、超时、5xx、404、401/403、非 JSON）才请求 `config`，改用 `monkeyai.base_url` 与服务端快照；本地媒体显示时再按 `target=monkeyai-media` 申请 token；
 4. 本地快照也不可用时切内置离线资源；
-5. `401` / `403` 直接报错，不切换到其他来源，避免权限问题被掩盖。
+5. 只有签发 token 这一步本身是账号问题（`design_unauthorized` / `forbidden`）才直接报错，不继续掩盖成"本地也没资源"。
 
 调试模式（见下）可用环境变量覆盖内置 base，便于联调其它部署。
 
 ## 本机直接验证 respub
 
-仅在显式设置以下两项时启用。**这是非生产调试模式**：宿主只在未打包的开发构建里允许读取这两个变量；打包后即使环境变量存在也会被忽略。不设置时走 MonkeyAI `config` 下发的 base 与控制面签发的 token。
+仅在显式设置以下两项时启用。**这是非生产调试模式**：宿主只在未打包的开发构建里允许读取这两个变量；打包后即使环境变量存在也会被忽略。不设置时走服务端固定路径签发的 token 与内置 base，`config` 只在 hub 探测失败后才读取。
 
 | 环境变量 | 用途 |
 | --- | --- |
@@ -81,12 +81,12 @@ config 未配置 respub 时 `respub` 为 `null`；本地快照未导入时 `monk
 
 design-provider 在进程内存里缓存最近一次成功的 `config` 与各目标 token（不落盘、不写日志）。之后：
 
-- `config` 端点不可达（含 404 `design_unsupported`）时，改用缓存配置继续连接它指定的 hub；
-- token 端点不可达时，改用缓存 token；
-- 只有 hub 明确返回 **401 或 403** 时，才同时作废缓存的 config 与 token，下一次重新向 config 端点索取；
-- 两者都失败且没有缓存时，按原错误上抛，界面提示"无法获取设计资源"。
+- token 端点不可达时，只有**仍在有效期内**的缓存 token 可继续用；已过期就按鉴权失败上抛，不发注定 401 的请求；
+- `config` 端点不可达（含 404 `design_unsupported`）时，改用缓存里的配置继续连本地；没有缓存则本地渠道不可用。hub 探测失败才需要它，因此不影响云端可用时的行为；
+- 只有 hub 明确返回 **401 或 403** 时，才作废缓存 token（连同 config），下一次重新探测 hub，失败再问 config；
+- 两者都失败且没有可用缓存时，按原错误上抛，界面提示"无法获取设计资源"。
 
-这样服务端尚未部署设计资源接口、但配置过 hub 的场景仍可工作；权限或凭据问题不会被缓存掩盖。缓存随进程重启清空。
+这样服务端尚未部署设计资源接口、但配置过 hub 的场景仍可工作；token 过期不会被缓存掩盖。缓存随进程重启清空。
 
 ## 行为与范围
 
@@ -94,7 +94,32 @@ design-provider 在进程内存里缓存最近一次成功的 `config` 与各目
 
 未打包的 development 构建自动输出 `[design-fetch]` JSON 行，无需额外开关；打包构建不创建这层包装，零开销。调试模式启动时会打印一行 `design respub debug mode: <base>`，不含 secret。每个请求记录 `start` 与 `end`，用 `id` 配对，401 刷新后的重试标记 `attempt: 2`；`end` 的 `phase` 为 `headers`（拿到响应头）或 `error`（`timeout` / `network`）。
 
-日志只覆盖 provider 自己的 HTTP 请求（respub 直连、runtime 桥接），不覆盖走 ACP 的 `config` / `token` 调用——那两条失败会在 runtime 侧日志里以 `control plane: ... HTTP 404` 出现。
+日志只覆盖 provider 自己的 HTTP 请求（respub 直连、runtime 桥接），不覆盖走 ACP 的 `config` / `token` 调用；这两条在 provider 与 runtime 各有自己的诊断行，见下。
+
+### token 流程日志
+
+token 的获取过程在两层都有记录，都不含 token 本身：
+
+`[design]` 行（provider，写 stderr 与 `logs/main.log`）：
+
+- `design resources token <target> request started (cache miss | expiring soon | forced refresh)`
+- `design resources token <target> issued in <n>ms, expires_at=<RFC3339>`
+- `design resources token <target> request failed after <n>ms: <原因>`
+- `design resources token <target> signed locally (debug), expires_at=<RFC3339>`（调试模式本地签发）
+- `design resources token <target> cache hit, expires in <n>s` —— 只在 development 构建输出，避免每次预览刷屏
+
+runtime 日志（`[runtime] design resources:` 前缀，走 runtime 的 Log 通路）：
+
+- `design resources: token <target> request body {"machine_id":"...","target":"..."}`
+- `design resources: token <target> request started (<原因>)`
+- `design resources: token <target> issued in <n>ms, expires_at=<RFC3339>`
+- `design resources: token <target> response body <非 2xx 正文>` —— 只在失败时，单行压缩并截到 512 字
+- `design resources: token <target> request failed after <n>ms: design_unauthorized | design_unsupported | design_unavailable | timeout | canceled`
+- `design resources: token <target> cache hit, expires in <n>s` / `refresh joined`（singleflight 合并）
+
+请求体只有 `machine_id` 与 `target`，与 `device register: machine_id=... body=...` 的口径一致：签发失败时服务端通常只回「配置缺失」「字段为空」这类信息，凭状态码分不清是服务端没配还是客户端发错了，把实际请求体记下来才能直接对照。任何日志行都不含 token、OAuth 或会话内容。
+
+因此从日志可以还原一次资源请求的完整链路：token 是命中缓存还是新签发、耗时多少、失败是账号问题还是服务不可用，再看 `[design-fetch]` 判断 hub 请求本身的结果。provider 侧记录的原因取自 ACP 错误的 `data.reason`，不是固定的 `Invalid request` 文案。
 
 Desktop 开发终端可直接搜索 `[design-fetch]`；现有 provider stderr 通路会回显为 `[design] [design-fetch] ...`，同时以 `design` 来源写入应用用户数据目录的 `logs/main.log`。独立 provider 或 smoke 的日志只写 stderr，可用 `2> /tmp/design-fetch.log` 单独保存，stdout 协议不受影响。
 
@@ -115,7 +140,7 @@ JWT 使用 HS256，`iss=monkeyai`、`aud=respub-design`，有效期 10 分钟；
 
 资源引用固定 `current:<64位小写十六进制>`、publisher 与内容 digest；缺少摘要拒绝使用，不本地伪造。404/409 提示重新选择，旧引用不会静默改成当前资源。资源目录使用完整引用的 SHA256 映射，允许目录 ID 包含点和冒号。
 
-浏览器媒体使用 provider 的 `127.0.0.1` 随机句柄代理，仅在实际显示时请求，不向 Web 下发 JWT。上游请求严格限制在已配置 origin 内，并且 pathname 必须位于配置的完整 base path 之下；本示例即 `https://hub.monkeycode-ai.com/api/design/...`。拒绝重定向、外域凭据和用户信息 URL；画布目录参考图也使用相同受信规则。浏览器无需扩大 CSP 到任意域名。代理句柄只在进程内有效，不是资源的持久身份。
+浏览器媒体不经过 provider 代理：`design_resource_media` 返回带短期 query token 的完整地址，Web 只在实际显示时请求。上游地址严格限制在已配置 origin 内，并且 pathname 必须位于完整 base path 之下；本示例即 `https://hub.monkeycode-ai.com/api/design/...`。拒绝重定向、外域凭据和用户信息 URL；画布目录参考图也使用相同受信规则。CSP 只放行内置 hub origin、服务端 config 下发的 origin 与本地回环，不扩大到任意域名；token 只在 URL 里，不写入状态或日志。
 
 ## 清除配置
 
