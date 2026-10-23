@@ -1,3 +1,7 @@
+// [INPUT]: 依赖原始引擎事件、会话存储类型及任务和文件变更投影。
+// [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换。
+// [POS]: store 的事件投影层；实时记录与磁盘恢复共用，不依赖 ACP 通知。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

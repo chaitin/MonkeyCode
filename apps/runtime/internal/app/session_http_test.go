@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实会话存储、访问身份、HTTP 与 ACP 连接。
-// [OUTPUT]: 验证只读正文入口、并发预算和协商后不再回放大历史帧。
+// [OUTPUT]: 验证只读正文入口、诊断元数据兼容、并发预算及大历史不走控制回放。
 // [POS]: 会话数据通道的应用回归；历史仍由既有查询读取。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -42,7 +42,7 @@ func TestSessionHTTPReadRequiresReadScopeAndWhitelistedMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.registerSessionReads()
-	valid := `{"method":"_monkeyai/session/messages","params":{"sessionId":"old"}}`
+	valid := `{"method":"_monkeyai/session/messages","params":{"sessionId":"old","_meta":{"requestId":"11111111-2222-4333-8444-555555555555"}}}`
 	if w := readSessionHTTP(a, auth, valid); w.Code != http.StatusOK {
 		t.Fatalf("read-only: %d %s", w.Code, w.Body)
 	}

@@ -1,12 +1,14 @@
 /**
- * [INPUT]: 依赖会话读取协商、可信端点和统一 runtime HTTP 请求。
- * [OUTPUT]: 本机沿用 ACP，远程读取完整历史、工具输出及只读队列。
+ * [INPUT]: 依赖会话读取协商、可信端点、统一 HTTP 请求与结构化诊断。
+ * [OUTPUT]: 本机沿用 ACP，远程读取会话正文；请求标识串联两端日志。
  * [POS]: 大会话正文的传输协调器；断线取消在途读取，迟到结果不进入新目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ClientContext } from '@agentclientprotocol/sdk'
+import type { SessionReadDiagnostic } from '@monkeyai/host-bridge'
 import { ErrorCode, type RuntimeEndpoint } from '@monkeyai/protocol'
 import { readRuntimeResult, RUNTIME_READ_MAX_BYTES } from '@/services/host/runtime-read'
+import { sessionReadDiagnostics } from './session-read-diagnostics'
 
 interface Connection { agent: ClientContext; endpoint: RuntimeEndpoint; limit: number; queue: boolean; state: boolean; abort: AbortController }
 const METHODS = new Set(['_monkeyai/session/messages', '_monkeyai/session/tool_output', '_monkeyai/session/queue', '_monkeyai/session/state/get'])
@@ -33,13 +35,20 @@ export class ClientSessionReads {
     if (method === '_monkeyai/session/state/get' && !connection.state) throw new Error(ErrorCode.sessionReadsUnavailable)
     if (connection.agent !== agent) throw new Error(ErrorCode.deviceTargetChanged)
     const active = () => { if (this.connection !== connection) throw new Error(ErrorCode.deviceTargetChanged) }
-    const result = await readRuntimeResult(connection.endpoint, 'read/session', { method, params }, { signal: connection.abort.signal, maxBytes: connection.limit, check: active, failed: ErrorCode.sessionReadFailed, tooLarge: ErrorCode.sessionReadTooLarge })
-    if (method === '_monkeyai/session/messages' && (!object(result) || !object(result.session) || result.session.id !== params.sessionId)) throw new Error(ErrorCode.sessionReadFailed)
-    if (method === '_monkeyai/session/tool_output' && (!object(result) || typeof result.output !== 'string' || typeof result.length !== 'number')) throw new Error(ErrorCode.sessionReadFailed)
-    if (method === '_monkeyai/session/queue' && (!object(result) || result.sessionId !== params.sessionId || !Number.isSafeInteger(result.eventSeq) || Number(result.eventSeq) < 0 || !object(result.queue) || typeof result.queue.paused !== 'boolean' || !Array.isArray(result.queue.messages))) throw new Error(ErrorCode.sessionReadFailed)
-    if (method === '_monkeyai/session/state/get' && (!object(result) || result.sessionId !== params.sessionId || !Number.isSafeInteger(result.eventSeq) || Number(result.eventSeq) < 0 || !object(result.state) || !Array.isArray(result.state.files) || !Array.isArray(result.state.tasks) || !Array.isArray(result.state.plan) || !Array.isArray(result.state.resourceIds) || !object(result.state.resourcePreferences))) throw new Error(ErrorCode.sessionReadFailed)
-    active()
-    return result as T
+    const trace = sessionReadDiagnostics(connection.endpoint, method as SessionReadDiagnostic['method'], params.sessionId)
+    // _meta 扩展保持旧 runtime 的参数兼容，不改变请求头和顶层信封。
+    const readParams = { ...params, _meta: { ...(object(params._meta) ? params._meta : {}), requestId: trace.requestId } }
+    try {
+      const result = await readRuntimeResult(connection.endpoint, 'read/session', { method, params: readParams }, { signal: connection.abort.signal, maxBytes: connection.limit, check: active, failed: ErrorCode.sessionReadFailed, tooLarge: ErrorCode.sessionReadTooLarge, progress: trace.progress })
+      trace.validate()
+      if (method === '_monkeyai/session/messages' && (!object(result) || !object(result.session) || result.session.id !== params.sessionId)) throw new Error(ErrorCode.sessionReadFailed)
+      if (method === '_monkeyai/session/tool_output' && (!object(result) || typeof result.output !== 'string' || typeof result.length !== 'number')) throw new Error(ErrorCode.sessionReadFailed)
+      if (method === '_monkeyai/session/queue' && (!object(result) || result.sessionId !== params.sessionId || !Number.isSafeInteger(result.eventSeq) || Number(result.eventSeq) < 0 || !object(result.queue) || typeof result.queue.paused !== 'boolean' || !Array.isArray(result.queue.messages))) throw new Error(ErrorCode.sessionReadFailed)
+      if (method === '_monkeyai/session/state/get' && (!object(result) || result.sessionId !== params.sessionId || !Number.isSafeInteger(result.eventSeq) || Number(result.eventSeq) < 0 || !object(result.state) || !Array.isArray(result.state.files) || !Array.isArray(result.state.tasks) || !Array.isArray(result.state.plan) || !Array.isArray(result.state.resourceIds) || !object(result.state.resourcePreferences))) throw new Error(ErrorCode.sessionReadFailed)
+      active()
+      trace.finish('complete')
+      return result as T
+    } catch (error) { trace.finish('failed', error); throw error }
   }
 }
 export const clientSessionReads = new ClientSessionReads()

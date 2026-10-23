@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 依赖 node:os、Electron 的 app，以及鸿蒙随包的 deviceinfo.node（deviceinfo + DeviceManager NDK）。
- * [OUTPUT]: 提供 osName()、osVersion()、deviceName() 三个平台信息的读取，结果在进程内缓存。
+ * [INPUT]: 依赖 node:os、runtime-bin 的鸿蒙路径、deviceinfo.node 与统一日志。
+ * [OUTPUT]: 提供系统名称、版本、设备名与鸿蒙版本解析；鸿蒙系统信息在进程内缓存。
  * [POS]: 平台身份的唯一来源；设备登记、诊断页与设备作用域都从这里取，避免各处各写一套。
- * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { hostname, release } from 'node:os'
 import { join } from 'node:path'

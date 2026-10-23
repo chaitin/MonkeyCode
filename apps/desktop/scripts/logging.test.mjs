@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖日志模块、共享协议、隔离控制台与文件目录，以及真实子进程管道。
- * [OUTPUT]: 验证控制台断开后持续落盘、日志轮转、诊断入口与跨平台目录约定。
+ * [OUTPUT]: 验证断管后落盘、轮转、读取诊断的 IPC 链路与字段白名单及目录约定。
  * [POS]: 日志边界回归；覆盖同步与异步输出故障，真实文件权限按宿主能力校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -273,10 +273,7 @@ function viewportDiagnostic() {
   }
 }
 
-test('viewport diagnostics pass through preload into main.log with structural fields only', async t => {
-  const f = fixture(t)
-  f.logging.setupLogging(f.dir)
-  f.logging.setupDiagnosticsIpc(() => 'ready', () => ({ osName: 'linux', osVersion: '6.0.0', hostname: 'dev-box' }))
+function preloadHost(f) {
   let host
   const electron = {
     contextBridge: { exposeInMainWorld: (_name, value) => { host = value } },
@@ -289,6 +286,14 @@ test('viewport diagnostics pass through preload into main.log with structural fi
     return electron
   }, exports)
   exports.exposeHostApi(() => '')
+  return host
+}
+
+test('viewport diagnostics pass through preload into main.log with structural fields only', async t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir)
+  f.logging.setupDiagnosticsIpc(() => 'ready', () => ({ osName: 'linux', osVersion: '6.0.0', hostname: 'dev-box' }))
+  const host = preloadHost(f)
   const diagnostic = viewportDiagnostic()
   diagnostic.url = 'https://private.test/?token=SECRET'
   diagnostic.obstruction.element.textContent = 'PRIVATE_CONTENT'
@@ -305,6 +310,30 @@ test('viewport diagnostics pass through preload into main.log with structural fi
   const restored = JSON.parse(lines(f.file).at(-1).split('[native-viewport] ')[1])
   assert.equal(restored.state, 'visible')
   assert.equal(restored.obstruction, null)
+})
+
+test('session read diagnostics pass through preload to main.log and reject free text', async t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir)
+  f.logging.setupDiagnosticsIpc(() => 'ready', () => ({ osName: 'linux', osVersion: '6.0.0', hostname: 'dev-box' }))
+  const host = preloadHost(f)
+  const diagnostic = {
+    requestId: '11111111-2222-4333-8444-555555555555', sessionId: 'session-1',
+    machineId: '22222222-2222-4333-8444-555555555555', connectionId: '33333333-2222-4333-8444-555555555555',
+    method: '_monkeyai/session/messages', event: 'slow', stage: 'body', elapsedMs: 10000, stageMs: 9000, bytes: 16384, status: 200,
+  }
+  await host.reportSessionRead({ ...diagnostic, windowId: 99, url: 'https://private.test/?token=SECRET', error: 'PRIVATE_ERROR', body: 'PRIVATE_BODY' })
+  const entry = JSON.parse(lines(f.file).at(-1).split('[session-read] ')[1])
+  assert.deepEqual(entry, { windowId: 7, ...diagnostic })
+  assert.match(lines(f.file).at(-1), / warn /)
+  assert.doesNotMatch(readFileSync(f.file, 'utf8'), /SECRET|PRIVATE_|private\.test/)
+  const before = readFileSync(f.file, 'utf8')
+  for (const patch of [
+    { requestId: 'SECRET' }, { sessionId: '/private/path' }, { machineId: 'SECRET' }, { connectionId: 'SECRET' },
+    { method: 'session/new' }, { event: 'unknown' }, { stage: 'unknown' }, { elapsedMs: -1 }, { stageMs: NaN },
+    { bytes: Infinity }, { status: 999 }, { reason: 'PRIVATE_ERROR' },
+  ]) await assert.rejects(host.reportSessionRead({ ...diagnostic, ...patch }), /invalid_request/)
+  assert.equal(readFileSync(f.file, 'utf8'), before)
 })
 
 test('viewport diagnostic IPC rejects malformed, oversized and contradictory records before logging', t => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 暴露 window.monkeyai，PPTX 原样另存使用独立 IPC；包含工作台、账号、偏好、浏览器恢复与权限重置、文件及上传订阅。
+ * [OUTPUT]: 暴露 window.monkeyai，包含结构化读取诊断、工作台、账号、偏好、文件及上传订阅。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,6 +25,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     listFonts: () => ipcRenderer.invoke('fonts:list'),
     getDiagnostics: () => ipcRenderer.invoke('diagnostics:get'),
     reportNativeViewport: diagnostic => ipcRenderer.invoke('diagnostics:native-viewport', diagnostic),
+    reportSessionRead: diagnostic => ipcRenderer.invoke('diagnostics:session-read', diagnostic),
     openLogsDirectory: () => ipcRenderer.invoke('diagnostics:openLogs'),
     getPrefs: () => ipcRenderer.invoke('prefs:get'),
     onPrefsChanged: listener => subscribe('prefs:changed', listener),

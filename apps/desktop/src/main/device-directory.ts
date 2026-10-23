@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信设备目录、工作台显示协调器与页面目标绑定。
- * [OUTPUT]: 提供同窗口设备选择、可选独立窗口、应用设置入口及原生接口白名单。
+ * [OUTPUT]: 提供设备选择、应用设置及原生接口白名单；远程页面可上报读取诊断。
  * [POS]: 设备选择的主进程边界；renderer 只提交设备标识，不能自报端点或权限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ const remoteHostChannels = new Set([
   'shell:openExternal', 'update:status', 'update:history',
   'update:check', 'update:download', 'update:skip', 'update:remind', 'update:auto-download', 'update:install',
   'images:fetch', 'images:save',
-  'diagnostics:native-viewport',
+  'diagnostics:native-viewport', 'diagnostics:session-read',
   'session-notification:show', 'session-notification:dismiss',
   'dialog:pickFiles', 'attachments:resolve', 'attachments:paste', 'attachments:preview',
   'uploads:prepare', 'uploads:send', 'uploads:release', 'uploads:forget',

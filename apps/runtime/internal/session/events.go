@@ -1,3 +1,7 @@
+// [INPUT]: 依赖引擎事件、store 工具投影和文本长度转换。
+// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限。
+// [POS]: session 的事件翻译层；通知使用工具预览，存储与发送由调用方负责。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
@@ -13,7 +17,7 @@ import (
 
 // 引擎事件 → ACP 会话更新的翻译。只做映射，不碰存储与连接；调用方负责发送与落盘。
 
-// ToolOutputPreviewChars 是工具输出随会话更新与历史分页下发的上限（码点）。
+// ToolOutputPreviewChars 是工具输出随会话更新下发的预览上限（码点）；store 历史分页保留完整输出。
 const ToolOutputPreviewChars = 64_000
 
 // Update 是一条 ACP SessionUpdate（按 JSON 对象表示）。

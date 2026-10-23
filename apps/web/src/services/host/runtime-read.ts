@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信 HTTP 请求、连接取消信号、正文预算和设备身份。
- * [OUTPUT]: 读取有界 JSON 正文，保留 RPC 错误，验证响应设备和当前连接。
+ * [OUTPUT]: 读取有界 JSON，保留 RPC 错误与取消原因；报告阶段和字节并校验设备。
  * [POS]: 数据通道读取与写入应答的共用机制；领域校验和重试决策归调用方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,8 @@ import { runtimeFetch } from './runtime-fetch'
 export const RUNTIME_READ_MAX_BYTES = 256 * 1024 * 1024
 const READ_TIMEOUT_MS = 120_000
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
-interface Options { signal: AbortSignal; maxBytes: number; timeoutMs?: number; check(): void; failed: ErrorCode; tooLarge: ErrorCode }
+export interface RuntimeReadProgress { stage: 'endpoint' | 'headers' | 'body' | 'parse'; bytes: number; status?: number }
+interface Options { signal: AbortSignal; maxBytes: number; timeoutMs?: number; check(): void; failed: ErrorCode; tooLarge: ErrorCode; progress?(value: RuntimeReadProgress): void }
 
 export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string, body: unknown, options: Options): Promise<unknown> {
   options.check()
@@ -18,10 +19,12 @@ export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string
   const abort = new AbortController(), stop = () => abort.abort()
   options.signal.addEventListener('abort', stop, { once: true })
   if (options.signal.aborted) stop()
-  const timer = setTimeout(stop, options.timeoutMs ?? READ_TIMEOUT_MS)
+  const timer = setTimeout(() => abort.abort(new DOMException(options.failed, 'TimeoutError')), options.timeoutMs ?? READ_TIMEOUT_MS)
   try {
-    const response = await runtimeFetch(endpoint, url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: abort.signal })
+    options.progress?.({ stage: 'endpoint', bytes: 0 })
+    const response = await runtimeFetch(endpoint, url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: abort.signal }, () => options.progress?.({ stage: 'headers', bytes: 0 }))
     options.check()
+    options.progress?.({ stage: 'body', bytes: 0, status: response.status })
     if (!response.body) throw new Error(options.failed)
     const reader = response.body.getReader(), decoder = new TextDecoder(), chunks: string[] = []
     let size = 0
@@ -31,11 +34,13 @@ export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string
         options.check()
         if (part.done) break
         size += part.value.byteLength
+        options.progress?.({ stage: 'body', bytes: size, status: response.status })
         if (size > options.maxBytes) throw new Error(options.tooLarge)
         chunks.push(decoder.decode(part.value, { stream: true }))
       }
       chunks.push(decoder.decode())
     } finally { await reader.cancel().catch(() => {}) }
+    options.progress?.({ stage: 'parse', bytes: size, status: response.status })
     let result: unknown
     try { result = JSON.parse(chunks.join('')) } catch { throw new Error(options.failed) }
     if (!response.ok || object(result) && result.error) {
@@ -46,6 +51,10 @@ export async function readRuntimeResult(endpoint: RuntimeEndpoint, route: string
     if (!object(result) || !endpoint.target || deviceKey(parseDeviceIdentity(result.target)) !== deviceKey(endpoint.target)) throw new Error(ErrorCode.deviceTargetChanged)
     options.check()
     return result.result
+  } catch (error) {
+    // Chromium 的正文流会把超时改成 AbortError；以本次取消信号保留真实原因。
+    if (abort.signal.aborted && error instanceof Error && error.name === 'AbortError') throw abort.signal.reason
+    throw error
   } finally {
     clearTimeout(timer)
     options.signal.removeEventListener('abort', stop)

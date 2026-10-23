@@ -57,7 +57,7 @@
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
 - `device-windows.test.mjs`：窗口固定设备、账号代次、旧服务端本机作用域与不可变绑定的回归。
 - `device-connections.test.mjs`：票据串行申请、失败重验、迟到失败隔离、暂时故障保留连接，以及关窗复用、闲置到期与账号隔离。
-- `device-directory.test.mjs`：验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，保留诊断与本机执行操作的权限隔离。
+- `device-directory.test.mjs`：验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
 - `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖；完整设备键隔离存储，账号清理覆盖新旧分区；实际页面响应头覆盖控制面切换、React Refresh preamble 哈希授权、换行兼容、开发 HTML 缓存隔离，以及打包和外部来源隔离。
 - `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。生产与开发页面实际访问 HTTP/WS；临时 Vite/React 页面验证 preamble、保留状态的热更新及深链接加载，响应头 CSP 继续拦截额外内联脚本。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
@@ -78,7 +78,7 @@
 - `installer-payload-defines.mjs`：windows-installer.nsh 编译期经 !system 调用；参数按名字严格解析，拼错就失败；按本架构 7z 包所在的输出目录找到应用目录，从本次构建的 exe 读出完整文件版本（带预发布后缀的版本号写进 exe 的不是字面三段），算出 app.asar 的 SHA-256；多架构按版本号推前三段，带后缀时跳过版本比较；单架构找不到应用目录、exe 或版本资源，或应用目录版本不符时失败，打包随之中止；入口判断用 scripts/is-main.mjs，经软链调用也执行；MONKEYAI_INSTALLER_APP_DIR 供烟测指定替身目录。
 - `installer-payload-defines.test.mjs`：等待 asar 写流真正完成再读取夹具，验证版本拆分与上限、应用目录推断、从真实 Windows 二进制读出完整版本（含预发布版本号）、真实 asar 的版本读取与哈希、残留旧目录与缺目录、缺 exe 或版本资源时失败、多架构的回退、命令行（含经软链调用）的输出与退出码，拼错的参数名直接失败。
 - `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活筛选、空 URL、销毁与恢复，以及 frame 对象复用后的编号失效。
-- `logging.test.mjs`：验证日志回显、轮转及原生视口经 preload 落盘；隔离控制台故障并通过真实子进程断管验证持续落盘和正常退出，覆盖同步与异步失败及磁盘故障。使用真实协议导出核对字段脱敏，两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
+- `logging.test.mjs`：验证日志回显、轮转及视口和读取诊断经 preload 落盘；读取诊断拒绝自由文本和非法标识。隔离控制台故障并通过真实子进程断管验证持续落盘和正常退出，覆盖同步与异步失败及磁盘故障。使用真实协议导出核对字段脱敏，两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
 - `office-preview-host.test.mjs`：验证文件拉取、缓存与上传流程，以及预览视图隔离、撤销和数量上限。
 - `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。

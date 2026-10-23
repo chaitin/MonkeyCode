@@ -370,4 +370,26 @@ corepack pnpm --filter @monkeyai/desktop dev
 
 客户端日志位于指定测试目录的 `logs/main.log`。记录出错时间、Mac/Win 角色和界面错误；服务端用相同时间对照握手及代理日志。不要附上 token、ticket 或设备私钥。
 
+### 会话历史长期 loading
+
+当前源码为会话 HTTP 读取增加 `[session-read]` 日志。控制端需加载新版主进程、preload 和 Web；执行端需运行新版 runtime。已安装的旧版本不会补记历史请求。默认日志目录为 Windows 的 `%APPDATA%\MonkeyAI\logs`、macOS 的 `~/Library/Application Support/MonkeyAI/logs`；自定义数据目录以设置页诊断显示的位置为准。复现后保留 `main.log` 及轮转文件 `main.log.1` 至 `main.log.3`。
+
+在两端日志中搜索 `[session-read]`，按 `requestId` 配对。`sessionId` 定位会话，`method` 区分历史、工具输出、队列和状态读取。请求标识放在 `params._meta.requestId`，不改变顶层信封或增加 HTTP 请求头；旧客户端没有标识时由 runtime 生成，届时只能按会话和时间关联。
+
+| 端与阶段 | 阶段开始后等待的动作 | 停在这里的检查方向 |
+| --- | --- | --- |
+| 控制端 `endpoint` | 宿主返回当前连接票据 | 主进程 IPC、连接续期或控制 RPC 未返回；读取的 120 秒期限包含此阶段 |
+| 控制端 `headers` | 收到 HTTP 响应头 | 网络、代理、鉴权或执行端查询；需结合执行端日志定位 |
+| 控制端 `body` | 接收并解码响应正文 | 对照累计 `bytes` 是否增长，以及执行端写出进度 |
+| 控制端 `parse` | 拼接 JSON、解析和校验设备 | 大响应的内存或主线程压力 |
+| 控制端 `validate` | 校验会话与结果结构 | 错误会话、无效字段或连接已替换 |
+| 执行端 `admission` | 获取正文读取名额 | `busy` 表示并发预算已满 |
+| 执行端 `read` | 返回会话查询结果 | 存储锁、索引重建、磁盘或大历史投影 |
+| 执行端 `encode` | 把结果编码为 JSON | 大对象编码或超过正文预算 |
+| 执行端 `write` | HTTP 写出返回 | 对照 `bytes` 与 `writtenBytes`，检查断开、短写或超时 |
+
+`event=stage` 表示进入阶段，相邻记录的 `elapsedMs` 差值表示上一阶段耗时。控制端未完成请求每十秒记录 `event=slow`，其中 `stageMs` 表示当前阶段已等待多久。`event=failed` 记录固定错误类别和已知状态码，不记录错误原文。执行端 `status=0` 表示尚未选择响应状态。
+
+执行端 `complete` 仅表示响应写入器已接受全部字节；控制端 `complete` 才表示正文下载、解析和领域校验已结束。两者都不代表界面已经渲染完成。本日志从会话 HTTP 读取开始，未覆盖此前的 ACP 建连，以及此后的历史缓冲重试和 UI 渲染。执行端在通过鉴权并匹配读取方法后才记录；控制端有记录而执行端没有记录时，仍需核对双方版本、代理和鉴权，不能直接判定为握手失败。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

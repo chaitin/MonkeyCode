@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、共享缩放与本地背景校验、可选能力及原生契约，PPTX 原样另存与生成校验分离。
- * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
+ * [OUTPUT]: 提供 HostApi、结构化读取诊断、共享缩放与本地背景校验及原生契约。
+ * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 宿主能力接口。前端只依赖这个接口；Electron 的 preload 实现它并挂到 window.monkeyai，
 // 浏览器版没有宿主，用 createBrowserHost() 的降级实现。
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
-// 会话数据走 ACP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
+// 会话数据走 ACP 与 HTTP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
 
 import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalHost, WorkspaceScope, NativeViewportDiagnostic } from './workspace'
 import type { BrowserControlHost } from './browser-control'
@@ -313,6 +313,22 @@ export interface EditHost {
   copyImage(x: number, y: number): Promise<void>
 }
 
+/** 只记录阶段、标识和计数；正文、凭据及原始错误不进入日志。 */
+export interface SessionReadDiagnostic {
+  requestId: string
+  sessionId?: string
+  machineId?: string
+  connectionId?: string
+  method: '_monkeyai/session/messages' | '_monkeyai/session/tool_output' | '_monkeyai/session/queue' | '_monkeyai/session/state/get'
+  event: 'stage' | 'slow' | 'complete' | 'failed'
+  stage: 'endpoint' | 'headers' | 'body' | 'parse' | 'validate'
+  elapsedMs: number
+  stageMs: number
+  bytes: number
+  status?: number
+  reason?: 'timeout' | 'cancelled' | 'target_changed' | 'too_large' | 'http_error' | 'invalid_response' | 'network_error' | 'failed'
+}
+
 export interface HostApi {
   uploads: HostUploads
   files: HostFiles
@@ -326,6 +342,8 @@ export interface HostApi {
   getDiagnostics(): Promise<Diagnostics>
   /** 桌面宿主接收原生视口状态变化，写入现有日志；旧宿主或浏览器可不提供。 */
   reportNativeViewport?(diagnostic: NativeViewportDiagnostic): Promise<void>
+  /** 会话数据通道的分阶段诊断写入 main.log；旧宿主或浏览器可不提供。 */
+  reportSessionRead?(diagnostic: SessionReadDiagnostic): Promise<void>
   /** 在系统文件管理器里打开日志目录；浏览器版 reject */
   openLogsDirectory(): Promise<void>
   getPrefs(): Promise<Prefs>

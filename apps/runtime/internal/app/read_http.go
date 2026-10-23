@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证访问身份、显式只读回调及 HTTP 响应。
-// [OUTPUT]: 提供正文读取与权限检查；会话及配置共用预算，交互保留独立名额。
+// [OUTPUT]: 提供有界正文读取与权限检查；会话读取报告阶段、字节与写出失败。
 // [POS]: 数据通道的只读边界；方法白名单由入口提供，不注册观察连接。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -44,6 +44,7 @@ func (a *App) sessionReadHTTP(w http.ResponseWriter, r *http.Request, auth *acce
 }
 
 func (a *App) readHTTP(w http.ResponseWriter, r *http.Request, auth *access.Context, scope, kind string, readers map[string]readonlyQuery) {
+	var trace *sessionReadTrace
 	slots := a.readSlots
 	if kind == "interaction" {
 		slots = a.interactionReadSlots
@@ -51,8 +52,28 @@ func (a *App) readHTTP(w http.ResponseWriter, r *http.Request, auth *access.Cont
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	fail := func(status int, err error) {
+		trace.failure(status, err)
+		data, encodeErr := jsonrpc.Encode(map[string]any{"error": jsonrpc.AsError(err)})
+		if encodeErr != nil {
+			w.WriteHeader(status)
+			trace.failure(status, encodeErr)
+			return
+		}
+		if trace != nil {
+			trace.bytes = len(data)
+		}
+		trace.phase("write")
 		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": jsonrpc.AsError(err)})
+		written, writeErr := w.Write(data)
+		if trace != nil {
+			trace.writtenBytes = written
+		}
+		if writeErr == nil && written != len(data) {
+			writeErr = io.ErrShortWrite
+		}
+		if writeErr != nil {
+			trace.failure(status, writeErr)
+		}
 	}
 	if r.Method != http.MethodPost || r.URL.RawQuery != "" {
 		fail(http.StatusBadRequest, jsonrpc.InvalidParams("invalid_"+kind+"_read"))
@@ -85,6 +106,10 @@ func (a *App) readHTTP(w http.ResponseWriter, r *http.Request, auth *access.Cont
 		fail(http.StatusForbidden, denied())
 		return
 	}
+	if kind == "session" {
+		trace = a.sessionReadTrace(auth, input.Method, input.Params)
+		defer trace.finish()
+	}
 	select {
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
@@ -94,24 +119,31 @@ func (a *App) readHTTP(w http.ResponseWriter, r *http.Request, auth *access.Cont
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
+	trace.phase("read")
 	value, err := read(ctx, input.Params)
 	if err != nil {
 		fail(http.StatusBadRequest, err)
 		return
 	}
 	if ctx.Err() != nil {
+		trace.failure(0, ctx.Err())
 		return
 	}
+	trace.phase("encode")
 	data, err := jsonrpc.Encode(map[string]any{"target": auth.Authority().Identity(), "result": value})
 	if err != nil {
 		fail(http.StatusInternalServerError, jsonrpc.Internal(kind+"_read_failed"))
 		return
+	}
+	if trace != nil {
+		trace.bytes = len(data)
 	}
 	if len(data) > readMaxBytes {
 		fail(http.StatusRequestEntityTooLarge, jsonrpc.InvalidRequest(kind+"_read_too_large"))
 		return
 	}
 	if ctx.Err() != nil {
+		trace.failure(0, ctx.Err())
 		return
 	}
 	deadline, _ := ctx.Deadline()
@@ -124,5 +156,23 @@ func (a *App) readHTTP(w http.ResponseWriter, r *http.Request, auth *access.Cont
 		}
 		_ = controller.SetWriteDeadline(time.Time{})
 	}()
-	_, _ = w.Write(data)
+	if trace != nil {
+		trace.status = http.StatusOK
+	}
+	trace.phase("write")
+	written, err := w.Write(data)
+	if trace != nil {
+		trace.writtenBytes = written
+	}
+	if err == nil && written != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		trace.failure(http.StatusOK, err)
+	} else if trace != nil {
+		trace.completed = true
+	}
 }
