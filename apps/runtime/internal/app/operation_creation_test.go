@@ -1,6 +1,6 @@
-// [INPUT]: 依赖真实 ACP 路由、访问租约、会话管理器和隔离引擎子进程。
-// [OUTPUT]: 提供 App 和引擎替身，验证创建断线重连、原会话恢复与参数冲突。
-// [POS]: 受理链路的应用集成测试；引擎替身不调用模型或外部服务。
+// [INPUT]: 依赖真实 ACP 路由、访问租约、App 引擎启动入口和会话管理器。
+// [OUTPUT]: 提供可注入引擎与模型目录的 App，验证创建断线重连、原会话恢复与参数冲突。
+// [POS]: 受理链路的共用测试装配；默认使用引擎替身，真实引擎场景显式注入本地模型服务。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
@@ -44,17 +44,7 @@ func operationAppWithExecution(t *testing.T, executions bool) (*App, *access.Con
 
 func operationAppWithScopes(t *testing.T, executions bool, scopes ...string) (*App, *access.Context, string) {
 	t.Helper()
-	a, authorization, _ := remoteAppFixture(t, scopes...)
-	profile, gate := t.TempDir(), filepath.Join(t.TempDir(), "create")
-	a.opts.ProfileDir = profile
-	a.local = store.NewLocalConfig(profile, make([]byte, 32), true)
-	a.models = models.NewRegistry(a.local, operationCatalog{})
-	var err error
-	a.store, err = store.NewStore(profile, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.library = session.NewLibrary(profile, a.local, nil, func(string) {})
+	gate := filepath.Join(t.TempDir(), "create")
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +53,31 @@ func operationAppWithScopes(t *testing.T, executions bool, scopes ...string) (*A
 	if executions {
 		fixtureEnv["MONKEYAI_TEST_EXECUTION_IDS"] = "1"
 	}
-	a.engine, err = engine.NewOhMyAgent(engine.Options{Bin: binary, Args: []string{"-test.run=^TestOperationEngineProcess$", "--"}, ProfileDir: profile, Env: fixtureEnv})
+	a, authorization := operationAppWithEngine(t, operationCatalog{}, engine.Options{Bin: binary, Args: []string{"-test.run=^TestOperationEngineProcess$", "--"}, Env: fixtureEnv}, scopes...)
+	t.Cleanup(func() {
+		_ = os.WriteFile(gate, nil, 0o600)
+		_ = os.WriteFile(gate+".release-message", nil, 0o600)
+		_ = os.WriteFile(gate+".release-answer", nil, 0o600)
+		_ = os.WriteFile(gate+".release-delete", nil, 0o600)
+	})
+	return a, authorization, gate
+}
+
+func operationAppWithEngine(t *testing.T, catalog models.Catalog, options engine.Options, scopes ...string) (*App, *access.Context) {
+	t.Helper()
+	a, authorization, _ := remoteAppFixture(t, scopes...)
+	profile := t.TempDir()
+	a.opts.ProfileDir = profile
+	a.local = store.NewLocalConfig(profile, make([]byte, 32), true)
+	a.models = models.NewRegistry(a.local, catalog)
+	var err error
+	a.store, err = store.NewStore(profile, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.library = session.NewLibrary(profile, a.local, nil, func(string) {})
+	options.ProfileDir = profile
+	a.engine, err = engine.NewOhMyAgent(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,22 +88,18 @@ func operationAppWithScopes(t *testing.T, executions bool, scopes ...string) (*A
 			return access.FromContext(client.Context()) != nil && a.clients.InteractionReplies(client)
 		},
 		APIKey: func() string { return "fixture" }, Log: func(string) {}, Closing: a.isClosing,
-		EnsureEngine: func(ctx context.Context) error { _, err := a.engine.Start(ctx); return err },
+		EnsureEngine: a.ensureEngine,
 	})
 	a.operations = operation.New(profile, a.opts.UserID)
 	a.registerOperations()
 	a.registerSessionWrites()
 	a.registerInteractionOperations()
 	t.Cleanup(func() {
-		_ = os.WriteFile(gate, nil, 0o600)
-		_ = os.WriteFile(gate+".release-message", nil, 0o600)
-		_ = os.WriteFile(gate+".release-answer", nil, 0o600)
-		_ = os.WriteFile(gate+".release-delete", nil, 0o600)
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		a.Shutdown(ctx)
 	})
-	return a, authorization, gate
+	return a, authorization
 }
 
 func operationReply(t *testing.T, wire *remoteTestTransport) jsonrpc.Message {

@@ -26,7 +26,7 @@
 - `MEDIA-MODEL-CONFIG-PLAN.md`：生图/生视频模型可配置、可选用、可分享的功能点与实现方案。
 - `MEDIA-PROJECT-MIGRATION-BACKLOG.md`：媒体工程高级功能暂缓清单、已完成基础范围和后续恢复迁移的约束；目前不纳入迭代。
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
-- `OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md`：远端停止所需的引擎交付契约；执行标识、原子条件取消、回执与交互收尾、超时预算、验收及子模块发布衔接，当前待交付。
+- `OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md`：远端停止的引擎契约；上游已合入，当前锁定版本通过真实引擎和远程 ACP 接入回归，执行设备安装包与双机 UI 仍待验收。
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。

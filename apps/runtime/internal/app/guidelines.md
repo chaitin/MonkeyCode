@@ -46,11 +46,12 @@
 - `cancel_operations.go`：按 executionId 或 preparationId 持久取消；远程禁止无操作标识的取消，目标不能混用。
 - `cancel_preparation_test.go`：真实 ACP 验证准备到执行的确认衔接、旧引擎拒绝降级及迟到请求不误停下一轮。
 - `cancel_operations_test.go`：实际 ACP 验证执行标识投影、过期取消与重复取消的引擎调用次数。
+- `cancel_execution_integration_test.go`：显式指定真实引擎，验证远程 ACP 执行标识、HTTP 快照恢复、停止模型请求、旧轮次隔离和重连后的持久回执；使用签名测试租约与本地模型服务，不连接正式中转。
 - `delete_operations_test.go`：删除中断线、会话移除后查询、失败终态与工作区选项回归。
 - `interaction_operations_test.go`：真实远程 ACP 验证版本、首答、控制端退出和迟到回答；核对引擎调用次数。
 - `queue_operations_test.go`：实际 ACP 和引擎输入计数验证出队后去重、断线、确认丢失及远程路径拒绝。
 - `operations_test.go`：真实签名租约下验证操作能力与查询权限；旧身份不会取得新操作能力。
-- `operation_creation_test.go`：操作测试共用的 App 与引擎装配；验证创建断线与去重，退出走真实 App 收尾。
+- `operation_creation_test.go`：操作测试共用的 App 装配，可注入真实引擎与本地模型目录；复用 App 启动入口，避免每次输入重启引擎；默认替身验证创建断线与去重，退出走真实 App 收尾。
 - `methods_table.go`：生成全部客户端方法的参数校验，含终端四项方法；先导出协议 JSON，再运行 Go 生成器。
 - `params.go`：校验 ACP 参数类型，保留字段是否提供的区别。
 - `resources.go`：资源写入及热更新；标签与头像查询经协商数据通道读取，分组与技能上传错误保留原因码，正文不透传。

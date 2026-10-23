@@ -1,24 +1,26 @@
 # OhMyAgent 按执行轮次取消的交付要求
 
-状态：待引擎实现并随产品交付。核对日期：2026-10-21。
+状态：上游已合入，当前锁定引擎已通过接入回归。执行设备安装包与双机 UI 仍需验收。核对日期：2026-10-23。
 
-OhMyAgent 需要提供 `cancelExecution` 能力：为每次执行生成独立的 `execution_id`，允许宿主指定这个标识取消对应执行，并报告该执行是否真正结束。这样，用户在远端点击停止后，即使请求延迟到达，也不会误停同一会话的下一轮任务。
+OhMyAgent 提供 `cancelExecution` 能力：为每次执行生成独立的 `execution_id`，允许宿主指定这个标识取消对应执行，并报告该执行是否真正结束。这样，用户在远端点击停止后，即使请求延迟到达，也不会误停同一会话的下一轮任务。
 
 本文面向 OhMyAgent 实现者和 MonkeyAI 集成者。引擎负责执行身份、原子取消及执行收尾；MonkeyAI runtime 负责远端授权、操作记录、准备阶段取消和界面状态投影。
 
-## 当前缺口
+## 当前交付状态
 
-MonkeyAI 当前锁定的引擎提交是 `e351e2cc345d7b0924ddbb4709079f9f4c73c7f0`。该版本已有普通 `cancel`、`turn/stopped`、`permission/cancelled` 和 `question/cancelled`，但未声明 `cancelExecution`，`CancelParams` 也没有 `expected_execution_id`。
+OhMyAgent 在 2026-10-21 的 `433396692f3a8db2cea8390dadc9d1764a2b311d` 合入按执行轮次取消。MonkeyAI 当前锁定的 `0508ae4b48e18c3f59b1a677d81920b2e34c803e` 已包含该提交，无需再应用历史补丁。工作区引擎二进制报告 `0508ae4b48e1`，并通过下述真实引擎回归。
 
-| 环节 | 当前状态 | 本次交付要求 |
+按发布标签核对，MonkeyAI `26.1022.6` 首次包含该能力，锁定引擎为 `924eae059ba4`；`26.1022.5` 及之前尚未包含。`26.1022.7` 锁定本次实测的 `0508ae4b48e1`。实际执行任务的远程电脑需要更新到包含该能力的版本并完全退出重启。
+
+| 环节 | 当前状态 | 验证或剩余要求 |
 | --- | --- | --- |
-| 引擎执行标识 | 用户发送响应和轮次通知未提供本契约需要的标识 | 按下文生成并返回 `execution_id` |
-| 引擎条件取消 | 只支持按会话取消当前操作 | 在引擎内部原子匹配目标执行并取消 |
-| 引擎交互收尾 | 已有审批、提问撤回通知 | 条件取消也必须触发这条收尾链路 |
-| Desktop / runtime 接入 | 已实现标识投影、准备与执行取消、持久操作回执；补齐独立取消预算与回执校验 | 使用实际候选引擎联调，核对时序及超时预算 |
-| 产品交付 | 锁定版本尚未包含该扩展 | 合入引擎、更新子模块指针、重新打包并更新执行设备 |
+| 引擎执行标识 | 已声明能力，发送确认及轮次通知携带 `execution_id` | 上游执行核心与 stdio 竞态回归通过 |
+| 引擎条件取消 | 原子匹配目标执行，返回 `matched` / `stopped` | 真实引擎的模型等待和 HTTP MCP 等待取消通过 |
+| 引擎交互收尾 | 条件取消沿用审批、提问撤回链路 | 上游前台等待回归通过，双机 UI 仍需验收 |
+| Desktop / runtime 接入 | 既有标识投影、准备取消、执行取消和持久回执已接通 | 新增真实引擎远程 ACP 回归，验证通知、HTTP 快照、重连停止、旧轮次隔离和回执恢复 |
+| 产品交付 | 子模块与本机开发二进制已包含该扩展 | 更新实际执行设备的安装包并重启，完成双机 UI 验收 |
 
-因此，使用当前锁定引擎时，远端已经开始执行的任务无法完成按轮次取消；尚未提交给引擎的消息准备可以由 runtime 取消。本地普通取消使用另一条既有路径。
+此前 `missing_execution_id` 与旧引擎缺少执行标识相符：本地普通取消无需标识，远程取消必须绑定观察到的轮次。源码与开发二进制支持这项能力，不代表远端已运行新引擎；仅更新控制端界面无法补齐执行端能力。若更新执行设备后仍报错，应检查该设备运行日志中的引擎版本，以及发送确认、状态通知和 HTTP 历史中的执行标识。
 
 ## 执行标识
 
@@ -233,6 +235,18 @@ MONKEYAI_TEST_CANCEL_ENGINE=/absolute/path/to/ohmyagent \
 
 该测试覆盖连续两轮的模型等待和 HTTP MCP 等待，验证旧标识不取消下一轮。未提供环境变量时测试会跳过；只有指定实际候选二进制的结果才属于引擎交付证据。
 
+远程接入回归位于 [cancel_execution_integration_test.go](../apps/runtime/internal/app/cancel_execution_integration_test.go)：
+
+```sh
+MONKEYAI_TEST_CANCEL_ENGINE=/absolute/path/to/ohmyagent \
+  go -C apps/runtime test -race ./internal/app \
+  -run '^TestRemoteCancelWithRealEngine$' -count=1 -v
+```
+
+该测试使用真实引擎、签名访问租约、远程 ACP 路由和 HTTP 历史入口。客户端从通知取得执行标识，重连后从历史恢复同一标识，再停止真实的本地模型 HTTP 请求。两轮执行验证旧标识隔离、重复操作去重和停止回执恢复。模型服务位于回环地址；测试不连接正式中转，不替代 Mac/Win 双机 UI 验收。
+
+2026-10-23 已执行上述两项真实引擎回归；同时通过上游 `internal/agent` 的 `TestExecution*`、`internal/transport` 的 `TestConditionalCancel*` 竞态测试，以及客户端取消目标、操作恢复和状态详情共 51 项测试。共用测试夹具改为复用 App 引擎启动入口，避免每次输入重启引擎；调整后 `internal/app` 全包 `-race` 与 `vet` 通过。当前接入无需修改生产取消协议。
+
 runtime 已有准备和持久取消回归，可分别运行：
 
 ```sh
@@ -246,10 +260,10 @@ go -C apps/runtime test -race ./internal/session \
 
 ## 交付顺序和代码入口
 
-1. 在 OhMyAgent 当前基线上实现上述契约，更新引擎协议文档，完成执行核心和 stdio 的竞态测试。
-2. 构建候选二进制，运行 MonkeyAI 的真实引擎集成测试；核对引擎内部等待与宿主 10 秒取消预算，以及审批、提问收尾。
-3. 将通过验证的改动提交到 OhMyAgent，更新 MonkeyAI 的 `vendor/ohmyagent` 指针并通过标准构建打包。
-4. 更新实际执行任务的远端电脑，完成双机验收。仅更新控制端界面无法为远端引擎补上这项能力。
+1. 已完成：上游实现、协议文档和执行核心 / stdio 竞态回归。
+2. 已完成：更新子模块，核对当前二进制的模型 / MCP 取消及 runtime 远程接入。
+3. 待现场验收：按标准构建生成安装包，更新实际执行任务的远端电脑并重启。
+4. 待现场验收：从另一台电脑验证运行中及等待交互时停止、弹窗撤回和下一轮继续。仅更新控制端界面无法为远端引擎补上这项能力。
 
 | 入口 | 用途 |
 | --- | --- |
@@ -261,6 +275,6 @@ go -C apps/runtime test -race ./internal/session \
 | [远端取消操作](../apps/runtime/internal/app/cancel_operations.go) | 持久操作及 ACP 参数边界 |
 | [客户端取消](../apps/web/src/services/acp/operations.ts) | 远端操作恢复和缺少目标时的拒绝 |
 
-[历史设计与验证记录](research/CANCEL-EXECUTION-2026-10-13.md)及[2026-10-14 补丁](research/CANCEL-EXECUTION-2026-10-14.patch)可供实现参考。补丁基于 `38d940ae4095321be221574800cff32766898a0e`，与当前锁定提交不同；其中的实现和历史验证结果不代表本次交付已完成，需要在当前基线上重新集成和验证。
+[历史设计与验证记录](research/CANCEL-EXECUTION-2026-10-13.md)及[2026-10-14 补丁](research/CANCEL-EXECUTION-2026-10-14.patch)保留用于追溯。补丁基于 `38d940ae4095321be221574800cff32766898a0e`，不要向当前已包含上游实现的锁定版本重复应用。
 
-[PROTOCOL]: 变更时核对引擎与 runtime 实际协议、交付状态和 docs/guidelines.md。
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
