@@ -17,13 +17,14 @@ import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
 import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
-import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
+import { catalogSkills, draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { useFolderPicker } from '@/features/projects/useFolderPicker'
 import { host, windowTarget } from '@/services/host'
 import { isChatModel } from '@monkeyai/protocol/models'
+import { connectorServerKey } from '@monkeyai/protocol'
 import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
@@ -125,7 +126,12 @@ export function HomePage() {
     if (!builderRequest || !config || appliedBuilder.current === request) return
     appliedBuilder.current = request
     setExpert('')
-    setResourceChanges(expertBuilderChanges(config))
+    // 目录相关的取值留在页面层：技能来自能力投影，连接键按本机服务名与 server/<id> 组装
+    setResourceChanges(expertBuilderChanges({
+      skills: catalogSkills(config).filter(skill => !skill.error).map(skill => skill.id),
+      rules: (config.resourceRules ?? []).filter(rule => !rule.required).map(rule => rule.id),
+      connections: [...config.mcp.map(server => server.name), ...config.server.connectors.map(connector => connectorServerKey(connector.id))],
+    }))
     composer.current?.setTextIfEmptyOrMatching(`${EXPERT_BUILDER_COMMAND}\n${t('settings.experts.aiPrompt')}`, null)
     composer.current?.focus()
   }, [builderRequest, config, accountId, projectId, requestedExpert, t])

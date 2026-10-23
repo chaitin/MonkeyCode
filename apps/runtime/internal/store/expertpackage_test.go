@@ -52,7 +52,12 @@ func TestReadExpertPackage(t *testing.T) {
 				}
 				raw := importZip(t, files)
 				file := importZipPath(t, raw)
-				for _, source := range []string{file, (&url.URL{Scheme: "file", Path: file}).String()} {
+				// Windows 的盘符路径要先补前导斜杠再转 URL（file:///C:/…），否则会被当成主机名而解析失败
+				uriPath := filepath.ToSlash(file)
+				if !strings.HasPrefix(uriPath, "/") {
+					uriPath = "/" + uriPath
+				}
+				for _, source := range []string{file, (&url.URL{Scheme: "file", Path: uriPath}).String()} {
 					p, err := ReadExpertPackage(source)
 					if err != nil {
 						t.Fatal(err)

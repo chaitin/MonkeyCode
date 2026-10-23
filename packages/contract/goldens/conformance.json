@@ -1170,6 +1170,34 @@
       }
     }
   },
+  "_monkeyai/resources/experts/discover": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_path"
+      }
+    }
+  },
+  "_monkeyai/resources/experts/import": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_path"
+      }
+    }
+  },
   "_monkeyai/resources/save": {
     "notObject": {
       "code": -32602,
