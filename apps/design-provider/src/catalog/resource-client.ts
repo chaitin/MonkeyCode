@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { DEFAULT_RESPUB_BASE_URL } from '../config.ts'
+import { errorDetail } from '../errors.ts'
 import type {
   DesignCatalogItem, DesignFileRef, DesignResourceKind, DesignResourceRef, DesignResourceSnapshot,
   DesignResourcesConfig, DesignShortToken, DesignSourceKind, DesignTaxonomy, DesignTaxonomyTerm,
@@ -87,16 +88,19 @@ export interface ResourceClientOptions {
    * 只有显式传入（debug 联调）才覆盖。
    */
   respubBaseUrl?: string
+  /** 云端不可用、改走服务端目录时的诊断出口；缺省不输出 */
+  note?(line: string): void
 }
 
-/** 探测失败是否值得回退到服务端快照：网络、超时、5xx、404 与非 JSON 都算；权限问题不算。 */
-function fallbackable(error: unknown): boolean {
-  if (error instanceof DesignResourceError) {
-    return error.code === 'unavailable' || error.code === 'invalid_response' || error.code === 'resource_not_found' || error.code === 'snapshot_not_found'
-  }
-  // token 端点不可用之类的 ACP 失败同样回退；权限问题除外。
+/**
+ * 云端探测失败是否改用服务端目录：网络、超时、5xx、404、401/403 与非 JSON 都算。
+ * 这里的 401/403 是 hub 不认这把 token（通常是自建服务端或换了部署），不是用户没登录；
+ * 但签发 token 这一步返回的 unauthorized/forbidden 属于账号问题，必须上抛，不能掩盖成"本地也没资源"。
+ */
+function canUseServerCatalog(error: unknown): boolean {
+  if (error instanceof DesignResourceError) return true
   const message = error instanceof Error ? error.message : String(error)
-  return !/unauthorized|forbidden/i.test(message)
+  return !/design_unauthorized|unauthorized|forbidden/i.test(message)
 }
 
 export function createResourceClient(transport: ResourceTransport, options: ResourceClientOptions = {}): DesignResourceClient {
@@ -318,7 +322,7 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     },
 
     async available() {
-      // 云端优先：探测一次快照；成功就完全不碰 config。
+      // 顺序固定：先拿服务端签发的 token 试内置 hub；hub 用不了才读 config 走服务端目录。
       if (respubProbe === 'ok') return { respub: true, monkeyai: false }
       if (respubProbe === undefined) {
         try {
@@ -326,9 +330,10 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
           respubProbe = 'ok'
           return { respub: true, monkeyai: false }
         } catch (error) {
-          // 401/403 是权限问题，直接上抛，不切源掩盖。
-          if (!fallbackable(error)) throw error
+          // 未登录/没有签发权限属于账号问题，直接上抛；hub 拒收 token 或签发失败则改用服务端目录。
+          if (!canUseServerCatalog(error)) throw error
           respubProbe = 'unavailable'
+          options.note?.(`design resources: respub unavailable (${errorDetail(error)}), using server catalog`)
         }
       }
       try {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -76,22 +77,11 @@ func TestNormalizeDesignBase(t *testing.T) {
 	}
 }
 
-func TestDesignResourcesUsesFixedConfigPathThenReturnedBase(t *testing.T) {
+func TestDesignResourcesTokenUsesFixedPathWithoutConfig(t *testing.T) {
 	var paths []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		switch r.URL.Path {
-		case "/api/v1/design-resources/config":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"schema_version": 1,
-				"publisher_id":   "pub",
-				"respub":         nil,
-				"monkeyai": map[string]any{
-					"base_url":  "http://" + r.Host + "/api/v1/design-resources",
-					"available": true,
-					"snapshot":  map[string]any{"publisher_id": "pub", "release_id": "rel", "schema_version": 1, "digest_schema": "design-content-v1"},
-				},
-			})
 		case "/api/v1/design-resources/token":
 			var body map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -103,6 +93,7 @@ func TestDesignResourcesUsesFixedConfigPathThenReturnedBase(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]string{"token": "short", "expires_at": time.Now().Add(time.Minute).UTC().Format(time.RFC3339)})
 		default:
+			// 服务端没有设计资源接口：token 仍必须可用。
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
@@ -112,13 +103,6 @@ func TestDesignResourcesUsesFixedConfigPathThenReturnedBase(t *testing.T) {
 	api.Log = func(string) {}
 	design := NewDesignResources(api, "machine-1")
 
-	config, err := design.Config(context.Background(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.PublisherID != "pub" || !config.MonkeyAI.Available {
-		t.Fatalf("unexpected config %+v", config)
-	}
 	token, err := design.Token(context.Background(), "respub", false)
 	if err != nil {
 		t.Fatal(err)
@@ -130,11 +114,101 @@ func TestDesignResourcesUsesFixedConfigPathThenReturnedBase(t *testing.T) {
 	if _, err := design.Token(context.Background(), "respub", false); err != nil {
 		t.Fatal(err)
 	}
-	if len(paths) != 2 {
-		t.Fatalf("expected one config and one token request, got %v", paths)
+	if len(paths) != 1 || paths[0] != "POST /api/v1/design-resources/token" {
+		t.Fatalf("token must not depend on config, got %v", paths)
 	}
-	if paths[0] != "GET /api/v1/design-resources/config" || paths[1] != "POST /api/v1/design-resources/token" {
-		t.Fatalf("unexpected paths %v", paths)
+}
+
+func TestDesignResourcesTokenIgnoresConfigBase(t *testing.T) {
+	var tokenHost string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/design-resources/config" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"schema_version": 1,
+				"respub":         nil,
+				"monkeyai": map[string]any{
+					"base_url":  "http://elsewhere.invalid/api/v1/design-resources",
+					"available": false,
+					"snapshot":  nil,
+				},
+			})
+			return
+		}
+		tokenHost = r.Host
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": "short", "expires_at": time.Now().Add(time.Minute).UTC().Format(time.RFC3339)})
+	}))
+	defer server.Close()
+
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	api.Log = func(string) {}
+	design := NewDesignResources(api, "machine-1")
+	if _, err := design.Token(context.Background(), "monkeyai-media", false); err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.TrimPrefix(server.URL, "http://"); tokenHost != want {
+		t.Fatalf("token must go to the current server, got %q want %q", tokenHost, want)
+	}
+}
+
+func TestDesignResourcesLogsTokenFlowWithoutToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": "super-secret-token", "expires_at": time.Now().Add(time.Minute).UTC().Format(time.RFC3339)})
+	}))
+	defer server.Close()
+
+	var lines []string
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	api.Log = func(line string) { lines = append(lines, line) }
+	design := NewDesignResources(api, "machine-1")
+
+	if _, err := design.Token(context.Background(), "respub", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := design.Token(context.Background(), "respub", false); err != nil {
+		t.Fatal(err)
+	}
+
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "token respub request started (cache miss)") {
+		t.Fatalf("missing request start log: %v", lines)
+	}
+	if !strings.Contains(joined, "token respub issued") {
+		t.Fatalf("missing issued log: %v", lines)
+	}
+	if !strings.Contains(joined, "token respub cache hit") {
+		t.Fatalf("missing cache hit log: %v", lines)
+	}
+	// 请求体要能对上服务端看到的字段；token 本身任何一行都不能出现。
+	if !strings.Contains(joined, `token respub request body {"machine_id":"machine-1","target":"respub"}`) {
+		t.Fatalf("missing request body log: %v", lines)
+	}
+	if strings.Contains(joined, "super-secret-token") || strings.Contains(joined, "oauth") {
+		t.Fatalf("token flow log leaked credentials: %v", lines)
+	}
+}
+
+func TestDesignResourcesLogsTokenFailureBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"unavailable","message":"对应签发配置缺失","data":null}`))
+	}))
+	defer server.Close()
+
+	var lines []string
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	api.Log = func(line string) { lines = append(lines, line) }
+	design := NewDesignResources(api, "machine-1")
+
+	if _, err := design.Token(context.Background(), "respub", false); !errors.Is(err, ErrDesignUnavailable) {
+		t.Fatalf("expected ErrDesignUnavailable, got %v", err)
+	}
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, `token respub response body {"code":"unavailable","message":"对应签发配置缺失","data":null}`) {
+		t.Fatalf("missing raw response body: %v", lines)
+	}
+	if !strings.Contains(joined, "token respub request failed after") {
+		t.Fatalf("missing failure line: %v", lines)
 	}
 }
 

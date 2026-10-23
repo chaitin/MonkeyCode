@@ -28,7 +28,7 @@
 
 ### 1.3 前置
 
-- MonkeyAI 服务端已提供控制面 `GET {monkeyaiServerUrl}/api/v1/design-resources/config` 与 `POST {config.monkeyai.base_url}/token`。
+- MonkeyAI 服务端已提供控制面 `GET {monkeyaiServerUrl}/api/v1/design-resources/config` 与 `POST {monkeyaiServerUrl}/api/v1/design-resources/token`。
 - respub hub 已提供 `/api/design/...` 设计 API。
 - 两台服务端返回的资源字段遵循本文第 6 节。
 
@@ -45,22 +45,23 @@
 | snapshot | 某个来源的一次目录版本 |
 | ref | 用户选择的资源身份：publisher + kind + catalog_id + version + digest |
 
-> **参照地址：** 本文出现的 `https://hub.monkeycode-ai.com/api/design` 与 `https://demo.monkeycode-ai.com/api/v1/design-resources` 仅用于示例和联调参照。实际实现必须以 `config.respub.base_url`、`config.monkeyai.base_url` 返回的值为准，不得硬编码这些地址，也不得假设路径后缀或协议固定。
+> **参照地址：** 本文出现的 `https://hub.monkeycode-ai.com/api/design` 与 `https://demo.monkeycode-ai.com/api/v1/design-resources` 仅用于示例和联调参照。hub 默认使用内置 base（与协议常量一致）；只有探测失败、改走服务端目录时，资源请求才以 `config.monkeyai.base_url` 返回的值为准。不得从域名推导路径后缀或假设协议固定。
 
 ### 2.1 重要规则
 
 1. `config.respub.base_url` 和 `config.monkeyai.base_url` 都是**完整 base**，包含路径前缀，不是裸域名。
-2. Desktop **不得**根据域名自行拼接资源路径 `/api/design` 或 `/api/v1/design-resources/...`。唯一例外是 §3.1 的 config 请求：它固定拼 `/api/v1/design-resources/config`，因为此时还没有 `base_url` 可用。
+2. Desktop **不得**根据域名自行拼接资源路径 `/api/design` 或 `/api/v1/design-resources/...`。唯一例外是 §3.1 的 config 与 §3.2 的 token：它们固定拼 `/api/v1/design-resources/config`、`/api/v1/design-resources/token`，因为此时还没有可用的 `base_url`。
 3. 协议由服务端下发决定，允许 `http` 和 `https`；Desktop 不强制 https，也不升级协议。设计资源只在 Electron 渲染进程加载，不需要处理公网 https 页面的 mixed-content 场景。
 4. base 必须是绝对 URL，带非空 path，无 userinfo、query、fragment。尾斜杠只做归一化。
 5. 资源请求 URL = `trimTrailingSlash(base) + "/" + relativePathWithoutLeadingSlash`，保留 base 的 path。
    - 正确：`https://hub.monkeycode-ai.com/api/design` + `/catalog/snapshot` → `https://hub.monkeycode-ai.com/api/design/catalog/snapshot`
    - 错误：`new URL('/catalog/snapshot', base)`（会丢弃 `/api/design`）
 6. trusted 检查分两层：请求 origin 必须等于 base 的 origin；请求 pathname 必须以 base 的 path 为前缀。
-7. **config 请求与后续请求的 URL 来源不同，不能混用**：
-   - `config` 是唯一用固定路径拼的请求：`{monkeyaiServerUrl}/api/v1/design-resources/config`。此时还没拿到 `base_url`，必须用固定路径，否则形成循环依赖。
-   - 拿到 config 之后，`token` 与全部资源请求都用 `config.monkeyai.base_url` 拼接：`{config.monkeyai.base_url}/token`、`{config.monkeyai.base_url}/catalog/...`。
-   - `monkeyaiServerUrl` 是当前登录账号的服务端地址（runtime 已有），`config.monkeyai.base_url` 由服务端返回，两者都可能被部署改写，但只有后者用于资源与 token。
+7. **config、token 与资源请求的 URL 来源不同，不能混用**：
+   - `config` 是固定路径请求：`{monkeyaiServerUrl}/api/v1/design-resources/config`。此时还没拿到 `base_url`，必须用固定路径，否则形成循环依赖。
+   - `token` 也用固定路径：`{monkeyaiServerUrl}/api/v1/design-resources/token`。它不读 config，否则服务端没部署 config 时连 hub token 都签不出来。
+   - 拿到 config 之后，全部资源请求用 `config.monkeyai.base_url` 拼接：`{config.monkeyai.base_url}/catalog/...`。
+   - `monkeyaiServerUrl` 是当前登录账号的服务端地址（runtime 已有），`config.monkeyai.base_url` 由服务端返回，两者都可能被部署改写，但只有后者用于资源请求。
    - `respub.base_url` 只用于 hub 请求，与上述两者互不推导。
 8. 控制面请求走 runtime 的现有认证（OAuth/MachineID），**不经过** §5.2 的资源桥接；桥接只代理 catalog JSON/ZIP。
 
@@ -76,17 +77,25 @@
 | 媒体 | `/catalog/previews/{id}/{path}`、`/catalog/style-assets/{id}/{path}` |
 | taxonomy | `/catalog/taxonomy` |
 | 控制面 config | 固定 `{monkeyaiServerUrl}/api/v1/design-resources/config` |
-| 控制面 token | `{config.monkeyai.base_url}/token` |
+| 控制面 token | 固定 `{monkeyaiServerUrl}/api/v1/design-resources/token` |
 
-`config` 必须用固定路径，因为它的作用就是返回 `base_url`；token 与所有资源请求使用 config 返回的 `monkeyai.base_url`。三者的来源区别：
+`config` 必须用固定路径，因为它的作用就是返回 `base_url`。`token` 同样用固定路径：它要在读取 config 之前就能签发 hub token。三者与资源请求的来源区别：
 
 | 变量 | 来源 | 用途 |
 | --- | --- | --- |
-| `monkeyaiServerUrl` | 当前账号的服务端地址（runtime 已有） | 只用于拼 `/api/v1/design-resources/config` |
-| `config.monkeyai.base_url` | config 响应 | token、catalog 全部请求、桥接目标 |
-| `config.respub.base_url` | config 响应 | 只用于 hub 请求 |
+| `monkeyaiServerUrl` | 当前账号的服务端地址（runtime 已有） | 拼 `/api/v1/design-resources/config` 与 `/token` |
+| `config.monkeyai.base_url` | config 响应 | catalog 全部资源请求、桥接目标 |
+| `config.respub.base_url` | config 响应 | 部署信息；客户端固定先试内置 hub base，不据此改写请求地址 |
 
 `{id}` 是 `catalog_id`，允许点号、冒号、`source:` 前缀，写入 URL 时按单个路径段编码（`encodeURIComponent`）。媒体 `{path}` 按 `/` 拆段后逐段编码。
+
+### 2.3 取源顺序
+
+1. `POST {monkeyaiServerUrl}/api/v1/design-resources/token`，`target=respub`。
+2. 用这把 token 探测内置 hub base 的 `/catalog/snapshot`；成功就用 hub，不请求 `config`。
+3. hub 不可用（网络、超时、5xx、404、401/403、非 JSON）才 `GET /api/v1/design-resources/config`，改用 `monkeyai.base_url` 与服务端快照，并按 `target=monkeyai-media` 申请本地媒体 token。
+4. 本地也不可用时使用内置资源。
+5. 只有签发 token 本身是账号问题（未登录/无权限）才直接报错，不做第 3 步。
 
 ---
 
@@ -96,7 +105,7 @@
 
 鉴权：MonkeyAI 现有登录/Agent 认证。Desktop 通过 runtime 获取，不直接持有 OAuth。
 
-**这是唯一固定路径的控制面请求**：URL 用当前账号的 `monkeyaiServerUrl` 加固定后缀 `/api/v1/design-resources/config`，不能使用任何来自 config 的 `base_url`（此时尚未获得），也不能从 `respub.base_url` 推导。
+**config 与 token 都用固定路径**：URL 用当前账号的 `monkeyaiServerUrl` 加固定后缀，不能使用任何来自 config 的 `base_url`（此时尚未获得），也不能从 `respub.base_url` 推导。
 
 响应 200：
 
@@ -128,7 +137,7 @@ export interface DesignResourcesConfig {
 - 响应中没有任何 secret；Desktop 不得缓存 secret。
 - 响应应 `Cache-Control: no-store`；Desktop 每次启动或切账号重新获取，可做短时内存缓存。
 
-### 3.2 `POST {config.monkeyai.base_url}/token`
+### 3.2 `POST {monkeyaiServerUrl}/api/v1/design-resources/token`
 
 请求：
 
@@ -150,7 +159,8 @@ export interface DesignShortToken {
 
 规则：
 
-- 路径为 `{config.monkeyai.base_url}/token`，使用 §3.1 响应里返回的 `monkeyai.base_url` 拼接；**不要**用 `monkeyaiServerUrl` 手工拼 `/api/v1/design-resources/token`，也不要用 `respub.base_url`。
+- 路径为固定控制面路径 `{monkeyaiServerUrl}/api/v1/design-resources/token`；它**不依赖** config，因此 hub token 可以在读取任何服务端设计资源配置之前签发。也不要使用 `respub.base_url` 拼接。
+- 客户端顺序固定为：先要 token 探测内置 hub；hub 不可用（网络、超时、5xx、404、401/403、非 JSON）才读 config 获取 `monkeyai.base_url` 与本地媒体 token。只有签发 token 本身返回未登录/无权限时才直接报错。
 - `machine_id` 用 runtime 当前设备标识（`runtime.opts.MachineID`），不能由 Web 指定。
 - `target=respub`：用于 hub 的 JSON/ZIP/媒体。
 - `target=monkeyai-media`：仅用于本地媒体；不能访问 hub。
@@ -303,9 +313,9 @@ design_resource_media
 
 新增 `apps/runtime/internal/controlplane/design.go`：
 
-- `Config(ctx)`：调用 `GET {monkeyaiServerUrl}/api/v1/design-resources/config`。这是唯一固定路径拼接的请求，使用现有 ServerURL 与 OAuth，不能依赖尚未取得的 `base_url`。
-- `Token(ctx, target, refresh)`：调用 `POST {config.monkeyai.base_url}/token`，`base_url` 取自 `Config(ctx)` 的响应；body 中 `machine_id` 取 `runtime.opts.MachineID`。
-- config 之外的请求一律使用 config 返回的 `monkeyai.base_url`；不得再用 ServerURL 手工拼资源路径，也不从 `respub.base_url` 推导。
+- `Config(ctx)`：调用 `GET {monkeyaiServerUrl}/api/v1/design-resources/config`，使用现有 ServerURL 与 OAuth，不能依赖尚未取得的 `base_url`。
+- `Token(ctx, target, refresh)`：调用 `POST {monkeyaiServerUrl}/api/v1/design-resources/token`，**不读 config**；body 中 `machine_id` 取 `runtime.opts.MachineID`。
+- 资源请求使用 config 返回的 `monkeyai.base_url`；不得再用 ServerURL 手工拼资源路径，也不从 `respub.base_url` 推导。
 - 内存缓存 token，提前 30 秒刷新；同 target 并发刷新合并。
 - 切账号/退出登录：取消在途请求、清空 config 与 token 缓存；迟到的旧响应必须丢弃，不能写入新账号状态。
 - 不缓存 secret（Desktop 不接触）。
@@ -502,7 +512,7 @@ export interface DesignTaxonomy {
 | --- | --- | --- |
 | 400 | `invalid_argument` | 展示参数错误，不重试 |
 | 401 | `unauthorized` | 强制刷新 token 后重试一次；仍失败则报错，不再刷新 |
-| 403 | `forbidden` | 直接失败，不刷新、不重试、不切源绕过 |
+| 403 | `forbidden` | 直接失败，不刷新、不重试；来源选择阶段视为 hub 不可用，可改用服务端目录 |
 | 404 | `snapshot_not_found` | 提示重新选择，不回落 current |
 | 404 | `resource_not_found` | 该资源不可用，提示重新选择 |
 | 409 | `resource_version_mismatch` | 内容已变化，要求重新选择；不得静默替换 |
@@ -554,10 +564,10 @@ export type DesignSourceKind = 'respub' | 'monkeyai'
 
 规则：
 
-1. 默认 respub 优先（配置了 `respub` 时）。
-2. 连接失败、超时、5xx、503：可尝试 MonkeyAI 本地。
-3. 401：先刷新一次 hub token 并重试；重试仍 401 则**直接失败**，不切换到本地来源。401 表示身份或权限链有问题，回退会掩盖问题。
-4. 403：直接失败，不通过回退绕过。
+1. 默认先向服务端要短期 token（固定控制面路径），用它探测内置 respub base。
+2. 连接失败、超时、5xx、404、401/403 或其他「hub 用不了」的原因：才读取 `config`，改用 `monkeyai.base_url` 与服务端快照。
+3. 签发 token 本身返回未登录/无权限（ACP `design_unauthorized`）：直接失败，继续请求本地也只会得到同样的鉴权错误。
+4. hub 对已签发的 token 返回 403：属于「hub 用不了」，按第 2 条改用服务端目录；只有服务端目录也不可用时才向用户报错。
 5. 404/409：不自动替换资源，要求用户重新选择。
 6. 回退时：
    - 取本地 snapshot；
@@ -581,21 +591,20 @@ export type DesignSourceKind = 'respub' | 'monkeyai'
 ### 7.4 调用顺序
 
 ```text
-1. GET  {monkeyaiServerUrl}/api/v1/design-resources/config   ← 唯一固定路径
-2. 若使用 respub：
-   POST {config.monkeyai.base_url}/token  {machine_id, target:"respub"}
-3. GET  {respub.base_url}/catalog/snapshot      Authorization: Bearer <hub token>
-4. GET  {respub.base_url}/catalog/templates?page=1&page_size=20&snapshot=current:<revision>
-5. 详情/下载/媒体固定同一 snapshot 与 publisher_id
-6. 401：刷新 token，最多重试一次；403：直接失败，不切源
-7. 404 snapshot_not_found / 409：提示重新选择，不改用 current
-8. 若 respub 不可用且允许回退：
+1. POST {monkeyaiServerUrl}/api/v1/design-resources/token {machine_id, target:"respub"}   ← 固定路径，不读 config
+2. GET  {内置 respub base}/catalog/snapshot      Authorization: Bearer <hub token>
+3. GET  {内置 respub base}/catalog/templates?page=1&page_size=20&snapshot=current:<revision>
+4. 详情/下载/媒体固定同一 snapshot 与 publisher_id
+5. 401：刷新 token，最多重试一次；仍失败则视为 hub 不可用
+6. 404 snapshot_not_found / 409：提示重新选择，不改用 current
+7. hub 不可用（含 401/403/5xx/网络/超时/非 JSON）时读取 config：
+   GET  {monkeyaiServerUrl}/api/v1/design-resources/config   ← 固定路径
    GET  {config.monkeyai.base_url}/catalog/snapshot（经 runtime 桥接）
    用本地 snapshot + publisher 重新校验同一资源摘要
-9. 本地媒体：POST {config.monkeyai.base_url}/token {target:"monkeyai-media"}，把 token 追加到媒体 URL
+8. 本地媒体：POST {monkeyaiServerUrl}/api/v1/design-resources/token {target:"monkeyai-media"}，把 token 追加到媒体 URL
 ```
 
-`config` 用 `monkeyaiServerUrl` 固定拼接，因为它要返回 `base_url`；`token` 和所有资源请求用 config 返回的 `monkeyai.base_url`。两者都不经过 §5.2 的桥接，也都不由 `respub.base_url` 推导。
+`config` 与 `token` 都用 `monkeyaiServerUrl` 固定拼接（token 必须能在 config 之前签发）；资源请求用 config 返回的 `monkeyai.base_url`。三者都不经过 §5.2 的桥接，也都不由 `respub.base_url` 推导。
 
 ### 7.5 Token 生命周期、到期检测与自动刷新
 
@@ -655,7 +664,7 @@ function needsRefresh(state: TokenState | undefined, now = Date.now()): boolean 
 规则：
 
 1. respub 首次 401：强制刷新 hub token（忽略 `needsRefresh`，带 `refresh=true`），用同一 URL、snapshot、publisher 重试一次。
-2. 重试仍 401：停止，向 UI 返回 `unauthorized`，不再刷新、不再重试、**不回退到本地**。
+2. 重试仍 401：停止刷新，向调用方返回 `unauthorized`；如果这时还在选择来源（`available()`），按 §7.2 改用服务端目录，单个资源请求则直接失败。
 3. 本地桥接 401：**不会**去刷新 `monkeyai-media` token，该 token 只用于媒体。桥接 401 交给 runtime 的 OAuth 刷新逻辑处理；Desktop 只负责把错误透出，不能自行伪造 OAuth。
 4. 同一次用户操作最多刷新一次；批量列表请求共用同一次刷新结果。
 5. 重试复用原请求语义：
@@ -664,7 +673,7 @@ function needsRefresh(state: TokenState | undefined, now = Date.now()): boolean 
 
 #### 7.5.5 403（denied）处理
 
-- **不刷新、不重试、不回退到另一来源。**
+- **不刷新、不重试**；来源选择阶段（`available()` 探测 hub）视为 hub 不可用，改用服务端目录，单个资源请求上的 403 仍直接失败。
 - 区分展示：
   - `forbidden` 且含发布者不匹配：提示"资源来源与当前配置不一致"；
   - 其他 403：提示无权限。
@@ -977,8 +986,8 @@ export function withMediaToken(value: string, token: string): string {
 
 ### 12.2 runtime
 
-- config 用 `monkeyaiServerUrl` 固定拼 `/api/v1/design-resources/config`；token 用 config 返回的 `monkeyai.base_url` 拼 `/token`。两者都不使用 `respub.base_url`，MachineID 来自 runtime。
-- 未拿到 config 时不得发起资源请求；config 失败时不回退到硬编码 base。
+- config 与 token 都用 `monkeyaiServerUrl` 固定路径：`/api/v1/design-resources/config`、`/api/v1/design-resources/token`。token 不读 config，服务端 404 config 时仍能签发；MachineID 来自 runtime。
+- 未拿到 config 时不得发起本地资源请求；config 失败时不回退到硬编码 base。
 - 切换账号清空缓存，迟到响应被丢弃。
 - 桥接只允许约定 JSON/ZIP 路径，拒绝媒体路径、`/config`、`/token`、`/openapi`。
 - 桥接 `/catalog/{kind}/{id}` 只接受 `templates`、`design-systems`、`styles`、`directions`，其他 kind（含编码变体）返回 404。
@@ -988,9 +997,9 @@ export function withMediaToken(value: string, token: string): string {
 ### 12.3 客户端
 
 - hub/本地两种 base 正确拼接，不丢 path。
-- config 只用固定路径请求一次；token 与 catalog 请求使用 config 返回的 `monkeyai.base_url`，不复用 `monkeyaiServerUrl`。
+- config 只用固定路径请求，且只在 hub 探测失败后读取；token 与 catalog 请求不使用 `monkeyaiServerUrl` 拼资源路径。
 - 拒绝 userinfo、query、fragment、非法协议。
-- respub 成功、超时回退、5xx 回退、**401 刷新后仍失败不回退**、403 不回退、404 不替换、publisher 不同拒绝、摘要不同拒绝。
+- respub 成功、超时回退、5xx 回退、hub 401/403 回退、404 不替换、publisher 不同拒绝、摘要不同拒绝；签发 token 返回未登录/无权限时不回退。
 - 本地桥接 401 不刷新 `monkeyai-media` token，交给 runtime OAuth 处理。
 - 列表分页与过滤参数原样传递。
 - HTML 响应不当成空目录。

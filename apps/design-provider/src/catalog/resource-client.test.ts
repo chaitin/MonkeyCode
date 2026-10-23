@@ -253,3 +253,26 @@ test('云端不可用但本地快照可用时，回退到本地', async () => {
   assert.equal(snapshot.releaseId, 'rel-1')
   assert.equal(rec.calls.filter(call => call.kind === 'monkeyai').length, 1)
 })
+
+test('hub 拒收 token 时改用服务端目录，未登录仍上抛', async () => {
+  // 自建服务端或换部署后，内置 hub 不认这把 token：这不算用户没登录，改用服务端自己的目录。
+  for (const status of [401, 403]) {
+    const rec = recorder({
+      config: config({ respub: null }),
+      remote: () => new Response('', { status }),
+      monkeyAI: (path) => path.startsWith('/catalog/snapshot')
+        ? jsonResponse({ publisher_id: 'pub-1', release_id: 'rel-1', schema_version: 1, digest_schema: 'design-content-v1' })
+        : jsonResponse({ items: [] }),
+    })
+    const client = createClient(rec.transport)
+    assert.deepEqual(await client.available(), { respub: false, monkeyai: true }, `hub HTTP ${status}`)
+    // 探测失败后云端不再发请求
+    const before = rec.calls.filter(call => call.kind === 'remote').length
+    await assert.rejects(client.snapshot('respub'), (error: unknown) => error instanceof DesignResourceError && error.message === DESIGN_NOT_CONFIGURED)
+    assert.equal(rec.calls.filter(call => call.kind === 'remote').length, before)
+  }
+
+  const login = recorder({ token: () => { throw new Error('design_unauthorized') } })
+  await assert.rejects(createClient(login.transport).available(), /design_unauthorized/)
+  assert.equal(login.calls.filter(call => call.kind === 'monkeyai').length, 0)
+})

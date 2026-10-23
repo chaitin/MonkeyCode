@@ -181,3 +181,12 @@ test('滚动条和文本占位色回退保持节点类型与显式颜色透明�
   assert.equal(valuesAt(result.css,'::placeholder').opacity,'.5')
   assert.equal(valuesAt(result.css,'.specific::placeholder').opacity,'1')
 })
+
+test('带类名的 placeholder 继承 currentColor 时按百分比换成透明度', () => {
+  const result = transformWin7Css('.design-canvas-markup-editor-field::placeholder{color:color-mix(in oklab,currentColor 40%,transparent)}')
+  const placeholder = valuesAt(result.css,'.design-canvas-markup-editor-field::placeholder')
+  assert.equal(placeholder.color,'inherit')
+  assert.equal(placeholder.opacity,'.4')
+  // 没有显式百分比的写法仍需人工确认，不能被静默吞掉
+  assert.throws(() => transformWin7Css('.x::placeholder{color:color-mix(in oklab,currentColor,transparent)}'), /explicit fallback/)
+})

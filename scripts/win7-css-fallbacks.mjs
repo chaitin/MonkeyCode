@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖已知应用选择器、P1 分类器和 PostCSS 样式树。
  * [OUTPUT]: 为继承色、滚动条及已审查布局写法安装明确的 Win7 回退。
- * [POS]: 兼容策略边界；未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
+ * [POS]: 兼容策略边界；placeholder 的 currentColor 按百分比机械换算成透明度，其余未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import postcss from 'postcss'
@@ -26,9 +26,12 @@ export function applyFallbacks(root, legacyCss) {
         decl.value = decl.value.replace(/currentcolor/i, 'var(--muted-foreground)')
       } else if (selector.endsWith('.design-global-compose-menu') && decl.prop === 'border-left') {
         decl.value = decl.value.replace(/currentcolor/i, 'var(--foreground)')
-      } else if (selector === '::placeholder' && decl.prop === 'color' && /currentcolor\s+50%/i.test(decl.value)) {
+      } else if (selector.endsWith('::placeholder') && decl.prop === 'color' && /currentcolor\s+(\d{1,3})%/i.test(decl.value)) {
+        // placeholder 的 currentColor 就是输入框自身的颜色：改成继承 + 等价透明度即可，
+        // 旧内核既不认 color-mix，也不接受把 currentColor 当具体颜色参与计算。
+        const percent = Number(/currentcolor\s+(\d{1,3})%/i.exec(decl.value)[1])
         decl.value = 'inherit'
-        decl.cloneAfter({ prop: 'opacity', value: '.5' })
+        decl.cloneAfter({ prop: 'opacity', value: String(percent / 100).replace(/^0\./, '.') })
       } else throw new Error(`currentColor needs an explicit fallback: ${selector} { ${decl.prop}: ${decl.value} }`)
       if (/currentcolor/i.test(decl.value)) throw new Error(`Unsupported inherited color: ${decl.value}`)
       changes.push({ selector, property: decl.prop, fallback: 'inherited-color' })

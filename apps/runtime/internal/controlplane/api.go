@@ -28,19 +28,27 @@ import (
 
 // Error 是控制面请求的失败：Status 0 表示网络层失败。
 // Detail 是服务端 message 的净化摘要，只写日志，不进界面文案。
+// Body 只有在请求显式要求时才有值：净化并截断后的响应正文，同样只写日志。
 type Error struct {
 	Status     int
 	Message    string
 	Code       string
 	Detail     string
+	Body       string
 	AckedTurn  *int64
 	StateSeq   *int64
 	RetryAfter time.Duration
 }
 
 // responseError 只保留恢复字段，服务端消息净化后只留作日志摘要，不透传任意 references。
-func responseError(response *http.Response, message string) *Error {
+// captureBody 为真时才额外留下正文摘要：多数控制面请求的失败正文已经由 Code/Detail 覆盖，
+// 只有签发 token 这类"服务端只说配置缺失"的接口需要看到原始字段。
+func responseError(response *http.Response, message string, captureBody bool) *Error {
 	e := &Error{Status: response.StatusCode, Message: message}
+	raw, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	if captureBody && len(raw) > 0 {
+		e.Body = logBody(raw)
+	}
 	var body struct {
 		Error struct {
 			Code       string `json:"code"`
@@ -51,7 +59,7 @@ func responseError(response *http.Response, message string) *Error {
 			} `json:"references"`
 		} `json:"error"`
 	}
-	if json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body) == nil {
+	if json.NewDecoder(bytes.NewReader(raw)).Decode(&body) == nil {
 		if len(body.Error.Code) <= 80 && strings.IndexFunc(body.Error.Code, func(r rune) bool { return r != '_' && (r < 'a' || r > 'z') }) < 0 {
 			e.Code = body.Error.Code
 		}
@@ -74,6 +82,17 @@ func responseError(response *http.Response, message string) *Error {
 func (e *Error) Error() string { return e.Message }
 
 const logDetailLimit = 200
+
+// logBody 把失败正文压成一行可打印文本并截断，用于诊断"服务端到底回了什么"。
+func logBody(raw []byte) string {
+	const limit = 512
+	fields := strings.FieldsFunc(string(raw), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+	detail := strings.Join(fields, " ")
+	if runes := []rune(detail); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return detail
+}
 
 // logDetail 把服务端消息压成一行可打印文本并截到 200 字，日志里能看到拒绝原因又不会被撑爆。
 func logDetail(message string) string {
@@ -149,6 +168,9 @@ type RequestOptions struct {
 	// Accept 缺省为 application/json；读头像等二进制时显式给出
 	Accept     string
 	NoRedirect bool
+	// CaptureErrorBody 让非 2xx 的响应正文进 Error.Body（净化后只用于日志）。默认关闭，
+	// 因为多数接口的失败正文已由 Code/Detail 摘要覆盖，没必要把原始正文带进日志。
+	CaptureErrorBody bool
 	// retried：401 之后换 token 重发过一次，不再重发
 	retried bool
 }
@@ -265,7 +287,7 @@ func (a *API) Fetch(ctx context.Context, path string, options RequestOptions) (*
 		return nil, failure
 	}
 	if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotModified {
-		failure := responseError(response, fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode))
+		failure := responseError(response, fmt.Sprintf("%s %s: HTTP %d", method, safe, response.StatusCode), options.CaptureErrorBody)
 		response.Body.Close()
 		release()
 		a.logFailure(failure)
