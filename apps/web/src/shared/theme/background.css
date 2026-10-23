@@ -1,4 +1,4 @@
-/* 壳层壁纸统一居中铺满、同底色同浓度；标题栏/抽屉/模态遮罩连续衔接。 */
+/* 壳层壁纸统一衔接；仅创建页的收起侧栏叠加少量白色，不改变其他页面。 */
 html[data-custom-background] #root {
   isolation: isolate;
 }
@@ -85,6 +85,17 @@ html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']
 html[data-custom-background] .app-titlebar::before {
   /* pointer-events 不影响原生拖动命中；用初始值阻断 drag 继承，显式 none/no-drag 都会扣掉标题栏。 */
   -webkit-app-region: initial;
+}
+
+/* 只提亮创建任务页的窄栏；悬停展开即撤销，白色层位于壁纸之上、图标之下。 */
+html[data-custom-background] .app-shell:has(.new-session-page) [data-slot='sidebar'][data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(255 255 255 / 0.04);
+  -webkit-app-region: initial;
+  pointer-events: none;
 }
 
 /* 交互遮罩仍从标题栏下沿开始；单一视觉层延伸到顶边，避免模糊与压暗在此断开。 */
