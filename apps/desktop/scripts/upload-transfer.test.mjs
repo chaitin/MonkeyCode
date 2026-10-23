@@ -16,7 +16,6 @@ import { UploadTransfer } from '../src/main/upload-transfer.ts'
 import { UPLOAD_FILE_BYTES_MAX } from '@monkeyai/protocol'
 
 const target = { serverId: randomUUID(), userId: randomUUID(), machineId: randomUUID() }
-const tick = () => new Promise(resolve => setImmediate(resolve))
 async function fixture(t, data = Buffer.from('selected file')) {
   const dir = await mkdtemp(join(tmpdir(), 'monkeyai-upload-client-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -106,16 +105,21 @@ test('a resumed transfer starts at the acknowledged offset and never reads anoth
 
 test('closing the window aborts an outstanding request and closes the file handle', async t => {
   const f = await fixture(t)
-  let entered = false
+  // 等 fetch 真的被调用即可；数事件循环轮次不可靠：100 次 setImmediate 只有约 1ms，
+  // 机器忙时文件读取还没回来，轮次就用完了，断言会假失败。
+  let markEntered
+  const entered = new Promise(resolve => { markEntered = resolve })
   const service = new UploadTransfer({ target, selections: f.selections, assertCurrent: () => {}, endpoint: async () => endpoint(), fetch: (_url, options) => new Promise((_resolve, reject) => {
-    entered = true
+    markEntered()
     options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
   }) })
   const source = await service.prepare(f.file.uri)
   const send = service.send({ sourceId: source.sourceId, sessionId: 'session', uploadId: randomUUID(), offset: 0 })
   const rejected = assert.rejects(send, /upload_source_unavailable/)
-  for (let i = 0; i < 100 && !entered; i++) await tick()
-  assert.equal(entered, true)
+  let timer
+  // 真出问题时仍然要失败，而不是挂到 CI 超时
+  const deadline = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('request never reached fetch')), 10_000) })
+  try { await Promise.race([entered, deadline]) } finally { clearTimeout(timer) }
   await service.close(); await rejected
   await f.selections.forget(target, f.file.uri)
   await assert.rejects(service.prepare(f.file.uri), /upload_source_unavailable/)
