@@ -13,6 +13,6 @@ function injectHead(content: string, injection: string): string {
 
 /** 穿透文字层保持无脚本透明底。完整网页容器要能跑模板自己的内联脚本和视频。 */
 export function canvasFrameDocument(content: string, passThrough = false): string {
-  if (passThrough) return injectHead(content, `<meta http-equiv="Content-Security-Policy" content="${PASS_THROUGH_POLICY}"><style data-canvas-layer-reset>html,body{background:transparent!important}</style>`)
+  if (passThrough) return injectHead(content, `<meta http-equiv="Content-Security-Policy" content="${PASS_THROUGH_POLICY}"><style data-canvas-layer-reset>html,body{background:transparent!important;background-image:none!important}</style>`)
   return injectHead(content, `<meta http-equiv="Content-Security-Policy" content="${PRESENTATION_POLICY}">${PRESENTATION_SHIM}`)
 }

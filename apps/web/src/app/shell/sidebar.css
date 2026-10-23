@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义侧栏折叠、会话状态、项目操作、菜单与账号行布局。
+ * [OUTPUT]: 定义侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@
   top: 0;
   height: 100svh;
 }
-/* 侧栏与画布之间不画分割线，靠底色和一点点阴影区分 */
+/* 固定侧栏靠底色区分；悬停浮层另加边界和阴影，不改变画布占位。 */
 .app-sidebar [data-slot='sidebar-inner'] {
   box-sizing: border-box;
   overflow: hidden;
@@ -75,7 +75,8 @@
 @media (width >= 48rem) {
   .group[data-state='collapsed']:not([data-collapsible='icon']) > .app-sidebar[data-slot='sidebar-container'] {
     z-index: 30;
-    box-shadow: 8px 0 24px color-mix(in oklab, var(--foreground) 10%, transparent);
+    border-right: 1px solid color-mix(in oklab, var(--sidebar-border) 80%, var(--foreground) 20%);
+    box-shadow: 8px 0 24px color-mix(in oklab, var(--foreground) 12%, transparent);
   }
   .group[data-collapsible='icon'] > .app-sidebar[data-slot='sidebar-container'] {
     overflow: hidden;

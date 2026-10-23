@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
- * [OUTPUT]: 资源详情、操作及通用弹窗；支持切换表单时仅清除旧错误，不重建弹窗。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；详情字段值可复制，切换表单时仅清除旧错误，不重建弹窗。
  * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -274,7 +274,7 @@ export function ResourceDetailsDialog({ title, description, children, onClose }:
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">{children}</div>
+        <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5 [&_dd]:select-text">{children}</div>
         <DialogFooter className="border-t px-6 py-4">
           <Button type="button" variant="outline" onClick={onClose}>
             {t('settings.common.close')}

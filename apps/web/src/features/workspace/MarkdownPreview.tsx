@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享 Markdown 渲染器、frontmatter 解析与延迟加载的 Marp 渲染。
- * [OUTPUT]: 提供MarkdownPreview，区分普通文档与 Marp 幻灯片。
+ * [OUTPUT]: 提供MarkdownPreview，区分普通文档与 Marp 幻灯片；元数据原文保留选择复制。
  * [POS]: workspace Markdown 入口；幻灯片经 HtmlPreview 隔离样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,7 +27,7 @@ export function MarkdownPreview({ scope, path, content, active }: Props) {
 
 function MarkdownDocument({ body, frontmatter }: { body: string; frontmatter?: string }) {
   return <div className="workspace-markdown-document">
-    {frontmatter !== undefined && <pre className="workspace-markdown-frontmatter">{frontmatter}</pre>}
+    {frontmatter !== undefined && <pre className="workspace-markdown-frontmatter select-text">{frontmatter}</pre>}
     <Markdown text={body} />
   </div>
 }

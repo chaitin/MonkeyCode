@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、共享界面缩放档位、可选能力范围及原生契约，PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、共享缩放与本地背景校验、可选能力及原生契约，PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,7 @@ export type { BrowserControlHost } from './browser-control'
 export { browserUrl } from './browser-url.ts'
 export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
 export { UI_SCALES, DEFAULT_UI_SCALE, isUiScale, uiScaleFactor, stepUiScale, type UiScale } from './ui-scale.ts'
+export { BACKGROUND_IMAGE_MAX_LENGTH, DEFAULT_BACKGROUND_OPTIONS, isCustomBackground, type CustomBackground } from './theme-background.ts'
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'

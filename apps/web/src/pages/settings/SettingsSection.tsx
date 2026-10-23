@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
- * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容（含存储分区）；外观分区提供明暗、主题色、桌面界面大小滑块和语言选择。
- * [POS]: 设置页的分区路由；外观按主题、主题色、界面大小和语言排列，内容限宽。
+ * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、主题色、自定义背景、界面大小和语言。
+ * [POS]: 设置页的分区路由；外观按主题、主题色、背景、界面大小和语言排列，内容限宽。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useId, useState } from 'react'
@@ -19,6 +19,7 @@ import { errorMessage } from '@/shared/errors'
 import { ACCENTS, usePrefs, type Accent, type Theme } from '@/shared/prefs/store'
 import { host } from '@/services/host'
 import { InterfaceSizeControl } from './InterfaceSizeControl'
+import { BackgroundControl } from './BackgroundControl'
 import { AboutSection } from './sections/AboutSection'
 import { AccountSection } from './sections/AccountSection'
 import { DeviceDirectorySection } from './sections/DeviceDirectorySection'
@@ -36,7 +37,7 @@ import { UpdatesSection } from './sections/UpdatesSection'
 import { RefreshResources, useSettingsData } from './shared'
 import { BrowserConnectionSettings } from '@/features/browser-control/BrowserControl'
 
-const THEMES: Theme[] = ['system', 'light', 'dark']
+const THEMES: Theme[] = ['system', 'light', 'dark', 'century-blue', 'textured-gray']
 
 function AppearanceSection() {
   const { t } = useTranslation()
@@ -80,6 +81,7 @@ function AppearanceSection() {
           })}
         </RadioGroup>
       </section>
+      <BackgroundControl />
       {host.kind === 'electron' && <InterfaceSizeControl />}
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.language')}</h3>

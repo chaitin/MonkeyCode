@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计目录、会话查询与页面给出的任务可用性。
- * [OUTPUT]: 提供任务类型、模板与设计资源选择组件及目录查询。
+ * [OUTPUT]: 提供任务类型、模板与设计资源选择组件及目录查询，不包含未开放的灵感模板入口。
  * [POS]: 设计入口展示层；设计不可用时保留普通任务切换并说明原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -149,17 +149,6 @@ export function useDesignCatalog(designType: DesignType | undefined, category: D
     return () => { cancelled = true }
   }, [category, designType, loadCatalog, revision])
   return { catalog, loading, retry: () => setRevision(value => value + 1) }
-}
-
-export function InspirationGuide() {
-  const { t } = useTranslation()
-  return <aside className="inspiration-guide" aria-label={t('design.inspirationGuide')}>
-    <span className="inspiration-guide-label">{t('design.inspirationGuide')}</span>
-    <button type="button" disabled title={t('design.comingSoon')}>
-      <HugeiconsIcon icon={SparklesIcon} size={15} strokeWidth={1.7} aria-hidden="true" />
-      <span>{t('design.ohMyInspireTemplates')}</span><span className="design-unavailable-label">{t('design.comingSoon')}</span>
-    </button>
-  </aside>
 }
 
 export function DesignExamples({ value, onChange, catalog, loading, onUse, onRetry }: {

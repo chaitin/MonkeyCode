@@ -16,7 +16,7 @@ export function ErrorNotice({ part }: { part: ErrorPart }) {
   return (
     <div className="message-error" role="note">
       <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden="true" />
-      <span className="message-error-text">{friendlyError(part.reason, t)}</span>
+      <span className="message-error-text select-text">{friendlyError(part.reason, t)}</span>
     </div>
   )
 }

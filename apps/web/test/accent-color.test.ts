@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证主题色清单与色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充色及其悬停态与页面主色在两种模式下的对比度，默认墨色不变，以及设置色块到根元素的整条链路。
+ * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
+ * [OUTPUT]: 验证主题色清单与色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充色及其悬停态与页面主色在两种模式下的对比度，默认墨色不变、浮雕主题不覆盖强调色，以及设置色块到根元素的整条链路。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -128,6 +128,31 @@ test('the default ink accent keeps the neutral colors that shipped before accent
   }
 })
 
+test('embossed themes use the selected accent for fills, labels, hover and selection without overriding focus colors', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  for (const id of ['century-blue', 'textured-gray']) {
+    const root = blocks(css).get(`:root[data-theme='${id}']`)!
+    assert.ok(root, `${id}: named theme exists`)
+    for (const name of ACCENT_VARS) assert.equal(root[name], undefined, `${id}: ${name} comes from the selected accent`)
+    const body = (selector: string) => {
+      const rule = rules.find(([, selectors]) => selectors!.split(',').some(value => value.trim() === `:root[data-theme='${id}'] ${selector}`))
+      assert.ok(rule, `${id}: missing ${selector}`)
+      return rule[2]!
+    }
+    for (const selector of ["[data-slot='button'].bg-primary", '.composer-send']) {
+      assert.match(body(selector), /background:\s*var\(--primary\);/)
+      assert.match(body(selector), /color:\s*var\(--primary-foreground\);/)
+      assert.match(body(`${selector}:hover:not(:disabled)`), /background:\s*var\(--primary-hover\);/)
+      assert.match(body(`${selector}:hover:not(:disabled)`), /color:\s*var\(--primary-foreground\);/)
+      assert.match(body(`${selector}:disabled`), /background:\s*var\(--emboss-paper\);/)
+    }
+    assert.match(body("[data-slot='switch'][data-checked]"), /background:\s*var\(--primary\);/)
+    assert.match(body(".app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected]"), /inset 3px 0 0 var\(--primary-text\)/)
+  }
+  assert.doesNotMatch(css, /--emboss-sage/, 'no separate fixed green palette remains')
+})
+
 test('picking a swatch in appearance settings saves the accent and the whole page follows it', async (t) => {
   const dom = createMarkdownDom()
   // Base UI 的单选在点击时构造 PointerEvent，jsdom 没有，用 MouseEvent 顶上；测试结束后还原全局
@@ -197,4 +222,15 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   assert.equal(document.documentElement.dataset.accent, 'blue', 'the root element switches to the picked accent')
   assert.equal(blue.getAttribute('aria-checked'), 'true')
   assert.equal(swatches[0]!.getAttribute('aria-checked'), 'false')
+
+  for (const theme of ['century-blue', 'textured-gray', 'light', 'dark']) {
+    await act(async () => usePrefs.getState().update({ theme }))
+    assert.equal(document.documentElement.dataset.theme, theme === 'light' || theme === 'dark' ? undefined : theme)
+    assert.equal(document.documentElement.classList.contains('dark'), theme === 'dark' || theme === 'textured-gray')
+    for (const swatch of swatches) {
+      await act(async () => swatch.click())
+      assert.equal(document.documentElement.dataset.accent, swatch.dataset.accent, `${theme}: accent follows the picked swatch`)
+      assert.equal(swatch.getAttribute('aria-checked'), 'true')
+    }
+  }
 })

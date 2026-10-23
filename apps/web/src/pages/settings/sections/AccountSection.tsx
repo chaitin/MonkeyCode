@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号与品牌状态、登录流程及账号选择组件。
- * [OUTPUT]: 提供账号设置页面。
+ * [OUTPUT]: 提供账号设置页面；账号值、服务器地址与登录错误保留选择复制。
  * [POS]: 组合当前身份、团队名称与本机账号操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -97,17 +97,17 @@ export function AccountSection() {
       <section className="flex flex-col gap-3">
         <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-sm">
           <dt className="text-muted-foreground">{t('settings.account.user')}</dt>
-          <dd>{account?.user.name ?? t('settings.account.notLoggedIn')}</dd>
+          <dd className="select-text">{account?.user.name ?? t('settings.account.notLoggedIn')}</dd>
           {workspaceName && <>
             <dt className="text-muted-foreground">{t('branding.team')}</dt>
-            <dd className="min-w-0 break-words">{workspaceName}</dd>
+            <dd className="min-w-0 break-words select-text">{workspaceName}</dd>
           </>}
           <dt className="text-muted-foreground">{t('settings.account.server')}</dt>
           <dd>
             {account ? (
               <>
                 <span>{t(account.server.kind === 'official' ? 'login.official' : 'login.private')}</span>
-                <span className="ml-2 text-muted-foreground">{account.server.url}</span>
+                <span className="ml-2 text-muted-foreground select-text">{account.server.url}</span>
               </>
             ) : (
               '-'
@@ -155,7 +155,7 @@ export function AccountSection() {
             <Button variant="outline" size="sm" onClick={() => void navigate('/login?add=1')}>
               {t('nav.addAccount')}
             </Button>
-            {signIn.error && <p className="mt-2 text-xs break-all text-destructive">{signIn.error}</p>}
+            {signIn.error && <p className="mt-2 text-xs break-all text-destructive select-text">{signIn.error}</p>}
           </div>
         )}
       </section>

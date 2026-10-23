@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实偏好模块、临时目录与 Electron 替身。
- * [OUTPUT]: 验证偏好持久化、IPC 白名单、六档界面缩放和机器标识稳定性。
+ * [OUTPUT]: 验证偏好持久化、IPC 白名单、本地背景广播/边界、六档缩放和机器标识稳定性。
  * [POS]: 宿主设备身份与界面偏好的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,9 +68,9 @@ function fixture(t, saved) {
 }
 
 test('saved appearance is applied before the window is created and restored on restart', t => {
-  for (const theme of ['light', 'dark', 'system']) {
+  for (const theme of ['light', 'dark', 'system', 'century-blue', 'textured-gray']) {
     const f = fixture(t, { theme, locale: 'zh-CN' })
-    assert.equal(f.nativeTheme.themeSource, theme)
+    assert.equal(f.nativeTheme.themeSource, theme === 'century-blue' ? 'light' : theme === 'textured-gray' ? 'dark' : theme)
     assert.deepEqual(f.get(), { theme, locale: 'zh-CN' })
     f.set({ theme: 'dark' })
     const restarted = fixture(t, f.read())
@@ -80,14 +80,14 @@ test('saved appearance is applied before the window is created and restored on r
 
 test('theme changes immediately update the native appearance and preserve other preferences', t => {
   const f = fixture(t, { locale: 'en-US', sidebarOpen: false, updates: { autoDownload: false } })
-  for (const theme of ['dark', 'light', 'system']) {
+  for (const theme of ['dark', 'light', 'system', 'century-blue', 'textured-gray']) {
     const next = f.set({ theme })
-    assert.equal(f.nativeTheme.themeSource, theme)
+    assert.equal(f.nativeTheme.themeSource, theme === 'century-blue' ? 'light' : theme === 'textured-gray' ? 'dark' : theme)
     assert.deepEqual(f.read(), next)
     assert.deepEqual(next, { theme, locale: 'en-US', sidebarOpen: false, updates: { autoDownload: false } })
   }
-  const changes = [...f.nativeChanges]
   f.set({ theme: 'system' })
+  const changes = [...f.nativeChanges]
   f.set({ sidebarOpen: true })
   assert.deepEqual(f.nativeChanges, changes, 'unrelated or unchanged settings do not reset native appearance')
 })
@@ -167,4 +167,21 @@ test('machine identity handles legacy preference files that are not objects', t 
     assert.match(id, /^[0-9a-f-]{36}$/)
     assert.equal(f.api.machineId(), id)
   }
+})
+
+test('local backgrounds persist, broadcast and reset without changing native appearance', t => {
+  const background = { image: 'data:image/webp;base64,YWJj', opacity: 15, blur: 4, x: 50, y: 50 }
+  const f = fixture(t, { theme: 'dark', accent: 'teal' })
+  const changes = [...f.nativeChanges]
+  f.set({ customBackground: background })
+  assert.deepEqual(fixture(t, f.read()).get().customBackground, background)
+  assert.deepEqual(f.broadcasts.at(-1), ['prefs:changed', { theme: 'dark', accent: 'teal', customBackground: background }])
+  for (const value of [{ ...background, opacity: 41 }, { ...background, blur: 21 }, { ...background, x: -1 }, { ...background, y: Infinity }, { ...background, image: 'https://example.invalid/a.jpg' }, { ...background, image: 'data:image/svg+xml;base64,YWJj' }, { ...background, image: 'data:image/png;base64,' + 'a'.repeat(1_400_000) }, { ...background, extra: true }, {}, [], 'image']) {
+    assert.throws(() => f.set({ theme: 'light', customBackground: value }), /invalid_prefs/)
+    assert.deepEqual(f.read().customBackground, background)
+    assert.equal(f.read().theme, 'dark')
+  }
+  f.set({ customBackground: null })
+  assert.deepEqual(f.read(), { theme: 'dark', accent: 'teal', customBackground: null })
+  assert.deepEqual(f.nativeChanges, changes)
 })

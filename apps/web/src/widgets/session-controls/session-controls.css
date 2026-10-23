@@ -54,11 +54,12 @@
 .composer-model-search {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   flex-shrink: 0;
-  padding: 2px 7px 7px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--border);
+  height: 36px;
+  margin: 2px 4px 8px;
+  padding-inline: 14px;
+  border-radius: 999px;
   color: var(--muted-foreground);
 }
 .composer-model-search > svg {

@@ -99,12 +99,9 @@
   background: transparent;
 }
 .new-session-resource + .new-session-entry { margin-top: 0; }
-.new-session-entry .composer-surface:focus-within {
-  box-shadow: none;
-}
+.new-session-entry .composer-surface:focus-within,
 .new-session-entry .composer-frame:focus-within {
-  border-color: color-mix(in srgb, var(--ring) 60%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent), 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
+  border-color: transparent;
 }
 /* 暗色只在上沿吃一束冷白光。整圈转会和胶囊、发送按钮抢，光走到左右边还会掉进余光。 */
 .dark .new-session-entry .conversation-composer .composer-frame {
@@ -166,7 +163,7 @@
   gap: 12px;
   min-height: 45px;
   padding: 5px var(--composer-home-inset) 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   border-radius: 0 0 15px 15px;
   background: color-mix(in srgb, var(--muted) 36%, var(--card));
 }

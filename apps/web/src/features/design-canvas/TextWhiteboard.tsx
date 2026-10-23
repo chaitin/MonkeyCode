@@ -51,7 +51,7 @@ export function TextWhiteboardPreview({ node, onClose }: { node: TextCanvasNode;
       <button type="button" className="whiteboard-preview-close" aria-label="关闭文本预览" onClick={onClose}><WhiteboardIcon name="close" /></button>
       <DialogDescription className="sr-only">只读预览文本内容，可滚动阅读和复制，不会修改文稿。</DialogDescription>
       <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content.trim() && <span className="text-whiteboard-placeholder">暂无文本内容</span>}</div>
-      <footer><div><span>只读预览<span className="text-whiteboard-footer-separator">·</span>{node.content.length.toLocaleString()} 字</span></div></footer>
+      <footer><div className="text-whiteboard-status"><span>只读预览<span className="text-whiteboard-footer-separator">·</span>{node.content.length.toLocaleString()} 字</span></div></footer>
     </DialogContent>
   </Dialog>
 }
@@ -144,8 +144,8 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
       {conflict && <p className="text-whiteboard-error" role="alert">文稿已在其他地方更新。请保留需要的草稿文字，关闭后重新打开，避免覆盖新内容。</p>}
       {editor && <FormatBar editor={editor} disabled={disabled || saving} />}
       <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content && !dirty && <span className="text-whiteboard-placeholder">写下灵感、备忘，或一个故事的开头…</span>}</div>
-      <footer><div><span>{dirty ? '未保存修改' : '文稿已保存'}<span className="text-whiteboard-footer-separator">·</span>{length.toLocaleString()} 字</span>{error && <span className="text-whiteboard-error" role="alert">{error}</span>}{length > 20000 && <span className="text-whiteboard-error" role="alert">正文超出长度限制</span>}</div>
-        {Boolean(versions.length) && <DropdownMenu>
+      <footer><div className="text-whiteboard-status"><span>{dirty ? '未保存修改' : '文稿已保存'}<span className="text-whiteboard-footer-separator">·</span>{length.toLocaleString()} 字</span>{error && <span className="text-whiteboard-error" role="alert">{error}</span>}{length > 20000 && <span className="text-whiteboard-error" role="alert">正文超出长度限制</span>}</div>
+        <div className="text-whiteboard-footer-actions">{Boolean(versions.length) && <DropdownMenu>
           <DropdownMenuTrigger render={<button type="button" className="text-whiteboard-history-trigger" aria-label="恢复历史文稿" disabled={disabled || saving} />}><WhiteboardIcon name="history" /><span>历史版本</span><WhiteboardIcon name="chevron" /></DropdownMenuTrigger>
           <DropdownMenuContent portalContainer={backdrop} side="top" align="end" sideOffset={8} className="text-whiteboard-history-menu" aria-label="历史文稿版本" onKeyDown={event => event.stopPropagation()}>
             <div className="text-whiteboard-history-heading"><span>历史版本</span><small>选择后恢复为草稿</small></div>
@@ -154,7 +154,7 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
             }}><span>{version.label}</span><time dateTime={new Date(version.createdAt).toISOString()}>{new Date(version.createdAt).toLocaleString()}</time></DropdownMenuItem>)}</div>
           </DropdownMenuContent>
         </DropdownMenu>}
-        <div className="text-whiteboard-save-group"><button type="button" disabled={disabled || saving || conflict || length > 20000} title={`${shortcutKeys.mod}S 保存并退出`} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button><span className="text-whiteboard-key" aria-hidden="true"><kbd>{shortcutKeys.mod}</kbd><kbd>S</kbd></span></div>
+        <div className="text-whiteboard-save-group"><button type="button" disabled={disabled || saving || conflict || length > 20000} title={`${shortcutKeys.mod}S 保存并退出`} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button><span className="text-whiteboard-key" aria-hidden="true"><kbd>{shortcutKeys.mod}</kbd><kbd>S</kbd></span></div></div>
       </footer><p className="text-whiteboard-footnote">文稿独立保存。生成分镜、生成视频均由你主动发起，不会随保存自动执行。</p>
     </section>
     <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>

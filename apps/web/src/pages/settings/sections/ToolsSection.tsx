@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
- * [OUTPUT]: 导出 ToolsSection，组合连接器列表；启用前引导补齐独立授权凭证。
+ * [OUTPUT]: 导出 ToolsSection，组合连接器列表，实际命令和地址可复制；启用前引导补齐独立授权凭证。
  * [POS]: 设置页的连接器分区；凭证与工具交给 ConnectorAccess 展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -74,7 +74,7 @@ export function ToolsSection() {
             const server = value.server
             return <ResourceRow key={id} icon={McpServerIcon} name={server.name}
               badges={<Badge variant="outline">{t('settings.tools.local')}</Badge>}
-              description={server.transport === 'stdio' ? server.command : server.url}
+              description={<span className="select-text">{server.transport === 'stdio' ? server.command : server.url}</span>}
               metadata={t(server.transport === 'stdio' ? 'settings.tools.stdio' : 'settings.tools.http')}
               onOpen={() => setLocalEditing({ server })}
               actions={<>

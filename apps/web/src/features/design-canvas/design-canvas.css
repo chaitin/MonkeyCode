@@ -684,7 +684,7 @@
   height: var(--panel-header-height);
   flex-shrink: 0;
   margin: 0;
-  padding-left: 68px !important;
+  padding-left: 56px;
   border: 0;
   border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
   border-radius: 0;
@@ -2001,6 +2001,11 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   min-height: 0;
 }
 
+/* 深色主题会给 iframe 垫一层默认白底，文字层因此变成白纸。画布视口强制 light，透明层才能透出底图。 */
+.dark .design-canvas-viewport {
+  color-scheme: light;
+}
+
 .design-canvas-viewport {
   --canvas-default-bg: color-mix(in oklab, var(--muted) 34%, var(--background));
   --canvas-default-mark: color-mix(in oklab, var(--muted-foreground) 24%, transparent);
@@ -2248,7 +2253,8 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   box-sizing: border-box;
   border: 1px solid transparent;
   border-radius: 4px;
-  background: white;
+  /* 容器底色跟随主题。写死白色时浅色主题下和画布接近看不出来，深色主题下会变成一块白板。 */
+  background: var(--card);
   /* 所有容器共享描边层，类型专属阴影不能覆盖选中或拖入高亮。 */
   box-shadow: var(--canvas-node-ring, 0 0 0 var(--selection-outline-width, 1px) var(--canvas-node-border-color, color-mix(in oklab, var(--border) 85%, transparent))), var(--canvas-node-shadow, 0 12px 30px -20px rgb(0 0 0 / 0.45));
   cursor: move;
@@ -2257,8 +2263,10 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 
 .design-canvas-node.is-image,
 .design-canvas-node.is-image .design-canvas-node-content img,
+.design-canvas-node.is-text,
 .design-canvas-node.is-pass-through,
-.design-canvas-node.is-pass-through .design-canvas-node-content iframe {
+.design-canvas-node.is-pass-through .design-canvas-node-content iframe,
+.design-canvas-node.is-html .design-canvas-node-content iframe {
   background: transparent;
 }
 
@@ -2608,7 +2616,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   height: 100%;
   border: 0;
   object-fit: fill;
-  background: white;
+  background: transparent;
 }
 
 .html-element-editor {
@@ -3989,7 +3997,7 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .media-project-editor .media-project-view-switch { display:flex; flex:0 0 auto; align-items:center; gap:2px; padding:3px; border-radius:9px; background:var(--muted) }
 .media-project-editor .media-project-view-switch button { width:26px; height:26px; padding:0; border:1px solid transparent; border-radius:6px; color:var(--muted-foreground); background:transparent }
 .media-project-editor .media-project-view-switch button[aria-pressed="true"] { border-color:var(--border); color:var(--foreground); background:var(--card) }
-.media-project-source-search { display:flex; flex:0 0 auto; align-items:center; gap:7px; padding:0 9px; border:1px solid transparent; border-radius:8px; color:var(--muted-foreground); background:var(--muted) }
+.media-project-source-search { display:flex; flex:0 0 auto; align-items:center; gap:8px; padding:0 14px; border:1px solid transparent; border-radius:999px; color:var(--muted-foreground); background:var(--muted) }
 .media-project-source-search input { width:100%; min-width:0; padding:7px 0; border:0; border-radius:0; background:transparent; font-size:var(--text-xs); outline:0 }
 .media-project-source-search:focus-within { border-color:var(--primary-text) }
 /* macOS 覆盖式滚动条不占 gutter，仍需内边距；把滚动区域延伸到侧栏留白内，不挤压卡片。 */

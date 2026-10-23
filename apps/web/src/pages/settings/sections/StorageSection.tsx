@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖固定窗口目标、宿主数据位置接口、路径行与错误文案映射。
- * [OUTPUT]: 提供 StorageSection，展示数据文件夹、占用空间、上次迁移与旧数据删除状态，发起位置更改（迁移现有数据，或在空目标里重新开始）。
+ * [OUTPUT]: 提供 StorageSection，数据路径和占用空间可复制；展示迁移与旧数据删除状态，发起位置更改（迁移现有数据，或在空目标里重新开始）。
  * [POS]: 本机存储设置；远程窗口不调用本机接口，迁移由主进程重启后执行，页面只确认已签发计划。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -119,7 +119,7 @@ export function StorageSection() {
         <PathRow label={t('settings.storage.current')} path={status?.dir ?? ''} />
         <div className="flex items-center gap-2 text-sm">
           <span className="w-32 shrink-0 text-muted-foreground">{t('settings.storage.usage')}</span>
-          {usage ? <span>{formatBytes(usage.bytes)}</span> : <span className="flex items-center gap-2 text-muted-foreground"><Spinner className="size-3.5" />{t('settings.storage.measuring')}</span>}
+          {usage ? <span className="select-text">{formatBytes(usage.bytes)}</span> : <span className="flex items-center gap-2 text-muted-foreground"><Spinner className="size-3.5" />{t('settings.storage.measuring')}</span>}
           {status && <Badge variant="secondary" className="ml-auto">{t(`settings.storage.source.${status.source}`)}</Badge>}
         </div>
         {locked && (
@@ -166,7 +166,7 @@ export function StorageSection() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t(`settings.storage.${title}`)}</AlertDialogTitle>
             <AlertDialogDescription render={<div />} className="flex flex-col gap-2">
-              <code className="rounded bg-muted px-2 py-1 font-mono text-xs break-all text-foreground">{plan?.target}</code>
+              <code className="rounded bg-muted px-2 py-1 font-mono text-xs break-all text-foreground select-text">{plan?.target}</code>
               {plan?.mode === 'adopt' && <span>{t('settings.storage.adoptDesc')}</span>}
               <span>{t('settings.storage.restartDesc')}</span>
             </AlertDialogDescription>

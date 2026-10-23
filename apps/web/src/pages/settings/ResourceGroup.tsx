@@ -46,7 +46,7 @@ export function ResourceGroup({ library, searchLabel, defaults = false, loadTags
       {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
         {category === library.category && <div data-resource-category={category} className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <InputGroup className="min-w-52 flex-1">
+            <InputGroup data-search-field className="min-w-52 flex-1">
               <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={16} /></InputGroupAddon>
               <InputGroupInput aria-label={searchLabel} placeholder={searchLabel} value={library.text} onChange={event => library.changeText(event.target.value)} />
             </InputGroup>

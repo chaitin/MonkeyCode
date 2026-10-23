@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号投影、服务器地址输入、品牌查询与浏览器登录流程。
- * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面。
+ * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面；登录错误保留选择复制。
  * [POS]: 登录入口；品牌跟随待登录账号或输入草稿，查询不阻塞登录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -133,7 +133,7 @@ export function LoginPage() {
               </Button>
             </div>
           )}
-          {signIn.error && <p className="text-center text-xs break-all text-destructive">{signIn.error}</p>}
+          {signIn.error && <p className="text-center text-xs break-all text-destructive select-text">{signIn.error}</p>}
         </div>
       </form>
     </main>

@@ -23,18 +23,21 @@ function DropdownMenuContent({
   sideOffset = 4,
   anchor,
   portalContainer,
+  // 与选择列表一致，顶层容器内的菜单使用视口坐标，避免重复叠加容器偏移。
+  positionMethod = portalContainer ? "fixed" : undefined,
   className,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
+    "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "positionMethod"
   > & { portalContainer?: MenuPrimitive.Portal.Props["container"] }) {
   // anchor lets a menu open at an arbitrary point (a right-click position) instead of a trigger element.
   return (
     <MenuPrimitive.Portal container={portalContainer}>
       <MenuPrimitive.Positioner
         className="isolate z-50 outline-none"
+        positionMethod={positionMethod}
         align={align}
         alignOffset={alignOffset}
         side={side}

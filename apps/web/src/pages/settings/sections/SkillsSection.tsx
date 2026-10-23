@@ -157,7 +157,7 @@ export function SkillsSection() {
         {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
           {category === query.source && <div className="flex min-w-0 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <InputGroup className="min-w-52 flex-1">
+              <InputGroup data-search-field className="min-w-52 flex-1">
                 <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={16} /></InputGroupAddon>
                 <InputGroupInput aria-label={t('settings.skills.search')} placeholder={t(query.source === 'team' ? 'settings.skills.searchWithTags' : 'settings.skills.search')} value={query.text} onChange={event => filter({ ...query, text: event.target.value })} />
               </InputGroup>

@@ -95,7 +95,7 @@ function BrowserInstallGuide({ status, action }: { status: BrowserHostStatus; ac
         <strong>{t('browserControl.install.openTitle')}</strong>
         <p>{t('browserControl.install.open', { browser: name })}</p>
         <div className="browser-install-address">
-          <code>{address}</code>
+          <code className="select-text">{address}</code>
           <Button size="sm" variant="outline" disabled={action.busy} onClick={() => action.run(async () => { await navigator.clipboard.writeText(address); setCopied('address') })}>{t(copied === 'address' ? 'browserControl.install.addressCopied' : 'browserControl.install.copyAddress')}</Button>
         </div>
       </li>

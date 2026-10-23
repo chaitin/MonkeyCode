@@ -11,8 +11,8 @@ export function ProductionSourceChanges({ root, document, disabled, onClose, onC
       {changes.length ? changes.map(change => <section key={change.node_id} className="grid gap-2 border-b py-3">
         <h3>{document.nodes.find(node => node.id === change.node_id)?.title || change.node_id}</h3>
         <div className="grid gap-4 md:grid-cols-2">
-          <div><h4>本次输入快照</h4><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{change.content}</pre></div>
-          <div><h4>当前来源</h4><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{change.current_content ?? '来源已删除；输入快照仍保留。'}</pre></div>
+          <div><h4>本次输入快照</h4><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{change.content}</pre></div>
+          <div><h4>当前来源</h4><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{change.current_content ?? '来源已删除；输入快照仍保留。'}</pre></div>
         </div>
       </section>) : <p>来源与本次输入快照一致。</p>}
       <div className="flex flex-wrap gap-3">

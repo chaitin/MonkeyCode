@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、组件加载器、真实文件协调器及工作区预览组件。
- * [OUTPUT]: 验证产物选择、资源释放、动画期间的原生视图恢复与诊断事件。
+ * [OUTPUT]: 验证产物选择、文件 HTML 滚动兜底、资源释放、动画期间的原生视图恢复与诊断事件。
  * [POS]: web/test 的工作区交互回归；宿主与绘制调度由测试替身控制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -346,6 +346,11 @@ test('file previews load through ACP, delegate HTML rendering, and reuse content
   assert.deepEqual(preview.props.scope, { accountId: 'account', sessionId: 's' })
   assert.equal(preview.props.path, file.path)
   assert.ok(preview.props.content.includes('<h1>Snake</h1>'))
+  assert.match(preview.props.content, /data-monkeyai-file-scroll/)
+  assert.doesNotMatch(preview.props.content, /data-monkeyai-responsive-guard|data-monkeyai-fit/)
+  mounted.props.file = { ...mounted.props.file, mode: 'content' }
+  const source = elements(mounted.render()).find(node => node.type === 'FileSource')
+  assert.equal(source.props.content, '<h1>Snake</h1><script>let score = 0</script>')
   assert.deepEqual(f.requests[0], { sessionId: 's', path: file.path, toolCallId: 'write', messageId: undefined })
   mounted.props.file = { ...mounted.props.file, mode: 'changes' }
   assert.equal(

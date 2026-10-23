@@ -49,8 +49,8 @@ function FilterSelect<T extends string>({ label, value, options, onChange }: { l
     <Field className="min-w-0 gap-1.5">
       <FieldLabel htmlFor={id} className="text-xs font-normal text-muted-foreground">{label}</FieldLabel>
       <Select value={value} items={options} onValueChange={v => { if (v !== null) onChange(v) }}>
-        <SelectTrigger id={id} className="w-full" size="sm"><SelectValue /></SelectTrigger>
-        <SelectContent>{options.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+        <SelectTrigger id={id} className="billing-filter-select w-full" size="sm"><SelectValue /></SelectTrigger>
+        <SelectContent alignItemWithTrigger={false} align="start">{options.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
       </Select>
     </Field>
   )
@@ -89,7 +89,7 @@ function BillingFiltersForm() {
 }
 
 function Detail({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return <div className="grid gap-1 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 break-all">{children}</dd></div>
+  return <div className="grid gap-1 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4"><dt className="text-muted-foreground">{label}</dt><dd className="min-w-0 break-all select-text">{children}</dd></div>
 }
 
 function EntryRow({ entry }: { entry: CreditEntry }) {
@@ -99,7 +99,11 @@ function EntryRow({ entry }: { entry: CreditEntry }) {
   const delta = formatCredits(entry.credit_delta, i18n.language, true)
   return (
     <>
-      <TableRow className="cursor-pointer" onClick={() => setOpen(!open)}>
+      <TableRow className="cursor-pointer [&_td]:select-text" onClick={event => {
+        const selection = window.getSelection()
+        if (selection && !selection.isCollapsed && (event.currentTarget.contains(selection.anchorNode) || event.currentTarget.contains(selection.focusNode))) return
+        setOpen(!open)
+      }}>
         <TableCell className="w-40 pl-4 text-xs text-muted-foreground @max-lg:hidden">
           <time dateTime={entry.occurred_at}>{formatBillingDate(entry.occurred_at, i18n.language)}</time>
         </TableCell>
@@ -159,7 +163,7 @@ export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: bo
           <CardHeader className="gap-2 py-5">
             <CardDescription><HintLabel label={t('billing.balance')} hint={t('billing.balanceHint')} /></CardDescription>
             <CardTitle className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="break-all text-3xl font-medium tracking-tight tabular-nums">{formatCredits(overview.account.balance, i18n.language)}</span>
+              <span className="break-all text-3xl font-medium tracking-tight tabular-nums select-text">{formatCredits(overview.account.balance, i18n.language)}</span>
               <span className="text-sm font-normal text-muted-foreground">{t('billing.credits')}</span>
               {overviewIssue && <Badge variant="outline" className="ml-1">{t('billing.stale')}</Badge>}
             </CardTitle>
@@ -169,7 +173,7 @@ export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: bo
                 <dt className="flex justify-end text-xs text-muted-foreground">
                   <HintLabel label={t('billing.quota')} hint={t('billing.periodEnds', { date: formatBillingDate(overview.account.period_end_at, i18n.language, true) })} />
                 </dt>
-                <dd className="mt-1 break-all text-base font-medium tabular-nums">{formatCredits(overview.account.quota, i18n.language)}</dd>
+                <dd className="mt-1 break-all text-base font-medium tabular-nums select-text">{formatCredits(overview.account.quota, i18n.language)}</dd>
               </dl>
             </CardAction>
           </CardHeader>

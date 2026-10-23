@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享 UI 变量、工作台结构与 Markdown 渲染样式。
- * [OUTPUT]: 提供工作台分栏、统一阅读列、会话内容与 Markdown 的全局布局。
+ * [OUTPUT]: 提供工作台布局、普通/设计对话的面板宽度响应与文字选择边界；界面默认禁选，输入和显式正文保留选择。
  * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,25 @@
 @import "markstream-react/index.css";
 /* 公式排版样式；katex 本身按需动态加载，CSS 需要在这里静态引入 */
 @import "katex/dist/katex.min.css";
+
+/* 放在基础层，让 select-text / select-none 和编辑器自身的规则可以按内容覆盖。
+   不拦截指针、键盘或复制事件，避免影响会话多选、画布拖动和终端自己的选区。 */
+@layer base {
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  :where(input, textarea, [contenteditable]:not([contenteditable="false"]), [role="alert"], [data-sonner-toast][data-type="error"] [data-description]) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  :where(button, label, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [data-slot="badge"]) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
 
 /* markstream-react 在 .markstream-react 上把 --border / --muted 等重定义成 HSL 三元组，
    在它里面不能直接引用 shadcn 的 oklch 变量。先在 :root 另存一份，再喂给它自己的颜色变量。 */
@@ -94,7 +113,8 @@ html.ohos-titlebar .app-titlebar {
   height: calc(100svh - var(--titlebar-height));
 }
 
-.chat-page {
+.chat-page,
+.design-session-chat {
   container-type: inline-size;
 }
 
@@ -530,6 +550,10 @@ body.is-chat-dragging .workspace-stage-gap {
 .markstream-react .markdown-code-block[data-compact] > .code-block-container {
   margin-block: 10px;
   box-shadow: none;
+}
+.markstream-react .code-block-header {
+  -webkit-user-select: none;
+  user-select: none;
 }
 .markstream-react .markdown-code-block[data-compact] .code-block-header {
   --ms-gap-header-main: 6px;

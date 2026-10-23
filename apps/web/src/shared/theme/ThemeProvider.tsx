@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖界面偏好和系统明暗模式。
- * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，应用主题、强调色和原生窗口占位所需的缩放系数。
+ * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，应用主题、强调色、自定义背景、选择列表默认值和原生窗口占位缩放系数。
  * [POS]: 共享主题接缝；终端等内容组件读取解析后的明暗状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { uiScaleFactor } from '@monkeyai/host-bridge'
+import { SelectContentDefaultsProvider } from '@monkeyai/ui/components/select'
 import { usePrefs } from '@/shared/prefs/store'
+import { ThemeBackground } from './ThemeBackground'
 
 // 只创建一次 MediaQueryList；getSnapshot 每次渲染都会被调用，不能在里面反复 matchMedia
 const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -15,12 +17,15 @@ const subscribe = (onChange: () => void) => {
   return () => media.removeEventListener('change', onChange)
 }
 const getSystemDark = () => media.matches
+const embossedSelectDefaults = { align: 'start', alignItemWithTrigger: false } as const
+const defaultSelectDefaults = {}
 
 /** 解析后的暗色状态：偏好为 system 时跟随系统 */
 export function useIsDark(): boolean {
   const theme = usePrefs((s) => s.theme)
   const systemDark = useSyncExternalStore(subscribe, getSystemDark)
-  return theme === 'dark' || (theme === 'system' && systemDark)
+  if (theme === 'century-blue') return false
+  return theme === 'dark' || theme === 'textured-gray' || (theme === 'system' && systemDark)
 }
 
 // 把解析后的明暗模式同步到 <html class="dark">，主题色同步到 <html data-accent>。
@@ -28,6 +33,7 @@ export function useIsDark(): boolean {
 // 用布局阶段的 effect：偏好在挂载前就读好了，首帧绘制前写上，启动时不会先闪一下默认颜色。
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const dark = useIsDark()
+  const theme = usePrefs((s) => s.theme)
   const accent = usePrefs((s) => s.accent)
   const uiScale = usePrefs((s) => s.uiScale)
   useLayoutEffect(() => {
@@ -36,9 +42,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [uiScale])
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
-  }, [dark])
+    const named = theme === 'century-blue' || theme === 'textured-gray' ? theme : ''
+    if (named) document.documentElement.dataset.theme = named
+    else delete document.documentElement.dataset.theme
+  }, [dark, theme])
   useLayoutEffect(() => {
     document.documentElement.dataset.accent = accent
   }, [accent])
-  return children
+  return <SelectContentDefaultsProvider value={theme === 'textured-gray' || theme === 'century-blue' ? embossedSelectDefaults : defaultSelectDefaults}><ThemeBackground />{children}</SelectContentDefaultsProvider>
 }

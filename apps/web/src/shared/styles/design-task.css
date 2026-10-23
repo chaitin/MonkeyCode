@@ -193,34 +193,6 @@
 .design-selection-chip button:hover { background: color-mix(in srgb, var(--foreground) 9%, transparent); color: var(--foreground); }
 .design-selection-chip button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .design-selection-chip button:disabled { cursor: not-allowed; opacity: .5; }
-.inspiration-guide {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.inspiration-guide-label { flex: none; }
-.inspiration-guide button {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 7px;
-  min-height: 34px;
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease;
-}
-.inspiration-guide button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--foreground) 24%, var(--border)); background: var(--muted); }
-.inspiration-guide button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.inspiration-guide button:disabled { opacity: .45; cursor: not-allowed; }
-.inspiration-guide button span { flex: none; font-weight: var(--weight-medium); }
 .design-examples { margin-top: 34px; }
 .design-examples > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .design-examples h2 { margin: 0; color: var(--muted-foreground); font-size: 12px; font-weight: var(--weight-medium); }
@@ -409,8 +381,6 @@
   .design-task-modes button { padding-inline: 12px; font-size: 12px; }
   .design-category-row button { height: 34px; padding-inline: 13px; font-size: 12px; }
   .design-selection-chip { margin: 13px 15px 8px; }
-  .inspiration-guide { align-items: flex-start; flex-direction: column; gap: 7px; }
-  .inspiration-guide button { width: 100%; }
   .design-examples { margin-top: 28px; }
   .design-example-card { flex-basis: 132px; }
   .design-example-dialog { width: calc(100vw - 24px); height: calc(100svh - 24px); max-height: calc(100svh - 24px); grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 52svh) minmax(0, 1fr); }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖文件查看组件的类名与共享主题变量。
- * [OUTPUT]: 文件面板、源码与引用行高亮、图片、HTML 和 Markdown 预览样式。
+ * [OUTPUT]: 文件面板、源码与引用行高亮、图片、HTML 和 Markdown 预览样式，HTML 视口随矮窗口收缩。
  * [POS]: workspace 文件查看布局，由 FileViewer 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,7 +59,7 @@
 .file-panel-page iframe,
 .html-preview-viewport {
   flex: 1;
-  min-height: 300px;
+  min-height: 0;
   width: 100%;
   border: 0;
   background: white;

@@ -73,8 +73,10 @@
 .capability-search {
   display: flex;
   align-items: center;
-  gap: 8px;
   flex-shrink: 0;
+  height: 36px;
+  padding-inline: 14px;
+  border-radius: 999px;
 }
 .capability-panel {
   display: flex;

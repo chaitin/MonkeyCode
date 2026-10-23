@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh，包含设置页面、打开设备操作和界面大小六档文字描述。
+ * [OUTPUT]: 提供 settingsZh，包含设置页面、打开设备、自定义背景与界面大小六档文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -168,6 +168,24 @@ export const settingsZh = {
     actionFailed: '账号操作失败',
   },
   appearance: {
+    background: '自定义背景',
+    backgroundHint: '默认无背景图片。上传后居中等比铺满。图片仅保存在本机，不上传云端。支持 PNG、JPEG、WebP，最大 20 MB。不影响画布作品和文件预览。',
+    backgroundUpload: '选择背景图片',
+    backgroundReplace: '更换图片',
+    backgroundRemove: '删除背景图片',
+    backgroundSaving: '正在处理…',
+    backgroundViewImage: '放大查看背景图片',
+    backgroundViewTitle: '背景图片',
+    backgroundThumbnailHint: '点击缩略图可放大查看。',
+    backgroundOptions: { opacity: '背景浓度', blur: '背景模糊' },
+    backgroundBlurOff: '不模糊',
+    backgroundBlurAmount: '{{count}} px',
+    backgroundErrors: {
+      unsupported: '请选择 PNG、JPEG 或 WebP 图片。',
+      tooLarge: '图片过大，请选择不超过 20 MB、4000 万像素的图片，或缩小后重试。',
+      invalidImage: '无法读取这张图片，请选择其他图片。',
+      saveFailed: '背景保存失败，已恢复原来的背景，请重试。',
+    },
     hint: '选择界面主题、主题色和显示语言，修改后立即生效。',
     theme: '主题',
     uiScale: '界面大小',
@@ -180,6 +198,8 @@ export const settingsZh = {
     system: '跟随系统',
     light: '浅色',
     dark: '深色',
+    'century-blue': '冰川蓝',
+    'textured-gray': '磨砂灰',
     accent: '主题色',
     accents: {
       ink: '墨色',

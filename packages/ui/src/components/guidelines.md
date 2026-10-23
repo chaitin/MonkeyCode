@@ -14,7 +14,7 @@
 - `collapsible.tsx`：折叠内容。
 - `context-menu.tsx`：上下文菜单。
 - `dialog.tsx`：Base UI 模态内容、标题与关闭入口。
-- `dropdown-menu.tsx`：下拉菜单。
+- `dropdown-menu.tsx`：下拉菜单；自定义挂载容器默认使用视口固定定位，避免原生顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `empty.tsx`：空状态。
 - `field.tsx`：表单字段、说明与错误呈现。
 - `input-group.tsx`：组合输入、前后附加内容与多行输入。
@@ -25,7 +25,7 @@
 - `popover.tsx`：浮层内容。
 - `radio-group.tsx`：单选组。
 - `scroll-area.tsx`：Base UI 滚动区域和滚动条。
-- `select.tsx`：选择列表；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载。
+- `select.tsx`：选择列表；应用可通过 SelectContentDefaultsProvider 指定默认对齐方式，调用方显式参数优先；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载；自定义挂载容器默认使用 fixed 定位，避免顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `separator.tsx`：分隔线。
 - `sheet.tsx`：基于 Dialog 的边缘抽屉。
 - `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 点击切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。

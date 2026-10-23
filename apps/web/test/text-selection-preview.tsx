@@ -1,0 +1,64 @@
+/**
+ * [INPUT]: 真实正文、工具审批、文件、问答、终端显示器与生产样式，隔离预览运行时。
+ * [OUTPUT]: 验证默认禁选与正文例外、嵌套控件和原生编辑；终端只写合成输出，不运行命令。
+ * [POS]: text-selection.browser.mjs 的本地夹具；工作台、设置、账单和白板另用各自真实页面夹具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useEffect, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createBrowserHost } from '@monkeyai/host-bridge'
+import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
+import '../src/app/styles.css'
+import '../src/features/sessions/execution-trace.css'
+import '@xterm/xterm/css/xterm.css'
+
+installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : {})
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
+document.documentElement.classList.toggle('dark', new URLSearchParams(location.search).has('dark'))
+const { initI18n } = await import('../src/shared/i18n')
+await initI18n('zh-CN')
+const { Markdown } = await import('../src/shared/markdown/Markdown')
+const { FileSource } = await import('../src/features/workspace/FileSource')
+const { ToolDetails } = await import('../src/entities/tool-call/ToolDetails')
+const { QuestionCard } = await import('../src/shared/ui/QuestionCard')
+const { Button } = await import('@monkeyai/ui/components/button')
+const { createTerminalDisplay } = await import('../src/features/workspace/terminal-display')
+
+function TerminalPreview() {
+  const container = useRef<HTMLDivElement>(null)
+  const selected = useRef<HTMLOutputElement>(null)
+  useEffect(() => {
+    let disposed = false
+    let display: Awaited<ReturnType<typeof createTerminalDisplay>> | undefined
+    void createTerminalDisplay({ theme: { background: '#fff', foreground: '#222' }, input() {}, link() {} }).then(async current => {
+      if (disposed) { current.dispose(); return }
+      display = current
+      current.mount(container.current!)
+      current.terminal.resize(60, 3)
+      current.terminal.onSelectionChange(() => { if (selected.current) selected.current.textContent = current.terminal.getSelection() })
+      await new Promise<void>(resolve => current.terminal.write('Terminal copy selection\r\n', resolve))
+      if (!disposed) container.current!.dataset.ready = 'true'
+    })
+    return () => { disposed = true; display?.dispose() }
+  }, [])
+  return <section><h2>终端</h2><div ref={container} data-terminal style={{ height: 70 }} /><output ref={selected} data-terminal-selection hidden /></section>
+}
+
+function Preview() {
+  return <main className="mx-auto max-w-3xl space-y-6 p-8">
+    <h1>界面标题不可选</h1>
+    <label className="block">字段标题<input aria-label="单行输入" defaultValue="input editable content" className="block border p-2" /></label>
+    <textarea aria-label="多行输入" defaultValue="textarea editable content" className="block border p-2" />
+    <div role="textbox" contentEditable suppressContentEditableWarning aria-label="文档编辑" className="border p-2">document editable content</div>
+    <section data-markdown><Markdown files={{ resolve: async input => ({ input, path: input, status: 'resolved', kind: 'file' }), open() {} }} text={'正文可以复制，操作按钮不可选。\n\n```js\nconst answer = 42\n```\n\n[源码文件](src/index.ts)\n\n| 名称 | 数值 |\n| --- | --- |\n| 实际内容 | 42 |'} /></section>
+    <section data-nested className="select-text"><span>可复制的内容</span><Button>不可选择的操作</Button></section>
+    <section data-file><FileSource content={'const fileContent = "copyable"\nsecond line'} /></section>
+    <section data-approval><ToolDetails approval cwd="/preview/workspace" call={{ id: 'approval', name: 'Bash', title: 'Bash', status: 'pending', input: { command: 'pnpm test', timeout: 120000 } }} /></section>
+    <section data-read><ToolDetails call={{ id: 'read', name: 'Read', title: 'Read', status: 'completed', input: { file_path: '/preview/file.ts' }, output: '1\tconst result = 42\n2\tconsole.log(result)' }} /></section>
+    <QuestionCard ask={{ requestId: 'question', resolve() {}, questions: [{ header: '选择', question: '这一段问题正文允许复制吗？', multiSelect: false, options: [{ label: '允许', description: '选择该答案，不拖选标签' }] }] }} onSubmit={() => { document.documentElement.dataset.answered = 'true' }} onSkip={() => {}} />
+    <div role="alert">错误详情可以复制<Button>重试按钮不可选</Button></div>
+    <TerminalPreview />
+  </main>
+}
+createRoot(document.getElementById('root')!).render(<Preview />)

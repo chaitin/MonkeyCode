@@ -1,14 +1,13 @@
 /**
  * [INPUT]: 依赖主题偏好、共享提示组件，编辑、更新、反馈功能与工具卡片的连接名映射；全局引入提示和运行指示样式。
- * [OUTPUT]: 提供 Providers，装配页面共用的上下文与全局弹窗。
+ * [OUTPUT]: 提供 Providers，装配页面共用的上下文与全局弹窗；通知跟随解析后的主题明暗。
  * [POS]: app 的 UI 组合层；反馈和更新弹窗在路由外各挂载一份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode } from 'react'
 import { Toaster } from '@monkeyai/ui/components/sonner'
 import { TooltipProvider } from '@monkeyai/ui/components/tooltip'
-import { usePrefs } from '@/shared/prefs/store'
-import { ThemeProvider } from '@/shared/theme/ThemeProvider'
+import { ThemeProvider, useIsDark } from '@/shared/theme/ThemeProvider'
 import { EditContextMenu } from '@/shared/edit-menu/EditContextMenu'
 import { UpdateDialog } from '@/features/updates/UpdateDialog'
 import { FeedbackDialog } from '@/features/feedback/FeedbackDialog'
@@ -19,7 +18,7 @@ import '@/shared/ui/activity.css'
 
 // 组合根：所有 Provider 只在这里叠。
 export function Providers({ children }: { children: ReactNode }) {
-  const theme = usePrefs((s) => s.theme)
+  const dark = useIsDark()
   return (
     <ThemeProvider>
       <TooltipProvider>
@@ -29,7 +28,7 @@ export function Providers({ children }: { children: ReactNode }) {
         <UpdateDialog />
         {/* 反馈从侧栏底部和画布帮助菜单都能打开，弹窗只挂一份，草稿在关掉后还留着 */}
         <FeedbackDialog />
-        <Toaster theme={theme} position="top-center" offset={64} mobileOffset={64} closeButton />
+        <Toaster theme={dark ? 'dark' : 'light'} position="top-center" offset={64} mobileOffset={64} closeButton />
       </TooltipProvider>
     </ThemeProvider>
   )

@@ -6,6 +6,13 @@ import { UnfoldMoreIcon, Tick02Icon, ArrowUp01Icon, ArrowDown01Icon } from "@hug
 
 const Select = SelectPrimitive.Root
 
+const SelectContentDefaults = React.createContext<
+  Pick<SelectPrimitive.Positioner.Props, "align" | "alignItemWithTrigger">
+>({})
+
+// 由应用主题指定默认布局；调用方的显式定位参数仍优先。
+const SelectContentDefaultsProvider = SelectContentDefaults.Provider
+
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (
     <SelectPrimitive.Group
@@ -58,36 +65,42 @@ function SelectContent({
   className,
   positionerClassName,
   portalContainer,
+  // 顶层挂载容器本身有偏移，不能把视口坐标再当成容器内的绝对坐标。
+  positionMethod = portalContainer ? "fixed" : undefined,
   children,
   side = "bottom",
   sideOffset = 4,
-  align = "center",
+  align,
   alignOffset = 0,
-  alignItemWithTrigger = true,
+  alignItemWithTrigger,
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<
     SelectPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
+    "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger" | "positionMethod"
   > & {
     /** 定位层自带 isolate + z-50 并形成层叠上下文，浮层比调用处面板更高时必须由调用方指定层级 */
     positionerClassName?: string
     /** Native top-layer popovers must keep their menus inside the same top-layer subtree. */
     portalContainer?: React.ComponentProps<typeof SelectPrimitive.Portal>["container"]
   }) {
+  const defaults = React.useContext(SelectContentDefaults)
+  const resolvedAlign = align ?? defaults.align ?? "center"
+  const resolvedAlignItemWithTrigger = alignItemWithTrigger ?? defaults.alignItemWithTrigger ?? true
   return (
     <SelectPrimitive.Portal container={portalContainer}>
       <SelectPrimitive.Positioner
+        positionMethod={positionMethod}
         side={side}
         sideOffset={sideOffset}
-        align={align}
+        align={resolvedAlign}
         alignOffset={alignOffset}
-        alignItemWithTrigger={alignItemWithTrigger}
+        alignItemWithTrigger={resolvedAlignItemWithTrigger}
         className={cn("isolate z-50", positionerClassName)}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
-          data-align-trigger={alignItemWithTrigger}
+          data-align-trigger={resolvedAlignItemWithTrigger}
           className={cn("relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
           {...props}
         >
@@ -193,6 +206,7 @@ function SelectScrollDownButton({
 export {
   Select,
   SelectContent,
+  SelectContentDefaultsProvider,
   SelectGroup,
   SelectItem,
   SelectLabel,

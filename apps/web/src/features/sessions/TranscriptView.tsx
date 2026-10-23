@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片与文件打开回调。
  * [OUTPUT]: 展示消息、入队前的本地提交（含附件上传进度）与交互，支持独立业务确认卡片；运行提示跟随会话状态，补充消息只切分回复、不表示整轮结束，保留历史和状态读取重试入口。
- * [POS]: 会话转录视图；每行独立订阅消息，助手正文注入会话文件记录、文件验证与打开入口，支持追问引用早先产物。
+ * [POS]: 会话转录视图；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -414,7 +414,7 @@ function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWor
         ))}
       </div>}
     </div>}
-    {text.length > 0 && <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground">
+    {text.length > 0 && <div className="flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base whitespace-pre-wrap wrap-break-word text-primary-foreground select-text">
       {text.map((body, index) => <span key={index}>{mentionSegments(body).map((segment, segmentIndex) => segment.type === 'text'
         ? <Fragment key={segmentIndex}>{segment.text}</Fragment>
         : <MentionChip key={segmentIndex} path={segment.path} raw={segment.raw} onOpen={onOpenWorkspaceFile} />)}</span>)}
@@ -427,7 +427,7 @@ function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWor
 function MentionChip({ path, raw, onOpen }: { path: string; raw: string; onOpen?: OpenWorkspaceFile }) {
   const className = 'mx-0.5 inline-flex max-w-full items-baseline rounded-md border border-primary-foreground/20 bg-background/10 px-1.5 py-0.5 align-baseline text-[0.9em] leading-tight'
   if (!onOpen || path.endsWith('/')) return <span className={className} data-mention={path}>{raw}</span>
-  return <button type="button" className={className + ' cursor-pointer hover:bg-background/20'} data-mention={path} title={path} onClick={() => onOpen(path)}>{raw}</button>
+  return <button type="button" className={className + ' cursor-pointer hover:bg-background/20 select-text'} data-mention={path} title={path} onClick={() => onOpen(path)}>{raw}</button>
 }
 
 const STEER_WAIT_KEYS = { approval: 'session.steer.waitApproval', question: 'session.steer.waitQuestion', compact: 'session.steer.waitCompact', model: 'session.steer.waitModel' } as const

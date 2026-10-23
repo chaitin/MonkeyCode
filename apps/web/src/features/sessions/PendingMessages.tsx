@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖队列快照、附件预览与调用方的队列变更入口。
- * [OUTPUT]: 展示排队消息，提供编辑、排序、删除和立即发送动作。
+ * [OUTPUT]: 展示可复制的排队消息正文，提供手柄/键盘排序、编辑、删除和立即发送动作。
  * [POS]: 会话队列视图；附件预览沿用执行设备给出的文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,9 +72,13 @@ export function PendingMessages({ sessionId, queue, error, disabled, running, on
         const unknown = uncertain && (queue?.dispatchingId === message.id || message.steer?.state === 'unconfirmed')
         const rowLocked = locked || submitting || editing
         const sendLabel = unknown ? 'session.queue.resend' : running ? 'session.queue.steerNow' : 'session.queue.sendNow'
-        return <li key={message.id} className="pending-item" tabIndex={0} {...reorder.itemProps(message.id)} {...reorder.handleProps(message.id)}>
+        const handle = reorder.handleProps(message.id)
+        // 只从手柄开始排序，避免整行 draggable 抢走正文选区；行仍负责落点和键盘排序。
+        return <li key={message.id} className="pending-item" tabIndex={0} {...reorder.itemProps(message.id)} {...handle} draggable={false} onDragStart={event => {
+          if (event.target instanceof Element && event.target.closest('.pending-grip')) handle.onDragStart(event)
+        }}>
           <ListDropIndicator placement={reorder.placement(message.id)} />
-          <span className="pending-grip" title={t('session.queue.reorderHint')} aria-hidden="true">{submitting ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
+          <span className="pending-grip" draggable={handle.draggable} title={t('session.queue.reorderHint')} aria-hidden="true">{submitting ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
           <div className="pending-content">
             {message.text && <p className="pending-text" title={message.text}>{message.text}</p>}
             {message.attachments.length > 0 && <div className="pending-files">{message.attachments.map(file => file.isImage
