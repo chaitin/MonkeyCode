@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖纯颜色求值、主题转换与 P1 扫描器。
- * [OUTPUT]: 验证 alpha、主题继承、局部变量边界与未知写法的拒绝。
+ * [OUTPUT]: 验证 alpha、命名主题与强调色组合、根级联顺序、变量继承及未知写法的拒绝。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,6 +80,62 @@ test('子树混色同时使用本地底色与已求值的父级别名，强调�
   close(lightAccent.r, 0); close(lightAccent.g, .5)
   const darkAccent = rgb(valuesAt(result.css, ':where(:root.dark[data-accent=green]) .dark')[id])
   close(darkAccent.g, 64 / 255)
+})
+
+test('命名根主题与明暗强调色组合求值，同一元素的别名采用主题底色', () => {
+  const result = transformWin7Css(`
+    :root{--primary:red;--background:white;--alias:var(--background)}
+    .dark{--primary:blue;--background:black}
+    [data-accent=green]{--primary:lime}
+    .dark[data-accent=green],.dark [data-accent=green]{--primary:green}
+    :root[data-theme='century-blue']{--paper:#cccccc;--background:var(--paper)}
+    :root[data-theme="textured-gray"]{--paper:#333333;--background:var(--paper)}
+    .sample{background:color-mix(in srgb,var(--primary) 25%,var(--background));border-color:color-mix(in srgb,var(--primary) 25%,var(--alias))}
+  `)
+  for (const [theme, surface] of [['century-blue', .8], ['textured-gray', .2]]) {
+    for (const [dark, accent, primary] of [[false, false, [1, 0, 0]], [true, false, [0, 0, 1]], [false, true, [0, 1, 0]], [true, true, [0, 128 / 255, 0]]]) {
+      const selector = `:root${dark ? '.dark' : ''}${accent ? '[data-accent=green]' : ''}[data-theme=${theme}]`
+      for (const id of Object.keys(result.report.mixes)) {
+        const actual = rgb(valuesAt(result.css, selector)[id])
+        for (const [index, channel] of ['r', 'g', 'b'].entries()) close(actual[channel], primary[index] * .25 + surface * .75)
+      }
+    }
+  }
+  assert.equal(analyzeStylesheets([{ file: 'fixture.css', css: result.css }]).summary.total, 0)
+})
+
+test('命名主题按根选择器优先级与源码顺序覆盖，不能把后写的低优先级规则当成胜者', () => {
+  const theme = ':root[data-theme=custom]{--background:red}'
+  const palette = ':root{--background:white;--primary:white}.dark{--background:black}[data-accent=green]{--background:lime}.dark[data-accent=green],.dark [data-accent=green]{--background:blue}'
+  const use = '.sample{background:color-mix(in srgb,var(--primary),var(--background))}'
+  for (const [css, darkColor] of [[theme + palette, [0.5, 0.5, 1]], [palette + theme, [1, 0.5, 0.5]]]) {
+    const result = transformWin7Css(css + use)
+    const id = Object.keys(result.report.mixes)[0]
+    const light = rgb(valuesAt(result.css, ':root[data-accent=green][data-theme=custom]')[id])
+    close(light.r, 1); close(light.g, .5); close(light.b, .5)
+    const dark = rgb(valuesAt(result.css, ':root.dark[data-accent=green][data-theme=custom]')[id])
+    for (const [index, channel] of ['r', 'g', 'b'].entries()) close(dark[channel], darkColor[index])
+  }
+})
+
+test('命名主题下的深色子树保留父级别名，并覆盖普通强调色子树的混色', () => {
+  const result = transformWin7Css(`
+    :root{--primary:red;--alias:var(--primary);--surface:white}
+    .dark{--primary:blue;--surface:black}
+    [data-accent=green]{--primary:lime}
+    .dark[data-accent=green],.dark [data-accent=green]{--primary:green}
+    :root[data-theme=custom]{--primary:red}
+    .sample{background:color-mix(in srgb,var(--alias),var(--surface))}
+  `)
+  const id = Object.keys(result.report.mixes)[0]
+  const generic = rgb(valuesAt(result.css, ':where(:root:not(.dark)[data-accent=green]) .dark')[id])
+  close(generic.g, .5)
+  const named = rgb(valuesAt(result.css, ':where(:root:not(.dark)[data-accent=green][data-theme=custom]) .dark')[id])
+  close(named.r, .5); close(named.g, 0); close(named.b, 0)
+})
+
+test('普通局部颜色依赖主题时仍拒绝猜测', () => {
+  assert.throws(() => transformWin7Css(':root{--primary:red;--background:white}.dark{--primary:blue}.local{--background:gray}.sample{color:color-mix(in srgb,var(--primary),var(--background))}'), /Local color requires explicit theme rules/)
 })
 
 test('经审查的缺失变量可取字面量回退，新增定义时强制复核', () => {

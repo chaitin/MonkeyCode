@@ -36,7 +36,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；静态核对 MSVC 激活走 DevShell（真实验证由 win7 job 的 `pnpm package --win7` 完成，它必须实际调到 cl.exe）；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
 - `verify-win7-package.mjs`：组装和签名后核对文件、执行节、来源和兼容 CSS；最终阶段用 Electron 22 验证同一 ASAR 的隔离启动，失败阻止生成校验和及整理更新目录，另写 win7-startup-verification.json。
 
-- `win7-css-transform.test.mjs`：验证预乘 alpha、主题继承、HSL 局部作用域及跨层颜色覆盖的拒绝。
+- `win7-css-transform.test.mjs`：验证预乘 alpha、命名主题与明暗强调色组合、根选择器级联顺序、深色子树继承及不确定局部颜色的拒绝。
 
 - `build-win7-css.mjs`：转换独立前端并严格扫描；支持隔离验收报告路径，先全部验证再写入。
 - `win7-css-recipe.mjs`：计算转换源码、回退和锁文件指纹，供产物缓存键与记录共用。
@@ -44,7 +44,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 - `win7-css-colors.mjs`：展开静态变量，按颜色空间与预乘 alpha 混色，输出 sRGB。
 - `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；未知写法拒绝构建。
-- `win7-css-transform.mjs`：在声明元素求值别名后继承，镜像根主题与深色子树；拒绝跨层覆盖和匿名、嵌套颜色层。
+- `win7-css-transform.mjs`：按选择器优先级与源码顺序求值命名根主题及明暗强调色组合，别名在声明元素求值后继承；镜像深色子树，拒绝不确定局部颜色、跨层覆盖和匿名、嵌套颜色层。
 
 - `win7-toolchain.mjs`：准备隔离 Go SDK；统一校验 PE 架构、导入和 Root.RemoveAll 补丁链接，供构建、组包和探针复用。
 - `win7-toolchain.test.mjs`：验证固定摘要、损坏输入与兼容边界。

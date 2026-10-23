@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，保留声明元素的变量继承并返回转换记录。
- * [POS]: 构建后转换核心；拒绝跨层覆盖、未知级联或动态颜色，不改动现代产物。
+ * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，求值命名根主题、明暗强调色及深色子树的混色。
+ * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，拒绝跨层覆盖、未知级联或动态颜色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
@@ -14,6 +14,7 @@ import { directVariables, evaluateColor, expandVariables } from './win7-css-colo
 const mixId = expression => '--w7-mix-' + createHash('sha256').update(expression).digest('hex').slice(0, 12)
 const globalSelector = selector => postcss.list.comma(selector).every(part => [':root', ':host'].includes(part))
 const accentName = selector => /^\[data-accent=(?:['"])?([\w-]+)(?:['"])?\]$/.exec(selector)?.[1]
+const themeName = selector => /^:root\[data-theme=(?:['"])?([\w-]+)(?:['"])?\]$/.exec(selector)?.[1]
 const tuple = value => /^[-+.\d]+(?:deg)?\s+[-+.\d]+%\s+[-+.\d]+%(?:\s+[\d.]+%)?$/.test(value ?? '')
 
 function declarations(rule) {
@@ -22,17 +23,30 @@ function declarations(rule) {
 const merge = (...maps) => new Map(maps.flatMap(map => [...map]))
 
 function themeContexts(root, options) {
-  const base = new Map(), dark = new Map(), accents = new Map(), darkAccents = new Map(), locals = []
+  const dark = new Map(), accents = new Map(), darkAccents = new Map(), themes = new Set(), locals = [], rootRules = []
   root.walkRules(rule => {
     const values = declarations(rule)
     if (!values.size) return
     const selector = rule.selector
-    if (globalSelector(selector)) for (const [name, value] of values) base.set(name, value)
-    else if (selector === '.dark') for (const [name, value] of values) dark.set(name, value)
-    else if (accentName(selector)) accents.set(accentName(selector), { selector, values: merge(accents.get(accentName(selector))?.values ?? new Map(), values) })
+    if (globalSelector(selector)) rootRules.push({ specificity: 1, values })
+    else if (selector === '.dark') {
+      for (const [name, value] of values) dark.set(name, value)
+      rootRules.push({ specificity: 1, dark: true, values })
+    } else if (accentName(selector)) {
+      const name = accentName(selector)
+      accents.set(name, { selector, values: merge(accents.get(name)?.values ?? new Map(), values) })
+      rootRules.push({ specificity: 1, accent: name, values })
+    } else if (themeName(selector)) {
+      const name = themeName(selector)
+      themes.add(name)
+      rootRules.push({ specificity: 2, theme: name, values })
+    }
     else {
       const name = /data-accent=(?:['"])?([\w-]+)/.exec(selector)?.[1]
-      if (name && selector.includes('.dark')) darkAccents.set(name, { selector, values: merge(darkAccents.get(name)?.values ?? new Map(), values) })
+      if (name && selector.includes('.dark')) {
+        darkAccents.set(name, { selector, values: merge(darkAccents.get(name)?.values ?? new Map(), values) })
+        rootRules.push({ specificity: 2, dark: true, accent: name, values })
+      }
       else locals.push({ rule, values })
     }
   })
@@ -47,23 +61,46 @@ function themeContexts(root, options) {
       },
     }
   }
-  const lightRoot = values(base), darkRoot = values(merge(base, dark))
+  // 已识别的根选择器只有一档或两档类优先级；稳定排序保留同优先级的源码顺序。
+  // 命名主题与深色强调色优先级相同，不能固定让其中一方最后覆盖。
+  rootRules.sort((a, b) => a.specificity - b.specificity)
+  const rootValues = ({ dark: night = false, accent, theme } = {}) => values(merge(...rootRules
+    .filter(rule => (!rule.dark || night) && (!rule.accent || rule.accent === accent) && (!rule.theme || rule.theme === theme))
+    .map(rule => rule.values)))
+  const lightRoot = rootValues(), darkRoot = rootValues({ dark: true })
   const darkScope = { selector: '.dark', values: values(dark, lightRoot), changed: dark }
   const contexts = [{ selector: ':root', values: lightRoot }, darkScope, { selector: ':root.dark', values: darkRoot }]
-  const roots = [{ selector: ':root.dark:not([data-accent])', values: darkRoot }]
+  const roots = [{ selector: ':root.dark:not([data-accent])', values: darkRoot, reference: darkScope }]
+  const variants = [
+    { selector: ':root', scope: ':root:not(.dark):not([data-accent])', state: {} },
+    { selector: ':root.dark', scope: ':root.dark:not([data-accent])', state: { dark: true } },
+  ]
   for (const [name, light] of accents) {
     const night = darkAccents.get(name)
     if (!night) throw new Error(`Accent has no dark counterpart: ${name}`)
-    const lightAccent = values(merge(base, light.values)), darkAccent = values(merge(base, dark, light.values, night.values))
+    const lightAccent = rootValues({ accent: name }), darkAccent = rootValues({ dark: true, accent: name })
     contexts.push({ selector: light.selector, values: values(light.values, lightRoot), changed: light.values })
     contexts.push({ selector: ':root' + light.selector, values: lightAccent })
     contexts.push({ selector: night.selector, values: values(merge(light.values, night.values), darkRoot), changed: merge(light.values, night.values) })
     contexts.push({ selector: ':root.dark' + light.selector, values: darkAccent })
-    roots.push({ selector: ':root:not(.dark)' + light.selector, values: lightAccent }, { selector: ':root.dark' + light.selector, values: darkAccent })
+    roots.push({ selector: ':root:not(.dark)' + light.selector, values: lightAccent, reference: darkScope }, { selector: ':root.dark' + light.selector, values: darkAccent, reference: darkScope })
+    variants.push(
+      { selector: ':root' + light.selector, scope: ':root:not(.dark)' + light.selector, state: { accent: name } },
+      { selector: ':root.dark' + light.selector, scope: ':root.dark' + light.selector, state: { dark: true, accent: name } },
+    )
+  }
+  for (const theme of themes) {
+    const attribute = `[data-theme=${theme}]`
+    for (const variant of variants) {
+      const resolved = rootValues({ ...variant.state, theme })
+      contexts.push({ selector: variant.selector + attribute, values: resolved })
+      // 普通强调色子树规则也会命中；即使等于默认深色值，命名主题仍须显式覆盖。
+      roots.push({ selector: variant.scope + attribute, values: resolved })
+    }
   }
   // 子树 .dark 同时使用本地底色和继承的强调色；只补充与默认规则不同的混色。
   // :where 不提高优先级，子树自己的 data-accent 仍按原选择器覆盖。
-  for (const parent of roots) contexts.push({ selector: `:where(${parent.selector}) .dark`, values: values(dark, parent.values), changed: dark, reference: darkScope })
+  for (const parent of roots) contexts.push({ selector: `:where(${parent.selector}) .dark`, values: values(dark, parent.values), changed: dark, reference: parent.reference })
   return { contexts, locals }
 }
 

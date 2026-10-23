@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖 shadcn.css 基础色值、Tailwind 主题指令与 dark/data-accent 状态。
+ * [OUTPUT]: 提供应用字体、字号、控件尺寸及八种强调色的明暗变量。
+ * [POS]: 共享样式的产品主题层；在生成的 preset 后加载，供工作台与命名主题复用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* 团队的视觉决策：字族、字重刻度、字号档、标题栏高度、滚动条，以及用户在设置里选的主题色。
    index.css 最后引入本文件，同名的变量、@theme 定义和规则都以这里为准，重新 apply preset 冲不掉。
 
