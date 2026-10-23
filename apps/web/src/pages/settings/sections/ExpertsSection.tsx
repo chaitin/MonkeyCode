@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的专家目录、账号身份、新建向导与宿主文件选择。
+ * [OUTPUT]: 导出 ExpertsSection，展示专家目录并提供所有分类可见的个人专家创建入口。
+ * [POS]: 设置页的专家分区；向导分流 AI 会话、ZIP 导入与手动创建，已有专家沿用各自编辑器。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { isChatModel } from '@monkeyai/protocol/models'
 import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -107,7 +113,7 @@ export function ExpertsSection() {
   const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
     <ResourcePage>
-      {/* 头像右侧的按钮在标签页容器外，三个分类共用；新建的专家总是落在「我的」 */}
+      {/* 分类切换右侧的按钮由三个分类共用；新建的专家总是落在「我创建的」 */}
       <ResourceGroup library={library} searchLabel={t('settings.experts.search')} loadTags={getTags}
         actions={<ResourceCreateButton label={t('settings.experts.create')} onClick={() => setWizard(true)} />}>
         <ResourceList label={t('settings.sections.experts')} empty={!library.total}>

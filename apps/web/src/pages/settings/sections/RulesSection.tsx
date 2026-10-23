@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的服务端规则目录、账号身份和共享资源组件。
  * [OUTPUT]: 导出 RulesSection，规则正文可复制，提供规则列表、个人规则编辑与新会话默认启用开关。
- * [POS]: 设置页的规则分区；资源写入交给设置仓库，必选规则不提供关闭入口。
+ * [POS]: 设置页的规则分区；个人规则创建入口在所有分类可见，写入交给设置仓库，必选规则不可关闭。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -42,7 +42,7 @@ export function RulesSection() {
   return (
     <ResourcePage>
       <ResourceGroup library={library} searchLabel={t('settings.rules.search')} defaults
-        actions={category === 'mine' && <ResourceCreateButton label={t('settings.rules.create')} onClick={() => setEditing({ id: null })} />}>
+        actions={<ResourceCreateButton label={t('settings.rules.create')} onClick={() => setEditing({ id: null })} />}>
         <ResourceList label={t('settings.sections.rules')} defaults empty={!library.total}>
           {library.visible.map(({ value: rule }) => <ResourceRow key={rule.id} icon={Shield01Icon} name={rule.name} description={rule.content}
             user={rule.user ?? null} metadata={resourceSharingSummary(rule, t)}

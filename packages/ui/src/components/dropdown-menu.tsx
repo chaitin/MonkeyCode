@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Base UI Menu 的交互与定位、cn 样式合并及共享图标。
+ * [OUTPUT]: 导出下拉菜单、触发器、浮层、菜单项、子菜单与分组组件。
+ * [POS]: 共享 UI 的下拉菜单封装；浮层默认跟随触发器宽度，调用方可通过 className 调整。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"

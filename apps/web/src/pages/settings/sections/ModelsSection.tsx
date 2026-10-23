@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组与模型表单。
+ * [OUTPUT]: 导出 ModelsSection，展示模型目录并提供个人模型创建、编辑、共享与删除入口。
+ * [POS]: 设置页的模型分区；个人模型创建入口在所有分类可见，团队与收到的模型仅展示详情。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AiBrain01Icon } from '@hugeicons/core-free-icons'
@@ -47,7 +53,7 @@ export function ModelsSection() {
       )}
       {!status?.keyPrefix && all.length > 0 && <p className="text-xs text-destructive">{t('settings.models.keyMissingHint')}</p>}
       <ResourceGroup library={library} searchLabel={t('settings.models.search')}
-        actions={category === 'mine' && <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}>
+        actions={<ResourceCreateButton label={t('settings.models.addTitle')} disabled={!status} onClick={() => setEditing({ id: null })} />}>
         <ResourceList label={t('settings.sections.models')} empty={!library.total}>
           {library.visible.map(({ value: model }) => {
             // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。

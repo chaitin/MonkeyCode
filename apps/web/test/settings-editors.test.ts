@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留草稿与弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关。
+ * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留草稿与弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关。
  * [POS]: 设置界面的集成交互回归；覆盖表单状态和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -746,14 +746,14 @@ const expertPreview = () => ({ sha256: 'preview-sha', name: 'Imported expert', d
 /** 新建向导里选「导入专家 ZIP 包」：先开向导再点选项 */
 async function chooseImport(view: HTMLElement) {
   await click(button('settings.experts.create', view))
-  await click(document.querySelector<HTMLElement>('[data-expert-create="import"]')!)
+  await click(document.querySelector<HTMLElement>('[data-resource-create="import"]')!)
 }
 
 test('专家新建入口在三个分类都可见，向导列出三种创建方式并各走各的路径', async t => {
   const data = config()
   data.experts = [{ id: 'old', name: 'Existing local', description: 'Local description', prompt: 'Local instructions', source: 'user', origin: 'local', scope: 'mine', skill_ids: [], rule_ids: [], connectors: [], builtin_tools: {}, default_model: '' }]
   const view = await mount(t, ExpertsSection, { config: data })
-  // 切换分类不隐藏新建入口；它创建的个人专家总是出现在「我的」
+  // 切换分类不隐藏新建入口；它创建的个人专家总是出现在「我创建的」
   for (const category of ['mine', 'team', 'shared']) {
     await click(button('settings.resources.categories.' + category, view))
     assert.ok(button('settings.experts.create', view), category)
@@ -767,7 +767,7 @@ test('专家新建入口在三个分类都可见，向导列出三种创建方�
   for (const key of ['aiTitle', 'importTitle', 'manualTitle']) assert.match(dialog.textContent!, new RegExp('settings\\.experts\\.' + key), key)
   // AI：带到新会话并只传一次性令牌
   assert.deepEqual(navigations, [])
-  await click(dialog.querySelector<HTMLElement>('[data-expert-create="ai"]')!)
+  await click(dialog.querySelector<HTMLElement>('[data-resource-create="ai"]')!)
   assert.equal(navigations.length, 1)
   assert.equal(navigations[0]![0], '/')
   assert.equal(typeof (navigations[0]![1] as { state: { expertBuilder: string } }).state.expertBuilder, 'string')
@@ -775,7 +775,7 @@ test('专家新建入口在三个分类都可见，向导列出三种创建方�
 
   // 手动：打开服务端专家表单
   await click(button('settings.experts.create', view))
-  await click(document.querySelector<HTMLElement>('[role="dialog"] [data-expert-create="manual"]')!)
+  await click(document.querySelector<HTMLElement>('[role="dialog"] [data-resource-create="manual"]')!)
   dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings.experts.addTitle/)
   assert.match(dialog.textContent!, /settings.experts.createHint/)
@@ -792,7 +792,7 @@ test('专家选择取消静默，多选和错误扩展名报错，名称优先�
   t.mock.method(importHost, 'pickFiles', async (...args: unknown[]) => { assert.equal(args.length, 0); return files })
   const view = await mount(t, ExpertsSection, { discoverExpert: async (path: string) => { selected.push(path); return expertPreview() } })
   await click(button('settings.resources.categories.mine', view))
-  const choose = async () => { await click(button('settings.experts.create', view)); await click(document.querySelector<HTMLElement>('[data-expert-create="import"]')!) }
+  const choose = async () => { await click(button('settings.experts.create', view)); await click(document.querySelector<HTMLElement>('[data-resource-create="import"]')!) }
   await choose()
   assert.deepEqual(messages, [])
   assert.equal(document.querySelector('[role="dialog"]'), null)
@@ -819,7 +819,7 @@ test('专家选择器等待期间只打开一次', async t => {
   const chooseImport = () => React.act(async () => {
     button('settings.experts.create', view).click()
     await tick()
-    document.querySelector<HTMLElement>('[data-expert-create="import"]')!.click()
+    document.querySelector<HTMLElement>('[data-resource-create="import"]')!.click()
     await tick()
   })
   await chooseImport()
@@ -1000,7 +1000,7 @@ test('专家选择或预览期间切换账号，旧路径不能被新账号确�
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
 
-test('skill import previews selected ZIPs before confirmation and keeps progress and results in the dialog', async (t) => {
+test('skill creation wizard opens manual editing and previews ZIP imports before confirmation', async (t) => {
   t.mock.method(importHost, 'pickFiles', async () => [{ name: 'first.zip', uri: 'file:///first.zip' }, { name: 'second.zip', uri: 'file:///second.zip' }, { name: 'third.zip', uri: 'file:///third.zip' }])
   const sources = [
     { path: '/first.zip', name: 'first.zip', skillName: 'first', description: 'First instructions', fileCount: 2 },
@@ -1021,9 +1021,20 @@ test('skill import previews selected ZIPs before confirmation and keeps progress
       return new Promise((resolve) => { finish = resolve })
     },
   })
-  await click(button('settings.skills.categories.mine', container))
-  await click(button('settings.skills.import'))
-  await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.skills.fromZip') as HTMLElement)
+  for (const category of ['team', 'mine', 'shared']) {
+    await click(button('settings.skills.categories.' + category, container))
+    assert.equal([...container.querySelectorAll('button')].filter(node => node.textContent === 'settings.skills.create').length, 1)
+    assert.equal([...container.querySelectorAll('button')].some(node => node.textContent === 'settings.skills.import'), false)
+  }
+  await click(button('settings.skills.create', container))
+  assert.equal(document.querySelectorAll('[data-resource-create]').length, 3)
+  await click(document.querySelector<HTMLElement>('[data-resource-create="manual"]')!)
+  assert.ok(document.getElementById('skill-name'), '手动创建打开原有技能表单')
+  assert.equal(document.querySelector('[data-resource-create]'), null, '选定方式后关闭向导')
+  await click(button('settings.common.cancel', document.querySelector('[role="dialog"]')!))
+  assert.equal(discovered.length, 0, '手动创建不触发导入预览')
+  await click(button('settings.skills.create'))
+  await click(document.querySelector<HTMLElement>('[data-resource-create="zip"]')!)
   assert.deepEqual(discovered, [['file:///first.zip', 'file:///second.zip', 'file:///third.zip']])
   const dialog = document.querySelector('[role="dialog"]')!
   assert.ok(dialog)
@@ -1071,8 +1082,8 @@ test('folder selection only parses sources and cancelling the preview uploads no
   })
   await click(button('settings.skills.categories.mine'))
   const choose = async () => {
-    await click(button('settings.skills.import'))
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === 'settings.skills.fromFolder') as HTMLElement)
+    await click(button('settings.skills.create'))
+    await click(document.querySelector<HTMLElement>('[data-resource-create="folder"]')!)
   }
   await choose()
   assert.deepEqual(received, [['/collection', '/standalone']])
@@ -1335,7 +1346,7 @@ test('creating a server expert saves selected dependencies by ID and uses the se
   await mount(t, ExpertsSection, { config: data, saveResource: async (...args: unknown[]) => { saved.push(args); return {} } })
   await click(button('settings.resources.categories.mine'))
   await click(button('settings.experts.create'))
-  await click(document.querySelector<HTMLElement>('[data-expert-create="manual"]')!)
+  await click(document.querySelector<HTMLElement>('[data-resource-create="manual"]')!)
   const dialog = document.querySelector('[role="dialog"]')!
   assert.match(dialog.textContent!, /settings\.experts\.createHint/, 'a new expert explains which fields are required')
   assert.doesNotMatch(dialog.textContent!, /settings\.experts\.serverHint/)
@@ -2616,7 +2627,7 @@ test('a 5000-skill library uses category tabs, appends on scroll, and ignores st
   await click(button('settings.skills.categories.mine', view))
   assert.equal(view.querySelectorAll('[data-skill-row]').length, 1)
   assert.ok(button('/My skill', view))
-  assert.ok(button('settings.skills.import', view))
+  assert.ok(button('settings.skills.create', view))
   assert.equal(view.querySelector('input')!.getAttribute('placeholder'), 'settings.skills.search')
   assert.doesNotMatch(view.textContent!, /settings.skills.filterTags|settings.skills.clearFilters|Code/)
   await click(button('settings.skills.categories.shared', view))

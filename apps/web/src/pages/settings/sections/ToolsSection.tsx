@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
  * [OUTPUT]: 导出 ToolsSection，组合连接器列表，实际命令和地址可复制；启用前引导补齐独立授权凭证。
- * [POS]: 设置页的连接器分区；凭证与工具交给 ConnectorAccess 展示。
+ * [POS]: 设置页的连接器分区；个人与本地连接器创建入口在所有分类可见，凭证与工具交给 ConnectorAccess。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials, connectionDefaultEnabled } from '@/features/settings/connector-context'
@@ -64,7 +64,7 @@ export function ToolsSection() {
   return <ResourcePage>
     <RestartBanner />
     <ResourceGroup library={library} searchLabel={t('settings.tools.search')} defaults loadTags={getTags}
-      actions={category === 'mine' && <>
+      actions={<>
         <Button size="sm" variant="outline" onClick={() => setLocalEditing({ server: null })}>{t('settings.tools.addLocal')}</Button>
         <ResourceCreateButton label={t('settings.tools.addTitle')} onClick={() => setEditing({ id: null })} />
       </>}>

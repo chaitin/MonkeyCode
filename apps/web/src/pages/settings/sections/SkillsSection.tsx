@@ -1,17 +1,17 @@
 /**
- * [INPUT]: 依赖设置仓库的技能目录与包状态、skill-library 检索和宿主文件选择。
+ * [INPUT]: 依赖设置仓库的技能目录与包状态、skill-library 检索、共享创建向导与宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。
- * [POS]: 设置页的技能分区；目录按资源归属分类，包准备与资源写入委托设置仓库。
+ * [POS]: 设置页的技能分区；所有分类共用新建入口，向导分流 ZIP、文件夹导入与手动创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, BookOpen01Icon, PlusSignIcon, Search01Icon } from '@hugeicons/core-free-icons'
+import { BookOpen01Icon, FileZipIcon, Folder01Icon, PencilEdit02Icon, Search01Icon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@monkeyai/ui/components/input-group'
@@ -29,7 +29,8 @@ import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, type Skill
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
-import { ResourceOwner } from '../ResourceList'
+import { ResourceCreateButton, ResourceOwner } from '../ResourceList'
+import { ResourceCreateWizard } from '../ResourceCreateWizard'
 import { TagBadges, TagFilter } from '../TagFilter'
 import { SkillName, skillLabel } from '@/shared/ui/SkillName'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
@@ -91,6 +92,7 @@ export function SkillsSection() {
     // Discard already queued callbacks after a filter, account or batch changes.
     return () => { consumed = true; observer.disconnect() }
   }, [hasMore, canObserve, shown, total, deferredText, query.text, query.tags, query.source, query.defaultOnly, accountKey])
+  const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<{ id: string | null } | null>(null)
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [sharing, setSharing] = useState<ServerSkill | null>(null)
@@ -139,20 +141,7 @@ export function SkillsSection() {
               <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{counts[category]}</span>
             </TabsTrigger>)}
           </TabsList>
-          {query.source === 'mine' && <div className="flex items-center gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button size="sm" variant="outline" disabled={picking} />}>
-                {t('settings.skills.import')}<HugeiconsIcon icon={ArrowDown01Icon} size={12} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void importPackage(false)}>{t('settings.skills.fromZip')}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void importPackage(true)}>{t('settings.skills.fromFolder')}</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button size="sm" disabled={picking} onClick={() => setEditing({ id: null })}>
-              <HugeiconsIcon icon={PlusSignIcon} size={14} />{t('settings.skills.create')}
-            </Button>
-          </div>}
+          <ResourceCreateButton label={t('settings.skills.create')} disabled={picking} onClick={() => setCreating(true)} />
         </div>
         {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
           {category === query.source && <div className="flex min-w-0 flex-col gap-3">
@@ -228,6 +217,21 @@ export function SkillsSection() {
           </div>}
         </TabsContent>)}
       </Tabs>
+      {creating && <ResourceCreateWizard
+        title={t('settings.skills.create')}
+        description={t('settings.skills.createWizardHint')}
+        options={[
+          { kind: 'zip', icon: FileZipIcon, title: t('settings.skills.fromZip'), description: t('settings.skills.fromZipDescription') },
+          { kind: 'folder', icon: Folder01Icon, title: t('settings.skills.fromFolder'), description: t('settings.skills.fromFolderDescription') },
+          { kind: 'manual', icon: PencilEdit02Icon, title: t('settings.skills.manualTitle'), description: t('settings.skills.manualDescription') },
+        ]}
+        onPick={kind => {
+          setCreating(false)
+          if (kind === 'manual') setEditing({ id: null })
+          else void importPackage(kind === 'folder')
+        }}
+        onClose={() => setCreating(false)}
+      />}
       {importing?.accountKey === accountKey && <SkillImportDialog key={accountKey} paths={importing.paths} onClose={() => setImporting(null)} />}
       {editing && <SkillDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
       {viewing?.server && <SkillDetails key={viewing.id + ':' + viewing.server.version} skill={viewing.server} command={viewing.command} showTags={viewing.category === 'team'} onClose={() => setViewingId(null)} />}
