@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖 Tailwind CSS、动画工具与 shadcn 基础样式。
+ * [OUTPUT]: 提供明暗基础色值、Tailwind 主题映射与页面基础样式。
+ * [POS]: 共享样式的 preset；由 index.css 加载，产品主题由 theme.css 覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* shadcn preset 的产物，可以被 shadcn apply 整份覆盖，不要手改。
    团队的视觉决策都写在 theme.css 里，它在 index.css 中最后引入，同名变量与规则以它为准。 */
 @import "tailwindcss";

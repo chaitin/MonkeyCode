@@ -1,14 +1,33 @@
 /**
  * [INPUT]: 依赖已知应用选择器、P1 分类器和 PostCSS 样式树。
- * [OUTPUT]: 为继承色、滚动条及已审查布局写法安装明确的 Win7 回退。
- * [POS]: 兼容策略边界；placeholder 的 currentColor 按百分比机械换算成透明度，其余未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
+ * [OUTPUT]: 为继承色、滚动条及已审查布局写法安装明确的 Win7 回退；用户气泡回退保留原规则的作用域、顺序与优先级。
+ * [POS]: 兼容策略边界；用户气泡按普通或浮雕主题取前景色，placeholder 按百分比换算透明度；其余未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import postcss from 'postcss'
 import valueParser from 'postcss-value-parser'
 
+const userMarkdownSelectors = new Set(['.user-markdown-inline-code', '.user-markdown-code', '[data-mention]']
+  .map(suffix => `.chat-message[data-role=user] [data-user-markdown] ${suffix}`))
+const isUserMarkdownSelector = selector => Boolean(selector) && postcss.list.comma(selector).every(part => userMarkdownSelectors.has(part.replace(/['"]/g, '')))
+const isUserMarkdownMix = decl => ['background', 'border-color'].includes(decl.prop) && /color-mix\([^;]*currentcolor/i.test(decl.value)
+
 export function applyFallbacks(root, legacyCss) {
   const changes = []
+  root.walkRules(rule => {
+    if (!isUserMarkdownSelector(rule.selector)) return
+    // 浮雕气泡由 emboss.css 改用 emboss-ink；在原作用域内完整复制声明顺序。
+    // :where 只限定主题，不提高优先级，后续覆盖与块内简写/长写仍按原规则生效。
+    const themed = rule.clone({ selector: postcss.list.comma(rule.selector).map(part =>
+      `:where(:root[data-theme=century-blue],:root[data-theme=textured-gray]) ${part}`).join(',') })
+    let changed = false
+    themed.walkDecls(decl => {
+      if (!isUserMarkdownMix(decl)) return
+      decl.value = decl.value.replace(/currentcolor/gi, 'var(--emboss-ink)')
+      changed = true
+    })
+    if (changed) rule.after(themed)
+  })
   root.walkDecls(decl => {
     const selector = decl.parent.selector ?? ''
     if (/color-mix\([^;]*currentcolor/i.test(decl.value)) {
@@ -26,6 +45,8 @@ export function applyFallbacks(root, legacyCss) {
         decl.value = decl.value.replace(/currentcolor/i, 'var(--muted-foreground)')
       } else if (selector.endsWith('.design-global-compose-menu') && decl.prop === 'border-left') {
         decl.value = decl.value.replace(/currentcolor/i, 'var(--foreground)')
+      } else if (isUserMarkdownMix(decl) && isUserMarkdownSelector(selector)) {
+        decl.value = decl.value.replace(/currentcolor/gi, 'var(--primary-foreground)')
       } else if (selector.endsWith('::placeholder') && decl.prop === 'color' && /currentcolor\s+(\d{1,3})%/i.test(decl.value)) {
         // placeholder 的 currentColor 就是输入框自身的颜色：改成继承 + 等价透明度即可，
         // 旧内核既不认 color-mix，也不接受把 currentColor 当具体颜色参与计算。

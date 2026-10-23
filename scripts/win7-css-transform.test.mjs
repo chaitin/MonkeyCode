@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖纯颜色求值、主题转换与 P1 扫描器。
- * [OUTPUT]: 验证 alpha、命名主题与强调色组合、根级联顺序、变量继承及未知写法的拒绝。
+ * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的用户 Markdown 样式。
+ * [OUTPUT]: 验证 alpha、命名主题与强调色组合、根级联顺序、变量继承、用户气泡混色的颜色与级联语义，以及未知写法的拒绝。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { converter } from 'culori'
 import { evaluateColor, expandVariables } from './win7-css-colors.mjs'
@@ -51,6 +52,87 @@ test('同一表达式用同一变量，在根、明暗强调色和子树选择�
   close(rgb(valuesAt(result.css, '.dark[data-accent=green],.dark [data-accent=green]')[id]).g, 1)
   assert.equal(valuesAt(result.css, '.a').background, `var(${id})`)
   assert.equal(analyzeStylesheets([{file:'fixture.css',css:result.css}]).summary.total, 0)
+})
+
+test('用户 Markdown 实际样式可转换，代码与文件引用按气泡前景色保留透明度', () => {
+  const source = readFileSync(new URL('../apps/web/src/app/styles.css', import.meta.url), 'utf8')
+  const rules = []
+  postcss.parse(source).walkRules(rule => {
+    if (rule.selector.includes('[data-user-markdown]')) rules.push(rule.toString())
+  })
+  const themes = new Map([
+    [':root', 'white'], ['.dark', 'black'],
+    ['[data-accent=blue]', '#f8fafc'],
+    ['.dark[data-accent=blue],.dark [data-accent=blue]', '#172554'],
+  ])
+  const named = new Map([['century-blue', '#112233'], ['textured-gray', '#eeeeee']])
+  const palette = [...themes].map(([selector, color]) => `${selector}{--primary-foreground:${color}}`).join('')
+    + [...named].map(([theme, color]) => `:root[data-theme=${theme}]{--emboss-ink:${color}}`).join('')
+  const result = transformWin7Css(palette + rules.join('\n'))
+  const output = postcss.parse(result.css)
+  const contexts = [...themes].map(([selector, foreground]) => ({ selector, foreground, theme: undefined }))
+  for (const [theme, foreground] of named) {
+    for (const scope of [':root', ':root.dark', ':root[data-accent=blue]', ':root.dark[data-accent=blue]']) {
+      contexts.push({ selector: `${scope}[data-theme=${theme}]`, foreground, theme })
+    }
+  }
+  for (const [suffix, property, alpha] of [
+    ['.user-markdown-inline-code', 'background', .14],
+    ['.user-markdown-code', 'background', .14],
+    ['[data-mention]', 'border-color', .28],
+    ['[data-mention]', 'background', .1],
+  ]) {
+    for (const { selector, foreground, theme } of contexts) {
+      let value
+      const target = `.chat-message[data-role='user'] [data-user-markdown] ${suffix}`
+      output.walkRules(rule => {
+        const matches = rule.selectors.some(part => theme ? part.includes(`[data-theme=${theme}]`) && part.endsWith(` ${target}`) : part === target)
+        if (matches) rule.walkDecls(property, decl => { value = decl.value })
+      })
+      assert.ok(value, `${target} must define ${property}`)
+      const variables = valuesAt(result.css, selector)
+      const actual = rgb(evaluateColor(value, name => variables[name])), expected = rgb(foreground)
+      for (const channel of ['r', 'g', 'b']) close(actual[channel], expected[channel])
+      close(actual.alpha, alpha)
+    }
+  }
+  assert.equal(analyzeStylesheets([{ file: 'user-markdown.css', css: result.css }]).summary.total, 0)
+  assert.throws(() => transformWin7Css(palette + '.chat-message[data-role=user] [data-user-markdown] .new-component{background:color-mix(in srgb,currentColor,transparent)}'), /explicit fallback/)
+})
+
+test('用户 Markdown 主题回退保留媒体查询、supports 和样式层的作用域', () => {
+  const selector = '.chat-message[data-role=user] [data-user-markdown] .user-markdown-inline-code'
+  const palette = ':root{--primary-foreground:white;--emboss-ink:black}'
+  for (const [condition, name] of [['@media(min-width:2000px)', 'media'], ['@supports(display:grid)', 'supports'], ['@layer bubbles', 'layer']]) {
+    const result = transformWin7Css(`${palette}${condition}{${selector}{background:color-mix(in srgb,currentColor 14%,transparent)}}`)
+    const rules = []
+    postcss.parse(result.css).walkRules(rule => { if (rule.selector.includes('[data-user-markdown]')) rules.push(rule) })
+    assert.equal(rules.length, 2)
+    assert.equal(rules[0].parent.type, 'atrule')
+    assert.equal(rules[0].parent.name, name)
+    assert.equal(rules[1].parent, rules[0].parent, '主题回退不能逃逸到原条件或样式层之外')
+  }
+})
+
+test('用户 Markdown 主题回退保留块内声明顺序、important 与后续覆盖优先级', () => {
+  const selector = '.chat-message[data-role=user] [data-user-markdown] .user-markdown-inline-code'
+  const result = transformWin7Css(`:root{--primary-foreground:white;--emboss-ink:black}
+    ${selector}{background:color-mix(in srgb,currentColor 14%,transparent)!important;background-color:red!important;color:inherit}
+    ${selector}{background:green!important}`)
+  const rules = []
+  postcss.parse(result.css).walkRules(rule => { if (rule.selector.includes('[data-user-markdown]')) rules.push(rule) })
+  assert.equal(rules.length, 3)
+  assert.equal(rules[0].selector, selector)
+  assert.equal(rules[2].selector, selector, '后续规则仍在回退规则之后')
+  // :where 限定主题但不增加优先级，否则后写的同级规则会失效。
+  assert.equal(rules[1].selector.replace(/^:where\([^)]*\)\s+/, ''), selector)
+  for (const rule of rules.slice(0, 2)) {
+    assert.deepEqual(rule.nodes.map(node => node.prop), ['background', 'background-color', 'color'])
+    assert.deepEqual(rule.nodes.map(node => Boolean(node.important)), [true, true, false])
+    assert.equal(rule.nodes[1].value, 'red', '后写的 background-color 仍覆盖混色背景')
+    assert.equal(rule.nodes[2].value, 'inherit')
+  }
+  assert.equal(rules[2].nodes[0].value, 'green')
 })
 
 test('HSL 三元组覆盖使原混色无效时，保留该局部无效语义而非套用全局颜色', () => {
