@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
- * [OUTPUT]: 结果优先的工具详情，次级折叠区保留原始名称与参数；审批直接展示输入。
+ * [OUTPUT]: 结果优先的工具详情，正文、命令、名称与参数可复制；审批直接展示输入。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,7 +48,7 @@ function ToolParameters({ input }: { input: unknown }) {
   const entries = Object.entries(inputRecord(input))
   return (
     <Section title={t('tools.parameters')} copy={JSON.stringify(input, null, 2)}>
-      {entries.length ? <dl className="tool-input-fields">
+      {entries.length ? <dl className="tool-input-fields select-text">
         {entries.map(([key, value]) => <div key={key}>
           <dt title={key}><code>{key}</code></dt>
           <dd><ToolText text={typeof value === 'string' && value ? value : JSON.stringify(value, null, 2) ?? String(value)} /></dd>
@@ -65,7 +65,7 @@ function ToolText({ text, prose = false }: { text: string; prose?: boolean }) {
   if (!text) return <p className="tool-empty">{t('tools.emptyContent')}</p>
   return (
     <>
-      <pre className={'tool-text' + (prose ? ' tool-prose' : '')}>{preview}</pre>
+      <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')}>{preview}</pre>
       {preview.length < text.length && <MoreButton onClick={() => setExpanded(true)} />}
     </>
   )
@@ -84,7 +84,7 @@ function FileContent({ output }: { output: string }) {
   const shown = expanded ? lines : lines.slice(0, PREVIEW_LINES)
   return (
     <Section title={t('tools.fileContent')} copy={lines.map((line) => line.text).join('\n')}>
-      <div className="tool-code-lines" tabIndex={0} aria-label={t('tools.fileContent')}>
+      <div className="tool-code-lines select-text" tabIndex={0} aria-label={t('tools.fileContent')}>
         {shown.map((line) => (
           <div className="tool-code-line" key={line.number}>
             <span className="tool-line-number" aria-hidden="true">
@@ -113,7 +113,7 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
   const shown = expanded ? matches : matches.slice(0, PREVIEW_LINES)
   return (
     <Section title={t(files ? 'tools.fileCount' : 'tools.matchCount', { count: matches.length })} copy={output}>
-      <ul className="tool-match-list">
+      <ul className="tool-match-list select-text">
         {shown.map((match, index) => (
           <li key={index} className={'tool-match' + (files ? '' : ' tool-search-match')}>
             <div className="tool-match-location">
@@ -138,12 +138,12 @@ function CapabilityOutput({ output, loading }: { output: string; loading: boolea
   return (
     <Section title={t(loading ? 'tools.result' : 'tools.results')} copy={output}>
       {loaded ? (
-        <dl className="tool-fields">
+        <dl className="tool-fields [&_dd]:select-text">
           {loaded.loaded.length > 0 && <div><dt>{t('tools.loaded')}</dt><dd>{loaded.loaded.join(', ')}</dd></div>}
           {loaded.alreadyLoaded.length > 0 && <div><dt>{t('tools.alreadyLoaded')}</dt><dd>{loaded.alreadyLoaded.join(', ')}</dd></div>}
         </dl>
       ) : candidates ? candidates.length ? (
-        <dl className="tool-fields">
+        <dl className="tool-fields [&_dd]:select-text">
           {candidates.map((item, index) => (
             <div key={item.id + '/' + index}>
               <dt title={item.id}>{item.name.startsWith('mcp__') ? capabilityName(item.id, labels) : item.name}{item.type && <span className="tool-match-meta"> · {t('tools.capabilityKinds.' + item.type)}</span>}</dt>
@@ -217,12 +217,12 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
 
   const parameters = <>
     <div className="tool-call-identity">
-      <code className="tool-full-name" tabIndex={0} title={call.name}>{call.name || t('session.executionTool')}</code>
+      <code className="tool-full-name select-text" tabIndex={0} title={call.name}>{call.name || t('session.executionTool')}</code>
       {call.name && <CopyButton text={call.name} label={t('tools.copyName')} />}
     </div>
-    {!generic && inputText(input, 'description') && <p className="tool-call-description">{inputText(input, 'description')}</p>}
+    {!generic && inputText(input, 'description') && <p className="tool-call-description select-text">{inputText(input, 'description')}</p>}
     {generic ? <ToolParameters input={call.input} /> : <>
-      {fields.length > 0 && <dl className="tool-fields">
+      {fields.length > 0 && <dl className="tool-fields [&_dd]:select-text">
         {fields.map(field => <div key={field.key}>
           <dt>{t('tools.fields.' + field.key)}</dt>
           <dd title={field.copy ?? field.value}>
@@ -244,7 +244,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       </div>}
       {approval && <div className="tool-call-body">{parameters}</div>}
       {isCommand && command && (
-        <Section title={approval ? t('tools.command') : <code className="tool-full-name" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')}>
+        <Section title={approval ? t('tools.command') : <code className="tool-full-name select-text" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')}>
           {approval && <ToolText text={command} />}
           {output !== undefined ? output ? <ToolText text={output} /> : <p className="tool-empty">{t('session.executionNoOutput')}</p> : !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
         </Section>

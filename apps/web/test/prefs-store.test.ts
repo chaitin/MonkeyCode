@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖偏好仓库与宿主替身。
- * [OUTPUT]: 验证偏好恢复、校验与保存，包含默认 100% 和六档界面缩放的广播同步。
+ * [OUTPUT]: 验证背景 25%/3px/居中默认值、无内置图片、偏好恢复、删除后重开不恢复与失败保留原图。
  * [POS]: 本机界面偏好的状态回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { DEFAULT_BACKGROUND_OPTIONS } from '../../../packages/host-bridge/src/theme-background.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -15,21 +16,21 @@ const code = ts.transpileModule(readFileSync(new URL('../src/shared/prefs/store.
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-function fixture(saved: Record<string, unknown>) {
+function fixture(saved: Record<string, unknown>, failWrites = false) {
   const writes: unknown[] = []
   const listeners: ((prefs: Record<string, unknown>) => void)[] = []
-  const host = { getPrefs: async () => saved, setPrefs: async (patch: unknown) => { writes.push(patch) }, onPrefsChanged: (listener: (prefs: Record<string, unknown>) => void) => { listeners.push(listener); return () => {} } }
+  const host = { getPrefs: async () => saved, setPrefs: async (patch: unknown) => { if (failWrites) throw new Error('disk_full'); writes.push(patch) }, onPrefsChanged: (listener: (prefs: Record<string, unknown>) => void) => { listeners.push(listener); return () => {} } }
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)((name: string) => name === '@/services/host' ? { host } : require(name), module.exports, module)
   return { store: module.exports.usePrefs, writes, listeners }
 }
 
 test('saved themes agree with native appearance and invalid values default to following the system', async () => {
-  for (const value of ['system', 'light', 'dark', 'invalid', '', null, 1, undefined]) {
+  for (const value of ['system', 'light', 'dark', 'century-blue', 'textured-gray', 'invalid', '', null, 1, undefined]) {
     const { store } = fixture({ theme: value, locale: 'en-US', sidebarOpen: false })
     await store.getState().hydrate()
     const state = store.getState()
-    assert.equal(state.theme, value === 'light' || value === 'dark' ? value : 'system')
+    assert.equal(state.theme, value === 'light' || value === 'dark' || value === 'century-blue' || value === 'textured-gray' ? value : 'system')
     assert.equal(state.locale, 'en-US')
     assert.equal(state.sidebarOpen, false)
     assert.equal(state.hydrated, true)
@@ -115,5 +116,64 @@ test('host broadcasts update a background workbench without writing preferences 
   assert.equal(f.store.getState().theme, 'dark')
   assert.equal(f.store.getState().locale, 'en-US')
   assert.deepEqual(f.store.getState().shortcuts, { newSession: 'mod+n' })
+  assert.deepEqual(f.writes, [])
+})
+
+const background = { image: 'data:image/webp;base64,YWJj', opacity: 15, blur: 4, x: 50, y: 50 }
+
+test('new uploads default to centered positioning and approved effects without a bundled picture', () => {
+  assert.deepEqual(DEFAULT_BACKGROUND_OPTIONS, { opacity: 25, blur: 3, x: 50, y: 50 })
+  assert.equal('image' in DEFAULT_BACKGROUND_OPTIONS, false)
+})
+
+test('fresh installations never seed a built-in background image', async () => {
+  const f = fixture({})
+  assert.equal(f.store.getState().customBackground, null)
+  await f.store.getState().hydrate()
+  assert.equal(f.store.getState().customBackground, null)
+  assert.deepEqual(f.writes, [])
+})
+
+test('local background restores only bounded inline rasters, independent of theme and accent', async () => {
+  const valid = fixture({ customBackground: background, theme: 'dark', accent: 'teal' })
+  await valid.store.getState().hydrate()
+  assert.deepEqual(valid.store.getState().customBackground, background)
+  for (const value of [undefined, {}, [], { ...background, image: 'https://example.invalid/private.png' }, { ...background, image: 'data:image/svg+xml;base64,YWJj' }, { ...background, image: 'data:image/png;base64,YWJj"' }, { ...background, image: 'data:image/webp;base64,' + 'a'.repeat(1_400_000) }, ...['opacity', 'blur', 'x', 'y'].flatMap(key => [NaN, Infinity, -1, '15', 101].map(value => ({ ...background, [key]: value })))]) {
+    const f = fixture({ customBackground: value })
+    await f.store.getState().hydrate()
+    assert.equal(f.store.getState().customBackground, null)
+  }
+  assert.equal(valid.store.getState().theme, 'dark')
+  assert.equal(valid.store.getState().accent, 'teal')
+})
+
+test('background previews never write; successful saves, broadcasts and removal preserve the theme', async () => {
+  const f = fixture({ theme: 'textured-gray' })
+  await f.store.getState().hydrate()
+  f.store.getState().previewBackground(background)
+  assert.equal(f.store.getState().customBackground, null)
+  assert.deepEqual(f.writes, [])
+  await f.store.getState().saveBackground(background)
+  assert.deepEqual(f.writes, [{ customBackground: background }])
+  assert.equal(f.store.getState().backgroundPreview, undefined)
+  f.listeners[0]({ customBackground: { ...background, opacity: 25 } })
+  assert.equal(f.store.getState().customBackground.opacity, 25)
+  await f.store.getState().saveBackground(null)
+  assert.equal(f.store.getState().customBackground, null)
+  assert.deepEqual(f.writes.at(-1), { customBackground: null })
+  assert.equal(f.store.getState().backgroundPreview, undefined)
+  assert.equal(f.store.getState().theme, 'textured-gray')
+  const restarted = fixture(Object.assign({ theme: 'textured-gray' }, ...f.writes))
+  await restarted.store.getState().hydrate()
+  assert.equal(restarted.store.getState().customBackground, null)
+  assert.equal(restarted.store.getState().theme, 'textured-gray')
+})
+
+test('a failed background save keeps the last persisted background and rejects invalid saves', async () => {
+  const f = fixture({ customBackground: background }, true)
+  await f.store.getState().hydrate()
+  await assert.rejects(f.store.getState().saveBackground(null), /disk_full/)
+  assert.deepEqual(f.store.getState().customBackground, background)
+  await assert.rejects(f.store.getState().saveBackground({ ...background, opacity: 41 }), /invalid_background/)
   assert.deepEqual(f.writes, [])
 })

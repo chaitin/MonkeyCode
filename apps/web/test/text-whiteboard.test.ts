@@ -33,6 +33,18 @@ test('storyboard editor saves independent content without a fixed production pip
   })))
   await dom.settle()
   const footer = document.querySelector('footer')!
+  const style = document.createElement('style')
+  style.textContent = readFileSync(loader.source('features/design-canvas/text-whiteboard.css'), 'utf8')
+  document.head.append(style)
+  const status = footer.querySelector('.text-whiteboard-status')!
+  const actions = footer.querySelector('.text-whiteboard-footer-actions')!
+  const saveGroup = actions.querySelector('.text-whiteboard-save-group')!
+  assert.equal(status.parentElement, footer)
+  assert.equal(actions.parentElement, footer)
+  assert.equal(window.getComputedStyle(status).flexDirection, 'column')
+  assert.equal(window.getComputedStyle(saveGroup).flexDirection, 'row', '保存按钮与快捷键保持同行，不被状态区的纵向布局覆盖')
+  assert.equal(window.getComputedStyle(saveGroup).flexGrow, '0', '保存按钮组不拉伸占用剩余底栏空间')
+  assert.equal(actions.querySelector('.text-whiteboard-history-trigger'), null, '无历史时操作组仍保留保存按钮')
   assert.equal(document.querySelector('.text-whiteboard-flow'), null)
   assert.match(document.querySelector('.text-whiteboard-footnote')!.textContent!, /均由你主动发起/)
   assert.doesNotMatch(document.querySelector('.text-whiteboard-footnote')!.textContent!, /制作阶段|制作面板/)
@@ -149,6 +161,7 @@ test('whiteboard handles empty notes, legacy plain text, unsafe markup, history 
   await dom.settle()
   const history = document.querySelector('[aria-label="恢复历史文稿"]') as HTMLButtonElement
   assert.equal(history.tagName, 'BUTTON', '历史入口不再使用原生下拉框')
+  assert.equal(history.closest('.text-whiteboard-footer-actions'), document.querySelector('.text-whiteboard-save-group')!.parentElement, '历史版本与保存按钮集中在同一操作区')
   assert.equal(history.querySelectorAll('svg').length, 2)
   await React.act(async () => history.click())
   await dom.settle()

@@ -1,0 +1,154 @@
+/* 壳层壁纸统一衔接；仅创建页的收起侧栏叠加少量白色，不改变其他页面。 */
+html[data-custom-background] #root {
+  isolation: isolate;
+}
+
+.theme-background {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--sidebar);
+  pointer-events: none;
+}
+
+.theme-background > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  filter: blur(var(--theme-background-blur, 3px)) saturate(0.8) brightness(var(--theme-background-brightness, 1));
+  transform: scale(1.04);
+}
+
+html.dark {
+  --theme-background-brightness: 0.65;
+}
+
+/* 用足够高的壳层作用域覆盖内置浮雕主题，但不触及弹窗、作品、终端和预览底色。 */
+html[data-custom-background] .app-shell,
+html[data-custom-background] .app-shell .app-viewport,
+html[data-custom-background] .app-shell .workspace-stage,
+html[data-custom-background] .app-shell .chat-page,
+html[data-custom-background] .app-shell .design-session-body {
+  background: transparent;
+}
+
+/* 覆盖浮雕主题的实色和颗粒；独立铺壁纸，不能直接透出下方侧栏或画布。 */
+html:root[data-custom-background] .app-titlebar {
+  isolation: isolate;
+  clip-path: inset(0);
+  background: var(--sidebar);
+}
+
+/* 不用半透明侧栏直接看穿画布：以窗口相同的底色和浓度重画壁纸。
+   clip-path 裁掉固定壁纸的外部，仍让它以窗口为参照，与页面背景对齐。 */
+html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner'] {
+  position: relative;
+  isolation: isolate;
+  clip-path: inset(0);
+  background: var(--sidebar);
+}
+
+@media (width >= 48rem) {
+  /* 侧栏本已顶到窗口顶部，置于标题栏背景（z-30）之上，补齐顶部预留区。 */
+  html:root[data-custom-background] .app-shell .app-sidebar[data-slot='sidebar-container'] {
+    z-index: 31;
+    pointer-events: none;
+  }
+
+  /* 顶部空白仍命中标题栏，侧栏内容保持交互；调宽手柄也不占标题栏拖动区。 */
+  html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner'] > * {
+    pointer-events: auto;
+  }
+
+  html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-rail'] {
+    top: var(--titlebar-height);
+  }
+}
+
+html[data-custom-background] .app-titlebar::before,
+html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--theme-background-image);
+  background-size: cover;
+  background-position: center;
+  filter: blur(var(--theme-background-blur)) saturate(0.8) brightness(var(--theme-background-brightness, 1));
+  transform: scale(1.04);
+  opacity: var(--theme-background-opacity);
+  pointer-events: none;
+}
+
+html[data-custom-background] .app-titlebar::before {
+  /* pointer-events 不影响原生拖动命中；用初始值阻断 drag 继承，显式 none/no-drag 都会扣掉标题栏。 */
+  -webkit-app-region: initial;
+}
+
+/* 只提亮创建任务页的窄栏；悬停展开即撤销，白色层位于壁纸之上、图标之下。 */
+html[data-custom-background] .app-shell:has(.new-session-page) [data-slot='sidebar'][data-collapsible='icon'] .app-sidebar [data-slot='sidebar-inner']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(255 255 255 / 0.04);
+  -webkit-app-region: initial;
+  pointer-events: none;
+}
+
+/* 交互遮罩仍从标题栏下沿开始；单一视觉层延伸到顶边，避免模糊与压暗在此断开。 */
+html:root[data-custom-background] :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+  --wallpaper-dialog-scrim: rgb(0 0 0 / 0.2);
+  background: transparent;
+  backdrop-filter: none;
+}
+
+html:root[data-custom-background][data-theme='textured-gray'] :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+  --wallpaper-dialog-scrim: oklch(0.08 0.008 264 / 0.58);
+}
+
+html[data-custom-background] :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--titlebar-height, 0px)) 0 0;
+  background: var(--wallpaper-dialog-scrim);
+  backdrop-filter: blur(var(--blur-xs, 4px));
+  -webkit-app-region: initial;
+  pointer-events: none;
+}
+
+html[data-custom-background] .app-shell .workspace-stage-card,
+html[data-custom-background] .app-shell .design-session-chat {
+  background: color-mix(in oklab, var(--background) 65%, transparent);
+}
+
+html[data-custom-background] .app-shell .chat-page > [data-slot='page-header'],
+html[data-custom-background] .app-shell .design-session-chat > [data-slot='page-header'] {
+  background: color-mix(in oklab, var(--background) 85%, transparent);
+}
+
+.theme-background-thumbnail {
+  display: block;
+  flex-shrink: 0;
+  width: 96px;
+  height: 64px;
+  padding: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  cursor: zoom-in;
+}
+
+.theme-background-thumbnail > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.theme-background-thumbnail:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}

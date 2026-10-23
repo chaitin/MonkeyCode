@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 React 组件、Vite 生产样式管线和本机 Chromium。
- * [OUTPUT]: 检查会话整块圆角、内部滚动和草稿可达性，以及页头、模态与菜单的主题和边界。
+ * [OUTPUT]: 检查普通/设计对话样式一致、会话整块圆角、内部滚动和草稿可达性，以及页头、模态、菜单边界和浮雕主题的强调色跟随。
  * [POS]: 手动浏览器回归：node apps/web/test/ui-consistency.browser.mjs；使用隔离预览运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -155,6 +155,95 @@ try {
       await page.screenshot({ path: join(output, `media-${label}.png`) })
     }
     console.log(`通过 ${label}`)
+  }
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const readConversationStyle = () => page.evaluate(() => {
+      const panel = document.querySelector('.workspace-stage-card, .design-session-chat')
+      const reading = panel.querySelector('.chat-page') ?? panel
+      const header = panel.querySelector('[data-slot="page-header"]')
+      const pick = (node, props) => {
+        const style = getComputedStyle(node)
+        return Object.fromEntries(props.map(prop => [prop, style[prop]]))
+      }
+      const readingStyle = pick(reading, ['backgroundColor', 'backgroundImage', 'backgroundSize', 'color', 'containerType'])
+      // 默认主题的普通对话通过透明内容层透出面板底色，比较实际承载的底色。
+      if (readingStyle.backgroundColor === 'rgba(0, 0, 0, 0)') readingStyle.backgroundColor = getComputedStyle(panel).backgroundColor
+      return {
+        reading: readingStyle,
+        panel: pick(panel, ['borderRadius', 'borderTopWidth', 'borderTopColor', 'boxShadow']),
+        header: pick(header, ['height', 'paddingLeft', 'paddingRight', 'borderBottomWidth', 'borderBottomColor', 'borderRadius', 'backgroundColor', 'boxShadow']),
+      }
+    })
+    const pairUrl = new URL(url('header', theme, 'zh'))
+    pairUrl.searchParams.set('dock', 'workspace')
+    await page.goto(pairUrl.href)
+    await page.locator('[data-slot="page-header"]').waitFor()
+    const ordinary = await readConversationStyle()
+    pairUrl.searchParams.set('dock', 'design')
+    await page.goto(pairUrl.href)
+    await page.locator('[data-slot="page-header"]').waitFor()
+    assert.deepEqual(await readConversationStyle(), ordinary, `${theme}: 设计对话应沿用普通对话的阅读面、圆角、标题栏与宽度响应规则`)
+    if (theme === 'textured-gray' || theme === 'century-blue') {
+      assert.equal(ordinary.panel.borderRadius, '22px')
+      assert.notEqual(ordinary.reading.backgroundImage, 'none')
+      const canvas = await page.locator('.design-session-canvas').evaluate(node => {
+        const rect = node.getBoundingClientRect(), style = getComputedStyle(node)
+        return { top: rect.top, bottom: innerHeight - rect.bottom, radius: style.borderRadius, backgroundImage: style.backgroundImage }
+      })
+      assert.deepEqual(canvas, { top: 14, bottom: 14, radius: '22px', backgroundImage: 'none' }, `${theme}: 画布仍保持独立面板，不套用对话纹理`)
+    }
+    await page.screenshot({ path: join(output, `conversation-design-${theme}.png`) })
+    console.log(`通过普通/设计对话样式对照 ${theme}`)
+  }
+  for (const theme of ['century-blue', 'textured-gray']) {
+    await page.goto(url('foundation', theme, 'zh'))
+    const primaryButton = page.getByRole('button', { name: '打开音频剪辑', exact: true })
+    await primaryButton.waitFor()
+    // 补充 CSS 状态探针，与真实主按钮一起覆盖发送、开关、侧栏和焦点环的取色。
+    await page.evaluate(() => {
+      const probes = document.createElement('div')
+      probes.id = 'accent-probes'
+      probes.innerHTML = `<button class="composer-send">发送</button><button data-slot="switch" data-checked>开关</button><div class="app-sidebar"><div class="sidebar-session"><button data-sidebar="menu-button" data-selected>当前会话</button></div></div>`
+      document.body.append(probes)
+    })
+    for (const accent of ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink']) {
+      await page.mouse.move(0, 0)
+      await page.evaluate(accent => { document.documentElement.dataset.accent = accent }, accent)
+      await page.waitForTimeout(200)
+      const colors = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement)
+        const probe = document.createElement('span')
+        document.body.append(probe)
+        const color = name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color }
+        const fill = color('--primary'), foreground = color('--primary-foreground'), text = color('--primary-text'), hover = color('--primary-hover')
+        const controls = [...document.querySelectorAll('[data-slot="button"].bg-primary, #accent-probes .composer-send, #accent-probes [data-slot="switch"]')].map(node => {
+          const style = getComputedStyle(node)
+          return { background: style.backgroundColor, foreground: style.color, label: node.dataset.slot !== 'switch' }
+        })
+        const selection = getComputedStyle(document.querySelector('#accent-probes [data-selected]')).boxShadow
+        // 局部色块仍由共享配色定义取色，用来确认根元素的焦点色没有被浮雕主题覆盖。
+        probe.dataset.accent = document.documentElement.dataset.accent
+        const expectedRing = getComputedStyle(probe).getPropertyValue('--ring').trim()
+        const ring = root.getPropertyValue('--ring').trim()
+        probe.remove()
+        return { fill, foreground, text, hover, controls, selection, ring, expectedRing }
+      })
+      for (const control of colors.controls) {
+        assert.equal(control.background, colors.fill, `${theme}/${accent}: 实心操作跟随主题色`)
+        if (control.label) assert.equal(control.foreground, colors.foreground, `${theme}/${accent}: 文字使用主题色对应的前景色`)
+      }
+      assert.ok(colors.selection.includes(colors.text), `${theme}/${accent}: 侧栏标记跟随主题色`)
+      assert.equal(colors.ring, colors.expectedRing, `${theme}/${accent}: 焦点环跟随主题色`)
+      for (const button of [primaryButton, page.locator('#accent-probes .composer-send')]) {
+        await button.hover()
+        await page.waitForTimeout(200)
+        assert.equal(await button.evaluate(node => getComputedStyle(node).backgroundColor), colors.hover, `${theme}/${accent}: 悬停跟随主题色`)
+        await page.mouse.move(0, 0)
+        await page.waitForTimeout(200)
+      }
+    }
+    console.log(`通过浮雕主题的全部八种强调色 ${theme}`)
   }
   assert.deepEqual(errors, [], '真实组件运行错误')
   console.log(`截图目录：${output}`)

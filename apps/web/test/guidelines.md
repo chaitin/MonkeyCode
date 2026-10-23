@@ -4,6 +4,10 @@
 
 成员清单：
 
+- `sidebar-background.browser.mjs`：真实设计工作台在四种主题、有/无壁纸下的标题栏与悬停侧栏隔离，像素断言前等待壁纸解码并完成绘制；标题栏非侧栏区域对比同位置窗口壁纸逐像素差异（仅允许每通道 1/255 的独立合成舍入），抽屉顶部在收起/悬停/固定/调宽/再次收起时严格逐像素对比自身背景补齐，各状态再逐像素对比整块抽屉与同位置窗口壁纸（个别通道至多 2/255 滤镜/缩放合成舍入，平均差小于 1/255），检查顶部空白实际命中标题栏拖动区域，用红蓝底层探针验证不透出下方界面，保留高度/层级/拖动区域，断言整窗壁纸伪层为 `none` 且标题栏本身仍为 `drag`，防止按钮与侧栏被原生拖动区吞掉点击，移除壁纸恢复原主题；替换画布红蓝探针后逐像素对比侧栏不变，确认壁纸仍可见且不越界、悬停壁纸浓度不变并保留边界、画布尺寸不动，固定展开预留宽度、实际指针调宽、收起恢复，以及历史位置忽略、居中显示、壁纸效果预览与清理、账号菜单不被侧栏裁切。另验证冰川蓝/磨砂灰创建页收起窄栏仅叠加 4% 白色，保留顶部拖动命中，悬停/固定展开、普通/设计会话及移除壁纸后不加白色；保存创建页前后对比截图。截图保存临时目录。
+
+- `theme-background.browser.mjs`：真实工作台与外观设置的无默认图片、本地上传/重新编码/尺寸限制、完整缩略图与大图查看、25%/3px 默认值、取景界面已移除、新旧图片与窗口变化始终居中等比铺满、重开恢复、异常图片与写入失败回退；中英文明确的删除按钮，验证删除清空偏好/缩略图/壳层壁纸参数，重开不恢复图片。覆盖四种主题与跟随系统、首页/普通/设计会话和窄窗；打开设置及关闭嵌套大图后，跨标题栏逐像素对比无色带（每通道至多一级合成舍入），视觉遮罩完整覆盖窗口而交互区域仍让开标题栏，不扩大原生拖动范围。验证配色令牌不变、圆角内画布及工具栏逐像素一致（排除圆角外壳层和 2px 抗锯齿边缘）、处理不访问外部网络，截图保存临时目录，滑杆异常同时保存页面和弹窗诊断。复用 `session-controls-preview.html?background` 启用真实主题层。
+
 - `tool-call-app-preview.html` / `tool-call-app-preview.tsx`：实际会话、详情、目录组件与生产样式的本地验收入口；隔离运行时与示例数据，支持会话记录、长名、目录、复杂参数、后台命令审批及深浅主题。
 - `tool-call-preview.html` / `tool-call-preview.tsx` / `tool-call-preview.css`：工具调用展示的独立交互 demo；共享字体、主题与折叠组件。工具条目在所有宽度下保持单行，长名中间省略并保留操作尾部，完整原名用于悬停、详情与复制，不生成翻译或调用别名；详情内的原名也保持单行，可横向滚动。展开优先显示命令与结果，输出区提供一个图标复制入口，来源、耗时、说明与原始参数放进次级「调用详情」。授权前直接展示完整命令和工作目录。支持 `?open=test` 定位展开、`?scene=names` 查看截图中的长工具名、复杂参数、模拟重试/授权/停止及深浅主题和窄屏预览；所有数据与操作仅在页面内，不连接真实账号或执行工具。
 - `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
@@ -16,9 +20,15 @@
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。
 - `device-switcher.browser.mjs`：真实工作台、菜单与设置点击；验证侧栏和设置均在新窗口打开设备、菜单无重复弹出和关闭项、设置保留、返回本机、标题栏留白及折叠状态，截图保存到临时目录。
 - `interface-size.browser.mjs`：真实外观设置的限宽滑块、六档文字、拖动结束提交一次、键盘调整与恢复默认；覆盖中英文、深浅主题和窄窗口，截图保存到临时目录。
+- `text-selection-preview.html` / `text-selection-preview.tsx`：真实 Markdown/代码/表格/文件引用、工具审批与输出、问答、文件源码和终端显示器的隔离夹具；输入验证使用原生编辑控件，终端只有合成输出，不执行命令。
+- `text-selection.browser.mjs`：独立运行的 Chromium 文字选择与原生复制回归；以实际鼠标拖选验证界面禁选与正文例外，并复用工作台/设置/账单/白板夹具验证会话多选、账单拖选不展开、输入编辑和终端独立选区；覆盖深浅主题，截图写临时目录。
+- `composer-surfaces.browser.mjs`：真实首页、普通/设计会话和侧栏；验证冰川蓝/磨砂灰桌面与窄窗中输入框整块浮雕、内部按钮及侧栏平整，覆盖发送彩色金属圈保留及可用/禁用/按下、键盘焦点、完全信任警示色、模型和设备菜单、多选标记、展开输入与首页任务切换、草稿保持及基础深浅主题隔离；截图写临时目录。
+- `canvas-toolbar-preview.html` / `canvas-toolbar-preview.tsx` / `canvas-toolbars.browser.mjs`：真实 DesignCanvas 和隔离 ACP/MCP；验证两个浮雕主题的桌面/窄栏、图片/HTML 容器工具条只浮起底板、内部按钮平整、悬停/选中/键盘焦点、工具切换/小地图/缩放、危险操作和原有定位；对照基础深浅主题不变，并保存前后截图。
+- `dropdown-preview.html` / `dropdown-preview.tsx` / `dropdowns.browser.mjs`：真实主题、选择列表、菜单及子菜单、SelectField、自定义图片模型及参数入口与积分页面验收；对照冰川蓝/质感灰的凸起按钮和紧凑列表仅配色不同，验证尺寸/圆角/间距/阴影几何完全一致，覆盖选中/禁用/焦点、按钮外侧锚定、桌面/窄窗、边缘翻转、滚动跟随、长列表、模态和原生顶层容器，并对照其他主题的原有定位及样式。
+- `search-fields.browser.mjs`：用生产 CSS 验证冰川蓝和磨砂灰的九类搜索结构在桌面及窄栏下统一为地址栏同色的胶囊形内凹槽，组合框聚焦前后均无双层背景和阴影，焦点可见且可编辑；对照基础深浅主题和普通输入不变，截图写临时目录。
 - `ui-consistency.test.ts`：页头面板入口保持可见、展开态与重复点击收起、设计对话入口隔离；目录失败重试与空态区分、不可用入口说明、减少动态效果滚动，以及实心主操作正确配对 primary / primary-foreground，避免深色主题文字失去对比度。
-- `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：完整会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题。
-- `ui-consistency.browser.mjs`：真实 Chromium 下检查完整会话圆角面板与内嵌页头、消息内部滚动及草稿区域可达性，避免只给页头套框、48px/32px/14px/16px尺寸、长标题窄栏及展开反馈，覆盖深浅主题、桌面/矮桌面/窄窗口、12px 字号下限与提示对比度、音频模态焦点循环/恢复、导出按钮空格行为与菜单边界，截图写临时目录。
+- `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：完整普通/设计会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题。
+- `ui-consistency.browser.mjs`：真实 Chromium 下检查完整会话圆角面板与内嵌页头、消息内部滚动及草稿区域可达性，避免只给页头套框、48px/32px/14px/16px尺寸、长标题窄栏及展开反馈，覆盖深浅主题、桌面/矮桌面/窄窗口；额外对照世纪蓝和质感灰下普通/设计对话的底色、纹理、圆角、标题栏与面板宽度响应，确认画布仍是独立面板；验证冰川蓝和磨砂灰下全部八种主题色的实心操作、文字、悬停、选中标记和焦点环取色一致；覆盖 12px 字号下限与提示对比度、音频模态焦点循环/恢复、导出按钮空格行为与菜单边界，截图写临时目录。
 
 - `media-project-export-jobs.test.ts`：页面外导出任务的工程快照、重复任务拦截、进度单调与节流、会话隔离、显式取消、写入阶段保护、失败重试；后台导入保留选区及撤销历史，普通导入仍选中新节点。
 - `media-project-export-status.test.ts`：容器外标题状态标签、缩远折叠、进度不重挂播放器或打断悬浮预览、事件隔离、写入保护、失败原因与重试、本地/画布结果的显式操作。
@@ -72,7 +82,7 @@
 - `remote-attachments.test.ts`：按上传能力禁用入口，验证源文件回收和复用附件草稿；远程引用保留到提交。
 - `file-links.test.ts`：签发链接归一到设备代理、签发合并、单次续签、权限拒绝和保存位置复用；跨设备与跨会话引用在任何读取前拒绝，已归一链接不依赖原文件域名。
 - `operation-recovery.test.ts`：恢复查询与定位，存储失败的重试进度、结果和详情；恢复输入只写草稿，保护已提交消息和已有草稿。
-- `accent-color.test.ts`：验证主题色清单与 theme.css 色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充、悬停与页面主色在两种模式下的对比度，默认墨色与 preset 一致，以及设置色块写入偏好并同步到根元素。
+- `accent-color.test.ts`：验证主题色清单与 theme.css 色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充、悬停与页面主色在两种模式下的对比度，默认墨色与 preset 一致、浮雕主题的主按钮/发送/开关/侧栏跟随所选主题色且不覆盖焦点色，以及设置色块在普通和浮雕主题下写入偏好并同步到根元素。
 - `canvas-recent-results.test.ts`：旧作品、空占位与普通平移不抢镜头；视野外新增结果按出现顺序显式定位，点击前显示目的地，已定位结果不跨容器复活。Agent 只在当前容器内自动呈现非空文本，主画布收纳后跟到可见组卡，不主动切换容器；自动呈现与用户选中用不同回调，手动操作时只保留提示。`design-canvas-groups.test.ts` 验证普通异步组卡不改手动视图、显式定位进入目标容器并完整呈现新结果，且不改节点几何。
 - `text-whiteboard.test.ts`：真实富文本预览/编辑/Markdown 保存、历史草稿恢复（隐藏旧数据开头空容器及纯空白版本、从实际文稿按保存时类型独立编号为「想法 1、故事方案 1、故事方案 2、剧本 1」等，单份也带序号、缺失阶段按想法、跨阶段往返不重置同类计数且保留原顺序时间；仅有空占位时隐藏入口，不删除数据且保留后续主动清空版本）、旧纯文本兼容、恶意标记不执行、并发文稿更新阻止覆盖；来源变化不展示同步或上游状态提示，正常迭代不要求额外操作，仅保留当前文稿并发写入的冲突保护；卡片只展示正文/空白文案、不放操作按钮，工具栏无重复编辑按钮，不显示双击编辑提示，初始化或只读状态切换不误标为未保存；以真实编辑器文档基线验证空稿、非规范 Markdown 与旧纯文本在相同文档替换、撤销回原稿、恢复相同历史时不误报退出确认，也不为无改动保存重写格式；真实画布双击进入独立白板，覆盖指针捕获重定向至视口与最上层遮挡，锁定/处理中不进入，加载卡片真实样式验证正文维持指针穿透；删除、工具/平移/缩放和撤销重做不泄漏到画布，Cmd+S 只提交文稿；编辑器不展示固定制作阶段条，旧阶段记录不改变编辑器职责；普通文本点击「生成分镜」仅提交本次分镜意图，不提前修改制作记录，不再打开第二套面板或自动授予费用；制作忙碌不全局禁止空闲文稿保存。
 - `text-workflow.test.ts`：文稿几何、来源追溯、多制作不猜来源；生成分镜/视频分别发送小于400字符的原生 workflow 启动指令，只携带序列化来源和阶段，不内嵌完整生产手册或可编辑正文，活动 workflow 先读取状态恢复；覆盖时长显式解析、已授权/未知任务不重复计费、目录费率不猜、依赖和快照校验。完整制作流程契约迁至 design-provider 的 production-workflows.test.ts；canvas-lock-isolation.test 验证首帧生成状态覆盖原空占位，画布只有原图片与视频两节点，不出现第三个“生成中”卡片。
@@ -97,7 +107,7 @@
 - `auth-servers.test.ts`：验证手动地址规范化、空值与历史账号地址回填，不默认选择固定服务器。
 - `billing-panel.test.ts`：回归场景包括：the real billing panel expands precise records, shows stale balances, and offers reauthentication。
 - `billing-preview.html`：账单界面浏览器预览的 HTML 入口。
-- `billing-preview.ts`：装配账单界面预览数据与组件。
+- `billing-preview.ts`：装配账单界面预览数据与组件，ACP 与桌面账号代理共用合成应答，不连接真实计费服务。
 - `billing.test.ts`：回归场景包括：credit display preserves all six digits, signs, large values, and zero。
 - `branding.test.ts`：验证品牌请求合并、服务器隔离、防抖、失败立即重试、网络恢复与标题同步。
 - `browser-control-preview.html`：系统浏览器连接界面预览的 HTML 入口。
@@ -182,12 +192,14 @@
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
 - `feedback-dialog.test.ts`：回归场景包括：opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer。
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
+- `file-preview.test.ts`：验证普通 HTML 文件双向滚动兜底、原始尺寸与内部裁切保留，以及动态新增顶层容器的解锁。
+- `file-preview.browser.mjs`：真实 Chromium 检查固定尺寸页面、顶层裁切与原生滚动容器的双向滚轮、末端内容可达及点击交互；覆盖窄矮窗口、独立页面与受限 iframe，不读取用户文件。
 - `guard-web-preview.test.ts`：验证 HTML 预览宽度适配、纵向滚动与已有 viewport 保留，以及最大允许源文件经网页/幻灯片/媒体预览加工后不超过发布预算。
 - `home-project-session.test.ts`：验证宿主能力控制设计与浏览器入口；验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
 - `hotkeys.test.ts`：回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working；新加的默认键撞上用户自己设的键时空着、设置页显示未设置；⌘K 不进宿主转发清单，只在有东西可搜时打开搜索弹窗；设置页的终端固定快捷键只在 macOS 列出 ⌘K 清屏。
 - `html-artifact.test.ts`：验证真实 HTML 属性/CSS 图片引用处理，忽略注释/脚本/纯文本/数据属性与 CSS 示例字符串；真实模板图片保留，CSS 属性引号正确转义，大图受保护链接及 CSP 文件路径限制；缺图、读取/链接失败和非法资源链接显式失败，不静默留下失效相对地址。
 - `html-element-editor.test.ts`：验证所有 HTML 层的文字/字体、图片/背景填充、几何/边框/间距/容器布局参数在保存前即时预览且不写入；标题栏拖动可移动面板、限制在视口内、关闭前跨层沿用且不触发持久化；取消/关闭/切换层恢复基线、祖先回滚后正确选择子节点、重复点击保留草稿、保存失败可撤回、提交中禁止修改、锁定/内容冲突禁止覆盖、原始图片路径不被预览链接替换、增删嵌套节点后索引仍正确；保存携带原始正文 `expectedContent`，自己保存后重新选层不误报冲突；正文滚轮转发默认关闭，启用后换算外层坐标并保留 delta/修饰键，阻止内层重复滚动并清理监听，面板及输入控件隔离滚动。
-- `html-element-editor.browser.mjs`：真实 Chromium、实际组件和生产 CSS 验证文字、图片、背景及容器即时预览与保存/取消；实际拖动标题栏移动面板、换层沿用位置且保存前不写入；实际点击填充和布局下拉选项，防止原生 top layer 遮挡 portal 菜单；持久化隔离，截图保存到临时目录。
+- `html-element-editor.browser.mjs`：真实 Chromium、实际组件和生产 CSS 验证文字、图片、背景及容器即时预览与保存/取消；实际拖动标题栏移动面板、换层沿用位置且保存前不写入；实际点击填充和布局下拉选项，防止原生 top layer 遮挡 portal 菜单；覆盖冰川蓝/磨砂灰桌面及窄窗的整窗浮雕、内部平整按钮及下拉、主操作/危险/禁用/键盘焦点、菜单边界与面板位置不变，并对照基础深浅主题不变；持久化隔离，截图保存到临时目录。
 - `image-preview.test.ts`：图片来源、缓存淘汰、失败重试与文件引用透传；相同路径按设备分别缓存。
 - `initial-design-preferences.test.ts`：回归场景包括：initial prototype and slide-deck messages carry selected design resources。
 - `list-reorder.test.ts`：回归场景包括：shared reorder resolves list gaps and isolates independent lists even when IDs match。
@@ -206,12 +218,12 @@
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。
 - `mermaid.test.ts`：回归场景包括：viewer SVG keeps the entire viewBox and gives markers, labels and styles independent IDs。
 - `message-blocks.test.ts`：回归场景包括：adjacent thoughts and tools form one process block while prose keeps its chronological position。
-- `native-viewport.test.ts`：验证遮挡来源、重叠区域、透明度过滤、动画目标筛选与原生视口裁切。
+- `native-viewport.test.ts`：验证遮挡来源、重叠区域、透明度过滤、动画目标筛选与原生视口裁切；覆盖 14px/22px 外层圆角、矩形中间层、内外裁切合并及不贴角时不误裁。
 - `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
-- `pending-messages.test.ts`：回归场景包括：compact queue supports keyboard movement, native dragging, sending and collapsing。
+- `pending-messages.test.ts`：验证队列键盘排序、原生手柄拖动、发送和折叠；整行禁用 draggable 以保留正文选区，落点仍按整行几何计算。
 - `prompt-keys.test.ts`：画布提示框的回车规则：Enter 提交、Shift+Enter 与输入法回车（含 Safari 的 229）不提交；Windows 与 Windows 浏览器上 Ctrl+Enter 在光标处换行或替换选区、经 onChange 回写，不提交半截提示词；macOS 与 Linux 的 Ctrl+Enter 照常提交。
-- `prefs-store.test.ts`：回归场景包括：saved themes agree with native appearance and invalid values default to following the system；下线或非法的主题色退回墨色；侧栏宽度只在 200–480 内恢复，拖完的宽度原样转发宿主。 同时覆盖六档界面缩放校验、默认 100%、持久化及工作台广播。
+- `prefs-store.test.ts`：回归主题恢复、非法主题色退回墨色、侧栏宽度 200–480 校验与宿主转发、六档界面缩放默认值/持久化/广播；新上传背景默认 25%/3px/居中，默认无图片且不写入示例图，删除后重新恢复偏好仍无图片，预览不落盘、失败保留原图。
 - `project-sort.test.ts`：回归场景包括：a project sorts its own tasks by created or updated time in either direction, and remembers the choice。
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
@@ -219,14 +231,14 @@
 - `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。远程设备只有新窗口入口，打开时禁用重复请求、失败可重试、设置保持打开，本机行只展示状态；没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：装配控件、首页、普通会话与设计会话；支持 sidebar、accent 和 devices/device=win，设备目录与点击使用合成数据，覆盖侧栏、菜单及设置。
+- `session-controls-preview.ts`：装配控件、首页、普通会话与设计会话；支持 sidebar、accent 和 devices/device=win，设备目录与点击使用合成数据，队列排序更新内存状态，覆盖侧栏、菜单及设置。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
 - `session-notifications.test.ts`：回归场景包括：header and sidebar use the same request, execution, completion and error priority。
 - `session-page.test.ts`：回归设计主区文件入口返回文件列表并保留目录/来源、根目录导航与其他页签不变、交付预览不发送 Agent 请求，以及文稿流程按钮直接复用会话发送及选区同步、保留聊天草稿/附件、忙碌断线与待审批答题保护、失败传播与重试，独立媒体工程导航和路径编码、会话订阅快照稳定性、审批/问答优先级、普通会话浏览器可见状态同步、远程窗口隔离本机浏览器及不监听检索通知主动展开，以及图片/视频直连生成不弹页面级生成提示、失败仍报一次原因、离开会话后迟到的成功或失败都不再弹出。
 - `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，重新接收执行端状态后更新。
-- `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
+- `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖 HTML 文件入口的滚动兜底与源码不变、快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
 - `session-create.test.ts`：验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：回归场景包括：session file summaries survive paging and live changes update the summary while older messages remain visible；a message occupies the transcript as a local submission from send until the queue confirms it。

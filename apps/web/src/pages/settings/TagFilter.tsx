@@ -69,7 +69,7 @@ export function TagFilter({ textKey, loadTags, available, counts, untagged, sele
   return <Popover open={open} onOpenChange={value => { setOpen(value); if (value) { setQuery(''); setLimit(TAG_BATCH) } }}>
     <PopoverTrigger render={<Button variant="outline" />}>{t(textKey + '.filterTags')}{selected.length > 0 && ` (${selected.length})`}<HugeiconsIcon icon={ArrowDown01Icon} size={14} /></PopoverTrigger>
     <PopoverContent align="end" className="w-72 space-y-3 p-3">
-      <Input aria-label={t(textKey + '.searchTags')} placeholder={t(textKey + '.searchTags')} value={query} onChange={event => { setQuery(event.target.value); setLimit(TAG_BATCH); if (listRef.current) listRef.current.scrollTop = 0 }} />
+      <Input data-search-field aria-label={t(textKey + '.searchTags')} placeholder={t(textKey + '.searchTags')} value={query} onChange={event => { setQuery(event.target.value); setLimit(TAG_BATCH); if (listRef.current) listRef.current.scrollTop = 0 }} />
       <div ref={listRef} data-tag-filter-scroll className="max-h-64 space-y-1 overflow-y-auto overscroll-contain" onScroll={event => {
         const node = event.currentTarget
         if (node.scrollHeight - node.scrollTop - node.clientHeight <= 48 && limit < options.length) setLimit(Math.min(options.length, limit + TAG_BATCH))

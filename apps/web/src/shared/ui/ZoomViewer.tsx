@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 图片或图表原始尺寸、内容、标题与可选附加操作。
+ * [OUTPUT]: 弹窗内缩放和平移，隔离查看器按键，避免操作后方画布。
+ * [POS]: 图片附件、背景图片和 Mermaid 共用的缩放查看器，放在 Dialog 中使用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -67,7 +73,11 @@ export function ZoomViewer({ title, width, height, hint, className, actions, chi
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
   }
 
-  return <DialogContent className={['zoom-viewer', className].filter(Boolean).join(' ')} showCloseButton={false} onClick={event => event.stopPropagation()}>
+  return <DialogContent className={['zoom-viewer', className].filter(Boolean).join(' ')} showCloseButton={false} onClick={event => event.stopPropagation()}
+    onKeyDown={event => {
+      // 保留弹窗导航；其他按键不能落到后方画布的缩放、选工具或删除快捷键。
+      if (event.key !== 'Tab' && event.key !== 'Escape') event.stopPropagation()
+    }}>
     <div className="zoom-viewer-toolbar">
       <DialogTitle className="zoom-viewer-title">{title}</DialogTitle>
       <div className="ml-auto flex items-center gap-1">

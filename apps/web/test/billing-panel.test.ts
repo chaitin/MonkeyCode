@@ -33,6 +33,8 @@ test('the real billing panel expands precise records, shows stale balances, and 
   await React.act(async () => root.render(panel(false)))
   assert.ok(container.querySelector('[data-slot="card"]'))
   assert.ok(container.querySelector('table[data-slot="table"]'))
+  assert.equal(container.querySelectorAll('[data-slot="select-trigger"].billing-filter-select').length, 3, 'all billing dropdowns expose the scoped raised style hook')
+  assert.equal(container.querySelector('[data-slot="input"]')?.classList.contains('billing-filter-select'), false, 'the search input retains its inset style')
   assert.doesNotMatch(container.textContent!, /billing\.(periodEnds|balanceHint|updatedAt|entriesHint)/, 'explanations do not occupy the overview or records layout')
   assert.doesNotMatch(container.textContent!, /billing\.(frozen|available)/, 'the overview shows the balance and allowance only')
   assert.match(container.textContent!, /−23\.4/)
@@ -48,6 +50,22 @@ test('the real billing panel expands precise records, shows stale balances, and 
   assert.equal(document.activeElement, balanceHint)
   assert.match(document.querySelector('[data-slot="tooltip-content"][data-open]')?.textContent ?? '', /billing\.balanceHint/, 'the explanation is available to keyboard users')
   const details = container.querySelector<HTMLButtonElement>('button[aria-label^="billing.entryLabel"]')!
+  const row = details.closest('tr')!
+  const item = row.querySelectorAll('td')[1]!.querySelector('span')!
+  const selection = window.getSelection()!
+  const range = document.createRange()
+  range.selectNodeContents(item)
+  selection.removeAllRanges()
+  selection.addRange(range)
+  assert.equal(selection.isCollapsed, false, 'the selected value forms a real range')
+  assert.equal(row.contains(selection.anchorNode), true, 'the selected value belongs to its billing row')
+  await React.act(async () => item.click())
+  assert.equal(details.getAttribute('aria-expanded'), 'false', 'copying a row value does not toggle its details')
+  selection.removeAllRanges()
+  await React.act(async () => item.click())
+  assert.equal(details.getAttribute('aria-expanded'), 'true', 'ordinary row clicks still expand details')
+  await React.act(async () => details.click())
+  assert.equal(details.getAttribute('aria-expanded'), 'false', 'the explicit action can collapse details')
   await React.act(async () => details.click())
   await dom.settle()
   assert.equal(details.getAttribute('aria-expanded'), 'true')

@@ -1,0 +1,1238 @@
+/* 外壳是明亮的浅灰黏土，阅读面再亮一档。凸起靠短而软的左上高光和右下阴影，凹槽反过来。
+   大块聊天和画布不做成一排凸起灰卡。不改画布节点的 --canvas-node-ring / --canvas-node-shadow。 */
+
+:root[data-theme='century-blue'] {
+  --emboss-surface: oklch(0.958 0.005 250);
+  --emboss-paper: oklch(0.984 0.002 250);
+  --emboss-well: oklch(0.94 0.007 250);
+  --emboss-control: oklch(0.951 0.006 250);
+  --emboss-ink: oklch(0.32 0.012 260);
+  --emboss-ink-soft: oklch(0.48 0.01 260);
+  --emboss-highlight: oklch(1 0 0 / 0.9);
+  --emboss-shade: oklch(0.52 0.02 250 / 0.2);
+  --emboss-rim-light: oklch(1 0 0 / 0.42);
+  --emboss-rim-dark: oklch(0.58 0.016 250 / 0.26);
+  --emboss-menu-border: oklch(0.78 0.012 250 / 0.55);
+  --emboss-menu-shadow: 0 4px 12px oklch(0.32 0.012 250 / 0.18);
+  --emboss-raise: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), -4px -4px 7px var(--emboss-highlight), 4px 4px 8px var(--emboss-shade);
+  --emboss-raise-sm: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), -2px -2px 3px var(--emboss-highlight), 2px 2px 4px var(--emboss-shade);
+  --emboss-inset: inset 3px 3px 7px var(--emboss-shade), inset -2px -2px 6px var(--emboss-highlight);
+  --emboss-inset-sm: inset 1px 2px 3px var(--emboss-shade), inset -1px -1px 3px var(--emboss-highlight);
+  --background: var(--emboss-paper);
+  --foreground: var(--emboss-ink);
+  --card: var(--emboss-paper);
+  --card-foreground: var(--emboss-ink);
+  --popover: var(--emboss-paper);
+  --popover-foreground: var(--emboss-ink);
+  --secondary: var(--emboss-paper);
+  --secondary-foreground: var(--emboss-ink);
+  --muted: var(--emboss-paper);
+  --muted-foreground: var(--emboss-ink-soft);
+  --accent: var(--emboss-paper);
+  --accent-foreground: var(--emboss-ink);
+  --border: oklch(0.91 0.004 250);
+  --input: transparent;
+  --sidebar: var(--emboss-surface);
+  --sidebar-foreground: var(--emboss-ink);
+  --sidebar-accent: var(--emboss-surface);
+  --sidebar-accent-foreground: var(--emboss-ink);
+  --sidebar-border: transparent;
+  --radius: 1rem;
+  --workspace-panel-radius: 22px;
+  --shadow-floating: var(--emboss-raise);
+  --shadow-dialog: var(--emboss-raise);
+  /* 壳层和阅读面铺一层细噪点，像纸的颗粒。卡片不铺，免得字底发脏。 */
+  --emboss-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='0.16'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='textured-gray'] {
+  --emboss-surface: oklch(0.3 0.008 264);
+  --emboss-paper: oklch(0.345 0.008 264);
+  --emboss-well: oklch(0.288 0.008 264);
+  --emboss-control: oklch(0.375 0.008 264);
+  --emboss-ink: oklch(0.92 0.006 264);
+  --emboss-ink-soft: oklch(0.72 0.01 264);
+  --emboss-highlight: oklch(0.52 0.012 264 / 0.85);
+  --emboss-shade: oklch(0.08 0.01 264 / 0.5);
+  --emboss-rim-light: oklch(0.62 0.012 264 / 0.75);
+  --emboss-rim-dark: oklch(0.08 0.01 264 / 0.7);
+  --emboss-menu-border: oklch(0.14 0.008 264 / 0.9);
+  --emboss-menu-shadow: 0 4px 12px oklch(0.02 0.008 264 / 0.5);
+  --emboss-raise: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), -4px -4px 7px var(--emboss-highlight), 4px 4px 8px var(--emboss-shade);
+  --emboss-raise-sm: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), -2px -2px 3px var(--emboss-highlight), 2px 2px 4px var(--emboss-shade);
+  --emboss-inset: inset 3px 3px 7px var(--emboss-shade), inset -2px -2px 6px var(--emboss-highlight);
+  --emboss-inset-sm: inset 1px 2px 3px var(--emboss-shade), inset -1px -1px 3px var(--emboss-highlight);
+  --background: var(--emboss-paper);
+  --foreground: var(--emboss-ink);
+  --card: var(--emboss-paper);
+  --card-foreground: var(--emboss-ink);
+  --popover: var(--emboss-paper);
+  --popover-foreground: var(--emboss-ink);
+  --secondary: var(--emboss-paper);
+  --secondary-foreground: var(--emboss-ink);
+  --muted: var(--emboss-paper);
+  --muted-foreground: var(--emboss-ink-soft);
+  --accent: var(--emboss-paper);
+  --accent-foreground: var(--emboss-ink);
+  --border: oklch(0.42 0.01 264);
+  --sidebar: var(--emboss-surface);
+  --sidebar-foreground: var(--emboss-ink);
+  --sidebar-accent: var(--emboss-surface);
+  --sidebar-accent-foreground: var(--emboss-ink);
+  --sidebar-border: transparent;
+  --shadow-floating: var(--emboss-raise);
+  --shadow-dialog: var(--emboss-raise);
+  --emboss-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='0.2'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='century-blue'] .app-titlebar,
+:root[data-theme='textured-gray'] .app-titlebar,
+:root[data-theme='century-blue'] .app-sidebar [data-slot='sidebar-inner'],
+:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar-inner'],
+:root[data-theme='century-blue'] .app-sidebar [data-slot='sidebar'][data-mobile='true'] [data-slot='sidebar-inner'],
+:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar'][data-mobile='true'] [data-slot='sidebar-inner']{
+  background: var(--emboss-surface);
+  box-shadow: none;
+  border-color: transparent;
+}
+
+:root[data-theme='century-blue'] .workspace-stage,
+:root[data-theme='textured-gray'] .workspace-stage{
+  padding: 14px 14px 14px 10px;
+  background: var(--emboss-surface);
+}
+
+:root[data-theme='century-blue'] .workspace-stage-card,
+:root[data-theme='textured-gray'] .workspace-stage-card,
+:root[data-theme='century-blue'] .workspace-stage .workspace-panel,
+:root[data-theme='textured-gray'] .workspace-stage .workspace-panel,
+:root[data-theme='century-blue'] .design-session-chat,
+:root[data-theme='textured-gray'] .design-session-chat{
+  border-color: transparent;
+  border-radius: 22px;
+  background: var(--emboss-surface);
+  box-shadow: none;
+}
+
+/* 和普通会话一样，画布与对话是背景上的两块独立面板；留白露出外壳，不另铺中间底板。 */
+:root[data-theme='century-blue'] .design-session-body,
+:root[data-theme='textured-gray'] .design-session-body{
+  gap: 10px;
+  padding: 14px 14px 14px 10px;
+  background: transparent;
+}
+
+:root[data-theme='century-blue'] .design-session-body.is-docking::after,
+:root[data-theme='textured-gray'] .design-session-body.is-docking::after{
+  top: 14px;
+  bottom: 14px;
+}
+
+:root[data-theme='century-blue'] .design-session-body.is-docking[data-dock-preview='left']::after,
+:root[data-theme='textured-gray'] .design-session-body.is-docking[data-dock-preview='left']::after{
+  left: 10px;
+}
+
+:root[data-theme='century-blue'] .design-session-body.is-docking[data-dock-preview='right']::after,
+:root[data-theme='textured-gray'] .design-session-body.is-docking[data-dock-preview='right']::after{
+  right: 14px;
+}
+
+:root[data-theme='century-blue'] .design-session-canvas,
+:root[data-theme='textured-gray'] .design-session-canvas{
+  overflow: hidden;
+  border: 0;
+  border-radius: 22px;
+  background: var(--emboss-surface);
+  box-shadow: none;
+}
+
+/* 只由面板承载底色和圆角，内部画布铺满，不再嵌套一张卡片。 */
+:root[data-theme='century-blue'] .design-canvas,
+:root[data-theme='textured-gray'] .design-canvas{
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 普通与设计对话共用阅读面，设计任务的外层背景单独使用外壳色。 */
+:root[data-theme='century-blue'] .chat-page,
+:root[data-theme='textured-gray'] .chat-page,
+:root[data-theme='century-blue'] .design-session-chat,
+:root[data-theme='textured-gray'] .design-session-chat{
+  background-color: var(--emboss-paper);
+  background-image: var(--emboss-grain);
+  background-size: 160px 160px;
+}
+
+:root[data-theme='century-blue'] .design-chat-page,
+:root[data-theme='textured-gray'] .design-chat-page{
+  background-color: var(--emboss-surface);
+  background-image: var(--emboss-grain);
+  background-size: 160px 160px;
+}
+
+/* 颗粒只铺在应用自己的壳层上。根节点保持透明，否则画布里的透明文字层会失去透底。 */
+:root[data-theme='century-blue'] .app-viewport,
+:root[data-theme='textured-gray'] .app-viewport,
+:root[data-theme='century-blue'] .app-titlebar,
+:root[data-theme='textured-gray'] .app-titlebar,
+:root[data-theme='century-blue'] .app-sidebar [data-slot='sidebar-inner'],
+:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar-inner'],
+:root[data-theme='century-blue'] .app-sidebar [data-slot='sidebar'][data-mobile='true'] [data-slot='sidebar-inner'],
+:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar'][data-mobile='true'] [data-slot='sidebar-inner'],
+:root[data-theme='century-blue'] .workspace-stage,
+:root[data-theme='textured-gray'] .workspace-stage{
+  background-image: var(--emboss-grain);
+  background-size: 160px 160px;
+}
+
+/* 画布工作面是浅凹槽，阅读填充比外壳更亮。节点阴影不在这里改。
+   视口必须自己铺底，否则透明文字层会透到更外层的白色。
+   深色主题下浏览器会给 iframe 默认白底，这里强制 light，让文字层能透出底图。 */
+:root[data-theme='century-blue'] .design-canvas-viewport,
+:root[data-theme='textured-gray'] .design-canvas-viewport{
+  --canvas-default-bg: transparent;
+  background-color: var(--canvas-bg, transparent);
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .chat-page > [data-slot='page-header'],
+:root[data-theme='textured-gray'] .chat-page > [data-slot='page-header'],
+:root[data-theme='century-blue'] .workspace-stage .chat-page > [data-slot='page-header'],
+:root[data-theme='textured-gray'] .workspace-stage .chat-page > [data-slot='page-header'],
+:root[data-theme='century-blue'] .design-session-chat > [data-slot='page-header'],
+:root[data-theme='textured-gray'] .design-session-chat > [data-slot='page-header']{
+  border-bottom-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='textured-gray'] .chat-page > [data-slot='page-header'],
+:root[data-theme='textured-gray'] .workspace-stage .chat-page > [data-slot='page-header'],
+:root[data-theme='textured-gray'] .design-session-chat > [data-slot='page-header']{
+  border-bottom: 1px solid var(--border);
+}
+
+/* 圆角、底色和阴影由同一层承载，聚焦时不切换卡片轮廓。 */
+:root[data-theme='century-blue'] .conversation-composer .composer-frame,
+:root[data-theme='textured-gray'] .conversation-composer .composer-frame,
+:root[data-theme='century-blue'] .conversation-composer[data-canvas-layout] .composer-frame,
+:root[data-theme='textured-gray'] .conversation-composer[data-canvas-layout] .composer-frame,
+:root[data-theme='century-blue'] .new-session-entry .composer-frame,
+:root[data-theme='textured-gray'] .new-session-entry .composer-frame,
+:root[data-theme='century-blue'] .conversation-composer[data-expanded] .composer-frame,
+:root[data-theme='textured-gray'] .conversation-composer[data-expanded] .composer-frame,
+:root[data-theme='century-blue'] .design-image-composer,
+:root[data-theme='textured-gray'] .design-image-composer,
+:root[data-theme='century-blue'] .design-background-composer,
+:root[data-theme='textured-gray'] .design-background-composer{
+  border-color: transparent;
+  border-radius: 22px;
+  background: var(--emboss-paper);
+  box-shadow: var(--emboss-raise);
+}
+
+:root[data-theme='century-blue'] .conversation-composer .composer-surface,
+:root[data-theme='textured-gray'] .conversation-composer .composer-surface,
+:root[data-theme='century-blue'] .conversation-composer[data-canvas-layout] .composer-surface,
+:root[data-theme='textured-gray'] .conversation-composer[data-canvas-layout] .composer-surface,
+:root[data-theme='century-blue'] .conversation-composer[data-expanded] .composer-surface,
+:root[data-theme='textured-gray'] .conversation-composer[data-expanded] .composer-surface,
+:root[data-theme='century-blue'] .new-session-entry .composer-surface,
+:root[data-theme='textured-gray'] .new-session-entry .composer-surface,
+:root[data-theme='century-blue'] .conversation-composer .composer-surface:focus-within,
+:root[data-theme='textured-gray'] .conversation-composer .composer-surface:focus-within,
+:root[data-theme='century-blue'] .new-session-entry .composer-surface:focus-within,
+:root[data-theme='textured-gray'] .new-session-entry .composer-surface:focus-within,
+:root[data-theme='century-blue'] .conversation-composer[data-canvas-layout] .composer-surface:focus-within,
+:root[data-theme='textured-gray'] .conversation-composer[data-canvas-layout] .composer-surface:focus-within{
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .chat-message[data-role='user'] > .bg-primary,
+:root[data-theme='textured-gray'] .chat-message[data-role='user'] > .bg-primary{
+  border-radius: 18px;
+  background: var(--emboss-paper);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='button'].bg-primary,
+:root[data-theme='textured-gray'] [data-slot='button'].bg-primary,
+:root[data-theme='century-blue'] .composer-send,
+:root[data-theme='textured-gray'] .composer-send{
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='button'].bg-primary:hover:not(:disabled),
+:root[data-theme='textured-gray'] [data-slot='button'].bg-primary:hover:not(:disabled),
+:root[data-theme='century-blue'] .composer-send:hover:not(:disabled),
+:root[data-theme='textured-gray'] .composer-send:hover:not(:disabled){
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
+}
+
+:root[data-theme='century-blue'] [data-slot='button'].bg-primary:active:not(:disabled),
+:root[data-theme='textured-gray'] [data-slot='button'].bg-primary:active:not(:disabled),
+:root[data-theme='century-blue'] .composer-send:active:not(:disabled),
+:root[data-theme='textured-gray'] .composer-send:active:not(:disabled){
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] .composer-send:disabled,
+:root[data-theme='textured-gray'] .composer-send:disabled,
+:root[data-theme='century-blue'] [data-slot='button'].bg-primary:disabled,
+:root[data-theme='textured-gray'] [data-slot='button'].bg-primary:disabled{
+  background: var(--emboss-paper);
+  color: var(--emboss-ink-soft);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='button'].border-border,
+:root[data-theme='textured-gray'] [data-slot='button'].border-border{
+  border-color: transparent;
+  border-radius: 14px;
+  background: var(--emboss-control);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='button'].border-border:active:not(:disabled),
+:root[data-theme='textured-gray'] [data-slot='button'].border-border:active:not(:disabled){
+  box-shadow: var(--emboss-inset-sm);
+}
+
+/* 输入槽和下拉框用比阅读面深一档的灰，凹槽才看得出来，不然只剩一圈糊影。 */
+:root[data-theme='century-blue'] [data-slot='input'],
+:root[data-theme='textured-gray'] [data-slot='input'],
+:root[data-theme='century-blue'] [data-slot='textarea'],
+:root[data-theme='textured-gray'] [data-slot='textarea'],
+:root[data-theme='century-blue'] [data-slot='select-trigger'],
+:root[data-theme='textured-gray'] [data-slot='select-trigger']{
+  border-color: transparent;
+  border-radius: 14px;
+  padding-inline: 14px;
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='select-trigger'],
+:root[data-theme='textured-gray'] [data-slot='select-trigger']{
+  padding-inline: 14px;
+  color: var(--emboss-ink);
+}
+
+:root[data-theme='century-blue'] .composer-model-search,
+:root[data-theme='textured-gray'] .composer-model-search,
+:root[data-theme='century-blue'] .capability-search,
+:root[data-theme='textured-gray'] .capability-search{
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] .composer-model-search [data-slot='input'],
+:root[data-theme='textured-gray'] .composer-model-search [data-slot='input'],
+:root[data-theme='century-blue'] .capability-search [data-slot='input'],
+:root[data-theme='textured-gray'] .capability-search [data-slot='input'],
+:root[data-theme='century-blue'] .media-project-source-search input,
+:root[data-theme='textured-gray'] .media-project-source-search input{
+  height: 100%;
+  border-radius: 0;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .design-resource-panel input,
+:root[data-theme='textured-gray'] .design-resource-panel input{
+  padding-inline: 14px;
+  background: var(--emboss-paper);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+/* 两种浮雕主题的搜索框共用地址栏外观；带图标的组合框只在外层绘制一次。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  input[type='search'],
+  [data-search-field],
+  .composer-model-search,
+  .capability-search,
+  .search-dialog-field,
+  .design-resource-panel input,
+  .design-canvas-asset-search input,
+  .media-project-source-search,
+  .design-browser-start-search
+){
+  border-color: transparent;
+  border-radius: 999px;
+  padding-inline: 14px;
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-search-field],
+  .composer-model-search,
+  .capability-search,
+  .search-dialog-field,
+  .media-project-source-search,
+  .design-browser-start-search
+) :is(input, [data-slot='input'], [data-slot='input-group-control']){
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-search-field]{
+  gap: 8px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-search-field] [data-slot='input-group-addon']{
+  padding-inline: 0;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .search-dialog-field{
+  margin: 10px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  input[type='search'],
+  [data-search-field],
+  .composer-model-search,
+  .capability-search,
+  .search-dialog-field,
+  .design-resource-panel input,
+  .design-canvas-asset-search input,
+  .media-project-source-search,
+  .design-browser-start-search
+):is(:focus-visible, :has(input:focus-visible)){
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+/* 聚焦后也由外层承担提示，避免通用输入框焦点规则重新画出内层阴影。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-search-field],
+  .composer-model-search,
+  .capability-search,
+  .search-dialog-field,
+  .media-project-source-search,
+  .design-browser-start-search
+) input:focus-visible{
+  box-shadow: none;
+  outline: none;
+}
+/* 搜索框统一外观结束。 */
+
+:root[data-theme='century-blue'] textarea.composer-input,
+:root[data-theme='textured-gray'] textarea.composer-input{
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]) .composer-toolbar,
+:root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]) .composer-toolbar{
+  padding-inline: 18px;
+}
+
+:root[data-theme='century-blue'] html .new-session-entry .composer-toolbar,
+:root[data-theme='textured-gray'] html .new-session-entry .composer-toolbar{
+  padding-inline: 20px;
+}
+
+:root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]) .composer-expand,
+:root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]) .composer-expand{
+  top: 12px;
+  right: 16px;
+}
+
+:root[data-theme='century-blue'] .conversation-composer .composer-footnote,
+:root[data-theme='textured-gray'] .conversation-composer .composer-footnote,
+:root[data-theme='century-blue'] html .new-session-entry .composer-footnote,
+:root[data-theme='textured-gray'] html .new-session-entry .composer-footnote{
+  min-height: 0;
+  padding: 6px 18px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root[data-theme='century-blue'] [data-slot='input']:focus-visible,
+:root[data-theme='textured-gray'] [data-slot='input']:focus-visible,
+:root[data-theme='century-blue'] [data-slot='textarea']:focus-visible,
+:root[data-theme='textured-gray'] [data-slot='textarea']:focus-visible{
+  border-color: transparent;
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='switch'],
+:root[data-theme='textured-gray'] [data-slot='switch']{
+  border-color: transparent;
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-inset);
+}
+
+:root[data-theme='century-blue'] [data-slot='switch'][data-checked],
+:root[data-theme='textured-gray'] [data-slot='switch'][data-checked]{
+  background: var(--primary);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] html [data-slot='switch-thumb'],
+:root[data-theme='textured-gray'] html [data-slot='switch-thumb']{
+  background: var(--emboss-control);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='dialog-content'],
+:root[data-theme='textured-gray'] [data-slot='dialog-content'],
+:root[data-theme='century-blue'] [data-slot='dropdown-menu-content'],
+:root[data-theme='textured-gray'] [data-slot='dropdown-menu-content'],
+:root[data-theme='century-blue'] [data-slot='dropdown-menu-sub-content'],
+:root[data-theme='textured-gray'] [data-slot='dropdown-menu-sub-content'],
+:root[data-theme='century-blue'] [data-slot='popover-content'],
+:root[data-theme='textured-gray'] [data-slot='popover-content']{
+  border-color: transparent;
+  border-radius: 22px;
+  background: var(--emboss-paper);
+  box-shadow: var(--emboss-raise);
+}
+
+/* 质感灰纸面只比外壳亮一档，20% 黑遮罩压不出层次，设置弹窗四边会融进窗口。
+   左上高光盖不住右下，四边再加一条亮线；遮罩压暗，圆角外侧才分开。 */
+:root[data-theme='textured-gray'] [data-slot='dialog-overlay'],
+:root[data-theme='textured-gray'] [data-slot='alert-dialog-overlay']{
+  background-color: oklch(0.08 0.008 264 / 0.58);
+}
+
+:root[data-theme='textured-gray'] [data-slot='dialog-content'],
+:root[data-theme='textured-gray'] [data-slot='alert-dialog-content']{
+  border: 1px solid oklch(0.62 0.012 264 / 0.55);
+  box-shadow: var(--emboss-raise), 0 20px 48px oklch(0.02 0.008 264 / 0.5);
+}
+
+:root[data-theme='century-blue'] [data-slot='select-content'],
+:root[data-theme='textured-gray'] [data-slot='select-content']{
+  border-color: transparent;
+  border-radius: 14px;
+  min-width: 0;
+  width: var(--anchor-width);
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+/* 两种浮雕主题共用凸起下拉按钮与列表结构，仅通过主题变量区分配色；不覆盖锚点或展开方向。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) button:is(
+  [data-slot='select-trigger'],
+  [data-slot='dropdown-menu-trigger'],
+  [data-slot='popover-trigger'],
+  [aria-haspopup='menu'],
+  [aria-haspopup='listbox'],
+  .design-resource-trigger,
+  .media-model-trigger,
+  .design-grid-picker-trigger,
+  .design-image-model,
+  .design-video-model,
+  .design-image-settings-trigger,
+  .design-video-settings-trigger
+){
+  border-color: transparent;
+  border-radius: 14px;
+  background: var(--emboss-control);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) button:is(
+  [data-slot='select-trigger'],
+  [data-slot='dropdown-menu-trigger'],
+  [data-slot='popover-trigger'],
+  [aria-haspopup='menu'],
+  [aria-haspopup='listbox'],
+  .design-resource-trigger,
+  .media-model-trigger,
+  .design-grid-picker-trigger,
+  .design-image-model,
+  .design-video-model,
+  .design-image-settings-trigger,
+  .design-video-settings-trigger
+):focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* 列表是平整浮层，不沿用大弹窗的 22px 圆角和四边凸起高光。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-slot='select-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  .html-element-editor-font-options,
+  .media-project-track-menu,
+  .media-project-popover[role='menu'],
+  .media-model-panel,
+  .design-resource-panel,
+  .design-image-model-picker-popover,
+  .design-video-model-picker-popover,
+  .design-image-settings,
+  .design-video-settings
+){
+  max-width: calc(100vw - 16px);
+  border: 1px solid var(--emboss-menu-border);
+  border-radius: 10px;
+  background: var(--emboss-well);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-menu-shadow);
+  overscroll-behavior: contain;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-slot='select-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content']
+){
+  max-height: min(320px, var(--available-height, 320px));
+  padding: 3px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-slot='select-scroll-up-button'],
+  [data-slot='select-scroll-down-button']
+){
+  background: var(--emboss-well);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-slot='select-item'],
+  [data-slot='dropdown-menu-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-sub-trigger'],
+  .html-element-editor-font-option,
+  .design-image-model-options button,
+  .design-video-model-options button
+){
+  min-height: 32px;
+  border-radius: 6px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-slot='select-item'],
+  [data-slot='dropdown-menu-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-sub-trigger'],
+  .html-element-editor-font-option,
+  .design-image-model-options button,
+  .design-video-model-options button
+):not([data-disabled]):not(:disabled):not([data-variant='destructive']):is(
+  :hover, :focus, [data-highlighted], [data-selected], [data-checked], [data-popup-open], [aria-selected='true'], [aria-pressed='true']
+){
+  background: var(--emboss-paper);
+  color: var(--emboss-ink);
+}
+
+:root[data-theme='century-blue'] [data-slot='tabs-list'],
+:root[data-theme='textured-gray'] [data-slot='tabs-list']{
+  border-color: transparent;
+  border-radius: 14px;
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='tabs-trigger'][data-active],
+:root[data-theme='textured-gray'] [data-slot='tabs-trigger'][data-active]{
+  border-color: transparent;
+  background: var(--emboss-control);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+/* 线性标签页没有槽底，靠文字和当前项的下划线区分；未选中项压暗一档，别和正文同色。 */
+:root[data-theme='century-blue'] [data-slot='tabs-list'][data-variant='line'],
+:root[data-theme='textured-gray'] [data-slot='tabs-list'][data-variant='line']{
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] [data-slot='tabs-list'][data-variant='line'] [data-slot='tabs-trigger'],
+:root[data-theme='textured-gray'] [data-slot='tabs-list'][data-variant='line'] [data-slot='tabs-trigger']{
+  color: var(--emboss-ink-soft);
+}
+
+:root[data-theme='century-blue'] [data-slot='tabs-list'][data-variant='line'] [data-slot='tabs-trigger'][data-active],
+:root[data-theme='textured-gray'] [data-slot='tabs-list'][data-variant='line'] [data-slot='tabs-trigger'][data-active]{
+  background: transparent;
+  color: var(--emboss-ink);
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .new-session-suggestions > button,
+:root[data-theme='textured-gray'] .new-session-suggestions > button{
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--emboss-control);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] .new-session-suggestions > button:hover,
+:root[data-theme='textured-gray'] .new-session-suggestions > button:hover{
+  background: var(--emboss-control);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] main.app-viewport > form,
+:root[data-theme='textured-gray'] main.app-viewport > form{
+  padding: 36px 32px;
+  border-radius: 28px;
+  background: var(--emboss-paper);
+  box-shadow: var(--emboss-raise);
+}
+
+:root[data-theme='century-blue'] main.app-viewport > form img,
+:root[data-theme='textured-gray'] main.app-viewport > form img{
+  border-radius: 22px;
+  box-shadow: var(--emboss-raise-sm);
+}
+
+/* 选中不要换成扁平描边。卡片继续凸起，输入槽继续下凹。 */
+:root[data-theme='century-blue'] html .new-session-entry .composer-frame:focus-within,
+:root[data-theme='textured-gray'] html .new-session-entry .composer-frame:focus-within,
+:root[data-theme='century-blue'] html .conversation-composer .composer-frame:focus-within,
+:root[data-theme='textured-gray'] html .conversation-composer .composer-frame:focus-within,
+:root[data-theme='century-blue'] html .conversation-composer[data-canvas-layout] .composer-frame:focus-within,
+:root[data-theme='textured-gray'] html .conversation-composer[data-canvas-layout] .composer-frame:focus-within{
+  border-color: transparent;
+  box-shadow: var(--emboss-raise);
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+:root[data-theme='century-blue'] html .conversation-composer[data-expanded] .composer-frame,
+:root[data-theme='textured-gray'] html .conversation-composer[data-expanded] .composer-frame,
+:root[data-theme='century-blue'] html .conversation-composer[data-expanded] .composer-frame:focus-within,
+:root[data-theme='textured-gray'] html .conversation-composer[data-expanded] .composer-frame:focus-within{
+  border-color: transparent;
+  border-radius: 22px;
+  background: var(--emboss-paper);
+  box-shadow: 0 20px 50px oklch(0.18 0.012 260 / 0.28);
+}
+
+:root[data-theme='century-blue'] html .composer-scrim,
+:root[data-theme='textured-gray'] html .composer-scrim{
+  background: oklch(0.16 0.012 260 / 0.46);
+  backdrop-filter: blur(8px);
+}
+
+:root[data-theme='century-blue'] .conversation-composer[data-expanded] .composer-expand,
+:root[data-theme='textured-gray'] .conversation-composer[data-expanded] .composer-expand{
+  top: 16px;
+  right: 20px;
+}
+
+:root[data-theme='century-blue'] .conversation-composer[data-expanded] .composer-toolbar,
+:root[data-theme='textured-gray'] .conversation-composer[data-expanded] .composer-toolbar{
+  padding-inline: 20px;
+  padding-bottom: 8px;
+}
+
+:root[data-theme='century-blue'] .conversation-composer[data-expanded] .composer-footnote,
+:root[data-theme='textured-gray'] .conversation-composer[data-expanded] .composer-footnote{
+  padding: 4px 22px 16px;
+}
+
+:root[data-theme='century-blue'] html .design-image-composer:focus-within,
+:root[data-theme='textured-gray'] html .design-image-composer:focus-within,
+:root[data-theme='century-blue'] html .design-background-composer:focus-within,
+:root[data-theme='textured-gray'] html .design-background-composer:focus-within{
+  border-color: transparent;
+  box-shadow: var(--emboss-raise);
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+:root[data-theme='century-blue'] html .conversation-composer .composer-surface:focus-within,
+:root[data-theme='textured-gray'] html .conversation-composer .composer-surface:focus-within,
+:root[data-theme='century-blue'] html .new-session-entry .composer-surface:focus-within,
+:root[data-theme='textured-gray'] html .new-session-entry .composer-surface:focus-within,
+:root[data-theme='century-blue'] html [data-slot='input-group']:focus-within,
+:root[data-theme='textured-gray'] html [data-slot='input-group']:focus-within{
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+:root[data-theme='century-blue'] html [data-slot='input']:is(:focus,
+:root[data-theme='textured-gray'] html [data-slot='input']:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible),
+:root[data-theme='century-blue'] html [data-slot='textarea']:is(:focus,
+:root[data-theme='textured-gray'] html [data-slot='textarea']:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible),
+:root[data-theme='century-blue'] html [data-slot='select-trigger']:is(:focus,
+:root[data-theme='textured-gray'] html [data-slot='select-trigger']:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible){
+  border-color: transparent;
+  outline: none;
+  box-shadow: var(--emboss-inset);
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+:root[data-theme='century-blue'] html textarea.composer-input:is(:focus,
+:root[data-theme='textured-gray'] html textarea.composer-input:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible){
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] html .composer-model-search [data-slot='input']:is(:focus,
+:root[data-theme='textured-gray'] html .composer-model-search [data-slot='input']:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible),
+:root[data-theme='century-blue'] html .capability-search [data-slot='input']:is(:focus,
+:root[data-theme='textured-gray'] html .capability-search [data-slot='input']:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible),
+:root[data-theme='century-blue'] html .media-project-source-search input:is(:focus,
+:root[data-theme='textured-gray'] html .media-project-source-search input:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible){
+  border-color: transparent;
+  border-radius: 0;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] html .design-resource-panel input:is(:focus,
+:root[data-theme='textured-gray'] html .design-resource-panel input:is(:focus,
+:root[data-theme='century-blue'] :focus-visible),
+:root[data-theme='textured-gray'] :focus-visible){
+  border-color: transparent;
+  padding-inline: 14px;
+  box-shadow: var(--emboss-inset);
+}
+
+:root[data-theme='century-blue'] html [data-slot='button']:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='button']:focus-visible,
+:root[data-theme='century-blue'] html [data-slot='switch']:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='switch']:focus-visible,
+:root[data-theme='century-blue'] html [data-slot='tabs-trigger']:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='tabs-trigger']:focus-visible,
+:root[data-theme='century-blue'] html [data-slot='checkbox']:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='checkbox']:focus-visible,
+:root[data-theme='century-blue'] html [data-slot='radio-group-item']:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='radio-group-item']:focus-visible,
+:root[data-theme='century-blue'] html .app-sidebar [data-sidebar='menu-button']:focus-visible,
+:root[data-theme='textured-gray'] html .app-sidebar [data-sidebar='menu-button']:focus-visible{
+  border-color: transparent;
+  outline: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+:root[data-theme='century-blue'] html [data-slot='button'].border-border:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='button'].border-border:focus-visible,
+:root[data-theme='century-blue'] html [data-slot='button'].bg-primary:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='button'].bg-primary:focus-visible,
+:root[data-theme='century-blue'] html .composer-send:focus-visible,
+:root[data-theme='textured-gray'] html .composer-send:focus-visible,
+:root[data-theme='century-blue'] html .new-session-suggestions > button:focus-visible,
+:root[data-theme='textured-gray'] html .new-session-suggestions > button:focus-visible,
+:root[data-theme='century-blue'] html .app-sidebar .sidebar-compose:focus-visible,
+:root[data-theme='textured-gray'] html .app-sidebar .sidebar-compose:focus-visible,
+:root[data-theme='century-blue'] html .app-sidebar .sidebar-search-toggle:focus-visible,
+:root[data-theme='textured-gray'] html .app-sidebar .sidebar-search-toggle:focus-visible,
+:root[data-theme='century-blue'] html .app-sidebar [data-sidebar='menu-button']:focus-visible,
+:root[data-theme='textured-gray'] html .app-sidebar [data-sidebar='menu-button']:focus-visible,
+:root[data-theme='century-blue'] html [data-slot='tabs-trigger'][data-active]:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='tabs-trigger'][data-active]:focus-visible{
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] html [data-slot='button'].border-border:focus-visible:active,
+:root[data-theme='textured-gray'] html [data-slot='button'].border-border:focus-visible:active,
+:root[data-theme='century-blue'] html [data-slot='button'].bg-primary:focus-visible:active,
+:root[data-theme='textured-gray'] html [data-slot='button'].bg-primary:focus-visible:active,
+:root[data-theme='century-blue'] html .composer-send:focus-visible:active,
+:root[data-theme='textured-gray'] html .composer-send:focus-visible:active,
+:root[data-theme='century-blue'] html .new-session-suggestions > button:focus-visible:active,
+:root[data-theme='textured-gray'] html .new-session-suggestions > button:focus-visible:active{
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] html [data-slot='switch']:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='switch']:focus-visible{
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] html [data-slot='switch'][data-checked]:focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='switch'][data-checked]:focus-visible{
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] html .composer-send:disabled,
+:root[data-theme='textured-gray'] html .composer-send:disabled,
+:root[data-theme='century-blue'] html [data-slot='button'].bg-primary:disabled,
+:root[data-theme='textured-gray'] html [data-slot='button'].bg-primary:disabled{
+  opacity: 1;
+}
+
+:root[data-theme='century-blue'] html .design-task-modes,
+:root[data-theme='textured-gray'] html .design-task-modes,
+:root[data-theme='century-blue'] html .design-category-row button,
+:root[data-theme='textured-gray'] html .design-category-row button{
+  border-color: transparent;
+  background: var(--emboss-paper);
+}
+
+:root[data-theme='century-blue'] html .design-task-modes,
+:root[data-theme='textured-gray'] html .design-task-modes{
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] html .design-task-modes button[aria-pressed='true'],
+:root[data-theme='textured-gray'] html .design-task-modes button[aria-pressed='true'],
+:root[data-theme='century-blue'] html .design-task-modes button[aria-pressed='true']:hover,
+:root[data-theme='textured-gray'] html .design-task-modes button[aria-pressed='true']:hover,
+:root[data-theme='century-blue'] html .design-category-row button,
+:root[data-theme='textured-gray'] html .design-category-row button{
+  background: var(--emboss-paper);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] html .design-task-modes button:focus-visible,
+:root[data-theme='textured-gray'] html .design-task-modes button:focus-visible,
+:root[data-theme='century-blue'] html .design-category-row button:focus-visible,
+:root[data-theme='textured-gray'] html .design-category-row button:focus-visible{
+  outline: none;
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] html .design-task-modes button:focus-visible:active,
+:root[data-theme='textured-gray'] html .design-task-modes button:focus-visible:active,
+:root[data-theme='century-blue'] html .design-category-row button:focus-visible:active,
+:root[data-theme='textured-gray'] html .design-category-row button:focus-visible:active,
+:root[data-theme='century-blue'] html .design-category-row button[aria-pressed='true'],
+:root[data-theme='textured-gray'] html .design-category-row button[aria-pressed='true']{
+  box-shadow: var(--emboss-inset-sm);
+}
+
+/* 普通会话的快捷键提示在卡片外面，卡片只包输入区。其余形态（首页、画布、展开）保持原样。 */
+:root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]):not([data-expanded]):not([data-new-session]),
+:root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]):not([data-expanded]):not([data-new-session]){
+  position: relative;
+  padding-bottom: 26px;
+}
+
+:root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]):not([data-expanded]):not([data-new-session]) .composer-footnote,
+:root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]):not([data-expanded]):not([data-new-session]) .composer-footnote{
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 0;
+  margin-top: 7px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+:root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]):not([data-expanded]):not([data-new-session]) .composer-footnote > *,
+:root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]):not([data-expanded]):not([data-new-session]) .composer-footnote > *{
+  pointer-events: auto;
+}
+
+
+
+/* 分段按钮选中态要比槽底深一档，否则浅色下和面板糊成一块。 */
+:root[data-theme='century-blue'] .design-canvas-asset-tabs,
+:root[data-theme='textured-gray'] .design-canvas-asset-tabs,
+:root[data-theme='century-blue'] .design-video-mode-tabs,
+:root[data-theme='textured-gray'] .design-video-mode-tabs,
+:root[data-theme='century-blue'] .media-project-view-switch,
+:root[data-theme='textured-gray'] .media-project-view-switch,
+:root[data-theme='century-blue'] .video-watermark-segment,
+:root[data-theme='textured-gray'] .video-watermark-segment{
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-inset-sm);
+}
+
+:root[data-theme='century-blue'] .design-canvas-asset-tabs button[aria-selected='true'],
+:root[data-theme='textured-gray'] .design-canvas-asset-tabs button[aria-selected='true'],
+:root[data-theme='century-blue'] .design-video-mode-tabs button[aria-selected='true'],
+:root[data-theme='textured-gray'] .design-video-mode-tabs button[aria-selected='true'],
+:root[data-theme='century-blue'] .media-project-view-switch button[aria-pressed='true'],
+:root[data-theme='textured-gray'] .media-project-view-switch button[aria-pressed='true'],
+:root[data-theme='century-blue'] .video-watermark-segment button[aria-pressed='true'],
+:root[data-theme='textured-gray'] .video-watermark-segment button[aria-pressed='true']{
+  background: var(--emboss-control);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+/* 画布工具条只让整块底板浮起，内部按钮保持平整；不改变定位和画布节点的装饰。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-global-toolbar,
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar,
+  .design-canvas-navigation-bar
+){
+  --canvas-tool-background: transparent;
+  --canvas-tool-ink: var(--emboss-ink-soft);
+  border-color: transparent;
+  border-radius: 12px;
+  background: var(--emboss-paper);
+  color: var(--emboss-ink);
+  box-shadow: 0 3px 10px color-mix(in oklab, var(--emboss-shade) 45%, transparent);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar
+){
+  padding-block: 3px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-canvas-navigation-bar{
+  gap: 2px;
+  padding: 4px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-global-toolbar-group{
+  position: relative;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-global-toolbar-group + .design-global-toolbar-group::before{
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -4px;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+/* 帮助面板的正文按钮不属于工具条，不能继承这里的控件重置。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-global-toolbar,
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar,
+  .design-canvas-navigation-bar
+)[role='toolbar'] button:not(:where(.design-help-panel button)){
+  border-color: transparent;
+  border-radius: 8px;
+  background: var(--canvas-tool-background);
+  color: var(--canvas-tool-ink);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-global-toolbar,
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar,
+  .design-canvas-navigation-bar
+)[role='toolbar'] button:not(:where(.design-help-panel button)):not(:disabled):is(:hover, :active, [data-popup-open], [data-state='open'], [aria-expanded='true']){
+  --canvas-tool-background: color-mix(in oklab, var(--emboss-ink) 7%, var(--emboss-paper));
+  --canvas-tool-ink: var(--emboss-ink);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-global-toolbar,
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar,
+  .design-canvas-navigation-bar
+)[role='toolbar'] button:not(:where(.design-help-panel button)):not(:disabled):is(.is-active, .design-global-tool-picker, [aria-pressed='true']){
+  --canvas-tool-background: color-mix(in oklab, var(--primary) 16%, var(--emboss-paper));
+  --canvas-tool-ink: var(--primary-text);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar
+)[role='toolbar'] button:is(.design-crop-confirm, .media-project-toolbar-export){
+  --canvas-tool-background: var(--primary);
+  --canvas-tool-ink: var(--primary-foreground);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar
+)[role='toolbar'] button:is(.design-crop-confirm, .media-project-toolbar-export):hover:not(:disabled){
+  --canvas-tool-background: var(--primary-hover);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .design-canvas-global-toolbar,
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar,
+  .design-canvas-navigation-bar
+)[role='toolbar'] button:not(:where(.design-help-panel button)):focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* 属性编辑面板只让整窗浮雕，内部控件平整；不改变原生顶层容器和菜单定位。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog']{
+  border-color: var(--emboss-rim-light);
+  background: var(--emboss-paper);
+  color: var(--emboss-ink);
+  box-shadow: var(--emboss-raise), 0 16px 40px var(--emboss-shade);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] :is(header, footer, fieldset){
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 字体列表选项沿用原有选中底色，不作为面板按钮重置。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] button:not(:where([role='option'], [role='menuitem'])){
+  border-color: var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--emboss-ink);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] button:not(:where(.is-primary, [role='option'], [role='menuitem'])):hover:not(:disabled){
+  background: color-mix(in oklab, var(--emboss-ink) 7%, var(--emboss-paper));
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] header > button{
+  border-color: transparent;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] button.is-primary{
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] button.is-primary:hover:not(:disabled){
+  background: var(--primary-hover);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] button.is-delete{
+  border-color: transparent;
+  color: var(--destructive);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] button:focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* 输入区只由 composer-frame 承载浮雕；侧栏作为一整块导航，不再让每个入口凸起。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame:focus-within,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .new-session-entry .conversation-composer .composer-frame,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .new-session-entry .conversation-composer .composer-frame:focus-within{
+  border-color: transparent;
+  border-radius: 22px;
+  background: var(--emboss-paper);
+  box-shadow: var(--emboss-raise);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .new-session-entry .conversation-composer .composer-frame::before{
+  content: none;
+  animation: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .conversation-composer .composer-frame,
+  .app-sidebar [data-slot='sidebar-inner']
+) :is(button, a),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .conversation-composer .composer-frame,
+  .app-sidebar [data-slot='sidebar-inner']
+) :is(button, a):is(:hover, :active, :focus-visible, :disabled, [aria-expanded='true']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .conversation-composer .composer-frame,
+  .app-sidebar [data-slot='sidebar-inner']
+) :is(button, a):focus-visible:active,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .conversation-composer .composer-frame,
+  .app-sidebar [data-slot='sidebar-inner']
+) :is(button, a):active:not(:disabled){
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a){
+  background: transparent;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(:disabled):is(:hover, [aria-expanded='true']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:disabled):is(:hover, [aria-expanded='true']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button']{
+  background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);
+}
+
+/* 多选条是平面的状态标记，不再叠加明暗浮雕边；不改变行宽和文字位置。 */
+:root[data-theme='century-blue'] .app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected],
+:root[data-theme='textured-gray'] .app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected],
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected]:is(:hover, :active, :focus-visible){
+  background: color-mix(in oklab, var(--primary) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--primary-text);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  .conversation-composer .composer-frame,
+  .app-sidebar [data-slot='sidebar-inner']
+) :is(button, a):focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* 发送保留原有彩色金属圈，只取消按钮本体的浮雕阴影。 */
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame .composer-send:disabled{
+  background: color-mix(in oklab, var(--emboss-ink) 7%, var(--emboss-paper));
+  color: var(--emboss-ink-soft);
+}
+
+/* 首页的任务分段与设计分类也只用浅底表达选中，不给内部按钮另做浮雕。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button:is(:hover, :focus-visible, :active, [aria-pressed='true']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button[aria-pressed='true']:is(:hover, :focus-visible, :active),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button:focus-visible:active{
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button:not(:disabled):hover{
+  background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-task-modes button[aria-pressed='true'],
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-task-modes button[aria-pressed='true']:is(:hover, :focus-visible, :active){
+  background: color-mix(in oklab, var(--primary) 16%, var(--emboss-paper));
+  color: var(--primary-text);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button:focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}

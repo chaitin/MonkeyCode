@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供主区悬浮导航、会话面板与页头、基础控件、音频模态和媒体工程的隔离浏览器验收入口。
+ * [OUTPUT]: 提供普通/设计会话面板对照、主区悬浮导航、基础控件、音频模态和媒体工程的隔离浏览器验收入口。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,9 +14,12 @@ import type { AudioCanvasNode, MediaProjectCanvasNode, MediaProjectClip, MediaPr
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
 import '../src/features/design-canvas/design-canvas.css'
+import '../src/app/emboss.css'
 
 const params = new URLSearchParams(location.search)
-document.documentElement.classList.toggle('dark', params.get('theme') === 'dark')
+const theme = params.get('theme') ?? 'light'
+document.documentElement.dataset.theme = theme
+document.documentElement.classList.toggle('dark', theme === 'dark' || theme === 'textured-gray')
 document.documentElement.dataset.accent = params.get('accent') ?? 'ink'
 const wav = new Uint8Array(44 + 44_100 * 2 * 3)
 const header = new DataView(wav.buffer)
@@ -71,14 +74,15 @@ function HeaderPreview() {
     browser={{ visible: panel === 'browser', toggle: () => setPanel(value => value === 'browser' ? null : 'browser') }}
     workspace={{ visible: panel === 'workspace', toggle: () => setPanel(value => value === 'workspace' ? null : 'workspace') }}
     designChat={params.get('dock') === 'design' ? { visible: true, toggle() {} } : undefined} />
-  const conversation = <div className="chat-page flex h-full min-h-0 flex-col">{header}
+  const content = <>
     <div className="chat-scroll min-h-0 flex-1 overflow-y-auto" data-preview-scroll><div className="chat-column py-6">
       {Array.from({ length: 32 }, (_, index) => <p key={index} className="mb-4 text-sm">滚动验收 {index + 1}：内容在面板内部滚动，页头与草稿区域保持可达。</p>)}
     </div></div>
     <div className="chat-column py-4"><textarea aria-label="验收草稿" defaultValue="保留未发送的文字" className="w-full rounded-lg border border-border p-3 text-sm" /></div>
-  </div>
+  </>
+  const conversation = <div className="chat-page flex h-full min-h-0 flex-col">{header}{content}</div>
   const surface = params.get('dock') === 'design'
-    ? <div className="design-session-body"><div className="design-session-chat">{header}</div></div>
+    ? <div className="chat-page design-chat-page flex h-full min-w-0 flex-1 flex-col"><div className="design-session-body"><div className="design-session-canvas" aria-label="画布面板" /><div className="design-session-chat">{header}{content}</div></div></div>
     : <div className={`workspace-stage${params.get('dock') === 'workspace' ? '' : ' is-single'}`}><div className="workspace-stage-card h-full min-w-0 flex-1">{conversation}</div></div>
   return <div className="flex" style={{ height: '100svh' }}>{surface}</div>
 }

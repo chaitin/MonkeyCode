@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Markdown 正文、流式状态和上层注入的图片/文件访问通道。
- * [OUTPUT]: 受控 Markdown，文件引用经验证后打开，网页链接交给宿主。
+ * [OUTPUT]: 可选择复制的受控 Markdown，文件引用经验证后打开，网页链接交给宿主。
  * [POS]: 共享正文渲染入口；原始 HTML 保留为文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -161,7 +161,7 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
   }, [])
 
   return (
-    <div className={cn('markdown', variant === 'chat' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} data-streaming={streaming || undefined} onClick={onClick}>
+    <div className={cn('markdown select-text', variant === 'chat' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} data-streaming={streaming || undefined} onClick={onClick}>
       <MarkdownImageContext.Provider value={images ?? null}>
       <MarkdownFileContext.Provider value={files ?? null}>
         <CompactCodeBlocksContext.Provider value={variant === 'chat'}>

@@ -1,10 +1,10 @@
-// 本地交互验收夹具：真实组件与 ACP 传输，示例数据；不连接账号、模型或计费服务。
+// 本地交互验收夹具：真实组件、ACP 与桌面账号代理共享示例应答；不连接账号、模型或计费服务。
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { createBrowserHost } from '@monkeyai/host-bridge'
+import { createBrowserHost, type AccountRequestMethod, type AccountResponse } from '@monkeyai/host-bridge'
 import type { BillingOverview, CreditEntry, CreditEntriesQuery } from '@monkeyai/protocol'
 import '../src/app/styles.css'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
@@ -20,7 +20,7 @@ const entries: CreditEntry[] = Array.from({ length: 23 }, (_, index) => ({ id: `
   item_name: index === 0 ? '团队通用模型' : index % 2 ? '文档检索' : '团队推理模型', category: index % 2 ? 'tool' : 'model', entry_type: index === 2 ? 'refund' : 'charge',
   credit_delta: index === 2 ? '0.48' : index === 1 ? '-0.000125' : '-1.48', balance_after: '12480.52', mode: 'local', occurred_at: new Date(now.getTime() - index * 3600000).toISOString(),
 }))
-installPreviewRuntime(request => {
+const previewRequest = (request: { method: string; params: unknown }) => {
   if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
   if (request.method === '_monkeyai/projects/list') return []
   if (request.method === '_monkeyai/billing/account') return ['unauthorized', 'unsupported', 'unavailable'].includes(scenario) ? { data: null, error: scenario } : { data: { ...data, fetchedAt: new Date().toISOString() }, error: null }
@@ -30,8 +30,11 @@ installPreviewRuntime(request => {
     return { data: { items: rows.slice(((query.page ?? 1) - 1) * 20, (query.page ?? 1) * 20), total: rows.length, page: query.page ?? 1, page_size: 20 }, error: null }
   }
   return {}
-})
-window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
+}
+installPreviewRuntime(previewRequest)
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
+  accountRequest: async <T>(method: AccountRequestMethod, params: unknown): Promise<AccountResponse<T>> => ({ result: previewRequest({ method, params }) as T }),
+}
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
 if (params.has('dark')) document.documentElement.classList.add('dark')

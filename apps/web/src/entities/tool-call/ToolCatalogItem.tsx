@@ -1,6 +1,6 @@
 /**
  * [INPUT]: MCP 目录的原始工具名和说明。
- * [OUTPUT]: 单行目录项，展开后查看或复制完整标识、阅读原始说明。
+ * [OUTPUT]: 禁选的单行目录项，展开后可选择复制完整标识和原始说明。
  * [POS]: 凭证工具列表和本机连接测试共用，不推测工具的中文名称。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ export function ToolCatalogItem({ name, description }: { name: string; descripti
   return (
     <details className="tool-catalog-item">
       <summary><ToolName name={name} /><HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" /></summary>
-      <div className="tool-catalog-body">
+      <div className="tool-catalog-body select-text">
         <div><code className="tool-full-name" tabIndex={0} title={name}>{name}</code><ToolCopyButton text={name} label={t('tools.copyName')} /></div>
         {description && <p>{description}</p>}
       </div>

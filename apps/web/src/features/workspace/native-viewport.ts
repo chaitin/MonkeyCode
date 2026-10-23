@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 DOM 布局、含祖先透明度的计算样式和命中测试；使用宿主的 BrowserBounds 契约。
- * [OUTPUT]: 导出含 Toast 的遮挡来源、命中规则、动画目标筛选与原生视图边界计算。
+ * [OUTPUT]: 导出含 Toast 的遮挡来源、命中规则、动画目标筛选与穿透嵌套面板的原生视图圆角边界。
  * [POS]: workspace 原生视图的几何判断；供 NativeViewport 同步遮挡和裁切边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -101,9 +101,8 @@ export function nativeViewportBounds(viewport: HTMLElement): BrowserBounds {
     if (bar.height > 0 && top < bar.bottom) top = bar.bottom
   }
   if (bottom < top) bottom = top
-  const panel = viewport.closest<HTMLElement>(PANEL)
   let radius = 0
-  if (panel) {
+  for (let panel = viewport.closest<HTMLElement>(PANEL); panel; panel = panel.parentElement?.closest<HTMLElement>(PANEL) ?? null) {
     const box = panel.getBoundingClientRect()
     const style = getComputedStyle(panel)
     const corner = Math.max(cssPx(style.borderTopLeftRadius), cssPx(style.borderTopRightRadius), cssPx(style.borderBottomRightRadius), cssPx(style.borderBottomLeftRadius), cssPx(style.borderRadius))
@@ -114,7 +113,7 @@ export function nativeViewportBounds(viewport: HTMLElement): BrowserBounds {
       (near(rect.right, box.right) && near(bottom, box.bottom)) ||
       (near(rect.left, box.left) && near(bottom, box.bottom))
     )
-    if (touches) radius = corner
+    if (touches) radius = Math.max(radius, corner)
   }
   return { x: rect.left, y: top, width: rect.width, height: bottom - top, radius }
 }

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景；支持主题、语言、侧栏及 devices/device=win 合成设备。
- * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，偏好保存在页面内存。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景；支持主题、语言、侧栏及合成设备，background 启用真实主题与偏好恢复。
+ * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, Fragment, useState } from 'react'
@@ -10,7 +10,7 @@ import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, type ChatModelListing, type DeviceTarget, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type ChatModelListing, type DeviceTarget, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types'
 import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
@@ -18,6 +18,7 @@ import '../src/shared/ui/activity.css'
 import { applyWindowChrome } from '../src/app/window-chrome'
 
 const params = new URLSearchParams(location.search)
+if (params.has('background')) installPreviewCapability(DESIGN_UI_MCP_NAME, () => ({}))
 installPreviewRuntime(request => {
   if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
   if (request.method.includes('/billing/')) return { data: null, error: 'unsupported' }
@@ -58,6 +59,12 @@ await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
 if (params.has('dark')) document.documentElement.classList.add('dark')
 // 预览不挂 ThemeProvider，主题色和明暗一样直接写到根元素上；认不出的参数退回墨色，偏好里也记一份
 const { ACCENTS, usePrefs: previewPrefs } = await import('../src/shared/prefs/store')
+if (params.has('background')) {
+  await previewPrefs.getState().hydrate()
+  await import('../src/app/emboss.css')
+  const theme = params.get('theme')
+  if (['light', 'dark', 'century-blue', 'textured-gray', 'system'].includes(theme ?? '')) previewPrefs.setState({ theme: theme as import('../src/shared/prefs/store').Theme })
+}
 const accent = ACCENTS.find(id => id === params.get('accent')) ?? 'ink'
 previewPrefs.setState({ accent })
 document.documentElement.dataset.accent = accent
@@ -155,6 +162,16 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
     setMode: async (_id, mode) => updateView({ mode }),
     cancel: async () => updateView({ status: 'idle' }),
     queue: async request => {
+      if (request.action === 'move') {
+        const current = useSessions.getState().views[view.id]!
+        const messages = [...current.queue!.messages]
+        const index = messages.findIndex(message => message.id === request.id)
+        if (index < 0) return
+        const [message] = messages.splice(index, 1)
+        const before = messages.findIndex(message => message.id === request.beforeId)
+        messages.splice(before < 0 ? messages.length : before, 0, message!)
+        updateView({ queue: { ...current.queue!, messages } })
+      }
       if (request.action === 'remove') {
         const current = useSessions.getState().views[view.id]!
         updateView({ queue: { ...current.queue!, messages: current.queue!.messages.filter(message => message.id !== request.id) } })
@@ -184,4 +201,7 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
   initialEntries = [scene === 'home' ? '/' : '/sessions/preview-session']
 }
 const router = createMemoryRouter(routes, { initialEntries })
-createRoot(document.getElementById('root')!).render(createElement(Fragment, null, createElement('div', { className: 'app-titlebar', 'aria-hidden': true }), createElement(TooltipProvider, null, createElement(RouterProvider, { router }))))
+const content = createElement(Fragment, null, createElement('div', { className: 'app-titlebar', 'aria-hidden': true }), createElement(TooltipProvider, null, createElement(RouterProvider, { router })))
+const { ThemeProvider } = params.has('background') ? await import('../src/shared/theme/ThemeProvider') : { ThemeProvider: null }
+const { Toaster } = params.has('background') ? await import('@monkeyai/ui/components/sonner') : { Toaster: null }
+createRoot(document.getElementById('root')!).render(ThemeProvider && Toaster ? createElement(ThemeProvider, null, content, createElement(Toaster)) : content)

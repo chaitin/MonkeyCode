@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器操作与产物服务、工具投影和界面组件。
- * [OUTPUT]: 提供浏览器工具详情及操作结果展示。
+ * [OUTPUT]: 提供浏览器工具详情；结果、地址、参数、快照和错误保留文字选择。
  * [POS]: 浏览器工具专用渲染器；快照与截图按需读取，保留服务端产物身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -84,16 +84,16 @@ function BrowserResearchDetails({ results }: { results: ResearchResult[] }) {
     </div>
     {results.length ? <ol className="browser-research-groups">
       {results.map((result, index) => <li key={`${result.query}/${index}`} className="browser-research-group">
-        <div className="browser-research-query"><HugeiconsIcon icon={Globe02Icon} size={15} aria-hidden="true" /><span>{result.query}</span></div>
+        <div className="browser-research-query"><HugeiconsIcon icon={Globe02Icon} size={15} aria-hidden="true" /><span className="select-text">{result.query}</span></div>
         {result.page && <div className="browser-research-page browser-research-source" title={result.page.url}>
           <span className="browser-research-site" aria-hidden="true"><HugeiconsIcon icon={Tick02Icon} size={12} /></span>
-          <span className="browser-research-hit-text"><strong>{result.page.title}</strong>{hostname(result.page.url) && <small>{hostname(result.page.url)}</small>}</span>
+          <span className="browser-research-hit-text select-text"><strong>{result.page.title}</strong>{hostname(result.page.url) && <small>{hostname(result.page.url)}</small>}</span>
           <span className="browser-research-source-label">{t('browserControl.researchSourceRead')}</span>
         </div>}
         {result.hits.length ? <ul className="browser-research-hits">
           {result.hits.slice(0, 3).map((hit, hitIndex) => <li key={`${hit.url}/${hitIndex}`} title={hit.url}>
             <span className="browser-research-site" aria-hidden="true"><HugeiconsIcon icon={LinkSquare01Icon} size={12} /></span>
-            <span className="browser-research-hit-text"><strong>{hit.title}</strong>{hostname(hit.url) && <small>{hostname(hit.url)}</small>}</span>
+            <span className="browser-research-hit-text select-text"><strong>{hit.title}</strong>{hostname(hit.url) && <small>{hostname(hit.url)}</small>}</span>
           </li>)}
         </ul> : !result.page && <p className="tool-empty">{t('browserControl.noResearchResults')}</p>}
       </li>)}
@@ -109,7 +109,7 @@ function BrowserReadDetails({ page }: { page: ReadPage }) {
     <div className="browser-research-heading"><HugeiconsIcon icon={Tick02Icon} size={14} aria-hidden="true" /><span>{t('browserControl.researchPageRead')}</span></div>
     <div className="browser-research-page browser-read-page" title={page.url}>
       <span className="browser-research-site" aria-hidden="true"><HugeiconsIcon icon={Globe02Icon} size={12} /></span>
-      <span className="browser-research-hit-text"><strong>{title || host || page.url}</strong>{title && host && <small>{host}</small>}</span>
+      <span className="browser-research-hit-text select-text"><strong>{title || host || page.url}</strong>{title && host && <small>{host}</small>}</span>
       <span className="browser-read-length">{t('browserControl.textLength', { count: page.text.length })}</span>
     </div>
   </div>
@@ -162,22 +162,22 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
   return <div className="execution-tool-details">
     {!research && !openedPage && <div className="tool-details-heading"><span>{t('browserControl.history')}</span><code>{call.name}</code></div>}
     {operation ? <>
-      {!!fields.length && !research && !openedPage && <dl className="tool-fields">{fields.map(([key, value]) => <div key={key}><dt>{t('browserControl.fields.' + key, { defaultValue: key })}</dt><dd title={describe(value)}>{describe(value)}</dd></div>)}</dl>}
-      {operation.page && <dl className="tool-fields"><div><dt>URL</dt><dd>{operation.page.url}</dd></div><div><dt>{t('tools.fields.name')}</dt><dd>{operation.page.title}</dd></div></dl>}
+      {!!fields.length && !research && !openedPage && <dl className="tool-fields [&_dd]:select-text">{fields.map(([key, value]) => <div key={key}><dt>{t('browserControl.fields.' + key, { defaultValue: key })}</dt><dd title={describe(value)}>{describe(value)}</dd></div>)}</dl>}
+      {operation.page && <dl className="tool-fields [&_dd]:select-text"><div><dt>URL</dt><dd>{operation.page.url}</dd></div><div><dt>{t('tools.fields.name')}</dt><dd>{operation.page.title}</dd></div></dl>}
       {tabs && (tabs.length ? <ul className="flex flex-col gap-2">{tabs.map(tab => <li key={tab.id} className="min-w-0">
-        <p className="truncate text-sm">{tab.title || tab.url}</p>
-        <p className="truncate text-xs text-muted-foreground">{tab.url}</p>
+        <p className="truncate text-sm select-text">{tab.title || tab.url}</p>
+        <p className="truncate text-xs text-muted-foreground select-text">{tab.url}</p>
         <p className="text-xs text-muted-foreground">{t('browserControl.state.' + tab.state)}</p>
       </li>)}</ul> : <p className="text-xs text-muted-foreground">{t('browserControl.noTabs')}</p>)}
       {research && <BrowserResearchDetails results={research} />}
       {openedPage && <BrowserReadDetails page={openedPage} />}
-      {data && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">{data}</pre>}
-      {operation.error && <p className="text-sm text-destructive" role="status">{t('browserControl.errors.' + operation.error.code, { defaultValue: operation.error.recovery || t('browserControl.failure') })}</p>}
+      {data && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{data}</pre>}
+      {operation.error && <p className="text-sm text-destructive select-text" role="status">{t('browserControl.errors.' + operation.error.code, { defaultValue: operation.error.recovery || t('browserControl.failure') })}</p>}
       <div className="flex flex-wrap gap-2">{operation.artifacts?.map(item => <Button key={item.id} variant="outline" size="sm" disabled={loading} onClick={() => onLoad?.(item.id)}>{t(item.kind === 'screenshot' ? 'browserControl.screenshot' : 'browserControl.snapshot')}</Button>)}</div>
       {artifact?.kind === 'screenshot' && <img className="max-h-[32rem] w-full rounded-md border object-contain" src={'data:image/jpeg;base64,' + artifact.data} alt={operation.page?.title ?? t('browserControl.screenshot')} />}
-      {snapshot && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">{snapshot}</pre>}
+      {snapshot && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{snapshot}</pre>}
       {error && <p className="text-xs text-muted-foreground">{t('browserControl.expired')}</p>}
       {loading && <p className="text-xs text-muted-foreground" role="status">{t('browserControl.loading')}</p>}
-    </> : research ? <BrowserResearchDetails results={research} /> : openedPage ? <BrowserReadDetails page={openedPage} /> : call.output ? <pre className="whitespace-pre-wrap break-words text-xs">{call.output}</pre> : null}
+    </> : research ? <BrowserResearchDetails results={research} /> : openedPage ? <BrowserReadDetails page={openedPage} /> : call.output ? <pre className="whitespace-pre-wrap break-words text-xs select-text">{call.output}</pre> : null}
   </div>
 }

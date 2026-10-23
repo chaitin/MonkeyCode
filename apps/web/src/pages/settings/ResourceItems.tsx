@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的专家详情、Markdown 展示与只读资源弹窗。
- * [OUTPUT]: 导出 ExpertDetails，展示专家指令、技能、规则和连接器依赖。
+ * [OUTPUT]: 导出 ExpertDetails，展示可选择复制的专家指令、技能、规则和连接器依赖正文。
  * [POS]: 设置专家的只读预览；数据来自可见资源接口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -66,7 +66,7 @@ export function ExpertDetails({ expert, onClose }: { expert: ServerExpert; onClo
           <dd>{details.default_model_id ? models.find(model => model.id === details.default_model_id)?.display_name ?? t('settings.experts.unavailableDependency', { id: details.default_model_id }) : t('settings.experts.followDefault')}</dd>
         </div>}
       </dl>
-      {issues.length > 0 && <div role="status" className="space-y-1 rounded-md border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+      {issues.length > 0 && <div role="status" className="space-y-1 rounded-md border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive select-text">
         {issues.map(issue => <p key={issue}>{issue}</p>)}
       </div>}
       <section className="space-y-3">
@@ -81,19 +81,19 @@ export function ExpertDetails({ expert, onClose }: { expert: ServerExpert; onClo
             {rule.required && <Badge variant="secondary">{t('settings.rules.required')}</Badge>}
             <HugeiconsIcon icon={ArrowDown01Icon} className="size-4 shrink-0" />
           </CollapsibleTrigger>
-          <CollapsibleContent className="border-t p-3"><div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{rule.content}</div></CollapsibleContent>
+          <CollapsibleContent className="border-t p-3"><div className="whitespace-pre-wrap break-words text-sm leading-relaxed select-text">{rule.content}</div></CollapsibleContent>
         </Collapsible>)}</div> : <p className="text-sm text-muted-foreground">{t('settings.experts.noLinkedRules')}</p>}
       </section>
       <section className="space-y-3">
         <h3 className="text-sm font-medium">{t('settings.sections.skills')}</h3>
         {details.skills.length ? <ItemGroup className="gap-2">{details.skills.map(skill => <Item key={skill.id} variant="outline" size="sm">
-          <ItemContent className="min-w-0"><ItemTitle>{skill.name}</ItemTitle>{skill.description && <ItemDescription>{skill.description}</ItemDescription>}</ItemContent>
+          <ItemContent className="min-w-0 select-text"><ItemTitle>{skill.name}</ItemTitle>{skill.description && <ItemDescription>{skill.description}</ItemDescription>}</ItemContent>
         </Item>)}</ItemGroup> : <p className="text-sm text-muted-foreground">{t('settings.experts.noLinkedSkills')}</p>}
       </section>
       <section className="space-y-3">
         <h3 className="text-sm font-medium">{t('settings.sections.tools')}</h3>
         {details.connectors.length ? <ItemGroup className="gap-2">{details.connectors.map(connector => <Item key={connector.id} variant="outline" size="sm">
-          <ItemContent className="min-w-0">
+          <ItemContent className="min-w-0 select-text">
             <ItemTitle>{connector.name}{connector.required && <Badge variant="secondary">{t('settings.experts.requiredConnection')}</Badge>}</ItemTitle>
             {connector.tool_allowlist.length > 0 && <ItemDescription>{t('settings.liveResources.whitelist')}：{connector.tool_allowlist.join(', ')}</ItemDescription>}
             {connector.tool_denylist.length > 0 && <ItemDescription>{t('settings.liveResources.blacklist')}：{connector.tool_denylist.join(', ')}</ItemDescription>}

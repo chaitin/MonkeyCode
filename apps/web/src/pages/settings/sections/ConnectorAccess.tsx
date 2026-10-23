@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及宿主的外部浏览器入口。
- * [OUTPUT]: 提供凭证配置、授权与单行工具目录；完整名称和说明按需展开。
+ * [OUTPUT]: 提供凭证配置、授权与单行工具目录；完整名称和说明按需展开，凭证错误可选择复制。
  * [POS]: 连接器分区的访问配置界面；请求头与 OAuth 共用服务端凭证目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -117,7 +117,7 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
           <div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">{chosen ? t('settings.credentials.toolsFor', { name: chosen.name }) : t('settings.tools.availableTools')}</p>
             {current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || enabling || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>}
           </div>
-          {chosen?.last_error && <p className="text-xs text-destructive">{chosen.last_error}</p>}
+          {chosen?.last_error && <p className="text-xs text-destructive select-text">{chosen.last_error}</p>}
           <ConnectorTools key={selected} id={connector.id} credentialId={independent ? selected : undefined} revision={`${retry}:${chosen?.revision}:${chosen?.config_revision}:${fingerprint}:${current.tools_version}`} />
         </div>}
         {Boolean(enableError) && <p role="alert" className="text-sm text-destructive">{errorMessage(enableError)}</p>}

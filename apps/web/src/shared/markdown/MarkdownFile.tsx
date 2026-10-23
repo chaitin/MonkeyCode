@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Markdown 节点和上层注入的会话文件验证/打开通道。
- * [OUTPUT]: 未确认的自动推断保持原文；显式或已验证引用暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
+ * [OUTPUT]: 未确认的自动推断保持原文；显式或已验证引用可选择复制，暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
  * [POS]: 共享 Markdown 文件呈现，不依赖会话或工作区 store。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -71,7 +71,7 @@ export function FileReference({ candidate, inferred = false, initialResult, onRe
   // Never offer speculative links; previously verified files can retry a transient failure.
   if (inferred && result?.status !== 'resolved' && !(result?.status === 'unavailable' && currentSnapshot?.verified)) return <>{content}</>
   if (result?.status !== 'resolved' && result?.status !== 'unavailable') return <span className="markdown-file-reference" data-file-status={status} title={title} aria-busy={status === 'checking' || undefined}>{content}</span>
-  return <button type="button" className="markdown-file-reference" data-file-status={status} title={title} aria-label={`${label}: ${candidate.path}`} aria-busy={opening || undefined} aria-disabled={opening || undefined} onClick={() => void activate()}>{content}</button>
+  return <button type="button" className="markdown-file-reference select-text" data-file-status={status} title={title} aria-label={`${label}: ${candidate.path}`} aria-busy={opening || undefined} aria-disabled={opening || undefined} onClick={() => void activate()}>{content}</button>
 }
 
 export function MarkdownInlineCode(props: ComponentProps<typeof InlineCodeNode>) {

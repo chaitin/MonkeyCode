@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 提供普通任务与设计任务的新建会话页面，响应新建操作聚焦输入框，按任务类型展示设计资源，并同步提交所选项目身份与目录。
+ * [OUTPUT]: 提供普通任务与设计任务的新建会话页面，响应新建操作聚焦输入框，按任务类型展示设计资源，不再展示未开放的灵感模板入口，并同步提交所选项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,7 +36,7 @@ import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
-import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, DesignTaskPicker, InspirationGuide, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
+import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, DesignTaskPicker, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
 import './home.css'
 
 const genericDesignTask = (): DesignTaskSelection => ({
@@ -270,8 +270,6 @@ export function HomePage() {
             </Button>
           )}
         </section>
-
-        {designMode && <InspirationGuide />}
 
         {design && designPrimary && designCategory && <DesignExamples
           value={design}

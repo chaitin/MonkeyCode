@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主账号与偏好、窗口标题栏布局、语言资源、路由和全局 Provider。
- * [OUTPUT]: 挂载 Web 界面，并提供 renderStartupFailure 展示启动失败与重试入口。
+ * [OUTPUT]: 挂载 Web 界面，并提供 renderStartupFailure 展示启动失败与重试入口。浮雕外观在共享样式之后引入。
  * [POS]: app 启动入口；先保留原生按钮空间并接线状态，再读取宿主数据、初始化语言和渲染页面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import { usePrefs } from '@/shared/prefs/store'
 import { host, initializeWindowTarget } from '@/services/host'
 import { applyWindowChrome } from './window-chrome'
 import './styles.css'
+import './emboss.css'
 
 const container = () => document.getElementById('root')!
 

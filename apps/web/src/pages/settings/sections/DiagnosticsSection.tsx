@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主诊断接口、会话连接状态和设置投影。
- * [OUTPUT]: 提供 DiagnosticsSection，展示环境信息、运行状态及日志目录入口。
+ * [OUTPUT]: 提供 DiagnosticsSection，环境信息和路径值可复制，运行状态与日志目录入口保持原行为。
  * [POS]: 设置页的诊断分区；日志由宿主落盘，页面读取位置并提供复制和定位动作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ function StatusRow({ label, children }: { label: string; children: ReactNode }) 
   return (
     <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-6">
       <dt className="w-28 shrink-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 flex-1 text-sm">{children}</dd>
+      <dd className="min-w-0 flex-1 text-sm select-text">{children}</dd>
     </div>
   )
 }
@@ -192,7 +192,7 @@ export function DiagnosticsSection() {
             {versions.map(([label, value]) => (
               <div key={label} className="min-w-0 space-y-1">
                 <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="break-all font-mono text-xs">{value || '-'}</dd>
+                <dd className="break-all font-mono text-xs select-text">{value || '-'}</dd>
               </div>
             ))}
           </dl>

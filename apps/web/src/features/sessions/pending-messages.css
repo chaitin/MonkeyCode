@@ -1,7 +1,7 @@
 .pending-messages {
   width: 100%; min-width: 0; padding: 9px 10px 7px;
   border-bottom: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent);
-  color: var(--foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); cursor: default; user-select: text;
+  color: var(--foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); cursor: default;
 }
 .pending-header { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 0 4px 3px; }
 .pending-title { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; padding: 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); cursor: pointer; }
@@ -19,7 +19,7 @@
 .pending-item:hover .pending-grip, .pending-item:focus-within .pending-grip { opacity: .75; }
 .pending-content { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; }
 .pending-content > .pending-state { flex-shrink: 0; white-space: nowrap; }
-.pending-text { flex: 0 1 auto; min-width: 0; overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; line-height: 22px; }
+.pending-text { flex: 0 1 auto; min-width: 0; overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; line-height: 22px; user-select: text; }
 .pending-files { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .pending-text + .pending-files { max-width: 50%; }
 .pending-files > span, .pending-files > .attachment-image[data-variant='chip'] { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; max-width: 160px; height: 19px; border-radius: 4px; padding: 0 5px; background: var(--muted); color: var(--muted-foreground); font-size: var(--text-xs); line-height: 19px; }

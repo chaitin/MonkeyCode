@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 真实 HTML 层编辑器、生产样式与本机 Chromium，持久化调用使用隔离替身。
- * [OUTPUT]: 验证文字、图片、背景、容器参数在保存前即时生效，以及取消恢复和真实下拉交互。
+ * [OUTPUT]: 验证即时预览/保存/取消，以及双浮雕主题的整窗浮雕、平整按钮、焦点和顶层下拉定位。
  * [POS]: node apps/web/test/html-element-editor.browser.mjs；不连接账号或修改真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,18 +15,23 @@ const { createServer } = require('vite')
 const { chromium } = require('playwright')
 const web = fileURLToPath(new URL('../', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-html-editor-'))
-const source = '<!doctype html><html><body><section id="layout" style="padding:20px;background:#eee"><h1 id="title">即时预览</h1><img id="image" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2280%22%3E%3Crect width=%22120%22 height=%2280%22 fill=%22orange%22/%3E%3C/svg%3E" style="width:120px;height:80px;object-fit:cover"><div id="background" style="width:120px;height:80px;background-image:linear-gradient(red,blue);background-size:cover">背景</div></section></body></html>'
+const source = '<!doctype html><html><body><section id="layout" style="padding:20px;background:#eee"><h1 id="title">即时预览</h1><p id="paragraph" style="color:#c44c2b;font-size:32px">让设计回归内容</p><img id="image" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2280%22%3E%3Crect width=%22120%22 height=%2280%22 fill=%22orange%22/%3E%3C/svg%3E" style="width:120px;height:80px;object-fit:cover"><div id="background" style="width:120px;height:80px;background-image:linear-gradient(red,blue);background-size:cover">背景</div></section></body></html>'
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { HtmlElementEditor } from '/src/features/design-canvas/HtmlElementEditor.tsx';
 import '/src/app/styles.css';
 import '/src/features/design-canvas/design-canvas.css';
+import '/src/app/emboss.css';
+import { ThemeProvider } from '/src/shared/theme/ThemeProvider.tsx';
+import { usePrefs } from '/src/shared/prefs/store.ts';
+usePrefs.setState({ theme: new URLSearchParams(location.search).get('theme') || 'light' });
+document.body.style.background = 'var(--emboss-surface, var(--background))';
 window.requests = [];
-createRoot(document.getElementById('root')).render(React.createElement(HtmlElementEditor, {
+createRoot(document.getElementById('root')).render(React.createElement(ThemeProvider, null, React.createElement(HtmlElementEditor, {
   sessionId: 'preview', nodeId: 'html', content: ${JSON.stringify(source)}, rawContent: ${JSON.stringify(source)},
   frameStyle: {width:600,height:600,border:0}, onDone() {}
-}));`
+})));`
 const mocks = `export const DESIGN_MEDIA_TIMEOUT_MS = 600000;
 export const designCall = async (name, params) => { window.requests.push({name, params}); return {}; };
 export const host = {kind: 'electron', listFonts: async () => []};
@@ -68,6 +73,7 @@ try {
   const computed = (id, property) => frame.locator(`#${id}`).evaluate((element, property) => getComputedStyle(element)[property], property)
   const choose = async (label, text) => {
     await panel.getByRole('combobox', { name: label, exact: true }).click()
+    const popup = await page.locator('.canvas-select-menu[data-open]').elementHandle()
     const option = page.locator('.canvas-select-menu[data-open]').getByRole('option', { name: text, exact: true })
     try { await option.click() }
     catch (error) {
@@ -83,7 +89,7 @@ try {
       console.log(`失败截图目录：${output}`)
       throw error
     }
-    await page.locator('.canvas-select-menu[data-open]').waitFor({ state: 'hidden' })
+    await popup.waitForElementState('hidden')
   }
   await frame.locator('#title').click()
   const header = panel.locator('header')
@@ -136,8 +142,77 @@ try {
   await page.waitForFunction(() => window.requests.length === 1)
   await panel.getByRole('button', { name: '取消', exact: true }).click()
   assert.equal(await computed('layout', 'display'), 'flex', '保存后取消保留已提交样式')
+  const css = readFileSync(join(web, 'src/app/emboss.css'), 'utf8')
+  const marker = css.indexOf('/* 属性编辑面板只让整窗浮雕')
+  assert.ok(marker >= 0)
+  const previousCss = css.slice(0, marker)
+  const setCss = async value => {
+    await page.evaluate(value => { document.querySelector('style[data-vite-dev-id$="/app/emboss.css"]').textContent = value }, value)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.evaluate(() => Promise.all(document.querySelector('.html-element-editor').getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))))
+  }
+  const appearance = locator => locator.evaluate(el => { const s = getComputedStyle(el); return { shadow: s.boxShadow, background: s.backgroundColor, color: s.color, radius: s.borderRadius } })
+  const assertContained = async locator => {
+    const box = await locator.boundingBox(), size = page.viewportSize()
+    assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width + 1 && box.y + box.height <= size.height + 1, '面板及下拉选项不能越过窗口')
+  }
+  for (const theme of ['century-blue', 'textured-gray']) for (const width of [1200, 480]) {
+    await page.setViewportSize({ width, height: 866 })
+    await page.goto(new URL(`/__html_editor.html?theme=${theme}`, server.resolvedUrls.local[0]).href)
+    await frame.locator('#paragraph').click()
+    await panel.waitFor()
+    await setCss(previousCss)
+    const before = await panel.boundingBox()
+    await setCss(css)
+    assert.deepEqual(await panel.boundingBox(), before, '不能改变面板的位置和尺寸')
+    await assertContained(panel)
+    assert.ok((await appearance(panel)).shadow.includes('inset'), '整窗应保留主题浮雕边缘')
+    for (const button of await panel.locator('button').all()) assert.equal((await appearance(button)).shadow, 'none', '内部按钮和下拉入口不能单独凸起')
+    for (const part of await panel.locator('header,footer,fieldset').all()) assert.equal((await appearance(part)).shadow, 'none', '内部区域不叠加浮雕')
+    const cancel = panel.getByRole('button', { name: '取消', exact: true })
+    await page.keyboard.press('Tab'); await cancel.focus()
+    assert.equal(await cancel.evaluate(el => getComputedStyle(el).outlineWidth), '2px', '键盘焦点清晰可见')
+    const normal = await appearance(cancel)
+    const save = panel.getByRole('button', { name: '保存', exact: true })
+    assert.notEqual((await appearance(save)).background, normal.background, '保存保留实心主色')
+    assert.notEqual((await appearance(panel.getByRole('button', { name: '删除组件' }))).color, normal.color, '删除保留危险提示')
+    await choose('类型', 'Flex')
+    await choose('方向', '垂直')
+    assert.equal(await computed('paragraph', 'display'), 'flex')
+    assert.equal(await computed('paragraph', 'flexDirection'), 'column')
+    const align = panel.getByRole('combobox', { name: '对齐', exact: true })
+    await align.click()
+    const menu = page.locator('.canvas-select-menu[data-open]')
+    await menu.waitFor(); await assertContained(menu)
+    assert.equal(await menu.evaluate(el => el.closest('.html-element-editor')?.matches(':popover-open')), true, '下拉仍在原生顶层面板内')
+    assert.equal((await appearance(align)).shadow, 'none', '展开态也保持平整')
+    const popup = await menu.elementHandle()
+    await menu.getByRole('option', { name: '居中', exact: true }).click()
+    await popup.waitForElementState('hidden')
+    assert.equal(await computed('paragraph', 'alignItems'), 'center')
+    await page.mouse.move(0, 0); await cancel.evaluate(el => el.blur())
+    await page.screenshot({ path: join(output, `${theme}-${width}.png`) })
+    await save.click(); await page.waitForFunction(() => window.requests.length === 1)
+    await cancel.click()
+    assert.equal(await computed('paragraph', 'display'), 'flex', '平整按钮仍能保存')
+    await frame.locator('#image').click()
+    for (const name of ['消除背景', '修复', '高清']) {
+      const button = panel.getByRole('button', { name, exact: true })
+      assert.equal(await button.isDisabled(), true, '内联图片的不可用操作保持禁用')
+      assert.equal((await appearance(button)).shadow, 'none')
+      assert.ok(Number(await button.evaluate(el => getComputedStyle(el).opacity)) < 1)
+    }
+    await panel.getByRole('button', { name: '关闭属性编辑' }).click()
+  }
+  for (const theme of ['light', 'dark']) {
+    await page.goto(new URL(`/__html_editor.html?theme=${theme}`, server.resolvedUrls.local[0]).href)
+    await frame.locator('#title').click(); await panel.waitFor()
+    const sample = async () => Promise.all([panel, ...await panel.locator('button').all()].map(appearance))
+    await setCss(previousCss); const before = await sample()
+    await setCss(css); assert.deepEqual(await sample(), before, '基础深浅主题不受影响')
+  }
   assert.deepEqual(errors, [])
-  console.log(`HTML 文字、图片、背景、容器即时预览与保存/取消通过；截图目录：${output}`)
+  console.log(`通过：即时预览/保存/取消、双主题桌面及窄窗整窗浮雕、平整按钮、禁用/焦点/主操作、原生顶层下拉与位置保持，基础主题隔离；截图目录：${output}`)
 } finally {
   await browser?.close()
   await server.close()

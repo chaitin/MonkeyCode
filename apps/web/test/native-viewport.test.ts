@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、JSDOM 与 native-viewport 的遮挡和边界判断。
- * [OUTPUT]: 验证弹窗和 Toast 遮挡来源、动画目标筛选、透明节点过滤和原生视图裁切。
+ * [OUTPUT]: 验证弹窗和 Toast 遮挡来源、动画目标筛选、透明节点过滤和嵌套面板圆角裁切。
  * [POS]: web/test 中的原生预览几何回归；组件生命周期由 session-results.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -145,6 +145,31 @@ test('motion tracking covers overlays and their ancestors but skips unrelated an
   for (const selector of ['#spinner', 'footer']) {
     assert.equal(nativeViewportMotionTarget(document.querySelector(selector)!, viewport), false, selector)
   }
+})
+
+test('nested square workspace panels do not hide an outer rounded preview corner', t => {
+  const dom = new JSDOM('<!doctype html><body><div class="design-session-canvas"><aside class="workspace-panel"><div id="viewport"></div></aside></div></body>')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous); else Reflect.deleteProperty(globalThis, 'getComputedStyle'); dom.window.close() })
+  const outer = dom.window.document.querySelector('.design-session-canvas') as HTMLElement
+  const inner = dom.window.document.querySelector('.workspace-panel') as HTMLElement
+  const viewport = dom.window.document.querySelector('#viewport') as HTMLElement
+  outer.getBoundingClientRect = inner.getBoundingClientRect = () => new dom.window.DOMRect(8, 8, 800, 600)
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(9, 100, 798, 507)
+  for (const radius of [14, 22]) {
+    outer.style.borderRadius = `${radius}px`
+    assert.equal(nativeViewportBounds(viewport).radius, radius, '矩形内层不能遮住真正的外层圆角')
+    inner.style.borderRadius = '6px'
+    assert.equal(nativeViewportBounds(viewport).radius, radius, '内外同时贴角时保留较大的裁切范围')
+    inner.style.borderRadius = ''
+  }
+  inner.style.borderRadius = '10px'
+  inner.getBoundingClientRect = () => new dom.window.DOMRect(108, 108, 600, 400)
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(109, 150, 598, 357)
+  assert.equal(nativeViewportBounds(viewport).radius, 10, '不贴外层边缘时只使用内层圆角')
+  inner.style.borderRadius = ''
+  assert.equal(nativeViewportBounds(viewport).radius, 0, '远离外层圆角的预览保持矩形')
 })
 
 test('native view stays under the browser chrome and clips to a rounded panel corner', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实队列组件、草稿状态、DOM 与可控提交回调。
- * [OUTPUT]: 验证排队操作、重连编辑占用和附件展示。
+ * [OUTPUT]: 验证排队操作、手柄/键盘排序隔离正文、重连编辑占用和附件展示。
  * [POS]: 队列界面回归；宿主替身明确使用本机目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,7 +48,13 @@ test('compact queue supports keyboard movement, native dragging, sending and col
   await act(async () => { f.rows()[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })) })
   assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'a', beforeId: 'c' })
   const transfer = { setData() {}, effectAllowed: '', dropEffect: '' }
-  await act(async () => { f.rows()[2].dispatchEvent(Object.assign(new window.Event('dragstart', { bubbles: true }), { dataTransfer: transfer })) })
+  await act(async () => { f.rows()[2].querySelector('.pending-text')!.dispatchEvent(Object.assign(new window.Event('dragstart', { bubbles: true }), { dataTransfer: transfer })) })
+  await act(async () => { f.rows()[0].dispatchEvent(Object.assign(new window.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: transfer })) })
+  assert.deepEqual(f.calls, [], '拖动选中的正文不触发队列排序')
+  assert.equal(f.rows()[2].getAttribute('draggable'), 'false', '整行不抢走正文选区')
+  const grip = f.rows()[2].querySelector('.pending-grip')!
+  assert.equal(grip.getAttribute('draggable'), 'true', '已有手柄仍支持原生排序')
+  await act(async () => { grip.dispatchEvent(Object.assign(new window.Event('dragstart', { bubbles: true }), { dataTransfer: transfer })) })
   await act(async () => { f.rows()[0].dispatchEvent(Object.assign(new window.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: transfer })) })
   assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'c', beforeId: 'a' })
   await f.click(f.rows()[1].querySelector('[aria-label="session.queue.sendNow"]'))
@@ -70,7 +76,7 @@ test('drag feedback follows row halves and moving to the start or end uses the m
     target.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientY }), { dataTransfer: transfer }))
   })
   const indicator = () => f.container.querySelector('.list-drop-indicator')
-  await drag(f.rows()[0], 'dragstart', 10)
+  await drag(f.rows()[0].querySelector('.pending-grip')!, 'dragstart', 10)
   assert.equal(f.rows()[0].getAttribute('data-dragging'), 'true')
   await drag(f.rows()[1], 'dragover', 30)
   assert.equal(indicator(), null, 'dropping before the next item would leave the order unchanged')
@@ -83,14 +89,14 @@ test('drag feedback follows row halves and moving to the start or end uses the m
   assert.equal(indicator(), null)
   assert.equal(f.rows()[0].hasAttribute('data-dragging'), false)
 
-  await drag(f.rows()[0], 'dragstart', 10)
+  await drag(f.rows()[0].querySelector('.pending-grip')!, 'dragstart', 10)
   await drag(f.rows()[2], 'dragover', 80)
   assert.equal(indicator()?.parentElement, f.rows()[2])
   assert.equal(indicator()?.getAttribute('data-placement'), 'after')
   await drag(f.rows()[2], 'drop', 80)
   assert.deepEqual(f.calls.pop(), { sessionId: 's', action: 'move', id: 'a', beforeId: null })
 
-  await drag(f.rows()[2], 'dragstart', 70)
+  await drag(f.rows()[2].querySelector('.pending-grip')!, 'dragstart', 70)
   await drag(f.rows()[0], 'dragover', 4)
   assert.equal(indicator()?.parentElement, f.rows()[0])
   assert.equal(indicator()?.getAttribute('data-placement'), 'before')
@@ -109,7 +115,7 @@ test('leaving or cancelling a drag clears its indicator, and a newly locked sour
   await drag(f.rows()[2], 'dragover', 60)
   await drag(f.rows()[2], 'drop', 60)
   assert.deepEqual(f.calls, [], 'external drags are ignored')
-  await drag(f.rows()[0], 'dragstart')
+  await drag(f.rows()[0].querySelector('.pending-grip')!, 'dragstart')
   await drag(f.rows()[2], 'dragover', 60)
   assert.ok(indicator())
   await drag(f.container.querySelector('.pending-list')!, 'dragleave', 60, document.body)
@@ -118,7 +124,7 @@ test('leaving or cancelling a drag clears its indicator, and a newly locked sour
   await drag(f.rows()[0], 'dragend')
   assert.equal(indicator(), null)
 
-  await drag(f.rows()[0], 'dragstart')
+  await drag(f.rows()[0].querySelector('.pending-grip')!, 'dragstart')
   await drag(f.rows()[2], 'dragover', 60)
   await f.setQueue({ paused: false, editingIds: ['a'], messages: ['A', 'B', 'C'].map(text => ({ id: text.toLowerCase(), text, attachments: [] })) })
   assert.equal(indicator(), null)

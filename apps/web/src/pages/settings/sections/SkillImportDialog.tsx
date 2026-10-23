@@ -201,7 +201,7 @@ export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose
                           {source.name}{source.fileCount !== undefined && <> · {t('settings.skills.importFileCount', { count: source.fileCount })}</>}
                         </p>
                         {exists && !source.error && <p className="text-xs text-muted-foreground">{t('settings.skills.importExistsHint')}</p>}
-                        {message && <p className="break-words text-xs text-destructive">{errorText(message)}</p>}
+                        {message && <p className="break-words text-xs text-destructive select-text">{errorText(message)}</p>}
                       </div>
                       <Badge variant={message ? 'destructive' : preview ? 'outline' : 'secondary'}>{t('settings.skills.' + status)}</Badge>
                     </li>

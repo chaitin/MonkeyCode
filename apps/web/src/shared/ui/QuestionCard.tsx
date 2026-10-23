@@ -96,7 +96,7 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
           <div key={i} className="flex min-w-0 flex-col gap-2.5">
             <div className="flex min-w-0 flex-col items-start gap-1">
               {context && <p className="m-0 text-xs text-muted-foreground">{context}</p>}
-              <p className="m-0 whitespace-pre-wrap break-words text-sm font-medium leading-6">{presented.body}</p>
+              <p className="m-0 whitespace-pre-wrap break-words text-sm font-medium leading-6 select-text">{presented.body}</p>
             </div>
             {customOptions ?? (q.multiSelect ? (
               <div className="grid gap-2">

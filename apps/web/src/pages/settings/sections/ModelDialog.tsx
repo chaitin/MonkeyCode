@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 个人模型详情、媒体表单状态和设置接口。
- * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿。
+ * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿；测试与发现错误可复制。
  * [POS]: 设置模型编辑入口，统一承载保存、加载和类型选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -246,7 +246,7 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
     }
     if (state.ok) return <p role="status" className="text-xs text-primary-text">{t('settings.models.testPassed', { model: state.model ?? modelId.trim() })}</p>
     return (
-      <div role="status" className="space-y-0.5 text-xs text-destructive">
+      <div role="status" className="space-y-0.5 text-xs text-destructive select-text">
         <p>{reasonText(t, state.reason, t('settings.models.testFailed'))}</p>
         {state.message && <p className="break-words opacity-80">{state.message}</p>}
       </div>
@@ -388,7 +388,7 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
               disabled={!visible.length || visible.length > MAX_MODELS_CREATE}
               onCheckedChange={(checked) => toggleVisible(Boolean(checked))}
             />
-            <Input aria-label={t('settings.models.listSearch')} placeholder={t('settings.models.listSearch')} value={filter} className="h-8 min-w-40 flex-1" onChange={(e) => setFilter(e.target.value)} />
+            <Input data-search-field aria-label={t('settings.models.listSearch')} placeholder={t('settings.models.listSearch')} value={filter} className="h-8 min-w-40 flex-1" onChange={(e) => setFilter(e.target.value)} />
             <span className="text-xs text-muted-foreground">
               {t('settings.models.selectedCount', { count: drafts.size })} · {t('settings.models.discoveredCount', { count: discovered.length })}
             </span>
@@ -446,7 +446,7 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
                         <div className="truncate font-mono" title={item.id}>{item.id}</div>
                         <div className="mt-1 space-y-1">
                           {testStatus(item.id)}
-                          {draft.error && <p className="break-words text-destructive">{draft.error}</p>}
+                          {draft.error && <p className="break-words text-destructive select-text">{draft.error}</p>}
                         </div>
                       </TableCell>
                       <TableCell className="px-2 py-2 align-middle">

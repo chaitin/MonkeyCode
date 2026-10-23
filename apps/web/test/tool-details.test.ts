@@ -62,7 +62,7 @@ test('real detail components render translated command, file, search, and edit v
     const glob = render(call('Glob', { pattern: '**/*.ts', path: '/repo' }, 'src/a.ts (20 bytes)\nsrc/b.ts (0 bytes)\n'))
     assert.ok(glob.includes(i18n.t('tools.fileCount', { count: 2 })))
     assert.ok(glob.includes(i18n.t('tools.currentFolder')))
-    assert.ok(glob.includes('class="tool-match-list"'))
+    assert.match(glob, /class="tool-match-list select-text"/, 'search results remain selectable')
     assert.ok(!glob.includes('tools.'))
 
     const grep = render(call('Grep', { pattern: '.', include: '*.ts' }, '/repo/src/a.ts:41:const a = 1\n'))

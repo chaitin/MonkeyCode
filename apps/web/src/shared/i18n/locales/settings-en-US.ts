@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设置页面、打开设备操作和界面大小六档文字描述。
+ * [OUTPUT]: 提供 settingsEn，包含设置页面、打开设备、自定义背景与界面大小六档文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -168,6 +168,24 @@ export const settingsEn = {
     actionFailed: 'Account action failed',
   },
   appearance: {
+    background: 'Custom background',
+    backgroundHint: 'No background image by default. Uploaded images are centered and scaled to fill the window without stretching. Images stay on this device and are never sent to the cloud. PNG, JPEG or WebP, up to 20 MB. Canvas artwork and file previews stay unchanged.',
+    backgroundUpload: 'Choose background image',
+    backgroundReplace: 'Change image',
+    backgroundRemove: 'Delete background image',
+    backgroundSaving: 'Processing…',
+    backgroundViewImage: 'Enlarge background image',
+    backgroundViewTitle: 'Background image',
+    backgroundThumbnailHint: 'Click the thumbnail to view a larger image.',
+    backgroundOptions: { opacity: 'Background intensity', blur: 'Background blur' },
+    backgroundBlurOff: 'No blur',
+    backgroundBlurAmount: '{{count}} px',
+    backgroundErrors: {
+      unsupported: 'Choose a PNG, JPEG or WebP image.',
+      tooLarge: 'This image is too large. Choose an image under 20 MB and 40 megapixels, or resize it first.',
+      invalidImage: 'This image could not be read. Choose another image.',
+      saveFailed: 'The background could not be saved. Your previous background has been restored. Try again.',
+    },
     hint: 'Choose the interface theme, accent color and language. Changes take effect immediately.',
     theme: 'Theme',
     uiScale: 'Interface size',
@@ -180,6 +198,8 @@ export const settingsEn = {
     system: 'System',
     light: 'Light',
     dark: 'Dark',
+    'century-blue': 'Glacier Blue',
+    'textured-gray': 'Frosted Gray',
     accent: 'Accent color',
     accents: {
       ink: 'Ink',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
- * [OUTPUT]: 提供FileViewer，按来源切换预览/源码/差异；允许已有画布导航的PPTX交付预览隐藏重复文件工具栏。
+ * [OUTPUT]: 提供FileViewer，按来源切换预览/源码/差异，HTML 文件支持双向滚动且源码保持原样；允许已有画布导航的PPTX交付预览隐藏重复文件工具栏。
  * [POS]: workspace 文件查看入口；按引用的来源会话读取，源码支持行号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { clientFiles } from '@/services/acp/files'
 import { windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
-import { htmlRequiresServer } from '@/shared/file-preview'
+import { htmlRequiresServer, scrollableHtmlPreview } from '@/shared/file-preview'
 import { HtmlPreview } from './HtmlPreview'
 import { MarkdownPreview } from './MarkdownPreview'
 import { FileSource } from './FileSource'
@@ -32,6 +32,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
   const sourceScope = useMemo(() => file.origin ? { ...scope, sessionId: file.origin.sessionId } : scope, [scope, file.origin])
   cwd = file.origin?.cwd ?? cwd
   const [data, setData] = useState<SessionFilePreview | null>(null)
+  const htmlContent = useMemo(() => data?.kind === 'html' ? scrollableHtmlPreview(data.content ?? '') : '', [data])
   const [diff, setDiff] = useState<WorkspaceDiff | null>(null)
   const [error, setError] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -136,7 +137,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
               </Button>
             </div>
           ) : mode === 'preview' && data.kind === 'html' && active ? (
-            <HtmlPreview scope={sourceScope} path={remote ? data.path : file.path} content={data.content ?? ''} />
+            <HtmlPreview scope={sourceScope} path={remote ? data.path : file.path} content={htmlContent} />
           ) : null}
         </div>
       )}
@@ -153,7 +154,7 @@ function GitDiff({ diff, content }: { diff: WorkspaceDiff; content?: string }) {
   return (
     <div className="workspace-diff">
       {diff.untracked && <p className="file-panel-caption">{t('workspace.changes.newFile')}</p>}
-      <pre>
+      <pre className="select-text">
         {shown.map((line, index) => (
           <span
             key={index}

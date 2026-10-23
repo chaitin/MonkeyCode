@@ -1,16 +1,16 @@
 /**
  * [INPUT]: 依赖宿主偏好读写、广播与 Zustand。
- * [OUTPUT]: 提供界面偏好（含六档界面缩放）校验、恢复、保存与跨工作台同步。
+ * [OUTPUT]: 提供界面偏好、本地自定义背景的校验、恢复、保存与跨工作台同步；背景草稿不落盘。
  * [POS]: Web 的设备级界面偏好，持久化由宿主承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
-import { DEFAULT_UI_SCALE, isUiScale, type UiScale } from '@monkeyai/host-bridge'
+import { DEFAULT_UI_SCALE, isCustomBackground, isUiScale, type CustomBackground, type UiScale } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 
 // UI 偏好在这里定义，宿主负责存取和原生界面主题同步。
 
-export type Theme = 'system' | 'light' | 'dark'
+export type Theme = 'system' | 'light' | 'dark' | 'century-blue' | 'textured-gray'
 /** 设置里可选的主题色，顺序就是色块顺序。色值在 @monkeyai/ui 的 theme.css，按 data-accent 取，两边的标识要一致。 */
 export const ACCENTS = ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
 export type Accent = (typeof ACCENTS)[number]
@@ -25,6 +25,7 @@ const DESIGN_CHAT_WIDTH_MAX = 960
 
 export interface Prefs {
   theme: Theme
+  customBackground: CustomBackground | null
   /** 整个应用的显示百分比；默认 100，独立于画布或文档的内容缩放。 */
   uiScale: UiScale
   /** 强调色，与明暗模式独立组合 */
@@ -47,6 +48,7 @@ export interface Prefs {
 
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
+  customBackground: null,
   uiScale: DEFAULT_UI_SCALE,
   accent: 'ink',
   locale: 'zh-CN',
@@ -73,8 +75,12 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   if (designChatWidth !== undefined) out.designChatWidth = designChatWidth
   for (const key of KEYS) {
     const value = raw[key]
+    if (key === 'customBackground') {
+      if (isCustomBackground(value)) out.customBackground = value
+      continue
+    }
     if (key === 'uiScale' && !isUiScale(value)) continue
-    if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark') continue
+    if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark' && value !== 'century-blue' && value !== 'textured-gray') continue
     // 去掉的颜色或手改的值退回默认墨色，不让根元素挂上没有色值的标识
     if (key === 'accent' && !ACCENTS.includes(value as Accent)) continue
     if ((key === 'designChatSide' || key === 'workspaceChatSide') && value !== 'left' && value !== 'right') continue
@@ -93,6 +99,9 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
 }
 
 interface PrefsState extends Prefs {
+  backgroundPreview: CustomBackground | null | undefined
+  previewBackground(value: CustomBackground | null | undefined): void
+  saveBackground(value: CustomBackground | null): Promise<void>
   hydrated: boolean
   hydrate(): Promise<void>
   update(patch: Partial<Prefs>): void
@@ -101,6 +110,14 @@ interface PrefsState extends Prefs {
 let observingHost = false
 export const usePrefs = create<PrefsState>((set) => ({
   ...DEFAULT_PREFS,
+  backgroundPreview: undefined,
+  previewBackground: value => set({ backgroundPreview: value }),
+  saveBackground: async value => {
+    if (!isCustomBackground(value)) throw new Error('invalid_background')
+    // 保存成功才替换持久状态；失败时仍保留原图，由设置页撤掉预览并提示。
+    await host.setPrefs({ customBackground: value })
+    set({ customBackground: value, backgroundPreview: undefined })
+  },
   hydrated: false,
   hydrate: async () => {
     if (!observingHost && host.onPrefsChanged) {
