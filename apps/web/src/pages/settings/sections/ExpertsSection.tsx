@@ -1,10 +1,11 @@
 import { isChatModel } from '@monkeyai/protocol/models'
 import { ConnectorDependencies } from './ConnectorDependencies'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { SparklesIcon } from '@hugeicons/core-free-icons'
+import { useNavigate } from 'react-router'
 import { Badge } from '@monkeyai/ui/components/badge'
-import { Button } from '@monkeyai/ui/components/button'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
@@ -26,6 +27,10 @@ import { ExpertDetails } from '../ResourceItems'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { ServerExpertDialog } from './ServerExpertDialog'
+import { ExpertImportDialog } from './ExpertImportDialog'
+import { ExpertCreateWizard, type ExpertCreateKind } from './ExpertCreateWizard'
+import { host, windowTarget } from '@/services/host'
+import { errorMessage } from '@/shared/errors'
 
 const FOLLOW = '__default__'
 
@@ -33,9 +38,45 @@ type ExpertEntry = { kind: 'server'; expert: ServerExpert } | { kind: 'local'; e
 
 export function ExpertsSection() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const userId = useAuth((s) => s.account?.user.id)
+  const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))
+  const currentAccount = useRef(accountKey)
+  currentAccount.current = accountKey
+  const active = useRef(true)
+  const pickingRef = useRef(false)
+  const [wizard, setWizard] = useState(false)
+  const [importing, setImporting] = useState<{ path: string; accountKey: string } | null>(null)
+  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  useEffect(() => { setImporting(null) }, [accountKey])
+  async function importPackage() {
+    if (pickingRef.current || importing?.accountKey === accountKey) return
+    if (windowTarget?.()?.transport === 'relay') { toast.error(t('settings.experts.importLocalOnly')); return }
+    pickingRef.current = true
+    try {
+      const files = await host.pickFiles()
+      if (!active.current || currentAccount.current !== accountKey || !files.length) return
+      if (files.length !== 1) throw new Error(t('settings.experts.importOneZip'))
+      const file = files[0]!
+      // 宿主名称优先；URI 回退去掉 query/hash 后解码，不把查询参数当成扩展名。
+      const name = file.name || decodeURIComponent(file.uri.split(/[?#]/)[0]!)
+      if (!/\.zip$/i.test(name)) throw new Error(t('settings.experts.importOneZip'))
+      setImporting({ path: file.uri, accountKey })
+    } catch (err) {
+      if (active.current && currentAccount.current === accountKey) toast.error(errorMessage(err))
+    } finally {
+      pickingRef.current = false
+    }
+  }
   const { config, loading, error } = useSettingsData()
   const save = useSettings((s) => s.saveExperts)
+  // 向导只选路：AI 走新会话预填，导入沿用本机 ZIP 预检，手动打开服务端专家表单。
+  function pickCreate(kind: ExpertCreateKind) {
+    setWizard(false)
+    if (kind === 'manual') { setServerEditing({ id: null }); return }
+    if (kind === 'import') { void importPackage(); return }
+    void navigate('/', { state: { expertBuilder: crypto.randomUUID() }, flushSync: true })
+  }
   const [editing, setEditing] = useState<{ expert: Expert | null } | null>(null)
   const [deleting, setDeleting] = useState<Expert | null>(null)
   const [serverEditing, setServerEditing] = useState<{ id: string | null } | null>(null)
@@ -66,11 +107,9 @@ export function ExpertsSection() {
   const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
     <ResourcePage>
+      {/* 头像右侧的按钮在标签页容器外，三个分类共用；新建的专家总是落在「我的」 */}
       <ResourceGroup library={library} searchLabel={t('settings.experts.search')} loadTags={getTags}
-        actions={category === 'mine' && <>
-          <Button size="sm" variant="outline" onClick={() => setEditing({ expert: null })}>{t('settings.experts.addLocal')}</Button>
-          <ResourceCreateButton label={t('settings.experts.addTitle')} onClick={() => setServerEditing({ id: null })} />
-        </>}>
+        actions={<ResourceCreateButton label={t('settings.experts.create')} onClick={() => setWizard(true)} />}>
         <ResourceList label={t('settings.sections.experts')} empty={!library.total}>
           {library.visible.map(({ id, value }) => {
             const expert = value.expert
@@ -94,6 +133,8 @@ export function ExpertsSection() {
           })}
         </ResourceList>
       </ResourceGroup>
+      {wizard && <ExpertCreateWizard onPick={pickCreate} onClose={() => setWizard(false)} />}
+      {importing?.accountKey === accountKey && <ExpertImportDialog key={accountKey + importing.path} path={importing.path} onClose={() => setImporting(null)} />}
       {viewing && <ExpertDetails key={viewing.id + ':' + viewing.version} expert={viewing} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'expert', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}
       {serverEditing && <ServerExpertDialog key={serverEditing.id ?? 'new'} id={serverEditing.id} onClose={() => setServerEditing(null)} />}

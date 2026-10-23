@@ -17,13 +17,14 @@ import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
 import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
-import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
+import { catalogSkills, draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/capability-choices'
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { useFolderPicker } from '@/features/projects/useFolderPicker'
 import { host, windowTarget } from '@/services/host'
 import { isChatModel } from '@monkeyai/protocol/models'
+import { connectorServerKey } from '@monkeyai/protocol'
 import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePreferenceChange, SessionPermissionMode } from '@monkeyai/protocol'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
@@ -32,6 +33,7 @@ import { DesignResourcePicker, styleContextForPrimary } from '@/features/session
 import { MediaModelPicker } from '@/features/sessions/MediaModelPicker'
 import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
+import { EXPERT_BUILDER_COMMAND, expertBuilderChanges } from '@/features/sessions/expert-builder'
 import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
@@ -115,6 +117,24 @@ export function HomePage() {
   // 页面复用时 autoFocus 不会重跑；切换项目或再次点击“新建会话”都显式聚焦。
   // 设置弹窗沿用原路由 state，不会产生新的聚焦请求。
   useEffect(() => { composer.current?.focus() }, [projectId, location.state?.focusComposer])
+  // 「AI 创建专家」用一次性令牌带过来：同一上下文只预填一次，之后用户改了输入或资源选择都不会被重置。
+  // 账号、项目或专家变化会触发上面的重置，令牌键跟着变，重新补上技能选择；输入框已有内容时不会被覆盖。
+  const builderRequest = typeof location.state?.expertBuilder === 'string' ? location.state.expertBuilder : ''
+  const appliedBuilder = useRef('')
+  useEffect(() => {
+    const request = [builderRequest, accountId, projectId ?? '', requestedExpert].join('\n')
+    if (!builderRequest || !config || appliedBuilder.current === request) return
+    appliedBuilder.current = request
+    setExpert('')
+    // 目录相关的取值留在页面层：技能来自能力投影，连接键按本机服务名与 server/<id> 组装
+    setResourceChanges(expertBuilderChanges({
+      skills: catalogSkills(config).filter(skill => !skill.error).map(skill => skill.id),
+      rules: (config.resourceRules ?? []).filter(rule => !rule.required).map(rule => rule.id),
+      connections: [...config.mcp.map(server => server.name), ...config.server.connectors.map(connector => connectorServerKey(connector.id))],
+    }))
+    composer.current?.setTextIfEmptyOrMatching(`${EXPERT_BUILDER_COMMAND}\n${t('settings.experts.aiPrompt')}`, null)
+    composer.current?.focus()
+  }, [builderRequest, config, accountId, projectId, requestedExpert, t])
   const [busy, setBusy] = useState(false)
   const [pickingFolder, setPickingFolder] = useState(false)
   const missingProject = Boolean(selectedProjectId && !selectedProject)

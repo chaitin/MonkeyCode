@@ -33,6 +33,7 @@ export { FEEDBACK_CATEGORIES, FEEDBACK_PLATFORMS, FEEDBACK_IMAGE_TYPES, FEEDBACK
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, RemovedSkill, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { connectorServerKey, isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
 export { ROOT_GROUP_ID } from './resources.ts'
+export type { ExpertImportPreview, ExpertImportResult } from './resources'
 export { isProductionRecord, parseProduction, productionStoryboardPlanScope, productionDependencyIds, productionOutput, productionState, productionRoot, productionNeedsApproval, productionResultUnknown } from './production.ts'
 export { productionVideoInput, productionVideoCapturable, productionVideoDecision, productionVideoTail, productionVideoOrder, productionPreviousVideo, productionTailCaptureMs, sameProductionVideoInput } from './production-video-review.ts'
 export type { ProductionVideoInput, ProductionVideoReview, ProductionVideoAttempt } from './production-video-review.ts'

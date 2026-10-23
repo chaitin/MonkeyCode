@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 导出 useSettings 及配置视图类型，封装设置查询与写入。
+ * [OUTPUT]: 导出 useSettings 及配置视图类型，封装设置查询、写入与本机专家 ZIP 预检导入。
  * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,6 +48,8 @@ import type {
   CredentialInput,
   CredentialPatch,
   ExpertDetailsView,
+  ExpertImportPreview,
+  ExpertImportResult,
   UserSkill,
   LocalMcpTestResult,
 } from '@monkeyai/protocol'
@@ -219,6 +221,8 @@ interface SettingsState {
   retrySkill(id: string): Promise<void>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
+  discoverExpert(path: string): Promise<ExpertImportPreview>
+  importExpert(path: string, sha256: string, connectors: Record<string, string>): Promise<ExpertImportResult>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
@@ -416,6 +420,14 @@ export const useSettings = create<SettingsState>((set, get) => {
     retrySkill: id => query('skills/retry', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),
     discoverSkills: (paths) => query('skills/discover', { paths }),
+    discoverExpert: async (path) => {
+      if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
+      return query('experts/discover', { path })
+    },
+    importExpert: async (path, sha256, connectors) => {
+      if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
+      return mutate('experts/import', { path, sha256, connectors })
+    },
     importSkills: async (sources, onProgress) => {
       const current = generation
       const results: SkillImportResult[] = []

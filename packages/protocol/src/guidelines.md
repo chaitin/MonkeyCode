@@ -38,7 +38,7 @@
 - `operations.ts`：持久操作、队列回执和互斥的准备/执行取消目标；参数摘要由执行端计算。
 - `uploads.ts`：上传能力、槽位、完成请求与消息文件引用；声明同会话文件复用能力及互斥来源类型。
 - `resource-ownership.ts`：实现 resource-ownership 的模块边界；入口 RESOURCE_CATEGORIES、resourceCategory、resourcePresentation、groupResources。
-- `resources.ts`：实现 resources 的模块边界；入口 ResourceCategory、ResourceOrigin、ShareableResourceType、GroupSummary。
+- `resources.ts`：实现 resources 的模块边界；含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像只供预览、导入不提交。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。
 - `runtime-endpoint.ts`：运行时地址与子协议；远程请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB，与 Go 入口一致。
 - `terminal.ts`：终端能力、生命周期与独立 WebSocket 帧；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。

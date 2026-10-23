@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖技能 ZIP 导入入口、标准库 ZIP 和原始字节夹具。
- * [OUTPUT]: 验证目录负载、数据描述符、文件计数和包大小边界。
+ * [OUTPUT]: 验证目录负载、数据描述符、文件计数、包大小和路径复杂度边界。
  * [POS]: store 技能 ZIP 审查问题的回归测试，共用 skillzip_test.go 夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -233,5 +233,104 @@ func TestSkillZipRejectsDirectoryWithFalseEmptyHeader(t *testing.T) {
 	}
 	if _, err := ReadSkillPackage(importZipPath(t, raw)); err == nil {
 		t.Fatal("directory payload bypassed validation through a false empty header")
+	}
+}
+
+func TestSkillZipPathBudgets(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		path      string
+		wantError string
+	}{
+		{"byte boundary", strings.Repeat("a", 4096), ""},
+		{"byte overflow", strings.Repeat("a", 4097), "4096"},
+		{"extremely long", strings.Repeat("a", 60000), "4096"},
+		{"UTF8 byte overflow", strings.Repeat("\u754c", 1366), "4096"},
+		{"lossy byte overflow", strings.Repeat("\xff", 1366), "4096"},
+		{"depth boundary", strings.Repeat("a/", 127) + "leaf", ""},
+		{"depth overflow", strings.Repeat("a/", 128) + "leaf", "128"},
+		{"extremely deep", strings.Repeat("a/", 20000) + "leaf", "4096"},
+	} {
+		for _, separator := range []string{"/", `\`} {
+			for _, directory := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/directory=%t", tc.name, separator, directory), func(t *testing.T) {
+					name := strings.ReplaceAll(tc.path, "/", separator)
+					mode := os.FileMode(0644)
+					if directory {
+						// 目录后缀同样计入字节预算，边界用例预留一个字节。
+						if tc.name == "byte boundary" {
+							name = name[:len(name)-1]
+						}
+						name += separator
+						mode = os.ModeDir | 0755
+					}
+					raw := importZip(t, []importZipFile{{"SKILL.md", importManifest, 0644}, {name, "", mode}})
+					file := importZipPath(t, raw)
+					checks := []struct {
+						name string
+						run  func() error
+					}{
+						{"local", func() error { _, err := ReadSkillEntries(file); return err }},
+						{"upload", func() error { _, err := ReadSkillPackage(file); return err }},
+						{"expert budget", func() error {
+							_, err := readBoundedZip(raw, expertMaxPackage, expertMaxContent, expertMaxEntries, expertMaxEntries)
+							return err
+						}},
+					}
+					for _, check := range checks {
+						err := check.run()
+						if tc.wantError == "" {
+							if err != nil {
+								t.Fatalf("%s rejected boundary: %v", check.name, err)
+							}
+						} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+							t.Fatalf("%s expected path limit %q, got %v", check.name, tc.wantError, err)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSkillZipPathTrieConflicts(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		entries   []importZipFile
+		wantError string
+	}{
+		{"parent first", []importZipFile{{"a", "", 0644}, {"a/b/c", "", 0644}}, "conflicting"},
+		{"parent last", []importZipFile{{"a/b/c", "", 0644}, {"a", "", 0644}}, "conflicting"},
+		{"directory first", []importZipFile{{"a/", "", os.ModeDir | 0755}, {"a/b/c", "", 0644}}, ""},
+		{"directory last", []importZipFile{{"a/b/c", "", 0644}, {"a/", "", os.ModeDir | 0755}}, ""},
+		{"shared prefix", []importZipFile{{"a/b", "", 0644}, {"a/c", "", 0644}}, ""},
+		{"duplicate directory", []importZipFile{{"a/", "", os.ModeDir | 0755}, {`a\`, "", os.ModeDir | 0755}}, "duplicate"},
+		{"lossy duplicate", []importZipFile{{"a\xff", "", 0644}, {"a\uFFFD", "", 0644}}, "duplicate"},
+		{"lossy parent first", []importZipFile{{"a\xff", "", 0644}, {"a\xfe/b", "", 0644}}, "conflicting"},
+		{"lossy parent last", []importZipFile{{"a\xfe/b", "", 0644}, {"a\xff", "", 0644}}, "conflicting"},
+	} {
+		for _, separator := range []string{"/", `\`} {
+			t.Run(tc.name+separator, func(t *testing.T) {
+				files := []importZipFile{{"SKILL.md", importManifest, 0644}}
+				for _, entry := range tc.entries {
+					entry.name = strings.ReplaceAll(entry.name, "/", separator)
+					files = append(files, entry)
+				}
+				file := importZipPath(t, importZip(t, files))
+				for _, read := range []func(string) error{
+					func(file string) error { _, err := ReadSkillEntries(file); return err },
+					func(file string) error { _, err := ReadSkillPackage(file); return err },
+				} {
+					err := read(file)
+					if tc.wantError == "" {
+						if err != nil {
+							t.Fatal(err)
+						}
+					} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+						t.Fatalf("expected %q, got %v", tc.wantError, err)
+					}
+				}
+			})
+		}
 	}
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机文件系统、skillzip 路径规范化和 YAML 元信息。
- * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹。
+ * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹，内存预检供专家拆包复用。
  * [POS]: store 的技能导入边界，供资源上传和本机技能配置共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -731,6 +731,10 @@ func inspectSkillImport(source *SkillImportSource) error {
 	if err != nil {
 		return err
 	}
+	return inspectSkillEntries(source, entries)
+}
+
+func inspectSkillEntries(source *SkillImportSource, entries []ZipEntry) error {
 	var manifests []ZipEntry
 	for _, entry := range entries {
 		if entry.Name == "SKILL.md" || strings.HasSuffix(entry.Name, "/SKILL.md") {

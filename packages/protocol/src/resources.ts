@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型协议中的用户摘要。
- * [OUTPUT]: 导出资源定义、授权、凭证、工具、共享与解析协议类型。
+ * [OUTPUT]: 导出资源定义、授权、凭证、工具、共享与专家 ZIP 导入协议类型。
  * [POS]: 客户端与运行时的资源契约；凭证详情与含网关的目录视图分开定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -143,6 +143,32 @@ export interface SkillImportSource {
   description?: string
   fileCount?: number
   error?: string
+}
+/** 专家发布包的只读预检；摘要用于确认时核对同一份 ZIP。 */
+export interface ExpertImportPreview {
+  sha256: string
+  name: string
+  description: string
+  /** 角色设定正文，只用于导入前预览；超过约 100 KiB 时截断 */
+  prompt?: string
+  /** 角色设定被截断时为 true */
+  promptTruncated?: boolean
+  /** 包内头像的 data URL，只用于预览；导入时不会提交 */
+  avatar?: string
+  skills: { name: string; description: string; fileCount: number }[]
+  rules: { slug: string; name: string }[]
+  connectors: string[]
+  /** 服务端个人专家写入尚不支持的发布元数据，导入前明确提示。 */
+  ignoredFields: string[]
+}
+/** 跨资源创建不是事务；失败时保留已确认创建的个人资源，不自动重放。 */
+export interface ExpertImportResult {
+  expert?: ResourceDetail<UserExpert>
+  skills: { name: string; id: string }[]
+  rules: { name: string; id: string }[]
+  error?: string
+  failedResource?: string
+  outcomeUnknown?: boolean
 }
 export interface UserSkill extends UserResource {
   description: string
@@ -287,6 +313,8 @@ export interface AgentConnector extends ResourceOwnership, LocalizedText {
   id: string
   name: string
   description?: string
+  /** 服务端返回的连接器 slug；只用于展示名被翻译时补出原始标识，缺失就只显示名称 */
+  slug?: string
   /** 有图标时为服务端读取路径（带 ?v= 摘要），内容变化路径就变；经 resources/image 取图 */
   icon_path?: string
   tags?: ResourceTag[]

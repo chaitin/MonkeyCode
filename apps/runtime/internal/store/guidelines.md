@@ -12,6 +12,8 @@
 - `display_test.go`：验证网关把请求被拒包成 5xx 时仍归为请求被拒，工具名被拒单独成码。
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取，旧工作目录下的绝对路径换到当前目录。
 - `files.go`：原子文件替换和 JSON 编码；WriteDurable 为统计提交提供可确认落盘。
+- `expertpackage.go`：专家发布 ZIP 的严格 manifest 解析、完整依赖预检、有界内存技能拆包和导入预览，不上传或写入用户目录。预览额外带角色设定正文（超过 100 KiB 按字符边界截断并标记）和头像 data URL，两者都只供界面预览：头像仍列在忽略字段里，导入不提交；头像读不到、非 PNG/JPEG/WebP/GIF 或超过 512 KiB 时按没有处理。
+- `expertpackage_test.go`：验证两种 prompt 路径、可选规则、顺序与完整文件权限保留、字段与依赖拒绝、ZIP 安全及大小预算。
 - `interactions.go`：按持久 JSON 转义计算答案预算；先保存唯一回答，再记录引擎确认或未知结果。
 - `interactions_test.go`：唯一答案、版本隔离、重复回答和持久化失败回归。
 - `jsonl.go`：Line 是 JSONL 文件里的一条记录：字节区间 [Start, End) 含换行，Raw 不含换行。
@@ -29,7 +31,7 @@
 - `sessions_race_test.go`：改状态只写真正变了的字段：会话记录与管理器里的实例共享同一个对象，会话 id、cwd 这类不变的字段不被重写。
 - `sessions_test.go`：验证 sessions 的行为；入口 newHistoryFixture、open、create、path。
 - `skillpackage.go`：技能包读写、发现和元信息预检；ZIP 入口共用 skillzip 的路径规则。
-- `skillzip.go`：有界读取并校验原包 CRC、描述符与目录负载；本机按普通文件计数，上传按全部条目套同一 5000 本机上限，不镜像服务端策略限额，有界重写路径并保留压缩内容和权限。
+- `skillzip.go`：技能与专家包共用有界 ZIP 校验，拒绝父文件冲突和 UTF-8 规范化碰撞，校验原包 CRC、描述符与目录负载；本机技能按普通文件计数，上传按全部条目套同一 5000 本机上限，不镜像服务端策略限额，有界重写路径并保留压缩内容和权限。
 - `skillpackage_test.go`：验证 YAML 元信息、UTF-8 解码和文件 URL 转换。
 - `skillzip_test.go`：验证技能 ZIP 的 Windows 路径兼容、内容保真和不安全路径拒绝。
 - `skillzip_validation_test.go`：验证目录负载、原始校验和、文件计数和重写大小限制；本机不镜像服务端的 500 文件策略。

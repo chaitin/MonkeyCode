@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源编辑、共享、凭证及导入，模型类型切换不重建弹窗/遮罩且保留独立草稿，媒体接入与原生提交。
+ * [OUTPUT]: 验证资源编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留草稿。
  * [POS]: 设置界面的集成交互回归；覆盖表单状态和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,9 +59,11 @@ const messages: string[] = []
 const managedSections: string[] = []
 const authState = { account: { id: 'account', user: { id: 'me' } } }
 const importHost = { pickFiles: async (): Promise<{ name: string; uri: string }[]> => [], pickFolders: async (): Promise<string[]> => [] }
+const navigations: unknown[][] = []
 const dependencies: Record<string, unknown> = {
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
+  'react-router': { useNavigate: () => (to: unknown, options?: unknown) => { navigations.push([to, options]) }, useLocation: () => ({ search: '', state: null }) },
   'react-i18next': { useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}: ${values.name}` : key), i18n: { language: 'zh-CN' } }) },
   sonner: { toast: { success: (text: string) => messages.push(text), error: (text: string) => messages.push(text) } },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => managedSections.push(section) }) },
@@ -71,7 +73,7 @@ const dependencies: Record<string, unknown> = {
     hostErrorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true }) },
-  '@/services/host': { host: importHost },
+  '@/services/host': { host: importHost, windowTarget: () => undefined },
   // Rendering of Markdown is covered separately; these tests check resource access and dialog state.
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
 }
@@ -107,6 +109,7 @@ const { ResourceSharingDialog } = load(resolve(source, 'pages/settings/sections/
 const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSection.tsx'))
 const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
 const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/SkillImportDialog.tsx'))
+const { ExpertImportDialog } = load(resolve(source, 'pages/settings/sections/ExpertImportDialog.tsx'))
 const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/ExpertsSection.tsx'))
 const { ServerExpertDialog } = load(resolve(source, 'pages/settings/sections/ServerExpertDialog.tsx'))
 const { ToolsSection } = load(resolve(source, 'pages/settings/sections/ToolsSection.tsx'))
@@ -671,6 +674,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
 async function mount(t: TestContext, Component: React.ComponentType<any>, state: Record<string, unknown> = {}, props: Record<string, unknown> = {}) {
   settings = create(() => ({ config: config(), skillPackages: {}, loading: false, error: null, ...state }))
   messages.length = 0
+  navigations.length = 0
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -712,6 +716,265 @@ async function submit(times = 1) {
     await tick()
   })
 }
+
+const expertPreview = () => ({ sha256: 'preview-sha', name: 'Imported expert', description: 'Expert instructions', prompt: 'Write clear docs', avatar: 'data:image/png;base64,iVBORw0KGgo=', skills: [{ name: 'Writing skill', description: 'Skill instructions', fileCount: 3 }], rules: [], connectors: [], ignoredFields: ['slug', 'tags', 'avatar'] })
+
+/** 新建向导里选「导入专家 ZIP 包」：先开向导再点选项 */
+async function chooseImport(view: HTMLElement) {
+  await click(button('settings.experts.create', view))
+  await click(document.querySelector<HTMLElement>('[data-expert-create="import"]')!)
+}
+
+test('专家新建入口在三个分类都可见，向导列出三种创建方式并各走各的路径', async t => {
+  const data = config()
+  data.experts = [{ id: 'old', name: 'Existing local', description: 'Local description', prompt: 'Local instructions', source: 'user', origin: 'local', scope: 'mine', skill_ids: [], rule_ids: [], connectors: [], builtin_tools: {}, default_model: '' }]
+  const view = await mount(t, ExpertsSection, { config: data })
+  // 切换分类不隐藏新建入口；它创建的个人专家总是出现在「我的」
+  for (const category of ['mine', 'team', 'shared']) {
+    await click(button('settings.resources.categories.' + category, view))
+    assert.ok(button('settings.experts.create', view), category)
+  }
+  await click(button('settings.resources.categories.mine', view))
+  assert.equal([...view.querySelectorAll('button')].some(node => node.textContent === 'settings.experts.import'), false, '导入不再是独立按钮')
+  assert.doesNotMatch(view.textContent!, /settings.experts.addLocal/)
+
+  await click(button('settings.experts.create', view))
+  let dialog = document.querySelector('[role="dialog"]')!
+  for (const key of ['aiTitle', 'importTitle', 'manualTitle']) assert.match(dialog.textContent!, new RegExp('settings\\.experts\\.' + key), key)
+  // AI：带到新会话并只传一次性令牌
+  assert.deepEqual(navigations, [])
+  await click(dialog.querySelector<HTMLElement>('[data-expert-create="ai"]')!)
+  assert.equal(navigations.length, 1)
+  assert.equal(navigations[0]![0], '/')
+  assert.equal(typeof (navigations[0]![1] as { state: { expertBuilder: string } }).state.expertBuilder, 'string')
+  assert.equal(document.querySelector('[role="dialog"]'), null, '选完就关闭向导')
+
+  // 手动：打开服务端专家表单
+  await click(button('settings.experts.create', view))
+  await click(document.querySelector<HTMLElement>('[role="dialog"] [data-expert-create="manual"]')!)
+  dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings.experts.addTitle/)
+  assert.match(dialog.textContent!, /settings.experts.createHint/)
+  await click(button('settings.common.cancel', dialog))
+
+  // 已有的本机专家仍然打开本机编辑
+  await click(button('Existing local', view))
+  assert.match(document.querySelector('[role="dialog"]')!.textContent!, /settings.experts.editLocal/)
+})
+
+test('专家选择取消静默，多选和错误扩展名报错，名称优先于 URI 查询参数', async t => {
+  let files: { name: string; uri: string }[] = []
+  const selected: string[] = []
+  t.mock.method(importHost, 'pickFiles', async (...args: unknown[]) => { assert.equal(args.length, 0); return files })
+  const view = await mount(t, ExpertsSection, { discoverExpert: async (path: string) => { selected.push(path); return expertPreview() } })
+  await click(button('settings.resources.categories.mine', view))
+  const choose = async () => { await click(button('settings.experts.create', view)); await click(document.querySelector<HTMLElement>('[data-expert-create="import"]')!) }
+  await choose()
+  assert.deepEqual(messages, [])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  files = [{ name: 'a.zip', uri: '/a.zip' }, { name: 'b.zip', uri: '/b.zip' }]
+  await choose()
+  files = [{ name: 'bad.txt', uri: 'file:///wrong.zip?file=good.zip' }]
+  await choose()
+  assert.deepEqual(messages, ['settings.experts.importOneZip', 'settings.experts.importOneZip'])
+  assert.deepEqual(selected, [])
+  files = [{ name: 'Expert.ZIP', uri: 'content://archive?file=Expert.zip' }]
+  await choose()
+  assert.deepEqual(selected, ['content://archive?file=Expert.zip'])
+  await click(button('settings.common.cancel', document.querySelector('[role="dialog"]')!))
+  files = [{ name: '', uri: 'file:///expert%2Ezip?download=1#file' }]
+  await choose()
+  assert.equal(selected.at(-1), files[0].uri)
+})
+
+test('专家选择器等待期间只打开一次', async t => {
+  let finish!: (files: { name: string; uri: string }[]) => void, picks = 0
+  t.mock.method(importHost, 'pickFiles', () => { picks++; return new Promise(resolve => { finish = resolve }) })
+  const view = await mount(t, ExpertsSection)
+  await click(button('settings.resources.categories.mine', view))
+  const chooseImport = () => React.act(async () => {
+    button('settings.experts.create', view).click()
+    await tick()
+    document.querySelector<HTMLElement>('[data-expert-create="import"]')!.click()
+    await tick()
+  })
+  await chooseImport()
+  await chooseImport()
+  assert.equal(picks, 1)
+  await React.act(async () => { finish([]); await tick() })
+  await chooseImport()
+  assert.equal(picks, 2, '取消后可以再次选择')
+})
+
+test('专家解析期间可关闭，解析本身不写入', async t => {
+  let resolvePreview!: (value: unknown) => void, imports = 0, closed = 0
+  await mount(t, ExpertImportDialog, {
+    discoverExpert: () => new Promise(resolve => { resolvePreview = resolve }),
+    importExpert: async () => { imports++ },
+  }, { path: '/expert.zip', onClose: () => { closed++ } })
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.equal(button('settings.experts.confirmImport', dialog).disabled, true)
+  await click(button('settings.common.cancel', dialog))
+  assert.equal(closed, 1)
+  await React.act(async () => { resolvePreview(expertPreview()); await tick() })
+  assert.equal(imports, 0)
+})
+
+test('专家只读预览确认后仅提交一次，等待禁止关闭，不伪造进度，成功显示个人资源', async t => {
+  let finish!: (value: unknown) => void, closed = 0
+  const writes: unknown[] = []
+  await mount(t, ExpertImportDialog, {
+    discoverExpert: async () => expertPreview(),
+    importExpert: (...args: unknown[]) => { writes.push(args); return new Promise(resolve => { finish = resolve }) },
+  }, { path: '/expert.zip', onClose: () => { closed++ } })
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.equal(dialog.querySelector('[data-slot="dialog-title"]')!.textContent, 'Imported expert', '专家名就是弹窗标题，与专家信息弹窗一致')
+  assert.match(dialog.querySelector('[data-slot="dialog-description"]')!.textContent!, /Expert instructions/, '描述放在标题下')
+  assert.match(dialog.textContent!, /Writing skill.*Skill instructions/s)
+  // 角色设定走淡底色限高卡片，头像用包里的 data URL 显示在标题左侧
+  const promptCard = dialog.querySelector<HTMLElement>('[data-import-prompt]')!.parentElement!
+  assert.match(promptCard.textContent!, /Write clear docs/)
+  assert.match(promptCard.className, /max-h-\[480px\]/)
+  assert.equal(dialog.querySelector<HTMLElement>('[data-import-prompt]')!.style.zoom, '0.8', '正文整体缩到 0.8')
+  assert.equal(dialog.querySelector<HTMLImageElement>('img')!.getAttribute('src'), 'data:image/png;base64,iVBORw0KGgo=')
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.promptTruncated/, '未被截断时不给提示')
+  assert.match(dialog.textContent!, /settings.skills.importFileCount/)
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.importNoRules/, '没有规则时不显示规则块')
+  assert.match(dialog.querySelector<HTMLElement>('ul.grid')!.className, /sm:grid-cols-2/, '技能卡片两列')
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.importIgnoredHint/, '不再单独提示哪些发布字段不会保留')
+  assert.equal(dialog.querySelector('input, textarea'), null)
+  assert.deepEqual(writes, [])
+  const confirm = button('settings.experts.confirmImport', dialog)
+  await React.act(async () => { confirm.click(); confirm.click(); await tick() })
+  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}]])
+  assert.equal(dialog.querySelector('[role="progressbar"]'), null)
+  assert.equal(button('settings.common.cancel', dialog).disabled, true)
+  await click(button('settings.common.close', dialog))
+  assert.equal(closed, 0)
+  await React.act(async () => { finish({ expert: { resource: { name: 'Imported expert' } }, skills: [], rules: [] }); await tick() })
+  assert.match(dialog.textContent!, /settings.experts.importCreated: Imported expert/)
+  assert.doesNotMatch(dialog.textContent!, /settings.skills.importFileCount/, '完成后直接展示结果，不让长技能预览把结果挤到滚动区域底部')
+  assert.equal([...dialog.querySelectorAll('button')].some(node => node.textContent === 'settings.experts.confirmImport'), false)
+  await click(button('settings.common.close', dialog))
+  assert.equal(closed, 1)
+})
+
+test('专家连接器需要逐个明确映射真实 ID，禁止重复并展示规则', async t => {
+  const data = config()
+  data.server.connectors = [{ id: 'uuid-one', name: 'First connector', slug: 'docs' }, { id: 'uuid-two', name: 'Second connector', slug: 'search' }]
+  const writes: unknown[] = []
+  await mount(t, ExpertImportDialog, {
+    config: data,
+    discoverExpert: async () => ({ ...expertPreview(), connectors: ['docs', 'search'], rules: [{ slug: 'style', name: 'Style rule' }] }),
+    importExpert: async (...args: unknown[]) => { writes.push(args); return { skills: [], rules: [], error: 'stop' } },
+  }, { path: '/expert.zip', onClose: () => {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  const confirm = button('settings.experts.confirmImport', dialog)
+  assert.equal(confirm.disabled, true, '即便 slug 一致也不自动猜 ID')
+  assert.match(dialog.textContent!, /Style rule/)
+  assert.equal(dialog.querySelectorAll('ul.list-disc li').length, 1, '规则一行一条')
+  assert.match([...dialog.querySelectorAll<HTMLElement>('ul')].find(node => node.textContent!.includes('docs'))!.className, /sm:grid-cols-3/, '连接器三列')
+  const optionsFor = (index: number) => {
+    const trigger = dialog.querySelectorAll<HTMLElement>('[role="combobox"]')[index]!
+    const popup = document.getElementById(trigger.getAttribute('aria-controls')!)
+    assert.ok(popup, '只查询当前选择器控制的弹层，排除退出动画中的旧选项')
+    return [...popup.querySelectorAll<HTMLElement>('[role="option"]')]
+  }
+  const choose = async (index: number, name: string) => {
+    await click(dialog.querySelectorAll<HTMLElement>('[role="combobox"]')[index]!)
+    const option = optionsFor(index).find(node => node.textContent!.includes(name))!
+    await React.act(async () => { option.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
+  }
+  await choose(0, 'First connector')
+  assert.equal(confirm.disabled, true)
+  await click(dialog.querySelectorAll<HTMLElement>('[role="combobox"]')[1]!)
+  const duplicate = optionsFor(1).find(node => node.textContent!.includes('First connector'))!
+  assert.equal(duplicate.getAttribute('aria-disabled'), 'true')
+  const second = optionsFor(1).find(node => node.textContent!.includes('Second connector'))!
+  await React.act(async () => { second.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); second.click(); await tick() })
+  assert.equal(confirm.disabled, false)
+  await click(confirm)
+  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', { docs: 'uuid-one', search: 'uuid-two' }]])
+})
+
+test('专家部分失败保留已创建列表、错误和未知结果警告，不提供重试', async t => {
+  let writes = 0
+  await mount(t, ExpertImportDialog, {
+    discoverExpert: async () => expertPreview(),
+    importExpert: async () => { writes++; return { skills: [{ name: 'Created skill', id: 'skill-id' }], rules: [{ name: 'Created rule', id: 'rule-id' }], error: 'HTTP 500', failedResource: 'expert', outcomeUnknown: true } },
+  }, { path: '/expert.zip', onClose: () => {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  await click(button('settings.experts.confirmImport', dialog))
+  const results = dialog.querySelector('[aria-label="settings.experts.importResults"]')!
+  assert.match(results.textContent!, /HTTP 500.*settings.experts.importFailedResource.*settings.experts.importUnknown.*Created skill.*skill-id.*Created rule.*rule-id.*settings.experts.importRetained/s)
+  assert.doesNotMatch(results.textContent!, /settings.experts.importCreated:/)
+  assert.equal(dialog.querySelectorAll('button').length, 2, '只剩关闭按钮，不提供重新导入')
+  assert.equal(writes, 1)
+})
+
+test('专家传输错误视为结果未知且可关闭', async t => {
+  let closed = 0
+  await mount(t, ExpertImportDialog, {
+    discoverExpert: async () => expertPreview(),
+    importExpert: async () => { throw new Error('connection lost') },
+  }, { path: '/expert.zip', onClose: () => { closed++ } })
+  const dialog = document.querySelector('[role="dialog"]')!
+  await click(button('settings.experts.confirmImport', dialog))
+  assert.match(dialog.textContent!, /connection lost.*settings.experts.importUnknown/s)
+  await click(button('settings.common.close', dialog))
+  assert.equal(closed, 1)
+})
+
+test('专家解析失败不导入且可关闭', async t => {
+  let closed = 0
+  await mount(t, ExpertImportDialog, { discoverExpert: async () => { throw new Error('invalid archive') } }, { path: '/expert.zip', onClose: () => { closed++ } })
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /invalid archive/)
+  assert.equal(button('settings.experts.confirmImport', dialog).disabled, true)
+  await click(button('settings.common.close', dialog))
+  assert.equal(closed, 1)
+})
+
+test('专家解析取消后迟到的响应不重新打开弹窗', async t => {
+  let finish!: (value: unknown) => void, writes = 0
+  t.mock.method(importHost, 'pickFiles', async () => [{ name: 'expert.zip', uri: '/expert.zip' }])
+  const view = await mount(t, ExpertsSection, {
+    discoverExpert: () => new Promise(resolve => { finish = resolve }),
+    importExpert: async () => { writes++ },
+  })
+  await click(button('settings.resources.categories.mine', view))
+  await chooseImport(view)
+  await click(button('settings.common.cancel', document.querySelector('[role="dialog"]')!))
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  await React.act(async () => { finish(expertPreview()); await tick() })
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.equal(writes, 0)
+})
+
+test('专家选择或预览期间切换账号，旧路径不能被新账号确认', async t => {
+  let finishPick!: (value: { name: string; uri: string }[]) => void
+  const paths: string[] = []
+  t.mock.method(importHost, 'pickFiles', () => new Promise(resolve => { finishPick = resolve }))
+  const view = await mount(t, ExpertsSection, { discoverExpert: async (path: string) => { paths.push(path); return expertPreview() } })
+  t.after(() => { authState.account.user.id = 'me' })
+  await click(button('settings.resources.categories.mine', view))
+  await chooseImport(view)
+  const switchAccount = async (id: string) => React.act(async () => {
+    authState.account.user.id = id
+    settings.setState({ config: { ...settings.getState().config } })
+    await tick()
+  })
+  await switchAccount('other')
+  await React.act(async () => { finishPick([{ name: 'expert.zip', uri: '/old-account.zip' }]); await tick() })
+  assert.deepEqual(paths, [])
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  await click(button('settings.resources.categories.mine', view))
+  await chooseImport(view)
+  await React.act(async () => { finishPick([{ name: 'expert.zip', uri: '/new-account.zip' }]); await tick() })
+  assert.ok(document.querySelector('[role="dialog"]'))
+  await switchAccount('me')
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
 
 test('skill import previews selected ZIPs before confirmation and keeps progress and results in the dialog', async (t) => {
   t.mock.method(importHost, 'pickFiles', async () => [{ name: 'first.zip', uri: 'file:///first.zip' }, { name: 'second.zip', uri: 'file:///second.zip' }, { name: 'third.zip', uri: 'file:///third.zip' }])
@@ -961,12 +1224,46 @@ test('expert details fetch the public manifest on open and show instructions and
   assert.deepEqual(reads, ['team-expert'])
   assert.match(dialog.textContent!, /Read the project before making changes/)
   assert.match(dialog.textContent!, /Code review.*Check correctness and maintainability/)
-  assert.match(dialog.textContent!, /Repository service.*read_files.*delete_files/)
+  assert.match(dialog.textContent!, /Repository service/)
+  assert.doesNotMatch(dialog.textContent!, /read_files|delete_files/, 'connector cells only carry the icon and name')
   assert.doesNotMatch(dialog.textContent!, /settings.experts.defaultModel|settings.experts.followDefault/, 'an omitted model field is not falsely presented as the default model')
-  await click(button('Review policy', dialog))
-  assert.match(dialog.textContent!, /Explain every finding/)
+  // 规则只列名称，展开正文不再是预览的内容
+  assert.match(dialog.textContent!, /Review policy/)
+  assert.doesNotMatch(dialog.textContent!, /Explain every finding/)
   await click(button('settings.common.close', dialog))
   assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('expert info dialog shows a localized header, fixed dependency layouts and a height-limited prompt card', async (t) => {
+  const data = config()
+  data.server.experts = [{ id: 'team-expert', name: 'Designer', description: 'Design work', description_i18n: { 'zh-CN': '设计工作' }, ownership_type: 'system', version: 'v1', available: true, prompt: '', skills: [], issues: [], default_model_id: '' }]
+  await mount(t, ExpertsSection, {
+    config: data,
+    getExpertDetails: async () => ({ expert_id: 'team-expert', prompt: '# Long instructions', version: 'v1', available: true, issues: [],
+      rules: [],
+      skills: [{ id: 's1', name: 'Alpha skill', description: 'First line\nSecond line\nThird line' }, { id: 's2', name: 'Beta skill', description: '' }],
+      connectors: [{ id: 'c1', name: 'Docs', required: true, tool_allowlist: [], tool_denylist: [] }, { id: 'c2', name: 'Chat', required: false, tool_allowlist: [], tool_denylist: [] }] }),
+  })
+  await click(button('Designer'))
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /设计工作/, 'the description follows the interface language')
+  assert.match(dialog.querySelector('[data-slot="dialog-title"]')!.className, /text-xl/, 'the title is prominent next to the media')
+  assert.equal(dialog.querySelector('ul.list-disc'), null, 'empty rules take no space at all')
+  const skills = dialog.querySelector<HTMLElement>('[data-expert-skills]')!
+  assert.match(skills.className, /sm:grid-cols-2/, 'skills are two per row')
+  assert.equal(skills.querySelectorAll(':scope > li').length, 2)
+  assert.match(skills.querySelector('li')!.textContent!, /Alpha skill.*First line/)
+  assert.ok(skills.querySelector('li span.line-clamp-2'), 'descriptions clamp to two lines')
+  const connectors = dialog.querySelector<HTMLElement>('[data-expert-connectors]')!
+  assert.match(connectors.className, /sm:grid-cols-3/, 'connectors are three per row')
+  assert.equal(connectors.querySelectorAll(':scope > li').length, 2)
+  assert.doesNotMatch(connectors.querySelector('li')!.className, /\bborder\b/, 'connector cells carry no border')
+  const prompt = dialog.querySelector<HTMLElement>('[data-expert-prompt]')!
+  const promptCard = prompt.parentElement!
+  assert.match(promptCard.className, /max-h-\[480px\]/, 'the prompt card is capped at 480px')
+  assert.match(promptCard.className, /overflow-y-auto/, 'longer prompts scroll inside the card instead of pushing the footer away')
+  assert.match(promptCard.className, /bg-muted\/30/, 'the card has a subtle background')
+  assert.equal(prompt.style.zoom, '0.8', 'markdown is scaled to 80% as a whole')
 })
 
 test('expert previews explain when the running local service does not have the new method', async t => {
@@ -1013,7 +1310,11 @@ test('creating a server expert saves selected dependencies by ID and uses the se
   const saved: unknown[] = []
   await mount(t, ExpertsSection, { config: data, saveResource: async (...args: unknown[]) => { saved.push(args); return {} } })
   await click(button('settings.resources.categories.mine'))
-  await click(button('settings.experts.addTitle'))
+  await click(button('settings.experts.create'))
+  await click(document.querySelector<HTMLElement>('[data-expert-create="manual"]')!)
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings\.experts\.createHint/, 'a new expert explains which fields are required')
+  assert.doesNotMatch(dialog.textContent!, /settings\.experts\.serverHint/)
   await type('server-expert-name', 'Reviewer')
   await type('server-expert-prompt', 'Review the project')
   for (const id of ['expert-rule-rule-id', 'expert-skill-skill-id', 'expert-connector-connector-id']) {
@@ -1028,6 +1329,93 @@ test('creating a server expert saves selected dependencies by ID and uses the se
   }, undefined, undefined]])
 })
 
+test('expert dependency lists filter by ID, display name and any language of name or description', async (t) => {
+  const data = config()
+  const base = { ownership_type: 'system', required: false, version: null, updated_at: '' }
+  data.server.rules = [
+    { ...base, id: 'rule-release', name: 'Release', description: 'Describe releases', content: '', name_i18n: { 'en-US': 'Release notes rule' }, description_i18n: { 'en-US': 'Mentions the changelog' } },
+    { ...base, id: 'rule-style', name: 'Style', description: 'Writing style', content: '' },
+  ]
+  data.server.skills = [
+    { ...base, id: 'skill-deploy', resourceId: 'skill/deploy', name: 'Deployment', description: 'Ship it', ready: true, tags: [], command_name: 'deploy' },
+    { ...base, id: 'skill-review', resourceId: 'skill/review', name: 'Review', description: 'Check work', ready: true, tags: [], command_name: 'review' },
+  ]
+  data.server.connectors = [
+    { id: 'connector-docs', name: 'Docs', description: 'Read documents', authorization_mode: 'none', capabilities: [] },
+    { id: 'connector-chat', name: 'Chat', description: 'Team chat', authorization_mode: 'none', capabilities: [] },
+  ]
+  await mount(t, ServerExpertDialog, { config: data }, { id: null, onClose: () => {} })
+  // 弹窗里有三个列表，按标题找到各自的查找入口；同一时刻只应开着一个浮层
+  const findIn = async (label: string) => {
+    await click(button(label))
+    const input = document.querySelector<HTMLInputElement>('[role="search"] input')
+    assert.ok(input, label)
+    return input.id
+  }
+  const visible = (prefix: string) => [...document.querySelectorAll<HTMLInputElement>(`input[id^="${prefix}"]`)].map(node => node.id)
+
+  const rules = await findIn('settings.experts.findRules')
+  await type(rules, 'changelog')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release'], 'description_i18n matches')
+  assert.equal(document.querySelector('[data-list-find-count]')!.textContent, '1/2')
+  assert.equal(button('settings.experts.findRules').getAttribute('aria-pressed'), 'true', 'an active filter is exposed on the trigger')
+  assert.equal(document.querySelector('[role="search"]')!.textContent!.includes('1/2'), false, 'the count sits next to the button, not inside the box')
+  await type(rules, 'Release notes')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release'], 'name_i18n matches')
+  await type(rules, 'rule-style')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-style'], 'stable ID matches')
+  await type(rules, 'zzz')
+  assert.deepEqual(visible('expert-rule-'), [], 'a miss hides every row')
+  assert.match(document.querySelector('[data-slot="popover-content"]')!.textContent!, /settings.experts.findNoMatches/)
+  await type(rules, 'rule-style')
+  await click(button('settings.experts.findRules'))
+  assert.equal(document.querySelector('[role="search"]'), null, 'closing removes the floating box')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-style'], 'closing keeps the filter so results stay selectable')
+  assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 0, 'nothing is selected yet')
+  await click(document.getElementById('expert-rule-rule-style') as HTMLElement)
+  assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 1, 'a filtered result is still selectable')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-style'], 'selecting a result does not clear the filter')
+  await click(button('settings.experts.findRules'))
+  assert.equal((document.querySelector('[role="search"] input') as HTMLInputElement).value, 'rule-style', 'reopening keeps the previous query')
+  await type((document.querySelector('[role="search"] input') as HTMLInputElement).id, '')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release', 'expert-rule-rule-style'], 'clearing restores every row')
+  assert.equal(document.querySelector('[data-list-find-count]'), null, 'the count disappears once filtering stops')
+  assert.equal(button('settings.experts.findRules').getAttribute('aria-pressed'), 'false')
+  await click(button('settings.experts.findRules'))
+
+  const skills = await findIn('settings.experts.findSkills')
+  await type(skills, 'deploy')
+  assert.deepEqual(visible('expert-skill-'), ['expert-skill-skill-deploy'], 'command name matches')
+  assert.deepEqual(visible('expert-rule-'), ['expert-rule-rule-release', 'expert-rule-rule-style'], 'other lists keep their rows')
+  await click(button('settings.experts.findSkills'))
+
+  const connectors = await findIn('settings.experts.findConnectors')
+  await type(connectors, 'team chat')
+  assert.deepEqual(visible('expert-connector-'), ['expert-connector-connector-chat'], 'connector description matches')
+})
+
+test('a translated skill or connector name keeps its original identifier in the dependency lists', async (t) => {
+  const data = config()
+  const base = { ownership_type: 'system', required: false, version: null, updated_at: '' }
+  data.server.skills = [
+    { ...base, id: 'skill-design', resourceId: 'skill/design', name: 'design-generation', command_name: 'design-generation', name_i18n: { 'zh-CN': '界面设计整理与交接' }, description: '', ready: true, tags: [] },
+    // 没有 name_i18n 就不补括号，避免出现「plain-skill (plain-skill)」
+    { ...base, id: 'skill-plain', resourceId: 'skill/plain', name: 'plain-skill', command_name: 'plain-skill', description: '', ready: true, tags: [] },
+  ]
+  data.server.connectors = [
+    { id: 'c-docs', name: 'Docs', slug: 'docs', name_i18n: { 'zh-CN': '文档' }, description: '', authorization_mode: 'none', capabilities: [] },
+    // 有翻译但没有 slug：只显示名称
+    { id: 'c-chat', name: 'Chat', name_i18n: { 'zh-CN': '聊天' }, description: '', authorization_mode: 'none', capabilities: [] },
+  ]
+  await mount(t, ServerExpertDialog, { config: data }, { id: null, onClose: () => {} })
+  const text = document.querySelector('[role="dialog"]')!.textContent!
+  assert.match(text, /界面设计整理与交接 \(design-generation\) · settings\.resources\.categories\.team/)
+  assert.doesNotMatch(text, /plain-skill \(plain-skill\)/)
+  assert.match(text, /文档 \(docs\)/)
+  assert.match(text, /聊天/)
+  assert.doesNotMatch(text, /聊天 \(/)
+})
+
 test('editing a server expert preserves unchanged unavailable dependencies and connector filters', async (t) => {
   const resource = {
     id: 'expert-id', name: 'Original', description: 'Description', prompt: 'Instructions', default_model_id: 'unavailable-model',
@@ -1040,6 +1428,9 @@ test('editing a server expert preserves unchanged unavailable dependencies and c
     saveResource: async (...args: unknown[]) => { saved.push(args); return {} },
   }, { id: 'expert-id', onClose: () => {} })
   assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 3)
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings\.experts\.serverHint/, 'editing keeps the sharing hint instead of the creation fields')
+  assert.doesNotMatch(dialog.textContent!, /settings\.experts\.createHint/)
   await type('server-expert-name', 'Renamed')
   await submit()
   assert.deepEqual(saved, [['expert', { name: 'Renamed' }, 'expert-id', '"7"']])

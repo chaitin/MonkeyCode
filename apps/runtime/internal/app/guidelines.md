@@ -55,6 +55,7 @@
 - `methods_table.go`：生成全部客户端方法的参数校验，含终端四项方法；先导出协议 JSON，再运行 Go 生成器。
 - `params.go`：校验 ACP 参数类型，保留字段是否提供的区别。
 - `resources.go`：资源写入及热更新；标签与头像查询经协商数据通道读取，分组与技能上传错误保留原因码，正文不透传。
+- `expert_import.go`：仅本机的专家 ZIP 预检与导入；确认摘要、关联个人资源并刷新依赖目录，返回部分成功结果。
 - `design_resources.go`：注册设计资源 config/token 方法，并提供只代理 catalog JSON/ZIP 的本机桥接；路径按白名单校验，token 与媒体不经过桥接。
 - `design_resources_test.go`：桥接路径白名单、base 前缀保留与错误码不外泄的回归。
 - `sessions.go`：会话列表、历史分页、大纲、工具输出、项目与草稿；远程历史经 session 补齐文件身份。
@@ -70,5 +71,7 @@
 - `history_refresh_test.go`：隔离引擎接收大输入后，经远程 ACP 通知修订并通过 HTTP 读取原文；本机不能启用远程格式。
 - `workspace.go`：工作区目录、文件、Git 和签名地址；聊天引用按会话批量验证，远程文件带设备身份，受 files/read 权限保护。
 - `workspace_references_test.go`：实际远程 ACP 验证引用批次、设备身份、文件权限和 UTF-8 路径预算。
+
+- `expert_import_test.go`：沿真实本机 ACP 验证专家 ZIP 只读零 HTTP 预览、完整技能资源与规则新建、专家依赖 UUID、无规则导入、摘要变化与无效输入零写入、部分失败保留已创建资源和配置回执；远程 ACP 即使具备资源与文件权限也不得接收本机路径。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
