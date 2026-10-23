@@ -43,7 +43,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-css-recipe.d.mts`：向 Vite 配置声明配方指纹接口。
 
 - `win7-css-colors.mjs`：展开静态变量，按颜色空间与预乘 alpha 混色，输出 sRGB。
-- `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；未知写法拒绝构建。
+- `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；placeholder 的 `color-mix(…currentColor N%…)` 按百分比机械换算成 `color: inherit` + 等价 `opacity`，其余未知写法拒绝构建。
 - `win7-css-transform.mjs`：按选择器优先级与源码顺序求值命名根主题及明暗强调色组合，别名在声明元素求值后继承；镜像深色子树，拒绝不确定局部颜色、跨层覆盖和匿名、嵌套颜色层。
 
 - `win7-toolchain.mjs`：准备隔离 Go SDK；统一校验 PE 架构、导入和 Root.RemoveAll 补丁链接，供构建、组包和探针复用。
