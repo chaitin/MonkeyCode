@@ -192,6 +192,9 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 			return err
 		}
 	}
+	if err := m.ensureMaintenanceLock(account); err != nil {
+		return err
+	}
 	environment, err := m.environment(account, true)
 	if err != nil {
 		return err
@@ -286,12 +289,12 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 	if err := m.writeLink(binary, record); err != nil {
 		return err
 	}
+	if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
+		return err
+	}
 	record.Active, record.Pending, record.Removed = &artifact, nil, false
 	record.RestartAfterUpgrade = false
 	if err := m.saveRecord(record); err != nil {
-		return err
-	}
-	if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
 		return err
 	}
 	if options.InstallOnly {
@@ -382,6 +385,9 @@ func (m *Manager) waitOnline(ctx context.Context, record Record, binary string, 
 
 // Uninstall 自动停止已确认归属的服务；默认保留数据，purge 清除状态与配置。
 func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
+	if m.Bundle == nil {
+		return bundledengine.ErrMissing
+	}
 	lock, err := m.lock(ctx)
 	if err != nil {
 		return err
@@ -391,13 +397,16 @@ func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 	if err != nil {
 		return err
 	}
-	if record == nil || record.Active == nil {
+	if record == nil {
 		return ErrNotInstalled
 	}
 	if _, err := m.System.Account(ctx, "", &record.Account); err != nil {
 		return err
 	}
 	if err := m.checkEntrypoints(record); err != nil {
+		return err
+	}
+	if err := m.ensureMaintenanceLock(record.Account); err != nil {
 		return err
 	}
 	if purge {
@@ -413,7 +422,14 @@ func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 	if err != nil {
 		return err
 	}
-	binary := m.Executable
+	artifact, err := packageFile(m.Executable, m.Bundle.Info.Version)
+	if err != nil {
+		return err
+	}
+	if err := m.stageRuntime(artifact); err != nil {
+		return err
+	}
+	binary := m.binary(artifact)
 	running, err := m.managedService(ctx, *record, binary, env)
 	if err != nil {
 		return err
@@ -439,7 +455,17 @@ func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 			return err
 		}
 	}
-	if _, err := m.System.Service(ctx, "disable"); err != nil {
+	// logout 自己持锁；它结束后再取得同一维护锁，覆盖所有删除步骤。
+	maintenance, err := m.acquireMaintenanceLock()
+	if err != nil {
+		return err
+	}
+	defer maintenance.Release()
+	if _, err := os.Lstat(m.Paths.Unit); err == nil {
+		if _, err := m.System.Service(ctx, "disable"); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	for _, path := range []string{m.Paths.Unit, m.Paths.Link} {

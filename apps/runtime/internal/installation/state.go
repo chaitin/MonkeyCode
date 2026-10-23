@@ -1,4 +1,4 @@
-// [INPUT]: 依赖平台权限校验、持久原子写入、随机数和安装进程锁。
+// [INPUT]: 依赖平台权限校验、目录外维护锁、持久原子写入和安装进程锁。
 // [OUTPUT]: 提供独立安装的创建、读取、关闭及设备公钥；秘密不参与 JSON 输出。
 // [POS]: Headless 的受限文件密钥来源；已有身份损坏或缺失时停止，不生成另一台设备。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -41,16 +41,41 @@ type secrets struct {
 
 // Installation 的数据密钥不通过配置、环境变量或公开输出传递。
 type Installation struct {
-	Root          string `json:"-"`
-	MachineID     string `json:"machineId"`
-	DataKey       []byte `json:"-"`
-	ExecutionSeed []byte `json:"-"`
-	lock          *profilelock.Lock
+	Root               string `json:"-"`
+	MachineID          string `json:"machineId"`
+	DataKey            []byte `json:"-"`
+	ExecutionSeed      []byte `json:"-"`
+	lock               *profilelock.Lock
+	releaseMaintenance func()
 }
+
+// MaintenanceLockPath 独立于状态根生命周期；purge 后也保留同一个锁文件。
+func MaintenanceLockPath(root string) string { return filepath.Clean(root) + ".maintenance.lock" }
 
 // Acquire 为登录、serve 或 logout 持有安装锁；status 只调用 Read。
 func Acquire(root string, create bool) (*Installation, error) {
-	root, err := prepareRoot(root, create)
+	if root == "" {
+		return nil, ErrState
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, ErrState
+	}
+	// 先拒绝不安全的已有目录；缺失目录必须在取得维护锁后才能创建。
+	if err := privateDirectory(root, false); err != nil && !(create && errors.Is(err, os.ErrNotExist)) {
+		return nil, err
+	}
+	releaseMaintenance, err := acquireMaintenance(root)
+	if err != nil {
+		return nil, err
+	}
+	retained := false
+	defer func() {
+		if !retained {
+			releaseMaintenance()
+		}
+	}()
+	root, err = prepareRoot(root, create)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +107,8 @@ func Acquire(root string, create bool) (*Installation, error) {
 		return nil, err
 	}
 	i.lock = lock
+	i.releaseMaintenance = releaseMaintenance
+	retained = true
 	return i, nil
 }
 
@@ -140,6 +167,10 @@ func (i *Installation) Close() {
 	if i.lock != nil {
 		i.lock.Release()
 		i.lock = nil
+	}
+	if i.releaseMaintenance != nil {
+		i.releaseMaintenance()
+		i.releaseMaintenance = nil
 	}
 }
 

@@ -280,7 +280,7 @@ pnpm test:runtime-install
 pnpm publish:runtime
 ```
 
-`publish:runtime` 验证本地签名与文件摘要，使用 `If-None-Match: *` 保护版本文件，随后从公开 URL 下载核对字节，最后发布 `channels/stable.json`。该 JSON 同时包含 keyId、base64 payload 和签名。上传入口必须映射到配置的公开下载源；只有内部 WebDAV 归档并不足以完成发布。公开路径错误时发布会失败，且不更新频道。
+`publish:runtime` 验证本地签名与文件摘要，使用 `If-None-Match: *` 保护版本文件，随后从公开 URL 下载核对字节，最后发布 `channels/stable.json`。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再逐级创建版本目录，避免首次发布因父目录缺失返回 409。上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不推广频道。
 
 当前工作区的公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，runtime 频道路径为其下的 `/runtime/channels/stable.json`。2026-10-21 只读检查返回 404；正式频道尚未发布。该地址是配置值，不在业务代码中写死。
 

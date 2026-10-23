@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实本地 HTTP/WebDAV 替身、发行签名和隔离产物。
- * [OUTPUT]: 验证公开下载成功后才推广频道，损坏与同版本覆盖会停止发布。
+ * [OUTPUT]: 验证父目录先创建、公开下载后才推广频道，损坏与同版本覆盖会停止发布。
  * [POS]: Headless 发布链路回归；不访问或写入正式下载源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,17 +14,24 @@ import { dirname, join } from 'node:path'
 import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath } from './runtime-release.mjs'
 import { publishRuntime } from './publish-runtime.mjs'
 
-async function fixture(t) {
-  const directory = mkdtempSync(join(tmpdir(), 'runtime-publish-')), files = new Map(), calls = []
+async function fixture(t, { fallback = false } = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'runtime-publish-')), files = new Map(), calls = [], collections = new Set(['/upload/'])
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   let corrupt = false
   const server = createServer(async (req, res) => {
-    const upload = req.url.startsWith('/upload/'), relative = req.url.slice(upload ? '/upload/'.length : '/public/runtime/'.length)
+    const upload = req.url.startsWith('/upload/')
+    const relative = upload ? req.url.slice('/upload/'.length) : (fallback ? 'runtime/' : '') + req.url.slice('/public/runtime/'.length)
     calls.push(`${req.method} ${req.url}`)
     if (upload && req.headers.authorization !== 'Basic ' + Buffer.from('user:test-password').toString('base64')) { res.writeHead(401); res.end(); return }
     if (!upload) assert.equal(req.headers.authorization, undefined)
-    if (req.method === 'MKCOL') { res.writeHead(201); res.end(); return }
+    if (req.method === 'MKCOL') {
+      const parent = req.url.replace(/[^/]+\/$/, '')
+      const status = collections.has(req.url) ? 405 : collections.has(parent) ? 201 : 409
+      if (status === 201) collections.add(req.url)
+      res.writeHead(status); res.end(); return
+    }
     if (req.method === 'PUT') {
+      if (!collections.has(req.url.slice(0, req.url.lastIndexOf('/') + 1))) { res.writeHead(409); res.end(); return }
       if (req.headers['if-none-match'] === '*' && files.has(relative)) { res.writeHead(412); res.end(); return }
       const chunks = []; for await (const chunk of req) chunks.push(chunk)
       files.set(relative, Buffer.concat(chunks)); res.writeHead(201); res.end(); return
@@ -44,9 +51,17 @@ async function fixture(t) {
   const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary })
   mkdirSync(join(directory, 'channels'))
   writeFileSync(join(directory, 'channels/stable.json'), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }), 'runtime-v1')))
-  const environment = { MONKEYAI_UPDATE_BASE_URL: base + '/public', MONKEYAI_RUNTIME_UPLOAD_URL: base.replace('://', '://user:test-password@') + '/upload/', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) }
+  const environment = { MONKEYAI_UPDATE_BASE_URL: base + '/public', [fallback ? 'ARTIFACTS_WEBDAV' : 'MONKEYAI_RUNTIME_UPLOAD_URL']: base.replace('://', '://user:test-password@') + '/upload/', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) }
   return { directory, files, calls, environment, manifest, corrupt: () => { corrupt = true } }
 }
+
+test('first publication from the shared WebDAV root creates runtime before its descendants', async t => {
+  const f = await fixture(t, { fallback: true })
+  await publishRuntime(f.directory, { environment: f.environment, log() {} })
+  assert.ok(f.calls.indexOf('MKCOL /upload/runtime/') < f.calls.indexOf(`MKCOL /upload/runtime/${f.manifest.version}/`))
+  assert.ok(f.files.has('runtime/channels/stable.json'))
+  await publishRuntime(f.directory, { environment: f.environment, log() {} })
+})
 
 test('publishing verifies the user-facing artifact before uploading the channel', async t => {
   const f = await fixture(t)

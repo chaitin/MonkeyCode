@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已签名 runtime 产物、公开下载配置和现有 WebDAV 上传器。
- * [OUTPUT]: 上传不可变版本文件，核验用户下载地址后最后发布频道清单。
+ * [OUTPUT]: 从上传根创建 runtime 子目录，上传并核验用户下载地址后最后发布频道。
  * [POS]: Headless 的发布步骤；归档成功不等于下载成功，失败时不推广新版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,8 +49,8 @@ export async function publishRuntime(directory, { environment = process.env, req
   if (active && compareVersions(verifyRuntimeEnvelope(active, release.keys).version, manifest.version) > 0) throw new Error('Refusing to replace a newer runtime release')
   const artifact = manifest.artifacts[0]
   const ensure = async relative => {
-    const segments = relative.split('/').slice(0, -1)
-    let url = base
+    const segments = [...(environment.MONKEYAI_RUNTIME_UPLOAD_URL ? [] : ['runtime']), ...relative.split('/').slice(0, -1)]
+    let url = upload.base
     for (const segment of segments) {
       url = new URL(segment + '/', url).href
       const status = await request(url, { method: 'MKCOL', authorization: upload.authorization, insecure: upload.insecure })

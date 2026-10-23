@@ -1,7 +1,7 @@
 //go:build !windows
 
 // [INPUT]: 依赖隔离安装目录、模拟 systemd 与真实文件锁。
-// [OUTPUT]: 验证自动停服、保留数据、彻底删除、失败重试及维护锁连续性。
+// [OUTPUT]: 验证停服、数据保留、未完成安装清理、重复卸载和维护期间的命令互斥。
 // [POS]: 卸载事务回归；不操作宿主服务或用户数据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/filelock"
+	"github.com/chaitin/MonkeyAI/runtime/internal/installation"
 )
 
 func TestUninstallStopsServiceAndPreservesData(t *testing.T) {
@@ -41,6 +42,124 @@ func TestUninstallStopsServiceAndPreservesData(t *testing.T) {
 	}
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "preserved" {
 		t.Fatal("default uninstall deleted session data", err)
+	}
+}
+
+func TestUninstallCanCleanAnAbortedFirstSetup(t *testing.T) {
+	m, system := deploymentFixture(t)
+	system.loginError = errors.New("access_denied")
+	if err := m.Setup(t.Context(), Options{Target: Target{Server: "http://server.test"}}); err == nil {
+		t.Fatal("expected authorization refusal")
+	}
+	if record, err := m.readRecord(); err != nil || record.Active != nil || record.Pending == nil {
+		t.Fatal("wrong incomplete fixture", record, err)
+	}
+	if err := m.Uninstall(t.Context(), true); err != nil {
+		t.Fatal("could not remove incomplete install", err)
+	}
+	if record, err := m.readRecord(); err != nil || record != nil {
+		t.Fatal("retained aborted record", record, err)
+	}
+	if strings.Contains(strings.Join(system.calls, ","), "disable") {
+		t.Fatal("tried disabling a unit that was never created")
+	}
+}
+
+func TestUninstallCanPurgeAfterDefaultUninstall(t *testing.T) {
+	m, system, _ := upgradeFixture(t)
+	if err := m.Uninstall(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	system.calls = nil
+	if err := m.Uninstall(t.Context(), true); err != nil {
+		t.Fatal("could not purge retained data", err)
+	}
+	if strings.Contains(strings.Join(system.calls, ","), "disable") {
+		t.Fatal("disabled a missing unit", system.calls)
+	}
+	if _, err := os.Stat(m.Paths.State); !os.IsNotExist(err) {
+		t.Fatal("state survived purge", err)
+	}
+}
+
+func TestUninstallStopsWhenAnotherCommandWinsAfterLogout(t *testing.T) {
+	m, system, _ := upgradeFixture(t)
+	var commandLock *filelock.Lock
+	defer func() {
+		if commandLock != nil {
+			commandLock.Release()
+		}
+	}()
+	system.afterCommand = func(command string) {
+		if command != "logout" {
+			return
+		}
+		var err error
+		commandLock, err = filelock.TryLock(installation.MaintenanceLockPath(m.Paths.State))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Uninstall(t.Context(), true); !errors.Is(err, ErrBusy) {
+		t.Fatal("deleted while another command entered", err)
+	}
+	for _, path := range []string{m.Paths.State, m.Paths.Unit, m.Paths.Program} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal("removed active installation data", path, err)
+		}
+	}
+}
+
+func TestUninstallKeepsMaintenanceLockThroughAllDeletion(t *testing.T) {
+	m, system, _ := upgradeFixture(t)
+	verifyBusy := func() {
+		t.Helper()
+		lock, err := filelock.TryLock(installation.MaintenanceLockPath(m.Paths.State))
+		if lock != nil {
+			lock.Release()
+		}
+		if !errors.Is(err, filelock.ErrBusy) {
+			t.Fatal("new command entered during deletion", err)
+		}
+	}
+	system.beforeService = func(action string) {
+		if action == "disable" || action == "daemon-reload" {
+			verifyBusy()
+		}
+	}
+	m.Emit = func(event Event) {
+		if event["event"] == "uninstalled" {
+			verifyBusy()
+		}
+	}
+	if err := m.Uninstall(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filelock.TryLock(installation.MaintenanceLockPath(m.Paths.State))
+	if err != nil {
+		t.Fatal("maintenance lock leaked", err)
+	}
+	lock.Release()
+}
+
+func TestUninstallRetriesServiceCleanupFailures(t *testing.T) {
+	for _, action := range []string{"disable", "daemon-reload"} {
+		t.Run(action, func(t *testing.T) {
+			m, system, _ := upgradeFixture(t)
+			system.serviceFailure = map[string]int{action: 1}
+			if err := m.Uninstall(t.Context(), true); err == nil {
+				t.Fatal("ignored service cleanup failure")
+			}
+			if _, err := os.Stat(m.Paths.State); err != nil {
+				t.Fatal("deleted data before service cleanup completed", err)
+			}
+			if err := m.Uninstall(t.Context(), true); err != nil {
+				t.Fatal("cleanup could not resume", err)
+			}
+			if record, err := m.readRecord(); err != nil || record != nil {
+				t.Fatal("retained cleanup record", record, err)
+			}
+		})
 	}
 }
 

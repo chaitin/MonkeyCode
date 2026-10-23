@@ -35,6 +35,8 @@ type fakeSystem struct {
 	serviceFailure map[string]int
 	beforeService  func(string)
 	pidOverride    string
+	afterCommand   func(string)
+	unit           string
 }
 
 func (*fakeSystem) Check(context.Context) error { return nil }
@@ -52,6 +54,11 @@ func (s *fakeSystem) Service(_ context.Context, action string) (string, error) {
 	if s.serviceFailure[action] > 0 {
 		s.serviceFailure[action]--
 		return "", errors.New("systemd_" + action + "_failed")
+	}
+	if action == "disable" && s.unit != "" {
+		if _, err := os.Stat(s.unit); os.IsNotExist(err) {
+			return "", errors.New("systemd_disable_failed")
+		}
 	}
 	if action == "start" {
 		s.active = true
@@ -101,6 +108,9 @@ func (s *fakeSystem) Run(_ context.Context, account Account, _ string, args []st
 		}
 		s.status.Authorized = false
 	}
+	if s.afterCommand != nil {
+		s.afterCommand(args[0])
+	}
 	data, err := json.Marshal(s.status)
 	return data, err
 }
@@ -132,6 +142,7 @@ func deploymentFixture(t *testing.T) (*Manager, *fakeSystem) {
 	}
 	system := &fakeSystem{account: account}
 	m := &Manager{Bundle: bundle, Executable: program, System: system, OnlineTimeout: 10 * time.Millisecond, Paths: Paths{Program: filepath.Join(root, "program"), Config: filepath.Join(root, "config"), State: filepath.Join(root, "state"), Unit: filepath.Join(root, "service.unit"), Link: filepath.Join(root, "command")}}
+	system.unit = m.Paths.Unit
 	return m, system
 }
 
@@ -234,5 +245,25 @@ func TestRetainedDataCannotBeDowngraded(t *testing.T) {
 	record, err := m.readRecord()
 	if err != nil || record.Active.Version != "26.1019.7" || record.Pending != nil {
 		t.Fatal("downgrade changed installation", err)
+	}
+}
+
+func TestSetupRetainsPendingUntilServiceReload(t *testing.T) {
+	m, system := deploymentFixture(t)
+	system.serviceFailure = map[string]int{"daemon-reload": 1}
+	options := Options{Target: Target{Server: "http://server.test"}}
+	if err := m.Setup(t.Context(), options); err == nil {
+		t.Fatal("expected reload failure")
+	}
+	if record, err := m.readRecord(); err != nil || record.Active != nil || record.Pending == nil {
+		t.Fatal("committed an un-reloaded install", record, err)
+	}
+	system.calls = nil
+	if err := m.Setup(t.Context(), options); err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Join(system.calls, ",")
+	if strings.Contains(calls, "login") || !strings.Contains(calls, "daemon-reload") || !system.active {
+		t.Fatal("setup did not resume its accepted authorization", calls)
 	}
 }

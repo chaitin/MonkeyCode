@@ -9,7 +9,7 @@
 - `serve.go`：两种部署共用的 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。
 - `setup.go`：Linux setup 默认使用 sudo 发起者，支持 --run-as；卸载自动停服，彻底删除须显式确认，维护输出报告阶段与冲突路径。
 - `upgrade.go`：已安装入口验签下载更新，新文件直接升级；校验版本元数据后交接安装器，不重复填写 server 或登录。
-- `setup_systemd_test.go`：隔离 systemd 验证用户环境、真实会话、升级、自动停服卸载、彻底清理后新安装和崩溃重启。
+- `setup_systemd_test.go`：隔离 systemd 验证授权失败清理、维护锁阻止登录、私有下载目录出发的维护、重复卸载及重启恢复。
 - `standalone.go`：设备码登录、独立发布和退出；安装锁阻止运行中切换授权，凭据与执行数据分开。
 - `standalone_status.go`：从安装锁和进程快照查询实际发布状态；进程退出或快照过期时不报告在线。
 - `system_unix.go`：uname 读取独立设备的内核版本，不执行外部命令。

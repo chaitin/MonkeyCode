@@ -146,3 +146,28 @@ func TestUpgradeClearsLateCheckpointWithoutRestart(t *testing.T) {
 		t.Fatal("restarted an already healthy upgrade", system.calls)
 	}
 }
+
+func TestStoppedUpgradeRetainsCheckpointUntilReloadSucceeds(t *testing.T) {
+	m, system, before := upgradeFixture(t)
+	system.active, system.status.Running, system.status.Busy = false, false, false
+	system.status.PID = 0
+	system.serviceFailure = map[string]int{"daemon-reload": 1}
+	if err := m.Upgrade(t.Context()); err == nil {
+		t.Fatal("ignored reload failure")
+	}
+	pending, err := m.readRecord()
+	if err != nil || pending.Pending == nil || *pending.Active != *before.Active || pending.RestartAfterUpgrade {
+		t.Fatal("lost stopped-service recovery checkpoint", pending, err)
+	}
+	system.calls = nil
+	if err := m.Upgrade(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(system.calls, ",")
+	if !strings.Contains(joined, "daemon-reload") || strings.Contains(joined, "start") {
+		t.Fatal("retry must reload without starting the stopped service", joined)
+	}
+	if done, err := m.readRecord(); err != nil || done.Pending != nil {
+		t.Fatal("recovery did not finish", done, err)
+	}
+}

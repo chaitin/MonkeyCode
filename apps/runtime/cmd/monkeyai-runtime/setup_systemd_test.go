@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖显式测试安装程序、隔离 Linux systemd 环境及既有授权/中转替身。
-// [OUTPUT]: 验证用户环境、升级、自动停服卸载、彻底清理后新安装及重启身份保留。
+// [OUTPUT]: 验证授权失败清理、维护互斥、用户环境、升级、重复卸载和重启身份保留。
 // [POS]: 系统安装的原生验收；仅由专用容器脚本显式开启，不修改日常测试机器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -9,6 +9,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +22,8 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/bundledengine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/deployment"
 	"github.com/chaitin/MonkeyAI/runtime/internal/distribution"
+	"github.com/chaitin/MonkeyAI/runtime/internal/filelock"
+	"github.com/chaitin/MonkeyAI/runtime/internal/installation"
 )
 
 func TestStandaloneSystemdInstallation(t *testing.T) {
@@ -82,6 +86,35 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	// 首次安装默认选择 sudo 的实际调用者。
 	t.Setenv("SUDO_USER", "developer")
 	t.Setenv("SUDO_UID", "1550")
+	// 首次授权被拒绝时仍可彻底卸载，无须先成功启动一次服务。
+	f.beforeHTTP = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/oauth/token" {
+			return false
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"access_denied"}`))
+		return true
+	}
+	if output, err := exec.Command(installer, "setup", "--server", f.http.URL, "--json").CombinedOutput(); err == nil || !bytes.Contains(output, []byte("access_denied")) {
+		t.Fatal("expected first authorization failure", string(output), err)
+	}
+	run(installer, "uninstall", "--purge", "--yes", "--json")
+	f.beforeHTTP = nil
+	maintenance, err := filelock.TryLock(installation.MaintenanceLockPath("/var/lib/monkeyai-runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer maintenance.Release()
+	maintenanceManager := deployment.New(nil, installer, nil)
+	serviceAccount := deployment.Account{Name: "developer", UID: 1550, GID: 1550, Home: home, Shell: "/bin/bash"}
+	_, blocked := maintenanceManager.System.Run(t.Context(), serviceAccount, installer, []string{"login", "--device-code", "--state-dir", "/var/lib/monkeyai-runtime", "--server", f.http.URL}, map[string]string{"HOME": home, "USER": "developer", "LOGNAME": "developer", "SHELL": "/bin/bash", "PATH": "/usr/bin:/bin"}, nil)
+	if !errors.Is(blocked, deployment.ErrBusy) {
+		t.Fatal("login entered during maintenance", blocked)
+	}
+	if _, err := os.Stat("/var/lib/monkeyai-runtime"); !os.IsNotExist(err) {
+		t.Fatal("blocked login recreated removed state", err)
+	}
+	maintenance.Release()
 	run(installer, "setup", "--install-only", "--json")
 	if _, err := os.Stat("/var/lib/monkeyai-runtime/installation.key"); !os.IsNotExist(err) {
 		t.Fatal("preinstall generated a machine identity")
@@ -197,7 +230,7 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 		t.Fatal("restart changed identity")
 	}
 	// 同版本的测试构建也按摘要区分。附加 ELF 不执行的数据得到另一个完整安装包。
-	upgradeFile := "/opt/runtime-upgrade-test"
+	upgradeFile := "/root/runtime-upgrade-test"
 	program, err := os.ReadFile(installer)
 	if err != nil {
 		t.Fatal(err)
@@ -337,6 +370,7 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	if pid := strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", "monkeyai-runtime"))); pid != before {
 		t.Fatal("unconfirmed purge stopped service")
 	}
+	run(installer, "uninstall", "--json")
 	run(installer, "uninstall", "--purge", "--yes", "--json")
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Fatal("purge retained state", err)

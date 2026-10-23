@@ -1,5 +1,5 @@
 // [INPUT]: 依赖管理员拥有的固定安装目录、SHA-256、原子持久写入及 systemd 配置格式。
-// [OUTPUT]: 校验版本顺序，读写安装记录，准备完整版本并维护命令入口；冲突包含失败路径与条件。
+// [OUTPUT]: 校验版本顺序，读写安装记录，预备维护程序与完整版本；冲突包含失败路径与条件。
 // [POS]: 部署文件边界；不读取或改写设备私钥和 OAuth 凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -230,16 +230,21 @@ func copyProgram(source, destination string, p Package) error {
 
 // stagePackage 不修改服务或数据；完整资源校验通过后，调用方才允许停机切换。
 func (m *Manager) stagePackage(artifact Package) error {
+	if err := m.stageRuntime(artifact); err != nil {
+		return err
+	}
+	_, err := m.Bundle.Install(m.packageDir(artifact))
+	return err
+}
+
+// 维护命令也从运行账号可访问的程序目录执行，不依赖下载文件所在目录的权限。
+func (m *Manager) stageRuntime(artifact Package) error {
 	for _, path := range []string{m.Paths.Program, filepath.Join(m.Paths.Program, "versions"), m.packageDir(artifact)} {
 		if err := controlledDirectory(path, 0755, os.Geteuid(), os.Getegid()); err != nil {
 			return err
 		}
 	}
-	if err := copyProgram(m.Executable, m.binary(artifact), artifact); err != nil {
-		return err
-	}
-	_, err := m.Bundle.Install(m.packageDir(artifact))
-	return err
+	return copyProgram(m.Executable, m.binary(artifact), artifact)
 }
 
 func (m *Manager) checkEntrypoints(record *Record) error {

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖既有安装记录、内嵌资源校验、共用维护准入与系统服务。
-// [OUTPUT]: 自动准备、停止、切换和恢复原运行状态；中断后沿 pending 与重启标记继续。
+// [OUTPUT]: 自动切换并恢复原运行状态；重载完成后才清除 pending，失败可沿检查点继续。
 // [POS]: 用户主动升级的事务；复用安装文件和状态查询，不重新登录或更换运行账号。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -66,6 +66,9 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := m.ensureMaintenanceLock(record.Account); err != nil {
+		return err
+	}
 	artifact, err := packageFile(m.Executable, m.Bundle.Info.Version)
 	if err != nil {
 		return err
@@ -89,7 +92,8 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 	if err := bundledengine.VerifyFile(m.binary(*record.Active), record.Active.SHA256, record.Active.Size); err != nil {
 		return err
 	}
-	wasRunning, err := m.managedService(ctx, *record, m.binary(*record.Active), env)
+	binary := m.binary(artifact)
+	wasRunning, err := m.managedService(ctx, *record, binary, env)
 	if err != nil {
 		return err
 	}
@@ -113,7 +117,12 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 			return err
 		}
 	}
-	status, err := m.status(ctx, *record, m.binary(*record.Active), env)
+	maintenance, err := m.acquireMaintenanceLock()
+	if err != nil {
+		return err
+	}
+	defer maintenance.Release()
+	status, err := m.status(ctx, *record, binary, env)
 	if err != nil {
 		return err
 	}
@@ -123,20 +132,21 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	binary := m.binary(artifact)
 	if err := m.writeUnit(record.Account, binary, env); err != nil {
 		return err
 	}
 	if err := m.writeLink(binary, record); err != nil {
 		return err
 	}
+	if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	// 重载完成之前保留 Pending，停止状态的服务也能从失败点继续。
 	record.Active, record.Pending = &artifact, nil
 	if err := m.saveRecord(record); err != nil {
 		return err
 	}
-	if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
-		return err
-	}
+	maintenance.Release()
 	if !record.RestartAfterUpgrade {
 		m.event("upgraded", Event{"version": artifact.Version, "running": false})
 		return nil

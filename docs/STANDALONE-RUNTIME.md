@@ -108,6 +108,8 @@ Linux 单文件的 setup 默认选择 sudo 发起者，管理员也可用 `--run
 
 ## 5. 存储与权限
 
+Unix 命令还持有状态根旁的 `<state-dir>.maintenance.lock`。手动 CLI 的状态根父目录须可写；Linux 系统安装器负责为 /var/lib 下的安装准备锁。系统卸载与运行命令共用该空锁；purge 保留锁文件，锁释放前不能重新创建状态根。Windows 手动 CLI 继续使用目录内的进程锁。
+
 ```text
 <state-dir>/
   installation.key              # 受限密钥文件：机器标识、数据密钥、安装执行种子
