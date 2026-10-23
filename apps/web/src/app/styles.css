@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享 UI 变量、工作台结构与 Markdown 渲染样式。
- * [OUTPUT]: 提供工作台布局、普通/设计对话的面板宽度响应与文字选择边界；界面默认禁选，输入和显式正文保留选择。点进区域后，全选不再跨到旁边的正文。
+ * [OUTPUT]: 提供工作台布局、普通/设计对话的面板宽度响应与文字选择边界；用户 Markdown 格式继承气泡的主题字色。界面默认禁选，输入和显式正文保留选择。点进区域后，全选不再跨到旁边的正文。
  * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -401,10 +401,7 @@ body.is-chat-dragging .workspace-stage-gap {
   font-weight: var(--weight-normal);
   color: var(--chat-prose-color);
 }
-/* 用户气泡是深色底、浅色字，浮雕主题还会改成纸色和墨色。格式跟着气泡字色走，不用助手正文那套灰底。 */
-.chat-message[data-role='user'] [data-user-markdown] {
-  color: inherit;
-}
+/* 气泡根节点保留主题前景色；标题、加粗和代码只继承气泡字色。 */
 .chat-message[data-role='user'] [data-user-markdown] strong {
   font-weight: var(--weight-bold);
   color: inherit;
