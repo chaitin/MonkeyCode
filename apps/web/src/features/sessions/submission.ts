@@ -1,0 +1,46 @@
+/**
+ * [INPUT]: 依赖注入的会话读写、历史加载与入队入口，以及附件、画布选区和持久操作服务。
+ * [OUTPUT]: 提供 createSessionSender；发送前确保区间已到最新，记录本地提交、上传进度和一次贴底请求。
+ * [POS]: 会话发送编排；store 注入状态边界。贴底请求由转录消费，不随入队完成清除。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import type { FileAttachment } from '@monkeyai/host-bridge'
+import type { CanvasNodeReference, QueueInputAttachment, SessionQueueRequest } from '@monkeyai/protocol'
+import { clientOperations } from '@/services/acp/operations'
+import { queueAttachments, type AttachmentUploadProgress } from '@/services/acp/uploads'
+import { designCall } from '@/services/design'
+import type { LocalSubmission, SessionView } from './types'
+
+interface Options {
+  epoch(): number
+  current(epoch: number): boolean
+  view(id: string): SessionView | undefined
+  patch(id: string, update: (view: SessionView) => SessionView): void
+  latest(id: string): Promise<void>
+  queue(request: SessionQueueRequest, options?: { onUpload?: (progress: AttachmentUploadProgress) => void }): Promise<void>
+}
+
+export function createSessionSender(options: Options) {
+  return async (id: string, text: string, attachments: FileAttachment[] = [], canvasNodes: CanvasNodeReference[] = [], messageId?: string): Promise<void> => {
+    const current = options.epoch()
+    const view = options.view(id)
+    if (view?.newerCursor !== null || view?.loading) await options.latest(id)
+    if (!options.current(current)) throw new Error('Account changed')
+    const latest = options.view(id)
+    if (!latest) throw new Error('Session not found')
+    if (latest.historyError) throw new Error(latest.historyError)
+    const queueId = messageId ?? crypto.randomUUID()
+    // 上传和入队前先占位；贴底请求单独保留，不能依赖 React 可能合并掉的 sending 中间状态。
+    const submission: LocalSubmission = { id: queueId, text, attachments: attachments.map(file => ({ name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })) }
+    options.patch(id, v => ({ ...v, sending: true, submission, scrollTarget: { messageId: null, token: (v.scrollTarget?.token ?? 0) + 1 } }))
+    const onUpload = (upload: AttachmentUploadProgress) => { if (options.current(current)) options.patch(id, v => v.submission?.id === queueId ? { ...v, submission: { ...v.submission, upload } } : v) }
+    try {
+      // 画布图片沿用设计能力的文件引用，节点 ID 让消息里的画布节点对上附件。
+      const selected = options.view(id)?.design ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id }).catch(() => []) : []
+      await options.queue({ sessionId: id, action: 'add', id: queueId, text, attachments: [...queueAttachments(attachments), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true }, { onUpload })
+      if (options.current(current)) await clientOperations.acknowledgeCreation(id)
+    } finally {
+      if (options.current(current)) options.patch(id, v => ({ ...v, sending: false, submission: v.submission?.id === queueId ? undefined : v.submission }))
+    }
+  }
+}

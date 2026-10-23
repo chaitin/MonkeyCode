@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片与文件打开回调。
- * [OUTPUT]: 展示消息、入队前的本地提交（含附件上传进度）与交互，支持独立业务确认卡片；运行提示跟随会话状态，补充消息只切分回复、不表示整轮结束，保留历史和状态读取重试入口。
+ * [OUTPUT]: 展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求，保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -88,7 +88,7 @@ export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseM
 
 function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
-  const { scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
+  const { scrollRef, escapedFromLock, stopScroll, scrollToBottom } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
   const loadOlder = useSessions((s) => s.loadOlder)
   const loadNewer = useSessions((s) => s.loadNewer)
@@ -175,6 +175,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
     check()
   }, [check, view.messages.length])
 
+  // 发送请求在 DOM 提交后恢复贴底；请求由视图消费，快速入队也不会漏掉，后续输出仍允许用户上翻。
   // 大纲要求滚到某条消息：先解除贴底锁，再把它滚到顶部留一点空隙；目标不在区间里就等换页，换页后仍找不到就放弃。
   // 换区间后内容可能变短，浏览器把滚动位置夹到新的底部，贴底库会在下一帧的 ResizeObserver 回调里判定"在底部"重新上锁；
   // 解锁和滚动推迟两帧，等它处理完这次尺寸变化再做，否则后面每拼一页都会被拉回底部。
@@ -183,16 +184,22 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
   useEffect(() => {
     const scroller = scrollRef.current
     if (!target || !scroller || view.loading) return
-    if (!rowOf(scroller, target.messageId)) {
+    const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const messageId = target.messageId
+    if (messageId === null) {
+      void scrollToBottom(reduceMotion ? 'instant' : 'smooth')
+      clearScrollTarget(view.id)
+      return
+    }
+    if (!rowOf(scroller, messageId)) {
       clearScrollTarget(view.id)
       return
     }
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
-        const row = rowOf(scroller, target.messageId)
+        const row = rowOf(scroller, messageId)
         if (row) {
           stopScroll()
-          const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
           const top = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - JUMP_OFFSET_PX
           scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
         }
@@ -200,7 +207,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
       })
     })
     return () => cancelAnimationFrame(frame)
-  }, [target, view.loading, view.id, scrollRef, stopScroll, clearScrollTarget])
+  }, [target, view.loading, view.id, scrollRef, stopScroll, scrollToBottom, clearScrollTarget])
   useEffect(() => {
     const scroller = scrollRef.current
     if (!scroller || typeof IntersectionObserver !== 'function') return

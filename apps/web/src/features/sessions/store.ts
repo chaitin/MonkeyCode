@@ -1,18 +1,18 @@
 /**
- * [INPUT]: 依赖宿主能力、窗口目标、ACP、持久操作、有界历史回放、会话投影和能力服务。
- * [OUTPUT]: 提供连接、会话视图、输入提交（入队前记录本地提交与附件上传进度）与配置操作；媒体选择仅采用确认回执和状态投影。
+ * [INPUT]: 依赖宿主能力、窗口目标、ACP、持久操作、有界历史回放、会话投影、发送编排和能力服务。
+ * [OUTPUT]: 提供连接、会话视图、输入提交与配置操作；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影。
  * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import i18next from 'i18next'
 import { toast } from 'sonner'
-import type { CanvasNodeReference, DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef, QueueInputAttachment } from '@monkeyai/protocol'
+import type { DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
 import { requestWithRecovery, acknowledgeOperation, recoverOperation, cancelWithRecovery, clientOperations } from '@/services/acp/operations'
-import { clientUploads, queueAttachments, type AttachmentUploadProgress } from '@/services/acp/uploads'
+import { clientUploads, type AttachmentUploadProgress } from '@/services/acp/uploads'
 import { clientSessionReads } from '@/services/acp/session-reads'
 import { clientInteractionReads } from '@/services/acp/interaction-reads'
 import type { SessionQueueReceipt } from '@monkeyai/protocol'
@@ -28,6 +28,7 @@ import { host, windowTarget } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { createSessionConfigurator } from './configuration'
+import { createSessionSender } from './submission'
 import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
@@ -38,12 +39,7 @@ import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { designCall } from '@/services/design'
 import { designFromPayload } from '@/entities/design-canvas/design-state'
 import { publishGeneratedMedia } from './media-preview'
-import type { HistoryLoad, LocalSubmission, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
-
-// 会话数据的前端投影：ACP 历史查询结果、session/update 和运行时的会话状态通知。
-// 这里只做编排：连接纪元与重连在 connection.ts，view 的变换是 transcript.ts 里的纯函数，
-// 提醒在 attention.ts，审批与提问的 Promise 管道在 interactions.ts。
-// 历史按记录边界游标读取，前端累积成一段连续区间：往上滚拼更早的页，往下滚拼更新的页，区间到最新时实时增量直接进入。
+import type { HistoryLoad, SessionNotice, SessionStatus, SessionSummary, SessionView } from './types'
 
 export type { SessionNotice, SessionStatus, SessionSummary, SessionView, ViewMessage, ViewToolCall, PermissionAsk, QuestionAsk } from './types'
 export { RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay }
@@ -87,7 +83,7 @@ interface SessionsState {
   loadOutline(id: string): Promise<void>
   /** 宿主启用设计时，设计选择使用完整 profile，普通任务使用媒体 profile。 */
   create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[]): Promise<string>
-  send(id: string, text: string, attachments?: FileAttachment[], canvasNodes?: CanvasNodeReference[], messageId?: string): Promise<void>
+  send: ReturnType<typeof createSessionSender>
   queue(request: SessionQueueRequest, options?: { onUpload?: (progress: AttachmentUploadProgress) => void }): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void
@@ -673,27 +669,10 @@ export const useSessions = create<SessionsState>((set, get) => {
       return id
     },
 
-    send: async (id, text, attachments = [], canvasNodes = [], messageId) => {
-      const current = connection.epoch()
-      const view = get().views[id]
-      if (view?.status !== 'running' && !view?.queue?.submittingId && (view?.newerCursor !== null || view?.loading)) await loadHistory(id, 'latest', null)
-      if (!connection.current(current)) throw new Error('Account changed')
-      if (!get().views[id]) throw new Error('Session not found')
-      if (get().views[id].historyError) throw new Error(get().views[id].historyError)
-      const queueId = messageId ?? crypto.randomUUID()
-      // 入队确认前先在消息流里占位：远程目标要先把附件分块上传到执行设备，大文件可能要等不少时间，不能让输入框清空后一片空白
-      const submission: LocalSubmission = { id: queueId, text, attachments: attachments.map(file => ({ name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })) }
-      patchView(id, v => ({ ...v, sending: true, submission }))
-      const onUpload = (upload: AttachmentUploadProgress) => { if (connection.current(current)) patchView(id, v => v.submission?.id === queueId ? { ...v, submission: { ...v.submission, upload } } : v) }
-      try {
-        // 设计会话：画布上选中的图片跟着这条消息一起发给模型（设计能力给出文件，节点 ID 让消息里的画布节点对上附件）
-        const selected = get().views[id]?.design ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id }).catch(() => []) : []
-        await get().queue({ sessionId: id, action: 'add', id: queueId, text, attachments: [...queueAttachments(attachments), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true }, { onUpload })
-        if (connection.current(current)) await clientOperations.acknowledgeCreation(id)
-      } finally {
-        if (connection.current(current)) patchView(id, v => ({ ...v, sending: false, submission: v.submission?.id === queueId ? undefined : v.submission }))
-      }
-    },
+    send: createSessionSender({
+      epoch: connection.epoch, current: connection.current, view: id => get().views[id], patch: patchView,
+      latest: id => loadHistory(id, 'latest', null), queue: (request, options) => get().queue(request, options),
+    }),
 
     queue: async (request, options) => {
       const current = connection.epoch()

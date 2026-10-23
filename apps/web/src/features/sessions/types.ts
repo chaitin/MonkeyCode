@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义前端会话摘要、带配置版本及媒体选择的投影、入队前的本地提交与交互状态，区分回答已保存和回执待完成。
+ * [OUTPUT]: 定义前端会话摘要、配置与媒体投影、本地提交、消息定位或贴底请求及交互状态，区分回答已保存和回执待完成。
  * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -135,8 +135,8 @@ export interface SessionView {
   historyError?: string
   /** 区间不在最新时，实时正文到达只记这个标记 */
   newMessages: boolean
-  /** 消息流要滚到的消息：大纲跳转设置，消息流完成滚动后清掉；token 让连续跳同一条也能触发 */
-  scrollTarget?: { messageId: string; token: number }
+  /** messageId 为 null 时恢复贴底，否则定位消息；视图消费后清除，token 区分连续请求。独立于短暂的发送状态。 */
+  scrollTarget?: { messageId: string | null; token: number }
   /** 本客户端正在等待入队确认。 */
   sending: boolean
   /** 入队确认前本客户端正在发送的消息；远程目标先上传附件再入队，上传期间靠它在消息流里占位并显示进度 */

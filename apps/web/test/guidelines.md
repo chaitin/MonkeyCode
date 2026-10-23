@@ -291,6 +291,8 @@
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
 - `tool-presentation.test.ts`：回归真实命令、MCP 身份与参数分离、原始命名空间和参数类型保留、路径脱敏与输出解析。
 - `tool-summary-ui.test.ts`：验证摘要让位于等待提示、任务计划优先；回复已有活动行时不重复运行文案，查看历史时恢复摘要或默认状态。
+- `transcript-scroll.test.ts`：真实 store 与转录接线，验证快速发送、延迟回执、空闲/运行中历史窗口、导航被新发送替换、减少动态效果及历史失败不提交。
+- `transcript-scroll.browser.mjs`：真实会话页、输入框、发送编排和贴底库；验证上翻后点击/Enter 发送、快速/延迟回执、多行输入收缩、后续输出跟随及手动上翻退出；隔离队列应答，截图写临时目录。
 - `transcript-render.test.ts`：验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载、不计入用户字数，分段时间不伪装整轮结束。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
 - `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
