@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh，包含设置页面、设备、外观和应用与终端快捷键文案。
+ * [OUTPUT]: 提供 settingsZh，包含设置页面、设备、外观与自定义主题色、应用与终端快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -201,6 +201,10 @@ export const settingsZh = {
     'century-blue': '冰川蓝',
     'textured-gray': '磨砂灰',
     accent: '主题色',
+    customAccent: '自定义',
+    pickAccent: '选择自定义主题色',
+    accentHex: '十六进制色号',
+    customAccentHint: '点击色块取色，明暗主题自动适配。',
     accents: {
       ink: '墨色',
       clay: '陶土',

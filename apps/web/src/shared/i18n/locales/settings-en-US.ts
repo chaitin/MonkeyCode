@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设置页面、设备、外观和应用与终端快捷键文案。
+ * [OUTPUT]: 提供 settingsEn，包含设置页面、设备、外观与自定义主题色、应用与终端快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -201,6 +201,10 @@ export const settingsEn = {
     'century-blue': 'Glacier Blue',
     'textured-gray': 'Frosted Gray',
     accent: 'Accent color',
+    customAccent: 'Custom',
+    pickAccent: 'Pick a custom accent color',
+    accentHex: 'Hex color code',
+    customAccentHint: 'Click the swatch to pick a color. Adapts to light and dark themes.',
     accents: {
       ink: 'Ink',
       clay: 'Clay',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 设备目录、可信工作台列表与原子文件替换。
- * [OUTPUT]: 提供设备偏好、缩放与本地背景校验、工作台偏好广播和稳定 machine_id。
+ * [OUTPUT]: 提供设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
  * [POS]: 宿主设备身份来源；renderer 不可改写机器标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,7 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   customBackground: isCustomBackground,
   // 主题色清单由前端定义，宿主只校验是不是一个颜色标识；认不出的值由前端退回默认色
   accent: value => typeof value === 'string' && /^[a-z]{1,32}$/.test(value),
+  customAccent: value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
   locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
   sidebarOpen: value => typeof value === 'boolean',
   // 侧栏账号行是否把名字和邮箱打码

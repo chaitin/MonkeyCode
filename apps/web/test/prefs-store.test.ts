@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖偏好仓库与宿主替身。
- * [OUTPUT]: 验证背景 25%/3px/居中默认值、无内置图片、偏好恢复、删除后重开不恢复与失败保留原图。
+ * [OUTPUT]: 验证界面偏好恢复、自定义色号校验与同步，以及背景默认值、删除恢复与保存失败。
  * [POS]: 本机界面偏好的状态回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -133,6 +133,24 @@ test('accent selection updates the store and persists only the accent', () => {
   store.getState().update({ accent: 'teal' })
   assert.equal(store.getState().accent, 'teal')
   assert.deepEqual(writes.at(-1), { accent: 'teal' })
+})
+
+test('custom accent restores, persists and broadcasts while rejecting unsafe color values', async () => {
+  for (const customAccent of ['#12AbEF', '#ffffff', '#000000', '#abc', 'red', '#12345678', 'var(--primary)', '', null, 123]) {
+    const f = fixture({ accent: 'custom', customAccent })
+    await f.store.getState().hydrate()
+    assert.equal(f.store.getState().accent, 'custom')
+    assert.equal(f.store.getState().customAccent, typeof customAccent === 'string' && /^#[0-9a-f]{6}$/i.test(customAccent) ? customAccent : '#7C3AED')
+  }
+  const f = fixture({ accent: 'custom', customAccent: '#123456' })
+  await f.store.getState().hydrate()
+  f.store.getState().update({ accent: 'custom', customAccent: '#ABCDEF' })
+  assert.deepEqual(f.writes, [{ accent: 'custom', customAccent: '#ABCDEF' }])
+  f.listeners[0]({ accent: 'custom', customAccent: '#654321' })
+  assert.equal(f.store.getState().customAccent, '#654321')
+  f.listeners[0]({ customAccent: 'url(https://invalid)' })
+  assert.equal(f.store.getState().customAccent, '#654321')
+  assert.equal(f.writes.length, 1, 'broadcasts do not write back')
 })
 
 test('host broadcasts update a background workbench without writing preferences back in a loop', async () => {

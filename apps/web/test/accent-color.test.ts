@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证主题色清单与色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充色及其悬停态与页面主色在两种模式下的对比度，默认墨色不变、浮雕主题不覆盖强调色，弹窗关闭钮在浮雕主题下有可见悬浮底，以及设置色块到根元素的整条链路。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { customAccentVars } from '../src/shared/theme/custom-accent.ts'
 
 const styles = (name: string) => readFileSync(new URL(`../../../packages/ui/src/styles/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const ACCENT_VARS = ['--primary', '--primary-foreground', '--primary-hover', '--primary-text', '--ring', '--sidebar-primary', '--sidebar-primary-foreground', '--sidebar-ring']
@@ -250,7 +251,7 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   })
   await act(async () => root.render(createElement(ThemeProvider, null, createElement(SettingsSection, { section: 'appearance' }))))
 
-  const swatches = [...container.querySelectorAll<HTMLElement>('[role="radio"]')]
+  const swatches = [...container.querySelectorAll<HTMLElement>('[role="radio"][data-accent]')]
   assert.deepEqual(swatches.map(swatch => swatch.dataset.accent), [...await accents()], 'one swatch per accent, in order')
   // 每个色块用自己的 data-accent 在子树里取色，能读出颜色名
   assert.equal(swatches[0]!.getAttribute('aria-label'), 'settings.appearance.accents.ink')
@@ -277,6 +278,78 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
       await act(async () => swatch.click())
       assert.equal(document.documentElement.dataset.accent, swatch.dataset.accent, `${theme}: accent follows the picked swatch`)
       assert.equal(swatch.getAttribute('aria-checked'), 'true')
+    }
+  }
+
+  const custom = container.querySelector<HTMLElement>('[role="radio"][aria-label="settings.appearance.customAccent"]')!
+  await act(async () => custom.click())
+  assert.equal(usePrefs.getState().accent, 'custom')
+  assert.equal(custom.getAttribute('aria-checked'), 'true')
+  const input = container.querySelector<HTMLInputElement>('input[type="text"]')!
+  const picker = container.querySelector<HTMLInputElement>('input[type="color"]')!
+  assert.equal(input.value, '#7C3AED')
+  const type = async (element: HTMLInputElement, value: string, event = 'input') => act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(element, value)
+    element.dispatchEvent(new window.Event(event, { bubbles: true }))
+  })
+  await type(input, '12abef')
+  assert.equal(usePrefs.getState().customAccent, '#12ABEF')
+  assert.deepEqual(writes.at(-1), { accent: 'custom', customAccent: '#12ABEF' })
+  assert.equal(picker.value, '#12abef')
+
+  await act(async () => input.focus())
+  await type(input, '#abc')
+  assert.equal(usePrefs.getState().customAccent, '#12ABEF', 'short drafts do not apply before blur')
+  await act(async () => input.blur())
+  assert.equal(input.value, '#AABBCC', 'three-digit hex expands on commit')
+  assert.equal(usePrefs.getState().customAccent, '#AABBCC')
+
+  await act(async () => input.focus())
+  await type(input, '#zzzzzz')
+  const count = writes.length
+  await act(async () => input.blur())
+  assert.equal(input.value, '#AABBCC', 'invalid input restores the saved color')
+  assert.equal(writes.length, count, 'invalid drafts never reach the host')
+  await act(async () => input.focus())
+  await type(input, '#123')
+  await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  await act(async () => input.blur())
+  assert.equal(usePrefs.getState().customAccent, '#AABBCC', 'Escape cancels a short draft')
+
+  await type(picker, '#de2456', 'change')
+  assert.equal(usePrefs.getState().customAccent, '#DE2456')
+  assert.equal(input.value, '#DE2456', 'native picker and text input stay synchronized')
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray', 'system']) {
+    await act(async () => usePrefs.getState().update({ theme }))
+    const expected = customAccentVars('#DE2456', theme === 'dark' || theme === 'textured-gray')
+    for (const [key, value] of Object.entries(expected)) assert.equal(document.documentElement.style.getPropertyValue(key), value, `${theme}: ${key}`)
+  }
+  await act(async () => blue.click())
+  assert.equal(container.querySelector('input[type="color"]'), null, 'preset selection collapses the editor')
+  for (const key of ACCENT_VARS) assert.equal(document.documentElement.style.getPropertyValue(key), '', 'no inline custom variables leak into presets')
+  assert.equal(usePrefs.getState().customAccent, '#DE2456', 'switching to a preset remembers the custom color')
+  await act(async () => custom.click())
+  assert.equal(container.querySelector<HTMLInputElement>('input[type="text"]')!.value, '#DE2456')
+})
+
+test('custom colors remain readable for pale, saturated and neutral input colors', () => {
+  const luma = (hex: string) => {
+    const linear = [1, 3, 5].map(start => {
+      const value = parseInt(hex.slice(start, start + 2), 16) / 255
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+    return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
+  }
+  const ratio = (a: string, b: string) => (Math.max(luma(a), luma(b)) + 0.05) / (Math.min(luma(a), luma(b)) + 0.05)
+  for (const color of ['#FFFFFF', '#000000', '#FFFF00', '#00FF00', '#0000FF', '#FF0000', '#00FFFF', '#FF00FF', '#FBE8FA', '#18181B', '#888888', '#3B82F6']) {
+    for (const dark of [false, true]) {
+      const vars = customAccentVars(color, dark)
+      assert.deepEqual(Object.keys(vars).sort(), [...ACCENT_VARS].sort())
+      assert.ok(ratio(vars['--primary']!, vars['--primary-foreground']!) >= 5, `${color}: fill is readable`)
+      assert.ok(ratio(vars['--primary-hover']!, vars['--primary-foreground']!) >= 5, `${color}: hover is readable`)
+      for (const bg of dark ? ['#171717', '#262626', '#404044'] : ['#FFFFFF', '#E8EAEE']) {
+        assert.ok(ratio(vars['--primary-text']!, bg) >= 4.5, `${color}: text is readable on ${bg}`)
+      }
     }
   }
 })

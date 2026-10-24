@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实偏好模块、临时目录与 Electron 替身。
- * [OUTPUT]: 验证偏好持久化、IPC 白名单、本地背景广播/边界、六档缩放和机器标识稳定性。
+ * [OUTPUT]: 验证偏好持久化、IPC 白名单、自定义色号校验与广播、本地背景边界、六档缩放和机器标识稳定性。
  * [POS]: 宿主设备身份与界面偏好的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,22 @@ const compile = file => ts.transpileModule(readFileSync(new URL(file, import.met
 }).outputText
 const code = compile('../src/main/prefs.ts')
 const ipcCode = compile('../src/main/ipc.ts')
+
+test('custom accent colors persist across restarts and broadcast only safe hex values', t => {
+  const f = fixture(t, { theme: 'dark' })
+  for (const customAccent of ['#12AbEF', '#ffffff', '#000000']) {
+    f.set({ accent: 'custom', customAccent })
+    assert.equal(f.read().customAccent, customAccent)
+    assert.equal(fixture(t, f.read()).get().customAccent, customAccent)
+    assert.equal(f.broadcasts.at(-1)[1].customAccent, customAccent)
+  }
+  const saved = f.read()
+  for (const customAccent of ['#abc', '#12345678', 'red', 'var(--primary)', '', null, 123]) {
+    assert.throws(() => f.set({ accent: 'blue', customAccent }), /invalid_prefs/)
+    assert.deepEqual(f.read(), saved, 'invalid color rejects the entire patch')
+  }
+  assert.deepEqual(f.nativeChanges, ['dark'], 'color changes never reset the native theme')
+})
 
 test('interface scale accepts exactly the six settings choices and rejects invalid patches atomically', t => {
   const f = fixture(t, { theme: 'dark' })
