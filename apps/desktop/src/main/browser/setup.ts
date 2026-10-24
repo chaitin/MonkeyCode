@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器桥接、账号、网站权限、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制；复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成。
+ * [OUTPUT]: 按宿主能力启用浏览器控制并同步辅助进程恢复状态；复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -87,14 +87,13 @@ export function setupBrowserControl(enabled = true): void {
     capabilityChanged()
   }
 
-  const start = async () => {
-    try { await currentBridge.start(); bridgeReady = true; reason = undefined }
-    catch (error) { bridgeReady = false; reason = error instanceof Error && error.message === 'version_mismatch' ? 'version_mismatch' : 'native_host_unavailable' }
-    publish()
-  }
+  // Lifecycle events also cover automatic retries; a stale start promise must
+  // not overwrite the status after a stop or a later successful restart.
+  const start = () => currentBridge.start().catch(() => {})
   service.on('changed', publish)
   service.on('connectionError', value => { reason = String(value); publish() })
-  bridge.on('unavailable', () => { bridgeReady = false; reason = 'native_host_unavailable'; publish() })
+  bridge.on('ready', () => { bridgeReady = true; reason = undefined; publish() })
+  bridge.on('unavailable', value => { bridgeReady = false; reason = value === 'version_mismatch' ? value : 'native_host_unavailable'; publish() })
   void start()
   if (hasBrowserHostRegistration(registration)) {
     try { registerBrowserHost(registration); registered = true } catch { /* A failed repair stays visible in Browser settings. */ }

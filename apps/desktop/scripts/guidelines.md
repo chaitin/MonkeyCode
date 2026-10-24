@@ -41,7 +41,7 @@
 - `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、三种搜索引擎与长查询、会话隔离及成功/失败后不自动收起；真实页面访问守卫必须在呈现/导航/读取之前执行，每条查询重新取得访问权。
 - `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、通知和定位；存在文件集合与被测路径规则一致。
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；只读恢复已有标签/选中页/导航消费记录，背景检索不混入；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
-- `browser-native-bridge.test.mjs`：验证真实 helper 连接、Native Messaging 大结果分块、请求归属与关闭。
+- `browser-native-bridge.test.mjs`：验证真实 helper 连接、崩溃恢复、Native Messaging 大结果分块与请求归属；可控时钟覆盖退避冷却、稳定重置、启动失败、主动停用、并发重连及不重放在途操作。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
 - `browser-uploads.test.mjs`：验证文件副本不可变、租约、过期、撤权、路径和手选上传后延迟读取、句柄到期与页面生命周期隔离，以及取消、撤权后的回收。

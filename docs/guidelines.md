@@ -9,7 +9,7 @@
 - `ARCHITECTURE.md`：项目全景、职责边界与跨进程数据流。
 - `BACKEND-INTEGRATION-REQUIREMENTS.md`：技能库客户端与 MonkeyCode 后端的接口约定。
 - `BROWSER-CONTROL-PLAN.md`：内置与扩展浏览器的现行架构；协议 4、页面引用、密码/文件/脚本、弹窗权限、未知结果恢复与验收入口。
-- `BROWSER-CONTROL.md`：浏览器控制的使用入口和能力边界。
+- `BROWSER-CONTROL.md`：浏览器控制的使用入口、能力边界与辅助进程重启、停用生命周期。
 - `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本、macOS 图标兼容检查、WebDAV 产物上传配置与发布步骤。
 - `CREATIVE-WORKFLOW-DECOUPLING.md`：文稿、分镜、视频与工程的独立操作设计；已确认产品方向，分批实施中（进度见第12节），规定来源版本、局部任务、授权恢复与开发验收；不承担旧制作模型兼容，要求删除被替代实现与死代码。
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
