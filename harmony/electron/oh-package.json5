@@ -1,9 +1,9 @@
 {
   "license": "",
   "devDependencies": {},
-  "author": "",
+  "author": "Chaitin",
   "name": "electron",
-  "description": "Please describe the basic information.",
+  "description": "百智办公 (MonkeyAI) Entry",
   "main": "",
   "version": "1.0.0",
   "dependencies": {

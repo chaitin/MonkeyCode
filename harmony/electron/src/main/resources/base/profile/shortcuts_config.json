@@ -3,9 +3,10 @@
     {
       "shortcutId": "OpenNewWindow",
       "label": "$string:OpenNewWindow_label",
+      "icon": "$media:app_icon",
       "wants": [
         {
-          "bundleName": "com.huawei.ohos_electron",
+          "bundleName": "com.chaitin.monkeyai",
           "moduleName": "electron",
           "abilityName": "EntryAbility",
           "parameters": {

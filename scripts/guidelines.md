@@ -135,7 +135,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `verify-release.mjs`：实现 verify-release 的模块边界；入口 verifyRelease。
 - `verify-release.test.mjs`：验证 verify-release 的行为。
 - `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则；日期按 Asia/Shanghai。另含 HarmonyOS versionCode 的映射（versionCodeOf：YYMMDD + 两位当天序号）。
-- `version.mjs`：同步各宿主的版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；同时写 harmony/AppScope/app.json5（JSON5，按字段名替换以保留注释）；新版本必须高于当前版本。
+- `version.mjs`：同步各宿主的版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；同时写 harmony/AppScope/app.json5（JSON5，按字段名替换以保留注释），以及 harmony/oh-package.json5 与 harmony/electron/oh-package.json5 的 version；新版本必须高于当前版本。打包时 package-ohos.mjs 复用 writeHarmonyOhpmVersions，不再各写一份。
 - `version.test.mjs`：验证 version 的行为。
 - `win-sign.mjs`：Windows Authenticode 签名的唯一实现；electron-builder 的 `win.signtoolOptions.sign` 钩子是两个 `scripts/win-sign.cjs`：`apps/desktop/scripts/` 里那份含实现，`apps/desktop-win7/scripts/` 里那份只转发过去。Win7 不能直接写 `../desktop/scripts/win-sign.cjs`——electron-builder 26 的 `resolveFunction` 只接受 workspace root 内的钩子路径，而 pnpm workspace 根在上两级，且它 `getWorkspaceRoot()` 在 workspace 探测失败时会退化成 projectDir，于是跨包路径必被判越界。读签名时 `Get-AuthenticodeSignature` 只负责信任链状态，签名者证书在它返回 `$null` 时用 `X509Certificate.CreateFromSignedFile` 兜底（实测 pwsh.exe 在资源管理器里签名有效，cmdlet 却给出空 Status 与空 Subject），状态为空时不判定为无效签名。其余内容：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
 - `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 与时间戳解析、Windows 漏判回退、主题解析、签名者识别与发布者匹配。

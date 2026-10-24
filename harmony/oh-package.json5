@@ -2,9 +2,9 @@
   "modelVersion": "5.0.0",
   "license": "",
   "devDependencies": {},
-  "author": "",
-  "name": "ohos_electron",
-  "description": "Please describe the basic information.",
+  "author": "Chaitin",
+  "name": "ohos_monkeyai",
+  "description": "百智办公 (MonkeyAI)",
   "main": "",
   "version": "1.0.0",
   "dependencies": {}

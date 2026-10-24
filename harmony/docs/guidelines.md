@@ -12,7 +12,7 @@
 harmony/
 ├── hvigorfile.ts            工程根，DevEco 直接打开这个目录
 ├── build-profile.json5      三个模块：electron（HAP）、web_engine（HAR）
-├── oh-package.json5         ohpm 依赖（当前无第三方依赖）
+├── oh-package.json5         ohpm 工程清单；version 随 desktop 版本写入
 ├── AppScope/                包名、版本、图标、应用级配置
 ├── electron/                入口模块：7 个 Ability、7 个页面、module.json5
 ├── web_engine/              官方 Electron OHOS 适配层（49 adapter + 48 jsbinding）
@@ -50,12 +50,15 @@ Electron 主进程上报给服务端的 `device.platform` / `device.os_version` 
 `bundleName` 可由 `OHOS_BUNDLE_NAME` 覆盖，默认用仓库里的 `com.chaitin.monkeyai`。
 
 版本号不手工维护，也不由 CI 单独设置：`scripts/version.mjs` 的 `writeDesktopVersions`
-在发版时（`pnpm release:prepare`）同时写 `apps/desktop/package.json`、`apps/desktop-win7/package.json`
-与 `harmony/AppScope/app.json5`；`package-ohos.mjs` 打包时再按同一来源重算一遍。
+在发版时（`pnpm release:prepare`）同时写 `apps/desktop/package.json`、`apps/desktop-win7/package.json`、
+`harmony/AppScope/app.json5`，以及 `harmony/oh-package.json5` 和 `harmony/electron/oh-package.json5` 的 `version`。
+`package-ohos.mjs` 打包时再按同一来源重算一遍，ohpm 清单走 `writeHarmonyOhpmVersions`，避免两处各写一份。
 
 `app.json5` 是带注释的 JSON5，所以 `writeHarmonyVersion` 按字段名逐个替换，不整体解析重写。
-两边必须一致 —— 只改 `package.json` 会让发版提交里的 `app.json5` 停在上个版本，
+ohpm 清单同样只替换 `version` 字符串，不重排文件。
+这些文件必须和 desktop 的 version 一致 —— 只改 `package.json` 会让发版提交里的 `app.json5` 停在上个版本，
 签一个已有产物时按它命名就会错版本（`sign-ohos.mjs` 因此改成以 HAP 内的 `module.json` 为准）。
+ohpm 清单若留着模板版本 `1.0.0`，审核看到的也不是这次发布的版本。
 
 `app.json5` 里的两项由 `apps/desktop/package.json` 的 `version`
 （格式 `YY.MDD.N`）推导 ——
