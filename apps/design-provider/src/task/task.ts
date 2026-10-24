@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, DESIGN_TYPES, type DesignResourceRef, type DesignTaskSelection, type DesignTaskState } from '@monkeyai/protocol'
+import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, DESIGN_TYPES, type DesignResourceRef, type DesignSourceKind, type DesignTaskSelection, type DesignTaskState } from '@monkeyai/protocol'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { CanvasStore } from '../canvas/store.ts'
 import type { DesignContext } from '../sessions.ts'
@@ -12,7 +12,7 @@ import { templateInstructions, type PreparedDesignTemplate } from './template.ts
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** 风格卡片选择发生在任务文件写完之后，必须回写上下文，后续轮次才能读到所选风格。 */
-export async function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub') {
+export async function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null, resources: DesignResourceClient, source: DesignSourceKind = 'respub') {
   const dir = join(cwd, design.localDesignPath)
   const resource = styleRef ? await materializeVisualStyle(dir, styleRef, resources, source) : null
   const contextPath = join(dir, 'design-context.json')
@@ -30,7 +30,7 @@ export async function persistDesignStyleDecision(cwd: string, design: DesignTask
   writeFileSync(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference), { mode: 0o600 })
 }
 
-export async function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub') {
+export async function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null, resources: DesignResourceClient, source: DesignSourceKind = 'respub') {
   const dir = join(cwd, design.localDesignPath)
   const resource = designSystemRef ? await materializeDesignSystem(dir, designSystemRef, resources, source) : null
   const contextPath = join(dir, 'design-context.json')
@@ -119,7 +119,7 @@ export interface DesignTaskInitOptions {
   onResourceUnavailable?(kind: 'template' | 'style' | 'design-system', reason: string): void
 }
 
-export async function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate, resources?: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub', options: DesignTaskInitOptions = {}): Promise<DesignTaskState> {
+export async function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate, resources?: DesignResourceClient, source: DesignSourceKind = 'respub', options: DesignTaskInitOptions = {}): Promise<DesignTaskState> {
   const canvasId = randomUUID()
   const localDesignPath = `.monkeyai/design/${canvasId}`
   const target = join(cwd, '.monkeyai', 'design', canvasId)

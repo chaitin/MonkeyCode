@@ -319,11 +319,14 @@ export class DesignCapability implements CapabilityProvider {
     return part.text
   }
 
-  /** respub 已配置则优先，其次本地；两者都不可用时用内置资源，不再发远程请求。 */
-  private async preferredSource(): Promise<'respub' | 'monkeyai' | 'bundled'> {
-    if (this.debug) return 'respub'
+  /**
+   * respub 已配置则优先；拿不到 hub 凭据时用匿名公开目录；其次本地快照，都不可用时用内置资源。
+   * debug 只覆盖 base 与本地签发 token，不跳过取源探测：base 配错时同样要降级，而不是整屏报错。
+   */
+  private async preferredSource(): Promise<'respub' | 'ohmyinspire' | 'monkeyai' | 'bundled'> {
     const available = await this.resources.available()
     if (available.respub) return 'respub'
+    if (available.ohmyinspire) return 'ohmyinspire'
     if (available.monkeyai) return 'monkeyai'
     return 'bundled'
   }

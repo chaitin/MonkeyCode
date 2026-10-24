@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖统一设计资源客户端（双源）与用户 MCP 摘要。
+ * [INPUT]: 依赖统一设计资源客户端（respub / 匿名公开目录 / 服务端快照）与用户 MCP 摘要。
  * [OUTPUT]: 提供模板、视觉风格、设计系统与方向的目录、详情、搜索与 taxonomy；不再读取内置 JSON。
  * [POS]: design-provider 的目录装配层；所有数据来自远程，失败时返回 error 而不是空目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -49,12 +49,15 @@ export function designCatalogSource(
       for (let page = 1; page <= 20; page++) {
         const target = await pick()
         const pageItems = await target.client.list(target.source, 'design-system', { page, pageSize, ...(query ? { q: query } : {}), ...(category ? { category } : {}) })
+        const before = items.length
         for (const item of pageItems) {
           if (seen.has(item.ref.id)) continue
           seen.add(item.ref.id)
           items.push(item)
         }
-        if (pageItems.length < pageSize) break
+        // 匿名公开目录会把 page_size 夹到 20，不能再用「本页不足 pageSize」判断末页；
+        // 改为「本页没有新条目」或空页结束，重复页、越界页都能正常收尾。
+        if (pageItems.length === 0 || items.length === before) break
       }
       return items
     },

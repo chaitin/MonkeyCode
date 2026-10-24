@@ -13,7 +13,7 @@
 - 海报沿用独立 image 底图与 `HtmlCanvasNode.passThrough=true` 的透明文字层，不提供纯文字海报模式；创建、提交和通用补丁均不新增绕过分层的模式参数。文字旋转等技巧保留在 HTML/CSS 内容，不转成整张海报图片。
 - `config-reads.ts`：配置回执、资源查询白名单与读取协商；校验最低视图修订，变更结果与显示同步分开。
 - `resource-writes.ts`：文本资源写入能力、方法与小回执校验；限制正文预算，排除连接器凭据。
-- `design.ts`：实现 design 的模块边界；入口 DESIGN_TYPES、DesignType、DesignTaskPhase、DesignResourceRef。
+- `design.ts`：实现 design 的模块边界；入口 DESIGN_TYPES、DesignType、DesignTaskPhase、DesignResourceRef。设计资源来源有 respub（带 token 的云端 hub）、monkeyai（服务端快照）与 ohmyinspire（拿不到 hub 凭据时改走的匿名公开目录）；`DEFAULT_DESIGN_RESPUB_BASE_URL` 与 `DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL` 都是内置常量，CSP 与客户端共用；匿名源没有快照端点，`DesignResourceSnapshot.assetSnapshotId` 保存上游 `asset_snapshot_id` 作为 ref.version。
 - `devices.ts`：设备身份、窗口目标和文件引用的类型、校验及 JSON Schema；缓存键包含服务端、账号和安装作用域。
 - `directories.ts`：会话创建前的目录请求与分页校验；目标身份完整，控制端不转换平台路径。
 - `device-directory.ts`：设备目录与目标票据的宿主类型，保留设备状态、协议兼容和相对有效期。

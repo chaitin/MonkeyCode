@@ -282,7 +282,8 @@ test('云端持续失败时退避递增并封顶一分钟', async () => {
     now += seconds * 1_000
   }
   assert.equal(probes, delays.length)
-  const retries = notes.flatMap(line => /retry in (\d+)s/.exec(line)?.[1] ?? [])
+  // 只看 respub 那行：取不到 token 时还会探测一次匿名公开目录，它有自己独立的退避日志。
+  const retries = notes.filter(line => line.includes('respub unavailable')).flatMap(line => /retry in (\d+)s/.exec(line)?.[1] ?? [])
   assert.deepEqual(retries, delays.map(String))
 })
 

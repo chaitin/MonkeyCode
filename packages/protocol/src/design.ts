@@ -17,7 +17,11 @@ export const DESIGN_TYPES = [
 export type DesignType = (typeof DESIGN_TYPES)[number]
 export type DesignTaskPhase = 'BRIEFING' | 'DESIGNING' | 'DESIGN_REVIEW' | 'READY_TO_GENERATE' | 'GENERATING_APPLICATION' | 'APPLICATION'
 
-export type DesignSourceKind = 'respub' | 'monkeyai'
+/**
+ * 设计资源来源。`respub` 是带 token 的云端 hub；`monkeyai` 是服务端自己的快照；
+ * `ohmyinspire` 是拿不到 hub 凭据时改走的匿名公开目录（design-prompt），没有快照与 publisher。
+ */
+export type DesignSourceKind = 'respub' | 'monkeyai' | 'ohmyinspire'
 export type DesignResourceKind = 'template' | 'design-system' | 'style' | 'direction'
 
 export interface DesignResourceSource {
@@ -32,6 +36,8 @@ export interface DesignResourceSnapshot {
   /** hub 使用 revision；本地使用 releaseId */
   revision?: string
   releaseId?: string
+  /** 匿名公开目录没有快照端点，身份直接取上游列表返回的 asset_snapshot_id */
+  assetSnapshotId?: string
   schemaVersion: 1
   digestSchema: 'design-content-v1'
 }
@@ -137,6 +143,12 @@ export interface DesignResourcesConfig {
  */
 export const DEFAULT_DESIGN_RESPUB_BASE_URL = 'https://hub.monkeycode-ai.com/api/design'
 
+/**
+ * 匿名公开设计目录（design-prompt / OhMyInspire）的 base。
+ * 只有拿不到 hub 凭据、或 hub 明确拒绝这把 token 时才用它，不需要任何鉴权。
+ */
+export const DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL = 'https://design-prompt.app.baizhi.cloud/openapi/v1'
+
 export interface DesignTokenRequest {
   machine_id: string
   target: 'respub' | 'monkeyai-media'
@@ -161,8 +173,8 @@ export interface DesignCatalogDetailRequest {
   id: string
 }
 
-/** 当前实际使用哪个设计资源来源：在线 hub、服务端快照，或全部不可用时的内置资源。 */
-export type DesignCatalogOrigin = 'respub' | 'monkeyai' | 'bundled'
+/** 当前实际使用哪个设计资源来源：在线 hub、匿名公开目录、服务端快照，或全部不可用时的内置资源。 */
+export type DesignCatalogOrigin = 'respub' | 'ohmyinspire' | 'monkeyai' | 'bundled'
 
 export interface DesignCatalog {
   templates: DesignCatalogItem[]

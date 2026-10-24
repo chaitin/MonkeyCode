@@ -115,14 +115,14 @@ const categoryQueries: Record<DesignCategory, { mode: string; category?: string;
 }
 
 /**
- * 设计资源来源角标：在线 hub、服务端快照、或两者都不可用时的内置离线资源。
+ * 设计资源来源角标：在线 hub、OhMyInspire 公开设计资源、服务端快照、或全部不可用时的内置离线资源。
  * 只做展示，不放按钮；title 与 aria-label 给出完整说明。
  */
 function ResourceModeBadge({ source }: { source?: DesignCatalogOrigin }) {
   const { t } = useTranslation()
-  const mode = source === 'respub' ? 'online' : source === 'monkeyai' ? 'snapshot' : source === 'bundled' ? 'bundled' : 'unknown'
+  const mode = source === 'respub' ? 'online' : source === 'ohmyinspire' ? 'public' : source === 'monkeyai' ? 'snapshot' : source === 'bundled' ? 'bundled' : 'unknown'
   const label = t(`design.resourceMode.${mode}`)
-  const icon = mode === 'online' ? CloudServerIcon : mode === 'snapshot' ? ServerStack01Icon : mode === 'bundled' ? HardDriveIcon : CloudServerIcon
+  const icon = mode === 'online' ? CloudServerIcon : mode === 'public' ? Globe02Icon : mode === 'snapshot' ? ServerStack01Icon : mode === 'bundled' ? HardDriveIcon : CloudServerIcon
   return <span className="design-resource-mode" data-mode={mode} title={label} aria-label={label} role="img">
     <HugeiconsIcon icon={icon} size={14} strokeWidth={1.7} aria-hidden="true" />
   </span>

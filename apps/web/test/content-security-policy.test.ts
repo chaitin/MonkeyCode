@@ -12,7 +12,7 @@ test('页面不再写 meta CSP，避免两套策略取交集', () => {
 
 test('app CSP allows original image previews from the local runtime without allowing arbitrary HTTP hosts', () => {
   const imageSources = policy.find(value => value.startsWith('img-src '))!.split(/\s+/).slice(1)
-  assert.deepEqual(imageSources, ["'self'", 'data:', 'blob:', 'http://localhost:*', 'http://127.0.0.1:*', 'https://cdn.hailuoai.com', 'https://storage.baizhi.cloud', 'https://hub.monkeycode-ai.com'])
+  assert.deepEqual(imageSources, ["'self'", 'data:', 'blob:', 'http://localhost:*', 'http://127.0.0.1:*', 'https://cdn.hailuoai.com', 'https://storage.baizhi.cloud', 'https://hub.monkeycode-ai.com', 'https://design-prompt.app.baizhi.cloud'])
 })
 
 test('app CSP allows blob images decoded from the local runtime and dropped media', () => {
