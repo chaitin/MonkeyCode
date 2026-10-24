@@ -188,6 +188,7 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 | runtime → client | `_monkeyai/session/deleted` | 会话已从本机删除；单删与批删都逐个广播给所有在线客户端，宿主经自己的能力连接收到后释放该会话的浏览器、终端与预览 |
 | runtime → client | `session/request_permission`（标准）`_monkeyai/session/question` | 审批与提问；无在线客户端时排队 |
 | runtime → client | `_monkeyai/config/changed` `_monkeyai/session/resources/changed` | 配置与资源状态变化 |
+| runtime → client | `_monkeyai/auth/changed` | 账号或凭据已切换：按旧身份派生的缓存作废；设计能力进程据此丢掉上一个账号的 respub token、config 与目录快照，下一次取源用新身份重新签发 |
 
 宿主凭据（access token、网关密钥）不走 ACP：由运行时自己的 `login` 子命令写进凭据文件、`serve` 保管；main 只经能力连接发 `_monkeyai/auth/logout` 与 `_monkeyai/auth/credentials`（重新登录后让它重读文件）。【目标】`_monkeyai/schedule/*` 定时任务。
 

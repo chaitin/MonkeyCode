@@ -565,7 +565,7 @@ export type DesignSourceKind = 'respub' | 'monkeyai'
 规则：
 
 1. 默认先向服务端要短期 token（固定控制面路径），用它探测内置 respub base。
-2. 连接失败、超时、5xx、404、401/403 或其他「hub 用不了」的原因：才读取 `config`，改用 `monkeyai.base_url` 与服务端快照。
+2. 连接失败、超时、5xx、404、401/403 或其他「hub 用不了」的原因：才读取 `config`，改用 `monkeyai.base_url` 与服务端快照。这个结论不能固定到进程生命周期：探测失败后按 2s、4s、8s、16s、32s 递增并封顶 60s 自动重试，成功前持续重试；冷却期内复用上一次结论，避免每次打开目录都重复打签发接口。
 3. 签发 token 本身返回未登录/无权限（ACP `design_unauthorized`）：直接失败，继续请求本地也只会得到同样的鉴权错误。
 4. hub 对已签发的 token 返回 403：属于「hub 用不了」，按第 2 条改用服务端目录；只有服务端目录也不可用时才向用户报错。
 5. 404/409：不自动替换资源，要求用户重新选择。
@@ -1038,7 +1038,9 @@ export function withMediaToken(value: string, token: string): string {
 - 403 不刷新、不重试、不回退。
 - 并发 10 个 401 只触发一次刷新（singleflight）。
 - 切换账号或服务端后旧刷新结果被丢弃。
+- 切换账号时 runtime 广播 `_monkeyai/auth/changed`；design-provider 清空进程内的 config、token、快照与探测结论，下一次取源用新身份重新签发 respub token，不沿用旧账号仍在有效期内的 token。切账号若直接停掉旧 runtime 再起新进程，设计进程不会收到这条广播，改为在宿主交来的 runtime 端点（地址或 token）变化时同样清空。
 - 刷新失败且旧 token 已过期时返回鉴权错误，不重试。
+- 取源探测失败按指数退避自动重试（封顶 60s）；成功前不把 unavailable 结论固定到进程生命周期。
 - 日志和持久数据中不出现 token。
 
 ### 12.7 Web

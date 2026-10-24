@@ -61,6 +61,8 @@ test('handed-over tokens are sealed, refreshed before expiry, and revoked in ord
   assert.deepEqual('error' in malformed ? malformed.error.data : null, { reason: 'invalid_credentials' })
   const beforeHandoff = cp!.requests.length
   await host.request('_monkeyai/auth/credentials', { server: cp!.url, tokens: { accessToken: 'relogin-access', refreshToken: 'relogin-refresh', expiresAt: new Date(Date.now() + 7200_000).toISOString() } })
+  // 换身份要通知在线客户端：设计能力进程据此丢弃旧账号的 respub token 与目录缓存
+  await wire.until(() => wire.frames.some((frame) => frame.direction === 'in' && frame.message.method === '_monkeyai/auth/changed'), 'auth changed notification', 5_000)
   await wire.request('_monkeyai/config/sync', {})
   const handoffRequests = cp!.requests.slice(beforeHandoff)
   const afterHandoff = handoffRequests.filter((request) => request.path.startsWith('/api/v1/'))
@@ -73,7 +75,10 @@ test('handed-over tokens are sealed, refreshed before expiry, and revoked in ord
   await page.close()
 
   const beforeLogout = cp!.requests.length
+  const authChangedBeforeLogout = wire.frames.filter((frame) => frame.direction === 'in' && frame.message.method === '_monkeyai/auth/changed').length
   await wire.call('_monkeyai/auth/logout', {})
+  // 退出同样是一次身份变化：能力进程要在下一次取源前丢掉旧 token
+  await wire.until(() => wire.frames.filter((frame) => frame.direction === 'in' && frame.message.method === '_monkeyai/auth/changed').length > authChangedBeforeLogout, 'auth changed notification on logout', 5_000)
   const logout = cp!.requests.slice(beforeLogout).filter((request) => request.path !== '/.well-known/oauth-authorization-server')
   assert.equal(existsSync(join(rt.profileDir, 'credentials.enc.json')), false)
   await wire.call('_monkeyai/config/sync', {})

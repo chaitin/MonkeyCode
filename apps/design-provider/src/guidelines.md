@@ -6,7 +6,8 @@
 
 - `capability.ts`：设计进程组合根；凭据只在能力进程使用；设计能力及媒体依赖组装；Agent通用媒体生成不经过旧制作归属拦截，仅对显式输出目标核对类型、锁定与活动保护；画布 MCP 按请求中的会话身份选择独立工具定义，无会话枚举默认不暴露 PPT 参数；普通任务媒体 profile 仅开放图片生成、图片编辑、视频能力只读查询与视频生成，不加载画布、设计专家或设计任务规则。
 - `errors.ts`：将错误文案、结构化原因码与 cause 原因链提取为可传输文本；不序列化堆栈、请求对象或请求头。
-- `index.ts`：显式注入全局 WebSocket 的设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来。
+- `index.ts`：显式注入全局 WebSocket 的设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来。runtime 广播 `_monkeyai/auth/changed`，或宿主交来的 runtime 端点换了（切账号会停掉旧进程再起新的，旧进程来不及广播），都转给能力的 `credentialsChanged()`，不再沿用旧身份的 respub token 与目录缓存。
+- `runtime-endpoint.ts`：判断宿主交来的 runtime 端点是否换成了另一个进程；同一端点的重复投递与首次连接不丢缓存。
 - `layers.ts`：临时会话归属到发起任务的设计会话；临时图层 Agent 的执行入口。
 - `layers.test.ts`：验证图层草案先复核再生成，临时 Agent 在同一轮完成复核与工具调用。
 - `sessions.ts`：设计会话的上下文：工作目录与创建时的负载由 runtime 保存（session/new 的 _meta.capabilities.design，creating 时补上画布）。
@@ -17,8 +18,8 @@
 - `canvas/tools.ts` / `style-choice.test.ts`：画布 MCP 工具入口；媒体目标与来源放置引用支持省略/null，空字符串与无效显式目标仍拒绝；放置错误提示核对真实文稿并复用已生成文件。风格等待在首次读取前后检查取消，避免错过 abort 后重新悬挂或返回迟到选择；回归覆盖读取前、读取中及已注册等待的取消，并验证下一次选择仍可正常完成。
 - `catalog/design-fetch.ts`：development 构建的设计资源请求日志；每个请求输出 start/end 两行，只含 id/method/origin/pathname/attempt/status/duration/size，attempt 单独摘掉不发给服务端，错误只给 timeout/network 分类。
 - `config.ts`：内置云端 base 常量 `DEFAULT_RESPUB_BASE_URL`（来自 `@monkeyai/protocol`，CSP 共用）；非生产调试配置在宿主允许且 `NODE_ENV!=production` 时读取 `MONKEYAI_DESIGN_RESPUB_BASEURL`（兼容旧名 `_URL`）与 secret，校验 base 形态并在本地签发 HS256 respub token（aud=respub-design，10 分钟）；只打印 base，不打印 secret。
-- `catalog/resource-client.ts`：双源（respub、monkeyai）设计资源客户端；固定顺序是先要 token 探测内置云端 base，hub 不可用（网络/超时/5xx/404/401/403/非 JSON）才惰性读取 config 走服务端目录；只有签发 token 返回未登录/无权限才上抛。除 config 与 token 外全部请求带固定 snapshot 与 publisher，严格校验 `asset_snapshot_id` 与 `sha256:` 摘要，HTML 响应不当空目录；媒体 URL 只带一个 token，下载地址必须在来源 base 之下。
-- `catalog/transport.ts`：config/token 走 ACP，本地 JSON/ZIP 走 runtime 桥接并注入本机 Bearer，hub 直连；不读全局服务器配置。config 与 token 只在进程内存缓存；token 端点不可达时只有仍在有效期内的缓存 token 可用，hub 返回 401/403 才作废缓存。token 的请求/签发/失败/命中各打一行诊断（只含 target、原因、耗时、expires_at），缓存命中那行只在 development 构建输出，绝不记录 token。
+- `catalog/resource-client.ts`：双源（respub、monkeyai）设计资源客户端；固定顺序是先要 token 探测内置云端 base，hub 不可用（网络/超时/5xx/404/401/403/非 JSON）才惰性读取 config 走服务端目录；只有签发 token 返回未登录/无权限才上抛。探测失败不再固定到进程生命周期，按 2s→4s→8s→16s→32s 封顶 60s 的退避自动重试，冷却期复用上次结论。账号切换时 `reset()` 清空 config、快照、探测结论与退避状态，并让传输层丢掉旧身份的 token。除 config 与 token 外全部请求带固定 snapshot 与 publisher，严格校验 `asset_snapshot_id` 与 `sha256:` 摘要，HTML 响应不当空目录；媒体 URL 只带一个 token，下载地址必须在来源 base 之下。
+- `catalog/transport.ts`：config/token 走 ACP，本地 JSON/ZIP 走 runtime 桥接并注入本机 Bearer，hub 直连；不读全局服务器配置。config 与 token 只在进程内存缓存；token 端点不可达时只有仍在有效期内的缓存 token 可用，hub 返回 401/403 才作废缓存。`reset()` 在账号切换时清空缓存并用代次丢弃在途的旧身份结果，旧 token 不再兜底。token 的请求/签发/失败/命中各打一行诊断（只含 target、原因、耗时、expires_at），缓存命中那行只在 development 构建输出，绝不记录 token。
 - `catalog/resource-client.test.ts`：快照绑定、发布者校验、401/403、非 JSON、参数透传、桥接与下载地址信任、媒体 token 的回归。
 - `canvas/export-uploads.ts`：工程自产 MP4/WebM/WAV 的分块落盘，单块 512 KiB、总量资源保护上限 16 GiB；凭证绑定会话/工作区/画布，校验顺序、完整大小及文件头，完成后一次性消费，不接受客户端路径；失败、取消或 15 分钟空闲回收临时文件。`ui.ts` 的 `canvas_export_upload` 管理传输，既有音视频导入入口接受 uploadId 或 dataUrl（二选一），外部上传仍保留原有限额。`canvas/export-uploads.test.ts` 覆盖顺序、身份隔离、伪造格式、失败清理与超时；`canvas/grid.test.ts` 验证超过 30 MiB 的三种媒体原字节导入并保留工程。
 

@@ -451,6 +451,7 @@ export const MONKEYAI_METHODS = {
   sessionQuestion: ask<{ sessionId: string; requestId: string; questions: unknown[] }>('_monkeyai/session/question', '引擎向用户提问（请求，需要回答）'),
   configChanged: notify<Record<string, never>>('_monkeyai/config/changed', '设置页数据需要重新读取'),
   deviceRemoteChanged: notify<Record<string, never>>('_monkeyai/device/remote/changed', '本机远程访问状态变化，宿主重新读取状态'),
+  authChanged: notify<Record<string, never>>('_monkeyai/auth/changed', '账号或凭据已切换：按旧身份派生的缓存（设计资源 token、config、快照）全部作废，下次请求用新身份重新获取'),
 } as const
 
 export type MonkeyaiMethodKey = keyof typeof MONKEYAI_METHODS

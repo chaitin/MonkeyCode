@@ -27,6 +27,8 @@ export interface CapabilityHostOptions {
   providers: CapabilityProvider[]
   onSessionDeleted(sessionId: string): void
   onDeviceRemoteChanged?(): void
+  /** 账号或凭据切换：按旧身份派生的缓存要作废（设计资源 token、config、快照） */
+  onAuthChanged?(): void
   log(line: string): void
   /** 宿主必须显式提供传输实现；工具包不读取全局 WebSocket。 */
   WebSocket: typeof WebSocket
@@ -124,6 +126,9 @@ export class CapabilityHost {
       })
       .onNotification(M.deviceRemoteChanged.name, () => ({}), () => {
         if (generation === this.generation) this.options.onDeviceRemoteChanged?.()
+      })
+      .onNotification(M.authChanged.name, () => ({}), () => {
+        if (generation === this.generation) this.options.onAuthChanged?.()
       })
       .connect(stream)
     this.connection = connection

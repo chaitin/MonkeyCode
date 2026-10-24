@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型与显式注入的传输（config/token/本机桥接/hub）。
- * [OUTPUT]: 提供双源（respub、monkeyai）快照、列表、详情、下载、媒体与 taxonomy，并严格校验版本与摘要。
+ * [OUTPUT]: 提供双源（respub、monkeyai）快照、列表、详情、下载、媒体与 taxonomy，严格校验版本与摘要；云端探测失败后按退避自动重试。
  * [POS]: design-provider 的远程资源客户端；网络与身份全部由调用方注入，不读全局配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,9 @@ const REVISION = /^[a-f0-9]{64}$/
 const LIST_TIMEOUT = 20_000
 const ZIP_TIMEOUT = 60_000
 const MEDIA_TIMEOUT = 15_000
+/** 云端探测失败后的退避重试：2s、4s、8s……最长一分钟，成功前持续重试。 */
+const RESPUB_RETRY_BASE_MS = 2_000
+const RESPUB_RETRY_MAX_MS = 60_000
 
 export type DesignResourceErrorCode =
   | 'invalid_argument' | 'unauthorized' | 'forbidden' | 'snapshot_not_found' | 'resource_not_found'
@@ -43,6 +46,8 @@ export interface ResourceTransport {
   monkeyAI(path: string, init?: DesignFetchInit): Promise<Response>
   /** hub 请求：完整 URL；Authorization 由本客户端加 */
   remote(url: string, init?: DesignFetchInit): Promise<Response>
+  /** 账号或凭据切换：丢弃进程内存里的 config 与 token 缓存；实现可省略 */
+  reset?(): void
 }
 
 export interface ListParams {
@@ -73,6 +78,8 @@ export interface DesignResourceClient {
   isTrustedUrl(url: string): Promise<boolean>
   /** 哪些来源当前真正可用；都不可用时调用方应直接提示，而不是发请求 */
   available(): Promise<{ respub: boolean; monkeyai: boolean; bundled?: boolean }>
+  /** 账号或凭据切换：丢弃 config、快照与探测结论，下次请求用新身份重新获取；实现可省略 */
+  reset?(): void
 }
 
 /** 没有任何可用来源时统一用这个原因码；界面据此提示「未配置可用设计资源服务器」。 */
@@ -90,6 +97,8 @@ export interface ResourceClientOptions {
   respubBaseUrl?: string
   /** 云端不可用、改走服务端目录时的诊断出口；缺省不输出 */
   note?(line: string): void
+  /** 测试注入的时钟；缺省用 Date.now */
+  now?(): number
 }
 
 /**
@@ -108,13 +117,21 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
   let config: DesignResourcesConfig | null = null
   const snapshots = new Map<DesignSourceKind, DesignResourceSnapshot>()
   const respubBase = options.respubBaseUrl ? normalizeBase(options.respubBaseUrl) : DEFAULT_RESPUB_BASE_URL
-  /** 云端探测结论；'ok' 之后不再探测，'unavailable' 之后走服务端快照。 */
+  const now = options.now ?? Date.now
+  /** 云端探测结论；'ok' 之后不再探测，'unavailable' 期间按退避继续重试。 */
   let respubProbe: 'ok' | 'unavailable' | undefined
+  /** 下一次允许重新探测云端的时间；直接调用 ensureSnapshot 的路径仍按探测结论短路。 */
+  let respubRetryAt = 0
+  let respubFailures = 0
+  /** 账号切换代次：作废期间在途请求的结果，避免旧身份的 config 或快照回填缓存。 */
+  let generation = 0
 
   const currentConfig = async (refresh = false): Promise<DesignResourcesConfig> => {
     if (config && !refresh) return config
-    config = await transport.config()
-    return config
+    const started = generation
+    const value = await transport.config()
+    if (generation === started) config = value
+    return value
   }
 
   /** 来源是否可用：云端看探测结论；本地需要快照已导入。 */
@@ -177,6 +194,7 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
   const ensureSnapshot = async (source: DesignSourceKind): Promise<DesignResourceSnapshot> => {
     const cached = snapshots.get(source)
     if (cached) return cached
+    const started = generation
     // 先确认来源可用，避免对不可用来源发请求（例如本机桥接直接回 503）。
     await base(source)
     const data = await json(source, '/catalog/snapshot', new URLSearchParams())
@@ -198,7 +216,7 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       schemaVersion: 1,
       digestSchema: 'design-content-v1',
     }
-    snapshots.set(source, snapshot)
+    if (generation === started) snapshots.set(source, snapshot)
     return snapshot
   }
 
@@ -324,16 +342,34 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     async available() {
       // 顺序固定：先拿服务端签发的 token 试内置 hub；hub 用不了才读 config 走服务端目录。
       if (respubProbe === 'ok') return { respub: true, monkeyai: false }
-      if (respubProbe === undefined) {
+      // 探测失败后按指数退避重试，最长 60 秒；旧实现把失败钉死在进程生命周期里，
+      // 服务端恢复后也只能重启客户端。冷却期内直接复用上一次的结论。
+      // 账号在探测途中切换时重新循环：这次结论属于旧身份，不能写回退避状态。
+      while (respubProbe === undefined || now() >= respubRetryAt) {
+        // ensureSnapshot 会先看 respubProbe，重试前必须暂时放回未探测状态。
+        respubProbe = undefined
+        const started = generation
         try {
           await ensureSnapshot('respub')
+          if (generation !== started) continue
           respubProbe = 'ok'
+          if (respubFailures > 0) options.note?.(`design resources: respub probe recovered after ${respubFailures} failure(s)`)
+          respubFailures = 0
+          respubRetryAt = 0
           return { respub: true, monkeyai: false }
         } catch (error) {
-          // 未登录/没有签发权限属于账号问题，直接上抛；hub 拒收 token 或签发失败则改用服务端目录。
-          if (!canUseServerCatalog(error)) throw error
+          if (generation !== started) continue
+          // 未登录/没有签发权限属于账号问题，直接上抛；下次调用仍会重新探测。
+          if (!canUseServerCatalog(error)) {
+            respubFailures = 0
+            respubRetryAt = 0
+            throw error
+          }
           respubProbe = 'unavailable'
-          options.note?.(`design resources: respub unavailable (${errorDetail(error)}), using server catalog`)
+          respubFailures += 1
+          const delay = Math.min(RESPUB_RETRY_MAX_MS, RESPUB_RETRY_BASE_MS * 2 ** (respubFailures - 1))
+          respubRetryAt = now() + delay
+          options.note?.(`design resources: respub unavailable (${errorDetail(error)}), using server catalog; retry in ${Math.round(delay / 1000)}s`)
         }
       }
       try {
@@ -364,6 +400,21 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
         mode_categories: pairs(data.mode_categories, 'mode_id', 'category_id') as DesignTaxonomy['mode_categories'],
         resource_categories: pairs(data.resource_categories, 'kind', 'id', 'mode_id', 'category_id') as DesignTaxonomy['resource_categories'],
       }
+    },
+
+    reset() {
+      // 换账号后旧 token 未必立即过期，继续用会读到上一个账号的目录：
+      // 这里连同探测结论、退避状态与快照一起清掉，下一次取源重新签发并重新探测。
+      // 代次让仍在途的旧身份请求回来后不再写回缓存。
+      generation += 1
+      const hadState = config !== null || snapshots.size > 0 || respubProbe !== undefined
+      config = null
+      snapshots.clear()
+      respubProbe = undefined
+      respubFailures = 0
+      respubRetryAt = 0
+      transport.reset?.()
+      if (hadState) options.note?.('design resources: caches cleared after credentials change')
     },
   }
 }

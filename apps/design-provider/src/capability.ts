@@ -259,6 +259,15 @@ export class DesignCapability implements CapabilityProvider {
     this.bearer = randomBytes(32).toString('base64url')
   }
 
+  /**
+   * 账号或凭据切换：respub token、config 与目录快照都是按旧身份拿到的，必须整体作废。
+   * 下一次取源会用新 token 重新探测；旧 token 在有效期内仍然可用，不清就会继续读到上一个账号的目录。
+   */
+  credentialsChanged(): void {
+    this.resources.reset?.()
+    this.options.log('design resources: credentials changed, cached identity dropped')
+  }
+
   /** 新设计会话：校验选择、下载模板、建画布并写任务说明；补回负载的画布身份 */
   private async create(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
     const payload = (request.payload ?? {}) as DesignPayload

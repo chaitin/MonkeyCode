@@ -7,6 +7,7 @@
 import { CapabilityHost } from '@monkeyai/capability-kit'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'
 import { DesignCapability } from './capability.ts'
+import { runtimeIdentityChanged } from './runtime-endpoint.ts'
 
 // 设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来：
 //   {type:'init', version, expertDir}            启动参数
@@ -43,6 +44,8 @@ async function init(version: string, expertDir: string, debugAllowed: boolean): 
     name: 'monkeyai-design',
     providers: [],
     onSessionDeleted: sessionId => capability?.sessions.forget(sessionId),
+    // 换账号后旧身份签发的 respub token 与目录缓存全部作废，下次取源重新申请
+    onAuthChanged: () => capability?.credentialsChanged(),
     log,
   })
   // 生产构建由宿主传 debug=false：即使环境变量存在也不读取 secret。
@@ -62,7 +65,10 @@ parentPort.on('message', ({ data }) => {
   if (message.type === 'init' && !capability && typeof message.version === 'string' && typeof message.expertDir === 'string') {
     void init(message.version, message.expertDir, message.debug === true).catch(error => { log(`start failed: ${(error as Error).message}`); process.exit(1) })
   } else if (message.type === 'runtime') {
-    endpoint = validEndpoint(message.endpoint)
+    const next = validEndpoint(message.endpoint)
+    // 切账号会停掉旧 runtime 再起新的，旧进程来不及广播 auth/changed；端点一变就丢掉旧身份缓存。
+    if (runtimeIdentityChanged(endpoint, next)) capability?.credentialsChanged()
+    endpoint = next
     if (endpoint) host?.connect(endpoint)
     else host?.disconnect()
   }

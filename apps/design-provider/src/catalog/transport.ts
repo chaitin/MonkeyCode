@@ -42,7 +42,10 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   // config 与 token 只缓存在进程内存：config 端点抖动时仍能用缓存连上它指定的 hub。
   // 只有 hub 明确回 401/403 才作废，避免把权限问题掩盖成"继续用旧配置"。
   const cache: { config: DesignResourcesConfig | null; tokens: Map<string, { token: string; expiresAt: number }> } = { config: null, tokens: new Map() }
+  // 每次作废都推进代次：切换账号时仍在途的旧身份请求回来后不能再写进缓存。
+  let generation = 0
   const invalidate = (reason: string) => {
+    generation += 1
     if (!cache.config && cache.tokens.size === 0) return
     cache.config = null
     cache.tokens.clear()
@@ -51,9 +54,11 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   const TOKEN_SKEW_MS = 30_000
 
   const requestConfig = async (): Promise<DesignResourcesConfig> => {
+    const started = generation
     try {
       const value = await options.request<DesignResourcesConfig>(M.designResourcesConfig.name, {})
-      cache.config = value
+      // 期间换了账号：这份配置属于旧身份，丢弃即可，下一次重新读取。
+      if (generation === started) cache.config = value
       return value
     } catch (error) {
       // 端点不可达时用缓存配置继续；缓存里没有就照原样失败。
@@ -71,15 +76,22 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
     }
     note(`design resources token ${target} request started (${refresh ? 'forced refresh' : cached ? 'expiring soon' : 'cache miss'})`)
     const started = Date.now()
+    const startedGeneration = generation
     try {
       const value = await options.request<DesignShortToken>(M.designResourcesToken.name, { target, ...(refresh ? { refresh: true } : {}) })
       const expiresAt = Date.parse(value.expires_at)
-      if (Number.isFinite(expiresAt)) cache.tokens.set(target, { token: value.token, expiresAt })
+      // 期间换了账号：旧身份签发的 token 不能进缓存，调用方这次照常拿到它也无妨。
+      if (generation === startedGeneration && Number.isFinite(expiresAt)) cache.tokens.set(target, { token: value.token, expiresAt })
       note(`design resources token ${target} issued in ${Date.now() - started}ms, expires_at=${value.expires_at}`)
       return value
     } catch (error) {
       // ACP 的报错文案是固定的 "Invalid request"，真正的原因码在 data.reason 里。
       const reason = errorDetail(error)
+      // 期间换了账号：旧 token 属于上一个身份，不能再拿来兜底。
+      if (generation !== startedGeneration) {
+        note(`design resources token ${target} request failed after ${Date.now() - started}ms: ${reason} (credentials changed)`)
+        throw error
+      }
       // 旧 token 已过期就不能再拿来用：宁可失败，也不要发一个注定 401 的请求。
       if (!cached || cached.expiresAt <= Date.now()) {
         note(`design resources token ${target} request failed after ${Date.now() - started}ms: ${reason}`)
@@ -91,6 +103,8 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   }
 
   return {
+    // 账号或凭据切换：旧 token 属于上一个身份，必须重新签发。
+    reset: () => invalidate('credentials changed'),
     // config 只在云端探测失败时才需要：此时才向服务端要本地 base 与快照身份。
     config: () => requestConfig(),
     token: (target, refresh) => {

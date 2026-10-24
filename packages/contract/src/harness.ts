@@ -18,7 +18,7 @@ import type { Frame, RpcError, Wire, WireOptions } from './wire.ts'
 export const PROTOCOL_VERSION = 1
 
 /** 和时序有关、条数不稳定的通知：金样里不收 */
-export const NOISE = new Set(['_monkeyai/config/changed', '_monkeyai/session/resources/changed', '_monkeyai/resources/skills/packages/changed', '_monkeyai/capabilities/changed', '_monkeyai/device/remote/changed'])
+export const NOISE = new Set(['_monkeyai/config/changed', '_monkeyai/session/resources/changed', '_monkeyai/resources/skills/packages/changed', '_monkeyai/capabilities/changed', '_monkeyai/device/remote/changed', '_monkeyai/auth/changed'])
 
 export interface Scenario {
   rt: RuntimeProcess
