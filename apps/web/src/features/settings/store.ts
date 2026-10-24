@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 导出 useSettings 及配置视图类型，封装设置查询、写入与本机专家 ZIP 预检导入。
+ * [OUTPUT]: 导出 useSettings 及配置视图类型，专家来源区分用户、服务端与应用内置；封装设置查询、写入与本机专家 ZIP 预检导入。
  * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -74,7 +74,7 @@ export interface McpServer extends ResourceOwnership {
 }
 
 export interface Expert extends LocalExpertDefinition, ResourceOwnership, LocalizedText {
-  source: 'user' | 'server'
+  source: 'user' | 'server' | 'builtin'
   avatar_path?: string
 }
 

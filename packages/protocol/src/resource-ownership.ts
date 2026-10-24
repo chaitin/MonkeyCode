@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖资源协议的来源、所有者、分类与当前用户 ID。
+ * [OUTPUT]: 导出资源分类、展示归属与分组函数，以及分类顺序。
+ * [POS]: 共享资源归属规则；本机资源归个人，服务端资源按所有者区分团队、本人和他人分享。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ResourceCategory, ResourceOrigin, ResourceOwnership } from './resources'
 
 export const RESOURCE_CATEGORIES = ['team', 'mine', 'shared'] as const

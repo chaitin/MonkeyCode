@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的专家目录、账号身份、新建向导与宿主文件选择。
- * [OUTPUT]: 导出 ExpertsSection，展示专家目录并提供所有分类可见的个人专家创建入口。
- * [POS]: 设置页的专家分区；向导分流 AI 会话、ZIP 导入与手动创建，已有专家沿用各自编辑器。
+ * [OUTPUT]: 导出 ExpertsSection，展示服务端和用户本机专家，提供所有分类可见的个人专家创建入口。
+ * [POS]: 设置页的专家分区；应用内置专家不参与列表与计数，向导分流 AI 会话、ZIP 导入与手动创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -95,7 +95,7 @@ export function ExpertsSection() {
   const [viewingId, setViewingId] = useState<string | null>(null)
   const entries = useMemo<ResourceLibraryEntry<ExpertEntry>[]>(() => [
     ...(config?.server.experts ?? []).map(expert => ({ id: 'server/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: [resourceSearchText(expert), expert.prompt, expert.user?.name].filter(Boolean).join(' '), tags: expert.tags, value: { kind: 'server' as const, expert } })),
-    ...(config?.experts ?? []).filter(expert => expert.source !== 'server').map(expert => ({ id: 'local/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: expert.description + ' ' + expert.prompt, value: { kind: 'local' as const, expert } })),
+    ...(config?.experts ?? []).filter(expert => expert.source === 'user').map(expert => ({ id: 'local/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: expert.description + ' ' + expert.prompt, value: { kind: 'local' as const, expert } })),
   ], [config?.server.experts, config?.experts, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
@@ -103,13 +103,12 @@ export function ExpertsSection() {
   const viewing = config?.server.experts.find(expert => expert.id === viewingId)
   if (loading && !config) return <SectionLoading />
   if (!config) return <SectionHint>{error ?? t('settings.common.loadError')}</SectionHint>
-  const experts = config.experts.filter((expert) => expert.source !== 'server')
   const missingSkillsText = (missing?: RemovedSkill[]) => {
     if (!missing?.length) return undefined
     const names = missing.flatMap(skill => skill.name ? [skill.name] : [])
     return names.length === missing.length ? t('settings.experts.missingSkills', { names: names.join('、') }) : t('settings.experts.missingSkillsCount', { count: missing.length })
   }
-  const users = experts.filter((expert) => expert.source === 'user')
+  const users = config.experts.filter((expert) => expert.source === 'user')
   const persist = (list: Expert[]) => save(list.map(({ source: _source, scope: _scope, origin: _origin, ...expert }) => expert))
   return (
     <ResourcePage>
