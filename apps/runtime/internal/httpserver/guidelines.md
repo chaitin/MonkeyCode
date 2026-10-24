@@ -11,7 +11,8 @@
 - `remote_files.go`：通过工作区根句柄返回获准文件及弱 ETag；支持 Range 与流读取，共享 origin 的活动内容按下载交付。
 - `remote_files_test.go`：文件范围、大小和活动内容响应检查；替换为工作区外链接后拒绝读取。
 - `remote_test.go`：真实 HTTP/WebSocket 验证签名、实时核验、权限、内部头隔离以及撤销和到期断流。
-- `files.go`：工作区受限文件链接、发布 HTML 和能力服务代理；本机链接使用进程 HMAC。
+- `files.go`：受限文件链接、发布 HTML 和能力代理；本机 HMAC，媒体不沿用文档整文件预算，原生单段/尾部 Range、弱 ETag 和 attachment；打开后复核文件身份与非媒体预算。
+- `large_media_test.go`：大媒体 HEAD/尾部 Range/下载与非媒体预算回归，复核打开时文件替换和增长；手动环境变量启动真实浏览器验收服务。
 - `files_test.go`：文件授权、路径越界、内容类型与代理行为回归。
 - `close_test.go`：关闭活动连接与 HTTP 服务的退出期限回归。
 

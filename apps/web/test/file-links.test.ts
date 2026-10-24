@@ -24,7 +24,7 @@ function signed(purpose = 'resource'): DeviceFileLink {
 function fixture(t: TestContext) {
   let now = 0, reads = 0, choices = 0
   const calls: string[] = [], saves: string[] = []
-  const native: HostFiles = { preview: async link => { reads++; return { path: link.fileRef.path, kind: 'image', imageUrl: 'data:image/png;base64,eA==' } }, chooseSave: async () => { choices++; return 'download-id' }, save: async id => { saves.push(id) }, cancel: async () => {} }
+  const native: HostFiles = { preview: async link => { reads++; return { path: link.fileRef.path, kind: 'image', imageUrl: 'data:image/png;base64,eA==' } }, chooseSave: async () => { choices++; return 'download-id' }, save: async id => { saves.push(id) }, cancel: async () => {}, media: async () => 'blob:media-preview', releaseMedia: async () => {} }
   const agent = { request: async (method: string, params: Record<string, unknown>) => { calls.push(method); return signed(String(params.purpose ?? 'resource')) } } as unknown as ClientContext
   const loader = createSourceLoader({ '@/services/host': { host: { files: native } } })
   const { ClientFiles } = loader.load(loader.source('services/acp/files.ts')) as typeof import('../src/services/acp/files')

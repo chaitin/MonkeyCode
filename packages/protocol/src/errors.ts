@@ -26,6 +26,7 @@ export const ErrorCode = {
   fileAccessDenied: 'file_access_denied',
   fileUnavailable: 'file_unavailable',
   fileReadFailed: 'file_read_failed',
+  fileReadTimeout: 'file_read_timeout',
   fileChanged: 'file_changed',
   fileDownloadFailed: 'file_download_failed',
   fileDownloadMissing: 'file_download_missing',

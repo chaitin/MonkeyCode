@@ -417,6 +417,9 @@ export interface HostApi {
   saveImage(dataUrl: string, name: string): Promise<{ saved: boolean; path?: string }>
   /** 原生保存对话框选择目标，文件写入完成后返回；取消时 saved 为 false。浏览器版不支持。 */
   saveFile(data: Uint8Array, name: string): Promise<{ saved: boolean; path?: string }>
+  /** 会话文件由 main 重新签发并流式保存；不接受 renderer 提供 URL 或落盘路径。 */
+  saveWorkspaceVideo(sessionId: string, path: string, downloadId: string): Promise<{ saved: boolean }>
+  cancelWorkspaceVideo(downloadId: string): Promise<void>
   /** 把已提交的演示文稿导出为可编辑 PPTX。 */
   exportSlideDeck(scope: WorkspaceScope, request: SlideDeckExportRequest): Promise<SlideDeckExportResult>
   /** 将会话工作区已有 presentation.pptx 原样另存到用户选择的位置，不生成或校验排版。 */
@@ -624,7 +627,7 @@ export function createBrowserHost(): HostApi {
     pickFolders: async () => [],
     pickFiles: async () => [],
     uploads: { prepare: unsupported, send: unsupported, release: unsupported, forget: unsupported },
-    files: { preview: unsupported, chooseSave: unsupported, save: unsupported, cancel: unsupported },
+    files: { preview: unsupported, chooseSave: unsupported, save: unsupported, cancel: unsupported, media: unsupported, releaseMedia: unsupported },
     resolveDroppedFiles: unsupported,
     resolvePastedFiles: unsupported,
     previewAttachment: async () => ({ kind: 'unavailable', reason: 'unsupported' }),
@@ -638,6 +641,8 @@ export function createBrowserHost(): HostApi {
       return { saved: true }
     },
     saveFile: unsupported,
+    saveWorkspaceVideo: unsupported,
+    cancelWorkspaceVideo: unsupported,
     exportSlideDeck: unsupported,
     saveSlideDeck: unsupported,
     // 浏览器里没有原生视图，键盘事件不会丢，不需要转发

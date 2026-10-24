@@ -13,14 +13,15 @@
 - `bytes.ts`：按 1024 进制格式化字节数；存储设置与上传进度共用。
 - `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制、设备隔离及本机提交记录错误。
 - `file-preview.ts`：识别可尝试浏览器播放的视频容器；浏览器降级 HTML 的 CSP、项目预览入口判断及普通文件的双向滚动兜底；只解锁根页面和真实溢出的顶层裁切容器，保留原始尺寸、内部裁切与现有滚动，检查后加载及动态新增内容，不修改源文件。
-- `workspace-video.ts`：对话和文件视频共用的本机限时播放地址及原始字节保存；下载可取消并回收临时地址，远程视频不绕过宿主鉴权链路。
+- `workspace-video.ts`：本机限时地址或远程鉴权媒体代理；保留精确文件引用，错误映射与两项下载并发。原生保存只传来源与取消标识，浏览器交下载管理器，不创建整文件 Blob。
+- `ui/WorkspaceVideoPlayer.tsx`：对话和文件共用懒加载、单视频播放、离屏/后台暂停与释放、画中画/全屏保护、缓冲超时、有限续签、进度/速度/音量恢复、文件变化确认、解码和掉帧提示以及下载取消。
 - `links.ts`：产品官网与 GitHub 仓库地址，websiteUrl 给官网链接带 UTM 来源参数；官网给侧栏账号菜单与设置页「关于」，仓库地址只在「关于」，桌面 Help 菜单另有同值常量。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知的展示样式。
 - `notify-error.ts`：错误提示入口，复用错误文案解析与通知展示。
 - `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配；调用方提供内容区圆角与换算到 fixed 包含块的展开边界，遮罩压暗背景，不依赖业务 feature。
-- `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、进度、静音、全屏和控件自动隐藏。
+- `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、节流进度拖动、静音、全屏和控件自动隐藏；松手、键盘与失焦提交最终位置，播放拒绝通知外层。
 - `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
 - `ui/prompt-keys.ts`：画布里图片、视频生成输入框和图片处理提示框共用的回车规则：Enter 提交所在表单，Shift+Enter 换行，Windows（含浏览器）上 Ctrl+Enter 也换行，和对话输入框一致；输入法候选中的回车不算。
 - `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的四点阵 activity-glyph（2×2 方块顺时针依次亮起）与文字扫光 activity-shine（色调可用变量换）；关闭动效时都退回静态。由 app/providers 全局引入。

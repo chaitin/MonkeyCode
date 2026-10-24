@@ -93,6 +93,15 @@ export function createMarkdownDom() {
       }
       if (idle.size) throw new Error('Idle callbacks did not settle')
     },
+    async conceal(predicate: (element: Element) => boolean = () => true) {
+      await act(async () => {
+        for (const observer of [...observers]) {
+          const entries = [...observer.targets].filter(predicate).map(target => ({ target, isIntersecting: false, intersectionRatio: 0 }))
+          if (entries.length) observer.callback(entries, observer)
+        }
+      })
+      await settle()
+    },
     clear() { observers.clear(); idle.clear(); frames.clear() },
     close() {
       dom.window.close()

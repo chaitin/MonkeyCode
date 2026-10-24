@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖固定窗口目标、可信设备代理、当前连接票据、文件链接、宿主网络与诊断回调。
- * [OUTPUT]: 提供有界预览读取、流式下载与请求失败诊断。
+ * [OUTPUT]: 有界预览、媒体分段续签/指纹核验、原子保存与脱敏失败诊断。
  * [POS]: 控制端文件字节入口；只向设备代理发送 ticket，拒绝重定向与 Cookie；诊断不记录凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import { checkedDeviceFileLink, deviceFileKey, deviceKey, ErrorCode, parseDevice
 const IMAGE_BYTES = 12 * 1024 * 1024
 const TEXT_BYTES = 2 * 1024 * 1024
 const DOWNLOAD_BYTES = 200 * 1024 * 1024
+const isMedia = (path: string) => /\.(?:mp4|m4v|mov|webm|ogv|mp3|wav|m4a)$/i.test(path)
 const MAX_TRANSFERS = 8
 const PLAN_TTL_MS = 20 * 60 * 1000
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.avif': 'image/avif' }
@@ -22,6 +23,7 @@ interface Options {
   endpoint: () => Promise<RuntimeEndpoint>
   fetch: (url: string, options: RequestInit) => Promise<Response>
   log?: (message: string) => void
+  renew?: (ref: DeviceFileRef, purpose: FilePurpose, signal: AbortSignal) => Promise<DeviceFileLink>
 }
 interface Download {
   ref: DeviceFileRef
@@ -140,14 +142,20 @@ export class RemoteFiles {
   /** 原生 HTML 协议逐流转发资源；授权 URL 与凭据不进入产物页面。 */
   async asset(link: DeviceFileLink, contentType: string, request: Request, signal: AbortSignal): Promise<Response> {
     if (request.method !== 'GET' && request.method !== 'HEAD') throw new Error(ErrorCode.fileAccessDenied)
-    const range = request.headers.get('Range') ?? undefined
+    let range = request.headers.get('Range') ?? undefined
     if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) throw new Error(ErrorCode.fileReadFailed)
+    const limit = isMedia(link.fileRef.path) ? Number.MAX_SAFE_INTEGER : DOWNLOAD_BYTES
+    const bounded = range?.match(/^bytes=(\d+)-(\d*)$/)
+    if (bounded && isMedia(link.fileRef.path) && request.method === 'GET') {
+      const start = Number(bounded[1]), end = bounded[2] ? Number(bounded[2]) : Number.MAX_SAFE_INTEGER
+      range = `bytes=${start}-${Math.min(end, start + 4 * 1024 * 1024 - 1)}`
+    }
     const release = await this.reserveAsset(signal)
     let response: Response | undefined
     try {
       response = await this.response(link, 'resource', signal, request.method, range)
       const length = this.length(response)
-      if (length !== undefined && length > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+      if (length !== undefined && length > limit) throw new Error(ErrorCode.previewTooLarge)
       const headers = new Headers({ 'Content-Type': contentType, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' })
       for (const name of ['Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified']) {
         const value = response.headers.get(name)
@@ -179,7 +187,7 @@ export class RemoteFiles {
               await finish(); controller.close(); return
             }
             bytes += next.value.byteLength
-            if (bytes > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+            if (bytes > limit) throw new Error(ErrorCode.previewTooLarge)
             controller.enqueue(next.value)
           } catch (error) { await finish(); controller.error(error) }
         },
@@ -196,7 +204,7 @@ export class RemoteFiles {
       response = await this.response(link, 'download', undefined, 'HEAD')
       const size = this.length(response), fingerprint = response.headers.get('ETag') ?? undefined
       if (size === undefined) throw new Error(ErrorCode.fileReadFailed)
-      if (size > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+      if (size > DOWNLOAD_BYTES && !isMedia(link.fileRef.path)) throw new Error(ErrorCode.previewTooLarge)
       return { size, ...(fingerprint && fingerprint.length <= 256 ? { fingerprint } : {}) }
     } finally { await response?.body?.cancel().catch(() => {}); release() }
   }
@@ -261,6 +269,7 @@ export class RemoteFiles {
     if (deviceFileKey(plan.ref) !== deviceFileKey(this.checkedRef(link.fileRef))) throw new Error(ErrorCode.invalidFileLink)
     if (plan.running) throw new Error(ErrorCode.fileTransferBusy)
     const release = this.reserve()
+    clearTimeout(plan.timer)
     const task = this.write(plan, link).finally(() => { plan.running = undefined; release() })
     plan.running = task
     try {
@@ -268,18 +277,64 @@ export class RemoteFiles {
       clearTimeout(plan.timer); this.downloads.delete(id)
     } catch (error) {
       // 410 尚未读取正文，保留对话框确认的位置供一次续签重试。
-      if (!(error instanceof Error && error.message === ErrorCode.fileGrantExpired)) await this.cancel(id)
+      if (error instanceof Error && error.message === ErrorCode.fileGrantExpired && this.downloads.has(id)) {
+        plan.timer = setTimeout(() => { void this.cancel(id) }, PLAN_TTL_MS); plan.timer.unref?.()
+      } else await this.cancel(id)
       throw error
     }
   }
 
+  /** 每段重新取得短期授权，避免大文件受单请求时限或五分钟 grant 限制。 */
+  private async mediaDownload(initial: DeviceFileLink, signal: AbortSignal): Promise<Response> {
+    const request = async (method: 'HEAD' | 'GET', range?: string) => {
+      const link = this.options.renew ? await this.options.renew(initial.fileRef, 'download', signal) : initial
+      if (deviceFileKey(link.fileRef) !== deviceFileKey(initial.fileRef)) throw new Error(ErrorCode.invalidFileLink)
+      return this.response(link, 'download', signal, method, range)
+    }
+    const head = await request('HEAD')
+    const size = this.length(head), fingerprint = head.headers.get('ETag')
+    await head.body?.cancel().catch(() => {})
+    if (size === undefined) throw new Error(ErrorCode.fileReadFailed)
+    let offset = 0, end = -1, reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    const finish = async () => { await reader?.cancel().catch(() => {}); reader?.releaseLock(); reader = undefined }
+    const body = new ReadableStream<Uint8Array>({
+      pull: async controller => {
+        try {
+          this.current(); signal.throwIfAborted()
+          if (reader && offset > end) {
+            const tail = await reader.read()
+            if (!tail.done) throw new Error(ErrorCode.fileReadFailed)
+            await finish()
+          }
+          if (offset === size) { await finish(); controller.close(); return }
+          if (!reader) {
+            end = Math.min(size - 1, offset + 4 * 1024 * 1024 - 1)
+            const response = await request('GET', `bytes=${offset}-${end}`)
+            if (response.status !== 206 || response.headers.get('Content-Range') !== `bytes ${offset}-${end}/${size}` || fingerprint && response.headers.get('ETag') !== fingerprint) {
+              await response.body?.cancel().catch(() => {}); throw new Error(ErrorCode.fileChanged)
+            }
+            reader = response.body!.getReader()
+          }
+          const next = await reader.read()
+          this.current(); signal.throwIfAborted()
+          if (next.done || offset + next.value.byteLength > end + 1) throw new Error(ErrorCode.fileReadFailed)
+          offset += next.value.byteLength
+          controller.enqueue(next.value)
+        } catch (error) { await finish(); controller.error(error) }
+      },
+      cancel: finish,
+    })
+    return new Response(body, { headers: { 'Content-Length': String(size), ...(fingerprint ? { ETag: fingerprint } : {}) } })
+  }
+
   private async write(plan: Download, link: DeviceFileLink): Promise<void> {
-    const response = await this.response(link, 'download', plan.abort.signal)
+    const response = isMedia(link.fileRef.path) ? await this.mediaDownload(link, plan.abort.signal) : await this.response(link, 'download', plan.abort.signal)
+    const limit = isMedia(link.fileRef.path) ? Number.MAX_SAFE_INTEGER : DOWNLOAD_BYTES
     let file: Awaited<ReturnType<typeof open>> | undefined
     try {
       const length = this.length(response)
       if (plan.fingerprint && response.headers.get('ETag') !== plan.fingerprint) throw new Error(ErrorCode.fileChanged)
-      if (length !== undefined && length > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+      if (length !== undefined && length > limit) throw new Error(ErrorCode.previewTooLarge)
       file = await open(plan.temporary, 'wx', 0o600)
       const reader = response.body!.getReader()
       let bytes = 0
@@ -289,7 +344,7 @@ export class RemoteFiles {
           this.current(); plan.abort.signal.throwIfAborted()
           if (next.done) break
           bytes += next.value.byteLength
-          if (bytes > DOWNLOAD_BYTES) throw new Error(ErrorCode.previewTooLarge)
+          if (bytes > limit) throw new Error(ErrorCode.previewTooLarge)
           let offset = 0
           while (offset < next.value.byteLength) {
             const result = await file.write(next.value, offset, next.value.byteLength - offset)
@@ -301,7 +356,7 @@ export class RemoteFiles {
       if (length !== undefined && bytes !== length) throw new Error(ErrorCode.fileDownloadFailed)
       await file.sync(); await file.close(); file = undefined
       this.current(); plan.abort.signal.throwIfAborted()
-      if (plan.fingerprint) {
+      if (plan.fingerprint && !isMedia(link.fileRef.path)) {
         const confirmed = await this.response(link, 'download', plan.abort.signal, 'HEAD')
         try { if (confirmed.headers.get('ETag') !== plan.fingerprint) throw new Error(ErrorCode.fileChanged) }
         finally { await confirmed.body?.cancel().catch(() => {}) }

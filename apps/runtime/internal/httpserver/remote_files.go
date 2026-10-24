@@ -50,7 +50,8 @@ func ServeGrantedFile(w http.ResponseWriter, r *http.Request, cwd, path, purpose
 		plain(w, http.StatusNotFound, "file_not_found")
 		return
 	}
-	if info.Size() > maxFileBytes {
+	contentType := fileTypes[strings.ToLower(filepath.Ext(path))]
+	if info.Size() > maxFileBytes && !streamingMediaType(contentType) {
 		plain(w, http.StatusRequestEntityTooLarge, "file_too_large")
 		return
 	}
@@ -58,7 +59,6 @@ func ServeGrantedFile(w http.ResponseWriter, r *http.Request, cwd, path, purpose
 		plain(w, http.StatusRequestedRangeNotSatisfiable, "invalid_range")
 		return
 	}
-	contentType := fileTypes[strings.ToLower(filepath.Ext(path))]
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}

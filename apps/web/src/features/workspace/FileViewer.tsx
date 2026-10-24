@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
- * [OUTPUT]: 提供FileViewer，按来源切换视频/文档预览、源码与差异；允许已有画布导航的PPTX交付预览隐藏重复文件工具栏。
+ * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异；已有画布导航的PPTX可隐藏重复工具栏。
  * [POS]: workspace 文件查看入口；按引用的来源会话读取，源码支持行号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -76,7 +76,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
     }
   }, [sourceScope.accountId, sourceScope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, active, revision])
   const isOffice = OFFICE.test(file.path)
-  const hasVideoPreview = !remote && isVideoPreviewPath(file.path) && data && !(data.kind === 'unavailable' && (data.reason === 'missing' || data.reason === 'not_file'))
+  const hasVideoPreview = isVideoPreviewPath(file.path) && data && !(data.kind === 'unavailable' && (data.reason === 'missing' || data.reason === 'not_file'))
   const hasPreview = data && (['html', 'markdown', 'image'].includes(data.kind) || isOffice || hasVideoPreview)
   const hasChanges = Boolean(data?.tool || diff)
   const modes: FileMode[] = [
@@ -126,7 +126,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
           ) : mode === 'content' ? (
             <FileSource content={data.content ?? ''} position={file.position} />
           ) : mode === 'preview' && hasVideoPreview && loaded.current === requestKey ? (
-            <VideoFilePreview key={requestKey} scope={sourceScope} path={file.path} active={active} />
+            <VideoFilePreview key={requestKey} scope={sourceScope} path={file.path} fileRef={file.fileRef} active={active} />
           ) : mode === 'preview' && data.kind === 'image' ? (
             <img className="file-panel-image" src={data.imageUrl} alt={file.path.split(/[\\/]/).at(-1) ?? ''} />
           ) : mode === 'preview' && data.kind === 'markdown' ? (

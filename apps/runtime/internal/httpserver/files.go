@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -238,8 +239,12 @@ func (f *WorkspaceFiles) Serve(w http.ResponseWriter, r *http.Request, grant, ra
 	}
 	target := filepath.Join(append([]string{cwd}, parts...)...)
 	info, err := os.Lstat(target)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFileBytes {
+	if err != nil || !info.Mode().IsRegular() {
 		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	if info.Size() > maxFileBytes && !streamingMediaType(contentType) {
+		plain(w, http.StatusRequestEntityTooLarge, "file_too_large")
 		return
 	}
 	real, err := filepath.EvalSymlinks(target)
@@ -257,7 +262,15 @@ func (f *WorkspaceFiles) Serve(w http.ResponseWriter, r *http.Request, grant, ra
 		plain(w, http.StatusNotFound, "Not found")
 		return
 	}
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
+	}
 	sendFile(w, r, real, info, contentType)
+}
+
+// 媒体直接流式交付，不沿用文档/内联预览的整文件大小预算。
+func streamingMediaType(contentType string) bool {
+	return strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/")
 }
 
 func sendFile(w http.ResponseWriter, r *http.Request, path string, info os.FileInfo, contentType string) {
@@ -269,49 +282,27 @@ func sendFile(w http.ResponseWriter, r *http.Request, path string, info os.FileI
 		w.Header().Set("Content-Security-Policy", htmlPolicy)
 		w.Header().Set("Referrer-Policy", "no-referrer")
 	}
-	size := info.Size()
-	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
-		match := byteRange.FindStringSubmatch(rangeHeader)
-		var start, end int64 = -1, size - 1
-		if match != nil {
-			start, _ = strconv.ParseInt(match[1], 10, 64)
-			if match[2] != "" {
-				// 结束位置超过文件末尾按到末尾（RFC 7233 2.1）
-				if parsed, err := strconv.ParseInt(match[2], 10, 64); err == nil && parsed < end {
-					end = parsed
-				}
-			}
-		}
-		if match == nil || start < 0 || start > end || start >= size {
-			w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
-			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-			return
-		}
-		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
-		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
-		w.WriteHeader(http.StatusPartialContent)
-		if r.Method == http.MethodHead {
-			return
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			return
-		}
-		defer file.Close()
-		_, _ = io.Copy(w, io.NewSectionReader(file, start, end-start+1))
-		return
-	}
-	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodHead {
+	if len(r.Header.Values("Range")) > 1 || strings.Contains(r.Header.Get("Range"), ",") {
+		plain(w, http.StatusRequestedRangeNotSatisfiable, "invalid_range")
 		return
 	}
 	file, err := os.Open(path)
 	if err != nil {
+		plain(w, http.StatusNotFound, "Not found")
 		return
 	}
 	defer file.Close()
-	_, _ = io.Copy(w, file)
+	opened, err := file.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	if opened.Size() > maxFileBytes && !streamingMediaType(contentType) {
+		plain(w, http.StatusRequestEntityTooLarge, "file_too_large")
+		return
+	}
+	w.Header().Set("ETag", fmt.Sprintf(`W/"%x-%x"`, opened.Size(), opened.ModTime().UnixNano()))
+	http.ServeContent(w, r, opened.Name(), opened.ModTime(), file)
 }
 
 var videoTag = regexp.MustCompile(`(?i)<video\b([^>]*)>`)

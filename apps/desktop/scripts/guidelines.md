@@ -29,6 +29,10 @@
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `upload-transfer.test.mjs`：真实附件快照、重启恢复、目标隔离、HTTP/HTTPS 分块字节、逐块换票与进度回调（监听器抛错不中断传输）和关闭中断。
+- `media-save.test.mjs`：真实目录验证媒体流原始字节、长度核验、取消、HTTP 错误和无长度卡住流的超时竞态，失败保留原件并清理临时文件。
+- `media-proxy.test.mjs`：真实回环 HTTP 验证能力地址、Host/方法边界、HEAD/Range、错误映射、撤销和在途取消。
+- `large-video-smoke.mjs`：隔离真实 Electron/preload/文件 IPC，以完整大视频验证原子保存散列、选址取消、并发、账号/导航回收与磁盘故障；账号作用域和故障明确注入。
+- `large-video-remote.mjs`：本机模拟远程设备，实际 RemoteFiles/MediaProxy/Chromium 读取真实大视频，验证 4 MiB 续签下载散列、解码/跳转、票据隔离、取消与文件变化；不替代跨设备真机验收。
 - `remote-files.test.mjs`：HTTP/HTTPS 签发链接归一到可信设备代理；验证 ticket 轮换、拒绝向外部地址发送凭据、范围与大小、下载原子替换、关闭中断及诊断脱敏。
 - `remote-files-smoke.mjs`：真实 Electron 文件网络回归；服务只开放带 ticket 的 /api/v1 代理，验证中文路径、预览、下载、HEAD、Range、Cookie 隔离、拒绝重定向及失败诊断。
 - `file-link-requests.test.mjs`：原生预览链接请求的关联、容量、超时、取消与窗口失效回归。

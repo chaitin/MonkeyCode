@@ -189,6 +189,9 @@ func (a *App) registerWorkspace() {
 		if err != nil {
 			return nil, jsonrpc.InvalidParams(err.Error())
 		}
+		if p["purpose"] == "download" {
+			url += "?download=1"
+		}
 		return map[string]any{"url": files.base + url}, nil
 	})
 	a.withParams("_monkeyai/workspace/publish", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {

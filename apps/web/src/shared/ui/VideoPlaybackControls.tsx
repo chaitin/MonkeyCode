@@ -55,11 +55,19 @@ export function VideoPlaybackControls({ video, source, visible = true, disabled 
   const [state, setState] = useState({ playing: false, muted: false, current: 0, duration: 0 })
   const [fullscreen, setFullscreen] = useState(false)
   const [fullscreenError, setFullscreenError] = useState('')
+  const pendingSeek = useRef<number | undefined>(undefined)
+  const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const commitSeek = () => {
+    clearTimeout(seekTimer.current); seekTimer.current = undefined
+    if (video.current && pendingSeek.current !== undefined) video.current.currentTime = pendingSeek.current
+    pendingSeek.current = undefined
+  }
+  useEffect(() => () => { clearTimeout(seekTimer.current); pendingSeek.current = undefined }, [source])
   const idle = useVideoControlsIdle(controls, state.playing, visible, fullscreen, layout === 'inline', source)
   useEffect(() => {
     const media = video.current
     if (!media) return
-    const sync = () => setState({ playing: !media.paused && !media.ended, muted: media.muted || media.volume === 0, current: media.currentTime, duration: media.duration })
+    const sync = () => setState({ playing: !media.paused && !media.ended, muted: media.muted || media.volume === 0, current: pendingSeek.current ?? media.currentTime, duration: media.duration })
     const events = ['loadedmetadata', 'durationchange', 'timeupdate', 'seeked', 'play', 'pause', 'ended', 'volumechange']
     sync()
     events.forEach(event => media.addEventListener(event, sync))
@@ -84,14 +92,15 @@ export function VideoPlaybackControls({ video, source, visible = true, disabled 
     else media.dataset.hoverPreviewSuppressed = 'true'
     if (shouldPlay) {
       if (media.currentTime < start || media.currentTime >= end) media.currentTime = start
-      void media.play().catch(() => { delete media.dataset.userPlayback })
+      void media.play().catch(() => { delete media.dataset.userPlayback; media.dispatchEvent(new media.ownerDocument.defaultView!.Event('video-playback-error')) })
     } else media.pause()
   }
   const seekBar = <input className="video-playback-progress" type="range" aria-label="视频播放位置" min={start} max={Math.max(start, end)} step="0.01" value={current} disabled={disabled || end <= start}
     style={{ '--video-progress': `${progress}%` } as CSSProperties} onChange={event => {
-      if (video.current) video.current.currentTime = Number(event.target.value)
+      pendingSeek.current = Number(event.target.value)
+      if (seekTimer.current === undefined) seekTimer.current = setTimeout(commitSeek, 100)
       setState(state => ({ ...state, current: Number(event.target.value) }))
-    }} />
+    }} onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} />
   return <div ref={controls} className={`video-playback-controls${layout === 'inline' ? ' is-inline' : ''}`} hidden={!keepVisible && (layout !== 'inline' && idle || !visible && !fullscreen)} role="group" aria-label="视频播放控制"
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onKeyUp={event => event.stopPropagation()}>
     <div className="video-playback-row">

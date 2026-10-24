@@ -22,6 +22,7 @@ const remoteHostChannels = new Set([
   'dialog:pickFiles', 'attachments:resolve', 'attachments:paste', 'attachments:preview',
   'uploads:prepare', 'uploads:send', 'uploads:release', 'uploads:forget',
   'files:save-bytes', 'files:preview', 'files:choose-save', 'files:save', 'files:cancel',
+  'files:media', 'files:release-media',
   'files:link-reply',
   'workspace:html-preview:create', 'workspace:html-preview:show', 'workspace:html-preview:hide',
   'workspace:html-preview:capture', 'workspace:html-preview:revoke',

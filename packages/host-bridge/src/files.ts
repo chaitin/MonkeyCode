@@ -4,9 +4,9 @@
  * [POS]: renderer 只提交受限链接；保存位置由原生对话框确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { DeviceFileLink, DeviceFileRef, SessionFilePreview } from '@monkeyai/protocol'
+import type { DeviceFileLink, DeviceFileRef, FilePurpose, SessionFilePreview } from '@monkeyai/protocol'
 
-export interface NativeFileLinkRequest { id: string; fileRef: DeviceFileRef; refresh: boolean }
+export interface NativeFileLinkRequest { id: string; fileRef: DeviceFileRef; refresh: boolean; purpose?: FilePurpose }
 export interface NativeFileLinkReply { id: string; link?: DeviceFileLink; error?: string }
 
 export interface HostFiles {
@@ -15,4 +15,6 @@ export interface HostFiles {
   chooseSave(fileRef: DeviceFileRef): Promise<string | null>
   save(downloadId: string, link: DeviceFileLink): Promise<void>
   cancel(downloadId: string): Promise<void>
+  media(link: DeviceFileLink): Promise<string>
+  releaseMedia(url: string): Promise<void>
 }

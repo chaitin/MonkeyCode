@@ -13,6 +13,7 @@
 - `remote-device-connections.mjs`：真实 Desktop 票据缓存经中转重开窗口与读取旧会话；验证撤销后重新核验并恢复，不打印凭据。
 - `remote-upload.mjs`：真实 Desktop 快照和分块发送器；Go 测试经 stdin 提供隔离文件与已授权 HTTP 入口。
 - `remote-file-read.mjs`：真实 Desktop 文件消费；使用 Go 签发的链接、轮换 ticket 和测试 CA，经设备代理预览并保存；另一连接的 ticket 不能复用原 grant。
+- `large-video.ts`：真实 Electron/preload/主进程文件入口的完整大视频保存、并发和取消夹具；临时选址、账号作用域与磁盘/网络故障注入，不连接用户账号。
 - `remote-files.ts`：真实 Electron 平台与 RemoteFiles 读取仅开放 /api/v1 文件代理的 HTTP 服务；验证 ticket、中文路径、预览、下载、HEAD、Range、断连与拒绝重定向；只写临时目录。
 - `remote-mcp.mjs`：真实 MCP SDK 的提供方和控制端；验证只读代理、会话别名、通知及终止。
 - `updater-http.cjs`：真实 Electron 更新下载夹具；验证 AppImage 差分，macOS 加验独立 blockmap 与不支持 Range 时的全量回退；不调用安装器。

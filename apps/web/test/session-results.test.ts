@@ -402,7 +402,7 @@ test('video files open as playable previews, preserve their source session, and 
   const remote = f.mount(FileViewer, { scope: { accountId: 'account', sessionId: 's' }, cwd: '/', active: true, file: { source: 'workspace', path, mode: 'preview' } })
   remote.render()
   await tick()
-  assert.equal(elements(remote.render()).some(node => node.type === 'VideoFilePreview'), false, '远程资源不绕过宿主鉴权链路')
+  assert.equal(elements(remote.render()).some(node => node.type === 'VideoFilePreview'), true, '远程视频进入复用宿主鉴权传输的播放器')
   remote.dispose()
 })
 
