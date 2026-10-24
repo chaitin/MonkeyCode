@@ -618,6 +618,7 @@ export default {
     tools: {
       label: '连接器', title: '选择本次对话使用的连接器', hint: '选择连接器，展开后可调整具体操作。内置工具用于处理文件和运行命令等任务。', search: '搜索连接器或工具',
       builtin: '内置工具', connections: '连接器', connectionCount: '{{count}} 个连接', empty: '还没有连接器，可前往设置添加。', manage: '管理连接器',
+      builtinConnections: { browser: '内置浏览器', canvas: '内置画布', media: '内置媒体' },
       back: '返回连接器', availableTools: '可用工具', searchOperations: '搜索工具', noAvailableTools: '暂无可用工具',
       toolCount: '包含 {{count}} 个工具',
       needsAuthorization: '此连接器需要添加或重新授权凭证。', chooseCredential: '选择要使用的凭证', chooseCredentialHint: '这个连接器有 {{count}} 份凭证，选一份用于本次对话：', openSettings: '打开连接器设置',

@@ -1,3 +1,7 @@
+// [INPUT]: 依赖能力注册清单、会话身份、引擎资源配置与能力调用通道。
+// [OUTPUT]: 组装会话能力服务、规则与工具限制，同步能力访问状态。
+// [POS]: session 的能力适配层；准备阶段收窄访问，激活后按引擎采用的配置开放访问。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (

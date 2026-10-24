@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
  * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
- * [POS]: composer 能力菜单的交互视图；没有可用凭证时才交回协调器打开配置。
+ * [POS]: composer 能力菜单的交互视图；内置连接器的列表、详情与开关共用本地化名称，检索保留服务标识；没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
@@ -168,7 +168,12 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
   }
   const builtinTools = builtin.map(translateBuiltin).sort(selectedFirst)
   const visibleBuiltin = builtinTools.filter(item => matches(item, query))
-  const namedConnections = connections.map(connection => connection.description === 'hostBrowser' ? { ...connection, name: t('browserControl.title'), description: t('browserControl.hint') } : connection)
+  const namedConnections = connections.map(connection => {
+    if (!connection.builtin) return connection
+    const name = t('capabilities.tools.builtinConnections.' + connection.builtin)
+    const description = connection.builtin === 'browser' ? t('browserControl.hint') : connection.description
+    return { ...connection, name, description, search: [name, connection.name, description, connection.search].filter(Boolean).join(' ') }
+  })
   const visibleConnections = namedConnections.filter(connection => matches(connection, query) || connection.tools.some(tool => matches(tool, query))).sort(selectedFirst)
   const connection = view?.kind === 'connection' ? namedConnections.find(item => item.id === view.id) : undefined
   const credential = connection?.credential

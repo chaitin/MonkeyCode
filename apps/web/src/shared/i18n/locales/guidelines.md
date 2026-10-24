@@ -15,6 +15,7 @@
 设置资源主创建入口统一使用「新建…」与「New …」，不在入口文案中标注资源归属。
 资源的 mine 分类统一显示「我创建的」与「Created by me」，技能导入提示沿用相同分类名。
 本机连接器入口使用「新建本机连接器」与「New local connector」。
+composer 的内置连接器统一为「内置浏览器 / 内置画布 / 内置媒体」，英文为「Built-in browser / Built-in canvas / Built-in media」；共用 capabilities.tools.builtinConnections 文案键。
 模型、规则、技能及连接器的创建按钮与新建弹窗共用文案键。
 技能新建向导说明 ZIP 导入、文件夹导入与手动创建；导入选项的说明包含多选与预览步骤。
 

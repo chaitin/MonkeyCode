@@ -1,12 +1,12 @@
 /**
- * [INPUT]: 依赖设置目录、资源偏好、会话快照和连接器凭证解析规则。
- * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数。
+ * [INPUT]: 依赖设置目录、资源偏好、会话快照、内置服务标识和连接器凭证解析规则。
+ * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数；按注册来源标记内置连接器，供视图本地化。
  * [POS]: composer 的纯数据层；服务端连接器默认关闭，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials, selectedCredential } from '@/features/settings/connector-context'
 import type { ConversationRule, ExpertSummary, ResourceOwnership, ResourcePreferenceChange, ResourcePreferences, RuntimeResourceItem, SessionResourceState, SkillCommand } from '@monkeyai/protocol'
-import { connectorServerKey, isInfrastructureTool } from '@monkeyai/protocol'
+import { connectorServerKey, DESIGN_CANVAS_MCP_NAME, DESIGN_MEDIA_MCP_NAME, isInfrastructureTool } from '@monkeyai/protocol'
 import type { ConfigView } from '@/features/settings/store'
 import { inheritLocalization, resourceBaseName, resourceSearchText } from '@/features/settings/localized'
 import { validSkillCommand } from '@/features/sessions/skill-commands'
@@ -29,6 +29,8 @@ export interface CapabilityChoice extends ResourceOwnership {
 
 export interface ToolConnection extends CapabilityChoice {
   tools: CapabilityChoice[]
+  /** 已登记且未被用户连接器占名的内置服务；仅用于显示名称。 */
+  builtin?: 'browser' | 'canvas' | 'media'
   /** 服务端连接器有图标时：目录 id 与图标路径 */
   icon?: { id: string; path: string }
   credential?: { connectorId: string; selectedId: string; name?: string; choices: { id: string; name: string }[] }
@@ -173,8 +175,11 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
         selected: prefs.tool_states[key]?.[tool] ?? item?.enabled ?? true, locked: item?.reason === 'session_policy' || item?.reason === 'filtered', issue: unsupported.has(tool) ? 'toolNameUnsupported' : selected ? problem(item) : undefined,
         change: { kind: 'mcp_tool', server: key, name: tool, enabled: true } as NonNullable<CapabilityChoice['change']> }
     })
-    const hostBrowser = capabilityOf.get(key) === 'browser' && !local
-    return { ...sourceOf(hostBrowser ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: key, name: catalog?.name ?? resolvedOnly?.name ?? key, description: hostBrowser ? 'hostBrowser' : local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected,
+    const hostCapability = !catalog && !resolvedOnly && !local ? capabilityOf.get(key) : undefined
+    const builtin: ToolConnection['builtin'] = hostCapability === 'browser' ? 'browser'
+      : hostCapability === 'design' && key === DESIGN_CANVAS_MCP_NAME ? 'canvas'
+      : hostCapability === 'design' && key === DESIGN_MEDIA_MCP_NAME ? 'media' : undefined
+    return { ...sourceOf(builtin === 'browser' ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: key, name: catalog?.name ?? resolvedOnly?.name ?? key, description: local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected, builtin,
       ...(catalog?.icon_path ? { icon: { id: catalog.id, path: catalog.icon_path } } : {}),
       locked: Boolean(expert?.connectors?.some(c => c.connector_id === catalog?.id && c.required)),
       ...(catalog?.authorization_mode === 'independent' ? { credential: { connectorId: catalog.id, selectedId: prefs.connector_bindings[catalog.id] ?? credential?.id ?? '', name: credential?.name, choices: availableCredentials(catalog).map(c => ({ id: c.id, name: c.name })) } } : {}),
