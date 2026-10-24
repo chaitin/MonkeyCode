@@ -31,6 +31,10 @@
     {
       "name": "privacy_agree",
       "value": "同意并继续"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "不同意"
     }
   ]
 }

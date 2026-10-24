@@ -15,6 +15,18 @@
     {
       "name": "OpenNewWindow_label",
       "value": "OpenNewWindow"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "Please read the full privacy policy before continuing."
+    },
+    {
+      "name": "privacy_agree",
+      "value": "Agree and continue"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "Decline"
     }
   ]
 }
