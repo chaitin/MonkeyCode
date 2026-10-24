@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.chaitin.monkeyai",
     "vendor": "chaitin",
-    "versionCode": 26102401,
-    "versionName": "26.1024.1",
+    "versionCode": 26102402,
+    "versionName": "26.1024.2",
     "icon": "$media:app_icon",
     "label": "$string:app_name",
     "configuration": "$profile:configuration",
