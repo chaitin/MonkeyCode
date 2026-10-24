@@ -62,6 +62,24 @@ func TestUnixInputResizeAndExit(t *testing.T) {
 	}
 }
 
+// 鸿蒙上 pty master 不会唤醒 netpoll，读取改走直接轮询。这里强制打开同一分支，
+// 确认轮询读取仍能拿到输出、正常退出并完成尾部排空。
+func TestUnixPolledReadDeliversOutput(t *testing.T) {
+	p := startShell(t, `printf 'POLLED\n'; exit 3`)
+	p.pollRead = true
+	out := readOutput(t, p)
+	out.until("POLLED")
+	code, err := p.Wait()
+	if code != 3 || err != nil {
+		t.Fatalf("exit: %d %v", code, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), CloseTimeout+time.Second)
+	defer cancel()
+	if err := p.Close(ctx); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+}
+
 func TestUnixBlockedWriteCancellationKeepsProcess(t *testing.T) {
 	p := startShell(t, `stty raw -echo; printf 'READY\n'; sleep 30`)
 	out := readOutput(t, p)
