@@ -15,6 +15,7 @@
 
 - `canvas-wheel.test.ts`：验证画布滚轮的目标归属与嵌入内容隔离。
 - `composer-geometry.test.ts`：验证创建、缩放和适配视口时为输入框与工具栏预留空间。
+- `composer-expanded.browser.mjs`：使用隔离的 Win7 生产构建与真实 Electron 22/现代版，检查首页和普通会话在基础深浅色、冰川蓝、磨砂灰、窄窗及 100%/125%/150% 缩放下的展开居中、四角可达、遮罩边界、改窗后重定位、重复展开、输入节点和草稿保留、Escape 与点击遮罩收起；对照展开前后像素，验证背景压暗、面板圆角外侧不被遮罩染色，命名主题模糊规则实际生效。按宿主能力范围，设计会话仅在现代版验证。截图写临时目录，不连接真实账号或工作区。
 - `design-canvas-media-project.test.ts`：验证真实画布拖入素材保留原节点，并支持撤销。
 - `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。
 - `design-resource-media.test.ts`：验证素材 URL 保留快照身份，且不重复附加访问令牌。

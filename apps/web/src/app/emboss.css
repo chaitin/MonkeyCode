@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件和阅读面样式。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -810,8 +810,8 @@
   box-shadow: 0 20px 50px oklch(0.18 0.012 260 / 0.28);
 }
 
-:root[data-theme='century-blue'] html .composer-scrim,
-:root[data-theme='textured-gray'] html .composer-scrim{
+:root[data-theme='century-blue'] .composer-scrim,
+:root[data-theme='textured-gray'] .composer-scrim{
   background: oklch(0.16 0.012 260 / 0.46);
   backdrop-filter: blur(8px);
 }

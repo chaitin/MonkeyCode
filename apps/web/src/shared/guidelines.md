@@ -19,7 +19,7 @@
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知的展示样式。
 - `notify-error.ts`：错误提示入口，复用错误文案解析与通知展示。
-- `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配，不依赖业务 feature。
+- `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配；调用方提供内容区圆角与换算到 fixed 包含块的展开边界，遮罩压暗背景，不依赖业务 feature。
 - `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、进度、静音、全屏和控件自动隐藏。
 - `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
 - `ui/prompt-keys.ts`：画布里图片、视频生成输入框和图片处理提示框共用的回车规则：Enter 提交所在表单，Shift+Enter 换行，Windows（含浏览器）上 Ctrl+Enter 也换行，和对话输入框一致；输入法候选中的回车不算。

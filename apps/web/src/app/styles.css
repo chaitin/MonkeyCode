@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖共享 UI 变量、工作台结构与 Markdown 渲染样式。
  * [OUTPUT]: 提供工作台布局、普通/设计对话的面板宽度响应与文字选择边界；用户 Markdown 格式继承气泡的主题字色。界面默认禁选，输入和显式正文保留选择。点进区域后，全选不再跨到旁边的正文。
- * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度。
+ * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度，普通会话内容区沿用外层面板圆角供展开遮罩读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 @import "@monkeyai/ui/styles.css";
@@ -178,6 +178,10 @@ html.ohos-titlebar .app-titlebar {
 
 .workspace-stage-card {
   position: relative;
+}
+
+.workspace-stage-card > .chat-page {
+  border-radius: inherit;
 }
 
 .workspace-stage-card,

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实输入框、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
+ * [INPUT]: 依赖真实输入框、布局 hook、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
  * [OUTPUT]: 提供可指定宿主与浏览器平台的输入框行为驱动器、样式、元素遍历与异步等待工具。
  * [POS]: composer 行为和布局测试共用的夹具，按测试隔离草稿与宿主回调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -25,6 +25,7 @@ const code = ts.transpileModule(readFileSync(new URL('../../src/features/session
 }).outputText
 export const composerCss = ['composer-layout.css', 'composer.css'].map(name => readFileSync(new URL('../../src/shared/ui/' + name, import.meta.url), 'utf8')).join('\n')
 const controlsCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/ComposerControls.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+const layoutCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/useComposerLayout.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 export const tick = () => new Promise((resolve) => setImmediate(resolve))
 // @ 搜索有 100ms 防抖，等它发出请求并拿到结果
 export const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 150)); await tick() }
@@ -96,6 +97,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
     return module.exports
   }
   dependencies['./ComposerControls'] = load(controlsCode)
+  dependencies['./useComposerLayout'] = load(layoutCode)
   const module = { exports: load(code) }
   return {
     notifications,

@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 依赖输入框的显式 appearance、展开状态、内容区边界与全局设计变量。
+ * [INPUT]: 依赖输入框的显式 appearance、展开状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
  * [OUTPUT]: 提供顶部内容行、实时画布选区提示、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -193,7 +193,8 @@
   left: var(--composer-region-left, 0px);
   width: var(--composer-region-width, 100vw);
   height: var(--composer-region-height, 100vh);
-  background: color-mix(in oklab, var(--foreground) 28%, transparent);
+  border-radius: var(--composer-region-radius, 0px);
+  background: rgb(0 0 0 / 0.2);
 }
 
 

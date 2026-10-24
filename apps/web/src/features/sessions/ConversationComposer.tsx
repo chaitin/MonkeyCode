@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全与页面任务动作。
+ * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮。
  * [POS]: 会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
@@ -22,6 +22,7 @@ import { ComposerMenu } from './ComposerMenu'
 import { ContextUsage, PermissionControl } from './ComposerControls'
 import { SkillCommandMenu } from './SkillCommandMenu'
 import { FileMentionMenu } from './FileMentionMenu'
+import { useComposerLayout } from './useComposerLayout'
 import { beginMention, completeMention, mentionQuery } from './mention-query'
 import { createMentionSearch, type MentionSearchState } from './mention-search'
 import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, leadingSkillQuery, matchSkillCommands, slashQuery } from './skill-commands'
@@ -173,7 +174,6 @@ function ComposerBody({
   const [focused, setFocused] = useState(false)
   const [dismissedSlash, setDismissedSlash] = useState<string | null>(null)
   const [activeSkill, setActiveSkill] = useState(0)
-  const [skillPlacement, setSkillPlacement] = useState<{ above: boolean; height: number; inset?: number }>({ above: true, height: 280 })
   const query = slashQuery(draft.text, caret, selectionEnd)
   const queryKey = query ? `${query.start}:${query.query}` : null
   const skillMenuOpen = Boolean(focused && !disabled && query && dismissedSlash !== queryKey)
@@ -192,50 +192,11 @@ function ComposerBody({
   const mentionMenuOpen = Boolean(focused && !disabled && mention && dismissedMention !== mentionKey)
   const mentionEntries = mentionMenuOpen ? mentionState?.result?.entries ?? [] : []
   const selectedMention = Math.min(activeMention, Math.max(0, mentionEntries.length - 1))
+  const skillPlacement = useComposerLayout(input, expanded, setExpanded, skillMenuOpen || mentionMenuOpen)
   const mounted = useRef(true)
   useEffect(() => {
     if (error) notifyError(error, undefined, `composer:${draftKey}`)
   }, [error, draftKey])
-  // -- 展开定位：跟随页面内容区，侧栏和工作区调整后同步边界。 --
-  useLayoutEffect(() => {
-    if (!expanded) return
-    const root = input.current?.closest<HTMLElement>('.conversation-composer')
-    const region = root?.closest('[data-composer-region]')
-    if (!root || !region) return
-    const measure = () => {
-      const rect = region.getBoundingClientRect()
-      const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
-      root.style.setProperty('--composer-region-left', `${left}px`)
-      root.style.setProperty('--composer-region-top', `${top}px`)
-      root.style.setProperty('--composer-region-width', `${Math.max(0, Math.min(window.innerWidth, rect.right) - left)}px`)
-      root.style.setProperty('--composer-region-height', `${Math.max(0, Math.min(window.innerHeight, rect.bottom) - top)}px`)
-    }
-    measure()
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    resize?.observe(region)
-    window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
-    return () => {
-      resize?.disconnect()
-      window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
-      for (const side of ['left', 'top', 'width', 'height']) root.style.removeProperty(`--composer-region-${side}`)
-    }
-  }, [expanded])
-  // 展开态是浮层：Escape 或点遮罩收起，展开后把光标送回输入框。
-  useEffect(() => {
-    if (!expanded) return
-    input.current?.focus()
-    const onEscape = (event: globalThis.KeyboardEvent) => {
-      // 浮层里的技能/文件菜单自己吃 Escape，不能连输入框一起收起来
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
-      if ((event.target as Element | null)?.closest?.('[role="menu"], [role="listbox"], [role="dialog"]')) return
-      event.preventDefault()
-      if (!event.repeat) setExpanded(false)
-    }
-    document.addEventListener('keydown', onEscape)
-    return () => document.removeEventListener('keydown', onEscape)
-  }, [expanded])
   const resetDrag = () => {
     dragDepth.current = 0
     setDraggingFiles(false)
@@ -368,34 +329,6 @@ function ComposerBody({
   }
   useEffect(() => { setActiveSkill(0) }, [queryKey])
   useEffect(() => { setActiveMention(0) }, [mentionKey])
-  const suggestionsOpen = skillMenuOpen || mentionMenuOpen
-  useLayoutEffect(() => {
-    if (!suggestionsOpen || !input.current) return
-    const surface = input.current.closest('[data-slot="input-group"]') ?? input.current
-    const menuHeight = (space: number) => Math.max(40, Math.min(280, space))
-    const measure = () => {
-      const rect = surface.getBoundingClientRect()
-      const toolbar = surface.querySelector('.composer-toolbar')
-      const toolbarTop = toolbar ? toolbar.getBoundingClientRect().top : rect.bottom
-      // 展开态里输入区就是整块浮层，候选挂到输入区外面会被面板裁掉；改成锚在工具条上方，高度也只按这段距离收。
-      if (expanded) {
-        const inset = Math.round(rect.bottom - toolbarTop + 8)
-        const height = menuHeight(toolbarTop - rect.top - 12)
-        setSkillPlacement(previous => previous.above && previous.inset === inset && previous.height === height ? previous : { above: true, height, inset })
-        return
-      }
-      const above = Math.max(0, rect.top - 12), below = Math.max(0, window.innerHeight - rect.bottom - 12)
-      const onTop = above >= 180 || above >= below
-      const height = menuHeight(onTop ? above : below)
-      setSkillPlacement(previous => !previous.inset && previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    resize?.observe(surface)
-    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); resize?.disconnect() }
-  }, [suggestionsOpen, expanded])
   useImperativeHandle(ref, () => ({
     setText(text) {
       positionInput({ text, caret: text.length })
