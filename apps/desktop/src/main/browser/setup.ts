@@ -13,6 +13,8 @@ import { currentAccount, isLoggedIn, profileDir } from '../accounts'
 import { handle, integer, liveWindows, none, record, text, trustedWindow } from '../ipc'
 import { resourcesDir } from '../paths'
 import { onPrefsChanged, readPrefs } from '../prefs'
+import { exportHarmonyExtension, HarmonyBrowserBridge, HARMONY_BRIDGE_DIR, HUAWEI_EXTENSION_ROOT, isPrivateExtensionPath, isPublicExtensionPath, publishHarmonyExtension, readHarmonyExtensionLocation, writeHarmonyExtensionLocation } from './harmony-bridge'
+import { activatePersistedAccess, persistFileAccess } from '../ohos-file-access'
 import { NativeBrowserBridge } from './native-bridge'
 import { BrowserService } from './service'
 import { BrowserResearch } from './research'
@@ -22,7 +24,7 @@ import { BrowserOperationStore } from './operations'
 import { browserExtensionId, browserHostRegistered, hasBrowserHostRegistration, registerBrowserHost, unregisterBrowserHost, type NativeRegistrationOptions } from './native-registration'
 
 let service: BrowserService | null = null
-let bridge: NativeBrowserBridge | null = null
+let bridge: NativeBrowserBridge | HarmonyBrowserBridge | null = null
 let ready: Promise<void> | null = null
 let capabilityChanged: () => void = () => {}
 const stores = new Map<string, BrowserOperationStore>()
@@ -51,12 +53,27 @@ export function setupBrowserControl(enabled = true): void {
   }
   const platformName = ({ darwin: 'mac', win32: 'win', linux: 'linux' } as Record<string, string>)[process.platform] ?? process.platform
   const executable = app.isPackaged ? join(resourcesDir, 'bin', process.platform === 'win32' ? 'monkeyai-browser-host.exe' : 'monkeyai-browser-host') : join(resourcesDir, 'bin', `${platformName}-${process.arch}`, process.platform === 'win32' ? 'monkeyai-browser-host-dev.exe' : 'monkeyai-browser-host-dev')
-  // Loaded from inside the signed bundle. Copying it to a writable directory would
-  // let anything that can write to the home folder run as this extension ID, so the
-  // picker reaches it by pasted path instead.
-  const extensionDirectory = app.isPackaged ? join(resourcesDir, 'browser-extension') : resolve(__dirname, '../../../browser-extension/dist-dev')
-  const registration: NativeRegistrationOptions = { platform: process.platform, homeDir: homedir(), userData: app.getPath('userData'), executable, extensionDirectory, version: app.getVersion(), appImage: Boolean(process.env.APPIMAGE), configHome: process.env.XDG_CONFIG_HOME, development: !app.isPackaged }
-  bridge = new NativeBrowserBridge(executable)
+  // Desktop keeps the extension inside the signed bundle. Harmony cannot load that
+  // bundle, and a copy in this app's files directory must be reauthorized on every
+  // browser start. The user picks an ordinary folder; we copy the extension there.
+  const ohos = (process.platform as string) === 'ohos'
+  const extensionSource = app.isPackaged ? join(resourcesDir, 'browser-extension') : resolve(__dirname, '../../../browser-extension/dist-dev')
+  let exportedDirectory = ''
+  if (ohos) {
+    const saved = readHarmonyExtensionLocation(app.getPath('userData'))
+    if (saved && isPublicExtensionPath(saved, app.getPath('userData')) && existsSync(saved)) {
+      exportedDirectory = saved
+      try {
+        activatePersistedAccess([saved])
+        publishHarmonyExtension(extensionSource, saved, app.getVersion())
+      } catch { /* 目录暂时写不了时仍显示上次的路径 */ }
+    }
+  }
+  let extensionDirectory = ohos ? exportedDirectory : extensionSource
+  const registration: NativeRegistrationOptions = { platform: process.platform, homeDir: homedir(), userData: app.getPath('userData'), executable, extensionDirectory: extensionSource, version: app.getVersion(), appImage: Boolean(process.env.APPIMAGE), configHome: process.env.XDG_CONFIG_HOME, development: !app.isPackaged }
+  let extensionOrigin = ''
+  try { extensionOrigin = `chrome-extension://${browserExtensionId(extensionSource)}/` } catch { /* 下面按缺扩展处理 */ }
+  bridge = ohos ? new HarmonyBrowserBridge(HARMONY_BRIDGE_DIR, extensionOrigin) : new NativeBrowserBridge(executable)
   const research = new BrowserResearch(undefined, (scope, tabId, tool, signal, run) => currentService.withBuiltinPage(scope, tabId, tool, signal, run))
   service = new BrowserService(bridge, accountId => {
     let store = stores.get(accountId)
@@ -73,11 +90,11 @@ export function setupBrowserControl(enabled = true): void {
   }
   applyLocale()
   onPrefsChanged(applyLocale)
-  let bridgeReady = false, reason: string | undefined, statusVersion = 0, registered = browserHostRegistered(registration)
+  let bridgeReady = false, reason: string | undefined, statusVersion = 0, registered = ohos ? true : browserHostRegistered(registration)
   const status = (): BrowserHostStatus => {
     let extensionId = ''
-    try { extensionId = browserExtensionId(extensionDirectory) } catch { /* Report the missing extension bundle below. */ }
-    return { available: bridgeReady && Boolean(extensionId), builtinAvailable: Boolean(currentService.hostDescriptor), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
+    try { extensionId = browserExtensionId(extensionSource) } catch { /* Report the missing extension bundle below. */ }
+    return { available: bridgeReady && Boolean(extensionId), builtinAvailable: Boolean(currentService.hostDescriptor), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory || undefined, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
   }
   const publish = () => {
     statusVersion++
@@ -95,7 +112,7 @@ export function setupBrowserControl(enabled = true): void {
   bridge.on('ready', () => { bridgeReady = true; reason = undefined; publish() })
   bridge.on('unavailable', value => { bridgeReady = false; reason = value === 'version_mismatch' ? value : 'native_host_unavailable'; publish() })
   void start()
-  if (hasBrowserHostRegistration(registration)) {
+  if (!ohos && hasBrowserHostRegistration(registration)) {
     try { registerBrowserHost(registration); registered = true } catch { /* A failed repair stays visible in Browser settings. */ }
   }
   const scope = (value: unknown): BrowserScope => {
@@ -103,7 +120,7 @@ export function setupBrowserControl(enabled = true): void {
     if (!account || !isLoggedIn(account.id) || input.accountId !== account.id || typeof input.sessionId !== 'string' || !BROWSER_ID.test(input.sessionId)) throw new Error('invalid_browser_scope')
     return { accountId: account.id, sessionId: input.sessionId }
   }
-  handle('browser-control:status', none, () => { registered = browserHostRegistered(registration); return status() })
+  handle('browser-control:status', none, () => { registered = ohos ? true : browserHostRegistered(registration); return status() })
   handle('browser-control:reset-site-permissions', args => {
     const account = currentAccount(), accountId = text(args[0], 'invalid_browser_scope', 128)
     if (!account || account.id !== accountId || !isLoggedIn(accountId)) throw new Error('invalid_browser_scope')
@@ -115,26 +132,58 @@ export function setupBrowserControl(enabled = true): void {
     scope(current)
     return currentService.prepareUploads(current, tabId, result.filePaths)
   })
-  handle('browser-control:register', none, async () => { registerBrowserHost(registration); registered = true; await start(); return status() })
+  handle('browser-control:register', none, async () => {
+    if (ohos) {
+      if (exportedDirectory && existsSync(exportedDirectory)) {
+        try { publishHarmonyExtension(extensionSource, exportedDirectory, app.getVersion()) } catch { /* 目录暂时写不了时仍显示上次的路径 */ }
+      }
+    } else registerBrowserHost(registration)
+    registered = true
+    await start()
+    return status()
+  })
   handle('browser-control:unregister', none, async () => {
     await currentBridge.stop()
     bridgeReady = false
+    if (ohos) { reason = undefined; registered = true; publish(); return status() }
     try { unregisterBrowserHost(registration); reason = undefined }
     finally { registered = browserHostRegistered(registration); publish() }
     return status()
   })
   handle('browser-control:open-extension', none, async () => {
-    if (!existsSync(join(extensionDirectory, 'manifest.json'))) throw new Error('browser_extension_missing')
+    if (!extensionDirectory || !existsSync(join(extensionDirectory, 'manifest.json'))) throw new Error(ohos && !extensionDirectory ? 'extension_not_exported' : 'browser_extension_missing')
     const error = await shell.openPath(extensionDirectory)
     if (error) throw new Error('browser_extension_open_failed')
   })
-  // Typing the folder into the picker is the only reliable way through "Load
-  // unpacked", so hand the user something they can paste.
+  // Desktop pastes this path into the browser picker. Harmony copies the extension
+  // into a folder the user chose, then loads that same folder.
   handle('browser-control:copy-extension-path', none, async () => {
-    if (!existsSync(join(extensionDirectory, 'manifest.json'))) throw new Error('browser_extension_missing')
+    if (!extensionDirectory || !existsSync(join(extensionDirectory, 'manifest.json'))) throw new Error(ohos && !extensionDirectory ? 'extension_not_exported' : 'browser_extension_missing')
     // Electron 44 返回 Promise，Win7 的 Electron 22 则同步写入。
     await Promise.resolve(clipboard.writeText(extensionDirectory))
     return extensionDirectory
+  })
+  handle('browser-control:export-extension', args => {
+    const browser = args.length === 0 || args[0] == null || args[0] === '' ? 'haitai' : text(args[0], 'invalid_browser', 16)
+    if (browser !== 'haitai' && browser !== 'huawei') throw new Error('invalid_browser')
+    return [browser] as const
+  }, async (event, browser) => {
+    if (!ohos) throw new Error('unsupported_capability')
+    const defaultPath = browser === 'huawei' ? HUAWEI_EXTENSION_ROOT : '/storage/Users/currentUser/Download'
+    const picked = await dialog.showOpenDialog(trustedWindow(event), { defaultPath, properties: ['openDirectory', 'createDirectory'] })
+    if (picked.canceled || !picked.filePaths[0]) return { path: '', remembered: false }
+    const target = picked.filePaths[0]
+    if (isPrivateExtensionPath(target, app.getPath('userData'))) throw new Error('extension_directory_app_data')
+    const remembered = isPublicExtensionPath(target, app.getPath('userData'))
+    persistFileAccess([target])
+    exportHarmonyExtension(extensionSource, target, app.getVersion(), browser)
+    if (remembered) {
+      writeHarmonyExtensionLocation(app.getPath('userData'), target)
+      exportedDirectory = target
+      extensionDirectory = target
+    }
+    publish()
+    return { path: target, remembered }
   })
   handle('browser-control:control', args => {
     const action = text(args[2], 'invalid_browser_action', 32)

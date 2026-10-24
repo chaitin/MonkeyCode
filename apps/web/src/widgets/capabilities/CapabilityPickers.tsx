@@ -15,6 +15,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@monkeyai/ui/components/dropdown-menu'
+import { host } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import type { ExpertSummary, LocalizedText, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { ResourceSwitch } from '@/features/settings/ResourceToggle'
@@ -190,7 +191,7 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
   const namedConnections = connections.map(connection => {
     if (!connection.builtin) return connection
     const name = t('capabilities.tools.builtinConnections.' + connection.builtin)
-    const description = connection.builtin === 'browser' ? t('browserControl.hint') : connection.description
+    const description = connection.builtin === 'browser' ? t(host.platform === 'ohos' ? 'browserControl.hintOhos' : 'browserControl.hint') : connection.description
     return { ...connection, name, description, search: [name, connection.name, description, connection.search].filter(Boolean).join(' ') }
   })
   const { ordered: orderedConnections } = useMenuOrder(namedConnections, selectedFirst)

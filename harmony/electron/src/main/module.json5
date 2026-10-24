@@ -169,8 +169,15 @@
         "name": "BrowserEmbeddedAbility",
         "srcEntry": "./ets/extensionAbility/BrowserEmbeddedAbility.ets",
         "type": "embeddedUI",
+      },
+      {
+        "name": "WebNativeMessagingExtension",
+        "srcEntry": "./ets/extensionAbility/WebNativeMessagingExtension.ets",
+        "type": "webNativeMessaging",
+        "exported": true
       }
     ],
+    "crossAppSharedConfig": "$profile:shared_config",
     "definePermissions": [
       {
         "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"

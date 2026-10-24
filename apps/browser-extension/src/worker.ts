@@ -10,6 +10,20 @@ import { BrowserDownloads } from './downloads'
 
 declare const __MONKEYAI_BROWSER_NATIVE_HOST__: string | undefined
 const nativeHostName = typeof __MONKEYAI_BROWSER_NATIVE_HOST__ === 'string' ? __MONKEYAI_BROWSER_NATIVE_HOST__ : BROWSER_NATIVE_HOST
+/** 鸿蒙上 connectNative 的参数是应用包名。桌面仍先用已登记的 host 名，失败再试包名。 */
+const OHOS_BUNDLE_HOST = 'com.chaitin.monkeyai'
+const harmonyBrowser = /OpenHarmony|ArkWeb|HarmonyOS|HTBrowser|haitai|HuaweiBrowser|HUAWEIBROWSER/i.test(navigator.userAgent)
+function harmonyBrowserName(): string | undefined {
+  const agent = navigator.userAgent
+  if (/HuaweiBrowser|HUAWEIBROWSER|hwbrowser/i.test(agent)) return '华为浏览器'
+  if (/HTBrowser|haitai/i.test(agent)) return '海泰浏览器'
+  return harmonyBrowser ? '系统浏览器' : undefined
+}
+let hostIndex = 0
+function hostCandidates(): string[] {
+  if (harmonyBrowser || nativeHostName === OHOS_BUNDLE_HOST) return [OHOS_BUNDLE_HOST]
+  return [nativeHostName, OHOS_BUNDLE_HOST]
+}
 
 const controllers = new Map<string, BrowserPageController>()
 const active = new Map<string, { grantId: string; abort: AbortController }>()
@@ -259,10 +273,25 @@ async function connect(): Promise<void> {
     const stored = await chrome.storage.local.get('installationId')
     const installationId = typeof stored.installationId === 'string' ? stored.installationId : crypto.randomUUID()
     await chrome.storage.local.set({ installationId })
-    const current = chrome.runtime.connectNative(nativeHostName)
+    const names = hostCandidates()
+    const current = chrome.runtime.connectNative(names[Math.min(hostIndex, names.length - 1)] ?? nativeHostName)
     port = current
     handshake = setTimeout(() => { if (port === current && !connected) disconnect('bridge_handshake_timeout') }, 5000)
-    current.onDisconnect.addListener(() => { const error = chrome.runtime.lastError; if (port === current) disconnect(error?.message ? 'desktop_unavailable' : 'desktop_disconnected') })
+    current.onDisconnect.addListener(() => {
+      const error = chrome.runtime.lastError
+      if (port !== current) return
+      if (!connected && hostIndex + 1 < names.length) {
+        hostIndex++
+        port = null
+        if (handshake) clearTimeout(handshake)
+        handshake = undefined
+        reader.clear()
+        void connect()
+        return
+      }
+      hostIndex = 0
+      disconnect(error?.message ? 'desktop_unavailable' : 'desktop_disconnected')
+    })
     current.onMessage.addListener((value: unknown) => {
       if (port !== current) return
       try {
@@ -272,7 +301,7 @@ async function connect(): Promise<void> {
           if (message.protocol !== BROWSER_PROTOCOL_VERSION) { disconnect('version_mismatch'); return }
           negotiatedTools = new Set(browserCapabilities(message.tools))
           desktopLocale = typeof message.locale === 'string' ? message.locale.slice(0, 35) : ''
-          connected = true; reason = ''; retryDelay = 1000
+          connected = true; reason = ''; retryDelay = 1000; hostIndex = 0
           if (handshake) clearTimeout(handshake)
           handshake = undefined
           statusChanged()
@@ -288,8 +317,12 @@ async function connect(): Promise<void> {
         }
       } catch { disconnect('invalid_bridge_message') }
     })
-    event({ kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, minProtocol: BROWSER_PROTOCOL_VERSION, tools: BROWSER_EXTENSION_TOOL_NAMES, installationId, browser: navigator.userAgent.includes('Edg/') ? 'Microsoft Edge' : 'Google Chrome', version: chrome.runtime.getManifest().version })
-  } catch { disconnect('desktop_unavailable') }
+    event({ kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, minProtocol: BROWSER_PROTOCOL_VERSION, tools: BROWSER_EXTENSION_TOOL_NAMES, installationId, browser: harmonyBrowserName() ?? (navigator.userAgent.includes('Edg/') ? 'Microsoft Edge' : 'Google Chrome'), version: chrome.runtime.getManifest().version })
+  } catch {
+    if (hostIndex + 1 < hostCandidates().length) { hostIndex++; void connect(); return }
+    hostIndex = 0
+    disconnect('desktop_unavailable')
+  }
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {

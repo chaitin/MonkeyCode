@@ -21,6 +21,6 @@ test('每种语言都定义默认语言的全部消息，清单引用的消息�
   for (const [, key] of JSON.stringify(manifest).matchAll(/__MSG_(\w+)__/g)) assert.ok(keys.includes(key), key)
   // Chrome 按 zh_XX → zh → 默认语言回退：zh 兜住 zh_HK 等没单列的中文界面；简繁沿用同一个品牌写法，和应用内一致
   for (const locale of ['zh_CN', 'zh_TW']) assert.deepEqual(read(locale), read('zh'), `${locale} 应与 zh 同文`)
-  assert.equal(read('zh').extensionName.message, '百智办公浏览器')
+  assert.equal(read('zh').extensionName.message, '百智办公浏览器助手')
   assert.equal(read('en').extensionName.message, 'MonkeyAI Browser')
 })

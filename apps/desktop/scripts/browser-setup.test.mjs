@@ -33,6 +33,8 @@ function fixture() {
     '../paths': { resourcesDir: '/fixture' },
     '../prefs': { readPrefs: () => ({}), onPrefsChanged() {} },
     './native-bridge': { NativeBrowserBridge: Bridge },
+    './harmony-bridge': { HarmonyBrowserBridge: class extends EventEmitter { async start() {} async stop() {} }, exportHarmonyExtension() {}, publishHarmonyExtension() {}, readHarmonyExtensionLocation: () => undefined, writeHarmonyExtensionLocation() {}, isPrivateExtensionPath: () => false, isPublicExtensionPath: () => false },
+    '../ohos-file-access': { persistFileAccess() {}, activatePersistedAccess() {} },
     './service': { BrowserService: Service },
     './research': { BrowserResearch: class {} },
     './embedded': { EmbeddedBrowser: class {} },

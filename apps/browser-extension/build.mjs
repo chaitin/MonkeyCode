@@ -12,7 +12,7 @@ import { join } from 'node:path'
 const root = fileURLToPath(new URL('.', import.meta.url))
 const development = process.argv.includes('--development')
 const output = join(root, development ? 'dist-dev' : 'dist')
-// 名称和描述走 Chrome 的 i18n：浏览器界面是中文时显示「百智办公浏览器」，其它语言用默认语言 en 的 MonkeyAI Browser。
+// 名称和描述走 Chrome 的 i18n：浏览器界面是中文时显示「百智办公浏览器助手」，其它语言用默认语言 en 的 MonkeyAI Browser。
 // 默认语言必须定义清单引用的每一条消息，否则 Chrome 拒绝加载；先校验再动输出目录，失败不留半截产物。
 const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'))
 if (development) Object.assign(manifest, JSON.parse(await readFile(join(root, 'manifest.development.json'), 'utf8')))
