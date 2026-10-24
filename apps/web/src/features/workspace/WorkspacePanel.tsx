@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录状态、浏览器占用与各面板。
  * [OUTPUT]: 提供工作区与独立工具内容；fixedTab 固定面板身份，active 控制后台副作用，多个工具不再互相替换。
- * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。
+ * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。鸿蒙不提供应用内浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -12,7 +12,7 @@ import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
-import { windowTarget } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { clientTerminals } from '@/services/terminal/index.ts'
 import { BrowserPane } from './BrowserPane'
 import { TerminalPane } from './TerminalPane'
@@ -47,8 +47,9 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
   const remote = windowTarget()?.transport === 'relay'
   const unavailable = t('errors.codes.remote_host_unsupported')
   const canvasOwnsBrowser = useEmbeddedBrowserHolder() === `canvas:${scope.sessionId}`
+  const embeddedBrowser = host.platform !== 'ohos'
   const [changeCount, setChangeCount] = useState<number | null>(null)
-  const browserBackend = browserControl ? view.browserBackend : 'embedded'
+  const browserBackend = embeddedBrowser && browserControl ? view.browserBackend : browserControl ? 'personal' : 'embedded'
   const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
   const count = changesSource === 'session' ? files.length : changeCount
   const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.origin, value.source, value.path, value.toolCallId, value.messageId])
@@ -56,7 +57,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
   const showBrowser = (backend: string) => panel.showBrowser(backend as 'personal' | 'embedded')
   // 设计主展示区把模式切换塞在地址栏一行，用紧凑的切换
   const browserModes = showBrowserModes ? <WorkspaceViewModes value={browserBackend} label={t('workspace.tabs.browser')}
-    options={[{ value: 'personal', label: t('browserControl.title') }, { value: 'embedded', label: t('browserControl.embedded') }]}
+    options={[{ value: 'personal', label: t('browserControl.title') }, ...(embeddedBrowser ? [{ value: 'embedded', label: t('browserControl.embedded') }] : [])]}
     onChange={showBrowser} /> : null
   // 其余情况浏览器的第一行就是页头：和改动、文件、终端同一套页签（图标加文字）、同样的行高和边距，从别的空间切过来收起按钮不挪位。
   // 百智办公浏览器的标签行和地址栏在页头下面；没有系统浏览器可选时页头没东西可放，收起留在地址栏一行
@@ -66,10 +67,10 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
         <HugeiconsIcon icon={BrowserIcon} size={15} />
         <span className="workspace-tab-label">{t('browserControl.title')}</span>
       </TabsTrigger>
-      <TabsTrigger value="embedded" className="workspace-tab" title={t('browserControl.embedded')}>
+      {embeddedBrowser && <TabsTrigger value="embedded" className="workspace-tab" title={t('browserControl.embedded')}>
         <HugeiconsIcon icon={Globe02Icon} size={15} />
         <span className="workspace-tab-label">{t('browserControl.embedded')}</span>
-      </TabsTrigger>
+      </TabsTrigger>}
       {/* 云浏览器还没做，先占位置灰 */}
       <TabsTrigger value="cloud" className="workspace-tab" disabled title={t('browserControl.cloudSoon')}>
         <HugeiconsIcon icon={CloudIcon} size={15} />
@@ -108,7 +109,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
               {modeHeader}
               {browserControl}
             </div>
-            <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}>
+            {embeddedBrowser && <div className="browser-workspace-view" hidden={browserBackend !== 'embedded'}>
               {canvasOwnsBrowser ? <>
                 {modeHeader}
                 <p className="browser-canvas-notice">{t('workspace.browser.shownOnCanvas')}</p>
@@ -119,7 +120,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
                     toolbarStart={inPanel ? undefined : browserModes} toolbarEnd={modeRow ? undefined : collapseButton} />
                 </div>
               </>}
-            </div>
+            </div>}
           </div>}
         </TabsContent>}
         {(!fixedTab || fixedTab === 'terminal') && <TabsContent value="terminal" keepMounted className="workspace-tab-body">

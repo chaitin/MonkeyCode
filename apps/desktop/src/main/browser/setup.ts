@@ -74,13 +74,15 @@ export function setupBrowserControl(enabled = true): void {
   let extensionOrigin = ''
   try { extensionOrigin = `chrome-extension://${browserExtensionId(extensionSource)}/` } catch { /* 下面按缺扩展处理 */ }
   bridge = ohos ? new HarmonyBrowserBridge(HARMONY_BRIDGE_DIR, extensionOrigin) : new NativeBrowserBridge(executable)
-  const research = new BrowserResearch(undefined, (scope, tabId, tool, signal, run) => currentService.withBuiltinPage(scope, tabId, tool, signal, run))
+  let currentService!: BrowserService
+  const research = ohos ? undefined : new BrowserResearch(undefined, (scope, tabId, tool, signal, run) => currentService.withBuiltinPage(scope, tabId, tool, signal, run))
   service = new BrowserService(bridge, accountId => {
     let store = stores.get(accountId)
     if (!store) { store = new BrowserOperationStore(join(profileDir(accountId), 'browser')); stores.set(accountId, store) }
     return store
-  }, (scope, queries, signal, engine) => research.search(scope, queries, signal, engine), (scope, url, signal) => research.open(scope, url, signal), new EmbeddedBrowser())
-  const currentService: BrowserService = service, currentBridge = bridge
+  }, research ? (scope, queries, signal, engine) => research.search(scope, queries, signal, engine) : undefined, research ? (scope, url, signal) => research.open(scope, url, signal) : undefined, ohos ? undefined : new EmbeddedBrowser())
+  currentService = service
+  const currentBridge = bridge
   ready = service.start()
   void ready.catch(() => {})
   // The extension popup is MonkeyAI's own surface, so it follows the app's language.
@@ -94,7 +96,7 @@ export function setupBrowserControl(enabled = true): void {
   const status = (): BrowserHostStatus => {
     let extensionId = ''
     try { extensionId = browserExtensionId(extensionSource) } catch { /* Report the missing extension bundle below. */ }
-    return { available: bridgeReady && Boolean(extensionId), builtinAvailable: Boolean(currentService.hostDescriptor), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory || undefined, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
+    return { available: bridgeReady && Boolean(extensionId), builtinAvailable: !ohos && Boolean(currentService.hostDescriptor), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory || undefined, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
   }
   const publish = () => {
     statusVersion++

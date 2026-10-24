@@ -680,7 +680,6 @@ export function createBrowserHost(): HostApi {
     officePreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
     browser: { restore: unsupported, show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {}, reportBuiltinVisibility: async () => {}, onBuiltinVisibility: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, exportExtension: unsupported, resetSitePermissions: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
-    terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
     dataLocation: { get: unsupported, usage: unsupported, pick: unsupported, apply: unsupported },
     onPrefsChanged: () => () => {},

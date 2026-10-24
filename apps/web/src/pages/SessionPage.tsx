@@ -201,12 +201,12 @@ export function SessionPage() {
   }, [ready, id, open, acknowledge, queue])
 
   useEffect(() => {
-    if (windowTarget()?.transport === 'relay' || view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return
+    if (host.platform === 'ohos' || windowTarget()?.transport === 'relay' || view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return
     const visible = workspace.panels.includes('browser') && workspace.view.browserBackend === 'embedded'
     void host.browser.reportBuiltinVisibility?.(workspace.scope, visible).catch(() => {})
   }, [view?.design, workspace.scope, workspace.panels, workspace.view.browserBackend])
   useEffect(() => {
-    if (windowTarget()?.transport === 'relay' || view?.design) return
+    if (host.platform === 'ohos' || windowTarget()?.transport === 'relay' || view?.design) return
     return host.browser.onBuiltinVisibility?.(target => {
       if (target.accountId !== workspace.scope.accountId || target.sessionId !== workspace.scope.sessionId) return
       if (target.visible) workspace.showBrowser('embedded')

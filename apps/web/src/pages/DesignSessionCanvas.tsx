@@ -38,6 +38,8 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, dec
   children: ReactNode
 }) {
   const [researchHold, setResearchHold] = useState(false)
+  // 鸿蒙没有可用的应用内网页视图：不持有原生浏览器，也不给导航留浏览器入口。
+  const embeddedBrowser = host.platform !== 'ohos'
   const changeCount = useWorkspacePanel(state => state.views[`${scope.accountId}:${sessionId}`]?.changeCount)
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
@@ -84,9 +86,11 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, dec
   }
   const showCanvas = () => onOpenPanel('canvas')
   const surfaceNavigation = (current: WorkbenchTool) => <DesignSurfaceNavigation active={current === 'canvas' ? 'canvas' : current} deck={deck} changeCount={changeCount} terminalAvailable={Boolean(terminalAvailable)}
+    browser={embeddedBrowser}
     onCanvas={() => replaceSurface(current, 'canvas')} onBrowser={() => replaceSurface(current, 'browser')} onPreview={() => replaceSurface(current, 'browser')}
     onWorkspace={tab => replaceSurface(current, tab)} />
   const renderSurfaceNavigation = (action: DeliveryPreviewAction) => <DesignSurfaceNavigation active="canvas" deck={deck} changeCount={changeCount} previewAction={action} terminalAvailable={Boolean(terminalAvailable)}
+    browser={embeddedBrowser}
     onCanvas={() => replaceSurface('canvas', 'canvas')} onBrowser={() => replaceSurface('canvas', 'browser')} onPreview={() => { action.onClick(); replaceSurface('canvas', 'browser') }}
     onWorkspace={tab => replaceSurface('canvas', tab)} />
   const canvas = isValidElement(children) ? cloneElement(children, { onPreview: openPreview, onClose: () => onClosePanel('canvas'), ...(deck ? { renderSurfaceNavigation } : {}) } as Record<string, unknown>) : children
