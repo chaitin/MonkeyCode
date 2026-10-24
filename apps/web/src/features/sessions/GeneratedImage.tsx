@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 消息所属会话、图片生成/改图工具调用与工作区限时文件读取。
- * [OUTPUT]: 对话记录内先占住比例的生成面，完成后在同一位置展示图片，支持放大与下载。
+ * [OUTPUT]: 对话记录内按比例占位的生成面，完成后按图片实际比例等比缩放，支持放大与下载。
  * [POS]: AssistantMessage 的可见产物，不放入可折叠的执行过程，不打开画布或文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useGenerationCopy } from './generation-copy'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Download04Icon } from '@hugeicons/core-free-icons'
@@ -39,7 +39,7 @@ export function GeneratedImage({ sessionId, call }: { sessionId: string; call: T
   const [preview, setPreview] = useState<Preview>({ key: '' })
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState(false)
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
+  const [natural, setNatural] = useState<{ key: string; width: number; height: number } | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const key = JSON.stringify([sessionId, call.id, call.status, call.output, call.outputTruncated])
@@ -52,7 +52,11 @@ export function GeneratedImage({ sessionId, call }: { sessionId: string; call: T
   const automaticRetry = useRef(false)
   const download = useRef<AbortController | null>(null)
   const path = image?.path
-  const aspectRatio = imageGenerationAspect(call.input, image) ?? '1 / 1'
+  const dimensions = natural?.key === key ? natural : image
+  const aspectRatio = dimensions?.width && dimensions.height
+    ? `${dimensions.width} / ${dimensions.height}`
+    : imageGenerationAspect(call.input, image) ?? '1 / 1'
+  const [aspectWidth, aspectHeight] = aspectRatio.split('/').map(Number)
   const resolution = imageGenerationResolution(image)
 
   useEffect(() => {
@@ -137,9 +141,9 @@ export function GeneratedImage({ sessionId, call }: { sessionId: string; call: T
       if (download.current === abort && !abort.signal.aborted) { download.current = null; setSaving(false) }
     }
   }
-  const width = natural?.width ?? image?.width ?? 1
-  const height = natural?.height ?? image?.height ?? 1
-  return <section ref={setElement} className="message-generated-image" aria-label={copy('preview', 'imageGeneration.preview')}>
+  const width = dimensions?.width ?? 1
+  const height = dimensions?.height ?? 1
+  return <section ref={setElement} className="message-generated-image" style={{ '--generated-image-aspect': aspectWidth / aspectHeight } as CSSProperties} aria-label={copy('preview', 'imageGeneration.preview')}>
     <ImageGeneration
       status={displayStatus}
       prompt={prompt}
@@ -152,7 +156,10 @@ export function GeneratedImage({ sessionId, call }: { sessionId: string; call: T
       mediaClassName="[&_img]:object-contain [&>*]:object-contain"
     >
       {current?.url && !current.failed ? <button type="button" className="message-generated-image-open" aria-label={copy('open', 'image.open')} onClick={() => setOpen(true)}>
-        <img src={current.url} alt={prompt || copy('preview', 'imageGeneration.preview')} draggable={false} onLoad={event => setNatural({ width: event.currentTarget.naturalWidth || 1, height: event.currentTarget.naturalHeight || 1 })} onError={() => {
+        <img src={current.url} alt={prompt || copy('preview', 'imageGeneration.preview')} draggable={false} onLoad={event => {
+          const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+          if (width > 0 && height > 0) setNatural({ key, width, height })
+        }} onError={() => {
           if (!automaticRetry.current) { automaticRetry.current = true; setAttempt(value => value + 1) }
           else setPreview({ key, failed: true })
         }} />
