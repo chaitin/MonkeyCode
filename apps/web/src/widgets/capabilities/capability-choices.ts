@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置目录、资源偏好、会话快照、内置服务标识和连接器凭证解析规则。
  * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数；按注册来源标记内置连接器，供视图本地化。
- * [POS]: composer 的纯数据层；服务端连接器默认关闭，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
+ * [POS]: composer 的纯数据层；新建会话不预列内置连接器；服务端连接器默认关闭，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials, selectedCredential } from '@/features/settings/connector-context'
@@ -147,9 +147,9 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
   ])
   const keyOf = (runtimeName: string) => keyOfRuntime.get(runtimeName) ?? runtimeName
   const keys = new Set([...config.mcp.map(s => s.name), ...config.server.connectors.map(c => connectorServerKey(c.id))])
-  // 能力提供的服务：auto 的能力装进每个会话，总是列出；其余只在会话快照里出现时列出
+  // 新建会话不预列内置连接器；已有会话保留 auto 能力入口，其余按会话快照列出
   const capabilityOf = new Map(Object.entries(config.capabilities ?? {}).flatMap(([id, capability]) => capability.servers.map(server => [server, id] as const)))
-  for (const capability of Object.values(config.capabilities ?? {})) if (capability.auto) for (const server of capability.servers) keys.add(server)
+  for (const capability of Object.values(config.capabilities ?? {})) if (state && capability.auto) for (const server of capability.servers) keys.add(server)
   for (const item of items) {
     if (item.kind === 'mcp_server') keys.add(keyOf(item.name))
     if (item.parent_id?.startsWith('mcp-server/')) keys.add(keyOf(decodeName(item.parent_id.slice('mcp-server/'.length))))
