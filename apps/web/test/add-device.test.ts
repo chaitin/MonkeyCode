@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实添加设备组件、React DOM、账号 store 与宿主发行结果。
- * [OUTPUT]: 验证未发布状态不生成命令、复制/离线下载流程及旧账号响应隔离。
+ * [OUTPUT]: 验证发行信息、离线下载、返回后状态重置和迟到回应隔离。
  * [POS]: 设备添加的交互回归；弹窗原语替换为 DOM，业务组件保持真实。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ after(() => dom.close())
 
 const offer: RuntimeInstallOffer = { available: true, version: '26.1019.7', url: 'https://download.test/runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: 'server', userId: 'user', command: 'online installation command', localCommand: 'offline installation command' }
 
-async function fixture(t: import('node:test').TestContext, response: () => Promise<RuntimeInstallAvailability>) {
+async function fixture(t: import('node:test').TestContext, response: () => Promise<RuntimeInstallAvailability>, downloadResult?: () => Promise<{ saved: boolean }>) {
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'user-a', name: 'User A' }, server: { url: 'http://server.test' } } }))
   const copied: string[] = [], downloads: unknown[] = []
   let refreshes = 0
@@ -26,7 +26,7 @@ async function fixture(t: import('node:test').TestContext, response: () => Promi
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@/entities/account/store': { useAuth: account },
-    '@/services/host': { host: { devices: { installation: response, downloadInstaller: async (release: unknown) => { downloads.push(release); return { saved: true } } } } },
+    '@/services/host': { host: { devices: { installation: response, downloadInstaller: async (release: unknown) => { downloads.push(release); return downloadResult ? downloadResult() : { saved: true } } } } },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
     '@monkeyai/ui/components/dialog': { Dialog: ({ open, children }: React.PropsWithChildren<{ open: boolean }>) => open ? React.createElement('div', { role: 'dialog' }, children) : null, DialogContent: Plain, DialogHeader: Plain, DialogFooter: Plain, DialogTitle: Plain, DialogDescription: Plain },
@@ -75,4 +75,35 @@ test('changing accounts closes the old flow and discards its late installation c
   await React.act(async () => { resolve(offer) })
   assert.equal(f.node.querySelector('[role=dialog]'), null)
   assert.equal(f.node.querySelector('pre'), null)
+})
+
+test('returning during a download resets the next flow and ignores late completion', async t => {
+  let finish!: (value: { saved: boolean }) => void
+  const pending = new Promise<{ saved: boolean }>(resolve => { finish = resolve })
+  const f = await fixture(t, async () => offer, () => pending)
+  await f.click('settings.devices.install.linux')
+  await f.click('settings.devices.install.download')
+  await f.click('settings.devices.install.back')
+  await f.click('settings.devices.install.linux')
+  await React.act(async () => finish({ saved: true }))
+  const download = [...f.node.querySelectorAll('button')].find(button => button.textContent === 'settings.devices.install.download')
+  assert.ok(download)
+  assert.equal(download.disabled, false)
+  await f.click('settings.devices.install.copy')
+  assert.equal(f.copied.at(-1), offer.command)
+})
+
+test('a newly loaded release requires its own completed download before using an offline command', async t => {
+  let release = offer
+  const f = await fixture(t, async () => release)
+  await f.click('settings.devices.install.linux')
+  await f.click('settings.devices.install.download')
+  await f.click('settings.devices.install.back')
+  release = { ...offer, version: '26.1024.1', sha256: 'b'.repeat(64), command: 'new online command', localCommand: 'new offline command' }
+  await f.click('settings.devices.install.linux')
+  await f.click('settings.devices.install.copy')
+  assert.equal(f.copied.at(-1), release.command)
+  await f.click('settings.devices.install.download')
+  await f.click('settings.devices.install.copy')
+  assert.equal(f.copied.at(-1), release.localCommand)
 })

@@ -348,9 +348,9 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 
 两种 serve 共用 App、回环 HTTP 与有界收尾。托管入口监听 stdin EOF；独立入口只由信号退出。安装锁阻止同时启动、登录或退出，执行目录另持有数据锁。status 核对进程锁和快照新鲜度，不能用 ready 或遗留快照宣称在线。
 
-Linux 新增 bundledengine 与 deployment：前者校验并释放内嵌 OMA，后者安装低权限账号与 systemd，串行调用既有授权命令。设备页从签名清单生成命令，下载路径不由 renderer 指定。隔离 Linux 已验证安装、真实引擎、服务重启和卸载重装；正式发行、真实后端、整机重启、系统安全存储及 Desktop 接管仍待完成。步骤见 [STANDALONE-RUNTIME.md](STANDALONE-RUNTIME.md)。
+Linux 新增 bundledengine 与 deployment：前者校验并释放内嵌 OMA，后者选定已有日常用户，记录 systemd/manual 并串行调用既有授权命令；无 systemd 时由 run 前台启动，不创建系统账号。设备页从签名清单生成命令，下载路径不由 renderer 指定。隔离 Linux 已验证 systemd 安装、真实引擎、服务重启和卸载重装；manual 验证、正式发行与真实后端进度见 [STANDALONE-RUNTIME.md](STANDALONE-RUNTIME.md)。
 
-上述步骤是开发联调。首个用户安装按 [Linux Server 安装设计](RUNTIME-INSTALLATION-PLAN.md)交付：安装器配置低权限运行账号及 systemd unit，以该账号完成 login 并退出，再由 systemd 用同一账号启动现有 serve。包级校验在启动前完成，运行与在线状态复用 status；保留 App 现有发布时机，不引入等待授权的服务宿主或本机管理协议。Desktop 原地接管另行交付。
+上述步骤是开发联调。用户安装按 [Linux Server 安装设计](RUNTIME-INSTALLATION-PLAN.md)交付：安装器以选定的日常用户完成 login；systemd 模式随后启动服务，manual 模式返回绝对 run 入口，由操作者前台启动同一账号下的 serve。包级校验在启动前完成，运行与在线状态复用 status；保留 App 现有发布时机，不引入等待授权的服务宿主或本机管理协议。Desktop 原地接管另行交付。
 
 ## 8. 存储与数据归属
 
@@ -376,7 +376,7 @@ Linux 新增 bundledengine 与 deployment：前者校验并释放内嵌 OMA，�
 
 远程接入设计见[多设备会话与远程执行方案](REMOTE-RUNTIME-PLAN.md)。用户选择设备，runtime 在该设备上提供执行能力；Desktop 与其随包 runtime 共用安装身份。目标由 server/user/machine 定位，会话和工作区保留在原执行机器。
 
-首期由在线 Desktop 托管 runtime 主动连接中转，同账号另一 Desktop 可查看、创建和继续旧会话。一个设备工作台固定一个执行设备。2026-10-21 起，侧栏选择其他设备默认在独立窗口打开；Desktop 以独立工作台页面绑定设备，同一页面可在不同窗口显示。控制端断线不取消已受理任务；目标 Desktop 真正退出会停止托管执行。独立前台运行与 Linux systemd 安装已实现；其他平台的系统服务与 Mobile 后续交付。
+首期由在线 Desktop 托管 runtime 主动连接中转，同账号另一 Desktop 可查看、创建和继续旧会话。一个设备工作台固定一个执行设备。2026-10-21 起，侧栏选择其他设备默认在独立窗口打开；Desktop 以独立工作台页面绑定设备，同一页面可在不同窗口显示。控制端断线不取消已受理任务；目标 Desktop 真正退出会停止托管执行。独立前台运行与 Linux 安装已接通，安装按固定的 systemd/manual 模式托管或前台运行；其他平台的系统服务与 Mobile 后续交付。
 
 账号资源、授权、分享与积分继续复用控制端本机 runtime 的服务端代理，不随执行设备切换。设备工作台读取目标会话、配置和资源就绪状态。主进程核验工作台来源与设备，端点、票据、文件引用及异步结果保持原作用域。
 
@@ -408,7 +408,7 @@ session/manager.go 只保留组装与会话索引。引擎事件、状态同步�
 
 条件取消通过 `_meta.executionId` 绑定观察到的执行。runtime 使用引擎 cancelExecution 能力，传入 expected_execution_id；引擎在锁内匹配并取消，返回 matched/stopped。开发扩展与真实二进制验证见 [条件取消记录](research/CANCEL-EXECUTION-2026-10-13.md)。锁定引擎尚未更新；没有执行标识时远程界面拒绝降级取消。
 
-会话、上传、文件读取、预览和多端交互已有实现；历史联调与验收边界见 REMOTE-RUNTIME-TESTING.md。新增工作台布局仍需真实 Mac/Win 验收。Headless 已有受限文件密钥、Linux 单文件安装与 systemd；正式发布和真实后端联调待完成。设计、浏览器和交互终端按实际部署能力开放。
+会话、上传、文件读取、预览和多端交互已有实现；历史联调与验收边界见 REMOTE-RUNTIME-TESTING.md。新增工作台布局仍需真实 Mac/Win 验收。Headless 已有受限文件密钥和 Linux 单文件安装，systemd 托管与 manual 前台共用身份及执行协议；各模式验收、正式发布和真实后端进度见安装方案。设计、浏览器和交互终端按实际部署能力开放。
 
 ## 11. 实施顺序
 

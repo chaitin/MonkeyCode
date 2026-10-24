@@ -1,7 +1,7 @@
 //go:build !windows
 
 // [INPUT]: 依赖真实隔离目录、内嵌测试包与可控系统监督器。
-// [OUTPUT]: 验证安装授权顺序、身份恢复、运行中升级拒绝和文件冲突。
+// [OUTPUT]: 验证安装授权、身份恢复、首次安装中断后换包重试及文件冲突。
 // [POS]: 安装事务回归；实际 UID 切换和 systemd 另由 Linux 原生套件验证。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -37,9 +37,22 @@ type fakeSystem struct {
 	pidOverride    string
 	afterCommand   func(string)
 	unit           string
+	withoutService bool
+	foreground     func() error
 }
 
-func (*fakeSystem) Check(context.Context) error { return nil }
+func (*fakeSystem) Check(context.Context) error                      { return nil }
+func (s *fakeSystem) ServiceAvailable(context.Context) (bool, error) { return !s.withoutService, nil }
+func (s *fakeSystem) Foreground(_ context.Context, account Account, binary string, args []string, env map[string]string) error {
+	if account != s.account || env["HOME"] != account.Home || len(args) == 0 || args[0] != "serve" || binary == "" {
+		return errors.New("wrong foreground identity or command")
+	}
+	s.calls = append(s.calls, "foreground")
+	if s.foreground != nil {
+		return s.foreground()
+	}
+	return nil
+}
 func (s *fakeSystem) Account(_ context.Context, requested string, expected *Account) (Account, error) {
 	if expected != nil && s.account != *expected || requested != "" && requested != s.account.Name {
 		return Account{}, ErrConflict
@@ -47,6 +60,9 @@ func (s *fakeSystem) Account(_ context.Context, requested string, expected *Acco
 	return s.account, nil
 }
 func (s *fakeSystem) Service(_ context.Context, action string) (string, error) {
+	if s.withoutService {
+		return "", errors.New("unexpected_systemd_call")
+	}
 	s.calls = append(s.calls, action)
 	if s.beforeService != nil {
 		s.beforeService(action)
@@ -265,5 +281,38 @@ func TestSetupRetainsPendingUntilServiceReload(t *testing.T) {
 	calls := strings.Join(system.calls, ",")
 	if strings.Contains(calls, "login") || !strings.Contains(calls, "daemon-reload") || !system.active {
 		t.Fatal("setup did not resume its accepted authorization", calls)
+	}
+}
+
+func TestSetupAcceptsNewPackageAfterInterruptedFirstInstall(t *testing.T) {
+	m, system := deploymentFixture(t)
+	options := Options{Target: Target{Server: "http://server.test"}}
+	m.Bundle.Info.Version = "26.1020.1"
+	system.serviceFailure = map[string]int{"daemon-reload": 1}
+	if err := m.Setup(t.Context(), options); err == nil {
+		t.Fatal("expected reload failure")
+	}
+	before, _ := m.readRecord()
+	if before.Active != nil || before.Pending == nil {
+		t.Fatal("wrong first-install checkpoint", before)
+	}
+	linkBefore, _ := os.Readlink(m.Paths.Link)
+	if linkBefore != m.binary(*before.Pending) {
+		t.Fatal("expected pending entrypoint")
+	}
+	m.Bundle.Info.Version = "26.1021.1"
+	if err := os.WriteFile(m.Executable, []byte("new installer fixture"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	system.calls = nil
+	if err := m.Setup(t.Context(), options); err != nil {
+		t.Fatal("new installer cannot recover", err)
+	}
+	after, err := m.Installed(t.Context())
+	if err != nil || after.Pending != nil || after.Active.Version != "26.1021.1" || !system.active {
+		t.Fatal("first install was not completed", after, err)
+	}
+	if strings.Contains(strings.Join(system.calls, ","), "login") {
+		t.Fatal("repeated saved authorization")
 	}
 }

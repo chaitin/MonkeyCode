@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖发行格式、公开配置、真实 Ed25519 与隔离产物。
- * [OUTPUT]: 验证单文件路径、字节摘要、签名及私钥不进入客户端配置。
+ * [INPUT]: 依赖发行格式、公开配置、Ed25519、隔离产物与真实组包入口。
+ * [OUTPUT]: 验证路径、摘要、签名和私钥隔离；引擎来源覆盖在组包前拒绝。
  * [POS]: Headless 发布门禁的离线回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,8 @@ import { generateKeyPairSync, verify } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, verifyRuntimeArtifacts } from './runtime-release.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 
@@ -38,4 +40,16 @@ test('client configuration accepts public keys only and never inherits the signi
   assert.throws(() => runtimeInstallerConfig({ MONKEYAI_RUNTIME_PUBLIC_KEY: privatePem }), /only Ed25519 public keys/)
   assert.throws(() => runtimeInstallerConfig({ MONKEYAI_RUNTIME_PUBLIC_KEY: publicPem + privatePem }), /only Ed25519 public keys/)
   assert.deepEqual(runtimeInstallerConfig({}), { base: '', keys: {} })
+})
+
+test('standalone packaging rejects engine overrides before resolving or building sources', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  for (const key of ['MONKEYAI_OHMYAGENT_SRC', 'MONKEYAI_OHMYAGENT_REV']) {
+    const environment = { ...process.env, MONKEYAI_OHMYAGENT_SRC: '', MONKEYAI_OHMYAGENT_REV: '', [key]: 'review-source-override' }
+    assert.throws(() => execFileSync(process.execPath, ['scripts/package-runtime.mjs', '--development'], { cwd: root, env: environment, stdio: 'pipe' }), error => {
+      assert.match(error.stderr.toString(), /Standalone runtime packages require the pinned engine/)
+      assert.doesNotMatch(error.stdout.toString(), /building ohmyagent/)
+      return true
+    })
+  }
 })

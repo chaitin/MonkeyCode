@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主握手、身份子命令与 App。
- * [OUTPUT]: 提供托管、独立运行、Linux 单文件安装和主动升级命令；独立状态根不读取宿主 init。
+ * [OUTPUT]: 提供托管、独立运行、Linux 安装、前台启动和主动升级命令；独立状态根不读取宿主 init。
  * [POS]: 命令分派与旧宿主协议边界；HTTP 生命周期由 serve.go 复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,7 @@
 //
 // 独立安装入口（不读取 stdin）：login --device-code --state-dir <dir> --server <url>，
 // serve --state-dir <dir> --engine-bin <path>，status/logout --state-dir <dir>。
+// 系统安装的 run 从安装记录读取运行账号和状态目录，不接受身份或路径覆盖。
 // 安装身份与受限密钥文件由 installation 保管；不支持直接导入 Desktop 数据。
 //
 // --profile-dir 缺省取 MONKEYAI_PROFILE_DIR，--engine-bin 缺省取 MONKEYAI_OHMYAGENT_BIN。
@@ -59,12 +60,14 @@ func logf(format string, args ...any) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: monkeyai-runtime serve|login|logout|status|setup|upgrade|uninstall|bundle-info|licenses|version [flags]")
+		fmt.Fprintln(os.Stderr, "usage: monkeyai-runtime serve|run|login|logout|status|setup|upgrade|uninstall|bundle-info|licenses|version [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
 	case "serve":
 		os.Exit(serve(os.Args[2:]))
+	case "run":
+		os.Exit(runInstalledRuntime(os.Args[2:]))
 	case "login":
 		os.Exit(login(os.Args[2:]))
 	case "logout":

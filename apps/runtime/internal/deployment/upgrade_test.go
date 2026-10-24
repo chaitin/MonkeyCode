@@ -1,7 +1,7 @@
 //go:build !windows
 
 // [INPUT]: 依赖真实安装目录、可控系统服务与内嵌测试包。
-// [OUTPUT]: 验证校验先于停机、同包不重启、保留授权及中断恢复。
+// [OUTPUT]: 验证校验先于停机、同包不重启、保留授权及换包后的中断恢复。
 // [POS]: 升级事务回归；真实 systemd 与引擎由命令包验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -169,5 +169,71 @@ func TestStoppedUpgradeRetainsCheckpointUntilReloadSucceeds(t *testing.T) {
 	}
 	if done, err := m.readRecord(); err != nil || done.Pending != nil {
 		t.Fatal("recovery did not finish", done, err)
+	}
+}
+
+func TestUpgradeReplacesPendingPackageWithoutLosingEntrypoint(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		for _, nextVersion := range []string{"26.1020.1", "26.1021.1"} {
+			m, system, before := upgradeFixture(t)
+			if !running {
+				system.active, system.status.Running, system.status.Busy, system.status.PID = false, false, false, 0
+			}
+			m.Bundle.Info.Version = "26.1020.1"
+			system.serviceFailure = map[string]int{"daemon-reload": 1}
+			if err := m.Upgrade(t.Context()); err == nil {
+				t.Fatal("expected interrupted reload")
+			}
+			pending, err := m.Installed(t.Context())
+			if err != nil || pending.Pending == nil {
+				t.Fatal("lost pending package", err)
+			}
+			if link, _ := os.Readlink(m.Paths.Link); link != m.binary(*pending.Pending) {
+				t.Fatal("fixture did not switch entrypoint")
+			}
+			m.Bundle.Info.Version = nextVersion
+			if err := os.WriteFile(m.Executable, []byte("replacement runtime fixture"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			candidate, err := packageFile(m.Executable, nextVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			system.calls = nil
+			if err := m.Upgrade(t.Context()); err != nil {
+				t.Fatal("replacement cannot resume", err)
+			}
+			after, err := m.Installed(t.Context())
+			if err != nil || after.Pending != nil || after.RestartAfterUpgrade || after.Account != before.Account || after.Target != before.Target || *after.Active != candidate {
+				t.Fatal("invalid recovered record", after, err)
+			}
+			if link, _ := os.Readlink(m.Paths.Link); link != m.binary(candidate) {
+				t.Fatal("entrypoint did not select replacement")
+			}
+			if system.active != running || strings.Contains(strings.Join(system.calls, ","), "login") {
+				t.Fatal("changed state or repeated authorization", system.calls)
+			}
+		}
+	}
+}
+
+func TestReplacementFailureKeepsBothRecoveryEntryAndCheckpoint(t *testing.T) {
+	m, system, _ := upgradeFixture(t)
+	for _, version := range []string{"26.1020.1", "26.1021.1"} {
+		m.Bundle.Info.Version = version
+		if err := os.WriteFile(m.Executable, []byte(version), 0755); err != nil {
+			t.Fatal(err)
+		}
+		system.serviceFailure = map[string]int{"daemon-reload": 1}
+		if err := m.Upgrade(t.Context()); err == nil {
+			t.Fatal("expected interrupted reload")
+		}
+		record, err := m.Installed(t.Context())
+		if err != nil || record.Pending == nil || record.Pending.Version != version {
+			t.Fatal("replacement destroyed recovery", record, err)
+		}
+	}
+	if err := m.Upgrade(t.Context()); err != nil {
+		t.Fatal("same replacement could not finish", err)
 	}
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、宿主核验的安装入口与设备目录刷新动作。
- * [OUTPUT]: 提供 Desktop 接入说明、Linux 安装与下载，以及按设备 ID 打开已安装服务器。
+ * [OUTPUT]: 提供安装与接入引导；下载状态绑定版本和摘要，返回或重试时清理旧流程状态。
  * [POS]: 应用级设备添加弹窗；安装发生在目标服务器，不模拟远端安装进度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,8 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
   const [availability, setAvailability] = useState<RuntimeInstallAvailability | null>(null)
   const [loading, setLoading] = useState(false)
   const [downloading, setDownloading] = useState(false)
-  const [downloaded, setDownloaded] = useState(false)
+  const [downloadedRelease, setDownloadedRelease] = useState<{ version: string; sha256: string } | null>(null)
+  const downloaded = availability?.available === true && downloadedRelease?.version === availability.version && downloadedRelease.sha256 === availability.sha256
   const [copied, setCopied] = useState(false)
   const [failure, setFailure] = useState('')
   const generation = useRef(0)
@@ -29,11 +30,12 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
   const changeOpen = (value: boolean) => {
     generation.current++
     setOpen(value); setKind('choose'); setAvailability(null); setFailure('')
-    setLoading(false); setDownloading(false); setDownloaded(false); setCopied(false)
+    setLoading(false); setDownloading(false); setDownloadedRelease(null); setCopied(false)
   }
   const load = async () => {
     const current = ++generation.current
     setKind('linux'); setLoading(true); setFailure(''); setCopied(false); setAvailability(null)
+    setDownloading(false); setDownloadedRelease(null)
     try {
       const result = await host.devices.installation()
       if (generation.current === current) setAvailability(result)
@@ -54,7 +56,7 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
     setDownloading(true); setFailure('')
     try {
       const result = await host.devices.downloadInstaller({ version: availability.version, sha256: availability.sha256 })
-      if (generation.current === current && result.saved) { setDownloaded(true); setCopied(false) }
+      if (generation.current === current && result.saved) { setDownloadedRelease({ version: availability.version, sha256: availability.sha256 }); setCopied(false) }
     } catch { if (generation.current === current) setFailure(t('settings.devices.install.downloadFailed')) }
     finally { if (generation.current === current) setDownloading(false) }
   }
@@ -98,7 +100,7 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
         </div>}
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <DialogFooter>
-          {kind !== 'choose' && <Button variant="ghost" onClick={() => { generation.current++; setKind('choose'); setFailure('') }}>{t('settings.devices.install.back')}</Button>}
+          {kind !== 'choose' && <Button variant="ghost" onClick={() => changeOpen(true)}>{t('settings.devices.install.back')}</Button>}
           {kind !== 'choose' && <Button variant="outline" onClick={() => { changeOpen(false); onRefresh() }}>{t('settings.devices.install.refresh')}</Button>}
         </DialogFooter>
       </DialogContent>

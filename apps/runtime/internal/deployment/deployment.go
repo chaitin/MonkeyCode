@@ -1,5 +1,5 @@
 // [INPUT]: 依赖内嵌发行资源、系统监督适配、账号子命令与安装文件锁。
-// [OUTPUT]: 提供 Linux 安装、恢复、自动停服卸载和配置清理；区分已安装、已授权和已上线。
+// [OUTPUT]: 提供 Linux 安装、恢复和卸载；首次选择 systemd 或手动启动，区分安装、授权与上线。
 // [POS]: 独立安装事务；选定的日常用户拥有执行数据，管理员只写安装记录与程序。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -55,6 +55,7 @@ type Package struct {
 }
 type Record struct {
 	Schema              int      `json:"schema"`
+	ServiceMode         string   `json:"serviceMode"`
 	Account             Account  `json:"account"`
 	Target              Target   `json:"target"`
 	Active              *Package `json:"active,omitempty"`
@@ -81,9 +82,11 @@ type Emit func(Event)
 // System 只抽象系统账号、子进程和监督器；文件事务在本包内真实执行。
 type System interface {
 	Check(context.Context) error
+	ServiceAvailable(context.Context) (bool, error)
 	Account(context.Context, string, *Account) (Account, error)
 	Service(context.Context, string) (string, error)
 	Run(context.Context, Account, string, []string, map[string]string, Emit) (json.RawMessage, error)
+	Foreground(context.Context, Account, string, []string, map[string]string) error
 }
 
 type Manager struct {
@@ -170,6 +173,10 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 	if err := m.checkEntrypoints(record); err != nil {
 		return err
 	}
+	mode, err := m.installationMode(ctx, record)
+	if err != nil {
+		return err
+	}
 	var expected *Account
 	if record != nil {
 		expected = &record.Account
@@ -179,7 +186,7 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 		return err
 	}
 	if record == nil {
-		record = &Record{Schema: 1, Account: account, Target: options.Target}
+		record = &Record{Schema: 1, ServiceMode: mode, Account: account, Target: options.Target}
 		if err := m.saveRecord(record); err != nil {
 			return err
 		}
@@ -203,7 +210,7 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 	if err != nil {
 		return err
 	}
-	state, err := m.System.Service(ctx, "state")
+	state, err := m.serviceState(ctx, record)
 	if err != nil {
 		return err
 	}
@@ -213,7 +220,7 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 			return err
 		}
 		if status.Busy || status.Running || activeService(state) {
-			if !options.Reauthorize && *record.Active == artifact && record.Pending == nil && !record.Removed && status.Running && m.unitMatches(account, m.binary(artifact)) {
+			if record.ServiceMode == ServiceSystemd && !options.Reauthorize && *record.Active == artifact && record.Pending == nil && !record.Removed && status.Running && m.unitMatches(account, m.binary(artifact)) {
 				return m.waitOnline(ctx, *record, m.binary(artifact), environment)
 			}
 			return ErrBusy
@@ -221,13 +228,18 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 	} else if activeService(state) {
 		return ErrBusy
 	}
-	// 已停机才进入版本切换；程序目录不可变，身份目录从不随版本重建。
-	record.Pending = &artifact
-	if err := m.saveRecord(record); err != nil {
-		return err
-	}
+	// 完整包准备好后才替换检查点；旧待切换版本的入口不能失去对应记录。
 	binary := m.binary(artifact)
 	if err := m.stagePackage(artifact); err != nil {
+		return err
+	}
+	maintenance, err := m.acquireMaintenanceLock()
+	if err != nil {
+		return err
+	}
+	err = m.preparePending(record, artifact)
+	maintenance.Release()
+	if err != nil {
 		return err
 	}
 	m.event("installed", Event{"version": artifact.Version, "path": binary, "runAs": account.Name, "home": account.Home})
@@ -283,19 +295,16 @@ func (m *Manager) Setup(ctx context.Context, options Options) error {
 		record.Target = confirmed
 		m.event("authorized", Event{"machineId": status.MachineID, "serverId": confirmed.ServerID, "userId": confirmed.UserID})
 	}
-	if err := m.writeUnit(account, binary, environment); err != nil {
-		return err
-	}
-	if err := m.writeLink(binary, record); err != nil {
-		return err
-	}
-	if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
+	if err := m.installEntrypoints(ctx, record, binary, environment); err != nil {
 		return err
 	}
 	record.Active, record.Pending, record.Removed = &artifact, nil, false
 	record.RestartAfterUpgrade = false
 	if err := m.saveRecord(record); err != nil {
 		return err
+	}
+	if record.ServiceMode == ServiceManual {
+		return m.reportManual(ctx, "done", record, binary, environment)
 	}
 	if options.InstallOnly {
 		m.event("done", Event{"installed": true, "authorized": false, "online": false})
@@ -406,6 +415,9 @@ func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 	if err := m.checkEntrypoints(record); err != nil {
 		return err
 	}
+	if _, err := m.installationMode(ctx, record); err != nil {
+		return err
+	}
 	if err := m.ensureMaintenanceLock(record.Account); err != nil {
 		return err
 	}
@@ -461,20 +473,26 @@ func (m *Manager) Uninstall(ctx context.Context, purge bool) error {
 		return err
 	}
 	defer maintenance.Release()
-	if _, err := os.Lstat(m.Paths.Unit); err == nil {
-		if _, err := m.System.Service(ctx, "disable"); err != nil {
+	paths := []string{m.Paths.Link}
+	if record.ServiceMode == ServiceSystemd {
+		if _, err := os.Lstat(m.Paths.Unit); err == nil {
+			if _, err := m.System.Service(ctx, "disable"); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		paths = append(paths, m.Paths.Unit)
 	}
-	for _, path := range []string{m.Paths.Unit, m.Paths.Link} {
+	for _, path := range paths {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
-		return err
+	if record.ServiceMode == ServiceSystemd {
+		if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
+			return err
+		}
 	}
 	record.Removed = true
 	if err := m.saveRecord(record); err != nil {

@@ -1,12 +1,46 @@
 //go:build linux
 
 // [INPUT]: 依赖运行账号选择与系统用户记录解析，不修改宿主用户数据库。
-// [OUTPUT]: 验证 sudo 发起者、显式用户、root 拒绝及安装归属稳定。
+// [OUTPUT]: 验证运行账号选择、安装归属与 csh 实现识别，拒绝无法按命令加载登录环境的 shell。
 // [POS]: 运行身份规则回归；真实附加组和 profile 由 systemd 套件验证。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoginShellCompatibility(t *testing.T) {
+	root := t.TempDir()
+	tcsh, bsd, alias := filepath.Join(root, "tcsh"), filepath.Join(root, "bsd-csh"), filepath.Join(root, "csh")
+	for _, path := range []string{tcsh, bsd} {
+		if err := os.WriteFile(path, []byte("must not be executed by account validation"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkLoginShell(bsd); err == nil || err.Error() != "service_shell_unsupported" {
+		t.Fatal("accepted BSD csh", err)
+	}
+	for _, target := range []string{tcsh, bsd} {
+		if err := os.Symlink(target, alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkLoginShell(alias); (target == tcsh) != (err == nil) {
+			t.Fatalf("wrong csh alias classification: target=%s err=%v", target, err)
+		}
+		if err := os.Remove(alias); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(tcsh, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkLoginShell(alias); err != nil {
+		t.Fatal("rejected tcsh hard link", err)
+	}
+}
 
 func TestRunUserSelection(t *testing.T) {
 	for _, test := range []struct {

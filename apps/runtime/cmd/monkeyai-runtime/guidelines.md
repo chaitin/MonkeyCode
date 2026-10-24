@@ -5,11 +5,13 @@
 成员清单：
 
 - `login_test.go`：管道驱动 login/logout；验证保存握手、取消撤销、安装版和开发版回调入口及独立运行隔离。
-- `main.go`：命令分派与旧宿主登录协议；--state-dir 显式选择独立运行，不读取 Desktop init。
+- `main.go`：命令分派与旧宿主登录协议；run 读取安装记录，--state-dir 显式选择独立运行，不读取 Desktop init。
+- `run.go`：沿安装账号和状态根前台启动，不接受身份或路径覆盖；正常信号收尾与子进程失败分别返回。
 - `serve.go`：两种部署共用的 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。
-- `setup.go`：Linux setup 默认使用 sudo 发起者，支持 --run-as；卸载自动停服，彻底删除须显式确认，维护输出报告阶段与冲突路径。
+- `setup.go`：安装与维护反馈；手动安装展示前台命令且不称在线，说明运行账号、shell 限制和先停止手动实例的要求。
 - `upgrade.go`：已安装入口验签下载更新，新文件直接升级；校验版本元数据后交接安装器，不重复填写 server 或登录。
-- `setup_systemd_test.go`：隔离 systemd 验证授权失败清理、维护锁阻止登录、私有下载目录出发的维护、重复卸载及重启恢复。
+- `setup_systemd_test.go`：先验证 BSD csh 被拒绝且不留安装状态；显式选择 bash 或 tcsh，核对 profile、身份与环境，并验证授权失败清理、维护锁、私有目录维护、换包恢复及重复卸载。
+- `setup_manual_test.go`：普通容器自动选择手动模式，以真实授权和引擎验证直接启动、旧会话、运行中维护拒绝、停止升级及卸载；计数桩禁止调用 systemctl。
 - `standalone.go`：设备码登录、独立发布和退出；安装锁阻止运行中切换授权，凭据与执行数据分开。
 - `standalone_status.go`：从安装锁和进程快照查询实际发布状态；进程退出或快照过期时不报告在线。
 - `system_unix.go`：uname 读取独立设备的内核版本，不执行外部命令。

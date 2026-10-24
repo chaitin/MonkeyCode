@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 systemd 状态、运行快照、目录外维护锁与安装账号。
-// [OUTPUT]: 核验进程归属，并串行化停机后的升级、卸载和独立命令。
+// [OUTPUT]: 按托管方式核验进程；手动运行占用时拒绝维护，稳定锁覆盖升级、卸载和独立命令。
 // [POS]: 自动维护边界；运行命令与安装器使用同一稳定锁，锁文件不被 purge 删除。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -71,7 +71,7 @@ func (m *Manager) acquireMaintenanceLock() (*filelock.Lock, error) {
 }
 
 func (m *Manager) managedService(ctx context.Context, record Record, binary string, env map[string]string) (bool, error) {
-	state, err := m.System.Service(ctx, "state")
+	state, err := m.serviceState(ctx, &record)
 	if err != nil {
 		return false, err
 	}

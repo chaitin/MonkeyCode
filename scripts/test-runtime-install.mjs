@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖单文件产物、Docker、Go 测试与隔离 systemd 镜像。
- * [OUTPUT]: 原生验证发行签名互通、运行环境、设备证明、安装授权、升级与重启；不向容器复制签名私钥。
+ * [INPUT]: 依赖单文件产物、Docker、Go 测试与含 bash/tcsh 的隔离 Linux 镜像。
+ * [OUTPUT]: 验证 bash/tcsh 的 systemd 生命周期，以及普通容器中的手动启动、维护互斥和升级卸载。
  * [POS]: 安装发布门禁；只复制测试程序和发行物，不挂载工作区或宿主数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,36 +27,62 @@ const vector = join(directory, 'release-vector.json')
 const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 const manifest = createRuntimeRelease({ version, runtimeRevision: 'node-fixture-runtime', engineRevision: 'node-fixture-engine', binary: artifact })
 writeFileSync(vector, JSON.stringify({ envelope: signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }), 'runtime-v1'), publicKey: publicKey.export({ type: 'spki', format: 'pem' }), sha256: manifest.artifacts[0].sha256 }))
-const image = 'monkeyai-runtime-systemd:test', container = 'monkeyai-runtime-test-' + randomBytes(6).toString('hex')
+const image = 'monkeyai-runtime-systemd:test'
 const docker = args => execFileSync('docker', args, { cwd: project, stdio: 'inherit', timeout: 600_000 })
 docker(['build', '--platform', 'linux/amd64', '-t', image, '-f', 'scripts/fixtures/runtime-systemd.Dockerfile', 'scripts/fixtures'])
+// 每种默认 shell 使用全新容器，完整生命周期不能复用上一轮的账号、安装记录或状态。
+for (const shell of ['/bin/bash', '/bin/tcsh']) {
+  const container = 'monkeyai-runtime-test-' + shell.slice('/bin/'.length) + '-' + randomBytes(6).toString('hex')
+  console.log(`[runtime-install] verifying default shell ${shell}`)
+  try {
+    docker(['run', '-d', '--name', container, '--platform', 'linux/amd64', '--privileged', '--cgroupns=private', '--tmpfs', '/run', '--tmpfs', '/run/lock', '--tmpfs', '/tmp', image])
+    docker(['cp', artifact, `${container}:/opt/installer`])
+    docker(['cp', binary, `${container}:/opt/systemd.test`])
+    docker(['cp', deployment, `${container}:/opt/deployment.test`])
+    docker(['cp', distribution, `${container}:/opt/distribution.test`])
+    docker(['cp', vector, `${container}:/opt/release-vector.json`])
+    docker(['exec', '-e', 'MONKEYAI_TEST_RELEASE_VECTOR=/opt/release-vector.json', container, '/opt/distribution.test', '-test.v', '-test.timeout=1m'])
+    docker(['exec', container, '/opt/deployment.test', '-test.v', '-test.timeout=1m'])
+    docker(['exec', '-e', 'MONKEYAI_TEST_SYSTEMD=isolated-container', '-e', 'MONKEYAI_TEST_SYSTEMD_INSTALLER=/opt/installer', '-e', `MONKEYAI_TEST_SYSTEMD_SHELL=${shell}`, container, '/opt/systemd.test', '-test.run=^(TestStandaloneSystemdInstallation|TestStandaloneWaitsForDeviceBinding)$', '-test.v', '-test.timeout=5m'])
+    const read = args => execFileSync('docker', ['exec', container, ...args], { encoding: 'utf8', timeout: 15000 })
+    const status = () => JSON.parse(read(['/usr/local/bin/monkeyai-runtime', 'status']))
+    const before = status()
+    docker(['exec', container, 'rm', '/home/developer/profile-uid'])
+    docker(['restart', '--timeout', '20', container])
+    const deadline = Date.now() + 30_000
+    for (;;) {
+      let after
+      try { after = status() } catch {}
+      if (after?.running && after.authorized && after.machineId === before.machineId) break
+      if (Date.now() >= deadline) throw new Error(`${shell}: systemd did not restore the authorized installation after container restart`)
+      await new Promise(resolve => setTimeout(resolve, 250))
+    }
+    const pid = read(['systemctl', 'show', '-p', 'MainPID', '--value', 'monkeyai-runtime']).trim()
+    const environment = read(['cat', `/proc/${pid}/environ`]).split('\0')
+    for (const value of ['HOME=/home/developer', `SHELL=${shell}`, 'WORKSPACE_TEST_ENV=from_login_profile', 'WORKSPACE_CONFIG_ENV=from_service_config']) {
+      if (!environment.includes(value)) throw new Error(`${shell}: rebooted service did not restore ${value}`)
+    }
+    if (!environment.some(value => value.startsWith('PATH=/home/developer/toolbin:')) || environment.some(value => value.startsWith('ROOT_ONLY_TEST_ENV='))) throw new Error(`${shell}: rebooted service lost the user PATH or inherited root environment`)
+    const processStatus = read(['cat', `/proc/${pid}/status`])
+    const uid = /^Uid:\s+(.+)$/m.exec(processStatus)?.[1].trim().split(/\s+/)
+    const groups = /^Groups:\s*(.*)$/m.exec(processStatus)?.[1].trim().split(/\s+/)
+    if (!uid?.length || uid.some(value => value !== '1550') || !groups?.includes('1551')) throw new Error(`${shell}: rebooted service lost the selected user or supplementary groups`)
+    if (read(['cat', '/home/developer/profile-uid']).trim() !== '1550') throw new Error(`${shell}: reboot did not execute the user login profile under its UID`)
+    console.log(`[runtime-install] ${shell}: container restart preserved identity and user environment; the test control plane is now offline`)
+  } finally {
+    try { docker(['stop', '--timeout', '20', container]) } finally { docker(['rm', '-f', container]) }
+  }
+}
+
+// 普通容器不启动 systemd；SYS_PTRACE 仅供测试读取降权进程的 /proc 环境。
+const manualContainer = 'monkeyai-runtime-test-manual-' + randomBytes(6).toString('hex')
+console.log('[runtime-install] verifying automatic manual mode without systemd')
 try {
-  docker(['run', '-d', '--name', container, '--platform', 'linux/amd64', '--privileged', '--cgroupns=private', '--tmpfs', '/run', '--tmpfs', '/run/lock', '--tmpfs', '/tmp', image])
-  docker(['cp', artifact, `${container}:/opt/installer`])
-  docker(['cp', binary, `${container}:/opt/systemd.test`])
-  docker(['cp', deployment, `${container}:/opt/deployment.test`])
-  docker(['cp', distribution, `${container}:/opt/distribution.test`])
-  docker(['cp', vector, `${container}:/opt/release-vector.json`])
-  docker(['exec', '-e', 'MONKEYAI_TEST_RELEASE_VECTOR=/opt/release-vector.json', container, '/opt/distribution.test', '-test.v', '-test.timeout=1m'])
-  docker(['exec', container, '/opt/deployment.test', '-test.v', '-test.timeout=1m'])
-  docker(['exec', '-e', 'MONKEYAI_TEST_SYSTEMD=isolated-container', '-e', 'MONKEYAI_TEST_SYSTEMD_INSTALLER=/opt/installer', container, '/opt/systemd.test', '-test.run=^(TestStandaloneSystemdInstallation|TestStandaloneWaitsForDeviceBinding)$', '-test.v', '-test.timeout=5m'])
-  const status = () => JSON.parse(execFileSync('docker', ['exec', container, '/usr/local/bin/monkeyai-runtime', 'status'], { encoding: 'utf8', timeout: 15000 }))
-  const before = status()
-  docker(['restart', '--timeout', '20', container])
-  const deadline = Date.now() + 30_000
-  for (;;) {
-    let after
-    try { after = status() } catch {}
-    if (after?.running && after.authorized && after.machineId === before.machineId) break
-    if (Date.now() >= deadline) throw new Error('systemd did not restore the authorized installation after container restart')
-    await new Promise(resolve => setTimeout(resolve, 250))
-  }
-  const pid = execFileSync('docker', ['exec', container, 'systemctl', 'show', '-p', 'MainPID', '--value', 'monkeyai-runtime'], { encoding: 'utf8', timeout: 15000 }).trim()
-  const environment = execFileSync('docker', ['exec', container, 'cat', `/proc/${pid}/environ`], { timeout: 15000 }).toString().split('\0')
-  for (const value of ['HOME=/home/developer', 'WORKSPACE_TEST_ENV=from_login_profile', 'WORKSPACE_CONFIG_ENV=from_service_config']) {
-    if (!environment.includes(value)) throw new Error('Rebooted service did not restore the configured user environment')
-  }
-  console.log('[runtime-install] container restart preserved identity and user environment; the test control plane is now offline')
+  docker(['run', '-d', '--name', manualContainer, '--platform', 'linux/amd64', '--tmpfs', '/run', '--cap-add=SYS_PTRACE', '--entrypoint', '/bin/sleep', image, 'infinity'])
+  docker(['cp', artifact, `${manualContainer}:/opt/installer`])
+  docker(['cp', binary, `${manualContainer}:/opt/manual.test`])
+  docker(['exec', '-e', 'MONKEYAI_TEST_MANUAL_INSTALL=isolated-container', '-e', 'MONKEYAI_TEST_MANUAL_INSTALLER=/opt/installer', manualContainer, '/opt/manual.test', '-test.run=^TestStandaloneManualInstallation$', '-test.v', '-test.timeout=5m'])
+  console.log('[runtime-install] manual mode preserved authorization and sessions without invoking systemctl')
 } finally {
-  try { docker(['stop', '--timeout', '20', container]) } finally { docker(['rm', '-f', container]) }
+  docker(['rm', '-f', manualContainer])
 }

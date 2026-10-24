@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh，包含设置页面、设备、外观与自定义主题色、应用与终端快捷键文案。
+ * [OUTPUT]: 提供 settingsZh，包含设备安装与前台启动、设置外观与自定义主题色、应用与终端快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,11 +8,11 @@ export const settingsZh = {
   devices: {
     add: '添加设备',
     install: {
-      account: '使用账号 {{name}} · {{server}}', desktop: '另一台电脑', desktopDescription: 'Windows / macOS Desktop', linux: 'Linux 服务器', linuxDescription: '无需桌面环境，安装后持续运行',
+      account: '使用账号 {{name}} · {{server}}', desktop: '另一台电脑', desktopDescription: 'Windows / macOS Desktop', linux: 'Linux 服务器', linuxDescription: '无需桌面环境，按终端提示完成安装与启动',
       desktopSteps: '在另一台电脑安装 Desktop，登录同一服务端和账号，在“设置 → 设备”开启远程访问，然后回来刷新设备列表。',
       checking: '正在检查安装文件和服务器支持…', retry: '重试', back: '返回', refresh: '刷新设备列表',
       run: '使用日常工作的账号，在 Linux x64 服务器终端执行安装命令；安装期间通过 sudo 获取权限。', transfer: '将下载文件传到服务器并命名为 monkeyai-runtime，在文件所在目录执行安装命令。',
-      authorize: '按终端显示的地址和设备码，在自己的浏览器确认账号与设备授权。', finish: '终端提示已上线后，在下方粘贴设备 ID 即可打开。安装完成后可以断开 SSH。',
+      authorize: '按终端显示的地址和设备码，在自己的浏览器确认账号与设备授权。', finish: '按终端提示启动，设备上线后在下方粘贴设备 ID 即可打开。前台运行时请保持终端连接；需要后台常驻时使用自己的进程监督器。',
       connectInstalled: '连接已安装的设备', machineId: '设备 ID', machineIdPlaceholder: '粘贴安装终端显示的设备 ID', machineIdHint: '从安装完成后的终端输出复制设备 ID，并确认安装时授权的是上方账号。',
       invalidMachineId: '请输入完整的设备 ID。', waitingDevice: '正在等待该设备上线…', cancelWait: '取消等待', deviceNotOnline: '尚未找到已上线的设备，请确认设备 ID、授权账号和服务器网络后重试。',
       notStandalone: '这个 ID 对应的不是独立运行的服务器，请核对安装终端的输出。', authorizationRequired: '该设备需要重新授权，请在服务器上完成授权后重试。', deviceUnavailable: '该设备暂不可访问，请检查远程访问状态和版本。', connectFailed: '暂时无法连接该设备，请稍后重试。',

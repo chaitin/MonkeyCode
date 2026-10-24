@@ -1,7 +1,7 @@
 //go:build !windows
 
-// [INPUT]: 依赖隔离安装目录、日常用户身份与真实 POSIX shell。
-// [OUTPUT]: 验证 HOME、任意工具变量、秘密文件权限及登录命令参数不被解释。
+// [INPUT]: 依赖隔离安装目录、日常用户身份及真实 POSIX/csh shell。
+// [OUTPUT]: 验证环境、文件权限、登录 profile 与参数原样交付；csh 字符不触发历史或命令展开。
 // [POS]: 服务环境回归；不执行宿主用户的 profile。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -32,7 +32,7 @@ func TestUserEnvironmentAndUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	unit, _ := os.ReadFile(m.Paths.Unit)
-	if !strings.Contains(string(unit), "User=developer\n") || !strings.Contains(string(unit), "WorkingDirectory="+system.account.Home+"\n") || !strings.Contains(string(unit), `"/bin/bash" -l -c `) {
+	if !strings.Contains(string(unit), "User=developer\n") || !strings.Contains(string(unit), "WorkingDirectory="+system.account.Home+"\n") || !strings.Contains(string(unit), `ExecStart=@"/bin/bash" "/bin/bash" "-l" "-c" `) {
 		t.Fatal("unit does not run under the real user and login shell", string(unit))
 	}
 	for file, mode := range map[string]os.FileMode{m.Paths.Unit: 0644, filepath.Join(m.Paths.Config, "service.env"): 0600} {
@@ -48,6 +48,48 @@ func TestUserEnvironmentAndUnit(t *testing.T) {
 		if _, err := m.environment(system.account, false); err == nil {
 			t.Fatal("accepted identity change or invalid environment", value)
 		}
+	}
+}
+
+func TestCshLoginPreservesArgumentsAndEnvironment(t *testing.T) {
+	for _, name := range []string{"tcsh", "csh-alias"} {
+		t.Run(name, func(t *testing.T) {
+			shell, err := exec.LookPath("tcsh")
+			if err != nil {
+				t.Skip("shell is required by the isolated Linux installation suite")
+			}
+			home := t.TempDir()
+			if name == "csh-alias" {
+				alias := filepath.Join(home, "csh")
+				if err := os.Symlink(shell, alias); err != nil {
+					t.Fatal(err)
+				}
+				shell = alias
+			}
+			if err := os.WriteFile(filepath.Join(home, ".login"), []byte("setenv LOGIN_SHELL_TEST_VALUE from_login_profile\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			binary := filepath.Join(home, "probe ! ' quoted")
+			if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s\\0' \"$LOGIN_SHELL_TEST_VALUE\" \"$@\"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			values := []string{"", "space here", "quote'\"", "!not_a_history_event", "$(exit 99)", "`exit 98`", "$HOME", "%h", "back\\slash", "line\nbreak", "*?[abc]", "中文", "; exit 97"}
+			for _, withMarker := range []bool{false, true} {
+				argv := loginShellArgs(shell, binary, values, withMarker)
+				cmd := exec.Command(shell, argv[1:]...)
+				cmd.Args[0] = argv[0]
+				cmd.Dir = home
+				cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell}
+				output, err := cmd.CombinedOutput()
+				want := strings.Join(append([]string{"from_login_profile"}, values...), "\x00") + "\x00"
+				if withMarker {
+					want = "\n" + commandEventMarker + "\n" + want
+				}
+				if err != nil || string(output) != want {
+					t.Fatalf("login environment or arguments changed (marker=%t): %q, %v", withMarker, output, err)
+				}
+			}
+		})
 	}
 }
 

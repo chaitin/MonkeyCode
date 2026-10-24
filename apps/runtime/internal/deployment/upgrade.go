@@ -1,5 +1,5 @@
 // [INPUT]: 依赖既有安装记录、内嵌资源校验、共用维护准入与系统服务。
-// [OUTPUT]: 自动切换并恢复原运行状态；重载完成后才清除 pending，失败可沿检查点继续。
+// [OUTPUT]: 按记录切换版本；systemd 恢复原运行状态，手动模式须先退出，失败仍可沿检查点恢复。
 // [POS]: 用户主动升级的事务；复用安装文件和状态查询，不重新登录或更换运行账号。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -31,6 +31,9 @@ func (m *Manager) Installed(ctx context.Context) (*Record, error) {
 		return nil, err
 	}
 	if err := m.checkEntrypoints(record); err != nil {
+		return nil, err
+	}
+	if _, err := m.installationMode(ctx, record); err != nil {
 		return nil, err
 	}
 	return record, nil
@@ -76,7 +79,27 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 	if OlderVersion(artifact.Version, record.Active.Version) || record.Pending != nil && OlderVersion(artifact.Version, record.Pending.Version) {
 		return ErrDowngrade
 	}
+	if record.ServiceMode == ServiceManual {
+		env, err := m.environment(record.Account, false)
+		if err != nil {
+			return err
+		}
+		status, err := m.status(ctx, *record, m.binary(*record.Active), env)
+		if err != nil {
+			return err
+		}
+		if status.Busy || status.Running {
+			return ErrBusy
+		}
+	}
 	if *record.Active == artifact && record.Pending == nil && !record.RestartAfterUpgrade {
+		if record.ServiceMode == ServiceManual {
+			env, err := m.environment(record.Account, false)
+			if err != nil {
+				return err
+			}
+			return m.reportManual(ctx, "up_to_date", record, m.binary(artifact), env)
+		}
 		m.event("up_to_date", Event{"version": artifact.Version})
 		return nil
 	}
@@ -106,7 +129,10 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 		m.event("upgraded", Event{"version": artifact.Version, "running": true})
 		return m.waitOnline(ctx, *record, m.binary(artifact), env)
 	}
-	record.Pending = &artifact
+	// 不覆盖旧待切换版本：命令入口可能已经指向它，须停服并持锁后再归一化。
+	if record.Pending == nil {
+		record.Pending = &artifact
+	}
 	record.RestartAfterUpgrade = record.RestartAfterUpgrade || wasRunning
 	if err := m.saveRecord(record); err != nil {
 		return err
@@ -132,13 +158,10 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := m.writeUnit(record.Account, binary, env); err != nil {
+	if err := m.preparePending(record, artifact); err != nil {
 		return err
 	}
-	if err := m.writeLink(binary, record); err != nil {
-		return err
-	}
-	if _, err := m.System.Service(ctx, "daemon-reload"); err != nil {
+	if err := m.installEntrypoints(ctx, record, binary, env); err != nil {
 		return err
 	}
 	// 重载完成之前保留 Pending，停止状态的服务也能从失败点继续。
@@ -147,6 +170,9 @@ func (m *Manager) Upgrade(ctx context.Context) error {
 		return err
 	}
 	maintenance.Release()
+	if record.ServiceMode == ServiceManual {
+		return m.reportManual(ctx, "upgraded", record, binary, env)
+	}
 	if !record.RestartAfterUpgrade {
 		m.event("upgraded", Event{"version": artifact.Version, "running": false})
 		return nil

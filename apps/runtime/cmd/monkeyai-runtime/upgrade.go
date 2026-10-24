@@ -38,7 +38,7 @@ func upgradeRuntime(args []string) int {
 	}
 	failure := func(err error) int {
 		if !*jsonOutput && errors.Is(err, deployment.ErrBusy) {
-			fmt.Fprintln(os.Stderr, "升级未开始：另一个维护操作、启动中的服务或手动运行的进程占用安装，请稍后重试。")
+			fmt.Fprintln(os.Stderr, "升级未开始：安装仍被占用。手动运行的实例请先按 Ctrl+C 或通过其监督器停止；其他维护操作请等待完成后重试。")
 			return deployment.ErrorCode(err)
 		}
 		return installationFailure(err, *jsonOutput)
@@ -101,7 +101,11 @@ func upgradeRuntime(args []string) int {
 		return failure(deployment.ErrDowngrade)
 	}
 	if candidate.Version == record.Active.Version && candidate.SHA256 == record.Active.SHA256 && candidate.Size == record.Active.Size {
-		output(deployment.Event{"event": "up_to_date", "version": candidate.Version})
+		event := deployment.Event{"event": "up_to_date", "version": candidate.Version}
+		if record.ServiceMode == deployment.ServiceManual {
+			event["serviceMode"], event["startCommand"] = record.ServiceMode, m.StartCommand()
+		}
+		output(event)
 		return 0
 	}
 	directory, err := m.TemporaryUpdateDirectory()

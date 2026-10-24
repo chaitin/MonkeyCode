@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖运行账号查询、systemctl、登录 shell、UID/GID 和现有 CLI 事件。
-// [OUTPUT]: 以选定用户及附加组运行账号命令、加载登录环境；查询受管 PID 并启停 systemd unit。
+// [OUTPUT]: 探测 systemd，降权后复用登录环境执行账号命令或前台运行，并提供系统服务启停。
 // [POS]: 系统安装的 Linux 适配，不代替 runtime 的身份与业务协议。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -32,15 +32,33 @@ func (*linuxSystem) Check(ctx context.Context) error {
 	if runtime.GOARCH != "amd64" {
 		return errors.New("unsupported_installation_arch")
 	}
-	if _, err := os.Stat("/run/systemd/system"); err != nil {
-		return errors.New("systemd_required")
-	}
-	for _, name := range []string{"/usr/bin/systemctl", "/usr/bin/getent", "/usr/bin/id"} {
+	for _, name := range []string{"/usr/bin/getent", "/usr/bin/id"} {
 		if _, err := os.Stat(name); err != nil {
 			return errors.New("installation_tools_missing")
 		}
 	}
 	return ctx.Err()
+}
+
+func (*linuxSystem) ServiceAvailable(ctx context.Context) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	info, err := os.Stat("/run/systemd/system")
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, errors.New("systemd_unavailable")
+	}
+	info, err = os.Stat("/usr/bin/systemctl")
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return false, errors.New("installation_tools_missing")
+	}
+	return true, nil
 }
 
 func (*linuxSystem) Service(ctx context.Context, action string) (string, error) {
@@ -77,26 +95,12 @@ func (*linuxSystem) Run(ctx context.Context, account Account, binary string, arg
 	defer runtime.UnlockOSThread()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	groups, err := accountGroups(ctx, account.Name)
+	// status 只读本机快照，不反复执行用户 profile；授权与撤销和服务启动共用登录环境。
+	login := len(args) > 0 && (args[0] == "login" || args[0] == "logout")
+	cmd, err := accountCommand(ctx, account, binary, args, environment, login, login)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, binary, args...)
-	// status 只读本机快照，不反复执行用户 profile；授权与撤销和服务启动共用登录环境。
-	login := len(args) > 0 && (args[0] == "login" || args[0] == "logout")
-	if login {
-		script := "printf '\\n%s\\n' " + shellQuote(commandEventMarker) + "; " + loginCommand(binary, args)
-		cmd = exec.CommandContext(ctx, account.Shell, "-l", "-c", script)
-	}
-	cmd.Dir = account.Home
-	cmd.Env = make([]string, 0, len(environment))
-	for key, value := range environment {
-		cmd.Env = append(cmd.Env, key+"="+value)
-	}
-	sort.Strings(cmd.Env)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(account.UID), Gid: uint32(account.GID), Groups: groups}, Pdeathsig: syscall.SIGTERM}
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 35 * time.Second
 	cmd.Stderr = io.Discard
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -162,4 +166,44 @@ func (*linuxSystem) Run(ctx context.Context, account Account, binary string, arg
 		return nil, errors.New(reason)
 	}
 	return last, nil
+}
+
+// Foreground 直接交接终端；与授权命令共用降权和登录环境，不解析 runtime 输出。
+func (*linuxSystem) Foreground(ctx context.Context, account Account, binary string, args []string, environment map[string]string) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	cmd, err := accountCommand(ctx, account, binary, args, environment, true, false)
+	if err != nil {
+		return err
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err = cmd.Run()
+	if errors.Is(err, context.Canceled) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		return nil
+	}
+	return err
+}
+
+// 调用方持有 OS 线程直至进程退出，确保 Pdeathsig 不被 Go 线程回收误触发。
+func accountCommand(ctx context.Context, account Account, binary string, args []string, environment map[string]string, login, withMarker bool) (*exec.Cmd, error) {
+	groups, err := accountGroups(ctx, account.Name)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, binary, args...)
+	if login {
+		argv := loginShellArgs(account.Shell, binary, args, withMarker)
+		cmd = exec.CommandContext(ctx, account.Shell, argv[1:]...)
+		cmd.Args[0] = argv[0]
+	}
+	cmd.Dir = account.Home
+	cmd.Env = make([]string, 0, len(environment))
+	for key, value := range environment {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	sort.Strings(cmd.Env)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(account.UID), Gid: uint32(account.GID), Groups: groups}, Pdeathsig: syscall.SIGTERM}
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 35 * time.Second
+	return cmd, nil
 }

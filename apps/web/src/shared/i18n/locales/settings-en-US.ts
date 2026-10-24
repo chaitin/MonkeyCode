@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设置页面、设备、外观与自定义主题色、应用与终端快捷键文案。
+ * [OUTPUT]: 提供 settingsEn，包含设备安装与前台启动、设置外观与自定义主题色、应用与终端快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,11 +8,11 @@ export const settingsEn = {
   devices: {
     add: 'Add device',
     install: {
-      account: 'Account {{name}} · {{server}}', desktop: 'Another computer', desktopDescription: 'Windows / macOS Desktop', linux: 'Linux server', linuxDescription: 'Runs continuously without a desktop environment',
+      account: 'Account {{name}} · {{server}}', desktop: 'Another computer', desktopDescription: 'Windows / macOS Desktop', linux: 'Linux server', linuxDescription: 'Install and start from the terminal without a desktop environment',
       desktopSteps: 'Install Desktop on the other computer, sign in to the same server and account, enable remote access in Settings → Devices, then refresh this device list.',
       checking: 'Checking the installer and server support…', retry: 'Retry', back: 'Back', refresh: 'Refresh devices',
       run: 'Run the installation command on your Linux x64 server as your usual user. The installer uses sudo and runs tasks as that user.', transfer: 'Transfer the downloaded file to your server as monkeyai-runtime, then run the installation command from its directory.',
-      authorize: 'Open the address shown in the terminal in your browser and confirm the account and device code.', finish: 'Once the terminal reports that the device is online, paste its device ID below to open it. You can disconnect SSH after installation.',
+      authorize: 'Open the address shown in the terminal in your browser and confirm the account and device code.', finish: 'Follow the terminal instructions to start the runtime. Once the device is online, paste its device ID below to open it. Keep the terminal connected for foreground operation, or use your own process supervisor to keep it running in the background.',
       connectInstalled: 'Connect an installed device', machineId: 'Device ID', machineIdPlaceholder: 'Paste the device ID shown by the installer', machineIdHint: 'Copy the device ID printed when installation completes, and use the same authorized account shown above.',
       invalidMachineId: 'Enter the complete device ID.', waitingDevice: 'Waiting for this device to come online…', cancelWait: 'Cancel waiting', deviceNotOnline: 'The device is not online yet. Check the device ID, authorized account, and server network, then retry.',
       notStandalone: 'This ID does not identify a standalone server. Check the installer output.', authorizationRequired: 'This device needs authorization. Authorize it on the server, then retry.', deviceUnavailable: 'This device is unavailable. Check its remote access status and version.', connectFailed: 'Could not connect to this device. Please retry.',

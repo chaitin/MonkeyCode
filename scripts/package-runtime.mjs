@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖锁定引擎、runtime 构建与许可脚本、显式发行配置和临时内嵌输入。
- * [OUTPUT]: 生成含更新源公钥的 Linux x64 安装程序、签名清单及许可；私钥不进入资源。
+ * [OUTPUT]: 生成引擎来源一致的 Linux x64 安装程序、签名清单及许可；拒绝环境覆盖，私钥不进入资源。
  * [POS]: Headless 发行入口；先编 OMA 再内嵌，保持 Desktop 的独立构建方式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,9 @@ import { hash, createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, ru
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { values } = parseArgs({ options: { development: { type: 'boolean' }, out: { type: 'string' } } })
+if (process.env.MONKEYAI_OHMYAGENT_SRC || process.env.MONKEYAI_OHMYAGENT_REV) {
+  throw new Error('Standalone runtime packages require the pinned engine; unset MONKEYAI_OHMYAGENT_SRC and MONKEYAI_OHMYAGENT_REV')
+}
 const output = resolve(values.out ?? join(project, 'dist/runtime'))
 const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
 const source = resolveEngineSource(project, {})

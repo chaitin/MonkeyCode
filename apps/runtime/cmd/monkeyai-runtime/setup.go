@@ -1,5 +1,5 @@
 // [INPUT]: 依赖单文件资源、Linux 部署编排及 CLI 信号上下文。
-// [OUTPUT]: 提供 setup 用户选择、自动停服卸载和维护反馈；彻底卸载须显式确认，冲突说明失败条件与路径。
+// [OUTPUT]: 提供安装、卸载及维护反馈；手动安装显示前台命令，说明账号、shell 和维护限制。
 // [POS]: 面向安装用户的可读反馈；JSON 模式保留真实阶段，不泄露执行凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -65,7 +65,7 @@ func setupRuntime(args []string, uninstall bool) int {
 	}
 	if err != nil {
 		if uninstall && !*jsonOutput && errors.Is(err, deployment.ErrBusy) {
-			fmt.Fprintln(os.Stderr, "卸载未完成：另一个维护操作、启动中的服务或手动运行的进程仍占用安装，请稍后重试。")
+			fmt.Fprintln(os.Stderr, "卸载未完成：安装仍被占用。手动运行的实例请先按 Ctrl+C 或通过其监督器停止；其他维护操作请等待完成后重试。")
 			return deployment.ErrorCode(err)
 		}
 		return installationFailure(err, *jsonOutput)
@@ -124,8 +124,14 @@ func installationOutput(jsonOutput bool) deployment.Emit {
 			fmt.Fprintln(os.Stdout, "正在停止执行服务并卸载；运行中的任务和终端会中断。")
 		case "up_to_date":
 			fmt.Fprintf(os.Stdout, "当前已安装此版本：%v，无需重启。\n", event["version"])
+			if event["serviceMode"] == "manual" {
+				printForegroundCommand(event)
+			}
 		case "upgraded":
-			if event["running"] == true {
+			if event["serviceMode"] == "manual" {
+				fmt.Fprintf(os.Stdout, "已更新到 %v，当前尚未启动。\n", event["version"])
+				printForegroundCommand(event)
+			} else if event["running"] == true {
 				fmt.Fprintf(os.Stdout, "已更新到 %v，执行服务已恢复运行。\n", event["version"])
 			} else {
 				fmt.Fprintf(os.Stdout, "已更新到 %v；升级前服务已停止，继续保持停止。\n", event["version"])
@@ -141,7 +147,17 @@ func installationOutput(jsonOutput bool) deployment.Emit {
 		case "pending":
 			fmt.Fprintln(os.Stdout, "程序已安装，连接尚未完成。服务会继续重连；用 systemctl status monkeyai-runtime 和 journalctl -u monkeyai-runtime 检查状态。")
 		case "done":
-			if event["online"] == true {
+			if event["serviceMode"] == "manual" {
+				if event["authorized"] == true {
+					fmt.Fprintln(os.Stdout, "程序已安装，设备授权已保存；当前尚未启动。")
+				} else {
+					fmt.Fprintln(os.Stdout, "离线预装完成，尚未授权。请先重新执行 setup 完成设备授权，再启动。")
+				}
+				if machineID, ok := event["machineId"].(string); ok && machineID != "" {
+					fmt.Fprintf(os.Stdout, "设备 ID：%s\n", machineID)
+				}
+				printForegroundCommand(event)
+			} else if event["online"] == true {
 				fmt.Fprintf(os.Stdout, "设备已上线。在 Desktop 的“添加设备 → Linux 服务器 → 连接已安装的设备”中粘贴以下设备 ID 即可打开。\n设备 ID：%v\n", event["machineId"])
 			} else {
 				fmt.Fprintln(os.Stdout, "离线预装完成。服务尚未启用，尚未生成设备身份或授权。")
@@ -157,6 +173,13 @@ func installationOutput(jsonOutput bool) deployment.Emit {
 	}
 }
 
+func printForegroundCommand(event deployment.Event) {
+	if command, ok := event["startCommand"].(string); ok && command != "" {
+		fmt.Fprintf(os.Stdout, "前台启动命令：\n%s\n", command)
+	}
+	fmt.Fprintln(os.Stdout, "此命令占用当前终端，不会配置后台常驻或开机启动；按 Ctrl+C 停止。")
+}
+
 func installationFailure(err error, jsonOutput bool) int {
 	var conflict *deployment.ConflictError
 	hasConflict := errors.As(err, &conflict)
@@ -169,13 +192,19 @@ func installationFailure(err error, jsonOutput bool) int {
 	} else if hasConflict {
 		fmt.Fprintf(os.Stderr, "安装校验未通过：%s\n文件：%s\n", conflict.Detail, conflict.Path)
 	} else if errors.Is(err, deployment.ErrBusy) {
-		fmt.Fprintln(os.Stderr, "安装未继续：服务或安装事务仍在运行。重新授权前请执行 sudo systemctl stop monkeyai-runtime；更新程序请使用 upgrade。")
+		fmt.Fprintln(os.Stderr, "安装未继续：服务或安装事务仍在运行。手动实例请先按 Ctrl+C 或通过其监督器停止；系统服务请执行 sudo systemctl stop monkeyai-runtime。更新程序请使用 upgrade。")
 	} else if errors.Is(err, deployment.ErrDowngrade) {
 		fmt.Fprintln(os.Stderr, "安装未继续：当前安装器不支持降级，已有身份和会话数据已保留。请使用相同或更新版本。")
 	} else if errors.Is(err, distribution.ErrNotConfigured) || errors.Is(err, distribution.ErrNotPublished) {
 		fmt.Fprintln(os.Stderr, "自动更新频道尚未配置或发布，现有服务未停止。取得新版安装文件后，执行 sudo ./monkeyai-runtime upgrade 即可升级。")
 	} else if err.Error() == "installation_run_user_required" {
 		fmt.Fprintln(os.Stderr, "请从日常使用的非 root 账号执行 sudo 安装，或在 setup 后添加 --run-as <Linux 用户名>。不会自动创建账号或以 root 运行任务。")
+	} else if err.Error() == "service_shell_unsupported" {
+		fmt.Fprintln(os.Stderr, "安装未继续：独立 BSD csh 无法按此方式加载登录环境。请为选定账号使用 tcsh、bash 或 zsh 登录 shell 后重试；不会自动更换运行用户。")
+	} else if err.Error() == "runtime_service_managed" {
+		fmt.Fprintln(os.Stderr, "此安装由 systemd 托管。请执行 sudo systemctl start monkeyai-runtime 启动服务，无需使用 run。")
+	} else if err.Error() == "runtime_upgrade_incomplete" {
+		fmt.Fprintln(os.Stderr, "安装版本切换尚未完成。请先执行 sudo monkeyai-runtime upgrade 完成升级，再运行 run。")
 	} else {
 		fmt.Fprintf(os.Stderr, "操作未完成：%v\n", err)
 	}

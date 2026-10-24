@@ -33,7 +33,7 @@ Desktop 与随包 runtime 共用安装身份。新装独立服务是另一份安
 
 “设备 → 添加设备”承接自有电脑／服务器接入，以及后续的云电脑申请。安装、授权和等待上线属于添加向导。已有 Desktop 转独立运行属于该设备的操作，保留原身份和会话。
 
-Headless 的首个安装交付面向 Linux Server，使用 systemd，见[安装设计](RUNTIME-INSTALLATION-PLAN.md)。Headless 表示不依赖 Desktop 的执行方式，不是 Linux 专属协议或新的设备类型。macOS／Windows Desktop 的后台运行与旧会话接管后续单独验收。
+Headless 的安装交付面向 Linux Server；有 systemd 时托管运行，无 systemd 时记录 manual 并用 run 前台运行，见[安装设计](RUNTIME-INSTALLATION-PLAN.md)。Headless 表示不依赖 Desktop 的执行方式，不是 Linux 专属协议或新的设备类型。macOS／Windows Desktop 的后台运行与旧会话接管后续单独验收。
 
 设备来源说明环境由用户自备还是由平台提供。运行方式说明 runtime 随 Desktop 启停还是独立运行。两个概念不能合并成互斥设备类型。
 

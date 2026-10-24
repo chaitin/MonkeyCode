@@ -1,5 +1,5 @@
 // [INPUT]: 依赖管理员拥有的固定安装目录、SHA-256、原子持久写入及 systemd 配置格式。
-// [OUTPUT]: 校验版本顺序，读写安装记录，预备维护程序与完整版本；冲突包含失败路径与条件。
+// [OUTPUT]: 校验版本与安装记录；替换待切换版本前归一化入口，确保每个中断点可恢复。
 // [POS]: 部署文件边界；不读取或改写设备私钥和 OAuth 凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -146,6 +146,13 @@ func (m *Manager) readRecord() (*Record, error) {
 	if record.Schema != 1 {
 		return nil, conflict(path, "安装记录的 schema 版本不受支持（需要 1）")
 	}
+	// 此前有效安装记录只可能由 systemd 安装器生成。
+	if record.ServiceMode == "" {
+		record.ServiceMode = ServiceSystemd
+	}
+	if record.ServiceMode != ServiceSystemd && record.ServiceMode != ServiceManual || record.ServiceMode == ServiceManual && record.RestartAfterUpgrade {
+		return nil, conflict(path, "安装记录的服务托管方式或恢复标记无效")
+	}
 	if record.Account.Name == "" || record.Account.Home == "" || record.Account.Shell == "" {
 		return nil, conflict(path, "安装记录缺少运行账号信息（name、home 或 shell），无法确认运行身份")
 	}
@@ -252,6 +259,9 @@ func (m *Manager) checkEntrypoints(record *Record) error {
 		if record == nil {
 			return conflict(m.Paths.Unit, "已有服务文件，但缺少对应的安装记录")
 		}
+		if record.ServiceMode == ServiceManual {
+			return conflict(m.Paths.Unit, "手动安装不能接管或覆盖已有 systemd 服务文件")
+		}
 		if !strings.HasPrefix(string(data), unitMarker) {
 			return conflict(m.Paths.Unit, "已有服务文件缺少安装器标记，不能确认归属")
 		}
@@ -290,5 +300,41 @@ func (m *Manager) writeLink(binary string, record *Record) error {
 	if err := os.Symlink(binary, name); err != nil {
 		return err
 	}
-	return os.Rename(name, m.Paths.Link)
+	if err := os.Rename(name, m.Paths.Link); err != nil {
+		return err
+	}
+	return syncDirectory(filepath.Dir(m.Paths.Link))
+}
+
+// preparePending 必须在安装锁与运行维护锁内调用。先保留可识别的入口，再替换检查点。
+func (m *Manager) preparePending(record *Record, artifact Package) error {
+	if record.Pending != nil && *record.Pending == artifact {
+		return nil
+	}
+	if err := m.checkEntrypoints(record); err != nil {
+		return err
+	}
+	if record.Pending != nil {
+		link, err := os.Readlink(m.Paths.Link)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err == nil && link == m.binary(*record.Pending) {
+			if record.Active != nil && !record.Removed {
+				if err := m.writeLink(m.binary(*record.Active), record); err != nil {
+					return err
+				}
+			} else {
+				// 首次安装没有已确认版本，入口暂时缺失比指向无记录的版本更容易恢复。
+				if err := os.Remove(m.Paths.Link); err != nil {
+					return err
+				}
+				if err := syncDirectory(filepath.Dir(m.Paths.Link)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	record.Pending = &artifact
+	return m.saveRecord(record)
 }

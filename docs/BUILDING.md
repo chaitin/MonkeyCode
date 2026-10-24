@@ -253,12 +253,14 @@ spctl --assess --type execute --verbose=4 /path/to/MonkeyAI.app
 
 Linux Server 使用一个内嵌 OMA 的可执行文件。当前独立产物支持 Linux x64；控制端可以是 Mac 或 Windows Desktop。安装行为见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)。
 
+独立包的开发与正式构建均只使用仓库锁定的引擎。若环境中设置了 MONKEYAI_OHMYAGENT_SRC 或 MONKEYAI_OHMYAGENT_REV，组包在编译前明确拒绝；先取消覆盖配置再重跑。内嵌二进制、许可与 engineRevision 因此来自同一份源码。
+
 ```sh
 pnpm package:runtime --development
 pnpm test:runtime-install
 ```
 
-产物为 `dist/runtime/<version>/linux/x64/monkeyai-runtime`，内嵌引擎和许可。开发构建在 bundle-info 中标记 development，不签发正式频道。安装测试启动隔离的 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker。测试包含 Node 签名与 Go 验签互通、设备授权、真实 OMA、单命令升级、持久会话、重启与卸载重装，后端和模型使用替身。
+产物为 `dist/runtime/<version>/linux/x64/monkeyai-runtime`，内嵌引擎和许可。开发构建在 bundle-info 中标记 development，不签发正式频道。安装测试分别启动隔离的 systemd 容器与普通无 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker。测试包含签名互通、授权、真实 OMA、升级、持久会话和卸载重装；systemd 另验重启，manual 另验前台 run 及运行中维护拒绝，后端和模型使用替身。
 
 正式构建使用 `pnpm package:runtime`，继续要求干净工作区、版本 tag 与 main 来源。以下配置分开注入：
 

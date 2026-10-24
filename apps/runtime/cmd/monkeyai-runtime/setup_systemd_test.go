@@ -1,7 +1,7 @@
 //go:build linux
 
-// [INPUT]: 依赖显式测试安装程序、隔离 Linux systemd 环境及既有授权/中转替身。
-// [OUTPUT]: 验证授权失败清理、维护互斥、用户环境、升级、重复卸载和重启身份保留。
+// [INPUT]: 依赖显式测试安装程序和登录 shell、隔离 Linux systemd 环境及授权/中转替身。
+// [OUTPUT]: 拒绝 BSD csh 且不留安装状态；在 bash 或 tcsh 下验证用户环境和完整安装生命周期。
 // [POS]: 系统安装的原生验收；仅由专用容器脚本显式开启，不修改日常测试机器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -34,6 +34,16 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Fatal("test container must run as root")
 	}
+	shell := os.Getenv("MONKEYAI_TEST_SYSTEMD_SHELL")
+	profile, contents := ".bash_profile", "printf 'profile welcome without newline'\nexport WORKSPACE_TEST_ENV=from_login_profile\nexport PATH=\"$HOME/toolbin:$PATH\"\nprintf '%s' \"$(id -u)\" > \"$HOME/profile-uid\"\n"
+	switch shell {
+	case "/bin/bash":
+	case "/bin/tcsh":
+		profile, contents = ".login", "printf 'profile welcome without newline'\nsetenv WORKSPACE_TEST_ENV from_login_profile\nsetenv PATH \"${HOME}/toolbin:${PATH}\"\nprintf '%s' \"`id -u`\" >! \"$HOME/profile-uid\"\n"
+	default:
+		t.Fatalf("unsupported test login shell %q", shell)
+	}
+	t.Logf("installation lifecycle with default shell %s", shell)
 	if _, err := os.Stat("/etc/monkeyai-runtime/install.json"); !os.IsNotExist(err) {
 		t.Fatal("refusing to modify a pre-existing installation")
 	}
@@ -52,7 +62,7 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	defer func() { _ = exec.Command("systemctl", "stop", "monkeyai-runtime").Run() }()
 	// 普通开发账号及附加组由测试环境准备，产品安装器不创建账号。
 	run("/usr/sbin/groupadd", "--gid", "1551", "workspace-access")
-	run("/usr/sbin/useradd", "--create-home", "--user-group", "--uid", "1550", "--groups", "workspace-access", "--shell", "/bin/bash", "developer")
+	run("/usr/sbin/useradd", "--create-home", "--user-group", "--uid", "1550", "--groups", "workspace-access", "--shell", shell, "developer")
 	const home = "/home/developer"
 	writeUserFile := func(name, data string, mode os.FileMode) {
 		t.Helper()
@@ -66,7 +76,7 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(home, "toolbin"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	writeUserFile(".bash_profile", "printf 'profile welcome without newline'\nexport WORKSPACE_TEST_ENV=from_login_profile\nexport PATH=\"$HOME/toolbin:$PATH\"\nprintf '%s' \"$(id -u)\" > \"$HOME/profile-uid\"\n", 0644)
+	writeUserFile(profile, contents, 0644)
 	writeUserFile("toolbin/user-env-check", "#!/bin/sh\n[ \"$HOME\" = /home/developer ] && [ \"$WORKSPACE_TEST_ENV\" = from_login_profile ] && [ -z \"$ROOT_ONLY_TEST_ENV\" ] && [ \"$(cat /home/developer/group-only)\" = group-ready ] || exit 1\nprintf '{\"event\":\"done\"}\\n'\n", 0755)
 	if err := os.WriteFile(filepath.Join(home, "group-only"), []byte("group-ready"), 0640); err != nil {
 		t.Fatal(err)
@@ -82,6 +92,20 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	}
 	if output, err := exec.Command(installer, "setup", "--install-only", "--run-as", "root", "--json").CombinedOutput(); err == nil || !bytes.Contains(output, []byte("installation_run_user_required")) {
 		t.Fatal("accepted root execution", string(output), err)
+	}
+	// BSD csh 的 -c 不加载 .login，必须在创建安装状态前明确拒绝。
+	bsdShell, err := filepath.EvalSymlinks("/bin/csh")
+	if err != nil || filepath.Base(bsdShell) != "bsd-csh" {
+		t.Fatal("test image must resolve /bin/csh to BSD csh", bsdShell, err)
+	}
+	run("/usr/sbin/useradd", "--create-home", "--user-group", "--uid", "1552", "--shell", "/bin/csh", "bsd-shell-test")
+	if output, err := exec.Command(installer, "setup", "--install-only", "--run-as", "bsd-shell-test", "--json").CombinedOutput(); err == nil || !bytes.Contains(output, []byte(`"reason":"service_shell_unsupported"`)) {
+		t.Fatal("BSD csh installation did not report its unsupported shell", string(output), err)
+	}
+	for _, path := range []string{"/etc/monkeyai-runtime/install.json", "/var/lib/monkeyai-runtime", "/etc/systemd/system/monkeyai-runtime.service"} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatal("rejected shell left installation state", path, err)
+		}
 	}
 	// 首次安装默认选择 sudo 的实际调用者。
 	t.Setenv("SUDO_USER", "developer")
@@ -106,8 +130,8 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	}
 	defer maintenance.Release()
 	maintenanceManager := deployment.New(nil, installer, nil)
-	serviceAccount := deployment.Account{Name: "developer", UID: 1550, GID: 1550, Home: home, Shell: "/bin/bash"}
-	_, blocked := maintenanceManager.System.Run(t.Context(), serviceAccount, installer, []string{"login", "--device-code", "--state-dir", "/var/lib/monkeyai-runtime", "--server", f.http.URL}, map[string]string{"HOME": home, "USER": "developer", "LOGNAME": "developer", "SHELL": "/bin/bash", "PATH": "/usr/bin:/bin"}, nil)
+	serviceAccount := deployment.Account{Name: "developer", UID: 1550, GID: 1550, Home: home, Shell: shell}
+	_, blocked := maintenanceManager.System.Run(t.Context(), serviceAccount, installer, []string{"login", "--device-code", "--state-dir", "/var/lib/monkeyai-runtime", "--server", f.http.URL}, map[string]string{"HOME": home, "USER": "developer", "LOGNAME": "developer", "SHELL": shell, "PATH": "/usr/bin:/bin"}, nil)
 	if !errors.Is(blocked, deployment.ErrBusy) {
 		t.Fatal("login entered during maintenance", blocked)
 	}
@@ -140,7 +164,7 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 		return record
 	}
 	record := readRecord()
-	if record.Account.Name != "developer" || record.Account.UID != 1550 || record.Account.Home != home || record.Account.Shell != "/bin/bash" {
+	if record.Account.Name != "developer" || record.Account.UID != 1550 || record.Account.Home != home || record.Account.Shell != shell {
 		t.Fatal("did not install under the selected user", record.Account)
 	}
 	if _, err := exec.Command("getent", "passwd", "monkeyai-runtime").Output(); err == nil {
@@ -148,7 +172,7 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	}
 	// 授权子进程和 systemd 服务必须保留相同的附加组、HOME 和登录环境。
 	manager := deployment.New(nil, installer, nil)
-	env := map[string]string{"HOME": home, "USER": "developer", "LOGNAME": "developer", "SHELL": "/bin/bash", "PATH": "/usr/bin:/bin"}
+	env := map[string]string{"HOME": home, "USER": "developer", "LOGNAME": "developer", "SHELL": shell, "PATH": "/usr/bin:/bin"}
 	if _, err := manager.System.Run(t.Context(), record.Account, "user-env-check", []string{"login"}, env, nil); err != nil {
 		t.Fatal("login command lost user tools or supplementary groups", err)
 	}
@@ -191,8 +215,8 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 			name, value, _ := strings.Cut(entry, "=")
 			values[name] = value
 		}
-		if err != nil || values["HOME"] != home || values["WORKSPACE_TEST_ENV"] != "from_login_profile" || values["WORKSPACE_CONFIG_ENV"] != "from_service_config" || !strings.HasPrefix(values["PATH"], home+"/toolbin:") || values["ROOT_ONLY_TEST_ENV"] != "" {
-			t.Fatalf("user environment pid=%s err=%v HOME=%q profile=%q config=%q PATH=%q rootOnly=%t", pid, err, values["HOME"], values["WORKSPACE_TEST_ENV"], values["WORKSPACE_CONFIG_ENV"], values["PATH"], values["ROOT_ONLY_TEST_ENV"] != "")
+		if err != nil || values["HOME"] != home || values["SHELL"] != shell || values["WORKSPACE_TEST_ENV"] != "from_login_profile" || values["WORKSPACE_CONFIG_ENV"] != "from_service_config" || !strings.HasPrefix(values["PATH"], home+"/toolbin:") || values["ROOT_ONLY_TEST_ENV"] != "" {
+			t.Fatalf("user environment pid=%s err=%v HOME=%q SHELL=%q profile=%q config=%q PATH=%q rootOnly=%t", pid, err, values["HOME"], values["SHELL"], values["WORKSPACE_TEST_ENV"], values["WORKSPACE_CONFIG_ENV"], values["PATH"], values["ROOT_ONLY_TEST_ENV"] != "")
 		}
 	}
 	assertEnvironment(pid)
@@ -322,7 +346,35 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 			t.Fatal("channel failure stopped service")
 		}
 	}
-	installer = upgradeFile
+	// 模拟入口已切换而记录尚未提交，随后用另一份完整包接续。
+	run("systemctl", "stop", "monkeyai-runtime")
+	interrupted := record
+	interrupted.Pending = updated.Active
+	interrupted.RestartAfterUpgrade = true
+	checkpoint, err := json.Marshal(interrupted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("/etc/monkeyai-runtime/install.json", checkpoint, 0600); err != nil {
+		t.Fatal(err)
+	}
+	replacement := "/root/runtime-replacement-test"
+	if err := os.WriteFile(replacement, append(program, []byte("\nreplacement-after-interruption\n")...), 0755); err != nil {
+		t.Fatal(err)
+	}
+	output = run(replacement, "upgrade", "--json")
+	if !bytes.Contains(output, []byte(`"online":true`)) || bytes.Contains(output, []byte(`"event":"authorize"`)) {
+		t.Fatal("replacement failed to resume", string(output))
+	}
+	resumed := readRecord()
+	if resumed.Pending != nil || resumed.RestartAfterUpgrade || resumed.Active.SHA256 == updated.Active.SHA256 || resumed.Active.SHA256 == record.Active.SHA256 || resumed.Target != record.Target {
+		t.Fatal("replacement left an inconsistent record", resumed)
+	}
+	if after, _ := os.ReadFile(filepath.Join(root, "installation.key")); !bytes.Equal(key, after) {
+		t.Fatal("replacement changed identity")
+	}
+	_ = f.readRemoteSession(t, machine, session)
+	installer = replacement
 	output = run(installer, "uninstall", "--json")
 	if !bytes.Contains(output, []byte(`"event":"stopping_for_uninstall"`)) {
 		t.Fatal("uninstall did not stop the active service", string(output))

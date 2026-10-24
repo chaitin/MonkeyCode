@@ -1,5 +1,5 @@
 // [INPUT]: 依赖选定用户的 HOME、shell、私有环境配置及 systemd 格式。
-// [OUTPUT]: 生成登录环境、shell 执行参数和使用日常账号的系统服务。
+// [OUTPUT]: 生成登录环境与共用 shell 参数；csh 使用登录 argv0 和原始参数，systemd 保留同一调用语义。
 // [POS]: 安装进程不继承 root 环境；授权和服务均在降权后读取用户 profile。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -73,14 +73,43 @@ func loginCommand(binary string, args []string) string {
 	return command
 }
 
+// CLI 与 systemd 共用完整 argv；csh 不接受 -l -c，也不能使用 POSIX 字面量转义。
+func loginShellArgs(shell, binary string, args []string, withMarker bool) []string {
+	prefix := ""
+	if withMarker {
+		prefix = "printf '\\n%s\\n' " + shellQuote(commandEventMarker) + "; "
+	}
+	switch name := filepath.Base(shell); name {
+	case "csh", "tcsh":
+		values := append([]string{binary}, args...)
+		command := prefix + "exec"
+		for index, value := range values {
+			// :q 阻止值参与历史、命令或通配符展开；空参数必须单独保留。
+			if value == "" {
+				command += ` ""`
+			} else {
+				command += " $argv[" + strconv.Itoa(index+1) + "]:q"
+			}
+		}
+		return append([]string{"-" + name, "-c", command}, values...)
+	default:
+		return []string{shell, "-l", "-c", prefix + loginCommand(binary, args)}
+	}
+}
+
 func quoteUnit(value string) string {
 	return strconv.Quote(strings.NewReplacer("%", "%%", "$", "$$").Replace(value))
 }
 
 // WorkingDirectory 和 EnvironmentFile 接受路径原文，不使用 ExecStart 的参数引号。
 func (m *Manager) unit(account Account, binary string) []byte {
-	command := loginCommand(binary, []string{"serve", "--state-dir", m.Paths.State})
-	return []byte(unitMarker + "[Unit]\nDescription=MonkeyAI runtime\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=simple\nUser=" + account.Name + "\nGroup=" + strconv.Itoa(account.GID) + "\nWorkingDirectory=" + strings.ReplaceAll(account.Home, "%", "%%") + "\nEnvironmentFile=" + strings.ReplaceAll(filepath.Join(m.Paths.Config, "service.env"), "%", "%%") + "\nExecStart=" + quoteUnit(account.Shell) + " -l -c " + quoteUnit(command) + "\nStandardInput=null\nStandardOutput=journal\nStandardError=journal\nSyslogIdentifier=monkeyai-runtime\nUMask=0077\nRestart=on-failure\nRestartSec=5\nKillMode=mixed\nTimeoutStopSec=15\n\n[Install]\nWantedBy=multi-user.target\n")
+	argv := loginShellArgs(account.Shell, binary, []string{"serve", "--state-dir", m.Paths.State}, false)
+	for index := range argv {
+		argv[index] = quoteUnit(argv[index])
+	}
+	// @ 让 systemd 显式传入 argv[0]，不把 csh 的登录标记当作执行文件。
+	command := "@" + quoteUnit(account.Shell) + " " + strings.Join(argv, " ")
+	return []byte(unitMarker + "[Unit]\nDescription=MonkeyAI runtime\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nType=simple\nUser=" + account.Name + "\nGroup=" + strconv.Itoa(account.GID) + "\nWorkingDirectory=" + strings.ReplaceAll(account.Home, "%", "%%") + "\nEnvironmentFile=" + strings.ReplaceAll(filepath.Join(m.Paths.Config, "service.env"), "%", "%%") + "\nExecStart=" + command + "\nStandardInput=null\nStandardOutput=journal\nStandardError=journal\nSyslogIdentifier=monkeyai-runtime\nUMask=0077\nRestart=on-failure\nRestartSec=5\nKillMode=mixed\nTimeoutStopSec=15\n\n[Install]\nWantedBy=multi-user.target\n")
 }
 
 func (m *Manager) unitMatches(account Account, binary string) bool {

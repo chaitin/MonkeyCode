@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `runtime-systemd.Dockerfile`：Linux x64 服务验收环境；测试暂存独立于开机清理的 /tmp，不安装 Go、Node 或 Desktop。
+- `runtime-systemd.Dockerfile`：Linux x64 验收环境；BSD csh 验证安装前拒绝，bash 与 tcsh 验证完整生命周期；暂存独立于开机清理的 /tmp，不安装 Go、Node 或 Desktop。
 
 - `win7-root-probe.go`：验证资源摘要、三类分批目录读取、元数据和空目录，以及 Root 读写删除边界；支持指定磁盘或共享目录，仅目录模式不要求支持联接。
 - `win7-installed-smoke.cjs`：读取安装资源，验证 Go/Office 鉴权、搜索与 runtime 终端；终端只由 runtime 持有。

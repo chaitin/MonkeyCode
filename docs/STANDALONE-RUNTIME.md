@@ -2,11 +2,11 @@
 
 状态：2026-10-20 已接通源码中的设备码登录、安装状态根、前台运行、状态查询与退出。运行机器不需要 Electron。真实子进程、测试中转与匹配引擎已验证登录、发布、会话创建、消息执行、持久回复及重启；模型 HTTP 使用替身。
 
-Linux Server 已增加内嵌 OMA 的单文件、setup/uninstall 和 systemd 安装，见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)。正式签名频道尚未发布。 使用日常用户执行 `sudo ./monkeyai-runtime setup --server <地址>`；root 直接安装时加 `--run-as <Linux 用户名>`。本文保留跨平台开发 CLI，不代表各平台都提供了系统安装器。
+Linux Server 已增加内嵌 OMA 的单文件、setup/uninstall 和 systemd 安装。2026-10-24 本轮扩展无 systemd 时的 manual 安装及前台 run，契约见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)，新增测试结果以联调记录为准。正式签名频道尚未发布。使用日常用户执行 `sudo ./monkeyai-runtime setup --server <地址>`；root 直接安装时加 `--run-as <Linux 用户名>`。本文保留跨平台开发 CLI，不代表各平台都提供了系统安装器。
 
-卸载执行 `sudo monkeyai-runtime uninstall`，自动停服并保留身份和会话。需要彻底删除本地授权、会话和安装配置时，执行 `sudo monkeyai-runtime uninstall --purge --yes`；用户主目录与外部工作区保留。安装完成后，可在 Desktop 添加设备弹窗粘贴终端返回的设备 ID，直接定位并打开。
+卸载执行 `sudo monkeyai-runtime uninstall`，保留身份和会话。systemd 模式自动停服；manual 模式须先停止前台进程及外部监督器，运行中返回 busy。需要彻底删除本地授权、会话和安装配置时，执行 `sudo monkeyai-runtime uninstall --purge --yes`；用户主目录与外部工作区保留。进程上线后，可在 Desktop 添加设备弹窗粘贴安装终端返回的设备 ID，直接定位并打开。
 
-2026-10-22 用户反馈测试包已在 115 完成真实设备授权、上线与模型任务；刷新、撤销及本次运行账号调整仍需联合验收。Linux 安装及主动升级已实现：新文件执行 `sudo ./monkeyai-runtime upgrade` 自动停启；正式频道发布后，已安装入口的 `sudo monkeyai-runtime upgrade` 可自动下载并升级。后台静默更新和 Desktop 原地接管尚未实现。当前流程创建全新安装，不能直接指向已有 Desktop 的数据目录。
+2026-10-22 用户反馈测试包已在 115 完成真实设备授权、上线与模型任务；刷新、撤销及本次运行账号调整仍需联合验收。Linux 安装及主动升级已实现：新文件执行 `sudo ./monkeyai-runtime upgrade`；systemd 自动停启，manual 先停止再升级且升级后不自启动。正式频道发布后，已安装入口的 `sudo monkeyai-runtime upgrade` 可自动下载并升级。后台静默更新和 Desktop 原地接管尚未实现。当前流程创建全新安装，不能直接指向已有 Desktop 的数据目录。
 
 面向用户的接入入口定为“设备 → 添加设备”：选择接入自己的电脑或服务器，在向导中取得安装程序、完成授权并等待上线。后续申请云电脑也从这个入口发起，由服务端准备执行环境。已有设备改为独立后台运行则放在该设备的详情或操作菜单，保留旧身份与会话。
 
@@ -20,7 +20,27 @@ pnpm package:runtime --development
 
 产物位于 `dist/runtime/<version>/linux/x64/monkeyai-runtime`，已经包含 OMA。将它传到 Linux x64 服务器，再执行 `sudo ./monkeyai-runtime setup --server <服务端地址>`，按设备码提示在浏览器确认。管理员可用 `sudo monkeyai-runtime status` 查询。开发产物不能进入正式频道；正式发布配置见 [BUILDING.md](BUILDING.md#独立-runtime-单文件发行)。
 
-`pnpm test:runtime-install` 在隔离 systemd 容器中验证安装、真实引擎执行、重启和卸载重装，控制面及模型使用替身。它不会安装到开发者的宿主机。
+`pnpm test:runtime-install` 分别在隔离 systemd 容器和普通无 systemd 容器中验证安装、执行和维护；manual 额外核验前台 run，控制面及模型使用替身。它不会安装到开发者的宿主机。
+
+### 0.1 有无 systemd 的区别
+
+首次 setup 检测环境，并把 `serviceMode` 保存为 `systemd` 或 `manual`。两种模式都使用 `/opt/monkeyai-runtime`、`/etc/monkeyai-runtime`、`/var/lib/monkeyai-runtime` 和 `/usr/local/bin/monkeyai-runtime`，需要管理员权限；日常用户通过 sudo 调用，root 可直接调用。manual 不表示用户目录安装。运行任务的身份都是安装记录中的日常 Linux 用户。
+
+已有安装继续使用记录的模式。systemd 暂时不可用时报告错误，不自动转为 manual；manual 环境后来出现 systemd，也不自动登记服务。
+
+systemd 模式在授权后启用并启动服务。manual 只安装、释放 OMA 和保存授权；完成回执为已安装、已授权、未在线，并提示：
+
+```sh
+sudo /usr/local/bin/monkeyai-runtime run
+```
+
+安装回执使用固定入口的绝对路径。sudo 发起者得到带 sudo 的命令；root 直接安装时得到 `/usr/local/bin/monkeyai-runtime run`，不要求系统额外安装 sudo，也不依赖 root 的 PATH。
+
+run 读取安装记录和环境配置，以记录的 UID/GID、附加组、HOME 和登录 shell 启动原有 serve。它持续在前台输出日志，不再要求填写引擎路径、状态根或服务器。安装尚未授权时须先完成 setup；run 不发起登录。
+
+Ctrl+C 或 SIGTERM 结束前台运行并收尾。manual 不提供断开 SSH 后存活、崩溃自动重启或开机启动保证；有这些需求时，由外部监督器托管同一个入口和日志。控制端 Desktop 退出不会主动停止执行进程。
+
+维护 manual 安装前，先停止外部监督器的自动拉起，并等待 run 退出，再执行 upgrade 或 uninstall。运行中维护返回 busy，不自动杀进程。升级完成保持停止，随后由操作者或监督器重新执行 run。安装器不删除外部监督器的配置。
 
 ## 1. 准备程序
 
@@ -42,7 +62,7 @@ node scripts/runtime-go.mjs --os linux --arch x64
 
 结果位于 `apps/desktop/resources/bin/<os>-<arch>/`。例如 Apple Silicon 为 `mac-arm64`，Linux x64 为 `linux-x64`。
 
-执行需要同一构建基线的 `monkeyai-runtime` 与 `ohmyagent`。Windows 文件带 `.exe`。分发时保留随附许可。当前没有独立安装器。
+这些开发产物需要同一构建基线的 `monkeyai-runtime` 与 `ohmyagent`，不作为内嵌引擎的单文件安装器。Windows 文件带 `.exe`，分发时保留随附许可。用户安装文件由第 0 节的组包入口生成。
 
 Win7 不能使用普通 Windows 构建。兼容工具链与 WinPTY 随附资源仍按 [Win7 构建要求](BUILDING.md)准备；本批没有补充 Win7 真机验收。身份读取显式打开进程 token，避免使用最低要求 Windows 8 的 [GetCurrentProcessToken 伪句柄](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getcurrentprocesstoken)。
 
@@ -84,7 +104,7 @@ Win7 不能使用普通 Windows 构建。兼容工具链与 WinPTY 随附资源�
 
 仅 runtime 与引擎随此流程启动。浏览器、设计等能力须由目标机器实际提供；不能借用控制端的能力。终端是否可用还取决于目标平台及中转的 `terminal_ws` 声明。
 
-Linux 单文件的 setup 默认选择 sudo 发起者，管理员也可用 `--run-as <Linux 用户名>` 指定已有用户。login 和 systemd 服务使用该用户的 HOME、登录 shell 与附加组；两步共用状态根并保持锁互斥。安装器不创建系统账号，不迁移旧专用账号的数据。本文前台命令仍用于开发；macOS／Windows 的手动 CLI 不等于提供了原生系统服务，不能把现有 serve 直接登记为 Windows 服务。
+Linux 单文件的 setup 默认选择 sudo 发起者，管理员也可用 `--run-as <Linux 用户名>` 指定已有用户。login、systemd 服务与 manual 的 run 使用该用户的 HOME、登录 shell 与附加组；共用状态根并保持锁互斥。安装器不创建系统账号，不迁移旧专用账号的数据。系统安装用户直接使用第 0.1 节的入口；本节带显式路径的 serve 用于开发。macOS／Windows 的手动 CLI 不等于提供了原生系统服务，不能把现有 serve 直接登记为 Windows 服务。
 
 ## 4. 状态与退出
 
@@ -144,4 +164,4 @@ Unix 命令还持有状态根旁的 `<state-dir>.maintenance.lock`。手动 CLI 
 | `device_identity_mismatch` | 安装身份与已保存的设备证明不一致；不能自动生成另一把密钥。 |
 | `remote_access_unsupported` | 当前发现不支持独立发布；检查 device_grant 和 runtime_relay。 |
 
-日志沿用 runtime 的 stderr。密钥与 token 不通过命令行、普通环境变量或日志传递。正式服务端契约见 [REMOTE-RUNTIME-BACKEND.md](REMOTE-RUNTIME-BACKEND.md)，验收记录见 [REMOTE-RUNTIME-TESTING.md](REMOTE-RUNTIME-TESTING.md)。
+日志沿用 runtime 的 stdout/stderr；systemd 交给 journald，manual 留在当前终端或交给外部监督器。密钥与 token 不通过命令行、普通环境变量或日志传递。有无 systemd 不改变服务端协议。正式服务端契约见 [REMOTE-RUNTIME-BACKEND.md](REMOTE-RUNTIME-BACKEND.md)，验收记录见 [REMOTE-RUNTIME-TESTING.md](REMOTE-RUNTIME-TESTING.md)。

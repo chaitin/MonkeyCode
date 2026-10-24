@@ -4,26 +4,28 @@
 
 成员清单：
 
-- `deployment.go`：安装重载成功后提交活动版本；卸载在稳定维护锁内删除，支持未完成安装及已删除 unit 的恢复，凭据由运行账号下的 CLI 读取。
-- `maintenance.go`：主 PID 与快照归属核验；准备运行账号可访问的稳定维护锁，串行化独立命令与停机后的删除、升级。
-- `files.go`：版本顺序、安装记录、维护程序与完整包预备；从可访问的版本目录执行维护命令，拒绝外来入口。
+- `deployment.go`：首次安装固定 systemd 或手动模式；共用文件与授权事务，卸载在维护锁内删除，手动模式不调用系统服务。
+- `service.go`：首次探测服务能力并固定安装方式；提供直接启动命令，前台运行持安装锁阻止并发维护。
+- `service_test.go`：验证无服务安装、模式固定、启动锁、手动维护和外部 unit 保护。
+- `maintenance.go`：systemd 核对主 PID，手动模式只查进程快照；稳定维护锁串行化独立命令与停机后的删除、升级。
+- `files.go`：版本顺序、安装记录和程序预备；更换 pending 前将入口恢复到已确认版本或移除首次安装入口，保证中断可恢复。
 - `conflict.go`：文件冲突携带固定路径与失败条件，保留错误分类，不输出文件内容或凭据。
 - `conflict_test.go`：旧格式、权限与入口冲突在停机前拒绝，并验证诊断区分原因、不暴露配置内容。
-- `account_linux.go`：从 sudo 发起者或 --run-as 选择已有用户；通过系统用户库取得主目录、登录 shell 和附加组，不创建账号。
-- `environment.go`：用实际 HOME 和 shell 生成启动环境与 systemd unit；配置允许工具变量，身份字段不可覆盖，参数逐层引用。
-- `upgrade.go`：校验新版本后停服并取得维护锁；重载成功才清除 pending，保留原启停状态与授权。
-- `upgrade_test.go`：验证准备失败不停止、服务状态保留、同包幂等和中断后恢复，不重复授权。
+- `account_linux.go`：选择 sudo 发起者或指定用户；取得主目录与组，按文件身份识别 tcsh 别名，安装前拒绝独立 BSD csh。
+- `environment.go`：为 CLI 与 systemd 生成同一登录调用；csh/tcsh 使用登录 argv0 和原始参数，配置中的身份字段不可覆盖。
+- `upgrade.go`：systemd 升级自动停启，手动实例须先退出；在维护锁内切换版本，保留身份、授权与失败检查点。
+- `upgrade_test.go`：验证准备失败、服务状态保留、同包幂等与换包重试，包括同版本不同摘要和再次中断，不重复授权。
 - `uninstall_test.go`：自动停服、首次授权失败清理、重复卸载、并发命令互斥及跨链接目录边界。
-- `system_linux.go`：子进程降到选定 UID/GID 及附加组后加载登录环境；status 不重复执行 profile，授权前导文本与 JSON 事件分开。
-- `system_other.go`：非 Linux 的安装入口明确返回不支持，普通运行命令不受影响。
+- `system_linux.go`：独立探测 systemd；账号命令与前台运行共用降权、登录环境和信号收尾，前台直接交接标准输入输出。
+- `system_other.go`：非 Linux 拒绝安装、服务探测及安装版前台入口，普通运行命令不受影响。
 - `owner_unix.go`：按 stat 的 UID/GID 校验管理员文件与服务目录归属。
 - `owner_windows.go`：Windows 不接受 Linux 文件归属检查，安装入口直接拒绝。
 - `deployment_test.go`：隔离目录与模拟系统监督验证安装、重复执行、冲突、恢复及卸载保留。
-- `account_linux_test.go`：验证 sudo 用户选择、显式账号、root 拒绝和归属冲突。
-- `environment_test.go`：验证用户主目录、工具变量、服务文件权限及 shell 参数不被解释。
+- `account_linux_test.go`：验证用户选择和归属；tcsh 的软、硬链接别名可用，BSD csh 提前拒绝。
+- `environment_test.go`：验证环境与文件权限；真实 tcsh 及 csh 别名读取隔离 profile，特殊字符、空参数和换行原样交付。
 
 账号数据仍由 installation 保存，OAuth 仍由 identity 实现。
 本模块只编排现有 login、status、serve、logout，不新增常驻管理协议。
-systemd 使用系统服务持续运行；任务权限与选定用户相同，不复制 SSH 临时环境。
+systemd 使用系统服务持续运行；无 systemd 时由用户明确前台启动。两种方式均使用选定用户的权限，不复制 SSH 临时环境。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
