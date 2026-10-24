@@ -34,6 +34,8 @@ func (a *App) registerAuth() {
 		for _, changed := range a.onCredentialsChanged {
 			changed()
 		}
+		// 账号已退出：在线客户端（尤其是设计能力进程）要丢掉按旧身份拿到的 token 与目录
+		a.broadcast("_monkeyai/auth/changed", map[string]any{})
 		return map[string]any{}, nil
 	})
 	a.withParams("_monkeyai/auth/credentials", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
@@ -80,6 +82,9 @@ func (a *App) registerAuth() {
 		for _, changed := range a.onCredentialsChanged {
 			changed()
 		}
+		// 换上新身份后要通知在线客户端：设计能力进程据此丢弃旧账号的 respub token 与目录快照，
+		// 否则会继续拿旧 token 访问 hub，直到 token 过期或重启客户端。
+		a.broadcast("_monkeyai/auth/changed", map[string]any{})
 		a.mu.Lock()
 		a.closing = false
 		a.mu.Unlock()

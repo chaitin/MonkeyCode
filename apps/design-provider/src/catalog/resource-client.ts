@@ -1,21 +1,31 @@
 /**
  * [INPUT]: 依赖协议类型与显式注入的传输（config/token/本机桥接/hub）。
- * [OUTPUT]: 提供双源（respub、monkeyai）快照、列表、详情、下载、媒体与 taxonomy，并严格校验版本与摘要。
+ * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；respub 探测失败后按退避自动重试。
  * [POS]: design-provider 的远程资源客户端；网络与身份全部由调用方注入，不读全局配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { DEFAULT_RESPUB_BASE_URL } from '../config.ts'
+import { DEFAULT_OHMYINSPIRE_BASE_URL, DEFAULT_RESPUB_BASE_URL } from '../config.ts'
 import { errorDetail } from '../errors.ts'
 import type {
   DesignCatalogItem, DesignFileRef, DesignResourceKind, DesignResourceRef, DesignResourceSnapshot,
   DesignResourcesConfig, DesignShortToken, DesignSourceKind, DesignTaxonomy, DesignTaxonomyTerm,
 } from '@monkeyai/protocol'
 
+/** 匿名目录没有发布者，固定值只用于物化目录名与清单，不参与校验。 */
+const ANONYMOUS_PUBLISHER = 'ohmyinspire'
 const DIGEST = /^sha256:[a-f0-9]{64}$/
+const BARE_DIGEST = /^[a-f0-9]{64}$/
 const REVISION = /^[a-f0-9]{64}$/
+/** 匿名公开目录的快照身份，直接作为 ref.version 使用。 */
+const ASSET_SNAPSHOT = /^asset-snapshot:[a-f0-9]{64}$/
+/** 匿名目录的封面图放在对象存储上，既不在 API base 下也不是我们自己的 origin。 */
+const ANONYMOUS_MEDIA_HOSTS = new Set(['storage.baizhi.cloud'])
 const LIST_TIMEOUT = 20_000
 const ZIP_TIMEOUT = 60_000
 const MEDIA_TIMEOUT = 15_000
+/** 云端探测失败后的退避重试：2s、4s、8s……最长一分钟，成功前持续重试。 */
+const RESPUB_RETRY_BASE_MS = 2_000
+const RESPUB_RETRY_MAX_MS = 60_000
 
 export type DesignResourceErrorCode =
   | 'invalid_argument' | 'unauthorized' | 'forbidden' | 'snapshot_not_found' | 'resource_not_found'
@@ -43,6 +53,8 @@ export interface ResourceTransport {
   monkeyAI(path: string, init?: DesignFetchInit): Promise<Response>
   /** hub 请求：完整 URL；Authorization 由本客户端加 */
   remote(url: string, init?: DesignFetchInit): Promise<Response>
+  /** 账号或凭据切换：丢弃进程内存里的 config 与 token 缓存；实现可省略 */
+  reset?(): void
 }
 
 export interface ListParams {
@@ -72,7 +84,9 @@ export interface DesignResourceClient {
   /** 媒体地址是否位于某个已配置来源的 base 之下 */
   isTrustedUrl(url: string): Promise<boolean>
   /** 哪些来源当前真正可用；都不可用时调用方应直接提示，而不是发请求 */
-  available(): Promise<{ respub: boolean; monkeyai: boolean; bundled?: boolean }>
+  available(): Promise<{ respub: boolean; monkeyai: boolean; ohmyinspire?: boolean; bundled?: boolean }>
+  /** 账号或凭据切换：丢弃 config、快照与探测结论，下次请求用新身份重新获取；实现可省略 */
+  reset?(): void
 }
 
 /** 没有任何可用来源时统一用这个原因码；界面据此提示「未配置可用设计资源服务器」。 */
@@ -88,8 +102,12 @@ export interface ResourceClientOptions {
    * 只有显式传入（debug 联调）才覆盖。
    */
   respubBaseUrl?: string
+  /** 匿名公开目录的完整 base；缺省用内置常量，测试可覆盖 */
+  ohmyinspireBaseUrl?: string
   /** 云端不可用、改走服务端目录时的诊断出口；缺省不输出 */
   note?(line: string): void
+  /** 测试注入的时钟；缺省用 Date.now */
+  now?(): number
 }
 
 /**
@@ -99,8 +117,29 @@ export interface ResourceClientOptions {
  */
 function canUseServerCatalog(error: unknown): boolean {
   if (error instanceof DesignResourceError) return true
-  const message = error instanceof Error ? error.message : String(error)
-  return !/design_unauthorized|unauthorized|forbidden/i.test(message)
+  // ACP 的报错文案固定是 "Invalid request"，真正的码在 data.reason 里，必须走 errorDetail。
+  return !/design_unauthorized|design_forbidden|unauthorized|forbidden/i.test(errorDetail(error))
+}
+
+/**
+ * 取 token 这一步失败。签不出来可能是未登录，也可能是服务端缺签发配置（design_unavailable），
+ * 两种都意味着这一轮拿不到 hub 凭据，必须与「hub 拒绝凭据」区别对待才能触发匿名目录。
+ */
+class TokenUnavailable extends Error {
+  readonly original: unknown
+
+  constructor(original: unknown) {
+    super('design_token_unavailable')
+    this.name = 'TokenUnavailable'
+    this.original = original
+  }
+}
+
+/** 凭据类失败：token 签不出来，或 hub 明确不认这把 token。只有这类失败才转匿名公开目录。 */
+function isCredentialFailure(error: unknown): boolean {
+  if (error instanceof TokenUnavailable) return true
+  if (error instanceof DesignResourceError) return error.code === 'unauthorized' || error.code === 'forbidden'
+  return !canUseServerCatalog(error)
 }
 
 export function createResourceClient(transport: ResourceTransport, options: ResourceClientOptions = {}): DesignResourceClient {
@@ -108,32 +147,49 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
   let config: DesignResourcesConfig | null = null
   const snapshots = new Map<DesignSourceKind, DesignResourceSnapshot>()
   const respubBase = options.respubBaseUrl ? normalizeBase(options.respubBaseUrl) : DEFAULT_RESPUB_BASE_URL
-  /** 云端探测结论；'ok' 之后不再探测，'unavailable' 之后走服务端快照。 */
+  const ohmyinspireBase = options.ohmyinspireBaseUrl ? normalizeBase(options.ohmyinspireBaseUrl) : DEFAULT_OHMYINSPIRE_BASE_URL
+  const now = options.now ?? Date.now
+  /** 云端探测结论；'ok' 之后不再探测，'unavailable' 期间按退避继续重试。 */
   let respubProbe: 'ok' | 'unavailable' | undefined
+  /** 下一次允许重新探测云端的时间；直接调用 ensureSnapshot 的路径仍按探测结论短路。 */
+  let respubRetryAt = 0
+  let respubFailures = 0
+  /** 匿名目录探测结论；只在 hub 凭据不可用时才会用到，失败后同样退避。 */
+  let anonymousProbe: 'ok' | 'unavailable' | undefined
+  let anonymousRetryAt = 0
+  let anonymousFailures = 0
+  /** 账号切换代次：作废期间在途请求的结果，避免旧身份的 config 或快照回填缓存。 */
+  let generation = 0
 
   const currentConfig = async (refresh = false): Promise<DesignResourcesConfig> => {
     if (config && !refresh) return config
-    config = await transport.config()
-    return config
+    const started = generation
+    const value = await transport.config()
+    if (generation === started) config = value
+    return value
   }
 
-  /** 来源是否可用：云端看探测结论；本地需要快照已导入。 */
+  /** 来源是否可用：云端看探测结论；匿名源看自己的探测结论；本地需要快照已导入。 */
   const usable = (value: DesignResourcesConfig, source: DesignSourceKind): boolean => source === 'respub'
     ? respubProbe !== 'unavailable'
-    : Boolean(value.monkeyai.base_url && value.monkeyai.available && value.monkeyai.snapshot)
+    : source === 'ohmyinspire'
+      ? anonymousProbe !== 'unavailable'
+      : Boolean(value.monkeyai.base_url && value.monkeyai.available && value.monkeyai.snapshot)
 
   const base = async (source: DesignSourceKind): Promise<string> => {
     if (source === 'respub') {
       if (respubProbe === 'unavailable') throw notConfigured()
       return respubBase
     }
+    if (source === 'ohmyinspire') return ohmyinspireBase
     const value = await currentConfig()
     if (!usable(value, source)) throw notConfigured()
     return normalizeBase(value.monkeyai.base_url)
   }
 
   const publisher = async (source: DesignSourceKind): Promise<string> => {
-    if (source === 'respub') throw new DesignResourceError('invalid_response', 0, '云端发布者来自快照响应')
+    // 匿名目录没有发布者概念，只有服务端快照需要与 config 声明的那一份核对。
+    if (source !== 'monkeyai') throw new DesignResourceError('invalid_response', 0, '云端发布者来自快照响应')
     const value = await currentConfig()
     const id = value.monkeyai.snapshot?.publisher_id
     if (!id) throw new DesignResourceError('unavailable', 0, '设计资源配置缺少发布者')
@@ -147,9 +203,19 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     if (source === 'monkeyai') {
       return transport.monkeyAI(suffix, { signal, headers: { Accept: 'application/json' }, redirect: 'error', attempt: 1 })
     }
+    // 匿名目录完全不带凭据：既不取 token，也不重试 401，避免把公共目录的限流当成登录问题。
+    if (source === 'ohmyinspire') {
+      return transport.remote(joinBase(await base(source), suffix), { signal, headers: { Accept: 'application/json' }, redirect: 'error', attempt: 1 })
+    }
     const target = joinBase(await base('respub'), suffix)
     const send = async (refresh: boolean) => {
-      const { token } = await transport.token('respub', refresh)
+      // 取 token 与发请求分开归类：token 拿不到要转匿名目录，hub 拒绝凭据才另外判。
+      let token: string
+      try {
+        ({ token } = await transport.token('respub', refresh))
+      } catch (error) {
+        throw new TokenUnavailable(error)
+      }
       return transport.remote(target, { signal, headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }, redirect: 'error', attempt: refresh ? 2 : 1 })
     }
     let response = await send(false)
@@ -177,8 +243,23 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
   const ensureSnapshot = async (source: DesignSourceKind): Promise<DesignResourceSnapshot> => {
     const cached = snapshots.get(source)
     if (cached) return cached
+    const started = generation
     // 先确认来源可用，避免对不可用来源发请求（例如本机桥接直接回 503）。
     await base(source)
+    // 匿名目录没有 /catalog/snapshot：身份只能从任意列表响应的 asset_snapshot_id 反推。
+    if (source === 'ohmyinspire') {
+      const page = await json(source, '/catalog/templates', new URLSearchParams({ page: '1', page_size: '1' }))
+      const assetSnapshotId = requiredString(page.asset_snapshot_id)
+      if (!ASSET_SNAPSHOT.test(assetSnapshotId)) throw new DesignResourceError('invalid_response', 200, '设计资源快照标识非法')
+      const anonymous: DesignResourceSnapshot = {
+        source: { kind: source, baseUrl: ohmyinspireBase, publisherId: ANONYMOUS_PUBLISHER },
+        assetSnapshotId,
+        schemaVersion: 1,
+        digestSchema: 'design-content-v1',
+      }
+      if (generation === started) snapshots.set(source, anonymous)
+      return anonymous
+    }
     const data = await json(source, '/catalog/snapshot', new URLSearchParams())
     const publisherId = requiredString(data.publisher_id)
     // 云端发布者以快照响应为准；本地必须是 config 声明的那一份。
@@ -198,14 +279,15 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       schemaVersion: 1,
       digestSchema: 'design-content-v1',
     }
-    snapshots.set(source, snapshot)
+    if (generation === started) snapshots.set(source, snapshot)
     return snapshot
   }
 
-  const snapshotParameter = (snapshot: DesignResourceSnapshot): string =>
-    snapshot.source.kind === 'respub' ? `current:${snapshot.revision}` : `release:${snapshot.releaseId}`
+  const snapshotParameter = snapshotParameterOf
 
   const commonQuery = async (source: DesignSourceKind): Promise<URLSearchParams> => {
+    // 匿名目录是公开只读目录：没有 snapshot/publisher 参数，带上会被服务端忽略，不如不发。
+    if (source === 'ohmyinspire') return new URLSearchParams()
     const snapshot = await ensureSnapshot(source)
     return new URLSearchParams({ snapshot: snapshotParameter(snapshot), publisher_id: snapshot.source.publisherId })
   }
@@ -218,6 +300,30 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       return value.monkeyai.available && value.monkeyai.snapshot ? 'monkeyai' : null
     } catch {
       return null
+    }
+  }
+
+  /** 探测匿名公开目录：只有 hub 凭据不可用时才会走到这里。 */
+  const probeAnonymous = async (): Promise<boolean> => {
+    if (anonymousProbe === 'ok') return true
+    if (anonymousProbe === 'unavailable' && now() < anonymousRetryAt) return false
+    const started = generation
+    try {
+      await ensureSnapshot('ohmyinspire')
+      if (generation !== started) return false
+      if (anonymousFailures > 0) options.note?.(`design resources: anonymous catalog recovered after ${anonymousFailures} failure(s)`)
+      anonymousProbe = 'ok'
+      anonymousFailures = 0
+      anonymousRetryAt = 0
+      return true
+    } catch (error) {
+      if (generation !== started) return false
+      anonymousProbe = 'unavailable'
+      anonymousFailures += 1
+      const delay = Math.min(RESPUB_RETRY_MAX_MS, RESPUB_RETRY_BASE_MS * 2 ** (anonymousFailures - 1))
+      anonymousRetryAt = now() + delay
+      options.note?.(`design resources: anonymous catalog unavailable (${errorDetail(error)}); retry in ${Math.round(delay / 1000)}s`)
+      return false
     }
   }
 
@@ -274,6 +380,9 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       if (detailSource === 'monkeyai') {
         const relative = relativeToBase(await base('monkeyai'), url)
         response = await transport.monkeyAI(relative, { signal: combined, redirect: 'error', attempt: 1 })
+      } else if (detailSource === 'ohmyinspire') {
+        // 匿名目录的下载地址是站点根相对路径，按 origin 校验，不需要任何凭据。
+        response = await transport.remote(trustedOrigin(url, await base('ohmyinspire')), { signal: combined, redirect: 'error', attempt: 1 })
       } else {
         const target = trustedUrl(url, await base('respub'))
         const { token } = await transport.token('respub', false)
@@ -288,6 +397,8 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     },
 
     async media(source, ref, path, refresh = false) {
+      // 匿名目录没有媒体端点，图片地址就在站点根下；也没有短期 token 可发。
+      if (source === 'ohmyinspire') return { url: resolveAnonymousUrl(path, await base(source)), expiresAt: '' }
       const segment = ref.kind === 'style' ? 'style-assets' : 'previews'
       const snapshot = await ensureSnapshot(source)
       const suffix = `/catalog/${segment}/${encodeURIComponent(ref.id)}/${path.split('/').map(encodeURIComponent).join('/')}`
@@ -304,6 +415,13 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     async mediaUrl(value, refresh = false) {
       // 云端地址来自内置 base；本地地址需要 config，取不到就只试云端。
       const config = await currentConfig().catch(() => null)
+      // 匿名目录的图片不需要 token：站点内地址按 origin 放行，封面图在对象存储上。
+      if (anonymousProbe !== 'unavailable') {
+        try {
+          return { url: trustedOrigin(value, ohmyinspireBase), expiresAt: '' }
+        } catch { /* 不在匿名目录 origin 下，继续试其他来源 */ }
+        if (isAnonymousMediaHost(value)) return { url: value, expiresAt: '' }
+      }
       const sources: { base?: string | undefined; target: 'respub' | 'monkeyai-media' }[] = [
         { base: respubBase, target: 'respub' },
         { base: config?.monkeyai.base_url, target: 'monkeyai-media' },
@@ -324,18 +442,43 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     async available() {
       // 顺序固定：先拿服务端签发的 token 试内置 hub；hub 用不了才读 config 走服务端目录。
       if (respubProbe === 'ok') return { respub: true, monkeyai: false }
-      if (respubProbe === undefined) {
+      // 探测失败后按指数退避重试，最长 60 秒；旧实现把失败钉死在进程生命周期里，
+      // 服务端恢复后也只能重启客户端。冷却期内直接复用上一次的结论。
+      // 账号在探测途中切换时重新循环：这次结论属于旧身份，不能写回退避状态。
+      while (respubProbe === undefined || now() >= respubRetryAt) {
+        // ensureSnapshot 会先看 respubProbe，重试前必须暂时放回未探测状态。
+        respubProbe = undefined
+        const started = generation
         try {
           await ensureSnapshot('respub')
+          if (generation !== started) continue
           respubProbe = 'ok'
+          if (respubFailures > 0) options.note?.(`design resources: respub probe recovered after ${respubFailures} failure(s)`)
+          respubFailures = 0
+          respubRetryAt = 0
           return { respub: true, monkeyai: false }
         } catch (error) {
-          // 未登录/没有签发权限属于账号问题，直接上抛；hub 拒收 token 或签发失败则改用服务端目录。
-          if (!canUseServerCatalog(error)) throw error
+          if (generation !== started) continue
+          // TokenUnavailable 只是把「取 token 失败」标出来，对外的原因码仍是原始错误。
+          const failure = error instanceof TokenUnavailable ? error.original : error
+          const credential = isCredentialFailure(error)
           respubProbe = 'unavailable'
-          options.note?.(`design resources: respub unavailable (${errorDetail(error)}), using server catalog`)
+          respubFailures += 1
+          const delay = Math.min(RESPUB_RETRY_MAX_MS, RESPUB_RETRY_BASE_MS * 2 ** (respubFailures - 1))
+          respubRetryAt = now() + delay
+          options.note?.(`design resources: respub unavailable (${errorDetail(failure)}), ${credential ? 'trying the anonymous public catalog' : 'using server catalog'}; retry in ${Math.round(delay / 1000)}s`)
+          // 只有拿不到 hub 凭据才转匿名公开目录；网络、超时、5xx 与快照格式问题维持原顺序，直接回服务端快照。
+          if (!credential) {
+            if (!canUseServerCatalog(failure)) throw failure
+            continue
+          }
+          if (await probeAnonymous()) return { respub: false, ohmyinspire: true, monkeyai: false }
+          // 匿名目录也不可用时，账号问题仍要原样上抛，否则交给服务端目录。
+          if (!canUseServerCatalog(failure)) throw failure
         }
       }
+      // 冷却期复用上次结论：hub 因凭据问题不可用但匿名目录可用时，仍然要报出匿名源。
+      if (anonymousProbe === 'ok') return { respub: false, ohmyinspire: true, monkeyai: false }
       try {
         const value = await currentConfig()
         return { respub: false, monkeyai: usable(value, 'monkeyai') }
@@ -353,10 +496,20 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
           return true
         } catch { /* 继续尝试下一个来源 */ }
       }
+      // 匿名目录的预览图在站点根与对象存储上，两种情况都只校验 origin，不放开其他路径。
+      if (anonymousProbe !== 'unavailable') {
+        try {
+          trustedOrigin(value, ohmyinspireBase)
+          return true
+        } catch { /* 不是匿名目录地址 */ }
+        if (isAnonymousMediaHost(value)) return true
+      }
       return false
     },
 
     async taxonomy(source) {
+      // 匿名目录的 taxonomy 是另一套 primary/secondary 结构；本次不写适配，直接返回空词表。
+      if (source === 'ohmyinspire') return { modes: [], categories: [], mode_categories: [], resource_categories: [] }
       const data = await json(source, '/catalog/taxonomy', await commonQuery(source))
       return {
         modes: taxonomyTerms(data.modes),
@@ -364,6 +517,24 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
         mode_categories: pairs(data.mode_categories, 'mode_id', 'category_id') as DesignTaxonomy['mode_categories'],
         resource_categories: pairs(data.resource_categories, 'kind', 'id', 'mode_id', 'category_id') as DesignTaxonomy['resource_categories'],
       }
+    },
+
+    reset() {
+      // 换账号后旧 token 未必立即过期，继续用会读到上一个账号的目录：
+      // 这里连同探测结论、退避状态与快照一起清掉，下一次取源重新签发并重新探测。
+      // 代次让仍在途的旧身份请求回来后不再写回缓存。
+      generation += 1
+      const hadState = config !== null || snapshots.size > 0 || respubProbe !== undefined || anonymousProbe !== undefined
+      config = null
+      snapshots.clear()
+      respubProbe = undefined
+      respubFailures = 0
+      respubRetryAt = 0
+      anonymousProbe = undefined
+      anonymousFailures = 0
+      anonymousRetryAt = 0
+      transport.reset?.()
+      if (hadState) options.note?.('design resources: caches cleared after credentials change')
     },
   }
 }
@@ -385,8 +556,49 @@ function normalizeBase(raw: string): string {
   return parsed.origin + parsed.pathname.replace(/\/+$/, '')
 }
 
+function snapshotParameterOf(snapshot: DesignResourceSnapshot): string {
+  if (snapshot.source.kind === 'respub') return `current:${snapshot.revision}`
+  // 匿名目录已把上游 asset_snapshot_id 原样存进 ref.version，前后端都按它比对。
+  if (snapshot.source.kind === 'ohmyinspire') return snapshot.assetSnapshotId ?? ''
+  return `release:${snapshot.releaseId}`
+}
+
 function joinBase(base: string, suffix: string): string {
   return base + (suffix.startsWith('/') ? suffix : `/${suffix}`)
+}
+
+function normalizeContentDigest(value: unknown): string {
+  const raw = requiredString(value).trim()
+  if (DIGEST.test(raw)) return raw
+  // 匿名公开目录返回裸 64 位 hex，与其他来源统一成带前缀的形态。
+  const lowered = raw.toLowerCase()
+  if (BARE_DIGEST.test(lowered)) return `sha256:${lowered}`
+  throw new DesignResourceError('invalid_response', 200, '设计资源摘要格式非法')
+}
+
+/** 匿名目录的图片与下载地址是站点根相对路径，按 origin 解析而不是按 API base 拼。 */
+function resolveAnonymousUrl(value: string, base: string): string {
+  try {
+    return new URL(value, new URL(base).origin + '/').href
+  } catch {
+    return value
+  }
+}
+
+function isAnonymousMediaHost(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && !url.username && !url.password && ANONYMOUS_MEDIA_HOSTS.has(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+/** 只校验 origin：匿名目录的媒体挂在站点根，不受 API base 的路径前缀约束。 */
+function trustedOrigin(value: string, base: string): string {
+  const url = new URL(value)
+  if (url.origin !== new URL(base).origin || url.username || url.password) throw new DesignResourceError('invalid_argument', 0, '设计资源地址不受信任')
+  return url.href
 }
 
 function trustedUrl(value: string, base: string): string {
@@ -449,9 +661,8 @@ function files(value: unknown): DesignFileRef[] | undefined {
 function catalogItem(value: unknown, kind: DesignResourceKind, snapshot: DesignResourceSnapshot): DesignCatalogItem {
   if (!isRecord(value)) throw new DesignResourceError('invalid_response', 200, '设计资源条目格式异常')
   const id = requiredString(value.id)
-  const digest = requiredString(value.content_digest)
-  if (!DIGEST.test(digest)) throw new DesignResourceError('invalid_response', 200, '设计资源摘要格式非法')
-  const parameter = snapshot.source.kind === 'respub' ? `current:${snapshot.revision}` : `release:${snapshot.releaseId}`
+  const digest = normalizeContentDigest(value.content_digest)
+  const parameter = snapshotParameterOf(snapshot)
   const assetSnapshot = value.asset_snapshot_id
   if (assetSnapshot !== undefined && assetSnapshot !== null && assetSnapshot !== parameter) {
     throw new DesignResourceError('resource_version_mismatch', 409, '设计资源快照不一致')
@@ -460,10 +671,14 @@ function catalogItem(value: unknown, kind: DesignResourceKind, snapshot: DesignR
   const title = localized(value.localizedTitle, 'zh') || localized(value.localized_title, 'zh')
   const description = localized(value.localizedDescription, 'zh') || localized(value.localized_description, 'zh')
   const card = isRecord(value.card_preview) ? value.card_preview : undefined
-  const previewUrl = typeof value.preview_url === 'string' ? value.preview_url : typeof card?.poster_url === 'string' ? card.poster_url : undefined
-  const previewVideoUrl = typeof card?.video_url === 'string' ? card.video_url : undefined
+  // 风格条目在匿名公开目录里用嵌套 preview.url，模板用 preview_url 或 card_preview.poster_url。
+  const nested = isRecord(value.preview) ? value.preview : undefined
+  // 匿名目录的图片与下载地址是站点根相对路径，必须先补成绝对地址，否则调用方无法信任校验。
+  const absolute = (raw: string | undefined): string | undefined => raw === undefined ? undefined : snapshot.source.kind === 'ohmyinspire' ? resolveAnonymousUrl(raw, snapshot.source.baseUrl) : raw
+  const previewUrl = absolute(typeof value.preview_url === 'string' ? value.preview_url : typeof card?.poster_url === 'string' ? card.poster_url : typeof nested?.url === 'string' ? nested.url : undefined)
+  const previewVideoUrl = absolute(typeof card?.video_url === 'string' ? card.video_url : undefined)
   const download = isRecord(value.download) && typeof value.download.url === 'string' ? value.download.url : undefined
-  const downloadUrl = typeof value.download_url === 'string' ? value.download_url : download
+  const downloadUrl = absolute(typeof value.download_url === 'string' ? value.download_url : download)
   const label = localized(value.localizedLabel, 'zh') || localized(value.localized_label, 'zh')
   return {
     ref,

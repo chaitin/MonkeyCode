@@ -259,6 +259,15 @@ export class DesignCapability implements CapabilityProvider {
     this.bearer = randomBytes(32).toString('base64url')
   }
 
+  /**
+   * 账号或凭据切换：respub token、config 与目录快照都是按旧身份拿到的，必须整体作废。
+   * 下一次取源会用新 token 重新探测；旧 token 在有效期内仍然可用，不清就会继续读到上一个账号的目录。
+   */
+  credentialsChanged(): void {
+    this.resources.reset?.()
+    this.options.log('design resources: credentials changed, cached identity dropped')
+  }
+
   /** 新设计会话：校验选择、下载模板、建画布并写任务说明；补回负载的画布身份 */
   private async create(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
     const payload = (request.payload ?? {}) as DesignPayload
@@ -310,11 +319,14 @@ export class DesignCapability implements CapabilityProvider {
     return part.text
   }
 
-  /** respub 已配置则优先，其次本地；两者都不可用时用内置资源，不再发远程请求。 */
-  private async preferredSource(): Promise<'respub' | 'monkeyai' | 'bundled'> {
-    if (this.debug) return 'respub'
+  /**
+   * respub 已配置则优先；拿不到 hub 凭据时用匿名公开目录；其次本地快照，都不可用时用内置资源。
+   * debug 只覆盖 base 与本地签发 token，不跳过取源探测：base 配错时同样要降级，而不是整屏报错。
+   */
+  private async preferredSource(): Promise<'respub' | 'ohmyinspire' | 'monkeyai' | 'bundled'> {
     const available = await this.resources.available()
     if (available.respub) return 'respub'
+    if (available.ohmyinspire) return 'ohmyinspire'
     if (available.monkeyai) return 'monkeyai'
     return 'bundled'
   }

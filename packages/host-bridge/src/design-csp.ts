@@ -1,13 +1,15 @@
 /**
  * [INPUT]: 依赖 URL 与协议里的内置云端 base 常量。
- * [OUTPUT]: 生成 web 内容的响应头 CSP，静态放行内置 hub，并可按服务端配置追加设计资源 origin。
+ * [OUTPUT]: 生成 web 内容的响应头 CSP，静态放行内置 hub 与匿名公开目录，并可按服务端配置追加设计资源 origin。
  * [POS]: 宿主与测试共用的 CSP 组装；页面 meta CSP 已删除，避免两套策略取交集。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { DEFAULT_DESIGN_RESPUB_BASE_URL } from '@monkeyai/protocol'
+import { DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL, DEFAULT_DESIGN_RESPUB_BASE_URL } from '@monkeyai/protocol'
 
 /** 内置 hub 不依赖 config，因此它的 origin 必须静态放行，预览图才不会被 CSP 拦掉。 */
 const DEFAULT_DESIGN_ORIGIN = new URL(DEFAULT_DESIGN_RESPUB_BASE_URL).origin
+/** 匿名公开目录的模板预览挂在站点根上，同样不经过 config。 */
+const ANONYMOUS_DESIGN_ORIGIN = new URL(DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL).origin
 
 /** 设计资源来源 origin；只保留 http/https。 */
 export function designMediaCsp(origins: readonly string[]): string {
@@ -25,8 +27,8 @@ export function designMediaCsp(origins: readonly string[]): string {
     'script-src': ["'self'"],
     'style-src': ["'self'", "'unsafe-inline'", 'https://cdn.hailuoai.com'],
     'font-src': ["'self'", 'data:', 'https://cdn.hailuoai.com'],
-    'img-src': ["'self'", 'data:', 'blob:', 'http://localhost:*', 'http://127.0.0.1:*', 'https://cdn.hailuoai.com', 'https://storage.baizhi.cloud', DEFAULT_DESIGN_ORIGIN],
-    'media-src': ["'self'", 'blob:', 'http://localhost:*', 'http://127.0.0.1:*', 'https://storage.baizhi.cloud', DEFAULT_DESIGN_ORIGIN],
+    'img-src': ["'self'", 'data:', 'blob:', 'http://localhost:*', 'http://127.0.0.1:*', 'https://cdn.hailuoai.com', 'https://storage.baizhi.cloud', DEFAULT_DESIGN_ORIGIN, ANONYMOUS_DESIGN_ORIGIN],
+    'media-src': ["'self'", 'blob:', 'http://localhost:*', 'http://127.0.0.1:*', 'https://storage.baizhi.cloud', DEFAULT_DESIGN_ORIGIN, ANONYMOUS_DESIGN_ORIGIN],
     'connect-src': ["'self'", 'blob:', 'http://localhost:*', 'http://127.0.0.1:*', 'ws://localhost:*', 'ws://127.0.0.1:*', 'https://cdn.hailuoai.com', DEFAULT_DESIGN_ORIGIN],
   }
   return Object.entries(base).map(([directive, sources]) => {

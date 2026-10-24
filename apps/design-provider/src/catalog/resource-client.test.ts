@@ -23,8 +23,8 @@ function config(overrides: Partial<DesignResourcesConfig> = {}): DesignResources
 }
 
 /** 测试里云端 base 固定为 `base`，与内置常量解耦。 */
-function createClient(transport: ResourceTransport) {
-  return createResourceClient(transport, { respubBaseUrl: base })
+function createClient(transport: ResourceTransport, options: { now?(): number; note?(line: string): void } = {}) {
+  return createResourceClient(transport, { respubBaseUrl: base, ...options })
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -237,6 +237,110 @@ test('云端探测失败且本地不可用时，本地发请求被拒并返回 d
   // 本地快照未导入：不向桥接发请求
   await assert.rejects(client.snapshot('monkeyai'), (error: unknown) => error instanceof DesignResourceError && error.message === DESIGN_NOT_CONFIGURED)
   assert.deepEqual(rec.calls.filter(call => call.kind === 'monkeyai'), [])
+})
+
+test('云端探测失败后按退避自动重试，恢复后重新使用 hub', async () => {
+  let now = 1_000
+  let probes = 0
+  const notes: string[] = []
+  const rec = recorder({
+    config: config({ respub: null, monkeyai: { base_url: local, available: false, snapshot: null } }),
+    remote: () => jsonResponse(snapshotBody),
+    token: () => {
+      probes += 1
+      if (probes === 1) throw new Error('design_unavailable')
+      return jsonResponse({ token: 't', expires_at: '2030-01-01T00:00:00Z' })
+    },
+  })
+  const client = createClient(rec.transport, { now: () => now, note: line => notes.push(line) })
+  assert.deepEqual(await client.available(), { respub: false, monkeyai: false })
+  assert.equal(probes, 1)
+  assert.match(notes.join('\n'), /retry in 2s/)
+  // 退避未到期：不重复探测，直接复用上一次的结论
+  now += 1_999
+  assert.deepEqual(await client.available(), { respub: false, monkeyai: false })
+  assert.equal(probes, 1)
+  // 到期后自动重试签发 token；恢复成功就重新使用 hub
+  now += 1
+  assert.deepEqual(await client.available(), { respub: true, monkeyai: false })
+  assert.equal(probes, 2)
+  assert.match(notes.join('\n'), /respub probe recovered after 1 failure/)
+})
+
+test('云端持续失败时退避递增并封顶一分钟', async () => {
+  let now = 0
+  let probes = 0
+  const notes: string[] = []
+  const rec = recorder({
+    config: config({ respub: null, monkeyai: { base_url: local, available: false, snapshot: null } }),
+    token: () => { probes += 1; throw new Error('design_unavailable') },
+  })
+  const client = createClient(rec.transport, { now: () => now, note: line => notes.push(line) })
+  const delays = [2, 4, 8, 16, 32, 60, 60]
+  for (const seconds of delays) {
+    await client.available()
+    now += seconds * 1_000
+  }
+  assert.equal(probes, delays.length)
+  // 只看 respub 那行：取不到 token 时还会探测一次匿名公开目录，它有自己独立的退避日志。
+  const retries = notes.filter(line => line.includes('respub unavailable')).flatMap(line => /retry in (\d+)s/.exec(line)?.[1] ?? [])
+  assert.deepEqual(retries, delays.map(String))
+})
+
+test('账号切换后 reset 丢弃 token、config、快照与探测结论，下次用新身份重新取源', async () => {
+  const rec = recorder({ remote: (url) => jsonResponse(url.endsWith('/catalog/snapshot') ? snapshotBody : { items: [] }) })
+  const resets: string[] = []
+  const client = createClient({ ...rec.transport, reset: () => resets.push('transport') })
+  assert.deepEqual(await client.available(), { respub: true, monkeyai: false })
+  assert.equal(rec.tokens.length, 1)
+  const before = rec.calls.filter(call => call.kind === 'remote').length
+  // 快照已缓存：重复读取不再请求 hub
+  await client.snapshot('respub')
+  assert.equal(rec.calls.filter(call => call.kind === 'remote').length, before)
+
+  client.reset?.()
+  assert.deepEqual(resets, ['transport'])
+  // 探测结论与快照都清了：下次取源重新签发 token 并重新探测 hub
+  assert.deepEqual(await client.available(), { respub: true, monkeyai: false })
+  assert.equal(rec.tokens.length, 2)
+  assert.equal(rec.calls.filter(call => call.kind === 'remote').length, before + 1)
+})
+
+test('账号切换后 reset 也清掉退避冷却，立即用新身份重试', async () => {
+  let now = 0
+  let probes = 0
+  const rec = recorder({
+    config: config({ respub: null, monkeyai: { base_url: local, available: false, snapshot: null } }),
+    token: () => { probes += 1; throw new Error('design_unavailable') },
+  })
+  const client = createClient(rec.transport, { now: () => now })
+  await client.available()
+  assert.equal(probes, 1)
+  client.reset?.()
+  // 冷却期本来还没到（2 秒），reset 后应立刻重新探测
+  await client.available()
+  assert.equal(probes, 2)
+})
+
+test('切换账号时在途的旧身份探测结果不回填缓存', async () => {
+  let release: (() => void) | undefined
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const rec = recorder({
+    remote: async (url) => {
+      if (url.endsWith('/catalog/snapshot')) { await gate; return jsonResponse(snapshotBody) }
+      return jsonResponse({ items: [] })
+    },
+  })
+  const client = createClient(rec.transport)
+  const probing = client.available()
+  // 等旧身份真的发出探测请求后再切换账号
+  while (rec.tokens.length === 0) await new Promise(resolve => setTimeout(resolve, 1))
+  client.reset?.()
+  release?.()
+  assert.deepEqual(await probing, { respub: true, monkeyai: false })
+  // 作废的探测不写结论：按新身份重新签发 token 并重新探测
+  assert.equal(rec.tokens.length, 2)
+  assert.equal(rec.calls.filter(call => call.kind === 'remote' && call.url.endsWith('/catalog/snapshot')).length, 2)
 })
 
 test('云端不可用但本地快照可用时，回退到本地', async () => {

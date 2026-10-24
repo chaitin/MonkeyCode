@@ -2194,6 +2194,12 @@
       "direction": "runtime→client",
       "kind": "notification",
       "summary": "本机远程访问状态变化，宿主重新读取状态"
+    },
+    {
+      "name": "_monkeyai/auth/changed",
+      "direction": "runtime→client",
+      "kind": "notification",
+      "summary": "账号或凭据已切换：按旧身份派生的缓存（设计资源 token、config、快照）全部作废，下次请求用新身份重新获取"
     }
   ]
 }

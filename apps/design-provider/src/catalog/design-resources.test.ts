@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { materializeDesignSystem, materializeVisualStyle } from './design-resources.ts'
 import { initializeDesignTask } from '../task/task.ts'
-import { createFixtureResources, designSystemRef, styleRef as fixtureStyleRef } from '../../test/resource-fixtures.ts'
+import { createFixtureResources, designSystemRef, storedZip, styleRef as fixtureStyleRef } from '../../test/resource-fixtures.ts'
 
 const resources = createFixtureResources()
 
@@ -39,6 +39,31 @@ test('selected design system materializes the remote package', async t => {
   assert.match(readFileSync(join(root, resource.path, 'tokens.css'), 'utf8'), /:root/)
   assert.match(readFileSync(join(root, resource.path, 'components.html'), 'utf8'), /<html/i)
   await assert.rejects(materializeDesignSystem(root, { ...ref, digest: `sha256:${'0'.repeat(64)}` }, resources), /catalog_or_has_changed/)
+})
+
+test('design system packages published under design-system-<id>/ are flattened', async t => {
+  const root = temporary(t)
+  const ref = designSystemRef('apple')
+  // 上游（design-prompt）的包统一包一层 design-system-<id>/；物化后目录根必须就是包内容。
+  const wrapped = {
+    ...resources,
+    // 匿名公开目录的详情没有 files[] 清单，逐文件校验退化为路径安全校验。
+    async detail(_source: 'respub' | 'monkeyai' | 'ohmyinspire', kind: Parameters<typeof resources.detail>[1], id: string) {
+      return { ...await resources.detail('respub', kind, id), files: undefined }
+    },
+    async download() {
+      const files = {
+        [`design-system-${ref.id}/DESIGN.md`]: '# Design System Apple\n',
+        [`design-system-${ref.id}/tokens.css`]: ':root{--brand:#000}\n',
+        [`design-system-${ref.id}/components.html`]: '<html><body>apple</body></html>\n',
+      }
+      const archive = storedZip(files)
+      return { bytes: archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength) as ArrayBuffer }
+    },
+  }
+  const resource = await materializeDesignSystem(root, ref, wrapped)
+  assert.deepEqual(resource.files.sort(), ['DESIGN.md', 'components.html', 'tokens.css'])
+  assert.match(readFileSync(join(root, resource.path, 'tokens.css'), 'utf8'), /--brand/)
 })
 
 test('resource directory names lower-case before replacing and never produce Windows reserved names', async (t) => {

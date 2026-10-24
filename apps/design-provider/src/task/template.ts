@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import type { DesignTaskSelection } from '@monkeyai/protocol'
+import type { DesignSourceKind, DesignTaskSelection } from '@monkeyai/protocol'
 import type { DesignResourceClient } from '../catalog/resource-client.ts'
 import { readZip } from './zip.ts'
 
@@ -22,7 +22,7 @@ function safePath(path: string): string {
 }
 
 /** Prepare selected prototype or slide-deck resources before the first agent turn; never silently fall back to blank. */
-export async function prepareDesignTemplate(cwd: string, selection: DesignTaskSelection | undefined, resources: DesignResourceClient, resourceSource: 'respub' | 'monkeyai' = 'respub'): Promise<PreparedDesignTemplate | undefined> {
+export async function prepareDesignTemplate(cwd: string, selection: DesignTaskSelection | undefined, resources: DesignResourceClient, resourceSource: DesignSourceKind = 'respub'): Promise<PreparedDesignTemplate | undefined> {
   const ref = selection?.templateRef
   if ((selection?.designType !== 'prototype' && selection?.designType !== 'slide_deck') || !ref) return undefined
   const detail = await resources.detail(resourceSource, 'template', ref.id, ref.digest)

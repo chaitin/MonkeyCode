@@ -16,7 +16,7 @@
 - `configuration_revision.go`：解析配置写入的 expectedRevision；远程请求必须携带观察版本，比较由会话锁内执行。
 - `media_models_test.go`：真实远程 ACP 验证媒体选择的版本、权限、观察端广播、清除与持久恢复。
 - `configuration_revision_test.go`：实际 ACP 验证旧版本拒绝、模式同步到其他控制端及配置版本重启保留。
-- `auth.go`：账号退出与凭据重读；退出前限时撤销远程访问，新登录保持关闭；能力进程取得获准的模型调用凭据。
+- `auth.go`：账号退出与凭据重读；退出前限时撤销远程访问，新登录保持关闭；两条路径都清空按账号派生的缓存并广播 `_monkeyai/auth/changed`，让设计能力进程换用新身份重新签发 respub token；能力进程取得获准的模型调用凭据。
 - `remote.go`：装配远程 ACP、历史正文、上传与签名文件入口；按权限限制方法，本机宿主和能力凭据入口不可代理。
 - `remote_test.go`：经真实签名和 JSON-RPC 验证只读限制、能力角色拒绝、目标校验与撤销断连。
 - `remote_slow_reader_test.go`：阻塞远程观察者写入，验证会话锁和其他客户端的队列请求继续推进。

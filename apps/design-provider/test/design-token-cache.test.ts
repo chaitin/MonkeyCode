@@ -19,6 +19,47 @@ test('缓存的 token 已过期时不再拿来重试', async () => {
   await assert.rejects(transport.token('respub', true), /unexpected/)
 })
 
+test('切换账号后 reset 清空进程内的 token 缓存，下次重新签发', async () => {
+  let calls = 0
+  const transport = createDesignTransport({
+    request: async <T>(): Promise<T> => {
+      calls += 1
+      return { token: `token-${calls}`, expires_at: '2030-01-01T00:00:00Z' } as T
+    },
+    endpoint: () => null,
+    note: () => {},
+  })
+  assert.equal((await transport.token('respub', false)).token, 'token-1')
+  assert.equal((await transport.token('respub', false)).token, 'token-1')
+  assert.equal(calls, 1)
+  transport.reset?.()
+  assert.equal((await transport.token('respub', false)).token, 'token-2')
+  assert.equal(calls, 2)
+})
+
+test('切换账号时在途的旧身份 token 不写入缓存', async () => {
+  let release: (() => void) | undefined
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  let calls = 0
+  const transport = createDesignTransport({
+    request: async <T>(): Promise<T> => {
+      calls += 1
+      if (calls === 1) await gate
+      return { token: `token-${calls}`, expires_at: '2030-01-01T00:00:00Z' } as T
+    },
+    endpoint: () => null,
+    note: () => {},
+  })
+  const pending = transport.token('respub', false)
+  while (calls === 0) await new Promise(resolve => setTimeout(resolve, 1))
+  transport.reset?.()
+  release?.()
+  assert.equal((await pending).token, 'token-1')
+  // 在途结果属于上一个身份：不进缓存，下一次重新签发
+  assert.equal((await transport.token('respub', false)).token, 'token-2')
+  assert.equal(calls, 2)
+})
+
 test('token 流程有诊断日志，且不含 token 本身', async () => {
   const lines: string[] = []
   let calls = 0

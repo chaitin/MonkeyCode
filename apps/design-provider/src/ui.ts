@@ -80,12 +80,12 @@ export interface UiToolOptions {
   /** 用户自己配的 MCP 服务（判断 OhMyInspire 是否连着） */
   mcpServers(): Promise<McpServerSummary[]>
   resolveStyleChoice(sessionId: string): void
-  /** 双源设计资源目录 */
+  /** 多源设计资源目录（respub / 匿名公开目录 / 服务端快照）。 */
   catalog: DesignCatalogSource
   /** 设计资源客户端：风格/系统物化与媒体 token */
   resources: DesignResourceClient
-  /** 当前使用的资源来源：respub 已配置则优先，其次本地，都不可用时用内置资源 */
-  source: () => Promise<'respub' | 'monkeyai' | 'bundled'>
+  /** 当前使用的资源来源：respub 已配置则优先，凭据不可用时用匿名公开目录，其次本地快照，都不可用时用内置资源 */
+  source: () => Promise<'respub' | 'ohmyinspire' | 'monkeyai' | 'bundled'>
   /** 内置资源客户端；source 为 bundled 时使用 */
   bundled?: DesignResourceClient
 }
@@ -93,8 +93,8 @@ export interface UiToolOptions {
 /** 按来源挑客户端：内置资源不分 respub/本地，统一走 bundled 实例。 */
 function pickResources(
   options: { resources: DesignResourceClient; bundled?: DesignResourceClient },
-  origin: 'respub' | 'monkeyai' | 'bundled',
-): { client: DesignResourceClient; source: 'respub' | 'monkeyai' } {
+  origin: 'respub' | 'ohmyinspire' | 'monkeyai' | 'bundled',
+): { client: DesignResourceClient; source: 'respub' | 'ohmyinspire' | 'monkeyai' } {
   if (origin === 'bundled') {
     if (!options.bundled) throw RequestError.invalidParams({ reason: DESIGN_NOT_CONFIGURED })
     return { client: options.bundled, source: 'monkeyai' }

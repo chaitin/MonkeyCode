@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { DesignResourceRef } from '@monkeyai/protocol'
+import type { DesignResourceRef, DesignSourceKind } from '@monkeyai/protocol'
 import type { DesignResourceClient } from './resource-client.ts'
 import { readZip } from '../task/zip.ts'
 
@@ -57,7 +57,7 @@ function safeEntryPath(path: string): string {
   return path
 }
 
-export async function materializeVisualStyle(root: string, ref: DesignResourceRef, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub'): Promise<PreparedDesignResource> {
+export async function materializeVisualStyle(root: string, ref: DesignResourceRef, resources: DesignResourceClient, source: DesignSourceKind = 'respub'): Promise<PreparedDesignResource> {
   const detail = await resources.detail(source, 'style', ref.id, ref.digest)
   if (detail.ref.digest !== ref.digest) throw new Error('selected_visual_style_is_not_in_the_bundled_catalog_or_has_changed')
   const { directory, relative } = resourceRoot(root, 'styles', ref)
@@ -81,22 +81,26 @@ export async function materializeVisualStyle(root: string, ref: DesignResourceRe
   return { id: ref.id, path: relative.split('\\').join('/'), files: ['STYLE.md'] }
 }
 
-export async function materializeDesignSystem(root: string, ref: DesignResourceRef, resources: DesignResourceClient, source: 'respub' | 'monkeyai' = 'respub'): Promise<PreparedDesignResource> {
+export async function materializeDesignSystem(root: string, ref: DesignResourceRef, resources: DesignResourceClient, source: DesignSourceKind = 'respub'): Promise<PreparedDesignResource> {
   const detail = await resources.detail(source, 'design-system', ref.id, ref.digest)
   if (detail.ref.digest !== ref.digest) throw new Error('selected_design_system_is_not_in_the_bundled_catalog_or_has_changed')
   const archive = await resources.download(source, ref)
   if (archive.bytes.byteLength > MAX_SYSTEM_BYTES) throw new Error('design_system_package_too_large')
   const entries = readZip(Buffer.from(archive.bytes), { maxFiles: MAX_SYSTEM_FILES })
+  // 上游包会把内容放进 design-system-<id>/；全部条目同前缀时剥掉这一层，让目录根就是包内容。
+  const wrapper = `design-system-${ref.id}/`
+  const wrapped = entries.length > 0 && entries.every(entry => entry.name.startsWith(wrapper))
   const declared = new Map((detail.files ?? []).map(file => [safeEntryPath(file.path), file]))
   const { directory, relative } = resourceRoot(root, 'design-systems', ref)
   const written: string[] = []
   const seen = new Set<string>()
   for (const entry of entries) {
-    const name = safeEntryPath(entry.name)
+    const name = safeEntryPath(wrapped ? entry.name.slice(wrapper.length) : entry.name)
     const folded = name.normalize('NFC').toLowerCase()
     if (seen.has(folded)) throw new Error('设计资源包含重复文件路径')
     seen.add(folded)
-    const expected = declared.get(name)
+    // 清单里的路径可能带包装前缀，两种写法都认，摘要仍逐文件核对。
+    const expected = declared.get(name) ?? declared.get(entry.name)
     if (expected) {
       const actual = createHash('sha256').update(entry.data).digest('hex')
       if (`sha256:${actual}` !== expected.sha256 || entry.data.length !== expected.size) throw new Error('design_system_file_digest_mismatch')

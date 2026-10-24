@@ -125,7 +125,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
   let host!: CapabilityHost
   /** 起一个设计能力"进程"（新凭据、空内存）连到同一个 runtime；重启场景再调一次 */
   const launch = async () => {
-    const h2 = new CapabilityHost({ WebSocket, name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
+    const h2 = new CapabilityHost({ WebSocket, name: 'design-test', providers: [], onSessionDeleted: sessionId => design.sessions.forget(sessionId), onAuthChanged: () => design.credentialsChanged(), log: line => { logs.push(line); if (process.env.DESIGN_DEBUG) console.log(line) } })
     const d = new DesignCapability({ version: 'test', expertDir: EXPERT_DIR, request: (method, params) => h2.request(method, params), endpoint: () => endpoint, log: line => logs.push(line), ...(options.fetch ? { fetch: options.fetch } : {}), resources: options.resources ?? createFixtureResources() })
     await d.start()
     h2.addProvider(d)
@@ -225,6 +225,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     profileDir: rt.profileDir,
     workspace: rt.workspace,
     endpoint,
+    serverUrl: cp.url,
     runtime: rt,
     engineLog,
     client,

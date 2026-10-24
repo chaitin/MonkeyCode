@@ -565,7 +565,7 @@ export type DesignSourceKind = 'respub' | 'monkeyai'
 规则：
 
 1. 默认先向服务端要短期 token（固定控制面路径），用它探测内置 respub base。
-2. 连接失败、超时、5xx、404、401/403 或其他「hub 用不了」的原因：才读取 `config`，改用 `monkeyai.base_url` 与服务端快照。
+2. 连接失败、超时、5xx、404、401/403 或其他「hub 用不了」的原因：才读取 `config`，改用 `monkeyai.base_url` 与服务端快照。这个结论不能固定到进程生命周期：探测失败后按 2s、4s、8s、16s、32s 递增并封顶 60s 自动重试，成功前持续重试；冷却期内复用上一次结论，避免每次打开目录都重复打签发接口。
 3. 签发 token 本身返回未登录/无权限（ACP `design_unauthorized`）：直接失败，继续请求本地也只会得到同样的鉴权错误。
 4. hub 对已签发的 token 返回 403：属于「hub 用不了」，按第 2 条改用服务端目录；只有服务端目录也不可用时才向用户报错。
 5. 404/409：不自动替换资源，要求用户重新选择。
@@ -945,6 +945,7 @@ export function withMediaToken(value: string, token: string): string {
 - 生成的 CSP 不得包含带 token 的 URL，只包含 origin。
 - 删除 meta CSP 后必须补一个回归测试，确认远程媒体在该页面确实可加载，避免“两个策略打架”或“完全没策略”两种错误。
 
+
 ---
 
 ## 10. 内置资源的处理
@@ -1038,7 +1039,9 @@ export function withMediaToken(value: string, token: string): string {
 - 403 不刷新、不重试、不回退。
 - 并发 10 个 401 只触发一次刷新（singleflight）。
 - 切换账号或服务端后旧刷新结果被丢弃。
+- 切换账号时 runtime 广播 `_monkeyai/auth/changed`；design-provider 清空进程内的 config、token、快照与探测结论，下一次取源用新身份重新签发 respub token，不沿用旧账号仍在有效期内的 token。切账号若直接停掉旧 runtime 再起新进程，设计进程不会收到这条广播，改为在宿主交来的 runtime 端点（地址或 token）变化时同样清空。
 - 刷新失败且旧 token 已过期时返回鉴权错误，不重试。
+- 取源探测失败按指数退避自动重试（封顶 60s）；成功前不把 unavailable 结论固定到进程生命周期。
 - 日志和持久数据中不出现 token。
 
 ### 12.7 Web
@@ -1103,3 +1106,22 @@ pnpm contract
 | 物化报 `invalid_id` | 目录名直接用了带点号/冒号的 ID | 用第 8 节 safe-slug + hash24 |
 | 切换账号后看到旧资源 | 缓存未按账号/来源隔离 | 切换时清空 config/token/目录缓存 |
 | 旧会话打不开 | 旧 ref 缺少 publisherId 被拒绝 | 读取时补当前 source publisher，保持向后兼容 |
+---
+
+## 16. 匿名公开目录兜底（design-prompt）
+
+拿不到 hub 凭据时，客户端先用匿名公开目录，再回退服务端快照与内置资源。
+
+- 触发条件只有两类：取 hub token 失败（`transport.token()` 抛错，无论原因是 `design_unauthorized` 还是服务端缺签发配置的 `design_unavailable`），或 hub 对现有 token 明确回 401/403。网络、超时、5xx、非 JSON 一律不触发，维持原有的服务端快照顺序。
+- 判断发生在取 token 这一步：把它与随后的 hub 请求分开归类，否则 `design_unavailable` 会被当成普通不可用而绕过匿名目录。
+- 来源标识是第三个 `DesignSourceKind`：`ohmyinspire`；界面角标按「正在使用 OhMyInspire 的公开设计资源」展示。
+- base 是内置常量 `DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL`（`https://design-prompt.app.baizhi.cloud/openapi/v1`），匿名访问，不带 `Authorization`。
+- 没有 `/catalog/snapshot`：快照身份取任意列表响应的 `asset_snapshot_id`，原样作为 `ref.version`；`DesignResourceSnapshot.assetSnapshotId` 保存它。
+- 列表与详情不传 `snapshot` / `publisher_id`。`content_digest` 是裸 64 位 hex，客户端归一成 `sha256:<hex>`；详情返回的 `files[].sha256` 本来就是裸 hex，现有逐文件校验已兼容。
+- 预览与下载地址是站点根相对路径（模板 `/gpt-image-2/...`、下载 `/openapi/v1/catalog/templates/<id>/download`），按 origin 补全后才做信任校验；封面图在 `storage.baizhi.cloud`。
+- 没有媒体端点，也没有短期 token：`mediaUrl` 只校验 origin，`media` 直接按 origin 解析路径。
+- 没有 taxonomy：`taxonomy('ohmyinspire')` 返回空词表，不做 `primary/secondary` 适配。
+- 设计系统包带 `design-system-<id>/` 包装层，物化时剥掉，保证目录根就是 `DESIGN.md` / `tokens.css` / `components.html`。
+- 模板包与响应层一致：ZIP 内是 `catalog-template-<id>/`，沿用现有的前缀剥离；匿名下载没有 `ETag`，跳过容器比对，仍逐文件与业务摘要校验。
+- CSP 静态放行 `https://design-prompt.app.baizhi.cloud` 的 img/media，不放开脚本与 `default-src`。
+
