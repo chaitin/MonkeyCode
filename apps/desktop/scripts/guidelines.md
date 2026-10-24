@@ -37,9 +37,9 @@
 - `remote-files-smoke.mjs`：真实 Electron 文件网络回归；服务只开放带 ticket 的 /api/v1 代理，验证中文路径、预览、下载、HEAD、Range、Cookie 隔离、拒绝重定向及失败诊断。
 - `file-link-requests.test.mjs`：原生预览链接请求的关联、容量、超时、取消与窗口失效回归。
 - `html-resources.test.mjs`：产物目录、编码路径、资源类型、来源与预览关闭的边界回归。
-- `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
+- `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 验证父子代理共享页面授权，ToolSearch 加载截图工具，图片进入模型、回执及产物独立且宿主凭据不落盘；可指定测试引擎二进制。
 - `browser-capability.test.mjs`：验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
-- `browser-control.test.mjs`：验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数；内置页无扩展也可发现/操作，沿用会话隔离、工具开关、暂停/恢复及持久回执去重；检索/打开不可绕过暂停、接管、未知结果和撤权，与点击共用页面队列，独立后台页不被误拦；覆盖路径上传的成功、确定失败和结果未知生命周期，大段填写、长期授权与弹窗处理后的观察恢复，用户暂停不能被 Agent 解除。
+- `browser-control.test.mjs`：验证父子代理共享页面与实时授权、独立回执产物及串行队列；验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数；内置页无扩展也可发现/操作，沿用会话隔离、工具开关、暂停/恢复及持久回执去重；检索/打开不可绕过暂停、接管、未知结果和撤权，与点击共用页面队列，独立后台页不被误拦；覆盖路径上传的成功、确定失败和结果未知生命周期，大段填写、长期授权与弹窗处理后的观察恢复，用户暂停不能被 Agent 解除。
 - `browser-embedded-focus.test.mjs`：CDP 命令挂起时模拟真实鼠标、按键及离开/返回窗口，验证旧焦点补偿不会覆盖新用户意图或重复聚焦聊天框。
 - `browser-embedded-smoke.mjs`：`--focus` 使用可见临时窗口验证原生焦点、延迟导航及其他窗口前台；默认真实 Electron 加载内置浏览器与共享 CDP 执行器，验证后台发现、密码填写、原生弹窗与 opener、关闭、frame、截图及撤权；只用临时 profile 和本机网页。
 - `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、三种搜索引擎与长查询、会话隔离及成功/失败后不自动收起；真实页面访问守卫必须在呈现/导航/读取之前执行，每条查询重新取得访问权。
