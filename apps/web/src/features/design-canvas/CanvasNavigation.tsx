@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type Re
 import type { CanvasNode } from '@monkeyai/protocol'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'
 
+import { ExpandableIconButton } from '@/shared/ui/ExpandableIconButton'
 import { CanvasSettingsButton, CanvasSettingsPanel } from './CanvasSettings'
 import { bounds, fitSessionView, fitWebPageView, hitMinimapNode, nodeBounds, type Point, type Rect, type ViewportInsets } from './navigation-geometry'
 import type { CanvasAppearance } from './canvas-appearance'
@@ -130,9 +131,9 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitR
   return <div className={`design-canvas-navigation${settings ? ' is-settings-open' : ''}`} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
     <div className="design-canvas-navigation-bar" role="toolbar" aria-label="画布导航">
       <CanvasSettingsButton open={settings} onToggle={() => setSettings(value => !value)} />
-      <button type="button" title="小地图" aria-label="小地图" aria-expanded={open} aria-controls={mapId} aria-pressed={open} onClick={() => setOpen(!open)}>
+      <ExpandableIconButton label="小地图" aria-label="小地图" aria-expanded={open} aria-controls={mapId} aria-pressed={open} onClick={() => setOpen(!open)}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15" /></svg>
-      </button>
+      </ExpandableIconButton>
       <DropdownMenu>
         <DropdownMenuTrigger className="design-navigation-zoom" aria-label={`缩放，当前 ${zoomPercent}%`}>
           <span>{zoomPercent}%</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>

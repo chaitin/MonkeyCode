@@ -226,24 +226,15 @@
   background: transparent;
 }
 .design-surface-switch .design-surface-navigation .design-surface-button {
-  width: 28px;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 28px;
   height: 28px;
-  padding: 0;
+  padding: 0 6.5px;
   border-radius: 10px;
   background: color-mix(in oklab, var(--foreground) 6%, var(--background));
   color: color-mix(in oklab, var(--foreground) 46%, var(--background));
   box-shadow: none;
-}
-.design-surface-switch .design-surface-navigation .design-surface-button span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 }
 .design-surface-switch .design-surface-navigation .design-surface-button svg {
   width: 15px;
@@ -977,13 +968,14 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 }
 .design-canvas-navigation-bar button {
   display: inline-flex;
-  width: 28px;
+  box-sizing: border-box;
+  width: auto;
   height: 28px;
   min-width: 28px;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 0;
+  gap: 0;
+  padding: 0 6.5px;
   border: 0;
   border-radius: 10px;
   background: color-mix(in oklab, var(--foreground) 6%, var(--background));
@@ -1004,6 +996,8 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 }
 .design-canvas-navigation-bar button.design-navigation-zoom {
   width: auto;
+  min-width: 0;
+  gap: 4px;
   padding: 0 8px;
 }
 .design-canvas-navigation button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }

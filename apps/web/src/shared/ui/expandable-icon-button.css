@@ -1,0 +1,91 @@
+/* 收起时文字宽度为 0，按钮保持图标尺寸；悬浮或键盘焦点才把这一格撑开。 */
+.expandable-icon-button {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 28px;
+  max-width: 100%;
+  gap: 0;
+  padding-inline: 6.5px;
+  overflow: hidden;
+}
+
+.expandable-icon-button > svg {
+  flex: none;
+}
+
+.expandable-icon-label {
+  display: grid;
+  flex: none;
+  grid-template-columns: 0fr;
+  min-width: 0;
+  transition: grid-template-columns 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.expandable-icon-label > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 6px;
+  color: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  filter: blur(4px);
+  transition: opacity 180ms ease 40ms, filter 220ms ease;
+}
+
+.expandable-icon-button:is(:hover, :focus-visible) .expandable-icon-label,
+.expandable-icon-tip:is(:hover, :focus-within) .expandable-icon-label {
+  grid-template-columns: 1fr;
+}
+
+.expandable-icon-button:is(:hover, :focus-visible) .expandable-icon-label > span,
+.expandable-icon-tip:is(:hover, :focus-within) .expandable-icon-label > span {
+  opacity: 1;
+  filter: blur(0);
+}
+
+.expandable-icon-tip {
+  display: inline-flex;
+  flex: none;
+  min-width: 0;
+}
+
+.expandable-icon-tip > .expandable-icon-button:disabled {
+  pointer-events: none;
+}
+
+/* 画布浮层原来把按钮里的文字裁成 1px，必须压过那条规则，否则展开后仍然看不见。 */
+.design-surface-switch .design-surface-navigation .design-surface-button.expandable-icon-button,
+.design-surface-navigation .design-surface-button.expandable-icon-button,
+.design-canvas-navigation-bar button.expandable-icon-button {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 28px;
+  height: 28px;
+  gap: 0;
+  padding: 0 6.5px;
+  overflow: hidden;
+}
+
+.design-surface-switch .design-surface-navigation .design-surface-button.expandable-icon-button .expandable-icon-label,
+.design-surface-switch .design-surface-navigation .design-surface-button.expandable-icon-button .expandable-icon-label > span,
+.design-surface-navigation .design-surface-button.expandable-icon-button .expandable-icon-label,
+.design-surface-navigation .design-surface-button.expandable-icon-button .expandable-icon-label > span {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  clip: auto;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .expandable-icon-label,
+  .expandable-icon-label > span {
+    transition: none;
+    filter: none;
+  }
+}

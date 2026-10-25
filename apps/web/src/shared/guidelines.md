@@ -6,6 +6,7 @@
 
 - `select-scope.ts`：记住最后一次点进的对话、输入框、预览、画布、侧栏、工程面板或弹窗，让全选只覆盖该区域里可选择的正文；点进预览后再全选会收起区域外输入框的选区。点在区域外不改范围，正在编辑的输入框不被抢走。
 - `delivery-preview.ts`：画布与工作区导航共用的交付预览操作类型。
+- `ui/ExpandableIconButton.tsx` 与 `ui/expandable-icon-button.css`：画布左上角和右上角图标按钮共用；鼠标或键盘停在哪个按钮，哪个按钮向右展开自己的文字。点击仍执行原动作。只有传入的原因和按钮名不同时，才在上方保留悬浮提示。
 - `ui/ColorField.tsx` 与 `ui/color-field.css`：设置、画布及媒体属性统一使用完整 beUI 调色盘，包含色域、色相、可选透明度、屏幕取色、HEX/RGB/HSL 与常用色；实时预览和单次提交分开，撤销事务由调用方提供，原生顶层面板可指定挂载容器。
 - `ui/SelectField.tsx`：受控下拉与分组/字体预览；portalContainer 可指定原生顶层面板内的菜单挂载位置，默认 body，事件不外泄到画布。
 - `ui/ZoomViewer.tsx`：图片附件、背景图片和 Mermaid 共用的弹窗缩放查看器；适应窗口、缩放与拖动平移，非 Tab/Escape 按键只在查看器内处理，不触发后方画布操作。

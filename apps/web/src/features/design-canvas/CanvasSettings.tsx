@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { ExpandableIconButton } from '@/shared/ui/ExpandableIconButton'
 import { CANVAS_COOL, CANVAS_EXTRA_COLORS, CANVAS_WARM, resolvedCanvasColor, type CanvasAppearance, type CanvasPattern, type CanvasTone } from './canvas-appearance'
 
 const patterns: Array<{ id: CanvasPattern; label: string }> = [
@@ -17,9 +18,9 @@ function Check() {
 }
 
 export function CanvasSettingsButton({ open, onToggle }: { open: boolean; onToggle(): void }) {
-  return <button type="button" aria-label="画布设置" title="画布设置" aria-pressed={open} aria-haspopup="dialog" onClick={onToggle}>
+  return <ExpandableIconButton label="画布设置" aria-label="画布设置" aria-pressed={open} aria-haspopup="dialog" onClick={onToggle}>
     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>
-  </button>
+  </ExpandableIconButton>
 }
 
 export function CanvasSettingsPanel({ appearance, onChange, onClose }: {
