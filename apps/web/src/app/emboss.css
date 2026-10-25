@@ -486,6 +486,13 @@
 :root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]) .composer-toolbar{
   padding-inline: 18px;
 }
+/* 22px 圆角里，12px 顶距会把首字压进左上角。顶距让出圆角，左边和工具栏对齐。 */
+:root[data-theme='century-blue'] .conversation-composer:not([data-canvas-layout]) .composer-input,
+:root[data-theme='textured-gray'] .conversation-composer:not([data-canvas-layout]) .composer-input{
+  padding-top: 20px;
+  padding-left: 20px;
+  min-height: calc(var(--composer-input-rows, 2) * 1lh + var(--composer-input-padding) + 20px);
+}
 
 :root[data-theme='century-blue'] html .new-session-entry .composer-toolbar,
 :root[data-theme='textured-gray'] html .new-session-entry .composer-toolbar{
