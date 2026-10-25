@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { ColorField } from '@/shared/ui/ColorField'
 import { ExpandableIconButton } from '@/shared/ui/ExpandableIconButton'
 import { CANVAS_COOL, CANVAS_EXTRA_COLORS, CANVAS_WARM, resolvedCanvasColor, type CanvasAppearance, type CanvasPattern, type CanvasTone } from './canvas-appearance'
 
@@ -36,10 +37,10 @@ export function CanvasSettingsPanel({ appearance, onChange, onClose }: {
   const extra = CANVAS_EXTRA_COLORS.find(item => item.color.toLowerCase() === appearance.color?.toLowerCase())
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose() }
     const onPointer = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : event.target instanceof Node ? event.target.parentElement : null
-      if (target?.closest('.design-canvas-navigation')) return
+      if (target?.closest('.design-canvas-navigation, .color-picker-positioner')) return
       onClose()
     }
     document.addEventListener('keydown', onKey)
@@ -97,10 +98,10 @@ export function CanvasSettingsPanel({ appearance, onChange, onClose }: {
             </button>
           })}
         </div>
-        <label className={`design-canvas-settings-custom${appearance.tone === 'custom' && !extra ? ' is-selected' : ''}`}>
-          自定义
-          <input type="color" aria-label="自定义背景颜色" title="选择自定义背景颜色" value={customColor} onChange={event => onChange({ pattern: appearance.pattern, tone: 'custom', color: event.target.value })} />
-        </label>
+        <div className={`design-canvas-settings-custom${appearance.tone === 'custom' && !extra ? ' is-selected' : ''}`}>
+          <span>自定义</span>
+          <ColorField label="自定义背景颜色" value={customColor} onChange={color => onChange({ pattern: appearance.pattern, tone: 'custom', color })} />
+        </div>
       </>}
     </div>
   </section>

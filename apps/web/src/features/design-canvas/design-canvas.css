@@ -3544,12 +3544,10 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .video-watermark-style .video-watermark-select-trigger > svg { display:none }
 .video-watermark-style .video-watermark-select-trigger::after { content:""; width:6px; height:6px; flex:none; margin:-3px 3px 0 8px; border-right:1.5px solid var(--muted-foreground); border-bottom:1.5px solid var(--muted-foreground); transform:rotate(45deg) }
 .video-watermark-font .video-watermark-select-trigger { border-color:color-mix(in srgb,var(--foreground) 28%,var(--border)); box-shadow:0 0 0 1px color-mix(in srgb,var(--foreground) 6%,transparent) }
-.video-watermark-color { display:grid; min-width:0; grid-template-columns:34px minmax(0,1fr) 72px; align-items:center; overflow:hidden; border:1px solid var(--border); border-radius:8px; color:var(--foreground); background:var(--background) }
+.video-watermark-color { display:grid; min-width:0; grid-template-columns:minmax(0,1fr) 72px; align-items:center; overflow:hidden; border:1px solid var(--border); border-radius:8px; color:var(--foreground); background:var(--background) }
 .video-watermark-color:focus-within { border-color:color-mix(in srgb,var(--foreground) 48%,var(--border)) }
-.video-watermark-color input[type="color"] { box-sizing:border-box; width:18px; height:18px; margin:0 8px; border:0; border-radius:3px; padding:0; background:transparent; cursor:pointer }
-.video-watermark-color input[type="color"]::-webkit-color-swatch-wrapper { padding:0 }
-.video-watermark-color input[type="color"]::-webkit-color-swatch { border:0; border-radius:3px }
-.video-watermark-color input[type="color"]::-moz-color-swatch { border:0; border-radius:3px }
+.video-watermark-color > .color-field.color-field { width:100% }
+.video-watermark-color .color-field > [data-color-picker-trigger] { width:100%; height:30px; min-height:30px; border:0; border-radius:0; background:transparent }
 .video-watermark-form .video-watermark-color input:not([type="color"]) { height:30px; border:0; border-radius:0; padding:0 2px; box-shadow:none; font-size:var(--text-xs) }
 .video-watermark-form .video-watermark-opacity { flex-direction:row; align-items:center; gap:4px; border-left:1px solid var(--border); padding:0 8px; font-size:var(--text-xs) }
 .video-watermark-form .video-watermark-opacity input { min-width:0; text-align:right; appearance:textfield; -moz-appearance:textfield }

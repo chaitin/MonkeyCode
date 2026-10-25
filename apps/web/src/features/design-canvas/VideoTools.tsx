@@ -15,6 +15,7 @@ import { clamp, openFrameSource, releaseFrameSource, seekFrameSource } from './v
 import { sequenceCanvasRatio, sequenceCanvasSize, sequencePanCrop, sequenceClips, sequenceFrameDuration, sequencePlaybackPosition } from './image-sequence'
 import { scriptGenerationDuration, scriptReferenceBindings, scriptReferenceErrors, videoPromptWithTexts } from './video-script-materials'
 import { submitOnEnter } from '@/shared/ui/prompt-keys'
+import { ColorField } from '@/shared/ui/ColorField'
 import '@/shared/ui/composer.css'
 
 type ComposerMode = 'text' | 'reference' | 'first' | 'last' | 'first-last'
@@ -408,14 +409,13 @@ function WatermarkSelect({ value, label, options, onChange, disabled, positioner
 
 export function VideoWatermarkDialog({ node, style, onClose, onPreview, onConfirm, onRemove }: { node: VideoCanvasNode; style?: CSSProperties; onClose(): void; onPreview(watermark: VideoWatermark): void; onConfirm(watermark: VideoWatermark): void; onRemove(): void }) {
   const [draft, setDraft] = useState<VideoWatermark>(node.watermark ?? DEFAULT_VIDEO_WATERMARK)
-  const [hexDraft, setHexDraft] = useState<string>()
   const [opacityDraft, setOpacityDraft] = useState<string>()
   const textInput = useRef<HTMLInputElement>(null)
   useEffect(() => { textInput.current?.focus({ preventScroll: true }) }, [])
   const update = <K extends keyof VideoWatermark>(key: K, value: VideoWatermark[K]) => setDraft(current => ({ ...current, [key]: value }))
   useEffect(() => { onPreview(draft) }, [draft, onPreview])
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
@@ -430,8 +430,7 @@ export function VideoWatermarkDialog({ node, style, onClose, onPreview, onConfir
           <WatermarkSelect value={draft.fontWeight} label="水印字重" options={WATERMARK_WEIGHTS} onChange={value => update('fontWeight', value as VideoWatermark['fontWeight'])} />
           <WatermarkSelect value={String(draft.fontSize)} label="水印字号" options={WATERMARK_SIZES.map(size => ({ value: String(size), label: `${size}px` }))} onChange={value => update('fontSize', Number(value))} />
           <div className="video-watermark-color is-wide" role="group" aria-label="水印颜色与透明度">
-            <input type="color" aria-label="水印颜色" value={draft.color} onChange={event => { setHexDraft(undefined); update('color', event.target.value) }} />
-            <input aria-label="水印颜色十六进制值" value={hexDraft ?? draft.color.slice(1).toUpperCase()} maxLength={6} spellCheck={false} onChange={event => { setHexDraft(event.target.value); if (/^[0-9a-fA-F]{6}$/.test(event.target.value)) update('color', `#${event.target.value}`) }} onBlur={() => setHexDraft(undefined)} />
+            <ColorField label="水印颜色" value={draft.color} onChange={color => update('color', color)} />
             <label className="video-watermark-opacity"><input aria-label="水印透明度" type="number" min="0" max="100" step="1" value={opacityDraft ?? Math.round(draft.opacity * 100)} onChange={event => { const value = event.target.value; setOpacityDraft(value); const percent = Number(value); if (value !== '' && Number.isInteger(percent) && percent >= 0 && percent <= 100) update('opacity', percent / 100) }} onBlur={() => setOpacityDraft(undefined)} /><span aria-hidden="true">%</span></label>
           </div>
           <label className="video-watermark-rotation is-wide"><span>旋转 <b>{draft.rotation}°</b></span><input className="video-watermark-slider" aria-label="水印旋转" aria-valuetext={`${draft.rotation}°`} type="range" min="-180" max="180" step="1" value={draft.rotation} onChange={event => update('rotation', Number(event.target.value))} /></label>

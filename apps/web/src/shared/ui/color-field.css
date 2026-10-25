@@ -5,9 +5,10 @@
 .color-field-compact > [data-color-picker-trigger] { width:30px; padding:4px; }
 .color-field-row { display:flex; min-width:0; align-items:center; gap:6px; }
 .color-field-row > span { color:var(--muted-foreground); }
-.color-picker-positioner { z-index:2147483647; }
-.color-field-panel.color-field-panel { isolation:isolate; box-sizing:border-box; width:288px; min-width:min(288px,calc(100vw - 16px)); max-width:calc(100vw - 16px); color:var(--foreground); font-family:var(--font-sans); font-size:var(--text-xs); }
-.color-field-panel .color-picker-area { width:100%; height:160px; flex:none; }
+.color-picker-positioner { z-index:2147483647; width:max-content; }
+/* 色块变形会把 inline width 写在色域上，压过普通宽度；这里必须盖过它。 */
+.color-field-panel.color-field-panel { isolation:isolate; box-sizing:border-box; width:288px !important; min-width:min(288px,calc(100vw - 16px)) !important; max-width:min(288px,calc(100vw - 16px)) !important; color:var(--foreground); font-family:var(--font-sans); font-size:var(--text-xs); }
+.color-field-panel .color-picker-area { width:100% !important; height:160px !important; min-height:160px !important; max-height:160px !important; flex:none; transform:none !important; }
 .color-field-sliders, .color-field-fields, .color-field-panel [aria-label] { min-width:0; }
 .color-field-sliders { display:flex; align-items:center; gap:12px; width:100%; }
 .color-field-sliders > div { display:flex; min-width:0; flex:1; flex-direction:column; gap:12px; }

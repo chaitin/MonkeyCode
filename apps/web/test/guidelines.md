@@ -4,6 +4,10 @@
 
 成员清单：
 
+- `color-field.test.ts` 与 `helpers/color-field.ts`：真实共享调色盘的精确 alpha 往返、HEX 草稿、RGB/HSL 切换、连续拖动单次提交、禁用和关闭取色隔离；助手通过实际浮层操作业务入口，不再依赖系统颜色输入。
+- `color-picker-preview.html` / `color-picker-preview.tsx` / `color-picker.browser.mjs`：完整动效下的四主题调色盘、画布设置、标注、字幕及水印，验证边缘避让、取色放大镜、格式/透明度、实时预览与显式保存；复用实际媒体工程验证单次撤销/重做和透明度保留。紧凑工具栏不把色点抽进色域。
+- `color-field-hosts.browser.mjs`：设置主题色、媒体文字/描边/背景/阴影和 280px 色键都按同一标准检查色域宽度、色号、八个常用色、窗口边界和透明度滑杆。HTML 文字色、背景色、边框色由 html-element-editor.browser.mjs 在原生顶层里检查。
+
 - `workspace-video-player.test.ts`：共用播放器离屏释放/位置恢复、后台暂停、画中画退出、互斥、续签、超时、解码失败、文件变化、下载并发/取消和精确远程引用。
 - `large-video-preview.html` 与 `large-video-preview.tsx`：实际 GeneratedVideo 和生产样式的大视频验收页，连接本机 Go 文件入口。
 - `large-video.browser.mjs`：完整超过 200 MiB 的真实视频验证首帧/Range、跳转和拖动、离屏恢复、多视频、过期续签、尾部元数据、4K 派生样本、明确错误、弱网恢复及浏览器下载散列；模拟故障明确标注，证据写 `.cache/video-risk-tests/evidence/`。

@@ -45,7 +45,7 @@ export function ColorField({ label, value, alpha = false, disabled = false, comp
   useEffect(() => () => finish(), [])
   useEffect(() => { if (disabled) finish() }, [disabled])
 
-  return <ColorPicker aria-label={label} value={value === 'transparent' ? '#00000000' : value} alpha={alpha} disabled={disabled} morph={!compact}
+  return <ColorPicker aria-label={label} value={value === 'transparent' ? '#00000000' : value} alpha={alpha} disabled={disabled} morph={false}
     className={`color-field${compact ? ' color-field-compact' : ''}`}
     onPointerDown={event => event.stopPropagation()}
     onKeyDown={event => event.stopPropagation()}
