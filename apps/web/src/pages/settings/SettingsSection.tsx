@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
- * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。
+ * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。
  * [POS]: 设置页的分区路由；各分区共用内容宽度，外观按主题、主题色、背景、界面大小和语言排列。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ import { useSettings } from '@/features/settings/store'
 import { LOCALES, setLocale } from '@/shared/i18n'
 import { errorMessage } from '@/shared/errors'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
+import { revealTheme, themeRevealOrigin } from '@/shared/theme/theme-transition'
 import { host } from '@/services/host'
 import { InterfaceSizeControl } from './InterfaceSizeControl'
 import { BackgroundControl } from './BackgroundControl'
@@ -54,7 +55,10 @@ function AppearanceSection() {
         <h3 className="text-sm font-medium">{t('settings.appearance.theme')}</h3>
         <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.appearance.theme')}>
           {THEMES.map((v) => (
-            <Button key={v} size="sm" variant={theme === v ? 'default' : 'outline'} aria-pressed={theme === v} onClick={() => update({ theme: v })}>
+            <Button key={v} size="sm" variant={theme === v ? 'default' : 'outline'} aria-pressed={theme === v} onClick={(event) => {
+              if (theme === v) return
+              revealTheme(themeRevealOrigin(event.currentTarget, event), () => update({ theme: v }))
+            }}>
               {t(`settings.appearance.${v}`)}
             </Button>
           ))}

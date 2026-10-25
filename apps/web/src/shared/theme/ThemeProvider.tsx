@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖界面偏好和系统明暗模式。
- * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，应用主题、预设/自定义强调色、自定义背景、选择列表默认值和原生窗口占位缩放系数。
+ * [OUTPUT]: 提供 useIsDark 与 ThemeProvider，应用主题、预设/自定义强调色、自定义背景、选择列表默认值和原生窗口占位缩放系数，并载入主题揭开样式。
  * [POS]: 共享主题接缝；终端等内容组件读取解析后的明暗状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { SelectContentDefaultsProvider } from '@monkeyai/ui/components/select'
 import { usePrefs } from '@/shared/prefs/store'
 import { ThemeBackground } from './ThemeBackground'
 import { customAccentVars } from './custom-accent'
+import './theme-transition.css'
 
 // 只创建一次 MediaQueryList；getSnapshot 每次渲染都会被调用，不能在里面反复 matchMedia
 const media = window.matchMedia('(prefers-color-scheme: dark)')
