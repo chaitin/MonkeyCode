@@ -12,6 +12,7 @@ import { settingsEn } from './settings-en-US.ts'
 type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
+  colorPicker: { area: 'Saturation and brightness', hue: 'Hue', opacity: 'Opacity', eyeDropper: 'Pick a color from the screen', hex: 'Hex color', format: 'Switch color format', presets: 'Preset colors', red: 'Red channel', green: 'Green channel', blue: 'Blue channel', saturation: 'Saturation', lightness: 'Lightness' },
   operationRecovery: {
     storageTitle: 'Local submission records unavailable', retryStorage: 'Retry reading', checking: 'Checking…',
     retryFailed: 'Submission records are still unavailable. Expand the error details to troubleshoot.', details: 'Error details',

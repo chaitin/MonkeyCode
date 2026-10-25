@@ -9,6 +9,7 @@ import { billingZh } from './billing.ts'
 import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
+  colorPicker: { area: '饱和度与明度', hue: '色相', opacity: '不透明度', eyeDropper: '从屏幕取色', hex: '十六进制色号', format: '切换颜色格式', presets: '常用颜色', red: '红色通道', green: '绿色通道', blue: '蓝色通道', saturation: '饱和度', lightness: '亮度' },
   operationRecovery: {
     storageTitle: '本机提交记录暂不可用', retryStorage: '重试读取', checking: '正在查看…',
     retryFailed: '重试后仍无法读取提交记录。请展开错误详情以便排查。', details: '错误详情',

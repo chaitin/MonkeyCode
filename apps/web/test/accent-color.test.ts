@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { openColorField } from './helpers/color-field.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { customAccentVars } from '../src/shared/theme/custom-accent.ts'
 
@@ -204,7 +205,7 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   const dom = createMarkdownDom()
   // Base UI 的单选在点击时构造 PointerEvent，jsdom 没有，用 MouseEvent 顶上；测试结束后还原全局
   const window = document.defaultView! as Window & typeof globalThis
-  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'Document', 'ShadowRoot', 'SVGElement', 'PointerEvent']
+  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'Document', 'ShadowRoot', 'SVGElement', 'PointerEvent', 'NodeList', 'Element']
   const previous = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
   window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
   globals.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: (window as any)[name] }))
@@ -251,13 +252,14 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   })
   await act(async () => root.render(createElement(ThemeProvider, null, createElement(SettingsSection, { section: 'appearance' }))))
 
-  const swatches = [...container.querySelectorAll<HTMLElement>('[role="radio"][data-accent]')]
+  const swatches = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"][data-accent]')]
   assert.deepEqual(swatches.map(swatch => swatch.dataset.accent), [...await accents()], 'one swatch per accent, in order')
   // 每个色块用自己的 data-accent 在子树里取色，能读出颜色名
   assert.equal(swatches[0]!.getAttribute('aria-label'), 'settings.appearance.accents.ink')
-  assert.equal(container.querySelector('[role="radiogroup"]')?.getAttribute('aria-labelledby'), container.querySelector('h3[id]')?.id)
+  assert.equal(container.querySelector('fieldset legend')?.textContent, 'settings.appearance.accent')
+  assert.match(readFileSync(new URL('../../../packages/ui/src/components/color-selector.tsx', import.meta.url), 'utf8'), /arc\(\{ strength: -0\.2 \}\)/)
   assert.equal(document.documentElement.dataset.accent, 'ink', 'the default accent is applied before anything is picked')
-  assert.equal(swatches[0]!.getAttribute('aria-checked'), 'true')
+  assert.equal(swatches[0]!.checked, true)
   // 颜色名不常驻在色块后面，只在悬停或聚焦时由提示浮出
   const shownNames = [...container.querySelectorAll('*')].filter(el => el.children.length === 0 && el.textContent?.startsWith('settings.appearance.accents.'))
   assert.deepEqual(shownNames, [], 'no color name is printed next to the swatches')
@@ -267,8 +269,8 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   assert.equal(usePrefs.getState().accent, 'blue')
   assert.deepEqual(writes.at(-1), { accent: 'blue' }, 'only the accent is written to the host')
   assert.equal(document.documentElement.dataset.accent, 'blue', 'the root element switches to the picked accent')
-  assert.equal(blue.getAttribute('aria-checked'), 'true')
-  assert.equal(swatches[0]!.getAttribute('aria-checked'), 'false')
+  assert.equal(blue.checked, true)
+  assert.equal(swatches[0]!.checked, false)
 
   for (const theme of ['century-blue', 'textured-gray', 'light', 'dark']) {
     await act(async () => usePrefs.getState().update({ theme }))
@@ -277,17 +279,18 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
     for (const swatch of swatches) {
       await act(async () => swatch.click())
       assert.equal(document.documentElement.dataset.accent, swatch.dataset.accent, `${theme}: accent follows the picked swatch`)
-      assert.equal(swatch.getAttribute('aria-checked'), 'true')
+      assert.equal(swatch.checked, true)
     }
   }
 
-  const custom = container.querySelector<HTMLElement>('[role="radio"][aria-label="settings.appearance.customAccent"]')!
+  assert.ok(container.querySelector('[class*="-inset-1"]'), 'the selection ring is present')
+  const custom = container.querySelector<HTMLInputElement>('input[type="radio"][aria-label="settings.appearance.customAccent"]')!
   await act(async () => custom.click())
   assert.equal(usePrefs.getState().accent, 'custom')
-  assert.equal(custom.getAttribute('aria-checked'), 'true')
-  const input = container.querySelector<HTMLInputElement>('input[type="text"]')!
-  const picker = container.querySelector<HTMLInputElement>('input[type="color"]')!
-  assert.equal(input.value, '#7C3AED')
+  assert.equal(custom.checked, true)
+  const input = await openColorField(container, 'settings.appearance.pickAccent')
+  const picker = container.querySelector<HTMLButtonElement>('[data-color-picker-trigger]')!
+  assert.equal(input.value, '7C3AED')
   const type = async (element: HTMLInputElement, value: string, event = 'input') => act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(element, value)
     element.dispatchEvent(new window.Event(event, { bubbles: true }))
@@ -295,20 +298,20 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   await type(input, '12abef')
   assert.equal(usePrefs.getState().customAccent, '#12ABEF')
   assert.deepEqual(writes.at(-1), { accent: 'custom', customAccent: '#12ABEF' })
-  assert.equal(picker.value, '#12abef')
+  assert.match(picker.textContent!, /#12abef/i)
 
   await act(async () => input.focus())
   await type(input, '#abc')
   assert.equal(usePrefs.getState().customAccent, '#12ABEF', 'short drafts do not apply before blur')
   await act(async () => input.blur())
-  assert.equal(input.value, '#AABBCC', 'three-digit hex expands on commit')
+  assert.equal(input.value, 'AABBCC', 'three-digit hex expands on commit')
   assert.equal(usePrefs.getState().customAccent, '#AABBCC')
 
   await act(async () => input.focus())
   await type(input, '#zzzzzz')
   const count = writes.length
   await act(async () => input.blur())
-  assert.equal(input.value, '#AABBCC', 'invalid input restores the saved color')
+  assert.equal(input.value, 'AABBCC', 'invalid input restores the saved color')
   assert.equal(writes.length, count, 'invalid drafts never reach the host')
   await act(async () => input.focus())
   await type(input, '#123')
@@ -316,20 +319,24 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   await act(async () => input.blur())
   assert.equal(usePrefs.getState().customAccent, '#AABBCC', 'Escape cancels a short draft')
 
-  await type(picker, '#de2456', 'change')
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-color-picker-preset][aria-label="#3478f6"]')!.click())
+  assert.equal(input.value, '3478F6', '调色盘预设与 HEX 同步')
+  await act(async () => input.focus())
+  await type(input, '#de2456')
+  await act(async () => input.blur())
   assert.equal(usePrefs.getState().customAccent, '#DE2456')
-  assert.equal(input.value, '#DE2456', 'native picker and text input stay synchronized')
+  assert.equal(input.value, 'DE2456', '共享调色盘与主题色保持同步')
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray', 'system']) {
     await act(async () => usePrefs.getState().update({ theme }))
     const expected = customAccentVars('#DE2456', theme === 'dark' || theme === 'textured-gray')
     for (const [key, value] of Object.entries(expected)) assert.equal(document.documentElement.style.getPropertyValue(key), value, `${theme}: ${key}`)
   }
   await act(async () => blue.click())
-  assert.equal(container.querySelector('input[type="color"]'), null, 'preset selection collapses the editor')
+  assert.equal(container.querySelector('[data-color-picker-trigger]'), null, 'preset selection collapses the editor')
   for (const key of ACCENT_VARS) assert.equal(document.documentElement.style.getPropertyValue(key), '', 'no inline custom variables leak into presets')
   assert.equal(usePrefs.getState().customAccent, '#DE2456', 'switching to a preset remembers the custom color')
   await act(async () => custom.click())
-  assert.equal(container.querySelector<HTMLInputElement>('input[type="text"]')!.value, '#DE2456')
+  assert.equal((await openColorField(container, 'settings.appearance.pickAccent')).value, 'DE2456')
 })
 
 test('custom colors remain readable for pale, saturated and neutral input colors', () => {

@@ -169,7 +169,8 @@ export const settingsZh = {
   },
   appearance: {
     background: '自定义背景',
-    backgroundHint: '默认无背景图片。上传后居中等比铺满。图片仅保存在本机，不上传云端。支持 PNG、JPEG、WebP，最大 20 MB。不影响画布作品和文件预览。',
+    backgroundHint: '默认无背景。上传后居中铺满，只存在本机，不影响画布和预览。',
+    backgroundLimits: 'PNG、JPEG、WebP，最大 20 MB',
     backgroundUpload: '选择背景图片',
     backgroundReplace: '更换图片',
     backgroundRemove: '删除背景图片',

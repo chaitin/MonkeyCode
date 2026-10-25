@@ -12,6 +12,8 @@
 - `card.tsx`：卡片区块。
 - `checkbox.tsx`：复选框。
 - `collapsible.tsx`：折叠内容。
+- `color-picker.tsx`：完整 beUI 动效调色盘；色域、色相/透明度、HEX/RGB/HSL、屏幕取色、预设跃迁及色块变形保留；Base UI 管理浮层定位和焦点，首次打开才解析顶层挂载容器，拖动预览与提交分开，精确保留 alpha 字节，关闭取消迟到取色。
+- `color-selector.tsx`：beUI 色块选择器原组件。选中环用 layoutId 共用，切换时按 arc strength -0.2 的小弧度弹簧跳过去；减少动效时不跳、按下不缩放。
 - `context-menu.tsx`：上下文菜单。
 - `dialog.tsx`：Base UI 模态内容、标题与关闭入口。
 - `dropdown-menu.tsx`：下拉菜单；自定义挂载容器默认使用视口固定定位，避免原生顶层浮层重复叠加坐标偏移，可显式传 positionMethod。

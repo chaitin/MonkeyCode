@@ -169,7 +169,8 @@ export const settingsEn = {
   },
   appearance: {
     background: 'Custom background',
-    backgroundHint: 'No background image by default. Uploaded images are centered and scaled to fill the window without stretching. Images stay on this device and are never sent to the cloud. PNG, JPEG or WebP, up to 20 MB. Canvas artwork and file previews stay unchanged.',
+    backgroundHint: 'No background by default. Uploaded images fill the window from the center and stay on this device. Canvas and previews stay unchanged.',
+    backgroundLimits: 'PNG, JPEG or WebP, up to 20 MB',
     backgroundUpload: 'Choose background image',
     backgroundReplace: 'Change image',
     backgroundRemove: 'Delete background image',

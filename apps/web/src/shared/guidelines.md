@@ -6,6 +6,7 @@
 
 - `select-scope.ts`：记住最后一次点进的对话、输入框、预览、画布、侧栏、工程面板或弹窗，让全选只覆盖该区域里可选择的正文；点进预览后再全选会收起区域外输入框的选区。点在区域外不改范围，正在编辑的输入框不被抢走。
 - `delivery-preview.ts`：画布与工作区导航共用的交付预览操作类型。
+- `ui/ColorField.tsx` 与 `ui/color-field.css`：设置、画布及媒体属性统一使用完整 beUI 调色盘，包含色域、色相、可选透明度、屏幕取色、HEX/RGB/HSL 与常用色；实时预览和单次提交分开，撤销事务由调用方提供，原生顶层面板可指定挂载容器。
 - `ui/SelectField.tsx`：受控下拉与分组/字体预览；portalContainer 可指定原生顶层面板内的菜单挂载位置，默认 body，事件不外泄到画布。
 - `ui/ZoomViewer.tsx`：图片附件、背景图片和 Mermaid 共用的弹窗缩放查看器；适应窗口、缩放与拖动平移，非 Tab/Escape 按键只在查看器内处理，不触发后方画布操作。
 - `ui/QuestionCard.tsx`：会话提问与视频设置共用的完整问答控件、输入投影与加载/重试状态；保留选项、自定义回答、异步保存和确认失效保护，不依赖业务 feature。可选 renderOptions 整组替换选项展示，返回 null 时仍用默认单选/多选，提交值不变。
@@ -18,7 +19,7 @@
 - `links.ts`：产品官网与 GitHub 仓库地址，websiteUrl 给官网链接带 UTM 来源参数；官网给侧栏账号菜单与设置页「关于」，仓库地址只在「关于」，桌面 Help 菜单另有同值常量。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
-- `notifications.css`：界面通知的展示样式。
+- `notifications.css`：界面通知的展示样式。对话框打开时，顶部通知改到窗口底部，避开标题。
 - `notify-error.ts`：错误提示入口，复用错误文案解析与通知展示。
 - `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配；调用方提供内容区圆角与换算到 fixed 包含块的展开边界，遮罩压暗背景，不依赖业务 feature。
 - `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、节流进度拖动、静音、全屏和控件自动隐藏；松手、键盘与失焦提交最终位置，播放拒绝通知外层。

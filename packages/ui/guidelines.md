@@ -13,7 +13,7 @@
 - [src/styles/guidelines.md](src/styles/guidelines.md)：主题、字体与兼容样式。
 - [src/hooks/guidelines.md](src/hooks/guidelines.md)：响应式与内容尺寸 hooks。
 - [src/components/guidelines.md](src/components/guidelines.md)：Base UI 与原生元素的共享组件；textarea 在旧浏览器补齐内容增高。
-- `src/lib/`：共享组件工具。
+- `src/lib/`：共享组件工具；presence-gate 隔离退出动画中的交互，color-picker-touch 提供触摸手势和指针捕获清理。
 - `src/assets/`：图标与字体素材。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

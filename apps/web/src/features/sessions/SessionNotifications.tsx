@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前窗口的会话提醒、账号、路由与宿主通知桥。
- * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击。
+ * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击。设置打开时，完成提醒先留着，关掉再出现。
  * [POS]: 窗口内的通知消费；原生窗口归属由 Desktop main 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,10 +26,12 @@ function viewingSession(pathname: string, sessionId: string) {
 export function SessionNotifications() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const settingsOpen = new URLSearchParams(search).has('settings')
   const notifications = useSessions(state => state.notifications)
   const attention = useSessions(state => state.attention)
   const shown = useRef(new Map<string, { notice: SessionNotice; nativeDismissed?: boolean }>())
+  const held = useRef(new Map<string, SessionNotice>())
   const targetOf = (notice: SessionNotice): SessionNotificationTarget | null => notice.scope && { ...notice.scope, id: notice.id, sessionId: notice.sessionId }
   const open = (target: SessionNotificationTarget) => {
     const state = useSessions.getState()
@@ -38,24 +40,26 @@ export function SessionNotifications() {
     state.acknowledge(target.sessionId)
     toast.dismiss(target.id)
   }
-  const announce = (notice: SessionNotice, target: SessionNotificationTarget, viewing: boolean) => {
+  const announce = (notice: SessionNotice, target: SessionNotificationTarget, viewing: boolean, channel: 'all' | 'toast' | 'native' = 'all') => {
     // 中断只点亮侧栏圆点，不进队列；这里守一下让类型收窄
     if (notice.kind === 'interrupted') return
-    shown.current.set(notice.sessionId, { notice })
     const state = useSessions.getState()
     const session = state.sessions.find(item => item.id === notice.sessionId) ?? state.views[notice.sessionId]
     const title = t(`notifications.${notice.kind === 'request' ? notice.request === 'approval' ? 'approval' : 'input' : notice.kind}`)
     const body = session?.title || t('nav.newSession')
-    const show = notice.kind === 'error' ? toast.error : notice.kind === 'request' ? toast.warning : toast.success
-    show(title, {
-      id: notice.id,
-      className: 'session-toast',
-      description: notice.kind === 'error' && notice.message ? (viewing ? friendlyError(notice.message, t) : `${body}\n${friendlyError(notice.message, t)}`) : body,
-      duration: notice.kind === 'request' ? Infinity : notice.kind === 'error' ? 8000 : 4000,
-      closeButton: true,
-      action: viewing ? undefined : { label: t('notifications.open'), onClick: () => open(target) },
-    })
-    void host.showSessionNotification?.({ ...target, kind: notice.kind, title, body }).catch(() => {})
+    if (channel !== 'native') {
+      shown.current.set(notice.sessionId, { notice })
+      const show = notice.kind === 'error' ? toast.error : notice.kind === 'request' ? toast.warning : toast.success
+      show(title, {
+        id: notice.id,
+        className: 'session-toast',
+        description: notice.kind === 'error' && notice.message ? (viewing ? friendlyError(notice.message, t) : `${body}\n${friendlyError(notice.message, t)}`) : body,
+        duration: notice.kind === 'request' ? Infinity : notice.kind === 'error' ? 8000 : 4000,
+        closeButton: true,
+        action: viewing ? undefined : { label: t('notifications.open'), onClick: () => open(target) },
+      })
+    }
+    if (channel !== 'toast') void host.showSessionNotification?.({ ...target, kind: notice.kind, title, body }).catch(() => {})
   }
 
   useEffect(() => {
@@ -75,12 +79,25 @@ export function SessionNotifications() {
       // a card plus the header status, so only errors still toast there.
       if (viewing && notice.kind !== 'error') {
         shown.current.delete(notice.sessionId)
+        held.current.delete(notice.sessionId)
         if (notice.kind === 'success') useSessions.getState().acknowledge(notice.sessionId)
+        continue
+      }
+      // 完成提醒会压在设置标题上。系统通知照发，界面提示等设置关掉再出现。
+      if (settingsOpen && notice.kind === 'success') {
+        shown.current.delete(notice.sessionId)
+        const oldHeld = held.current.get(notice.sessionId)
+        if (oldHeld && oldHeld.id !== notice.id) {
+          const oldTarget = targetOf(oldHeld)
+          if (oldTarget) void host.dismissSessionNotification?.(oldTarget).catch(() => {})
+        }
+        held.current.set(notice.sessionId, notice)
+        announce(notice, target, viewing, 'native')
         continue
       }
       announce(notice, target, viewing)
     }
-  }, [notifications, t, navigate, pathname])
+  }, [notifications, t, navigate, pathname, settingsOpen])
 
   useEffect(() => {
     // 正在查看的会话收到审批或提问时不提醒；窗口随后收进托盘或失去焦点，就补发一次提醒，
@@ -99,6 +116,35 @@ export function SessionNotifications() {
   }, [pathname, attention])
 
   useEffect(() => {
+    if (settingsOpen) {
+      for (const [sessionId, entry] of shown.current) {
+        if (entry.notice.kind !== 'success') continue
+        toast.dismiss(entry.notice.id)
+        held.current.set(sessionId, entry.notice)
+        shown.current.delete(sessionId)
+      }
+      return
+    }
+    for (const notice of [...held.current.values()]) {
+      held.current.delete(notice.sessionId)
+      const target = targetOf(notice)
+      if (!target || !currentScope(target)) continue
+      if (useSessions.getState().attention[notice.sessionId]?.id !== notice.id) continue
+      if (viewingSession(pathname, notice.sessionId)) {
+        useSessions.getState().acknowledge(notice.sessionId)
+        continue
+      }
+      announce(notice, target, false, 'toast')
+    }
+  }, [settingsOpen, pathname, t, navigate])
+
+  useEffect(() => {
+    for (const [id, notice] of held.current) {
+      if (attention[id]?.id === notice.id) continue
+      const target = targetOf(notice)
+      if (target) void host.dismissSessionNotification?.(target).catch(() => {})
+      held.current.delete(id)
+    }
     for (const [id, entry] of shown.current) {
       if (attention[id]?.id === entry.notice.id) continue
       const target = targetOf(entry.notice)
@@ -129,13 +175,19 @@ export function SessionNotifications() {
   useEffect(() => host.onSessionNotificationClick?.(open), [navigate])
   useEffect(() => {
     const entries = shown.current
+    const pending = held.current
     return () => {
       for (const { notice } of entries.values()) {
         toast.dismiss(notice.id)
         const target = targetOf(notice)
         if (target) void host.dismissSessionNotification?.(target).catch(() => {})
       }
+      for (const notice of pending.values()) {
+        const target = targetOf(notice)
+        if (target) void host.dismissSessionNotification?.(target).catch(() => {})
+      }
       entries.clear()
+      pending.clear()
     }
   }, [])
   return null

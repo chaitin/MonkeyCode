@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机背景偏好、图片处理入口与设置文案。
- * [OUTPUT]: 上传、更换、删除背景图片、可放大的缩略图和浓度/模糊调节；默认无图片，统一居中铺满。
+ * [OUTPUT]: 上传、更换、删除背景图片、可放大的缩略图和浓度/模糊调节；默认无图片，统一居中铺满。说明收成一句，格式和大小跟在按钮旁。
  * [POS]: 外观设置的自定义背景区域，图片仅在本机处理和持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -94,7 +94,7 @@ export function BackgroundControl() {
   return <section className="flex flex-col gap-3" aria-labelledby={`${id}-title`} aria-busy={busy}>
     <div className="space-y-1">
       <h3 id={`${id}-title`} className="text-sm font-medium">{t('settings.appearance.background')}</h3>
-      <p id={`${id}-hint`} className="text-sm text-muted-foreground">{t('settings.appearance.backgroundHint')}</p>
+      <p id={`${id}-hint`} className="max-w-md text-sm text-muted-foreground">{t('settings.appearance.backgroundHint')}</p>
     </div>
     <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={busy}
       aria-label={t('settings.appearance.backgroundUpload')} onChange={event => {
@@ -114,11 +114,12 @@ export function BackgroundControl() {
         </ZoomViewer>}
       </Dialog>}
     </div>}
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={busy} aria-describedby={`${id}-hint`} onClick={() => input.current?.click()}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Button size="sm" variant="outline" disabled={busy} aria-describedby={`${id}-hint ${id}-limits`} onClick={() => input.current?.click()}>
         {t(busy ? 'settings.appearance.backgroundSaving' : background ? 'settings.appearance.backgroundReplace' : 'settings.appearance.backgroundUpload')}
       </Button>
       {background && <Button size="sm" variant="destructive" disabled={busy} onClick={() => void apply(() => null)}>{t('settings.appearance.backgroundRemove')}</Button>}
+      <span id={`${id}-limits`} className="text-xs text-muted-foreground">{t('settings.appearance.backgroundLimits')}</span>
     </div>
     {background && <div className="grid max-w-lg grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
       {(['opacity', 'blur'] as const).map(key => <BackgroundSlider key={key}

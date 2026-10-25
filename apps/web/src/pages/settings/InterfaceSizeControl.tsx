@@ -1,13 +1,12 @@
 /**
  * [INPUT]: 依赖六档界面缩放定义、本机外观偏好和设置文案。
- * [OUTPUT]: 提供限宽的界面大小滑块；当前档位与恢复默认就近排列，拖动结束后应用，支持键盘。
+ * [OUTPUT]: 提供限宽的界面大小滑块；当前档位跟在标题旁，偏离默认时才显示淡色恢复，拖动结束后应用，支持键盘。
  * [POS]: 桌面外观设置的界面大小控件，统一缩放仍由宿主负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DEFAULT_UI_SCALE, UI_SCALES, type UiScale } from '@monkeyai/host-bridge'
-import { Button } from '@monkeyai/ui/components/button'
 import { usePrefs } from '@/shared/prefs/store'
 
 const DEFAULT_INDEX = UI_SCALES.indexOf(DEFAULT_UI_SCALE)
@@ -38,10 +37,13 @@ export function InterfaceSizeControl() {
   return (
     <section className="flex flex-col gap-3">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium"><label htmlFor={id}>{t('settings.appearance.uiScale')}</label></h3>
-        <p id={`${id}-hint`} className="text-sm text-muted-foreground">{t('settings.appearance.uiScaleHint')}</p>
+        <div className="flex items-baseline gap-3">
+          <h3 className="text-sm font-medium"><label htmlFor={id}>{t('settings.appearance.uiScale')}</label></h3>
+          <output htmlFor={id} className="text-sm text-muted-foreground">{label}</output>
+        </div>
+        <p id={`${id}-hint`} className="max-w-md text-sm text-muted-foreground">{t('settings.appearance.uiScaleHint')}</p>
       </div>
-      <div className="flex flex-wrap items-start gap-x-5 gap-y-2">
+      <div className="flex flex-col items-start gap-2">
         <div className="w-80 max-w-full shrink-0">
           <input
             ref={input}
@@ -68,13 +70,10 @@ export function InterfaceSizeControl() {
             <span>{t('settings.appearance.uiScaleLarge')}</span>
           </div>
         </div>
-        <div className="flex min-h-8 items-center gap-3">
-          <output htmlFor={id} className="text-sm text-muted-foreground">{valueText}</output>
-          <Button size="sm" variant="link" className="px-0" disabled={value === DEFAULT_UI_SCALE && uiScale === DEFAULT_UI_SCALE} onClick={() => {
-            setDraft(null)
-            update({ uiScale: DEFAULT_UI_SCALE })
-          }}>{t('settings.appearance.uiScaleReset')}</Button>
-        </div>
+        {value !== DEFAULT_UI_SCALE && <button type="button" className="text-sm text-muted-foreground hover:text-foreground" onClick={() => {
+          setDraft(null)
+          update({ uiScale: DEFAULT_UI_SCALE })
+        }}>{t('settings.appearance.uiScaleReset')}</button>}
       </div>
     </section>
   )
