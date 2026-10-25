@@ -227,9 +227,9 @@
 - `edit-menu.test.ts`：回归场景包括：an editable field gets the full edit menu with platform shortcuts。
 - `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
 - `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
-- `execution-trace.browser.mjs`：真实会话页验证 26px 步骤、摘要灰度、悬停/键盘/触屏折叠提示、唯一阶段文案和停止入口；覆盖中英文、明暗主题、窄屏与减少动效，截图仅写临时目录。
+- `execution-trace.browser.mjs`：真实会话页验证 208px 活动视口、流式跟随与上翻暂停、正文开始后收起、完成后键盘展开与工具详情；没有事件只显示等待状态；覆盖中英文、明暗主题、窄屏、减少动效和停止入口，截图仅写临时目录。
 - `reply-activity.test.ts`：验证活动行仅在最新运行区间可见，普通提交让位、补充消息保留；覆盖阶段选择、工具忙闲与输出字数。
-- `execution-trace.test.ts`：回归场景包括：tool paths stay workspace-relative and redact external host paths；带工具的执行段生成中自动展开并在正文出现或结束时收起；纯思考段生成中也默认收起，标题固定且不重复运行节点，点开才内联全文。
+- `execution-trace.test.ts`：验证工作区路径隔离、工具状态与摘要；思考和混合活动生成中保持展开，真实文本交给限高视口，正文开始或停止后收起；纯思考只用一层标题，历史记录可手动展开，媒体播放器保留在折叠区域之外。
 - `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
 - `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；补充消息前仅标分段结束，没有 endedAt 不标已结束；正文未到时活动行仍可用且不伪造用时。流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
