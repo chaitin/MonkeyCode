@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型与显式注入的传输（config/token/本机桥接/hub）。
- * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；respub 探测失败后按退避自动重试。
+ * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；respub 探测失败后按退避自动重试。封面只用静图，预览视频不写入 previewUrl。
  * [POS]: design-provider 的远程资源客户端；网络与身份全部由调用方注入，不读全局配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -639,6 +639,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function previewPath(value: string): string {
+  return value.split(/[?#]/)[0]?.toLowerCase() ?? ''
+}
+
+function isStillImageUrl(value: string): boolean {
+  return /\.(avif|bmp|gif|jpe?g|png|svg|webp)$/.test(previewPath(value))
+}
+
+function isMotionPreview(value: string | undefined, previewType: string | undefined): boolean {
+  if (previewType === 'video') return true
+  return value !== undefined && /\.(m4v|mov|mp4|webm)$/.test(previewPath(value))
+}
+
+/** 卡片封面必须是静图。预览视频和 html 不能塞进 img，否则案例区只剩灰底。 */
+function stillPreviewUrl(rawPreview: string | undefined, poster: string | undefined, nestedUrl: string | undefined, previewType: string | undefined): string | undefined {
+  if (rawPreview && isStillImageUrl(rawPreview) && !isMotionPreview(rawPreview, previewType)) return rawPreview
+  if (poster) return poster
+  if (nestedUrl && isStillImageUrl(nestedUrl)) return nestedUrl
+  return undefined
+}
+
 function localized(value: unknown, key: string): string {
   if (!isRecord(value)) return ''
   return typeof value[key] === 'string' ? value[key] as string : ''
@@ -671,12 +692,16 @@ function catalogItem(value: unknown, kind: DesignResourceKind, snapshot: DesignR
   const title = localized(value.localizedTitle, 'zh') || localized(value.localized_title, 'zh')
   const description = localized(value.localizedDescription, 'zh') || localized(value.localized_description, 'zh')
   const card = isRecord(value.card_preview) ? value.card_preview : undefined
-  // 风格条目在匿名公开目录里用嵌套 preview.url，模板用 preview_url 或 card_preview.poster_url。
+  // 风格条目在匿名公开目录里用嵌套 preview.url。模板的 preview_url 经常是 mp4 或 html，静图在 card_preview.poster_url。
   const nested = isRecord(value.preview) ? value.preview : undefined
   // 匿名目录的图片与下载地址是站点根相对路径，必须先补成绝对地址，否则调用方无法信任校验。
   const absolute = (raw: string | undefined): string | undefined => raw === undefined ? undefined : snapshot.source.kind === 'ohmyinspire' ? resolveAnonymousUrl(raw, snapshot.source.baseUrl) : raw
-  const previewUrl = absolute(typeof value.preview_url === 'string' ? value.preview_url : typeof card?.poster_url === 'string' ? card.poster_url : typeof nested?.url === 'string' ? nested.url : undefined)
-  const previewVideoUrl = absolute(typeof card?.video_url === 'string' ? card.video_url : undefined)
+  const rawPreview = typeof value.preview_url === 'string' ? value.preview_url : undefined
+  const poster = typeof card?.poster_url === 'string' ? card.poster_url : undefined
+  const nestedUrl = typeof nested?.url === 'string' ? nested.url : undefined
+  const previewType = typeof nested?.type === 'string' ? nested.type : undefined
+  const previewUrl = absolute(stillPreviewUrl(rawPreview, poster, nestedUrl, previewType))
+  const previewVideoUrl = absolute(typeof card?.video_url === 'string' ? card.video_url : isMotionPreview(rawPreview, previewType) ? rawPreview : undefined)
   const download = isRecord(value.download) && typeof value.download.url === 'string' ? value.download.url : undefined
   const downloadUrl = absolute(typeof value.download_url === 'string' ? value.download_url : download)
   const label = localized(value.localizedLabel, 'zh') || localized(value.localized_label, 'zh')
