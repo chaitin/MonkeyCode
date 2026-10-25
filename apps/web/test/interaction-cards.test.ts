@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实交互卡片、React 和隔离 DOM。
- * [OUTPUT]: 验证加载时不可回答、错误可重试、正文就绪入口及 Logo 四/六案的独立换批选项。
+ * [OUTPUT]: 验证审批按钮尺寸与主次层级、选项回传、加载时不可回答、错误可重试、正文就绪入口及 Logo 四/六案的独立换批选项。
  * [POS]: 交互正文加载的界面回归；网络和仲裁分别由对应测试验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,6 +38,31 @@ test('Logo candidate questions show every design and submit a dedicated reroll w
     await act(async () => submit.click())
     assert.deepEqual(submitted, [{ header: question.header, question: question.question, selected: ['换一批'] }])
   })
+})
+
+test('approval actions share comfortable sizing, emphasize only allow once, and preserve option IDs', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({ 'react-i18next': fakeTranslation(), '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'), '@hugeicons/react': await import('@hugeicons/react'), '@/entities/tool-call/ToolDetails': { ToolDetails: () => null } })
+  const { PermissionCard } = loader.load(loader.source('features/sessions/InteractionCards.tsx')) as typeof import('../src/features/sessions/InteractionCards')
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); container.remove(); dom.close() })
+  const options: PermissionAsk['options'] = [
+    { optionId: 'once', kind: 'allow_once', name: 'Allow' },
+    { optionId: 'always', kind: 'allow_always', name: 'Always allow' },
+    { optionId: 'deny', kind: 'reject_once', name: 'Reject' },
+  ]
+  const answers: string[] = []
+  await act(async () => root.render(createElement(PermissionCard, { ask: { id: 'p', toolCall: { toolCallId: 't' }, options, resolve() {} }, cwd: '', onAnswer: id => { answers.push(id) } })))
+  const buttons = [...container.querySelectorAll<HTMLButtonElement>('button')]
+  assert.deepEqual(buttons.map(button => button.textContent), ['session.allow', 'session.allowAlways', 'session.reject'])
+  for (const button of buttons) {
+    for (const token of ['h-9', 'min-w-20', 'rounded-[8px]', 'px-4']) assert.ok(button.classList.contains(token), token)
+    await act(async () => button.click())
+  }
+  assert.ok(buttons[0]!.classList.contains('bg-primary'))
+  assert.ok(buttons.slice(1).every(button => button.classList.contains('border-border') && !button.classList.contains('bg-primary')))
+  assert.deepEqual(answers, ['once', 'always', 'deny'])
 })
 
 test('loading approval and question bodies expose no answer controls, and errors expose only retry', async t => {

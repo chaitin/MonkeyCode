@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩，审批按钮保持统一圆角和平整外观。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -333,6 +333,22 @@
 :root[data-theme='century-blue'] [data-slot='button'].border-border:active:not(:disabled),
 :root[data-theme='textured-gray'] [data-slot='button'].border-border:active:not(:disabled){
   box-shadow: var(--emboss-inset-sm);
+}
+
+/* 审批操作并排呈现，不继承主按钮胶囊和描边按钮各自的凸起造型。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-actions [data-slot='button'],
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-actions [data-slot='button']:is(:hover, :active, :focus-visible){
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-actions [data-slot='button'].border-border:hover:not(:disabled){
+  background: var(--emboss-hover);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-actions [data-slot='button']:focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 /* 输入槽和下拉框用比阅读面深一档的灰，凹槽才看得出来，不然只剩一圈糊影。 */

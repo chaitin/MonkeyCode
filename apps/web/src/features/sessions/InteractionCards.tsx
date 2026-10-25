@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖审批投影、服务标签、工具详情和共享问答控件。
- * [OUTPUT]: 展示单行工具身份与等宽命令的审批卡片，并导出共享 QuestionCard 及输入类型供会话与页面组合。
+ * [OUTPUT]: 展示单行工具身份、等宽命令和统一尺寸操作按钮的审批卡片，并导出共享 QuestionCard 及输入类型供会话与页面组合。
  * [POS]: 会话审批展示层；问答控件由 shared/ui 复用，不横向依赖其他 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,12 +33,12 @@ export function PermissionCard({ ask, cwd, onAnswer }: { ask: PermissionAsk; cwd
         </>}
       </div>
       <ToolDetails call={call} cwd={cwd} approval />
-      <div className="flex flex-wrap gap-2">
+      <div className="permission-actions flex flex-wrap gap-2">
         {ask.options.map((o) => (
           <Button
             key={o.optionId}
-            size="sm"
-            variant={o.kind.startsWith('reject') ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'default'}
+            className="min-w-20 rounded-[8px] px-4"
+            variant={o.kind.startsWith('reject') || o.kind === 'allow_always' ? 'outline' : 'default'}
             onClick={() => onAnswer(o.optionId)}
           >
             {optionLabels[o.kind] ? t(optionLabels[o.kind]) : o.name}
