@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设计入口、目录 hook 与共享浮层，使用隔离的目录和翻译替身。
- * [OUTPUT]: 验证目录状态、减少动态效果、主操作配色，以及页头稳定入口和面板展开反馈。
+ * [OUTPUT]: 验证目录状态、模板柱面导航与减少动态效果、主操作配色，以及页头稳定入口和面板展开反馈。
  * [POS]: UI 一致性行为回归；不请求网络或生成媒体。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,10 +16,13 @@ function fixture(loadCatalog: () => Promise<unknown> = async () => ({ templates:
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const state = { designCatalog: loadCatalog, designCatalogDetail: async () => ({}) }
+  const motion = createRequire(new URL('../../../packages/ui/package.json', import.meta.url))('motion/react')
+  const motionValues: Array<{ get(): number }> = []
   const loader = createSourceLoader({
     '@/features/sessions/store': { useSessions: (selector: (state: unknown) => unknown) => selector(state) },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     'react-i18next': fakeTranslation(),
+    'motion/react': { ...motion, useMotionValue: (initial: number) => { const value = motion.useMotionValue(initial); motionValues.push(value); return value }, useReducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches },
     '@/shared/prefs/store': { usePrefs: (selector: (state: { sidebarOpen: boolean }) => unknown) => selector({ sidebarOpen: true }) },
     './SubagentMenu': { SubagentMenu: () => null },
   })
@@ -28,7 +31,7 @@ function fixture(loadCatalog: () => Promise<unknown> = async () => ({ templates:
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  return { SessionHeader: SessionHeader as typeof import('../src/features/sessions/SessionHeader.tsx').SessionHeader, DesignExamples: components.DesignExamples as React.ComponentType<Record<string, unknown>>, DesignCategoryPicker: components.DesignCategoryPicker as React.ComponentType<Record<string, unknown>>, useDesignCatalog: components.useDesignCatalog as typeof import('../src/features/sessions/DesignTaskPicker.tsx').useDesignCatalog, container, render: async (element: React.ReactNode) => React.act(async () => root.render(element)), close: async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() } }
+  return { SessionHeader: SessionHeader as typeof import('../src/features/sessions/SessionHeader.tsx').SessionHeader, DesignExamples: components.DesignExamples as React.ComponentType<Record<string, unknown>>, DesignCategoryPicker: components.DesignCategoryPicker as React.ComponentType<Record<string, unknown>>, useDesignCatalog: components.useDesignCatalog as typeof import('../src/features/sessions/DesignTaskPicker.tsx').useDesignCatalog, container, motionValues, render: async (element: React.ReactNode) => React.act(async () => root.render(element)), close: async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() } }
 }
 
 test('a failed design catalog offers retry and a successful empty catalog does not look like an error', async t => {
@@ -56,38 +59,39 @@ test('a failed design catalog offers retry and a successful empty catalog does n
   assert.equal(f.container.querySelector('[role="status"]')!.textContent, 'design.templatesEmpty')
 })
 
-test('设计案例标题右侧显示当前设计资源来源', async t => {
+test('设计案例标题右侧的更多打开 OhMyInspire 模板目录', async t => {
   const f = fixture(async () => ({ templates: [], designSystems: [], ohMyInspireMcpConnected: true }))
   t.after(f.close)
-  const render = (resourceSource?: 'respub' | 'monkeyai' | 'bundled') => f.render(React.createElement(f.DesignExamples, {
-    value: { designType: 'prototype' }, loading: false,
-    catalog: { templates: [], designSystems: [], ohMyInspireMcpConnected: true, ...(resourceSource ? { resourceSource } : {}) },
-    onChange() {}, onUse() {},
-  }))
-  for (const [source, mode] of [['respub', 'online'], ['monkeyai', 'snapshot'], ['bundled', 'bundled']] as const) {
-    await render(source)
-    const badge = f.container.querySelector('.design-resource-mode')!
-    assert.equal(badge.getAttribute('data-mode'), mode)
-    assert.equal(badge.getAttribute('aria-label'), `design.resourceMode.${mode}`)
-  }
-  await render(undefined)
-  assert.equal(f.container.querySelector('.design-resource-mode')!.getAttribute('data-mode'), 'unknown')
-  // 图标在"设计案例"同一行的 header 里，不是卡片区域
-  assert.ok(f.container.querySelector('.design-examples > header .design-resource-mode'))
-})
-
-test('example navigation respects reduced motion instead of forcing smooth scrolling', async t => {
-  const f = fixture()
-  t.after(f.close)
-  window.matchMedia = () => ({ matches: true }) as MediaQueryList
   await f.render(React.createElement(f.DesignExamples, {
     value: { designType: 'prototype' }, loading: false,
-    catalog: { templates: [{ name: 'Example', ref: { id: 'one' } }] }, onChange() {}, onUse() {},
+    catalog: { templates: [], designSystems: [], ohMyInspireMcpConnected: true, resourceSource: 'ohmyinspire' },
+    onChange() {}, onUse() {},
   }))
-  const calls: ScrollToOptions[] = []
-  f.container.querySelector<HTMLElement>('.design-example-rail')!.scrollBy = (options?: ScrollToOptions | number, y?: number) => { calls.push(typeof options === 'number' ? { left: options, top: y } : options ?? {}) }
-  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="design.nextExamples"]')!.click())
-  assert.deepEqual(calls, [{ left: 520, behavior: 'auto' }])
+  const more = f.container.querySelector<HTMLAnchorElement>('.design-examples > header .design-examples-more')!
+  assert.equal(more.textContent, 'design.moreTemplates')
+  assert.equal(more.href, 'https://design-prompt.app.baizhi.cloud/catalog/templates')
+  assert.equal(more.target, '_blank')
+  assert.equal(f.container.querySelector('.design-resource-mode, .design-example-nav'), null)
+})
+
+test('example navigation rolls the cylinder immediately under reduced motion', async t => {
+  const f = fixture()
+  t.after(f.close)
+  window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList
+  await f.render(React.createElement(f.DesignExamples, {
+    value: { designType: 'prototype' }, loading: false,
+    catalog: { templates: [{ name: 'Example', ref: { id: 'one' } }, { name: 'Next', ref: { id: 'two' } }] }, onChange() {}, onUse() {},
+  }))
+  const stage = f.container.querySelector<HTMLElement>('.design-example-cylinder')!
+  assert.equal(stage.getAttribute('aria-roledescription'), 'carousel')
+  assert.equal(stage.getAttribute('aria-describedby'), 'design-example-carousel-hint')
+  assert.equal(f.motionValues[0].get(), 0)
+  await React.act(async () => stage.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  assert.equal(f.motionValues[0].get(), 1, 'reduced motion updates the roll synchronously, without a spring')
+  await React.act(async () => stage.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+  assert.equal(f.motionValues[0].get(), 0, 'keyboard navigation returns directly to the first card')
+  assert.equal(f.container.querySelector('.design-example-rail'), null)
+  assert.equal(stage.querySelector('.design-example-more'), null)
 })
 
 test('unreleased design categories explain why they cannot be used', async t => {

@@ -7,6 +7,8 @@
 - `typography-preview.tsx`：字体验收场景；组合真实 Markdown、资源详情与白板，覆盖嵌套强调、表头和自定义作品字体。
 - `typography.browser.mjs`：四主题及宽窄窗口的浏览器回归；验证全局字重变量联动、表头和嵌套强调不降级、白板空白提示的字体隔离，保留代码、作品保存的字体与字重及原有加粗档位。
 
+- `template-carousel-preview.html` / `template-carousel-preview.tsx` / `template-carousel.browser.mjs`：真实模板列表的柱面投影、鼠标惯性/真实触摸滑动与轻触、子节点隐式捕获转交不中断拖动、滚轮不带动页面、循环/Tab 焦点导航、圆角矩形比例、凸面拱起与居中名称、点击详情并使用、标题旁更多链接打开 OhMyInspire 模板目录、少量模板不补更多卡片、圆角矩形加载占位；覆盖桌面深浅色、390px 窄窗与减少动态效果，素材为本地 SVG 替身，截图写临时目录。
+
 - `range-slider-inline.browser.mjs`：真实标注工具条与画布橡皮擦验证四主题、窄窗、24px 滑块和颜色触发器/色块的共同垂直中线、精细步进、拖动实时值、松手单次提交、文字避让、键盘/失焦、禁用、减少动态效果和快捷键隔离。
 - `color-field.test.ts` 与 `helpers/color-field.ts`：真实共享调色盘的精确 alpha 往返、HEX 草稿、RGB/HSL 切换、连续拖动单次提交、禁用和关闭取色隔离；助手通过实际浮层操作业务入口，不再依赖系统颜色输入。
 - `color-picker-preview.html` / `color-picker-preview.tsx` / `color-picker.browser.mjs`：完整动效下的四主题调色盘、画布设置、标注、字幕及水印，验证边缘避让、取色放大镜、格式/透明度、实时预览与显式保存；复用实际媒体工程验证单次撤销/重做和透明度保留。紧凑工具栏不把色点抽进色域。

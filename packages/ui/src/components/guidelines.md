@@ -15,6 +15,7 @@
 - `color-picker.tsx`：完整 beUI 动效调色盘；色域、色相/透明度、HEX/RGB/HSL、屏幕取色、预设跃迁及色块变形保留；Base UI 管理浮层定位和焦点，首次打开才解析顶层挂载容器，拖动预览与提交分开，精确保留 alpha 字节，关闭取消迟到取色。
 - `color-selector.tsx`：beUI 色块选择器原组件。选中环用 layoutId 共用，切换时按 arc strength -0.2 的小弧度弹簧跳过去；减少动效时不跳、按下不缩放。
 - `context-menu.tsx`：上下文菜单。
+- `cylinder-carousel.tsx`：基于 beUI 原柱面投影和弹簧惯性的模板轮播，支持矩形比例、响应式尺寸、拖动/滚轮/键盘与外部导航；点击和拖动分离，少量条目不在可见区域内循环跳变，减少动态效果时无惯性。
 - `dialog.tsx`：Base UI 模态内容、标题与关闭入口。
 - `dropdown-menu.tsx`：下拉菜单；自定义挂载容器默认使用视口固定定位，避免原生顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `empty.tsx`：空状态。

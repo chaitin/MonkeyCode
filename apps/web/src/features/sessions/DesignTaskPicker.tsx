@@ -1,15 +1,16 @@
 /**
  * [INPUT]: 依赖设计目录、会话查询与页面给出的任务可用性。
- * [OUTPUT]: 提供任务类型、模板与设计资源选择组件及目录查询，不包含未开放的灵感模板入口。
+ * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。
  * [POS]: 设计入口展示层；设计不可用时保留普通任务切换并说明原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
-import type { DesignCatalog, DesignCatalogItem, DesignCatalogOrigin, DesignTaskSelection, DesignType } from '@monkeyai/protocol'
-import { AlertCircleIcon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, CloudServerIcon, File01Icon, GameControllerIcon, Globe02Icon, HardDriveIcon, Image02Icon, MusicNote01Icon, PaintBoardIcon, Refresh01Icon, ServerStack01Icon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL, type DesignCatalog, type DesignCatalogItem, type DesignTaskSelection, type DesignType } from '@monkeyai/protocol'
+import { AlertCircleIcon, BubbleChatIcon, Cancel01Icon, File01Icon, GameControllerIcon, Globe02Icon, Image02Icon, MusicNote01Icon, PaintBoardIcon, Refresh01Icon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
+import { CylinderCarousel } from '@monkeyai/ui/components/cylinder-carousel'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { useSessions } from '@/features/sessions/store'
 import { useDesignMedia } from './design-resource-media'
@@ -114,18 +115,11 @@ const categoryQueries: Record<DesignCategory, { mode: string; category?: string;
   video: { mode: 'video', query: '' },
 }
 
-/**
- * 设计资源来源角标：在线 hub、OhMyInspire 公开设计资源、服务端快照、或全部不可用时的内置离线资源。
- * 只做展示，不放按钮；title 与 aria-label 给出完整说明。
- */
-function ResourceModeBadge({ source }: { source?: DesignCatalogOrigin }) {
+const ohMyInspireCatalog = new URL('/catalog/templates', DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL).href
+
+function MoreTemplatesLink() {
   const { t } = useTranslation()
-  const mode = source === 'respub' ? 'online' : source === 'ohmyinspire' ? 'public' : source === 'monkeyai' ? 'snapshot' : source === 'bundled' ? 'bundled' : 'unknown'
-  const label = t(`design.resourceMode.${mode}`)
-  const icon = mode === 'online' ? CloudServerIcon : mode === 'public' ? Globe02Icon : mode === 'snapshot' ? ServerStack01Icon : mode === 'bundled' ? HardDriveIcon : CloudServerIcon
-  return <span className="design-resource-mode" data-mode={mode} title={label} aria-label={label} role="img">
-    <HugeiconsIcon icon={icon} size={14} strokeWidth={1.7} aria-hidden="true" />
-  </span>
+  return <a className="design-examples-more" href={ohMyInspireCatalog} target="_blank" rel="noreferrer">{t('design.moreTemplates')}</a>
 }
 
 export function useDesignCatalog(designType: DesignType | undefined, category: DesignCategory | undefined) {
@@ -161,7 +155,8 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
 }) {
   const { t } = useTranslation()
   const loadDetail = useSessions((state) => state.designCatalogDetail)
-  const rail = useRef<HTMLDivElement>(null)
+  const sectionRef = useRef<HTMLElement>(null)
+  const [stageLimit, setStageLimit] = useState<number>()
   const detailRequest = useRef(0)
   const [selectedItem, setSelectedItem] = useState<DesignCatalogItem | null>(null)
   const [detail, setDetail] = useState<DesignCatalogItem | null>(null)
@@ -169,6 +164,33 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
   const [detailError, setDetailError] = useState<string | null>(null)
   const [detailVideoFailed, setDetailVideoFailed] = useState(false)
   const items = catalog?.templates ?? []
+  const slides = `${value.designType}:${items.map(item => item.ref.id).join('|')}`
+  const [roll, setRoll] = useState({ slides, index: 0 })
+  if (roll.slides !== slides) setRoll({ slides, index: 0 })
+  useLayoutEffect(() => {
+    const section = sectionRef.current
+    if (!section) return
+    const fit = () => {
+      const page = section.closest('.new-session-page')
+      const column = section.parentElement
+      const pageHeight = page?.clientHeight || window.innerHeight
+      const taken = ['.new-session-intro', '.new-session-resource', '.new-session-entry']
+        .reduce((sum, selector) => sum + (column?.querySelector(selector)?.getBoundingClientRect().height ?? 0), 0)
+      const header = section.querySelector('header')?.getBoundingClientRect().height ?? 0
+      const below = [...section.querySelectorAll('.design-example-caption, .design-example-carousel-hint')]
+        .reduce((sum, node) => sum + node.getBoundingClientRect().height, 0)
+      const gaps = (column ? parseFloat(getComputedStyle(section).marginTop) : 0)
+        + (column?.querySelector('.new-session-entry') ? parseFloat(getComputedStyle(column.querySelector('.new-session-entry')!).marginTop) : 0)
+      // 上下留白要算进预算，否则卡片会把标题重新顶到窗口边上。
+      const limit = Math.floor(pageHeight - taken - header - below - gaps - 104)
+      setStageLimit(limit > 96 ? limit : 96)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(document.documentElement)
+    window.addEventListener('resize', fit)
+    return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
+  }, [loading, slides])
   const openDetail = (item: DesignCatalogItem) => {
     const request = ++detailRequest.current
     setSelectedItem(item)
@@ -198,7 +220,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
     return <section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
       <header>
         <h2 id="design-examples-title">{t('home.examples')}</h2>
-        <ResourceModeBadge source={catalog?.resourceSource} />
+        <MoreTemplatesLink />
       </header>
       <div className="design-examples-empty" role={failure ? 'alert' : 'status'} data-failure={failure?.reason}>
         <span className="design-examples-empty-icon" aria-hidden="true">
@@ -218,26 +240,27 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
       </div>
     </section>
   }
-  const scroll = (direction: -1 | 1) => rail.current?.scrollBy({ left: direction * 520, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-  return <><section className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
+  const centered = Math.min(roll.index, Math.max(items.length - 1, 0))
+  return <><section ref={sectionRef} className="design-examples" data-design-type={value.designType} aria-labelledby="design-examples-title">
     <header>
       <h2 id="design-examples-title">{t('home.examples')}</h2>
-      <div className="design-examples-tools">
-        <ResourceModeBadge source={catalog?.resourceSource} />
-        <div className="design-example-nav">
-          <button type="button" aria-label={t('design.previousExamples')} onClick={() => scroll(-1)}>
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
-          </button>
-          <button type="button" aria-label={t('design.nextExamples')} onClick={() => scroll(1)}>
-            <HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={1.8} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
+      <MoreTemplatesLink />
     </header>
-    <div ref={rail} className="design-example-rail">
-      {loading
-        ? Array.from({ length: 6 }, (_, index) => <div key={index} className="design-example-card is-loading" aria-hidden="true" />)
-        : <>
+    {loading ? <div className="design-example-loading" aria-busy="true" aria-label={t('design.loading')}>
+      {Array.from({ length: 6 }, (_, index) => <div key={index} className="design-example-card is-loading" aria-hidden="true" />)}
+    </div> : <>
+      <CylinderCarousel
+        key={slides}
+        variant="convex"
+        itemSize={168}
+        itemAspectRatio={value.designType === 'prototype' ? 3 / 2 : value.designType === 'slide_deck' || value.designType === 'video' ? 16 / 9 : 4 / 5}
+        minScale={0.62}
+        height={stageLimit}
+        className="design-example-cylinder"
+        aria-label={t('home.examples')}
+        aria-describedby="design-example-carousel-hint"
+        onIndexChange={index => setRoll({ slides, index })}
+      >
           {items.map((item, index) => {
             const selected = value.templateRef?.id === item.ref.id
             return <button
@@ -245,26 +268,17 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
               type="button"
               className="design-example-card"
               aria-pressed={selected}
+              aria-label={item.name}
               title={item.description || item.name}
               onClick={() => openDetail(item)}
             >
               <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck' || value.designType === 'video'} />
-              <span className="design-example-name">{item.name}</span>
             </button>
           })}
-          <a
-            className="design-example-card design-example-more"
-            href="https://design-prompt.app.baizhi.cloud/catalog/templates"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <span className="design-example-preview">
-              <span className="design-example-more-mark">＋</span>
-              <span className="design-example-more-label">{t('design.moreTemplates')}</span>
-            </span>
-          </a>
-        </>}
-    </div>
+      </CylinderCarousel>
+      <p className="design-example-caption">{items[centered]?.name}</p>
+      <p id="design-example-carousel-hint" className="design-example-carousel-hint">{t('design.carouselHint')}</p>
+    </>}
   </section>
     <Dialog open={selectedItem !== null} onOpenChange={(open) => { if (!open) closeDetail() }}>
       {selectedItem && <DialogContent className="design-example-dialog">
@@ -352,7 +366,7 @@ function TemplatePreview({ item, index, playOnHover = false }: { item: DesignCat
     onMouseEnter={() => { if (playOnHover && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setHovered(true) }}
     onMouseLeave={() => setHovered(false)}>
     {image.src && !image.failed
-      ? <img src={image.src} alt="" loading="lazy" onError={image.retry} />
+      ? <img src={image.src} alt="" loading="lazy" draggable={false} onError={image.retry} />
       : <span className="design-example-mock" aria-hidden="true"><i /><i /><i /></span>}
     {playOnHover && hovered && video.src && !videoFailed &&
       <video aria-hidden="true" muted autoPlay loop playsInline preload="auto" poster={image.src} src={video.src} ref={startMutedPlayback} onLoadedData={event => startMutedPlayback(event.currentTarget)} onError={() => { video.retry(); setVideoFailed(true) }} />}
