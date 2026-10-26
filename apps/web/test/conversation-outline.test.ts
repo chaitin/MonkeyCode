@@ -7,7 +7,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
 import { activeOutlineIndex, dotFor, dotIndices, nearBottom, outlineEntries, outlineText, pageOffset } from '../src/features/sessions/outline.ts'
 
-// 对话大纲导航轨：整个会话每条用户消息一个圆点，悬停弹出列表并定位到当前轮，点击跳到对应消息，
+// 对话大纲导航轨：只保留用户轮次刻度与悬停预览，点击跳到对应消息，
 // 不在当前历史页的先换页再滚；助手流式输出不触发重渲染。
 
 const user = (id: string, text: string, files = 0) => ({
@@ -128,34 +128,43 @@ test('the rail covers the whole session, hands jumps to the transcript, and igno
     root.render(React.createElement(React.Profiler, { id: 'outline', onRender: () => { renders++ } }, React.createElement(ConversationOutline, { sessionId: 's', transcriptRef }))),
   )
   const dots = () => Array.from(mount.querySelectorAll('.conversation-outline-dot')).map((el) => [el.getAttribute('aria-label'), el.getAttribute('aria-current')])
+  const scales = () => Array.from(mount.querySelectorAll('.conversation-outline-dot > span')).map(node => (node as HTMLElement).style.transform)
   const panel = () => mount.querySelector('.conversation-outline-panel')
-  const entries = () => Array.from(mount.querySelectorAll('.conversation-outline-entry')).map((el) => [el.querySelector('span')!.textContent, el.getAttribute('aria-current')])
-  const hover = () => React.act(async () => mount.querySelector('.conversation-outline-dot')!.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
+  const preview = () => mount.querySelector('.conversation-outline-preview')
+  const pointer = (target: Element, type: string, pointerType = 'mouse', relatedTarget: EventTarget | null = null) => {
+    const event = new window.MouseEvent(type, { bubbles: true, relatedTarget })
+    Object.defineProperty(event, 'pointerType', { value: pointerType })
+    target.dispatchEvent(event)
+  }
+  const hover = () => React.act(async () => pointer(mount.querySelector('.conversation-outline-dot')!, 'pointerover'))
   assert.deepEqual(calls, [['outline', 's']], 'the whole-session outline is requested once on mount')
   assert.deepEqual(dots(), [
     ['第 0 轮', null],
     ['Hello world', null],
     ['outline.attachments count=1', 'true'],
   ], 'dots cover turns beyond the loaded page; the newest is current at the bottom')
-  assert.equal(panel(), null, 'the list only appears on hover')
+  assert.equal(panel(), null)
+  assert.deepEqual(scales(), ['scaleX(0.25)', 'scaleX(0.25)', 'scaleX(0.25)'], 'idle ticks have equal lengths even when one turn is current')
+  assert.equal(mount.querySelector('.conversation-outline-toggle'), null, 'there is no redundant full-outline entry')
 
-  // 悬停圆点、点击条目：滚动交给消息流（带上那一轮的游标），当前轮先按点击的算，弹层收起时悬停态一起清掉
+  // 悬停只展示这一轮的摘要；刻度与邻居伸缩，点击直接跳到尚未加载的历史。
   await hover()
-  assert.deepEqual(entries().map(([text]) => text), ['第 0 轮', 'Hello world', 'outline.attachments count=1'])
-  assert.ok(mount.querySelector('.conversation-outline-dot[data-hovered]'), 'the hovered dot is enlarged while the list is open')
-  await React.act(async () => (mount.querySelector('.conversation-outline-entry') as HTMLButtonElement).click())
+  assert.equal(panel(), null)
+  assert.equal(preview()!.querySelector('.conversation-outline-preview-title')!.textContent, '第 0 轮')
+  assert.ok(preview()!.textContent!.includes('1 / 3'))
+  assert.deepEqual(scales(), ['scaleX(1)', 'scaleX(0.68)', 'scaleX(0.44)'])
+  assert.ok(mount.querySelector('.conversation-outline-dot[data-hovered]'))
+  await React.act(async () => (mount.querySelector('.conversation-outline-dot') as HTMLButtonElement).click())
   assert.deepEqual(calls.at(-1), ['reveal', 's', 'u0', 'c0'])
   assert.equal(panel(), null)
-  assert.equal(mount.querySelector('.conversation-outline-dot[data-hovered]'), null, 'closing the list clears the hover state')
+  await React.act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.equal(preview(), null)
+  assert.equal(mount.querySelector('.conversation-outline-dot[data-hovered]'), null, 'Escape clears the preview hover state')
   assert.deepEqual(dots().map(([, current]) => current), ['true', null, null])
   await React.act(async () => (mount.querySelectorAll('.conversation-outline-dot')[1] as HTMLButtonElement).click())
   assert.deepEqual(calls.at(-1), ['reveal', 's', 'u1', 'c1'])
 
-  // 弹层里没有翻页和回到最新：回到最新是消息流自己的浮动入口
-  await hover()
-  assert.equal(Array.from(mount.querySelectorAll('button')).some((el) => el.textContent === 'session.latest'), false)
-  await React.act(async () => panel()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-  assert.equal(panel(), null)
+  assert.equal(mount.querySelectorAll('button').length, dots().length, 'the rail contains only turn navigation buttons')
   // 换到更早的区间后，当前轮按已加载区间在大纲里的起点换算
   const olderRow = document.createElement('div')
   olderRow.dataset.messageId = 'u0'
@@ -175,18 +184,37 @@ test('the rail covers the whole session, hands jumps to the transcript, and igno
   await React.act(async () => handlers.onUpdate({ sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Next' } }, _meta: { messageId: 'u3' } }))
   assert.deepEqual(dots().map(([label]) => label), ['第 0 轮', 'Hello world', 'outline.attachments count=1', 'Next'])
 
-  // 键盘聚焦同样弹出列表，Esc 收起；鼠标离开稍等一下再收起
-  await React.act(async () => mount.querySelector('.conversation-outline-dot')!.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true })))
-  assert.ok(panel())
-  await React.act(async () => panel()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  // 键盘聚焦显示预览，Esc 收起；鼠标离开稍等一下再收起。
+  const keyboardTick = mount.querySelector('.conversation-outline-dot') as HTMLButtonElement
+  // jsdom 不跟踪键盘/指针输入模式，只有 focus-visible 的布局边界在这里替换。
+  const matches = keyboardTick.matches.bind(keyboardTick)
+  Object.defineProperty(keyboardTick, 'matches', { value: (selector: string) => selector === ':focus-visible' || matches(selector) })
+  await React.act(async () => keyboardTick.focus())
+  assert.ok(preview())
   assert.equal(panel(), null)
+  await React.act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.equal(preview(), null)
   await hover()
-  assert.ok(panel())
+  assert.ok(preview())
   await React.act(async () => {
-    mount.querySelector('.conversation-outline-rail')!.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    pointer(mount.querySelector('.conversation-outline-dot')!, 'pointerout', 'mouse', document.body)
     await new Promise((resolve) => setTimeout(resolve, 200))
   })
-  assert.equal(panel(), null)
+  assert.equal(preview(), null)
+  assert.deepEqual(scales(), Array(4).fill('scaleX(0.25)'), 'leaving the rail restores equal lengths instead of expanding the active turn')
+
+  // 触屏点击后保留摘要，手指离开不关闭；点击外部关闭且不阻止原事件。
+  const secondTick = mount.querySelectorAll('.conversation-outline-dot')[1] as HTMLButtonElement
+  await React.act(async () => {
+    pointer(secondTick, 'pointerover', 'touch')
+    pointer(secondTick, 'pointerdown', 'touch')
+    secondTick.click()
+    pointer(secondTick, 'pointerout', 'touch', document.body)
+  })
+  assert.equal(preview()!.querySelector('.conversation-outline-preview-title')!.textContent, 'Hello world')
+  assert.deepEqual(calls.at(-1), ['reveal', 's', 'u1', 'c1'])
+  await React.act(async () => pointer(document.body, 'pointerdown', 'touch'))
+  assert.equal(preview(), null)
 
   // 只有一两轮时导航轨没有导航价值：只占位不显示；凑到三轮（本地刚发出的也算）才出现
   await React.act(async () => patch({ outline: outline.slice(0, 2), messages: latestPage.slice(0, 2) }))

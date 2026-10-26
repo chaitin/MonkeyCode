@@ -7,7 +7,7 @@ import type { ViewMessage } from './types'
 
 export interface OutlineEntry {
   id: string
-  /** 消息时间戳，弹层里每行显示时间 */
+  /** 消息时间戳，悬停预览里显示时间 */
   at: number
   /** 正文摘要：空白折叠、超长截断；没有正文时为空串 */
   text: string
@@ -64,13 +64,13 @@ export function outlineEntries(outline: readonly SessionOutlineEntry[] | undefin
   return entries ?? NO_ENTRIES
 }
 
-/** 不到这么多轮不显示导航轨：一两轮时圆点没有导航价值，孤零零挂在那里反而突兀；列本身仍占位 */
+/** 不到这么多轮不显示导航轨：一两轮时刻度没有导航价值，孤零零挂在那里反而突兀；列本身仍占位 */
 export const MIN_OUTLINE_TURNS = 3
 
-/** 导航轨最多显示这么多圆点；轮次更多时均匀抽样，弹层里仍列出全部 */
+/** 导航轨最多显示这么多刻度；轮次更多时均匀抽样 */
 export const MAX_DOTS = 12
 
-/** 要显示成圆点的轮次下标：不超过上限时全部显示，否则均匀抽样，首尾一定在 */
+/** 要显示成刻度的轮次下标：不超过上限时全部显示，否则均匀抽样，首尾一定在 */
 export function dotIndices(count: number, max = MAX_DOTS): number[] {
   if (count <= max) return Array.from({ length: count }, (_, i) => i)
   const picked: number[] = []
@@ -81,7 +81,7 @@ export function dotIndices(count: number, max = MAX_DOTS): number[] {
   return picked
 }
 
-/** 当前轮落在哪个圆点上：不超过它的最后一个抽样；没有当前轮返回 -1 */
+/** 当前轮落在哪个刻度上：不超过它的最后一个抽样；没有当前轮返回 -1 */
 export function dotFor(indices: readonly number[], active: number): number {
   if (active < 0) return -1
   let dot = -1
