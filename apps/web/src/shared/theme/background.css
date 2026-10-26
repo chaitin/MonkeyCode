@@ -281,6 +281,28 @@ html:root[data-custom-background] .app-shell :is(
   background-color: color-mix(in oklab, var(--foreground) 16%, transparent);
 }
 
+/* 图片工具条的普通按钮默认不铺底。没悬浮就有一块灰，看起来像被选中了。 */
+html:root[data-custom-background] .app-shell :is(.design-canvas-image-toolbar, .design-canvas-editing-toolbar) button:not(.design-crop-confirm) {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+html:root[data-custom-background] .app-shell :is(.design-canvas-image-toolbar, .design-canvas-editing-toolbar) :is(
+  button:hover,
+  button[aria-pressed='true'],
+  button[data-popup-open]
+):not(.design-crop-confirm) {
+  background-color: color-mix(in oklab, var(--foreground) 14%, transparent);
+  color: var(--foreground);
+}
+
+/* 确认钮用页面字色做实心底、用页面底色做字。不能用淡灰，也不能用和底同色的字。 */
+html:root[data-custom-background] .app-shell :is(.design-canvas-image-toolbar, .design-canvas-editing-toolbar) .design-crop-confirm,
+html:root[data-custom-background] .app-shell :is(.design-canvas-image-toolbar, .design-canvas-editing-toolbar) .design-crop-confirm:disabled {
+  background-color: var(--foreground);
+  color: var(--background);
+}
+
 /* 变更、文件夹、终端共用工作区这块实心底。罩上和对话框同一点淡色。
    终端自己的纸色让开，否则会在淡色上再叠一层。 */
 html:root[data-custom-background] .app-shell :is(.design-surface-pane.is-workspace, .workspace-stage) .workspace-panel {

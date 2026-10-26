@@ -102,7 +102,21 @@
 .design-canvas-editing-toolbar .design-container-more:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-container-menu { min-width: 128px; padding: 5px; border-radius: 10px; }
 .design-canvas-image-toolbar input[type='number'] { width: 80px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--muted); color: var(--foreground); font-size: var(--text-xs); }
-.design-canvas-image-toolbar .design-crop-confirm { background: var(--primary); color: var(--primary-foreground); border-radius: 9px; }
+.design-canvas-image-toolbar .design-crop-confirm {
+  flex: none;
+  width: max-content;
+  max-width: none;
+  height: auto;
+  min-height: 28px;
+  min-width: max-content;
+  overflow: visible;
+  padding: 0 12px;
+  line-height: 28px;
+  white-space: nowrap;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: 9px;
+}
 
 .design-layer-plan {
   position: absolute;
@@ -2845,16 +2859,14 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   gap: 2px;
   width: max-content;
   max-width: calc(100% - 24px);
-  padding: 0 2px 0 10px;
-  overflow-x: auto;
-  overscroll-behavior: contain;
+  padding: 0 8px 0 10px;
+  overflow: visible;
   border: 0;
   border-radius: 8px;
   background: color-mix(in oklab, var(--background) 94%, transparent);
   box-shadow: none;
   color: var(--foreground);
   transform: translate(-50%, calc(-100% - 12px));
-  backdrop-filter: blur(12px);
 }
 .design-canvas-editing-toolbar.is-below,
 .design-canvas-image-toolbar.is-below {
@@ -2876,6 +2888,16 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   white-space: nowrap;
+}
+.design-canvas-image-toolbar .design-crop-confirm {
+  width: max-content;
+  max-width: none;
+  height: auto;
+  min-height: 28px;
+  min-width: max-content;
+  overflow: visible;
+  padding: 0 12px;
+  line-height: 1.2;
 }
 .design-canvas-editing-toolbar button:not(:disabled):hover,
 .design-canvas-image-toolbar button:not(:disabled):hover { background: var(--muted); color: var(--foreground); }
@@ -3050,6 +3072,18 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   cursor: default;
   color: var(--muted-foreground);
   opacity: 0.72;
+}
+.design-canvas-image-toolbar .design-crop-confirm,
+.design-canvas-editing-toolbar .design-crop-confirm {
+  background-color: var(--foreground);
+  color: var(--background);
+  opacity: 1;
+}
+.design-canvas-image-toolbar .design-crop-confirm:disabled,
+.design-canvas-editing-toolbar .design-crop-confirm:disabled {
+  background-color: var(--foreground);
+  color: var(--background);
+  opacity: 0.55;
 }
 
 .design-canvas-image-toolbar-index {
