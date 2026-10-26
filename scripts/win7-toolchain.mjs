@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖固定 Go 归档、文件摘要、根目录删除补丁与 PE 导入检查。
+ * [INPUT]: 依赖固定 Go 归档、文件摘要、Root 删除与 Openat 补丁及 PE 导入检查。
  * [OUTPUT]: 准备隔离 Go SDK，提供来源记录和 Go 产物的统一兼容检查。
  * [POS]: 隔离 SDK 的准备入口；默认缓存位于当前 worktree。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { copyFile, rename } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
@@ -26,7 +27,10 @@ export function inspectWin7Go(data, label) {
   const rootedDeletionUsed = data.includes(Buffer.from('os.(*Root).RemoveAll')) || data.includes(Buffer.from('os.rootRemoveAll'))
   const rootedDeletionLinked = data.includes(Buffer.from('root_removeall_win7_windows.go'))
   if (rootedDeletionUsed && !rootedDeletionLinked) throw new Error(`${label} uses os.Root.RemoveAll without the locked Win7 fix`)
-  return { machine: pe.machine, osVersion: pe.osVersion, subsystemVersion: pe.subsystemVersion, rootedDeletionUsed, rootedDeletionLinked, imports: pe.imports }
+  const openatUsed = data.includes(Buffer.from('internal/syscall/windows.Openat'))
+  const openatFallbackLinked = data.includes(Buffer.from('internal/syscall/windows.openatFallback'))
+  if (openatUsed && !openatFallbackLinked) throw new Error(`${label} uses Openat without the locked Win7 fallback`)
+  return { machine: pe.machine, osVersion: pe.osVersion, subsystemVersion: pe.subsystemVersion, rootedDeletionUsed, rootedDeletionLinked, openatUsed, openatFallbackLinked, imports: pe.imports }
 }
 
 export async function fileHash(file) {
@@ -57,6 +61,28 @@ export function applyRootPatch(directory, lock = toolchainLock, patch = readFile
     if (textHash(contents) !== lock.rootPatch.outputs[file]) throw new Error(`Unexpected generated Go root patch: ${file}`)
   }
   for (const [file, contents] of Object.entries(outputs)) writeFileSync(join(directory, file), contents)
+}
+
+/** 在隔离目录回移上游补丁；输入和输出全部核验后才替换 SDK 源码。 */
+export function applyOpenatPatch(directory, lock = toolchainLock, patch = readFileSync(join(root, 'build/toolchains', lock.openatPatch.source), 'utf8')) {
+  if (textHash(patch) !== lock.openatPatch.sha256) throw new Error('Go Openat patch checksum mismatch')
+  const staging = mkdtempSync(join(tmpdir(), 'monkeyai-go-openat-'))
+  try {
+    for (const [file, expected] of Object.entries(lock.openatPatch.inputs)) {
+      const source = readFileSync(join(directory, file), 'utf8').replaceAll('\r\n', '\n')
+      if (textHash(source) !== expected) throw new Error(`Unexpected Go source before Openat patch: ${file}`)
+      mkdirSync(dirname(join(staging, file)), { recursive: true })
+      writeFileSync(join(staging, file), source)
+    }
+    execFileSync('git', ['apply', '--whitespace=nowarn', '-'], { cwd: staging, input: patch.replaceAll('\r\n', '\n'), stdio: ['pipe', 'pipe', 'pipe'] })
+    const outputs = {}
+    for (const [file, expected] of Object.entries(lock.openatPatch.outputs)) {
+      const source = readFileSync(join(staging, file), 'utf8')
+      if (textHash(source) !== expected) throw new Error(`Unexpected generated Go Openat patch: ${file}`)
+      outputs[file] = source
+    }
+    for (const [file, source] of Object.entries(outputs)) writeFileSync(join(directory, file), source)
+  } finally { rmSync(staging, { recursive: true, force: true }) }
 }
 
 async function archiveFor(asset, cache, localArchive) {
@@ -96,13 +122,14 @@ export async function prepareWin7Go({ cache = join(root, '.cache/toolchains'), l
     const suffix = process.platform === 'win32' ? '.exe' : ''
     const directory = existsSync(join(staging, 'bin', 'go' + suffix)) ? staging : join(staging, 'go')
     applyRootPatch(directory)
+    applyOpenatPatch(directory)
     const go = join(directory, 'bin', 'go' + suffix)
     const env = { ...process.env, ...toolchainLock.target, GOROOT: directory }
     const version = execFileSync(go, ['version'], { env, encoding: 'utf8' }).trim()
     if (!version.startsWith(`go version go${toolchainLock.version} `)) throw new Error('Extracted Go SDK version does not match its lock')
     return {
       go, env, directory,
-      provenance: { host, version: toolchainLock.version, archiveSha256: asset.sha256, rootPatchSha256: toolchainLock.rootPatch.sha256, patchedFiles: toolchainLock.rootPatch.outputs, target: toolchainLock.target },
+      provenance: { host, version: toolchainLock.version, archiveSha256: asset.sha256, rootPatchSha256: toolchainLock.rootPatch.sha256, openatPatchSha256: toolchainLock.openatPatch.sha256, patchedFiles: { ...toolchainLock.rootPatch.outputs, ...toolchainLock.openatPatch.outputs }, target: toolchainLock.target },
       dispose: () => rmSync(staging, { recursive: true, force: true }),
     }
   } catch (error) { rmSync(staging, { recursive: true, force: true }); throw error }

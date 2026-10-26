@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖官方 Electron 22、固定 Go SDK、终端源码与锁定 WinPTY。
- * [OUTPUT]: 生成 Root/原生终端探针、目标机验收脚本及逐文件摘要。
+ * [OUTPUT]: 生成强制 Openat 兼容路径的 Root 探针、原生终端探针、验收脚本及摘要。
  * [POS]: 为 Win7/现代 Windows 验证提供工具；不修改发行包，不绕过其 fuse。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,11 +21,18 @@ const sdk = await prepareWin7Go()
 try {
   const file = join(output, 'root-filesystem.exe')
   const source = join(project, 'scripts/fixtures/win7-root-probe.go')
-  execFileSync(sdk.go, ['build', '-trimpath', '-buildvcs=false', '-o', file, source], { cwd: project, env: sdk.env, stdio: 'inherit' })
+  // 仅对探针注入上游测试开关，让现代 Windows CI 也执行旧系统的兼容路径。
+  const atSource = join(sdk.directory, 'src/internal/syscall/windows/at_windows.go')
+  const forcedSource = join(sdk.directory, 'probe-at_windows.go')
+  const overlay = join(sdk.directory, 'probe-overlay.json')
+  writeFileSync(forcedSource, readFileSync(atSource, 'utf8') + '\nfunc init() { TestOpenatFallback = true }\n')
+  writeFileSync(overlay, JSON.stringify({ Replace: { [atSource]: forcedSource } }))
+  execFileSync(sdk.go, ['build', '-overlay', overlay, '-trimpath', '-buildvcs=false', '-o', file, source], { cwd: project, env: sdk.env, stdio: 'inherit' })
   const data = readFileSync(file)
   const pe = inspectWin7Go(data, 'root-filesystem probe')
   if (!pe.rootedDeletionLinked) throw new Error('The deletion probe must link the locked Root fix')
-  writeFileSync(join(output, 'root-filesystem.json'), JSON.stringify({ sha256: sha256(data), sourceSha256: sha256(readFileSync(source)), toolchain: sdk.provenance, pe, execution: 'pending on Windows 7 SP1 x64' }, null, 2) + '\n')
+  if (!pe.openatFallbackLinked) throw new Error('The resource probe must link the locked Openat fallback')
+  writeFileSync(join(output, 'root-filesystem.json'), JSON.stringify({ sha256: sha256(data), sourceSha256: sha256(readFileSync(source)), openatFallbackForced: true, openatProbeSourceSha256: sha256(readFileSync(forcedSource)), toolchain: sdk.provenance, pe, execution: 'pending on Windows 7 SP1 x64' }, null, 2) + '\n')
   const terminal = join(output, 'terminal')
   rmSync(terminal, { recursive: true, force: true })
   mkdirSync(terminal, { recursive: true })

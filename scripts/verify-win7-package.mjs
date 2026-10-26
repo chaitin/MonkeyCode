@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖实际安装目录、构建输入、发布者匹配、锁文件、来源记录、CSS 分类与 Electron 22 启动探针。
+ * [INPUT]: 依赖安装目录、发布者、Root/Openat 补丁锁与构建记录、CSS 分类及 Electron 22 启动探针。
  * [OUTPUT]: 核对宿主、Go/Office/WinPTY、更新隔离；最终校验另验证 app.asar 启动与包内依赖。
  * [POS]: Win7 组装和最终交付门禁；最终启动失败阻止整理更新目录，不把构建机结果记成 Win7 验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -101,7 +101,8 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   equal(engineRecord.revision, source.revision, 'engine revision')
   equal(engineRecord.flavor, 'win7', 'engine flavor')
   equal(engineRecord.toolchain.rootPatchSha256, toolchainLock.rootPatch.sha256, 'rooted deletion patch')
-  equal(engineRecord.toolchain.patchedFiles, toolchainLock.rootPatch.outputs, 'patched Go files')
+  equal(engineRecord.toolchain.openatPatchSha256, toolchainLock.openatPatch.sha256, 'Openat compatibility patch')
+  equal(engineRecord.toolchain.patchedFiles, { ...toolchainLock.rootPatch.outputs, ...toolchainLock.openatPatch.outputs }, 'patched Go files')
   equal(engineRecord.toolchain.archiveSha256, toolchainLock.assets[engineRecord.toolchain.host]?.sha256, 'Go SDK archive')
   equal(engineRecord.toolchain.target, toolchainLock.target, 'Go compilation target')
   const engine = regular(join(resources, 'bin/ohmyagent.exe'))
@@ -150,7 +151,8 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   equal(runtimeRecord.version, pkg.version, 'runtime version')
   equal(runtimeRecord.toolchain.version, toolchainLock.version, 'runtime Go version')
   equal(runtimeRecord.toolchain.rootPatchSha256, toolchainLock.rootPatch.sha256, 'runtime root patch')
-  equal(runtimeRecord.toolchain.patchedFiles, toolchainLock.rootPatch.outputs, 'runtime patched Go files')
+  equal(runtimeRecord.toolchain.openatPatchSha256, toolchainLock.openatPatch.sha256, 'runtime Openat patch')
+  equal(runtimeRecord.toolchain.patchedFiles, { ...toolchainLock.rootPatch.outputs, ...toolchainLock.openatPatch.outputs }, 'runtime patched Go files')
   equal(runtimeRecord.toolchain.archiveSha256, toolchainLock.assets[runtimeRecord.toolchain.host]?.sha256, 'runtime Go archive')
   equal(runtimeRecord.toolchain.target, toolchainLock.target, 'runtime target')
   equal(digest(peUnsignedPayload(runtimeData)), runtimeRecord.payloadSha256, 'runtime payload')
@@ -189,7 +191,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
       if (!signature.signed || !publisherMatches(publishers, signature.subject)) throw new Error(`Publisher mismatch: ${file}`)
     }
   }
-  const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, runtimeWinpty, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), rootPatchSha256: toolchainLock.rootPatch.sha256, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, native, updates }
+  const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, runtimeWinpty, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), rootPatchSha256: toolchainLock.rootPatch.sha256, openatPatchSha256: toolchainLock.openatPatch.sha256, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, native, updates }
   if (!afterPack) {
     report.startup = await verifyStartup({ appDirectory: appOutDir, reportFile: join(dirname(appOutDir), 'win7-startup-verification.json') })
     equal(report.startup.appAsarSha256, report.appAsarSha256, 'startup verified the same archive')

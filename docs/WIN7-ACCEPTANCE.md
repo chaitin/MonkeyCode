@@ -47,6 +47,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -A
 
 工具包使用独立、经归档摘要核验的官方 Electron 22 运行探针。安装程序的 RunAsNode fuse 保持关闭；探针不修改安装目录、不读取真实账号密钥。测试 profile、中文工作区和搜索文件都在单独临时目录。报告包含系统补丁列表、应用摘要、Root 删除边界、Go/Office 服务启动和鉴权、嵌入 ripgrep 的 PCRE2/中文搜索，以及 WinPTY 输入、尺寸、Ctrl+C 和退出结果。
 
+Root 探针额外验证 `Stat(".")`、中文专家目录读写、完整遍历和资源摘要。探针通过上游测试开关强制执行 Openat 兼容路径；现代 Windows CI 也必须通过目录联接下的读取、截断和删除边界检查。`root-filesystem.json` 构建记录包含补丁摘要和 `openatFallbackForced=true`；发行程序不注入测试开关。构建通过不能替代 Win7 实机执行。
+
 当前工具包还包含由补丁 Go SDK 编译的 PTY、VT 和终端生命周期测试。完整模式先运行这三套测试，再验证安装包内 runtime 的终端；旧 Node 终端另记为 `legacyTerminal`，不能代替 runtime 通过证据。原生套件失败、异常退出、超时、空结果或跳过均判失败；日志和结果保存在报告目录。
 
 尚未安装新应用时，可先验证 Go WinPTY 与 VT：
@@ -64,7 +66,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -T
 | W01 安装 | 标准用户首装、改路径、卸载；裸 SP1 镜像运行 `/CHECKONLY /S` | 支持镜像通过；裸镜像明确拦截；不碰现代 profile；保存安装检测日志 |
 | W02 引擎与运行时 | 自动探针，再登录并完成实际会话、文件读取和流式回答 | 两个 Go 程序启动；会话可保存、重载；退出不残留进程 |
 | W03 身份与取消 | 登录、退出、重新登录；取消生成和待授权工具；从外部浏览器返回应用 | 仅 legacy 协议激活；取消有效；凭据不写日志 |
-| W04 文件边界 | Root 探针；只读目录、中文/空格/长路径、目录联接、并发替换 | 边界外哨兵不变；失败可解释；保存 root-filesystem.json |
+| W04 文件边界 | Root 探针；目录 Stat、资源摘要、只读目录、中文/空格/长路径、目录联接、并发替换 | 资源完整可读；边界外哨兵不可读取或修改；保存 root-filesystem.json |
 | W05 附件 | 文件选择、拖放、粘贴图片，查看普通/失败/待加载状态 | 路径正确，图片可预览；失败可恢复 |
 | W06 终端 | Go 原生套件和包内 runtime 探针，再在界面输入中文、改尺寸、运行 Git、Ctrl+C | 新终端归 runtime；输入、取消、续接、退出正常，无孤儿 winpty-agent |
 | W07 UI | 长消息、Markdown、代码、输入框、菜单、对话框，IME 候选框；三档缩放 | 无重叠、裁切或不可操作入口；输入框增高与缩短正常 |

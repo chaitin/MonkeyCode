@@ -261,6 +261,7 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 - `toolchains.mjs` 增加按 flavor 指定的工具链：Win7 用补丁 SDK 的 GOROOT，期望版本是 `go1.27.1`，现代版不变。
 - 引擎 overlay（PowerShell 2.0 改写 + ripgrep 替换）沿用老分支的做法：不改子模块、锁定前后摘要、检查产物里确实链接了新代码。引擎升级导致 overlay 的源文件变化时，CI 的 Win7 引擎构建会失败，提示重新审查锁文件。
 - `os.Root.RemoveAll` 修正补丁保留，链接检查改为有条件（3.4 节）。
+- `go-win7-openat.patch` 回移 [Go 上游 59ea07ba](https://go.googlesource.com/go/+/59ea07ba27f521de41bbfab78a6a12f71c2fb17c)。旧 Windows 拒绝 `OBJ_DONT_REPARSE` 时，使用单路径分量的 `FILE_OPEN_REPARSE_POINT` 并校验已打开句柄，写入或删除前保持 Root 目录边界。此缺失导致专家资源摘要遍历在 `Stat(".")` 返回 `statat .: The parameter is incorrect.`。补丁、输入和输出摘要全部锁定；产物使用 Openat 时必须链接回退实现。仅 Root 验收探针通过 overlay 强制回退，发行引擎与 runtime 按系统返回值选择路径。
 - `go-win7.mjs` 用同一个临时 SDK 构建引擎和 runtime，各自保留来源记录。SDK 准备和 Go 产物校验都由 `win7-toolchain.mjs` 提供；构建、组包及验收探针复用同一校验。
 
 ### 4.6 Rust 工具链

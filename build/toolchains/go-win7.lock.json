@@ -42,5 +42,16 @@
     "GOAMD64": "v1",
     "CGO_ENABLED": "0",
     "GOTOOLCHAIN": "local"
+  },
+  "openatPatch": {
+    "source": "go-win7-openat.patch",
+    "upstream": "https://go.googlesource.com/go/+/59ea07ba27f521de41bbfab78a6a12f71c2fb17c",
+    "sha256": "ee2c37d991dcada4563bc28b1c280e557760b947a088bb4aec79cacd28f59e64",
+    "inputs": {
+      "src/internal/syscall/windows/at_windows.go": "21429ed7631fd7c21e9fd221d0e3aaff4a9b212f83153cc6c889ce2a887a260d"
+    },
+    "outputs": {
+      "src/internal/syscall/windows/at_windows.go": "42604919190b16c0e64553799f47d265a611222ce5f57272ea1ef211e6f961f6"
+    }
   }
 }
