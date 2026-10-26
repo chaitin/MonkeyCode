@@ -37,7 +37,7 @@
 
 - [markdown/guidelines.md](markdown/guidelines.md)：受控 Markdown、文件与图片访问、图表和节点适配器。
 
-- [support/guidelines.md](support/guidelines.md)：关于与反馈共用的微信群二维码、放大弹窗与咨询购买入口。
+- [support/guidelines.md](support/guidelines.md)：设置更新页与反馈共用的微信群二维码、放大弹窗与咨询购买入口。
 
 - [hotkeys/guidelines.md](hotkeys/guidelines.md)：全局快捷键目录、按键监听与组合键展示。
 

@@ -224,7 +224,6 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
     '@/shared/errors': { errorMessage: String },
     '@/features/browser-control/BrowserControl': stub('BrowserConnectionSettings'),
     './shared': { RefreshResources: () => null, useSettingsData: () => ({ config: null }) },
-    './sections/AboutSection': stub('AboutSection'),
     './sections/AccountSection': stub('AccountSection'),
     './sections/BillingSection': { BillingSection: () => null, BillingRefresh: () => null },
     './sections/DiagnosticsSection': stub('DiagnosticsSection'),

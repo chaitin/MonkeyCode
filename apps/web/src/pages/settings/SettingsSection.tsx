@@ -20,7 +20,6 @@ import { host } from '@/services/host'
 import { InterfaceSizeControl } from './InterfaceSizeControl'
 import { BackgroundControl } from './BackgroundControl'
 import { AccentControl } from './AccentControl'
-import { AboutSection } from './sections/AboutSection'
 import { AccountSection } from './sections/AccountSection'
 import { DeviceDirectorySection } from './sections/DeviceDirectorySection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
@@ -127,7 +126,6 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     storage: StorageSection,
     updates: UpdatesSection,
     diagnostics: DiagnosticsSection,
-    about: AboutSection,
   }
   const Section = SECTIONS[section]
 

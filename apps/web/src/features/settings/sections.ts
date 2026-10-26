@@ -4,7 +4,7 @@
  * [POS]: 设置导航的静态目录；路由和页面共享分区标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Globe02Icon, HardDriveIcon, InformationCircleIcon, KeyboardIcon, McpServerIcon, PaintBoardIcon, RefreshIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
+import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Globe02Icon, HardDriveIcon, KeyboardIcon, McpServerIcon, PaintBoardIcon, RefreshIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
 import type { HostFeatures, HostPlatform } from '@monkeyai/host-bridge'
 
 export const SETTINGS_SECTIONS = [
@@ -22,7 +22,6 @@ export const SETTINGS_SECTIONS = [
   { id: 'browser', icon: Globe02Icon, group: 'workspace' },
   { id: 'updates', icon: RefreshIcon, group: 'support' },
   { id: 'diagnostics', icon: Bug01Icon, group: 'support' },
-  { id: 'about', icon: InformationCircleIcon, group: 'support' },
 ] as const
 
 export const SETTINGS_SECTION_GROUPS = ['general', 'workspace', 'support'] as const

@@ -136,7 +136,6 @@ export const settingsEn = {
     storage: 'Storage',
     updates: 'Updates',
     diagnostics: 'Diagnostics',
-    about: 'About',
   },
   account: {
     hint: 'View account and server details, and manage signed-in accounts on this device.',
@@ -728,6 +727,7 @@ export const settingsEn = {
     cleanupFailed: 'The data in the old location could not be deleted. You can delete it manually: {{dir}}',
   },
   about: {
+    contact: 'Get in touch',
     website: 'Website',
     github: 'GitHub',
     credits: 'Third-party assets',

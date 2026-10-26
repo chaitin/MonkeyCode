@@ -13,7 +13,7 @@
 - `zh-CN.ts`：全局中文界面文案，聚合浏览器、计费与设置模块文本；中文文案里产品叫「百智办公」、扩展叫「百智办公浏览器」（英文文案 MonkeyAI / MonkeyAI Browser）。
 
 设置资源主创建入口统一使用「新建…」与「New …」，不在入口文案中标注资源归属。
-zh-CN 与 en-US 的 support 文案由关于和反馈共用，涵盖微信群、二维码放大与咨询购买。
+zh-CN 与 en-US 的 support 文案由设置更新页和反馈共用，涵盖微信群、二维码放大与咨询购买。
 资源的 mine 分类统一显示「我创建的」与「Created by me」，技能导入提示沿用相同分类名。
 本机连接器入口使用「新建本机连接器」与「New local connector」。
 composer 的内置连接器统一为「内置浏览器 / 内置画布 / 内置媒体」，英文为「Built-in browser / Built-in canvas / Built-in media」；共用 capabilities.tools.builtinConnections 文案键。

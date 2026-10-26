@@ -136,7 +136,6 @@ export const settingsZh = {
     storage: '存储',
     updates: '更新',
     diagnostics: '诊断',
-    about: '关于',
   },
   account: {
     hint: '查看当前账号及服务器信息，管理此设备上的登录账号。',
@@ -727,6 +726,7 @@ export const settingsZh = {
     cleanupFailed: '原位置的数据没能删除，可以手动删除：{{dir}}',
   },
   about: {
+    contact: '联系我们',
     website: '官网',
     github: 'GitHub',
     credits: '第三方素材',
